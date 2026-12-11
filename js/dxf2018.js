@@ -1,0 +1,327 @@
+/* CADIQQ - Ghi DXF R2018 (AC1032): handle, bảng ký hiệu, BLOCK_RECORD, LAYOUT, LWPOLYLINE, HATCH, TOLERANCE,
+   bề dày nét (370), màu thật (420), nhiều layout, văn bản UTF-8 */
+(function (CAD) {
+  'use strict';
+  const G = CAD.G, E = CAD.E;
+  const num = (v) => { if (!isFinite(v)) return '0.0'; const s = (Math.abs(v) < 1e-12 ? 0 : v).toFixed(10).replace(/0+$/, ''); return s.endsWith('.') ? s + '0' : s; };
+  const LW_ENUM = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+  const lwCode = (mm) => { const v = Math.round(mm * 100); return LW_ENUM.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b), 0); };
+  const hexInt = (c) => parseInt(c.slice(1), 16);
+  const nearestAci = (hex) => {
+    const n = hexInt(hex), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255; let best = 7, bd = Infinity;
+    for (let i = 1; i < 256; i++) { const m = hexInt(CAD.ACI[i]); const d = (r - (m >> 16 & 255)) ** 2 + (g - (m >> 8 & 255)) ** 2 + (b - (m & 255)) ** 2; if (d < bd) { bd = d; best = i; } }
+    return best;
+  };
+  const LT_NAME = (n) => ({ CONTINUOUS: 'Continuous', BYLAYER: 'ByLayer', BYBLOCK: 'ByBlock' }[String(n).toUpperCase()] || String(n).toUpperCase());
+  const clean = (s) => String(s == null ? '' : s).replace(/[\x00-\x1F]/g, ' ');
+  const fmtDev = (v, d) => (CAD.Tol ? CAD.Tol.fmtDev(v, d) : (v >= 0 ? '+' : '') + v.toFixed(d));
+
+  /** Chữ thay thế của kích thước theo cú pháp MTEXT (AutoCAD 2000+) */
+  function dimOverride(e, st) {
+    if (e.txt) return clean(e.txt);
+    const t = e.tol; if (!t || !t.mode || t.mode === 'none') return '';
+    const dec = st.dimtdec == null ? 3 : st.dimtdec; const k = st.dimtfac || 0.7;
+    const stack = (a, b) => `{\\H${k}x;\\S${a}^${b};}`;
+    switch (t.mode) {
+      case 'sym': return `<>%%p${(+t.up || 0).toFixed(dec)}`;
+      case 'dev': return '<>' + stack(fmtDev(+t.up || 0, dec), fmtDev(+t.lo || 0, dec));
+      case 'limits': { const v = E.dimValue(e), d2 = Math.max(st.dimdec, dec); const pre = e.dt === 'radius' ? 'R' : e.dt === 'diameter' ? '%%c' : ''; return pre + stack((v + (+t.up || 0)).toFixed(d2), (v + (+t.lo || 0)).toFixed(d2)); }
+      case 'fit': {
+        const code = String(t.fit || '').trim(); if (!t.showDev || code.includes('/')) return '<>' + code;
+        const dv = CAD.ISO286 && CAD.ISO286.deviations(code, E.dimValue(e)); if (!dv) return '<>' + code;
+        return `<>${code}(${stack(fmtDev(dv.up / 1000, dec), fmtDev(dv.lo / 1000, dec))})`;
+      }
+    }
+    return '';
+  }
+
+  function save2018(doc) {
+    let cur = [];
+    const w = (c, v) => { cur.push(String(c).padStart(3, ' '), typeof v === 'number' ? num(v) : String(v)); };
+    const wi = (c, v) => { cur.push(String(c).padStart(3, ' '), String(Math.round(v))); };
+    const wp = (c, p) => { w(c, p.x); w(c + 10, p.y); w(c + 20, 0); };
+    let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
+    const xd = (obj) => { const js = JSON.stringify(obj); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 80) w(1000, js.slice(k, k + 80)); };
+    const ds = Object.assign({}, CAD.DEFAULT_DIMSTYLE, doc.dimStyle);
+    CAD.DXF.lastWarnings = [];
+
+    const h = {};
+    for (const k of ['root', 'group', 'layoutDict', 'psn', 'ph', 'mls', 'mlStd', 'tVport', 'tLtype', 'tLayer', 'tStyle', 'tView', 'tUcs', 'tAppid', 'tDim', 'tBR', 'vpActive', 'styleStd', 'appAcad', 'appCad', 'dimStd']) h[k] = H();
+
+    /* ---------- Bản ghi khối (BLOCK_RECORD) ---------- */
+    const brs = []; const brByName = new Map();
+    const addBR = (name, o = {}) => { const r = Object.assign({ name, h: H(), bh: H(), eh: H(), layoutH: '0', buf: [], base: { x: 0, y: 0 }, anon: name.startsWith('*') && !/^\*(MODEL|PAPER)_SPACE/i.test(name), paper: false }, o); brs.push(r); brByName.set(name.toUpperCase(), r); return r; };
+    const layouts = [{ name: 'Model', L: null }, ...doc.layouts.map((L) => ({ name: L.name, L }))];
+    const active = doc.curLayout() || doc.layouts[0] || null;
+    const brModel = addBR('*Model_Space'); layouts[0].br = brModel;
+    let pn = 0;
+    for (const lo of layouts.slice(1)) lo.br = addBR(lo.L === active ? '*Paper_Space' : '*Paper_Space' + (pn++), { paper: true });
+    for (const lo of layouts) { lo.h = H(); lo.br.layoutH = lo.h; }
+    // Khối người dùng còn dùng
+    const used = CAD.Blocks.keepNames(doc);
+    for (const [k, b] of Object.entries(doc.blocks)) if (used.has(k)) addBR(b.name, { user: b, base: b.base || { x: 0, y: 0 } });
+    let an = 1; const anonName = (p) => { let n; do n = p + (an++); while (brByName.has(n.toUpperCase()) || doc.blocks[n.toUpperCase()]); return n; };
+    const anonQueue = [];
+
+    /* ---------- Tên layer / kiểu đường được dùng ---------- */
+    const usedLt = new Set(['CONTINUOUS']); const layerNames = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
+    const noteLt = (lt) => { if (lt && !/^(BYLAYER|BYBLOCK)$/i.test(lt)) usedLt.add(String(lt).toUpperCase()); };
+    doc.layers.forEach((l) => noteLt(l.lt || 'CONTINUOUS'));
+    const extraLayers = new Set();
+    const noteLayer = (n) => { if (!layerNames.has(String(n).toUpperCase())) extraLayers.add(String(n)); };
+
+    /* ---------- Đối tượng ---------- */
+    const common = (type, e, owner, paper, lay) => {
+      w(0, type); const hh = H(); w(5, hh); w(330, owner); w(100, 'AcDbEntity'); if (paper) wi(67, 1);
+      const ln = lay || e.layer || '0'; noteLayer(ln); w(8, clean(ln));
+      if (e.lt && e.lt !== 'BYLAYER') { noteLt(e.lt); w(6, LT_NAME(e.lt)); }
+      if (e.color === 'BYBLOCK') wi(62, 0);
+      else if (typeof e.color === 'number') wi(62, e.color);
+      else if (typeof e.color === 'string' && e.color[0] === '#') { wi(62, nearestAci(e.color)); wi(420, hexInt(e.color)); }
+      if (e.lw === -2) wi(370, -2); else if (typeof e.lw === 'number' && e.lw >= 0) wi(370, lwCode(e.lw));
+      return hh;
+    };
+    const vportRec = (e, owner, id, c, wd, ht, vc, vh, locked, clipH) => {
+      common('VIEWPORT', e, owner, true); w(100, 'AcDbViewport'); wp(10, c); w(40, wd); w(41, ht); wi(68, id); wi(69, id);
+      w(12, vc.x); w(22, vc.y); w(13, 0); w(23, 0); w(14, 10); w(24, 10); w(15, 10); w(25, 10);
+      w(16, 0); w(26, 0); w(36, 1); w(17, 0); w(27, 0); w(37, 0); w(42, 50); w(43, 0); w(44, 0); w(45, vh); w(50, 0); w(51, 0);
+      wi(72, 1000); wi(90, (locked ? 16384 : 0) | (clipH ? 65536 : 0)); if (clipH) w(340, clipH); w(1, ''); wi(281, 0); wi(71, 1); wi(74, 0);
+      w(110, 0); w(120, 0); w(130, 0); w(111, 1); w(121, 0); w(131, 0); w(112, 0); w(122, 0); w(132, 0); wi(79, 0); w(146, 0); wi(170, 0);
+    };
+    const writeOverallVp = (lo, owner) => {
+      const L = lo.L; const c = { x: L.w / 2, y: L.h / 2 };
+      vportRec({ layer: '0' }, owner, 1, c, L.w * 1.05, L.h * 1.05, c, L.h * 1.05, false);
+    };
+    const writeEnt = (e, owner, paper, lay) => {
+      switch (e.type) {
+        case 'line': common('LINE', e, owner, paper, lay); w(100, 'AcDbLine'); wp(10, e.p1); wp(11, e.p2); break;
+        case 'circle': common('CIRCLE', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); break;
+        case 'arc': common('ARC', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); w(100, 'AcDbArc'); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
+        case 'pline':
+          common('LWPOLYLINE', e, owner, paper, lay); w(100, 'AcDbPolyline'); wi(90, e.pts.length); wi(70, e.closed ? 1 : 0); w(43, 0);
+          for (const p of e.pts) { w(10, p.x); w(20, p.y); if (p.b) w(42, p.b); }
+          break;
+        case 'point': common('POINT', e, owner, paper, lay); w(100, 'AcDbPoint'); wp(10, e.p); break;
+        case 'solid': { common('SOLID', e, owner, paper, lay); w(100, 'AcDbTrace'); const p = e.pts; wp(10, p[0]); wp(11, p[1]); wp(12, p[2]); wp(13, p[3] || p[2]); break; }
+        case 'text': {
+          const lines = E.textLines(e); const ha = e.ha || 0, va = e.va || 0;
+          if (lines.length > 1) { // MTEXT
+            common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p); w(40, e.h); w(41, 0);
+            const row = va === 3 ? 0 : va === 2 ? 1 : 2; wi(71, row * 3 + Math.min(2, ha) + 1); wi(72, 1);
+            let s = lines.map(clean).join('\\P'); while (s.length > 250) { w(3, s.slice(0, 250)); s = s.slice(250); } w(1, s);
+            w(11, Math.cos(e.rot || 0)); w(21, Math.sin(e.rot || 0)); w(31, 0); w(7, 'Standard');
+            break;
+          }
+          common('TEXT', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h); w(1, clean(e.text));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, 'Standard');
+          if (ha) wi(72, ha); if (ha || va) wp(11, e.p);
+          w(100, 'AcDbText'); if (va) wi(73, va);
+          break;
+        }
+        case 'insert':
+          common('INSERT', e, owner, paper, lay); w(100, 'AcDbBlockReference'); w(2, clean(e.name)); wp(10, e.p);
+          w(41, e.sx == null ? 1 : e.sx); w(42, e.sy == null ? 1 : e.sy); w(43, 1); w(50, G.deg(e.rot || 0));
+          break;
+        case 'hatch': {
+          const P = CAD.Hatch.PATTERNS[String(e.pat || '').toUpperCase()]; const solid = !P || !P.f;
+          common('HATCH', e, owner, paper, lay); w(100, 'AcDbHatch'); wp(10, { x: 0, y: 0 }); w(210, 0); w(220, 0); w(230, 1);
+          w(2, solid ? 'SOLID' : String(e.pat).toUpperCase()); wi(70, solid ? 1 : 0); wi(71, 0); wi(91, e.loops.length);
+          e.loops.forEach((l, i) => {
+            wi(92, i === 0 ? 3 : 2); wi(72, l.some((p) => p.b) ? 1 : 0); wi(73, 1); wi(93, l.length);
+            for (const p of l) { w(10, p.x); w(20, p.y); if (l.some((q) => q.b)) w(42, p.b || 0); }
+            wi(97, 0);
+          });
+          wi(75, 0); wi(76, 1);
+          if (!solid) {
+            const s = e.scale || 1, A = e.ang || 0, org = e.org || { x: 0, y: 0 };
+            w(52, G.deg(A)); w(41, s); wi(77, 0); wi(78, P.f.length);
+            for (const f of P.f) {
+              const a = G.rad(f[0]) + A; const u = { x: Math.cos(a), y: Math.sin(a) }, n = G.perp(u);
+              const o = G.add(org, G.rot({ x: f[1] * s, y: f[2] * s }, { x: 0, y: 0 }, A));
+              const off = G.add(G.mul(u, f[3] * s), G.mul(n, f[4] * s)); const dashes = f.slice(5);
+              w(53, G.deg(a)); w(43, o.x); w(44, o.y); w(45, off.x); w(46, off.y); wi(79, dashes.length); dashes.forEach((d) => w(49, d * s));
+            }
+          }
+          w(47, 1); wi(98, 1); const sp = e.loops[0][0]; w(10, sp.x); w(20, sp.y);
+          break;
+        }
+        case 'dim': {
+          const bn = anonName('*D'); const br = addBR(bn); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { lt: 'BYLAYER' })), lay: '0' });
+          const g = E.dimGeom(e, ds); const tp = g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
+          common('DIMENSION', e, owner, paper, lay); w(100, 'AcDbDimension'); wi(280, 0); w(2, bn);
+          const base = (def, type) => { wp(10, def); wp(11, tp); wi(70, type | 32); wi(71, 5); w(42, E.dimValue(e)); w(1, dimOverride(e, ds)); w(3, 'Standard'); };
+          if (e.dt === 'linear' || e.dt === 'aligned') {
+            base(g.defPts ? g.defPts[1] : e.p3, e.dt === 'linear' ? 0 : 1);
+            w(100, 'AcDbAlignedDimension'); wp(13, e.p1); wp(14, e.p2);
+            if (e.dt === 'linear') { w(50, G.deg(e.rot || 0)); w(100, 'AcDbRotatedDimension'); }
+          } else if (e.dt === 'radius') {
+            base(e.c, 4); w(100, 'AcDbRadialDimension'); wp(15, G.polar(e.c, G.ang(e.c, e.tp), e.r)); w(40, Math.max(0, G.dist(e.c, e.tp) - e.r));
+          } else if (e.dt === 'diameter') {
+            const a = G.ang(e.c, e.tp); base(G.polar(e.c, a + Math.PI, e.r), 3); w(100, 'AcDbDiametricDimension'); wp(15, G.polar(e.c, a, e.r)); w(40, Math.max(0, G.dist(e.c, e.tp) - e.r));
+          } else if (e.dt === 'angular') {
+            const q1 = e.q1 || G.polar(e.c, e.a1, e.r), q2 = e.q2 || G.polar(e.c, e.a2, e.r);
+            base(q2, 2); w(100, 'AcDb2LineAngularDimension'); wp(13, e.c); wp(14, q1); wp(15, e.c); wp(16, G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r));
+          }
+          if (e.tol && e.tol.mode && e.tol.mode !== 'none') xd({ t: 'tol', tol: e.tol, txt: e.txt || '' });
+          break;
+        }
+        case 'fcf':
+          common('TOLERANCE', e, owner, paper, lay); w(100, 'AcDbFcf'); w(3, 'Standard'); wp(10, e.p); w(1, CAD.Tol.toAcadTol(e.rows));
+          w(11, Math.cos(e.rot || 0)); w(21, Math.sin(e.rot || 0)); w(31, 0);
+          xd({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows });
+          break;
+        case 'vport': {
+          // khung nhìn hình chữ L (khuyết góc khung tên): AutoCAD cắt theo đường bao LWPOLYLINE (mã 340, cờ 65536)
+          let clipH = null; const cut = CAD.Layout.vportCut(e);
+          if (cut) { const ol = CAD.Layout.vportOutline(e); clipH = common('LWPOLYLINE', e, owner, paper, lay); w(100, 'AcDbPolyline'); wi(90, ol.length); wi(70, 1); w(43, 0); for (const q of ol) { w(10, q.x); w(20, q.y); } xd({ t: 'vpclip' }); }
+          vportRec(e, owner, ++vpCounter, e.p, e.w, e.h, e.vc, e.h / e.scale, !!e.locked, clipH); xd(Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, cut ? { cut } : {})); break;
+        }
+        case 'tblock': {
+          const bn = anonName('*U'); const br = addBR(bn); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), lay: '0' });
+          common('INSERT', e, owner, paper, lay); w(100, 'AcDbBlockReference'); w(2, bn); wp(10, { x: 0, y: 0 });
+          xd({ t: 'tblock', p: e.p, w: e.w, h: e.h, style: e.style, ml: e.ml, mo: e.mo, f: e.f });
+          break;
+        }
+      }
+    };
+    let vpCounter = 1;
+
+    /* ---------- ENTITIES ---------- */
+    const entBuf = []; cur = entBuf;
+    for (const e of doc.model) writeEnt(e, brModel.h, false);
+    for (const lo of layouts.slice(1)) {
+      cur = lo.L === active ? entBuf : lo.br.buf; vpCounter = 1;
+      writeOverallVp(lo, lo.br.h); for (const e of lo.L.ents) writeEnt(e, lo.br.h, true);
+    }
+    for (const br of brs) if (br.user) { cur = br.buf; for (const e of br.user.ents) writeEnt(e, br.h, false); }
+    while (anonQueue.length) { const q = anonQueue.shift(); cur = q.br.buf; for (const e of q.ents) writeEnt(e, q.br.h, false, q.lay); }
+
+    /* ---------- BLOCKS ---------- */
+    const blkBuf = []; cur = blkBuf;
+    for (const br of brs) {
+      w(0, 'BLOCK'); w(5, br.bh); w(330, br.h); w(100, 'AcDbEntity'); if (br.paper) wi(67, 1); w(8, '0'); w(100, 'AcDbBlockBegin');
+      w(2, clean(br.name)); wi(70, br.anon ? 1 : 0); wp(10, br.base); w(3, clean(br.name)); w(1, '');
+      for (const x of br.buf) cur.push(x); // không dùng push(...): block lớn làm tràn ngăn xếp
+      w(0, 'ENDBLK'); w(5, br.eh); w(330, br.h); w(100, 'AcDbEntity'); if (br.paper) wi(67, 1); w(8, '0'); w(100, 'AcDbBlockEnd');
+    }
+
+    /* ---------- TABLES ---------- */
+    const tblBuf = []; cur = tblBuf;
+    const table = (name, th, n, extra) => { w(0, 'TABLE'); w(2, name); w(5, th); w(330, 0); w(100, 'AcDbSymbolTable'); wi(70, n); if (extra) extra(); };
+    const rec = (type, hh, th, sub, name, flags) => { w(0, type); w(type === 'DIMSTYLE' ? 105 : 5, hh); w(330, th); w(100, 'AcDbSymbolTableRecord'); w(100, sub); w(2, name); if (flags != null) wi(70, flags); };
+    const ext = doc.modelExtents(); const hasExt = G.bboxValid(ext);
+    // VPORT
+    table('VPORT', h.tVport, 1);
+    rec('VPORT', h.vpActive, h.tVport, 'AcDbViewportTableRecord', '*Active', 0);
+    const vc = hasExt ? { x: (ext.minx + ext.maxx) / 2, y: (ext.miny + ext.maxy) / 2 } : { x: 0, y: 0 };
+    w(10, 0); w(20, 0); w(11, 1); w(21, 1); w(12, vc.x); w(22, vc.y); w(13, 0); w(23, 0); w(14, 10); w(24, 10); w(15, 10); w(25, 10);
+    w(16, 0); w(26, 0); w(36, 1); w(17, 0); w(27, 0); w(37, 0);
+    w(40, hasExt ? Math.max(ext.maxy - ext.miny, (ext.maxx - ext.minx) * 0.6) * 1.1 || 100 : 297); w(41, 1.6); w(42, 50); w(43, 0); w(44, 0); w(50, 0); w(51, 0);
+    for (const [c, v] of [[71, 0], [72, 1000], [73, 1], [74, 3], [75, 0], [76, 0], [77, 0], [78, 0]]) wi(c, v);
+    wi(281, 0); wi(65, 1); w(110, 0); w(120, 0); w(130, 0); w(111, 1); w(121, 0); w(131, 0); w(112, 0); w(122, 0); w(132, 0); wi(79, 0); w(146, 0);
+    w(0, 'ENDTAB');
+    // LTYPE
+    const ltList = ['BYBLOCK', 'BYLAYER', ...[...usedLt].filter((n) => !/^(BYLAYER|BYBLOCK)$/.test(n))];
+    table('LTYPE', h.tLtype, ltList.length);
+    for (const name of ltList) {
+      const lt = CAD.LINETYPES[name] || { desc: '', pat: [] }; const pat = /^(BYLAYER|BYBLOCK|CONTINUOUS)$/.test(name) ? [] : lt.pat;
+      rec('LTYPE', H(), h.tLtype, 'AcDbLinetypeTableRecord', LT_NAME(name), 0);
+      w(3, name === 'CONTINUOUS' ? 'Solid line' : clean(lt.desc || '')); wi(72, 65); wi(73, pat.length); w(40, pat.reduce((s, x) => s + Math.abs(x), 0));
+      pat.forEach((x) => { w(49, x); wi(74, 0); });
+    }
+    w(0, 'ENDTAB');
+    // LAYER
+    const allLayers = [...doc.layers, ...[...extraLayers].map((n) => ({ name: n, color: 7, lt: 'CONTINUOUS', lw: -3, on: true, plot: true }))];
+    table('LAYER', h.tLayer, allLayers.length);
+    for (const l of allLayers) {
+      rec('LAYER', H(), h.tLayer, 'AcDbLayerTableRecord', clean(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0));
+      const hex = typeof l.color === 'string' && l.color[0] === '#'; const aci = hex ? nearestAci(l.color) : (Math.abs(l.color) || 7);
+      wi(62, l.on === false ? -aci : aci); if (hex) wi(420, hexInt(l.color));
+      w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false ? 0 : 1); wi(370, l.lw == null || l.lw < 0 ? -3 : lwCode(l.lw)); w(390, h.ph);
+    }
+    w(0, 'ENDTAB');
+    // STYLE
+    table('STYLE', h.tStyle, 1);
+    rec('STYLE', h.styleStd, h.tStyle, 'AcDbTextStyleTableRecord', 'Standard', 0); w(40, 0); w(41, 1); w(50, 0); wi(71, 0); w(42, 2.5); w(3, 'arial.ttf'); w(4, '');
+    w(0, 'ENDTAB');
+    table('VIEW', h.tView, 0); w(0, 'ENDTAB');
+    table('UCS', h.tUcs, 0); w(0, 'ENDTAB');
+    table('APPID', h.tAppid, 2);
+    rec('APPID', h.appAcad, h.tAppid, 'AcDbRegAppTableRecord', 'ACAD', 0); rec('APPID', h.appCad, h.tAppid, 'AcDbRegAppTableRecord', 'CADIQQ', 0);
+    w(0, 'ENDTAB');
+    table('DIMSTYLE', h.tDim, 1, () => { w(100, 'AcDbDimStyleTable'); wi(71, 1); w(340, h.dimStd); });
+    rec('DIMSTYLE', h.dimStd, h.tDim, 'AcDbDimStyleTableRecord', 'Standard', 0);
+    w(40, ds.dimscale); w(41, ds.dimasz); w(42, ds.dimexo); w(43, 3.75); w(44, ds.dimexe); w(140, ds.dimtxt); w(141, 2.5); w(147, ds.dimgap);
+    w(142, ds.dimblk === 'tick' ? ds.dimasz : 0); w(146, ds.dimtfac || 0.7); wi(77, 1); wi(73, 0); wi(74, 0); wi(271, ds.dimdec); wi(272, ds.dimtdec == null ? 3 : ds.dimtdec); wi(179, ds.dimadec || 0);
+    w(340, h.styleStd);
+    w(0, 'ENDTAB');
+    table('BLOCK_RECORD', h.tBR, brs.length);
+    for (const br of brs) { rec('BLOCK_RECORD', br.h, h.tBR, 'AcDbBlockTableRecord', clean(br.name)); w(340, br.layoutH); wi(70, 0); wi(280, 1); wi(281, 0); }
+    w(0, 'ENDTAB');
+
+    /* ---------- OBJECTS ---------- */
+    const objBuf = []; cur = objBuf;
+    const dict = (hh, owner, entries, reactor = true) => {
+      w(0, 'DICTIONARY'); w(5, hh); if (reactor && owner !== '0') { w(102, '{ACAD_REACTORS'); w(330, owner); w(102, '}'); } w(330, owner); w(100, 'AcDbDictionary'); wi(281, 1);
+      for (const [n, eh] of entries) { w(3, n); w(350, eh); }
+    };
+    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ['ACAD_PLOTSTYLENAME', h.psn]], false);
+    dict(h.group, h.root, []);
+    dict(h.layoutDict, h.root, layouts.map((lo) => [clean(lo.name), lo.h]));
+    dict(h.mls, h.root, [['Standard', h.mlStd]]);
+    w(0, 'ACDBDICTIONARYWDFLT'); w(5, h.psn); w(102, '{ACAD_REACTORS'); w(330, h.root); w(102, '}'); w(330, h.root); w(100, 'AcDbDictionary'); wi(281, 1); w(3, 'Normal'); w(350, h.ph); w(100, 'AcDbDictionaryWithDefault'); w(340, h.ph);
+    w(0, 'ACDBPLACEHOLDER'); w(5, h.ph); w(102, '{ACAD_REACTORS'); w(330, h.psn); w(102, '}'); w(330, h.psn);
+    w(0, 'MLINESTYLE'); w(5, h.mlStd); w(102, '{ACAD_REACTORS'); w(330, h.mls); w(102, '}'); w(330, h.mls); w(100, 'AcDbMlineStyle'); w(2, 'Standard'); wi(70, 0); w(3, '');
+    wi(62, 256); w(51, 90); w(52, 90); wi(71, 2); w(49, 0.5); wi(62, 256); w(6, 'BYLAYER'); w(49, -0.5); wi(62, 256); w(6, 'BYLAYER');
+    layouts.forEach((lo, i) => {
+      const L = lo.L; const W = L ? L.w : 420, Hh = L ? L.h : 297;
+      const media = L && L.paper && L.paper !== 'CUSTOM' ? `ISO_full_bleed_${L.paper}_(${W.toFixed(2)}_x_${Hh.toFixed(2)}_MM)` : '';
+      w(0, 'LAYOUT'); w(5, lo.h); w(102, '{ACAD_REACTORS'); w(330, h.layoutDict); w(102, '}'); w(330, h.layoutDict);
+      w(100, 'AcDbPlotSettings'); w(1, ''); w(2, 'none_device'); w(4, media); w(6, '');
+      for (const c of [40, 41, 42, 43]) w(c, 0); w(44, W); w(45, Hh); for (const c of [46, 47, 48, 49, 140, 141]) w(c, 0); w(142, 1); w(143, 1);
+      wi(70, 688); wi(72, 1); wi(73, 0); wi(74, L ? 1 : 0); w(7, ''); wi(75, 16); wi(76, 0); wi(77, 2); wi(78, 300); w(147, 1); w(148, 0); w(149, 0);
+      w(100, 'AcDbLayout'); w(1, clean(lo.name)); wi(70, 1); wi(71, i);
+      w(10, 0); w(20, 0); w(11, W); w(21, Hh); w(12, 0); w(22, 0); w(32, 0);
+      const b = L ? { minx: 0, miny: 0, maxx: W, maxy: Hh } : hasExt ? ext : { minx: 0, miny: 0, maxx: 100, maxy: 100 };
+      w(14, b.minx); w(24, b.miny); w(34, 0); w(15, b.maxx); w(25, b.maxy); w(35, 0);
+      w(146, 0); w(13, 0); w(23, 0); w(33, 0); w(16, 1); w(26, 0); w(36, 0); w(17, 0); w(27, 1); w(37, 0); wi(76, 0);
+      w(330, lo.br.h);
+    });
+
+    /* ---------- HEADER ---------- */
+    const hdr = []; cur = hdr;
+    const PL = active;
+    w(0, 'SECTION'); w(2, 'HEADER');
+    w(9, '$ACADVER'); w(1, 'AC1032'); w(9, '$ACADMAINTVER'); wi(70, 105); w(9, '$DWGCODEPAGE'); w(3, 'ANSI_1252');
+    w(9, '$INSBASE'); wp(10, { x: 0, y: 0 });
+    w(9, '$EXTMIN'); wp(10, hasExt ? { x: ext.minx, y: ext.miny } : { x: 0, y: 0 });
+    w(9, '$EXTMAX'); wp(10, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 });
+    w(9, '$LIMMIN'); w(10, 0); w(20, 0); w(9, '$LIMMAX'); w(10, 420); w(20, 297);
+    w(9, '$PLIMMIN'); w(10, 0); w(20, 0); w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
+    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1);
+    w(9, '$TEXTSIZE'); w(40, doc.textH); w(9, '$TEXTSTYLE'); w(7, 'Standard');
+    w(9, '$CLAYER'); w(8, clean(doc.curLayer)); w(9, '$CELTYPE'); w(6, 'ByLayer'); w(9, '$CECOLOR'); wi(62, 256); w(9, '$CELWEIGHT'); wi(370, -1);
+    w(9, '$DIMSTYLE'); w(2, 'Standard');
+    w(9, '$DIMSCALE'); w(40, ds.dimscale); w(9, '$DIMASZ'); w(40, ds.dimasz); w(9, '$DIMTXT'); w(40, ds.dimtxt);
+    w(9, '$DIMEXO'); w(40, ds.dimexo); w(9, '$DIMEXE'); w(40, ds.dimexe); w(9, '$DIMGAP'); w(40, ds.dimgap);
+    w(9, '$DIMTSZ'); w(40, ds.dimblk === 'tick' ? ds.dimasz : 0); w(9, '$DIMTAD'); wi(70, 1); w(9, '$DIMDEC'); wi(70, ds.dimdec);
+    w(9, '$LUNITS'); wi(70, 2); w(9, '$LUPREC'); wi(70, 4); w(9, '$MEASUREMENT'); wi(70, 1); w(9, '$INSUNITS'); wi(70, 4);
+    w(9, '$LWDISPLAY'); wi(290, 0); w(9, '$TILEMODE'); wi(70, doc.isPaper() ? 0 : 1);
+    w(9, '$HANDSEED'); w(5, H());
+    w(0, 'ENDSEC');
+
+    const cls = []; cur = cls;
+    w(0, 'SECTION'); w(2, 'CLASSES');
+    for (const [n, c] of [['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault'], ['ACDBPLACEHOLDER', 'AcDbPlaceHolder'], ['LAYOUT', 'AcDbLayout']]) {
+      w(0, 'CLASS'); w(1, n); w(2, c); w(3, 'ObjectDBX Classes'); wi(90, 0); wi(91, n === 'LAYOUT' ? layouts.length : 1); wi(280, 0); wi(281, 0);
+    }
+    w(0, 'ENDSEC');
+
+    const all = [...hdr, ...cls, '  0', 'SECTION', '  2', 'TABLES', ...tblBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'BLOCKS', ...blkBuf, '  0', 'ENDSEC',
+      '  0', 'SECTION', '  2', 'ENTITIES', ...entBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'OBJECTS', ...objBuf, '  0', 'ENDSEC', '  0', 'EOF'];
+    return all.join('\r\n') + '\r\n';
+  }
+
+  CAD.DXF = CAD.DXF || {};
+  CAD.DXF.save2018 = save2018;
+})(globalThis.CAD = globalThis.CAD || {});

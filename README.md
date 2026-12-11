@@ -1,0 +1,203 @@
+# CADIQQ 2D — Phần mềm thiết kế hỗ trợ máy tính 2D
+
+Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/ghi **DXF** (tương thích AutoCAD), có **dòng lệnh kiểu AutoCAD**, chạy trên **Windows, macOS, Linux** (Electron) hoặc ngay trong trình duyệt.
+
+---
+
+## 1. Cài đặt & chạy
+
+| Việc cần làm | Lệnh |
+|---|---|
+| Cài thư viện (một lần) | `npm install` |
+| Chạy bản desktop | `npm start` |
+| Chạy trong trình duyệt (không cần Electron) | `node tools/serve.js` rồi mở http://localhost:5180 |
+| Kiểm thử lõi (353 phép thử) | `npm test` |
+| Kiểm thử mở/lưu DWG (bộ chuyển đổi giả lập) | `npm run smoke:dwg` |
+| Kiểm tra bản desktop khởi động | `npm run smoke` |
+| Đóng gói Windows (.exe cài đặt + bản portable) | `npm run dist:win` |
+| Đóng gói macOS (.dmg, .zip) — chạy trên máy Mac | `npm run dist:mac` |
+| Đóng gói Linux (.AppImage, .deb) — chạy trên Linux | `npm run dist:linux` |
+
+Bộ cài nằm trong thư mục `dist/`. Workflow `.github/workflows/build.yml` tự đóng gói cả 3 hệ điều hành trên GitHub Actions khi gắn tag `v*`.
+Bộ cài đăng ký `.dxf` và `.dwg` với Windows (ProgID `CADIQQ.DXF` / `CADIQQ.DWG`, mục "Mở bằng", và trang **Cài đặt → Ứng dụng mặc định → CADIQQ 2D**). Trên máy chưa có phần mềm CAD khác, nhấp đúp file sẽ mở bằng CADIQQ ngay. Nếu máy đã có AutoCAD/DWG TrueView…, Windows không cho bộ cài tự giành quyền: lần đầu chạy CADIQQ sẽ hiện hộp thoại (lệnh `FILEASSOC`, menu Công cụ) với nút mở thẳng trang Ứng dụng mặc định, hoặc nhấp phải file → Open with → CADIQQ 2D → Always.
+
+Bộ cài cài cho **mọi người dùng** vào `C:\Program Files\CADIQQ 2D` nên tự hiện hộp hỏi quyền (UAC) — bấm **Yes**, không cần nhấp phải chọn "Run as administrator". Phần mềm sau khi cài chạy với quyền thường. Bản portable (`CADIQQ 2D 1.0.0.exe`) chạy ngay không cần cài và không cần quyền quản trị.
+
+**Bộ cài không chạy?** Bộ cài chưa được ký số, nên khi chép qua mạng/USB/Zalo, Windows SmartScreen có thể hiện "Windows protected your PC": bấm **More info → Run anyway**. Nếu CADIQQ đang mở, hãy đóng trước khi cài bản mới. Muốn hết cảnh báo hẳn cần mua chứng thư ký mã (code signing certificate) và cấu hình `win.certificateFile` trong `package.json`.
+
+> Lưu ý: với Node.js ≥ 26, `npm install` có thể chặn script tải Electron. Nếu `npx electron --version` báo lỗi, chạy `npm install-scripts approve electron` rồi `npm rebuild electron`.
+
+---
+
+## 2. Kiến trúc
+
+```
+index.html            Khung giao diện (ribbon, vùng vẽ, bảng thuộc tính, dòng lệnh, thanh trạng thái)
+css/style.css         Giao diện tối kiểu phần mềm CAD
+js/geom.js            Hình học 2D: vector, giao điểm đường/tròn, cung 3 điểm, bulge, diện tích
+js/entities.js        Đối tượng: line, circle, arc, pline (có cung), text, point, solid, dim
+                      → bao, chọn, bắt điểm, grip, biến đổi affine, phá vỡ, hình học kích thước
+                      → bảng màu ACI 256 màu, kiểu đường (acadiso), bề dày nét
+js/hatch.js           Mặt cắt: 14 mẫu (acadiso.pat), tô đặc, dò đường bao kín quanh điểm, đảo
+js/blocks.js          Khối: định nghĩa, tham chiếu (lồng nhau, tỉ lệ âm/đối xứng), thư viện 19 ký hiệu
+js/layout.js          Layout: khổ giấy ISO 216, khung nhìn tỉ lệ, khung bản vẽ & khung tên
+js/tolerance.js       Dung sai: bảng ISO 286 (IT1–IT18, sai lệch cơ bản), dung sai kích thước, khung GD&T
+js/doc.js             Bản vẽ: layer, đối tượng, hoàn tác/làm lại (200 bước), bộ layer mẫu theo ngành
+js/dxf.js             Đọc DXF R12→R2018 / ghi DXF R12 (AC1009)
+js/dxf2018.js         Ghi DXF R2018 (AC1032)
+js/i18n.js            Song ngữ: dịch tự động mọi chữ hiển thị (DOM, lời nhắc, canvas)
+js/lang-en.js         Từ điển tiếng Anh (khoá = câu tiếng Việt, "{}" = giá trị thay đổi)
+js/view.js            Khung nhìn canvas: pan/zoom, lưới động, vẽ theo kiểu đường & bề dày, xuất SVG
+js/snap.js            OSNAP (10 chế độ), ORTHO, POLAR
+js/commands.js        Bộ máy lệnh dạng generator + 57 lệnh
+js/ui.js              Ribbon, bảng thuộc tính, quản lý layer, hộp thoại
+js/app.js             Bộ điều khiển: chuột, bàn phím, chọn đối tượng, tệp tin, tự lưu
+electron/main.js      Cửa sổ desktop, menu gốc, hộp thoại mở/lưu, in, liên kết file .dxf
+electron/preload.js   Cầu nối an toàn (contextIsolation + sandbox)
+tests/run.js          Kiểm thử tự động lõi hình học / lệnh / DXF
+```
+
+**Nguyên tắc thiết kế**
+
+- **Lõi không phụ thuộc giao diện**: `geom / entities / doc / dxf / commands` chạy được trong Node (dùng cho kiểm thử, có thể dùng cho xử lý hàng loạt phía máy chủ).
+- **Lệnh = generator**: mỗi lệnh `yield` một yêu cầu nhập (điểm, khoảng cách, góc, chọn đối tượng, từ khoá, chữ). Bộ điều khiển trả về giá trị từ chuột hoặc bàn phím — giống cơ chế prompt của AutoCAD, dễ viết thêm lệnh mới.
+- **Đối tượng là dữ liệu thuần (JSON)**: sao chép, hoàn tác, tự lưu đều đơn giản và an toàn.
+- **Đơn vị**: mm (ISO), độ chính xác hiển thị chỉnh bằng `UNITS` (0–8 chữ số), tính toán số thực 64-bit.
+
+---
+
+## 3. Chức năng
+
+### Vẽ
+`LINE (L)` · `PLINE (PL)` đoạn + cung tiếp tuyến · `CIRCLE (C)` tâm-bán kính / đường kính / 2P / 3P · `ARC (A)` 3 điểm / đầu-tâm-cuối / góc / dây cung / đầu-cuối-góc, hướng, bán kính / Enter = cung tiếp nối · `RECTANG (REC)` kèm bo góc, nhập kích thước · `POLYGON (POL)` nội/ngoại tiếp · `ELLIPSE (EL)` · `POINT (PO)` · `TEXT (DT, T, MT)` nhiều dòng, căn lề 13 kiểu
+
+### Hiệu chỉnh
+`MOVE (M)` · `COPY (CO)` · `ROTATE (RO)` có Copy/Reference · `SCALE (SC)` có Copy/Reference · `MIRROR (MI)` · `STRETCH (S)` · `OFFSET (O)` khoảng cách / Through, hỗ trợ đa tuyến có cung · `TRIM (TR)` / `EXTEND (EX)` chế độ nhanh · `FILLET (F)` / `CHAMFER (CHA)` cho đoạn thẳng và cạnh đa tuyến (góc hình chữ nhật), tuỳ chọn Polyline (mọi góc) / Multiple · `ARRAY (AR)` chữ nhật / `ARRAYPOLAR` · `JOIN (J)` · `BREAK (BR)` · `EXPLODE (X)` · `ERASE (E)` · `MATCHPROP (MA)` · kéo **grip** trực tiếp
+
+### Mặt cắt (HATCH)
+`HATCH (H, BH)`: **nhấp điểm bên trong vùng kín** — phần mềm tự dò đường bao từ đoạn thẳng, cung, đường tròn, đa tuyến, cả cạnh nằm trong khối; tự nhận **đảo** (lỗ, chi tiết bên trong không bị tô). Tuỳ chọn `Select` (chọn đa tuyến kín/đường tròn), `Pattern`, `Scale`, `Angle`, `Undo`; nhấp nhiều vùng để gộp vào một mặt cắt.
+Mẫu: `SOLID` (tô đặc), `ANSI31` kim loại chung, `ANSI32` thép, `ANSI33` đồng, `ANSI34` nhựa/cao su, `ANSI37` chì/cách điện, `ANSI38` nhôm, `NET`, `LINE`, `DOTS`, `BRICK` gạch xây, `EARTH` đất, `CROSS`, `AR-CONC` bê tông. Bảng thuộc tính sửa mẫu/tỉ lệ/góc và hiện diện tích, chu vi. Di chuyển/xoay/tỉ lệ/đối xứng giữ đúng mẫu; `EXPLODE` → đường thẳng / miền tô.
+
+### Khối (BLOCK)
+`BLOCK (B)` tạo khối từ đối tượng đã chọn (thay bằng tham chiếu) · `INSERT (I)` chèn với điểm, tỉ lệ, góc (gõ `?` để liệt kê) · `BLOCKLIB` thư viện có hình xem trước · `PURGE` xoá khối không dùng · `EXPLODE` bung một cấp.
+Khối lồng nhau, đối tượng layer `0` lấy layer của tham chiếu, màu/kiểu đường **ByBlock**, bắt điểm và TRIM/EXTEND theo hình học bên trong khối.
+**Thư viện ký hiệu có sẵn**:
+- Điện: ổ cắm, ổ cắm đôi, công tắc, đèn, đèn huỳnh quang, nối đất, aptomat (CB), cầu chì, tủ điện
+- Cơ khí: đai ốc lục giác M10/M12, dấu tâm lỗ, ký hiệu độ nhám, ký hiệu chuẩn (datum)
+- Xây dựng: cửa đi 900, cửa sổ 1200, cột 400×400 (có mặt cắt), đầu trục định vị, cốt cao độ
+
+### Ghi kích thước
+`DIMLINEAR (DLI)` ngang/đứng/xoay, tự nhận hướng · `DIMALIGNED (DAL)` · `DIMRADIUS (DRA)` · `DIMDIAMETER (DDI)` · `DIMANGULAR (DAN)` cạnh đoạn thẳng, đa tuyến, hình chữ nhật, đa giác, trong block; cung; đường tròn; Enter = 3 điểm · `DIMSTYLE (D)`: cao chữ, mũi tên (đặc cho cơ khí / gạch chéo cho kiến trúc / chấm), số thập phân, DIMSCALE, hậu tố, ghi đè chữ `<>`
+
+### Dung sai cơ khí
+- **Dung sai kích thước** `DIMTOL (DTOL)` hoặc bảng thuộc tính → nhóm *Dung sai*:
+  - Đối xứng `60 ±0.1`, sai lệch trên/dưới xếp chồng `60⁺⁰·⁰⁵₋₀.₀₂`, kích thước giới hạn `60.05 / 59.98`.
+  - Lắp ghép ISO 286 `Ø20H7`, có thể kèm sai lệch tự tra `Ø20H7(+0.021/0)`, hoặc ghi lắp ghép `Ø20H7/g6`.
+  - Kích thước lý thuyết (đóng khung) cho GD&T.
+  - Bảng thuộc tính hiện kích thước lớn nhất / nhỏ nhất và miền dung sai.
+- **Tra ISO 286** `ISOFIT (FIT)`: chọn kích thước, miền lỗ và miền trục, hoặc một trong 10 lắp ghép thông dụng (H7/g6, H7/k6, H7/p6, H7/s6…).
+  - Hiện ES/EI/es/ei, IT, kích thước giới hạn, độ hở/độ dôi lớn nhất và nhỏ nhất, kiểu lắp (lỏng, trung gian, chặt) và sơ đồ miền dung sai.
+  - Nếu chọn sẵn kích thước thì gán thẳng miền lỗ, trục hoặc lắp ghép cho chúng.
+  - Bảng tính theo công thức của ISO 286-1 (IT1–IT18, đến 500 mm; sai lệch cơ bản c, d, e, f, g, h, js, k, m, n, p, r, s, t, u và chữ hoa tương ứng có số hiệu chỉnh Δ). Có phép thử so với các giá trị chuẩn.
+- **Dung sai hình học GD&T** `TOLERANCE (TOL)`: hộp thoại có xem trước.
+  - Đủ 14 đặc tính theo ISO 1101: thẳng, phẳng, tròn, trụ, profin đường/mặt, song song, vuông góc, nghiêng, vị trí, đồng trục, đối xứng, độ đảo, độ đảo toàn phần.
+  - Ô Ø cho miền tròn, điều kiện vật liệu Ⓜ Ⓛ Ⓟ Ⓕ Ⓔ, tối đa 3 chuẩn, khung kép 2 hàng.
+  - Khung di chuyển, xoay và đối xứng được; sửa lại bằng bảng thuộc tính.
+- **DXF**:
+  - Dung sai kích thước ghi thành chữ thay thế theo cú pháp AutoCAD (`<>%%p0.1`, `<>\S+0.05^-0.02;`, `<>H7`) kèm XDATA. Khi mở file AutoCAD có các cú pháp này, CADIQQ tự nhận thành dung sai.
+  - Đọc được thực thể `TOLERANCE` của AutoCAD.
+
+### Layout, khung nhìn & khung tên
+Vẽ trong **Model** theo kích thước thật, trình bày lên **Layout** (tờ giấy) để in — như AutoCAD.
+- **Tab Model / Layout** ở góc dưới vùng vẽ:
+  - `+` tạo layout mới: A3 ngang, khung tên cơ khí, một khung nhìn tự chọn tỉ lệ chuẩn vừa bản vẽ.
+  - Nhấp đúp tab để đổi tên; nhấp phải để mở *Thiết lập trang*.
+  - Mỗi không gian nhớ vị trí thu phóng riêng.
+- `LAYOUT (LO)`: New / Set / Rename / Delete / List. `MODEL` về mô hình.
+- `PAGESETUP`: khổ A0–A4, hướng ngang/đứng, kiểu khung tên, lề, toàn bộ nội dung khung tên.
+- Ba kiểu khung tên: cơ khí (ISO 7200, góc dưới phải), xây dựng/điện (TCVN 5571, góc dưới phải), xây dựng khung tên dọc bên phải (dải cao bằng khung, rộng 60 mm ở A3/A4, nở tới 120 mm ở A1/A0; khung nhìn nằm bên trái dải). `TITLEBLOCK` → `Vertical` để đổi sang kiểu dọc.
+- **Khung nhìn**:
+  - `MVIEW (MV)` vẽ khung nhìn bằng 2 góc hoặc `Fit` (vừa vùng vẽ); tỉ lệ tự chọn từ dãy chuẩn 10:1 … 1:5000.
+  - `VPSCALE (VS)` đặt tỉ lệ bất kỳ như 1:50, 1:7, 2:1. Ô *Tỉ lệ* trong bảng thuộc tính vừa chọn tỉ lệ chuẩn (có 1:15, 1:30, 1:40, 1:150, 1:300) vừa gõ tuỳ ý (1:30, 1/75, 3:1), Enter để áp dụng. Bảng còn chỉnh kích thước, tâm mô hình, có nút *Căn toàn bản vẽ*.
+  - Đổi khổ giấy, lề hoặc kiểu khung tên: khung nhìn tự đi theo trang mới, giữ tỉ lệ và tâm hình.
+  - Khung nhìn của layout mới phủ cả vùng vẽ, khuyết góc khung tên (hình chữ L, AutoCAD cũng hiện đúng). `VPFULL (KNRONG)` mở rộng khung nhìn của layout cũ theo cách này, giữ nguyên vị trí hình trên giấy.
+  - Kéo grip góc để đổi khung, grip giữa để di chuyển.
+  - Kiểu đường trong khung nhìn tính theo mm giấy (như PSLTSCALE = 1).
+- **Sửa trong khung nhìn**: **nhấp đúp vào trong khung nhìn** (hoặc `MS`) để vẽ và sửa mô hình ngay trên layout.
+  - Khung nhìn đang sửa có viền xanh. Mọi lệnh vẽ, sửa, bắt điểm, ghi kích thước đều làm việc theo toạ độ mô hình.
+  - Lăn chuột hoặc kéo nút giữa sẽ đổi vùng nhìn và tỉ lệ của khung nhìn; `ZOOM E` làm vừa bản vẽ vào khung.
+  - Bật **Khoá tỉ lệ** trong bảng thuộc tính thì thu phóng chỉ phóng to tờ giấy, giữ nguyên tỉ lệ đã chọn.
+  - Nhấp đúp sang khung nhìn khác để chuyển; nhấp đúp ra ngoài hoặc gõ `PS` để về giấy.
+  - `MSM` mở vùng của khung nhìn trong tab Model.
+- **Khung bản vẽ & khung tên** `TITLEBLOCK (TB)`:
+  - Khung vẽ nét đậm, lề trái 25 mm để đóng tập, các lề khác 10 mm (chỉnh được), có dấu tâm.
+  - Khung tên 180×50 mm ở góc dưới phải, hai mẫu:
+    - *Cơ khí*: thiết kế, vẽ, kiểm tra, duyệt, tên bản vẽ, vật liệu, số lượng, khối lượng, tỉ lệ, tờ, số bản vẽ, đơn vị.
+    - *Xây dựng / Điện*: chủ trì, chủ đầu tư, công trình, hạng mục, ký hiệu bản vẽ…
+  - Ô **Tỉ lệ** và **Tờ** để trống thì tự điền theo các khung nhìn và thứ tự layout.
+- **In / xuất từ layout** đúng khổ giấy: SVG 420×297 mm cho A3, in/PDF không lề theo khổ của layout.
+  - Viền khung nhìn không in; màu trắng (ACI 7) hiện và in thành màu đen trên giấy.
+
+### Đo & truy vấn
+`DIST (DI)` · `AREA (AA)` theo điểm hoặc đối tượng · `ID` · `LIST (LI)` · bảng thuộc tính hiện chiều dài, góc, diện tích, chu vi… và **sửa trực tiếp số liệu** (ví dụ gõ chiều dài chính xác cho đoạn thẳng)
+
+### Layer & thuộc tính
+Quản lý layer đầy đủ: bật/tắt, đóng băng, khoá, in/không in, màu ACI 255 màu, kiểu đường (CONTINUOUS, DASHED, HIDDEN, CENTER, PHANTOM, DASHDOT, DOT, DIVIDE, BORDER), bề dày nét theo chuẩn. Màu/kiểu đường/bề dày ByLayer hoặc riêng từng đối tượng, `LTSCALE`.
+
+**Bộ layer mẫu theo chuyên ngành** (`TEMPLATE` hoặc menu Công cụ):
+- **Cơ khí (ISO 128)**: OUTLINE 0.5, THIN, HIDDEN, CENTER, PHANTOM, DIM, HATCH, TEXT, TITLE
+- **Xây dựng (AIA)**: A-GRID, A-WALL, S-COLS, S-BEAM, A-DOOR, A-GLAZ, A-FURN, A-HATC, A-DIMS, A-ANNO (kích thước dạng gạch chéo)
+- **Điện (IEC 60617)**: E-POWR, E-LITE, E-CABL, E-GRND, E-CTRL, E-SYMB, E-PANL, E-ANNO, E-DIMS
+
+### Hỗ trợ vẽ chính xác
+- **OSNAP (F3)**: điểm cuối, trung điểm, tâm, góc phần tư, giao điểm, vuông góc, tiếp tuyến, gần nhất, nút, điểm chèn. Giữ **Shift** để tạm đảo trạng thái OSNAP.
+- **ORTHO (F8)**, **POLAR (F10)** bước 5°–90°, **SNAP (F9)** lưới, **GRID (F7)** tự thích ứng theo mức zoom, **DYN (F12)** hiển thị khoảng cách/góc tại con trỏ.
+- **Nhập toạ độ**: `x,y` tuyệt đối · `@dx,dy` tương đối · `@d<góc` cực tương đối · `d<góc` cực tuyệt đối · gõ **một số** = khoảng cách theo hướng con trỏ (kết hợp ORTHO/POLAR).
+
+### Tệp tin
+- **Mở DXF** R12 → R2018: LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE (có bulge), TEXT, MTEXT (bỏ mã định dạng), POINT, SOLID/TRACE/3DFACE, ELLIPSE, SPLINE (B-spline), LEADER, DIMENSION (tuyến tính, thẳng hàng, bán kính, đường kính, góc), **BLOCK/INSERT giữ nguyên khối** (tỉ lệ, xoay, MINSERT, lồng nhau, đối xứng), **HATCH** (biên đa tuyến, đoạn, cung, elip, spline; mẫu, tỉ lệ, góc), xử lý OCS lật gương (extrusion Z=-1), bảng mã tiếng Việt (ANSI_1258) và `\U+XXXX`. Đối tượng chưa hỗ trợ được liệt kê trên dòng lệnh.
+- **Lưu DXF R2018 (AC1032) — mặc định**: handle + liên kết chủ sở hữu, bảng BLOCK_RECORD, mục OBJECTS (từ điển, đối tượng LAYOUT), **mọi layout** (mỗi layout một khối `*Paper_Space…`, đúng tên, khổ giấy, thứ tự tab), VIEWPORT gốc (tâm/chiều cao nhìn, khoá tỉ lệ), LWPOLYLINE, **HATCH gốc** (biên có cung, mẫu ANSI/ISO, tỉ lệ, góc), MTEXT nhiều dòng, **TOLERANCE** (GD&T), DIMENSION có chữ dung sai theo cú pháp AutoCAD, **bề dày nét** (370) và **màu RGB** (420) của layer và đối tượng, chữ Unicode UTF-8. File được kiểm tra bằng thư viện ezdxf (audit 0 lỗi).
+- **Mở & lưu DWG** (bản cài đặt): CADIQQ gọi ngầm **ODA File Converter** (miễn phí, của Open Design Alliance) để chuyển DWG → DXF khi mở và DXF → DWG (2018 / 2013 / 2010) khi lưu. Mở file `.dwg` bằng Ctrl+O, kéo-thả hoặc nhấp đúp; lệnh Lưu giữ nguyên định dạng DWG.
+  - CADIQQ **không đóng gói sẵn** ODA (điều khoản của ODA không cho phép phân phối lại). Lần đầu chạy, hoặc khi mở DWG mà máy chưa có ODA, hộp thoại **Hỗ trợ DWG** (lệnh `DWGSETUP`, menu Công cụ) cho phép: *Tải & cài ODA* (Windows: tải bộ cài từ opendesign.com rồi mở trình cài, người dùng tự đồng ý điều khoản; macOS/Linux: mở trang tải), *Kiểm tra lại*, *Chỉ đường dẫn…* tới `ODAFileConverter`.
+  - Vị trí tự tìm: Windows `C:\Program Files\ODA\ODAFileConverter*\`, macOS `/Applications/ODAFileConverter.app`, Linux `/usr/bin`, `/usr/local/bin`, `/opt/ODAFileConverter*`.
+  - Bản chạy trong trình duyệt chỉ mở DXF.
+- **Lưu thành** (Ctrl+Shift+S) hỏi định dạng: DXF R2018 (khuyên dùng), DXF R12, hoặc DWG 2018/2013/2010 (bản cài đặt); R12 dành cho phần mềm/máy CNC cũ. Lệnh Lưu (Ctrl+S) giữ định dạng đã chọn; file mở từ DXF R12 được lưu lại R12.
+- **Lưu DXF R12 (AC1009)** — định dạng mọi phần mềm CAD đều đọc được (AutoCAD, BricsCAD, ZWCAD, GstarCAD, LibreCAD, DraftSight, QCAD); kích thước được ghi thành DIMENSION + khối `*Dn`; khối được ghi thành BLOCK + INSERT; layout được ghi thành không gian giấy R12 (đối tượng `67=1`, thực thể VIEWPORT với XDATA `MVIEW` của AutoCAD, `$PLIMMAX` = khổ giấy). Khi mở, CADIQQ đọc không gian giấy R12 và R2000+ (kể cả các khối `*Paper_Space0…`) thành layout và tự nhận khổ giấy. R12 không có thực thể HATCH nên mặt cắt được ghi như AutoCAD R12 (khối vô danh `*X` chứa đường mẫu/miền tô), kèm dữ liệu mở rộng XDATA `CADIQQ` để khi mở lại bằng CADIQQ vẫn là mặt cắt sửa được.
+- **Xuất SVG** (đúng tỉ lệ mm), **PNG** 3000 px, **In / PDF** (A3 ngang trên desktop).
+- Kéo-thả file DXF vào cửa sổ, danh sách file gần đây, **tự lưu** và khôi phục khi mở lại.
+
+### Song ngữ Việt / Anh
+- Nút **VI | EN** ở góc phải thanh tab, lệnh `LANGUAGE` (`LANG`, `NGONNGU`), hoặc menu **Trợ giúp → Ngôn ngữ / Language** trong bản cài đặt. Đổi ngay không cần khởi động lại; lựa chọn được ghi nhớ.
+- Dịch toàn bộ giao diện: ribbon, chú thích nút, bảng thuộc tính, hộp thoại, lời nhắc và thông báo dòng lệnh, nhãn bắt điểm trên màn vẽ, menu và hộp thoại hệ thống của Electron.
+- Tên lệnh và từ khoá tuỳ chọn vẫn theo AutoCAD (LINE, [Undo], ...), nên dùng được như nhau ở cả hai ngôn ngữ.
+- Nội dung bản vẽ (chữ, tên layer, tên layout, nhãn khung tên TCVN) không bị dịch.
+
+### Phím tắt
+Enter / Space = xác nhận hoặc lặp lệnh trước · Esc = huỷ / bỏ chọn · nhấp phải = Enter · Ctrl+Z/Y · Ctrl+C/V · Ctrl+A · Ctrl+S / Ctrl+Shift+S · Ctrl+O · Ctrl+N · Ctrl+P · Delete · ↑↓ lịch sử lệnh · Tab chọn gợi ý lệnh · F2 mở rộng lịch sử.
+Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp nút giữa = Zoom Extents · kéo trái→phải = cửa sổ chọn (xanh dương), phải→trái = cắt ngang (xanh lá) · Shift+nhấp = bỏ chọn · nhấp đúp đối tượng = mở thuộc tính.
+
+---
+
+## 4. Giới hạn hiện tại & lộ trình
+
+| Hạng mục | Trạng thái | Hướng phát triển |
+|---|---|---|
+| DWG | Mở/lưu qua ODA File Converter (người dùng cài một lần); chưa thử với bản ODA thật trên máy phát triển | Gói kèm ODA nếu có giấy phép phân phối lại của ODA |
+| Khối | Có BLOCK/INSERT/thư viện; ATTRIB đọc thành chữ rời | Sửa khối tại chỗ (BEDIT/REFEDIT), WBLOCK, thuộc tính khối (ATTDEF), khối động |
+| HATCH | Không liên kết với biên (sửa biên không tự cập nhật); tô gradient chưa có | Mặt cắt liên kết, GRADIENT, thêm mẫu .pat tuỳ chọn |
+| Layout | DXF R12 chỉ lưu 1 layout (R2018 lưu tất cả); khung nhìn chữ nhật; thao tác của lệnh đang chạy không bị giới hạn trong khung | Khung nhìn đa giác/xoay, đóng băng layer theo khung nhìn, in hàng loạt nhiều layout ra PDF |
+| Elip, spline | Đổi sang đa tuyến xấp xỉ | Thực thể ELLIPSE/SPLINE gốc |
+| Lưu DXF | R2018 và R12; chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP), lưu DWG qua ODA File Converter |
+| Thư viện ký hiệu | — | Ký hiệu điện IEC 60617, bulông/ốc/ổ lăn ISO, cửa/cột kiến trúc |
+| Cơ khí chính xác | Có dung sai kích thước, ISO 286 ≤ 500 mm, GD&T, ký hiệu nhám (khối) | ISO 286 đến 3150 mm và các miền a, b, v–zc; chuỗi kích thước (tolerance stack-up) |
+| Hiệu năng | Phù hợp bản vẽ vài chục nghìn đối tượng | Chỉ mục không gian (R-tree), vẽ WebGL cho bản vẽ rất lớn |
+
+## Hiệu năng
+
+- Bản vẽ được vẽ một lần vào ảnh đệm; di chuột chỉ vẽ lại con trỏ, nét bắt điểm và hình xem trước.
+- Khi kéo (pan) hoặc lăn chuột (zoom), ảnh đệm được dịch/phóng ngay; dừng tay 0,15 giây thì vẽ lại sắc nét.
+- Nét mảnh cùng màu/kiểu được gộp thành một lần vẽ theo điểm ảnh màn hình; khối (block) lồng nhau được bung một lần và lưu sẵn khung bao.
+- Canvas chính dùng chế độ độ trễ thấp (desynchronized): hình đưa thẳng lên màn hình nên dấu cộng bám sát chuột hơn.
+- Bắt điểm trên giấy (layout) bắt được cả hình mô hình hiện trong khung nhìn; vùng dày nét chọn 60 nét gần con trỏ nhất.
+- Đo: `node tools/bench.js` (bản vẽ thử ~42.000 đối tượng) hoặc `node tools/bench.js --file ban-ve.dwg [--view x1,y1,x2,y2 | --view layout:Tên]`.
+

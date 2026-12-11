@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; script-src 'self'">
+  <title>CADIQQ 2D</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <header id="ribbon">
+      <div id="tabs">
+        <span class="brand">CADIQQ<b>2D</b></span>
+        <button class="tab active" data-tab="home">Trang chủ</button>
+        <button class="tab" data-tab="annotate">Chú thích</button>
+        <button class="tab" data-tab="view">Hiển thị</button>
+        <button class="tab" data-tab="file">Tệp</button>
+        <span class="spacer"></span>
+        <span id="docTitle"></span>
+        <button id="langBtn" class="langBtn" title="Ngôn ngữ / Language" data-noi18n><span data-l="vi">VI</span><span data-l="en">EN</span></button>
+      </div>
+      <div id="panels"></div>
+    </header>
+
+    <main id="workspace">
+      <div id="canvasWrap">
+        <canvas id="canvas" tabindex="0"></canvas>
+        <div id="dynTip" class="hidden"></div>
+        <div id="spaceTabs"></div>
+      </div>
+      <aside id="side">
+        <section id="propsPanel">
+          <h3>Thuộc tính <button id="propsClose" title="Ẩn">×</button></h3>
+          <div id="propsBody"></div>
+        </section>
+        <section id="layersQuick">
+          <h3>Layer <button id="layersOpen" title="Quản lý layer (LA)">⚙</button></h3>
+          <div id="layersList"></div>
+        </section>
+      </aside>
+    </main>
+
+    <footer id="bottom">
+      <div id="cmdHistory"></div>
+      <div id="cmdLine">
+        <span id="cmdPrompt">Lệnh:</span>
+        <input id="cmdInput" autocomplete="off" spellcheck="false">
+        <div id="cmdSuggest" class="hidden"></div>
+      </div>
+      <div id="status">
+        <span id="coords">0.0000, 0.0000</span>
+        <span class="sep"></span>
+        <button class="tog" data-tog="grid" title="Lưới (F7)">GRID</button>
+        <button class="tog" data-tog="snap" title="Bắt lưới (F9)">SNAP</button>
+        <button class="tog" data-tog="ortho" title="Trực giao (F8)">ORTHO</button>
+        <button class="tog" data-tog="polar" title="Theo dõi cực (F10)">POLAR</button>
+        <button class="tog" data-tog="osnap" title="Bắt điểm đối tượng (F3) — nhấp phải để thiết lập">OSNAP</button>
+        <button class="tog" data-tog="lwt" title="Hiện bề dày nét">LWT</button>
+        <button class="tog" data-tog="dyn" title="Nhập động tại con trỏ (F12)">DYN</button>
+        <span class="spacer"></span>
+        <span id="selInfo"></span>
+        <span id="units">Đơn vị: mm</span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="modal" class="hidden"><div id="modalBox"></div></div>
+  <input type="file" id="fileInput" accept=".dxf,.DXF,.dwg,.DWG" class="hidden">
+
+  <datalist id="isoClasses"></datalist>
+  <script src="js/i18n.js"></script>
+  <script src="js/lang-en.js"></script>
+  <script src="js/geom.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/hatch.js"></script>
+  <script src="js/blocks.js"></script>
+  <script src="js/tolerance.js"></script>
+  <script src="js/layout.js"></script>
+  <script src="js/doc.js"></script>
+  <script src="js/dxf.js"></script>
+  <script src="js/dxf2018.js"></script>
+  <script src="js/view.js"></script>
+  <script src="js/snap.js"></script>
+  <script src="js/commands.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,715 @@
+/* CADIQQ - Đọc/ghi DXF (ASCII). Đọc: R12 → R2018. Ghi: AC1009 (R12) tương thích AutoCAD, BricsCAD, LibreCAD, ZWCAD... */
+(function (CAD) {
+  'use strict';
+  const G = CAD.G, E = CAD.E, M = CAD.M;
+  const D2R = Math.PI / 180;
+
+  /* ================== GIẢI MÃ ================== */
+  function decodeBytes(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    let txt = new TextDecoder('utf-8', { fatal: false }).decode(u8);
+    if (txt.indexOf('\uFFFD') >= 0) {
+      const m = /\$DWGCODEPAGE\s*\r?\n\s*3\s*\r?\n\s*(\S+)/.exec(txt);
+      const cp = m ? m[1].toUpperCase() : 'ANSI_1252';
+      const map = { ANSI_1258: 'windows-1258', ANSI_1252: 'windows-1252', ANSI_1250: 'windows-1250', ANSI_1251: 'windows-1251', ANSI_932: 'shift_jis', ANSI_936: 'gbk', ANSI_949: 'euc-kr', ANSI_950: 'big5' };
+      try { txt = new TextDecoder(map[cp] || 'windows-1252').decode(u8); } catch (e) { /* giữ utf-8 */ }
+    }
+    return txt;
+  }
+  const unescapeText = (s) => s
+    .replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%')
+    .replace(/%%[uUoO]/g, '');
+  const mtextPlain = (s) => unescapeText(s)
+    .replace(/\\P/g, '\n').replace(/\\~/g, ' ')
+    .replace(/\\[ACcFfHhQqTtWw][^;\\]*;/g, '')
+    .replace(/\\S([^;^#/]*)[\^#/]([^;]*);/g, '$1/$2')
+    .replace(/\\[LlOoKk]/g, '').replace(/\\\\/g, '\\').replace(/[{}]/g, '');
+
+  /* ================== ĐỌC ================== */
+  function parse(input) {
+    const text = typeof input === 'string' ? input : decodeBytes(input);
+    const raw = text.split(/\r\n|\r|\n/);
+    const pairs = [];
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      const code = parseInt(raw[i].trim(), 10);
+      if (isNaN(code)) { i -= 1; continue; }
+      pairs.push([code, raw[i + 1]]);
+    }
+    const res = { layers: [], blocks: {}, entities: [], header: {}, unsupported: {}, ltypes: {}, layoutObjs: [], blockRecords: {} };
+    let i = 0;
+    const next = () => pairs[i++];
+    const peek = () => pairs[i];
+
+    /* Gom 1 bản ghi (từ code 0 tới trước code 0 kế tiếp) */
+    function record() {
+      const head = next(); const rec = { type: head[1].trim(), g: [] };
+      while (i < pairs.length && pairs[i][0] !== 0) rec.g.push(next());
+      return rec;
+    }
+    while (i < pairs.length) {
+      const p = next();
+      if (p[0] === 0 && p[1].trim() === 'SECTION') {
+        const nm = next()[1].trim();
+        if (nm === 'HEADER') readHeader();
+        else if (nm === 'TABLES') readTables();
+        else if (nm === 'BLOCKS') readBlocks();
+        else if (nm === 'ENTITIES') res.entities = readEntities('ENDSEC');
+        else if (nm === 'OBJECTS') readObjects();
+        else skipSection();
+      }
+    }
+    /** OBJECTS: chỉ lấy LAYOUT (tên, thứ tự tab, khổ giấy, khối không gian giấy) */
+    function readObjects() {
+      while (i < pairs.length) {
+        if (peek()[0] !== 0) { next(); continue; }
+        const r = record(); if (r.type === 'ENDSEC') return;
+        if (r.type !== 'LAYOUT') continue;
+        const o = { name: '', tab: 0, w: 0, h: 0, rot: 0, br: '' };
+        for (const [c, v] of r.g) { if (c === 1) o.name = v.trim(); else if (c === 71) o.tab = +v; else if (c === 44) o.w = +v; else if (c === 45) o.h = +v; else if (c === 73) o.rot = +v; else if (c === 330) o.br = v.trim().toUpperCase(); }
+        res.layoutObjs.push(o);
+      }
+    }
+    function skipSection() { while (i < pairs.length) { const p = next(); if (p[0] === 0 && p[1].trim() === 'ENDSEC') return; } }
+    function readHeader() {
+      let v = null;
+      while (i < pairs.length) {
+        const p = next();
+        if (p[0] === 0 && p[1].trim() === 'ENDSEC') return;
+        if (p[0] === 9) { v = p[1].trim(); res.header[v] = {}; }
+        else if (v) res.header[v][p[0]] = p[1].trim();
+      }
+    }
+    function readTables() {
+      while (i < pairs.length) {
+        if (peek()[0] !== 0) { next(); continue; }
+        const r = record();
+        if (r.type === 'ENDSEC') return;
+        if (r.type === 'BLOCK_RECORD') { let hh = '', nm2 = ''; for (const [c, v] of r.g) { if (c === 5) hh = v.trim().toUpperCase(); else if (c === 2) nm2 = v.trim(); } if (hh) res.blockRecords[hh] = nm2.toUpperCase(); }
+        if (r.type === 'LAYER') {
+          const l = { name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true };
+          for (const [c, v] of r.g) {
+            if (c === 2) l.name = v.trim();
+            else if (c === 62) { const n = parseInt(v, 10); l.color = Math.abs(n) || 7; l.on = n >= 0; }
+            else if (c === 6) l.lt = v.trim().toUpperCase();
+            else if (c === 70) { const f = parseInt(v, 10); l.frozen = !!(f & 1); l.locked = !!(f & 4); }
+            else if (c === 370) { const w = parseInt(v, 10); l.lw = w >= 0 ? w / 100 : -3; }
+            else if (c === 290) l.plot = v.trim() !== '0';
+            else if (c === 420) { const n = parseInt(v, 10); l.color = '#' + n.toString(16).padStart(6, '0'); }
+          }
+          res.layers.push(l);
+        } else if (r.type === 'LTYPE') {
+          let name = null; const pat = [];
+          for (const [c, v] of r.g) { if (c === 2) name = v.trim().toUpperCase(); else if (c === 49) pat.push(parseFloat(v)); }
+          if (name) res.ltypes[name] = pat;
+        }
+      }
+    }
+    function readBlocks() {
+      while (i < pairs.length) {
+        if (peek()[0] !== 0) { next(); continue; }
+        const r = record();
+        if (r.type === 'ENDSEC') return;
+        if (r.type === 'BLOCK') {
+          const b = { name: '', base: { x: 0, y: 0 } };
+          for (const [c, v] of r.g) { if (c === 2) b.name = v.trim(); else if (c === 10) b.base.x = +v; else if (c === 20) b.base.y = +v; }
+          b.entities = readEntities('ENDBLK');
+          res.blocks[b.name.toUpperCase()] = b;
+        }
+      }
+    }
+    function readEntities(endTag) {
+      const list = [];
+      while (i < pairs.length) {
+        if (peek()[0] !== 0) { next(); continue; }
+        const r = record();
+        if (r.type === endTag || r.type === 'ENDSEC') return list;
+        if (r.type === 'POLYLINE') {
+          r.vertices = [];
+          while (i < pairs.length) { const v = record(); if (v.type === 'VERTEX') r.vertices.push(v); else break; }
+        }
+        list.push(r);
+      }
+      return list;
+    }
+    return res;
+  }
+
+  /* ----- Chuyển bản ghi → entity ----- */
+  const gv = (rec, code, def) => { for (const [c, v] of rec.g) if (c === code) return v; return def; };
+  const gn = (rec, code, def = 0) => { const v = gv(rec, code); return v === undefined ? def : parseFloat(v); };
+  const gAll = (rec, code) => rec.g.filter((x) => x[0] === code).map((x) => x[1]);
+  const pt = (rec, cx) => ({ x: gn(rec, cx), y: gn(rec, cx + 10) });
+
+  function common(rec) {
+    const o = { layer: (gv(rec, 8, '0') || '0').trim() };
+    const c = gv(rec, 62); o.color = c === undefined ? 'BYLAYER' : (parseInt(c, 10) === 256 ? 'BYLAYER' : (parseInt(c, 10) === 0 ? 'BYBLOCK' : Math.abs(parseInt(c, 10))));
+    const tc = gv(rec, 420); if (tc !== undefined) o.color = '#' + parseInt(tc, 10).toString(16).padStart(6, '0');
+    const lt = gv(rec, 6); o.lt = lt ? lt.trim().toUpperCase() : 'BYLAYER'; if (o.lt === 'BYBLOCK') o.lt = 'BYLAYER';
+    const lw = gv(rec, 370); o.lw = lw === undefined ? -1 : (parseInt(lw, 10) >= 0 ? parseInt(lw, 10) / 100 : -1);
+    return o;
+  }
+  /** Xử lý trục pháp tuyến (OCS) khi extrusion Z = -1 (phổ biến với đối tượng đối xứng gương) */
+  const ocsFlip = (rec) => gn(rec, 230, 1) < 0;
+
+  function convert(rec, ctx) {
+    const o = common(rec); const flip = ocsFlip(rec);
+    const fx = (p) => flip ? { x: -p.x, y: p.y } : p;
+    if (rec.type === 'LWPOLYLINE' && /"t":"vpclip"/.test(xdata(rec, 'CADIQQ') || '')) return []; // đường bao cắt của khung nhìn chữ L
+    switch (rec.type) {
+      case 'LINE': return [Object.assign(o, { type: 'line', p1: pt(rec, 10), p2: pt(rec, 11) })];
+      case 'CIRCLE': return [Object.assign(o, { type: 'circle', c: fx(pt(rec, 10)), r: gn(rec, 40) })];
+      case 'ARC': {
+        let a1 = gn(rec, 50) * D2R, a2 = gn(rec, 51) * D2R;
+        if (flip) { const t = Math.PI - a2; a2 = Math.PI - a1; a1 = t; }
+        return [Object.assign(o, { type: 'arc', c: fx(pt(rec, 10)), r: gn(rec, 40), a1: G.normAng(a1), a2: G.normAng(a2) })];
+      }
+      case 'LWPOLYLINE': {
+        const pts = []; let cur = null;
+        for (const [c, v] of rec.g) {
+          if (c === 10) { cur = { x: +v, y: 0, b: 0 }; pts.push(cur); }
+          else if (c === 20 && cur) cur.y = +v;
+          else if (c === 42 && cur) cur.b = +v;
+        }
+        const P = pts.map((p) => flip ? { x: -p.x, y: p.y, b: -p.b } : p);
+        return [Object.assign(o, { type: 'pline', pts: P, closed: !!(parseInt(gv(rec, 70, '0'), 10) & 1) })];
+      }
+      case 'POLYLINE': {
+        const f = parseInt(gv(rec, 70, '0'), 10);
+        if (f & (16 | 64)) { ctx.unsupported['POLYLINE 3D-MESH'] = (ctx.unsupported['POLYLINE 3D-MESH'] || 0) + 1; return []; }
+        const pts = rec.vertices.filter((v) => !(parseInt(gv(v, 70, '0'), 10) & 16)).map((v) => ({ x: gn(v, 10), y: gn(v, 20), b: gn(v, 42) }));
+        const P = pts.map((p) => flip ? { x: -p.x, y: p.y, b: -p.b } : p);
+        return [Object.assign(o, { type: 'pline', pts: P, closed: !!(f & 1) })];
+      }
+      case 'POINT': return [Object.assign(o, { type: 'point', p: pt(rec, 10) })];
+      case 'SOLID': case 'TRACE': case '3DFACE': {
+        const p = [pt(rec, 10), pt(rec, 11), pt(rec, 12), pt(rec, 13)];
+        if (rec.type === '3DFACE') { const q = p[2]; p[2] = p[3]; p[3] = q; }
+        return [Object.assign(o, { type: rec.type === '3DFACE' ? 'pline' : 'solid', pts: rec.type === '3DFACE' ? [p[0], p[1], p[3], p[2]].map((q) => ({ x: q.x, y: q.y, b: 0 })) : p, closed: true })];
+      }
+      case 'TEXT': case 'ATTRIB': case 'ATTDEF': {
+        if (rec.type === 'ATTDEF') return [];
+        const ha = parseInt(gv(rec, 72, '0'), 10), va = parseInt(gv(rec, rec.type === 'TEXT' ? 73 : 74, '0'), 10);
+        let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined) p = pt(rec, 11);
+        if (ha === 3 || ha === 5) p = pt(rec, 10);
+        return [Object.assign(o, { type: 'text', p, h: gn(rec, 40, 2.5), rot: gn(rec, 50) * D2R, text: unescapeText(gv(rec, 1, '')), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va, wf: gn(rec, 41, 1) })];
+      }
+      case 'MTEXT': {
+        const s = gAll(rec, 3).join('') + gv(rec, 1, '');
+        const att = parseInt(gv(rec, 71, '1'), 10);
+        let rot = gn(rec, 50) * D2R; if (gv(rec, 11) !== undefined) rot = Math.atan2(gn(rec, 21), gn(rec, 11));
+        return [Object.assign(o, { type: 'text', p: pt(rec, 10), h: gn(rec, 40, 2.5), rot, text: mtextPlain(s), ha: (att - 1) % 3, va: 3 - Math.floor((att - 1) / 3) === 1 ? 1 : 3 - Math.floor((att - 1) / 3) })];
+      }
+      case 'ELLIPSE': {
+        const c = pt(rec, 10), mj = pt(rec, 11), ratio = gn(rec, 40, 1);
+        let s = gn(rec, 41, 0), e = gn(rec, 42, Math.PI * 2); if (e <= s) e += Math.PI * 2;
+        const a = G.len(mj), rot = Math.atan2(mj.y, mj.x), b = a * ratio; const n = Math.max(24, Math.ceil((e - s) / (Math.PI * 2) * 96));
+        const pts = []; for (let k = 0; k <= n; k++) { const t = s + (e - s) * k / n; let q = G.rot({ x: c.x + a * Math.cos(t), y: c.y + b * Math.sin(t) }, c, rot); if (flip) q = { x: -q.x, y: q.y }; pts.push({ x: q.x, y: q.y, b: 0 }); }
+        const closed = Math.abs(e - s - Math.PI * 2) < 1e-6; if (closed) pts.pop();
+        return [Object.assign(o, { type: 'pline', pts, closed })];
+      }
+      case 'SPLINE': {
+        const fit = []; const ctrl = [];
+        const xs10 = gAll(rec, 10), ys10 = gAll(rec, 20), xs11 = gAll(rec, 11), ys11 = gAll(rec, 21);
+        xs10.forEach((x, k) => ctrl.push({ x: +x, y: +ys10[k] })); xs11.forEach((x, k) => fit.push({ x: +x, y: +ys11[k] }));
+        const knots = gAll(rec, 40).map(Number); const deg = parseInt(gv(rec, 71, '3'), 10);
+        let pts = fit.length >= 2 ? fit : bspline(ctrl, knots, deg);
+        return [Object.assign(o, { type: 'pline', pts: pts.map((p) => ({ x: p.x, y: p.y, b: 0 })), closed: !!(parseInt(gv(rec, 70, '0'), 10) & 1) && fit.length < 2 ? false : false })];
+      }
+      case 'DIMENSION': return convertDim(rec, o, ctx);
+      case 'LEADER': {
+        const xs = gAll(rec, 10), ys = gAll(rec, 20); const pts = xs.map((x, k) => ({ x: +x, y: +ys[k], b: 0 }));
+        return pts.length >= 2 ? [Object.assign(o, { type: 'pline', pts, closed: false })] : [];
+      }
+      case 'INSERT': return convertInsert(rec, o, ctx);
+      case 'HATCH': return convertHatch(rec, o, ctx);
+      case 'VIEWPORT': {
+        const id = parseInt(gv(rec, 69, '0'), 10); const c = pt(rec, 10); const wd = gn(rec, 40), ht = gn(rec, 41);
+        const xd = xdata(rec, 'CADIQQ'); let j = null; if (xd) { try { j = JSON.parse(xd); } catch (err) { j = null; } }
+        if (id === 1 || (j && j.t === 'layout')) { ctx.paperVp = { w: wd, h: ht, j }; return []; }
+        if (!(wd > 0 && ht > 0)) return [];
+        if (j && j.t === 'vport') { return [Object.assign(o, { type: 'vport', p: c, w: wd, h: ht, vc: j.vc, scale: j.scale, locked: false }, j.cut && j.cut.w > 0 ? { cut: { w: +j.cut.w, h: +j.cut.h } } : {})]; }
+        let vh = gn(rec, 45, 0), vc = pt(rec, 12);
+        if (!(vh > 0)) { // R12: XDATA ACAD MVIEW → 1040: xoắn, chiều cao, tâm X, tâm Y
+          let on = false; const f40 = [];
+          for (const [cd, v] of rec.g) { if (cd === 1001) on = v.trim() === 'ACAD'; else if (on && cd === 1040) f40.push(+v); }
+          if (f40.length >= 4) { vh = f40[1]; vc = { x: f40[2], y: f40[3] }; }
+        }
+        if (!(vh > 0)) return [];
+        return [Object.assign(o, { type: 'vport', p: c, w: wd, h: ht, vc, scale: ht / vh, locked: false })];
+      }
+      case 'TOLERANCE': {
+        const rows = CAD.Tol.parseAcadTol(gv(rec, 1, '')); if (!rows.length) return [];
+        const d = pt(rec, 11); const rot = d.x || d.y ? Math.atan2(d.y, d.x) : 0;
+        const xs = xdata(rec, 'CADIQQ'); let j = null; if (xs) { try { j = JSON.parse(xs); } catch (err) { j = null; } }
+        if (j && j.t === 'fcf') return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows })];
+        return [Object.assign(o, { type: 'fcf', p: pt(rec, 10), rot: G.normAng(rot), h: ctx.dimtxt || 2.5, rows })];
+      }
+      default:
+        ctx.unsupported[rec.type] = (ctx.unsupported[rec.type] || 0) + 1; return [];
+    }
+  }
+
+  /** Nội suy B-spline (de Boor) thành điểm */
+  function bspline(ctrl, knots, deg) {
+    const n = ctrl.length; if (n < 2) return ctrl;
+    if (!knots || knots.length !== n + deg + 1) { return ctrl; }
+    const out = []; const t0 = knots[deg], t1 = knots[n]; const steps = Math.max(32, n * 12);
+    for (let s = 0; s <= steps; s++) {
+      let t = t0 + (t1 - t0) * s / steps; if (s === steps) t = t1 - 1e-10;
+      let k = deg; while (k < n - 1 && t >= knots[k + 1]) k++;
+      const d = []; for (let j = 0; j <= deg; j++) d.push({ ...ctrl[k - deg + j] });
+      for (let r = 1; r <= deg; r++) for (let j = deg; j >= r; j--) {
+        const i0 = k - deg + j; const den = knots[i0 + deg - r + 1] - knots[i0]; const a = den === 0 ? 0 : (t - knots[i0]) / den;
+        d[j] = { x: (1 - a) * d[j - 1].x + a * d[j].x, y: (1 - a) * d[j - 1].y + a * d[j].y };
+      }
+      out.push(d[deg]);
+    }
+    return out;
+  }
+
+  function convertDim(rec, o, ctx) {
+    const t = parseInt(gv(rec, 70, '0'), 10) & 7;
+    let txt = gv(rec, 1, ''); txt = txt === '<>' ? '' : unescapeText(txt);
+    const p10 = pt(rec, 10), p11 = pt(rec, 11), p13 = pt(rec, 13), p14 = pt(rec, 14), p15 = pt(rec, 15), p16 = pt(rec, 16);
+    o.type = 'dim'; o.txt = txt;
+    const xd = xdata(rec, 'CADIQQ'); let j = null; if (xd) { try { j = JSON.parse(xd); } catch (err) { j = null; } }
+    if (j && j.t === 'tol') { o.tol = j.tol; o.txt = j.txt || ''; }
+    else if (txt) { // Nhận dạng dung sai từ chữ thay thế của AutoCAD
+      const num = (v) => parseFloat(String(v).replace('−', '-'));
+      let m;
+      if ((m = /^<>\s*\{?(?:\\H[\d.]+x;)?\\S\s*([+\-−]?[\d.]+)\s*\^\s*([+\-−]?[\d.]+)\s*;\}?$/.exec(txt))) { o.tol = { mode: 'dev', up: num(m[1]), lo: num(m[2]) }; o.txt = ''; }
+      else if ((m = /^<>\s*(?:±|%%[pP])\s*([\d.]+)$/.exec(txt))) { o.tol = { mode: 'sym', up: num(m[1]) }; o.txt = ''; }
+      else if ((m = /^<>\s*((?:JS|[A-Z])\d{1,2}(?:\/(?:js|[a-z])\d{1,2})?|(?:js|[a-z])\d{1,2})$/.exec(txt))) { o.tol = { mode: 'fit', fit: m[1] }; o.txt = ''; }
+    }
+    if (t === 0 || t === 1) {
+      Object.assign(o, { dt: t === 0 ? 'linear' : 'aligned', p1: p13, p2: p14, p3: p10, rot: gn(rec, 50) * D2R });
+      return [o];
+    }
+    if (t === 4 || t === 3) {
+      const c = t === 4 ? p10 : G.mid(p10, p15); const r = G.dist(c, p15);
+      let tp = p11; if (G.dist(c, tp) < 1e-9) tp = p15;
+      Object.assign(o, { dt: t === 4 ? 'radius' : 'diameter', c, r, tp });
+      return [o];
+    }
+    if (t === 2) {
+      const x = G.lineLine(p13, p14, p15, p10); if (!x) return [];
+      const c = x.pt; const r = G.dist(c, p16);
+      const dirs = [G.ang(c, p14), G.ang(c, p13), G.ang(c, p10), G.ang(c, p15)];
+      const far = (a, b) => G.dist(c, a) > G.dist(c, b) ? a : b;
+      const q1 = far(p13, p14), q2 = far(p15, p10);
+      let a1 = G.ang(c, q1), a2 = G.ang(c, q2); const am = G.ang(c, p16);
+      const cands = [[a1, a2], [a2, a1], [a1 + Math.PI, a2], [a2, a1 + Math.PI], [a1, a2 + Math.PI], [a2 + Math.PI, a1]];
+      for (const [s, e] of cands) if (G.angOnArc(am, s, e) && G.sweep(s, e) < Math.PI) { a1 = G.normAng(s); a2 = G.normAng(e); break; }
+      void dirs;
+      Object.assign(o, { dt: 'angular', c, r, a1, a2, q1, q2 });
+      return [o];
+    }
+    // Loại khác (tọa độ, góc 3 điểm...) → bung khối hình học
+    const bn = (gv(rec, 2, '') || '').trim().toUpperCase();
+    if (bn && ctx.blocks[bn]) return expandBlock(ctx.blocks[bn], [1, 0, 0, 1, 0, 0], o, ctx, 0);
+    return [];
+  }
+
+  /** INSERT → tham chiếu khối (giữ liên kết). MINSERT → nhiều tham chiếu. XDATA CADIQQ → khôi phục mặt cắt */
+  function convertInsert(rec, o, ctx) {
+    const xd = xdata(rec, 'CADIQQ');
+    if (xd) { try { const j = JSON.parse(xd); if (j.t === 'hatch') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'hatch', loops: j.loops, pat: j.pat, scale: j.scale, ang: j.ang, org: j.org })]; }
+      if (j.t === 'tblock') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'tblock', p: j.p, w: j.w, h: j.h, style: j.style, ml: j.ml, mo: j.mo, f: j.f || {} })]; }
+      if (j.t === 'fcf') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows })]; } } catch (e) { /* bỏ qua */ } }
+    const name = (gv(rec, 2, '') || '').trim(); if (!ctx.blocks[name.toUpperCase()]) return [];
+    let ip = pt(rec, 10); let sx = gn(rec, 41, 1); const sy = gn(rec, 42, 1); let rot = gn(rec, 50) * D2R;
+    const cols = Math.max(1, parseInt(gv(rec, 70, '1'), 10) || 1), rows = Math.max(1, parseInt(gv(rec, 71, '1'), 10) || 1);
+    const cs = gn(rec, 44), rs = gn(rec, 45);
+    const flip = ocsFlip(rec);
+    const out = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      let p = G.add(ip, G.rot({ x: c * cs, y: r * rs }, { x: 0, y: 0 }, rot));
+      const e = Object.assign({}, o, { type: 'insert', name, p, sx, sy, rot });
+      if (flip) { e.p = { x: -p.x, y: p.y }; e.rot = G.normAng(-rot); e.sx = -sx; }
+      e.rot = G.normAng(e.rot);
+      out.push(e);
+    }
+    return out;
+  }
+  const xdata = (rec, app) => {
+    let on = false; const parts = [];
+    for (const [c, v] of rec.g) { if (c === 1001) on = v.trim() === app; else if (on && c === 1000) parts.push(v); }
+    return parts.length ? parts.join('') : null;
+  };
+
+  /** HATCH (R2000+) → mặt cắt */
+  function convertHatch(rec, o, ctx) {
+    const g = rec.g; let i = 0;
+    const take = (code) => { while (i < g.length && g[i][0] !== code) i++; return i < g.length ? g[i++][1] : undefined; };
+    const peekCode = () => (i < g.length ? g[i][0] : null);
+    const pat = (gv(rec, 2, 'ANSI31') || 'ANSI31').trim().toUpperCase();
+    const solid = parseInt(gv(rec, 70, '0'), 10) === 1;
+    const flip = ocsFlip(rec);
+    const n = parseInt(take(91) || '0', 10);
+    const loops = [];
+    const arcEdge = (c, r, s, e, ccw, outPts) => {
+      let S = s, Eend = e; if (!ccw) { S = -s; Eend = -e; }
+      let sw = ccw ? G.normAng(G.rad(Eend - S)) : G.normAng(G.rad(S - Eend)); if (sw < 1e-9) sw = G.TAU;
+      const nseg = Math.max(1, Math.ceil(sw / (Math.PI / 2))); const b = Math.tan(sw / nseg / 4) * (ccw ? 1 : -1);
+      for (let k = 0; k < nseg; k++) { const a = G.rad(S) + (ccw ? 1 : -1) * sw * k / nseg; const q = G.polar(c, a, r); outPts.push({ x: q.x, y: q.y, b }); }
+    };
+    for (let pIdx = 0; pIdx < n && i < g.length; pIdx++) {
+      const flags = parseInt(take(92) || '0', 10); const loop = [];
+      if (flags & 2) {
+        const hasB = parseInt(take(72) || '0', 10); take(73); const nv = parseInt(take(93) || '0', 10);
+        for (let k = 0; k < nv; k++) { const x = +take(10), y = +take(20); let b = 0; if (hasB && peekCode() === 42) b = +g[i++][1]; loop.push({ x, y, b }); }
+      } else {
+        const ne = parseInt(take(93) || '0', 10);
+        for (let k = 0; k < ne; k++) {
+          const t = parseInt(take(72) || '0', 10);
+          if (t === 1) { const x = +take(10), y = +take(20); take(11); take(21); loop.push({ x, y, b: 0 }); }
+          else if (t === 2) { const c = { x: +take(10), y: +take(20) }; const r = +take(40), s = +take(50), e = +take(51); const ccw = parseInt(take(73) || '1', 10) !== 0; arcEdge(c, r, s, e, ccw, loop); }
+          else if (t === 3) {
+            const c = { x: +take(10), y: +take(20) }, mj = { x: +take(11), y: +take(21) }; const ratio = +take(40); let s = +take(50), e = +take(51); const ccw = parseInt(take(73) || '1', 10) !== 0;
+            if (!ccw) { s = -s; e = -e; }
+            let sw = ccw ? G.normAng(G.rad(e - s)) : -G.normAng(G.rad(s - e)); if (Math.abs(sw) < 1e-9) sw = G.TAU;
+            const a = G.len(mj), rt = Math.atan2(mj.y, mj.x);
+            for (let k = 0; k < 32; k++) { const tt = G.rad(s) + sw * k / 32; const q = G.rot({ x: c.x + a * Math.cos(tt), y: c.y + a * ratio * Math.sin(tt) }, c, rt); loop.push({ x: q.x, y: q.y, b: 0 }); }
+          } else if (t === 4) {
+            const deg = parseInt(take(94) || '3', 10); const rational = parseInt(take(73) || '0', 10); take(74);
+            const nk = parseInt(take(95) || '0', 10), nc = parseInt(take(96) || '0', 10);
+            const knots = []; for (let q = 0; q < nk; q++) knots.push(+take(40));
+            const ctrl = []; for (let q = 0; q < nc; q++) { ctrl.push({ x: +take(10), y: +take(20) }); if (rational && peekCode() === 42) i++; }
+            let fit = [];
+            if (peekCode() === 97) { const nf = parseInt(g[i++][1], 10); for (let q = 0; q < nf; q++) fit.push({ x: +take(11), y: +take(21) }); }
+            const pts = fit.length >= 2 ? fit : bspline(ctrl, knots, deg);
+            for (let q = 0; q < pts.length - 1; q++) loop.push({ x: pts[q].x, y: pts[q].y, b: 0 });
+          }
+        }
+      }
+      const nsrc = parseInt(take(97) || '0', 10); for (let k = 0; k < nsrc; k++) take(330);
+      if (loop.length >= 2) loops.push(flip ? loop.map((p) => ({ x: -p.x, y: p.y, b: -p.b })) : loop);
+    }
+    if (!loops.length) { ctx.unsupported['HATCH (rỗng)'] = (ctx.unsupported['HATCH (rỗng)'] || 0) + 1; return []; }
+    return [Object.assign(o, { type: 'hatch', loops, pat: solid ? 'SOLID' : pat, scale: gn(rec, 41, 1) || 1, ang: gn(rec, 52, 0) * D2R })];
+  }
+  function expandBlock(blk, m, parent, ctx, depth) {
+    if (depth > 12) return [];
+    const out = [];
+    const saveDepth = ctx.depth; ctx.depth = depth + 1;
+    for (const r of blk.entities) {
+      for (const e of convert(r, ctx)) {
+        if (e.layer === '0') e.layer = parent.layer;
+        if (e.color === 'BYBLOCK') e.color = parent.color;
+        if (e.lt === 'BYLAYER' && parent.lt !== 'BYLAYER' && e.layer === parent.layer) e.lt = parent.lt;
+        E.transform(e, m);
+        out.push(e);
+      }
+    }
+    ctx.depth = saveDepth;
+    return out;
+  }
+
+  /** Đọc DXF vào Doc. Trả về thống kê */
+  function load(doc, input) {
+    const r = parse(input);
+    const ctx = { blocks: r.blocks, unsupported: r.unsupported, depth: 0, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? parseFloat(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
+    doc.reset();
+    doc.layers = [];
+    for (const l of r.layers) if (!doc.layer(l.name)) doc.layers.push(l);
+    if (!doc.layer('0')) doc.layers.unshift({ name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true });
+    for (const name of Object.keys(r.ltypes)) if (!CAD.LINETYPES[name] && r.ltypes[name].length) CAD.LINETYPES[name] = { desc: name, pat: r.ltypes[name] };
+    const h = r.header;
+    if (h.$CLAYER && doc.layer(h.$CLAYER[8])) doc.curLayer = doc.layer(h.$CLAYER[8]).name;
+    if (h.$LTSCALE) doc.ltscale = parseFloat(h.$LTSCALE[40]) || 1;
+    if (h.$DIMSCALE) doc.dimStyle.dimscale = parseFloat(h.$DIMSCALE[40]) || 1;
+    if (h.$DIMTXT) doc.dimStyle.dimtxt = parseFloat(h.$DIMTXT[40]) || 2.5;
+    if (h.$DIMASZ) doc.dimStyle.dimasz = parseFloat(h.$DIMASZ[40]) || 2.5;
+    if (h.$DIMDEC) doc.dimStyle.dimdec = parseInt(h.$DIMDEC[70], 10);
+    if (h.$DIMTSZ && parseFloat(h.$DIMTSZ[40]) > 0) doc.dimStyle.dimblk = 'tick';
+    if (h.$TEXTSIZE) doc.textH = parseFloat(h.$TEXTSIZE[40]) || 2.5;
+    // Định nghĩa khối (bỏ qua không gian mô hình/giấy và khối kích thước *D)
+    for (const [k, b] of Object.entries(r.blocks)) {
+      if (/^\*(MODEL|PAPER)_SPACE/i.test(k) || /^\*D\d/i.test(k)) continue;
+      const ents = []; for (const rec of b.entities) for (const e of convert(rec, ctx)) { if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); }
+      doc.blocks[k] = { name: b.name, base: b.base, ents };
+    }
+    let count = 0; const paperRecs = [];
+    for (const rec of r.entities) {
+      if (parseInt(gv(rec, 67, '0'), 10) === 1) { paperRecs.push(rec); continue; }
+      for (const e of convert(rec, ctx)) {
+        if (e.color === 'BYBLOCK') e.color = 7;
+        if (e.type === 'pline' && e.pts.length < 2) continue;
+        doc.add(e, true); count++;
+      }
+    }
+    // Không gian giấy → layout
+    const LY = CAD.Layout;
+    const loInfo = {}; // tên khối không gian giấy → đối tượng LAYOUT
+    for (const lo of r.layoutObjs) { const bn = r.blockRecords[lo.br]; if (bn && /^\*PAPER_SPACE/.test(bn)) loInfo[bn] = lo; }
+    const loSize = (lo) => (lo && lo.w > 0 && lo.h > 0 ? (lo.rot === 1 || lo.rot === 3 ? { w: lo.h, h: lo.w } : { w: lo.w, h: lo.h }) : null);
+    const makeLayout = (recs, name, size) => {
+      const ents = [];
+      for (const rec of recs) for (const e of convert(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); }
+      if (!ents.length) return;
+      let W = size && size.w, H = size && size.h;
+      if (!(W > 0 && H > 0)) { let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); W = G.bboxValid(b) ? b.maxx : 420; H = G.bboxValid(b) ? b.maxy : 297; }
+      let paper = 'CUSTOM', orient = W >= H ? 'L' : 'P';
+      for (const [k, [pw, ph]] of Object.entries(LY.PAPERS)) if (Math.abs(Math.max(W, H) - pw) < 2 && Math.abs(Math.min(W, H) - ph) < 2) { paper = k; [W, H] = orient === 'L' ? [pw, ph] : [ph, pw]; }
+      if (paper === 'CUSTOM') { const fit = Object.entries(LY.PAPERS).reverse().find(([, [pw, ph]]) => pw >= Math.max(W, H) - 1 && ph >= Math.min(W, H) - 1); if (fit) { paper = fit[0]; [W, H] = orient === 'L' ? fit[1] : [fit[1][1], fit[1][0]]; } }
+      let nm = name; let k = 2; while (doc.layoutByName(nm)) nm = name + ' (' + (k++) + ')';
+      const L = { name: nm, paper, orient, w: W, h: H, ents: [] }; doc.layouts.push(L);
+      doc.space = nm; for (const e of ents) { doc.add(e, true); count++; } doc.space = 'MODEL';
+    };
+    if (paperRecs.length) {
+      ctx.paperVp = null;
+      const recs = paperRecs.filter((rc) => !(rc.type === 'VIEWPORT' && (parseInt(gv(rc, 69, '0'), 10) === 1)) || (convert(rc, ctx), false));
+      const j = ctx.paperVp && ctx.paperVp.j;
+      const li = loInfo['*PAPER_SPACE'];
+      let size = loSize(li) || (j && j.w ? { w: j.w, h: j.h } : null);
+      if (!size && h.$PLIMMAX) { const pw = parseFloat(h.$PLIMMAX[10]), ph = parseFloat(h.$PLIMMAX[20]); if (pw > 20 && ph > 20) size = { w: pw, h: ph }; }
+      if (!size && ctx.paperVp && ctx.paperVp.w > 0) size = { w: ctx.paperVp.w, h: ctx.paperVp.h };
+      makeLayout(recs, li && li.name ? li.name : j && j.name ? j.name : 'Layout1', size);
+    }
+    for (const [k, b] of Object.entries(r.blocks)) {
+      if (!/^\*PAPER_SPACE\d+$/i.test(k) || !b.entities.length) continue;
+      const li = loInfo[k];
+      makeLayout(b.entities.filter((rc) => !(rc.type === 'VIEWPORT' && parseInt(gv(rc, 69, '0'), 10) === 1)), li && li.name ? li.name : 'Layout' + (doc.layouts.length + 1), loSize(li));
+    }
+    // Thứ tự tab theo đối tượng LAYOUT
+    const tabOf = (L) => { const o = r.layoutObjs.find((x) => x.name === L.name); return o ? o.tab : 1e9; };
+    doc.layouts.sort((a, b) => tabOf(a) - tabOf(b));
+    if (h.$TILEMODE && parseInt(h.$TILEMODE[70], 10) === 0 && doc.layouts.length) { const li = loInfo['*PAPER_SPACE']; const L = (li && doc.layoutByName(li.name)) || doc.layouts[0]; doc.space = L.name; }
+    doc.rebuildIndex();
+    // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
+    const used = CAD.Blocks.keepNames(doc);
+    for (const k of Object.keys(doc.blocks)) if (k.startsWith('*') && !used.has(k)) delete doc.blocks[k];
+    doc.blockVer++;
+    doc.dirty = false; doc.undoStack = []; doc.redoStack = [];
+    doc.emit('change'); doc.emit('layers');
+    const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : 'R2018';
+    return { count, unsupported: r.unsupported, version: av };
+  }
+
+  /* ================== GHI (R12 / AC1009) ================== */
+  /** Chữ thay thế của kích thước: dung sai viết theo cú pháp AutoCAD để vẫn hiện khi AutoCAD vẽ lại kích thước */
+  const dimTxtOut = (e) => {
+    if (e.txt) return esc(e.txt);
+    const t = e.tol; if (!t || !t.mode || t.mode === 'none') return '';
+    if (t.mode === 'sym') return '<>%%p' + (+t.up || 0);
+    if (t.mode === 'fit') return '<>' + (t.fit || '');
+    if (t.mode === 'dev') return '<>\\S' +CAD.Tol.fmtDev(+t.up || 0, 3) + '^' + CAD.Tol.fmtDev(+t.lo || 0, 3) + ';';
+    return '';
+  };
+  const esc = (s) => String(s).replace(/Ø/g, '%%c').replace(/°/g, '%%d').replace(/±/g, '%%p')
+    .replace(/[^\x20-\x7E]/g, (ch) => '\\U+' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+  const num = (v) => { if (!isFinite(v)) return '0.0'; const s = (Math.abs(v) < 1e-12 ? 0 : v).toFixed(10).replace(/0+$/, ''); return s.endsWith('.') ? s + '0' : s; };
+
+  /** Ghi DXF: mặc định R2018 (AC1032); { version: 'R12' } → AC1009 */
+  function save(doc, opts) {
+    const ver = (opts && opts.version) || doc.dxfVersion || 'R2018';
+    if (ver !== 'R12' && CAD.DXF.save2018) return CAD.DXF.save2018(doc);
+    const out = [];
+    const w = (code, val) => { out.push(String(code).padStart(3, ' ')); out.push(typeof val === 'number' ? num(val) : String(val)); };
+    const wi = (code, v) => { out.push(String(code).padStart(3, ' ')); out.push(String(Math.round(v)).padStart(6, ' ')); };
+    const wp = (c, p) => { w(c, p.x); w(c + 10, p.y); w(c + 20, 0); };
+    const ext = doc.modelExtents();
+    const hasExt = G.bboxValid(ext);
+    const PL = doc.curLayout() || doc.layouts[0] || null; let inPaper = false;
+    CAD.DXF.lastWarnings = doc.layouts.length > 1 ? [`DXF R12 chỉ có một không gian giấy: đã lưu layout "${PL.name}", ${doc.layouts.length - 1} layout còn lại không được lưu vào file.`] : [];
+
+    // HEADER
+    w(0, 'SECTION'); w(2, 'HEADER');
+    w(9, '$ACADVER'); w(1, 'AC1009');
+    w(9, '$INSBASE'); wp(10, { x: 0, y: 0 });
+    w(9, '$EXTMIN'); wp(10, hasExt ? { x: ext.minx, y: ext.miny } : { x: 0, y: 0 });
+    w(9, '$EXTMAX'); wp(10, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 });
+    w(9, '$LIMMIN'); w(10, 0); w(20, 0);
+    w(9, '$LIMMAX'); w(10, 420); w(20, 297);
+    w(9, '$PLIMMIN'); w(10, 0); w(20, 0);
+    w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
+    w(9, '$LTSCALE'); w(40, doc.ltscale);
+    w(9, '$TEXTSIZE'); w(40, doc.textH);
+    w(9, '$CLAYER'); w(8, doc.curLayer);
+    w(9, '$DIMSCALE'); w(40, doc.dimStyle.dimscale);
+    w(9, '$DIMASZ'); w(40, doc.dimStyle.dimasz);
+    w(9, '$DIMTXT'); w(40, doc.dimStyle.dimtxt);
+    w(9, '$DIMEXO'); w(40, doc.dimStyle.dimexo);
+    w(9, '$DIMEXE'); w(40, doc.dimStyle.dimexe);
+    w(9, '$DIMGAP'); w(40, doc.dimStyle.dimgap);
+    w(9, '$DIMTSZ'); w(40, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimasz : 0);
+    w(9, '$MEASUREMENT'); wi(70, 1);
+    w(0, 'ENDSEC');
+
+    // TABLES
+    w(0, 'SECTION'); w(2, 'TABLES');
+    const usedLt = new Set(['CONTINUOUS']);
+    doc.layers.forEach((l) => usedLt.add((l.lt || 'CONTINUOUS').toUpperCase()));
+    doc.allEntities().forEach((e) => { if (e.lt && e.lt !== 'BYLAYER') usedLt.add(e.lt.toUpperCase()); });
+    w(0, 'TABLE'); w(2, 'VPORT'); wi(70, 1);
+    w(0, 'VPORT'); w(2, '*ACTIVE'); wi(70, 0); w(10, 0); w(20, 0); w(11, 1); w(21, 1);
+    const vc = hasExt ? { x: (ext.minx + ext.maxx) / 2, y: (ext.miny + ext.maxy) / 2 } : { x: 0, y: 0 };
+    w(12, vc.x); w(22, vc.y); w(13, 0); w(23, 0); w(14, 10); w(24, 10); w(15, 10); w(25, 10);
+    w(16, 0); w(26, 0); w(36, 1); w(17, 0); w(27, 0); w(37, 0);
+    w(40, hasExt ? Math.max(ext.maxy - ext.miny, (ext.maxx - ext.minx) * 0.6) * 1.1 || 100 : 297); w(41, 1.6); w(42, 50); w(43, 0); w(44, 0); w(50, 0); w(51, 0);
+    wi(71, 0); wi(72, 100); wi(73, 1); wi(74, 3); wi(75, 0); wi(76, 0); wi(77, 0); wi(78, 0);
+    w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'LTYPE'); wi(70, usedLt.size);
+    for (const name of usedLt) {
+      const lt = CAD.LINETYPES[name] || CAD.LINETYPES.CONTINUOUS;
+      w(0, 'LTYPE'); w(2, name); wi(70, 0); w(3, lt.desc.replace(/[^\x20-\x7E]/g, '')); wi(72, 65); wi(73, lt.pat.length);
+      w(40, lt.pat.reduce((s, x) => s + Math.abs(x), 0)); lt.pat.forEach((x) => w(49, x));
+    }
+    w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'LAYER'); wi(70, doc.layers.length);
+    for (const l of doc.layers) {
+      const aci = typeof l.color === 'number' ? l.color : 7;
+      w(0, 'LAYER'); w(2, esc(l.name)); wi(70, (l.frozen ? 1 : 0) | (l.locked ? 4 : 0)); wi(62, l.on ? aci : -aci); w(6, (l.lt || 'CONTINUOUS').toUpperCase());
+    }
+    w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'STYLE'); wi(70, 1);
+    w(0, 'STYLE'); w(2, 'STANDARD'); wi(70, 0); w(40, 0); w(41, 1); w(50, 0); wi(71, 0); w(42, 2.5); w(3, 'txt'); w(4, '');
+    w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'VIEW'); wi(70, 0); w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'UCS'); wi(70, 0); w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'APPID'); wi(70, 2); w(0, 'APPID'); w(2, 'ACAD'); wi(70, 0); w(0, 'APPID'); w(2, 'CADIQQ'); wi(70, 0); w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, 1);
+    w(0, 'DIMSTYLE'); w(2, 'STANDARD'); wi(70, 0);
+    w(40, doc.dimStyle.dimscale); w(41, doc.dimStyle.dimasz); w(42, doc.dimStyle.dimexo); w(44, doc.dimStyle.dimexe);
+    w(140, doc.dimStyle.dimtxt); w(147, doc.dimStyle.dimgap); w(142, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimasz : 0);
+    w(0, 'ENDTAB');
+    w(0, 'ENDSEC');
+
+    // BLOCKS (hình học kích thước)
+    const dimBlocks = [];
+    let dn = 1;
+    const props = (e, lay) => {
+      if (inPaper) wi(67, 1);
+      w(8, esc(lay || e.layer || '0'));
+      if (e.lt && e.lt !== 'BYLAYER') w(6, e.lt.toUpperCase());
+      if (e.color !== 'BYLAYER' && e.color != null) { const c = e.color === 'BYBLOCK' ? 0 : typeof e.color === 'number' ? e.color : 7; wi(62, c); }
+    };
+    let vpId = 1;
+    /** VIEWPORT R12: kích thước giấy + XDATA ACAD "MVIEW" (tâm & chiều cao khung nhìn mô hình) */
+    const writeVport = (e, id, c, wd, ht, vc, vh, xd) => {
+      w(0, 'VIEWPORT'); props(e, null); wp(10, c); w(40, wd); w(41, ht); wi(68, id); wi(69, id);
+      w(1001, 'ACAD'); w(1000, 'MVIEW'); w(1002, '{'); wi(1070, 16);
+      w(1010, 0); w(1020, 0); w(1030, 0); w(1010, 0); w(1020, 0); w(1030, 1);
+      w(1040, 0); w(1040, vh); w(1040, vc.x); w(1040, vc.y); w(1040, 50); w(1040, 0); w(1040, 0);
+      for (const v of [0, 100, 1, 3, 0, 0, 0, 0]) wi(1070, v);
+      w(1040, 0); w(1040, 0); w(1040, 0); w(1040, 10); w(1040, 10); w(1040, 10); w(1040, 10); wi(1070, 0);
+      w(1002, '{'); w(1002, '}'); w(1002, '}');
+      const js = JSON.stringify(xd); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
+    };
+    const writeEnt = (e, lay) => {
+      switch (e.type) {
+        case 'line': w(0, 'LINE'); props(e, lay); wp(10, e.p1); wp(11, e.p2); break;
+        case 'circle': w(0, 'CIRCLE'); props(e, lay); wp(10, e.c); w(40, e.r); break;
+        case 'arc': w(0, 'ARC'); props(e, lay); wp(10, e.c); w(40, e.r); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
+        case 'pline':
+          w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, e.closed ? 1 : 0);
+          for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0')); wp(10, p); if (p.b) w(42, p.b); }
+          w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0'));
+          break;
+        case 'point': w(0, 'POINT'); props(e, lay); wp(10, e.p); break;
+        case 'solid': { w(0, 'SOLID'); props(e, lay); const p = e.pts; wp(10, p[0]); wp(11, p[1]); wp(12, p[2]); wp(13, p[3] || p[2]); break; }
+        case 'text': {
+          const lines = E.textLines(e);
+          if (lines.length > 1) { (E.explode(e) || []).forEach((t) => writeEnt(t, lay)); break; }
+          w(0, 'TEXT'); props(e, lay); wp(10, e.p); w(40, e.h); w(1, esc(e.text));
+          if (e.rot) w(50, G.deg(e.rot));
+          if (e.wf && e.wf !== 1) w(41, e.wf);
+          const ha = e.ha || 0, va = e.va || 0;
+          if (ha || va) { wi(72, ha); wp(11, e.p); wi(73, va); }
+          break;
+        }
+        case 'insert': {
+          w(0, 'INSERT'); props(e, lay); w(2, esc(e.name)); wp(10, e.p);
+          w(41, e.sx == null ? 1 : e.sx); w(42, e.sy == null ? 1 : e.sy); w(43, 1); w(50, G.deg(e.rot || 0));
+          break;
+        }
+        case 'hatch': {
+          const bname = '*X' + (dn++);
+          const parts = E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' }));
+          dimBlocks.push({ name: bname, ents: parts, keepColor: true });
+          w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
+          const js = JSON.stringify({ t: 'hatch', pat: e.pat, scale: e.scale, ang: e.ang || 0, org: e.org || { x: 0, y: 0 }, loops: e.loops.map((l) => l.map((p) => ({ x: +p.x.toFixed(10), y: +p.y.toFixed(10), b: +(p.b || 0).toFixed(12) }))) });
+          w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
+          break;
+        }
+        case 'vport': writeVport(e, ++vpId, e.p, e.w, e.h, e.vc, e.h / e.scale, Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, CAD.Layout.vportCut(e) ? { cut: e.cut } : {})); break;
+        case 'tblock': {
+          const bname = '*X' + (dn++);
+          dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), keepColor: true });
+          w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
+          const js = JSON.stringify({ t: 'tblock', p: e.p, w: e.w, h: e.h, style: e.style, ml: e.ml, mo: e.mo, f: e.f });
+          w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
+          break;
+        }
+        case 'fcf': {
+          const bname = '*X' + (dn++);
+          dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), keepColor: true });
+          w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
+          const js = JSON.stringify({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows });
+          w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
+          break;
+        }
+        case 'dim': {
+          const bname = '*D' + (dn++);
+          dimBlocks.push({ name: bname, ents: E.explode(e, doc) });
+          const g = E.dimGeom(e, doc.dimStyle);
+          const tp = g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
+          w(0, 'DIMENSION'); props(e, lay); w(2, bname);
+          if (e.dt === 'linear' || e.dt === 'aligned') {
+            wp(10, g.defPts ? g.defPts[1] : e.p3); wp(11, tp); wi(70, e.dt === 'linear' ? 32 : 33); w(1, dimTxtOut(e));
+            wp(13, e.p1); wp(14, e.p2); if (e.dt === 'linear') w(50, G.deg(e.rot || 0));
+          } else if (e.dt === 'radius') {
+            const pc = G.polar(e.c, G.ang(e.c, e.tp), e.r);
+            wp(10, e.c); wp(11, tp); wi(70, 36); w(1, dimTxtOut(e)); wp(15, pc); w(40, Math.max(0, G.dist(e.c, e.tp) - e.r));
+          } else if (e.dt === 'diameter') {
+            const a = G.ang(e.c, e.tp);
+            wp(10, G.polar(e.c, a + Math.PI, e.r)); wp(11, tp); wi(70, 35); w(1, dimTxtOut(e)); wp(15, G.polar(e.c, a, e.r)); w(40, Math.max(0, G.dist(e.c, e.tp) - e.r));
+          } else if (e.dt === 'angular') {
+            const q1 = e.q1 || G.polar(e.c, e.a1, e.r), q2 = e.q2 || G.polar(e.c, e.a2, e.r);
+            wp(13, e.c); wp(14, q1); wp(15, e.c); wp(10, q2); wp(16, G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r)); wp(11, tp); wi(70, 34); w(1, dimTxtOut(e));
+          }
+          if (e.tol && e.tol.mode && e.tol.mode !== 'none') { const js = JSON.stringify({ t: 'tol', tol: e.tol, txt: e.txt || '' }); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240)); }
+          break;
+        }
+      }
+    };
+
+    // Ghi ENTITIES trước vào bộ đệm riêng để biết các block kích thước
+    const save0 = out.splice(0);
+    w(0, 'SECTION'); w(2, 'ENTITIES');
+    for (const e of doc.model) writeEnt(e);
+    if (PL) {
+      inPaper = true;
+      const c = { x: PL.w / 2, y: PL.h / 2 };
+      writeVport({ layer: '0', color: 'BYLAYER' }, 1, c, PL.w, PL.h, c, PL.h, { t: 'layout', name: PL.name, paper: PL.paper, orient: PL.orient, w: PL.w, h: PL.h });
+      for (const e of PL.ents) writeEnt(e);
+      inPaper = false;
+    }
+    w(0, 'ENDSEC');
+    const entPart = out.splice(0);
+    // Khối người dùng: mọi khối có tên + khối vô danh còn dùng
+    const used = CAD.Blocks.keepNames(doc);
+    for (const [k, b] of Object.entries(doc.blocks)) {
+      if (!used.has(k)) continue;
+      w(0, 'BLOCK'); w(8, '0'); w(2, esc(b.name)); wi(70, k.startsWith('*') ? 1 : 0); wp(10, b.base || { x: 0, y: 0 }); w(3, esc(b.name));
+      for (const e of b.ents) writeEnt(e);
+      w(0, 'ENDBLK'); w(8, '0');
+    }
+    const userPart = out.splice(0);
+    for (let bi = 0; bi < dimBlocks.length; bi++) {
+      const b = dimBlocks[bi];
+      w(0, 'BLOCK'); w(8, '0'); w(2, b.name); wi(70, 1); wp(10, { x: 0, y: 0 }); w(3, b.name);
+      for (const e of b.ents) { if (!b.keepColor && (e.color === 'BYLAYER' || e.color == null)) e.color = 'BYLAYER'; e.lt = 'BYLAYER'; writeEnt(e, '0'); }
+      w(0, 'ENDBLK'); w(8, '0');
+    }
+    const anonPart = out.splice(0);
+    w(0, 'SECTION'); w(2, 'BLOCKS'); for (const x of userPart) out.push(x); for (const x of anonPart) out.push(x); w(0, 'ENDSEC');
+    const blkPart = out.splice(0);
+    const all = save0.concat(blkPart, entPart);
+    all.push('  0', 'EOF');
+    return all.join('\r\n') + '\r\n';
+  }
+
+  CAD.DXF = { parse, load, save, decodeBytes, mtextPlain };
+})(globalThis.CAD = globalThis.CAD || {});

@@ -1,0 +1,340 @@
+/* CADIQQ - Mặt cắt (HATCH): mẫu tô, tô đặc, dò đường bao kín tự động, đảo (island) */
+(function (CAD) {
+  'use strict';
+  const G = CAD.G, E = CAD.E;
+
+  /* Mẫu theo acadiso.pat (mm): [góc°, x0, y0, dx, dy, ...nét(+vẽ, -hở, 0 chấm)] */
+  const PATTERNS = {
+    SOLID: { d: 'Tô đặc', f: null },
+    ANSI31: { d: 'Kim loại chung / gang (45°)', f: [[45, 0, 0, 0, 3.175]] },
+    ANSI32: { d: 'Thép', f: [[45, 0, 0, 0, 9.525], [45, 4.49013, 0, 0, 9.525]] },
+    ANSI33: { d: 'Đồng, đồng thau', f: [[45, 0, 0, 0, 6.35], [45, 4.49013, 0, 0, 6.35, 3.175, -1.5875]] },
+    ANSI34: { d: 'Nhựa, cao su', f: [[45, 0, 0, 0, 19.05], [45, 4.49013, 0, 0, 19.05], [45, 8.98026, 0, 0, 19.05], [45, 13.4704, 0, 0, 19.05]] },
+    ANSI37: { d: 'Chì, kẽm, vật liệu cách điện', f: [[45, 0, 0, 0, 3.175], [135, 0, 0, 0, 3.175]] },
+    ANSI38: { d: 'Nhôm', f: [[45, 0, 0, 0, 3.175], [135, 0, 0, 6.35, 3.175, 7.9375, -4.7625]] },
+    NET: { d: 'Lưới vuông', f: [[0, 0, 0, 0, 3.175], [90, 0, 0, 0, 3.175]] },
+    LINE: { d: 'Đường song song', f: [[0, 0, 0, 0, 3.175]] },
+    DOTS: { d: 'Chấm', f: [[0, 0, 0, 0.79375, 1.5875, 0, -1.5875]] },
+    BRICK: { d: 'Gạch xây', f: [[0, 0, 0, 0, 6.35], [90, 0, 0, 6.35, 6.35, 6.35, -6.35]] },
+    EARTH: { d: 'Đất', f: [[0, 0, 0, 6.35, 6.35, 6.35, -6.35], [0, 0, 2.38125, 6.35, 6.35, 6.35, -6.35], [0, 0, 4.7625, 6.35, 6.35, 6.35, -6.35], [90, 0.79375, 5.55625, 6.35, 6.35, 6.35, -6.35], [90, 3.175, 5.55625, 6.35, 6.35, 6.35, -6.35], [90, 5.55625, 5.55625, 6.35, 6.35, 6.35, -6.35]] },
+    CROSS: { d: 'Chữ thập', f: [[0, 0, 0, 6.35, 6.35, 3.175, -9.525], [90, 1.5875, -1.5875, 6.35, 6.35, 3.175, -9.525]] },
+    'AR-CONC': { d: 'Bê tông (đơn giản)', f: [[50, 0, 0, 4.12, -5.89, 0.76, -7.13], [355, 0, 0, -2.5, 6.15, 0.6, -5.85], [100.45, 0.75, -0.07, 5.26, 6.94, 0.64, -6.21], [46.2, 0, 2, 6.1, -6.4, 0.53, -6], [96.7, 0.3, 2.4, 4.5, 8.7, 0.45, -8.3]] },
+  };
+  const patOf = (h) => PATTERNS[(h.pat || 'ANSI31').toUpperCase()] || PATTERNS.ANSI31;
+  const isSolid = (h) => (h.pat || '').toUpperCase() === 'SOLID';
+
+  /* ---------- Hình học đường bao ---------- */
+  /** Chuỗi điểm (cung được chia nhỏ) của một vòng */
+  const loopPts = (loop) => {
+    const out = []; const n = loop.length;
+    for (let i = 0; i < n; i++) {
+      const p = loop[i], q = loop[(i + 1) % n];
+      out.push({ x: p.x, y: p.y });
+      if (p.b && Math.abs(p.b) > 1e-9 && !G.eq(p, q, 1e-12)) {
+        const a = G.bulgeArc(p, q, p.b); let pts = E.arcPts(a.c, a.r, a.a1, a.a2); if (p.b < 0) pts.reverse();
+        for (let k = 1; k < pts.length - 1; k++) out.push(pts[k]);
+      }
+    }
+    return out;
+  };
+  const polys = (h) => h.loops.map(loopPts);
+  const pathOf = (ctx, h) => {
+    ctx.beginPath();
+    for (const loop of h.loops) {
+      const n = loop.length; if (n < 2) continue;
+      ctx.moveTo(loop[0].x, loop[0].y);
+      for (let i = 0; i < n; i++) {
+        const p = loop[i], q = loop[(i + 1) % n];
+        if (p.b && Math.abs(p.b) > 1e-9 && !G.eq(p, q, 1e-12)) {
+          const a = G.bulgeArc(p, q, p.b);
+          ctx.arc(a.c.x, a.c.y, a.r, G.ang(a.c, p), G.ang(a.c, q), p.b < 0);
+        } else ctx.lineTo(q.x, q.y);
+      }
+      ctx.closePath();
+    }
+  };
+  const inside = (pls, p) => {
+    let c = false;
+    for (const pts of pls) for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[i], b = pts[j];
+      if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  };
+
+  /* ---------- Đường mẫu ---------- */
+  /** Sinh các đường mẫu (vô hạn → giới hạn bởi bbox) */
+  function patternLines(h, bb, maxLines = 30000) {
+    const fams = patOf(h).f; if (!fams) return [];
+    const s = h.scale || 1, A = h.ang || 0, org = h.org || { x: 0, y: 0 };
+    const corners = [{ x: bb.minx, y: bb.miny }, { x: bb.maxx, y: bb.miny }, { x: bb.maxx, y: bb.maxy }, { x: bb.minx, y: bb.maxy }];
+    const out = [];
+    for (const f of fams) {
+      const a = G.rad(f[0]) + A; const u = { x: Math.cos(a), y: Math.sin(a) }, n = G.perp(u);
+      const o = G.add(org, G.rot({ x: f[1] * s, y: f[2] * s }, { x: 0, y: 0 }, A));
+      const dx = f[3] * s, dy = f[4] * s; if (Math.abs(dy) < 1e-9) continue;
+      const dashes = f.slice(5).map((v) => v * s);
+      const step = G.add(G.mul(u, dx), G.mul(n, dy));
+      const tn = corners.map((c) => G.dot(G.sub(c, o), n) / dy);
+      const k0 = Math.floor(Math.min(...tn)), k1 = Math.ceil(Math.max(...tn));
+      if (k1 - k0 > maxLines) return null;
+      for (let k = k0; k <= k1; k++) {
+        const base = G.add(o, G.mul(step, k));
+        const tu = corners.map((c) => G.dot(G.sub(c, base), u));
+        out.push({ base, u, t0: Math.min(...tu), t1: Math.max(...tu), dashes });
+      }
+      if (out.length > maxLines) return null;
+    }
+    return out;
+  }
+  /** Khoảng cách nhỏ nhất giữa các đường mẫu (để quyết định vẽ chi tiết hay tô mờ) */
+  const minSpacing = (h) => { const f = patOf(h).f; if (!f) return Infinity; return Math.min(...f.map((x) => Math.abs(x[4]) || Infinity)) * (h.scale || 1); };
+
+  /** Đoạn thẳng mẫu đã cắt theo vùng (dùng cho xuất DXF/SVG/EXPLODE) */
+  function segments(h, limit = 200000) {
+    const pls = polys(h); const bb = bboxOf(h);
+    const lines = patternLines(h, bb); if (!lines) return [];
+    const edges = []; for (const pts of pls) for (let i = 0; i < pts.length; i++) edges.push([pts[i], pts[(i + 1) % pts.length]]);
+    const out = [];
+    for (const L of lines) {
+      const ts = [];
+      const p2 = G.add(L.base, L.u);
+      for (const [a, b] of edges) { const x = G.lineLine(L.base, p2, a, b); if (x && x.u >= 0 && x.u < 1) ts.push(x.t); }
+      ts.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < ts.length; i += 2) {
+        const a = ts[i], b = ts[i + 1]; if (b - a < 1e-9) continue;
+        if (!L.dashes.length) { out.push([G.add(L.base, G.mul(L.u, a)), G.add(L.base, G.mul(L.u, b))]); }
+        else {
+          const tot = L.dashes.reduce((s, v) => s + Math.abs(v), 0); if (tot < 1e-9) continue;
+          let t = Math.floor(a / tot) * tot;
+          while (t < b && out.length < limit) {
+            for (const d of L.dashes) {
+              const len = Math.abs(d); const s0 = t, s1 = t + len; t = s1;
+              if (d >= 0 && s1 >= a && s0 <= b) {
+                const c0 = Math.max(s0, a), c1 = Math.min(d === 0 ? s0 + 1e-3 * (h.scale || 1) : s1, b);
+                if (c1 >= c0) out.push([G.add(L.base, G.mul(L.u, c0)), G.add(L.base, G.mul(L.u, c1))]);
+              }
+              if (t >= b) break;
+            }
+          }
+        }
+        if (out.length >= limit) return out;
+      }
+    }
+    return out;
+  }
+  /** Chia vùng tô đặc thành hình thang (SOLID trong DXF R12) */
+  function trapezoids(h) {
+    const pls = polys(h); const edges = [];
+    for (const pts of pls) for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; if (Math.abs(a.y - b.y) > 1e-12) edges.push([a, b]); }
+    const ys = [...new Set(pls.flat().map((p) => p.y))].sort((a, b) => a - b);
+    const xAt = (e, y) => e[0].x + (e[1].x - e[0].x) * (y - e[0].y) / (e[1].y - e[0].y);
+    const out = [];
+    for (let i = 0; i + 1 < ys.length; i++) {
+      const y0 = ys[i], y1 = ys[i + 1]; if (y1 - y0 < 1e-12) continue; const ym = (y0 + y1) / 2;
+      const cr = edges.filter((e) => (e[0].y - ym) * (e[1].y - ym) < 0).map((e) => ({ e, xm: xAt(e, ym) })).sort((a, b) => a.xm - b.xm);
+      for (let k = 0; k + 1 < cr.length; k += 2) {
+        const A = cr[k].e, B = cr[k + 1].e;
+        out.push([{ x: xAt(A, y0), y: y0 }, { x: xAt(B, y0), y: y0 }, { x: xAt(A, y1), y: y1 }, { x: xAt(B, y1), y: y1 }]);
+      }
+    }
+    return out;
+  }
+  /** Diện tích có dấu chính xác của một vòng (kể cả cung bulge) */
+  const loopArea = (loop) => {
+    let a = G.polyArea(loop); const n = loop.length;
+    for (let i = 0; i < n; i++) {
+      const p = loop[i], q = loop[(i + 1) % n];
+      if (p.b && Math.abs(p.b) > 1e-12 && !G.eq(p, q, 1e-12)) { const ar = G.bulgeArc(p, q, p.b); const th = G.sweep(ar.a1, ar.a2); a += (p.b > 0 ? 1 : -1) * ar.r * ar.r * (th - Math.sin(th)) / 2; }
+    }
+    return a;
+  };
+  /** Diện tích vùng theo quy tắc chẵn-lẻ (vòng lồng nhau xen kẽ cộng/trừ) */
+  const areaOf = (h) => {
+    const pl = polys(h);
+    return h.loops.reduce((s, l, i) => { const depth = pl.filter((q, j) => j !== i && inside([q], G.mid(pl[i][0], pl[i][1] || pl[i][0]))).length; return s + (depth % 2 ? -1 : 1) * Math.abs(loopArea(l)); }, 0);
+  };
+  const bboxOf = (h) => { const b = G.bboxEmpty(); for (const pts of polys(h)) for (const p of pts) G.bboxAdd(b, p); return b; };
+
+  /* ---------- Vẽ lên canvas (không gian thế giới) ---------- */
+  function draw(ctx, h, view, color, dashPx) {
+    const px = 1 / view.scale;
+    ctx.save(); ctx.fillStyle = color; ctx.strokeStyle = color;
+    pathOf(ctx, h);
+    if (dashPx) { ctx.setLineDash(dashPx.map((v) => v * px)); ctx.lineWidth = 2 * px; ctx.stroke(); ctx.globalAlpha = 0.18; ctx.fill('evenodd'); ctx.restore(); return; }
+    if (isSolid(h)) { ctx.fill('evenodd'); ctx.restore(); return; }
+    if (minSpacing(h) * view.scale < 2) { ctx.globalAlpha = 0.35; ctx.fill('evenodd'); ctx.restore(); return; }
+    ctx.clip('evenodd');
+    const vb = view.viewBox(); const bb = bboxOf(h);
+    const clipBox = { minx: Math.max(vb.minx, bb.minx), miny: Math.max(vb.miny, bb.miny), maxx: Math.min(vb.maxx, bb.maxx), maxy: Math.min(vb.maxy, bb.maxy) };
+    if (clipBox.minx > clipBox.maxx || clipBox.miny > clipBox.maxy) { ctx.restore(); return; }
+    const lines = patternLines(h, clipBox, 8000);
+    if (!lines) { ctx.globalAlpha = 0.35; ctx.fill('evenodd'); ctx.restore(); return; }
+    ctx.lineWidth = px; ctx.lineCap = 'butt';
+    let curKey = null;
+    for (const L of lines) {
+      const key = L.dashes.join(',');
+      if (key !== curKey) {
+        if (curKey !== null) ctx.stroke();
+        ctx.beginPath(); curKey = key;
+        if (L.dashes.length) ctx.setLineDash(L.dashes.map((v) => (v === 0 ? px : Math.abs(v)))); else ctx.setLineDash([]);
+      }
+      if (L.dashes.length) {
+        // Mỗi đường cần độ lệch nét riêng → vẽ riêng
+        ctx.stroke(); ctx.beginPath();
+        const tot = L.dashes.reduce((s, v) => s + (v === 0 ? px : Math.abs(v)), 0);
+        ctx.lineDashOffset = ((L.t0 % tot) + tot) % tot;
+        const a = G.add(L.base, G.mul(L.u, L.t0)), b = G.add(L.base, G.mul(L.u, L.t1));
+        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.beginPath();
+      } else {
+        const a = G.add(L.base, G.mul(L.u, L.t0)), b = G.add(L.base, G.mul(L.u, L.t1));
+        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ---------- Dò đường bao kín quanh một điểm (như BHATCH "Pick points") ---------- */
+  function findBoundary(doc, pt, ents) {
+    // 1. Thu thập nguyên thủy
+    const prims = [];
+    for (const e of ents) for (const P of E.prims(e, doc)) {
+      if (P.k === 'L') { if (G.dist(P.a, P.b) > 1e-9) prims.push(P); }
+      else if (P.k === 'C') prims.push({ k: 'A', c: P.c, r: P.r, a1: 0, a2: G.TAU, full: true });
+      else prims.push(P);
+    }
+    const pb = prims.map((P) => P.k === 'L' ? { minx: Math.min(P.a.x, P.b.x), maxx: Math.max(P.a.x, P.b.x), miny: Math.min(P.a.y, P.b.y), maxy: Math.max(P.a.y, P.b.y) } : { minx: P.c.x - P.r, maxx: P.c.x + P.r, miny: P.c.y - P.r, maxy: P.c.y + P.r });
+    // 2. Cắt tại giao điểm
+    const cuts = prims.map(() => []);
+    const tol = 1e-7;
+    for (let i = 0; i < prims.length; i++) for (let j = i + 1; j < prims.length; j++) {
+      const a = pb[i], b = pb[j]; if (a.maxx < b.minx - tol || b.maxx < a.minx - tol || a.maxy < b.miny - tol || b.maxy < a.miny - tol) continue;
+      const Pi = prims[i].full ? { k: 'C', c: prims[i].c, r: prims[i].r } : prims[i];
+      const Pj = prims[j].full ? { k: 'C', c: prims[j].c, r: prims[j].r } : prims[j];
+      for (const p of E.primInt(Pi, Pj)) { cuts[i].push(p); cuts[j].push(p); }
+    }
+    const edges = [];
+    prims.forEach((P, i) => {
+      if (P.k === 'L') {
+        const d = G.sub(P.b, P.a), L2 = G.dot(d, d);
+        const ts = [0, 1, ...cuts[i].map((p) => G.dot(G.sub(p, P.a), d) / L2)].filter((t) => t >= -1e-9 && t <= 1 + 1e-9).sort((a, b) => a - b);
+        for (let k = 0; k + 1 < ts.length; k++) if (ts[k + 1] - ts[k] > 1e-9) edges.push({ k: 'L', a: G.lerp(P.a, P.b, ts[k]), b: G.lerp(P.a, P.b, ts[k + 1]) });
+      } else {
+        const sw = P.full ? G.TAU : G.sweep(P.a1, P.a2);
+        let ts = cuts[i].map((p) => G.normAng(G.ang(P.c, p) - P.a1)).filter((t) => t <= sw + 1e-9);
+        if (!P.full) ts.push(0, sw);
+        ts = ts.sort((a, b) => a - b).filter((t, k, arr) => k === 0 || t - arr[k - 1] > 1e-9);
+        if (P.full) {
+          if (!ts.length) ts = [0];
+          for (let k = 0; k < ts.length; k++) { const s = ts[k], e = k + 1 < ts.length ? ts[k + 1] : ts[0] + G.TAU; edges.push({ k: 'A', c: P.c, r: P.r, s: P.a1 + s, sw: e - s }); }
+        } else for (let k = 0; k + 1 < ts.length; k++) edges.push({ k: 'A', c: P.c, r: P.r, s: P.a1 + ts[k], sw: ts[k + 1] - ts[k] });
+      }
+    });
+    const at = (ed, f) => ed.k === 'L' ? G.lerp(ed.a, ed.b, f) : G.polar(ed.c, ed.s + ed.sw * f, ed.r);
+    // 3. Đỉnh
+    const vk = (p) => Math.round(p.x * 1e5) + ',' + Math.round(p.y * 1e5);
+    const verts = new Map(); const vid = (p) => { const k = vk(p); if (!verts.has(k)) verts.set(k, { p, out: [] }); return k; };
+    edges.forEach((ed) => { ed.v0 = vid(at(ed, 0)); ed.v1 = vid(at(ed, 1)); });
+    // 4. Loại cạnh treo
+    let alive = edges.slice(); let changed = true;
+    while (changed) {
+      changed = false; const deg = new Map();
+      for (const ed of alive) { deg.set(ed.v0, (deg.get(ed.v0) || 0) + 1); deg.set(ed.v1, (deg.get(ed.v1) || 0) + 1); }
+      const nx = alive.filter((ed) => deg.get(ed.v0) > 1 && deg.get(ed.v1) > 1);
+      if (nx.length !== alive.length) { alive = nx; changed = true; }
+    }
+    // 5. Nửa cạnh + sắp xếp góc
+    const H = [];
+    alive.forEach((ed) => {
+      const L = ed.k === 'L' ? G.dist(ed.a, ed.b) : ed.r * ed.sw; const f = Math.min(0.01, 1e-3 / Math.max(L, 1e-9) * 10);
+      const h0 = { ed, rev: false, from: ed.v0, to: ed.v1, ang: G.ang(at(ed, 0), at(ed, f)) };
+      const h1 = { ed, rev: true, from: ed.v1, to: ed.v0, ang: G.ang(at(ed, 1), at(ed, 1 - f)) };
+      h0.twin = h1; h1.twin = h0; H.push(h0, h1);
+      verts.get(ed.v0).out.push(h0); verts.get(ed.v1).out.push(h1);
+    });
+    for (const v of verts.values()) v.out.sort((a, b) => a.ang - b.ang);
+    const next = (h) => { const out = verts.get(h.to).out; const i = out.indexOf(h.twin); return out[(i - 1 + out.length) % out.length]; };
+    // 6. Lần theo các mặt
+    const faces = []; const seen = new Set();
+    for (const h of H) {
+      if (seen.has(h)) continue;
+      const cyc = []; let c = h; let guard = 0;
+      while (!seen.has(c) && guard++ < 100000) { seen.add(c); cyc.push(c); c = next(c); }
+      if (c !== h) continue;
+      const loop = []; const pts = [];
+      for (const he of cyc) {
+        const ed = he.ed;
+        if (ed.k === 'L') { const s = he.rev ? ed.b : ed.a; loop.push({ x: s.x, y: s.y, b: 0 }); pts.push(s); }
+        else {
+          const nseg = ed.sw > Math.PI ? 2 : 1; const bg = Math.tan(ed.sw / nseg / 4) * (he.rev ? -1 : 1);
+          for (let k = 0; k < nseg; k++) { const f = he.rev ? 1 - k / nseg : k / nseg; const s = at(ed, f); loop.push({ x: s.x, y: s.y, b: bg }); }
+          const ap = E.arcPts(ed.c, ed.r, ed.s, ed.s + ed.sw); if (he.rev) ap.reverse(); pts.push(...ap.slice(0, -1));
+        }
+      }
+      faces.push({ loop, pts, area: loopArea(loop) });
+    }
+    // 7. Mặt nhỏ nhất chứa điểm
+    let best = null;
+    for (const f of faces) if (f.area > 1e-12 && inside([f.pts], pt) && (!best || f.area < best.area)) best = f;
+    if (!best) return null;
+    // 8. Đảo: đường bao ngoài (CW) của các thành phần nằm trong
+    let isl = faces.filter((f) => f.area < -1e-12 && -f.area < best.area && inside([best.pts], f.pts[0]) && !inside([f.pts], pt)
+      && f.pts.every((p) => inside([best.pts], p) || best.pts.some((q) => G.eq(p, q, 1e-6))));
+    isl = isl.filter((f) => !isl.some((g) => g !== f && -g.area > -f.area && inside([g.pts], f.pts[0])));
+    const loops = [best.loop, ...isl.map((f) => f.loop)];
+    return { loops, area: best.area + isl.reduce((s, f) => s + f.area, 0) };
+  }
+
+  /** Đường bao từ đối tượng kín đã chọn (đa tuyến kín, đường tròn) */
+  function loopFromEntity(e) {
+    if (e.type === 'circle') return [{ x: e.c.x + e.r, y: e.c.y, b: 1 }, { x: e.c.x - e.r, y: e.c.y, b: 1 }];
+    if (e.type === 'pline' && (e.closed || (e.pts.length > 2 && G.eq(e.pts[0], e.pts[e.pts.length - 1], 1e-9)))) {
+      const pts = e.pts.map((p) => ({ x: p.x, y: p.y, b: p.b || 0 })); if (!e.closed) pts.pop(); return pts;
+    }
+    if (e.type === 'solid') return E.solidPts(e).map((p) => ({ x: p.x, y: p.y, b: 0 }));
+    return null;
+  }
+
+  /* ---------- Gắn vào hệ thống đối tượng ---------- */
+  const base = Object.assign({}, E);
+  E.prims = (e, doc) => e.type === 'hatch' ? [] : base.prims(e, doc);
+  E.bbox = (e, doc) => e.type === 'hatch' ? bboxOf(e) : base.bbox(e, doc);
+  E.tess = (e, doc) => e.type === 'hatch' ? polys(e).map((p) => [...p, p[0]]) : base.tess(e, doc);
+  E.hitDist = (e, p, doc) => {
+    if (e.type !== 'hatch') return base.hitDist(e, p, doc);
+    const pls = polys(e); if (inside(pls, p)) return 0;
+    let d = Infinity; for (const pts of pls) for (let i = 0; i < pts.length; i++) d = Math.min(d, G.distToSeg(p, pts[i], pts[(i + 1) % pts.length])); return d;
+  };
+  E.crossRect = (e, r, doc) => {
+    if (e.type !== 'hatch') return base.crossRect(e, r, doc);
+    if (base.crossRect(e, r, doc)) return true;
+    return inside(polys(e), { x: (r.minx + r.maxx) / 2, y: (r.miny + r.maxy) / 2 });
+  };
+  E.snapPts = (e, doc) => e.type === 'hatch' ? { end: [], mid: [], cen: [], qua: [], node: [], ins: [] } : base.snapPts(e, doc);
+  E.grips = (e, doc) => { if (e.type !== 'hatch') return base.grips(e, doc); const b = bboxOf(e); return [{ x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }]; };
+  E.moveGrip = (e, i, p) => {
+    if (e.type !== 'hatch') return base.moveGrip(e, i, p);
+    const b = bboxOf(e); return E.transform(e, CAD.M.translate(p.x - (b.minx + b.maxx) / 2, p.y - (b.miny + b.maxy) / 2));
+  };
+  E.transform = (e, m) => {
+    if (e.type !== 'hatch') return base.transform(e, m);
+    const M = CAD.M; const det = M.det(m); const mir = det < 0;
+    e.loops = e.loops.map((l) => l.map((p) => { const q = M.apply(m, p); return { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; }));
+    e.org = M.apply(m, e.org || { x: 0, y: 0 });
+    if (!isSolid(e)) e.scale = (e.scale || 1) * Math.sqrt(Math.abs(det));
+    if (!mir) { const v = M.vec(m, { x: 1, y: 0 }); e.ang = G.normAng((e.ang || 0) + Math.atan2(v.y, v.x)); }
+    return e;
+  };
+  E.explode = (e, doc) => {
+    if (e.type !== 'hatch') return base.explode(e, doc);
+    const props = { layer: e.layer, color: e.color, lt: 'BYLAYER', lw: e.lw };
+    if (isSolid(e)) return trapezoids(e).map((t) => Object.assign({ type: 'solid', pts: t }, props));
+    return segments(e).map(([a, b]) => Object.assign({ type: 'line', p1: a, p2: b }, props));
+  };
+  E.area = (e) => e.type === 'hatch' ? areaOf(e) : base.area(e);
+  E.length = (e) => e.type === 'hatch' ? polys(e).reduce((s, pts) => s + pts.reduce((t, p, i) => t + G.dist(p, pts[(i + 1) % pts.length]), 0), 0) : base.length(e);
+  E.TYPE_NAMES.hatch = 'Mặt cắt (Hatch)';
+
+  CAD.Hatch = { loopArea, PATTERNS, draw, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+})(globalThis.CAD = globalThis.CAD || {});

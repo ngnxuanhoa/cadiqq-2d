@@ -1,0 +1,633 @@
+/* CADIQQ - Bộ điều khiển chính: chạy lệnh, chuột/bàn phím, chọn đối tượng, tệp tin */
+(function (CAD) {
+  'use strict';
+  const G = CAD.G, E = CAD.E, M = CAD.M, C = CAD.Commands;
+  const $ = (s) => document.querySelector(s);
+  const native = window.cadNative || null; // cầu nối Electron (preload.js)
+
+  class App {
+    constructor() {
+      this.doc = new CAD.Doc(); CAD.curDoc = this.doc;
+      this.view = new CAD.View($('#canvas'), this.doc);
+      this.selection = this.view.selection;
+      this.ui = new CAD.UI(this);
+      this.view.onVportView = () => { this.updateTitle(); clearTimeout(this._vpT); this._vpT = setTimeout(() => this.ui.refreshProps(), 120); };
+      this.cmd = null; this.req = null; this.lastCmd = null; this.lastPt = null;
+      this.prec = 4; this.snapSpacing = 10; this.polarInc = 15;
+      this.tog = { grid: true, snap: false, ortho: false, polar: true, osnap: true, lwt: false, dyn: true };
+      this.osnapModes = new Set(['end', 'mid', 'cen', 'qua', 'int', 'per', 'node', 'ins']);
+      this.cmdHist = []; this.histIdx = -1;
+      this.clip = null;
+      this.mouse = { sx: 0, sy: 0, w: { x: 0, y: 0 }, eff: { x: 0, y: 0 } };
+      this.loadSettings();
+      this.doc.on((kind) => { if (kind === 'change' || kind === 'layers' || kind === 'reset') this.onDocChange(); });
+      this.bindEvents();
+      this.ui.init();
+      this.initLang();
+      this.applyToggles();
+      this.setPrompt();
+      this.restoreAutosave();
+      this.print('CADIQQ 2D sẵn sàng. Gõ lệnh (vd: L, C, REC, TR, DLI) hoặc HELP để xem danh sách lệnh.', 'ok');
+    }
+
+    /** Song ngữ: nút VI/EN, menu Electron, vẽ lại canvas */
+    initLang() {
+      const I = CAD.I18N; if (!I) return;
+      const btn = $('#langBtn'); const mark = () => { if (btn) btn.dataset.lang = I.lang; };
+      if (btn) btn.addEventListener('click', () => { this.setLang(I.lang === 'en' ? 'vi' : 'en'); this.focusCanvas(); });
+      I.onChange(() => { mark(); if (native && native.setLang) native.setLang(I.lang); this.ui.refreshAll(); this.setPrompt(); this.view.render(); });
+      mark(); if (native && native.setLang) native.setLang(I.lang);
+      this.firstRunOda();
+    }
+    /** Lần đầu chạy bản cài đặt: nếu chưa có ODA File Converter thì mời cài để mở/lưu DWG */
+    async firstRunOda() {
+      if (!native || !native.odaStatus) return;
+      let asked = null; try { asked = localStorage.getItem('cadiqq.odaAsked'); } catch (e) { /* bỏ qua */ }
+      if (asked) return;
+      try { localStorage.setItem('cadiqq.odaAsked', '1'); } catch (e) { /* bỏ qua */ }
+      const st = await native.odaStatus(); if (!st.found) { this.ui.odaDialog({ firstRun: true }); return; }
+      if (native.assocStatus) { const a = await native.assocStatus(); if (a.supported && a.packaged && !a.isDefault) this.ui.assocDialog(a); }
+    }
+    setLang(l) {
+      const I = CAD.I18N; if (!I) return; I.setLang(l);
+      this.print(I.lang === 'en' ? 'Đã chuyển sang tiếng Anh.' : 'Đã chuyển sang tiếng Việt.', 'ok');
+    }
+
+    /* ================= API cho lệnh ================= */
+    /** Chuyển không gian Model ↔ Layout (nhớ khung nhìn màn hình riêng cho từng không gian) */
+    /** Bắt đầu sửa mô hình trong khung nhìn vp (đang ở layout) */
+    enterVport(vp) {
+      const d = this.doc; if (!d.isPaper() || !vp || vp.type !== 'vport') return;
+      if (d.vpId) this.exitVport(true);
+      this.selection.clear(); d.setVport(vp.id); this.view.enterVport();
+      this.ui.refreshAll(); this.view.redraw();
+      this.print(`Sửa trong khung nhìn ${CAD.Layout.scaleLabel(vp.scale)}${vp.locked ? ' (khoá: lăn chuột thu phóng tờ giấy)' : ' (lăn chuột/kéo giữa đổi vùng nhìn; khoá khung nhìn để giữ tỉ lệ)'}. Nhấp đúp ra ngoài khung hoặc gõ PS để về giấy.`, 'ok');
+    }
+    exitVport(quiet) {
+      const d = this.doc; if (!d.vpId && !this.view.paperFrame) return;
+      this.selection.clear(); d.setVport(null); this.view.exitVport(); this.ui.refreshAll();
+      if (!quiet) this.print('Về không gian giấy.');
+    }
+    setSpace(name) {
+      const d = this.doc, v = this.view; this.spaceViews = this.spaceViews || {};
+      if (d.vpId || v.paperFrame) this.exitVport(true);
+      this.spaceViews[d.space] = { s: v.scale, ox: v.ox, oy: v.oy };
+      this.selection.clear(); d.setSpace(name);
+      if (d.isPaper()) CAD.Commands.vars.lastLayout = d.space;
+      const sv = this.spaceViews[d.space];
+      if (sv) { v.scale = sv.s; v.ox = sv.ox; v.oy = sv.oy; v.invalidate(); } else v.zoomExtents();
+      this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
+    }
+    commit(label, fn) { this.doc.checkpoint(label); const r = fn(); this.doc.dirty = true; this.doc.emit('change'); return r; }
+    print(msg, cls) {
+      const h = $('#cmdHistory'); const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = msg; h.append(d);
+      while (h.childNodes.length > 500) h.removeChild(h.firstChild);
+      h.scrollTop = h.scrollHeight;
+    }
+    undo() { const l = this.doc.undo(); this.selection.clear(); this.print(l ? `Hoàn tác: ${l}` : 'Không còn gì để hoàn tác.'); }
+    redo() { const l = this.doc.redo(); this.selection.clear(); this.print(l ? `Làm lại: ${l}` : 'Không còn gì để làm lại.'); }
+    setHighlight(ids) { this.view.highlight = new Set(ids); this.view.redraw(); }
+    selectAll() { this.doc.entities.forEach((e) => { if (this.doc.isEditable(e)) this.selection.add(e.id); }); this.onSelChange(); }
+    focusCanvas() { if (!this.ui.isModalOpen()) $('#cmdInput').focus(); }
+
+    onDocChange() {
+      if (this.view.paperFrame) { if (!this.doc.activeVp()) { this.doc.vpId = null; this.doc.rebuildIndex(); this.view.exitVport(); } else this.view.setModelFrame(); }
+      for (const id of [...this.selection]) if (!this.doc.get(id)) this.selection.delete(id);
+      this.view.invalidate();
+      clearTimeout(this._uiT); this._uiT = setTimeout(() => { this.ui.refreshAll(); this.ui.refreshSpaceTabs(); }, 30);
+      this.updateTitle();
+      clearTimeout(this._asT); this._asT = setTimeout(() => this.autosave(), 1500);
+    }
+    onSelChange() { this.view.redraw(); clearTimeout(this._uiT); this._uiT = setTimeout(() => this.ui.refreshAll(), 10); }
+    updateTitle() {
+      const n = (this.doc.fileName || 'Drawing1.dxf') + (this.doc.dirty ? ' *' : '');
+      $('#docTitle').textContent = n; document.title = n + ' — CADIQQ 2D';
+      if (native) native.setDirty(!!this.doc.dirty);
+    }
+
+    /* ================= Bộ chạy lệnh ================= */
+    runScript(s) { const parts = s.split(/\s+/); this.runCommand(parts[0]); for (const p of parts.slice(1)) this.submit(p); }
+    runCommand(name) {
+      const key = String(name).trim().toUpperCase(); const real = C.ALIASES[key];
+      if (!real) { this.print(`Lệnh không xác định "${name}". Gõ HELP để xem danh sách.`, 'err'); return; }
+      if (this.cmd) this.cancel(true);
+      const def = C.COMMANDS[real];
+      this.print(`Lệnh: ${real}`, 'cmd');
+      if (!['UNDO', 'REDO', 'HELP', 'ZOOM', 'PAN', 'REGEN'].includes(real)) this.lastCmd = real;
+      this.startGen(real, def.fn(this));
+    }
+    startGen(name, gen) {
+      this.cmd = { name, gen, preUsed: false };
+      this.step(undefined);
+    }
+    step(val) {
+      const c = this.cmd; if (!c) return;
+      let r;
+      for (;;) {
+        try { r = c.gen.next(val); } catch (err) { console.error(err); this.print('Lỗi: ' + err.message, 'err'); this.end(); return; }
+        if (r.done) { this.end(); return; }
+        const q = r.value;
+        if (q.type === 'select' && !q.noPre && !c.preUsed && this.selection.size) {
+          c.preUsed = true; val = [...this.selection].filter((id) => this.doc.get(id)); this.selection.clear(); this.onSelChange(); continue;
+        }
+        if (q.type === 'select' && q.noPre) { this.selection.clear(); this.onSelChange(); }
+        c.preUsed = true;
+        break;
+      }
+      this.req = r.value;
+      if (this.req.base) this.lastPt = this.req.base;
+      this.setPrompt(); this.updateCursor();
+    }
+    provide(v) {
+      if (!this.cmd) return;
+      if (C.isPt(v)) this.lastPt = v;
+      this.view.temp = []; this.view.rubber = null; this.view.selRect = null;
+      this.step(v);
+    }
+    end() {
+      this.cmd = null; this.req = null; this.view.temp = []; this.view.rubber = null; this.view.selRect = null; this.view.highlight = new Set();
+      this.win = null; this.setPrompt(); this.updateCursor(); this.view.redraw(); this.ui.refreshAll();
+    }
+    cancel(silent) {
+      if (!this.cmd) return; const g = this.cmd.gen; this.cmd = null;
+      try { g.return(); } catch (e) { /* bỏ qua */ }
+      if (!silent) this.print('*Huỷ*');
+      this.end();
+    }
+    setPrompt() {
+      const p = $('#cmdPrompt'); p.innerHTML = '';
+      if (!this.req) { p.textContent = 'Lệnh:'; return; }
+      const q = this.req; p.append(document.createTextNode(q.prompt.replace(/:$/, '') + ' '));
+      if (q.keywords && q.keywords.length) {
+        p.append('[');
+        q.keywords.forEach((k, i) => {
+          const s = document.createElement('span'); s.className = 'kw'; s.textContent = k;
+          s.addEventListener('mousedown', (ev) => { ev.preventDefault(); this.provide(k); });
+          p.append(s); if (i < q.keywords.length - 1) p.append('/');
+        });
+        p.append('] ');
+      }
+      if (q.def !== undefined && q.def !== null) p.append(`<${typeof q.def === 'number' ? G.fmt(q.def, this.prec) : q.def}> `);
+      p.append(':');
+    }
+
+    /* ----- Phân tích chuỗi nhập ----- */
+    parsePoint(s) {
+      s = s.trim().replace(/\s+/g, '');
+      const base = this.lastPt || { x: 0, y: 0 };
+      let m;
+      if ((m = /^@(-?[\d.]+(?:e-?\d+)?)<(-?[\d.]+)$/i.exec(s))) return G.polar(base, G.rad(+m[2]), +m[1]);
+      if ((m = /^(-?[\d.]+(?:e-?\d+)?)<(-?[\d.]+)$/i.exec(s))) return G.polar({ x: 0, y: 0 }, G.rad(+m[2]), +m[1]);
+      if ((m = /^@(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)$/i.exec(s))) return { x: base.x + +m[1], y: base.y + +m[2] };
+      if (s === '@') return G.copy(base);
+      if ((m = /^#?(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)$/i.exec(s))) return { x: +m[1], y: +m[2] };
+      return null;
+    }
+    matchKeyword(s, kws) {
+      if (!kws) return null; const u = s.toUpperCase();
+      // khớp đúng tên, rồi chữ hoa viết tắt kiểu AutoCAD (vd. 'chord Length' → L), rồi phần đầu tên
+      return kws.find((k) => k.toUpperCase() === u) || kws.find((k) => k.replace(/[^A-Z]/g, '') === u && /[a-z]/.test(k[0])) || kws.find((k) => k.toUpperCase().startsWith(u)) || null;
+    }
+    submit(raw) {
+      const s = String(raw).trim();
+      if (!this.cmd) {
+        if (!s) { if (this.lastCmd) this.runCommand(this.lastCmd); return; }
+        this.cmdHist.push(s); this.histIdx = -1;
+        if (/^[A-Z0-9?]+$/i.test(s)) this.runCommand(s); else this.print(`Lệnh không xác định "${s}".`, 'err');
+        return;
+      }
+      const q = this.req;
+      if (q.type === 'text') { this.print(`${CAD.t(q.prompt)} ${s}`); this.provide(s || (q.def != null ? q.def : null)); return; }
+      if (s) this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${s}`);
+      if (!s) {
+        if (q.type === 'select') { const ids = [...this.selection]; this.selection.clear(); this.onSelChange(); this.provide(ids); return; }
+        this.provide(q.def !== undefined ? q.def : null); return;
+      }
+      const kw = this.matchKeyword(s, q.keywords);
+      if (kw && !/^-?[\d.]/.test(s)) { this.provide(kw); return; }
+      const num = /^-?[\d.]+(?:e-?\d+)?$/i.test(s) ? parseFloat(s) : NaN;
+      switch (q.type) {
+        case 'point': {
+          const p = q.absolute ? this.parsePoint(s.replace(/^@/, '')) : this.parsePoint(s);
+          if (p) { this.provide(p); return; }
+          if (isFinite(num) && q.base) { const dir = G.norm(G.sub(this.mouse.eff, q.base)); const d = G.len(dir) ? dir : { x: 1, y: 0 }; this.provide(G.add(q.base, G.mul(d, num))); return; }
+          break;
+        }
+        case 'dist': if (isFinite(num)) { this.provide(num); return; } { const p = this.parsePoint(s); if (p && q.base) { this.provide(G.dist(q.base, p)); return; } } break;
+        case 'angle': if (isFinite(num)) { this.provide(num); return; } break;
+        case 'number': if (isFinite(num)) { this.provide(num); return; } break;
+        case 'keyword': break;
+        case 'select': if (/^ALL$/i.test(s)) { this.selectAll(); this.print(`Đã chọn ${this.selection.size} đối tượng.`); return; } break;
+        case 'entity': break;
+      }
+      this.print('Giá trị không hợp lệ. Hãy nhập lại.', 'err');
+    }
+
+    /* ================= Chuột ================= */
+    pick(sx, sy, filter) {
+      const w = this.view.toWorld(sx, sy); const tol = 6 / this.view.scale; let best = null, bd = tol;
+      const av = this.view.paperFrame && this.doc.activeVp(); // chỉ chọn trong khung nhìn đang sửa
+      if (av) { const win = CAD.Layout.vportWindow(av); if (w.x < win.minx || w.x > win.maxx || w.y < win.miny || w.y > win.maxy) return null; }
+      for (const e of this.doc.entities) {
+        if (!this.doc.isVisible(e)) continue; if (filter && !filter(e)) continue;
+        const b = this.view.bb(e); if (w.x < b.minx - tol || w.x > b.maxx + tol || w.y < b.miny - tol || w.y > b.maxy + tol) continue;
+        const d = E.hitDist(e, w, this.doc) + (e.type === 'hatch' ? tol * 0.6 : 0); if (d <= bd) { bd = d; best = e; }
+      }
+      return best;
+    }
+    gripAt(sx, sy) {
+      if (this.selection.size > 400) return null;
+      for (const id of this.selection) {
+        const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) continue;
+        const gs = E.grips(e, this.doc);
+        for (let i = 0; i < gs.length; i++) { const s = this.view.toScreen(gs[i]); if (Math.abs(s.x - sx) <= 6 && Math.abs(s.y - sy) <= 6) return { id, i, pt: gs[i] }; }
+      }
+      return null;
+    }
+    wantsPoint() { const q = this.req; return q && (q.type === 'point' || ((q.type === 'dist' || q.type === 'angle') && q.base)); }
+    computeEff(sx, sy, shift) {
+      const v = this.view; const w = v.toWorld(sx, sy); let eff = w; let snap = null; let polarAng = null;
+      if (this.wantsPoint() || this.gripDrag) {
+        const base = this.req && this.req.base;
+        if (this.tog.osnap !== !!shift && this.osnapModes.size && !(this.req && this.req.nosnap)) snap = CAD.Snap.findAll(v, this.doc, { x: sx, y: sy }, this.osnapModes, base);
+        this.mouse.lim = '';
+        if (snap) eff = snap.pt;
+        else {
+          if (this.tog.snap) eff = { x: Math.round(w.x / this.snapSpacing) * this.snapSpacing, y: Math.round(w.y / this.snapSpacing) * this.snapSpacing };
+          if (base) { const r = CAD.Snap.constrain(base, eff, this.tog.ortho, this.tog.polar, this.polarInc); if (r.pt) { eff = r.pt; polarAng = r.polarAng; } else eff = r; }
+          // ghi lại chế độ đang kéo điểm đi (hiện trong ô cạnh con trỏ)
+          const lim = []; if (this.tog.snap) lim.push('SNAP'); if (base && this.tog.ortho) lim.push('ORTHO');
+          this.mouse.lim = lim.length && G.dist(eff, w) * v.scale > 0.5 ? lim.join('+') : '';
+        }
+      }
+      v.snapMark = snap;
+      return { w, eff, polarAng };
+    }
+    updateCursor() {
+      const q = this.req; const v = this.view;
+      v.cursorMode = !q ? 'cross' : (q.type === 'entity' || q.type === 'select') ? 'pick' : 'point';
+      v.redraw();
+    }
+    refreshPreview() {
+      const q = this.req; const v = this.view; const eff = this.mouse.eff;
+      v.temp = []; v.rubber = null;
+      if (q && this.wantsPoint()) {
+        try { if (q.preview) v.temp = q.preview(eff) || []; } catch (e) { console.warn(e); v.temp = []; }
+        if (q.base && (!q.preview || q.type !== 'point')) v.rubber = [q.base, eff];
+        if (q.rect) v.selRect = [q.rect, eff];
+      }
+      // Tooltip nhập động
+      const tip = $('#dynTip');
+      if (this.tog.dyn && q && this.wantsPoint()) {
+        let t = '';
+        if (q.base) { const d = G.sub(eff, q.base); t = `${G.fmt(G.len(d), this.prec)} < ${G.fmt(G.deg(G.normAng(Math.atan2(d.y, d.x))), 2)}°`; }
+        else t = `${G.fmt(eff.x, this.prec)}, ${G.fmt(eff.y, this.prec)}`;
+        const inp = $('#cmdInput').value; if (inp) t += `  ▸ ${inp}`;
+        if (this.mouse.lim) t += '   ' + CAD.t(`[đang bật ${this.mouse.lim} — F9/F8 để tắt]`);
+        tip.textContent = t; tip.style.left = (this.mouse.sx + 22) + 'px'; tip.style.top = (this.mouse.sy + 22) + 'px'; tip.classList.remove('hidden');
+      } else tip.classList.add('hidden');
+    }
+
+    onMouseMove(ev) {
+      const r = this.view.canvas.getBoundingClientRect(); const sx = ev.clientX - r.left, sy = ev.clientY - r.top;
+      if (this.panning) { this.view.pan(sx - this.panning.x, sy - this.panning.y); this.panning = { x: sx, y: sy }; }
+      const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
+      Object.assign(this.mouse, { sx, sy, w, eff });
+      this.view.cursor = eff;
+      $('#coords').textContent = `${G.fmt(eff.x, this.prec)}, ${G.fmt(eff.y, this.prec)}`;
+      if (this.win) this.view.selRect = [this.win.a, w];
+      if (!this.cmd || (this.req && (this.req.type === 'select' || this.req.type === 'entity'))) {
+        const g = !this.cmd ? this.gripAt(sx, sy) : null; this.view.hoverGrip = g;
+        if (!g && !this.win) { const e = this.pick(sx, sy, this.req && this.req.filter); this.view.highlight = new Set(e ? [e.id] : []); }
+      } else if (this.view.highlight.size && !(this.cmd && this.cmd.name === 'STRETCH')) this.view.highlight = new Set();
+      this.refreshPreview();
+      this.view.redraw();
+    }
+    onMouseDown(ev) {
+      const r = this.view.canvas.getBoundingClientRect(); const sx = ev.clientX - r.left, sy = ev.clientY - r.top;
+      $('#cmdSuggest').classList.add('hidden');
+      if (ev.button === 1) { ev.preventDefault(); this.panning = { x: sx, y: sy }; this.view.canvas.style.cursor = 'grabbing'; return; }
+      if (ev.button === 2) { ev.preventDefault(); this.submit($('#cmdInput').value); $('#cmdInput').value = ''; return; }
+      if (ev.button !== 0) return;
+      const q = this.req; const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
+      if (q && this.wantsPoint()) { this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
+      if (q && q.type === 'entity') {
+        const e = this.pick(sx, sy, (x) => this.doc.isEditable(x) && (!q.filter || q.filter(x)));
+        if (e) this.provide({ e, pt: w }); else this.print('Không chọn được đối tượng phù hợp.', 'err');
+        return;
+      }
+      if (q && q.type !== 'select') return;
+      // Chọn (rảnh hoặc yêu cầu chọn)
+      if (this.win) { this.finishWindow(w, ev.shiftKey); return; }
+      if (!this.cmd) { const g = this.gripAt(sx, sy); if (g) { this.startGrip(g); return; } }
+      const e = this.pick(sx, sy);
+      if (e) {
+        if (ev.shiftKey) this.selection.delete(e.id); else this.selection.add(e.id);
+        this.onSelChange(); return;
+      }
+      this.win = { a: w, sx, sy, shift: ev.shiftKey, t: performance.now() };
+    }
+    onMouseUp(ev) {
+      if (ev.button === 1 && this.panning) { this.panning = null; this.view.canvas.style.cursor = ''; return; }
+      if (ev.button !== 0 || !this.win) return;
+      const r = this.view.canvas.getBoundingClientRect(); const sx = ev.clientX - r.left, sy = ev.clientY - r.top;
+      if (Math.hypot(sx - this.win.sx, sy - this.win.sy) > 5) this.finishWindow(this.view.toWorld(sx, sy), ev.shiftKey);
+    }
+    finishWindow(b, shift) {
+      const a = this.win.a; this.win = null; this.view.selRect = null;
+      const crossing = b.x < a.x;
+      const R = { minx: Math.min(a.x, b.x), maxx: Math.max(a.x, b.x), miny: Math.min(a.y, b.y), maxy: Math.max(a.y, b.y) };
+      let n = 0;
+      for (const e of this.doc.entities) {
+        if (!this.doc.isVisible(e)) continue;
+        const bb = this.view.bb(e); if (bb.maxx < R.minx || bb.minx > R.maxx || bb.maxy < R.miny || bb.miny > R.maxy) continue;
+        if (crossing ? E.crossRect(e, R, this.doc) : E.inRect(e, R, this.doc)) { if (shift) this.selection.delete(e.id); else this.selection.add(e.id); n++; }
+      }
+      if (this.cmd) this.print(`Tìm thấy ${n}, tổng cộng ${this.selection.size}.`);
+      this.onSelChange();
+    }
+    pointValue(p) {
+      const q = this.req;
+      if (q.type === 'dist') return q.toDist ? q.toDist(p) : (q.base ? G.dist(q.base, p) : null);
+      if (q.type === 'angle') return G.deg(G.normAng(G.ang(q.base, p)));
+      return G.copy(p);
+    }
+    startGrip(g) {
+      const app = this; const e0 = this.doc.get(g.id);
+      this.print('** KÉO GRIP ** (Esc để huỷ, gõ toạ độ hoặc khoảng cách)', 'cmd');
+      const gen = (function* () {
+        const p = yield C.P('Chỉ định điểm kéo giãn', { base: g.pt, preview: (c) => { const x = E.moveGrip(E.clone(e0), g.i, c); x._c = '#9fc5ff'; return [x]; } });
+        if (!C.isPt(p)) return;
+        app.commit('GRIP', () => { E.moveGrip(app.doc.get(g.id), g.i, p); });
+      })();
+      this.startGen('GRIP', gen);
+    }
+    onWheel(ev) {
+      ev.preventDefault();
+      const r = this.view.canvas.getBoundingClientRect();
+      const f = Math.pow(1.0015, -ev.deltaY * (ev.deltaMode === 1 ? 33 : 1));
+      this.view.zoomAt(ev.clientX - r.left, ev.clientY - r.top, f);
+      this.onMouseMove(ev);
+    }
+
+    /* ================= Bàn phím ================= */
+    onKeyDown(ev) {
+      if (this.ui.isModalOpen()) return;
+      const inp = $('#cmdInput'); const t = ev.target;
+      const inOther = (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') && t !== inp;
+      const k = ev.key; const ctrl = ev.ctrlKey || ev.metaKey;
+      const fkeys = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'snap', F10: 'polar', F12: 'dyn' };
+      if (fkeys[k]) { ev.preventDefault(); this.toggle(fkeys[k]); return; }
+      if (k === 'F2') { ev.preventDefault(); const h = $('#cmdHistory'); h.style.height = h.style.height === '260px' ? '' : '260px'; return; }
+      if (inOther) return;
+      if (ctrl) {
+        const kk = k.toLowerCase();
+        const map = { z: () => this.undo(), y: () => this.redo(), s: () => this.fileSave(ev.shiftKey), o: () => this.fileOpen(), n: () => this.runCommand('NEW'), a: () => this.selectAll(), c: () => this.copyClip(), v: () => this.pasteClip(), p: () => this.plot() };
+        if (map[kk]) { ev.preventDefault(); if (this.cmd && kk !== 'c') this.cancel(true); map[kk](); }
+        return;
+      }
+      if (k === 'Escape') { ev.preventDefault(); inp.value = ''; $('#cmdSuggest').classList.add('hidden'); this.win = null; this.view.selRect = null; if (this.cmd) this.cancel(); else { this.selection.clear(); this.onSelChange(); } return; }
+      const sug = $('#cmdSuggest');
+      if (!sug.classList.contains('hidden') && (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Tab')) {
+        ev.preventDefault(); const items = [...sug.children]; let i = items.findIndex((x) => x.classList.contains('act'));
+        items.forEach((x) => x.classList.remove('act')); i = (i + (k === 'ArrowUp' ? -1 : 1) + items.length) % items.length; items[i].classList.add('act');
+        items[i].scrollIntoView({ block: 'nearest' }); return;
+      }
+      if (k === 'Enter' || (k === ' ' && !(this.req && this.req.type === 'text'))) {
+        ev.preventDefault();
+        const act = sug.querySelector('.act'); let v = inp.value;
+        if (!sug.classList.contains('hidden') && act && !this.cmd) v = act.dataset.cmd;
+        sug.classList.add('hidden');
+        inp.value = ''; this.submit(v); this.refreshPreview(); return;
+      }
+      if ((k === 'ArrowUp' || k === 'ArrowDown') && !this.cmd && this.cmdHist.length) {
+        ev.preventDefault(); if (this.histIdx < 0) this.histIdx = this.cmdHist.length;
+        this.histIdx = Math.max(0, Math.min(this.cmdHist.length - 1, this.histIdx + (k === 'ArrowUp' ? -1 : 1))); inp.value = this.cmdHist[this.histIdx]; return;
+      }
+      if (k === 'Delete' && !this.cmd && this.selection.size && !inp.value) { ev.preventDefault(); this.runCommand('ERASE'); return; }
+      if (t !== inp && k.length === 1) inp.focus();
+    }
+    onInput() {
+      const inp = $('#cmdInput'); const s = inp.value.trim().toUpperCase(); const sug = $('#cmdSuggest');
+      this.refreshPreview(); this.view.redraw();
+      if (this.cmd || !s || !/^[A-Z]/.test(s)) { sug.classList.add('hidden'); return; }
+      const items = [];
+      for (const [a, n] of Object.entries(C.ALIASES)) if (a.startsWith(s)) items.push([a, n]);
+      items.sort((x, y) => (x[0] === s ? -1 : y[0] === s ? 1 : x[0].length - y[0].length || x[0].localeCompare(y[0])));
+      sug.innerHTML = '';
+      items.slice(0, 12).forEach(([a, n], i) => {
+        const d = document.createElement('div'); d.dataset.cmd = a; if (i === 0) d.className = 'act';
+        d.innerHTML = `<b>${a}</b>${a !== n ? ' → ' + n : ''}<small>${C.COMMANDS[n].desc}</small>`;
+        d.addEventListener('mousedown', (ev) => { ev.preventDefault(); inp.value = ''; sug.classList.add('hidden'); this.runCommand(a); });
+        sug.append(d);
+      });
+      sug.classList.toggle('hidden', !items.length);
+    }
+
+    toggle(k) { this.tog[k] = !this.tog[k]; if (k === 'ortho' && this.tog.ortho) this.tog.polar = false; if (k === 'polar' && this.tog.polar) this.tog.ortho = false; this.applyToggles(); this.print(`<${k.toUpperCase()} ${this.tog[k] ? 'bật' : 'tắt'}>`); this.saveSettings(); }
+    applyToggles() {
+      document.querySelectorAll('.tog').forEach((b) => b.classList.toggle('on', !!this.tog[b.dataset.tog]));
+      this.view.showGrid = this.tog.grid; this.view.showLwt = this.tog.lwt; this.view.gridSpacing = this.snapSpacing; this.view.redraw();
+    }
+
+    bindEvents() {
+      const cv = this.view.canvas;
+      cv.addEventListener('mousemove', (e) => this.onMouseMove(e));
+      cv.addEventListener('mousedown', (e) => this.onMouseDown(e));
+      window.addEventListener('mouseup', (e) => this.onMouseUp(e));
+      cv.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+      cv.addEventListener('contextmenu', (e) => e.preventDefault());
+      cv.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
+      cv.addEventListener('dblclick', (e) => {
+        if (this.cmd) return;
+        const r = cv.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
+        const d = this.doc; const L = d.curLayout();
+        if (L) { // vào/ra khung nhìn
+          const av = this.view.paperFrame && d.activeVp(); const w = this.view.toWorld(sx, sy);
+          const pp = av ? CAD.Layout.modelToPaper(av, w) : w; const tol = 6 / (av ? this.view.scale / av.scale : this.view.scale);
+          const inside = (v) => CAD.Layout.inVport(v, pp, tol);
+          const hit = [...L.ents].reverse().find((v) => v.type === 'vport' && d.isVisible(v) && inside(v));
+          if (av) { if (!hit) { this.exitVport(); return; } if (hit.id !== av.id) { this.enterVport(hit); return; } }
+          else if (hit) { const ent = this.pick(sx, sy); if (!ent || ent.type === 'vport' || ent.type === 'tblock') { this.enterVport(hit); return; } }
+        }
+        const ent = this.pick(sx, sy); if (ent) { this.selection.clear(); this.selection.add(ent.id); this.ui.toggleProps(true); this.onSelChange(); }
+      });
+      cv.addEventListener('mousedown', (e) => { if (e.button === 1) { const now = performance.now(); if (now - (this._mmT || 0) < 350) this.view.zoomExtents(); this._mmT = now; } });
+      cv.addEventListener('mouseleave', () => { this.view.cursor = null; this.view.snapMark = null; $('#dynTip').classList.add('hidden'); this.view.redraw(); });
+      window.addEventListener('resize', () => this.view.resize());
+      new ResizeObserver(() => this.view.resize()).observe($('#canvasWrap'));
+      window.addEventListener('keydown', (e) => this.onKeyDown(e));
+      $('#cmdInput').addEventListener('input', () => this.onInput());
+      document.querySelectorAll('.tog').forEach((b) => {
+        b.addEventListener('click', () => { this.toggle(b.dataset.tog); this.focusCanvas(); });
+        b.addEventListener('contextmenu', (e) => { e.preventDefault(); this.ui.osnapDialog(); });
+      });
+      $('#fileInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) f.arrayBuffer().then((buf) => this.loadDXF(buf, f.name, null)); e.target.value = ''; });
+      window.addEventListener('beforeunload', (e) => { if (!native && this.doc.dirty && this.doc.entities.length) { e.preventDefault(); e.returnValue = ''; } });
+      // Kéo thả file DXF
+      window.addEventListener('dragover', (e) => e.preventDefault());
+      window.addEventListener('drop', (e) => {
+        e.preventDefault(); const f = e.dataTransfer.files[0]; if (!f || !/\.(dxf|dwg)$/i.test(f.name)) return; if (!this.confirmDiscard()) return;
+        const p = native && native.pathOf ? native.pathOf(f) : null;
+        if (p && /\.dwg$/i.test(f.name)) { this.openNative(p); return; }
+        f.arrayBuffer().then((b) => this.loadDXF(b, f.name, p));
+      });
+      if (native) native.onMenu((cmd) => { if (cmd.startsWith('!')) this.runScript(cmd.slice(1)); else this.runCommand(cmd); this.focusCanvas(); });
+      if (native && native.onOpenPath) native.onOpenPath((r) => this.openResult(r));
+    }
+
+    /* ================= Clipboard ================= */
+    copyClip() {
+      const ids = [...this.selection]; if (!ids.length) return;
+      const ents = ids.map((id) => E.clone(this.doc.get(id)));
+      let b = G.bboxEmpty(); ents.forEach((e) => { b = G.bboxUnion(b, E.bbox(e, this.doc)); });
+      this.clip = { ents, base: { x: b.minx, y: b.miny } };
+      this.print(`Đã sao chép ${ents.length} đối tượng vào bộ nhớ tạm.`);
+    }
+    pasteClip() {
+      if (!this.clip) return; const clip = this.clip; const app = this;
+      this.print('Lệnh: PASTECLIP', 'cmd');
+      const gen = (function* () {
+        const p = yield C.P('Chỉ định điểm chèn', { preview: (c) => clip.ents.slice(0, 300).map((e) => Object.assign(E.transform(E.clone(e), M.translate(c.x - clip.base.x, c.y - clip.base.y)), { _c: '#9fc5ff' })) });
+        if (!C.isPt(p)) return;
+        app.commit('PASTE', () => { app.selection.clear(); for (const e of clip.ents) { const x = E.transform(E.clone(e), M.translate(p.x - clip.base.x, p.y - clip.base.y)); delete x.id; app.doc.add(x, true); app.selection.add(x.id); } });
+      })();
+      this.startGen('PASTECLIP', gen);
+    }
+
+    /* ================= Tệp tin ================= */
+    confirmDiscard() { return !this.doc.dirty || !this.doc.entities.length || window.confirm(CAD.t('Bản vẽ hiện tại có thay đổi chưa lưu. Bỏ qua các thay đổi?')); }
+    *fileNew() {
+      if (!this.confirmDiscard()) return;
+      this.doc.reset(); this.selection.clear(); this.view.scale = 2; this.view.ox = this.view.w / 2; this.view.oy = this.view.h / 2;
+      this.doc.emit('change'); this.doc.emit('layers'); this.print('Bản vẽ mới.');
+    }
+    async fileOpen() {
+      if (this.cmd) this.cancel(true);
+      if (!this.confirmDiscard()) return;
+      if (native) this.openNative(null);
+      else $('#fileInput').click();
+    }
+    /** Mở qua Electron (DWG được ODA chuyển sang DXF) */
+    async openNative(p) {
+      if (p && /\.dwg$/i.test(p)) this.print('Đang chuyển DWG sang DXF bằng ODA File Converter…');
+      this.openResult(await native.openFile(p));
+    }
+    openResult(r) {
+      if (!r) return;
+      if (r.needOda) { this.ui.odaDialog({ file: r.name }, () => this.openNative(r.path)); return; }
+      if (r.error) { this.print('Không mở được "' + r.name + '": ' + r.error, 'err'); return; }
+      this.loadDXF(r.data, r.name, r.path, !!r.dwg);
+    }
+    loadDXF(data, name, path, fromDwg) {
+      const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
+      if (!fromDwg && u8.length > 6 && String.fromCharCode(...u8.slice(0, 4)) === 'AC10' && u8.indexOf(10) > 64) {
+        if (native && path) { this.openNative(path); return; }
+        this.print(`"${name}" là file DWG. Bản trình duyệt chỉ mở được DXF; hãy dùng bản cài đặt CADIQQ (mở DWG qua ODA File Converter) hoặc chuyển sang DXF trước.`, 'err'); return;
+      }
+      try {
+        const t0 = performance.now();
+        const st = CAD.DXF.load(this.doc, u8);
+        this.doc.fileName = name; this.doc.filePath = path || null; this.doc.dirty = false;
+        this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
+        this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
+        if (fromDwg) this.print(`Đã mở "${name}" (DWG, qua ODA File Converter): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
+        else this.print(`Đã mở "${name}" (DXF ${st.version}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
+        const un = Object.entries(st.unsupported); if (un.length) this.print('Bỏ qua (chưa hỗ trợ): ' + un.map(([k, v]) => `${k}×${v}`).join(', '), 'err');
+      } catch (err) { console.error(err); this.print('Không đọc được file DXF: ' + err.message, 'err'); }
+    }
+    /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2018 | DWG:ACAD2013 | DWG:ACAD2010 */
+    saveFormat() { const d = this.doc; return d.fileFormat === 'DWG' && native ? 'DWG:' + (d.dwgVer || 'ACAD2018') : (d.dxfVersion || 'R2018'); }
+    async fileSave(as, format) {
+      if (this.cmd) this.cancel(true);
+      const d = this.doc;
+      if (as && !format && this.ui.saveAsDialog) { this.ui.saveAsDialog(this.saveFormat(), (v) => this.fileSave(true, v), !!(native && native.odaStatus)); return; }
+      const prevFmt = this.saveFormat();
+      if (format) { if (format.startsWith('DWG:')) { d.fileFormat = 'DWG'; d.dwgVer = format.slice(4); } else { d.fileFormat = 'DXF'; d.dxfVersion = format; } }
+      const dwg = d.fileFormat === 'DWG' && !!native;
+      const ver = dwg ? 'R2018' : (d.dxfVersion || 'R2018');
+      if (dwg) {
+        const st = native.odaStatus ? await native.odaStatus() : { found: false };
+        if (!st.found) { this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); return; }
+      }
+      const txt = CAD.DXF.save(d, { version: ver }); const base = (d.fileName || 'Drawing1.dxf').replace(/\.\w+$/, '');
+      const ext = dwg ? '.dwg' : '.dxf';
+      const keepPath = !as && d.filePath && d.filePath.toLowerCase().endsWith(ext) && prevFmt === this.saveFormat() ? d.filePath : null;
+      if (native) {
+        if (dwg) this.print('Đang chuyển sang DWG bằng ODA File Converter…');
+        const filters = dwg ? [{ name: 'AutoCAD ' + d.dwgVer.replace('ACAD', '') + ' DWG', extensions: ['dwg'] }] : [{ name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }];
+        const r = await native.saveFile({ path: keepPath, name: base + ext, data: txt, filters, dwgVer: d.dwgVer });
+        if (!r) return;
+        if (r.error) { if (r.error === 'NO_ODA') this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); else this.print('Không lưu được DWG: ' + r.error, 'err'); return; }
+        d.filePath = r.path; d.fileName = r.name;
+      } else { this.download(txt, base + '.dxf', 'application/dxf'); d.fileName = base + '.dxf'; }
+      d.dirty = false; this.updateTitle();
+      const what = dwg ? `DWG ${d.dwgVer.replace('ACAD', '')}` : `DXF ${ver === 'R12' ? 'R12 / AC1009' : 'R2018 / AC1032'}`;
+      this.print(`Đã lưu ${d.fileName} (${what})`, 'ok'); if (!dwg) (CAD.DXF.lastWarnings || []).forEach((m) => this.print(m, 'err'));
+    }
+    download(data, name, mime) {
+      const a = document.createElement('a'); const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: mime }));
+      a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+    async exportSVG() {
+      const svg = this.view.toSVG(); const nm = (this.doc.fileName || 'Drawing1').replace(/\.\w+$/, '') + '.svg';
+      if (native) { const r = await native.saveFile({ name: nm, data: svg, filters: [{ name: 'SVG', extensions: ['svg'] }] }); if (r) this.print('Đã xuất ' + r.name, 'ok'); }
+      else { this.download(svg, nm, 'image/svg+xml'); this.print('Đã xuất ' + nm, 'ok'); }
+    }
+    async exportPNG() {
+      const svg = this.view.toSVG(); const img = new Image(); const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      img.onload = async () => {
+        const ext = this.doc.isPaper() ? { minx: 0, miny: 0, maxx: this.doc.curLayout().w - 1, maxy: this.doc.curLayout().h - 1 } : this.doc.extents(); const W = 3000; const ratio = G.bboxValid(ext) ? (ext.maxy - ext.miny + 1) / (ext.maxx - ext.minx + 1) : 0.7;
+        const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.max(1, Math.round(W * ratio));
+        const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+        const nm = (this.doc.fileName || 'Drawing1').replace(/\.\w+$/, '') + '.png';
+        cv.toBlob(async (blob) => {
+          if (native) { const r = await native.saveFile({ name: nm, data: new Uint8Array(await blob.arrayBuffer()), filters: [{ name: 'PNG', extensions: ['png'] }] }); if (r) this.print('Đã xuất ' + r.name, 'ok'); }
+          else { this.download(blob, nm); this.print('Đã xuất ' + nm, 'ok'); }
+        }, 'image/png');
+      };
+      img.src = url;
+    }
+    plot() {
+      const L = this.doc.curLayout(); const page = L ? { w: L.w, h: L.h } : null;
+      if (native && native.print) { native.print(this.view.toSVG(), page); return; }
+      const svg = L ? this.view.toSVG() : this.view.toSVG().replace(/width="[^"]+" height="[^"]+"/, 'width="100%" height="100%"');
+      const pageCss = L ? `@page{size:${L.w}mm ${L.h}mm;margin:0}html,body{margin:0}svg{display:block}` : '@page{size:landscape;margin:8mm}html,body{margin:0;height:100%}svg{width:100%;height:100%}';
+      const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.append(fr);
+      const d = fr.contentDocument; d.open();
+      d.write(`<!DOCTYPE html><html><head><style>${pageCss}</style></head><body>${svg}</body></html>`); d.close();
+      setTimeout(() => { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(() => fr.remove(), 1000); }, 200);
+    }
+
+    applyTemplate(k) {
+      const t = CAD.LAYER_TEMPLATES[k]; if (!t) return;
+      this.commit('TEMPLATE', () => {
+        for (const l of t.layers) { const ex = this.doc.layer(l.name); if (ex) Object.assign(ex, l); else this.doc.ensureLayer(l.name, l); }
+        if (k === 'ARCH') this.doc.dimStyle.dimblk = 'tick'; else this.doc.dimStyle.dimblk = 'closed';
+      });
+      this.print(`Đã nạp bộ layer: ${t.name} (${t.layers.length} layer).`, 'ok');
+    }
+
+    /* ================= Lưu trữ ================= */
+    autosave() { try { if (this.doc.entities.length < 200000) localStorage.setItem('cadiqq.autosave', JSON.stringify({ name: this.doc.fileName, path: this.doc.filePath, s: this.doc.state(), dirty: this.doc.dirty })); } catch (e) { /* đầy bộ nhớ */ } }
+    restoreAutosave() {
+      try {
+        const raw = localStorage.getItem('cadiqq.autosave'); if (!raw) return;
+        const a = JSON.parse(raw); const s = JSON.parse(a.s); const n = (s.model || s.entities || []).length + (s.layouts || []).length; if (!n) return;
+        this.doc.load(s); this.doc.fileName = a.name; this.doc.filePath = a.path; this.doc.dirty = !!a.dirty;
+        this.doc.emit('change'); this.doc.emit('layers');
+        setTimeout(() => this.view.zoomExtents(), 50);
+        this.print(`Đã khôi phục bản vẽ tự lưu (${(s.model || s.entities || []).length} đối tượng). Gõ NEW để bắt đầu bản vẽ mới.`, 'ok');
+      } catch (e) { /* bỏ qua */ }
+    }
+    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec })); } catch (e) { /* */ } }
+    loadSettings() {
+      try {
+        const s = JSON.parse(localStorage.getItem('cadiqq.settings') || 'null'); if (!s) return;
+        Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4;
+      } catch (e) { /* */ }
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => { CAD.app = new App(); CAD.app.focusCanvas(); });
+})(globalThis.CAD = globalThis.CAD || {});

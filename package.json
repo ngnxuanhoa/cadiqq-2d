@@ -1,0 +1,87 @@
+{
+  "name": "cadiqq",
+  "productName": "CADIQQ 2D",
+  "version": "1.0.0",
+  "description": "Phần mềm CAD 2D cho cơ khí chính xác, xây dựng, điện — đọc/ghi DXF, dòng lệnh kiểu AutoCAD",
+  "main": "electron/main.js",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/run.js",
+    "smoke": "node tools/smoke.js",
+    "smoke:dwg": "node tools/smoke-dwg.js",
+    "icon": "node tools/make-icon.js",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "vn.cadiqq.cad2d",
+    "productName": "CADIQQ 2D",
+    "copyright": "© 2026 CADIQQ",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "index.html",
+      "css/**",
+      "js/**",
+      "electron/**",
+      "build/icon.png"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "dxf",
+        "name": "CADIQQ.DXF",
+        "description": "Bản vẽ DXF (CADIQQ 2D)",
+        "role": "Editor"
+      },
+      {
+        "ext": "dwg",
+        "name": "CADIQQ.DWG",
+        "description": "Bản vẽ DWG (CADIQQ 2D)",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": true,
+      "shortcutName": "CADIQQ 2D",
+      "include": "build/installer.nsh"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.graphics-design",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Graphics",
+      "icon": "build/icon.png",
+      "maintainer": "CADIQQ"
+    }
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

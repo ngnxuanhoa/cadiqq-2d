@@ -1,0 +1,612 @@
+/* CADIQQ - Khung nhìn: pan/zoom, lưới, vẽ đối tượng lên canvas */
+(function (CAD) {
+  'use strict';
+  const G = CAD.G, E = CAD.E;
+  const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
+  const FONT_K = 1.4; // cỡ font / chiều cao chữ hoa
+
+  // Bộ đo chữ thật
+  (function () {
+    if (typeof document === 'undefined') return;
+    const c = document.createElement('canvas').getContext('2d');
+    c.font = '100px ' + FONT;
+    const cache = new Map();
+    CAD.measureText = (s, h) => {
+      let w = cache.get(s);
+      if (w === undefined) { w = c.measureText(s).width / 100 * FONT_K; if (cache.size > 5000) cache.clear(); cache.set(s, w); }
+      return w * h;
+    };
+  })();
+
+  class View {
+    constructor(canvas, doc) {
+      this.canvas = canvas; this.doc = doc;
+      // Canvas độ trễ thấp: hình đưa thẳng lên màn hình, bỏ qua bộ ghép hình → dấu cộng bám sát chuột hơn.
+      // Mỗi khung hình được ghép xong ở canvas phụ rồi chép một lần (không nhấp nháy hình dở dang).
+      let ctx = null; try { ctx = canvas.getContext('2d', { desynchronized: true, alpha: false }); } catch (e) { ctx = null; }
+      this.ctx = ctx || canvas.getContext('2d');
+      const at = this.ctx.getContextAttributes ? this.ctx.getContextAttributes() : null;
+      this.lowLatency = !!(at && at.desynchronized);
+      if (this.lowLatency) { this.frame = document.createElement('canvas'); this.fctx = this.frame.getContext('2d', { alpha: false }); }
+      this.scale = 2; this.ox = 0; this.oy = 0; this.dpr = 1;
+      this.bg = '#1e232b';
+      this.showGrid = true; this.showLwt = false; this.gridSpacing = 10;
+      this.temp = []; this.highlight = new Set(); this.selection = new Set();
+      this.cursor = null; this.snapMark = null; this.rubber = null; this.selRect = null; this.hoverGrip = null;
+      this.cursorMode = 'cross';
+      this.history = [];
+      this._raf = 0;
+      this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev = 0;
+      // Lớp nền (bản vẽ) được lưu sẵn: di chuột chỉ vẽ lại lớp phủ (con trỏ, chọn, xem trước)
+      this.base = document.createElement('canvas'); this.bctx = this.base.getContext('2d'); this._baseKey = '';
+      this.hl = document.createElement('canvas'); this.hctx = this.hl.getContext('2d'); this._hlKey = ''; // lớp tô sáng (đối tượng dưới con trỏ)
+      doc.on(() => { this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev++; });
+      this.resize();
+      this.ox = this.w / 2; this.oy = this.h / 2;
+    }
+    resize() {
+      const r = this.canvas.getBoundingClientRect(); this.dpr = window.devicePixelRatio || 1;
+      this.w = Math.max(1, r.width); this.h = Math.max(1, r.height);
+      this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
+      this.base.width = this.canvas.width; this.base.height = this.canvas.height; this._baseKey = '';
+      this.hl.width = this.canvas.width; this.hl.height = this.canvas.height; this._hlKey = '';
+      if (this.frame) { this.frame.width = this.canvas.width; this.frame.height = this.canvas.height; }
+      this.redraw();
+    }
+    toScreen(p) { return { x: p.x * this.scale + this.ox, y: -p.y * this.scale + this.oy }; }
+    toWorld(sx, sy) { return { x: (sx - this.ox) / this.scale, y: -(sy - this.oy) / this.scale }; }
+    pushView() { this.history.push({ s: this.scale, ox: this.ox, oy: this.oy }); if (this.history.length > 50) this.history.shift(); }
+    zoomPrev() { const v = this.history.pop(); if (v) { this.scale = v.s; this.ox = v.ox; this.oy = v.oy; this.afterViewChange(); this.redraw(); } }
+    zoomAt(sx, sy, f) {
+      const w = this.toWorld(sx, sy);
+      this.scale = Math.min(1e7, Math.max(1e-7, this.scale * f));
+      this.ox = sx - w.x * this.scale; this.oy = sy + w.y * this.scale; this.afterViewChange(); this.interact(); this.redraw();
+    }
+    pan(dx, dy) { this.ox += dx; this.oy += dy; this.afterViewChange(); this.interact(); this.redraw(); }
+    /** Đánh dấu đang tương tác (kéo/lăn): vẽ nhanh bằng ảnh cũ, 150 ms sau khi dừng thì vẽ lại đầy đủ */
+    interact() {
+      if (typeof setTimeout === 'undefined') return;
+      this._interactive = true; clearTimeout(this._settle);
+      this._settle = setTimeout(() => { this._interactive = false; this.redraw(); }, 150);
+    }
+
+    /* ---- Sửa trong khung nhìn: màn hình dùng toạ độ mô hình, giấy được vẽ ngược qua khung nhìn ---- */
+    get vp() { return this.doc.activeVp ? this.doc.activeVp() : null; }
+    enterVport() { this.paperFrame = { s: this.scale, ox: this.ox, oy: this.oy }; this.history = []; this.setModelFrame(); }
+    exitVport() { if (this.paperFrame) { this.scale = this.paperFrame.s; this.ox = this.paperFrame.ox; this.oy = this.paperFrame.oy; } this.paperFrame = null; this.history = []; this.invalidate(); }
+    setModelFrame() {
+      const v = this.vp, pf = this.paperFrame; if (!v || !pf) return;
+      this.scale = pf.s * v.scale; this.ox = pf.ox + (v.p.x - v.vc.x * v.scale) * pf.s; this.oy = pf.oy - (v.p.y - v.vc.y * v.scale) * pf.s; this.invalidate();
+    }
+    /** Sau khi thu phóng/kéo trong khung nhìn: khung nhìn khoá → thu phóng tờ giấy; không khoá → đổi tỉ lệ/tâm khung nhìn */
+    afterViewChange() {
+      const v = this.vp, pf = this.paperFrame; if (!v || !pf) return;
+      if (v.locked) { pf.s = this.scale / v.scale; pf.ox = this.ox - (v.p.x - v.vc.x * v.scale) * pf.s; pf.oy = this.oy + (v.p.y - v.vc.y * v.scale) * pf.s; return; }
+      v.scale = this.scale / pf.s; v.vc = { x: (v.p.x - (this.ox - pf.ox) / pf.s) / v.scale, y: (v.p.y + (this.oy - pf.oy) / pf.s) / v.scale };
+      this.doc.dirty = true; if (this.onVportView) this.onVportView(v);
+    }
+    zoomBox(b, margin = 0.06) {
+      if (!G.bboxValid(b)) { this.scale = 2; this.ox = this.w / 2; this.oy = this.h / 2; this.redraw(); return; }
+      this.pushView();
+      const bw = Math.max(b.maxx - b.minx, 1e-6), bh = Math.max(b.maxy - b.miny, 1e-6);
+      const vp = this.vp;
+      if (vp && !vp.locked && this.paperFrame) { // vừa khung chữ nhật vào khung nhìn
+        vp.scale = Math.min(vp.w / bw, vp.h / bh) * (1 - 2 * margin); vp.vc = { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 };
+        this.doc.dirty = true; this.setModelFrame(); if (this.onVportView) this.onVportView(vp); return;
+      }
+      this.scale = Math.min(this.w / bw, this.h / bh) * (1 - 2 * margin);
+      const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2;
+      this.ox = this.w / 2 - cx * this.scale; this.oy = this.h / 2 + cy * this.scale; this.afterViewChange(); this.redraw();
+    }
+    zoomExtents() { this.zoomBox(this.doc.extents()); }
+    pixel() { return 1 / this.scale; }
+    bb(e) { let b = this.bbc.get(e); if (!b) { b = E.bbox(e, this.doc); this.bbc.set(e, b); } return b; }
+    invalidate() { this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev++; this.redraw(); }
+    /** Bộ nhớ đệm hình học (kích thước, khối) — xoá khi bản vẽ thay đổi */
+    cached(e, k, f) { let m = this.gc.get(e); if (!m) { m = {}; this.gc.set(e, m); } if (!(k in m)) m[k] = f(); return m[k]; }
+
+    redraw() {
+      if (this._raf || typeof requestAnimationFrame === 'undefined') return;
+      this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); });
+    }
+
+    /* ---------------- Vẽ ---------------- */
+    render() {
+      if (!this.fctx) { this.renderFrame(); return; }
+      const screen = this.ctx; this.ctx = this.fctx;
+      try { this.renderFrame(); } finally { this.ctx = screen; }
+      screen.setTransform(1, 0, 0, 1, 0, 0); screen.drawImage(this.frame, 0, 0);
+    }
+    renderFrame() {
+      const d = this.doc; const L = d.curLayout(); const AV = L && this.paperFrame ? this.vp : null;
+      const key = [this.rev, this.w, this.h, this.dpr, this.showGrid, this.gridSpacing, this.showLwt, this.bg, d.space, d.vpId, d.ltscale,
+        d.entities.length, AV ? [AV.scale, AV.vc.x, AV.vc.y] : 0, this.selSig()].join('|');
+      const same = key === this._baseKey && d.entities === this._baseEnts;
+      const bv = this._baseView, moved = !bv || bv.s !== this.scale || bv.ox !== this.ox || bv.oy !== this.oy;
+      const c = this.ctx; this.paperMode = !!L;
+      c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
+      if (same && moved && this._interactive && !AV) {
+        // đang kéo/lăn chuột: dịch/phóng ảnh đã vẽ, vẽ lại thật khi dừng tay
+        const f = this.scale / bv.s, dp = this.dpr;
+        c.fillStyle = L ? '#3b4048' : this.bg; c.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        c.setTransform(f, 0, 0, f, dp * (this.ox - f * bv.ox), dp * (this.oy - f * bv.oy)); c.drawImage(this.base, 0, 0);
+        c.setTransform(1, 0, 0, 1, 0, 0);
+      } else {
+        if (!same || moved) {
+          const m = this.ctx; this.ctx = this.bctx;
+          try { this.renderBase(); } finally { this.ctx = m; }
+          this._baseKey = key; this._baseEnts = d.entities; this._baseView = { s: this.scale, ox: this.ox, oy: this.oy };
+        }
+        c.drawImage(this.base, 0, 0);
+      }
+      c.setTransform(this.dpr * this.scale, 0, 0, -this.dpr * this.scale, this.dpr * this.ox, this.dpr * this.oy);
+      this.renderOverlay(L, AV);
+    }
+    selSig() { let a = 0, x = 0; for (const id of this.selection) { a += id; x ^= (id * 2654435761) >>> 0; } return this.selection.size + ':' + a + ':' + x; }
+    renderBase() {
+      const c = this.ctx, d = this.doc;
+      const L = d.curLayout(); this.paperMode = !!L; const AV = L && this.paperFrame ? this.vp : null;
+      c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      c.fillStyle = L ? '#3b4048' : this.bg; c.fillRect(0, 0, this.w, this.h);
+      if (!L && this.showGrid) this.drawGrid();
+      if (!L) this.drawAxes();
+      // Không gian thế giới
+      c.setTransform(this.dpr * this.scale, 0, 0, -this.dpr * this.scale, this.dpr * this.ox, this.dpr * this.oy);
+      let vb = this.viewBox(); const S0 = this.scale;
+      if (AV) { // đang sửa trong khung nhìn: vẽ giấy trong hệ toạ độ giấy
+        const s = AV.scale; c.save(); c.transform(1 / s, 0, 0, 1 / s, AV.vc.x - AV.p.x / s, AV.vc.y - AV.p.y / s);
+        const a = CAD.Layout.modelToPaper(AV, { x: vb.minx, y: vb.miny }), b = CAD.Layout.modelToPaper(AV, { x: vb.maxx, y: vb.maxy });
+        vb = { minx: a.x, miny: a.y, maxx: b.x, maxy: b.y }; this.scale = S0 / s; this._vb = vb;
+      }
+      try {
+        if (L) { // tờ giấy + nội dung các khung nhìn
+          const sh = Math.max(1.5, 4 / this.scale);
+          c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(sh, -sh, L.w, L.h);
+          c.fillStyle = '#ffffff'; c.fillRect(0, 0, L.w, L.h);
+          for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v)) this.drawVport(v, vb);
+        }
+        this.drawList(L ? L.ents : d.entities, vb);
+      } finally { if (AV) { this.scale = S0; this._vb = null; c.restore(); } }
+      if (this.selection.size) { // đối tượng đang chọn: nét đứt xanh
+        if (AV) { const w = CAD.Layout.vportWindow(AV); c.save(); c.beginPath(); c.rect(w.minx, w.miny, w.maxx - w.minx, w.maxy - w.miny); c.clip(); }
+        const sel = []; for (const id of this.selection) { const e = d.get(id); if (e) sel.push(e); }
+        this.drawList(sel, this.viewBox(), { color: '#5ab0ff', dash: [6, 4] });
+        if (AV) c.restore();
+      }
+    }
+    renderOverlay(L, AV) {
+      const c = this.ctx, d = this.doc;
+      if (AV) { const w = CAD.Layout.vportWindow(AV); c.save(); c.beginPath(); c.rect(w.minx, w.miny, w.maxx - w.minx, w.maxy - w.miny); c.clip(); }
+      // tô sáng & xem trước cũng dùng đường vẽ gộp (khối lớn có hàng chục nghìn nét con)
+      const ovb = this.viewBox();
+      const hls = []; for (const id of this.highlight) { const e = d.get(id); if (e && !this.selection.has(id)) hls.push(e); }
+      if (hls.length && !this._interactive) { // vẽ vào lớp riêng (bỏ qua lúc đang kéo/lăn), chỉ vẽ lại khi đổi đối tượng hoặc đổi khung nhìn
+        const hk = [this._baseKey, this.scale, this.ox, this.oy, hls.map((e) => e.id).join(',')].join('|');
+        if (hk !== this._hlKey) {
+          const h = this.hctx; h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, this.hl.width, this.hl.height);
+          h.setTransform(c.getTransform()); const m = this.ctx; this.ctx = h;
+          try { if (AV) { const w = CAD.Layout.vportWindow(AV); h.save(); h.beginPath(); h.rect(w.minx, w.miny, w.maxx - w.minx, w.maxy - w.miny); h.clip(); }
+            for (const e of hls) this.drawList([e], ovb, { color: d.colorOf(e), dash: [5, 3], extra: 2 });
+            if (AV) h.restore();
+          } finally { this.ctx = m; }
+          this._hlKey = hk;
+        }
+        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.hl, 0, 0); c.restore();
+      }
+      for (const e of this.temp) this.drawList([e], ovb, { color: e._c || (AV ? '#555555' : '#e8e8e8'), dash: e._dash ? [6, 4] : null, temp: true });
+      if (AV) c.restore();
+      // Lớp phủ màn hình
+      c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      if (AV) { // viền khung nhìn đang sửa
+        const w = CAD.Layout.vportWindow(AV); const a = this.toScreen({ x: w.minx, y: w.maxy }), b = this.toScreen({ x: w.maxx, y: w.miny });
+        c.strokeStyle = '#2f7cf6'; c.lineWidth = 3; c.setLineDash([]); c.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+        c.font = '11px ' + FONT; const lbl = CAD.t(`Đang sửa trong khung nhìn ${CAD.Layout.scaleLabel(AV.scale)}${AV.locked ? ' (khoá)' : ''} — nhấp đúp ra ngoài hoặc gõ PS để về giấy`);
+        const tw = c.measureText(lbl).width; c.fillStyle = 'rgba(47,124,246,0.92)'; c.fillRect(a.x, a.y - 18, tw + 10, 16); c.fillStyle = '#fff'; c.fillText(lbl, a.x + 5, a.y - 6);
+      }
+      this.drawGrips();
+      if (this.rubber) {
+        const a = this.toScreen(this.rubber[0]), b = this.toScreen(this.rubber[1]);
+        c.strokeStyle = '#9aa5b1'; c.setLineDash([4, 4]); c.lineWidth = 1;
+        c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); c.setLineDash([]);
+      }
+      if (this.selRect) {
+        const a = this.toScreen(this.selRect[0]), b = this.toScreen(this.selRect[1]);
+        const crossing = b.x < a.x;
+        c.fillStyle = crossing ? 'rgba(60,200,90,0.15)' : 'rgba(70,120,255,0.15)';
+        c.strokeStyle = crossing ? '#5fd47a' : '#6f9bff'; c.lineWidth = 1; c.setLineDash(crossing ? [5, 4] : []);
+        c.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+        c.strokeRect(Math.min(a.x, b.x) + 0.5, Math.min(a.y, b.y) + 0.5, Math.abs(b.x - a.x), Math.abs(b.y - a.y)); c.setLineDash([]);
+      }
+      if (this.snapMark) this.drawSnapMark(this.snapMark);
+      if (this.cursor) this.drawCursor(this.cursor);
+      this.drawUCS();
+    }
+    /** Vẽ nội dung mô hình qua khung nhìn v (trên giấy) */
+    drawVport(v, vb) {
+      const c = this.ctx, d = this.doc; const LY = CAD.Layout;
+      const r = E.bbox(v, d); if (r.maxx < vb.minx || r.minx > vb.maxx || r.maxy < vb.miny || r.miny > vb.maxy) return;
+      const w0 = LY.vportWindow(v);
+      const a = LY.paperToModel(v, { x: Math.max(vb.minx, r.minx), y: Math.max(vb.miny, r.miny) }), b = LY.paperToModel(v, { x: Math.min(vb.maxx, r.maxx), y: Math.min(vb.maxy, r.maxy) });
+      const win = { minx: Math.max(w0.minx, a.x), miny: Math.max(w0.miny, a.y), maxx: Math.min(w0.maxx, b.x), maxy: Math.min(w0.maxy, b.y) };
+      c.save(); c.beginPath(); LY.vportPath(c, v); c.clip();
+      c.transform(v.scale, 0, 0, v.scale, v.p.x - v.vc.x * v.scale, v.p.y - v.vc.y * v.scale);
+      const s0 = this.scale, vb0 = this._vb; this.scale = s0 * v.scale; this._vb = win; this._ltk = 1 / v.scale;
+      try { this.drawList(d.model, win); } finally { this.scale = s0; this._vb = vb0; this._ltk = 1; c.restore(); }
+    }
+    /** Vẽ danh sách đối tượng trong khung vb (ov: ép màu/nét, dùng cho đối tượng đang chọn).
+     *  Nét đơn giản (đoạn, tròn, cung, đa tuyến, đường kích thước) cùng kiểu được gộp thành một Path2D
+     *  theo toạ độ điểm ảnh màn hình rồi vẽ một lần: nhanh hơn hàng chục lần so với vẽ từng nét trong
+     *  hệ toạ độ thế giới. Mặt cắt vẽ trước (nằm dưới). */
+    drawList(list, vb, ov) {
+      const c = this.ctx, d = this.doc; const m = c.getTransform ? c.getTransform() : null;
+      const k = m ? m.a : 0, tx = m ? m.e : 0, ty = m ? m.f : 0;
+      const fast = typeof Path2D !== 'undefined' && m && Math.abs(m.b) < 1e-12 && Math.abs(m.c) < 1e-12 && k > 0 && Math.abs(m.d + k) < 1e-9 * k;
+      const tiny = 0.8 / (k || 1);
+      const vis = new Map(); // layer → hiện?
+      for (const pass of [0, 1]) {
+        const strokes = new Map(), fills = new Map(), sty = new Map(); // sty: kiểu riêng của đối tượng → đường vẽ gộp
+        const bucket = (st) => {
+          const key = st.color + '|' + st.width + '|' + st.dash.join(',');
+          let b = strokes.get(key); if (!b) { b = { st, path: new Path2D() }; strokes.set(key, b); } return b.path;
+        };
+        const visible = (x) => { let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
+        const proc = (e, b) => {
+          const t = e.type;
+          if (fast && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline')) {
+            const sk = ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1);
+            let path = sty.get(sk);
+            if (!path) { path = ov ? bucket(this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0)) : bucket(this.strokeStyle(e, d.colorOf(e), d.ltOf(e), d.lwOf(e))); sty.set(sk, path); }
+            if (b.maxx - b.minx < tiny && b.maxy - b.miny < tiny) { const X = k * b.minx + tx, Y = ty - k * b.miny; path.moveTo(X, Y); path.lineTo(X + 0.8, Y); } // nhỏ hơn 1 điểm ảnh
+            else this.devPath(path, e, k, tx, ty);
+            return;
+          }
+          const color = ov ? ov.color : d.colorOf(e), lt = ov ? 'CONTINUOUS' : d.ltOf(e), lw = ov ? 0 : d.lwOf(e);
+          if (fast && !ov && (t === 'dim' || t === 'fcf')) {
+            const g = this.cached(e, 'geom', () => (t === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, d.dimStyle)));
+            const st = this.strokeStyle(e, color, 'CONTINUOUS', lw); const path = bucket(st);
+            for (const l of g.lines) { path.moveTo(k * l[0].x + tx, ty - k * l[0].y); path.lineTo(k * l[1].x + tx, ty - k * l[1].y); }
+            for (const a of g.arcs) this.devArc(path, a.c, a.r, a.a1, a.a1 + G.sweep(a.a1, a.a2), false, k, tx, ty);
+            if (g.arrows.length) {
+              let f = fills.get(st.color); if (!f) { f = new Path2D(); fills.set(st.color, f); }
+              for (const a of g.arrows) {
+                if (a.dot) { f.moveTo(k * (a.c.x + a.r) + tx, ty - k * a.c.y); f.arc(k * a.c.x + tx, ty - k * a.c.y, a.r * k, 0, Math.PI * 2); }
+                else { f.moveTo(k * a.pts[0].x + tx, ty - k * a.pts[0].y); f.lineTo(k * a.pts[1].x + tx, ty - k * a.pts[1].y); f.lineTo(k * a.pts[2].x + tx, ty - k * a.pts[2].y); } // không closePath: rất chậm trên Path2D lớn, tô màu tự khép
+              }
+            }
+            for (const q of g.texts) this.drawText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va }, st.color);
+            return;
+          }
+          if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
+        };
+        for (const e of list) {
+          if ((e.type === 'hatch') !== (pass === 0)) continue;
+          if (!(ov && ov.temp) && !visible(e)) continue;
+          const b = this.bb(e);
+          if (b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy) continue;
+          if (fast && e.type === 'insert') { // khối: đưa từng đối tượng con vào đường vẽ gộp
+            if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, lt: 'CONTINUOUS', lw: e.lw }, b); continue; }
+            for (const x of CAD.Blocks.expand(e, d)) {
+              if (!visible(x)) continue;
+              const xb = CAD.Blocks.childBox(x, d);
+              if (xb.maxx < vb.minx || xb.minx > vb.maxx || xb.maxy < vb.miny || xb.miny > vb.maxy) continue;
+              if (x.type === 'insert') this.drawEntity(x, ov ? ov.color : d.colorOf(x), ov ? 'CONTINUOUS' : d.ltOf(x), ov ? 0 : d.lwOf(x), ov && ov.dash, ov ? ov.extra || 0 : 0);
+              else proc(x, xb);
+            }
+            continue;
+          }
+          proc(e, b);
+        }
+        if (!strokes.size && !fills.size) continue;
+        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.lineJoin = 'round';
+        for (const [col, f] of fills) { c.fillStyle = col; c.fill(f); }
+        for (const { st, path } of strokes.values()) {
+          // nét mảnh (≤ 1,5 điểm ảnh) vẽ đúng 1 điểm ảnh: trình duyệt dùng đường "hairline" nhanh gấp nhiều lần
+          let w = st.width * k; const thin = w <= 1.5; if (thin) w = 1;
+          c.strokeStyle = st.color; c.lineWidth = w; c.lineCap = thin ? 'butt' : 'round';
+          c.setLineDash(st.dash.map((v) => v * k)); c.stroke(path);
+        }
+        c.restore();
+      }
+    }
+    /** Cung tròn trong toạ độ màn hình (trục y lật nên góc đổi dấu, chiều quay đảo) */
+    devArc(p, cc, r, a1, a2, ccw, k, tx, ty) {
+      const X = k * cc.x + tx, Y = ty - k * cc.y;
+      p.moveTo(X + r * k * Math.cos(a1), Y - r * k * Math.sin(a1));
+      p.arc(X, Y, r * k, -a1, -a2, !ccw);
+    }
+    /** Hình của đoạn/tròn/cung/đa tuyến theo toạ độ màn hình: X = k·x + tx, Y = ty − k·y */
+    devPath(p, e, k, tx, ty) {
+      switch (e.type) {
+        case 'line': p.moveTo(k * e.p1.x + tx, ty - k * e.p1.y); p.lineTo(k * e.p2.x + tx, ty - k * e.p2.y); break;
+        case 'circle': p.moveTo(k * (e.c.x + e.r) + tx, ty - k * e.c.y); p.arc(k * e.c.x + tx, ty - k * e.c.y, e.r * k, 0, Math.PI * 2); break;
+        case 'arc': this.devArc(p, e.c, e.r, e.a1, e.a1 + G.sweep(e.a1, e.a2), false, k, tx, ty); break;
+        case 'pline': {
+          const segs = this.cached(e, 'segs', () => E.plineSegs(e));
+          if (!segs.length && e.pts.length) { const X = k * e.pts[0].x + tx, Y = ty - k * e.pts[0].y; p.moveTo(X, Y); p.lineTo(X, Y); break; }
+          const end = (q) => (q.k === 'L' ? q.b : q.q), start = (q) => (q.k === 'L' ? q.a : q.p);
+          segs.forEach((q, i) => {
+            const a = start(q); const join = i > 0 && G.eq(end(segs[i - 1]), a, 1e-9);
+            if (!join) p.moveTo(k * a.x + tx, ty - k * a.y);
+            if (q.k === 'L') p.lineTo(k * q.b.x + tx, ty - k * q.b.y);
+            else {
+              const X = k * q.c.x + tx, Y = ty - k * q.c.y, sw = G.sweep(q.a1, q.a2);
+              if (q.b > 0) p.arc(X, Y, q.r * k, -q.a1, -(q.a1 + sw), true);
+              else p.arc(X, Y, q.r * k, -q.a2, -(q.a2 - sw), false);
+            }
+          });
+          if (e.closed && segs.length > 1) { const a = start(segs[0]); if (G.eq(a, end(segs[segs.length - 1]), 1e-9)) p.lineTo(k * a.x + tx, ty - k * a.y); } // thay closePath (chậm)
+          break;
+        }
+      }
+    }
+    /** Kiểu nét của 1 đối tượng (màu, bề dày thế giới, mẫu nét) */
+    strokeStyle(e, color, lt, lw, dashPx, extraPx = 0) {
+      const px = 1 / this.scale;
+      if (this.paperMode && typeof color === 'string' && /^#f{6}$/i.test(color)) color = '#000000';
+      const wpx = this.showLwt && lw > 0 ? Math.max(1, Math.round(lw * 3.78)) : 1;
+      let dash = [];
+      if (dashPx) dash = dashPx.map((v) => v * px);
+      else {
+        const L = CAD.LINETYPES[lt]; const k = (this.doc.ltscale || 1) * (e.lts || 1) * (this._ltk || 1);
+        if (L && L.pat.length && (L.pat.reduce((s, v) => s + Math.abs(v), 0) * k * this.scale > 6)) dash = L.pat.map((v) => Math.max(Math.abs(v) * k, 0.5 * px));
+      }
+      return { color, width: (wpx + extraPx) * px, dash };
+    }
+    /** Thêm hình của đoạn/tròn/cung/đa tuyến vào đường vẽ p (ctx hoặc Path2D) */
+    pathEntity(p, e) {
+      switch (e.type) {
+        case 'line': p.moveTo(e.p1.x, e.p1.y); p.lineTo(e.p2.x, e.p2.y); break;
+        case 'circle': p.moveTo(e.c.x + e.r, e.c.y); p.arc(e.c.x, e.c.y, e.r, 0, Math.PI * 2); break;
+        case 'arc': p.moveTo(e.c.x + e.r * Math.cos(e.a1), e.c.y + e.r * Math.sin(e.a1)); p.arc(e.c.x, e.c.y, e.r, e.a1, e.a1 + G.sweep(e.a1, e.a2), false); break;
+        case 'pline': {
+          const segs = this.cached(e, 'segs', () => E.plineSegs(e));
+          if (!segs.length && e.pts.length) { p.moveTo(e.pts[0].x, e.pts[0].y); p.lineTo(e.pts[0].x, e.pts[0].y); }
+          segs.forEach((s, i) => {
+            if (s.k === 'L') { if (i === 0 || !G.eq(segs[i - 1].k === 'L' ? segs[i - 1].b : segs[i - 1].q, s.a, 1e-9)) p.moveTo(s.a.x, s.a.y); p.lineTo(s.b.x, s.b.y); }
+            else {
+              if (i === 0 || !G.eq(segs[i - 1].k === 'L' ? segs[i - 1].b : segs[i - 1].q, s.p, 1e-9)) p.moveTo(s.p.x, s.p.y);
+              if (s.b > 0) p.arc(s.c.x, s.c.y, s.r, s.a1, s.a1 + G.sweep(s.a1, s.a2), false);
+              else p.arc(s.c.x, s.c.y, s.r, s.a2, s.a2 - G.sweep(s.a1, s.a2), true);
+            }
+          });
+          if (e.closed && segs.length > 1 && G.eq(segs[0].k === 'L' ? segs[0].a : segs[0].p, segs[segs.length - 1].k === 'L' ? segs[segs.length - 1].b : segs[segs.length - 1].q, 1e-9)) p.closePath();
+          break;
+        }
+      }
+    }
+    viewBox() { if (this._vb) return this._vb; const a = this.toWorld(0, this.h), b = this.toWorld(this.w, 0); return { minx: a.x, miny: a.y, maxx: b.x, maxy: b.y }; }
+
+    drawGrid() {
+      const c = this.ctx; const vb = this.viewBox();
+      let sp = this.gridSpacing;
+      while (sp * this.scale < 8) sp *= 10;
+      while (sp * this.scale > 120) sp /= 10;
+      const major = sp * 10;
+      const line = (x1, y1, x2, y2) => { c.moveTo(Math.round(x1) + 0.5, Math.round(y1) + 0.5); c.lineTo(Math.round(x2) + 0.5, Math.round(y2) + 0.5); };
+      for (const [step, color] of [[sp, '#262c35'], [major, '#2f3742']]) {
+        c.beginPath(); c.strokeStyle = color; c.lineWidth = 1;
+        const x0 = Math.floor(vb.minx / step) * step, y0 = Math.floor(vb.miny / step) * step;
+        if ((vb.maxx - vb.minx) / step < 400) for (let x = x0; x <= vb.maxx; x += step) { const s = this.toScreen({ x, y: 0 }); line(s.x, 0, s.x, this.h); }
+        if ((vb.maxy - vb.miny) / step < 400) for (let y = y0; y <= vb.maxy; y += step) { const s = this.toScreen({ x: 0, y }); line(0, s.y, this.w, s.y); }
+        c.stroke();
+      }
+      this.gridShown = sp;
+    }
+    drawAxes() {
+      const c = this.ctx; const o = this.toScreen({ x: 0, y: 0 });
+      c.lineWidth = 1;
+      c.strokeStyle = 'rgba(200,70,70,0.45)'; c.beginPath(); c.moveTo(0, Math.round(o.y) + 0.5); c.lineTo(this.w, Math.round(o.y) + 0.5); c.stroke();
+      c.strokeStyle = 'rgba(70,180,90,0.45)'; c.beginPath(); c.moveTo(Math.round(o.x) + 0.5, 0); c.lineTo(Math.round(o.x) + 0.5, this.h); c.stroke();
+    }
+    drawUCS() {
+      const c = this.ctx; const x = 18, y = this.h - 18;
+      c.lineWidth = 2;
+      c.strokeStyle = '#d65b5b'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 40, y); c.stroke();
+      c.strokeStyle = '#5bc46b'; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 40); c.stroke();
+      c.fillStyle = '#c9d1d9'; c.font = '11px ' + FONT; c.fillText('X', x + 44, y + 4); c.fillText('Y', x - 3, y - 46);
+    }
+
+    /** Vẽ 1 entity trong không gian thế giới */
+    drawEntity(e, color, lt, lw, dashPx, extraPx = 0) {
+      const c = this.ctx; const px = 1 / this.scale;
+      const st = this.strokeStyle(e, color, lt, lw, dashPx, extraPx); color = st.color;
+      c.strokeStyle = color; c.fillStyle = color; c.lineWidth = st.width; c.setLineDash(st.dash);
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      switch (e.type) {
+        case 'line': case 'circle': case 'arc': c.beginPath(); this.pathEntity(c, e); c.stroke(); break;
+        case 'pline': {
+          c.beginPath(); const segs = this.cached(e, 'segs', () => E.plineSegs(e));
+          if (!segs.length && e.pts.length) { c.moveTo(e.pts[0].x, e.pts[0].y); c.lineTo(e.pts[0].x, e.pts[0].y); }
+          segs.forEach((s, i) => {
+            if (s.k === 'L') { if (i === 0 || !G.eq(segs[i - 1].k === 'L' ? segs[i - 1].b : segs[i - 1].q, s.a, 1e-9)) c.moveTo(s.a.x, s.a.y); c.lineTo(s.b.x, s.b.y); }
+            else {
+              if (i === 0 || !G.eq(segs[i - 1].k === 'L' ? segs[i - 1].b : segs[i - 1].q, s.p, 1e-9)) c.moveTo(s.p.x, s.p.y);
+              if (s.b > 0) c.arc(s.c.x, s.c.y, s.r, s.a1, s.a1 + G.sweep(s.a1, s.a2), false);
+              else c.arc(s.c.x, s.c.y, s.r, s.a2, s.a2 - G.sweep(s.a1, s.a2), true);
+            }
+          });
+          if (e.closed && segs.length > 1 && G.eq(segs[0].k === 'L' ? segs[0].a : segs[0].p, segs[segs.length - 1].k === 'L' ? segs[segs.length - 1].b : segs[segs.length - 1].q, 1e-9)) c.closePath();
+          c.stroke(); break;
+        }
+        case 'point': {
+          const s = 3 * px; c.setLineDash([]); c.beginPath();
+          c.moveTo(e.p.x - s, e.p.y); c.lineTo(e.p.x + s, e.p.y); c.moveTo(e.p.x, e.p.y - s); c.lineTo(e.p.x, e.p.y + s); c.stroke(); break;
+        }
+        case 'solid': {
+          const p = E.solidPts(e); c.beginPath(); c.moveTo(p[0].x, p[0].y); for (let i = 1; i < p.length; i++) c.lineTo(p[i].x, p[i].y); c.closePath();
+          if (dashPx) c.stroke(); else c.fill(); break;
+        }
+        case 'text': this.drawText(e, color); break;
+        case 'vport': { c.beginPath(); CAD.Layout.vportPath(c, e); c.stroke(); break; }
+        case 'tblock': {
+          const g = CAD.Layout.tblockGeom(e, this.doc); c.setLineDash(dashPx ? dashPx.map((v) => v * px) : []); c.lineCap = 'butt';
+          for (const th of [false, true]) {
+            if (!dashPx) c.lineWidth = Math.max(th ? 0.5 : 0.18, px) + extraPx * px;
+            c.beginPath(); for (const l of g.lines) if (!!l.thick === th) { c.moveTo(l[0].x, l[0].y); c.lineTo(l[1].x, l[1].y); } c.stroke();
+          }
+          for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, color);
+          break;
+        }
+        case 'hatch': CAD.Hatch.draw(c, e, this, color, dashPx); break;
+        case 'insert': {
+          const d = this.doc;
+          for (const x of this.cached(e, 'blk', () => CAD.Blocks.expand(e, d))) {
+            if (!d.isVisible(x)) continue;
+            if (dashPx || e._c) this.drawEntity(x, color, 'CONTINUOUS', 0, dashPx, extraPx);
+            else this.drawEntity(x, d.colorOf(x), d.ltOf(x), d.lwOf(x));
+          }
+          break;
+        }
+        case 'dim': case 'fcf': {
+          const g = this.cached(e, 'geom', () => (e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, this.doc.dimStyle)));
+          c.setLineDash(dashPx ? dashPx.map((v) => v * px) : []);
+          c.beginPath(); for (const l of g.lines) { c.moveTo(l[0].x, l[0].y); c.lineTo(l[1].x, l[1].y); } c.stroke();
+          for (const a of g.arcs) { c.beginPath(); c.arc(a.c.x, a.c.y, a.r, a.a1, a.a1 + G.sweep(a.a1, a.a2)); c.stroke(); }
+          for (const a of g.arrows) {
+            c.beginPath();
+            if (a.dot) c.arc(a.c.x, a.c.y, a.r, 0, Math.PI * 2);
+            else { c.moveTo(a.pts[0].x, a.pts[0].y); c.lineTo(a.pts[1].x, a.pts[1].y); c.lineTo(a.pts[2].x, a.pts[2].y); c.closePath(); }
+            c.fill();
+          }
+          for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, color);
+          break;
+        }
+      }
+    }
+    drawText(e, color) {
+      const c = this.ctx; const hpx = e.h * this.scale;
+      if (hpx < 1.5) { // quá nhỏ: vẽ hộp xám
+        const cr = E.textCorners(e); c.save(); c.globalAlpha = 0.35; c.beginPath(); c.moveTo(cr[0].x, cr[0].y); cr.forEach((q) => c.lineTo(q.x, q.y)); c.closePath(); c.fill(); c.restore(); return;
+      }
+      const L = E.textLayout(e);
+      c.save();
+      c.translate(e.p.x, e.p.y); c.rotate(e.rot || 0); c.scale(1, -1);
+      c.fillStyle = color; c.textBaseline = 'alphabetic';
+      c.font = `${e.h * FONT_K}px ${FONT}`;
+      for (const l of L.lines) {
+        if (e.wf && e.wf !== 1) { c.save(); c.translate(l.x, -l.y); c.scale(e.wf, 1); c.fillText(l.s, 0, 0); c.restore(); }
+        else c.fillText(l.s, l.x, -l.y);
+      }
+      c.restore();
+    }
+    drawGrips() {
+      if (this.selection.size === 0 || this.selection.size > 400) return;
+      const c = this.ctx;
+      for (const id of this.selection) {
+        const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) continue;
+        E.grips(e, this.doc).forEach((g, i) => {
+          const s = this.toScreen(g); const hot = this.hoverGrip && this.hoverGrip.id === id && this.hoverGrip.i === i;
+          c.fillStyle = hot ? '#ff4d4d' : '#2f7cf6'; c.strokeStyle = '#e6edf3'; c.lineWidth = 1;
+          c.fillRect(s.x - 4, s.y - 4, 8, 8); c.strokeRect(s.x - 4.5, s.y - 4.5, 9, 9);
+        });
+      }
+    }
+    drawSnapMark(m) {
+      const c = this.ctx; const s = this.toScreen(m.pt); const r = 7;
+      c.strokeStyle = '#ffd400'; c.lineWidth = 2; c.setLineDash([]); c.beginPath();
+      switch (m.type) {
+        case 'end': c.rect(s.x - r, s.y - r, 2 * r, 2 * r); break;
+        case 'mid': c.moveTo(s.x, s.y - r); c.lineTo(s.x + r, s.y + r * 0.8); c.lineTo(s.x - r, s.y + r * 0.8); c.closePath(); break;
+        case 'cen': c.arc(s.x, s.y, r, 0, Math.PI * 2); break;
+        case 'qua': c.moveTo(s.x, s.y - r); c.lineTo(s.x + r, s.y); c.lineTo(s.x, s.y + r); c.lineTo(s.x - r, s.y); c.closePath(); break;
+        case 'int': c.moveTo(s.x - r, s.y - r); c.lineTo(s.x + r, s.y + r); c.moveTo(s.x + r, s.y - r); c.lineTo(s.x - r, s.y + r); break;
+        case 'per': c.moveTo(s.x - r, s.y - r); c.lineTo(s.x - r, s.y + r); c.lineTo(s.x + r, s.y + r); c.moveTo(s.x - r, s.y); c.lineTo(s.x, s.y); c.lineTo(s.x, s.y + r); break;
+        case 'tan': c.arc(s.x, s.y, r * 0.7, 0, Math.PI * 2); c.moveTo(s.x - r, s.y - r); c.lineTo(s.x + r, s.y - r); break;
+        case 'nea': c.moveTo(s.x - r, s.y - r); c.lineTo(s.x + r, s.y - r); c.lineTo(s.x - r, s.y + r); c.lineTo(s.x + r, s.y + r); c.closePath(); break;
+        case 'node': c.arc(s.x, s.y, r, 0, Math.PI * 2); c.moveTo(s.x - r * 0.7, s.y - r * 0.7); c.lineTo(s.x + r * 0.7, s.y + r * 0.7); c.moveTo(s.x + r * 0.7, s.y - r * 0.7); c.lineTo(s.x - r * 0.7, s.y + r * 0.7); break;
+        case 'ins': c.rect(s.x - r, s.y - r, r, r); c.rect(s.x, s.y, r, r); break;
+        default: c.rect(s.x - r, s.y - r, 2 * r, 2 * r);
+      }
+      c.stroke();
+      const names = { end: 'Điểm cuối', mid: 'Trung điểm', cen: 'Tâm', qua: 'Góc phần tư', int: 'Giao điểm', per: 'Vuông góc', tan: 'Tiếp tuyến', nea: 'Gần nhất', node: 'Nút', ins: 'Điểm chèn', ext: 'Kéo dài' };
+      const label = CAD.t(names[m.type] || m.type);
+      c.font = '11px ' + FONT; const tw = c.measureText(label).width;
+      c.fillStyle = 'rgba(30,30,30,0.85)'; c.fillRect(s.x + 12, s.y + 10, tw + 8, 16);
+      c.fillStyle = '#ffd400'; c.fillText(label, s.x + 16, s.y + 22);
+    }
+    drawCursor(p) {
+      const c = this.ctx; const s = this.toScreen(p); const x = Math.round(s.x) + 0.5, y = Math.round(s.y) + 0.5;
+      c.strokeStyle = '#e6edf3'; c.lineWidth = 1; c.setLineDash([]);
+      c.beginPath();
+      if (this.cursorMode === 'pick') { c.rect(x - 5, y - 5, 10, 10); }
+      else {
+        const L = this.cursorMode === 'cross' ? 2000 : 40;
+        c.moveTo(x - L, y); c.lineTo(x - 6, y); c.moveTo(x + 6, y); c.lineTo(x + L, y);
+        c.moveTo(x, y - L); c.lineTo(x, y - 6); c.moveTo(x, y + 6); c.lineTo(x, y + L);
+        if (this.cursorMode !== 'point') c.rect(x - 5, y - 5, 10, 10);
+      }
+      c.stroke();
+    }
+
+    /* ---------- Xuất ảnh ---------- */
+    toSVG(onlyBox) {
+      const d = this.doc; const LO = d.curLayout();
+      const b = LO ? { minx: 0, miny: 0, maxx: LO.w, maxy: LO.h } : onlyBox || d.extents(); if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
+      const pad = LO ? 0 : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
+      let T = null, K = 1; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn
+      const W = b.maxx - b.minx + 2 * pad, H = b.maxy - b.miny + 2 * pad;
+      const tx = (p0) => { const p = T ? T(p0) : p0; return `${G.fmt(p.x - b.minx + pad, 4)},${G.fmt(b.maxy + pad - p.y, 4)}`; };
+      const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(W, 3)}mm" height="${G.fmt(H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
+      const plotColor = (e) => { const col = d.colorOf(e).toLowerCase(); return col === '#ffffff' ? '#000000' : col; };
+      const textSvg = (t, col) => {
+        const L = E.textLayout(t); const p = t.p;
+        const s = L.lines.map((l) => {
+          const q = G.add(p, G.rot({ x: l.x, y: l.y }, { x: 0, y: 0 }, t.rot || 0));
+          const esc = l.s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          return `<text x="0" y="0" transform="translate(${tx(q)}) rotate(${G.fmt(-G.deg(t.rot || 0), 3)})" font-family="Arial" font-size="${G.fmt(t.h * FONT_K * K, 4)}" fill="${col}">${esc}</text>`;
+        });
+        return s.join('');
+      };
+      const emit = (e) => {
+        if (!d.isVisible(e) || d.layerOf(e).plot === false) return;
+        if (e.type === 'insert') { CAD.Blocks.expand(e, d).forEach(emit); return; }
+        const col = plotColor(e); const sw = Math.max(0.13, d.lwOf(e));
+        const L = CAD.LINETYPES[d.ltOf(e)]; const k = d.ltscale * (e.lts || 1);
+        const dash = L && L.pat.length ? ` stroke-dasharray="${L.pat.map((v) => G.fmt(Math.max(Math.abs(v) * k, 0.1), 3)).join(' ')}"` : '';
+        const st = `fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"${dash}`;
+        if (e.type === 'text') { out.push(textSvg(e, col)); return; }
+        if (e.type === 'solid') { out.push(`<polygon points="${E.solidPts(e).map(tx).join(' ')}" fill="${col}"/>`); return; }
+        if (e.type === 'hatch') {
+          if ((e.pat || '').toUpperCase() === 'SOLID') out.push(`<path fill-rule="evenodd" fill="${col}" d="${CAD.Hatch.polys(e).map((pl) => 'M' + pl.map(tx).join(' L') + ' Z').join(' ')}"/>`);
+          else out.push(`<path fill="none" stroke="${col}" stroke-width="0.13" d="${CAD.Hatch.segments(e).map(([a, b]) => 'M' + tx(a) + ' L' + tx(b)).join(' ')}"/>`);
+          return;
+        }
+        if (e.type === 'vport') return; // viền khung nhìn không in
+        if (e.type === 'tblock') {
+          const g = CAD.Layout.tblockGeom(e, d);
+          for (const th of [true, false]) out.push(`<path fill="none" stroke="${col}" stroke-width="${th ? 0.5 : 0.18}" d="${g.lines.filter((l) => !!l.thick === th).map(([a, c]) => 'M' + tx(a) + ' L' + tx(c)).join(' ')}"/>`);
+          g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, col)));
+          return;
+        }
+        if (e.type === 'dim' || e.type === 'fcf') {
+          const g = e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, d.dimStyle); const s2 = `fill="none" stroke="${col}" stroke-width="0.18"`;
+          g.lines.forEach((l) => out.push(`<polyline points="${l.map(tx).join(' ')}" ${s2}/>`));
+          g.arcs.forEach((a) => out.push(`<polyline points="${E.arcPts(a.c, a.r, a.a1, a.a2).map(tx).join(' ')}" ${s2}/>`));
+          g.arrows.forEach((a) => out.push(a.pts ? `<polygon points="${a.pts.map(tx).join(' ')}" fill="${col}"/>` : ''));
+          g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, col)));
+          return;
+        }
+        for (const pl of E.tess(e, d)) out.push(`<polyline points="${pl.map(tx).join(' ')}" ${st}/>`);
+      };
+      if (LO) {
+        let n = 0;
+        for (const v of d.entities) {
+          if (v.type !== 'vport' || !d.isVisible(v)) continue;
+          const r = E.bbox(v, d); const win = CAD.Layout.vportWindow(v); const id = 'vp' + (n++);
+          const ol = CAD.Layout.vportOutline(v).map((q) => tx(q)).join(" ");
+          out.push(`<clipPath id="${id}"><polygon points="${ol}"/></clipPath><g clip-path="url(#${id})">`);
+          T = (p) => CAD.Layout.modelToPaper(v, p); K = v.scale;
+          const ins = d.model.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < win.minx || bb.minx > win.maxx || bb.maxy < win.miny || bb.miny > win.maxy); });
+          ins.filter((e) => e.type === 'hatch').forEach(emit); ins.filter((e) => e.type !== 'hatch').forEach(emit);
+          T = null; K = 1; out.push('</g>');
+        }
+      }
+      d.entities.filter((e) => e.type === 'hatch').forEach(emit);
+      d.entities.filter((e) => e.type !== 'hatch').forEach(emit);
+      out.push('</svg>');
+      return out.join('\n');
+    }
+  }
+
+  CAD.View = View;
+})(globalThis.CAD = globalThis.CAD || {});
