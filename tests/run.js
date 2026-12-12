@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -1101,6 +1101,53 @@ console.log('— ĐIỆN CÔNG NGHIỆP');
   { const d5 = new CAD.Doc(); d5.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, lt: 'DASHED', lts: 0.1 });
     { const d6 = new CAD.Doc(); CAD.DXF.load(d6, CAD.DXF.save(d5, { version: 'R2018' })); ok(d6.entities[0].lts === 0.1, 'R2018: giữ tỉ lệ nét riêng (mã 48)'); } }
   const I = CAD.I18N; I.setLang('en'); ok(I.t('Tên thiết bị <-K1>:') === 'Device tag <-K1>:' && I.t('Công tắc tơ 3 cực (tiếp điểm chính)') === 'Contactor 3-pole (main contacts)', 'EN: lời nhắc tên thiết bị và tên ký hiệu'); I.setLang('vi');
+}
+
+console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
+{
+  let seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const T = new CAD.RTree(9); const items = [];
+  for (let i = 0; i < 5000; i++) { const x = R() * 1000, y = R() * 1000, w = R() * 20, h = R() * 20; items.push({ minx: x, miny: y, maxx: x + w, maxy: y + h, i }); }
+  T.load(items.slice(0, 3000)); for (const it of items.slice(3000)) T.insert(it);
+  const brute = (b, arr) => arr.filter((a) => a.minx <= b.maxx && a.maxx >= b.minx && a.miny <= b.maxy && a.maxy >= b.miny).map((a) => a.i).sort((p, q) => p - q);
+  let okq = true; for (let k = 0; k < 200; k++) { const x = R() * 1000, y = R() * 1000, b = { minx: x, miny: y, maxx: x + R() * 120, maxy: y + R() * 120 }; const r = T.search(b).map((a) => a.i).sort((p, q) => p - q); if (r.join() !== brute(b, items).join()) { okq = false; break; } }
+  ok(okq && T.size === 5000, 'R-tree: nạp hàng loạt + chèn, 200 truy vấn khớp duyệt tuần tự');
+  const keep = items.filter((_, i) => i % 3); for (const it of items) if (!(it.i % 3)) T.remove(it);
+  let okr = T.size === keep.length; for (let k = 0; k < 200 && okr; k++) { const x = R() * 1000, y = R() * 1000, b = { minx: x, miny: y, maxx: x + R() * 200, maxy: y + R() * 200 }; okr = T.search(b).map((a) => a.i).sort((p, q) => p - q).join() === brute(b, keep).join(); }
+  ok(okr, 'R-tree: xoá 1/3 phần tử, truy vấn vẫn đúng');
+  ok(T.all().length === keep.length, 'R-tree: duyệt toàn bộ đủ phần tử');
+  // Chỉ mục của bản vẽ: tự đồng bộ khi thêm / sửa / xoá / hoàn tác
+  const d = new CAD.Doc(); for (let i = 0; i < 1000; i++) d.add({ type: 'line', p1: { x: i * 10, y: 0 }, p2: { x: i * 10 + 5, y: 5 } }, true); d.emit('change');
+  const S = CAD.Spatial; const box = { minx: 99, miny: -1, maxx: 131, maxy: 6 };
+  ok(S.query(d, d.entities, box).map((e) => e.p1.x).join() === '100,110,120,130', 'chỉ mục bản vẽ: tìm đúng 4 đoạn trong khung');
+  run(d, 'M', [{ x: 0, y: 0 }, { x: 0, y: 100 }], [d.entities[11].id]);
+  ok(S.query(d, d.entities, box).map((e) => e.p1.x).join() === '100,120,130' && S.query(d, d.entities, { minx: 109, miny: 99, maxx: 111, maxy: 101 }).length === 1, 'sau MOVE: chỉ mục cập nhật vị trí mới');
+  run(d, 'E', [], [d.entities[12].id]); ok(S.query(d, d.entities, box).map((e) => e.p1.x).join() === '100,130', 'sau ERASE: bỏ đối tượng khỏi chỉ mục');
+  d.undo(); d.undo(); ok(S.query(d, d.entities, box).map((e) => e.p1.x).join() === '100,110,120,130', 'sau UNDO hai lần: chỉ mục khớp lại');
+  const ix = S.indexOf(d, d.entities); const v0 = ix.ver; d.entities[5].color = 1; d.emit('change');
+  const ch = ix.changesSince(v0); ok(ch && ch.length === 1 && ch[0] === d.entities[5], 'đổi màu (hình bao không đổi): nhật ký thay đổi ghi đúng 1 đối tượng');
+  // chọn / bắt điểm qua chỉ mục trên bản vẽ lớn
+  const big = new CAD.Doc(); for (let i = 0; i < 20000; i++) big.add({ type: 'circle', c: { x: (i % 200) * 10, y: Math.floor(i / 200) * 10 }, r: 2 }, true); big.emit('change');
+  const view = { scale: 10, toWorld: (x, y) => ({ x: x / 10, y: -y / 10 }), bb: (e) => E.bbox(e, big) };
+  const t0 = Date.now(); let sn; for (let k = 0; k < 200; k++) sn = CAD.Snap.find(view, big, { x: 500 + 20, y: -500 }, new Set(['qua', 'cen'])); const ms = (Date.now() - t0) / 200;
+  ok(sn && G.eq(sn.pt, { x: 52, y: 50 }, 1e-9) && ms < 5, `bắt điểm trên 20 000 đối tượng qua chỉ mục: ${ms.toFixed(2)} ms/lần`);
+}
+{
+  // Chia nhỏ hình cho lớp GPU: sai số dây cung ≤ tol, nối liền đúng đầu–cuối
+  const GL = CAD.GL; const tol = 0.01;
+  const maxErr = (polys, f) => { let m = 0; for (const P of polys) for (let i = 0; i + 3 < P.length; i += 2) m = Math.max(m, f((P[i] + P[i + 2]) / 2, (P[i + 1] + P[i + 3]) / 2)); return m; };
+  const c = GL.tess({ type: 'circle', c: { x: 5, y: 5 }, r: 10 }, tol);
+  ok(c.length === 1 && Math.abs(maxErr(c, (x, y) => 10 - Math.hypot(x - 5, y - 5))) <= tol && G.eq({ x: c[0][0], y: c[0][1] }, { x: c[0][c[0].length - 2], y: c[0][c[0].length - 1] }, 1e-9), 'GPU: đường tròn khép kín, sai số dây cung ≤ tol');
+  const ar = GL.tess({ type: 'arc', c: { x: 0, y: 0 }, r: 5, a1: 0, a2: Math.PI / 2 }, tol)[0];
+  ok(G.eq({ x: ar[0], y: ar[1] }, { x: 5, y: 0 }, 1e-9) && G.eq({ x: ar[ar.length - 2], y: ar[ar.length - 1] }, { x: 0, y: 5 }, 1e-9), 'GPU: cung đúng điểm đầu/cuối');
+  const pl = { type: 'pline', closed: false, pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 1 }, { x: 10, y: 10, b: 0 }, { x: 0, y: 10, b: 0 }] };
+  const pp = GL.tess(pl, tol);
+  const ends = pp.length === 1 && G.eq({ x: pp[0][0], y: pp[0][1] }, { x: 0, y: 0 }, 1e-9) && G.eq({ x: pp[0][pp[0].length - 2], y: pp[0][pp[0].length - 1] }, { x: 0, y: 10 }, 1e-9);
+  const onBulge = pp[0].some((v, i) => i % 2 === 0 && v > 14.99); // chỗ phình (b = 1: nửa tròn bán kính 5 tâm (10,5)) ra tới x = 15
+  ok(ends && onBulge, 'GPU: đa tuyến có cung lồi đi liền một nét, cung phình đúng phía');
+  const L = GL.tess({ type: 'line', p1: { x: 1, y: 2 }, p2: { x: 3, y: 4 } }, tol);
+  ok(L.length === 1 && L[0].join() === '1,2,3,4', 'GPU: đoạn thẳng giữ nguyên');
+  ok(GL.layer() === null, 'GPU: không có WebGL (node) → lớp GPU null, vẽ bằng Canvas2D');
 }
 
 console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);

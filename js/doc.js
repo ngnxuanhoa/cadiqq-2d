@@ -46,7 +46,7 @@
     }
 
     on(fn) { this.listeners.push(fn); }
-    emit(kind) { for (const f of this.listeners) f(kind, this); }
+    emit(kind) { this.rev = (this.rev || 0) + 1; for (const f of this.listeners) f(kind, this); } // rev: phiên bản để chỉ mục không gian tự đồng bộ
 
     /* ----- Layer ----- */
     layer(name) { // tra theo bảng (gọi rất nhiều lần khi vẽ); dựng lại khi danh sách layer đổi hoặc tra trượt
@@ -103,7 +103,9 @@
     }
     remove(ids) {
       const set = new Set(ids);
-      this.entities = this.entities.filter((e) => !set.has(e.id));
+      const L = this.entities; let j = 0; // xoá tại chỗ: giữ nguyên mảng (chỉ mục không gian gắn với mảng)
+      for (let i = 0; i < L.length; i++) if (!set.has(L[i].id)) L[j++] = L[i];
+      L.length = j;
       for (const id of set) this.index.delete(id);
       this.dirty = true; this.emit('change');
     }

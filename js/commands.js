@@ -643,7 +643,7 @@
     for (;;) {
       const r = yield ENT('Chọn đối tượng cần cắt (Enter để thoát)', { keywords: ['Undo'], filter: (e) => ['line', 'circle', 'arc', 'pline', 'ellipse', 'spline'].includes(e.type) });
       if (!r) return; if (r === 'Undo') { cad.undo(); continue; }
-      const edges = cad.doc.entities.filter((x) => cad.doc.isVisible(x));
+      const edges = CAD.Spatial.query(cad.doc, cad.doc.entities, E.bbox(r.e, cad.doc), 1e-6).filter((x) => cad.doc.isVisible(x)); // cạnh cắt phải giao với đối tượng cần cắt
       const res = trimEntity(cad, r.e, r.pt, edges);
       if (res === null) { cad.print('Không có giao điểm để cắt.'); continue; }
       cad.commit('TRIM', () => { cad.doc.remove([r.e.id]); for (const x of res) { delete x.id; cad.doc.add(x, true); } cad.doc.emit('change'); });
@@ -933,7 +933,7 @@
     const b = yield P('Góc đối diện:', { rect: a }); if (!isPt(b)) return;
     const R = { minx: Math.min(a.x, b.x), maxx: Math.max(a.x, b.x), miny: Math.min(a.y, b.y), maxy: Math.max(a.y, b.y) };
     const inR = (p) => p.x >= R.minx && p.x <= R.maxx && p.y >= R.miny && p.y <= R.maxy;
-    const ents = cad.doc.entities.filter((e) => cad.doc.isEditable(e) && E.crossRect(e, R, cad.doc));
+    const ents = CAD.Spatial.query(cad.doc, cad.doc.entities, R).filter((e) => cad.doc.isEditable(e) && E.crossRect(e, R, cad.doc));
     if (!ents.length) return;
     cad.setHighlight(ents.map((e) => e.id));
     const base = yield P('Chỉ định điểm gốc:'); if (!isPt(base)) return;
@@ -1211,7 +1211,7 @@
     };
     const candidates = () => {
       const vb = cad.view && cad.view.viewBox ? cad.view.viewBox() : null;
-      return cad.doc.entities.filter((e) => cad.doc.isVisible(e) && e.type !== 'hatch' && e.type !== 'text' && e.type !== 'dim' && (!vb || (() => { const b = cad.view.bb(e); return !(b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy); })()));
+      return (vb ? CAD.Spatial.query(cad.doc, cad.doc.entities, vb) : cad.doc.entities).filter((e) => cad.doc.isVisible(e) && e.type !== 'hatch' && e.type !== 'text' && e.type !== 'dim');
     };
     const status = () => cad.print(grad
       ? `Gradient: ${vars.grad.name} (${H.GRADS[vars.grad.name] || ''}), màu ${vars.grad.c1} → ${vars.grad.c2}, góc ${vars.gradAng}°, ${vars.grad.shift ? 'lệch tâm' : 'căn giữa'}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}.`
@@ -1644,6 +1644,15 @@
     cad.view.pan((b.x - a.x) * cad.view.scale, -(b.y - a.y) * cad.view.scale);
   });
   def('REGEN', ['RE', 'REGENALL', 'REA'], 'Tái tạo màn hình', function* (cad) { cad.view.invalidate(); });
+  def('WEBGL', ['GPU'], 'Vẽ bằng GPU (WebGL) cho bản vẽ lớn: Tự động / Bật / Tắt', function* (cad) {
+    const v = cad.view; const names = { auto: 'Tự động', on: 'Bật', off: 'Tắt' };
+    const g = typeof CAD.GL !== 'undefined' && CAD.GL.layer();
+    if (!g || !g.ok) { cad.print('Máy này không hỗ trợ WebGL: luôn vẽ bằng Canvas2D.', 'err'); return; }
+    cad.print(CAD.t(`Vẽ GPU hiện tại: ${CAD.t(names[v.glMode] || v.glMode)}${v.glActive ? CAD.t(' (đang dùng)') : ''}. Tự động: dùng khi khung nhìn có từ ${CAD.GL.MIN} đối tượng.`));
+    const k = yield K('Chế độ vẽ GPU', ['Auto', 'On', 'Off'], { def: v.glMode === 'on' ? 'On' : v.glMode === 'off' ? 'Off' : 'Auto' }); if (!k) return;
+    v.setGLMode(k.toLowerCase()); cad.print(CAD.t(`Vẽ GPU: ${CAD.t(names[v.glMode])}.`), 'ok');
+    if (v.glMode !== 'off' && v.showLwt) cad.print('Lưu ý: khi hiện bề dày nét (LWT) bản vẽ vẫn vẽ bằng Canvas2D.');
+  });
   def('UNDO', ['U'], 'Hoàn tác', function* (cad) { cad.undo(); });
   def('REDO', ['MREDO'], 'Làm lại', function* (cad) { cad.redo(); });
   def('LAYER', ['LA', 'LAYERS'], 'Quản lý layer', function* (cad) { cad.ui.layerDialog(); });

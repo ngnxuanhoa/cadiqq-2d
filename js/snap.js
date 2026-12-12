@@ -19,7 +19,7 @@
     let cand = []; const ins = [];
     const out = (b) => w.x < b.minx - tol || w.x > b.maxx + tol || w.y < b.miny - tol || w.y > b.maxy + tol;
     const test = (x) => { const h = E.hitDist(x, w, doc); if (h <= tol * 1.5 || x.type === 'circle' || x.type === 'arc' || x.type === 'ellipse') cand.push({ x, h }); };
-    for (const e of doc.entities) {
+    for (const e of CAD.Spatial.query(doc, doc.entities, { minx: w.x, miny: w.y, maxx: w.x, maxy: w.y }, tol)) {
       if (!doc.isVisible(e)) continue;
       if (out(view.bb(e))) continue;
       if (e.type === 'insert' && CAD.Blocks) { // khối: chỉ xét các đối tượng con gần con trỏ (khối lớn có hàng chục nghìn nét)

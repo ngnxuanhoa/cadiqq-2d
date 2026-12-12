@@ -34,6 +34,8 @@
       this.temp = []; this.highlight = new Set(); this.selection = new Set();
       this.cursor = null; this.snapMark = null; this.rubber = null; this.selRect = null; this.hoverGrip = null;
       this.cursorMode = 'cross';
+      this.glMode = 'auto'; try { this.glMode = localStorage.getItem('cadiqq.webgl') || 'auto'; } catch (e) { /* không có bộ nhớ */ } // vẽ GPU: auto | on | off
+      this.glActive = false;
       this.history = [];
       this._raf = 0;
       this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev = 0;
@@ -125,7 +127,7 @@
       const bv = this._baseView, moved = !bv || bv.s !== this.scale || bv.ox !== this.ox || bv.oy !== this.oy;
       const c = this.ctx; this.paperMode = !!L;
       c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
-      if (same && moved && this._interactive && !AV) {
+      if (same && moved && this._interactive && !AV && !(this._baseMs < 25)) { // vẽ nền nhanh (GPU hoặc bản vẽ nhỏ) thì vẽ thật luôn khi kéo/lăn
         // đang kéo/lăn chuột: dịch/phóng ảnh đã vẽ, vẽ lại thật khi dừng tay
         const f = this.scale / bv.s, dp = this.dpr;
         c.fillStyle = L ? '#3b4048' : this.bg; c.fillRect(0, 0, this.canvas.width, this.canvas.height);
@@ -134,7 +136,9 @@
       } else {
         if (!same || moved) {
           const m = this.ctx; this.ctx = this.bctx;
+          const t0 = performance.now();
           try { this.renderBase(); } finally { this.ctx = m; }
+          this._baseMs = performance.now() - t0;
           this._baseKey = key; this._baseEnts = d.entities; this._baseView = { s: this.scale, ox: this.ox, oy: this.oy };
         }
         c.drawImage(this.base, 0, 0);
@@ -165,7 +169,8 @@
           c.fillStyle = '#ffffff'; c.fillRect(0, 0, L.w, L.h);
           for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v)) this.drawVport(v, vb);
         }
-        this.drawList(L ? L.ents : d.entities, vb);
+        this._glUse = !L && this.useGL(vb) ? CAD.GL.layer() : null; this.glActive = !!this._glUse;
+        try { this.drawList(L ? L.ents : d.entities, vb); } finally { this._glUse = null; }
       } finally { if (AV) { this.scale = S0; this._vb = null; c.restore(); } }
       if (this.selection.size) { // đối tượng đang chọn: nét đứt xanh
         if (AV) { const w = CAD.Layout.vportWindow(AV); c.save(); c.beginPath(); c.rect(w.minx, w.miny, w.maxx - w.minx, w.maxy - w.miny); c.clip(); }
@@ -174,6 +179,16 @@
         if (AV) c.restore();
       }
     }
+    /** Có vẽ bằng GPU không: chế độ Bật, hoặc Tự động khi khung nhìn chứa nhiều đối tượng.
+     *  Không dùng ở giấy, khi sửa khối hay khi hiện bề dày nét (WebGL chỉ vẽ nét 1 điểm ảnh). */
+    useGL(vb) {
+      const d = this.doc;
+      if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.curLayout() || d.edit || this.showLwt || d.entities !== d.model) return false;
+      if (this.glMode !== 'on' && (d.model.length < CAD.GL.MIN || CAD.Spatial.indexOf(d, d.model).count(vb) < CAD.GL.MIN)) return false;
+      const g = CAD.GL.layer(); if (!g || !g.ok) return false;
+      try { return g.sync(d, d.model, this.scale); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
+    }
+    setGLMode(m) { this.glMode = m; try { localStorage.setItem('cadiqq.webgl', m); } catch (e) { /* bỏ qua */ } this.invalidate(); }
     renderOverlay(L, AV) {
       const c = this.ctx, d = this.doc;
       if (AV) { const w = CAD.Layout.vportWindow(AV); c.save(); c.beginPath(); c.rect(w.minx, w.miny, w.maxx - w.minx, w.maxy - w.miny); c.clip(); }
@@ -243,7 +258,15 @@
       const fast = typeof Path2D !== 'undefined' && m && Math.abs(m.b) < 1e-12 && Math.abs(m.c) < 1e-12 && k > 0 && Math.abs(m.d + k) < 1e-9 * k;
       const tiny = 0.8 / (k || 1);
       const vis = new Map(); // layer → hiện?
+      const LO = d.curLayout();
+      const glL = this._glUse && list === d.model ? this._glUse : null; // nét đơn giản đã nằm trên GPU
+      if (glL) list = glL.others(CAD.Spatial.indexOf(d, d.model)); // GPU đã có các nét đơn giản: Canvas2D chỉ vẽ phần còn lại
+      else if (list.length >= CAD.Spatial.MIN && (list === d.model || list === d.entities || (LO && list === LO.ents))) list = CAD.Spatial.query(d, list, vb); // chỉ mục không gian: chỉ đối tượng trong khung nhìn
       for (const pass of [0, 1]) {
+        if (pass === 1 && glL) { // GPU vẽ sau mặt cắt, trước chữ/kích thước
+          const t0 = performance.now(); const cv = glL.draw(this, d); glL.stats.draw = performance.now() - t0;
+          c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore();
+        }
         const strokes = new Map(), fills = new Map(), sty = new Map(); // sty: kiểu riêng của đối tượng → đường vẽ gộp
         const bucket = (st) => {
           const key = st.color + '|' + st.width + '|' + st.dash.join(',');
@@ -280,6 +303,7 @@
         };
         for (const e of list) {
           if ((e.type === 'hatch') !== (pass === 0)) continue;
+          if (glL && glL.has(e)) continue;
           if (!(ov && ov.temp) && !visible(e)) continue;
           const b = this.bb(e);
           if (b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy) continue;

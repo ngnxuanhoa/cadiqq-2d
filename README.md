@@ -11,7 +11,7 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 | Cài thư viện (một lần) | `npm install` |
 | Chạy bản desktop | `npm start` |
 | Chạy trong trình duyệt (không cần Electron) | `node tools/serve.js` rồi mở http://localhost:5180 |
-| Kiểm thử lõi (536 phép thử) | `npm test` |
+| Kiểm thử lõi (550 phép thử) | `npm test` |
 | Kiểm thử mở/lưu DWG (bộ chuyển đổi giả lập) | `npm run smoke:dwg` |
 | Kiểm tra bản desktop khởi động | `npm run smoke` |
 | Đóng gói Windows (.exe cài đặt + bản portable) | `npm run dist:win` |
@@ -37,6 +37,8 @@ css/style.css         Giao diện tối kiểu phần mềm CAD
 js/geom.js            Hình học 2D: vector, giao điểm đường/tròn, cung 3 điểm, bulge, diện tích
 js/entities.js        Đối tượng: line, circle, arc, pline (có cung), text, point, solid, dim
 js/curves.js          Elip & spline gốc (NURBS hữu tỉ): toán đường cong, dựng spline qua điểm, cắt/nối/offset
+js/rtree.js           Chỉ mục không gian R-tree: chọn, bắt điểm, vẽ chỉ xét đối tượng trong vùng; tự đồng bộ khi bản vẽ đổi
+js/gl.js              Lớp vẽ GPU (WebGL) cho bản vẽ rất lớn: nét đơn giản nằm sẵn trên GPU, nét đứt tính trong bộ tô
                       → bao, chọn, bắt điểm, grip, biến đổi affine, phá vỡ, hình học kích thước
                       → bảng màu ACI 256 màu, kiểu đường (acadiso), bề dày nét
 js/hatch.js           Mặt cắt: 14 mẫu (acadiso.pat) + mẫu .pat nạp thêm, tô đặc, gradient, dò đường bao kín quanh điểm, đảo, mặt cắt liên kết
@@ -206,7 +208,7 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 | Lưu DXF | R2018 và R12; chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP), lưu DWG qua ODA File Converter |
 | Thư viện ký hiệu | ~290 ký hiệu IEC 60617 / ISO / kiến trúc; ổ lăn mới có ổ bi đỡ; ký hiệu vẽ theo cách đơn giản hoá; chưa có tham chiếu chéo cuộn dây ↔ tiếp điểm, đánh số dây tự động | Bảng tham chiếu chéo tiếp điểm (cross-reference), đánh số dây/cầu đấu tự động; ổ đũa, ổ côn (ISO 355), then, vòng chặn, chốt; ký hiệu thuỷ lực/khí nén (ISO 1219); nhập thư viện từ file DXF |
 | Cơ khí chính xác | Có dung sai kích thước, ISO 286 ≤ 500 mm, GD&T, ký hiệu nhám (khối) | ISO 286 đến 3150 mm và các miền a, b, v–zc; chuỗi kích thước (tolerance stack-up) |
-| Hiệu năng | Phù hợp bản vẽ vài chục nghìn đối tượng | Chỉ mục không gian (R-tree), vẽ WebGL cho bản vẽ rất lớn |
+| Hiệu năng | R-tree + WebGL: thử tới 500.000 đối tượng; GPU chỉ vẽ nét đơn giản 1 điểm ảnh (chữ, mặt cắt, kích thước, khối có chữ vẫn vẽ Canvas2D); khi hiện bề dày nét (LWT) không dùng GPU; mỗi lần sửa vẫn tốn ~0,4 µs/đối tượng để đồng bộ chỉ mục và chụp trạng thái hoàn tác (UNDO) toàn bản vẽ | Hoàn tác theo phần thay đổi thay vì chụp cả bản vẽ; nét có bề dày và chữ trên GPU; tải DWG/DXF lớn theo luồng nền |
 
 ## Hiệu năng
 
@@ -215,5 +217,17 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 - Nét mảnh cùng màu/kiểu được gộp thành một lần vẽ theo điểm ảnh màn hình; khối (block) lồng nhau được bung một lần và lưu sẵn khung bao.
 - Canvas chính dùng chế độ độ trễ thấp (desynchronized): hình đưa thẳng lên màn hình nên dấu cộng bám sát chuột hơn.
 - Bắt điểm trên giấy (layout) bắt được cả hình mô hình hiện trong khung nhìn; vùng dày nét chọn 60 nét gần con trỏ nhất.
+- **Chỉ mục không gian (R-tree)** cho danh sách từ 400 đối tượng: chọn bằng nhấp/khung, bắt điểm, TRIM, STRETCH, HATCH và việc vẽ chỉ xét đối tượng nằm trong vùng cần xét. Chỉ mục tự đồng bộ sau mỗi thay đổi (kể cả UNDO/REDO, đổi không gian): đối tượng nào dữ liệu không đổi thì không tính lại khung bao.
+- **Vẽ GPU (WebGL)** — lệnh `WEBGL` (`GPU`): *Tự động* (mặc định: dùng khi khung nhìn mô hình chứa từ 20.000 đối tượng), *Bật*, *Tắt*. Đoạn, tròn, cung, đa tuyến, elip, spline và khối chỉ gồm các loại đó được chia nhỏ một lần, nạp lên GPU theo màu/dạng đường; mỗi khung hình chỉ đổi ma trận. Sửa ít đối tượng thì chỉ tắt phần cũ trên GPU (bản mới vẽ bằng Canvas2D); sửa nhiều, đổi layer hoặc phóng to quá 4 lần thì dựng lại. Khi vẽ nền nhanh (dưới 25 ms), kéo/lăn chuột vẽ thật luôn thay vì phóng ảnh đệm.
+- Số đo trên máy phát triển (Chromium, 300.000 đoạn/tròn/cung/đa tuyến):
+
+  | Thao tác | Trước | Sau |
+  |---|---|---|
+  | Vẽ lại toàn bản vẽ (xem toàn bộ) | ~510 ms | ~24 ms (GPU) |
+  | Vẽ lại khi phóng to một vùng | ~82 ms | ~0,5 ms |
+  | Nhấp chọn một đối tượng | ~97 ms | ~0,01 ms |
+  | Tìm điểm bắt (OSNAP) | ~92 ms | ~0,02 ms |
+
+  Với 500.000 đối tượng, vẽ lại bằng GPU còn ~5 ms; lần dựng bộ đệm GPU đầu tiên ~0,7 s.
 - Đo: `node tools/bench.js` (bản vẽ thử ~42.000 đối tượng) hoặc `node tools/bench.js --file ban-ve.dwg [--view x1,y1,x2,y2 | --view layout:Tên]`.
 

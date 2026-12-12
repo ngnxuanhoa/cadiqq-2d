@@ -623,5 +623,12 @@
     'Màn hình HMI': 'HMI panel',
     'Tên thiết bị': 'Device tag',
     '{} <{}>:': '{} <{}>:',
+    // Vẽ GPU (WebGL)
+    'Vẽ bằng GPU (WebGL) cho bản vẽ lớn: Tự động / Bật / Tắt': 'GPU (WebGL) drawing for large drawings: Auto / On / Off',
+    'Máy này không hỗ trợ WebGL: luôn vẽ bằng Canvas2D.': 'WebGL is not available on this machine: drawing always uses Canvas2D.',
+    'Vẽ GPU hiện tại: {}{}. Tự động: dùng khi khung nhìn có từ {} đối tượng.': 'GPU drawing is currently {}{}. Auto: used when the view contains {} or more objects.',
+    ' (đang dùng)': ' (active)', 'Tự động': 'Auto', 'Tắt': 'Off',
+    'Chế độ vẽ GPU': 'GPU drawing mode', 'Vẽ GPU: {}.': 'GPU drawing: {}.',
+    'Lưu ý: khi hiện bề dày nét (LWT) bản vẽ vẫn vẽ bằng Canvas2D.': 'Note: while lineweights are displayed (LWT) the drawing is still drawn with Canvas2D.',
   };
 })(globalThis.CAD = globalThis.CAD || {});

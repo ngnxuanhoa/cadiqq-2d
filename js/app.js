@@ -246,7 +246,7 @@
       const w = this.view.toWorld(sx, sy); const tol = 6 / this.view.scale; let best = null, bd = tol;
       const av = this.view.paperFrame && this.doc.activeVp(); // chỉ chọn trong khung nhìn đang sửa
       if (av) { const win = CAD.Layout.vportWindow(av); if (w.x < win.minx || w.x > win.maxx || w.y < win.miny || w.y > win.maxy) return null; }
-      for (const e of this.doc.entities) {
+      for (const e of CAD.Spatial.query(this.doc, this.doc.entities, { minx: w.x, miny: w.y, maxx: w.x, maxy: w.y }, tol)) { // chỉ mục không gian: chỉ xét đối tượng gần con trỏ
         if (!this.doc.isVisible(e)) continue; if (filter && !filter(e)) continue;
         const b = this.view.bb(e); if (w.x < b.minx - tol || w.x > b.maxx + tol || w.y < b.miny - tol || w.y > b.maxy + tol) continue;
         const d = E.hitDist(e, w, this.doc) + (e.type === 'hatch' ? tol * 0.6 : 0); if (d <= bd) { bd = d; best = e; }
@@ -356,7 +356,7 @@
       const crossing = b.x < a.x;
       const R = { minx: Math.min(a.x, b.x), maxx: Math.max(a.x, b.x), miny: Math.min(a.y, b.y), maxy: Math.max(a.y, b.y) };
       let n = 0;
-      for (const e of this.doc.entities) {
+      for (const e of CAD.Spatial.query(this.doc, this.doc.entities, R)) {
         if (!this.doc.isVisible(e)) continue;
         const bb = this.view.bb(e); if (bb.maxx < R.minx || bb.minx > R.maxx || bb.maxy < R.miny || bb.miny > R.maxy) continue;
         if (crossing ? E.crossRect(e, R, this.doc) : E.inRect(e, R, this.doc)) { if (shift) this.selection.delete(e.id); else this.selection.add(e.id); n++; }
