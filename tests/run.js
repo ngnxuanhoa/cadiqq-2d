@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'hatch', 'blocks', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -1030,6 +1030,51 @@ console.log('— ELIP & SPLINE GỐC');
   const d4 = new CAD.Doc(); CAD.DXF.load(d4, dx); const ea = only(d4, 'ellipse')[0], sb = only(d4, 'spline')[0];
   ok(ea && E.hitDist(ea, { x: 10, y: 0 }) < 1e-9 && E.hitDist(ea, { x: 0, y: -5 }) < 1e-9 && E.hitDist(ea, { x: 0, y: 5 }) > 1, 'ELLIPSE pháp tuyến âm: cung từ (10,0) xuống (0,-5)');
   ok(sb && sb.deg === 3 && G.eq(CV.sPt(sb, 0.5), { x: 2, y: 1.5 }, 1e-12), 'SPLINE AutoCAD (Bézier bậc 3): điểm giữa đúng');
+}
+
+console.log('— THƯ VIỆN KÝ HIỆU (IEC 60617, ISO, KIẾN TRÚC)');
+{
+  const B = CAD.Blocks, LIB = B.LIBRARY;
+  const keys = Object.keys(LIB); ok(keys.length >= 200, 'thư viện có ' + keys.length + ' ký hiệu');
+  const bad = keys.filter((k) => { const v = LIB[k]; const b = G.bboxEmpty(); for (const e of v.ents) { const x = E.bbox(e); if (G.bboxValid(x)) { G.bboxAdd(b, { x: x.minx, y: x.miny }); G.bboxAdd(b, { x: x.maxx, y: x.maxy }); } } return !G.bboxValid(b) || !v.group || !v.d; });
+  ok(!bad.length, 'mọi ký hiệu có hình, nhóm và mô tả' + (bad.length ? ': ' + bad.join(', ') : ''));
+  const visBad = keys.filter((k) => { const V = LIB[k].dyn && LIB[k].dyn.vis; if (!V) return false; return V.states.some((st) => !B.dynEnts(LIB[k], { dyn: { vis: st.name } }).length) || LIB[k].ents.some((e) => !e.bk); });
+  ok(!visBad.length, 'khối có trạng thái hiển thị: trạng thái nào cũng có hình' + (visBad.length ? ': ' + visBad.join(', ') : ''));
+  ok(['E-DIENTRO', 'E-TRANSISTOR-NPN', 'E-DONGCO-3P', 'E-NUTNHAN-NO', 'E-OCAM-TIEPDIA', 'M-BULONG-M3', 'M-BULONG-M36', 'M-DAIOC-M20', 'M-LONGDEN-M8', 'M-VIT-M6', 'M-OBI-6205', 'M-OBI-6310', 'M-OBI-6000', 'A-CUA-800', 'A-CUA2-1600', 'A-CUATRUOT-2000', 'A-CUASO-T220', 'A-COT-300X400', 'A-COT-D500', 'A-COT-H300'].every((k) => LIB[k]), 'có đủ các nhóm ký hiệu tiêu biểu');
+  // Kích thước ISO: M10 s=16, k=6.4; vòng đệm M10 Ø21×Ø10.5×2 (thực tế 20×10.5×2 theo ISO 7089)
+  const d = new CAD.Doc(); B.fromLibrary(d, 'M-BULONG-M10'); const bb = d.blocks['M-BULONG-M10'];
+  const ins = d.add({ type: 'insert', name: 'M-BULONG-M10', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, dyn: { vis: 'Nhìn từ đầu' } });
+  const hx = CAD.Blocks.expand(ins, d).find((e) => e.type === 'pline'); const xs = hx.pts.map((q) => q.y); near(Math.max(...xs) - Math.min(...xs), 16, 'M10 nhìn từ đầu: hai mặt lục giác s = 16', 1e-9);
+  ins.dyn = { vis: 'Nhìn đứng' }; const box = (e) => { const b = G.bboxEmpty(); for (const x of CAD.Blocks.expand(e, d)) { const q = E.bbox(x); if (x.lt !== 'CENTER') { G.bboxAdd(b, { x: q.minx, y: q.miny }); G.bboxAdd(b, { x: q.maxx, y: q.maxy }); } } return b; };
+  let b1 = box(ins); near(b1.maxy, 6.4, 'M10 nhìn đứng: cao đầu k = 6.4', 1e-9); near(b1.miny, -50, 'M10: chiều dài mặc định 50', 1e-9);
+  ins.dyn = { vis: 'Nhìn đứng', dist: 80 }; b1 = box(ins); near(b1.miny, -80, 'kéo giãn chiều dài bulông → 80', 1e-9);
+  const thr = CAD.Blocks.expand(ins, d).filter((e) => e.type === 'line' && Math.abs(e.p1.y - e.p2.y) < 1e-9 && Math.abs(Math.abs(e.p1.x - e.p2.x) - 10) < 1e-9 && e.p1.y < 0 && e.p1.y > -79);
+  ok(thr.length === 1 && Math.abs(thr[0].p1.y - (-80 + 26)) < 1e-9, 'chiều dài ren b = 2d+6 = 26 giữ nguyên khi kéo giãn');
+  // Ổ bi 6205: d25 D52 B15; vành trong: diện tích = chữ nhật − hình viên phân (rãnh bi lõm vào)
+  const ob = LIB['M-OBI-6205']; const rings = ob.ents.filter((e) => e.type === 'pline');
+  const Dw = 0.3 * 27, dm = 38.5, yi = dm / 2 - 0.3 * Dw, r = Dw / 2, th = 2 * Math.atan2(0.4 * Dw, 0.3 * Dw);
+  near(E.area(rings[0]), 15 * (yi - 12.5) - r * r / 2 * (th - Math.sin(th)), 'ổ bi: rãnh bi lõm đúng chiều (diện tích vành trong)', 1e-6);
+  const bb5 = G.bboxEmpty(); for (const e of B.dynEnts(ob, { dyn: { vis: 'Mặt cắt' } })) if (e.type !== 'line') { const q = E.bbox(e); G.bboxAdd(bb5, { x: q.minx, y: q.miny }); G.bboxAdd(bb5, { x: q.maxx, y: q.maxy }); }
+  ok(Math.abs(bb5.maxy - 26) < 1e-9 && Math.abs(bb5.miny + 26) < 1e-9 && Math.abs(bb5.maxx - 7.5) < 1e-9, 'ổ bi 6205 mặt cắt: D = 52, B = 15');
+  const hb = ob.ents.filter((e) => e.type === 'hatch'); ok(hb.length === 4 && hb.every((h) => E.area(h) > 0), 'ổ bi: 4 miền mặt cắt (vành trong/ngoài, trên/dưới)');
+  // Cửa: lật hướng mở; cửa sổ: kéo giãn bề rộng
+  const d2 = new CAD.Doc(); B.fromLibrary(d2, 'A-CUA-900'); B.fromLibrary(d2, 'A-CUASO-T220');
+  const door = d2.add({ type: 'insert', name: 'A-CUA-900', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, dyn: { flip: true } });
+  const arc = CAD.Blocks.expand(door, d2).find((e) => e.type === 'arc'); ok(arc && G.eq(arc.c, { x: 900, y: 0 }, 1e-9), 'cửa đi: lật → bản lề sang phía bên kia');
+  const win = d2.add({ type: 'insert', name: 'A-CUASO-T220', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, dyn: { dist: 1800 } });
+  const wb = G.bboxEmpty(); for (const x of CAD.Blocks.expand(win, d2)) { const q = E.bbox(x); G.bboxAdd(wb, { x: q.minx, y: q.miny }); G.bboxAdd(wb, { x: q.maxx, y: q.maxy }); }
+  near(wb.maxx - wb.minx, 1800, 'cửa sổ kéo giãn bề rộng 1200 → 1800', 1e-9);
+  // INSERT từ thư viện: khối động kèm theo, ghi/đọc DXF R2018 giữ trạng thái & chiều dài
+  const d3 = new CAD.Doc(); run(d3, 'I', ['M-VIT-M8', { x: 10, y: 10 }]); const iv = d3.entities.find((e) => e.type === 'insert');
+  ok(iv && d3.blocks['M-VIT-M8'].dyn && d3.blocks['M-VIT-M8'].dyn.vis.states.length === 2 && iv.dyn.vis === 'Nhìn đứng', 'INSERT từ thư viện: khối động có 2 trạng thái hiển thị');
+  iv.dyn = { vis: 'Nhìn đứng', dist: 70 };
+  for (const ver of ['R2018', 'R12']) {
+    const d4 = new CAD.Doc(); CAD.DXF.load(d4, CAD.DXF.save(d3, { version: ver })); const i4 = d4.entities.find((e) => e.type === 'insert');
+    const yb = G.bboxEmpty(); for (const x of CAD.Blocks.expand(i4, d4)) { const q = E.bbox(x); if (x.lt !== 'CENTER') G.bboxAdd(yb, { x: q.minx, y: q.miny }); }
+    ok(i4 && d4.blocks['M-VIT-M8'] && d4.blocks['M-VIT-M8'].dyn && Math.abs(yb.miny - (10 - 70)) < 1e-6, ver + ': giữ khối động thư viện (chiều dài 70)');
+  }
+  // EN: trạng thái hiển thị & nhóm được dịch
+  const I = CAD.I18N; I.setLang('en'); ok(I.t('Nhìn đứng') === 'Side view' && I.t('Ổ bi đỡ 6205 (d25×D52×B15)') === 'Deep groove ball bearing 6205 (d25×D52×B15)', 'EN: tên ký hiệu & trạng thái hiển thị'); I.setLang('vi');
 }
 
 console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);

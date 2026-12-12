@@ -450,7 +450,7 @@
             const D = blk.dyn; body.append(h('div', { class: 'cat' }, 'Khối động'));
             const setDyn = (o) => app.commit('PROPS', () => { e.dyn = Object.assign({}, e.dyn || {}, o); });
             if (D.vis && D.vis.states.length) {
-              const sv = h('select', { 'data-noi18n': true }); D.vis.states.forEach((st) => sv.append(h('option', { value: st.name }, st.name)));
+              const sv = h('select', { 'data-noi18n': true }); D.vis.states.forEach((st) => sv.append(h('option', { value: st.name }, CAD.I18N ? CAD.I18N.t(st.name) : st.name)));
               sv.value = B.visState(blk, e).name; sv.addEventListener('change', () => setDyn({ vis: sv.value })); row('Trạng thái hiển thị', sv);
             }
             if (D.flip) { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = e.dyn && e.dyn.flip ? '1' : '0'; sf.addEventListener('change', () => setDyn({ flip: sf.value === '1' })); row('Lật', sf); }
@@ -758,17 +758,38 @@
         return `<svg viewBox="0 0 ${G.fmt(b.maxx - b.minx + 2 * pad, 3)} ${G.fmt(b.maxy - b.miny + 2 * pad, 3)}" width="64" height="64" style="background:#1c2129;border-radius:4px">${pls.map((pl) => `<polyline points="${pts(pl)}" fill="none" stroke="#d6dde6" stroke-width="${G.fmt(W / 60, 4)}"/>`).join('')}</svg>`;
       };
       const grid = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;max-height:62vh;overflow:auto;min-width:640px' });
+      const T = (s) => (CAD.I18N ? CAD.I18N.t(s) : s);
+      const libEnts = (v) => (v.dyn ? CAD.Blocks.dynEnts(v, { dyn: {} }) : v.ents); // khối động: xem trước trạng thái hiển thị đầu tiên
       const card = (name, desc, ents) => {
         const c = h('div', { class: 'blkCard', title: 'Nhấp để chèn ' + name, html: preview(ents) + `<b>${esc(name)}</b><small>${esc(desc)}</small>` });
+        c.dataset.q = (name + ' ' + desc + ' ' + T(desc)).toLowerCase();
         c.addEventListener('click', () => { close(); app.runCommand('INSERT'); app.submit(name); app.focusCanvas(); });
         return c;
       };
       const own = Object.values(d.blocks).filter((b) => !b.name.startsWith('*'));
-      if (own.length) { grid.append(h('div', { class: 'blkGroup' }, 'Khối trong bản vẽ')); own.forEach((b) => grid.append(card(b.name, `${b.ents.length} đối tượng`, b.ents))); }
+      if (own.length) { grid.append(h('div', { class: 'blkGroup' }, 'Khối trong bản vẽ')); own.forEach((b) => grid.append(card(b.name, `${b.ents.length} đối tượng`, libEnts(b)))); }
       const groups = {};
       for (const [k, v] of Object.entries(CAD.Blocks.LIBRARY)) (groups[v.group] = groups[v.group] || []).push([k, v]);
-      for (const [g, list] of Object.entries(groups)) { grid.append(h('div', { class: 'blkGroup' }, 'Thư viện ' + g)); list.forEach(([k, v]) => grid.append(card(k, v.d, v.ents))); }
-      const close = this.modal('Thư viện khối & ký hiệu', grid);
+      for (const [g, list] of Object.entries(groups)) { grid.append(h('div', { class: 'blkGroup' }, 'Thư viện ' + g)); list.forEach(([k, v]) => grid.append(card(k, v.d, libEnts(v)))); }
+      // Tìm nhanh theo tên / mô tả; chọn nhóm
+      const q = h('input', { type: 'search', placeholder: 'Tìm ký hiệu (tên, mô tả, ví dụ: M12, 6205, cửa 900)…', style: 'flex:1' });
+      const gs = h('select'); gs.append(h('option', { value: '' }, 'Mọi nhóm')); if (own.length) gs.append(h('option', { value: '*own' }, 'Khối trong bản vẽ'));
+      Object.keys(groups).forEach((g) => gs.append(h('option', { value: g }, g)));
+      const filter = () => {
+        const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean); let grp = null, shown = 0, hdr = null;
+        const flush = () => { if (hdr) hdr.style.display = shown ? '' : 'none'; };
+        for (const el of grid.children) {
+          if (el.classList.contains('blkGroup')) { flush(); hdr = el; shown = 0; grp = el.dataset.g; continue; }
+          const ok = (!gs.value || gs.value === grp) && words.every((w) => el.dataset.q.includes(w));
+          el.style.display = ok ? '' : 'none'; if (ok) shown++;
+        }
+        flush();
+      };
+      { let g = null; for (const el of grid.children) { if (el.classList.contains('blkGroup')) g = el.textContent === 'Khối trong bản vẽ' || el.textContent === T('Khối trong bản vẽ') ? '*own' : Object.keys(groups).find((x) => el.textContent === 'Thư viện ' + x || el.textContent === T('Thư viện ' + x)); if (g) el.dataset.g = g; } }
+      q.addEventListener('input', filter); gs.addEventListener('change', filter);
+      const wrap = h('div', {}, h('div', { style: 'display:flex;gap:8px;margin-bottom:8px' }, q, gs), grid);
+      const close = this.modal('Thư viện khối & ký hiệu', wrap);
+      setTimeout(() => q.focus(), 0);
     }
 
     /** Hình học (lines/arcs/arrows/texts) → SVG xem trước */

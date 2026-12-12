@@ -11,7 +11,7 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 | Cài thư viện (một lần) | `npm install` |
 | Chạy bản desktop | `npm start` |
 | Chạy trong trình duyệt (không cần Electron) | `node tools/serve.js` rồi mở http://localhost:5180 |
-| Kiểm thử lõi (507 phép thử) | `npm test` |
+| Kiểm thử lõi (525 phép thử) | `npm test` |
 | Kiểm thử mở/lưu DWG (bộ chuyển đổi giả lập) | `npm run smoke:dwg` |
 | Kiểm tra bản desktop khởi động | `npm run smoke` |
 | Đóng gói Windows (.exe cài đặt + bản portable) | `npm run dist:win` |
@@ -40,7 +40,8 @@ js/curves.js          Elip & spline gốc (NURBS hữu tỉ): toán đường co
                       → bao, chọn, bắt điểm, grip, biến đổi affine, phá vỡ, hình học kích thước
                       → bảng màu ACI 256 màu, kiểu đường (acadiso), bề dày nét
 js/hatch.js           Mặt cắt: 14 mẫu (acadiso.pat) + mẫu .pat nạp thêm, tô đặc, gradient, dò đường bao kín quanh điểm, đảo, mặt cắt liên kết
-js/blocks.js          Khối: định nghĩa, tham chiếu (lồng nhau, tỉ lệ âm/đối xứng), thư viện 19 ký hiệu
+js/blocks.js          Khối: định nghĩa, tham chiếu (lồng nhau, tỉ lệ âm/đối xứng), khối động, thư viện ký hiệu cơ bản
+js/symbols.js         Thư viện ký hiệu mở rộng (~200): điện IEC 60617, bulông/đai ốc/vòng đệm/vít & ổ lăn ISO, cửa/cột kiến trúc
 js/layout.js          Layout: khổ giấy ISO 216, khung nhìn tỉ lệ, khung bản vẽ & khung tên
 js/tolerance.js       Dung sai: bảng ISO 286 (IT1–IT18, sai lệch cơ bản), dung sai kích thước, khung GD&T
 js/doc.js             Bản vẽ: layer, đối tượng, hoàn tác/làm lại (200 bước), bộ layer mẫu theo ngành
@@ -88,10 +89,13 @@ Mẫu: `SOLID` (tô đặc), `ANSI31` kim loại chung, `ANSI32` thép, `ANSI33`
 ### Khối (BLOCK)
 `BLOCK (B)` tạo khối từ đối tượng đã chọn (thay bằng tham chiếu) · `INSERT (I)` chèn với điểm, tỉ lệ, góc (gõ `?` để liệt kê) · `BLOCKLIB` thư viện có hình xem trước · `PURGE` xoá khối không dùng · `EXPLODE` bung một cấp.
 Khối lồng nhau, đối tượng layer `0` lấy layer của tham chiếu, màu/kiểu đường **ByBlock**, bắt điểm và TRIM/EXTEND theo hình học bên trong khối.
-**Thư viện ký hiệu có sẵn**:
-- Điện: ổ cắm, ổ cắm đôi, công tắc, đèn, đèn huỳnh quang, nối đất, aptomat (CB), cầu chì, tủ điện
-- Cơ khí: đai ốc lục giác M10/M12, dấu tâm lỗ, ký hiệu độ nhám, ký hiệu chuẩn (datum)
-- Xây dựng: cửa đi 900, cửa sổ 1200, cột 400×400 (có mặt cắt), đầu trục định vị, cốt cao độ
+**Thư viện ký hiệu có sẵn** (~210 ký hiệu; hộp `BLOCKLIB` có ô tìm kiếm theo tên/mô tả, ví dụ `M12`, `6205`, `cửa 900`, và lọc theo nhóm):
+- **Điện — nguyên lý (IEC 60617)**, cỡ ~10 mm, chân nối tại (0,0) và (10,0): điện trở, biến trở, tụ (thường/phân cực), cuộn cảm (có lõi), điốt, Zener, LED, điốt quang, tranzito NPN/PNP, pin, ắc quy, nguồn áp/dòng/xoay chiều, máy biến áp, động cơ (một pha/ba pha), máy phát, ampe/vôn/oát kế, công tơ, đèn báo, tiếp điểm NO/NC/chuyển mạch, nút nhấn NO/NC, tiếp điểm công tắc tơ, cầu dao cách ly, cuộn dây rơle, phần tử nhiệt, cầu chì, aptomat, đầu nối, điểm nối, nối vỏ, nối đất PE, chuông, còi, loa, micrô, ăng-ten.
+- **Điện — mặt bằng (IEC 60617)**: ổ cắm (đơn, đôi, ba, có tiếp địa, TV, mạng), công tắc (1 cực, 2 cực, hai chiều, dimmer), nút chuông, đèn, đèn tường, đèn huỳnh quang đơn/đôi, quạt trần, dây đi lên/xuống, hộp nối, nối đất, aptomat, cầu chì, tủ điện.
+- **Cơ khí — bulông, đai ốc, vòng đệm (ISO)**, M3 → M36, kích thước thật: bulông lục giác **ISO 4014** (ren lửng b = 2d+6), đai ốc **ISO 4032**, vòng đệm phẳng **ISO 7089**, vít đầu trụ lục giác chìm **ISO 4762**. Đây là **khối động**: trạng thái hiển thị *Nhìn đứng / Nhìn từ đầu / Nhìn từ đuôi* (đai ốc, vòng đệm: *Nhìn bằng / Nhìn đứng*), bulông và vít có **tham số kéo giãn chiều dài** (chiều dài ren giữ nguyên) — đổi trong bảng Thuộc tính. Ren vẽ theo quy ước ISO 6410 (chân ren nét mảnh, ren trong/ngoài nhìn đầu mút 3/4 vòng).
+- **Cơ khí — ổ lăn (ISO 15)**: ổ bi đỡ một dãy dãy 60, 62, 63 (d 10 → 60 mm, D, B theo tiêu chuẩn), trạng thái *Mặt cắt* (vành trong/ngoài gạch mặt cắt ngược chiều, bi trong rãnh) và *Nhìn bằng*. Ngoài ra: dấu tâm lỗ, ký hiệu độ nhám, ký hiệu chuẩn (datum).
+- **Kiến trúc — cửa** (mm): cửa đi một cánh 600–1100 (tham số **lật** đổi phía bản lề), hai cánh 1200–2000, cửa trượt 1600/2000/2400, cửa sổ tường 110/220 (**kéo giãn bề rộng**).
+- **Kiến trúc — cột**: cột BTCT vuông/chữ nhật 200×200 → 400×600, cột tròn Ø250–Ø800 (có mặt cắt), cột thép H150 → H400. Xây dựng: đầu trục định vị, cốt cao độ.
 
 ### Ghi kích thước
 `DIMLINEAR (DLI)` ngang/đứng/xoay, tự nhận hướng · `DIMALIGNED (DAL)` · `DIMRADIUS (DRA)` · `DIMDIAMETER (DDI)` · `DIMANGULAR (DAN)` cạnh đoạn thẳng, đa tuyến, hình chữ nhật, đa giác, trong block; cung; đường tròn; Enter = 3 điểm · `DIMSTYLE (D)`: cao chữ, mũi tên (đặc cho cơ khí / gạch chéo cho kiến trúc / chấm), số thập phân, DIMSCALE, hậu tố, ghi đè chữ `<>`
@@ -195,7 +199,7 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 | Layout | DXF R12 chỉ lưu 1 layout (R2018 lưu tất cả); khung nhìn chữ nhật; thao tác của lệnh đang chạy không bị giới hạn trong khung | Khung nhìn đa giác/xoay, đóng băng layer theo khung nhìn, in hàng loạt nhiều layout ra PDF |
 | Elip, spline | Thực thể gốc; R12 ghi đa tuyến xấp xỉ; OFFSET cho ra spline xấp xỉ (sai số rất nhỏ); FILLET/CHAMFER/JOIN chưa áp dụng cho elip/spline | FILLET với elip/spline, chỉnh tiếp tuyến đầu/cuối khi dựng spline (SPLINEDIT) |
 | Lưu DXF | R2018 và R12; chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP), lưu DWG qua ODA File Converter |
-| Thư viện ký hiệu | — | Ký hiệu điện IEC 60617, bulông/ốc/ổ lăn ISO, cửa/cột kiến trúc |
+| Thư viện ký hiệu | ~210 ký hiệu IEC 60617 / ISO / kiến trúc; ổ lăn mới có ổ bi đỡ; ký hiệu vẽ theo cách đơn giản hoá | Ổ đũa, ổ côn (ISO 355), then, vòng chặn, chốt; ký hiệu thuỷ lực/khí nén (ISO 1219); nhập thư viện từ file DXF |
 | Cơ khí chính xác | Có dung sai kích thước, ISO 286 ≤ 500 mm, GD&T, ký hiệu nhám (khối) | ISO 286 đến 3150 mm và các miền a, b, v–zc; chuỗi kích thước (tolerance stack-up) |
 | Hiệu năng | Phù hợp bản vẽ vài chục nghìn đối tượng | Chỉ mục không gian (R-tree), vẽ WebGL cho bản vẽ rất lớn |
 

@@ -211,6 +211,7 @@
     const k = String(name).toUpperCase(); const lib = LIBRARY[k]; if (!lib) return null;
     for (const e of lib.ents) if (e.layer !== '0') doc.ensureLayer(e.layer);
     doc.blocks[k] = { name: k, base: { x: 0, y: 0 }, ents: lib.ents.map(E.clone) }; doc.blockVer = (doc.blockVer || 0) + 1;
+    if (lib.dyn) doc.blocks[k].dyn = JSON.parse(JSON.stringify(lib.dyn)); // khối động (trạng thái hiển thị, lật, kéo giãn)
     return doc.blocks[k];
   }
 
