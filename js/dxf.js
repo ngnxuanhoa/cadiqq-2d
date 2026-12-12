@@ -164,6 +164,12 @@
   const gv = (rec, code, def) => { for (const [c, v] of rec.g) if (c === code) return v; return def; };
   const gn = (rec, code, def = 0) => { const v = gv(rec, code); return v === undefined ? def : parseFloat(v); };
   const gAll = (rec, code) => rec.g.filter((x) => x[0] === code).map((x) => x[1]);
+  /** Elip/spline CADIQQ ghi kèm XDATA (R12: đa tuyến xấp xỉ; R2018: giữ điểm đi qua, spline kín tuần hoàn) */
+  const curveX = (rec) => {
+    const xs = xdata(rec, 'CADIQQ'); if (!xs || !/"t":"curve"/.test(xs)) return null;
+    try { const j = JSON.parse(xs); if (j.t === 'curve' && j.e && (j.e.type === 'ellipse' || j.e.type === 'spline')) return j.e; } catch (err) { /* bỏ qua */ }
+    return null;
+  };
   const pt = (rec, cx) => ({ x: gn(rec, cx), y: gn(rec, cx + 10) });
 
   function common(rec) {
@@ -201,6 +207,7 @@
         return [Object.assign(o, { type: 'pline', pts: P, closed: !!(parseInt(gv(rec, 70, '0'), 10) & 1) })];
       }
       case 'POLYLINE': {
+        { const xs = curveX(rec); if (xs) return [Object.assign(o, xs)]; }
         const f = parseInt(gv(rec, 70, '0'), 10);
         if (f & (16 | 64)) { ctx.unsupported['POLYLINE 3D-MESH'] = (ctx.unsupported['POLYLINE 3D-MESH'] || 0) + 1; return []; }
         const pts = rec.vertices.filter((v) => !(parseInt(gv(v, 70, '0'), 10) & 16)).map((v) => ({ x: gn(v, 10), y: gn(v, 20), b: gn(v, 42) }));
@@ -226,21 +233,31 @@
         let rot = gn(rec, 50) * D2R; if (gv(rec, 11) !== undefined) rot = Math.atan2(gn(rec, 21), gn(rec, 11));
         return [Object.assign(o, { type: 'text', p: pt(rec, 10), h: gn(rec, 40, 2.5), rot, text: mtextPlain(s), ha: (att - 1) % 3, va: 3 - Math.floor((att - 1) / 3) === 1 ? 1 : 3 - Math.floor((att - 1) / 3) })];
       }
-      case 'ELLIPSE': {
-        const c = pt(rec, 10), mj = pt(rec, 11), ratio = gn(rec, 40, 1);
-        let s = gn(rec, 41, 0), e = gn(rec, 42, Math.PI * 2); if (e <= s) e += Math.PI * 2;
-        const a = G.len(mj), rot = Math.atan2(mj.y, mj.x), b = a * ratio; const n = Math.max(24, Math.ceil((e - s) / (Math.PI * 2) * 96));
-        const pts = []; for (let k = 0; k <= n; k++) { const t = s + (e - s) * k / n; let q = G.rot({ x: c.x + a * Math.cos(t), y: c.y + b * Math.sin(t) }, c, rot); if (flip) q = { x: -q.x, y: q.y }; pts.push({ x: q.x, y: q.y, b: 0 }); }
-        const closed = Math.abs(e - s - Math.PI * 2) < 1e-6; if (closed) pts.pop();
-        return [Object.assign(o, { type: 'pline', pts, closed })];
+      case 'ELLIPSE': { // tâm, trục lớn theo WCS; pháp tuyến âm → tham số chạy ngược chiều
+        const c = pt(rec, 10), mj = pt(rec, 11); let ratio = gn(rec, 40, 1); if (!(ratio > 0)) return [];
+        let t1 = gn(rec, 41, 0), t2 = gn(rec, 42, Math.PI * 2); const full = Math.abs(t2 - t1) >= Math.PI * 2 - 1e-9 || Math.abs(t2 - t1) < 1e-12;
+        if (G.len(mj) < 1e-12) return [];
+        const e = Object.assign(o, { type: 'ellipse', c, maj: mj, ratio: Math.min(1, ratio), t1: full ? 0 : G.normAng(t1), t2: full ? Math.PI * 2 : G.normAng(t2) });
+        if (flip) { if (!full) { const a1 = G.normAng(-e.t2), a2 = G.normAng(-e.t1); e.t1 = a1; e.t2 = a2; } }
+        if (ratio > 1) CAD.E.transform(e, [1, 0, 0, 1, 0, 0]); // chuẩn hoá trục
+        return [e];
       }
       case 'SPLINE': {
-        const fit = []; const ctrl = [];
+        const xs = curveX(rec); if (xs) return [Object.assign(o, xs)];
+        const fit = [], ctrl = [];
         const xs10 = gAll(rec, 10), ys10 = gAll(rec, 20), xs11 = gAll(rec, 11), ys11 = gAll(rec, 21);
         xs10.forEach((x, k) => ctrl.push({ x: +x, y: +ys10[k] })); xs11.forEach((x, k) => fit.push({ x: +x, y: +ys11[k] }));
-        const knots = gAll(rec, 40).map(Number); const deg = parseInt(gv(rec, 71, '3'), 10);
-        let pts = fit.length >= 2 ? fit : bspline(ctrl, knots, deg);
-        return [Object.assign(o, { type: 'pline', pts: pts.map((p) => ({ x: p.x, y: p.y, b: 0 })), closed: !!(parseInt(gv(rec, 70, '0'), 10) & 1) && fit.length < 2 ? false : false })];
+        const knots = gAll(rec, 40).map(Number), w = gAll(rec, 41).map(Number); const deg = Math.max(1, parseInt(gv(rec, 71, '3'), 10) || 3);
+        const fl = parseInt(gv(rec, 70, '0'), 10) || 0; const CV = CAD.Curves;
+        let sp = null;
+        if (ctrl.length >= deg + 1 && knots.length === ctrl.length + deg + 1) sp = { deg, knots, ctrl };
+        else if (ctrl.length >= 2 && (fl & 2) && knots.length === ctrl.length + 2 * deg + 1) sp = { deg, knots, ctrl: [...ctrl, ...ctrl.slice(0, deg)] }; // tuần hoàn: đỉnh không lặp lại
+        if (sp && (fl & 4) && w.length >= ctrl.length && w.some((x) => Math.abs(x - 1) > 1e-12)) sp.w = sp.ctrl.map((_, k) => w[k % ctrl.length]);
+        if (!sp && fit.length >= 2) sp = CV.fitSpline(fit, !!(fl & 1));
+        if (!sp && ctrl.length >= 2) sp = CV.cvSpline(ctrl, deg, !!(fl & 1));
+        if (!sp) return [];
+        if (fit.length >= 2 && !sp.fit) sp.fit = fit;
+        return [Object.assign(o, { type: 'spline' }, sp)];
       }
       case 'DIMENSION': return convertDim(rec, o, ctx);
       case 'LEADER': {
@@ -725,6 +742,15 @@
           for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0')); wp(10, p); if (p.b) w(42, p.b); }
           w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0'));
           break;
+        case 'ellipse': case 'spline': { // R12 không có ELLIPSE/SPLINE: đa tuyến xấp xỉ + XDATA để CADIQQ khôi phục
+          const pl = E.explode(e, doc)[0];
+          w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, pl.closed ? 1 : 0);
+          const keep = ['type', 'c', 'maj', 'ratio', 't1', 't2', 'deg', 'knots', 'ctrl', 'w', 'fit', 'closed', 'periodic']; const g = {}; for (const k of keep) if (e[k] !== undefined) g[k] = e[k];
+          const js = JSON.stringify({ t: 'curve', e: g }); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
+          for (const p of pl.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0')); wp(10, p); }
+          w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0'));
+          break;
+        }
         case 'point': w(0, 'POINT'); props(e, lay); wp(10, e.p); break;
         case 'solid': { w(0, 'SOLID'); props(e, lay); const p = e.pts; wp(10, p[0]); wp(11, p[1]); wp(12, p[2]); wp(13, p[3] || p[2]); break; }
         case 'text': {

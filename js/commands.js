@@ -235,15 +235,60 @@
     cad.commit('POLYGON', () => cad.doc.add(build(q)));
   });
 
-  def('ELLIPSE', ['EL'], 'Vẽ elip (đa tuyến xấp xỉ)', function* (cad) {
-    const c = yield P('Chỉ định tâm elip:'); if (!isPt(c)) return;
-    const a = yield P('Điểm cuối trục thứ nhất:', { base: c }); if (!isPt(a)) return;
-    const ra = G.dist(c, a), rot = G.ang(c, a);
-    const build = (rb) => { const pts = []; for (let i = 0; i < 96; i++) { const t = i / 96 * G.TAU; pts.push(G.rot({ x: c.x + ra * Math.cos(t), y: c.y + rb * Math.sin(t) }, c, rot)); } return mk.pline(pts, true); };
+  def('ELLIPSE', ['EL'], 'Vẽ elip / cung elip', function* (cad) {
+    const CV = CAD.Curves;
+    const mkE = (c, a, rb) => { const mj = G.sub(a, c); const ra = G.len(mj); if (ra < 1e-12 || !(rb > 0)) return null; return rb <= ra ? { type: 'ellipse', c: G.copy(c), maj: mj, ratio: rb / ra, t1: 0, t2: G.TAU } : { type: 'ellipse', c: G.copy(c), maj: G.mul(G.norm(G.perp(mj)), rb), ratio: ra / rb, t1: 0, t2: G.TAU }; };
+    let arc = false, c, a;
+    let r = yield P('Điểm cuối trục thứ nhất', { keywords: ['Arc', 'Center'] }); if (r == null) return;
+    if (r === 'Arc') { arc = true; r = yield P('Điểm cuối trục thứ nhất', { keywords: ['Center'] }); if (r == null) return; }
+    if (r === 'Center') {
+      c = yield P('Chỉ định tâm elip:'); if (!isPt(c)) return;
+      a = yield P('Điểm cuối trục thứ nhất:', { base: c }); if (!isPt(a)) return;
+    } else {
+      if (!isPt(r)) return;
+      const a2 = yield P('Điểm cuối kia của trục:', { base: r }); if (!isPt(a2)) return;
+      c = G.mid(r, a2); a = r;
+    }
     const perpD = (q) => Math.abs(G.cross(G.norm(G.sub(a, c)), G.sub(q, c)));
-    const rb = yield D('Bán trục thứ hai:', { base: c, toDist: perpD, preview: (q) => [ghost(build(perpD(q)))] });
-    let v = rb; if (typeof v !== 'number' || v <= 0) return;
-    cad.commit('ELLIPSE', () => cad.doc.add(build(v)));
+    const rb = yield D('Bán trục thứ hai', { base: c, toDist: perpD, preview: (q) => { const e = mkE(c, a, perpD(q)); return e ? [ghost(e)] : []; } });
+    if (typeof rb !== 'number' || rb <= 0) return;
+    const e = mkE(c, a, rb); if (!e) return;
+    if (arc) {
+      const tOf = (q) => CV.eParam(e, q);
+      const q1 = yield P('Điểm/góc bắt đầu của cung', { base: c, preview: (q) => [ghost(Object.assign(E.clone(e), {}), true), ghost({ type: 'line', p1: G.copy(c), p2: CV.ePt(e, tOf(q)) })] }); if (!isPt(q1)) return;
+      const t1 = tOf(q1);
+      const mkA = (q) => Object.assign(E.clone(e), { t1, t2: tOf(q) });
+      const q2 = yield P('Điểm/góc kết thúc của cung', { base: c, preview: (q) => [ghost(mkA(q))] }); if (!isPt(q2)) return;
+      const ea = mkA(q2); if (Math.abs(ea.t2 - ea.t1) < 1e-12) return;
+      cad.commit('ELLIPSE', () => cad.doc.add(ea));
+    } else cad.commit('ELLIPSE', () => cad.doc.add(e));
+  });
+
+  vars.splMethod = 'Fit';
+  def('SPLINE', ['SPL'], 'Vẽ đường cong trơn (spline) qua điểm hoặc theo đỉnh điều khiển', function* (cad) {
+    const CV = CAD.Curves; const pts = [];
+    const build = (list, closed) => {
+      const r = vars.splMethod === 'CV' ? CV.cvSpline(list, 3, closed) : CV.fitSpline(list, closed);
+      return r ? Object.assign({ type: 'spline' }, r) : null;
+    };
+    cad.print(`Cách dựng: ${vars.splMethod === 'CV' ? 'đỉnh điều khiển (CV)' : 'đi qua điểm (Fit)'}.`);
+    for (;;) {
+      const first = !pts.length;
+      const kws = first ? ['Method'] : pts.length >= 3 ? ['Close', 'Undo'] : ['Undo'];
+      const r = yield P(first ? 'Chỉ định điểm đầu' : 'Điểm tiếp theo (Enter để kết thúc)', {
+        keywords: kws, base: pts[pts.length - 1],
+        preview: (q) => { const out = []; const sp = pts.length ? build([...pts, q], false) : null; if (sp) out.push(ghost(sp)); if (vars.splMethod === 'CV' && pts.length) out.push(ghost(mk.pline([...pts, q], false), true)); return out; },
+      });
+      if (r === 'Method') { const k = yield K('Cách dựng spline', ['Fit', 'CV'], { def: vars.splMethod }); if (k) vars.splMethod = k; cad.print(`Cách dựng: ${vars.splMethod === 'CV' ? 'đỉnh điều khiển (CV)' : 'đi qua điểm (Fit)'}.`); continue; }
+      if (r === 'Undo') { pts.pop(); continue; }
+      if (r === 'Close') { const e = build(pts, true); if (e) cad.commit('SPLINE', () => cad.doc.add(e)); return; }
+      if (r == null) break;
+      if (!isPt(r)) continue;
+      if (pts.length && G.eq(pts[pts.length - 1], r, 1e-12)) continue;
+      pts.push(G.copy(r));
+    }
+    if (pts.length < 2) return;
+    const e = build(pts, false); if (e) cad.commit('SPLINE', () => cad.doc.add(e));
   });
 
   def('POINT', ['PO'], 'Đặt điểm', function* (cad) {
@@ -495,17 +540,17 @@
     }
     return null;
   }
-  E.offset = offsetEntity;
+  E.offset = (e, d, side) => (CAD.Curves.isCurve(e) ? CAD.Curves.offset(e, d, side) : offsetEntity(e, d, side));
   def('OFFSET', ['O'], 'Tạo đối tượng song song', function* (cad) {
     let d = yield D('Khoảng cách offset', { keywords: ['Through'], def: vars.offsetD });
     const through = d === 'Through'; if (!through && (typeof d !== 'number' || d <= 0)) return; if (!through) vars.offsetD = d;
     for (;;) {
-      const r = yield ENT('Chọn đối tượng cần offset (Enter để thoát):', { filter: (e) => ['line', 'circle', 'arc', 'pline'].includes(e.type) }); if (!r) return;
+      const r = yield ENT('Chọn đối tượng cần offset (Enter để thoát):', { filter: (e) => ['line', 'circle', 'arc', 'pline', 'ellipse', 'spline'].includes(e.type) }); if (!r) return;
       const side = yield P(through ? 'Chỉ định điểm đi qua:' : 'Chỉ định phía cần offset:', {
-        preview: (c) => { let dd = d; if (through) dd = E.hitDist(r.e, c); const o = offsetEntity(r.e, dd, c); return o ? [ghost(o)] : []; },
+        preview: (c) => { let dd = d; if (through) dd = E.hitDist(r.e, c); const o = E.offset(r.e, dd, c); return o ? [ghost(o)] : []; },
       });
       if (!isPt(side)) return;
-      const dd = through ? E.hitDist(r.e, side) : d; const o = offsetEntity(r.e, dd, side);
+      const dd = through ? E.hitDist(r.e, side) : d; const o = E.offset(r.e, dd, side);
       if (o) { delete o.id; cad.commit('OFFSET', () => cad.doc.add(o)); } else cad.print('Không thể offset đối tượng này với khoảng cách đó.');
     }
   });
@@ -513,10 +558,10 @@
   /* ---------- TRIM / EXTEND ---------- */
   function cutPoints(cad, target, edges) {
     const pts = [];
-    const tp = E.prims(target, cad.doc);
+    const tp = E.prims(target, cad.doc); const curve = CAD.Curves.isCurve(target);
     for (const e of edges) {
       if (e.id === target.id) continue;
-      for (const Q of E.prims(e, cad.doc)) for (const Pp of tp) pts.push(...E.primInt(Pp, Q));
+      for (const Q of E.prims(e, cad.doc)) for (const Pp of tp) for (const x of E.primInt(Pp, Q)) pts.push(curve && !CAD.Curves.isCurve(e) ? CAD.Curves.refineInt(target, Q, x) : x);
     }
     if (target.type === 'pline') { // tự cắt
       const segs = E.prims(target);
@@ -526,6 +571,7 @@
   }
   function trimEntity(cad, e, pick, edges) {
     const pts = cutPoints(cad, e, edges);
+    if (CAD.Curves.isCurve(e)) return CAD.Curves.trim(e, pts, pick);
     if (e.type === 'line') {
       const d = G.sub(e.p2, e.p1); const L2 = G.dot(d, d);
       const ts = pts.map((p) => G.dot(G.sub(p, e.p1), d) / L2).filter((t) => t > 1e-9 && t < 1 - 1e-9).sort((a, b) => a - b);
@@ -595,7 +641,7 @@
   def('TRIM', ['TR'], 'Cắt xén (chế độ nhanh: mọi đối tượng là cạnh cắt)', function* (cad) {
     cad.print('Chế độ nhanh: tất cả đối tượng là cạnh cắt. Chọn phần cần xoá.');
     for (;;) {
-      const r = yield ENT('Chọn đối tượng cần cắt (Enter để thoát)', { keywords: ['Undo'], filter: (e) => ['line', 'circle', 'arc', 'pline'].includes(e.type) });
+      const r = yield ENT('Chọn đối tượng cần cắt (Enter để thoát)', { keywords: ['Undo'], filter: (e) => ['line', 'circle', 'arc', 'pline', 'ellipse', 'spline'].includes(e.type) });
       if (!r) return; if (r === 'Undo') { cad.undo(); continue; }
       const edges = cad.doc.entities.filter((x) => cad.doc.isVisible(x));
       const res = trimEntity(cad, r.e, r.pt, edges);
@@ -614,7 +660,8 @@
       if (e.type === 'line') {
         const atEnd2 = G.dist(r.pt, e.p2) < G.dist(r.pt, e.p1);
         const d = G.sub(e.p2, e.p1); const L2 = G.dot(d, d); let best = null;
-        for (const x of edges) for (const Q of E.prims(x, cad.doc)) for (const p of E.primIntExt({ k: 'L', a: e.p1, b: e.p2 }, Q)) {
+        for (const x of edges) for (const Q of E.prims(x, cad.doc)) for (const p0 of E.primIntExt({ k: 'L', a: e.p1, b: e.p2 }, Q)) {
+          const p = CAD.Curves.isCurve(x) ? CAD.Curves.refineInt(x, { k: 'L', a: e.p1, b: e.p2 }, p0) : p0;
           const t = G.dot(G.sub(p, e.p1), d) / L2;
           if (atEnd2 && t > 1 + 1e-9 && (best == null || t < best)) best = t;
           if (!atEnd2 && t < -1e-9 && (best == null || t > best)) best = t;
@@ -623,7 +670,8 @@
       } else {
         const s = G.polar(e.c, e.a1, e.r), en = G.polar(e.c, e.a2, e.r); const atEnd2 = G.dist(r.pt, en) < G.dist(r.pt, s);
         let best = null; const sw = G.sweep(e.a1, e.a2);
-        for (const x of edges) for (const Q of E.prims(x, cad.doc)) for (const p of E.primIntExt({ k: 'C', c: e.c, r: e.r }, Q)) {
+        for (const x of edges) for (const Q of E.prims(x, cad.doc)) for (const p0 of E.primIntExt({ k: 'C', c: e.c, r: e.r }, Q)) {
+          const p = CAD.Curves.isCurve(x) ? CAD.Curves.refineInt(x, { k: 'C', c: e.c, r: e.r }, p0) : p0;
           const a = G.ang(e.c, p);
           if (atEnd2) { const t = G.normAng(a - e.a2); if (t > 1e-9 && t < G.TAU - sw && (best == null || t < best.t)) best = { t, a }; }
           else { const t = G.normAng(e.a1 - a); if (t > 1e-9 && t < G.TAU - sw && (best == null || t < best.t)) best = { t, a }; }
@@ -829,8 +877,35 @@
   });
 
   def('BREAK', ['BR'], 'Bẻ gãy đối tượng giữa 2 điểm', function* (cad) {
-    const r = yield ENT('Chọn đối tượng (điểm chọn là điểm gãy thứ nhất):', { filter: (e) => ['line', 'arc', 'circle'].includes(e.type) }); if (!r) return;
+    const r = yield ENT('Chọn đối tượng (điểm chọn là điểm gãy thứ nhất):', { filter: (e) => ['line', 'arc', 'circle', 'ellipse', 'spline'].includes(e.type) }); if (!r) return;
     const p2 = yield P('Điểm gãy thứ hai (@ = cùng điểm)', { base: r.pt }); if (!isPt(p2)) return;
+    if (CAD.Curves.isCurve(r.e)) {
+      const CV = CAD.Curves; const e = r.e; let out = null;
+      const a = r.pt;
+      if (e.type === 'ellipse') {
+        const ta = CV.eClosest(e, a).t, tb = CV.eClosest(e, p2).t;
+        if (CV.eFull(e)) { if (Math.abs(ta - tb) < 1e-12) { cad.print('Elip kín cần 2 điểm khác nhau.'); return; } out = [Object.assign(E.clone(e), { t1: tb, t2: ta })]; }
+        else {
+          const ra = G.normAng(ta - e.t1), rb = G.normAng(tb - e.t1); const [lo, hi] = ra <= rb ? [ra, rb] : [rb, ra]; out = [];
+          if (lo > 1e-9) out.push(Object.assign(E.clone(e), { t2: G.normAng(e.t1 + lo) }));
+          if (hi < CV.eSweep(e) - 1e-9) out.push(Object.assign(E.clone(e), { t1: G.normAng(e.t1 + hi) }));
+        }
+      } else {
+        const ua = CV.sParam(e, a), ub = CV.sParam(e, p2); const [u0, u1] = CV.sDom(e);
+        if (CV.sClosedGeom(e)) {
+          if (Math.abs(ua - ub) < 1e-12) { cad.print('Spline kín cần 2 điểm khác nhau.'); return; }
+          const mid = ua < ub ? (ua + ub) / 2 : (ua + (ub + u1 - u0)) / 2; const um = mid > u1 ? mid - (u1 - u0) : mid;
+          out = CV.trim(e, [CV.sPt(e, ua), CV.sPt(e, ub)], CV.sPt(e, um));
+        } else {
+          const [lo, hi] = ua <= ub ? [ua, ub] : [ub, ua]; out = [];
+          if (lo > u0 + 1e-12) out.push(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }, CV.subSpline(e, u0, lo)));
+          if (hi < u1 - 1e-12) out.push(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }, CV.subSpline(e, hi, u1)));
+        }
+      }
+      if (!out) { cad.print('Không bẻ được đối tượng này.', 'err'); return; }
+      cad.commit('BREAK', () => { cad.doc.remove([e.id]); out.forEach((x) => { delete x.id; cad.doc.add(x, true); }); cad.doc.emit('change'); });
+      return;
+    }
     const e = r.e; const proj = (p) => E.primClosest(E.prims(e)[0], p);
     const a = proj(r.pt), b = proj(p2);
     const fake = [{ id: -1, type: 'point', p: a }];
@@ -867,6 +942,7 @@
       if (E.inRect(e, R, cad.doc)) return E.transform(e, m);
       if (e.type === 'line') { if (inR(e.p1)) e.p1 = G.add(e.p1, d); if (inR(e.p2)) e.p2 = G.add(e.p2, d); }
       else if (e.type === 'pline') e.pts.forEach((p) => { if (inR(p)) { p.x += d.x; p.y += d.y; } });
+      else if (CAD.Curves.isCurve(e)) E.stretchCurve(e, inR, d);
       else if (e.type === 'dim' && e.p1) { ['p1', 'p2', 'p3'].forEach((k) => { if (inR(e[k])) e[k] = G.add(e[k], d); }); }
       else if (e.type === 'arc') {
         const s = G.polar(e.c, e.a1, e.r), en = G.polar(e.c, e.a2, e.r), md = G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r);
@@ -1522,8 +1598,8 @@
   def('AREA', ['AA'], 'Đo diện tích & chu vi', function* (cad) {
     const first = yield P('Điểm góc thứ nhất', { keywords: ['Object'] }); if (first == null) return;
     if (first === 'Object') {
-      const r = yield ENT('Chọn đối tượng kín:', { filter: (e) => e.type === 'circle' || (e.type === 'pline') }); if (!r) return;
-      const ar = E.area(r.e); cad.print(`Diện tích = ${ar == null ? '(đa tuyến hở)' : G.fmt(ar, cad.prec)}, Chu vi/Chiều dài = ${G.fmt(E.length(r.e), cad.prec)}`); return;
+      const r = yield ENT('Chọn đối tượng kín:', { filter: (e) => ['circle', 'pline', 'ellipse', 'spline', 'hatch'].includes(e.type) }); if (!r) return;
+      const ar = E.area(r.e); cad.print(`Diện tích = ${ar == null ? '(đối tượng hở)' : G.fmt(ar, cad.prec)}, Chu vi/Chiều dài = ${G.fmt(E.length(r.e), cad.prec)}`); return;
     }
     const pts = [first];
     for (;;) {
@@ -1543,6 +1619,8 @@
       if (e.type === 'circle') s += `\n   Tâm ${pp(e.c)}  R = ${f(e.r)}  Chu vi = ${f(G.TAU * e.r)}  Diện tích = ${f(Math.PI * e.r * e.r)}`;
       if (e.type === 'arc') s += `\n   Tâm ${pp(e.c)}  R = ${f(e.r)}  Góc đầu = ${G.fmt(G.deg(e.a1), 4)}°  Góc cuối = ${G.fmt(G.deg(e.a2), 4)}°  Dài = ${f(E.length(e))}`;
       if (e.type === 'pline') s += `\n   ${e.pts.length} đỉnh, ${e.closed ? 'kín' : 'hở'}  Dài = ${f(E.length(e))}${e.closed ? '  Diện tích = ' + f(E.area(e)) : ''}`;
+      if (e.type === 'ellipse') { const A = CAD.Curves.eAxes(e); s += `\n   Tâm ${pp(e.c)}  Bán trục lớn = ${f(A.a)}  Bán trục nhỏ = ${f(A.b)}  Góc trục = ${G.fmt(G.deg(G.normAng(Math.atan2(e.maj.y, e.maj.x))), 4)}°  Dài = ${f(E.length(e))}${CAD.Curves.eFull(e) ? '  Diện tích = ' + f(E.area(e)) : `  Tham số ${G.fmt(G.deg(e.t1), 4)}° → ${G.fmt(G.deg(e.t2), 4)}°`}`; }
+      if (e.type === 'spline') s += `\n   Bậc ${e.deg}, ${e.ctrl.length} đỉnh điều khiển${e.fit ? `, ${e.fit.length} điểm đi qua` : ''}, ${CAD.Curves.sClosedGeom(e) ? 'kín' : 'hở'}  Dài = ${f(E.length(e))}${CAD.Curves.sClosedGeom(e) ? '  Diện tích = ' + f(E.area(e)) : ''}`;
       if (e.type === 'text') s += `\n   "${e.text}"  Cao = ${f(e.h)}  Vị trí ${pp(e.p)}`;
       if (e.type === 'dim') s += `\n   Giá trị = ${E.dimText(e, cad.doc.dimStyle)}`;
       cad.print(s);

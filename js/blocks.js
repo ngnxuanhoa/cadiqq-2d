@@ -37,6 +37,7 @@
     if (E.inRect(e, R, doc)) return E.transform(e, M.translate(d.x, d.y));
     if (e.type === 'line') { if (inR(e.p1)) e.p1 = G.add(e.p1, d); if (inR(e.p2)) e.p2 = G.add(e.p2, d); }
     else if (e.type === 'pline') e.pts.forEach((p) => { if (inR(p)) { p.x += d.x; p.y += d.y; } });
+    else if (E.stretchCurve && E.stretchCurve(e, inR, d)) { /* elip / spline */ }
     else if (e.type === 'solid') e.pts = e.pts.map((p) => (inR(p) ? G.add(p, d) : p));
     else if (e.type === 'hatch') e.loops.forEach((l) => l.forEach((p) => { if (inR(p)) { p.x += d.x; p.y += d.y; } }));
     else if (e.type === 'dim' && e.p1) { ['p1', 'p2', 'p3'].forEach((k) => { if (inR(e[k])) e[k] = G.add(e[k], d); }); }

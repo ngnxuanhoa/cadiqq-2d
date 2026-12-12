@@ -18,7 +18,7 @@
     const w = view.toWorld(sp.x, sp.y); const tol = aperture / view.scale;
     let cand = []; const ins = [];
     const out = (b) => w.x < b.minx - tol || w.x > b.maxx + tol || w.y < b.miny - tol || w.y > b.maxy + tol;
-    const test = (x) => { const h = E.hitDist(x, w, doc); if (h <= tol * 1.5 || x.type === 'circle' || x.type === 'arc') cand.push({ x, h }); };
+    const test = (x) => { const h = E.hitDist(x, w, doc); if (h <= tol * 1.5 || x.type === 'circle' || x.type === 'arc' || x.type === 'ellipse') cand.push({ x, h }); };
     for (const e of doc.entities) {
       if (!doc.isVisible(e)) continue;
       if (out(view.bb(e))) continue;
@@ -45,10 +45,18 @@
       for (const k of ['end', 'mid', 'cen', 'qua', 'node', 'ins']) if (modes.has(k)) for (const p of s[k]) consider(p, k);
     }
     const primsNear = [];
-    for (const e of near) for (const P of E.prims(e, doc)) primsNear.push(P);
+    const r2 = tol * 2; // elip/spline có hàng trăm dây cung: chỉ lấy dây cung gần con trỏ
+    for (const e of near) for (const P of E.prims(e, doc)) {
+      if (P.k === 'L' && (e.type === 'ellipse' || e.type === 'spline') && (Math.max(P.a.x, P.b.x) < w.x - r2 || Math.min(P.a.x, P.b.x) > w.x + r2 || Math.max(P.a.y, P.b.y) < w.y - r2 || Math.min(P.a.y, P.b.y) > w.y + r2)) continue;
+      primsNear.push((e.type === 'ellipse' || e.type === 'spline') ? Object.assign({}, P, { cv: e }) : P);
+    }
     if (modes.has('int') && primsNear.length < 300) {
       for (let i = 0; i < primsNear.length; i++) for (let j = i + 1; j < primsNear.length; j++)
-        for (const p of E.primInt(primsNear[i], primsNear[j])) consider(p, 'int');
+        if (primsNear[i].cv && primsNear[i].cv === primsNear[j].cv) continue; // dây cung của cùng một elip/spline
+        else for (const p of E.primInt(primsNear[i], primsNear[j])) {
+          const A = primsNear[i], B = primsNear[j]; // giao với elip/spline: tinh chỉnh lên đường cong thật
+          consider(A.cv && !B.cv ? CAD.Curves.refineInt(A.cv, B, p) : B.cv && !A.cv ? CAD.Curves.refineInt(B.cv, A, p) : p, 'int');
+        }
     }
     if (base && modes.has('per')) {
       for (const P of primsNear) {
@@ -66,7 +74,7 @@
         for (const t of [a + da, a - da]) { if (P.k === 'A' && !G.angOnArc(G.normAng(t), P.a1, P.a2)) continue; consider(G.polar(P.c, t, P.r), 'tan'); }
       }
     }
-    if (!best && modes.has('nea')) for (const P of primsNear) consider(E.primClosest(P, w), 'nea');
+    if (!best && modes.has('nea')) for (const P of primsNear) consider(P.cv ? CAD.Curves.project(P.cv, E.primClosest(P, w)) : E.primClosest(P, w), 'nea');
     return best;
   }
 

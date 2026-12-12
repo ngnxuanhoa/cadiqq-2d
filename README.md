@@ -11,7 +11,7 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 | Cài thư viện (một lần) | `npm install` |
 | Chạy bản desktop | `npm start` |
 | Chạy trong trình duyệt (không cần Electron) | `node tools/serve.js` rồi mở http://localhost:5180 |
-| Kiểm thử lõi (472 phép thử) | `npm test` |
+| Kiểm thử lõi (507 phép thử) | `npm test` |
 | Kiểm thử mở/lưu DWG (bộ chuyển đổi giả lập) | `npm run smoke:dwg` |
 | Kiểm tra bản desktop khởi động | `npm run smoke` |
 | Đóng gói Windows (.exe cài đặt + bản portable) | `npm run dist:win` |
@@ -36,6 +36,7 @@ index.html            Khung giao diện (ribbon, vùng vẽ, bảng thuộc tín
 css/style.css         Giao diện tối kiểu phần mềm CAD
 js/geom.js            Hình học 2D: vector, giao điểm đường/tròn, cung 3 điểm, bulge, diện tích
 js/entities.js        Đối tượng: line, circle, arc, pline (có cung), text, point, solid, dim
+js/curves.js          Elip & spline gốc (NURBS hữu tỉ): toán đường cong, dựng spline qua điểm, cắt/nối/offset
                       → bao, chọn, bắt điểm, grip, biến đổi affine, phá vỡ, hình học kích thước
                       → bảng màu ACI 256 màu, kiểu đường (acadiso), bề dày nét
 js/hatch.js           Mặt cắt: 14 mẫu (acadiso.pat) + mẫu .pat nạp thêm, tô đặc, gradient, dò đường bao kín quanh điểm, đảo, mặt cắt liên kết
@@ -69,10 +70,10 @@ tests/run.js          Kiểm thử tự động lõi hình học / lệnh / DXF
 ## 3. Chức năng
 
 ### Vẽ
-`LINE (L)` · `PLINE (PL)` đoạn + cung tiếp tuyến · `CIRCLE (C)` tâm-bán kính / đường kính / 2P / 3P · `ARC (A)` 3 điểm / đầu-tâm-cuối / góc / dây cung / đầu-cuối-góc, hướng, bán kính / Enter = cung tiếp nối · `RECTANG (REC)` kèm bo góc, nhập kích thước · `POLYGON (POL)` nội/ngoại tiếp · `ELLIPSE (EL)` · `POINT (PO)` · `TEXT (DT, T, MT)` nhiều dòng, căn lề 13 kiểu
+`LINE (L)` · `PLINE (PL)` đoạn + cung tiếp tuyến · `CIRCLE (C)` tâm-bán kính / đường kính / 2P / 3P · `ARC (A)` 3 điểm / đầu-tâm-cuối / góc / dây cung / đầu-cuối-góc, hướng, bán kính / Enter = cung tiếp nối · `RECTANG (REC)` kèm bo góc, nhập kích thước · `POLYGON (POL)` nội/ngoại tiếp · `ELLIPSE (EL)` elip gốc: hai đầu trục / Center, Arc = cung elip · `SPLINE (SPL)` đường cong trơn: Method Fit (đi qua điểm) / CV (đỉnh điều khiển), Close = spline kín · `POINT (PO)` · `TEXT (DT, T, MT)` nhiều dòng, căn lề 13 kiểu
 
 ### Hiệu chỉnh
-`MOVE (M)` · `COPY (CO)` · `ROTATE (RO)` có Copy/Reference · `SCALE (SC)` có Copy/Reference · `MIRROR (MI)` · `STRETCH (S)` · `OFFSET (O)` khoảng cách / Through, hỗ trợ đa tuyến có cung · `TRIM (TR)` / `EXTEND (EX)` chế độ nhanh · `FILLET (F)` / `CHAMFER (CHA)` cho đoạn thẳng và cạnh đa tuyến (góc hình chữ nhật), tuỳ chọn Polyline (mọi góc) / Multiple · `ARRAY (AR)` chữ nhật / `ARRAYPOLAR` · `JOIN (J)` · `BREAK (BR)` · `EXPLODE (X)` · `ERASE (E)` · `MATCHPROP (MA)` · kéo **grip** trực tiếp
+`MOVE (M)` · `COPY (CO)` · `ROTATE (RO)` có Copy/Reference · `SCALE (SC)` có Copy/Reference · `MIRROR (MI)` · `STRETCH (S)` · `OFFSET (O)` khoảng cách / Through, hỗ trợ đa tuyến có cung, elip/spline (ra spline) · `TRIM (TR)` / `EXTEND (EX)` chế độ nhanh (cắt cả elip/spline, giao điểm tinh chỉnh lên đường cong thật) · `FILLET (F)` / `CHAMFER (CHA)` cho đoạn thẳng và cạnh đa tuyến (góc hình chữ nhật), tuỳ chọn Polyline (mọi góc) / Multiple · `ARRAY (AR)` chữ nhật / `ARRAYPOLAR` · `JOIN (J)` · `BREAK (BR)` · `EXPLODE (X)` · `ERASE (E)` · `MATCHPROP (MA)` · kéo **grip** trực tiếp
 
 ### Mặt cắt (HATCH)
 `HATCH (H, BH)`: **nhấp điểm bên trong vùng kín** — phần mềm tự dò đường bao từ đoạn thẳng, cung, đường tròn, đa tuyến, cả cạnh nằm trong khối; tự nhận **đảo** (lỗ, chi tiết bên trong không bị tô). Tuỳ chọn `Select` (chọn đa tuyến kín/đường tròn), `Pattern`, `Scale` (gõ SC), `Angle`, `Associative` (gõ AS), `Undo`; nhấp nhiều vùng để gộp vào một mặt cắt.
@@ -161,14 +162,14 @@ Quản lý layer đầy đủ: bật/tắt, đóng băng, khoá, in/không in, m
 - **Nhập toạ độ**: `x,y` tuyệt đối · `@dx,dy` tương đối · `@d<góc` cực tương đối · `d<góc` cực tuyệt đối · gõ **một số** = khoảng cách theo hướng con trỏ (kết hợp ORTHO/POLAR).
 
 ### Tệp tin
-- **Mở DXF** R12 → R2018: LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE (có bulge), TEXT, MTEXT (bỏ mã định dạng), POINT, SOLID/TRACE/3DFACE, ELLIPSE, SPLINE (B-spline), LEADER, DIMENSION (tuyến tính, thẳng hàng, bán kính, đường kính, góc), **BLOCK/INSERT giữ nguyên khối** (tỉ lệ, xoay, MINSERT, lồng nhau, đối xứng), **HATCH** (biên đa tuyến, đoạn, cung, elip, spline; mẫu, tỉ lệ, góc), xử lý OCS lật gương (extrusion Z=-1), bảng mã tiếng Việt (ANSI_1258) và `\U+XXXX`. Đối tượng chưa hỗ trợ được liệt kê trên dòng lệnh.
-- **Lưu DXF R2018 (AC1032) — mặc định**: handle + liên kết chủ sở hữu, bảng BLOCK_RECORD, mục OBJECTS (từ điển, đối tượng LAYOUT), **mọi layout** (mỗi layout một khối `*Paper_Space…`, đúng tên, khổ giấy, thứ tự tab), VIEWPORT gốc (tâm/chiều cao nhìn, khoá tỉ lệ), LWPOLYLINE, **HATCH gốc** (biên có cung, mẫu ANSI/ISO, tỉ lệ, góc), MTEXT nhiều dòng, **TOLERANCE** (GD&T), DIMENSION có chữ dung sai theo cú pháp AutoCAD, **bề dày nét** (370) và **màu RGB** (420) của layer và đối tượng, chữ Unicode UTF-8. File được kiểm tra bằng thư viện ezdxf (audit 0 lỗi).
+- **Mở DXF** R12 → R2018: LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE (có bulge), TEXT, MTEXT (bỏ mã định dạng), POINT, SOLID/TRACE/3DFACE, **ELLIPSE, SPLINE thành thực thể gốc** (cung elip, NURBS hữu tỉ, spline tuần hoàn, giữ điểm đi qua), LEADER, DIMENSION (tuyến tính, thẳng hàng, bán kính, đường kính, góc), **BLOCK/INSERT giữ nguyên khối** (tỉ lệ, xoay, MINSERT, lồng nhau, đối xứng), **HATCH** (biên đa tuyến, đoạn, cung, elip, spline; mẫu, tỉ lệ, góc), xử lý OCS lật gương (extrusion Z=-1), bảng mã tiếng Việt (ANSI_1258) và `\U+XXXX`. Đối tượng chưa hỗ trợ được liệt kê trên dòng lệnh.
+- **Lưu DXF R2018 (AC1032) — mặc định**: handle + liên kết chủ sở hữu, bảng BLOCK_RECORD, mục OBJECTS (từ điển, đối tượng LAYOUT), **mọi layout** (mỗi layout một khối `*Paper_Space…`, đúng tên, khổ giấy, thứ tự tab), VIEWPORT gốc (tâm/chiều cao nhìn, khoá tỉ lệ), LWPOLYLINE, **HATCH gốc** (biên có cung, mẫu ANSI/ISO, tỉ lệ, góc), **ELLIPSE/SPLINE gốc** (spline kín ghi dạng kẹp hai đầu; điểm đi qua giữ trong XDATA), MTEXT nhiều dòng, **TOLERANCE** (GD&T), DIMENSION có chữ dung sai theo cú pháp AutoCAD, **bề dày nét** (370) và **màu RGB** (420) của layer và đối tượng, chữ Unicode UTF-8. File được kiểm tra bằng thư viện ezdxf (audit 0 lỗi).
 - **Mở & lưu DWG** (bản cài đặt): CADIQQ gọi ngầm **ODA File Converter** (miễn phí, của Open Design Alliance) để chuyển DWG → DXF khi mở và DXF → DWG (2018 / 2013 / 2010) khi lưu. Mở file `.dwg` bằng Ctrl+O, kéo-thả hoặc nhấp đúp; lệnh Lưu giữ nguyên định dạng DWG.
   - CADIQQ **không đóng gói sẵn** ODA (điều khoản của ODA không cho phép phân phối lại). Lần đầu chạy, hoặc khi mở DWG mà máy chưa có ODA, hộp thoại **Hỗ trợ DWG** (lệnh `DWGSETUP`, menu Công cụ) cho phép: *Tải & cài ODA* (Windows: tải bộ cài từ opendesign.com rồi mở trình cài, người dùng tự đồng ý điều khoản; macOS/Linux: mở trang tải), *Kiểm tra lại*, *Chỉ đường dẫn…* tới `ODAFileConverter`.
   - Vị trí tự tìm: Windows `C:\Program Files\ODA\ODAFileConverter*\`, macOS `/Applications/ODAFileConverter.app`, Linux `/usr/bin`, `/usr/local/bin`, `/opt/ODAFileConverter*`.
   - Bản chạy trong trình duyệt chỉ mở DXF.
 - **Lưu thành** (Ctrl+Shift+S) hỏi định dạng: DXF R2018 (khuyên dùng), DXF R12, hoặc DWG 2018/2013/2010 (bản cài đặt); R12 dành cho phần mềm/máy CNC cũ. Lệnh Lưu (Ctrl+S) giữ định dạng đã chọn; file mở từ DXF R12 được lưu lại R12.
-- **Lưu DXF R12 (AC1009)** — định dạng mọi phần mềm CAD đều đọc được (AutoCAD, BricsCAD, ZWCAD, GstarCAD, LibreCAD, DraftSight, QCAD); kích thước được ghi thành DIMENSION + khối `*Dn`; khối được ghi thành BLOCK + INSERT; layout được ghi thành không gian giấy R12 (đối tượng `67=1`, thực thể VIEWPORT với XDATA `MVIEW` của AutoCAD, `$PLIMMAX` = khổ giấy). Khi mở, CADIQQ đọc không gian giấy R12 và R2000+ (kể cả các khối `*Paper_Space0…`) thành layout và tự nhận khổ giấy. R12 không có thực thể HATCH nên mặt cắt được ghi như AutoCAD R12 (khối vô danh `*X` chứa đường mẫu/miền tô), kèm dữ liệu mở rộng XDATA `CADIQQ` để khi mở lại bằng CADIQQ vẫn là mặt cắt sửa được.
+- **Lưu DXF R12 (AC1009)** — định dạng mọi phần mềm CAD đều đọc được (AutoCAD, BricsCAD, ZWCAD, GstarCAD, LibreCAD, DraftSight, QCAD); kích thước được ghi thành DIMENSION + khối `*Dn`; khối được ghi thành BLOCK + INSERT; layout được ghi thành không gian giấy R12 (đối tượng `67=1`, thực thể VIEWPORT với XDATA `MVIEW` của AutoCAD, `$PLIMMAX` = khổ giấy). Khi mở, CADIQQ đọc không gian giấy R12 và R2000+ (kể cả các khối `*Paper_Space0…`) thành layout và tự nhận khổ giấy. R12 không có thực thể HATCH nên mặt cắt được ghi như AutoCAD R12 (khối vô danh `*X` chứa đường mẫu/miền tô), kèm dữ liệu mở rộng XDATA `CADIQQ` để khi mở lại bằng CADIQQ vẫn là mặt cắt sửa được. Tương tự, elip/spline (R12 chưa có) được ghi thành POLYLINE xấp xỉ kèm XDATA để CADIQQ khôi phục đúng đường cong.
 - **Xuất SVG** (đúng tỉ lệ mm), **PNG** 3000 px, **In / PDF** (A3 ngang trên desktop).
 - Kéo-thả file DXF vào cửa sổ, danh sách file gần đây, **tự lưu** và khôi phục khi mở lại.
 
@@ -192,7 +193,7 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 | Khối | Có BLOCK/INSERT/thư viện; ATTRIB đọc thành chữ rời | Sửa khối tại chỗ (BEDIT/REFEDIT), WBLOCK, thuộc tính khối (ATTDEF), khối động |
 | HATCH | Liên kết với biên, GRADIENT, mẫu .pat; liên kết không lưu được trong DXF R12; AutoCAD mở ra thấy mặt cắt không liên kết (liên kết chỉ có tác dụng trong CADIQQ) | Ghi liên kết gốc của AutoCAD (mã 71/97/330 + reactor), gradient một màu |
 | Layout | DXF R12 chỉ lưu 1 layout (R2018 lưu tất cả); khung nhìn chữ nhật; thao tác của lệnh đang chạy không bị giới hạn trong khung | Khung nhìn đa giác/xoay, đóng băng layer theo khung nhìn, in hàng loạt nhiều layout ra PDF |
-| Elip, spline | Đổi sang đa tuyến xấp xỉ | Thực thể ELLIPSE/SPLINE gốc |
+| Elip, spline | Thực thể gốc; R12 ghi đa tuyến xấp xỉ; OFFSET cho ra spline xấp xỉ (sai số rất nhỏ); FILLET/CHAMFER/JOIN chưa áp dụng cho elip/spline | FILLET với elip/spline, chỉnh tiếp tuyến đầu/cuối khi dựng spline (SPLINEDIT) |
 | Lưu DXF | R2018 và R12; chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP), lưu DWG qua ODA File Converter |
 | Thư viện ký hiệu | — | Ký hiệu điện IEC 60617, bulông/ốc/ổ lăn ISO, cửa/cột kiến trúc |
 | Cơ khí chính xác | Có dung sai kích thước, ISO 286 ≤ 500 mm, GD&T, ký hiệu nhám (khối) | ISO 286 đến 3150 mm và các miền a, b, v–zc; chuỗi kích thước (tolerance stack-up) |

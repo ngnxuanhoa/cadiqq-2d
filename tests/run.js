@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'hatch', 'blocks', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'hatch', 'blocks', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -943,6 +943,93 @@ console.log('— MẶT CẮT LIÊN KẾT, GRADIENT, MẪU .PAT');
     ok(h2 && !h2.assoc && h2.pdef && h2.pdef.length === 2, 'HATCH không XDATA: dựng lại định nghĩa mẫu từ DXF');
     ok(h2 && h2.pdef.every((f, i) => f.length === h.pdef[i].length && f.every((v, j) => Math.abs(v - h.pdef[i][j]) < 1e-6)), 'HATCH không XDATA: định nghĩa mẫu khớp file .pat: ' + JSON.stringify(h2 && h2.pdef));
   }
+}
+
+console.log('— ELIP & SPLINE GỐC');
+{
+  const CV = CAD.Curves; const M = CAD.M;
+  const only = (d, t) => d.entities.filter((e) => e.type === t);
+  // 1. ELLIPSE: hai đầu trục / tâm / cung
+  let d = new CAD.Doc(); run(d, 'EL', [{ x: 0, y: 0 }, { x: 40, y: 0 }, 10]);
+  let el = only(d, 'ellipse')[0]; ok(el && G.eq(el.c, { x: 20, y: 0 }) && Math.abs(G.len(el.maj) - 20) < 1e-12 && Math.abs(el.ratio - 0.5) < 1e-12 && CV.eFull(el), 'ELLIPSE 2 đầu trục: thực thể elip gốc');
+  near(E.area(el), Math.PI * 200, 'ELLIPSE diện tích πab', 1e-9);
+  run(d, 'EL', ['Center', { x: 100, y: 0 }, { x: 100, y: 30 }, 50]); el = only(d, 'ellipse')[1];
+  ok(Math.abs(G.len(el.maj) - 50) < 1e-9 && Math.abs(el.ratio - 0.6) < 1e-12 && Math.abs(Math.abs(el.maj.x) - 50) < 1e-9, 'ELLIPSE Center: trục thứ hai dài hơn → đổi trục lớn');
+  run(d, 'EL', ['Arc', { x: 20, y: 100 }, { x: -20, y: 100 }, 10, { x: 20, y: 100 }, { x: -20, y: 100 }]); el = only(d, 'ellipse')[2];
+  ok(el && !CV.eFull(el) && Math.abs(el.t1) < 1e-9 && Math.abs(el.t2 - Math.PI) < 1e-9, 'ELLIPSE Arc: nửa trên (0 → π)');
+  ok(G.eq(CV.ePt(el, Math.PI / 2), { x: 0, y: 110 }, 1e-9), 'cung elip: đỉnh trên (0,110)');
+  const sp0 = E.snapPts(only(d, 'ellipse')[0], d); ok(sp0.cen.length === 1 && sp0.qua.length === 4 && sp0.qua.some((q) => G.eq(q, { x: 20, y: 10 }, 1e-9)), 'Bắt điểm elip: tâm + 4 góc phần tư');
+  const sa = E.snapPts(el, d); ok(sa.end.length === 2 && sa.qua.length === 3, 'Bắt điểm cung elip: 2 đầu, 3 góc phần tư');
+  // 2. Biến đổi chính xác (xoay, tỉ lệ, đối xứng) & khối co giãn không đều
+  d = new CAD.Doc(); const e0 = d.add({ type: 'ellipse', c: { x: 10, y: 5 }, maj: { x: 30, y: 10 }, ratio: 0.4, t1: 0.5, t2: 4 });
+  const ref = [0.5, 2, 4].map((t) => CV.ePt(e0, t));
+  run(d, 'RO', [{ x: 0, y: 0 }, 30], [e0.id]); run(d, 'SC', [{ x: 0, y: 0 }, 1.5], [e0.id]); run(d, 'MI', [{ x: 0, y: 0 }, { x: 1, y: 2 }, 'Yes'], [e0.id]);
+  const m = M.mul(M.mirror({ x: 0, y: 0 }, { x: 1, y: 2 }), M.mul(M.scale({ x: 0, y: 0 }, 1.5), M.rotate({ x: 0, y: 0 }, G.rad(30))));
+  const e1 = only(d, 'ellipse')[0]; ok(ref.every((q) => E.hitDist(e1, M.apply(m, q)) < 1e-9), 'Xoay + tỉ lệ + đối xứng: elip đúng tuyệt đối');
+  ok(G.eq(CV.ePt(e1, e1.t1), M.apply(m, ref[2]), 1e-9) && G.eq(CV.ePt(e1, e1.t2), M.apply(m, ref[0]), 1e-9), 'Đối xứng: hai đầu cung đổi chỗ đúng');
+  { const d2 = new CAD.Doc(); d2.blocks.EL = { name: 'EL', base: { x: 0, y: 0 }, ents: [{ type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 10, y: 0 }, ratio: 1, t1: 0, t2: G.TAU, layer: '0' }] };
+    const ins = d2.add({ type: 'insert', name: 'EL', p: { x: 0, y: 0 }, sx: 3, sy: 1, rot: G.rad(45) }); const x = CAD.Blocks.expand(ins, d2)[0];
+    const q = M.apply(M.mul(M.rotate({ x: 0, y: 0 }, G.rad(45)), [3, 0, 0, 1, 0, 0]), { x: 0, y: 10 });
+    ok(x.type === 'ellipse' && Math.abs(G.len(x.maj) - 30) < 1e-9 && Math.abs(x.ratio - 1 / 3) < 1e-9 && E.hitDist(x, q) < 1e-9, 'Khối co giãn không đều: đường tròn → elip đúng'); }
+  // 3. SPLINE qua điểm / theo đỉnh điều khiển / kín
+  d = new CAD.Doc(); const P = [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }, { x: 30, y: 10 }, { x: 40, y: 0 }];
+  run(d, 'SPL', [...P, null]); let sp = only(d, 'spline')[0];
+  ok(sp && sp.deg === 3 && sp.fit.length === 5 && P.every((q) => E.hitDist(sp, q) < 1e-6), 'SPLINE Fit: đi qua mọi điểm');
+  const [u0, u1] = CV.sDom(sp); ok(G.eq(CV.sPt(sp, u0), P[0], 1e-9) && G.eq(CV.sPt(sp, u1), P[4], 1e-9), 'SPLINE: đúng hai đầu');
+  run(d, 'SPL', ['Method', 'CV', ...P, null]); const cv = only(d, 'spline')[1]; CAD.Commands.vars.splMethod = 'Fit';
+  ok(cv && !cv.fit && cv.ctrl.length === 5 && G.eq(CV.sPt(cv, CV.sDom(cv)[0]), P[0], 1e-12), 'SPLINE CV: đỉnh điều khiển, kẹp đầu');
+  run(d, 'SPL', [{ x: 0, y: 50 }, { x: 20, y: 50 }, { x: 20, y: 70 }, { x: 0, y: 70 }, 'Close']); const cl = only(d, 'spline')[2];
+  ok(cl && cl.periodic && CV.sClosedGeom(cl) && [{ x: 20, y: 50 }, { x: 0, y: 70 }].every((q) => E.hitDist(cl, q) < 1e-6), 'SPLINE Close: spline kín tuần hoàn');
+  ok(E.area(cl) > 400 && E.area(cl) < 700, 'Spline kín có diện tích: ' + E.area(cl).toFixed(2));
+  // grip điểm đi qua → dựng lại vẫn đi qua điểm mới
+  d.checkpoint('G'); E.moveGrip(sp, 2, { x: 20, y: -10 }); ok(E.hitDist(sp, { x: 20, y: -10 }) < 1e-6 && E.hitDist(sp, P[1]) < 1e-6, 'Grip điểm đi qua: spline dựng lại qua điểm mới');
+  // 4. TRIM / BREAK / OFFSET / STRETCH
+  d = new CAD.Doc(); const eT = d.add({ type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 40, y: 0 }, ratio: 0.5, t1: 0, t2: G.TAU }); d.add({ type: 'line', p1: { x: -60, y: 0 }, p2: { x: 60, y: 0 } });
+  run(d, 'TR', [{ id: eT.id, pt: { x: 0, y: 20 } }, null]); let tr = only(d, 'ellipse');
+  ok(tr.length === 1 && !CV.eFull(tr[0]) && G.eq(CV.ePt(tr[0], tr[0].t1), { x: -40, y: 0 }, 1e-6) && G.eq(CV.ePt(tr[0], tr[0].t2), { x: 40, y: 0 }, 1e-6) && E.hitDist(tr[0], { x: 0, y: -20 }) < 1e-9, 'TRIM elip: bỏ nửa trên, còn cung dưới');
+  d = new CAD.Doc(); const sT = d.add(Object.assign({ type: 'spline' }, CV.fitSpline(P))); d.add({ type: 'line', p1: { x: 15, y: -5 }, p2: { x: 15, y: 20 } });
+  run(d, 'TR', [{ id: sT.id, pt: { x: 30, y: 10 } }, null]); tr = only(d, 'spline');
+  const X = CV.sPt(sT, CV.sParam(sT, { x: 15, y: 5 }));
+  ok(tr.length === 1 && G.eq(CV.sPt(tr[0], CV.sDom(tr[0])[0]), P[0], 1e-6) && Math.abs(CV.sPt(tr[0], CV.sDom(tr[0])[1]).x - 15) < 1e-4 && E.hitDist(tr[0], P[1]) < 1e-6, 'TRIM spline: phần trái giữ nguyên hình, dừng tại x=15');
+  d = new CAD.Doc(); const sB = d.add(Object.assign({ type: 'spline' }, CV.fitSpline(P)));
+  run(d, 'BR', [{ id: sB.id, pt: CV.sPt(sB, 0.3) }, CV.sPt(sB, 0.6)]); tr = only(d, 'spline');
+  ok(tr.length === 2 && E.hitDist(tr[0], CV.sPt(sB, 0.1)) < 1e-9 && E.hitDist(tr[1], CV.sPt(sB, 0.8)) < 1e-9 && E.hitDist(tr[0], CV.sPt(sB, 0.45)) > 0.1 && E.hitDist(tr[1], CV.sPt(sB, 0.45)) > 0.1, 'BREAK spline: bỏ đoạn giữa, hai phần còn đúng hình');
+  d = new CAD.Doc(); const eO = d.add({ type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 40, y: 0 }, ratio: 0.5, t1: 0, t2: G.TAU });
+  run(d, 'O', [5, { id: eO.id, pt: { x: 40, y: 0 } }, { x: 60, y: 0 }, null]); const of = only(d, 'spline')[0];
+  let worst = 0; for (let i = 0; i < 200; i++) { const q = CV.sPt(of, CV.sDom(of)[0] + (CV.sDom(of)[1] - CV.sDom(of)[0]) * i / 200); worst = Math.max(worst, Math.abs(E.hitDist(eO, q) - 5)); }
+  ok(of && CV.sClosedGeom(of) && worst < 0.02, 'OFFSET elip 5 → spline kín cách đều (sai lệch lớn nhất ' + worst.toExponential(2) + ')');
+  d = new CAD.Doc(); const sS = d.add(Object.assign({ type: 'spline' }, CV.fitSpline(P)));
+  run(d, 'S', [{ x: 35, y: -5 }, { x: 45, y: 5 }, { x: 0, y: 0 }, { x: 0, y: 10 }]);
+  ok(E.hitDist(sS, { x: 40, y: 10 }) < 1e-6 && E.hitDist(sS, P[1]) < 1e-6, 'STRETCH spline: dời điểm đi qua trong cửa sổ');
+  // 5. Mặt cắt trong elip / spline kín
+  d = new CAD.Doc(); d.add({ type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 40, y: 0 }, ratio: 0.5, t1: 0, t2: G.TAU });
+  run(d, 'H', [{ x: 1, y: 1 }, null]); let hh = d.entities.find((e) => e.type === 'hatch'); ok(hh && Math.abs(E.area(hh) / (Math.PI * 800) - 1) < 1e-4, 'HATCH trong elip: diện tích ≈ πab');
+  const elx = d.entities[0]; run(d, 'SC', [{ x: 0, y: 0 }, 2], [elx.id]); hh = d.entities.find((e) => e.type === 'hatch'); ok(hh.assoc && Math.abs(E.area(hh) / (Math.PI * 3200) - 1) < 1e-4, 'HATCH liên kết theo elip khi SCALE');
+  // 6. DXF R2018 / R12
+  d = new CAD.Doc();
+  const dE = d.add({ type: 'ellipse', c: { x: 5, y: 6 }, maj: { x: 20, y: 20 }, ratio: 0.3, t1: 1, t2: 5, color: 3, lt: 'DASHED' });
+  const dF = d.add(Object.assign({ type: 'spline' }, CV.fitSpline(P)));
+  const dC = d.add(Object.assign({ type: 'spline' }, CV.fitSpline([{ x: 0, y: 50 }, { x: 20, y: 50 }, { x: 20, y: 70 }, { x: 0, y: 70 }], true)));
+  const dR = d.add({ type: 'spline', deg: 2, knots: [0, 0, 0, 1, 1, 1], ctrl: [{ x: 50, y: 0 }, { x: 50, y: 10 }, { x: 60, y: 10 }], w: [1, Math.SQRT1_2, 1] }); // cung 90° chính xác
+  ok(Math.abs(G.dist(CV.sPt(dR, 0.37), { x: 60, y: 0 }) - 10) < 1e-12, 'NURBS hữu tỉ: cung tròn chính xác');
+  const same = (a, b) => [0, 0.13, 0.5, 0.77, 1].every((f) => { const A = CV.sDom(a), B = CV.sDom(b); return G.eq(CV.sPt(a, A[0] + (A[1] - A[0]) * f), CV.sPt(b, B[0] + (B[1] - B[0]) * f), 1e-6) || E.hitDist(b, CV.sPt(a, A[0] + (A[1] - A[0]) * f)) < 1e-6; });
+  for (const ver of ['R2018', 'R12']) {
+    const t = CAD.DXF.save(d, { version: ver }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, t);
+    const E2 = only(d2, 'ellipse')[0], S2 = only(d2, 'spline');
+    ok(E2 && [1, 2.5, 5].every((tt) => E.hitDist(E2, CV.ePt(dE, tt)) < 1e-9) && G.eq(CV.ePt(E2, E2.t1), CV.ePt(dE, 1), 1e-9) && G.eq(CV.ePt(E2, E2.t2), CV.ePt(dE, 5), 1e-9) && E2.color === 3 && E2.lt === 'DASHED', ver + ': giữ cung elip, màu, kiểu đường');
+    ok(S2.length === 3 && same(dF, S2[0]) && S2[0].fit && S2[0].fit.length === 5, ver + ': giữ spline qua điểm (cả điểm đi qua)');
+    ok(S2[1] && S2[1].periodic && same(dC, S2[1]), ver + ': giữ spline kín tuần hoàn');
+    ok(S2[2] && S2[2].w && same(dR, S2[2]), ver + ': giữ NURBS hữu tỉ');
+  }
+  { const t = CAD.DXF.save(d, { version: 'R2018' }); ok(/\n\s*0\r?\nELLIPSE\r?\n/.test(t) && (t.match(/\n\s*0\r?\nSPLINE\r?\n/g) || []).length === 3 && !/\n\s*0\r?\nPOLYLINE\r?\n/.test(t), 'R2018: ghi ELLIPSE/SPLINE gốc'); }
+  // ELLIPSE AutoCAD có pháp tuyến âm (0,0,-1): tham số chạy ngược
+  const pairs = (a) => a.map(([c, v]) => `${c}\n${v}`).join('\n');
+  const dx = pairs([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'ELLIPSE'], [8, '0'], [10, 0], [20, 0], [30, 0], [11, 10], [21, 0], [31, 0], [210, 0], [220, 0], [230, -1], [40, 0.5], [41, 0], [42, Math.PI / 2],
+    [0, 'SPLINE'], [8, '0'], [70, 8], [71, 3], [72, 8], [73, 4], [74, 0], [40, 0], [40, 0], [40, 0], [40, 0], [40, 1], [40, 1], [40, 1], [40, 1], [10, 0], [20, 0], [10, 1], [20, 2], [10, 3], [20, 2], [10, 4], [20, 0],
+    [0, 'ENDSEC'], [0, 'EOF']]);
+  const d4 = new CAD.Doc(); CAD.DXF.load(d4, dx); const ea = only(d4, 'ellipse')[0], sb = only(d4, 'spline')[0];
+  ok(ea && E.hitDist(ea, { x: 10, y: 0 }) < 1e-9 && E.hitDist(ea, { x: 0, y: -5 }) < 1e-9 && E.hitDist(ea, { x: 0, y: 5 }) > 1, 'ELLIPSE pháp tuyến âm: cung từ (10,0) xuống (0,-5)');
+  ok(sb && sb.deg === 3 && G.eq(CV.sPt(sb, 0.5), { x: 2, y: 1.5 }, 1e-12), 'SPLINE AutoCAD (Bézier bậc 3): điểm giữa đúng');
 }
 
 console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);

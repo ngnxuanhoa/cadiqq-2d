@@ -26,6 +26,7 @@
     RECTANG: '<rect x="3" y="6" width="18" height="12"/>',
     POLYGON: '<path d="M12 3l8 6-3 10H7L4 9z"/>',
     ELLIPSE: '<ellipse cx="12" cy="12" rx="9" ry="5.5"/>',
+    SPLINE: '<path d="M3 17c3-10 6-10 9-3s6 7 9-6"/><circle cx="3" cy="17" r="1.2"/><circle cx="12" cy="14" r="1.2"/><circle cx="21" cy="8" r="1.2"/>',
     TEXT: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
     POINT: '<path d="M12 7v10M7 12h10"/><circle cx="12" cy="12" r="1.5"/>',
     MOVE: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
@@ -106,7 +107,7 @@
 
   const RIBBON = {
     home: [
-      { t: 'Vẽ', b: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc'], ['RECTANG', 'Rectang'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['TEXT', 'Text'], ['POINT', 'Point'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient']] },
+      { t: 'Vẽ', b: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc'], ['RECTANG', 'Rectang'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['SPLINE', 'Spline'], ['TEXT', 'Text'], ['POINT', 'Point'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient']] },
       { t: 'Khối', b: [['BLOCK', 'Tạo khối'], ['INSERT', 'Chèn'], ['BLOCKLIB', 'Thư viện'], ['BEDIT', 'Sửa khối']] },
       { t: 'Hiệu chỉnh', small: true, b: [['MOVE', 'Move'], ['COPY', 'Copy'], ['ROTATE', 'Rotate'], ['SCALE', 'Scale'], ['MIRROR', 'Mirror'], ['STRETCH', 'Stretch'], ['OFFSET', 'Offset'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ARRAYPOLAR', 'Polar Arr.'], ['JOIN', 'Join'], ['BREAK', 'Break'], ['EXPLODE', 'Explode'], ['ERASE', 'Erase'], ['MATCHPROP', 'Match']] },
       { t: 'Layer & Thuộc tính', custom: 'props' },
@@ -380,6 +381,31 @@
           num('Góc đầu (°)', () => deg(e.a1), (v) => { e.a1 = G.normAng(G.rad(v)); }); num('Góc cuối (°)', () => deg(e.a2), (v) => { e.a2 = G.normAng(G.rad(v)); });
           num('Góc ở tâm', () => G.deg(G.sweep(e.a1, e.a2)), null, true); num('Dài cung', () => E.length(e), null, true);
           break;
+        case 'ellipse': {
+          const CV = CAD.Curves; const A = () => CV.eAxes(e);
+          num('Tâm X', () => e.c.x, (v) => { e.c.x = v; }); num('Tâm Y', () => e.c.y, (v) => { e.c.y = v; });
+          num('Bán trục lớn', () => A().a, (v) => { if (v > 0) { const b = A().b; e.maj = G.mul(A().u, v); e.ratio = b / v; if (e.ratio > 1) E.transform(e, [1, 0, 0, 1, 0, 0]); } });
+          num('Bán trục nhỏ', () => A().b, (v) => { if (v > 0) { e.ratio = v / A().a; if (e.ratio > 1) E.transform(e, [1, 0, 0, 1, 0, 0]); } });
+          num('Góc trục lớn', () => deg(G.normAng(Math.atan2(e.maj.y, e.maj.x))), (v) => { const a = A().a; e.maj = G.polar({ x: 0, y: 0 }, G.rad(v), a); });
+          if (!CV.eFull(e)) {
+            num('Tham số đầu', () => deg(e.t1), (v) => { e.t1 = G.normAng(G.rad(v)); });
+            num('Tham số cuối', () => deg(e.t2), (v) => { e.t2 = G.normAng(G.rad(v)); });
+          } else num('Diện tích', () => E.area(e), null, true);
+          num('Chiều dài', () => E.length(e), null, true);
+          break;
+        }
+        case 'spline': {
+          const CV = CAD.Curves;
+          num('Bậc', () => e.deg, null, true); num('Số đỉnh điều khiển', () => (e.periodic ? e.ctrl.length - e.deg : e.ctrl.length), null, true);
+          num('Số điểm đi qua', () => (e.fit ? e.fit.length : 0), null, true);
+          row('Kín', h('input', { type: 'text', value: CV.sClosedGeom(e) ? 'Có' : 'Không', readonly: true }));
+          if (e.fit && e.fit.length >= 2) {
+            const bt = h('button', { class: 'btn' }, 'Bỏ điểm đi qua (sửa theo đỉnh điều khiển)'); bt.addEventListener('click', () => app.commit('PROPS', () => { delete e.fit; })); row('', bt);
+          }
+          num('Chiều dài', () => E.length(e), null, true);
+          if (CV.sClosedGeom(e)) num('Diện tích', () => E.area(e), null, true);
+          break;
+        }
         case 'pline': {
           const cl = h('select'); cl.append(h('option', { value: '1' }, 'Có'), h('option', { value: '0' }, 'Không')); cl.value = e.closed ? '1' : '0';
           cl.addEventListener('change', () => app.commit('PROPS', () => { e.closed = cl.value === '1'; })); row('Kín', cl);

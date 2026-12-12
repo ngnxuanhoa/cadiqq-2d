@@ -113,6 +113,25 @@
           for (const p of e.pts) { w(10, p.x); w(20, p.y); if (p.b) w(42, p.b); }
           break;
         case 'point': common('POINT', e, owner, paper, lay); w(100, 'AcDbPoint'); wp(10, e.p); break;
+        case 'ellipse': {
+          const full = CAD.Curves.eFull(e);
+          common('ELLIPSE', e, owner, paper, lay); w(100, 'AcDbEllipse'); wp(10, e.c); wp(11, e.maj); w(210, 0); w(220, 0); w(230, 1); w(40, e.ratio);
+          const t1 = full ? 0 : G.normAng(e.t1); let t2 = full ? Math.PI * 2 : G.normAng(e.t2); if (!full && t2 <= t1) t2 += Math.PI * 2;
+          w(41, t1); w(42, t2); break;
+        }
+        case 'spline': {
+          // spline kín tuần hoàn → dạng kẹp hai đầu tương đương (AutoCAD đọc chắc chắn); điểm đi qua & dạng gốc giữ trong XDATA
+          const CV = CAD.Curves; const [u0, u1] = CV.sDom(e); const S = e.periodic ? CV.subSpline(e, u0, u1) : e;
+          const rat = !!(S.w && S.w.some((x) => Math.abs(x - 1) > 1e-12)); const closed = CV.sClosedGeom(e);
+          common('SPLINE', e, owner, paper, lay); w(100, 'AcDbSpline'); w(210, 0); w(220, 0); w(230, 1);
+          wi(70, 8 | (rat ? 4 : 0) | (closed && !e.periodic ? 1 : 0)); wi(71, S.deg); wi(72, S.knots.length); wi(73, S.ctrl.length); wi(74, 0);
+          w(42, 1e-10); w(43, 1e-10);
+          for (const k of S.knots) w(40, k);
+          if (rat) for (const x of S.w) w(41, x);
+          for (const q of S.ctrl) wp(10, q);
+          if (e.fit || e.periodic) { const g = {}; for (const k of ['type', 'deg', 'knots', 'ctrl', 'w', 'fit', 'closed', 'periodic']) if (e[k] !== undefined) g[k] = e[k]; xd({ t: 'curve', e: g }); }
+          break;
+        }
         case 'solid': { common('SOLID', e, owner, paper, lay); w(100, 'AcDbTrace'); const p = e.pts; wp(10, p[0]); wp(11, p[1]); wp(12, p[2]); wp(13, p[3] || p[2]); break; }
         case 'text': {
           const lines = E.textLines(e); const ha = e.ha || 0, va = e.va || 0;

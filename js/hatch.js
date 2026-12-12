@@ -375,6 +375,10 @@
       const pts = e.pts.map((p) => ({ x: p.x, y: p.y, b: p.b || 0 })); if (!e.closed) pts.pop(); return pts;
     }
     if (e.type === 'solid') return E.solidPts(e).map((p) => ({ x: p.x, y: p.y, b: 0 }));
+    if (CAD.Curves && CAD.Curves.isCurve(e)) { // elip đủ / spline kín
+      const closed = e.type === 'ellipse' ? CAD.Curves.eFull(e) : CAD.Curves.sClosedGeom(e); if (!closed) return null;
+      const pts = CAD.Curves.curvePts(e).map((p) => ({ x: p.x, y: p.y, b: 0 })); pts.pop(); return pts;
+    }
     return null;
   }
 

@@ -252,7 +252,7 @@
         const visible = (x) => { let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
         const proc = (e, b) => {
           const t = e.type;
-          if (fast && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline')) {
+          if (fast && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline')) {
             const sk = ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : '');
             let path = sty.get(sk);
             if (!path) { path = ov ? bucket(this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0)) : bucket(this.strokeStyle(e, d.colorOf(e), d.ltOf(e), d.lwOf(e))); sty.set(sk, path); }
@@ -317,6 +317,11 @@
     /** Hình của đoạn/tròn/cung/đa tuyến theo toạ độ màn hình: X = k·x + tx, Y = ty − k·y */
     devPath(p, e, k, tx, ty) {
       switch (e.type) {
+        case 'ellipse': case 'spline': {
+          const pts = this.cached(e, 'cpts', () => CAD.Curves.curvePts(e));
+          p.moveTo(k * pts[0].x + tx, ty - k * pts[0].y); for (let i = 1; i < pts.length; i++) p.lineTo(k * pts[i].x + tx, ty - k * pts[i].y);
+          break;
+        }
         case 'line': p.moveTo(k * e.p1.x + tx, ty - k * e.p1.y); p.lineTo(k * e.p2.x + tx, ty - k * e.p2.y); break;
         case 'circle': p.moveTo(k * (e.c.x + e.r) + tx, ty - k * e.c.y); p.arc(k * e.c.x + tx, ty - k * e.c.y, e.r * k, 0, Math.PI * 2); break;
         case 'arc': this.devArc(p, e.c, e.r, e.a1, e.a1 + G.sweep(e.a1, e.a2), false, k, tx, ty); break;
@@ -355,6 +360,11 @@
     /** Thêm hình của đoạn/tròn/cung/đa tuyến vào đường vẽ p (ctx hoặc Path2D) */
     pathEntity(p, e) {
       switch (e.type) {
+        case 'ellipse': case 'spline': {
+          const pts = this.cached(e, 'cpts', () => CAD.Curves.curvePts(e));
+          p.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) p.lineTo(pts[i].x, pts[i].y);
+          break;
+        }
         case 'line': p.moveTo(e.p1.x, e.p1.y); p.lineTo(e.p2.x, e.p2.y); break;
         case 'circle': p.moveTo(e.c.x + e.r, e.c.y); p.arc(e.c.x, e.c.y, e.r, 0, Math.PI * 2); break;
         case 'arc': p.moveTo(e.c.x + e.r * Math.cos(e.a1), e.c.y + e.r * Math.sin(e.a1)); p.arc(e.c.x, e.c.y, e.r, e.a1, e.a1 + G.sweep(e.a1, e.a2), false); break;
@@ -413,7 +423,7 @@
       c.strokeStyle = color; c.fillStyle = color; c.lineWidth = st.width; c.setLineDash(st.dash);
       c.lineCap = 'round'; c.lineJoin = 'round';
       switch (e.type) {
-        case 'line': case 'circle': case 'arc': c.beginPath(); this.pathEntity(c, e); c.stroke(); break;
+        case 'line': case 'circle': case 'arc': case 'ellipse': case 'spline': c.beginPath(); this.pathEntity(c, e); c.stroke(); break;
         case 'pline': {
           c.beginPath(); const segs = this.cached(e, 'segs', () => E.plineSegs(e));
           if (!segs.length && e.pts.length) { c.moveTo(e.pts[0].x, e.pts[0].y); c.lineTo(e.pts[0].x, e.pts[0].y); }
