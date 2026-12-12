@@ -1298,6 +1298,7 @@
     const k = yield K('Ngôn ngữ', ['VI', 'EN'], { def: cur === 'en' ? 'VI' : 'EN' }); if (k && cad.setLang) cad.setLang(k.toLowerCase());
   });
   def('DWGSETUP', ['ODA', 'DWG'], 'Hỗ trợ mở/lưu DWG (ODA File Converter)', function* (cad) { cad.ui.odaDialog({}); });
+  def('DONATE', ['UNGHO', 'SUPPORT'], 'Ủng hộ tác giả', function* (cad) { cad.ui.donateDialog(); });
   def('FILEASSOC', ['MACDINH', 'DEFAULTAPP'], 'Đặt CADIQQ mở file DXF/DWG khi nhấp đúp', function* (cad) { cad.ui.assocDialog(); });
   def('NEW', ['QNEW'], 'Bản vẽ mới', function* (cad) { yield* cad.fileNew(); });
   def('OPEN', [], 'Mở bản vẽ (DWG/DXF)', function* (cad) { cad.fileOpen(); });

@@ -73,7 +73,7 @@ const EN = {
   'Dung sai hình học (GD&T)…': 'Geometric tolerance (GD&T)…', 'Tra lắp ghép ISO 286…': 'ISO 286 fits table…', 'Công cụ': 'Tools', 'Quản lý Layer…': 'Layer manager…',
   'Thiết lập bắt điểm…': 'Object snap settings…', 'Bộ layer Cơ khí': 'Mechanical layer set', 'Bộ layer Xây dựng': 'Building layer set', 'Bộ layer Điện': 'Electrical layer set',
   'Đo khoảng cách': 'Measure distance', 'Đo diện tích': 'Measure area', 'Liệt kê': 'List', 'Hiển thị': 'View', 'Toàn màn hình': 'Full screen',
-  'Công cụ nhà phát triển': 'Developer tools', 'Trợ giúp': 'Help', 'Danh sách lệnh': 'Command list', 'Giới thiệu': 'About', 'Ngôn ngữ / Language': 'Language / Ngôn ngữ',
+  'Công cụ nhà phát triển': 'Developer tools', 'Trợ giúp': 'Help', 'Danh sách lệnh': 'Command list', 'Giới thiệu': 'About', 'Ủng hộ tác giả ♥': 'Support the author ♥', 'Ngôn ngữ / Language': 'Language / Ngôn ngữ',
   'Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).': '2D CAD software for mechanical, building and electrical drawings.\nFormat: DXF (R12 → R2018).',
   'Thoát không lưu': 'Exit without saving', 'Huỷ': 'Cancel', 'Bản vẽ có thay đổi chưa lưu.': 'The drawing has unsaved changes.',
   'Chọn Huỷ rồi nhấn Ctrl+S để lưu trước khi thoát.': 'Choose Cancel, then press Ctrl+S to save before exiting.',
@@ -109,7 +109,7 @@ function buildMenu() {
       cmd('Bộ layer Cơ khí', '!TEMPLATE M'), cmd('Bộ layer Xây dựng', '!TEMPLATE A'), cmd('Bộ layer Điện', '!TEMPLATE E'), { type: 'separator' },
       cmd('Đo khoảng cách', 'DIST'), cmd('Đo diện tích', 'AREA'), cmd('Liệt kê', 'LIST')] },
     { label: 'Hiển thị', submenu: [cmd('Zoom Extents', '!ZOOM E', 'CmdOrCtrl+Shift+E'), cmd('Zoom Window', '!ZOOM W'), cmd('Zoom Previous', '!ZOOM P'), cmd('Regen', 'REGEN'), { type: 'separator' }, { role: 'togglefullscreen', label: 'Toàn màn hình' }, { role: 'toggleDevTools', label: 'Công cụ nhà phát triển' }] },
-    { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP', 'F1'), { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
+    { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP', 'F1'), cmd('Ủng hộ tác giả ♥', 'DONATE'), { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
       { type: 'separator' }, { label: 'Ngôn ngữ / Language', submenu: [
         { label: 'Tiếng Việt', type: 'radio', checked: lang === 'vi', click: () => win && win.webContents.send('menu', '!LANGUAGE VI') },
         { label: 'English', type: 'radio', checked: lang === 'en', click: () => win && win.webContents.send('menu', '!LANGUAGE EN') }] }] },

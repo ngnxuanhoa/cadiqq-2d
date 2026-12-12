@@ -354,5 +354,14 @@
     'Windows không cho phần mềm tự giành quyền mở file khi máy đã có ứng dụng khác (AutoCAD, DWG TrueView…). Bạn chọn CADIQQ 2D một lần là xong:': 'Windows does not let programs take over file types that another app (AutoCAD, DWG TrueView…) already opens. Choose CADIQQ 2D once:',
     'Cách 1: bấm nút bên dưới → trong trang CADIQQ 2D, chọn CADIQQ 2D cho .dxf và .dwg.': 'Option 1: click the button below → on the CADIQQ 2D page, choose CADIQQ 2D for .dxf and .dwg.',
     'Cách 2: nhấp phải một file .dxf (hoặc .dwg) → Open with (Mở bằng) → Choose another app → CADIQQ 2D → bấm Always (Luôn luôn).': 'Option 2: right-click a .dxf (or .dwg) file → Open with → Choose another app → CADIQQ 2D → click Always.', 'Để sau': 'Later', 'Lỗi: {}': 'Error: {}',
+
+    /* ---------- Ủng hộ tác giả (DONATE) ---------- */
+    'Ủng hộ tác giả': 'Support the author', 'Chuyển khoản ngân hàng': 'Bank transfer', 'Ví MoMo': 'MoMo wallet',
+    'Ngân hàng': 'Bank', 'Số tài khoản': 'Account number', 'Chủ tài khoản': 'Account holder', 'Nội dung CK': 'Transfer note',
+    'Số điện thoại': 'Phone number', 'Chủ ví': 'Wallet owner', 'Chép': 'Copy', 'Đã chép ✔': 'Copied ✔', 'Không chép được': 'Copy failed',
+    'CADIQQ 2D là phần mềm miễn phí. Nếu phần mềm giúp ích cho công việc của bạn, bạn có thể ủng hộ tác giả một ly cà phê để có thêm động lực phát triển. Cảm ơn bạn! ♥': 'CADIQQ 2D is free software. If it helps your work, you can buy the author a coffee to support further development. Thank you! ♥',
+    'Quét mã QR (ShopeePay / VietQR)': 'Scan QR code (ShopeePay / VietQR)',
+    'Mở app ngân hàng hoặc ví (ShopeePay, MoMo, VCB, BIDV, Techcombank…) → Quét QR.': 'Open your banking or e-wallet app (ShopeePay, MoMo, VCB, BIDV, Techcombank…) → Scan QR.',
+    'Tác giả chưa thiết lập thông tin nhận ủng hộ.': 'The author has not set up donation details yet.',
   };
 })(globalThis.CAD = globalThis.CAD || {});

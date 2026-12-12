@@ -569,6 +569,34 @@
         h('div', { class: 'odaBtns' }, bSet));
       this.modal('Mở file DXF/DWG bằng CADIQQ', body, [['Đóng', null, true]]);
     }
+    /** Ủng hộ tác giả: QR ngân hàng / MoMo và link quốc tế, lấy từ CAD.DONATE (js/donate.js) */
+    donateDialog() {
+      const D = CAD.DONATE || {}, b = D.bank || {}, m = D.momo || {};
+      const links = (D.links || []).filter((l) => l && l.label && /^https?:\/\//.test(l.url || ''));
+      const copyBtn = (text) => {
+        const bt = h('button', { class: 'btn donCopy' }, 'Chép');
+        bt.addEventListener('click', async () => {
+          try { await navigator.clipboard.writeText(text); bt.textContent = 'Đã chép ✔'; } catch (e) { bt.textContent = 'Không chép được'; }
+          setTimeout(() => { bt.textContent = 'Chép'; }, 1500);
+        });
+        return bt;
+      };
+      const row = (label, value, copy) => value ? h('div', { class: 'donRow' }, h('span', { class: 'muted' }, label), h('b', {}, value), copy ? copyBtn(value) : '') : null;
+      const card = (title, qr, rows) => {
+        rows = rows.filter(Boolean); if (!qr && !rows.length) return null;
+        return h('div', { class: 'donCard' }, h('div', { class: 'donTitle' }, title), qr ? h('img', { class: 'donQr', src: qr, alt: 'QR' }) : '', ...rows);
+      };
+      const cards = [
+        card(b.title || 'Chuyển khoản ngân hàng', b.qr, (b.account || b.qr) ? [b.hint ? h('div', { class: 'muted donHint' }, b.hint) : null, row('Ngân hàng', b.bank), row('Số tài khoản', b.account, true), row('Chủ tài khoản', b.owner), row('Nội dung CK', b.note, true)] : []),
+        card('Ví MoMo', m.qr, [row('Số điện thoại', m.phone, true), row('Chủ ví', m.owner)]),
+      ].filter(Boolean);
+      const body = h('div', { class: 'donDlg' },
+        h('p', {}, 'CADIQQ 2D là phần mềm miễn phí. Nếu phần mềm giúp ích cho công việc của bạn, bạn có thể ủng hộ tác giả một ly cà phê để có thêm động lực phát triển. Cảm ơn bạn! ♥'));
+      if (cards.length) body.append(h('div', { class: 'donCards' }, ...cards));
+      if (links.length) body.append(h('div', { class: 'odaBtns' }, ...links.map((l) => h('a', { class: 'btn', href: l.url, target: '_blank', rel: 'noopener' }, l.label))));
+      if (!cards.length && !links.length) body.append(h('div', { class: 'muted' }, 'Tác giả chưa thiết lập thông tin nhận ủng hộ.'));
+      this.modal('Ủng hộ tác giả', body, [['Đóng', null, true]]);
+    }
     isModalOpen() { return !$('#modal').classList.contains('hidden'); }
 
     aciPicker(cb) {

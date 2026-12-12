@@ -33,6 +33,7 @@
       "css/**",
       "js/**",
       "electron/**",
+      "img/**",
       "build/icon.png"
     ],
     "fileAssociations": [
