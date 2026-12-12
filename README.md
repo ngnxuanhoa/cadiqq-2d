@@ -11,7 +11,7 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 | Cài thư viện (một lần) | `npm install` |
 | Chạy bản desktop | `npm start` |
 | Chạy trong trình duyệt (không cần Electron) | `node tools/serve.js` rồi mở http://localhost:5180 |
-| Kiểm thử lõi (525 phép thử) | `npm test` |
+| Kiểm thử lõi (536 phép thử) | `npm test` |
 | Kiểm thử mở/lưu DWG (bộ chuyển đổi giả lập) | `npm run smoke:dwg` |
 | Kiểm tra bản desktop khởi động | `npm run smoke` |
 | Đóng gói Windows (.exe cài đặt + bản portable) | `npm run dist:win` |
@@ -41,7 +41,7 @@ js/curves.js          Elip & spline gốc (NURBS hữu tỉ): toán đường co
                       → bảng màu ACI 256 màu, kiểu đường (acadiso), bề dày nét
 js/hatch.js           Mặt cắt: 14 mẫu (acadiso.pat) + mẫu .pat nạp thêm, tô đặc, gradient, dò đường bao kín quanh điểm, đảo, mặt cắt liên kết
 js/blocks.js          Khối: định nghĩa, tham chiếu (lồng nhau, tỉ lệ âm/đối xứng), khối động, thư viện ký hiệu cơ bản
-js/symbols.js         Thư viện ký hiệu mở rộng (~200): điện IEC 60617, bulông/đai ốc/vòng đệm/vít & ổ lăn ISO, cửa/cột kiến trúc
+js/symbols.js         Thư viện ký hiệu mở rộng (~280): điện IEC 60617 (dân dụng + công nghiệp), bulông/đai ốc/vòng đệm/vít & ổ lăn ISO, cửa/cột kiến trúc
 js/layout.js          Layout: khổ giấy ISO 216, khung nhìn tỉ lệ, khung bản vẽ & khung tên
 js/tolerance.js       Dung sai: bảng ISO 286 (IT1–IT18, sai lệch cơ bản), dung sai kích thước, khung GD&T
 js/doc.js             Bản vẽ: layer, đối tượng, hoàn tác/làm lại (200 bước), bộ layer mẫu theo ngành
@@ -89,9 +89,14 @@ Mẫu: `SOLID` (tô đặc), `ANSI31` kim loại chung, `ANSI32` thép, `ANSI33`
 ### Khối (BLOCK)
 `BLOCK (B)` tạo khối từ đối tượng đã chọn (thay bằng tham chiếu) · `INSERT (I)` chèn với điểm, tỉ lệ, góc (gõ `?` để liệt kê) · `BLOCKLIB` thư viện có hình xem trước · `PURGE` xoá khối không dùng · `EXPLODE` bung một cấp.
 Khối lồng nhau, đối tượng layer `0` lấy layer của tham chiếu, màu/kiểu đường **ByBlock**, bắt điểm và TRIM/EXTEND theo hình học bên trong khối.
-**Thư viện ký hiệu có sẵn** (~210 ký hiệu; hộp `BLOCKLIB` có ô tìm kiếm theo tên/mô tả, ví dụ `M12`, `6205`, `cửa 900`, và lọc theo nhóm):
+**Thư viện ký hiệu có sẵn** (~290 ký hiệu; hộp `BLOCKLIB` có ô tìm kiếm theo tên/mô tả, ví dụ `M12`, `6205`, `cửa 900`, và lọc theo nhóm):
 - **Điện — nguyên lý (IEC 60617)**, cỡ ~10 mm, chân nối tại (0,0) và (10,0): điện trở, biến trở, tụ (thường/phân cực), cuộn cảm (có lõi), điốt, Zener, LED, điốt quang, tranzito NPN/PNP, pin, ắc quy, nguồn áp/dòng/xoay chiều, máy biến áp, động cơ (một pha/ba pha), máy phát, ampe/vôn/oát kế, công tơ, đèn báo, tiếp điểm NO/NC/chuyển mạch, nút nhấn NO/NC, tiếp điểm công tắc tơ, cầu dao cách ly, cuộn dây rơle, phần tử nhiệt, cầu chì, aptomat, đầu nối, điểm nối, nối vỏ, nối đất PE, chuông, còi, loa, micrô, ăng-ten.
 - **Điện — mặt bằng (IEC 60617)**: ổ cắm (đơn, đôi, ba, có tiếp địa, TV, mạng), công tắc (1 cực, 2 cực, hai chiều, dimmer), nút chuông, đèn, đèn tường, đèn huỳnh quang đơn/đôi, quạt trần, dây đi lên/xuống, hộp nối, nối đất, aptomat, cầu chì, tủ điện.
+- **Điện công nghiệp (IEC 60617, tên thiết bị theo IEC 81346)** — vẽ dọc như sơ đồ điều khiển: chân trên (0,0), chân dưới (0,-10), thiết bị nhiều cực cách nhau 10 mm. Mỗi thiết bị có thuộc tính **TAG** (tên thiết bị, mặc định -Q1, -K1, -S1, -F1, -M1…) được hỏi khi chèn và sửa trong bảng Thuộc tính.
+  - *Động lực*: aptomat 1/2/3/4 cực, aptomat bảo vệ động cơ (MPCB), aptomat chống dòng rò 2/4 cực (RCBO), cầu dao cách ly / phụ tải / cầu chì 3 cực, cầu chì 3 cực, công tắc tơ 3 cực (1-3-5 / 2-4-6), rơle nhiệt 3 cực, biến dòng, động cơ 3 pha (3 đầu và 6 đầu sao–tam giác, PE), động cơ 1 pha, động cơ DC, máy phát 3 pha, máy biến áp 3 pha Δ/Y, biến áp điều khiển, biến tần, khởi động mềm, bộ nguồn 24 VDC, tụ bù 3 pha, chống sét lan truyền (SPD), thanh cái L1-L2-L3-N-PE, cầu đấu, ổ cắm/phích cắm công nghiệp.
+  - *Điều khiển*: tiếp điểm phụ NO/NC/chuyển mạch (đánh số 13-14, 21-22), nút nhấn Start/Stop, dừng khẩn cấp (nấm, có chốt), công tắc xoay 2 và 3 vị trí, công tắc chìa khoá, công tắc hành trình NO/NC, tiếp điểm thời gian đóng/mở chậm (TON/TOF), cuộn dây công tắc tơ (A1/A2), cuộn dây rơle thời gian TON/TOF, van điện từ, phanh điện từ, điện trở sưởi, đèn báo (X1/X2), còi, chuông.
+  - *Cảm biến*: tiệm cận điện cảm/điện dung, quang điện, công tắc áp suất, nhiệt độ, phao, mức, lưu lượng, cảm biến 3 dây PNP/NPN (BN/BK/BU), bộ chuyển đổi 4–20 mA, encoder.
+  - *Đo lường & PLC*: ampe/vôn kế, tần số kế, cos φ, bộ đếm giờ, đồng hồ đa năng, rơle bảo vệ mất pha; PLC CPU, mô-đun DI 8, DO 8, AI 4, AO 2, màn hình HMI.
 - **Cơ khí — bulông, đai ốc, vòng đệm (ISO)**, M3 → M36, kích thước thật: bulông lục giác **ISO 4014** (ren lửng b = 2d+6), đai ốc **ISO 4032**, vòng đệm phẳng **ISO 7089**, vít đầu trụ lục giác chìm **ISO 4762**. Đây là **khối động**: trạng thái hiển thị *Nhìn đứng / Nhìn từ đầu / Nhìn từ đuôi* (đai ốc, vòng đệm: *Nhìn bằng / Nhìn đứng*), bulông và vít có **tham số kéo giãn chiều dài** (chiều dài ren giữ nguyên) — đổi trong bảng Thuộc tính. Ren vẽ theo quy ước ISO 6410 (chân ren nét mảnh, ren trong/ngoài nhìn đầu mút 3/4 vòng).
 - **Cơ khí — ổ lăn (ISO 15)**: ổ bi đỡ một dãy dãy 60, 62, 63 (d 10 → 60 mm, D, B theo tiêu chuẩn), trạng thái *Mặt cắt* (vành trong/ngoài gạch mặt cắt ngược chiều, bi trong rãnh) và *Nhìn bằng*. Ngoài ra: dấu tâm lỗ, ký hiệu độ nhám, ký hiệu chuẩn (datum).
 - **Kiến trúc — cửa** (mm): cửa đi một cánh 600–1100 (tham số **lật** đổi phía bản lề), hai cánh 1200–2000, cửa trượt 1600/2000/2400, cửa sổ tường 110/220 (**kéo giãn bề rộng**).
@@ -199,7 +204,7 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 | Layout | DXF R12 chỉ lưu 1 layout (R2018 lưu tất cả); khung nhìn chữ nhật; thao tác của lệnh đang chạy không bị giới hạn trong khung | Khung nhìn đa giác/xoay, đóng băng layer theo khung nhìn, in hàng loạt nhiều layout ra PDF |
 | Elip, spline | Thực thể gốc; R12 ghi đa tuyến xấp xỉ; OFFSET cho ra spline xấp xỉ (sai số rất nhỏ); FILLET/CHAMFER/JOIN chưa áp dụng cho elip/spline | FILLET với elip/spline, chỉnh tiếp tuyến đầu/cuối khi dựng spline (SPLINEDIT) |
 | Lưu DXF | R2018 và R12; chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP), lưu DWG qua ODA File Converter |
-| Thư viện ký hiệu | ~210 ký hiệu IEC 60617 / ISO / kiến trúc; ổ lăn mới có ổ bi đỡ; ký hiệu vẽ theo cách đơn giản hoá | Ổ đũa, ổ côn (ISO 355), then, vòng chặn, chốt; ký hiệu thuỷ lực/khí nén (ISO 1219); nhập thư viện từ file DXF |
+| Thư viện ký hiệu | ~290 ký hiệu IEC 60617 / ISO / kiến trúc; ổ lăn mới có ổ bi đỡ; ký hiệu vẽ theo cách đơn giản hoá; chưa có tham chiếu chéo cuộn dây ↔ tiếp điểm, đánh số dây tự động | Bảng tham chiếu chéo tiếp điểm (cross-reference), đánh số dây/cầu đấu tự động; ổ đũa, ổ côn (ISO 355), then, vòng chặn, chốt; ký hiệu thuỷ lực/khí nén (ISO 1219); nhập thư viện từ file DXF |
 | Cơ khí chính xác | Có dung sai kích thước, ISO 286 ≤ 500 mm, GD&T, ký hiệu nhám (khối) | ISO 286 đến 3150 mm và các miền a, b, v–zc; chuỗi kích thước (tolerance stack-up) |
 | Hiệu năng | Phù hợp bản vẽ vài chục nghìn đối tượng | Chỉ mục không gian (R-tree), vẽ WebGL cho bản vẽ rất lớn |
 

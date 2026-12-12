@@ -1077,5 +1077,31 @@ console.log('— THƯ VIỆN KÝ HIỆU (IEC 60617, ISO, KIẾN TRÚC)');
   const I = CAD.I18N; I.setLang('en'); ok(I.t('Nhìn đứng') === 'Side view' && I.t('Ổ bi đỡ 6205 (d25×D52×B15)') === 'Deep groove ball bearing 6205 (d25×D52×B15)', 'EN: tên ký hiệu & trạng thái hiển thị'); I.setLang('vi');
 }
 
+console.log('— ĐIỆN CÔNG NGHIỆP');
+{
+  const B = CAD.Blocks, LIB = B.LIBRARY;
+  const ind = Object.entries(LIB).filter(([, v]) => v.group.startsWith('Điện công nghiệp'));
+  ok(ind.length >= 75, 'nhóm điện công nghiệp có ' + ind.length + ' ký hiệu');
+  const noTag = ind.filter(([k, v]) => k !== 'E-THANHCAI' && !v.ents.some((e) => e.type === 'attdef' && e.tag === 'TAG' && /^-[A-Z]\d+$/.test(e.def)));
+  ok(!noTag.length, 'mọi thiết bị có thuộc tính TAG (tên theo IEC 81346)' + (noTag.length ? ': ' + noTag.map((x) => x[0]).join(', ') : ''));
+  const ends = (v) => v.ents.filter((e) => e.type === 'line').flatMap((e) => [e.p1, e.p2]);
+  const has = (v, p) => ends(v).some((q) => G.eq(q, p, 1e-9));
+  ok(['E-TD-NO', 'E-TD-NC', 'E-NN-NO', 'E-DUNGKHAN', 'E-CUONDAY-K', 'E-DENBAO-D', 'E-CB-TIEMCAN', 'E-TD-TON-NO'].every((k) => has(LIB[k], { x: 0, y: 0 }) && has(LIB[k], { x: 0, y: -10 })), 'ký hiệu điều khiển dọc: chân (0,0) và (0,-10)');
+  ok(['E-APTOMAT-3P', 'E-CONTACTOR-3P', 'E-CAUDAO-3P', 'E-ROLENHIET-3P'].every((k) => [0, 10, 20].every((x) => has(LIB[k], { x, y: 0 }) && has(LIB[k], { x, y: -10 }))), 'thiết bị 3 cực: cực cách nhau 10 mm');
+  const blade = LIB['E-TD-NO'].ents.find((e) => e.type === 'line' && Math.abs(e.p1.x - e.p2.x) > 1); ok(blade && Math.min(blade.p1.x, blade.p2.x) < -2, 'lưỡi tiếp điểm nghiêng sang trái (cơ cấu tác động bên trái)');
+  // Chèn kèm tên thiết bị, ghi R12/R2018 giữ tên và elip của RCBO
+  const d = new CAD.Doc(); run(d, 'I', ['E-CONTACTOR-3P', { x: 0, y: 0 }, null, null, '-KM1']); run(d, 'I', ['E-RCBO-4P', { x: 50, y: 0 }, null, null, null]);
+  const k1 = d.entities[0]; ok(k1.atts && k1.atts.TAG === '-KM1', 'INSERT hỏi tên thiết bị → -KM1');
+  ok(d.entities[1].atts.TAG === '-Q1', 'Enter = tên mặc định -Q1');
+  for (const ver of ['R2018', 'R12']) {
+    const d2 = new CAD.Doc(); CAD.DXF.load(d2, CAD.DXF.save(d, { version: ver }));
+    const i2 = d2.entities.filter((e) => e.type === 'insert'); const ex = CAD.Blocks.expand(i2[1], d2);
+    ok(i2[0].atts && i2[0].atts.TAG === '-KM1' && ex.some((e) => e.type === 'ellipse'), ver + ': giữ tên thiết bị và vòng biến dòng rò (elip)');
+  }
+  { const d5 = new CAD.Doc(); d5.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, lt: 'DASHED', lts: 0.1 });
+    { const d6 = new CAD.Doc(); CAD.DXF.load(d6, CAD.DXF.save(d5, { version: 'R2018' })); ok(d6.entities[0].lts === 0.1, 'R2018: giữ tỉ lệ nét riêng (mã 48)'); } }
+  const I = CAD.I18N; I.setLang('en'); ok(I.t('Tên thiết bị <-K1>:') === 'Device tag <-K1>:' && I.t('Công tắc tơ 3 cực (tiếp điểm chính)') === 'Contactor 3-pole (main contacts)', 'EN: lời nhắc tên thiết bị và tên ký hiệu'); I.setLang('vi');
+}
+
 console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);
 process.exit(fail ? 1 : 0);

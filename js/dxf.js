@@ -178,6 +178,7 @@
     const tc = gv(rec, 420); if (tc !== undefined) o.color = '#' + parseInt(tc, 10).toString(16).padStart(6, '0');
     const lt = gv(rec, 6); o.lt = lt ? lt.trim().toUpperCase() : 'BYLAYER'; if (o.lt === 'BYBLOCK') o.lt = 'BYLAYER';
     const lw = gv(rec, 370); o.lw = lw === undefined ? -1 : (parseInt(lw, 10) >= 0 ? parseInt(lw, 10) / 100 : -1);
+    const lts = gn(rec, 48, 1); if (lts > 0 && Math.abs(lts - 1) > 1e-12) o.lts = lts; // tỉ lệ nét riêng của đối tượng
     return o;
   }
   /** Xử lý trục pháp tuyến (OCS) khi extrusion Z = -1 (phổ biến với đối tượng đối xứng gương) */

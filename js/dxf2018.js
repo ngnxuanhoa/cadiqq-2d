@@ -90,6 +90,7 @@
       else if (typeof e.color === 'number') wi(62, e.color);
       else if (typeof e.color === 'string' && e.color[0] === '#') { wi(62, nearestAci(e.color)); wi(420, hexInt(e.color)); }
       if (e.lw === -2) wi(370, -2); else if (typeof e.lw === 'number' && e.lw >= 0) wi(370, lwCode(e.lw));
+      if (e.lts > 0 && e.lts !== 1) w(48, e.lts); // tỉ lệ nét riêng
       return hh;
     };
     const vportRec = (e, owner, id, c, wd, ht, vc, vh, locked, clipH) => {

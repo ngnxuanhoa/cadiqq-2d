@@ -19,7 +19,7 @@
   const rect = (x1, y1, x2, y2) => [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
   const circLoop = (x, y, r) => [[x + r, y, 1], [x - r, y, 1]];
   const dot = (x, y, r) => [Ha([circLoop(x, y, r)], 'SOLID', 1), Ci(x, y, r)];
-  const THIN = { lw: 0.13 }, HID = { lt: 'HIDDEN' }, CEN = { lt: 'CENTER' }, DASH = { lt: 'DASHED' };
+  const THIN = { lw: 0.13 }, HID = { lt: 'HIDDEN', lts: 0.25 }, CEN = { lt: 'CENTER', lts: 0.25 }, DASH = { lt: 'DASHED', lts: 0.1 }; // tỉ lệ nét riêng: ký hiệu nhỏ vẫn thấy rõ nét đứt
   /** Mũi tên tô đặc, đỉnh tại (x,y), hướng góc a (độ) */
   const arrow = (x, y, a, len = 1.5, w = 0.55) => {
     const t = G.rad(a), u = { x: Math.cos(t), y: Math.sin(t) }, n = { x: -u.y, y: u.x };
@@ -235,6 +235,201 @@
     const x = Bf / 2, y = H / 2, w = tw / 2;
     const P = [[-x, -y], [x, -y], [x, -y + tf], [w, -y + tf], [w, y - tf], [x, y - tf], [x, y], [-x, y], [-x, y - tf], [-w, y - tf], [-w, -y + tf], [-x, -y + tf]];
     add(`A-COT-H${H}`, GC, `Cột thép H${H}×${Bf}×${tw}×${tf}`, [Pl(P, true), Ha([P], 'SOLID', 1)]);
+  }
+
+  /* =====================================================================
+     ĐIỆN CÔNG NGHIỆP (IEC 60617, tên thiết bị theo IEC 81346)
+     Vẽ dọc như sơ đồ điều khiển/động lực: chân trên (0,0), chân dưới (0,-10); thiết bị 3 cực: cực cách nhau 10 mm.
+     Mỗi ký hiệu có thuộc tính TAG (tên thiết bị, ví dụ -K1) — hỏi khi chèn.
+     ===================================================================== */
+  const CM = CAD.M, CE = CAD.E;
+  const tf = (list, m) => list.map((e) => CE.transform(e, m));
+  /** Từ khung ngang (chân x=0 và x=10) sang dọc: chân x=10 → (0,0) trên, x=0 → (0,-10) dưới; tác động nằm bên trái */
+  const V = (list) => tf(list, CM.mul(CM.translate(0, -10), CM.rotate({ x: 0, y: 0 }, Math.PI / 2)));
+  const mv = (list, dx, dy = 0) => tf(list, CM.translate(dx, dy));
+  /** Tiếp điểm khung ngang. kind: no | nc; fn: chức năng tại tiếp điểm tĩnh */
+  function hc(kind, fn) {
+    const out = [L(0, 0, 3.5, 0)];
+    if (kind === 'no') out.push(L(3.5, 0, 6.9, 2.3)); else out.push(L(6.5, 0, 6.5, -2), L(3.5, 0, 7.2, -2.1));
+    if (fn === 'contactor') out.push(Ar(7.1, 0, 0.6, kind === 'no' ? 0 : 180, kind === 'no' ? 180 : 360), L(7.7, 0, 10, 0)); else out.push(L(6.5, 0, 10, 0));
+    if (fn === 'cb') out.push(L(5.8, -0.7, 7.2, 0.7), L(5.8, 0.7, 7.2, -0.7));
+    if (fn === 'disc' || fn === 'lbs') out.push(L(6.5, -1, 6.5, 1));
+    if (fn === 'lbs') out.push(Ci(7.4, 0, 0.5));
+    if (fn === 'fuse') { // cầu chì nằm trên lưỡi dao
+      const a = { x: 3.5, y: 0 }, b = { x: 6.9, y: 2.3 }, u = G.norm(G.sub(b, a)), n = { x: -u.y, y: u.x }; const P = (t, k) => { const q = G.add(a, G.mul(u, G.dist(a, b) * t)); return [q.x + n.x * k, q.y + n.y * k]; };
+      out.push(Pl([P(0.2, -0.6), P(0.8, -0.6), P(0.8, 0.6), P(0.2, 0.6)], true), L(6.5, -1, 6.5, 1));
+    }
+    return out;
+  }
+  const mid = (kind) => (kind === 'no' ? [5.2, 1.15] : [5.35, -1.05]);
+  /** Cơ cấu tác động (khung ngang, phía y > 0) nối với lưỡi tiếp điểm */
+  function act(kind, a) {
+    const [mx, my] = mid(kind); const dl = (y1 = 4) => L(mx, my, 5.2, y1, DASH);
+    switch (a) {
+      case 'push': return [dl(), Pl([[4, 5], [4, 4], [6.4, 4], [6.4, 5]])];
+      case 'estop': return [dl(4.2), L(3.4, 4.2, 7, 4.2), Ar(5.2, 4.2, 1.8, 0, 180), Pl([[4.6, 2.4], [5.2, 3.1], [5.8, 2.4]])];
+      case 'turn': return [dl(4.5), Pl([[3.8, 5.2], [3.8, 4.5], [6.6, 4.5], [6.6, 3.8]])];
+      case 'key': return [dl(4.2), L(4.4, 4.2, 6, 4.2), Ci(5.2, 5.2, 1)];
+      case 'limit': return [dl(3.2), Pl([[4.4, 4.6], [5.2, 3.2], [6, 4.6]], true)];
+      case 'pressure': return [dl(4), Pl(rect(4, 4, 6.4, 6.4), true), Tx(5.2, 5.2, 1.6, 'p')];
+      case 'temp': return [dl(4), Pl(rect(4, 4, 6.4, 6.4), true), Tx(5.2, 5.2, 1.6, 'θ')];
+      case 'float': return [dl(5), Ci(5.2, 6, 1)];
+      case 'level': return [dl(4), Pl(rect(4, 4, 6.4, 6.4), true), Tx(5.2, 5.2, 1.6, 'L')];
+      case 'flow': return [dl(4), Pl(rect(4, 4, 6.4, 6.4), true), Tx(5.2, 5.2, 1.6, 'Q')];
+      case 'ton': return [L(mx - 0.5, my - 0.25 * (kind === 'no' ? 1 : -1), mx - 0.5, 3), L(mx + 0.5, my + 0.25 * (kind === 'no' ? 1 : -1), mx + 0.5, 3), Ar(mx, 3, 1.3, 0, 180)];
+      case 'tof': return [L(mx - 0.5, my - 0.25 * (kind === 'no' ? 1 : -1), mx - 0.5, 4.2), L(mx + 0.5, my + 0.25 * (kind === 'no' ? 1 : -1), mx + 0.5, 4.2), Ar(mx, 4.2, 1.3, 180, 360)];
+      case 'prox': case 'cap': case 'photo': {
+        const R = [dl(4), Pl([[5.2, 4], [6.9, 5.7], [5.2, 7.4], [3.5, 5.7]], true)];
+        if (a === 'prox') R.push(Pl(rect(4.6, 5.3, 5.8, 6.1), true)); else if (a === 'cap') R.push(L(4.8, 5, 4.8, 6.4), L(5.6, 5, 5.6, 6.4));
+        else R.push(...arrowLine(7.6, 7.6, 6.2, 6.2, 0.8, 0.3));
+        return R;
+      }
+      default: return [];
+    }
+  }
+  const vc = (kind, fn, a) => V([...hc(kind, fn), ...act(kind, a)]);
+  /** Gắn thuộc tính TAG bên trái hình (căn phải) */
+  const withTag = (ents, def, at) => {
+    const b = G.bboxEmpty(); for (const e of ents) { const q = CE.bbox(e); if (G.bboxValid(q)) { G.bboxAdd(b, { x: q.minx, y: q.miny }); G.bboxAdd(b, { x: q.maxx, y: q.maxy }); } }
+    const p = at || { x: b.minx - 1.5, y: (b.miny + b.maxy) / 2 };
+    return [...ents, base({ type: 'attdef', tag: 'TAG', prompt: 'Tên thiết bị', def, p, h: 2.5, rot: 0, ha: 2, va: 2 })];
+  };
+  const pins = (labels, xs, y, below) => labels.map((t, i) => Tx(xs[i] + 0.6, y + (below ? -1.6 : 1.6), 1.6, t, 0, 2));
+  const P3 = [0, 10, 20], P4 = [0, 10, 20, 30];
+  const poles = (n, one) => Array.from({ length: n }, (_, i) => mv(one(), i * 10)).flat();
+  const link = (n, y = -4.8, x0 = -1.15) => L(x0, y, (n - 1) * 10 - 1.15, y, DASH);
+
+  // ---------- Động lực ----------
+  const GW = 'Điện công nghiệp — động lực';
+  add('E-APTOMAT-3P', GW, 'Aptomat 3 cực (MCB/MCCB)', withTag([...poles(3, () => vc('no', 'cb')), link(3)], '-Q1'));
+  add('E-APTOMAT-1P', GW, 'Aptomat 1 cực (dọc)', withTag(vc('no', 'cb'), '-F1'));
+  add('E-APTOMAT-2P', GW, 'Aptomat 2 cực', withTag([...poles(2, () => vc('no', 'cb')), link(2)], '-F1'));
+  add('E-APTOMAT-4P', GW, 'Aptomat 4 cực (3P+N)', withTag([...poles(4, () => vc('no', 'cb')), link(4), ...pins(['L1', 'L2', 'L3', 'N'], P4, 0)], '-Q1'));
+  {
+    const box = (x1, x2, inner) => [Pl(rect(x1, -3.3, x2, -6.3), true), ...inner];
+    const th = (x) => Pl([[x + 0.6, -5.6], [x + 2, -5.6], [x + 2, -4], [x + 3.6, -4], [x + 3.6, -5.6], [x + 5, -5.6]]);
+    add('E-MPCB-3P', GW, 'Aptomat bảo vệ động cơ 3 cực (MPCB)', withTag([...poles(3, () => vc('no', 'cb')), ...box(-16, -10.4, [th(-16)]), ...box(-9.4, -3.8, [Tx(-6.6, -4.8, 1.8, 'I>')]), L(-3.8, -4.8, 18.85, -4.8, DASH)], '-Q1'));
+  }
+  {
+    const lead = (x) => L(x, -10, x, -16); const n = 4;
+    const ents = [...poles(n, () => vc('no', 'cb')), ...P4.map(lead), base({ type: 'ellipse', c: { x: 15, y: -13 }, maj: { x: 19, y: 0 }, ratio: 0.16, t1: 0, t2: Math.PI * 2 }),
+      Pl(rect(-12, -11.5, -6, -14.5), true), Tx(-9, -13, 1.8, 'IΔ'), L(-6, -13, -4, -13), L(-9, -11.5, -9, -4.8, DASH), L(-9, -4.8, 28.85, -4.8, DASH), ...pins(['L1', 'L2', 'L3', 'N'], P4, 0)];
+    add('E-RCBO-4P', GW, 'Aptomat chống dòng rò 4 cực (RCBO/ELCB)', withTag(ents, '-Q1', { x: -13.5, y: -6 }));
+    const ents2 = [...poles(2, () => vc('no', 'cb')), L(0, -10, 0, -16), L(10, -10, 10, -16), base({ type: 'ellipse', c: { x: 5, y: -13 }, maj: { x: 9, y: 0 }, ratio: 0.3, t1: 0, t2: Math.PI * 2 }),
+      Pl(rect(-12, -11.5, -6, -14.5), true), Tx(-9, -13, 1.8, 'IΔ'), L(-6, -13, -4, -13), L(-9, -11.5, -9, -4.8, DASH), L(-9, -4.8, 8.85, -4.8, DASH), ...pins(['L', 'N'], [0, 10], 0)];
+    add('E-RCBO-2P', GW, 'Aptomat chống dòng rò 2 cực (RCBO)', withTag(ents2, '-F1', { x: -13.5, y: -6 }));
+  }
+  add('E-CAUDAO-3P', GW, 'Cầu dao cách ly 3 cực', withTag([...poles(3, () => vc('no', 'disc')), link(3)], '-Q1'));
+  add('E-CAUDAOPT-3P', GW, 'Cầu dao phụ tải 3 cực', withTag([...poles(3, () => vc('no', 'lbs')), link(3)], '-Q1'));
+  add('E-CAUDAOCC-3P', GW, 'Cầu dao cầu chì 3 cực', withTag([...poles(3, () => vc('no', 'fuse')), link(3)], '-Q1'));
+  add('E-CAUCHI-3P', GW, 'Cầu chì 3 cực', withTag(poles(3, () => [L(0, 0, 0, -10), Pl(rect(-1, -2, 1, -8), true)]), '-F1'));
+  add('E-CONTACTOR-3P', GW, 'Công tắc tơ 3 cực (tiếp điểm chính)', withTag([...poles(3, () => vc('no', 'contactor')), link(3), ...pins(['1', '3', '5'], P3, 0), ...pins(['2', '4', '6'], P3, -10, true)], '-K1'));
+  {
+    const te = () => [L(0, 0, 0, -3), Pl(rect(-2, -3, 2, -7), true), Pl([[0, -3], [0, -4.2], [1, -4.2], [1, -5.8], [0, -5.8], [0, -7]]), L(0, -7, 0, -10)];
+    add('E-ROLENHIET-3P', GW, 'Rơle nhiệt 3 cực', withTag([...poles(3, te), L(-2, -5, -4, -5, DASH), L(2, -5, 8, -5, DASH), L(12, -5, 18, -5, DASH), ...pins(['2', '4', '6'], P3, -10, true)], '-F2'));
+  }
+  add('E-BIENDONG', GW, 'Biến dòng (CT)', withTag([L(0, 0, 0, -10), Ci(0, -5, 2), L(1.73, -4, 6, -4), L(1.73, -6, 6, -6), Tx(6.5, -3.4, 1.4, 'S1', 0, 2), Tx(6.5, -6.6, 1.4, 'S2', 0, 2)], '-T1'));
+  {
+    const motor = (labels, sub, extra) => {
+      const ents = [Ci(10, -17, 11.2), ...[0, 10, 20].map((x) => L(x, 0, x, x === 10 ? -5.8 : -11.96)), Tx(10, -15.5, 4, labels), Tx(10, -20.5, 2.6, sub), ...pins(['U1', 'V1', 'W1'], P3, 0), ...(extra || [])];
+      return ents;
+    };
+    const pe = [L(21.2, -17, 27, -17), L(27, -17, 27, -19), L(25, -19, 29, -19), L(25.7, -20, 28.3, -20), L(26.4, -21, 27.6, -21), Tx(27.6, -15.6, 1.4, 'PE', 0, 2)];
+    add('E-DONGCO-3P-D', GW, 'Động cơ 3 pha (U1 V1 W1, PE)', withTag(motor('M', '3~', pe), '-M1'));
+    add('E-DONGCO-3P-6', GW, 'Động cơ 3 pha 6 đầu dây (sao–tam giác)', withTag(motor('M', '3~', [...[0, 10, 20].map((x) => L(x, -34, x, x === 10 ? -28.2 : -22.04)), ...pins(['W2', 'U2', 'V2'], P3, -34, true), ...pe]), '-M1'));
+    add('E-DONGCO-1P-D', GW, 'Động cơ 1 pha', withTag([Ci(5, -12, Math.hypot(5, 5)), L(0, 0, 0, -7), L(10, 0, 10, -7), Tx(5, -11, 3.4, 'M'), Tx(5, -15, 2.2, '1~')], '-M1'));
+    add('E-DONGCO-DC', GW, 'Động cơ một chiều', withTag([Ci(5, -12, Math.hypot(5, 5)), L(0, 0, 0, -7), L(10, 0, 10, -7), Tx(5, -11, 3.4, 'M'), L(3.4, -14.6, 6.6, -14.6), Tx(-0.4, 1.6, 1.6, '+'), Tx(10.6, 1.6, 1.6, '−')], '-M1'));
+    add('E-MAYPHAT-3P', GW, 'Máy phát 3 pha', withTag(motor('G', '3~'), '-G1'));
+  }
+  add('E-MBA-3P', GW, 'Máy biến áp 3 pha (Δ/Y)', withTag([L(0, 0, 0, -3), Ci(0, -7, 4), Ci(0, -13, 4), L(0, -17, 0, -20), Tx(0, -6, 2.2, 'Δ'), Tx(0, -14, 2.2, 'Y')], '-T1'));
+  {
+    const hump = (y, up) => [1.25, 3.75, 6.25, 8.75].map((x) => Ar(x, y, 1.25, up ? 0 : 180, up ? 180 : 360));
+    add('E-MBA-DK', GW, 'Biến áp điều khiển 1 pha', withTag([L(0, 0, 0, -8), L(10, 0, 10, -8), ...hump(-8, false), L(0, -10.2, 10, -10.2, { lw: 0.35 }), L(0, -11, 10, -11, { lw: 0.35 }), ...hump(-13.2, true), L(0, -13.2, 0, -21), L(10, -13.2, 10, -21)], '-T1'));
+  }
+  {
+    const conv = (top, bot, topL, botL, inner) => [Pl(rect(-5, -5, 25, -25), true), ...P3.slice(0, top.length).map((x) => L(x, 0, x, -5)), ...P3.slice(0, bot.length).map((x) => L(x, -25, x, -30)), ...pins(topL, P3, 0), ...pins(botL, P3, -30, true), ...inner];
+    add('E-BIENTAN', GW, 'Biến tần (VFD)', withTag(conv([0, 1, 2], [0, 1, 2], ['L1', 'L2', 'L3'], ['U', 'V', 'W'], [L(-5, -25, 25, -5), Tx(2, -9.5, 2.6, '3~'), Tx(18, -20.5, 2.6, 'f~')]), '-T1'));
+    add('E-KHOIDONGMEM', GW, 'Khởi động mềm (soft starter)', withTag(conv([0, 1, 2], [0, 1, 2], ['L1', 'L2', 'L3'], ['T1', 'T2', 'T3'], [Pl([[0, -21], [8, -9], [20, -9]])]), '-T1'));
+    add('E-NGUON-24VDC', GW, 'Bộ nguồn AC/DC 24 V', withTag(conv([0, 1], [0, 1], ['L', 'N'], ['+', '−'], [L(-5, -25, 25, -5), Tx(3, -10, 3, '~'), Tx(17, -20, 3, '='), Tx(17, -9, 2, '24V', 1, 2)]), '-G1'));
+  }
+  add('E-TUBU-3P', GW, 'Tụ bù 3 pha (đấu sao)', withTag([...P3.map((x) => L(x, 0, x, -4.5)), ...P3.flatMap((x) => [L(x - 2.5, -4.5, x + 2.5, -4.5), L(x - 2.5, -5.5, x + 2.5, -5.5), L(x, -5.5, x, -9)]), L(0, -9, 20, -9)], '-C1'));
+  add('E-CHONGSET', GW, 'Chống sét lan truyền (SPD)', withTag([L(0, 0, 0, -3), Pl(rect(-1.5, -3, 1.5, -9), true), Pl([[-2.6, -8], [-1.2, -8], [1.2, -4], [2.6, -4]]), L(0, -9, 0, -12), L(-3, -12, 3, -12), L(-2, -13, 2, -13), L(-1, -14, 1, -14)], '-F3'));
+  add('E-THANHCAI', GW, 'Thanh cái L1 L2 L3 N PE', [...['L1', 'L2', 'L3', 'N', 'PE'].flatMap((t, i) => [L(0, -i * 5, 60, -i * 5, { lw: 0.7, lt: t === 'PE' ? 'DASHDOT' : 'BYLAYER' }), Tx(-1.5, -i * 5, 2, t, 2, 2)])]);
+  add('E-CAUDAU', GW, 'Cầu đấu dây (terminal)', withTag([L(0, 0, 0, -3), Pl(rect(-1.5, -3, 1.5, -7), true), Ci(0, -5, 0.8), L(0, -7, 0, -10)], '-X1'));
+  add('E-OCAM-CN', GW, 'Ổ cắm – phích cắm công nghiệp', withTag([L(0, 0, 0, -4), Ar(0, -6, 2, 0, 180), Pl(rect(-0.6, -5.4, 0.6, -7.6), true), Ha([rect(-0.6, -5.4, 0.6, -7.6)], 'SOLID', 1), L(0, -7.6, 0, -10)], '-X1'));
+
+  // ---------- Điều khiển ----------
+  const GK = 'Điện công nghiệp — điều khiển';
+  add('E-TD-NO', GK, 'Tiếp điểm phụ thường mở (dọc)', withTag([...vc('no'), ...pins(['13'], [0], 0), ...pins(['14'], [0], -10, true)], '-K1'));
+  add('E-TD-NC', GK, 'Tiếp điểm phụ thường đóng (dọc)', withTag([...vc('nc'), ...pins(['21'], [0], 0), ...pins(['22'], [0], -10, true)], '-K1'));
+  add('E-TD-DAO', GK, 'Tiếp điểm chuyển mạch (dọc)', withTag(V([L(0, 0, 3.5, 0), L(3.5, 0, 7, 1.6), L(6.5, 2.5, 10, 2.5), L(6.5, 2.5, 6.5, 1.2), L(6.5, -2.5, 10, -2.5), L(6.5, -2.5, 6.5, 0.2)]), '-K1'));
+  add('E-NN-NO', GK, 'Nút nhấn thường mở (Start)', withTag(vc('no', null, 'push'), '-S1'));
+  add('E-NN-NC', GK, 'Nút nhấn thường đóng (Stop)', withTag(vc('nc', null, 'push'), '-S2'));
+  add('E-DUNGKHAN', GK, 'Nút dừng khẩn cấp (nấm, có chốt)', withTag(vc('nc', null, 'estop'), '-S0'));
+  add('E-CTXOAY', GK, 'Công tắc xoay (chuyển mạch tay)', withTag(vc('no', null, 'turn'), '-S3'));
+  add('E-CTXOAY-3VT', GK, 'Công tắc xoay 3 vị trí (Tay–0–Tự động)', withTag([...vc('no', null, 'turn'), ...mv(vc('no'), 10), L(-1.15, -4.8, 8.85, -4.8, DASH), Tx(0.6, 1.6, 1.4, 'MAN', 0, 2), Tx(10.6, 1.6, 1.4, 'AUTO', 0, 2)], '-S3'));
+  add('E-CTCHIAKHOA', GK, 'Công tắc chìa khoá', withTag(vc('no', null, 'key'), '-S4'));
+  add('E-HANHTRINH-NO', GK, 'Công tắc hành trình thường mở', withTag(vc('no', null, 'limit'), '-B1'));
+  add('E-HANHTRINH-NC', GK, 'Công tắc hành trình thường đóng', withTag(vc('nc', null, 'limit'), '-B1'));
+  add('E-TD-TON-NO', GK, 'Tiếp điểm thường mở đóng chậm (TON)', withTag(vc('no', null, 'ton'), '-K2'));
+  add('E-TD-TON-NC', GK, 'Tiếp điểm thường đóng mở chậm (TON)', withTag(vc('nc', null, 'ton'), '-K2'));
+  add('E-TD-TOF-NO', GK, 'Tiếp điểm thường mở mở chậm (TOF)', withTag(vc('no', null, 'tof'), '-K2'));
+  add('E-TD-TOF-NC', GK, 'Tiếp điểm thường đóng đóng chậm (TOF)', withTag(vc('nc', null, 'tof'), '-K2'));
+  const coil = (extra, labels = true) => [L(0, 0, 0, -3.5), Pl(rect(-3, -3.5, 3, -6.5), true), L(0, -6.5, 0, -10), ...(labels ? [Tx(0.6, -1.6, 1.4, 'A1', 0, 2), Tx(0.6, -8.4, 1.4, 'A2', 0, 2)] : []), ...(extra || [])];
+  add('E-CUONDAY-K', GK, 'Cuộn dây công tắc tơ / rơle (dọc)', withTag(coil(), '-K1', { x: -4.5, y: -5 }));
+  add('E-CUONDAY-TON', GK, 'Cuộn dây rơle thời gian đóng chậm (TON)', withTag(coil([Pl(rect(-6.5, -3.5, -3, -6.5), true), L(-6.5, -3.5, -3, -6.5), L(-6.5, -6.5, -3, -3.5)]), '-K2'));
+  add('E-CUONDAY-TOF', GK, 'Cuộn dây rơle thời gian mở chậm (TOF)', withTag(coil([Pl(rect(-6.5, -3.5, -3, -6.5), true), Ha([rect(-6.5, -3.5, -3, -6.5)], 'SOLID', 1)]), '-K2'));
+  add('E-VANDIENTU', GK, 'Cuộn van điện từ', withTag(coil([L(-3, -6.5, 3, -3.5)]), '-Y1', { x: -4.5, y: -5 }));
+  add('E-PHANH', GK, 'Phanh điện từ', withTag(coil([Pl(rect(3, -3.5, 6.5, -6.5), true), Tx(4.75, -5, 1.8, 'B')]), '-Y2', { x: -4.5, y: -5 }));
+  add('E-DIENTROSUOI', GK, 'Điện trở sưởi (gia nhiệt)', withTag([L(0, 0, 0, -2), Pl(rect(-2, -2, 2, -8), true), L(-2, -3.5, 2, -3.5), L(-2, -5, 2, -5), L(-2, -6.5, 2, -6.5), L(0, -8, 0, -10)], '-E1'));
+  add('E-DENBAO-D', GK, 'Đèn báo (dọc, X1/X2)', withTag([L(0, 0, 0, -2.5), Ci(0, -5, 2.5), L(-1.77, -3.23, 1.77, -6.77), L(-1.77, -6.77, 1.77, -3.23), L(0, -7.5, 0, -10), Tx(0.6, -1.4, 1.4, 'X1', 0, 2), Tx(0.6, -8.6, 1.4, 'X2', 0, 2)], '-H1', { x: -4, y: -5 }));
+  add('E-COI-D', GK, 'Còi báo (dọc)', withTag([L(0, 0, 0, -3), Pl([[-3, -3], [3, -3], [1.5, -7], [-1.5, -7]], true), L(0, -7, 0, -10)], '-H2'));
+  add('E-CHUONG-D', GK, 'Chuông báo (dọc)', withTag([L(0, 0, 0, -3), L(-3, -3, 3, -3), Ar(0, -3, 3, 180, 360), L(0, -6, 0, -10)], '-H3'));
+
+  // ---------- Cảm biến & thiết bị trường ----------
+  const GS = 'Điện công nghiệp — cảm biến';
+  add('E-CB-TIEMCAN', GS, 'Cảm biến tiệm cận điện cảm (NO)', withTag(vc('no', null, 'prox'), '-B2'));
+  add('E-CB-DIENDUNG', GS, 'Cảm biến tiệm cận điện dung (NO)', withTag(vc('no', null, 'cap'), '-B3'));
+  add('E-CB-QUANG', GS, 'Cảm biến quang điện (NO)', withTag(vc('no', null, 'photo'), '-B4'));
+  add('E-CB-APSUAT', GS, 'Công tắc áp suất (NO)', withTag(vc('no', null, 'pressure'), '-B5'));
+  add('E-CB-NHIET', GS, 'Công tắc nhiệt độ / thermostat (NC)', withTag(vc('nc', null, 'temp'), '-B6'));
+  add('E-CB-PHAO', GS, 'Công tắc phao (NO)', withTag(vc('no', null, 'float'), '-B7'));
+  add('E-CB-MUC', GS, 'Công tắc mức (NO)', withTag(vc('no', null, 'level'), '-B8'));
+  add('E-CB-LUULUONG', GS, 'Công tắc lưu lượng (NO)', withTag(vc('no', null, 'flow'), '-B9'));
+  {
+    const tx3 = (label) => [Pl(rect(-4, -2, 4, -10), true), Tx(0, -6, 2.4, label), ...[-2, 0, 2].map((x, i) => L(x, -10, x, -14)), Tx(-2, -15.4, 1.2, 'BN'), Tx(0, -15.4, 1.2, 'BK'), Tx(2, -15.4, 1.2, 'BU')];
+    add('E-CB-4-20MA', GS, 'Bộ chuyển đổi tín hiệu 4–20 mA (2 dây)', withTag([Pl(rect(-4, -2, 4, -10), true), Tx(0, -5, 1.8, '4–20'), Tx(0, -7.5, 1.6, 'mA'), L(-2, -10, -2, -14), L(2, -10, 2, -14), Tx(-2, -15.4, 1.4, '+'), Tx(2, -15.4, 1.4, '−')], '-B10'));
+    add('E-CB-PNP', GS, 'Cảm biến 3 dây PNP (BN/BK/BU)', withTag(tx3('PNP'), '-B11'));
+    add('E-CB-NPN', GS, 'Cảm biến 3 dây NPN (BN/BK/BU)', withTag(tx3('NPN'), '-B12'));
+  }
+  add('E-ENCODER', GS, 'Bộ mã hoá vòng quay (encoder)', withTag([Ci(0, -6, 4), Tx(0, -6, 2.4, 'G'), L(-4.5, -6, -6.5, -6), ...[-2, 0, 2].map((x) => L(x, -9.5 - (x === 0 ? 0.5 : 0), x, -14)), Tx(-2, -15.4, 1.2, 'A'), Tx(0, -15.4, 1.2, 'B'), Tx(2, -15.4, 1.2, 'Z')], '-B13'));
+
+  // ---------- Đo lường & PLC ----------
+  const GM = 'Điện công nghiệp — đo lường & PLC';
+  const meter = (t, h = 2.2) => [L(0, 0, 0, -2), Ci(0, -5, 3), Tx(0, -5, h, t), L(0, -8, 0, -10)];
+  add('E-DH-AMPE', GM, 'Ampe kế (dọc)', withTag(meter('A'), '-P1'));
+  add('E-DH-VON', GM, 'Vôn kế (dọc)', withTag(meter('V'), '-P2'));
+  add('E-DH-TANSO', GM, 'Tần số kế (Hz)', withTag(meter('Hz', 1.8), '-P3'));
+  add('E-DH-COSPHI', GM, 'Đồng hồ hệ số công suất (cos φ)', withTag(meter('cosφ', 1.3), '-P4'));
+  add('E-DH-GIO', GM, 'Bộ đếm giờ chạy (h)', withTag([L(0, 0, 0, -2), Pl(rect(-3, -2, 3, -8), true), Tx(0, -5, 2.2, 'h'), L(0, -8, 0, -10)], '-P5'));
+  add('E-DH-DANANG', GM, 'Đồng hồ đa năng (power meter)', withTag([...P4.map((x) => L(x, 0, x, -4)), Pl(rect(-3, -4, 33, -14), true), Tx(15, -9, 2.6, 'PM  U I P Q cosφ'), ...pins(['L1', 'L2', 'L3', 'N'], P4, 0)], '-P6'));
+  add('E-ROLE-PHA', GM, 'Rơle bảo vệ mất pha / điện áp', withTag([...P3.map((x) => L(x, 0, x, -4)), Pl(rect(-3, -4, 23, -12), true), Tx(10, -8, 2.4, '3~  U<  U>'), L(5, -12, 5, -16), L(15, -12, 15, -16), Tx(5.6, -17.4, 1.4, '11', 0, 2), Tx(15.6, -17.4, 1.4, '14', 0, 2)], '-K9'));
+  {
+    const plc = (title, n, prefix, left, extra) => {
+      const H = 8 + n * 5, out = [Pl(rect(0, 0, 26, -H), true), Tx(13, -3, 2.4, title)];
+      for (let i = 0; i < n; i++) {
+        const y = -7 - i * 5; const t = prefix(i);
+        if (left) out.push(L(-6, y, 0, y), Tx(1.2, y, 1.8, t, 0, 2), Ci(-6, y, 0.6)); else out.push(L(26, y, 32, y), Tx(24.8, y, 1.8, t, 2, 2), Ci(32, y, 0.6));
+      }
+      return [...out, ...(extra || [])];
+    };
+    add('E-PLC-DI8', GM, 'PLC – mô-đun vào số 8 kênh (DI)', withTag(plc('DI 8×24VDC', 8, (i) => 'I0.' + i, true, [L(26, -7, 32, -7), Tx(24.8, -7, 1.8, 'M', 2, 2)]), '-A1', { x: -8, y: 1.5 }));
+    add('E-PLC-DO8', GM, 'PLC – mô-đun ra số 8 kênh (DO)', withTag(plc('DO 8×24VDC', 8, (i) => 'Q0.' + i, false, [L(-6, -7, 0, -7), Tx(1.2, -7, 1.8, 'L+', 0, 2), L(-6, -12, 0, -12), Tx(1.2, -12, 1.8, 'M', 0, 2)]), '-A2', { x: -8, y: 1.5 }));
+    add('E-PLC-AI4', GM, 'PLC – mô-đun vào tương tự 4 kênh (AI)', withTag(plc('AI 4×4–20mA', 8, (i) => 'AI' + (i >> 1) + (i % 2 ? '−' : '+'), true), '-A3', { x: -8, y: 1.5 }));
+    add('E-PLC-AO2', GM, 'PLC – mô-đun ra tương tự 2 kênh (AO)', withTag(plc('AO 2×0–10V', 4, (i) => 'AO' + (i >> 1) + (i % 2 ? '−' : '+'), false), '-A4', { x: -8, y: 1.5 }));
+    add('E-PLC-CPU', GM, 'PLC – CPU (nguồn 24 VDC, mạng)', withTag([Pl(rect(0, 0, 30, -26), true), Tx(15, -4, 2.6, 'CPU'), L(-6, -10, 0, -10), Tx(1.2, -10, 1.8, 'L+', 0, 2), L(-6, -15, 0, -15), Tx(1.2, -15, 1.8, 'M', 0, 2), L(-6, -20, 0, -20), Tx(1.2, -20, 1.8, 'PE', 0, 2),
+      Pl(rect(24, -14, 30, -20), true), Tx(27, -17, 1.4, 'ETH'), Pl(rect(24, -21, 30, -25), true), Tx(27, -23, 1.3, 'RS485')], '-A0', { x: -8, y: 1.5 }));
+    add('E-HMI', GM, 'Màn hình HMI', withTag([Pl(rect(0, 0, 30, -20), true), Pl(rect(3, -3, 27, -15), true), Tx(15, -9, 2.6, 'HMI'), Tx(15, -17.5, 1.4, '24VDC  ETH')], '-A5', { x: -2, y: 1.5 }));
   }
 
   /** Số ký hiệu theo nhóm (để kiểm tra) */
