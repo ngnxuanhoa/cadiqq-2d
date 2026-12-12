@@ -11,7 +11,7 @@ const near = (a, b, msg, tol = 1e-6) => ok(Math.abs(a - b) <= tol, `${msg}: ${a}
 /* Chạy lệnh bằng chuỗi đầu vào giả lập */
 function run(doc, name, inputs, preSel) {
   const sel = new Set(preSel || []); const printed = [];
-  const cad = { doc, print: (m) => printed.push(m), prec: 4, commit: (l, fn) => { doc.checkpoint(l); const r = fn(); doc.emit('change'); return r; }, undo: () => doc.undo(), setHighlight() {}, ui: {}, view: {} };
+  const cad = { doc, print: (m) => printed.push(m), prec: 4, commit: (l, fn) => { doc.checkpoint(l); const r = fn(); CAD.Hatch.updateAssoc(doc); doc.emit('change'); return r; }, undo: () => doc.undo(), setHighlight() {}, ui: {}, view: {} };
   const gen = CAD.Commands.COMMANDS[CAD.Commands.ALIASES[name]].fn(cad);
   let r = gen.next(); let i = 0; let usedPre = false;
   while (!r.done) {
@@ -850,6 +850,99 @@ console.log('— HIỆU NĂNG (bộ đệm layer, khối)');
   d.blocks['*U9'] = { name: '*U9', base: { x: 0, y: 0 }, ents: [{ type: 'circle', layer: '0', c: { x: 0, y: 0 }, r: 2 }] };
   for (const v of ['R2018', 'R12']) { const d3 = new CAD.Doc(); CAD.DXF.load(d3, CAD.DXF.save(d, { version: v })); ok(d3.blocks.THUVIEN && d3.blocks.THUVIEN.ents.length === 1 && d3.blocks['*U7'] && !d3.blocks['*U9'], `giữ block có tên chưa chèn, bỏ block vô danh thừa (${v})`); }
   let n = 0; try { n = CAD.Blocks.expand(d.entities[0], d).length; } catch (e) { /* */ } ok(n === 150000, 'mở rộng block lớn');
+}
+
+console.log('— MẶT CẮT LIÊN KẾT, GRADIENT, MẪU .PAT');
+{
+  const HT = CAD.Hatch; const V = CAD.Commands.vars;
+  const rect = (x, y, w, h) => ({ type: 'pline', closed: true, pts: [{ x, y, b: 0 }, { x: x + w, y, b: 0 }, { x: x + w, y: y + h, b: 0 }, { x, y: y + h, b: 0 }] });
+  const mk = () => { const d = new CAD.Doc(); const R = d.add(rect(0, 0, 100, 60)); const C = d.add({ type: 'circle', c: { x: 70, y: 30 }, r: 10 }); return { d, R, C }; };
+  const hatchOf = (d) => d.entities.find((e) => e.type === 'hatch');
+  const A0 = 6000 - Math.PI * 100;
+  // 1. Tạo mặt cắt liên kết (chọn điểm, có đảo)
+  let { d, R, C } = mk();
+  run(d, 'H', [{ x: 20, y: 30 }, null]); let h = hatchOf(d);
+  ok(h && h.assoc && h.assoc.src.includes(R.id) && h.assoc.src.includes(C.id) && h.assoc.seeds.length === 1, 'HATCH: mặt cắt liên kết, biên = hình chữ nhật + đảo tròn');
+  near(E.area(h), A0, 'HATCH liên kết: diện tích', 1e-6);
+  // 2. Sửa đỉnh hình chữ nhật → mặt cắt cập nhật
+  d.checkpoint('GRIP'); R.pts[1].x = 140; R.pts[2].x = 140; HT.updateAssoc(d);
+  near(E.area(h), 8400 - Math.PI * 100, 'Kéo cạnh phải 100→140: diện tích mặt cắt cập nhật', 1e-6); ok(!!h.assoc, 'vẫn liên kết sau khi sửa biên');
+  d.undo(); h = hatchOf(d); near(E.area(h), A0, 'UNDO: mặt cắt trở lại', 1e-6); ok(!!h.assoc, 'UNDO: vẫn liên kết');
+  R = d.entities.find((e) => e.type === 'pline'); C = d.entities.find((e) => e.type === 'circle');
+  // 3. Dời đảo tròn bên trong
+  run(d, 'M', [{ x: 70, y: 30 }, { x: 30, y: 30 }], [C.id]); h = hatchOf(d);
+  ok(h.assoc && h.loops.length === 2 && HT.polys(h)[1].every((p) => Math.abs(G.dist(p, { x: 30, y: 30 }) - 10) < 1e-6), 'Dời đảo tròn: lỗ mặt cắt đi theo');
+  // 4. Dời cả biên + mặt cắt
+  run(d, 'M', [{ x: 0, y: 0 }, { x: 500, y: 200 }], [R.id, C.id, h.id]); h = hatchOf(d);
+  ok(h.assoc && G.eq(HT.bboxOf(h), { minx: 500, miny: 200 }, 1e-6) || (h.assoc && Math.abs(HT.bboxOf(h).minx - 500) < 1e-6 && Math.abs(HT.bboxOf(h).miny - 200) < 1e-6), 'Dời biên + mặt cắt: vẫn liên kết, đúng vị trí');
+  near(E.area(h), A0, 'Dời biên + mặt cắt: diện tích giữ nguyên', 1e-6);
+  // 5. Chỉ dời biên (điểm chọn cũ nằm ngoài) → ánh xạ theo khung bao
+  run(d, 'M', [{ x: 0, y: 0 }, { x: -1000, y: 0 }], [R.id, C.id]); h = hatchOf(d);
+  ok(h.assoc && Math.abs(HT.bboxOf(h).minx + 500) < 1e-6, 'Chỉ dời biên: mặt cắt đi theo biên'); near(E.area(h), A0, 'Chỉ dời biên: diện tích', 1e-6);
+  // 6. SCALE biên → mặt cắt theo
+  run(d, 'SC', [{ x: -500, y: 200 }, 2], [R.id, C.id]); h = hatchOf(d); near(E.area(h), 4 * A0, 'SCALE biên ×2: diện tích ×4', 1e-6);
+  // 7. COPY biên + mặt cắt: bản gốc vẫn liên kết, bản sao bỏ liên kết
+  const n0 = d.entities.length; run(d, 'CO', [{ x: 0, y: 0 }, { x: 0, y: 1000 }, null], [R.id, C.id, h.id]);
+  const hs = d.entities.filter((e) => e.type === 'hatch'); ok(d.entities.length === n0 + 3 && hs.length === 2 && !!hs[0].assoc && !hs[1].assoc, 'COPY: mặt cắt gốc giữ liên kết, bản sao không');
+  // 8. Dời riêng mặt cắt → bỏ liên kết
+  run(d, 'M', [{ x: 0, y: 0 }, { x: 5, y: 0 }], [hs[0].id]); ok(!hs[0].assoc, 'Dời riêng mặt cắt: bỏ liên kết');
+  // 9. Xoá biên → bỏ liên kết, vẫn giữ mặt cắt
+  ({ d, R, C } = mk()); run(d, 'H', [{ x: 20, y: 30 }, null]); run(d, 'E', [], [C.id]); h = hatchOf(d);
+  ok(h && !h.assoc && h.loops.length === 2, 'Xoá đảo: mặt cắt còn nguyên, bỏ liên kết');
+  // 10. Chọn đối tượng (Select) + tuỳ chọn tắt liên kết
+  ({ d, R, C } = mk()); run(d, 'H', ['Select', [C.id], null]); h = hatchOf(d);
+  ok(h.assoc && h.assoc.sel[0] === C.id, 'HATCH Select: liên kết theo đối tượng chọn');
+  run(d, 'SC', [{ x: 70, y: 30 }, 0.5], [C.id]); near(E.area(h), Math.PI * 25, 'SCALE đường tròn ×0.5: mặt cắt theo', 1e-6);
+  ({ d, R, C } = mk()); run(d, 'H', ['Associative', { x: 20, y: 30 }, null]); ok(!hatchOf(d).assoc, 'Tắt Associative: mặt cắt không liên kết'); V.hatchAssoc = true;
+  // 11. DXF R2018: giữ liên kết qua handle
+  ({ d, R, C } = mk()); run(d, 'H', [{ x: 20, y: 30 }, null]);
+  { const t = CAD.DXF.save(d, { version: 'R2018' }); ok(/"t":"hx"/.test(t.replace(/\r?\n\s*1000\r?\n/g, '')), 'R2018: ghi XDATA liên kết');
+    const d2 = new CAD.Doc(); CAD.DXF.load(d2, t); const h2 = hatchOf(d2); const R2 = d2.entities.find((e) => e.type === 'pline'), C2 = d2.entities.find((e) => e.type === 'circle');
+    ok(h2 && h2.assoc && h2.assoc.src.includes(R2.id) && h2.assoc.src.includes(C2.id), 'R2018 đọc lại: liên kết trỏ đúng đối tượng biên');
+    run(d2, 'M', [{ x: 70, y: 30 }, { x: 30, y: 30 }], [C2.id]); ok(HT.polys(hatchOf(d2))[1].every((p) => Math.abs(G.dist(p, { x: 30, y: 30 }) - 10) < 1e-6), 'R2018 đọc lại: sửa biên → mặt cắt cập nhật'); }
+  // 12. GRADIENT
+  ({ d, R, C } = mk());
+  run(d, 'GD', ['Type', 'SPHERICAL', 'Color', '#ff0000', '5', 'Angle', 30, { x: 20, y: 30 }, null]); h = hatchOf(d);
+  ok(h && h.grad && h.grad.name === 'SPHERICAL' && h.grad.c1 === '#ff0000' && h.grad.c2 === CAD.ACI[5] && Math.abs(h.ang - G.rad(30)) < 1e-9 && h.pat === 'SOLID' && h.assoc, 'GRADIENT: kiểu, 2 màu, góc, liên kết');
+  near(E.area(h), A0, 'GRADIENT: diện tích', 1e-6);
+  const gsp = HT.gradSpec(h); ok(gsp.kind === 'rad' && gsp.stops.length === 2 && gsp.stops[0][1] === CAD.ACI[5], 'GRADIENT cầu: tâm sáng màu 2');
+  h.grad.name = 'LINEAR'; h.ang = 0; const gl = HT.gradSpec(h); ok(gl.kind === 'lin' && Math.abs(gl.p0.x) < 1e-9 && Math.abs(gl.p1.x - 100) < 1e-9, 'GRADIENT tuyến tính 0°: từ trái sang phải');
+  h.grad.name = 'INVCYLINDER'; ok(HT.gradSpec(h).stops[0][1] === h.grad.c2 && HT.gradSpec(h).stops[1][1] === h.grad.c1, 'GRADIENT trụ ngược: đảo màu');
+  h.grad.name = 'HEMISPHERICAL'; h.ang = G.rad(30);
+  for (const ver of ['R2018', 'R12']) {
+    const t = CAD.DXF.save(d, { version: ver }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, t); const h2 = hatchOf(d2);
+    ok(h2 && h2.grad && h2.grad.name === 'HEMISPHERICAL' && h2.grad.c1 === '#ff0000' && h2.grad.c2 === CAD.ACI[5] && Math.abs(h2.ang - G.rad(30)) < 1e-9, ver + ': giữ gradient');
+    near(E.area(h2), A0, ver + ': diện tích gradient', 1e-6);
+  }
+  { const t = CAD.DXF.save(d, { version: 'R2018' }); ok(/\n\s*450\r?\n1\r?\n/.test(t) && /\n\s*470\r?\nHEMISPHERICAL\r?\n/.test(t), 'R2018: mã gradient chuẩn (450/470) cho AutoCAD'); }
+  // 13. Mẫu .pat
+  const pat = `;; Thử
+*TILE45, Gạch lát 45°
+45, 0,0, 0,5
+135, 0,0, 0,5, 3,-2
+*EMPTY, rỗng
+*ANSI31, ghi đè (bỏ qua)
+45, 0,0, 0,1
+;%TYPE=MODEL
+*DASHY,Nét đứt
+0, 0,0, 0,4, 6,-2,0,-2
+`;
+  const pm = HT.parsePat(pat); ok(Object.keys(pm).join() === 'TILE45,ANSI31,DASHY' && pm.TILE45.d === 'Gạch lát 45°' && pm.TILE45.f[1].join() === '135,0,0,0,5,3,-2' && pm.DASHY.f[0].length === 9, 'parsePat: đọc tên, mô tả, dòng mẫu, bỏ chú thích & mẫu rỗng');
+  const added = HT.addPatterns(pm, 'thu.pat', false); ok(added.join() === 'TILE45,DASHY' && HT.PATTERNS.ANSI31.d !== 'ghi đè (bỏ qua)', 'addPatterns: không ghi đè mẫu gốc');
+  ({ d, R, C } = mk()); run(d, 'H', ['Pattern', 'tile45', 'Scale', 2, 'Angle', 15, { x: 20, y: 30 }, null]); h = hatchOf(d);
+  ok(h.pat === 'TILE45' && h.pdef && h.pdef.length === 2, 'HATCH mẫu .pat: mặt cắt mang định nghĩa mẫu');
+  const nseg = HT.segments(h).length; ok(nseg > 50, 'Mẫu .pat sinh đường (' + nseg + ')');
+  const t18 = CAD.DXF.save(d, { version: 'R2018' }), t12 = CAD.DXF.save(d, { version: 'R12' });
+  ok(HT.clearUserPatterns() === 2 && !HT.PATTERNS.TILE45, 'Xoá mẫu đã nạp');
+  near(HT.segments(h).length, nseg, 'Mẫu đã xoá khỏi thư viện: mặt cắt vẫn vẽ theo định nghĩa kèm theo', 0);
+  for (const [ver, t] of [['R2018', t18], ['R12', t12]]) { const d2 = new CAD.Doc(); CAD.DXF.load(d2, t); const h2 = hatchOf(d2); ok(h2 && h2.pat === 'TILE45' && h2.pdef && HT.segments(h2).length === nseg, ver + ': giữ mẫu .pat (' + (h2 && HT.segments(h2).length) + ')'); }
+  // HATCH do AutoCAD ghi (không có XDATA CADIQQ): dựng lại mẫu từ 78 đường
+  { const L = t18.split(/\r?\n/); const out = []; let type = null, skip = false;
+    for (let k = 0; k + 1 < L.length; k += 2) { const c = +L[k], v = L[k + 1]; if (c === 0) { type = v.trim(); skip = false; } if (type === 'HATCH' && c === 1001) skip = v.trim() === 'CADIQQ'; else if (c >= 1000 && skip) continue; if (skip && c === 1001) continue; if (!(type === 'HATCH' && skip)) out.push(L[k], v); }
+    const d2 = new CAD.Doc(); CAD.DXF.load(d2, out.join('\r\n')); const h2 = hatchOf(d2);
+    ok(h2 && !h2.assoc && h2.pdef && h2.pdef.length === 2, 'HATCH không XDATA: dựng lại định nghĩa mẫu từ DXF');
+    ok(h2 && h2.pdef.every((f, i) => f.length === h.pdef[i].length && f.every((v, j) => Math.abs(v - h.pdef[i][j]) < 1e-6)), 'HATCH không XDATA: định nghĩa mẫu khớp file .pat: ' + JSON.stringify(h2 && h2.pdef));
+  }
 }
 
 console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);

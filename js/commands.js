@@ -1115,36 +1115,86 @@
   });
 
   /* ================= MẶT CẮT ================= */
-  vars.hatchPat = 'ANSI31'; vars.hatchScale = 1; vars.hatchAng = 0;
-  def('HATCH', ['H', 'BH', 'BHATCH'], 'Tô mặt cắt (chọn điểm trong vùng kín)', function* (cad) {
+  vars.hatchPat = 'ANSI31'; vars.hatchScale = 1; vars.hatchAng = 0; vars.hatchAssoc = true;
+  vars.grad = { name: 'LINEAR', c1: '#0000ff', c2: '#ffff00', shift: 0 }; vars.gradAng = 0;
+  /** Màu nhập: #rrggbb | r,g,b | số ACI 1–255 */
+  const parseColor = (s) => {
+    const t = String(s || '').trim(); let m;
+    if ((m = /^#?([0-9a-f]{6})$/i.exec(t))) return '#' + m[1].toLowerCase();
+    if ((m = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/.exec(t)) && [m[1], m[2], m[3]].every((v) => +v <= 255)) return '#' + [m[1], m[2], m[3]].map((v) => (+v).toString(16).padStart(2, '0')).join('');
+    if (/^\d{1,3}$/.test(t) && +t >= 1 && +t <= 255) return CAD.ACI[+t];
+    return null;
+  };
+  CAD.parseColor = parseColor;
+  function* hatchCmd(cad, grad) {
     const H = CAD.Hatch; const loops = []; const groups = [];
-    const mkH = () => ({ type: 'hatch', loops: loops.map((l) => l.map((p) => ({ ...p }))), pat: vars.hatchPat, scale: vars.hatchScale, ang: G.rad(vars.hatchAng), org: { x: 0, y: 0 } });
+    const mkH = () => {
+      const h = { type: 'hatch', loops: loops.map((l) => l.map((p) => ({ ...p }))), scale: vars.hatchScale, ang: G.rad(grad ? vars.gradAng : vars.hatchAng), org: { x: 0, y: 0 } };
+      if (grad) { h.pat = 'SOLID'; h.grad = Object.assign({}, vars.grad); } else H.setPattern(h, vars.hatchPat);
+      return h;
+    };
     const candidates = () => {
       const vb = cad.view && cad.view.viewBox ? cad.view.viewBox() : null;
       return cad.doc.entities.filter((e) => cad.doc.isVisible(e) && e.type !== 'hatch' && e.type !== 'text' && e.type !== 'dim' && (!vb || (() => { const b = cad.view.bb(e); return !(b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy); })()));
     };
-    cad.print(`Mẫu: ${vars.hatchPat}, tỉ lệ: ${vars.hatchScale}, góc: ${vars.hatchAng}°. Mẫu có sẵn: ${Object.keys(H.PATTERNS).join(', ')}`);
+    const status = () => cad.print(grad
+      ? `Gradient: ${vars.grad.name} (${H.GRADS[vars.grad.name] || ''}), màu ${vars.grad.c1} → ${vars.grad.c2}, góc ${vars.gradAng}°, ${vars.grad.shift ? 'lệch tâm' : 'căn giữa'}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}.`
+      : `Mẫu: ${vars.hatchPat}, tỉ lệ: ${vars.hatchScale}, góc: ${vars.hatchAng}°, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}.`);
+    status();
+    if (!grad) cad.print(`Mẫu có sẵn: ${Object.keys(H.PATTERNS).join(', ')}`);
+    const kws = grad ? ['Select', 'Type', 'Color', 'Angle', 'Centered', 'Associative', 'Undo'] : ['Select', 'Pattern', 'Scale', 'Angle', 'Associative', 'Undo'];
     for (;;) {
-      const r = yield P('Chọn điểm bên trong vùng kín (Enter để kết thúc)', { keywords: ['Select', 'Pattern', 'Scale', 'Angle', 'Undo'], nosnap: true, preview: () => (loops.length ? [Object.assign(mkH(), { _c: '#9fc5ff' })] : []) });
+      const r = yield P('Chọn điểm bên trong vùng kín (Enter để kết thúc)', { keywords: kws, nosnap: true, preview: () => (loops.length ? [Object.assign(mkH(), grad ? {} : { _c: '#9fc5ff' })] : []) });
       if (r == null) break;
-      if (r === 'Pattern') { const k = yield K('Tên mẫu', Object.keys(H.PATTERNS), { def: vars.hatchPat }); if (k) vars.hatchPat = k; continue; }
+      if (r === 'Pattern') {
+        const k = yield T(`Tên mẫu (${Object.keys(H.PATTERNS).length} mẫu, PATLOAD để nạp file .pat)`, { def: vars.hatchPat });
+        const u = String(k || '').trim().toUpperCase(); if (!u) continue;
+        if (H.PATTERNS[u]) { vars.hatchPat = u; status(); } else cad.print(`Không có mẫu "${u}". Dùng PATLOAD để nạp file .pat.`, 'err');
+        continue;
+      }
+      if (r === 'Type') { const k = yield K('Kiểu gradient', Object.keys(H.GRADS), { def: vars.grad.name }); if (k) { vars.grad.name = k; status(); } continue; }
+      if (r === 'Color') {
+        for (const key of ['c1', 'c2']) {
+          const t = yield T(`Màu ${key === 'c1' ? 1 : 2} (#rrggbb, R,G,B hoặc số ACI)`, { def: vars.grad[key] });
+          const c = parseColor(t); if (c) vars.grad[key] = c; else if (t) cad.print('Màu không hợp lệ.', 'err');
+        }
+        status(); continue;
+      }
+      if (r === 'Centered') { vars.grad.shift = vars.grad.shift ? 0 : 0.25; status(); continue; }
+      if (r === 'Associative') { vars.hatchAssoc = !vars.hatchAssoc; status(); continue; }
       if (r === 'Scale') { const k = yield N('Tỉ lệ mẫu', { def: vars.hatchScale }); if (typeof k === 'number' && k > 0) vars.hatchScale = k; continue; }
-      if (r === 'Angle') { const k = yield A('Góc mẫu', { def: vars.hatchAng }); if (typeof k === 'number') vars.hatchAng = k; continue; }
-      if (r === 'Undo') { const n = groups.pop(); if (n) loops.splice(loops.length - n, n); continue; }
+      if (r === 'Angle') { const k = yield A(grad ? 'Góc gradient' : 'Góc mẫu', { def: grad ? vars.gradAng : vars.hatchAng }); if (typeof k === 'number') { if (grad) vars.gradAng = k; else vars.hatchAng = k; } continue; }
+      if (r === 'Undo') { const g = groups.pop(); if (g) loops.splice(loops.length - g.n, g.n); continue; }
       if (r === 'Select') {
-        const ids = (yield S('Chọn đường bao kín (đa tuyến kín, đường tròn)', { noPre: true })) || []; let n = 0;
-        for (const id of ids) { const l = H.loopFromEntity(cad.doc.get(id)); if (l) { loops.push(l); n++; } }
-        if (n) groups.push(n); cad.print(n ? `Đã thêm ${n} đường bao.` : 'Không có đối tượng kín nào.'); continue;
+        const ids = (yield S('Chọn đường bao kín (đa tuyến kín, đường tròn)', { noPre: true })) || []; const got = [];
+        for (const id of ids) { const l = H.loopFromEntity(cad.doc.get(id)); if (l) { loops.push(l); got.push(id); } }
+        if (got.length) groups.push({ n: got.length, sel: got }); cad.print(got.length ? `Đã thêm ${got.length} đường bao.` : 'Không có đối tượng kín nào.'); continue;
       }
       if (!isPt(r)) continue;
       const res = H.findBoundary(cad.doc, r, candidates());
       if (!res) { cad.print('Không tìm thấy vùng kín bao quanh điểm này (hãy kiểm tra các khe hở hoặc thu phóng để thấy toàn bộ biên).', 'err'); continue; }
-      loops.push(...res.loops); groups.push(res.loops.length);
+      loops.push(...res.loops); groups.push({ n: res.loops.length, seed: { x: r.x, y: r.y }, src: res.src, outer: res.outer });
       cad.print(`Đã tìm thấy vùng: diện tích ${G.fmt(res.area, cad.prec)}${res.loops.length > 1 ? `, ${res.loops.length - 1} đảo` : ''}.`);
     }
     if (!loops.length) return;
-    const h = mkH(); cad.commit('HATCH', () => cad.doc.add(h));
-    cad.print(`Đã tạo mặt cắt ${h.pat}, diện tích = ${G.fmt(E.area(h), cad.prec)}`);
+    const h = mkH();
+    if (vars.hatchAssoc) {
+      const seeds = groups.filter((g) => g.seed).map((g) => g.seed), src = [...new Set(groups.flatMap((g) => g.src || []))], sel = [...new Set(groups.flatMap((g) => g.sel || []))];
+      const outer = groups.filter((g) => g.seed).map((g) => g.outer || []);
+      if (src.length || sel.length) { h.assoc = { seeds, outer, src, sel }; H.stampAssoc(h, new Map(cad.doc.entities.map((e) => [e.id, e])), cad.doc); }
+    }
+    cad.commit(grad ? 'GRADIENT' : 'HATCH', () => cad.doc.add(h));
+    cad.print(`Đã tạo ${grad ? 'mặt tô gradient ' + h.grad.name : 'mặt cắt ' + h.pat}${h.assoc ? ' (liên kết)' : ''}, diện tích = ${G.fmt(E.area(h), cad.prec)}`);
+  }
+  def('HATCH', ['H', 'BH', 'BHATCH'], 'Tô mặt cắt (chọn điểm trong vùng kín)', function* (cad) { yield* hatchCmd(cad, false); });
+  def('GRADIENT', ['GD', 'TOMAU'], 'Tô chuyển màu (gradient) cho vùng kín', function* (cad) { yield* hatchCmd(cad, true); });
+  def('PATLOAD', ['NAPMAU', 'HPLOAD'], 'Nạp mẫu mặt cắt từ file .pat', function* (cad) {
+    const H = CAD.Hatch; const user = Object.keys(H.PATTERNS).filter((k) => H.PATTERNS[k].user);
+    if (user.length) cad.print(`Mẫu đã nạp (${user.length}): ${user.join(', ')}`);
+    const k = yield K('Nạp file .pat hoặc xoá mẫu đã nạp', ['Load', 'Clear'], { def: 'Load' });
+    if (k === 'Clear') { const n = H.clearUserPatterns(); cad.print(`Đã xoá ${n} mẫu đã nạp (các mặt cắt đang dùng vẫn giữ định nghĩa mẫu).`); return; }
+    if (k !== 'Load') return;
+    if (cad.pickPatFiles) cad.pickPatFiles(); else cad.print('Không mở được hộp chọn file.', 'err');
   });
 
   /* ================= KHỐI ================= */

@@ -71,8 +71,19 @@
     const noteLayer = (n) => { if (!layerNames.has(String(n).toUpperCase())) extraLayers.add(String(n)); };
 
     /* ---------- Đối tượng ---------- */
+    /* Mặt cắt liên kết: cấp sẵn handle cho đối tượng biên để mặt cắt tham chiếu được (XDATA CADIQQ) */
+    const preH = new Map(), refH = new Map(), hatchIds = new Map();
+    for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) {
+      let byId = null;
+      for (const e of list) {
+        if (e.type !== 'hatch' || !e.assoc) continue;
+        if (!byId) byId = new Map(list.map((x) => [x.id, x]));
+        for (const id of [...(e.assoc.src || []), ...(e.assoc.sel || [])]) { const o = byId.get(id); if (o && !refH.has(o)) { const hh = H(); preH.set(o, hh); refH.set(o, hh); } }
+        hatchIds.set(e, byId);
+      }
+    }
     const common = (type, e, owner, paper, lay) => {
-      w(0, type); const hh = H(); w(5, hh); w(330, owner); w(100, 'AcDbEntity'); if (paper) wi(67, 1);
+      w(0, type); let hh = preH.get(e); if (hh) preH.delete(e); else hh = H(); w(5, hh); w(330, owner); w(100, 'AcDbEntity'); if (paper) wi(67, 1);
       const ln = lay || e.layer || '0'; noteLayer(ln); w(8, clean(ln));
       if (e.lt && e.lt !== 'BYLAYER') { noteLt(e.lt); w(6, LT_NAME(e.lt)); }
       if (e.color === 'BYBLOCK') wi(62, 0);
@@ -145,7 +156,7 @@
           break;
         }
         case 'hatch': {
-          const P = CAD.Hatch.PATTERNS[String(e.pat || '').toUpperCase()]; const solid = !P || !P.f;
+          const HT = CAD.Hatch; const P = HT.isSolid(e) ? null : HT.patOf(e); const solid = !P || !P.f;
           common('HATCH', e, owner, paper, lay); w(100, 'AcDbHatch'); wp(10, { x: 0, y: 0 }); w(210, 0); w(220, 0); w(230, 1);
           w(2, solid ? 'SOLID' : String(e.pat).toUpperCase()); wi(70, solid ? 1 : 0); wi(71, 0); wi(91, e.loops.length);
           e.loops.forEach((l, i) => {
@@ -165,6 +176,21 @@
             }
           }
           w(47, 1); wi(98, 1); const sp = e.loops[0][0]; w(10, sp.x); w(20, sp.y);
+          if (e.grad) {
+            const g = e.grad; const c1 = g.c1 || '#0000ff', c2 = g.c2 || '#ffff00';
+            wi(450, 1); wi(451, 0); w(460, e.ang || 0); w(461, g.shift || 0); wi(452, 0); w(462, 0); wi(453, 2);
+            w(463, 0); wi(63, nearestAci(c1)); wi(421, hexInt(c1)); w(463, 1); wi(63, nearestAci(c2)); wi(421, hexInt(c2));
+            w(470, String(g.name || 'LINEAR').toUpperCase());
+          }
+          const x = {};
+          if (P && !HT.PATTERNS[String(e.pat || '').toUpperCase()] || (P && P.user)) x.pdef = P.f;
+          if (e.grad) x.grad = e.grad;
+          const byId = hatchIds.get(e);
+          if (e.assoc && byId) {
+            const hs = (ids) => (ids || []).map((id) => refH.get(byId.get(id))).filter(Boolean);
+            x.assoc = { seeds: e.assoc.seeds || [], outerH: (e.assoc.outer || []).map(hs), srcH: hs(e.assoc.src), selH: hs(e.assoc.sel) };
+          }
+          if (Object.keys(x).length) xd(Object.assign({ t: 'hx' }, x));
           break;
         }
         case 'dim': {

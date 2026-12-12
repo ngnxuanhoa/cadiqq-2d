@@ -78,7 +78,25 @@
       if (sv) { v.scale = sv.s; v.ox = sv.ox; v.oy = sv.oy; v.invalidate(); } else v.zoomExtents();
       this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
     }
-    commit(label, fn) { this.doc.checkpoint(label); const r = fn(); this.doc.dirty = true; this.doc.emit('change'); return r; }
+    commit(label, fn) {
+      this.doc.checkpoint(label); const r = fn();
+      const a = CAD.Hatch.updateAssoc(this.doc); if (a.dropped) this.print(CAD.t(`${a.dropped} mặt cắt đã bỏ liên kết (không dò lại được đường bao).`));
+      this.doc.dirty = true; this.doc.emit('change'); return r;
+    }
+    /** Nạp mẫu mặt cắt từ (các) file .pat */
+    loadPatFiles(files) {
+      for (const f of files) f.text().then((txt) => {
+        const added = CAD.Hatch.addPatterns(CAD.Hatch.parsePat(txt), f.name);
+        if (added.length) this.print(CAD.t(`Đã nạp ${added.length} mẫu từ ${f.name}: ${added.slice(0, 40).join(', ')}${added.length > 40 ? '…' : ''}`));
+        else this.print(CAD.t(`Không có mẫu mới nào trong ${f.name}.`), 'err');
+        this.ui.refreshAll();
+      });
+    }
+    pickPatFiles() {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pat,.PAT'; inp.multiple = true;
+      inp.addEventListener('change', () => this.loadPatFiles([...inp.files]));
+      inp.click();
+    }
     print(msg, cls) {
       const h = $('#cmdHistory'); const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = msg; h.append(d);
       while (h.childNodes.length > 500) h.removeChild(h.firstChild);
@@ -469,7 +487,8 @@
       // Kéo thả file DXF
       window.addEventListener('dragover', (e) => e.preventDefault());
       window.addEventListener('drop', (e) => {
-        e.preventDefault(); const f = e.dataTransfer.files[0]; if (!f || !/\.(dxf|dwg)$/i.test(f.name)) return; if (!this.confirmDiscard()) return;
+        e.preventDefault(); const pats = [...e.dataTransfer.files].filter((x) => /\.pat$/i.test(x.name)); if (pats.length) { this.loadPatFiles(pats); return; }
+        const f = e.dataTransfer.files[0]; if (!f || !/\.(dxf|dwg)$/i.test(f.name)) return; if (!this.confirmDiscard()) return;
         const p = native && native.pathOf ? native.pathOf(f) : null;
         if (p && /\.dwg$/i.test(f.name)) { this.openNative(p); return; }
         f.arrayBuffer().then((b) => this.loadDXF(b, f.name, p));

@@ -84,6 +84,7 @@
     HELP: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>',
     OSNAP: '<rect x="8" y="8" width="8" height="8"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',
     HATCH: '<rect x="3" y="3" width="18" height="18"/><path d="M3 11l8-8M3 19L19 3M11 21l10-10M5 21l16-16" stroke-width="1"/>',
+    GRADIENT: '<defs><linearGradient id="icg" x1="0" x2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".1"/><stop offset="1" stop-color="currentColor" stop-opacity=".9"/></linearGradient></defs><rect x="3" y="3" width="18" height="18" fill="url(#icg)"/>',
     BLOCK: '<rect x="3" y="3" width="8" height="8"/><circle cx="17" cy="7" r="4"/><path d="M3 21l4-7 4 7zM14 14h7v7h-7z"/>',
     INSERT: '<rect x="9" y="3" width="12" height="12" stroke-dasharray="2 2"/><path d="M3 21l8-8M11 13H6M11 13v5"/>',
     BLOCKLIB: '<path d="M4 4h6v16H4zM10 4h5v16h-5zM15 5l4-1 3 15-4 1z"/>',
@@ -105,7 +106,7 @@
 
   const RIBBON = {
     home: [
-      { t: 'Vẽ', b: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc'], ['RECTANG', 'Rectang'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['TEXT', 'Text'], ['POINT', 'Point'], ['HATCH', 'Hatch']] },
+      { t: 'Vẽ', b: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc'], ['RECTANG', 'Rectang'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['TEXT', 'Text'], ['POINT', 'Point'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient']] },
       { t: 'Khối', b: [['BLOCK', 'Tạo khối'], ['INSERT', 'Chèn'], ['BLOCKLIB', 'Thư viện'], ['BEDIT', 'Sửa khối']] },
       { t: 'Hiệu chỉnh', small: true, b: [['MOVE', 'Move'], ['COPY', 'Copy'], ['ROTATE', 'Rotate'], ['SCALE', 'Scale'], ['MIRROR', 'Mirror'], ['STRETCH', 'Stretch'], ['OFFSET', 'Offset'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ARRAYPOLAR', 'Polar Arr.'], ['JOIN', 'Join'], ['BREAK', 'Break'], ['EXPLODE', 'Explode'], ['ERASE', 'Erase'], ['MATCHPROP', 'Match']] },
       { t: 'Layer & Thuộc tính', custom: 'props' },
@@ -443,11 +444,32 @@
           break;
         }
         case 'hatch': {
-          const ps = h('select'); for (const [k, v] of Object.entries(CAD.Hatch.PATTERNS)) ps.append(h('option', { value: k }, `${k} — ${v.d}`));
-          if (!CAD.Hatch.PATTERNS[e.pat]) ps.append(h('option', { value: e.pat }, e.pat)); ps.value = e.pat;
-          ps.addEventListener('change', () => app.commit('PROPS', () => { e.pat = ps.value; })); row('Mẫu', ps);
-          num('Tỉ lệ mẫu', () => e.scale || 1, (v) => { if (v > 0) e.scale = v; });
-          num('Góc mẫu', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
+          const HT = CAD.Hatch;
+          const kind = h('select'); kind.append(h('option', { value: 'pat' }, 'Mẫu mặt cắt'), h('option', { value: 'grad' }, 'Gradient (chuyển màu)')); kind.value = e.grad ? 'grad' : 'pat';
+          kind.addEventListener('change', () => app.commit('PROPS', () => {
+            if (kind.value === 'grad') { e.grad = Object.assign({}, CAD.Commands.vars.grad); e.pat = 'SOLID'; delete e.pdef; } else HT.setPattern(e, CAD.Commands.vars.hatchPat || 'ANSI31');
+          })); row('Kiểu tô', kind);
+          if (e.grad) {
+            const gs = h('select'); for (const [k, v] of Object.entries(HT.GRADS)) gs.append(h('option', { value: k }, `${k} — ${v}`)); gs.value = e.grad.name || 'LINEAR';
+            gs.addEventListener('change', () => app.commit('PROPS', () => { e.grad.name = gs.value; })); row('Kiểu gradient', gs);
+            for (const [key, lbl] of [['c1', 'Màu 1'], ['c2', 'Màu 2']]) {
+              const ci = h('input', { type: 'color', value: e.grad[key] || '#000000' });
+              ci.addEventListener('change', () => app.commit('PROPS', () => { e.grad[key] = ci.value; })); row(lbl, ci);
+            }
+            num('Góc', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
+            const ce = h('select'); ce.append(h('option', { value: '1' }, 'Có'), h('option', { value: '0' }, 'Không')); ce.value = e.grad.shift ? '0' : '1';
+            ce.addEventListener('change', () => app.commit('PROPS', () => { e.grad.shift = ce.value === '1' ? 0 : 0.25; })); row('Căn giữa', ce);
+          } else {
+            const ps = h('select'); for (const [k, v] of Object.entries(HT.PATTERNS)) ps.append(h('option', { value: k }, `${k} — ${v.d}${v.user ? ' (.pat)' : ''}`));
+            const cur = String(e.pat || '').toUpperCase(); if (!HT.PATTERNS[cur]) ps.append(h('option', { value: cur }, `${cur}${e.pdef ? ' (kèm bản vẽ)' : ''}`)); ps.value = cur;
+            ps.addEventListener('change', () => app.commit('PROPS', () => { HT.setPattern(e, ps.value); })); row('Mẫu', ps);
+            const lb = h('button', { class: 'btn' }, 'Nạp mẫu .pat…'); lb.addEventListener('click', () => app.pickPatFiles()); row('', lb);
+            num('Tỉ lệ mẫu', () => e.scale || 1, (v) => { if (v > 0) e.scale = v; });
+            num('Góc mẫu', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
+          }
+          const as = h('select'); as.append(h('option', { value: '1' }, 'Có'), h('option', { value: '0' }, 'Không')); as.value = e.assoc ? '1' : '0'; if (!e.assoc) as.disabled = true;
+          as.title = 'Mặt cắt liên kết tự cập nhật khi sửa đường bao. Chỉ có thể bỏ liên kết; muốn liên kết lại hãy tạo lại mặt cắt.';
+          as.addEventListener('change', () => app.commit('PROPS', () => { if (as.value === '0') delete e.assoc; })); row('Liên kết', as);
           num('Số đường bao', () => e.loops.length, null, true);
           num('Diện tích', () => E.area(e), null, true); num('Chu vi', () => E.length(e), null, true);
           break;

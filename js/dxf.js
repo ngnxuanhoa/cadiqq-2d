@@ -350,7 +350,7 @@
   /** INSERT → tham chiếu khối (giữ liên kết). MINSERT → nhiều tham chiếu. XDATA CADIQQ → khôi phục mặt cắt */
   function convertInsert(rec, o, ctx) {
     const xd = xdata(rec, 'CADIQQ'); let dynX = null;
-    if (xd) { try { const j = JSON.parse(xd); if (j.t === 'hatch') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'hatch', loops: j.loops, pat: j.pat, scale: j.scale, ang: j.ang, org: j.org })]; }
+    if (xd) { try { const j = JSON.parse(xd); if (j.t === 'hatch') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'hatch', loops: j.loops, pat: j.pat, scale: j.scale, ang: j.ang, org: j.org }, j.pdef ? { pdef: j.pdef } : {}, j.grad ? { grad: j.grad } : {})]; }
       if (j.t === 'tblock') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'tblock', p: j.p, w: j.w, h: j.h, style: j.style, ml: j.ml, mo: j.mo, f: j.f || {} })]; }
       if (j.t === 'fcf') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows })]; }
       if (j.t === 'dyn' && j.name && ctx.blocks[String(j.name).toUpperCase()]) dynX = j; } catch (e) { /* bỏ qua */ } }
@@ -429,7 +429,36 @@
       if (loop.length >= 2) loops.push(flip ? loop.map((p) => ({ x: -p.x, y: p.y, b: -p.b })) : loop);
     }
     if (!loops.length) { ctx.unsupported['HATCH (rỗng)'] = (ctx.unsupported['HATCH (rỗng)'] || 0) + 1; return []; }
-    return [Object.assign(o, { type: 'hatch', loops, pat: solid ? 'SOLID' : pat, scale: gn(rec, 41, 1) || 1, ang: gn(rec, 52, 0) * D2R })];
+    const scale = gn(rec, 41, 1) || 1, ang = gn(rec, 52, 0) * D2R;
+    const h = Object.assign(o, { type: 'hatch', loops, pat: solid ? 'SOLID' : pat, scale, ang });
+    // Định nghĩa mẫu ghi trong HATCH (78 đường) → dùng khi tên mẫu không có trong thư viện
+    if (!solid && !CAD.Hatch.PATTERNS[pat]) {
+      let k = g.findIndex((x, q) => q >= i && x[0] === 78);
+      if (k >= 0) {
+        const nl = parseInt(g[k][1], 10) || 0; k++; const pdef = [];
+        const nx = (code) => { while (k < g.length && g[k][0] !== code && g[k][0] < 1000) k++; return k < g.length && g[k][0] === code ? +g[k++][1] : NaN; };
+        for (let q = 0; q < nl; q++) {
+          const a = nx(53), bx = nx(43), by = nx(44), ox = nx(45), oy = nx(46); const nd = nx(79); if (![a, bx, by, ox, oy].every(isFinite)) break;
+          const dashes = []; for (let d = 0; d < (nd || 0); d++) dashes.push(nx(49) / scale);
+          const au = a * D2R; const u = { x: Math.cos(au), y: Math.sin(au) }, n = G.perp(u);
+          const b = G.rot({ x: bx, y: by }, { x: 0, y: 0 }, -ang); const off = { x: ox, y: oy };
+          pdef.push([+(a - ang / D2R).toFixed(8), b.x / scale, b.y / scale, G.dot(off, u) / scale, G.dot(off, n) / scale, ...dashes]);
+        }
+        if (pdef.length) h.pdef = pdef;
+      }
+    }
+    // Tô chuyển màu (gradient)
+    if (parseInt(gv(rec, 450, '0'), 10) === 1) {
+      const cols = g.filter((x) => x[0] === 421).map((x) => '#' + (parseInt(x[1], 10) >>> 0 & 0xffffff).toString(16).padStart(6, '0'));
+      const tint = gn(rec, 462, 0); const c1 = cols[0] || '#0000ff';
+      const c2 = cols[1] || (parseInt(gv(rec, 452, '0'), 10) === 1 ? (tint >= 0.5 ? CAD.Hatch.mix(c1, '#ffffff', (tint - 0.5) * 2) : CAD.Hatch.mix(c1, '#000000', (0.5 - tint) * 2)) : '#ffff00');
+      h.pat = 'SOLID'; h.grad = { name: String(gv(rec, 470, 'LINEAR') || 'LINEAR').trim().toUpperCase(), c1, c2, shift: gn(rec, 461, 0) };
+      h.ang = gn(rec, 460, 0);
+    }
+    // Thông tin riêng của CADIQQ (mẫu .pat, gradient, liên kết)
+    const xs = xdata(rec, 'CADIQQ');
+    if (xs) { try { const j = JSON.parse(xs); if (j.t === 'hx') { if (j.pdef) h.pdef = j.pdef; if (j.grad) h.grad = j.grad; if (j.assoc && ctx.depth === 0) h._assocH = j.assoc; } } catch (err) { /* bỏ qua */ } }
+    return [h];
   }
   function expandBlock(blk, m, parent, ctx, depth) {
     if (depth > 12) return [];
@@ -495,13 +524,15 @@
     for (const b of Object.values(doc.blocks)) delete b._h;
     // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
     for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
-    let count = 0; const paperRecs = [];
+    let count = 0; const paperRecs = []; const hmap = new Map();
     for (const rec of r.entities) {
       if (parseInt(gv(rec, 67, '0'), 10) === 1) { paperRecs.push(rec); continue; }
+      let first = true; const hh = gv(rec, 5);
       for (const e of convert(rec, ctx)) {
         if (e.color === 'BYBLOCK') e.color = 7;
         if (e.type === 'pline' && e.pts.length < 2) continue;
         doc.add(e, true); count++;
+        if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; }
       }
     }
     // Không gian giấy → layout
@@ -511,7 +542,7 @@
     const loSize = (lo) => (lo && lo.w > 0 && lo.h > 0 ? (lo.rot === 1 || lo.rot === 3 ? { w: lo.h, h: lo.w } : { w: lo.w, h: lo.h }) : null);
     const makeLayout = (recs, name, size) => {
       const ents = [];
-      for (const rec of recs) for (const e of convert(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); }
+      for (const rec of recs) { let first = true; const hh = gv(rec, 5); for (const e of convert(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; } } }
       if (!ents.length) return;
       let W = size && size.w, H = size && size.h;
       if (!(W > 0 && H > 0)) { let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); W = G.bboxValid(b) ? b.maxx : 420; H = G.bboxValid(b) ? b.maxy : 297; }
@@ -541,6 +572,19 @@
     const tabOf = (L) => { const o = r.layoutObjs.find((x) => x.name === L.name); return o ? o.tab : 1e9; };
     doc.layouts.sort((a, b) => tabOf(a) - tabOf(b));
     if (h.$TILEMODE && parseInt(h.$TILEMODE[70], 10) === 0 && doc.layouts.length) { const li = loInfo['*PAPER_SPACE']; const L = (li && doc.layoutByName(li.name)) || doc.layouts[0]; doc.space = L.name; }
+    // Mặt cắt liên kết: handle đối tượng biên → id
+    for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) {
+      let byId = null;
+      for (const e of list) {
+        if (e.type !== 'hatch' || !e._assocH) continue;
+        const A = e._assocH; delete e._assocH;
+        const ids = (hs) => (hs || []).map((x) => hmap.get(String(x).toUpperCase())).filter((o) => o && list.includes(o)).map((o) => o.id);
+        const src = ids(A.srcH), sel = ids(A.selH);
+        if (src.length !== (A.srcH || []).length || sel.length !== (A.selH || []).length || !(src.length || sel.length)) continue;
+        if (!byId) byId = new Map(list.map((x) => [x.id, x]));
+        e.assoc = { seeds: A.seeds || [], outer: (A.outerH || []).map(ids), src, sel }; CAD.Hatch.stampAssoc(e, byId, doc);
+      }
+    }
     doc.rebuildIndex();
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
     const used = CAD.Blocks.keepNames(doc);
@@ -724,7 +768,7 @@
           const parts = E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' }));
           dimBlocks.push({ name: bname, ents: parts, keepColor: true });
           w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
-          const js = JSON.stringify({ t: 'hatch', pat: e.pat, scale: e.scale, ang: e.ang || 0, org: e.org || { x: 0, y: 0 }, loops: e.loops.map((l) => l.map((p) => ({ x: +p.x.toFixed(10), y: +p.y.toFixed(10), b: +(p.b || 0).toFixed(12) }))) });
+          const js = JSON.stringify({ t: 'hatch', pat: e.pat, scale: e.scale, ang: e.ang || 0, org: e.org || { x: 0, y: 0 }, ...(e.pdef ? { pdef: e.pdef } : {}), ...(e.grad ? { grad: e.grad } : {}), loops: e.loops.map((l) => l.map((p) => ({ x: +p.x.toFixed(10), y: +p.y.toFixed(10), b: +(p.b || 0).toFixed(12) }))) });
           w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
           break;
         }

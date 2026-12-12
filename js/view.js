@@ -544,6 +544,7 @@
       const d = this.doc; const LO = d.curLayout();
       const b = LO ? { minx: 0, miny: 0, maxx: LO.w, maxy: LO.h } : onlyBox || d.extents(); if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
       const pad = LO ? 0 : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
+      let gradN = 0;
       let T = null, K = 1; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn
       const W = b.maxx - b.minx + 2 * pad, H = b.maxy - b.miny + 2 * pad;
       const tx = (p0) => { const p = T ? T(p0) : p0; return `${G.fmt(p.x - b.minx + pad, 4)},${G.fmt(b.maxy + pad - p.y, 4)}`; };
@@ -569,6 +570,17 @@
         if (e.type === 'attdef') { out.push(textSvg(E.attdefText(e), col)); return; }
         if (e.type === 'solid') { out.push(`<polygon points="${E.solidPts(e).map(tx).join(' ')}" fill="${col}"/>`); return; }
         if (e.type === 'hatch') {
+          const dPath = () => CAD.Hatch.polys(e).map((pl) => 'M' + pl.map(tx).join(' L') + ' Z').join(' ');
+          const gs = e.grad ? CAD.Hatch.gradSpec(e) : null;
+          if (gs) {
+            const id = 'cqg' + (gradN++); const xy = (p) => tx(p).split(',');
+            const stops = gs.stops.map(([t, c]) => `<stop offset="${G.fmt(t, 4)}" stop-color="${c}"/>`).join('');
+            let def;
+            if (gs.kind === 'lin') { const [x1, y1] = xy(gs.p0), [x2, y2] = xy(gs.p1); def = `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`; }
+            else { const [cx, cy] = xy(gs.c); def = `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${G.fmt(gs.r * K, 4)}">${stops}</radialGradient>`; }
+            out.push(`<defs>${def}</defs><path fill-rule="evenodd" fill="url(#${id})" d="${dPath()}"/>`);
+            return;
+          }
           if ((e.pat || '').toUpperCase() === 'SOLID') out.push(`<path fill-rule="evenodd" fill="${col}" d="${CAD.Hatch.polys(e).map((pl) => 'M' + pl.map(tx).join(' L') + ' Z').join(' ')}"/>`);
           else out.push(`<path fill="none" stroke="${col}" stroke-width="0.13" d="${CAD.Hatch.segments(e).map(([a, b]) => 'M' + tx(a) + ' L' + tx(b)).join(' ')}"/>`);
           return;

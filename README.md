@@ -11,7 +11,7 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 | Cài thư viện (một lần) | `npm install` |
 | Chạy bản desktop | `npm start` |
 | Chạy trong trình duyệt (không cần Electron) | `node tools/serve.js` rồi mở http://localhost:5180 |
-| Kiểm thử lõi (353 phép thử) | `npm test` |
+| Kiểm thử lõi (472 phép thử) | `npm test` |
 | Kiểm thử mở/lưu DWG (bộ chuyển đổi giả lập) | `npm run smoke:dwg` |
 | Kiểm tra bản desktop khởi động | `npm run smoke` |
 | Đóng gói Windows (.exe cài đặt + bản portable) | `npm run dist:win` |
@@ -38,7 +38,7 @@ js/geom.js            Hình học 2D: vector, giao điểm đường/tròn, cung
 js/entities.js        Đối tượng: line, circle, arc, pline (có cung), text, point, solid, dim
                       → bao, chọn, bắt điểm, grip, biến đổi affine, phá vỡ, hình học kích thước
                       → bảng màu ACI 256 màu, kiểu đường (acadiso), bề dày nét
-js/hatch.js           Mặt cắt: 14 mẫu (acadiso.pat), tô đặc, dò đường bao kín quanh điểm, đảo
+js/hatch.js           Mặt cắt: 14 mẫu (acadiso.pat) + mẫu .pat nạp thêm, tô đặc, gradient, dò đường bao kín quanh điểm, đảo, mặt cắt liên kết
 js/blocks.js          Khối: định nghĩa, tham chiếu (lồng nhau, tỉ lệ âm/đối xứng), thư viện 19 ký hiệu
 js/layout.js          Layout: khổ giấy ISO 216, khung nhìn tỉ lệ, khung bản vẽ & khung tên
 js/tolerance.js       Dung sai: bảng ISO 286 (IT1–IT18, sai lệch cơ bản), dung sai kích thước, khung GD&T
@@ -75,7 +75,13 @@ tests/run.js          Kiểm thử tự động lõi hình học / lệnh / DXF
 `MOVE (M)` · `COPY (CO)` · `ROTATE (RO)` có Copy/Reference · `SCALE (SC)` có Copy/Reference · `MIRROR (MI)` · `STRETCH (S)` · `OFFSET (O)` khoảng cách / Through, hỗ trợ đa tuyến có cung · `TRIM (TR)` / `EXTEND (EX)` chế độ nhanh · `FILLET (F)` / `CHAMFER (CHA)` cho đoạn thẳng và cạnh đa tuyến (góc hình chữ nhật), tuỳ chọn Polyline (mọi góc) / Multiple · `ARRAY (AR)` chữ nhật / `ARRAYPOLAR` · `JOIN (J)` · `BREAK (BR)` · `EXPLODE (X)` · `ERASE (E)` · `MATCHPROP (MA)` · kéo **grip** trực tiếp
 
 ### Mặt cắt (HATCH)
-`HATCH (H, BH)`: **nhấp điểm bên trong vùng kín** — phần mềm tự dò đường bao từ đoạn thẳng, cung, đường tròn, đa tuyến, cả cạnh nằm trong khối; tự nhận **đảo** (lỗ, chi tiết bên trong không bị tô). Tuỳ chọn `Select` (chọn đa tuyến kín/đường tròn), `Pattern`, `Scale`, `Angle`, `Undo`; nhấp nhiều vùng để gộp vào một mặt cắt.
+`HATCH (H, BH)`: **nhấp điểm bên trong vùng kín** — phần mềm tự dò đường bao từ đoạn thẳng, cung, đường tròn, đa tuyến, cả cạnh nằm trong khối; tự nhận **đảo** (lỗ, chi tiết bên trong không bị tô). Tuỳ chọn `Select` (chọn đa tuyến kín/đường tròn), `Pattern`, `Scale` (gõ SC), `Angle`, `Associative` (gõ AS), `Undo`; nhấp nhiều vùng để gộp vào một mặt cắt.
+
+**Mặt cắt liên kết** (mặc định bật, tắt/bật bằng tuỳ chọn `Associative`): mặt cắt nhớ các đối tượng biên và tự dò lại đường bao mỗi khi biên bị sửa — kéo đỉnh/grip, `MOVE`, `STRETCH`, `SCALE`, `ROTATE`, sửa trong bảng thuộc tính, dời hay đổi cỡ đảo bên trong. Dời cả biên lẫn mặt cắt thì vẫn liên kết; chỉ dời/sửa riêng mặt cắt, xoá biên hoặc biên bị hở thì mặt cắt giữ nguyên hình và bỏ liên kết (dòng lệnh báo). `COPY` cả biên lẫn mặt cắt: bản sao không liên kết. Bảng thuộc tính có mục *Liên kết* để bỏ liên kết. Liên kết được lưu trong DXF R2018 và DWG (XDATA `CADIQQ` tham chiếu handle của biên); DXF R12 không lưu liên kết.
+
+**Tô chuyển màu** `GRADIENT (GD)`: cùng cách chọn vùng như HATCH; tuỳ chọn `Type` (LINEAR, CYLINDER, INVCYLINDER, SPHERICAL, INVSPHERICAL, HEMISPHERICAL, INVHEMISPHERICAL, CURVED, INVCURVED), `Color` (2 màu: `#rrggbb`, `R,G,B` hoặc số ACI), `Angle`, `Centered`. Bảng thuộc tính đổi qua lại *Mẫu mặt cắt ↔ Gradient*, chọn màu bằng bảng màu. Lưu DXF R2018/DWG bằng mã gradient chuẩn của AutoCAD (450–470) nên AutoCAD mở ra vẫn là gradient; xuất SVG/in dùng gradient vector.
+
+**Mẫu .pat tuỳ chọn** `PATLOAD (NAPMAU)`: nạp một hay nhiều file `.pat` định dạng AutoCAD (vd. `acadiso.pat`, file mẫu của hãng gạch/đá) — hoặc kéo thả file `.pat` vào cửa sổ, hoặc nút *Nạp mẫu .pat…* trong bảng thuộc tính. Mẫu đã nạp được nhớ cho các lần mở sau (`PATLOAD` → `Clear` để xoá); mẫu gốc không bị ghi đè. Mặt cắt dùng mẫu nạp thêm **mang theo định nghĩa mẫu** trong bản vẽ, nên mở trên máy khác vẫn đúng hình. Khi mở DXF/DWG của AutoCAD có mẫu lạ, CADIQQ dựng lại mẫu từ các đường mẫu ghi trong HATCH.
 Mẫu: `SOLID` (tô đặc), `ANSI31` kim loại chung, `ANSI32` thép, `ANSI33` đồng, `ANSI34` nhựa/cao su, `ANSI37` chì/cách điện, `ANSI38` nhôm, `NET`, `LINE`, `DOTS`, `BRICK` gạch xây, `EARTH` đất, `CROSS`, `AR-CONC` bê tông. Bảng thuộc tính sửa mẫu/tỉ lệ/góc và hiện diện tích, chu vi. Di chuyển/xoay/tỉ lệ/đối xứng giữ đúng mẫu; `EXPLODE` → đường thẳng / miền tô.
 
 ### Khối (BLOCK)
@@ -184,7 +190,7 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 |---|---|---|
 | DWG | Mở/lưu qua ODA File Converter (người dùng cài một lần); chưa thử với bản ODA thật trên máy phát triển | Gói kèm ODA nếu có giấy phép phân phối lại của ODA |
 | Khối | Có BLOCK/INSERT/thư viện; ATTRIB đọc thành chữ rời | Sửa khối tại chỗ (BEDIT/REFEDIT), WBLOCK, thuộc tính khối (ATTDEF), khối động |
-| HATCH | Không liên kết với biên (sửa biên không tự cập nhật); tô gradient chưa có | Mặt cắt liên kết, GRADIENT, thêm mẫu .pat tuỳ chọn |
+| HATCH | Liên kết với biên, GRADIENT, mẫu .pat; liên kết không lưu được trong DXF R12; AutoCAD mở ra thấy mặt cắt không liên kết (liên kết chỉ có tác dụng trong CADIQQ) | Ghi liên kết gốc của AutoCAD (mã 71/97/330 + reactor), gradient một màu |
 | Layout | DXF R12 chỉ lưu 1 layout (R2018 lưu tất cả); khung nhìn chữ nhật; thao tác của lệnh đang chạy không bị giới hạn trong khung | Khung nhìn đa giác/xoay, đóng băng layer theo khung nhìn, in hàng loạt nhiều layout ra PDF |
 | Elip, spline | Đổi sang đa tuyến xấp xỉ | Thực thể ELLIPSE/SPLINE gốc |
 | Lưu DXF | R2018 và R12; chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP), lưu DWG qua ODA File Converter |
