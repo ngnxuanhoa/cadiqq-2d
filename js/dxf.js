@@ -36,7 +36,7 @@
       if (isNaN(code)) { i -= 1; continue; }
       pairs.push([code, raw[i + 1]]);
     }
-    const res = { layers: [], blocks: {}, entities: [], header: {}, unsupported: {}, ltypes: {}, layoutObjs: [], blockRecords: {} };
+    const res = { layers: [], blocks: {}, entities: [], header: {}, unsupported: {}, ltypes: {}, layoutObjs: [], blockRecords: {}, blockReps: {}, visParams: [] };
     let i = 0;
     const next = () => pairs[i++];
     const peek = () => pairs[i];
@@ -64,11 +64,27 @@
       while (i < pairs.length) {
         if (peek()[0] !== 0) { next(); continue; }
         const r = record(); if (r.type === 'ENDSEC') return;
+        if (r.type === 'BLOCKVISIBILITYPARAMETER') { res.visParams.push(visParam(r)); continue; }
         if (r.type !== 'LAYOUT') continue;
         const o = { name: '', tab: 0, w: 0, h: 0, rot: 0, br: '' };
         for (const [c, v] of r.g) { if (c === 1) o.name = v.trim(); else if (c === 71) o.tab = +v; else if (c === 44) o.w = +v; else if (c === 45) o.h = +v; else if (c === 73) o.rot = +v; else if (c === 330) o.br = v.trim().toUpperCase(); }
         res.layoutObjs.push(o);
       }
+    }
+    /** Tham số hiển thị của khối động AutoCAD: danh sách mọi đối tượng (93/331) và từng trạng thái (303 tên, 94 số lượng, 331 handle) */
+    function visParam(r) {
+      const o = { name: '', all: [], states: [] }; let phase = 0, st = null, left = 0;
+      for (const [c, v0] of r.g) {
+        const v = String(v0).trim();
+        if (c === 301 && !o.name) o.name = v;
+        else if (c === 92) phase = 2;
+        else if (phase < 2 && c === 93) { phase = 1; left = parseInt(v, 10) || 0; }
+        else if (phase === 1 && c === 331 && left > 0) { o.all.push(v.toUpperCase()); left--; }
+        else if (phase === 2 && c === 303) { st = { name: v, vis: [] }; o.states.push(st); left = 0; }
+        else if (phase === 2 && st && c === 94) left = parseInt(v, 10) || 0;
+        else if (phase === 2 && st && c === 331 && left > 0) { st.vis.push(v.toUpperCase()); left--; }
+      }
+      return o;
     }
     function skipSection() { while (i < pairs.length) { const p = next(); if (p[0] === 0 && p[1].trim() === 'ENDSEC') return; } }
     function readHeader() {
@@ -85,7 +101,12 @@
         if (peek()[0] !== 0) { next(); continue; }
         const r = record();
         if (r.type === 'ENDSEC') return;
-        if (r.type === 'BLOCK_RECORD') { let hh = '', nm2 = ''; for (const [c, v] of r.g) { if (c === 5) hh = v.trim().toUpperCase(); else if (c === 2) nm2 = v.trim(); } if (hh) res.blockRecords[hh] = nm2.toUpperCase(); }
+        if (r.type === 'BLOCK_RECORD') {
+          let hh = '', nm2 = '', app = '', rep = '';
+          for (const [c, v] of r.g) { if (c === 5) hh = v.trim().toUpperCase(); else if (c === 2 && !app) nm2 = v.trim(); else if (c === 1001) app = v.trim(); else if (c === 1005 && app === 'AcDbBlockRepBTag') rep = v.trim().toUpperCase(); }
+          if (hh) res.blockRecords[hh] = nm2.toUpperCase();
+          if (rep) res.blockReps[nm2.toUpperCase()] = rep; // khối vô danh *U… là hình thể hiện của một khối động
+        }
         if (r.type === 'LAYER') {
           const l = { name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true };
           for (const [c, v] of r.g) {
@@ -127,6 +148,10 @@
         if (r.type === 'POLYLINE') {
           r.vertices = [];
           while (i < pairs.length) { const v = record(); if (v.type === 'VERTEX') r.vertices.push(v); else break; }
+        } else if (r.type === 'INSERT' && parseInt(gv(r, 66, '0'), 10) === 1) { // ATTRIB … SEQEND đi theo INSERT
+          r.attribs = [];
+          while (i < pairs.length && peek()[0] === 0 && peek()[1].trim() === 'ATTRIB') r.attribs.push(record());
+          if (i < pairs.length && peek()[0] === 0 && peek()[1].trim() === 'SEQEND') record();
         }
         list.push(r);
       }
@@ -156,6 +181,7 @@
     const o = common(rec); const flip = ocsFlip(rec);
     const fx = (p) => flip ? { x: -p.x, y: p.y } : p;
     if (rec.type === 'LWPOLYLINE' && /"t":"vpclip"/.test(xdata(rec, 'CADIQQ') || '')) return []; // đường bao cắt của khung nhìn chữ L
+    if (parseInt(gv(rec, 60, '0'), 10) === 1) return []; // đối tượng ẩn (mã 60 = 1)
     switch (rec.type) {
       case 'LINE': return [Object.assign(o, { type: 'line', p1: pt(rec, 10), p2: pt(rec, 11) })];
       case 'CIRCLE': return [Object.assign(o, { type: 'circle', c: fx(pt(rec, 10)), r: gn(rec, 40) })];
@@ -188,7 +214,7 @@
         return [Object.assign(o, { type: rec.type === '3DFACE' ? 'pline' : 'solid', pts: rec.type === '3DFACE' ? [p[0], p[1], p[3], p[2]].map((q) => ({ x: q.x, y: q.y, b: 0 })) : p, closed: true })];
       }
       case 'TEXT': case 'ATTRIB': case 'ATTDEF': {
-        if (rec.type === 'ATTDEF') return [];
+        if (rec.type === 'ATTDEF') return [Object.assign(o, attGeom(rec), { type: 'attdef', tag: (gv(rec, 2, '') || '').trim(), prompt: unescapeText(gv(rec, 3, '') || ''), def: unescapeText(gv(rec, 1, '') || '') }, attFlags(rec))];
         const ha = parseInt(gv(rec, 72, '0'), 10), va = parseInt(gv(rec, rec.type === 'TEXT' ? 73 : 74, '0'), 10);
         let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined) p = pt(rec, 11);
         if (ha === 3 || ha === 5) p = pt(rec, 10);
@@ -249,6 +275,16 @@
         ctx.unsupported[rec.type] = (ctx.unsupported[rec.type] || 0) + 1; return [];
     }
   }
+
+  /** Vị trí / cỡ / căn lề của ATTDEF / ATTRIB (căn lề dọc ở mã 74) */
+  function attGeom(rec) {
+    const ha = parseInt(gv(rec, 72, '0'), 10), va = parseInt(gv(rec, 74, '0'), 10);
+    let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined && ha !== 3 && ha !== 5) p = pt(rec, 11);
+    const g = { p, h: gn(rec, 40, 2.5), rot: G.normAng(gn(rec, 50) * D2R), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va };
+    const wf = gn(rec, 41, 1); if (wf !== 1) g.wf = wf;
+    return g;
+  }
+  const attFlags = (rec) => { const f = parseInt(gv(rec, 70, '0'), 10) || 0; const o = {}; if (f & 1) o.hidden = true; if (f & 2) o.constant = true; return o; };
 
   /** Nội suy B-spline (de Boor) thành điểm */
   function bspline(ctrl, knots, deg) {
@@ -313,11 +349,15 @@
 
   /** INSERT → tham chiếu khối (giữ liên kết). MINSERT → nhiều tham chiếu. XDATA CADIQQ → khôi phục mặt cắt */
   function convertInsert(rec, o, ctx) {
-    const xd = xdata(rec, 'CADIQQ');
+    const xd = xdata(rec, 'CADIQQ'); let dynX = null;
     if (xd) { try { const j = JSON.parse(xd); if (j.t === 'hatch') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'hatch', loops: j.loops, pat: j.pat, scale: j.scale, ang: j.ang, org: j.org })]; }
       if (j.t === 'tblock') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'tblock', p: j.p, w: j.w, h: j.h, style: j.style, ml: j.ml, mo: j.mo, f: j.f || {} })]; }
-      if (j.t === 'fcf') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows })]; } } catch (e) { /* bỏ qua */ } }
-    const name = (gv(rec, 2, '') || '').trim(); if (!ctx.blocks[name.toUpperCase()]) return [];
+      if (j.t === 'fcf') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows })]; }
+      if (j.t === 'dyn' && j.name && ctx.blocks[String(j.name).toUpperCase()]) dynX = j; } catch (e) { /* bỏ qua */ } }
+    const name = dynX ? String(dynX.name) : (gv(rec, 2, '') || '').trim(); if (!ctx.blocks[name.toUpperCase()]) return [];
+    // ATTRIB → giá trị thuộc tính theo TAG
+    let atts = null;
+    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) atts[t] = unescapeText(gv(a, 1, '') || ''); } }
     let ip = pt(rec, 10); let sx = gn(rec, 41, 1); const sy = gn(rec, 42, 1); let rot = gn(rec, 50) * D2R;
     const cols = Math.max(1, parseInt(gv(rec, 70, '1'), 10) || 1), rows = Math.max(1, parseInt(gv(rec, 71, '1'), 10) || 1);
     const cs = gn(rec, 44), rs = gn(rec, 45);
@@ -326,6 +366,8 @@
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       let p = G.add(ip, G.rot({ x: c * cs, y: r * rs }, { x: 0, y: 0 }, rot));
       const e = Object.assign({}, o, { type: 'insert', name, p, sx, sy, rot });
+      if (atts) e.atts = Object.assign({}, atts);
+      if (dynX && dynX.v) e.dyn = Object.assign({}, dynX.v);
       if (flip) { e.p = { x: -p.x, y: p.y }; e.rot = G.normAng(-rot); e.sx = -sx; }
       e.rot = G.normAng(e.rot);
       out.push(e);
@@ -427,9 +469,32 @@
     // Định nghĩa khối (bỏ qua không gian mô hình/giấy và khối kích thước *D)
     for (const [k, b] of Object.entries(r.blocks)) {
       if (/^\*(MODEL|PAPER)_SPACE/i.test(k) || /^\*D\d/i.test(k)) continue;
-      const ents = []; for (const rec of b.entities) for (const e of convert(rec, ctx)) { if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); }
-      doc.blocks[k] = { name: b.name, base: b.base, ents };
+      const ents = []; const byRec = []; const byHandle = new Map(); let dynDef = null;
+      for (const rec of b.entities) {
+        const xs = rec.type === 'POINT' ? xdata(rec, 'CADIQQ') : null;
+        if (xs && /"t":"dyndef"/.test(xs)) { try { dynDef = JSON.parse(xs); } catch (e) { dynDef = null; } continue; } // định nghĩa khối động của CADIQQ
+        const got = []; for (const e of convert(rec, ctx)) { if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); got.push(e); }
+        byRec.push(got); const hh = gv(rec, 5); if (hh) byHandle.set(String(hh).trim().toUpperCase(), got);
+      }
+      const blk = doc.blocks[k] = { name: b.name, base: b.base, ents };
+      if (dynDef && dynDef.dyn) { // khoá đối tượng theo thứ tự bản ghi
+        for (const [key, start, cnt] of dynDef.map || []) for (let q = start; q < start + (cnt || 1); q++) for (const e of byRec[q] || []) e.bk = key;
+        blk.dyn = dynDef.dyn;
+      }
+      blk._h = byHandle;
     }
+    // Khối động AutoCAD: trạng thái hiển thị (BLOCKVISIBILITYPARAMETER) → danh sách ẩn theo trạng thái
+    for (const vp of r.visParams) {
+      if (!vp.states.length) continue;
+      const any = vp.all[0] || (vp.states.find((x) => x.vis.length) || { vis: [] }).vis[0]; if (!any) continue;
+      const blk = Object.values(doc.blocks).find((b) => b._h && b._h.has(any)); if (!blk) continue;
+      const all = vp.all.length ? vp.all : [...new Set(vp.states.flatMap((x) => x.vis))];
+      for (const hh of all) for (const e of blk._h.get(hh) || []) e.bk = 'h' + hh;
+      blk.dyn = Object.assign(blk.dyn || {}, { vis: { name: vp.name || 'Visibility1', states: vp.states.map((st) => { const v = new Set(st.vis); return { name: st.name, hide: all.filter((hh) => !v.has(hh)).map((hh) => 'h' + hh) }; }) } });
+    }
+    for (const b of Object.values(doc.blocks)) delete b._h;
+    // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
+    for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
     let count = 0; const paperRecs = [];
     for (const rec of r.entities) {
       if (parseInt(gv(rec, 67, '0'), 10) === 1) { paperRecs.push(rec); continue; }
@@ -577,7 +642,16 @@
     w(0, 'ENDSEC');
 
     // BLOCKS (hình học kích thước)
-    const dimBlocks = [];
+    const dimBlocks = []; const dynBlocks = []; let un = 1;
+    const anonU = () => { let n; do n = '*U' + (un++); while (doc.blocks[n]); return n; };
+    /** Định nghĩa khối động của CADIQQ: một POINT ẩn (60=1) cuối khối mang XDATA; khoá đối tượng theo thứ tự bản ghi */
+    const nRec = (e) => (e.type === 'text' && E.textLines(e).length > 1 ? (E.explode(e) || [1]).length : 1);
+    const writeDynDef = (b) => {
+      if (!CAD.Blocks.isDyn(b)) return;
+      const map = []; let q = 0; for (const e of b.ents) { const n = nRec(e); if (e.bk) map.push([e.bk, q, n]); q += n; }
+      w(0, 'POINT'); w(8, '0'); wi(60, 1); wp(10, b.base || { x: 0, y: 0 });
+      const js = JSON.stringify({ t: 'dyndef', dyn: b.dyn, map }); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
+    };
     let dn = 1;
     const props = (e, lay) => {
       if (inPaper) wi(67, 1);
@@ -619,9 +693,30 @@
           if (ha || va) { wi(72, ha); wp(11, e.p); wi(73, va); }
           break;
         }
+        case 'attdef': {
+          w(0, 'ATTDEF'); props(e, lay); wp(10, e.p); w(40, e.h || 2.5); w(1, esc(e.def || '')); w(3, esc(e.prompt || '')); w(2, esc(e.tag || 'TAG'));
+          wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf);
+          if (e.ha || e.va) { wi(72, e.ha || 0); wp(11, e.p); wi(74, e.va || 0); }
+          break;
+        }
         case 'insert': {
-          w(0, 'INSERT'); props(e, lay); w(2, esc(e.name)); wp(10, e.p);
+          const B = CAD.Blocks; const blk = doc.blocks[String(e.name).toUpperCase()];
+          let bname = esc(e.name);
+          if (B.isDyn(blk)) { // khối động: hình thể hiện ghi vào khối vô danh *U, tham số giữ trong XDATA
+            bname = anonU(); dynBlocks.push({ name: bname, base: blk.base || { x: 0, y: 0 }, ents: B.resolvedEnts(e, doc) });
+          }
+          const ats = B.attribs(e, doc);
+          w(0, 'INSERT'); props(e, lay); if (ats.length) wi(66, 1); w(2, bname); wp(10, e.p);
           w(41, e.sx == null ? 1 : e.sx); w(42, e.sy == null ? 1 : e.sy); w(43, 1); w(50, G.deg(e.rot || 0));
+          if (B.isDyn(blk)) { const js = JSON.stringify({ t: 'dyn', name: blk.name, v: e.dyn || {} }); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240)); }
+          if (ats.length) {
+            for (const { a, t } of ats) {
+              w(0, 'ATTRIB'); props(t, null); wp(10, t.p); w(40, t.h); w(1, esc(t.text)); w(2, esc(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0);
+              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf);
+              if (t.ha || t.va) { wi(72, t.ha || 0); wp(11, t.p); wi(74, t.va || 0); }
+            }
+            w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0'));
+          }
           break;
         }
         case 'hatch': {
@@ -692,7 +787,14 @@
     const used = CAD.Blocks.keepNames(doc);
     for (const [k, b] of Object.entries(doc.blocks)) {
       if (!used.has(k)) continue;
-      w(0, 'BLOCK'); w(8, '0'); w(2, esc(b.name)); wi(70, k.startsWith('*') ? 1 : 0); wp(10, b.base || { x: 0, y: 0 }); w(3, esc(b.name));
+      w(0, 'BLOCK'); w(8, '0'); w(2, esc(b.name)); wi(70, (k.startsWith('*') ? 1 : 0) | (b.ents.some((x) => x.type === 'attdef') ? 2 : 0)); wp(10, b.base || { x: 0, y: 0 }); w(3, esc(b.name));
+      for (const e of b.ents) writeEnt(e);
+      writeDynDef(b);
+      w(0, 'ENDBLK'); w(8, '0');
+    }
+    for (let bi = 0; bi < dynBlocks.length; bi++) { // hình thể hiện khối động (có thể sinh thêm khối khi lồng nhau)
+      const b = dynBlocks[bi];
+      w(0, 'BLOCK'); w(8, '0'); w(2, b.name); wi(70, 1 | (b.ents.some((x) => x.type === 'attdef') ? 2 : 0)); wp(10, b.base); w(3, b.name);
       for (const e of b.ents) writeEnt(e);
       w(0, 'ENDBLK'); w(8, '0');
     }

@@ -8,7 +8,7 @@
 
     reset() {
       this.model = []; this.layouts = []; this.space = 'MODEL'; this.vpId = null;
-      this.blocks = {}; this.blockVer = 0;
+      this.blocks = {}; this.blockVer = 0; this.edit = null;
       this.layers = [{ name: '0', color: 7, lt: 'CONTINUOUS', lw: 0.25, on: true, frozen: false, locked: false, plot: true }];
       this.curLayer = '0';
       this.curColor = 'BYLAYER'; this.curLt = 'BYLAYER'; this.curLw = -1;
@@ -34,6 +34,7 @@
     isPaper() { return !!this.curLayout(); }
     layoutByName(n) { return this.layouts.find((l) => l.name.toUpperCase() === String(n).toUpperCase()) || null; }
     setSpace(name) {
+      if (this.edit) return; // đang sửa khối: giữ nguyên không gian
       const L = name && String(name).toUpperCase() !== 'MODEL' ? this.layoutByName(name) : null;
       this.space = L ? L.name : 'MODEL'; this.vpId = null; this.rebuildIndex(); this.emit('space'); this.emit('change');
     }
@@ -62,8 +63,21 @@
     }
     layerOf(e) { return this.layer(e.layer) || this.layers[0]; }
     isVisible(e) { const l = this.layerOf(e); return l.on && !l.frozen; }
-    isEditable(e) { const l = this.layerOf(e); return l.on && !l.frozen && !l.locked; }
+    isEditable(e) { const l = this.layerOf(e); return l.on && !l.frozen && !l.locked && !this.isLockedByEdit(e); }
+    /** REFEDIT: đối tượng ngoài tập làm việc bị khoá */
+    isLockedByEdit(e) {
+      const ed = this.edit; if (!ed || ed.kind !== 'REFEDIT' || e.id == null) return false;
+      if (this._othSrc !== ed.others) { this._othSrc = ed.others; this._oth = new Set(ed.others); }
+      return this._oth.has(e.id);
+    }
+    /** Hiển thị mờ: ngoài tập REFEDIT, hoặc bị ẩn ở trạng thái hiển thị đang sửa (Block Editor) */
+    isDimmed(e) {
+      const ed = this.edit; if (!ed || e.id == null) return false;
+      if (ed.kind === 'REFEDIT') return this.isLockedByEdit(e);
+      const st = CAD.Blocks && CAD.Blocks.editVis(this); return !!(st && e.bk && st.hide && st.hide.includes(e.bk));
+    }
     colorOf(e) {
+      if (this.edit && this.isDimmed(e)) return '#4b525c';
       let c = e.color;
       if (c === 'BYLAYER' || c == null) c = this.layerOf(e).color;
       if (typeof c === 'string' && c[0] === '#') return c;
@@ -101,14 +115,14 @@
 
     /* ----- Hoàn tác ----- */
     state() {
-      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH });
+      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit });
     }
     load(json) {
       const s = typeof json === 'string' ? JSON.parse(json) : json;
       this.model = s.model || s.entities || []; this.layouts = s.layouts || []; this.space = s.space && this.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL'; this.layers = s.layers; this.blocks = s.blocks || {}; this.blockVer = (this.blockVer || 0) + 1; this.curLayer = s.curLayer;
       this.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); this.ltscale = s.ltscale || 1;
       this.nextId = s.nextId || (this.allEntities().reduce((m, e) => Math.max(m, e.id || 0), 0) + 1);
-      this.textH = s.textH || 2.5;
+      this.textH = s.textH || 2.5; this.edit = s.edit || null;
       this.rebuildIndex();
     }
     /** Ghi điểm khôi phục trước mỗi thay đổi */

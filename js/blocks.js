@@ -3,24 +3,85 @@
   'use strict';
   const G = CAD.G, E = CAD.E, M = CAD.M;
 
-  /** Ma trận của một tham chiếu khối: T(p)·R(rot)·S(sx,sy)·T(-base) */
+  /** Ma trận lật của khối động (đối xứng qua đường p1-p2 trong toạ độ khối) khi tham chiếu bật "lật" */
+  const flipMatrix = (e, blk) => {
+    const F = blk && blk.dyn && blk.dyn.flip; if (!F || !e.dyn || !e.dyn.flip) return null;
+    return G.dist(F.p1, F.p2) > 1e-12 ? M.mirror(F.p1, F.p2) : null;
+  };
+  /** Ma trận của một tham chiếu khối: T(p)·R(rot)·S(sx,sy)·[Lật]·T(-base) */
   const insMatrix = (e, blk) => {
     let m = M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0));
+    const fm = flipMatrix(e, blk); if (fm) m = M.mul(m, fm);
     m = M.mul([e.sx == null ? 1 : e.sx, 0, 0, e.sy == null ? 1 : e.sy, 0, 0], m);
     m = M.mul(M.rotate({ x: 0, y: 0 }, e.rot || 0), m);
     return M.mul(M.translate(e.p.x, e.p.y), m);
   };
+  const minv = (m) => { const d = M.det(m); if (Math.abs(d) < 1e-300) return null; const a = m[3] / d, b = -m[1] / d, c = -m[2] / d, dd = m[0] / d; return [a, b, c, dd, -(a * m[4] + c * m[5]), -(b * m[4] + dd * m[5])]; };
   const docOf = (doc) => doc || CAD.curDoc;
   const blockOf = (e, doc) => { const d = docOf(doc); return d && d.blocks ? d.blocks[String(e.name).toUpperCase()] : null; };
+
+  /* ---------- Thuộc tính khối (ATTDEF trong định nghĩa, giá trị ATTRIB lưu ở tham chiếu: e.atts[TAG]) ---------- */
+  const attAsText = (a, text) => ({ type: 'text', p: a.p, h: a.h || 2.5, rot: a.rot || 0, text: text == null ? '' : String(text), ha: a.ha || 0, va: a.va || 0, wf: a.wf, layer: a.layer, color: a.color, lt: a.lt, lw: a.lw });
+  const tagKey = (t) => String(t || '').trim().toUpperCase();
+  /** Các định nghĩa thuộc tính của khối */
+  const attDefs = (blk) => (blk && blk.ents ? blk.ents.filter((x) => x.type === 'attdef') : []);
+  /** Giá trị một thuộc tính của tham chiếu (hằng số → giá trị mặc định) */
+  const attValue = (e, a) => { if (a.constant) return a.def || ''; const v = e.atts && e.atts[tagKey(a.tag)]; return v == null ? (a.def || '') : v; };
+  /** Giá trị mặc định cho mọi thuộc tính của khối */
+  const defaultAtts = (blk) => { const o = {}; for (const a of attDefs(blk)) if (!a.constant) o[tagKey(a.tag)] = a.def || ''; return o; };
+
+  /* ---------- Khối động (cơ bản): trạng thái hiển thị, lật, kéo giãn tuyến tính ---------- */
+  /** Kéo giãn các điểm nằm trong khung R của một đối tượng (đối tượng nằm trọn trong khung thì dời cả) */
+  function stretchEnt(e, R, d, doc) {
+    const inR = (p) => p.x >= R.minx - 1e-9 && p.x <= R.maxx + 1e-9 && p.y >= R.miny - 1e-9 && p.y <= R.maxy + 1e-9;
+    if (E.inRect(e, R, doc)) return E.transform(e, M.translate(d.x, d.y));
+    if (e.type === 'line') { if (inR(e.p1)) e.p1 = G.add(e.p1, d); if (inR(e.p2)) e.p2 = G.add(e.p2, d); }
+    else if (e.type === 'pline') e.pts.forEach((p) => { if (inR(p)) { p.x += d.x; p.y += d.y; } });
+    else if (e.type === 'solid') e.pts = e.pts.map((p) => (inR(p) ? G.add(p, d) : p));
+    else if (e.type === 'hatch') e.loops.forEach((l) => l.forEach((p) => { if (inR(p)) { p.x += d.x; p.y += d.y; } }));
+    else if (e.type === 'dim' && e.p1) { ['p1', 'p2', 'p3'].forEach((k) => { if (inR(e[k])) e[k] = G.add(e[k], d); }); }
+    else if (e.type === 'arc') {
+      const s = G.polar(e.c, e.a1, e.r), en = G.polar(e.c, e.a2, e.r), md = G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r);
+      const q = [s, md, en].map((p) => (inR(p) ? G.add(p, d) : p)); const ar = G.arc3P(q[0], q[1], q[2]); if (ar) Object.assign(e, ar);
+    } else if ((e.type === 'circle' && inR(e.c)) || ((e.type === 'text' || e.type === 'attdef' || e.type === 'insert' || e.type === 'point') && inR(e.p))) E.transform(e, M.translate(d.x, d.y));
+    return e;
+  }
+  /** Độ dời của tham số kéo giãn khi khoảng cách = dist */
+  const stretchDelta = (S, dist) => {
+    const L0 = G.dist(S.p1, S.p2); if (!(L0 > 1e-12) || typeof dist !== 'number' || !isFinite(dist) || Math.abs(dist - L0) < 1e-12) return null;
+    return G.mul(G.norm(G.sub(S.p2, S.p1)), dist - L0);
+  };
+  /** Trạng thái hiển thị đang dùng của tham chiếu */
+  const visState = (blk, e) => { const V = blk.dyn && blk.dyn.vis; if (!V || !V.states || !V.states.length) return null; return V.states.find((s) => s.name === (e.dyn && e.dyn.vis)) || V.states[0]; };
+  /** Đối tượng của khối (toạ độ khối) sau khi áp tham số động của tham chiếu e */
+  function dynEnts(blk, e, doc) {
+    const D = blk.dyn; if (!D) return blk.ents;
+    let list = blk.ents;
+    const st = visState(blk, e);
+    if (st && st.hide && st.hide.length) { const hs = new Set(st.hide); list = list.filter((x) => !(x.bk && hs.has(x.bk))); }
+    const dl = D.stretch && e.dyn ? stretchDelta(D.stretch, e.dyn.dist) : null;
+    if (dl) list = list.map((x) => stretchEnt(E.clone(x), D.stretch.frame, dl, doc));
+    return list;
+  }
+  const isDyn = (blk) => !!(blk && blk.dyn && (blk.dyn.flip || blk.dyn.stretch || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
+  /** Gán khoá ổn định (bk) cho đối tượng trong khối (dùng cho danh sách ẩn của trạng thái hiển thị) */
+  function ensureKeys(list, taken) {
+    const used = taken || new Set(); for (const x of list) if (x.bk) used.add(x.bk);
+    const seen = new Set(); let n = 1; // bản sao (COPY) mang khoá trùng → cấp khoá mới
+    for (const x of list) { if (!x.bk || seen.has(x.bk)) { while (used.has('k' + n)) n++; x.bk = 'k' + n; used.add(x.bk); } seen.add(x.bk); }
+    return list;
+  }
 
   /** Bung khối thành đối tượng trong toạ độ thế giới. flatten=true: bung cả khối lồng nhau */
   const cache = new WeakMap();
   function expand(e, doc, flatten = true, depth = 0) {
     const d = docOf(doc); const blk = blockOf(e, d); if (!blk || depth > 16) return [];
-    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}`;
+    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}`;
     const c = cache.get(e); if (c && c.sig === sig) return c.ents;
     const m = insMatrix(e, blk); const out = [];
-    for (const src of blk.ents) {
+    for (const s0 of dynEnts(blk, e, d)) {
+      let src = s0;
+      if (src.type === 'attdef') { if (src.hidden) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(src, v); }
       const x = E.transform(E.clone(src), m);
       if (!x.layer || x.layer === '0') x.layer = e.layer;
       if (x.color === 'BYBLOCK') x.color = e.color;
@@ -40,8 +101,12 @@
 
   const base = Object.assign({}, E);
   const emptySnap = () => ({ end: [], mid: [], cen: [], qua: [], node: [], ins: [] });
-  E.prims = (e, doc) => e.type === 'insert' ? expand(e, doc).flatMap((x) => E.prims(x, doc)) : base.prims(e, doc);
+  /* Định nghĩa thuộc tính đứng riêng (trong Block Editor / trước khi tạo khối): hiển thị như chữ ghi TAG */
+  const AT = (e) => attAsText(e, e.tag || '');
+  E.attdefText = AT;
+  E.prims = (e, doc) => e.type === 'insert' ? expand(e, doc).flatMap((x) => E.prims(x, doc)) : e.type === 'attdef' ? [] : base.prims(e, doc);
   E.bbox = (e, doc) => {
+    if (e.type === 'attdef') return base.bbox(AT(e), doc);
     if (e.type !== 'insert') return base.bbox(e, doc);
     const ents = expand(e, doc); const c = cache.get(e); if (c && c.bb) return c.bb;
     let b = G.bboxEmpty(); for (const x of ents) { const xb = childBox(x, doc); if (G.bboxValid(xb)) b = G.bboxUnion(b, xb); }
@@ -49,23 +114,26 @@
     if (c) c.bb = b;
     return b;
   };
-  E.tess = (e, doc) => e.type === 'insert' ? expand(e, doc).flatMap((x) => E.tess(x, doc)) : base.tess(e, doc);
+  E.tess = (e, doc) => e.type === 'insert' ? expand(e, doc).flatMap((x) => E.tess(x, doc)) : base.tess(e.type === 'attdef' ? AT(e) : e, doc);
   E.hitDist = (e, p, doc) => {
+    if (e.type === 'attdef') return base.hitDist(AT(e), p, doc);
     if (e.type !== 'insert') return base.hitDist(e, p, doc);
     let d = Infinity; // bỏ qua đối tượng con có khung bao xa hơn khoảng cách tốt nhất hiện có
     for (const x of expand(e, doc)) { if (boxDist(childBox(x, doc), p) >= d) continue; d = Math.min(d, E.hitDist(x, p, doc)); }
     return d;
   };
-  E.crossRect = (e, r, doc) => e.type === 'insert' ? expand(e, doc).some((x) => { const b = childBox(x, doc); return !(b.maxx < r.minx || b.minx > r.maxx || b.maxy < r.miny || b.miny > r.maxy) && E.crossRect(x, r, doc); }) : base.crossRect(e, r, doc);
+  E.crossRect = (e, r, doc) => e.type === 'insert' ? expand(e, doc).some((x) => { const b = childBox(x, doc); return !(b.maxx < r.minx || b.minx > r.maxx || b.maxy < r.miny || b.miny > r.maxy) && E.crossRect(x, r, doc); }) : base.crossRect(e.type === 'attdef' ? AT(e) : e, r, doc);
   E.snapPts = (e, doc) => {
+    if (e.type === 'attdef') return base.snapPts(AT(e), doc);
     if (e.type !== 'insert') return base.snapPts(e, doc);
     const s = emptySnap(); s.ins.push(e.p);
     for (const x of expand(e, doc)) { const t = E.snapPts(x, doc); for (const k in s) if (k !== 'ins') for (const q of t[k]) s[k].push(q); }
     return s;
   };
-  E.grips = (e, doc) => e.type === 'insert' ? [e.p] : base.grips(e, doc);
-  E.moveGrip = (e, i, p) => { if (e.type !== 'insert') return base.moveGrip(e, i, p); e.p = G.copy(p); return e; };
+  E.grips = (e, doc) => e.type === 'insert' || e.type === 'attdef' ? [e.p] : base.grips(e, doc);
+  E.moveGrip = (e, i, p) => { if (e.type !== 'insert' && e.type !== 'attdef') return base.moveGrip(e, i, p); e.p = G.copy(p); return e; };
   E.transform = (e, m) => {
+    if (e.type === 'attdef') { const t = base.transform(AT(e), m); e.p = t.p; e.h = t.h; e.rot = t.rot; return e; }
     if (e.type !== 'insert') return base.transform(e, m);
     const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
     const xv = M.vec(m, { x: Math.cos(e.rot || 0) * sx, y: Math.sin(e.rot || 0) * sx });
@@ -77,6 +145,7 @@
   };
   E.explode = (e, doc) => e.type === 'insert' ? expand(e, doc, false).map((x) => { const y = E.clone(x); delete y.id; return y; }) : base.explode(e, doc);
   E.TYPE_NAMES.insert = 'Tham chiếu khối (Block)';
+  E.TYPE_NAMES.attdef = 'Định nghĩa thuộc tính (Attdef)';
 
   /* ---------- Định nghĩa khối ---------- */
   /** Tạo định nghĩa khối từ các đối tượng (toạ độ thế giới) với điểm gốc */
@@ -144,5 +213,101 @@
     return doc.blocks[k];
   }
 
-  CAD.Blocks = { expand, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary };
+  /* ---------- Sửa khối: BEDIT (sửa định nghĩa) / REFEDIT (sửa tại chỗ một tham chiếu) ----------
+     Phiên sửa lưu trong doc.edit (nằm trong trạng thái hoàn tác nên undo/redo đi xuyên qua phiên sửa). */
+  const stripIds = (list) => list.map((x) => { const c = E.clone(x); delete c.id; return c; });
+  /** Mở Block Editor: không gian mô hình tạm thời là nội dung khối (toạ độ khối) */
+  function beginBedit(doc, name) {
+    if (doc.edit) throw new Error('Đang trong một phiên sửa khối.');
+    const key = String(name).toUpperCase();
+    let blk = doc.blocks[key];
+    if (!blk && LIBRARY[key]) blk = fromLibrary(doc, key);
+    if (!blk) { blk = { name, base: { x: 0, y: 0 }, ents: [] }; doc.blocks[key] = blk; doc.blockVer = (doc.blockVer || 0) + 1; }
+    ensureKeys(blk.ents);
+    const vis = blk.dyn && blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states[0];
+    doc.edit = { kind: 'BEDIT', name: blk.name, model: doc.model, space: doc.space, dyn: blk.dyn ? E.clone(blk.dyn) : null, vis: vis ? vis.name : null, isNew: !blk.ents.length };
+    doc.space = 'MODEL'; doc.vpId = null;
+    doc.model = blk.ents.map((x) => { const c = E.clone(x); c.id = doc.nextId++; return c; });
+    doc.rebuildIndex();
+    return blk;
+  }
+  /** Mở REFEDIT: đối tượng của khối được đặt vào bản vẽ (toạ độ thế giới), các đối tượng khác bị khoá */
+  function beginRefedit(doc, ins) {
+    if (doc.edit) throw new Error('Đang trong một phiên sửa khối.');
+    const blk = blockOf(ins, doc); if (!blk) throw new Error('Không tìm thấy định nghĩa khối.');
+    const m = insMatrix(ins, blk); const list = doc.entities; const idx = list.indexOf(ins);
+    doc.edit = { kind: 'REFEDIT', name: blk.name, ins: E.clone(ins), idx, m, others: list.filter((x) => x !== ins).map((x) => x.id), space: doc.space };
+    doc.entities = list.filter((x) => x !== ins);
+    for (const src of blk.ents) { const c = E.transform(E.clone(src), m); c.id = doc.nextId++; doc.entities.push(c); }
+    doc.rebuildIndex();
+    return blk;
+  }
+  /** Các đối tượng thuộc tập làm việc của REFEDIT (kể cả đối tượng mới vẽ trong phiên) */
+  const refWorking = (doc) => { const ed = doc.edit; const o = new Set(ed.others); return doc.entities.filter((x) => !o.has(x.id)); };
+  /** Đóng phiên sửa. save=true: ghi vào định nghĩa khối (mọi tham chiếu cập nhật). Trả về {ok, n, err} */
+  function endEdit(doc, save) {
+    const ed = doc.edit; if (!ed) return { ok: false, err: 'Không có phiên sửa khối nào đang mở.' };
+    const key = String(ed.name).toUpperCase(); const blk = doc.blocks[key];
+    let n = 0;
+    if (ed.kind === 'BEDIT') {
+      if (save && blk) {
+        const ents = stripIds(doc.model);
+        if (contains(doc, ents, ed.name)) return { ok: false, err: 'Khối không thể chứa chính nó.' };
+        blk.ents = ensureKeys(ents); n = ents.length;
+        if (ed.dyn && isDyn({ dyn: ed.dyn })) blk.dyn = ed.dyn; else delete blk.dyn;
+      } else if (blk && ed.isNew && !blk.ents.length) delete doc.blocks[key]; // khối mới chưa lưu: bỏ
+      doc.model = ed.model; doc.space = ed.space;
+    } else {
+      const work = refWorking(doc);
+      if (save && blk) {
+        const inv = minv(ed.m); if (!inv) return { ok: false, err: 'Tham chiếu có tỉ lệ 0, không thể lưu.' };
+        const ents = stripIds(work).map((x) => E.transform(x, inv));
+        if (contains(doc, ents, ed.name)) return { ok: false, err: 'Khối không thể chứa chính nó.' };
+        blk.ents = ensureKeys(ents); n = ents.length;
+      }
+      const ws = new Set(work.map((x) => x.id)); const list = doc.entities.filter((x) => !ws.has(x.id));
+      list.splice(Math.max(0, Math.min(ed.idx, list.length)), 0, ed.ins); doc.entities = list;
+    }
+    doc.edit = null; doc.blockVer = (doc.blockVer || 0) + 1; doc.rebuildIndex();
+    return { ok: true, n, kind: ed.kind, name: ed.name, saved: !!save };
+  }
+  /** Trạng thái hiển thị đang sửa trong Block Editor */
+  const editVis = (doc) => { const ed = doc.edit; if (!ed || ed.kind !== 'BEDIT' || !ed.dyn || !ed.dyn.vis) return null; return ed.dyn.vis.states.find((s) => s.name === ed.vis) || ed.dyn.vis.states[0] || null; };
+
+  /* ---------- WBLOCK: bản vẽ mới chỉ chứa một khối / các đối tượng chọn ---------- */
+  function wblockDoc(doc, src) {
+    const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion;
+    let ents; const bp = src.base || { x: 0, y: 0 };
+    if (src.block) { const blk = doc.blocks[String(src.block).toUpperCase()]; if (!blk) return null; ents = stripIds(blk.ents).map((x) => E.transform(x, M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0)))); }
+    else ents = stripIds(src.ents || []).map((x) => E.transform(x, M.translate(-bp.x, -bp.y)));
+    // các khối được dùng (kể cả lồng nhau)
+    const need = new Set(); const visit = (list) => { for (const x of list) if (x.type === 'insert') { const k = String(x.name).toUpperCase(); if (!need.has(k) && doc.blocks[k]) { need.add(k); visit(doc.blocks[k].ents); } } };
+    visit(ents); for (const k of need) out.blocks[k] = E.clone(doc.blocks[k]);
+    for (const x of ents) { if (x.layer && !out.layer(x.layer)) out.ensureLayer(x.layer); out.add(x, true); }
+    out.blockVer++; out.dirty = false;
+    return out;
+  }
+
+  /** Hình thể hiện (toạ độ khối) của một tham chiếu khối động: đã áp hiển thị/kéo giãn/lật — dùng khi ghi DXF (*U…) */
+  function resolvedEnts(e, doc) {
+    const blk = blockOf(e, doc); if (!blk) return [];
+    const fm = flipMatrix(e, blk);
+    return dynEnts(blk, e, doc).map((x) => (fm ? E.transform(E.clone(x), fm) : x));
+  }
+  /** ATTRIB của tham chiếu: định nghĩa + chữ trong toạ độ thế giới (không gồm thuộc tính hằng) */
+  function attribs(e, doc) {
+    const blk = blockOf(e, doc); if (!blk) return [];
+    const m = insMatrix(e, blk); const out = [];
+    for (const a of dynEnts(blk, e, doc)) if (a.type === 'attdef' && !a.constant) {
+      const t = E.transform(E.clone(attAsText(a, attValue(e, a))), m);
+      if (!t.layer || t.layer === '0') t.layer = e.layer;
+      if (t.color === 'BYBLOCK') t.color = e.color;
+      out.push({ a, t });
+    }
+    return out;
+  }
+
+  CAD.Blocks = { expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+    attDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
+    beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc };
 })(globalThis.CAD = globalThis.CAD || {});

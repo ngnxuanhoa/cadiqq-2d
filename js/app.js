@@ -94,7 +94,7 @@
       if (this.view.paperFrame) { if (!this.doc.activeVp()) { this.doc.vpId = null; this.doc.rebuildIndex(); this.view.exitVport(); } else this.view.setModelFrame(); }
       for (const id of [...this.selection]) if (!this.doc.get(id)) this.selection.delete(id);
       this.view.invalidate();
-      clearTimeout(this._uiT); this._uiT = setTimeout(() => { this.ui.refreshAll(); this.ui.refreshSpaceTabs(); }, 30);
+      clearTimeout(this._uiT); this._uiT = setTimeout(() => { this.ui.refreshAll(); this.ui.refreshSpaceTabs(); if (this.ui.refreshEditBar) this.ui.refreshEditBar(); }, 30);
       this.updateTitle();
       clearTimeout(this._asT); this._asT = setTimeout(() => this.autosave(), 1500);
     }
@@ -193,7 +193,7 @@
       if (!this.cmd) {
         if (!s) { if (this.lastCmd) this.runCommand(this.lastCmd); return; }
         this.cmdHist.push(s); this.histIdx = -1;
-        if (/^[A-Z0-9?]+$/i.test(s)) this.runCommand(s); else this.print(`Lệnh không xác định "${s}".`, 'err');
+        if (/^-?[A-Z0-9?]+$/i.test(s)) this.runCommand(s); else this.print(`Lệnh không xác định "${s}".`, 'err');
         return;
       }
       const q = this.req;
@@ -450,7 +450,9 @@
           if (av) { if (!hit) { this.exitVport(); return; } if (hit.id !== av.id) { this.enterVport(hit); return; } }
           else if (hit) { const ent = this.pick(sx, sy); if (!ent || ent.type === 'vport' || ent.type === 'tblock') { this.enterVport(hit); return; } }
         }
-        const ent = this.pick(sx, sy); if (ent) { this.selection.clear(); this.selection.add(ent.id); this.ui.toggleProps(true); this.onSelChange(); }
+        const ent = this.pick(sx, sy);
+        if (ent && ent.type === 'insert' && this.doc.isEditable(ent) && CAD.Blocks.attDefs(this.doc.blocks[String(ent.name).toUpperCase()]).some((a) => !a.constant)) { this.ui.attEditDialog(ent); return; } // nhấp đúp khối có thuộc tính: sửa giá trị
+        if (ent) { this.selection.clear(); this.selection.add(ent.id); this.ui.toggleProps(true); this.onSelChange(); }
       });
       cv.addEventListener('mousedown', (e) => { if (e.button === 1) { const now = performance.now(); if (now - (this._mmT || 0) < 350) this.view.zoomExtents(); this._mmT = now; } });
       cv.addEventListener('mouseleave', () => { this.view.cursor = null; this.view.snapMark = null; $('#dynTip').classList.add('hidden'); this.view.redraw(); });
@@ -541,6 +543,7 @@
     async fileSave(as, format) {
       if (this.cmd) this.cancel(true);
       const d = this.doc;
+      if (d.edit) { this.print(`Đang sửa khối "${d.edit.name}". Hãy đóng phiên sửa (${d.edit.kind === 'BEDIT' ? 'BCLOSE' : 'REFCLOSE'}) trước khi lưu.`, 'err'); return; }
       if (as && !format && this.ui.saveAsDialog) { this.ui.saveAsDialog(this.saveFormat(), (v) => this.fileSave(true, v), !!(native && native.odaStatus)); return; }
       const prevFmt = this.saveFormat();
       if (format) { if (format.startsWith('DWG:')) { d.fileFormat = 'DWG'; d.dwgVer = format.slice(4); } else { d.fileFormat = 'DXF'; d.dxfVersion = format; } }
@@ -564,6 +567,16 @@
       d.dirty = false; this.updateTitle();
       const what = dwg ? `DWG ${d.dwgVer.replace('ACAD', '')}` : `DXF ${ver === 'R12' ? 'R12 / AC1009' : 'R2018 / AC1032'}`;
       this.print(`Đã lưu ${d.fileName} (${what})`, 'ok'); if (!dwg) (CAD.DXF.lastWarnings || []).forEach((m) => this.print(m, 'err'));
+    }
+    /** Ghi một file DXF phụ (WBLOCK): bản desktop mở hộp thoại lưu của hệ điều hành, bản web tải xuống */
+    async saveText(name, txt, ver) {
+      if (native) {
+        const r = await native.saveFile({ name, data: txt, filters: [{ name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }] });
+        if (!r) { this.print('Đã huỷ ghi file.'); return null; }
+        if (r.error) { this.print('Không ghi được file: ' + r.error, 'err'); return null; }
+        this.print('Đã ghi ' + r.path, 'ok'); return r;
+      }
+      this.download(txt, name, 'application/dxf'); this.print('Đã tải xuống ' + name, 'ok'); return { name };
     }
     download(data, name, mime) {
       const a = document.createElement('a'); const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: mime }));

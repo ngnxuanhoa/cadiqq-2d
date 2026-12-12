@@ -118,10 +118,32 @@
           w(100, 'AcDbText'); if (va) wi(73, va);
           break;
         }
-        case 'insert':
-          common('INSERT', e, owner, paper, lay); w(100, 'AcDbBlockReference'); w(2, clean(e.name)); wp(10, e.p);
-          w(41, e.sx == null ? 1 : e.sx); w(42, e.sy == null ? 1 : e.sy); w(43, 1); w(50, G.deg(e.rot || 0));
+        case 'attdef': {
+          common('ATTDEF', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h || 2.5); w(1, clean(e.def || ''));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, 'Standard');
+          if (e.ha) wi(72, e.ha); if (e.ha || e.va) wp(11, e.p);
+          w(100, 'AcDbAttributeDefinition'); wi(280, 0); w(3, clean(e.prompt || '')); w(2, clean(e.tag || 'TAG')); wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.va) wi(74, e.va); wi(280, 0);
           break;
+        }
+        case 'insert': {
+          const B = CAD.Blocks; const blk = doc.blocks[String(e.name).toUpperCase()]; const dyn = B.isDyn(blk);
+          let bname = clean(e.name);
+          if (dyn) { bname = anonName('*U'); addBR(bname, { user: { ents: B.resolvedEnts(e, doc), base: blk.base || { x: 0, y: 0 } }, base: blk.base || { x: 0, y: 0 } }); }
+          const ats = B.attribs(e, doc);
+          const ih = common('INSERT', e, owner, paper, lay); w(100, 'AcDbBlockReference'); if (ats.length) wi(66, 1); w(2, bname); wp(10, e.p);
+          w(41, e.sx == null ? 1 : e.sx); w(42, e.sy == null ? 1 : e.sy); w(43, 1); w(50, G.deg(e.rot || 0));
+          if (dyn) xd({ t: 'dyn', name: blk.name, v: e.dyn || {} });
+          if (ats.length) {
+            for (const { a, t } of ats) {
+              common('ATTRIB', t, ih, paper, null); w(100, 'AcDbText'); wp(10, t.p); w(40, t.h); w(1, clean(t.text));
+              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); w(7, 'Standard');
+              if (t.ha) wi(72, t.ha); if (t.ha || t.va) wp(11, t.p);
+              w(100, 'AcDbAttribute'); wi(280, 0); w(2, clean(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0); if (t.va) wi(74, t.va); wi(280, 0);
+            }
+            w(0, 'SEQEND'); w(5, H()); w(330, ih); w(100, 'AcDbEntity'); if (paper) wi(67, 1); w(8, clean(lay || e.layer || '0'));
+          }
+          break;
+        }
         case 'hatch': {
           const P = CAD.Hatch.PATTERNS[String(e.pat || '').toUpperCase()]; const solid = !P || !P.f;
           common('HATCH', e, owner, paper, lay); w(100, 'AcDbHatch'); wp(10, { x: 0, y: 0 }); w(210, 0); w(220, 0); w(230, 1);
@@ -193,14 +215,20 @@
       cur = lo.L === active ? entBuf : lo.br.buf; vpCounter = 1;
       writeOverallVp(lo, lo.br.h); for (const e of lo.L.ents) writeEnt(e, lo.br.h, true);
     }
-    for (const br of brs) if (br.user) { cur = br.buf; for (const e of br.user.ents) writeEnt(e, br.h, false); }
+    for (const br of brs) if (br.user) {
+      cur = br.buf; for (const e of br.user.ents) writeEnt(e, br.h, false);
+      if (CAD.Blocks.isDyn(br.user)) { // định nghĩa khối động của CADIQQ: POINT ẩn mang XDATA, khoá theo thứ tự bản ghi
+        const map = []; br.user.ents.forEach((e, q) => { if (e.bk) map.push([e.bk, q, 1]); });
+        common('POINT', { layer: '0' }, br.h, false); wi(60, 1); w(100, 'AcDbPoint'); wp(10, br.base); xd({ t: 'dyndef', dyn: br.user.dyn, map });
+      }
+    }
     while (anonQueue.length) { const q = anonQueue.shift(); cur = q.br.buf; for (const e of q.ents) writeEnt(e, q.br.h, false, q.lay); }
 
     /* ---------- BLOCKS ---------- */
     const blkBuf = []; cur = blkBuf;
     for (const br of brs) {
       w(0, 'BLOCK'); w(5, br.bh); w(330, br.h); w(100, 'AcDbEntity'); if (br.paper) wi(67, 1); w(8, '0'); w(100, 'AcDbBlockBegin');
-      w(2, clean(br.name)); wi(70, br.anon ? 1 : 0); wp(10, br.base); w(3, clean(br.name)); w(1, '');
+      w(2, clean(br.name)); wi(70, (br.anon ? 1 : 0) | (br.user && br.user.ents.some((x) => x.type === 'attdef') ? 2 : 0)); wp(10, br.base); w(3, clean(br.name)); w(1, '');
       for (const x of br.buf) cur.push(x); // không dùng push(...): block lớn làm tràn ngăn xếp
       w(0, 'ENDBLK'); w(5, br.eh); w(330, br.h); w(100, 'AcDbEntity'); if (br.paper) wi(67, 1); w(8, '0'); w(100, 'AcDbBlockEnd');
     }

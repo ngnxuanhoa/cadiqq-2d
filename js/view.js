@@ -253,7 +253,7 @@
         const proc = (e, b) => {
           const t = e.type;
           if (fast && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline')) {
-            const sk = ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1);
+            const sk = ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : '');
             let path = sty.get(sk);
             if (!path) { path = ov ? bucket(this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0)) : bucket(this.strokeStyle(e, d.colorOf(e), d.ltOf(e), d.lwOf(e))); sty.set(sk, path); }
             if (b.maxx - b.minx < tiny && b.maxy - b.miny < tiny) { const X = k * b.minx + tx, Y = ty - k * b.miny; path.moveTo(X, Y); path.lineTo(X + 0.8, Y); } // nhỏ hơn 1 điểm ảnh
@@ -283,7 +283,7 @@
           if (!(ov && ov.temp) && !visible(e)) continue;
           const b = this.bb(e);
           if (b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy) continue;
-          if (fast && e.type === 'insert') { // khối: đưa từng đối tượng con vào đường vẽ gộp
+          if (fast && e.type === 'insert' && !(d.edit && d.isDimmed(e))) { // khối: đưa từng đối tượng con vào đường vẽ gộp (khối bị làm mờ khi sửa khối: vẽ một màu)
             if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, lt: 'CONTINUOUS', lw: e.lw }, b); continue; }
             for (const x of CAD.Blocks.expand(e, d)) {
               if (!visible(x)) continue;
@@ -437,6 +437,7 @@
           if (dashPx) c.stroke(); else c.fill(); break;
         }
         case 'text': this.drawText(e, color); break;
+        case 'attdef': this.drawText(E.attdefText(e), color); break;
         case 'vport': { c.beginPath(); CAD.Layout.vportPath(c, e); c.stroke(); break; }
         case 'tblock': {
           const g = CAD.Layout.tblockGeom(e, this.doc); c.setLineDash(dashPx ? dashPx.map((v) => v * px) : []); c.lineCap = 'butt';
@@ -452,7 +453,7 @@
           const d = this.doc;
           for (const x of this.cached(e, 'blk', () => CAD.Blocks.expand(e, d))) {
             if (!d.isVisible(x)) continue;
-            if (dashPx || e._c) this.drawEntity(x, color, 'CONTINUOUS', 0, dashPx, extraPx);
+            if (dashPx || e._c || (d.edit && d.isDimmed(e))) this.drawEntity(x, color, 'CONTINUOUS', 0, dashPx, extraPx);
             else this.drawEntity(x, d.colorOf(x), d.ltOf(x), d.lwOf(x));
           }
           break;
@@ -565,6 +566,7 @@
         const dash = L && L.pat.length ? ` stroke-dasharray="${L.pat.map((v) => G.fmt(Math.max(Math.abs(v) * k, 0.1), 3)).join(' ')}"` : '';
         const st = `fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"${dash}`;
         if (e.type === 'text') { out.push(textSvg(e, col)); return; }
+        if (e.type === 'attdef') { out.push(textSvg(E.attdefText(e), col)); return; }
         if (e.type === 'solid') { out.push(`<polygon points="${E.solidPts(e).map(tx).join(' ')}" fill="${col}"/>`); return; }
         if (e.type === 'hatch') {
           if ((e.pat || '').toUpperCase() === 'SOLID') out.push(`<path fill-rule="evenodd" fill="${col}" d="${CAD.Hatch.polys(e).map((pl) => 'M' + pl.map(tx).join(' L') + ' Z').join(' ')}"/>`);

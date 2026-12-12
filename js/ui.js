@@ -88,6 +88,17 @@
     INSERT: '<rect x="9" y="3" width="12" height="12" stroke-dasharray="2 2"/><path d="M3 21l8-8M11 13H6M11 13v5"/>',
     BLOCKLIB: '<path d="M4 4h6v16H4zM10 4h5v16h-5zM15 5l4-1 3 15-4 1z"/>',
     PURGE: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+    BEDIT: '<rect x="3" y="3" width="12" height="12"/><path d="M13 21l1-4 7-7 3 3-7 7z"/>',
+    REFEDIT: '<rect x="3" y="8" width="11" height="11" stroke-dasharray="2 2"/><path d="M12 15l1-4 7-7 3 3-7 7z"/>',
+    BCLOSE: '<rect x="3" y="3" width="18" height="18"/><path d="M8 12l3 3 5-6"/>',
+    ATTDEF: '<path d="M4 6h10M9 6v12"/><rect x="13" y="12" width="8" height="8"/><path d="M15 16h4"/>',
+    ATTEDIT: '<path d="M4 6h10M9 6v12"/><path d="M13 21l1-3 6-6 2 2-6 6z"/>',
+    WBLOCK: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><rect x="9" y="11" width="6" height="6"/>',
+    BPARAMETER: '<path d="M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3"/><circle cx="12" cy="12" r="2"/>',
+    BVSTATE: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    BVHIDE: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><path d="M4 4l16 16"/>',
+    BVSHOW: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="1.5"/>',
+    DYNPROP: '<path d="M4 20h16M7 16l5-12 5 12M9 12h6"/>',
     PROPERTIES: '<rect x="4" y="3" width="16" height="18"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   };
   const icon = (k) => `<svg viewBox="0 0 24 24">${IC[k] || IC.HELP}</svg>`;
@@ -95,7 +106,7 @@
   const RIBBON = {
     home: [
       { t: 'Vẽ', b: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc'], ['RECTANG', 'Rectang'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['TEXT', 'Text'], ['POINT', 'Point'], ['HATCH', 'Hatch']] },
-      { t: 'Khối', b: [['BLOCK', 'Tạo khối'], ['INSERT', 'Chèn'], ['BLOCKLIB', 'Thư viện']] },
+      { t: 'Khối', b: [['BLOCK', 'Tạo khối'], ['INSERT', 'Chèn'], ['BLOCKLIB', 'Thư viện'], ['BEDIT', 'Sửa khối']] },
       { t: 'Hiệu chỉnh', small: true, b: [['MOVE', 'Move'], ['COPY', 'Copy'], ['ROTATE', 'Rotate'], ['SCALE', 'Scale'], ['MIRROR', 'Mirror'], ['STRETCH', 'Stretch'], ['OFFSET', 'Offset'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ARRAYPOLAR', 'Polar Arr.'], ['JOIN', 'Join'], ['BREAK', 'Break'], ['EXPLODE', 'Explode'], ['ERASE', 'Erase'], ['MATCHPROP', 'Match']] },
       { t: 'Layer & Thuộc tính', custom: 'props' },
       { t: 'Đo', small: true, b: [['DIST', 'Distance'], ['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID']] },
@@ -105,6 +116,12 @@
       { t: 'Dung sai', b: [['DIMTOL', 'Dung sai KT'], ['TOLERANCE', 'GD&T'], ['ISOFIT', 'Lắp ghép ISO']] },
       { t: 'Chữ', b: [['TEXT', 'Text']] },
       { t: 'Mẫu chuyên ngành', b: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
+    ],
+    insert: [
+      { t: 'Định nghĩa khối', b: [['BLOCK', 'Tạo khối'], ['INSERT', 'Chèn'], ['BLOCKLIB', 'Thư viện'], ['WBLOCK', 'Ghi ra file']] },
+      { t: 'Sửa khối', b: [['BEDIT', 'Block Editor'], ['REFEDIT', 'Sửa tại chỗ'], ['BCLOSE', 'Đóng sửa khối'], ['PURGE', 'Purge']] },
+      { t: 'Thuộc tính khối', b: [['ATTDEF', 'Định nghĩa'], ['ATTEDIT', 'Sửa giá trị']] },
+      { t: 'Khối động', b: [['BPARAMETER', 'Tham số'], ['BVSTATE', 'Trạng thái'], ['BVHIDE', 'Ẩn'], ['BVSHOW', 'Hiện'], ['DYNPROP', 'Đặt tham số']] },
     ],
     view: [
       { t: 'Thu phóng', b: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },
@@ -395,6 +412,34 @@
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
           num('Tỉ lệ X', () => e.sx == null ? 1 : e.sx, (v) => { if (v) e.sx = v; }); num('Tỉ lệ Y', () => e.sy == null ? 1 : e.sy, (v) => { if (v) e.sy = v; });
           num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
+          const B = CAD.Blocks;
+          if (blk && blk.dynOf) row('Khối động', h('input', { value: blk.dynOf, readonly: true, 'data-noi18n': true }));
+          const defs = B.attDefs(blk).filter((a) => !a.constant);
+          if (defs.length) {
+            body.append(h('div', { class: 'cat' }, 'Thuộc tính khối'));
+            for (const a of defs) txt(a.tag, () => B.attValue(e, a), (v) => { e.atts = Object.assign(B.defaultAtts(blk), e.atts || {}, { [B.tagKey(a.tag)]: v }); });
+          }
+          if (B.isDyn(blk)) {
+            const D = blk.dyn; body.append(h('div', { class: 'cat' }, 'Khối động'));
+            const setDyn = (o) => app.commit('PROPS', () => { e.dyn = Object.assign({}, e.dyn || {}, o); });
+            if (D.vis && D.vis.states.length) {
+              const sv = h('select', { 'data-noi18n': true }); D.vis.states.forEach((st) => sv.append(h('option', { value: st.name }, st.name)));
+              sv.value = B.visState(blk, e).name; sv.addEventListener('change', () => setDyn({ vis: sv.value })); row('Trạng thái hiển thị', sv);
+            }
+            if (D.flip) { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = e.dyn && e.dyn.flip ? '1' : '0'; sf.addEventListener('change', () => setDyn({ flip: sf.value === '1' })); row('Lật', sf); }
+            if (D.stretch) num('Khoảng cách kéo giãn', () => (e.dyn && typeof e.dyn.dist === 'number' ? e.dyn.dist : G.dist(D.stretch.p1, D.stretch.p2)), (v) => { if (v > 0) e.dyn = Object.assign({}, e.dyn || {}, { dist: v }); });
+          }
+          break;
+        }
+        case 'attdef': {
+          txt('Tag', () => e.tag, (v) => { if (v.trim()) e.tag = v.trim().toUpperCase().replace(/\s+/g, '_'); });
+          txt('Lời nhắc', () => e.prompt || '', (v) => { e.prompt = v; }); txt('Giá trị mặc định', () => e.def || '', (v) => { e.def = v; });
+          num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
+          num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
+          const sh = h('select'); sh.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sh.value = e.hidden ? '1' : '0';
+          sh.addEventListener('change', () => app.commit('PROPS', () => { if (sh.value === '1') e.hidden = true; else delete e.hidden; })); row('Ẩn', sh);
+          const sk = h('select'); sk.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sk.value = e.constant ? '1' : '0';
+          sk.addEventListener('change', () => app.commit('PROPS', () => { if (sk.value === '1') e.constant = true; else delete e.constant; })); row('Hằng số', sk);
           break;
         }
         case 'hatch': {
@@ -604,6 +649,53 @@
       for (let i = 1; i < 256; i++) grid.append(h('span', { title: `ACI ${i}`, style: `background:${CAD.ACI[i]}`, onclick: () => { close(); cb(i); } }));
       const inp = h('input', { type: 'number', min: 1, max: 255, placeholder: 'Số màu 1-255' });
       const close = this.modal('Chọn màu (AutoCAD Color Index)', h('div', {}, grid, h('div', { class: 'chk' }, 'Hoặc nhập số: ', inp)), [['Huỷ'], ['OK', () => { const v = parseInt(inp.value, 10); if (v >= 1 && v <= 255) cb(v); }, true]]);
+    }
+
+    /** ATTDEF: hộp thoại định nghĩa thuộc tính → chạy lệnh để chọn điểm đặt */
+    attdefDialog() {
+      const app = this.app, V = CAD.Commands.vars;
+      const tag = h('input', { type: 'text', placeholder: 'VD: SO_HIEU' }), prm = h('input', { type: 'text' }), dv = h('input', { type: 'text' });
+      const ht = h('input', { type: 'number', step: 'any', min: 0, value: V.attH || app.doc.textH || 2.5 });
+      const hid = h('input', { type: 'checkbox' }), cst = h('input', { type: 'checkbox' });
+      const f = (lbl, el) => h('div', { class: 'field' }, h('label', {}, lbl), el);
+      const body = h('div', { style: 'min-width:360px' }, f('Tag', tag), f('Lời nhắc', prm), f('Giá trị mặc định', dv), f('Chiều cao chữ', ht),
+        h('label', { class: 'chk' }, hid, ' Ẩn (không hiện trên bản vẽ)'), h('label', { class: 'chk' }, cst, ' Hằng số (không hỏi khi chèn)'),
+        h('div', { class: 'muted', style: 'margin-top:8px' }, 'Sau khi OK, chọn điểm đặt thuộc tính trên bản vẽ. Thuộc tính được đưa vào khối khi tạo khối (BLOCK) hoặc khi vẽ trong Block Editor (BEDIT).'));
+      this.modal('Định nghĩa thuộc tính (ATTDEF)', body, [['Huỷ'], ['OK', () => {
+        const t = tag.value.trim().toUpperCase().replace(/\s+/g, '_'); if (!t) { tag.focus(); return false; }
+        const hv = parseFloat(ht.value) > 0 ? parseFloat(ht.value) : 2.5; V.attH = hv;
+        V.attPending = { tag: t, prompt: prm.value.trim() || t, def: dv.value, h: hv, hidden: hid.checked, constant: cst.checked };
+        setTimeout(() => app.runCommand('ATTDEF'), 0);
+      }, true]]);
+    }
+    /** ATTEDIT / nhấp đúp: sửa giá trị thuộc tính của một tham chiếu khối */
+    attEditDialog(e) {
+      const app = this.app, d = app.doc, B = CAD.Blocks; const blk = d.blocks[String(e.name).toUpperCase()];
+      const defs = B.attDefs(blk).filter((a) => !a.constant); if (!defs.length) return;
+      const inputs = defs.map((a) => { const i = h('input', { type: 'text', 'data-noi18n': true }); i.value = B.attValue(e, a); return [a, i]; });
+      const tbl = h('div', { style: 'min-width:380px' }, ...inputs.map(([a, i]) => h('div', { class: 'field' }, h('label', { title: a.tag, 'data-noi18n': true }, a.prompt || a.tag), i)));
+      this.modal(`Sửa thuộc tính — ${e.name}`, tbl, [['Huỷ'], ['OK', () => {
+        const vals = Object.assign(B.defaultAtts(blk), e.atts || {}); for (const [a, i] of inputs) vals[B.tagKey(a.tag)] = i.value;
+        app.commit('ATTEDIT', () => { e.atts = vals; }); app.print(`Đã cập nhật thuộc tính của khối "${e.name}".`);
+      }, true]]);
+    }
+    /** Thanh trạng thái khi đang sửa khối (BEDIT / REFEDIT): tên khối, trạng thái hiển thị, Lưu / Huỷ */
+    refreshEditBar() {
+      const app = this.app, d = app.doc, ed = d.edit; let bar = $('#editBar');
+      if (!ed) { if (bar) bar.remove(); return; }
+      if (!bar) { bar = h('div', { id: 'editBar', style: 'position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:5;display:flex;gap:8px;align-items:center;padding:6px 10px;background:rgba(40,64,96,.92);border:1px solid #4d79b3;border-radius:6px;font-size:12px;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.4)' }); $('#canvasWrap').append(bar); }
+      const sig = JSON.stringify([ed.kind, ed.name, ed.vis, ed.dyn && ed.dyn.vis ? ed.dyn.vis.states.map((s) => s.name) : null, CAD.I18N ? CAD.I18N.lang : '']);
+      if (bar.dataset.sig === sig) return; bar.dataset.sig = sig; bar.innerHTML = '';
+      const close = ed.kind === 'BEDIT' ? 'BCLOSE' : 'REFCLOSE';
+      bar.append(h('b', {}, ed.kind === 'BEDIT' ? 'Block Editor:' : 'Sửa tại chỗ:'), h('span', { 'data-noi18n': true }, ed.name));
+      const st = CAD.Blocks.editVis(d);
+      if (st) {
+        const sv = h('select', { 'data-noi18n': true, title: 'Trạng thái hiển thị' }); ed.dyn.vis.states.forEach((s) => sv.append(h('option', { value: s.name }, s.name))); sv.value = st.name;
+        sv.addEventListener('change', () => { app.commit('BVSTATE', () => { d.edit.vis = sv.value; }); app.focusCanvas(); });
+        bar.append(h('span', {}, 'Trạng thái:'), sv);
+      }
+      bar.append(h('button', { class: 'btn primary', onclick: () => { app.runScript(close + ' S'); app.focusCanvas(); } }, 'Lưu & đóng'),
+        h('button', { class: 'btn', onclick: () => { app.runScript(close + ' D'); app.focusCanvas(); } }, 'Huỷ thay đổi'));
     }
 
     /** Thư viện khối: khối trong bản vẽ + ký hiệu chuyên ngành, có hình xem trước */

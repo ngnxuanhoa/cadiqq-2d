@@ -590,6 +590,220 @@ console.log('— SONG NGỮ (VI / EN)');
   I.setLang('vi'); ok(t('Trang chủ') === 'Trang chủ', 'chuyển lại tiếng Việt');
 }
 
+
+console.log('— SỬA KHỐI: BEDIT / BCLOSE / REFEDIT / REFCLOSE');
+{
+  const B = CAD.Blocks;
+  const d = new CAD.Doc(); CAD.curDoc = d;
+  const c = d.add({ type: 'circle', c: { x: 0, y: 0 }, r: 5, layer: '0' }); const l = d.add({ type: 'line', p1: { x: -5, y: 0 }, p2: { x: 5, y: 0 }, layer: '0' });
+  run(d, 'BLOCK', ['BU', { x: 0, y: 0 }], [c.id, l.id]);
+  run(d, 'INSERT', ['BU', { x: 100, y: 0 }, 2, 90]);
+  ok(d.entities.length === 2 && d.entities.every((e) => e.type === 'insert'), 'hai tham chiếu khối BU');
+  run(d, 'BEDIT', ['BU']);
+  ok(d.edit && d.edit.kind === 'BEDIT' && d.entities.length === 2 && d.entities.some((e) => e.type === 'circle'), 'BEDIT mở nội dung khối');
+  run(d, 'C', [{ x: 0, y: 0 }, 2]);
+  run(d, 'BCLOSE', ['Save']);
+  ok(!d.edit && d.blocks.BU.ents.length === 3 && d.entities.length === 2, 'BCLOSE lưu: khối có 3 đối tượng, bản vẽ trở lại');
+  ok(d.entities.every((e) => B.expand(e, d).length === 3), 'mọi tham chiếu cập nhật theo khối');
+  const ins2 = d.entities[1]; const small = B.expand(ins2, d).find((x) => x.type === 'circle' && Math.abs(x.r - 4) < 1e-9);
+  ok(small && Math.abs(small.c.x - 100) < 1e-9, 'tham chiếu tỉ lệ 2 thấy đường tròn mới R4');
+  d.undo(); ok(d.edit && d.edit.kind === 'BEDIT' && d.entities.length === 3, 'hoàn tác BCLOSE: quay lại Block Editor');
+  d.undo(); d.undo(); ok(!d.edit && d.blocks.BU.ents.length === 2 && d.entities.length === 2, 'hoàn tác hết: khối như cũ');
+  d.redo(); ok(d.edit && d.edit.kind === 'BEDIT', 'làm lại BEDIT');
+  d.undo();
+  run(d, 'BEDIT', ['BU']); d.remove([d.entities[0].id]); run(d, 'BCLOSE', ['Discard']);
+  ok(!d.edit && d.blocks.BU.ents.length === 2, 'BCLOSE huỷ: khối không đổi');
+  run(d, 'BEDIT', ['BU']); run(d, 'INSERT', ['BU', { x: 30, y: 0 }, 1, 0]); const pr = run(d, 'BCLOSE', ['Save']);
+  ok(d.edit && pr.some((m) => /chứa chính nó/.test(m)), 'BCLOSE từ chối khối chứa chính nó');
+  run(d, 'BCLOSE', ['Discard']); ok(!d.edit, 'đóng sau khi huỷ');
+  run(d, 'BEDIT', ['MOI']); ok(d.edit && d.blocks.MOI && d.entities.length === 0, 'BEDIT tên mới tạo khối rỗng');
+  run(d, 'L', [{ x: 0, y: 0 }, { x: 10, y: 0 }, null]); run(d, 'BCLOSE', ['Save']); ok(d.blocks.MOI.ents.length === 1, 'lưu khối mới từ Block Editor');
+  run(d, 'BEDIT', ['KHAC']); run(d, 'BCLOSE', ['Discard']); ok(!d.blocks.KHAC, 'khối mới bị huỷ thì không giữ lại');
+  ok(run(d, 'BCLOSE', ['Save']).some((m) => /Không có phiên/.test(m)), 'BCLOSE khi không sửa: báo lỗi');
+
+  // REFEDIT: sửa tham chiếu xoay 90°, tỉ lệ 2
+  const ref = d.entities[1]; const other = d.entities[0];
+  run(d, 'REFEDIT', [{ id: ref.id, pt: { x: 100, y: 0 } }]);
+  ok(d.edit && d.edit.kind === 'REFEDIT' && !d.get(ref.id), 'REFEDIT mở tập làm việc, ẩn tham chiếu');
+  ok(!d.isEditable(d.get(other.id)) && d.isDimmed(d.get(other.id)), 'đối tượng ngoài tập làm việc bị khoá & làm mờ');
+  const wc = d.entities.find((e) => e.type === 'circle'); ok(wc && Math.abs(wc.c.x - 100) < 1e-9 && Math.abs(wc.r - 10) < 1e-9, 'tập làm việc ở toạ độ thế giới');
+  ok(run(d, 'ERASE', [], [other.id]).length === 0 && d.get(other.id), 'không xoá được đối tượng bị khoá');
+  run(d, 'L', [{ x: 100, y: 0 }, { x: 100, y: 20 }, null]);
+  run(d, 'REFCLOSE', ['Save']);
+  const nl = d.blocks.BU.ents.find((e) => e.type === 'line' && Math.abs(e.p2.x - 10) < 1e-9);
+  ok(!d.edit && d.get(ref.id) && d.entities.length === 2 && nl && Math.abs(nl.p1.x) < 1e-9 && Math.abs(nl.p2.y) < 1e-9, 'REFCLOSE lưu: đoạn mới đổi về toạ độ khối (0,0)-(10,0)');
+  const oexp = B.expand(other, d).filter((x) => x.type === 'line'); ok(oexp.length === 2 && oexp.some((x) => Math.abs(x.p2.x - 10) < 1e-9), 'tham chiếu khác cũng thấy đoạn mới');
+  ok(d.entities[1] === d.get(ref.id), 'tham chiếu trở lại đúng vị trí trong danh sách');
+  d.undo(); ok(d.edit && d.edit.kind === 'REFEDIT', 'hoàn tác REFCLOSE: quay lại REFEDIT');
+  run(d, 'REFCLOSE', ['Discard']); ok(!d.edit && d.blocks.BU.ents.length === 2 && d.entities.length === 2, 'REFCLOSE huỷ: khối như trước REFEDIT');
+  ok(run(d, 'PURGE', []).length && run(d, 'WBLOCK', ['Block', 'BU']).length, 'PURGE/WBLOCK chạy được');
+  run(d, 'REFEDIT', [{ id: ref.id, pt: { x: 100, y: 0 } }]); ok(run(d, 'PURGE', []).some((m) => /BCLOSE/.test(m)), 'PURGE bị chặn khi đang sửa khối'); run(d, 'REFCLOSE', ['Discard']);
+}
+
+console.log('— WBLOCK');
+{
+  const d = new CAD.Doc(); CAD.curDoc = d; const V = CAD.Commands.vars;
+  d.ensureLayer('VIEN', { color: 3 });
+  d.blocks.TRONG = { name: 'TRONG', base: { x: 0, y: 0 }, ents: [{ type: 'circle', c: { x: 0, y: 0 }, r: 1, layer: '0', color: 'BYBLOCK', lt: 'BYLAYER', lw: -1 }] };
+  d.blocks.NGOAI = { name: 'NGOAI', base: { x: 5, y: 5 }, ents: [{ type: 'line', p1: { x: 5, y: 5 }, p2: { x: 15, y: 5 }, layer: 'VIEN' }, { type: 'insert', name: 'TRONG', p: { x: 10, y: 10 }, sx: 1, sy: 1, rot: 0, layer: '0' }] };
+  d.blocks.THUA = { name: 'THUA', base: { x: 0, y: 0 }, ents: [] };
+  const a = d.add({ type: 'insert', name: 'NGOAI', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 });
+  const b = d.add({ type: 'line', p1: { x: 20, y: 20 }, p2: { x: 30, y: 20 } });
+  run(d, 'WBLOCK', ['Block', 'NGOAI']);
+  ok(V.lastWblock && V.lastWblock.name === 'NGOAI.dxf', 'WBLOCK khối: tên file theo tên khối');
+  let w = new CAD.Doc(); CAD.DXF.load(w, V.lastWblock.txt); CAD.curDoc = d;
+  ok(w.model.length === 2 && w.blocks.TRONG && !w.blocks.THUA && !w.blocks.NGOAI, 'file khối: nội dung khối + khối lồng, không có khối thừa');
+  const wl = w.model.find((e) => e.type === 'line'); ok(wl && Math.abs(wl.p1.x) < 1e-9 && Math.abs(wl.p1.y) < 1e-9 && wl.layer === 'VIEN' && w.layer('VIEN'), 'gốc khối về 0,0, giữ layer');
+  run(d, 'WBLOCK', ['Objects', b.id, { x: 20, y: 20 }].map((v) => (v === b.id ? [b.id] : v)));
+  w = new CAD.Doc(); CAD.DXF.load(w, V.lastWblock.txt); CAD.curDoc = d;
+  ok(w.model.length === 1 && Math.abs(w.model[0].p2.x - 10) < 1e-9 && Math.abs(w.model[0].p2.y) < 1e-9, 'WBLOCK đối tượng: dời theo điểm gốc');
+  d.dxfVersion = 'R12'; run(d, 'WBLOCK', ['Entire']); ok(/AC1009/.test(V.lastWblock.txt) && V.lastWblock.n === 2, 'WBLOCK cả bản vẽ, theo phiên bản DXF hiện tại');
+  ok(d.model.length === 2 && d.model[0] === a, 'bản vẽ gốc không đổi');
+  let saved = null; const cad2 = { doc: d, print() {}, prec: 4, commit: (l, fn) => fn(), setHighlight() {}, ui: {}, view: {}, saveText: (n, t) => { saved = { n, t }; } };
+  const g = CAD.Commands.COMMANDS.WBLOCK.fn(cad2); g.next(); g.next('Block'); g.next('TRONG');
+  ok(saved && saved.n === 'TRONG.dxf' && /\nCIRCLE\r?\n/.test(saved.t), 'WBLOCK gọi hàm lưu file của ứng dụng (hộp thoại lưu / tải xuống)');
+}
+
+console.log('— THUỘC TÍNH KHỐI: ATTDEF / INSERT / ATTEDIT / DXF');
+{
+  const B = CAD.Blocks;
+  const d = new CAD.Doc(); CAD.curDoc = d;
+  const c = d.add({ type: 'circle', c: { x: 0, y: 0 }, r: 10, layer: '0' });
+  run(d, '-ATTDEF', ['SO_HIEU', 'Số hiệu', 'A1', { x: -3, y: 0 }]);
+  run(d, '-ATTDEF', ['ghi chu', 'Ghi chú', '', 'Invisible', 'Height', 1.5, { x: 0, y: -12 }]);
+  const a1 = d.entities.find((e) => e.type === 'attdef' && e.tag === 'SO_HIEU'), a2 = d.entities.find((e) => e.type === 'attdef' && e.tag === 'GHI_CHU');
+  ok(a1 && a1.prompt === 'Số hiệu' && a1.def === 'A1' && !a1.hidden, 'ATTDEF tạo định nghĩa thuộc tính');
+  ok(a2 && a2.hidden && a2.h === 1.5, 'ATTDEF ẩn + chiều cao, tag viết hoa');
+  ok(E.bbox(a1, d).maxx > a1.p.x && E.hitDist(a1, a1.p, d) === 0 && E.grips(a1, d).length === 1, 'ATTDEF chọn/bao/grip như chữ');
+  run(d, 'BLOCK', ['THIETBI', { x: 0, y: 0 }], [c.id, a1.id, a2.id]);
+  const i0 = d.entities[0]; ok(i0.type === 'insert' && i0.atts && i0.atts.SO_HIEU === 'A1' && i0.atts.GHI_CHU === '', 'BLOCK: tham chiếu nhận giá trị mặc định');
+  run(d, 'INSERT', ['THIETBI', { x: 50, y: 0 }, 1, 0, 'B7', 'ghi chú 1']);
+  const i1 = d.entities[1]; ok(i1.atts.SO_HIEU === 'B7' && i1.atts.GHI_CHU === 'ghi chú 1', 'INSERT hỏi giá trị thuộc tính');
+  const tx = B.expand(i1, d).filter((x) => x.type === 'text'); ok(tx.length === 1 && tx[0].text === 'B7' && Math.abs(tx[0].p.x - 47) < 1e-9, 'thuộc tính hiện ở đúng vị trí, thuộc tính ẩn không vẽ');
+  run(d, 'INSERT', ['THIETBI', { x: 100, y: 0 }, 1, 0, null, null]); ok(d.entities[2].atts.SO_HIEU === 'A1', 'Enter = giá trị mặc định');
+  run(d, '-ATTEDIT', [{ id: i1.id, pt: { x: 50, y: 10 } }, 'C9', 'xyz']); ok(i1.atts.SO_HIEU === 'C9' && i1.atts.GHI_CHU === 'xyz', 'ATTEDIT sửa giá trị');
+  d.undo(); ok(d.get(i1.id).atts.SO_HIEU === 'B7', 'hoàn tác ATTEDIT');
+  const i1b = d.get(i1.id);
+  ok(E.explode(i1b, d).some((x) => x.type === 'text' && x.text === 'B7'), 'EXPLODE giữ giá trị thuộc tính thành chữ');
+  // BEDIT sửa vị trí thuộc tính → mọi tham chiếu cập nhật, giữ giá trị
+  run(d, 'BEDIT', ['THIETBI']); const ad = d.entities.find((e) => e.type === 'attdef' && e.tag === 'SO_HIEU'); ad.p = { x: 5, y: 5 }; run(d, 'BCLOSE', ['Save']);
+  const tx2 = B.expand(d.get(i1.id), d).find((x) => x.type === 'text'); ok(tx2 && tx2.text === 'B7' && Math.abs(tx2.p.x - 55) < 1e-9, 'sửa vị trí thuộc tính trong BEDIT, giữ giá trị');
+  for (const ver of ['R12', 'R2018']) {
+    const txt = CAD.DXF.save(d, { version: ver });
+    ok(/\r\nATTDEF\r\n/.test(txt) && /\r\nATTRIB\r\n/.test(txt) && /\r\nSEQEND\r\n/.test(txt), `${ver}: ghi ATTDEF, ATTRIB, SEQEND`);
+    const d2 = new CAD.Doc(); const st = CAD.DXF.load(d2, txt); CAD.curDoc = d;
+    const bl = d2.blocks.THIETBI; const ds = B.attDefs(bl);
+    ok(ds.length === 2 && ds.find((x) => x.tag === 'GHI_CHU').hidden && ds.find((x) => x.tag === 'SO_HIEU').prompt === 'Số hiệu' && ds.find((x) => x.tag === 'SO_HIEU').def === 'A1', `${ver}: đọc lại ATTDEF (tag, lời nhắc, mặc định, ẩn)`);
+    const r1 = d2.model.find((e) => e.type === 'insert' && Math.abs(e.p.x - 50) < 1e-9);
+    ok(r1 && r1.atts && r1.atts.SO_HIEU === 'B7' && r1.atts.GHI_CHU === 'ghi chú 1' && d2.model.length === 3, `${ver}: đọc lại giá trị ATTRIB của tham chiếu`);
+    ok(!st.unsupported.SEQEND && !st.unsupported.ATTRIB && !d2.model.some((e) => e.type === 'text'), `${ver}: ATTRIB không thành chữ rời, không báo SEQEND`);
+  }
+  // DXF kiểu AutoCAD (R12): INSERT 66=1 + ATTRIB + SEQEND, ATTDEF căn giữa
+  const P = (a) => a.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
+  const acad = P([[0, 'SECTION'], [2, 'BLOCKS'], [0, 'BLOCK'], [8, '0'], [2, 'TAG1'], [70, 2], [10, 0], [20, 0], [0, 'CIRCLE'], [8, '0'], [10, 0], [20, 0], [40, 5],
+    [0, 'ATTDEF'], [8, '0'], [10, 0], [20, 0], [40, 2], [1, 'X'], [3, 'Nhập mã'], [2, 'MA'], [70, 0], [72, 1], [11, 0], [21, 7], [74, 2], [0, 'ENDBLK'], [0, 'ENDSEC'],
+    [0, 'SECTION'], [2, 'ENTITIES'], [0, 'INSERT'], [8, 'TB'], [66, 1], [2, 'TAG1'], [10, 10], [20, 10], [0, 'ATTRIB'], [8, 'TB'], [10, 10], [20, 17], [40, 2], [1, 'P-101'], [2, 'MA'], [70, 0], [0, 'SEQEND'], [8, 'TB'],
+    [0, 'LINE'], [8, '0'], [10, 0], [20, 0], [11, 1], [21, 1], [0, 'ENDSEC'], [0, 'EOF']]);
+  const d3 = new CAD.Doc(); const s3 = CAD.DXF.load(d3, acad); CAD.curDoc = d3;
+  const ia = d3.model.find((e) => e.type === 'insert'); const ad3 = B.attDefs(d3.blocks.TAG1)[0];
+  ok(d3.model.length === 2 && ia.atts.MA === 'P-101' && ad3.ha === 1 && ad3.va === 2 && Math.abs(ad3.p.y - 7) < 1e-9 && !s3.unsupported.SEQEND, 'đọc INSERT + ATTRIB kiểu AutoCAD');
+  const t3 = B.expand(ia, d3).find((x) => x.type === 'text'); ok(t3 && t3.text === 'P-101' && t3.layer === 'TB', 'thuộc tính hiển thị giá trị, layer 0 → layer tham chiếu');
+  CAD.curDoc = d;
+}
+
+console.log('— KHỐI ĐỘNG (hiển thị / lật / kéo giãn)');
+{
+  const B = CAD.Blocks;
+  const d = new CAD.Doc(); CAD.curDoc = d;
+  run(d, 'BEDIT', ['CUA']);
+  run(d, 'REC', [{ x: 0, y: 0 }, { x: 10, y: 5 }]); run(d, 'C', [{ x: 8, y: 2.5 }, 1]);
+  const circ = d.entities.find((e) => e.type === 'circle');
+  ok(run(d, 'BVSTATE', []).some((m) => /chưa có tham số/.test(m)), 'BVSTATE cần tham số hiển thị');
+  run(d, 'BPARAMETER', ['Visibility']); run(d, 'BVSTATE', ['New', 'Dong']); run(d, 'BVHIDE', [], [circ.id]);
+  ok(d.edit.vis === 'Dong' && d.isDimmed(d.get(circ.id)), 'BVHIDE: đối tượng mờ ở trạng thái hiện hành');
+  run(d, 'BVSTATE', ['Set', 'VisibilityState0']); ok(!d.isDimmed(d.get(circ.id)), 'đổi trạng thái hiện hành');
+  run(d, 'BPARAMETER', ['Flip', { x: 0, y: 0 }, { x: 0, y: 10 }]);
+  run(d, 'BPARAMETER', ['Linear', { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: -1 }, { x: 11, y: 6 }]);
+  run(d, 'BCLOSE', ['Save']);
+  const blk = d.blocks.CUA;
+  ok(B.isDyn(blk) && blk.dyn.vis.states.length === 2 && blk.dyn.flip && blk.dyn.stretch && blk.dyn.vis.states[1].hide.length === 1, 'BCLOSE lưu tham số động');
+  ok(run(d, 'BPARAMETER', []).some((m) => /Block Editor/.test(m)), 'BPARAMETER chỉ dùng trong Block Editor');
+  run(d, 'INSERT', ['CUA', { x: 100, y: 0 }, 1, 0]); const ins = d.entities[0];
+  ok(ins.dyn && ins.dyn.vis === 'VisibilityState0' && B.expand(ins, d).length === 2, 'chèn: trạng thái mặc định, hiện đủ');
+  run(d, 'DYNPROP', [{ id: ins.id, pt: { x: 100, y: 0 } }, 'Visibility', 'Dong']); ok(B.expand(ins, d).length === 1 && B.expand(ins, d)[0].type === 'pline', 'trạng thái "Dong": ẩn đường tròn');
+  run(d, 'DYNPROP', [{ id: ins.id, pt: { x: 100, y: 0 } }, 'Stretch', 20]);
+  const pl = B.expand(ins, d)[0]; ok(Math.abs(Math.max(...pl.pts.map((p) => p.x)) - 120) < 1e-9 && Math.abs(Math.min(...pl.pts.map((p) => p.x)) - 100) < 1e-9, 'kéo giãn: dài 10 → 20');
+  run(d, 'DYNPROP', [{ id: ins.id, pt: { x: 100, y: 0 } }, 'Flip']);
+  const pf = B.expand(ins, d)[0]; ok(Math.abs(Math.min(...pf.pts.map((p) => p.x)) - 80) < 1e-9 && ins.dyn.flip, 'lật qua đường trục khối');
+  d.undo(); ok(!d.get(ins.id).dyn.flip, 'hoàn tác tham số động');
+  d.redo(); const ins2 = d.get(ins.id);
+  for (const ver of ['R12', 'R2018']) {
+    const txt = CAD.DXF.save(d, { version: ver });
+    const d2 = new CAD.Doc(); CAD.DXF.load(d2, txt); CAD.curDoc = d;
+    const b2 = d2.blocks.CUA; const r2 = d2.model.find((e) => e.type === 'insert');
+    ok(b2 && B.isDyn(b2) && b2.dyn.vis.states.length === 2 && b2.ents.length === 2 && r2 && r2.name === 'CUA' && r2.dyn.vis === 'Dong' && r2.dyn.dist === 20 && r2.dyn.flip, `${ver}: đọc lại khối động & tham số tham chiếu`);
+    ok(JSON.stringify(B.expand(r2, d2).map((x) => x.pts)) === JSON.stringify(B.expand(ins2, d).map((x) => x.pts)), `${ver}: hình thể hiện giống trước khi lưu`);
+    ok(!Object.keys(d2.blocks).some((k) => k.startsWith('*U')), `${ver}: bỏ khối *U thể hiện khi đọc lại bằng CADIQQ`);
+    // phần mềm khác (bỏ qua XDATA): INSERT trỏ tới *U chứa đúng hình đang hiển thị
+    const plain = txt.replace(/\r\n1001\r\nCADIQQ\r\n(1000\r\n[^\r\n]*\r\n)+/g, '\r\n');
+    const d3 = new CAD.Doc(); CAD.DXF.load(d3, plain); CAD.curDoc = d;
+    const r3 = d3.model.find((e) => e.type === 'insert'); const e3 = B.expand(r3, d3);
+    ok(r3 && r3.name.startsWith('*U') && e3.length === 1 && Math.abs(Math.min(...e3[0].pts.map((p) => p.x)) - 80) < 1e-9, `${ver}: AutoCAD/phần mềm khác thấy hình thể hiện (*U)`);
+    ok(d3.blocks.CUA && d3.blocks.CUA.ents.length === 2, `${ver}: điểm ẩn mang định nghĩa không hiện ở phần mềm khác`);
+  }
+  // Khối động của AutoCAD: *U là hình thể hiện, BLOCKVISIBILITYPARAMETER chứa các trạng thái
+  const P = (a) => a.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
+  const acad = P([[0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1032'], [0, 'ENDSEC'],
+    [0, 'SECTION'], [2, 'TABLES'], [0, 'TABLE'], [2, 'BLOCK_RECORD'], [0, 'BLOCK_RECORD'], [5, 'A1'], [100, 'AcDbSymbolTableRecord'], [2, 'DOOR'],
+    [0, 'BLOCK_RECORD'], [5, 'B1'], [2, '*U5'], [1001, 'AcDbBlockRepBTag'], [1070, 1], [1005, 'A1'], [0, 'ENDTAB'], [0, 'ENDSEC'],
+    [0, 'SECTION'], [2, 'BLOCKS'], [0, 'BLOCK'], [5, 'A2'], [8, '0'], [2, 'DOOR'], [70, 0], [10, 0], [20, 0],
+    [0, 'LINE'], [5, 'L1'], [8, '0'], [10, 0], [20, 0], [11, 9], [21, 0], [0, 'ARC'], [5, 'C1'], [8, '0'], [10, 0], [20, 0], [40, 9], [50, 0], [51, 90], [0, 'ENDBLK'],
+    [0, 'BLOCK'], [8, '0'], [2, '*U5'], [70, 1], [10, 0], [20, 0], [0, 'LINE'], [8, '0'], [10, 0], [20, 0], [11, 9], [21, 0], [0, 'ENDBLK'], [0, 'ENDSEC'],
+    [0, 'SECTION'], [2, 'ENTITIES'], [0, 'INSERT'], [8, '0'], [2, '*U5'], [10, 50], [20, 50], [0, 'ENDSEC'],
+    [0, 'SECTION'], [2, 'OBJECTS'], [0, 'BLOCKVISIBILITYPARAMETER'], [5, 'V1'], [100, 'AcDbBlockVisibilityParameter'], [281, 1], [301, 'Visibility1'], [302, ''], [91, 0],
+    [93, 2], [331, 'L1'], [331, 'C1'], [92, 2], [303, 'Open'], [94, 2], [331, 'L1'], [331, 'C1'], [95, 0], [303, 'Closed'], [94, 1], [331, 'L1'], [95, 0], [0, 'ENDSEC'], [0, 'EOF']]);
+  const d4 = new CAD.Doc(); CAD.DXF.load(d4, acad); CAD.curDoc = d4;
+  const r4 = d4.model[0];
+  ok(r4 && r4.name === '*U5' && B.expand(r4, d4).length === 1 && d4.blocks['*U5'].dynOf === 'DOOR', 'AutoCAD: hiển thị hình thể hiện *U của khối động, biết tên khối gốc');
+  const dd = d4.blocks.DOOR; ok(dd && dd.dyn && dd.dyn.vis.states.map((s) => s.name).join() === 'Open,Closed' && dd.dyn.vis.states[1].hide.length === 1, 'AutoCAD: đọc trạng thái hiển thị (BLOCKVISIBILITYPARAMETER)');
+  const i5 = { type: 'insert', name: 'DOOR', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0', dyn: { vis: 'Closed' } };
+  ok(B.expand(i5, d4).length === 1 && B.expand(Object.assign({}, i5, { dyn: { vis: 'Open' } }), d4).length === 2, 'AutoCAD: chèn khối động gốc theo trạng thái');
+  CAD.curDoc = d;
+}
+
+
+console.log('— KHỐI: lời nhắc & thông báo mới đều có bản dịch');
+{
+  const VI = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]/;
+  const seen = new Set();
+  const runRec = (doc, name, inputs, pre) => {
+    const cad = { doc, print: (m) => seen.add(m), prec: 4, commit: (l, fn) => { doc.checkpoint(l); const r = fn(); return r; }, setHighlight() {}, ui: {}, view: {} };
+    const gen = CAD.Commands.COMMANDS[CAD.Commands.ALIASES[name]].fn(cad); let r = gen.next(); let i = 0, used = false;
+    while (!r.done) { const q = r.value; seen.add(q.prompt); let v; if (q.type === 'select' && pre && !used) { v = pre; used = true; } else { v = inputs[i++]; if (v === undefined) v = null; if (q.type === 'entity' && v && v.id) v = { e: doc.get(v.id), pt: v.pt }; } r = gen.next(v); }
+  };
+  const d = new CAD.Doc(); CAD.curDoc = d;
+  runRec(d, 'BCLOSE', []); runRec(d, 'BPARAMETER', []); runRec(d, 'DYNPROP', [null]);
+  runRec(d, 'BEDIT', ['?', 'XB']); runRec(d, 'BEDIT', ['XB']);
+  runRec(d, 'L', [{ x: 0, y: 0 }, { x: 10, y: 0 }, null]); const ln = d.entities[0];
+  runRec(d, '-ATTDEF', ['TG', 'PR', 'D', 'Invisible', 'Invisible', 'Constant', 'Constant', 'Height', 2, { x: 0, y: 3 }]);
+  runRec(d, 'BVSTATE', []); runRec(d, 'BVHIDE', []);
+  runRec(d, 'BPARAMETER', ['Visibility']); runRec(d, 'BPARAMETER', ['Visibility']);
+  runRec(d, 'BVSTATE', ['New', 'S2']); runRec(d, 'BVSTATE', ['New', 'S2']); runRec(d, 'BVSTATE', ['Set', 'ZZ']); runRec(d, 'BVSTATE', ['Rename', 'S3']);
+  runRec(d, 'BVHIDE', [], [ln.id]); runRec(d, 'BVSHOW', [], [ln.id]);
+  runRec(d, 'BPARAMETER', ['Flip', { x: 0, y: 0 }, { x: 0, y: 1 }]); runRec(d, 'BPARAMETER', ['Linear', { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: -1 }, { x: 11, y: 1 }]);
+  runRec(d, 'BPARAMETER', ['Remove', 'Linear']); runRec(d, 'BVSTATE', ['Delete']);
+  runRec(d, 'WBLOCK', []); runRec(d, 'PURGE', []); runRec(d, 'BCLOSE', ['Save']);
+  runRec(d, 'INSERT', ['XB', { x: 0, y: 0 }, 1, 0, 'V']); const ins = d.entities[0];
+  runRec(d, 'DYNPROP', [{ id: ins.id, pt: { x: 0, y: 0 } }, 'Visibility', 'QQ']); runRec(d, 'DYNPROP', [{ id: ins.id, pt: { x: 0, y: 0 } }, 'Flip']);
+  runRec(d, '-ATTEDIT', [{ id: ins.id, pt: { x: 0, y: 0 } }, 'W']);
+  runRec(d, 'REFEDIT', [{ id: ins.id, pt: { x: 0, y: 0 } }]); runRec(d, 'REFEDIT', []); runRec(d, 'REFCLOSE', ['Save']);
+  runRec(d, 'WBLOCK', ['Block', '?', 'NOPE', 'XB']); runRec(d, 'WBLOCK', ['Objects', { x: 0, y: 0 }], [ins.id]);
+  CAD.I18N.setLang('en');
+  const miss = [...seen].filter((m) => typeof m === 'string' && VI.test(CAD.t(m)));
+  CAD.I18N.setLang('vi');
+  ok(seen.size > 40 && !miss.length, `mọi lời nhắc/thông báo của BEDIT/REFEDIT/WBLOCK/ATTDEF/khối động đã dịch (${seen.size})` + (miss.length ? ': ' + miss.join(' | ') : ''));
+}
+
 console.log('— HIỆU NĂNG (bộ đệm layer, khối)');
 {
   const d = new CAD.Doc(); d.ensureLayer('Tuong', { color: 1 });
