@@ -3,9 +3,14 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const { mergePdf } = require('./pdfmerge');
 const oda = require('./oda');
 
 const isMac = process.platform === 'darwin';
+const OWN_BAR = !isMac; // Windows / Linux: tự vẽ thanh tiêu đề + menu (nút Ủng hộ, Cập nhật bên phải); macOS giữ menu hệ thống
+const BAR_H = 32;
+const RELEASES = 'https://github.com/ngnxuanhoa/cadiqq-2d/releases/latest';
 let win = null;
 let dirty = false;
 let pendingOpen = null;
@@ -24,6 +29,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600,
     backgroundColor: '#1b1f26', title: 'CADIQQ 2D', show: false,
+    ...(OWN_BAR ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#20252d', symbolColor: '#c9d1da', height: BAR_H } } : {}),
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
@@ -34,12 +40,16 @@ function createWindow() {
     if (process.env.CADIQQ_SMOKE) { // kiểm tra tự động: npm run smoke
       const dwgIn = process.env.CADIQQ_SMOKE_DWG, dwgOut = process.env.CADIQQ_SMOKE_OUT;
       const js = process.env.CADIQQ_SMOKE_JS ? process.env.CADIQQ_SMOKE_JS : dwgIn
-        ? `(async () => { const a = CAD.app, N = window.cadNative; const st = await N.odaStatus(); a.openResult(await N.openFile(${JSON.stringify(dwgIn)}));
+        ? `(async () => { const a = CAD.app, N = window.cadNative; const st = await N.odaStatus(); await a.openResult(await N.openFile(${JSON.stringify(dwgIn)}));
             const r = { oda: st.found, fmt: a.doc.fileFormat, name: a.doc.fileName, ents: a.doc.model.length, layouts: a.doc.layouts.length };
             const s = await N.saveFile({ path: ${JSON.stringify(dwgOut || '')}, name: 'x.dwg', data: CAD.DXF.save(a.doc), dwgVer: 'ACAD2018' }); r.saved = s && !s.error; r.saveErr = s && s.error; return JSON.stringify(r); })()`
         : `(() => { const a = CAD.app; a.runScript('REC 0,0 @50,30'); return JSON.stringify({ ok: !!a, native: !!window.cadNative, ents: a.doc.entities.length, cmds: Object.keys(CAD.Commands.COMMANDS).length }); })()`;
       win.webContents.executeJavaScript(js)
-        .then((r) => { console.log('SMOKE ' + r); dirty = false; app.exit(0); })
+        .then(async (r) => {
+          console.log('SMOKE ' + r); dirty = false;
+          if (process.env.CADIQQ_SMOKE_SHOT) { await new Promise((ok) => setTimeout(ok, 800)); fs.writeFileSync(process.env.CADIQQ_SMOKE_SHOT, (await win.webContents.capturePage()).toPNG()); }
+          app.exit(0);
+        })
         .catch((e) => { console.log('SMOKE FAIL ' + e); app.exit(1); });
     }
   });
@@ -56,16 +66,63 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
+/* ---------- Thanh menu tự vẽ: nhãn + bật menu con gốc tại chỗ ---------- */
+ipcMain.handle('menu-labels', () => { const m = Menu.getApplicationMenu(); return m ? m.items.map((it) => it.label) : []; });
+ipcMain.on('menu-popup', (_e, i, x, y) => {
+  const m = Menu.getApplicationMenu(); const it = m && m.items[i];
+  if (win && it && it.submenu) it.submenu.popup({ window: win, x: Math.round(x), y: Math.round(y), callback: () => win && win.webContents.send('menu-closed', i) });
+});
+
+/* ---------- Tự cập nhật (GitHub Releases, electron-updater) ---------- */
+let updater = null;
+let upd = { state: 'idle' };
+const setUpd = (s) => { upd = Object.assign({ cur: app.getVersion() }, s); if (win) win.webContents.send('update-state', upd); };
+function initUpdater() {
+  if (process.env.CADIQQ_SMOKE) { setUpd({ state: 'off' }); return; }
+  if (process.env.PORTABLE_EXECUTABLE_DIR) { setUpd({ state: 'portable' }); return; } // bản chạy trực tiếp: không tự cài được, mở trang tải
+  if (!app.isPackaged) { setUpd({ state: 'dev' }); return; }
+  try { updater = require('electron-updater').autoUpdater; } catch (e) { setUpd({ state: 'off', error: e.message }); return; }
+  updater.autoDownload = false; updater.autoInstallOnAppQuit = true;
+  updater.on('checking-for-update', () => { if (!/downloading|ready/.test(upd.state)) setUpd({ state: 'checking', manual: upd.manual }); });
+  updater.on('update-available', (i) => setUpd({ state: 'available', version: i.version }));
+  updater.on('update-not-available', () => { const manual = upd.manual; setUpd({ state: 'latest' }); if (manual && win) dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: L('Bạn đang dùng bản mới nhất') + ` (v${app.getVersion()}).` }); });
+  updater.on('download-progress', (p) => setUpd({ state: 'downloading', version: upd.version, percent: p.percent }));
+  updater.on('update-downloaded', (i) => { setUpd({ state: 'ready', version: i.version }); installNow(); });
+  updater.on('error', (e) => { const manual = upd.manual; setUpd({ state: 'error', version: upd.version, error: String((e && e.message) || e).split('\n')[0] });
+    if (manual && win) dialog.showMessageBox(win, { type: 'warning', title: 'CADIQQ 2D', message: L('Không kiểm tra / tải được bản cập nhật.'), detail: upd.error }); });
+  const check = () => updater.checkForUpdates().catch(() => { /* lỗi đã báo qua sự kiện error */ });
+  setTimeout(check, 6000); setInterval(check, 6 * 3600 * 1000);
+}
+/** Cài bản đã tải: thoát, chạy bộ cài (im lặng, tự xin quyền quản trị) rồi mở lại CADIQQ */
+function installNow() {
+  if (!updater || upd.state !== 'ready') return;
+  if (dirty) {
+    const r = dialog.showMessageBoxSync(win, { type: 'warning', buttons: [L('Cài ngay, bỏ thay đổi'), L('Để sau')], defaultId: 1, cancelId: 1, title: 'CADIQQ 2D',
+      message: L('Bản cập nhật đã tải xong') + ` (v${upd.version}).`, detail: L('Bản vẽ có thay đổi chưa lưu. Hãy lưu (Ctrl+S) rồi bấm lại nút Cập nhật; nếu để sau, bản mới tự cài khi bạn thoát CADIQQ.') });
+    if (r !== 0) return;
+  }
+  dirty = false; setImmediate(() => updater.quitAndInstall(true, true));
+}
+ipcMain.handle('update-state', () => upd);
+ipcMain.handle('update-action', () => {
+  const s = upd.state;
+  if (s === 'portable' || s === 'dev' || s === 'off') shell.openExternal(RELEASES);
+  else if (s === 'available' || (s === 'error' && upd.version)) { setUpd({ state: 'downloading', version: upd.version, percent: 0 }); updater.downloadUpdate().catch(() => { /* báo qua sự kiện error */ }); }
+  else if (s === 'ready') installNow();
+  else if (s !== 'downloading' && s !== 'checking') { upd.manual = true; updater.checkForUpdates().catch(() => { /* báo qua sự kiện error */ }); }
+  return upd;
+});
+
 
 /* ---------- Song ngữ: menu & hộp thoại hệ thống ---------- */
 let lang = 'vi';
 const EN = {
   'Tệp': 'File', 'Bản vẽ mới': 'New drawing', 'Mở DXF…': 'Open DXF…', 'Lưu': 'Save', 'Lưu thành…': 'Save as…', 'Xuất SVG…': 'Export SVG…', 'Xuất PNG…': 'Export PNG…',
-  'In / PDF…': 'Print / PDF…', 'Thoát': 'Exit', 'Chỉnh sửa': 'Edit', 'Hoàn tác': 'Undo', 'Làm lại': 'Redo', 'Cắt': 'Cut', 'Chép': 'Copy', 'Dán': 'Paste',
+  'In / PDF…': 'Print / PDF…', 'In hàng loạt ra PDF…': 'Publish layouts to PDF…', 'Chọn thư mục lưu PDF': 'Choose a folder for the PDF files', 'Thoát': 'Exit', 'Chỉnh sửa': 'Edit', 'Hoàn tác': 'Undo', 'Làm lại': 'Redo', 'Cắt': 'Cut', 'Chép': 'Copy', 'Dán': 'Paste',
   'Chọn tất cả': 'Select all', 'Xoá': 'Erase', 'Thuộc tính': 'Properties', 'Vẽ': 'Draw', 'Đoạn thẳng': 'Line', 'Đa tuyến': 'Polyline', 'Đường tròn': 'Circle',
   'Cung tròn': 'Arc', 'Hình chữ nhật': 'Rectangle', 'Đa giác': 'Polygon', 'Elip': 'Ellipse', 'Đường cong trơn (Spline)': 'Spline', 'Điểm': 'Point', 'Chữ': 'Text', 'Mặt cắt (Hatch)': 'Hatch', 'Tô chuyển màu (Gradient)': 'Gradient', 'Nạp mẫu mặt cắt (.pat)…': 'Load hatch patterns (.pat)…',
   'Khối': 'Block', 'Tạo khối…': 'Create block…', 'Chèn khối…': 'Insert block…', 'Thư viện ký hiệu…': 'Symbol library…', 'Xoá khối không dùng': 'Purge unused blocks',
-  'Ghi khối ra file DXF (WBLOCK)…': 'Write block to DXF file (WBLOCK)…', 'Sửa khối (Block Editor)…': 'Edit block (Block Editor)…', 'Sửa khối tại chỗ (REFEDIT)': 'Edit block in place (REFEDIT)',
+  'Ghi khối ra file DXF/DWG (WBLOCK)…': 'Write block to DXF/DWG file (WBLOCK)…', 'Hiện / ẩn thuộc tính (ATTDISP)…': 'Attribute display (ATTDISP)…', 'Trích xuất thuộc tính ra bảng / CSV…': 'Extract attributes to table / CSV…', 'Thêm tham số (hiển thị / lật / kéo giãn / xoay / mảng)': 'Add parameter (visibility / flip / stretch / rotation / array)', 'Sửa khối (Block Editor)…': 'Edit block (Block Editor)…', 'Sửa khối tại chỗ (REFEDIT)': 'Edit block in place (REFEDIT)',
   'Đóng sửa khối (lưu / huỷ)': 'Close block editing (save / discard)', 'Định nghĩa thuộc tính (ATTDEF)…': 'Define attributes (ATTDEF)…', 'Sửa giá trị thuộc tính (ATTEDIT)…': 'Edit attribute values (ATTEDIT)…',
   'Khối động': 'Dynamic blocks', 'Thêm tham số (hiển thị / lật / kéo giãn)': 'Add parameter (visibility / flip / stretch)', 'Trạng thái hiển thị…': 'Visibility states…',
   'Ẩn đối tượng ở trạng thái hiện hành': 'Hide objects in current state', 'Hiện đối tượng ở trạng thái hiện hành': 'Show objects in current state', 'Đặt tham số cho tham chiếu…': 'Set reference parameters…',
@@ -74,11 +131,14 @@ const EN = {
   'Ngang/Đứng': 'Linear', 'Thẳng hàng': 'Aligned', 'Bán kính': 'Radius', 'Đường kính': 'Diameter', 'Góc': 'Angular', 'Kiểu kích thước…': 'Dimension style…',
   'Mô hình (Model)': 'Model', 'Layout mới…': 'New layout…', 'Thiết lập trang & khung tên…': 'Page setup & title block…', 'Tạo khung nhìn': 'Create viewport',
   'Tỉ lệ khung nhìn': 'Viewport scale', 'Mở rộng khung nhìn ra vùng vẽ': 'Expand viewport to drawing area', 'Chèn khung tên': 'Insert title block', 'Dung sai': 'Tolerance', 'Dung sai kích thước': 'Dimension tolerance',
-  'Dung sai hình học (GD&T)…': 'Geometric tolerance (GD&T)…', 'Tra lắp ghép ISO 286…': 'ISO 286 fits table…', 'Công cụ': 'Tools', 'Quản lý Layer…': 'Layer manager…',
+  'Dung sai hình học (GD&T)…': 'Geometric tolerance (GD&T)…', 'Tra lắp ghép ISO 286…': 'ISO 286 fits table…', 'Chuỗi kích thước (stack-up)…': 'Tolerance stack-up…', 'Công cụ': 'Tools', 'Quản lý Layer…': 'Layer manager…',
   'Thiết lập bắt điểm…': 'Object snap settings…', 'Bộ layer Cơ khí': 'Mechanical layer set', 'Bộ layer Xây dựng': 'Building layer set', 'Bộ layer Điện': 'Electrical layer set',
   'Đo khoảng cách': 'Measure distance', 'Đo diện tích': 'Measure area', 'Liệt kê': 'List', 'Hiển thị': 'View', 'Toàn màn hình': 'Full screen',
   'Công cụ nhà phát triển': 'Developer tools', 'Trợ giúp': 'Help', 'Danh sách lệnh': 'Command list', 'Giới thiệu': 'About', 'Ủng hộ tác giả ♥': 'Support the author ♥', 'Ngôn ngữ / Language': 'Language / Ngôn ngữ',
   'Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).': '2D CAD software for mechanical, building and electrical drawings.\nFormat: DXF (R12 → R2018).',
+  'Kiểm tra cập nhật…': 'Check for updates…', 'Bạn đang dùng bản mới nhất': 'You are using the latest version', 'Không kiểm tra / tải được bản cập nhật.': 'Could not check for / download the update.',
+  'Cài ngay, bỏ thay đổi': 'Install now, discard changes', 'Để sau': 'Later', 'Bản cập nhật đã tải xong': 'The update has been downloaded',
+  'Bản vẽ có thay đổi chưa lưu. Hãy lưu (Ctrl+S) rồi bấm lại nút Cập nhật; nếu để sau, bản mới tự cài khi bạn thoát CADIQQ.': 'The drawing has unsaved changes. Save it (Ctrl+S) and press Update again; if you choose Later, the new version installs when you exit CADIQQ.',
   'Thoát không lưu': 'Exit without saving', 'Huỷ': 'Cancel', 'Bản vẽ có thay đổi chưa lưu.': 'The drawing has unsaved changes.',
   'Chọn Huỷ rồi nhấn Ctrl+S để lưu trước khi thoát.': 'Choose Cancel, then press Ctrl+S to save before exiting.',
   'Mở bản vẽ': 'Open drawing', 'Mở bản vẽ (DWG/DXF)…': 'Open drawing (DWG/DXF)…', 'Bản vẽ CAD (DWG, DXF)': 'CAD drawings (DWG, DXF)', 'Bản vẽ DWG': 'DWG drawings', 'Hỗ trợ DWG (ODA File Converter)…': 'DWG support (ODA File Converter)…', 'Mở file DXF/DWG bằng CADIQQ…': 'Open DXF/DWG files with CADIQQ…', 'Bản vẽ DXF': 'DXF drawings', 'Tất cả': 'All files', 'Lỗi mở file': 'Error opening file',
@@ -89,13 +149,14 @@ ipcMain.on('set-lang', (_e, l) => { const n = l === 'en' ? 'en' : 'vi'; if (n !=
 
 /* ---------- Menu gốc ---------- */
 function buildMenu() {
-  const cmd = (label, c, accelerator) => ({ label, accelerator, click: () => win && win.webContents.send('menu', c) });
+  // Thanh menu tự vẽ: phím tắt do giao diện tự xử lý (app.js onKeyDown), menu chỉ hiển thị phím để tránh chạy lệnh hai lần
+  const cmd = (label, c, accelerator) => ({ label, accelerator, registerAccelerator: !OWN_BAR, click: () => win && win.webContents.send('menu', c) });
   const tpl = [
     ...(isMac ? [{ role: 'appMenu' }] : []),
     { label: 'Tệp', submenu: [
       cmd('Bản vẽ mới', 'NEW', 'CmdOrCtrl+N'), cmd('Mở bản vẽ (DWG/DXF)…', 'OPEN', 'CmdOrCtrl+O'), { role: 'recentDocuments', submenu: [{ role: 'clearRecentDocuments' }] }, { type: 'separator' },
       cmd('Lưu', 'SAVE', 'CmdOrCtrl+S'), cmd('Lưu thành…', 'SAVEAS', 'CmdOrCtrl+Shift+S'), { type: 'separator' },
-      cmd('Xuất SVG…', 'EXPORT'), cmd('Xuất PNG…', 'PNGOUT'), cmd('In / PDF…', 'PLOT', 'CmdOrCtrl+P'), { type: 'separator' },
+      cmd('Xuất SVG…', 'EXPORT'), cmd('Xuất PNG…', 'PNGOUT'), cmd('In / PDF…', 'PLOT', 'CmdOrCtrl+P'), cmd('In hàng loạt ra PDF…', 'PUBLISH'), { type: 'separator' },
       isMac ? { role: 'close' } : { role: 'quit', label: 'Thoát' },
     ] },
     { label: 'Chỉnh sửa', submenu: [
@@ -104,25 +165,26 @@ function buildMenu() {
       cmd('Chọn tất cả', 'SELECTALL'), cmd('Xoá', 'ERASE'), cmd('Thuộc tính', 'PROPERTIES'),
     ] },
     { label: 'Vẽ', submenu: [cmd('Đoạn thẳng', 'LINE'), cmd('Đa tuyến', 'PLINE'), cmd('Đường tròn', 'CIRCLE'), cmd('Cung tròn', 'ARC'), cmd('Hình chữ nhật', 'RECTANG'), cmd('Đa giác', 'POLYGON'), cmd('Elip', 'ELLIPSE'), cmd('Đường cong trơn (Spline)', 'SPLINE'), cmd('Điểm', 'POINT'), cmd('Chữ', 'TEXT'), { type: 'separator' }, cmd('Mặt cắt (Hatch)', 'HATCH', 'CmdOrCtrl+H'), cmd('Tô chuyển màu (Gradient)', 'GRADIENT'), cmd('Nạp mẫu mặt cắt (.pat)…', 'PATLOAD')] },
-    { label: 'Khối', submenu: [cmd('Tạo khối…', 'BLOCK'), cmd('Chèn khối…', 'INSERT'), cmd('Thư viện ký hiệu…', 'BLOCKLIB'), cmd('Ghi khối ra file DXF (WBLOCK)…', 'WBLOCK'), { type: 'separator' },
+    { label: 'Khối', submenu: [cmd('Tạo khối…', 'BLOCK'), cmd('Chèn khối…', 'INSERT'), cmd('Thư viện ký hiệu…', 'BLOCKLIB'), cmd('Ghi khối ra file DXF/DWG (WBLOCK)…', 'WBLOCK'), { type: 'separator' },
       cmd('Sửa khối (Block Editor)…', 'BEDIT'), cmd('Sửa khối tại chỗ (REFEDIT)', 'REFEDIT'), cmd('Đóng sửa khối (lưu / huỷ)', 'BCLOSE'), { type: 'separator' },
-      cmd('Định nghĩa thuộc tính (ATTDEF)…', 'ATTDEF'), cmd('Sửa giá trị thuộc tính (ATTEDIT)…', 'ATTEDIT'), { type: 'separator' },
-      { label: 'Khối động', submenu: [cmd('Thêm tham số (hiển thị / lật / kéo giãn)', 'BPARAMETER'), cmd('Trạng thái hiển thị…', 'BVSTATE'), cmd('Ẩn đối tượng ở trạng thái hiện hành', 'BVHIDE'), cmd('Hiện đối tượng ở trạng thái hiện hành', 'BVSHOW'), { type: 'separator' }, cmd('Đặt tham số cho tham chiếu…', 'DYNPROP')] },
+      cmd('Định nghĩa thuộc tính (ATTDEF)…', 'ATTDEF'), cmd('Sửa giá trị thuộc tính (ATTEDIT)…', 'ATTEDIT'), cmd('Hiện / ẩn thuộc tính (ATTDISP)…', 'ATTDISP'), cmd('Trích xuất thuộc tính ra bảng / CSV…', 'ATTEXT'), { type: 'separator' },
+      { label: 'Khối động', submenu: [cmd('Thêm tham số (hiển thị / lật / kéo giãn / xoay / mảng)', 'BPARAMETER'), cmd('Trạng thái hiển thị…', 'BVSTATE'), cmd('Ẩn đối tượng ở trạng thái hiện hành', 'BVHIDE'), cmd('Hiện đối tượng ở trạng thái hiện hành', 'BVSHOW'), { type: 'separator' }, cmd('Đặt tham số cho tham chiếu…', 'DYNPROP')] },
       { type: 'separator' }, cmd('Xoá khối không dùng', 'PURGE')] },
     { label: 'Hiệu chỉnh', submenu: [cmd('Di chuyển', 'MOVE'), cmd('Sao chép', 'COPY'), cmd('Xoay', 'ROTATE'), cmd('Tỉ lệ', 'SCALE'), cmd('Đối xứng', 'MIRROR'), cmd('Kéo giãn', 'STRETCH'), { type: 'separator' }, cmd('Offset', 'OFFSET'), cmd('Trim', 'TRIM'), cmd('Extend', 'EXTEND'), cmd('Fillet', 'FILLET'), cmd('Chamfer', 'CHAMFER'), cmd('Break', 'BREAK'), cmd('Join', 'JOIN'), cmd('Explode', 'EXPLODE'), { type: 'separator' }, cmd('Mảng chữ nhật', 'ARRAYRECT'), cmd('Mảng tròn', 'ARRAYPOLAR'), cmd('Sao chép thuộc tính', 'MATCHPROP')] },
     { label: 'Kích thước', submenu: [cmd('Ngang/Đứng', 'DIMLINEAR'), cmd('Thẳng hàng', 'DIMALIGNED'), cmd('Bán kính', 'DIMRADIUS'), cmd('Đường kính', 'DIMDIAMETER'), cmd('Góc', 'DIMANGULAR'), { type: 'separator' }, cmd('Kiểu kích thước…', 'DIMSTYLE')] },
     { label: 'Layout', submenu: [cmd('Mô hình (Model)', 'MODEL'), cmd('Layout mới…', 'LAYOUT'), cmd('Thiết lập trang & khung tên…', 'PAGESETUP'), { type: 'separator' }, cmd('Tạo khung nhìn', 'MVIEW'), cmd('Tỉ lệ khung nhìn', 'VPSCALE'), cmd('Mở rộng khung nhìn ra vùng vẽ', 'VPFULL'), cmd('Chèn khung tên', 'TITLEBLOCK')] },
-    { label: 'Dung sai', submenu: [cmd('Dung sai kích thước', 'DIMTOL'), cmd('Dung sai hình học (GD&T)…', 'TOLERANCE'), cmd('Tra lắp ghép ISO 286…', 'ISOFIT')] },
+    { label: 'Dung sai', submenu: [cmd('Dung sai kích thước', 'DIMTOL'), cmd('Dung sai hình học (GD&T)…', 'TOLERANCE'), cmd('Tra lắp ghép ISO 286…', 'ISOFIT'), cmd('Chuỗi kích thước (stack-up)…', 'STACKUP')] },
     { label: 'Công cụ', submenu: [cmd('Quản lý Layer…', 'LAYER'), cmd('Thiết lập bắt điểm…', 'OSNAP'), cmd('Hỗ trợ DWG (ODA File Converter)…', 'DWGSETUP'), cmd('Mở file DXF/DWG bằng CADIQQ…', 'FILEASSOC'), { type: 'separator' },
       cmd('Bộ layer Cơ khí', '!TEMPLATE M'), cmd('Bộ layer Xây dựng', '!TEMPLATE A'), cmd('Bộ layer Điện', '!TEMPLATE E'), { type: 'separator' },
       cmd('Đo khoảng cách', 'DIST'), cmd('Đo diện tích', 'AREA'), cmd('Liệt kê', 'LIST')] },
     { label: 'Hiển thị', submenu: [cmd('Zoom Extents', '!ZOOM E', 'CmdOrCtrl+Shift+E'), cmd('Zoom Window', '!ZOOM W'), cmd('Zoom Previous', '!ZOOM P'), cmd('Regen', 'REGEN'), { type: 'separator' }, { role: 'togglefullscreen', label: 'Toàn màn hình' }, { role: 'toggleDevTools', label: 'Công cụ nhà phát triển' }] },
-    { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP', 'F1'), cmd('Ủng hộ tác giả ♥', 'DONATE'), { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
+    { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP', 'F1'), cmd('Ủng hộ tác giả ♥', 'DONATE'), { label: 'Kiểm tra cập nhật…', click: () => { upd.manual = true; if (updater) updater.checkForUpdates().catch(() => {}); else shell.openExternal(RELEASES); } }, { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
       { type: 'separator' }, { label: 'Ngôn ngữ / Language', submenu: [
         { label: 'Tiếng Việt', type: 'radio', checked: lang === 'vi', click: () => win && win.webContents.send('menu', '!LANGUAGE VI') },
         { label: 'English', type: 'radio', checked: lang === 'en', click: () => win && win.webContents.send('menu', '!LANGUAGE EN') }] }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(localize(tpl)));
+  if (win) win.webContents.send('menu-changed');
 }
 
 /** Đọc bản vẽ: DXF trực tiếp; DWG chuyển sang DXF qua ODA (thiếu ODA → needOda) */
@@ -206,6 +268,37 @@ ipcMain.on('print-svg', (_e, svg, page) => {
   pw.webContents.once('did-finish-load', () => pw.webContents.print(opts, () => pw.close()));
 });
 
+/* ---------- In hàng loạt ra PDF (PUBLISH) ----------
+   o.docs: [{name, pages: [html một trang]}] — một mục = một file PDF; o.separate: ghi vào một thư mục.
+   Mỗi trang in riêng (@page thường, luôn đúng khổ) rồi ghép — @page có tên của Chromium chưa ổn định khi các trang khác khổ.
+   o.path: đường dẫn sẵn (một file) / o.dir: thư mục sẵn (nhiều file); không có thì hỏi người dùng. */
+async function htmlToPdf(html) {
+  const tmp = path.join(os.tmpdir(), `cadiqq-publish-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.html`);
+  fs.writeFileSync(tmp, html, 'utf8');
+  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+  try {
+    await pw.loadFile(tmp);
+    return await pw.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+  } finally { pw.destroy(); try { fs.unlinkSync(tmp); } catch (e) { /* bỏ qua */ } }
+}
+ipcMain.handle('print-pdf', async (_e, o) => {
+  const docs = (o && o.docs) || []; if (!docs.length) return { error: 'EMPTY' };
+  let out = [];
+  if (!o.separate && docs.length === 1) {
+    let p = o.path;
+    if (!p) { const r = await dialog.showSaveDialog(win, { title: L('Lưu'), defaultPath: docs[0].name + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] }); if (r.canceled || !r.filePath) return null; p = r.filePath; }
+    out = [{ p, pages: docs[0].pages }];
+  } else {
+    let dir = o.dir;
+    if (!dir) { const r = await dialog.showOpenDialog(win, { title: L('Chọn thư mục lưu PDF'), properties: ['openDirectory', 'createDirectory'] }); if (r.canceled || !r.filePaths || !r.filePaths[0]) return null; dir = r.filePaths[0]; }
+    out = docs.map((d) => ({ p: path.join(dir, d.name + '.pdf'), pages: d.pages }));
+  }
+  try {
+    for (const f of out) { const bufs = []; for (const h of f.pages) bufs.push(await htmlToPdf(h)); fs.writeFileSync(f.p, mergePdf(bufs)); }
+  } catch (e) { return { error: String(e.message || e) }; }
+  return { paths: out.map((f) => f.p) };
+});
+
 /* ---------- Vòng đời ---------- */
 // Chế độ kiểm thử (CADIQQ_SMOKE): chạy riêng, không đụng cửa sổ/thiết lập của người dùng đang mở CADIQQ
 if (process.env.CADIQQ_SMOKE) app.setPath('userData', path.join(app.getPath('temp'), 'cadiqq-smoke'));
@@ -214,7 +307,7 @@ else {
   app.on('second-instance', (_e, argv) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } const f = fileFromArgv(argv); if (f) sendOpen(f); });
   app.on('open-file', (e, p) => { e.preventDefault(); sendOpen(p); }); // macOS
   app.whenReady().then(() => {
-    oda.init(app.getPath('userData')); buildMenu(); createWindow();
+    oda.init(app.getPath('userData')); buildMenu(); createWindow(); initUpdater();
     const f = fileFromArgv(process.argv); if (f) pendingOpen = f;
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

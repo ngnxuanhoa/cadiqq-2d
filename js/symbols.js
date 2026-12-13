@@ -432,6 +432,97 @@
     add('E-HMI', GM, 'Màn hình HMI', withTag([Pl(rect(0, 0, 30, -20), true), Pl(rect(3, -3, 27, -15), true), Tx(15, -9, 2.6, 'HMI'), Tx(15, -17.5, 1.4, '24VDC  ETH')], '-A5', { x: -2, y: 1.5 }));
   }
 
+  /* =====================================================================
+     CẤP THOÁT NƯỚC
+     – Sơ đồ (van, phụ kiện, thiết bị trên ống): vẽ ngang, đầu ống vào (0,0), ra (10,0); thiết bị gắn trên ống (đồng hồ, xả khí…) chân tại (0,0).
+     – Thiết bị vệ sinh mặt bằng: kích thước thật (mm), điểm chèn giữa cạnh áp tường (tường ở y = 0, thiết bị nhô về phía +y).
+     ===================================================================== */
+  const Att = (tag, prompt, def, x, y, h, ha = 0, va = 2) => base({ type: 'attdef', tag, prompt, def, p: { x, y }, h, rot: 0, ha, va });
+  const El = (cx, cy, mx, my, ratio, o) => base(Object.assign({ type: 'ellipse', c: { x: cx, y: cy }, maj: { x: mx, y: my }, ratio, t1: 0, t2: Math.PI * 2 }, o));
+  const K90 = Math.tan(Math.PI / 8); // độ phình cung 90°
+  const rrect = (x1, y1, x2, y2, r) => [[x1 + r, y1], [x2 - r, y1, K90], [x2, y1 + r], [x2, y2 - r, K90], [x2 - r, y2], [x1 + r, y2, K90], [x1, y2 - r], [x1, y1 + r, K90]];
+  const TA = [[2.5, 2], [2.5, -2], [5, 0]], TB = [[7.5, 2], [7.5, -2], [5, 0]], TD = [[3, -2.5], [7, -2.5], [5, 0]];
+  /** Thân van hai tam giác (nơ) + ống hai đầu; fa/fb: tô đặc tam giác trái/phải */
+  const bow = (fa, fb) => [L(0, 0, 2.5, 0), L(7.5, 0, 10, 0), Pl(TA, true), Pl(TB, true), ...(fa ? [Ha([TA], 'SOLID', 1)] : []), ...(fb ? [Ha([TB], 'SOLID', 1)] : [])];
+  const stem = (h = 2.5) => L(5, 0, 5, h);
+  const GV = 'Cấp thoát nước — van (sơ đồ)';
+  add('W-VAN-CONG', GV, 'Van cổng (van chặn)', [...bow(), stem(3), L(3.5, 3, 6.5, 3)]);
+  add('W-VAN-CAU', GV, 'Van cầu (van điều chỉnh lưu lượng)', [...bow(), ...dot(5, 0, 0.75)]);
+  add('W-VAN-BI', GV, 'Van bi', [...bow(), Ci(5, 0, 1.3), stem(3), L(5, 3, 7.5, 3)]);
+  add('W-VAN-BUOM', GV, 'Van bướm', [L(0, 0, 3, 0), L(7, 0, 10, 0), L(3, -2.5, 3, 2.5), L(7, -2.5, 7, 2.5), L(3.6, -2.1, 6.4, 2.1), ...dot(5, 0, 0.5), stem(3.8), L(4, 3.8, 6, 3.8)]);
+  add('W-VAN-1CHIEU', GV, 'Van một chiều (dòng chảy trái → phải)', [...bow(false, true), ...arrowLine(3, 3.2, 7, 3.2, 1.2, 0.45)]);
+  add('W-VAN-GIAMAP', GV, 'Van giảm áp', [...bow(), ...arrowLine(3, -3, 7.3, 3.2, 1.2, 0.45), Tx(5, -4.4, 1.4, 'PRV')]);
+  add('W-VAN-ANTOAN', GV, 'Van an toàn (xả áp, lò xo)', [L(0, 0, 2.5, 0), Pl(TA, true), Pl(TD, true), L(5, -2.5, 5, -5), L(5, 0, 5, 1), Pl([[5, 1], [4, 1.6], [6, 2.4], [4, 3.2], [6, 4], [5, 4.6]]), L(3.8, 4.6, 6.2, 4.6)]);
+  add('W-VAN-GOC', GV, 'Van góc', [L(0, 0, 2.5, 0), Pl(TA, true), Pl(TD, true), L(5, -2.5, 5, -5), stem(3), L(3.5, 3, 6.5, 3)]);
+  add('W-VAN-3NGA', GV, 'Van ba ngả', [...bow(), Pl(TD, true), L(5, -2.5, 5, -5)]);
+  add('W-VAN-PHAO', GV, 'Van phao (cấp nước bể)', [...bow(), stem(3), L(5, 3, 8.6, 5), Ci(10.2, 5.8, 1.6)]);
+  add('W-VAN-DIENTU', GV, 'Van điện từ', [...bow(), stem(2.5), Pl(rect(3, 2.5, 7, 6), true), Tx(5, 4.25, 2, 'S')]);
+  add('W-VAN-DONGCO', GV, 'Van điều khiển bằng động cơ', [...bow(), stem(2.5), Ci(5, 4.5, 2), Tx(5, 4.5, 2, 'M')]);
+  add('W-VAN-XAKHI', GV, 'Van xả khí tự động', [L(0, 0, 0, 2), Pl(rect(-1.5, 2, 1.5, 5.5), true), Tx(0, 3.75, 1.6, 'A'), ...arrowLine(0, 5.5, 0, 8.5, 1.2, 0.45)]);
+  add('W-VOI', GV, 'Vòi nước / vòi xả', [L(0, 0, 4, 0), Pl([[4, 0.8], [7.5, 0.8], [7.5, -2.5], [6.5, -2.5], [6.5, -0.8], [4, -0.8]], true), L(5.5, 0.8, 5.5, 2.5), L(4.3, 2.5, 6.7, 2.5)]);
+
+  const GF = 'Cấp thoát nước — phụ kiện & thiết bị (sơ đồ)';
+  add('W-YLOC', GF, 'Y lọc (lọc rác đường ống)', [L(0, 0, 3, 0), L(7, 0, 10, 0), Pl(rect(3, -1.5, 7, 1.5), true), L(4.5, -1.5, 7, -4), L(6.5, -1.5, 9, -4), L(7, -4, 9, -4), L(5.5, -1.5, 8, -4, DASH)]);
+  add('W-DONGHO-NUOC', GF, 'Đồng hồ đo nước', [L(0, 0, 2.5, 0), L(7.5, 0, 10, 0), Ci(5, 0, 2.5), Tx(5, 0, 1.6, 'm³')]);
+  add('W-DONGHO-AP', GF, 'Đồng hồ áp lực (gắn trên ống)', [L(0, 0, 0, 2.5), L(-0.8, 1.2, 0.8, 1.2), Ci(0, 5, 2.5), ...arrowLine(0, 5, 1.5, 6.5, 0.9, 0.35), Tx(0, 3.6, 1.2, 'P')]);
+  add('W-NHIETKE', GF, 'Nhiệt kế (gắn trên ống)', [L(0, 0, 0, 2.5), Ci(0, 5, 2.5), Tx(0, 5, 2, 'T')]);
+  add('W-CONGTAC-AP', GF, 'Công tắc áp lực (rơle áp)', [L(0, 0, 0, 2.5), Pl(rect(-2.5, 2.5, 2.5, 7.5), true), Tx(0, 5, 2, 'PS')]);
+  add('W-KHOP-MEM', GF, 'Khớp nối mềm (chống rung)', [L(0, 0, 3, 0), L(7, 0, 10, 0), L(3, -2, 3, 2), L(7, -2, 7, 2), Pl([[3, 1.4, 0.45], [4.333, 1.4, -0.45], [5.667, 1.4, 0.45], [7, 1.4]]), Pl([[3, -1.4, 0.45], [4.333, -1.4, -0.45], [5.667, -1.4, 0.45], [7, -1.4]])]);
+  add('W-MATBICH', GF, 'Mối nối mặt bích', [L(0, 0, 10, 0), L(4.5, -2.5, 4.5, 2.5), L(5.5, -2.5, 5.5, 2.5)]);
+  add('W-RACCO', GF, 'Rắc co (mối nối ren tháo được)', [L(0, 0, 10, 0), L(4, -1.5, 4, 1.5), L(5, -2.2, 5, 2.2), L(6, -1.5, 6, 1.5)]);
+  add('W-CONTHU', GF, 'Côn thu (nối chuyển bậc)', [L(0, 0, 3.5, 0), Pl([[3.5, 2], [6.5, 1], [6.5, -1], [3.5, -2]], true), L(6.5, 0, 10, 0)]);
+  add('W-NUTBIT', GF, 'Nút bịt đầu ống', [L(0, 0, 5, 0), Pl(rect(5, -2, 5.8, 2), true), Ha([rect(5, -2, 5.8, 2)], 'SOLID', 1)]);
+  add('W-BOM', GF, 'Bơm nước (dòng chảy trái → phải)', [L(0, 0, 2, 0), L(8, 0, 10, 0), Ci(5, 0, 3), Pl([[3.5, 2.598], [3.5, -2.598], [8, 0]], true)]);
+  add('W-BOM-CHIM', GF, 'Bơm chìm (đặt trong bể/hố)', [L(0, 0, 2, 0), L(8, 0, 10, 0), Ci(5, 0, 3), Pl([[3.5, 2.598], [3.5, -2.598], [8, 0]], true), ...[-4.2, -5.2].map((y) => Pl([[1, y, 0.4], [3, y, -0.4], [5, y, 0.4], [7, y, -0.4], [9, y]]))]);
+  add('W-BINH-TICHAP', GF, 'Bình tích áp (màng)', [L(0, 0, 0, 3), Pl([[-3, 6], [-3, 12, -1], [3, 12], [3, 6, -1]], true), L(-3, 9, 3, 9, DASH)]);
+  add('W-CHIEU-DONG', GF, 'Mũi tên chiều dòng chảy', arrowLine(0, 0, 10, 0, 2.5, 0.9));
+  add('W-DODOC', GF, 'Độ dốc ống (mũi tên + ghi chú)', [...arrowLine(0, 0, 14, 0, 2.5, 0.9), Att('DOC', 'Độ dốc', 'i = 2%', 7, 1.2, 2.5, 1, 0)]);
+  add('W-ONG-LEN', GF, 'Ống đi lên (hướng về người nhìn)', [L(0, 0, 7.5, 0), Ci(10, 0, 2.5), ...dot(10, 0, 0.6)]);
+  add('W-ONG-XUONG', GF, 'Ống đi xuống (ra xa người nhìn)', [L(0, 0, 10, 0), Ci(10, 0, 2.5)]);
+  const riser = (k, d, def, mark) => add('W-ONGDUNG-' + k, GF, d, [Ci(0, 0, 2.5), ...(mark || []), Att('TAG', 'Số hiệu ống đứng', def, 3.5, 0, 2.5, 0, 2)]);
+  riser('CN', 'Ống đứng cấp nước lạnh', 'CN1');
+  riser('NN', 'Ống đứng cấp nước nóng', 'NN1', [Ci(0, 0, 1.4)]);
+  riser('TX', 'Ống đứng thoát nước xí (nước đen)', 'TX1', [...dot(0, 0, 1.2)]);
+  riser('TR', 'Ống đứng thoát nước rửa (nước xám)', 'TR1', [L(-1.77, -1.77, 1.77, 1.77)]);
+  riser('TM', 'Ống đứng thoát nước mưa', 'TM1', [L(-2.5, 0, 2.5, 0)]);
+  riser('TH', 'Ống đứng thông hơi', 'TH1', [L(-1.77, -1.77, 1.77, 1.77), L(-1.77, 1.77, 1.77, -1.77)]);
+
+  // ---------- Thiết bị vệ sinh, mặt bằng (mm) ----------
+  const GT = 'Cấp thoát nước — thiết bị vệ sinh (mặt bằng)';
+  add('W-XI-BET', GT, 'Bồn cầu bệt 380×700', [Pl(rrect(-250, 0, 250, 180, 30), true), El(0, 430, 0, 270, 0.7), El(0, 455, 0, 195, 0.66, THIN)]);
+  add('W-XI-XOM', GT, 'Xí xổm 430×560', [Pl([[-215, 0], [215, 0], [215, 345, 1], [-215, 345]], true), El(0, 340, 0, 160, 0.56), Pl(rrect(-175, 110, -95, 300, 20), true, THIN), Pl(rrect(95, 110, 175, 300, 20), true, THIN)]);
+  add('W-LAVABO', GT, 'Chậu rửa mặt (lavabo) 550×450', [Pl([[-275, 0], [275, 0], [275, 175, 1], [-275, 175]], true), El(0, 240, 205, 0, 0.72), Ci(0, 70, 22), Ci(0, 240, 18, THIN)]);
+  add('W-LAVABO-BAN', GT, 'Bàn đá lavabo 1200×550 (chậu âm, kéo giãn bề rộng)', { ents: [Pl(rect(-600, 0, 600, 550), true), El(0, 300, 220, 0, 0.7), Ci(0, 80, 22), Ci(0, 300, 18, THIN)], dyn: { stretch: { p1: { x: -600, y: 0 }, p2: { x: 600, y: 0 }, frame: { minx: 400, maxx: 601, miny: -1, maxy: 551 } } } });
+  add('W-TIEU-NAM', GT, 'Bồn tiểu nam treo tường 360×350', [Pl([[-180, 0], [180, 0], [180, 170, 1], [-180, 170]], true), Pl([[-130, 40], [130, 40], [130, 170, 1], [-130, 170]], true, THIN), Ci(0, 200, 15, THIN)]);
+  add('W-TIEU-NU', GT, 'Bồn vệ sinh nữ (bidet) 360×560', [Pl(rrect(-180, 0, 180, 100, 20), true), El(0, 340, 0, 220, 0.8), El(0, 360, 0, 150, 0.7, THIN), Ci(0, 220, 18, THIN)]);
+  for (const [w, dpt] of [[1500, 700], [1700, 750]]) {
+    const a = w / 2; add(`W-BONTAM-${w}`, GT, `Bồn tắm ${w}×${dpt}`, [Pl(rect(-a, 0, a, dpt), true), Pl(rrect(-a + 60, 60, a - 60, dpt - 60, 150), true), Ci(-a + 200, dpt / 2, 25, THIN), Ci(-a + 30, dpt / 2, 18)]);
+  }
+  for (const s of [800, 900, 1000]) {
+    const a = s / 2; add(`W-KHAYTAM-${s}`, GT, `Khay tắm đứng ${s}×${s}`, [Pl(rect(-a, 0, a, s), true), L(-a, 0, a, s, THIN), L(a, 0, -a, s, THIN), Ci(0, a, 40), Ci(0, 80, 30)]);
+  }
+  add('W-SEN', GT, 'Sen tắm (bát sen)', [Ci(0, 0, 60), ...Array.from({ length: 8 }, (_, i) => { const t = i * Math.PI / 4; return L(75 * Math.cos(t), 75 * Math.sin(t), 105 * Math.cos(t), 105 * Math.sin(t), THIN); })]);
+  add('W-CHAUBEP-1', GT, 'Chậu rửa bát một hố 800×500', [Pl(rect(-400, 0, 400, 500), true), Pl(rrect(-330, 90, 230, 450, 50), true), Ci(-50, 270, 30, THIN), Ci(320, 120, 22), Pl(rect(260, 200, 370, 450), true, THIN)]);
+  add('W-CHAUBEP-2', GT, 'Chậu rửa bát hai hố 1200×500', [Pl(rect(-600, 0, 600, 500), true), Pl(rrect(-540, 90, -40, 450, 50), true), Pl(rrect(40, 90, 540, 450, 50), true), Ci(-290, 270, 30, THIN), Ci(290, 270, 30, THIN), Ci(0, 50, 22)]);
+  add('W-MAYGIAT', GT, 'Máy giặt 600×600', [Pl(rect(-300, 0, 300, 600), true), Ci(0, 320, 220), Ci(0, 320, 170, THIN), L(-300, 80, 300, 80, THIN)]);
+  add('W-BINHNL-30', GT, 'Bình nóng lạnh 30 L (treo tường)', [Pl(rrect(-370, 0, 370, 330, 140), true), Tx(0, 165, 90, 'BNL')]);
+  add('W-BONNUOC-1000', GT, 'Bồn nước inox 1000 L nằm ngang (Ø960×1600)', [Pl(rect(-800, 0, 800, 960), true), L(-760, 0, -760, 960), L(760, 0, 760, 960), Ci(0, 480, 150, THIN), L(-800, 480, 800, 480, CEN)]);
+  add('W-PHEUTHU', GT, 'Phễu thu sàn 150×150', [Pl(rect(-75, -75, 75, 75), true), Ci(0, 0, 50), L(-50, 0, 50, 0, THIN), L(0, -50, 0, 50, THIN), L(-35, -35, 35, 35, THIN), L(-35, 35, 35, -35, THIN)]);
+  add('W-CAUCHANRAC', GT, 'Cầu chắn rác / phễu thu mái Ø200', [Ci(0, 0, 100), Ci(0, 0, 60, THIN), ...Array.from({ length: 8 }, (_, i) => { const t = i * Math.PI / 4; return L(60 * Math.cos(t), 60 * Math.sin(t), 100 * Math.cos(t), 100 * Math.sin(t), THIN); })]);
+  add('W-THONGTAC', GT, 'Ống kiểm tra / thông tắc (CO)', [Ci(0, 0, 55), L(-39, -39, 39, 39), L(-39, 39, 39, -39), Tx(0, -110, 60, 'CO')]);
+  for (const a of [600, 800, 1000]) {
+    const o = a / 2 + 110, i = a / 2;
+    add(`W-HOGA-${a}`, GT, `Hố ga ${a}×${a} (tường 110)`, [Pl(rect(-o, -o, o, o), true), Pl(rect(-i, -i, i, i), true), Ha([rect(-o, -o, o, o), rect(-i, -i, i, i)], 'ANSI31', 10), L(-i, -i, i, i, THIN), L(-i, i, i, -i, THIN)]);
+  }
+  {
+    const Lx = 2500, W = 1500, t = 220; const xo = Lx + 2 * t, yo = W + 2 * t;
+    const p1 = t + Lx / 2, p2 = t + Lx * 3 / 4;
+    const ents = [Pl(rect(0, 0, xo, yo), true), Pl(rect(t, t, t + Lx, t + W), true), Pl(rect(p1, t, p1 + 110, t + W), true), Pl(rect(p2, t, p2 + 110, t + W), true),
+      Ha([rect(0, 0, xo, yo), rect(t, t, t + Lx, t + W)], 'ANSI31', 20), L(p1, t + W / 2 - 100, p1 + 110, t + W / 2 + 100, THIN), L(p2, t + W / 2 - 100, p2 + 110, t + W / 2 + 100, THIN),
+      ...arrowLine(-400, yo / 2, 0, yo / 2, 120, 45), Tx(t + Lx / 4, t + W / 2, 150, '1'), Tx(p1 + 110 + (p2 - p1 - 110) / 2, t + W / 2, 150, '2'), Tx(p2 + 110 + (t + Lx - p2 - 110) / 2, t + W / 2, 150, '3')];
+    add('W-BETUHOAI-3N', GT, 'Bể tự hoại 3 ngăn 2500×1500 (thông thuỷ, tường 220)', ents);
+  }
+
   /** Số ký hiệu theo nhóm (để kiểm tra) */
   CAD.Symbols = { count: () => Object.keys(LIB).length, groups: () => [...new Set(Object.values(LIB).map((v) => v.group))] };
 })(globalThis.CAD);

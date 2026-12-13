@@ -1029,8 +1029,15 @@
   });
   def('MVIEW', ['MV', 'VPORTS'], 'Tạo khung nhìn tỉ lệ trên layout', function* (cad) {
     if (!needLayout(cad)) return; const d = cad.doc; const LY = CAD.Layout; const L = d.curLayout();
-    const p1 = yield P('Góc thứ nhất của khung nhìn', { keywords: ['Fit'] }); if (p1 == null) return;
+    const p1 = yield P('Góc thứ nhất của khung nhìn', { keywords: ['Fit', 'Polygonal', 'Object'] }); if (p1 == null) return;
     let r;
+    if (p1 === 'Polygonal' || p1 === 'Object') { // khung nhìn đa giác / theo đối tượng kín
+      const pts = yield* clipPick(cad, p1); if (!pts) return;
+      let b = G.bboxEmpty(); for (const q of pts) b = G.bboxUnion(b, { minx: q.x, miny: q.y, maxx: q.x, maxy: q.y });
+      const v = LY.makeVport(d, b); LY.setClip(v, pts); // tỉ lệ chuẩn vừa bản vẽ, căn theo khung bao đa giác
+      cad.commit('MVIEW', () => { if (pts.src) d.remove([pts.src]); d.add(v); });
+      cad.print(`Đã tạo khung nhìn đa giác ${pts.length} đỉnh, tỉ lệ ${LY.scaleLabel(v.scale)}.`); return;
+    }
     if (p1 === 'Fit') {
       const tb = L.ents.find((e) => e.type === 'tblock');
       if (tb) { const fv = LY.fullVportRect(tb); r = fv.r; if (fv.cut) r.miny += fv.cut.h; } // vùng vẽ không chạm khung tên
@@ -1043,6 +1050,92 @@
     }
     const v = LY.makeVport(d, r); cad.commit('MVIEW', () => d.add(v));
     cad.print(`Đã tạo khung nhìn ${G.fmt(v.w, 1)}×${G.fmt(v.h, 1)} mm, tỉ lệ ${LY.scaleLabel(v.scale)}. Đổi tỉ lệ bằng VPSCALE hoặc bảng thuộc tính.`);
+  });
+  /** Đa giác cắt khung nhìn: chọn điểm (Polygonal) hoặc một đối tượng kín trên giấy (Object). Trả về mảng đỉnh (kèm .src = id đối tượng) */
+  function* clipPick(cad, mode) {
+    const d = cad.doc; const LY = CAD.Layout;
+    if (mode === 'Object') {
+      const r = yield ENT('Chọn đối tượng kín (đa tuyến kín, đường tròn, elip, spline kín) trên giấy:', { filter: (e) => !!LY.clipFromEntity(e, d) }); if (!r) return null;
+      const pts = LY.clipFromEntity(r.e, d); if (!pts) { cad.print('Đối tượng phải kín.', 'err'); return null; }
+      pts.src = r.e.id; return pts;
+    }
+    const pts = [];
+    for (;;) {
+      const q = yield P(pts.length < 3 ? 'Điểm của đa giác' : 'Điểm tiếp theo (Enter / Close để khép)', { base: pts[pts.length - 1], keywords: pts.length >= 3 ? ['Close', 'Undo'] : pts.length ? ['Undo'] : [], preview: (c) => (pts.length ? [ghost(mk.pline([...pts, c], true))] : []) });
+      if (q === 'Undo') { pts.pop(); continue; }
+      if (!isPt(q)) break; pts.push(G.copy(q));
+    }
+    if (pts.length < 3) { cad.print('Cần ít nhất 3 điểm.', 'err'); return null; }
+    let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p.x * q.y - q.x * p.y; }
+    if (Math.abs(a) < 1e-6) { cad.print('Đa giác suy biến.', 'err'); return null; }
+    return pts;
+  }
+  /** Khung nhìn được chọn sẵn / chỉ có một / hỏi chọn */
+  function* pickVport(cad, msg) {
+    const d = cad.doc; const av = d.activeVp && d.activeVp(); if (av) return av;
+    const vps = d.entities.filter((e) => e.type === 'vport'); if (!vps.length) { cad.print('Layout chưa có khung nhìn (dùng MVIEW).', 'err'); return null; }
+    const sel = [...(cad.selection || [])].map((id) => d.get(id)).find((e) => e && e.type === 'vport'); if (sel) return sel;
+    if (vps.length === 1) return vps[0];
+    const r = yield ENT(msg || 'Chọn khung nhìn:', { filter: (e) => e.type === 'vport' }); return r ? r.e : null;
+  }
+  def('VPCLIP', ['VPC', 'CATKN'], 'Cắt khung nhìn theo đa giác hoặc đối tượng kín (Delete = bỏ cắt)', function* (cad) {
+    if (!needLayout(cad)) return; const d = cad.doc; const LY = CAD.Layout;
+    const v = yield* pickVport(cad, 'Chọn khung nhìn cần cắt:'); if (!v) return;
+    const k = yield K('Đường cắt', LY.vportClip(v) ? ['Polygonal', 'Object', 'Delete'] : ['Polygonal', 'Object'], { def: 'Polygonal' }); if (!k) return;
+    if (k === 'Delete') {
+      cad.commit('VPCLIP', () => { const ol = LY.vportOutline(v); let b = G.bboxEmpty(); for (const q of ol) b = G.bboxUnion(b, { minx: q.x, miny: q.y, maxx: q.x, maxy: q.y }); delete v.clip; const np = { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }; v.vc = LY.paperToModel(v, np); v.p = np; v.w = b.maxx - b.minx; v.h = b.maxy - b.miny; });
+      cad.print('Đã bỏ đường cắt: khung nhìn chữ nhật bao quanh đường cắt cũ.'); return;
+    }
+    const pts = yield* clipPick(cad, k); if (!pts) return;
+    cad.commit('VPCLIP', () => { if (pts.src) d.remove([pts.src]); LY.setClip(v, pts); });
+    cad.print(`Đã cắt khung nhìn theo đa giác ${pts.length} đỉnh. Hình giữ nguyên tỉ lệ và vị trí trên giấy.`, 'ok');
+  });
+  def('VPROTATE', ['VPTWIST', 'XOAYKN'], 'Xoay hình trong khung nhìn (góc VIEWTWIST)', function* (cad) {
+    if (!needLayout(cad)) return; const LY = CAD.Layout;
+    const v = yield* pickVport(cad, 'Chọn khung nhìn cần xoay hình:'); if (!v) return;
+    const cur = G.deg(LY.twistOf(v));
+    const a = yield A(`Góc xoay hình trong khung nhìn (hiện ${G.fmt(cur, 2)}°; ngược chiều kim đồng hồ)`, { def: cur }); if (typeof a !== 'number') return;
+    const t = G.normAng(G.rad(a));
+    cad.commit('VPROTATE', () => { const c = LY.paperToModel(v, v.p); if (Math.abs(t) < 1e-12 || Math.abs(t - G.TAU) < 1e-12) delete v.twist; else v.twist = t; v.vc = c; });
+    cad.print(`Hình trong khung nhìn xoay ${G.fmt(G.deg(t), 2)}° quanh tâm khung (khung giữ nguyên). Muốn xoay cả khung: lệnh ROTATE trên khung nhìn.`);
+  });
+  /** Danh sách layer khớp mẫu "A,B*,?C" (không phân biệt hoa thường) */
+  const layerMatch = (d, pat) => { const res = String(pat || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => new RegExp('^' + x.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i')); return d.layers.filter((l) => res.some((r) => r.test(l.name))).map((l) => l.name); };
+  def('VPLAYER', ['VPL', 'VPFREEZE'], 'Đóng băng / làm tan layer theo khung nhìn', function* (cad) {
+    const d = cad.doc; if (!d.isPaper()) { cad.print('Lệnh này dùng trong layout (không gian giấy). Chọn một tab layout hoặc gõ LAYOUT.', 'err'); return; }
+    const av = d.activeVp && d.activeVp();
+    for (;;) {
+      const k = yield K('Tuỳ chọn', ['?', 'Freeze', 'Thaw', 'Reset'], { def: 'Freeze' }); if (!k) return;
+      if (k === '?') {
+        const v = yield* pickVport(cad, 'Chọn khung nhìn để liệt kê:'); if (!v) return;
+        cad.print(v.frz && v.frz.length ? CAD.t(`Layer đóng băng trong khung nhìn: ${v.frz.join(', ')}`) : CAD.t('Khung nhìn không có layer đóng băng riêng.')); continue;
+      }
+      let names = [];
+      if (k !== 'Reset') {
+        const t = yield T(k === 'Freeze' ? 'Tên layer cần đóng băng (dấu phẩy, * ?) hoặc Enter để chọn đối tượng:' : 'Tên layer cần làm tan (dấu phẩy, * ?):', { def: '' }); if (t == null) return;
+        if (t.trim()) names = layerMatch(d, t);
+        else if (k === 'Freeze') {
+          const r = yield ENT('Chọn đối tượng trong khung nhìn:', {}); if (!r) return; names = [d.layerOf(r.e).name];
+        }
+        if (!names.length) { cad.print('Không có layer nào khớp.', 'err'); continue; }
+      }
+      let vps;
+      if (av) vps = [av];
+      else {
+        const w = yield K('Áp dụng cho khung nhìn', ['Current', 'All', 'Select'], { def: 'Select' }); if (!w) return;
+        if (w === 'All') vps = d.entities.filter((e) => e.type === 'vport');
+        else if (w === 'Current') { const v = yield* pickVport(cad); vps = v ? [v] : []; }
+        else vps = ((yield S('Chọn khung nhìn')) || []).map((id) => d.get(id)).filter((e) => e && e.type === 'vport');
+      }
+      if (!vps.length) { cad.print('Chưa chọn khung nhìn nào.', 'err'); return; }
+      cad.commit('VPLAYER', () => { for (const v of vps) {
+        const set = new Set(v.frz || []);
+        if (k === 'Reset') set.clear(); else for (const n of names) { if (k === 'Freeze') set.add(n); else set.delete(n); }
+        if (set.size) v.frz = [...set]; else delete v.frz;
+      } });
+      cad.print(k === 'Reset' ? CAD.t(`Đã làm tan mọi layer trong ${vps.length} khung nhìn.`) : CAD.t(`${k === 'Freeze' ? 'Đã đóng băng' : 'Đã làm tan'} ${names.join(', ')} trong ${vps.length} khung nhìn.`), 'ok');
+      return;
+    }
   });
   def('VPSCALE', ['VS', 'ZOOMXP'], 'Đặt tỉ lệ khung nhìn (1:50, 1:100, 2:1…)', function* (cad) {
     const d = cad.doc;
@@ -1175,7 +1268,7 @@
   def('ISOFIT', ['FIT', 'LAPGHEP'], 'Tra dung sai & lắp ghép ISO 286', function* (cad) {
     if (cad.ui && cad.ui.fitDialog && !cad.noDialog) { cad.ui.fitDialog(); return; }
     const c = yield T('Lắp ghép hoặc miền dung sai (vd H7/g6, H7, k6):', { def: vars.fitCode || 'H7/g6' }); if (!c) return; vars.fitCode = c.trim();
-    const D = yield N('Kích thước danh nghĩa (mm, ≤ 500)', { def: vars.fitD || 25 }); if (typeof D !== 'number') return; vars.fitD = D;
+    const D = yield N('Kích thước danh nghĩa (mm, ≤ 3150)', { def: vars.fitD || 25 }); if (typeof D !== 'number') return; vars.fitD = D;
     const I = CAD.ISO286; const fm = (v) => (v > 0 ? '+' : '') + G.fmt(v, 0) + ' µm';
     if (vars.fitCode.includes('/')) {
       const f = I.fit(vars.fitCode, D); if (!f) { cad.print('Không tra được (kiểm tra ký hiệu và kích thước).', 'err'); return; }
@@ -1188,6 +1281,66 @@
       const d = I.deviations(vars.fitCode, D); if (!d) { cad.print('Không tra được (kiểm tra ký hiệu và kích thước).', 'err'); return; }
       cad.print(`Ø${D} ${vars.fitCode}: sai lệch trên ${fm(d.up)}, dưới ${fm(d.lo)}, dung sai IT ${d.it} µm → ${G.fmt(D + d.lo / 1000, 4)} … ${G.fmt(D + d.up / 1000, 4)} mm`);
     }
+  });
+
+  /* ================= CHUỖI KÍCH THƯỚC ================= */
+  const fmm = (v, d = 3) => (v > 0 ? '+' : v < 0 ? '−' : '±') + G.fmt(Math.abs(v), d);
+  /** Báo cáo chuỗi kích thước (các dòng chữ) */
+  function stackReport(r) {
+    const W = r.wc, R = r.rss, d = 4; const out = [];
+    out.push(`Khâu khép kín A0: danh nghĩa ${G.fmt(W.nom, d)} mm (${r.links.length} khâu: ${r.links.filter((l) => l.dir > 0).length} tăng, ${r.links.filter((l) => l.dir < 0).length} giảm).`);
+    out.push(`Cực đại–cực tiểu: A0 = ${G.fmt(W.nom, d)} ${fmm(W.up, d)}/${fmm(W.lo, d)} → ${G.fmt(W.min, d)} … ${G.fmt(W.max, d)} mm, T0 = ${G.fmt(W.T, d)} mm.`);
+    out.push(`Xác suất (RSS${r.k !== 1 ? ' ×' + G.fmt(r.k, 2) : ''}, ±3σ): trung bình ${G.fmt(R.mean, d)}, T0 = ${G.fmt(R.T, d)} mm → ${G.fmt(R.min, d)} … ${G.fmt(R.max, d)} mm (σ = ${G.fmt(R.sigma, d)}).`);
+    if (r.spec) {
+      const S = r.spec; const lim = `${isFinite(S.min) ? G.fmt(S.min, d) : '−∞'} … ${isFinite(S.max) ? G.fmt(S.max, d) : '+∞'}`;
+      out.push(`Yêu cầu ${lim}: cực đại–cực tiểu ${S.wcOk ? 'ĐẠT' : 'KHÔNG ĐẠT'}; xác suất ${S.rssOk ? 'ĐẠT' : 'KHÔNG ĐẠT'}; tỉ lệ đạt ước tính ${G.fmt(S.yield * 100, 4)} % (${G.fmt(S.ppm, 0)} ppm hỏng).`);
+    }
+    const top = r.links.reduce((a, b) => (b.T > a.T ? b : a), r.links[0]);
+    if (top && top.T > 0) out.push(`Khâu ảnh hưởng nhiều nhất: ${top.name || '#' + (r.links.indexOf(top) + 1)} (${G.fmt(top.pWC, 1)} % theo cực đại–cực tiểu, ${G.fmt(top.pRSS, 1)} % theo xác suất).`);
+    return out;
+  }
+  /** Bảng kết quả trên bản vẽ (đường + chữ), góc trên trái tại p */
+  function stackTable(p, r, h) {
+    const t = (s) => CAD.t(s);
+    const cols = [[3, '#'], [14, t('Khâu')], [6, t('Hướng')], [10, t('Danh nghĩa')], [14, t('Sai lệch')], [9, t('Dung sai')], [15, t('Đóng góp % (WC | RSS)')]];
+    const rows = [cols.map((c) => c[1])];
+    r.links.forEach((l, i) => rows.push([String(i + 1), l.name || '', l.dir > 0 ? t('tăng') : t('giảm'), G.fmt(l.nom, 3), `${fmm(l.up)} / ${fmm(l.lo)}`, G.fmt(l.T, 3), `${G.fmt(l.pWC, 1)} | ${G.fmt(l.pRSS, 1)}`]));
+    const W = r.wc, R = r.rss;
+    rows.push(['A0', t('Cực đại–cực tiểu'), '', G.fmt(W.nom, 3), `${fmm(W.up)} / ${fmm(W.lo)}`, G.fmt(W.T, 3), `${G.fmt(W.min, 3)} … ${G.fmt(W.max, 3)}`]);
+    rows.push(['A0', t('Xác suất (RSS)'), '', G.fmt(W.nom, 3), `${fmm(R.up)} / ${fmm(R.lo)}`, G.fmt(R.T, 3), `${G.fmt(R.min, 3)} … ${G.fmt(R.max, 3)}`]);
+    if (r.spec) { const S = r.spec; rows.push(['', t('Yêu cầu'), '', '', `${isFinite(S.min) ? G.fmt(S.min, 3) : '−∞'} … ${isFinite(S.max) ? G.fmt(S.max, 3) : '+∞'}`, '', `${t(S.wcOk ? 'Đạt' : 'Không đạt')} | ${G.fmt(S.yield * 100, 2)} %`]); }
+    const rh = 2 * h, ents = []; const wsum = cols.reduce((a, c) => a + c[0], 0) * h; const H = rows.length * rh;
+    const L = (x1, y1, x2, y2) => ents.push({ type: 'line', p1: { x: p.x + x1, y: p.y - y1 }, p2: { x: p.x + x2, y: p.y - y2 } });
+    for (let i = 0; i <= rows.length; i++) L(0, i * rh, wsum, i * rh);
+    let x = 0; for (let j = 0; j <= cols.length; j++) { L(x, 0, x, H); if (j < cols.length) x += cols[j][0] * h; }
+    rows.forEach((row, i) => { let cx = 0; row.forEach((s, j) => { const w = cols[j][0] * h; if (s) ents.push({ type: 'text', p: { x: p.x + cx + w / 2, y: p.y - (i + 0.5) * rh }, h: i === 0 ? h * 0.9 : h * 0.8, rot: 0, text: s, ha: 1, va: 2 }); cx += w; }); });
+    return ents;
+  }
+  def('STACKUP', ['TOLSTACK', 'CHUOIKT', 'CHUOIKICHTHUOC'], 'Tính chuỗi kích thước (tolerance stack-up): cực đại–cực tiểu và xác suất', function* (cad) {
+    let pend = vars.pendingStack; vars.pendingStack = null;
+    if (!pend) {
+      if (cad.ui && cad.ui.stackDialog && !cad.noDialog) { cad.ui.stackDialog(); return; }
+      const ids = ((yield S('Chọn các kích thước của chuỗi (theo thứ tự)')) || []).filter((id) => { const e = cad.doc.get(id); return e && e.type === 'dim' && e.dt !== 'angular'; });
+      if (ids.length < 2) { cad.print('Cần ít nhất 2 kích thước dài/đường kính.', 'err'); return; }
+      const links = ids.map((id) => CAD.Tol.linkFromDim(cad.doc.get(id)));
+      const noTol = links.filter((l) => !l.hasTol).length; if (noTol) cad.print(CAD.t(`Lưu ý: ${noTol} kích thước chưa ghi dung sai (tính là 0).`));
+      for (let i = 0; i < links.length; i++) {
+        const k = yield K(CAD.t(`Khâu ${i + 1} (${links[i].name}) là khâu`), ['Increase', 'Decrease'], { def: 'Increase' }); if (!k) return;
+        links[i].dir = k === 'Decrease' ? -1 : 1;
+      }
+      const sp = yield T('Giới hạn khâu khép kín "nhỏ nhất,lớn nhất" (mm, Enter = bỏ qua):', { def: '' });
+      let spec = null; if (sp && sp.trim()) { const m = sp.split(/[,;\s]+/).map(Number); if (m.length >= 2 && m.every(isFinite)) spec = { min: Math.min(m[0], m[1]), max: Math.max(m[0], m[1]) }; else cad.print('Giới hạn không hợp lệ — bỏ qua.', 'err'); }
+      pend = { links, spec };
+    }
+    const r = CAD.Tol.stack(pend.links, { spec: pend.spec, k: pend.k }); if (!r) { cad.print('Chuỗi không có khâu nào.', 'err'); return; }
+    vars.lastStack = r;
+    for (const line of stackReport(r)) cad.print(CAD.t(line), r.spec && !r.spec.wcOk && line.includes('KHÔNG') ? 'err' : undefined);
+    const place = pend.place != null ? pend.place : (yield K('Ghi bảng kết quả lên bản vẽ?', ['Yes', 'No'], { def: 'No' })) === 'Yes';
+    if (!place) return r;
+    const h = (cad.doc.dimStyle.dimtxt || 2.5) * (cad.doc.dimStyle.dimscale || 1);
+    const p = yield P('Góc trên trái của bảng', { preview: (c) => stackTable(c, r, h).map((x) => Object.assign(x, { _c: '#9fc5ff' })) }); if (!isPt(p)) return r;
+    cad.commit('STACKUP', () => { for (const x of stackTable(p, r, h)) cad.doc.add(x); });
+    return r;
   });
 
   /* ================= MẶT CẮT ================= */
@@ -1214,11 +1367,11 @@
       return (vb ? CAD.Spatial.query(cad.doc, cad.doc.entities, vb) : cad.doc.entities).filter((e) => cad.doc.isVisible(e) && e.type !== 'hatch' && e.type !== 'text' && e.type !== 'dim');
     };
     const status = () => cad.print(grad
-      ? `Gradient: ${vars.grad.name} (${H.GRADS[vars.grad.name] || ''}), màu ${vars.grad.c1} → ${vars.grad.c2}, góc ${vars.gradAng}°, ${vars.grad.shift ? 'lệch tâm' : 'căn giữa'}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}.`
+      ? `Gradient: ${vars.grad.name} (${H.GRADS[vars.grad.name] || ''}), ${vars.grad.one ? `một màu ${vars.grad.c1}, độ sáng ${G.fmt(vars.grad.tint == null ? 0.75 : vars.grad.tint, 2)}` : `màu ${vars.grad.c1} → ${vars.grad.c2}`}, góc ${vars.gradAng}°, ${vars.grad.shift ? 'lệch tâm' : 'căn giữa'}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}.`
       : `Mẫu: ${vars.hatchPat}, tỉ lệ: ${vars.hatchScale}, góc: ${vars.hatchAng}°, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}.`);
     status();
     if (!grad) cad.print(`Mẫu có sẵn: ${Object.keys(H.PATTERNS).join(', ')}`);
-    const kws = grad ? ['Select', 'Type', 'Color', 'Angle', 'Centered', 'Associative', 'Undo'] : ['Select', 'Pattern', 'Scale', 'Angle', 'Associative', 'Undo'];
+    const kws = grad ? ['Select', 'Type', 'Color', 'One', 'Angle', 'Centered', 'Associative', 'Undo'] : ['Select', 'Pattern', 'Scale', 'Angle', 'Associative', 'Undo'];
     for (;;) {
       const r = yield P('Chọn điểm bên trong vùng kín (Enter để kết thúc)', { keywords: kws, nosnap: true, preview: () => (loops.length ? [Object.assign(mkH(), grad ? {} : { _c: '#9fc5ff' })] : []) });
       if (r == null) break;
@@ -1230,12 +1383,14 @@
       }
       if (r === 'Type') { const k = yield K('Kiểu gradient', Object.keys(H.GRADS), { def: vars.grad.name }); if (k) { vars.grad.name = k; status(); } continue; }
       if (r === 'Color') {
-        for (const key of ['c1', 'c2']) {
+        for (const key of vars.grad.one ? ['c1'] : ['c1', 'c2']) {
           const t = yield T(`Màu ${key === 'c1' ? 1 : 2} (#rrggbb, R,G,B hoặc số ACI)`, { def: vars.grad[key] });
           const c = parseColor(t); if (c) vars.grad[key] = c; else if (t) cad.print('Màu không hợp lệ.', 'err');
         }
+        if (vars.grad.one) { const v = yield N('Độ sáng 0…1 (0 = pha đen, 0.5 = giữ màu, 1 = pha trắng)', { def: vars.grad.tint == null ? 0.75 : vars.grad.tint }); if (typeof v === 'number') vars.grad.tint = Math.min(1, Math.max(0, v)); }
         status(); continue;
       }
+      if (r === 'One') { vars.grad.one = !vars.grad.one; if (vars.grad.one && vars.grad.tint == null) vars.grad.tint = 0.75; status(); continue; }
       if (r === 'Centered') { vars.grad.shift = vars.grad.shift ? 0 : 0.25; status(); continue; }
       if (r === 'Associative') { vars.hatchAssoc = !vars.hatchAssoc; status(); continue; }
       if (r === 'Scale') { const k = yield N('Tỉ lệ mẫu', { def: vars.hatchScale }); if (typeof k === 'number' && k > 0) vars.hatchScale = k; continue; }
@@ -1402,7 +1557,7 @@
     if (!ed) { cad.print('Không có phiên sửa khối nào đang mở.', 'err'); return; }
     const k = yield K(ed.kind === 'BEDIT' ? `Lưu thay đổi vào khối "${ed.name}"?` : `Lưu thay đổi tại chỗ vào khối "${ed.name}"?`, ['Save', 'Discard'], { def: 'Save' }); if (!k) return;
     let r = null; cad.commit(label, () => { r = CAD.Blocks.endEdit(d, k === 'Save'); });
-    if (!r.ok) { d.undoStack.pop(); cad.print(r.err, 'err'); return; }
+    if (!r.ok) { d.cancelCheckpoint(); cad.print(r.err, 'err'); return; }
     if (cad.selection) cad.selection.clear();
     if (r.kind === 'BEDIT' && cad.view && cad.view.zoomExtents) cad.view.zoomExtents();
     const nRef = d.allEntities().filter((x) => x.type === 'insert' && String(x.name).toUpperCase() === String(r.name).toUpperCase()).length;
@@ -1458,7 +1613,7 @@
   def('-ATTEDIT', [], 'Sửa giá trị thuộc tính (dòng lệnh)', function* (cad) { yield* atteditCmd(cad, false); });
 
   /* ---------- WBLOCK: ghi khối / đối tượng ra file DXF riêng ---------- */
-  def('WBLOCK', ['W'], 'Ghi khối hoặc đối tượng ra file DXF riêng', function* (cad) {
+  def('WBLOCK', ['W'], 'Ghi khối hoặc đối tượng ra file DXF/DWG riêng', function* (cad) {
     const B = CAD.Blocks, d = cad.doc;
     if (d.edit) { cad.print('Hãy đóng phiên sửa khối (BCLOSE / REFCLOSE) trước.', 'err'); return; }
     const pre = cad.selection ? [...cad.selection].filter((id) => d.get(id)) : [];
@@ -1495,9 +1650,14 @@
     if (!ed || ed.kind !== 'BEDIT') { cad.print('Lệnh này chỉ dùng trong Block Editor (BEDIT).', 'err'); return null; }
     if (!ed.dyn) ed.dyn = {}; return ed;
   };
-  def('BPARAMETER', ['BPARAM'], 'Thêm tham số khối động (hiển thị, lật, kéo giãn)', function* (cad) {
+  /** Chọn đối tượng trong Block Editor → khoá ổn định (bk) */
+  function* pickKeys(cad, msg) {
+    const ids = (yield S(msg)) || []; if (!ids.length) return null;
+    CAD.Blocks.ensureKeys(cad.doc.model); return ids.map((id) => cad.doc.get(id)).filter(Boolean).map((e) => e.bk);
+  }
+  def('BPARAMETER', ['BPARAM'], 'Thêm tham số khối động (hiển thị, lật, kéo giãn, xoay, mảng)', function* (cad) {
     const ed = beditDyn(cad); if (!ed) return;
-    const k = yield K('Loại tham số', ['Visibility', 'Flip', 'Linear', 'Remove'], { def: 'Visibility' }); if (!k) return;
+    const k = yield K('Loại tham số', ['Visibility', 'Flip', 'Linear', 'Rotation', 'Array', 'Remove'], { def: 'Visibility' }); if (!k) return;
     if (k === 'Visibility') {
       if (ed.dyn.vis && ed.dyn.vis.states.length) { cad.print('Khối đã có tham số hiển thị. Dùng BVSTATE để thêm trạng thái.'); return; }
       cad.commit('BPARAMETER', () => { ed.dyn.vis = { states: [{ name: 'VisibilityState0', hide: [] }] }; ed.vis = 'VisibilityState0'; });
@@ -1515,10 +1675,23 @@
       const frame = { minx: Math.min(c1.x, c2.x), maxx: Math.max(c1.x, c2.x), miny: Math.min(c1.y, c2.y), maxy: Math.max(c1.y, c2.y) };
       cad.commit('BPARAMETER', () => { ed.dyn.stretch = { p1: G.copy(a), p2: G.copy(b), frame }; });
       cad.print(`Đã thêm tham số kéo giãn, khoảng cách mặc định ${G.fmt(G.dist(a, b), cad.prec)}.`, 'ok');
+    } else if (k === 'Rotation') {
+      const c = yield P('Tâm xoay:'); if (!isPt(c)) return;
+      const q = yield P('Bán kính và góc mặc định (vị trí grip xoay):', { base: c }); if (!isPt(q) || G.eq(c, q)) return;
+      const keys = yield* pickKeys(cad, 'Chọn đối tượng sẽ xoay theo tham số'); if (!keys) return;
+      cad.commit('BPARAMETER', () => { ed.dyn.rot = { c: G.copy(c), r: G.dist(c, q), a0: G.normAng(G.ang(c, q)), keys }; });
+      cad.print(`Đã thêm tham số xoay (${keys.length} đối tượng), góc mặc định ${G.fmt(G.deg(G.normAng(G.ang(c, q))), 2)}°.`, 'ok');
+    } else if (k === 'Array') {
+      if (!ed.dyn.stretch) { cad.print('Mảng chạy theo tham số kéo giãn: hãy thêm tham số Linear trước.', 'err'); return; }
+      const keys = yield* pickKeys(cad, 'Chọn đối tượng sẽ lặp theo chiều kéo giãn'); if (!keys) return;
+      const L0 = G.dist(ed.dyn.stretch.p1, ed.dyn.stretch.p2);
+      const g = yield D('Khoảng cách giữa các phần tử', { def: L0 }); if (typeof g !== 'number' || !(g > 0)) return;
+      cad.commit('BPARAMETER', () => { ed.dyn.array = { keys, gap: g }; });
+      cad.print(`Đã thêm mảng: ${keys.length} đối tượng, cách ${G.fmt(g, cad.prec)} — số phần tử = phần nguyên(chiều dài / ${G.fmt(g, cad.prec)}).`, 'ok');
     } else {
-      const r = yield K('Bỏ tham số', ['Visibility', 'Flip', 'Linear'], {}); if (!r) return;
-      const key = { Visibility: 'vis', Flip: 'flip', Linear: 'stretch' }[r];
-      cad.commit('BPARAMETER', () => { delete ed.dyn[key]; if (key === 'vis') ed.vis = null; });
+      const r = yield K('Bỏ tham số', ['Visibility', 'Flip', 'Linear', 'Rotation', 'Array'], {}); if (!r) return;
+      const key = { Visibility: 'vis', Flip: 'flip', Linear: 'stretch', Rotation: 'rot', Array: 'array' }[r];
+      cad.commit('BPARAMETER', () => { delete ed.dyn[key]; if (key === 'stretch') delete ed.dyn.array; if (key === 'vis') ed.vis = null; });
     }
   });
   def('BVSTATE', ['BVS'], 'Trạng thái hiển thị của khối động', function* (cad) {
@@ -1562,7 +1735,7 @@
     if (!dynOk(e)) { cad.print('Đây không phải khối động.', 'err'); return; }
     if (!cad.doc.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
     const DY = blkOf(cad, e).dyn; const kws = [];
-    if (DY.vis && DY.vis.states.length) kws.push('Visibility'); if (DY.flip) kws.push('Flip'); if (DY.stretch) kws.push('Stretch');
+    if (DY.vis && DY.vis.states.length) kws.push('Visibility'); if (DY.flip) kws.push('Flip'); if (DY.stretch) kws.push('Stretch'); if (DY.rot) kws.push('Rotation');
     const k = yield K('Tham số', kws, { def: kws[0] }); if (!k) return;
     const dyn = Object.assign({}, e.dyn || {});
     if (k === 'Visibility') {
@@ -1573,12 +1746,68 @@
       if (!st) { cad.print(`Không có trạng thái "${n}".`, 'err'); return; }
       dyn.vis = st.name;
     } else if (k === 'Flip') dyn.flip = !dyn.flip;
-    else {
+    else if (k === 'Rotation') {
+      const v = yield A('Góc xoay (tham số)', { def: G.deg(typeof dyn.ang === 'number' ? dyn.ang : DY.rot.a0 || 0) }); if (typeof v !== 'number') return;
+      dyn.ang = G.normAng(G.rad(v));
+    } else {
       const L0 = G.dist(DY.stretch.p1, DY.stretch.p2);
       const v = yield D('Khoảng cách', { def: typeof dyn.dist === 'number' ? dyn.dist : L0 }); if (typeof v !== 'number' || !(v > 0)) return;
       dyn.dist = v;
     }
     cad.commit('DYNPROP', () => { e.dyn = dyn; });
+  });
+
+  /* ---------- Hiện thuộc tính (ATTDISP) & trích xuất thuộc tính (ATTEXT / DATAEXTRACTION) ---------- */
+  def('ATTDISP', ['ATTDISPLAY'], 'Chế độ hiện thuộc tính khối (Normal / On / Off)', function* (cad) {
+    const cur = { N: 'Normal', ON: 'On', OFF: 'Off' }[CAD.Blocks.attMode(cad.doc)];
+    const k = yield K('Hiện thuộc tính', ['Normal', 'On', 'Off'], { def: cur }); if (!k) return;
+    const v = { Normal: 'N', On: 'ON', Off: 'OFF' }[k];
+    cad.commit('ATTDISP', () => { if (v === 'N') delete cad.doc.attMode; else cad.doc.attMode = v; cad.doc.blockVer = (cad.doc.blockVer || 0) + 1; });
+    cad.print({ N: 'Thuộc tính hiện theo định nghĩa (thuộc tính ẩn không hiện).', ON: 'Hiện mọi thuộc tính, kể cả thuộc tính ẩn.', OFF: 'Ẩn mọi thuộc tính.' }[v]);
+  });
+  /** Bảng lưới (đường + chữ) góc trên trái tại p; độ rộng cột tự tính theo nội dung */
+  function gridTable(p, rows, h) {
+    const n = rows[0].length; const wch = (s) => [...String(s)].length;
+    const cw = Array.from({ length: n }, (_, j) => Math.max(3, ...rows.map((r) => wch(r[j] || ''))) * 0.75 * h + 1.6 * h);
+    const rh = 2 * h, ents = []; const W = cw.reduce((a, b) => a + b, 0), H = rows.length * rh;
+    const L = (x1, y1, x2, y2) => ents.push({ type: 'line', p1: { x: p.x + x1, y: p.y - y1 }, p2: { x: p.x + x2, y: p.y - y2 } });
+    for (let i = 0; i <= rows.length; i++) L(0, i * rh, W, i * rh);
+    let x = 0; for (let j = 0; j <= n; j++) { L(x, 0, x, H); if (j < n) x += cw[j]; }
+    rows.forEach((r, i) => { let cx = 0; r.forEach((s, j) => { if (s !== '' && s != null) ents.push({ type: 'text', p: { x: p.x + cx + cw[j] / 2, y: p.y - (i + 0.5) * rh }, h: i === 0 ? h : h * 0.85, rot: 0, text: String(s), ha: 1, va: 2 }); cx += cw[j]; }); });
+    return ents;
+  }
+  def('ATTEXT', ['DATAEXTRACTION', 'DX', 'EATTEXT', 'TRICHXUAT'], 'Trích xuất thuộc tính khối ra bảng / CSV (thống kê vật tư)', function* (cad) {
+    const B = CAD.Blocks, d = cad.doc;
+    const pre = cad.selection ? [...cad.selection].filter((id) => d.get(id)) : [];
+    let ids = pre;
+    if (!ids.length) {
+      const r = yield S('Chọn tham chiếu khối (Enter = mọi khối trong không gian hiện tại)', { noPre: true });
+      ids = r && r.length ? r : d.entities.filter((e) => e.type === 'insert').map((e) => e.id);
+    }
+    const ents = ids.map((id) => d.get(id)).filter((e) => e && e.type === 'insert');
+    if (!ents.length) { cad.print('Không có tham chiếu khối nào.', 'err'); return; }
+    const k = yield K('Gộp các dòng giống nhau (đếm số lượng)?', ['Yes', 'No'], { def: vars.dxCombine === false ? 'No' : 'Yes' }); if (!k) return;
+    vars.dxCombine = k === 'Yes';
+    const t = B.extract(d, ents, { combine: vars.dxCombine, prec: cad.prec });
+    const tr = { cols: t.cols.map((c) => CAD.t(c)), rows: t.rows };
+    vars.lastExtract = tr;
+    cad.print(CAD.t(`Trích xuất ${t.n} tham chiếu → ${t.rows.length} dòng, ${t.cols.length} cột: ${tr.cols.join(' | ')}`), 'ok');
+    for (const r of t.rows.slice(0, 12)) cad.print('   ' + r.join(' | '));
+    if (t.rows.length > 12) cad.print(CAD.t(`   … còn ${t.rows.length - 12} dòng`));
+    const out = yield K('Xuất kết quả', ['Table', 'Csv', 'Both', 'None'], { def: 'Table' }); if (!out || out === 'None') return;
+    if (out === 'Csv' || out === 'Both') {
+      const fname = (d.fileName || 'Drawing1').replace(/\.\w+$/, '') + '-thuoctinh.csv'; vars.lastCsv = { name: fname, txt: B.toCSV(tr) };
+      if (cad.saveCsv) cad.saveCsv(fname, vars.lastCsv.txt); else cad.print(CAD.t(`CSV: ${fname}`));
+    }
+    if (out === 'Table' || out === 'Both') {
+      const h = vars.tblH || d.textH || 2.5;
+      const p = yield P('Góc trên trái của bảng', { keywords: ['Height'], preview: (c) => (isPt(c) ? gridTable(c, [tr.cols, ...tr.rows], h).map(ghost) : []) });
+      let pp = p; if (p === 'Height') { const v = yield D('Chiều cao chữ', { def: h }); if (typeof v === 'number' && v > 0) vars.tblH = v; pp = yield P('Góc trên trái của bảng', { preview: (c) => gridTable(c, [tr.cols, ...tr.rows], vars.tblH || h).map(ghost) }); }
+      if (!isPt(pp)) return;
+      const ents2 = gridTable(pp, [tr.cols, ...tr.rows], vars.tblH || h);
+      cad.commit('ATTEXT', () => { for (const x of ents2) d.add(x); });
+      cad.print(CAD.t(`Đã ghi bảng ${tr.rows.length} dòng lên bản vẽ.`), 'ok');
+    }
   });
 
   def('MATCHPROP', ['MA'], 'Sao chép thuộc tính', function* (cad) {
@@ -1651,7 +1880,7 @@
     cad.print(CAD.t(`Vẽ GPU hiện tại: ${CAD.t(names[v.glMode] || v.glMode)}${v.glActive ? CAD.t(' (đang dùng)') : ''}. Tự động: dùng khi khung nhìn có từ ${CAD.GL.MIN} đối tượng.`));
     const k = yield K('Chế độ vẽ GPU', ['Auto', 'On', 'Off'], { def: v.glMode === 'on' ? 'On' : v.glMode === 'off' ? 'Off' : 'Auto' }); if (!k) return;
     v.setGLMode(k.toLowerCase()); cad.print(CAD.t(`Vẽ GPU: ${CAD.t(names[v.glMode])}.`), 'ok');
-    if (v.glMode !== 'off' && v.showLwt) cad.print('Lưu ý: khi hiện bề dày nét (LWT) bản vẽ vẫn vẽ bằng Canvas2D.');
+    const gl0 = CAD.GL.layer(); if (v.glMode !== 'off' && v.showLwt && gl0 && !gl0.wide) cad.print('Lưu ý: card đồ hoạ không hỗ trợ instancing nên khi hiện bề dày nét (LWT) bản vẽ vẫn vẽ bằng Canvas2D.');
   });
   def('UNDO', ['U'], 'Hoàn tác', function* (cad) { cad.undo(); });
   def('REDO', ['MREDO'], 'Làm lại', function* (cad) { cad.redo(); });
@@ -1683,6 +1912,32 @@
   def('EXPORT', ['SVGOUT', 'EXP'], 'Xuất SVG', function* (cad) { cad.exportSVG(); });
   def('PNGOUT', [], 'Xuất ảnh PNG', function* (cad) { cad.exportPNG(); });
   def('PLOT', ['PRINT'], 'In bản vẽ', function* (cad) { cad.plot(); });
+  def('PUBLISH', ['BATCHPLOT', 'INLOAT', 'EXPORTPDF'], 'In hàng loạt nhiều layout ra PDF (đúng khổ giấy từng layout)', function* (cad) {
+    const d = cad.doc; let pend = vars.pendingPublish; vars.pendingPublish = null;
+    if (!pend) {
+      if (!d.layouts.length) { cad.print('Bản vẽ chưa có layout. Tạo layout bằng LAYOUT hoặc nút + ở thanh tab.', 'err'); return; }
+      if (cad.ui && cad.ui.publishDialog) { cad.ui.publishDialog(); return; }
+      cad.print(CAD.t(`Layout: ${d.layouts.map((L, i) => `${i + 1}. ${L.name} (${L.paper || ''} ${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)})`).join(', ')}`));
+      const k = yield K('In những trang nào', ['All', 'Current', 'Select'], { def: 'All' }); if (!k) return;
+      let names;
+      if (k === 'All') names = d.layouts.map((L) => L.name);
+      else if (k === 'Current') { if (!d.isPaper()) { cad.print('Đang ở Model: chọn All hoặc Select.', 'err'); return; } names = [d.curLayout().name]; }
+      else {
+        const t = yield T('Tên hoặc số thứ tự layout, cách nhau dấu phẩy (Model = không gian mô hình):'); if (!t) return;
+        names = [];
+        for (const x of t.split(',').map((y) => y.trim()).filter(Boolean)) {
+          if (x.toUpperCase() === 'MODEL') { names.push(''); continue; }
+          const L = d.layoutByName(x) || d.layouts[parseInt(x, 10) - 1]; if (!L) { cad.print(`Không có layout "${x}".`, 'err'); return; } names.push(L.name);
+        }
+      }
+      const f = yield K('Ghi ra', ['Single', 'Separate'], { def: 'Single' }); if (!f) return;
+      pend = { names, separate: f === 'Separate' };
+    }
+    if (!pend.names.length) return;
+    vars.lastPublish = pend;
+    cad.print(CAD.t(`In ${pend.names.length} trang: ${pend.names.map((n) => n || 'Model').join(', ')}${pend.separate ? ' (mỗi trang một file)' : ' (một file)'}`));
+    if (cad.publish) cad.publish(pend.names, { separate: pend.separate });
+  });
   def('PROPERTIES', ['PR', 'CH', 'MO'], 'Bảng thuộc tính', function* (cad) { cad.ui.toggleProps(true); });
 
   CAD.Commands = { COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars };

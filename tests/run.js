@@ -273,7 +273,15 @@ console.log('— DUNG SAI CƠ KHÍ');
   eq(dv('N7', 25), [-7, -28], 'N7 Ø25'); eq(dv('P7', 25), [-14, -35], 'P7 Ø25'); eq(dv('s6', 50), [59, 43], 's6 Ø50');
   eq(dv('u6', 100), [146, 124], 'u6 Ø100'); eq(dv('JS7', 10), [7.5, -7.5], 'JS7 Ø10'); eq(dv('e8', 10), [-25, -47], 'e8 Ø10');
   eq(dv('C11', 25), [240, 110], 'C11 Ø25'); eq(dv('k6', 3), [6, 0], 'k6 Ø3'); eq(dv('N7', 3), [-4, -14], 'N7 Ø3');
-  ok(dv('t6', 20) === null && dv('H7', 600) === null && dv('X7', 10) === null, 'ngoài bảng → null');
+  ok(dv('t6', 20) === null && dv('H7', 4000) === null && dv('A11', 600) === null && dv('v6', 10) === null && dv('cd7', 12) === null && dv('Q7', 10) === null && dv('Za7', 10) === null, 'ngoài bảng / không định nghĩa → null');
+  // Mở rộng đến 3150 mm và các miền a, b, cd, v…zc (đối chiếu bảng ISO 286-2:1988)
+  eq(dv('D9', 600), [435, 260], 'D9 Ø600'); eq(dv('E8', 3000), [620, 290], 'E8 Ø3000'); eq(dv('A11', 100), [600, 380], 'A11 Ø100');
+  eq(dv('B12', 450), [1390, 760], 'B12 Ø450'); eq(dv('C13', 40), [510, 120], 'C13 Ø40'); eq(dv('CD7', 5), [58, 46], 'CD7 Ø5');
+  eq(dv('a11', 100), [-380, -600], 'a11 Ø100'); eq(dv('h7', 3150), [0, -210], 'h7 Ø3150'); eq(dv('H11', 1100), [660, 0], 'H11 Ø1100');
+  eq(dv('s6', 600), [354, 310], 's6 Ø600'); eq(dv('M7', 700), [-30, -110], 'M7 Ø700 (không Δ)'); eq(dv('K7', 1000), [0, -90], 'K7 Ø1000');
+  eq(dv('k6', 900), [56, 0], 'k6 Ø900'); eq(dv('zc8', 50), [364, 325], 'zc8 Ø50'); eq(dv('ZC8', 50), [-325, -364], 'ZC8 Ø50');
+  eq(dv('X7', 10), [-28, -43], 'X7 Ø10 (có Δ)'); eq(dv('js6', 2000), [46, -46], 'js6 Ø2000');
+  ok(I.fit('H7/s6', 600).type === 'interference' && I.fit('H7/g6', 1500).type === 'clearance', 'lắp ghép trên 500 mm');
   const f = I.fit('H7/g6', 25); ok(f.type === 'clearance' && f.maxClearance === 41 && f.minClearance === 7, 'H7/g6 lắp lỏng 41/7');
   ok(I.fit('H7/k6', 25).type === 'transition', 'H7/k6 trung gian'); ok(I.fit('H7/s6', 50).type === 'interference', 'H7/s6 chặt');
 
@@ -852,6 +860,265 @@ console.log('— HIỆU NĂNG (bộ đệm layer, khối)');
   let n = 0; try { n = CAD.Blocks.expand(d.entities[0], d).length; } catch (e) { /* */ } ok(n === 150000, 'mở rộng block lớn');
 }
 
+console.log('— HOÀN TÁC THEO PHẦN THAY ĐỔI');
+{
+  const commitTo = (d) => (l, fn) => { d.checkpoint(l); const r = fn(); d.emit('change'); return r; };
+  for (const N of [30, 3000]) {
+    const d = new CAD.Doc(); CAD.curDoc = d; const C = commitTo(d);
+    let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    for (let i = 0; i < N; i++) d.add({ type: 'line', p1: { x: i, y: 0 }, p2: { x: i, y: 10 } }, true);
+    d.add({ type: 'hatch', pat: 'ANSI31', scale: 1, ang: 0, loops: [{ edges: [{ t: 'poly', pts: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 5 }] }] }] }, true);
+    if (N > 400) CAD.Spatial.indexOf(d, d.model); // nhánh dùng nhật ký chỉ mục không gian
+    const snaps = [d.state()]; const ops = [
+      () => C('ADD', () => { d.add({ type: 'circle', c: { x: rnd() * 100, y: 5 }, r: 2 }, true); }),
+      () => C('MOVE', () => { const e = d.model[Math.floor(rnd() * d.model.length)]; if (e.p1) e.p1.x += 1; else if (e.c) e.c.x += 1; }),
+      () => C('ERASE', () => { const ids = [d.model[Math.floor(rnd() * d.model.length)].id, d.model[Math.floor(rnd() * d.model.length)].id]; d.remove(ids); }),
+      () => C('REPLACE', () => { const e = d.model[Math.floor(rnd() * d.model.length)]; d.replace(e.id, { type: 'point', p: { x: 1, y: 2 }, layer: '0', color: 1 }); }),
+      () => C('ORDER', () => { const L = d.model; const i = Math.floor(rnd() * L.length); const [e] = L.splice(i, 1); L.unshift(e); }),
+      () => C('LAYER', () => { d.ensureLayer('L' + Math.floor(rnd() * 5)).color = 1 + Math.floor(rnd() * 6); d.curLayer = d.layers[d.layers.length - 1].name; }),
+      () => C('DEEP', () => { const h = d.model.find((e) => e.type === 'hatch'); if (h) h.loops[0].edges[0].pts[1].x += 0.5; }),
+      () => C('BLOCK', () => { d.blocks['B' + Math.floor(rnd() * 3)] = { name: 'B', base: { x: 0, y: 0 }, ents: [{ type: 'line', p1: { x: 0, y: 0 }, p2: { x: rnd(), y: 1 } }] }; }),
+      () => C('UNBLOCK', () => { const k = Object.keys(d.blocks)[0]; if (k) delete d.blocks[k]; }),
+      () => C('LAYOUT', () => { if (!d.layouts.length) CAD.Layout.newLayout(d, 'P' + Math.floor(rnd() * 9), { paper: 'A4', titleBlock: false }); else d.layouts[0].ents.push({ id: d.nextId++, type: 'line', p1: { x: 0, y: 0 }, p2: { x: 9, y: 9 }, layer: '0' }); }),
+      () => C('NOOP', () => {}),
+    ];
+    for (let s = 0; s < 60; s++) { ops[Math.floor(rnd() * ops.length)](); snaps.push(d.state()); }
+    let okU = true, okR = true;
+    for (let s = 59; s >= 0; s--) { d.undo(); if (d.state() !== snaps[s] && !(snaps[s] === snaps[s + 1])) okU = false; }
+    // các bước NOOP không tạo bản ghi → số bước hoàn tác ít hơn: hoàn tác đến hết rồi so trạng thái đầu
+    while (d.undo() != null);
+    ok(d.state() === snaps[0], `N=${N}: hoàn tác hết → đúng trạng thái đầu`);
+    while (d.redo() != null);
+    ok(d.state() === snaps[snaps.length - 1], `N=${N}: làm lại hết → đúng trạng thái cuối`);
+    void okU; void okR;
+    // từng bước: hoàn tác một bước khớp ảnh chụp ngay trước bước đó
+    let good = true; const uniq = snaps.filter((x, i) => i === 0 || x !== snaps[i - 1]);
+    for (let s = uniq.length - 2; s >= 0; s--) { const lb = d.undo(); if (d.state() !== uniq[s]) { good = false; if (process.env.UDBG) { const x = d.state(), y = uniq[s]; let k = 0; while (x[k] === y[k]) k++; console.log('step', s, lb, uniq.length, d.undoStack.length, x.slice(k - 80, k + 120), '\n VS ', y.slice(k - 80, k + 120)); } break; } }
+    ok(good, `N=${N}: từng bước hoàn tác khớp ảnh chụp`);
+    for (let s = 1; s < uniq.length; s++) { d.redo(); if (d.state() !== uniq[s]) { good = false; break; } }
+    ok(good, `N=${N}: từng bước làm lại khớp ảnh chụp`);
+    ok(d.get(d.model[5].id) === d.model[5], `N=${N}: chỉ mục id đồng bộ sau hoàn tác`);
+    // dung lượng: sửa 1 đối tượng chỉ lưu đối tượng đó
+    C('MOVE1', () => { d.model[3].p1.x += 2; }); d.checkpoint('X'); d.cancelCheckpoint();
+    const top = d.undoStack[d.undoStack.length - 1];
+    ok(top.label === 'MOVE1' && top.mod.size === 1 && top.bytes < 600, `N=${N}: bước sửa 1 đối tượng chỉ lưu ${top.bytes} byte`);
+    C('ADD1', () => { d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1, y: 1 } }, true); }); d.checkpoint('X'); d.cancelCheckpoint();
+    const t2 = d.undoStack[d.undoStack.length - 1]; ok(t2.add.length === 1 && t2.mod.size === 1 && !t2.order && t2.bytes < 600, `N=${N}: bước thêm 1 đối tượng: ${t2.bytes} byte`);
+    const n0 = d.undoStack.length; d.checkpoint('EMPTY'); d.checkpoint('EMPTY2'); d.cancelCheckpoint(); ok(d.undoStack.length === n0, 'bước không đổi gì không tạo bản ghi');
+    d.undo(); ok(!d.model.some((e) => e.p2 && e.p2.x === 1 && e.p2.y === 1 && e.p1.x === 0 && e.p1.y === 0 && e.type === 'line' && d.model.indexOf(e) === d.model.length - 1), 'hoàn tác bước thêm');
+    d.checkpoint('NEW'); d.add({ type: 'point', p: { x: 0, y: 0 } }, true); ok(d.redoStack.length === 0, 'lệnh mới xoá chồng làm lại');
+  }
+  // thay đổi ngoài lệnh (không checkpoint) được nhập vào bước kế tiếp như cách cũ
+  const d = new CAD.Doc(); CAD.curDoc = d; const C = commitTo(d);
+  C('A', () => d.add({ type: 'point', p: { x: 0, y: 0 } }, true)); const s1 = d.state();
+  d.model[0].p.x = 5; C('B', () => d.add({ type: 'point', p: { x: 1, y: 0 } }, true));
+  d.undo(); ok(d.state() !== s1 && d.model[0].p.x === 5 && d.model.length === 1, 'thay đổi ngoài lệnh giữ lại khi hoàn tác bước sau');
+  d.undo(); ok(d.model.length === 0, 'hoàn tác bước đầu');
+}
+
+console.log('— KHUNG NHÌN ĐA GIÁC / XOAY, ĐÓNG BĂNG LAYER THEO KHUNG NHÌN, IN HÀNG LOẠT');
+{
+  const LY = CAD.Layout; const V = CAD.Commands.vars;
+  const mkDoc = () => {
+    const d = new CAD.Doc(); CAD.curDoc = d; d.ensureLayer('DIM'); d.ensureLayer('TEXT');
+    d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1000, y: 0 } }); d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 0, y: 600 } });
+    d.add({ type: 'circle', c: { x: 500, y: 300 }, r: 100, layer: 'DIM' });
+    LY.newLayout(d, 'Layout1', { paper: 'A3', titleBlock: false }); LY.newLayout(d, 'Layout2', { paper: 'A4', titleBlock: false });
+    const L = d.layoutByName('Layout1'); const v = LY.makeVport(d, { minx: 20, miny: 20, maxx: 220, maxy: 140 }, 1 / 10); v.vc = { x: 500, y: 300 }; v.id = d.nextId++; v.layer = '0'; L.ents.push(v);
+    const v2 = LY.makeVport(d, { minx: 240, miny: 20, maxx: 400, maxy: 140 }, 1 / 10); v2.vc = { x: 500, y: 300 }; v2.id = d.nextId++; v2.layer = '0'; L.ents.push(v2);
+    d.setSpace('Layout1'); return { d, L, v, v2 };
+  };
+  // 1. Đổi toạ độ có góc xoay, ma trận khớp
+  {
+    const v = { p: { x: 100, y: 80 }, w: 100, h: 60, vc: { x: 500, y: 300 }, scale: 0.1, twist: G.rad(30) };
+    const q = { x: 620, y: 340 }; const pp = LY.modelToPaper(v, q); const back = LY.paperToModel(v, pp);
+    ok(G.eq(back, q, 1e-9), 'khung nhìn xoay: giấy ↔ mô hình là phép nghịch đảo');
+    const M = LY.vportMatrix(v); ok(G.eq({ x: M[0] * q.x + M[2] * q.y + M[4], y: M[1] * q.x + M[3] * q.y + M[5] }, pp, 1e-9), 'ma trận vẽ khớp phép đổi toạ độ');
+    ok(G.eq(pp, { x: 100 + 12 * Math.cos(G.rad(30)) - 4 * Math.sin(G.rad(30)), y: 80 + 12 * Math.sin(G.rad(30)) + 4 * Math.cos(G.rad(30)) }, 1e-9), 'xoay 30°: hình quay ngược chiều kim đồng hồ trên giấy');
+    const w = LY.vportWindow(v); ok(w.maxx - w.minx > 1000 && w.maxy - w.miny > 600, 'cửa sổ mô hình của khung xoay là khung bao lớn hơn');
+  }
+  // 2. MVIEW Polygonal (hình chữ U lõm)
+  {
+    const { d, L } = mkDoc(); const n0 = L.ents.length;
+    const U = [{ x: 20, y: 160 }, { x: 120, y: 160 }, { x: 120, y: 260 }, { x: 90, y: 260 }, { x: 90, y: 190 }, { x: 50, y: 190 }, { x: 50, y: 260 }, { x: 20, y: 260 }];
+    run(d, 'MVIEW', ['Polygonal', ...U, null]); const v = L.ents[L.ents.length - 1];
+    ok(L.ents.length === n0 + 1 && v.type === 'vport' && v.clip.length === 8 && Math.abs(v.w - 100) < 1e-9 && Math.abs(v.h - 100) < 1e-9 && G.eq(v.p, { x: 70, y: 210 }, 1e-9), 'MVIEW Polygonal: khung nhìn đa giác 8 đỉnh, khung bao 100×100');
+    ok(LY.inVport(v, { x: 30, y: 250 }) && !LY.inVport(v, { x: 70, y: 230 }) && LY.inVport(v, { x: 70, y: 175 }), 'đa giác lõm: điểm trong / ngoài chỗ lõm');
+    near(E.area(v), 100 * 100 - 40 * 70, 'diện tích khung nhìn đa giác');
+    ok(E.grips(v, d).length === 9, 'grip: 8 đỉnh + tâm');
+    const keep = LY.modelToPaper(v, { x: 600, y: 350 }); E.moveGrip(v, 1, { x: 140, y: 150 }, d);
+    ok(G.eq(v.clip[1], { x: 140, y: 150 }, 1e-9) && G.eq(LY.modelToPaper(v, { x: 600, y: 350 }), keep, 1e-9), 'kéo đỉnh đường cắt: hình giữ nguyên chỗ trên giấy');
+  }
+  // 3. MVIEW Object: đường tròn trên giấy thành khung nhìn tròn
+  {
+    const { d, L } = mkDoc(); const c = d.add({ type: 'circle', c: { x: 300, y: 220 }, r: 50 });
+    run(d, 'MVIEW', ['Object', { id: c.id, pt: { x: 350, y: 220 } }]); const v = L.ents[L.ents.length - 1];
+    ok(v.type === 'vport' && v.clip.length >= 32 && !L.ents.includes(c) && Math.abs(v.w - 100) < 0.5, 'MVIEW Object: đường tròn → khung nhìn tròn (đối tượng thành viền)');
+    ok(LY.inVport(v, { x: 300, y: 220 }) && !LY.inVport(v, { x: 345, y: 265 }), 'khung nhìn tròn: góc khung bao nằm ngoài');
+  }
+  // 4. VPCLIP / Delete
+  {
+    const { d, v } = mkDoc(); const q = { x: 530, y: 320 }; const pq = LY.modelToPaper(v, q);
+    run(d, 'VPCLIP', [{ id: v.id, pt: v.p }, 'Polygonal', { x: 30, y: 30 }, { x: 200, y: 40 }, { x: 120, y: 130 }, null]);
+    ok(v.clip && v.clip.length === 3 && G.eq(LY.modelToPaper(v, q), pq, 1e-9), 'VPCLIP: cắt tam giác, hình không xê dịch');
+    run(d, 'VPCLIP', [{ id: v.id, pt: v.p }, 'Delete']); ok(!v.clip && Math.abs(v.w - 170) < 1e-9 && Math.abs(v.h - 100) < 1e-9 && G.eq(LY.modelToPaper(v, q), pq, 1e-9), 'VPCLIP Delete: khung chữ nhật bao đường cắt cũ');
+  }
+  // 5. VPROTATE và ROTATE khung nhìn
+  {
+    const { d, v } = mkDoc(); const c = LY.paperToModel(v, v.p);
+    run(d, 'VPROTATE', [{ id: v.id, pt: v.p }, 30]); ok(Math.abs(v.twist - G.rad(30)) < 1e-12 && G.eq(LY.paperToModel(v, v.p), c, 1e-9), 'VPROTATE 30°: xoay quanh tâm khung');
+    run(d, 'VPROTATE', [{ id: v.id, pt: v.p }, 0]); ok(!v.twist, 'VPROTATE 0: bỏ góc xoay');
+    const q = { x: 560, y: 330 }; const pq = LY.modelToPaper(v, q);
+    run(d, 'RO', [v.p, 90], [v.id]);
+    ok(v.clip && v.clip.length === 4 && Math.abs(v.twist - Math.PI / 2) < 1e-12 && Math.abs(v.w - 120) < 1e-9 && Math.abs(v.h - 200) < 1e-9, 'ROTATE khung nhìn 90°: khung thành đa giác, hình xoay theo');
+    ok(G.eq(LY.modelToPaper(v, q), G.rot(pq, v.p, Math.PI / 2), 1e-9), 'ROTATE khung nhìn: điểm mô hình quay đúng 90° trên giấy');
+  }
+  // 6. VPLAYER + hiển thị / in
+  {
+    const { d, L, v, v2 } = mkDoc();
+    run(d, 'VPLAYER', ['Freeze', 'd*', 'Select'], [v.id]); ok(JSON.stringify(v.frz) === '["DIM"]' && !v2.frz, 'VPLAYER Freeze (mẫu d*): chỉ khung nhìn đã chọn');
+    const circ = d.model.find((e) => e.type === 'circle'); d._vpFrz = v.frz; ok(!d.isVisible(circ), 'layer đóng băng trong khung nhìn: không hiện'); d._vpFrz = null; ok(d.isVisible(circ), 'ngoài khung nhìn đó: vẫn hiện');
+    const View = Object.create(CAD.View.prototype); Object.assign(View, { doc: d, scale: 2, ox: 0, oy: 0, w: 800, h: 600, history: [], bbc: new WeakMap() });
+    d.setSpace('Layout2'); const svg = View.toSVG(null, 'Layout1'); ok(d.space === 'Layout2', 'toSVG(layout): không đổi tab đang mở');
+    const groups = svg.split('<clipPath').slice(1); const circleIn = (g) => g.split('</g>')[0].split('<polyline').length - 1;
+    ok(groups.length === 2 && circleIn(groups[0]) === circleIn(groups[1]) - 1, 'SVG: khung nhìn 1 bỏ đường tròn layer DIM, khung nhìn 2 vẫn in: ' + groups.map(circleIn));
+    d.setSpace('Layout1');
+    run(d, 'VPLAYER', ['Thaw', 'DIM', 'All']); ok(!v.frz, 'VPLAYER Thaw All');
+    run(d, 'VPLAYER', ['Freeze', 'DIM,TEXT', 'All']); ok(v.frz.length === 2 && v2.frz.length === 2, 'VPLAYER Freeze nhiều layer, mọi khung nhìn');
+    run(d, 'VPLAYER', ['Reset', 'Select'], [v2.id]); ok(!v2.frz && v.frz.length === 2, 'VPLAYER Reset');
+    d.setVport(v.id); ok(JSON.stringify(d.vpFrozen()) === JSON.stringify(v.frz), 'đang sửa trong khung nhìn: biết layer đóng băng'); d.setVport(null);
+    // DXF
+    LY.setClip(v, [{ x: 20, y: 20 }, { x: 220, y: 20 }, { x: 220, y: 140 }, { x: 120, y: 140 }]); v.twist = G.rad(30);
+    const q = { x: 540, y: 310 }; const pq = LY.modelToPaper(v, q);
+    for (const ver of ['R12', 'R2018']) {
+      const t = CAD.DXF.save(d, { version: ver }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, t); CAD.curDoc = d;
+      const w2 = d2.layoutByName('Layout1').ents.filter((e) => e.type === 'vport').find((e) => e.clip);
+      ok(w2 && w2.clip.length === 4 && Math.abs(w2.twist - G.rad(30)) < 1e-9 && JSON.stringify(w2.frz) === JSON.stringify(v.frz) && G.eq(LY.modelToPaper(w2, q), pq, 1e-6), ver + ': giữ đường cắt, góc xoay, layer đóng băng');
+    }
+    // file kiểu AutoCAD (bỏ XDATA CADIQQ): 51 / 331 / 340
+    const t = CAD.DXF.save(d, { version: 'R2018' }); const plain = t.replace(/\r\n1001\r\nCADIQQ\r\n(1000\r\n[^\r\n]*\r\n)+/g, '\r\n');
+    ok(/\n\s*51\r?\n30(\.0+)?\r?\n/.test(t) && /\n\s*331\r?\n/.test(t), 'R2018: VIEWPORT mã 51 = 30°, 331 trỏ layer đóng băng');
+    const d3 = new CAD.Doc(); CAD.DXF.load(d3, plain); CAD.curDoc = d; const L3 = d3.layoutByName('Layout1');
+    const w3 = L3.ents.filter((e) => e.type === 'vport').find((e) => e.clip);
+    ok(w3 && w3.clip.length === 4 && Math.abs(w3.twist - G.rad(30)) < 1e-9 && G.eq(LY.modelToPaper(w3, q), pq, 1e-6), 'Đọc VIEWPORT của AutoCAD: góc xoay (51, tâm DCS), đường cắt (340)');
+    ok(w3 && JSON.stringify([...w3.frz].sort()) === '["DIM","TEXT"]', 'Đọc VIEWPORT của AutoCAD: layer đóng băng (331 → tên layer)');
+    ok(!L3.ents.some((e) => e.type === 'pline'), 'Đọc VIEWPORT của AutoCAD: đường bao cắt thành viền khung nhìn, không còn đa tuyến rời');
+  }
+  // 7. In hàng loạt
+  {
+    const html = CAD.Layout.publishHTML([{ svg: '<svg width="420mm" height="297mm"></svg>', w: 420, h: 297 }, { svg: '<svg width="210mm" height="297mm"></svg>', w: 210, h: 297 }, { svg: '<svg width="999mm" height="5mm"></svg>', w: 0, h: 0 }]);
+    ok(/@page p0\{size:420mm 297mm;margin:0\}/.test(html) && /@page p1\{size:210mm 297mm;margin:0\}/.test(html) && /@page p2\{size:420mm 297mm/.test(html), 'publishHTML: mỗi trang một khổ giấy (@page có tên), Model vừa A3');
+    ok(/@page\{size:210mm 297mm;margin:0\}/.test(CAD.Layout.publishHTML([{ svg: '<svg></svg>', w: 210, h: 297 }])) && !/page:p0/.test(CAD.Layout.publishHTML([{ svg: '<svg></svg>', w: 210, h: 297 }])), 'publishHTML một trang: @page thường');
+    ok((html.match(/class="pg pg\d"/g) || []).length === 3 && /width="100%" height="100%" preserveAspectRatio/.test(html), 'publishHTML: 3 trang, trang Model co vừa khổ');
+    const { d } = mkDoc();
+    run(d, 'PUBLISH', ['Select', '2, Model', 'Separate']); ok(JSON.stringify(V.lastPublish) === JSON.stringify({ names: ['Layout2', ''], separate: true }), 'PUBLISH Select: theo số thứ tự và Model, mỗi trang một file');
+    run(d, 'PUBLISH', ['All', 'Single']); ok(V.lastPublish.names.join() === 'Layout1,Layout2' && !V.lastPublish.separate, 'PUBLISH All: mọi layout, một file');
+    ok(CAD.Layout.fileSafe('Bản vẽ: A/B?') === 'Bản vẽ_ A_B_', 'tên file an toàn');
+  }
+}
+
+console.log('— KHỐI: GRIP ĐỘNG, XOAY, MẢNG, VỊ TRÍ THUỘC TÍNH, ATTDISP, TRÍCH XUẤT');
+{
+  const B = CAD.Blocks;
+  const d = new CAD.Doc(); CAD.curDoc = d;
+  // Bàn dài 100 có ghế cách 40 (mảng theo kéo giãn), tay nắm xoay quanh (60,10)
+  run(d, 'BEDIT', ['BAN']);
+  run(d, 'REC', [{ x: 0, y: 0 }, { x: 100, y: 20 }]);
+  run(d, 'C', [{ x: 10, y: 30 }, 4]); const chair = d.entities.find((e) => e.type === 'circle');
+  run(d, 'L', [{ x: 60, y: 10 }, { x: 68, y: 10 }, null]); const knob = d.entities.find((e) => e.type === 'line');
+  d.add({ type: 'attdef', tag: 'MA', prompt: 'Mã', def: 'B1', p: { x: 5, y: 5 }, h: 2.5, rot: 0, ha: 0, va: 0 });
+  d.add({ type: 'attdef', tag: 'GHICHU', prompt: 'Ghi chú', def: 'x', p: { x: 5, y: -5 }, h: 2.5, rot: 0, ha: 0, va: 0, hidden: true });
+  ok(run(d, 'BPARAMETER', ['Array']).some((m) => /Linear/.test(m)), 'Mảng cần tham số kéo giãn');
+  run(d, 'BPARAMETER', ['Linear', { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 95, y: -1 }, { x: 101, y: 21 }]);
+  run(d, 'BPARAMETER', ['Array', 40], [chair.id]);
+  run(d, 'BPARAMETER', ['Rotation', { x: 60, y: 10 }, { x: 68, y: 10 }], [knob.id]);
+  run(d, 'BCLOSE', ['Save']);
+  const blk = d.blocks.BAN;
+  ok(blk.dyn.array && blk.dyn.array.gap === 40 && blk.dyn.array.keys.length === 1 && blk.dyn.rot && Math.abs(blk.dyn.rot.r - 8) < 1e-9 && blk.dyn.rot.keys.length === 1, 'BPARAMETER: mảng (cách 40) + xoay (bán kính 8)');
+  run(d, 'INSERT', ['BAN', { x: 0, y: 0 }, 1, 0, 'B7']); const ins = d.entities.find((e) => e.type === 'insert');
+  const circles = () => B.expand(ins, d).filter((x) => x.type === 'circle');
+  ok(circles().length === 2 && B.arrayCount(blk.dyn, ins) === 2, 'mảng: dài 100 / 40 → 2 ghế');
+  // grip
+  const gi = () => E.gripInfo(ins, d); const kinds = gi().map((g) => g.k).join(',');
+  ok(kinds === 'ins,att,str,rot', 'grip: điểm chèn, thuộc tính (ẩn không có grip), kéo giãn, xoay: ' + kinds);
+  const iStr = gi().findIndex((g) => g.k === 'str'); ok(G.eq(gi()[iStr].p, { x: 100, y: 0 }, 1e-9), 'grip kéo giãn ở cuối tham số');
+  E.moveGrip(ins, iStr, { x: 170, y: 33 }, d); near(ins.dyn.dist, 170, 'kéo grip: chiều dài = hình chiếu lên hướng tham số');
+  ok(circles().length === 4 && circles().map((c) => c.c.x).sort((a, b) => a - b).join() === '10,50,90,130', 'mảng: dài 170 → 4 ghế cách 40');
+  const iRot = gi().findIndex((g) => g.k === 'rot'); E.moveGrip(ins, iRot, { x: 60, y: 30 }, d); near(ins.dyn.ang, Math.PI / 2, 'grip xoay: góc 90°');
+  const kn = B.expand(ins, d).find((x) => x.type === 'line'); ok(G.eq(kn.p2, { x: 60, y: 18 }, 1e-9), 'xoay: tay nắm quay quanh tâm tham số: ' + JSON.stringify([kn.p1, kn.p2]));
+  // tham chiếu bị xoay + tỉ lệ: grip vẫn đúng hệ toạ độ khối
+  const r2 = Object.assign(E.clone(ins), { p: { x: 500, y: 0 }, rot: Math.PI / 2, sx: 2, sy: 2 }); delete r2.id; d.add(r2);
+  const g2 = E.gripInfo(r2, d); const s2 = g2.findIndex((g) => g.k === 'str'); ok(G.eq(g2[s2].p, { x: 500, y: 340 }, 1e-9), 'grip kéo giãn của tham chiếu xoay 90°, tỉ lệ 2');
+  E.moveGrip(r2, s2, { x: 480, y: 400 }, d); near(r2.dyn.dist, 200, 'kéo grip tham chiếu xoay: chiều dài theo toạ độ khối');
+  // dời thuộc tính bằng grip → vị trí riêng, đi theo tham chiếu
+  const iAtt = gi().findIndex((g) => g.k === 'att'); E.moveGrip(ins, iAtt, { x: 40, y: -20 }, d);
+  ok(ins.attPos && G.eq(ins.attPos.MA, { x: 40, y: -20 }, 1e-9), 'grip thuộc tính: lưu vị trí riêng (toạ độ khối)');
+  const tx = () => B.expand(ins, d).find((x) => x.type === 'text' && x.text === 'B7'); ok(G.eq(tx().p, { x: 40, y: -20 }, 1e-9), 'thuộc tính hiện ở vị trí mới');
+  run(d, 'M', [{ x: 0, y: 0 }, { x: 10, y: 10 }], [ins.id]); ok(G.eq(tx().p, { x: 50, y: -10 }, 1e-9), 'dời tham chiếu: thuộc tính đi theo');
+  // lật / hiển thị: grip bấm
+  const dv = new CAD.Doc(); CAD.curDoc = dv;
+  run(dv, 'BEDIT', ['VAN']); run(dv, 'REC', [{ x: 0, y: 0 }, { x: 10, y: 5 }]); run(dv, 'C', [{ x: 8, y: 2.5 }, 1]); const cc = dv.entities.find((e) => e.type === 'circle');
+  run(dv, 'BPARAMETER', ['Visibility']); run(dv, 'BVSTATE', ['New', 'Dong']); run(dv, 'BVHIDE', [], [cc.id]); run(dv, 'BPARAMETER', ['Flip', { x: 0, y: 0 }, { x: 0, y: 10 }]); run(dv, 'BCLOSE', ['Save']);
+  run(dv, 'INSERT', ['VAN', { x: 0, y: 0 }, 1, 0]); const iv = dv.entities[0];
+  const gv = E.gripInfo(iv, dv); const iF = gv.findIndex((g) => g.k === 'flip'), iV = gv.findIndex((g) => g.k === 'vis');
+  ok(iF > 0 && iV > 0 && E.gripClick(iv, iF, dv) === 'flip' && E.gripClick(iv, iV, dv) === 'vis' && !E.gripClick(iv, 0, dv), 'grip lật / hiển thị là grip bấm');
+  E.moveGrip(iv, iF, gv[iF].p, dv); ok(iv.dyn.flip, 'bấm grip lật: lật'); E.moveGrip(iv, iV, gv[iV].p, dv); ok(iv.dyn.vis === 'Dong', 'bấm grip hiển thị: sang trạng thái kế');
+  CAD.curDoc = d;
+  // DYNPROP xoay
+  run(d, 'DYNPROP', [{ id: ins.id, pt: ins.p }, 'Rotation', 45]); near(ins.dyn.ang, Math.PI / 4, 'DYNPROP: góc xoay tham số');
+  // ATTDISP
+  const nTxt = () => B.expand(ins, d).filter((x) => x.type === 'text').length;
+  ok(nTxt() === 1, 'ATTDISP Normal: thuộc tính ẩn không hiện');
+  run(d, 'ATTDISP', ['On']); ok(d.attMode === 'ON' && nTxt() === 2, 'ATTDISP On: hiện cả thuộc tính ẩn');
+  run(d, 'ATTDISP', ['Off']); ok(nTxt() === 0, 'ATTDISP Off: ẩn hết'); d.undo(); ok(d.attMode === 'ON' && nTxt() === 2, 'ATTDISP: hoàn tác');
+  run(d, 'ATTDISP', ['Off']);
+  // DXF: vị trí thuộc tính riêng, $ATTMODE, tham số xoay/mảng
+  for (const ver of ['R12', 'R2018']) {
+    const t = CAD.DXF.save(d, { version: ver }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, t); CAD.curDoc = d;
+    const i2 = d2.model.find((e) => e.type === 'insert' && Math.abs(e.p.x - 10) < 1e-9);
+    ok(d2.attMode === 'OFF', ver + ': $ATTMODE = 0 (ẩn thuộc tính)');
+    ok(i2 && i2.attPos && G.eq(i2.attPos.MA, { x: 40, y: -20 }, 1e-6) && !i2.attPos.GHICHU, ver + ': giữ vị trí riêng của thuộc tính đã dời: ' + JSON.stringify(i2 && i2.attPos));
+    ok(i2 && d2.blocks.BAN.dyn.rot && d2.blocks.BAN.dyn.array && Math.abs(i2.dyn.ang - Math.PI / 4) < 1e-9 && i2.dyn.dist === 170, ver + ': giữ tham số xoay / mảng');
+    // phần mềm khác thấy hình thể hiện: 4 ghế
+    const plain = t.replace(/\r\n1001\r\nCADIQQ\r\n(1000\r\n[^\r\n]*\r\n)+/g, '\r\n'); const d3 = new CAD.Doc(); CAD.DXF.load(d3, plain); CAD.curDoc = d;
+    const i3 = d3.model.find((e) => e.type === 'insert' && Math.abs(e.p.x - 10) < 1e-9);
+    ok(i3 && B.expand(i3, d3).filter((x) => x.type === 'circle').length === 4, ver + ': phần mềm khác thấy mảng 4 ghế (*U)');
+  }
+  // Đọc ATTRIB đã dời trong file AutoCAD (không có XDATA): so với ATTDEF
+  {
+    const dd = new CAD.Doc(); CAD.curDoc = dd; dd.blocks.TAG = { name: 'TAG', base: { x: 0, y: 0 }, ents: [{ type: 'circle', c: { x: 0, y: 0 }, r: 5 }, { type: 'attdef', tag: 'SO', prompt: 'Số', def: '1', p: { x: 6, y: 0 }, h: 2, rot: 0, ha: 0, va: 0 }] };
+    dd.add({ type: 'insert', name: 'TAG', p: { x: 100, y: 50 }, sx: 1, sy: 1, rot: 0, atts: { SO: '7' } });
+    dd.add({ type: 'insert', name: 'TAG', p: { x: 200, y: 50 }, sx: 2, sy: 2, rot: Math.PI / 2, atts: { SO: '8' }, attPos: { SO: { x: 0, y: 10 } } });
+    const t = CAD.DXF.save(dd, { version: 'R2018' }).replace(/\r\n1001\r\nCADIQQ\r\n(1000\r\n[^\r\n]*\r\n)+/g, '\r\n');
+    const d2 = new CAD.Doc(); CAD.DXF.load(d2, t); const [a1, a2] = d2.model.filter((e) => e.type === 'insert');
+    ok(!a1.attPos && a2.attPos && G.eq(a2.attPos.SO, { x: 0, y: 10 }, 1e-6), 'Đọc ATTRIB: đúng vị trí ATTDEF → không lưu riêng; đã dời → vị trí riêng (tham chiếu xoay, tỉ lệ 2)');
+    CAD.curDoc = d;
+  }
+  // Trích xuất thuộc tính
+  {
+    const dx = new CAD.Doc(); CAD.curDoc = dx;
+    dx.blocks.CB = { name: 'CB', base: { x: 0, y: 0 }, ents: [{ type: 'circle', c: { x: 0, y: 0 }, r: 2 }, { type: 'attdef', tag: 'TEN', def: 'Q', p: { x: 0, y: 3 }, h: 2 }, { type: 'attdef', tag: 'DONG', def: '10A', p: { x: 0, y: -3 }, h: 2 }] };
+    dx.blocks.DEN = { name: 'DEN', base: { x: 0, y: 0 }, ents: [{ type: 'circle', c: { x: 0, y: 0 }, r: 2 }, { type: 'attdef', tag: 'TEN', def: 'H', p: { x: 0, y: 3 }, h: 2 }, { type: 'attdef', tag: 'CS', def: '18W', p: { x: 0, y: -3 }, h: 2 }] };
+    const I = (n, x, atts) => dx.add({ type: 'insert', name: n, p: { x, y: 0 }, sx: 1, sy: 1, rot: 0, atts });
+    I('CB', 0, { TEN: 'Q1', DONG: '16A' }); I('CB', 10, { TEN: 'Q2', DONG: '16A' }); I('CB', 20, { TEN: 'Q2', DONG: '16A' }); I('DEN', 30, { TEN: 'H1', CS: '18W' }); I('DEN', 40, { TEN: 'H1', CS: '36W' });
+    dx.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1, y: 1 } });
+    const t1 = B.extract(dx, dx.model, { combine: true });
+    ok(t1.cols.join() === 'Khối,Số lượng,TEN,DONG,CS' && t1.rows.length === 4 && t1.n === 5, 'Trích xuất gộp: cột Khối, Số lượng, các tag; 4 dòng: ' + JSON.stringify(t1));
+    ok(JSON.stringify(t1.rows[1]) === JSON.stringify(['CB', '2', 'Q2', '16A', '']), 'Trích xuất gộp: Q2 ×2, cột thiếu để trống');
+    I('CB', 50, { TEN: 'Q10', DONG: '16A' }); const t3 = B.extract(dx, dx.model, { combine: true });
+    ok(t3.rows.filter((r) => r[0] === 'CB').map((r) => r[2]).join() === 'Q1,Q2,Q10', 'Trích xuất gộp: sắp theo giá trị tự nhiên, không theo số lượng'); dx.remove([dx.model[dx.model.length - 1].id]);
+    const t2 = B.extract(dx, dx.model, { combine: false, prec: 2 });
+    ok(t2.rows.length === 5 && t2.cols.slice(-4).join() === 'Layer,X,Y,Góc' && t2.rows[4][5] === '40', 'Trích xuất từng tham chiếu: có Layer, X, Y, Góc: ' + JSON.stringify(t2.rows[4]));
+    const csv = B.toCSV({ cols: ['A', 'B'], rows: [['x,y', 'say "hi"'], ['Điện', '']] });
+    ok(csv === '﻿A,B\r\n"x,y","say ""hi"""\r\nĐiện,\r\n', 'CSV: BOM UTF-8, trích dẫn dấu phẩy / nháy kép');
+    const out = run(dx, 'ATTEXT', [null, 'Yes', 'Table', { x: 0, y: -50 }]);
+    const lines = dx.model.filter((e) => e.type === 'line').length - 1, texts = dx.model.filter((e) => e.type === 'text');
+    ok(CAD.Commands.vars.lastExtract.rows.length === 4 && lines === (5 + 1) + (5 + 1) && texts.some((x) => x.text === 'Số lượng'), 'ATTEXT: bảng 5 hàng × 5 cột lên bản vẽ: ' + out.join(' / '));
+    run(dx, 'ATTEXT', [null, 'No', 'Csv']); ok(/^﻿Khối,TEN,DONG,CS,Layer,X,Y,Góc\r\n/.test(CAD.Commands.vars.lastCsv.txt), 'ATTEXT CSV: tiêu đề cột');
+    CAD.curDoc = d;
+  }
+}
+
 console.log('— MẶT CẮT LIÊN KẾT, GRADIENT, MẪU .PAT');
 {
   const HT = CAD.Hatch; const V = CAD.Commands.vars;
@@ -915,6 +1182,51 @@ console.log('— MẶT CẮT LIÊN KẾT, GRADIENT, MẪU .PAT');
     near(E.area(h2), A0, ver + ': diện tích gradient', 1e-6);
   }
   { const t = CAD.DXF.save(d, { version: 'R2018' }); ok(/\n\s*450\r?\n1\r?\n/.test(t) && /\n\s*470\r?\nHEMISPHERICAL\r?\n/.test(t), 'R2018: mã gradient chuẩn (450/470) cho AutoCAD'); }
+  // 12b. Gradient một màu (452 = 1, 462 = độ sáng)
+  ({ d, R, C } = mk()); V.grad = { name: 'LINEAR', c1: '#0000ff', c2: '#ffff00', shift: 0 };
+  run(d, 'GD', ['One', 'Color', '#336699', 0.25, { x: 20, y: 30 }, null]); h = hatchOf(d); V.grad.one = false;
+  ok(h.grad.one && Math.abs(h.grad.tint - 0.25) < 1e-12 && HT.gradColors(h.grad)[1] === HT.mix('#336699', '#000000', 0.5), 'GRADIENT một màu: màu 2 = màu 1 pha đen theo độ sáng');
+  ok(HT.gradSpec(h).stops[1][1] === HT.gradColors(h.grad)[1], 'GRADIENT một màu: vẽ theo màu pha');
+  for (const ver of ['R2018', 'R12']) { const t = CAD.DXF.save(d, { version: ver }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, t); const g2 = hatchOf(d2).grad;
+    ok(g2.one && Math.abs(g2.tint - 0.25) < 1e-9 && g2.c1 === '#336699', ver + ': giữ gradient một màu'); }
+  { const t = CAD.DXF.save(d, { version: 'R2018' }); ok(/\n\s*452\r?\n\s*1\r?\n\s*462\r?\n0\.25\r?\n/.test(t), 'R2018: mã 452 = 1, 462 = 0.25 cho AutoCAD'); }
+  // 12c. Liên kết gốc AutoCAD: 71 = 1, mỗi vòng 97 + 330, đối tượng biên có {ACAD_REACTORS
+  {
+    const strip = (t) => { const L = t.split(/\r?\n/); const out = []; let type = null, skip = false; // bỏ XDATA CADIQQ của HATCH (giống file AutoCAD ghi)
+      for (let k = 0; k + 1 < L.length; k += 2) { const c = +L[k], v = L[k + 1]; if (c === 0) { type = v.trim(); skip = false; } if (type === 'HATCH' && c === 1001) skip = v.trim() === 'CADIQQ'; else if (c >= 1000 && skip) continue; if (skip && c === 1001) continue; if (!(type === 'HATCH' && skip)) out.push(L[k], v); }
+      return out.join('\r\n'); };
+    const recs = (t, type) => { const L = t.split(/\r?\n/); const out = []; let cur = null; for (let k = 0; k + 1 < L.length; k += 2) { const c = +L[k], v = L[k + 1].trim(); if (c === 0) { cur = v === type ? [] : null; if (cur) out.push(cur); } if (cur) cur.push([c, v]); } return out; };
+    const d = new CAD.Doc(); const ln = [[0, 0, 100, 0], [100, 0, 100, 60], [100, 60, 0, 60], [0, 60, 0, 0]].map(([a, b, c2, e2]) => d.add({ type: 'line', p1: { x: a, y: b }, p2: { x: c2, y: e2 } }));
+    const ci = d.add({ type: 'circle', c: { x: 70, y: 30 }, r: 10 }); const pl = d.add(rect(200, 0, 50, 40));
+    run(d, 'H', [{ x: 20, y: 30 }, { x: 220, y: 20 }, null]); const h = hatchOf(d);
+    ok(h.assoc && h.loops.length === 3, 'HATCH liên kết: 4 đoạn + đảo tròn + hình chữ nhật đa tuyến');
+    const t = CAD.DXF.save(d, { version: 'R2018' }); const H0 = recs(t, 'HATCH')[0];
+    const hh = H0.find((x) => x[0] === 5)[1];
+    ok(H0.some((x) => x[0] === 71 && x[1] === '1'), 'R2018: HATCH mã 71 = 1 (liên kết)');
+    const n97 = H0.filter((x) => x[0] === 97).map((x) => +x[1]); const lines = recs(t, 'LINE'), circ = recs(t, 'CIRCLE')[0], lw = recs(t, 'LWPOLYLINE')[0];
+    ok(JSON.stringify(n97) === '[4,1,1]', 'R2018: mỗi vòng ghi số đối tượng nguồn (97): ' + JSON.stringify(n97));
+    const hOf = (r) => r.find((x) => x[0] === 5)[1]; const src330 = H0.filter((x) => x[0] === 330).map((x) => x[1]);
+    ok([...lines.map(hOf), hOf(circ), hOf(lw)].every((x) => src330.includes(x)), 'R2018: 330 trỏ đúng handle 4 đoạn, đường tròn, đa tuyến');
+    const react = (r) => { const k = r.findIndex((x) => x[0] === 102 && x[1] === '{ACAD_REACTORS'); return k >= 0 && r[k + 1][0] === 330 && r[k + 1][1] === hh && r[k + 2][1] === '}' && k < r.findIndex((x, q) => q > k + 2 && x[0] === 100); };
+    ok([...lines, circ, lw].every(react), 'R2018: đối tượng biên có {ACAD_REACTORS trỏ về mặt cắt, trước AcDbEntity');
+    const nEdge = H0.filter((x) => x[0] === 72).length; ok(H0.filter((x) => x[0] === 92).map((x) => +x[1]).join() === '5,4,6' && nEdge >= 6, 'R2018: vòng nhiều đối tượng ghi dạng cạnh (92 = 5), đa tuyến một nguồn ghi dạng đa tuyến (92 = 6)');
+    // đọc lại file kiểu AutoCAD (không có XDATA CADIQQ): dựng liên kết từ 330 và điểm chọn 98
+    const d2 = new CAD.Doc(); CAD.DXF.load(d2, strip(t)); const h2 = hatchOf(d2);
+    ok(h2 && h2.assoc && h2.assoc.sel.length === 2 && h2.assoc.seeds.length === 1 && h2.assoc.src.length === 4, 'Đọc liên kết gốc: đa tuyến + đường tròn (chọn đối tượng), 4 đoạn (chọn điểm): ' + JSON.stringify(h2 && h2.assoc && { sel: h2.assoc.sel, seeds: h2.assoc.seeds, src: h2.assoc.src, outer: h2.assoc.outer }));
+    near(E.area(h2), 6000 - Math.PI * 100 + 2000, 'Đọc liên kết gốc: diện tích', 1e-6);
+    const C2 = d2.entities.find((e) => e.type === 'circle'); run(d2, 'M', [{ x: 70, y: 30 }, { x: 40, y: 30 }], [C2.id]);
+    ok(hatchOf(d2).assoc && HT.polys(hatchOf(d2)).some((P) => P.every((p) => Math.abs(G.dist(p, { x: 40, y: 30 }) - 10) < 1e-6)), 'Đọc liên kết gốc: dời đảo → mặt cắt cập nhật');
+    const L2 = d2.entities.find((e) => e.type === 'line' && e.p1.x === 100 && e.p2.x === 100);
+    const P2 = d2.entities.find((e) => e.type === 'pline'); run(d2, 'SC', [{ x: 200, y: 0 }, 2], [P2.id]);
+    near(E.area(hatchOf(d2)), 6000 - Math.PI * 100 + 8000, 'Đọc liên kết gốc: phóng to đa tuyến ×2 → mặt cắt theo', 1e-6);
+    ok(!!L2, 'đoạn biên vẫn còn');
+    // edgesOf: cung ngược chiều kim đồng hồ ghi góc âm, đọc lại đúng
+    const dq = new CAD.Doc(); const q = dq.add({ type: 'pline', closed: true, pts: [{ x: 0, y: 0, b: 0 }, { x: 40, y: 0, b: -0.6 }, { x: 40, y: 30, b: 0 }, { x: 0, y: 30, b: 0.4 }] });
+    const lq = dq.add({ type: 'line', p1: { x: -50, y: -50 }, p2: { x: -40, y: -50 } }); // để vòng có 2 nguồn → buộc ghi dạng cạnh
+    dq.add({ type: 'hatch', loops: [HT.loopFromEntity(q)], pat: 'SOLID', scale: 1, ang: 0, org: { x: 0, y: 0 }, assoc: { seeds: [], outer: [], src: [lq.id], sel: [q.id] } });
+    const tq = CAD.DXF.save(dq, { version: 'R2018' }); const dq2 = new CAD.Doc(); CAD.DXF.load(dq2, strip(tq.replace(/(\n\s*92\r?\n\s*)6(\r?\n)/, '$15$2')));
+    near(E.area(hatchOf(dq2)), E.area(hatchOf(dq)), 'Cung lồi/lõm trong vòng: diện tích giữ nguyên qua DXF', 1e-6);
+  }
   // 13. Mẫu .pat
   const pat = `;; Thử
 *TILE45, Gạch lát 45°
@@ -940,7 +1252,7 @@ console.log('— MẶT CẮT LIÊN KẾT, GRADIENT, MẪU .PAT');
   { const L = t18.split(/\r?\n/); const out = []; let type = null, skip = false;
     for (let k = 0; k + 1 < L.length; k += 2) { const c = +L[k], v = L[k + 1]; if (c === 0) { type = v.trim(); skip = false; } if (type === 'HATCH' && c === 1001) skip = v.trim() === 'CADIQQ'; else if (c >= 1000 && skip) continue; if (skip && c === 1001) continue; if (!(type === 'HATCH' && skip)) out.push(L[k], v); }
     const d2 = new CAD.Doc(); CAD.DXF.load(d2, out.join('\r\n')); const h2 = hatchOf(d2);
-    ok(h2 && !h2.assoc && h2.pdef && h2.pdef.length === 2, 'HATCH không XDATA: dựng lại định nghĩa mẫu từ DXF');
+    ok(h2 && h2.pdef && h2.pdef.length === 2 && (!hatchOf(d).assoc || !!h2.assoc), 'HATCH không XDATA: dựng lại định nghĩa mẫu (và liên kết gốc) từ DXF');
     ok(h2 && h2.pdef.every((f, i) => f.length === h.pdef[i].length && f.every((v, j) => Math.abs(v - h.pdef[i][j]) < 1e-6)), 'HATCH không XDATA: định nghĩa mẫu khớp file .pat: ' + JSON.stringify(h2 && h2.pdef));
   }
 }
@@ -1103,6 +1415,30 @@ console.log('— ĐIỆN CÔNG NGHIỆP');
   const I = CAD.I18N; I.setLang('en'); ok(I.t('Tên thiết bị <-K1>:') === 'Device tag <-K1>:' && I.t('Công tắc tơ 3 cực (tiếp điểm chính)') === 'Contactor 3-pole (main contacts)', 'EN: lời nhắc tên thiết bị và tên ký hiệu'); I.setLang('vi');
 }
 
+console.log('— CẤP THOÁT NƯỚC');
+{
+  const B = CAD.Blocks, LIB = B.LIBRARY;
+  const W = Object.entries(LIB).filter(([, v]) => v.group.startsWith('Cấp thoát nước'));
+  ok(W.length >= 60 && new Set(W.map(([, v]) => v.group)).size === 3, 'thư viện cấp thoát nước: ' + W.length + ' ký hiệu, 3 nhóm');
+  const ends = (v) => v.ents.filter((e) => e.type === 'line').flatMap((e) => [e.p1, e.p2]);
+  const has = (v, p) => ends(v).some((q) => G.eq(q, p, 1e-9));
+  const inline = ['W-VAN-CONG', 'W-VAN-CAU', 'W-VAN-BI', 'W-VAN-BUOM', 'W-VAN-1CHIEU', 'W-VAN-GIAMAP', 'W-VAN-3NGA', 'W-VAN-DIENTU', 'W-VAN-DONGCO', 'W-YLOC', 'W-DONGHO-NUOC', 'W-KHOP-MEM', 'W-MATBICH', 'W-RACCO', 'W-CONTHU', 'W-BOM'];
+  const bad = inline.filter((k) => !(has(LIB[k], { x: 0, y: 0 }) && has(LIB[k], { x: 10, y: 0 })));
+  ok(!bad.length, 'van / phụ kiện trên ống: đầu vào (0,0), đầu ra (10,0)' + (bad.length ? ': ' + bad.join(', ') : ''));
+  ok(['W-VAN-GOC', 'W-VAN-ANTOAN', 'W-VAN-3NGA'].every((k) => has(LIB[k], { x: 5, y: -5 })), 'van góc / an toàn / ba ngả: nhánh ra tại (5,-5)');
+  const bb = (k) => { const b = G.bboxEmpty(); for (const e of LIB[k].ents) { const q = CAD.E.bbox(e); if (G.bboxValid(q)) { G.bboxAdd(b, { x: q.minx, y: q.miny }); G.bboxAdd(b, { x: q.maxx, y: q.maxy }); } } return b; };
+  const fx = { 'W-XI-BET': [500, 700], 'W-XI-XOM': [430, 560], 'W-LAVABO': [550, 450], 'W-BONTAM-1700': [1700, 750], 'W-KHAYTAM-900': [900, 900], 'W-CHAUBEP-2': [1200, 500], 'W-TIEU-NAM': [360, 350] };
+  ok(Object.entries(fx).every(([k, [w, h]]) => { const b = bb(k); return Math.abs(b.maxx - b.minx - w) < 1e-6 && Math.abs(b.maxy - h) < 1e-6 && Math.abs(b.miny) < 1e-6 && Math.abs(b.minx + b.maxx) < 1e-6; }), 'thiết bị vệ sinh: kích thước thật, điểm chèn giữa cạnh áp tường');
+  const d = new CAD.Doc(); run(d, 'I', ['W-ONGDUNG-TX', { x: 0, y: 0 }, null, null, 'TX3']); run(d, 'I', ['W-DODOC', { x: 50, y: 0 }, null, null, null]);
+  ok(d.entities[0].atts.TAG === 'TX3' && d.entities[1].atts.DOC === 'i = 2%', 'chèn ống đứng hỏi số hiệu (TX3); độ dốc mặc định i = 2%');
+  run(d, 'I', ['W-LAVABO-BAN', { x: 0, y: 1000 }, null, null]); const lv = d.entities[2]; lv.dyn = { dist: 1600 };
+  const xb = G.bboxEmpty(); for (const e of B.expand(lv, d)) { const q = CAD.E.bbox(e, d); if (G.bboxValid(q)) { G.bboxAdd(xb, { x: q.minx, y: q.miny }); G.bboxAdd(xb, { x: q.maxx, y: q.maxy }); } }
+  ok(Math.abs(xb.maxx - xb.minx - 1600) < 1e-6, 'bàn đá lavabo kéo giãn 1200 → 1600');
+  const d2 = new CAD.Doc(); CAD.DXF.load(d2, CAD.DXF.save(d, { version: 'R2018' }));
+  ok(d2.entities[0].atts.TAG === 'TX3' && B.expand(d2.entities[2], d2).some((e) => e.type === 'ellipse'), 'R2018: giữ số hiệu ống đứng và elip của chậu');
+  const I = CAD.I18N; I.setLang('en'); ok(I.t('Bồn cầu bệt 380×700') === 'Close-coupled WC 380×700' && I.t('Van bướm') === 'Butterfly valve', 'EN: tên ký hiệu cấp thoát nước'); I.setLang('vi');
+}
+
 console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
 {
   let seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -1148,6 +1484,34 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   const L = GL.tess({ type: 'line', p1: { x: 1, y: 2 }, p2: { x: 3, y: 4 } }, tol);
   ok(L.length === 1 && L[0].join() === '1,2,3,4', 'GPU: đoạn thẳng giữ nguyên');
   ok(GL.layer() === null, 'GPU: không có WebGL (node) → lớp GPU null, vẽ bằng Canvas2D');
+}
+
+console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
+{
+  const T = CAD.Tol; const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
+  // Trục dài 50 ±0,1 chứa bạc 20 ±0,05 và chi tiết 29,8 (0/−0,1): khe hở A0 = 50 − 20 − 29,8
+  const r = T.stack([{ nom: 50, up: 0.1, lo: -0.1, dir: 1 }, { nom: 20, up: 0.05, lo: -0.05, dir: -1 }, { nom: 29.8, up: 0, lo: -0.1, dir: -1 }], { spec: { min: 0.05, max: 0.5 } });
+  ok(near(r.wc.nom, 0.2, 1e-12) && near(r.wc.up, 0.25) && near(r.wc.lo, -0.15) && near(r.wc.T, 0.4), 'cực đại–cực tiểu: A0 = 0,2 +0,25/−0,15, T0 = 0,4');
+  ok(near(r.rss.T, Math.sqrt(0.04 + 0.01 + 0.01)) && near(r.rss.mean, 0.25) && near(r.rss.sigma, r.rss.T / 6), 'xác suất: T0 = √ΣT², trung bình theo tâm miền dung sai');
+  ok(r.spec.wcOk && r.spec.rssOk && r.spec.yield > 0.99999, 'kiểm tra yêu cầu 0,05…0,5: đạt cả hai phương pháp');
+  ok(near(r.links[0].pWC, 50) && near(r.links[0].pRSS, 400 / 6), 'tỉ lệ đóng góp từng khâu');
+  const r2 = T.stack([{ nom: 50, up: 0.1, lo: -0.1, dir: 1 }, { nom: 49.9, up: 0.1, lo: -0.1, dir: -1 }], { spec: { min: 0 } });
+  ok(!r2.spec.wcOk && r2.spec.rssOk === false && near(r2.spec.yield, T.Phi(0.1 / (Math.sqrt(0.08) / 6)), 1e-9), 'không đạt: tỉ lệ đạt theo phân bố chuẩn');
+  ok(near(T.Phi(0), 0.5, 1e-7) && near(T.Phi(3) - T.Phi(-3), 0.9973, 1e-4), 'hàm phân phối chuẩn Φ');
+  ok(near(T.stack([{ nom: 10, up: 0.2, lo: 0, dir: 1 }, { nom: 4, up: 0.1, lo: 0, dir: 1 }], { k: 1.5 }).rss.T, 1.5 * Math.sqrt(0.05)), 'RSS hiệu chỉnh (k = 1,5)');
+  // Lệnh STACKUP trên kích thước có dung sai (±, sai lệch, ISO 286)
+  const d = new CAD.Doc();
+  const a = d.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 0 }, p2: { x: 50, y: 0 }, p3: { x: 25, y: -20 }, rot: 0, tol: { mode: 'sym', up: 0.1 } });
+  const b = d.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, p3: { x: 10, y: 10 }, rot: 0, tol: { mode: 'fit', fit: 'h9' } });
+  const c = d.add({ type: 'dim', dt: 'linear', p1: { x: 20, y: 0 }, p2: { x: 49.8, y: 0 }, p3: { x: 35, y: 10 }, rot: 0, tol: { mode: 'dev', up: 0, lo: -0.1 } });
+  const n0 = d.entities.length;
+  const out = run(d, 'STACKUP', ['Increase', 'Decrease', 'Decrease', '0.05, 0.5', 'Yes', { x: 0, y: 60 }], [a.id, b.id, c.id]);
+  const L = CAD.Commands.vars.lastStack;
+  ok(L && near(L.wc.nom, 0.2, 1e-9) && near(L.wc.up, 0.1 + 0.052 + 0.1) && near(L.wc.lo, -0.1), 'STACKUP: lấy dung sai ±, h9 (0/−0,052) và sai lệch từ kích thước');
+  ok(out.some((m) => /ĐẠT/.test(m)) && out.some((m) => /Khâu ảnh hưởng nhiều nhất/.test(m)), 'STACKUP: in báo cáo, khâu ảnh hưởng nhiều nhất');
+  const added = d.entities.slice(n0);
+  ok(added.some((e) => e.type === 'text' && e.text === 'A0') && added.filter((e) => e.type === 'line').length > 10 && added.some((e) => e.type === 'text' && /Đạt|Không đạt/.test(e.text)), 'STACKUP: ghi bảng kết quả lên bản vẽ');
+  const lk = T.linkFromDim(b); ok(lk.name === '20 h9' && lk.hasTol && near(lk.lo, -0.052), 'khâu từ kích thước có miền ISO');
 }
 
 console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);

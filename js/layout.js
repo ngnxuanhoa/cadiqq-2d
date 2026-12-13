@@ -130,25 +130,53 @@
   }
 
   /* ================== Khung nhìn (viewport) ================== */
-  /** Cửa sổ mô hình mà khung nhìn hiển thị */
-  const vportWindow = (v) => ({ minx: v.vc.x - v.w / 2 / v.scale, maxx: v.vc.x + v.w / 2 / v.scale, miny: v.vc.y - v.h / 2 / v.scale, maxy: v.vc.y + v.h / 2 / v.scale });
+  /** Góc xoay hình trong khung nhìn (VIEWTWIST, radian; hình mô hình quay ngược chiều kim đồng hồ trên giấy) */
+  const twistOf = (v) => (v && v.twist ? v.twist : 0);
+  /** Cửa sổ mô hình mà khung nhìn hiển thị (khung bao, đã tính góc xoay) */
+  const vportWindow = (v) => {
+    if (!twistOf(v)) return { minx: v.vc.x - v.w / 2 / v.scale, maxx: v.vc.x + v.w / 2 / v.scale, miny: v.vc.y - v.h / 2 / v.scale, maxy: v.vc.y + v.h / 2 / v.scale };
+    let b = G.bboxEmpty(); for (const q of vportCorners(v)) { const m = paperToModel(v, q); b = G.bboxUnion(b, { minx: m.x, miny: m.y, maxx: m.x, maxy: m.y }); } return b;
+  };
+  /** Đường cắt đa giác hợp lệ của khung nhìn (toạ độ giấy) hoặc null */
+  const vportClip = (v) => (v && Array.isArray(v.clip) && v.clip.length >= 3 ? v.clip : null);
+  /** Đặt đường cắt đa giác: khung bao (p, w, h) theo đa giác; bỏ chỗ khuyết chữ L */
+  function setClip(v, pts) {
+    if (!pts || pts.length < 3) { delete v.clip; return v; }
+    let b = G.bboxEmpty(); for (const q of pts) b = G.bboxUnion(b, { minx: q.x, miny: q.y, maxx: q.x, maxy: q.y });
+    const np = { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }; v.vc = paperToModel(v, np); // hình giữ nguyên chỗ trên giấy
+    v.clip = pts.map((q) => ({ x: q.x, y: q.y })); v.p = np; v.w = b.maxx - b.minx; v.h = b.maxy - b.miny; delete v.cut; return v;
+  }
   const vportCorners = (v) => [{ x: v.p.x - v.w / 2, y: v.p.y - v.h / 2 }, { x: v.p.x + v.w / 2, y: v.p.y - v.h / 2 }, { x: v.p.x + v.w / 2, y: v.p.y + v.h / 2 }, { x: v.p.x - v.w / 2, y: v.p.y + v.h / 2 }];
   /** Chỗ khuyết góc dưới phải (nhường khung tên): v.cut = {w, h}. Trả về cỡ hợp lệ hoặc null */
   const vportCut = (v) => (v.cut && v.cut.w > 0 && v.cut.h > 0 && v.cut.w < v.w && v.cut.h < v.h ? v.cut : null);
   /** Đường bao khung nhìn: chữ nhật, hoặc hình chữ L khi có chỗ khuyết */
   function vportOutline(v) {
+    const cl = vportClip(v); if (cl) return cl;
     const c = vportCorners(v); const k = vportCut(v); if (!k) return c;
     const x0 = v.p.x - v.w / 2, y0 = v.p.y - v.h / 2, x1 = v.p.x + v.w / 2, y1 = v.p.y + v.h / 2;
     return [{ x: x0, y: y0 }, { x: x1 - k.w, y: y0 }, { x: x1 - k.w, y: y0 + k.h }, { x: x1, y: y0 + k.h }, { x: x1, y: y1 }, { x: x0, y: y1 }];
   }
   /** Điểm giấy q nằm trong vùng hiển thị của khung nhìn (lề trong tol)? */
   function inVport(v, q, tol = 0) {
+    const cl = vportClip(v);
+    if (cl) { // đa giác: chẵn-lẻ, cách cạnh hơn tol
+      let ins = false; for (let i = 0, j = cl.length - 1; i < cl.length; j = i++) { const a = cl[i], b = cl[j]; if ((a.y > q.y) !== (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) ins = !ins; }
+      if (!ins) return false; if (tol > 0) for (let i = 0; i < cl.length; i++) if (G.distToSeg(q, cl[i], cl[(i + 1) % cl.length]) < tol) return false;
+      return true;
+    }
     const x0 = v.p.x - v.w / 2, y0 = v.p.y - v.h / 2, x1 = v.p.x + v.w / 2, y1 = v.p.y + v.h / 2;
     if (!(q.x > x0 + tol && q.x < x1 - tol && q.y > y0 + tol && q.y < y1 - tol)) return false;
     const k = vportCut(v); return !(k && q.x > x1 - k.w - tol && q.y < y0 + k.h + tol);
   }
   /** Tạo đường cắt (path) của khung nhìn trên ngữ cảnh canvas */
   function vportPath(c, v) { const o = vportOutline(v); c.moveTo(o[0].x, o[0].y); for (let i = 1; i < o.length; i++) c.lineTo(o[i].x, o[i].y); c.closePath(); }
+  /** Đường bao khung nhìn trong toạ độ mô hình (cắt hình khi đang sửa trong khung nhìn) */
+  function vportModelPath(c, v) { const o = vportOutline(v).map((q) => paperToModel(v, q)); c.moveTo(o[0].x, o[0].y); for (let i = 1; i < o.length; i++) c.lineTo(o[i].x, o[i].y); c.closePath(); }
+  /** Ma trận canvas/SVG mô hình → giấy của khung nhìn [a, b, c, d, e, f] */
+  function vportMatrix(v) {
+    const s = v.scale, t = twistOf(v), co = Math.cos(t) * s, si = Math.sin(t) * s;
+    return [co, si, -si, co, v.p.x - (co * v.vc.x - si * v.vc.y), v.p.y - (si * v.vc.x + co * v.vc.y)];
+  }
   /** Căn toàn bản vẽ vào khung nhìn v (khung chữ L: căn vào phần trên chỗ khuyết, hình không lấn khung tên) */
   function fitVport(doc, v) {
     const b = { minx: v.p.x - v.w / 2, miny: v.p.y - v.h / 2, maxx: v.p.x + v.w / 2, maxy: v.p.y + v.h / 2 };
@@ -164,8 +192,24 @@
     return { r, cut: { w: A.w + a, h: A.h } };
   }
   /** Đổi điểm mô hình → giấy qua khung nhìn */
-  const modelToPaper = (v, q) => ({ x: v.p.x + (q.x - v.vc.x) * v.scale, y: v.p.y + (q.y - v.vc.y) * v.scale });
-  const paperToModel = (v, q) => ({ x: v.vc.x + (q.x - v.p.x) / v.scale, y: v.vc.y + (q.y - v.p.y) / v.scale });
+  function modelToPaper(v, q) {
+    const dx = (q.x - v.vc.x) * v.scale, dy = (q.y - v.vc.y) * v.scale; const t = twistOf(v);
+    if (!t) return { x: v.p.x + dx, y: v.p.y + dy };
+    const c = Math.cos(t), s = Math.sin(t); return { x: v.p.x + c * dx - s * dy, y: v.p.y + s * dx + c * dy };
+  }
+  function paperToModel(v, q) {
+    const dx = (q.x - v.p.x) / v.scale, dy = (q.y - v.p.y) / v.scale; const t = twistOf(v);
+    if (!t) return { x: v.vc.x + dx, y: v.vc.y + dy };
+    const c = Math.cos(t), s = Math.sin(t); return { x: v.vc.x + c * dx + s * dy, y: v.vc.y - s * dx + c * dy };
+  }
+  /** Đa giác / đường tròn / elip / spline kín → đỉnh đường cắt khung nhìn (toạ độ giấy) */
+  function clipFromEntity(e, doc) {
+    if (!e) return null;
+    if (e.type === 'pline' && e.closed && e.pts.length >= 3) { const t = E.tess(e, doc)[0]; return t && t.length >= 3 ? dedupe(t) : null; }
+    if (e.type === 'circle' || (e.type === 'ellipse' && CAD.Curves && CAD.Curves.eFull(e)) || (e.type === 'spline' && CAD.Curves && CAD.Curves.sClosedGeom(e))) { const t = E.tess(e, doc)[0]; return t && t.length >= 3 ? dedupe(t) : null; }
+    return null;
+  }
+  const dedupe = (t) => { const o = []; for (const q of t) if (!o.length || G.dist(o[o.length - 1], q) > 1e-9) o.push({ x: q.x, y: q.y }); if (o.length > 1 && G.dist(o[0], o[o.length - 1]) <= 1e-9) o.pop(); return o; };
   /** Tạo khung nhìn trong khung chữ nhật giấy r, tự căn bản vẽ */
   function makeVport(doc, r, scale) {
     const w = r.maxx - r.minx, h = r.maxy - r.miny; const mb = doc.modelExtents();
@@ -258,10 +302,15 @@
     if (e.type === 'tblock') { const f = innerFrame(e); return { end: [{ x: f.minx, y: f.miny }, { x: f.maxx, y: f.miny }, { x: f.maxx, y: f.maxy }, { x: f.minx, y: f.maxy }], mid: [], cen: [], qua: [], node: [], ins: [e.p] }; }
     return base.snapPts(e, doc);
   };
-  E.grips = (e, doc) => (e.type === 'vport' ? [...vportCorners(e), e.p] : e.type === 'tblock' ? [e.p] : base.grips(e, doc));
-  E.moveGrip = (e, i, p) => {
+  E.grips = (e, doc) => (e.type === 'vport' ? [...(vportClip(e) || vportCorners(e)), e.p] : e.type === 'tblock' ? [e.p] : base.grips(e, doc));
+  E.moveGrip = (e, i, p, doc) => {
     if (e.type === 'tblock') { e.p = G.copy(p); return e; }
-    if (e.type !== 'vport') return base.moveGrip(e, i, p);
+    if (e.type !== 'vport') return base.moveGrip(e, i, p, doc);
+    const cl = vportClip(e);
+    if (cl) { // khung đa giác: kéo đỉnh (hình giữ nguyên chỗ trên giấy), grip cuối dời cả khung
+      if (i === cl.length) { const dx = p.x - e.p.x, dy = p.y - e.p.y; e.clip = cl.map((q) => ({ x: q.x + dx, y: q.y + dy })); e.p = G.copy(p); return e; }
+      const n = cl.map((q) => ({ x: q.x, y: q.y })); n[i] = { x: p.x, y: p.y }; return setClip(e, n);
+    }
     if (i === 4) { e.p = G.copy(p); return e; }
     const c = vportCorners(e); const o = c[(i + 2) % 4];
     const w = Math.abs(p.x - o.x), h = Math.abs(p.y - o.y); if (w < 1e-6 || h < 1e-6) return e;
@@ -270,7 +319,19 @@
   E.transform = (e, m) => {
     if (!OWN.has(e.type)) return base.transform(e, m);
     const k = Math.sqrt(Math.abs(CAD.M.det(m)));
-    if (e.type === 'vport') { e.p = CAD.M.apply(m, e.p); e.w *= k; e.h *= k; if (e.cut) e.cut = { w: e.cut.w * k, h: e.cut.h * k }; return e; }
+    if (e.type === 'vport') {
+      // xoay khung nhìn (ROTATE): khung thành đa giác, hình xoay theo (như VPROTATEASSOC = 1)
+      const xv = CAD.M.vec(m, { x: 1, y: 0 }); const da = Math.atan2(xv.y, xv.x); const mir = CAD.M.det(m) < 0;
+      if (Math.abs(da) > 1e-12 && !mir) {
+        const ol = vportOutline(e).map((q) => CAD.M.apply(m, q)); const c0 = paperToModel(e, e.p);
+        e.p = CAD.M.apply(m, e.p); e.scale *= k; e.vc = c0; e.twist = G.normAng(twistOf(e) + da); if (Math.abs(e.twist) < 1e-12 || Math.abs(e.twist - G.TAU) < 1e-12) delete e.twist;
+        setClip(e, ol); return e;
+      }
+      const cl = vportClip(e);
+      e.p = CAD.M.apply(m, e.p); e.w *= k; e.h *= k; if (e.cut) e.cut = { w: e.cut.w * k, h: e.cut.h * k };
+      if (cl) e.clip = cl.map((q) => CAD.M.apply(m, q));
+      return e;
+    }
     const c = CAD.M.apply(m, { x: e.p.x + e.w / 2, y: e.p.y + e.h / 2 }); e.p = { x: c.x - e.w / 2, y: c.y - e.h / 2 }; return e;
   };
   E.explode = (e, doc) => {
@@ -280,9 +341,29 @@
     return [...g.lines.map((l) => Object.assign({ type: 'line', p1: l[0], p2: l[1], lw: l.thick ? 0.5 : 0.18 }, pr)),
       ...g.texts.map((t) => Object.assign({ type: 'text', p: t.p, rot: 0, text: t.s, h: t.h, ha: t.ha, va: t.va, lw: -1 }, pr))];
   };
-  E.area = (e) => (e.type === 'vport' ? e.w * e.h - (vportCut(e) ? e.cut.w * e.cut.h : 0) : e.type === 'tblock' ? e.w * e.h : base.area(e));
-  E.length = (e) => (e.type === 'vport' ? 2 * (e.w + e.h) : e.type === 'tblock' ? 0 : base.length(e));
+  const polyArea = (o) => { let a = 0; for (let i = 0; i < o.length; i++) { const p = o[i], q = o[(i + 1) % o.length]; a += p.x * q.y - q.x * p.y; } return Math.abs(a) / 2; };
+  const polyLen = (o) => { let s = 0; for (let i = 0; i < o.length; i++) s += G.dist(o[i], o[(i + 1) % o.length]); return s; };
+  E.area = (e) => (e.type === 'vport' ? polyArea(vportOutline(e)) : e.type === 'tblock' ? e.w * e.h : base.area(e));
+  E.length = (e) => (e.type === 'vport' ? polyLen(vportOutline(e)) : e.type === 'tblock' ? 0 : base.length(e));
   E.TYPE_NAMES.vport = 'Khung nhìn (viewport)'; E.TYPE_NAMES.tblock = 'Khung bản vẽ & khung tên';
 
-  CAD.Layout = { PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, fullVportRect, fitVport, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
+  /* ================== In hàng loạt (PUBLISH) ================== */
+  /** Một tài liệu HTML nhiều trang, mỗi trang đúng khổ giấy của layout (CSS @page có tên) — in ra một file PDF.
+   *  pages: [{svg, w, h}] (mm); trang không có khổ (Model) in vừa A3 ngang. */
+  function publishHTML(pages) {
+    const css = ['html,body{margin:0;padding:0;background:#fff}', '.pg{overflow:hidden;break-after:page;page-break-after:always}', '.pg:last-child{break-after:auto;page-break-after:auto}', '.pg svg{display:block;width:100%;height:100%}'];
+    const body = pages.map((pg, i) => {
+      const ok = pg.w > 0 && pg.h > 0; const w = ok ? pg.w : 420, h = ok ? pg.h : 297;
+      const sz = `${+w.toFixed(3)}mm ${+h.toFixed(3)}mm`, dim = `width:${+w.toFixed(3)}mm;height:${+h.toFixed(3)}mm`;
+      // một trang: @page thường (chắc chắn đúng khổ); nhiều trang (bản web): @page có tên cho từng trang
+      css.push(pages.length === 1 ? `@page{size:${sz};margin:0}\n.pg${i}{${dim}}` : `@page p${i}{size:${sz};margin:0}\n.pg${i}{page:p${i};${dim}}`);
+      const svg = ok ? pg.svg : String(pg.svg).replace(/width="[^"]+" height="[^"]+"/, 'width="100%" height="100%" preserveAspectRatio="xMidYMid meet"');
+      return `<div class="pg pg${i}">${svg}</div>`;
+    });
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>CADIQQ</title><style>${css.join('\n')}</style></head><body>${body.join('\n')}</body></html>`;
+  }
+  /** Tên file an toàn cho từng layout */
+  const fileSafe = (s) => String(s).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/\s+$/, '') || 'Layout';
+
+  CAD.Layout = { publishHTML, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
 })(globalThis.CAD = globalThis.CAD || {});

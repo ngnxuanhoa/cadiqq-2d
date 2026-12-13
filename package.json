@@ -1,7 +1,7 @@
 {
   "name": "cadiqq",
   "productName": "CADIQQ 2D",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Phần mềm CAD 2D cho cơ khí chính xác, xây dựng, điện — đọc/ghi DXF, dòng lệnh kiểu AutoCAD",
   "main": "electron/main.js",
   "license": "UNLICENSED",
@@ -13,6 +13,7 @@
     "icon": "node tools/make-icon.js",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
+    "release": "node tools/release.js",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux"
   },
@@ -50,6 +51,9 @@
         "role": "Editor"
       }
     ],
+    "portable": {
+      "artifactName": "CADIQQ-2D-Portable-${version}.${ext}"
+    },
     "win": {
       "target": [
         "nsis",
@@ -57,7 +61,16 @@
       ],
       "icon": "build/icon.png"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "ngnxuanhoa",
+        "repo": "cadiqq-2d",
+        "releaseType": "release"
+      }
+    ],
     "nsis": {
+      "artifactName": "CADIQQ-2D-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": true,
@@ -84,5 +97,8 @@
   },
   "allowScripts": {
     "electron@33.4.11": true
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

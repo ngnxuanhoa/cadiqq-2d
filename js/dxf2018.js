@@ -17,6 +17,35 @@
   const fmtDev = (v, d) => (CAD.Tol ? CAD.Tol.fmtDev(v, d) : (v >= 0 ? '+' : '') + v.toFixed(d));
 
   /** Chữ thay thế của kích thước theo cú pháp MTEXT (AutoCAD 2000+) */
+  /* ---------- Vòng biên mặt cắt: cạnh và đối tượng nguồn (liên kết gốc AutoCAD) ---------- */
+  /** Các cạnh của vòng: đoạn {k:'L', a, b} hoặc cung {k:'A', c, r, s, e, ccw} (góc độ; cung ngược chiều kim đồng hồ ghi góc âm như AutoCAD) */
+  function edgesOf(loop) {
+    const out = []; const n = loop.length; const nrm = (d) => ((d % 360) + 360) % 360;
+    for (let i = 0; i < n; i++) {
+      const p = loop[i], q = loop[(i + 1) % n]; if (G.eq(p, q, 1e-12)) continue;
+      if (!p.b || Math.abs(p.b) < 1e-12) { out.push({ k: 'L', a: { x: p.x, y: p.y }, b: { x: q.x, y: q.y } }); continue; }
+      const A = G.bulgeArc(p, q, p.b); const sw = G.deg(G.sweep(A.a1, A.a2));
+      if (p.b > 0) { const s = nrm(G.deg(A.a1)); out.push({ k: 'A', c: A.c, r: A.r, s, e: s + sw, ccw: true }); }
+      else { const s = nrm(-G.deg(A.a2)); out.push({ k: 'A', c: A.c, r: A.r, s, e: s + sw, ccw: false }); } // đi từ a2 về a1 theo chiều kim đồng hồ
+    }
+    return out;
+  }
+  /** Các đối tượng biên tạo nên một vòng: trung điểm mỗi cạnh nằm trên đối tượng nào */
+  function loopSources(loop, ents) {
+    if (!ents.length) return [];
+    let b = G.bboxEmpty(); for (const p of loop) b = G.bboxUnion(b, { minx: p.x, miny: p.y, maxx: p.x, maxy: p.y });
+    const tol = 1e-6 * (1 + Math.hypot(b.maxx - b.minx, b.maxy - b.miny)); const out = [];
+    for (const g of edgesOf(loop)) {
+      let m;
+      if (g.k === 'L') m = G.mid(g.a, g.b);
+      else { const am = G.rad(g.ccw ? (g.s + g.e) / 2 : -(g.s + g.e) / 2); m = { x: g.c.x + g.r * Math.cos(am), y: g.c.y + g.r * Math.sin(am) }; }
+      let best = null, bd = tol;
+      for (const o of ents) { const d = E.hitDist(o, m, null); if (d <= bd) { bd = d; best = o; } }
+      if (best && !out.includes(best)) out.push(best);
+    }
+    return out;
+  }
+
   function dimOverride(e, st) {
     if (e.txt) return clean(e.txt);
     const t = e.tol; if (!t || !t.mode || t.mode === 'none') return '';
@@ -72,18 +101,28 @@
 
     /* ---------- Đối tượng ---------- */
     /* Mặt cắt liên kết: cấp sẵn handle cho đối tượng biên để mặt cắt tham chiếu được (XDATA CADIQQ) */
-    const preH = new Map(), refH = new Map(), hatchIds = new Map();
+    /* Liên kết gốc của AutoCAD: mỗi vòng biên ghi 97 + 330 (handle đối tượng tạo nên vòng đó), HATCH 71 = 1,
+       đối tượng biên có nhóm {ACAD_REACTORS} trỏ về mặt cắt. */
+    const preH = new Map(), refH = new Map(), hatchIds = new Map(), hatchNat = new Map(), reactors = new Map();
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) {
       let byId = null;
       for (const e of list) {
         if (e.type !== 'hatch' || !e.assoc) continue;
         if (!byId) byId = new Map(list.map((x) => [x.id, x]));
-        for (const id of [...(e.assoc.src || []), ...(e.assoc.sel || [])]) { const o = byId.get(id); if (o && !refH.has(o)) { const hh = H(); preH.set(o, hh); refH.set(o, hh); } }
+        const srcEnts = [];
+        for (const id of [...(e.assoc.src || []), ...(e.assoc.sel || [])]) { const o = byId.get(id); if (!o) continue; srcEnts.push(o); if (!refH.has(o)) { const hh = H(); preH.set(o, hh); refH.set(o, hh); } }
         hatchIds.set(e, byId);
+        const loopSrc = e.loops.map((l) => loopSources(l, srcEnts));
+        if (loopSrc.some((x) => x.length)) {
+          const hh = H(); preH.set(e, hh); hatchNat.set(e, loopSrc);
+          for (const o of new Set(loopSrc.flat())) { let r = reactors.get(o); if (!r) reactors.set(o, (r = [])); r.push(hh); }
+        }
       }
     }
     const common = (type, e, owner, paper, lay) => {
-      w(0, type); let hh = preH.get(e); if (hh) preH.delete(e); else hh = H(); w(5, hh); w(330, owner); w(100, 'AcDbEntity'); if (paper) wi(67, 1);
+      w(0, type); let hh = preH.get(e); if (hh) preH.delete(e); else hh = H(); w(5, hh);
+      const rs = reactors.get(e); if (rs) { w(102, '{ACAD_REACTORS'); for (const r of rs) w(330, r); w(102, '}'); } // mặt cắt liên kết với đối tượng này
+      w(330, owner); w(100, 'AcDbEntity'); if (paper) wi(67, 1);
       const ln = lay || e.layer || '0'; noteLayer(ln); w(8, clean(ln));
       if (e.lt && e.lt !== 'BYLAYER') { noteLt(e.lt); w(6, LT_NAME(e.lt)); }
       if (e.color === 'BYBLOCK') wi(62, 0);
@@ -94,10 +133,14 @@
       return hh;
     };
     const vportRec = (e, owner, id, c, wd, ht, vc, vh, locked, clipH) => {
+      // góc xoay (VIEWTWIST, mã 51): tâm nhìn 12/22 tính trong hệ toạ độ hiển thị (DCS) = WCS quay theo góc xoay
+      const tw = e.twist || 0; const dc = tw ? { x: Math.cos(tw) * vc.x - Math.sin(tw) * vc.y, y: Math.sin(tw) * vc.x + Math.cos(tw) * vc.y } : vc;
       common('VIEWPORT', e, owner, true); w(100, 'AcDbViewport'); wp(10, c); w(40, wd); w(41, ht); wi(68, id); wi(69, id);
-      w(12, vc.x); w(22, vc.y); w(13, 0); w(23, 0); w(14, 10); w(24, 10); w(15, 10); w(25, 10);
-      w(16, 0); w(26, 0); w(36, 1); w(17, 0); w(27, 0); w(37, 0); w(42, 50); w(43, 0); w(44, 0); w(45, vh); w(50, 0); w(51, 0);
-      wi(72, 1000); wi(90, (locked ? 16384 : 0) | (clipH ? 65536 : 0)); if (clipH) w(340, clipH); w(1, ''); wi(281, 0); wi(71, 1); wi(74, 0);
+      w(12, dc.x); w(22, dc.y); w(13, 0); w(23, 0); w(14, 10); w(24, 10); w(15, 10); w(25, 10);
+      w(16, 0); w(26, 0); w(36, 1); w(17, 0); w(27, 0); w(37, 0); w(42, 50); w(43, 0); w(44, 0); w(45, vh); w(50, 0); w(51, G.deg(tw));
+      wi(72, 1000);
+      for (const n of e.frz || []) { const lh = layerH.get(String(n).toUpperCase()); if (lh) w(331, lh); } // layer đóng băng trong khung nhìn
+      wi(90, (locked ? 16384 : 0) | (clipH ? 65536 : 0)); if (clipH) w(340, clipH); w(1, ''); wi(281, 0); wi(71, 1); wi(74, 0);
       w(110, 0); w(120, 0); w(130, 0); w(111, 1); w(121, 0); w(131, 0); w(112, 0); w(122, 0); w(132, 0); wi(79, 0); w(146, 0); wi(170, 0);
     };
     const writeOverallVp = (lo, owner) => {
@@ -178,11 +221,22 @@
         case 'hatch': {
           const HT = CAD.Hatch; const P = HT.isSolid(e) ? null : HT.patOf(e); const solid = !P || !P.f;
           common('HATCH', e, owner, paper, lay); w(100, 'AcDbHatch'); wp(10, { x: 0, y: 0 }); w(210, 0); w(220, 0); w(230, 1);
-          w(2, solid ? 'SOLID' : String(e.pat).toUpperCase()); wi(70, solid ? 1 : 0); wi(71, 0); wi(91, e.loops.length);
+          const nat = hatchNat.get(e);
+          w(2, solid ? 'SOLID' : String(e.pat).toUpperCase()); wi(70, solid ? 1 : 0); wi(71, nat ? 1 : 0); wi(91, e.loops.length);
           e.loops.forEach((l, i) => {
-            wi(92, i === 0 ? 3 : 2); wi(72, l.some((p) => p.b) ? 1 : 0); wi(73, 1); wi(93, l.length);
-            for (const p of l) { w(10, p.x); w(20, p.y); if (l.some((q) => q.b)) w(42, p.b || 0); }
-            wi(97, 0);
+            const src = nat ? nat[i] : []; const srcH = src.map((o) => refH.get(o)).filter(Boolean);
+            const ext = i === 0 ? 1 : 0;
+            if (!srcH.length || (src.length === 1 && src[0].type === 'pline')) { // vòng dạng đa tuyến
+              wi(92, ext | 2 | (srcH.length ? 4 : 0)); wi(72, l.some((p) => p.b) ? 1 : 0); wi(73, 1); wi(93, l.length);
+              for (const p of l) { w(10, p.x); w(20, p.y); if (l.some((q) => q.b)) w(42, p.b || 0); }
+            } else { // vòng dạng cạnh (đoạn/cung) như AutoCAD ghi khi biên gồm nhiều đối tượng
+              const eg = edgesOf(l); wi(92, ext | 4); wi(93, eg.length);
+              for (const g of eg) {
+                if (g.k === 'L') { wi(72, 1); w(10, g.a.x); w(20, g.a.y); w(11, g.b.x); w(21, g.b.y); }
+                else { wi(72, 2); w(10, g.c.x); w(20, g.c.y); w(40, g.r); w(50, g.s); w(51, g.e); wi(73, g.ccw ? 1 : 0); }
+              }
+            }
+            wi(97, srcH.length); for (const x of srcH) w(330, x);
           });
           wi(75, 0); wi(76, 1);
           if (!solid) {
@@ -195,10 +249,11 @@
               w(53, G.deg(a)); w(43, o.x); w(44, o.y); w(45, off.x); w(46, off.y); wi(79, dashes.length); dashes.forEach((d) => w(49, d * s));
             }
           }
-          w(47, 1); wi(98, 1); const sp = e.loops[0][0]; w(10, sp.x); w(20, sp.y);
+          const seeds = e.assoc && e.assoc.seeds && e.assoc.seeds.length ? e.assoc.seeds : [e.loops[0][0]];
+          w(47, 1); wi(98, seeds.length); for (const sp of seeds) { w(10, sp.x); w(20, sp.y); }
           if (e.grad) {
-            const g = e.grad; const c1 = g.c1 || '#0000ff', c2 = g.c2 || '#ffff00';
-            wi(450, 1); wi(451, 0); w(460, e.ang || 0); w(461, g.shift || 0); wi(452, 0); w(462, 0); wi(453, 2);
+            const g = e.grad; const [c1, c2] = CAD.Hatch.gradColors(g); // một màu: 452 = 1, 462 = độ sáng (tint)
+            wi(450, 1); wi(451, 0); w(460, e.ang || 0); w(461, g.shift || 0); wi(452, g.one ? 1 : 0); w(462, g.one ? (g.tint == null ? 0.75 : +g.tint) : 0); wi(453, 2);
             w(463, 0); wi(63, nearestAci(c1)); wi(421, hexInt(c1)); w(463, 1); wi(63, nearestAci(c2)); wi(421, hexInt(c2));
             w(470, String(g.name || 'LINEAR').toUpperCase());
           }
@@ -239,10 +294,11 @@
           xd({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows });
           break;
         case 'vport': {
-          // khung nhìn hình chữ L (khuyết góc khung tên): AutoCAD cắt theo đường bao LWPOLYLINE (mã 340, cờ 65536)
-          let clipH = null; const cut = CAD.Layout.vportCut(e);
-          if (cut) { const ol = CAD.Layout.vportOutline(e); clipH = common('LWPOLYLINE', e, owner, paper, lay); w(100, 'AcDbPolyline'); wi(90, ol.length); wi(70, 1); w(43, 0); for (const q of ol) { w(10, q.x); w(20, q.y); } xd({ t: 'vpclip' }); }
-          vportRec(e, owner, ++vpCounter, e.p, e.w, e.h, e.vc, e.h / e.scale, !!e.locked, clipH); xd(Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, cut ? { cut } : {})); break;
+          // khung nhìn chữ L (khuyết góc khung tên) hoặc đa giác: AutoCAD cắt theo đường bao LWPOLYLINE (mã 340, cờ 65536)
+          let clipH = null; const cut = CAD.Layout.vportCut(e), clip = CAD.Layout.vportClip(e);
+          if (cut || clip) { const ol = CAD.Layout.vportOutline(e); clipH = common('LWPOLYLINE', e, owner, paper, lay); w(100, 'AcDbPolyline'); wi(90, ol.length); wi(70, 1); w(43, 0); for (const q of ol) { w(10, q.x); w(20, q.y); } xd({ t: 'vpclip' }); }
+          vportRec(e, owner, ++vpCounter, e.p, e.w, e.h, e.vc, e.h / e.scale, !!e.locked, clipH);
+          xd(Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, cut && !clip ? { cut } : {}, clip ? { clip } : {}, e.twist ? { twist: e.twist } : {}, e.frz && e.frz.length ? { frz: e.frz } : {})); break;
         }
         case 'tblock': {
           const bn = anonName('*U'); const br = addBR(bn); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), lay: '0' });
@@ -253,6 +309,7 @@
       }
     };
     let vpCounter = 1;
+    const layerH = new Map(doc.layers.map((l) => [String(l.name).toUpperCase(), H()])); // handle layer đặt trước (VIEWPORT 331 trỏ tới)
 
     /* ---------- ENTITIES ---------- */
     const entBuf = []; cur = entBuf;
@@ -308,7 +365,7 @@
     const allLayers = [...doc.layers, ...[...extraLayers].map((n) => ({ name: n, color: 7, lt: 'CONTINUOUS', lw: -3, on: true, plot: true }))];
     table('LAYER', h.tLayer, allLayers.length);
     for (const l of allLayers) {
-      rec('LAYER', H(), h.tLayer, 'AcDbLayerTableRecord', clean(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0));
+      rec('LAYER', layerH.get(String(l.name).toUpperCase()) || H(), h.tLayer, 'AcDbLayerTableRecord', clean(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0));
       const hex = typeof l.color === 'string' && l.color[0] === '#'; const aci = hex ? nearestAci(l.color) : (Math.abs(l.color) || 7);
       wi(62, l.on === false ? -aci : aci); if (hex) wi(420, hexInt(l.color));
       w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false ? 0 : 1); wi(370, l.lw == null || l.lw < 0 ? -3 : lwCode(l.lw)); w(390, h.ph);
@@ -372,7 +429,7 @@
     w(9, '$EXTMAX'); wp(10, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 });
     w(9, '$LIMMIN'); w(10, 0); w(20, 0); w(9, '$LIMMAX'); w(10, 420); w(20, 297);
     w(9, '$PLIMMIN'); w(10, 0); w(20, 0); w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
-    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1);
+    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1); w(9, '$ATTMODE'); wi(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1);
     w(9, '$TEXTSIZE'); w(40, doc.textH); w(9, '$TEXTSTYLE'); w(7, 'Standard');
     w(9, '$CLAYER'); w(8, clean(doc.curLayer)); w(9, '$CELTYPE'); w(6, 'ByLayer'); w(9, '$CECOLOR'); wi(62, 256); w(9, '$CELWEIGHT'); wi(370, -1);
     w(9, '$DIMSTYLE'); w(2, 'Standard');

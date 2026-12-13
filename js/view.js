@@ -173,25 +173,25 @@
         try { this.drawList(L ? L.ents : d.entities, vb); } finally { this._glUse = null; }
       } finally { if (AV) { this.scale = S0; this._vb = null; c.restore(); } }
       if (this.selection.size) { // đối tượng đang chọn: nét đứt xanh
-        if (AV) { const w = CAD.Layout.vportWindow(AV); c.save(); c.beginPath(); c.rect(w.minx, w.miny, w.maxx - w.minx, w.maxy - w.miny); c.clip(); }
+        if (AV) { c.save(); c.beginPath(); CAD.Layout.vportModelPath(c, AV); c.clip(); }
         const sel = []; for (const id of this.selection) { const e = d.get(id); if (e) sel.push(e); }
         this.drawList(sel, this.viewBox(), { color: '#5ab0ff', dash: [6, 4] });
         if (AV) c.restore();
       }
     }
     /** Có vẽ bằng GPU không: chế độ Bật, hoặc Tự động khi khung nhìn chứa nhiều đối tượng.
-     *  Không dùng ở giấy, khi sửa khối hay khi hiện bề dày nét (WebGL chỉ vẽ nét 1 điểm ảnh). */
+     *  Không dùng ở giấy hay khi sửa khối; hiện bề dày nét cần GPU vẽ được nét dày (instancing). */
     useGL(vb) {
       const d = this.doc;
-      if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.curLayout() || d.edit || this.showLwt || d.entities !== d.model) return false;
+      if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.curLayout() || d.edit || d.entities !== d.model) return false;
       if (this.glMode !== 'on' && (d.model.length < CAD.GL.MIN || CAD.Spatial.indexOf(d, d.model).count(vb) < CAD.GL.MIN)) return false;
-      const g = CAD.GL.layer(); if (!g || !g.ok) return false;
+      const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return false;
       try { return g.sync(d, d.model, this.scale); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
     }
     setGLMode(m) { this.glMode = m; try { localStorage.setItem('cadiqq.webgl', m); } catch (e) { /* bỏ qua */ } this.invalidate(); }
     renderOverlay(L, AV) {
       const c = this.ctx, d = this.doc;
-      if (AV) { const w = CAD.Layout.vportWindow(AV); c.save(); c.beginPath(); c.rect(w.minx, w.miny, w.maxx - w.minx, w.maxy - w.miny); c.clip(); }
+      if (AV) { c.save(); c.beginPath(); CAD.Layout.vportModelPath(c, AV); c.clip(); }
       // tô sáng & xem trước cũng dùng đường vẽ gộp (khối lớn có hàng chục nghìn nét con)
       const ovb = this.viewBox();
       const hls = []; for (const id of this.highlight) { const e = d.get(id); if (e && !this.selection.has(id)) hls.push(e); }
@@ -200,7 +200,7 @@
         if (hk !== this._hlKey) {
           const h = this.hctx; h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, this.hl.width, this.hl.height);
           h.setTransform(c.getTransform()); const m = this.ctx; this.ctx = h;
-          try { if (AV) { const w = CAD.Layout.vportWindow(AV); h.save(); h.beginPath(); h.rect(w.minx, w.miny, w.maxx - w.minx, w.maxy - w.miny); h.clip(); }
+          try { if (AV) { h.save(); h.beginPath(); CAD.Layout.vportModelPath(h, AV); h.clip(); }
             for (const e of hls) this.drawList([e], ovb, { color: d.colorOf(e), dash: [5, 3], extra: 2 });
             if (AV) h.restore();
           } finally { this.ctx = m; }
@@ -213,8 +213,9 @@
       // Lớp phủ màn hình
       c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       if (AV) { // viền khung nhìn đang sửa
-        const w = CAD.Layout.vportWindow(AV); const a = this.toScreen({ x: w.minx, y: w.maxy }), b = this.toScreen({ x: w.maxx, y: w.miny });
-        c.strokeStyle = '#2f7cf6'; c.lineWidth = 3; c.setLineDash([]); c.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+        const w = CAD.Layout.vportWindow(AV); const a = this.toScreen({ x: w.minx, y: w.maxy });
+        const ol = CAD.Layout.vportOutline(AV).map((q) => this.toScreen(CAD.Layout.paperToModel(AV, q)));
+        c.strokeStyle = '#2f7cf6'; c.lineWidth = 3; c.setLineDash([]); c.beginPath(); ol.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); c.stroke();
         c.font = '11px ' + FONT; const lbl = CAD.t(`Đang sửa trong khung nhìn ${CAD.Layout.scaleLabel(AV.scale)}${AV.locked ? ' (khoá)' : ''} — nhấp đúp ra ngoài hoặc gõ PS để về giấy`);
         const tw = c.measureText(lbl).width; c.fillStyle = 'rgba(47,124,246,0.92)'; c.fillRect(a.x, a.y - 18, tw + 10, 16); c.fillStyle = '#fff'; c.fillText(lbl, a.x + 5, a.y - 6);
       }
@@ -241,12 +242,15 @@
       const c = this.ctx, d = this.doc; const LY = CAD.Layout;
       const r = E.bbox(v, d); if (r.maxx < vb.minx || r.minx > vb.maxx || r.maxy < vb.miny || r.miny > vb.maxy) return;
       const w0 = LY.vportWindow(v);
-      const a = LY.paperToModel(v, { x: Math.max(vb.minx, r.minx), y: Math.max(vb.miny, r.miny) }), b = LY.paperToModel(v, { x: Math.min(vb.maxx, r.maxx), y: Math.min(vb.maxy, r.maxy) });
-      const win = { minx: Math.max(w0.minx, a.x), miny: Math.max(w0.miny, a.y), maxx: Math.min(w0.maxx, b.x), maxy: Math.min(w0.maxy, b.y) };
+      // phần khung nhìn đang thấy trên màn hình → cửa sổ mô hình (khung bao 4 góc, khung nhìn có thể xoay)
+      const pr = { minx: Math.max(vb.minx, r.minx), miny: Math.max(vb.miny, r.miny), maxx: Math.min(vb.maxx, r.maxx), maxy: Math.min(vb.maxy, r.maxy) };
+      let mb = G.bboxEmpty(); for (const q of [{ x: pr.minx, y: pr.miny }, { x: pr.maxx, y: pr.miny }, { x: pr.maxx, y: pr.maxy }, { x: pr.minx, y: pr.maxy }]) { const m = LY.paperToModel(v, q); mb = G.bboxUnion(mb, { minx: m.x, miny: m.y, maxx: m.x, maxy: m.y }); }
+      const win = { minx: Math.max(w0.minx, mb.minx), miny: Math.max(w0.miny, mb.miny), maxx: Math.min(w0.maxx, mb.maxx), maxy: Math.min(w0.maxy, mb.maxy) };
       c.save(); c.beginPath(); LY.vportPath(c, v); c.clip();
-      c.transform(v.scale, 0, 0, v.scale, v.p.x - v.vc.x * v.scale, v.p.y - v.vc.y * v.scale);
+      const M = LY.vportMatrix(v); c.transform(M[0], M[1], M[2], M[3], M[4], M[5]);
       const s0 = this.scale, vb0 = this._vb; this.scale = s0 * v.scale; this._vb = win; this._ltk = 1 / v.scale;
-      try { this.drawList(d.model, win); } finally { this.scale = s0; this._vb = vb0; this._ltk = 1; c.restore(); }
+      const fz0 = d._vpFrz; d._vpFrz = v.frz && v.frz.length ? v.frz : null; // layer đóng băng riêng trong khung nhìn này
+      try { this.drawList(d.model, win); } finally { d._vpFrz = fz0; this.scale = s0; this._vb = vb0; this._ltk = 1; c.restore(); }
     }
     /** Vẽ danh sách đối tượng trong khung vb (ov: ép màu/nét, dùng cho đối tượng đang chọn).
      *  Nét đơn giản (đoạn, tròn, cung, đa tuyến, đường kích thước) cùng kiểu được gộp thành một Path2D
@@ -529,12 +533,26 @@
       const c = this.ctx;
       for (const id of this.selection) {
         const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) continue;
+        const info = e.type === 'insert' && E.gripInfo ? E.gripInfo(e, this.doc) : null;
         E.grips(e, this.doc).forEach((g, i) => {
           const s = this.toScreen(g); const hot = this.hoverGrip && this.hoverGrip.id === id && this.hoverGrip.i === i;
+          const k = info && info[i] ? info[i] : null;
+          if (k && k.k !== 'ins' && k.k !== 'att') { this.drawDynGrip(c, s, k, hot); return; }
           c.fillStyle = hot ? '#ff4d4d' : '#2f7cf6'; c.strokeStyle = '#e6edf3'; c.lineWidth = 1;
           c.fillRect(s.x - 4, s.y - 4, 8, 8); c.strokeRect(s.x - 4.5, s.y - 4.5, 9, 9);
         });
       }
+    }
+    /** Grip động: kéo giãn ▶ (theo hướng tham số), xoay ●, lật ⇄, trạng thái hiển thị ▼ — màu lam ngọc như AutoCAD */
+    drawDynGrip(c, s, g, hot) {
+      c.save(); c.fillStyle = hot ? '#ff4d4d' : '#19c3c3'; c.strokeStyle = '#0b2b2b'; c.lineWidth = 1; c.beginPath();
+      const dir = (v) => { const L = Math.hypot(v.x, v.y) || 1; return { x: v.x / L, y: -v.y / L }; }; // y màn hình hướng xuống
+      if (g.k === 'str') { const u = dir(g.dir || { x: 1, y: 0 }); const n = { x: -u.y, y: u.x }; c.moveTo(s.x + u.x * 7, s.y + u.y * 7); c.lineTo(s.x - u.x * 5 + n.x * 5, s.y - u.y * 5 + n.y * 5); c.lineTo(s.x - u.x * 5 - n.x * 5, s.y - u.y * 5 - n.y * 5); c.closePath(); }
+      else if (g.k === 'rot') c.arc(s.x, s.y, 5, 0, Math.PI * 2);
+      else if (g.k === 'vis') { c.moveTo(s.x - 6, s.y - 3); c.lineTo(s.x + 6, s.y - 3); c.lineTo(s.x, s.y + 5); c.closePath(); }
+      else if (g.k === 'flip') { const u = dir(g.dir || { x: 1, y: 0 }); const n = { x: -u.y, y: u.x }; const P = (a, b) => [s.x + u.x * a + n.x * b, s.y + u.y * a + n.y * b];
+        [[8, 0], [3, 5], [3, 2], [-3, 2], [-3, 5], [-8, 0], [-3, -5], [-3, -2], [3, -2], [3, -5]].forEach(([a, b], i) => { const q = P(a, b); if (i) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); }); c.closePath(); }
+      c.fill(); c.stroke(); c.restore();
     }
     drawSnapMark(m) {
       const c = this.ctx; const s = this.toScreen(m.pt); const r = 7;
@@ -574,12 +592,16 @@
     }
 
     /* ---------- Xuất ảnh ---------- */
-    toSVG(onlyBox) {
+    toSVG(onlyBox, layoutName) {
+      if (layoutName !== undefined) { // xuất một layout bất kỳ (in hàng loạt) — không đổi tab đang mở
+        const d = this.doc; const s0 = d.space, v0 = d.vpId; d.space = layoutName || 'MODEL'; d.vpId = null;
+        try { return this.toSVG(onlyBox); } finally { d.space = s0; d.vpId = v0; }
+      }
       const d = this.doc; const LO = d.curLayout();
       const b = LO ? { minx: 0, miny: 0, maxx: LO.w, maxy: LO.h } : onlyBox || d.extents(); if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
       const pad = LO ? 0 : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
       let gradN = 0;
-      let T = null, K = 1; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn
+      let T = null, K = 1, TW = 0; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn (TW: góc xoay khung nhìn)
       const W = b.maxx - b.minx + 2 * pad, H = b.maxy - b.miny + 2 * pad;
       const tx = (p0) => { const p = T ? T(p0) : p0; return `${G.fmt(p.x - b.minx + pad, 4)},${G.fmt(b.maxy + pad - p.y, 4)}`; };
       const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(W, 3)}mm" height="${G.fmt(H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
@@ -589,7 +611,7 @@
         const s = L.lines.map((l) => {
           const q = G.add(p, G.rot({ x: l.x, y: l.y }, { x: 0, y: 0 }, t.rot || 0));
           const esc = l.s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-          return `<text x="0" y="0" transform="translate(${tx(q)}) rotate(${G.fmt(-G.deg(t.rot || 0), 3)})" font-family="Arial" font-size="${G.fmt(t.h * FONT_K * K, 4)}" fill="${col}">${esc}</text>`;
+          return `<text x="0" y="0" transform="translate(${tx(q)}) rotate(${G.fmt(-G.deg((t.rot || 0) + TW), 3)})" font-family="Arial" font-size="${G.fmt(t.h * FONT_K * K, 4)}" fill="${col}">${esc}</text>`;
         });
         return s.join('');
       };
@@ -643,10 +665,13 @@
           const r = E.bbox(v, d); const win = CAD.Layout.vportWindow(v); const id = 'vp' + (n++);
           const ol = CAD.Layout.vportOutline(v).map((q) => tx(q)).join(" ");
           out.push(`<clipPath id="${id}"><polygon points="${ol}"/></clipPath><g clip-path="url(#${id})">`);
-          T = (p) => CAD.Layout.modelToPaper(v, p); K = v.scale;
-          const ins = d.model.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < win.minx || bb.minx > win.maxx || bb.maxy < win.miny || bb.miny > win.maxy); });
-          ins.filter((e) => e.type === 'hatch').forEach(emit); ins.filter((e) => e.type !== 'hatch').forEach(emit);
-          T = null; K = 1; out.push('</g>');
+          T = (p) => CAD.Layout.modelToPaper(v, p); K = v.scale; TW = CAD.Layout.twistOf(v);
+          const fz0 = d._vpFrz; d._vpFrz = v.frz && v.frz.length ? v.frz : null;
+          try {
+            const ins = d.model.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < win.minx || bb.minx > win.maxx || bb.maxy < win.miny || bb.miny > win.maxy); });
+            ins.filter((e) => e.type === 'hatch').forEach(emit); ins.filter((e) => e.type !== 'hatch').forEach(emit);
+          } finally { d._vpFrz = fz0; }
+          T = null; K = 1; TW = 0; out.push('</g>');
         }
       }
       d.entities.filter((e) => e.type === 'hatch').forEach(emit);

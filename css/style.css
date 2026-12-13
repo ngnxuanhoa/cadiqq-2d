@@ -118,6 +118,10 @@ table.lt input[type=text] { width: 130px; }
 .tolTbl { border-collapse: collapse; width: 100%; font-size: 12px; }
 .tolTbl th, .tolTbl td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; }
 .tolTbl th { color: var(--muted); font-weight: normal; background: var(--panel2); }
+.stackTbl input.bad { border-color: #e5534b; }
+.barBox { background: var(--panel2); height: 8px; border-radius: 4px; overflow: hidden; }
+.barBox .bar { background: #4da3ff; height: 100%; width: 0; }
+.stackRes .okc { color: #5fd47a; } .stackRes .errc { color: #ff6b6b; }
 .tolPrev { background: #1c2129; border-radius: 4px; padding: 8px; min-height: 60px; }
 .fitDia { background: #1c2129; border-radius: 4px; padding: 6px; margin-top: 8px; }
 .fitType { margin: 8px 0 0; } .fitType.clearance b { color: #6fd36f; } .fitType.transition b { color: #ffd34d; } .fitType.interference b { color: #ff7b5a; }
@@ -154,3 +158,46 @@ table.lt input[type=text] { width: 130px; }
 .donCopy { padding: 1px 8px; font-size: 11px; }
 .donDlg a.btn { text-decoration: none; color: var(--text); display: inline-block; }
 .donHint { font-size: 12px; text-align: center; }
+
+/* Menu chọn nhanh (grip trạng thái hiển thị của khối động) */
+.pickMenu { position: fixed; z-index: 9999; background: #1d2530; border: 1px solid #3a4656; border-radius: 4px; padding: 3px 0; box-shadow: 0 6px 18px rgba(0,0,0,.45); font-size: 12px; min-width: 140px; }
+.pickMenu .pmItem { padding: 4px 12px; cursor: pointer; color: #dfe7f0; white-space: nowrap; }
+.pickMenu .pmItem:hover { background: #2f7cf6; color: #fff; }
+.pickMenu .pmItem.on { color: #19c3c3; }
+.pickMenu .pmItem.on:hover { color: #fff; }
+
+/* Layer đóng băng theo khung nhìn (bảng thuộc tính) */
+.vpFrz { flex: 1; max-height: 120px; overflow-y: auto; border: 1px solid #3a4656; border-radius: 3px; padding: 2px 4px; }
+.vpFrzRow { display: block !important; width: auto !important; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.vpFrzRow input { width: auto !important; flex: none !important; margin: 0 4px 0 0; vertical-align: middle; }
+/* Đọc file ở luồng nền */
+.loadOverlay { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(20, 24, 30, 0.45); transition: opacity .15s; }
+.loadBox { min-width: 340px; max-width: 520px; background: #232a33; border: 1px solid #3a4656; border-radius: 6px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.45); color: #d6dde6; font-size: 12px; }
+.loadTitle { margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loadBar { height: 6px; background: #151a20; border-radius: 3px; overflow: hidden; }
+.loadBar i { display: block; height: 100%; width: 0; background: #2f7cf6; transition: width .12s; }
+.loadRow { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.loadMsg { flex: 1; color: #9aa5b1; }
+.loadPct { font-variant-numeric: tabular-nums; color: #9aa5b1; }
+/* Thanh tiêu đề + menu tự vẽ (bản cài Windows / Linux) */
+#titlebar { flex: 0 0 32px; height: 32px; display: flex; align-items: stretch; background: #20252d; border-bottom: 1px solid #151a20; app-region: drag; -webkit-app-region: drag; font-size: 12.5px; color: #c9d1da; }
+#titlebar.hidden { display: none; }
+#titlebar button { app-region: no-drag; -webkit-app-region: no-drag; background: none; border: 0; color: inherit; font: inherit; cursor: default; }
+.tbLogo { width: 18px; height: 18px; margin: 7px 6px 0 10px; }
+.tbMenus { display: flex; app-region: no-drag; -webkit-app-region: no-drag; }
+.tbMenu { padding: 0 9px; }
+.tbMenu:hover, .tbMenu.on { background: #333b47; }
+.tbTitle { flex: 1; min-width: 40px; text-align: center; line-height: 32px; color: #9aa5b1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 12px; }
+.tbRight { display: flex; align-items: center; gap: 4px; padding-right: 8px; }
+.tbBtn { display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px !important; border-radius: 4px; }
+.tbBtn:hover { background: #333b47 !important; }
+.tbIco { font-size: 13px; line-height: 1; }
+.tbDonate .tbIco { color: #ff6b81; }
+.tbUpd.new { background: #2f7cf6 !important; color: #fff; }
+.tbUpd.new:hover { background: #4a8ff8 !important; }
+.tbUpd.busy .tbIco { animation: tbSpin 1.2s linear infinite; display: inline-block; }
+.tbUpd.new.busy .tbIco { animation: tbPulse 1s ease-in-out infinite alternate; }
+@keyframes tbSpin { to { transform: rotate(360deg); } }
+@keyframes tbPulse { from { opacity: .45; } to { opacity: 1; } }
+.tbCtl { flex: 0 0 auto; }
+body.ownTitle .tbCtl { width: calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) - env(titlebar-area-x, 0px)); }

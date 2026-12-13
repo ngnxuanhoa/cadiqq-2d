@@ -29,6 +29,10 @@
   const attValue = (e, a) => { if (a.constant) return a.def || ''; const v = e.atts && e.atts[tagKey(a.tag)]; return v == null ? (a.def || '') : v; };
   /** Giá trị mặc định cho mọi thuộc tính của khối */
   const defaultAtts = (blk) => { const o = {}; for (const a of attDefs(blk)) if (!a.constant) o[tagKey(a.tag)] = a.def || ''; return o; };
+  /** Định nghĩa thuộc tính đặt tại vị trí riêng của tham chiếu (e.attPos[TAG], toạ độ khối — kéo grip thuộc tính hoặc ATTRIB đã dời trong AutoCAD) */
+  const attPlaced = (e, a) => { const q = e.attPos && e.attPos[tagKey(a.tag)]; return q ? Object.assign({}, a, { p: { x: q.x, y: q.y } }) : a; };
+  /** Chế độ hiện thuộc tính (ATTDISP): N = theo định nghĩa, ON = hiện cả thuộc tính ẩn, OFF = ẩn hết */
+  const attMode = (d) => (d && d.attMode) || 'N';
 
   /* ---------- Khối động (cơ bản): trạng thái hiển thị, lật, kéo giãn tuyến tính ---------- */
   /** Kéo giãn các điểm nằm trong khung R của một đối tượng (đối tượng nằm trọn trong khung thì dời cả) */
@@ -62,9 +66,27 @@
     if (st && st.hide && st.hide.length) { const hs = new Set(st.hide); list = list.filter((x) => !(x.bk && hs.has(x.bk))); }
     const dl = D.stretch && e.dyn ? stretchDelta(D.stretch, e.dyn.dist) : null;
     if (dl) list = list.map((x) => stretchEnt(E.clone(x), D.stretch.frame, dl, doc));
+    // Mảng theo tham số kéo giãn: lặp các đối tượng chọn, mỗi bản cách nhau "gap" theo hướng kéo giãn
+    const A = D.array; if (A && D.stretch && A.gap > 1e-12 && A.keys && A.keys.length) {
+      const n = arrayCount(D, e); if (n > 1) {
+        const ks = new Set(A.keys); const u = G.norm(G.sub(D.stretch.p2, D.stretch.p1)); const src = list.filter((x) => x.bk && ks.has(x.bk)); const add = [];
+        for (let k = 1; k < n; k++) { const m = M.translate(u.x * A.gap * k, u.y * A.gap * k); for (const x of src) { const c = E.transform(E.clone(x), m); c.bk = x.bk + '#' + k; add.push(c); } }
+        list = list.concat(add);
+      }
+    }
+    // Xoay: các đối tượng chọn quay quanh tâm tham số theo góc của tham chiếu
+    const R = D.rot; const da = R && e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang - (R.a0 || 0) : 0;
+    if (R && Math.abs(da) > 1e-12 && R.keys && R.keys.length) {
+      const ks = new Set(R.keys); const m = M.rotate(R.c, da);
+      list = list.map((x) => (x.bk && ks.has(x.bk.replace(/#\d+$/, '')) ? E.transform(E.clone(x), m) : x));
+    }
     return list;
   }
-  const isDyn = (blk) => !!(blk && blk.dyn && (blk.dyn.flip || blk.dyn.stretch || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
+  /** Chiều dài hiện tại của tham số kéo giãn */
+  const stretchLen = (D, e) => (e && e.dyn && typeof e.dyn.dist === 'number' && e.dyn.dist > 0 ? e.dyn.dist : G.dist(D.stretch.p1, D.stretch.p2));
+  /** Số phần tử của mảng động (như AutoCAD: phần nguyên của chiều dài / khoảng cách, tối thiểu 1) */
+  const arrayCount = (D, e) => Math.max(1, Math.min(10000, Math.floor(stretchLen(D, e) / D.array.gap + 1e-9)));
+  const isDyn = (blk) => !!(blk && blk.dyn && (blk.dyn.flip || blk.dyn.stretch || blk.dyn.rot || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
   /** Gán khoá ổn định (bk) cho đối tượng trong khối (dùng cho danh sách ẩn của trạng thái hiển thị) */
   function ensureKeys(list, taken) {
     const used = taken || new Set(); for (const x of list) if (x.bk) used.add(x.bk);
@@ -77,12 +99,12 @@
   const cache = new WeakMap();
   function expand(e, doc, flatten = true, depth = 0) {
     const d = docOf(doc); const blk = blockOf(e, d); if (!blk || depth > 16) return [];
-    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}`;
+    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}`;
     const c = cache.get(e); if (c && c.sig === sig) return c.ents;
     const m = insMatrix(e, blk); const out = [];
     for (const s0 of dynEnts(blk, e, d)) {
       let src = s0;
-      if (src.type === 'attdef') { if (src.hidden) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(src, v); }
+      if (src.type === 'attdef') { const am = attMode(d); if (am === 'OFF' || (src.hidden && am !== 'ON')) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(attPlaced(e, src), v); }
       const x = E.transform(E.clone(src), m);
       if (!x.layer || x.layer === '0') x.layer = e.layer;
       if (x.color === 'BYBLOCK') x.color = e.color;
@@ -131,8 +153,35 @@
     for (const x of expand(e, doc)) { const t = E.snapPts(x, doc); for (const k in s) if (k !== 'ins') for (const q of t[k]) s[k].push(q); }
     return s;
   };
-  E.grips = (e, doc) => e.type === 'insert' || e.type === 'attdef' ? [e.p] : base.grips(e, doc);
-  E.moveGrip = (e, i, p) => { if (e.type !== 'insert' && e.type !== 'attdef') return base.moveGrip(e, i, p); e.p = G.copy(p); return e; };
+  /** Grip của tham chiếu khối: điểm chèn, từng thuộc tính, và grip động (kéo giãn ▶, lật ⇄, hiển thị ▼, xoay ●) */
+  function gripInfo(e, doc) {
+    const out = [{ k: 'ins', p: e.p }]; const d = docOf(doc); const blk = blockOf(e, d); if (!blk) return out;
+    const m = insMatrix(e, blk);
+    for (const { a, t } of attribs(e, d)) if (!a.hidden && attValue(e, a) !== '') out.push({ k: 'att', tag: tagKey(a.tag), p: t.p });
+    const D = blk.dyn; if (!D) return out;
+    if (D.stretch) { const u = G.norm(G.sub(D.stretch.p2, D.stretch.p1)); out.push({ k: 'str', p: M.apply(m, G.add(D.stretch.p1, G.mul(u, stretchLen(D, e)))), dir: M.vec(m, u) }); }
+    if (D.rot) { const a = e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang : (D.rot.a0 || 0); out.push({ k: 'rot', p: M.apply(m, G.polar(D.rot.c, a, D.rot.r || 1)) }); }
+    if (D.flip) { const F = D.flip; const md = G.mid(F.p1, F.p2); out.push({ k: 'flip', p: M.apply(m, md), dir: M.vec(m, G.perp(G.norm(G.sub(F.p2, F.p1)))) }); }
+    if (D.vis && D.vis.states && D.vis.states.length > 1) { const b = E.bbox(e, d); if (G.bboxValid(b)) out.push({ k: 'vis', p: { x: b.maxx, y: b.maxy } }); }
+    return out;
+  }
+  E.gripInfo = (e, doc) => (e.type === 'insert' ? gripInfo(e, doc) : base.gripInfo ? base.gripInfo(e, doc) : null);
+  E.grips = (e, doc) => e.type === 'insert' ? gripInfo(e, doc).map((g) => g.p) : e.type === 'attdef' ? [e.p] : base.grips(e, doc);
+  /** Grip bấm là xong (lật, trạng thái hiển thị) — không cần chỉ điểm */
+  E.gripClick = (e, i, doc) => { if (e.type !== 'insert') return base.gripClick ? base.gripClick(e, i, doc) : null; const g = gripInfo(e, doc)[i]; return g && (g.k === 'flip' || g.k === 'vis') ? g.k : null; };
+  E.moveGrip = (e, i, p, doc) => {
+    if (e.type === 'attdef') { e.p = G.copy(p); return e; }
+    if (e.type !== 'insert') return base.moveGrip(e, i, p, doc);
+    const d = docOf(doc); const g = gripInfo(e, d)[i]; const blk = blockOf(e, d);
+    if (!g || g.k === 'ins' || !blk) { e.p = G.copy(p); return e; }
+    const inv = minv(insMatrix(e, blk)); if (!inv) return e; const q = M.apply(inv, p); const D = blk.dyn || {};
+    if (g.k === 'att') { e.attPos = Object.assign({}, e.attPos || {}, { [g.tag]: { x: q.x, y: q.y } }); }
+    else if (g.k === 'str') { const u = G.norm(G.sub(D.stretch.p2, D.stretch.p1)); const L = G.dot(G.sub(q, D.stretch.p1), u); if (L > 1e-9) e.dyn = Object.assign({}, e.dyn || {}, { dist: L }); }
+    else if (g.k === 'rot') { if (!G.eq(q, D.rot.c, 1e-12)) e.dyn = Object.assign({}, e.dyn || {}, { ang: G.normAng(G.ang(D.rot.c, q)) }); }
+    else if (g.k === 'flip') e.dyn = Object.assign({}, e.dyn || {}, { flip: !(e.dyn && e.dyn.flip) });
+    else if (g.k === 'vis') { const S = D.vis.states; const cur = visState(blk, e); e.dyn = Object.assign({}, e.dyn || {}, { vis: S[(S.indexOf(cur) + 1) % S.length].name }); }
+    return e;
+  };
   E.transform = (e, m) => {
     if (e.type === 'attdef') { const t = base.transform(AT(e), m); e.p = t.p; e.h = t.h; e.rot = t.rot; return e; }
     if (e.type !== 'insert') return base.transform(e, m);
@@ -301,7 +350,7 @@
     const blk = blockOf(e, doc); if (!blk) return [];
     const m = insMatrix(e, blk); const out = [];
     for (const a of dynEnts(blk, e, doc)) if (a.type === 'attdef' && !a.constant) {
-      const t = E.transform(E.clone(attAsText(a, attValue(e, a))), m);
+      const t = E.transform(E.clone(attAsText(attPlaced(e, a), attValue(e, a))), m);
       if (!t.layer || t.layer === '0') t.layer = e.layer;
       if (t.color === 'BYBLOCK') t.color = e.color;
       out.push({ a, t });
@@ -309,7 +358,32 @@
     return out;
   }
 
+  /* ---------- Trích xuất thuộc tính (ATTEXT / DATAEXTRACTION) ---------- */
+  /** Bảng dữ liệu từ các tham chiếu khối: cột Khối, [Số lượng], thuộc tính…, [Layer, X, Y, Góc]. combine: gộp dòng giống nhau */
+  function extract(doc, ents, o = {}) {
+    const d = docOf(doc); const ins = ents.filter((e) => e && e.type === 'insert' && blockOf(e, d) && !String(e.name).startsWith('*'));
+    const tags = []; const seen = new Set();
+    for (const e of ins) for (const a of attDefs(blockOf(e, d))) { const k = tagKey(a.tag); if (!seen.has(k)) { seen.add(k); tags.push(k); } }
+    const geo = !o.combine && o.geometry !== false; const prec = o.prec == null ? 3 : o.prec;
+    const cols = ['Khối', ...(o.combine ? ['Số lượng'] : []), ...tags, ...(geo ? ['Layer', 'X', 'Y', 'Góc'] : [])];
+    let rows = ins.map((e) => {
+      const blk = blockOf(e, d); const vals = {}; for (const a of attDefs(blk)) vals[tagKey(a.tag)] = attValue(e, a);
+      const r = [blk.name, ...tags.map((t) => (vals[t] == null ? '' : String(vals[t])))];
+      if (geo) r.push(e.layer || '0', G.fmt(e.p.x, prec), G.fmt(e.p.y, prec), G.fmt(G.deg(e.rot || 0), 2));
+      return r;
+    });
+    const nat = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+    rows.sort((a, b) => { for (let i = 0; i < a.length; i++) { const c = nat(a[i], b[i]); if (c) return c; } return 0; }); // theo khối rồi giá trị (Q2 trước Q10)
+    if (o.combine) {
+      const m = new Map(); for (const r of rows) { const k = JSON.stringify(r); const c = m.get(k); if (c) c.n++; else m.set(k, { r, n: 1 }); }
+      rows = [...m.values()].map(({ r, n }) => [r[0], String(n), ...r.slice(1)]);
+    }
+    return { cols, rows, n: ins.length };
+  }
+  /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
+  const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
+
   CAD.Blocks = { expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
-    beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc };
+    beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV };
 })(globalThis.CAD = globalThis.CAD || {});

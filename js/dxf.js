@@ -27,11 +27,13 @@
     .replace(/\\[LlOoKk]/g, '').replace(/\\\\/g, '\\').replace(/[{}]/g, '');
 
   /* ================== ĐỌC ================== */
-  function parse(input) {
+  function parse(input, prog) {
     const text = typeof input === 'string' ? input : decodeBytes(input);
+    if (prog) prog(0.05, 'read');
     const raw = text.split(/\r\n|\r|\n/);
     const pairs = [];
     for (let i = 0; i + 1 < raw.length; i += 2) {
+      if (prog && (i & 0xfffff) === 0) prog(0.05 + 0.3 * i / raw.length, 'read');
       const code = parseInt(raw[i].trim(), 10);
       if (isNaN(code)) { i -= 1; continue; }
       pairs.push([code, raw[i + 1]]);
@@ -110,7 +112,8 @@
         if (r.type === 'LAYER') {
           const l = { name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true };
           for (const [c, v] of r.g) {
-            if (c === 2) l.name = v.trim();
+            if (c === 5) l._h = v.trim().toUpperCase();
+            else if (c === 2) l.name = v.trim();
             else if (c === 62) { const n = parseInt(v, 10); l.color = Math.abs(n) || 7; l.on = n >= 0; }
             else if (c === 6) l.lt = v.trim().toUpperCase();
             else if (c === 70) { const f = parseInt(v, 10); l.frozen = !!(f & 1); l.locked = !!(f & 4); }
@@ -272,8 +275,13 @@
         const xd = xdata(rec, 'CADIQQ'); let j = null; if (xd) { try { j = JSON.parse(xd); } catch (err) { j = null; } }
         if (id === 1 || (j && j.t === 'layout')) { ctx.paperVp = { w: wd, h: ht, j }; return []; }
         if (!(wd > 0 && ht > 0)) return [];
-        if (j && j.t === 'vport') { return [Object.assign(o, { type: 'vport', p: c, w: wd, h: ht, vc: j.vc, scale: j.scale, locked: false }, j.cut && j.cut.w > 0 ? { cut: { w: +j.cut.w, h: +j.cut.h } } : {})]; }
+        if (j && j.t === 'vport') { return [Object.assign(o, { type: 'vport', p: c, w: wd, h: ht, vc: j.vc, scale: j.scale, locked: false }, j.cut && j.cut.w > 0 ? { cut: { w: +j.cut.w, h: +j.cut.h } } : {},
+          Array.isArray(j.clip) && j.clip.length >= 3 ? { clip: j.clip.map((q) => ({ x: +q.x, y: +q.y })) } : {}, j.twist ? { twist: +j.twist } : {}, Array.isArray(j.frz) && j.frz.length ? { frz: j.frz.map(String) } : {})]; }
         let vh = gn(rec, 45, 0), vc = pt(rec, 12);
+        const tw = G.normAng(gn(rec, 51, 0) * D2R); // VIEWTWIST: 12/22 là tâm trong DCS → đổi về WCS
+        if (Math.abs(tw) > 1e-12 && Math.abs(tw - G.TAU) > 1e-12) { const c0 = Math.cos(tw), s0 = Math.sin(tw); vc = { x: c0 * vc.x + s0 * vc.y, y: -s0 * vc.x + c0 * vc.y }; o.twist = tw; }
+        const frzH = [...gAll(rec, 331), ...gAll(rec, 341)].map((x) => String(x).trim().toUpperCase()); if (frzH.length) o._frzH = frzH;
+        if ((parseInt(gv(rec, 90, '0'), 10) & 65536) && gv(rec, 340)) o._clipH = String(gv(rec, 340)).trim().toUpperCase();
         if (!(vh > 0)) { // R12: XDATA ACAD MVIEW → 1040: xoắn, chiều cao, tâm X, tâm Y
           let on = false; const f40 = [];
           for (const [cd, v] of rec.g) { if (cd === 1001) on = v.trim() === 'ACAD'; else if (on && cd === 1040) f40.push(+v); }
@@ -375,7 +383,8 @@
     const name = dynX ? String(dynX.name) : (gv(rec, 2, '') || '').trim(); if (!ctx.blocks[name.toUpperCase()]) return [];
     // ATTRIB → giá trị thuộc tính theo TAG
     let atts = null;
-    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) atts[t] = unescapeText(gv(a, 1, '') || ''); } }
+    let attW = null; // vị trí ATTRIB (thế giới) — so với ATTDEF sau khi đọc xong để giữ thuộc tính đã dời riêng
+    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = unescapeText(gv(a, 1, '') || ''); if (ctx.depth === 0) { const q = attGeom(a).p; (attW || (attW = {}))[t] = ocsFlip(a) ? { x: -q.x, y: q.y } : q; } } } }
     let ip = pt(rec, 10); let sx = gn(rec, 41, 1); const sy = gn(rec, 42, 1); let rot = gn(rec, 50) * D2R;
     const cols = Math.max(1, parseInt(gv(rec, 70, '1'), 10) || 1), rows = Math.max(1, parseInt(gv(rec, 71, '1'), 10) || 1);
     const cs = gn(rec, 44), rs = gn(rec, 45);
@@ -385,6 +394,7 @@
       let p = G.add(ip, G.rot({ x: c * cs, y: r * rs }, { x: 0, y: 0 }, rot));
       const e = Object.assign({}, o, { type: 'insert', name, p, sx, sy, rot });
       if (atts) e.atts = Object.assign({}, atts);
+      if (attW && rows * cols === 1) e._attW = attW;
       if (dynX && dynX.v) e.dyn = Object.assign({}, dynX.v);
       if (flip) { e.p = { x: -p.x, y: p.y }; e.rot = G.normAng(-rot); e.sx = -sx; }
       e.rot = G.normAng(e.rot);
@@ -398,6 +408,46 @@
     return parts.length ? parts.join('') : null;
   };
 
+  /** Liên kết gốc của AutoCAD (HATCH 71 = 1, mỗi vòng 97 + 330) → liên kết của CADIQQ.
+   *  Vòng do đúng một đối tượng kín tạo nên → "chọn đối tượng"; còn lại → "chọn điểm" bên trong vùng (điểm chọn 98 nếu hợp lệ). */
+  function nativeAssoc(e, N, hmap, list, byId, doc) {
+    const H = CAD.Hatch; const get = (h) => { const o = hmap.get(h); return o && list.includes(o) ? o : null; };
+    const per = N.loopsH.map((hs) => hs.map(get));
+    if (per.some((os) => os.some((o) => !o)) || !per.some((os) => os.length)) return; // thiếu đối tượng biên → mặt cắt thường
+    const sel = [], src = [], seeds = [], outer = [];
+    const polys = H.polys(e);
+    const used = new Set();
+    // vòng ngoài (cờ external, hoặc vòng đầu) cùng các đảo bên trong nó → một điểm chọn
+    e.loops.forEach((l, i) => {
+      const os = per[i];
+      if (os.length === 1 && H.loopFromEntity(os[0]) && !used.has(i)) { sel.push(os[0].id); used.add(i); return; }
+    });
+    const rest = e.loops.map((l, i) => i).filter((i) => !used.has(i));
+    if (rest.length) {
+      const outers = rest.filter((i) => N.ext[i] || !rest.some((j) => j !== i && H.inside([polys[j]], polys[i][0])));
+      for (const i of outers) {
+        const isl = rest.filter((j) => j !== i && H.inside([polys[i]], polys[j][0]));
+        const region = [polys[i], ...isl.map((j) => polys[j])];
+        let sd = (N.seeds || []).find((p) => H.inside(region, p));
+        if (!sd) sd = interiorPoint(region); if (!sd) return;
+        seeds.push(sd); outer.push(per[i].map((o) => o.id));
+        for (const j of [i, ...isl]) for (const o of per[j]) if (!src.includes(o.id)) src.push(o.id);
+      }
+    }
+    e.assoc = { seeds, outer, src, sel }; H.stampAssoc(e, byId, doc);
+  }
+  /** Một điểm nằm trong vùng (vòng ngoài trừ các đảo): giữa đoạn trong dài nhất trên vài đường quét ngang */
+  function interiorPoint(region) {
+    const P = region[0]; let y0 = Infinity, y1 = -Infinity; for (const p of P) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    let best = null, bw = 0;
+    for (const f of [0.5, 0.3, 0.7, 0.15, 0.85, 0.42, 0.58]) {
+      const y = y0 + (y1 - y0) * f; const xs = [];
+      for (const pts of region) for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; if ((a.y > y) !== (b.y > y)) xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y)); }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) { const w = xs[k + 1] - xs[k]; const q = { x: (xs[k] + xs[k + 1]) / 2, y }; if (w > bw && CAD.Hatch.inside(region, q)) { bw = w; best = q; } }
+    }
+    return best;
+  }
   /** HATCH (R2000+) → mặt cắt */
   function convertHatch(rec, o, ctx) {
     const g = rec.g; let i = 0;
@@ -407,7 +457,8 @@
     const solid = parseInt(gv(rec, 70, '0'), 10) === 1;
     const flip = ocsFlip(rec);
     const n = parseInt(take(91) || '0', 10);
-    const loops = [];
+    const loops = [], natSrc = [], natExt = []; // liên kết gốc: handle đối tượng nguồn của từng vòng
+    const assocFlag = parseInt(gv(rec, 71, '0'), 10) === 1;
     const arcEdge = (c, r, s, e, ccw, outPts) => {
       let S = s, Eend = e; if (!ccw) { S = -s; Eend = -e; }
       let sw = ccw ? G.normAng(G.rad(Eend - S)) : G.normAng(G.rad(S - Eend)); if (sw < 1e-9) sw = G.TAU;
@@ -443,12 +494,17 @@
           }
         }
       }
-      const nsrc = parseInt(take(97) || '0', 10); for (let k = 0; k < nsrc; k++) take(330);
-      if (loop.length >= 2) loops.push(flip ? loop.map((p) => ({ x: -p.x, y: p.y, b: -p.b })) : loop);
+      const nsrc = parseInt(take(97) || '0', 10); const hs = []; for (let k = 0; k < nsrc; k++) { const v = take(330); if (v != null) hs.push(String(v).trim().toUpperCase()); }
+      if (loop.length >= 2) { loops.push(flip ? loop.map((p) => ({ x: -p.x, y: p.y, b: -p.b })) : loop); natSrc.push(hs); natExt.push(!!(flags & 1)); }
     }
     if (!loops.length) { ctx.unsupported['HATCH (rỗng)'] = (ctx.unsupported['HATCH (rỗng)'] || 0) + 1; return []; }
     const scale = gn(rec, 41, 1) || 1, ang = gn(rec, 52, 0) * D2R;
     const h = Object.assign(o, { type: 'hatch', loops, pat: solid ? 'SOLID' : pat, scale, ang });
+    if (assocFlag && ctx.depth === 0 && natSrc.some((x) => x.length)) { // điểm chọn (98) nằm sau các vòng
+      const k = g.findIndex((x, q) => q >= i && x[0] === 98); const seeds = [];
+      if (k >= 0) { const ns = parseInt(g[k][1], 10) || 0; let q = k + 1; for (let m = 0; m < ns; m++) { while (q < g.length && g[q][0] !== 10) q++; if (q + 1 >= g.length) break; seeds.push({ x: (flip ? -1 : 1) * +g[q][1], y: +g[q + 1][1] }); q += 2; } }
+      h._natAssoc = { loopsH: natSrc, ext: natExt, seeds };
+    }
     // Định nghĩa mẫu ghi trong HATCH (78 đường) → dùng khi tên mẫu không có trong thư viện
     if (!solid && !CAD.Hatch.PATTERNS[pat]) {
       let k = g.findIndex((x, q) => q >= i && x[0] === 78);
@@ -471,11 +527,12 @@
       const tint = gn(rec, 462, 0); const c1 = cols[0] || '#0000ff';
       const c2 = cols[1] || (parseInt(gv(rec, 452, '0'), 10) === 1 ? (tint >= 0.5 ? CAD.Hatch.mix(c1, '#ffffff', (tint - 0.5) * 2) : CAD.Hatch.mix(c1, '#000000', (0.5 - tint) * 2)) : '#ffff00');
       h.pat = 'SOLID'; h.grad = { name: String(gv(rec, 470, 'LINEAR') || 'LINEAR').trim().toUpperCase(), c1, c2, shift: gn(rec, 461, 0) };
+      if (parseInt(gv(rec, 452, '0'), 10) === 1) { h.grad.one = true; h.grad.tint = Math.min(1, Math.max(0, tint)); } // gradient một màu
       h.ang = gn(rec, 460, 0);
     }
     // Thông tin riêng của CADIQQ (mẫu .pat, gradient, liên kết)
     const xs = xdata(rec, 'CADIQQ');
-    if (xs) { try { const j = JSON.parse(xs); if (j.t === 'hx') { if (j.pdef) h.pdef = j.pdef; if (j.grad) h.grad = j.grad; if (j.assoc && ctx.depth === 0) h._assocH = j.assoc; } } catch (err) { /* bỏ qua */ } }
+    if (xs) { try { const j = JSON.parse(xs); if (j.t === 'hx') { if (j.pdef) h.pdef = j.pdef; if (j.grad) h.grad = j.grad; if (j.assoc && ctx.depth === 0) { h._assocH = j.assoc; delete h._natAssoc; } } } catch (err) { /* bỏ qua */ } }
     return [h];
   }
   function expandBlock(blk, m, parent, ctx, depth) {
@@ -496,17 +553,22 @@
   }
 
   /** Đọc DXF vào Doc. Trả về thống kê */
-  function load(doc, input) {
-    const r = parse(input);
+  /** opts.progress(phần 0..1, giai đoạn 'read' | 'convert') — gọi thưa, dùng cho luồng nền */
+  function load(doc, input, opts) {
+    const prog = opts && opts.progress; const r = parse(input, prog);
+    if (prog) prog(0.35, 'convert');
     const ctx = { blocks: r.blocks, unsupported: r.unsupported, depth: 0, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? parseFloat(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
     doc.reset();
     doc.layers = [];
+    const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }
+    ctx.layerByH = layerByH;
     for (const l of r.layers) if (!doc.layer(l.name)) doc.layers.push(l);
     if (!doc.layer('0')) doc.layers.unshift({ name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true });
     for (const name of Object.keys(r.ltypes)) if (!CAD.LINETYPES[name] && r.ltypes[name].length) CAD.LINETYPES[name] = { desc: name, pat: r.ltypes[name] };
     const h = r.header;
     if (h.$CLAYER && doc.layer(h.$CLAYER[8])) doc.curLayer = doc.layer(h.$CLAYER[8]).name;
     if (h.$LTSCALE) doc.ltscale = parseFloat(h.$LTSCALE[40]) || 1;
+    if (h.$ATTMODE) { const am = parseInt(h.$ATTMODE[70], 10); if (am === 0) doc.attMode = 'OFF'; else if (am === 2) doc.attMode = 'ON'; else delete doc.attMode; }
     if (h.$DIMSCALE) doc.dimStyle.dimscale = parseFloat(h.$DIMSCALE[40]) || 1;
     if (h.$DIMTXT) doc.dimStyle.dimtxt = parseFloat(h.$DIMTXT[40]) || 2.5;
     if (h.$DIMASZ) doc.dimStyle.dimasz = parseFloat(h.$DIMASZ[40]) || 2.5;
@@ -542,8 +604,9 @@
     for (const b of Object.values(doc.blocks)) delete b._h;
     // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
     for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
-    let count = 0; const paperRecs = []; const hmap = new Map();
+    let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length;
     for (const rec of r.entities) {
+      if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');
       if (parseInt(gv(rec, 67, '0'), 10) === 1) { paperRecs.push(rec); continue; }
       let first = true; const hh = gv(rec, 5);
       for (const e of convert(rec, ctx)) {
@@ -590,10 +653,33 @@
     const tabOf = (L) => { const o = r.layoutObjs.find((x) => x.name === L.name); return o ? o.tab : 1e9; };
     doc.layouts.sort((a, b) => tabOf(a) - tabOf(b));
     if (h.$TILEMODE && parseInt(h.$TILEMODE[70], 10) === 0 && doc.layouts.length) { const li = loInfo['*PAPER_SPACE']; const L = (li && doc.layoutByName(li.name)) || doc.layouts[0]; doc.space = L.name; }
+    // Khung nhìn của AutoCAD: layer đóng băng (331/341 → tên layer), đường cắt đa giác (340 → đối tượng kín, đối tượng đó thành viền khung nhìn)
+    for (const L of doc.layouts) {
+      const drop = new Set();
+      for (const v of L.ents) {
+        if (v.type !== 'vport') continue;
+        if (v._frzH) { const names = v._frzH.map((x) => ctx.layerByH.get(x)).filter(Boolean); delete v._frzH; if (names.length && !v.frz) v.frz = [...new Set(names)]; }
+        if (v._clipH) {
+          const ce = hmap.get(v._clipH); delete v._clipH;
+          if (ce && L.ents.includes(ce) && !v.clip && !v.cut) { const pts = LY.clipFromEntity(ce, doc); if (pts) { v.clip = pts; drop.add(ce); } }
+        }
+      }
+      if (drop.size) L.ents = L.ents.filter((x) => !drop.has(x));
+    }
+    // Thuộc tính đã dời khỏi vị trí định nghĩa (kéo grip trong AutoCAD) → e.attPos (toạ độ khối)
+    for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) for (const e of list) {
+      if (e.type !== 'insert' || !e._attW) continue; const W = e._attW; delete e._attW;
+      const blk = doc.blocks[String(e.name).toUpperCase()]; if (!blk) continue; const inv = CAD.Blocks.minv(CAD.Blocks.insMatrix(e, blk)); if (!inv) continue;
+      for (const a of CAD.Blocks.attDefs(blk)) {
+        const k = CAD.Blocks.tagKey(a.tag); if (a.constant || !W[k]) continue; const q = CAD.M.apply(inv, W[k]);
+        if (G.dist(q, a.p) > 1e-4 * Math.max(1, a.h || 1)) (e.attPos || (e.attPos = {}))[k] = { x: q.x, y: q.y };
+      }
+    }
     // Mặt cắt liên kết: handle đối tượng biên → id
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) {
       let byId = null;
       for (const e of list) {
+        if (e.type === 'hatch' && e._natAssoc) { const N = e._natAssoc; delete e._natAssoc; if (!byId) byId = new Map(list.map((x) => [x.id, x])); nativeAssoc(e, N, hmap, list, byId, doc); continue; }
         if (e.type !== 'hatch' || !e._assocH) continue;
         const A = e._assocH; delete e._assocH;
         const ids = (hs) => (hs || []).map((x) => hmap.get(String(x).toUpperCase())).filter((o) => o && list.includes(o)).map((o) => o.id);
@@ -608,7 +694,7 @@
     const used = CAD.Blocks.keepNames(doc);
     for (const k of Object.keys(doc.blocks)) if (k.startsWith('*') && !used.has(k)) delete doc.blocks[k];
     doc.blockVer++;
-    doc.dirty = false; doc.undoStack = []; doc.redoStack = [];
+    doc.dirty = false; doc.clearUndo();
     doc.emit('change'); doc.emit('layers');
     const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : 'R2018';
     return { count, unsupported: r.unsupported, version: av };
@@ -651,7 +737,7 @@
     w(9, '$LIMMAX'); w(10, 420); w(20, 297);
     w(9, '$PLIMMIN'); w(10, 0); w(20, 0);
     w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
-    w(9, '$LTSCALE'); w(40, doc.ltscale);
+    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$ATTMODE'); w(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1);
     w(9, '$TEXTSIZE'); w(40, doc.textH);
     w(9, '$CLAYER'); w(8, doc.curLayer);
     w(9, '$DIMSCALE'); w(40, doc.dimStyle.dimscale);
@@ -799,7 +885,7 @@
           w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
           break;
         }
-        case 'vport': writeVport(e, ++vpId, e.p, e.w, e.h, e.vc, e.h / e.scale, Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, CAD.Layout.vportCut(e) ? { cut: e.cut } : {})); break;
+        case 'vport': { const clip = CAD.Layout.vportClip(e); writeVport(e, ++vpId, e.p, e.w, e.h, e.vc, e.h / e.scale, Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, CAD.Layout.vportCut(e) && !clip ? { cut: e.cut } : {}, clip ? { clip } : {}, e.twist ? { twist: e.twist } : {}, e.frz && e.frz.length ? { frz: e.frz } : {})); break; }
         case 'tblock': {
           const bname = '*X' + (dn++);
           dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), keepColor: true });

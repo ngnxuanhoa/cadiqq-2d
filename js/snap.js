@@ -92,7 +92,9 @@
 
   /** Bắt điểm, kể cả xuyên qua khung nhìn khi đang ở giấy (layout): bắt vào hình mô hình hiện trong khung nhìn */
   function findAll(view, doc, sp, modes, base, aperture = 14) {
-    let best = find(view, doc, sp, modes, base, aperture);
+    let best;
+    if (doc.vpId && doc.vpFrozen && doc.vpFrozen()) { const f0 = doc._vpFrz; doc._vpFrz = doc.vpFrozen(); try { best = find(view, doc, sp, modes, base, aperture); } finally { doc._vpFrz = f0; } }
+    else best = find(view, doc, sp, modes, base, aperture);
     const L = doc.curLayout && doc.curLayout(); const LY = CAD.Layout;
     if (!L || doc.vpId || !LY) return best;
     const pw = view.toWorld(sp.x, sp.y);
@@ -100,11 +102,11 @@
       if (v.type !== 'vport' || !doc.isVisible(v) || !(v.scale > 0)) continue;
       if (!LY.inVport(v, pw)) continue;
       const mv = { scale: view.scale * v.scale, bb: (e) => view.bb(e), toWorld: (sx, sy) => LY.paperToModel(v, view.toWorld(sx, sy)) };
-      const md = Object.create(doc, { entities: { value: doc.model } });
+      const md = Object.create(doc, { entities: { value: doc.model }, _vpFrz: { value: v.frz && v.frz.length ? v.frz : null } });
       const r = find(mv, md, sp, modes, base ? LY.paperToModel(v, base) : base, aperture);
       if (!r) continue;
       const pt = LY.modelToPaper(v, r.pt);
-      if (Math.abs(pt.x - v.p.x) > v.w / 2 + 1e-9 || Math.abs(pt.y - v.p.y) > v.h / 2 + 1e-9) continue; // ngoài khung nhìn
+      if (!LY.inVport(v, pt, -1e-6)) continue; // ngoài khung nhìn (kể cả khung đa giác)
       if (!best || r.score < best.score) best = { pt, type: r.type, score: r.score };
     }
     return best;

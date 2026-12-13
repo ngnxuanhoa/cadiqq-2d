@@ -69,6 +69,12 @@
   const GRADS = { LINEAR: 'Tuyến tính', CYLINDER: 'Trụ', INVCYLINDER: 'Trụ ngược', SPHERICAL: 'Cầu', INVSPHERICAL: 'Cầu ngược', HEMISPHERICAL: 'Bán cầu', INVHEMISPHERICAL: 'Bán cầu ngược', CURVED: 'Cong', INVCURVED: 'Cong ngược' };
   const hex2 = (c) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || '')); const v = m ? parseInt(m[1], 16) : 0; return [v >> 16 & 255, v >> 8 & 255, v & 255]; };
   const mix = (a, b, t) => { const A = hex2(a), B = hex2(b); return '#' + A.map((x, i) => Math.round(x + (B[i] - x) * t).toString(16).padStart(2, '0')).join(''); };
+  /** Hai màu thật của gradient. Một màu (như AutoCAD): màu 2 = màu 1 pha đen (tint < 0,5) hoặc pha trắng (tint > 0,5) */
+  const gradColors = (g) => {
+    g = g || {}; const c1 = g.c1 || '#0000ff'; if (!g.one) return [c1, g.c2 || '#ffff00'];
+    const t = Math.min(1, Math.max(0, g.tint == null ? 0.75 : +g.tint));
+    return [c1, t >= 0.5 ? mix(c1, '#ffffff', (t - 0.5) * 2) : mix(c1, '#000000', (0.5 - t) * 2)];
+  };
   /** Hình học gradient trong toạ độ thế giới: {kind:'lin', p0, p1 | kind:'rad', c, r, stops:[[t, màu]]} */
   function gradSpec(h) {
     const g = h.grad || {}; const A = h.ang || 0; const u = { x: Math.cos(A), y: Math.sin(A) }, n = G.perp(u);
@@ -77,7 +83,7 @@
     if (!isFinite(t0)) return null;
     const L = Math.max(t1 - t0, 1e-9), W = Math.max(s1 - s0, 1e-9), sh = (g.shift || 0) * L / 2;
     const P = (t, s) => G.add(G.mul(u, t - sh), G.mul(n, s));
-    const c1 = g.c1 || '#0000ff', c2 = g.c2 || '#ffff00'; const name = String(g.name || 'LINEAR').toUpperCase();
+    const [c1, c2] = gradColors(g); const name = String(g.name || 'LINEAR').toUpperCase();
     const inv = name.startsWith('INV'); const a = inv ? c2 : c1, b = inv ? c1 : c2;
     const tm = (t0 + t1) / 2, sm = (s0 + s1) / 2;
     switch (name.replace(/^INV/, '')) {
@@ -484,5 +490,5 @@
     return res;
   }
 
-  CAD.Hatch = { loopArea, PATTERNS, GRADS, gradSpec, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, draw, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, draw, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -1,0 +1,33 @@
+/* CADIQQ - Đọc DXF ở luồng nền (Web Worker): giao diện không bị treo khi mở bản vẽ lớn.
+   Nhận { buf: ArrayBuffer }, đọc vào một Doc riêng bằng đúng bộ đọc CAD.DXF.load, rồi gửi về luồng chính:
+   'progress' (tiến độ), 'meta' (bảng layer, kiểu, layout...), 'block' (từng khối), 'ents' (đối tượng mô hình theo khúc), 'done'.
+   Mỗi khúc là chuỗi JSON: luồng chính giải mã từng khúc trong một tác vụ riêng nên vẫn phản hồi được. */
+/* global importScripts, OffscreenCanvas */
+'use strict';
+self.CAD = self.CAD || {};
+importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'symbols.js', 'tolerance.js', 'layout.js', 'doc.js', 'dxf.js');
+(function () {
+  // Đo chữ giống luồng chính (view.js) để hình bao chữ khi đọc file khớp nhau
+  try {
+    const c = new OffscreenCanvas(8, 8).getContext('2d'); c.font = '100px "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+    const cache = new Map();
+    CAD.measureText = (s, h) => { let w = cache.get(s); if (w === undefined) { w = c.measureText(s).width / 100 * 1.4; if (cache.size > 5000) cache.clear(); cache.set(s, w); } return w * h; };
+  } catch (e) { /* không có OffscreenCanvas: dùng ước lượng sẵn có */ }
+})();
+const CHUNK = 40000;
+self.onmessage = (ev) => {
+  const { buf } = ev.data || {};
+  try {
+    const d = new CAD.Doc(); CAD.curDoc = d;
+    const lt0 = new Set(Object.keys(CAD.LINETYPES));
+    let last = 0;
+    const st = CAD.DXF.load(d, new Uint8Array(buf), { progress: (p, s) => { const now = Date.now(); if (now - last > 100) { last = now; self.postMessage({ t: 'progress', p, s }); } } });
+    self.postMessage({ t: 'progress', p: 0.92, s: 'send' });
+    const lts = {}; for (const k of Object.keys(CAD.LINETYPES)) if (!lt0.has(k)) lts[k] = CAD.LINETYPES[k];
+    self.postMessage({ t: 'meta', json: JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, nextId: d.nextId, textH: d.textH,
+      attMode: d.attMode == null ? null : d.attMode, space: d.space, layouts: d.layouts, dxfVersion: d.dxfVersion, lts, st, nModel: d.model.length, blockNames: Object.keys(d.blocks) }) });
+    for (const n of Object.keys(d.blocks)) self.postMessage({ t: 'block', n, json: JSON.stringify(d.blocks[n]) });
+    const M = d.model; for (let i = 0; i < M.length; i += CHUNK) self.postMessage({ t: 'ents', json: JSON.stringify(M.slice(i, i + CHUNK)), i });
+    self.postMessage({ t: 'done' });
+  } catch (err) { self.postMessage({ t: 'error', msg: String(err && err.message || err) }); }
+};

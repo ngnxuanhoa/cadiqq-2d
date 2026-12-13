@@ -3,58 +3,81 @@
   'use strict';
   const G = CAD.G, E = CAD.E;
 
-  /* ================== ISO 286-1/2 (kích thước danh nghĩa đến 500 mm, đơn vị µm) ================== */
-  const MAIN = [3, 6, 10, 18, 30, 50, 80, 120, 180, 250, 315, 400, 500];
-  const SUB = [3, 6, 10, 14, 18, 24, 30, 40, 50, 65, 80, 100, 120, 140, 160, 180, 200, 225, 250, 280, 315, 355, 400, 450, 500];
+  /* ================== ISO 286-1/2 (kích thước danh nghĩa đến 3150 mm, đơn vị µm) ==================
+     Bảng IT1–IT18 và sai lệch cơ bản a…zc lấy theo ISO 286-1/-2:1988. Trên 500 mm tiêu chuẩn chỉ định nghĩa
+     d, e, f, g, h, js, k, m, n, p, r, s, t, u (a, b, c, cd, ef, fg, v…zc chỉ có đến 500 mm; cd/ef/fg đến 10 mm). */
+  const MAIN = [3, 6, 10, 18, 30, 50, 80, 120, 180, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150];
+  const SUB = [3, 6, 10, 14, 18, 24, 30, 40, 50, 65, 80, 100, 120, 140, 160, 180, 200, 225, 250, 280, 315, 355, 400, 450, 500,
+    560, 630, 710, 800, 900, 1000, 1120, 1250, 1400, 1600, 1800, 2000, 2240, 2500, 2800, 3150];
+  const DMAX = 3150, BIG = 13; // chỉ số khoảng chính đầu tiên trên 500 mm
   const IT = {
-    1: [0.8, 1, 1, 1.2, 1.5, 1.5, 2, 2.5, 3.5, 4.5, 6, 7, 8],
-    2: [1.2, 1.5, 1.5, 2, 2.5, 2.5, 3, 4, 5, 7, 8, 9, 10],
-    3: [2, 2.5, 2.5, 3, 4, 4, 5, 6, 8, 10, 12, 13, 15],
-    4: [3, 4, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20],
-    5: [4, 5, 6, 8, 9, 11, 13, 15, 18, 20, 23, 25, 27],
-    6: [6, 8, 9, 11, 13, 16, 19, 22, 25, 29, 32, 36, 40],
-    7: [10, 12, 15, 18, 21, 25, 30, 35, 40, 46, 52, 57, 63],
-    8: [14, 18, 22, 27, 33, 39, 46, 54, 63, 72, 81, 89, 97],
-    9: [25, 30, 36, 43, 52, 62, 74, 87, 100, 115, 130, 140, 155],
-    10: [40, 48, 58, 70, 84, 100, 120, 140, 160, 185, 210, 230, 250],
-    11: [60, 75, 90, 110, 130, 160, 190, 220, 250, 290, 320, 360, 400],
-    12: [100, 120, 150, 180, 210, 250, 300, 350, 400, 460, 520, 570, 630],
-    13: [140, 180, 220, 270, 330, 390, 460, 540, 630, 720, 810, 890, 970],
-    14: [250, 300, 360, 430, 520, 620, 740, 870, 1000, 1150, 1300, 1400, 1550],
-    15: [400, 480, 580, 700, 840, 1000, 1200, 1400, 1600, 1850, 2100, 2300, 2500],
-    16: [600, 750, 900, 1100, 1300, 1600, 1900, 2200, 2500, 2900, 3200, 3600, 4000],
-    17: [1000, 1200, 1500, 1800, 2100, 2500, 3000, 3500, 4000, 4600, 5200, 5700, 6300],
-    18: [1400, 1800, 2200, 2700, 3300, 3900, 4600, 5400, 6300, 7200, 8100, 8900, 9700],
+    1: [0.8, 1, 1, 1.2, 1.5, 1.5, 2, 2.5, 3.5, 4.5, 6, 7, 8, 9, 10, 11, 13, 15, 18, 22, 26],
+    2: [1.2, 1.5, 1.5, 2, 2.5, 2.5, 3, 4, 5, 7, 8, 9, 10, 11, 13, 15, 18, 21, 25, 30, 36],
+    3: [2, 2.5, 2.5, 3, 4, 4, 5, 6, 8, 10, 12, 13, 15, 16, 18, 21, 24, 29, 35, 41, 50],
+    4: [3, 4, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 25, 28, 33, 39, 46, 55, 68],
+    5: [4, 5, 6, 8, 9, 11, 13, 15, 18, 20, 23, 25, 27, 32, 36, 40, 47, 55, 65, 78, 96],
+    6: [6, 8, 9, 11, 13, 16, 19, 22, 25, 29, 32, 36, 40, 44, 50, 56, 66, 78, 92, 110, 135],
+    7: [10, 12, 15, 18, 21, 25, 30, 35, 40, 46, 52, 57, 63, 70, 80, 90, 105, 125, 150, 175, 210],
+    8: [14, 18, 22, 27, 33, 39, 46, 54, 63, 72, 81, 89, 97, 110, 125, 140, 165, 195, 230, 280, 330],
+    9: [25, 30, 36, 43, 52, 62, 74, 87, 100, 115, 130, 140, 155, 175, 200, 230, 260, 310, 370, 440, 540],
+    10: [40, 48, 58, 70, 84, 100, 120, 140, 160, 185, 210, 230, 250, 280, 320, 360, 420, 500, 600, 700, 860],
+    11: [60, 75, 90, 110, 130, 160, 190, 220, 250, 290, 320, 360, 400, 440, 500, 560, 660, 780, 920, 1100, 1350],
+    12: [100, 120, 150, 180, 210, 250, 300, 350, 400, 460, 520, 570, 630, 700, 800, 900, 1050, 1250, 1500, 1750, 2100],
+    13: [140, 180, 220, 270, 330, 390, 460, 540, 630, 720, 810, 890, 970, 1100, 1250, 1400, 1650, 1950, 2300, 2800, 3300],
+    14: [250, 300, 360, 430, 520, 620, 740, 870, 1000, 1150, 1300, 1400, 1550, 1750, 2000, 2300, 2600, 3100, 3700, 4400, 5400],
+    15: [400, 480, 580, 700, 840, 1000, 1200, 1400, 1600, 1850, 2100, 2300, 2500, 2800, 3200, 3600, 4200, 5000, 6000, 7000, 8600],
+    16: [600, 750, 900, 1100, 1300, 1600, 1900, 2200, 2500, 2900, 3200, 3600, 4000, 4400, 5000, 5600, 6600, 7800, 9200, 11000, 13500],
+    17: [1000, 1200, 1500, 1800, 2100, 2500, 3000, 3500, 4000, 4600, 5200, 5700, 6300, 7000, 8000, 9000, 10500, 12500, 15000, 17500, 21000],
+    18: [1400, 1800, 2200, 2700, 3300, 3900, 4600, 5400, 6300, 7200, 8100, 8900, 9700, 11000, 12500, 14000, 16500, 19500, 23000, 28000, 33000],
   };
-  // Sai lệch cơ bản của trục: es (c…h) hoặc ei (k…u)
+  const _ = null;
+  // Sai lệch cơ bản của trục: es (a…h, âm) hoặc ei (k…zc, dương). sub: theo khoảng phụ SUB, ngược lại theo MAIN.
   const SHAFT = {
+    a: { sub: true, v: [-270, -270, -280, -290, -290, -300, -300, -310, -320, -340, -360, -380, -410, -460, -520, -580, -660, -740, -820, -920, -1050, -1200, -1350, -1500, -1650] },
+    b: { sub: true, v: [-140, -140, -150, -150, -150, -160, -160, -170, -180, -190, -200, -220, -240, -260, -280, -310, -340, -380, -420, -480, -540, -600, -680, -760, -840] },
     c: { sub: true, v: [-60, -70, -80, -95, -95, -110, -110, -120, -130, -140, -150, -170, -180, -200, -210, -230, -240, -260, -280, -300, -330, -360, -400, -440, -480] },
-    d: { v: [-20, -30, -40, -50, -65, -80, -100, -120, -145, -170, -190, -210, -230] },
-    e: { v: [-14, -20, -25, -32, -40, -50, -60, -72, -85, -100, -110, -125, -135] },
-    f: { v: [-6, -10, -13, -16, -20, -25, -30, -36, -43, -50, -56, -62, -68] },
-    g: { v: [-2, -4, -5, -6, -7, -9, -10, -12, -14, -15, -17, -18, -20] },
-    h: { v: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-    k: { lower: true, v: [0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 5] },
-    m: { lower: true, v: [2, 4, 6, 7, 8, 9, 11, 13, 15, 17, 20, 21, 23] },
-    n: { lower: true, v: [4, 8, 10, 12, 15, 17, 20, 23, 27, 31, 34, 37, 40] },
-    p: { lower: true, v: [6, 12, 15, 18, 22, 26, 32, 37, 43, 50, 56, 62, 68] },
-    r: { lower: true, sub: true, v: [10, 15, 19, 23, 23, 28, 28, 34, 34, 41, 43, 51, 54, 63, 65, 68, 77, 80, 84, 94, 98, 108, 114, 126, 132] },
-    s: { lower: true, sub: true, v: [14, 19, 23, 28, 28, 35, 35, 43, 43, 53, 59, 71, 79, 92, 100, 108, 122, 130, 140, 158, 170, 190, 208, 232, 252] },
-    t: { lower: true, sub: true, v: [null, null, null, null, null, null, 41, 48, 54, 66, 75, 91, 104, 122, 134, 146, 166, 180, 196, 218, 240, 268, 294, 330, 360] },
-    u: { lower: true, sub: true, v: [18, 23, 28, 33, 33, 41, 48, 60, 70, 87, 102, 124, 144, 170, 190, 210, 236, 258, 284, 315, 350, 390, 435, 490, 540] },
+    cd: { v: [-34, -46, -56] },
+    d: { v: [-20, -30, -40, -50, -65, -80, -100, -120, -145, -170, -190, -210, -230, -260, -290, -320, -350, -390, -430, -480, -520] },
+    e: { v: [-14, -20, -25, -32, -40, -50, -60, -72, -85, -100, -110, -125, -135, -145, -160, -170, -195, -220, -240, -260, -290] },
+    ef: { v: [-10, -14, -18] },
+    f: { v: [-6, -10, -13, -16, -20, -25, -30, -36, -43, -50, -56, -62, -68, -76, -80, -86, -98, -110, -120, -130, -145] },
+    fg: { v: [-4, -6, -8] },
+    g: { v: [-2, -4, -5, -6, -7, -9, -10, -12, -14, -15, -17, -18, -20, -22, -24, -26, -28, -30, -32, -34, -38] },
+    h: { v: new Array(21).fill(0) },
+    k: { lower: true, v: [0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 5, 0, 0, 0, 0, 0, 0, 0, 0] },
+    m: { lower: true, v: [2, 4, 6, 7, 8, 9, 11, 13, 15, 17, 20, 21, 23, 26, 30, 34, 40, 48, 58, 68, 76] },
+    n: { lower: true, v: [4, 8, 10, 12, 15, 17, 20, 23, 27, 31, 34, 37, 40, 44, 50, 56, 66, 78, 92, 110, 135] },
+    p: { lower: true, v: [6, 12, 15, 18, 22, 26, 32, 37, 43, 50, 56, 62, 68, 78, 88, 100, 120, 140, 170, 195, 240] },
+    r: { lower: true, sub: true, v: [10, 15, 19, 23, 23, 28, 28, 34, 34, 41, 43, 51, 54, 63, 65, 68, 77, 80, 84, 94, 98, 108, 114, 126, 132,
+      150, 155, 175, 185, 210, 220, 250, 260, 300, 330, 370, 400, 440, 460, 550, 580] },
+    s: { lower: true, sub: true, v: [14, 19, 23, 28, 28, 35, 35, 43, 43, 53, 59, 71, 79, 92, 100, 108, 122, 130, 140, 158, 170, 190, 208, 232, 252,
+      280, 310, 340, 380, 430, 470, 520, 580, 640, 720, 820, 920, 1000, 1100, 1250, 1400] },
+    t: { lower: true, sub: true, v: [_, _, _, _, _, _, 41, 48, 54, 66, 75, 91, 104, 122, 134, 146, 166, 180, 196, 218, 240, 268, 294, 330, 360,
+      400, 450, 500, 560, 620, 680, 780, 840, 960, 1050, 1200, 1350, 1500, 1650, 1900, 2100] },
+    u: { lower: true, sub: true, v: [18, 23, 28, 33, 33, 41, 48, 60, 70, 87, 102, 124, 144, 170, 190, 210, 236, 258, 284, 315, 350, 390, 435, 490, 540,
+      600, 660, 740, 840, 940, 1050, 1150, 1300, 1450, 1600, 1850, 2000, 2300, 2500, 2900, 3200] },
+    v: { lower: true, sub: true, v: [_, _, _, _, 39, 47, 55, 68, 81, 102, 120, 146, 172, 202, 228, 252, 284, 310, 340, 385, 425, 475, 530, 595, 660] },
+    x: { lower: true, sub: true, v: [20, 28, 34, 40, 45, 54, 64, 80, 97, 122, 146, 178, 210, 248, 280, 310, 350, 385, 425, 475, 525, 590, 660, 740, 820] },
+    y: { lower: true, sub: true, v: [_, _, _, _, _, 63, 75, 94, 114, 144, 174, 214, 254, 300, 340, 380, 425, 470, 520, 580, 650, 730, 820, 920, 1000] },
+    z: { lower: true, sub: true, v: [26, 35, 42, 50, 60, 73, 88, 112, 136, 172, 210, 258, 310, 365, 415, 465, 520, 575, 640, 710, 790, 900, 1000, 1100, 1250] },
+    za: { lower: true, sub: true, v: [32, 42, 52, 64, 77, 98, 118, 148, 180, 226, 274, 335, 400, 470, 535, 600, 670, 740, 820, 920, 1000, 1150, 1300, 1450, 1600] },
+    zb: { lower: true, sub: true, v: [40, 50, 67, 90, 108, 136, 160, 200, 242, 300, 360, 445, 525, 620, 700, 780, 880, 960, 1050, 1200, 1300, 1500, 1650, 1850, 2100] },
+    zc: { lower: true, sub: true, v: [60, 80, 97, 130, 150, 188, 218, 274, 325, 405, 480, 585, 690, 800, 900, 1000, 1150, 1250, 1350, 1550, 1700, 1900, 2100, 2400, 2600] },
   };
-  const rangeIdx = (D, arr) => (D > 0 && D <= 500 + 1e-9 ? arr.findIndex((u) => D <= u + 1e-9) : -1);
+  const rangeIdx = (D, arr) => (D > 0 && D <= DMAX + 1e-9 ? arr.findIndex((u) => D <= u + 1e-9) : -1);
   const parseClass = (code) => {
-    const m = /^\s*(JS|js|[A-Za-z])\s*(\d{1,2})\s*$/.exec(String(code || '')); if (!m) return null;
+    const m = /^\s*([A-Za-z]{1,2})\s*(\d{1,2})\s*$/.exec(String(code || '')); if (!m) return null;
+    const L = m[1].toLowerCase(); if (L !== 'js' && !SHAFT[L]) return null;
+    if (m[1] !== m[1].toUpperCase() && m[1] !== m[1].toLowerCase() && m[1] !== 'Js') return null; // H7, js6, ZA7, za6 (không trộn hoa/thường)
     const g = +m[2]; if (g < 1 || g > 18) return null;
     return { letter: m[1], grade: g, hole: m[1][0] === m[1][0].toUpperCase() };
   };
-  /** Sai lệch giới hạn (µm) của một miền dung sai, vd "H7", "g6", "JS9". → {up, lo, it, hole} hoặc null */
+  /** Sai lệch giới hạn (µm) của một miền dung sai, vd "H7", "g6", "JS9", "ZC8". → {up, lo, it, hole} hoặc null */
   function deviations(code, D) {
     const c = parseClass(code); if (!c) return null;
     const i = rangeIdx(D, MAIN), si = rangeIdx(D, SUB); if (i < 0) return null;
-    const it = IT[c.grade][i]; const L = c.letter.toLowerCase();
-    const delta = c.grade >= 3 && i > 0 ? IT[c.grade][i] - IT[c.grade - 1][i] : 0;
+    const it = IT[c.grade][i]; const L = c.letter.toLowerCase(); const big = i >= BIG;
+    const delta = c.grade >= 3 && i > 0 && !big ? IT[c.grade][i] - IT[c.grade - 1][i] : 0; // Δ chỉ áp dụng đến 500 mm
     if (L === 'js') return { up: it / 2, lo: -it / 2, it, hole: c.hole };
     const S = SHAFT[L]; if (!S) return null;
     const fv = S.sub ? S.v[si] : S.v[i]; if (fv == null) return null;
@@ -65,7 +88,8 @@
     }
     if (!S.lower) { const EI = -fv; return { up: EI + it, lo: EI, it, hole: true }; }
     let ES;
-    if (L === 'k') ES = c.grade <= 8 ? -fv + delta : 0;
+    if (big) ES = L === 'k' ? 0 : -fv; // trên 500 mm: K = 0, M…U = −ei, không cộng Δ
+    else if (L === 'k') ES = c.grade <= 8 ? -fv + delta : 0;
     else if (L === 'm') ES = c.grade <= 8 ? -fv + delta : -fv;
     else if (L === 'n') ES = i === 0 ? -4 : c.grade <= 8 ? -fv + delta : 0;
     else ES = c.grade <= 7 ? -fv + delta : -fv;
@@ -79,8 +103,8 @@
     const type = minC >= 0 ? 'clearance' : maxC <= 0 ? 'interference' : 'transition';
     return { hole: ho, shaft: sh, maxClearance: maxC, minClearance: minC, type, typeName: { clearance: 'Lắp lỏng (có độ hở)', transition: 'Lắp trung gian', interference: 'Lắp chặt (có độ dôi)' }[type] };
   }
-  const HOLE_CLASSES = ['C11', 'D9', 'D10', 'E8', 'E9', 'F7', 'F8', 'G6', 'G7', 'H6', 'H7', 'H8', 'H9', 'H10', 'H11', 'JS6', 'JS7', 'K6', 'K7', 'M6', 'M7', 'N6', 'N7', 'P6', 'P7', 'R7', 'S7', 'T7', 'U7'];
-  const SHAFT_CLASSES = ['c11', 'd9', 'd10', 'e7', 'e8', 'e9', 'f6', 'f7', 'f8', 'g5', 'g6', 'h5', 'h6', 'h7', 'h8', 'h9', 'h11', 'js5', 'js6', 'js7', 'k5', 'k6', 'm5', 'm6', 'n5', 'n6', 'p5', 'p6', 'r6', 's6', 't6', 'u6'];
+  const HOLE_CLASSES = ['A11', 'B11', 'B12', 'C11', 'D9', 'D10', 'E8', 'E9', 'F7', 'F8', 'G6', 'G7', 'H6', 'H7', 'H8', 'H9', 'H10', 'H11', 'JS6', 'JS7', 'K6', 'K7', 'M6', 'M7', 'N6', 'N7', 'P6', 'P7', 'R7', 'S7', 'T7', 'U7', 'X7', 'Z7', 'ZA8', 'ZB8', 'ZC8'];
+  const SHAFT_CLASSES = ['a11', 'b11', 'b12', 'c11', 'd9', 'd10', 'e7', 'e8', 'e9', 'f6', 'f7', 'f8', 'g5', 'g6', 'h5', 'h6', 'h7', 'h8', 'h9', 'h11', 'js5', 'js6', 'js7', 'k5', 'k6', 'm5', 'm6', 'n5', 'n6', 'p5', 'p6', 'r6', 's6', 't6', 'u6', 'v6', 'x6', 'y6', 'z6', 'za7', 'zb8', 'zc8'];
   const COMMON_FITS = [
     ['H11/c11', 'Lỏng nhiều — chi tiết lắp lỏng, giãn nở nhiệt lớn'],
     ['H9/d9', 'Lỏng — quay tự do, ổ trượt tốc độ thấp'],
@@ -93,7 +117,7 @@
     ['H7/s6', 'Ép — truyền mô-men, lắp ép nóng/ép thủy lực'],
     ['H7/u6', 'Ép mạnh — mối ghép cố định vĩnh viễn'],
   ];
-  CAD.ISO286 = { deviations, fit, parseClass, IT, HOLE_CLASSES, SHAFT_CLASSES, COMMON_FITS };
+  CAD.ISO286 = { deviations, fit, parseClass, IT, MAIN, SUB, DMAX, HOLE_CLASSES, SHAFT_CLASSES, COMMON_FITS };
 
   /* ================== Dung sai trên kích thước ================== */
   Object.assign(CAD.DEFAULT_DIMSTYLE, { dimtdec: 3, dimtfac: 0.7 });
@@ -272,7 +296,7 @@
   };
   E.snapPts = (e, doc) => (e.type === 'fcf' ? { end: [], mid: [], cen: [], qua: [], node: [], ins: [e.p] } : b2.snapPts(e, doc));
   E.grips = (e, doc) => (e.type === 'fcf' ? [e.p] : b2.grips(e, doc));
-  E.moveGrip = (e, i, p) => { if (e.type !== 'fcf') return b2.moveGrip(e, i, p); e.p = G.copy(p); return e; };
+  E.moveGrip = (e, i, p, doc) => { if (e.type !== 'fcf') return b2.moveGrip(e, i, p, doc); e.p = G.copy(p); return e; };
   E.transform = (e, m) => {
     if (e.type !== 'fcf') return b2.transform(e, m);
     const v = CAD.M.vec(m, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) }); e.p = CAD.M.apply(m, e.p);
@@ -290,5 +314,49 @@
   };
   E.TYPE_NAMES.fcf = 'Khung dung sai hình học (GD&T)';
 
-  CAD.Tol = { TOL_MODES, tolParts, dimDeviation, fmtDev, GDT, MODS, fcfGeom, parseAcadTol, toAcadTol, glyph };
+  /* ================== Chuỗi kích thước (tolerance stack-up) ==================
+     Khâu khép kín A0 = Σ hướng·Aᵢ (khâu tăng +1, khâu giảm −1). Hai phương pháp:
+     - Cực đại – cực tiểu (worst case): T0 = Σ Tᵢ, chắc chắn lắp được 100 %.
+     - Xác suất (RSS): mỗi khâu phân bố chuẩn, ±3σ = ±Tᵢ/2 → σ0 = √Σ(Tᵢ/6)², T0 = 6σ0 (tỉ lệ đạt 99,73 %).
+     Đơn vị mm. links: [{name, nom, up, lo, dir}] */
+  const erf = (x) => { // Abramowitz–Stegun 7.1.26 (sai số < 1,5e-7)
+    const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return x >= 0 ? y : -y;
+  };
+  const Phi = (z) => 0.5 * (1 + erf(z / Math.SQRT2));
+  function stack(links, opt = {}) {
+    const L = (links || []).filter((l) => l && isFinite(l.nom)).map((l) => {
+      const up = +l.up || 0, lo = +l.lo || 0; const hi = Math.max(up, lo), low = Math.min(up, lo);
+      return { name: l.name || '', nom: +l.nom, up: hi, lo: low, dir: l.dir < 0 ? -1 : 1, T: hi - low, mid: (hi + low) / 2 };
+    });
+    if (!L.length) return null;
+    let nom = 0, up = 0, lo = 0, T = 0, mean = 0, T2 = 0;
+    for (const l of L) {
+      nom += l.dir * l.nom; T += l.T; T2 += l.T * l.T; mean += l.dir * (l.nom + l.mid);
+      if (l.dir > 0) { up += l.up; lo += l.lo; } else { up -= l.lo; lo -= l.up; }
+    }
+    const k = opt.k > 0 ? opt.k : 1; // hệ số hiệu chỉnh RSS (vd 1,5 theo Bender); 1 = RSS chuẩn
+    const Trss = Math.sqrt(T2) * k, sigma = Trss / 6;
+    const wc = { nom, up, lo, T, min: nom + lo, max: nom + up };
+    const rss = { nom, mean, T: Trss, sigma, up: mean - nom + Trss / 2, lo: mean - nom - Trss / 2, min: mean - Trss / 2, max: mean + Trss / 2 };
+    L.forEach((l) => { l.pWC = T > 0 ? l.T / T * 100 : 0; l.pRSS = T2 > 0 ? l.T * l.T / T2 * 100 : 0; });
+    const r = { links: L, wc, rss, k };
+    const sp = opt.spec;
+    if (sp && (isFinite(sp.min) || isFinite(sp.max))) {
+      const mn = isFinite(sp.min) ? +sp.min : -Infinity, mx = isFinite(sp.max) ? +sp.max : Infinity;
+      const yieldP = sigma > 0 ? Phi((mx - mean) / sigma) - Phi((mn - mean) / sigma) : (mean >= mn && mean <= mx ? 1 : 0);
+      r.spec = { min: mn, max: mx, wcOk: wc.min >= mn - 1e-12 && wc.max <= mx + 1e-12, rssOk: rss.min >= mn - 1e-12 && rss.max <= mx + 1e-12,
+        yield: yieldP, ppm: Math.max(0, (1 - yieldP) * 1e6) };
+    }
+    return r;
+  }
+  /** Khâu từ một kích thước trên bản vẽ (giá trị đo + dung sai đã ghi; không có dung sai → 0) */
+  function linkFromDim(e, dir = 1) {
+    const dv = dimDeviation(e) || { up: 0, lo: 0 };
+    const v = E.dimValue(e); const pre = e.dt === 'diameter' ? 'Ø' : e.dt === 'radius' ? 'R' : '';
+    const code = e.tol && e.tol.mode === 'fit' ? String(e.tol.fit || '').split('/')[0] : '';
+    return { name: pre + G.fmt(v, 3) + (code ? ' ' + code : ''), nom: v, up: dv.up, lo: dv.lo, dir, id: e.id, hasTol: !!dimDeviation(e) };
+  }
+
+  CAD.Tol = { stack, linkFromDim, Phi, TOL_MODES, tolParts, dimDeviation, fmtDev, GDT, MODS, fcfGeom, parseAcadTol, toAcadTol, glyph };
 })(globalThis.CAD = globalThis.CAD || {});

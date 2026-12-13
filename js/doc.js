@@ -8,7 +8,7 @@
 
     reset() {
       this.model = []; this.layouts = []; this.space = 'MODEL'; this.vpId = null;
-      this.blocks = {}; this.blockVer = 0; this.edit = null;
+      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode;
       this.layers = [{ name: '0', color: 7, lt: 'CONTINUOUS', lw: 0.25, on: true, frozen: false, locked: false, plot: true }];
       this.curLayer = '0';
       this.curColor = 'BYLAYER'; this.curLt = 'BYLAYER'; this.curLw = -1;
@@ -16,7 +16,7 @@
       this.ltscale = 1;
       this.textH = 2.5;
       this.nextId = 1;
-      this.undoStack = []; this.redoStack = [];
+      this.clearUndo();
       this.dirty = false;
       this.fileName = null; this.filePath = null; this.dxfVersion = 'R2018'; this.fileFormat = 'DXF'; this.dwgVer = 'ACAD2018';
       this.index = new Map();
@@ -62,7 +62,9 @@
       return l;
     }
     layerOf(e) { return this.layer(e.layer) || this.layers[0]; }
-    isVisible(e) { const l = this.layerOf(e); return l.on && !l.frozen; }
+    isVisible(e) { const l = this.layerOf(e); if (!l.on || l.frozen) return false; const f = this._vpFrz; return !(f && f.length && f.includes(l.name)); }
+    /** Layer đóng băng trong khung nhìn đang sửa (áp cho đối tượng mô hình khi chọn / bắt điểm) */
+    vpFrozen() { const v = this.activeVp(); return v && v.frz && v.frz.length ? v.frz : null; }
     isEditable(e) { const l = this.layerOf(e); return l.on && !l.frozen && !l.locked && !this.isLockedByEdit(e); }
     /** REFEDIT: đối tượng ngoài tập làm việc bị khoá */
     isLockedByEdit(e) {
@@ -117,40 +119,203 @@
 
     /* ----- Hoàn tác ----- */
     state() {
-      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit });
+      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode });
     }
     load(json) {
       const s = typeof json === 'string' ? JSON.parse(json) : json;
       this.model = s.model || s.entities || []; this.layouts = s.layouts || []; this.space = s.space && this.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL'; this.layers = s.layers; this.blocks = s.blocks || {}; this.blockVer = (this.blockVer || 0) + 1; this.curLayer = s.curLayer;
       this.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); this.ltscale = s.ltscale || 1;
       this.nextId = s.nextId || (this.allEntities().reduce((m, e) => Math.max(m, e.id || 0), 0) + 1);
-      this.textH = s.textH || 2.5; this.edit = s.edit || null;
-      this.rebuildIndex();
+      this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode;
+      this.rebuildIndex(); if (this.undo_) this.undo_.base = null;
     }
-    /** Ghi điểm khôi phục trước mỗi thay đổi */
-    checkpoint(label) {
-      this.undoStack.push({ label, s: this.state() });
-      if (this.undoStack.length > 200) this.undoStack.shift();
-      this.redoStack = [];
-    }
-    undo() {
-      const u = this.undoStack.pop(); if (!u) return null;
-      this.redoStack.push({ label: u.label, s: this.state() });
-      this.load(u.s); this.dirty = true; this.emit('change'); this.emit('layers'); return u.label;
-    }
-    redo() {
-      const r = this.redoStack.pop(); if (!r) return null;
-      this.undoStack.push({ label: r.label, s: this.state() });
-      this.load(r.s); this.dirty = true; this.emit('change'); this.emit('layers'); return r.label;
-    }
+
+    /* ----- Hoàn tác theo phần thay đổi (xem UndoLog) ----- */
+    clearUndo() { this.undo_ = new UndoLog(this); }
+    get undoStack() { return this.undo_.stack; }
+    get redoStack() { return this.undo_.redo; }
+    /** Ghi điểm khôi phục trước mỗi thay đổi: chốt phần thay đổi của bước trước, mở bước mới */
+    checkpoint(label) { this.undo_.open(label); }
+    /** Bỏ bước vừa mở (thao tác thất bại, không đổi gì) */
+    cancelCheckpoint() { this.undo_.cancel(); }
+    /** Dựng sẵn bản nền (chạy lúc rảnh sau khi mở file lớn); trả về true khi xong */
+    primeUndo(budgetMs) { return this.undo_.prime(budgetMs); }
+    undo() { const l = this.undo_.step(true); if (l != null) { this.dirty = true; this.emit('change'); this.emit('layers'); } return l; }
+    redo() { const l = this.undo_.step(false); if (l != null) { this.dirty = true; this.emit('change'); this.emit('layers'); } return l; }
 
     extents(onlyVisible = true) {
       let b = G.bboxEmpty();
       const L = this.curLayout(); if (L && !this.vpId) b = { minx: 0, miny: 0, maxx: L.w, maxy: L.h };
+      // bản vẽ lớn, mọi layer đang hiện: lấy khung bao gốc của chỉ mục không gian (đã đồng bộ) thay vì duyệt từng đối tượng
+      const ix = this._spatial && this._spatial.get(this.entities);
+      if (ix && ix.rev === this.rev && ix.len === this.entities.length && ix.tree.size && (!onlyVisible || this.layers.every((l) => l.on !== false && !l.frozen))) {
+        const r = ix.tree.data; return G.bboxUnion(b, { minx: r.minx, miny: r.miny, maxx: r.maxx, maxy: r.maxy });
+      }
       for (const e of this.entities) { if (onlyVisible && !this.isVisible(e)) continue; const eb = E.bbox(e, this); if (G.bboxValid(eb)) b = G.bboxUnion(b, eb); }
       return b;
     }
   }
+
+  /* ======================= Nhật ký hoàn tác theo phần thay đổi =======================
+     Thay cho việc chụp JSON cả bản vẽ trước mỗi lệnh: giữ một "bản nền" (JSON + chữ ký băm của từng đối tượng mô hình,
+     từng khối, các layout và phần thông số nhỏ). Khi chốt một bước, so chữ ký với bản nền để tìm phần đổi, chỉ lưu
+     JSON trước/sau của đối tượng đổi, vị trí đối tượng thêm/xoá (hoặc cả thứ tự khi bị sắp lại), khối đổi.
+     Danh sách mô hình lớn dùng nhật ký của chỉ mục không gian (CAD.Spatial) để khỏi băm lại toàn bộ. */
+  const SIG = (o) => CAD.Spatial.sigOf(o);
+  const MAX_STEPS = 200, MAX_BYTES = 192 * 1024 * 1024;
+  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, space: d.space });
+  class UndoLog {
+    constructor(doc) { this.doc = doc; this.stack = []; this.redo = []; this.cur = null; this.base = null; this.bytes = 0; this.primeAt = 0; }
+    /** Bản nền: m = id → {o, s, j} (đối tượng, chữ ký, JSON); ids = thứ tự mô hình */
+    prime(budgetMs = Infinity) {
+      const d = this.doc, L = d.model;
+      if (this.base && this.base.list === L && this.base.ready) return true;
+      if (!this.base || this.base.list !== L) {
+        const blocks = new Map(); for (const n of Object.keys(d.blocks)) { const j = JSON.stringify(d.blocks[n]); blocks.set(n, { s: SIG(d.blocks[n]), j }); }
+        this.base = { list: L, m: new Map(), ids: [], i: 0, ready: false, meta: metaOf(d), nid: d.nextId, bkeys: Object.keys(d.blocks).join('\n'), lay: JSON.stringify(d.layouts), laySig: SIG(d.layouts), blocks, ixVer: null };
+      }
+      const b = this.base, t0 = Date.now();
+      for (; b.i < L.length; b.i++) {
+        const e = L[b.i]; b.m.set(e.id, { o: e, s: SIG(e), j: JSON.stringify(e) }); b.ids.push(e.id);
+        if ((b.i & 1023) === 1023 && Date.now() - t0 > budgetMs) { b.i++; return false; }
+      }
+      // phần mô hình đã đổi trong lúc dựng dần: đối chiếu lại toàn bộ ở lần chốt đầu (full)
+      b.ready = true; b.full = true; this.markIndex(true); return true;
+    }
+    /** Ghi phiên bản nhật ký của chỉ mục không gian (không ép đồng bộ: thay đổi sau mốc này sẽ được đối chiếu ở lần chốt sau) */
+    markIndex(sync) {
+      const d = this.doc, L = d.model, S = CAD.Spatial; let ix = null;
+      if (S && L.length >= S.MIN) ix = sync ? S.indexOf(d, L) : (d._spatial && d._spatial.get(L)) || null;
+      this.base.ixVer = ix ? ix.ver : null;
+    }
+    open(label) {
+      this.close(); this.prime();
+      this.cur = { label }; if (this.redo.length) { for (const r of this.redo) this.bytes -= r.bytes || 0; this.redo = []; }
+    }
+    cancel() { const c = this.cur; if (!c) return; this.cur = null; const r = this.diff(); if (r) { r.label = c.label; this.push(r); } }
+    /** Chốt bước đang mở: so với bản nền, lưu phần khác, cập nhật bản nền */
+    close() {
+      const c = this.cur; if (!c) { if (this.base && this.base.ready) this.diff(); return; } // thay đổi ngoài lệnh: nhập vào bản nền
+      this.cur = null; const r = this.diff(); if (r) { r.label = c.label; this.push(r); }
+    }
+    push(r) {
+      this.stack.push(r); this.bytes += r.bytes;
+      while (this.stack.length > MAX_STEPS || (this.bytes > MAX_BYTES && this.stack.length > 1)) this.bytes -= this.stack.shift().bytes;
+    }
+    /** Phần khác giữa bản nền và hiện tại (null nếu không đổi); cập nhật bản nền theo hiện tại */
+    diff() {
+      const d = this.doc, b = this.base; if (!b || !b.ready) return null;
+      const L = d.model; const r = { mod: new Map(), rem: null, add: null, order: null, meta: null, lay: null, blocks: null, bytes: 0 };
+      if (b.list !== L) { b.list = L; b.full = true; }
+      // 1. Thành phần & thứ tự
+      const ids = b.ids; let same = ids.length === L.length;
+      if (same) for (let i = 0; i < L.length; i++) if (L[i].id !== ids[i]) { same = false; break; }
+      const nowIds = same ? ids : L.map((e) => e.id);
+      if (!same) {
+        let rem = [], add = [], ok = false;
+        // nhánh nhanh: chỉ xoá (giữ thứ tự) rồi thêm vào cuối — trường hợp của hầu hết lệnh vẽ / xoá
+        { let i = 0, j = 0; const n = ids.length, m = nowIds.length;
+          while (i < n && j < m) { if (ids[i] === nowIds[j]) { i++; j++; } else { rem.push([i, ids[i]]); i++; } }
+          for (; i < n; i++) rem.push([i, ids[i]]);
+          for (; j < m; j++) add.push([j, nowIds[j]]);
+          // hợp lệ khi không có id vừa bị "xoá" vừa được "thêm" (tức là bị dời chỗ)
+          ok = true; if (rem.length && add.length) { const ad = new Set(add.map((x) => x[1])); for (const [, id] of rem) if (ad.has(id)) { ok = false; break; } } }
+        if (!ok) {
+          const now = new Set(nowIds), old = new Set(ids); rem = []; add = [];
+          for (let i = 0; i < ids.length; i++) if (!now.has(ids[i])) rem.push([i, ids[i]]);
+          for (let i = 0; i < nowIds.length; i++) if (!old.has(nowIds[i])) add.push([i, nowIds[i]]);
+          // thứ tự tương đối của phần chung có giữ không
+          ok = true; { let j = 0; for (let i = 0; i < ids.length && ok; i++) { if (!now.has(ids[i])) continue; while (j < nowIds.length && !old.has(nowIds[j])) j++; if (nowIds[j] !== ids[i]) ok = false; j++; } }
+        }
+        if (ok) { r.rem = rem; r.add = add; } else { r.order = [ids, nowIds]; r.bytes += (ids.length + nowIds.length) * 8; }
+        for (const [, id] of rem) { const en = b.m.get(id); r.mod.set(id, [en.j, null]); b.m.delete(id); }
+      }
+      // 2. Đối tượng đổi nội dung / đổi đối tượng (replace)
+      const check = (e) => {
+        const en = b.m.get(e.id);
+        if (!en) { const j = JSON.stringify(e); r.mod.set(e.id, [null, j]); b.m.set(e.id, { o: e, s: SIG(e), j }); return; }
+        const s = SIG(e); if (en.o === e && s === en.s) return;
+        const j = JSON.stringify(e); if (j !== en.j) r.mod.set(e.id, [en.j, j]);
+        en.o = e; en.s = s; en.j = j;
+      };
+      const S = CAD.Spatial; let cand = null, ix = null;
+      if (!b.full && b.ixVer != null && S && L.length >= S.MIN) { ix = S.indexOf(d, L); cand = ix.changesSince(b.ixVer); }
+      if (cand) { for (const e of cand) if (ix.map.has(e)) check(e); } // chỉ đối tượng còn trong danh sách (đối tượng bị thay/xoá nằm ở phần thành phần)
+      else for (const e of L) check(e);
+      // đối tượng thêm vào phải có mặt trong cand (chỉ mục ghi đối tượng mới) — bảo hiểm: thêm mà chưa có JSON
+      if (r.add) for (const [i, id] of r.add) if (!r.mod.has(id)) check(L[i]);
+      if (r.order) for (let i = 0; i < L.length; i++) if (!b.m.has(L[i].id)) check(L[i]);
+      if (r.order) { const now = new Set(nowIds); for (const id of ids) if (!now.has(id) && b.m.has(id)) { const en = b.m.get(id); r.mod.set(id, [en.j, null]); b.m.delete(id); } }
+      b.ids = nowIds === ids ? ids : nowIds.slice(); b.full = false;
+      // 3. Layout (cả khối), khối (từng khối), thông số nhỏ
+      const ls = SIG(d.layouts); if (ls !== b.laySig) { const j = JSON.stringify(d.layouts); if (j !== b.lay) { r.lay = [b.lay, j]; b.lay = j; } b.laySig = ls; }
+      const names = new Set([...Object.keys(d.blocks), ...b.blocks.keys()]);
+      for (const n of names) {
+        const blk = Object.prototype.hasOwnProperty.call(d.blocks, n) ? d.blocks[n] : null, old = b.blocks.get(n) || null;
+        if (!blk) { if (old) { (r.blocks = r.blocks || {})[n] = [old.j, null]; b.blocks.delete(n); } continue; }
+        const s = SIG(blk); if (old && old.s === s) continue;
+        const j = JSON.stringify(blk); if (!old || old.j !== j) (r.blocks = r.blocks || {})[n] = [old ? old.j : null, j];
+        b.blocks.set(n, { s, j });
+      }
+      const bk = Object.keys(d.blocks).join('\n'); if (bk !== b.bkeys) { r.bkeys = [b.bkeys, bk]; b.bkeys = bk; } // thứ tự khối
+      const meta = metaOf(d); if (meta !== b.meta) { r.meta = [b.meta, meta]; b.meta = meta; }
+      if (d.nextId !== b.nid) { r.nid = [b.nid, d.nextId]; b.nid = d.nextId; }
+      this.markIndex();
+      if (!r.mod.size && !r.order && !(r.rem && r.rem.length) && !(r.add && r.add.length) && !r.lay && !r.blocks && !r.bkeys && !r.meta && !r.nid) return null;
+      for (const [a, c] of r.mod.values()) r.bytes += (a ? a.length : 0) + (c ? c.length : 0);
+      if (r.lay) r.bytes += r.lay[0].length + r.lay[1].length;
+      if (r.meta) r.bytes += r.meta[0].length + r.meta[1].length;
+      if (r.blocks) for (const [a, c] of Object.values(r.blocks)) r.bytes += (a ? a.length : 0) + (c ? c.length : 0);
+      r.bytes += 64; return r;
+    }
+    /** Hoàn tác (back=true) hoặc làm lại một bước; trả về nhãn hoặc null */
+    step(back) {
+      this.close(); this.prime();
+      const from = back ? this.stack : this.redo, to = back ? this.redo : this.stack;
+      const r = from.pop(); if (!r) return null;
+      if (back) this.bytes -= r.bytes;
+      this.apply(r, back ? 0 : 1);
+      if (back) to.push(r); else this.push(r);
+      return r.label;
+    }
+    apply(r, k) {
+      const d = this.doc, b = this.base, L = d.model;
+      const mk = (id) => { const j = r.mod.get(id)[k]; const o = JSON.parse(j); b.m.set(id, { o, s: SIG(o), j }); return o; };
+      if (r.order) {
+        const cur = new Map(L.map((e) => [e.id, e])); const target = r.order[k]; L.length = 0;
+        for (const id of target) L.push(r.mod.has(id) && r.mod.get(id)[k] != null ? mk(id) : cur.get(id));
+        for (const [id, v] of r.mod) if (v[k] == null) b.m.delete(id);
+      } else {
+        const out = k === 0 ? r.add : r.rem, inn = k === 0 ? r.rem : r.add; // bỏ những gì bước này thêm (hoặc xoá lại khi làm lại)
+        if (out && out.length) { const del = new Set(out.map((x) => x[1])); let j = 0; for (let i = 0; i < L.length; i++) if (!del.has(L[i].id)) L[j++] = L[i]; L.length = j; for (const id of del) b.m.delete(id); }
+        if (inn && inn.length) { const ins = inn.slice().sort((x, y) => x[0] - y[0]); for (const [i, id] of ins) L.splice(Math.min(i, L.length), 0, mk(id)); }
+        const pos = new Map(); let need = 0; for (const [id, v] of r.mod) if (v[0] != null && v[1] != null) need++;
+        if (need) {
+          for (let i = 0; i < L.length; i++) if (r.mod.has(L[i].id)) pos.set(L[i].id, i);
+          for (const [id, v] of r.mod) if (v[0] != null && v[1] != null && pos.has(id)) L[pos.get(id)] = mk(id);
+        }
+      }
+      if (r.blocks) {
+        for (const n of Object.keys(r.blocks)) { const j = r.blocks[n][k]; if (j == null) { delete d.blocks[n]; b.blocks.delete(n); } else { const o = JSON.parse(j); d.blocks[n] = o; b.blocks.set(n, { s: SIG(o), j }); } }
+        d.blockVer = (d.blockVer || 0) + 1;
+      }
+      if (r.bkeys) { const nb = {}; for (const n of r.bkeys[k] ? r.bkeys[k].split('\n') : []) if (Object.prototype.hasOwnProperty.call(d.blocks, n)) nb[n] = d.blocks[n]; for (const n of Object.keys(d.blocks)) if (!(n in nb)) nb[n] = d.blocks[n]; d.blocks = nb; b.bkeys = Object.keys(nb).join('\n'); }
+      if (r.nid) { d.nextId = r.nid[k]; b.nid = d.nextId; }
+      if (r.lay) { d.layouts = JSON.parse(r.lay[k]); b.lay = r.lay[k]; b.laySig = SIG(d.layouts); }
+      if (r.meta) {
+        const s = JSON.parse(r.meta[k]); b.meta = r.meta[k];
+        d.layers = s.layers; d.curLayer = s.curLayer; d.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); d.ltscale = s.ltscale || 1;
+        d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode;
+        d.space = s.space && d.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL';
+        b.meta = metaOf(d);
+      } else if (r.lay && d.space !== 'MODEL' && !d.layouts.some((l) => l.name === d.space)) d.space = 'MODEL';
+      b.ids = L.map((e) => e.id); this.markIndex(false);
+      // chỉ mục id: cập nhật phần đổi khi đang làm việc trên mô hình; còn lại dựng lại (danh sách layout nhỏ)
+      if (d.entities === L && !r.order && !r.lay && d.index) { const ix = d.index; for (const [id] of r.mod) ix.delete(id); for (const [id, v] of r.mod) if (v[k] != null) { const en = b.m.get(id); if (en) ix.set(id, en.o); } }
+      else d.rebuildIndex();
+    }
+  }
+  CAD.UndoLog = UndoLog;
 
   /** Bộ layer mẫu theo chuyên ngành */
   CAD.LAYER_TEMPLATES = {

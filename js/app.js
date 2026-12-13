@@ -58,6 +58,7 @@
     /** Bắt đầu sửa mô hình trong khung nhìn vp (đang ở layout) */
     enterVport(vp) {
       const d = this.doc; if (!d.isPaper() || !vp || vp.type !== 'vport') return;
+      if (CAD.Layout.twistOf(vp)) { this.print(CAD.t(`Khung nhìn xoay ${G.fmt(G.deg(CAD.Layout.twistOf(vp)), 2)}°: sửa mô hình trong tab Model (MSM mở đúng vùng của khung nhìn).`), 'err'); return; }
       if (d.vpId) this.exitVport(true);
       this.selection.clear(); d.setVport(vp.id); this.view.enterVport();
       this.ui.refreshAll(); this.view.redraw();
@@ -245,9 +246,10 @@
     pick(sx, sy, filter) {
       const w = this.view.toWorld(sx, sy); const tol = 6 / this.view.scale; let best = null, bd = tol;
       const av = this.view.paperFrame && this.doc.activeVp(); // chỉ chọn trong khung nhìn đang sửa
-      if (av) { const win = CAD.Layout.vportWindow(av); if (w.x < win.minx || w.x > win.maxx || w.y < win.miny || w.y > win.maxy) return null; }
+      if (av && !CAD.Layout.inVport(av, CAD.Layout.modelToPaper(av, w))) return null;
+      const fz = av && av.frz && av.frz.length ? av.frz : null; // layer đóng băng trong khung nhìn đang sửa
       for (const e of CAD.Spatial.query(this.doc, this.doc.entities, { minx: w.x, miny: w.y, maxx: w.x, maxy: w.y }, tol)) { // chỉ mục không gian: chỉ xét đối tượng gần con trỏ
-        if (!this.doc.isVisible(e)) continue; if (filter && !filter(e)) continue;
+        if (!this.doc.isVisible(e) || (fz && fz.includes(this.doc.layerOf(e).name))) continue; if (filter && !filter(e)) continue;
         const b = this.view.bb(e); if (w.x < b.minx - tol || w.x > b.maxx + tol || w.y < b.miny - tol || w.y > b.maxy + tol) continue;
         const d = E.hitDist(e, w, this.doc) + (e.type === 'hatch' ? tol * 0.6 : 0); if (d <= bd) { bd = d; best = e; }
       }
@@ -356,8 +358,9 @@
       const crossing = b.x < a.x;
       const R = { minx: Math.min(a.x, b.x), maxx: Math.max(a.x, b.x), miny: Math.min(a.y, b.y), maxy: Math.max(a.y, b.y) };
       let n = 0;
+      const av = this.view.paperFrame && this.doc.activeVp(); const fz = av && av.frz && av.frz.length ? av.frz : null;
       for (const e of CAD.Spatial.query(this.doc, this.doc.entities, R)) {
-        if (!this.doc.isVisible(e)) continue;
+        if (!this.doc.isVisible(e) || (fz && fz.includes(this.doc.layerOf(e).name))) continue;
         const bb = this.view.bb(e); if (bb.maxx < R.minx || bb.minx > R.maxx || bb.maxy < R.miny || bb.miny > R.maxy) continue;
         if (crossing ? E.crossRect(e, R, this.doc) : E.inRect(e, R, this.doc)) { if (shift) this.selection.delete(e.id); else this.selection.add(e.id); n++; }
       }
@@ -371,12 +374,22 @@
       return G.copy(p);
     }
     startGrip(g) {
-      const app = this; const e0 = this.doc.get(g.id);
-      this.print('** KÉO GRIP ** (Esc để huỷ, gõ toạ độ hoặc khoảng cách)', 'cmd');
+      const app = this; const e0 = this.doc.get(g.id); const d = this.doc;
+      // Grip bấm là xong của khối động: lật ⇄ / trạng thái hiển thị ▼
+      const ck = E.gripClick && E.gripClick(e0, g.i, d);
+      if (ck === 'vis' && this.ui && this.ui.pickMenu) {
+        const blk = d.blocks[String(e0.name).toUpperCase()]; const cur = CAD.Blocks.visState(blk, e0); const s = this.view.toScreen(g.pt);
+        this.ui.pickMenu(s.x, s.y, blk.dyn.vis.states.map((st) => ({ label: st.name, on: st === cur, act: () => { app.commit('GRIP', () => { e0.dyn = Object.assign({}, e0.dyn || {}, { vis: st.name }); }); app.print(CAD.t(`Trạng thái hiển thị: ${st.name}`)); } })));
+        return;
+      }
+      if (ck) { app.commit('GRIP', () => { E.moveGrip(e0, g.i, g.pt, d); }); if (ck === 'vis') app.print(CAD.t(`Trạng thái hiển thị: ${(e0.dyn && e0.dyn.vis) || ''}`)); return; }
+      const info = E.gripInfo && E.gripInfo(e0, d); const gk = info && info[g.i] ? info[g.i].k : null;
+      const msg = { str: '** KÉO GIÃN (khối động) **', rot: '** XOAY (khối động) **', att: '** DỜI THUỘC TÍNH **' }[gk] || '** KÉO GRIP **';
+      this.print(CAD.t(msg) + ' ' + CAD.t('(Esc để huỷ, gõ toạ độ hoặc khoảng cách)'), 'cmd');
       const gen = (function* () {
-        const p = yield C.P('Chỉ định điểm kéo giãn', { base: g.pt, preview: (c) => { const x = E.moveGrip(E.clone(e0), g.i, c); x._c = '#9fc5ff'; return [x]; } });
+        const p = yield C.P('Chỉ định điểm kéo giãn', { base: g.pt, preview: (c) => { const x = E.moveGrip(E.clone(e0), g.i, c, d); x._c = '#9fc5ff'; return [x]; } });
         if (!C.isPt(p)) return;
-        app.commit('GRIP', () => { E.moveGrip(app.doc.get(g.id), g.i, p); });
+        app.commit('GRIP', () => { E.moveGrip(app.doc.get(g.id), g.i, p, app.doc); });
       })();
       this.startGen('GRIP', gen);
     }
@@ -394,13 +407,15 @@
       const inp = $('#cmdInput'); const t = ev.target;
       const inOther = (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') && t !== inp;
       const k = ev.key; const ctrl = ev.ctrlKey || ev.metaKey;
+      if (k === 'F1' && !(ev.ctrlKey || ev.metaKey || ev.altKey)) { ev.preventDefault(); this.runCommand('HELP'); return; }
       const fkeys = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'snap', F10: 'polar', F12: 'dyn' };
       if (fkeys[k]) { ev.preventDefault(); this.toggle(fkeys[k]); return; }
       if (k === 'F2') { ev.preventDefault(); const h = $('#cmdHistory'); h.style.height = h.style.height === '260px' ? '' : '260px'; return; }
       if (inOther) return;
       if (ctrl) {
         const kk = k.toLowerCase();
-        const map = { z: () => this.undo(), y: () => this.redo(), s: () => this.fileSave(ev.shiftKey), o: () => this.fileOpen(), n: () => this.runCommand('NEW'), a: () => this.selectAll(), c: () => this.copyClip(), v: () => this.pasteClip(), p: () => this.plot() };
+        const map = { z: () => this.undo(), y: () => this.redo(), s: () => this.fileSave(ev.shiftKey), o: () => this.fileOpen(), n: () => this.runCommand('NEW'), a: () => this.selectAll(), c: () => this.copyClip(), v: () => this.pasteClip(), p: () => this.plot(), h: () => this.runCommand('HATCH') };
+        if (kk === 'e' && ev.shiftKey) { ev.preventDefault(); if (this.cmd) this.cancel(true); this.runScript('ZOOM E'); return; }
         if (map[kk]) { ev.preventDefault(); if (this.cmd && kk !== 'c') this.cancel(true); map[kk](); }
         return;
       }
@@ -532,30 +547,91 @@
     /** Mở qua Electron (DWG được ODA chuyển sang DXF) */
     async openNative(p) {
       if (p && /\.dwg$/i.test(p)) this.print('Đang chuyển DWG sang DXF bằng ODA File Converter…');
-      this.openResult(await native.openFile(p));
+      return this.openResult(await native.openFile(p));
     }
+    /** Mở kết quả đọc file (trả về Promise: xong khi bản vẽ đã nạp) */
     openResult(r) {
-      if (!r) return;
-      if (r.needOda) { this.ui.odaDialog({ file: r.name }, () => this.openNative(r.path)); return; }
-      if (r.error) { this.print('Không mở được "' + r.name + '": ' + r.error, 'err'); return; }
-      this.loadDXF(r.data, r.name, r.path, !!r.dwg);
+      if (!r) return Promise.resolve(null);
+      if (r.needOda) { this.ui.odaDialog({ file: r.name }, () => this.openNative(r.path)); return Promise.resolve(null); }
+      if (r.error) { this.print('Không mở được "' + r.name + '": ' + r.error, 'err'); return Promise.resolve(null); }
+      return this.loadDXF(r.data, r.name, r.path, !!r.dwg);
     }
-    loadDXF(data, name, path, fromDwg) {
+    /** Đọc DXF (hoặc DXF do ODA chuyển từ DWG). File lớn đọc ở luồng nền (Web Worker): giao diện vẫn phản hồi, có tiến độ và nút Huỷ.
+     *  opts.worker: true/false ép dùng / không dùng luồng nền. Trả về Promise kết quả đọc (null nếu lỗi / huỷ). */
+    loadDXF(data, name, path, fromDwg, opts = {}) {
       const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
       if (!fromDwg && u8.length > 6 && String.fromCharCode(...u8.slice(0, 4)) === 'AC10' && u8.indexOf(10) > 64) {
-        if (native && path) { this.openNative(path); return; }
-        this.print(`"${name}" là file DWG. Bản trình duyệt chỉ mở được DXF; hãy dùng bản cài đặt CADIQQ (mở DWG qua ODA File Converter) hoặc chuyển sang DXF trước.`, 'err'); return;
+        if (native && path) { this.openNative(path); return Promise.resolve(null); }
+        this.print(`"${name}" là file DWG. Bản trình duyệt chỉ mở được DXF; hãy dùng bản cài đặt CADIQQ (mở DWG qua ODA File Converter) hoặc chuyển sang DXF trước.`, 'err'); return Promise.resolve(null);
       }
-      try {
-        const t0 = performance.now();
-        const st = CAD.DXF.load(this.doc, u8);
-        this.doc.fileName = name; this.doc.filePath = path || null; this.doc.dirty = false;
-        this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
-        this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
-        if (fromDwg) this.print(`Đã mở "${name}" (DWG, qua ODA File Converter): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
-        else this.print(`Đã mở "${name}" (DXF ${st.version}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
-        const un = Object.entries(st.unsupported); if (un.length) this.print('Bỏ qua (chưa hỗ trợ): ' + un.map(([k, v]) => `${k}×${v}`).join(', '), 'err');
-      } catch (err) { console.error(err); this.print('Không đọc được file DXF: ' + err.message, 'err'); }
+      if (this.loading) { this.print(CAD.t(`Đang mở "${this.loading.name}", chờ xong hoặc bấm Huỷ.`), 'err'); return Promise.resolve(null); }
+      const t0 = performance.now();
+      const bg = opts.worker != null ? opts.worker : u8.length >= App.WORKER_MIN && typeof Worker !== 'undefined';
+      const done = (st) => { this.afterLoad(st, name, path, fromDwg, t0); return st; };
+      const sync = () => {
+        try { return done(CAD.DXF.load(this.doc, u8)); } catch (err) { console.error(err); this.print('Không đọc được file DXF: ' + err.message, 'err'); return null; }
+      };
+      if (!bg) return Promise.resolve(sync());
+      return this.loadInWorker(u8, name).then(done, (err) => {
+        if (err && err.cancel) { this.print(CAD.t(`Đã huỷ mở "${name}".`)); return null; }
+        if (err && err.parse) { this.print('Không đọc được file DXF: ' + err.message, 'err'); return null; }
+        console.warn('Luồng nền:', err); return sync(); // không tạo được luồng nền (vd. môi trường chặn Worker): đọc trực tiếp
+      });
+    }
+    /** Đọc trong Web Worker, nhận kết quả theo khúc rồi nạp vào bản vẽ hiện tại */
+    loadInWorker(u8, name) {
+      return new Promise((resolve, reject) => {
+        let w; try { w = new Worker('js/dxfworker.js'); } catch (e) { reject(e); return; }
+        const box = this.ui.loadingBox ? this.ui.loadingBox(name, () => { finish(); reject({ cancel: true }); }) : null;
+        const finish = () => { try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); };
+        this.loading = { name, worker: w };
+        const parts = { meta: null, blocks: {}, model: [] }; let started = false;
+        const stage = { read: 'Đọc file', convert: 'Chuyển đối tượng', send: 'Nạp vào bản vẽ' };
+        w.onmessage = (ev) => {
+          const m = ev.data; started = true;
+          try {
+            if (m.t === 'progress') { if (box) box.set(m.p, CAD.t(stage[m.s] || m.s)); }
+            else if (m.t === 'meta') parts.meta = JSON.parse(m.json);
+            else if (m.t === 'block') parts.blocks[m.n] = JSON.parse(m.json);
+            else if (m.t === 'ents') { const a = JSON.parse(m.json); for (let i = 0; i < a.length; i++) parts.model.push(a[i]); if (box) box.set(0.92 + 0.08 * parts.model.length / Math.max(1, parts.meta.nModel), CAD.t(stage.send)); }
+            else if (m.t === 'done') {
+              const st = this.applyLoaded(parts); try { w.terminate(); } catch (e) { /* bỏ qua */ }
+              // dựng chỉ mục không gian từng lát (giao diện vẫn phản hồi), rồi mới vẽ lần đầu
+              const d = this.doc, ix = d.model.length >= CAD.Spatial.MIN ? CAD.Spatial.lazyIndex(d, d.model) : null;
+              const step = () => { if (!this.loading) return; if (ix && !ix.prime(12)) { if (box) box.set(0.97, CAD.t('Dựng chỉ mục không gian')); setTimeout(step, 0); return; } finish(); resolve(st); };
+              step();
+            }
+            else if (m.t === 'error') { finish(); reject({ parse: true, message: m.msg }); }
+          } catch (err) { finish(); reject({ parse: true, message: err.message }); }
+        };
+        w.onerror = (ev) => { ev.preventDefault(); finish(); reject(started ? { parse: true, message: ev.message || 'Worker' } : new Error(ev.message || 'Worker')); };
+        w.postMessage({ buf: u8 }); // sao chép (không chuyển quyền): còn dữ liệu để đọc trực tiếp nếu luồng nền hỏng
+      });
+    }
+    /** Nạp kết quả từ luồng nền vào bản vẽ (giống phần cuối của CAD.DXF.load) */
+    applyLoaded(parts) {
+      const M = parts.meta, d = this.doc;
+      for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
+      const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
+      d.reset();
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode });
+      d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); d.emit('change'); d.emit('layers');
+      return M.st;
+    }
+    afterLoad(st, name, path, fromDwg, t0) {
+      this.doc.fileName = name; this.doc.filePath = path || null; this.doc.dirty = false;
+      this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
+      this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
+      if (fromDwg) this.print(`Đã mở "${name}" (DWG, qua ODA File Converter): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
+      else this.print(`Đã mở "${name}" (DXF ${st.version}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
+      const un = Object.entries(st.unsupported); if (un.length) this.print('Bỏ qua (chưa hỗ trợ): ' + un.map(([k, v]) => `${k}×${v}`).join(', '), 'err');
+      this.primeUndoLater();
+    }
+    /** Dựng bản nền hoàn tác từng phần lúc rảnh (bản vẽ lớn: lệnh đầu tiên khỏi phải chờ) */
+    primeUndoLater() {
+      const d = this.doc; clearTimeout(this._primeT);
+      const step = () => { if (this.doc !== d || this.loading) return; if (!d.primeUndo(12)) this._primeT = setTimeout(step, 30); };
+      this._primeT = setTimeout(step, 400);
     }
     /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2018 | DWG:ACAD2013 | DWG:ACAD2010 */
     saveFormat() { const d = this.doc; return d.fileFormat === 'DWG' && native ? 'DWG:' + (d.dwgVer || 'ACAD2018') : (d.dxfVersion || 'R2018'); }
@@ -589,13 +665,26 @@
     }
     /** Ghi một file DXF phụ (WBLOCK): bản desktop mở hộp thoại lưu của hệ điều hành, bản web tải xuống */
     async saveText(name, txt, ver) {
-      if (native) {
-        const r = await native.saveFile({ name, data: txt, filters: [{ name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }] });
+      if (native) { // chọn đuôi .dwg trong hộp thoại → chuyển sang DWG (ODA File Converter)
+        const dv = this.doc.dwgVer || 'ACAD2018'; const dwgFirst = this.doc.fileFormat === 'DWG';
+        const fx = { name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }, fw = { name: 'AutoCAD ' + dv.replace('ACAD', '') + ' DWG', extensions: ['dwg'] };
+        const r = await native.saveFile({ name: dwgFirst ? name.replace(/\.dxf$/i, '.dwg') : name, data: txt, filters: dwgFirst ? [fw, fx] : [fx, fw], dwgVer: dv });
         if (!r) { this.print('Đã huỷ ghi file.'); return null; }
+        if (r.error === 'NO_ODA') { this.print('Ghi DWG cần ODA File Converter (miễn phí). Hãy cài ODA hoặc chọn đuôi .dxf.', 'err'); return null; }
         if (r.error) { this.print('Không ghi được file: ' + r.error, 'err'); return null; }
         this.print('Đã ghi ' + r.path, 'ok'); return r;
       }
       this.download(txt, name, 'application/dxf'); this.print('Đã tải xuống ' + name, 'ok'); return { name };
+    }
+    /** Ghi file CSV (trích xuất thuộc tính) */
+    async saveCsv(name, txt) {
+      if (native) {
+        const r = await native.saveFile({ name, data: txt, filters: [{ name: 'CSV (Excel)', extensions: ['csv'] }] });
+        if (!r) { this.print('Đã huỷ ghi file.'); return null; }
+        if (r.error) { this.print('Không ghi được file: ' + r.error, 'err'); return null; }
+        this.print('Đã ghi ' + r.path, 'ok'); return r;
+      }
+      this.download(txt, name, 'text/csv;charset=utf-8'); this.print('Đã tải xuống ' + name, 'ok'); return { name };
     }
     download(data, name, mime) {
       const a = document.createElement('a'); const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: mime }));
@@ -619,6 +708,26 @@
         }, 'image/png');
       };
       img.src = url;
+    }
+    /** In hàng loạt: names = tên layout ('' = Model). o.separate: mỗi layout một file. Trả về kết quả ghi file */
+    async publish(names, o = {}) {
+      const d = this.doc; const LY = CAD.Layout; const base = (d.fileName || 'Drawing1').replace(/\.\w+$/, '');
+      const page = (n) => { const L = n ? d.layoutByName(n) : null; return { name: n || 'Model', svg: this.view.toSVG(null, L ? L.name : ''), w: L ? L.w : 0, h: L ? L.h : 0 }; };
+      const pages = names.map(page);
+      const one = pages.map((pg) => LY.publishHTML([pg]));
+      const docs = o.separate ? pages.map((pg, i) => ({ name: LY.fileSafe(base + '-' + pg.name), pages: [one[i]] })) : [{ name: LY.fileSafe(base), pages: one }];
+      if (native && native.printPdf) {
+        this.print(CAD.t(`Đang in ${pages.length} trang ra PDF…`));
+        const r = await native.printPdf({ docs, separate: !!o.separate, path: o.path, dir: o.dir });
+        if (!r) { this.print('Đã huỷ ghi file.'); return null; }
+        if (r.error) { this.print('Không ghi được file: ' + r.error, 'err'); return r; }
+        this.print(CAD.t(`Đã in ${pages.length} trang ra ${r.paths.length} file PDF: ${r.paths.join(', ')}`), 'ok'); return r;
+      }
+      // bản web: hộp thoại in của trình duyệt (chọn "Lưu dưới dạng PDF"), mọi trang trong một lần in
+      const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.append(fr);
+      const w = fr.contentDocument; w.open(); w.write(LY.publishHTML(pages)); w.close();
+      setTimeout(() => { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(() => fr.remove(), 1000); }, 300);
+      this.print(CAD.t(`Mở hộp thoại in ${pages.length} trang — chọn "Lưu dưới dạng PDF".`), 'ok'); return { pages: pages.length };
     }
     plot() {
       const L = this.doc.curLayout(); const page = L ? { w: L.w, h: L.h } : null;
@@ -661,5 +770,7 @@
     }
   }
 
+  App.WORKER_MIN = 2 * 1024 * 1024; // file từ 2 MB đọc ở luồng nền
+  CAD.App = App;
   window.addEventListener('DOMContentLoaded', () => { CAD.app = new App(); CAD.app.focusCanvas(); });
 })(globalThis.CAD = globalThis.CAD || {});

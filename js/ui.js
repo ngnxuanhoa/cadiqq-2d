@@ -54,6 +54,7 @@
     DIMANGULAR: '<path d="M4 20L20 20M4 20L16 6"/><path d="M14 20a10 10 0 0 0-2-8"/>',
     DIMTOL: '<path d="M3 14h10M3 10v8M13 10v8"/><path d="M16 6h5M18.5 3.5v5M16 15h5" stroke-width="1.4"/>',
     TOLERANCE: '<rect x="2" y="7" width="20" height="10"/><path d="M8 7v10M16 7v10"/><circle cx="5" cy="12" r="1.8"/><path d="M2.5 12h5M5 9.5v5M10 12h4" stroke-width="1"/>',
+    STACKUP: '<path d="M2 18h20M2 15v6M9 15v6M15 15v6M22 15v6"/><path d="M4 9h5M11 9h9M4 7v4M9 7v4M11 7v4M20 7v4" stroke-width="1.3"/><path d="M5 3h14" stroke-dasharray="2 2"/>',
     ISOFIT: '<rect x="3" y="4" width="7" height="16"/><rect x="13" y="7" width="7" height="10"/><path d="M1 12h22" stroke-dasharray="2 2"/>',
     NEWLAYOUT: '<rect x="3" y="5" width="18" height="14"/><path d="M14 14h7M14 14v5M17 9v-4" /><path d="M9 2v6M6 5h6" stroke-width="1.6"/>',
     PAGESETUP: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
@@ -78,6 +79,7 @@
     SAVEAS: '<path d="M4 4h13l3 3v13H4z"/><path d="M8 4v5h8V4"/><path d="M10 17h6M13 14v6"/>',
     EXPORT: '<path d="M12 3v12M7 8l5-5 5 5M4 15v6h16v-6"/>',
     PNGOUT: '<rect x="3" y="5" width="18" height="14"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/>',
+    PUBLISH: '<path d="M7 3h8l4 4v6"/><path d="M15 3v4h4"/><path d="M4 7v14h11"/><path d="M14 17h7m-3-3 3 3-3 3"/>',
     PLOT: '<path d="M6 9V3h12v6M6 18H3v-9h18v9h-3M6 14h12v7H6z"/>',
     UNDO: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
     REDO: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
@@ -96,6 +98,8 @@
     ATTDEF: '<path d="M4 6h10M9 6v12"/><rect x="13" y="12" width="8" height="8"/><path d="M15 16h4"/>',
     ATTEDIT: '<path d="M4 6h10M9 6v12"/><path d="M13 21l1-3 6-6 2 2-6 6z"/>',
     WBLOCK: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><rect x="9" y="11" width="6" height="6"/>',
+    ATTDISP: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    ATTEXT: '<rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M3 14h18M9 4v16"/>',
     BPARAMETER: '<path d="M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3"/><circle cx="12" cy="12" r="2"/>',
     BVSTATE: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     BVHIDE: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><path d="M4 4l16 16"/>',
@@ -115,14 +119,14 @@
     ],
     annotate: [
       { t: 'Kích thước', b: [['DIMLINEAR', 'Linear'], ['DIMALIGNED', 'Aligned'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style']] },
-      { t: 'Dung sai', b: [['DIMTOL', 'Dung sai KT'], ['TOLERANCE', 'GD&T'], ['ISOFIT', 'Lắp ghép ISO']] },
+      { t: 'Dung sai', b: [['DIMTOL', 'Dung sai KT'], ['TOLERANCE', 'GD&T'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
       { t: 'Chữ', b: [['TEXT', 'Text']] },
       { t: 'Mẫu chuyên ngành', b: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
     ],
     insert: [
       { t: 'Định nghĩa khối', b: [['BLOCK', 'Tạo khối'], ['INSERT', 'Chèn'], ['BLOCKLIB', 'Thư viện'], ['WBLOCK', 'Ghi ra file']] },
       { t: 'Sửa khối', b: [['BEDIT', 'Block Editor'], ['REFEDIT', 'Sửa tại chỗ'], ['BCLOSE', 'Đóng sửa khối'], ['PURGE', 'Purge']] },
-      { t: 'Thuộc tính khối', b: [['ATTDEF', 'Định nghĩa'], ['ATTEDIT', 'Sửa giá trị']] },
+      { t: 'Thuộc tính khối', b: [['ATTDEF', 'Định nghĩa'], ['ATTEDIT', 'Sửa giá trị'], ['ATTDISP', 'Hiện/ẩn'], ['ATTEXT', 'Trích xuất']] },
       { t: 'Khối động', b: [['BPARAMETER', 'Tham số'], ['BVSTATE', 'Trạng thái'], ['BVHIDE', 'Ẩn'], ['BVSHOW', 'Hiện'], ['DYNPROP', 'Đặt tham số']] },
     ],
     view: [
@@ -132,7 +136,7 @@
     ],
     file: [
       { t: 'Tệp', b: [['NEW', 'Mới'], ['OPEN', 'Mở DXF'], ['SAVE', 'Lưu'], ['SAVEAS', 'Lưu thành']] },
-      { t: 'Xuất & In', b: [['EXPORT', 'SVG'], ['PNGOUT', 'PNG'], ['PLOT', 'In']] },
+      { t: 'Xuất & In', b: [['EXPORT', 'SVG'], ['PNGOUT', 'PNG'], ['PLOT', 'In'], ['PUBLISH', 'In loạt PDF']] },
       { t: 'Layout', b: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']] },
       { t: 'Chỉnh sửa', b: [['UNDO', 'Undo'], ['REDO', 'Redo']] },
     ],
@@ -455,6 +459,11 @@
             }
             if (D.flip) { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = e.dyn && e.dyn.flip ? '1' : '0'; sf.addEventListener('change', () => setDyn({ flip: sf.value === '1' })); row('Lật', sf); }
             if (D.stretch) num('Khoảng cách kéo giãn', () => (e.dyn && typeof e.dyn.dist === 'number' ? e.dyn.dist : G.dist(D.stretch.p1, D.stretch.p2)), (v) => { if (v > 0) e.dyn = Object.assign({}, e.dyn || {}, { dist: v }); });
+            if (D.array && D.stretch) row('Số phần tử mảng', h('input', { value: String(B.arrayCount(D, e)), readonly: true }));
+            if (D.rot) num('Góc xoay (tham số)', () => +G.deg(e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang : D.rot.a0 || 0).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { ang: G.normAng(G.rad(v)) }); });
+          }
+          if (e.attPos && Object.keys(e.attPos).length) {
+            const rb = h('button', { class: 'btn' }, 'Đặt lại vị trí thuộc tính'); rb.addEventListener('click', () => app.commit('PROPS', () => { delete e.attPos; })); row('', rb);
           }
           break;
         }
@@ -478,9 +487,15 @@
           if (e.grad) {
             const gs = h('select'); for (const [k, v] of Object.entries(HT.GRADS)) gs.append(h('option', { value: k }, `${k} — ${v}`)); gs.value = e.grad.name || 'LINEAR';
             gs.addEventListener('change', () => app.commit('PROPS', () => { e.grad.name = gs.value; })); row('Kiểu gradient', gs);
-            for (const [key, lbl] of [['c1', 'Màu 1'], ['c2', 'Màu 2']]) {
+            const nc = h('select'); nc.append(h('option', { value: '2' }, 'Hai màu'), h('option', { value: '1' }, 'Một màu (pha sáng/tối)')); nc.value = e.grad.one ? '1' : '2';
+            nc.addEventListener('change', () => app.commit('PROPS', () => { if (nc.value === '1') { e.grad.one = true; if (e.grad.tint == null) e.grad.tint = 0.75; } else delete e.grad.one; })); row('Số màu', nc);
+            for (const [key, lbl] of e.grad.one ? [['c1', 'Màu']] : [['c1', 'Màu 1'], ['c2', 'Màu 2']]) {
               const ci = h('input', { type: 'color', value: e.grad[key] || '#000000' });
               ci.addEventListener('change', () => app.commit('PROPS', () => { e.grad[key] = ci.value; })); row(lbl, ci);
+            }
+            if (e.grad.one) {
+              const tr = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: e.grad.tint == null ? 0.75 : e.grad.tint, title: '0 = pha đen · 0,5 = giữ màu · 1 = pha trắng' });
+              tr.addEventListener('change', () => app.commit('PROPS', () => { e.grad.tint = +tr.value; })); row('Độ sáng', tr);
             }
             num('Góc', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
             const ce = h('select'); ce.append(h('option', { value: '1' }, 'Có'), h('option', { value: '0' }, 'Không')); ce.value = e.grad.shift ? '0' : '1';
@@ -540,7 +555,20 @@
           ss.addEventListener('change', apply); ss.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { apply(); ss.blur(); } if (ev.key === 'Escape') { ss.value = cur; ss.blur(); } });
           row('Tỉ lệ', h('div', { style: 'display:flex;flex:1' }, ss, dl));
           num('Tâm giấy X', () => e.p.x, (v) => { e.p.x = v; }); num('Tâm giấy Y', () => e.p.y, (v) => { e.p.y = v; });
-          num('Rộng (mm)', () => e.w, (v) => { if (v > 0) e.w = v; }); num('Cao (mm)', () => e.h, (v) => { if (v > 0) e.h = v; });
+          const clp = LY.vportClip(e);
+          num('Rộng (mm)', () => e.w, (v) => { if (v > 0) e.w = v; }, !!clp); num('Cao (mm)', () => e.h, (v) => { if (v > 0) e.h = v; }, !!clp);
+          num('Góc xoay hình (°)', () => +G.deg(LY.twistOf(e)).toFixed(6), (v) => { const c = LY.paperToModel(e, e.p); const t = G.normAng(G.rad(v)); if (Math.abs(t) < 1e-12 || Math.abs(t - G.TAU) < 1e-12) delete e.twist; else e.twist = t; e.vc = c; });
+          if (clp) row('Đường cắt', h('div', { style: 'display:flex;gap:4px;align-items:center' }, h('span', {}, CAD.t(`Đa giác ${clp.length} đỉnh`)),
+            h('button', { class: 'btn', onclick: () => { app.selection.clear(); app.selection.add(e.id); app.runScript('VPCLIP\nDelete\n'); } }, 'Bỏ cắt')));
+          { // layer đóng băng riêng trong khung nhìn này (VPLAYER)
+            const box = h('div', { class: 'vpFrz' }); const fz = new Set(e.frz || []);
+            for (const l of d.layers) {
+              const cb = h('input', { type: 'checkbox' }); cb.checked = fz.has(l.name);
+              cb.addEventListener('change', () => app.commit('VPLAYER', () => { const st = new Set(e.frz || []); if (cb.checked) st.add(l.name); else st.delete(l.name); if (st.size) e.frz = [...st]; else delete e.frz; }));
+              box.append(h('label', { class: 'vpFrzRow', 'data-noi18n': true }, cb, ' ' + l.name));
+            }
+            row(CAD.t(`Đóng băng layer (${fz.size})`), box);
+          }
           num('Tâm mô hình X', () => e.vc.x, (v) => { e.vc.x = v; }); num('Tâm mô hình Y', () => e.vc.y, (v) => { e.vc.y = v; });
           row('', h('div', { style: 'display:flex;gap:4px;flex-wrap:wrap' },
             h('button', { class: 'btn', onclick: () => app.commit('VPSCALE', () => { const nv = LY.fitVport(d, e); e.vc = nv.vc; e.scale = nv.scale; }) }, 'Căn toàn bản vẽ'),
@@ -716,6 +744,17 @@
         setTimeout(() => app.runCommand('ATTDEF'), 0);
       }, true]]);
     }
+    /** Menu chọn nhanh tại vị trí màn hình (toạ độ canvas) — dùng cho grip trạng thái hiển thị của khối động */
+    pickMenu(x, y, items) {
+      document.querySelectorAll('.pickMenu').forEach((m) => m.remove());
+      const r = this.app.view.canvas.getBoundingClientRect(); const m = h('div', { class: 'pickMenu' });
+      for (const it of items) { const b = h('div', { class: 'pmItem' + (it.on ? ' on' : ''), 'data-noi18n': true }, (it.on ? '✓ ' : '\u2003') + it.label); b.addEventListener('mousedown', (ev) => { ev.preventDefault(); ev.stopPropagation(); m.remove(); it.act(); }); m.append(b); }
+      m.style.left = Math.round(r.left + x + 8) + 'px'; m.style.top = Math.round(r.top + y + 8) + 'px'; document.body.append(m);
+      const close = (ev) => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('mousedown', close, true); document.removeEventListener('keydown', esc, true); } };
+      const esc = (ev) => { if (ev.key === 'Escape') { m.remove(); document.removeEventListener('mousedown', close, true); document.removeEventListener('keydown', esc, true); } };
+      setTimeout(() => { document.addEventListener('mousedown', close, true); document.addEventListener('keydown', esc, true); }, 0);
+      return m;
+    }
     /** ATTEDIT / nhấp đúp: sửa giá trị thuộc tính của một tham chiếu khối */
     attEditDialog(e) {
       const app = this.app, d = app.doc, B = CAD.Blocks; const blk = d.blocks[String(e.name).toUpperCase()];
@@ -846,7 +885,7 @@
       const app = this.app, I = CAD.ISO286;
       const sel = [...app.selection].map((id) => app.doc.get(id)).filter((e) => e && e.type === 'dim' && e.dt !== 'angular');
       const st = { D: sel.length ? +G.fmt(E.dimValue(sel[0]), 3) : 25, hole: 'H7', shaft: 'g6' };
-      const Din = h('input', { type: 'number', step: 'any', min: 0.1, max: 500, value: st.D, style: 'width:90px' });
+      const Din = h('input', { type: 'number', step: 'any', min: 0.1, max: 3150, value: st.D, style: 'width:90px' });
       const hs = h('select'); I.HOLE_CLASSES.forEach((c) => hs.append(h('option', { value: c }, c))); hs.value = st.hole;
       const ss = h('select'); I.SHAFT_CLASSES.forEach((c) => ss.append(h('option', { value: c }, c))); ss.value = st.shaft;
       const common = h('select'); common.append(h('option', { value: '' }, '— Lắp ghép thông dụng —')); I.COMMON_FITS.forEach(([f, d]) => common.append(h('option', { value: f }, `${f}  ${d}`)));
@@ -855,7 +894,7 @@
       const upd = () => {
         st.D = parseFloat(Din.value); st.hole = hs.value; st.shaft = ss.value;
         const f = I.fit(st.hole + '/' + st.shaft, st.D);
-        if (!f) { res.innerHTML = '<p class="err">Ngoài phạm vi bảng ISO 286 (0 &lt; D ≤ 500 mm) hoặc miền không định nghĩa ở cỡ này.</p>'; dia.innerHTML = ''; return; }
+        if (!f) { res.innerHTML = '<p class="err">Ngoài phạm vi bảng ISO 286 (0 &lt; D ≤ 3150 mm) hoặc miền không định nghĩa ở cỡ này (a, b, c, v…zc chỉ đến 500 mm).</p>'; dia.innerHTML = ''; return; }
         const lim = (d) => `${G.fmt(st.D + d.lo / 1000, 4)} … ${G.fmt(st.D + d.up / 1000, 4)}`;
         const cl = (v) => (v >= 0 ? `độ hở ${G.fmt(v, 1)} µm` : `độ dôi ${G.fmt(-v, 1)} µm`);
         res.innerHTML = `<table class="tolTbl fitTbl"><tr><th></th><th>Sai lệch trên</th><th>Sai lệch dưới</th><th>Dung sai IT</th><th>Kích thước giới hạn (mm)</th></tr>
@@ -882,6 +921,94 @@
       const btns = [['Đóng']];
       if (sel.length) btns.unshift(['Gán lỗ', () => assign(hs.value)], ['Gán trục', () => assign(ss.value)], ['Gán lắp ghép', () => assign(hs.value + '/' + ss.value), true]);
       this.modal('Dung sai & lắp ghép ISO 286', body, btns);
+    }
+
+    /** In hàng loạt: chọn layout, một file PDF hay mỗi layout một file */
+    publishDialog() {
+      const app = this.app, d = app.doc; const LY = CAD.Layout;
+      const rows = [['', 'Model', null], ...d.layouts.map((L) => [L.name, L.name, L])];
+      const checks = rows.map(([n, lbl, L]) => { const cb = h('input', { type: 'checkbox' }); cb.checked = !!L; return [n, cb, lbl, L]; });
+      const tbl = h('table', { class: 'tolTbl pubTbl' }, h('tr', {}, h('th', {}, ''), h('th', {}, 'Trang'), h('th', {}, 'Khổ giấy'), h('th', {}, 'Số khung nhìn')));
+      for (const [, cb, lbl, L] of checks) {
+        const nv = L ? L.ents.filter((e) => e.type === 'vport').length : 0;
+        tbl.append(h('tr', {}, h('td', {}, cb), h('td', { 'data-noi18n': true }, lbl), h('td', {}, L ? `${L.paper || ''} ${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm` : CAD.t('vừa A3 ngang')), h('td', {}, L ? String(nv) : '')));
+      }
+      const sep = h('select'); sep.append(h('option', { value: '0' }, 'Một file PDF nhiều trang'), h('option', { value: '1' }, 'Mỗi layout một file PDF'));
+      const all = h('button', { class: 'btn', onclick: () => checks.forEach(([, cb, , L]) => { cb.checked = !!L; }) }, 'Chọn mọi layout');
+      const none = h('button', { class: 'btn', onclick: () => checks.forEach(([, cb]) => { cb.checked = false; }) }, 'Bỏ chọn');
+      const body = h('div', { style: 'min-width:520px' }, tbl, h('div', { style: 'display:flex;gap:8px;align-items:center;margin-top:8px' }, all, none, h('span', { style: 'flex:1' }), 'Ghi ra', sep),
+        h('p', { class: 'muted', style: 'font-size:11px' }, 'Mỗi trang in đúng khổ giấy của layout, nét vector, theo thứ tự tab.'));
+      this.modal('In hàng loạt ra PDF', body, [['Huỷ'], ['In ra PDF', () => {
+        const names = checks.filter(([, cb]) => cb.checked).map(([n]) => n); if (!names.length) { app.print(CAD.t('Chưa chọn trang nào.'), 'err'); return false; }
+        CAD.Commands.vars.pendingPublish = { names, separate: sep.value === '1' }; setTimeout(() => app.runCommand('PUBLISH'), 0); return true;
+      }, true]]);
+    }
+    /** Hộp tiến độ khi đọc file ở luồng nền: phủ vùng vẽ (không sửa nhầm bản vẽ cũ), cửa sổ vẫn phản hồi; onCancel: nút Huỷ */
+    loadingBox(name, onCancel) {
+      const bar = h('div', { class: 'loadBar' }, h('i')); const msg = h('div', { class: 'loadMsg' }, CAD.t('Đang chuẩn bị…'));
+      const pct = h('span', { class: 'loadPct' }, '0%');
+      const box = h('div', { class: 'loadBox', role: 'dialog' },
+        h('div', { class: 'loadTitle' }, h('span', {}, CAD.t('Đang mở')), ' ', h('b', { 'data-noi18n': true }, name)), bar,
+        h('div', { class: 'loadRow' }, msg, pct, h('button', { class: 'btn', onclick: () => onCancel && onCancel() }, 'Huỷ')));
+      const ov = h('div', { class: 'loadOverlay' }, box);
+      const host = document.querySelector('#canvasWrap') || document.querySelector('main') || document.body; host.append(ov);
+      const t0 = Date.now(); ov.style.opacity = '0'; setTimeout(() => { ov.style.opacity = ''; }, 150); // file vừa: không nháy hộp
+      return {
+        set(p, stage) { const v = Math.max(0, Math.min(1, p)); bar.firstChild.style.width = (v * 100).toFixed(1) + '%'; pct.textContent = Math.round(v * 100) + '%'; if (stage) msg.textContent = stage + '…'; },
+        close() { ov.remove(); void t0; },
+      };
+    }
+    /** Chuỗi kích thước (tolerance stack-up): bảng khâu, kết quả cực đại–cực tiểu / xác suất, kiểm tra yêu cầu */
+    stackDialog() {
+      const app = this.app, T = CAD.Tol, I = CAD.ISO286;
+      const sel = [...app.selection].map((id) => app.doc.get(id)).filter((e) => e && e.type === 'dim' && e.dt !== 'angular');
+      const links = sel.map((e) => Object.assign(T.linkFromDim(e), { iso: e.tol && e.tol.mode === 'fit' ? String(e.tol.fit || '').split('/')[0] : '' }));
+      if (links.length >= 2) { const big = links.reduce((a, b) => (b.nom > a.nom ? b : a)); links.forEach((l) => { l.dir = l === big ? 1 : -1; }); } // đoán: tổng = khâu tăng, các phần = khâu giảm
+      while (links.length < 2) links.push({ name: '', nom: 10, up: 0.1, lo: -0.1, dir: links.length ? -1 : 1, iso: '' });
+      const st = Object.assign({ min: '', max: '', k: 1 }, this._stackSpec || {});
+      const tb = h('table', { class: 'tolTbl stackTbl' }); const res = h('div', { class: 'stackRes' });
+      const num = (v, f) => { const i = h('input', { type: 'number', step: 'any', value: v, style: 'width:78px' }); i.addEventListener('input', () => { f(parseFloat(i.value)); calc(); }); return i; };
+      const calc = () => {
+        const r = T.stack(links.map((l) => ({ name: l.name, nom: l.nom, up: l.up, lo: l.lo, dir: l.dir })), { spec: { min: parseFloat(st.min), max: parseFloat(st.max) }, k: st.k });
+        this._stackSpec = { min: st.min, max: st.max, k: st.k };
+        tb.querySelectorAll('.bar').forEach((b, i) => { const l = r && r.links[i]; b.style.width = (l ? l.pWC : 0) + '%'; b.title = l ? `${G.fmt(l.pWC, 1)} % | ${G.fmt(l.pRSS, 1)} %` : ''; });
+        if (!r) { res.innerHTML = ''; return; }
+        const W = r.wc, R = r.rss, d = 4, fm = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + G.fmt(Math.abs(v), d);
+        const ok = (b) => `<b class="${b ? 'okc' : 'errc'}">${CAD.t(b ? 'Đạt' : 'Không đạt')}</b>`;
+        res.innerHTML = `<table class="tolTbl"><tr><th>${CAD.t('Khâu khép kín A0')}</th><th>${CAD.t('Sai lệch')}</th><th>${CAD.t('Giới hạn (mm)')}</th><th>T0</th>${r.spec ? `<th>${CAD.t('Yêu cầu')}</th>` : ''}</tr>
+          <tr><td>${CAD.t('Cực đại–cực tiểu')}</td><td>${G.fmt(W.nom, d)} ${fm(W.up)} / ${fm(W.lo)}</td><td>${G.fmt(W.min, d)} … ${G.fmt(W.max, d)}</td><td>${G.fmt(W.T, d)}</td>${r.spec ? `<td>${ok(r.spec.wcOk)}</td>` : ''}</tr>
+          <tr><td>${CAD.t('Xác suất (RSS)')}${r.k !== 1 ? ' ×' + r.k : ''}</td><td>${G.fmt(W.nom, d)} ${fm(R.up)} / ${fm(R.lo)}</td><td>${G.fmt(R.min, d)} … ${G.fmt(R.max, d)}</td><td>${G.fmt(R.T, d)}</td>${r.spec ? `<td>${ok(r.spec.rssOk)}</td>` : ''}</tr></table>
+          ${r.spec ? `<p>${CAD.t('Tỉ lệ đạt ước tính (phân bố chuẩn, mỗi khâu ±3σ)')}: <b>${G.fmt(r.spec.yield * 100, 4)} %</b> — ${G.fmt(r.spec.ppm, 0)} ppm</p>` : ''}`;
+      };
+      const render = () => {
+        tb.innerHTML = '';
+        tb.append(h('tr', {}, ...['#', 'Khâu', 'Danh nghĩa', 'Miền ISO', 'Sai lệch trên', 'Sai lệch dưới', 'Hướng', 'Đóng góp', ''].map((x) => h('th', {}, x))));
+        links.forEach((l, i) => {
+          const nm = h('input', { type: 'text', value: l.name || '', style: 'width:110px' }); nm.addEventListener('input', () => { l.name = nm.value; });
+          const up = num(+G.fmt(l.up, 4), (v) => { l.up = isFinite(v) ? v : 0; }), lo = num(+G.fmt(l.lo, 4), (v) => { l.lo = isFinite(v) ? v : 0; });
+          const iso = h('input', { type: 'text', value: l.iso || '', placeholder: 'H7, g6…', style: 'width:58px', list: 'isoClasses' });
+          const applyIso = () => { const c = iso.value.trim(); l.iso = c; if (!c) return; const dv = I.deviations(c, l.nom); if (!dv) { iso.classList.add('bad'); return; } iso.classList.remove('bad'); l.up = dv.up / 1000; l.lo = dv.lo / 1000; up.value = +G.fmt(l.up, 4); lo.value = +G.fmt(l.lo, 4); calc(); };
+          iso.addEventListener('change', applyIso);
+          const nom = num(+G.fmt(l.nom, 4), (v) => { l.nom = isFinite(v) ? v : 0; }); nom.addEventListener('change', applyIso);
+          const dir = h('select', {}, h('option', { value: '1' }, 'tăng (+)'), h('option', { value: '-1' }, 'giảm (−)')); dir.value = String(l.dir); dir.addEventListener('change', () => { l.dir = +dir.value; calc(); });
+          const del = h('button', { class: 'btn', title: 'Xoá khâu', onclick: () => { if (links.length > 1) { links.splice(i, 1); render(); } } }, '×');
+          tb.append(h('tr', {}, h('td', {}, String(i + 1)), h('td', {}, nm), h('td', {}, nom), h('td', {}, iso), h('td', {}, up), h('td', {}, lo), h('td', {}, dir), h('td', { style: 'width:90px' }, h('div', { class: 'barBox' }, h('div', { class: 'bar' }))), h('td', {}, del)));
+        });
+        calc();
+      };
+      const add = h('button', { class: 'btn', onclick: () => { links.push({ name: '', nom: 10, up: 0.1, lo: -0.1, dir: -1, iso: '' }); render(); } }, '+ Thêm khâu');
+      const mn = h('input', { type: 'number', step: 'any', value: st.min, style: 'width:80px' }), mx = h('input', { type: 'number', step: 'any', value: st.max, style: 'width:80px' });
+      mn.addEventListener('input', () => { st.min = mn.value; calc(); }); mx.addEventListener('input', () => { st.max = mx.value; calc(); });
+      const kk = h('select', {}, h('option', { value: '1' }, 'RSS chuẩn (k = 1)'), h('option', { value: '1.5' }, 'RSS hiệu chỉnh Bender (k = 1,5)')); kk.value = String(st.k); kk.addEventListener('change', () => { st.k = +kk.value; calc(); });
+      const body = h('div', { style: 'min-width:720px' },
+        h('p', { class: 'muted', style: 'font-size:11px;margin-top:0' }, sel.length >= 2 ? 'Đã lấy các kích thước đang chọn. Mặc định: kích thước lớn nhất là khâu tăng, các kích thước còn lại là khâu giảm — kiểm tra lại hướng từng khâu.' : 'Mẹo: chọn các kích thước của chuỗi trước khi mở để lấy giá trị và dung sai tự động. Sai lệch nhập theo mm.'),
+        tb, h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0' }, add, 'Yêu cầu khâu khép kín: nhỏ nhất', mn, 'lớn nhất', mx, kk),
+        res);
+      render();
+      this.modal('Chuỗi kích thước (tolerance stack-up)', body, [['Đóng'], ['Ghi bảng lên bản vẽ', () => {
+        CAD.Commands.vars.pendingStack = { links: links.map((l) => ({ name: l.name, nom: l.nom, up: l.up, lo: l.lo, dir: l.dir })), spec: { min: parseFloat(st.min), max: parseFloat(st.max) }, k: st.k, place: true };
+        setTimeout(() => app.runCommand('STACKUP'), 0);
+      }, true]]);
     }
 
     layerDialog() {

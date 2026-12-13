@@ -165,7 +165,7 @@
     if (typeof v === 'number') { f64[0] = v; h = Math.imul(h ^ i32[0], 16777619); return Math.imul(h ^ i32[1], 16777619); }
     if (typeof v === 'string') { h = Math.imul(h ^ v.length, 16777619); for (let i = 0; i < v.length; i++) h = Math.imul(h ^ v.charCodeAt(i), 16777619); return h; }
     if (v === null || typeof v !== 'object') return Math.imul(h ^ (v === true ? 3 : v === false ? 5 : 11), 16777619);
-    if (dp > 6) return h;
+    if (dp > 32) return h; // đủ sâu cho biên mặt cắt (loops → cạnh → điểm)
     if (Array.isArray(v)) { h = Math.imul(h ^ (v.length + 17), 16777619); for (let i = 0; i < v.length; i++) h = hashVal(h, v[i], dp + 1); return h; }
     let n = 0; for (const k in v) { if (k.charCodeAt(0) === 95) continue; n++; h = hashVal(h, v[k], dp + 1); } // bỏ khoá tạm "_..."
     return Math.imul(h ^ n, 16777619);
@@ -213,6 +213,24 @@
       this.rev = d.rev; this.len = L.length; this.stats.syncs++; this.stats.last = Date.now() - t0; this.stats.moved = moved;
       return this;
     }
+    /** Dựng dần (từng lát budgetMs) để luồng chính không bị treo sau khi mở bản vẽ lớn; trả về true khi xong.
+     *  Nếu bản vẽ đổi giữa chừng, các mục đã tính vẫn dùng được: sync() bình thường sẽ hoàn tất. */
+    prime(budgetMs = 12) {
+      const d = this.doc, L = this.list;
+      if (this.rev === d.rev && this.len === L.length) return true;
+      if (this._pRev !== d.rev || this._pLen !== L.length) { this._pi = 0; this._pRev = d.rev; this._pLen = L.length; }
+      const t0 = Date.now();
+      while (this._pi < L.length) {
+        const e = L[this._pi]; let en = this.map.get(e);
+        if (!en) { en = { e, sig: sigOf(e), ord: this._pi, mark: 0, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en); } else en.ord = this._pi;
+        this._pi++;
+        if ((this._pi & 511) === 0 && Date.now() - t0 > budgetMs) return false;
+      }
+      if (this.map.size !== L.length) { this.sync(); return true; } // có mục cũ không còn: để sync dọn
+      this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
+      this.gsig = this.globalSig(); this.ver++; this.log.push({ ver: this.ver, full: true, ents: null }); if (this.log.length > 64) this.log.shift();
+      this.rev = d.rev; this.len = L.length; this._pi = 0; return true;
+    }
     box(en) {
       const b = E.bbox(en.e, this.doc); en.ok = !!(b && isFinite(b.minx) && b.minx <= b.maxx);
       if (en.ok) { en.minx = b.minx; en.miny = b.miny; en.maxx = b.maxx; en.maxy = b.maxy; }
@@ -259,5 +277,10 @@
     return out;
   }
   CAD.RTree = RTree;
-  CAD.Spatial = { SpatialIndex, indexOf, query, sigOf, MIN };
+  /** Chỉ mục của danh sách (tạo nếu chưa có) nhưng chưa đồng bộ — dùng với prime() */
+  function lazyIndex(doc, list) {
+    let m = doc._spatial; if (!m) { m = new WeakMap(); Object.defineProperty(doc, '_spatial', { value: m, writable: true, enumerable: false }); }
+    let ix = m.get(list); if (!ix) { ix = new SpatialIndex(doc, list); m.set(list, ix); } return ix;
+  }
+  CAD.Spatial = { SpatialIndex, indexOf, lazyIndex, query, sigOf, MIN };
 })(globalThis.CAD);
