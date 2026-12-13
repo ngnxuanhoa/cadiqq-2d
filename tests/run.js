@@ -1585,6 +1585,94 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   ok(GL.layer() === null, 'GPU: không có WebGL (node) → lớp GPU null, vẽ bằng Canvas2D');
 }
 
+{
+  // Lớp GPU cập nhật từng phần: ngữ cảnh WebGL giả ghi lại nội dung bộ đệm; so với bản dựng lại từ đầu sau mỗi lần sửa
+  const mockGL = () => {
+    let cur = null; const calls = { data: 0, sub: 0 };
+    const o = {
+      ARRAY_BUFFER: 1, STATIC_DRAW: 2, DYNAMIC_DRAW: 3, calls,
+      createBuffer: () => ({ f: new Float32Array(0) }), deleteBuffer(b) { b.deleted = true; }, bindBuffer(t, b) { cur = b; },
+      bufferData(t, d) { calls.data++; cur.f = typeof d === 'number' ? new Float32Array(d / 4) : new Float32Array(d); },
+      bufferSubData(t, off, d) { calls.sub++; if (off % 4 || off / 4 + d.length > cur.f.length) throw new Error('bufferSubData ngoài bộ đệm'); cur.f.set(d, off / 4); },
+      createShader: () => ({}), createProgram: () => ({}), getShaderParameter: () => true, getProgramParameter: () => true,
+      getAttribLocation: () => 0, getUniformLocation: () => ({}), getExtension: () => null,
+    };
+    return new Proxy(o, { get: (t, k) => (k in t ? t[k] : () => {}) });
+  };
+  const GLL = CAD.GL.GLLayer;
+  // nội dung đang hiển thị: mỗi hình (đoạn / tam giác) một chuỗi, theo lô; bỏ đỉnh đã tắt; bỏ số thứ tự mặt cắt (so riêng)
+  const content = (g) => {
+    const out = [];
+    for (const b of [...g.batches, ...g.tbatches]) {
+      const st = b.stride || 3, k = b.kind === 'f' ? 3 : 2;
+      for (const sg of b.segs) {
+        if (sg.buf.deleted) out.push('XÓA');
+        const f = sg.buf.f; ok(sg.n <= sg.cap && sg.n * st <= f.length, 'GPU từng phần: số đỉnh trong khúc ≤ dung lượng');
+        for (let v = 0; v + k <= sg.n; v += k) {
+          if (f[v * st] > 1e29) continue; let s = b.key + ':';
+          for (let j = 0; j < k; j++) s += [f[(v + j) * st], f[(v + j) * st + 1], f[(v + j) * st + 2]].join(',') + ';';
+          out.push(s);
+        }
+      }
+    }
+    return out.sort().join('\n');
+  };
+  const hatchOrder = (g, list) => { // chủ có mặt cắt theo số thứ tự mặt cắt ↔ theo thứ tự bản vẽ
+    const own = [...g.zOf.keys()].filter((o) => list.includes(o));
+    const byZ = own.slice().sort((a, b) => g.zOf.get(a)[0] - g.zOf.get(b)[0]); const byL = own.slice().sort((a, b) => list.indexOf(a) - list.indexOf(b));
+    return byZ.every((o, i) => o === byL[i]) && own.every((o) => g.zOf.get(o).every((z) => z < g.built.zn));
+  };
+  const d = new CAD.Doc(); const old = CAD.curDoc; CAD.curDoc = d;
+  d.blocks.BG = { name: 'BG', base: { x: 0, y: 0 }, ents: [
+    { type: 'circle', c: { x: 0, y: 0 }, r: 3, layer: '0', color: 'BYBLOCK' }, { type: 'line', p1: { x: -4, y: 0 }, p2: { x: 4, y: 0 }, layer: '0' },
+    { type: 'hatch', loops: [[{ x: -2, y: -2 }, { x: 2, y: -2 }, { x: 2, y: 2 }, { x: -2, y: 2 }]], pat: 'ANSI31', scale: 0.5, ang: 0, layer: '0' }] };
+  d.add({ type: 'line', p1: { x: -1000, y: -1000 }, p2: { x: -999, y: -1000 } }); d.add({ type: 'line', p1: { x: 1000, y: 1000 }, p2: { x: 999, y: 1000 } }); // khung bao cố định → cùng gốc toạ độ
+  for (let i = 0; i < 40; i++) for (let j = 0; j < 20; j++) {
+    const x = i * 20 - 400, y = j * 20 - 200, k = i * 20 + j;
+    d.add({ type: 'line', p1: { x, y }, p2: { x: x + 15, y: y + 5 } });
+    if (k % 3 === 0) d.add({ type: 'circle', c: { x: x + 8, y: y + 8 }, r: 4 + (k % 5) });
+    if (k % 5 === 0) d.add({ type: 'arc', c: { x: x + 8, y: y + 8 }, r: 6, a1: 0.3, a2: 2 });
+    if (k % 7 === 0) d.add({ type: 'pline', closed: k % 2 === 0, pts: [{ x, y, b: 0 }, { x: x + 10, y, b: 0.5 }, { x: x + 10, y: y + 10, b: 0 }] });
+    if (k % 11 === 0) d.add({ type: 'insert', name: 'BG', p: { x: x + 5, y: y + 5 }, sx: 1, sy: 1, rot: 0.2 * k, color: 1 + (k % 3) });
+    if (k % 37 === 0) d.add({ type: 'hatch', loops: [[{ x, y }, { x: x + 12, y }, { x: x + 12, y: y + 12 }, { x, y: y + 12 }]], pat: k % 2 ? 'SOLID' : 'ANSI31', scale: 1, ang: 0 });
+  }
+  const A = new GLL(mockGL()); A.sync(d, d.model, 2); let B0 = A.built;
+  const fresh = () => { A.release(); A.sync(d, d.model, 2); B0 = A.built; }; // dựng lại trước bước cần đo
+  const check = (label, expectPatch = true) => {
+    A.sync(d, d.model, 2); const B = new GLL(mockGL()); B.sync(d, d.model, 2); const ix = CAD.Spatial.indexOf(d, d.model);
+    if (expectPatch) ok(A.built === B0, `GPU từng phần (${label}): cập nhật từng phần, không dựng lại`);
+    ok(content(A) === content(B), `GPU từng phần (${label}): hình trên GPU khớp bản dựng lại từ đầu`);
+    ok(A.others(ix).length === B.others(ix).length && [...A.baked.keys()].every((e) => ix.map.has(e)) && A.baked.size === B.baked.size, `GPU từng phần (${label}): cùng tập đối tượng trên GPU / Canvas2D`);
+    ok(hatchOrder(A, d.model), `GPU từng phần (${label}): thứ tự chồng mặt cắt theo thứ tự bản vẽ`);
+    B0 = A.built;
+  };
+  const step = (label, fn) => { d.checkpoint(label); fn(); CAD.Hatch.updateAssoc(d); d.emit('change'); };
+  const L = d.model;
+  step('MOVE', () => { for (let i = 2; i < L.length; i += 2) CAD.E.transform(L[i], CAD.M.translate(3, -2)); }); // ~50 % đối tượng, có khối & mặt cắt
+  check('di chuyển nửa bản vẽ');
+  fresh(); const g0 = A.gl.calls.sub; let nc = 0; step('COLOR', () => { for (let i = 300; i < 1200; i++) { L[i].color = 5; d.touch(L[i]); nc++; } }); // lô màu mới, đối tượng liền nhau
+  check('đổi màu hàng loạt'); ok(A.gl.calls.sub - g0 < nc / 20, `GPU từng phần: gom khoảng liền nhau — ${A.gl.calls.sub - g0} lần bufferSubData cho ${nc} đối tượng`);
+  step('COLOR', () => { for (let i = 3; i < L.length; i += 3) { L[i].color = 3; d.touch(L[i]); } }); check('đổi màu xen kẽ');
+  step('PEDIT', () => { for (const e of L) if (e.type === 'pline') { e.pts.push({ x: e.pts[0].x - 5, y: e.pts[0].y + 15, b: 0 }); d.touch(e); } }); // số đỉnh đổi
+  check('thêm đỉnh đa tuyến');
+  fresh(); step('ERASE', () => d.remove(L.filter((e, i) => i > 2 && i % 4 === 1).map((e) => e.id)));
+  check('xoá');
+  step('COPY', () => { for (const e of L.slice(2, 600)) { const c = CAD.E.transform(CAD.E.clone(e), CAD.M.translate(1, 1)); delete c.id; d.add(c, true); } });
+  check('sao chép (thêm cuối, mặt cắt mới nằm trên)');
+  ok([...A.batches, ...A.tbatches].some((b) => b.segs.length > 1), 'GPU từng phần: lô hết chỗ → thêm khúc bộ đệm mới');
+  d.undo(); check('hoàn tác sao chép'); d.undo(); check('hoàn tác xoá (mặt cắt trả lại đúng thứ tự chồng)'); fresh(); d.undo(); d.undo(); check('hoàn tác đa tuyến + màu');
+  fresh(); d.redo(); check('làm lại đổi màu'); d.undo(); d.undo(); d.undo(); check('hoàn tác di chuyển (có thể dựng lại)', false);
+  // chèn mặt cắt mới vào giữa thứ tự vẽ: số thứ tự không giữ được → dựng lại, vẫn đúng
+  const h = { type: 'hatch', id: d.nextId++, loops: [[{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }]], pat: 'SOLID', scale: 1, ang: 0, layer: '0' };
+  d.checkpoint('MID'); L.splice(5, 0, h); d.index.set(h.id, h); d.emit('change');
+  A.sync(d, d.model, 2); ok(A.built !== B0, 'GPU từng phần: mặt cắt mới chen giữa thứ tự vẽ → dựng lại'); check('mặt cắt chen giữa', false);
+  // sửa lặp lại cả bản vẽ: đỉnh đã tắt quá nửa → dựng lại (thu hồi bộ nhớ), vẫn đúng
+  let rebuilt = false; const B1 = A.built;
+  for (let r = 0; r < 4 && !rebuilt; r++) { step('MOVE', () => { for (const e of L) CAD.E.transform(e, CAD.M.translate(0.5, 0)); }); A.sync(d, d.model, 2); rebuilt = A.built !== B1; }
+  ok(rebuilt && A.dead === 0, 'GPU từng phần: đỉnh đã tắt quá nửa → dựng lại'); check('sau khi dựng lại', false);
+  CAD.curDoc = old;
+}
+
 console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
 {
   const T = CAD.Tol; const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
@@ -1664,5 +1752,46 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
   }
 }
 
-console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);
-process.exit(fail ? 1 : 0);
+console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
+{
+  const fx = path.join(__dirname, 'dwg');
+  for (const f of ['sample_r2000.dwg', 'sample_r2018.dwg', 'sample.dxf']) {
+    const d = new CAD.Doc(); CAD.DXF.load(d, new Uint8Array(fs.readFileSync(path.join(fx, f))));
+    for (const v of ['AC1015', 'AC1018', 'AC1032']) { const u = CAD.DWG.write(d, { version: v }); const r = CAD.DWG.verify(d, u); ok(r.length === 0, `verify ${f} ${v}: ${r.join('; ')}`); }
+    const u = CAD.DWG.write(d, { version: 'AC1032' });
+    ok(CAD.DWG.verify(d, u.slice(0, u.length >> 1)).length > 0, `verify ${f}: file cụt bị phát hiện`);
+    const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); d2.model.pop();
+    ok(CAD.DWG.verify(d, CAD.DWG.write(d2, { version: 'AC1032' })).some((m) => /Model/.test(m)), `verify ${f}: thiếu đối tượng bị phát hiện`);
+    const d3 = new CAD.Doc(); CAD.DXF.load(d3, u); const e3 = d3.model.find((e) => e.p1 || e.c || e.p);
+    if (e3) { const q = e3.p1 || e3.c || e3.p; q.x += 1; ok(CAD.DWG.verify(d, CAD.DWG.write(d3, { version: 'AC1032' })).some((m) => /toạ độ/.test(m)), `verify ${f}: lệch toạ độ bị phát hiện`); }
+  }
+  { // ATTRIB không có ATTDEF trong khối ("mồ côi"): đọc, vẽ, ghi lại; kiểm tra sau ghi bắt được mất giá trị thuộc tính
+    const d = new CAD.Doc(); d.blocks.KHUNG = { name: 'KHUNG', base: { x: 0, y: 0 }, ents: [{ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, layer: '0', color: 'BYBLOCK', lt: 'BYLAYER', lw: -1 }] };
+    d.add({ type: 'insert', name: 'KHUNG', p: { x: 1000, y: 500 }, sx: 2, sy: 2, rot: 0, layer: '0', color: 'BYLAYER', atts: { TEN: 'Mặt bằng' }, xatts: [{ tag: 'TEN', p: { x: 10, y: 5 }, h: 3, rot: 0, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }] });
+    const shown = CAD.Blocks.expand(d.model[0], d).filter((x) => x.type === 'text');
+    ok(shown.length === 1 && shown[0].text === 'Mặt bằng' && Math.abs(shown[0].p.x - 1020) < 1e-9 && Math.abs(shown[0].h - 6) < 1e-9, 'thuộc tính mồ côi được vẽ đúng chỗ, đúng cỡ');
+    ok(CAD.E.bbox(d.model[0], d).maxy > 510, 'khung bao gồm thuộc tính mồ côi');
+    const chk = (d2, how) => { const e = d2.model.find((x) => x.type === 'insert'); ok(e && e.atts && e.atts.TEN === 'Mặt bằng' && e.xatts && e.xatts.length === 1 && Math.abs(e.xatts[0].p.x - 10) < 1e-6 && Math.abs(e.xatts[0].h - 3) < 1e-6, 'thuộc tính mồ côi giữ khi ' + how); };
+    { const d2 = new CAD.Doc(); CAD.DXF.load(d2, CAD.DXF.save(d, { version: 'R2018' })); chk(d2, 'lưu DXF'); }
+    for (const v of ['AC1015', 'AC1018', 'AC1032']) { const u = CAD.DWG.write(d, { version: v }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); chk(d2, 'lưu DWG ' + v); ok(CAD.DWG.verify(d, u).length === 0, 'verify thuộc tính mồ côi ' + v); }
+    const d3 = new CAD.Doc(); CAD.DXF.load(d3, CAD.DWG.write(d, { version: 'AC1032' })); delete d3.model[0].xatts;
+    ok(CAD.DWG.verify(d, CAD.DWG.write(d3, { version: 'AC1032' })).some((m) => /thuộc tính/.test(m)), 'verify bắt được mất giá trị thuộc tính');
+  }
+  const { safeWrite, bakPath } = require('../electron/safewrite');
+  const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
+  (async () => {
+    try {
+      const p = path.join(dir, 'Ban ve.dwg');
+      let r = await safeWrite(p, Buffer.from('v1')); ok(fs.readFileSync(p, 'utf8') === 'v1' && !r.bak, 'safeWrite: file mới, không .bak');
+      r = await safeWrite(p, Buffer.from('v2')); ok(fs.readFileSync(p, 'utf8') === 'v2' && r.bak === bakPath(p) && fs.readFileSync(r.bak, 'utf8') === 'v1', 'safeWrite: giữ bản cũ thành .bak');
+      ok(bakPath(p).endsWith('Ban ve.bak') && bakPath(path.join(dir, 'a.dxf')).endsWith('a.dxf.bak'), 'safeWrite: tên .bak');
+      let threw = false; try { await safeWrite(path.join(dir, 'khong-co', 'x.dwg'), 'x'); } catch (e) { threw = true; }
+      ok(threw, 'safeWrite: thư mục không tồn tại → báo lỗi');
+      ok(fs.readdirSync(dir).every((n) => !/\.tmp$/.test(n)), 'safeWrite: không để lại file tạm');
+      ok(fs.readFileSync(p, 'utf8') === 'v2', 'safeWrite: lỗi không đụng file cũ');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);
+    process.exit(fail ? 1 : 0);
+  })();
+}
+

@@ -3,7 +3,9 @@
    được chia nhỏ thành đoạn thẳng trong toạ độ thế giới, gom theo kiểu nét (màu + dạng đường) vào bộ đệm đỉnh trên GPU.
    Mỗi khung hình chỉ cần đổi ma trận biến đổi → vẽ hàng triệu đoạn trong vài mili giây.
    Dạng đường (nét đứt, chấm gạch...) tính trong bộ tô điểm ảnh theo quãng đường dọc nét.
-   Sửa ít đối tượng: chỉ "tắt" phần đỉnh cũ của chúng (Canvas2D vẽ bản mới); sửa nhiều thì dựng lại.
+   Sửa đối tượng (kể cả hàng loạt, hoàn tác/làm lại): cập nhật từng phần — "tắt" phần đỉnh cũ của chúng (gom các khoảng liền nhau,
+   ghi một lần bằng bufferSubData) rồi ghi bản mới vào cuối lô cùng kiểu nét; lô hết chỗ thì thêm khúc bộ đệm mới (không chép lại
+   bộ đệm cũ). Đỉnh đã tắt gấp đôi đỉnh còn dùng, mặt cắt mới chen giữa thứ tự vẽ, đổi chung (khối, lớp, kiểu kích thước), thu phóng xa → dựng lại.
    Nét có bề dày (khi bật hiển thị bề dày): mỗi đoạn thành một dải hai tam giác dựng trong bộ tô đỉnh
    (instancing, dùng lại đúng bộ đệm đỉnh của nét mảnh), bề dày tính theo điểm ảnh như Canvas2D.
    Chữ (TEXT, thuộc tính, chữ trong khối): mỗi ký tự một hình chữ nhật lấy mẫu từ atlas "trường khoảng cách"
@@ -266,11 +268,20 @@
       float a = smoothstep(${(1 - 0.25).toFixed(2)} - w, ${(1 - 0.25).toFixed(2)} + w, d); if (a < 0.01) discard;
       gl_FragColor = vec4(u_c.rgb * a, a);
     }`;
+  /** Đỉnh suy biến (ngoài màn hình) để tắt n đỉnh có st thành phần */
+  const DEGEN = {};
+  function degen(st, n) {
+    let a = DEGEN[st]; if (!a || a.length < n * st) { a = new Float32Array(Math.max(n, 4096) * st); for (let i = 0; i < a.length; i += st) { a[i] = 1e30; a[i + 1] = 1e30; } DEGEN[st] = a; }
+    return a.subarray(0, n * st);
+  }
+  /** Ghép các khối nhớ tạm của một kiểu nét thành một mảng */
+  function concat(s, st) { const data = new Float32Array(s.n * st); let o = 0; for (const ch of s.chunks) { data.set(ch.f.subarray(0, ch.n), o); o += ch.n; } return data; }
   const rgb = (s) => { const m = /^#?([0-9a-f]{6})$/i.exec(s || ''); const n = m ? parseInt(m[1], 16) : 0xffffff; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255, 1]; };
 
   class GLLayer {
-    constructor() {
-      this.ok = false; this.built = null; this.baked = new Map(); this.batches = []; this.killed = 0; this.stats = {}; this.rest = []; this.loose = new Set();
+    constructor(gl0) {
+      this.ok = false; this.built = null; this.baked = new Map(); this.batches = []; this.tbatches = []; this.bmap = new Map(); this.zOf = new Map(); this.zGone = new Map(); this.hz = 0; this.dead = 0; this.killed = 0; this.stats = {}; this.rest = []; this.loose = new Set();
+      if (gl0) { this.gl = gl0; this.init(); return; } // kiểm thử: ngữ cảnh WebGL giả
       if (typeof document === 'undefined') return;
       this.canvas = document.createElement('canvas');
       let gl = null; try { gl = this.canvas.getContext('webgl', { antialias: true, alpha: true, depth: true, premultipliedAlpha: true, preserveDrawingBuffer: true }); } catch (e) { gl = null; }
@@ -314,7 +325,11 @@
     }
     /** Đối tượng đã nằm trong bộ đệm GPU (Canvas2D bỏ qua) */
     has(e) { return this.baked.has(e); }
-    release() { const gl = this.gl; if (gl) for (const b of [...this.batches, ...(this.tbatches || [])]) gl.deleteBuffer(b.buf); this.batches = []; this.tbatches = []; this.baked = new Map(); this.built = null; this.killed = 0; this.rest = []; this.loose = new Set(); this._others = null; }
+    release() {
+      const gl = this.gl; if (gl) for (const b of [...this.batches, ...(this.tbatches || [])]) for (const sg of b.segs || []) gl.deleteBuffer(sg.buf);
+      this.batches = []; this.tbatches = []; this.bmap = new Map(); this.baked = new Map(); this.built = null; this.killed = 0; this.dead = 0; this.rest = []; this.loose = new Set(); this._others = null;
+      this.zOf = new Map(); this.zGone = new Map(); this.hz = 0;
+    }
     /** Đối tượng Canvas2D phải vẽ (không nằm trên GPU), theo thứ tự bản vẽ */
     others(ix) {
       if (this._others && this._others.ver === ix.ver) return this._others.list;
@@ -325,41 +340,123 @@
       this._others = { ver: ix.ver, list: arr }; return arr;
     }
 
-    /** Đồng bộ bộ đệm với bản vẽ: sửa ít → tắt đỉnh cũ; sửa nhiều / đổi lớp / thu phóng xa → dựng lại */
+    /** Đồng bộ bộ đệm với bản vẽ: đối tượng đổi → tắt đỉnh cũ rồi ghi bản mới vào cuối bộ đệm (cập nhật từng phần);
+     *  đổi chung (khối, lớp, kiểu kích thước...), thu phóng xa, đổi quá 3/4 bản vẽ, đỉnh đã tắt quá nhiều → dựng lại */
     sync(doc, list, scale) {
       const ix = CAD.Spatial.indexOf(doc, list); const B = this.built;
       const lodOk = B && scale <= B.scale * 4 && scale >= B.scale / 16;
       if (B && B.list === list && B.doc === doc && lodOk) {
         if (B.ver === ix.ver) return true;
         const ch = ix.changesSince(B.ver, false); // thay đổi chưa rà soát xong sẽ đến ở phiên bản sau (CAD.Spatial.onLate vẽ lại)
-        if (ch && ch.length + this.killed < Math.max(5000, this.baked.size * 0.1)) {
-          for (const e of ch) { this.kill(e); if (ix.map.has(e)) this.loose.add(e); } // bản mới của đối tượng đã sửa: Canvas2D vẽ
-          B.ver = ix.ver; this._others = null; return true;
-        }
+        let n = 0; if (ch) for (const e of ch) if (ix.map.has(e)) n++; // số đối tượng phải chia nhỏ lại (hoàn tác: bản cũ chỉ cần tắt)
+        if (ch && n <= Math.max(5000, (this.baked.size + this.rest.length) * 0.75) && this.patch(doc, ix, ch)) { B.ver = ix.ver; this._others = null; return true; }
+        this.lastWhy = !ch ? 'all' : this.stats.why || 'many';
       }
-      this.build(doc, list, scale, ix); return true;
+      this.build(doc, list, scale, ix); this.lastWhy = ''; return true;
     }
-    kill(e) {
-      const r = this.baked.get(e); if (!r) return; this.baked.delete(e); this.killed++;
+    /** Tắt đỉnh của các đối tượng (ghi đỉnh suy biến ngoài màn hình): gom các khoảng liền nhau của cùng bộ đệm thành một lần ghi */
+    killAll(ents) {
+      const bySeg = new Map(); let n = 0;
+      for (const e of ents) {
+        const r = this.baked.get(e); if (!r) continue; this.baked.delete(e); this.zOf.delete(e); this.killed++;
+        for (const [sg, off, cnt, b] of r) { let a = bySeg.get(sg); if (!a) { a = []; bySeg.set(sg, a); } a.push(off, cnt); b.dead += cnt; n += cnt; }
+      }
+      this.dead += n; if (!n || !this.gl) return n;
       const gl = this.gl;
-      for (const [b, off, cnt] of r) { const st = b.stride || 3; gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); const z = new Float32Array(cnt * st).fill(1e30); for (let i = 2; i < z.length; i += st) { z[i] = 0; if (st > 3) z[i + 1] = 0; } gl.bufferSubData(gl.ARRAY_BUFFER, off * st * 4, z); }
+      for (const [sg, a] of bySeg) {
+        const idx = []; for (let i = 0; i < a.length; i += 2) idx.push(i); idx.sort((p, q) => a[p] - a[q]);
+        const st = sg.stride; let s0 = -1, s1 = -1;
+        const flush = () => { if (s1 > s0) { gl.bindBuffer(gl.ARRAY_BUFFER, sg.buf); gl.bufferSubData(gl.ARRAY_BUFFER, s0 * st * 4, degen(st, s1 - s0)); } };
+        for (const i of idx) { const o = a[i], c = a[i + 1]; if (o === s1) s1 += c; else { flush(); s0 = o; s1 = o + c; } }
+        flush();
+      }
+      return n;
     }
-    build(doc, list, scale, ix) {
-      const t0 = Date.now(); this.release();
-      const gl = this.gl; const tol = 0.25 / scale;
-      const ext = ix.tree.data; const ox = isFinite(ext.minx) ? (ext.minx + ext.maxx) / 2 : 0, oy = isFinite(ext.miny) ? (ext.miny + ext.maxy) / 2 : 0;
-      const styles = new Map(); const vis = new Map();
+    kill(e) { this.killAll([e]); }
+    /** Cập nhật từng phần: tắt bản cũ của đối tượng đổi, ghi bản mới vào cuối bộ đệm cùng kiểu nét (thiếu chỗ thì thêm khúc bộ đệm mới).
+     *  Trả về false nếu nên dựng lại toàn bộ (đỉnh đã tắt quá nhiều, thứ tự chồng mặt cắt không giữ được) */
+    patch(doc, ix, ch) {
+      const B = this.built; const t0 = Date.now();
+      // mặt cắt giữ số thứ tự cũ theo id (hoàn tác/làm lại thay đối tượng mới cùng id; đối tượng bị xoá: nhớ để hoàn tác trả lại đúng chỗ);
+      // mặt cắt mới phải nằm trên mọi mặt cắt đang có
+      const zStash = new Map();
+      for (const e of ch) { const z = this.zOf.get(e); if (z && e.id != null) { zStash.set(e.id, z.slice()); if (!ix.map.has(e)) this.zGone.set(e.id, z.slice()); } }
+      // sau lần này đỉnh đã tắt gấp đôi đỉnh còn dùng (bản vẽ rất lớn: bằng) → dựng lại luôn để thu hồi bộ nhớ (quyết trước khi ghi gì)
+      let k = 0; for (const e of ch) { const r = this.baked.get(e); if (r) for (const x of r) k += x[2]; }
+      const live = this.totalVerts() - this.dead; // bản mới coi như cùng cỡ bản cũ
+      if (this.dead + k > Math.max(65536, live * (live < 2e6 ? 2 : 1))) { this.stats.why = 'dead'; return false; }
+      this.killAll(ch); const t1 = Date.now();
+      const cur = []; for (const e of ch) { const en = ix.map.get(e); if (en) cur.push(en); }
+      cur.sort((p, q) => p.ord - q.ord);
+      const fresh = []; // [chủ, số thứ tự mới]
+      const zFor = (owner) => {
+        let q = owner.id != null ? zStash.get(owner.id) : null;
+        if (!q && owner.id != null && this.zGone.has(owner.id)) { q = this.zGone.get(owner.id); this.zGone.delete(owner.id); zStash.set(owner.id, q); }
+        if (q && q.length) return q.shift();
+        const z = this.hz++; fresh.push(owner); return z;
+      };
+      const bk = this.baker(doc, 0.25 / B.scale, B.ox, B.oy, zFor, this.stats.hsegs || 0);
+      for (const en of cur) { const e = en.e; this.loose.delete(e); if (!bk.one(e)) this.loose.add(e); }
+      if (fresh.length) { // mặt cắt mới vẽ trên cùng: chỉ đúng khi nó đứng sau mọi mặt cắt khác trong thứ tự bản vẽ
+        const fs = new Set(fresh); let maxOld = -Infinity, minNew = Infinity;
+        for (const o of this.zOf.keys()) if (!fs.has(o)) { const en = ix.map.get(o); if (en && en.ord > maxOld) maxOld = en.ord; }
+        for (const o of bk.zOf.keys()) if (!fs.has(o)) { const en = ix.map.get(o); if (en && en.ord > maxOld) maxOld = en.ord; }
+        for (const o of fresh) { const en = ix.map.get(o); if (en && en.ord < minNew) minNew = en.ord; }
+        if (minNew < maxOld) { this.stats.why = 'order'; return false; }
+      }
+      const t2 = Date.now(); const gl = this.gl; const DYN = gl ? gl.DYNAMIC_DRAW : 0;
+      const put = (s, isText) => { // gộp kiểu nét tạm vào lô cùng khoá: ghi một lần vào khúc cuối (hoặc khúc mới)
+        if (!s.n) return;
+        let b = this.bmap.get(s.key);
+        if (!b) { b = s; b.segs = []; b.dead = 0; b.rgba = rgb(b.color); this.bmap.set(s.key, b); (isText ? this.tbatches : this.batches).push(b); }
+        const st = s.stride || 3; let sg = b.segs[b.segs.length - 1];
+        if (!sg || sg.cap - sg.n < s.n) {
+          const cap = Math.max(s.n * 2, Math.ceil(b.n / 4), 4096);
+          sg = { buf: gl ? gl.createBuffer() : null, n: 0, cap, stride: st }; b.segs.push(sg);
+          if (gl) { gl.bindBuffer(gl.ARRAY_BUFFER, sg.buf); gl.bufferData(gl.ARRAY_BUFFER, cap * st * 4, DYN); }
+        }
+        const data = concat(s, st); const n = s.n;
+        if (gl) { gl.bindBuffer(gl.ARRAY_BUFFER, sg.buf); gl.bufferSubData(gl.ARRAY_BUFFER, sg.n * st * 4, data); }
+        s.seg = sg; s.base = sg.n; s.batch = b; s.chunks = null; s.cur = null; sg.n += n; if (b === s) b.n = n; else b.n += n;
+      };
+      for (const s of bk.styles.values()) put(s, false);
+      for (const s of bk.tstyles.values()) put(s, true);
+      for (const [owner, r] of bk.rec) { for (const x of r) { const s = x[0]; x[0] = s.seg; x[1] += s.base; x[3] = s.batch; } this.baked.set(owner, r); }
+      for (const [o, z] of bk.zOf) this.zOf.set(o, z);
+      this.uploadAtlas();
+      B.zn = this.hz;
+      const st = this.stats; st.patch = Date.now() - t0; st.pKill = t1 - t0; st.pBake = t2 - t1; st.pUp = Date.now() - t2; st.why = ''; st.patched = (st.patched || 0) + cur.length; st.hsegs = bk.hsegs; st.dead = this.dead; st.verts = this.totalVerts();
+      return true;
+    }
+    totalVerts() { let n = 0; for (const b of this.batches) n += b.n; for (const b of this.tbatches || []) n += b.n; return n; }
+    uploadAtlas() {
+      const AT = this.txt ? this.atlas : null; const gl = this.gl; if (!AT || !AT.dirty || !gl) return;
+      gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); // nạp atlas lên GPU (kèm mipmap cho chữ nhỏ)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, ATLAS, ATLAS, 0, gl.ALPHA, gl.UNSIGNED_BYTE, AT.data);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      AT.dirty = false;
+    }
+    /** Bộ chia nhỏ đối tượng thành đỉnh, gom theo kiểu nét (khối nhớ tạm). one(e): false nếu Canvas2D phải vẽ e.
+     *  rec: chủ → [[kiểu, đỉnh đầu, số đỉnh], ...] (các khoảng liền nhau của cùng kiểu đã gộp); zFor(chủ): số thứ tự mặt cắt mới */
+    baker(doc, tol, ox, oy, zFor, hsegs0) {
+      const styles = new Map(); const vis = new Map(); const rec = new Map(); const zOf = new Map();
+      const addRec = (owner, s, start, cnt) => {
+        if (!cnt) return; let r = rec.get(owner); if (!r) { r = []; rec.set(owner, r); }
+        const l = r[r.length - 1]; if (l && l[0] === s && l[1] + l[2] === start) l[2] += cnt; else r.push([s, start, cnt, null]);
+      };
       const visible = (x) => { let v = vis.get(x.layer); if (v === undefined) { v = doc.isVisible(x); vis.set(x.layer, v); } return v; };
       const styleOf = (x) => {
         const plain = !x.type; const color = plain ? x.color : doc.colorOf(x), lt = plain ? x.lt : doc.ltOf(x), lts = x.lts || 1, lw = plain ? x.lw : doc.lwOf(x); const key = color + '|' + lt + '|' + lts + '|' + lw;
-        let s = styles.get(key); if (!s) { s = { color, lt, lts, lw, chunks: [], n: 0, items: [] }; styles.set(key, s); } return s;
+        let s = styles.get(key); if (!s) { s = { key, color, lt, lts, lw, chunks: [], n: 0, stride: 3 }; styles.set(key, s); } return s;
       };
       // chữ: gom theo màu, mỗi ký tự 2 tam giác, đỉnh [x, y, u, v]
       const AT = this.txt ? this.atlas : null; const tstyles = new Map();
       const adv = AT && ((ch) => AT.adv(ch)), glyph = AT && ((ch) => AT.glyph(ch)), kern = AT && ((x, y) => AT.kern(x, y));
       const pushText = (x, owner, color) => {
         if (!AT || !x.text || !(x.h > 0)) return !!AT && !!x.h; // chữ rỗng: coi như đã vẽ
-        color = color || doc.colorOf(x); let s = tstyles.get(color); if (!s) { s = { color, chunks: [], cur: null, n: 0, stride: 4 }; tstyles.set(color, s); }
+        color = color || doc.colorOf(x); const key = 't|' + color; let s = tstyles.get(key); if (!s) { s = { key, color, chunks: [], cur: null, n: 0, stride: 4 }; tstyles.set(key, s); }
         const start = s.n;
         const ok = textQuads(x, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => {
           let A = s.cur; if (!A || A.n + 24 > A.f.length) { A = { f: new Float32Array(Math.min(1 << 21, Math.max(1 << 12, s.n * 4))), n: 0 }; s.chunks.push(A); s.cur = A; }
@@ -369,12 +466,12 @@
           A.n = k; s.n += 6;
         });
         if (!ok) return false;
-        if (s.n > start) { let r = rec.get(owner); if (!r) { r = []; rec.set(owner, r); } r.push([s, start, s.n - start]); }
+        addRec(owner, s, start, s.n - start);
         return true;
       };
       const TEXTY = { text: 1, attdef: 1 }; const asText = (x) => (x.type === 'attdef' ? E.attdefText(x) : x);
       // gom đỉnh: [x, y, quãng đường] cho từng cặp đầu–cuối đoạn (GL_LINES)
-      const push = (s, polys, owner, rec) => {
+      const push = (s, polys, owner) => {
         const grow = () => { const a = { f: new Float32Array(Math.min(1 << 20, Math.max(1 << 12, s.n * 3))), n: 0 }; s.chunks.push(a); s.cur = a; return a; }; // khối nhớ lớn dần
         let arr = s.cur || grow();
         const start = s.n;
@@ -386,30 +483,29 @@
             const f = arr.f; let k = arr.n; f[k++] = x0; f[k++] = y0; f[k++] = d; d += L; f[k++] = x1; f[k++] = y1; f[k++] = d; arr.n = k; s.n += 2;
           }
         }
-        if (s.n > start) { let r = rec.get(owner); if (!r) { r = []; rec.set(owner, r); } r.push([s, start, s.n - start]); } // [bộ đệm, đỉnh đầu, số đỉnh]
+        addRec(owner, s, start, s.n - start); // [bộ đệm, đỉnh đầu, số đỉnh]
       };
       // đỉnh thô [x, y, d] (vùng tô: d = khoảng cách mẫu; đường mẫu mặt cắt: d = khoảng cách mẫu)
-      const kindStyle = (kind, color) => { const key = kind + '|' + color; let s = styles.get(key); if (!s) { s = { kind, color, lt: 'CONTINUOUS', lts: 1, lw: 0, chunks: [], n: 0, stride: 4 }; styles.set(key, s); } return s; };
+      const kindStyle = (kind, color) => { const key = kind + '|' + color; let s = styles.get(key); if (!s) { s = { key, kind, color, lt: 'CONTINUOUS', lts: 1, lw: 0, chunks: [], n: 0, stride: 4 }; styles.set(key, s); } return s; };
       const vtx = (s, x, y, d, z) => { // [x, y, d, thứ tự]
         let A = s.cur; if (!A || A.n + 4 > A.f.length) { A = { f: new Float32Array(Math.min(1 << 20, Math.max(1 << 12, s.n * 4))), n: 0 }; s.chunks.push(A); s.cur = A; }
         const f = A.f; f[A.n++] = x - ox; f[A.n++] = y - oy; f[A.n++] = d; f[A.n++] = z; s.n++;
       };
-      let hz = 0; // số thứ tự mặt cắt (theo thứ tự bản vẽ)
-      const mark = (s, start, owner) => { if (s.n > start) { let r = rec.get(owner); if (!r) { r = []; rec.set(owner, r); } r.push([s, start, s.n - start]); } };
+      const mark = (s, start, owner) => addRec(owner, s, start, s.n - start);
       const FILL = !!this.fill;
       // Mặt cắt: vùng (chẵn–lẻ) chia hình thang → tam giác; đường mẫu cắt sẵn theo vùng. Bỏ qua (Canvas2D vẽ): gradient, biên quá nhiều đỉnh, mẫu quá dày
-      const H = CAD.Hatch; let hsegs = 0; const HSEG_MAX = 3e6;
+      const H = CAD.Hatch; const HSEG_MAX = 3e6; const self = { hsegs: hsegs0 };
       const prepHatch = (h) => {
         if (!FILL || h.grad || !h.loops || !h.loops.length) return null;
         const pls = H.polys(h); let np = 0; for (const p of pls) np += p.length; if (!np || np > 200000) return null;
         const tri = fillTris(pls);
         if (H.isSolid(h)) return { tri, sp: 0, segs: null };
         const sp = Math.min(H.minSpacing(h), 1e30); if (!(sp > 0)) return null;
-        const segs = patSegs(h, pls); if (!segs || hsegs + segs.length / 4 > HSEG_MAX) return null;
-        hsegs += segs.length / 4; return { tri, sp, segs };
+        const segs = patSegs(h, pls); if (!segs || self.hsegs + segs.length / 4 > HSEG_MAX) return null;
+        self.hsegs += segs.length / 4; return { tri, sp, segs };
       };
       const putHatch = (h, job, owner) => {
-        const color = doc.colorOf(h); const z = hz++;
+        const color = doc.colorOf(h); const z = zFor(owner); let zs = zOf.get(owner); if (!zs) { zs = []; zOf.set(owner, zs); } zs.push(z);
         if (job.tri.length) { const s = kindStyle('f', color), st = s.n; const T = job.tri; for (let i = 0; i < T.length; i += 2) vtx(s, T[i], T[i + 1], job.sp, z); mark(s, st, owner); }
         if (job.segs && job.segs.length) { const s = kindStyle('hl', color), st = s.n; const S = job.segs; for (let i = 0; i < S.length; i += 2) vtx(s, S[i], S[i + 1], job.sp, z); mark(s, st, owner); }
       };
@@ -424,7 +520,7 @@
         const color = doc.colorOf(x); const s = styleOf({ color, lt: 'CONTINUOUS', lts: 1, lw: doc.lwOf(x) });
         const polys = g.lines.map((l) => [l[0].x, l[0].y, l[1].x, l[1].y]);
         for (const a of g.arcs) { const P = []; arcPts(P, a.c, a.r, a.a1, G.sweep(a.a1, a.a2), tol); polys.push(P); }
-        push(s, polys, owner, rec);
+        push(s, polys, owner);
         if (g.arrows.length) {
           const f = kindStyle('f', color), st = f.n; const Z = -1; // mũi tên kích thước: trên mọi mặt cắt
           for (const a of g.arrows) {
@@ -436,61 +532,63 @@
         for (const q of g.texts) pushText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va }, owner, color);
       };
       const DIMS = { dim: 1, fcf: 1 };
-      const rec = new Map(), rest = []; let ents = 0, skipped = 0, texts = 0, hatches = 0, dims = 0; // ents: số đối tượng đưa lên GPU
-      for (const e of list) {
+      const cnt = { ents: 0, skipped: 0, texts: 0, hatches: 0, dims: 0 }; // ents: số đối tượng đưa lên GPU
+      const done = (e) => { if (!rec.has(e)) rec.set(e, []); cnt.ents++; return true; };
+      const one = (e) => {
         const t = e.type;
-        if (SIMPLE[t]) { if (visible(e)) { push(styleOf(e), tess(e, tol), e, rec); ents++; } else rest.push(e); continue; }
-        if (TEXTY[t] && AT) { if (visible(e)) { const x = asText(e); if (pushText(x, e)) { if (!rec.has(e)) rec.set(e, []); ents++; texts++; continue; } } rest.push(e); continue; }
-        if (t === 'hatch' && visible(e)) { const j = prepHatch(e); if (j) { putHatch(e, j, e); if (!rec.has(e)) rec.set(e, []); ents++; hatches++; continue; } rest.push(e); continue; }
-        if (DIMS[t] && visible(e)) { const g = prepDim(e); if (g) { putDim(e, g, e); if (!rec.has(e)) rec.set(e, []); ents++; dims++; continue; } rest.push(e); continue; }
+        if (SIMPLE[t]) { if (!visible(e)) return false; push(styleOf(e), tess(e, tol), e); return done(e); }
+        if (TEXTY[t] && AT) { if (visible(e) && pushText(asText(e), e)) { cnt.texts++; return done(e); } return false; }
+        if (t === 'hatch' && visible(e)) { const j = prepHatch(e); if (!j) return false; putHatch(e, j, e); cnt.hatches++; return done(e); }
+        if (DIMS[t] && visible(e)) { const g = prepDim(e); if (!g) return false; putDim(e, g, e); cnt.dims++; return done(e); }
         if (t === 'insert' && visible(e)) {
-          const xs = CAD.Blocks.expand(e, doc); if (!xs.length) { skipped++; rest.push(e); continue; }
+          const xs = CAD.Blocks.expand(e, doc); if (!xs.length) { cnt.skipped++; return false; }
           // mọi đối tượng con đều phải đưa lên GPU được (chuẩn bị trước, chưa ghi đỉnh nào)
-          const jobs = []; let okAll = true;
+          const jobs = [];
           for (const x of xs) {
             if (!visible(x)) { jobs.push(null); continue; }
             const xt = x.type; let j = null;
             if (SIMPLE[xt]) j = 1; else if (AT && TEXTY[xt]) j = !x.text || AT.glyphsOk(asText(x).text) ? 1 : null;
             else if (xt === 'hatch') j = prepHatch(x); else if (DIMS[xt]) j = prepDim(x);
-            if (!j) { okAll = false; break; } jobs.push(j);
+            if (!j) { cnt.skipped++; return false; } jobs.push(j);
           }
-          if (!okAll) { skipped++; rest.push(e); continue; }
           xs.forEach((x, i) => {
             const j = jobs[i]; if (!j) return; const xt = x.type;
-            if (SIMPLE[xt]) push(styleOf(x), tess(x, tol), e, rec); else if (TEXTY[xt]) pushText(asText(x), e);
+            if (SIMPLE[xt]) push(styleOf(x), tess(x, tol), e); else if (TEXTY[xt]) pushText(asText(x), e);
             else if (xt === 'hatch') putHatch(x, j, e); else putDim(x, j, e);
           });
-          if (!rec.has(e)) rec.set(e, []); ents++; continue;
+          return done(e);
         }
-        rest.push(e);
-      }
-      const batches = [];
-      for (const s of styles.values()) {
-        if (!s.n) continue;
-        const data = new Float32Array(s.n * (s.stride || 3)); let o = 0; for (const ch of s.chunks) { data.set(ch.f.subarray(0, ch.n), o); o += ch.n; }
-        const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-        s.buf = buf; s.rgba = rgb(s.color); s.chunks = null; s.cur = null; batches.push(s);
-      }
-      const tb = [];
-      for (const s of tstyles.values()) {
-        if (!s.n) continue;
-        const data = new Float32Array(s.n * 4); let o = 0; for (const ch of s.chunks) { data.set(ch.f.subarray(0, ch.n), o); o += ch.n; }
-        const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-        s.buf = buf; s.rgba = rgb(s.color); s.chunks = null; s.cur = null; tb.push(s);
-      }
-      if (AT && AT.dirty) { // nạp atlas lên GPU (kèm mipmap cho chữ nhỏ)
-        gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, ATLAS, ATLAS, 0, gl.ALPHA, gl.UNSIGNED_BYTE, AT.data);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        AT.dirty = false;
-      }
+        return false;
+      };
+      return { one, styles, tstyles, rec, zOf, cnt, get hsegs() { return self.hsegs; } };
+    }
+    build(doc, list, scale, ix) {
+      const t0 = Date.now(); this.release();
+      const gl = this.gl; const tol = 0.25 / scale;
+      const ext = ix.tree.data; const ox = isFinite(ext.minx) ? (ext.minx + ext.maxx) / 2 : 0, oy = isFinite(ext.miny) ? (ext.miny + ext.maxy) / 2 : 0;
+      let hz = 0; // số thứ tự mặt cắt (theo thứ tự bản vẽ)
+      const bk = this.baker(doc, tol, ox, oy, () => hz++, 0);
+      const rest = [];
+      for (const e of list) if (!bk.one(e)) rest.push(e);
+      // mỗi kiểu nét một lô, ban đầu một khúc bộ đệm vừa khít (thêm khúc khi cập nhật từng phần)
+      const mk = (s) => {
+        const st = s.stride || 3; const data = concat(s, st); const buf = gl ? gl.createBuffer() : null;
+        if (gl) { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); }
+        const sg = { buf, n: s.n, cap: s.n, stride: st };
+        s.segs = [sg]; s.dead = 0; s.rgba = rgb(s.color); s.chunks = null; s.cur = null; s.seg = sg; this.bmap.set(s.key, s); return s;
+      };
+      const batches = [], tb = [];
+      for (const s of bk.styles.values()) if (s.n) batches.push(mk(s));
+      for (const s of bk.tstyles.values()) if (s.n) tb.push(mk(s));
+      for (const r of bk.rec.values()) for (const x of r) { x[3] = x[0]; x[0] = x[0].seg; }
+      this.hz = hz; this.zOf = bk.zOf;
+      this.uploadAtlas();
       this.rest = rest;
-      this.baked = rec; // đối tượng → các đoạn đỉnh của nó (khối nhiều kiểu nét nằm ở nhiều bộ đệm)
+      this.baked = bk.rec; // đối tượng → các đoạn đỉnh của nó [khúc bộ đệm, đỉnh đầu, số đỉnh, lô] (khối nhiều kiểu nét nằm ở nhiều lô)
       this.batches = batches; this.tbatches = tb;
       this.built = { doc, list, scale, ver: ix.ver, ox, oy, zn: hz };
-      this.stats = { build: Date.now() - t0, ents, skipped, texts, hatches, dims, hsegs, glyphs: tb.reduce((a, b) => a + b.n / 6, 0), verts: batches.reduce((a, b) => a + b.n, 0), batches: batches.length, wide: !!this.wide, gpuText: !!AT };
+      const c = bk.cnt;
+      this.stats = { why: this.lastWhy || '', build: Date.now() - t0, ents: c.ents, skipped: c.skipped, texts: c.texts, hatches: c.hatches, dims: c.dims, hsegs: bk.hsegs, glyphs: tb.reduce((a, b) => a + b.n / 6, 0), verts: batches.reduce((a, b) => a + b.n, 0), batches: batches.length, wide: !!this.wide, gpuText: !!this.txt };
     }
     /** Vẽ vào canvas GL theo khung nhìn view (cùng kích thước điểm ảnh với lớp nền) */
     draw(view, doc) {
@@ -519,15 +617,15 @@
       if ((fills.length || hls.length) && this.fill) { // mặt cắt (vùng tô rồi đường mẫu) vẽ trước, nằm dưới nét; độ sâu giữ thứ tự chồng giữa các mặt cắt
         gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
         const zn = B.zn;
-        const bindZ = (P, b) => { gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); gl.vertexAttribPointer(P.pos, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(P.d, 1, gl.FLOAT, false, 16, 8); gl.vertexAttribPointer(P.z, 1, gl.FLOAT, false, 16, 12); };
+        const bindZ = (P, sg) => { gl.bindBuffer(gl.ARRAY_BUFFER, sg.buf); gl.vertexAttribPointer(P.pos, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(P.d, 1, gl.FLOAT, false, 16, 8); gl.vertexAttribPointer(P.z, 1, gl.FLOAT, false, 16, 12); };
         let P = this.fill; gl.useProgram(P.p); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.uniform2f(P.k, K[0], K[1]); gl.uniform2f(P.t, T[0], T[1]); gl.uniform1f(P.s, s); gl.uniform1f(P.zn, zn);
         gl.enableVertexAttribArray(P.pos); gl.enableVertexAttribArray(P.d); gl.enableVertexAttribArray(P.z);
-        for (const op of [1, 0]) { gl.uniform1f(P.op, op); gl.depthMask(!!op); for (const b of fills) { gl.uniform4fv(P.col, b.rgba); bindZ(P, b); gl.drawArrays(gl.TRIANGLES, 0, b.n); } }
+        for (const op of [1, 0]) { gl.uniform1f(P.op, op); gl.depthMask(!!op); for (const b of fills) { gl.uniform4fv(P.col, b.rgba); for (const sg of b.segs) { bindZ(P, sg); gl.drawArrays(gl.TRIANGLES, 0, sg.n); } } }
         gl.depthMask(true); gl.disable(gl.BLEND);
         P = this.hl; gl.useProgram(P.p); gl.uniform2f(P.k, K[0], K[1]); gl.uniform2f(P.t, T[0], T[1]); gl.uniform1f(P.zn, zn);
         gl.uniform1f(P.hm, s); gl.uniform1i(P.n, 0); gl.uniform1f(P.tot, 1); // ngưỡng 2 điểm ảnh CSS như Canvas2D
-        for (const b of hls) { gl.uniform4fv(P.col, b.rgba); bindZ(P, b); gl.drawArrays(gl.LINES, 0, b.n); }
+        for (const b of hls) { gl.uniform4fv(P.col, b.rgba); for (const sg of b.segs) { bindZ(P, sg); gl.drawArrays(gl.LINES, 0, sg.n); } }
         gl.disableVertexAttribArray(P.pos); gl.disableVertexAttribArray(P.d); gl.disableVertexAttribArray(P.z);
         gl.disable(gl.DEPTH_TEST); gl.useProgram(this.prog);
       }
@@ -535,9 +633,11 @@
       for (const b of thin) {
         const [n, tot] = patOf(b);
         gl.uniform4fv(L.c, b.rgba); gl.uniform1fv(L.pat, pat); gl.uniform1i(L.n, n); gl.uniform1f(L.tot, tot);
-        gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
-        gl.vertexAttribPointer(L.p, 2, gl.FLOAT, false, 12, 0); gl.vertexAttribPointer(L.d, 1, gl.FLOAT, false, 12, 8);
-        gl.drawArrays(gl.LINES, 0, b.n);
+        for (const sg of b.segs) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, sg.buf);
+          gl.vertexAttribPointer(L.p, 2, gl.FLOAT, false, 12, 0); gl.vertexAttribPointer(L.d, 1, gl.FLOAT, false, 12, 8);
+          gl.drawArrays(gl.LINES, 0, sg.n);
+        }
       }
       gl.disableVertexAttribArray(L.p); gl.disableVertexAttribArray(L.d);
       if (wide.length) {
@@ -548,9 +648,11 @@
         for (const b of wide) {
           const [n, tot] = patOf(b);
           gl.uniform4fv(P.col, b.rgba); gl.uniform1fv(P.pat, pat); gl.uniform1i(P.n, n); gl.uniform1f(P.tot, tot); gl.uniform1f(P.w, wpx(b));
-          gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
-          gl.vertexAttribPointer(P.a, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.b, 3, gl.FLOAT, false, 24, 12);
-          I.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, b.n / 2);
+          for (const sg of b.segs) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, sg.buf);
+            gl.vertexAttribPointer(P.a, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.b, 3, gl.FLOAT, false, 24, 12);
+            I.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, sg.n / 2);
+          }
         }
         I.vertexAttribDivisorANGLE(P.a, 0); I.vertexAttribDivisorANGLE(P.b, 0);
         gl.disableVertexAttribArray(P.a); gl.disableVertexAttribArray(P.b); gl.disableVertexAttribArray(P.c);
@@ -561,9 +663,12 @@
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(P.tex, 0);
         gl.enableVertexAttribArray(P.pos); gl.enableVertexAttribArray(P.uv);
         for (const b of this.tbatches) {
-          gl.uniform4fv(P.col, b.rgba); gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
-          gl.vertexAttribPointer(P.pos, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(P.uv, 2, gl.FLOAT, false, 16, 8);
-          gl.drawArrays(gl.TRIANGLES, 0, b.n);
+          gl.uniform4fv(P.col, b.rgba);
+          for (const sg of b.segs) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, sg.buf);
+            gl.vertexAttribPointer(P.pos, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(P.uv, 2, gl.FLOAT, false, 16, 8);
+            gl.drawArrays(gl.TRIANGLES, 0, sg.n);
+          }
         }
         gl.disableVertexAttribArray(P.pos); gl.disableVertexAttribArray(P.uv); gl.disable(gl.BLEND);
       }
@@ -573,7 +678,7 @@
 
   let shared = null;
   CAD.GL = {
-    tess, SIMPLE, sdf, edt, textQuads, fillTris, patSegs, SDF_CUT, SDF_RAD, ATLAS_SZ: SZ,
+    GLLayer, tess, SIMPLE, sdf, edt, textQuads, fillTris, patSegs, SDF_CUT, SDF_RAD, ATLAS_SZ: SZ,
     /** Lớp GPU dùng chung (null nếu máy không hỗ trợ WebGL) */
     layer() { if (shared === null) { shared = new GLLayer(); if (!shared.ok) shared = shared.gl ? shared : false; } return shared || null; },
     MIN: 20000, // số đối tượng trong khung nhìn để chuyển sang GPU (chế độ Tự động)

@@ -119,6 +119,7 @@
       this.view.invalidate();
       clearTimeout(this._uiT); this._uiT = setTimeout(() => { this.ui.refreshAll(); this.ui.refreshSpaceTabs(); if (this.ui.refreshEditBar) this.ui.refreshEditBar(); }, 30);
       this.updateTitle();
+      this._chg = (this._chg || 0) + 1;
       clearTimeout(this._asT); this._asT = setTimeout(() => this.autosave(), 1500);
     }
     onSelChange() { this.view.redraw(); clearTimeout(this._uiT); this._uiT = setTimeout(() => this.ui.refreshAll(), 10); }
@@ -635,6 +636,7 @@
       }
       else this.print(`Đã mở "${name}" (DXF ${st.version}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
       const un = Object.entries(st.unsupported); if (un.length) this.print('Bỏ qua (chưa hỗ trợ): ' + un.map(([k, v]) => `${k}×${v}`).join(', '), 'err');
+      this.doc.dropped = un.length ? st.unsupported : null;
       this.primeUndoLater();
     }
     /** Dựng bản nền hoàn tác từng phần lúc rảnh (bản vẽ lớn: lệnh đầu tiên khỏi phải chờ) */
@@ -645,7 +647,7 @@
     }
     /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2000/2004/2018 (mã riêng) | DWG:ACAD2013 | DWG:ACAD2010 (qua ODA, chỉ bản cài đặt) */
     saveFormat() { const d = this.doc; if (d.fileFormat !== 'DWG') return d.dxfVersion || 'R2018'; return 'DWG:' + (d.dwgVer && (native || DWG_OWN[d.dwgVer]) ? d.dwgVer : 'ACAD2000'); }
-    async fileSave(as, format) {
+    async fileSave(as, format, opts = {}) {
       if (this.cmd) this.cancel(true);
       const d = this.doc;
       if (d.edit) { this.print(`Đang sửa khối "${d.edit.name}". Hãy đóng phiên sửa (${d.edit.kind === 'BEDIT' ? 'BCLOSE' : 'REFCLOSE'}) trước khi lưu.`, 'err'); return; }
@@ -660,22 +662,58 @@
         const st = native.odaStatus ? await native.odaStatus() : { found: false };
         if (!st.found) { this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); return; }
       }
-      let txt;
-      try { txt = own ? CAD.DWG.write(d, { version: DWG_OWN[d.dwgVer] }) : CAD.DXF.save(d, { version: ver }); } catch (err) { console.error(err); this.print('Không ghi được DWG: ' + err.message, 'err'); return; }
       const base = (d.fileName || 'Drawing1.dxf').replace(/\.\w+$/, '');
       const ext = dwg ? '.dwg' : '.dxf';
       const keepPath = !as && d.filePath && d.filePath.toLowerCase().endsWith(ext) && prevFmt === this.saveFormat() ? d.filePath : null;
-      if (native) {
-        if (dwg && !own) this.print('Đang chuyển sang DWG bằng ODA File Converter…');
-        const filters = dwg ? [{ name: 'AutoCAD ' + d.dwgVer.replace('ACAD', '') + ' DWG', extensions: ['dwg'] }] : [{ name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }];
-        const r = await native.saveFile({ path: keepPath, name: base + ext, data: txt, filters, dwgVer: d.dwgVer, raw: own });
-        if (!r) return;
-        if (r.error) { if (r.error === 'NO_ODA') this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); else this.print('Không lưu được DWG: ' + r.error, 'err'); return; }
-        d.filePath = r.path; d.fileName = r.name;
-      } else { this.download(txt, base + ext, dwg ? 'application/acad' : 'application/dxf'); d.fileName = base + ext; }
-      d.dirty = false; this.updateTitle();
-      const what = dwg ? `DWG ${d.dwgVer.replace('ACAD', '')}` : `DXF ${ver === 'R12' ? 'R12 / AC1009' : 'R2018 / AC1032'}`;
-      this.print(`Đã lưu ${d.fileName} (${what})`, 'ok'); if (!dwg) (CAD.DXF.lastWarnings || []).forEach((m) => this.print(m, 'err'));
+      // Lưu đè lên file gốc có đối tượng chưa hỗ trợ: các đối tượng đó sẽ mất → hỏi trước
+      if (native && keepPath && d.dropped && !opts.dropOk) {
+        const list = Object.entries(d.dropped).map(([k, v]) => `${k} ×${v}`).join(', ');
+        this.ui.confirmDrop(d.fileName, list, (c) => { if (c === 'as') this.fileSave(true); else if (c === 'over') this.fileSave(false, format, { dropOk: true }); });
+        return;
+      }
+      if (this.saving) { this.print('Đang lưu, chờ xong rồi lưu lại.', 'err'); return; }
+      this.saving = true; const id0 = d.asId, chg0 = this._chg || 0;
+      try {
+        // Ghi (và đọc lại kiểm tra DWG) — bản vẽ lớn chạy ở luồng nền từ một bản chụp trạng thái: giao diện không đứng
+        let res;
+        try { res = await this.writeDrawing(d, own ? DWG_OWN[d.dwgVer] : null, ver); } catch (err) { console.error(err); this.print(`Không ghi được file: ${err.message}`, 'err'); return; }
+        const txt = res.data;
+        if (own && res.bad.length) { console.warn('DWG verify:', res.bad); this.print(`Không lưu: file DWG vừa ghi đọc lại không khớp bản vẽ (${res.bad.slice(0, 3).join('; ')}). File cũ vẫn giữ nguyên, hãy lưu thành DXF (SAVEAS).`, 'err'); return; }
+        const same = () => this.doc === d && d.asId === id0; // trong lúc lưu chưa mở/tạo bản vẽ khác
+        if (native) {
+          if (dwg && !own) this.print('Đang chuyển sang DWG bằng ODA File Converter…');
+          const filters = dwg ? [{ name: 'AutoCAD ' + d.dwgVer.replace('ACAD', '') + ' DWG', extensions: ['dwg'] }] : [{ name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }];
+          const r = await native.saveFile({ path: keepPath, name: base + ext, data: txt, filters, dwgVer: d.dwgVer, raw: own });
+          if (!r) return;
+          if (r.error) { if (r.error === 'NO_ODA') this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); else this.print(`Không lưu được file (file cũ vẫn giữ nguyên): ${r.error}`, 'err'); return; }
+          if (!same()) { this.print(`Đã lưu ${r.name}`, 'ok'); return; }
+          d.filePath = r.path; d.fileName = r.name; d.dropped = null; this._bak = r.bak || null;
+        } else { this.download(txt, base + ext, dwg ? 'application/acad' : 'application/dxf'); if (!same()) return; d.fileName = base + ext; }
+        if ((this._chg || 0) === chg0) d.dirty = false; // có sửa trong lúc đang lưu: vẫn còn thay đổi chưa lưu
+        this.updateTitle();
+        CAD.DXF.lastWarnings = res.warnings || CAD.DXF.lastWarnings;
+        const what = dwg ? `DWG ${d.dwgVer.replace('ACAD', '')}` : `DXF ${ver === 'R12' ? 'R12 / AC1009' : 'R2018 / AC1032'}`;
+        this.print(`Đã lưu ${d.fileName} (${what})`, 'ok'); if (native && this._bak) this.print(`Bản trước khi lưu được giữ ở ${this._bak.split(/[\\/]/).pop()}`); this._bak = null; if (!dwg) (CAD.DXF.lastWarnings || []).forEach((m) => this.print(m, 'err'));
+      } finally { this.saving = false; }
+    }
+    /** Ghi bản vẽ thành nội dung file: { data, bad (chỗ lệch khi đọc lại DWG), warnings }.
+     *  dwgVer: 'AC1015' | 'AC1018' | 'AC1032' (mã riêng) hoặc null (DXF phiên bản ver). Bản vẽ lớn: luồng nền. */
+    writeDrawing(d, dwgVer, ver) {
+      const sync = () => {
+        if (dwgVer) { const data = CAD.DWG.write(d, { version: dwgVer }); return { data, bad: CAD.DWG.verify(d, data) }; }
+        const data = CAD.DXF.save(d, { version: ver }); return { data, bad: [], warnings: CAD.DXF.lastWarnings || [] };
+      };
+      let n = d.allEntities().length; for (const b of Object.values(d.blocks)) n += (b.ents || []).length;
+      if (n < App.SAVE_WORKER_MIN || typeof Worker === 'undefined') return Promise.resolve(sync());
+      return new Promise((resolve, reject) => {
+        let w; try { w = new Worker('js/saveworker.js'); } catch (e) { resolve(sync()); return; }
+        const done = () => { try { w.terminate(); } catch (e) { /* bỏ qua */ } };
+        const lts = {}; for (const [k, v] of Object.entries(CAD.LINETYPES)) lts[k] = v;
+        w.onmessage = (ev) => { const m = ev.data; done(); if (m.error) reject(new Error(m.error)); else resolve({ data: m.data, bad: m.bad || [], warnings: m.warnings }); };
+        w.onerror = (ev) => { ev.preventDefault(); done(); console.warn('Luồng nền lưu file:', ev.message); try { resolve(sync()); } catch (e) { reject(e); } }; // không chạy được luồng nền: ghi trực tiếp
+        this.print('Đang lưu…');
+        w.postMessage({ state: d.state(), lts: JSON.stringify(lts), dwgVer, ver });
+      });
     }
     /** Ghi một file DXF phụ (WBLOCK): bản desktop mở hộp thoại lưu của hệ điều hành, bản web tải xuống */
     async saveText(name, txt, ver) {
@@ -765,16 +803,29 @@
     }
 
     /* ================= Lưu trữ ================= */
-    autosave() { try { if (this.doc.entities.length < 200000) localStorage.setItem('cadiqq.autosave', JSON.stringify({ name: this.doc.fileName, path: this.doc.filePath, s: this.doc.state(), dirty: this.doc.dirty })); } catch (e) { /* đầy bộ nhớ */ } }
+    /** Tự lưu. Bản cài đặt: ghi ra đĩa (thư mục dữ liệu của ứng dụng), mỗi bản vẽ một file, ghi an toàn ở tiến trình chính;
+     *  bản web: localStorage (một chỗ). */
+    autosave() {
+      const d = this.doc; if (d.allEntities().length >= 200000) return;
+      let json; try { json = JSON.stringify({ name: d.fileName, path: d.filePath, s: d.state(), dirty: d.dirty, t: Date.now() }); } catch (e) { return; }
+      if (native && native.autosave) { native.autosave(d.filePath || 'unsaved-' + d.asId, json).catch(() => { /* bỏ qua */ }); return; }
+      try { localStorage.setItem('cadiqq.autosave', json); } catch (e) { /* đầy bộ nhớ */ }
+    }
     restoreAutosave() {
-      try {
-        const raw = localStorage.getItem('cadiqq.autosave'); if (!raw) return;
-        const a = JSON.parse(raw); const s = JSON.parse(a.s); const n = (s.model || s.entities || []).length + (s.layouts || []).length; if (!n) return;
-        this.doc.load(s); this.doc.fileName = a.name; this.doc.filePath = a.path; this.doc.dirty = !!a.dirty;
-        this.doc.emit('change'); this.doc.emit('layers');
-        setTimeout(() => this.view.zoomExtents(), 50);
-        this.print(`Đã khôi phục bản vẽ tự lưu (${(s.model || s.entities || []).length} đối tượng). Gõ NEW để bắt đầu bản vẽ mới.`, 'ok');
-      } catch (e) { /* bỏ qua */ }
+      const ls = () => { try { return localStorage.getItem('cadiqq.autosave'); } catch (e) { return null; } };
+      const apply = (raw) => {
+        try {
+          if (!raw) return;
+          const d = this.doc; if (d.filePath || this.loading || d.allEntities().length) return; // đã mở file khác (vd. bấm đúp file lúc khởi động)
+          const a = JSON.parse(raw); const s = JSON.parse(a.s); const n = (s.model || s.entities || []).length + (s.layouts || []).length; if (!n) return;
+          d.load(s); d.fileName = a.name; d.filePath = a.path; d.dirty = !!a.dirty;
+          d.emit('change'); d.emit('layers');
+          setTimeout(() => this.view.zoomExtents(), 50);
+          this.print(`Đã khôi phục bản vẽ tự lưu (${(s.model || s.entities || []).length} đối tượng). Gõ NEW để bắt đầu bản vẽ mới.`, 'ok');
+        } catch (e) { /* bỏ qua */ }
+      };
+      if (native && native.autosaveLatest) { native.autosaveLatest().then((raw) => apply(raw || ls()), () => apply(ls())); return; }
+      apply(ls());
     }
     saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec })); } catch (e) { /* */ } }
     loadSettings() {
@@ -786,6 +837,7 @@
   }
 
   App.WORKER_MIN = 2 * 1024 * 1024; // file từ 2 MB đọc ở luồng nền
+  App.SAVE_WORKER_MIN = 3000; // bản vẽ từ 3.000 đối tượng (kể cả trong khối) lưu ở luồng nền
   CAD.App = App;
   window.addEventListener('DOMContentLoaded', () => { CAD.app = new App(); CAD.app.focusCanvas(); });
 })(globalThis.CAD = globalThis.CAD || {});

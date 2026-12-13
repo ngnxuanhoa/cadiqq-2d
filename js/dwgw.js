@@ -4,6 +4,8 @@
    Theo tài liệu công khai "Open Design Specification for .dwg files" (Open Design Alliance). */
 (function (CAD) {
   'use strict';
+  /** Số từ bản ghi: bản ghi lấy thẳng từ bộ ghi DXF có thể mang số (không qua chuỗi) */
+  const pf = (v) => (typeof v === 'number' ? v : parseFloat(v));
 
   /* ================== Ghi theo bit ================== */
   const f64 = new DataView(new ArrayBuffer(8));
@@ -94,9 +96,9 @@
 
   /* ================== Đọc DXF do CADIQQ ghi thành các bản ghi ================== */
   function dxfRecords(txt) {
-    const L = txt.split(/\r?\n/); const recs = []; let cur = null;
+    const L = Array.isArray(txt) ? txt : txt.split(/\r?\n/); const recs = []; let cur = null;
     for (let i = 0; i + 1 < L.length; i += 2) {
-      const code = parseInt(L[i], 10); const v = L[i + 1];
+      const code = typeof L[i] === 'number' ? L[i] : parseInt(L[i], 10); const v = L[i + 1];
       if (code === 0) { cur = { type: v.trim(), g: [] }; recs.push(cur); } else if (cur) cur.g.push([code, v]);
     }
     return recs;
@@ -117,10 +119,10 @@
     r.body = body; return r;
   }
   const fv = (r, c, def) => { for (const [k, v] of r.body) if (k === c) return v; return def; };
-  const fn = (r, c, def = 0) => { const v = fv(r, c); if (v == null) return def; const x = parseFloat(v); return isFinite(x) ? x : def; };
-  const fs_ = (r, c, def = '') => { const v = fv(r, c); return v == null ? def : v; };
+  const fn = (r, c, def = 0) => { const v = fv(r, c); if (v == null) return def; const x = pf(v); return isFinite(x) ? x : def; };
+  const fs_ = (r, c, def = '') => { const v = fv(r, c); return v == null ? def : typeof v === 'string' ? v : String(v); };
   const fall = (r, c) => r.body.filter((x) => x[0] === c).map((x) => x[1]);
-  const fp = (r, c, def = { x: 0, y: 0, z: 0 }) => { const x = fv(r, c); if (x == null) return def; return { x: parseFloat(x) || 0, y: fn(r, c + 10), z: fn(r, c + 20) }; };
+  const fp = (r, c, def = { x: 0, y: 0, z: 0 }) => { const x = fv(r, c); if (x == null) return def; return { x: pf(x) || 0, y: fn(r, c + 10), z: fn(r, c + 20) }; };
   const has = (r, c) => r.body.some((x) => x[0] === c);
   const D2R = Math.PI / 180;
   const LW = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
@@ -182,8 +184,7 @@
   /** Bản vẽ → DWG (Uint8Array). opts.version: 'AC1015' (mặc định) | 'AC1018' | 'AC1032'; opts.dxf: dùng sẵn nội dung DXF R2018 (để thử) */
   function write(doc, opts = {}) {
     VER = { AC1018: 18, AC1032: 32 }[opts.version] || 15;
-    const txt = opts.dxf || CAD.DXF.save2018(doc);
-    const recs = dxfRecords(txt);
+    const recs = dxfRecords(opts.dxf || CAD.DXF.save2018(doc, { lines: true }));
     /* --- chia theo phần --- */
     let sec = null; const S = { HEADER: [], CLASSES: [], TABLES: [], BLOCKS: [], ENTITIES: [], OBJECTS: [] };
     for (const r of recs) {
@@ -193,7 +194,7 @@
     }
     // biến Header DXF: { $NAME: { code: value } }
     const HV = {}; { let cur = null; for (const r of recs) if (r.type === 'SECTION' && r.g[0] && r.g[0][1] === 'HEADER') { for (const [c, v] of r.g.slice(1)) { if (c === 9) { cur = HV[v] = {}; } else if (cur) cur[c] = v; } } }
-    const hvN = (k, c, def) => { const x = HV[k] && HV[k][c]; const n = x == null ? NaN : parseFloat(x); return isFinite(n) ? n : def; };
+    const hvN = (k, c, def) => { const x = HV[k] && HV[k][c]; const n = x == null ? NaN : pf(x); return isFinite(n) ? n : def; };
     const hvS = (k, c, def) => (HV[k] && HV[k][c] != null ? HV[k][c] : def);
 
     /* --- tập đối tượng theo handle --- */
@@ -275,10 +276,10 @@
             if (!String(v).length) { w.rc(0); w.rc(0); w.rc(0); w.rc(30); }
           } else if (c === 1002) { w.rc(2); w.rc(String(v).trim() === '}' ? 1 : 0); }
           else if (c === 1005) { w.rc(5); const hv = String(v).trim().padStart(16, '0'); for (let k = 0; k < 8; k++) w.rc(parseInt(hv.substr(k * 2, 2), 16)); }
-          else if (c >= 1010 && c <= 1013) { w.rc(c - 1000); w.rd(parseFloat(v) || 0); }
-          else if (c >= 1020 && c <= 1023) { w.rd(parseFloat(v) || 0); }
-          else if (c >= 1030 && c <= 1033) { w.rd(parseFloat(v) || 0); }
-          else if (c >= 1040 && c <= 1042) { w.rc(c - 1000); w.rd(parseFloat(v) || 0); }
+          else if (c >= 1010 && c <= 1013) { w.rc(c - 1000); w.rd(pf(v) || 0); }
+          else if (c >= 1020 && c <= 1023) { w.rd(pf(v) || 0); }
+          else if (c >= 1030 && c <= 1033) { w.rd(pf(v) || 0); }
+          else if (c >= 1040 && c <= 1042) { w.rc(c - 1000); w.rd(pf(v) || 0); }
           else if (c === 1070) { w.rc(70); w.rs(parseInt(v, 10) & 0xffff); }
           else if (c === 1071) { w.rc(71); w.rl(parseInt(v, 10)); }
         }
@@ -391,9 +392,9 @@
         }
       },
       LWPOLYLINE(d, r) {
-        const xs = fall(r, 10), ys = fall(r, 20); const pts = xs.map((x, i) => ({ x: parseFloat(x) || 0, y: parseFloat(ys[i]) || 0, b: 0 }));
+        const xs = fall(r, 10), ys = fall(r, 20); const pts = xs.map((x, i) => ({ x: pf(x) || 0, y: pf(ys[i]) || 0, b: 0 }));
         // độ phình (42) gắn với đỉnh đứng trước
-        { let i = -1; for (const [c, v] of r.body) { if (c === 10) i++; else if (c === 42 && i >= 0) pts[i].b = parseFloat(v) || 0; } }
+        { let i = -1; for (const [c, v] of r.body) { if (c === 10) i++; else if (c === 42 && i >= 0) pts[i].b = pf(v) || 0; } }
         const fl70 = fn(r, 70); const cw = fn(r, 43), el = fn(r, 38), th = fn(r, 39), ex = ext3(r);
         const nb = pts.some((p) => p.b);
         let fl = 0; if (fl70 & 1) fl |= 512; if (fl70 & 128) fl |= 256; if (cw) fl |= 4; if (el) fl |= 8; if (th) fl |= 2; if (!(ex.x === 0 && ex.y === 0 && ex.z === 1)) fl |= 1; if (nb) fl |= 16;
@@ -468,11 +469,11 @@
       HATCH(d, r, X) {
         const g = r.body; let i = 0; const at = (c) => { for (let k = i; k < g.length; k++) if (g[k][0] === c) return k; return -1; };
         const take = (c) => { const k = at(c); if (k < 0) return null; i = k + 1; return g[k][1]; };
-        const N = (c, def = 0) => { const v = take(c); const x = v == null ? NaN : parseFloat(v); return isFinite(x) ? x : def; };
+        const N = (c, def = 0) => { const v = take(c); const x = v == null ? NaN : pf(v); return isFinite(x) ? x : def; };
         const pt2 = (c) => ({ x: N(c), y: N(c + 10) });
         if (VER >= 18) { // tô chuyển màu (450…470)
           const gr = fn(r, 450); d.bl(gr); d.bl(fn(r, 451)); d.bd(gr || fn(r, 70) ? fn(r, 460) : 0.19999999999971263); d.bd(fn(r, 461)); d.bl(gr ? fn(r, 452) : 1); d.bd(fn(r, 462)); /* không tô chuyển màu: mặc định như AutoCAD/ODA */ const nc = gr ? fn(r, 453) : 0; d.bl(nc);
-          const cs = []; { let cur = null; for (const [c, v] of r.body) { if (c === 463) { cur = { t: parseFloat(v) || 0, i: 7, rgb: null }; cs.push(cur); } else if (cur && c === 63) cur.i = parseInt(v, 10); else if (cur && c === 421) cur.rgb = parseInt(v, 10); } }
+          const cs = []; { let cur = null; for (const [c, v] of r.body) { if (c === 463) { cur = { t: pf(v) || 0, i: 7, rgb: null }; cs.push(cur); } else if (cur && c === 63) cur.i = parseInt(v, 10); else if (cur && c === 421) cur.rgb = parseInt(v, 10); } }
           for (let k = 0; k < nc; k++) { const c = cs[k] || { t: 0, i: 7, rgb: null }; d.bd(c.t); d.cmc(c.i, c.rgb); }
           d.t(gr ? fs_(r, 470) : '');
         }
@@ -614,7 +615,7 @@
       const hw = objHandles(r, tabOwner('STYLE')); hw.h(5, 0); pack(r.h, d, hw);
     }
     for (const r of (tables.APPID || { items: [] }).items) { const d = tableStart(T.APPID, r); d.rc(0); const hw = objHandles(r, tabOwner('APPID')); hw.h(5, 0); pack(r.h, d, hw); }
-    const dimOf = (r) => { const v = Object.assign({}, DIMDEF); if (r) for (const [k, c] of Object.entries(DIMCODE)) { const x = fv(r, c); if (x != null) v[k] = typeof DIMDEF[k] === 'string' ? x : parseFloat(x); } return v; };
+    const dimOf = (r) => { const v = Object.assign({}, DIMDEF); if (r) for (const [k, c] of Object.entries(DIMCODE)) { const x = fv(r, c); if (x != null) v[k] = typeof DIMDEF[k] === 'string' ? x : pf(x); } return v; };
     for (const r of (tables.DIMSTYLE || { items: [] }).items) {
       const d = tableStart(T.DIMSTYLE, r); const v = dimOf(r);
       dimVars(d, v, false); d.bs(v.DIMLWD); d.bs(v.DIMLWE); d.b(0);
@@ -679,9 +680,9 @@
     /* ================== Header ================== */
     const now = new Date(); const jd = now.getTime() / 864e5 + 2440587.5; const jDay = Math.floor(jd), jMs = Math.round((jd - jDay) * 864e5);
     const dimCur = dimOf((tables.DIMSTYLE || { items: [] }).items.find((x) => fs_(x, 2).toUpperCase() === String(hvS('$DIMSTYLE', 2, 'Standard')).toUpperCase()));
-    for (const k of Object.keys(DIMDEF)) { const c = DIMCODE[k]; const hv = HV['$' + k]; if (hv) { const v = Object.values(hv)[0]; if (v != null) dimCur[k] = typeof DIMDEF[k] === 'string' ? v : parseFloat(v); } void c; }
+    for (const k of Object.keys(DIMDEF)) { const c = DIMCODE[k]; const hv = HV['$' + k]; if (hv) { const v = Object.values(hv)[0]; if (v != null) dimCur[k] = typeof DIMDEF[k] === 'string' ? v : pf(v); } void c; }
     const guid = () => '{' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => { const r = Math.random() * 16 | 0; return (ch === 'x' ? r : (r & 3) | 8).toString(16).toUpperCase(); }) + '}';
-    const P3 = (k, def) => { const h = HV[k]; return h ? { x: parseFloat(h[10]) || 0, y: parseFloat(h[20]) || 0, z: parseFloat(h[30]) || 0 } : def; };
+    const P3 = (k, def) => { const h = HV[k]; return h ? { x: pf(h[10]) || 0, y: pf(h[20]) || 0, z: pf(h[30]) || 0 } : def; };
     const hw = new BW(); let hh = null; const H = (c, v) => (hh || hw).h(c, v);
     {
       const w = hw; const Z3 = { x: 0, y: 0, z: 0 }, X3 = { x: 1, y: 0, z: 0 }, Y3 = { x: 0, y: 1, z: 0 };
@@ -979,5 +980,50 @@
   // MS: kích thước đối tượng (modular short)
   BW.prototype.msz = function (v) { for (;;) { if (v < 0x8000) { this.rs(v); return; } this.rs(0x8000 | (v & 0x7fff)); v = Math.floor(v / 0x8000); } };
 
-  CAD.DWG = Object.assign(CAD.DWG || {}, { write, BW, crc16, encAnsi, compress18, pageSum });
+  /* ================== Kiểm tra sau khi ghi ================== */
+  /** Tóm tắt bản vẽ để đối chiếu: số đối tượng theo loại ở từng không gian, layer, khối, layout, tổng toạ độ điểm chính, giá trị thuộc tính */
+  function summary(doc) {
+    const pts = ['p', 'p1', 'p2', 'c'];
+    const one = (L) => {
+      const t = {}; let xy = 0, att = 0, attLen = 0;
+      for (const e of L) {
+        t[e.type] = (t[e.type] || 0) + 1;
+        if (e.atts) for (const v of Object.values(e.atts)) if (v != null && v !== '') { att++; attLen += String(v).length; }
+        for (const k of pts) { const q = e[k]; if (q && isFinite(q.x) && isFinite(q.y)) xy += Math.abs(q.x) + Math.abs(q.y); }
+      }
+      return { n: L.length, t, xy, att, attLen };
+    };
+    const blocks = {}; for (const [k, b] of Object.entries(doc.blocks || {})) blocks[k.toUpperCase()] = ((b && b.ents) || []).length;
+    return {
+      model: one(doc.model),
+      layouts: Object.fromEntries((doc.layouts || []).map((l) => [l.name.toUpperCase(), one(l.ents)])),
+      layers: doc.layers.map((l) => l.name.toUpperCase()).sort(),
+      blocks,
+    };
+  }
+  /** Đọc lại nội dung DWG vừa ghi (u8) bằng bộ đọc riêng và so với bản vẽ đang mở.
+   *  Trả về danh sách chỗ lệch (rỗng = khớp). Đọc lỗi cũng trả về một dòng lỗi. */
+  function verify(doc, u8) {
+    const diffs = [];
+    let a, b;
+    try {
+      a = summary(doc);
+      const d2 = new CAD.Doc(); CAD.DXF.load(d2, u8); b = summary(d2);
+    } catch (e) { return ['Không đọc lại được file vừa ghi: ' + e.message]; }
+    const near = (x, y) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
+    const cmpSpace = (name, x, y) => {
+      if (!y) { diffs.push(`${name}: mất cả không gian`); return; }
+      if (x.n !== y.n) diffs.push(`${name}: ${x.n} → ${y.n} đối tượng`);
+      for (const k of new Set([...Object.keys(x.t), ...Object.keys(y.t)])) if ((x.t[k] || 0) !== (y.t[k] || 0)) diffs.push(`${name}: ${k} ${x.t[k] || 0} → ${y.t[k] || 0}`);
+      if (!near(x.xy, y.xy)) diffs.push(`${name}: toạ độ lệch (${x.xy} → ${y.xy})`);
+      if (x.att !== y.att || x.attLen !== y.attLen) diffs.push(`${name}: giá trị thuộc tính ${x.att} → ${y.att}`);
+    };
+    cmpSpace('Model', a.model, b.model);
+    for (const [k, v] of Object.entries(a.layouts)) cmpSpace('Layout ' + k, v, b.layouts[k]);
+    const lost = a.layers.filter((n) => !b.layers.includes(n)); if (lost.length) diffs.push('Mất layer: ' + lost.slice(0, 5).join(', ') + (lost.length > 5 ? '…' : ''));
+    for (const [k, n] of Object.entries(a.blocks)) if (n && b.blocks[k] == null) diffs.push('Mất khối ' + k); else if (n && b.blocks[k] !== n) diffs.push(`Khối ${k}: ${n} → ${b.blocks[k]} đối tượng`);
+    return diffs;
+  }
+
+  CAD.DWG = Object.assign(CAD.DWG || {}, { write, verify, summary, BW, crc16, encAnsi, compress18, pageSum });
 })(typeof globalThis !== 'undefined' ? globalThis.CAD : self.CAD);

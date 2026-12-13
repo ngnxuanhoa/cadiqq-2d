@@ -386,7 +386,7 @@
     // ATTRIB → giá trị thuộc tính theo TAG
     let atts = null;
     let attW = null; // vị trí ATTRIB (thế giới) — so với ATTDEF sau khi đọc xong để giữ thuộc tính đã dời riêng
-    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = unescapeText(gv(a, 1, '') || ''); if (ctx.depth === 0) { const q = attGeom(a).p; (attW || (attW = {}))[t] = ocsFlip(a) ? { x: -q.x, y: q.y } : q; } } } }
+    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = unescapeText(gv(a, 1, '') || ''); if (ctx.depth === 0) { const g = attGeom(a); if (ocsFlip(a)) g.p = { x: -g.p.x, y: g.p.y }; Object.assign(g, common(a), attFlags(a)); (attW || (attW = {}))[t] = g; } } } }
     let ip = pt(rec, 10); let sx = gn(rec, 41, 1); const sy = gn(rec, 42, 1); let rot = gn(rec, 50) * D2R;
     const cols = Math.max(1, parseInt(gv(rec, 70, '1'), 10) || 1), rows = Math.max(1, parseInt(gv(rec, 71, '1'), 10) || 1);
     const cs = gn(rec, 44), rs = gn(rec, 45);
@@ -675,9 +675,18 @@
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) for (const e of list) {
       if (e.type !== 'insert' || !e._attW) continue; const W = e._attW; delete e._attW;
       const blk = doc.blocks[String(e.name).toUpperCase()]; if (!blk) continue; const inv = CAD.Blocks.minv(CAD.Blocks.insMatrix(e, blk)); if (!inv) continue;
+      const defs = new Set();
       for (const a of CAD.Blocks.attDefs(blk)) {
-        const k = CAD.Blocks.tagKey(a.tag); if (a.constant || !W[k]) continue; const q = CAD.M.apply(inv, W[k]);
+        const k = CAD.Blocks.tagKey(a.tag); defs.add(k); if (a.constant || !W[k]) continue; const q = CAD.M.apply(inv, W[k].p);
         if (G.dist(q, a.p) > 1e-4 * Math.max(1, a.h || 1)) (e.attPos || (e.attPos = {}))[k] = { x: q.x, y: q.y };
+      }
+      // ATTRIB không có ATTDEF tương ứng trong khối (khối đã định nghĩa lại…): AutoCAD vẫn hiện → giữ ở e.xatts (toạ độ khối)
+      const sc = Math.abs(e.sy == null ? 1 : e.sy) || 1;
+      for (const [k, g] of Object.entries(W)) {
+        if (defs.has(k)) continue;
+        const x = { tag: k, p: CAD.M.apply(inv, g.p), h: g.h / sc, rot: G.normAng((g.rot || 0) - (e.rot || 0)), layer: g.layer, color: g.color, lt: g.lt, lw: g.lw };
+        for (const f of ['ha', 'va', 'wf', 'hidden']) if (g[f]) x[f] = g[f];
+        (e.xatts || (e.xatts = [])).push(x);
       }
     }
     // Mặt cắt liên kết: handle đối tượng biên → id

@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const { mergePdf } = require('./pdfmerge');
 const oda = require('./oda');
+const { safeWrite } = require('./safewrite');
 
 const isMac = process.platform === 'darwin';
 const OWN_BAR = !isMac; // Windows / Linux: tự vẽ thanh tiêu đề + menu (nút Ủng hộ, Cập nhật bên phải); macOS giữ menu hệ thống
@@ -249,19 +250,41 @@ ipcMain.handle('assoc-settings', async () => {
   try { await shell.openExternal(`ms-settings:defaultapps?${machine ? 'registeredAppMachine' : 'registeredAppUser'}=` + encodeURIComponent('CADIQQ 2D')); } catch (e) { await shell.openExternal('ms-settings:defaultapps'); }
   return true;
 });
+/* Tự lưu ra đĩa: <dữ liệu ứng dụng>/autosave/<băm khoá>.json — mỗi bản vẽ một file, giữ 10 file mới nhất trong 30 ngày */
+const AS_KEEP = 10, AS_DAYS = 30;
+const asDir = () => path.join(app.getPath('userData'), 'autosave');
+const asFile = (key) => path.join(asDir(), require('crypto').createHash('sha1').update(String(key)).digest('hex').slice(0, 16) + '.json');
+function asList() {
+  try { return fs.readdirSync(asDir()).filter((n) => /\.json$/i.test(n)).map((n) => { const p = path.join(asDir(), n); return { p, t: fs.statSync(p).mtimeMs }; }).sort((a, b) => b.t - a.t); } catch (e) { return []; }
+}
+let asChain = Promise.resolve(); // ghi lần lượt: hai lần tự lưu không chen nhau
+ipcMain.handle('autosave-write', (_e, key, json) => (asChain = asChain.then(async () => {
+  try {
+    fs.mkdirSync(asDir(), { recursive: true });
+    await safeWrite(asFile(key), json, { backup: false });
+    const old = Date.now() - AS_DAYS * 864e5;
+    asList().forEach((f, i) => { if (i >= AS_KEEP || f.t < old) { try { fs.rmSync(f.p, { force: true }); } catch (e) { /* bỏ qua */ } } });
+    return true;
+  } catch (e) { return false; }
+})));
+ipcMain.handle('autosave-latest', () => { const f = asList()[0]; if (!f) return null; try { return fs.readFileSync(f.p, 'utf8'); } catch (e) { return null; } });
 ipcMain.handle('save-file', async (_e, o) => {
   let p = o.path;
   if (!p) {
     const r = await dialog.showSaveDialog(win, { title: L('Lưu'), defaultPath: o.name, filters: o.filters });
     if (r.canceled || !r.filePath) return null; p = r.filePath;
   }
-  if (/\.dwg$/i.test(p) && (o.raw || o.dwgData)) fs.writeFileSync(p, Buffer.from(o.raw ? o.data : o.dwgData)); // DWG 2000/2004/2018 do mã riêng ghi sẵn
-  else if (/\.dwg$/i.test(p)) {
-    if (!oda.find()) return { error: 'NO_ODA' };
-    try { await oda.dxfToDwg(typeof o.data === 'string' ? o.data : Buffer.from(o.data), p, o.dwgVer); } catch (e) { return { error: String(e.message || e) }; }
-  } else fs.writeFileSync(p, typeof o.data === 'string' ? o.data : Buffer.from(o.data));
+  // Mọi đường ghi đều qua safeWrite: file tạm → đĩa → .bak → thay; lỗi giữa chừng thì file gốc còn nguyên
+  let w;
+  try {
+    if (/\.dwg$/i.test(p) && (o.raw || o.dwgData)) w = await safeWrite(p, Buffer.from(o.raw ? o.data : o.dwgData)); // DWG 2000/2004/2018 do mã riêng ghi sẵn
+    else if (/\.dwg$/i.test(p)) {
+      if (!oda.find()) return { error: 'NO_ODA' };
+      w = await safeWrite(p, await oda.dxfToDwg(typeof o.data === 'string' ? o.data : Buffer.from(o.data), null, o.dwgVer));
+    } else w = await safeWrite(p, typeof o.data === 'string' ? o.data : Buffer.from(o.data));
+  } catch (e) { return { error: String(e.message || e) }; }
   if (/\.(dxf|dwg)$/i.test(p)) app.addRecentDocument(p);
-  return { path: p, name: path.basename(p) };
+  return { path: p, name: path.basename(p), bak: w.bak };
 });
 ipcMain.on('set-dirty', (_e, d) => { dirty = !!d; if (win) win.setDocumentEdited(dirty); });
 ipcMain.on('print-svg', (_e, svg, page) => {

@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('cadNative', {
   assocSettings: () => ipcRenderer.invoke('assoc-settings'),
   onOdaProgress: (fn) => ipcRenderer.on('oda-progress', (_e, p) => fn(p)),
   saveFile: (o) => ipcRenderer.invoke('save-file', o),
+  autosave: (key, json) => ipcRenderer.invoke('autosave-write', key, json),
+  autosaveLatest: () => ipcRenderer.invoke('autosave-latest'),
   setDirty: (d) => ipcRenderer.send('set-dirty', d),
   setLang: (l) => ipcRenderer.send('set-lang', l),
   print: (svg, page) => ipcRenderer.send('print-svg', svg, page || null),

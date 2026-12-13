@@ -80,12 +80,12 @@ function convert(inFile, type, ver = 'ACAD2018') {
 }
 /** DWG → DXF (đọc) */
 async function dwgToDxf(file) { return convert(file, 'DXF', 'ACAD2018'); }
-/** Nội dung DXF → file DWG tại đích */
+/** Nội dung DXF → DWG. target: ghi thẳng vào đó; null: chỉ trả về nội dung (Buffer) để người gọi ghi an toàn */
 async function dxfToDwg(dxfText, target, ver) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-dxf-'));
   try {
     const src = path.join(tmp, 'drawing.dxf'); fs.writeFileSync(src, dxfText);
-    const buf = await convert(src, 'DWG', ver || 'ACAD2018'); fs.writeFileSync(target, buf); return buf.length;
+    const buf = await convert(src, 'DWG', ver || 'ACAD2018'); if (!target) return buf; fs.writeFileSync(target, buf); return buf.length;
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* bỏ qua */ } }
 }
 

@@ -3,7 +3,14 @@
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E;
-  const num = (v) => { if (!isFinite(v)) return '0.0'; const s = (Math.abs(v) < 1e-12 ? 0 : v).toFixed(10).replace(/0+$/, ''); return s.endsWith('.') ? s + '0' : s; };
+  /** Số thực DXF: 10 chữ số thập phân, bỏ số 0 thừa, luôn có phần thập phân (nhánh nhanh cho số nguyên; kết quả như toFixed(10) + cắt 0) */
+  const num = (v) => {
+    if (!isFinite(v)) return '0.0';
+    if (Number.isInteger(v) && Math.abs(v) < 1e21) return v === 0 ? '0.0' : v + '.0';
+    if (Math.abs(v) < 1e-12) return '0.0';
+    const s = v.toFixed(10); let e = s.length; while (s.charCodeAt(e - 1) === 48) e--;
+    return s.charCodeAt(e - 1) === 46 ? s.slice(0, e) + '0' : (e === s.length ? s : s.slice(0, e));
+  };
   const LW_ENUM = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
   const lwCode = (mm) => { const v = Math.round(mm * 100); return LW_ENUM.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b), 0); };
   const hexInt = (c) => parseInt(c.slice(1), 16);
@@ -64,10 +71,17 @@
     return '';
   }
 
-  function save2018(doc) {
+  /** opts.lines: trả về mảng dòng (mã, giá trị, mã, giá trị…) thay vì chuỗi — bộ ghi DWG dùng thẳng, khỏi nối rồi tách lại */
+  function save2018(doc, opts) {
     let cur = [];
-    const w = (c, v) => { cur.push(String(c).padStart(3, ' '), typeof v === 'number' ? num(v) : String(v)); };
-    const wi = (c, v) => { cur.push(String(c).padStart(3, ' '), String(Math.round(v))); };
+    // Chế độ mảng dòng (cho bộ ghi DWG): mã là số, số thực giữ nguyên độ chính xác double (khỏi đổi sang chuỗi rồi đọc lại)
+    const LINES = !!(opts && opts.lines);
+    const w = LINES
+      ? (c, v) => { cur.push(c, typeof v === 'number' ? (isFinite(v) ? (Math.abs(v) < 1e-12 ? 0 : v) : 0) : String(v)); }
+      : (c, v) => { cur.push(String(c).padStart(3, ' '), typeof v === 'number' ? num(v) : String(v)); };
+    const wi = LINES
+      ? (c, v) => { cur.push(c, String(Math.round(v))); }
+      : (c, v) => { cur.push(String(c).padStart(3, ' '), String(Math.round(v))); };
     const wp = (c, p) => { w(c, p.x); w(c + 10, p.y); w(c + 20, 0); };
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
     const xd = (obj) => { const js = JSON.stringify(obj); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 80) w(1000, js.slice(k, k + 80)); };
@@ -450,6 +464,7 @@
 
     const all = [...hdr, ...cls, '  0', 'SECTION', '  2', 'TABLES', ...tblBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'BLOCKS', ...blkBuf, '  0', 'ENDSEC',
       '  0', 'SECTION', '  2', 'ENTITIES', ...entBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'OBJECTS', ...objBuf, '  0', 'ENDSEC', '  0', 'EOF'];
+    if (opts && opts.lines) return all;
     return all.join('\r\n') + '\r\n';
   }
 

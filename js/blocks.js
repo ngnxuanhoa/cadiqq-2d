@@ -25,6 +25,17 @@
   const tagKey = (t) => String(t || '').trim().toUpperCase();
   /** Các định nghĩa thuộc tính của khối */
   const attDefs = (blk) => (blk && blk.ents ? blk.ents.filter((x) => x.type === 'attdef') : []);
+  /** Thuộc tính "mồ côi" của tham chiếu (ATTRIB không có ATTDEF trong khối, đọc từ file): e.xatts → dạng ATTDEF (toạ độ khối).
+   *  Tag trùng ATTDEF của khối thì ATTDEF thắng. */
+  const xdefs = new WeakMap(), NOX = Object.freeze([]);
+  function xattDefs(e, blk) {
+    const X = e.xatts; if (!X || !X.length) return NOX;
+    let c = xdefs.get(X); if (c && c.blk === blk && c.n === X.length) return c.list;
+    const have = new Set(attDefs(blk).map((a) => tagKey(a.tag)));
+    const list = X.filter((x) => !have.has(tagKey(x.tag))).map((x) => ({ type: 'attdef', tag: x.tag, def: '', p: x.p, h: x.h || 2.5, rot: x.rot || 0, ha: x.ha || 0, va: x.va || 0, wf: x.wf, hidden: !!x.hidden,
+      layer: x.layer || '0', color: x.color == null ? 'BYLAYER' : x.color, lt: x.lt || 'BYLAYER', lw: x.lw == null ? -1 : x.lw }));
+    xdefs.set(X, { blk, n: X.length, list }); return list;
+  }
   /** Giá trị một thuộc tính của tham chiếu (hằng số → giá trị mặc định) */
   const attValue = (e, a) => { if (a.constant) return a.def || ''; const v = e.atts && e.atts[tagKey(a.tag)]; return v == null ? (a.def || '') : v; };
   /** Giá trị mặc định cho mọi thuộc tính của khối */
@@ -99,10 +110,11 @@
   const cache = new WeakMap();
   function expand(e, doc, flatten = true, depth = 0) {
     const d = docOf(doc); const blk = blockOf(e, d); if (!blk || depth > 16) return [];
-    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}`;
+    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}`;
     const c = cache.get(e); if (c && c.sig === sig) return c.ents;
     const m = insMatrix(e, blk); const out = [];
-    for (const s0 of dynEnts(blk, e, d)) {
+    const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
+    for (const s0 of srcs) {
       let src = s0;
       if (src.type === 'attdef') { const am = attMode(d); if (am === 'OFF' || (src.hidden && am !== 'ON')) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(attPlaced(e, src), v); }
       const x = E.transform(E.clone(src), m);
@@ -128,9 +140,63 @@
   const AT = (e) => attAsText(e, e.tag || '');
   E.attdefText = AT;
   E.prims = (e, doc) => e.type === 'insert' ? expand(e, doc).flatMap((x) => E.prims(x, doc)) : e.type === 'attdef' ? [] : base.prims(e, doc);
+  /* Khung bao nhanh của tham chiếu khối: mỗi định nghĩa khối lưu sẵn bao lồi các góc khung bao của đối tượng con
+     (toạ độ khối); khung bao tham chiếu = khung bao của bao lồi đó sau phép biến đổi — không phải bung/sao chép khối.
+     Không xoay (hoặc xoay bội 90°): đúng bằng cách bung; xoay góc khác: rộng hơn một chút (vẫn bao trọn). */
+  function hull(pts) {
+    if (pts.length < 4) return pts.slice();
+    pts.sort((a, b) => a.x - b.x || a.y - b.y);
+    const cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lo = [], up = [];
+    for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+    lo.pop(); up.pop(); return lo.concat(up);
+  }
+  const hulls = new WeakMap(); const building = new Set();
+  function blockHull(blk, d) {
+    const key = (d.blockVer || 0) + '|' + attMode(d);
+    let h = hulls.get(blk); if (h && h.key === key) return h;
+    if (building.has(blk)) return { key, pts: [], atts: [] }; // khối tự chứa chính nó
+    building.add(blk);
+    try {
+      const pts = [], atts = [];
+      for (const x of blk.ents) {
+        if (x.type === 'attdef') { atts.push(x); continue; }
+        const b = E.bbox(x, d); if (!G.bboxValid(b)) continue;
+        pts.push({ x: b.minx, y: b.miny }, { x: b.maxx, y: b.miny }, { x: b.maxx, y: b.maxy }, { x: b.minx, y: b.maxy });
+      }
+      h = { key, pts: hull(pts), atts }; hulls.set(blk, h); return h;
+    } finally { building.delete(blk); }
+  }
+  const ibox = new WeakMap(); // tham chiếu → khung bao đã tính (kèm các giá trị nó phụ thuộc)
+  function insertBox(e, d, blk) {
+    const h = blockHull(blk, d), c = ibox.get(e); const xa = xattDefs(e, blk);
+    if (c && c.h === h && c.px === e.p.x && c.py === e.p.y && c.sx === e.sx && c.sy === e.sy && c.rot === e.rot && c.blk === blk && c.atts === e.atts && c.attPos === e.attPos && c.xa === xa && c.aj === (h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts]) : '')) return c.b;
+    const b = insertBox0(e, d, blk, h, xa);
+    ibox.set(e, { h, blk, xa, px: e.p.x, py: e.p.y, sx: e.sx, sy: e.sy, rot: e.rot, atts: e.atts, attPos: e.attPos, aj: h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts]) : '', b });
+    return b;
+  }
+  function insertBox0(e, d, blk, h, xa) {
+    const m = insMatrix(e, blk);
+    let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+    for (const p of h.pts) { const x = m[0] * p.x + m[2] * p.y + m[4], y = m[1] * p.x + m[3] * p.y + m[5]; if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y; }
+    let b = { minx, miny, maxx, maxy };
+    if (h.atts.length || xa.length) { // thuộc tính: giá trị/vị trí riêng từng tham chiếu — tính như lúc bung
+      const am = attMode(d);
+      for (const a of xa.length ? h.atts.concat(xa) : h.atts) {
+        if (am === 'OFF' || (a.hidden && am !== 'ON')) continue; const v = attValue(e, a); if (v === '') continue;
+        const xb = base.bbox(E.transform(E.clone(attAsText(attPlaced(e, a), v)), m), d); if (G.bboxValid(xb)) b = G.bboxValid(b) ? G.bboxUnion(b, xb) : xb;
+      }
+    }
+    return G.bboxValid(b) ? b : { minx: e.p.x, maxx: e.p.x, miny: e.p.y, maxy: e.p.y };
+  }
   E.bbox = (e, doc) => {
     if (e.type === 'attdef') return base.bbox(AT(e), doc);
     if (e.type !== 'insert') return base.bbox(e, doc);
+    const d = docOf(doc), blk = blockOf(e, d);
+    // Tỉ lệ không đều: cung/tròn khi bung được xấp xỉ lại → đi đường bung để khung bao khớp hình vẽ
+    const sx = Math.abs(e.sx == null ? 1 : e.sx), sy = Math.abs(e.sy == null ? 1 : e.sy);
+    if (blk && !isDyn(blk) && Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy)) return insertBox(e, d, blk);
     const ents = expand(e, doc); const c = cache.get(e); if (c && c.bb) return c.bb;
     let b = G.bboxEmpty(); for (const x of ents) { const xb = childBox(x, doc); if (G.bboxValid(xb)) b = G.bboxUnion(b, xb); }
     if (!G.bboxValid(b)) b = { minx: e.p.x, maxx: e.p.x, miny: e.p.y, maxy: e.p.y };
@@ -349,7 +415,7 @@
   function attribs(e, doc) {
     const blk = blockOf(e, doc); if (!blk) return [];
     const m = insMatrix(e, blk); const out = [];
-    for (const a of dynEnts(blk, e, doc)) if (a.type === 'attdef' && !a.constant) {
+    for (const a of dynEnts(blk, e, doc).concat(xattDefs(e, blk))) if (a.type === 'attdef' && !a.constant) {
       const t = E.transform(E.clone(attAsText(attPlaced(e, a), attValue(e, a))), m);
       if (!t.layer || t.layer === '0') t.layer = e.layer;
       if (t.color === 'BYBLOCK') t.color = e.color;
@@ -384,6 +450,6 @@
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
   CAD.Blocks = { expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
-    attDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
+    attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV };
 })(globalThis.CAD = globalThis.CAD || {});

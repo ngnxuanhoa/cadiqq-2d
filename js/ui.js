@@ -612,6 +612,12 @@
       setTimeout(() => { const f = box.querySelector('input,select'); if (f) f.focus(); }, 0);
       return close;
     }
+    /** Lưu đè lên file gốc có đối tượng chưa hỗ trợ: cb('as' | 'over'); đóng hộp thoại = huỷ */
+    confirmDrop(name, list, cb) {
+      const body = h('div', {}, h('p', {}, `File gốc "${name}" có các đối tượng CADIQQ chưa hỗ trợ nên đã bỏ qua khi mở: ${list}.`),
+        h('p', {}, 'Lưu đè lên file này sẽ xoá chúng vĩnh viễn khỏi file. Nên lưu thành file khác để giữ file gốc.'));
+      this.modal('Lưu đè sẽ mất đối tượng', body, [['Huỷ'], ['Vẫn lưu đè', () => { setTimeout(() => cb('over'), 0); }], ['Lưu thành file khác…', () => { setTimeout(() => cb('as'), 0); }, true]]);
+    }
     /** Lưu thành: chọn phiên bản DXF */
     saveAsDialog(cur, cb, dwgOk) {
       let v = cur || 'R2018';

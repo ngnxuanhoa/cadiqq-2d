@@ -9,6 +9,8 @@
     reset() {
       this.model = []; this.layouts = []; this.space = 'MODEL'; this.vpId = null;
       this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode;
+      this.dropped = null; // đối tượng của file gốc bị bỏ qua khi mở (chưa hỗ trợ): lưu đè sẽ mất
+      this.asId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // khoá tự lưu của bản vẽ chưa có tên file
       this.layers = [{ name: '0', color: 7, lt: 'CONTINUOUS', lw: 0.25, on: true, frozen: false, locked: false, plot: true }];
       this.curLayer = '0';
       this.curColor = 'BYLAYER'; this.curLt = 'BYLAYER'; this.curLw = -1;

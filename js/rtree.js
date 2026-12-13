@@ -220,8 +220,7 @@
       if (!this.tree.size || bulk || fresh.length + gone.length > L.length / 3) { // nhiều thay đổi: dựng lại cả cây (nhanh hơn)
         this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
       } else { for (const en of gone) if (en.ok) this.tree.remove(en); for (const en of fresh) if (en.ok) this.tree.insert(en); }
-      const full = gch || fresh.length + gone.length > L.length / 3;
-      this.logPush(full ? null : changed);
+      this.logPush(gch ? null : changed); // đổi chung → null (dựng lại); còn lại ghi đủ danh sách đổi (kể cả thay nhiều: lớp GPU cập nhật từng phần)
       this.done(L); this.unver = false; this.trustNext = false; this.stats.last = Date.now() - t0; this.stats.moved = moved;
     }
     /** Đồng bộ nhanh: thành phần/thứ tự so với ảnh chụp danh sách (so địa chỉ), nội dung chỉ xét đối tượng được báo (doc.touch).
@@ -261,7 +260,11 @@
       else { this.unver = true; this.aud = 0; this.schedule(); }
       this.trustNext = false; return true;
     }
-    logPush(ents) { this.ver++; this.log.push({ ver: this.ver, full: !ents, ents }); if (this.log.length > 64) this.log.shift(); }
+    logPush(ents) {
+      this.ver++; this.log.push({ ver: this.ver, full: !ents, ents }); this.logN = (this.logN || 0) + (ents ? ents.length : 0);
+      // giới hạn bộ nhớ của nhật ký: bỏ mục cũ nhất (người hỏi phiên bản cũ hơn sẽ nhận null → dựng lại)
+      while (this.log.length > 64 || (this.log.length > 1 && this.logN > Math.max(200000, this.list.length * 2))) { const o = this.log.shift(); this.logN -= o.ents ? o.ents.length : 0; }
+    }
     done(L, keepArr) { this.pend.clear(); this.pendAll = false; if (!keepArr) this.arr = L.length >= QUICK ? L.slice() : null; this.rev = this.doc.rev; this.len = L.length; this.stats.syncs++; }
     /** Băm lại một mục; đổi thì tính lại hình bao. Trả về true nếu nội dung đổi */
     recheck(en, bulk) { const s = sigOf(en.e); if (s === en.sig) return false; en.sig = s; this.rebox(en, bulk); return true; }
