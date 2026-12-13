@@ -148,6 +148,29 @@
     const X = solve(A, P.map((q) => [q.x, q.y])); if (!X) return null;
     return { deg: p, knots, ctrl: X.map(([x, y]) => ({ x, y })), fit: P };
   }
+  /** Spline bậc 3 đi qua các điểm theo cách AutoCAD dựng spline "Fit": nút theo dây cung (mode 1 căn dây cung, 2 đều),
+   *  mỗi đầu có tiếp tuyến cho trước thì khớp tiếp tuyến, không thì điều kiện tự nhiên (đạo hàm bậc hai bằng 0). */
+  function fitTangents(fit, t0, t1, mode = 0) {
+    const Q = fit.map((q) => ({ x: q.x, y: q.y })).filter((q, i, a) => i === 0 || !G.eq(q, a[i - 1], 1e-12));
+    const n = Q.length - 1; if (n < 1 || n > 600) return null;
+    const u = [0]; for (let i = 1; i <= n; i++) { const d = G.dist(Q[i], Q[i - 1]); u.push(u[i - 1] + (mode === 2 ? 1 : mode === 1 ? Math.sqrt(d) : d)); }
+    if (!(u[n] > 0)) return null;
+    let L = 0; for (let i = 1; i <= n; i++) L += G.dist(Q[i], Q[i - 1]);
+    const sc = L / u[n]; const unit = (t) => { const l = t ? Math.hypot(t.x, t.y) : 0; return l > 1e-12 ? { x: t.x / l * sc, y: t.y / l * sc } : null; };
+    const D0 = unit(t0), D1 = unit(t1);
+    const knots = [0, 0, 0, 0]; for (let i = 1; i < n; i++) knots.push(u[i]); knots.push(u[n], u[n], u[n], u[n]);
+    const m = n + 3, U = m - 2; // ẩn P1 … P(m−2); P0 = Q0, P(m−1) = Qn
+    const A = [], B = []; const row = () => new Array(U).fill(0);
+    for (let k = 1; k < n; k++) {
+      const N = basisAll(knots, 3, m, u[k]); const r = row(); for (let j = 1; j <= U; j++) r[j - 1] = N[j];
+      A.push(r); B.push([Q[k].x - N[0] * Q[0].x - N[m - 1] * Q[n].x, Q[k].y - N[0] * Q[0].y - N[m - 1] * Q[n].y]);
+    }
+    const a1 = knots[4] - knots[1], a2 = knots[5] - knots[2], e1 = knots[m + 2] - knots[m - 1], e2 = knots[m + 1] - knots[m - 2];
+    { const r = row(); if (D0) { r[0] = 1; A.push(r); B.push([Q[0].x + a1 / 3 * D0.x, Q[0].y + a1 / 3 * D0.y]); } else { r[0] = -1 / a2 - 1 / a1; r[1] = (r[1] || 0) + 1 / a2; A.push(r); B.push([-Q[0].x / a1, -Q[0].y / a1]); } }
+    { const r = row(); if (D1) { r[U - 1] = 1; A.push(r); B.push([Q[n].x - e1 / 3 * D1.x, Q[n].y - e1 / 3 * D1.y]); } else { r[U - 1] += -1 / e1 - 1 / e2; if (U >= 2) r[U - 2] += 1 / e2; A.push(r); B.push([-Q[n].x / e1, -Q[n].y / e1]); } }
+    const X = solve(A, B); if (!X || X.some(([x, y]) => !isFinite(x) || !isFinite(y))) return null;
+    return { deg: 3, knots, ctrl: [Q[0], ...X.map(([x, y]) => ({ x, y })), Q[n]], fit: Q };
+  }
   /** Spline theo đỉnh điều khiển (CV): kẹp hai đầu, nút đều */
   function cvSpline(pts, deg = 3, closed = false) {
     const Q = pts.map((q) => ({ x: q.x, y: q.y })); if (Q.length < 2) return null;
@@ -366,6 +389,6 @@
     return Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }, r);
   };
 
-  Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, curvePts, isCurve, basisAll });
+  Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, curvePts, isCurve, basisAll });
   CAD.Curves = CV;
 })(globalThis.CAD = globalThis.CAD || {});

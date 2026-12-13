@@ -18,7 +18,7 @@
       this.nextId = 1;
       this.clearUndo();
       this.dirty = false;
-      this.fileName = null; this.filePath = null; this.dxfVersion = 'R2018'; this.fileFormat = 'DXF'; this.dwgVer = 'ACAD2018';
+      this.fileName = null; this.filePath = null; this.dxfVersion = 'R2018'; this.fileFormat = 'DXF'; this.dwgVer = 'ACAD2000';
       this.index = new Map();
       this.emit('reset');
     }

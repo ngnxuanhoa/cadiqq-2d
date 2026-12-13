@@ -190,23 +190,27 @@ function buildMenu() {
   if (win) win.webContents.send('menu-changed');
 }
 
-/** Đọc bản vẽ: DXF trực tiếp; DWG chuyển sang DXF qua ODA (thiếu ODA → needOda) */
-async function readDrawing(p) {
+/** Đọc bản vẽ: DXF và DWG gửi nguyên byte (giao diện tự đọc DWG bằng mã riêng).
+ *  DWG 2007 (AC1021, chưa đọc được) hoặc opts.oda (mã riêng lỗi) → chuyển sang DXF qua ODA (thiếu ODA → needOda) */
+async function readDrawing(p, opts) {
   const name = path.basename(p);
-  if (!/\.dwg$/i.test(p)) return { path: p, name, data: new Uint8Array(fs.readFileSync(p)) };
+  const data = new Uint8Array(fs.readFileSync(p));
+  const ver = String.fromCharCode(...data.subarray(0, 6));
+  if (!/\.dwg$/i.test(p) && !/^AC1\d{3}$/.test(ver)) return { path: p, name, data };
+  if (!(opts && opts.oda) && ver !== 'AC1021') return { path: p, name, data };
   if (!oda.find()) return { path: p, name, needOda: true };
   const buf = await oda.dwgToDxf(p);
   return { path: p, name, data: new Uint8Array(buf), dwg: true };
 }
 
 /* ---------- IPC ---------- */
-ipcMain.handle('open-file', async (_e, given) => {
+ipcMain.handle('open-file', async (_e, given, opts) => {
   let p = given;
   if (!p) {
     const r = await dialog.showOpenDialog(win, { title: L('Mở bản vẽ'), filters: [{ name: L('Bản vẽ CAD (DWG, DXF)'), extensions: ['dwg', 'dxf'] }, { name: L('Bản vẽ DXF'), extensions: ['dxf'] }, { name: L('Bản vẽ DWG'), extensions: ['dwg'] }, { name: L('Tất cả'), extensions: ['*'] }], properties: ['openFile'] });
     if (r.canceled || !r.filePaths.length) return null; p = r.filePaths[0];
   }
-  try { const res = await readDrawing(p); if (res.data) app.addRecentDocument(p); return res; } catch (e) { return { path: p, name: path.basename(p), error: String(e.message || e) }; }
+  try { const res = await readDrawing(p, opts); if (res.data) app.addRecentDocument(p); return res; } catch (e) { return { path: p, name: path.basename(p), error: String(e.message || e) }; }
 });
 ipcMain.handle('oda-status', () => oda.status());
 ipcMain.handle('oda-install', async () => oda.install(shell, (got, total) => { if (win) win.webContents.send('oda-progress', { got, total }); }));
@@ -251,7 +255,8 @@ ipcMain.handle('save-file', async (_e, o) => {
     const r = await dialog.showSaveDialog(win, { title: L('Lưu'), defaultPath: o.name, filters: o.filters });
     if (r.canceled || !r.filePath) return null; p = r.filePath;
   }
-  if (/\.dwg$/i.test(p)) {
+  if (/\.dwg$/i.test(p) && (o.raw || o.dwgData)) fs.writeFileSync(p, Buffer.from(o.raw ? o.data : o.dwgData)); // DWG 2000 do mã riêng ghi sẵn
+  else if (/\.dwg$/i.test(p)) {
     if (!oda.find()) return { error: 'NO_ODA' };
     try { await oda.dxfToDwg(typeof o.data === 'string' ? o.data : Buffer.from(o.data), p, o.dwgVer); } catch (e) { return { error: String(e.message || e) }; }
   } else fs.writeFileSync(p, typeof o.data === 'string' ? o.data : Buffer.from(o.data));

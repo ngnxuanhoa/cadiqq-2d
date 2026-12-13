@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('cadNative', {
   platform: process.platform,
-  openFile: (p) => ipcRenderer.invoke('open-file', p || null),
+  openFile: (p, opts) => ipcRenderer.invoke('open-file', p || null, opts || null),
   odaStatus: () => ipcRenderer.invoke('oda-status'),
   odaInstall: () => ipcRenderer.invoke('oda-install'),
   odaLocate: () => ipcRenderer.invoke('oda-locate'),

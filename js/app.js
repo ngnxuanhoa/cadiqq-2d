@@ -40,13 +40,12 @@
       mark(); if (native && native.setLang) native.setLang(I.lang);
       this.firstRunOda();
     }
-    /** Lần đầu chạy bản cài đặt: nếu chưa có ODA File Converter thì mời cài để mở/lưu DWG */
+    /** Lần đầu chạy bản cài đặt: mời đặt CADIQQ làm ứng dụng mặc định cho DWG/DXF (DWG đã đọc/ghi bằng mã riêng, ODA chỉ là dự phòng) */
     async firstRunOda() {
       if (!native || !native.odaStatus) return;
       let asked = null; try { asked = localStorage.getItem('cadiqq.odaAsked'); } catch (e) { /* bỏ qua */ }
       if (asked) return;
       try { localStorage.setItem('cadiqq.odaAsked', '1'); } catch (e) { /* bỏ qua */ }
-      const st = await native.odaStatus(); if (!st.found) { this.ui.odaDialog({ firstRun: true }); return; }
       if (native.assocStatus) { const a = await native.assocStatus(); if (a.supported && a.packaged && !a.isDefault) this.ui.assocDialog(a); }
     }
     setLang(l) {
@@ -507,7 +506,6 @@
         e.preventDefault(); const pats = [...e.dataTransfer.files].filter((x) => /\.pat$/i.test(x.name)); if (pats.length) { this.loadPatFiles(pats); return; }
         const f = e.dataTransfer.files[0]; if (!f || !/\.(dxf|dwg)$/i.test(f.name)) return; if (!this.confirmDiscard()) return;
         const p = native && native.pathOf ? native.pathOf(f) : null;
-        if (p && /\.dwg$/i.test(f.name)) { this.openNative(p); return; }
         f.arrayBuffer().then((b) => this.loadDXF(b, f.name, p));
       });
       if (native) native.onMenu((cmd) => { if (cmd.startsWith('!')) this.runScript(cmd.slice(1)); else this.runCommand(cmd); this.focusCanvas(); });
@@ -546,37 +544,39 @@
       if (native) this.openNative(null);
       else $('#fileInput').click();
     }
-    /** Mở qua Electron (DWG được ODA chuyển sang DXF) */
-    async openNative(p) {
-      if (p && /\.dwg$/i.test(p)) this.print('Đang chuyển DWG sang DXF bằng ODA File Converter…');
-      return this.openResult(await native.openFile(p));
+    /** Mở qua Electron. DWG đọc bằng mã riêng; opts.oda: buộc dùng ODA File Converter (dự phòng khi mã riêng không đọc được) */
+    async openNative(p, opts) {
+      if (opts && opts.oda) this.print('Đang chuyển DWG sang DXF bằng ODA File Converter…');
+      return this.openResult(await native.openFile(p, opts));
     }
     /** Mở kết quả đọc file (trả về Promise: xong khi bản vẽ đã nạp) */
     openResult(r) {
       if (!r) return Promise.resolve(null);
-      if (r.needOda) { this.ui.odaDialog({ file: r.name }, () => this.openNative(r.path)); return Promise.resolve(null); }
+      if (r.needOda) { this.ui.odaDialog({ file: r.name }, () => this.openNative(r.path, { oda: true })); return Promise.resolve(null); }
       if (r.error) { this.print('Không mở được "' + r.name + '": ' + r.error, 'err'); return Promise.resolve(null); }
-      return this.loadDXF(r.data, r.name, r.path, !!r.dwg);
+      return this.loadDXF(r.data, r.name, r.path, !!r.dwg, { oda: !!r.dwg });
     }
     /** Đọc DXF (hoặc DXF do ODA chuyển từ DWG). File lớn đọc ở luồng nền (Web Worker): giao diện vẫn phản hồi, có tiến độ và nút Huỷ.
      *  opts.worker: true/false ép dùng / không dùng luồng nền. Trả về Promise kết quả đọc (null nếu lỗi / huỷ). */
     loadDXF(data, name, path, fromDwg, opts = {}) {
       const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
-      if (!fromDwg && u8.length > 6 && String.fromCharCode(...u8.slice(0, 4)) === 'AC10' && u8.indexOf(10) > 64) {
-        if (native && path) { this.openNative(path); return Promise.resolve(null); }
-        this.print(`"${name}" là file DWG. Bản trình duyệt chỉ mở được DXF; hãy dùng bản cài đặt CADIQQ (mở DWG qua ODA File Converter) hoặc chuyển sang DXF trước.`, 'err'); return Promise.resolve(null);
-      }
+      const own = CAD.DWG && CAD.DWG.isDwg(u8); if (own) fromDwg = true; // DWG: đọc bằng mã riêng
+      /** Mã riêng không đọc được DWG (vd. đời 2007): bản cài đặt chuyển sang ODA File Converter */
+      const fail = (msg) => {
+        if (own && native && path && !opts.oda) { this.print(`Không đọc trực tiếp được "${name}" (${msg}). Thử lại bằng ODA File Converter…`); return this.openNative(path, { oda: true }); }
+        this.print((own ? 'Không đọc được file DWG: ' : 'Không đọc được file DXF: ') + msg + (own && !native ? ' — hãy dùng bản cài đặt CADIQQ (có ODA dự phòng) hoặc chuyển sang DXF.' : ''), 'err'); return null;
+      };
       if (this.loading) { this.print(CAD.t(`Đang mở "${this.loading.name}", chờ xong hoặc bấm Huỷ.`), 'err'); return Promise.resolve(null); }
       const t0 = performance.now();
       const bg = opts.worker != null ? opts.worker : u8.length >= App.WORKER_MIN && typeof Worker !== 'undefined';
       const done = (st) => { this.afterLoad(st, name, path, fromDwg, t0); return st; };
       const sync = () => {
-        try { return done(CAD.DXF.load(this.doc, u8)); } catch (err) { console.error(err); this.print('Không đọc được file DXF: ' + err.message, 'err'); return null; }
+        try { return done(CAD.DXF.load(this.doc, u8)); } catch (err) { console.error(err); return fail(err.message); }
       };
       if (!bg) return Promise.resolve(sync());
       return this.loadInWorker(u8, name).then(done, (err) => {
         if (err && err.cancel) { this.print(CAD.t(`Đã huỷ mở "${name}".`)); return null; }
-        if (err && err.parse) { this.print('Không đọc được file DXF: ' + err.message, 'err'); return null; }
+        if (err && err.parse) return fail(err.message);
         console.warn('Luồng nền:', err); return sync(); // không tạo được luồng nền (vd. môi trường chặn Worker): đọc trực tiếp
       });
     }
@@ -624,7 +624,11 @@
       this.doc.fileName = name; this.doc.filePath = path || null; this.doc.dirty = false;
       this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
       this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
-      if (fromDwg) this.print(`Đã mở "${name}" (DWG, qua ODA File Converter): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
+      if (fromDwg) {
+        const DV = { AC1012: 'R13', AC1014: 'R14', AC1015: '2000', AC1018: '2004', AC1021: '2007', AC1024: '2010', AC1027: '2013', AC1032: '2018' };
+        this.doc.dwgVer = 'ACAD2000';
+        this.print(`Đã mở "${name}" (${st.dwg ? 'DWG ' + (DV[st.version] || st.version) : 'DWG, qua ODA File Converter'}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
+      }
       else this.print(`Đã mở "${name}" (DXF ${st.version}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
       const un = Object.entries(st.unsupported); if (un.length) this.print('Bỏ qua (chưa hỗ trợ): ' + un.map(([k, v]) => `${k}×${v}`).join(', '), 'err');
       this.primeUndoLater();
@@ -635,8 +639,8 @@
       const step = () => { if (this.doc !== d || this.loading) return; if (!d.primeUndo(12)) this._primeT = setTimeout(step, 30); };
       this._primeT = setTimeout(step, 400);
     }
-    /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2018 | DWG:ACAD2013 | DWG:ACAD2010 */
-    saveFormat() { const d = this.doc; return d.fileFormat === 'DWG' && native ? 'DWG:' + (d.dwgVer || 'ACAD2018') : (d.dxfVersion || 'R2018'); }
+    /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2000 (mã riêng) | DWG:ACAD2018 | DWG:ACAD2013 | DWG:ACAD2010 (qua ODA, chỉ bản cài đặt) */
+    saveFormat() { const d = this.doc; if (d.fileFormat !== 'DWG') return d.dxfVersion || 'R2018'; return 'DWG:' + (native && d.dwgVer ? d.dwgVer : 'ACAD2000'); }
     async fileSave(as, format) {
       if (this.cmd) this.cancel(true);
       const d = this.doc;
@@ -644,23 +648,28 @@
       if (as && !format && this.ui.saveAsDialog) { this.ui.saveAsDialog(this.saveFormat(), (v) => this.fileSave(true, v), !!(native && native.odaStatus)); return; }
       const prevFmt = this.saveFormat();
       if (format) { if (format.startsWith('DWG:')) { d.fileFormat = 'DWG'; d.dwgVer = format.slice(4); } else { d.fileFormat = 'DXF'; d.dxfVersion = format; } }
-      const dwg = d.fileFormat === 'DWG' && !!native;
+      const dwg = d.fileFormat === 'DWG';
+      if (dwg && !native) d.dwgVer = 'ACAD2000';
+      const own = dwg && (d.dwgVer || 'ACAD2000') === 'ACAD2000'; // DWG 2000: ghi bằng mã riêng; đời khác qua ODA
+      if (own) d.dwgVer = 'ACAD2000';
       const ver = dwg ? 'R2018' : (d.dxfVersion || 'R2018');
-      if (dwg) {
+      if (dwg && !own) {
         const st = native.odaStatus ? await native.odaStatus() : { found: false };
         if (!st.found) { this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); return; }
       }
-      const txt = CAD.DXF.save(d, { version: ver }); const base = (d.fileName || 'Drawing1.dxf').replace(/\.\w+$/, '');
+      let txt;
+      try { txt = own ? CAD.DWG.write(d) : CAD.DXF.save(d, { version: ver }); } catch (err) { console.error(err); this.print('Không ghi được DWG: ' + err.message, 'err'); return; }
+      const base = (d.fileName || 'Drawing1.dxf').replace(/\.\w+$/, '');
       const ext = dwg ? '.dwg' : '.dxf';
       const keepPath = !as && d.filePath && d.filePath.toLowerCase().endsWith(ext) && prevFmt === this.saveFormat() ? d.filePath : null;
       if (native) {
-        if (dwg) this.print('Đang chuyển sang DWG bằng ODA File Converter…');
+        if (dwg && !own) this.print('Đang chuyển sang DWG bằng ODA File Converter…');
         const filters = dwg ? [{ name: 'AutoCAD ' + d.dwgVer.replace('ACAD', '') + ' DWG', extensions: ['dwg'] }] : [{ name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }];
-        const r = await native.saveFile({ path: keepPath, name: base + ext, data: txt, filters, dwgVer: d.dwgVer });
+        const r = await native.saveFile({ path: keepPath, name: base + ext, data: txt, filters, dwgVer: d.dwgVer, raw: own });
         if (!r) return;
         if (r.error) { if (r.error === 'NO_ODA') this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); else this.print('Không lưu được DWG: ' + r.error, 'err'); return; }
         d.filePath = r.path; d.fileName = r.name;
-      } else { this.download(txt, base + '.dxf', 'application/dxf'); d.fileName = base + '.dxf'; }
+      } else { this.download(txt, base + ext, dwg ? 'application/acad' : 'application/dxf'); d.fileName = base + ext; }
       d.dirty = false; this.updateTitle();
       const what = dwg ? `DWG ${d.dwgVer.replace('ACAD', '')}` : `DXF ${ver === 'R12' ? 'R12 / AC1009' : 'R2018 / AC1032'}`;
       this.print(`Đã lưu ${d.fileName} (${what})`, 'ok'); if (!dwg) (CAD.DXF.lastWarnings || []).forEach((m) => this.print(m, 'err'));
@@ -668,9 +677,10 @@
     /** Ghi một file DXF phụ (WBLOCK): bản desktop mở hộp thoại lưu của hệ điều hành, bản web tải xuống */
     async saveText(name, txt, ver) {
       if (native) { // chọn đuôi .dwg trong hộp thoại → chuyển sang DWG (ODA File Converter)
-        const dv = this.doc.dwgVer || 'ACAD2018'; const dwgFirst = this.doc.fileFormat === 'DWG';
+        const dv = this.doc.dwgVer || 'ACAD2000'; const dwgFirst = this.doc.fileFormat === 'DWG';
+        let dwgData = null; if (ver !== 'R12') { try { dwgData = CAD.DWG.write(null, { dxf: txt }); } catch (e) { dwgData = null; } } // chọn đuôi .dwg: DWG 2000 bằng mã riêng
         const fx = { name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }, fw = { name: 'AutoCAD ' + dv.replace('ACAD', '') + ' DWG', extensions: ['dwg'] };
-        const r = await native.saveFile({ name: dwgFirst ? name.replace(/\.dxf$/i, '.dwg') : name, data: txt, filters: dwgFirst ? [fw, fx] : [fx, fw], dwgVer: dv });
+        const r = await native.saveFile({ name: dwgFirst ? name.replace(/\.dxf$/i, '.dwg') : name, data: txt, filters: dwgFirst ? [fw, fx] : [fx, fw], dwgVer: dv, dwgData });
         if (!r) { this.print('Đã huỷ ghi file.'); return null; }
         if (r.error === 'NO_ODA') { this.print('Ghi DWG cần ODA File Converter (miễn phí). Hãy cài ODA hoặc chọn đuôi .dxf.', 'err'); return null; }
         if (r.error) { this.print('Không ghi được file: ' + r.error, 'err'); return null; }

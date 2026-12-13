@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -1611,6 +1611,39 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
   const added = d.entities.slice(n0);
   ok(added.some((e) => e.type === 'text' && e.text === 'A0') && added.filter((e) => e.type === 'line').length > 10 && added.some((e) => e.type === 'text' && /Đạt|Không đạt/.test(e.text)), 'STACKUP: ghi bảng kết quả lên bản vẽ');
   const lk = T.linkFromDim(b); ok(lk.name === '20 h9' && lk.hasTol && near(lk.lo, -0.052), 'khâu từ kích thước có miền ISO');
+}
+
+/* ---------- DWG: đọc bằng mã riêng (R14…2018) và ghi DWG 2000 ---------- */
+{
+  console.log('— DWG (ĐỌC / GHI KHÔNG CẦN PHẦN MỀM NGOÀI)');
+  const dir = path.join(__dirname, 'dwg');
+  const r4 = (v) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v);
+  const sum = (d) => {
+    const ent = (e) => JSON.stringify(e, (k, v) => (k === 'id' || k === 'assoc' || (k === 'wf' && v === 1) ? undefined : r4(v))).replace(/"\*([A-Z])\d+"/g, '"*$1"');
+    return { layers: d.layers.map((l) => l.name).sort().join(), model: d.model.map(ent).sort(),
+      blocks: Object.values(d.blocks).map((b) => b.name.replace(/^\*([A-Z])\d+$/, '*$1') + ':' + (b.ents || []).length).sort().join(), layouts: d.layouts.map((l) => l.name + ':' + (l.ents || []).length).join() };
+  };
+  const load = (buf) => { const d = new CAD.Doc(); ctx.CAD.curDoc = d; const st = CAD.DXF.load(d, new Uint8Array(buf)); return { d, st }; };
+  const same = (a, b) => { const A = sum(a), B = sum(b); return A.layers === B.layers && A.blocks === B.blocks && A.layouts === B.layouts && A.model.length === B.model.length && A.model.every((x, i) => x === B.model[i]); };
+  for (const v of ['r14', 'r2000', 'r2004', 'r2010', 'r2013', 'r2018']) {
+    const buf = fs.readFileSync(path.join(dir, `sample_${v}.dwg`)); ok(CAD.DWG.isDwg(new Uint8Array(buf)), `${v}: nhận ra file DWG`);
+    const a = load(buf), ref = load(fs.readFileSync(path.join(dir, `sample_${v}.ref.dxf`)));
+    ok(a.st.dwg && a.st.count > 0, `${v}: đọc DWG (${a.st.version}, ${a.st.count} đối tượng)`);
+    if (v === 'r14') { const A = sum(a.d), B = sum(ref.d); ok(A.layers === B.layers && A.blocks === B.blocks && A.model.length === B.model.length, 'r14: khớp bản DXF tham chiếu (trừ bề dày nét R14 không lưu)'); }
+    else ok(same(a.d, ref.d), `${v}: khớp bản DXF tham chiếu (ODA)`);
+  }
+  // ghi DWG 2000 rồi đọc lại
+  const src = load(fs.readFileSync(path.join(dir, 'sample.dxf'))).d;
+  const out = CAD.DWG.write(src);
+  ok(String.fromCharCode(...out.subarray(0, 6)) === 'AC1015', 'ghi DWG: phiên bản AC1015 (AutoCAD 2000)');
+  const back = load(out); ok(back.st.dwg && back.st.version === 'AC1015', 'đọc lại DWG vừa ghi');
+  ok(same(src, back.d), 'DWG 2000: ghi → đọc lại khớp bản gốc (layer, khối, layout, mọi đối tượng)');
+  // bản vẽ không có layout giấy: vẫn sinh *Paper_Space (DWG bắt buộc)
+  const d0 = new CAD.Doc(); d0.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 5 } }); d0.layouts.length = 0;
+  const b0 = load(CAD.DWG.write(d0)); ok(b0.d.model.length === 1, 'bản vẽ trống layout: vẫn ghi/đọc được DWG');
+  // chữ Unicode ngoài bảng mã và màu thật
+  const d1 = new CAD.Doc(); d1.add({ type: 'text', p: { x: 0, y: 0 }, h: 2.5, text: 'Tiếng Việt 日本 ✓', color: '#12ab34' });
+  const t1 = load(CAD.DWG.write(d1)).d.model[0]; ok(t1 && t1.text === 'Tiếng Việt 日本 ✓' && t1.color === '#12ab34', 'DWG: chữ Unicode (\\U+XXXX) và màu thật');
 }
 
 console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);

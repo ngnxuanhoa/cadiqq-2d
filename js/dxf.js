@@ -22,7 +22,7 @@
     .replace(/%%[uUoO]/g, '');
   const mtextPlain = (s) => unescapeText(s)
     .replace(/\\P/g, '\n').replace(/\\~/g, ' ')
-    .replace(/\\[ACcFfHhQqTtWw][^;\\]*;/g, '')
+    .replace(/\\[ACcFfHhQqTtWwp][^;\\]*;/g, '').replace(/\^I/g, '\t').replace(/\^J/g, '\n')
     .replace(/\\S([^;^#/]*)[\^#/]([^;]*);/g, '$1/$2')
     .replace(/\\[LlOoKk]/g, '').replace(/\\\\/g, '\\').replace(/[{}]/g, '');
 
@@ -232,6 +232,7 @@
         return [Object.assign(o, { type: 'text', p, h: gn(rec, 40, 2.5), rot: gn(rec, 50) * D2R, text: unescapeText(gv(rec, 1, '')), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va, wf: gn(rec, 41, 1) })];
       }
       case 'MTEXT': {
+        { const k = rec.g.findIndex((x) => x[0] === 101); if (k >= 0) rec = { type: rec.type, g: rec.g.slice(0, k) }; } // bỏ "Embedded Object" (DXF 2018): mã 10/11 trong đó không phải của MTEXT
         const s = gAll(rec, 3).join('') + gv(rec, 1, '');
         const att = parseInt(gv(rec, 71, '1'), 10);
         let rot = gn(rec, 50) * D2R; if (gv(rec, 11) !== undefined) rot = Math.atan2(gn(rec, 21), gn(rec, 11));
@@ -351,6 +352,7 @@
     if (t === 4 || t === 3) {
       const c = t === 4 ? p10 : G.mid(p10, p15); const r = G.dist(c, p15);
       let tp = p11; if (G.dist(c, tp) < 1e-9) tp = p15;
+      const ll = gn(rec, 40); if (ll > 1e-9 && r > 1e-12) tp = G.polar(c, G.ang(c, p15), r + ll); // đường dẫn: tâm → điểm trên đường tròn, dài thêm 40
       Object.assign(o, { dt: t === 4 ? 'radius' : 'diameter', c, r, tp });
       return [o];
     }
@@ -475,15 +477,15 @@
         for (let k = 0; k < ne; k++) {
           const t = parseInt(take(72) || '0', 10);
           if (t === 1) { const x = +take(10), y = +take(20); take(11); take(21); loop.push({ x, y, b: 0 }); }
-          else if (t === 2) { const c = { x: +take(10), y: +take(20) }; const r = +take(40), s = +take(50), e = +take(51); const ccw = parseInt(take(73) || '1', 10) !== 0; arcEdge(c, r, s, e, ccw, loop); }
+          else if (t === 2) { const c = { x: +take(10), y: +take(20) }; const r = +take(40), s = +take(50), e = +take(51); const ccw = parseInt(take(73) ?? '1', 10) !== 0; arcEdge(c, r, s, e, ccw, loop); }
           else if (t === 3) {
-            const c = { x: +take(10), y: +take(20) }, mj = { x: +take(11), y: +take(21) }; const ratio = +take(40); let s = +take(50), e = +take(51); const ccw = parseInt(take(73) || '1', 10) !== 0;
+            const c = { x: +take(10), y: +take(20) }, mj = { x: +take(11), y: +take(21) }; const ratio = +take(40); let s = +take(50), e = +take(51); const ccw = parseInt(take(73) ?? '1', 10) !== 0;
             if (!ccw) { s = -s; e = -e; }
             let sw = ccw ? G.normAng(G.rad(e - s)) : -G.normAng(G.rad(s - e)); if (Math.abs(sw) < 1e-9) sw = G.TAU;
             const a = G.len(mj), rt = Math.atan2(mj.y, mj.x);
             for (let k = 0; k < 32; k++) { const tt = G.rad(s) + sw * k / 32; const q = G.rot({ x: c.x + a * Math.cos(tt), y: c.y + a * ratio * Math.sin(tt) }, c, rt); loop.push({ x: q.x, y: q.y, b: 0 }); }
           } else if (t === 4) {
-            const deg = parseInt(take(94) || '3', 10); const rational = parseInt(take(73) || '0', 10); take(74);
+            const deg = parseInt(take(94) ?? '3', 10); const rational = parseInt(take(73) || '0', 10); take(74);
             const nk = parseInt(take(95) || '0', 10), nc = parseInt(take(96) || '0', 10);
             const knots = []; for (let q = 0; q < nk; q++) knots.push(+take(40));
             const ctrl = []; for (let q = 0; q < nc; q++) { ctrl.push({ x: +take(10), y: +take(20) }); if (rational && peekCode() === 42) i++; }
@@ -555,7 +557,10 @@
   /** Đọc DXF vào Doc. Trả về thống kê */
   /** opts.progress(phần 0..1, giai đoạn 'read' | 'convert') — gọi thưa, dùng cho luồng nền */
   function load(doc, input, opts) {
-    const prog = opts && opts.progress; const r = parse(input, prog);
+    const prog = opts && opts.progress;
+    const u8 = typeof input === 'string' ? null : (input instanceof Uint8Array ? input : new Uint8Array(input));
+    const dwg = !!(u8 && CAD.DWG && CAD.DWG.isDwg(u8)); // DWG: đọc bằng bộ đọc riêng, cùng cấu trúc bản ghi với DXF
+    const r = dwg ? CAD.DWG.parse(u8, prog) : parse(input, prog);
     if (prog) prog(0.35, 'convert');
     const ctx = { blocks: r.blocks, unsupported: r.unsupported, depth: 0, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? parseFloat(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
     doc.reset();
@@ -696,8 +701,8 @@
     doc.blockVer++;
     doc.dirty = false; doc.clearUndo();
     doc.emit('change'); doc.emit('layers');
-    const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : 'R2018';
-    return { count, unsupported: r.unsupported, version: av };
+    const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = !dwg && /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : 'R2018';
+    return { count, unsupported: r.unsupported, version: av, dwg };
   }
 
   /* ================== GHI (R12 / AC1009) ================== */
