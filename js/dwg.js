@@ -1,6 +1,5 @@
 /* CADIQQ 2D - Đọc file DWG bằng mã riêng (không cần ODA File Converter).
-   Hỗ trợ: R13/R14 (AC1012/AC1014), 2000 (AC1015), 2004 (AC1018), 2010 (AC1024), 2013 (AC1027), 2018 (AC1032).
-   Chưa hỗ trợ: 2007 (AC1021, mã hoá Reed-Solomon riêng) → báo lỗi để bản cài đặt dùng ODA dự phòng.
+   Hỗ trợ: R13/R14 (AC1012/AC1014), 2000 (AC1015), 2004 (AC1018), 2007 (AC1021), 2010 (AC1024), 2013 (AC1027), 2018 (AC1032).
    Kết quả là cấu trúc giống CAD.DXF.parse (bản ghi theo mã nhóm DXF) để dùng chung toàn bộ bộ chuyển đổi DXF → Doc.
    Theo tài liệu công khai "Open Design Specification for .dwg files" (Open Design Alliance). */
 (function (CAD) {
@@ -61,7 +60,7 @@
     cmc() {
       const idx = this.bs(); if (this.ver < R2004) return { idx };
       const rgb = this.bl() >>> 0; const fl = this.rc(); const o = { idx, rgb };
-      const hi = rgb >>> 24; if (hi === 0xc3) o.idx = rgb & 0xff; else if (hi === 0xc2) o.tc = rgb & 0xffffff; else if (hi === 0xc1) o.idx = 256; else if (hi === 0xc0) o.idx = 0;
+      const hi = rgb >>> 24; if (hi === 0xc3) o.idx = rgb & 0xff; else if (hi === 0xc2) o.tc = rgb & 0xffffff; else if (hi === 0xc0) o.idx = 256; else if (hi === 0xc1) o.idx = 0;
       if (fl & 1) o.name = this.t(); if (fl & 2) o.book = this.t();
       return o;
     }
@@ -161,7 +160,95 @@
       }
       return out.subarray(0, s.size);
     };
-    return { header: read('AcDb:Header'), classes: read('AcDb:Classes'), handles: read('AcDb:Handles'), objects: read('AcDb:AcDbObjects'), objBase: 0, secs };
+    return { header: read('AcDb:Header'), classes: read('AcDb:Classes'), handles: read('AcDb:Handles'), objects: read('AcDb:AcDbObjects'), objBase: 0, secs, read };
+  }
+
+
+  /* ================== Vỏ file R2007 (AC1021): Reed-Solomon xen kẽ + nén riêng ================== */
+  /** Tách xen kẽ Reed-Solomon (R2007): khối i byte j = src[i + j·n]; dữ liệu đúng nên không cần sửa lỗi */
+  function deRS(src, s0, n, k) { const out = new Uint8Array(n * k); for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) out[i * k + j] = src[s0 + i + j * n]; return out; }
+  const r64 = (a, p) => rl(a, p) + rl(a, p + 4) * 2 ** 32;
+  /** Giải nén R2007: chữ (literal) sao theo thứ tự byte riêng của AutoCAD 2007 */
+  // bảng sao chữ (literal) theo nhóm: [đích, nguồn, số byte, đảo]
+  const LIT = (() => {
+    const c1 = (d, s) => [[d, s, 1]], c2 = (d, s) => [[d, s, 2, 1]], c3 = (d, s) => [[d, s, 3, 1]], c4 = (d, s) => [[d, s, 4]], c8 = (d, s) => [[d, s, 8]], c16 = (d, s) => [[d, s + 8, 8], [d + 8, s, 8]];
+    const T = [];
+    T[1] = c1(0, 0); T[2] = c2(0, 0); T[3] = c3(0, 0); T[4] = c4(0, 0);
+    T[5] = [...c1(0, 4), ...c4(1, 0)]; T[6] = [...c1(0, 5), ...c4(1, 1), ...c1(5, 0)]; T[7] = [...c2(0, 5), ...c4(2, 1), ...c1(6, 0)];
+    T[8] = c8(0, 0); T[9] = [...c1(0, 8), ...c8(1, 0)]; T[10] = [...c1(0, 9), ...c8(1, 1), ...c1(9, 0)]; T[11] = [...c2(0, 9), ...c8(2, 1), ...c1(10, 0)];
+    T[12] = [...c4(0, 8), ...c8(4, 0)]; T[13] = [...c1(0, 12), ...c4(1, 8), ...c8(5, 0)]; T[14] = [...c1(0, 13), ...c4(1, 9), ...c8(5, 1), ...c1(13, 0)];
+    T[15] = [...c2(0, 13), ...c4(2, 9), ...c8(6, 1), ...c1(14, 0)]; T[16] = c16(0, 0); T[17] = [...c8(0, 9), ...c1(8, 8), ...c8(9, 0)];
+    T[18] = [...c1(0, 17), ...c16(1, 1), ...c1(17, 0)]; T[19] = [...c3(0, 16), ...c16(3, 0)]; T[20] = [...c4(0, 16), ...c8(4, 8), ...c8(12, 0)];
+    T[21] = [...c1(0, 20), ...c4(1, 16), ...c8(5, 8), ...c8(13, 0)]; T[22] = [...c2(0, 20), ...c4(2, 16), ...c8(6, 8), ...c8(14, 0)];
+    T[23] = [...c3(0, 20), ...c4(3, 16), ...c8(7, 8), ...c8(15, 0)]; T[24] = [...c8(0, 16), ...c16(8, 0)]; T[25] = [...c8(0, 17), ...c1(8, 16), ...c16(9, 0)];
+    T[26] = [...c1(0, 25), ...c8(1, 17), ...c1(9, 16), ...c16(10, 0)]; T[27] = [...c2(0, 25), ...c8(2, 17), ...c1(10, 16), ...c16(11, 0)];
+    T[28] = [...c4(0, 24), ...c8(4, 16), ...c8(12, 8), ...c8(20, 0)]; T[29] = [...c1(0, 28), ...c4(1, 24), ...c8(5, 16), ...c8(13, 8), ...c8(21, 0)];
+    T[30] = [...c2(0, 28), ...c4(2, 24), ...c8(6, 16), ...c8(14, 8), ...c8(22, 0)]; T[31] = [...c1(0, 30), ...c4(1, 26), ...c8(5, 18), ...c8(13, 10), ...c8(21, 2), ...c2(29, 0)];
+    T[32] = [...c16(0, 16), ...c16(16, 0)];
+    for (let n = 1; n <= 32; n++) { const seen = new Set(); for (const [d, , k] of T[n]) for (let q = 0; q < k; q++) { if (seen.has(d + q)) throw 'dup ' + n; seen.add(d + q); } if (seen.size !== n) throw 'size ' + n; }
+    return T;
+  })();
+  function lit(dst, o, src, i, n) {
+    while (n > 0) { const m = n >= 32 ? 32 : n; for (const [d, s, k, rev] of LIT[m]) for (let q = 0; q < k; q++) dst[o + d + q] = src[i + s + (rev ? k - 1 - q : q)]; o += m; i += m; n -= m; }
+  }
+  function decompress21(src, s0, slen, dlen) {
+    const dst = new Uint8Array(dlen); let i = s0, o = 0; const end = s0 + slen;
+    let op = src[i++], len = 0, off = 0;
+    if ((op & 0xf0) === 0x20) { i += 2; len = src[i++] & 7; }
+    const litLen = (op) => { let n = op + 8; if (n === 0x17) { let b = src[i++]; n += b; if (b === 0xff) { do { b = src[i++] | (src[i++] << 8); n += b; } while (b === 0xffff); } } return n; };
+    const instr = () => {
+      switch (op >> 4) {
+        case 0: len = (op & 0xf) + 0x13; off = src[i++]; op = src[i++]; len += (op >> 3) & 0x10; off += ((op & 0x78) << 5) + 1; break;
+        case 1: len = (op & 0xf) + 3; off = src[i++]; op = src[i++]; off += ((op & 0xf8) << 5) + 1; break;
+        case 2: off = src[i++]; off |= (src[i++] << 8) & 0xff00; len = op & 7;
+          if (!(op & 8)) { op = src[i++]; len += op & 0xf8; } else { off++; len += src[i++] << 3; op = src[i++]; len += ((op & 0xf8) << 8) + 0x100; } break;
+        default: len = op >> 4; off = op & 15; op = src[i++]; off += ((op & 0xf8) << 1) + 1;
+      }
+    };
+    while (i < end) {
+      if (!len) len = litLen(op);
+      lit(dst, o, src, i, len); o += len; i += len; len = 0;
+      if (i >= end) break;
+      op = src[i++]; instr();
+      for (;;) {
+        let s = o - off; for (let k = 0; k < len; k++) dst[o++] = dst[s++];
+        len = op & 7; if (len || i >= end) break;
+        op = src[i++]; if ((op >> 4) === 0) break; if ((op >> 4) === 15) op &= 15; instr();
+      }
+    }
+    return dst;
+  }
+  const F21 = ['header_size','file_size','pm_crc_comp','pm_corr','pm_crc_seed','pm2_off','pm2_id','pm_off','pm_id','h2_off','pm_size_comp','pm_size_uncomp','pages_amount','pages_maxid','u1','u2','pm_crc_uncomp','u3','u4','u5','num_sections','sm_crc_uncomp','sm_size_comp','sm2_id','sm_id','sm_size_uncomp','sm_crc_comp','sm_corr','sm_crc_seed','stream_version','crc_seed','crc_seed_enc','random_seed','header_crc'];
+  function sysPage(u, at, comp, uncomp, rep) {
+    const pes = ((comp + 7) & ~7) * rep; const nb = Math.floor((pes + 238) / 239);
+    const rs = deRS(u, at, nb, 239); return comp < uncomp ? decompress21(rs, 0, Math.min(pes, comp), uncomp) : rs.subarray(0, uncomp);
+  }
+  function container21(u) {
+    const hd = deRS(u, 0x80, 3, 239); const cl = rl(hd, 24) | 0;
+    const fh = cl > 0 ? decompress21(hd, 32, cl, 0x110) : hd.subarray(32, 32 + 0x110);
+    const H = {}; F21.forEach((n, k) => { H[n] = r64(fh, k * 8); });
+    const pm = sysPage(u, 0x480 + H.pm_off, H.pm_size_comp, H.pm_size_uncomp, H.pm_corr);
+    const pages = new Map(); let addr = 0x480;
+    for (let p = 0; p + 16 <= pm.length; p += 16) { const sz = r64(pm, p), id = rl(pm, p + 8) | 0; pages.set(Math.abs(id), { at: addr, size: sz }); addr += sz; }
+    const smp = pages.get(H.sm_id); const sm = sysPage(u, smp.at, H.sm_size_comp, H.sm_size_uncomp, H.sm_corr);
+    const secs = {};
+    for (let p = 0; p + 64 <= sm.length;) {
+      const S = { size: r64(sm, p), max: r64(sm, p + 8), enc: r64(sm, p + 16), hash: r64(sm, p + 24), nl: r64(sm, p + 32), encoded: r64(sm, p + 48), np: r64(sm, p + 56) }; p += 64;
+      let name = ''; for (let k = 0; k + 1 < S.nl; k += 2) { const c = sm[p + k] | (sm[p + k + 1] << 8); if (c) name += String.fromCharCode(c); } p += S.nl;
+      S.pages = []; for (let k = 0; k < S.np; k++) { S.pages.push({ off: r64(sm, p), size: r64(sm, p + 8), id: r64(sm, p + 16), usize: r64(sm, p + 24), csize: r64(sm, p + 32) }); p += 56; }
+      secs[name] = S;
+    }
+    const read = (name) => {
+      const S = secs[name]; if (!S || !S.pages.length) return null;
+      const out = new Uint8Array(Math.max(S.size, ...S.pages.map((g) => g.off + g.usize)));
+      for (const g of S.pages) {
+        const pg = pages.get(g.id); const pes = (g.csize + 7) & ~7; const nb = Math.floor((pes + 250) / 251);
+        const rs = deRS(u, pg.at, nb, 251);
+        out.set(g.csize < g.usize ? decompress21(rs, 0, g.csize, g.usize) : rs.subarray(0, g.usize), g.off);
+      }
+      return out.subarray(0, S.size);
+    };
+    return { H, secs, read, header: read('AcDb:Header'), classes: read('AcDb:Classes'), handles: read('AcDb:Handles'), objects: read('AcDb:AcDbObjects') };
   }
 
   /* ================== Lớp (đối tượng có số kiểu ≥ 500) ================== */
@@ -558,7 +645,7 @@
     for (let k = 0; k < 7; k++) BD(); // TRACEWID … PLINEWID
     for (let k = 0; k < 5; k++) BD(); // USERR1-5
     for (let k = 0; k < 7; k++) BD(); // CHAMFERA … CELTSCALE
-    if (ver < R2007) T();
+    T(); // MENU (mọi đời; R2007+ nằm trong luồng chữ)
     BL(); BL(); BL(); BL(); if (ver >= R2004) { BL(); BL(); BL(); }
     BL(); BL(); BL(); BL();
     r.cmc();
@@ -589,9 +676,8 @@
     const u = input instanceof Uint8Array ? input : new Uint8Array(input);
     const vs = String.fromCharCode(...u.subarray(0, 6)); const ver = VERS[vs];
     if (!ver) throw new Error('Không phải file DWG hoặc đời DWG chưa hỗ trợ (' + vs.replace(/[^\x20-\x7e]/g, '?') + ').');
-    if (ver === R2007) throw Object.assign(new Error('DWG 2007 (AC1021) chưa đọc được bằng mã riêng.'), { code: 'DWG_UNSUPPORTED' });
     const cp = u[0x13] | (u[0x14] << 8);
-    const C = ver >= R2004 ? container18(u) : container15(u);
+    const C = ver === R2007 ? container21(u) : ver >= R2004 ? container18(u) : container15(u);
     if (!C.objects || !C.handles) throw new Error('DWG: thiếu phần dữ liệu đối tượng.');
     const D = { u: C.objects, ver, cp, classes: readClasses(C.classes, ver, cp) };
     if (prog) prog(0.08, 'read');
@@ -817,5 +903,5 @@
   }
   const isDwg = (u8) => u8 && u8.length > 0x80 && u8[0] === 0x41 && u8[1] === 0x43 && u8[2] === 0x31 && u8[3] === 0x30 && /^AC10\d\d$/.test(String.fromCharCode(...u8.subarray(0, 6)));
 
-  CAD.DWG = Object.assign(CAD.DWG || {}, { parse, isDwg, readHeader, Bits, readObject, eedPairs, decompress, container15, container18, readClasses, readHandles, stringStream, absH, VERS, R13, R14, R2000, R2004, R2007, R2010, R2013, R2018 });
+  CAD.DWG = Object.assign(CAD.DWG || {}, { parse, isDwg, readHeader, Bits, readObject, eedPairs, decompress, decompress21, container15, container18, container21, readClasses, readHandles, stringStream, absH, VERS, R13, R14, R2000, R2004, R2007, R2010, R2013, R2018 });
 })(typeof globalThis !== 'undefined' ? globalThis.CAD : self.CAD);

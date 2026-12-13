@@ -1625,7 +1625,7 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
   };
   const load = (buf) => { const d = new CAD.Doc(); ctx.CAD.curDoc = d; const st = CAD.DXF.load(d, new Uint8Array(buf)); return { d, st }; };
   const same = (a, b) => { const A = sum(a), B = sum(b); return A.layers === B.layers && A.blocks === B.blocks && A.layouts === B.layouts && A.model.length === B.model.length && A.model.every((x, i) => x === B.model[i]); };
-  for (const v of ['r14', 'r2000', 'r2004', 'r2010', 'r2013', 'r2018']) {
+  for (const v of ['r14', 'r2000', 'r2004', 'r2007', 'r2010', 'r2013', 'r2018']) {
     const buf = fs.readFileSync(path.join(dir, `sample_${v}.dwg`)); ok(CAD.DWG.isDwg(new Uint8Array(buf)), `${v}: nhận ra file DWG`);
     const a = load(buf), ref = load(fs.readFileSync(path.join(dir, `sample_${v}.ref.dxf`)));
     ok(a.st.dwg && a.st.count > 0, `${v}: đọc DWG (${a.st.version}, ${a.st.count} đối tượng)`);
@@ -1644,6 +1644,24 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
   // chữ Unicode ngoài bảng mã và màu thật
   const d1 = new CAD.Doc(); d1.add({ type: 'text', p: { x: 0, y: 0 }, h: 2.5, text: 'Tiếng Việt 日本 ✓', color: '#12ab34' });
   const t1 = load(CAD.DWG.write(d1)).d.model[0]; ok(t1 && t1.text === 'Tiếng Việt 日本 ✓' && t1.color === '#12ab34', 'DWG: chữ Unicode (\\U+XXXX) và màu thật');
+  // ghi DWG 2004 / 2018 (vỏ chia trang, nén; 2018: chữ UTF-16, luồng riêng) rồi đọc lại
+  for (const [ver, name] of [['AC1018', '2004'], ['AC1032', '2018']]) {
+    const o = CAD.DWG.write(src, { version: ver });
+    ok(String.fromCharCode(...o.subarray(0, 6)) === ver, `ghi DWG ${name}: phiên bản ${ver}`);
+    const bk = load(o); ok(bk.st.dwg && bk.st.version === ver && same(src, bk.d), `DWG ${name}: ghi → đọc lại khớp bản gốc`);
+    const t = load(CAD.DWG.write(d1, { version: ver })).d.model[0]; ok(t && t.text === 'Tiếng Việt 日本 ✓' && t.color === '#12ab34', `DWG ${name}: chữ Unicode và màu thật`);
+    ok(load(CAD.DWG.write(d0, { version: ver })).d.model.length === 1, `DWG ${name}: bản vẽ trống layout`);
+  }
+  // nén R2004: giải nén lại đúng dữ liệu (ngẫu nhiên + lặp dài + khoảng cách xa)
+  {
+    let bad = 0; let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
+    for (let k = 0; k < 60; k++) {
+      const n = 1 + Math.floor(rnd() * 40000); const a = new Uint8Array(n); const alpha = 1 + Math.floor(rnd() * 255);
+      for (let i = 0; i < n; i++) a[i] = i > 20 && rnd() < 0.6 ? a[i - 1 - Math.floor(rnd() * Math.min(i - 1, 30000))] : Math.floor(rnd() * alpha);
+      const c = CAD.DWG.compress18(a); const b = CAD.DWG.decompress(c, 0, c.length, n); if (b.length !== n || b.some((x, i) => x !== a[i])) bad++;
+    }
+    ok(!bad, 'DWG 2004+: nén LZ → giải nén khớp (60 mẫu)');
+  }
 }
 
 console.log(`\nKết quả: ${pass} đạt, ${fail} lỗi`);

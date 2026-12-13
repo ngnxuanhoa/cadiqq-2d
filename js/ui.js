@@ -623,11 +623,12 @@
       const body = h('div', { class: 'verDlg' },
         opt('R2018', 'AutoCAD 2018 DXF (AC1032) — khuyên dùng', 'Giữ bề dày nét, màu RGB, tất cả layout, HATCH/LWPOLYLINE/MTEXT/TOLERANCE gốc, chữ Unicode. Mở được bằng AutoCAD 2018+, BricsCAD, LibreCAD, DraftSight…'),
         opt('R12', 'AutoCAD R12 DXF (AC1009) — tương thích cũ', 'Cho phần mềm/máy CNC cũ. Không lưu bề dày nét, màu RGB' + (nL > 1 ? `; chỉ lưu 1 trong ${nL} layout.` : '.')),
-        opt('DWG:ACAD2000', 'AutoCAD 2000 DWG (AC1015)', 'Định dạng gốc của AutoCAD, ghi trực tiếp (không cần phần mềm ngoài). Mở được bằng mọi AutoCAD từ 2000 trở lên, BricsCAD, ZWCAD, DraftSight…'),
+        opt('DWG:ACAD2018', 'AutoCAD 2018 DWG (AC1032)', 'Định dạng gốc của AutoCAD 2018 trở lên, ghi trực tiếp (không cần phần mềm ngoài).'),
+        opt('DWG:ACAD2004', 'AutoCAD 2004 DWG (AC1018)', 'Ghi trực tiếp. Mở được bằng mọi AutoCAD từ 2004 trở lên, BricsCAD, ZWCAD, DraftSight…'),
+        opt('DWG:ACAD2000', 'AutoCAD 2000 DWG (AC1015)', 'Ghi trực tiếp. Cho AutoCAD 2000–2002 và phần mềm chỉ đọc DWG đời cũ.'),
         ...(dwgOk ? [
-          opt('DWG:ACAD2018', 'AutoCAD 2018 DWG', 'Chuyển qua ODA File Converter (cần cài ODA, miễn phí).'),
-          opt('DWG:ACAD2013', 'AutoCAD 2013 DWG', 'Cho AutoCAD 2013–2017 và phần mềm đọc DWG đời cũ hơn.'),
-          opt('DWG:ACAD2010', 'AutoCAD 2010 DWG', 'Cho AutoCAD 2010–2012.'),
+          opt('DWG:ACAD2013', 'AutoCAD 2013 DWG', 'Chuyển qua ODA File Converter (cần cài ODA, miễn phí). Cho AutoCAD 2013–2017.'),
+          opt('DWG:ACAD2010', 'AutoCAD 2010 DWG', 'Chuyển qua ODA File Converter (cần cài ODA, miễn phí). Cho AutoCAD 2010–2012.'),
         ] : []));
       this.modal('Lưu thành — chọn định dạng', body, [['Huỷ'], ['Lưu', () => { cb(v); }, true]]);
     }

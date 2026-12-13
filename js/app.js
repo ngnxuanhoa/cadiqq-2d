@@ -4,6 +4,10 @@
   const G = CAD.G, E = CAD.E, M = CAD.M, C = CAD.Commands;
   const $ = (s) => document.querySelector(s);
   const native = window.cadNative || null; // cầu nối Electron (preload.js)
+  /** Đời DWG mã riêng ghi được → mã phiên bản truyền cho CAD.DWG.write */
+  const DWG_OWN = { ACAD2000: 'AC1015', ACAD2004: 'AC1018', ACAD2018: 'AC1032' };
+  /** Mở DWG đời nào thì lưu lại đời nào (2007/2010/2013 → 2004: mọi AutoCAD từ 2004 đều mở được) */
+  const DWG_SAVE = { AC1012: 'ACAD2000', AC1014: 'ACAD2000', AC1015: 'ACAD2000', AC1018: 'ACAD2004', AC1021: 'ACAD2004', AC1024: 'ACAD2004', AC1027: 'ACAD2004', AC1032: 'ACAD2018' };
 
   class App {
     constructor() {
@@ -561,7 +565,7 @@
     loadDXF(data, name, path, fromDwg, opts = {}) {
       const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
       const own = CAD.DWG && CAD.DWG.isDwg(u8); if (own) fromDwg = true; // DWG: đọc bằng mã riêng
-      /** Mã riêng không đọc được DWG (vd. đời 2007): bản cài đặt chuyển sang ODA File Converter */
+      /** Mã riêng không đọc được DWG (file lỗi/lạ): bản cài đặt chuyển sang ODA File Converter */
       const fail = (msg) => {
         if (own && native && path && !opts.oda) { this.print(`Không đọc trực tiếp được "${name}" (${msg}). Thử lại bằng ODA File Converter…`); return this.openNative(path, { oda: true }); }
         this.print((own ? 'Không đọc được file DWG: ' : 'Không đọc được file DXF: ') + msg + (own && !native ? ' — hãy dùng bản cài đặt CADIQQ (có ODA dự phòng) hoặc chuyển sang DXF.' : ''), 'err'); return null;
@@ -626,7 +630,7 @@
       this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
       if (fromDwg) {
         const DV = { AC1012: 'R13', AC1014: 'R14', AC1015: '2000', AC1018: '2004', AC1021: '2007', AC1024: '2010', AC1027: '2013', AC1032: '2018' };
-        this.doc.dwgVer = 'ACAD2000';
+        this.doc.dwgVer = DWG_SAVE[st.version] || 'ACAD2000'; // lưu lại: giữ đời gần nhất mà mã riêng ghi được
         this.print(`Đã mở "${name}" (${st.dwg ? 'DWG ' + (DV[st.version] || st.version) : 'DWG, qua ODA File Converter'}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
       }
       else this.print(`Đã mở "${name}" (DXF ${st.version}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
@@ -639,8 +643,8 @@
       const step = () => { if (this.doc !== d || this.loading) return; if (!d.primeUndo(12)) this._primeT = setTimeout(step, 30); };
       this._primeT = setTimeout(step, 400);
     }
-    /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2000 (mã riêng) | DWG:ACAD2018 | DWG:ACAD2013 | DWG:ACAD2010 (qua ODA, chỉ bản cài đặt) */
-    saveFormat() { const d = this.doc; if (d.fileFormat !== 'DWG') return d.dxfVersion || 'R2018'; return 'DWG:' + (native && d.dwgVer ? d.dwgVer : 'ACAD2000'); }
+    /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2000/2004/2018 (mã riêng) | DWG:ACAD2013 | DWG:ACAD2010 (qua ODA, chỉ bản cài đặt) */
+    saveFormat() { const d = this.doc; if (d.fileFormat !== 'DWG') return d.dxfVersion || 'R2018'; return 'DWG:' + (d.dwgVer && (native || DWG_OWN[d.dwgVer]) ? d.dwgVer : 'ACAD2000'); }
     async fileSave(as, format) {
       if (this.cmd) this.cancel(true);
       const d = this.doc;
@@ -649,16 +653,15 @@
       const prevFmt = this.saveFormat();
       if (format) { if (format.startsWith('DWG:')) { d.fileFormat = 'DWG'; d.dwgVer = format.slice(4); } else { d.fileFormat = 'DXF'; d.dxfVersion = format; } }
       const dwg = d.fileFormat === 'DWG';
-      if (dwg && !native) d.dwgVer = 'ACAD2000';
-      const own = dwg && (d.dwgVer || 'ACAD2000') === 'ACAD2000'; // DWG 2000: ghi bằng mã riêng; đời khác qua ODA
-      if (own) d.dwgVer = 'ACAD2000';
+      if (dwg && (!d.dwgVer || (!native && !DWG_OWN[d.dwgVer]))) d.dwgVer = 'ACAD2000';
+      const own = dwg && !!DWG_OWN[d.dwgVer]; // DWG 2000/2004/2018: ghi bằng mã riêng; 2010/2013 qua ODA
       const ver = dwg ? 'R2018' : (d.dxfVersion || 'R2018');
       if (dwg && !own) {
         const st = native.odaStatus ? await native.odaStatus() : { found: false };
         if (!st.found) { this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); return; }
       }
       let txt;
-      try { txt = own ? CAD.DWG.write(d) : CAD.DXF.save(d, { version: ver }); } catch (err) { console.error(err); this.print('Không ghi được DWG: ' + err.message, 'err'); return; }
+      try { txt = own ? CAD.DWG.write(d, { version: DWG_OWN[d.dwgVer] }) : CAD.DXF.save(d, { version: ver }); } catch (err) { console.error(err); this.print('Không ghi được DWG: ' + err.message, 'err'); return; }
       const base = (d.fileName || 'Drawing1.dxf').replace(/\.\w+$/, '');
       const ext = dwg ? '.dwg' : '.dxf';
       const keepPath = !as && d.filePath && d.filePath.toLowerCase().endsWith(ext) && prevFmt === this.saveFormat() ? d.filePath : null;
@@ -678,7 +681,7 @@
     async saveText(name, txt, ver) {
       if (native) { // chọn đuôi .dwg trong hộp thoại → chuyển sang DWG (ODA File Converter)
         const dv = this.doc.dwgVer || 'ACAD2000'; const dwgFirst = this.doc.fileFormat === 'DWG';
-        let dwgData = null; if (ver !== 'R12') { try { dwgData = CAD.DWG.write(null, { dxf: txt }); } catch (e) { dwgData = null; } } // chọn đuôi .dwg: DWG 2000 bằng mã riêng
+        let dwgData = null; if (ver !== 'R12' && DWG_OWN[dv]) { try { dwgData = CAD.DWG.write(null, { dxf: txt, version: DWG_OWN[dv] }); } catch (e) { dwgData = null; } } // chọn đuôi .dwg: ghi bằng mã riêng
         const fx = { name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }, fw = { name: 'AutoCAD ' + dv.replace('ACAD', '') + ' DWG', extensions: ['dwg'] };
         const r = await native.saveFile({ name: dwgFirst ? name.replace(/\.dxf$/i, '.dwg') : name, data: txt, filters: dwgFirst ? [fw, fx] : [fx, fw], dwgVer: dv, dwgData });
         if (!r) { this.print('Đã huỷ ghi file.'); return null; }

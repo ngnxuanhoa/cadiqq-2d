@@ -191,13 +191,13 @@ function buildMenu() {
 }
 
 /** Đọc bản vẽ: DXF và DWG gửi nguyên byte (giao diện tự đọc DWG bằng mã riêng).
- *  DWG 2007 (AC1021, chưa đọc được) hoặc opts.oda (mã riêng lỗi) → chuyển sang DXF qua ODA (thiếu ODA → needOda) */
+ *  opts.oda (mã riêng lỗi) → chuyển sang DXF qua ODA (thiếu ODA → needOda) */
 async function readDrawing(p, opts) {
   const name = path.basename(p);
   const data = new Uint8Array(fs.readFileSync(p));
   const ver = String.fromCharCode(...data.subarray(0, 6));
   if (!/\.dwg$/i.test(p) && !/^AC1\d{3}$/.test(ver)) return { path: p, name, data };
-  if (!(opts && opts.oda) && ver !== 'AC1021') return { path: p, name, data };
+  if (!(opts && opts.oda)) return { path: p, name, data };
   if (!oda.find()) return { path: p, name, needOda: true };
   const buf = await oda.dwgToDxf(p);
   return { path: p, name, data: new Uint8Array(buf), dwg: true };
@@ -255,7 +255,7 @@ ipcMain.handle('save-file', async (_e, o) => {
     const r = await dialog.showSaveDialog(win, { title: L('Lưu'), defaultPath: o.name, filters: o.filters });
     if (r.canceled || !r.filePath) return null; p = r.filePath;
   }
-  if (/\.dwg$/i.test(p) && (o.raw || o.dwgData)) fs.writeFileSync(p, Buffer.from(o.raw ? o.data : o.dwgData)); // DWG 2000 do mã riêng ghi sẵn
+  if (/\.dwg$/i.test(p) && (o.raw || o.dwgData)) fs.writeFileSync(p, Buffer.from(o.raw ? o.data : o.dwgData)); // DWG 2000/2004/2018 do mã riêng ghi sẵn
   else if (/\.dwg$/i.test(p)) {
     if (!oda.find()) return { error: 'NO_ODA' };
     try { await oda.dxfToDwg(typeof o.data === 'string' ? o.data : Buffer.from(o.data), p, o.dwgVer); } catch (e) { return { error: String(e.message || e) }; }
