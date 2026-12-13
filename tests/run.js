@@ -1131,6 +1131,16 @@ console.log('— MẶT CẮT LIÊN KẾT, GRADIENT, MẪU .PAT');
   run(d, 'H', [{ x: 20, y: 30 }, null]); let h = hatchOf(d);
   ok(h && h.assoc && h.assoc.src.includes(R.id) && h.assoc.src.includes(C.id) && h.assoc.seeds.length === 1, 'HATCH: mặt cắt liên kết, biên = hình chữ nhật + đảo tròn');
   near(E.area(h), A0, 'HATCH liên kết: diện tích', 1e-6);
+  { // danh sách lớn: tập mặt cắt liên kết giữ theo nhật ký chỉ mục (không duyệt cả danh sách) — vẫn cập nhật đúng qua sửa / hoàn tác / thêm mới
+    const g = mk(); const D = g.d; for (let i = 0; i < 1200; i++) D.add({ type: 'line', p1: { x: 500 + i, y: 0 }, p2: { x: 500 + i, y: 5 } }, true); D.emit('change');
+    run(D, 'H', [{ x: 20, y: 30 }, null]); const H1 = hatchOf(D);
+    const step = (fn) => { D.checkpoint('t'); fn(); HT.updateAssoc(D); D.emit('change'); };
+    step(() => { g.R.pts[1].x = 140; g.R.pts[2].x = 140; }); near(E.area(H1), 8400 - Math.PI * 100, 'DS lớn: kéo biên → mặt cắt liên kết cập nhật', 1e-6);
+    D.undo(); const H2 = hatchOf(D); const R2 = D.get(g.R.id); near(E.area(H2), A0, 'DS lớn: hoàn tác → diện tích cũ', 1e-6);
+    step(() => { R2.pts[2].y = 80; R2.pts[3].y = 80; }); near(E.area(hatchOf(D)), 8000 - Math.PI * 100, 'DS lớn: sau hoàn tác (đối tượng mới) vẫn liên kết, cập nhật đúng', 1e-6);
+    D.add(rect(300, 0, 50, 50)); run(D, 'H', [{ x: 320, y: 20 }, null]); const H3 = D.entities.filter((e) => e.type === 'hatch').pop(); const R3 = D.entities.find((e) => e.type === 'pline' && e.pts[0].x === 300);
+    step(() => { R3.pts[1].x = 400; R3.pts[2].x = 400; }); near(E.area(H3), 5000, 'DS lớn: mặt cắt thêm sau cũng được theo dõi', 1e-6);
+  }
   // 2. Sửa đỉnh hình chữ nhật → mặt cắt cập nhật
   d.checkpoint('GRIP'); R.pts[1].x = 140; R.pts[2].x = 140; HT.updateAssoc(d);
   near(E.area(h), 8400 - Math.PI * 100, 'Kéo cạnh phải 100→140: diện tích mặt cắt cập nhật', 1e-6); ok(!!h.assoc, 'vẫn liên kết sau khi sửa biên');
@@ -1498,6 +1508,41 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   d.checkpoint('xoá'); d.remove([d.model[2000].id, d.model[2001].id]); d.checkpoint('y'); d.undo(); S.indexOf(d, d.model);
   const mv = d.model.splice(10, 1)[0]; d.model.splice(5000, 0, mv); d.emit('change'); S.indexOf(d, d.model);
   ok(d.model.every((e, i) => i === 0 || ix.map.get(e).ord > ix.map.get(d.model[i - 1]).ord) && ix.map.size === d.model.length, 'chèn giữa / dời thứ tự: thứ tự vẽ vẫn tăng dần, đủ phần tử');
+  { // sửa trong lúc nền hoàn tác đang dựng dần: lần chốt đầu chỉ xét nhật ký chỉ mục, vẫn không lẫn vào bước hoàn tác
+    const D2 = new CAD.Doc(); CAD.curDoc = D2; for (let i = 0; i < N; i++) D2.add({ type: 'line', p1: { x: i, y: 0 }, p2: { x: i, y: 1 } }, true); D2.emit('change'); S.indexOf(D2, D2.model);
+    ok(D2.primeUndo(0) === false, 'nền hoàn tác dựng dần (chưa xong sau một lát)');
+    D2.model[3].p1 = { x: -7, y: -7 }; D2.model[N - 2].p2 = { x: 9, y: 9 }; D2.add({ type: 'circle', c: { x: 0, y: 0 }, r: 1 });
+    while (!D2.primeUndo(5)); const ixx = S.indexOf(D2, D2.model);
+    ok(!D2.undo_.base.full, 'dựng xong: không phải đối chiếu toàn bộ ở lần chốt đầu');
+    D2.checkpoint('X'); D2.model[100].p1 = { x: 5, y: 5 }; D2.emit('change'); D2.checkpoint('Y'); D2.undo();
+    ok(D2.model[100].p1.x === 100 && D2.model[3].p1.x === -7 && D2.model[N - 2].p2.x === 9 && D2.model.length === N + 1 && D2.undoStack.length === 0, 'hoàn tác chỉ trả bước X; sửa trong lúc dựng nền giữ nguyên');
+    CAD.curDoc = d;
+  }
+  { // hoàn tác/làm lại: thay đổi đã biết hết → chỉ mục vẫn chính xác, bước kế không phải rà soát; sửa ngầm sau đó vẫn bị phát hiện
+    CAD.curDoc = d; const ixd = S.indexOf(d, d.model); ixd.audit(Infinity);
+    d.checkpoint('a'); E.transform(d.model[50], CAD.M.translate(2, 0)); d.emit('change'); d.checkpoint('b'); E.transform(d.model[60], CAD.M.translate(2, 0)); d.emit('change');
+    S.indexOf(d, d.model); ixd.audit(Infinity); const x60 = d.model[60].p1.x;
+    d.undo(); ok(!ixd.unver, 'sau hoàn tác: chỉ mục vẫn chính xác (không cần rà soát)');
+    const e70 = d.model[70]; e70.p1 = { x: -333, y: -333 }; d.emit('change'); S.indexOf(d, d.model);
+    ok(ixd.unver, 'sửa ngầm sau hoàn tác: chỉ mục chờ rà soát (không tin nhầm)');
+    d.redo(); ok(d.model[60].p1.x === x60 && d.model[70].p1.x === -333, 'làm lại: đúng; sửa ngầm giữ nguyên');
+    d.undo(); ok(d.model[70].p1.x === -333 && d.model[60].p1.x === x60 - 2, 'hoàn tác lại: chỉ trả bước của nó');
+  }
+  { // hoàn tác xoá nhiều đối tượng rải rác: chèn lại một lượt, đúng thứ tự
+    const ids0 = d.model.map((e) => e.id).join(); const del = []; for (let i = 7; i < d.model.length; i += 997) del.push(d.model[i].id); del.push(d.model[0].id, d.model[d.model.length - 1].id);
+    d.checkpoint('erase'); d.remove(del); d.checkpoint('z'); const n1 = d.model.length;
+    let t0 = Date.now(); d.undo(); const tu = Date.now() - t0;
+    ok(d.model.map((e) => e.id).join() === ids0 && del.every((id) => d.get(id) && d.get(id) === d.model.find((e) => e.id === id)), `hoàn tác xoá ${del.length} đối tượng rải rác: thứ tự và bảng id đúng (${tu} ms)`);
+    d.redo(); ok(d.model.length === n1 && del.every((id) => !d.get(id)), 'làm lại xoá: đúng'); d.undo(); ok(d.model.map((e) => e.id).join() === ids0, 'hoàn tác lần nữa: đúng thứ tự');
+    const ixe = S.indexOf(d, d.model); ok(d.model.every((e, i) => i === 0 || ixe.map.get(e).ord > ixe.map.get(d.model[i - 1]).ord), 'chỉ mục: thứ tự vẽ khớp sau chèn lại');
+  }
+  { // dời nhiều đối tượng (trên 25 %): dựng lại cây một lượt, truy vấn vẫn đúng
+    const many = d.model.slice(0, Math.floor(d.model.length * 0.3)); const rb = S.indexOf(d, d.model).stats.rebuilds;
+    for (const e of many) E.transform(e, CAD.M.translate(0, 100000)); d.emit('change'); const ixm = S.indexOf(d, d.model);
+    const e0 = many[17], e1 = d.model[d.model.length - 5];
+    ok(ixm.stats.rebuilds === rb + 1 && at(e0.p1.x, e0.p1.y).includes(e0) && at(e1.p1.x, e1.p1.y).includes(e1) && ixm.tree.size === d.model.length - d.model.filter((e) => !ixm.map.get(e).ok).length, 'dời 30 % đối tượng: dựng lại cây một lượt, truy vấn đúng');
+    for (const e of many) E.transform(e, CAD.M.translate(0, -100000)); d.emit('change'); S.indexOf(d, d.model);
+  }
   // đo: đồng bộ nhanh so với đồng bộ đầy đủ
   t0 = Date.now(); for (let k = 0; k < 20; k++) { const e = d.model[k * 7]; E.transform(e, CAD.M.translate(1, 0)); d.emit('change'); S.indexOf(d, d.model); } const tq = (Date.now() - t0) / 20;
   t0 = Date.now(); for (let k = 0; k < 5; k++) { ix.pendAll = true; d.model[k].color = k + 1; d.emit('change'); S.indexOf(d, d.model); } const tf = (Date.now() - t0) / 5;

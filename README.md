@@ -241,7 +241,7 @@ Quản lý layer đầy đủ: bật/tắt, đóng băng, khoá, in/không in, m
 - `NEW` (Ctrl+N), `OPEN` (Ctrl+O), `SAVE` (Ctrl+S), `SAVEAS` (Ctrl+Shift+S). Kéo-thả file DXF (bản cài: cả DWG và `.pat`) vào cửa sổ, danh sách file gần đây (menu Tệp), **tự lưu** sau mỗi thay đổi (bản vẽ dưới 200.000 đối tượng) và khôi phục khi mở lại.
 
 ### Hoàn tác
-`UNDO (U)` / Ctrl+Z · `REDO` / Ctrl+Y — tối đa 200 bước. Mỗi bước chỉ ghi **phần thay đổi** (đối tượng được thêm/xoá/sửa, thứ tự, khối, layout, layer, kiểu kích thước) thay vì chụp cả bản vẽ: với bản vẽ 300.000 đối tượng, 31 bước hoàn tác tốn ~8 KB (cách cũ ~40 MB **mỗi bước**). Hoàn tác đi xuyên qua phiên sửa khối (BEDIT/REFEDIT) và đổi không gian Model/Layout.
+`UNDO (U)` / Ctrl+Z · `REDO` / Ctrl+Y — tối đa 200 bước. Mỗi bước chỉ ghi **phần thay đổi** (đối tượng được thêm/xoá/sửa, thứ tự, khối, layout, layer, kiểu kích thước) thay vì chụp cả bản vẽ: với bản vẽ 300.000 đối tượng, 31 bước hoàn tác tốn ~8 KB (cách cũ ~40 MB **mỗi bước**). Hoàn tác đi xuyên qua phiên sửa khối (BEDIT/REFEDIT) và đổi không gian Model/Layout. Bản vẽ lớn: đối tượng đổi được lấy từ nhật ký của chỉ mục không gian, định nghĩa khối chỉ băm lại khi có thao tác sửa khối, mặt cắt liên kết được theo dõi theo tập riêng — nên chốt một bước không phải duyệt cả bản vẽ.
 
 ### Giao diện bản cài (desktop)
 - **Thanh menu trên cùng** (Windows/Linux): Tệp, Chỉnh sửa, Vẽ, Khối, Hiệu chỉnh, Kích thước, Layout, Dung sai, Công cụ, Hiển thị, Trợ giúp — bấm để mở menu, hoặc nhấn **Alt**. Giữa thanh là tên bản vẽ; bên phải có nút **♥ Ủng hộ** (`DONATE`, mã QR ủng hộ tác giả) và **⟳ Cập nhật** (xem *Tự cập nhật* ở mục 1). macOS dùng thanh menu của hệ thống.
@@ -272,7 +272,7 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 | Thư viện ký hiệu | ~350 ký hiệu IEC 60617 / ISO / kiến trúc / cấp thoát nước; ổ lăn mới có ổ bi đỡ; ký hiệu vẽ theo cách đơn giản hoá; chưa có tham chiếu chéo cuộn dây ↔ tiếp điểm, đánh số dây tự động | Bảng tham chiếu chéo tiếp điểm (cross-reference), đánh số dây/cầu đấu tự động; ổ đũa, ổ côn (ISO 355), then, vòng chặn, chốt; ký hiệu thuỷ lực/khí nén (ISO 1219); nhập thư viện từ file DXF |
 | Cơ khí chính xác | Dung sai kích thước, ISO 286 đến 3150 mm (a…zc), chuỗi kích thước 1 chiều (cực đại–cực tiểu, RSS), GD&T, ký hiệu nhám (khối); bảng ISO 286 chưa có miền j/J (trục j5–j8, lỗ J6–J8 — chỉ có js/JS); chuỗi kích thước chưa tính dung sai hình học và chuỗi góc/2D | Chuỗi kích thước có dung sai hình học (vị trí, độ đảo) và mô phỏng Monte Carlo; dung sai chung ISO 2768 |
 | Phân phối | Bộ cài Windows chưa ký số (SmartScreen cảnh báo); tự cập nhật chỉ có trên bản cài Windows (macOS/Linux và bản portable tải tay) | Ký số bộ cài; chạy thử bản macOS/Linux trên máy thật (hiện chỉ đóng gói tự động trên GitHub Actions); tự cập nhật cho macOS/Linux; ghi chú phát hành hiện trong ứng dụng |
-| Hiệu năng | R-tree + WebGL: thử tới 500.000 đối tượng; GPU vẽ nét (kể cả có bề dày), chữ, mặt cắt và kích thước, nhưng chỉ trong Model — layout/khung nhìn và lúc sửa khối (BEDIT/REFEDIT) vẫn vẽ Canvas2D; mặt cắt gradient và mẫu quá dày vẫn vẽ Canvas2D; mẫu mặt cắt rất dày sát ngưỡng tô mờ hơi đậm hơn Canvas2D (nét GPU không hoà màu điểm ảnh lẻ); mỗi lệnh trên bản vẽ 300.000 đối tượng còn ~80 ms (chốt hoàn tác, cập nhật mặt cắt liên kết); DXF lớn đọc ở luồng nền nhưng DWG vẫn chờ ODA chuyển đổi | Chốt hoàn tác và mặt cắt liên kết theo đối tượng thay đổi |
+| Hiệu năng | R-tree + WebGL: thử tới 500.000 đối tượng; GPU vẽ nét (kể cả có bề dày), chữ, mặt cắt và kích thước, nhưng chỉ trong Model — layout/khung nhìn và lúc sửa khối (BEDIT/REFEDIT) vẫn vẽ Canvas2D; mặt cắt gradient và mẫu quá dày vẫn vẽ Canvas2D; mẫu mặt cắt rất dày sát ngưỡng tô mờ hơi đậm hơn Canvas2D (nét GPU không hoà màu điểm ảnh lẻ); lệnh sửa rất nhiều đối tượng cùng lúc (100.000 trên bản vẽ 300.000) vẫn mất ~0,7–1 s vì phải ghi hoàn tác và dựng lại bộ đệm GPU; thay đổi không qua lệnh/chọn/biến đổi (hiếm) được chỉ mục tìm ra sau vài trăm mili giây; DXF lớn đọc ở luồng nền nhưng DWG vẫn chờ ODA chuyển đổi | Cập nhật bộ đệm GPU từng phần khi sửa nhiều đối tượng |
 
 ## 5. Hiệu năng
 
@@ -292,7 +292,11 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
   | Nhấp chọn một đối tượng | ~97 ms | ~0,01 ms |
   | Tìm điểm bắt (OSNAP) | ~92 ms | ~0,02 ms |
   | Đồng bộ chỉ mục sau một lệnh sửa | ~470 ms | ~5 ms |
-  | Cả lệnh MOVE một đối tượng | ~520 ms | ~80 ms |
+  | Cả lệnh MOVE một đối tượng | ~520 ms | ~20–30 ms |
+  | UNDO / REDO một bước nhỏ | ~180–320 ms | ~15–25 ms |
+  | Lệnh đầu tiên sau khi mở bản vẽ | ~400 ms | ~30–55 ms |
+  | UNDO một lệnh ERASE 10.000 đối tượng | ~2,7 s | ~0,1 s |
+  | Chốt hoàn tác khi bản vẽ có 500 khối × 100 đối tượng | ~42 ms | ~0,6 ms |
 
   Với 500.000 đối tượng, vẽ lại bằng GPU còn ~5 ms; lần dựng bộ đệm GPU đầu tiên ~0,7 s. Bản vẽ 160.000 đối tượng có 60.000 chữ, bật LWT: ~1 ms/khung hình bằng GPU so với ~1.000 ms bằng Canvas2D.
 - **Hoàn tác theo phần thay đổi** và **đọc DXF ở luồng nền**: xem mục *Hoàn tác* và *Tệp tin* ở phần 3. Sau khi mở bản vẽ lớn, dữ liệu nền cho hoàn tác và chỉ mục không gian được dựng dần lúc rảnh để lệnh đầu tiên không phải chờ.

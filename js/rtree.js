@@ -181,6 +181,7 @@
       this.doc = doc; this.list = list; this.tree = new RTree(9); this.map = new Map();
       this.rev = -1; this.len = -1; this.gsig = 0; this.ver = 0; this.log = []; this.stats = { syncs: 0, rebuilds: 0, quick: 0, audits: 0, late: 0, last: 0 };
       this.pend = new Set(); this.pendAll = false; this.arr = null; this.unver = false; this.aud = 0; this._tm = null;
+      this.sv = 0; // phiên bản thành phần/thứ tự: tăng khi thêm, xoá, thay hoặc đổi chỗ đối tượng
       let L = doc._ixs; if (!L) { L = []; Object.defineProperty(doc, '_ixs', { value: L, writable: true, enumerable: false }); }
       const live = new Set([doc.model, ...(doc.layouts || []).map((l) => l.ents)]);
       for (let i = L.length - 1; i >= 0; i--) if (!live.has(L[i].list)) L.splice(i, 1); // bỏ chỉ mục của danh sách cũ
@@ -203,22 +204,25 @@
     full(gs) {
       const d = this.doc, L = this.list;
       const t0 = Date.now(); const gch = gs !== this.gsig; this.gsig = gs;
-      const stamp = ++STAMP; const changed = []; const fresh = []; let moved = 0;
+      const stamp = ++STAMP; const changed = []; const fresh = []; const dirty = []; let moved = 0;
       for (let i = 0; i < L.length; i++) {
         const e = L[i]; let en = this.map.get(e); const s = sigOf(e);
         if (!en) { en = { e, sig: s, ord: i, mark: stamp, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en); fresh.push(en); changed.push(e); continue; }
-        en.mark = stamp; en.ord = i;
-        if (s !== en.sig || (gch && HEAVY[e.type])) { en.sig = s; if (this.rebox(en)) moved++; changed.push(e); }
+        en.mark = stamp; if (en.ord !== i) { en.ord = i; this.sv++; }
+        if (s !== en.sig || (gch && HEAVY[e.type])) { en.sig = s; dirty.push(en); changed.push(e); }
       }
+      const bulk = dirty.length > Math.max(2000, L.length * 0.25); // trên ~25 % đối tượng đổi: tính hình bao rồi dựng lại cây một lượt (đo: gỡ+chèn từng mục chậm hơn từ đây)
+      for (const en of dirty) if (this.rebox(en, bulk)) moved++;
       const gone = [];
       if (this.map.size > L.length) for (const [e, en] of this.map) if (en.mark !== stamp) { gone.push(en); changed.push(e); }
       for (const en of gone) this.map.delete(en.e);
-      if (!this.tree.size || fresh.length + gone.length > L.length / 3) { // nhiều thay đổi: dựng lại cả cây (nhanh hơn)
+      if (fresh.length || gone.length) this.sv++;
+      if (!this.tree.size || bulk || fresh.length + gone.length > L.length / 3) { // nhiều thay đổi: dựng lại cả cây (nhanh hơn)
         this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
       } else { for (const en of gone) if (en.ok) this.tree.remove(en); for (const en of fresh) if (en.ok) this.tree.insert(en); }
       const full = gch || fresh.length + gone.length > L.length / 3;
       this.logPush(full ? null : changed);
-      this.done(L); this.unver = false; this.stats.last = Date.now() - t0; this.stats.moved = moved;
+      this.done(L); this.unver = false; this.trustNext = false; this.stats.last = Date.now() - t0; this.stats.moved = moved;
     }
     /** Đồng bộ nhanh: thành phần/thứ tự so với ảnh chụp danh sách (so địa chỉ), nội dung chỉ xét đối tượng được báo (doc.touch).
      *  Thay đổi không được báo sẽ được rà soát nền (audit) tìm ra sau. Trả về false nếu thay đổi quá lớn (dùng đồng bộ đầy đủ). */
@@ -246,23 +250,28 @@
           if (step > 1e-6 * Math.max(1, Math.abs(lo), isFinite(hi) ? Math.abs(hi) : 0)) for (let i = i0; i < l1; i++) this.map.get(L[i]).ord = lo + step * (i - i0 + 1);
           else for (let i = 0; i < L.length; i++) this.map.get(L[i]).ord = i; // hết khe: đánh số lại cả danh sách
         }
-        moved = -1; // đánh dấu: thành phần đổi → chụp lại danh sách
+        moved = -1; this.sv++; // đánh dấu: thành phần đổi → chụp lại danh sách
       }
       const struct = moved < 0; moved = 0;
-      for (const e of this.pend) { const en = this.map.get(e); if (en && this.recheck(en)) { changed.push(e); moved++; } }
+      const bulk = this.pend.size > Math.max(2000, L.length * 0.25);
+      for (const e of this.pend) { const en = this.map.get(e); if (en && this.recheck(en, bulk)) { changed.push(e); moved++; } }
+      if (bulk && moved) { this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++; }
       this.logPush(changed); this.done(L, !struct); this.stats.quick++; this.stats.last = Date.now() - t0; this.stats.moved = moved;
-      this.unver = true; this.aud = 0; this.schedule(); return true;
+      if (this.trustNext && !this.unver) { /* thay đổi đã biết hết (hoàn tác/làm lại áp đối tượng mới): vẫn chính xác */ }
+      else { this.unver = true; this.aud = 0; this.schedule(); }
+      this.trustNext = false; return true;
     }
     logPush(ents) { this.ver++; this.log.push({ ver: this.ver, full: !ents, ents }); if (this.log.length > 64) this.log.shift(); }
     done(L, keepArr) { this.pend.clear(); this.pendAll = false; if (!keepArr) this.arr = L.length >= QUICK ? L.slice() : null; this.rev = this.doc.rev; this.len = L.length; this.stats.syncs++; }
     /** Băm lại một mục; đổi thì tính lại hình bao. Trả về true nếu nội dung đổi */
-    recheck(en) { const s = sigOf(en.e); if (s === en.sig) return false; en.sig = s; this.rebox(en); return true; }
-    rebox(en) {
+    recheck(en, bulk) { const s = sigOf(en.e); if (s === en.sig) return false; en.sig = s; this.rebox(en, bulk); return true; }
+    /** Tính lại hình bao; bulk: không sửa cây (người gọi dựng lại cả cây) */
+    rebox(en, bulk) {
       const o = { minx: en.minx, miny: en.miny, maxx: en.maxx, maxy: en.maxy, ok: en.ok };
       const b = E.bbox(en.e, this.doc); const ok = !!(b && isFinite(b.minx) && b.minx <= b.maxx);
       if (ok === o.ok && (!ok || (b.minx === o.minx && b.miny === o.miny && b.maxx === o.maxx && b.maxy === o.maxy))) return false;
-      if (o.ok) this.tree.remove(en);
-      en.ok = ok; if (ok) { en.minx = b.minx; en.miny = b.miny; en.maxx = b.maxx; en.maxy = b.maxy; this.tree.insert(en); }
+      if (o.ok && !bulk) this.tree.remove(en);
+      en.ok = ok; if (ok) { en.minx = b.minx; en.miny = b.miny; en.maxx = b.maxx; en.maxy = b.maxy; if (!bulk) this.tree.insert(en); }
       return true;
     }
     /** Rà soát (từng lát budgetMs): băm lại các đối tượng chưa được kiểm từ lần đồng bộ nhanh; thay đổi tìm thấy ghi thành phiên bản mới.
@@ -280,11 +289,15 @@
       if (this.aud < L.length) return false;
       this.unver = false; this.stats.audits++; return true;
     }
-    /** Lên lịch rà soát nền theo lát nhỏ (không chặn luồng chính) */
+    /** Lên lịch rà soát nền theo lát nhỏ (không chặn luồng chính): dùng hết thời gian rảnh của trình duyệt (requestIdleCallback), không có thì lát 6 ms */
     schedule() {
       if (this._tm || typeof setTimeout !== 'function') return;
-      const tick = () => { this._tm = null; if (!this.audit(6)) { this._tm = setTimeout(tick, 16); if (this._tm && this._tm.unref) this._tm.unref(); } };
-      this._tm = setTimeout(tick, 40); if (this._tm && this._tm.unref) this._tm.unref();
+      const ric = typeof requestIdleCallback === 'function' ? requestIdleCallback : null;
+      const next = () => {
+        if (ric) this._tm = ric((dl) => { this._tm = null; if (!this.audit(Math.max(4, dl.timeRemaining() - 1))) next(); }, { timeout: 500 });
+        else { this._tm = setTimeout(() => { this._tm = null; if (!this.audit(6)) next(); }, 16); if (this._tm && this._tm.unref) this._tm.unref(); }
+      };
+      next();
     }
     /** Dựng dần (từng lát budgetMs) để luồng chính không bị treo sau khi mở bản vẽ lớn; trả về true khi xong.
      *  Nếu bản vẽ đổi giữa chừng, các mục đã tính vẫn dùng được: sync() bình thường sẽ hoàn tất. */
@@ -300,6 +313,7 @@
         if ((this._pi & 511) === 0 && Date.now() - t0 > budgetMs) return false;
       }
       if (this.map.size !== L.length) { this.sync(); return true; } // có mục cũ không còn: để sync dọn
+      this.sv++;
       this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
       this.gsig = this.globalSig(); this.logPush(null); this.done(L); this.unver = false; this._pi = 0; return true;
     }

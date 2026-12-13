@@ -147,8 +147,8 @@
     cancelCheckpoint() { this.undo_.cancel(); }
     /** Dựng sẵn bản nền (chạy lúc rảnh sau khi mở file lớn); trả về true khi xong */
     primeUndo(budgetMs) { return this.undo_.prime(budgetMs); }
-    undo() { const l = this.undo_.step(true); if (l != null) { this.dirty = true; this.emit('change'); this.emit('layers'); } return l; }
-    redo() { const l = this.undo_.step(false); if (l != null) { this.dirty = true; this.emit('change'); this.emit('layers'); } return l; }
+    undo() { const l = this.undo_.step(true); if (l != null) { this.dirty = true; this.emit('change'); this.emit('layers'); } this.undo_.settle(); return l; }
+    redo() { const l = this.undo_.step(false); if (l != null) { this.dirty = true; this.emit('change'); this.emit('layers'); } this.undo_.settle(); return l; }
 
     extents(onlyVisible = true) {
       let b = G.bboxEmpty();
@@ -181,22 +181,23 @@
       const d = this.doc, L = d.model;
       if (this.base && this.base.list === L && this.base.ready) return true;
       if (!this.base || this.base.list !== L) {
-        const blocks = new Map(); for (const n of Object.keys(d.blocks)) { const j = JSON.stringify(d.blocks[n]); blocks.set(n, { s: SIG(d.blocks[n]), j }); }
-        this.base = { list: L, m: new Map(), ids: [], i: 0, ready: false, meta: metaOf(d), nid: d.nextId, bkeys: Object.keys(d.blocks).join('\n'), lay: JSON.stringify(d.layouts), laySig: SIG(d.layouts), blocks, ixVer: null };
+        const blocks = new Map(); for (const n of Object.keys(d.blocks)) { const j = JSON.stringify(d.blocks[n]); blocks.set(n, { s: SIG(d.blocks[n]), j, o: d.blocks[n] }); }
+        this.base = { list: L, m: new Map(), ids: [], i: 0, ready: false, meta: metaOf(d), nid: d.nextId, bkeys: Object.keys(d.blocks).join('\n'), lay: JSON.stringify(d.layouts), laySig: SIG(d.layouts), blocks, ixVer: null, bver: d.blockVer || 0, sv: null };
+        this.markIndex(false); // mốc chỉ mục lúc bắt đầu dựng: thay đổi trong lúc dựng dần nằm trong nhật ký chỉ mục từ mốc này
       }
       const b = this.base, t0 = Date.now();
       for (; b.i < L.length; b.i++) {
         const e = L[b.i]; b.m.set(e.id, { o: e, s: SIG(e), j: JSON.stringify(e) }); b.ids.push(e.id);
         if ((b.i & 1023) === 1023 && Date.now() - t0 > budgetMs) { b.i++; return false; }
       }
-      // phần mô hình đã đổi trong lúc dựng dần: đối chiếu lại toàn bộ ở lần chốt đầu (full)
-      b.ready = true; b.full = true; this.markIndex(true); return true;
+      // phần mô hình đã đổi trong lúc dựng dần: lần chốt đầu xét nhật ký chỉ mục từ mốc lúc bắt đầu; không có mốc (chỉ mục chưa đồng bộ) thì đối chiếu toàn bộ
+      b.ready = true; b.full = b.ixVer == null; if (b.full) this.markIndex(true); return true;
     }
     /** Ghi phiên bản nhật ký của chỉ mục không gian (không ép đồng bộ: thay đổi sau mốc này sẽ được đối chiếu ở lần chốt sau) */
     markIndex(sync) {
       const d = this.doc, L = d.model, S = CAD.Spatial; let ix = null;
       if (S && L.length >= S.MIN) ix = sync ? S.indexOf(d, L) : (d._spatial && d._spatial.get(L)) || null;
-      this.base.ixVer = ix ? ix.ver : null;
+      this.base.ixVer = ix ? ix.ver : null; this.base.sv = ix ? ix.sv : null; this.base.ix = ix;
     }
     open(label) {
       this.close(); this.prime();
@@ -217,9 +218,12 @@
       const d = this.doc, b = this.base; if (!b || !b.ready) return null;
       const L = d.model; const r = { mod: new Map(), rem: null, add: null, order: null, meta: null, lay: null, blocks: null, bytes: 0 };
       if (b.list !== L) { b.list = L; b.full = true; }
-      // 1. Thành phần & thứ tự
+      // 1. Thành phần & thứ tự (chỉ mục không gian đã đồng bộ chính xác mà không đổi thành phần → bỏ qua vòng so id)
+      const S = CAD.Spatial; let cand = null, ix = null;
+      if (!b.full && b.ixVer != null && S && L.length >= S.MIN) { ix = S.indexOf(d, L); cand = ix.changesSince(b.ixVer); }
       const ids = b.ids; let same = ids.length === L.length;
-      if (same) for (let i = 0; i < L.length; i++) if (L[i].id !== ids[i]) { same = false; break; }
+      const known = same && cand && ix === b.ix && b.sv != null && ix.sv === b.sv;
+      if (same && !known) for (let i = 0; i < L.length; i++) if (L[i].id !== ids[i]) { same = false; break; }
       const nowIds = same ? ids : L.map((e) => e.id);
       if (!same) {
         let rem = [], add = [], ok = false;
@@ -248,8 +252,6 @@
         const j = JSON.stringify(e); if (j !== en.j) r.mod.set(e.id, [en.j, j]);
         en.o = e; en.s = s; en.j = j;
       };
-      const S = CAD.Spatial; let cand = null, ix = null;
-      if (!b.full && b.ixVer != null && S && L.length >= S.MIN) { ix = S.indexOf(d, L); cand = ix.changesSince(b.ixVer); }
       if (cand) { for (const e of cand) if (ix.map.has(e)) check(e); } // chỉ đối tượng còn trong danh sách (đối tượng bị thay/xoá nằm ở phần thành phần)
       else for (const e of L) check(e);
       // đối tượng thêm vào phải có mặt trong cand (chỉ mục ghi đối tượng mới) — bảo hiểm: thêm mà chưa có JSON
@@ -259,15 +261,19 @@
       b.ids = nowIds === ids ? ids : nowIds.slice(); b.full = false;
       // 3. Layout (cả khối), khối (từng khối), thông số nhỏ
       const ls = SIG(d.layouts); if (ls !== b.laySig) { const j = JSON.stringify(d.layouts); if (j !== b.lay) { r.lay = [b.lay, j]; b.lay = j; } b.laySig = ls; }
+      // khối: chỉ băm lại khi blockVer đổi (mọi thao tác sửa định nghĩa khối đều tăng nó), danh sách khối đổi, hoặc đối tượng khối bị thay
+      const bk = Object.keys(d.blocks).join('\n'); const bver = d.blockVer || 0; const allB = bver !== b.bver || bk !== b.bkeys;
       const names = new Set([...Object.keys(d.blocks), ...b.blocks.keys()]);
       for (const n of names) {
         const blk = Object.prototype.hasOwnProperty.call(d.blocks, n) ? d.blocks[n] : null, old = b.blocks.get(n) || null;
         if (!blk) { if (old) { (r.blocks = r.blocks || {})[n] = [old.j, null]; b.blocks.delete(n); } continue; }
-        const s = SIG(blk); if (old && old.s === s) continue;
+        if (!allB && old && old.o === blk) continue;
+        const s = SIG(blk); if (old && old.s === s) { old.o = blk; continue; }
         const j = JSON.stringify(blk); if (!old || old.j !== j) (r.blocks = r.blocks || {})[n] = [old ? old.j : null, j];
-        b.blocks.set(n, { s, j });
+        b.blocks.set(n, { s, j, o: blk });
       }
-      const bk = Object.keys(d.blocks).join('\n'); if (bk !== b.bkeys) { r.bkeys = [b.bkeys, bk]; b.bkeys = bk; } // thứ tự khối
+      b.bver = bver;
+      if (bk !== b.bkeys) { r.bkeys = [b.bkeys, bk]; b.bkeys = bk; } // thứ tự khối
       const meta = metaOf(d); if (meta !== b.meta) { r.meta = [b.meta, meta]; b.meta = meta; }
       if (d.nextId !== b.nid) { r.nid = [b.nid, d.nextId]; b.nid = d.nextId; }
       this.markIndex();
@@ -288,8 +294,15 @@
       if (back) to.push(r); else this.push(r);
       return r.label;
     }
+    /** Sau hoàn tác/làm lại: đồng bộ chỉ mục ngay (thay đổi đã biết hết nên không cần rà soát), rồi bỏ cờ tin cậy */
+    settle() {
+      const d = this.doc, ix = d._spatial && d._spatial.get(d.model); if (!ix || !ix.trustNext) return;
+      ix.sync(); ix.trustNext = false;
+    }
     apply(r, k) {
       const d = this.doc, b = this.base, L = d.model;
+      // chỉ mục đang chính xác (vừa rà đủ khi chốt bước) + mọi thay đổi dưới đây đều là thay đối tượng mới (nhận ra bằng so địa chỉ) → lần đồng bộ sau không cần rà soát lại
+      { const ix = d._spatial && d._spatial.get(L); if (ix) ix.trustNext = !ix.unver && ix.rev === d.rev && ix.len === L.length; }
       const mk = (id) => { const j = r.mod.get(id)[k]; const o = JSON.parse(j); b.m.set(id, { o, s: SIG(o), j }); return o; };
       if (r.order) {
         const cur = new Map(L.map((e) => [e.id, e])); const target = r.order[k]; L.length = 0;
@@ -298,16 +311,35 @@
       } else {
         const out = k === 0 ? r.add : r.rem, inn = k === 0 ? r.rem : r.add; // bỏ những gì bước này thêm (hoặc xoá lại khi làm lại)
         if (out && out.length) { const del = new Set(out.map((x) => x[1])); let j = 0; for (let i = 0; i < L.length; i++) if (!del.has(L[i].id)) L[j++] = L[i]; L.length = j; for (const id of del) b.m.delete(id); }
-        if (inn && inn.length) { const ins = inn.slice().sort((x, y) => x[0] - y[0]); for (const [i, id] of ins) L.splice(Math.min(i, L.length), 0, mk(id)); }
+        if (inn && inn.length) {
+          const ins = inn.slice().sort((x, y) => x[0] - y[0]); const n0 = L.length, n1 = n0 + ins.length;
+          let ok = true; for (let q = 0; q < ins.length; q++) if (ins[q][0] >= n1 || (q && ins[q][0] === ins[q - 1][0])) { ok = false; break; }
+          if (ok && ins.length > 8) { // trộn một lượt từ cuối (vị trí là chỉ số trong danh sách sau khi chèn) thay vì splice từng cái
+            const objs = ins.map(([i, id]) => [i, mk(id)]); for (let q = 0; q < objs.length; q++) L.push(null);
+            let src = n0 - 1, q = objs.length - 1;
+            for (let p = n1 - 1; p >= 0 && q >= 0; p--) { if (objs[q][0] === p) { L[p] = objs[q][1]; q--; } else L[p] = L[src--]; }
+          } else for (const [i, id] of ins) L.splice(Math.min(i, L.length), 0, mk(id));
+        }
         const pos = new Map(); let need = 0; for (const [id, v] of r.mod) if (v[0] != null && v[1] != null) need++;
         if (need) {
-          for (let i = 0; i < L.length; i++) if (r.mod.has(L[i].id)) pos.set(L[i].id, i);
+          // ít đối tượng, chỉ mục không gian đã khớp danh sách: tìm vị trí bằng tìm nhị phân theo thứ tự vẽ (ord tăng dần) thay vì duyệt cả danh sách
+          const S = CAD.Spatial, ix = !(out && out.length) && !(inn && inn.length) && need < 5000 && S && d._spatial && d._spatial.get(L);
+          let fast = !!(ix && ix.rev === d.rev && ix.len === L.length && ix.list === L);
+          if (fast) for (const [id, v] of r.mod) {
+            if (v[0] == null || v[1] == null) continue;
+            const en0 = b.m.get(id), o = en0 && en0.o, en = o && ix.map.get(o); if (!en) { fast = false; break; }
+            let lo = 0, hi = L.length - 1, at = -1;
+            while (lo <= hi) { const mid = (lo + hi) >> 1, m = ix.map.get(L[mid]); if (!m) break; if (m.ord === en.ord) { at = mid; break; } if (m.ord < en.ord) lo = mid + 1; else hi = mid - 1; }
+            if (at < 0 || L[at] !== o) { fast = false; break; }
+            pos.set(id, at);
+          }
+          if (!fast) { pos.clear(); for (let i = 0; i < L.length; i++) if (r.mod.has(L[i].id)) pos.set(L[i].id, i); }
           for (const [id, v] of r.mod) if (v[0] != null && v[1] != null && pos.has(id)) L[pos.get(id)] = mk(id);
         }
       }
       if (r.blocks) {
-        for (const n of Object.keys(r.blocks)) { const j = r.blocks[n][k]; if (j == null) { delete d.blocks[n]; b.blocks.delete(n); } else { const o = JSON.parse(j); d.blocks[n] = o; b.blocks.set(n, { s: SIG(o), j }); } }
-        d.blockVer = (d.blockVer || 0) + 1;
+        for (const n of Object.keys(r.blocks)) { const j = r.blocks[n][k]; if (j == null) { delete d.blocks[n]; b.blocks.delete(n); } else { const o = JSON.parse(j); d.blocks[n] = o; b.blocks.set(n, { s: SIG(o), j, o }); } }
+        d.blockVer = (d.blockVer || 0) + 1; b.bver = d.blockVer;
       }
       if (r.bkeys) { const nb = {}; for (const n of r.bkeys[k] ? r.bkeys[k].split('\n') : []) if (Object.prototype.hasOwnProperty.call(d.blocks, n)) nb[n] = d.blocks[n]; for (const n of Object.keys(d.blocks)) if (!(n in nb)) nb[n] = d.blocks[n]; d.blocks = nb; b.bkeys = Object.keys(nb).join('\n'); }
       if (r.nid) { d.nextId = r.nid[k]; b.nid = d.nextId; }
@@ -319,7 +351,8 @@
         d.space = s.space && d.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL';
         b.meta = metaOf(d);
       } else if (r.lay && d.space !== 'MODEL' && !d.layouts.some((l) => l.name === d.space)) d.space = 'MODEL';
-      b.ids = L.map((e) => e.id); this.markIndex(false);
+      if (r.order || (r.rem && r.rem.length) || (r.add && r.add.length) || b.ids.length !== L.length) b.ids = L.map((e) => e.id); // chỉ thay đối tượng tại chỗ: thứ tự id không đổi
+      this.markIndex(false);
       // chỉ mục id: cập nhật phần đổi khi đang làm việc trên mô hình; còn lại dựng lại (danh sách layout nhỏ)
       if (d.entities === L && !r.order && !r.lay && d.index) { const ix = d.index; for (const [id] of r.mod) ix.delete(id); for (const [id, v] of r.mod) if (v[k] != null) { const en = b.m.get(id); if (en) ix.set(id, en.o); } }
       else d.rebuildIndex();

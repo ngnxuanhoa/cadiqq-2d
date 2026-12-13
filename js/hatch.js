@@ -469,16 +469,39 @@
     }
     return loops.length ? loops : null;
   }
+  /** Các mặt cắt liên kết của danh sách. Danh sách lớn: giữ tập theo nhật ký thay đổi của chỉ mục không gian thay vì duyệt cả danh sách mỗi lệnh */
+  const AC = new WeakMap();
+  const isAssoc = (e) => e.type === 'hatch' && !!e.assoc;
+  function assocOf(doc, list) {
+    const S = CAD.Spatial;
+    if (!S || list.length < S.MIN) { const out = []; for (const e of list) if (isAssoc(e)) out.push(e); return { hs: out, ix: null }; }
+    const ix = S.indexOf(doc, list); let c = AC.get(list);
+    if (c && c.ix === ix) {
+      const ch = ix.changesSince(c.ver, false);
+      if (ch) { for (const e of ch) if (isAssoc(e)) c.set.add(e); c.ver = ix.ver; } else c = null;
+    } else c = null;
+    if (!c) { c = { ix, ver: ix.ver, set: new Set() }; for (const e of list) if (isAssoc(e)) c.set.add(e); AC.set(list, c); }
+    const hs = []; for (const h of c.set) { if (!isAssoc(h) || !ix.map.has(h)) { c.set.delete(h); continue; } hs.push(h); }
+    if (hs.length > 1) hs.sort((p, q) => ix.map.get(p).ord - ix.map.get(q).ord); // theo thứ tự bản vẽ như trước
+    return { hs, ix };
+  }
   /** Gọi sau mỗi thay đổi: cập nhật các mặt cắt liên kết. Trả về {updated, dropped} */
   function updateAssoc(doc) {
     const res = { updated: 0, dropped: 0 };
     const lists = [doc.model, ...(doc.layouts || []).map((l) => l.ents)];
     for (const list of lists) {
-      let byId = null;
-      for (const h of list) {
-        if (h.type !== 'hatch' || !h.assoc) continue;
-        if (!byId) byId = new Map(list.map((e) => [e.id, e]));
-        const a = h.assoc; const ids = srcIds(a); const ents = ids.map((id) => byId.get(id));
+      const { hs, ix } = assocOf(doc, list); if (!hs.length) continue;
+      // tra id: dùng bảng id của bản vẽ nếu đúng danh sách này (kiểm bằng chỉ mục), lệch thì dựng bảng riêng
+      let full = null;
+      const fast = ix && list === doc.entities && doc.index ? { get: (id) => { const e = doc.index.get(id); return e && ix.map.has(e) ? e : undefined; } } : null;
+      const byIdFor = (ids) => {
+        if (fast && ids.every((id) => fast.get(id))) return fast;
+        if (!full) full = new Map(list.map((e) => [e.id, e]));
+        return full;
+      };
+      for (const h of hs) {
+        if (!isAssoc(h)) continue;
+        const a = h.assoc; const ids = srcIds(a); const byId = byIdFor(ids); const ents = ids.map((id) => byId.get(id));
         if (!ids.length || ents.some((e) => !e)) { delete h.assoc; res.dropped++; continue; } // biên bị xoá
         const sig = hash(ents.map(geomKey).join('|'));
         if (sig === a.sig) { if (a.hs && loopsKey(h) !== a.hs) { delete h.assoc; res.dropped++; } continue; } // chỉ mặt cắt bị sửa riêng → bỏ liên kết
