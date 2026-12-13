@@ -115,6 +115,13 @@
       const i = this.entities.findIndex((x) => x.id === id);
       if (i >= 0) { e.id = id; this.entities[i] = e; this.index.set(id, e); this.dirty = true; }
     }
+    /** Báo các đối tượng (hoặc id, mảng/Set) đã/sẽ đổi tại chỗ để chỉ mục không gian chỉ xét lại chúng thay vì băm cả bản vẽ.
+     *  Thiếu báo vẫn đúng: chỉ mục rà soát nền và rà đủ trước khi hoàn tác chốt bước. */
+    touch(x) {
+      const L = this._ixs; if (!L || !L.length || x == null) return;
+      const one = (e) => { if (typeof e === 'number') e = this.index.get(e); if (e) for (const ix of L) if (ix.map.has(e)) ix.pend.add(e); };
+      if (typeof x === 'object' && typeof x[Symbol.iterator] === 'function') { for (const e of x) one(e); } else one(x);
+    }
     rebuildIndex() { this.index = new Map(this.entities.map((e) => [e.id, e])); }
 
     /* ----- Hoàn tác ----- */
@@ -146,9 +153,12 @@
     extents(onlyVisible = true) {
       let b = G.bboxEmpty();
       const L = this.curLayout(); if (L && !this.vpId) b = { minx: 0, miny: 0, maxx: L.w, maxy: L.h };
-      // bản vẽ lớn, mọi layer đang hiện: lấy khung bao gốc của chỉ mục không gian (đã đồng bộ) thay vì duyệt từng đối tượng
-      const ix = this._spatial && this._spatial.get(this.entities);
-      if (ix && ix.rev === this.rev && ix.len === this.entities.length && ix.tree.size && (!onlyVisible || this.layers.every((l) => l.on !== false && !l.frozen))) {
+      // bản vẽ lớn, mọi layer đang hiện: lấy khung bao gốc của chỉ mục không gian thay vì duyệt từng đối tượng
+      // (đồng bộ theo đối tượng thay đổi: rẻ; chưa có chỉ mục — đang mở file — thì không dựng ở đây)
+      const S = CAD.Spatial, all = !onlyVisible || this.layers.every((l) => l.on !== false && !l.frozen);
+      const ix0 = all && S && this.entities.length >= S.MIN && this._spatial && this._spatial.get(this.entities);
+      const ix = ix0 && ix0.tree.size ? ix0.sync() : null;
+      if (ix && ix.tree.size) {
         const r = ix.tree.data; return G.bboxUnion(b, { minx: r.minx, miny: r.miny, maxx: r.maxx, maxy: r.maxy });
       }
       for (const e of this.entities) { if (onlyVisible && !this.isVisible(e)) continue; const eb = E.bbox(e, this); if (G.bboxValid(eb)) b = G.bboxUnion(b, eb); }

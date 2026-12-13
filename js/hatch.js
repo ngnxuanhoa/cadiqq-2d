@@ -484,11 +484,11 @@
         if (sig === a.sig) { if (a.hs && loopsKey(h) !== a.hs) { delete h.assoc; res.dropped++; } continue; } // chỉ mặt cắt bị sửa riêng → bỏ liên kết
         const loops = rebuildLoops(h, byId, doc);
         if (!loops) { delete h.assoc; res.dropped++; continue; }
-        h.loops = loops; stampAssoc(h, byId, doc); res.updated++;
+        h.loops = loops; stampAssoc(h, byId, doc); if (doc.touch) doc.touch(h); res.updated++;
       }
     }
     return res;
   }
 
-  CAD.Hatch = { loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, draw, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

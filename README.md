@@ -11,7 +11,7 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 2. Chạy bộ cài. Windows hỏi quyền (UAC) vì phần mềm cài cho mọi người dùng vào `C:\Program Files\CADIQQ 2D`: bấm **Yes**. Sau khi cài, CADIQQ chạy với quyền thường.
 3. Nếu Windows báo *"Windows protected your PC"* (SmartScreen, do bộ cài chưa ký số): bấm **More info → Run anyway**.
 
-**Tự cập nhật**: bản cài từ 1.1.0 trở đi tự kiểm tra bản mới lúc mở và mỗi 6 giờ. Khi có bản mới, nút **⟳ Cập nhật** ở góc phải thanh menu chuyển màu xanh và ghi số phiên bản; bấm vào là CADIQQ tự tải (hiện % trên nút), tự cài rồi mở lại. Bản vẽ chưa lưu thì CADIQQ hỏi trước; chọn *Để sau* thì bản mới tự cài khi bạn thoát. Kiểm tra thủ công: bấm nút Cập nhật hoặc menu **Trợ giúp → Kiểm tra cập nhật…**. Máy đang dùng bản 1.0.0 cần cài tay bản mới một lần.
+**Tự cập nhật**: bản cài từ 1.1.0 trở đi tự kiểm tra bản mới lúc mở, mỗi giờ và khi bạn quay lại cửa sổ CADIQQ (cách lần trước từ 15 phút). Khi có bản mới, nút **⟳ Cập nhật** ở góc phải thanh menu chuyển màu xanh và ghi số phiên bản; bấm vào là CADIQQ tự tải (hiện % trên nút), tự cài rồi mở lại. Bản vẽ chưa lưu thì CADIQQ hỏi trước; chọn *Để sau* thì bản mới tự cài khi bạn thoát. Kiểm tra thủ công: bấm nút Cập nhật hoặc menu **Trợ giúp → Kiểm tra cập nhật…**. Máy đang dùng bản 1.0.0 cần cài tay bản mới một lần.
 
 **Bản chạy trực tiếp** `CADIQQ-2D-Portable-<phiên bản>.exe`: không cần cài, không cần quyền quản trị, chạy được từ USB; không tự cập nhật (nút Cập nhật mở trang tải).
 
@@ -65,8 +65,8 @@ js/geom.js            Hình học 2D: vector, giao điểm đường/tròn, cung
 js/entities.js        Đối tượng (line, circle, arc, pline, text, dim…): bao, chọn, bắt điểm, grip, biến đổi, phá vỡ;
                       bảng màu ACI 256 màu, kiểu đường (acadiso), bề dày nét
 js/curves.js          Elip & spline gốc (NURBS hữu tỉ): toán đường cong, dựng spline qua điểm, cắt/nối/offset
-js/rtree.js           Chỉ mục không gian R-tree: chọn, bắt điểm, vẽ chỉ xét đối tượng trong vùng; tự đồng bộ khi bản vẽ đổi
-js/gl.js              Vẽ GPU (WebGL) cho bản vẽ lớn: nét đơn/đứt, nét có bề dày (instancing), chữ bằng atlas SDF
+js/rtree.js           Chỉ mục không gian R-tree: chọn, bắt điểm, vẽ chỉ xét đối tượng trong vùng; đồng bộ theo đối tượng thay đổi + rà soát nền
+js/gl.js              Vẽ GPU (WebGL) cho bản vẽ lớn: nét đơn/đứt, nét có bề dày (instancing), chữ bằng atlas SDF, mặt cắt, kích thước
 js/hatch.js           Mặt cắt: mẫu acadiso + .pat nạp thêm, tô đặc, gradient, dò đường bao quanh điểm, đảo, liên kết
 js/blocks.js          Khối: định nghĩa, tham chiếu lồng nhau, khối động, thuộc tính, trích xuất, thư viện ký hiệu cơ bản
 js/symbols.js         Thư viện ký hiệu mở rộng (~350): điện IEC 60617, cấp thoát nước, bulông/ổ lăn ISO, cửa/cột
@@ -272,7 +272,7 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 | Thư viện ký hiệu | ~350 ký hiệu IEC 60617 / ISO / kiến trúc / cấp thoát nước; ổ lăn mới có ổ bi đỡ; ký hiệu vẽ theo cách đơn giản hoá; chưa có tham chiếu chéo cuộn dây ↔ tiếp điểm, đánh số dây tự động | Bảng tham chiếu chéo tiếp điểm (cross-reference), đánh số dây/cầu đấu tự động; ổ đũa, ổ côn (ISO 355), then, vòng chặn, chốt; ký hiệu thuỷ lực/khí nén (ISO 1219); nhập thư viện từ file DXF |
 | Cơ khí chính xác | Dung sai kích thước, ISO 286 đến 3150 mm (a…zc), chuỗi kích thước 1 chiều (cực đại–cực tiểu, RSS), GD&T, ký hiệu nhám (khối); bảng ISO 286 chưa có miền j/J (trục j5–j8, lỗ J6–J8 — chỉ có js/JS); chuỗi kích thước chưa tính dung sai hình học và chuỗi góc/2D | Chuỗi kích thước có dung sai hình học (vị trí, độ đảo) và mô phỏng Monte Carlo; dung sai chung ISO 2768 |
 | Phân phối | Bộ cài Windows chưa ký số (SmartScreen cảnh báo); tự cập nhật chỉ có trên bản cài Windows (macOS/Linux và bản portable tải tay) | Ký số bộ cài; chạy thử bản macOS/Linux trên máy thật (hiện chỉ đóng gói tự động trên GitHub Actions); tự cập nhật cho macOS/Linux; ghi chú phát hành hiện trong ứng dụng |
-| Hiệu năng | R-tree + WebGL: thử tới 500.000 đối tượng; GPU vẽ nét (kể cả có bề dày) và chữ, nhưng chỉ trong Model — layout/khung nhìn và lúc sửa khối (BEDIT/REFEDIT) vẫn vẽ Canvas2D; mặt cắt, kích thước, khối chứa chúng vẫn vẽ Canvas2D; hoàn tác theo phần thay đổi nhưng mỗi lệnh vẫn tốn ~0,4 µs/đối tượng để đồng bộ chỉ mục; DXF lớn đọc ở luồng nền nhưng DWG vẫn chờ ODA chuyển đổi | Mặt cắt và kích thước trên GPU; đồng bộ chỉ mục theo đối tượng thay đổi thay vì duyệt cả bản vẽ |
+| Hiệu năng | R-tree + WebGL: thử tới 500.000 đối tượng; GPU vẽ nét (kể cả có bề dày), chữ, mặt cắt và kích thước, nhưng chỉ trong Model — layout/khung nhìn và lúc sửa khối (BEDIT/REFEDIT) vẫn vẽ Canvas2D; mặt cắt gradient và mẫu quá dày vẫn vẽ Canvas2D; mẫu mặt cắt rất dày sát ngưỡng tô mờ hơi đậm hơn Canvas2D (nét GPU không hoà màu điểm ảnh lẻ); mỗi lệnh trên bản vẽ 300.000 đối tượng còn ~80 ms (chốt hoàn tác, cập nhật mặt cắt liên kết); DXF lớn đọc ở luồng nền nhưng DWG vẫn chờ ODA chuyển đổi | Chốt hoàn tác và mặt cắt liên kết theo đối tượng thay đổi |
 
 ## 5. Hiệu năng
 
@@ -281,8 +281,8 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 - Nét mảnh cùng màu/kiểu được gộp thành một lần vẽ theo điểm ảnh màn hình; khối (block) lồng nhau được bung một lần và lưu sẵn khung bao.
 - Canvas chính dùng chế độ độ trễ thấp (desynchronized): hình đưa thẳng lên màn hình nên dấu cộng bám sát chuột hơn.
 - Bắt điểm trên giấy (layout) bắt được cả hình mô hình hiện trong khung nhìn; vùng dày nét chọn 60 nét gần con trỏ nhất.
-- **Chỉ mục không gian (R-tree)** cho danh sách từ 400 đối tượng: chọn bằng nhấp/khung, bắt điểm, TRIM, STRETCH, HATCH và việc vẽ chỉ xét đối tượng nằm trong vùng cần xét. Chỉ mục tự đồng bộ sau mỗi thay đổi (kể cả UNDO/REDO, đổi không gian): đối tượng nào dữ liệu không đổi thì không tính lại khung bao.
-- **Vẽ GPU (WebGL)** — lệnh `WEBGL` (`GPU`): *Tự động* (mặc định: dùng khi khung nhìn mô hình chứa từ 20.000 đối tượng), *Bật*, *Tắt*. Đoạn, tròn, cung, đa tuyến, elip, spline, **chữ** (TEXT, thuộc tính) và khối chỉ gồm các loại đó được chia nhỏ một lần, nạp lên GPU theo màu/dạng đường/bề dày; mỗi khung hình chỉ đổi ma trận. Khi bật **LWT**, nét có bề dày vẫn vẽ trên GPU (instancing, đầu nét vuông) — card đồ hoạ không hỗ trợ thì tự về Canvas2D. Chữ vẽ từ bảng ký tự SDF (có dấu tiếng Việt, xoay, nhiều dòng, hệ số rộng) nên phóng to vẫn sắc; lệch so với Canvas2D dưới 1 điểm ảnh. Sửa ít đối tượng thì chỉ tắt phần cũ trên GPU (bản mới vẽ bằng Canvas2D); sửa nhiều, đổi layer hoặc phóng to quá 4 lần thì dựng lại. Khi vẽ nền nhanh (dưới 25 ms), kéo/lăn chuột vẽ thật luôn thay vì phóng ảnh đệm.
+- **Chỉ mục không gian (R-tree)** cho danh sách từ 400 đối tượng: chọn bằng nhấp/khung, bắt điểm, TRIM, STRETCH, HATCH và việc vẽ chỉ xét đối tượng nằm trong vùng cần xét. Chỉ mục tự đồng bộ sau mỗi thay đổi (kể cả UNDO/REDO, đổi không gian): đối tượng nào dữ liệu không đổi thì không tính lại khung bao. Từ 20.000 đối tượng, chỉ mục **đồng bộ theo đối tượng thay đổi**: thành phần/thứ tự so bằng địa chỉ, nội dung chỉ xét đối tượng được báo (đang chọn, vừa nhấp vào, vừa biến đổi, mặt cắt liên kết vừa cập nhật); phần còn lại được **rà soát nền** theo lát nhỏ lúc rảnh — thay đổi không được báo vẫn được tìm ra (vẽ lại tự động), và trước khi chốt một bước hoàn tác chỉ mục luôn rà đủ nên hoàn tác không bao giờ bỏ sót.
+- **Vẽ GPU (WebGL)** — lệnh `WEBGL` (`GPU`): *Tự động* (mặc định: dùng khi khung nhìn mô hình chứa từ 20.000 đối tượng), *Bật*, *Tắt*. Đoạn, tròn, cung, đa tuyến, elip, spline, **chữ** (TEXT, thuộc tính), **mặt cắt** (đặc và theo mẫu, có lỗ, có cung), **kích thước** và dung sai hình học, cùng khối chỉ gồm các loại đó được chia nhỏ một lần, nạp lên GPU theo màu/dạng đường/bề dày; mỗi khung hình chỉ đổi ma trận. Khi bật **LWT**, nét có bề dày vẫn vẽ trên GPU (instancing, đầu nét vuông) — card đồ hoạ không hỗ trợ thì tự về Canvas2D. Chữ vẽ từ bảng ký tự SDF (có dấu tiếng Việt, xoay, nhiều dòng, hệ số rộng) nên phóng to vẫn sắc; lệch so với Canvas2D dưới 1 điểm ảnh. Sửa ít đối tượng thì chỉ tắt phần cũ trên GPU (bản mới vẽ bằng Canvas2D); sửa nhiều, đổi layer hoặc phóng to quá 4 lần thì dựng lại. Mặt cắt: vùng chia tam giác theo quy tắc chẵn–lẻ, đường mẫu cắt sẵn theo vùng; khi thu nhỏ tới mức mẫu dày hơn 2 điểm ảnh thì tô mờ như Canvas2D — quyết định ngay trong bộ tô nên thu phóng không phải dựng lại; thứ tự chồng giữa các mặt cắt giữ đúng thứ tự bản vẽ (bộ đệm độ sâu). Mặt cắt gradient, mẫu quá dày (trên 200.000 đoạn) hoặc chữ kích thước có ký tự ngoài bảng thì vẫn vẽ Canvas2D. Khi vẽ nền nhanh (dưới 25 ms), kéo/lăn chuột vẽ thật luôn thay vì phóng ảnh đệm.
 - Số đo trên máy phát triển (Chromium, 300.000 đoạn/tròn/cung/đa tuyến):
 
   | Thao tác | Trước | Sau |
@@ -291,6 +291,8 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
   | Vẽ lại khi phóng to một vùng | ~82 ms | ~0,5 ms |
   | Nhấp chọn một đối tượng | ~97 ms | ~0,01 ms |
   | Tìm điểm bắt (OSNAP) | ~92 ms | ~0,02 ms |
+  | Đồng bộ chỉ mục sau một lệnh sửa | ~470 ms | ~5 ms |
+  | Cả lệnh MOVE một đối tượng | ~520 ms | ~80 ms |
 
   Với 500.000 đối tượng, vẽ lại bằng GPU còn ~5 ms; lần dựng bộ đệm GPU đầu tiên ~0,7 s. Bản vẽ 160.000 đối tượng có 60.000 chữ, bật LWT: ~1 ms/khung hình bằng GPU so với ~1.000 ms bằng Canvas2D.
 - **Hoàn tác theo phần thay đổi** và **đọc DXF ở luồng nền**: xem mục *Hoàn tác* và *Tệp tin* ở phần 3. Sau khi mở bản vẽ lớn, dữ liệu nền cho hoàn tác và chỉ mục không gian được dựng dần lúc rảnh để lệnh đầu tiên không phải chờ.

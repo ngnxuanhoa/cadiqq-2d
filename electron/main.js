@@ -90,8 +90,11 @@ function initUpdater() {
   updater.on('update-downloaded', (i) => { setUpd({ state: 'ready', version: i.version }); installNow(); });
   updater.on('error', (e) => { const manual = upd.manual; setUpd({ state: 'error', version: upd.version, error: String((e && e.message) || e).split('\n')[0] });
     if (manual && win) dialog.showMessageBox(win, { type: 'warning', title: 'CADIQQ 2D', message: L('Không kiểm tra / tải được bản cập nhật.'), detail: upd.error }); });
-  const check = () => updater.checkForUpdates().catch(() => { /* lỗi đã báo qua sự kiện error */ });
-  setTimeout(check, 6000); setInterval(check, 6 * 3600 * 1000);
+  // Kiểm tra lúc mở, mỗi giờ, và khi quay lại cửa sổ (cách lần trước ≥ 15 phút) — máy để CADIQQ mở cả ngày vẫn sớm thấy bản mới
+  let last = 0;
+  const check = () => { if (/available|downloading|ready/.test(upd.state)) return; /* đã biết có bản mới: giữ nút xanh */ last = Date.now(); updater.checkForUpdates().catch(() => { /* lỗi đã báo qua sự kiện error */ }); };
+  setTimeout(check, 6000); setInterval(check, 3600 * 1000);
+  app.on('browser-window-focus', () => { if (Date.now() - last > 15 * 60 * 1000) check(); });
 }
 /** Cài bản đã tải: thoát, chạy bộ cài (im lặng, tự xin quyền quản trị) rồi mở lại CADIQQ */
 function installNow() {

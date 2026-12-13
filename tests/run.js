@@ -1469,6 +1469,42 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   ok(sn && G.eq(sn.pt, { x: 52, y: 50 }, 1e-9) && ms < 5, `bắt điểm trên 20 000 đối tượng qua chỉ mục: ${ms.toFixed(2)} ms/lần`);
 }
 {
+  // Đồng bộ chỉ mục theo đối tượng thay đổi (bản vẽ lớn): không băm lại cả bản vẽ, thay đổi không báo được rà soát tìm ra
+  const S = CAD.Spatial; const N = S.QUICK + 5000; const old = CAD.curDoc;
+  const d = new CAD.Doc(); CAD.curDoc = d;
+  for (let i = 0; i < N; i++) d.add({ type: 'line', p1: { x: (i % 500) * 10, y: Math.floor(i / 500) * 10 }, p2: { x: (i % 500) * 10 + 5, y: Math.floor(i / 500) * 10 + 5 } }, true);
+  d.emit('change'); d.primeUndo();
+  const ix = S.indexOf(d, d.model); const q0 = ix.stats.quick;
+  const at = (x, y) => S.query(d, d.model, { minx: x - 0.1, miny: y - 0.1, maxx: x + 0.1, maxy: y + 0.1 });
+  // thêm (ở cuối) — nhánh nhanh
+  let t0 = Date.now(); const ne = d.add({ type: 'circle', c: { x: -100, y: -100 }, r: 1 }); const tAdd = Date.now() - t0;
+  ok(at(-100, -99).includes(ne) && ix.stats.quick === q0 + 1, `thêm đối tượng: đồng bộ nhanh (${ix.stats.last} ms), tìm thấy ngay`);
+  // sửa tại chỗ có báo (E.transform tự báo)
+  const e1 = d.model[123]; E.transform(e1, CAD.M.translate(0, -1000)); d.emit('change');
+  ok(at(e1.p1.x, e1.p1.y).includes(e1) && ix.unver, 'sửa có báo: chỉ mục cập nhật ngay, còn chờ rà soát nền');
+  // sửa tại chỗ KHÔNG báo: rà soát tìm ra; hoàn tác vẫn đúng
+  d.checkpoint('sửa ngầm'); const e2 = d.model[456]; const p0 = Object.assign({}, e2.p1); e2.p1 = { x: -500, y: -500 }; d.emit('change'); S.indexOf(d, d.model);
+  const vq = ix.ver; ok(ix.audit(Infinity) && ix.ver === vq + 1 && at(-500, -500).includes(e2), 'sửa không báo: rà soát tìm ra, ghi phiên bản mới');
+  d.checkpoint('x'); d.undo();
+  const e2b = d.model[456]; ok(e2b.p1.x === p0.x && e2b.p1.y === p0.y && at(p0.x, p0.y).includes(e2b), 'hoàn tác thay đổi không báo: khôi phục đúng, chỉ mục khớp');
+  // không báo + chốt hoàn tác trước khi rà soát nền chạy: changesSince chính xác rà ngay
+  d.checkpoint('ngầm 2'); const e3 = d.model[789]; const c3 = e3.p2.x; e3.p2 = { x: 9999, y: 9999 }; d.emit('change'); S.indexOf(d, d.model);
+  ok(ix.unver, 'trước rà soát: chỉ mục chưa kiểm hết');
+  d.undo(); ok(d.model[789].p2.x === c3, 'hoàn tác ngay (chưa rà nền): vẫn khôi phục đúng');
+  // xoá giữa danh sách
+  const gone = d.model[1000]; d.remove([gone.id]);
+  ok(!at(gone.p1.x, gone.p1.y).includes(gone) && d.model.every((e, i) => i === 0 || ix.map.get(e).ord > ix.map.get(d.model[i - 1]).ord), 'xoá giữa danh sách: bỏ khỏi chỉ mục, thứ tự vẽ cập nhật');
+  // chèn giữa (hoàn tác xoá) và đổi thứ tự vẽ: thứ tự trong kết quả truy vấn theo đúng danh sách
+  d.checkpoint('xoá'); d.remove([d.model[2000].id, d.model[2001].id]); d.checkpoint('y'); d.undo(); S.indexOf(d, d.model);
+  const mv = d.model.splice(10, 1)[0]; d.model.splice(5000, 0, mv); d.emit('change'); S.indexOf(d, d.model);
+  ok(d.model.every((e, i) => i === 0 || ix.map.get(e).ord > ix.map.get(d.model[i - 1]).ord) && ix.map.size === d.model.length, 'chèn giữa / dời thứ tự: thứ tự vẽ vẫn tăng dần, đủ phần tử');
+  // đo: đồng bộ nhanh so với đồng bộ đầy đủ
+  t0 = Date.now(); for (let k = 0; k < 20; k++) { const e = d.model[k * 7]; E.transform(e, CAD.M.translate(1, 0)); d.emit('change'); S.indexOf(d, d.model); } const tq = (Date.now() - t0) / 20;
+  t0 = Date.now(); for (let k = 0; k < 5; k++) { ix.pendAll = true; d.model[k].color = k + 1; d.emit('change'); S.indexOf(d, d.model); } const tf = (Date.now() - t0) / 5;
+  ok(tq < tf, `đồng bộ nhanh ${tq.toFixed(2)} ms/lần so với đầy đủ ${tf.toFixed(2)} ms/lần (${N} đối tượng; thêm ${tAdd} ms)`);
+  CAD.curDoc = old;
+}
+{
   // Chia nhỏ hình cho lớp GPU: sai số dây cung ≤ tol, nối liền đúng đầu–cuối
   const GL = CAD.GL; const tol = 0.01;
   const maxErr = (polys, f) => { let m = 0; for (const P of polys) for (let i = 0; i + 3 < P.length; i += 2) m = Math.max(m, f((P[i] + P[i + 2]) / 2, (P[i + 1] + P[i + 3]) / 2)); return m; };
@@ -1476,6 +1512,24 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   ok(c.length === 1 && Math.abs(maxErr(c, (x, y) => 10 - Math.hypot(x - 5, y - 5))) <= tol && G.eq({ x: c[0][0], y: c[0][1] }, { x: c[0][c[0].length - 2], y: c[0][c[0].length - 1] }, 1e-9), 'GPU: đường tròn khép kín, sai số dây cung ≤ tol');
   const ar = GL.tess({ type: 'arc', c: { x: 0, y: 0 }, r: 5, a1: 0, a2: Math.PI / 2 }, tol)[0];
   ok(G.eq({ x: ar[0], y: ar[1] }, { x: 5, y: 0 }, 1e-9) && G.eq({ x: ar[ar.length - 2], y: ar[ar.length - 1] }, { x: 0, y: 5 }, 1e-9), 'GPU: cung đúng điểm đầu/cuối');
+  { // mặt cắt cho GPU: quét dải y / cắt mẫu theo cạnh — khớp các hàm gốc của CAD.Hatch
+    const Hh = CAD.Hatch; const triArea = (T) => { let A = 0; for (let i = 0; i < T.length; i += 6) A += Math.abs((T[i + 2] - T[i]) * (T[i + 5] - T[i + 1]) - (T[i + 4] - T[i]) * (T[i + 3] - T[i + 1])) / 2; return A; };
+    const segLen = (S) => { let L = 0; for (let i = 0; i < S.length; i += 4) L += Math.hypot(S[i + 2] - S[i], S[i + 3] - S[i + 1]); return L; };
+    const outer = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 30, b: 0.4 }, { x: 0, y: 30 }], hole = [{ x: 10, y: 8 }, { x: 25, y: 8, b: 1 }, { x: 25, y: 20 }, { x: 10, y: 20 }];
+    const tri = [{ x: 50, y: 0 }, { x: 80, y: 5 }, { x: 60, y: 25 }];
+    let okA = true, okS = true, msg = '';
+    for (const pat of ['ANSI31', 'ANSI32', 'ANSI33', 'ANSI37', 'ANSI38', 'NET', 'DOTS', 'BRICK', 'EARTH', 'CROSS']) {
+      if (!Hh.PATTERNS[pat]) continue;
+      const h = { type: 'hatch', loops: [outer, hole, tri], pat, scale: 0.7, ang: 0.3 };
+      const ta = triArea(GL.fillTris(Hh.polys(h))), ha = Math.abs(Hh.areaOf(h)) + Math.abs(Hh.loopArea(tri)) * 0; // tam giác rời: areaOf tính cả
+      const ref = Hh.trapezoids(h).reduce((q, [a1, b1, c1, d1]) => q + ((b1.x - a1.x) + (d1.x - c1.x)) / 2 * (c1.y - a1.y), 0);
+      if (Math.abs(ta - ref) > 1e-6 * ref) { okA = false; msg += ` ${pat}:diện tích ${ta}≠${ref}`; }
+      const s1 = segLen(GL.patSegs(h, Hh.polys(h))), s2 = Hh.segments(h).reduce((q, [p1, p2]) => q + G.dist(p1, p2), 0);
+      if (Math.abs(s1 - s2) > 1e-6 * Math.max(1, s2)) { okS = false; msg += ` ${pat}:mẫu ${s1.toFixed(4)}≠${s2.toFixed(4)}`; }
+    }
+    ok(okA, 'GPU mặt cắt: tam giác phủ đúng diện tích vùng chẵn–lẻ (có lỗ, cung)' + msg);
+    ok(okS, 'GPU mặt cắt: đoạn mẫu cắt theo vùng khớp CAD.Hatch.segments (kể cả nét đứt)' + msg);
+  }
   const pl = { type: 'pline', closed: false, pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 1 }, { x: 10, y: 10, b: 0 }, { x: 0, y: 10, b: 0 }] };
   const pp = GL.tess(pl, tol);
   const ends = pp.length === 1 && G.eq({ x: pp[0][0], y: pp[0][1] }, { x: 0, y: 0 }, 1e-9) && G.eq({ x: pp[0][pp[0].length - 2], y: pp[0][pp[0].length - 1] }, { x: 0, y: 10 }, 1e-9);

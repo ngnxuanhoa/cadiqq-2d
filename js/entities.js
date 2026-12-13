@@ -417,6 +417,7 @@
 
   /* ---------- Biến đổi affine (dời, xoay, tỉ lệ, đối xứng) ---------- */
   E.transform = (e, m) => {
+    const D = CAD.curDoc; if (D && D._ixs) D.touch(e); // báo chỉ mục không gian: đối tượng này sắp đổi
     const T = (p) => M.apply(m, p);
     const det = M.det(m); const k = Math.sqrt(Math.abs(det)); const mir = det < 0;
     const angT = (a) => { const v = M.vec(m, { x: Math.cos(a), y: Math.sin(a) }); return Math.atan2(v.y, v.x); };

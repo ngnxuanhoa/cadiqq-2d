@@ -10,6 +10,7 @@
       this.doc = new CAD.Doc(); CAD.curDoc = this.doc;
       this.view = new CAD.View($('#canvas'), this.doc);
       this.selection = this.view.selection;
+      CAD.Spatial.onLate = (ix) => { if (ix.doc === this.doc) this.view.invalidate(); }; // rà soát nền tìm thấy thay đổi chưa được báo: vẽ lại
       this.ui = new CAD.UI(this);
       this.view.onVportView = () => { this.updateTitle(); clearTimeout(this._vpT); this._vpT = setTimeout(() => this.ui.refreshProps(), 120); };
       this.cmd = null; this.req = null; this.lastCmd = null; this.lastPt = null;
@@ -80,7 +81,7 @@
       this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
     }
     commit(label, fn) {
-      this.doc.checkpoint(label); const r = fn();
+      this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); this.doc.touch(this.selection); // đối tượng đang chọn: báo chỉ mục xét lại
       const a = CAD.Hatch.updateAssoc(this.doc); if (a.dropped) this.print(CAD.t(`${a.dropped} mặt cắt đã bỏ liên kết (không dò lại được đường bao).`));
       this.doc.dirty = true; this.doc.emit('change'); return r;
     }
@@ -253,6 +254,7 @@
         const b = this.view.bb(e); if (w.x < b.minx - tol || w.x > b.maxx + tol || w.y < b.miny - tol || w.y > b.maxy + tol) continue;
         const d = E.hitDist(e, w, this.doc) + (e.type === 'hatch' ? tol * 0.6 : 0); if (d <= bd) { bd = d; best = e; }
       }
+      if (best) this.doc.touch(best); // đối tượng vừa chỉ vào thường là đối tượng lệnh sẽ sửa (TRIM, EXTEND, FILLET...)
       return best;
     }
     gripAt(sx, sy) {
