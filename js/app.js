@@ -811,12 +811,16 @@
       if (native && native.autosave) { native.autosave(d.filePath || 'unsaved-' + d.asId, json).catch(() => { /* bỏ qua */ }); return; }
       try { localStorage.setItem('cadiqq.autosave', json); } catch (e) { /* đầy bộ nhớ */ }
     }
-    restoreAutosave() {
+    /** Khôi phục bản tự lưu lúc khởi động. force (lệnh RECOVER): khôi phục cả khi đang có bản vẽ (nếu bản vẽ đó không có thay đổi chưa lưu) */
+    restoreAutosave(force) {
       const ls = () => { try { return localStorage.getItem('cadiqq.autosave'); } catch (e) { return null; } };
+      // Khởi động lại sau khi trang bị dừng đột ngột: không tự khôi phục (có thể chính bản tự lưu làm dừng)
+      if (!force && /[?&]safe=1/.test(location.search)) { this.print('CADIQQ vừa bị dừng đột ngột và đã khởi động lại. Bản tự lưu vẫn được giữ: gõ RECOVER để khôi phục.', 'err'); return; }
       const apply = (raw) => {
         try {
-          if (!raw) return;
-          const d = this.doc; if (d.filePath || this.loading || d.allEntities().length) return; // đã mở file khác (vd. bấm đúp file lúc khởi động)
+          if (!raw) { if (force) this.print('Không có bản tự lưu.', 'err'); return; }
+          const d = this.doc;
+          if (force ? (d.dirty || this.loading) : (d.filePath || this.loading || d.allEntities().length)) { if (force) this.print('Bản vẽ đang có thay đổi chưa lưu: hãy lưu hoặc gõ NEW trước khi RECOVER.', 'err'); return; } // đã mở file khác (vd. bấm đúp file lúc khởi động)
           const a = JSON.parse(raw); const s = JSON.parse(a.s); const n = (s.model || s.entities || []).length + (s.layouts || []).length; if (!n) return;
           d.load(s); d.fileName = a.name; d.filePath = a.path; d.dirty = !!a.dirty;
           d.emit('change'); d.emit('layers');
@@ -824,8 +828,10 @@
           this.print(`Đã khôi phục bản vẽ tự lưu (${(s.model || s.entities || []).length} đối tượng). Gõ NEW để bắt đầu bản vẽ mới.`, 'ok');
         } catch (e) { /* bỏ qua */ }
       };
-      if (native && native.autosaveLatest) { native.autosaveLatest().then((raw) => apply(raw || ls()), () => apply(ls())); return; }
-      apply(ls());
+      // khôi phục sau lần vẽ đầu: cửa sổ hiện ngay, bản tự lưu lớn nạp sau
+      const later = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
+      if (native && native.autosaveLatest) { native.autosaveLatest().then((raw) => later(() => apply(raw || ls())), () => later(() => apply(ls()))); return; }
+      later(() => apply(ls()));
     }
     saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec })); } catch (e) { /* */ } }
     loadSettings() {

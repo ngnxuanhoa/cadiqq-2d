@@ -1906,6 +1906,7 @@
   def('DONATE', ['UNGHO', 'SUPPORT'], 'Ủng hộ tác giả', function* (cad) { cad.ui.donateDialog(); });
   def('FILEASSOC', ['MACDINH', 'DEFAULTAPP'], 'Đặt CADIQQ mở file DXF/DWG khi nhấp đúp', function* (cad) { cad.ui.assocDialog(); });
   def('NEW', ['QNEW'], 'Bản vẽ mới', function* (cad) { yield* cad.fileNew(); });
+  def('RECOVER', ['RECOVERAUTOSAVE'], 'Khôi phục bản tự lưu', function* (cad) { if (cad.restoreAutosave) cad.restoreAutosave(true); });
   def('OPEN', [], 'Mở bản vẽ (DWG/DXF)', function* (cad) { cad.fileOpen(); });
   def('SAVE', ['QSAVE'], 'Lưu DXF', function* (cad) { cad.fileSave(false); });
   def('SAVEAS', [], 'Lưu thành...', function* (cad) { cad.fileSave(true); });

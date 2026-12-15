@@ -26,6 +26,9 @@ function sendOpen(p) {
     .catch((e) => dialog.showErrorBox(L('Lỗi mở file'), String(e.message || e)));
 }
 
+let crashes = 0;
+/** Hiện cửa sổ chính (một lần): gọi từ 'ready-to-show' và các mốc dự phòng */
+function showWin() { if (win && !win.isDestroyed() && !win.isVisible()) { win.maximize(); win.show(); } }
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600,
@@ -35,7 +38,10 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   win.loadFile(path.join(__dirname, '..', 'index.html'));
-  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+  win.once('ready-to-show', showWin);
+  // Dự phòng: 'ready-to-show' có thể không đến (trang bận hoặc dừng trước lần vẽ đầu) → cửa sổ ẩn mãi, mở lại cũng không thấy gì
+  win.webContents.once('did-finish-load', () => setTimeout(showWin, 2000));
+  setTimeout(showWin, 10000);
   win.webContents.on('did-finish-load', () => {
     if (pendingOpen) { const p = pendingOpen; pendingOpen = null; sendOpen(p); }
     if (process.env.CADIQQ_SMOKE) { // kiểm tra tự động: npm run smoke
@@ -54,7 +60,13 @@ function createWindow() {
         .catch((e) => { console.log('SMOKE FAIL ' + e); app.exit(1); });
     }
   });
-  win.webContents.on('render-process-gone', (_e, d) => console.log('renderer gone:', d.reason, d.exitCode));
+  win.webContents.on('render-process-gone', (_e, d) => {
+    console.log('renderer gone:', d.reason, d.exitCode);
+    if (d.reason === 'clean-exit' || !win || win.isDestroyed()) return;
+    showWin();
+    // Nạp lại trang ở chế độ an toàn (không tự khôi phục bản tự lưu — có thể chính nó làm dừng); tối đa 3 lần mỗi phiên
+    if (++crashes <= 3) win.loadFile(path.join(__dirname, '..', 'index.html'), { query: { safe: '1' } });
+  });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('close', (e) => {
     if (!dirty) return;
@@ -335,7 +347,7 @@ ipcMain.handle('print-pdf', async (_e, o) => {
 if (process.env.CADIQQ_SMOKE) app.setPath('userData', path.join(app.getPath('temp'), 'cadiqq-smoke'));
 if (!process.env.CADIQQ_SMOKE && !app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', (_e, argv) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } const f = fileFromArgv(argv); if (f) sendOpen(f); });
+  app.on('second-instance', (_e, argv) => { if (win) { showWin(); if (win.isMinimized()) win.restore(); win.focus(); } const f = fileFromArgv(argv); if (f) sendOpen(f); });
   app.on('open-file', (e, p) => { e.preventDefault(); sendOpen(p); }); // macOS
   app.whenReady().then(() => {
     oda.init(app.getPath('userData')); buildMenu(); createWindow(); initUpdater();
