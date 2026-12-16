@@ -27,6 +27,18 @@ function sendOpen(p) {
 }
 
 let crashes = 0;
+/** Việc trang đang làm (file đang mở, lệnh gần nhất) — ghi kèm khi trang bị dừng để biết nguyên nhân */
+let crumb = '';
+ipcMain.on('crumb', (_e, s) => { crumb = String(s || '').slice(0, 300); });
+/** Ghi lần trang bị dừng vào crash.log (thư mục dữ liệu của ứng dụng; giữ phần cuối, tối đa ~64 KB) */
+function logCrash(d) {
+  try {
+    const f = path.join(app.getPath('userData'), 'crash.log');
+    const line = `${new Date().toISOString()} v${app.getVersion()} reason=${d.reason} exit=${d.exitCode} | ${crumb}\n`;
+    let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch (e) { /* chưa có */ }
+    fs.writeFileSync(f, (old + line).slice(-65536));
+  } catch (e) { /* bỏ qua */ }
+}
 /** Hiện cửa sổ chính (một lần): gọi từ 'ready-to-show' và các mốc dự phòng */
 function showWin() { if (win && !win.isDestroyed() && !win.isVisible()) { win.maximize(); win.show(); } }
 function createWindow() {
@@ -62,11 +74,12 @@ function createWindow() {
     }
   });
   win.webContents.on('render-process-gone', (_e, d) => {
-    console.log('renderer gone:', d.reason, d.exitCode);
+    console.log('renderer gone:', d.reason, d.exitCode); // hết bộ nhớ JS: reason 'crashed', mã -36861 (hoặc 'oom')
     if (d.reason === 'clean-exit' || !win || win.isDestroyed()) return;
+    logCrash(d);
     showWin();
     // Nạp lại trang ở chế độ an toàn (không tự khôi phục bản tự lưu — có thể chính nó làm dừng); tối đa 3 lần mỗi phiên
-    if (++crashes <= 3) win.loadFile(path.join(__dirname, '..', 'index.html'), { query: { safe: '1' } });
+    if (++crashes <= 3) win.loadFile(path.join(__dirname, '..', 'index.html'), { query: { safe: '1', why: d.exitCode === -36861 ? 'oom' : String(d.reason || '') } });
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('close', (e) => {

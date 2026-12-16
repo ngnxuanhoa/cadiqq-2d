@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('cadNative', {
   autosave: (key, json) => ipcRenderer.invoke('autosave-write', key, json),
   autosaveLatest: () => ipcRenderer.invoke('autosave-latest'),
   setDirty: (d) => ipcRenderer.send('set-dirty', d),
+  crumb: (s) => ipcRenderer.send('crumb', s),
   setLang: (l) => ipcRenderer.send('set-lang', l),
   print: (svg, page) => ipcRenderer.send('print-svg', svg, page || null),
   printPdf: (o) => ipcRenderer.invoke('print-pdf', o),

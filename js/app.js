@@ -136,7 +136,7 @@
       if (!real) { this.print(`Lệnh không xác định "${name}". Gõ HELP để xem danh sách.`, 'err'); return; }
       if (this.cmd) this.cancel(true);
       const def = C.COMMANDS[real];
-      this.print(`Lệnh: ${real}`, 'cmd');
+      this.print(`Lệnh: ${real}`, 'cmd'); this.crumb('lệnh ' + real);
       if (!['UNDO', 'REDO', 'HELP', 'ZOOM', 'PAN', 'REGEN'].includes(real)) this.lastCmd = real;
       this.startGen(real, def.fn(this));
     }
@@ -563,8 +563,11 @@
     }
     /** Đọc DXF (hoặc DXF do ODA chuyển từ DWG). File lớn đọc ở luồng nền (Web Worker): giao diện vẫn phản hồi, có tiến độ và nút Huỷ.
      *  opts.worker: true/false ép dùng / không dùng luồng nền. Trả về Promise kết quả đọc (null nếu lỗi / huỷ). */
+    /** Báo tiến trình chính việc đang làm (ghi vào crash.log nếu trang bị dừng) */
+    crumb(s) { if (native && native.crumb) try { native.crumb(`${s} | bản vẽ: ${this.doc.fileName || '(mới)'}, ${this.doc.model.length} đối tượng`); } catch (e) { /* bỏ qua */ } }
     loadDXF(data, name, path, fromDwg, opts = {}) {
       const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
+      this.crumb(`mở ${name} (${(u8.length / 1048576).toFixed(1)} MB)`);
       const own = CAD.DWG && CAD.DWG.isDwg(u8); if (own) fromDwg = true; // DWG: đọc bằng mã riêng
       /** Mã riêng không đọc được DWG (file lỗi/lạ): bản cài đặt chuyển sang ODA File Converter */
       const fail = (msg) => {
@@ -628,6 +631,7 @@
     afterLoad(st, name, path, fromDwg, t0) {
       this.doc.fileName = name; this.doc.filePath = path || null; this.doc.dirty = false;
       this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
+      this.crumb('đã mở ' + name);
       this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
       if (fromDwg) {
         const DV = { AC1012: 'R13', AC1014: 'R14', AC1015: '2000', AC1018: '2004', AC1021: '2007', AC1024: '2010', AC1027: '2013', AC1032: '2018' };
@@ -817,7 +821,13 @@
       // Khởi động lại sau khi trang bị dừng đột ngột: không tự khôi phục (có thể chính bản tự lưu làm dừng)
       // Mở kèm file (nhấp đúp .dwg/.dxf): file sẽ tới sau, không nạp bản tự lưu trước rồi thay ngay (bản tự lưu vẫn giữ, RECOVER để lấy lại)
       if (!force && /[?&]open=1/.test(location.search)) return;
-      if (!force && /[?&]safe=1/.test(location.search)) { this.print('CADIQQ vừa bị dừng đột ngột và đã khởi động lại. Bản tự lưu vẫn được giữ: gõ RECOVER để khôi phục.', 'err'); return; }
+      if (!force && /[?&]safe=1/.test(location.search)) {
+        this.print('CADIQQ vừa bị dừng đột ngột và đã khởi động lại. Bản tự lưu vẫn được giữ: gõ RECOVER để khôi phục.', 'err');
+        const why = (/[?&]why=([^&]*)/.exec(location.search) || [])[1];
+        const W = { oom: 'hết bộ nhớ', crashed: 'lỗi trong trang', 'abnormal-exit': 'thoát bất thường', killed: 'bị hệ thống dừng', 'launch-failed': 'không khởi động được' };
+        if (why) this.print(`Lý do: ${CAD.t(W[why] || decodeURIComponent(why))}. Chi tiết ghi trong crash.log (thư mục dữ liệu CADIQQ).`, 'err');
+        return;
+      }
       const apply = (raw) => {
         try {
           if (!raw) { if (force) this.print('Không có bản tự lưu.', 'err'); return; }
