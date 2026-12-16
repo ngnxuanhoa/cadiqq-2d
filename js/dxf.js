@@ -281,6 +281,7 @@
         let vh = gn(rec, 45, 0), vc = pt(rec, 12);
         const tw = G.normAng(gn(rec, 51, 0) * D2R); // VIEWTWIST: 12/22 là tâm trong DCS → đổi về WCS
         if (Math.abs(tw) > 1e-12 && Math.abs(tw - G.TAU) > 1e-12) { const c0 = Math.cos(tw), s0 = Math.sin(tw); vc = { x: c0 * vc.x + s0 * vc.y, y: -s0 * vc.x + c0 * vc.y }; o.twist = tw; }
+        { const tg = pt(rec, 17); if (tg.x || tg.y) vc = { x: vc.x + tg.x, y: vc.y + tg.y }; } // 12/22 tính từ điểm nhìn (VIEWTARGET 17/27)
         const frzH = [...gAll(rec, 331), ...gAll(rec, 341)].map((x) => String(x).trim().toUpperCase()); if (frzH.length) o._frzH = frzH;
         if ((parseInt(gv(rec, 90, '0'), 10) & 65536) && gv(rec, 340)) o._clipH = String(gv(rec, 340)).trim().toUpperCase();
         if (!(vh > 0)) { // R12: XDATA ACAD MVIEW → 1040: xoắn, chiều cao, tâm X, tâm Y

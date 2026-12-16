@@ -506,7 +506,7 @@
     VIEWPORT: (r, o, v) => {
       o.c = r.bd3(); o.w = r.bd(); o.ht = r.bd();
       if (v < R2000) return;
-      r.bd3(); r.bd3(); o.twist = r.bd(); o.vh = r.bd(); r.bd(); r.bd(); r.bd(); r.bd(); o.vc = r.rd2(); r.rd2(); r.rd2(); r.rd2(); r.bs();
+      o.tgt = r.bd3(); r.bd3(); o.twist = r.bd(); o.vh = r.bd(); r.bd(); r.bd(); r.bd(); r.bd(); o.vc = r.rd2(); r.rd2(); r.rd2(); r.rd2(); r.bs();
       if (v >= R2007) r.bs();
       o.nfrz = r.bl(); o.status = r.bl();
       return { h(H) { o.frz = []; for (let k = 0; k < o.nfrz && k < 1e4; k++) o.frz.push(H()); o.clip = H(); } };
@@ -886,7 +886,7 @@
       }
       case 'VIEWPORT':
         P(10, o.c); g.push([40, o.w], [41, o.ht]);
-        if (o.vc) { P(12, o.vc); g.push([45, o.vh], [51, deg(o.twist || 0)], [90, o.status | 0]); }
+        if (o.vc) { P(12, o.vc); if (o.tgt && (o.tgt.x || o.tgt.y)) P(17, o.tgt); g.push([45, o.vh], [51, deg(o.twist || 0)], [90, o.status | 0]); }
         for (const h of o.frz || []) g.push([331, hex(h)]);
         if (o.clip) g.push([340, hex(o.clip)]);
         break;

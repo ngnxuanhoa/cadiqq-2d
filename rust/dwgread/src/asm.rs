@@ -393,7 +393,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
         "VIEWPORT" => {
             P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::w)))); g.push((41, GV::N(gnum(o, K::ht))));
             if let Some(vc) = gpt(o, K::vc) {
-                P!(12, vc); g.push((45, GV::N(gnum(o, K::vh)))); g.push((51, GV::N(deg(orz(K::twist, 0.0))))); g.push((90, GV::N(i32of(gnum(o, K::status)) as f64)));
+                P!(12, vc); if let Some(t) = gpt(o, K::tgt) { if t.0 != 0.0 || t.1 != 0.0 { P!(17, t); } } g.push((45, GV::N(gnum(o, K::vh)))); g.push((51, GV::N(deg(orz(K::twist, 0.0))))); g.push((90, GV::N(i32of(gnum(o, K::status)) as f64)));
             }
             for v in garr(o, K::frz).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(h) = v { g.push((331, GV::S(hex(*h)))); } }
             if let Some(c) = gn(o, K::clip) { if tn(c) { g.push((340, GV::S(hex(c)))); } }

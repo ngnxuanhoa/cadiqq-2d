@@ -1057,7 +1057,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         "VIEWPORT" => {
             set(o, K::c, p3(r.bd3())); set(o, K::w, n(r.bd())); set(o, K::ht, n(r.bd()));
             if v < R2000 { return Ok(Spec::None); }
-            r.bd3(); r.bd3();
+            set(o, K::tgt, p3(r.bd3())); r.bd3();
             set(o, K::twist, n(r.bd())); set(o, K::vh, n(r.bd()));
             r.bd(); r.bd(); r.bd(); r.bd();
             set(o, K::vc, p2(r.rd2())); r.rd2(); r.rd2(); r.rd2(); r.bs();

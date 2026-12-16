@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -1574,6 +1574,22 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     }
     ok(okA, 'GPU mặt cắt: tam giác phủ đúng diện tích vùng chẵn–lẻ (có lỗ, cung)' + msg);
     ok(okS, 'GPU mặt cắt: đoạn mẫu cắt theo vùng khớp CAD.Hatch.segments (kể cả nét đứt)' + msg);
+    // nhân Rust (rust/glkern) cho kết quả trùng từng bit với bản JS, kể cả khi vượt giới hạn (null)
+    ok(!!GL.GLK.ex, 'GPU mặt cắt: nạp được nhân Rust/WebAssembly (js/glk-wasm.js)');
+    let same = true, nCmp = 0, why = '';
+    const both = (h, pls, ml, lim) => { GL.GLK.use = true; const r = GL.patSegs(h, pls, ml, lim); GL.GLK.use = false; const j = GL.patSegs(h, pls, ml, lim); GL.GLK.use = true; return [r, j]; };
+    const cmp = (lbl, r, j) => {
+      nCmp++;
+      if ((r === null) !== (j === null)) { same = false; why += ` ${lbl}:null`; return; } if (r === null) return;
+      if (r.length !== j.length) { same = false; why += ` ${lbl}:${r.length}≠${j.length}`; return; }
+      for (let i = 0; i < r.length; i++) if (!Object.is(r[i], j[i]) && r[i] !== j[i]) { same = false; why += ` ${lbl}@${i}`; return; }
+    };
+    for (const pat of Object.keys(Hh.PATTERNS).slice(0, 40)) for (const [sc, ang] of [[0.7, 0.3], [2.5, -1.1], [0.05, 0]]) {
+      const h = { type: 'hatch', loops: [outer, hole, tri], pat, scale: sc, ang, org: { x: 1.5, y: -2 } };
+      const pls = Hh.polys(h); const [r, j] = both(h, pls); cmp(pat + '/' + sc, r, j);
+    }
+    { const h = { type: 'hatch', loops: [outer], pat: 'ANSI31', scale: 0.01, ang: 0 }; const pls = Hh.polys(h); const a = both(h, pls, 100); cmp('maxLines', ...a); const b = both(h, pls, 20000, 50); cmp('limit', ...b); ok(a[0] === null && b[0] === null, 'GPU mặt cắt (Rust): quá số đường / số đoạn → null như JS'); }
+    ok(same && nCmp > 30, `GPU mặt cắt: nhân Rust trùng từng bit với JS (${nCmp} trường hợp)` + why);
   }
   const pl = { type: 'pline', closed: false, pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 1 }, { x: 10, y: 10, b: 0 }, { x: 0, y: 10, b: 0 }] };
   const pp = GL.tess(pl, tol);
@@ -1668,8 +1684,43 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   A.sync(d, d.model, 2); ok(A.built !== B0, 'GPU từng phần: mặt cắt mới chen giữa thứ tự vẽ → dựng lại'); check('mặt cắt chen giữa', false);
   // sửa lặp lại cả bản vẽ: đỉnh đã tắt quá nửa → dựng lại (thu hồi bộ nhớ), vẫn đúng
   let rebuilt = false; const B1 = A.built;
-  for (let r = 0; r < 4 && !rebuilt; r++) { step('MOVE', () => { for (const e of L) CAD.E.transform(e, CAD.M.translate(0.5, 0)); }); A.sync(d, d.model, 2); rebuilt = A.built !== B1; }
+  for (let r = 0; r < 6 && !rebuilt; r++) { step('MOVE', () => { for (const e of L) CAD.E.transform(e, CAD.M.translate(0.5, 0)); }); A.sync(d, d.model, 2); rebuilt = A.built !== B1; }
   ok(rebuilt && A.dead === 0, 'GPU từng phần: đỉnh đã tắt quá nửa → dựng lại'); check('sau khi dựng lại', false);
+  { // chèn khối theo bản chia nét chung (CAD.GL.INST) ↔ chia nét từng bản chèn: cùng hình (độ dài nét, số ký tự, diện tích mặt cắt theo lô)
+    const d2 = new CAD.Doc(); CAD.curDoc = d2; d2.addLayer && d2.addLayer('L1'); d2.layers.L1 = d2.layers.L1 || { name: 'L1', color: '#ff0000', lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false };
+    d2.blocks.K = { name: 'K', base: { x: 1, y: 2 }, ents: [
+      { type: 'circle', c: { x: 0, y: 0 }, r: 3, layer: '0', color: 'BYBLOCK', lt: 'BYLAYER', lw: -1 }, { type: 'line', p1: { x: -4, y: 0 }, p2: { x: 4, y: 1 }, layer: 'L1', color: 'BYLAYER', lt: 'DASHED', lw: -1 },
+      { type: 'arc', c: { x: 2, y: 2 }, r: 5, a1: 0.2, a2: 2.5, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 },
+      { type: 'pline', closed: true, pts: [{ x: 0, y: 0, b: 0 }, { x: 6, y: 0, b: 0.4 }, { x: 6, y: 4, b: 0 }], layer: '0', color: 3, lt: 'BYLAYER', lw: -1 },
+      { type: 'ellipse', c: { x: 0, y: -5 }, maj: { x: 3, y: 1 }, ratio: 0.4, t1: 0, t2: 5, layer: '0', color: 'BYBLOCK', lt: 'BYLAYER', lw: -1 }, // (chữ: Node không có atlas)
+      { type: 'hatch', loops: [[{ x: -2, y: -2 }, { x: 2, y: -2 }, { x: 2, y: 2 }, { x: -2, y: 2 }]], pat: 'ANSI31', scale: 0.3, ang: 0, layer: '0', color: 'BYBLOCK', lt: 'BYLAYER', lw: -1 }] };
+    for (const [sx, sy, rot] of [[1, 1, 0], [2.5, 2.5, 0.7], [-1, 1, 0.3], [0.5, -0.5, 2], [3, 3, -1.2]]) for (let i = 0; i < 3; i++)
+      d2.add({ type: 'insert', name: 'K', p: { x: i * 40 + sx * 3, y: rot * 20 }, sx, sy, rot, layer: i ? 'L1' : '0', color: i === 2 ? 5 : 'BYLAYER', lt: 'BYLAYER', lw: -1 });
+    const sumOf = (g) => { const o = {}; for (const b of [...g.batches, ...g.tbatches]) { const k = b.key.split('\x02')[0], st = b.stride || 3; let v = 0;
+      for (const sg of b.segs) { const f = sg.buf.f;
+        if (b.kind === 'f') for (let i = 0; i + 2 < sg.n; i += 3) v += Math.abs((f[(i + 1) * st] - f[i * st]) * (f[(i + 2) * st + 1] - f[i * st + 1]) - (f[(i + 2) * st] - f[i * st]) * (f[(i + 1) * st + 1] - f[i * st + 1])) / 2;
+        else if (b.stride === 4 && !b.kind) v += sg.n; else for (let i = 0; i + 1 < sg.n; i += 2) v += Math.hypot(f[(i + 1) * st] - f[i * st], f[(i + 1) * st + 1] - f[i * st + 1]); }
+      o[k] = (o[k] || 0) + v; } return o; };
+    CAD.GL.INST = true; const GA = new GLL(mockGL()); GA.sync(d2, d2.model, 8); CAD.GL.INST = false; const GB = new GLL(mockGL()); GB.sync(d2, d2.model, 8); CAD.GL.INST = true;
+    const sa = sumOf(GA), sb = sumOf(GB); let okI = Object.keys(sa).sort().join() === Object.keys(sb).sort().join(), why = okI ? '' : ' khoá ' + Object.keys(sa).sort().join() + ' ≠ ' + Object.keys(sb).sort().join();
+    for (const k in sa) if (!(Math.abs(sa[k] - sb[k]) <= 2e-3 * Math.max(1, sb[k]))) { okI = false; why += ` ${k}: ${sa[k]}≠${sb[k]}`; }
+    ok(okI && GA.baked.size === 15 && GB.baked.size === 15, 'GPU chèn khối dùng chung bản chia nét: cùng hình với chia nét từng bản chèn (xoay, lật, co giãn, BYBLOCK, lớp 0)' + why + ` ${GA.baked.size}/${GB.baked.size}`);
+    // thẻ layer: lô của đối tượng gốc / nét con trên layer bị đóng băng trong khung nhìn bị bỏ qua khi vẽ
+    const lys = new Set(GA.batches.map((b) => b.ly && b.ly.join('/'))); ok(lys.has('0/0') && lys.has('L1/L1') && lys.has('0/L1'), 'GPU: lô mang thẻ layer [gốc, nét con] ' + [...lys].join(','));
+    GA.canvas = { width: 0, height: 0 }; let drawn = 0; const gl0 = GA.gl; const cnt0 = () => { drawn = 0; }; GA.gl = new Proxy(gl0, { get: (t, k) => (k === 'drawArrays' || k === 'drawArraysInstancedANGLE' ? () => { drawn++; } : t[k]) });
+    const V0 = { base: { width: 200, height: 100 }, dpr: 1, scale: 8, ox: 0, oy: 0, showLwt: false };
+    cnt0(); GA.draw(V0, d2, { s: 8, ox: 0, oy: 0, ltk: 1, frz: null }); const nAll = drawn; cnt0(); GA.draw(V0, d2, { s: 8, ox: 0, oy: 0, ltk: 1, frz: ['L1'] }); const nFz = drawn;
+    const nL1 = [...GA.batches, ...GA.tbatches].filter((b) => b.ly && (b.ly[0] === 'L1' || b.ly[1] === 'L1')).reduce((q, b) => q + b.segs.length * (b.kind === 'f' ? 2 : 1), 0); // vùng tô vẽ hai lượt (đặc rồi trong suốt)
+    ok(nAll > nFz && nAll - nFz === nL1, `GPU khung nhìn đóng băng layer L1: bỏ đúng ${nL1} lần vẽ (${nAll} → ${nFz})`); GA.gl = gl0;
+    // phóng ngoài mức chi tiết trong khung nhìn (lazy): vẫn dùng bộ đệm cũ, hẹn dựng lại ngầm (không dựng ngay)
+    const T = []; ctx.setTimeout = (f) => { T.push(f); return T.length; }; ctx.clearTimeout = () => {}; let built = 0; GA.onBuilt = () => built++;
+    const Bb = GA.built; GA.sync(d2, d2.model, 8 * 64, true); ok(GA.built === Bb && !!GA._job, 'GPU phóng ngoài mức chi tiết: giữ bộ đệm cũ, hẹn dựng lại ngầm');
+    GA.sync(d2, d2.model, 8 * 60, true); const nT = T.length; // tỉ lệ gần đúng: không hẹn thêm
+    for (let i = 0; i < T.length && i < 1000; i++) T[i]();
+    ok(nT === 1 && built === 1 && GA.built !== Bb && GA.built.scale === 512 && !GA._job && GA.stats.why === 'lod', `GPU dựng lại ngầm theo lát: xong thì thay bộ đệm và vẽ lại (${T.length} lát)`);
+    delete ctx.setTimeout; delete ctx.clearTimeout; GA.onBuilt = null;
+    const B2 = GA.built; GA.sync(d2, d2.model, 8); ok(GA.built !== B2 && GA.built.scale === 8, 'GPU (không lazy): ngoài mức chi tiết → dựng lại ngay');
+  }
   CAD.curDoc = old;
 }
 

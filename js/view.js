@@ -167,7 +167,8 @@
           const sh = Math.max(1.5, 4 / this.scale);
           c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(sh, -sh, L.w, L.h);
           c.fillStyle = '#ffffff'; c.fillRect(0, 0, L.w, L.h);
-          for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v)) this.drawVport(v, vb);
+          const gv = this.paperGL(L, vb); // nội dung khung nhìn bằng GPU (bộ đệm chung với không gian mô hình)
+          for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v)) this.drawVport(v, vb, gv);
         }
         this._glUse = !L && this.useGL(vb) ? CAD.GL.layer() : null; this.glActive = !!this._glUse;
         try { this.drawList(L ? L.ents : d.entities, vb); } finally { this._glUse = null; }
@@ -184,9 +185,30 @@
     useGL(vb) {
       const d = this.doc;
       if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.curLayout() || d.edit || d.entities !== d.model) return false;
-      if (this.glMode !== 'on' && (d.model.length < CAD.GL.MIN || CAD.Spatial.indexOf(d, d.model).count(vb) < CAD.GL.MIN)) return false;
+      // Tự động: bản vẽ lớn thì dùng GPU ở mọi mức thu phóng (trước đây phóng to là rơi về Canvas2D: khung đầu hàng trăm ms → giật);
+      // đã có bộ đệm thì vẫn dùng khi phóng vào vùng ít đối tượng, chưa có thì chỉ dựng khi khung nhìn đủ nhiều đối tượng
+      if (this.glMode !== 'on') {
+        if (d.model.length < CAD.GL.MIN) return false;
+        const g0 = CAD.GL.layer(); const has = g0 && g0.built && g0.built.doc === d && g0.built.list === d.model;
+        if (!has && CAD.Spatial.indexOf(d, d.model).count(vb) < CAD.GL.MIN) return false;
+      }
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return false;
-      try { return g.sync(d, d.model, this.scale); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
+      g.onBuilt = () => { this.rev++; this.redraw(); }; // dựng lại ngầm (đổi mức chi tiết) xong → vẽ lại nền (khoá ảnh nền đổi)
+      try { return g.sync(d, d.model, this.scale, true); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
+    }
+    /** Khung nhìn trên giấy vẽ được bằng GPU: không xoay (bộ đệm GPU là của cả mô hình; layer đóng băng riêng: bỏ qua lô theo thẻ layer) */
+    vportGLok(v) { const M = CAD.Layout.vportMatrix(v); return Math.abs(M[1]) < 1e-12 && Math.abs(M[2]) < 1e-12 && M[0] > 0 && Math.abs(M[3] - M[0]) < 1e-9 * M[0]; }
+    /** GPU cho các khung nhìn của tờ giấy L: dựng một lần ở tỉ lệ lớn nhất trong các khung nhìn đang thấy
+     *  (mức chi tiết dùng được cho tỉ lệ nhỏ hơn tới 16 lần; mỗi khung nhìn tự dựng theo tỉ lệ riêng sẽ dựng lại liên tục) */
+    paperGL(L, vb) {
+      const d = this.doc;
+      if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || (this.glMode !== 'on' && d.model.length < CAD.GL.MIN)) return null;
+      let sm = 0;
+      for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v) && this.vportGLok(v)) { const r = E.bbox(v, d); if (!(r.maxx < vb.minx || r.minx > vb.maxx || r.maxy < vb.miny || r.miny > vb.maxy)) sm = Math.max(sm, this.scale * v.scale); }
+      if (!(sm > 0)) return null;
+      const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return null;
+      g.onBuilt = () => { this.rev++; this.redraw(); };
+      try { return g.sync(d, d.model, sm, true) ? g : null; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
     }
     setGLMode(m) { this.glMode = m; try { localStorage.setItem('cadiqq.webgl', m); } catch (e) { /* bỏ qua */ } this.invalidate(); }
     renderOverlay(L, AV) {
@@ -238,7 +260,7 @@
       this.drawUCS();
     }
     /** Vẽ nội dung mô hình qua khung nhìn v (trên giấy) */
-    drawVport(v, vb) {
+    drawVport(v, vb, gv) {
       const c = this.ctx, d = this.doc; const LY = CAD.Layout;
       const r = E.bbox(v, d); if (r.maxx < vb.minx || r.minx > vb.maxx || r.maxy < vb.miny || r.miny > vb.maxy) return;
       const w0 = LY.vportWindow(v);
@@ -250,7 +272,8 @@
       const M = LY.vportMatrix(v); c.transform(M[0], M[1], M[2], M[3], M[4], M[5]);
       const s0 = this.scale, vb0 = this._vb; this.scale = s0 * v.scale; this._vb = win; this._ltk = 1 / v.scale;
       const fz0 = d._vpFrz; d._vpFrz = v.frz && v.frz.length ? v.frz : null; // layer đóng băng riêng trong khung nhìn này
-      try { this.drawList(d.model, win); } finally { d._vpFrz = fz0; this.scale = s0; this._vb = vb0; this._ltk = 1; c.restore(); }
+      this._glUse = gv && this.vportGLok(v) ? gv : null;
+      try { this.drawList(d.model, win); } finally { d._vpFrz = fz0; this.scale = s0; this._vb = vb0; this._ltk = 1; this._glUse = null; c.restore(); }
     }
     /** Vẽ danh sách đối tượng trong khung vb (ov: ép màu/nét, dùng cho đối tượng đang chọn).
      *  Nét đơn giản (đoạn, tròn, cung, đa tuyến, đường kích thước) cùng kiểu được gộp thành một Path2D
@@ -263,12 +286,13 @@
       const tiny = 0.8 / (k || 1);
       const vis = new Map(); // layer → hiện?
       const LO = d.curLayout();
-      const glL = this._glUse && list === d.model ? this._glUse : null; // nét đơn giản đã nằm trên GPU
+      const glL = this._glUse && list === d.model && (!LO || fast) ? this._glUse : null; // nét đơn giản đã nằm trên GPU
       if (glL) list = glL.others(CAD.Spatial.indexOf(d, d.model)); // GPU đã có các nét đơn giản: Canvas2D chỉ vẽ phần còn lại
       else if (list.length >= CAD.Spatial.MIN && (list === d.model || list === d.entities || (LO && list === LO.ents))) list = CAD.Spatial.query(d, list, vb); // chỉ mục không gian: chỉ đối tượng trong khung nhìn
       for (const pass of [0, 1]) {
         if (pass === 1 && glL) { // GPU vẽ sau mặt cắt, trước chữ/kích thước
-          const t0 = performance.now(); const cv = glL.draw(this, d); glL.stats.draw = performance.now() - t0;
+          const t0 = performance.now(); const dp = this.dpr || 1; // phép chiếu thật của canvas (khung nhìn trên giấy: co giãn + dời)
+          const cv = glL.draw(this, d, LO ? { s: k / dp, ox: tx / dp, oy: ty / dp, ltk: this._ltk || 1, frz: d._vpFrz } : null); glL.stats.draw = performance.now() - t0;
           c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore();
         }
         const strokes = new Map(), fills = new Map(), sty = new Map(); // sty: kiểu riêng của đối tượng → đường vẽ gộp
