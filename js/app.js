@@ -815,6 +815,8 @@
     restoreAutosave(force) {
       const ls = () => { try { return localStorage.getItem('cadiqq.autosave'); } catch (e) { return null; } };
       // Khởi động lại sau khi trang bị dừng đột ngột: không tự khôi phục (có thể chính bản tự lưu làm dừng)
+      // Mở kèm file (nhấp đúp .dwg/.dxf): file sẽ tới sau, không nạp bản tự lưu trước rồi thay ngay (bản tự lưu vẫn giữ, RECOVER để lấy lại)
+      if (!force && /[?&]open=1/.test(location.search)) return;
       if (!force && /[?&]safe=1/.test(location.search)) { this.print('CADIQQ vừa bị dừng đột ngột và đã khởi động lại. Bản tự lưu vẫn được giữ: gõ RECOVER để khôi phục.', 'err'); return; }
       const apply = (raw) => {
         try {

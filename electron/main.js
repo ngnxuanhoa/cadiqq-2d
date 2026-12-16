@@ -37,7 +37,8 @@ function createWindow() {
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
-  win.loadFile(path.join(__dirname, '..', 'index.html'));
+  // mở kèm file (nhấp đúp .dwg/.dxf): báo trang biết để không tự khôi phục bản tự lưu trước khi file tới
+  win.loadFile(path.join(__dirname, '..', 'index.html'), pendingOpen ? { query: { open: '1' } } : undefined);
   win.once('ready-to-show', showWin);
   // Dự phòng: 'ready-to-show' có thể không đến (trang bận hoặc dừng trước lần vẽ đầu) → cửa sổ ẩn mãi, mở lại cũng không thấy gì
   win.webContents.once('did-finish-load', () => setTimeout(showWin, 2000));
@@ -350,8 +351,8 @@ else {
   app.on('second-instance', (_e, argv) => { if (win) { showWin(); if (win.isMinimized()) win.restore(); win.focus(); } const f = fileFromArgv(argv); if (f) sendOpen(f); });
   app.on('open-file', (e, p) => { e.preventDefault(); sendOpen(p); }); // macOS
   app.whenReady().then(() => {
+    const f = fileFromArgv(process.argv); if (f) pendingOpen = f; // trước khi tạo cửa sổ (xem createWindow)
     oda.init(app.getPath('userData')); buildMenu(); createWindow(); initUpdater();
-    const f = fileFromArgv(process.argv); if (f) pendingOpen = f;
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
   app.on('window-all-closed', () => { if (!isMac) app.quit(); });
