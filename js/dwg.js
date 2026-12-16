@@ -132,6 +132,7 @@
       let s = o - off - 1; for (let k = 0; k < cb && o < dlen; k++) dst[o++] = dst[s++];
       for (let k = 0; k < ll && o < dlen; k++) dst[o++] = src[i++];
     }
+    decompress.outLen = o; // số byte thật sự giải ra (để kiểm thử)
     return dst;
   }
 

@@ -349,7 +349,7 @@
       if (lf === 3) hw.h(5, ltypeH.get(lt));
       return { d, hw };
     };
-    const tableStart = (type, r) => { const d = objStart(type, r); d.t(fs_(r, 2)); d.b(1); if (VER < 21) d.bs(0); d.b(0); return d; };
+    const tableStart = (type, r, name) => { const d = objStart(type, r); d.t(name != null ? name : fs_(r, 2)); d.b(1); if (VER < 21) d.bs(0); d.b(0); return d; };
 
     /* --- từng loại đối tượng hình --- */
     const textData = (d, r, att) => {
@@ -553,8 +553,9 @@
       list.forEach((x, k) => writeEnt(x, { mode, owner: br.h, prev: k ? list[k - 1].h : 0, next: k + 1 < list.length ? list[k + 1].h : 0 }));
       // BLOCK_HEADER
       const name = fs_(br, 2); const blk = be.blk; const bfl = blk ? fn(blk, 70) : 0;
-      const d = tableStart(T.BLOCK_HEADER, br);
       const anon = name.startsWith('*') && !/^\*(MODEL|PAPER)_SPACE/i.test(name);
+      // khối ẩn danh: BLOCK_HEADER chỉ lưu tiền tố (*D, *U, *X…), AutoCAD tự đánh số khi mở (lưu cả số → AUDIT báo tên sai)
+      const d = tableStart(T.BLOCK_HEADER, br, anon ? name.replace(/\d+$/, '') : null);
       d.b(anon || (bfl & 1) ? 1 : 0); d.b(bfl & 2 ? 1 : 0); d.b(0); d.b(0); d.b(0);
       if (VER >= 18) d.bl(list.length);
       d.bd3(blk ? fp(blk, 10) : { x: 0, y: 0, z: 0 }); d.t('');
@@ -757,7 +758,8 @@
       for (const [i, c] of CLASSES.entries()) { cw.bs(500 + i); cw.bs(0); cw.t('ObjectDBX Classes'); cw.t(c.cpp); cw.t(c.dxf); cw.b(0); cw.bs(0x1f3); cw.bl(c.n || 0); cw.bl(22); cw.bl(42); cw.bl(0); cw.bl(0); }
       if (VER >= 24) { ssClose(cw); u32(cw.u, 8, cw.pos - 64); }
       const cd = cw.done(); if (VER >= 24) { u32(cd, 0, cd.length - 8); u32(cd, 4, 0); } else u32(cd, 0, cd.length - 4);
-      return file18({ out, header: frame(S_HDR[0], hdr, S_HDR[1]), classes: frame(S_CLS[0], cd, S_CLS[1]), seed, jDay, jMs, measurement: hvN('$MEASUREMENT', 70, 1) });
+      // Classes: thêm 8 byte 0 sau sentinel (như AutoCAD/ODA; thiếu → AutoCAD không mở)
+      return file18({ out, header: frame(S_HDR[0], hdr, S_HDR[1]), classes: (() => { const f = frame(S_CLS[0], cd, S_CLS[1]); const o = new Uint8Array(f.length + 8); o.set(f); return o; })(), seed, jDay, jMs, measurement: hvN('$MEASUREMENT', 70, 1) });
     }
 
     const F = new BW(1 << 16); const at = () => F.pos >> 3;
@@ -896,7 +898,7 @@
       if (V32) { w.rl(2); tu(w, 'AppInfoDataList'); w.rl(3); for (let k = 0; k < 16; k++) w.rc(0); tu(w, 'CADIQQ 2D'); for (let k = 0; k < 16; k++) w.rc(0); tu(w, 'This file was last saved by CADIQQ 2D.'); for (let k = 0; k < 16; k++) w.rc(0); tu(w, xml); }
       else { tu(w, 'AppInfoDataList'); w.rl(2); tu(w, '4001'); tu(w, xml); tu(w, 'CADIQQ 2D'); }
       sec('AcDb:AppInfo', w.done(), 1); }
-    if (V32) { const w = new BW(); w.rl(0); w.rl(0); w.rl(1); w.rl(0); sec('AcDb:RevHistory', w.done(), 2); } else S.push({ name: 'AcDb:RevHistory', data: new Uint8Array(0), comp: 2, max: 0x7400, id: 0, empty: true });
+    if (V32) { const w = new BW(); w.rl(0); w.rl(0); w.rl(1); w.rl(0); sec('AcDb:RevHistory', w.done(), 2); } else S.push({ name: 'AcDb:RevHistory', data: new Uint8Array(12), comp: 2, max: 0x7400, id: 0, empty: true }); // 2004: khai 12 byte, không trang (như ODA; khai 0 → AutoCAD không mở)
     // đối tượng: RL 0x0DCA rồi từng đối tượng; bản đồ handle tính từ đầu phần
     const offs = []; let total = 4; const hs = [...X.out.keys()].sort((a, b) => a - b); for (const h of hs) total += X.out.get(h).length;
     const ob = new Uint8Array(total); u32(ob, 0, 0x0dca); { let p = 4; for (const h of hs) { offs.push([h, p]); ob.set(X.out.get(h), p); p += X.out.get(h).length; } }
@@ -927,7 +929,8 @@
       if (x.comp === 1) x.max = Math.max(0x20, (x.data.length + 0x1f) & ~0x1f);
       for (let off = 0; off < Math.max(1, x.data.length); off += x.max) {
         const part = x.data.subarray(off, Math.min(x.data.length, off + x.max));
-        let body; if (x.comp === 2) body = compress18(part); else { body = new Uint8Array(x.max); body.set(part); }
+        // AutoCAD đòi mỗi trang nén giải ra đủ kích thước trang (0x7400): đệm 0 rồi mới nén (ODA làm vậy; thiếu → AutoCAD không mở)
+        let body; if (x.comp === 2) { const full = new Uint8Array(x.max); full.set(part); body = compress18(full); } else { body = new Uint8Array(x.max); body.set(part); }
         const size = (32 + body.length + 0x1f) & ~0x1f; const pg = new Uint8Array(size); pg.set(body, 32);
         const dck = pageSum(0, body); const H = [0x4163043b, x.id, body.length, size, off, 0, 0, dck];
         const hb = new Uint8Array(32); H.forEach((v, k) => u32(hb, k * 4, v)); const hck = pageSum(dck, hb); u32(hb, 24, hck); u32(hb, 28, dck);

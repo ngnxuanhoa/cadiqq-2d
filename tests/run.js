@@ -1740,6 +1740,28 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
     const t = load(CAD.DWG.write(d1, { version: ver })).d.model[0]; ok(t && t.text === 'Tiếng Việt 日本 ✓' && t.color === '#12ab34', `DWG ${name}: chữ Unicode và màu thật`);
     ok(load(CAD.DWG.write(d0, { version: ver })).d.model.length === 1, `DWG ${name}: bản vẽ trống layout`);
   }
+  // những điều AutoCAD đòi (ODA không đòi) — kiểm bằng AutoCAD 2027 AUDIT: thiếu là AutoCAD không mở được / báo lỗi
+  {
+    const rl = (a, p) => (a[p] | (a[p + 1] << 8) | (a[p + 2] << 16) | (a[p + 3] << 24)) >>> 0;
+    for (const ver of ['AC1018', 'AC1032']) {
+      const u = CAD.DWG.write(src, { version: ver }); const C = CAD.DWG.container18(u);
+      // mỗi trang nén giải ra đủ cỡ trang (đệm 0)
+      const o = C.secs['AcDb:Template']; const pg = o.pages[0];
+      const at = (() => { let a = 0x100; const hd = new Uint8Array(0x6c); let sd = 1; for (let k = 0; k < 0x6c; k++) { sd = (Math.imul(sd, 0x343fd) + 0x269ec3) >>> 0; hd[k] = u[0x80 + k] ^ ((sd >>> 16) & 0xff); }
+        const pmAt = rl(hd, 0x54) + 0x100; const pm = CAD.DWG.decompress(u, pmAt + 20, rl(u, pmAt + 8), rl(u, pmAt + 4));
+        for (let p = 0; p + 8 <= pm.length; p += 8) { if (rl(pm, p) === pg.id) return a; a += rl(pm, p + 4); } return -1; })();
+      const mask = (0x4164536b ^ at) >>> 0; const csize = (rl(u, at + 8) ^ mask) >>> 0;
+      CAD.DWG.decompress(u, at + 32, csize, 0x10000); ok(CAD.DWG.decompress.outLen === 0x7400, `DWG ${ver}: trang nén giải ra đủ 0x7400 byte`);
+      const cl = C.secs['AcDb:Classes'], cls = C.read('AcDb:Classes'); const sz = rl(cls, 16);
+      ok(cls.length - (16 + 4 + sz + 2 + 16) >= 8 && cl.size === cls.length, `DWG ${ver}: phần Classes có 8 byte 0 sau sentinel`);
+      if (ver === 'AC1018') ok(C.secs['AcDb:RevHistory'].size === 12 && !C.secs['AcDb:RevHistory'].pages.length, 'DWG 2004: RevHistory khai 12 byte, không trang');
+    }
+    // khối ẩn danh: BLOCK_HEADER lưu "*D", "*U" (không số); đọc lại vẫn ra tên đủ từ BLOCK
+    const u = CAD.DWG.write(src); const C = CAD.DWG.container15(u); const hm = CAD.DWG.readHandles(C.handles); const names = [];
+    for (const off of hm.values()) { let o = null; try { o = CAD.DWG.readObject({ u: C.objects, ver: CAD.DWG.R2000, cp: 30, classes: new Map() }, off); } catch (e) { o = null; } if (o && o.type === 'BLOCK_HEADER') names.push(o.name); }
+    ok(names.includes('*D') && names.includes('*U') && !names.some((n) => /^\*[A-Z]\d+$/.test(n)), 'DWG: tên khối ẩn danh trong BLOCK_HEADER không kèm số (' + names.join(',') + ')');
+    ok(Object.keys(CAD.DWG.parse(u, null, { engine: 'js' }).blocks).some((n) => /^\*D\d+$/.test(n)) && Object.keys(CAD.DWG.parse(u, null, { engine: 'rs' }).blocks).some((n) => /^\*D\d+$/.test(n)), 'DWG: đọc lại (JS và Rust) vẫn có tên khối ẩn danh đủ số');
+  }
   // nén R2004: giải nén lại đúng dữ liệu (ngẫu nhiên + lặp dài + khoảng cách xa)
   {
     let bad = 0; let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
