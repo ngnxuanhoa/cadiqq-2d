@@ -32,7 +32,9 @@ pub enum K {
     ccw,
     clip,
     closed,
+    cmc,
     color,
+    colorH,
     cols,
     cs,
     ctrl,
@@ -192,4 +194,4 @@ pub enum K {
 }
 
 /// Tên theo đúng thứ tự của K, cách nhau dấu phẩy
-pub const NAMES_JOINED: &str = "_h,a,a1,a2,aflags,alpha,ang,anon,ap,app,assoc,attach,attribs,b,base,blockEnt,blockH,blockRecords,blockReps,blocks,book,br,bulge,bylt,c,ccw,clip,closed,color,cols,cs,ctrl,cw,d,dash,data,dbl,deg,desc,dimstyleH,dt,dwg,e,edges,eed,elev,endblk,ent,entities,err,ex,first,fit,fl,flags,frozen,frz,g,gang,gcols,gname,gone,grad,gshift,gtint,h,ha,handle,hasAtt,header,hs,ht,hv,idx,invis,ip,items,knots,kp,last,layerH,layers,layout,layoutObjs,lines,ll,locked,lt,ltH,ltf,lts,ltypes,lw,m,maj,matf,meas,mode,ms,multi,nIns,nOwned,name,names,nfrz,noXdic,nolinks,nreact,nsrc,o,obl,oflag,on,overlaid,owned,owner,p,p1,p10,p12,p13,p14,p15,p16,p2,pat,paths,per,periodic,ph,plot,prompt,prot,ps,psf,pts,ptype,pw,r,rat,ratio,rational,rgb,rot,rows,rs,s,sc,scale,seeds,seqend,sf,solid,src,status,style,styleH,t,t0,t1,t2,tab,tag,tc,text,tm,trot,twist,type,unsupported,va,vc,version,vertices,vh,visParams,vs,w,wf,width,x,xdir,xref,y,z";
+pub const NAMES_JOINED: &str = "_h,a,a1,a2,aflags,alpha,ang,anon,ap,app,assoc,attach,attribs,b,base,blockEnt,blockH,blockRecords,blockReps,blocks,book,br,bulge,bylt,c,ccw,clip,closed,cmc,color,colorH,cols,cs,ctrl,cw,d,dash,data,dbl,deg,desc,dimstyleH,dt,dwg,e,edges,eed,elev,endblk,ent,entities,err,ex,first,fit,fl,flags,frozen,frz,g,gang,gcols,gname,gone,grad,gshift,gtint,h,ha,handle,hasAtt,header,hs,ht,hv,idx,invis,ip,items,knots,kp,last,layerH,layers,layout,layoutObjs,lines,ll,locked,lt,ltH,ltf,lts,ltypes,lw,m,maj,matf,meas,mode,ms,multi,nIns,nOwned,name,names,nfrz,noXdic,nolinks,nreact,nsrc,o,obl,oflag,on,overlaid,owned,owner,p,p1,p10,p12,p13,p14,p15,p16,p2,pat,paths,per,periodic,ph,plot,prompt,prot,ps,psf,pts,ptype,pw,r,rat,ratio,rational,rgb,rot,rows,rs,s,sc,scale,seeds,seqend,sf,solid,src,status,style,styleH,t,t0,t1,t2,tab,tag,tc,text,tm,trot,twist,type,unsupported,va,vc,version,vertices,vh,visParams,vs,w,wf,width,x,xdir,xref,y,z";

@@ -94,9 +94,19 @@ pub struct Bits<'a> {
     pub pos: i64,
     ver: u32,
     ss: Option<Box<Bits<'a>>>,
+    /// cuối phần dữ liệu của đối tượng (bit), để kiểm tra số lượng
+    pub lim: i64,
 }
 impl<'a> Bits<'a> {
-    pub fn new(u: &'a [u8], byte: i64, ver: u32) -> Self { Bits { u, pos: byte * 8, ver, ss: None } }
+    /// Số lượng phải vừa phần dữ liệu còn lại (mỗi phần tử ít nhất bits bit): đọc lệch → số rác khổng lồ → báo lỗi thay vì ngốn bộ nhớ (như JS Bits.need)
+    pub fn need(&self, n: i64, bits: i64, what: &str) -> Result<i64, String> {
+        if n > 0 && self.lim != i64::MAX && (n as i128) * (bits as i128) > (self.lim - self.pos) as i128 { return Err(format!("{}: số lượng không hợp lệ ({})", what, n)); }
+        Ok(n)
+    }
+    /// Đọc số lượng (BL / BS) rồi kiểm tra như need
+    pub fn need_bl(&mut self, bits: i64, what: &str) -> Result<i64, String> { let n = self.bl() as i64; self.need(n, bits, what) }
+    pub fn need_bs(&mut self, bits: i64, what: &str) -> Result<i64, String> { let n = self.bs() as i64; self.need(n, bits, what) }
+    pub fn new(u: &'a [u8], byte: i64, ver: u32) -> Self { Bits { u, pos: byte * 8, ver, ss: None, lim: i64::MAX } }
     #[inline(always)]
     pub(crate) fn b(&mut self) -> u32 {
         let p = self.pos;
@@ -294,7 +304,8 @@ impl<'a> Bits<'a> {
         let fl = v >> 8;
         set(&mut o, K::idx, n(v & 0x1ff));
         set(&mut o, K::fl, n(fl));
-        if fl & 0x80 != 0 { set(&mut o, K::rgb, n(self.bl() as u32)); }
+        // 0x40: màu sổ màu (DBCOLOR) — giá trị ở đối tượng DBCOLOR (handle ở luồng handle), phần dữ liệu không có RGB
+        if fl & 0xc0 == 0x80 { set(&mut o, K::rgb, n(self.bl() as u32)); }
         if fl & 0x20 != 0 { set(&mut o, K::alpha, n(self.bl() as u32)); }
         (o, fl)
     }
@@ -815,7 +826,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1001,7 +1012,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::deg, n(r.bl()));
             if sc == 2 { // đi qua điểm: JS dựng lại nút/điểm điều khiển (Curves.fitTangents)
                 r.bd(); set(o, K::t0, p3(r.bd3())); set(o, K::t1, p3(r.bd3()));
-                let cnt = r.bl() as i64;
+                let cnt = r.need_bl(6, "SPLINE")?;
                 let mut fit = Vec::new();
                 let mut k = 0;
                 while k < cnt && k < 1_000_000 { fit.push(p3(r.bd3())); k += 1; }
@@ -1011,6 +1022,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
                 r.bd(); r.bd();
                 let nk = r.bl(); let nc = r.bl(); let w = r.b();
                 if nk < 0 || nc < 0 || nk > 1_000_000 || nc > 1_000_000 { return Err("SPLINE: số nút sai".into()); }
+                r.need(nk as i64, 2, "SPLINE")?; r.need(nc as i64, 6, "SPLINE")?;
                 let knots: Vec<Val> = (0..nk).map(|_| n(r.bd())).collect();
                 set(o, K::knots, Val::A(knots));
                 let mut ctrl = Vec::with_capacity(nc as usize);
@@ -1065,6 +1077,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             let nb = if fl & 16 != 0 { r.bl() as i64 } else { 0 };
             let ni = if v >= R2010 && fl & 1024 != 0 { r.bl() as i64 } else { 0 };
             let nw = if fl & 32 != 0 { r.bl() as i64 } else { 0 };
+            r.need(np, 4, "LWPOLYLINE")?; r.need(nb, 2, "LWPOLYLINE")?; r.need(ni, 2, "LWPOLYLINE")?; r.need(nw, 4, "LWPOLYLINE")?;
             let mut pts = Vec::with_capacity(np.clamp(0, 1 << 16) as usize);
             let mut last: Option<[f64; 2]> = None;
             let mut k = 0;
@@ -1103,6 +1116,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::nIns, n(n_ins as f64));
             Spec::BlockHeader { n_owned: no, xref: xref != 0, overlaid: overlaid != 0, n_ins }
         }
+        "DBCOLOR" => { let c = r.cmc(); set(o, K::cmc, Val::O(c)); Spec::None }
         "LAYER" => {
             table_common(r, o);
             if v <= R14 {
@@ -1195,7 +1209,7 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
     let t = r.t(); set(o, K::pat, Val::S(t));
     let solid = r.b();
     set(o, K::solid, n(solid)); set(o, K::assoc, n(r.b()));
-    let np = r.bl() as i64;
+    let np = r.need_bl(4, "HATCH")?;
     let mut derived = false;
     let mut pi = 0;
     while pi < np && pi < 100_000 {
@@ -1203,7 +1217,7 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
         let mut pp: Obj = vec![(K::fl, n(fl))];
         if fl & 4 != 0 { derived = true; }
         if fl & 2 == 0 {
-            let ne = r.bl() as i64;
+            let ne = r.need_bl(8, "HATCH")?;
             let mut edges = Vec::new();
             let mut e = 0;
             while e < ne && e < 1_000_000 {
@@ -1219,7 +1233,7 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
                     4 => {
                         set(&mut eo, K::deg, n(r.bl()));
                         let rat = r.b(); set(&mut eo, K::rat, n(rat)); set(&mut eo, K::per, n(r.b()));
-                        let nk = r.bl() as i64; let nc = r.bl() as i64;
+                        let nk = r.need_bl(2, "HATCH")?; let nc = r.need_bl(128, "HATCH")?;
                         let mut kn = Vec::new();
                         let mut q = 0;
                         while q < nk && q < 10_000_000 { kn.push(n(r.bd())); q += 1; }
@@ -1233,7 +1247,7 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
                         }
                         set(&mut eo, K::ctrl, Val::A(ct));
                         if v >= R2010 {
-                            let nf = r.bl() as i64;
+                            let nf = r.need_bl(128, "HATCH")?;
                             let mut fit = Vec::new();
                             if nf > 0 {
                                 let mut q = 0;
@@ -1255,7 +1269,7 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
         } else {
             let hb = r.b();
             set(&mut pp, K::closed, n(r.b()));
-            let nv = r.bl() as i64;
+            let nv = r.need_bl(128, "HATCH")?;
             let mut pts = Vec::new();
             let mut q = 0;
             while q < nv && q < 10_000_000 {
@@ -1274,12 +1288,12 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
     set(o, K::style, n(r.bs())); set(o, K::ptype, n(r.bs()));
     if solid == 0 {
         set(o, K::ang, n(r.bd())); set(o, K::scale, n(r.bd())); set(o, K::dbl, n(r.b()));
-        let nl = r.bs();
+        let nl = r.need_bs(10, "HATCH")? as i32;
         let mut lines = Vec::new();
         let mut k = 0;
         while k < nl && k < 10_000 {
             let a = r.bd(); let oo = r.bd2(); let d = r.bd2();
-            let nd = r.bs();
+            let nd = r.need_bs(2, "HATCH")?;
             let dash: Vec<Val> = (0..nd.max(0)).map(|_| n(r.bd())).collect();
             lines.push(Val::O(vec![(K::a, n(a)), (K::o, p2(oo)), (K::d, p2(d)), (K::dash, Val::A(dash))]));
             k += 1;
@@ -1287,7 +1301,7 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
         set(o, K::lines, Val::A(lines));
     }
     if derived { r.bd(); }
-    let ns = r.bl() as i64;
+    let ns = r.need_bl(128, "HATCH")?;
     let mut seeds = Vec::new();
     let mut k = 0;
     while k < ns && k < 100_000 { seeds.push(p2(r.rd2())); k += 1; }
@@ -1363,7 +1377,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
         if ver >= R2004 { no_xdic = r.b(); set(&mut o, K::noXdic, n(no_xdic)); }
         if ver >= R2013 { r.b(); }
     }
-    let hpos = addr + bitsize;
+    let hpos = addr + bitsize; r.lim = hpos;
     if ver >= R2007 { r.ss = string_stream(u, hpos, ver); }
     let mut hr = HR { r: Bits::new(u, 0, ver), handle };
     hr.r.pos = hpos;
@@ -1379,7 +1393,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
         if no_xdic == 0 { hr.h(); }
         if ver <= R14 { set(&mut o, K::layerH, n(hr.h())); if bylt == 0 { set(&mut o, K::ltH, n(hr.h())); } }
         if ver <= R2000 && nolinks == 0 { hr.h(); hr.h(); }
-        if ver >= R2004 && color_fl & 0x40 != 0 { hr.h(); }
+        if ver >= R2004 && color_fl & 0x40 != 0 { set(&mut o, K::colorH, n(hr.h())); }
         if ver >= R2000 { set(&mut o, K::layerH, n(hr.h())); if ltf == 3 { set(&mut o, K::ltH, n(hr.h())); } }
         if ver >= R2007 && matf == 3 { hr.h(); }
         if ver >= R2000 && psf == 3 { hr.h(); }

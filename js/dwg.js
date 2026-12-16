@@ -16,6 +16,8 @@
   class Bits {
     constructor(u8, bytePos = 0) { this.u = u8; this.pos = bytePos * 8; this.ver = 0; this.cp = null; this.ss = null; }
     get byte() { return this.pos >> 3; }
+    /** Số lượng đọc được phải vừa phần dữ liệu còn lại (mỗi phần tử ít nhất bits bit): đọc lệch → số rác khổng lồ → báo lỗi thay vì ngốn bộ nhớ */
+    need(n, bits, what) { if (n > 0 && this.lim != null && n * bits > this.lim - this.pos) throw new Error(what + ': số lượng không hợp lệ (' + n + ')'); return n; }
     seekBit(p) { this.pos = p; return this; }
     b() { const p = this.pos++; return (this.u[p >> 3] >> (7 - (p & 7))) & 1; }
     bb() { return (this.b() << 1) | this.b(); }
@@ -83,7 +85,8 @@
     enc() {
       if (this.ver < R2004) return { idx: this.bs() };
       const v = this.bs() & 0xffff; const o = { idx: v & 0x1ff, fl: v >> 8 };
-      if (o.fl & 0x80) o.rgb = this.bl() >>> 0;
+      // 0x40: màu sổ màu (DBCOLOR) — giá trị nằm ở đối tượng DBCOLOR (handle ở luồng handle), phần dữ liệu không có RGB
+      if ((o.fl & 0xc0) === 0x80) o.rgb = this.bl() >>> 0;
       if (o.fl & 0x20) o.alpha = this.bl() >>> 0;
       return o;
     }
@@ -391,7 +394,7 @@
       if (ver >= R2004) o.noXdic = r.b();
       if (ver >= R2013) r.b();
     }
-    const hpos = addr + bitsize;
+    const hpos = addr + bitsize; r.lim = hpos;
     if (ver >= R2007) { r.ss = stringStream(u, hpos, r); if (r.ss) r.ss.cp = cp; }
     const hr = new Bits(u); hr.ver = ver; hr.seekBit(hpos);
     const H = () => absH(hr.h(), handle);
@@ -406,7 +409,7 @@
         if (!o.noXdic) H();
         if (ver <= R14) { o.layerH = H(); if (!o.bylt) o.ltH = H(); }
         if (ver <= R2000 && !o.nolinks) { H(); H(); }
-        if (ver >= R2004 && (o.color.fl & 0x40)) H();
+        if (ver >= R2004 && (o.color.fl & 0x40)) o.colorH = H();
         if (ver >= R2000) { o.layerH = H(); if (o.ltf === 3) o.ltH = H(); }
         if (ver >= R2007 && o.matf === 3) H();
         if (ver >= R2000 && o.psf === 3) H();
@@ -481,11 +484,12 @@
       const ctrlBlock = () => {
         o.rational = r.b(); o.closed = r.b(); o.periodic = r.b(); r.bd(); r.bd(); const nk = r.bl(), nc = r.bl(); const w = r.b();
         if (nk < 0 || nc < 0 || nk > 1e6 || nc > 1e6) throw new Error('SPLINE: số nút sai');
+        r.need(nk, 2, 'SPLINE'); r.need(nc, 6, 'SPLINE');
         o.knots = []; for (let k = 0; k < nk; k++) o.knots.push(r.bd());
         o.ctrl = []; o.w = []; for (let k = 0; k < nc; k++) { o.ctrl.push(r.bd3()); o.w.push(w ? r.bd() : 1); }
       };
       if (sc === 2) { // spline đi qua điểm: chỉ lưu điểm + tiếp tuyến biên → dựng lại như AutoCAD
-        r.bd(); o.t0 = r.bd3(); o.t1 = r.bd3(); const n = r.bl(); o.fit = []; for (let k = 0; k < n && k < 1e6; k++) o.fit.push(r.bd3());
+        r.bd(); o.t0 = r.bd3(); o.t1 = r.bd3(); const n = r.need(r.bl(), 6, 'SPLINE'); o.fit = []; for (let k = 0; k < n && k < 1e6; k++) o.fit.push(r.bd3());
         const CV = CAD.Curves; const s2 = CV && o.deg === 3 ? CV.fitTangents(o.fit, o.t0, o.t1, o.kp | 0) : null;
         if (s2) { o.knots = s2.knots; o.ctrl = s2.ctrl; o.w = s2.ctrl.map(() => 1); }
       } else {
@@ -509,6 +513,7 @@
     LWPOLYLINE: (r, o, v) => {
       const fl = r.bs(); o.closed = !!(fl & 512); if (fl & 4) o.cw = r.bd(); if (fl & 8) o.elev = r.bd(); if (fl & 2) r.bd(); o.ex = (fl & 1) ? r.bd3() : { x: 0, y: 0, z: 1 };
       const np = r.bl(); const nb = (fl & 16) ? r.bl() : 0; const ni = (v >= R2010 && (fl & 1024)) ? r.bl() : 0; const nw = (fl & 32) ? r.bl() : 0;
+      r.need(np, 4, 'LWPOLYLINE'); r.need(nb, 2, 'LWPOLYLINE'); r.need(ni, 2, 'LWPOLYLINE'); r.need(nw, 4, 'LWPOLYLINE');
       o.pts = []; let last = null;
       for (let k = 0; k < np && k < 1e7; k++) { const p = v <= R14 || !last ? r.rd2() : { x: r.dd(last.x), y: r.dd(last.y) }; o.pts.push(p); last = p; }
       o.bulge = []; for (let k = 0; k < nb; k++) o.bulge.push(r.bd());
@@ -530,6 +535,7 @@
         if (v >= R2000) { for (let k = 0; k < o.nIns; k++) H(); o.layout = H(); }
       } };
     },
+    DBCOLOR: (r, o) => { o.cmc = r.cmc(); },
     LAYER: (r, o, v) => {
       tableCommon(r, o);
       if (v <= R14) { o.frozen = !!r.b(); o.on = !r.b(); r.b(); o.locked = !!r.b(); o.lw = -3; o.plot = true; }
@@ -597,36 +603,36 @@
       o.gname = r.t();
     }
     r.bd(); o.ex = r.bd3(); o.pat = r.t(); o.solid = r.b(); o.assoc = r.b();
-    const np = r.bl(); o.paths = []; let derived = false;
+    const np = r.need(r.bl(), 4, 'HATCH'); o.paths = []; let derived = false;
     for (let p = 0; p < np && p < 1e5; p++) {
       const fl = r.bl(); const P = { fl }; if (fl & 4) derived = true;
       if (!(fl & 2)) {
-        const ne = r.bl(); P.edges = [];
+        const ne = r.need(r.bl(), 8, 'HATCH'); P.edges = [];
         for (let e = 0; e < ne && e < 1e6; e++) {
           const t = r.rc(); const E = { t };
           if (t === 1) { E.a = r.rd2(); E.b = r.rd2(); }
           else if (t === 2) { E.c = r.rd2(); E.r = r.bd(); E.s = r.bd(); E.e = r.bd(); E.ccw = r.b(); }
           else if (t === 3) { E.c = r.rd2(); E.m = r.rd2(); E.ratio = r.bd(); E.s = r.bd(); E.e = r.bd(); E.ccw = r.b(); }
           else if (t === 4) {
-            E.deg = r.bl(); E.rat = r.b(); E.per = r.b(); const nk = r.bl(), nc = r.bl(); E.knots = []; for (let q = 0; q < nk; q++) E.knots.push(r.bd());
+            E.deg = r.bl(); E.rat = r.b(); E.per = r.b(); const nk = r.need(r.bl(), 2, 'HATCH'), nc = r.need(r.bl(), 128, 'HATCH'); E.knots = []; for (let q = 0; q < nk; q++) E.knots.push(r.bd());
             E.ctrl = []; for (let q = 0; q < nc; q++) { const p2 = r.rd2(); if (E.rat) p2.w = r.bd(); E.ctrl.push(p2); }
-            if (v >= R2010) { const nf = r.bl(); E.fit = []; if (nf > 0) { for (let q = 0; q < nf; q++) E.fit.push(r.rd2()); r.rd2(); r.rd2(); } }
+            if (v >= R2010) { const nf = r.need(r.bl(), 128, 'HATCH'); E.fit = []; if (nf > 0) { for (let q = 0; q < nf; q++) E.fit.push(r.rd2()); r.rd2(); r.rd2(); } }
           } else throw new Error('HATCH: cạnh lạ ' + t);
           P.edges.push(E);
         }
       } else {
-        const hb = r.b(); P.closed = r.b(); const nv = r.bl(); P.pts = [];
+        const hb = r.b(); P.closed = r.b(); const nv = r.need(r.bl(), 128, 'HATCH'); P.pts = [];
         for (let q = 0; q < nv && q < 1e7; q++) { const p2 = r.rd2(); p2.b = hb ? r.bd() : 0; P.pts.push(p2); }
       }
       P.nsrc = r.bl(); o.paths.push(P);
     }
     o.style = r.bs(); o.ptype = r.bs();
     if (!o.solid) {
-      o.ang = r.bd(); o.scale = r.bd(); o.dbl = r.b(); const nl = r.bs(); o.lines = [];
-      for (let k = 0; k < nl && k < 1e4; k++) { const L = { a: r.bd(), o: r.bd2(), d: r.bd2(), dash: [] }; const nd = r.bs(); for (let q = 0; q < nd; q++) L.dash.push(r.bd()); o.lines.push(L); }
+      o.ang = r.bd(); o.scale = r.bd(); o.dbl = r.b(); const nl = r.need(r.bs(), 10, 'HATCH'); o.lines = [];
+      for (let k = 0; k < nl && k < 1e4; k++) { const L = { a: r.bd(), o: r.bd2(), d: r.bd2(), dash: [] }; const nd = r.need(r.bs(), 2, 'HATCH'); for (let q = 0; q < nd; q++) L.dash.push(r.bd()); o.lines.push(L); }
     }
     if (derived) r.bd();
-    const ns = r.bl(); o.seeds = []; for (let k = 0; k < ns && k < 1e5; k++) o.seeds.push(r.rd2());
+    const ns = r.need(r.bl(), 128, 'HATCH'); o.seeds = []; for (let k = 0; k < ns && k < 1e5; k++) o.seeds.push(r.rd2());
     return { h(H) { for (const P of o.paths) { P.src = []; for (let k = 0; k < P.nsrc && k < 1e6; k++) P.src.push(H()); } } };
   }
 
@@ -778,7 +784,8 @@
       if (bh && bh.owned && bh.owned.length) { const set = new Set(list); const o2 = bh.owned.map((h) => objs.get(h)).filter((x) => x && set.has(x)); if (o2.length === list.length) return o2; }
       return list;
     };
-    const cvt = (o, paper) => toRec(o, { objs, kids, layerName, ltName, blkName, appName, ver, cp, res, paper });
+    const dbc = new Map(); for (const o of objs.values()) if (o.type === 'DBCOLOR' && o.cmc && o.cmc.rgb != null) dbc.set(o.handle, o.cmc.rgb);
+    const cvt = (o, paper) => toRec(o, { objs, kids, layerName, ltName, blkName, appName, ver, cp, res, paper, dbc });
     const msB = objs.get(msH), psB = objs.get(psH);
     const msL = ordered(msB, kids.get(msH) || []); let k = 0; const all = msL.length;
     for (const o of msL) { if (prog && (++k & 0x3fff) === 0) prog(0.3 + 0.05 * k / all, 'read'); const r = cvt(o, false); if (r) res.entities.push(r); }
@@ -825,7 +832,8 @@
     let type = o.type;
     g.push([5, hex(o.handle)], [8, X.layerName.get(o.layerH) || '0']);
     const c = o.color || { idx: 256 }; let ci = c.idx; let tc = null;
-    if (c.rgb != null) { const hi = c.rgb >>> 24; if (hi === 0xc2) tc = c.rgb & 0xffffff; else if (hi === 0xc3) ci = c.rgb & 0xff; else if (hi === 0xc1) ci = 256; else if (hi === 0xc0) ci = 0; }
+    const rgb = c.rgb != null ? c.rgb : o.colorH != null && X.dbc ? X.dbc.get(o.colorH) : undefined; // màu sổ màu: lấy RGB từ DBCOLOR
+    if (rgb != null) { const hi = rgb >>> 24; if (hi === 0xc2) tc = rgb & 0xffffff; else if (hi === 0xc3) ci = rgb & 0xff; else if (hi === 0xc1) ci = 256; else if (hi === 0xc0) ci = 0; }
     if (ci !== 256) g.push([62, ci]); if (tc != null) g.push([420, tc]);
     if (X.ver <= R14) { if (!o.bylt && o.ltH != null) g.push([6, X.ltName.get(o.ltH) || 'BYLAYER']); }
     else if (o.ltf === 1) g.push([6, 'BYBLOCK']); else if (o.ltf === 2) g.push([6, 'CONTINUOUS']); else if (o.ltf === 3) g.push([6, X.ltName.get(o.ltH) || 'BYLAYER']);

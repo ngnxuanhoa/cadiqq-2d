@@ -1777,6 +1777,20 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
   ok(e1 && e1 === e2, 'DWG hỏng: báo lỗi giống bộ đọc JS (' + e2 + ')');
 }
 
+console.log('— DWG: màu sổ màu (DBCOLOR) và số lượng rác do đọc lệch');
+{
+  const rd = (w, ver) => { const r = new CAD.DWG.Bits(w.u, 0); r.ver = ver; return r; };
+  // ENC 2004+: cờ 0xC0 (sổ màu) — RGB nằm ở đối tượng DBCOLOR, phần dữ liệu không có; ngay sau là bề rộng nét (BD)
+  let w = new CAD.DWG.BW(); w.bs(0xc0fe); w.bd(2.5); let r = rd(w, CAD.DWG.R2018); let c = r.enc();
+  ok(c.idx === 0xfe && c.rgb == null && r.bd() === 2.5, 'ENC cờ 0x40: không đọc RGB trong dữ liệu (không lệch các trường sau)');
+  w = new CAD.DWG.BW(); w.bs(0x80fe); w.bl(0xc2123456 | 0); w.bd(2.5); r = rd(w, CAD.DWG.R2018); c = r.enc();
+  ok(c.rgb === 0xc2123456 && r.bd() === 2.5, 'ENC cờ 0x80: màu thật RGB đọc trong dữ liệu');
+  // số lượng vượt phần dữ liệu còn lại → báo lỗi (không cấp phát hàng triệu phần tử)
+  r = rd(new CAD.DWG.BW(), CAD.DWG.R2018); r.lim = 1000; let err = '';
+  try { r.need(10000000, 128, 'HATCH'); } catch (e) { err = e.message; }
+  ok(/HATCH: số lượng không hợp lệ/.test(err) && r.need(5, 128, 'HATCH') === 5 && r.need(-1, 128, 'HATCH') === -1, 'số lượng rác (đọc lệch) bị chặn, số hợp lệ vẫn qua');
+}
+
 console.log('— GIẢI NÉN DWG 2004+: tham chiếu xa (mã 0x18–0x1F) và byte đệm cuối trang');
 {
   const N = 0x9000; const lits = new Uint8Array(N); { let x = 12345; for (let k = 0; k < N; k++) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; lits[k] = x >>> 24; } } // không lặp chu kỳ: phân biệt được khoảng cách sai

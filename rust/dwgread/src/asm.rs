@@ -250,6 +250,7 @@ struct X<'a> {
     objs: &'a [(f64, Obj)],
     kids: &'a HashMap<Option<u64>, Vec<usize>>,
     layer_name: &'a HashMap<u64, U16>,
+    dbc: &'a HashMap<u64, f64>,
     lt_name: &'a HashMap<u64, U16>,
     blk_name: &'a HashMap<u64, U16>,
     app_name: &'a HashMap<u64, U16>,
@@ -276,7 +277,9 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
     let (mut ci, mut tc) = (256.0f64, None::<f64>);
     if let Some(c) = gobj(o, K::color) {
         ci = gnum(c, K::idx);
-        if let Some(rgb) = gn(c, K::rgb) {
+        // màu sổ màu: RGB lấy từ đối tượng DBCOLOR
+        let rgb = gn(c, K::rgb).or_else(|| gn(o, K::colorH).and_then(|h| x.dbc.get(&hk(h)).cloned()));
+        if let Some(rgb) = rgb {
             let rgb = rgb as u32; let hi = rgb >> 24;
             if hi == 0xc2 { tc = Some((rgb & 0xffffff) as f64); } else if hi == 0xc3 { ci = (rgb & 0xff) as f64; } else if hi == 0xc1 { ci = 256.0; } else if hi == 0xc0 { ci = 0.0; }
         }
@@ -672,7 +675,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let psb = get(ps_h);
     let mut uns = Unsup { list: Vec::new() };
     let mut sfs: Vec<usize> = Vec::new();
-    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, lt_name: &lt_name, blk_name: &blk_name, app_name: &app_name, ver, cp, paper: false };
+    let mut dbc: HashMap<u64, f64> = HashMap::new();
+    for (h, o) in objs.iter() { if gtype(o) == "DBCOLOR" { if let Some(rgb) = gobj(o, K::cmc).and_then(|c| gn(c, K::rgb)) { dbc.insert(hk(*h), rgb); } } }
+    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, blk_name: &blk_name, app_name: &app_name, ver, cp, paper: false };
     let ms_l = ordered(msb, kids.get(&ms_h.map(hk)).unwrap_or(&empty));
     let mut ents: Vec<Rec> = Vec::new();
     for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns, &mut sfs) { ents.push(r); } }
