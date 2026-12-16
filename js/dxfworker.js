@@ -5,7 +5,7 @@
 /* global importScripts, OffscreenCanvas */
 'use strict';
 self.CAD = self.CAD || {};
-importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'symbols.js', 'tolerance.js', 'layout.js', 'doc.js', 'dxf.js', 'dwg.js');
+importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'symbols.js', 'tolerance.js', 'layout.js', 'doc.js', 'dxf.js', 'dwg.js', 'dwgrs-wasm.js', 'dwgrs.js');
 (function () {
   // Đo chữ giống luồng chính (view.js) để hình bao chữ khi đọc file khớp nhau
   try {

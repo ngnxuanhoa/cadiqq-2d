@@ -1,0 +1,1590 @@
+//! CADIQQ 2D - bộ đọc DWG viết bằng Rust, dịch ra WebAssembly.
+//!
+//! Làm đúng như `js/dwg.js` ở các bước nặng:
+//! - vỏ file R13–R2000, R2004+ và R2007;
+//! - giải nén;
+//! - bản đồ handle;
+//! - đọc từng đối tượng.
+//!
+//! Kết quả là một "băng" nhị phân gọn (xem `Out`) mà `js/dwgrs.js` dựng lại thành đúng các đối tượng JS
+//! mà `readObject` của bộ đọc JS tạo ra. Phần ghép thành bản ghi DXF vẫn dùng chung mã JS.
+//! Không dùng thư viện ngoài. Mọi lần đọc ngoài vùng dữ liệu trả 0, như JS.
+
+use std::collections::HashMap;
+
+#[cfg(target_arch = "wasm32")]
+mod alloc;
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static ALLOC: alloc::Alloc = alloc::Alloc;
+mod asm;
+mod keys;
+use keys::K;
+
+pub const R13: u32 = 13;
+pub const R14: u32 = 14;
+pub const R2000: u32 = 15;
+pub const R2004: u32 = 18;
+pub const R2007: u32 = 21;
+pub const R2010: u32 = 24;
+pub const R2013: u32 = 27;
+pub const R2018: u32 = 32;
+
+/* ================== Đọc byte an toàn ================== */
+#[inline(always)]
+fn g(u: &[u8], i: i64) -> u32 {
+    if i >= 0 && (i as u64) < u.len() as u64 { u[i as usize] as u32 } else { 0 }
+}
+#[inline(always)]
+pub(crate) fn rl(u: &[u8], p: i64) -> u32 {
+    g(u, p) | (g(u, p + 1) << 8) | (g(u, p + 2) << 16) | (g(u, p + 3) << 24)
+}
+#[inline(always)]
+fn r64(u: &[u8], p: i64) -> f64 {
+    rl(u, p) as f64 + rl(u, p + 4) as f64 * 4294967296.0
+}
+fn sub(u: &[u8], a: i64, b: i64) -> &[u8] {
+    let n = u.len() as i64;
+    let a = a.clamp(0, n) as usize;
+    let b = b.clamp(0, n) as usize;
+    if b <= a { &u[0..0] } else { &u[a..b] }
+}
+
+/* ================== Chuỗi ================== */
+#[derive(Clone)]
+pub enum Str {
+    /// byte theo bảng mã của file (JS giải mã bằng decodeAnsi)
+    A(Vec<u8>),
+    /// UTF-16 (R2007+), đã bỏ ký tự 0
+    U(Vec<u16>),
+}
+impl Str {
+    fn to_string(&self) -> String {
+        match self {
+            Str::A(b) => b.iter().map(|&c| c as char).collect(),
+            Str::U(w) => String::from_utf16_lossy(w),
+        }
+    }
+}
+
+/* ================== Giá trị kết quả ================== */
+pub enum Val {
+    N(f64),
+    B(bool),
+    Null,
+    S(Str),
+    /// chữ Latin-1 (tên kiểu)
+    L(String),
+    Bytes(Vec<u8>),
+    P2(f64, f64),
+    P3(f64, f64, f64),
+    A(Vec<Val>),
+    O(Obj),
+}
+pub type Obj = Vec<(K, Val)>;
+#[inline]
+fn n<T: Into<f64>>(x: T) -> Val { Val::N(x.into()) }
+fn p3(p: [f64; 3]) -> Val { Val::P3(p[0], p[1], p[2]) }
+fn p2(p: [f64; 2]) -> Val { Val::P2(p[0], p[1]) }
+fn set(o: &mut Obj, k: K, v: Val) { o.push((k, v)); }
+
+/* ================== Đọc theo bit ================== */
+pub struct Bits<'a> {
+    u: &'a [u8],
+    pub pos: i64,
+    ver: u32,
+    ss: Option<Box<Bits<'a>>>,
+}
+impl<'a> Bits<'a> {
+    pub fn new(u: &'a [u8], byte: i64, ver: u32) -> Self { Bits { u, pos: byte * 8, ver, ss: None } }
+    #[inline(always)]
+    pub(crate) fn b(&mut self) -> u32 {
+        let p = self.pos;
+        self.pos += 1;
+        (g(self.u, p >> 3) >> (7 - (p & 7))) & 1
+    }
+    #[inline(always)]
+    pub(crate) fn bb(&mut self) -> u32 { let a = self.b(); (a << 1) | self.b() }
+    #[inline(always)]
+    pub(crate) fn rc(&mut self) -> u32 {
+        let p = self.pos;
+        let i = p >> 3;
+        let s = (p & 7) as u32;
+        self.pos += 8;
+        if s != 0 { ((g(self.u, i) << s) | (g(self.u, i + 1) >> (8 - s))) & 0xff } else { g(self.u, i) }
+    }
+    #[inline(always)]
+    pub(crate) fn rs(&mut self) -> u32 { let a = self.rc(); a | (self.rc() << 8) }
+    #[inline(always)]
+    pub(crate) fn rs_s(&mut self) -> i32 { self.rs() as u16 as i16 as i32 }
+    #[inline(always)]
+    pub(crate) fn rl(&mut self) -> u32 { let a = self.rs(); a.wrapping_add(self.rs().wrapping_mul(65536)) }
+    #[inline(always)]
+    pub(crate) fn rl_s(&mut self) -> i32 { self.rl() as i32 }
+    #[inline(always)]
+    pub(crate) fn rd(&mut self) -> f64 {
+        let mut b = [0u8; 8];
+        if self.pos & 7 == 0 && self.pos >= 0 && ((self.pos >> 3) + 8) as u64 <= self.u.len() as u64 {
+            let i = (self.pos >> 3) as usize;
+            b.copy_from_slice(&self.u[i..i + 8]);
+            self.pos += 64;
+        } else {
+            for x in b.iter_mut() { *x = self.rc() as u8; }
+        }
+        f64::from_le_bytes(b)
+    }
+    pub(crate) fn bytes(&mut self, n: usize) -> Vec<u8> {
+        if self.pos & 7 == 0 {
+            let i = self.pos >> 3;
+            let s = sub(self.u, i, i + n as i64);
+            let mut o = vec![0u8; n];
+            o[..s.len()].copy_from_slice(s);
+            self.pos += n as i64 * 8;
+            o
+        } else {
+            (0..n).map(|_| self.rc() as u8).collect()
+        }
+    }
+    #[inline]
+    pub(crate) fn bs(&mut self) -> i32 { match self.bb() { 0 => self.rs_s(), 1 => self.rc() as i32, 2 => 0, _ => 256 } }
+    #[inline]
+    pub(crate) fn bl(&mut self) -> i32 { match self.bb() { 0 => self.rl_s(), 1 => self.rc() as i32, _ => 0 } }
+    pub(crate) fn bll(&mut self) -> f64 {
+        let a = self.b();
+        let b = self.b();
+        let c = self.b();
+        let n = (a << 2) | (b << 1) | c;
+        let mut v = 0.0;
+        for k in 0..n { v += self.rc() as f64 * 2f64.powi(8 * k as i32); }
+        v
+    }
+    #[inline]
+    pub(crate) fn bd(&mut self) -> f64 { match self.bb() { 0 => self.rd(), 1 => 1.0, _ => 0.0 } }
+    fn dd(&mut self, def: f64) -> f64 {
+        let c = self.bb();
+        if c == 0 { return def; }
+        if c == 3 { return self.rd(); }
+        let mut b = def.to_le_bytes();
+        if c == 1 {
+            for k in 0..4 { b[k] = self.rc() as u8; }
+        } else {
+            b[4] = self.rc() as u8;
+            b[5] = self.rc() as u8;
+            for k in 0..4 { b[k] = self.rc() as u8; }
+        }
+        f64::from_le_bytes(b)
+    }
+    pub(crate) fn rd2(&mut self) -> [f64; 2] { let x = self.rd(); [x, self.rd()] }
+    pub(crate) fn bd2(&mut self) -> [f64; 2] { let x = self.bd(); [x, self.bd()] }
+    pub(crate) fn bd3(&mut self) -> [f64; 3] { let x = self.bd(); let y = self.bd(); [x, y, self.bd()] }
+    /// Độ dày: R2000+ một bit báo 0
+    fn bt(&mut self) -> f64 { if self.ver >= R2000 && self.b() != 0 { return 0.0; } self.bd() }
+    /// Pháp tuyến: R2000+ một bit báo (0,0,1)
+    fn be(&mut self) -> [f64; 3] {
+        if self.ver >= R2000 && self.b() != 0 { return [0.0, 0.0, 1.0]; }
+        self.bd3()
+    }
+    fn mc(&mut self) -> f64 {
+        let mut v = 0.0;
+        let mut sh = 0;
+        for _ in 0..8 {
+            let c = self.rc();
+            if c & 0x80 != 0 {
+                v += (c & 0x7f) as f64 * 2f64.powi(sh);
+                sh += 7;
+            } else {
+                v += (c & 0x3f) as f64 * 2f64.powi(sh);
+                return if c & 0x40 != 0 { -v } else { v };
+            }
+        }
+        v
+    }
+    fn umc(&mut self) -> f64 {
+        let mut v = 0.0;
+        let mut sh = 0;
+        for _ in 0..8 {
+            let c = self.rc();
+            v += (c & 0x7f) as f64 * 2f64.powi(sh);
+            sh += 7;
+            if c & 0x80 == 0 { return v; }
+        }
+        v
+    }
+    fn ms(&mut self) -> f64 {
+        let mut v = 0.0;
+        let mut sh = 0;
+        for _ in 0..4 {
+            let w = self.rs();
+            if w & 0x8000 != 0 {
+                v += (w & 0x7fff) as f64 * 2f64.powi(sh);
+                sh += 15;
+            } else {
+                v += w as f64 * 2f64.powi(sh);
+                return v;
+            }
+        }
+        v
+    }
+    /// Tham chiếu handle: (mã, giá trị)
+    pub(crate) fn h(&mut self) -> (u32, f64) {
+        let c = self.rc();
+        let n = c & 15;
+        let mut v = 0.0;
+        for _ in 0..n { v = v * 256.0 + self.rc() as f64; }
+        (c >> 4, v)
+    }
+    /// Chữ: R2007+ đọc từ luồng chữ riêng (UTF-16)
+    pub(crate) fn t(&mut self) -> Str {
+        if let Some(ss) = self.ss.as_mut() { return ss.tu(); }
+        let n = self.bs();
+        if n <= 0 { return Str::A(Vec::new()); }
+        let mut raw = self.bytes(n as usize);
+        while raw.last() == Some(&0) { raw.pop(); }
+        Str::A(raw)
+    }
+    fn tu(&mut self) -> Str {
+        let n = self.bs();
+        if n <= 0 { return Str::U(Vec::new()); }
+        let n = n as usize;
+        let p = self.pos;
+        let mut w = Vec::with_capacity(n);
+        let i0 = p >> 3;
+        if p >= 0 && i0 as usize + 2 * n < self.u.len() {
+            let u = &self.u[i0 as usize..i0 as usize + 2 * n + 1];
+            let s = (p & 7) as u32;
+            if s == 0 {
+                for k in 0..n { let c = u[2 * k] as u16 | (u[2 * k + 1] as u16) << 8; if c != 0 { w.push(c); } }
+            } else {
+                let r = 8 - s;
+                let by = |j: usize| (((u[j] as u32) << s | (u[j + 1] as u32) >> r) & 0xff) as u16;
+                for k in 0..n { let c = by(2 * k) | by(2 * k + 1) << 8; if c != 0 { w.push(c); } }
+            }
+            self.pos += n as i64 * 16;
+        } else {
+            for _ in 0..n { let c = self.rs(); if c != 0 { w.push(c as u16); } }
+        }
+        Str::U(w)
+    }
+    /// Đặt luồng chữ R2007+ (dùng cho phần Header)
+    pub(crate) fn set_ss(&mut self, u: &'a [u8], end_bit: i64) { self.ss = string_stream(u, end_bit, self.ver); }
+    /// Màu (CMC) của bảng
+    pub(crate) fn cmc(&mut self) -> Obj {
+        let idx = self.bs();
+        let mut o: Obj = Vec::with_capacity(4);
+        if self.ver < R2004 { set(&mut o, K::idx, n(idx)); return o; }
+        let rgb = self.bl() as u32;
+        let fl = self.rc();
+        let hi = rgb >> 24;
+        let mut idx = idx;
+        if hi == 0xc3 { idx = (rgb & 0xff) as i32; }
+        else if hi == 0xc2 { set(&mut o, K::tc, n(rgb & 0xffffff)); }
+        else if hi == 0xc0 { idx = 256; }
+        else if hi == 0xc1 { idx = 0; }
+        set(&mut o, K::idx, n(idx));
+        set(&mut o, K::rgb, n(rgb));
+        if fl & 1 != 0 { let s = self.t(); set(&mut o, K::name, Val::S(s)); }
+        if fl & 2 != 0 { let s = self.t(); set(&mut o, K::book, Val::S(s)); }
+        o
+    }
+    /// Màu (ENC) của đối tượng hình; trả (đối tượng, cờ)
+    fn enc(&mut self) -> (Obj, u32) {
+        let mut o: Obj = Vec::with_capacity(4);
+        if self.ver < R2004 { set(&mut o, K::idx, n(self.bs())); return (o, 0); }
+        let v = (self.bs() as u32) & 0xffff;
+        let fl = v >> 8;
+        set(&mut o, K::idx, n(v & 0x1ff));
+        set(&mut o, K::fl, n(fl));
+        if fl & 0x80 != 0 { set(&mut o, K::rgb, n(self.bl() as u32)); }
+        if fl & 0x20 != 0 { set(&mut o, K::alpha, n(self.bl() as u32)); }
+        (o, fl)
+    }
+    /// Kiểu đối tượng: R2010+ mã 2 bit
+    fn ot(&mut self) -> i32 {
+        if self.ver < R2010 { return self.bs(); }
+        match self.bb() { 0 => self.rc() as i32, 1 => self.rc() as i32 + 0x1f0, _ => self.rs() as i32 }
+    }
+}
+
+/// Luồng chữ R2007+: cờ ở bit cuối, độ dài (RS, có thể 2 từ) phía trước, dữ liệu trước nữa
+fn string_stream<'a>(u: &'a [u8], end_bit: i64, ver: u32) -> Option<Box<Bits<'a>>> {
+    let mut r = Bits::new(u, 0, ver);
+    let mut p = end_bit - 1;
+    r.pos = p;
+    if r.b() == 0 { return None; }
+    p -= 16;
+    r.pos = p;
+    let mut nn = r.rs() as i32;
+    if nn & 0x8000 != 0 {
+        p -= 16;
+        r.pos = p;
+        nn = (nn & 0x7fff) | ((r.rs() as i32) << 15);
+    }
+    p -= nn as i64;
+    let mut s = Bits::new(u, 0, ver);
+    s.pos = p;
+    Some(Box::new(s))
+}
+
+/* ================== Giải nén R2004+ (biến thể LZ77) ================== */
+pub fn decompress(src: &[u8], s0: i64, clen: i64, dlen: usize) -> Result<Vec<u8>, String> {
+    let mut dst = vec![0u8; dlen];
+    let mut i = s0;
+    let mut o: usize = 0;
+    let end = s0 + clen;
+    let sl = src.len() as i64;
+    let bad = || "DWG: dữ liệu nén hỏng".to_string();
+    macro_rules! nx { () => {{ let c = g(src, i); i += 1; c }}; }
+    // chuỗi chữ: trả (độ dài, mã lệnh)
+    macro_rules! lit {
+        () => {{
+            let c = nx!();
+            if (1..=0x0f).contains(&c) { (c as usize + 3, 0u32) }
+            else if c == 0 {
+                let mut t: usize = 0x0f;
+                loop {
+                    if i >= sl { return Err(bad()); }
+                    let b = nx!();
+                    if b != 0 { break (t + b as usize + 3, 0u32); }
+                    t += 0xff;
+                }
+            } else { (0usize, c) }
+        }};
+    }
+    macro_rules! long_off {
+        () => {{
+            let mut b = nx!();
+            let mut t: usize = 0;
+            if b == 0 {
+                t = 0xff;
+                loop {
+                    if i >= sl { return Err(bad()); }
+                    b = nx!();
+                    if b != 0 { break; }
+                    t += 0xff;
+                }
+            }
+            t + b as usize
+        }};
+    }
+    macro_rules! two_off { () => {{ let a = nx!(); let b = nx!(); (((a >> 2) | (b << 6)) as usize, (a & 3) as usize) }}; }
+    let (n0, _) = lit!();
+    for _ in 0..n0.min(dlen) { dst[o] = g(src, i) as u8; o += 1; i += 1; }
+    let mut op: u32 = 0;
+    while i < end && o < dlen {
+        if op == 0 { op = nx!(); }
+        let cb: usize;
+        let off: usize;
+        let ll: usize;
+        if op >= 0x40 {
+            cb = (((op & 0xf0) >> 4) - 1) as usize;
+            let op2 = nx!();
+            off = ((op2 << 2) | ((op & 0x0c) >> 2)) as usize;
+            if op & 3 != 0 { ll = (op & 3) as usize; op = 0; } else { let (a, b) = lit!(); ll = a; op = b; }
+        } else if op >= 0x21 {
+            cb = (op - 0x1e) as usize;
+            let (a, b) = two_off!();
+            off = a;
+            if b != 0 { ll = b; op = 0; } else { let (x, y) = lit!(); ll = x; op = y; }
+        } else if op == 0x20 {
+            cb = long_off!() + 0x21;
+            let (a, b) = two_off!();
+            off = a;
+            if b != 0 { ll = b; op = 0; } else { let (x, y) = lit!(); ll = x; op = y; }
+        } else if op == 0x11 {
+            break;
+        } else if op >= 0x10 {
+            // 0x10–0x1F: bit 3 thêm 0x4000 vào khoảng cách; 3 bit thấp = độ dài, 0 → độ dài dài
+            cb = if op & 7 != 0 { (op & 7) as usize + 2 } else { long_off!() + 9 };
+            let hi = ((op & 8) << 11) as usize;
+            let (a, b) = two_off!();
+            off = a + 0x3fff + hi;
+            if b != 0 { ll = b; op = 0; } else { let (x, y) = lit!(); ll = x; op = y; }
+        } else {
+            return Err(bad());
+        }
+        let s = o as i64 - off as i64 - 1;
+        let m = cb.min(dlen - o);
+        if s >= 0 && off + 1 >= m {
+            // không chồng lấn: chép cả khối
+            let s = s as usize;
+            dst.copy_within(s..s + m, o);
+            o += m;
+        } else {
+            let mut s = s;
+            for _ in 0..m { dst[o] = if s >= 0 { dst[s as usize] } else { 0 }; o += 1; s += 1; }
+        }
+        let m = ll.min(dlen - o);
+        if i >= 0 && i as usize + m <= src.len() {
+            dst[o..o + m].copy_from_slice(&src[i as usize..i as usize + m]);
+            o += m; i += m as i64;
+        } else {
+            for _ in 0..m { dst[o] = g(src, i) as u8; o += 1; i += 1; }
+        }
+    }
+    Ok(dst)
+}
+
+/* ================== Vỏ file ================== */
+pub struct Container {
+    pub header: Option<Vec<u8>>,
+    pub classes: Option<Vec<u8>>,
+    pub handles: Option<Vec<u8>>,
+    /// None = dùng cả file (R13–R2000)
+    pub objects: Option<Vec<u8>>,
+}
+
+/// R13–R2000: bảng định vị phần ở đầu file
+fn container15(u: &[u8]) -> Container {
+    let cnt = rl(u, 0x15) as i64;
+    let mut loc: HashMap<u32, (i64, i64)> = HashMap::new();
+    let mut k = 0;
+    while k < cnt {
+        let p = 0x19 + k * 9;
+        if p >= u.len() as i64 { break; }
+        loc.insert(g(u, p), (rl(u, p + 1) as i64, rl(u, p + 5) as i64));
+        k += 1;
+    }
+    let sec = |k: u32| loc.get(&k).map(|&(at, size)| sub(u, at, at + size).to_vec());
+    Container { header: sec(0), classes: sec(1), handles: sec(2), objects: None }
+}
+
+/// R2004+: đầu file mã hoá → bản đồ trang → bản đồ phần → ghép và giải nén từng phần theo tên
+fn container18(u: &[u8]) -> Result<Container, String> {
+    let mut hd = [0u8; 0x6c];
+    let mut seed: u32 = 1;
+    for k in 0..0x6c {
+        seed = seed.wrapping_mul(0x343fd).wrapping_add(0x269ec3);
+        hd[k] = (g(u, 0x80 + k as i64) ^ ((seed >> 16) & 0xff)) as u8;
+    }
+    if &hd[0..11] != b"AcFssFcAJMB" { return Err("DWG: đầu file 2004+ không hợp lệ".into()); }
+    let page_map_addr = rl(&hd, 0x54) as i64 + rl(&hd, 0x58) as i64 * 4294967296 + 0x100;
+    let sec_map_id = rl(&hd, 0x5c) as i32;
+    let sys_page = |at: i64| -> Result<Vec<u8>, String> {
+        let dl = rl(u, at + 4) as usize;
+        let cl = rl(u, at + 8) as i64;
+        let ct = rl(u, at + 12);
+        if ct == 2 { decompress(u, at + 20, cl, dl) } else { Ok(sub(u, at + 20, at + 20 + dl as i64).to_vec()) }
+    };
+    // bản đồ trang: (số trang, kích thước) liên tiếp từ 0x100; số âm = khoảng trống
+    let pm = sys_page(page_map_addr)?;
+    let mut pages: HashMap<i32, i64> = HashMap::new();
+    let mut addr: i64 = 0x100;
+    let mut p = 0usize;
+    while p + 8 <= pm.len() {
+        let id = rl(&pm, p as i64) as i32;
+        let sz = rl(&pm, p as i64 + 4) as i64;
+        p += 8;
+        if id < 0 { p += 16; } else { pages.insert(id, addr); }
+        addr += sz;
+    }
+    let sm_at = *pages.get(&sec_map_id).ok_or("DWG: thiếu bản đồ phần")?;
+    let sm = sys_page(sm_at)?;
+    struct Sec { size: f64, max: usize, comp: u32, pages: Vec<(i32, i64)> }
+    let mut secs: HashMap<String, Sec> = HashMap::new();
+    let n_desc = rl(&sm, 0) as i64;
+    let mut p: i64 = 20;
+    let mut d = 0;
+    while d < n_desc && p < sm.len() as i64 {
+        let size = rl(&sm, p) as f64 + rl(&sm, p + 4) as f64 * 4294967296.0;
+        let np = rl(&sm, p + 8) as i64;
+        let max = rl(&sm, p + 12) as usize;
+        let comp = rl(&sm, p + 20);
+        let mut name = String::new();
+        for k in 0..64 {
+            let c = g(&sm, p + 32 + k);
+            if c == 0 { break; }
+            name.push(c as u8 as char);
+        }
+        p += 96;
+        let mut list = Vec::new();
+        let mut k = 0;
+        while k < np && p < sm.len() as i64 {
+            list.push((rl(&sm, p) as i32, rl(&sm, p + 8) as i64 + rl(&sm, p + 12) as i64 * 4294967296));
+            p += 16;
+            k += 1;
+        }
+        if k < np { p += (np - k) * 16; }
+        secs.insert(name, Sec { size, max, comp, pages: list });
+        d += 1;
+    }
+    let read = |name: &str| -> Result<Option<Vec<u8>>, String> {
+        let s = match secs.get(name) { Some(s) if !s.pages.is_empty() => s, _ => return Ok(None) };
+        let mut total = s.size;
+        for pg in &s.pages { total = total.max(pg.1 as f64 + s.max as f64); }
+        if !(total <= 2.0e9) { return Err("DWG: kích thước phần vô lý".into()); }
+        let mut out = vec![0u8; total as usize];
+        for pg in &s.pages {
+            let at = match pages.get(&pg.0) { Some(&a) => a, None => continue };
+            let mask = 0x4164536bu32 ^ (at as u32);
+            let csize = (rl(u, at + 8) ^ mask) as i64;
+            let off = (rl(u, at + 16) ^ mask) as usize;
+            let data: Vec<u8>;
+            let ds: &[u8] = if s.comp == 2 {
+                data = decompress(u, at + 32, csize, s.max)?;
+                &data
+            } else {
+                sub(u, at + 32, at + 32 + csize)
+            };
+            if off > out.len() { return Err("DWG: trang nằm ngoài phần".into()); }
+            let m = ds.len().min(out.len() - off);
+            out[off..off + m].copy_from_slice(&ds[..m]);
+        }
+        let sz = (s.size as usize).min(out.len());
+        out.truncate(sz);
+        Ok(Some(out))
+    };
+    Ok(Container { header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
+}
+
+/* ================== Vỏ file R2007 (AC1021) ================== */
+fn de_rs(src: &[u8], s0: i64, n: usize, k: usize) -> Vec<u8> {
+    let mut out = vec![0u8; n * k];
+    for i in 0..n {
+        for j in 0..k { out[i * k + j] = g(src, s0 + i as i64 + (j * n) as i64) as u8; }
+    }
+    out
+}
+/// bảng sao chữ (literal) theo nhóm: (đích, nguồn, số byte, đảo)
+fn lit_table() -> Vec<Vec<(usize, usize, usize, bool)>> {
+    type G = Vec<(usize, usize, usize, bool)>;
+    let c1 = |d, s| -> G { vec![(d, s, 1, false)] };
+    let c2 = |d, s| -> G { vec![(d, s, 2, true)] };
+    let c3 = |d, s| -> G { vec![(d, s, 3, true)] };
+    let c4 = |d, s| -> G { vec![(d, s, 4, false)] };
+    let c8 = |d, s| -> G { vec![(d, s, 8, false)] };
+    let c16 = |d, s: usize| -> G { vec![(d, s + 8, 8, false), (d + 8, s, 8, false)] };
+    let j = |v: Vec<G>| -> G { v.into_iter().flatten().collect() };
+    let mut t: Vec<G> = vec![Vec::new(); 33];
+    t[1] = c1(0, 0); t[2] = c2(0, 0); t[3] = c3(0, 0); t[4] = c4(0, 0);
+    t[5] = j(vec![c1(0, 4), c4(1, 0)]); t[6] = j(vec![c1(0, 5), c4(1, 1), c1(5, 0)]); t[7] = j(vec![c2(0, 5), c4(2, 1), c1(6, 0)]);
+    t[8] = c8(0, 0); t[9] = j(vec![c1(0, 8), c8(1, 0)]); t[10] = j(vec![c1(0, 9), c8(1, 1), c1(9, 0)]); t[11] = j(vec![c2(0, 9), c8(2, 1), c1(10, 0)]);
+    t[12] = j(vec![c4(0, 8), c8(4, 0)]); t[13] = j(vec![c1(0, 12), c4(1, 8), c8(5, 0)]); t[14] = j(vec![c1(0, 13), c4(1, 9), c8(5, 1), c1(13, 0)]);
+    t[15] = j(vec![c2(0, 13), c4(2, 9), c8(6, 1), c1(14, 0)]); t[16] = c16(0, 0); t[17] = j(vec![c8(0, 9), c1(8, 8), c8(9, 0)]);
+    t[18] = j(vec![c1(0, 17), c16(1, 1), c1(17, 0)]); t[19] = j(vec![c3(0, 16), c16(3, 0)]); t[20] = j(vec![c4(0, 16), c8(4, 8), c8(12, 0)]);
+    t[21] = j(vec![c1(0, 20), c4(1, 16), c8(5, 8), c8(13, 0)]); t[22] = j(vec![c2(0, 20), c4(2, 16), c8(6, 8), c8(14, 0)]);
+    t[23] = j(vec![c3(0, 20), c4(3, 16), c8(7, 8), c8(15, 0)]); t[24] = j(vec![c8(0, 16), c16(8, 0)]); t[25] = j(vec![c8(0, 17), c1(8, 16), c16(9, 0)]);
+    t[26] = j(vec![c1(0, 25), c8(1, 17), c1(9, 16), c16(10, 0)]); t[27] = j(vec![c2(0, 25), c8(2, 17), c1(10, 16), c16(11, 0)]);
+    t[28] = j(vec![c4(0, 24), c8(4, 16), c8(12, 8), c8(20, 0)]); t[29] = j(vec![c1(0, 28), c4(1, 24), c8(5, 16), c8(13, 8), c8(21, 0)]);
+    t[30] = j(vec![c2(0, 28), c4(2, 24), c8(6, 16), c8(14, 8), c8(22, 0)]); t[31] = j(vec![c1(0, 30), c4(1, 26), c8(5, 18), c8(13, 10), c8(21, 2), c2(29, 0)]);
+    t[32] = j(vec![c16(0, 16), c16(16, 0)]);
+    t
+}
+fn lit21(tab: &[Vec<(usize, usize, usize, bool)>], dst: &mut [u8], mut o: i64, src: &[u8], mut i: i64, mut nn: i64) {
+    while nn > 0 {
+        let m = nn.min(32);
+        for &(d, s, k, rev) in &tab[m as usize] {
+            for q in 0..k {
+                let at = o + (d + q) as i64;
+                if at >= 0 && (at as usize) < dst.len() {
+                    dst[at as usize] = g(src, i + (s + if rev { k - 1 - q } else { q }) as i64) as u8;
+                }
+            }
+        }
+        o += m; i += m; nn -= m;
+    }
+}
+#[allow(unused_assignments)]
+pub fn decompress21(tab: &[Vec<(usize, usize, usize, bool)>], src: &[u8], s0: i64, slen: i64, dlen: usize) -> Vec<u8> {
+    let mut dst = vec![0u8; dlen];
+    let mut i = s0;
+    let mut o: i64 = 0;
+    let end = s0 + slen;
+    macro_rules! nx { () => {{ let c = g(src, i) as i64; i += 1; c }}; }
+    let mut op = nx!();
+    let mut len: i64 = 0;
+    let mut off: i64 = 0;
+    if (op & 0xf0) == 0x20 { i += 2; len = nx!() & 7; }
+    macro_rules! lit_len {
+        ($op:expr) => {{
+            let mut n = $op + 8;
+            if n == 0x17 {
+                let mut b = nx!();
+                n += b;
+                if b == 0xff {
+                    loop { let lo = nx!(); b = lo | (nx!() << 8); n += b; if b != 0xffff { break; } }
+                }
+            }
+            n
+        }};
+    }
+    macro_rules! instr {
+        () => {{
+            match op >> 4 {
+                0 => { len = (op & 0xf) + 0x13; off = nx!(); op = nx!(); len += (op >> 3) & 0x10; off += ((op & 0x78) << 5) + 1; }
+                1 => { len = (op & 0xf) + 3; off = nx!(); op = nx!(); off += ((op & 0xf8) << 5) + 1; }
+                2 => {
+                    off = nx!(); off |= (nx!() << 8) & 0xff00; len = op & 7;
+                    if op & 8 == 0 { op = nx!(); len += op & 0xf8; }
+                    else { off += 1; len += nx!() << 3; op = nx!(); len += ((op & 0xf8) << 8) + 0x100; }
+                }
+                _ => { len = op >> 4; off = op & 15; op = nx!(); off += ((op & 0xf8) << 1) + 1; }
+            }
+        }};
+    }
+    let dl = dlen as i64;
+    while i < end {
+        if len == 0 { len = lit_len!(op); }
+        lit21(tab, &mut dst, o, src, i, len);
+        o += len; i += len; len = 0;
+        if i >= end { break; }
+        op = nx!();
+        instr!();
+        loop {
+            let mut s = o - off;
+            for _ in 0..len.max(0) {
+                if o >= 0 && o < dl { dst[o as usize] = if s >= 0 && s < dl { dst[s as usize] } else { 0 }; }
+                o += 1; s += 1;
+            }
+            len = op & 7;
+            if len != 0 || i >= end { break; }
+            op = nx!();
+            if op >> 4 == 0 { break; }
+            if op >> 4 == 15 { op &= 15; }
+            instr!();
+        }
+    }
+    dst
+}
+fn container21(u: &[u8]) -> Result<Container, String> {
+    let tab = lit_table();
+    let hd = de_rs(u, 0x80, 3, 239);
+    let cl = rl(&hd, 24) as i32;
+    let fh = if cl > 0 { decompress21(&tab, &hd, 32, cl as i64, 0x110) } else { sub(&hd, 32, 32 + 0x110).to_vec() };
+    let f = |k: i64| r64(&fh, k * 8);
+    // thứ tự trường như F21 của dwg.js
+    let (pm_corr, pm_off, pm_size_comp, pm_size_uncomp) = (f(3), f(7), f(10), f(11));
+    let (sm_id, sm_size_comp, sm_size_uncomp, sm_corr) = (f(24), f(22), f(25), f(27));
+    let sys_page = |at: i64, comp: f64, uncomp: f64, rep: f64| -> Vec<u8> {
+        let comp_i = comp as i64;
+        let pes = (((comp_i + 7) as i32 & !7) as i64) * rep as i64;
+        let nb = ((pes + 238) as f64 / 239.0).floor().max(0.0) as usize;
+        let rs = de_rs(u, at, nb, 239);
+        if comp < uncomp { decompress21(&tab, &rs, 0, pes.min(comp_i), uncomp as usize) } else { sub(&rs, 0, uncomp as i64).to_vec() }
+    };
+    if !(pm_size_uncomp < 1e9 && sm_size_uncomp < 1e9) { return Err("DWG: đầu file 2007 hỏng".into()); }
+    let pm = sys_page(0x480 + pm_off as i64, pm_size_comp, pm_size_uncomp, pm_corr);
+    let mut pages: HashMap<i64, (i64, f64)> = HashMap::new();
+    let mut addr: i64 = 0x480;
+    let mut p = 0usize;
+    while p + 16 <= pm.len() {
+        let sz = r64(&pm, p as i64);
+        let id = rl(&pm, p as i64 + 8) as i32;
+        pages.insert((id as i64).abs(), (addr, sz));
+        addr += sz as i64;
+        p += 16;
+    }
+    let smp = *pages.get(&(sm_id as i64)).ok_or("DWG: thiếu bản đồ phần")?;
+    let sm = sys_page(smp.0, sm_size_comp, sm_size_uncomp, sm_corr);
+    struct Pg { off: f64, id: f64, usize_: f64, csize: f64 }
+    struct S { size: f64, pages: Vec<Pg> }
+    let mut secs: HashMap<String, S> = HashMap::new();
+    let mut p: i64 = 0;
+    let sl = sm.len() as i64;
+    while p + 64 <= sl {
+        let size = r64(&sm, p);
+        let nl = r64(&sm, p + 32) as i64;
+        let np = r64(&sm, p + 56) as i64;
+        p += 64;
+        let mut w: Vec<u16> = Vec::new();
+        let mut k = 0;
+        while k + 1 < nl && p + k < sl {
+            let c = g(&sm, p + k) | (g(&sm, p + k + 1) << 8);
+            if c != 0 { w.push(c as u16); }
+            k += 2;
+        }
+        p += nl;
+        let mut pgs = Vec::new();
+        let mut k = 0;
+        while k < np && p < sl {
+            pgs.push(Pg { off: r64(&sm, p), id: r64(&sm, p + 16), usize_: r64(&sm, p + 24), csize: r64(&sm, p + 32) });
+            p += 56;
+            k += 1;
+        }
+        if k < np { p += (np - k) * 56; }
+        secs.insert(String::from_utf16_lossy(&w), S { size, pages: pgs });
+    }
+    let read = |name: &str| -> Result<Option<Vec<u8>>, String> {
+        let s = match secs.get(name) { Some(s) if !s.pages.is_empty() => s, _ => return Ok(None) };
+        let mut total = s.size;
+        for g2 in &s.pages { total = total.max(g2.off + g2.usize_); }
+        if !(total <= 2.0e9) { return Err("DWG: kích thước phần vô lý".into()); }
+        let mut out = vec![0u8; total as usize];
+        for g2 in &s.pages {
+            let pg = *pages.get(&(g2.id as i64)).ok_or("DWG: thiếu trang")?;
+            let pes = ((g2.csize as i64 + 7) as i32 & !7) as i64;
+            let nb = ((pes + 250) as f64 / 251.0).floor().max(0.0) as usize;
+            let rs = de_rs(u, pg.0, nb, 251);
+            let data = if g2.csize < g2.usize_ { decompress21(&tab, &rs, 0, g2.csize as i64, g2.usize_ as usize) } else { sub(&rs, 0, g2.usize_ as i64).to_vec() };
+            let off = g2.off as usize;
+            if off + data.len() > out.len() { return Err("DWG: trang nằm ngoài phần".into()); }
+            out[off..off + data.len()].copy_from_slice(&data);
+        }
+        out.truncate((s.size as usize).min(out.len()));
+        Ok(Some(out))
+    };
+    Ok(Container { header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
+}
+
+/* ================== Lớp (số kiểu ≥ 500) ================== */
+fn read_classes(sec: Option<&[u8]>, ver: u32) -> HashMap<i32, String> {
+    let mut out = HashMap::new();
+    let sec = match sec { Some(s) => s, None => return out };
+    let mut r = Bits::new(sec, 16, ver);
+    let size = r.rl() as i64;
+    let end_bit = (20 + size) * 8;
+    if ver >= R2004 {
+        let mut hs = false;
+        if ver >= R2010 {
+            let mut r2 = Bits::new(sec, 20, ver);
+            r2.rl(); r2.rl();
+            let m = r2.bs();
+            hs = (499..5000).contains(&m);
+        }
+        let mut bitsize: i64 = 0;
+        if hs { r.rl(); }
+        if ver >= R2007 { bitsize = r.rl() as i64; }
+        let max_num = r.bs();
+        r.rc(); r.rc(); r.b();
+        if ver >= R2007 { r.ss = string_stream(sec, bitsize + if hs { 192 } else { 160 }, ver); }
+        let mut k = 0;
+        while k < max_num - 499 && r.pos < end_bit {
+            let num = r.bs(); r.bs();
+            r.t(); r.t();
+            let dxf = r.t().to_string().to_uppercase();
+            r.b(); r.bs(); r.bl(); r.bl(); r.bl(); r.bl(); r.bl();
+            out.insert(num, dxf);
+            k += 1;
+        }
+        return out;
+    }
+    while r.pos < end_bit - 8 {
+        let num = r.bs(); r.bs();
+        r.t(); r.t();
+        let dxf = r.t().to_string().to_uppercase();
+        r.b(); r.bs();
+        out.insert(num, dxf);
+    }
+    out
+}
+
+/* ================== Bản đồ handle → vị trí (giữ thứ tự như Map của JS) ================== */
+fn read_handles(sec: &[u8]) -> Vec<(f64, f64)> {
+    let mut list: Vec<(f64, f64)> = Vec::new();
+    let mut at: HashMap<u64, usize> = HashMap::new();
+    let mut p: usize = 0;
+    while p + 2 <= sec.len() {
+        let size = ((sec[p] as usize) << 8) | sec[p + 1] as usize;
+        if size <= 2 { break; }
+        let mut r = Bits::new(sec, p as i64 + 2, 0);
+        let end = ((p + size) * 8) as i64;
+        let mut h = 0.0;
+        let mut off = 0.0;
+        while r.pos < end {
+            h += r.umc();
+            off += r.mc();
+            let key = if h == 0.0 { 0 } else { h.to_bits() };
+            match at.get(&key) { Some(&i) => list[i].1 = off, None => { at.insert(key, list.len()); list.push((h, off)); } }
+        }
+        p += size + 2;
+    }
+    list
+}
+
+/* ================== Đối tượng ================== */
+const LW: [i32; 24] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+pub(crate) fn lw_of(i: i32) -> i32 { if (0..24).contains(&i) { LW[i as usize] } else if i == 29 { -1 } else if i == 30 { -2 } else { -3 } }
+fn fixed(t: i32) -> Option<&'static str> {
+    Some(match t {
+        1 => "TEXT", 2 => "ATTRIB", 3 => "ATTDEF", 4 => "BLOCK", 5 => "ENDBLK", 6 => "SEQEND", 7 => "INSERT", 8 => "MINSERT", 10 => "VERTEX_2D", 11 => "VERTEX_3D",
+        12 => "VERTEX_MESH", 13 => "VERTEX_PFACE", 14 => "VERTEX_PFACE_FACE", 15 => "POLYLINE_2D", 16 => "POLYLINE_3D", 17 => "ARC", 18 => "CIRCLE", 19 => "LINE",
+        20 => "DIMENSION_ORDINATE", 21 => "DIMENSION_LINEAR", 22 => "DIMENSION_ALIGNED", 23 => "DIMENSION_ANG3PT", 24 => "DIMENSION_ANG2LN", 25 => "DIMENSION_RADIUS",
+        26 => "DIMENSION_DIAMETER", 27 => "POINT", 28 => "3DFACE", 29 => "POLYLINE_PFACE", 30 => "POLYLINE_MESH", 31 => "SOLID", 32 => "TRACE", 33 => "SHAPE",
+        34 => "VIEWPORT", 35 => "ELLIPSE", 36 => "SPLINE", 37 => "REGION", 38 => "3DSOLID", 39 => "BODY", 40 => "RAY", 41 => "XLINE", 42 => "DICTIONARY",
+        43 => "OLEFRAME", 44 => "MTEXT", 45 => "LEADER", 46 => "TOLERANCE", 47 => "MLINE", 48 => "BLOCK_CONTROL", 49 => "BLOCK_HEADER", 50 => "LAYER_CONTROL",
+        51 => "LAYER", 52 => "STYLE_CONTROL", 53 => "STYLE", 56 => "LTYPE_CONTROL", 57 => "LTYPE", 60 => "VIEW_CONTROL", 61 => "VIEW", 62 => "UCS_CONTROL",
+        63 => "UCS", 64 => "VPORT_CONTROL", 65 => "VPORT", 66 => "APPID_CONTROL", 67 => "APPID", 68 => "DIMSTYLE_CONTROL", 69 => "DIMSTYLE", 70 => "VX_CONTROL",
+        71 => "VX", 72 => "GROUP", 73 => "MLINESTYLE", 74 => "OLE2FRAME", 76 => "LONG_TRANSACTION", 77 => "LWPOLYLINE", 78 => "HATCH", 79 => "XRECORD",
+        80 => "PLACEHOLDER", 82 => "LAYOUT",
+        _ => return None,
+    })
+}
+const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND", "INSERT", "MINSERT", "VERTEX_2D", "VERTEX_3D", "VERTEX_MESH", "VERTEX_PFACE",
+    "VERTEX_PFACE_FACE", "POLYLINE_2D", "POLYLINE_3D", "ARC", "CIRCLE", "LINE", "DIMENSION_ORDINATE", "DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG3PT",
+    "DIMENSION_ANG2LN", "DIMENSION_RADIUS", "DIMENSION_DIAMETER", "POINT", "3DFACE", "POLYLINE_PFACE", "POLYLINE_MESH", "SOLID", "TRACE", "SHAPE", "VIEWPORT",
+    "ELLIPSE", "SPLINE", "REGION", "3DSOLID", "BODY", "RAY", "XLINE", "OLEFRAME", "MTEXT", "LEADER", "TOLERANCE", "MLINE", "OLE2FRAME", "LWPOLYLINE", "HATCH",
+    "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
+    "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
+/// Đối tượng không phải hình mà dwg.js dùng tới
+const KEEP: &[&str] = &["APPID", "LTYPE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT"];
+fn dimt(t: &str) -> Option<i32> {
+    Some(match t {
+        "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
+        "DIMENSION_ANG3PT" => 5, "DIMENSION_ORDINATE" => 6, _ => return None,
+    })
+}
+
+fn abs_h(code: u32, v: f64, r: f64) -> f64 {
+    match code { 6 => r + 1.0, 8 => r - 1.0, 10 => r + v, 12 => r - v, _ => v }
+}
+struct HR<'a> { r: Bits<'a>, handle: f64 }
+impl<'a> HR<'a> {
+    #[inline]
+    fn h(&mut self) -> f64 { let (c, v) = self.r.h(); abs_h(c, v, self.handle) }
+    fn list(&mut self, cnt: i64, cap: i64) -> Val {
+        let mut a = Vec::new();
+        let mut k = 0;
+        while k < cnt && k < cap { a.push(n(self.h())); k += 1; }
+        Val::A(a)
+    }
+}
+
+/// Phần handle riêng của từng kiểu (đọc sau phần handle chung)
+enum Spec {
+    None,
+    Style,
+    Owned(i64),
+    Viewport(i64),
+    BlockHeader { n_owned: i64, xref: bool, overlaid: bool, n_ins: i64 },
+    Layer,
+    BlockControl(i64),
+    Layout,
+    Dict(usize),
+    Insert { has_att: bool, n_owned: i64 },
+    Dim,
+    Hatch,
+}
+
+fn text_common(r: &mut Bits, o: &mut Obj, ver: u32) {
+    if ver <= R14 {
+        r.bd();
+        let ip = r.rd2(); let ap = r.rd2(); let ex = r.bd3();
+        r.bd(); r.bd();
+        set(o, K::rot, n(r.bd())); set(o, K::ht, n(r.bd())); set(o, K::wf, n(r.bd()));
+        let t = r.t(); set(o, K::text, Val::S(t));
+        r.bs();
+        set(o, K::ha, n(r.bs())); set(o, K::va, n(r.bs()));
+        set(o, K::ip, p2(ip)); set(o, K::ap, p2(ap)); set(o, K::ex, p3(ex));
+        return;
+    }
+    let df = r.rc();
+    if df & 1 == 0 { r.rd(); }
+    let ip = r.rd2();
+    set(o, K::ip, p2(ip));
+    if df & 2 != 0 { set(o, K::ap, Val::Null); } else { let x = r.dd(ip[0]); let y = r.dd(ip[1]); set(o, K::ap, Val::P2(x, y)); }
+    let ex = r.be(); set(o, K::ex, p3(ex));
+    r.bt();
+    if df & 4 == 0 { r.rd(); }
+    set(o, K::rot, n(if df & 8 != 0 { 0.0 } else { r.rd() }));
+    set(o, K::ht, n(r.rd()));
+    set(o, K::wf, n(if df & 0x10 != 0 { 1.0 } else { r.rd() }));
+    let t = r.t(); set(o, K::text, Val::S(t));
+    if df & 0x20 == 0 { r.bs(); }
+    set(o, K::ha, n(if df & 0x40 != 0 { 0 } else { r.bs() }));
+    set(o, K::va, n(if df & 0x80 != 0 { 0 } else { r.bs() }));
+}
+fn att_common(r: &mut Bits, o: &mut Obj, ver: u32) {
+    text_common(r, o, ver);
+    if ver >= R2010 { r.rc(); }
+    if ver >= R2018 { let t = r.rc(); if t > 1 { set(o, K::multi, Val::B(true)); } }
+    let t = r.t(); set(o, K::tag, Val::S(t));
+    r.bs();
+    set(o, K::aflags, n(r.rc()));
+    if ver >= R2007 { r.b(); }
+}
+fn table_common(r: &mut Bits, o: &mut Obj) {
+    let t = r.t(); set(o, K::name, Val::S(t));
+    if r.ver >= R2007 { r.b(); r.b(); } else { r.b(); r.bs(); r.b(); }
+}
+fn owned_pl(r: &mut Bits, o: &mut Obj, v: u32) -> Spec {
+    let mut no = 0;
+    if v >= R2004 { no = r.bl() as i64; set(o, K::nOwned, n(no as f64)); }
+    Spec::Owned(no)
+}
+
+/// Phần dữ liệu riêng của từng kiểu. Lỗi → Err (JS: o.err).
+#[allow(unused_assignments)]
+fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Obj, i64)>) -> Result<Spec, String> {
+    Ok(match ty {
+        "TEXT" => { text_common(r, o, v); Spec::Style }
+        "ATTRIB" => { att_common(r, o, v); Spec::Style }
+        "ATTDEF" => { att_common(r, o, v); if v >= R2010 { r.rc(); } let t = r.t(); set(o, K::prompt, Val::S(t)); Spec::Style }
+        "BLOCK" => { let t = r.t(); set(o, K::name, Val::S(t)); Spec::None }
+        "INSERT" | "MINSERT" => {
+            let multi = ty == "MINSERT";
+            set(o, K::ip, p3(r.bd3()));
+            if v <= R14 { set(o, K::sc, p3(r.bd3())); } else {
+                let f = r.bb();
+                let sc = if f == 3 { [1.0, 1.0, 1.0] }
+                    else if f == 1 { let y = r.dd(1.0); [1.0, y, r.dd(1.0)] }
+                    else if f == 2 { let x = r.rd(); [x, x, x] }
+                    else { let x = r.rd(); let y = r.dd(x); [x, y, r.dd(x)] };
+                set(o, K::sc, p3(sc));
+            }
+            set(o, K::rot, n(r.bd()));
+            set(o, K::ex, p3(r.bd3()));
+            let has_att = r.b();
+            set(o, K::hasAtt, n(has_att));
+            let mut no = 0;
+            if v >= R2004 && has_att != 0 { no = r.bl() as i64; set(o, K::nOwned, n(no as f64)); }
+            if multi {
+                set(o, K::cols, n(r.bs())); set(o, K::rows, n(r.bs()));
+                set(o, K::cs, n(r.bd())); set(o, K::rs, n(r.bd()));
+            }
+            Spec::Insert { has_att: has_att != 0, n_owned: no }
+        }
+        "VERTEX_2D" => {
+            set(o, K::flags, n(r.rc())); set(o, K::p, p3(r.bd3()));
+            let sw = r.bd(); if sw >= 0.0 { r.bd(); }
+            set(o, K::bulge, n(r.bd()));
+            Spec::None
+        }
+        "VERTEX_3D" | "VERTEX_MESH" | "VERTEX_PFACE" => { set(o, K::flags, n(r.rc())); set(o, K::p, p3(r.bd3())); Spec::None }
+        "POLYLINE_2D" => {
+            set(o, K::flags, n(r.bs())); r.bs(); r.bd(); r.bd(); r.bt();
+            set(o, K::elev, n(r.bd())); set(o, K::ex, p3(r.be()));
+            owned_pl(r, o, v)
+        }
+        "POLYLINE_3D" => { r.rc(); set(o, K::flags, n((r.rc() & 1) | 8)); owned_pl(r, o, v) }
+        "POLYLINE_PFACE" => { r.bs(); r.bs(); set(o, K::flags, n(64)); owned_pl(r, o, v) }
+        "POLYLINE_MESH" => { for _ in 0..6 { r.bs(); } set(o, K::flags, n(16)); owned_pl(r, o, v) }
+        "ARC" => {
+            set(o, K::c, p3(r.bd3())); set(o, K::r, n(r.bd())); r.bt(); set(o, K::ex, p3(r.be()));
+            set(o, K::a1, n(r.bd())); set(o, K::a2, n(r.bd()));
+            Spec::None
+        }
+        "CIRCLE" => { set(o, K::c, p3(r.bd3())); set(o, K::r, n(r.bd())); r.bt(); set(o, K::ex, p3(r.be())); Spec::None }
+        "LINE" => {
+            if v <= R14 { set(o, K::p1, p3(r.bd3())); set(o, K::p2, p3(r.bd3())); } else {
+                let zz = r.b();
+                let x1 = r.rd(); let x2 = r.dd(x1); let y1 = r.rd(); let y2 = r.dd(y1);
+                let (mut z1, mut z2) = (0.0, 0.0);
+                if zz == 0 { z1 = r.rd(); z2 = r.dd(z1); }
+                set(o, K::p1, Val::P3(x1, y1, z1)); set(o, K::p2, Val::P3(x2, y2, z2));
+            }
+            r.bt(); set(o, K::ex, p3(r.be()));
+            Spec::None
+        }
+        "POINT" => { set(o, K::p, p3(r.bd3())); r.bt(); set(o, K::ex, p3(r.be())); Spec::None }
+        "3DFACE" => {
+            if v <= R14 {
+                let pts: Vec<Val> = (0..4).map(|_| p3(r.bd3())).collect();
+                set(o, K::pts, Val::A(pts)); r.bs();
+                return Ok(Spec::None);
+            }
+            let nf = r.b(); let zz = r.b();
+            let x = r.rd(); let y = r.rd(); let z = if zz != 0 { 0.0 } else { r.rd() };
+            let a = [x, y, z];
+            let mut nx = |p: [f64; 3]| { let x = r.dd(p[0]); let y = r.dd(p[1]); [x, y, r.dd(p[2])] };
+            let b = nx(a); let c = nx(b); let d = nx(c);
+            set(o, K::pts, Val::A(vec![p3(a), p3(b), p3(c), p3(d)]));
+            if nf == 0 { r.bs(); }
+            Spec::None
+        }
+        "SOLID" | "TRACE" => {
+            r.bt(); set(o, K::elev, n(r.bd()));
+            let pts: Vec<Val> = (0..4).map(|_| p2(r.rd2())).collect();
+            set(o, K::pts, Val::A(pts)); set(o, K::ex, p3(r.be()));
+            Spec::None
+        }
+        "ELLIPSE" => {
+            set(o, K::c, p3(r.bd3())); set(o, K::maj, p3(r.bd3())); set(o, K::ex, p3(r.bd3()));
+            set(o, K::ratio, n(r.bd())); set(o, K::t1, n(r.bd())); set(o, K::t2, n(r.bd()));
+            Spec::None
+        }
+        "SPLINE" => {
+            let mut sc = r.bl();
+            if v >= R2013 {
+                let fl = r.bl(); let kp = r.bl(); set(o, K::kp, n(kp));
+                sc = if fl & 1 != 0 { 2 } else { 1 };
+                if kp == 15 { sc = 1; }
+            }
+            set(o, K::deg, n(r.bl()));
+            if sc == 2 { // đi qua điểm: JS dựng lại nút/điểm điều khiển (Curves.fitTangents)
+                r.bd(); set(o, K::t0, p3(r.bd3())); set(o, K::t1, p3(r.bd3()));
+                let cnt = r.bl() as i64;
+                let mut fit = Vec::new();
+                let mut k = 0;
+                while k < cnt && k < 1_000_000 { fit.push(p3(r.bd3())); k += 1; }
+                set(o, K::fit, Val::A(fit));
+            } else {
+                set(o, K::rational, n(r.b())); set(o, K::closed, n(r.b())); set(o, K::periodic, n(r.b()));
+                r.bd(); r.bd();
+                let nk = r.bl(); let nc = r.bl(); let w = r.b();
+                if nk < 0 || nc < 0 || nk > 1_000_000 || nc > 1_000_000 { return Err("SPLINE: số nút sai".into()); }
+                let knots: Vec<Val> = (0..nk).map(|_| n(r.bd())).collect();
+                set(o, K::knots, Val::A(knots));
+                let mut ctrl = Vec::with_capacity(nc as usize);
+                let mut ws = Vec::with_capacity(nc as usize);
+                for _ in 0..nc { ctrl.push(p3(r.bd3())); ws.push(n(if w != 0 { r.bd() } else { 1.0 })); }
+                set(o, K::ctrl, Val::A(ctrl)); set(o, K::w, Val::A(ws));
+            }
+            Spec::None
+        }
+        "MTEXT" => {
+            set(o, K::ip, p3(r.bd3())); set(o, K::ex, p3(r.bd3())); set(o, K::xdir, p3(r.bd3()));
+            set(o, K::width, n(r.bd())); if v >= R2007 { r.bd(); }
+            set(o, K::ht, n(r.bd())); set(o, K::attach, n(r.bs())); r.bs(); r.bd(); r.bd();
+            let t = r.t(); set(o, K::text, Val::S(t));
+            Spec::Style
+        }
+        "LEADER" => {
+            r.b(); r.bs(); r.bs();
+            let cnt = r.bl() as i64;
+            let mut pts = Vec::new();
+            let mut k = 0;
+            while k < cnt && k < 100_000 { pts.push(p3(r.bd3())); k += 1; }
+            set(o, K::pts, Val::A(pts));
+            Spec::None
+        }
+        "TOLERANCE" => {
+            if v <= R14 { r.bs(); r.bd(); r.bd(); }
+            set(o, K::ip, p3(r.bd3())); set(o, K::xdir, p3(r.bd3())); set(o, K::ex, p3(r.bd3()));
+            let t = r.t(); set(o, K::text, Val::S(t));
+            Spec::None
+        }
+        "VIEWPORT" => {
+            set(o, K::c, p3(r.bd3())); set(o, K::w, n(r.bd())); set(o, K::ht, n(r.bd()));
+            if v < R2000 { return Ok(Spec::None); }
+            r.bd3(); r.bd3();
+            set(o, K::twist, n(r.bd())); set(o, K::vh, n(r.bd()));
+            r.bd(); r.bd(); r.bd(); r.bd();
+            set(o, K::vc, p2(r.rd2())); r.rd2(); r.rd2(); r.rd2(); r.bs();
+            if v >= R2007 { r.bs(); }
+            let nfrz = r.bl(); set(o, K::nfrz, n(nfrz));
+            set(o, K::status, n(r.bl()));
+            Spec::Viewport(nfrz as i64)
+        }
+        "LWPOLYLINE" => {
+            let fl = r.bs();
+            set(o, K::closed, Val::B(fl & 512 != 0));
+            if fl & 4 != 0 { set(o, K::cw, n(r.bd())); }
+            if fl & 8 != 0 { set(o, K::elev, n(r.bd())); }
+            if fl & 2 != 0 { r.bd(); }
+            set(o, K::ex, if fl & 1 != 0 { p3(r.bd3()) } else { Val::P3(0.0, 0.0, 1.0) });
+            let np = r.bl() as i64;
+            let nb = if fl & 16 != 0 { r.bl() as i64 } else { 0 };
+            let ni = if v >= R2010 && fl & 1024 != 0 { r.bl() as i64 } else { 0 };
+            let nw = if fl & 32 != 0 { r.bl() as i64 } else { 0 };
+            let mut pts = Vec::with_capacity(np.clamp(0, 1 << 16) as usize);
+            let mut last: Option<[f64; 2]> = None;
+            let mut k = 0;
+            while k < np && k < 10_000_000 {
+                let p = match last { Some(l) if v > R14 => { let x = r.dd(l[0]); [x, r.dd(l[1])] } _ => r.rd2() };
+                pts.push(p2(p)); last = Some(p); k += 1;
+            }
+            set(o, K::pts, Val::A(pts));
+            let mut bl = Vec::new();
+            let mut k = 0;
+            while k < nb && k < 10_000_000 { bl.push(n(r.bd())); k += 1; }
+            set(o, K::bulge, Val::A(bl));
+            let mut k = 0;
+            while k < ni && k < 10_000_000 { r.bl(); k += 1; }
+            let mut k = 0;
+            while k < nw && k < 10_000_000 { r.bd(); r.bd(); k += 1; }
+            Spec::None
+        }
+        "HATCH" => return hatch(r, o, v, hatch_paths),
+        "BLOCK_HEADER" => {
+            table_common(r, o);
+            let anon = r.b(); let has_att = r.b(); let xref = r.b(); let overlaid = r.b();
+            set(o, K::anon, n(anon)); set(o, K::hasAtt, n(has_att)); set(o, K::xref, n(xref)); set(o, K::overlaid, n(overlaid));
+            if v >= R2000 { r.b(); }
+            let mut no = 0;
+            if v >= R2004 { no = r.bl() as i64; set(o, K::nOwned, n(no as f64)); }
+            set(o, K::base, p3(r.bd3()));
+            r.t();
+            let mut n_ins: i64 = 0;
+            if v >= R2000 {
+                for _ in 0..1_000_000 { if r.rc() == 0 { break; } n_ins += 1; }
+                r.t();
+                let np = r.bl() as i64;
+                r.pos += np * 8;
+            }
+            set(o, K::nIns, n(n_ins as f64));
+            Spec::BlockHeader { n_owned: no, xref: xref != 0, overlaid: overlaid != 0, n_ins }
+        }
+        "LAYER" => {
+            table_common(r, o);
+            if v <= R14 {
+                set(o, K::frozen, Val::B(r.b() != 0)); set(o, K::on, Val::B(r.b() == 0)); r.b();
+                set(o, K::locked, Val::B(r.b() != 0)); set(o, K::lw, n(-3)); set(o, K::plot, Val::B(true));
+            } else {
+                let f = r.bs();
+                set(o, K::frozen, Val::B(f & 1 != 0)); set(o, K::on, Val::B(f & 2 == 0)); set(o, K::locked, Val::B(f & 8 != 0));
+                set(o, K::plot, Val::B(f & 16 != 0)); set(o, K::lw, n(lw_of((f >> 5) & 31)));
+            }
+            let c = r.cmc(); set(o, K::color, Val::O(c));
+            Spec::Layer
+        }
+        "LTYPE" => {
+            table_common(r, o);
+            let t = r.t(); set(o, K::desc, Val::S(t));
+            r.bd(); r.rc();
+            let cnt = r.rc();
+            let mut dash = Vec::new();
+            for _ in 0..cnt { dash.push(n(r.bd())); r.bs(); r.rd(); r.rd(); r.bd(); r.bd(); r.bs(); }
+            set(o, K::dash, Val::A(dash));
+            Spec::None
+        }
+        "APPID" | "STYLE" | "DIMSTYLE" => { table_common(r, o); Spec::None }
+        "BLOCK_CONTROL" => Spec::BlockControl(r.bl() as i64),
+        "LAYOUT" => {
+            r.t(); r.t(); r.bs(); r.bd(); r.bd(); r.bd(); r.bd();
+            set(o, K::pw, n(r.bd())); set(o, K::ph, n(r.bd()));
+            r.t(); r.bd2(); r.bs();
+            set(o, K::prot, n(r.bs()));
+            r.bs(); r.bd2(); r.bd2();
+            if v <= R2000 { r.t(); }
+            r.bd(); r.bd(); r.t(); r.bs(); r.bd(); r.bd2();
+            if v >= R2004 { r.bs(); r.bs(); r.bs(); }
+            let t = r.t(); set(o, K::name, Val::S(t));
+            set(o, K::tab, n(r.bs()));
+            Spec::Layout
+        }
+        "DICTIONARY" => {
+            let cnt = r.bl() as i64;
+            if v == R14 { r.rc(); }
+            if v >= R2000 { r.bs(); r.rc(); }
+            let mut names = Vec::new();
+            let mut k = 0;
+            while k < cnt && k < 1_000_000 { names.push(Val::S(r.t())); k += 1; }
+            let m = names.len();
+            set(o, K::names, Val::A(names));
+            Spec::Dict(m)
+        }
+        _ => {
+            if let Some(dt) = dimt(ty) { return Ok(dim(r, o, v, ty, dt)); }
+            Spec::None
+        }
+    })
+}
+fn dim(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, dt: i32) -> Spec {
+    if v >= R2010 { r.rc(); }
+    set(o, K::ex, p3(r.bd3())); set(o, K::tm, p2(r.rd2()));
+    r.bd(); r.rc();
+    let t = r.t(); set(o, K::text, Val::S(t));
+    set(o, K::trot, n(r.bd())); r.bd(); r.bd3(); r.bd();
+    if v >= R2000 { r.bs(); r.bs(); r.bd(); set(o, K::meas, n(r.bd())); }
+    if v >= R2007 { r.b(); r.b(); r.b(); }
+    set(o, K::p12, p2(r.rd2()));
+    set(o, K::dt, n(dt));
+    match ty {
+        "DIMENSION_ORDINATE" => { set(o, K::p10, p3(r.bd3())); set(o, K::p13, p3(r.bd3())); set(o, K::p14, p3(r.bd3())); set(o, K::oflag, n(r.rc())); }
+        "DIMENSION_LINEAR" => { set(o, K::p13, p3(r.bd3())); set(o, K::p14, p3(r.bd3())); set(o, K::p10, p3(r.bd3())); set(o, K::obl, n(r.bd())); set(o, K::rot, n(r.bd())); }
+        "DIMENSION_ALIGNED" => { set(o, K::p13, p3(r.bd3())); set(o, K::p14, p3(r.bd3())); set(o, K::p10, p3(r.bd3())); set(o, K::obl, n(r.bd())); }
+        "DIMENSION_ANG3PT" => { set(o, K::p10, p3(r.bd3())); set(o, K::p13, p3(r.bd3())); set(o, K::p14, p3(r.bd3())); set(o, K::p15, p3(r.bd3())); }
+        "DIMENSION_ANG2LN" => { set(o, K::p16, p2(r.rd2())); set(o, K::p13, p3(r.bd3())); set(o, K::p14, p3(r.bd3())); set(o, K::p15, p3(r.bd3())); set(o, K::p10, p3(r.bd3())); }
+        "DIMENSION_RADIUS" => { set(o, K::p10, p3(r.bd3())); set(o, K::p15, p3(r.bd3())); set(o, K::ll, n(r.bd())); }
+        "DIMENSION_DIAMETER" => { set(o, K::p15, p3(r.bd3())); set(o, K::p10, p3(r.bd3())); set(o, K::ll, n(r.bd())); }
+        _ => {}
+    }
+    Spec::Dim
+}
+fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Result<Spec, String> {
+    if v >= R2004 {
+        set(o, K::grad, n(r.bl())); r.bl();
+        set(o, K::gang, n(r.bd())); set(o, K::gshift, n(r.bd())); set(o, K::gone, n(r.bl())); set(o, K::gtint, n(r.bd()));
+        let nc = r.bl();
+        let mut cols = Vec::new();
+        let mut k = 0;
+        while k < nc && k < 64 { r.bd(); cols.push(Val::O(r.cmc())); k += 1; }
+        set(o, K::gcols, Val::A(cols));
+        let t = r.t(); set(o, K::gname, Val::S(t));
+    }
+    r.bd(); set(o, K::ex, p3(r.bd3()));
+    let t = r.t(); set(o, K::pat, Val::S(t));
+    let solid = r.b();
+    set(o, K::solid, n(solid)); set(o, K::assoc, n(r.b()));
+    let np = r.bl() as i64;
+    let mut derived = false;
+    let mut pi = 0;
+    while pi < np && pi < 100_000 {
+        let fl = r.bl();
+        let mut pp: Obj = vec![(K::fl, n(fl))];
+        if fl & 4 != 0 { derived = true; }
+        if fl & 2 == 0 {
+            let ne = r.bl() as i64;
+            let mut edges = Vec::new();
+            let mut e = 0;
+            while e < ne && e < 1_000_000 {
+                let t = r.rc();
+                let mut eo: Obj = vec![(K::t, n(t))];
+                match t {
+                    1 => { set(&mut eo, K::a, p2(r.rd2())); set(&mut eo, K::b, p2(r.rd2())); }
+                    2 => { set(&mut eo, K::c, p2(r.rd2())); set(&mut eo, K::r, n(r.bd())); set(&mut eo, K::s, n(r.bd())); set(&mut eo, K::e, n(r.bd())); set(&mut eo, K::ccw, n(r.b())); }
+                    3 => {
+                        set(&mut eo, K::c, p2(r.rd2())); set(&mut eo, K::m, p2(r.rd2())); set(&mut eo, K::ratio, n(r.bd()));
+                        set(&mut eo, K::s, n(r.bd())); set(&mut eo, K::e, n(r.bd())); set(&mut eo, K::ccw, n(r.b()));
+                    }
+                    4 => {
+                        set(&mut eo, K::deg, n(r.bl()));
+                        let rat = r.b(); set(&mut eo, K::rat, n(rat)); set(&mut eo, K::per, n(r.b()));
+                        let nk = r.bl() as i64; let nc = r.bl() as i64;
+                        let mut kn = Vec::new();
+                        let mut q = 0;
+                        while q < nk && q < 10_000_000 { kn.push(n(r.bd())); q += 1; }
+                        set(&mut eo, K::knots, Val::A(kn));
+                        let mut ct = Vec::new();
+                        let mut q = 0;
+                        while q < nc && q < 10_000_000 {
+                            let p = r.rd2();
+                            if rat != 0 { let w = r.bd(); ct.push(Val::O(vec![(K::x, n(p[0])), (K::y, n(p[1])), (K::w, n(w))])); } else { ct.push(p2(p)); }
+                            q += 1;
+                        }
+                        set(&mut eo, K::ctrl, Val::A(ct));
+                        if v >= R2010 {
+                            let nf = r.bl() as i64;
+                            let mut fit = Vec::new();
+                            if nf > 0 {
+                                let mut q = 0;
+                                while q < nf && q < 10_000_000 { fit.push(p2(r.rd2())); q += 1; }
+                                r.rd2(); r.rd2();
+                            }
+                            set(&mut eo, K::fit, Val::A(fit));
+                        }
+                    }
+                    _ => {
+                        set(&mut pp, K::edges, Val::A(edges));
+                        return Err(format!("HATCH: cạnh lạ {}", t));
+                    }
+                }
+                edges.push(Val::O(eo));
+                e += 1;
+            }
+            set(&mut pp, K::edges, Val::A(edges));
+        } else {
+            let hb = r.b();
+            set(&mut pp, K::closed, n(r.b()));
+            let nv = r.bl() as i64;
+            let mut pts = Vec::new();
+            let mut q = 0;
+            while q < nv && q < 10_000_000 {
+                let p = r.rd2();
+                let b = if hb != 0 { r.bd() } else { 0.0 };
+                pts.push(Val::O(vec![(K::x, n(p[0])), (K::y, n(p[1])), (K::b, n(b))]));
+                q += 1;
+            }
+            set(&mut pp, K::pts, Val::A(pts));
+        }
+        let nsrc = r.bl() as i64;
+        set(&mut pp, K::nsrc, n(nsrc as f64));
+        paths.push((pp, nsrc));
+        pi += 1;
+    }
+    set(o, K::style, n(r.bs())); set(o, K::ptype, n(r.bs()));
+    if solid == 0 {
+        set(o, K::ang, n(r.bd())); set(o, K::scale, n(r.bd())); set(o, K::dbl, n(r.b()));
+        let nl = r.bs();
+        let mut lines = Vec::new();
+        let mut k = 0;
+        while k < nl && k < 10_000 {
+            let a = r.bd(); let oo = r.bd2(); let d = r.bd2();
+            let nd = r.bs();
+            let dash: Vec<Val> = (0..nd.max(0)).map(|_| n(r.bd())).collect();
+            lines.push(Val::O(vec![(K::a, n(a)), (K::o, p2(oo)), (K::d, p2(d)), (K::dash, Val::A(dash))]));
+            k += 1;
+        }
+        set(o, K::lines, Val::A(lines));
+    }
+    if derived { r.bd(); }
+    let ns = r.bl() as i64;
+    let mut seeds = Vec::new();
+    let mut k = 0;
+    while k < ns && k < 100_000 { seeds.push(p2(r.rd2())); k += 1; }
+    set(o, K::seeds, Val::A(seeds));
+    Ok(Spec::Hatch)
+}
+
+/// Đọc một đối tượng tại vị trí off của vùng dữ liệu. Trả (handle, đối tượng) hoặc None (kiểu lạ).
+#[allow(unused_assignments)]
+fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> Option<(f64, Obj)> {
+    let mut r = Bits::new(u, off, ver);
+    let size = r.ms();
+    let mut addr = r.pos;
+    let mut bitsize: i64 = 0;
+    if ver >= R2010 { let hs = r.umc(); addr = r.pos; bitsize = (size * 8.0 - hs) as i64; }
+    let tnum = r.ot();
+    let ty: String = if tnum >= 500 {
+        match classes.get(&tnum) { Some(c) => c.clone(), None => format!("CLASS{}", tnum) }
+    } else {
+        fixed(tnum)?.to_string()
+    };
+    let ty = if ty == "ACDBPLACEHOLDER" { "PLACEHOLDER".to_string() } else { ty };
+    let ent = ENTS.contains(&ty.as_str());
+    // Chỉ những gì phần ghép bản ghi (dwg.js: parse, toRec) dùng tới: đối tượng hình và vài bảng.
+    // Các đối tượng khác (từ điển, XRECORD, LS*COMPONENT…) không ảnh hưởng kết quả nên bỏ qua ngay.
+    if !ent && !KEEP.contains(&ty.as_str()) { return None; }
+    if ver >= R2000 && ver < R2010 { bitsize = r.rl() as i64; }
+    let handle = r.h().1;
+    // EED (chỉ đối tượng hình và BLOCK_HEADER cần tới)
+    let want_eed = ent || ty == "BLOCK_HEADER";
+    let mut eed = Vec::new();
+    for _ in 0..4096 {
+        let cnt = r.bs();
+        if cnt <= 0 { break; }
+        let app = r.h().1;
+        if want_eed {
+            let data = r.bytes(cnt as usize);
+            eed.push(Val::O(vec![(K::app, n(app)), (K::data, Val::Bytes(data))]));
+        } else {
+            r.pos += cnt as i64 * 8;
+        }
+    }
+    let mut o: Obj = Vec::with_capacity(24);
+    set(&mut o, K::type_, Val::L(ty.clone()));
+    set(&mut o, K::handle, n(handle));
+    set(&mut o, K::eed, Val::A(eed));
+    set(&mut o, K::ent, Val::B(ent));
+    let (mut mode, mut nreact, mut no_xdic, mut bylt, mut nolinks, mut color_fl, mut ltf, mut psf, mut matf) = (0u32, 0i32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
+    let mut vs = [0u32; 3];
+    if ent {
+        if r.b() != 0 { let cnt = if ver >= R2010 { r.bll() } else { r.rl() as f64 }; r.pos += (cnt * 8.0) as i64; }
+        if ver <= R14 { bitsize = r.rl() as i64; }
+        mode = r.bb(); set(&mut o, K::mode, n(mode));
+        nreact = r.bl(); set(&mut o, K::nreact, n(nreact));
+        if ver <= R14 { bylt = r.b(); set(&mut o, K::bylt, n(bylt)); }
+        if ver >= R2004 { no_xdic = r.b(); set(&mut o, K::noXdic, n(no_xdic)); }
+        if ver >= R2013 { r.b(); }
+        if ver <= R2000 { nolinks = r.b(); set(&mut o, K::nolinks, n(nolinks)); }
+        let (c, fl) = r.enc(); color_fl = fl; set(&mut o, K::color, Val::O(c));
+        set(&mut o, K::lts, n(r.bd()));
+        if ver >= R2000 { ltf = r.bb(); psf = r.bb(); set(&mut o, K::ltf, n(ltf)); set(&mut o, K::psf, n(psf)); }
+        if ver >= R2007 { matf = r.bb(); set(&mut o, K::matf, n(matf)); r.rc(); }
+        if ver >= R2010 {
+            let a = r.b(); let b = r.b(); let c = r.b();
+            vs = [a, b, c];
+            set(&mut o, K::vs, Val::A(vec![n(a), n(b), n(c)]));
+        }
+        set(&mut o, K::invis, n(r.bs()));
+        if ver >= R2000 { set(&mut o, K::lw, n(r.rc())); }
+    } else {
+        if ver <= R14 { bitsize = r.rl() as i64; }
+        nreact = r.bl(); set(&mut o, K::nreact, n(nreact));
+        if ver >= R2004 { no_xdic = r.b(); set(&mut o, K::noXdic, n(no_xdic)); }
+        if ver >= R2013 { r.b(); }
+    }
+    let hpos = addr + bitsize;
+    if ver >= R2007 { r.ss = string_stream(u, hpos, ver); }
+    let mut hr = HR { r: Bits::new(u, 0, ver), handle };
+    hr.r.pos = hpos;
+    let mut paths: Vec<(Obj, i64)> = Vec::new();
+    let spec = match decode(&mut r, &mut o, ver, &ty, &mut paths) {
+        Ok(s) => Some(s),
+        Err(e) => { set(&mut o, K::err, Val::L(e)); None }
+    };
+    // luồng handle chung
+    if ent {
+        if mode == 0 { set(&mut o, K::owner, n(hr.h())); }
+        let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
+        if no_xdic == 0 { hr.h(); }
+        if ver <= R14 { set(&mut o, K::layerH, n(hr.h())); if bylt == 0 { set(&mut o, K::ltH, n(hr.h())); } }
+        if ver <= R2000 && nolinks == 0 { hr.h(); hr.h(); }
+        if ver >= R2004 && color_fl & 0x40 != 0 { hr.h(); }
+        if ver >= R2000 { set(&mut o, K::layerH, n(hr.h())); if ltf == 3 { set(&mut o, K::ltH, n(hr.h())); } }
+        if ver >= R2007 && matf == 3 { hr.h(); }
+        if ver >= R2000 && psf == 3 { hr.h(); }
+        if ver >= R2010 { for f in vs { if f != 0 { hr.h(); } } }
+    } else {
+        set(&mut o, K::owner, n(hr.h()));
+        let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
+        if no_xdic == 0 { hr.h(); }
+    }
+    match spec {
+        None | Some(Spec::None) => {}
+        Some(Spec::Style) => { let h = hr.h(); set(&mut o, K::styleH, n(h)); }
+        Some(Spec::Owned(no)) => {
+            if ver >= R2004 { let a = hr.list(no, 10_000_000); set(&mut o, K::owned, a); }
+            else { let f = hr.h(); set(&mut o, K::first, n(f)); let l = hr.h(); set(&mut o, K::last, n(l)); }
+            let s = hr.h(); set(&mut o, K::seqend, n(s));
+        }
+        Some(Spec::Viewport(nf)) => { let a = hr.list(nf, 10_000); set(&mut o, K::frz, a); let c = hr.h(); set(&mut o, K::clip, n(c)); }
+        Some(Spec::BlockHeader { n_owned, xref, overlaid, n_ins }) => {
+            hr.h();
+            let b = hr.h(); set(&mut o, K::blockEnt, n(b));
+            if ver >= R2004 { let a = hr.list(n_owned, 10_000_000); set(&mut o, K::owned, a); }
+            else if !xref && !overlaid { let f = hr.h(); set(&mut o, K::first, n(f)); let l = hr.h(); set(&mut o, K::last, n(l)); }
+            let e = hr.h(); set(&mut o, K::endblk, n(e));
+            if ver >= R2000 { for _ in 0..n_ins { hr.h(); } let l = hr.h(); set(&mut o, K::layout, n(l)); }
+        }
+        Some(Spec::Layer) => { hr.h(); if ver >= R2000 { hr.h(); } if ver >= R2007 { hr.h(); } let l = hr.h(); set(&mut o, K::ltH, n(l)); }
+        Some(Spec::BlockControl(cnt)) => {
+            let a = hr.list(cnt, 1_000_000); set(&mut o, K::items, a);
+            let m = hr.h(); set(&mut o, K::ms, n(m)); let p = hr.h(); set(&mut o, K::ps, n(p));
+        }
+        Some(Spec::Layout) => { let a = hr.list(4, 4); set(&mut o, K::hs, a); }
+        Some(Spec::Dict(m)) => { let a = hr.list(m as i64, i64::MAX); set(&mut o, K::items, a); }
+        Some(Spec::Insert { has_att, n_owned }) => {
+            let b = hr.h(); set(&mut o, K::blockH, n(b));
+            if has_att {
+                if ver >= R2004 { let a = hr.list(n_owned, 1_000_000); set(&mut o, K::owned, a); }
+                else { let f = hr.h(); set(&mut o, K::first, n(f)); let l = hr.h(); set(&mut o, K::last, n(l)); }
+                let s = hr.h(); set(&mut o, K::seqend, n(s));
+            }
+        }
+        Some(Spec::Dim) => { let d = hr.h(); set(&mut o, K::dimstyleH, n(d)); let b = hr.h(); set(&mut o, K::blockH, n(b)); }
+        Some(Spec::Hatch) => {
+            for (pp, nsrc) in paths.iter_mut() { let a = hr.list(*nsrc, 1_000_000); pp.push((K::src, a)); }
+        }
+    }
+    if ty == "HATCH" {
+        let list: Vec<Val> = paths.into_iter().map(|(pp, _)| Val::O(pp)).collect();
+        set(&mut o, K::paths, Val::A(list));
+    }
+    Some((handle, o))
+}
+
+/* ================== Băng kết quả ==================
+   1 đối tượng: cặp (khoá u8, giá trị) … kết thúc bằng 255
+   3 mảng: u32 số phần tử, rồi các giá trị
+   6 số f64 · 8 true · 9 false · 10 null
+   11 chữ ANSI: u32 độ dài + byte · 12 chữ UTF-16: u32 số ký tự, (đệm tới vị trí chẵn), ký tự
+   16 chữ Latin-1 (được đánh số theo thứ tự xuất hiện) · 17 u32: chữ Latin-1 đã gặp
+   13 byte: u32 độ dài + byte · 14 điểm {x,y} · 15 điểm {x,y,z} */
+pub struct Out { pub buf: Vec<u8>, types: HashMap<String, u32>, strs: HashMap<Vec<u16>, u32> }
+impl Out {
+    pub fn new(cap: usize) -> Self { Out { buf: Vec::with_capacity(cap), types: HashMap::new(), strs: HashMap::new() } }
+    pub(crate) fn u8(&mut self, x: u8) { self.buf.push(x); }
+    pub(crate) fn u32(&mut self, x: u32) { self.buf.extend_from_slice(&x.to_le_bytes()); }
+    pub(crate) fn f64(&mut self, x: f64) { self.buf.extend_from_slice(&x.to_le_bytes()); }
+    pub(crate) fn key(&mut self, k: K) { self.buf.push(k as u8); }
+    /// chữ UTF-16 (thẻ 12)
+    pub(crate) fn str16(&mut self, w: &[u16]) {
+        self.u8(12); self.u32(w.len() as u32);
+        if self.buf.len() & 1 == 1 { self.u8(0); }
+        self.buf.reserve(w.len() * 2);
+        for c in w { let b = c.to_le_bytes(); self.buf.push(b[0]); self.buf.push(b[1]); }
+    }
+    /// chữ lặp lại nhiều (tên lớp, kiểu…): lần đầu 20 + chữ, sau đó 21 + số thứ tự
+    pub(crate) fn istr(&mut self, w: &[u16]) {
+        if let Some(&id) = self.strs.get(w) { self.u8(21); self.u32(id); return; }
+        let id = self.strs.len() as u32;
+        self.strs.insert(w.to_vec(), id);
+        self.u8(20); self.str16(w);
+    }
+    fn bytes(&mut self, tag: u8, b: &[u8]) { self.u8(tag); self.u32(b.len() as u32); self.buf.extend_from_slice(b); }
+    pub(crate) fn val(&mut self, v: &Val) {
+        match v {
+            Val::N(x) => { self.u8(6); self.f64(*x); }
+            Val::B(b) => self.u8(if *b { 8 } else { 9 }),
+            Val::Null => self.u8(10),
+            Val::S(Str::A(b)) => self.bytes(11, b),
+            Val::S(Str::U(w)) => {
+                self.u8(12); self.u32(w.len() as u32);
+                if self.buf.len() & 1 == 1 { self.u8(0); }
+                self.buf.reserve(w.len() * 2);
+                for c in w { let b = c.to_le_bytes(); self.buf.push(b[0]); self.buf.push(b[1]); }
+            }
+            Val::L(s) => {
+                // lần đầu: 16 + chữ (JS ghi nhớ theo thứ tự); lần sau: 17 + số thứ tự
+                if let Some(&id) = self.types.get(s) { self.u8(17); self.u32(id); return; }
+                let id = self.types.len() as u32;
+                self.types.insert(s.clone(), id);
+                let b: Vec<u8> = s.chars().map(|c| c as u32 as u8).collect();
+                self.bytes(16, &b);
+            }
+            Val::Bytes(b) => self.bytes(13, b),
+            Val::P2(x, y) => { self.u8(14); self.f64(*x); self.f64(*y); }
+            Val::P3(x, y, z) => { self.u8(15); self.f64(*x); self.f64(*y); self.f64(*z); }
+            Val::A(a) => { self.u8(3); self.u32(a.len() as u32); for x in a { self.val(x); } }
+            Val::O(o) => self.obj(o),
+        }
+    }
+    fn obj(&mut self, o: &Obj) {
+        self.u8(1);
+        for (k, v) in o { self.u8(*k as u8); self.val(v); }
+        self.u8(255);
+    }
+}
+
+/// Đọc cả file → băng kết quả giống CAD.DWG.parse (xem asm.rs) hoặc lỗi
+pub fn parse_to(u: &[u8], ver: u32, cp: u32) -> Result<Vec<u8>, String> {
+    let t = prof::start();
+    let c = if ver == R2007 { container21(u)? } else if ver >= R2004 { container18(u)? } else { container15(u) };
+    let t = prof::mark(0, t);
+    let objects: &[u8] = match &c.objects { Some(o) => o, None => u };
+    let handles = c.handles.as_deref().ok_or("DWG: thiếu phần dữ liệu đối tượng.")?;
+    let classes = read_classes(c.classes.as_deref(), ver);
+    let hmap = read_handles(handles);
+    let t = prof::mark(1, t);
+    let len = objects.len() as f64;
+    let mut objs: Vec<(f64, Obj)> = Vec::with_capacity(hmap.len() / 2);
+    for (h, off) in hmap {
+        if off < 0.0 || off >= len { continue; }
+        if let Some((oh, o)) = read_object(objects, ver, &classes, off as i64) {
+            if oh == h { objs.push((h, o)); }
+        }
+    }
+    let t = prof::mark(2, t);
+    let mut out = Out::new(objects.len() / 8 + 1024);
+    asm::assemble(objs, c.header.as_deref(), ver, cp, &u[0..6.min(u.len())], &mut out);
+    prof::mark(3, t);
+    Ok(out.buf)
+}
+
+/* ================== Đo thời gian (chỉ khi dịch với --features prof) ================== */
+#[cfg(feature = "prof")]
+mod prof {
+    #[link(wasm_import_module = "env")]
+    extern "C" { pub fn now() -> f64; }
+    pub static mut T: [f64; 8] = [0.0; 8];
+    pub fn mark(i: usize, t0: f64) -> f64 { unsafe { let t = now(); T[i] += t - t0; t } }
+    pub fn start() -> f64 { unsafe { now() } }
+    #[no_mangle]
+    pub extern "C" fn prof_get(i: usize) -> f64 { unsafe { T[i] } }
+}
+#[cfg(not(feature = "prof"))]
+mod prof {
+    #[inline(always)] pub fn mark(_i: usize, t0: f64) -> f64 { t0 }
+    #[inline(always)] pub fn start() -> f64 { 0.0 }
+}
+
+/* ================== Giao tiếp WebAssembly ================== */
+static mut OUT: Vec<u8> = Vec::new();
+
+#[no_mangle]
+pub extern "C" fn alloc(n: usize) -> *mut u8 {
+    let mut v = vec![0u8; n];
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+/// # Safety
+/// p phải do `alloc(n)` trả về.
+#[no_mangle]
+pub unsafe extern "C" fn dealloc(p: *mut u8, n: usize) { drop(Vec::from_raw_parts(p, n, n)); }
+
+/// Đọc file DWG đã chép vào bộ nhớ tại p. Trả 0 nếu được; 1 nếu lỗi (băng là { err }).
+/// # Safety
+/// p, n phải là vùng do `alloc(n)` trả về.
+#[no_mangle]
+pub unsafe extern "C" fn parse(p: *const u8, n: usize, ver: u32, cp: u32) -> u32 {
+    let u = std::slice::from_raw_parts(p, n);
+    // Xin trước bộ nhớ một lần rồi trả lại cho bộ cấp phát: tránh hàng nghìn lần mở rộng bộ nhớ WebAssembly
+    // (mỗi lần mở rộng tốn kém; bản vẽ lớn cần gấp ~25 lần kích thước file)
+    {
+        let mut v: Vec<u8> = Vec::new();
+        let want = n.saturating_mul(28).min(1 << 30);
+        if v.try_reserve_exact(want).is_ok() { drop(v); }
+    }
+    let (res, code) = match parse_to(u, ver, cp) {
+        Ok(b) => (b, 0),
+        Err(e) => {
+            let mut o = Out::new(256);
+            o.obj(&vec![(K::err, Val::L(e))]);
+            (o.buf, 1)
+        }
+    };
+    *std::ptr::addr_of_mut!(OUT) = res;
+    code
+}
+#[no_mangle]
+pub extern "C" fn out_ptr() -> *const u8 { unsafe { (*std::ptr::addr_of!(OUT)).as_ptr() } }
+#[no_mangle]
+pub extern "C" fn out_len() -> usize { unsafe { (*std::ptr::addr_of!(OUT)).len() } }
+#[no_mangle]
+pub extern "C" fn out_free() { unsafe { *std::ptr::addr_of_mut!(OUT) = Vec::new(); } }
+/// Tên các khoá (cách nhau dấu phẩy) để JS dựng đối tượng
+#[no_mangle]
+pub extern "C" fn keys_ptr() -> *const u8 { keys::NAMES_JOINED.as_ptr() }
+#[no_mangle]
+pub extern "C" fn keys_len() -> usize { keys::NAMES_JOINED.len() }

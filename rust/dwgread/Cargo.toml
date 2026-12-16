@@ -1,0 +1,21 @@
+[package]
+name = "dwgread"
+version = "0.1.0"
+edition = "2021"
+description = "CADIQQ 2D - bo doc DWG (WebAssembly)"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[features]
+prof = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -34,9 +34,10 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 | Cài thư viện (một lần) | `npm install` |
 | Chạy bản desktop từ mã nguồn | `npm start` |
 | Chạy trong trình duyệt | `node tools/serve.js` → http://localhost:5180 |
-| Kiểm thử lõi (702 phép thử) | `npm test` |
+| Kiểm thử lõi (1185 phép thử) | `npm test` |
 | Kiểm tra bản desktop khởi động / mở-lưu DWG (bộ chuyển đổi giả lập) | `npm run smoke` · `npm run smoke:dwg` |
 | Đo hiệu năng | `node tools/bench.js [--file ban-ve.dwg]` |
+| Dựng lại bộ đọc DWG viết bằng Rust (cần Rust + đích `wasm32-unknown-unknown`) | `node tools/build-wasm.js` |
 | Đóng gói Windows (bộ cài + portable + `latest.yml`) | `npm run dist:win` |
 | Đóng gói macOS (chạy trên Mac) / Linux (chạy trên Linux) | `npm run dist:mac` · `npm run dist:linux` |
 | Phát hành lên GitHub Releases | `npm run release -- "ghi chú phát hành"` |
@@ -86,6 +87,9 @@ js/titlebar.js        Thanh tiêu đề + menu tự vẽ của bản desktop (Wi
 electron/main.js      Cửa sổ desktop, menu, hộp thoại mở/lưu, in, liên kết file, tự cập nhật (electron-updater)
 electron/preload.js   Cầu nối an toàn giữa giao diện và hệ điều hành (contextIsolation + sandbox)
 js/dwg.js             Đọc DWG R13/R14, 2000, 2004, 2010, 2013, 2018 (giải nén LZ77, Reed-Solomon, luồng bit) thành bản ghi như DXF
+rust/dwgread/         Bộ đọc DWG viết bằng Rust (biên dịch ra WebAssembly, không thư viện ngoài): cùng kết quả với js/dwg.js, nhanh hơn ở file lớn
+js/dwgrs-wasm.js      Mã WebAssembly của bộ đọc Rust (base64, do tools/build-wasm.js sinh ra — không sửa tay)
+js/dwgrs.js           Nạp bộ đọc Rust và chuyển kết quả nhị phân thành bản ghi; js/dwg.js dùng nó trước, lỗi thì quay về bộ đọc JS
 js/dwgw.js            Ghi DWG 2000/2004/2018 (AC1015/AC1018/AC1032) từ nội dung DXF R2018 của bản vẽ
 electron/oda.js       Gọi ODA File Converter (dự phòng): DWG ↔ DXF
 electron/pdfmerge.js  Ghép nhiều trang PDF khi in hàng loạt (PUBLISH)
@@ -236,6 +240,7 @@ Quản lý layer đầy đủ: bật/tắt, đóng băng, khoá, in/không in, m
 - **Lưu DXF R2018 (AC1032) — mặc định**: handle + liên kết chủ sở hữu, bảng BLOCK_RECORD, mục OBJECTS (từ điển, đối tượng LAYOUT), **mọi layout** (mỗi layout một khối `*Paper_Space…`, đúng tên, khổ giấy, thứ tự tab), VIEWPORT gốc (tâm/chiều cao nhìn, khoá tỉ lệ), LWPOLYLINE, **HATCH gốc** (biên có cung, mẫu ANSI/ISO, tỉ lệ, góc), **ELLIPSE/SPLINE gốc** (spline kín ghi dạng kẹp hai đầu; điểm đi qua giữ trong XDATA), MTEXT nhiều dòng, **TOLERANCE** (GD&T), DIMENSION có chữ dung sai theo cú pháp AutoCAD, **bề dày nét** (370) và **màu RGB** (420) của layer và đối tượng, chữ Unicode UTF-8. File được kiểm tra bằng thư viện ezdxf (audit 0 lỗi).
 - **Mở & lưu DWG bằng mã riêng** (cả bản cài đặt lẫn trình duyệt, không cần phần mềm ngoài):
   - **Đọc** DWG R13/R14, 2000, 2004, 2010, 2013, 2018 (AC1012…AC1032): layer, kiểu đường, kiểu chữ, kiểu kích thước, khối (kể cả khối động, thuộc tính), mọi layout và khung nhìn, LINE/ARC/CIRCLE/ELLIPSE/SPLINE/LWPOLYLINE/POLYLINE, TEXT/MTEXT, DIMENSION (7 loại), HATCH, TOLERANCE, màu RGB, bề dày nét, XDATA. Đọc ở luồng nền như DXF. Kết quả được so với bản DXF do ODA chuyển từ cùng file: khớp hoàn toàn (R14 không lưu bề dày nét).
+  - **Bộ đọc DWG viết bằng Rust** (WebAssembly) được dùng trước; nếu nó lỗi thì tự quay về bộ đọc JS, hai bộ đọc cho kết quả giống hệt nhau (có kiểm thử so khớp). Bản vẽ 158.000 đối tượng (DWG 2018, 19 MB) mở trong khoảng 5 s (trước đây không mở được, sửa giải nén xong vẫn mất gần 50 s): bộ đọc nhanh hơn, spline/ellipse đưa lên GPU theo sai số khung nhìn (không còn hàng chục triệu đỉnh khi khối chứa spline được chèn hàng trăm lần), bung khối sao chép đối tượng nhanh hơn.
   - **Đọc DWG 2007** (AC1021: vỏ Reed-Solomon xen kẽ, nén riêng của đời 2007) cũng bằng mã riêng. Nếu mã riêng gặp file lỗi, bản cài đặt tự thử lại bằng ODA.
   - **Ghi** DWG 2000 (AC1015), **2004** (AC1018) và **2018** (AC1032). 2004+: vỏ chia trang, nén LZ, đầu trang mã hoá, có tổng kiểm; 2018: chữ UTF-16 ở luồng chữ riêng, handle ở luồng riêng. Đã kiểm: ODA File Converter đọc lại các file thật (tới 1,6 MB) không cần sửa chữa và ra đúng nội dung bản gốc; từng đối tượng được so bit với file ODA ghi.
   - Mở DWG đời nào thì Lưu (Ctrl+S) giữ đời đó nếu mã riêng ghi được; DWG 2007/2010/2013 được lưu lại thành DWG 2004 (mọi AutoCAD từ 2004 đều mở được) — muốn giữ 2010/2013 thì dùng Lưu thành.

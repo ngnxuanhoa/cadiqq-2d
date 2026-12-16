@@ -60,7 +60,19 @@
   CAD.measureText = CAD.measureText || ((s, h) => s.length * h * 0.62);
   E.TEXT_LS = 1.667;
 
-  E.clone = (e) => JSON.parse(JSON.stringify(e));
+  /** Bản sao sâu, cùng kết quả với JSON.parse(JSON.stringify(e)) cho dữ liệu đối tượng (số không hữu hạn → null, bỏ undefined/hàm),
+   *  nhanh hơn nhiều lần (bung khối gọi cho mọi đối tượng con). Kiểu lạ (mảng định kiểu, có toJSON...) vẫn đi qua JSON. */
+  const cloneV = (v) => {
+    if (v === null) return null;
+    const t = typeof v;
+    if (t === 'number') return isFinite(v) ? v : null;
+    if (t !== 'object') return t === 'string' || t === 'boolean' ? v : undefined;
+    if (Array.isArray(v)) { const n = v.length, a = new Array(n); for (let i = 0; i < n; i++) { const x = cloneV(v[i]); a[i] = x === undefined ? null : x; } return a; }
+    const P = Object.getPrototypeOf(v);
+    if ((P !== Object.prototype && P !== null) || typeof v.toJSON === 'function') return JSON.parse(JSON.stringify(v));
+    const o = {}; for (const k in v) { const x = cloneV(v[k]); if (x !== undefined) o[k] = x; } return o;
+  };
+  E.clone = (e) => { const t = typeof e; if (e === undefined || t === 'function' || t === 'symbol') return JSON.parse(JSON.stringify(e)); return cloneV(e); };
 
   /* ---------- Nguyên thủy: L (đoạn), A (cung), C (tròn) ---------- */
   E.plineSegs = (e) => {

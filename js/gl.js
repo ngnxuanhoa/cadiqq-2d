@@ -29,13 +29,60 @@
     const n = nArc(r, sw, tol);
     for (let i = skipFirst ? 1 : 0; i <= n; i++) { const a = a0 + sw * i / n; out.push(c.x + r * Math.cos(a), c.y + r * Math.sin(a)); }
   }
+  /** Rút gọn dãy điểm mẫu (Douglas–Peucker): bỏ điểm cách dây cung ≤ tol. Spline/ellipse lấy mẫu dày cố định (64 điểm / nhịp);
+   *  xem xa thì vài đoạn là đủ — khối chứa nhiều spline chèn hàng trăm lần không còn sinh hàng chục triệu đỉnh. Trả về [x0,y0,x1,y1,...] */
+  function simplify(p, tol) {
+    const n = p.length; const o = [];
+    if (n < 3 || !(tol > 0)) { for (const q of p) o.push(q.x, q.y); return o; }
+    const keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1; const st = [0, n - 1]; const t2 = tol * tol;
+    while (st.length) {
+      const b = st.pop(), a = st.pop(); if (b - a < 2) continue;
+      const A = p[a], B = p[b], dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy; let im = -1, dm = t2;
+      for (let i = a + 1; i < b; i++) {
+        const q = p[i]; let ex = q.x - A.x, ey = q.y - A.y;
+        if (L > 0) { const t = Math.max(0, Math.min(1, (ex * dx + ey * dy) / L)); ex -= t * dx; ey -= t * dy; }
+        const d2 = ex * ex + ey * ey; if (d2 > dm) { dm = d2; im = i; }
+      }
+      if (im >= 0) { keep[im] = 1; st.push(a, im, im, b); }
+    }
+    for (let i = 0; i < n; i++) if (keep[i]) o.push(p[i].x, p[i].y);
+    return o;
+  }
+  /** Spline lấy mẫu thích nghi theo sai số: mỗi nhịp nút 4 đoạn, chia đôi khi điểm giữa lệch dây cung > tol,
+   *  dày nhất 64 đoạn / nhịp như CAD.Curves.sSamples. Khối chèn nhiều lần: mỗi bản sao là spline mới (không dùng được bộ đệm mẫu),
+   *  nên xem xa chỉ tính vài điểm / nhịp thay vì 64. */
+  function splinePts(s, tol) {
+    const CV = CAD.Curves;
+    if (!(tol > 0) || !s.ctrl || !s.knots || !(s.deg >= 1) || s.knots.length < s.ctrl.length + s.deg + 1) return simplify(CV.curvePts(s), tol);
+    const [u0, u1] = CV.sDom(s); const kn = [];
+    for (const k of s.knots) if (k >= u0 && k <= u1 && (!kn.length || k > kn[kn.length - 1])) kn.push(k);
+    if (kn.length < 2) return simplify(CV.curvePts(s), tol);
+    const o = []; let P = CV.sPt(s, kn[0]); o.push(P.x, P.y);
+    if (s.deg <= 1) { for (let i = 1; i < kn.length; i++) { P = CV.sPt(s, kn[i]); o.push(P.x, P.y); } return o; }
+    const t2 = tol * tol;
+    const seg = (ua, A, ub, B, lv) => { // ghi các điểm sau A đến hết B
+      if (lv < 4) {
+        const um = (ua + ub) / 2, Q = CV.sPt(s, um);
+        const dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy; let ex = Q.x - A.x, ey = Q.y - A.y;
+        if (L > 0) { const t = Math.max(0, Math.min(1, (ex * dx + ey * dy) / L)); ex -= t * dx; ey -= t * dy; }
+        if (ex * ex + ey * ey > t2) { seg(ua, A, um, Q, lv + 1); seg(um, Q, ub, B, lv + 1); return; }
+      }
+      o.push(B.x, B.y);
+    };
+    for (let i = 0; i + 1 < kn.length; i++) {
+      const a = kn[i], b = kn[i + 1];
+      for (let j = 0; j < 4; j++) { const ua = a + (b - a) * j / 4, ub = j === 3 ? b : a + (b - a) * (j + 1) / 4; const B = CV.sPt(s, ub); seg(ua, P, ub, B, 0); P = B; }
+    }
+    return o;
+  }
   /** Các đường gấp khúc [x0,y0,x1,y1,...] của đối tượng đơn giản, sai số dây cung ≤ tol (đơn vị thế giới) */
   function tess(e, tol) {
     switch (e.type) {
       case 'line': return [[e.p1.x, e.p1.y, e.p2.x, e.p2.y]];
       case 'circle': { const o = []; arcPts(o, e.c, e.r, 0, -Math.PI * 2, tol); return [o]; } // cùng chiều Canvas2D (nét đứt khớp pha)
       case 'arc': { const o = []; arcPts(o, e.c, e.r, e.a1, G.sweep(e.a1, e.a2), tol); return [o]; }
-      case 'ellipse': case 'spline': { const p = CAD.Curves.curvePts(e); const o = []; for (const q of p) o.push(q.x, q.y); return [o]; }
+      case 'spline': return [splinePts(e, tol)];
+      case 'ellipse': return [simplify(CAD.Curves.curvePts(e), tol)];
       case 'pline': {
         const segs = E.plineSegs(e); const out = []; let cur = null, lx = NaN, ly = NaN;
         if (!segs.length && e.pts && e.pts.length) return [[e.pts[0].x, e.pts[0].y, e.pts[0].x, e.pts[0].y]];

@@ -1,0 +1,117 @@
+/* CADIQQ 2D - Nạp bộ đọc DWG viết bằng Rust (WebAssembly, mã nguồn ở rust/dwgread).
+   CAD.DWGRS.read(u8, ver, cp, decodeAnsi) đọc cả file và trả về đúng kết quả mà CAD.DWG.parse của bộ đọc JS trả về
+   ({ layers, blocks, entities, header, … }), hoặc null khi chưa sẵn sàng; { err } khi file hỏng.
+   Mỗi lần đọc dùng một phiên bản (instance) mới để bộ nhớ WebAssembly của file trước được giải phóng. */
+(function (CAD) {
+  'use strict';
+  let mod = null; let spare = null; let pending = null; let failed = '';
+  /** Hàm giải mã chữ ANSI theo bảng mã cho lần đọc đang chạy (Rust gọi sang khi chữ có ký tự ngoài ASCII) */
+  let ansiFn = null;
+
+  function wasmBytes() {
+    const b64 = CAD.DWGRS_WASM; if (!b64) return null;
+    if (typeof Buffer !== 'undefined' && Buffer.from) return new Uint8Array(Buffer.from(b64, 'base64'));
+    const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u;
+  }
+  /** Hàm nhập cho một phiên bản: cần bộ nhớ của chính phiên bản đó */
+  function imports(box) {
+    return { env: {
+      ansi(src, len, cp, dst, cap) {
+        const mem = box.inst.exports.memory.buffer;
+        const raw = new Uint8Array(mem, src, len);
+        const s = ansiFn ? ansiFn(raw, cp) : String.fromCharCode.apply(null, raw);
+        const n = Math.min(s.length, cap); const out = new Uint16Array(box.inst.exports.memory.buffer, dst, n);
+        for (let i = 0; i < n; i++) out[i] = s.charCodeAt(i);
+        return n;
+      },
+      now: () => performance.now(),
+    } };
+  }
+  /** Tạo sẵn một phiên bản: đồng bộ nếu được (Node, worker), không thì bất đồng bộ (luồng chính của trình duyệt chặn biên dịch đồng bộ > 4 KB) */
+  function prepare() {
+    if (spare || pending || failed || typeof WebAssembly === 'undefined') return;
+    try {
+      if (!mod) { const b = wasmBytes(); if (!b) { failed = 'no-wasm'; return; } mod = new WebAssembly.Module(b); }
+      const box = {}; box.inst = new WebAssembly.Instance(mod, imports(box)); spare = box.inst; return;
+    } catch (e) { /* luồng chính: chuyển sang bất đồng bộ */ }
+    const b = mod ? null : wasmBytes(); if (!mod && !b) { failed = 'no-wasm'; return; }
+    const box = {};
+    pending = (mod ? Promise.resolve(mod) : WebAssembly.compile(b))
+      .then((m) => { mod = m; return WebAssembly.instantiate(m, imports(box)); })
+      .then((i) => { box.inst = i; spare = i; pending = null; })
+      .catch((e) => { failed = String(e && e.message || e); pending = null; });
+  }
+  /** Chờ bộ đọc sẵn sàng (dùng khi kiểm thử) */
+  function ready() { prepare(); return pending ? pending.then(() => !!spare) : Promise.resolve(!!spare); }
+
+  let KEYS = null;
+  function keysOf(ex) { if (!KEYS) KEYS = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.keys_ptr(), ex.keys_len())).split(','); return KEYS; }
+
+  /** Spline đi qua điểm: dựng nút/điểm điều khiển bằng Curves.fitTangents như bộ đọc JS, chèn vào chỗ đánh dấu (mã -1) */
+  function fixSpline(rec) {
+    const sf = rec.sf; delete rec.sf;
+    const g = rec.g; const at = g.findIndex((x) => x[0] === -1); if (at < 0) return;
+    const CV = CAD.Curves; let s2 = null;
+    try { s2 = CV && sf.deg === 3 ? CV.fitTangents(sf.fit, sf.t0, sf.t1, sf.kp | 0) : null; } catch (e) { s2 = null; }
+    const ins = [];
+    if (s2) { for (const k of s2.knots) ins.push([40, k]); for (const p of s2.ctrl) ins.push([10, p.x], [20, p.y]); }
+    g.splice(at, 1, ...ins);
+  }
+
+  /** Dựng lại giá trị từ băng nhị phân (định dạng: xem Out trong rust/dwgread/src/lib.rs) */
+  function decode(buf, keys, cp, ansi) {
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength); let p = 0;
+    const names = []; // chữ Latin-1 theo thứ tự xuất hiện
+    const strs = []; // chữ lặp lại (tên lớp, kiểu đường, khối…)
+    const u16 = (n) => {
+      if (p & 1) p++;
+      const a = new Uint16Array(buf.buffer, buf.byteOffset + p, n); p += n * 2;
+      if (n <= 8192) return String.fromCharCode.apply(null, a);
+      let s = ''; for (let k = 0; k < n; k += 8192) s += String.fromCharCode.apply(null, a.subarray(k, Math.min(n, k + 8192))); return s;
+    };
+    function val() {
+      const t = buf[p++];
+      switch (t) {
+        case 1: { const o = {}; for (;;) { const k = buf[p++]; if (k === 255) break; o[keys[k]] = val(); } if (o.sf !== undefined) fixSpline(o); return o; }
+        case 3: { const n = dv.getUint32(p, true); p += 4; const a = new Array(n); for (let k = 0; k < n; k++) a[k] = val(); return a; }
+        case 6: { const x = dv.getFloat64(p, true); p += 8; return x; }
+        case 8: return true;
+        case 9: return false;
+        case 10: return null;
+        case 11: { const n = dv.getUint32(p, true); p += 4; const s = ansi(buf.subarray(p, p + n), cp); p += n; return s; }
+        case 12: { const n = dv.getUint32(p, true); p += 4; return u16(n); }
+        case 13: { const n = dv.getUint32(p, true); p += 4; const b = buf.slice(p, p + n); p += n; return b; }
+        case 14: { const x = dv.getFloat64(p, true), y = dv.getFloat64(p + 8, true); p += 16; return { x, y }; }
+        case 15: { const x = dv.getFloat64(p, true), y = dv.getFloat64(p + 8, true), z = dv.getFloat64(p + 16, true); p += 24; return { x, y, z }; }
+        case 16: { const n = dv.getUint32(p, true); p += 4; const s = String.fromCharCode.apply(null, buf.subarray(p, p + n)); p += n; names.push(s); return s; }
+        case 17: { const k = dv.getUint32(p, true); p += 4; return names[k]; }
+        case 18: { const n = dv.getUint32(p, true); p += 4; const o = {}; for (let k = 0; k < n; k++) { const key = val(); o[key] = val(); } return o; }
+        case 19: { const n = dv.getUint32(p, true); p += 4; const a = new Array(n); for (let k = 0; k < n; k++) { const c = dv.getInt32(p, true); p += 4; a[k] = [c, val()]; } return a; }
+        case 20: { const s = val(); strs.push(s); return s; }
+        case 21: { const k = dv.getUint32(p, true); p += 4; return strs[k]; }
+        default: throw new Error('DWGRS: băng hỏng (' + t + ' tại ' + (p - 1) + ')');
+      }
+    }
+    return val();
+  }
+
+  /** Đọc file DWG bằng Rust → kết quả như CAD.DWG.parse. ansi(raw, cp) giải mã chữ theo bảng mã (decodeAnsi của dwg.js). */
+  function read(u8, ver, cp, ansi) {
+    prepare();
+    const inst = spare; if (!inst) return null;
+    spare = null;
+    ansiFn = ansi;
+    try {
+      const ex = inst.exports; const n = u8.length;
+      const p = ex.alloc(n); new Uint8Array(ex.memory.buffer, p, n).set(u8);
+      const code = ex.parse(p, n, ver, cp);
+      const tape = new Uint8Array(ex.memory.buffer, ex.out_ptr(), ex.out_len()).slice();
+      const top = decode(tape, keysOf(ex), cp, ansi);
+      if (code !== 0) return { err: top.err || 'lỗi' };
+      return top;
+    } finally { ansiFn = null; prepare(); }
+  }
+
+  CAD.DWGRS = { read, ready, prepare, get failed() { return failed; }, get available() { return !!(spare || mod); } };
+  if (CAD.DWGRS_WASM) prepare();
+})(globalThis.CAD = globalThis.CAD || {});

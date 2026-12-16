@@ -1,0 +1,807 @@
+//! Ghép đối tượng → kết quả giống `CAD.DWG.parse` của js/dwg.js:
+//! { layers, blocks, entities, header, unsupported, ltypes, layoutObjs, blockRecords, blockReps, visParams, dwg }.
+//! Làm đúng từng bước như parse()/toRec()/hatchRec()/eedPairs()/readHeader() bên JS để kết quả giống hệt.
+
+use crate::keys::K;
+use crate::{Bits, Obj, Out, Str, Val, R14, R2000, R2004, R2007, R2010, R2013};
+use std::collections::HashMap;
+
+/* ---------- chữ (UTF-16 như chuỗi JS) ---------- */
+pub type U16 = Vec<u16>;
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+extern "C" {
+    /// JS giải mã chữ ANSI theo bảng mã (decodeAnsi của dwg.js), ghi UTF-16 vào dst; trả số ký tự
+    fn ansi(src: *const u8, len: usize, cp: u32, dst: *mut u16, cap: usize) -> usize;
+}
+#[cfg(not(target_arch = "wasm32"))]
+unsafe fn ansi(src: *const u8, len: usize, _cp: u32, dst: *mut u16, cap: usize) -> usize {
+    let s = std::slice::from_raw_parts(src, len);
+    let n = len.min(cap);
+    for (k, &c) in s.iter().take(n).enumerate() { *dst.add(k) = c as u16; }
+    n
+}
+
+/// \U+XXXX → ký tự (như uesc của dwg.js)
+fn uesc(s: &[u16]) -> U16 {
+    let hexv = |c: u16| -> Option<u16> {
+        match c { 0x30..=0x39 => Some(c - 0x30), 0x41..=0x46 => Some(c - 0x41 + 10), 0x61..=0x66 => Some(c - 0x61 + 10), _ => None }
+    };
+    let mut out = Vec::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        if s[i] == b'\\' as u16 && i + 6 < s.len() + 0 && s[i + 1] == b'U' as u16 && s[i + 2] == b'+' as u16 {
+            if let (Some(a), Some(b), Some(c), Some(d)) = (hexv(s[i + 3]), hexv(s[i + 4]), hexv(s[i + 5]), hexv(s[i + 6])) {
+                out.push(a << 12 | b << 8 | c << 4 | d);
+                i += 7;
+                continue;
+            }
+        }
+        out.push(s[i]);
+        i += 1;
+    }
+    out
+}
+pub fn decode_ansi(b: &[u8], cp: u32) -> U16 {
+    if b.iter().all(|&c| c <= 0x7f) {
+        let w: U16 = b.iter().map(|&c| c as u16).collect();
+        return if w.windows(3).any(|x| x == [b'\\' as u16, b'U' as u16, b'+' as u16]) { uesc(&w) } else { w };
+    }
+    let mut dst: U16 = vec![0; b.len() * 2 + 16];
+    let n = unsafe { ansi(b.as_ptr(), b.len(), cp, dst.as_mut_ptr(), dst.len()) };
+    dst.truncate(n.min(dst.len()));
+    dst
+}
+fn s16(s: &Str, cp: u32) -> U16 {
+    match s { Str::A(b) => decode_ansi(b, cp), Str::U(w) => w.clone() }
+}
+fn lit(s: &str) -> U16 { s.encode_utf16().collect() }
+fn upper(s: &[u16]) -> U16 {
+    if s.iter().all(|&c| c < 0x80) { return s.iter().map(|&c| if (0x61..=0x7a).contains(&c) { c - 32 } else { c }).collect(); }
+    let mut out = Vec::with_capacity(s.len());
+    for r in char::decode_utf16(s.iter().cloned()) {
+        match r {
+            Ok(c) => { for u in c.to_uppercase() { let mut b = [0u16; 2]; out.extend_from_slice(u.encode_utf16(&mut b)); } }
+            Err(e) => out.push(e.unpaired_surrogate()),
+        }
+    }
+    out
+}
+fn eq_ascii_ci(s: &[u16], lit: &str) -> bool {
+    s.len() == lit.len() && s.iter().zip(lit.bytes()).all(|(&a, b)| a < 0x80 && (a as u8).to_ascii_lowercase() == b.to_ascii_lowercase())
+}
+/// /^\*paper_space\d*$/i
+fn is_paper(s: &[u16]) -> bool {
+    s.len() >= 12 && s[0] == b'*' as u16 && eq_ascii_ci(&s[1..12], "paper_space") && s[12..].iter().all(|&c| (0x30..=0x39).contains(&c))
+}
+/// handle → chữ hex in hoa (h.toString(16).toUpperCase())
+fn hex(h: f64) -> U16 {
+    if h < 0.0 { let mut v = lit("-"); v.extend(hex(-h)); return v; }
+    lit(&format!("{:X}", h as u64))
+}
+#[inline]
+fn truthy(v: Option<&Val>) -> bool {
+    match v {
+        None | Some(Val::Null) => false,
+        Some(Val::N(x)) => *x != 0.0 && !x.is_nan(),
+        Some(Val::B(b)) => *b,
+        Some(Val::S(Str::A(b))) => !b.is_empty(),
+        Some(Val::S(Str::U(w))) => !w.is_empty(),
+        Some(Val::L(s)) => !s.is_empty(),
+        _ => true,
+    }
+}
+#[inline]
+fn tn(x: f64) -> bool { x != 0.0 && !x.is_nan() }
+/// JS ToInt32
+fn i32of(x: f64) -> i32 {
+    if !x.is_finite() { return 0; }
+    let t = x.trunc();
+    let m = t.rem_euclid(4294967296.0);
+    (m as u64 as u32) as i32
+}
+
+/* ---------- đọc trường đối tượng (trường gán sau thắng, như JS) ---------- */
+#[inline]
+fn gv(o: &Obj, k: K) -> Option<&Val> { o.iter().rev().find(|(kk, _)| *kk == k).map(|(_, v)| v) }
+#[inline]
+fn gn(o: &Obj, k: K) -> Option<f64> { match gv(o, k) { Some(Val::N(x)) => Some(*x), _ => None } }
+fn gnum(o: &Obj, k: K) -> f64 { gn(o, k).unwrap_or(f64::NAN) }
+fn gstr(o: &Obj, k: K) -> Option<&Str> { match gv(o, k) { Some(Val::S(s)) => Some(s), _ => None } }
+fn garr(o: &Obj, k: K) -> Option<&Vec<Val>> { match gv(o, k) { Some(Val::A(a)) => Some(a), _ => None } }
+fn gobj(o: &Obj, k: K) -> Option<&Obj> { match gv(o, k) { Some(Val::O(x)) => Some(x), _ => None } }
+/// kiểu luôn là trường đầu tiên
+#[inline]
+fn gtype(o: &Obj) -> &str { match o.first() { Some((K::type_, Val::L(s))) => s, _ => match gv(o, K::type_) { Some(Val::L(s)) => s, _ => "" } } }
+
+/// Bảng giữ thứ tự chèn như đối tượng JS: gán lại một khoá thì giữ chỗ cũ, thay giá trị
+struct OMap<V> { list: Vec<(U16, V)>, at: HashMap<U16, usize> }
+impl<V> OMap<V> {
+    fn new() -> Self { OMap { list: Vec::new(), at: HashMap::new() } }
+    fn set(&mut self, k: U16, v: V) {
+        if let Some(&i) = self.at.get(&k) { self.list[i].1 = v; } else { self.at.insert(k.clone(), self.list.len()); self.list.push((k, v)); }
+    }
+}
+fn pt(v: &Val) -> (f64, f64) {
+    match v {
+        Val::P2(x, y) | Val::P3(x, y, _) => (*x, *y),
+        Val::O(o) => (gnum(o, K::x), gnum(o, K::y)),
+        _ => (f64::NAN, f64::NAN),
+    }
+}
+fn ptz(v: &Val) -> f64 { match v { Val::P3(_, _, z) => *z, Val::O(o) => gnum(o, K::z), _ => f64::NAN } }
+fn gpt(o: &Obj, k: K) -> Option<(f64, f64)> { match gv(o, k) { Some(v @ (Val::P2(..) | Val::P3(..) | Val::O(_))) => Some(pt(v)), _ => None } }
+
+/* ---------- giá trị trong bản ghi ---------- */
+pub enum GV { N(f64), S(U16), I(U16) }
+type G = Vec<(i32, GV)>;
+pub struct Rec { ty: &'static str, tys: Option<String>, g: G, attribs: Option<Vec<Rec>>, vertices: Option<Vec<G>>, sf: Option<usize> }
+
+/// Khoá map của JS (SameValueZero): -0 = 0
+#[inline]
+fn hk(h: f64) -> u64 { if h == 0.0 { 0 } else { h.to_bits() } }
+
+const R2D: f64 = 180.0 / std::f64::consts::PI;
+fn lw_of(i: i32) -> i32 { crate::lw_of(i) }
+
+/* ---------- EED → cặp mã (1000…1071) ---------- */
+fn eed_pairs(data: &[u8], ver: u32, cp: u32) -> G {
+    let mut r = Bits::new(data, 0, ver);
+    let mut out: G = Vec::new();
+    while ((r.pos >> 3) as usize) < data.len() {
+        let c = r.rc();
+        if c == 0 {
+            if ver >= R2007 { let n = r.rs(); let s: U16 = (0..n).map(|_| r.rs() as u16).collect(); out.push((1000, GV::S(s))); }
+            else { let n = r.rc(); r.rs(); let b = r.bytes(n as usize); out.push((1000, GV::S(decode_ansi(&b, cp)))); }
+        } else if c == 2 { out.push((1002, GV::S(lit(if r.rc() != 0 { "}" } else { "{" })))); }
+        else if c == 3 || c == 5 {
+            let b = r.bytes(8);
+            let mut h = String::new();
+            for x in b { h.push_str(&format!("{:02x}", x)); }
+            let t = h.trim_start_matches('0');
+            let t = if t.is_empty() { "0" } else { t };
+            out.push((1000 + c as i32, GV::S(lit(&t.to_uppercase()))));
+        } else if c == 4 { let n = r.rc(); r.bytes(n as usize); }
+        else if (10..=13).contains(&c) {
+            let x = r.rd(); let y = r.rd(); let z = r.rd();
+            out.push((1000 + c as i32, GV::N(x))); out.push((1020 + c as i32, GV::N(y))); out.push((1030 + c as i32, GV::N(z)));
+        } else if (40..=42).contains(&c) { out.push((1000 + c as i32, GV::N(r.rd()))); }
+        else if c == 70 { out.push((1070, GV::N(r.rs_s() as f64))); }
+        else if c == 71 { out.push((1071, GV::N(r.rl_s() as f64))); }
+        else if c == 1 { if ver >= R2007 { let n = r.rs(); r.bytes(n as usize * 2); } else { let n = r.rc(); r.rs(); r.bytes(n as usize); } }
+        else { break; }
+    }
+    out
+}
+
+/* ---------- biến hệ thống (phần Header) ---------- */
+pub enum HVal { N(f64), P(f64, f64) }
+fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
+    let mut v: Vec<(&'static str, HVal)> = Vec::new();
+    let mut r = Bits::new(sec, 16, ver);
+    let mut hr_own: Option<Bits> = None;
+    if ver >= R2007 {
+        r.rl();
+        let hs = ver >= R2010 && crate::rl(sec, 20) == 0;
+        if hs { r.rl(); }
+        let bitsize = r.rl() as i64;
+        let end = bitsize + if hs { 192 } else { 160 };
+        r.set_ss(sec, end);
+        let mut h = Bits::new(sec, 0, ver);
+        h.pos = end;
+        hr_own = Some(h);
+    } else { r.rl(); }
+    macro_rules! H { () => {{ match hr_own.as_mut() { Some(h) => h.h().1, None => r.h().1 } }}; }
+    macro_rules! B { () => { r.b() }; }
+    macro_rules! BS { () => { r.bs() }; }
+    macro_rules! BL { () => { r.bl() }; }
+    macro_rules! BD { () => { r.bd() }; }
+    macro_rules! T { () => { r.t() }; }
+    if ver >= R2013 { r.bll(); }
+    BD!(); BD!(); BD!(); BD!(); T!(); T!(); T!(); T!(); BL!(); BL!();
+    if ver <= R14 { BS!(); }
+    if ver < R2004 { H!(); }
+    B!(); B!(); if ver <= R14 { B!(); } B!(); B!(); B!(); B!(); B!(); B!(); B!(); if ver <= R14 { B!(); } if ver >= R2004 { B!(); }
+    B!(); B!(); B!(); B!(); if ver <= R14 { B!(); B!(); }
+    B!(); B!(); if ver <= R14 { B!(); }
+    v.push(("TILEMODE", HVal::N(B!() as f64))); B!(); B!(); if ver <= R14 { B!(); }
+    B!(); B!(); BS!(); if ver <= R14 { BS!(); }
+    BS!(); BS!(); BS!(); BS!(); BS!(); if ver <= R14 { BS!(); }
+    v.push(("ATTMODE", HVal::N(BS!() as f64))); if ver <= R14 { BS!(); }
+    BS!(); if ver <= R14 { BS!(); }
+    if ver >= R2004 { BL!(); BL!(); BL!(); }
+    for _ in 0..5 { BS!(); }
+    for _ in 0..14 { BS!(); }
+    v.push(("LTSCALE", HVal::N(BD!()))); v.push(("TEXTSIZE", HVal::N(BD!())));
+    for _ in 0..7 { BD!(); }
+    for _ in 0..5 { BD!(); }
+    for _ in 0..7 { BD!(); }
+    T!();
+    BL!(); BL!(); BL!(); BL!(); if ver >= R2004 { BL!(); BL!(); BL!(); }
+    BL!(); BL!(); BL!(); BL!();
+    r.cmc();
+    r.h();
+    v.push(("CLAYER", HVal::N(H!()))); v.push(("TEXTSTYLE", HVal::N(H!()))); v.push(("CELTYPE", HVal::N(H!()))); if ver >= R2007 { H!(); } v.push(("DIMSTYLE", HVal::N(H!()))); H!();
+    if ver >= R2000 { BD!(); }
+    r.bd3(); r.bd3(); r.bd3(); r.rd2(); let pm = r.rd2(); v.push(("PLIMMAX", HVal::P(pm[0], pm[1]))); BD!(); r.bd3(); r.bd3(); r.bd3(); H!();
+    if ver >= R2000 { H!(); BS!(); H!(); for _ in 0..6 { r.bd3(); } }
+    r.bd3(); r.bd3(); r.bd3(); r.rd2(); r.rd2(); BD!(); r.bd3(); r.bd3(); r.bd3(); H!();
+    if ver >= R2000 { H!(); BS!(); H!(); for _ in 0..6 { r.bd3(); } T!(); T!(); }
+    if ver <= R14 {
+        for _ in 0..11 { B!(); }
+        r.rc(); r.rc(); B!(); B!(); r.rc(); r.rc(); r.rc(); B!(); r.rc(); r.rc(); r.rc(); r.rc(); BS!(); BS!();
+        v.push(("DIMDEC", HVal::N(BS!() as f64))); BS!(); BS!(); BS!(); H!();
+    }
+    v.push(("DIMSCALE", HVal::N(BD!()))); v.push(("DIMASZ", HVal::N(BD!()))); for _ in 0..7 { BD!(); }
+    if ver >= R2007 { BD!(); BD!(); BS!(); r.cmc(); }
+    if ver >= R2000 { for _ in 0..6 { B!(); } BS!(); BS!(); BS!(); }
+    if ver >= R2007 { BS!(); }
+    v.push(("DIMTXT", HVal::N(BD!()))); BD!(); v.push(("DIMTSZ", HVal::N(BD!()))); for _ in 0..5 { BD!(); }
+    if ver <= R14 { T!(); T!(); T!(); T!(); T!(); }
+    if ver >= R2000 { BD!(); B!(); BS!(); B!(); B!(); B!(); B!(); }
+    r.cmc(); r.cmc(); r.cmc();
+    if ver >= R2000 { BS!(); v.push(("DIMDEC", HVal::N(BS!() as f64))); }
+    v
+}
+
+/* ---------- ghép ---------- */
+struct X<'a> {
+    objs: &'a [(f64, Obj)],
+    kids: &'a HashMap<Option<u64>, Vec<usize>>,
+    layer_name: &'a HashMap<u64, U16>,
+    lt_name: &'a HashMap<u64, U16>,
+    blk_name: &'a HashMap<u64, U16>,
+    app_name: &'a HashMap<u64, U16>,
+    ver: u32,
+    cp: u32,
+    paper: bool,
+}
+/// bộ đếm "kiểu (lỗi đọc)" theo thứ tự xuất hiện
+pub struct Unsup { pub list: Vec<(String, f64)> }
+impl Unsup { fn add(&mut self, k: String) { if let Some(e) = self.list.iter_mut().find(|e| e.0 == k) { e.1 += 1.0; } else { self.list.push((k, 1.0)); } } }
+
+fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec> {
+    let o = &x.objs[oi].1;
+    let otype = gtype(o);
+    if truthy(gv(o, K::err)) { uns.add(format!("{} (lỗi đọc)", otype)); return None; }
+    let mut g: G = Vec::with_capacity(16);
+    macro_rules! P { ($c:expr, $p:expr) => {{ let (px, py) = $p; g.push(($c, GV::N(px))); g.push(($c + 10, GV::N(py))); }}; }
+    let deg = |a: f64| a * R2D;
+    let handle = x.objs[oi].0;
+    g.push((5, GV::S(hex(handle))));
+    let ln = gn(o, K::layerH).and_then(|h| x.layer_name.get(&hk(h))).cloned().unwrap_or_else(|| lit("0"));
+    g.push((8, GV::I(ln)));
+    // màu
+    let (mut ci, mut tc) = (256.0f64, None::<f64>);
+    if let Some(c) = gobj(o, K::color) {
+        ci = gnum(c, K::idx);
+        if let Some(rgb) = gn(c, K::rgb) {
+            let rgb = rgb as u32; let hi = rgb >> 24;
+            if hi == 0xc2 { tc = Some((rgb & 0xffffff) as f64); } else if hi == 0xc3 { ci = (rgb & 0xff) as f64; } else if hi == 0xc1 { ci = 256.0; } else if hi == 0xc0 { ci = 0.0; }
+        }
+    }
+    if ci != 256.0 { g.push((62, GV::N(ci))); }
+    if let Some(t) = tc { g.push((420, GV::N(t))); }
+    let lt_of = |h: Option<f64>| -> U16 { h.and_then(|h| x.lt_name.get(&hk(h))).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| lit("BYLAYER")) };
+    if x.ver <= R14 {
+        if !truthy(gv(o, K::bylt)) && gn(o, K::ltH).is_some() { g.push((6, GV::I(lt_of(gn(o, K::ltH))))); }
+    } else {
+        let ltf = gn(o, K::ltf);
+        if ltf == Some(1.0) { g.push((6, GV::I(lit("BYBLOCK")))); }
+        else if ltf == Some(2.0) { g.push((6, GV::I(lit("CONTINUOUS")))); }
+        else if ltf == Some(3.0) { g.push((6, GV::I(lt_of(gn(o, K::ltH))))); }
+    }
+    if let Some(lw) = gn(o, K::lw) { let w = lw_of(lw as i32); if w >= 0 { g.push((370, GV::N(w as f64))); } }
+    if let Some(lts) = gn(o, K::lts) { if (lts - 1.0).abs() > 1e-12 { g.push((48, GV::N(lts))); } }
+    if i32of(gnum(o, K::invis)) & 1 != 0 { g.push((60, GV::N(1.0))); }
+    if x.paper { g.push((67, GV::N(1.0))); }
+    macro_rules! ez { () => {{ if let Some(e) = gv(o, K::ex) { let z = ptz(e); if z < 0.0 { g.push((230, GV::N(z))); } } }}; }
+    let mut rec = Rec { ty: "", tys: Some(otype.to_string()), g: Vec::new(), attribs: None, vertices: None, sf: None };
+    let txt = |k: K| -> U16 { match gstr(o, k) { Some(s) => s16(s, x.cp), None => Vec::new() } };
+    let orz = |k: K, d: f64| -> f64 { match gn(o, k) { Some(v) if tn(v) => v, _ => d } };
+    let pts = |k: K| -> Vec<(f64, f64)> { garr(o, k).map(|a| a.iter().map(pt).collect()).unwrap_or_default() };
+    match otype {
+        "LINE" => { P!(10, gpt(o, K::p1).unwrap_or((f64::NAN, f64::NAN))); P!(11, gpt(o, K::p2).unwrap_or((f64::NAN, f64::NAN))); }
+        "CIRCLE" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); ez!(); }
+        "ARC" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); g.push((50, GV::N(deg(gnum(o, K::a1))))); g.push((51, GV::N(deg(gnum(o, K::a2))))); ez!(); }
+        "POINT" => { P!(10, gpt(o, K::p).unwrap()); }
+        "SOLID" | "TRACE" => { for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } ez!(); }
+        "3DFACE" => { for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } }
+        "ELLIPSE" => {
+            P!(10, gpt(o, K::c).unwrap()); P!(11, gpt(o, K::maj).unwrap());
+            g.push((40, GV::N(gnum(o, K::ratio)))); g.push((41, GV::N(gnum(o, K::t1)))); g.push((42, GV::N(gnum(o, K::t2)))); ez!();
+        }
+        "LWPOLYLINE" => {
+            g.push((70, GV::N(if truthy(gv(o, K::closed)) { 1.0 } else { 0.0 })));
+            if let Some(cw) = gn(o, K::cw) { if tn(cw) { g.push((43, GV::N(cw))); } }
+            let bl: Vec<f64> = garr(o, K::bulge).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
+            for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10, p); if let Some(&b) = bl.get(i) { if tn(b) { g.push((42, GV::N(b))); } } }
+            ez!();
+        }
+        "SPLINE" => {
+            let mut fl = 8; if truthy(gv(o, K::closed)) { fl |= 1; } if truthy(gv(o, K::periodic)) { fl |= 2; } if truthy(gv(o, K::rational)) { fl |= 4; }
+            g.push((70, GV::N(fl as f64))); g.push((71, GV::N(gnum(o, K::deg))));
+            if let Some(fit) = garr(o, K::fit) {
+                // spline đi qua điểm: JS dựng nút/điểm điều khiển (Curves.fitTangents) rồi chèn vào chỗ đánh dấu
+                g.push((-1, GV::N(0.0)));
+                for p in fit { P!(11, pt(p)); }
+                rec.sf = Some(oi);
+                sfs.push(oi);
+            } else {
+                for v in garr(o, K::knots).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(k) = v { g.push((40, GV::N(*k))); } }
+                let rat = truthy(gv(o, K::rational));
+                let ws = garr(o, K::w);
+                for (i, p) in garr(o, K::ctrl).map(|a| a.as_slice()).unwrap_or(&[]).iter().enumerate() {
+                    P!(10, pt(p));
+                    if rat { let w = ws.and_then(|a| a.get(i)).map(|v| if let Val::N(x) = v { *x } else { f64::NAN }).unwrap_or(f64::NAN); g.push((41, GV::N(w))); }
+                }
+            }
+        }
+        "TEXT" | "ATTRIB" | "ATTDEF" => {
+            P!(10, gpt(o, K::ip).unwrap());
+            if let Some(ap) = gpt(o, K::ap) { P!(11, ap); }
+            g.push((40, GV::N(gnum(o, K::ht)))); g.push((1, GV::S(txt(K::text)))); g.push((50, GV::N(deg(orz(K::rot, 0.0)))));
+            g.push((41, GV::N(gnum(o, K::wf)))); g.push((72, GV::N(gnum(o, K::ha))));
+            g.push((if otype == "TEXT" { 73 } else { 74 }, GV::N(gnum(o, K::va)))); ez!();
+            if otype != "TEXT" {
+                g.push((2, GV::S(txt(K::tag)))); g.push((70, GV::N(orz(K::aflags, 0.0))));
+                if otype == "ATTDEF" { g.push((3, GV::S(txt(K::prompt)))); }
+            }
+        }
+        "MTEXT" => {
+            P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap());
+            g.push((40, GV::N(gnum(o, K::ht)))); g.push((41, GV::N(gnum(o, K::width)))); g.push((71, GV::N(orz(K::attach, 1.0)))); g.push((1, GV::S(txt(K::text)))); ez!();
+        }
+        "LEADER" => { for p in pts(K::pts) { P!(10, p); } }
+        "TOLERANCE" => { P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap()); g.push((1, GV::S(txt(K::text)))); }
+        "INSERT" | "MINSERT" => {
+            rec.tys = None; rec.ty = "INSERT";
+            let bn = gn(o, K::blockH).and_then(|h| x.blk_name.get(&hk(h))).cloned().unwrap_or_default();
+            g.push((2, GV::I(bn))); P!(10, gpt(o, K::ip).unwrap());
+            let sc = gv(o, K::sc).unwrap();
+            let (sx, sy) = pt(sc);
+            g.push((41, GV::N(sx))); g.push((42, GV::N(sy))); g.push((50, GV::N(deg(gnum(o, K::rot))))); ez!();
+            if otype == "MINSERT" { g.push((70, GV::N(gnum(o, K::cols)))); g.push((71, GV::N(gnum(o, K::rows)))); g.push((44, GV::N(gnum(o, K::cs)))); g.push((45, GV::N(gnum(o, K::rs)))); }
+            let ats: Vec<usize> = x.kids.get(&Some(hk(handle))).map(|l| l.iter().cloned().filter(|&k| gtype(&x.objs[k].1) == "ATTRIB").collect()).unwrap_or_default();
+            if !ats.is_empty() {
+                g.push((66, GV::N(1.0)));
+                let mut v = Vec::new();
+                for a in ats { if let Some(r) = to_rec(a, x, uns, sfs) { v.push(r); } }
+                rec.attribs = Some(v);
+            }
+        }
+        "POLYLINE_2D" | "POLYLINE_3D" | "POLYLINE_PFACE" | "POLYLINE_MESH" => {
+            rec.tys = None; rec.ty = "POLYLINE";
+            g.push((66, GV::N(1.0))); g.push((70, GV::N(gnum(o, K::flags)))); ez!();
+            let mut vs = Vec::new();
+            if let Some(l) = x.kids.get(&Some(hk(handle))) {
+                for &k in l {
+                    let v = &x.objs[k].1;
+                    if !gtype(v).starts_with("VERTEX") { continue; }
+                    let p = match gpt(v, K::p) { Some(p) => p, None => continue }; // mặt của lưới đa diện: không có toạ độ
+                    let b = gn(v, K::bulge).filter(|b| tn(*b)).unwrap_or(0.0);
+                    let f = gn(v, K::flags).filter(|f| tn(*f)).unwrap_or(0.0);
+                    vs.push(vec![(10, GV::N(p.0)), (20, GV::N(p.1)), (42, GV::N(b)), (70, GV::N(f))]);
+                }
+            }
+            rec.vertices = Some(vs);
+        }
+        "VIEWPORT" => {
+            P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::w)))); g.push((41, GV::N(gnum(o, K::ht))));
+            if let Some(vc) = gpt(o, K::vc) {
+                P!(12, vc); g.push((45, GV::N(gnum(o, K::vh)))); g.push((51, GV::N(deg(orz(K::twist, 0.0))))); g.push((90, GV::N(i32of(gnum(o, K::status)) as f64)));
+            }
+            for v in garr(o, K::frz).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(h) = v { g.push((331, GV::S(hex(*h)))); } }
+            if let Some(c) = gn(o, K::clip) { if tn(c) { g.push((340, GV::S(hex(c)))); } }
+        }
+        "HATCH" => { hatch_rec(o, &mut g, deg, x.cp); ez!(); }
+        "BLOCK" | "ENDBLK" | "SEQEND" | "VERTEX_2D" | "VERTEX_3D" | "VERTEX_MESH" | "VERTEX_PFACE" | "VERTEX_PFACE_FACE" => return None,
+        _ => {
+            if let Some(dt) = gn(o, K::dt) {
+                rec.tys = None; rec.ty = "DIMENSION";
+                let bn = gn(o, K::blockH).and_then(|h| x.blk_name.get(&hk(h))).cloned().unwrap_or_default();
+                g.push((2, GV::I(bn))); g.push((70, GV::N((i32of(dt) | 32) as f64))); g.push((1, GV::S(txt(K::text))));
+                for (k, kk) in [(10, K::p10), (11, K::tm), (12, K::p12), (13, K::p13), (14, K::p14), (15, K::p15), (16, K::p16)] {
+                    if let Some(p) = gpt(o, kk) { P!(k, p); }
+                }
+                g.push((50, GV::N(deg(orz(K::rot, 0.0))))); g.push((53, GV::N(deg(orz(K::trot, 0.0)))));
+                if let Some(m) = gn(o, K::meas) { g.push((42, GV::N(m))); }
+                if let Some(l) = gn(o, K::ll) { g.push((40, GV::N(l))); }
+                ez!();
+            }
+        }
+    }
+    // XDATA (EED)
+    if let Some(eed) = garr(o, K::eed) {
+        for e in eed {
+            let e = match e { Val::O(e) => e, _ => continue };
+            let an = match gn(e, K::app).and_then(|h| x.app_name.get(&hk(h))) { Some(a) if !a.is_empty() => a.clone(), _ => continue };
+            let data: &[u8] = match gv(e, K::data) { Some(Val::Bytes(b)) => b, _ => &[] };
+            let pr = eed_pairs(data, x.ver, x.cp);
+            if an == lit("ACAD") && x.ver <= R2000 && pr.len() >= 2 && pr[0].0 == 1000 {
+                let s0 = match &pr[0].1 { GV::S(s) => s.clone(), _ => Vec::new() };
+                if s0 == lit("RTLwPs") && pr[1].0 == 1070 && !g.iter().any(|q| q.0 == 370) {
+                    let v = match pr[1].1 { GV::N(v) => v, _ => f64::NAN };
+                    let w = lw_of(i32of(v) & 31);
+                    if w >= 0 { g.push((370, GV::N(w as f64))); }
+                    continue;
+                }
+                if s0 == lit("RTTcAl") {
+                    if let Some(v) = pr.iter().find(|q| q.0 == 1071) { if let GV::N(v) = v.1 { let i = i32of(v) as u32; if i >> 24 == 0xc2 { g.push((420, GV::N((i & 0xffffff) as f64))); } } }
+                    continue;
+                }
+            }
+            g.push((1001, GV::I(an)));
+            g.extend(pr);
+        }
+    }
+    rec.g = g;
+    Some(rec)
+}
+
+fn hatch_rec(o: &Obj, g: &mut G, deg: impl Fn(f64) -> f64, cp: u32) {
+    macro_rules! P { ($c:expr, $p:expr) => {{ let (px, py) = $p; g.push(($c, GV::N(px))); g.push(($c + 10, GV::N(py))); }}; }
+    let solid = truthy(gv(o, K::solid));
+    let pat = match gstr(o, K::pat) { Some(s) if !matches!(s, Str::A(b) if b.is_empty()) && !matches!(s, Str::U(w) if w.is_empty()) => GV::S(s16(s, cp)), _ => GV::S(lit(if solid { "SOLID" } else { "ANSI31" })) };
+    let paths: &[Val] = garr(o, K::paths).map(|a| a.as_slice()).unwrap_or(&[]);
+    g.push((2, pat)); g.push((70, GV::N(if solid { 1.0 } else { 0.0 }))); g.push((71, GV::N(if truthy(gv(o, K::assoc)) { 1.0 } else { 0.0 }))); g.push((91, GV::N(paths.len() as f64)));
+    for p in paths {
+        let p = match p { Val::O(p) => p, _ => continue };
+        g.push((92, GV::N(gnum(p, K::fl))));
+        if let Some(pp) = garr(p, K::pts) {
+            let bs: Vec<f64> = pp.iter().map(|q| match q { Val::O(q) => gnum(q, K::b), _ => f64::NAN }).collect();
+            let hb = bs.iter().any(|b| tn(*b));
+            g.push((72, GV::N(if hb { 1.0 } else { 0.0 }))); g.push((73, GV::N(if truthy(gv(p, K::closed)) { 1.0 } else { 0.0 }))); g.push((93, GV::N(pp.len() as f64)));
+            for (q, b) in pp.iter().zip(bs) { P!(10, pt(q)); if hb { g.push((42, GV::N(b))); } }
+        } else {
+            let edges: &[Val] = garr(p, K::edges).map(|a| a.as_slice()).unwrap_or(&[]);
+            g.push((93, GV::N(edges.len() as f64)));
+            for e in edges {
+                let e = match e { Val::O(e) => e, _ => continue };
+                let t = gnum(e, K::t);
+                g.push((72, GV::N(t)));
+                let ccw = |e: &Obj| if truthy(gv(e, K::ccw)) { 1.0 } else { 0.0 };
+                if t == 1.0 { P!(10, gpt(e, K::a).unwrap()); P!(11, gpt(e, K::b).unwrap()); }
+                else if t == 2.0 { P!(10, gpt(e, K::c).unwrap()); g.push((40, GV::N(gnum(e, K::r)))); g.push((50, GV::N(deg(gnum(e, K::s))))); g.push((51, GV::N(deg(gnum(e, K::e))))); g.push((73, GV::N(ccw(e)))); }
+                else if t == 3.0 { P!(10, gpt(e, K::c).unwrap()); P!(11, gpt(e, K::m).unwrap()); g.push((40, GV::N(gnum(e, K::ratio)))); g.push((50, GV::N(deg(gnum(e, K::s))))); g.push((51, GV::N(deg(gnum(e, K::e))))); g.push((73, GV::N(ccw(e)))); }
+                else if t == 4.0 {
+                    let knots: &[Val] = garr(e, K::knots).map(|a| a.as_slice()).unwrap_or(&[]);
+                    let ctrl: &[Val] = garr(e, K::ctrl).map(|a| a.as_slice()).unwrap_or(&[]);
+                    let rat = truthy(gv(e, K::rat));
+                    g.push((94, GV::N(gnum(e, K::deg)))); g.push((73, GV::N(if rat { 1.0 } else { 0.0 }))); g.push((74, GV::N(if truthy(gv(e, K::per)) { 1.0 } else { 0.0 })));
+                    g.push((95, GV::N(knots.len() as f64))); g.push((96, GV::N(ctrl.len() as f64)));
+                    for k in knots { if let Val::N(k) = k { g.push((40, GV::N(*k))); } }
+                    for q in ctrl { P!(10, pt(q)); if rat { let w = match q { Val::O(q) => gnum(q, K::w), _ => f64::NAN }; g.push((42, GV::N(w))); } }
+                    if let Some(fit) = garr(e, K::fit) { if !fit.is_empty() { g.push((97, GV::N(fit.len() as f64))); for q in fit { P!(11, pt(q)); } } }
+                }
+            }
+        }
+        let src: &[Val] = garr(p, K::src).map(|a| a.as_slice()).unwrap_or(&[]);
+        g.push((97, GV::N(src.len() as f64)));
+        for h in src { if let Val::N(h) = h { g.push((330, GV::S(hex(*h)))); } }
+    }
+    g.push((75, GV::N(gnum(o, K::style)))); g.push((76, GV::N(gnum(o, K::ptype))));
+    if !solid {
+        let lines: &[Val] = garr(o, K::lines).map(|a| a.as_slice()).unwrap_or(&[]);
+        let or = |k: K, d: f64| match gn(o, k) { Some(v) if tn(v) => v, _ => d };
+        g.push((52, GV::N(deg(or(K::ang, 0.0))))); g.push((41, GV::N(or(K::scale, 1.0)))); g.push((77, GV::N(if truthy(gv(o, K::dbl)) { 1.0 } else { 0.0 }))); g.push((78, GV::N(lines.len() as f64)));
+        for l in lines {
+            let l = match l { Val::O(l) => l, _ => continue };
+            let (ox, oy) = gpt(l, K::o).unwrap(); let (dx, dy) = gpt(l, K::d).unwrap();
+            let dash: &[Val] = garr(l, K::dash).map(|a| a.as_slice()).unwrap_or(&[]);
+            g.push((53, GV::N(deg(gnum(l, K::a))))); g.push((43, GV::N(ox))); g.push((44, GV::N(oy))); g.push((45, GV::N(dx))); g.push((46, GV::N(dy))); g.push((79, GV::N(dash.len() as f64)));
+            for d in dash { if let Val::N(d) = d { g.push((49, GV::N(*d))); } }
+        }
+    }
+    let seeds: &[Val] = garr(o, K::seeds).map(|a| a.as_slice()).unwrap_or(&[]);
+    g.push((98, GV::N(seeds.len() as f64)));
+    for q in seeds { P!(10, pt(q)); }
+    if truthy(gv(o, K::grad)) {
+        let cols: &[Val] = garr(o, K::gcols).map(|a| a.as_slice()).unwrap_or(&[]);
+        let or0 = |k: K| match gn(o, k) { Some(v) if tn(v) => v, _ => 0.0 };
+        g.push((450, GV::N(1.0))); g.push((451, GV::N(0.0))); g.push((452, GV::N(if truthy(gv(o, K::gone)) { 1.0 } else { 0.0 }))); g.push((453, GV::N(cols.len() as f64)));
+        g.push((460, GV::N(or0(K::gang)))); g.push((461, GV::N(or0(K::gshift)))); g.push((462, GV::N(or0(K::gtint))));
+        for c in cols {
+            g.push((463, GV::N(0.0)));
+            if let Val::O(c) = c { if let Some(t) = gn(c, K::tc) { g.push((421, GV::N(t))); } else { g.push((63, GV::N(gnum(c, K::idx)))); } }
+        }
+        let gname = match gstr(o, K::gname) { Some(s) => s16(s, cp), None => Vec::new() };
+        g.push((470, GV::S(if gname.is_empty() { lit("LINEAR") } else { gname })));
+    }
+}
+
+/* ---------- ghi băng ---------- */
+fn w_g(out: &mut Out, g: &G) {
+    out.u8(19); out.u32(g.len() as u32);
+    for (c, v) in g {
+        out.buf.extend_from_slice(&c.to_le_bytes());
+        match v { GV::N(x) => { out.u8(6); out.f64(*x); } GV::S(s) => out.str16(s), GV::I(s) => out.istr(s) }
+    }
+}
+fn w_rec(out: &mut Out, r: &Rec, x: &X) {
+    out.u8(1);
+    out.key(K::type_);
+    match &r.tys { Some(s) => out.istr(&lit(s)), None => out.istr(&lit(r.ty)) }
+    out.key(K::g); w_g(out, &r.g);
+    if let Some(a) = &r.attribs { out.key(K::attribs); out.u8(3); out.u32(a.len() as u32); for x2 in a { w_rec(out, x2, x); } }
+    if let Some(vs) = &r.vertices {
+        out.key(K::vertices); out.u8(3); out.u32(vs.len() as u32);
+        for v in vs { out.u8(1); out.key(K::type_); out.istr(&lit("VERTEX")); out.key(K::g); w_g(out, v); out.u8(255); }
+    }
+    if let Some(oi) = r.sf {
+        // dữ liệu để JS dựng spline đi qua điểm (Curves.fitTangents)
+        let o = &x.objs[oi].1;
+        out.key(K::sf); out.u8(1);
+        for k in [K::deg, K::kp, K::t0, K::t1, K::fit] { if let Some(v) = gv(o, k) { out.key(k); out.val(v); } }
+        out.u8(255);
+    }
+    out.u8(255);
+}
+
+/// Ghép toàn bộ và ghi kết quả ra băng
+pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32, vs: &[u8], out: &mut Out) {
+    let mut idx: HashMap<u64, usize> = HashMap::with_capacity(objs.len());
+    for (i, (h, _)) in objs.iter().enumerate() { idx.insert(hk(*h), i); }
+    let get = |h: Option<f64>| -> Option<usize> { h.and_then(|h| idx.get(&hk(h)).cloned()) };
+    let name_of = |o: &Obj| -> U16 { gstr(o, K::name).map(|s| s16(s, cp)).unwrap_or_default() };
+    // bảng
+    let mut app_name: HashMap<u64, U16> = HashMap::new();
+    let mut ltypes: OMap<Vec<f64>> = OMap::new();
+    for (h, o) in objs.iter() {
+        match gtype(o) {
+            "APPID" => { app_name.insert(hk(*h), name_of(o)); }
+            "LTYPE" => {
+                let nm = name_of(o);
+                if !nm.is_empty() {
+                    let nm = upper(&nm);
+                    if nm != lit("BYLAYER") && nm != lit("BYBLOCK") && nm != lit("CONTINUOUS") {
+                        let dash: Vec<f64> = garr(o, K::dash).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
+                        ltypes.set(nm, dash);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut lt_name: HashMap<u64, U16> = HashMap::new();
+    let mut layer_name: HashMap<u64, U16> = HashMap::new();
+    for (h, o) in objs.iter() {
+        match gtype(o) {
+            "LAYER" => { let n = name_of(o); layer_name.insert(hk(*h), if n.is_empty() { lit("0") } else { n }); }
+            "LTYPE" => { lt_name.insert(hk(*h), upper(&name_of(o))); }
+            _ => {}
+        }
+    }
+    // lớp
+    struct Layer { name: U16, color: Result<f64, U16>, lt: U16, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: U16 }
+    let mut layers: Vec<Layer> = Vec::new();
+    for (h, o) in objs.iter() {
+        if gtype(o) != "LAYER" { continue; }
+        let (idxv, tc) = match gobj(o, K::color) { Some(c) => (gnum(c, K::idx), gn(c, K::tc)), None => (7.0, None) };
+        let a = idxv.abs();
+        let mut color: Result<f64, U16> = Ok(if tn(a) { a } else { 7.0 });
+        let on = !matches!(gv(o, K::on), Some(Val::B(false))) && !(idxv < 0.0);
+        if let Some(t) = tc { color = Err(lit(&format!("#{:06x}", t as u32))); }
+        let ltn = match gn(o, K::ltH).and_then(|lh| get(Some(lh))) { Some(i) if gtype(&objs[i].1) == "LTYPE" => name_of(&objs[i].1), _ => Vec::new() };
+        let lt = upper(&if ltn.is_empty() { lit("CONTINUOUS") } else { ltn });
+        let lw = match gn(o, K::lw) { Some(w) if !(w < 0.0) => w / 100.0, _ => -3.0 };
+        let n = name_of(o);
+        layers.push(Layer {
+            name: if n.is_empty() { lit("0") } else { n }, color, lt, lw, on,
+            frozen: truthy(gv(o, K::frozen)), locked: truthy(gv(o, K::locked)), plot: !matches!(gv(o, K::plot), Some(Val::B(false))), h: hex(*h),
+        });
+    }
+    // khối
+    let blocks: Vec<usize> = (0..objs.len()).filter(|&i| gtype(&objs[i].1) == "BLOCK_HEADER").collect();
+    let mut bname: HashMap<usize, U16> = blocks.iter().map(|&i| (i, name_of(&objs[i].1))).collect();
+    let bc = (0..objs.len()).find(|&i| gtype(&objs[i].1) == "BLOCK_CONTROL");
+    let pick = |k: K, re: &dyn Fn(&[u16]) -> bool| -> Option<f64> {
+        if let Some(b) = bc { if let Some(h) = gn(&objs[b].1, k) { if get(Some(h)).is_some() { return Some(h); } } }
+        blocks.iter().find(|&&i| re(&bname[&i])).map(|&i| objs[i].0)
+    };
+    let ms_h = pick(K::ms, &|s| s.len() == 12 && s[0] == b'*' as u16 && eq_ascii_ci(&s[1..], "model_space"));
+    let ps_h = pick(K::ps, &|s| s.len() == 12 && s[0] == b'*' as u16 && eq_ascii_ci(&s[1..], "paper_space"));
+    {
+        let mut np = 0;
+        let mut cnt: HashMap<u16, u32> = HashMap::new();
+        let mut used: std::collections::HashSet<U16> = blocks.iter().map(|i| upper(&bname[i])).collect();
+        let mut sorted = blocks.clone();
+        sorted.sort_by(|&a, &b| objs[a].0.partial_cmp(&objs[b].0).unwrap_or(std::cmp::Ordering::Equal));
+        for b in sorted {
+            let h = objs[b].0;
+            let nm = bname[&b].clone();
+            if Some(h) == ms_h { bname.insert(b, lit("*Model_Space")); }
+            else if Some(h) == ps_h { bname.insert(b, lit("*Paper_Space")); }
+            else if is_paper(&nm) {
+                let x = loop { let x = lit(&format!("*Paper_Space{}", np)); np += 1; if !used.contains(&upper(&x)) { break x; } };
+                used.insert(upper(&x)); bname.insert(b, x);
+            } else if nm.len() == 2 && nm[0] == b'*' as u16 && (nm[1] as u8 as char).is_ascii_alphabetic() && nm[1] < 0x80 {
+                let l = (nm[1] as u8).to_ascii_uppercase();
+                let x = loop { let c = cnt.entry(l as u16).or_insert(0); *c += 1; let x = lit(&format!("*{}{}", l as char, c)); if !used.contains(&x) { break x; } };
+                used.insert(x.clone()); bname.insert(b, x);
+            }
+        }
+    }
+    let blk_name: HashMap<u64, U16> = blocks.iter().map(|&i| (hk(objs[i].0), bname[&i].clone())).collect();
+    let mut block_records: OMap<U16> = OMap::new();
+    let mut block_reps: OMap<U16> = OMap::new();
+    for &b in &blocks {
+        let nmu = upper(&bname[&b]);
+        let key = hex(objs[b].0);
+        block_records.set(key, nmu.clone());
+        if let Some(eed) = garr(&objs[b].1, K::eed) {
+            for e in eed {
+                let e = match e { Val::O(e) => e, _ => continue };
+                if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("AcDbBlockRepBTag")) != Some(true) { continue; }
+                let data: &[u8] = match gv(e, K::data) { Some(Val::Bytes(b)) => b, _ => &[] };
+                if let Some(p) = eed_pairs(data, ver, cp).into_iter().find(|q| q.0 == 1005) {
+                    let v = match p.1 { GV::S(s) | GV::I(s) => upper(&s), GV::N(n) => lit(&format!("{}", n)) };
+                    block_reps.set(nmu.clone(), v);
+                }
+            }
+        }
+    }
+    // đối tượng của từng khối
+    let mut owner_of: HashMap<u64, f64> = HashMap::new();
+    for &b in &blocks { for v in garr(&objs[b].1, K::owned).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(h) = v { owner_of.insert(hk(*h), objs[b].0); } } }
+    let mut kids: HashMap<Option<u64>, Vec<usize>> = HashMap::new();
+    for (i, (h, o)) in objs.iter().enumerate() {
+        if !matches!(gv(o, K::ent), Some(Val::B(true))) { continue; }
+        let key = if let Some(&ob) = owner_of.get(&hk(*h)) { Some(Some(hk(ob))) }
+            else if gn(o, K::mode) == Some(2.0) { Some(ms_h.map(hk)) }
+            else if gn(o, K::mode) == Some(1.0) { Some(ps_h.map(hk)) }
+            else { gn(o, K::owner).map(|w| Some(hk(w))) };
+        if let Some(k) = key { kids.entry(k).or_default().push(i); }
+    }
+    for l in kids.values_mut() { l.sort_by(|&a, &b| objs[a].0.partial_cmp(&objs[b].0).unwrap_or(std::cmp::Ordering::Equal)); }
+    let ordered = |bh: Option<usize>, list: &[usize]| -> Vec<usize> {
+        if let Some(b) = bh {
+            if let Some(ow) = garr(&objs[b].1, K::owned) {
+                if !ow.is_empty() {
+                    let set: std::collections::HashSet<usize> = list.iter().cloned().collect();
+                    let o2: Vec<usize> = ow.iter().filter_map(|v| if let Val::N(h) = v { idx.get(&hk(*h)).cloned() } else { None }).filter(|i| set.contains(i)).collect();
+                    if o2.len() == list.len() { return o2; }
+                }
+            }
+        }
+        list.to_vec()
+    };
+    let empty: Vec<usize> = Vec::new();
+    let msb = get(ms_h);
+    let psb = get(ps_h);
+    let mut uns = Unsup { list: Vec::new() };
+    let mut sfs: Vec<usize> = Vec::new();
+    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, lt_name: &lt_name, blk_name: &blk_name, app_name: &app_name, ver, cp, paper: false };
+    let ms_l = ordered(msb, kids.get(&ms_h.map(hk)).unwrap_or(&empty));
+    let mut ents: Vec<Rec> = Vec::new();
+    for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns, &mut sfs) { ents.push(r); } }
+    xx.paper = true;
+    let mut vpn = 0.0;
+    for o in ordered(psb, kids.get(&ps_h.map(hk)).unwrap_or(&empty)) {
+        if let Some(mut r) = to_rec(o, &xx, &mut uns, &mut sfs) {
+            if r.ty == "VIEWPORT" || r.tys.as_deref() == Some("VIEWPORT") { vpn += 1.0; r.g.push((69, GV::N(vpn))); }
+            ents.push(r);
+        }
+    }
+    xx.paper = false;
+    let mut blks: OMap<(U16, (f64, f64), Vec<Rec>)> = OMap::new();
+    for &b in &blocks {
+        let h = objs[b].0;
+        if Some(h) == ms_h || Some(h) == ps_h { continue; }
+        let nm = bname[&b].clone();
+        let list = ordered(Some(b), kids.get(&Some(hk(h))).unwrap_or(&empty));
+        let mut es = Vec::new();
+        let mut vn = 0.0;
+        for o in list {
+            let t = gtype(&objs[o].1);
+            if t == "BLOCK" || t == "ENDBLK" { continue; }
+            if let Some(mut r) = to_rec(o, &xx, &mut uns, &mut sfs) {
+                if r.tys.as_deref() == Some("VIEWPORT") { vn += 1.0; r.g.push((69, GV::N(vn))); }
+                es.push(r);
+            }
+        }
+        let base = gv(&objs[b].1, K::base).map(pt).unwrap_or((0.0, 0.0));
+        let key = upper(&nm);
+        blks.set(key, (nm, base, es));
+    }
+    let mut layouts: Vec<(U16, f64, f64, f64, f64, U16)> = Vec::new();
+    for (_, o) in objs.iter() {
+        if gtype(o) != "LAYOUT" { continue; }
+        let br = garr(o, K::hs).and_then(|a| a.iter().find_map(|v| if let Val::N(h) = v { get(Some(*h)).filter(|&i| gtype(&objs[i].1) == "BLOCK_HEADER").map(|_| *h) } else { None }));
+        let or0 = |k: K| match gn(o, k) { Some(v) if tn(v) => v, _ => 0.0 };
+        layouts.push((name_of(o), or0(K::tab), or0(K::pw), or0(K::ph), or0(K::prot), match br { Some(b) if tn(b) => hex(b), _ => Vec::new() }));
+    }
+    let hv = header.map(|h| read_header(h, ver));
+
+    /* ---- ghi ---- */
+    out.u8(1);
+    out.key(K::layers); out.u8(3); out.u32(layers.len() as u32);
+    for l in &layers {
+        out.u8(1);
+        out.key(K::name); out.istr(&l.name);
+        out.key(K::color); match &l.color { Ok(n) => { out.u8(6); out.f64(*n); } Err(s) => out.str16(s) }
+        out.key(K::lt); out.istr(&l.lt);
+        out.key(K::lw); out.u8(6); out.f64(l.lw);
+        out.key(K::on); out.u8(if l.on { 8 } else { 9 });
+        out.key(K::frozen); out.u8(if l.frozen { 8 } else { 9 });
+        out.key(K::locked); out.u8(if l.locked { 8 } else { 9 });
+        out.key(K::plot); out.u8(if l.plot { 8 } else { 9 });
+        out.key(K::_h); out.str16(&l.h);
+        out.u8(255);
+    }
+    out.key(K::blocks); out.u8(18); out.u32(blks.list.len() as u32);
+    for (key, (nm, base, es)) in &blks.list {
+        out.istr(key);
+        out.u8(1);
+        out.key(K::name); out.istr(nm);
+        out.key(K::base); out.u8(1); out.key(K::x); out.u8(6); out.f64(base.0); out.key(K::y); out.u8(6); out.f64(base.1); out.u8(255);
+        out.key(K::entities); out.u8(3); out.u32(es.len() as u32); for r in es { w_rec(out, r, &xx); }
+        out.u8(255);
+    }
+    out.key(K::entities); out.u8(3); out.u32(ents.len() as u32);
+    for r in &ents { w_rec(out, r, &xx); }
+    // header
+    out.key(K::header);
+    let ok = |x: f64| x.is_finite();
+    let mut hd: Vec<(&str, Vec<(&str, GV)>)> = vec![("$ACADVER", vec![("1", GV::S(vs.iter().map(|&c| c as u16).collect()))])];
+    if let Some(v) = &hv {
+        let n = |k: &str| v.iter().rev().find(|e| e.0 == k).and_then(|e| if let HVal::N(x) = e.1 { Some(x) } else { None });
+        if let Some(cl) = n("CLAYER") { if let Some(i) = get(Some(cl)) { if gtype(&objs[i].1) == "LAYER" { hd.push(("$CLAYER", vec![("8", GV::S(name_of(&objs[i].1)))])); } } }
+        if let Some(x) = n("LTSCALE") { if ok(x) && x > 0.0 { hd.push(("$LTSCALE", vec![("40", GV::N(x))])); } }
+        if let Some(x) = n("TEXTSIZE") { if ok(x) && x > 0.0 { hd.push(("$TEXTSIZE", vec![("40", GV::N(x))])); } }
+        if let Some(x) = n("TILEMODE") { if ok(x) { hd.push(("$TILEMODE", vec![("70", GV::N(x))])); } }
+        if let Some(x) = n("ATTMODE") { if ok(x) && (0.0..=2.0).contains(&x) { hd.push(("$ATTMODE", vec![("70", GV::N(x))])); } }
+        if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "PLIMMAX") { if ok(*x) { hd.push(("$PLIMMAX", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
+        if let Some(x) = n("DIMSCALE") { if ok(x) && x > 0.0 { hd.push(("$DIMSCALE", vec![("40", GV::N(x))])); } }
+        if let Some(x) = n("DIMASZ") { if ok(x) && x > 0.0 { hd.push(("$DIMASZ", vec![("40", GV::N(x))])); } }
+        if let Some(x) = n("DIMTXT") { if ok(x) && x > 0.0 { hd.push(("$DIMTXT", vec![("40", GV::N(x))])); } }
+        if let Some(x) = n("DIMTSZ") { if ok(x) && x >= 0.0 { hd.push(("$DIMTSZ", vec![("40", GV::N(x))])); } }
+        if let Some(x) = n("DIMDEC") { if ok(x) && (0.0..=8.0).contains(&x) { hd.push(("$DIMDEC", vec![("70", GV::N(x))])); } }
+    }
+    out.u8(18); out.u32(hd.len() as u32);
+    for (k, fields) in &hd {
+        out.str16(&lit(k));
+        out.u8(18); out.u32(fields.len() as u32);
+        for (fk, fv) in fields { out.str16(&lit(fk)); match fv { GV::N(x) => { out.u8(6); out.f64(*x); } GV::S(s) | GV::I(s) => out.str16(s) } }
+    }
+    out.key(K::unsupported); out.u8(18); out.u32(uns.list.len() as u32);
+    for (k, n) in &uns.list { out.str16(&lit(k)); out.u8(6); out.f64(*n); }
+    out.key(K::ltypes); out.u8(18); out.u32(ltypes.list.len() as u32);
+    for (k, d) in &ltypes.list { out.str16(k); out.u8(3); out.u32(d.len() as u32); for x in d { out.u8(6); out.f64(*x); } }
+    out.key(K::layoutObjs); out.u8(3); out.u32(layouts.len() as u32);
+    for (name, tab, w, h, rot, br) in &layouts {
+        out.u8(1);
+        out.key(K::name); out.str16(name);
+        out.key(K::tab); out.u8(6); out.f64(*tab);
+        out.key(K::w); out.u8(6); out.f64(*w);
+        out.key(K::h); out.u8(6); out.f64(*h);
+        out.key(K::rot); out.u8(6); out.f64(*rot);
+        out.key(K::br); out.str16(br);
+        out.u8(255);
+    }
+    out.key(K::blockRecords); out.u8(18); out.u32(block_records.list.len() as u32);
+    for (k, v) in &block_records.list { out.str16(k); out.istr(v); }
+    out.key(K::blockReps); out.u8(18); out.u32(block_reps.list.len() as u32);
+    for (k, v) in &block_reps.list { out.str16(k); out.str16(v); }
+    out.key(K::visParams); out.u8(3); out.u32(0);
+    out.key(K::dwg); out.u8(1);
+    out.key(K::version); out.str16(&vs.iter().map(|&c| c as u16).collect::<Vec<u16>>());
+    if let Some(v) = &hv {
+        out.key(K::hv); out.u8(18);
+        // trường gán lại (DIMDEC) giữ vị trí lần gán đầu, giá trị lần sau — như đối tượng JS
+        let mut keys: Vec<&str> = Vec::new();
+        for (k, _) in v { if !keys.contains(k) { keys.push(k); } }
+        out.u32(keys.len() as u32);
+        for k in keys {
+            out.str16(&lit(k));
+            match &v.iter().rev().find(|e| e.0 == k).unwrap().1 {
+                HVal::N(x) => { out.u8(6); out.f64(*x); }
+                HVal::P(x, y) => { out.u8(14); out.f64(*x); out.f64(*y); }
+            }
+        }
+    }
+    out.u8(255);
+    out.u8(255);
+    let _ = sfs;
+}

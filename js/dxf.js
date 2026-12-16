@@ -164,7 +164,7 @@
   }
 
   /* ----- Chuyển bản ghi → entity ----- */
-  const gv = (rec, code, def) => { for (const [c, v] of rec.g) if (c === code) return v; return def; };
+  const gv = (rec, code, def) => { const g = rec.g; for (let i = 0; i < g.length; i++) { const x = g[i]; if (x[0] === code) return x[1]; } return def; }; // vòng chỉ số: nhanh hơn for…of + tách mảng nhiều lần
   const gn = (rec, code, def = 0) => { const v = gv(rec, code); return v === undefined ? def : parseFloat(v); };
   const gAll = (rec, code) => rec.g.filter((x) => x[0] === code).map((x) => x[1]);
   /** Elip/spline CADIQQ ghi kèm XDATA (R12: đa tuyến xấp xỉ; R2018: giữ điểm đi qua, spline kín tuần hoàn) */
@@ -711,7 +711,7 @@
     doc.dirty = false; doc.clearUndo();
     doc.emit('change'); doc.emit('layers');
     const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = !dwg && /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : 'R2018';
-    return { count, unsupported: r.unsupported, version: av, dwg };
+    return { count, unsupported: r.unsupported, version: av, dwg, engine: dwg && r.dwg ? r.dwg.engine : '' };
   }
 
   /* ================== GHI (R12 / AC1009) ================== */

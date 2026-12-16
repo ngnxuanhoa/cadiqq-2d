@@ -1,0 +1,3 @@
+# Khai báo bộ nhớ tối đa 4 GB: V8 giữ chỗ trước nên mở rộng bộ nhớ tại chỗ, không phải chép cả vùng nhớ mỗi lần
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--max-memory=4294967296"]

@@ -7,6 +7,12 @@
 
   /* ================== Đọc theo bit ================== */
   const f64 = new DataView(new ArrayBuffer(8));
+  let TU = new Uint16Array(1024);
+  /** Mảng mã UTF-16 → chuỗi (theo khúc để không vượt giới hạn số đối số) */
+  function u16str(a, m) {
+    if (m <= 8192) return String.fromCharCode.apply(null, a.subarray(0, m));
+    let out = ''; for (let k = 0; k < m; k += 8192) out += String.fromCharCode.apply(null, a.subarray(k, Math.min(m, k + 8192))); return out;
+  }
   class Bits {
     constructor(u8, bytePos = 0) { this.u = u8; this.pos = bytePos * 8; this.ver = 0; this.cp = null; this.ss = null; }
     get byte() { return this.pos >> 3; }
@@ -55,7 +61,16 @@
       const raw = this.bytes(n); let e = raw.length; while (e > 0 && raw[e - 1] === 0) e--;
       return decodeAnsi(raw.subarray(0, e), this.cp);
     }
-    tu() { const n = this.bs(); if (n <= 0) return ''; let s = ''; for (let k = 0; k < n; k++) { const c = this.rs(); if (c) s += String.fromCharCode(c); } return s; }
+    /** Chữ UTF-16 (R2007+): đọc cả khối vào bộ đệm rồi dựng chuỗi một lần (bản vẽ lớn có hàng chục triệu ký tự) */
+    tu() {
+      const n = this.bs(); if (n <= 0) return '';
+      const u = this.u, p = this.pos, s = p & 7; let i = p >> 3; this.pos += n * 16;
+      if (TU.length < n) TU = new Uint16Array(n * 2);
+      const a = TU; let m = 0;
+      if (!s) { for (let k = 0; k < n; k++, i += 2) { const c = u[i] | (u[i + 1] << 8); if (c) a[m++] = c; } }
+      else { const r = 8 - s; for (let k = 0; k < n; k++, i += 2) { const c = (((u[i] << s) | (u[i + 1] >> r)) & 0xff) | ((((u[i + 1] << s) | (u[i + 2] >> r)) & 0xff) << 8); if (c) a[m++] = c; } }
+      return u16str(a, m);
+    }
     /** Màu (CMC) của bảng: R2004+ có màu thật và tên */
     cmc() {
       const idx = this.bs(); if (this.ver < R2004) return { idx };
@@ -99,15 +114,17 @@
     const twoOff = () => { const a = src[i++], b = src[i++]; return [(a >> 2) | (b << 6), a & 3]; };
     let [n, op] = lit(); for (let k = 0; k < n && o < dlen; k++) dst[o++] = src[i++];
     op = 0;
-    while (i < end) {
+    while (i < end && o < dlen) { // đủ dữ liệu thì dừng: cuối trang có thể còn byte đệm
       if (op === 0) op = src[i++];
       let cb, off, ll;
       if (op >= 0x40) { cb = ((op & 0xf0) >> 4) - 1; const op2 = src[i++]; off = (op2 << 2) | ((op & 0x0c) >> 2); if (op & 3) { ll = op & 3; op = 0; } else [ll, op] = lit(); }
       else if (op >= 0x21) { cb = op - 0x1e; [off, ll] = twoOff(); if (ll) op = 0; else [ll, op] = lit(); }
       else if (op === 0x20) { cb = longOff() + 0x21; [off, ll] = twoOff(); if (ll) op = 0; else [ll, op] = lit(); }
-      else if (op >= 0x12) { cb = (op & 0x0f) + 2; [off, ll] = twoOff(); off += 0x3fff; if (ll) op = 0; else [ll, op] = lit(); }
-      else if (op === 0x10) { cb = longOff() + 9; [off, ll] = twoOff(); off += 0x3fff; if (ll) op = 0; else [ll, op] = lit(); }
       else if (op === 0x11) break;
+      else if (op >= 0x10) { // 0x10–0x1F: bit 3 thêm 0x4000 vào khoảng cách (tham chiếu xa > 32 KB — chỉ gặp ở trang hệ thống lớn); 3 bit thấp = độ dài, 0 → độ dài dài
+        cb = op & 7 ? (op & 7) + 2 : longOff() + 9; const hi = (op & 8) << 11;
+        [off, ll] = twoOff(); off += 0x3fff + hi; if (ll) op = 0; else [ll, op] = lit();
+      }
       else throw new Error('DWG: dữ liệu nén hỏng');
       let s = o - off - 1; for (let k = 0; k < cb && o < dlen; k++) dst[o++] = dst[s++];
       for (let k = 0; k < ll && o < dlen; k++) dst[o++] = src[i++];
@@ -672,11 +689,8 @@
   /* ================== Ghép thành cấu trúc như CAD.DXF.parse ================== */
   const hex = (h) => h.toString(16).toUpperCase();
   /** Đọc toàn bộ file DWG → { layers, blocks, entities, header, ltypes, layoutObjs, blockRecords, blockReps, visParams, unsupported } */
-  function parse(input, prog) {
-    const u = input instanceof Uint8Array ? input : new Uint8Array(input);
-    const vs = String.fromCharCode(...u.subarray(0, 6)); const ver = VERS[vs];
-    if (!ver) throw new Error('Không phải file DWG hoặc đời DWG chưa hỗ trợ (' + vs.replace(/[^\x20-\x7e]/g, '?') + ').');
-    const cp = u[0x13] | (u[0x14] << 8);
+  /** Đọc các đối tượng bằng bộ đọc JS: { objs: Map(handle → đối tượng), header: phần Header } */
+  function readObjectsJS(u, ver, cp, prog) {
     const C = ver === R2007 ? container21(u) : ver >= R2004 ? container18(u) : container15(u);
     if (!C.objects || !C.handles) throw new Error('DWG: thiếu phần dữ liệu đối tượng.');
     const D = { u: C.objects, ver, cp, classes: readClasses(C.classes, ver, cp) };
@@ -689,8 +703,28 @@
       let o = null; try { o = readObject(D, off); } catch (e) { o = null; }
       if (o && o.handle === h) objs.set(h, o);
     }
+    return { objs, header: C.header, engine: 'js' };
+  }
+  /** Đọc cả file bằng bộ đọc Rust (WebAssembly, js/dwgrs.js) → kết quả như parse(); null nếu chưa sẵn sàng hoặc lỗi */
+  function parseRS(u, ver, cp, strict) {
+    const RS = CAD.DWGRS; let r = null, why = '';
+    if (RS) { try { r = RS.read(u, ver, cp, decodeAnsi); } catch (e) { why = String(e && e.message || e); r = null; } }
+    if (!r || r.err) { if (strict) throw new Error('DWG (Rust): ' + (r ? r.err : why || (RS ? 'chưa sẵn sàng ' + RS.failed : 'không có'))); return null; }
+    r.dwg.engine = 'rs';
+    return r;
+  }
+  /** opt.engine: 'js' | 'rs' (bắt buộc dùng một bộ đọc, để kiểm thử); mặc định Rust, chưa sẵn sàng hoặc lỗi thì JS */
+  function parse(input, prog, opt) {
+    const u = input instanceof Uint8Array ? input : new Uint8Array(input);
+    const vs = String.fromCharCode(...u.subarray(0, 6)); const ver = VERS[vs];
+    if (!ver) throw new Error('Không phải file DWG hoặc đời DWG chưa hỗ trợ (' + vs.replace(/[^\x20-\x7e]/g, '?') + ').');
+    const cp = u[0x13] | (u[0x14] << 8);
+    const eng = opt && opt.engine;
+    if (eng !== 'js') { const r = parseRS(u, ver, cp, eng === 'rs'); if (r) { if (prog) prog(0.35, 'read'); return r; } }
+    const R = readObjectsJS(u, ver, cp, prog);
+    const objs = R.objs;
     if (prog) prog(0.3, 'read');
-    const res = { layers: [], blocks: {}, entities: [], header: { $ACADVER: { 1: vs } }, unsupported: {}, ltypes: {}, layoutObjs: [], blockRecords: {}, blockReps: {}, visParams: [], dwg: { version: vs } };
+    const res = { layers: [], blocks: {}, entities: [], header: { $ACADVER: { 1: vs } }, unsupported: {}, ltypes: {}, layoutObjs: [], blockRecords: {}, blockReps: {}, visParams: [], dwg: { version: vs, engine: R.engine } };
     const nameOf = (h, t) => { const o = objs.get(h); return o && (!t || o.type === t) ? o.name || '' : ''; };
     // bảng: layer, kiểu đường, appid, khối
     const appName = new Map();
@@ -762,7 +796,7 @@
       res.layoutObjs.push({ name: o.name || '', tab: o.tab || 0, w: o.pw || 0, h: o.ph || 0, rot: o.prot || 0, br: br ? hex(br) : '' });
     }
     // biến hệ thống → dạng mã nhóm DXF
-    let HV = null; try { HV = readHeader(C.header, ver, cp); } catch (e) { HV = null; }
+    let HV = null; try { HV = readHeader(R.header, ver, cp); } catch (e) { HV = null; }
     const ok = (x) => typeof x === 'number' && isFinite(x);
     if (HV) {
       const hd = res.header; const okL = objs.get(HV.CLAYER);
@@ -838,7 +872,7 @@
       }
       case 'POLYLINE_2D': case 'POLYLINE_3D': case 'POLYLINE_PFACE': case 'POLYLINE_MESH': {
         rec.type = 'POLYLINE'; g.push([66, 1], [70, o.flags]); ez(o.ex);
-        rec.vertices = (X.kids.get(o.handle) || []).filter((v) => /^VERTEX/.test(v.type)).map((v) => ({ type: 'VERTEX', g: [[10, v.p.x], [20, v.p.y], [42, v.bulge || 0], [70, v.flags || 0]] }));
+        rec.vertices = (X.kids.get(o.handle) || []).filter((v) => /^VERTEX/.test(v.type) && v.p).map((v) => ({ type: 'VERTEX', g: [[10, v.p.x], [20, v.p.y], [42, v.bulge || 0], [70, v.flags || 0]] }));
         break;
       }
       case 'VIEWPORT':

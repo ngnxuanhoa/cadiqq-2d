@@ -1,8 +1,8 @@
 /* Kiểm thử lõi CAD (chạy: npm test) — hình học, lệnh, đọc/ghi DXF */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const ctx = { console, TextDecoder, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+const ctx = { console, TextDecoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -1750,6 +1750,46 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
     }
     ok(!bad, 'DWG 2004+: nén LZ → giải nén khớp (60 mẫu)');
   }
+}
+
+console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả phải giống hệt bộ đọc JS');
+{
+  ok(CAD.DWGRS && CAD.DWGRS.available, 'nạp được bộ đọc Rust (WebAssembly)');
+  const canon = (x) => JSON.stringify(x, (k, v) => (v instanceof Uint8Array ? Array.from(v) : typeof v === 'number' && !isFinite(v) ? String(v) : k === 'engine' ? undefined : v));
+  const both = (u8, name) => {
+    const a = CAD.DWG.parse(u8, null, { engine: 'js' }); let b = null, err = '';
+    try { b = CAD.DWG.parse(u8, null, { engine: 'rs' }); } catch (e) { err = e.message; }
+    ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
+    ok(b && canon(a) === canon(b), name + ': Rust và JS cho kết quả giống hệt');
+  };
+  const dir = path.join(__dirname, 'dwg');
+  for (const v of ['r14', 'r2000', 'r2004', 'r2007', 'r2010', 'r2013', 'r2018']) both(new Uint8Array(fs.readFileSync(path.join(dir, `sample_${v}.dwg`))), v);
+  // chữ ANSI ngoài ASCII (Rust nhờ JS giải mã theo bảng mã), \U+XXXX, tên khối/layer tiếng Việt, ghi 2000/2004/2018
+  const d = new CAD.Doc(); d.ensureLayer('Tường bê tông'); d.ensureLayer('Café');
+  d.add({ type: 'text', p: { x: 0, y: 0 }, h: 2.5, text: 'Café é ü Tiếng Việt 日本 ✓', layer: 'Café' });
+  d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 5 }, layer: 'Tường bê tông', color: '#12ab34' });
+  d.add(Object.assign({ type: 'spline' }, CAD.Curves.fitSpline([{ x: 0, y: 0 }, { x: 5, y: 3 }, { x: 9, y: -1 }, { x: 14, y: 2 }])));
+  for (const ver of ['AC1015', 'AC1018', 'AC1032']) both(CAD.DWG.write(d, { version: ver }), 'ghi ' + ver);
+  // file hỏng: Rust báo lỗi, parse mặc định vẫn trả lỗi như bộ đọc JS (không treo)
+  const bad = new Uint8Array(fs.readFileSync(path.join(dir, 'sample_r2018.dwg'))); bad.fill(0x55, 0x80, 0x200);
+  let e1 = '', e2 = ''; try { CAD.DWG.parse(bad, null, { engine: 'js' }); } catch (e) { e1 = e.message; }
+  try { CAD.DWG.parse(bad); } catch (e) { e2 = e.message; }
+  ok(e1 && e1 === e2, 'DWG hỏng: báo lỗi giống bộ đọc JS (' + e2 + ')');
+}
+
+console.log('— GIẢI NÉN DWG 2004+: tham chiếu xa (mã 0x18–0x1F) và byte đệm cuối trang');
+{
+  const N = 0x9000; const lits = new Uint8Array(N); { let x = 12345; for (let k = 0; k < N; k++) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; lits[k] = x >>> 24; } } // không lặp chu kỳ: phân biệt được khoảng cách sai
+  const head = [0x00]; let left = N - 3 - 0x0f; while (left > 0xff) { head.push(0); left -= 0xff; } head.push(left); // độ dài chuỗi chữ dài
+  const val = 0x100; // khoảng cách = 0x4000 + 0x4000 (bit 3) + val + 1
+  const tail = [0x1a, (val & 0x3f) << 2, val >> 6, 0x11, 0, 0, 0xab, 0xcd]; // 0x1A: độ dài 2+2, xa; rồi kết thúc 0x11; rồi byte đệm
+  const src = new Uint8Array(head.length + N + tail.length); src.set(head); src.set(lits, head.length); src.set(tail, head.length + N);
+  const out = CAD.DWG.decompress(src, 0, src.length, N + 4);
+  const at = N - (val + 0x8000);
+  ok(out.length === N + 4 && out[N] === lits[at] && out[N + 1] === lits[at + 1] && out[N + 3] === lits[at + 3], 'giải nén mã 0x1A: khoảng cách > 32 KB');
+  const pad = new Uint8Array(head.length + N + 3); pad.set(head); pad.set(lits, head.length); pad.set([0, 0, 0], head.length + N);
+  let threw = false; try { ok(CAD.DWG.decompress(pad, 0, pad.length, N).length === N, 'giải nén đủ thì dừng'); } catch (e) { threw = true; }
+  ok(!threw, 'byte đệm sau dữ liệu không làm lỗi');
 }
 
 console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
