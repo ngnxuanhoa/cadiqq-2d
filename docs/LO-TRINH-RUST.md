@@ -1,0 +1,161 @@
+# Lộ trình chuyển CADIQQ 2D sang Rust
+
+Mục tiêu: chuyển sang Rust (WebAssembly) những phần **tốn thời gian chạy**, mỗi phần có bộ đối chiếu chứng minh
+kết quả trùng với bản JS cũ trước khi thay. Phần giao diện (DOM, sự kiện chuột/phím, menu, Electron) giữ JavaScript:
+trình duyệt chỉ điều khiển được giao diện qua JS, đưa sang Rust chỉ thêm lớp trung gian, chậm hơn chứ không nhanh hơn.
+
+Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
+1. Crate Rust trong `rust/<tên>`, dựng bằng `node tools/build-wasm.js` → `js/<tên>-wasm.js` (nhúng sẵn, chạy cả trong worker).
+2. Lớp nối JS giữ nguyên giao diện hàm cũ; bản JS giữ làm dự phòng khi WebAssembly lỗi.
+3. Bộ đối chiếu JS ↔ Rust trên file mẫu + phép thử trong `tests/run.js`; chỉ bật Rust mặc định khi "GIỐNG".
+4. Đo thời gian trước/sau, ghi vào bảng dưới.
+
+## Đã xong
+
+| Phần | Crate | Kết quả |
+|---|---|---|
+| Đọc DWG (R13–2018) | `rust/dwgread` | Layout-2024: 3,2 s → 1,3 s; trùng từng bản ghi với bộ đọc JS |
+| Cắt mẫu mặt cắt cho GPU | `rust/glkern` | ~50× nhanh hơn, trùng từng bit |
+| MLINE, WIPEOUT, OLE2FRAME trong bộ đọc DWG | `rust/dwgread` | đọc được, trùng bản JS |
+| **Giai đoạn 1** — Đọc DXF | `rust/dwgread/src/dxf.rs` | DXF 59 MB (39 nghìn đối tượng): mở 3,6 s → 1,5 s; DXF 300 nghìn đối tượng: 5,3 s → 3,0 s. Trùng bản JS trên 17 file (cả UTF-8, Windows-1258, BOM, `\r` đơn); bộ đọc JS giữ làm dự phòng |
+| **Giai đoạn 2** — Hình học khi mở file | `rust/glkern` (SDF chữ, chia nét spline) + sửa JS | Mở rồi vẽ xong: L24x.dxf 6,1 s → 4,8 s; L26.dwg (158 nghìn đối tượng) 9,9 s → 8,4 s. Giao diện không còn đứng ~2 s sau khi mở |
+| **Giai đoạn 3** — Dựng lô GPU | `rust/glkern` (tam giác hoá vùng tô) + sửa JS | Dựng GPU: L26.dwg 1376 → ~850 ms, L24x.dxf 508 → ~330 ms; dữ liệu đỉnh trùng từng bit với trước (so mã băm) |
+| **Giai đoạn 4** — Chỉ mục không gian | `rust/glkern` (thứ tự nạp cây R) + sửa JS | Nạp cây R 158 nghìn hộp: 550 → 120 ms, cây giống hệt bản JS; dựng chỉ mục L26 942 → ~520 ms. Mở rồi vẽ xong (đo cùng ngày): L24x 6,2 → ~5,3 s, L26 11,6 → ~10,4 s |
+| **Giai đoạn 5** — Dò biên mặt cắt (HATCH chọn điểm trong) | `rust/glkern/src/hb.rs` + sửa JS | Điểm chọn nặng nhất (L24x, phóng 3×): 21 s → 0,23 s. Phóng toàn bộ: trước treo hơn 10 phút rồi trang bị dừng (hết bộ nhớ), nay 0,02–0,2 s. Vùng 1,27 triệu nét (529 vòng): JS 64 s, Rust ~9,5 s. Kết quả trùng từng bit với bản JS |
+| **Giai đoạn 6** — Ghi DXF/DWG | `rust/dwgread/src/dxfw.rs` (ghép văn bản DXF) + sửa JS (`dwgw.js`, `dxf2018.js`) | Ghi DWG trong Electron (L24): 2000/2004/2018 từ 3,3/3,2/3,5 s → 2,0/2,3/2,3 s, file ra trùng từng byte với trước. Ghi DXF 2018 (node): L24x 4,4 → 2,7 s, L26 11,0 → 7,2 s; trong Electron chỉ nhanh hơn chút (1,84 → 1,77 s). Ghi lại được WIPEOUT; DXF 2018 lần đầu mở được trong AutoCAD; AUDIT 0 lỗi cả DXF và DWG |
+| **Giai đoạn 7** — Lệnh nặng trên đa tuyến | `js/ploffset.js` (OFFSET mới) + sửa JS (`commands.js`: TRIM, EXTEND, BREAK) | OFFSET đa tuyến 20 000 đỉnh: trước lệch tới 0,5 (d = 0,5) và không ra gì với d = 4/12; nay đúng một mảnh, không chỗ nào gần hơn d (sai số ~1e-11), không tự cắt, 2–3 s. TRIM đa tuyến 20 000 đỉnh: 200 s → 0,33 s, cắt qua đỉnh như AutoCAD. EXTEND và BREAK làm được đa tuyến; EXTEND tìm biên qua chỉ mục |
+
+## Các giai đoạn tiếp theo
+
+| # | Phần | Mã JS hiện tại | Vì sao |
+|---|---|---|---|
+| 1 | ~~Đọc DXF~~ — xong (xem trên) | | |
+| 2 | ~~Nhân hình học~~ — xong phần nóng khi mở file (xem trên) | | |
+| 3 | ~~Dựng lô GPU~~ — xong (xem trên) | | |
+| 4 | ~~Chỉ mục không gian (R-tree)~~ — xong phần nạp hàng loạt (xem trên); truy vấn giữ JS (1000 truy vấn ~8 ms) | | |
+| 5 | ~~Mặt cắt: dò biên~~ — xong (xem trên); vùng chẵn–lẻ và cắt mẫu cho GPU đã ở Rust từ trước, phần vẽ canvas giữ JS | | |
+| 6 | ~~Ghi DXF/DWG~~ — xong (xem trên); phần mã hoá bit DWG giữ JS (đã nhanh hơn, xem ghi chú) | | |
+| 7 | ~~Lệnh nặng: OFFSET, TRIM, EXTEND, BREAK~~ — xong (xem trên), vẫn JS; FILLET cạnh cung của đa tuyến còn thiếu | | |
+
+Giữ JavaScript: `app.js`, `ui.js`, `view.js` (điều phối vẽ), `titlebar.js`, `i18n.js`, `electron/*`.
+
+## Bổ sung tính năng còn thiếu (làm xen kẽ)
+
+- ~~WIPEOUT: ghi lại khi lưu DXF/DWG~~ — xong ở giai đoạn 6.
+- MLINE: ghi lại thành MLINE khi lưu (hiện lưu thành khối ẩn danh, vẫn đúng hình).
+- REGION / 3DSOLID (ACIS): hiện đường bao.
+- Thông báo "Bỏ qua" mở được danh sách và chỗ đối tượng bị bỏ.
+- MLEADER, TABLE, IMAGE (ảnh raster), XREF.
+
+## Ghi chú giai đoạn 1
+
+- `CAD.DXF.parse` gọi Rust trước (`CAD.DWGRS.readDxf`). Rust chưa sẵn sàng hoặc lỗi thì chuyển sang bộ đọc JS. `CAD.DXF.lastEngine` cho biết bộ nào đã đọc. Muốn bắt buộc một bộ thì đặt `CAD.DXF.engine = 'js'` hoặc `'rs'`, hoặc truyền `opt.engine`.
+- Byte không phải UTF-8 (bảng mã ANSI): Rust trả `need: 'text'`, JS giải mã theo `$DWGCODEPAGE`, rồi Rust đọc lại.
+- Rust trả giá trị mã số (10–99, 110–179, …) dạng số, giống bộ đọc DWG. `convert` dùng `pf`/`pi`: gặp số thì dùng luôn, nên không phải đổi số → chữ → số.
+- Thời gian còn lại khi mở file nằm ở `convert` và dựng khối (JS). Phần này sẽ giảm tiếp ở giai đoạn 2 và 3.
+- Phép thử: `tests/run.js`, mục «BỘ ĐỌC DXF VIẾT BẰNG RUST». Mục này so bản ghi và bản vẽ sau khi nạp giữa hai bộ đọc.
+
+## Ghi chú giai đoạn 2
+
+Đo bằng hồ sơ CPU của chính Electron (DevTools Protocol). Lưu ý: đo trong `vm` của node bị lệch với mã gọi nhiều biến toàn cục (`Math`, `isFinite`…), vì mỗi lần gọi đều đi qua lớp chặn chậm.
+
+Phần chuyển sang Rust (`rust/glkern`), đều trùng từng bit với bản JS và có phép thử đối chiếu:
+- Atlas chữ GPU: trường khoảng cách (SDF, biến đổi khoảng cách Euclid), `glk_sdf`.
+- Chia nét spline theo sai số dây cung (de Boor), `glk_spline`.
+
+Phần không đáng chuyển, đã sửa ngay trong JS (chuyển sang Rust phải chép đối tượng qua lại, không nhanh hơn):
+- Lối nhanh GPU cho bản chèn khối không nhận ra tên khối viết thường: khối lưu theo tên HOA (`gl.js`, `instOf`).
+- Bung khối sao chép sâu từng đối tượng con: giờ sao chép nông rồi biến đổi. Mọi `E.transform` đều thay trường hình học bằng đối tượng mới, nên kết quả giống hệt (đã đối chiếu trên toàn bộ bản chèn của hai bản vẽ lớn); nhanh gấp 2–3 lần.
+- Lần vẽ đầu chạy lúc chỉ mục không gian còn đang dựng theo lát, nên phải dựng cả chỉ mục một lèo. Giờ chờ dựng xong (`view.hold`).
+- Hình GPU dựng sẵn theo lát trong lúc nạp, hộp tiến độ vẫn hiện (`view.prebuildGL`, cả trang giấy), thay vì dựng một lèo ~2 s sau khi hộp đóng.
+- Luồng nền đọc file được tạo sẵn lúc rảnh (đã dịch WebAssembly), tiết kiệm ~0,5 s mỗi lần mở.
+- Tự lưu: bản vẽ chưa sửa chỉ ghi đường dẫn file (khởi động lại thì mở lại file); không tự lưu giữa lúc đang nạp. Trước đây JSON hoá cả bản vẽ trên luồng chính ngay sau khi mở (0,5–1,3 s).
+
+Còn lại khi mở L26.dwg: đọc DWG trong luồng nền 2,3 s; JSON hoá và gửi sang luồng chính 1 s; chỉ mục không gian (khung bao, chữ ký) 1,5 s; dựng GPU 1,5 s.
+
+## Ghi chú giai đoạn 3
+
+Đo trong Electron (`build` lặp 4 lần, lấy lần nhanh nhất) và so mã băm toàn bộ đỉnh, bản ghi, danh sách bỏ qua trước/sau: trùng.
+Hồ sơ CPU cho thấy bước dựng tốn ở việc làm thừa của JS chứ không ở phép tính: chuyển nguyên sang Rust thì phải chép
+đối tượng qua lại, không nhanh hơn. Đã làm:
+- Rust `glk_fill_tris`: tam giác hoá vùng chẵn–lẻ (mặt cắt đặc), ~13 % thời gian dựng của L24x. Sắp xếp ổn định như JS
+  nên trùng từng bit; có số không hữu hạn thì để JS làm. Vùng tô ghi đỉnh một lượt thay vì gọi hàm cho từng đỉnh.
+- Lô theo kiểu nét tra bằng bảng nhiều tầng theo thuộc tính gốc (layer, màu, dạng đường, tỉ lệ, bề dày) thay vì ghép chuỗi
+  khoá cho từng đối tượng (lớn nhất: ~0,25 s với L26).
+- `doc.layer(tên)`: bảng phụ theo đúng tên ghi trong đối tượng, khỏi đổi chữ hoa mỗi lần (dùng ở mọi nơi vẽ).
+- Chữ: bố cục từng dòng (bề rộng, vị trí bút, ô ký tự) lưu trong atlas — chữ lặp lại nhiều (số hiệu, ghi chú).
+- Elip: tính trục một lần cho cả dãy điểm thay vì mỗi điểm.
+- Đưa từng khúc bộ nhớ lên GPU (`bufferSubData`) thay vì ghép thành một mảng rồi mới đưa.
+- Không đáng chuyển: `Math.hypot` → `sqrt` (không nhanh hơn), biến đổi đỉnh bản chèn (vòng ngắn, chép sang WASM còn chậm hơn).
+
+## Ghi chú giai đoạn 4
+
+- Rust `rt_order`: thứ tự nạp hàng loạt của cây R (multiSelect/quickselect theo minx rồi miny). Cấu trúc cây chỉ phụ thuộc
+  số phần tử, nên JS chỉ dựng nút theo thứ tự Rust trả về (`buildSorted`). Rust gọi đúng `Math.log/exp/pow` của JS (nhập
+  vào WebAssembly) nên biên chọn mẫu trùng tới từng bit; phép thử so cây Rust ↔ JS trên 7 bộ (ngẫu nhiên, trùng toạ độ, lưới,
+  miny NaN). Dùng khi ≥ 2000 phần tử; `CAD.RTree.RS.use = false` để dùng bản JS.
+- Chữ ký đối tượng (băm cả đối tượng để biết đối tượng nào đổi) không tính lúc mở file nữa: rà soát nền tính khi rảnh
+  (~40 % thời gian dựng chỉ mục). Mục chưa băm: báo sửa (`doc.touch`) thì coi là đổi; rà soát nền chỉ báo đổi khi hình bao
+  khác; trước mỗi lệnh (mở bước hoàn tác) băm nốt phần còn thiếu, nên đổi màu không báo trong lệnh vẫn hoàn tác được (có phép thử).
+- Khung bao đoạn thẳng / đa tuyến không cung tính thẳng từ đỉnh, không qua `E.tess` (cùng kết quả, có phép thử).
+- `doc.extents()` dùng khung bao đã lưu trong chỉ mục cả khi có layer tắt. Trước đây lúc mở file nó duyệt khung bao mọi
+  đối tượng 4 lần (bảng thuộc tính, phóng toàn bộ, dựng GPU); bảng thuộc tính bỏ qua phạm vi khi đang nạp.
+- Bước dựng chỉ mục / GPU trong lúc mở: lát 40 ms, nhường luồng bằng `MessageChannel`. Trước đây lát 12 ms rồi `setTimeout(0)`
+  (trình duyệt giữ ≥ 4 ms mỗi lần, cộng vẽ khung) làm bước này mất gần gấp đôi thời gian tính.
+
+Còn lại khi mở L26.dwg (máy lúc đo chậm hơn lần trước): đọc DWG trong luồng nền ~4 s; chuyển sang luồng chính ~1,4 s;
+chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dựng GPU ~1,3 s; lần vẽ đầu ~0,5 s.
+
+## Ghi chú giai đoạn 5
+
+- Dò theo khung lớn dần quanh điểm chọn (`findBoundary`): chỉ lấy đối tượng có khung bao chạm khung dò, nhân khung ×4 tới khi
+  vùng tìm được (cả đảo) nằm hẳn trong khung (chừa lề 5 %). Đối tượng ngoài khung không thể chia hay thêm cạnh cho vùng đó,
+  nên kết quả như khi xét cả bản vẽ (phép thử 60 điểm ngẫu nhiên). Trước đây ở mức phóng toàn bộ phải dựng đồ thị giao của
+  cả bản vẽ (2,8 triệu nét ở L24x) → treo rồi trang bị dừng.
+- JS: tìm cặp giao bằng quét theo x thay cho xét mọi cặp; bỏ cạnh treo bằng hàng đợi (tuyến tính) thay cho lặp bóc từng lớp.
+  Bản cũ giữ sau cờ `findBoundary.brute` / `oldPrune` / `noWindow` để đối chiếu.
+- Rust `hb_find` làm bước 2–8 (cắt tại giao điểm, đỉnh, bỏ cạnh treo, nửa cạnh, lần mặt, chọn mặt, đảo). Lượng giác và
+  `Math.hypot` gọi đúng hàm của JS (nhập vào WebAssembly) nên trùng từng bit; phép song song của giao hai đoạn ước lượng bằng
+  `sqrt`, chỉ gọi `hypot` khi sát ngưỡng. Cặp giao lọc bằng cây khung bao tự giao (thay cho quét x: vài nét dài xuyên bản vẽ
+  làm quét x thành bình phương). Thử trong/ngoài của vùng lớn chia dải theo y; trùng đỉnh qua lưới băm. `findBoundary.rs = false`
+  để dùng bản JS.
+- Bộ nhớ WebAssembly: tránh để mảng lớn tăng dần (mỗi lần tăng bộ nhớ rất đắt trong Electron) — đặt sẵn dung lượng cho cạnh,
+  điểm của mặt; cạnh lưu gọn 5 số. 1,27 triệu nét dùng ~700 MB.
+- Giới hạn: quá 1,5 triệu nét (Rust) / 250 nghìn (JS) thì dừng và báo phóng to vào vùng cần tô, thay vì treo.
+- Còn chậm ở vùng cực lớn: thu nét từ khối bằng `E.prims` (JS, ~2,5 s cho 1,27 triệu nét) và lọc cặp (~5 s cho 33 triệu cặp
+  khung chồng nhau).
+
+## Ghi chú giai đoạn 6
+
+- DXF 2018: các phần ghi vào băng dòng có kiểu (`LineBuf`: mã, số, chỉ số chuỗi) thay cho mảng chuỗi; Rust (`dxf_text`) đổi số
+  ra chữ và ghép một lần. `num()` của Rust làm đúng như `toFixed(10)` của JS, kể cả khi cách đều (|x|·2048 là số nguyên lẻ),
+  nên văn bản trùng từng byte (L24x, L26, L24 và phép thử số khó). `CAD.DXF.TEXT_RS = false` để dùng bản JS.
+- Sửa lỗi cũ của `num()`: số từ 1e21 trở lên, `toFixed` ra dạng mũ, cắt số 0 cuối biến `1e+30` thành `1e+3`; nay giữ nguyên dạng mũ.
+- DWG: không chuyển bộ mã hoá bit sang Rust (rất lớn, dễ sai); thay vào đó tăng tốc JS mà file ra trùng từng byte
+  (so bằng `CAD.DWG.FIX_NOW` / `FIX_RAND` cố định ngày giờ và GUID): ghi byte/số thực thẳng khi vị trí thẳng byte, handle không
+  dùng mảng, ghép luồng theo byte, dùng lại bộ ghi bit (kho) thay cho cấp mảng mới mỗi đối tượng, đóng gói ghi thẳng vào mảng kết quả.
+- WIPEOUT: vùng che ghi như AutoCAD (khung vuông 1×1, U/V là cạnh khung, đường cắt theo toạ độ điểm ảnh; DXF lặp đỉnh đầu, DWG
+  không), kèm lớp `WIPEOUT`/`WIPEOUTVARIABLES` (chỉ khi bản vẽ có vùng che) và `ACAD_WIPEOUT_VARS` giữ kiểu khung. Trước đây vùng
+  che bị bỏ khi lưu, và phép kiểm tra sau khi ghi DWG chặn không cho lưu các bản vẽ có vùng che (L24).
+- DXF 2018 trước đây AutoCAD không mở được. Đã sửa: `$ACADMAINTVER` mã 90; HATCH chỉ ghi 47 khi có vòng dò ra (AutoCAD đọc
+  47 theo đúng điều kiện này rồi đòi 98); bản vẽ chưa có layout giấy thì thêm `Layout1` rỗng (bắt buộc có `*Paper_Space`);
+  VPORT `*Active` trục Y của UCS = (0, 1, 0).
+- Kiểm tra sau khi ghi DWG: khối ẩn danh (`*U…`) so theo tập kích thước của từng tiền tố (DWG chỉ lưu tiền tố, bên đọc đánh số lại).
+- Còn lại: `modelExtents` (~0,8 s mỗi lần lưu L24x: khung bao mặt cắt, khối), `loopSources`, nén DWG 2004+ (`compress18`) có thể
+  chuyển sang Rust sau; lưu R12 rất chậm với bản vẽ lớn (L24x: 94 s).
+
+## Ghi chú giai đoạn 7
+
+- Vẫn là JavaScript: sau khi đổi thuật toán, phần tính đã đủ nhanh (TRIM 0,33 s, OFFSET 2–3 s ở 20 000 đỉnh); chuyển
+  `ploffset.js` sang Rust có thể làm sau nếu cần OFFSET nhanh hơn nữa.
+- OFFSET đa tuyến (`js/ploffset.js`, kiểu CavalierContours): dời từng cạnh (cung có bán kính về 0 thành đoạn thẳng), nối mọi
+  góc bằng cung bán kính d quanh đỉnh gốc, tách đường thô tại điểm tự cắt (quét theo x) và tại giao với đường tròn d ở hai đầu
+  (đường hở), bỏ mảnh có điểm gần đường gốc hơn d (lưới băm), nối các mảnh còn lại theo nút. Cuối cùng gộp đoạn thẳng hàng /
+  cung cùng tâm, và đổi cung nối giữa hai đoạn thẳng thành góc kéo dài như AutoCAD (OFFSETGAPTYPE 0) nếu góc kéo dài không lại
+  gần đường gốc. Kết quả có thể là nhiều đa tuyến (ví dụ quả tạ offset vào trong tách hai vòng kín).
+- Lỗi đã gặp: dung sai gộp nút tỉ lệ với toạ độ (1e3·eps) quá lớn khi toạ độ ~40 000, gộp nhầm hai giao điểm cách nhau 0,03.
+- TRIM đa tuyến: không phá thành đoạn rồi tự cắt O(n²) nữa; giao điểm chỉ tính cho cạnh đang xét (cây R cho cạnh của chính nó
+  và cho cạnh cắt), đi lùi/tiến qua các đỉnh tới giao điểm gần nhất (như AutoCAD). Không có cạnh cắt: xoá cả đường.
+- EXTEND: đoạn thẳng tìm biên trong hộp dọc tia, nới gấp đôi tới khi gặp (không quét cả bản vẽ); cung tìm trong hộp của đường
+  tròn. Đa tuyến hở kéo dài cạnh đầu/cuối (thẳng hoặc cung), biên gồm cả các cạnh khác của chính nó.
+- BREAK đa tuyến: hở → bỏ phần giữa hai điểm (cùng điểm: tách đôi); kín → bỏ từ điểm 1 tới điểm 2 theo chiều đa tuyến.

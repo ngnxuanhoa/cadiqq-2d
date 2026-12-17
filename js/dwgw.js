@@ -9,8 +9,13 @@
 
   /* ================== Ghi theo bit ================== */
   const f64 = new DataView(new ArrayBuffer(8));
+  const F64 = new Float64Array(1), F8 = new Uint8Array(F64.buffer); // số thực → 8 byte (little-endian như setFloat64(…, true))
+  const LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+  const HB = new Uint8Array(8); // byte của handle (cao trước)
   class BW {
-    constructor(n = 256) { this.u = new Uint8Array(n); this.pos = 0; }
+    constructor(n = 256) { this.u = new Uint8Array(n); this.pos = 0; this.ss = null; this.at = -1; } // khai báo đủ trường từ đầu: mọi BW cùng một dạng (V8 chạy nhanh)
+    /** Ghi lại RL bitsize vào chỗ đã chừa (this.at) */
+    patchBitsize(v) { const d = this, at = d.at, p = d.pos; d.pos = at; for (let k = 0; k < 32; k++) { const i = (at + k) >> 3; d.u[i] &= ~(0x80 >> ((at + k) & 7)); } d.rl(v); d.pos = p; }
     need(bits) { const n = (this.pos + bits + 7) >> 3; if (n > this.u.length) { const a = new Uint8Array(Math.max(n, this.u.length * 2)); a.set(this.u); this.u = a; } }
     b(v) { this.need(1); if (v) this.u[this.pos >> 3] |= 0x80 >> (this.pos & 7); this.pos++; }
     bits(v, n) { for (let k = n - 1; k >= 0; k--) this.b((v >>> k) & 1); }
@@ -22,8 +27,16 @@
     }
     rs(v) { this.rc(v); this.rc(v >> 8); }
     rl(v) { v >>>= 0; this.rs(v & 0xffff); this.rs(v >>> 16); }
-    rd(v) { v = +v || 0; f64.setFloat64(0, v, true); for (let k = 0; k < 8; k++) this.rc(f64.getUint8(k)); }
-    bytes(a) { for (let k = 0; k < a.length; k++) this.rc(a[k]); }
+    rd(v) {
+      v = +v || 0;
+      if (LE) { F64[0] = v; if (!(this.pos & 7)) { this.need(64); this.u.set(F8, this.pos >> 3); this.pos += 64; } else for (let k = 0; k < 8; k++) this.rc(F8[k]); return; }
+      f64.setFloat64(0, v, true); for (let k = 0; k < 8; k++) this.rc(f64.getUint8(k));
+    }
+    bytes(a) {
+      const n = a.length; if (!n) return;
+      if (!(this.pos & 7)) { this.need(n * 8); const i = this.pos >> 3; for (let k = 0; k < n; k++) this.u[i + k] = a[k] & 0xff; this.pos += n * 8; return; } // vị trí thẳng byte: chép thẳng (đích còn 0)
+      this.need(n * 8); for (let k = 0; k < n; k++) this.rc(a[k]);
+    }
     bs(v) { v |= 0; if (v === 0) this.bb(2); else if (v === 256) this.bb(3); else if (v > 0 && v < 256) { this.bb(1); this.rc(v); } else { this.bb(0); this.rs(v & 0xffff); } }
     bl(v) { v |= 0; if (v === 0) this.bb(2); else if (v > 0 && v < 256) { this.bb(1); this.rc(v); } else { this.bb(0); this.rl(v); } }
     bd(v) { v = +v || 0; if (v === 0 && !Object.is(v, -0)) this.bb(2); else if (v === 1) this.bb(1); else { this.bb(0); this.rd(v); } }
@@ -47,8 +60,8 @@
     }
     umc(v) { let a = v; for (;;) { const c = a & 0x7f; a = Math.floor(a / 128); if (a) this.rc(c | 0x80); else { this.rc(c); break; } } }
     h(code, v) {
-      v = Math.max(0, Math.floor(v || 0)); const bs = []; while (v > 0) { bs.unshift(v & 0xff); v = Math.floor(v / 256); }
-      this.rc((code << 4) | bs.length); for (const x of bs) this.rc(x);
+      v = Math.max(0, Math.floor(v || 0)); let n = 0; while (v > 0) { HB[n++] = v & 0xff; v = Math.floor(v / 256); }
+      this.rc((code << 4) | n); while (n > 0) this.rc(HB[--n]);
     }
     /** Tham chiếu mềm (mã 4) tới handle khác, ghi tương đối như AutoCAD khi gần (6: +1, 8: −1, 10: +n, 12: −n) */
     rel(base, v) {
@@ -63,7 +76,12 @@
       const a = encAnsi(s); this.bs(a.length); this.bytes(a);
     }
     /** Chép các bit của một BW khác vào sau */
-    cat(w) { const b = w.u; for (let k = 0; k < w.pos; k++) this.b((b[k >> 3] >> (7 - (k & 7))) & 1); }
+    cat(w) {
+      const b = w.u, nb = w.pos >> 3, r = w.pos & 7; this.need(w.pos);
+      for (let k = 0; k < nb; k++) this.rc(b[k]); // nguyên byte (rc tự dịch khi vị trí lệch byte)
+      for (let k = nb * 8; k < w.pos; k++) this.b((b[k >> 3] >> (7 - (k & 7))) & 1);
+      void r;
+    }
     /** Màu CMC (bảng, Header): R2004+ thêm RGB + cờ */
     cmc(idx, rgb) { this.bs(VER >= 18 ? 0 : idx); if (VER >= 18) { if (rgb != null) { this.bl((0xc2000000 | rgb) >>> 0); this.rc(0); } else { this.bl(idx === 256 ? 0xc0000000 : idx === 0 ? 0xc1000000 : (0xc3000000 | idx) >>> 0); this.rc(0); } } }
     /** Kiểu đối tượng: R2010+ mã OT 2 bit */
@@ -144,6 +162,13 @@
     { dxf: 'ACDBPLACEHOLDER', cpp: 'AcDbPlaceHolder' },
     { dxf: 'LAYOUT', cpp: 'AcDbLayout' },
   ];
+  /* Lớp vùng che: chỉ khai báo khi bản vẽ có WIPEOUT (tên ứng dụng, cờ như AutoCAD ghi; 0x1F2 = hình, 0x1F3 = đối tượng) */
+  const WIPE_APP = 'WipeOut|AutoCAD Express Tool|expresstools@autodesk.com';
+  const WIPE_CLASSES = [
+    { dxf: 'WIPEOUT', cpp: 'AcDbWipeout', app: WIPE_APP, item: 0x1f2, pf: 127 },
+    { dxf: 'WIPEOUTVARIABLES', cpp: 'AcDbWipeoutVariables', app: WIPE_APP, item: 0x1f3, pf: 0 },
+  ];
+  const ENT_CLS = new Set(['WIPEOUT']); // hình thuộc lớp mà bộ ghi mã hoá được
   const SENT = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
   const S_HDR = [SENT('cf7b1f23fdde38a95f7c68b84e6d335f'), SENT('3084e0dc0221c756a0839747b192cca0')];
   const S_CLS = [SENT('8da1c4b8c4a9f8c5c0dcf45fe7cfb68a'), SENT('725e3b473b56073a3f230ba018304975')];
@@ -218,6 +243,12 @@
     const ents = []; for (const r of S.ENTITIES) if (addR(r)) ents.push(r);
     const objs = []; for (const r of S.OBJECTS) if (addR(r)) objs.push(r);
     let nextH = Math.max(maxH + 1, parseInt(hvS('$HANDSEED', 5, '0'), 16) || 0);
+    /* --- lớp (số kiểu ≥ 500) dùng trong bản vẽ này --- */
+    let nWipe = 0; for (const r of all.values()) if (r.type === 'WIPEOUT') nWipe++;
+    const CLS = nWipe ? CLASSES.concat(WIPE_CLASSES.map((c) => Object.assign({}, c, { n: c.dxf === 'WIPEOUT' ? nWipe : 1 }))) : CLASSES;
+    const classNum = new Map(CLS.map((c, i) => [c.dxf, 500 + i]));
+    if (VER >= 18) { classNum.set('ACDBPLACEHOLDER', 80); classNum.set('LAYOUT', 82); } // số kiểu cố định như ODA/AutoCAD
+    const typeNum = (t) => T[t] || (ENT_CLS.has(t) ? classNum.get(t) : 0); // số kiểu của hình (cả hình thuộc lớp)
     const newH = () => nextH++;
 
     /* --- tra cứu tên → handle --- */
@@ -298,24 +329,31 @@
       for (let i = 0; i < list.length; i++) for (let j = list.length - 1; j > i; j--) if (list[j].ah === list[i].ah) { const m = new Uint8Array(list[i].data.length + list[j].data.length); m.set(list[i].data); m.set(list[j].data, list[i].data.length); list[i].data = m; list.splice(j, 1); }
       return list;
     };
-    /** Đóng gói: phần dữ liệu (bit) + luồng handle → MS kích thước + byte + CRC */
+    /* Bộ ghi dùng lại: mỗi đối tượng cần vài BW (dữ liệu, luồng chữ, luồng handle); cấp mới mỗi lần rất tốn (hàng trăm nghìn mảng byte) */
+    const pool = [];
+    const getBW = () => pool.pop() || new BW();
+    const putBW = (w) => { if (!w) return; w.u.fill(0, 0, Math.min(w.u.length, ((w.pos + 7) >> 3) + 1)); w.pos = 0; w.ss = null; w.at = -1; if (pool.length < 64) pool.push(w); };
+    const msTmp = new BW(16);
+    /** Đóng gói: phần dữ liệu (bit) + luồng handle → MS kích thước + byte + CRC (ghi thẳng vào mảng kết quả); trả d, hw về kho */
     const pack = (h, d, hw) => {
-      if (VER >= 21) ssClose(d);
+      if (VER >= 21) { const ss = d.ss; ssClose(d); putBW(ss); }
       const bitsize = d.pos; // vị trí bắt đầu luồng handle tính từ đầu (sau MS)
       let pre = null;
       if (VER >= 24) { // R2010+: MS + UMC (số bit luồng handle, gồm phần đệm), không có RL bitsize
-        const nb = (bitsize + hw.pos + 7) >> 3; pre = new BW(); pre.msz(nb); pre.umc(nb * 8 - bitsize);
+        const nb = (bitsize + hw.pos + 7) >> 3; pre = getBW(); pre.msz(nb); pre.umc(nb * 8 - bitsize);
       } else d.patchBitsize(bitsize); // RL bitsize nằm ngay sau số kiểu: ghi lại vào chỗ đã chừa
       d.cat(hw);
-      const data = d.done();
-      const m = pre || new BW(); if (!pre) m.msz(data.length); m.bytes(data); const body = m.done();
-      const crc = crc16(0xc0c1, body); const o = new Uint8Array(body.length + 2); o.set(body); o[body.length] = crc & 0xff; o[body.length + 1] = crc >> 8;
+      const dn = (d.pos + 7) >> 3;
+      let m = pre; if (!m) { m = msTmp; m.u.fill(0); m.pos = 0; m.msz(dn); }
+      const hn = (m.pos + 7) >> 3, n = hn + dn;
+      const o = new Uint8Array(n + 2); o.set(m.u.subarray(0, hn)); o.set(d.u.subarray(0, dn), hn);
+      const crc = crc16(0xc0c1, o, 0, n); o[n] = crc & 0xff; o[n + 1] = crc >> 8;
       out.set(h, o);
+      putBW(d); putBW(hw); if (pre) putBW(pre);
     };
     /** Bắt đầu một đối tượng: số kiểu, chỗ chừa bitsize, handle, EED */
     const begin = (type, h, r) => {
-      const d = new BW(); if (VER >= 21) d.ss = new BW(); d.ot(type); const at = d.pos; if (VER < 24) d.rl(0);
-      d.patchBitsize = (v) => { const p = d.pos; d.pos = at; for (let k = 0; k < 32; k++) { const i = (at + k) >> 3; d.u[i] &= ~(0x80 >> ((at + k) & 7)); } d.rl(v); d.pos = p; };
+      const d = getBW(); if (VER >= 21) d.ss = getBW(); d.ot(type); d.at = d.pos; if (VER < 24) d.rl(0);
       d.h(0, h);
       for (const e of r ? eedOf(r) : []) { d.bs(e.data.length); d.h(5, e.ah); d.bytes(e.data); }
       d.bs(0);
@@ -323,7 +361,7 @@
     };
     /** Đối tượng không phải hình */
     const objStart = (type, r, h = r.h) => { const d = begin(type, h, r); d.bl((r && r.reactors.length) || 0); if (VER >= 18) d.b(r && r.xdict ? 0 : 1); if (VER >= 27) d.b(0); return d; };
-    const objHandles = (r, owner) => { const hw = new BW(); hw.h(4, owner != null ? owner : (r && r.owner) || 0); for (const x of (r && r.reactors) || []) hw.h(4, x); if (VER < 18 || (r && r.xdict)) hw.h(3, (r && r.xdict) || 0); return hw; };
+    const objHandles = (r, owner) => { const hw = getBW(); hw.h(4, owner != null ? owner : (r && r.owner) || 0); for (const x of (r && r.reactors) || []) hw.h(4, x); if (VER < 18 || (r && r.xdict)) hw.h(3, (r && r.xdict) || 0); return hw; };
     /** Đối tượng hình: dữ liệu chung */
     const entStart = (type, r, ctx) => {
       const d = begin(type, r.h, r);
@@ -340,7 +378,7 @@
       if (VER >= 21) { d.bb(0); d.rc(0); } // vật liệu theo lớp, đổ bóng
       if (VER >= 24) { d.b(0); d.b(0); d.b(0); } // kiểu hiển thị
       d.bs(fn(r, 60, 0)); d.rc(lwIdx(has(r, 370) ? fn(r, 370) : -1));
-      const hw = new BW();
+      const hw = getBW();
       if (ctx.mode === 0) hw.h(4, ctx.owner);
       for (const x of r.reactors) hw.h(4, x);
       if (VER < 18 || r.xdict) hw.h(3, r.xdict || 0);
@@ -508,6 +546,15 @@
         const k98 = at(98); i = k98 < 0 ? g.length : k98 + 1; const ns = k98 < 0 ? 0 : parseInt(g[k98][1], 10) || 0; d.bl(ns); for (let k = 0; k < ns; k++) d.rd2(pt2(10));
         for (const s of srcs) for (const h of s) X.hw.h(4, all.has(h) ? h : 0);
       },
+      // vùng che: như IMAGE không ảnh (khung 1×1, U/V là cạnh khung, đường cắt theo điểm ảnh)
+      WIPEOUT(d, r, X) {
+        d.bl(fn(r, 90)); d.bd3(fp(r, 10)); d.bd3(fp(r, 11, { x: 1, y: 0, z: 0 })); d.bd3(fp(r, 12, { x: 0, y: 1, z: 0 })); d.rd2(fp(r, 13, { x: 1, y: 1 }));
+        d.bs(fn(r, 70, 7)); d.b(fn(r, 280, 1) ? 1 : 0); d.rc(fn(r, 281, 50)); d.rc(fn(r, 282, 50)); d.rc(fn(r, 283)); if (VER >= 24) d.b(fn(r, 290) ? 1 : 0);
+        const xs = fall(r, 14), ys = fall(r, 24); if (xs.length > 3 && pf(xs[0]) === pf(xs[xs.length - 1]) && pf(ys[0]) === pf(ys[ys.length - 1])) { xs.pop(); ys.pop(); } // DWG: không lặp đỉnh đầu (như AutoCAD lưu)
+        const ct = xs.length === 2 && fn(r, 71, 2) === 1 ? 1 : 2; d.bs(ct);
+        if (ct === 2) d.bl(xs.length); for (let k = 0; k < xs.length; k++) d.rd2({ x: pf(xs[k]) || 0, y: pf(ys[k]) || 0 });
+        X.hw.h(5, 0); X.hw.h(3, 0); // định nghĩa ảnh, phản hồi định nghĩa ảnh: không có
+      },
       BLOCK(d, r) { d.t(fs_(r, 2)); },
       ENDBLK() {},
       SEQEND() {},
@@ -518,7 +565,7 @@
       let type = r.type, dt = null;
       if (type === 'DIMENSION') { dt = DIM_T[fn(r, 70) & 7]; type = dt; }
       if (type === 'INSERT' && (fn(r, 70, 1) > 1 || fn(r, 71, 1) > 1)) type = 'MINSERT';
-      const tnum = T[type]; const enc = ENT[dt ? 'DIMENSION' : type === 'MINSERT' ? 'INSERT' : type];
+      const tnum = typeNum(type); const enc = ENT[dt ? 'DIMENSION' : type === 'MINSERT' ? 'INSERT' : type];
       if (!tnum || !enc) return false;
       const { d, hw } = entStart(tnum, r, ctx);
       enc(d, r, { hw, minsert: type === 'MINSERT' });
@@ -527,7 +574,7 @@
       // con: ATTRIB… + SEQEND
       const sub = subOf.get(r.h);
       if (sub && (sub.sub.length || sub.seq)) {
-        const s = sub.sub.filter((x) => T[x.type]);
+        const s = sub.sub.filter((x) => typeNum(x.type));
         s.forEach((a, k) => writeEnt(a, { mode: 0, owner: r.h, prev: k ? s[k - 1].h : 0, next: k + 1 < s.length ? s[k + 1].h : 0 }));
         if (sub.seq) writeEnt(sub.seq, { mode: 0, owner: r.h, prev: 0, next: 0 });
       }
@@ -542,7 +589,7 @@
       const be = blockEnts.get(br.h) || { blk: null, ents: [], end: null };
       const mode = modeOf(br.h);
       const list = (lists.get(br.h) || []).filter((x) => {
-        let t = x.type; if (t === 'DIMENSION') t = DIM_T[fn(x, 70) & 7]; return !!T[t] && (ENT[x.type] || /^DIMENSION/.test(t));
+        let t = x.type; if (t === 'DIMENSION') t = DIM_T[fn(x, 70) & 7]; return !!typeNum(t) && (ENT[x.type] || /^DIMENSION/.test(t));
       });
       // BLOCK / ENDBLK (tạo mới nếu DXF thiếu)
       const blkH = be.blk ? be.blk.h : newH(), endH = be.end ? be.end.h : newH();
@@ -641,8 +688,6 @@
     }
 
     /* --- đối tượng (OBJECTS) --- */
-    const classNum = new Map(CLASSES.map((c, i) => [c.dxf, 500 + i]));
-    if (VER >= 18) { classNum.set('ACDBPLACEHOLDER', 80); classNum.set('LAYOUT', 82); } // số kiểu cố định như ODA/AutoCAD
     for (const r of objs) {
       if (r.type === 'DICTIONARY' || r.type === 'ACDBDICTIONARYWDFLT') {
         const names = [], items = []; let k = null;
@@ -652,6 +697,8 @@
         const hw = objHandles(r, r.owner || 0); for (const [c, h] of items) hw.h(c === 360 ? 3 : 2, h);
         if (r.type === 'ACDBDICTIONARYWDFLT') hw.h(5, parseInt(fs_(r, 340, '0'), 16) || 0);
         pack(r.h, d, hw);
+      } else if (r.type === 'WIPEOUTVARIABLES') { // khung vùng che: 0 ẩn, 1 hiện và in, 2 hiện không in
+        const d = objStart(classNum.get('WIPEOUTVARIABLES'), r); d.bs(fn(r, 70, 1)); pack(r.h, d, objHandles(r));
       } else if (r.type === 'ACDBPLACEHOLDER') {
         const d = objStart(classNum.get('ACDBPLACEHOLDER'), r); pack(r.h, d, objHandles(r));
       } else if (r.type === 'MLINESTYLE') {
@@ -679,10 +726,10 @@
     }
 
     /* ================== Header ================== */
-    const now = new Date(); const jd = now.getTime() / 864e5 + 2440587.5; const jDay = Math.floor(jd), jMs = Math.round((jd - jDay) * 864e5);
+    const now = CAD.DWG.FIX_NOW != null ? new Date(CAD.DWG.FIX_NOW) : new Date(); /* FIX_NOW / FIX_RAND: cố định để phép thử so từng byte */ const jd = now.getTime() / 864e5 + 2440587.5; const jDay = Math.floor(jd), jMs = Math.round((jd - jDay) * 864e5);
     const dimCur = dimOf((tables.DIMSTYLE || { items: [] }).items.find((x) => fs_(x, 2).toUpperCase() === String(hvS('$DIMSTYLE', 2, 'Standard')).toUpperCase()));
     for (const k of Object.keys(DIMDEF)) { const c = DIMCODE[k]; const hv = HV['$' + k]; if (hv) { const v = Object.values(hv)[0]; if (v != null) dimCur[k] = typeof DIMDEF[k] === 'string' ? v : pf(v); } void c; }
-    const guid = () => '{' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => { const r = Math.random() * 16 | 0; return (ch === 'x' ? r : (r & 3) | 8).toString(16).toUpperCase(); }) + '}';
+    const guid = () => '{' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => { const r = (CAD.DWG.FIX_RAND ? CAD.DWG.FIX_RAND() : Math.random()) * 16 | 0; return (ch === 'x' ? r : (r & 3) | 8).toString(16).toUpperCase(); }) + '}';
     const P3 = (k, def) => { const h = HV[k]; return h ? { x: pf(h[10]) || 0, y: pf(h[20]) || 0, z: pf(h[30]) || 0 } : def; };
     const hw = new BW(); let hh = null; const H = (c, v) => (hh || hw).h(c, v);
     {
@@ -754,8 +801,8 @@
     })();
     if (VER >= 18) {
       const frame = (s0, data, s1) => { const w = new BW(); for (const x of s0) w.rc(x); w.bytes(data); const c = crc16(0xc0c1, data); w.rs(c); for (const x of s1) w.rc(x); return w.done(); };
-      const cw = new BW(); cw.rl(0); if (VER >= 24) { cw.rl(0); cw.rl(0); cw.ss = new BW(); } cw.bs(499 + CLASSES.length); cw.rc(0); cw.rc(0); cw.b(1);
-      for (const [i, c] of CLASSES.entries()) { cw.bs(500 + i); cw.bs(0); cw.t('ObjectDBX Classes'); cw.t(c.cpp); cw.t(c.dxf); cw.b(0); cw.bs(0x1f3); cw.bl(c.n || 0); cw.bl(22); cw.bl(42); cw.bl(0); cw.bl(0); }
+      const cw = new BW(); cw.rl(0); if (VER >= 24) { cw.rl(0); cw.rl(0); cw.ss = new BW(); } cw.bs(499 + CLS.length); cw.rc(0); cw.rc(0); cw.b(1);
+      for (const [i, c] of CLS.entries()) { cw.bs(500 + i); cw.bs(c.pf || 0); cw.t(c.app || 'ObjectDBX Classes'); cw.t(c.cpp); cw.t(c.dxf); cw.b(0); cw.bs(c.item || 0x1f3); cw.bl(c.n || 0); cw.bl(22); cw.bl(42); cw.bl(0); cw.bl(0); }
       if (VER >= 24) { ssClose(cw); u32(cw.u, 8, cw.pos - 64); }
       const cd = cw.done(); if (VER >= 24) { u32(cd, 0, cd.length - 8); u32(cd, 4, 0); } else u32(cd, 0, cd.length - 4);
       // Classes: thêm 8 byte 0 sau sentinel (như AutoCAD/ODA; thiếu → AutoCAD không mở)
@@ -777,7 +824,7 @@
     const hdrAt = at(); put(S_HDR[0]); { const a = at(); put(hdr); const c = crc16(0xc0c1, F.u, a, at()); F.rs(c); } put(S_HDR[1]); const hdrSize = at() - hdrAt;
     // Classes
     const clsAt = at(); put(S_CLS[0]);
-    { const w = new BW(); w.rl(0); for (const [i, c] of CLASSES.entries()) { w.bs(500 + i); w.bs(0); w.t('ObjectDBX Classes'); w.t(c.cpp); w.t(c.dxf); w.b(0); w.bs(0x1f3); }
+    { const w = new BW(); w.rl(0); for (const [i, c] of CLS.entries()) { w.bs(500 + i); w.bs(c.pf || 0); w.t(c.app || 'ObjectDBX Classes'); w.t(c.cpp); w.t(c.dxf); w.b(0); w.bs(c.item || 0x1f3); }
       const data = w.done(); const size = data.length - 4; data[0] = size & 0xff; data[1] = (size >> 8) & 0xff; data[2] = (size >> 16) & 0xff; data[3] = size >>> 24;
       const a = at(); put(data); F.rs(crc16(0xc0c1, F.u, a, at())); }
     put(S_CLS[1]); const clsSize = at() - clsAt;
@@ -1024,7 +1071,12 @@
     cmpSpace('Model', a.model, b.model);
     for (const [k, v] of Object.entries(a.layouts)) cmpSpace('Layout ' + k, v, b.layouts[k]);
     const lost = a.layers.filter((n) => !b.layers.includes(n)); if (lost.length) diffs.push('Mất layer: ' + lost.slice(0, 5).join(', ') + (lost.length > 5 ? '…' : ''));
-    for (const [k, n] of Object.entries(a.blocks)) if (n && b.blocks[k] == null) diffs.push('Mất khối ' + k); else if (n && b.blocks[k] !== n) diffs.push(`Khối ${k}: ${n} → ${b.blocks[k]} đối tượng`);
+    // khối ẩn danh (*U, *D, *X…): DWG chỉ lưu tiền tố, số thứ tự do bên đọc đánh lại → so theo tập kích thước của từng tiền tố
+    const anon = (k) => /^\*[A-Z]/.test(k) && !/^\*(MODEL|PAPER)_SPACE/.test(k);
+    for (const [k, n] of Object.entries(a.blocks)) if (anon(k)) continue; else if (n && b.blocks[k] == null) diffs.push('Mất khối ' + k); else if (n && b.blocks[k] !== n) diffs.push(`Khối ${k}: ${n} → ${b.blocks[k]} đối tượng`);
+    const sizes = (bl) => { const m = {}; for (const [k, n] of Object.entries(bl)) if (anon(k) && n) (m[k[1]] = m[k[1]] || []).push(n); for (const v of Object.values(m)) v.sort((x, y) => x - y); return m; };
+    const sa = sizes(a.blocks), sb = sizes(b.blocks);
+    for (const [p, v] of Object.entries(sa)) { const w = sb[p] || []; if (v.join() !== w.join()) diffs.push(`Khối ẩn danh *${p}…: ${v.length} khối (${v.reduce((x, y) => x + y, 0)} đối tượng) → ${w.length} khối (${w.reduce((x, y) => x + y, 0)} đối tượng)`); }
     return diffs;
   }
 

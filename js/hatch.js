@@ -277,7 +277,57 @@
   }
 
   /* ---------- Dò đường bao kín quanh một điểm (như BHATCH "Pick points") ---------- */
+  /** Dò theo khung lớn dần quanh điểm chọn: chỉ đối tượng có khung bao chạm khung dò. Vùng tìm được (cả đảo) nằm hẳn trong khung
+   *  (chừa lề) thì là đúng vùng khi xét mọi đối tượng: đối tượng nằm ngoài khung chỉ cắt các nét ở ngoài khung, không chia hay
+   *  thêm cạnh vào vùng đó, và mọi mặt chứa điểm nhỏ hơn đều lồng bên trong. Trước đây bản vẽ lớn ở mức phóng toàn bộ phải dựng
+   *  đồ thị giao của cả bản vẽ (rất chậm, có thể hết bộ nhớ). */
   function findBoundary(doc, pt, ents, opt) {
+    findBoundary.tooBig = 0;
+    if (findBoundary.noWindow || (opt && opt.outer && opt.outer.length) || ents.length < 64) return findBoundaryIn(doc, pt, ents, opt);
+    const S = CAD.Spatial, ix = S && doc && doc._spatial && doc._spatial.get(doc.entities);
+    const bbs = ents.map((e) => { const b = ix ? ix.bboxOf(e) : null; return b || E.bbox(e, doc); });
+    const all = G.bboxEmpty(); for (const b of bbs) if (b && isFinite(b.minx) && isFinite(b.maxx)) { G.bboxAdd(all, { x: b.minx, y: b.miny }); G.bboxAdd(all, { x: b.maxx, y: b.maxy }); }
+    if (!G.bboxValid(all) || bbs.some((b) => !b || Number.isNaN(b.minx) || Number.isNaN(b.miny) || Number.isNaN(b.maxx) || Number.isNaN(b.maxy))) return findBoundaryIn(doc, pt, ents, opt);
+    let r = Math.max(all.maxx - all.minx, all.maxy - all.miny) / 256; if (!(r > 0)) return findBoundaryIn(doc, pt, ents, opt);
+    for (;;) {
+      const W = { minx: pt.x - r, miny: pt.y - r, maxx: pt.x + r, maxy: pt.y + r };
+      if (W.minx <= all.minx && W.miny <= all.miny && W.maxx >= all.maxx && W.maxy >= all.maxy) return findBoundaryIn(doc, pt, ents, opt);
+      const sub = []; for (let i = 0; i < ents.length; i++) { const b = bbs[i]; if (b.minx <= W.maxx && b.maxx >= W.minx && b.miny <= W.maxy && b.maxy >= W.miny) sub.push(ents[i]); }
+      if (sub.length < ents.length) {
+        const res = findBoundaryIn(doc, pt, sub, opt); if (findBoundary.tooBig) return null;
+        if (res && res.ptsBox) { const m = r * 0.05, b = res.ptsBox; if (b.minx > W.minx + m && b.miny > W.miny + m && b.maxx < W.maxx - m && b.maxy < W.maxy - m) return res; }
+      }
+      r *= 4;
+    }
+  }
+  /** Bước 2–8 của findBoundaryIn bằng Rust (rust/glkern/src/hb.rs, trùng từng bit). undefined: chưa nạp / dữ liệu lạ → JS làm */
+  function boundaryRS(pt, prims, ents, outer) {
+    if (!rsReady()) return undefined; const X = CAD.GL.GLK.ex;
+    // mã nguồn: chỉ số đối tượng đầu tiên có id đó (-1: không có id) — cùng phép so như Set các id của JS
+    const code = new Map(); ents.forEach((e, i) => { if (e.id != null && !code.has(e.id)) code.set(e.id, i); });
+    const cs = (id) => (id == null ? -1 : code.has(id) ? code.get(id) : -1);
+    const oc = outer ? outer.map((id) => (code.has(id) ? code.get(id) : -2)) : [];
+    const n = prims.length, len = 4 + 8 * n + oc.length; const ptr = X.glk_inp(len); const D = new Float64Array(X.memory.buffer, ptr, len);
+    D[0] = pt.x; D[1] = pt.y; D[2] = n; D[3] = oc.length; let o = 4;
+    for (const P of prims) {
+      if (P.k === 'L') { D[o] = 0; D[o + 1] = cs(P.src); D[o + 2] = P.a.x; D[o + 3] = P.a.y; D[o + 4] = P.b.x; D[o + 5] = P.b.y; D[o + 6] = 0; D[o + 7] = 0; }
+      else { D[o] = 1; D[o + 1] = cs(P.src); D[o + 2] = P.c.x; D[o + 3] = P.c.y; D[o + 4] = P.r; D[o + 5] = P.a1; D[o + 6] = P.a2; D[o + 7] = P.full ? 1 : 0; }
+      o += 8;
+    }
+    for (const c of oc) D[o++] = c;
+    const m = X.hb_find(); const R = new Float64Array(X.memory.buffer, X.glk_out(), m);
+    if (R[0] < 0) return undefined; if (R[0] === 0) return null;
+    let k = 1; const nl = R[k++], loops = [];
+    for (let i = 0; i < nl; i++) { const c = R[k++], L = []; for (let j = 0; j < c; j++) { L.push({ x: R[k], y: R[k + 1], b: R[k + 2] }); k += 3; } loops.push(L); }
+    const ids = (c) => { const a = []; for (let j = 0; j < c; j++) a.push(ents[R[k + j]].id); k += c; return a; };
+    const src = ids(R[k++]); const out = ids(R[k++]); const area = R[k++];
+    const res = { loops, src, outer: out, area };
+    Object.defineProperty(res, 'ptsBox', { value: { minx: R[k], miny: R[k + 1], maxx: R[k + 2], maxy: R[k + 3] }, enumerable: false }); return res;
+  }
+  // số nét nguyên thủy tối đa của một lần dò (findBoundary.tooBig: số nét khi vượt): bản JS / bản Rust (~1,3 triệu nét ≈ 10 s, 700 MB)
+  findBoundary.MAXP = 250000; findBoundary.MAXP_RS = 1500000;
+  const rsReady = () => { const GLK = CAD.GL && CAD.GL.GLK, X = GLK && GLK.ex; return !!(findBoundary.rs !== false && X && GLK.use && X.hb_find); };
+  function findBoundaryIn(doc, pt, ents, opt) {
     const outer = opt && opt.outer && opt.outer.length ? opt.outer : null; // mặt cắt liên kết: vùng phải có đủ các đối tượng bao ngoài cũ
     // 1. Thu thập nguyên thủy
     const prims = [];
@@ -287,15 +337,29 @@
       else if (P.k === 'C') prims.push({ k: 'A', c: P.c, r: P.r, a1: 0, a2: G.TAU, full: true, src: e.id });
       else prims.push(P);
     }
+    const lim = rsReady() ? findBoundary.MAXP_RS : findBoundary.MAXP;
+    if (prims.length > lim) { findBoundary.tooBig = prims.length; return null; } // quá lớn: dừng (trước đây treo / hết bộ nhớ)
+    { const r = boundaryRS(pt, prims, ents, outer); if (r !== undefined) return r; }
     const pb = prims.map((P) => P.k === 'L' ? { minx: Math.min(P.a.x, P.b.x), maxx: Math.max(P.a.x, P.b.x), miny: Math.min(P.a.y, P.b.y), maxy: Math.max(P.a.y, P.b.y) } : { minx: P.c.x - P.r, maxx: P.c.x + P.r, miny: P.c.y - P.r, maxy: P.c.y + P.r });
     // 2. Cắt tại giao điểm
     const cuts = prims.map(() => []);
     const tol = 1e-7;
-    for (let i = 0; i < prims.length; i++) for (let j = i + 1; j < prims.length; j++) {
-      const a = pb[i], b = pb[j]; if (a.maxx < b.minx - tol || b.maxx < a.minx - tol || a.maxy < b.miny - tol || b.maxy < a.miny - tol) continue;
+    const pair = (i, j) => { // i < j: cùng thứ tự đối số như vòng lặp gốc
+      const a = pb[i], b = pb[j]; if (a.maxx < b.minx - tol || b.maxx < a.minx - tol || a.maxy < b.miny - tol || b.maxy < a.miny - tol) return;
       const Pi = prims[i].full ? { k: 'C', c: prims[i].c, r: prims[i].r } : prims[i];
       const Pj = prims[j].full ? { k: 'C', c: prims[j].c, r: prims[j].r } : prims[j];
       for (const p of E.primInt(Pi, Pj)) { cuts[i].push(p); cuts[j].push(p); }
+    };
+    // Quét theo x: chỉ xét các cặp có khung bao chồng nhau (trước đây xét mọi cặp: elip / spline chia hàng trăm đoạn → hàng trăm triệu cặp).
+    // Cùng các cặp được tính giao như vòng lặp gốc; thứ tự điểm cắt khác nhưng sau đó chỉ dùng tham số đã sắp xếp → kết quả như cũ.
+    const fin = pb.every((b) => isFinite(b.minx) && isFinite(b.maxx) && !Number.isNaN(b.miny) && !Number.isNaN(b.maxy));
+    if (!fin || findBoundary.brute) { for (let i = 0; i < prims.length; i++) for (let j = i + 1; j < prims.length; j++) pair(i, j); }
+    else {
+      const ord = prims.map((_, i) => i).sort((i, j) => pb[i].minx - pb[j].minx);
+      for (let a = 0; a < ord.length; a++) {
+        const i = ord[a], mx = pb[i].maxx;
+        for (let b = a + 1; b < ord.length; b++) { const j = ord[b]; if (mx < pb[j].minx - tol) break; if (i < j) pair(i, j); else pair(j, i); }
+      }
     }
     const edges = [];
     prims.forEach((P, i) => {
@@ -320,12 +384,33 @@
     const verts = new Map(); const vid = (p) => { const k = vk(p); if (!verts.has(k)) verts.set(k, { p, out: [] }); return k; };
     edges.forEach((ed) => { ed.v0 = vid(at(ed, 0)); ed.v1 = vid(at(ed, 1)); });
     // 4. Loại cạnh treo
-    let alive = edges.slice(); let changed = true;
-    while (changed) {
-      changed = false; const deg = new Map();
-      for (const ed of alive) { deg.set(ed.v0, (deg.get(ed.v0) || 0) + 1); deg.set(ed.v1, (deg.get(ed.v1) || 0) + 1); }
-      const nx = alive.filter((ed) => deg.get(ed.v0) > 1 && deg.get(ed.v1) > 1);
-      if (nx.length !== alive.length) { alive = nx; changed = true; }
+    // Bóc dần đỉnh bậc ≤ 1 bằng hàng đợi (tuyến tính). Trước đây mỗi vòng bỏ một lớp lá rồi đếm lại cả đồ thị:
+    // đa tuyến hở dài hàng chục nghìn đoạn → hàng chục nghìn vòng. Cùng điểm dừng (lõi bậc 2), giữ thứ tự cạnh.
+    let alive;
+    if (findBoundary.oldPrune) { // cách cũ (đối chiếu trong phép thử)
+      alive = edges.slice(); let changed = true;
+      while (changed) {
+        changed = false; const deg = new Map();
+        for (const ed of alive) { deg.set(ed.v0, (deg.get(ed.v0) || 0) + 1); deg.set(ed.v1, (deg.get(ed.v1) || 0) + 1); }
+        const nx = alive.filter((ed) => deg.get(ed.v0) > 1 && deg.get(ed.v1) > 1);
+        if (nx.length !== alive.length) { alive = nx; changed = true; }
+      }
+    } else {
+      const deg = new Map(), inc = new Map(); const dead = new Uint8Array(edges.length);
+      edges.forEach((ed, k) => {
+        deg.set(ed.v0, (deg.get(ed.v0) || 0) + 1); deg.set(ed.v1, (deg.get(ed.v1) || 0) + 1);
+        let a = inc.get(ed.v0); if (!a) inc.set(ed.v0, a = []); a.push(k);
+        if (ed.v1 !== ed.v0) { let b = inc.get(ed.v1); if (!b) inc.set(ed.v1, b = []); b.push(k); }
+      });
+      const q = []; for (const [v, n] of deg) if (n <= 1) q.push(v);
+      while (q.length) {
+        const v = q.pop();
+        for (const k of inc.get(v)) {
+          if (dead[k]) continue; dead[k] = 1; const ed = edges[k];
+          for (const u of [ed.v0, ed.v1]) { const n = deg.get(u) - 1; deg.set(u, n); if (n === 1 && u !== v) q.push(u); }
+        }
+      }
+      alive = edges.filter((ed, k) => !dead[k]);
     }
     // 5. Nửa cạnh + sắp xếp góc
     const H = [];
@@ -371,7 +456,9 @@
     isl = isl.filter((f) => !isl.some((g) => g !== f && -g.area > -f.area && inside([g.pts], f.pts[0])));
     const loops = [best.loop, ...isl.map((f) => f.loop)];
     const src = new Set(best.src); for (const f of isl) for (const id of f.src) src.add(id);
-    return { loops, src: [...src], outer: [...best.src], area: best.area + isl.reduce((s, f) => s + f.area, 0) };
+    const ptsBox = G.bboxEmpty(); for (const p of best.pts) G.bboxAdd(ptsBox, p); // khung của vùng (đảo nằm trong) — cho findBoundary dò theo khung
+    const res = { loops, src: [...src], outer: [...best.src], area: best.area + isl.reduce((s, f) => s + f.area, 0) };
+    Object.defineProperty(res, 'ptsBox', { value: ptsBox, enumerable: false }); return res;
   }
 
   /** Đường bao từ đối tượng kín đã chọn (đa tuyến kín, đường tròn) */

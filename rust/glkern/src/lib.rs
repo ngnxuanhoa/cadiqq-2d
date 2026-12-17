@@ -7,6 +7,12 @@
 //! Giao tiếp với JS qua bộ nhớ tuyến tính: JS xin vùng nhập (`glk_inp`), ghi số liệu, gọi hàm, đọc vùng xuất (`glk_out`).
 #![allow(static_mut_refs)]
 
+mod hb;
+
+/// Dò đường bao kín quanh điểm (xem hb.rs). Vùng nhập/xuất: glk_inp / glk_out
+#[no_mangle]
+pub extern "C" fn hb_find() -> i32 { unsafe { hb::find(&INP, &mut OUT); OUT.len() as i32 } }
+
 static mut INP: Vec<f64> = Vec::new();
 static mut OUT: Vec<f64> = Vec::new();
 static mut EDGES: Vec<f64> = Vec::new();
@@ -178,4 +184,354 @@ pub fn pat_segs(inp: &[f64], out: &mut Vec<f64>, edges: &mut Vec<f64>, start: &m
         }
     }
     out.len() as i32
+}
+
+/* ---------- Atlas chữ: trường khoảng cách có dấu (SDF) ----------
+   Cùng phép tính, cùng thứ tự với `sdf` / `edt` / `edt1d` trong js/gl.js (kết quả trùng từng byte).
+   Vào: ảnh RGBA w×h của một ký tự (lấy kênh alpha). Ra: SDF 0..255 (w×h byte). */
+static mut INP8: Vec<u8> = Vec::new();
+static mut OUT8: Vec<u8> = Vec::new();
+const INF: f64 = 1e20;
+const SDF_CUT: f64 = 0.25;
+const SDF_RAD: f64 = 8.0;
+
+/// Vùng nhập n byte
+#[no_mangle]
+pub extern "C" fn glk_inp8(n: usize) -> *mut u8 {
+    unsafe {
+        INP8.clear();
+        INP8.resize(n, 0);
+        INP8.as_mut_ptr()
+    }
+}
+
+/// SDF từ ảnh RGBA (vùng nhập 4·w·h byte) → vùng xuất w·h byte (con trỏ trả về)
+#[no_mangle]
+pub extern "C" fn glk_sdf(w: usize, h: usize) -> *const u8 {
+    unsafe {
+        let n = w * h;
+        OUT8.clear();
+        OUT8.resize(n, 0);
+        let a: Vec<f64> = (0..n).map(|i| INP8[i * 4 + 3] as f64 / 255.0).collect();
+        sdf(&a, w, h, &mut OUT8);
+        OUT8.as_ptr()
+    }
+}
+
+fn edt1d(g: &mut [f64], off: usize, stride: usize, n: usize, f: &mut [f64], v: &mut [u16], z: &mut [f64]) {
+    v[0] = 0;
+    z[0] = -INF;
+    z[1] = INF;
+    f[0] = g[off];
+    let mut k: isize = 0;
+    let mut s: f64;
+    for q in 1..n {
+        f[q] = g[off + q * stride];
+        let qf = q as f64;
+        let q2 = qf * qf;
+        loop {
+            let r = v[k as usize] as usize;
+            let rf = r as f64;
+            s = (f[q] - f[r] + q2 - rf * rf) / (qf - rf) / 2.0;
+            // do { … } while (s <= z[k] && --k > -1)
+            if !(s <= z[k as usize]) {
+                break;
+            }
+            k -= 1;
+            if k <= -1 {
+                break;
+            }
+        }
+        k += 1;
+        v[k as usize] = q as u16;
+        z[k as usize] = s;
+        z[k as usize + 1] = INF;
+    }
+    let mut k = 0usize;
+    for q in 0..n {
+        let qf = q as f64;
+        while z[k + 1] < qf {
+            k += 1;
+        }
+        let r = v[k] as usize;
+        let d = qf - r as f64;
+        g[off + q * stride] = f[r] + d * d;
+    }
+}
+
+fn edt(g: &mut [f64], w: usize, h: usize) {
+    let n = w.max(h);
+    let mut f = vec![0.0f64; n];
+    let mut v = vec![0u16; n];
+    let mut z = vec![0.0f64; n + 1];
+    for x in 0..w {
+        edt1d(g, x, w, h, &mut f, &mut v, &mut z);
+    }
+    for y in 0..h {
+        edt1d(g, y * w, 1, w, &mut f, &mut v, &mut z);
+    }
+}
+
+/// Math.round của JS (nửa làm tròn lên phía +∞)
+#[inline]
+fn js_round(x: f64) -> f64 {
+    let f = x.floor();
+    if x - f >= 0.5 { f + 1.0 } else { f }
+}
+
+pub fn sdf(alpha: &[f64], w: usize, h: usize, out: &mut [u8]) {
+    let n = w * h;
+    let mut go = vec![0.0f64; n];
+    let mut gi = vec![0.0f64; n];
+    for i in 0..n {
+        let a = alpha[i];
+        go[i] = if a >= 1.0 { 0.0 } else if a <= 0.0 { INF } else { let t = (0.5 - a).max(0.0); t * t };
+        gi[i] = if a >= 1.0 { INF } else if a <= 0.0 { 0.0 } else { let t = (a - 0.5).max(0.0); t * t };
+    }
+    edt(&mut go, w, h);
+    edt(&mut gi, w, h);
+    for i in 0..n {
+        let d = go[i].sqrt() - gi[i].sqrt();
+        let r = js_round(255.0 - 255.0 * (d / SDF_RAD + SDF_CUT));
+        // Uint8ClampedArray: NaN → 0, kẹp 0..255
+        out[i] = if r.is_nan() { 0 } else if r <= 0.0 { 0 } else if r >= 255.0 { 255 } else { r as u8 };
+    }
+}
+
+/* ---------- Chia nét spline (NURBS) theo sai số dây cung ----------
+   Cùng thuật toán, cùng thứ tự phép tính với `splinePts` (js/gl.js) và `sPt` / `span` (js/curves.js): kết quả trùng từng bit.
+   Vùng nhập (glk_inp): bậc, số đỉnh n, có trọng số (0/1), số nút m, x0,y0,…(n đỉnh), [w0…(n)], nút…(m).
+   Ra (glk_out): x0,y0,x1,y1,…; trả về số phần tử. */
+#[no_mangle]
+pub extern "C" fn glk_spline(tol: f64) -> i32 {
+    unsafe {
+        OUT.clear();
+        spline_pts(&INP, tol, &mut OUT);
+        OUT.len() as i32
+    }
+}
+
+struct Spl<'a> { p: usize, n: usize, c: &'a [f64], w: Option<&'a [f64]>, k: &'a [f64], d: Vec<[f64; 3]> }
+
+impl<'a> Spl<'a> {
+    fn span(&self, u: f64) -> usize {
+        let (n, p, k) = (self.n, self.p, self.k);
+        if u >= k[n] {
+            let mut i = n - 1;
+            while i > p && k[i] >= k[n] { i -= 1; }
+            return i;
+        }
+        let mut i = p;
+        while i < n - 1 && u >= k[i + 1] { i += 1; }
+        i
+    }
+    fn pt(&mut self, u: f64) -> (f64, f64) {
+        let p = self.p; let i = self.span(u); let k = self.k;
+        for j in 0..=p {
+            let ix = i - p + j; let wj = match self.w { Some(w) => w[ix], None => 1.0 };
+            self.d[j] = [self.c[2 * ix] * wj, self.c[2 * ix + 1] * wj, wj];
+        }
+        for r in 1..=p {
+            let mut j = p;
+            while j >= r {
+                let i0 = i - p + j; let den = k[i0 + p - r + 1] - k[i0]; let a = if den == 0.0 { 0.0 } else { (u - k[i0]) / den };
+                let (x, y) = (self.d[j - 1], self.d[j]);
+                self.d[j] = [(1.0 - a) * x[0] + a * y[0], (1.0 - a) * x[1] + a * y[1], (1.0 - a) * x[2] + a * y[2]];
+                j -= 1;
+            }
+        }
+        let h = self.d[p];
+        (h[0] / h[2], h[1] / h[2])
+    }
+}
+
+/// Math.max(0, Math.min(1, x)) của JS (NaN đi qua)
+#[inline]
+fn clamp01(x: f64) -> f64 { if x.is_nan() { x } else if x > 1.0 { 1.0 } else if x < 0.0 { 0.0 } else { x } }
+
+fn spline_pts(inp: &[f64], tol: f64, o: &mut Vec<f64>) {
+    let p = inp[0] as usize; let n = inp[1] as usize; let hw = inp[2] != 0.0; let m = inp[3] as usize;
+    let mut at = 4; let c = &inp[at..at + 2 * n]; at += 2 * n;
+    let w = if hw { let w = &inp[at..at + n]; at += n; Some(w) } else { None };
+    let k = &inp[at..at + m];
+    let mut s = Spl { p, n, c, w, k, d: vec![[0.0; 3]; p + 1] };
+    let (u0, u1) = (k[p], k[n]);
+    let mut kn: Vec<f64> = Vec::new();
+    for &x in k { if x >= u0 && x <= u1 && (kn.is_empty() || x > *kn.last().unwrap()) { kn.push(x); } }
+    let (mut px, mut py) = s.pt(kn[0]); o.push(px); o.push(py);
+    if p <= 1 { for &x in &kn[1..] { let q = s.pt(x); o.push(q.0); o.push(q.1); } return; }
+    let t2 = tol * tol;
+    fn seg(s: &mut Spl, o: &mut Vec<f64>, t2: f64, ua: f64, a: (f64, f64), ub: f64, b: (f64, f64), lv: u32) {
+        if lv < 4 {
+            let um = (ua + ub) / 2.0; let q = s.pt(um);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1); let l = dx * dx + dy * dy;
+            let (mut ex, mut ey) = (q.0 - a.0, q.1 - a.1);
+            if l > 0.0 { let t = clamp01((ex * dx + ey * dy) / l); ex -= t * dx; ey -= t * dy; }
+            if ex * ex + ey * ey > t2 { seg(s, o, t2, ua, a, um, q, lv + 1); seg(s, o, t2, um, q, ub, b, lv + 1); return; }
+        }
+        o.push(b.0); o.push(b.1);
+    }
+    for i in 0..kn.len() - 1 {
+        let (a, b) = (kn[i], kn[i + 1]);
+        for j in 0..4 {
+            let jf = j as f64;
+            let ua = a + (b - a) * jf / 4.0; let ub = if j == 3 { b } else { a + (b - a) * (jf + 1.0) / 4.0 };
+            let bp = s.pt(ub); seg(&mut s, o, t2, ua, (px, py), ub, bp, 0); px = bp.0; py = bp.1;
+        }
+    }
+}
+
+/* ---------- Tam giác hoá vùng chẵn–lẻ (mặt cắt đặc / tô) ----------
+   Cùng thuật toán, cùng thứ tự phép tính với `fillTris` (js/gl.js): quét theo dải y giữa các tung độ đỉnh,
+   cạnh hoạt động sắp theo hoành độ giữa dải, ghép từng cặp thành hình thang = 2 tam giác. Sắp xếp ổn định
+   như Array.prototype.sort của JS → kết quả trùng từng bit.
+   Vùng nhập (glk_inp): số vòng; mỗi vòng: số điểm, x0, y0, x1, y1, ...
+   Ra (glk_out): x0,y0,x1,y1,… (6 điểm mỗi hình thang); trả về số phần tử, -1 nếu có số không hữu hạn (JS tự làm). */
+#[derive(Clone, Copy)]
+struct FEdge { y0: f64, y1: f64, x0: f64, k: f64 }
+
+/// So sánh kiểu `(p, q) => p - q` của JS (NaN coi như bằng)
+#[inline]
+fn js_cmp(a: f64, b: f64) -> core::cmp::Ordering {
+    let d = a - b;
+    if d < 0.0 { core::cmp::Ordering::Less } else if d > 0.0 { core::cmp::Ordering::Greater } else { core::cmp::Ordering::Equal }
+}
+
+#[no_mangle]
+pub extern "C" fn glk_fill_tris() -> i32 {
+    unsafe {
+        OUT.clear();
+        fill_tris(&INP, &mut OUT)
+    }
+}
+
+fn fill_tris(inp: &[f64], out: &mut Vec<f64>) -> i32 {
+    let nl = inp[0] as usize; let mut o = 1usize;
+    let mut ys: Vec<f64> = Vec::new(); let mut e2: Vec<FEdge> = Vec::new();
+    for _ in 0..nl {
+        let n = inp[o] as usize; o += 1; let p = &inp[o..o + 2 * n]; o += 2 * n;
+        for i in 0..n {
+            let (ax, ay) = (p[2 * i], p[2 * i + 1]); let j = (i + 1) % n; let (bx, by) = (p[2 * j], p[2 * j + 1]);
+            if !(ax.is_finite() && ay.is_finite()) { return -1; }
+            ys.push(ay);
+            if ay == by { continue; }
+            let e = if ay < by { FEdge { y0: ay, y1: by, x0: ax, k: (bx - ax) / (by - ay) } } else { FEdge { y0: by, y1: ay, x0: bx, k: (ax - bx) / (ay - by) } };
+            if !e.k.is_finite() { return -1; }
+            e2.push(e);
+        }
+    }
+    ys.sort_by(|a, b| js_cmp(*a, *b));
+    e2.sort_by(|a, b| js_cmp(a.y0, b.y0));
+    let mut act: Vec<FEdge> = Vec::new(); let mut cr: Vec<(f64, FEdge)> = Vec::new(); let mut ei = 0usize;
+    let mut i = 0usize;
+    while i + 1 < ys.len() {
+        let (y0, y1) = (ys[i], ys[i + 1]); i += 1;
+        if y1 - y0 < 1e-12 { continue; }
+        let ym = (y0 + y1) / 2.0;
+        while ei < e2.len() && e2[ei].y0 < ym { act.push(e2[ei]); ei += 1; }
+        act.retain(|e| e.y1 > ym);
+        cr.clear(); for e in act.iter() { cr.push((e.x0 + e.k * (ym - e.y0), *e)); }
+        cr.sort_by(|p, q| js_cmp(p.0, q.0));
+        let mut j = 0usize;
+        while j + 1 < cr.len() {
+            let (a, b) = (cr[j].1, cr[j + 1].1);
+            let ax0 = a.x0 + a.k * (y0 - a.y0); let ax1 = a.x0 + a.k * (y1 - a.y0);
+            let bx0 = b.x0 + b.k * (y0 - b.y0); let bx1 = b.x0 + b.k * (y1 - b.y0);
+            out.extend_from_slice(&[ax0, y0, bx0, y0, bx1, y1, ax0, y0, bx1, y1, ax1, y1]);
+            j += 2;
+        }
+    }
+    out.len() as i32
+}
+
+/* ---------- Cây R: thứ tự nạp hàng loạt (OMT) ----------
+   Cùng thuật toán với `RTree.build` / `multiSelect` / `quickselect` (js/rtree.js): sắp từng phần mảng chỉ số theo minx rồi miny.
+   Cấu trúc cây chỉ phụ thuộc số phần tử, nên JS dựng nút theo thứ tự trả về mà không phải so sánh đối tượng.
+   log / exp / pow gọi đúng Math.log / Math.exp / Math.pow của JS (nhập từ JS) để mọi biên chọn mẫu trùng tới từng bit.
+   Vùng nhập (glk_inp): minx0, miny0, minx1, miny1, ...; ra: n chỉ số u32 (rt_out). */
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn js_log(x: f64) -> f64;
+    fn js_exp(x: f64) -> f64;
+    fn js_pow(x: f64, y: f64) -> f64;
+}
+
+static mut RT_IDX: Vec<u32> = Vec::new();
+static mut RT_IT: Vec<RtIt> = Vec::new();
+
+#[derive(Clone, Copy)]
+struct RtIt { k: [f64; 2], i: u32 }
+
+#[no_mangle]
+pub extern "C" fn rt_out() -> *const u32 { unsafe { RT_IDX.as_ptr() } }
+
+/// Trả về 0 khi xong
+#[no_mangle]
+pub extern "C" fn rt_order(n: usize, max_entries: usize) -> i32 {
+    unsafe {
+        RT_IT.clear(); RT_IT.reserve(n);
+        for i in 0..n { RT_IT.push(RtIt { k: [INP[2 * i], INP[2 * i + 1]], i: i as u32 }); }
+        if n > 0 { let mut r = Rt { a: &mut RT_IT, me: max_entries as f64 }; r.build(0, n as isize - 1, 0.0); }
+        RT_IDX.clear(); RT_IDX.extend(RT_IT.iter().map(|t| t.i));
+        0
+    }
+}
+
+struct Rt<'a> { a: &'a mut Vec<RtIt>, me: f64 }
+
+impl<'a> Rt<'a> {
+    #[inline(always)]
+    fn k(&self, pos: isize, ax: usize) -> f64 { unsafe { self.a.get_unchecked(pos as usize).k[ax] } }
+    #[inline(always)]
+    fn sw(&mut self, i: isize, j: isize) { self.a.swap(i as usize, j as usize); }
+    fn build(&mut self, left: isize, right: isize, height: f64) {
+        let n = (right - left + 1) as f64; let mut m = self.me; let mut height = height;
+        if n <= m { return; }
+        if height == 0.0 { height = unsafe { (js_log(n) / js_log(m)).ceil() }; m = (n / unsafe { js_pow(m, height - 1.0) }).ceil(); }
+        let n2 = (n / m).ceil(); let n1 = n2 * m.sqrt().ceil();
+        let (n1i, n2i) = (n1 as isize, n2 as isize);
+        self.multi_select(left, right, n1, 0);
+        let mut i = left;
+        while i <= right {
+            let r2 = core::cmp::min(i + n1i - 1, right);
+            self.multi_select(i, r2, n2, 1);
+            let mut j = i;
+            while j <= r2 { self.build(j, core::cmp::min(j + n2i - 1, r2), height - 1.0); j += n2i; }
+            i += n1i;
+        }
+    }
+    fn multi_select(&mut self, left: isize, right: isize, n: f64, ax: usize) {
+        let mut st: Vec<isize> = vec![left, right];
+        while let (Some(r), Some(l)) = (st.pop(), st.pop()) {
+            if ((r - l) as f64) <= n { continue; }
+            let mid = l + (((r - l) as f64 / n / 2.0).ceil() * n) as isize;
+            self.quickselect(mid, l, r, ax);
+            st.push(l); st.push(mid); st.push(mid); st.push(r);
+        }
+    }
+    fn quickselect(&mut self, k: isize, left: isize, right: isize, ax: usize) {
+        let (mut left, mut right) = (left, right);
+        while right > left {
+            if right - left > 600 {
+                let n = (right - left + 1) as f64; let m = (k - left + 1) as f64;
+                let z = unsafe { js_log(n) }; let s = 0.5 * unsafe { js_exp(2.0 * z / 3.0) };
+                let sd = 0.5 * (z * s * (n - s) / n).sqrt() * (if m - n / 2.0 < 0.0 { -1.0 } else { 1.0 });
+                let nl = (k as f64 - m * s / n + sd).floor(); let nr = (k as f64 + (n - m) * s / n + sd).floor();
+                let nl = if (left as f64) >= nl { left } else { nl as isize }; let nr = if (right as f64) <= nr { right } else { nr as isize };
+                self.quickselect(k, nl, nr, ax);
+            }
+            // so sánh như JS: cmp(a, t) = a.key - t.key; < 0, > 0, === 0 (NaN: mọi phép đều sai)
+            let t = self.k(k, ax); let (mut i, mut j) = (left, right);
+            self.sw(left, k);
+            if self.k(right, ax) - t > 0.0 { self.sw(left, right); }
+            while i < j {
+                self.sw(i, j); i += 1; j -= 1;
+                while self.k(i, ax) - t < 0.0 { i += 1; }
+                while self.k(j, ax) - t > 0.0 { j -= 1; }
+            }
+            if self.k(left, ax) - t == 0.0 { self.sw(left, j); } else { j += 1; self.sw(j, right); }
+            if j <= k { left = j + 1; }
+            if k <= j { right = j - 1; }
+        }
+    }
 }

@@ -101,6 +101,22 @@
       this.ox = this.w / 2 - cx * this.scale; this.oy = this.h / 2 + cy * this.scale; this.afterViewChange(); this.redraw();
     }
     zoomExtents() { this.zoomBox(this.doc.extents()); }
+    /** Dựng sẵn lớp GPU theo lát cho khung nhìn toàn bản vẽ (gọi lúc đang nạp file, sau khi có chỉ mục không gian):
+     *  trả về step(ms) → true khi xong; null nếu không dùng GPU. Không làm thì lần vẽ đầu dựng một lèo (~2 s, giao diện đứng). */
+    prebuildGL() {
+      const d = this.doc;
+      if (d.edit || this.paperFrame || this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.model.length < CAD.GL.MIN || !(this.w > 0)) return null;
+      const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return null;
+      const b = d.extents(); if (!G.bboxValid(b)) return null;
+      const s0 = Math.min(this.w / Math.max(b.maxx - b.minx, 1e-6), this.h / Math.max(b.maxy - b.miny, 1e-6)) * (1 - 2 * 0.06); // tỉ lệ sau zoomExtents
+      const L = d.curLayout(); let scale = s0;
+      if (L) { // trang giấy: tỉ lệ dựng như paperGL (khung nhìn lớn nhất đang thấy)
+        const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2, hw = this.w / 2 / s0, hh = this.h / 2 / s0;
+        scale = this.paperScale(L, { minx: cx - hw, maxx: cx + hw, miny: cy - hh, maxy: cy + hh }, s0); if (!(scale > 0)) return null;
+      }
+      g.cancelJob(); const job = g.beginBuild(d, d.model, scale, CAD.Spatial.indexOf(d, d.model));
+      return (ms) => { if (!g.stepBuild(job, ms)) return false; if (g.ok) { g.lastWhy = ''; g.endBuild(job); } return true; };
+    }
     pixel() { return 1 / this.scale; }
     bb(e) { let b = this.bbc.get(e); if (!b) { b = E.bbox(e, this.doc); this.bbc.set(e, b); } return b; }
     invalidate() { this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev++; this.redraw(); }
@@ -114,6 +130,7 @@
 
     /* ---------------- Vẽ ---------------- */
     render() {
+      if (this.hold) return; // đang nạp bản vẽ (chỉ mục không gian dựng theo lát): vẽ khi xong, kẻo lần vẽ này dựng cả chỉ mục một lèo
       if (!this.fctx) { this.renderFrame(); return; }
       const screen = this.ctx; this.ctx = this.fctx;
       try { this.renderFrame(); } finally { this.ctx = screen; }
@@ -164,9 +181,9 @@
       }
       try {
         if (L) { // tờ giấy + nội dung các khung nhìn
-          const sh = Math.max(1.5, 4 / this.scale);
-          c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(sh, -sh, L.w, L.h);
-          c.fillStyle = '#ffffff'; c.fillRect(0, 0, L.w, L.h);
+          const sh = Math.max(1.5, 4 / this.scale); const P = CAD.Layout.sheet(L), pw = P.maxx - P.minx, ph = P.maxy - P.miny; // giấy đặt theo thiết lập in
+          c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(P.minx + sh, P.miny - sh, pw, ph);
+          c.fillStyle = '#ffffff'; c.fillRect(P.minx, P.miny, pw, ph);
           const gv = this.paperGL(L, vb); // nội dung khung nhìn bằng GPU (bộ đệm chung với không gian mô hình)
           for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v)) this.drawVport(v, vb, gv);
         }
@@ -203,12 +220,16 @@
     paperGL(L, vb) {
       const d = this.doc;
       if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || (this.glMode !== 'on' && d.model.length < CAD.GL.MIN)) return null;
-      let sm = 0;
-      for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v) && this.vportGLok(v)) { const r = E.bbox(v, d); if (!(r.maxx < vb.minx || r.minx > vb.maxx || r.maxy < vb.miny || r.miny > vb.maxy)) sm = Math.max(sm, this.scale * v.scale); }
-      if (!(sm > 0)) return null;
+      const sm = this.paperScale(L, vb, this.scale); if (!(sm > 0)) return null;
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return null;
       g.onBuilt = () => { this.rev++; this.redraw(); };
       try { return g.sync(d, d.model, sm, true) ? g : null; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
+    }
+    /** Tỉ lệ dựng GPU cho tờ giấy L ở tỉ lệ giấy s, khung nhìn vb: lớn nhất trong các khung nhìn đang thấy (0: không có) */
+    paperScale(L, vb, s) {
+      const d = this.doc; let sm = 0;
+      for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v) && this.vportGLok(v)) { const r = E.bbox(v, d); if (!(r.maxx < vb.minx || r.minx > vb.maxx || r.maxy < vb.miny || r.miny > vb.maxy)) sm = Math.max(sm, s * v.scale); }
+      return sm;
     }
     setGLMode(m) { this.glMode = m; try { localStorage.setItem('cadiqq.webgl', m); } catch (e) { /* bỏ qua */ } this.invalidate(); }
     renderOverlay(L, AV) {
@@ -287,6 +308,7 @@
       const vis = new Map(); // layer → hiện?
       const LO = d.curLayout();
       const glL = this._glUse && list === d.model && (!LO || fast) ? this._glUse : null; // nét đơn giản đã nằm trên GPU
+      const full = list, wipes = []; // vùng che (WIPEOUT, khối có vùng che): vẽ sau cùng theo đúng thứ tự, che những gì vẽ trước nó
       if (glL) list = glL.others(CAD.Spatial.indexOf(d, d.model)); // GPU đã có các nét đơn giản: Canvas2D chỉ vẽ phần còn lại
       else if (list.length >= CAD.Spatial.MIN && (list === d.model || list === d.entities || (LO && list === LO.ents))) list = CAD.Spatial.query(d, list, vb); // chỉ mục không gian: chỉ đối tượng trong khung nhìn
       for (const pass of [0, 1]) {
@@ -330,6 +352,7 @@
           if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
         };
         for (const e of list) {
+          if (!ov && this.isWipe(e)) { if (pass === 1 && visible(e)) { const b = this.bb(e); if (!(b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy)) wipes.push(e); } continue; }
           if ((e.type === 'hatch') !== (pass === 0)) continue;
           if (glL && glL.has(e)) continue;
           if (!(ov && ov.temp) && !visible(e)) continue;
@@ -359,6 +382,38 @@
         }
         c.restore();
       }
+      if (wipes.length) this.drawWipes(full, wipes, vb);
+    }
+    /** Vùng che hoặc khối chứa vùng che (đệ quy, nhớ theo phiên bản khối) */
+    isWipe(e) {
+      if (e.wipe) return true; if (e.type !== 'insert') return false;
+      const d = this.doc; const ver = d.blockVer || 0;
+      if (!this._wipeB || this._wipeB.ver !== ver || this._wipeB.blocks !== d.blocks) this._wipeB = { ver, blocks: d.blocks, m: new Map() };
+      const M = this._wipeB.m;
+      const has = (name, depth) => {
+        let v = M.get(name); if (v !== undefined) return v; if (depth > 16) return false;
+        M.set(name, false); const B = d.blocks[name];
+        v = !!B && B.ents.some((x) => x.wipe || (x.type === 'insert' && has(x.name, depth + 1))); M.set(name, v); return v;
+      };
+      return has(e.name, 0);
+    }
+    /** Vẽ vùng che theo thứ tự đối tượng: mỗi vùng che rồi mọi đối tượng đứng sau nó (trong danh sách) mà chồng lên nó */
+    drawWipes(list, wipes, vb) {
+      const d = this.doc;
+      let W = this._wipeOrd; if (!W || W.list !== list || W.n !== list.length || W.rev !== this.rev) { const m = new Map(); list.forEach((e, i) => m.set(e, i)); W = this._wipeOrd = { list, n: list.length, rev: this.rev, m }; }
+      const ord = (e) => { const i = W.m.get(e); return i === undefined ? -1 : i; };
+      const S = new Set(wipes);
+      for (const w of wipes) {
+        const b = this.bb(w); const i0 = ord(w);
+        const cand = list.length >= CAD.Spatial.MIN ? CAD.Spatial.query(d, list, b) : list;
+        for (const e of cand) {
+          if (S.has(e) || ord(e) <= i0 || !d.isVisible(e)) continue;
+          const eb = this.bb(e); if (eb.maxx < b.minx || eb.minx > b.maxx || eb.maxy < b.miny || eb.miny > b.maxy) continue;
+          S.add(e);
+        }
+      }
+      for (const e of [...S].sort((a, b) => ord(a) - ord(b))) this.drawEntity(e, d.colorOf(e), d.ltOf(e), d.lwOf(e));
+      void vb;
     }
     /** Cung tròn trong toạ độ màn hình (trục y lật nên góc đổi dấu, chiều quay đảo) */
     devArc(p, cc, r, a1, a2, ccw, k, tx, ty) {
@@ -510,7 +565,12 @@
           for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, color);
           break;
         }
-        case 'hatch': CAD.Hatch.draw(c, e, this, color, dashPx); break;
+        case 'hatch':
+          if (e.wipe && !dashPx) { // vùng che: tô màu nền (giấy trắng), khung theo WIPEOUTFRAME
+            c.save(); c.beginPath(); for (const L of e.loops) { L.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); }
+            c.fillStyle = this.doc.curLayout() ? '#ffffff' : this.bg; c.fill(); if (this.doc.wipeFrame !== 0) c.stroke(); c.restore(); break;
+          }
+          CAD.Hatch.draw(c, e, this, color, dashPx); break;
         case 'insert': {
           const d = this.doc;
           for (const x of this.cached(e, 'blk', () => CAD.Blocks.expand(e, d))) {
@@ -622,13 +682,13 @@
         try { return this.toSVG(onlyBox); } finally { d.space = s0; d.vpId = v0; }
       }
       const d = this.doc; const LO = d.curLayout();
-      const b = LO ? { minx: 0, miny: 0, maxx: LO.w, maxy: LO.h } : onlyBox || d.extents(); if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
+      const b = LO ? CAD.Layout.sheet(LO) : onlyBox || d.extents(); // layout: đúng tờ giấy (in theo cửa sổ của AutoCAD: giấy quanh vùng in) if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
       const pad = LO ? 0 : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
       let gradN = 0;
       let T = null, K = 1, TW = 0; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn (TW: góc xoay khung nhìn)
       const W = b.maxx - b.minx + 2 * pad, H = b.maxy - b.miny + 2 * pad;
       const tx = (p0) => { const p = T ? T(p0) : p0; return `${G.fmt(p.x - b.minx + pad, 4)},${G.fmt(b.maxy + pad - p.y, 4)}`; };
-      const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(W, 3)}mm" height="${G.fmt(H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
+      const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(LO ? LO.w : W, 3)}mm" height="${G.fmt(LO ? LO.h : H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
       const plotColor = (e) => { const col = d.colorOf(e).toLowerCase(); return col === '#ffffff' ? '#000000' : col; };
       const textSvg = (t, col) => {
         const L = E.textLayout(t); const p = t.p;
@@ -649,6 +709,10 @@
         if (e.type === 'text') { out.push(textSvg(e, col)); return; }
         if (e.type === 'attdef') { out.push(textSvg(E.attdefText(e), col)); return; }
         if (e.type === 'solid') { out.push(`<polygon points="${E.solidPts(e).map(tx).join(' ')}" fill="${col}"/>`); return; }
+        if (e.type === 'hatch' && e.wipe) { // vùng che: tô trắng (giấy), khung chỉ in khi WIPEOUTFRAME = 1
+          out.push(`<path fill="#ffffff" ${d.wipeFrame === 1 || d.wipeFrame == null ? `stroke="${col}" stroke-width="${sw}"` : ''} d="${e.loops.map((pl) => 'M' + pl.map(tx).join(' L') + ' Z').join(' ')}"/>`);
+          return;
+        }
         if (e.type === 'hatch') {
           const dPath = () => CAD.Hatch.polys(e).map((pl) => 'M' + pl.map(tx).join(' L') + ' Z').join(' ');
           const gs = e.grad ? CAD.Hatch.gradSpec(e) : null;
@@ -693,13 +757,13 @@
           const fz0 = d._vpFrz; d._vpFrz = v.frz && v.frz.length ? v.frz : null;
           try {
             const ins = d.model.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < win.minx || bb.minx > win.maxx || bb.maxy < win.miny || bb.miny > win.maxy); });
-            ins.filter((e) => e.type === 'hatch').forEach(emit); ins.filter((e) => e.type !== 'hatch').forEach(emit);
+            ins.filter((e) => e.type === 'hatch' && !e.wipe).forEach(emit); ins.filter((e) => e.type !== 'hatch' || e.wipe).forEach(emit); // vùng che giữ thứ tự
           } finally { d._vpFrz = fz0; }
           T = null; K = 1; TW = 0; out.push('</g>');
         }
       }
-      d.entities.filter((e) => e.type === 'hatch').forEach(emit);
-      d.entities.filter((e) => e.type !== 'hatch').forEach(emit);
+      d.entities.filter((e) => e.type === 'hatch' && !e.wipe).forEach(emit);
+      d.entities.filter((e) => e.type !== 'hatch' || e.wipe).forEach(emit);
       out.push('</svg>');
       return out.join('\n');
     }

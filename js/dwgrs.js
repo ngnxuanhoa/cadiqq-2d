@@ -112,6 +112,42 @@
     } finally { ansiFn = null; prepare(); }
   }
 
-  CAD.DWGRS = { read, ready, prepare, get failed() { return failed; }, get available() { return !!(spare || mod); } };
+  /** Đọc file DXF (byte UTF-8) bằng Rust → kết quả như CAD.DXF.parse (mã số trả về dạng số).
+   *  null: chưa sẵn sàng; { need: 'text' }: không phải UTF-8 (gọi lại với byte đã giải mã, force = true). */
+  function readDxf(u8, force) {
+    prepare();
+    const inst = spare; if (!inst) return null;
+    spare = null;
+    try {
+      const ex = inst.exports; if (!ex.parse_dxf) return null; const n = u8.length;
+      const p = ex.alloc(n); new Uint8Array(ex.memory.buffer, p, n).set(u8);
+      const code = ex.parse_dxf(p, n, force ? 1 : 0);
+      if (code === 2) return { need: 'text' };
+      const tape = new Uint8Array(ex.memory.buffer, ex.out_ptr(), ex.out_len());
+      return decode(tape, keysOf(ex), 0, null);
+    } finally { prepare(); }
+  }
+
+  /** Ghép văn bản DXF 2018 bằng Rust (rust/dwgread/src/dxfw.rs) từ băng dòng: K loại (Uint8Array), V giá trị (Float64Array),
+   *  n số dòng, strs bảng chữ. Trả về chuỗi như all.join('\r\n') + '\r\n' của bản JS; null khi chưa sẵn sàng. */
+  function dxfText(K, V, n, strs) {
+    prepare();
+    const inst = spare; if (!inst) return null;
+    spare = null;
+    try {
+      const ex = inst.exports; if (!ex.dxf_text) return null;
+      let sn = 0; for (let i = 0; i < strs.length; i++) sn += strs[i].length;
+      const kp = ex.alloc(n || 1), vp = ex.alloc(n * 8 || 8), sp = ex.alloc(sn * 2 || 2), lp = ex.alloc(strs.length * 4 || 4);
+      if ((vp & 7) || (sp & 1) || (lp & 3)) return null;
+      const mem = ex.memory.buffer;
+      new Uint8Array(mem, kp, n).set(K.subarray(0, n)); new Float64Array(mem, vp, n).set(V.subarray(0, n));
+      const S = new Uint16Array(mem, sp, sn), L = new Uint32Array(mem, lp, strs.length); let o = 0;
+      for (let i = 0; i < strs.length; i++) { const s = strs[i]; L[i] = s.length; for (let j = 0; j < s.length; j++) S[o++] = s.charCodeAt(j); }
+      const m = ex.dxf_text(kp, vp, n, sp, sn, lp, strs.length);
+      return new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.out_ptr(), m));
+    } finally { prepare(); }
+  }
+
+  CAD.DWGRS = { read, readDxf, dxfText, ready, prepare, get failed() { return failed; }, get available() { return !!(spare || mod); } };
   if (CAD.DWGRS_WASM) prepare();
 })(globalThis.CAD = globalThis.CAD || {});

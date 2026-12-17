@@ -340,7 +340,7 @@
         const f = (lbl, v) => body.append(h('div', { class: 'field' }, h('label', {}, lbl), h('input', { value: v, readonly: true })));
         f('Layer hiện hành', d.curLayer); f('Số đối tượng', d.entities.length); f('Số layer', d.layers.length); f('Tỉ lệ đường', d.ltscale);
         f('Cao chữ', d.textH); f('Tỉ lệ dim', d.dimStyle.dimscale);
-        const ext = d.extents(); if (G.bboxValid(ext)) { f('Phạm vi X', `${G.fmt(ext.minx, 2)} … ${G.fmt(ext.maxx, 2)}`); f('Phạm vi Y', `${G.fmt(ext.miny, 2)} … ${G.fmt(ext.maxy, 2)}`); }
+        const ext = app.loading ? null : d.extents(); /* đang mở file: chưa có chỉ mục, tính phạm vi rất tốn (afterLoad làm lại) */ if (ext && G.bboxValid(ext)) { f('Phạm vi X', `${G.fmt(ext.minx, 2)} … ${G.fmt(ext.maxx, 2)}`); f('Phạm vi Y', `${G.fmt(ext.miny, 2)} … ${G.fmt(ext.maxy, 2)}`); }
         return;
       }
       const types = new Set(ids.map((id) => d.get(id).type));

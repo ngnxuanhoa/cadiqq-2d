@@ -502,6 +502,31 @@
       return styleH(o);
     },
     LEADER: (r, o) => { r.b(); r.bs(); r.bs(); const n = r.bl(); o.pts = []; for (let k = 0; k < n && k < 1e5; k++) o.pts.push(r.bd3()); },
+    // đường đôi: tỉ lệ, căn, gốc, pháp tuyến, cờ (1 có đỉnh, 2 kín), số đường, số đỉnh; mỗi đỉnh: điểm, hướng đoạn, hướng vát, tham số từng đường
+    MLINE: (r, o) => {
+      o.sc = r.bd(); o.just = r.rc(); o.base = r.bd3(); o.ex = r.bd3(); o.oc = r.bs(); const nl = r.rc(); const nv = r.need(r.bs(), 9 * 2, 'MLINE');
+      o.nl = nl; o.mv = [];
+      for (let k = 0; k < nv; k++) {
+        const V = { p: r.bd3(), d: r.bd3(), m: r.bd3(), els: [] };
+        for (let q = 0; q < nl; q++) { const n = r.need(r.bs(), 2, 'MLINE'); const a = []; for (let t = 0; t < n; t++) a.push(r.bd()); const m = r.need(r.bs(), 2, 'MLINE'); for (let t = 0; t < m; t++) r.bd(); V.els.push(a); }
+        o.mv.push(V);
+      }
+      return { h(H) { o.styleH = H(); } };
+    },
+    MLINESTYLE: (r, o, v) => {
+      o.name = r.t(); r.t(); o.flags = r.bs(); o.fill = r.cmc(); r.bd(); r.bd(); const n = r.rc(); o.els = [];
+      for (let k = 0; k < n; k++) { const e = { off: r.bd(), color: r.cmc() }; if (v < R2018) e.lti = r.bs(); o.els.push(e); }
+      return { h(H) { if (v >= R2018) for (const e of o.els) e.ltH = H(); } };
+    },
+    // vùng che: như IMAGE (khung ảnh 1×1 + đường cắt)
+    WIPEOUT: (r, o, v) => {
+      r.bl(); o.ip = r.bd3(); o.u = r.bd3(); o.v = r.bd3(); o.size = r.rd2(); o.disp = r.bs(); r.b(); r.rc(); r.rc(); r.rc(); if (v >= R2010) r.b();
+      o.ctype = r.bs(); o.clip = [];
+      if (o.ctype === 1) o.clip.push(r.rd2(), r.rd2()); else { const n = r.need(r.bl(), 128, 'WIPEOUT'); for (let k = 0; k < n; k++) o.clip.push(r.rd2()); }
+      return { h(H) { H(); H(); } };
+    },
+    WIPEOUTVARIABLES: (r, o) => { o.frame = r.bs(); },
+    OLE2FRAME: (r, o, v) => { r.bs(); if (v >= R2000) r.bs(); const n = r.need(r.bl(), 8, 'OLE2FRAME'); o.data = r.bytes(n); }, // dữ liệu: khung + tệp ghép OLE (CAD.OLE)
     TOLERANCE: (r, o, v) => { if (v <= R14) { r.bs(); r.bd(); r.bd(); } o.ip = r.bd3(); o.xdir = r.bd3(); o.ex = r.bd3(); o.text = r.t(); },
     VIEWPORT: (r, o, v) => {
       o.c = r.bd3(); o.w = r.bd(); o.ht = r.bd();
@@ -553,9 +578,18 @@
     STYLE: (r, o) => { tableCommon(r, o); },
     DIMSTYLE: (r, o) => { tableCommon(r, o); },
     LAYOUT: (r, o, v) => {
-      r.t(); r.t(); r.bs(); r.bd(); r.bd(); r.bd(); r.bd(); o.pw = r.bd(); o.ph = r.bd(); r.t(); r.bd2(); r.bs(); o.prot = r.bs(); r.bs(); r.bd2(); r.bd2();
-      if (v <= R2000) r.t(); r.bd(); r.bd(); r.t(); r.bs(); r.bd(); r.bd2(); if (v >= R2004) { r.bs(); r.bs(); r.bs(); }
+      // thiết lập in (thứ tự như CAD.Layout.sheetFromPlot): cờ, lề, gốc in, đơn vị, loại in, cửa sổ, tỉ lệ; rồi giới hạn, phạm vi của layout
+      const ps = o.ps = new Array(23).fill(0);
+      r.t(); r.t(); ps[0] = r.bs(); for (let k = 1; k <= 4; k++) ps[k] = r.bd(); o.pw = r.bd(); o.ph = r.bd(); r.t();
+      { const q = r.bd2(); ps[5] = q.x; ps[6] = q.y; } ps[7] = r.bs(); o.prot = r.bs(); ps[8] = r.bs();
+      { const a = r.bd2(), b = r.bd2(); ps[9] = a.x; ps[10] = a.y; ps[11] = b.x; ps[12] = b.y; }
+      if (v <= R2000) r.t(); ps[13] = r.bd(); ps[14] = r.bd(); r.t(); r.bs(); r.bd(); r.bd2(); if (v >= R2004) { r.bs(); r.bs(); r.bs(); }
       o.name = r.t(); o.tab = r.bs();
+      try { // giới hạn, phạm vi (chỉ cần khi in theo giới hạn / phạm vi): đọc lỗi thì bỏ qua, không mất layout
+        r.bs(); r.bd3(); { const a = r.rd2(), b = r.rd2(); ps[15] = a.x; ps[16] = a.y; ps[17] = b.x; ps[18] = b.y; }
+        r.bd3(); r.bd3(); r.bd3(); r.bd(); r.bs(); { const a = r.bd3(), b = r.bd3(); ps[19] = a.x; ps[20] = a.y; ps[21] = b.x; ps[22] = b.y; }
+      } catch (e) { for (let k = 15; k < 23; k++) ps[k] = 0; }
+      for (let k = 0; k < 23; k++) if (!isFinite(ps[k])) ps[k] = 0;
       return { h(H) { o.hs = []; for (let k = 0; k < 4; k++) o.hs.push(H()); } };
     },
     DICTIONARY: (r, o, v) => {
@@ -801,7 +835,7 @@
     for (const o of objs.values()) {
       if (o.type !== 'LAYOUT') continue;
       const br = (o.hs || []).find((h) => objs.get(h) && objs.get(h).type === 'BLOCK_HEADER');
-      res.layoutObjs.push({ name: o.name || '', tab: o.tab || 0, w: o.pw || 0, h: o.ph || 0, rot: o.prot || 0, br: br ? hex(br) : '' });
+      res.layoutObjs.push({ name: o.name || '', tab: o.tab || 0, w: o.pw || 0, h: o.ph || 0, rot: o.prot || 0, br: br ? hex(br) : '', ps: o.ps || null });
     }
     // biến hệ thống → dạng mã nhóm DXF
     let HV = null; try { HV = readHeader(R.header, ver, cp); } catch (e) { HV = null; }
@@ -821,11 +855,13 @@
       if (ok(HV.DIMDEC) && HV.DIMDEC >= 0 && HV.DIMDEC <= 8) hd.$DIMDEC = { 70: HV.DIMDEC };
       res.dwg.hv = HV;
     }
+    for (const o of objs.values()) if (o.type === 'WIPEOUTVARIABLES' && ok(o.frame)) { res.header.$WIPEOUTFRAME = { 70: o.frame }; break; } // khung vùng che
     if (prog) prog(0.35, 'read');
     return res;
   }
 
   /** Một đối tượng hình → bản ghi { type, g: [[mã, giá trị]…] } theo mã nhóm DXF */
+  const HEX2 = Array.from({ length: 256 }, (_, k) => k.toString(16).padStart(2, '0').toUpperCase());
   function toRec(o, X) {
     if (o.err) { X.res.unsupported[o.type + ' (lỗi đọc)'] = (X.res.unsupported[o.type + ' (lỗi đọc)'] || 0) + 1; return null; }
     const g = []; const P = (c, p) => { g.push([c, p.x], [c + 10, p.y]); };
@@ -871,6 +907,23 @@
       case 'MTEXT': P(10, o.ip); P(11, o.xdir); g.push([40, o.ht], [41, o.width], [71, o.attach || 1], [1, o.text || '']); ez(o.ex); break;
       case 'LEADER': for (const p of o.pts) P(10, p); break;
       case 'TOLERANCE': P(10, o.ip); P(11, o.xdir); g.push([1, o.text || '']); break;
+      case 'MLINE': { // như DXF; kiểu (MLINESTYLE) chép vào cuối sau dấu AcDbMlineStyle
+        P(10, o.base); g.push([40, o.sc], [70, o.just], [71, o.oc], [72, o.mv.length], [73, o.nl]);
+        for (const V of o.mv) { P(11, V.p); P(12, V.d); P(13, V.m); for (const a of V.els) { g.push([74, a.length]); for (const x of a) g.push([41, x]); g.push([75, 0]); } }
+        const S = X.objs.get(o.styleH);
+        if (S && S.type === 'MLINESTYLE') {
+          const col = (c) => { const out = [[62, c && c.idx != null ? c.idx : 256]]; if (c && c.tc != null) out.push([420, c.tc]); return out; };
+          g.push([100, 'AcDbMlineStyle'], [2, S.name || ''], [70, S.flags || 0], ...col(S.fill), [71, S.els.length]);
+          for (const e of S.els) { g.push([49, e.off], ...col(e.color)); const lt = e.ltH != null ? X.ltName.get(e.ltH) : e.lti === 32766 ? 'BYBLOCK' : 'BYLAYER'; g.push([6, lt || 'BYLAYER']); }
+        }
+        break;
+      }
+      case 'WIPEOUT': {
+        P(10, o.ip); P(11, o.u); P(12, o.v); P(13, o.size); g.push([70, o.disp], [71, o.ctype], [91, o.clip.length]);
+        for (const q of o.clip) P(14, q);
+        break;
+      }
+      case 'OLE2FRAME': if (o.data) { let s = ''; for (let k = 0; k < o.data.length; k++) s += HEX2[o.data[k]]; g.push([310, s]); } break; // như DXF: mã 310 (hex)
       case 'INSERT': case 'MINSERT': {
         rec.type = 'INSERT';
         g.push([2, X.blkName.get(o.blockH) || '']); P(10, o.ip); g.push([41, o.sc.x], [42, o.sc.y], [50, deg(o.rot)]); ez(o.ex);

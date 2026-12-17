@@ -150,6 +150,7 @@
     'Chọn điểm bên trong vùng kín (Enter để kết thúc)': 'Pick an internal point (Enter to finish)', 'Tên mẫu': 'Pattern name', 'Tỉ lệ mẫu': 'Pattern scale', 'Góc mẫu': 'Pattern angle',
     'Chọn đường bao kín (đa tuyến kín, đường tròn)': 'Select closed boundaries (closed polylines, circles)', 'Đã thêm {} đường bao.': 'Added {} boundary(ies).',
     'Không có đối tượng kín nào.': 'No closed object found.',
+    'Vùng quanh điểm này có quá nhiều nét ({} đoạn, kể cả nét trong khối) — hãy phóng to vào vùng cần tô rồi chọn lại.': 'Too many segments around this point ({} incl. block contents) — zoom in to the area to hatch and pick again.',
     'Không tìm thấy vùng kín bao quanh điểm này (hãy kiểm tra các khe hở hoặc thu phóng để thấy toàn bộ biên).': 'No closed area found around this point (check for gaps, or zoom so the whole boundary is visible).',
     'Đã tìm thấy vùng: diện tích {}, {} đảo.': 'Area found: {} square units, {} island(s).', 'Đã tìm thấy vùng: diện tích {}.': 'Area found: {} square units.',
     'Đã tạo mặt cắt {}, diện tích = {}': 'Created hatch {}, area = {}',
@@ -672,7 +673,7 @@
     'Cài đặt': 'Install', 'Đã tải xong — bấm để cài đặt và khởi động lại': 'Downloaded — click to install and restart', 'Thử lại': 'Retry', 'Lỗi cập nhật': 'Update error',
     'Bản chạy trực tiếp (portable) không tự cài được — bấm để mở trang tải bản mới': 'The portable version cannot update itself — click to open the download page', 'Mở trang tải bản mới': 'Open the download page',
     // Đọc file ở luồng nền
-    'Đang chuẩn bị…': 'Preparing…', 'Đang mở': 'Opening', 'Đọc file': 'Reading file', 'Chuyển đối tượng': 'Converting objects', 'Nạp vào bản vẽ': 'Loading into the drawing', 'Dựng chỉ mục không gian': 'Building the spatial index',
+    'Đang chuẩn bị…': 'Preparing…', 'Đang mở': 'Opening', 'Đọc file': 'Reading file', 'Chuyển đối tượng': 'Converting objects', 'Nạp vào bản vẽ': 'Loading into the drawing', 'Dựng chỉ mục không gian': 'Building the spatial index', 'Dựng hình': 'Building graphics',
     'Đang mở "{}", chờ xong hoặc bấm Huỷ.': 'Still opening "{}" — wait for it to finish or press Cancel.', 'Đã huỷ mở "{}".': 'Opening "{}" was cancelled.',
     // Khung nhìn đa giác / xoay, đóng băng layer theo khung nhìn, in hàng loạt
     'Cắt khung nhìn theo đa giác hoặc đối tượng kín (Delete = bỏ cắt)': 'Clip a viewport with a polygon or closed object (Delete = remove clipping)',

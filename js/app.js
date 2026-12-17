@@ -32,6 +32,7 @@
       this.applyToggles();
       this.setPrompt();
       this.restoreAutosave();
+      setTimeout(() => this.warmWorker(), 3000);
       this.print('CADIQQ 2D sẵn sàng. Gõ lệnh (vd: L, C, REC, TR, DLI) hoặc HELP để xem danh sách lệnh.', 'ok');
     }
 
@@ -588,12 +589,19 @@
         console.warn('Luồng nền:', err); return sync(); // không tạo được luồng nền (vd. môi trường chặn Worker): đọc trực tiếp
       });
     }
+    /** Tạo sẵn một luồng nền đọc file lúc rảnh (nạp script + dịch WebAssembly mất ~0,5 s): lần mở file sau dùng ngay */
+    warmWorker() {
+      if (this._spare || typeof Worker === 'undefined') return;
+      try { this._spare = new Worker('js/dxfworker.js'); this._spare.onerror = (ev) => { ev.preventDefault(); this._spare = null; }; } catch (e) { this._spare = null; }
+    }
     /** Đọc trong Web Worker, nhận kết quả theo khúc rồi nạp vào bản vẽ hiện tại */
     loadInWorker(u8, name) {
       return new Promise((resolve, reject) => {
-        let w; try { w = new Worker('js/dxfworker.js'); } catch (e) { reject(e); return; }
+        let w = this._spare; this._spare = null; if (w) w.onerror = null;
+        if (!w) try { w = new Worker('js/dxfworker.js'); } catch (e) { reject(e); return; }
+        setTimeout(() => this.warmWorker(), 4000); // luồng dự phòng cho lần mở sau
         const box = this.ui.loadingBox ? this.ui.loadingBox(name, () => { finish(); reject({ cancel: true }); }) : null;
-        const finish = () => { try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); };
+        const finish = () => { try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
         this.loading = { name, worker: w };
         const parts = { meta: null, blocks: {}, model: [] }; let started = false;
         const stage = { read: 'Đọc file', convert: 'Chuyển đối tượng', send: 'Nạp vào bản vẽ' };
@@ -605,10 +613,22 @@
             else if (m.t === 'block') parts.blocks[m.n] = JSON.parse(m.json);
             else if (m.t === 'ents') { const a = JSON.parse(m.json); for (let i = 0; i < a.length; i++) parts.model.push(a[i]); if (box) box.set(0.92 + 0.08 * parts.model.length / Math.max(1, parts.meta.nModel), CAD.t(stage.send)); }
             else if (m.t === 'done') {
-              const st = this.applyLoaded(parts); try { w.terminate(); } catch (e) { /* bỏ qua */ }
+              this.view.hold = true; const st = this.applyLoaded(parts); try { w.terminate(); } catch (e) { /* bỏ qua */ }
               // dựng chỉ mục không gian từng lát (giao diện vẫn phản hồi), rồi mới vẽ lần đầu
               const d = this.doc, ix = d.model.length >= CAD.Spatial.MIN ? CAD.Spatial.lazyIndex(d, d.model) : null;
-              const step = () => { if (!this.loading) return; if (ix && !ix.prime(12)) { if (box) box.set(0.97, CAD.t('Dựng chỉ mục không gian')); setTimeout(step, 0); return; } finish(); resolve(st); };
+              let gpu = undefined; // dựng sẵn hình GPU theo lát (hộp tiến độ vẫn hiện, giao diện vẫn phản hồi)
+              // lát 40 ms, nhường luồng bằng MessageChannel: setTimeout(0) lồng nhau bị trình duyệt giữ ≥ 4 ms mỗi lần
+              // (lát 12 ms + chờ + vẽ khung làm bước này chậm gần gấp đôi), giao diện vẫn phản hồi
+              const mc = typeof MessageChannel === 'function' ? new MessageChannel() : null; if (mc) mc.port1.onmessage = () => step();
+              const next = () => { if (mc) mc.port2.postMessage(0); else setTimeout(step, 0); };
+              const step = () => {
+                if (!this.loading) { if (mc) mc.port1.close(); return; }
+                if (ix && !ix.prime(40)) { if (box) box.set(0.97, CAD.t('Dựng chỉ mục không gian')); next(); return; }
+                if (gpu === undefined) { try { gpu = this.view.prebuildGL(); } catch (e) { gpu = null; } }
+                if (gpu) { let ok = true; try { ok = gpu(40); } catch (e) { ok = true; } if (!ok) { if (box) box.set(0.985, CAD.t('Dựng hình')); next(); return; } }
+                if (mc) mc.port1.close();
+                finish(); resolve(st);
+              };
               step();
             }
             else if (m.t === 'error') { finish(); reject({ parse: true, message: m.msg }); }
@@ -633,6 +653,7 @@
       this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
       this.crumb('đã mở ' + name);
       this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
+      clearTimeout(this._asT); this._asT = setTimeout(() => this.autosave(), 1500); // ghi tham chiếu file (khởi động lại thì mở lại)
       if (fromDwg) {
         const DV = { AC1012: 'R13', AC1014: 'R14', AC1015: '2000', AC1018: '2004', AC1021: '2007', AC1024: '2010', AC1027: '2013', AC1032: '2018' };
         this.doc.dwgVer = DWG_SAVE[st.version] || 'ACAD2000'; // lưu lại: giữ đời gần nhất mà mã riêng ghi được
@@ -810,7 +831,12 @@
     /** Tự lưu. Bản cài đặt: ghi ra đĩa (thư mục dữ liệu của ứng dụng), mỗi bản vẽ một file, ghi an toàn ở tiến trình chính;
      *  bản web: localStorage (một chỗ). */
     autosave() {
-      const d = this.doc; if (d.allEntities().length >= 200000) return;
+      const d = this.doc;
+      if (this.loading) { clearTimeout(this._asT); return; } // đang nạp file: afterLoad hẹn lại
+      // bản vẽ mở từ file, chưa sửa: file trên đĩa chính là bản lưu → chỉ ghi đường dẫn (khởi động lại thì mở lại file).
+      // Ghi cả bản vẽ thì phải JSON hoá hàng chục MB trên luồng chính ngay sau khi mở file (khựng ~0,5 s khi đang phóng/kéo)
+      if (!d.dirty && d.filePath && native && native.autosave && native.openFile) { native.autosave(d.filePath, JSON.stringify({ name: d.fileName, path: d.filePath, ref: 1, t: Date.now() })).catch(() => { /* bỏ qua */ }); return; }
+      if (d.allEntities().length >= 200000) return;
       let json; try { json = JSON.stringify({ name: d.fileName, path: d.filePath, s: d.state(), dirty: d.dirty, t: Date.now() }); } catch (e) { return; }
       if (native && native.autosave) { native.autosave(d.filePath || 'unsaved-' + d.asId, json).catch(() => { /* bỏ qua */ }); return; }
       try { localStorage.setItem('cadiqq.autosave', json); } catch (e) { /* đầy bộ nhớ */ }
@@ -833,7 +859,13 @@
           if (!raw) { if (force) this.print('Không có bản tự lưu.', 'err'); return; }
           const d = this.doc;
           if (force ? (d.dirty || this.loading) : (d.filePath || this.loading || d.allEntities().length)) { if (force) this.print('Bản vẽ đang có thay đổi chưa lưu: hãy lưu hoặc gõ NEW trước khi RECOVER.', 'err'); return; } // đã mở file khác (vd. bấm đúp file lúc khởi động)
-          const a = JSON.parse(raw); const s = JSON.parse(a.s); const n = (s.model || s.entities || []).length + (s.layouts || []).length; if (!n) return;
+          const a = JSON.parse(raw);
+          if (a.ref) { // bản vẽ chưa sửa: mở lại chính file đó (mất file thì thôi)
+            if (force || !native || !native.openFile || !a.path) { if (force) this.print('Không có thay đổi chưa lưu để khôi phục (bản vẽ lần trước đã được lưu: ' + a.path + ').', 'ok'); return; }
+            native.openFile(a.path).then((r) => { if (r && !r.error && !r.needOda && !(d.filePath || this.loading || d.allEntities().length)) return this.openResult(r); }).catch(() => { /* bỏ qua */ });
+            return;
+          }
+          const s = JSON.parse(a.s); const n = (s.model || s.entities || []).length + (s.layouts || []).length; if (!n) return;
           d.load(s); d.fileName = a.name; d.filePath = a.path; d.dirty = !!a.dirty;
           d.emit('change'); d.emit('layers');
           setTimeout(() => this.view.zoomExtents(), 50);

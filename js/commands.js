@@ -540,18 +540,24 @@
     }
     return null;
   }
-  E.offset = (e, d, side) => (CAD.Curves.isCurve(e) ? CAD.Curves.offset(e, d, side) : offsetEntity(e, d, side));
+  /** Offset → mảng đối tượng (đa tuyến có thể tách nhiều mảnh như AutoCAD) */
+  E.offsetAll = (e, d, side) => {
+    if (CAD.Curves.isCurve(e)) { const o = CAD.Curves.offset(e, d, side); return o ? [o] : []; }
+    if (e.type === 'pline' && CAD.PlOffset) return CAD.PlOffset.offsetPline(e, d, side);
+    const o = offsetEntity(e, d, side); return o ? [o] : [];
+  };
+  E.offset = (e, d, side) => E.offsetAll(e, d, side)[0] || null;
   def('OFFSET', ['O'], 'Tạo đối tượng song song', function* (cad) {
     let d = yield D('Khoảng cách offset', { keywords: ['Through'], def: vars.offsetD });
     const through = d === 'Through'; if (!through && (typeof d !== 'number' || d <= 0)) return; if (!through) vars.offsetD = d;
     for (;;) {
       const r = yield ENT('Chọn đối tượng cần offset (Enter để thoát):', { filter: (e) => ['line', 'circle', 'arc', 'pline', 'ellipse', 'spline'].includes(e.type) }); if (!r) return;
       const side = yield P(through ? 'Chỉ định điểm đi qua:' : 'Chỉ định phía cần offset:', {
-        preview: (c) => { let dd = d; if (through) dd = E.hitDist(r.e, c); const o = E.offset(r.e, dd, c); return o ? [ghost(o)] : []; },
+        preview: (c) => { let dd = d; if (through) dd = E.hitDist(r.e, c); return E.offsetAll(r.e, dd, c).map(ghost); },
       });
       if (!isPt(side)) return;
-      const dd = through ? E.hitDist(r.e, side) : d; const o = E.offset(r.e, dd, side);
-      if (o) { delete o.id; cad.commit('OFFSET', () => cad.doc.add(o)); } else cad.print('Không thể offset đối tượng này với khoảng cách đó.');
+      const dd = through ? E.hitDist(r.e, side) : d; const os = E.offsetAll(r.e, dd, side);
+      if (os.length) { os.forEach((o) => { delete o.id; }); cad.commit('OFFSET', () => { os.forEach((o, i) => cad.doc.add(o, i < os.length - 1)); }); } else cad.print('Không thể offset đối tượng này với khoảng cách đó.');
     }
   });
 
@@ -563,13 +569,98 @@
       if (e.id === target.id) continue;
       for (const Q of E.prims(e, cad.doc)) for (const Pp of tp) for (const x of E.primInt(Pp, Q)) pts.push(curve && !CAD.Curves.isCurve(e) ? CAD.Curves.refineInt(target, Q, x) : x);
     }
-    if (target.type === 'pline') { // tự cắt
-      const segs = E.prims(target);
-      for (let i = 0; i < segs.length; i++) for (let j = i + 2; j < segs.length; j++) { if (target.closed && i === 0 && j === segs.length - 1) continue; pts.push(...E.primInt(segs[i], segs[j])); }
-    }
     return pts;
   }
+  /* ----- Đa tuyến: đọc theo tham số (chỉ số cạnh k, t ∈ [0,1]); giao điểm chỉ tính quanh chỗ cần, qua cây R ----- */
+  const primBox = (P) => {
+    if (P.k === 'L') return { minx: Math.min(P.a.x, P.b.x), miny: Math.min(P.a.y, P.b.y), maxx: Math.max(P.a.x, P.b.x), maxy: Math.max(P.a.y, P.b.y) };
+    if (P.k === 'C') return { minx: P.c.x - P.r, miny: P.c.y - P.r, maxx: P.c.x + P.r, maxy: P.c.y + P.r };
+    const b = E.bbox({ type: 'arc', c: P.c, r: P.r, a1: P.a1, a2: P.a2 }); return { minx: b.minx, miny: b.miny, maxx: b.maxx, maxy: b.maxy };
+  };
+  const plSegSw = (S) => (S.k === 'A' ? 4 * Math.atan(S.b) : 0); // góc quét có dấu của cạnh cung
+  const plSegT = (S, p) => { // tham số của điểm p (đã nằm trên cạnh) theo chiều đa tuyến
+    if (S.k === 'L') { const d = G.sub(S.b, S.a); return G.dot(G.sub(p, S.a), d) / G.dot(d, d); }
+    const sw = plSegSw(S); let da = G.ang(S.c, p) - G.ang(S.c, S.p); if (sw < 0) da = -da;
+    da = G.normAng(da); if (da > Math.abs(sw) + (G.TAU - Math.abs(sw)) / 2) da -= G.TAU; return da / Math.abs(sw);
+  };
+  const plSegPt = (S, t) => { if (S.k === 'L') return G.lerp(S.a, S.b, t); return G.polar(S.c, G.ang(S.c, S.p) + plSegSw(S) * t, S.r); };
+  const plSegDist = (S, p) => { if (S.k === 'L') return G.distToSeg(p, S.a, S.b); const t = plSegT(S, p); return t >= 0 && t <= 1 ? Math.abs(G.dist(S.c, p) - S.r) : Math.min(G.dist(p, S.p), G.dist(p, S.q)); };
+  /** Bộ đọc đa tuyến: cạnh, cạnh gần điểm, điểm cắt trên từng cạnh (với cạnh cắt khác và tự cắt), trích đoạn con */
+  function plineCutter(cad, e, edges) {
+    const S = E.plineSegs(e).filter((x) => x.k === 'L' || Math.abs(x.b) > 1e-9); const n = S.length; const closed = !!e.closed && n > 1;
+    S.forEach((x) => { if (x.k === 'L') { x.p = x.a; x.q = x.b; } });
+    const self = new CAD.RTree(); self.load(S.map((x, k) => Object.assign(primBox(x), { k })));
+    const ext = []; for (const o of edges) { if (o === e || (o.id != null && o.id === e.id)) continue; for (const Q of E.prims(o, cad.doc)) ext.push(Object.assign(primBox(Q), { Q, cv: CAD.Curves.isCurve(o) ? o : null })); }
+    const other = new CAD.RTree(); other.load(ext);
+    const cache = new Map(); const tolV = 1e-9;
+    const cuts = (k) => {
+      if (cache.has(k)) return cache.get(k);
+      const P = S[k], bx = primBox(P), ts = [];
+      const add = (p) => { const t = plSegT(P, p); if (t > -1e-9 && t < 1 + 1e-9) ts.push(Math.min(1, Math.max(0, t))); };
+      for (const it of other.search(bx)) for (const x of E.primInt(P, it.Q)) add(it.cv ? CAD.Curves.refineInt(it.cv, P, x) : x);
+      for (const it of self.search(bx)) {
+        const j = it.k; if (j === k) continue; const Q = S[j];
+        const adjPrev = j === k - 1 || (closed && k === 0 && j === n - 1), adjNext = j === k + 1 || (closed && k === n - 1 && j === 0);
+        for (const x of E.primInt(P, Q)) {
+          if (adjPrev && G.dist(x, P.p) <= tolV * (1 + Math.abs(P.p.x) + Math.abs(P.p.y))) continue; // đỉnh chung với cạnh kề
+          if (adjNext && G.dist(x, P.q) <= tolV * (1 + Math.abs(P.q.x) + Math.abs(P.q.y))) continue;
+          add(x);
+        }
+      }
+      ts.sort((a, b) => a - b); cache.set(k, ts); return ts;
+    };
+    const nearest = (p) => { let bi = -1, bd = Infinity; for (let k = 0; k < n; k++) { const d = plSegDist(S[k], p); if (d < bd) { bd = d; bi = k; } } return bi; };
+    /** đa tuyến từ vị trí A tới B (đi xuôi, quấn vòng nếu kín) */
+    const sub = (A, B) => {
+      const cnt = A.k === B.k ? (B.t > A.t ? 1 : n + 1) : ((B.k - A.k + n) % n) + 1;
+      const p0 = plSegPt(S[A.k], A.t); const pts = [{ x: p0.x, y: p0.y, b: 0 }];
+      for (let s = 0, k = A.k; s < cnt; s++, k = (k + 1) % n) {
+        const t0 = s === 0 ? A.t : 0, t1 = s === cnt - 1 ? B.t : 1; if (t1 - t0 <= 1e-12) continue;
+        const Sk = S[k]; pts[pts.length - 1].b = Sk.k === 'A' ? Math.tan(plSegSw(Sk) * (t1 - t0) / 4) : 0;
+        const q = t1 === 1 ? Sk.q : plSegPt(Sk, t1); pts.push({ x: q.x, y: q.y, b: 0 });
+      }
+      return pts.length > 1 ? Object.assign(E.clone(e), { id: undefined, pts, closed: false }) : null;
+    };
+    return { S, n, closed, cuts, nearest, sub, pos: (k, p) => plSegT(S[k], p) };
+  }
+  /** TRIM đa tuyến như AutoCAD: bỏ phần giữa hai điểm cắt gần nhất hai bên điểm chọn (đi qua các đỉnh) */
+  function trimPline(cad, e, pick, edges) {
+    const C = plineCutter(cad, e, edges); const { n, closed } = C; if (!n) return null;
+    const k0 = C.nearest(pick); const tp = Math.min(1, Math.max(0, C.pos(k0, pick)));
+    let lo = null, hi = null;
+    for (let s = 0; s <= n && !lo; s++) { // lùi
+      if (!closed && k0 - s < 0) break; const k = ((k0 - s) % n + n) % n; const ts = C.cuts(k);
+      for (let i = ts.length - 1; i >= 0; i--) { const t = ts[i]; if (s === 0 ? t < tp : s === n ? t > tp : true) { lo = { k, t }; break; } }
+    }
+    for (let s = 0; s <= n && !hi; s++) { // tiến
+      if (!closed && k0 + s >= n) break; const k = (k0 + s) % n; const ts = C.cuts(k);
+      for (const t of ts) if (s === 0 ? t > tp : s === n ? t < tp : true) { hi = { k, t }; break; }
+    }
+    if (closed) {
+      if (!lo || !hi) return []; // không có điểm cắt: xoá cả đường
+      if (lo.k === hi.k && Math.abs(lo.t - hi.t) < 1e-12) return null; // chỉ một điểm cắt
+      const r = C.sub(hi, lo); return r ? [r] : [];
+    }
+    const out = [];
+    if (lo && !(lo.k === 0 && lo.t <= 1e-12)) { const r = C.sub({ k: 0, t: 0 }, lo); if (r) out.push(r); }
+    if (hi && !(hi.k === n - 1 && hi.t >= 1 - 1e-12)) { const r = C.sub(hi, { k: n - 1, t: 1 }); if (r) out.push(r); }
+    return out;
+  }
+  /** BREAK đa tuyến: hở → bỏ phần giữa hai điểm (cùng điểm: tách đôi); kín → bỏ phần từ điểm 1 tới điểm 2 theo chiều đa tuyến */
+  function breakPline(cad, e, a, b) {
+    const C = plineCutter(cad, e, []); const { n, closed } = C; if (!n) return null;
+    const at = (p) => { const k = C.nearest(p); return { k, t: Math.min(1, Math.max(0, C.pos(k, p))) }; };
+    let A = at(a), B = at(b); const same = A.k === B.k && Math.abs(A.t - B.t) < 1e-12;
+    if (closed) { const r = C.sub(B, A); return r ? [r] : null; } // cùng điểm: mở vòng tại đó
+    if (A.k > B.k || (A.k === B.k && A.t > B.t)) [A, B] = [B, A];
+    const out = [];
+    if (A.k > 0 || A.t > 1e-12) { const r = C.sub({ k: 0, t: 0 }, A); if (r) out.push(r); }
+    if (B.k < n - 1 || B.t < 1 - 1e-12) { const r = C.sub(same ? A : B, { k: n - 1, t: 1 }); if (r) out.push(r); }
+    return out;
+  }
+  CAD.PlCut = { plineCutter, trimPline, breakPline };
   function trimEntity(cad, e, pick, edges) {
+    if (e.type === 'pline') return trimPline(cad, e, pick, edges);
     const pts = cutPoints(cad, e, edges);
     if (CAD.Curves.isCurve(e)) return CAD.Curves.trim(e, pts, pick);
     if (e.type === 'line') {
@@ -599,26 +690,6 @@
       if (lo > 0) out.push(Object.assign(E.clone(e), { id: undefined, a2: G.normAng(e.a1 + lo) }));
       if (hi < sw) out.push(Object.assign(E.clone(e), { id: undefined, a1: G.normAng(e.a1 + hi) }));
       return out;
-    }
-    if (e.type === 'pline') {
-      // Phá thành đoạn/cung rồi cắt phần được chọn, gom lại thành đa tuyến
-      const parts = E.explode(e); let bi = -1, bd = Infinity;
-      parts.forEach((p, i) => { const d = E.hitDist(p, pick); if (d < bd) { bd = d; bi = i; } });
-      const others = edges.filter((x) => x.id !== e.id).concat(parts.filter((_, i) => i !== bi).map((p, i) => Object.assign(p, { id: -1 - i })));
-      const res = trimEntity(cad, Object.assign(parts[bi], { id: -999 }), pick, others);
-      if (res === null) return null;
-      const before = parts.slice(0, bi), after = parts.slice(bi + 1);
-      const rebuild = (list) => list.length ? joinToPline(list, e) : null;
-      let A1 = before.slice(), B1 = after.slice();
-      if (res.length === 2) { A1.push(res[0]); B1.unshift(res[1]); }
-      else if (res.length === 1) {
-        const r0 = res[0]; const start = r0.type === 'line' ? r0.p1 : G.polar(r0.c, r0.a1, r0.r);
-        const orig = parts[bi]; const os = orig.type === 'line' ? orig.p1 : G.polar(orig.c, orig.a1, orig.r);
-        if (G.eq(start, os, 1e-7)) A1.push(r0); else B1.unshift(r0);
-      }
-      A1.forEach((x) => { delete x.id; }); B1.forEach((x) => { delete x.id; });
-      if (e.closed) { const all = B1.concat(A1); return all.length ? [rebuild(all)] : []; }
-      return [rebuild(A1), rebuild(B1)].filter(Boolean);
     }
     return null;
   }
@@ -650,33 +721,70 @@
     }
   });
 
+  /** Điểm/góc mới khi kéo dài nguyên thủy base (L: đoạn a→b; A: cung a1→a2 ngược kim) tới biên gần nhất.
+      Tìm biên qua chỉ mục không gian: với đoạn thẳng xét hộp dọc tia, nới gấp đôi tới khi gặp biên (không quét cả bản vẽ). */
+  function extendTo(cad, base, atEnd2, skip, extra) {
+    const doc = cad.doc; const cand = (box) => CAD.Spatial.query(doc, doc.entities, box, 1e-6).filter((x) => x !== skip && x.id !== skip.id && doc.isVisible(x));
+    const primsOf = (x) => E.prims(x, doc).map((Q) => ({ Q, cv: CAD.Curves.isCurve(x) ? x : null }));
+    if (base.k === 'L') {
+      const d = G.sub(base.b, base.a); const L2 = G.dot(d, d); const L = Math.sqrt(L2); if (L < 1e-12) return null;
+      const end = atEnd2 ? base.b : base.a, u = G.mul(d, (atEnd2 ? 1 : -1) / L);
+      const ext = doc.extents(); const far = G.bboxValid(ext) ? Math.max(...[[ext.minx, ext.miny], [ext.maxx, ext.miny], [ext.minx, ext.maxy], [ext.maxx, ext.maxy]].map(([x, y]) => Math.hypot(x - end.x, y - end.y))) + 1 : 1e9;
+      const seen = new Set(); let best = null; const ray = { k: 'L', a: base.a, b: base.b };
+      const test = (Q, cv) => { for (const p0 of E.primIntExt(ray, Q)) { const p = cv ? CAD.Curves.refineInt(cv, ray, p0) : p0; const t = G.dot(G.sub(p, base.a), d) / L2; if (atEnd2 ? t > 1 + 1e-9 && (best == null || t < best) : t < -1e-9 && (best == null || t > best)) best = t; } };
+      for (const it of extra || []) test(it.Q, it.cv);
+      for (let len = Math.max(L, far / 64); ; len *= 2) {
+        const q = G.add(end, G.mul(u, len)); const box = { minx: Math.min(end.x, q.x), miny: Math.min(end.y, q.y), maxx: Math.max(end.x, q.x), maxy: Math.max(end.y, q.y) };
+        for (const x of cand(box)) { if (seen.has(x)) continue; seen.add(x); for (const it of primsOf(x)) test(it.Q, it.cv); }
+        const reach = best == null ? Infinity : Math.abs(atEnd2 ? best - 1 : -best) * L;
+        if (reach <= len || len > far) break;
+      }
+      return best == null ? null : { p: G.lerp(base.a, base.b, best) };
+    }
+    const sw = G.sweep(base.a1, base.a2); let best = null; const C = { k: 'C', c: base.c, r: base.r };
+    const test = (Q, cv) => { for (const p0 of E.primIntExt(C, Q)) {
+      const p = cv ? CAD.Curves.refineInt(cv, C, p0) : p0; const a = G.ang(base.c, p);
+      const t = atEnd2 ? G.normAng(a - base.a2) : G.normAng(base.a1 - a);
+      if (t > 1e-9 && t < G.TAU - sw && (best == null || t < best.t)) best = { t, a };
+    } };
+    for (const it of extra || []) test(it.Q, it.cv);
+    for (const x of cand({ minx: base.c.x - base.r, miny: base.c.y - base.r, maxx: base.c.x + base.r, maxy: base.c.y + base.r })) for (const it of primsOf(x)) test(it.Q, it.cv);
+    return best ? { a: G.normAng(best.a) } : null;
+  }
+  CAD.extendTo = extendTo;
+
   def('EXTEND', ['EX'], 'Kéo dài tới cạnh biên', function* (cad) {
     cad.print('Chế độ nhanh: tất cả đối tượng là biên. Chọn gần đầu cần kéo dài.');
     for (;;) {
-      const r = yield ENT('Chọn đối tượng cần kéo dài (Enter để thoát)', { filter: (e) => e.type === 'line' || e.type === 'arc' });
+      const r = yield ENT('Chọn đối tượng cần kéo dài (Enter để thoát)', { filter: (e) => e.type === 'line' || e.type === 'arc' || (e.type === 'pline' && !e.closed && e.pts.length > 1) });
       if (!r) return;
       const e = r.e; let done = false;
-      const edges = cad.doc.entities.filter((x) => x.id !== e.id && cad.doc.isVisible(x));
       if (e.type === 'line') {
         const atEnd2 = G.dist(r.pt, e.p2) < G.dist(r.pt, e.p1);
-        const d = G.sub(e.p2, e.p1); const L2 = G.dot(d, d); let best = null;
-        for (const x of edges) for (const Q of E.prims(x, cad.doc)) for (const p0 of E.primIntExt({ k: 'L', a: e.p1, b: e.p2 }, Q)) {
-          const p = CAD.Curves.isCurve(x) ? CAD.Curves.refineInt(x, { k: 'L', a: e.p1, b: e.p2 }, p0) : p0;
-          const t = G.dot(G.sub(p, e.p1), d) / L2;
-          if (atEnd2 && t > 1 + 1e-9 && (best == null || t < best)) best = t;
-          if (!atEnd2 && t < -1e-9 && (best == null || t > best)) best = t;
-        }
-        if (best != null) { const np = G.lerp(e.p1, e.p2, best); cad.commit('EXTEND', () => { if (atEnd2) e.p2 = np; else e.p1 = np; cad.doc.emit('change'); }); done = true; }
-      } else {
+        const res = extendTo(cad, { k: 'L', a: e.p1, b: e.p2 }, atEnd2, e);
+        if (res) { cad.commit('EXTEND', () => { if (atEnd2) e.p2 = res.p; else e.p1 = res.p; cad.doc.emit('change'); }); done = true; }
+      } else if (e.type === 'arc') {
         const s = G.polar(e.c, e.a1, e.r), en = G.polar(e.c, e.a2, e.r); const atEnd2 = G.dist(r.pt, en) < G.dist(r.pt, s);
-        let best = null; const sw = G.sweep(e.a1, e.a2);
-        for (const x of edges) for (const Q of E.prims(x, cad.doc)) for (const p0 of E.primIntExt({ k: 'C', c: e.c, r: e.r }, Q)) {
-          const p = CAD.Curves.isCurve(x) ? CAD.Curves.refineInt(x, { k: 'C', c: e.c, r: e.r }, p0) : p0;
-          const a = G.ang(e.c, p);
-          if (atEnd2) { const t = G.normAng(a - e.a2); if (t > 1e-9 && t < G.TAU - sw && (best == null || t < best.t)) best = { t, a }; }
-          else { const t = G.normAng(e.a1 - a); if (t > 1e-9 && t < G.TAU - sw && (best == null || t < best.t)) best = { t, a }; }
+        const res = extendTo(cad, { k: 'A', c: e.c, r: e.r, a1: e.a1, a2: e.a2 }, atEnd2, e);
+        if (res) { cad.commit('EXTEND', () => { if (atEnd2) e.a2 = res.a; else e.a1 = res.a; cad.doc.emit('change'); }); done = true; }
+      } else { // đa tuyến hở: kéo dài cạnh đầu hoặc cạnh cuối (thẳng hoặc cung)
+        const S = E.plineSegs(e); if (S.length) {
+          const n = e.pts.length, atEnd = G.dist(r.pt, e.pts[n - 1]) < G.dist(r.pt, e.pts[0]);
+          const seg = atEnd ? S[S.length - 1] : S[0];
+          const extra = S.filter((x) => x !== seg).map((Q) => ({ Q, cv: null })); // biên gồm cả các cạnh khác của chính nó
+          if (seg.k === 'L') {
+            const res = extendTo(cad, { k: 'L', a: seg.a, b: seg.b }, atEnd, e, extra);
+            if (res) { cad.commit('EXTEND', () => { const v = atEnd ? e.pts[n - 1] : e.pts[0]; v.x = res.p.x; v.y = res.p.y; cad.doc.emit('change'); }); done = true; }
+          } else {
+            const ccw = seg.b > 0; const atEnd2 = atEnd === ccw; // đầu ngược kim (a2) của cung
+            const res = extendTo(cad, { k: 'A', c: seg.c, r: seg.r, a1: seg.a1, a2: seg.a2 }, atEnd2, e, extra);
+            if (res) {
+              const a1 = atEnd2 ? seg.a1 : res.a, a2 = atEnd2 ? res.a : seg.a2; const nb = Math.tan(G.sweep(a1, a2) / 4) * (ccw ? 1 : -1);
+              const np = G.polar(seg.c, res.a, seg.r);
+              cad.commit('EXTEND', () => { const v = atEnd ? e.pts[seg.i + 1] : e.pts[seg.i]; v.x = np.x; v.y = np.y; e.pts[seg.i].b = nb; cad.doc.emit('change'); }); done = true;
+            }
+          }
         }
-        if (best) { cad.commit('EXTEND', () => { if (atEnd2) e.a2 = G.normAng(best.a); else e.a1 = G.normAng(best.a); cad.doc.emit('change'); }); done = true; }
       }
       if (!done) cad.print('Đối tượng không giao với biên nào khi kéo dài.');
     }
@@ -877,8 +985,14 @@
   });
 
   def('BREAK', ['BR'], 'Bẻ gãy đối tượng giữa 2 điểm', function* (cad) {
-    const r = yield ENT('Chọn đối tượng (điểm chọn là điểm gãy thứ nhất):', { filter: (e) => ['line', 'arc', 'circle', 'ellipse', 'spline'].includes(e.type) }); if (!r) return;
+    const r = yield ENT('Chọn đối tượng (điểm chọn là điểm gãy thứ nhất):', { filter: (e) => ['line', 'arc', 'circle', 'ellipse', 'spline', 'pline'].includes(e.type) }); if (!r) return;
     const p2 = yield P('Điểm gãy thứ hai (@ = cùng điểm)', { base: r.pt }); if (!isPt(p2)) return;
+    if (r.e.type === 'pline') {
+      const e = r.e; const out = breakPline(cad, e, r.pt, p2);
+      if (!out) { cad.print('Không bẻ được đối tượng này.', 'err'); return; }
+      cad.commit('BREAK', () => { cad.doc.remove([e.id]); out.forEach((x) => { delete x.id; cad.doc.add(x, true); }); cad.doc.emit('change'); });
+      return;
+    }
     if (CAD.Curves.isCurve(r.e)) {
       const CV = CAD.Curves; const e = r.e; let out = null;
       const a = r.pt;
@@ -1041,7 +1155,7 @@
     if (p1 === 'Fit') {
       const tb = L.ents.find((e) => e.type === 'tblock');
       if (tb) { const fv = LY.fullVportRect(tb); r = fv.r; if (fv.cut) r.miny += fv.cut.h; } // vùng vẽ không chạm khung tên
-      else r = { minx: 10, miny: 10, maxx: L.w - 10, maxy: L.h - 10 };
+      else { const P = LY.sheet(L), m = 10 * P.k; r = { minx: P.minx + m, miny: P.miny + m, maxx: P.maxx - m, maxy: P.maxy - m }; }
     } else {
       if (!isPt(p1)) return;
       const p2 = yield P('Góc đối diện', { rect: p1 }); if (!isPt(p2)) return;
@@ -1403,6 +1517,7 @@
       }
       if (!isPt(r)) continue;
       const res = H.findBoundary(cad.doc, r, candidates());
+      if (!res && H.findBoundary.tooBig) { cad.print(`Vùng quanh điểm này có quá nhiều nét (${H.findBoundary.tooBig} đoạn, kể cả nét trong khối) — hãy phóng to vào vùng cần tô rồi chọn lại.`, 'err'); continue; }
       if (!res) { cad.print('Không tìm thấy vùng kín bao quanh điểm này (hãy kiểm tra các khe hở hoặc thu phóng để thấy toàn bộ biên).', 'err'); continue; }
       loops.push(...res.loops); groups.push({ n: res.loops.length, seed: { x: r.x, y: r.y }, src: res.src, outer: res.outer });
       cad.print(`Đã tìm thấy vùng: diện tích ${G.fmt(res.area, cad.prec)}${res.loops.length > 1 ? `, ${res.loops.length - 1} đảo` : ''}.`);

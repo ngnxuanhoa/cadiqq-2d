@@ -1,0 +1,409 @@
+//! Bộ đọc DXF (ASCII) — làm đúng như `parse` trong js/dxf.js:
+//! tách dòng, ghép cặp (mã, giá trị), gom bản ghi theo từng phần (HEADER, TABLES, BLOCKS, ENTITIES, OBJECTS).
+//!
+//! Khác bản JS ở một điểm: giá trị của mã số (toạ độ, góc, cờ, màu…) được trả về dạng số, đọc theo đúng luật
+//! `parseFloat` của JS. Bộ đọc DWG cũng trả số, và phần chuyển bản ghi → đối tượng (`convert`) xử lý được cả hai.
+//! Giá trị mã chữ giữ nguyên, kể cả khoảng trắng, như JS.
+//!
+//! Kết quả ghi ra cùng dạng "băng" với bộ đọc DWG (xem `Out` trong lib.rs); `js/dwgrs.js` dựng lại.
+
+use crate::keys::K;
+use crate::Out;
+use std::collections::HashMap;
+
+type Pair<'a> = (i32, &'a str);
+
+/// Bản ghi: mã nhóm là đoạn [s, e) của mảng cặp chung (không chép), cộng phần thêm (kiểu MLINE)
+struct Rec<'a> {
+    ty: &'a str,
+    s: usize,
+    e: usize,
+    extra: Vec<Pair<'a>>,
+    vertices: Option<Vec<Rec<'a>>>,
+    attribs: Option<Vec<Rec<'a>>>,
+}
+
+/// String.prototype.trim của JS (khoảng trắng Unicode và BOM)
+#[inline]
+fn tr(s: &str) -> &str {
+    // đường nhanh: chữ ASCII (gần như mọi dòng DXF)
+    let b = s.as_bytes(); let (mut a, mut e) = (0, b.len());
+    while a < e && matches!(b[a], b' ' | b'\t' | 0x0b | 0x0c) { a += 1; }
+    while e > a && matches!(b[e - 1], b' ' | b'\t' | 0x0b | 0x0c) { e -= 1; }
+    if (a < e && (b[a] >= 0x80 || b[e - 1] >= 0x80)) || (a == e && !b.is_empty() && b.iter().any(|&c| c >= 0x80)) { return s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}'); }
+    &s[a..e]
+}
+/// Vị trí byte \n hoặc \r đầu tiên từ k (dò 8 byte một lần)
+#[inline]
+fn eol(b: &[u8], mut k: usize) -> usize {
+    const LO: u64 = 0x0101_0101_0101_0101; const HI: u64 = 0x8080_8080_8080_8080;
+    while k + 8 <= b.len() {
+        let x = u64::from_le_bytes(b[k..k + 8].try_into().unwrap());
+        let a = x ^ (LO * b'\n' as u64); let c = x ^ (LO * b'\r' as u64);
+        if ((a.wrapping_sub(LO) & !a) | (c.wrapping_sub(LO) & !c)) & HI != 0 { break; }
+        k += 8;
+    }
+    while k < b.len() && b[k] != b'\n' && b[k] != b'\r' { k += 1; }
+    k
+}
+#[inline]
+fn tr_start(s: &str) -> &str { s.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}') }
+
+/// parseInt(s, 10) của JS; None = NaN
+fn parse_int(s: &str) -> Option<i64> {
+    let s = tr_start(s).as_bytes();
+    let mut k = 0; let mut neg = false;
+    if k < s.len() && (s[k] == b'+' || s[k] == b'-') { neg = s[k] == b'-'; k += 1; }
+    let st = k; let mut v: i64 = 0;
+    while k < s.len() && s[k].is_ascii_digit() { v = v.saturating_mul(10).saturating_add((s[k] - b'0') as i64); k += 1; }
+    if k == st { None } else { Some(if neg { -v } else { v }) }
+}
+
+/// parseFloat của JS: tiền tố dài nhất có dạng số thập phân (hoặc Infinity); không có → NaN
+pub fn parse_float(s: &str) -> f64 {
+    let t = tr_start(s); let b = t.as_bytes();
+    let mut k = 0;
+    if k < b.len() && (b[k] == b'+' || b[k] == b'-') { k += 1; }
+    if t[k..].starts_with("Infinity") { return if b.first() == Some(&b'-') { f64::NEG_INFINITY } else { f64::INFINITY }; }
+    let d0 = k; while k < b.len() && b[k].is_ascii_digit() { k += 1; }
+    let mut nd = k - d0;
+    if k < b.len() && b[k] == b'.' { let f0 = k + 1; let mut q = f0; while q < b.len() && b[q].is_ascii_digit() { q += 1; } nd += q - f0; if nd > 0 { k = q; } }
+    if nd == 0 { return f64::NAN; }
+    if k < b.len() && (b[k] == b'e' || b[k] == b'E') {
+        let mut q = k + 1; if q < b.len() && (b[q] == b'+' || b[q] == b'-') { q += 1; }
+        let e0 = q; while q < b.len() && b[q].is_ascii_digit() { q += 1; }
+        if q > e0 { k = q; }
+    }
+    t[..k].parse::<f64>().unwrap_or(f64::NAN)
+}
+
+/// Number(s) (toán tử + một ngôi) của JS, đủ cho số thập phân: rỗng → 0; sai dạng → NaN
+fn js_number(s: &str) -> f64 {
+    let t = tr(s); if t.is_empty() { return 0.0; }
+    match t { "Infinity" | "+Infinity" => return f64::INFINITY, "-Infinity" => return f64::NEG_INFINITY, _ => {} }
+    if t.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'e' | b'E' | b'+' | b'-')) { t.parse::<f64>().unwrap_or(f64::NAN) } else { f64::NAN }
+}
+
+/// Mã nhóm có giá trị là số (theo tài liệu DXF): số thực, số nguyên, cờ, màu
+#[inline]
+pub fn numeric(c: i32) -> bool {
+    matches!(c, 10..=99 | 110..=179 | 210..=239 | 270..=299 | 370..=389 | 400..=409 | 420..=429 | 440..=469 | 1010..=1071)
+}
+/// Mã chữ lặp lại nhiều (tên layer, kiểu, lớp con): ghi một lần, sau đó ghi số thứ tự
+#[inline]
+fn interned(c: i32) -> bool { matches!(c, 2 | 6 | 7 | 8 | 100 | 102 | 1001) }
+
+
+struct P<'a> { pairs: Vec<Pair<'a>>, i: usize }
+impl<'a> P<'a> {
+    #[inline] fn g(&self, r: &Rec<'a>) -> &[Pair<'a>] { &self.pairs[r.s..r.e] }
+    #[inline] fn more(&self) -> bool { self.i < self.pairs.len() }
+    #[inline] fn peek0(&self) -> bool { self.pairs[self.i].0 == 0 }
+    fn record(&mut self) -> Rec<'a> {
+        let head = self.pairs[self.i]; self.i += 1;
+        let s = self.i; while self.i < self.pairs.len() && self.pairs[self.i].0 != 0 { self.i += 1; }
+        Rec { ty: tr(head.1), s, e: self.i, extra: Vec::new(), vertices: None, attribs: None }
+    }
+}
+fn gv<'a>(g: &[Pair<'a>], c: i32) -> Option<&'a str> { g.iter().find(|x| x.0 == c).map(|x| x.1) }
+
+/// Đối tượng LAYOUT (như readObjects của JS)
+struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23] }
+struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String> }
+struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> }
+
+const PS_IX: [(i32, usize); 22] = [(40, 1), (41, 2), (42, 3), (43, 4), (46, 5), (47, 6), (72, 7), (74, 8), (48, 9), (49, 10), (140, 11), (141, 12), (142, 13), (143, 14), (10, 15), (20, 16), (11, 17), (21, 18), (14, 19), (24, 20), (15, 21), (25, 22)];
+
+/// Đọc văn bản DXF (UTF-8) → băng kết quả như `CAD.DXF.parse`
+pub fn parse_text(text: &str) -> Vec<u8> {
+    // tách dòng như text.split(/\r\n|\r|\n/)
+    let t0 = crate::prof::start();
+    let b = text.as_bytes();
+    // dòng kế tiếp (sau dấu xuống dòng cuối vẫn còn một dòng, có thể rỗng — như split của JS)
+    let mut pos = 0usize; let mut done = false;
+    let mut line = || -> Option<&str> {
+        if done { return None; }
+        let st = pos; let k = eol(b, pos);
+        if k >= b.len() { done = true; pos = k; return Some(&text[st..k]); }
+        pos = if b[k] == b'\r' && k + 1 < b.len() && b[k + 1] == b'\n' { k + 2 } else { k + 1 };
+        Some(&text[st..k])
+    };
+    let mut pairs: Vec<Pair> = Vec::with_capacity(b.len() / 20 + 16);
+    let mut cur = line();
+    while let Some(cl) = cur {
+        let nx = line(); let Some(v) = nx else { break };
+        match parse_int(tr(cl)) {
+            Some(c) => { pairs.push((c.clamp(i32::MIN as i64, i32::MAX as i64) as i32, v)); cur = line(); }
+            None => { cur = Some(v); } // dòng mã hỏng: bỏ một dòng
+        }
+    }
+
+    let t0 = crate::prof::mark(4, t0);
+    let mut p = P { pairs, i: 0 };
+    let mut header: Vec<(&str, Vec<Pair>)> = Vec::new();
+    let mut layers: Vec<Layer> = Vec::new();
+    let mut ltypes: Vec<(String, Vec<f64>)> = Vec::new();
+    let mut block_records: Vec<(String, String)> = Vec::new();
+    let mut block_reps: Vec<(String, String)> = Vec::new();
+    let mut blocks: Vec<(String, String, f64, f64, Vec<Rec>)> = Vec::new(); // khoá, tên, gốc x, y, đối tượng
+    let mut entities: Vec<Rec> = Vec::new();
+    let mut layouts: Vec<Lo> = Vec::new();
+    let mut vis: Vec<Vis> = Vec::new();
+    let mut ml_styles: HashMap<String, Vec<Pair>> = HashMap::new();
+    let mut wipe: Option<String> = None;
+
+    fn read_entities<'a>(p: &mut P<'a>, end: &str) -> Vec<Rec<'a>> {
+        let mut list = Vec::new();
+        while p.more() {
+            if !p.peek0() { p.i += 1; continue; }
+            let mut r = p.record();
+            if r.ty == end || r.ty == "ENDSEC" { return list; }
+            if r.ty == "POLYLINE" {
+                let mut vs = Vec::new();
+                while p.more() { let v = p.record(); if v.ty == "VERTEX" { vs.push(v); } else { break; } }
+                r.vertices = Some(vs);
+            } else if r.ty == "INSERT" && parse_int(gv(p.g(&r), 66).unwrap_or("0")) == Some(1) {
+                let mut at = Vec::new();
+                while p.more() && p.peek0() && tr(p.pairs[p.i].1) == "ATTRIB" { at.push(p.record()); }
+                if p.more() && p.peek0() && tr(p.pairs[p.i].1) == "SEQEND" { p.record(); }
+                r.attribs = Some(at);
+            }
+            list.push(r);
+        }
+        list
+    }
+
+    while p.more() {
+        let q = p.pairs[p.i]; p.i += 1;
+        if !(q.0 == 0 && tr(q.1) == "SECTION") { continue; }
+        if !p.more() { break; }
+        let nm = tr(p.pairs[p.i].1); p.i += 1;
+        match nm {
+            "HEADER" => {
+                let mut cur: Option<usize> = None;
+                while p.more() {
+                    let q = p.pairs[p.i]; p.i += 1;
+                    if q.0 == 0 && tr(q.1) == "ENDSEC" { break; }
+                    if q.0 == 9 {
+                        let v = tr(q.1);
+                        // gán lại biến đã có: giữ chỗ cũ, xoá giá trị (như res.header[v] = {})
+                        let k = if let Some(k) = header.iter().position(|h| h.0 == v) { header[k].1.clear(); k } else { header.push((v, Vec::new())); header.len() - 1 };
+                        cur = if v.is_empty() { None } else { Some(k) }; // tên rỗng: JS bỏ các giá trị theo sau
+                    } else if let Some(k) = cur { header[k].1.push((q.0, tr(q.1))); }
+                }
+            }
+            "TABLES" => {
+                while p.more() {
+                    if !p.peek0() { p.i += 1; continue; }
+                    let r = p.record();
+                    if r.ty == "ENDSEC" { break; }
+                    if r.ty == "BLOCK_RECORD" {
+                        let (mut hh, mut nm2, mut app, mut rep) = (String::new(), String::new(), String::new(), String::new());
+                        for &(c, v) in p.g(&r) {
+                            if c == 5 { hh = tr(v).to_uppercase(); } else if c == 2 && app.is_empty() { nm2 = tr(v).to_string(); } else if c == 1001 { app = tr(v).to_string(); } else if c == 1005 && app == "AcDbBlockRepBTag" { rep = tr(v).to_uppercase(); }
+                        }
+                        if !hh.is_empty() { block_records.push((hh, nm2.to_uppercase())); }
+                        if !rep.is_empty() { block_reps.push((nm2.to_uppercase(), rep)); }
+                    }
+                    if r.ty == "LAYER" {
+                        let mut l = Layer { name: "0".into(), color: Ok(7.0), lt: "CONTINUOUS".into(), lw: -3.0, on: true, frozen: false, locked: false, plot: true, h: None };
+                        for &(c, v) in p.g(&r) {
+                            match c {
+                                5 => l.h = Some(tr(v).to_uppercase()),
+                                2 => l.name = tr(v).to_string(),
+                                62 => { let n = parse_int(v); l.color = Ok(match n { Some(n) if n != 0 => (n.abs()) as f64, _ => 7.0 }); l.on = matches!(n, Some(n) if n >= 0); }
+                                6 => l.lt = tr(v).to_uppercase(),
+                                70 => { let f = parse_int(v).unwrap_or(0); l.frozen = f & 1 != 0; l.locked = f & 4 != 0; }
+                                370 => { l.lw = match parse_int(v) { Some(w) if w >= 0 => w as f64 / 100.0, _ => -3.0 }; }
+                                290 => l.plot = tr(v) != "0",
+                                420 => { if let Some(n) = parse_int(v) { let h = if n < 0 { format!("-{:x}", n.unsigned_abs()) } else { format!("{:x}", n) }; l.color = Err(format!("#{:0>6}", h)); } else { l.color = Err("#000NaN".into()); } }
+                                _ => {}
+                            }
+                        }
+                        layers.push(l);
+                    } else if r.ty == "LTYPE" {
+                        let mut name: Option<String> = None; let mut pat = Vec::new();
+                        for &(c, v) in p.g(&r) { if c == 2 { name = Some(tr(v).to_uppercase()); } else if c == 49 { pat.push(parse_float(v)); } }
+                        if let Some(n) = name { if !n.is_empty() { ltypes.push((n, pat)); } }
+                    }
+                }
+            }
+            "BLOCKS" => {
+                while p.more() {
+                    if !p.peek0() { p.i += 1; continue; }
+                    let r = p.record();
+                    if r.ty == "ENDSEC" { break; }
+                    if r.ty == "BLOCK" {
+                        let (mut name, mut bx, mut by) = (String::new(), 0.0, 0.0);
+                        for &(c, v) in p.g(&r) { if c == 2 { name = tr(v).to_string(); } else if c == 10 { bx = js_number(v); } else if c == 20 { by = js_number(v); } }
+                        let es = read_entities(&mut p, "ENDBLK");
+                        blocks.push((name.to_uppercase(), name, bx, by, es));
+                    }
+                }
+            }
+            "ENTITIES" => { entities = read_entities(&mut p, "ENDSEC"); }
+            "OBJECTS" => {
+                while p.more() {
+                    if !p.peek0() { p.i += 1; continue; }
+                    let r = p.record();
+                    if r.ty == "ENDSEC" { break; }
+                    match r.ty {
+                        "BLOCKVISIBILITYPARAMETER" => {
+                            let mut o = Vis { name: String::new(), all: Vec::new(), states: Vec::new() };
+                            let (mut phase, mut left) = (0, 0i64); let mut st = false;
+                            for &(c, v0) in p.g(&r) {
+                                let v = tr(v0);
+                                if c == 301 && o.name.is_empty() { o.name = v.to_string(); }
+                                else if c == 92 { phase = 2; }
+                                else if phase < 2 && c == 93 { phase = 1; left = parse_int(v).unwrap_or(0); }
+                                else if phase == 1 && c == 331 && left > 0 { o.all.push(v.to_uppercase()); left -= 1; }
+                                else if phase == 2 && c == 303 { o.states.push((v.to_string(), Vec::new())); st = true; left = 0; }
+                                else if phase == 2 && st && c == 94 { left = parse_int(v).unwrap_or(0); }
+                                else if phase == 2 && st && c == 331 && left > 0 { o.states.last_mut().unwrap().1.push(v.to_uppercase()); left -= 1; }
+                            }
+                            vis.push(o);
+                        }
+                        "MLINESTYLE" => {
+                            if let Some(h) = gv(p.g(&r), 5) { if !h.is_empty() { ml_styles.insert(tr(h).to_uppercase(), p.g(&r).iter().filter(|x| !matches!(x.0, 5 | 102 | 330 | 100 | 360)).cloned().collect()); } }
+                        }
+                        "WIPEOUTVARIABLES" => { wipe = Some(tr(gv(p.g(&r), 70).unwrap_or("0")).to_string()); }
+                        "LAYOUT" => {
+                            let mut o = Lo { name: String::new(), tab: 0.0, w: 0.0, h: 0.0, rot: 0.0, br: String::new(), ps: [0.0; 23] };
+                            let mut f70 = false;
+                            for &(c, v) in p.g(&r) {
+                                match c {
+                                    1 => o.name = tr(v).to_string(), 71 => o.tab = js_number(v), 44 => o.w = js_number(v), 45 => o.h = js_number(v), 73 => o.rot = js_number(v),
+                                    330 => o.br = tr(v).to_uppercase(),
+                                    70 => { if !f70 { o.ps[0] = js_number(v); f70 = true; } }
+                                    _ => { if let Some(&(_, j)) = PS_IX.iter().find(|x| x.0 == c) { o.ps[j] = js_number(v); } }
+                                }
+                            }
+                            layouts.push(o);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => { while p.more() { let q = p.pairs[p.i]; p.i += 1; if q.0 == 0 && tr(q.1) == "ENDSEC" { break; } } }
+        }
+    }
+    // MLINE chỉ trỏ tới kiểu (340): chép kiểu vào cuối bản ghi sau dấu [100, AcDbMlineStyle] (như JS và bộ đọc DWG)
+    if !ml_styles.is_empty() {
+        fn fix<'a>(l: &mut [Rec<'a>], ml: &HashMap<String, Vec<Pair<'a>>>, pairs: &[Pair<'a>]) {
+            for r in l.iter_mut() {
+                let g = &pairs[r.s..r.e];
+                if r.ty != "MLINE" || g.iter().any(|x| x.0 == 100 && x.1 == "AcDbMlineStyle") { continue; }
+                if let Some(st) = ml.get(&tr(gv(g, 340).unwrap_or("")).to_uppercase()) { r.extra.push((100, "AcDbMlineStyle")); r.extra.extend(st.iter().cloned()); }
+            }
+        }
+        fix(&mut entities, &ml_styles, &p.pairs); for b in blocks.iter_mut() { fix(&mut b.4, &ml_styles, &p.pairs); }
+    }
+
+    let t0 = crate::prof::mark(5, t0);
+    /* ---- ghi băng ---- */
+    let mut out = Out::new(text.len() / 2 + 1024);
+    let pairs = std::mem::take(&mut p.pairs);
+    let mut w = W { out: &mut out, strs: HashMap::with_capacity_and_hasher(4096, Fx), pairs: &pairs };
+    w.out.u8(1);
+    w.out.key(K::layers); w.out.u8(3); w.out.u32(layers.len() as u32);
+    for l in &layers {
+        w.out.u8(1);
+        w.out.key(K::name); w.s(&l.name);
+        w.out.key(K::color); match &l.color { Ok(n) => w.n(*n), Err(s) => w.s(s) }
+        w.out.key(K::lt); w.s(&l.lt);
+        w.out.key(K::lw); w.n(l.lw);
+        w.out.key(K::on); w.b(l.on); w.out.key(K::frozen); w.b(l.frozen); w.out.key(K::locked); w.b(l.locked); w.out.key(K::plot); w.b(l.plot);
+        if let Some(h) = &l.h { w.out.key(K::_h); w.s(h); }
+        w.out.u8(255);
+    }
+    w.out.key(K::blocks); w.out.u8(18); w.out.u32(blocks.len() as u32);
+    for (key, name, bx, by, es) in &blocks {
+        w.s(key);
+        w.out.u8(1);
+        w.out.key(K::name); w.s(name);
+        w.out.key(K::base); w.out.u8(1); w.out.key(K::x); w.n(*bx); w.out.key(K::y); w.n(*by); w.out.u8(255);
+        w.out.key(K::entities); w.list(es);
+        w.out.u8(255);
+    }
+    w.out.key(K::entities); w.list(&entities);
+    w.out.key(K::header); w.out.u8(18); w.out.u32(header.len() as u32 + wipe.is_some() as u32);
+    for (v, fs) in &header {
+        w.s(v);
+        w.out.u8(18); w.out.u32(fs.len() as u32);
+        for &(c, x) in fs { w.s(&c.to_string()); w.s(x); }
+    }
+    if let Some(wf) = &wipe { w.s("$WIPEOUTFRAME"); w.out.u8(18); w.out.u32(1); w.s("70"); w.s(wf); }
+    w.out.key(K::unsupported); w.out.u8(18); w.out.u32(0);
+    w.out.key(K::ltypes); w.out.u8(18); w.out.u32(ltypes.len() as u32);
+    for (k, pat) in &ltypes { w.s(k); w.out.u8(3); w.out.u32(pat.len() as u32); for x in pat { w.n(*x); } }
+    w.out.key(K::layoutObjs); w.out.u8(3); w.out.u32(layouts.len() as u32);
+    for o in &layouts {
+        w.out.u8(1);
+        w.out.key(K::name); w.s(&o.name);
+        w.out.key(K::tab); w.n(o.tab); w.out.key(K::w); w.n(o.w); w.out.key(K::h); w.n(o.h); w.out.key(K::rot); w.n(o.rot);
+        w.out.key(K::br); w.s(&o.br);
+        w.out.key(K::ps); w.out.u8(3); w.out.u32(23); for x in o.ps { w.n(x); }
+        w.out.u8(255);
+    }
+    w.out.key(K::blockRecords); w.out.u8(18); w.out.u32(block_records.len() as u32);
+    for (k, v) in &block_records { w.s(k); w.s(v); }
+    w.out.key(K::blockReps); w.out.u8(18); w.out.u32(block_reps.len() as u32);
+    for (k, v) in &block_reps { w.s(k); w.s(v); }
+    w.out.key(K::visParams); w.out.u8(3); w.out.u32(vis.len() as u32);
+    for o in &vis {
+        w.out.u8(18); w.out.u32(3);
+        w.s("name"); w.s(&o.name);
+        w.s("all"); w.out.u8(3); w.out.u32(o.all.len() as u32); for s in &o.all { w.s(s); }
+        w.s("states"); w.out.u8(3); w.out.u32(o.states.len() as u32);
+        for (n, vs) in &o.states { w.out.u8(18); w.out.u32(2); w.s("name"); w.s(n); w.s("vis"); w.out.u8(3); w.out.u32(vs.len() as u32); for s in vs { w.s(s); } }
+    }
+    w.out.u8(255);
+    drop(w);
+    crate::prof::mark(6, t0);
+    out.buf
+}
+
+/// Hàm băm nhanh (kiểu FxHash) cho bảng chữ lặp lại
+#[derive(Default, Clone, Copy)]
+struct Fx;
+#[derive(Default)]
+struct FxH(u64);
+impl std::hash::Hasher for FxH {
+    #[inline] fn write(&mut self, b: &[u8]) { for &c in b { self.0 = (self.0.rotate_left(5) ^ c as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95); } }
+    #[inline] fn finish(&self) -> u64 { self.0 }
+}
+impl std::hash::BuildHasher for Fx { type Hasher = FxH; fn build_hasher(&self) -> FxH { FxH(0) } }
+
+/// Bộ ghi băng cho DXF: chữ UTF-16 ghi thẳng từ UTF-8 (không qua mảng trung gian), chữ lặp lại ghi một lần (thẻ 20/21)
+struct W<'o, 'a, 'p> { out: &'o mut Out, strs: HashMap<&'a str, u32, Fx>, pairs: &'p [Pair<'a>] }
+impl<'o, 'a, 'p> W<'o, 'a, 'p> {
+    fn s(&mut self, s: &str) {
+        let o = &mut *self.out; o.u8(12);
+        let ascii = s.is_ascii(); let n = if ascii { s.len() } else { s.encode_utf16().count() };
+        o.u32(n as u32); if o.buf.len() & 1 == 1 { o.u8(0); }
+        o.buf.reserve(n * 2);
+        if ascii { for &c in s.as_bytes() { o.buf.push(c); o.buf.push(0); } } else { for c in s.encode_utf16() { let b = c.to_le_bytes(); o.buf.push(b[0]); o.buf.push(b[1]); } }
+    }
+    fn is(&mut self, s: &'a str) {
+        if let Some(&id) = self.strs.get(s) { self.out.u8(21); self.out.u32(id); return; }
+        let id = self.strs.len() as u32; self.strs.insert(s, id); self.out.u8(20); self.s(s);
+    }
+    #[inline] fn n(&mut self, x: f64) { self.out.u8(6); self.out.f64(x); }
+    #[inline] fn b(&mut self, b: bool) { self.out.u8(if b { 8 } else { 9 }); }
+    fn g(&mut self, g: &[Pair<'a>], extra: &[Pair<'a>]) {
+        self.out.u8(19); self.out.u32((g.len() + extra.len()) as u32);
+        for &(c, v) in g.iter().chain(extra.iter()) {
+            self.out.buf.extend_from_slice(&c.to_le_bytes());
+            if numeric(c) { let x = parse_float(v); self.n(x); } else if interned(c) && v.len() <= 64 { self.is(v); } else { self.s(v); }
+        }
+    }
+    fn rec(&mut self, r: &Rec<'a>) {
+        self.out.u8(1);
+        self.out.key(K::type_); self.is(r.ty);
+        self.out.key(K::g); let pairs = self.pairs; self.g(&pairs[r.s..r.e], &r.extra);
+        if let Some(vs) = &r.vertices { self.out.key(K::vertices); self.list(vs); }
+        if let Some(a) = &r.attribs { self.out.key(K::attribs); self.list(a); }
+        self.out.u8(255);
+    }
+    fn list(&mut self, l: &[Rec<'a>]) { self.out.u8(3); self.out.u32(l.len() as u32); for r in l { self.rec(r); } }
+}

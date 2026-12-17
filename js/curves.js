@@ -20,7 +20,10 @@
   /** Điểm rời đều: sai số dây cung ~1e-5 kích thước */
   const ePts = (e, n0) => {
     const sw = eSweep(e); const n = n0 || Math.max(16, Math.ceil(720 * sw / TAU));
-    const out = []; for (let i = 0; i <= n; i++) out.push(ePt(e, (e.t1 || 0) + sw * i / n)); return out;
+    // như ePt(e, t) từng điểm, nhưng tính trục elip một lần (cùng phép tính → cùng kết quả)
+    const A = eAxes(e), t1 = e.t1 || 0, cx = e.c.x, cy = e.c.y; const out = [];
+    for (let i = 0; i <= n; i++) { const t = t1 + sw * i / n; const ca = A.a * Math.cos(t), sb = A.b * Math.sin(t); out.push({ x: cx + A.u.x * ca + A.v.x * sb, y: cy + A.u.y * ca + A.v.y * sb }); }
+    return out;
   };
   /** Điểm gần nhất trên elip (Newton trên tham số) */
   function eClosest(e, p) {

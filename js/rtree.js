@@ -42,6 +42,18 @@
   }
   const swap = (a, i, j) => { const t = a[i]; a[i] = a[j]; a[j] = t; };
 
+  /* Thứ tự nạp hàng loạt bằng Rust (rust/glkern, rt_order): cùng multiSelect/quickselect, trùng từng phần tử với bản JS
+     (phép thử trong tests/run.js). Trả về mảng phần tử đã sắp, null nếu nhân Rust chưa nạp (dùng bản JS). */
+  const RS_MIN = 2000; const RT = { use: true };
+  function orderRS(items, M) {
+    const GLK = CAD.GL && CAD.GL.GLK, X = GLK && GLK.ex; if (!RT.use || !X || !GLK.use || !X.rt_order) return null;
+    const n = items.length; const ptr = X.glk_inp(2 * n); const D = new Float64Array(X.memory.buffer, ptr, 2 * n);
+    for (let i = 0, o = 0; i < n; i++) { const it = items[i]; D[o++] = it.minx; D[o++] = it.miny; }
+    if (X.rt_order(n, M) !== 0) return null;
+    const I = new Uint32Array(X.memory.buffer, X.rt_out(), n); const out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = items[I[i]];
+    return out;
+  }
   class RTree {
     constructor(maxEntries = 9) { this.M = Math.max(4, maxEntries); this.m = Math.max(2, Math.ceil(this.M * 0.4)); this.clear(); }
     clear() { this.data = node([]); this.size = 0; return this; }
@@ -69,7 +81,8 @@
     load(items) {
       if (!items.length) return this;
       if (items.length < this.m) { for (const it of items) this.insert(it); return this; }
-      let n = this.build(items.slice(), 0, items.length - 1, 0);
+      const ord = items.length >= RS_MIN ? orderRS(items, this.M) : null;
+      let n = ord ? this.buildSorted(ord, 0, ord.length - 1, 0) : this.build(items.slice(), 0, items.length - 1, 0);
       if (!this.data.children.length) this.data = n;
       else if (this.data.height === n.height) this.splitRoot(this.data, n);
       else { if (this.data.height < n.height) { const t = this.data; this.data = n; n = t; } this.insertNode(n, this.data.height - n.height - 1, true); }
@@ -86,6 +99,19 @@
       for (let i = left; i <= right; i += N1) {
         const r2 = Math.min(i + N1 - 1, right); multiSelect(items, i, r2, N2, byY);
         for (let j = i; j <= r2; j += N2) nd.children.push(this.build(items, j, Math.min(j + N2 - 1, r2), height - 1));
+      }
+      calc(nd); return nd;
+    }
+    /** Như build nhưng mảng đã được Rust sắp sẵn (orderRS): chỉ dựng nút, cùng cách chia nhóm */
+    buildSorted(items, left, right, height) {
+      const N = right - left + 1; let M = this.M, nd;
+      if (N <= M) { nd = node(items.slice(left, right + 1)); calc(nd); return nd; }
+      if (!height) { height = Math.ceil(Math.log(N) / Math.log(M)); M = Math.ceil(N / Math.pow(M, height - 1)); }
+      nd = node([]); nd.leaf = false; nd.height = height;
+      const N2 = Math.ceil(N / M), N1 = N2 * Math.ceil(Math.sqrt(M));
+      for (let i = left; i <= right; i += N1) {
+        const r2 = Math.min(i + N1 - 1, right);
+        for (let j = i; j <= r2; j += N2) nd.children.push(this.buildSorted(items, j, Math.min(j + N2 - 1, r2), height - 1));
       }
       calc(nd); return nd;
     }
@@ -181,6 +207,7 @@
       this.doc = doc; this.list = list; this.tree = new RTree(9); this.map = new Map();
       this.rev = -1; this.len = -1; this.gsig = 0; this.ver = 0; this.log = []; this.stats = { syncs: 0, rebuilds: 0, quick: 0, audits: 0, late: 0, last: 0 };
       this.pend = new Set(); this.pendAll = false; this.arr = null; this.unver = false; this.aud = 0; this._tm = null;
+      this.unsig = 0; // số mục chưa băm chữ ký (sau prime)
       this.sv = 0; // phiên bản thành phần/thứ tự: tăng khi thêm, xoá, thay hoặc đổi chỗ đối tượng
       let L = doc._ixs; if (!L) { L = []; Object.defineProperty(doc, '_ixs', { value: L, writable: true, enumerable: false }); }
       const live = new Set([doc.model, ...(doc.layouts || []).map((l) => l.ents)]);
@@ -209,7 +236,7 @@
         const e = L[i]; let en = this.map.get(e); const s = sigOf(e);
         if (!en) { en = { e, sig: s, ord: i, mark: stamp, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en); fresh.push(en); changed.push(e); continue; }
         en.mark = stamp; if (en.ord !== i) { en.ord = i; this.sv++; }
-        if (s !== en.sig || (gch && HEAVY[e.type])) { en.sig = s; dirty.push(en); changed.push(e); }
+        if (s !== en.sig || (gch && HEAVY[e.type])) { if (en.sig === null) this.unsig--; en.sig = s; dirty.push(en); changed.push(e); }
       }
       const bulk = dirty.length > Math.max(2000, L.length * 0.25); // trên ~25 % đối tượng đổi: tính hình bao rồi dựng lại cây một lượt (đo: gỡ+chèn từng mục chậm hơn từ đây)
       for (const en of dirty) if (this.rebox(en, bulk)) moved++;
@@ -266,8 +293,19 @@
       while (this.log.length > 64 || (this.log.length > 1 && this.logN > Math.max(200000, this.list.length * 2))) { const o = this.log.shift(); this.logN -= o.ents ? o.ents.length : 0; }
     }
     done(L, keepArr) { this.pend.clear(); this.pendAll = false; if (!keepArr) this.arr = L.length >= QUICK ? L.slice() : null; this.rev = this.doc.rev; this.len = L.length; this.stats.syncs++; }
-    /** Băm lại một mục; đổi thì tính lại hình bao. Trả về true nếu nội dung đổi */
-    recheck(en, bulk) { const s = sigOf(en.e); if (s === en.sig) return false; en.sig = s; this.rebox(en, bulk); return true; }
+    /** Băm lại một mục; đổi thì tính lại hình bao. Trả về true nếu nội dung đổi.
+     *  Mục chưa băm (sig null, sau prime): ghi chữ ký; được báo sửa (doc.touch) thì coi là đổi, còn rà soát nền chỉ báo đổi khi hình bao khác */
+    recheck(en, bulk, audit) {
+      const s = sigOf(en.e);
+      if (en.sig === null) { en.sig = s; this.unsig--; const mv = this.rebox(en, bulk); return audit ? mv : true; }
+      if (s === en.sig) return false; en.sig = s; this.rebox(en, bulk); return true;
+    }
+    /** Băm ngay mọi mục chưa có chữ ký (gọi trước khi một lệnh sửa bản vẽ: thay đổi không báo qua doc.touch vẫn được nhận ra) */
+    fillSigs() {
+      if (this.unsig <= 0) return;
+      for (const en of this.map.values()) if (en.sig === null) en.sig = sigOf(en.e);
+      this.unsig = 0;
+    }
     /** Tính lại hình bao; bulk: không sửa cây (người gọi dựng lại cả cây) */
     rebox(en, bulk) {
       const o = { minx: en.minx, miny: en.miny, maxx: en.maxx, maxy: en.maxy, ok: en.ok };
@@ -285,7 +323,7 @@
       if (this.rev !== d.rev || this.len !== L.length) { this.sync(); if (!this.unver) return true; }
       const t0 = Date.now(); const found = [];
       while (this.aud < L.length) {
-        const en = this.map.get(L[this.aud++]); if (en && this.recheck(en)) found.push(en.e);
+        const en = this.map.get(L[this.aud++]); if (en && this.recheck(en, false, true)) found.push(en.e);
         if ((this.aud & 1023) === 0 && Date.now() - t0 > budgetMs) break;
       }
       if (found.length) { this.logPush(found); this.stats.late += found.length; const f = CAD.Spatial.onLate; if (f) try { f(this, found); } catch (err) { /* chỉ để vẽ lại */ } }
@@ -311,14 +349,17 @@
       const t0 = Date.now();
       while (this._pi < L.length) {
         const e = L[this._pi]; let en = this.map.get(e);
-        if (!en) { en = { e, sig: sigOf(e), ord: this._pi, mark: 0, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en); } else en.ord = this._pi;
+        // chữ ký (băm cả đối tượng, ~40 % thời gian dựng) để sau: rà soát nền tính khi rảnh (sig null = chưa băm)
+        if (!en) { en = { e, sig: null, ord: this._pi, mark: 0, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en); this.unsig++; } else en.ord = this._pi;
         this._pi++;
         if ((this._pi & 511) === 0 && Date.now() - t0 > budgetMs) return false;
       }
       if (this.map.size !== L.length) { this.sync(); return true; } // có mục cũ không còn: để sync dọn
       this.sv++;
       this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
-      this.gsig = this.globalSig(); this.logPush(null); this.done(L); this.unver = false; this._pi = 0; return true;
+      this.gsig = this.globalSig(); this.logPush(null); this.done(L); this._pi = 0;
+      this.unver = true; this.aud = 0; this.schedule(); // băm chữ ký các mục còn thiếu khi rảnh (đồng bộ chính xác thì băm ngay)
+      return true;
     }
     box(en) {
       const b = E.bbox(en.e, this.doc); en.ok = !!(b && isFinite(b.minx) && b.minx <= b.maxx);
@@ -365,11 +406,13 @@
     for (const e of list) { const b = E.bbox(e, doc); if (b && b.minx <= q.maxx && b.maxx >= q.minx && b.miny <= q.maxy && b.maxy >= q.miny) out.push(e); }
     return out;
   }
-  CAD.RTree = RTree;
+  CAD.RTree = RTree; RTree.RS = RT; // RTree.RS.use = false: nạp hàng loạt bằng JS (đối chiếu)
   /** Chỉ mục của danh sách (tạo nếu chưa có) nhưng chưa đồng bộ — dùng với prime() */
   function lazyIndex(doc, list) {
     let m = doc._spatial; if (!m) { m = new WeakMap(); Object.defineProperty(doc, '_spatial', { value: m, writable: true, enumerable: false }); }
     let ix = m.get(list); if (!ix) { ix = new SpatialIndex(doc, list); m.set(list, ix); } return ix;
   }
-  CAD.Spatial = { SpatialIndex, indexOf, lazyIndex, query, sigOf, MIN, QUICK, onLate: null };
+  /** Băm nốt chữ ký còn thiếu của mọi chỉ mục của bản vẽ (trước khi sửa) */
+  function fillSigs(doc) { const L = doc && doc._ixs; if (L) for (const ix of L) ix.fillSigs(); }
+  CAD.Spatial = { SpatialIndex, indexOf, lazyIndex, query, sigOf, fillSigs, MIN, QUICK, onLate: null };
 })(globalThis.CAD);

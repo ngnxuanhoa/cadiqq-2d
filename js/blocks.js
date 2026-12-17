@@ -117,7 +117,9 @@
     for (const s0 of srcs) {
       let src = s0;
       if (src.type === 'attdef') { const am = attMode(d); if (am === 'OFF' || (src.hidden && am !== 'ON')) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(attPlaced(e, src), v); }
-      const x = E.transform(E.clone(src), m);
+      // sao chép nông: mọi E.transform đều thay trường hình học bằng đối tượng mới (không sửa tại chỗ), nên kết quả như sao chép sâu
+      // mà nhanh hơn nhiều (bung khối lớn khi mở file); phần không biến đổi (chữ, nút spline…) dùng chung — đối tượng con chỉ để đọc
+      const x = E.transform(Object.assign({}, src), m);
       if (!x.layer || x.layer === '0') x.layer = e.layer;
       if (x.color === 'BYBLOCK') x.color = e.color;
       if (x.lt === 'BYBLOCK') x.lt = e.lt;

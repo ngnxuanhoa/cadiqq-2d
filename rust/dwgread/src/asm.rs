@@ -134,6 +134,7 @@ fn ptz(v: &Val) -> f64 { match v { Val::P3(_, _, z) => *z, Val::O(o) => gnum(o, 
 fn gpt(o: &Obj, k: K) -> Option<(f64, f64)> { match gv(o, k) { Some(v @ (Val::P2(..) | Val::P3(..) | Val::O(_))) => Some(pt(v)), _ => None } }
 
 /* ---------- giá trị trong bản ghi ---------- */
+#[derive(Clone)]
 pub enum GV { N(f64), S(U16), I(U16) }
 type G = Vec<(i32, GV)>;
 pub struct Rec { ty: &'static str, tys: Option<String>, g: G, attribs: Option<Vec<Rec>>, vertices: Option<Vec<G>>, sf: Option<usize> }
@@ -254,6 +255,8 @@ struct X<'a> {
     lt_name: &'a HashMap<u64, U16>,
     blk_name: &'a HashMap<u64, U16>,
     app_name: &'a HashMap<u64, U16>,
+    /// MLINESTYLE (handle) → mã nhóm ghép vào cuối MLINE
+    mls: &'a HashMap<u64, G>,
     ver: u32,
     cp: u32,
     paper: bool,
@@ -357,6 +360,13 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             g.push((40, GV::N(gnum(o, K::ht)))); g.push((41, GV::N(gnum(o, K::width)))); g.push((71, GV::N(orz(K::attach, 1.0)))); g.push((1, GV::S(txt(K::text)))); ez!();
         }
         "LEADER" => { for p in pts(K::pts) { P!(10, p); } }
+        "MLINE" | "WIPEOUT" => { // mã nhóm phẳng đã dựng sẵn lúc đọc (như dwg.js)
+            if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), Val::N(v)] = c { g.push((*k as i32, GV::N(*v))); } } }
+            if otype == "MLINE" { if let Some(s) = gn(o, K::styleH).and_then(|h| x.mls.get(&hk(h))) { g.extend(s.iter().cloned()); } }
+        }
+        "OLE2FRAME" => { // như DXF: mã 310 (hex in hoa)
+            if let Some(Val::Bytes(b)) = gv(o, K::data) { const HX: &[u8; 16] = b"0123456789ABCDEF"; let mut s: U16 = Vec::with_capacity(b.len() * 2); for &c in b { s.push(HX[(c >> 4) as usize] as u16); s.push(HX[(c & 15) as usize] as u16); } g.push((310, GV::S(s))); }
+        }
         "TOLERANCE" => { P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap()); g.push((1, GV::S(txt(K::text)))); }
         "INSERT" | "MINSERT" => {
             rec.tys = None; rec.ty = "INSERT";
@@ -677,7 +687,26 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let mut sfs: Vec<usize> = Vec::new();
     let mut dbc: HashMap<u64, f64> = HashMap::new();
     for (h, o) in objs.iter() { if gtype(o) == "DBCOLOR" { if let Some(rgb) = gobj(o, K::cmc).and_then(|c| gn(c, K::rgb)) { dbc.insert(hk(*h), rgb); } } }
-    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, blk_name: &blk_name, app_name: &app_name, ver, cp, paper: false };
+    // kiểu đường đôi → mã nhóm (như dwg.js toRec MLINE): dấu AcDbMlineStyle, tên, cờ, màu tô, số đường, từng đường: lệch, màu, nét
+    let mut mls: HashMap<u64, G> = HashMap::new();
+    for (h, o) in objs.iter() {
+        if gtype(o) != "MLINESTYLE" { continue; }
+        let col = |c: Option<&Obj>, g: &mut G| { let i = c.and_then(|c| gn(c, K::idx)).unwrap_or(256.0); g.push((62, GV::N(i))); if let Some(t) = c.and_then(|c| gn(c, K::tc)) { g.push((420, GV::N(t))); } };
+        let mut g: G = vec![(100, GV::I(lit("AcDbMlineStyle"))), (2, GV::S(name_of(o)))];
+        let fl = gn(o, K::flags).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(0.0); g.push((70, GV::N(fl)));
+        col(gobj(o, K::color), &mut g);
+        let empty: Vec<Val> = Vec::new(); let els = garr(o, K::lines).unwrap_or(&empty); let hs = garr(o, K::hs);
+        g.push((71, GV::N(els.len() as f64)));
+        for (i, e) in els.iter().enumerate() {
+            let e = if let Val::O(e) = e { e } else { continue };
+            g.push((49, GV::N(gnum(e, K::o)))); col(gobj(e, K::color), &mut g);
+            let lt = if let Some(hs) = hs { match hs.get(i) { Some(Val::N(lh)) => lt_name.get(&hk(*lh)).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| lit("BYLAYER")), _ => lit("BYLAYER") } }
+                     else if gn(e, K::idx) == Some(32766.0) { lit("BYBLOCK") } else { lit("BYLAYER") };
+            g.push((6, GV::I(lt)));
+        }
+        mls.insert(hk(*h), g);
+    }
+    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, ver, cp, paper: false };
     let ms_l = ordered(msb, kids.get(&ms_h.map(hk)).unwrap_or(&empty));
     let mut ents: Vec<Rec> = Vec::new();
     for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns, &mut sfs) { ents.push(r); } }
@@ -710,12 +739,13 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         let key = upper(&nm);
         blks.set(key, (nm, base, es));
     }
-    let mut layouts: Vec<(U16, f64, f64, f64, f64, U16)> = Vec::new();
+    let mut layouts: Vec<(U16, f64, f64, f64, f64, U16, Vec<f64>)> = Vec::new();
     for (_, o) in objs.iter() {
         if gtype(o) != "LAYOUT" { continue; }
         let br = garr(o, K::hs).and_then(|a| a.iter().find_map(|v| if let Val::N(h) = v { get(Some(*h)).filter(|&i| gtype(&objs[i].1) == "BLOCK_HEADER").map(|_| *h) } else { None }));
         let or0 = |k: K| match gn(o, k) { Some(v) if tn(v) => v, _ => 0.0 };
-        layouts.push((name_of(o), or0(K::tab), or0(K::pw), or0(K::ph), or0(K::prot), match br { Some(b) if tn(b) => hex(b), _ => Vec::new() }));
+        let ps: Vec<f64> = garr(o, K::pset).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
+        layouts.push((name_of(o), or0(K::tab), or0(K::pw), or0(K::ph), or0(K::prot), match br { Some(b) if tn(b) => hex(b), _ => Vec::new() }, ps));
     }
     let hv = header.map(|h| read_header(h, ver));
 
@@ -764,6 +794,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("DIMTSZ") { if ok(x) && x >= 0.0 { hd.push(("$DIMTSZ", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("DIMDEC") { if ok(x) && (0.0..=8.0).contains(&x) { hd.push(("$DIMDEC", vec![("70", GV::N(x))])); } }
     }
+    if let Some(f) = objs.iter().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }
     out.u8(18); out.u32(hd.len() as u32);
     for (k, fields) in &hd {
         out.str16(&lit(k));
@@ -775,7 +806,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     out.key(K::ltypes); out.u8(18); out.u32(ltypes.list.len() as u32);
     for (k, d) in &ltypes.list { out.str16(k); out.u8(3); out.u32(d.len() as u32); for x in d { out.u8(6); out.f64(*x); } }
     out.key(K::layoutObjs); out.u8(3); out.u32(layouts.len() as u32);
-    for (name, tab, w, h, rot, br) in &layouts {
+    for (name, tab, w, h, rot, br, ps) in &layouts {
         out.u8(1);
         out.key(K::name); out.str16(name);
         out.key(K::tab); out.u8(6); out.f64(*tab);
@@ -783,6 +814,8 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         out.key(K::h); out.u8(6); out.f64(*h);
         out.key(K::rot); out.u8(6); out.f64(*rot);
         out.key(K::br); out.str16(br);
+        // thiết lập in → vị trí tờ giấy (cùng dạng ps của bộ đọc JS; thiếu → null)
+        out.key(K::ps); if ps.len() == 23 { out.u8(3); out.u32(23); for x in ps { out.u8(6); out.f64(*x); } } else { out.u8(10); }
         out.u8(255);
     }
     out.key(K::blockRecords); out.u8(18); out.u32(block_records.list.len() as u32);

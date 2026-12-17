@@ -18,6 +18,8 @@ mod alloc;
 #[global_allocator]
 static ALLOC: alloc::Alloc = alloc::Alloc;
 mod asm;
+mod dxf;
+mod dxfw;
 mod keys;
 use keys::K;
 
@@ -826,7 +828,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -863,6 +865,8 @@ enum Spec {
     Insert { has_att: bool, n_owned: i64 },
     Dim,
     Hatch,
+    /// MLINESTYLE (R2018+): handle kiểu đường của từng đường thành phần
+    MlStyle(i64),
 }
 
 fn text_common(r: &mut Bits, o: &mut Obj, ver: u32) {
@@ -1048,6 +1052,56 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::pts, Val::A(pts));
             Spec::None
         }
+        "MLINE" => {
+            // như dwg.js: ghi thẳng ra mã nhóm DXF (phẳng: mã, giá trị, …); kiểu (styleH) ghép ở asm.rs
+            let sc = r.bd(); let just = r.rc(); let base = r.bd3(); r.bd3(); let oc = r.bs(); let nl = r.rc();
+            let nv = r.need_bs(9 * 2, "MLINE")?;
+            let mut g: Vec<Val> = Vec::new();
+            let gp = |c: i32, x: f64, g: &mut Vec<Val>| { g.push(n(c)); g.push(n(x)); };
+            gp(10, base[0], &mut g); gp(20, base[1], &mut g); gp(40, sc, &mut g); gp(70, just as f64, &mut g); gp(71, oc as f64, &mut g); gp(72, nv as f64, &mut g); gp(73, nl as f64, &mut g);
+            for _ in 0..nv {
+                let p = r.bd3(); let d = r.bd3(); let m = r.bd3();
+                gp(11, p[0], &mut g); gp(21, p[1], &mut g); gp(12, d[0], &mut g); gp(22, d[1], &mut g); gp(13, m[0], &mut g); gp(23, m[1], &mut g);
+                for _ in 0..nl {
+                    let k = r.need_bs(2, "MLINE")?; gp(74, k as f64, &mut g);
+                    for _ in 0..k { let x = r.bd(); gp(41, x, &mut g); }
+                    let m2 = r.need_bs(2, "MLINE")?; for _ in 0..m2 { r.bd(); }
+                    gp(75, 0.0, &mut g);
+                }
+            }
+            set(o, K::g, Val::A(g));
+            Spec::Style
+        }
+        "MLINESTYLE" => {
+            let t = r.t(); set(o, K::name, Val::S(t)); r.t();
+            set(o, K::flags, n(r.bs())); let f = r.cmc(); set(o, K::color, Val::O(f)); r.bd(); r.bd();
+            let cnt = r.rc() as i64; let mut els = Vec::new();
+            for _ in 0..cnt {
+                let off = r.bd(); let c = r.cmc(); let mut e: Obj = vec![(K::o, n(off)), (K::color, Val::O(c))];
+                if v < R2018 { e.push((K::idx, n(r.bs()))); }
+                els.push(Val::O(e));
+            }
+            set(o, K::lines, Val::A(els));
+            if v >= R2018 { Spec::MlStyle(cnt) } else { Spec::None }
+        }
+        "WIPEOUT" => {
+            // như IMAGE: khung ảnh 1×1 + đường cắt → mã nhóm DXF phẳng
+            r.bl(); let ip = r.bd3(); let u = r.bd3(); let vv = r.bd3(); let sz = r.rd2(); let disp = r.bs(); r.b(); r.rc(); r.rc(); r.rc(); if v >= R2010 { r.b(); }
+            let ct = r.bs(); let mut cl: Vec<[f64; 2]> = Vec::new();
+            if ct == 1 { cl.push(r.rd2()); cl.push(r.rd2()); } else { let k = r.need_bl(128, "WIPEOUT")?; for _ in 0..k { cl.push(r.rd2()); } }
+            let mut g: Vec<Val> = Vec::new();
+            for (c, x) in [(10, ip[0]), (20, ip[1]), (11, u[0]), (21, u[1]), (12, vv[0]), (22, vv[1]), (13, sz[0]), (23, sz[1]), (70, disp as f64), (71, ct as f64), (91, cl.len() as f64)] { g.push(n(c)); g.push(n(x)); }
+            for q in &cl { g.push(n(14)); g.push(n(q[0])); g.push(n(24)); g.push(n(q[1])); }
+            set(o, K::g, Val::A(g));
+            Spec::None
+        }
+        "WIPEOUTVARIABLES" => { set(o, K::flags, n(r.bs())); Spec::None }
+        "OLE2FRAME" => {
+            // dữ liệu: khung + tệp ghép OLE (js/ole.js dịch ảnh trình bày WMF)
+            r.bs(); if v >= R2000 { r.bs(); }
+            let n = r.need_bl(8, "OLE2FRAME")? as usize; let d = r.bytes(n); set(o, K::data, Val::Bytes(d));
+            Spec::None
+        }
         "TOLERANCE" => {
             if v <= R14 { r.bs(); r.bd(); r.bd(); }
             set(o, K::ip, p3(r.bd3())); set(o, K::xdir, p3(r.bd3())); set(o, K::ex, p3(r.bd3()));
@@ -1143,16 +1197,21 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         "APPID" | "STYLE" | "DIMSTYLE" => { table_common(r, o); Spec::None }
         "BLOCK_CONTROL" => Spec::BlockControl(r.bl() as i64),
         "LAYOUT" => {
-            r.t(); r.t(); r.bs(); r.bd(); r.bd(); r.bd(); r.bd();
+            // thiết lập in (thứ tự như CAD.Layout.sheetFromPlot): cờ, lề, gốc in, đơn vị, loại in, cửa sổ, tỉ lệ; rồi giới hạn, phạm vi
+            let mut ps = [0.0f64; 23];
+            r.t(); r.t(); ps[0] = r.bs() as f64; for k in 1..=4 { ps[k] = r.bd(); }
             set(o, K::pw, n(r.bd())); set(o, K::ph, n(r.bd()));
-            r.t(); r.bd2(); r.bs();
+            r.t(); let q = r.bd2(); ps[5] = q[0]; ps[6] = q[1]; ps[7] = r.bs() as f64;
             set(o, K::prot, n(r.bs()));
-            r.bs(); r.bd2(); r.bd2();
+            ps[8] = r.bs() as f64; let a = r.bd2(); let b = r.bd2(); ps[9] = a[0]; ps[10] = a[1]; ps[11] = b[0]; ps[12] = b[1];
             if v <= R2000 { r.t(); }
-            r.bd(); r.bd(); r.t(); r.bs(); r.bd(); r.bd2();
+            ps[13] = r.bd(); ps[14] = r.bd(); r.t(); r.bs(); r.bd(); r.bd2();
             if v >= R2004 { r.bs(); r.bs(); r.bs(); }
             let t = r.t(); set(o, K::name, Val::S(t));
             set(o, K::tab, n(r.bs()));
+            r.bs(); r.bd3(); let a = r.rd2(); let b = r.rd2(); ps[15] = a[0]; ps[16] = a[1]; ps[17] = b[0]; ps[18] = b[1];
+            r.bd3(); r.bd3(); r.bd3(); r.bd(); r.bs(); let a = r.bd3(); let b = r.bd3(); ps[19] = a[0]; ps[20] = a[1]; ps[21] = b[0]; ps[22] = b[1];
+            set(o, K::pset, Val::A(ps.iter().map(|&x| n(if x.is_finite() { x } else { 0.0 })).collect()));
             Spec::Layout
         }
         "DICTIONARY" => {
@@ -1436,6 +1495,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
             }
         }
         Some(Spec::Dim) => { let d = hr.h(); set(&mut o, K::dimstyleH, n(d)); let b = hr.h(); set(&mut o, K::blockH, n(b)); }
+        Some(Spec::MlStyle(c)) => { let a = hr.list(c, 1000); set(&mut o, K::hs, a); }
         Some(Spec::Hatch) => {
             for (pp, nsrc) in paths.iter_mut() { let a = hr.list(*nsrc, 1_000_000); pp.push((K::src, a)); }
         }
@@ -1537,7 +1597,7 @@ pub fn parse_to(u: &[u8], ver: u32, cp: u32) -> Result<Vec<u8>, String> {
 
 /* ================== Đo thời gian (chỉ khi dịch với --features prof) ================== */
 #[cfg(feature = "prof")]
-mod prof {
+pub(crate) mod prof {
     #[link(wasm_import_module = "env")]
     extern "C" { pub fn now() -> f64; }
     pub static mut T: [f64; 8] = [0.0; 8];
@@ -1547,7 +1607,7 @@ mod prof {
     pub extern "C" fn prof_get(i: usize) -> f64 { unsafe { T[i] } }
 }
 #[cfg(not(feature = "prof"))]
-mod prof {
+pub(crate) mod prof {
     #[inline(always)] pub fn mark(_i: usize, t0: f64) -> f64 { t0 }
     #[inline(always)] pub fn start() -> f64 { 0.0 }
 }
@@ -1590,6 +1650,30 @@ pub unsafe extern "C" fn parse(p: *const u8, n: usize, ver: u32, cp: u32) -> u32
     };
     *std::ptr::addr_of_mut!(OUT) = res;
     code
+}
+/// Đọc file DXF (ASCII) đã chép vào bộ nhớ tại p. Trả 0 nếu được; 2 nếu không phải UTF-8 (JS giải mã theo bảng mã
+/// rồi gọi lại với force = 1).
+/// # Safety
+/// p, n phải là vùng do `alloc(n)` trả về.
+#[no_mangle]
+pub unsafe extern "C" fn parse_dxf(p: *const u8, n: usize, force: u32) -> u32 {
+    let mut u = std::slice::from_raw_parts(p, n);
+    if u.len() >= 3 && u[0] == 0xef && u[1] == 0xbb && u[2] == 0xbf { u = &u[3..]; } // BOM: TextDecoder bỏ đi
+    let t = match std::str::from_utf8(u) { Ok(t) => t, Err(_) => return 2 };
+    if force == 0 && !t.is_ascii() && t.contains('\u{FFFD}') { return 2; }
+    *std::ptr::addr_of_mut!(OUT) = dxf::parse_text(t);
+    0
+}
+/// Ghép văn bản DXF 2018 từ băng dòng (xem dxfw.rs). Các vùng do `alloc` cấp: k (n byte), v (n số f64), s16 (sn chữ UTF-16),
+/// slen (ln số u32). Kết quả (UTF-8) ở OUT; trả về độ dài.
+/// # Safety
+/// Con trỏ và độ dài phải đúng vùng đã cấp, căn lề theo kiểu.
+#[no_mangle]
+pub unsafe extern "C" fn dxf_text(kp: *const u8, vp: *const f64, n: usize, sp: *const u16, sn: usize, lp: *const u32, ln: usize) -> usize {
+    let k = std::slice::from_raw_parts(kp, n); let v = std::slice::from_raw_parts(vp, n);
+    let s16 = if sn > 0 { std::slice::from_raw_parts(sp, sn) } else { &[] }; let sl = if ln > 0 { std::slice::from_raw_parts(lp, ln) } else { &[] };
+    let mut o = Vec::new(); dxfw::text(k, v, s16, sl, &mut o);
+    *std::ptr::addr_of_mut!(OUT) = o; (*std::ptr::addr_of!(OUT)).len()
 }
 #[no_mangle]
 pub extern "C" fn out_ptr() -> *const u8 { unsafe { (*std::ptr::addr_of!(OUT)).as_ptr() } }

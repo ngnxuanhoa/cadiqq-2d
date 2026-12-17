@@ -1,8 +1,8 @@
 /* Kiểm thử lõi CAD (chạy: npm test) — hình học, lệnh, đọc/ghi DXF */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const ctx = { console, TextDecoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -173,6 +173,26 @@ console.log('— DXF đọc/ghi');
   const d3 = new CAD.Doc(); const s3 = CAD.DXF.load(d3, dxf);
   ok(s3.count === 4, 'R2000: 4 đối tượng (được ' + s3.count + ')'); ok(s3.unsupported['HATCH (rỗng)'] === 1, 'báo HATCH rỗng');
   const ins = d3.entities.find((e) => e.type === 'insert'); ok(ins && ins.name === 'BOLT' && d3.blocks.BOLT.ents.length === 2, 'INSERT giữ khối');
+  { // MLINE (đường đôi, kiểu qua 340 → MLINESTYLE trong OBJECTS) và WIPEOUT (vùng che, khung ảnh 1×1, y đường cắt lật)
+    const dx = pairs([[0, 'SECTION'], [2, 'HEADER'], [0, 'ENDSEC'], [0, 'SECTION'], [2, 'ENTITIES'],
+      [0, 'MLINE'], [5, 'A1'], [8, 'W'], [2, 'T'], [340, 'B1'], [40, 2], [70, 1], [71, 1], [72, 2], [73, 2], [10, 0], [20, 0],
+      [11, 0], [21, 0], [12, 1], [22, 0], [13, 0], [23, 1], [74, 2], [41, 1], [41, 0], [75, 0], [74, 2], [41, -1], [41, 0], [75, 0],
+      [11, 10], [21, 0], [12, 1], [22, 0], [13, 0], [23, 1], [74, 2], [41, 1], [41, 0], [75, 0], [74, 2], [41, -1], [41, 0], [75, 0],
+      [0, 'WIPEOUT'], [5, 'A2'], [8, 'W'], [10, 0], [20, 0], [11, 4], [21, 0], [12, 0], [22, 2], [13, 1], [23, 1], [71, 2], [91, 5],
+      [14, -0.5], [24, 0.5], [14, 0.5], [24, 0.5], [14, 0.5], [24, 0], [14, -0.5], [24, 0], [14, -0.5], [24, 0.5],
+      [0, 'ENDSEC'], [0, 'SECTION'], [2, 'OBJECTS'],
+      [0, 'MLINESTYLE'], [5, 'B1'], [2, 'T'], [70, 272], [62, 256], [51, 90], [52, 90], [71, 2], [49, 0.5], [62, 1], [6, 'BYLAYER'], [49, -0.5], [62, 256], [6, 'HIDDEN'],
+      [0, 'WIPEOUTVARIABLES'], [5, 'B2'], [70, 0], [0, 'ENDSEC'], [0, 'EOF']]);
+    const dm = new CAD.Doc(); const sm = CAD.DXF.load(dm, dx);
+    const mi = dm.entities.find((e) => e.type === 'insert'); const B = mi && dm.blocks[mi.name];
+    const pl = B ? B.ents.filter((e) => e.type === 'pline') : [];
+    ok(!sm.unsupported.MLINE && pl.length === 2 && Math.abs(pl[0].pts[0].y - 1) < 1e-9 && Math.abs(pl[1].pts[1].x - 10) < 1e-9 && pl[0].color === 1 && pl[1].lt === 'HIDDEN', 'MLINE → khối: 2 đường lệch ±1, màu/nét theo kiểu');
+    ok(B && B.ents.filter((e) => e.type === 'line').length === 2, 'MLINE: nắp vuông đầu và cuối (cờ 16 + 256)');
+    const wp = dm.entities.find((e) => e.wipe);
+    ok(!sm.unsupported.WIPEOUT && wp && wp.loops[0].length === 4 && Math.abs(Math.max(...wp.loops[0].map((q) => q.x)) - 4) < 1e-9 && Math.abs(Math.min(...wp.loops[0].map((q) => q.y)) - 0) < 1e-9 && Math.abs(Math.max(...wp.loops[0].map((q) => q.y)) - 1) < 1e-9, 'WIPEOUT → vùng che: góc ảnh, y lật, bỏ đỉnh lặp');
+    ok(dm.wipeFrame === 0, 'WIPEOUTVARIABLES 70 → khung vùng che');
+    const out = CAD.DXF.save2018(dm); ok(typeof out === 'string' && /MLINE|INSERT/.test(out) && !/\nHATCH\r?\n/.test(out), 'lưu DXF: vùng che không thành mặt cắt đặc');
+  }
   const ex3 = CAD.Blocks.expand(ins, d3);
   ok(d3.entities[1].text === 'Dòng 1\nDòng 2', 'MTEXT bỏ định dạng: ' + JSON.stringify(d3.entities[1].text));
   const bc = ex3.find((e) => e.type === 'circle'); near(bc.c.x, 100, 'INSERT vị trí'); near(bc.r, 6, 'INSERT tỉ lệ'); ok(bc.layer === 'BOLTS', 'INSERT kế thừa layer 0→BOLTS');
@@ -197,6 +217,32 @@ console.log('— HATCH');
   const d2 = new CAD.Doc(); d2.add({ type: 'pline', pts: [{ x: 0, y: 0, b: 0 }, { x: 20, y: 0, b: 1 }, { x: 20, y: 20, b: 0 }, { x: 0, y: 20, b: 0 }], closed: true });
   d2.add({ type: 'line', p1: { x: 10, y: -5 }, p2: { x: 10, y: 25 } });
   const r4 = H.findBoundary(d2, { x: 15, y: 10 }, d2.entities); near(r4.area, 200 + Math.PI * 50, 'vùng có nửa tròn', 1e-6);
+  // Dò biên bằng Rust (hb.rs) trùng từng bit bản JS; dò theo khung quanh điểm trùng kết quả dò cả bản vẽ; quá nhiều nét thì dừng
+  if (CAD.GL.GLK.ex && CAD.GL.GLK.ex.hb_find) {
+    let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const dr = new CAD.Doc();
+    for (let gx = 0; gx < 6; gx++) for (let gy = 0; gy < 6; gy++) { // ô lưới: khung + đường cắt + tròn/cung/đa tuyến bo ngẫu nhiên
+      const x0 = gx * 100, y0 = gy * 100, R = () => ({ x: x0 + rnd() * 100, y: y0 + rnd() * 100 });
+      dr.add({ type: 'pline', pts: [{ x: x0, y: y0, b: 0 }, { x: x0 + 100, y: y0, b: 0 }, { x: x0 + 100, y: y0 + 100, b: 0 }, { x: x0, y: y0 + 100, b: 0 }], closed: true });
+      for (let k = 0; k < 3; k++) dr.add({ type: 'line', p1: R(), p2: R() });
+      dr.add({ type: 'circle', c: R(), r: 5 + rnd() * 30 });
+      const c = R(); dr.add({ type: 'arc', c, r: 10 + rnd() * 30, a1: rnd() * 6, a2: rnd() * 6 });
+      dr.add({ type: 'pline', pts: [R(), R(), R()].map((p) => ({ x: p.x, y: p.y, b: rnd() - 0.5 })), closed: rnd() < 0.5 });
+    }
+    dr.add({ type: 'line', p1: { x: -50, y: 300 }, p2: { x: 650, y: 310 } }); // đường dài cắt qua nhiều ô
+    const HB = H.findBoundary, key = (r) => (r ? JSON.stringify([r.loops, r.src, r.outer, r.area]) : 'null');
+    let same = 0, found = 0, win = 0; const N = 60;
+    for (let i = 0; i < N; i++) {
+      const p = { x: rnd() * 600, y: rnd() * 600 };
+      HB.noWindow = true; HB.rs = false; const a = HB(dr, p, dr.entities);
+      HB.rs = true; const b = HB(dr, p, dr.entities); HB.noWindow = false; const c = HB(dr, p, dr.entities);
+      if (key(a) === key(b)) same++; if (key(a) === key(c)) win++; if (a) found++;
+      if (a && i < 6) { const o = HB(dr, p, dr.entities, { outer: a.outer }); HB.rs = false; const o2 = HB(dr, p, dr.entities, { outer: a.outer }); HB.rs = true; ok(key(o) === key(o2), 'dò biên Rust có đối tượng bao ngoài cũ: như JS'); }
+    }
+    ok(same === N && found > 30, `dò biên Rust trùng JS từng bit: ${same}/${N} (có vùng: ${found})`);
+    ok(win === N, `dò theo khung quanh điểm = dò cả bản vẽ: ${win}/${N}`);
+    const M = [HB.MAXP, HB.MAXP_RS]; HB.MAXP = HB.MAXP_RS = 50; ok(HB(dr, { x: 50, y: 50 }, dr.entities) === null && HB.tooBig > 50, 'quá nhiều nét: dừng và báo số nét'); [HB.MAXP, HB.MAXP_RS] = M;
+  }
   // Lệnh HATCH
   run(d, 'H', ['Pattern', 'ANSI37', 'Scale', 2, { x: 10, y: 10 }, null]);
   const h = d.entities.find((e) => e.type === 'hatch'); ok(h && h.pat === 'ANSI37' && h.scale === 2 && h.loops.length === 2, 'lệnh HATCH tạo mặt cắt');
@@ -1462,6 +1508,43 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   let okr = T.size === keep.length; for (let k = 0; k < 200 && okr; k++) { const x = R() * 1000, y = R() * 1000, b = { minx: x, miny: y, maxx: x + R() * 200, maxy: y + R() * 200 }; okr = T.search(b).map((a) => a.i).sort((p, q) => p - q).join() === brute(b, keep).join(); }
   ok(okr, 'R-tree: xoá 1/3 phần tử, truy vấn vẫn đúng');
   ok(T.all().length === keep.length, 'R-tree: duyệt toàn bộ đủ phần tử');
+  { // nạp hàng loạt bằng Rust (rt_order) dựng cây giống hệt bản JS: ngẫu nhiên, trùng toạ độ, lưới, miny NaN, nhiều cỡ
+    const shape = (t) => { const o = []; const w = (n) => { if (n.leaf) { o.push('[' + n.children.map((c) => c.i).join(',') + ']'); return; } o.push('('); n.children.forEach(w); o.push(')'); }; w(t.data); return o.join(''); };
+    const sets = [];
+    for (const n of [2000, 2001, 9 * 9 * 9 * 9, 20000, 70000]) { const a = []; for (let i = 0; i < n; i++) { const x = R() * 1000, y = R() * 1000; a.push({ minx: x, miny: y, maxx: x + 1, maxy: y + 1, i }); } sets.push(a); }
+    { const a = []; for (let i = 0; i < 30000; i++) { const x = Math.floor(R() * 40), y = Math.floor(R() * 25); a.push({ minx: x, miny: y, maxx: x + 1, maxy: y + 1, i }); } sets.push(a); } // nhiều phần tử bằng nhau
+    { const a = []; for (let i = 0; i < 12000; i++) a.push({ minx: i % 100, miny: i % 7 === 0 ? NaN : Math.floor(i / 100), maxx: i % 100 + 1, maxy: 5, i }); sets.push(a); }
+    let same = 0; const why = [];
+    for (const a of sets) {
+      CAD.RTree.RS.use = false; const tj = new CAD.RTree(9).load(a); CAD.RTree.RS.use = true; const tr = new CAD.RTree(9).load(a);
+      if (shape(tj) === shape(tr) && tj.data.height === tr.data.height) same++; else why.push(a.length);
+    }
+    ok(CAD.GL.GLK.ex && CAD.GL.GLK.ex.rt_order && same === sets.length, 'R-tree: nạp hàng loạt bằng Rust dựng cây giống hệt bản JS (' + same + '/' + sets.length + ' bộ' + (why.length ? ', khác: ' + why.join(' ') : '') + ')');
+  }
+  { // khung bao lối nhanh (đoạn, đa tuyến không cung) = khung bao từ E.tess như trước
+    const viaTess = (e) => { const b = CAD.G.bboxEmpty(); for (const pl of CAD.E.tess(e)) for (const p of pl) CAD.G.bboxAdd(b, p); return b; };
+    const es = [{ type: 'pline', pts: [] }, { type: 'pline', pts: [{ x: 3, y: 4 }] }, { type: 'pline', pts: [{ x: 1, y: 1 }, { x: 1, y: 1 + 1e-13 }] }, { type: 'line', p1: { x: 5, y: -1 }, p2: { x: -2, y: 7 } }];
+    for (let t = 0; t < 300; t++) {
+      const n = 1 + Math.floor(R() * 8), pts = []; for (let i = 0; i < n; i++) { const dup = i && R() < 0.3; pts.push(dup ? { x: pts[i - 1].x + (R() < 0.5 ? 1e-13 : 0), y: pts[i - 1].y } : { x: R() * 100, y: R() * 100, b: t % 5 === 0 && R() < 0.3 ? 0.5 : 0 }); }
+      es.push({ type: 'pline', pts, closed: t % 2 === 0 });
+    }
+    const bad = es.filter((e) => { const a = CAD.E.bbox(e), b = viaTess(e); return !['minx', 'miny', 'maxx', 'maxy'].every((k) => Object.is(a[k], b[k])); }).length;
+    ok(!bad, 'khung bao nhanh của đoạn / đa tuyến trùng khung bao qua E.tess (' + es.length + ' đối tượng)');
+  }
+  { // chỉ mục dựng theo lát lúc mở file (prime): chữ ký băm sau — sửa có báo, sửa không báo, đổi màu trong lệnh vẫn hoàn tác được
+    const d2 = new CAD.Doc(); for (let i = 0; i < 25000; i++) d2.add({ type: 'line', p1: { x: i, y: 0 }, p2: { x: i + 0.5, y: 1 }, layer: '0', color: 'BYLAYER' }, true); d2.emit('change');
+    const S = CAD.Spatial, ix = S.lazyIndex(d2, d2.model); let k = 0; while (!ix.prime(5) && k < 1e4) k++;
+    const q = (x) => S.query(d2, d2.model, { minx: x - 0.1, miny: 0.4, maxx: x + 0.1, maxy: 0.6 }).map((e) => e.p1.x).join();
+    ok(k > 0 && ix.unsig === 25000 && q(100) === '100' && q(24999) === '24999', 'chỉ mục dựng theo lát: đúng, chữ ký chưa băm (' + k + ' lát)');
+    const a = d2.model[100]; a.p1 = { x: 5000.2, y: 0 }; a.p2 = { x: 5000.7, y: 1 }; d2.touch(a); d2.emit('change');
+    ok(q(100) === '' && q(5000.3).split(',').length === 2 && ix.unsig === 24999, 'chỉ mục dựng theo lát: sửa có báo (touch) → cập nhật ngay');
+    const b = d2.model[200]; b.p1 = { x: 7000.2, y: 0 }; b.p2 = { x: 7000.7, y: 1 }; d2.emit('change'); ix.audit(Infinity);
+    ok(q(200) === '' && q(7000.3).split(',').length === 2 && ix.unsig === 0, 'chỉ mục dựng theo lát: sửa không báo → rà soát nền tìm ra (hình bao đổi)');
+    const ix2 = S.lazyIndex(d2, d2.model); ix2.rev = -1; ix2.map.clear(); ix2.tree.clear(); k = 0; while (!ix2.prime(1e9) && k < 10) k++;
+    const v0 = ix2.ver; d2.checkpoint('màu'); const c = d2.model[300]; c.color = 3; d2.emit('change'); // đổi màu không báo, trong lệnh
+    const ch = ix2.changesSince(v0); d2.checkpoint('x'); const und = d2.undo();
+    ok(ix2.unsig === 0 && ch && ch.includes(c) && d2.model[300].color === 'BYLAYER', 'chỉ mục dựng theo lát: đổi màu không báo trong lệnh vẫn được ghi và hoàn tác (' + und + ')');
+  }
   // Chỉ mục của bản vẽ: tự đồng bộ khi thêm / sửa / xoá / hoàn tác
   const d = new CAD.Doc(); for (let i = 0; i < 1000; i++) d.add({ type: 'line', p1: { x: i * 10, y: 0 }, p2: { x: i * 10 + 5, y: 5 } }, true); d.emit('change');
   const S = CAD.Spatial; const box = { minx: 99, miny: -1, maxx: 131, maxy: 6 };
@@ -1574,8 +1657,66 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     }
     ok(okA, 'GPU mặt cắt: tam giác phủ đúng diện tích vùng chẵn–lẻ (có lỗ, cung)' + msg);
     ok(okS, 'GPU mặt cắt: đoạn mẫu cắt theo vùng khớp CAD.Hatch.segments (kể cả nét đứt)' + msg);
+    { // OLE nhúng: WMF → nét, vùng tô, chữ trong khung (gốc dưới trái, y lật)
+      const recs = []; const R = (fn, ws) => recs.push([fn, ws]);
+      R(0x020b, [0, 0]); R(0x020c, [100, 200]); // gốc cửa sổ (0,0), cỡ 200×100 (thứ tự y, x)
+      R(0x02fa, [0, 1, 0, 0, 0]); R(0x012d, [0]); // bút đen → đối tượng 0
+      R(0x02fc, [0, 0x00ff, 0, 0]); R(0x012d, [1]); // chổi đỏ (0x0000FF = R) → đối tượng 1
+      R(0x0214, [0, 0]); R(0x0213, [100, 200]); // nét chéo từ trên trái xuống dưới phải
+      R(0x041b, [50, 100, 10, 20]); // hình chữ nhật l=20 t=10 r=100 b=50: tô đỏ + viền
+      const lf = new Array(25).fill(0); lf[0] = -20 & 0xffff; lf[9] = 'A'.charCodeAt(0) | ('r'.charCodeAt(0) << 8); R(0x02fb, lf); R(0x012d, [2]);
+      R(0x012e, [24]); R(0x0a32, [60, 40, 2, 0, 'H'.charCodeAt(0) | ('i'.charCodeAt(0) << 8)]); // chữ "Hi" tại (40,60), căn đường chân chữ
+      R(0x0000, []);
+      const words = [1, 9, 0x300, 0, 0, 0, 0, 0, 0];
+      for (const [fn, ws] of recs) words.push((3 + ws.length) & 0xffff, (3 + ws.length) >> 16, fn, ...ws);
+      const w = new Uint8Array(words.length * 2); words.forEach((v, i) => { w[i * 2] = v & 255; w[i * 2 + 1] = (v >> 8) & 255; });
+      const E = CAD.OLE.wmfToEnts(w, 20, 10, { layer: 'L' });
+      const ln = E.find((e) => e.type === 'line'), ha = E.find((e) => e.type === 'hatch'), tx = E.find((e) => e.type === 'text');
+      ok(ln && ln.color === 7 && Math.abs(ln.p1.y - 10) < 1e-9 && Math.abs(ln.p2.x - 20) < 1e-9 && Math.abs(ln.p2.y) < 1e-9, 'OLE: nét WMF đổi toạ độ (y lật), đen → màu 7');
+      ok(ha && ha.color === '#ff0000' && Math.abs(Math.min(...ha.loops[0].map((q) => q.x)) - 2) < 1e-9 && Math.abs(Math.max(...ha.loops[0].map((q) => q.y)) - 9) < 1e-9, 'OLE: hình chữ nhật tô → hatch SOLID đúng màu, đúng chỗ');
+      ok(tx && tx.text === 'Hi' && tx.layer === 'L' && Math.abs(tx.p.x - 4) < 1e-9 && Math.abs(tx.p.y - 4) < 1e-9 && tx.h > 0.9 && tx.h < 1.6, 'OLE: chữ ExtTextOut giữ nội dung, vị trí, cỡ');
+      ok(CAD.OLE.toEnts(new Uint8Array(10)) === null, 'OLE: dữ liệu hỏng → null, không lỗi');
+    }
     // nhân Rust (rust/glkern) cho kết quả trùng từng bit với bản JS, kể cả khi vượt giới hạn (null)
     ok(!!GL.GLK.ex, 'GPU mặt cắt: nạp được nhân Rust/WebAssembly (js/glk-wasm.js)');
+    { // SDF atlas chữ: Rust trùng từng byte với JS (ảnh rỗng, đặc, ngẫu nhiên, đĩa mềm, nét mảnh)
+      let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+      const imgs = [];
+      const mk = (w, h, fa) => { const img = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) img[(y * w + x) * 4 + 3] = fa(x, y); imgs.push([img, w, h]); };
+      mk(40, 30, () => 0); mk(17, 23, () => 255); mk(64, 85, () => Math.floor(rnd() * 256));
+      mk(70, 86, (x, y) => Math.max(0, Math.min(255, Math.round(255 * (14 - Math.hypot(x - 35, y - 43)))))); mk(33, 86, (x, y) => (x === 16 ? 200 : x === 17 ? 90 : 0)); mk(1400, 700, (x, y) => ((x * 7 + y * 13) % 255)); // ảnh lớn: bộ nhớ WASM phải lớn lên giữa chừng
+      let bad = 0;
+      for (const [img, w, h] of imgs) { GL.GLK.use = true; const r = GL.sdfRGBA(img, w, h); GL.GLK.use = false; const j = GL.sdfRGBA(img, w, h); GL.GLK.use = true; if (r.length !== j.length || r.some((v, i) => v !== j[i])) bad++; }
+      ok(!bad, 'GPU chữ: SDF bằng Rust trùng từng byte với JS (6 ảnh, có ảnh làm bộ nhớ WASM lớn lên)');
+    }
+    { // chia nét spline: Rust trùng từng bit với JS (bậc 1–3, có/không trọng số, nút lặp, nhiều mức sai số, spline trong file mẫu)
+      let seed = 11; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+      const sps = [];
+      for (let t = 0; t < 60; t++) {
+        const deg = 1 + (t % 3), n = deg + 1 + Math.floor(rnd() * 9); const ctrl = []; for (let i = 0; i < n; i++) ctrl.push({ x: rnd() * 200 - 100, y: rnd() * 120 - 60 });
+        const knots = []; for (let i = 0; i <= deg; i++) knots.push(0); let u = 0; for (let i = 0; i < n - deg - 1; i++) { u += t % 5 === 0 && i === 1 ? 0 : 0.2 + rnd(); knots.push(u); } u += 1; for (let i = 0; i <= deg; i++) knots.push(u);
+        const sp = { type: 'spline', deg, ctrl, knots }; if (t % 4 === 1) sp.w = ctrl.map(() => 0.3 + rnd() * 2); sps.push(sp);
+      }
+      for (const f of ['sample_r2018.ref.dxf', 'sample.dxf']) { const d0 = new CAD.Doc(); CAD.DXF.load(d0, fs.readFileSync(path.join(__dirname, 'dwg', f), 'latin1')); for (const e of d0.model) if (e.type === 'spline') sps.push(e); }
+      let bad = 0, cnt = 0;
+      for (const sp of sps) for (const tol of [5, 0.5, 0.01, 1e-5]) { GL.GLK.use = true; const r = JSON.stringify(GL.tess(sp, tol)); GL.GLK.use = false; const j = JSON.stringify(GL.tess(sp, tol)); GL.GLK.use = true; cnt++; if (r !== j) bad++; }
+      ok(!bad && cnt >= 240, 'GPU spline: chia nét bằng Rust trùng từng bit với JS (' + cnt + ' trường hợp' + (bad ? ', ' + bad + ' khác' : '') + ')');
+    }
+    { // tam giác hoá vùng tô: Rust trùng từng bit với JS (đa giác ngẫu nhiên, nhiều đỉnh cùng tung độ, lỗ, mặt cắt trong file mẫu)
+      let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+      const cases = [];
+      for (let t = 0; t < 80; t++) {
+        const nl = 1 + (t % 3), pls = [];
+        for (let l = 0; l < nl; l++) { const n = 3 + Math.floor(rnd() * 30), P = []; for (let i = 0; i < n; i++) P.push(t % 4 === 0 ? { x: Math.round(rnd() * 10), y: Math.round(rnd() * 6) } : { x: rnd() * 100 - 50, y: rnd() * 80 - 40 }); pls.push(P); }
+        cases.push(pls);
+      }
+      cases.push([outer, hole, tri].map((L) => Hh.polys({ type: 'hatch', loops: [L] })[0]).filter(Boolean));
+      for (const f of ['sample_r2018.ref.dxf', 'sample.dxf']) { const d0 = new CAD.Doc(); CAD.DXF.load(d0, fs.readFileSync(path.join(__dirname, 'dwg', f), 'latin1')); for (const e of d0.model) if (e.type === 'hatch' && e.loops) cases.push(Hh.polys(e)); }
+      let bad = 0, nt = 0;
+      for (const pls of cases) { const r = GL.fillTrisRS(pls), j = GL.fillTrisJS(pls); nt += j.length; if (!r || r.length !== j.length || j.some((v, i) => !Object.is(v, r[i]))) bad++; }
+      const nan = GL.fillTrisRS([[{ x: 0, y: 0 }, { x: NaN, y: 1 }, { x: 1, y: 1 }]]);
+      ok(!bad && cases.length >= 81 && nt > 1000 && nan === null, 'GPU vùng tô: tam giác hoá bằng Rust trùng từng bit với JS (' + cases.length + ' vùng' + (bad ? ', ' + bad + ' khác' : '') + '; số không hữu hạn → JS)');
+    }
     let same = true, nCmp = 0, why = '';
     const both = (h, pls, ml, lim) => { GL.GLK.use = true; const r = GL.patSegs(h, pls, ml, lim); GL.GLK.use = false; const j = GL.patSegs(h, pls, ml, lim); GL.GLK.use = true; return [r, j]; };
     const cmp = (lbl, r, j) => {
@@ -1850,6 +1991,39 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
   ok(e1 && e1 === e2, 'DWG hỏng: báo lỗi giống bộ đọc JS (' + e2 + ')');
 }
 
+console.log('— BỘ ĐỌC DXF VIẾT BẰNG RUST: kết quả phải giống bộ đọc JS (mã số trả về dạng số)');
+{
+  const NUM = (c) => (c >= 10 && c <= 99) || (c >= 110 && c <= 179) || (c >= 210 && c <= 239) || (c >= 270 && c <= 299) || (c >= 370 && c <= 389) || (c >= 400 && c <= 409) || (c >= 420 && c <= 429) || (c >= 440 && c <= 469) || (c >= 1010 && c <= 1071);
+  const norm = (r) => { r.g = r.g.map(([c, v]) => [c, NUM(c) ? parseFloat(v) : v]); (r.vertices || []).forEach(norm); (r.attribs || []).forEach(norm); };
+  const canon = (x) => JSON.stringify(x, (k, v) => (typeof v === 'number' && !isFinite(v) ? String(v) : v));
+  const docOf = (u, eng) => { CAD.DXF.engine = eng; try { const d = new CAD.Doc(); CAD.DXF.load(d, u); return canon({ m: d.model, l: d.layouts.map((L) => [L.name, L.ents, L.w, L.h]), b: Object.keys(d.blocks).map((k) => [k, d.blocks[k].ents]), ly: d.layers }).replace(/"id":\d+,?/g, ''); } finally { CAD.DXF.engine = undefined; } };
+  const both = (u, name) => {
+    const a = CAD.DXF.parse(u, null, { engine: 'js' }); let b = null, err = '';
+    try { b = CAD.DXF.parse(u, null, { engine: 'rs' }); } catch (e) { err = e.message; }
+    a.entities.forEach(norm); for (const k in a.blocks) a.blocks[k].entities.forEach(norm);
+    ok(b && canon(a) === canon(b), 'DXF ' + name + ': bản ghi Rust = JS' + (err ? ' (' + err + ')' : ''));
+    ok(docOf(u, 'js') === docOf(u, 'rs'), 'DXF ' + name + ': bản vẽ sau khi nạp giống nhau');
+  };
+  ok(CAD.DWGRS && CAD.DWGRS.readDxf && CAD.DXF.parse('  0\nEOF\n') && CAD.DXF.lastEngine === 'rs', 'DXF: mặc định đọc bằng Rust');
+  const dir = path.join(__dirname, 'dwg');
+  for (const f of ['sample.dxf', 'sample_r14.ref.dxf', 'sample_r2000.ref.dxf', 'sample_r2018.ref.dxf']) if (fs.existsSync(path.join(dir, f))) both(new Uint8Array(fs.readFileSync(path.join(dir, f))), f);
+  const d = new CAD.Doc(); d.ensureLayer('Tường bê tông');
+  d.add({ type: 'text', p: { x: 0, y: 0 }, h: 2.5, text: 'Café Tiếng Việt 日本 ✓', layer: 'Tường bê tông' });
+  d.add({ type: 'pline', pts: [{ x: 0, y: 0, b: 0.4 }, { x: 10, y: 0, b: 0 }, { x: 10, y: 5, b: 0 }], closed: true, layer: '0', color: '#12ab34' });
+  d.add({ type: 'hatch', loops: [[{ x: 0, y: 0, b: 0 }, { x: 5, y: 0, b: 0 }, { x: 5, y: 5, b: 0 }]], pat: 'ANSI31', scale: 1, ang: 0, layer: '0' });
+  const enc = (s) => new TextEncoder().encode(s);
+  both(enc(CAD.DXF.save2018(d)), 'ghi R2018'); both(enc(CAD.DXF.save(d)), 'ghi R12');
+  // trường hợp biên: \r đơn, \r\n, BOM, dòng mã hỏng, biến header lặp, số dạng 1e3 / .5 / -0
+  const raw = ['  0', 'SECTION', '  2', 'HEADER', '  9', '$LTSCALE', ' 40', '2', '  9', '$LTSCALE', ' 40', '3', 'xx', '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'ENTITIES',
+    '  0', 'LINE', '  8', ' L1 ', ' 10', '1e3', ' 20', '.5', ' 11', '-0', ' 21', '  7.25abc', '  0', 'ENDSEC', '  0', 'EOF'];
+  both(enc(raw.join('\r')), '\\r đơn'); both(enc(raw.join('\r\n') + '\r\n'), '\\r\\n');
+  both(new Uint8Array([0xef, 0xbb, 0xbf, ...enc(raw.join('\n'))]), 'BOM');
+  // bảng mã Windows-1258 (không phải UTF-8): Rust nhờ JS giải mã rồi đọc
+  const cp = ['  0', 'SECTION', '  2', 'HEADER', '  9', '$DWGCODEPAGE', '  3', 'ANSI_1258', '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'ENTITIES', '  0', 'TEXT', '  8', '0', ' 10', '0', ' 20', '0', ' 40', '1', '  1', 'B\u00e0n', '  0', 'ENDSEC', '  0', 'EOF'].join('\n');
+  const u1258 = Uint8Array.from(cp, (ch) => ch.charCodeAt(0)); both(u1258, 'Windows-1258');
+  const r = CAD.DXF.parse(u1258); ok(CAD.DXF.lastEngine === 'rs' && r.entities[0].g.find((x) => x[0] === 1)[1] === 'Bàn', 'DXF Windows-1258: Rust đọc đúng chữ tiếng Việt');
+}
+
 console.log('— DWG: màu sổ màu (DBCOLOR) và số lượng rác do đọc lệch');
 {
   const rd = (w, ver) => { const r = new CAD.DWG.Bits(w.u, 0); r.ver = ver; return r; };
@@ -1904,6 +2078,126 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     const d3 = new CAD.Doc(); CAD.DXF.load(d3, CAD.DWG.write(d, { version: 'AC1032' })); delete d3.model[0].xatts;
     ok(CAD.DWG.verify(d, CAD.DWG.write(d3, { version: 'AC1032' })).some((m) => /thuộc tính/.test(m)), 'verify bắt được mất giá trị thuộc tính');
   }
+  console.log('— GHI DXF/DWG (giai đoạn 6): văn bản Rust, bộ mã hoá bit, vùng che');
+  {
+    const L0 = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 };
+    // văn bản DXF ghép bằng Rust = bản JS từng byte, kể cả số khó (nửa đơn vị 1e-10 rơi đúng 2048, âm, rất nhỏ/lớn, nguyên lớn)
+    const d = new CAD.Doc(); ctx.CAD.curDoc = d;
+    const vals = [1e30, -1.5e300, 1e21 + 2 ** 20, 0, -0, 1, -1, 0.5, 1 / 2048, 3 / 2048, -5 / 2048, 1e-11, -1e-11, 4.9999999999e-11, 5e-11, -5e-11, 1e-12, 123456789.123456789, 1e15 + 0.5, 2 ** 53, 1e20, 1e21, 1e22, -1e21, 0.1 + 0.2, 5e-324, 1.7976931348623157e308, 12345.00000000005, 7.00000000015, 99999.99999999995];
+    let sd = 7; const rnd = () => ((sd = (Math.imul(sd, 1103515245) + 12345) >>> 0) / 4294967296);
+    for (let k = 0; k < 400; k++) vals.push(k & 1 ? Math.round((rnd() - 0.5) * 2e7) / 2048 : (rnd() - 0.5) * 10 ** Math.floor(rnd() * 30 - 12));
+    vals.forEach((v, i) => d.add(Object.assign({ type: 'line', p1: { x: v, y: i }, p2: { x: -v, y: v * 3 } }, L0)));
+    d.add(Object.assign({ type: 'text', p: { x: 1, y: 2 }, h: 2.5, rot: 0, text: 'Tiếng Việt 日本 ✓ \u{1F600}' }, L0));
+    ok(CAD.DWGRS.dxfText, 'có hàm ghép văn bản DXF bằng Rust');
+    const rs = CAD.DXF.save(d, { version: 'R2018' }); CAD.DXF.TEXT_RS = false; let js; try { js = CAD.DXF.save(d, { version: 'R2018' }); } finally { CAD.DXF.TEXT_RS = true; }
+    ok(rs === js, `DXF 2018: văn bản Rust trùng bản JS (${rs.length} ký tự)`);
+    ok(/\$ACADMAINTVER\r\n 90\r\n/.test(rs) && rs.includes('*Paper_Space') && rs.includes('Layout1'), 'DXF 2018: $ACADMAINTVER mã 90; chưa có layout giấy → thêm Layout1 rỗng (AutoCAD bắt buộc)');
+    ok(/\r\n122\r\n1(\.0)?\r\n/.test(rs), 'DXF 2018: VPORT *Active có trục Y của UCS = (0, 1, 0)');
+
+    // bộ mã hoá bit: đường nhanh (nguyên byte) = ghi từng bit
+    const ref = new CAD.DWG.BW(), fast = new CAD.DWG.BW(); const f64 = new DataView(new ArrayBuffer(8));
+    const rc = (x) => { for (let k = 7; k >= 0; k--) ref.b((x >> k) & 1); };
+    for (let n = 0; n < 3000; n++) {
+      const op = Math.floor(rnd() * 6);
+      if (op === 0) { const b = rnd() < 0.5 ? 1 : 0; ref.b(b); fast.b(b); }
+      else if (op === 1) { const a = Array.from({ length: Math.floor(rnd() * 20) }, () => Math.floor(rnd() * 256)); for (const x of a) rc(x); fast.bytes(a); }
+      else if (op === 2) { const v = (rnd() - 0.5) * 10 ** Math.floor(rnd() * 20 - 5); f64.setFloat64(0, v, true); for (let k = 0; k < 8; k++) rc(f64.getUint8(k)); fast.rd(v); }
+      else if (op === 3) { const c = Math.floor(rnd() * 16), v = Math.floor(rnd() * 2 ** (rnd() * 48)); const bs = []; let x = v; while (x > 0) { bs.unshift(x % 256); x = Math.floor(x / 256); } rc((c << 4) | bs.length); for (const y of bs) rc(y); fast.h(c, v); }
+      else if (op === 4) { const w = new CAD.DWG.BW(); const nb = Math.floor(rnd() * 70); for (let k = 0; k < nb; k++) w.b(rnd() < 0.5 ? 1 : 0); for (let k = 0; k < w.pos; k++) ref.b((w.u[k >> 3] >> (7 - (k & 7))) & 1); fast.cat(w); }
+      else { const x = Math.floor(rnd() * 256); rc(x); fast.rc(x); }
+    }
+    const A = ref.done(), B = fast.done();
+    ok(ref.pos === fast.pos && A.length === B.length && A.every((x, i) => x === B[i]), `BW: byte/số thực/handle/ghép nhanh trùng ghi từng bit (${A.length} byte)`);
+
+    // vùng che (WIPEOUT): ghi DXF 2018 và DWG, đọc lại đủ đỉnh, khung vùng che giữ nguyên
+    const wd = new CAD.Doc(); ctx.CAD.curDoc = wd; wd.wipeFrame = 2;
+    const poly = [{ x: 10, y: 20 }, { x: 40, y: 20 }, { x: 40, y: 35 }, { x: 10, y: 35 }, { x: 5, y: 28 }];
+    const wipe = () => Object.assign({ type: 'hatch', wipe: true, loops: [poly.map((p) => ({ x: p.x, y: p.y, b: 0 }))], pat: 'SOLID', scale: 1, ang: 0 }, L0);
+    wd.add(wipe()); wd.blocks.KV = { name: 'KV', base: { x: 0, y: 0 }, ents: [wipe()] };
+    wd.add(Object.assign({ type: 'insert', name: 'KV', p: { x: 100, y: 0 }, sx: 1, sy: 1, rot: 0 }, L0));
+    wd.add(Object.assign({ type: 'hatch', loops: [[{ x: 0, y: 0, b: 0 }, { x: 9, y: 0, b: 0 }, { x: 9, y: 9, b: 0 }]], pat: 'ANSI31', scale: 1, ang: 0 }, L0));
+    const wt = CAD.DXF.save(wd, { version: 'R2018' });
+    ok(/\r\n  0\r\nWIPEOUT\r\n/.test(wt) && /CLASS\r\n  1\r\nWIPEOUT\r\n/.test(wt) && wt.includes('ACAD_WIPEOUT_VARS') && /WIPEOUTVARIABLES[\s\S]*?\r\n 70\r\n2\r\n/.test(wt), 'DXF 2018: ghi WIPEOUT + lớp + WIPEOUTVARIABLES');
+    { const hs = wt.slice(wt.indexOf('AcDbHatch')); ok(!/\r\n 47\r\n/.test(hs.slice(0, hs.indexOf('\r\n  0\r\n'))), 'DXF 2018: HATCH không có vòng dò ra thì không ghi 47 (AutoCAD đòi 98 ngay sau mẫu)'); }
+    const wips = (doc) => [...doc.model, ...((doc.blocks.KV || {}).ents || [])].filter((e) => e.wipe);
+    const sameLoop = (e, tol) => e && e.loops[0].length === poly.length && e.loops[0].every((p, i) => Math.abs(p.x - poly[i].x) < tol && Math.abs(p.y - poly[i].y) < tol);
+    { const d2 = new CAD.Doc(); CAD.DXF.load(d2, wt); const w2 = wips(d2); ok(w2.length === 2 && w2.every((e) => sameLoop(e, 1e-7)) && d2.wipeFrame === 2, 'DXF 2018: đọc lại đủ vùng che, đúng đỉnh và khung'); }
+    for (const v of ['AC1015', 'AC1018', 'AC1032']) {
+      const u = CAD.DWG.write(wd, { version: v }); const r = CAD.DWG.verify(wd, u); ok(r.length === 0, `DWG ${v}: vùng che ghi đủ (${r.join('; ')})`);
+      const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); const w2 = wips(d2); ok(w2.length === 2 && w2.every((e) => sameLoop(e, 1e-9)) && d2.wipeFrame === 2, `DWG ${v}: đọc lại đủ vùng che, đúng đỉnh và khung`);
+    }
+    // khối ẩn danh: DWG chỉ giữ tiền tố, so theo kích thước; mất hình trong khối ẩn danh vẫn bị phát hiện
+    const ad = new CAD.Doc(); ctx.CAD.curDoc = ad; ad.blocks['*U7'] = { name: '*U7', base: { x: 0, y: 0 }, ents: [Object.assign({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1, y: 1 } }, L0), Object.assign({ type: 'circle', c: { x: 0, y: 0 }, r: 1 }, L0)] };
+    ad.add(Object.assign({ type: 'insert', name: '*U7', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 }, L0));
+    const au = CAD.DWG.write(ad, { version: 'AC1032' }); ok(CAD.DWG.verify(ad, au).length === 0, 'verify: khối ẩn danh đánh số lại vẫn khớp');
+    const ad2 = new CAD.Doc(); CAD.DXF.load(ad2, au); const ak = Object.keys(ad2.blocks).find((k) => /^\*U/.test(k)); if (ak) ad2.blocks[ak].ents.pop();
+    ok(ak && CAD.DWG.verify(ad, CAD.DWG.write(ad2, { version: 'AC1032' })).some((m) => /ẩn danh/.test(m)), 'verify: mất hình trong khối ẩn danh bị phát hiện');
+  }
+  console.log('— OFFSET / TRIM / EXTEND / BREAK đa tuyến (giai đoạn 7)');
+  { const T7 = Date.now();
+    const PL = (a, closed = false) => ({ type: 'pline', closed, layer: '0', pts: a.map(([x, y, b]) => ({ x, y, b: b || 0 })) });
+    const segsOf = (e) => E.plineSegs(e);
+    const farEnough = (orig, o, d) => { // mọi điểm mẫu của o cách đường gốc ≥ d (lưới băm của PlOffset)
+      const NI = CAD.PlOffset.nearIndex(CAD.PlOffset.segsOf(orig), d); const lim = d * (1 - 1e-6);
+      for (const S of segsOf(o)) for (let k = 0; k <= 4; k++) { const t = k / 4; const p = S.k === 'L' ? G.lerp(S.a, S.b, t) : G.polar(S.c, G.ang(S.c, S.p) + 4 * Math.atan(S.b) * t, S.r); if (NI.near(p, lim)) return false; }
+      return true;
+    };
+    const selfX = (o) => { const S = segsOf(o); const P = S.map((x) => Object.assign(x.k === 'L' ? { k: 'L', a: x.a, b: x.b } : { k: 'A', c: x.c, r: x.r, s0: G.ang(x.c, x.p), sw: 4 * Math.atan(x.b), a: x.p, b: x.q }, { i: x.i }));
+      let c = 0; CAD.PlOffset.pairs(P, (i, j) => { if (Math.abs(i - j) < 2 || (o.closed && Math.min(i, j) === 0 && Math.max(i, j) === S.length - 1)) return; c += E.primInt(S[i], S[j]).length; }); return c; };
+    // OFFSET hình đơn giản: diện tích đúng, góc vuông kéo dài như AutoCAD
+    const rect = PL([[0, 0], [100, 0], [100, 50], [0, 50]], true);
+    let os = E.offsetAll(rect, 5, { x: 50, y: 25 }); ok(os.length === 1 && os[0].closed && os[0].pts.length === 4 && Math.abs(E.area(os[0]) - 3600) < 1e-9, 'OFFSET chữ nhật vào trong');
+    os = E.offsetAll(rect, 5, { x: 50, y: 80 }); ok(os.length === 1 && os[0].pts.length === 4 && Math.abs(E.area(os[0]) - 6600) < 1e-9, 'OFFSET chữ nhật ra ngoài: góc kéo dài');
+    ok(E.offsetAll(rect, 30, { x: 50, y: 25 }).length === 0, 'OFFSET vào quá sâu: không còn gì');
+    const slot = PL([[0, 0], [10, 0, 1], [10, 10], [0, 10, 1]], true);
+    os = E.offsetAll(slot, 2, { x: 5, y: 30 }); ok(os.length === 1 && Math.abs(E.area(os[0]) - (140 + Math.PI * 49)) < 1e-9, 'OFFSET rãnh có cung ra ngoài');
+    os = E.offsetAll(slot, 2, { x: 5, y: 5 }); ok(os.length === 1 && Math.abs(E.area(os[0]) - (60 + Math.PI * 9)) < 1e-9, 'OFFSET rãnh có cung vào trong');
+    const dumb = PL([[0, 0], [40, 0], [40, 18], [60, 18], [60, 0], [100, 0], [100, 40], [60, 40], [60, 22], [40, 22], [40, 40], [0, 40]], true);
+    os = E.offsetAll(dumb, 5, { x: 20, y: 20 }); ok(os.length === 2 && os.every((o) => o.closed && Math.abs(E.area(o) - 900) < 1, 'OFFSET quả tạ vào trong: tách hai vòng kín'));
+    const spike = PL([[0, 0], [10, 0], [11, 3], [12, 0], [22, 0]]);
+    os = E.offsetAll(spike, 1, { x: 5, y: -5 }); ok(os.length === 1 && os[0].pts.length === 5 && farEnough(spike, os[0], 1) && selfX(os[0]) === 0, 'OFFSET gai nhọn phía lõm: cắt bỏ vòng tự cắt');
+    // đường sóng dài: một mảnh, không gần hơn d, không tự cắt
+    const wave = []; for (let i = 0; i < 1500; i++) wave.push([i * 2, 10 * Math.sin(i * 0.3) + (i % 7 === 0 ? 3 : 0), i % 5 === 0 ? 0.3 : 0]);
+    const W = PL(wave);
+    for (const [d, y] of [[0.5, 100], [4, 100], [4, -100], [12, -100]]) {
+      const t0 = Date.now(); const r = E.offsetAll(W, d, { x: 10, y }); const ms = Date.now() - t0;
+      ok(r.length === 1 && farEnough(W, r[0], d) && selfX(r[0]) === 0, `OFFSET sóng 1500 đỉnh d=${d} ${y > 0 ? 'trên' : 'dưới'}: 1 mảnh, đủ xa, không tự cắt (${ms} ms)`);
+    }
+    // TRIM đa tuyến: cắt qua các đỉnh tới giao điểm gần nhất (kiểu AutoCAD)
+    const T = (e, pick, edges) => CAD.PlCut.trimPline({ doc: new CAD.Doc() }, e, pick, edges);
+    const LN = (x1, y1, x2, y2) => ({ type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } });
+    const U = PL([[0, 10], [0, 0], [10, 0], [10, 10]]); const ptsS = (o) => o.pts.map((p) => +p.x.toFixed(6) + ',' + +p.y.toFixed(6)).join(' ');
+    let r = T(U, { x: 5, y: 0 }, [LN(-5, 5, 15, 5)]); ok(r.length === 2 && ptsS(r[0]) === '0,10 0,5' && ptsS(r[1]) === '10,5 10,10', 'TRIM đa tuyến: bỏ đoạn giữa hai giao điểm, qua đỉnh');
+    r = T(U, { x: 5, y: 0 }, [LN(-5, -5, 5, 5)]); ok(r.length === 1 && ptsS(r[0]) === '0,10 0,0', 'TRIM đa tuyến: cạnh cắt qua đỉnh');
+    const Q = PL([[0, 0], [10, 0], [10, 10], [0, 10]], true);
+    r = T(Q, { x: 10, y: 5 }, [LN(3, -5, 3, 15), LN(7, -5, 7, 15)]); ok(r.length === 1 && !r[0].closed && ptsS(r[0]) === '7,10 0,10 0,0 7,0', 'TRIM đa tuyến kín: còn một đa tuyến hở');
+    r = T(PL([[0, 0], [10, 0], [10, 10], [5, -5]]), { x: 10, y: 5 }, []); ok(r.length === 2 && ptsS(r[0]) === '0,0 6.666667,0' && ptsS(r[1]) === '6.666667,0 5,-5', 'TRIM đa tuyến tự cắt');
+    r = T(PL([[0, 0, 1], [10, 0]]), { x: 1.46, y: -3.5 }, [LN(5, -10, 5, 10)]); ok(r.length === 1 && ptsS(r[0]) === '5,-5 10,0' && Math.abs(r[0].pts[0].b - Math.tan(Math.PI / 8)) < 1e-9, 'TRIM đa tuyến có cung: giữ đúng cung còn lại');
+    { const big = []; for (let i = 0; i < 20000; i++) big.push([i * 2, 10 * Math.sin(i * 0.3), i % 5 === 0 ? 0.3 : 0]);
+      const t0 = Date.now(); r = T(PL(big), { x: 15000, y: 10 * Math.sin(7500 * 0.3) }, [LN(10000, -50, 10000, 50), LN(20000, -50, 20000, 50)]); const ms = Date.now() - t0;
+      ok(r.length === 2 && Math.abs(r[0].pts[r[0].pts.length - 1].x - 10000) < 1e-9 && Math.abs(r[1].pts[0].x - 20000) < 1e-9 && ms < 5000, `TRIM đa tuyến 20 000 đỉnh (${ms} ms)`); }
+    { // lệnh TR trong bản vẽ
+      const dd = new CAD.Doc(); const p = dd.add(PL([[0, 10], [0, 0], [10, 0], [10, 10]])); dd.add(LN(-5, 5, 15, 5));
+      run(dd, 'TR', [{ id: p.id, pt: { x: 5, y: 0 } }]); ok(dd.entities.filter((e) => e.type === 'pline').length === 2, 'lệnh TRIM trên đa tuyến');
+    }
+    // EXTEND đa tuyến: cạnh cuối thẳng / cung, biên tìm qua chỉ mục
+    { const dd = new CAD.Doc(); const p = dd.add(PL([[0, 0], [10, 0], [10, 10]])); dd.add(LN(-5, 30, 15, 30)); dd.add(LN(-20, -5, -20, 5));
+      run(dd, 'EX', [{ id: p.id, pt: { x: 10, y: 9 } }]); ok(G.eq(p.pts[2], { x: 10, y: 30 }, 1e-9), 'EXTEND đa tuyến: cạnh cuối thẳng');
+      run(dd, 'EX', [{ id: p.id, pt: { x: 1, y: 0 } }]); ok(G.eq(p.pts[0], { x: -20, y: 0 }, 1e-9), 'EXTEND đa tuyến: cạnh đầu');
+      const a = dd.add(PL([[0, -50], [10, -50, Math.tan(Math.PI / 8)], [20, -60]])); dd.add(LN(0, -55, 40, -55)); // cung 90° tâm (20,-50) r 10, kéo dài tới y=-55
+      run(dd, 'EX', [{ id: a.id, pt: { x: 20, y: -60 } }]);
+      ok(G.eq(a.pts[2], { x: 20 + 10 * Math.cos(Math.PI / 6), y: -55 }, 1e-9) && Math.abs(a.pts[1].b - Math.tan(150 / 4 * Math.PI / 180)) < 1e-9, 'EXTEND đa tuyến: cạnh cuối cung'); }
+    { const dd = new CAD.Doc(); const ln = dd.add(LN(0, 0, 1, 1)); for (let i = 0; i < 3000; i++) dd.add(LN(1000 + i, 5000 + i, 1001 + i, 5000 + i)); dd.add(LN(400, 300, 400, 500));
+      const t0 = Date.now(); run(dd, 'EX', [{ id: ln.id, pt: { x: 0.9, y: 0.9 } }]); ok(G.eq(ln.p2, { x: 400, y: 400 }, 1e-9), `EXTEND đoạn thẳng tìm biên qua chỉ mục (${Date.now() - t0} ms)`); }
+    // BREAK đa tuyến
+    const B = (e, a, b) => CAD.PlCut.breakPline({ doc: new CAD.Doc() }, e, a, b);
+    r = B(U, { x: 3, y: 0 }, { x: 7, y: 0.1 }); ok(r.length === 2 && ptsS(r[0]) === '0,10 0,0 3,0' && ptsS(r[1]) === '7,0 10,0 10,10', 'BREAK đa tuyến hở');
+    r = B(U, { x: 0, y: 4 }, { x: 0, y: 4 }); ok(r.length === 2 && ptsS(r[0]) === '0,10 0,4' && ptsS(r[1]) === '0,4 0,0 10,0 10,10', 'BREAK đa tuyến tại một điểm');
+    r = B(Q, { x: 3, y: 0 }, { x: 10, y: 5 }); ok(r.length === 1 && ptsS(r[0]) === '10,5 10,10 0,10 0,0 3,0', 'BREAK đa tuyến kín: bỏ theo chiều đa tuyến');
+    { const dd = new CAD.Doc(); const p = dd.add(PL([[0, 10], [0, 0], [10, 0], [10, 10]])); run(dd, 'BR', [{ id: p.id, pt: { x: 3, y: 0 } }, { x: 7, y: 0 }]); ok(dd.entities.filter((e) => e.type === 'pline').length === 2, 'lệnh BREAK trên đa tuyến'); }
+    if (Date.now() - T7 > 20000) console.log('  (giai đoạn 7 chạy lâu: ' + (Date.now() - T7) + ' ms)');
+  }
+
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

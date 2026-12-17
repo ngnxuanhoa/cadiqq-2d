@@ -264,6 +264,31 @@
       if (v.cut) v.cut = { w: v.cut.w * sx, h: v.cut.h * sy };
     }
   }
+  /** Khung tờ giấy trong toạ độ layout {minx, miny, maxx, maxy, k}: mặc định (0,0)–(w,h);
+   *  layout AutoCAD in theo cửa sổ / phạm vi / giới hạn thì giấy nằm quanh vùng in (sx, sy: góc dưới trái; pk: đơn vị layout mỗi mm giấy) */
+  function sheet(L) { const k = L.pk > 0 ? L.pk : 1, x = +L.sx || 0, y = +L.sy || 0; return { minx: x, miny: y, maxx: x + L.w * k, maxy: y + L.h * k, k }; }
+  /** Thiết lập in AutoCAD → vị trí tờ giấy như AutoCAD hiện trong layout; null: in theo layout (giấy ở gốc toạ độ).
+   *  ps = [cờ 70, lề 40–43, gốc in 46/47, đơn vị 72, loại in 74, cửa sổ 48/49–140/141, tỉ lệ 142/143, giới hạn 10/20–11/21, phạm vi 14/24–15/25];
+   *  W, H: khổ giấy theo hướng bản vẽ (mm); rot: xoay in 73; extB: khung bao các đối tượng (khi thiếu phạm vi) */
+  function sheetFromPlot(ps, W, H, rot, extB) {
+    if (!Array.isArray(ps) || ps.length < 23 || !(W > 0 && H > 0)) return null;
+    const v = ps.map((x) => (typeof x === 'number' && isFinite(x) ? x : 0));
+    const [fl, m40, m41, m42, m43, ox, oy, units, type, wx0, wy0, wx1, wy1, num, den, lx0, ly0, lx1, ly1, ex0, ey0, ex1, ey1] = v;
+    const box = (a, b, c, d) => ({ minx: Math.min(a, c), miny: Math.min(b, d), maxx: Math.max(a, c), maxy: Math.max(b, d) });
+    let A = null;
+    if (type === 4) A = box(wx0, wy0, wx1, wy1); // cửa sổ
+    else if (type === 2) A = box(lx0, ly0, lx1, ly1); // giới hạn
+    else if (type === 1) A = ex1 > ex0 && ey1 > ey0 ? box(ex0, ey0, ex1, ey1) : extB; // phạm vi
+    if (!A || !(A.maxx - A.minx > 1e-9) || !(A.maxy - A.miny > 1e-9)) return null;
+    let k = num > 0 && den > 0 ? den / num : 1; if (units === 0) k /= 25.4; // 142 đơn vị giấy = 143 đơn vị bản vẽ (giấy theo inch: đổi ra mm)
+    if (!(k > 0 && isFinite(k))) return null;
+    const M = [m40, m41, m42, m43].map((x) => (x > 0 ? x : 0)); const r = ((Math.round(rot) % 4) + 4) % 4;
+    const [mL, mB, mR, mT] = r === 1 ? [M[1], M[2], M[3], M[0]] : r === 2 ? [M[2], M[3], M[0], M[1]] : r === 3 ? [M[3], M[0], M[1], M[2]] : M; // lề lưu theo khổ chưa xoay
+    let sx, sy;
+    if (fl & 4) { const pw = W - mL - mR, ph = H - mB - mT; sx = (A.minx + A.maxx) / 2 - (mL + pw / 2) * k; sy = (A.miny + A.maxy) / 2 - (mB + ph / 2) * k; } // in canh giữa
+    else { sx = A.minx - (mL + ox) * k; sy = A.miny - (mB + oy) * k; } // góc vùng in tại gốc in (46/47) tính từ góc vùng in được
+    return isFinite(sx) && isFinite(sy) ? { sx, sy, pk: k } : null;
+  }
   /** Đổi khổ giấy: co giãn khung tên theo khổ mới */
   function setPaper(L, paper, orient) {
     if (!PAPERS[paper]) return; const port = orient === 'P'; let [w, h] = PAPERS[paper]; if (port) [w, h] = [h, w];
@@ -365,5 +390,5 @@
   /** Tên file an toàn cho từng layout */
   const fileSafe = (s) => String(s).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/\s+$/, '') || 'Layout';
 
-  CAD.Layout = { publishHTML, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
+  CAD.Layout = { publishHTML, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, sheet, sheetFromPlot, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
 })(globalThis.CAD = globalThis.CAD || {});

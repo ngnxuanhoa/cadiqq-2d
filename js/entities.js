@@ -306,6 +306,18 @@
       for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; if (G.angOnArc(a, e.a1, e.a2)) G.bboxAdd(b, G.polar(e.c, a, e.r)); }
       return b;
     }
+    // đoạn thẳng, đa tuyến không cung: cùng các điểm E.tess trả về (đỉnh đầu đoạn đầu + đỉnh cuối mỗi đoạn khác 0), không tạo mảng
+    if (e.type === 'line') { G.bboxAdd(b, e.p1); G.bboxAdd(b, e.p2); return b; }
+    if (e.type === 'pline' && e.pts) {
+      const P = e.pts, n = P.length, cnt = e.closed ? n : n - 1; let arc = false;
+      for (let i = 0; i < cnt; i++) { const p = P[i]; if (p.b && Math.abs(p.b) > 1e-9) { arc = true; break; } }
+      if (!arc) {
+        let any = false;
+        for (let i = 0; i < cnt; i++) { const p = P[i], q = P[(i + 1) % n]; if (G.eq(p, q, 1e-12)) continue; if (!any) { G.bboxAdd(b, p); any = true; } G.bboxAdd(b, q); }
+        if (!any) for (const p of P) G.bboxAdd(b, p);
+        return b;
+      }
+    }
     for (const pl of E.tess(e, doc)) for (const p of pl) G.bboxAdd(b, p);
     return b;
   };

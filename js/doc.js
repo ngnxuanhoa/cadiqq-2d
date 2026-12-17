@@ -52,11 +52,15 @@
 
     /* ----- Layer ----- */
     layer(name) { // tra theo bảng (gọi rất nhiều lần khi vẽ); dựng lại khi danh sách layer đổi hoặc tra trượt
-      const k = String(name).toUpperCase(), L = this.layers;
-      if (this._lmap && this._lsrc === L && this._llen === L.length) { const l = this._lmap.get(k); if (l && l.name.toUpperCase() === k) return l; }
+      const L = this.layers; const ok = this._lmap && this._lsrc === L && this._llen === L.length;
+      // bảng phụ theo đúng tên đối tượng ghi (không phải đổi chữ hoa mỗi lần): mục còn đúng khi layer chưa đổi tên
+      if (ok) { const r = this._lraw.get(name); if (r !== undefined && r.l.name === r.n) return r.l; }
+      const k = String(name).toUpperCase();
+      if (ok) { const l = this._lmap.get(k); if (l && l.name.toUpperCase() === k) { this._lraw.set(name, { l, n: l.name }); return l; } }
       const m = new Map(); for (const l of L) { const u = l.name.toUpperCase(); if (!m.has(u)) m.set(u, l); }
-      this._lmap = m; this._lsrc = L; this._llen = L.length;
-      return m.get(k);
+      this._lmap = m; this._lsrc = L; this._llen = L.length; this._lraw = new Map();
+      const l = m.get(k); if (l) this._lraw.set(name, { l, n: l.name });
+      return l;
     }
     ensureLayer(name, props) {
       let l = this.layer(name);
@@ -154,14 +158,20 @@
 
     extents(onlyVisible = true) {
       let b = G.bboxEmpty();
-      const L = this.curLayout(); if (L && !this.vpId) b = { minx: 0, miny: 0, maxx: L.w, maxy: L.h };
-      // bản vẽ lớn, mọi layer đang hiện: lấy khung bao gốc của chỉ mục không gian thay vì duyệt từng đối tượng
+      const L = this.curLayout(); if (L && !this.vpId) { const P = CAD.Layout.sheet(L); b = { minx: P.minx, miny: P.miny, maxx: P.maxx, maxy: P.maxy }; }
+      // bản vẽ lớn: dùng khung bao đã lưu trong chỉ mục không gian thay vì tính lại từng đối tượng — mọi layer đang hiện thì
+      // lấy luôn khung gốc của cây, có layer tắt thì gộp khung đã lưu của đối tượng đang hiện
       // (đồng bộ theo đối tượng thay đổi: rẻ; chưa có chỉ mục — đang mở file — thì không dựng ở đây)
       const S = CAD.Spatial, all = !onlyVisible || this.layers.every((l) => l.on !== false && !l.frozen);
-      const ix0 = all && S && this.entities.length >= S.MIN && this._spatial && this._spatial.get(this.entities);
+      const ix0 = S && this.entities.length >= S.MIN && this._spatial && this._spatial.get(this.entities);
       const ix = ix0 && ix0.tree.size ? ix0.sync() : null;
       if (ix && ix.tree.size) {
-        const r = ix.tree.data; return G.bboxUnion(b, { minx: r.minx, miny: r.miny, maxx: r.maxx, maxy: r.maxy });
+        if (all) { const r = ix.tree.data; return G.bboxUnion(b, { minx: r.minx, miny: r.miny, maxx: r.maxx, maxy: r.maxy }); }
+        for (const en of ix.map.values()) {
+          if (!en.ok || !isFinite(en.maxx) || !this.isVisible(en.e)) continue;
+          b.minx = Math.min(b.minx, en.minx); b.miny = Math.min(b.miny, en.miny); b.maxx = Math.max(b.maxx, en.maxx); b.maxy = Math.max(b.maxy, en.maxy);
+        }
+        return b;
       }
       for (const e of this.entities) { if (onlyVisible && !this.isVisible(e)) continue; const eb = E.bbox(e, this); if (G.bboxValid(eb)) b = G.bboxUnion(b, eb); }
       return b;
@@ -202,6 +212,7 @@
       this.base.ixVer = ix ? ix.ver : null; this.base.sv = ix ? ix.sv : null; this.base.ix = ix;
     }
     open(label) {
+      if (CAD.Spatial) CAD.Spatial.fillSigs(this.doc); // chỉ mục vừa dựng còn mục chưa băm: băm trước khi lệnh sửa
       this.close(); this.prime();
       this.cur = { label }; if (this.redo.length) { for (const r of this.redo) this.bytes -= r.bytes || 0; this.redo = []; }
     }

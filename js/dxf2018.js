@@ -8,6 +8,7 @@
     if (!isFinite(v)) return '0.0';
     if (Number.isInteger(v) && Math.abs(v) < 1e21) return v === 0 ? '0.0' : v + '.0';
     if (Math.abs(v) < 1e-12) return '0.0';
+    if (Math.abs(v) >= 1e21) return String(v); // toFixed ra dạng mũ: giữ nguyên (cắt số 0 cuối sẽ biến 1e+30 thành 1e+3)
     const s = v.toFixed(10); let e = s.length; while (s.charCodeAt(e - 1) === 48) e--;
     return s.charCodeAt(e - 1) === 46 ? s.slice(0, e) + '0' : (e === s.length ? s : s.slice(0, e));
   };
@@ -71,18 +72,35 @@
     return '';
   }
 
+  /** Băng dòng có kiểu cho văn bản DXF ghép bằng Rust: loại (0 mã, 1 số thực, 2 số nguyên, 3 chữ) + giá trị (số, hoặc chỉ số
+   *  trong bảng chữ dùng chung). Khỏi tạo một chuỗi cho mỗi số / mỗi mã như bản JS. */
+  class LineBuf {
+    constructor(strs) { this.k = new Uint8Array(4096); this.v = new Float64Array(4096); this.n = 0; this.s = strs; }
+    grow(m) { if (this.n + m <= this.k.length) return; const c = Math.max(this.n + m, this.k.length * 2); const k = new Uint8Array(c); k.set(this.k.subarray(0, this.n)); const v = new Float64Array(c); v.set(this.v.subarray(0, this.n)); this.k = k; this.v = v; }
+    put(k, v) { if (this.n === this.k.length) this.grow(1); this.k[this.n] = k; this.v[this.n++] = v; }
+    str(x) { this.s.push(x); this.put(3, this.s.length - 1); }
+    append(o) { this.grow(o.n); this.k.set(o.k.subarray(0, o.n), this.n); this.v.set(o.v.subarray(0, o.n), this.n); this.n += o.n; }
+  }
+  /** Dùng Rust ghép văn bản (CAD.DXF.TEXT_RS = false: bản JS) */
+  const textRS = () => CAD.DXF.TEXT_RS !== false && CAD.DWGRS && CAD.DWGRS.available && CAD.DWGRS.dxfText;
+
   /** opts.lines: trả về mảng dòng (mã, giá trị, mã, giá trị…) thay vì chuỗi — bộ ghi DWG dùng thẳng, khỏi nối rồi tách lại */
   function save2018(doc, opts) {
-    let cur = [];
     // Chế độ mảng dòng (cho bộ ghi DWG): mã là số, số thực giữ nguyên độ chính xác double (khỏi đổi sang chuỗi rồi đọc lại)
     const LINES = !!(opts && opts.lines);
+    // Văn bản ghép bằng Rust: các phần ghi vào băng dòng có kiểu (LineBuf) thay cho mảng chuỗi
+    const RS = !LINES && !(opts && opts.noRS) && !!textRS(); const STRS = []; const buf = () => (RS ? new LineBuf(STRS) : []);
+    let cur = buf();
     const w = LINES
       ? (c, v) => { cur.push(c, typeof v === 'number' ? (isFinite(v) ? (Math.abs(v) < 1e-12 ? 0 : v) : 0) : String(v)); }
-      : (c, v) => { cur.push(String(c).padStart(3, ' '), typeof v === 'number' ? num(v) : String(v)); };
+      : RS ? (c, v) => { cur.put(0, c); if (typeof v === 'number') cur.put(1, v); else cur.str(String(v)); }
+        : (c, v) => { cur.push(String(c).padStart(3, ' '), typeof v === 'number' ? num(v) : String(v)); };
     const wi = LINES
       ? (c, v) => { cur.push(c, String(Math.round(v))); }
-      : (c, v) => { cur.push(String(c).padStart(3, ' '), String(Math.round(v))); };
+      : RS ? (c, v) => { cur.put(0, c); const r = Math.round(v); if (Number.isFinite(r) && Math.abs(r) < 1e21) cur.put(2, r); else cur.str(String(r)); }
+        : (c, v) => { cur.push(String(c).padStart(3, ' '), String(Math.round(v))); };
     const wp = (c, p) => { w(c, p.x); w(c + 10, p.y); w(c + 20, 0); };
+    let nWipe = 0; // số vùng che đã ghi (cần lớp WIPEOUT + WIPEOUTVARIABLES)
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
     const xd = (obj) => { const js = JSON.stringify(obj); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 80) w(1000, js.slice(k, k + 80)); };
     const ds = Object.assign({}, CAD.DEFAULT_DIMSTYLE, doc.dimStyle);
@@ -93,9 +111,10 @@
 
     /* ---------- Bản ghi khối (BLOCK_RECORD) ---------- */
     const brs = []; const brByName = new Map();
-    const addBR = (name, o = {}) => { const r = Object.assign({ name, h: H(), bh: H(), eh: H(), layoutH: '0', buf: [], base: { x: 0, y: 0 }, anon: name.startsWith('*') && !/^\*(MODEL|PAPER)_SPACE/i.test(name), paper: false }, o); brs.push(r); brByName.set(name.toUpperCase(), r); return r; };
+    const addBR = (name, o = {}) => { const r = Object.assign({ name, h: H(), bh: H(), eh: H(), layoutH: '0', buf: buf(), base: { x: 0, y: 0 }, anon: name.startsWith('*') && !/^\*(MODEL|PAPER)_SPACE/i.test(name), paper: false }, o); brs.push(r); brByName.set(name.toUpperCase(), r); return r; };
     const layouts = [{ name: 'Model', L: null }, ...doc.layouts.map((L) => ({ name: L.name, L }))];
     const active = doc.curLayout() || doc.layouts[0] || null;
+    if (!doc.layouts.length) layouts.push({ name: 'Layout1', L: null }); // AutoCAD bắt buộc có *Paper_Space: chưa có layout giấy → "Layout1" rỗng (như bộ ghi DWG)
     const brModel = addBR('*Model_Space'); layouts[0].br = brModel;
     let pn = 0;
     for (const lo of layouts.slice(1)) lo.br = addBR(lo.L === active ? '*Paper_Space' : '*Paper_Space' + (pn++), { paper: true });
@@ -233,18 +252,30 @@
           break;
         }
         case 'hatch': {
+          if (e.wipe) { // vùng che → WIPEOUT như AutoCAD: khung vuông 1×1 (U, V = cạnh), đường cắt theo toạ độ điểm ảnh (gốc ở tâm điểm ảnh góc trên trái)
+            const l = e.loops && e.loops[0]; if (!l || l.length < 3) break;
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of l) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+            const sz = Math.max(x1 - x0, y1 - y0); if (!(sz > 0) || !isFinite(sz)) break;
+            common('WIPEOUT', e, owner, paper, lay); w(100, 'AcDbWipeout'); wi(90, 0); // (AutoCAD chỉ ghi một dấu lớp)
+            w(10, x0); w(20, y0); w(30, 0); w(11, sz); w(21, 0); w(31, 0); w(12, 0); w(22, sz); w(32, 0); w(13, 1); w(23, 1);
+            w(340, '0'); wi(70, 7); wi(280, 1); wi(281, 50); wi(282, 50); wi(283, 0); wi(290, 0); w(360, '0'); wi(71, 2); wi(91, l.length + 1);
+            for (const p of [...l, l[0]]) { w(14, (p.x - x0) / sz - 0.5); w(24, 0.5 - (p.y - y0) / sz); } // khép kín: lặp đỉnh đầu như AutoCAD
+            nWipe++;
+            break;
+          }
           const HT = CAD.Hatch; const P = HT.isSolid(e) ? null : HT.patOf(e); const solid = !P || !P.f;
           common('HATCH', e, owner, paper, lay); w(100, 'AcDbHatch'); wp(10, { x: 0, y: 0 }); w(210, 0); w(220, 0); w(230, 1);
           const nat = hatchNat.get(e);
           w(2, solid ? 'SOLID' : String(e.pat).toUpperCase()); wi(70, solid ? 1 : 0); wi(71, nat ? 1 : 0); wi(91, e.loops.length);
+          let derived = false; // có vòng dò ra (cờ 92 bit 4) → mới có kích thước điểm ảnh 47 (AutoCAD đọc theo đúng điều kiện này)
           e.loops.forEach((l, i) => {
             const src = nat ? nat[i] : []; const srcH = src.map((o) => refH.get(o)).filter(Boolean);
             const ext = i === 0 ? 1 : 0;
             if (!srcH.length || (src.length === 1 && src[0].type === 'pline')) { // vòng dạng đa tuyến
-              wi(92, ext | 2 | (srcH.length ? 4 : 0)); wi(72, l.some((p) => p.b) ? 1 : 0); wi(73, 1); wi(93, l.length);
+              if (srcH.length) derived = true; wi(92, ext | 2 | (srcH.length ? 4 : 0)); wi(72, l.some((p) => p.b) ? 1 : 0); wi(73, 1); wi(93, l.length);
               for (const p of l) { w(10, p.x); w(20, p.y); if (l.some((q) => q.b)) w(42, p.b || 0); }
             } else { // vòng dạng cạnh (đoạn/cung) như AutoCAD ghi khi biên gồm nhiều đối tượng
-              const eg = edgesOf(l); wi(92, ext | 4); wi(93, eg.length);
+              const eg = edgesOf(l); derived = true; wi(92, ext | 4); wi(93, eg.length);
               for (const g of eg) {
                 if (g.k === 'L') { wi(72, 1); w(10, g.a.x); w(20, g.a.y); w(11, g.b.x); w(21, g.b.y); }
                 else { wi(72, 2); w(10, g.c.x); w(20, g.c.y); w(40, g.r); w(50, g.s); w(51, g.e); wi(73, g.ccw ? 1 : 0); }
@@ -264,7 +295,7 @@
             }
           }
           const seeds = e.assoc && e.assoc.seeds && e.assoc.seeds.length ? e.assoc.seeds : [e.loops[0][0]];
-          w(47, 1); wi(98, seeds.length); for (const sp of seeds) { w(10, sp.x); w(20, sp.y); }
+          if (derived) w(47, 1); wi(98, seeds.length); for (const sp of seeds) { w(10, sp.x); w(20, sp.y); }
           if (e.grad) {
             const g = e.grad; const [c1, c2] = CAD.Hatch.gradColors(g); // một màu: 452 = 1, 462 = độ sáng (tint)
             wi(450, 1); wi(451, 0); w(460, e.ang || 0); w(461, g.shift || 0); wi(452, g.one ? 1 : 0); w(462, g.one ? (g.tint == null ? 0.75 : +g.tint) : 0); wi(453, 2);
@@ -326,9 +357,10 @@
     const layerH = new Map(doc.layers.map((l) => [String(l.name).toUpperCase(), H()])); // handle layer đặt trước (VIEWPORT 331 trỏ tới)
 
     /* ---------- ENTITIES ---------- */
-    const entBuf = []; cur = entBuf;
+    const entBuf = buf(); cur = entBuf;
     for (const e of doc.model) writeEnt(e, brModel.h, false);
     for (const lo of layouts.slice(1)) {
+      if (!lo.L) continue; // layout rỗng tự thêm
       cur = lo.L === active ? entBuf : lo.br.buf; vpCounter = 1;
       writeOverallVp(lo, lo.br.h); for (const e of lo.L.ents) writeEnt(e, lo.br.h, true);
     }
@@ -342,16 +374,16 @@
     while (anonQueue.length) { const q = anonQueue.shift(); cur = q.br.buf; for (const e of q.ents) writeEnt(e, q.br.h, false, q.lay); }
 
     /* ---------- BLOCKS ---------- */
-    const blkBuf = []; cur = blkBuf;
+    const blkBuf = buf(); cur = blkBuf;
     for (const br of brs) {
       w(0, 'BLOCK'); w(5, br.bh); w(330, br.h); w(100, 'AcDbEntity'); if (br.paper) wi(67, 1); w(8, '0'); w(100, 'AcDbBlockBegin');
       w(2, clean(br.name)); wi(70, (br.anon ? 1 : 0) | (br.user && br.user.ents.some((x) => x.type === 'attdef') ? 2 : 0)); wp(10, br.base); w(3, clean(br.name)); w(1, '');
-      for (const x of br.buf) cur.push(x); // không dùng push(...): block lớn làm tràn ngăn xếp
+      if (RS) cur.append(br.buf); else for (const x of br.buf) cur.push(x); // không dùng push(...): block lớn làm tràn ngăn xếp
       w(0, 'ENDBLK'); w(5, br.eh); w(330, br.h); w(100, 'AcDbEntity'); if (br.paper) wi(67, 1); w(8, '0'); w(100, 'AcDbBlockEnd');
     }
 
     /* ---------- TABLES ---------- */
-    const tblBuf = []; cur = tblBuf;
+    const tblBuf = buf(); cur = tblBuf;
     const table = (name, th, n, extra) => { w(0, 'TABLE'); w(2, name); w(5, th); w(330, 0); w(100, 'AcDbSymbolTable'); wi(70, n); if (extra) extra(); };
     const rec = (type, hh, th, sub, name, flags) => { w(0, type); w(type === 'DIMSTYLE' ? 105 : 5, hh); w(330, th); w(100, 'AcDbSymbolTableRecord'); w(100, sub); w(2, name); if (flags != null) wi(70, flags); };
     const ext = doc.modelExtents(); const hasExt = G.bboxValid(ext);
@@ -363,7 +395,7 @@
     w(16, 0); w(26, 0); w(36, 1); w(17, 0); w(27, 0); w(37, 0);
     w(40, hasExt ? Math.max(ext.maxy - ext.miny, (ext.maxx - ext.minx) * 0.6) * 1.1 || 100 : 297); w(41, 1.6); w(42, 50); w(43, 0); w(44, 0); w(50, 0); w(51, 0);
     for (const [c, v] of [[71, 0], [72, 1000], [73, 1], [74, 3], [75, 0], [76, 0], [77, 0], [78, 0]]) wi(c, v);
-    wi(281, 0); wi(65, 1); w(110, 0); w(120, 0); w(130, 0); w(111, 1); w(121, 0); w(131, 0); w(112, 0); w(122, 0); w(132, 0); wi(79, 0); w(146, 0);
+    wi(281, 0); wi(65, 1); w(110, 0); w(120, 0); w(130, 0); w(111, 1); w(121, 0); w(131, 0); w(112, 0); w(122, 1); w(132, 0); wi(79, 0); w(146, 0);
     w(0, 'ENDTAB');
     // LTYPE
     const ltList = ['BYBLOCK', 'BYLAYER', ...[...usedLt].filter((n) => !/^(BYLAYER|BYBLOCK)$/.test(n))];
@@ -405,12 +437,13 @@
     w(0, 'ENDTAB');
 
     /* ---------- OBJECTS ---------- */
-    const objBuf = []; cur = objBuf;
+    const objBuf = buf(); cur = objBuf;
     const dict = (hh, owner, entries, reactor = true) => {
       w(0, 'DICTIONARY'); w(5, hh); if (reactor && owner !== '0') { w(102, '{ACAD_REACTORS'); w(330, owner); w(102, '}'); } w(330, owner); w(100, 'AcDbDictionary'); wi(281, 1);
       for (const [n, eh] of entries) { w(3, n); w(350, eh); }
     };
-    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ['ACAD_PLOTSTYLENAME', h.psn]], false);
+    if (nWipe) h.wipeVars = H();
+    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ['ACAD_PLOTSTYLENAME', h.psn], ...(nWipe ? [['ACAD_WIPEOUT_VARS', h.wipeVars]] : [])], false);
     dict(h.group, h.root, []);
     dict(h.layoutDict, h.root, layouts.map((lo) => [clean(lo.name), lo.h]));
     dict(h.mls, h.root, [['Standard', h.mlStd]]);
@@ -418,6 +451,7 @@
     w(0, 'ACDBPLACEHOLDER'); w(5, h.ph); w(102, '{ACAD_REACTORS'); w(330, h.psn); w(102, '}'); w(330, h.psn);
     w(0, 'MLINESTYLE'); w(5, h.mlStd); w(102, '{ACAD_REACTORS'); w(330, h.mls); w(102, '}'); w(330, h.mls); w(100, 'AcDbMlineStyle'); w(2, 'Standard'); wi(70, 0); w(3, '');
     wi(62, 256); w(51, 90); w(52, 90); wi(71, 2); w(49, 0.5); wi(62, 256); w(6, 'BYLAYER'); w(49, -0.5); wi(62, 256); w(6, 'BYLAYER');
+    if (nWipe) { const f = doc.wipeFrame == null ? 1 : doc.wipeFrame; w(0, 'WIPEOUTVARIABLES'); w(5, h.wipeVars); w(102, '{ACAD_REACTORS'); w(330, h.root); w(102, '}'); w(330, h.root); w(100, 'AcDbWipeoutVariables'); wi(70, f); }
     layouts.forEach((lo, i) => {
       const L = lo.L; const W = L ? L.w : 420, Hh = L ? L.h : 297;
       const media = L && L.paper && L.paper !== 'CUSTOM' ? `ISO_full_bleed_${L.paper}_(${W.toFixed(2)}_x_${Hh.toFixed(2)}_MM)` : '';
@@ -434,10 +468,10 @@
     });
 
     /* ---------- HEADER ---------- */
-    const hdr = []; cur = hdr;
+    const hdr = buf(); cur = hdr;
     const PL = active;
     w(0, 'SECTION'); w(2, 'HEADER');
-    w(9, '$ACADVER'); w(1, 'AC1032'); w(9, '$ACADMAINTVER'); wi(70, 105); w(9, '$DWGCODEPAGE'); w(3, 'ANSI_1252');
+    w(9, '$ACADVER'); w(1, 'AC1032'); w(9, '$ACADMAINTVER'); wi(90, 105); w(9, '$DWGCODEPAGE'); w(3, 'ANSI_1252');
     w(9, '$INSBASE'); wp(10, { x: 0, y: 0 });
     w(9, '$EXTMIN'); wp(10, hasExt ? { x: ext.minx, y: ext.miny } : { x: 0, y: 0 });
     w(9, '$EXTMAX'); wp(10, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 });
@@ -455,13 +489,23 @@
     w(9, '$HANDSEED'); w(5, H());
     w(0, 'ENDSEC');
 
-    const cls = []; cur = cls;
+    const cls = buf(); cur = cls;
     w(0, 'SECTION'); w(2, 'CLASSES');
     for (const [n, c] of [['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault'], ['ACDBPLACEHOLDER', 'AcDbPlaceHolder'], ['LAYOUT', 'AcDbLayout']]) {
       w(0, 'CLASS'); w(1, n); w(2, c); w(3, 'ObjectDBX Classes'); wi(90, 0); wi(91, n === 'LAYOUT' ? layouts.length : 1); wi(280, 0); wi(281, 0);
     }
+    if (nWipe) for (const [n, c, ent] of [['WIPEOUT', 'AcDbWipeout', 1], ['WIPEOUTVARIABLES', 'AcDbWipeoutVariables', 0]]) {
+      w(0, 'CLASS'); w(1, n); w(2, c); w(3, 'WipeOut|AutoCAD Express Tool|expresstools@autodesk.com'); wi(90, ent ? 127 : 0); wi(91, ent ? nWipe : 1); wi(280, 0); wi(281, ent);
+    }
     w(0, 'ENDSEC');
 
+    if (RS) { // ghép bằng Rust: cùng thứ tự như mảng all bên dưới
+      const out = new LineBuf(STRS); const lit = (...a) => { for (const x of a) out.str(x); };
+      out.append(hdr); out.append(cls); lit('  0', 'SECTION', '  2', 'TABLES'); out.append(tblBuf); lit('  0', 'ENDSEC', '  0', 'SECTION', '  2', 'BLOCKS'); out.append(blkBuf);
+      lit('  0', 'ENDSEC', '  0', 'SECTION', '  2', 'ENTITIES'); out.append(entBuf); lit('  0', 'ENDSEC', '  0', 'SECTION', '  2', 'OBJECTS'); out.append(objBuf); lit('  0', 'ENDSEC', '  0', 'EOF');
+      const txt = CAD.DWGRS.dxfText(out.k, out.v, out.n, STRS); if (txt != null) return txt;
+      return save2018(doc, Object.assign({}, opts, { noRS: true })); // Rust chưa sẵn sàng: ghi lại bằng JS
+    }
     const all = [...hdr, ...cls, '  0', 'SECTION', '  2', 'TABLES', ...tblBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'BLOCKS', ...blkBuf, '  0', 'ENDSEC',
       '  0', 'SECTION', '  2', 'ENTITIES', ...entBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'OBJECTS', ...objBuf, '  0', 'ENDSEC', '  0', 'EOF'];
     if (opts && opts.lines) return all;
