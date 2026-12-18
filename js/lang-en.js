@@ -786,6 +786,7 @@
     'Chọn đối tượng trên layer cần mở khoá:': 'Select an object on the layer to unlock:', 'Chọn đối tượng trên layer cần giữ lại': 'Select objects on the layers to keep',
     'Chưa dùng LAYISO.': 'LAYISO has not been used.', 'Đã trả lại trạng thái layer.': 'Layer states restored.',
     'Đã tắt layer: {}': 'Layers turned off: {}', 'Đã đóng băng layer: {}': 'Layers frozen: {}', 'Đã khoá layer: {}': 'Layers locked: {}', 'Đã mở khoá layer: {}': 'Layers unlocked: {}',
+    'Vùng REGION ×{}: hiển thị bằng đường bao (đa tuyến kín); khi lưu sẽ ghi thành đa tuyến.': 'REGION ×{}: shown as boundaries (closed polylines); saved as polylines.',
     'Đã bật layer: {}': 'Layers turned on: {}', 'Đã rã băng layer: {}': 'Layers thawed: {}', 'Chỉ giữ layer: {}': 'Layers kept: {}',
   };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -227,6 +227,15 @@
   /** Xử lý trục pháp tuyến (OCS) khi extrusion Z = -1 (phổ biến với đối tượng đối xứng gương) */
   const ocsFlip = (rec) => gn(rec, 230, 1) < 0;
 
+  /** Dữ liệu ACIS của REGION: kho AcDs (DWG 2013+) / ACDSDATA (DXF 2013+) theo handle, hoặc văn bản SAT mã 1/3 (DXF cũ) */
+  function regionLoops(rec, ctx) {
+    if (!CAD.ACIS) return null;
+    if (!ctx.acis) { try { ctx.acis = ctx.acisSrc ? ctx.acisSrc() : new Map(); } catch (e) { ctx.acis = new Map(); } }
+    const h = String(gv(rec, 5, '') || '').trim().toUpperCase(); const sab = h && ctx.acis.get(h);
+    if (sab) return CAD.ACIS.regionLoops(sab);
+    const sat = []; for (const [c, v] of rec.g) if (c === 1 || c === 3) { if (c === 1 || !sat.length) sat.push(String(v)); else sat[sat.length - 1] += String(v); }
+    return sat.length ? CAD.ACIS.regionLoops(CAD.ACIS.decodeSat(sat)) : null;
+  }
   function convert(rec, ctx) {
     const o = common(rec); const flip = ocsFlip(rec);
     const fx = (p) => flip ? { x: -p.x, y: p.y } : p;
@@ -236,6 +245,12 @@
       case 'LINE': return [Object.assign(o, { type: 'line', p1: pt(rec, 10), p2: pt(rec, 11) })];
       case 'OLE2FRAME': return convertOle(rec, o, ctx);
       case 'MLINE': return convertMline(rec, o, ctx);
+      case 'REGION': { // vùng: hình ACIS → đường bao các mặt (đa tuyến kín), như AutoCAD hiển thị
+        const L = regionLoops(rec, ctx);
+        if (!L) { ctx.unsupported.REGION = (ctx.unsupported.REGION || 0) + 1; return []; }
+        ctx.regions = (ctx.regions || 0) + 1;
+        return L.map((l) => Object.assign({}, o, { type: 'pline', pts: l.pts.map((q) => (flip ? { x: -q.x, y: q.y, b: -q.b } : q)), closed: l.closed }));
+      }
       case 'WIPEOUT': { const pts = wipeoutPts(rec); return pts ? [Object.assign(o, { type: 'hatch', wipe: true, loops: [pts], pat: 'SOLID', scale: 1, ang: 0 })] : []; }
       case 'CIRCLE': return [Object.assign(o, { type: 'circle', c: fx(pt(rec, 10)), r: gn(rec, 40) })];
       case 'ARC': {
@@ -659,7 +674,7 @@
         const ne = pi(take(93) || '0');
         for (let k = 0; k < ne; k++) {
           const t = pi(take(72) || '0');
-          if (t === 1) { const x = +take(10), y = +take(20); take(11); take(21); loop.push({ x, y, b: 0 }); }
+          if (t === 1) { const x = +take(10), y = +take(20); const x1 = +take(11), y1 = +take(21); loop.push({ x, y, b: 0 }); if (ne === 1) loop.push({ x: x1, y: y1, b: 0 }); } // vòng chỉ một đoạn: giữ cả điểm cuối (diện tích 0, AutoCAD không tô)
           else if (t === 2) { const c = { x: +take(10), y: +take(20) }; const r = +take(40), s = +take(50), e = +take(51); const ccw = pi(take(73) ?? '1') !== 0; arcEdge(c, r, s, e, ccw, loop); }
           else if (t === 3) {
             const c = { x: +take(10), y: +take(20) }, mj = { x: +take(11), y: +take(21) }; const ratio = +take(40); let s = +take(50), e = +take(51); const ccw = pi(take(73) ?? '1') !== 0;
@@ -746,7 +761,15 @@
     const dwg = !!(u8 && CAD.DWG && CAD.DWG.isDwg(u8)); // DWG: đọc bằng bộ đọc riêng, cùng cấu trúc bản ghi với DXF
     const r = dwg ? CAD.DWG.parse(u8, prog) : parse(input, prog);
     if (prog) prog(0.35, 'convert');
-    const ctx = { doc, blocks: r.blocks, unsupported: r.unsupported, styles: r.styles || {}, depth: 0, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
+    const acisSrc = () => { // kho ACIS (chỉ dựng khi gặp REGION)
+      if (!CAD.ACIS) return new Map();
+      if (dwg) return CAD.ACIS.fromDwg(u8);
+      if (typeof input === 'string') return CAD.ACIS.fromDxfText(input);
+      const n = u8.length; let at = -1; // tìm "ACDSDATA" trong byte, giải mã từ đó (dữ liệu hex ASCII)
+      for (let i = 0; i + 8 <= n && at < 0; i++) if (u8[i] === 0x41 && u8[i + 1] === 0x43 && u8[i + 2] === 0x44 && u8[i + 3] === 0x53 && u8[i + 4] === 0x44 && u8[i + 5] === 0x41 && u8[i + 6] === 0x54 && u8[i + 7] === 0x41) at = i;
+      return at < 0 ? new Map() : CAD.ACIS.fromDxfText(new TextDecoder('latin1').decode(u8.subarray(at)));
+    };
+    const ctx = { doc, blocks: r.blocks, unsupported: r.unsupported, styles: r.styles || {}, depth: 0, acisSrc, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
     doc.reset();
     doc.layers = [];
     const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }
@@ -900,7 +923,7 @@
     doc.dirty = false; doc.clearUndo();
     doc.emit('change'); doc.emit('layers');
     const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = !dwg && /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : 'R2018';
-    return { count, unsupported: r.unsupported, version: av, dwg, engine: dwg && r.dwg ? r.dwg.engine : '' };
+    return { count, unsupported: r.unsupported, regions: ctx.regions || 0, version: av, dwg, engine: dwg && r.dwg ? r.dwg.engine : '' };
   }
 
   /* ================== GHI (R12 / AC1009) ================== */

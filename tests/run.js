@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -2245,6 +2245,30 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     const dh = new CAD.Doc(); CAD.DXF.load(dh, hx); const hh = dh.model[0];
     const n1 = CAD.Hatch.segments(hh).length, n0 = CAD.Hatch.segments(Object.assign({}, hh, { pdef: null })).length;
     ok(hh.pdef && hh.pdef.length === 1 && n1 > n0 * 3, `HATCH dùng mẫu nhúng trong bản vẽ (${n1} nét so với ${n0})`);
+    // REGION: hình ACIS (SAT văn bản đã mã hoá trong mã 1 của DXF cũ) → đường bao đa tuyến kín
+    {
+      const sat = ['700 0 1 0', '@33 Open Design Alliance ACIS Builder @12 ACIS 218.00 NT @24 Thu Apr 17 04:03:38 2025', '1 9.9999999999999995e-07 1e-10',
+        'body $-1 -1 $-1 $-1 $-1 $-1 #', 'point $-1 -1 $-1 0 0 0 #', 'point $-1 -1 $-1 10 0 0 #', 'point $-1 -1 $-1 10 10 0 #', 'point $-1 -1 $-1 0 10 0 #',
+        'vertex $-1 -1 $-1 $-1 $1 #', 'vertex $-1 -1 $-1 $-1 $2 #', 'vertex $-1 -1 $-1 $-1 $3 #', 'vertex $-1 -1 $-1 $-1 $4 #',
+        'straight-curve $-1 -1 $-1 0 0 0 1 0 0 I I #',
+        'edge $-1 -1 $-1 $5 0 $6 10 $-1 $9 forward @7 unknown #', 'edge $-1 -1 $-1 $7 0 $6 10 $-1 $9 forward @7 unknown #',
+        'edge $-1 -1 $-1 $7 0 $8 10 $-1 $9 forward @7 unknown #', 'edge $-1 -1 $-1 $8 0 $5 10 $-1 $9 forward @7 unknown #',
+        'point $-1 -1 $-1 7 5 0 #', 'vertex $-1 -1 $-1 $-1 $14 #', 'ellipse-curve $-1 -1 $-1 5 5 0 0 0 1 2 0 0 1 I I #',
+        'edge $-1 -1 $-1 $15 0 $15 6.283185307179586 $-1 $16 forward @7 unknown #', 'End-of-ACIS-data #'];
+      const enc = (t) => [...t].map((c) => (c === ' ' ? ' ' : c === 'A' ? '^ ' : String.fromCharCode(159 - c.charCodeAt(0)))).join('');
+      const L = CAD.ACIS.regionLoops(CAD.ACIS.decodeSat(sat.map(enc)));
+      const sq = L && L.find((l) => l.pts.length === 4), ci = L && L.find((l) => l.pts.length === 2);
+      ok(L && L.length === 2 && sq && sq.closed && Math.abs(E.area({ type: 'pline', closed: true, pts: sq.pts })) === 100, 'REGION (SAT): vòng vuông 4 cạnh, nối cả cạnh ngược chiều');
+      ok(ci && ci.closed && ci.pts.every((q) => Math.abs(Math.abs(q.b) - 1) < 1e-12) && Math.abs(Math.abs(E.area({ type: 'pline', closed: true, pts: ci.pts })) - Math.PI * 4) < 1e-9, 'REGION (SAT): lỗ tròn thành hai cung phình');
+      const P2 = (x) => x.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
+      const dr = new CAD.Doc(); const sr = CAD.DXF.load(dr, P2([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'REGION'], [5, 'AB'], [8, 'R'], [100, 'AcDbModelerGeometry'], [70, 1], ...sat.map((t) => [1, enc(t)]), [0, 'ENDSEC'], [0, 'EOF']]));
+      ok(sr.regions === 1 && !sr.unsupported.REGION && dr.model.length === 2 && dr.model.every((e) => e.type === 'pline' && e.layer === 'R'), 'DXF: REGION hiện thành đa tuyến, không còn bị bỏ qua');
+      // HATCH có vòng chỉ một đoạn thẳng (diện tích 0): giữ lại, không tô (như AutoCAD)
+      const hz = P2([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'HATCH'], [8, '0'], [2, 'ANSI31'], [70, 0], [71, 0], [91, 1], [92, 1], [93, 1], [72, 1], [10, 0], [20, 0], [11, 5], [21, 0], [97, 0],
+        [75, 1], [76, 1], [52, 0], [41, 1], [77, 0], [78, 0], [98, 0], [0, 'ENDSEC'], [0, 'EOF']]);
+      const dz = new CAD.Doc(); const sz = CAD.DXF.load(dz, hz);
+      ok(!sz.unsupported['HATCH (rỗng)'] && dz.model.length === 1 && dz.model[0].loops[0].length === 2 && CAD.Hatch.segments(dz.model[0]).length === 0, 'HATCH vòng một đoạn: giữ đối tượng, không tô');
+    }
     // Công cụ layer nhanh
     const dl = new CAD.Doc(); dl.addLayer ? dl.addLayer('A') : dl.layers.push({ name: 'A', color: 1, lt: 'CONTINUOUS', lw: -1, on: true, frozen: false, locked: false, plot: true });
     if (!dl.layers.find((l) => l.name === 'B')) dl.layers.push(Object.assign({}, dl.layers.find((l) => l.name === 'A'), { name: 'B' }));
