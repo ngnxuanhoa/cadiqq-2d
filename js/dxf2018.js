@@ -487,7 +487,7 @@
             break;
           }
           common('TEXT', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h); w(1, clean(e.text));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, stName(e));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, e.ob); w(7, stName(e));
           if (ha) wi(72, ha); if (ha || va) wp(11, e.p);
           w(100, 'AcDbText'); if (va) wi(73, va);
           break;
@@ -500,7 +500,7 @@
             }
           }
           common('ATTDEF', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h || 2.5); w(1, clean(flat(e.def)));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, stName(e));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, e.ob); w(7, stName(e));
           if (e.ha) wi(72, e.ha); if (e.ha || e.va) wp(11, e.p);
           w(100, 'AcDbAttributeDefinition'); wi(280, 0); w(3, clean(e.prompt || '')); w(2, clean(e.tag || 'TAG')); wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.va) wi(74, e.va); wi(280, 0);
           if (isML(e, e.def)) xd({ t: 'ml', v: String(e.def || '') });
@@ -526,7 +526,7 @@
                 mlEmb(t, t.text, false, a.mw ? a.mw * t.h / (a.h || 2.5) : 0); continue;
               }
               common('ATTRIB', t, ih, paper, null); w(100, 'AcDbText'); wp(10, t.p); w(40, t.h); w(1, clean(flat(t.text)));
-              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); w(7, stName(t.style ? t : a));
+              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, t.ob); w(7, stName(t.style ? t : a));
               if (t.ha) wi(72, t.ha); if (t.ha || t.va) wp(11, t.p);
               w(100, 'AcDbAttribute'); wi(280, 0); w(2, clean(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0); if (t.va) wi(74, t.va); wi(280, 0);
               if (isML(a, t.text)) xd({ t: 'ml', v: String(t.text || '') });
@@ -744,6 +744,7 @@
         else if (isFinite(+v)) w(c, +v);
       }
       const tx = d.tsn && tsByU.get(U(d.tsn)); w(340, tx ? tx.hh : h.styleStd);
+      for (const c of [341, 342, 343, 344]) { const n = d.bk && d.bk[c]; const br = n && brByName.get(U(n)); if (br) w(c, br.h); } // khối mũi tên riêng
     }
     w(0, 'ENDTAB');
     table('BLOCK_RECORD', h.tBR, brs.length);

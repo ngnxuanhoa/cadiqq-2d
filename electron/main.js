@@ -291,6 +291,35 @@ async function readDrawing(p, opts) {
 }
 
 /* ---------- IPC ---------- */
+/* ---------- Phông nét AutoCAD (.shx): CADIQQ không kèm tệp phông, tìm trên máy ----------
+   Thứ tự: thư mục bản vẽ (và Fonts con), thư mục phông của CADIQQ (lệnh SHXLOAD chép vào), thư mục Fonts của AutoCAD/Autodesk đã cài. */
+const shxName = (n) => { const b = path.basename(String(n || '')); return /^[^\\/:*?"<>|]{1,120}\.shx$/i.test(b) ? b : null; };
+const shxUserDir = () => path.join(app.getPath('userData'), 'fonts');
+let shxSys = null; // thư mục phông của phần mềm Autodesk đã cài (tìm một lần)
+function shxSysDirs() {
+  if (shxSys) return shxSys; shxSys = [];
+  const roots = process.platform === 'win32' ? [process.env.ProgramW6432, process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean).map((p) => path.join(p, 'Autodesk')) : process.platform === 'darwin' ? ['/Applications/Autodesk'] : [];
+  for (const r of [...new Set(roots)]) {
+    let subs = []; try { subs = fs.readdirSync(r, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().reverse(); } catch (e) { continue; } // bản mới trước
+    for (const s of subs) for (const f of ['Fonts', 'fonts']) { const p = path.join(r, s, f); try { if (fs.statSync(p).isDirectory()) { shxSys.push(p); break; } } catch (e) { /* không có */ } }
+  }
+  return shxSys;
+}
+function shxFind(dir, name) { // tìm không phân biệt hoa thường
+  try { const low = name.toLowerCase(); const f = fs.readdirSync(dir).find((x) => x.toLowerCase() === low); return f ? path.join(dir, f) : null; } catch (e) { return null; }
+}
+ipcMain.handle('shx-read', async (_e, name, docPath) => {
+  const n = shxName(name); if (!n) return null;
+  const dirs = []; if (docPath) { const d = path.dirname(String(docPath)); dirs.push(d, path.join(d, 'Fonts')); }
+  dirs.push(shxUserDir(), ...shxSysDirs());
+  for (const d of dirs) { const p = shxFind(d, n); if (!p) continue; try { const st = fs.statSync(p); if (st.size > 0 && st.size < 64 * 1048576) return fs.readFileSync(p); } catch (e) { /* bỏ qua */ } }
+  return null;
+});
+ipcMain.handle('shx-save', async (_e, name, bytes) => {
+  const n = shxName(name); if (!n || !bytes || bytes.length > 64 * 1048576) return false;
+  try { fs.mkdirSync(shxUserDir(), { recursive: true }); fs.writeFileSync(path.join(shxUserDir(), n), Buffer.from(bytes)); return true; } catch (e) { return false; }
+});
+
 ipcMain.handle('open-file', async (_e, given, opts) => {
   let p = given;
   if (!p) {

@@ -879,7 +879,7 @@ fn text_common(r: &mut Bits, o: &mut Obj, ver: u32) {
     if ver <= R14 {
         r.bd();
         let ip = r.rd2(); let ap = r.rd2(); let ex = r.bd3();
-        r.bd(); r.bd();
+        r.bd(); let ob = r.bd(); if ob != 0.0 { set(o, K::obl, n(ob)); }
         set(o, K::rot, n(r.bd())); set(o, K::ht, n(r.bd())); set(o, K::wf, n(r.bd()));
         let t = r.t(); set(o, K::text, Val::S(t));
         r.bs();
@@ -894,7 +894,7 @@ fn text_common(r: &mut Bits, o: &mut Obj, ver: u32) {
     if df & 2 != 0 { set(o, K::ap, Val::Null); } else { let x = r.dd(ip[0]); let y = r.dd(ip[1]); set(o, K::ap, Val::P2(x, y)); }
     let ex = r.be(); set(o, K::ex, p3(ex));
     r.bt();
-    if df & 4 == 0 { r.rd(); }
+    if df & 4 == 0 { let ob = r.rd(); if ob != 0.0 { set(o, K::obl, n(ob)); } }
     set(o, K::rot, n(if df & 8 != 0 { 0.0 } else { r.rd() }));
     set(o, K::ht, n(r.rd()));
     set(o, K::wf, n(if df & 0x10 != 0 { 1.0 } else { r.rd() }));

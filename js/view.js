@@ -136,6 +136,11 @@
     pixel() { return 1 / this.scale; }
     bb(e) { let b = this.bbc.get(e); if (!b) { b = E.bbox(e, this.doc); this.bbc.set(e, b); } return b; }
     invalidate() { this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev++; this.redraw(); }
+    /** Hình đối tượng đổi mà đối tượng không đổi (vd nạp phông nét SHX): bỏ mọi bộ nhớ đệm hình, chỉ mục không gian, bộ đệm GPU */
+    refreshGeometry() {
+      const d = this.doc; d._spatial = new WeakMap(); d.blockVer = (d.blockVer || 0) + 1; if (CAD.GL && CAD.GL.reset) CAD.GL.reset();
+      this.invalidate();
+    }
     /** Bộ nhớ đệm hình học (kích thước, khối) — xoá khi bản vẽ thay đổi */
     cached(e, k, f) { let m = this.gc.get(e); if (!m) { m = {}; this.gc.set(e, m); } if (!(k in m)) m[k] = f(); return m[k]; }
 
@@ -651,13 +656,20 @@
       if (hpx < 1.5) { // quá nhỏ: vẽ hộp xám
         const cr = E.textCorners(e); c.save(); c.globalAlpha = 0.35; c.beginPath(); c.moveTo(cr[0].x, cr[0].y); cr.forEach((q) => c.lineTo(q.x, q.y)); c.closePath(); c.fill(); c.restore(); return;
       }
-      const L = E.textLayout(e);
+      const S = CAD.SHX && CAD.SHX.strokes(e, this.doc);
+      if (S) { // phông nét SHX: vẽ bằng đường mảnh
+        const m = c.getTransform(); c.save(); c.strokeStyle = color; c.lineWidth = Math.max(c.lineWidth || 0, 1 / (Math.hypot(m.a, m.b) || 1)); c.lineCap = 'round'; c.lineJoin = 'round'; c.setLineDash([]); c.beginPath();
+        for (const P of S) { c.moveTo(P[0], P[1]); for (let i = 2; i < P.length; i += 2) c.lineTo(P[i], P[i + 1]); }
+        c.stroke(); c.restore(); return;
+      }
+      const L = E.textLayout(e); const ob = CAD.SHX ? CAD.SHX.obliqueOf(e, this.doc) : 0;
       c.save();
       c.translate(e.p.x, e.p.y); c.rotate(e.rot || 0); c.scale(1, -1);
       c.fillStyle = color; c.textBaseline = 'alphabetic';
       c.font = `${e.h * FONT_K}px ${FONT}`;
       for (const l of L.lines) {
-        if (e.wf && e.wf !== 1) { c.save(); c.translate(l.x, -l.y); c.scale(e.wf, 1); c.fillText(l.s, 0, 0); c.restore(); }
+        // nghiêng quanh đường chân chữ của từng dòng: x' = x + y·tan (trục y đã lật)
+        if ((e.wf && e.wf !== 1) || ob) { c.save(); c.translate(l.x, -l.y); if (ob) c.transform(1, 0, -Math.tan(ob * Math.PI / 180), 1, 0, 0); if (e.wf && e.wf !== 1) c.scale(e.wf, 1); c.fillText(l.s, 0, 0); c.restore(); }
         else c.fillText(l.s, l.x, -l.y);
       }
       c.restore();
@@ -742,11 +754,13 @@
       const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(LO ? LO.w : W, 3)}mm" height="${G.fmt(LO ? LO.h : H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
       const plotColor = (e) => { if (opts.mono) return '#000000'; const col = d.colorOf(e).toLowerCase(); return col === '#ffffff' ? '#000000' : col; };
       const textSvg = (t, col) => {
-        const L = E.textLayout(t); const p = t.p;
+        const SX = CAD.SHX && CAD.SHX.strokes(t, d);
+        if (SX) return SX.length ? `<path fill="none" stroke="${col}" stroke-width="${G.fmt(Math.max(0.13, t.layer ? d.lwOf(t) : 0), 3)}" stroke-linecap="round" stroke-linejoin="round" d="${SX.map((P) => { let s = 'M' + tx({ x: P[0], y: P[1] }); for (let i = 2; i < P.length; i += 2) s += ' L' + tx({ x: P[i], y: P[i + 1] }); return s; }).join(' ')}"/>` : ''; // phông nét SHX
+        const L = E.textLayout(t); const p = t.p; const ob = CAD.SHX ? CAD.SHX.obliqueOf(t, d) : 0;
         const s = L.lines.map((l) => {
           const q = G.add(p, G.rot({ x: l.x, y: l.y }, { x: 0, y: 0 }, t.rot || 0));
           const esc = l.s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-          return `<text x="0" y="0" transform="translate(${tx(q)}) rotate(${G.fmt(-G.deg((t.rot || 0) + TW), 3)})" font-family="Arial" font-size="${G.fmt(t.h * FONT_K * K, 4)}" fill="${col}">${esc}</text>`;
+          return `<text x="0" y="0" transform="translate(${tx(q)}) rotate(${G.fmt(-G.deg((t.rot || 0) + TW), 3)})${ob ? ` skewX(${G.fmt(-ob, 4)})` : ''}${t.wf && t.wf !== 1 ? ` scale(${G.fmt(t.wf, 4)},1)` : ''}" font-family="Arial" font-size="${G.fmt(t.h * FONT_K * K, 4)}" fill="${col}">${esc}</text>`;
         });
         return s.join('');
       };

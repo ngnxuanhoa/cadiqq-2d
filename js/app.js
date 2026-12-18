@@ -12,7 +12,7 @@
   class App {
     constructor() {
       this.doc = new CAD.Doc(); CAD.curDoc = this.doc;
-      this.view = new CAD.View($('#canvas'), this.doc);
+      this.view = new CAD.View($('#canvas'), this.doc); this.setupShx();
       this.selection = this.view.selection;
       CAD.Spatial.onLate = (ix) => { if (ix.doc === this.doc) this.view.invalidate(); }; // rà soát nền tìm thấy thay đổi chưa được báo: vẽ lại
       this.ui = new CAD.UI(this);
@@ -96,6 +96,39 @@
         else this.print(CAD.t(`Không có mẫu mới nào trong ${f.name}.`), 'err');
         this.ui.refreshAll();
       });
+    }
+    /** Phông nét SHX: nạp tệp theo tên khi cần vẽ (bản cài đặt: tìm ở thư mục bản vẽ, thư mục phông CADIQQ, AutoCAD); xong thì dựng lại hình chữ */
+    setupShx() {
+      if (!CAD.SHX) return;
+      CAD.SHX.setLoader(async (file) => {
+        if (!native || !native.shxRead) return null;
+        const r = await native.shxRead(file, this.doc.filePath || ''); return r ? new Uint8Array(r) : null;
+      }, (any) => { if (any) this.view.refreshGeometry(); this.reportShx(); });
+    }
+    /** Báo một lần cho mỗi bản vẽ: phông nét đã dùng / không tìm thấy */
+    reportShx() {
+      const st = CAD.SHX.status(this.doc); if (!st.length || st.some((x) => x.wait)) return;
+      const key = (this.doc.filePath || this.doc.fileName || '') + '|' + st.map((x) => x.n + x.ok).join(); if (this._shxRep === key) return; this._shxRep = key;
+      const ok = st.filter((x) => x.ok).map((x) => x.n), miss = st.filter((x) => !x.ok).map((x) => x.n + '.shx');
+      if (ok.length) this.print(CAD.t(`Phông nét SHX: ${ok.join(', ')}.`));
+      if (miss.length) this.print(CAD.t(`Không tìm thấy phông ${miss.join(', ')} — chữ dùng phông hệ thống. Nạp tệp phông bằng lệnh SHXLOAD.`));
+    }
+    /** Nạp tệp phông .shx (chọn / kéo thả): dùng ngay; bản cài đặt chép vào thư mục phông của CADIQQ để lần sau tự tìm */
+    loadShxFiles(files) {
+      Promise.all(files.map((f) => f.arrayBuffer().then(async (b) => {
+        const u = new Uint8Array(b); const F = CAD.SHX.register(f.name, u);
+        if (!F) { this.print(CAD.t(`${f.name}: không phải tệp phông SHX.`), 'err'); return null; }
+        if (native && native.shxSave) { try { await native.shxSave(f.name, u); } catch (e) { /* bỏ qua */ } }
+        return f.name;
+      }))).then((names) => {
+        const ok = names.filter(Boolean); if (!ok.length) return;
+        this.print(CAD.t(`Đã nạp phông: ${ok.join(', ')}.`)); this._shxRep = null; this.view.refreshGeometry();
+      });
+    }
+    pickShxFiles() {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.shx,.SHX'; inp.multiple = true;
+      inp.addEventListener('change', () => this.loadShxFiles([...inp.files]));
+      inp.click();
     }
     pickPatFiles() {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pat,.PAT'; inp.multiple = true;
@@ -515,6 +548,7 @@
       window.addEventListener('dragover', (e) => e.preventDefault());
       window.addEventListener('drop', (e) => {
         e.preventDefault(); const pats = [...e.dataTransfer.files].filter((x) => /\.pat$/i.test(x.name)); if (pats.length) { this.loadPatFiles(pats); return; }
+        const shx = [...e.dataTransfer.files].filter((x) => /\.shx$/i.test(x.name)); if (shx.length) { this.loadShxFiles(shx); return; }
         const f = e.dataTransfer.files[0]; if (!f || !/\.(dxf|dwg)$/i.test(f.name)) return; if (!this.confirmDiscard()) return;
         const p = native && native.pathOf ? native.pathOf(f) : null;
         f.arrayBuffer().then((b) => this.loadDXF(b, f.name, p));
@@ -657,6 +691,7 @@
     }
     afterLoad(st, name, path, fromDwg, t0) {
       this.doc.fileName = name; this.doc.filePath = path || null; this.doc.dirty = false;
+      if (CAD.SHX) { CAD.SHX.retry(); this._shxRep = null; CAD.SHX.prefetch(this.doc); } // phông chưa thấy: tìm lại (thư mục bản vẽ mới)
       this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
       this.crumb('đã mở ' + name);
       this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();

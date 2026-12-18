@@ -21,7 +21,7 @@
   const blockOf = (e, doc) => { const d = docOf(doc); return d && d.blocks ? d.blocks[String(e.name).toUpperCase()] : null; };
 
   /* ---------- Thuộc tính khối (ATTDEF trong định nghĩa, giá trị ATTRIB lưu ở tham chiếu: e.atts[TAG]) ---------- */
-  const attAsText = (a, text) => ({ type: 'text', p: a.p, h: a.h || 2.5, rot: a.rot || 0, text: text == null ? '' : String(text), ha: a.ha || 0, va: a.va || 0, wf: a.wf, layer: a.layer, color: a.color, lt: a.lt, lw: a.lw });
+  const attAsText = (a, text) => ({ type: 'text', p: a.p, h: a.h || 2.5, rot: a.rot || 0, text: text == null ? '' : String(text), ha: a.ha || 0, va: a.va || 0, wf: a.wf, style: a.style, ob: a.ob, layer: a.layer, color: a.color, lt: a.lt, lw: a.lw });
   const tagKey = (t) => String(t || '').trim().toUpperCase();
   /** Các định nghĩa thuộc tính của khối */
   const attDefs = (blk) => (blk && blk.ents ? blk.ents.filter((x) => x.type === 'attdef') : []);

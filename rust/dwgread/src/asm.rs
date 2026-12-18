@@ -405,6 +405,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             if let Some(ap) = gpt(o, K::ap) { P!(11, ap); }
             g.push((40, GV::N(gnum(o, K::ht)))); g.push((1, GV::S(txt(K::text)))); g.push((50, GV::N(deg(orz(K::rot, 0.0)))));
             g.push((41, GV::N(gnum(o, K::wf)))); g.push((72, GV::N(gnum(o, K::ha))));
+            if let Some(ob) = gn(o, K::obl).filter(|x| x.is_finite() && *x != 0.0) { g.push((51, GV::N(ob.to_degrees()))); }
             g.push((if otype == "TEXT" { 73 } else { 74 }, GV::N(gnum(o, K::va)))); ez!();
             if let Some(s) = gn(o, K::styleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((7, GV::S(s.clone()))); }
             if otype != "TEXT" {

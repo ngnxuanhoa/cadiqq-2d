@@ -1723,6 +1723,14 @@
     if (cad.pickPatFiles) cad.pickPatFiles(); else cad.print('Không mở được hộp chọn file.', 'err');
   });
 
+  def('SHXLOAD', ['NAPPHONG', 'FONTLOAD'], 'Nạp phông nét AutoCAD (.shx) để vẽ chữ như AutoCAD', function* (cad) {
+    const S = CAD.SHX; if (!S) return;
+    const st = S.status(cad.doc); const L = S.loaded();
+    if (st.length) cad.print(`Bản vẽ dùng phông nét: ${st.map((x) => x.n + (x.ok ? ' ✓' : ' ✗')).join(', ')}`);
+    if (L.length) cad.print(`Phông đã nạp: ${L.join(', ')}`);
+    if (cad.pickShxFiles) cad.pickShxFiles(); else cad.print('Không mở được hộp chọn file.', 'err');
+  });
+
   /* ================= KHỐI ================= */
   def('BLOCK', ['B', 'BMAKE'], 'Tạo khối từ các đối tượng', function* (cad) {
     const B = CAD.Blocks;

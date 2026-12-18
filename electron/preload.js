@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('cadNative', {
   printers: () => ipcRenderer.invoke('printers'),
   printHtml: (o) => ipcRenderer.invoke('print-html', o),
   printPdf: (o) => ipcRenderer.invoke('print-pdf', o),
+  shxRead: (name, docPath) => ipcRenderer.invoke('shx-read', name, docPath || ''),
+  shxSave: (name, bytes) => ipcRenderer.invoke('shx-save', name, bytes),
   pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch (e) { return null; } },
   onMenu: (fn) => ipcRenderer.on('menu', (_e, c) => fn(c)),
   ownTitleBar: process.platform !== 'darwin',

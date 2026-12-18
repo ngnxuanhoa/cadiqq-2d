@@ -153,6 +153,8 @@
         let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined) p = pt(rec, 11);
         if (ha === 3 || ha === 5) p = pt(rec, 10);
         const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') o.style = st; // STANDARD: mặc định, DXF thường bỏ mã 7
+        const ob = Math.round(gn(rec, 51, 0) * 1e9) / 1e9; if (ob) o.ob = ob; // góc nghiêng (độ) riêng của dòng chữ (DWG lưu radian: làm tròn)
+        else { const S0 = ctx.styles && ctx.styles[(st || 'STANDARD').toUpperCase()]; if (S0 && S0[2]) o.ob = 0; } // kiểu nghiêng nhưng chữ này thẳng
         return [Object.assign(o, { type: 'text', p, h: gn(rec, 40, 2.5), rot: gn(rec, 50) * D2R, text: unescapeText(gv(rec, 1, '')), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va, wf: gn(rec, 41, 1) })];
       }
       case 'MTEXT': {
@@ -162,10 +164,11 @@
         let rot = gn(rec, 50) * D2R; if (gv(rec, 11) !== undefined) rot = Math.atan2(gn(rec, 21), gn(rec, 11));
         // MTEXT không có hệ số rộng riêng: lấy của kiểu chữ (hoặc mã \W đầu chuỗi), như AutoCAD
         const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') o.style = st; // STANDARD: mặc định, DXF thường bỏ mã 7
-        const S = ctx.styles && ctx.styles[st.toUpperCase()]; let wf = S && S[0] > 0 ? S[0] : 1;
+        const S = ctx.styles && ctx.styles[(st || 'STANDARD').toUpperCase()]; let wf = S && S[0] > 0 ? S[0] : 1;
         { const m = /^(?:\{)?\\W([\d.]+)x?;/i.exec(s); if (m && +m[1] > 0) wf = +m[1]; }
         const mt = Object.assign(o, { type: 'text', p: pt(rec, 10), h: gn(rec, 40, 2.5), rot, text: mtextPlain(s), ha: (att - 1) % 3, va: 3 - Math.floor((att - 1) / 3) === 1 ? 1 : 3 - Math.floor((att - 1) / 3) });
         if (Math.abs(wf - 1) > 1e-9) mt.wf = wf;
+        if (S && S[2]) mt.ob = Math.round(S[2] / D2R * 1e9) / 1e9; // MTEXT nghiêng theo kiểu chữ
         return [mt];
       }
       case 'ELLIPSE': { // tâm, trục lớn theo WCS; pháp tuyến âm → tham số chạy ngược chiều
@@ -247,12 +250,15 @@
       const rot = gv(m, 11) !== undefined ? Math.atan2(gn(m, 21), gn(m, 11)) : gn(E2.main, 50) * D2R;
       const g = { p: pt(m, 10), h: gn(m, 40, gn(E2.main, 40, 2.5)), rot: G.normAng(rot), ha: (att - 1) % 3, va: r === 0 ? 3 : r === 1 ? 2 : 1, ml: true };
       const mw = gn(m, 41, 0); if (mw > 0) g.mw = mw;
+      const st = (gv(E2.main, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') g.style = st;
       return g;
     }
     const ha = pi(gv(rec, 72, '0')), va = pi(gv(rec, 74, '0'));
     let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined && ha !== 3 && ha !== 5) p = pt(rec, 11);
     const g = { p, h: gn(rec, 40, 2.5), rot: G.normAng(gn(rec, 50) * D2R), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va };
     const wf = gn(rec, 41, 1); if (wf !== 1) g.wf = wf;
+    const ob = Math.round(gn(rec, 51, 0) * 1e9) / 1e9; if (ob) g.ob = ob;
+    const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') g.style = st;
     if (mlX(rec) != null) g.ml = true; // ghi bởi CADIQQ ra DWG/DXF cũ: nhiều dòng giữ trong XDATA
     return g;
   }
@@ -314,6 +320,9 @@
     if (pf(m.get(142)) > 0) p.dimblk = 'tick';
     return p;
   }
+  /** Mũi tên là khối (DIMBLK…): tên khối mũi tên chuẩn của AutoCAD → kiểu CADIQQ vẽ được (gạch xiên, chấm); khác: giữ mũi tên kín */
+  const ARROW_KIND = { _ARCHTICK: 'tick', _OBLIQUE: 'tick', _INTEGRAL: 'tick', _DOT: 'dot', _DOTSMALL: 'dot', _DOTBLANK: 'dot', _SMALL: 'dot' };
+  CAD.DXF_ARROW_KIND = ARROW_KIND;
   /** Mã DXF của DIMSTYLE không giữ trong g: tên, handle, lớp con, handle kiểu chữ / mũi tên / kiểu đường, dữ liệu mở rộng */
   const dsSkip = (c) => c === 2 || c === 5 || c === 105 || c === 70 || c === 100 || c === 102 || c === 330 || (c >= 340 && c <= 347) || c >= 1000;
   function loadSyms(doc, r, hmap) {
@@ -325,12 +334,16 @@
       if (o.type !== 'STYLE') continue; const m = M(o); const n = nm(m.get(2)); const fl = pi(m.get(70)) || 0;
       if (!n || fl & 1) continue; // kiểu hình (shape) không tên
       stByH.set(hx(m.get(5)), n);
-      const t = { n, f: nm(m.get(3)), b: nm(m.get(4)), h: pf(m.get(40)) || 0, wf: pf(m.get(41)) || 1, ob: pf(m.get(50)) || 0, fl, gen: pi(m.get(71)) || 0 };
+      const t = { n, f: nm(m.get(3)), b: nm(m.get(4)), h: pf(m.get(40)) || 0, wf: pf(m.get(41)) || 1, ob: Math.round((pf(m.get(50)) || 0) * 1e9) / 1e9, fl, gen: pi(m.get(71)) || 0 };
       ts.push(t);
     }
     for (const o of T) {
       if (o.type !== 'DIMSTYLE') continue; const m = M(o); const n = nm(m.get(2)); if (!n) continue;
       const d = { n, p: dsProps(m), g: o.g.filter(([c]) => !dsSkip(c)) }; const tsn = stByH.get(hx(m.get(340))); if (tsn && tsn.toUpperCase() !== 'STANDARD') d.tsn = tsn;
+      // khối mũi tên riêng: 341 DIMLDRBLK, 342 DIMBLK, 343 DIMBLK1, 344 DIMBLK2 (handle BLOCK_RECORD → tên khối)
+      for (const c of [341, 342, 343, 344]) { const k = (r.blockRecords || {})[hx(m.get(c))]; if (k && doc.blocks[k]) (d.bk = d.bk || {})[c] = doc.blocks[k].name || k; }
+      if (!d.bk && m.has(105) === false) for (const [c, c2] of [[5, 342], [6, 343], [7, 344]]) { const k = nm(m.get(c)).toUpperCase(); if (k && doc.blocks[k]) (d.bk = d.bk || {})[c2] = doc.blocks[k].name || k; } // R12: tên khối
+      if (d.bk && !(pf(m.get(142)) > 0)) { const a = d.bk[pi(m.get(173)) ? 343 : 342]; const kd = a && ARROW_KIND[String(a).toUpperCase()]; if (kd) d.p.dimblk = kd; }
       ds.push(d);
     }
     const grpByH = new Map(); for (const o of T) if (o.type === 'GROUP') grpByH.set(hx(gv(o, 5, '')), o);
@@ -1069,7 +1082,7 @@
       for (const [k, g] of Object.entries(W)) {
         if (defs.has(k)) continue;
         const x = { tag: k, p: CAD.M.apply(inv, g.p), h: g.h / sc, rot: G.normAng((g.rot || 0) - (e.rot || 0)), layer: g.layer, color: g.color, lt: g.lt, lw: g.lw };
-        for (const f of ['ha', 'va', 'wf', 'hidden', 'ml', 'mw']) if (g[f]) x[f] = g[f];
+        for (const f of ['ha', 'va', 'wf', 'hidden', 'ml', 'mw', 'style', 'ob']) if (g[f]) x[f] = g[f];
         (e.xatts || (e.xatts = [])).push(x);
       }
     }
@@ -1174,7 +1187,7 @@
     for (const list of [doc.model, ...Object.values(doc.blocks).map((b) => b.ents || [])]) for (const e of list) if ((e.type === 'text' || e.type === 'attdef') && e.style) addT({ n: String(e.style) });
     const r12st = (e) => (e && e.style && tsU.has(UP(e.style)) && UP(e.style) !== 'STANDARD' ? r12n(String(e.style)) : null);
     const r12ds = [{ n: 'STANDARD', std: true, p: CAD.DEFAULT_DIMSTYLE }]; const cdsU = UP(SY && SY.cds) || 'STANDARD';
-    for (const d of (SY && SY.ds) || []) { if (UP(d.n) === 'STANDARD') r12ds[0].p = d.p; else r12ds.push({ n: d.n, p: d.p }); }
+    for (const d of (SY && SY.ds) || []) { if (UP(d.n) === 'STANDARD') { r12ds[0].p = d.p; r12ds[0].bk = d.bk; } else r12ds.push({ n: d.n, p: d.p, bk: d.bk }); }
     for (const d of r12ds) d.cur = UP(d.n) === cdsU; if (!r12ds.some((d) => d.cur)) r12ds[0].cur = true;
     const r12dn = (e) => { if (r12ds.length < 2) return null; const u = UP(e.dst) || cdsU; const d = r12ds.find((x) => UP(x.n) === u) || r12ds.find((x) => x.cur); return d.std ? 'STANDARD' : r12n(d.n); };
     w(0, 'TABLE'); w(2, 'LTYPE'); wi(70, usedLt.size);
@@ -1199,7 +1212,8 @@
     w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, r12ds.length);
     for (const d of r12ds) {
       const p = d.cur ? doc.dimStyle : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
-      w(0, 'DIMSTYLE'); w(2, d.std ? 'STANDARD' : r12n(d.n)); wi(70, 0); w(3, esc(p.dimpost || '')); w(4, ''); w(5, ''); w(6, ''); w(7, '');
+      const ab = (c) => { const n = d.bk && d.bk[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(n) : ''; }; // khối mũi tên riêng (R12: tên)
+      w(0, 'DIMSTYLE'); w(2, d.std ? 'STANDARD' : r12n(d.n)); wi(70, 0); w(3, esc(p.dimpost || '')); w(4, ''); w(5, ab(342)); w(6, ab(343)); w(7, ab(344));
       // R12 bắt buộc đủ bộ mã theo thứ tự: lấy của kiểu (mã DXF gốc rồi biến CADIQQ), còn lại mặc định ISO
       const m = new Map([[43, 3.75], [141, 2.5], [143, 25.4], [144, 1], [146, 1], [77, 1], [78, 8], [171, 2], [172, 1]]); for (const [c, v] of d.g || []) m.set(c, v);
       Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimasz : 0 }).forEach(([c, v]) => m.set(+c, v));
@@ -1268,7 +1282,7 @@
           const lines = E.textLines(e);
           if (lines.length > 1) { (E.explode(e) || []).forEach((t) => writeEnt(t, lay)); break; }
           w(0, 'TEXT'); props(e, lay); wp(10, e.p); w(40, e.h); w(1, esc(e.text)); if (r12st(e)) w(7, r12st(e));
-          if (e.rot) w(50, G.deg(e.rot));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.ob) w(51, e.ob);
           if (e.wf && e.wf !== 1) w(41, e.wf);
           const ha = e.ha || 0, va = e.va || 0;
           if (ha || va) { wi(72, ha); wp(11, e.p); wi(73, va); }
@@ -1276,7 +1290,7 @@
         }
         case 'attdef': {
           w(0, 'ATTDEF'); props(e, lay); wp(10, e.p); w(40, e.h || 2.5); w(1, esc(mlFlat(e.def))); w(3, esc(e.prompt || '')); w(2, esc(e.tag || 'TAG'));
-          wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf);
+          wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, e.ob); if (r12st(e)) w(7, r12st(e));
           if (e.ha || e.va) { wi(72, e.ha || 0); wp(11, e.p); wi(74, e.va || 0); }
           mlXd(e, e.def);
           break;
@@ -1294,7 +1308,7 @@
           if (ats.length) {
             for (const { a, t } of ats) {
               w(0, 'ATTRIB'); props(t, null); wp(10, t.p); w(40, t.h); w(1, esc(mlFlat(t.text))); w(2, esc(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0);
-              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf);
+              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, t.ob); if (r12st(t.style ? t : a)) w(7, r12st(t.style ? t : a));
               if (t.ha || t.va) { wi(72, t.ha || 0); wp(11, t.p); wi(74, t.va || 0); }
               mlXd(a, t.text);
             }

@@ -447,7 +447,12 @@
     setDims(d, list, cur) {
       if (!d.syms && list.length === 1 && UP(list[0].n) === 'STANDARD') { d.dimStyle = Object.assign({}, list[0].p); return; }
       const S = Syms.ensure(d), old = S.cds || 'Standard';
-      const ds = list.map((x) => { const o = S.ds.find((y) => UP(y.n) === UP(x.n)); return Object.assign({ g: [] }, o || {}, { n: x.n, p: Object.assign({}, x.p) }); });
+      const ds = list.map((x) => {
+        const o = S.ds.find((y) => UP(y.n) === UP(x.n)); const r = Object.assign({ g: [] }, o || {}, { n: x.n, p: Object.assign({}, x.p) });
+        const op = o && (UP(o.n) === UP(old) ? d.dimStyle : o.p); // đổi kiểu mũi tên trong hộp thoại: bỏ khối mũi tên riêng (DIMBLK…) của bản vẽ
+        if (r.bk && op && op.dimblk !== r.p.dimblk) { r.bk = Object.assign({}, r.bk); delete r.bk[342]; delete r.bk[343]; delete r.bk[344]; r.g = r.g.filter(([c]) => c !== 173); }
+        return r;
+      });
       S.ds = ds;
       if (UP(cur) !== UP(old)) for (const e of Syms.allEnts(d)) if (e.type === 'dim' && !e.dst) e.dst = old;
       S.cds = (ds.find((x) => UP(x.n) === UP(cur)) || ds[0]).n;
@@ -465,7 +470,7 @@
       S.cts = (S.ts.find((t) => UP(t.n) === UP(cur)) || S.ts[0]).n;
     },
     /** Gán kiểu chữ hiện hành cho chữ mới (tên, hệ số rộng) */
-    applyText(d, e) { const t = Syms.curText(d); if (!t || UP(t.n) === 'STANDARD') return e; e.style = t.n; if (t.wf && t.wf !== 1 && !(e.wf && e.wf !== 1)) e.wf = t.wf; return e; },
+    applyText(d, e) { const t = Syms.curText(d); if (!t || UP(t.n) === 'STANDARD') return e; e.style = t.n; if (t.wf && t.wf !== 1 && !(e.wf && e.wf !== 1)) e.wf = t.wf; if (+t.ob && e.ob == null) e.ob = +t.ob; return e; },
     /* ----- nhóm ----- */
     groups(d) { return (d.syms && d.syms.gr) || []; },
     /** Thêm nhóm: name rỗng → nhóm không tên (*A) */

@@ -145,7 +145,8 @@
     if (va === 3) y0 = -h; else if (va === 2) y0 = ((n - 1) * ls + h) / 2 - h; else if (va === 1) y0 = (n - 1) * ls + 0.3 * h; else y0 = (n - 1) * ls;
     const out = []; let w = 0;
     lines.forEach((s, i) => {
-      const lw = CAD.measureText(s, h) * (e.wf || 1); w = Math.max(w, lw);
+      const sw = CAD.SHX ? CAD.SHX.measure(e, s, h) : null; // phông nét SHX (nếu có tệp phông)
+      const lw = (sw != null ? sw : CAD.measureText(s, h)) * (e.wf || 1); w = Math.max(w, lw);
       const x = ha === 1 || ha === 4 ? -lw / 2 : ha === 2 ? -lw : 0;
       out.push({ s, x, y: y0 - i * ls, w: lw });
     });
@@ -509,7 +510,8 @@
     }
     if (e.type === 'text' && E.textLines(e).length > 1) {
       const L = E.textLayout(e);
-      return L.lines.map((l) => mk({ type: 'text', p: G.add(e.p, G.rot({ x: l.x, y: l.y }, { x: 0, y: 0 }, e.rot || 0)), rot: e.rot || 0, h: e.h, text: l.s, ha: 0, va: 0 }));
+      const ob = CAD.SHX ? CAD.SHX.obliqueOf(e) : e.ob; // từng dòng thành TEXT: giữ kiểu chữ, hệ số rộng, góc nghiêng (MTEXT nghiêng theo kiểu)
+      return L.lines.map((l) => { const t = mk({ type: 'text', p: G.add(e.p, G.rot({ x: l.x, y: l.y }, { x: 0, y: 0 }, e.rot || 0)), rot: e.rot || 0, h: e.h, text: l.s, ha: 0, va: 0 }); if (e.style) t.style = e.style; if (e.wf && e.wf !== 1) t.wf = e.wf; if (ob) t.ob = ob; return t; });
     }
     return null;
   };

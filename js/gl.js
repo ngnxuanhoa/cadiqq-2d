@@ -289,6 +289,8 @@
     }
     return out;
   }
+  /** tan góc nghiêng của chữ (0: thẳng) */
+  const obl = (e) => { const d = CAD.SHX ? CAD.SHX.obliqueOf(e) : 0; return d ? Math.tan(d * Math.PI / 180) : 0; };
   /** textQuads dùng bố cục dòng đã lưu trong atlas (AT.line): cùng phép tính, cùng thứ tự tạo ô ký tự */
   function textQuadsAT(e, AT, emit) {
     const lines = E.textLines(e); const h = e.h; const ls = h * E.TEXT_LS; const n = lines.length; const ha = e.ha || 0, va = e.va || 0;
@@ -297,13 +299,14 @@
     const fs = e.h * FONT_K, u = fs / SZ, wf = e.wf || 1;
     const r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), px = e.p.x, py = e.p.y;
     const LI = new Array(n); for (let i = 0; i < n; i++) { const li = AT.line(lines[i]); if (!li.ok) return null; LI[i] = li; }
+    const t = obl(e), sb = -(CELLH - BASE) * u * t, st = BASE * u * t; // nghiêng: dời ngang theo độ cao so với chân chữ
     for (let i = 0; i < n; i++) {
       const li = LI[i], w = li.wpx * k, lx = ha === 1 || ha === 4 ? -w / 2 : ha === 2 ? -w : 0, ly = y0 - i * ls; const P = li.pen, Gs = li.g;
       for (let j = 0; j < Gs.length; j++) {
         const g = Gs[j];
         const x0 = lx + (P[j] - (PAD + ML)) * u * wf, x1 = x0 + g.w * u * wf, y1 = ly + BASE * u, y0 = ly - (CELLH - BASE) * u;
-        const ax = px + co * x0 - si * y0, ay = py + si * x0 + co * y0, bx = px + co * x1 - si * y0, by = py + si * x1 + co * y0;
-        const cx = px + co * x1 - si * y1, cy = py + si * x1 + co * y1, dx = px + co * x0 - si * y1, dy = py + si * x0 + co * y1;
+        const ax = px + co * (x0 + sb) - si * y0, ay = py + si * (x0 + sb) + co * y0, bx = px + co * (x1 + sb) - si * y0, by = py + si * (x1 + sb) + co * y0;
+        const cx = px + co * (x1 + st) - si * y1, cy = py + si * (x1 + st) + co * y1, dx = px + co * (x0 + st) - si * y1, dy = py + si * (x0 + st) + co * y1;
         emit(ax, ay, bx, by, cx, cy, dx, dy, g);
       }
     }
@@ -313,6 +316,7 @@
     if (AT && emit) return textQuadsAT(e, AT, emit);
     const L = layoutFast(e, adv, kern); const fs = e.h * FONT_K, u = fs / SZ, wf = e.wf || 1;
     const r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), px = e.p.x, py = e.p.y; const out = emit ? null : [];
+    const t = obl(e), sb = -(CELLH - BASE) * u * t, st = BASE * u * t;
     // kiểm tra trước mọi ký tự có ô trong atlas (để không ghi dở dang)
     for (const l of L.lines) for (const ch of l.s) if (ch.trim() && !glyph(ch)) return null;
     for (const l of L.lines) {
@@ -323,8 +327,8 @@
         if (ch.trim()) {
           const g = glyph(ch);
           const x0 = l.x + (pen - (PAD + ML)) * u * wf, x1 = x0 + g.w * u * wf, y1 = l.y + BASE * u, y0 = l.y - (CELLH - BASE) * u;
-          const ax = px + co * x0 - si * y0, ay = py + si * x0 + co * y0, bx = px + co * x1 - si * y0, by = py + si * x1 + co * y0;
-          const cx = px + co * x1 - si * y1, cy = py + si * x1 + co * y1, dx = px + co * x0 - si * y1, dy = py + si * x0 + co * y1;
+          const ax = px + co * (x0 + sb) - si * y0, ay = py + si * (x0 + sb) + co * y0, bx = px + co * (x1 + sb) - si * y0, by = py + si * (x1 + sb) + co * y0;
+          const cx = px + co * (x1 + st) - si * y1, cy = py + si * (x1 + st) + co * y1, dx = px + co * (x0 + st) - si * y1, dy = py + si * (x0 + st) + co * y1;
           if (emit) emit(ax, ay, bx, by, cx, cy, dx, dy, g); else out.push([[ax, ay], [bx, by], [cx, cy], [dx, dy], g]);
         }
         pen += a;
@@ -659,6 +663,8 @@
       const AT = this.txt ? this.atlas : null; const tstyles = new Map();
       const adv = AT && ((ch) => AT.adv(ch)), glyph = AT && ((ch) => AT.glyph(ch)), kern = AT && ((x, y) => AT.kern(x, y));
       const pushText = (x, owner, color) => {
+        const SX = CAD.SHX && x.text && x.h > 0 ? CAD.SHX.strokes(x, doc) : null;
+        if (SX) { push(styleSlow({ color: color || doc.colorOf(x), lt: 'CONTINUOUS', lts: 1, lw: 0 }), SX, owner); return true; } // phông nét SHX: đường mảnh
         if (!AT || !x.text || !(x.h > 0)) return !!AT && !!x.h; // chữ rỗng: coi như đã vẽ
         color = color || doc.colorOf(x); const key = 't|' + color + LK; let s = tstyles.get(key); if (!s) { s = { key, color, chunks: [], cur: null, n: 0, stride: 4, ly: LY }; tstyles.set(key, s); }
         const start = s.n;
@@ -773,7 +779,9 @@
             const xt = x.type;
             if (SIMPLE[xt]) { if (straight(x)) { const a = grp(lines, x); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(x); }
             else if (TEXTY[xt]) {
-              if (!AT) { bad = true; break; } const tx = asText(x); if (!tx.text || !(tx.h > 0)) continue;
+              const tx = asText(x); const SX = CAD.SHX && tx.text && tx.h > 0 ? CAD.SHX.strokes(tx, doc) : null;
+              if (SX) { const a = grp(lines, Object.assign({}, x, { lt: 'CONTINUOUS' })); for (const P of SX) segsOf(a, P); continue; } // phông nét SHX
+              if (!AT) { bad = true; break; } if (!tx.text || !(tx.h > 0)) continue;
               const a = grp(texts, x);
               const ok = textQuads(tx, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => { a.push(ax, ay, g.u0, g.v1, bx, by, g.u1, g.v1, cx, cy, g.u1, g.v0, ax, ay, g.u0, g.v1, cx, cy, g.u1, g.v0, dx, dy, g.u0, g.v0); }, AT);
               if (!ok) { bad = true; break; }
@@ -825,7 +833,7 @@
       const one = (e) => {
         const t = e.type; setLay(e.layer, e.layer);
         if (SIMPLE[t]) { if (!visible(e)) return false; push(styleOf(e), tess(e, tol), e); return done(e); }
-        if (TEXTY[t] && AT) { if (visible(e) && pushText(asText(e), e)) { cnt.texts++; return done(e); } return false; }
+        if (TEXTY[t]) { if (visible(e) && pushText(asText(e), e)) { cnt.texts++; return done(e); } return false; } // không có atlas: chỉ chữ phông nét SHX
         if (t === 'hatch' && visible(e)) { const j = prepHatch(e); if (!j) return false; putHatch(e, j, e); cnt.hatches++; return done(e); }
         if (DIMS[t] && visible(e)) { const g = prepDim(e); if (!g) return false; putDim(e, g, e); cnt.dims++; return done(e); }
         if (t === 'insert' && visible(e)) {
@@ -985,6 +993,8 @@
     GLLayer, tess, SIMPLE, sdf, sdfRGBA, edt, textQuads, fillTris, fillTrisJS, fillTrisRS, patSegs, GLK, SDF_CUT, SDF_RAD, ATLAS_SZ: SZ,
     /** Lớp GPU dùng chung (null nếu máy không hỗ trợ WebGL) */
     layer() { if (shared === null) { shared = new GLLayer(); if (!shared.ok) shared = shared.gl ? shared : false; } return shared || null; },
+    /** Bỏ bộ đệm đã dựng (vd vừa nạp phông nét SHX: chữ đổi hình mà đối tượng không đổi) → lần vẽ sau dựng lại */
+    reset() { if (shared) { shared.cancelJob(); shared.built = null; shared._bc = null; } },
     INST: true, // chèn khối theo bản chia nét chung của định nghĩa khối (tắt: mỗi bản chèn chia nét riêng — để so sánh)
     MIN: 20000, // số đối tượng trong khung nhìn để chuyển sang GPU (chế độ Tự động)
   };

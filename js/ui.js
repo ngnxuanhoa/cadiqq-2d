@@ -554,10 +554,11 @@
           ta.addEventListener('change', () => app.commit('PROPS', () => { e.text = ta.value; })); row('Nội dung', ta);
           { const TL = CAD.Syms.textList(d); const ss = h('select'); for (const t of TL) ss.append(h('option', { value: t.n }, t.n)); const cu = TL.find((t) => t.n.toUpperCase() === String(e.style || 'Standard').toUpperCase());
             if (!cu && e.style) ss.append(h('option', { value: e.style }, e.style)); ss.value = cu ? cu.n : (e.style || TL[0].n);
-            ss.addEventListener('change', () => app.commit('PROPS', () => { const t = TL.find((x) => x.n === ss.value); if (!t || t.n.toUpperCase() === 'STANDARD') delete e.style; else e.style = t.n; if (t) { if (t.wf && t.wf !== 1) e.wf = t.wf; else delete e.wf; } }));
+            ss.addEventListener('change', () => app.commit('PROPS', () => { const t = TL.find((x) => x.n === ss.value); if (!t || t.n.toUpperCase() === 'STANDARD') delete e.style; else e.style = t.n; if (t) { if (t.wf && t.wf !== 1) e.wf = t.wf; else delete e.wf; if (+t.ob) e.ob = +t.ob; else delete e.ob; } }));
             row('Kiểu chữ', ss); }
           num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
           num('Hệ số rộng', () => e.wf || 1, (v) => { if (v > 0) e.wf = v; });
+          num('Góc nghiêng', () => CAD.SHX ? CAD.SHX.obliqueOf(e, d) : (e.ob || 0), (v) => { if (Math.abs(v) <= 85) { if (v) e.ob = v; else e.ob = 0; } });
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
           const ja = h('select'); ['Trái', 'Giữa', 'Phải'].forEach((n, i) => ja.append(h('option', { value: i }, n))); ja.value = String(e.ha === 4 ? 1 : (e.ha || 0));
           ja.addEventListener('change', () => app.commit('PROPS', () => { e.ha = +ja.value; })); row('Căn ngang', ja);

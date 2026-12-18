@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -2520,6 +2520,50 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       ok(E.gripInfo(e, d).some((g) => g.k === 'str'), 'có grip kéo giãn như AutoCAD'); }
     { const d = new CAD.Doc(); CAD.DXF.load(d, mk(25, 20)); const e = d.model.find((x) => x.type === 'insert'); CAD.curDoc = d; ok(e && e.name === '*U5' && !e.dyn, 'hình tính lại lệch hình *U → giữ *U (an toàn)'); }
     { const d = new CAD.Doc(); CAD.DXF.load(d, mk(20, 20, ['SC'])); const e = d.model.find((x) => x.type === 'insert'); CAD.curDoc = d; ok(e && e.name === '*U5' && !d.blocks.BAR.dyn, 'nút chưa hỗ trợ (Scale) → giữ *U'); }
+  }
+
+  console.log('— Phông nét SHX, chữ nghiêng, mũi tên khối riêng của kiểu kích thước');
+  {
+    // phông unifont tự tạo: 'I' = nét đứng cao 8 (chiều cao phông 8) rồi dời 4; 'L' = đứng xuống + ngang; '中' không có → '?'
+    const hd = Array.from('AutoCAD-86 unifont 1.0\r\n\x1a', (c) => c.charCodeAt(0));
+    const u16 = (v) => [v & 255, v >> 8], u32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24];
+    const info = [84, 0, 8, 2, 0, 0, 0, 0]; // tên "T", trên 8, dưới 2
+    const sh = (code, body) => [...u16(code), ...u16(body.length + 2), 65, 0, ...body];
+    const I = [2, 0x20, 1, 0x84, 2, 0x8c, 0x40, 0], L = [1, 0x84, 2, 0x8c, 1, 0x40, 2, 0x20, 0], Q = [1, 0x84, 0x40, 0x8c, 0x48, 2, 0x40, 0], SP = [2, 0x40, 0];
+    const bytes = new Uint8Array([...hd, ...u32(5), ...u16(info.length), ...info, ...sh(73, I), ...sh(76, L), ...sh(63, Q), ...sh(32, SP)]);
+    const F = CAD.SHX.parse(bytes); ok(F.kind === 'unifont' && F.above === 8 && F.defs.size === 4, 'SHX: đọc phông unifont');
+    const gI = CAD.SHX.glyph(F, 73); ok(gI.polys.length === 1 && gI.polys[0].join() === '2,0,2,8' && gI.adv === 6, 'SHX: nét ký tự (nhấc bút, vectơ, dời)');
+    CAD.SHX.register('thu.shx', bytes);
+    const d = new CAD.Doc(); CAD.curDoc = d; d.syms = { ts: [{ n: 'Standard', f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0 }, { n: 'NET', f: 'THU', b: '', h: 0, wf: 1, ob: 30 }], cts: 'Standard', ds: [], cds: 'Standard', gr: [] };
+    const t = { type: 'text', p: { x: 10, y: 0 }, h: 4, rot: 0, text: 'IL中', style: 'NET', layer: '0' };
+    near(E.textLayout(t).w, (6 + 6 + 4) * 0.5, 'SHX: độ rộng chữ theo bước ký tự của phông ("?" thay ký tự thiếu)');
+    const S = CAD.SHX.strokes(t, d); const tn = Math.tan(Math.PI / 6);
+    ok(S && S.length === 4 && Math.abs(S[0][2] - (10 + 1 + 4 * tn)) < 1e-9 && Math.abs(S[0][3] - 4) < 1e-9, 'SHX: nét chữ theo toạ độ bản vẽ, nghiêng theo kiểu chữ (30°)');
+    t.ob = 0; ok(Math.abs(CAD.SHX.strokes(t, d)[0][2] - 11) < 1e-9, 'SHX: góc nghiêng riêng của dòng chữ (TEXT mã 51) thay kiểu chữ');
+    ok(!CAD.SHX.strokes(Object.assign({}, t, { style: undefined }), d), 'phông TrueType: không vẽ bằng nét');
+    // góc nghiêng ghi / đọc lại (DXF 2018, R12, DWG)
+    const d2 = new CAD.Doc(); CAD.curDoc = d2; d2.syms = { ts: [{ n: 'Standard', f: 'txt', b: '', h: 0, wf: 1, ob: 0 }, { n: 'NG', f: 'romans.shx', b: 'gbcbig.shx', h: 0, wf: 1, ob: 15 }], cts: 'Standard', ds: [], cds: 'Standard', gr: [] };
+    d2.add({ type: 'text', p: { x: 0, y: 0 }, h: 2.5, rot: 0, text: 'Nghiêng', style: 'NG', ob: 15, layer: '0' }); d2.add({ type: 'text', p: { x: 0, y: 5 }, h: 2.5, rot: 0, text: 'Thẳng', style: 'NG', ob: 0, layer: '0' });
+    d2.add({ type: 'text', p: { x: 0, y: 10 }, h: 2.5, rot: 0, text: 'Hai\ndòng', style: 'NG', layer: '0' });
+    const back = (x) => { const r = new CAD.Doc(); CAD.DXF.load(r, x); return r; };
+    for (const [nm, r] of [['R2018', back(CAD.DXF.save(d2, { version: 'R2018' }))], ['R12', back(CAD.DXF.save(d2, { version: 'R12' }))], ['DWG', back(CAD.DWG.write(d2, { version: 'AC1032' }))], ['DWG 2000', back(CAD.DWG.write(d2, { version: 'AC1015' }))]]) {
+      const T = r.model.filter((e) => e.type === 'text'); CAD.curDoc = r;
+      ok(T.length === (nm === 'R12' ? 4 : 3) && CAD.SHX.obliqueOf(T[0], r) === 15 && CAD.SHX.obliqueOf(T[1], r) === 0 && T.slice(2).every((x) => CAD.SHX.obliqueOf(x, r) === 15), `${nm}: góc nghiêng chữ (riêng TEXT, MTEXT theo kiểu)`);
+      if (nm !== 'R12') ok(r.syms && r.syms.ts.some((x) => x.f === 'romans.shx' && x.b === 'gbcbig.shx'), `${nm}: giữ phông nét và bigfont của kiểu chữ`);
+    }
+    // mũi tên khối riêng (DIMBLK…): đọc tên khối, kiểu vẽ tương ứng, ghi lại
+    const d3 = new CAD.Doc(); CAD.curDoc = d3; const L0 = { layer: '0' };
+    d3.blocks._ARCHTICK = { name: '_ArchTick', base: { x: 0, y: 0 }, ents: [Object.assign({ type: 'line', p1: { x: -0.5, y: -0.5 }, p2: { x: 0.5, y: 0.5 } }, L0)] };
+    d3.blocks.MUITEN = { name: 'MuiTen', base: { x: 0, y: 0 }, ents: [Object.assign({ type: 'circle', c: { x: 0, y: 0 }, r: 0.5 }, L0)] };
+    d3.syms = { ts: [], cts: 'Standard', ds: [{ n: 'Standard', p: Object.assign({}, CAD.DEFAULT_DIMSTYLE), g: [] }, { n: 'KT', p: Object.assign({}, CAD.DEFAULT_DIMSTYLE, { dimblk: 'tick' }), g: [], bk: { 342: '_ArchTick', 341: 'MuiTen' } }], cds: 'Standard', gr: [] };
+    d3.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, layer: '0' });
+    for (const [nm, r] of [['R2018', back(CAD.DXF.save(d3, { version: 'R2018' }))], ['DWG', back(CAD.DWG.write(d3, { version: 'AC1032' }))], ['R12', back(CAD.DXF.save(d3, { version: 'R12' }))]]) {
+      const k = r.syms && r.syms.ds.find((x) => x.n.toUpperCase() === 'KT');
+      ok(k && k.bk && k.bk[342] === '_ArchTick' && (nm === 'R12' || k.bk[341] === 'MuiTen') && k.p.dimblk === 'tick', `${nm}: giữ khối mũi tên riêng của kiểu kích thước (DIMBLK, DIMLDRBLK)`);
+    }
+    const Y = CAD.Syms; CAD.curDoc = d3; const li = Y.dimList(d3).list; li[1].p.dimblk = 'closed'; Y.setDims(d3, li, 'Standard');
+    ok(!d3.syms.ds[1].bk[342] && d3.syms.ds[1].bk[341] === 'MuiTen', 'đổi kiểu mũi tên trong hộp thoại: bỏ khối mũi tên riêng (giữ mũi tên đường dẫn)');
+    CAD.curDoc = null;
   }
 
   console.log('— Kiểu chữ, kiểu kích thước theo bản vẽ, nhóm (GROUP)');
