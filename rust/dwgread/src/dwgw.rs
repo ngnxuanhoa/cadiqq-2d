@@ -412,6 +412,7 @@ impl<'a> Writer<'a> {
         let n_wipe = self.all.values().filter(|&&i| self.recs[i].ty == "WIPEOUT").count() as u32;
         self.cls = vec![Cls { dxf: "ACDBDICTIONARYWDFLT", cpp: "AcDbDictionaryWithDefault", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "ACDBPLACEHOLDER", cpp: "AcDbPlaceHolder", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "LAYOUT", cpp: "AcDbLayout", app: None, item: 0x1f3, pfl: 0, n: 0 }];
         if n_wipe > 0 { self.cls.push(Cls { dxf: "WIPEOUT", cpp: "AcDbWipeout", app: Some(WIPE_APP), item: 0x1f2, pfl: 127, n: n_wipe }); self.cls.push(Cls { dxf: "WIPEOUTVARIABLES", cpp: "AcDbWipeoutVariables", app: Some(WIPE_APP), item: 0x1f3, pfl: 0, n: 1 }); }
+        for (dxf, cpp) in DYN_CLS.iter() { let n = self.all.values().filter(|&&i| self.recs[i].ty == *dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: None, item: 0x1f3, pfl: 1153, n }); } }
         for (i, c) in self.cls.iter().enumerate() { self.class_num.insert(c.dxf, 500 + i as u32); }
         if vv >= 18 { self.class_num.insert("ACDBPLACEHOLDER", 80); self.class_num.insert("LAYOUT", 82); }
         /* --- tra cứu tên → handle --- */
@@ -938,9 +939,14 @@ impl<'a> Writer<'a> {
                 self.pack(h, d, hw);
             } else if ty == "XRECORD" {
                 // dữ liệu: RS mã + giá trị nhị phân theo mã (như AutoCAD); 280 đầu tiên sau AcDbXrecord = cờ nhân bản
-                let mut raw = BW::new(); let mut clone: Option<f64> = None; let mut seen = false;
-                for (c, v) in &r.body {
-                    let c = *c; if c == 100 { seen = true; continue; } if !seen { continue; }
+                let mut raw = BW::new(); let mut clone: Option<f64> = None; let mut seen = false; let mut skip = 0usize;
+                for (k, (c, v)) in r.body.iter().enumerate() {
+                    let c = *c; if skip > 0 { skip -= 1; continue; } if c == 100 { seen = true; continue; } if !seen { continue; }
+                    if (10..=18).contains(&c) { // điểm 3 chiều: mã + 3 số thực (y, z ở mã +10, +20 ngay sau)
+                        raw.rs(c as u32); raw.rd(js_number(v));
+                        for dz in [10, 20] { match r.body.get(k + 1 + skip) { Some((cc, vv2)) if *cc == c + dz => { raw.rd(js_number(vv2)); skip += 1; } _ => raw.rd(0.0) } }
+                        continue;
+                    }
                     if c == 280 && clone.is_none() { clone = Some(js_number(v)); continue; }
                     let x = js_number(v);
                     match c {
@@ -966,6 +972,8 @@ impl<'a> Writer<'a> {
                 let mut d = self.obj_start(tnum("GROUP"), Some(r), h); d.t(&r.s(300, "")); d.bsf(r.n(70, 0.0)); d.bsf(r.n(71, 1.0)); d.bl(ents.len() as i32);
                 let mut hw = self.obj_handles(Some(r), None); for x in &ents { hw.h(5, *x); }
                 self.pack(h, d, hw);
+            } else if is_dyn_obj(ty) {
+                self.write_dyn(r, h);
             } else if ty == "WIPEOUTVARIABLES" {
                 let mut d = self.obj_start(self.class_num["WIPEOUTVARIABLES"], Some(r), h); d.bsf(r.n(70, 1.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "ACDBPLACEHOLDER" {
@@ -1355,4 +1363,100 @@ pub fn opts_from(b: &[u8]) -> Option<Opts> {
         regions.insert(h as u64, Region { sab, inline, p0: (x, y) });
     }
     Some(Opts { ver, jday, jms, guid1: g1, guid2: g2, regions })
+}
+
+/* ================== Khối động: đồ thị ACAD_EVALUATION_GRAPH, tham số / grip / hành động, dữ liệu thể hiện ==================
+   Ngược với bộ đọc dynblk.rs: đọc các mã DXF (đúng thứ tự bộ ghi DXF của CADIQQ in ra) và mã hoá theo bit. */
+const DYN_CLS: [(&str, &str); 22] = [("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph"), ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr"), ("ACDB_BLOCKREPRESENTATION_DATA", "AcDbBlockRepresentationData"),
+    ("BLOCKLINEARPARAMETER", "AcDbBlockLinearParameter"), ("BLOCKXYPARAMETER", "AcDbBlockXYParameter"), ("BLOCKROTATIONPARAMETER", "AcDbBlockRotationParameter"), ("BLOCKFLIPPARAMETER", "AcDbBlockFlipParameter"),
+    ("BLOCKPOINTPARAMETER", "AcDbBlockPointParameter"), ("BLOCKVISIBILITYPARAMETER", "AcDbBlockVisibilityParameter"), ("BLOCKLINEARGRIP", "AcDbBlockLinearGrip"), ("BLOCKXYGRIP", "AcDbBlockXYGrip"),
+    ("BLOCKROTATIONGRIP", "AcDbBlockRotationGrip"), ("BLOCKFLIPGRIP", "AcDbBlockFlipGrip"), ("BLOCKVISIBILITYGRIP", "AcDbBlockVisibilityGrip"), ("BLOCKSTRETCHACTION", "AcDbBlockStretchAction"),
+    ("BLOCKMOVEACTION", "AcDbBlockMoveAction"), ("BLOCKSCALEACTION", "AcDbBlockScaleAction"), ("BLOCKROTATEACTION", "AcDbBlockRotateAction"), ("BLOCKFLIPACTION", "AcDbBlockFlipAction"),
+    ("BLOCKARRAYACTION", "AcDbBlockArrayAction"), ("BLOCKALIGNMENTPARAMETER", "AcDbBlockAlignmentParameter"), ("BLOCKBASEPOINTPARAMETER", "AcDbBlockBasepointParameter")];
+fn is_dyn_obj(t: &str) -> bool { DYN_CLS.iter().any(|x| x.0 == t) }
+/// con trỏ đọc tuần tự các mã của bản ghi (tìm mã kế tiếp từ vị trí hiện tại)
+struct Cur<'a> { b: &'a [(i32, V)], i: usize }
+impl<'a> Cur<'a> {
+    fn find(&self, c: i32) -> Option<usize> { (self.i..self.b.len()).find(|&j| self.b[j].0 == c) }
+    fn take(&mut self, c: i32) -> Option<&'a V> { let j = self.find(c)?; self.i = j + 1; Some(&self.b[j].1) }
+    fn n(&mut self, c: i32) -> f64 { self.take(c).map(|v| { let x = pf(v); if x.is_finite() { x } else { 0.0 } }).unwrap_or(0.0) }
+    fn s(&mut self, c: i32) -> String { self.take(c).map(vstr).unwrap_or_default() }
+    fn hx(&mut self, c: i32) -> u64 { self.take(c).map(|v| hn(pint(v, 16))).unwrap_or(0) }
+    fn p3(&mut self, c: i32) -> P3 { let st = if c == 140 { 1 } else { 10 }; P3 { x: self.n(c), y: self.n(c + st), z: self.n(c + 2 * st) } }
+    fn count(&self, c: i32) -> usize { self.b[self.i..].iter().filter(|x| x.0 == c).count() }
+}
+impl<'a> Writer<'a> {
+    fn write_dyn(&self, r: &Rec, h: u64) {
+        let ty = r.ty.as_str(); let Some(&t) = self.class_num.get(ty) else { return };
+        let mut d = self.obj_start(t, Some(r), h); let mut hw = self.obj_handles(Some(r), None);
+        let mut c = Cur { b: &r.body, i: 0 };
+        if ty == "ACAD_EVALUATION_GRAPH" {
+            d.blf(c.n(96)); d.blf(c.n(97)); let nn = c.count(360); d.bl(nn as i32);
+            for _ in 0..nn { d.blf(c.n(91)); d.blf(c.n(93)); d.blf(c.n(95)); hw.h(3, c.hx(360)); for _ in 0..4 { d.blf(c.n(92)); } }
+            let ne = c.count(94); d.bl(ne as i32);
+            for _ in 0..ne { d.blf(c.n(92)); d.blf(c.n(93)); d.blf(c.n(94)); d.blf(c.n(91)); d.blf(c.n(91)); for _ in 0..5 { d.blf(c.n(92)); } }
+            self.pack(h, d, hw); return;
+        }
+        if ty == "ACDB_BLOCKREPRESENTATION_DATA" { d.bsf(c.n(70)); hw.h(4, c.hx(340)); self.pack(h, d, hw); return; }
+        // AcDbEvalExpr: -1, phiên bản 33/427, không có giá trị (-9999), id nút
+        d.bl(-1); d.bl(33); d.bl(427); d.bs(-9999); d.blf(c.n(90)); c.n(98); c.n(99);
+        if ty == "BLOCKGRIPLOCATIONCOMPONENT" { d.blf(c.n(91)); d.t(&c.s(300)); self.pack(h, d, hw); return; }
+        // AcDbBlockElement: tên, phiên bản nút 25/104, 1071
+        d.t(&c.s(300)); c.n(98); c.n(99); d.bl(25); d.bl(104); d.blf(c.n(1071));
+        let list = |d: &mut BW, c: &mut Cur, cc: i32, ic: i32, tc: i32| { let n = c.n(cc) as i32; d.bl(n); for _ in 0..n.max(0) { d.blf(c.n(ic)); d.t(&c.s(tc)); } };
+        let vset = |d: &mut BW, c: &mut Cur, fc: i32, c1: i32, nc: i32, lc: i32| { d.blf(c.n(fc)); d.bd(c.n(c1)); d.bd(c.n(c1 + 1)); d.bd(c.n(c1 + 2)); let n = c.n(nc) as i32; d.bl(n); for _ in 0..n.max(0) { d.bd(c.n(lc)); } };
+        let is_param = ty.ends_with("PARAMETER"); let is_grip = ty.ends_with("GRIP");
+        if is_param {
+            d.b(truthy(c.n(280))); d.b(truthy(c.n(281)));
+            if matches!(ty, "BLOCKPOINTPARAMETER" | "BLOCKVISIBILITYPARAMETER" | "BLOCKBASEPOINTPARAMETER") {
+                d.bd3(c.p3(1010)); let g = c.n(93); list(&mut d, &mut c, 170, 91, 301); list(&mut d, &mut c, 171, 92, 302); d.blf(g);
+            } else {
+                d.bd3(c.p3(1010)); d.bd3(c.p3(1011)); c.n(170); let ids = [c.n(91), c.n(91), c.n(91), c.n(91)];
+                for k in 0..4 { list(&mut d, &mut c, 171 + k, 92 + k, 301 + k); } for v in ids { d.blf(v); } d.blf(c.n(177));
+            }
+            match ty {
+                "BLOCKLINEARPARAMETER" => { d.t(&c.s(305)); d.t(&c.s(306)); d.bd(c.n(140)); c.s(307); vset(&mut d, &mut c, 96, 141, 175, 144); }
+                "BLOCKROTATIONPARAMETER" => { let at = c.i; c.s(305); c.s(306); let p = c.p3(1011); c.i = at; d.bd3(p); d.t(&c.s(305)); d.t(&c.s(306)); c.p3(1011); d.bd(c.n(140)); c.s(307); vset(&mut d, &mut c, 96, 141, 175, 144); }
+                "BLOCKXYPARAMETER" => { for k in 305..=308 { d.t(&c.s(k)); } d.bd(c.n(141)); d.bd(c.n(140)); c.s(309); vset(&mut d, &mut c, 97, 146, 176, 149); c.s(410); vset(&mut d, &mut c, 96, 142, 175, 145); }
+                "BLOCKFLIPPARAMETER" => { for k in 305..=308 { d.t(&c.s(k)); } d.bd3(c.p3(1012)); let t9 = c.s(309); d.blf(c.n(96)); d.t(&t9); }
+                "BLOCKPOINTPARAMETER" => { d.t(&c.s(303)); d.t(&c.s(304)); d.bd3(c.p3(1011)); }
+                "BLOCKBASEPOINTPARAMETER" => { d.bd3(c.p3(1011)); d.bd3(c.p3(1012)); }
+                "BLOCKALIGNMENTPARAMETER" => { d.b(truthy(c.n(280))); }
+                "BLOCKVISIBILITYPARAMETER" => {
+                    d.b(truthy(c.n(281))); d.t(&c.s(301)); d.t(&c.s(302)); d.b(truthy(c.n(91)));
+                    let n = c.n(93) as i32; d.bl(n); for _ in 0..n.max(0) { hw.h(5, c.hx(331)); }
+                    let ns = c.n(92) as i32; d.bl(ns);
+                    for _ in 0..ns.max(0) { d.t(&c.s(303)); let a = c.n(94) as i32; let hs: Vec<u64> = (0..a.max(0)).map(|_| c.hx(332)).collect(); let b = c.n(95) as i32; let hs2: Vec<u64> = (0..b.max(0)).map(|_| c.hx(333)).collect();
+                        d.bl(a); d.bl(b); for x in hs { hw.h(5, x); } for x in hs2 { hw.h(5, x); } }
+                }
+                _ => {}
+            }
+        } else if is_grip {
+            d.blf(c.n(91)); d.blf(c.n(92)); d.bd3(c.p3(1010)); d.b(truthy(c.n(280))); d.blf(c.n(93));
+            if ty == "BLOCKLINEARGRIP" { d.bd3(c.p3(140)); }
+            else if ty == "BLOCKFLIPGRIP" { let p = c.p3(140); d.blf(c.n(93)); d.bd3(p); }
+        } else {
+            // AcDbBlockAction: DXF 70 + 91…, 71 + 330…, 1010 → DWG điểm, chọn, phụ thuộc
+            let n = c.n(70) as i32; let ids: Vec<f64> = (0..n.max(0)).map(|_| c.n(91)).collect(); let m = c.n(71) as i32; let hs: Vec<u64> = (0..m.max(0)).map(|_| c.hx(330)).collect();
+            d.bd3(c.p3(1010)); d.bl(m); for x in hs { hw.h(5, x); } d.bl(n); for v in ids { d.blf(v); }
+            let with_base = |d: &mut BW, c: &mut Cur| { let a = c.n(92); let b = c.n(93); let t1 = c.s(301); let t2 = c.s(302); let p = c.p3(1011); let f = c.n(280); let q = c.p3(1012); d.bd3(p); d.blf(a); d.t(&t1); d.blf(b); d.t(&t2); d.b(truthy(f)); d.bd3(q); };
+            let pairs = |d: &mut BW, c: &mut Cur, k: i32, ic: i32, tc: i32| { let ids: Vec<f64> = (0..k).map(|i| c.n(ic + i)).collect(); let ts: Vec<String> = (0..k).map(|i| c.s(tc + i)).collect(); for i in 0..k as usize { d.blf(ids[i]); d.t(&ts[i]); } };
+            match ty {
+                "BLOCKMOVEACTION" => { d.blf(c.n(92)); d.t(&c.s(301)); d.blf(c.n(93)); d.t(&c.s(302)); d.bd(c.n(140)); d.bd(c.n(141)); d.rc(tu32(c.n(280))); }
+                "BLOCKSTRETCHACTION" => {
+                    d.blf(c.n(92)); d.t(&c.s(301)); d.blf(c.n(93)); d.t(&c.s(302));
+                    let n = c.n(72) as i32; d.bl(n); for _ in 0..n.max(0) { let x = c.n(1011); let y = c.n(1021); d.rd2(P3 { x, y, z: 0.0 }); }
+                    let n = c.n(73) as i32; d.bl(n); for _ in 0..n.max(0) { hw.h(5, c.hx(331)); let k = c.n(74) as i32; d.bl(k); for _ in 0..k.max(0) { d.blf(c.n(94)); } }
+                    let n = c.n(75) as i32; d.bl(n); for _ in 0..n.max(0) { d.blf(c.n(95)); let k = c.n(76) as i32; d.bl(k); for _ in 0..k.max(0) { d.blf(c.n(94)); } }
+                    d.bd(c.n(140)); d.bd(c.n(141)); d.rc(tu32(c.n(280)));
+                }
+                "BLOCKSCALEACTION" => { with_base(&mut d, &mut c); pairs(&mut d, &mut c, 3, 94, 303); d.rc(0); }
+                "BLOCKROTATEACTION" => { with_base(&mut d, &mut c); d.blf(c.n(94)); d.t(&c.s(303)); }
+                "BLOCKFLIPACTION" => { pairs(&mut d, &mut c, 4, 92, 301); }
+                "BLOCKARRAYACTION" => { pairs(&mut d, &mut c, 4, 92, 301); d.bd(c.n(140)); d.bd(c.n(141)); }
+                _ => {}
+            }
+        }
+        self.pack(h, d, hw);
+    }
 }

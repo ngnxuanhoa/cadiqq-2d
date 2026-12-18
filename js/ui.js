@@ -612,6 +612,18 @@
               num('Góc (cực)', () => +G.deg(B.polarVal(D, e).a).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { polar: { d: B.polarVal(D, e).d, a: G.normAng(G.rad(v)) } }); });
             }
             if (D.rot) num('Góc xoay (tham số)', () => +G.deg(e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang : D.rot.a0 || 0).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { ang: G.normAng(G.rad(v)) }); });
+            if (D.ag) { // tham số theo đồ thị AutoCAD: tên do khối đặt (không dịch)
+              const val = (id) => B.agRun(blk, e, d, blk.ents).vals[id];
+              const setGv = (id, v) => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [id]: v }) }); };
+              const nm = (P, suf) => h('span', { 'data-noi18n': true }, (P.label || P.name || '#' + P.id) + (suf || ''));
+              for (const P of D.ag.params) {
+                if (P.t === 'lin') num(nm(P), () => val(P.id), (v) => { if (v > 0) setGv(P.id, v); });
+                else if (P.t === 'pt') { num(nm(P, ' X'), () => P.p1.x + val(P.id).x, (v) => setGv(P.id, { x: v - P.p1.x, y: val(P.id).y })); num(nm(P, ' Y'), () => P.p1.y + val(P.id).y, (v) => setGv(P.id, { x: val(P.id).x, y: v - P.p1.y })); }
+                else if (P.t === 'xy') { num(nm(P, ' X'), () => val(P.id).x, (v) => setGv(P.id, { x: v, y: val(P.id).y })); num(nm(P, ' Y'), () => val(P.id).y, (v) => setGv(P.id, { x: val(P.id).x, y: v })); }
+                else if (P.t === 'rot') num(nm(P), () => +G.deg(val(P.id)).toFixed(6), (v) => setGv(P.id, G.normAng(G.rad(v))));
+                else if (P.t === 'flip') { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = val(P.id) ? '1' : '0'; sf.addEventListener('change', () => app.commit('PROPS', () => setGv(P.id, sf.value === '1'))); row(nm(P), sf); }
+              }
+            }
           }
           if (e.attPos && Object.keys(e.attPos).length) {
             const rb = h('button', { class: 'btn' }, 'Đặt lại vị trí thuộc tính'); rb.addEventListener('click', () => app.commit('PROPS', () => { delete e.attPos; })); row('', rb);

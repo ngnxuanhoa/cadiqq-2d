@@ -814,8 +814,15 @@ console.log('— KHỐI ĐỘNG (hiển thị / lật / kéo giãn)');
     const plain = txt.replace(/\r\n1001\r\nCADIQQ\r\n(1000\r\n[^\r\n]*\r\n)+/g, '\r\n');
     const d3 = new CAD.Doc(); CAD.DXF.load(d3, plain); CAD.curDoc = d;
     const r3 = d3.model.find((e) => e.type === 'insert'); const e3 = B.expand(r3, d3);
-    ok(r3 && r3.name.startsWith('*U') && e3.length === 1 && Math.abs(Math.min(...e3[0].pts.map((p) => p.x)) - 80) < 1e-9, `${ver}: AutoCAD/phần mềm khác thấy hình thể hiện (*U)`);
+    ok(r3 && (r3.name.startsWith('*U') || (ver === 'R2018' && r3.name === 'CUA')) && e3.length === 1 && Math.abs(Math.min(...e3[0].pts.map((p) => p.x)) - 80) < 1e-9, `${ver}: AutoCAD/phần mềm khác thấy hình thể hiện (*U)`);
+    if (ver === 'R2018') ok(r3.name === 'CUA' && r3.dyn.dist === 20 && r3.dyn.flip && r3.dyn.vis === 'Dong', 'R2018: đồ thị ACAD_ENHANCEDBLOCK đọc lại được tham số (không cần XDATA CADIQQ)');
     ok(d3.blocks.CUA && d3.blocks.CUA.ents.length === 2, `${ver}: điểm ẩn mang định nghĩa không hiện ở phần mềm khác`);
+  }
+  // DWG: đồ thị khối động ghi theo bit, đọc lại được tham số
+  if (CAD.DWGRS && CAD.DWGRS.dwgWrite) for (const v of ['AC1015', 'AC1032']) {
+    const u = CAD.DWG.write(d, { version: v }); const d5 = new CAD.Doc(); CAD.DXF.load(d5, u); CAD.curDoc = d;
+    const r5 = d5.model.find((e) => e.type === 'insert');
+    ok(r5 && r5.name === 'CUA' && r5.dyn.dist === 20 && r5.dyn.flip && r5.dyn.vis === 'Dong' && JSON.stringify(B.expand(r5, d5).map((x) => x.pts)) === JSON.stringify(B.expand(ins2, d).map((x) => x.pts)), `DWG ${v}: đồ thị khối động đọc lại được tham số`);
   }
   // Khối động của AutoCAD: *U là hình thể hiện, BLOCKVISIBILITYPARAMETER chứa các trạng thái
   const P = (a) => a.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';

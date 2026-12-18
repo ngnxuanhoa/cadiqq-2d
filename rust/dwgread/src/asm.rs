@@ -102,6 +102,32 @@ fn xrec_pairs(b: &[u8], ver: u32) -> Vec<(i32, f64)> {
     }
     out
 }
+/// Dữ liệu XRECORD (DWG) → cặp mã đủ loại (số, chuỗi, điểm tách 10/20/30, handle hex) như DXF. Lỗi → dừng.
+fn xrec_g(b: &[u8], ver: u32, cp: u32) -> G {
+    let mut i = 0usize; let mut out: G = Vec::new();
+    let u16at = |i: usize| -> Option<usize> { b.get(i..i + 2).map(|s| u16::from_le_bytes([s[0], s[1]]) as usize) };
+    let f8 = |i: usize| -> Option<f64> { b.get(i..i + 8).map(|s| f64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])) };
+    while i + 2 <= b.len() {
+        let c = match u16at(i) { Some(c) => c as i32, None => break }; i += 2;
+        match c {
+            0..=9 | 100..=102 | 300..=309 | 410..=419 | 430..=439 | 470..=479 | 999..=1003 | 1006..=1009 => {
+                let Some(l) = u16at(i) else { break }; i += 2;
+                if ver >= R2007 { let Some(s) = b.get(i..i + l * 2) else { break }; out.push((c, GV::S(s.chunks(2).map(|q| u16::from_le_bytes([q[0], q[1]])).take_while(|&w| w != 0).collect()))); i += l * 2; }
+                else { i += 1; let Some(s) = b.get(i..i + l) else { break }; let mut v = s.to_vec(); while v.last() == Some(&0) { v.pop(); } out.push((c, GV::S(decode_ansi(&v, cp)))); i += l; }
+            }
+            10..=17 | 1010..=1013 => { let (Some(x), Some(y), Some(z)) = (f8(i), f8(i + 8), f8(i + 16)) else { break }; out.push((c, GV::N(x))); out.push((c + 10, GV::N(y))); out.push((c + 20, GV::N(z))); i += 24; }
+            18..=59 | 140..=149 | 210..=239 | 460..=469 | 1014..=1059 => { let Some(x) = f8(i) else { break }; out.push((c, GV::N(x))); i += 8; }
+            60..=79 | 170..=179 | 270..=279 | 370..=389 | 400..=409 | 1060..=1070 => { let Some(s) = b.get(i..i + 2) else { break }; out.push((c, GV::N(i16::from_le_bytes([s[0], s[1]]) as f64))); i += 2; }
+            90..=99 | 420..=429 | 440..=459 | 1071 => { let Some(s) = b.get(i..i + 4) else { break }; out.push((c, GV::N(i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64))); i += 4; }
+            160..=169 => { i += 8; }
+            280..=299 => { let Some(&v) = b.get(i) else { break }; out.push((c, GV::N(v as f64))); i += 1; }
+            310..=319 | 1004 => { let Some(&l) = b.get(i) else { break }; i += 1 + l as usize; }
+            320..=369 | 390..=399 | 1005 => { let Some(s) = b.get(i..i + 8) else { break }; out.push((c, GV::S(lit(&format!("{:X}", u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])))))); i += 8; }
+            _ => break,
+        }
+    }
+    out
+}
 fn hex(h: f64) -> U16 {
     if h < 0.0 { let mut v = lit("-"); v.extend(hex(-h)); return v; }
     lit(&format!("{:X}", h as u64))
@@ -284,6 +310,8 @@ struct X<'a> {
     app_name: &'a HashMap<u64, U16>,
     /// MLINESTYLE (handle) → mã nhóm ghép vào cuối MLINE
     mls: &'a HashMap<u64, G>,
+    /// INSERT của khối động (handle → từ điển mở rộng): ghi 102 {ACAD_XDICTIONARY / 360 như DXF
+    dynx: &'a HashMap<u64, f64>,
     ver: u32,
     cp: u32,
     paper: bool,
@@ -301,6 +329,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
     let deg = |a: f64| a * R2D;
     let handle = x.objs[oi].0;
     g.push((5, GV::S(hex(handle))));
+    if let Some(xd) = x.dynx.get(&hk(handle)) { g.push((102, GV::S(lit("{ACAD_XDICTIONARY")))); g.push((360, GV::S(hex(*xd)))); g.push((102, GV::S(lit("}")))); }
     let ln = gn(o, K::layerH).and_then(|h| x.layer_name.get(&hk(h))).cloned().unwrap_or_else(|| lit("0"));
     g.push((8, GV::I(ln)));
     // màu
@@ -709,6 +738,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let blk_name: HashMap<u64, U16> = blocks.iter().map(|&i| (hk(objs[i].0), bname[&i].clone())).collect();
     let mut block_records: OMap<U16> = OMap::new();
     let mut block_reps: OMap<U16> = OMap::new();
+    let mut true_names: OMap<U16> = OMap::new();
     for &b in &blocks {
         let nmu = upper(&bname[&b]);
         let key = hex(objs[b].0);
@@ -716,8 +746,13 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(eed) = garr(&objs[b].1, K::eed) {
             for e in eed {
                 let e = match e { Val::O(e) => e, _ => continue };
-                if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("AcDbBlockRepBTag")) != Some(true) { continue; }
                 let data: &[u8] = match gv(e, K::data) { Some(Val::Bytes(b)) => b, _ => &[] };
+                if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("AcDbDynamicBlockTrueName")) == Some(true) {
+                    // DWG ≤ 2007: định nghĩa khối động lưu thành khối vô danh *U…, tên thật nằm ở EED
+                    if nmu.first() == Some(&(b'*' as u16)) { if let Some(GV::S(s) | GV::I(s)) = eed_pairs(data, ver, cp).into_iter().find(|q| q.0 == 1000).map(|q| q.1) { true_names.set(nmu.clone(), s); } }
+                    continue;
+                }
+                if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("AcDbBlockRepBTag")) != Some(true) { continue; }
                 if let Some(p) = eed_pairs(data, ver, cp).into_iter().find(|q| q.0 == 1005) {
                     let v = match p.1 { GV::S(s) | GV::I(s) => upper(&s), GV::N(n) => lit(&format!("{}", n)) };
                     block_reps.set(nmu.clone(), v);
@@ -776,7 +811,18 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
         mls.insert(hk(*h), g);
     }
-    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, st_name: &st_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, ver, cp, paper: false };
+    // Khối động: có đồ thị đánh giá → INSERT có từ điển mở rộng chứa AcDbBlockRepresentation
+    let has_graph = objs.iter().any(|(_, o)| gtype(o) == "ACAD_EVALUATION_GRAPH");
+    let mut dynx: HashMap<u64, f64> = HashMap::new();
+    if has_graph {
+        for (h, o) in objs.iter() {
+            if gtype(o) != "INSERT" { continue; }
+            let Some(xd) = gn(o, K::xdic) else { continue };
+            let Some(di) = get(Some(xd)).filter(|&i| gtype(&objs[i].1) == "DICTIONARY") else { continue };
+            if garr(&objs[di].1, K::names).map(|a| a.iter().any(|v| matches!(v, Val::S(t) if eq_ascii_ci(&s16(t, cp), "AcDbBlockRepresentation")))) == Some(true) { dynx.insert(hk(*h), xd); }
+        }
+    }
+    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, st_name: &st_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, dynx: &dynx, ver, cp, paper: false };
     let ms_l = ordered(msb, kids.get(&ms_h.map(hk)).unwrap_or(&empty));
     let mut ents: Vec<Rec> = Vec::new();
     for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns, &mut sfs) { ents.push(r); } }
@@ -923,6 +969,33 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             for (ty, g) in &tbl { out.u8(1); out.key(K::type_); out.istr(&lit(ty)); out.key(K::g); w_g(out, g); out.u8(255); }
         }
     }
+    // Khối động: đồ thị + tham số + hành động (cặp mã như DXF), từ điển có tên, XRECORD giá trị tham số theo tham chiếu (1071, 70 = 25, 70 = phiên bản)
+    if has_graph {
+        let mut recs: Vec<(U16, G)> = Vec::new();
+        for (h, o) in objs.iter() {
+            let t = gtype(o);
+            let head = |g: &mut G| { g.push((5, GV::S(hex(*h)))); g.push((330, GV::S(hex(gnum(o, K::owner))))); };
+            if crate::dynblk::wanted(t) {
+                let mut g: G = Vec::new(); head(&mut g);
+                if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), v] = c { let k = *k as i32; g.push((k, match v { Val::N(x) => GV::N(*x), Val::S(s) => GV::S(s16(s, cp)), Val::L(s) => GV::S(lit(s)), _ => GV::N(0.0) })); } } }
+                recs.push((lit(t), g));
+            } else if t == "DICTIONARY" {
+                let (Some(nm), Some(it)) = (garr(o, K::names), garr(o, K::items)) else { continue };
+                if nm.is_empty() { continue; }
+                let mut g: G = Vec::new(); head(&mut g);
+                for (a, b) in nm.iter().zip(it.iter()) { if let (Val::S(tn), Val::N(x)) = (a, b) { g.push((3, GV::S(s16(tn, cp)))); g.push((350, GV::S(hex(*x)))); } }
+                recs.push((lit("DICTIONARY"), g));
+            } else if t == "XRECORD" {
+                let Some(Val::Bytes(bb)) = gv(o, K::data) else { continue };
+                let xg = xrec_g(bb, ver, cp);
+                if !(xg.iter().any(|q| q.0 == 1071) && xg.iter().filter(|q| q.0 == 70).count() >= 2) { continue; }
+                let mut g: G = Vec::new(); head(&mut g); g.push((100, GV::S(lit("AcDbXrecord")))); g.extend(xg);
+                recs.push((lit("XRECORD"), g));
+            }
+        }
+        out.key(K::dynObjs); out.u8(3); out.u32(recs.len() as u32);
+        for (ty, g) in &recs { out.u8(1); out.key(K::type_); out.istr(ty); out.key(K::g); w_g(out, g); out.u8(255); }
+    }
     out.key(K::layoutObjs); out.u8(3); out.u32(layouts.len() as u32);
     for (name, tab, w, h, rot, br, ps) in &layouts {
         out.u8(1);
@@ -940,7 +1013,36 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     for (k, v) in &block_records.list { out.str16(k); out.istr(v); }
     out.key(K::blockReps); out.u8(18); out.u32(block_reps.list.len() as u32);
     for (k, v) in &block_reps.list { out.str16(k); out.str16(v); }
-    out.key(K::visParams); out.u8(3); out.u32(0);
+    if !true_names.list.is_empty() { out.key(K::trueNames); out.u8(18); out.u32(true_names.list.len() as u32); for (k, v) in &true_names.list { out.str16(k); out.str16(v); } }
+    // Trạng thái hiển thị (BLOCKVISIBILITYPARAMETER) → [{name, all, states:[{name, vis}]}] như bộ đọc DXF
+    {
+        let mut vps: Vec<(U16, Vec<U16>, Vec<(U16, Vec<U16>)>)> = Vec::new();
+        for (_, o) in objs.iter() {
+            if gtype(o) != "BLOCKVISIBILITYPARAMETER" { continue; }
+            let Some(a) = garr(o, K::g) else { continue };
+            let (mut name, mut all, mut states): (U16, Vec<U16>, Vec<(U16, Vec<U16>)>) = (Vec::new(), Vec::new(), Vec::new());
+            let mut phase = 0;
+            for c in a.chunks(2) {
+                let (Val::N(k), v) = (&c[0], &c[1]) else { continue };
+                match (*k as i32, v) {
+                    (301, Val::S(t)) if phase == 0 => { name = s16(t, cp); phase = 1; }
+                    (331, Val::L(hh)) => all.push(lit(hh)),
+                    (303, Val::S(t)) => { states.push((s16(t, cp), Vec::new())); }
+                    (332, Val::L(hh)) => { if let Some(st) = states.last_mut() { st.1.push(lit(hh)); } }
+                    _ => {}
+                }
+            }
+            vps.push((name, all, states));
+        }
+        out.key(K::visParams); out.u8(3); out.u32(vps.len() as u32);
+        for (name, all, states) in &vps {
+            out.u8(18); out.u32(3);
+            out.str16(&lit("name")); out.str16(name);
+            out.str16(&lit("all")); out.u8(3); out.u32(all.len() as u32); for h in all { out.str16(h); }
+            out.str16(&lit("states")); out.u8(3); out.u32(states.len() as u32);
+            for (n, vs) in states { out.u8(18); out.u32(2); out.str16(&lit("name")); out.str16(n); out.str16(&lit("vis")); out.u8(3); out.u32(vs.len() as u32); for h in vs { out.str16(h); } }
+        }
+    }
     out.key(K::dwg); out.u8(1);
     out.key(K::version); out.str16(&vs.iter().map(|&c| c as u16).collect::<Vec<u16>>());
     if let Some(v) = &hv {

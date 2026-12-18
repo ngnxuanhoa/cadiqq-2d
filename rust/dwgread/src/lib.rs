@@ -19,6 +19,7 @@ mod alloc;
 static ALLOC: alloc::Alloc = alloc::Alloc;
 mod asm;
 mod dxf;
+mod dynblk;
 mod dxfw;
 mod dwgw;
 mod keys;
@@ -1472,7 +1473,8 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     let ent = ENTS.contains(&ty.as_str());
     // Chỉ những gì phần ghép bản ghi (dwg.js: parse, toRec) dùng tới: đối tượng hình và vài bảng.
     // Các đối tượng khác (từ điển, XRECORD, LS*COMPONENT…) không ảnh hưởng kết quả nên bỏ qua ngay.
-    if !ent && !KEEP.contains(&ty.as_str()) { return None; }
+    let dynobj = !ent && dynblk::wanted(&ty);
+    if !ent && !dynobj && !KEEP.contains(&ty.as_str()) { return None; }
     if ver >= R2000 && ver < R2010 { bitsize = r.rl() as i64; }
     let handle = r.h().1;
     // EED (chỉ đối tượng hình và BLOCK_HEADER cần tới)
@@ -1535,7 +1537,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     if ent {
         if mode == 0 { set(&mut o, K::owner, n(hr.h())); }
         let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
-        if no_xdic == 0 { hr.h(); }
+        if no_xdic == 0 { let x = hr.h(); if ty == "INSERT" || ty == "MINSERT" { set(&mut o, K::xdic, n(x)); } } // khối động: giá trị tham số theo tham chiếu nằm ở từ điển mở rộng
         if ver <= R14 { set(&mut o, K::layerH, n(hr.h())); if bylt == 0 { set(&mut o, K::ltH, n(hr.h())); } }
         if ver <= R2000 && nolinks == 0 { hr.h(); hr.h(); }
         if ver >= R2004 && color_fl & 0x40 != 0 { set(&mut o, K::colorH, n(hr.h())); }
@@ -1548,6 +1550,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
         let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
         if no_xdic == 0 { let x = hr.h(); if ty == "LAYER" { set(&mut o, K::xdic, n(x)); } } // layer: ghi đè thuộc tính theo khung nhìn nằm ở từ điển mở rộng
     }
+    if dynobj { if let Some(g) = dynblk::decode(&mut r, &mut || hr.h(), &ty) { set(&mut o, K::g, Val::A(g)); } }
     match spec {
         None | Some(Spec::None) => {}
         Some(Spec::Style) => { let h = hr.h(); set(&mut o, K::styleH, n(h)); }
