@@ -559,6 +559,14 @@
         case 'insert': {
           const blk = d.blocks[String(e.name).toUpperCase()];
           row('Tên khối', h('input', { value: e.name, readonly: true }));
+          { // khung tên mẫu riêng (TBSAVE) đặt trong layout: đổi sang kiểu khác ngay tại đây
+            const LY = CAD.Layout, Lo = d.space !== 'MODEL' && d.curLayout && d.curLayout(), ut = Lo && LY.userTB.find(Lo);
+            if (ut && ut.e === e) {
+              const ss = h('select'); LY.tbStyleOptions().forEach(([k, n]) => ss.append(h('option', { value: k }, n))); ss.value = 'U:' + ut.name;
+              ss.addEventListener('change', () => { let ne = null; app.commit('TITLEBLOCK', () => { ne = LY.setTBStyle(d, Lo, ss.value); }); if (ne) { app.selection.clear(); app.selection.add(ne.id); } this.refreshAll(); });
+              row('Khung tên', ss);
+            }
+          }
           num('Số đối tượng', () => (blk ? blk.ents.length : 0), null, true);
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
           num('Tỉ lệ X', () => e.sx == null ? 1 : e.sx, (v) => { if (v) e.sx = v; }); num('Tỉ lệ Y', () => e.sy == null ? 1 : e.sy, (v) => { if (v) e.sy = v; });
@@ -729,9 +737,13 @@
         }
         case 'tblock': {
           const LY = CAD.Layout;
-          const ss = h('select'); Object.entries(LY.STYLES).forEach(([k, v]) => ss.append(h('option', { value: k }, v.n))); ss.value = e.style;
+          const ss = h('select'); LY.tbStyleOptions().forEach(([k, n]) => ss.append(h('option', { value: k }, n))); ss.value = e.style;
           const Lo = d.curLayout(); const refit = (fn) => { const s = Lo ? LY.snapLayout(Lo) : null; fn(); if (Lo) LY.fitToSheet(Lo, s); };
-          ss.addEventListener('change', () => app.commit('PROPS', () => refit(() => { e.style = ss.value; }))); row('Kiểu', ss);
+          ss.addEventListener('change', () => {
+            if (!/^U:/.test(ss.value) || !Lo) { app.commit('PROPS', () => refit(() => { e.style = ss.value; })); return; }
+            let ne = null; app.commit('TITLEBLOCK', () => { ne = LY.setTBStyle(d, Lo, ss.value); }); // mẫu riêng: thay khung tên bằng khối mẫu, chọn khối mới
+            if (ne) { app.selection.clear(); app.selection.add(ne.id); } this.refreshAll();
+          }); row('Kiểu', ss);
           num('Lề trái', () => e.ml ?? 25, (v) => { if (v >= 0) refit(() => { e.ml = v; }); }); num('Lề khác', () => e.mo ?? 10, (v) => { if (v >= 0) refit(() => { e.mo = v; }); });
           body.append(h('div', { class: 'cat' }, 'Nội dung khung tên'));
           const keys = [...new Set((LY.STYLES[e.style] || LY.STYLES.CK).cells.map((c) => c.k).filter(Boolean))];
@@ -847,6 +859,54 @@
       this.modal('Mở file DXF/DWG bằng CADIQQ', body, [['Đóng', null, true]]);
     }
     /** Ủng hộ tác giả: QR ngân hàng / MoMo và link quốc tế, lấy từ CAD.DONATE (js/donate.js) */
+    /** Ghi chú phát hành (GitHub Releases).
+     *  opts: { from, to } — các bản sau `from` tới `to` (vừa cập nhật); { offer: trạng thái cập nhật, install() } — bản mới chưa cài;
+     *  không có gì: 10 bản gần nhất. */
+    async whatsNewDialog(opts = {}) {
+      const N = window.cadNative, num = (v) => String(v || '').split('.').map((x) => parseInt(x, 10) || 0);
+      const cmp = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+      const st = opts.offer || null, to = st ? st.version : opts.to, from = st ? st.cur : opts.from;
+      const list = h('div', { class: 'relNotes', 'data-noi18n': '' }, h('p', { class: 'muted' }, CAD.I18N ? CAD.I18N.t('Đang tải ghi chú phát hành…') : 'Đang tải ghi chú phát hành…'));
+      const body = h('div', {}, list);
+      const title = st ? `Có bản mới v${to}` : to && from ? `Có gì mới trong v${to}` : 'Có gì mới';
+      const btns = st && opts.install ? [['Để sau'], [st.mode === 'notify' ? 'Mở trang tải' : 'Tải và cài đặt', () => { opts.install(); }, true]] : [['Đóng', null, true]];
+      this.modal(title, body, btns);
+      let rel; try { rel = N && N.releaseNotes ? await N.releaseNotes() : await (await fetch('https://api.github.com/repos/ngnxuanhoa/cadiqq-2d/releases?per_page=30')).json().then((a) => a.filter((x) => !x.draft && !x.prerelease).map((x) => ({ v: String(x.tag_name || '').replace(/^v/, ''), date: x.published_at, body: String(x.body || ''), url: x.html_url }))); }
+      catch (e) { rel = { error: String((e && e.message) || e) }; }
+      list.innerHTML = '';
+      const tr = (x) => (CAD.I18N ? CAD.I18N.t(x) : x);
+      const link = h('a', { href: 'https://github.com/ngnxuanhoa/cadiqq-2d/releases', target: '_blank', rel: 'noopener' }, tr('Xem mọi bản trên GitHub'));
+      if (!Array.isArray(rel)) { list.append(h('p', {}, tr('Không tải được ghi chú phát hành (cần kết nối mạng).')), h('p', {}, link)); return; }
+      let show = rel.filter((r) => /^\d+\.\d+\.\d+$/.test(r.v));
+      if (to) show = show.filter((r) => cmp(r.v, to) <= 0 && (!from || cmp(r.v, from) > 0));
+      show = show.slice(0, to && from ? 20 : 10);
+      if (!show.length) { list.append(h('p', {}, tr('Chưa có ghi chú cho bản này.')), h('p', {}, link)); return; }
+      for (const r of show) {
+        const d = r.date ? new Date(r.date) : null;
+        list.append(h('h3', {}, 'v' + r.v + (d && !isNaN(d) ? ' — ' + d.toLocaleDateString(CAD.I18N && CAD.I18N.lang === 'en' ? 'en-GB' : 'vi-VN') : '')), this.mdLite(r.body));
+      }
+      list.append(h('p', {}, link));
+    }
+    /** Markdown tối giản cho ghi chú phát hành: đoạn, dòng "- " / "* " thành danh sách, **đậm**, `mã`, tiêu đề #. Chỉ dựng nút DOM (không innerHTML). */
+    mdLite(src) {
+      const box = h('div', { class: 'md' }); let ul = null, para = null;
+      const inline = (el, text) => { for (const part of String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/)) { if (!part) continue; if (/^\*\*.+\*\*$/.test(part)) el.append(h('strong', {}, part.slice(2, -2))); else if (/^`.+`$/.test(part)) el.append(h('code', {}, part.slice(1, -1))); else el.append(document.createTextNode(part)); } return el; };
+      for (const raw of String(src || '').replace(/\r/g, '').split('\n')) {
+        const ln = raw.trim();
+        if (!ln) { ul = null; para = null; continue; }
+        let m;
+        if ((m = /^[-*•]\s+(.*)$/.exec(ln))) { if (!ul) { ul = h('ul'); box.append(ul); } para = null; ul.append(inline(h('li'), m[1])); continue; }
+        if ((m = /^#{1,6}\s+(.*)$/.exec(ln))) { ul = null; para = null; box.append(inline(h('h4'), m[1])); continue; }
+        ul = null; if (!para) { para = h('p'); box.append(para); } else para.append(h('br'));
+        inline(para, ln);
+      }
+      // Ghi chú một đoạn dài (như các bản đã phát hành): tách các câu thành danh sách cho dễ đọc
+      if (box.children.length === 1 && box.firstChild.tagName === 'P' && !box.querySelector('br')) {
+        const parts = box.textContent.split(/(?<=\.)\s+(?=[A-ZÀ-Ỹ0-9*])/u).filter(Boolean);
+        if (parts.length > 2) { box.innerHTML = ''; const u = h('ul'); parts.forEach((x) => u.append(inline(h('li'), x))); box.append(u); }
+      }
+      return box;
+    }
     donateDialog() {
       const D = CAD.DONATE || {}, b = D.bank || {}, m = D.momo || {};
       const links = (D.links || []).filter((l) => l && l.label && /^https?:\/\//.test(l.url || ''));

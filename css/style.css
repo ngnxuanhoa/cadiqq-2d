@@ -215,3 +215,13 @@ table.lt input[type=text] { width: 130px; }
 @keyframes tbPulse { from { opacity: .45; } to { opacity: 1; } }
 .tbCtl { flex: 0 0 auto; }
 body.ownTitle .tbCtl { width: calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) - env(titlebar-area-x, 0px)); }
+/* Ghi chú phát hành (WHATSNEW) */
+.relNotes { width: min(640px, 80vw); max-height: 60vh; overflow: auto; line-height: 1.5; }
+.relNotes h3 { margin: 12px 0 4px; font-size: 14px; color: var(--accent, #4ea1ff); }
+.relNotes h3:first-child { margin-top: 0; }
+.relNotes h4 { margin: 8px 0 2px; font-size: 13px; }
+.relNotes ul { margin: 2px 0 6px; padding-left: 20px; }
+.relNotes li { margin: 2px 0; }
+.relNotes p { margin: 4px 0; }
+.relNotes code { background: rgba(127,127,127,.18); padding: 0 3px; border-radius: 3px; }
+.relNotes a { color: var(--accent, #4ea1ff); }

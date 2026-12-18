@@ -520,6 +520,8 @@
       });
       if (native) native.onMenu((cmd) => { if (cmd.startsWith('!')) this.runScript(cmd.slice(1)); else this.runCommand(cmd); this.focusCanvas(); });
       if (native && native.onOpenPath) native.onOpenPath((r) => this.openResult(r));
+      if (native && native.onWhatsNew) native.onWhatsNew((r) => this.ui.whatsNewDialog(r));
+      if (native && native.onUpdateOffer) native.onUpdateOffer((st) => this.ui.whatsNewDialog({ offer: st, install: () => native.updateAction() }));
     }
 
     /* ================= Clipboard ================= */

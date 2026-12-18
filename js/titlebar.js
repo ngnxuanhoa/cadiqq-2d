@@ -50,7 +50,7 @@
       upd.className = 'tbBtn tbUpd'; updIco.textContent = '⟳'; let txt = t('Cập nhật'), tip = t('Kiểm tra bản cập nhật') + (st.cur ? ` (${t('đang dùng')} v${st.cur})` : '');
       switch (st.state) {
         case 'checking': upd.classList.add('busy'); tip = t('Đang kiểm tra bản cập nhật…'); break;
-        case 'available': upd.classList.add('new'); updIco.textContent = '⬇'; txt = t('Cập nhật') + v; tip = t('Có bản mới') + v + ' — ' + t('bấm để tải và cài đặt'); break;
+        case 'available': upd.classList.add('new'); updIco.textContent = '⬇'; txt = t('Cập nhật') + v; tip = t('Có bản mới') + v + ' — ' + t('bấm để xem có gì mới và cài đặt'); break;
         case 'downloading': upd.classList.add('new', 'busy'); updIco.textContent = '⬇'; txt = t('Đang tải') + ' ' + Math.round(st.percent || 0) + '%'; tip = t('Đang tải bản') + v + '…'; break;
         case 'ready': upd.classList.add('new'); updIco.textContent = '↻'; txt = t('Cài đặt') + v; tip = t('Đã tải xong — bấm để cài đặt và khởi động lại'); break;
         case 'error': if (st.version) { upd.classList.add('new'); txt = t('Thử lại') + v; } tip = t('Lỗi cập nhật') + ': ' + (st.error || ''); break;
@@ -60,7 +60,11 @@
       }
       updTxt.textContent = txt; upd.title = tip;
     };
-    upd.addEventListener('click', async () => show(await N.updateAction()));
+    // Có bản mới: xem ghi chú phát hành trước rồi mới tải/cài
+    upd.addEventListener('click', async () => {
+      if (st.state === 'available' && CAD.app && CAD.app.ui && CAD.app.ui.whatsNewDialog) { CAD.app.ui.whatsNewDialog({ offer: st, install: async () => show(await N.updateAction()) }); return; }
+      show(await N.updateAction());
+    });
     N.onUpdateState(show); N.updateState().then(show);
     if (CAD.I18N && CAD.I18N.onChange) CAD.I18N.onChange(() => { show(); donate.title = t('Ủng hộ tác giả'); donTxt.textContent = t('Ủng hộ'); });
   }

@@ -31,5 +31,8 @@ contextBridge.exposeInMainWorld('cadNative', {
   updateState: () => ipcRenderer.invoke('update-state'),
   updateAction: () => ipcRenderer.invoke('update-action'),
   onUpdateState: (fn) => ipcRenderer.on('update-state', (_e, s) => fn(s)),
+  onUpdateOffer: (fn) => ipcRenderer.on('update-offer', (_e, s) => fn(s)),
+  releaseNotes: () => ipcRenderer.invoke('release-notes'),
+  onWhatsNew: (fn) => ipcRenderer.on('whats-new', (_e, r) => fn(r)),
   onOpenPath: (fn) => ipcRenderer.on('open-path', (_e, r) => fn(r)),
 });

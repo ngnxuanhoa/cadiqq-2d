@@ -1382,15 +1382,27 @@
     cad.commit('TITLEBLOCK', () => { const s = LY.snapLayout(L); const u = LY.userTB.find(L); if (old || u) d.remove([old && old.id, u && u.e.id].filter(Boolean)); d.add(tb); LY.fitToSheet(L, s); });
     cad.print('Đã chèn khung tên ' + S0.n + '. Sửa nội dung trong bảng Thuộc tính.');
   });
-  def('TBSAVE', ['LUUKHUNG', 'TBS'], 'Lưu khung tên (một khối trong bản vẽ) thành mẫu riêng để chọn ở Khung tên / Thiết lập trang / Layout mới', function* (cad) {
+  def('TBSAVE', ['LUUKHUNG', 'TBS'], 'Lưu khung tên (một khối, hoặc các nét/chữ rời) thành mẫu riêng để chọn ở Khung tên / Thiết lập trang / Layout mới', function* (cad) {
     const d = cad.doc; const LY = CAD.Layout;
-    const sel = [...(cad.selection || [])].map((id) => d.get(id)).find((e) => e && e.type === 'insert');
-    let ins = sel; if (!ins) { const r = yield ENT('Chọn khung tên (đối tượng khối) cần lưu thành mẫu:', { filter: (e) => e.type === 'insert' }); if (!r) return; ins = r.e; }
+    let ids = [...(cad.selection || [])].filter((id) => d.get(id));
+    if (!ids.length) ids = (yield S('Chọn khung tên: một khối, hoặc các nét/chữ rời (kéo khung cửa sổ bao cả khung)')) || [];
+    const ents = ids.map((id) => d.get(id)).filter((e) => e && e.type !== 'vport' && e.type !== 'tblock'); if (!ents.length) return;
+    const ins = ents.length === 1 && ents[0].type === 'insert' ? ents[0] : null;
+    if (!ins && ents.length < 2) { cad.print('Hãy chọn một khối, hoặc nhiều nét/chữ tạo thành khung tên.', 'err'); return; }
+    cad.setHighlight(ents.map((e) => e.id));
     const users = LY.userTB.list(); let i = users.length + 1; while (users.includes('KhungTen' + i)) i++;
-    const name = LY.userTB.cleanName(yield T('Tên mẫu (không dấu cách):', { def: 'KhungTen' + i })); if (!name) return;
+    const name = LY.userTB.cleanName(yield T('Tên mẫu (không dấu cách):', { def: 'KhungTen' + i })); cad.setHighlight([]); if (!name) return;
     if (['MECHANICAL', 'BUILDING', 'VERTICAL', 'NONE'].includes(name.toUpperCase())) { cad.print(`Tên "${name}" trùng kiểu có sẵn.`, 'err'); return; }
-    const r = LY.userTB.save(d, ins.name, name); if (r.err) { cad.print(r.err, 'err'); return; }
-    const b = r.box; cad.print(`${r.replaced ? 'Đã thay' : 'Đã lưu'} mẫu khung tên "${r.name}" (khối ${ins.name}, ${G.fmt(b.maxx - b.minx, 0)}×${G.fmt(b.maxy - b.miny, 0)}). Chọn nó trong Khung tên, Thiết lập trang hoặc Layout mới.`);
+    let blkName = ins && ins.name, tmp = null;
+    if (!ins) { // nét/chữ rời: gom thành một khối tạm (gốc = góc dưới trái) chỉ để lưu mẫu, bản vẽ không đổi
+      const bb = ents.reduce((b, e) => { const x = E.bbox(e, d); return G.bboxValid(x) ? G.bboxUnion(b, x) : b; }, G.bboxEmpty());
+      if (!G.bboxValid(bb)) { cad.print('Các đối tượng đã chọn không có kích thước.', 'err'); return; }
+      blkName = 'TB_' + name; let n = 1; while (d.blocks[blkName.toUpperCase()]) blkName = 'TB_' + name + '_' + (++n);
+      tmp = blkName.toUpperCase(); CAD.Blocks.define(d, blkName, { x: bb.minx, y: bb.miny }, ents);
+    }
+    let r; try { r = LY.userTB.save(d, blkName, name); } finally { if (tmp) { delete d.blocks[tmp]; d.blockVer = (d.blockVer || 0) + 1; } }
+    if (r.err) { cad.print(r.err, 'err'); return; }
+    const b = r.box; cad.print(`${r.replaced ? 'Đã thay' : 'Đã lưu'} mẫu khung tên "${r.name}" (${ins ? 'khối ' + ins.name : ents.length + ' đối tượng'}, ${G.fmt(b.maxx - b.minx, 0)}×${G.fmt(b.maxy - b.miny, 0)}). Chọn nó trong Khung tên, Thiết lập trang hoặc Layout mới.`);
   });
   def('TBDELETE', ['XOAKHUNG'], 'Xoá một mẫu khung tên riêng đã lưu', function* (cad) {
     const LY = CAD.Layout; const users = LY.userTB.list(); if (!users.length) { cad.print('Chưa có mẫu khung tên riêng nào (lưu bằng TBSAVE).'); return; }
@@ -2276,6 +2288,7 @@
   });
   def('DWGSETUP', ['ODA', 'DWG'], 'Hỗ trợ mở/lưu DWG (ODA File Converter)', function* (cad) { cad.ui.odaDialog({}); });
   def('DONATE', ['UNGHO', 'SUPPORT'], 'Ủng hộ tác giả', function* (cad) { cad.ui.donateDialog(); });
+  def('WHATSNEW', ['CHANGELOG', 'COGIMOI', 'RELEASENOTES'], 'Có gì mới (ghi chú phát hành)', function* (cad) { cad.ui.whatsNewDialog(); });
   def('FILEASSOC', ['MACDINH', 'DEFAULTAPP'], 'Đặt CADIQQ mở file DXF/DWG khi nhấp đúp', function* (cad) { cad.ui.assocDialog(); });
   def('NEW', ['QNEW'], 'Bản vẽ mới', function* (cad) { yield* cad.fileNew(); });
   def('RECOVER', ['RECOVERAUTOSAVE'], 'Khôi phục bản tự lưu', function* (cad) { if (cad.restoreAutosave) cad.restoreAutosave(true); });

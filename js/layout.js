@@ -467,5 +467,22 @@
     },
   };
 
-  CAD.Layout = { publishHTML, userTB, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, sheet, sheetFromPlot, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
+  /** Đổi kiểu khung tên của layout L: kiểu có sẵn (khoá STYLES) hoặc mẫu riêng 'U:tên'. Giữ nội dung ô (f) khi đổi giữa các kiểu có sẵn;
+   *  khung nhìn đi theo vùng vẽ mới. Trả về đối tượng khung tên mới (tblock hoặc insert). */
+  function setTBStyle(doc, L, style) {
+    if (/^U:/.test(style)) { const r = userTB.place(doc, L, style.slice(2)); if (doc.rebuildIndex) doc.rebuildIndex(); return r; }
+    const S0 = STYLES[style]; if (!S0) return null;
+    const snap = snapLayout(L); let tb = L.ents.find((e) => e.type === 'tblock'); const u = userTB.find(L);
+    if (u) L.ents.splice(L.ents.indexOf(u.e), 1);
+    if (tb) tb.style = style;
+    else { tb = { type: 'tblock', p: { x: 0, y: 0 }, w: L.w, h: L.h, style, ml: S0.ml, mo: S0.mo, f: { date: new Date().toLocaleDateString('vi-VN') }, id: doc.nextId++, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }; L.ents.push(tb); }
+    // từ mẫu riêng về kiểu có sẵn: khung nhìn chưa theo khung tên nào → phủ vùng vẽ của kiểu mới
+    fitToSheet(L, u ? { fr: { minx: 0, miny: 0, maxx: L.w, maxy: L.h }, w0: L.w, h0: L.h, tb: 'user' } : snap);
+    doc.dirty = true; if (doc.rebuildIndex) doc.rebuildIndex();
+    return tb;
+  }
+  /** Danh sách kiểu khung tên cho ô chọn: [giá trị, nhãn] */
+  const tbStyleOptions = () => [...Object.entries(STYLES).map(([k, v]) => [k, v.n]), ...userTB.list().map((n) => ['U:' + n, `★ ${n} (${CAD.t ? CAD.t('mẫu riêng') : 'mẫu riêng'})`])];
+
+  CAD.Layout = { setTBStyle, tbStyleOptions, publishHTML, userTB, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, sheet, sheetFromPlot, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
 })(globalThis.CAD = globalThis.CAD || {});

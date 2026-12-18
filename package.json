@@ -10,6 +10,7 @@
     "test": "node tests/run.js",
     "smoke": "node tools/smoke.js",
     "smoke:dwg": "node tools/smoke-dwg.js",
+    "smoke:packaged": "node tools/smoke-packaged.js",
     "icon": "node tools/make-icon.js",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
@@ -79,9 +80,22 @@
     },
     "mac": {
       "target": [
-        "dmg",
-        "zip"
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
       ],
+      "artifactName": "CADIQQ-2D-${version}-${arch}.${ext}",
       "category": "public.app-category.graphics-design",
       "icon": "build/icon.png"
     },
@@ -91,6 +105,7 @@
         "deb"
       ],
       "category": "Graphics",
+      "artifactName": "CADIQQ-2D-${version}-${arch}.${ext}",
       "icon": "build/icon.png",
       "maintainer": "CADIQQ"
     }

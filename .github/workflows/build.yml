@@ -1,13 +1,22 @@
 name: Build installers
 
+# Chạy khi có thẻ phiên bản v* (tools/release.js tạo bản phát hành + thẻ trên GitHub) hoặc bấm tay (workflow_dispatch).
+# Bản Windows được đóng gói và phát hành từ máy phát triển; ở đây Windows chỉ đóng gói + chạy thử.
+# macOS và Linux: đóng gói, chạy thử bản đã đóng gói, rồi (khi chạy theo thẻ) đưa file cài + latest-mac.yml / latest-linux.yml
+# lên đúng bản phát hành để bản đã cài tự cập nhật.
+
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
@@ -18,9 +27,47 @@ jobs:
           node-version: 20
       - run: npm ci || npm install
       - run: npm test
-      - run: npx electron-builder --publish never
+
+      # Ký số: chỉ khi đã khai báo secrets trong Settings → Secrets and variables → Actions (xem README, mục Phân phối).
+      - name: Package
+        shell: bash
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          unset_apple() { unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; }
+          if [ "$RUNNER_OS" = "macOS" ] && [ -n "$MAC_CSC_LINK" ]; then
+            export CSC_LINK="$MAC_CSC_LINK" CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
+            [ -n "$APPLE_ID" ] || unset_apple
+          elif [ "$RUNNER_OS" = "Windows" ] && [ -n "$WIN_CSC_LINK" ]; then
+            export CSC_LINK="$WIN_CSC_LINK" CSC_KEY_PASSWORD="$WIN_CSC_KEY_PASSWORD"; unset_apple
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false; unset_apple
+          fi
+          npx electron-builder --publish never
+
+      - name: Smoke test (packaged app)
+        if: runner.os != 'Linux'
+        run: node tools/smoke-packaged.js
+      - name: Smoke test (packaged app, Linux)
+        if: runner.os == 'Linux'
+        run: |
+          command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+          xvfb-run -a node tools/smoke-packaged.js
+      - name: Smoke test (AppImage)
+        if: runner.os == 'Linux'
+        run: |
+          f=$(ls dist/*.AppImage | head -1); chmod +x "$f"
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a node tools/smoke-packaged.js "$f"
+      - name: Update files
+        shell: bash
+        run: ls -la dist; for f in dist/latest*.yml; do echo "== $f"; cat "$f"; done
+
       - uses: actions/upload-artifact@v4
         with:
           name: cadiqq-${{ matrix.os }}
@@ -30,3 +77,17 @@ jobs:
             dist/*.zip
             dist/*.AppImage
             dist/*.deb
+            dist/latest*.yml
+
+      # Đưa bản macOS / Linux lên bản phát hành của thẻ (tools/release.js đã tạo bản phát hành kèm bộ cài Windows)
+      - name: Upload to release
+        if: startsWith(github.ref, 'refs/tags/v') && runner.os != 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          for i in $(seq 1 30); do gh release view "$tag" >/dev/null 2>&1 && break; sleep 10; done
+          files=$(ls dist/*.dmg dist/*.zip dist/*.AppImage dist/*.deb dist/*.blockmap dist/latest-mac.yml dist/latest-linux.yml 2>/dev/null | grep -v '\.exe\.blockmap$' || true)
+          echo "$files"
+          gh release upload "$tag" $files --clobber

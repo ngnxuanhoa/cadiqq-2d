@@ -1,6 +1,6 @@
 /* CADIQQ 2D - Tiến trình chính Electron (Windows / macOS / Linux) */
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -12,6 +12,7 @@ const isMac = process.platform === 'darwin';
 const OWN_BAR = !isMac; // Windows / Linux: tự vẽ thanh tiêu đề + menu (nút Ủng hộ, Cập nhật bên phải); macOS giữ menu hệ thống
 const BAR_H = 32;
 const RELEASES = 'https://github.com/ngnxuanhoa/cadiqq-2d/releases/latest';
+const REL_TAG = (v) => 'https://github.com/ngnxuanhoa/cadiqq-2d/releases/tag/v' + v;
 let win = null;
 let dirty = false;
 let pendingOpen = null;
@@ -63,6 +64,7 @@ function createWindow() {
   setTimeout(showWin, 10000);
   win.webContents.on('did-finish-load', () => {
     if (pendingOpen) { const p = pendingOpen; pendingOpen = null; sendOpen(p); }
+    if (!process.env.CADIQQ_SMOKE) checkWhatsNew();
     if (process.env.CADIQQ_SMOKE) { // kiểm tra tự động: npm run smoke
       const dwgIn = process.env.CADIQQ_SMOKE_DWG, dwgOut = process.env.CADIQQ_SMOKE_OUT;
       const js = process.env.CADIQQ_SMOKE_JS ? process.env.CADIQQ_SMOKE_JS : dwgIn
@@ -119,14 +121,35 @@ ipcMain.on('menu-popup', (_e, i, x, y) => {
 let updater = null;
 let upd = { state: 'idle' };
 const setUpd = (s) => { upd = Object.assign({ cur: app.getVersion() }, s); if (win) win.webContents.send('update-state', upd); };
+/* Cách cài bản mới theo hệ điều hành:
+   - Windows: bộ cài NSIS (tự tải, cài im lặng); bản portable chỉ mở trang tải.
+   - Linux: AppImage (thay file) và .deb (qua pkexec) tự cài; chạy từ thư mục giải nén thì mở trang tải.
+   - macOS: Squirrel.Mac chỉ cài bản có chữ ký Developer ID; chưa ký thì vẫn kiểm tra và báo bản mới, bấm là mở trang tải .dmg. */
+function updateMode() {
+  if (process.platform === 'win32') return process.env.PORTABLE_EXECUTABLE_DIR ? 'portable' : 'auto';
+  if (process.platform === 'linux') return process.env.APPIMAGE || fs.existsSync(path.join(process.resourcesPath, 'package-type')) ? 'auto' : 'portable';
+  if (process.platform === 'darwin') {
+    // codesign -dv ghi thông tin chữ ký ra stderr; bản ad-hoc (chưa ký thật) không có "Developer ID Application"
+    const r = require('child_process').spawnSync('codesign', ['-dv', '--verbose=2', path.join(process.execPath, '..', '..', '..')], { encoding: 'utf8', timeout: 10000 });
+    return /Authority=Developer ID Application/.test(String(r.stderr || '') + String(r.stdout || '')) ? 'auto' : 'notify';
+  }
+  return 'portable';
+}
+let updMode = 'auto';
 function initUpdater() {
   if (process.env.CADIQQ_SMOKE) { setUpd({ state: 'off' }); return; }
-  if (process.env.PORTABLE_EXECUTABLE_DIR) { setUpd({ state: 'portable' }); return; } // bản chạy trực tiếp: không tự cài được, mở trang tải
   if (!app.isPackaged) { setUpd({ state: 'dev' }); return; }
+  updMode = updateMode();
+  if (updMode === 'portable') { setUpd({ state: 'portable' }); return; } // bản chạy trực tiếp: không tự cài được, mở trang tải
   try { updater = require('electron-updater').autoUpdater; } catch (e) { setUpd({ state: 'off', error: e.message }); return; }
-  updater.autoDownload = false; updater.autoInstallOnAppQuit = true;
+  updater.autoDownload = false; updater.autoInstallOnAppQuit = updMode === 'auto';
+  let offered = '';
   updater.on('checking-for-update', () => { if (!/downloading|ready/.test(upd.state)) setUpd({ state: 'checking', manual: upd.manual }); });
-  updater.on('update-available', (i) => setUpd({ state: 'available', version: i.version }));
+  updater.on('update-available', (i) => {
+    const manual = upd.manual; setUpd({ state: 'available', version: i.version, mode: updMode });
+    // macOS không có nút Cập nhật trên thanh tiêu đề: mở hộp ghi chú phát hành (mỗi phiên một lần cho mỗi bản); nơi khác chỉ khi người dùng tự kiểm tra
+    if (win && (manual || (isMac && offered !== i.version))) { offered = i.version; win.webContents.send('update-offer', upd); }
+  });
   updater.on('update-not-available', () => { const manual = upd.manual; setUpd({ state: 'latest' }); if (manual && win) dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: L('Bạn đang dùng bản mới nhất') + ` (v${app.getVersion()}).` }); });
   updater.on('download-progress', (p) => setUpd({ state: 'downloading', version: upd.version, percent: p.percent }));
   updater.on('update-downloaded', (i) => { setUpd({ state: 'ready', version: i.version }); installNow(); });
@@ -149,9 +172,31 @@ function installNow() {
   dirty = false; setImmediate(() => updater.quitAndInstall(true, true));
 }
 ipcMain.handle('update-state', () => upd);
+/* Ghi chú phát hành: lấy từ GitHub Releases (nội dung thô dạng Markdown, trang tự hiển thị) — giữ 10 phút */
+let relCache = null;
+ipcMain.handle('release-notes', async () => {
+  if (relCache && Date.now() - relCache.t < 600000) return relCache.list;
+  try {
+    const r = await net.fetch('https://api.github.com/repos/ngnxuanhoa/cadiqq-2d/releases?per_page=30', { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'CADIQQ-2D' } });
+    if (!r.ok) return { error: 'HTTP ' + r.status };
+    const list = (await r.json()).filter((x) => !x.draft && !x.prerelease).map((x) => ({ v: String(x.tag_name || '').replace(/^v/, ''), date: x.published_at, body: String(x.body || ''), url: x.html_url }));
+    relCache = { t: Date.now(), list }; return list;
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
+/* Lần đầu chạy sau khi lên phiên bản (tự cập nhật hay cài tay): báo "Có gì mới" từ bản cũ tới bản này */
+function checkWhatsNew() {
+  if (!app.isPackaged) return;
+  const f = path.join(app.getPath('userData'), 'last-version.txt'), cur = app.getVersion();
+  let prev = ''; try { prev = fs.readFileSync(f, 'utf8').trim(); } catch (e) { /* lần đầu cài: không báo */ }
+  if (prev === cur) return;
+  try { fs.writeFileSync(f, cur); } catch (e) { /* không ghi được: lần sau báo lại, không sao */ }
+  const num = (v) => v.split('.').map((x) => parseInt(x, 10) || 0), older = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
+  if (prev && older(prev, cur) && win) setTimeout(() => win && !win.isDestroyed() && win.webContents.send('whats-new', { from: prev, to: cur }), 1500);
+}
 ipcMain.handle('update-action', () => {
   const s = upd.state;
   if (s === 'portable' || s === 'dev' || s === 'off') shell.openExternal(RELEASES);
+  else if (updMode === 'notify' && (s === 'available' || s === 'error') && upd.version) shell.openExternal(REL_TAG(upd.version));
   else if (s === 'available' || (s === 'error' && upd.version)) { setUpd({ state: 'downloading', version: upd.version, percent: 0 }); updater.downloadUpdate().catch(() => { /* báo qua sự kiện error */ }); }
   else if (s === 'ready') installNow();
   else if (s !== 'downloading' && s !== 'checking') { upd.manual = true; updater.checkForUpdates().catch(() => { /* báo qua sự kiện error */ }); }
@@ -181,7 +226,7 @@ const EN = {
   'Đo khoảng cách': 'Measure distance', 'Đo diện tích': 'Measure area', 'Liệt kê': 'List', 'Hiển thị': 'View', 'Toàn màn hình': 'Full screen',
   'Công cụ nhà phát triển': 'Developer tools', 'Trợ giúp': 'Help', 'Danh sách lệnh': 'Command list', 'Giới thiệu': 'About', 'Ủng hộ tác giả ♥': 'Support the author ♥', 'Ngôn ngữ / Language': 'Language / Ngôn ngữ',
   'Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).': '2D CAD software for mechanical, building and electrical drawings.\nFormat: DXF (R12 → R2018).',
-  'Kiểm tra cập nhật…': 'Check for updates…', 'Bạn đang dùng bản mới nhất': 'You are using the latest version', 'Không kiểm tra / tải được bản cập nhật.': 'Could not check for / download the update.',
+  'Kiểm tra cập nhật…': 'Check for updates…', 'Có gì mới…': "What's new…", 'Bạn đang dùng bản mới nhất': 'You are using the latest version', 'Không kiểm tra / tải được bản cập nhật.': 'Could not check for / download the update.',
   'Cài ngay, bỏ thay đổi': 'Install now, discard changes', 'Để sau': 'Later', 'Bản cập nhật đã tải xong': 'The update has been downloaded',
   'Bản vẽ có thay đổi chưa lưu. Hãy lưu (Ctrl+S) rồi bấm lại nút Cập nhật; nếu để sau, bản mới tự cài khi bạn thoát CADIQQ.': 'The drawing has unsaved changes. Save it (Ctrl+S) and press Update again; if you choose Later, the new version installs when you exit CADIQQ.',
   'Thoát không lưu': 'Exit without saving', 'Huỷ': 'Cancel', 'Bản vẽ có thay đổi chưa lưu.': 'The drawing has unsaved changes.',
@@ -223,7 +268,7 @@ function buildMenu() {
       cmd('Bộ layer Cơ khí', '!TEMPLATE M'), cmd('Bộ layer Xây dựng', '!TEMPLATE A'), cmd('Bộ layer Điện', '!TEMPLATE E'), { type: 'separator' },
       cmd('Đo khoảng cách', 'DIST'), cmd('Đo diện tích', 'AREA'), cmd('Liệt kê', 'LIST')] },
     { label: 'Hiển thị', submenu: [cmd('Zoom Extents', '!ZOOM E', 'CmdOrCtrl+Shift+E'), cmd('Zoom Window', '!ZOOM W'), cmd('Zoom Previous', '!ZOOM P'), cmd('Regen', 'REGEN'), { type: 'separator' }, { role: 'togglefullscreen', label: 'Toàn màn hình' }, { role: 'toggleDevTools', label: 'Công cụ nhà phát triển' }] },
-    { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP', 'F1'), cmd('Ủng hộ tác giả ♥', 'DONATE'), { label: 'Kiểm tra cập nhật…', click: () => { upd.manual = true; if (updater) updater.checkForUpdates().catch(() => {}); else shell.openExternal(RELEASES); } }, { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
+    { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP', 'F1'), cmd('Ủng hộ tác giả ♥', 'DONATE'), cmd('Có gì mới…', 'WHATSNEW'), { label: 'Kiểm tra cập nhật…', click: () => { upd.manual = true; if (updater) updater.checkForUpdates().catch(() => {}); else shell.openExternal(RELEASES); } }, { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
       { type: 'separator' }, { label: 'Ngôn ngữ / Language', submenu: [
         { label: 'Tiếng Việt', type: 'radio', checked: lang === 'vi', click: () => win && win.webContents.send('menu', '!LANGUAGE VI') },
         { label: 'English', type: 'radio', checked: lang === 'en', click: () => win && win.webContents.send('menu', '!LANGUAGE EN') }] }] },

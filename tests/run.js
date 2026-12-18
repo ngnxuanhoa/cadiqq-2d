@@ -1030,7 +1030,7 @@ console.log('— KHUNG NHÌN ĐA GIÁC / XOAY, ĐÓNG BĂNG LAYER THEO KHUNG NH�
     CAD.Blocks.define(d, 'LOGO_T', { x: 0, y: 0 }, [{ type: 'circle', c: { x: 0, y: 0 }, r: 5, layer: 'LOGO' }]); d.ensureLayer('LOGO', { color: 3 });
     CAD.Blocks.define(d, 'KHUNG_T', { x: 0, y: 0 }, [{ type: 'pline', pts: [{ x: 0, y: 0 }, { x: 840, y: 0 }, { x: 840, y: 594 }, { x: 0, y: 594 }], closed: true, layer: '0' }, { type: 'insert', name: 'LOGO_T', p: { x: 20, y: 20 }, sx: 1, sy: 1, rot: 0, layer: '0' }]);
     const ins = d.add({ type: 'insert', name: 'KHUNG_T', p: { x: 1000, y: 0 }, sx: 1, sy: 1, rot: 0 });
-    run(d, 'TBSAVE', [{ id: ins.id, pt: { x: 1000, y: 0 } }, 'Mau A']);
+    run(d, 'TBSAVE', [[ins.id], 'Mau A']);
     const users = LY.userTB.list(); ok(users.includes('Mau_A') && Object.keys(LY.userTB.get('Mau_A').blocks).length === 2, 'TBSAVE: lưu mẫu (dấu cách → _) kèm khối lồng');
     d.remove([ins.id]); run(d, 'TITLEBLOCK', ['Mau_A']);
     const u = LY.userTB.find(L); const bb = u && E.bbox(u.e, d);
@@ -1038,7 +1038,24 @@ console.log('— KHUNG NHÌN ĐA GIÁC / XOAY, ĐÓNG BĂNG LAYER THEO KHUNG NH�
     run(d, 'TITLEBLOCK', ['Mechanical', 'X']); ok(!LY.userTB.find(L) && L.ents.some((e) => e.type === 'tblock'), 'đổi lại khung có sẵn: bỏ mẫu riêng');
     const d2 = new CAD.Doc(); run(d2, 'LAYOUT', ['New', 'K1', 'A4', 'Portrait', 'Mau_A']); const L2 = d2.layoutByName('K1');
     ok(L2 && LY.userTB.find(L2) && d2.blocks.KHUNG_T && d2.blocks.LOGO_T && d2.layer('LOGO') && d2.layer('LOGO').color === 3 && L2.ents.some((e) => e.type === 'vport'), 'LAYOUT New mẫu riêng: chép khối, layer sang bản vẽ khác, có khung nhìn');
+    // ô Kiểu của bảng thuộc tính: đổi qua lại kiểu có sẵn ↔ mẫu riêng (setTBStyle)
+    ok(LY.tbStyleOptions().some(([k]) => k === 'U:Mau_A'), 'danh sách Kiểu có mẫu riêng ★');
+    const v2 = L2.ents.find((e) => e.type === 'vport'); const c2 = LY.paperToModel(v2, v2.p);
+    const tb2 = LY.setTBStyle(d2, L2, 'XD'); ok(tb2 && tb2.type === 'tblock' && tb2.style === 'XD' && !LY.userTB.find(L2) && L2.ents.filter((e) => e.type === 'tblock').length === 1, 'mẫu riêng → kiểu có sẵn: thay khối mẫu bằng khung tên');
+    const r2 = LY.fullVportRect(tb2).r; ok(Math.abs(v2.w - (r2.maxx - r2.minx)) < 1e-6 && Math.abs(v2.h - (r2.maxy - r2.miny)) < 1e-6, 'khung nhìn phủ vùng vẽ của kiểu mới');
+    tb2.f = { title: 'GIU' }; const b2 = LY.setTBStyle(d2, L2, 'CK'); ok(b2 === tb2 && tb2.style === 'CK' && tb2.f.title === 'GIU', 'đổi giữa kiểu có sẵn: giữ nội dung ô');
+    const u2 = LY.setTBStyle(d2, L2, 'U:Mau_A'); ok(u2 && u2.type === 'insert' && !L2.ents.some((e) => e.type === 'tblock') && LY.userTB.find(L2).e === u2, 'kiểu có sẵn → mẫu riêng');
     run(d2, 'TBDELETE', ['Mau_A']); ok(!LY.userTB.list().includes('Mau_A'), 'TBDELETE: xoá mẫu');
+    // TBSAVE nhận nét/chữ rời (khung tên đã explode): gom tạm thành khối để lưu, bản vẽ không đổi
+    const d3 = new CAD.Doc(); const nb = Object.keys(d3.blocks).length;
+    const loose = [d3.add({ type: 'pline', pts: [{ x: 100, y: 50 }, { x: 940, y: 50 }, { x: 940, y: 644 }, { x: 100, y: 644 }], closed: true }),
+      d3.add({ type: 'line', p1: { x: 100, y: 90 }, p2: { x: 940, y: 90 } }), d3.add({ type: 'text', p: { x: 110, y: 60 }, h: 5, text: 'FUKOKU', rot: 0 })];
+    const n0 = d3.model.length; run(d3, 'TBSAVE', [loose.map((e) => e.id), 'Roi']);
+    const t3 = LY.userTB.get('Roi'); ok(t3 && Math.abs(t3.box.minx) < 1e-9 && Math.abs(t3.box.maxx - 840) < 1e-6 && t3.blocks[t3.root].ents.length === 3, 'TBSAVE nét rời: lưu mẫu, gốc ở góc dưới trái');
+    ok(d3.model.length === n0 && Object.keys(d3.blocks).length === nb, 'TBSAVE nét rời: bản vẽ giữ nguyên (không thêm khối)');
+    ok(t3.area && Math.abs(t3.area.miny - 40) < 1e-6, 'vùng vẽ nằm trên dải khung tên');
+    const p3 = run(d3, 'TBSAVE', [[loose[1].id], 'X1']); ok(!LY.userTB.get('X1'), 'một nét đơn lẻ: không lưu');
+    run(d3, 'TBDELETE', ['Roi']);
   }
   // 4. VPCLIP / Delete
   {
