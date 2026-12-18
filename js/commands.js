@@ -1127,8 +1127,13 @@
       if (name.toUpperCase() === 'MODEL' || d.layoutByName(name)) { cad.print(`Tên "${name}" đã có.`, 'err'); return; }
       const paper = yield K('Khổ giấy', Object.keys(LY.PAPERS), { def: vars.paper || 'A3' }); if (!paper) return; vars.paper = paper;
       const o = yield K('Hướng giấy', ['Landscape', 'Portrait'], { def: vars.orient || 'Landscape' }); if (!o) return; vars.orient = o;
-      const st = yield K('Khung tên', Object.keys(STY_KW), { def: vars.tbStyle || 'Mechanical' }); if (!st) return; vars.tbStyle = st;
-      cad.commit('LAYOUT', () => { LY.newLayout(d, name, { paper, orient: o === 'Portrait' ? 'P' : 'L', style: STY_KW[st] || 'CK', titleBlock: STY_KW[st] !== null }); });
+      const users = LY.userTB.list(); const kws = [...Object.keys(STY_KW), ...users];
+      const st = yield K('Khung tên', kws, { def: kws.includes(vars.tbStyle) ? vars.tbStyle : 'Mechanical' }); if (!st) return; vars.tbStyle = st;
+      const isU = users.includes(st);
+      cad.commit('LAYOUT', () => {
+        const L = LY.newLayout(d, name, { paper, orient: o === 'Portrait' ? 'P' : 'L', style: isU ? 'CK' : STY_KW[st] || 'CK', titleBlock: isU || STY_KW[st] !== null });
+        if (isU) LY.userTB.place(d, L, st, { refit: true }); // khung nhìn vào vùng vẽ của mẫu, căn lại bản vẽ
+      });
       goSpace(cad, name);
       const vp = d.layoutByName(name).ents.find((e) => e.type === 'vport');
       cad.print(`Đã tạo ${name}: khổ ${paper} ${o === 'Portrait' ? 'đứng' : 'ngang'}${vp ? `, khung nhìn tỉ lệ ${LY.scaleLabel(vp.scale)}` : ''}.`);
@@ -1336,13 +1341,33 @@
   });
   def('TITLEBLOCK', ['TB', 'KHUNGTEN', 'FRAME'], 'Chèn khung bản vẽ & khung tên theo khổ giấy', function* (cad) {
     if (!needLayout(cad)) return; const d = cad.doc; const L = d.curLayout(); const LY = CAD.Layout;
-    const st = yield K('Kiểu khung tên', ['Mechanical', 'Building', 'Vertical'], { def: vars.tbStyle && vars.tbStyle !== 'None' ? vars.tbStyle : 'Mechanical' }); if (!st) return; vars.tbStyle = st;
+    const users = LY.userTB.list(); const kws = ['Mechanical', 'Building', 'Vertical', ...users];
+    const st = yield K('Kiểu khung tên', kws, { def: vars.tbStyle && kws.includes(vars.tbStyle) ? vars.tbStyle : 'Mechanical' }); if (!st) return; vars.tbStyle = st;
+    if (users.includes(st)) { // mẫu riêng đã lưu bằng TBSAVE
+      cad.commit('TITLEBLOCK', () => { LY.userTB.place(d, L, st); d.rebuildIndex(); });
+      cad.print(`Đã đặt khung tên mẫu "${st}" vừa khổ ${L.paper || ''} (${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm).`); return;
+    }
     const old = L.ents.find((e) => e.type === 'tblock');
     const title = yield T('Tên bản vẽ:', { def: old ? old.f.title : '' }); if (title == null) return;
     const sty = STY_KW[st]; const S0 = LY.STYLES[sty];
     const tb = { type: 'tblock', p: { x: 0, y: 0 }, w: L.w, h: L.h, style: sty, ml: S0.ml, mo: S0.mo, f: Object.assign({}, old ? old.f : { date: new Date().toLocaleDateString('vi-VN') }, { title }) };
-    cad.commit('TITLEBLOCK', () => { const s = LY.snapLayout(L); if (old) d.remove([old.id]); d.add(tb); LY.fitToSheet(L, s); });
+    cad.commit('TITLEBLOCK', () => { const s = LY.snapLayout(L); const u = LY.userTB.find(L); if (old || u) d.remove([old && old.id, u && u.e.id].filter(Boolean)); d.add(tb); LY.fitToSheet(L, s); });
     cad.print('Đã chèn khung tên ' + S0.n + '. Sửa nội dung trong bảng Thuộc tính.');
+  });
+  def('TBSAVE', ['LUUKHUNG', 'TBS'], 'Lưu khung tên (một khối trong bản vẽ) thành mẫu riêng để chọn ở Khung tên / Thiết lập trang / Layout mới', function* (cad) {
+    const d = cad.doc; const LY = CAD.Layout;
+    const sel = [...(cad.selection || [])].map((id) => d.get(id)).find((e) => e && e.type === 'insert');
+    let ins = sel; if (!ins) { const r = yield ENT('Chọn khung tên (đối tượng khối) cần lưu thành mẫu:', { filter: (e) => e.type === 'insert' }); if (!r) return; ins = r.e; }
+    const users = LY.userTB.list(); let i = users.length + 1; while (users.includes('KhungTen' + i)) i++;
+    const name = LY.userTB.cleanName(yield T('Tên mẫu (không dấu cách):', { def: 'KhungTen' + i })); if (!name) return;
+    if (['MECHANICAL', 'BUILDING', 'VERTICAL', 'NONE'].includes(name.toUpperCase())) { cad.print(`Tên "${name}" trùng kiểu có sẵn.`, 'err'); return; }
+    const r = LY.userTB.save(d, ins.name, name); if (r.err) { cad.print(r.err, 'err'); return; }
+    const b = r.box; cad.print(`${r.replaced ? 'Đã thay' : 'Đã lưu'} mẫu khung tên "${r.name}" (khối ${ins.name}, ${G.fmt(b.maxx - b.minx, 0)}×${G.fmt(b.maxy - b.miny, 0)}). Chọn nó trong Khung tên, Thiết lập trang hoặc Layout mới.`);
+  });
+  def('TBDELETE', ['XOAKHUNG'], 'Xoá một mẫu khung tên riêng đã lưu', function* (cad) {
+    const LY = CAD.Layout; const users = LY.userTB.list(); if (!users.length) { cad.print('Chưa có mẫu khung tên riêng nào (lưu bằng TBSAVE).'); return; }
+    const n = yield K('Mẫu cần xoá', users); if (!n) return;
+    LY.userTB.remove(n); cad.print(`Đã xoá mẫu khung tên "${n}". Bản vẽ đang dùng nó không bị đổi.`);
   });
   def('MSPACE', ['MS'], 'Mở mô hình tại vùng của khung nhìn để chỉnh sửa', function* (cad) {
     const d = cad.doc; if (!needLayout(cad)) return;

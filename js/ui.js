@@ -62,6 +62,7 @@
     VPSCALE: '<rect x="3" y="4" width="18" height="16"/><path d="M7 15l3-6 3 6M15 10h3M15 14h3"/>',
     VPFULL: '<path d="M3 4h18v10h-8v6H3z"/><path d="M13 14h8v6h-8z" stroke-dasharray="2 2"/>',
     TITLEBLOCK: '<rect x="2" y="4" width="20" height="16"/><path d="M11 13h11M11 13v7M15 13v7M11 16.5h11"/>',
+    TBSAVE: '<rect x="2" y="4" width="14" height="12"/><path d="M7 12h9M7 12v4"/><path d="M19 11v9M15.5 16.5L19 20l3.5-3.5" stroke-width="1.6"/>',
     MSPACE: '<rect x="3" y="4" width="18" height="16"/><path d="M8 15l4-6 4 6z"/>',
     MODEL: '<path d="M4 19l8-14 8 14z"/><path d="M8 19l4-7 4 7"/>',
     DIMSTYLE: '<path d="M4 18h16M4 14v8M20 14v8"/><circle cx="12" cy="7" r="3"/>',
@@ -173,7 +174,7 @@
       { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
     ],
     layout: [
-      { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']], sm: [['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên']] },
+      { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']], sm: [['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên'], ['TBSAVE', 'Lưu mẫu KT']] },
       { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
     ],
     manage: [
@@ -387,14 +388,14 @@
     }
     pageSetupDialog() {
       const app = this.app, d = app.doc, L = d.curLayout(), LY = CAD.Layout; if (!L) { app.print('Hãy mở một layout trước.', 'err'); return; }
-      const tb0 = L.ents.find((e) => e.type === 'tblock');
-      const st = { name: L.name, paper: L.paper, orient: L.orient, style: tb0 ? tb0.style : '', ml: tb0 ? tb0.ml : 25, mo: tb0 ? tb0.mo : 10, f: Object.assign({}, tb0 ? tb0.f : { date: new Date().toLocaleDateString('vi-VN') }) };
+      const tb0 = L.ents.find((e) => e.type === 'tblock'); const ut0 = LY.userTB.find(L);
+      const st = { name: L.name, paper: L.paper, orient: L.orient, style: tb0 ? tb0.style : ut0 ? 'U:' + ut0.name : '', ml: tb0 ? tb0.ml : 25, mo: tb0 ? tb0.mo : 10, f: Object.assign({}, tb0 ? tb0.f : { date: new Date().toLocaleDateString('vi-VN') }) };
       const sel = (opts, v, on) => { const x = h('select'); opts.forEach(([k, l]) => x.append(h('option', { value: k }, l))); x.value = v; x.addEventListener('change', () => on(x.value)); return x; };
       const inp = (v, on, type = 'text') => { const x = h('input', { type, value: v ?? '', step: 'any' }); x.addEventListener('input', () => on(type === 'number' ? parseFloat(x.value) : x.value)); return x; };
       const fld = (l, el) => h('div', { class: 'field' }, h('label', {}, l), el);
       const fieldsBox = h('div', { class: 'grid2' });
       const drawFields = () => {
-        fieldsBox.innerHTML = ''; if (!st.style) return;
+        fieldsBox.innerHTML = ''; if (!LY.STYLES[st.style]) return; // không có / mẫu riêng: không có trường nhập
         const keys = [...new Set(LY.STYLES[st.style].cells.map((c) => c.k).filter(Boolean))];
         for (const k of keys) fieldsBox.append(fld(LY.FIELDS[k] || k, inp(st.f[k], (v) => { st.f[k] = v; })));
       };
@@ -403,7 +404,7 @@
           fld('Tên layout', inp(st.name, (v) => { st.name = v.trim(); })),
           fld('Khổ giấy', sel(Object.entries(LY.PAPERS).map(([k, [w, hh]]) => [k, `${k} (${w}×${hh} mm)`]), st.paper, (v) => { st.paper = v; })),
           fld('Hướng giấy', sel([['L', 'Ngang'], ['P', 'Đứng']], st.orient, (v) => { st.orient = v; })),
-          fld('Khung tên', sel([['', 'Không có'], ...Object.entries(LY.STYLES).map(([k, v]) => [k, v.n])], st.style, (v) => { st.style = v; if (v) { st.ml = LY.STYLES[v].ml; st.mo = LY.STYLES[v].mo; } drawFields(); })),
+          fld('Khung tên', sel([['', 'Không có'], ...Object.entries(LY.STYLES).map(([k, v]) => [k, v.n]), ...LY.userTB.list().map((n) => ['U:' + n, `★ ${n} (${CAD.t('mẫu riêng')})`])], st.style, (v) => { st.style = v; if (LY.STYLES[v]) { st.ml = LY.STYLES[v].ml; st.mo = LY.STYLES[v].mo; } drawFields(); })),
           fld('Lề trái (đóng tập)', inp(st.ml, (v) => { st.ml = v; }, 'number')), fld('Lề khác', inp(st.mo, (v) => { st.mo = v; }, 'number'))),
         h('div', { class: 'cat' }, 'Nội dung khung tên (Tỉ lệ, Tờ để trống = tự tính)'), fieldsBox);
       drawFields();
@@ -416,6 +417,8 @@
             if (st.name !== L.name) { L.name = st.name; d.space = st.name; }
             const snap = LY.snapLayout(L); LY.setPaper(L, st.paper, st.orient);
             const tb = L.ents.find((e) => e.type === 'tblock');
+            if (/^U:/.test(st.style)) { LY.userTB.place(d, L, st.style.slice(2)); d.rebuildIndex(); return; } // mẫu riêng: co vừa khổ mới
+            const ut = LY.userTB.find(L); if (ut) L.ents.splice(L.ents.indexOf(ut.e), 1); // bỏ mẫu riêng khi chọn kiểu khác
             if (!st.style) { if (tb) L.ents.splice(L.ents.indexOf(tb), 1); }
             if (!(st.ml >= 0)) st.ml = (LY.STYLES[st.style] || LY.STYLES.CK).ml; if (!(st.mo >= 0)) st.mo = (LY.STYLES[st.style] || LY.STYLES.CK).mo; // ô lề để trống → mặc định
             if (!st.style) { /* bỏ khung tên */ } else if (tb) Object.assign(tb, { style: st.style, ml: st.ml, mo: st.mo, f: st.f });

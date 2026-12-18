@@ -1012,6 +1012,22 @@ console.log('— KHUNG NHÌN ĐA GIÁC / XOAY, ĐÓNG BĂNG LAYER THEO KHUNG NH�
     run(d, 'VPLOCK', ['ON', [v.id]]); ok(v.locked && !v2.locked, 'VPLOCK ON: khoá khung nhìn được chọn');
     run(d, 'VPLOCK', ['OFF', []]); ok(!v.locked && !v2.locked, 'VPLOCK OFF: Enter = mọi khung nhìn');
   }
+  // 3c. Mẫu khung tên riêng: TBSAVE lưu khối (kèm khối lồng) → chọn ở TITLEBLOCK / LAYOUT New, co vừa khổ giấy
+  {
+    const { d, L } = mkDoc();
+    CAD.Blocks.define(d, 'LOGO_T', { x: 0, y: 0 }, [{ type: 'circle', c: { x: 0, y: 0 }, r: 5, layer: 'LOGO' }]); d.ensureLayer('LOGO', { color: 3 });
+    CAD.Blocks.define(d, 'KHUNG_T', { x: 0, y: 0 }, [{ type: 'pline', pts: [{ x: 0, y: 0 }, { x: 840, y: 0 }, { x: 840, y: 594 }, { x: 0, y: 594 }], closed: true, layer: '0' }, { type: 'insert', name: 'LOGO_T', p: { x: 20, y: 20 }, sx: 1, sy: 1, rot: 0, layer: '0' }]);
+    const ins = d.add({ type: 'insert', name: 'KHUNG_T', p: { x: 1000, y: 0 }, sx: 1, sy: 1, rot: 0 });
+    run(d, 'TBSAVE', [{ id: ins.id, pt: { x: 1000, y: 0 } }, 'Mau A']);
+    const users = LY.userTB.list(); ok(users.includes('Mau_A') && Object.keys(LY.userTB.get('Mau_A').blocks).length === 2, 'TBSAVE: lưu mẫu (dấu cách → _) kèm khối lồng');
+    d.remove([ins.id]); run(d, 'TITLEBLOCK', ['Mau_A']);
+    const u = LY.userTB.find(L); const bb = u && E.bbox(u.e, d);
+    ok(u && !L.ents.some((e) => e.type === 'tblock') && Math.abs(bb.maxx - bb.minx - L.w) < 1e-6 && bb.miny > -1e-6 && bb.maxy < L.h + 1e-6, 'TITLEBLOCK mẫu riêng: thay khung tên cũ, co vừa khổ giấy');
+    run(d, 'TITLEBLOCK', ['Mechanical', 'X']); ok(!LY.userTB.find(L) && L.ents.some((e) => e.type === 'tblock'), 'đổi lại khung có sẵn: bỏ mẫu riêng');
+    const d2 = new CAD.Doc(); run(d2, 'LAYOUT', ['New', 'K1', 'A4', 'Portrait', 'Mau_A']); const L2 = d2.layoutByName('K1');
+    ok(L2 && LY.userTB.find(L2) && d2.blocks.KHUNG_T && d2.blocks.LOGO_T && d2.layer('LOGO') && d2.layer('LOGO').color === 3 && L2.ents.some((e) => e.type === 'vport'), 'LAYOUT New mẫu riêng: chép khối, layer sang bản vẽ khác, có khung nhìn');
+    run(d2, 'TBDELETE', ['Mau_A']); ok(!LY.userTB.list().includes('Mau_A'), 'TBDELETE: xoá mẫu');
+  }
   // 4. VPCLIP / Delete
   {
     const { d, v } = mkDoc(); const q = { x: 530, y: 320 }; const pq = LY.modelToPaper(v, q);

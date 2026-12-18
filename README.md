@@ -210,6 +210,7 @@ Vẽ trong **Model** theo kích thước thật, trình bày lên **Layout** (t�
 - `LAYOUT (LO)`: New / Set / Rename / Delete / List. `MODEL` về mô hình.
 - `PAGESETUP`: khổ A0–A4, hướng ngang/đứng, kiểu khung tên, lề, toàn bộ nội dung khung tên.
 - Ba kiểu khung tên: cơ khí (ISO 7200, góc dưới phải), xây dựng/điện (TCVN 5571, góc dưới phải), xây dựng khung tên dọc bên phải (dải cao bằng khung, rộng 60 mm ở A3/A4, nở tới 120 mm ở A1/A0; khung nhìn nằm bên trái dải). `TITLEBLOCK` → `Vertical` để đổi sang kiểu dọc.
+- **Mẫu khung tên riêng** `TBSAVE (LUUKHUNG)`: chọn khung tên có sẵn trong bản vẽ (một khối, ví dụ khung của công ty) và đặt tên; mẫu được lưu trên máy (kèm khối lồng, layer) và hiện thêm trong `TITLEBLOCK`, *Thiết lập trang* (★ … mẫu riêng) và `LAYOUT` → New. Khi chọn, khung được co vừa khổ giấy, căn giữa; khung nhìn tự đặt vào vùng vẽ phía trên dải khung tên. `TBDELETE` xoá mẫu.
 - **Khung nhìn**:
   - `MVIEW (MV)` vẽ khung nhìn bằng 2 góc hoặc `Fit` (vừa vùng vẽ); tỉ lệ tự chọn từ dãy chuẩn 10:1 … 1:5000.
   - **Insert View** `INSERTVIEW (IV)` (nút lớn nhóm *Khung nhìn*, tab Bố cục): chọn một vùng trong Model (`Window`, CADIQQ tự chuyển sang Model rồi quay lại) hoặc cả bản vẽ (`Extents`), nhập tỉ lệ (Enter = tỉ lệ chuẩn vừa khổ giấy), rồi đặt khung nhìn lên layout — khung có đúng kích thước vùng × tỉ lệ.

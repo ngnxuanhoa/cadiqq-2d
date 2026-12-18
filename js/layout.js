@@ -390,5 +390,82 @@
   /** Tên file an toàn cho từng layout */
   const fileSafe = (s) => String(s).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/\s+$/, '') || 'Layout';
 
-  CAD.Layout = { publishHTML, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, sheet, sheetFromPlot, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
+  /* ---------- Mẫu khung tên riêng: khối khung lấy từ bản vẽ, lưu trên máy này (không ghi vào mã nguồn) ---------- */
+  const UTB_KEY = 'cadiqq.tblocks';
+  let utbMem = null;
+  const utbAll = () => {
+    if (utbMem) return utbMem; utbMem = {};
+    try { const raw = typeof localStorage !== 'undefined' && localStorage.getItem(UTB_KEY); if (raw) utbMem = JSON.parse(raw) || {}; } catch (e) { /* hỏng: bỏ */ }
+    return utbMem;
+  };
+  const utbSave = () => { try { if (typeof localStorage !== 'undefined') localStorage.setItem(UTB_KEY, JSON.stringify(utbMem)); return true; } catch (e) { return false; } };
+  const noId = (x) => { const c = E.clone(x); delete c.id; return c; };
+  /** Vùng vẽ của khung (toạ độ khối): khung trong = các đường ngang/dọc dài nhất; đáy = mép trên dải khung tên ở nửa dưới */
+  function tbDrawArea(blk, box) {
+    const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const xs = [], ys = [];
+    const seg = (a, b) => { if (Math.abs(a.y - b.y) < 1e-6 * bh + 1e-9 && Math.abs(a.x - b.x) >= 0.8 * bw) ys.push(a.y); else if (Math.abs(a.x - b.x) < 1e-6 * bw + 1e-9 && Math.abs(a.y - b.y) >= 0.5 * bh) xs.push(a.x); };
+    for (const e of blk.ents) {
+      if (e.type === 'line') seg(e.p1, e.p2);
+      else if (e.type === 'pline' && e.pts) { const n = e.pts.length; for (let i = 0; i < n - (e.closed ? 0 : 1); i++) seg(e.pts[i], e.pts[(i + 1) % n]); }
+    }
+    const bx = blk.base || { x: 0, y: 0 }; const sh = (v, o) => v - o;
+    if (xs.length < 2 || ys.length < 2) return null;
+    const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
+    // dải khung tên: đường ngang dài cao nhất nằm trong nửa dưới (bỏ cạnh đáy khung)
+    const strip = ys.filter((y) => y > miny + 1e-6 * bh && y < miny + (maxy - miny) / 2); const bot = strip.length ? Math.max(...strip) : miny;
+    if (maxx - minx < 0.3 * bw || maxy - bot < 0.3 * bh) return null;
+    return { minx: sh(minx, bx.x), miny: sh(bot, bx.y), maxx: sh(maxx, bx.x), maxy: sh(maxy, bx.y) };
+  }
+  const userTB = {
+    list() { return Object.keys(utbAll()).sort((a, b) => a.localeCompare(b)); },
+    get(n) { return Object.prototype.hasOwnProperty.call(utbAll(), n) ? utbAll()[n] : null; },
+    /** Tên hợp lệ làm từ khoá lệnh: không dấu cách, không trùng kiểu có sẵn */
+    cleanName(n) { return String(n || '').trim().replace(/\s+/g, '_').replace(/[^\p{L}\p{N}_.-]/gu, ''); },
+    /** Lưu khối `block` của bản vẽ (kèm khối lồng, layer dùng tới) thành mẫu `name` */
+    save(doc, block, name) {
+      const root = String(block || '').toUpperCase(); if (!doc.blocks[root]) return { err: `Không có khối "${block}".` };
+      name = userTB.cleanName(name); if (!name) return { err: 'Tên mẫu không hợp lệ.' };
+      const need = [root], seen = new Set(need);
+      for (let i = 0; i < need.length; i++) for (const x of doc.blocks[need[i]].ents) if (x.type === 'insert') { const k = String(x.name).toUpperCase(); if (!seen.has(k) && doc.blocks[k]) { seen.add(k); need.push(k); } }
+      const blocks = {}, lay = new Set();
+      for (const k of need) { const b = E.clone(doc.blocks[k]); b.ents = b.ents.map(noId); for (const x of b.ents) if (x.layer) lay.add(x.layer); blocks[k] = b; }
+      const box = E.bbox({ type: 'insert', name: root, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 }, doc);
+      if (!G.bboxValid(box)) return { err: 'Khối rỗng.' };
+      const layers = [...lay].map((n) => doc.layer(n)).filter(Boolean).map((l) => E.clone(l));
+      const area = tbDrawArea(doc.blocks[root], box);
+      const all = utbAll(); const old = all[name]; all[name] = { root, blocks, box, area, layers, n: doc.blocks[root].ents.length, t: Date.now() };
+      if (!utbSave()) { if (old) all[name] = old; else delete all[name]; return { err: 'Không lưu được mẫu (bộ nhớ của ứng dụng đầy?).' }; }
+      return { ok: true, name, box, replaced: !!old };
+    },
+    remove(n) { const all = utbAll(); if (!all[n]) return false; delete all[n]; utbSave(); return true; },
+    /** Mẫu riêng đang đặt trong layout L (đối tượng chèn khối của một mẫu đã lưu) */
+    find(L) {
+      const roots = new Map(); for (const n of userTB.list()) roots.set(utbAll()[n].root, n);
+      for (const e of L.ents) if (e.type === 'insert') { if (e.tbu && userTB.get(e.tbu)) return { e, name: e.tbu }; const n = roots.get(String(e.name).toUpperCase()); if (n) return { e, name: n }; }
+      return null;
+    },
+    /** Đặt mẫu `name` vào layout L: bỏ khung tên cũ (có sẵn hoặc mẫu riêng), co vừa khổ giấy và căn giữa */
+    place(doc, L, name, o = {}) {
+      const t = userTB.get(name); if (!t) return null;
+      for (const k of Object.keys(t.blocks)) if (!doc.blocks[k]) doc.blocks[k] = E.clone(t.blocks[k]); // khối cùng tên đã có trong bản vẽ: dùng lại
+      for (const l of t.layers || []) doc.ensureLayer(l.name, l);
+      const drop = new Set(L.ents.filter((e) => e.type === 'tblock').map((e) => e.id)); const f = userTB.find(L); if (f) drop.add(f.e.id);
+      if (drop.size) { let j = 0; for (const e of L.ents) if (!drop.has(e.id)) L.ents[j++] = e; L.ents.length = j; } // tại chỗ: chỉ mục không gian gắn với mảng
+      const b = t.box, bw = b.maxx - b.minx, bh = b.maxy - b.miny; const s = Math.min(L.w / bw, L.h / bh);
+      const ins = { type: 'insert', name: t.blocks[t.root].name || t.root, p: { x: L.w / 2 - (b.minx + b.maxx) / 2 * s, y: L.h / 2 - (b.miny + b.maxy) / 2 * s }, sx: s, sy: s, rot: 0, tbu: name,
+        id: doc.nextId++, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 };
+      L.ents.push(ins); doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true;
+      // Một khung nhìn: đặt vào vùng vẽ của khung (trên dải khung tên); giữ tỉ lệ + tâm hình, hoặc căn lại (layout mới)
+      const vps = L.ents.filter((e) => e.type === 'vport');
+      if (vps.length === 1 && t.area) {
+        const v = vps[0], A = t.area, a = 3; const k0 = vportCut(v); const c = paperToModel(v, k0 ? { x: v.p.x, y: v.p.y + k0.h / 2 } : v.p);
+        const r = { minx: ins.p.x + A.minx * s + a, miny: ins.p.y + A.miny * s + a, maxx: ins.p.x + A.maxx * s - a, maxy: ins.p.y + A.maxy * s - a };
+        v.p = { x: (r.minx + r.maxx) / 2, y: (r.miny + r.maxy) / 2 }; v.w = r.maxx - r.minx; v.h = r.maxy - r.miny; delete v.cut;
+        if (o.refit) Object.assign(v, fitVport(doc, v)); else v.vc = c;
+      }
+      return ins;
+    },
+  };
+
+  CAD.Layout = { publishHTML, userTB, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, sheet, sheetFromPlot, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
 })(globalThis.CAD = globalThis.CAD || {});
