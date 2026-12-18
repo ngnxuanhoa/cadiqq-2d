@@ -26,7 +26,8 @@ const args = process.platform === 'linux' ? ['--no-sandbox'] : [];
 const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 120000, env: { ...process.env, CADIQQ_SMOKE: '1', CADIQQ_SMOKE_JS: js } });
 const out = (r.stdout || '') + (r.stderr || '');
 const line = out.split(/\r?\n/).find((l) => l.startsWith('SMOKE'));
-console.log(line || out.slice(-3000));
+const noise = /shared_image|raster_buffer|StagingBuffer|dbus|Fontconfig|gpu_init|viz_main|command_buffer|gles2|angle|GPU process/i;
+console.log(line || [`exit=${r.status} signal=${r.signal || ''} error=${r.error ? r.error.message : ''}`, ...out.split(/\r?\n/).filter((l) => l.trim() && !noise.test(l)).slice(-40)].join('\n'));
 let ok = false; try { const j = JSON.parse(line.slice(6)); ok = j.ents === 2 && j.dwg === 2 && j.dxf === 2 && j.notes === 'function'; } catch (e) { /* không có kết quả */ }
 console.log(ok ? 'Bản đóng gói chạy tốt.' : 'Bản đóng gói LỖI.');
 process.exit(ok ? 0 : 1);

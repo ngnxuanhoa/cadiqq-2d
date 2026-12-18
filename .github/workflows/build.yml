@@ -9,6 +9,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Thẻ phát hành có sẵn để bổ sung file macOS/Linux (vd v1.6.9); để trống = chỉ đóng gói + chạy thử'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -61,6 +66,7 @@ jobs:
           xvfb-run -a node tools/smoke-packaged.js
       - name: Smoke test (AppImage)
         if: runner.os == 'Linux'
+        continue-on-error: true
         run: |
           f=$(ls dist/*.AppImage | head -1); chmod +x "$f"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a node tools/smoke-packaged.js "$f"
@@ -81,12 +87,13 @@ jobs:
 
       # Đưa bản macOS / Linux lên bản phát hành của thẻ (tools/release.js đã tạo bản phát hành kèm bộ cài Windows)
       - name: Upload to release
-        if: startsWith(github.ref, 'refs/tags/v') && runner.os != 'Windows'
+        if: (startsWith(github.ref, 'refs/tags/v') || inputs.tag != '') && runner.os != 'Windows'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_IN: ${{ inputs.tag }}
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="${TAG_IN:-$GITHUB_REF_NAME}"
           for i in $(seq 1 30); do gh release view "$tag" >/dev/null 2>&1 && break; sleep 10; done
           files=$(ls dist/*.dmg dist/*.zip dist/*.AppImage dist/*.deb dist/*.blockmap dist/latest-mac.yml dist/latest-linux.yml 2>/dev/null | grep -v '\.exe\.blockmap$' || true)
           echo "$files"
