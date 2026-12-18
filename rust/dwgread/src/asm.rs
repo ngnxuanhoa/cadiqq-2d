@@ -367,7 +367,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), Val::N(v)] = c { g.push((*k as i32, GV::N(*v))); } } }
             if otype == "MLINE" { if let Some(s) = gn(o, K::styleH).and_then(|h| x.mls.get(&hk(h))) { g.extend(s.iter().cloned()); } }
         }
-        "OLE2FRAME" => { // như DXF: mã 310 (hex in hoa)
+        "REGION" | "OLE2FRAME" => { // như DXF: mã 310 (hex in hoa)
             if let Some(Val::Bytes(b)) = gv(o, K::data) { const HX: &[u8; 16] = b"0123456789ABCDEF"; let mut s: U16 = Vec::with_capacity(b.len() * 2); for &c in b { s.push(HX[(c >> 4) as usize] as u16); s.push(HX[(c & 15) as usize] as u16); } g.push((310, GV::S(s))); }
         }
         "TOLERANCE" => { P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap()); g.push((1, GV::S(txt(K::text)))); }

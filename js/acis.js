@@ -180,24 +180,33 @@
       if (r[0] !== 'edge') continue;
       const ps = ptrs(r); const n = nums(r, pre); if (ps.length < 4) continue;
       const cv = R[ps[ps.length - 1]]; const sv = V(ps[ps.length - 4]), ev = V(ps[ps.length - 3]); if (!sv || !ev) continue;
-      const t0 = n.length >= 2 ? n[0] : 0, t1 = n.length >= 2 ? n[1] : 0;
+      const hasT = n.length >= 2; const t0 = hasT ? n[0] : 0, t1 = hasT ? n[1] : 0;
+      // ACIS cũ (< 500): cạnh không ghi tham số, chỉ có chiều (forward / reversed) ở cuối bản ghi
+      const bo = r.filter((v) => typeof v === 'boolean'); const sense = bo.length ? bo[bo.length - 1] : false;
       span = Math.max(span, Math.abs(sv.x), Math.abs(sv.y));
-      edges.push({ sv, ev, cv, t0, t1 });
+      edges.push({ sv, ev, cv, t0, t1, hasT, sense });
     }
     const tol = Math.max(1e-6, span * 1e-9);
     // mỗi cạnh → dãy đỉnh {x, y, b} từ sv tới ev (b: độ phình cung tròn của đoạn bắt đầu tại đỉnh)
     const geo = (E) => {
-      const { sv, ev, cv, t0, t1 } = E; const nm = cv && cv[0];
+      const { sv, ev, cv, hasT, sense, t0, t1 } = E; const nm = cv && cv[0];
       if (nm === 'ellipse-curve') {
         const n = nums(cv, pre); if (n.length < 10) return [{ x: sv.x, y: sv.y, b: 0 }, { x: ev.x, y: ev.y, b: 0 }];
         const c = { x: n[0], y: n[1] }, nz = n[5] < 0 ? -1 : 1, M = { x: n[6], y: n[7] }, ratio = n[9];
         const m = { x: -M.y * nz * ratio, y: M.x * nz * ratio }; // N × M, N = (0, 0, ±1)
         const at = (t) => ({ x: c.x + M.x * Math.cos(t) + m.x * Math.sin(t), y: c.y + M.y * Math.cos(t) + m.y * Math.sin(t) });
-        let a = t0, b = t1; if (b < a) b += 2 * Math.PI;
-        const full = near(sv, ev, tol) && Math.abs(b - a) < 1e-9; if (full) b = a + 2 * Math.PI;
-        // chiều: cạnh thuận (tham số cong t0 → t1) hay ngược (−t0 → −t1); chọn chiều khớp đỉnh đầu/cuối
-        const fw = near(at(a), sv, tol * 1e3) && near(at(b), ev, tol * 1e3);
-        let A = a, B = b; if (!fw && !full) { A = -a; B = -b; }
+        let A, B;
+        if (!hasT) { // ACIS cũ: tham số suy từ đỉnh, t = atan2(⟨p − c, m⟩/|m|², ⟨p − c, M⟩/|M|²); cạnh thuận đi theo chiều t tăng, cạnh ngược theo chiều t giảm
+          const ang = (q) => { const dx = q.x - c.x, dy = q.y - c.y; return Math.atan2((dx * m.x + dy * m.y) / (m.x * m.x + m.y * m.y), (dx * M.x + dy * M.y) / (M.x * M.x + M.y * M.y)); };
+          A = ang(sv); B = ang(ev);
+          if (!sense) { while (B <= A + 1e-12) B += 2 * Math.PI; } else { while (B >= A - 1e-12) B -= 2 * Math.PI; } // trùng nhau: trọn elip
+        } else {
+          let a = t0, b = t1; if (b < a) b += 2 * Math.PI;
+          const full = near(sv, ev, tol) && Math.abs(b - a) < 1e-9; if (full) b = a + 2 * Math.PI;
+          // chiều: cạnh thuận (tham số cong t0 → t1) hay ngược (−t0 → −t1); chọn chiều khớp đỉnh đầu/cuối
+          const fw = near(at(a), sv, tol * 1e3) && near(at(b), ev, tol * 1e3);
+          A = a; B = b; if (!fw && !full) { A = -a; B = -b; }
+        }
         if (Math.abs(ratio - 1) < 1e-9) { // cung tròn: một (hoặc hai, nếu ≥ 180°) đoạn có độ phình
           const sw = (B - A) * nz;
           if (Math.abs(sw) > Math.PI * 0.999) { const mid = at((A + B) / 2); return [{ x: sv.x, y: sv.y, b: Math.tan(sw / 8) }, { x: mid.x, y: mid.y, b: Math.tan(sw / 8) }, { x: ev.x, y: ev.y, b: 0 }]; }

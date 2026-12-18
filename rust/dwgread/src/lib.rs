@@ -1096,6 +1096,26 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             Spec::None
         }
         "WIPEOUTVARIABLES" => { set(o, K::flags, n(r.bs())); Spec::None }
+        "REGION" => {
+            // DWG trước 2013: hình ACIS ngay trong đối tượng (như dwg.js REGION). Bản 1: khối [BL n][SAT mã hoá 159 − c] tới n = 0; bản 2: SAB tới "End-of-ACIS/ASM-data"
+            if r.b() != 0 || v >= R2013 { return Ok(Spec::None); }
+            r.b(); let ver = r.bs();
+            if ver == 1 {
+                let mut d: Vec<u8> = Vec::new();
+                for _ in 0..100_000 { let n = r.bl() as i64; if n == 0 { break; } let n = r.need(n, 8, "REGION")? as usize; let mut b = r.bytes(n); for c in b.iter_mut() { if *c > 32 { *c = 159 - *c; } } d.extend_from_slice(&b); }
+                set(o, K::data, Val::Bytes(d));
+            } else if ver == 2 {
+                let mut d: Vec<u8> = Vec::new(); const TAIL: [u8; 6] = [0x0d, 0x04, 0x64, 0x61, 0x74, 0x61];
+                loop {
+                    if r.lim != i64::MAX && r.pos + 8 > r.lim { return Err("REGION: thiếu dấu kết thúc ACIS".into()); }
+                    d.push(r.rc() as u8); let l = d.len();
+                    if l > 30 && d[l - 6..] == TAIL && (d[l - 7] == 0x4d || d[l - 7] == 0x53) { break; }
+                    if l >= 1 << 26 { break; }
+                }
+                set(o, K::data, Val::Bytes(d));
+            }
+            Spec::None
+        }
         "OLE2FRAME" => {
             // dữ liệu: khung + tệp ghép OLE (js/ole.js dịch ảnh trình bày WMF)
             r.bs(); if v >= R2000 { r.bs(); }

@@ -233,6 +233,12 @@
     if (!ctx.acis) { try { ctx.acis = ctx.acisSrc ? ctx.acisSrc() : new Map(); } catch (e) { ctx.acis = new Map(); } }
     const h = String(gv(rec, 5, '') || '').trim().toUpperCase(); const sab = h && ctx.acis.get(h);
     if (sab) return CAD.ACIS.regionLoops(sab);
+    const hex = rec.g.filter((x) => x[0] === 310).map((x) => String(x[1]).trim()).join(''); // DWG trước 2013: dữ liệu trong đối tượng (SAB, hoặc SAT đã giải mã)
+    if (hex.length > 30) {
+      const u = new Uint8Array(hex.length >> 1); for (let k = 0; k < u.length; k++) u[k] = parseInt(hex.substr(k * 2, 2), 16);
+      if (u[0] === 0x41 && u[1] === 0x43 && u[5] === 0x42) return CAD.ACIS.regionLoops(u); // "ACIS BinaryFile"
+      return CAD.ACIS.regionLoops(new TextDecoder('latin1').decode(u));
+    }
     const sat = []; for (const [c, v] of rec.g) if (c === 1 || c === 3) { if (c === 1 || !sat.length) sat.push(String(v)); else sat[sat.length - 1] += String(v); }
     return sat.length ? CAD.ACIS.regionLoops(CAD.ACIS.decodeSat(sat)) : null;
   }

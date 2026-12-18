@@ -526,6 +526,24 @@
       return { h(H) { H(); H(); } };
     },
     WIPEOUTVARIABLES: (r, o) => { o.frame = r.bs(); },
+    // vùng (REGION): DWG trước 2013 chứa hình ACIS ngay trong đối tượng (2013+: trong kho AcDs, xem acis.js).
+    // Bản 1: các khối [BL độ dài][byte SAT mã hoá c → 159 − c (c > 32)] tới khối 0; bản 2: SAB liền tới "End-of-ACIS/ASM-data"
+    REGION: (r, o, v) => {
+      if (r.b() || v >= R2013) return; r.b(); const ver = r.bs();
+      if (ver === 1) {
+        const parts = []; let tot = 0;
+        for (let k = 0; k < 100000; k++) { const n = r.bl(); if (!n) break; r.need(n, 8, 'REGION'); const b = r.bytes(n); for (let q = 0; q < n; q++) if (b[q] > 32) b[q] = 159 - b[q]; parts.push(b); tot += n; }
+        const d = new Uint8Array(tot); let o2 = 0; for (const b of parts) { d.set(b, o2); o2 += b.length; } o.data = d;
+      } else if (ver === 2) {
+        const out = []; const tail = [0x0d, 0x04, 0x64, 0x61, 0x74, 0x61]; // 0x0D "data" sau "End-of-ACIS/ASM"
+        for (let k = 0; k < (1 << 26); k++) {
+          if (r.lim != null && r.pos + 8 > r.lim) throw new Error('REGION: thiếu dấu kết thúc ACIS');
+          out.push(r.rc()); const L = out.length;
+          if (L > 30 && tail.every((x, q) => out[L - 6 + q] === x) && (out[L - 7] === 0x4d || out[L - 7] === 0x53)) break;
+        }
+        o.data = Uint8Array.from(out);
+      }
+    },
     OLE2FRAME: (r, o, v) => { r.bs(); if (v >= R2000) r.bs(); const n = r.need(r.bl(), 8, 'OLE2FRAME'); o.data = r.bytes(n); }, // dữ liệu: khung + tệp ghép OLE (CAD.OLE)
     TOLERANCE: (r, o, v) => { if (v <= R14) { r.bs(); r.bd(); r.bd(); } o.ip = r.bd3(); o.xdir = r.bd3(); o.ex = r.bd3(); o.text = r.t(); },
     VIEWPORT: (r, o, v) => {
@@ -537,7 +555,7 @@
       return { h(H) { o.frz = []; for (let k = 0; k < o.nfrz && k < 1e4; k++) o.frz.push(H()); o.clip = H(); } };
     },
     LWPOLYLINE: (r, o, v) => {
-      const fl = r.bs(); o.closed = !!(fl & 512); if (fl & 256) o.plgen = true; // 256: PLINEGEN if (fl & 4) o.cw = r.bd(); if (fl & 8) o.elev = r.bd(); if (fl & 2) r.bd(); o.ex = (fl & 1) ? r.bd3() : { x: 0, y: 0, z: 1 };
+      const fl = r.bs(); o.closed = !!(fl & 512); if (fl & 256) o.plgen = true; /* 256: PLINEGEN */ if (fl & 4) o.cw = r.bd(); if (fl & 8) o.elev = r.bd(); if (fl & 2) r.bd(); o.ex = (fl & 1) ? r.bd3() : { x: 0, y: 0, z: 1 };
       const np = r.bl(); const nb = (fl & 16) ? r.bl() : 0; const ni = (v >= R2010 && (fl & 1024)) ? r.bl() : 0; const nw = (fl & 32) ? r.bl() : 0;
       r.need(np, 4, 'LWPOLYLINE'); r.need(nb, 2, 'LWPOLYLINE'); r.need(ni, 2, 'LWPOLYLINE'); r.need(nw, 4, 'LWPOLYLINE');
       o.pts = []; let last = null;
@@ -925,7 +943,7 @@
         for (const q of o.clip) P(14, q);
         break;
       }
-      case 'OLE2FRAME': if (o.data) { let s = ''; for (let k = 0; k < o.data.length; k++) s += HEX2[o.data[k]]; g.push([310, s]); } break; // như DXF: mã 310 (hex)
+      case 'REGION': case 'OLE2FRAME': if (o.data) { let s = ''; for (let k = 0; k < o.data.length; k++) s += HEX2[o.data[k]]; g.push([310, s]); } break; // như DXF: mã 310 (hex)
       case 'INSERT': case 'MINSERT': {
         rec.type = 'INSERT';
         g.push([2, X.blkName.get(o.blockH) || '']); P(10, o.ip); g.push([41, o.sc.x], [42, o.sc.y], [50, deg(o.rot)]); ez(o.ex);

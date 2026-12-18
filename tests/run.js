@@ -1994,6 +1994,14 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
   d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 5 }, layer: 'Tường bê tông', color: '#12ab34' });
   d.add(Object.assign({ type: 'spline' }, CAD.Curves.fitSpline([{ x: 0, y: 0 }, { x: 5, y: 3 }, { x: 9, y: -1 }, { x: 14, y: 2 }])));
   for (const ver of ['AC1015', 'AC1018', 'AC1032']) both(CAD.DWG.write(d, { version: ver }), 'ghi ' + ver);
+  // LWPOLYLINE có bề rộng (43) và cao độ (38): JS đọc đủ các trường tuỳ chọn như Rust, đỉnh không lệch
+  {
+    const dl = new CAD.Doc(); dl.add({ type: 'pline', closed: true, pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 0 }, { x: 10, y: 5, b: 0 }] });
+    let lw = CAD.DXF.save(dl, { version: 'R2018' }); const m = lw.match(/AcDbPolyline\r?\n\s*90\r?\n\s*\d+\r?\n\s*70\r?\n\s*\d+/); lw = lw.replace(m[0], m[0] + '\n 43\n2.5\n 38\n7');
+    const u = CAD.DWG.write(null, { dxf: lw, version: 'AC1032' }); both(u, 'LWPOLYLINE bề rộng + cao độ');
+    const e = CAD.DWG.parse(u, null, { engine: 'js' }).entities.find((x) => x.type === 'LWPOLYLINE');
+    ok(e && !e.err && e.g.filter((x) => x[0] === 10).map((x) => x[1]).join(',') === '0,10,10', 'DWG (JS): LWPOLYLINE có bề rộng đọc đúng đỉnh');
+  }
   // file hỏng: Rust báo lỗi, parse mặc định vẫn trả lỗi như bộ đọc JS (không treo)
   const bad = new Uint8Array(fs.readFileSync(path.join(dir, 'sample_r2018.dwg'))); bad.fill(0x55, 0x80, 0x200);
   let e1 = '', e2 = ''; try { CAD.DWG.parse(bad, null, { engine: 'js' }); } catch (e) { e1 = e.message; }
@@ -2260,6 +2268,15 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       const sq = L && L.find((l) => l.pts.length === 4), ci = L && L.find((l) => l.pts.length === 2);
       ok(L && L.length === 2 && sq && sq.closed && Math.abs(E.area({ type: 'pline', closed: true, pts: sq.pts })) === 100, 'REGION (SAT): vòng vuông 4 cạnh, nối cả cạnh ngược chiều');
       ok(ci && ci.closed && ci.pts.every((q) => Math.abs(Math.abs(q.b) - 1) < 1e-12) && Math.abs(Math.abs(E.area({ type: 'pline', closed: true, pts: ci.pts })) - Math.PI * 4) < 1e-9, 'REGION (SAT): lỗ tròn thành hai cung phình');
+      // ACIS cũ (bản 400, DWG 2000): bản ghi không có số lịch sử, cạnh không ghi tham số → suy từ đỉnh và chiều cạnh
+      for (const [sv, ev, sn] of [[6, 5, 'forward'], [5, 6, 'reversed']]) {
+        const old = ['400 0 1 0', '@9 Autodesk @11 ACIS 4.00 @24 Thu Apr 17 04:03:38 2025', '1 9.9999999999999995e-07 1e-10',
+          'body $-1 $-1 $-1 $-1 #', 'straight-curve $-1 0 0 0 1 0 0 I I #', 'ellipse-curve $-1 5 0 0 0 0 1 5 0 0 1 I I #',
+          'point $-1 0 0 0 #', 'point $-1 10 0 0 #', 'vertex $-1 $-1 $3 #', 'vertex $-1 $-1 $4 #',
+          'edge $-1 $5 $6 $-1 $1 forward #', 'edge $-1 $' + sv + ' $' + ev + ' $-1 $2 ' + sn + ' #', 'End-of-ACIS-data #'];
+        const LO = CAD.ACIS.regionLoops(old.join('\n')); const pl = LO && LO[0] && { type: 'pline', closed: true, pts: LO[0].pts }; const bb = pl && E.bbox(pl);
+        ok(LO && LO.length === 1 && Math.abs(Math.abs(E.area(pl)) - 12.5 * Math.PI) < 1e-9 && Math.abs(bb.maxy - 5) < 1e-9 && Math.abs(bb.miny) < 1e-9, 'REGION (ACIS 400): cung nửa tròn phía trên, cạnh ' + sn);
+      }
       const P2 = (x) => x.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
       const dr = new CAD.Doc(); const sr = CAD.DXF.load(dr, P2([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'REGION'], [5, 'AB'], [8, 'R'], [100, 'AcDbModelerGeometry'], [70, 1], ...sat.map((t) => [1, enc(t)]), [0, 'ENDSEC'], [0, 'EOF']]));
       ok(sr.regions === 1 && !sr.unsupported.REGION && dr.model.length === 2 && dr.model.every((e) => e.type === 'pline' && e.layer === 'R'), 'DXF: REGION hiện thành đa tuyến, không còn bị bỏ qua');
