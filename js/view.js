@@ -327,9 +327,15 @@
           const t = e.type;
           if (fast && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline')) {
             const sk = ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : '');
-            let path = sty.get(sk);
-            if (!path) { path = ov ? bucket(this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0)) : bucket(this.strokeStyle(e, d.colorOf(e), d.ltOf(e), d.lwOf(e))); sty.set(sk, path); }
+            let S = sty.get(sk);
+            if (!S) {
+              const st = ov ? this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0) : this.strokeStyle(e, d.colorOf(e), d.ltOf(e), d.lwOf(e));
+              const tot = st.dash.length ? st.dash.reduce((a, v) => a + v, 0) : 0; // chu kỳ nét đứt (đơn vị bản vẽ)
+              S = { path: bucket(st), tot, solid: tot ? bucket({ color: st.color, width: st.width, dash: [] }) : null }; sty.set(sk, S);
+            }
+            const path = S.path;
             if (b.maxx - b.minx < tiny && b.maxy - b.miny < tiny) { const X = k * b.minx + tx, Y = ty - k * b.miny; path.moveTo(X, Y); path.lineTo(X + 0.8, Y); } // nhỏ hơn 1 điểm ảnh
+            else if (S.tot && (t === 'line' || (t === 'pline' && !e.ltgen))) this.devPathLT(path, S.solid, S.tot, e, k, tx, ty);
             else this.devPath(path, e, k, tx, ty);
             return;
           }
@@ -422,6 +428,19 @@
       p.arc(X, Y, r * k, -a1, -a2, !ccw);
     }
     /** Hình của đoạn/tròn/cung/đa tuyến theo toạ độ màn hình: X = k·x + tx, Y = ty − k·y */
+    /** Nét đứt như AutoCAD (PLINEGEN tắt): mỗi đoạn thẳng / cạnh đa tuyến bắt đầu lại chu kỳ mẫu (đường con mới),
+     *  đoạn ngắn hơn một chu kỳ (tot, đơn vị bản vẽ) vẽ liền vào solid */
+    devPathLT(p, solid, tot, e, k, tx, ty) {
+      if (e.type === 'line') { const q = Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) < tot ? solid : p; q.moveTo(k * e.p1.x + tx, ty - k * e.p1.y); q.lineTo(k * e.p2.x + tx, ty - k * e.p2.y); return; }
+      const segs = this.cached(e, 'segs', () => E.plineSegs(e));
+      if (!segs.length) { this.devPath(p, e, k, tx, ty); return; }
+      for (const q of segs) {
+        if (q.k === 'L') { const P = Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) < tot ? solid : p; P.moveTo(k * q.a.x + tx, ty - k * q.a.y); P.lineTo(k * q.b.x + tx, ty - k * q.b.y); continue; }
+        const sw = G.sweep(q.a1, q.a2); const P = q.r * Math.abs(sw) < tot ? solid : p;
+        const X = k * q.c.x + tx, Y = ty - k * q.c.y; P.moveTo(k * q.p.x + tx, ty - k * q.p.y);
+        if (q.b > 0) P.arc(X, Y, q.r * k, -q.a1, -(q.a1 + sw), true); else P.arc(X, Y, q.r * k, -q.a2, -(q.a2 - sw), false);
+      }
+    }
     devPath(p, e, k, tx, ty) {
       switch (e.type) {
         case 'ellipse': case 'spline': {

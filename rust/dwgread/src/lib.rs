@@ -1123,6 +1123,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         "LWPOLYLINE" => {
             let fl = r.bs();
             set(o, K::closed, Val::B(fl & 512 != 0));
+            if fl & 256 != 0 { set(o, K::plgen, Val::B(true)); } // PLINEGEN
             if fl & 4 != 0 { set(o, K::cw, n(r.bd())); }
             if fl & 8 != 0 { set(o, K::elev, n(r.bd())); }
             if fl & 2 != 0 { r.bd(); }

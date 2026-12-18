@@ -101,7 +101,8 @@
         if (!segs.length && e.pts && e.pts.length) return [[e.pts[0].x, e.pts[0].y, e.pts[0].x, e.pts[0].y]];
         for (const s of segs) {
           const a = s.k === 'L' ? s.a : s.p;
-          if (!cur || Math.abs(a.x - lx) > 1e-9 || Math.abs(a.y - ly) > 1e-9) { cur = [a.x, a.y]; out.push(cur); }
+          // như AutoCAD (PLINEGEN tắt): mỗi cạnh là một đoạn riêng, nét đứt bắt đầu lại ở từng đỉnh
+          if (!cur || !e.ltgen || Math.abs(a.x - lx) > 1e-9 || Math.abs(a.y - ly) > 1e-9) { cur = [a.x, a.y]; out.push(cur); }
           if (s.k === 'L') cur.push(s.b.x, s.b.y);
           else { const sw = G.sweep(s.a1, s.a2); if (s.b > 0) arcPts(cur, s.c, s.r, s.a1, sw, tol, true); else arcPts(cur, s.c, s.r, s.a2, -sw, tol, true); }
           lx = cur[cur.length - 2]; ly = cur[cur.length - 1];
@@ -386,12 +387,15 @@
       gl_FragColor = u_c;
     }`;
   // Nét dày: mỗi đoạn (một "instance" = cặp đỉnh liền nhau trong bộ đệm GL_LINES) thành hình chữ nhật rộng u_w điểm ảnh, đầu vuông
-  const VSW = `attribute vec3 a_a; attribute vec3 a_b; attribute vec2 a_c; uniform vec2 u_k; uniform vec2 u_t; uniform vec2 u_px; uniform float u_w; varying float v_d;
+  // Đoạn thẳng đơn (đường, cạnh đa tuyến) lưu quãng đường −L…0: v_d = quãng đường từ đầu đoạn, v_l = L → như AutoCAD, nét đứt bắt đầu ở đầu đoạn
+  // và đoạn ngắn hơn một chu kỳ mẫu thì vẽ liền (FSW). Đường cong chia nhỏ giữ quãng đường cộng dồn ≥ 0 (v_l = −1)
+  const VSW = `attribute vec3 a_a; attribute vec3 a_b; attribute vec2 a_c; uniform vec2 u_k; uniform vec2 u_t; uniform vec2 u_px; uniform float u_w; varying float v_d; varying float v_l;
     void main() {
       vec2 pa = a_a.xy * u_k + u_t, pb = a_b.xy * u_k + u_t; vec2 dv = (pb - pa) / u_px; float L = length(dv);
       vec2 t = L > 1e-6 ? dv / L : vec2(1.0, 0.0); vec2 n = vec2(-t.y, t.x);
       vec2 off = (n * a_c.y + t * (a_c.x * 2.0 - 1.0)) * (u_w * 0.5);
-      v_d = mix(a_a.z, a_b.z, a_c.x);
+      v_d = mix(a_a.z, a_b.z, a_c.x); v_l = -1.0;
+      if (a_a.z < 0.0) { v_l = -a_a.z; v_d += v_l; }
       gl_Position = vec4(mix(pa, pb, a_c.x) + off * u_px, 0.0, 1.0);
     }`;
   // Mặt cắt có thứ tự vẽ: a_z = số thứ tự mặt cắt → độ sâu (mặt cắt vẽ sau nằm trên, che cả đường mẫu của mặt cắt dưới như Canvas2D)
@@ -461,7 +465,7 @@
       // nét dày (cần instancing)
       this.inst = gl.getExtension('ANGLE_instanced_arrays'); this.wide = null;
       if (this.inst) try {
-        const p = link(VSW, FS); const g = (n) => gl.getUniformLocation(p, n);
+        const p = link(VSW, FS.replace('varying float v_d;', 'varying float v_d; varying float v_l;').replace('if (u_n > 0) {', 'if (u_n > 0 && !(v_l >= 0.0 && v_l < u_tot)) {')); const g = (n) => gl.getUniformLocation(p, n);
         this.wide = { p, a: gl.getAttribLocation(p, 'a_a'), b: gl.getAttribLocation(p, 'a_b'), c: gl.getAttribLocation(p, 'a_c'), k: g('u_k'), t: g('u_t'), px: g('u_px'), w: g('u_w'), col: g('u_c'), pat: g('u_pat'), n: g('u_n'), tot: g('u_tot') };
         this.corner = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.corner); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 1, -1, 1, 1, 0, -1, 1, 1, 0, 1]), gl.STATIC_DRAW);
       } catch (err) { this.wide = null; console.warn('WebGL nét dày:', err.message); }
@@ -667,7 +671,7 @@
         let arr = s.cur || grow();
         const start = s.n;
         for (const P of polys) {
-          let d = 0;
+          let d = P.length === 4 ? -Math.hypot(P[2] - P[0], P[3] - P[1]) : 0; // đoạn thẳng đơn: quãng đường −L…0 để bộ vẽ biết độ dài (xem VSW)
           for (let i = 0; i + 3 < P.length; i += 2) {
             const x0 = P[i] - ox, y0 = P[i + 1] - oy, x1 = P[i + 2] - ox, y1 = P[i + 3] - oy; const L = Math.hypot(x1 - x0, y1 - y0);
             if (arr.n + 6 > arr.f.length) arr = grow();
@@ -746,7 +750,7 @@
       const descKey = (x) => x.layer + '\x01' + x.color + '\x01' + x.lt + '\x01' + (x.lts || 1) + '\x01' + x.lw;
       // phần không phụ thuộc mức chi tiết (đoạn thẳng, đa tuyến không cung, chữ, mặt cắt) tính MỘT lần cho mỗi định nghĩa;
       // đường cong chia nét lại theo từng mức. null: khối có đối tượng GPU không vẽ được → đường cũ
-      const segsOf = (a, P) => { let d = 0; for (let i = 0; i + 3 < P.length; i += 2) { const L = Math.hypot(P[i + 2] - P[i], P[i + 3] - P[i + 1]); a.push(P[i], P[i + 1], d, P[i + 2], P[i + 3], d + L); d += L; } };
+      const segsOf = (a, P) => { let d = P.length === 4 ? -Math.hypot(P[2] - P[0], P[3] - P[1]) : 0; for (let i = 0; i + 3 < P.length; i += 2) { const L = Math.hypot(P[i + 2] - P[i], P[i + 3] - P[i + 1]); a.push(P[i], P[i + 1], d, P[i + 2], P[i + 3], d + L); d += L; } }; // đoạn thẳng đơn: −L…0 (xem VSW)
       const straight = (x) => x.type === 'line' || (x.type === 'pline' && !(x.pts || []).some((q, i) => q.b && (i < x.pts.length - 1 || x.closed)));
       const baseOf = (name) => {
         const key = 'b|' + name + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc);
@@ -903,7 +907,8 @@
       const BLK = [0, 0, 0, 1]; const ink = xf ? (b) => (b.rgba[0] === 1 && b.rgba[1] === 1 && b.rgba[2] === 1 ? BLK : b.rgba) : (b) => b.rgba; // trên giấy: trắng → đen như Canvas2D
       const thin = [], wide = [], fills = [], hls = [];
       const fz = xf && xf.frz && xf.frz.length ? xf.frz : null; const off = (b) => !!fz && !!b.ly && (fz.includes(b.ly[0]) || fz.includes(b.ly[1])); // layer đóng băng trong khung nhìn
-      for (const b of this.batches) { if (off(b)) continue; if (b.kind === 'f') fills.push(b); else if (b.kind === 'hl') hls.push(b); else (this.wide && wpx(b) > 1.5 ? wide : thin).push(b); }
+      // nét đứt cũng đi đường nét dày (biết độ dài từng đoạn, như AutoCAD); nét liền mảnh dùng GL_LINES
+      for (const b of this.batches) { if (off(b)) continue; if (b.kind === 'f') fills.push(b); else if (b.kind === 'hl') hls.push(b); else (this.wide && (wpx(b) > 1.5 || patOf(b)[0] > 0) ? wide : thin).push(b); }
       if ((fills.length || hls.length) && this.fill) { // mặt cắt (vùng tô rồi đường mẫu) vẽ trước, nằm dưới nét; độ sâu giữ thứ tự chồng giữa các mặt cắt
         gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
         const zn = B.zn;

@@ -320,7 +320,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             g.push((40, GV::N(gnum(o, K::ratio)))); g.push((41, GV::N(gnum(o, K::t1)))); g.push((42, GV::N(gnum(o, K::t2)))); ez!();
         }
         "LWPOLYLINE" => {
-            g.push((70, GV::N(if truthy(gv(o, K::closed)) { 1.0 } else { 0.0 })));
+            g.push((70, GV::N(if truthy(gv(o, K::closed)) { 1.0 } else { 0.0 } + if truthy(gv(o, K::plgen)) { 128.0 } else { 0.0 })));
             if let Some(cw) = gn(o, K::cw) { if tn(cw) { g.push((43, GV::N(cw))); } }
             let bl: Vec<f64> = garr(o, K::bulge).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
             for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10, p); if let Some(&b) = bl.get(i) { if tn(b) { g.push((42, GV::N(b))); } } }

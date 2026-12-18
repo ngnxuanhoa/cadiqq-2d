@@ -186,7 +186,7 @@
         case 'circle': common('CIRCLE', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); break;
         case 'arc': common('ARC', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); w(100, 'AcDbArc'); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':
-          common('LWPOLYLINE', e, owner, paper, lay); w(100, 'AcDbPolyline'); wi(90, e.pts.length); wi(70, e.closed ? 1 : 0); w(43, 0);
+          common('LWPOLYLINE', e, owner, paper, lay); w(100, 'AcDbPolyline'); wi(90, e.pts.length); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0)); w(43, 0);
           for (const p of e.pts) { w(10, p.x); w(20, p.y); if (p.b) w(42, p.b); }
           break;
         case 'point': common('POINT', e, owner, paper, lay); w(100, 'AcDbPoint'); wp(10, e.p); break;

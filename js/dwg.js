@@ -537,7 +537,7 @@
       return { h(H) { o.frz = []; for (let k = 0; k < o.nfrz && k < 1e4; k++) o.frz.push(H()); o.clip = H(); } };
     },
     LWPOLYLINE: (r, o, v) => {
-      const fl = r.bs(); o.closed = !!(fl & 512); if (fl & 4) o.cw = r.bd(); if (fl & 8) o.elev = r.bd(); if (fl & 2) r.bd(); o.ex = (fl & 1) ? r.bd3() : { x: 0, y: 0, z: 1 };
+      const fl = r.bs(); o.closed = !!(fl & 512); if (fl & 256) o.plgen = true; // 256: PLINEGEN if (fl & 4) o.cw = r.bd(); if (fl & 8) o.elev = r.bd(); if (fl & 2) r.bd(); o.ex = (fl & 1) ? r.bd3() : { x: 0, y: 0, z: 1 };
       const np = r.bl(); const nb = (fl & 16) ? r.bl() : 0; const ni = (v >= R2010 && (fl & 1024)) ? r.bl() : 0; const nw = (fl & 32) ? r.bl() : 0;
       r.need(np, 4, 'LWPOLYLINE'); r.need(nb, 2, 'LWPOLYLINE'); r.need(ni, 2, 'LWPOLYLINE'); r.need(nw, 4, 'LWPOLYLINE');
       o.pts = []; let last = null;
@@ -891,7 +891,7 @@
       case '3DFACE': o.pts.forEach((p, i) => P(10 + i, p)); break;
       case 'ELLIPSE': P(10, o.c); P(11, o.maj); g.push([40, o.ratio], [41, o.t1], [42, o.t2]); ez(o.ex); break;
       case 'LWPOLYLINE':
-        g.push([70, o.closed ? 1 : 0]); if (o.cw) g.push([43, o.cw]);
+        g.push([70, (o.closed ? 1 : 0) | (o.plgen ? 128 : 0)]); if (o.cw) g.push([43, o.cw]);
         o.pts.forEach((p, i) => { P(10, p); const b = o.bulge[i]; if (b) g.push([42, b]); }); ez(o.ex); break;
       case 'SPLINE': {
         let fl = 8; if (o.closed) fl |= 1; if (o.periodic) fl |= 2; if (o.rational) fl |= 4;

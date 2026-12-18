@@ -251,7 +251,8 @@
           else if (c === 42 && cur) cur.b = +v;
         }
         const P = pts.map((p) => flip ? { x: -p.x, y: p.y, b: -p.b } : p);
-        return [Object.assign(o, { type: 'pline', pts: P, closed: !!(pi(gv(rec, 70, '0')) & 1) })];
+        const f70 = pi(gv(rec, 70, '0')); if (f70 & 128) o.ltgen = true; // PLINEGEN: nét đứt liền qua các đỉnh
+        return [Object.assign(o, { type: 'pline', pts: P, closed: !!(f70 & 1) })];
       }
       case 'POLYLINE': {
         { const xs = curveX(rec); if (xs) return [Object.assign(o, xs)]; }
@@ -259,6 +260,7 @@
         if (f & (16 | 64)) { ctx.unsupported['POLYLINE 3D-MESH'] = (ctx.unsupported['POLYLINE 3D-MESH'] || 0) + 1; return []; }
         const pts = rec.vertices.filter((v) => !(pi(gv(v, 70, '0')) & 16)).map((v) => ({ x: gn(v, 10), y: gn(v, 20), b: gn(v, 42) }));
         const P = pts.map((p) => flip ? { x: -p.x, y: p.y, b: -p.b } : p);
+        if (f & 128) o.ltgen = true; // PLINEGEN
         return [Object.assign(o, { type: 'pline', pts: P, closed: !!(f & 1) })];
       }
       case 'POINT': return [Object.assign(o, { type: 'point', p: pt(rec, 10) })];
@@ -1026,7 +1028,7 @@
         case 'circle': w(0, 'CIRCLE'); props(e, lay); wp(10, e.c); w(40, e.r); break;
         case 'arc': w(0, 'ARC'); props(e, lay); wp(10, e.c); w(40, e.r); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':
-          w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, e.closed ? 1 : 0);
+          w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0));
           for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0')); wp(10, p); if (p.b) w(42, p.b); }
           w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0'));
           break;

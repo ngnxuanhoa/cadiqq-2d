@@ -1640,6 +1640,15 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   ok(c.length === 1 && Math.abs(maxErr(c, (x, y) => 10 - Math.hypot(x - 5, y - 5))) <= tol && G.eq({ x: c[0][0], y: c[0][1] }, { x: c[0][c[0].length - 2], y: c[0][c[0].length - 1] }, 1e-9), 'GPU: đường tròn khép kín, sai số dây cung ≤ tol');
   const ar = GL.tess({ type: 'arc', c: { x: 0, y: 0 }, r: 5, a1: 0, a2: Math.PI / 2 }, tol)[0];
   ok(G.eq({ x: ar[0], y: ar[1] }, { x: 5, y: 0 }, 1e-9) && G.eq({ x: ar[ar.length - 2], y: ar[ar.length - 1] }, { x: 0, y: 5 }, 1e-9), 'GPU: cung đúng điểm đầu/cuối');
+  { // nét đứt như AutoCAD: mỗi cạnh đa tuyến là một đoạn riêng (chu kỳ bắt đầu lại ở đỉnh), trừ khi bật PLINEGEN
+    const sq = { type: 'pline', closed: true, pts: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }] };
+    const a1 = GL.tess(sq, tol), a2 = GL.tess(Object.assign({ ltgen: true }, sq), tol);
+    ok(a1.length === 4 && a1.every((P) => P.length === 4) && a2.length === 1 && a2[0].length === 10, 'GPU: cạnh đa tuyến tách riêng cho nét đứt (PLINEGEN thì liền)');
+    const P = (x) => x.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
+    const dg = new CAD.Doc(); CAD.DXF.load(dg, P([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'LWPOLYLINE'], [8, '0'], [90, 2], [70, 129], [10, 0], [20, 0], [10, 5], [20, 0], [0, 'ENDSEC'], [0, 'EOF']]));
+    const pg = dg.model[0]; ok(pg && pg.ltgen && pg.closed, 'DXF: đọc cờ PLINEGEN (70 & 128)');
+    const back = new CAD.Doc(); CAD.DXF.load(back, CAD.DXF.save(dg, { version: 'R2018' })); ok(back.model[0] && back.model[0].ltgen, 'DXF: ghi lại giữ PLINEGEN');
+  }
   { // mặt cắt cho GPU: quét dải y / cắt mẫu theo cạnh — khớp các hàm gốc của CAD.Hatch
     const Hh = CAD.Hatch; const triArea = (T) => { let A = 0; for (let i = 0; i < T.length; i += 6) A += Math.abs((T[i + 2] - T[i]) * (T[i + 5] - T[i + 1]) - (T[i + 4] - T[i]) * (T[i + 3] - T[i + 1])) / 2; return A; };
     const segLen = (S) => { let L = 0; for (let i = 0; i < S.length; i += 4) L += Math.hypot(S[i + 2] - S[i], S[i + 3] - S[i + 1]); return L; };
@@ -1732,8 +1741,9 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     { const h = { type: 'hatch', loops: [outer], pat: 'ANSI31', scale: 0.01, ang: 0 }; const pls = Hh.polys(h); const a = both(h, pls, 100); cmp('maxLines', ...a); const b = both(h, pls, 20000, 50); cmp('limit', ...b); ok(a[0] === null && b[0] === null, 'GPU mặt cắt (Rust): quá số đường / số đoạn → null như JS'); }
     ok(same && nCmp > 30, `GPU mặt cắt: nhân Rust trùng từng bit với JS (${nCmp} trường hợp)` + why);
   }
-  const pl = { type: 'pline', closed: false, pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 1 }, { x: 10, y: 10, b: 0 }, { x: 0, y: 10, b: 0 }] };
-  const pp = GL.tess(pl, tol);
+  const pl = { type: 'pline', closed: false, ltgen: true, pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 1 }, { x: 10, y: 10, b: 0 }, { x: 0, y: 10, b: 0 }] };
+  const pp = GL.tess(pl, tol); // PLINEGEN: một nét liền (tắt PLINEGEN thì mỗi cạnh một đoạn — xem test nét đứt)
+  { const p3 = GL.tess(Object.assign({}, pl, { ltgen: false }), tol); ok(p3.length === 3 && p3[1].some((v, i) => i % 2 === 0 && v > 14.99), 'GPU: tắt PLINEGEN — ba cạnh ba đoạn, cung phình đúng phía'); }
   const ends = pp.length === 1 && G.eq({ x: pp[0][0], y: pp[0][1] }, { x: 0, y: 0 }, 1e-9) && G.eq({ x: pp[0][pp[0].length - 2], y: pp[0][pp[0].length - 1] }, { x: 0, y: 10 }, 1e-9);
   const onBulge = pp[0].some((v, i) => i % 2 === 0 && v > 14.99); // chỗ phình (b = 1: nửa tròn bán kính 5 tâm (10,5)) ra tới x = 15
   ok(ends && onBulge, 'GPU: đa tuyến có cung lồi đi liền một nét, cung phình đúng phía');
