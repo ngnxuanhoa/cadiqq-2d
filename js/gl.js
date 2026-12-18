@@ -414,10 +414,18 @@
   const FST = `#extension GL_OES_standard_derivatives : enable
     precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex; uniform vec4 u_c;
     void main() {
-      float d = texture2D(u_tex, v_uv).a; float w = max(fwidth(d) * 0.75, 0.004);
-      // chữ rất nhỏ (mip thô: d trung bình thấp, fwidth lớn): hạ ngưỡng để chữ hiện thành vệt mờ như AutoCAD, không biến mất
-      float tn = clamp(fwidth(d) * 4.0 - 0.4, 0.0, 1.0); float e = ${(1 - 0.25).toFixed(2)} - 0.35 * tn;
-      float a = smoothstep(e - w, e + w, d) * (1.0 - 0.35 * tn); if (a < 0.01) discard;
+      float d = texture2D(u_tex, v_uv).a; float fw = fwidth(d);
+      // fw ≈ (điểm ảnh atlas trên một điểm ảnh màn hình) / ${SDF_RAD}: chữ cỡ ${SZ} trong atlas hiện cao dưới ~6 điểm ảnh khi fw > 1.
+      // Chỉ chữ rất nhỏ đó mới hạ ngưỡng (hiện thành vệt mờ như AutoCAD, không biến mất); chữ cỡ thường giữ đúng biên, không tô đậm dính nét/dấu
+      float tn = clamp(fw - 1.0, 0.0, 1.0); float e = ${(1 - 0.25).toFixed(2)} - 0.35 * tn;
+      // Chữ nhỏ: mip thô làm mờ trường khoảng cách → nét mảnh (nhất là chữ hẹp, hệ số rộng < 1) mất hẳn.
+      // Lấy 4 mẫu (lưới xoay) trong điểm ảnh ở mức mip sắc hơn (bias −1.5) rồi lấy trung bình độ phủ.
+      vec2 dx = dFdx(v_uv), dy = dFdy(v_uv); float w = max(fw * 0.4, 0.004); float a = 0.0;
+      a += smoothstep(e - w, e + w, texture2D(u_tex, v_uv + dx * -0.125 + dy * -0.375, -1.5).a);
+      a += smoothstep(e - w, e + w, texture2D(u_tex, v_uv + dx * 0.375 + dy * -0.125, -1.5).a);
+      a += smoothstep(e - w, e + w, texture2D(u_tex, v_uv + dx * 0.125 + dy * 0.375, -1.5).a);
+      a += smoothstep(e - w, e + w, texture2D(u_tex, v_uv + dx * -0.375 + dy * 0.125, -1.5).a);
+      a = a * 0.25 * (1.0 - 0.35 * tn); if (a < 0.01) discard;
       gl_FragColor = vec4(u_c.rgb * a, a);
     }`;
   /** Đỉnh suy biến (ngoài màn hình) để tắt n đỉnh có st thành phần */
