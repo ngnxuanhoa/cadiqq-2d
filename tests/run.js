@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -1001,6 +1001,16 @@ console.log('— KHUNG NHÌN ĐA GIÁC / XOAY, ĐÓNG BĂNG LAYER THEO KHUNG NH�
     run(d, 'MVIEW', ['Object', { id: c.id, pt: { x: 350, y: 220 } }]); const v = L.ents[L.ents.length - 1];
     ok(v.type === 'vport' && v.clip.length >= 32 && !L.ents.includes(c) && Math.abs(v.w - 100) < 0.5, 'MVIEW Object: đường tròn → khung nhìn tròn (đối tượng thành viền)');
     ok(LY.inVport(v, { x: 300, y: 220 }) && !LY.inVport(v, { x: 345, y: 265 }), 'khung nhìn tròn: góc khung bao nằm ngoài');
+  }
+  // 3b. INSERTVIEW: chọn vùng trong model (cửa sổ), tỉ lệ 1:10, đặt tâm trên giấy → khung nhìn đúng kích thước, nhìn đúng vùng; quay lại layout
+  {
+    const { d, L } = mkDoc(); const n0 = L.ents.length;
+    run(d, 'INSERTVIEW', ['Window', { x: 100, y: 200 }, { x: 500, y: 400 }, '1:10', { x: 150, y: 120 }]); const v = L.ents[L.ents.length - 1];
+    ok(d.space === 'Layout1' && L.ents.length === n0 + 1 && v.type === 'vport' && Math.abs(v.w - 40) < 1e-9 && Math.abs(v.h - 20) < 1e-9 && G.eq(v.vc, { x: 300, y: 300 }, 1e-9) && G.eq(v.p, { x: 150, y: 120 }, 1e-9) && Math.abs(v.scale - 0.1) < 1e-12, 'INSERTVIEW: vùng model 400×200 tỉ lệ 1:10 → khung nhìn 40×20 mm');
+    run(d, 'INSERTVIEW', ['Extents', '', { x: 200, y: 150 }]); const v2 = L.ents[L.ents.length - 1];
+    ok(v2 !== v && v2.type === 'vport' && v2.scale > 0 && d.space === 'Layout1', 'INSERTVIEW Extents: tỉ lệ tự chọn vừa khổ giấy');
+    run(d, 'VPLOCK', ['ON', [v.id]]); ok(v.locked && !v2.locked, 'VPLOCK ON: khoá khung nhìn được chọn');
+    run(d, 'VPLOCK', ['OFF', []]); ok(!v.locked && !v2.locked, 'VPLOCK OFF: Enter = mọi khung nhìn');
   }
   // 4. VPCLIP / Delete
   {

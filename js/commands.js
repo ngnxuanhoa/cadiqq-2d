@@ -1177,6 +1177,45 @@
     const v = LY.makeVport(d, r); cad.commit('MVIEW', () => d.add(v));
     cad.print(`Đã tạo khung nhìn ${G.fmt(v.w, 1)}×${G.fmt(v.h, 1)} mm, tỉ lệ ${LY.scaleLabel(v.scale)}. Đổi tỉ lệ bằng VPSCALE hoặc bảng thuộc tính.`);
   });
+  // INSERTVIEW (Insert View của AutoCAD): lấy một vùng của model (khung cửa sổ chọn trong model, hoặc toàn bộ) rồi đặt lên layout
+  // thành khung nhìn đúng tỉ lệ; khung nhìn có kích thước = vùng × tỉ lệ, tâm nhìn = tâm vùng
+  def('INSERTVIEW', ['VIEWINSERT', 'IV', 'CHENKN'], 'Đưa một vùng của model ra layout thành khung nhìn theo tỉ lệ', function* (cad) {
+    if (!needLayout(cad)) return; const d = cad.doc; const LY = CAD.Layout; const lay = d.space;
+    const k = yield K('Vùng model cần đưa ra layout', ['Window', 'Extents'], { def: 'Window' }); if (!k) return;
+    let b = null;
+    if (k === 'Extents') b = d.modelExtents();
+    else {
+      goSpace(cad, 'MODEL');
+      try {
+        const p1 = yield P('Góc thứ nhất của vùng trong model'); if (!isPt(p1)) return;
+        const p2 = yield P('Góc đối diện', { rect: p1 }); if (!isPt(p2)) return;
+        b = { minx: Math.min(p1.x, p2.x), miny: Math.min(p1.y, p2.y), maxx: Math.max(p1.x, p2.x), maxy: Math.max(p1.y, p2.y) };
+      } finally { goSpace(cad, lay); }
+    }
+    if (!G.bboxValid(b) || b.maxx - b.minx < 1e-9 || b.maxy - b.miny < 1e-9) { cad.print('Vùng model rỗng.', 'err'); return; }
+    const L = d.curLayout(); const sh = LY.sheet(L); const tb = L.ents.find((e) => e.type === 'tblock');
+    let room = { minx: sh.minx, miny: sh.miny, maxx: sh.maxx, maxy: sh.maxy };
+    if (tb) { const fv = LY.fullVportRect(tb); room = fv.r; if (fv.cut) room = Object.assign({}, room, { miny: room.miny + fv.cut.h }); }
+    const auto = LY.fitScale(b, room.maxx - room.minx, room.maxy - room.miny);
+    const t = yield T(`Tỉ lệ giấy:mô hình (vd 1:50, 1:100; Enter = ${LY.scaleLabel(auto)} vừa khổ giấy):`, { def: LY.scaleLabel(auto) }); if (t == null) return;
+    const s = LY.parseScale(t || LY.scaleLabel(auto)); if (!s) { cad.print('Tỉ lệ không hợp lệ.', 'err'); return; }
+    const w = (b.maxx - b.minx) * s, h = (b.maxy - b.miny) * s; const vc = { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 };
+    const box = (c) => mk.pline([{ x: c.x - w / 2, y: c.y - h / 2 }, { x: c.x + w / 2, y: c.y - h / 2 }, { x: c.x + w / 2, y: c.y + h / 2 }, { x: c.x - w / 2, y: c.y + h / 2 }], true);
+    const c = yield P('Điểm đặt (tâm khung nhìn) trên layout', { preview: (q) => [ghost(box(q))] }); if (!isPt(c)) return;
+    const v = { type: 'vport', p: G.copy(c), w, h, vc, scale: s, locked: false };
+    cad.commit('INSERTVIEW', () => d.add(v));
+    cad.print(`Đã đặt khung nhìn ${G.fmt(w, 1)}×${G.fmt(h, 1)} mm, tỉ lệ ${LY.scaleLabel(s)}.`);
+  });
+  // VPLOCK: khoá / mở khoá khung nhìn (khoá thì phóng, kéo trong khung nhìn không đổi tỉ lệ)
+  def('VPLOCK', ['KHOAKN'], 'Khoá hoặc mở khoá tỉ lệ khung nhìn', function* (cad) {
+    if (!needLayout(cad)) return; const d = cad.doc;
+    const k = yield K('Khung nhìn', ['ON', 'OFF'], { def: 'ON' }); if (!k) return;
+    let ids = ((yield S('Chọn khung nhìn (Enter = tất cả)')) || []).filter((id) => (d.get(id) || {}).type === 'vport');
+    if (!ids.length) ids = d.entities.filter((e) => e.type === 'vport').map((e) => e.id);
+    if (!ids.length) { cad.print('Layout chưa có khung nhìn (dùng MVIEW).', 'err'); return; }
+    cad.commit('VPLOCK', () => { for (const id of ids) d.get(id).locked = k === 'ON'; });
+    cad.print(`${k === 'ON' ? 'Đã khoá' : 'Đã mở khoá'} ${ids.length} khung nhìn.`);
+  });
   /** Đa giác cắt khung nhìn: chọn điểm (Polygonal) hoặc một đối tượng kín trên giấy (Object). Trả về mảng đỉnh (kèm .src = id đối tượng) */
   function* clipPick(cad, mode) {
     const d = cad.doc; const LY = CAD.Layout;
@@ -2087,6 +2126,16 @@
   def('EXPORT', ['SVGOUT', 'EXP'], 'Xuất SVG', function* (cad) { cad.exportSVG(); });
   def('PNGOUT', [], 'Xuất ảnh PNG', function* (cad) { cad.exportPNG(); });
   def('PLOT', ['PRINT'], 'In bản vẽ', function* (cad) { cad.plot(); });
+  // chọn cửa sổ in (từ hộp thoại Plot) rồi mở lại hộp thoại
+  def('PLOTWINDOW', [], 'Chọn cửa sổ cần in rồi mở lại hộp thoại in', function* (cad) {
+    if (!cad.plotCfg) return; const cfg = cad.plotCfg();
+    const p1 = yield P('Góc thứ nhất của vùng in'); if (isPt(p1)) {
+      const p2 = yield P('Góc đối diện', { rect: p1 });
+      if (isPt(p2) && Math.abs(p2.x - p1.x) > 1e-9 && Math.abs(p2.y - p1.y) > 1e-9) { cfg.win = { minx: Math.min(p1.x, p2.x), miny: Math.min(p1.y, p2.y), maxx: Math.max(p1.x, p2.x), maxy: Math.max(p1.y, p2.y) }; cfg.area = 'window'; }
+    }
+    if (cfg.area === 'window' && !cfg.win) cfg.area = 'display';
+    if (cad.ui && cad.ui.plotDialog) setTimeout(() => cad.ui.plotDialog(), 0);
+  });
   def('PUBLISH', ['BATCHPLOT', 'INLOAT', 'EXPORTPDF'], 'In hàng loạt nhiều layout ra PDF (đúng khổ giấy từng layout)', function* (cad) {
     const d = cad.doc; let pend = vars.pendingPublish; vars.pendingPublish = null;
     if (!pend) {

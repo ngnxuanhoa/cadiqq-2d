@@ -313,16 +313,25 @@ ipcMain.handle('save-file', async (_e, o) => {
   return { path: p, name: path.basename(p), bak: w.bak };
 });
 ipcMain.on('set-dirty', (_e, d) => { dirty = !!d; if (win) win.setDocumentEdited(dirty); });
-ipcMain.on('print-svg', (_e, svg, page) => {
-  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-  const ok = page && page.w > 0 && page.h > 0;
-  const css = ok ? `@page{size:${page.w}mm ${page.h}mm;margin:0}html,body{margin:0}svg{display:block}` : '@page{size:A3 landscape;margin:8mm}html,body{margin:0;height:100%}svg{width:100%;height:100%}';
-  const body = ok ? svg : svg.replace(/width="[^"]+" height="[^"]+"/, 'width="100%" height="100%"');
-  pw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`));
-  const opts = ok
-    ? { landscape: page.w > page.h, printBackground: true, margins: { marginType: 'none' }, pageSize: { width: Math.round(Math.min(page.w, page.h) * 1000), height: Math.round(Math.max(page.w, page.h) * 1000) } }
-    : { landscape: true, printBackground: true };
-  pw.webContents.once('did-finish-load', () => pw.webContents.print(opts, () => pw.close()));
+/* ---------- In ra máy in (hộp thoại Plot) ----------
+   Trang HTML ghi ra file tạm rồi nạp (URL data: chỉ chứa được ~2 MB — bản vẽ lớn trước đây không bao giờ nạp xong nên không in được).
+   o: { html, page: {w,h} mm, deviceName, copies, dialog (true = hộp thoại in của Windows), color } → { ok, reason } */
+ipcMain.handle('printers', async (e) => {
+  try { const list = await e.sender.getPrintersAsync(); return list.map((p) => ({ name: p.name, label: p.displayName || p.name, isDefault: !!p.isDefault })); }
+  catch (err) { return []; }
+});
+ipcMain.handle('print-html', async (_e, o) => {
+  const tmp = path.join(os.tmpdir(), `cadiqq-print-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.html`);
+  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+  try {
+    fs.writeFileSync(tmp, o.html, 'utf8'); await pw.loadFile(tmp);
+    const pg = o.page && o.page.w > 0 && o.page.h > 0 ? o.page : null;
+    const opts = { silent: !o.dialog, printBackground: true, color: o.color !== false, copies: Math.max(1, Math.min(99, o.copies | 0 || 1)), margins: { marginType: 'none' } };
+    if (o.deviceName) opts.deviceName = o.deviceName;
+    if (pg) { opts.landscape = pg.w > pg.h; opts.pageSize = { width: Math.round(Math.min(pg.w, pg.h) * 1000), height: Math.round(Math.max(pg.w, pg.h) * 1000) }; }
+    return await new Promise((res) => pw.webContents.print(opts, (ok, reason) => res({ ok: !!ok, reason: ok ? '' : String(reason || '') })));
+  } catch (err) { return { ok: false, reason: String(err.message || err) }; }
+  finally { pw.destroy(); try { fs.unlinkSync(tmp); } catch (e) { /* bỏ qua */ } }
 });
 
 /* ---------- In hàng loạt ra PDF (PUBLISH) ----------

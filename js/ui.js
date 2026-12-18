@@ -110,6 +110,8 @@
   const icon = (k) => `<svg viewBox="0 0 24 24">${IC[k] || IC.HELP}</svg>`;
 
   Object.assign(IC, { // biểu tượng thêm cho ribbon kiểu AutoCAD
+    INSERTVIEW: '<rect x="2" y="3" width="9" height="8"/><rect x="11" y="11" width="11" height="10"/><path d="M7 11v5h4M9 14l2 2-2 2"/>',
+    VPLOCK: '<rect x="3" y="3" width="18" height="18"/><rect x="8" y="11" width="8" height="6"/><path d="M10 11V9a2 2 0 0 1 4 0v2"/>',
     REGION: '<path d="M4 6l7-3 9 4-2 11-10 3-5-7z" fill="currentColor" fill-opacity=".2"/><circle cx="11" cy="11" r="3"/>',
     LAYOFF: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/><path d="M4 4l16 16"/>',
     LAYON: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/>',
@@ -167,12 +169,12 @@
     ],
     view: [
       { t: 'Thu phóng', big: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window']], sm: [['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },
-      { t: 'Khung nhìn', big: [['MVIEW', 'Khung nhìn']], sm: [['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
+      { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
       { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
     ],
     layout: [
       { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']], sm: [['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên']] },
-      { t: 'Khung nhìn', big: [['MVIEW', 'Khung nhìn']], sm: [['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
+      { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
     ],
     manage: [
       { t: 'Dọn dẹp', big: [['PURGE', 'Purge'], ['RECOVER', 'Recover']] },
@@ -333,6 +335,56 @@
     }
 
     /** Thiết lập trang: khổ giấy, hướng, khung tên + nội dung khung tên */
+    /** Hộp thoại Plot (như AutoCAD): máy in, khổ giấy, hướng, vùng in, tỉ lệ, số bản, đen trắng */
+    plotDialog() {
+      const app = this.app, d = app.doc, L = d.curLayout(), LY = CAD.Layout; const cfg = app.plotCfg(); const nat = window.cadNative;
+      const sel = (opts, v, on) => { const x = h('select'); opts.forEach(([k, l]) => x.append(h('option', { value: k }, l))); x.value = v; x.addEventListener('change', () => { on(x.value); info(); }); return x; };
+      const fld = (l, el) => h('div', { class: 'field' }, h('label', {}, l), el);
+      const papers = Object.entries(LY.PAPERS).map(([k, [w, hh]]) => [k, `${k} (${w}×${hh} mm)`]);
+      // máy in: danh sách lấy từ Windows (bất đồng bộ)
+      const pr = h('select'); pr.append(h('option', { value: '' }, 'Máy in mặc định của Windows'), h('option', { value: '#PDF' }, 'Lưu ra file PDF'));
+      pr.value = cfg.printer || ''; pr.addEventListener('change', () => { cfg.printer = pr.value; });
+      if (nat && nat.printers) nat.printers().then((list) => {
+        for (const p of list) pr.append(h('option', { value: p.name, 'data-noi18n': true }, p.label + (p.isDefault ? ' ✓' : '')));
+        if (cfg.printer && [...pr.options].some((o) => o.value === cfg.printer)) pr.value = cfg.printer;
+        if (!list.length) pr.append(h('option', { value: '', disabled: true }, '(Windows không báo máy in nào)'));
+      });
+      const paper = sel(L ? [['layout', `Theo layout (${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm)`], ...papers] : papers, cfg.paper, (v) => { cfg.paper = v; });
+      const orient = sel([['L', 'Ngang'], ['P', 'Đứng']], cfg.orient, (v) => { cfg.orient = v; });
+      const areas = L ? [['layout', 'Layout (cả tờ giấy)']] : [['display', 'Màn hình hiện tại'], ['extents', 'Toàn bộ bản vẽ'], ['window', cfg.win ? 'Cửa sổ (đã chọn)' : 'Cửa sổ (chọn trong bản vẽ)']];
+      const area = sel(areas, cfg.area, (v) => { cfg.area = v; if (v === 'window' && !cfg.win) pickWin(); });
+      const scs = [['fit', 'Vừa khổ giấy'], ...LY.SCALES.map((s) => [LY.scaleLabel(s), LY.scaleLabel(s)])];
+      if (cfg.scale !== 'fit' && !scs.some(([k]) => k === cfg.scale)) scs.push([cfg.scale, cfg.scale]);
+      const scale = sel(scs, cfg.scale, (v) => { cfg.scale = v; });
+      const copies = h('input', { type: 'number', min: 1, max: 99, step: 1, value: cfg.copies || 1 }); copies.addEventListener('input', () => { cfg.copies = Math.max(1, Math.min(99, parseInt(copies.value, 10) || 1)); });
+      const mono = h('input', { type: 'checkbox' }); mono.checked = !!cfg.mono; mono.addEventListener('change', () => { cfg.mono = mono.checked; });
+      const winBtn = h('button', { class: 'btn' }, 'Chọn cửa sổ <');
+      const note = h('p', { class: 'muted', style: 'font-size:11px;margin:6px 0 0' });
+      let close = null;
+      const pickWin = () => { if (close) close(); app._plotPrinter = cfg.printer; app.runCommand('PLOTWINDOW'); };
+      winBtn.addEventListener('click', pickWin);
+      const info = () => {
+        if (L) { note.textContent = cfg.paper === 'layout' ? CAD.t(`In đúng khổ layout ${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm, tỉ lệ 1:1.`) : CAD.t('Layout được thu/phóng cho vừa khổ giấy đã chọn.'); return; }
+        const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'extents' ? d.extents() : app.view.viewBox();
+        const [a, c] = LY.PAPERS[cfg.paper] || LY.PAPERS.A3; const pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c), ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
+        if (!G.bboxValid(box)) { note.textContent = CAD.t('Không có gì để in.'); return; }
+        const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const fit = Math.min((pw - 10) / bw, (ph - 10) / bh);
+        const s = cfg.scale === 'fit' ? fit : LY.parseScale(cfg.scale) || fit;
+        note.textContent = CAD.t(`Khổ ${G.fmt(pw, 0)}×${G.fmt(ph, 0)} mm; hình in ${G.fmt(bw * s, 0)}×${G.fmt(bh * s, 0)} mm, tỉ lệ ${LY.scaleLabel(s)}${bw * s > pw + 0.5 || bh * s > ph + 0.5 ? ' — lớn hơn khổ giấy, phần thừa bị cắt' : ''}.`);
+      };
+      const body = h('div', { style: 'min-width:520px' },
+        h('div', { class: 'grid2' },
+          fld('Máy in', pr), fld('Số bản', copies),
+          fld('Khổ giấy', paper), fld('Hướng giấy', orient),
+          fld('Vùng in', area), L ? fld('', h('span')) : fld('', winBtn),
+          L ? fld('', h('span')) : fld('Tỉ lệ in (1 đơn vị = 1 mm)', scale), fld('In đen trắng', mono)),
+        note);
+      info();
+      close = this.modal(L ? `In — ${L.name}` : 'In — Model', body, [
+        ['Huỷ'],
+        ['Hộp thoại Windows…', () => { app._plotPrinter = cfg.printer; app.plotRun(Object.assign({}, cfg, { dialog: true, printer: cfg.printer === '#PDF' ? '' : cfg.printer })); }],
+        ['In', () => { app._plotPrinter = cfg.printer; app.plotRun(cfg); }, true]]);
+    }
     pageSetupDialog() {
       const app = this.app, d = app.doc, L = d.curLayout(), LY = CAD.Layout; if (!L) { app.print('Hãy mở một layout trước.', 'err'); return; }
       const tb0 = L.ents.find((e) => e.type === 'tblock');

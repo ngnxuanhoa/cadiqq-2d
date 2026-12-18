@@ -699,20 +699,21 @@
     }
 
     /* ---------- Xuất ảnh ---------- */
-    toSVG(onlyBox, layoutName) {
-      if (layoutName !== undefined) { // xuất một layout bất kỳ (in hàng loạt) — không đổi tab đang mở
+    /** opts.pad: lề quanh vùng (mô hình); opts.mono: in đen trắng. Mô hình có onlyBox: chỉ xuất đối tượng chạm vùng, cắt theo vùng */
+    toSVG(onlyBox, layoutName, opts = {}) {
+      if (layoutName !== undefined && layoutName !== null) { // xuất một layout bất kỳ (in hàng loạt) — không đổi tab đang mở
         const d = this.doc; const s0 = d.space, v0 = d.vpId; d.space = layoutName || 'MODEL'; d.vpId = null;
-        try { return this.toSVG(onlyBox); } finally { d.space = s0; d.vpId = v0; }
+        try { return this.toSVG(onlyBox, null, opts); } finally { d.space = s0; d.vpId = v0; }
       }
       const d = this.doc; const LO = d.curLayout();
       const b = LO ? CAD.Layout.sheet(LO) : onlyBox || d.extents(); // layout: đúng tờ giấy (in theo cửa sổ của AutoCAD: giấy quanh vùng in) if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
-      const pad = LO ? 0 : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
+      const pad = LO ? 0 : opts.pad != null ? opts.pad : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
       let gradN = 0;
       let T = null, K = 1, TW = 0; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn (TW: góc xoay khung nhìn)
       const W = b.maxx - b.minx + 2 * pad, H = b.maxy - b.miny + 2 * pad;
       const tx = (p0) => { const p = T ? T(p0) : p0; return `${G.fmt(p.x - b.minx + pad, 4)},${G.fmt(b.maxy + pad - p.y, 4)}`; };
       const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(LO ? LO.w : W, 3)}mm" height="${G.fmt(LO ? LO.h : H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
-      const plotColor = (e) => { const col = d.colorOf(e).toLowerCase(); return col === '#ffffff' ? '#000000' : col; };
+      const plotColor = (e) => { if (opts.mono) return '#000000'; const col = d.colorOf(e).toLowerCase(); return col === '#ffffff' ? '#000000' : col; };
       const textSvg = (t, col) => {
         const L = E.textLayout(t); const p = t.p;
         const s = L.lines.map((l) => {
@@ -785,8 +786,14 @@
           T = null; K = 1; TW = 0; out.push('</g>');
         }
       }
-      d.entities.filter((e) => e.type === 'hatch' && !e.wipe).forEach(emit);
-      d.entities.filter((e) => e.type !== 'hatch' || e.wipe).forEach(emit);
+      let list = d.entities;
+      if (!LO && onlyBox) { // in một vùng mô hình: bỏ đối tượng ngoài vùng (bản vẽ lớn: SVG cả trăm MB), cắt phần thò ra
+        list = list.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < b.minx || bb.minx > b.maxx || bb.maxy < b.miny || bb.miny > b.maxy); });
+        out.push(`<clipPath id="cqbox"><rect x="${G.fmt(pad, 4)}" y="${G.fmt(pad, 4)}" width="${G.fmt(b.maxx - b.minx, 4)}" height="${G.fmt(b.maxy - b.miny, 4)}"/></clipPath><g clip-path="url(#cqbox)">`);
+      }
+      list.filter((e) => e.type === 'hatch' && !e.wipe).forEach(emit);
+      list.filter((e) => e.type !== 'hatch' || e.wipe).forEach(emit);
+      if (!LO && onlyBox) out.push('</g>');
       out.push('</svg>');
       return out.join('\n');
     }

@@ -1470,7 +1470,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     let mut paths: Vec<(Obj, i64)> = Vec::new();
     let spec = match decode(&mut r, &mut o, ver, &ty, &mut paths) {
         Ok(s) => Some(s),
-        Err(e) => { set(&mut o, K::err, Val::L(e)); None }
+        Err(e) => { set(&mut o, K::err, Val::S(Str::U(e.encode_utf16().collect()))); None } // lỗi: UTF-16 (giữ dấu tiếng Việt)
     };
     // luồng handle chung
     if ent {
@@ -1671,7 +1671,7 @@ pub unsafe extern "C" fn parse(p: *const u8, n: usize, ver: u32, cp: u32) -> u32
         Ok(b) => (b, 0),
         Err(e) => {
             let mut o = Out::new(256);
-            o.obj(&vec![(K::err, Val::L(e))]);
+            o.obj(&vec![(K::err, Val::S(Str::U(e.encode_utf16().collect())))]);
             (o.buf, 1)
         }
     };

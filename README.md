@@ -1,6 +1,6 @@
 # CADIQQ 2D — Phần mềm thiết kế hỗ trợ máy tính 2D
 
-Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/ghi **DXF** (tương thích AutoCAD), có **dòng lệnh kiểu AutoCAD**, chạy trên **Windows, macOS, Linux** (Electron) hoặc ngay trong trình duyệt.
+Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/ghi **DXF và DWG** (tương thích AutoCAD, không cần phần mềm ngoài), có **dòng lệnh kiểu AutoCAD**, chạy trên **Windows, macOS, Linux** (Electron) hoặc ngay trong trình duyệt.
 
 ---
 
@@ -34,10 +34,10 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 | Cài thư viện (một lần) | `npm install` |
 | Chạy bản desktop từ mã nguồn | `npm start` |
 | Chạy trong trình duyệt | `node tools/serve.js` → http://localhost:5180 |
-| Kiểm thử lõi (1185 phép thử) | `npm test` |
+| Kiểm thử lõi (~1350 phép thử) | `npm test` |
 | Kiểm tra bản desktop khởi động / mở-lưu DWG (bộ chuyển đổi giả lập) | `npm run smoke` · `npm run smoke:dwg` |
 | Đo hiệu năng | `node tools/bench.js [--file ban-ve.dwg]` |
-| Dựng lại bộ đọc DWG viết bằng Rust (cần Rust + đích `wasm32-unknown-unknown`) | `node tools/build-wasm.js` |
+| Dựng lại phần Rust (bộ đọc DWG/DXF và nhân hình học; cần Rust + đích `wasm32-unknown-unknown`) | `node tools/build-wasm.js` |
 | Đóng gói Windows (bộ cài + portable + `latest.yml`) | `npm run dist:win` |
 | Đóng gói macOS (chạy trên Mac) / Linux (chạy trên Linux) | `npm run dist:mac` · `npm run dist:linux` |
 | Phát hành lên GitHub Releases | `npm run release -- "ghi chú phát hành"` |
@@ -54,6 +54,19 @@ Kết quả đóng gói nằm trong `dist/`.
 Workflow `.github/workflows/build.yml` (GitHub Actions) đóng gói thử cả 3 hệ điều hành khi đẩy tag `v*` và lưu kết quả dạng artifact — không đăng lên Releases.
 
 **Ký số**: bộ cài chưa ký nên SmartScreen cảnh báo. Muốn hết cảnh báo cần chứng thư ký mã (code signing certificate) và cấu hình `win.certificateFile` trong `package.json`.
+
+### JavaScript và Rust
+
+Giao diện, lệnh, bản vẽ và bộ ghi file viết bằng **JavaScript**. Các phần nặng viết bằng **Rust**, biên dịch ra WebAssembly (nhúng sẵn trong `js/*-wasm.js`, không cần cài gì thêm, chạy cả trong trình duyệt):
+
+| Việc | Rust (đang dùng) | JavaScript |
+|---|---|---|
+| Đọc DWG | `rust/dwgread/src/lib.rs` | Chỉ còn phần dùng chung (giải nén, đọc vỏ file) trong `js/dwg.js`; bộ đọc JS cũ đã chuyển vào `backup/` |
+| Đọc DXF | `rust/dwgread/src/dxf.rs` | Bộ đọc JS cũ đã chuyển vào `backup/`; `js/dxf.js` chuyển bản ghi thành đối tượng |
+| Ghép văn bản DXF R2018 khi lưu | `rust/dwgread/src/dxfw.rs` | `js/dxf2018.js` dựng nội dung (có bản ghép JS dự phòng) |
+| Chia nét spline, tam giác hoá và cắt đường mẫu mặt cắt, ảnh chữ SDF, dò đường bao HATCH, sắp xếp R-tree | `rust/glkern/` | Có bản JS song song vì luồng nền (đọc/lưu file) không nạp nhân đồ hoạ; hai bản cho kết quả trùng từng bit (có kiểm thử) |
+
+Thư mục **`backup/`** giữ mã cũ đã được Rust thay thế: ứng dụng không nạp và không đóng gói nó; `npm test` vẫn nạp để so kết quả bộ đọc JS cũ với Rust. Nếu bộ đọc Rust không nạp được, CADIQQ báo lỗi rõ ràng thay vì âm thầm đọc chậm bằng JS.
 
 ### Cấu trúc mã nguồn
 
@@ -74,8 +87,12 @@ js/symbols.js         Thư viện ký hiệu mở rộng (~350): điện IEC 606
 js/tolerance.js       Dung sai: ISO 286 đến 3150 mm, dung sai kích thước, khung GD&T, chuỗi kích thước
 js/layout.js          Layout: khổ giấy ISO 216, khung nhìn (đa giác, xoay, đóng băng layer), khung tên
 js/doc.js             Bản vẽ: layer, đối tượng, hoàn tác/làm lại theo phần thay đổi (200 bước), bộ layer mẫu
-js/dxf.js             Đọc DXF R12 → R2018 / ghi DXF R12
-js/dxf2018.js         Ghi DXF R2018 (AC1032)
+js/dxf.js             Đọc DXF (bằng bộ đọc Rust) → bản ghi → đối tượng; ghi DXF R12
+js/dxf2018.js         Ghi DXF R2018 (AC1032), kể cả REGION (dữ liệu ACIS trong mục ACDSDATA)
+js/acis.js            Hình ACIS của REGION: đọc SAT/SAB (ACIS 400 → ASM 2013+) thành đường bao, dựng lại SAT/SAB khi ghi
+js/region.js          Đối tượng vùng (REGION): vẽ, chọn, biến đổi, diện tích, phá vỡ
+js/ploffset.js        OFFSET đa tuyến có cung
+js/glk-wasm.js        Nhân hình học viết bằng Rust (rust/glkern, base64 — không sửa tay)
 js/dxfworker.js       Luồng nền (Web Worker) đọc DXF lớn (≥ 2 MB) — giao diện không bị treo, có tiến độ và nút Huỷ
 js/view.js            Khung nhìn canvas: pan/zoom, lưới, vẽ theo kiểu đường & bề dày, chọn Canvas2D/GPU, xuất SVG
 js/snap.js            OSNAP, ORTHO, POLAR
@@ -86,14 +103,16 @@ js/app.js             Bộ điều khiển: chuột, bàn phím, chọn đối t
 js/titlebar.js        Thanh tiêu đề + menu tự vẽ của bản desktop (Windows/Linux): nút Ủng hộ, Cập nhật
 electron/main.js      Cửa sổ desktop, menu, hộp thoại mở/lưu, in, liên kết file, tự cập nhật (electron-updater)
 electron/preload.js   Cầu nối an toàn giữa giao diện và hệ điều hành (contextIsolation + sandbox)
-js/dwg.js             Đọc DWG R13/R14, 2000, 2004, 2010, 2013, 2018 (giải nén LZ77, Reed-Solomon, luồng bit) thành bản ghi như DXF
-rust/dwgread/         Bộ đọc DWG viết bằng Rust (biên dịch ra WebAssembly, không thư viện ngoài): cùng kết quả với js/dwg.js, nhanh hơn ở file lớn
+js/dwg.js             Đọc DWG: nhận đời file, gọi bộ đọc Rust; phần dùng chung (vỏ file 2000/2004/2007, giải nén LZ77, Reed-Solomon, luồng bit)
+rust/dwgread/         Bộ đọc DWG và DXF viết bằng Rust (WebAssembly, không thư viện ngoài), bộ ghép văn bản DXF
+rust/glkern/          Nhân hình học viết bằng Rust: spline, tam giác hoá, SDF, dò đường bao HATCH, R-tree
 js/dwgrs-wasm.js      Mã WebAssembly của bộ đọc Rust (base64, do tools/build-wasm.js sinh ra — không sửa tay)
-js/dwgrs.js           Nạp bộ đọc Rust và chuyển kết quả nhị phân thành bản ghi; js/dwg.js dùng nó trước, lỗi thì quay về bộ đọc JS
+js/dwgrs.js           Nạp bộ đọc Rust và chuyển kết quả nhị phân thành bản ghi
 js/dwgw.js            Ghi DWG 2000/2004/2018 (AC1015/AC1018/AC1032) từ nội dung DXF R2018 của bản vẽ
 electron/oda.js       Gọi ODA File Converter (dự phòng): DWG ↔ DXF
 electron/pdfmerge.js  Ghép nhiều trang PDF khi in hàng loạt (PUBLISH)
 tests/run.js          Kiểm thử tự động lõi hình học / lệnh / DXF / DWG / hoàn tác / ký hiệu
+backup/js/            Mã cũ đã được Rust thay thế (bộ đọc DWG và DXF bằng JS) — chỉ dùng trong kiểm thử, không đóng gói
 tests/dwg/            File DWG mẫu R14…2018 + bản DXF tham chiếu (ODA) cho kiểm thử DWG
 tools/                Máy chủ thử (serve), đo hiệu năng (bench), smoke test, tạo icon, phát hành (release)
 ```
@@ -110,7 +129,7 @@ tools/                Máy chủ thử (serve), đo hiệu năng (bench), smoke 
 ## 3. Chức năng
 
 ### Vẽ
-`LINE (L)` · `PLINE (PL)` đoạn + cung tiếp tuyến · `CIRCLE (C)` tâm-bán kính / đường kính / 2P / 3P · `ARC (A)` 3 điểm / đầu-tâm-cuối / góc / dây cung / đầu-cuối-góc, hướng, bán kính / Enter = cung tiếp nối · `RECTANG (REC)` kèm bo góc, nhập kích thước · `POLYGON (POL)` nội/ngoại tiếp · `ELLIPSE (EL)` elip gốc: hai đầu trục / Center, Arc = cung elip · `SPLINE (SPL)` đường cong trơn: Method Fit (đi qua điểm) / CV (đỉnh điều khiển), Close = spline kín · `POINT (PO)` · `TEXT (DT, T, MT)` nhiều dòng, căn lề 13 kiểu
+`LINE (L)` · `PLINE (PL)` đoạn + cung tiếp tuyến · `CIRCLE (C)` tâm-bán kính / đường kính / 2P / 3P · `ARC (A)` 3 điểm / đầu-tâm-cuối / góc / dây cung / đầu-cuối-góc, hướng, bán kính / Enter = cung tiếp nối · `RECTANG (REC)` kèm bo góc, nhập kích thước · `POLYGON (POL)` nội/ngoại tiếp · `ELLIPSE (EL)` elip gốc: hai đầu trục / Center, Arc = cung elip · `SPLINE (SPL)` đường cong trơn: Method Fit (đi qua điểm) / CV (đỉnh điều khiển), Close = spline kín · `POINT (PO)` · `TEXT (DT, T, MT)` nhiều dòng, căn lề 13 kiểu · `REGION (REG)` chuyển đa tuyến kín, đường tròn, elip, spline kín thành **vùng** (đối tượng REGION thật: chọn, biến đổi, diện tích/chu vi trừ lỗ, phá vỡ thành đoạn/cung)
 
 ### Hiệu chỉnh
 `MOVE (M)` · `COPY (CO)` · `ROTATE (RO)` có Copy/Reference · `SCALE (SC)` có Copy/Reference · `MIRROR (MI)` · `STRETCH (S)` · `OFFSET (O)` khoảng cách / Through, hỗ trợ đa tuyến có cung, elip/spline (ra spline) · `TRIM (TR)` / `EXTEND (EX)` chế độ nhanh (cắt cả elip/spline, giao điểm tinh chỉnh lên đường cong thật) · `FILLET (F)` / `CHAMFER (CHA)` cho đoạn thẳng và cạnh đa tuyến (góc hình chữ nhật), tuỳ chọn Polyline (mọi góc) / Multiple · `ARRAY (AR)` / `ARRAYRECT` mảng chữ nhật, `ARRAYPOLAR` mảng tròn · `JOIN (J)` · `BREAK (BR)` · `EXPLODE (X)` · `ERASE (E)` · `MATCHPROP (MA)` · kéo **grip** trực tiếp
@@ -193,6 +212,8 @@ Vẽ trong **Model** theo kích thước thật, trình bày lên **Layout** (t�
 - Ba kiểu khung tên: cơ khí (ISO 7200, góc dưới phải), xây dựng/điện (TCVN 5571, góc dưới phải), xây dựng khung tên dọc bên phải (dải cao bằng khung, rộng 60 mm ở A3/A4, nở tới 120 mm ở A1/A0; khung nhìn nằm bên trái dải). `TITLEBLOCK` → `Vertical` để đổi sang kiểu dọc.
 - **Khung nhìn**:
   - `MVIEW (MV)` vẽ khung nhìn bằng 2 góc hoặc `Fit` (vừa vùng vẽ); tỉ lệ tự chọn từ dãy chuẩn 10:1 … 1:5000.
+  - **Insert View** `INSERTVIEW (IV)` (nút lớn nhóm *Khung nhìn*, tab Bố cục): chọn một vùng trong Model (`Window`, CADIQQ tự chuyển sang Model rồi quay lại) hoặc cả bản vẽ (`Extents`), nhập tỉ lệ (Enter = tỉ lệ chuẩn vừa khổ giấy), rồi đặt khung nhìn lên layout — khung có đúng kích thước vùng × tỉ lệ.
+  - `VPLOCK (KHOAKN)` khoá / mở khoá tỉ lệ khung nhìn (ON / OFF, Enter = mọi khung nhìn).
   - `VPSCALE (VS)` đặt tỉ lệ bất kỳ như 1:50, 1:7, 2:1. Ô *Tỉ lệ* trong bảng thuộc tính vừa chọn tỉ lệ chuẩn (có 1:15, 1:30, 1:40, 1:150, 1:300) vừa gõ tuỳ ý (1:30, 1/75, 3:1), Enter để áp dụng. Bảng còn chỉnh kích thước, tâm mô hình, có nút *Căn toàn bản vẽ*.
   - Đổi khổ giấy, lề hoặc kiểu khung tên: khung nhìn tự đi theo trang mới, giữ tỉ lệ và tâm hình.
   - Khung nhìn của layout mới phủ cả vùng vẽ, khuyết góc khung tên (hình chữ L, AutoCAD cũng hiện đúng). `VPFULL (KNRONG)` mở rộng khung nhìn của layout cũ theo cách này, giữ nguyên vị trí hình trên giấy.
@@ -214,7 +235,7 @@ Vẽ trong **Model** theo kích thước thật, trình bày lên **Layout** (t�
     - *Cơ khí*: thiết kế, vẽ, kiểm tra, duyệt, tên bản vẽ, vật liệu, số lượng, khối lượng, tỉ lệ, tờ, số bản vẽ, đơn vị.
     - *Xây dựng / Điện*: chủ trì, chủ đầu tư, công trình, hạng mục, ký hiệu bản vẽ…
   - Ô **Tỉ lệ** và **Tờ** để trống thì tự điền theo các khung nhìn và thứ tự layout.
-- **In / xuất từ layout** đúng khổ giấy: SVG 420×297 mm cho A3, in/PDF không lề theo khổ của layout.
+- **In / xuất từ layout** đúng khổ giấy: SVG 420×297 mm cho A3, in/PDF không lề theo khổ của layout (hộp thoại in: xem `PLOT` ở mục *Tệp tin*).
   - **In hàng loạt** `PUBLISH (BATCHPLOT, INLOAT)` hoặc nút *In loạt PDF*: chọn các layout (và Model) trong hộp thoại, ghi **một file PDF nhiều trang** hoặc **mỗi layout một file**. Mỗi trang đúng khổ giấy của layout (A4 đứng, A3, A1… trộn lẫn được), nét vector. Bản desktop ghi thẳng file PDF; bản web mở hộp thoại in (chọn *Lưu dưới dạng PDF*).
   - Viền khung nhìn không in; màu trắng (ACI 7) hiện và in thành màu đen trên giấy.
 
@@ -239,17 +260,19 @@ Quản lý layer đầy đủ: bật/tắt, đóng băng, khoá, in/không in, m
   - File từ 2 MB được **đọc ở luồng nền**: cửa sổ vẫn phản hồi, hộp tiến độ (đọc file → chuyển đối tượng → nạp vào bản vẽ → dựng chỉ mục) có nút **Huỷ**; bản vẽ đang mở giữ nguyên cho tới khi file mới nạp xong. Thử với DXF 41 MB (300.000 đối tượng): khoảng treo dài nhất của giao diện giảm từ ~3,5 s xuống ~1,5 s.
 - **Lưu DXF R2018 (AC1032) — mặc định**: handle + liên kết chủ sở hữu, bảng BLOCK_RECORD, mục OBJECTS (từ điển, đối tượng LAYOUT), **mọi layout** (mỗi layout một khối `*Paper_Space…`, đúng tên, khổ giấy, thứ tự tab), VIEWPORT gốc (tâm/chiều cao nhìn, khoá tỉ lệ), LWPOLYLINE, **HATCH gốc** (biên có cung, mẫu ANSI/ISO, tỉ lệ, góc), **ELLIPSE/SPLINE gốc** (spline kín ghi dạng kẹp hai đầu; điểm đi qua giữ trong XDATA), MTEXT nhiều dòng, **TOLERANCE** (GD&T), DIMENSION có chữ dung sai theo cú pháp AutoCAD, **bề dày nét** (370) và **màu RGB** (420) của layer và đối tượng, chữ Unicode UTF-8. File được kiểm tra bằng thư viện ezdxf (audit 0 lỗi).
 - **Mở & lưu DWG bằng mã riêng** (cả bản cài đặt lẫn trình duyệt, không cần phần mềm ngoài):
-  - **Đọc** DWG R13/R14, 2000, 2004, 2010, 2013, 2018 (AC1012…AC1032): layer, kiểu đường, kiểu chữ, kiểu kích thước, khối (kể cả khối động, thuộc tính), mọi layout và khung nhìn, LINE/ARC/CIRCLE/ELLIPSE/SPLINE/LWPOLYLINE/POLYLINE, TEXT/MTEXT, DIMENSION (7 loại), HATCH, TOLERANCE, màu RGB, bề dày nét, XDATA. Đọc ở luồng nền như DXF. Kết quả được so với bản DXF do ODA chuyển từ cùng file: khớp hoàn toàn (R14 không lưu bề dày nét).
-  - **Bộ đọc DWG viết bằng Rust** (WebAssembly) được dùng trước; nếu nó lỗi thì tự quay về bộ đọc JS, hai bộ đọc cho kết quả giống hệt nhau (có kiểm thử so khớp). Bản vẽ 158.000 đối tượng (DWG 2018, 19 MB) mở trong khoảng 5 s (trước đây không mở được, sửa giải nén xong vẫn mất gần 50 s): bộ đọc nhanh hơn, spline/ellipse đưa lên GPU theo sai số khung nhìn (không còn hàng chục triệu đỉnh khi khối chứa spline được chèn hàng trăm lần), bung khối sao chép đối tượng nhanh hơn.
+  - **Đọc** DWG R13/R14, 2000, 2004, 2010, 2013, 2018 (AC1012…AC1032): layer, kiểu đường, kiểu chữ, kiểu kích thước, khối (kể cả khối động, thuộc tính), mọi layout và khung nhìn, LINE/ARC/CIRCLE/ELLIPSE/SPLINE/LWPOLYLINE/POLYLINE, TEXT/MTEXT, DIMENSION (7 loại), HATCH, REGION, TOLERANCE, màu RGB, bề dày nét, XDATA. Đọc ở luồng nền như DXF. Kết quả được so với bản DXF do ODA chuyển từ cùng file: khớp hoàn toàn (R14 không lưu bề dày nét).
+  - **Bộ đọc DWG viết bằng Rust** (WebAssembly); bộ đọc JS cũ nằm trong `backup/` và chỉ dùng để kiểm thử so khớp (hai bộ đọc cho kết quả giống hệt nhau). Bản vẽ 158.000 đối tượng (DWG 2018, 19 MB) mở trong khoảng 5 s (trước đây không mở được, sửa giải nén xong vẫn mất gần 50 s): bộ đọc nhanh hơn, spline/ellipse đưa lên GPU theo sai số khung nhìn (không còn hàng chục triệu đỉnh khi khối chứa spline được chèn hàng trăm lần), bung khối sao chép đối tượng nhanh hơn.
   - **Đọc DWG 2007** (AC1021: vỏ Reed-Solomon xen kẽ, nén riêng của đời 2007) cũng bằng mã riêng. Nếu mã riêng gặp file lỗi, bản cài đặt tự thử lại bằng ODA.
-  - **Ghi** DWG 2000 (AC1015), **2004** (AC1018) và **2018** (AC1032). 2004+: vỏ chia trang, nén LZ, đầu trang mã hoá, có tổng kiểm; 2018: chữ UTF-16 ở luồng chữ riêng, handle ở luồng riêng. Đã kiểm: ODA File Converter đọc lại các file thật (tới 1,6 MB) không cần sửa chữa và ra đúng nội dung bản gốc; từng đối tượng được so bit với file ODA ghi.
+  - **Ghi** DWG 2000 (AC1015), **2004** (AC1018) và **2018** (AC1032). 2004+: vỏ chia trang, nén LZ, đầu trang mã hoá, có tổng kiểm; 2018: chữ UTF-16 ở luồng chữ riêng, handle ở luồng riêng. Đã kiểm: ODA File Converter đọc lại các file thật (tới 1,6 MB) không cần sửa chữa và ra đúng nội dung bản gốc; từng đối tượng được so bit với file ODA ghi; AutoCAD 2027 mở file ghi ra, lệnh AUDIT báo 0 lỗi.
+  - **REGION** được ghi lại đúng là REGION: DWG 2000 (ACIS 400 dạng SAT), 2004 (SAB "ACIS BinaryFile"), 2018 (SAB trong mục `AcDb:AcDsPrototype_1b`), DXF 2018 (mục ACDSDATA). AutoCAD đọc ra đúng diện tích (vùng có lỗ, cạnh cung, cạnh spline).
   - Mở DWG đời nào thì Lưu (Ctrl+S) giữ đời đó nếu mã riêng ghi được; DWG 2007/2010/2013 được lưu lại thành DWG 2004 (mọi AutoCAD từ 2004 đều mở được) — muốn giữ 2010/2013 thì dùng Lưu thành.
 - **ODA File Converter (dự phòng, bản cài đặt)**: để lưu DWG 2013 / 2010 và đọc file DWG mà mã riêng không đọc được.
   - CADIQQ **không đóng gói sẵn** ODA (điều khoản của ODA không cho phép phân phối lại). Lần đầu chạy, hoặc khi mở DWG mà máy chưa có ODA, hộp thoại **Hỗ trợ DWG** (lệnh `DWGSETUP`, menu Công cụ) cho phép: *Tải & cài ODA* (Windows: tải bộ cài từ opendesign.com rồi mở trình cài, người dùng tự đồng ý điều khoản; macOS/Linux: mở trang tải), *Kiểm tra lại*, *Chỉ đường dẫn…* tới `ODAFileConverter`.
   - Vị trí tự tìm: Windows `C:\Program Files\ODA\ODAFileConverter*\`, macOS `/Applications/ODAFileConverter.app`, Linux `/usr/bin`, `/usr/local/bin`, `/opt/ODAFileConverter*`.
 - **Lưu thành** (Ctrl+Shift+S) hỏi định dạng: DXF R2018 (khuyên dùng), DXF R12, DWG 2018/2004/2000 (ghi trực tiếp) hoặc DWG 2013/2010 (qua ODA, bản cài đặt); R12 dành cho phần mềm/máy CNC cũ. Lệnh Lưu (Ctrl+S) giữ định dạng đã chọn; file mở từ DXF R12 được lưu lại R12.
 - **Lưu DXF R12 (AC1009)** — định dạng mọi phần mềm CAD đều đọc được (AutoCAD, BricsCAD, ZWCAD, GstarCAD, LibreCAD, DraftSight, QCAD); kích thước được ghi thành DIMENSION + khối `*Dn`; khối được ghi thành BLOCK + INSERT; layout được ghi thành không gian giấy R12 (đối tượng `67=1`, thực thể VIEWPORT với XDATA `MVIEW` của AutoCAD, `$PLIMMAX` = khổ giấy). Khi mở, CADIQQ đọc không gian giấy R12 và R2000+ (kể cả các khối `*Paper_Space0…`) thành layout và tự nhận khổ giấy. R12 không có thực thể HATCH nên mặt cắt được ghi như AutoCAD R12 (khối vô danh `*X` chứa đường mẫu/miền tô), kèm dữ liệu mở rộng XDATA `CADIQQ` để khi mở lại bằng CADIQQ vẫn là mặt cắt sửa được. Tương tự, elip/spline (R12 chưa có) được ghi thành POLYLINE xấp xỉ kèm XDATA để CADIQQ khôi phục đúng đường cong.
-- **Xuất SVG** `EXPORT` (đúng tỉ lệ mm), **PNG** `PNGOUT` 3000 px, **In / PDF** `PLOT` (Ctrl+P): trong Model in khổ A3 ngang, trong layout in đúng khổ giấy của layout; in nhiều layout một lần xem `PUBLISH` ở mục Layout.
+- **Xuất SVG** `EXPORT` (đúng tỉ lệ mm), **PNG** `PNGOUT` 3000 px.
+- **In** `PLOT (PRINT)`, Ctrl+P hoặc nút máy in: hộp thoại in kiểu AutoCAD — chọn **máy in** (danh sách máy in của Windows, máy in mặc định, hoặc *Lưu ra file PDF*), số bản, khổ giấy A0–A4, hướng giấy, **vùng in** (Model: màn hình hiện tại / toàn bộ bản vẽ / cửa sổ chọn bằng 2 góc; layout: cả tờ giấy), **tỉ lệ** (vừa khổ giấy hoặc 1:50, 1:100…), **in đen trắng**. Hộp thoại báo trước kích thước hình in và tỉ lệ. Nút *Hộp thoại Windows…* mở hộp thoại in của hệ điều hành. Thiết lập được nhớ trong phiên làm việc. Chỉ đối tượng trong vùng in được gửi đi nên in nhanh cả với bản vẽ lớn. In nhiều layout một lần: `PUBLISH` ở mục Layout.
 - `NEW` (Ctrl+N), `OPEN` (Ctrl+O), `SAVE` (Ctrl+S), `SAVEAS` (Ctrl+Shift+S). Kéo-thả file DXF, DWG (bản cài: cả `.pat`) vào cửa sổ, danh sách file gần đây (menu Tệp), **tự lưu** sau mỗi thay đổi (bản vẽ dưới 200.000 đối tượng) và khôi phục khi mở lại. `RECOVER`: khôi phục bản tự lưu bất cứ lúc nào (khi phần mềm vừa bị dừng đột ngột, bản tự lưu không tự nạp mà chờ lệnh này).
 - **Lưu an toàn** (bản cài đặt): ghi ra file tạm cạnh file đích, đẩy xuống đĩa rồi mới thay file cũ — mất điện hay lỗi giữa chừng thì file gốc vẫn nguyên. Bản trước khi lưu được giữ thành `.bak` (`Ban-ve.dwg` → `Ban-ve.bak`, `Ban-ve.dxf` → `Ban-ve.dxf.bak`). DWG ghi bằng mã riêng được đọc lại và đối chiếu (số đối tượng theo loại ở từng không gian, layer, khối, toạ độ) trước khi thay file; lệch thì không lưu. Lưu đè lên file có đối tượng chưa hỗ trợ (bị bỏ qua khi mở) sẽ hỏi trước. Tự lưu ghi ra thư mục dữ liệu của ứng dụng, mỗi bản vẽ một file (giữ 10 file gần nhất). Bản vẽ từ 3.000 đối tượng (kể cả trong khối) được ghi và kiểm tra ở luồng nền (`js/saveworker.js`), giao diện không đứng khi lưu.
 - **Thuộc tính "mồ côi"**: ATTRIB trên tham chiếu khối mà định nghĩa khối không có ATTDEF tương ứng (khối đã định nghĩa lại…) vẫn được hiển thị và ghi lại như AutoCAD (`xatts`, toạ độ khối).
@@ -277,9 +300,9 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 
 | Hạng mục | Trạng thái | Hướng phát triển |
 |---|---|---|
-| DWG | Đọc R13–2018 và ghi DWG 2000/2004/2018 bằng mã riêng; lưu DWG 2010/2013 vẫn qua ODA; file ghi ra mới kiểm bằng ODA, chưa mở thử trên AutoCAD thật; khi ghi, tên khối vô danh được giữ nguyên (`*U12`…); DWG 2018 chưa ghi vật liệu / kiểu hiển thị (AutoCAD tự tạo khi mở) | Mở thử trên AutoCAD thật |
+| DWG | Đọc R13–2018 và ghi DWG 2000/2004/2018 bằng mã riêng; lưu DWG 2010/2013 vẫn qua ODA; file ghi ra đã kiểm bằng ODA và AutoCAD 2027 (AUDIT); khi ghi, tên khối vô danh được giữ nguyên (`*U12`…); DWG 2018 chưa ghi vật liệu / kiểu hiển thị (AutoCAD tự tạo khi mở) | Ghi DWG 2010/2013 bằng mã riêng |
 | Khối | BEDIT/REFEDIT, WBLOCK (DXF/DWG), thuộc tính (dời riêng, ATTDISP, trích xuất CSV/bảng), khối động (hiển thị, lật, kéo giãn, xoay, mảng, grip động); tham số động chỉ CADIQQ hiểu — AutoCAD thấy hình thể hiện `*U` chứ không sửa được tham số; tham số động của AutoCAD không đọc được (chỉ hình và trạng thái hiển thị) | Ghi/đọc khối động gốc của AutoCAD (ACAD_ENHANCEDBLOCK), bảng tra (lookup), tham số XY/polar, BATTMAN/ATTSYNC, thuộc tính nhiều dòng |
-| HATCH | Liên kết gốc AutoCAD (71/97/330 + reactor) trong DXF R2018/DWG, GRADIENT hai màu/một màu, mẫu .pat; DXF R12 không lưu liên kết; mới kiểm bằng ezdxf và ODA, chưa mở thử trên AutoCAD thật; biên nằm trong khối (INSERT) vẫn tô được nhưng không liên kết; CADIQQ chưa có đối tượng vùng (REGION) | Liên kết với biên là khối/đối tượng trong khối, HATCHEDIT đổi đường bao, tách mặt cắt nhiều vùng thành nhiều mặt cắt |
+| HATCH | Liên kết gốc AutoCAD (71/97/330 + reactor) trong DXF R2018/DWG, GRADIENT hai màu/một màu, mẫu .pat; DXF R12 không lưu liên kết; mới kiểm bằng ezdxf và ODA, chưa mở thử trên AutoCAD thật; biên nằm trong khối (INSERT) vẫn tô được nhưng không liên kết; | Liên kết với biên là khối/đối tượng trong khối, HATCHEDIT đổi đường bao, tách mặt cắt nhiều vùng thành nhiều mặt cắt |
 | Layout | DXF R12 chỉ lưu 1 layout (R2018 lưu tất cả); thao tác của lệnh đang chạy không bị giới hạn trong khung; chưa sửa mô hình trực tiếp trong khung nhìn xoay | Sửa trong khung nhìn xoay; ghi đè thuộc tính layer theo khung nhìn (màu/nét riêng từng khung) |
 | Elip, spline | Thực thể gốc; R12 ghi đa tuyến xấp xỉ; OFFSET cho ra spline xấp xỉ (sai số rất nhỏ); FILLET/CHAMFER/JOIN chưa áp dụng cho elip/spline | FILLET với elip/spline, chỉnh tiếp tuyến đầu/cuối khi dựng spline (SPLINEDIT) |
 | Lưu DXF/DWG | DXF R2018 và R12, DWG 2000/2004/2018 (mã riêng), DWG 2010/2013 qua ODA; chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf và ODA) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP) |

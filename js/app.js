@@ -807,15 +807,57 @@
       setTimeout(() => { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(() => fr.remove(), 1000); }, 300);
       this.print(CAD.t(`Mở hộp thoại in ${pages.length} trang — chọn "Lưu dưới dạng PDF".`), 'ok'); return { pages: pages.length };
     }
-    plot() {
-      const L = this.doc.curLayout(); const page = L ? { w: L.w, h: L.h } : null;
-      if (native && native.print) { native.print(this.view.toSVG(), page); return; }
-      const svg = L ? this.view.toSVG() : this.view.toSVG().replace(/width="[^"]+" height="[^"]+"/, 'width="100%" height="100%"');
-      const pageCss = L ? `@page{size:${L.w}mm ${L.h}mm;margin:0}html,body{margin:0}svg{display:block}` : '@page{size:landscape;margin:8mm}html,body{margin:0;height:100%}svg{width:100%;height:100%}';
+    /** PLOT / Ctrl+P: hộp thoại Plot (máy in, khổ giấy, vùng in, tỉ lệ); không có giao diện thì in ngay theo thiết lập */
+    plot() { if (this.ui && this.ui.plotDialog) { this.ui.plotDialog(); return; } return this.plotRun(this.plotCfg()); }
+    /** Thiết lập in (nhớ trong phiên làm việc, riêng cho mô hình / layout) */
+    plotCfg() {
+      const L = this.doc.curLayout(); this._plot = this._plot || {};
+      const key = L ? 'L' : 'M';
+      if (!this._plot[key]) this._plot[key] = L ? { area: 'layout', paper: 'layout', orient: L.w >= L.h ? 'L' : 'P', scale: '1:1', copies: 1, mono: false, printer: '' } : { area: 'display', paper: 'A3', orient: 'L', scale: 'fit', copies: 1, mono: false, printer: '' };
+      if (this._plotPrinter != null) this._plot[key].printer = this._plotPrinter;
+      return this._plot[key];
+    }
+    /** Trang in: { html, w, h, s } — HTML một trang đúng khổ giấy (mm), hình căn giữa */
+    plotPage(cfg) {
+      const d = this.doc, L = d.curLayout(), LY = CAD.Layout;
+      let pw, ph, svg, sw, sh, s = 1;
+      if (L && cfg.area === 'layout') {
+        pw = L.w; ph = L.h; svg = this.view.toSVG(null, null, { mono: cfg.mono }); sw = L.w; sh = L.h;
+        if (cfg.paper && cfg.paper !== 'layout' && LY.PAPERS[cfg.paper]) { const [a, c] = LY.PAPERS[cfg.paper]; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c); s = Math.min(pw / L.w, ph / L.h); sw = L.w * s; sh = L.h * s; }
+      } else {
+        const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'extents' || !this.view.viewBox ? d.extents() : this.view.viewBox();
+        if (!G.bboxValid(box)) return null;
+        const [a, c] = LY.PAPERS[cfg.paper] || LY.PAPERS.A3; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
+        const bw = Math.max(box.maxx - box.minx, 1e-9), bh = Math.max(box.maxy - box.miny, 1e-9), m = 5; // lề in 5 mm
+        s = cfg.scale === 'fit' || !LY.parseScale(cfg.scale) ? Math.min((pw - 2 * m) / bw, (ph - 2 * m) / bh) : LY.parseScale(cfg.scale);
+        sw = bw * s; sh = bh * s; svg = this.view.toSVG(box, null, { pad: 0, mono: cfg.mono });
+      }
+      svg = svg.replace(/^<svg([^>]*?) width="[^"]+" height="[^"]+"/, `<svg$1 width="${G.fmt(sw, 3)}mm" height="${G.fmt(sh, 3)}mm"`);
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:${G.fmt(pw, 3)}mm ${G.fmt(ph, 3)}mm;margin:0}html,body{margin:0;padding:0}body{width:${G.fmt(pw, 3)}mm;height:${G.fmt(ph, 3)}mm;display:flex;align-items:center;justify-content:center;overflow:hidden}svg{display:block;flex:none}</style></head><body>${svg}</body></html>`;
+      return { html, w: pw, h: ph, s };
+    }
+    /** In theo thiết lập: máy in (silent), '#PDF' (ghi file PDF), hoặc cfg.dialog (hộp thoại in của Windows) */
+    async plotRun(cfg) {
+      const pg = this.plotPage(cfg); if (!pg) { this.print('Không có gì để in.', 'err'); return null; }
+      const name = (this.doc.fileName || 'Drawing1').replace(/\.\w+$/, '');
+      if (native && cfg.printer === '#PDF' && native.printPdf) {
+        const r = await native.printPdf({ docs: [{ name: CAD.Layout.fileSafe(name), pages: [pg.html] }] });
+        if (!r) { this.print('Đã huỷ ghi file.'); return null; }
+        if (r.error) { this.print('Không ghi được file: ' + r.error, 'err'); return r; }
+        this.print(CAD.t(`Đã in ra PDF: ${r.paths.join(', ')}`), 'ok'); return r;
+      }
+      if (native && native.printHtml) {
+        this.print(CAD.t(`Đang gửi bản in tới ${cfg.dialog ? 'hộp thoại in' : cfg.printer || 'máy in mặc định'}…`));
+        const r = await native.printHtml({ html: pg.html, page: { w: pg.w, h: pg.h }, deviceName: cfg.printer || '', copies: cfg.copies, dialog: !!cfg.dialog, color: !cfg.mono });
+        if (r && r.ok) this.print(CAD.t(`Đã gửi bản in (${G.fmt(pg.w, 0)}×${G.fmt(pg.h, 0)} mm, ${cfg.copies > 1 ? cfg.copies + ' bản' : '1 bản'}).`), 'ok');
+        else if (r && /cancel/i.test(r.reason)) this.print('Đã huỷ in.');
+        else this.print(CAD.t(`Không in được: ${(r && r.reason) || 'lỗi không rõ'}`), 'err');
+        return r;
+      }
       const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.append(fr);
-      const d = fr.contentDocument; d.open();
-      d.write(`<!DOCTYPE html><html><head><style>${pageCss}</style></head><body>${svg}</body></html>`); d.close();
+      const w = fr.contentDocument; w.open(); w.write(pg.html); w.close();
       setTimeout(() => { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(() => fr.remove(), 1000); }, 200);
+      return { ok: true };
     }
 
     applyTemplate(k) {
