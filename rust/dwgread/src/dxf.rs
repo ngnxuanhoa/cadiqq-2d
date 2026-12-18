@@ -143,6 +143,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     let mut header: Vec<(&str, Vec<Pair>)> = Vec::new();
     let mut layers: Vec<Layer> = Vec::new();
     let mut ltypes: Vec<(String, Vec<f64>)> = Vec::new();
+    let mut styles: Vec<(String, Vec<f64>)> = Vec::new(); // kiểu chữ: [hệ số rộng, cao cố định, góc nghiêng (rad)]
     let mut block_records: Vec<(String, String)> = Vec::new();
     let mut block_reps: Vec<(String, String)> = Vec::new();
     let mut blocks: Vec<(String, String, f64, f64, Vec<Rec>)> = Vec::new(); // khoá, tên, gốc x, y, đối tượng
@@ -225,6 +226,10 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                         let mut name: Option<String> = None; let mut pat = Vec::new();
                         for &(c, v) in p.g(&r) { if c == 2 { name = Some(tr(v).to_uppercase()); } else if c == 49 { pat.push(parse_float(v)); } }
                         if let Some(n) = name { if !n.is_empty() { ltypes.push((n, pat)); } }
+                    } else if r.ty == "STYLE" {
+                        let mut name: Option<String> = None; let (mut w, mut h, mut ob) = (1.0, 0.0, 0.0);
+                        for &(c, v) in p.g(&r) { match c { 2 => name = Some(tr(v).to_uppercase()), 41 => w = parse_float(v), 40 => h = parse_float(v), 50 => ob = parse_float(v).to_radians(), _ => {} } }
+                        if let Some(n) = name { if !n.is_empty() { styles.push((n, vec![w, h, ob])); } }
                     }
                 }
             }
@@ -336,6 +341,8 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     w.out.key(K::unsupported); w.out.u8(18); w.out.u32(0);
     w.out.key(K::ltypes); w.out.u8(18); w.out.u32(ltypes.len() as u32);
     for (k, pat) in &ltypes { w.s(k); w.out.u8(3); w.out.u32(pat.len() as u32); for x in pat { w.n(*x); } }
+    w.out.key(K::styles); w.out.u8(18); w.out.u32(styles.len() as u32);
+    for (k, v) in &styles { w.s(k); w.out.u8(3); w.out.u32(v.len() as u32); for x in v { w.n(*x); } }
     w.out.key(K::layoutObjs); w.out.u8(3); w.out.u32(layouts.len() as u32);
     for o in &layouts {
         w.out.u8(1);

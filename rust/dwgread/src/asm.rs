@@ -253,6 +253,7 @@ struct X<'a> {
     layer_name: &'a HashMap<u64, U16>,
     dbc: &'a HashMap<u64, f64>,
     lt_name: &'a HashMap<u64, U16>,
+    st_name: &'a HashMap<u64, U16>,
     blk_name: &'a HashMap<u64, U16>,
     app_name: &'a HashMap<u64, U16>,
     /// MLINESTYLE (handle) → mã nhóm ghép vào cuối MLINE
@@ -350,6 +351,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             g.push((40, GV::N(gnum(o, K::ht)))); g.push((1, GV::S(txt(K::text)))); g.push((50, GV::N(deg(orz(K::rot, 0.0)))));
             g.push((41, GV::N(gnum(o, K::wf)))); g.push((72, GV::N(gnum(o, K::ha))));
             g.push((if otype == "TEXT" { 73 } else { 74 }, GV::N(gnum(o, K::va)))); ez!();
+            if let Some(s) = gn(o, K::styleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((7, GV::S(s.clone()))); }
             if otype != "TEXT" {
                 g.push((2, GV::S(txt(K::tag)))); g.push((70, GV::N(orz(K::aflags, 0.0))));
                 if otype == "ATTDEF" { g.push((3, GV::S(txt(K::prompt)))); }
@@ -358,6 +360,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
         "MTEXT" => {
             P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap());
             g.push((40, GV::N(gnum(o, K::ht)))); g.push((41, GV::N(gnum(o, K::width)))); g.push((71, GV::N(orz(K::attach, 1.0)))); g.push((1, GV::S(txt(K::text)))); ez!();
+            if let Some(s) = gn(o, K::styleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((7, GV::S(s.clone()))); }
         }
         "LEADER" => { for p in pts(K::pts) { P!(10, p); } }
         "MLINE" | "WIPEOUT" => { // mã nhóm phẳng đã dựng sẵn lúc đọc (như dwg.js)
@@ -561,9 +564,15 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     // bảng
     let mut app_name: HashMap<u64, U16> = HashMap::new();
     let mut ltypes: OMap<Vec<f64>> = OMap::new();
+    let mut styles: OMap<Vec<f64>> = OMap::new(); // kiểu chữ: [hệ số rộng, cao cố định, góc nghiêng (rad)]
+    let mut st_name: HashMap<u64, U16> = HashMap::new();
     for (h, o) in objs.iter() {
         match gtype(o) {
             "APPID" => { app_name.insert(hk(*h), name_of(o)); }
+            "STYLE" => {
+                let nm = name_of(o);
+                if !nm.is_empty() { st_name.insert(hk(*h), nm.clone()); styles.set(upper(&nm), vec![gnum(o, K::wf), gnum(o, K::ht), gnum(o, K::obl)]); }
+            }
             "LTYPE" => {
                 let nm = name_of(o);
                 if !nm.is_empty() {
@@ -706,7 +715,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
         mls.insert(hk(*h), g);
     }
-    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, ver, cp, paper: false };
+    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, st_name: &st_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, ver, cp, paper: false };
     let ms_l = ordered(msb, kids.get(&ms_h.map(hk)).unwrap_or(&empty));
     let mut ents: Vec<Rec> = Vec::new();
     for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns, &mut sfs) { ents.push(r); } }
@@ -805,6 +814,8 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     for (k, n) in &uns.list { out.str16(&lit(k)); out.u8(6); out.f64(*n); }
     out.key(K::ltypes); out.u8(18); out.u32(ltypes.list.len() as u32);
     for (k, d) in &ltypes.list { out.str16(k); out.u8(3); out.u32(d.len() as u32); for x in d { out.u8(6); out.f64(*x); } }
+    out.key(K::styles); out.u8(18); out.u32(styles.list.len() as u32);
+    for (k, d) in &styles.list { out.str16(k); out.u8(3); out.u32(d.len() as u32); for x in d { out.u8(6); out.f64(*x); } }
     out.key(K::layoutObjs); out.u8(3); out.u32(layouts.len() as u32);
     for (name, tab, w, h, rot, br, ps) in &layouts {
         out.u8(1);

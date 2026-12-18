@@ -109,38 +109,85 @@
   };
   const icon = (k) => `<svg viewBox="0 0 24 24">${IC[k] || IC.HELP}</svg>`;
 
+  Object.assign(IC, { // biểu tượng thêm cho ribbon kiểu AutoCAD
+    LAYOFF: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/><path d="M4 4l16 16"/>',
+    LAYON: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/>',
+    LAYISO: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5" stroke-dasharray="2 2"/>',
+    LAYUNISO: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17l9 5 9-5"/>',
+    LAYFRZ: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7"/><path d="M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+    LAYTHW: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7"/><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/>',
+    LAYLCK: '<rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    LAYULK: '<rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+    LAYMCUR: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M17 15l4 4-2 0 1 3-1 .5-1.5-3-1.5 1.5z" fill="currentColor"/>',
+    LAYMCH: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M8 17h9l-3-3M16 21H7l3-3"/>',
+    PASTECLIP: '<rect x="5" y="4" width="14" height="17" rx="1"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 11h6M9 15h6"/>',
+    COPYCLIP: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M4 16V4h12"/>',
+    SELECTALL: '<rect x="3" y="3" width="18" height="18" stroke-dasharray="3 2"/><path d="M9 12l2 2 4-4"/>',
+    UNITS: '<path d="M3 17h18v4H3zM6 17v-2M9 17v-3M12 17v-2M15 17v-3M18 17v-2"/><path d="M8 4h8M12 4v8"/>',
+    LTSCALE: '<path d="M3 8h4M10 8h4M17 8h4"/><path d="M3 16h8M14 16h7"/>',
+    RECOVER: '<path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/><path d="M12 8v4l3 2"/>',
+    DWGSETUP: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+    PATLOAD: '<rect x="3" y="3" width="18" height="18"/><path d="M3 9l6-6M3 15l12-12M3 21L21 3M9 21l12-12M15 21l6-6"/>',
+    LANGUAGE: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+    WEBGL: '<path d="M4 6l8-4 8 4v12l-8 4-8-4z"/><path d="M4 6l8 4 8-4M12 10v12"/>',
+    PSPACE: '<rect x="4" y="3" width="16" height="18"/><path d="M8 16h8M8 13h8"/>',
+    VPCLIP: '<rect x="3" y="3" width="18" height="18"/><path d="M8 8l8 8M16 8l-8 8"/>',
+    VPLAYER: '<rect x="3" y="3" width="18" height="18"/><path d="M12 7l6 3-6 3-6-3z"/><path d="M6 13l6 3 6-3"/>',
+    VPROTATE: '<rect x="3" y="3" width="18" height="18"/><path d="M8 12a4 4 0 1 1 1.2 2.8"/><path d="M8 16v-3h3"/>',
+    DONATE: '<path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/>',
+    LAYOUT: '<rect x="3" y="4" width="18" height="16"/><path d="M3 8h18M9 8v12"/>',
+  });
+
+  /* Ribbon theo bố cục AutoCAD: mỗi nhóm có nút lớn (big) rồi lưới nút nhỏ 3 hàng (sm); 'custom' là nhóm tự dựng (layer, thuộc tính) */
   const RIBBON = {
     home: [
-      { t: 'Vẽ', b: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc'], ['RECTANG', 'Rectang'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['SPLINE', 'Spline'], ['TEXT', 'Text'], ['POINT', 'Point'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient']] },
-      { t: 'Khối', b: [['BLOCK', 'Tạo khối'], ['INSERT', 'Chèn'], ['BLOCKLIB', 'Thư viện'], ['BEDIT', 'Sửa khối']] },
-      { t: 'Hiệu chỉnh', small: true, b: [['MOVE', 'Move'], ['COPY', 'Copy'], ['ROTATE', 'Rotate'], ['SCALE', 'Scale'], ['MIRROR', 'Mirror'], ['STRETCH', 'Stretch'], ['OFFSET', 'Offset'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ARRAYPOLAR', 'Polar Arr.'], ['JOIN', 'Join'], ['BREAK', 'Break'], ['EXPLODE', 'Explode'], ['ERASE', 'Erase'], ['MATCHPROP', 'Match']] },
-      { t: 'Layer & Thuộc tính', custom: 'props' },
-      { t: 'Đo', small: true, b: [['DIST', 'Distance'], ['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID']] },
-    ],
-    annotate: [
-      { t: 'Kích thước', b: [['DIMLINEAR', 'Linear'], ['DIMALIGNED', 'Aligned'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style']] },
-      { t: 'Dung sai', b: [['DIMTOL', 'Dung sai KT'], ['TOLERANCE', 'GD&T'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
-      { t: 'Chữ', b: [['TEXT', 'Text']] },
-      { t: 'Mẫu chuyên ngành', b: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
+      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point']] },
+      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BREAK', 'Break']] },
+      { t: 'Chú thích', big: [['TEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style']] },
+      { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
+      { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
+      { t: 'Thuộc tính', big: [['MATCHPROP', 'Match Properties']], custom: 'props' },
+      { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point']] },
+      { t: 'Bộ nhớ tạm', big: [['PASTECLIP', 'Paste']], sm: [['COPYCLIP', 'Copy Clip'], ['SELECTALL', 'Select All']] },
+      { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous']] },
     ],
     insert: [
-      { t: 'Định nghĩa khối', b: [['BLOCK', 'Tạo khối'], ['INSERT', 'Chèn'], ['BLOCKLIB', 'Thư viện'], ['WBLOCK', 'Ghi ra file']] },
-      { t: 'Sửa khối', b: [['BEDIT', 'Block Editor'], ['REFEDIT', 'Sửa tại chỗ'], ['BCLOSE', 'Đóng sửa khối'], ['PURGE', 'Purge']] },
-      { t: 'Thuộc tính khối', b: [['ATTDEF', 'Định nghĩa'], ['ATTEDIT', 'Sửa giá trị'], ['ATTDISP', 'Hiện/ẩn'], ['ATTEXT', 'Trích xuất']] },
-      { t: 'Khối động', b: [['BPARAMETER', 'Tham số'], ['BVSTATE', 'Trạng thái'], ['BVHIDE', 'Ẩn'], ['BVSHOW', 'Hiện'], ['DYNPROP', 'Đặt tham số']] },
+      { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
+      { t: 'Định nghĩa khối', big: [['BEDIT', 'Block Editor']], sm: [['REFEDIT', 'Edit Reference'], ['BCLOSE', 'Close Editor'], ['PURGE', 'Purge']] },
+      { t: 'Thuộc tính khối', big: [['ATTDEF', 'Define Attributes']], sm: [['ATTEDIT', 'Edit Attributes'], ['ATTDISP', 'Display'], ['ATTEXT', 'Extract']] },
+      { t: 'Khối động', big: [['BPARAMETER', 'Parameter']], sm: [['BVSTATE', 'Visibility State'], ['BVHIDE', 'Hide'], ['BVSHOW', 'Show'], ['DYNPROP', 'Set Parameter']] },
+      { t: 'Nhập', big: [['OPEN', 'Mở DXF/DWG']] },
+    ],
+    annotate: [
+      { t: 'Chữ', big: [['TEXT', 'Text']] },
+      { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMSTYLE', 'Dim Style']] },
+      { t: 'Dung sai', big: [['TOLERANCE', 'GD&T']], sm: [['DIMTOL', 'Dung sai KT'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
+      { t: 'Mẫu chuyên ngành', big: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
     ],
     view: [
-      { t: 'Thu phóng', b: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },
-      { t: 'Layout (giấy)', b: [['MODEL', 'Model'], ['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên'], ['MVIEW', 'Khung nhìn'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['TITLEBLOCK', 'Khung tên'], ['MSPACE', 'Sửa trong KN']] },
-      { t: 'Thiết lập', b: [['OSNAP', 'Osnap'], ['LAYER', 'Layers'], ['PROPERTIES', 'Properties'], ['HELP', 'Lệnh']] },
+      { t: 'Thu phóng', big: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window']], sm: [['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },
+      { t: 'Khung nhìn', big: [['MVIEW', 'Khung nhìn']], sm: [['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
+      { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
     ],
-    file: [
-      { t: 'Tệp', b: [['NEW', 'Mới'], ['OPEN', 'Mở DXF'], ['SAVE', 'Lưu'], ['SAVEAS', 'Lưu thành']] },
-      { t: 'Xuất & In', b: [['EXPORT', 'SVG'], ['PNGOUT', 'PNG'], ['PLOT', 'In'], ['PUBLISH', 'In loạt PDF']] },
-      { t: 'Layout', b: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']] },
-      { t: 'Chỉnh sửa', b: [['UNDO', 'Undo'], ['REDO', 'Redo']] },
+    layout: [
+      { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']], sm: [['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên']] },
+      { t: 'Khung nhìn', big: [['MVIEW', 'Khung nhìn']], sm: [['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
+    ],
+    manage: [
+      { t: 'Dọn dẹp', big: [['PURGE', 'Purge'], ['RECOVER', 'Recover']] },
+      { t: 'Bản vẽ', big: [['UNITS', 'Units'], ['DWGSETUP', 'Thiết lập']], sm: [['LTSCALE', 'Tỉ lệ đường'], ['PATLOAD', 'Nạp mẫu tô'], ['OSNAP', 'Osnap']] },
+      { t: 'Ứng dụng', sm: [['LANGUAGE', 'Ngôn ngữ'], ['FILEASSOC', 'Gắn tệp'], ['HELP', 'Lệnh']] },
+    ],
+    output: [
+      { t: 'In', big: [['PLOT', 'Plot'], ['PUBLISH', 'In loạt PDF']], sm: [['PAGESETUP', 'Trang & khung tên']] },
+      { t: 'Xuất', big: [['EXPORT', 'SVG'], ['PNGOUT', 'PNG']], sm: [['SAVEAS', 'Lưu thành']] },
     ],
   };
+  // Thanh truy cập nhanh (như Quick Access Toolbar của AutoCAD)
+  const QAT = [['NEW', 'Mới'], ['OPEN', 'Mở'], ['SAVE', 'Lưu'], ['SAVEAS', 'Lưu thành'], ['PLOT', 'In'], ['UNDO', 'Undo'], ['REDO', 'Redo']];
+  // Công cụ layer nhanh: hàng trên / hàng dưới hộp layer (như panel Layers của AutoCAD)
+  const LAYTOOLS = [[['LAYOFF', 'Tắt layer'], ['LAYISO', 'Cô lập layer'], ['LAYFRZ', 'Đóng băng layer'], ['LAYLCK', 'Khoá layer'], ['LAYMCUR', 'Đặt làm hiện hành']],
+    [['LAYON', 'Bật mọi layer'], ['LAYUNISO', 'Bỏ cô lập'], ['LAYTHW', 'Rã băng mọi layer'], ['LAYULK', 'Mở khoá layer'], ['LAYMCH', 'Chuyển sang layer']]];
   const SPECIAL = { BLOCKLIB: null, ZOOMEXT: 'ZOOM E', ZOOMWIN: 'ZOOM W', ZOOMPREV: 'ZOOM P', TPL_MECH: 'TEMPLATE M', TPL_ARCH: 'TEMPLATE A', TPL_ELEC: 'TEMPLATE E' };
 
   class UI {
@@ -155,50 +202,64 @@
       $('#layersOpen').addEventListener('click', () => this.layerDialog());
       this.refreshAll(); this.refreshSpaceTabs();
     }
-    run(cmd) { if (cmd === 'BLOCKLIB') { this.blockDialog(); return; } if (cmd === 'NEWLAYOUT') { this.quickLayout(); return; } if (cmd === 'TOLERANCE' && !this.app.cmd) { this.tolDialog(); return; } const s = SPECIAL[cmd]; if (s) this.app.runScript(s); else this.app.runCommand(cmd); this.app.focusCanvas(); }
+    run(cmd) { if (cmd === 'BLOCKLIB') { this.blockDialog(); return; } if (cmd === 'PASTECLIP') { this.app.pasteClip(); this.app.focusCanvas(); return; } if (cmd === 'COPYCLIP') { this.app.copyClip(); this.app.focusCanvas(); return; } if (cmd === 'SELECTALL' && !this.app.cmd) { this.app.selectAll(); this.app.focusCanvas(); return; } if (cmd === 'NEWLAYOUT') { this.quickLayout(); return; } if (cmd === 'TOLERANCE' && !this.app.cmd) { this.tolDialog(); return; } const s = SPECIAL[cmd]; if (s) this.app.runScript(s); else this.app.runCommand(cmd); this.app.focusCanvas(); }
 
+    tbtn(cmd, label, cls, ic) {
+      const def = CAD.Commands.COMMANDS[cmd];
+      const b = h('button', { class: 'tb ' + cls, title: `${label} (${cmd}${def ? ' — ' + def.desc : ''})`, html: icon(ic || cmd) + (cls === 'ic' ? '' : `<span>${esc(label)}</span>`) });
+      b.addEventListener('click', () => this.run(cmd)); return b;
+    }
     buildRibbon() {
       const dl = $("#isoClasses"); if (dl && !dl.children.length) [...CAD.ISO286.HOLE_CLASSES, ...CAD.ISO286.SHAFT_CLASSES, ...CAD.ISO286.COMMON_FITS.map((f) => f[0])].forEach((c) => dl.append(h("option", { value: c })));
+      const qat = $('#qat'); if (qat && !qat.children.length) for (const [cmd, label] of QAT) qat.append(this.tbtn(cmd, label, 'ic'));
       const root = $('#panels'); root.innerHTML = '';
-      for (const g of RIBBON[this.tab]) {
-        const grp = h('div', { class: 'grp' }); const btns = h('div', { class: 'btns' + (g.small ? ' small' : '') });
+      for (const g of RIBBON[this.tab] || RIBBON.home) {
+        const grp = h('div', { class: 'grp' }); const btns = h('div', { class: 'btns' });
+        for (const [cmd, label, ic] of g.big || []) btns.append(this.tbtn(cmd, label, 'lg', ic));
         if (g.custom === 'props') btns.append(this.propsControls());
-        else for (const [cmd, label, ic] of g.b) {
-          const def = CAD.Commands.COMMANDS[cmd];
-          const b = h('button', { class: 'tb' + (g.small ? ' sm' : ''), title: `${label} (${cmd}${def ? ' — ' + def.desc : ''})`, html: icon(ic || cmd) + `<span>${esc(label)}</span>` });
-          b.addEventListener('click', () => this.run(cmd));
-          btns.append(b);
-        }
+        if (g.custom === 'layers') btns.append(this.layerControls());
+        if (g.sm) { const sm = h('div', { class: 'small' }); for (const [cmd, label, ic] of g.sm) sm.append(this.tbtn(cmd, label, 'sm', ic)); btns.append(sm); }
         grp.append(btns, h('div', { class: 'title' }, g.t)); root.append(grp);
       }
-    }
-    propsControls() {
-      const d = this.app.doc; const wrap = h('div', { style: 'display:flex;flex-direction:column;gap:1px' });
-      const layerSel = h('select', { id: 'rbLayer', 'data-noi18n': true });
-      const colorSel = h('select', { id: 'rbColor' });
-      const ltSel = h('select', { id: 'rbLt' });
-      const lwSel = h('select', { id: 'rbLw' });
-      wrap.append(
-        h('div', { class: 'propRow' }, h('label', {}, 'Layer'), layerSel),
-        h('div', { class: 'propRow' }, h('label', {}, 'Màu'), colorSel),
-        h('div', { class: 'propRow' }, h('label', {}, 'Kiểu đường'), ltSel),
-        h('div', { class: 'propRow' }, h('label', {}, 'Bề dày'), lwSel),
-      );
-      const apply = (field, val) => {
-        const sel = [...this.app.selection];
-        if (sel.length) {
-          this.app.commit('PROPS', () => { for (const id of sel) { const e = d.get(id); if (e && d.isEditable(e)) e[field] = val; } });
-        } else {
-          if (field === 'layer') { d.curLayer = val; } else if (field === 'color') d.curColor = val; else if (field === 'lt') d.curLt = val; else d.curLw = val;
-          this.refreshAll();
-        }
-        this.app.focusCanvas();
-      };
-      layerSel.addEventListener('change', () => apply('layer', layerSel.value));
-      colorSel.addEventListener('change', () => { if (colorSel.value === 'MORE') { this.aciPicker((c) => apply('color', c)); return; } apply('color', colorSel.value === 'BYLAYER' ? 'BYLAYER' : +colorSel.value); });
-      ltSel.addEventListener('change', () => apply('lt', ltSel.value));
-      lwSel.addEventListener('change', () => apply('lw', +lwSel.value));
       setTimeout(() => this.refreshRibbonProps(), 0);
+      this.fitRibbon();
+      if (!this._fitOn) { this._fitOn = true; window.addEventListener('resize', () => { clearTimeout(this._fitT); this._fitT = setTimeout(() => this.fitRibbon(), 80); }); }
+    }
+    // Thiếu chỗ thì thu gọn nhóm từ phải sang trái như AutoCAD: nút nhỏ bỏ chữ, rồi nút lớn bỏ chữ
+    fitRibbon() {
+      const root = $('#panels'); if (!root || !root.clientWidth) return; const gs = [...root.children];
+      gs.forEach((g) => g.classList.remove('cmp', 'cmp2'));
+      // từ phải sang trái; Vẽ rồi Hiệu chỉnh (dùng nhiều nhất) thu gọn sau cùng
+      const rest = gs.map((g, i) => i).reverse().filter((i) => i > 1 || gs.length <= 2);
+      const steps = [...rest.map((i) => [i, 'cmp']), ...rest.map((i) => [i, 'cmp2']), [0, 'cmp'], [1, 'cmp'], [1, 'cmp2'], [0, 'cmp2']];
+      for (const [i, cls] of steps) { if (root.scrollWidth <= root.clientWidth + 1) return; if (gs[i]) gs[i].classList.add(cls); }
+    }
+    layerControls() { // panel Layers kiểu AutoCAD: hàng biểu tượng, hộp layer hiện hành, hàng biểu tượng
+      const wrap = h('div', { class: 'laypanel' });
+      const row = (tools) => { const r = h('div', { class: 'icrow' }); for (const [cmd, label] of tools) r.append(this.tbtn(cmd, label, 'ic')); return r; };
+      const sel = h('select', { id: 'rbLayer', 'data-noi18n': true });
+      sel.addEventListener('change', () => this.applyProp('layer', sel.value));
+      wrap.append(row(LAYTOOLS[0]), sel, row(LAYTOOLS[1])); return wrap;
+    }
+    applyProp(field, val) {
+      const d = this.app.doc; const sel = [...this.app.selection];
+      if (sel.length) {
+        this.app.commit('PROPS', () => { for (const id of sel) { const e = d.get(id); if (e && d.isEditable(e)) e[field] = val; } });
+      } else {
+        if (field === 'layer') { d.curLayer = val; } else if (field === 'color') d.curColor = val; else if (field === 'lt') d.curLt = val; else d.curLw = val;
+        this.refreshAll();
+      }
+      this.app.focusCanvas();
+    }
+    propsControls() { // panel Properties kiểu AutoCAD: màu, bề dày, kiểu đường
+      const wrap = h('div', { class: 'proppanel' });
+      const colorSel = h('select', { id: 'rbColor', title: 'Màu' });
+      const lwSel = h('select', { id: 'rbLw', title: 'Bề dày' });
+      const ltSel = h('select', { id: 'rbLt', title: 'Kiểu đường' });
+      wrap.append(colorSel, lwSel, ltSel);
+      colorSel.addEventListener('change', () => { if (colorSel.value === 'MORE') { this.aciPicker((c) => this.applyProp('color', c)); return; } this.applyProp('color', colorSel.value === 'BYLAYER' ? 'BYLAYER' : +colorSel.value); });
+      ltSel.addEventListener('change', () => this.applyProp('lt', ltSel.value));
+      lwSel.addEventListener('change', () => this.applyProp('lw', +lwSel.value));
       return wrap;
     }
     colorOptions(sel, cur, withByLayer = true) {
@@ -237,12 +298,13 @@
       return v;
     }
     refreshRibbonProps() {
-      const d = this.app.doc; const ls = $('#rbLayer'); if (!ls) return;
-      const has = this.app.selection.size > 0;
-      this.layerOptions(ls, has ? this.common('layer') : d.curLayer);
-      this.colorOptions($('#rbColor'), has ? this.common('color') : d.curColor);
-      this.ltOptions($('#rbLt'), has ? this.common('lt') : d.curLt);
-      this.lwOptions($('#rbLw'), has ? this.common('lw') : d.curLw);
+      const d = this.app.doc; const has = this.app.selection.size > 0;
+      const ls = $('#rbLayer'); if (ls) this.layerOptions(ls, has ? this.common('layer') : d.curLayer);
+      if ($('#rbColor')) {
+        this.colorOptions($('#rbColor'), has ? this.common('color') : d.curColor);
+        this.ltOptions($('#rbLt'), has ? this.common('lt') : d.curLt);
+        this.lwOptions($('#rbLw'), has ? this.common('lw') : d.curLw);
+      }
     }
 
     refreshAll() { this.refreshRibbonProps(); this.refreshLayers(); this.refreshProps(); }

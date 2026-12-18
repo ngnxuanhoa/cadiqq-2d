@@ -397,11 +397,11 @@
   // Mặt cắt có thứ tự vẽ: a_z = số thứ tự mặt cắt → độ sâu (mặt cắt vẽ sau nằm trên, che cả đường mẫu của mặt cắt dưới như Canvas2D)
   const VSZ = `attribute vec2 a_p; attribute float a_d; attribute float a_z; uniform vec2 u_k; uniform vec2 u_t; uniform float u_zn; varying float v_d;
     void main() { v_d = a_d; gl_Position = vec4(a_p * u_k + u_t, a_z < 0.0 ? -0.999999 : 1.0 - 2.0 * (a_z + 1.0) / (u_zn + 2.0), 1.0); }`;
-  // Vùng tô (mặt cắt đặc, mũi tên kích thước): v_d = 0 → đặc; v_d > 0 → khoảng cách mẫu: tô mờ 35 % khi mẫu dày hơn 2 điểm ảnh (như Canvas2D)
+  // Vùng tô (mặt cắt đặc, mũi tên kích thước): v_d = 0 → đặc; v_d > 0 → khoảng cách mẫu: tô 60–85 % (theo mật độ) khi mẫu dày hơn 2 điểm ảnh (như Canvas2D)
   // u_op: lượt 1 chỉ phần đặc (ghi độ sâu), lượt 0 chỉ phần mờ (không ghi độ sâu → hoà màu với lớp dưới như Canvas2D)
   const FSF = `precision highp float; varying float v_d; uniform vec4 u_c; uniform float u_s; uniform float u_op;
     void main() {
-      float a = v_d <= 0.0 ? 1.0 : (v_d * u_s < 2.0 ? 0.35 : 0.0); if (a <= 0.0 || (a >= 1.0) != (u_op > 0.5)) discard;
+      float a = v_d <= 0.0 ? 1.0 : (v_d * u_s < 2.0 ? clamp(1.2 / max(v_d * u_s, 1e-3), 0.6, 0.85) : 0.0); // mẫu dày: đậm theo mật độ nét như AutoCAD if (a <= 0.0 || (a >= 1.0) != (u_op > 0.5)) discard;
       gl_FragColor = vec4(u_c.rgb * a, a);
     }`;
   const VST = `attribute vec2 a_p; attribute vec2 a_uv; uniform vec2 u_k; uniform vec2 u_t; varying vec2 v_uv;
@@ -410,7 +410,9 @@
     precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex; uniform vec4 u_c;
     void main() {
       float d = texture2D(u_tex, v_uv).a; float w = max(fwidth(d) * 0.75, 0.004);
-      float a = smoothstep(${(1 - 0.25).toFixed(2)} - w, ${(1 - 0.25).toFixed(2)} + w, d); if (a < 0.01) discard;
+      // chữ rất nhỏ (mip thô: d trung bình thấp, fwidth lớn): hạ ngưỡng để chữ hiện thành vệt mờ như AutoCAD, không biến mất
+      float tn = clamp(fwidth(d) * 4.0 - 0.4, 0.0, 1.0); float e = ${(1 - 0.25).toFixed(2)} - 0.35 * tn;
+      float a = smoothstep(e - w, e + w, d) * (1.0 - 0.35 * tn); if (a < 0.01) discard;
       gl_FragColor = vec4(u_c.rgb * a, a);
     }`;
   /** Đỉnh suy biến (ngoài màn hình) để tắt n đỉnh có st thành phần */
@@ -723,7 +725,7 @@
           }
           mark(f, st, owner);
         }
-        for (const q of g.texts) pushText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va }, owner, color);
+        for (const q of g.texts) pushText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va, wf: q.wf, style: q.style }, owner, color);
       };
       const DIMS = { dim: 1, fcf: 1 };
       /* Khối chèn nhiều lần: chia nét định nghĩa khối MỘT lần (toạ độ khối, theo mức chi tiết), mỗi bản chèn chỉ biến đổi đỉnh

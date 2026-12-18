@@ -21,8 +21,8 @@
     'AR-CONC': { d: 'Bê tông (đơn giản)', f: [[50, 0, 0, 4.12, -5.89, 0.76, -7.13], [355, 0, 0, -2.5, 6.15, 0.6, -5.85], [100.45, 0.75, -0.07, 5.26, 6.94, 0.64, -6.21], [46.2, 0, 2, 6.1, -6.4, 0.53, -6], [96.7, 0.3, 2.4, 4.5, 8.7, 0.45, -8.3]] },
   };
   const BUILTIN = new Set(Object.keys(PATTERNS));
-  /** Mẫu của mặt cắt: thư viện → định nghĩa đi kèm (pdef, từ file .pat/DXF) → ANSI31 */
-  const patOf = (h) => { const k = String(h.pat || 'ANSI31').toUpperCase(); return PATTERNS[k] || (h.pdef && h.pdef.length ? { d: k, f: h.pdef } : PATTERNS.ANSI31); };
+  /** Mẫu của mặt cắt: định nghĩa đi kèm (pdef, đọc từ file như AutoCAD vẽ) → thư viện → ANSI31 */
+  const patOf = (h) => { const k = String(h.pat || 'ANSI31').toUpperCase(); return h.pdef && h.pdef.length ? { d: (PATTERNS[k] && PATTERNS[k].d) || k, f: h.pdef } : PATTERNS[k] || PATTERNS.ANSI31; };
   const isSolid = (h) => !!h.grad || String(h.pat || '').toUpperCase() === 'SOLID';
   /** Gán mẫu cho mặt cắt (kèm định nghĩa nếu là mẫu nạp từ .pat để bản vẽ mang theo được) */
   const setPattern = (h, name) => {
@@ -244,13 +244,13 @@
       ctx.fill('evenodd'); ctx.restore(); return;
     }
     if (isSolid(h)) { ctx.fill('evenodd'); ctx.restore(); return; }
-    if (minSpacing(h) * view.scale < 2) { ctx.globalAlpha = 0.35; ctx.fill('evenodd'); ctx.restore(); return; }
+    { const sp = minSpacing(h) * view.scale; if (sp < 2) { ctx.globalAlpha = Math.min(0.85, Math.max(0.6, 1.2 / Math.max(sp, 1e-3))); ctx.fill('evenodd'); ctx.restore(); return; } } // mẫu dày: đậm theo mật độ nét như AutoCAD
     ctx.clip('evenodd');
     const vb = view.viewBox(); const bb = bboxOf(h);
     const clipBox = { minx: Math.max(vb.minx, bb.minx), miny: Math.max(vb.miny, bb.miny), maxx: Math.min(vb.maxx, bb.maxx), maxy: Math.min(vb.maxy, bb.maxy) };
     if (clipBox.minx > clipBox.maxx || clipBox.miny > clipBox.maxy) { ctx.restore(); return; }
     const lines = patternLines(h, clipBox, 8000);
-    if (!lines) { ctx.globalAlpha = 0.35; ctx.fill('evenodd'); ctx.restore(); return; }
+    if (!lines) { ctx.globalAlpha = 0.6; ctx.fill('evenodd'); ctx.restore(); return; }
     ctx.lineWidth = px; ctx.lineCap = 'butt';
     let curKey = null;
     for (const L of lines) {

@@ -2198,6 +2198,57 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     if (Date.now() - T7 > 20000) console.log('  (giai đoạn 7 chạy lâu: ' + (Date.now() - T7) + ' ms)');
   }
 
+  console.log('— Hiển thị như AutoCAD: kiểu chữ, kích thước từ khối *D, mẫu tô nhúng, công cụ layer');
+  {
+    const P = (a) => a.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
+    const dx = P([[0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1032'], [0, 'ENDSEC'],
+      [0, 'SECTION'], [2, 'TABLES'], [0, 'TABLE'], [2, 'STYLE'], [0, 'STYLE'], [2, 'Narrow'], [70, 0], [40, 0], [41, 0.6], [50, 15], [3, 'arial.ttf'], [0, 'ENDTAB'], [0, 'ENDSEC'],
+      [0, 'SECTION'], [2, 'BLOCKS'], [0, 'BLOCK'], [8, '0'], [2, '*D7'], [70, 1], [10, 0], [20, 0],
+      [0, 'LINE'], [8, '0'], [10, 0], [20, 0], [11, 0], [21, 12], [0, 'LINE'], [8, '0'], [10, 100], [20, 0], [11, 100], [21, 12],
+      [0, 'LINE'], [8, '0'], [10, 0], [20, 10], [11, 100], [21, 10], [0, 'SOLID'], [8, '0'], [10, 0], [20, 10], [11, 5], [21, 11], [12, 5], [22, 9], [13, 5], [23, 9],
+      [0, 'MTEXT'], [8, '0'], [10, 50], [20, 11], [40, 3], [71, 8], [1, '100'], [0, 'ENDBLK'], [0, 'ENDSEC'],
+      [0, 'SECTION'], [2, 'ENTITIES'],
+      [0, 'MTEXT'], [8, '0'], [7, 'Narrow'], [10, 0], [20, 0], [40, 5], [71, 1], [1, 'abc'],
+      [0, 'MTEXT'], [8, '0'], [7, 'Narrow'], [10, 0], [20, 20], [40, 5], [71, 1], [1, '\\W0.8;xyz'],
+      [0, 'TEXT'], [8, '0'], [7, 'Narrow'], [10, 0], [20, 40], [40, 5], [41, 0.6], [1, 'def'],
+      [0, 'DIMENSION'], [8, '0'], [2, '*D7'], [10, 100], [20, 10], [11, 50], [21, 11], [70, 32], [1, ''], [13, 0], [23, 0], [14, 100], [24, 0], [3, 'Standard'],
+      [0, 'ENDSEC'], [0, 'EOF']]);
+    const dd = new CAD.Doc(); CAD.DXF.load(dd, dx);
+    const [m1, m2, t1, dm] = dd.model;
+    ok(m1 && m1.type === 'text' && m1.style === 'Narrow' && Math.abs(m1.wf - 0.6) < 1e-12, 'MTEXT lấy hệ số rộng của kiểu chữ');
+    ok(m2 && Math.abs(m2.wf - 0.8) < 1e-12, 'MTEXT: mã \\W đầu chuỗi thắng hệ số rộng của kiểu');
+    ok(t1 && t1.style === 'Narrow' && Math.abs(t1.wf - 0.6) < 1e-12, 'TEXT giữ tên kiểu chữ');
+    ok(dm && dm.type === 'dim' && dm.bg && dm.bg.lines.length === 3 && dm.bg.texts.length === 1 && dm.bg.texts[0].s === '100', 'kích thước hiển thị từ khối *D (như AutoCAD)');
+    ok(E.dimGeom(dm, dd) === dm.bg, 'dimGeom dùng hình khối *D khi kích thước chưa sửa');
+    E.transform(dm, CAD.M.translate(10, 5)); const g1 = E.dimGeom(dm, dd);
+    ok(g1 === dm.bg && Math.abs(g1.lines[0][0].x - 10) < 1e-9 && Math.abs(g1.lines[0][0].y - 5) < 1e-9, 'dời kích thước: hình khối *D dời theo');
+    E.transform(dm, CAD.M.scale({ x: 10, y: 5 }, 2)); ok(E.dimGeom(dm, dd) === dm.bg && Math.abs(dm.bg.texts[0].h - 6) < 1e-9, 'co giãn kích thước: hình khối *D co theo');
+    dm.p2 = { x: dm.p2.x + 40, y: dm.p2.y }; const g2 = E.dimGeom(dm, dd);
+    ok(g2 !== dm.bg && g2.lines.length > 0, 'sửa điểm kích thước: vẽ lại theo kiểu kích thước');
+    // bộ đọc DXF Rust và JS cho cùng bảng kiểu chữ
+    const Rr = CAD.DXF.parse(dx, null, { engine: 'rs' }), Rj = CAD.DXF.parse(dx, null, { engine: 'js' });
+    ok(JSON.stringify(Rr.styles) === JSON.stringify(Rj.styles) && Rj.styles.NARROW && Math.abs(Rj.styles.NARROW[0] - 0.6) < 1e-12 && Math.abs(Rj.styles.NARROW[2] - Math.PI / 12) < 1e-12, 'DXF Rust = JS: bảng kiểu chữ');
+    // Mẫu tô nhúng trong HATCH được ưu tiên (acad.pat theo inch khác acadiso.pat cùng tên)
+    const hx = P([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'HATCH'], [8, '0'], [10, 0], [20, 0], [30, 0], [2, 'ANSI31'], [70, 0], [71, 0], [91, 1],
+      [92, 7], [72, 0], [73, 1], [93, 4], [10, 0], [20, 0], [10, 50], [20, 0], [10, 50], [20, 40], [10, 0], [20, 40], [97, 0],
+      [75, 0], [76, 1], [52, 0], [41, 1], [77, 0], [78, 1], [53, 45], [43, 0], [44, 0], [45, -0.5], [46, 0.5], [79, 0], [98, 0], [0, 'ENDSEC'], [0, 'EOF']]);
+    const dh = new CAD.Doc(); CAD.DXF.load(dh, hx); const hh = dh.model[0];
+    const n1 = CAD.Hatch.segments(hh).length, n0 = CAD.Hatch.segments(Object.assign({}, hh, { pdef: null })).length;
+    ok(hh.pdef && hh.pdef.length === 1 && n1 > n0 * 3, `HATCH dùng mẫu nhúng trong bản vẽ (${n1} nét so với ${n0})`);
+    // Công cụ layer nhanh
+    const dl = new CAD.Doc(); dl.addLayer ? dl.addLayer('A') : dl.layers.push({ name: 'A', color: 1, lt: 'CONTINUOUS', lw: -1, on: true, frozen: false, locked: false, plot: true });
+    if (!dl.layers.find((l) => l.name === 'B')) dl.layers.push(Object.assign({}, dl.layers.find((l) => l.name === 'A'), { name: 'B' }));
+    const la = dl.add({ type: 'line', layer: 'A', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } }), lb = dl.add({ type: 'line', layer: 'B', a: { x: 0, y: 1 }, b: { x: 1, y: 1 } });
+    const L = (n) => dl.layers.find((l) => l.name === n);
+    run(dl, 'LAYISO', [[la.id]]); ok(L('A').on && !L('B').on && !L('0').on && dl.curLayer === 'A', 'LAYISO: chỉ giữ layer được chọn');
+    run(dl, 'LAYUNISO', []); ok(L('A').on && L('B').on && L('0').on, 'LAYUNISO: trả lại các layer');
+    run(dl, 'LAYOFF', [[lb.id]]); ok(!L('B').on, 'LAYOFF tắt layer của đối tượng'); run(dl, 'LAYON', []); ok(L('B').on, 'LAYON bật mọi layer');
+    run(dl, 'LAYFRZ', [[lb.id]]); ok(L('B').frozen, 'LAYFRZ đóng băng layer'); run(dl, 'LAYTHW', []); ok(!L('B').frozen, 'LAYTHW rã băng');
+    run(dl, 'LAYLCK', [{ id: lb.id, pt: { x: 0, y: 1 } }]); ok(L('B').locked, 'LAYLCK khoá layer'); run(dl, 'LAYULK', [{ id: lb.id, pt: { x: 0, y: 1 } }]); ok(!L('B').locked, 'LAYULK mở khoá');
+    run(dl, 'LAYMCH', [[lb.id], { id: la.id, pt: { x: 0, y: 0 } }]); ok(dl.get(lb.id).layer === 'A', 'LAYMCH chuyển đối tượng sang layer mẫu');
+    run(dl, 'LAYMCUR', [{ id: la.id, pt: { x: 0, y: 0 } }]); ok(dl.curLayer === 'A', 'LAYMCUR đặt layer hiện hành');
+  }
+
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

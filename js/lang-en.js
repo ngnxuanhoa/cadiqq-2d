@@ -769,5 +769,23 @@
     ' (đang dùng)': ' (active)', 'Tự động': 'Auto', 'Tắt': 'Off',
     'Chế độ vẽ GPU': 'GPU drawing mode', 'Vẽ GPU: {}.': 'GPU drawing: {}.',
     'Lưu ý: card đồ hoạ không hỗ trợ instancing nên khi hiện bề dày nét (LWT) bản vẽ vẫn vẽ bằng Canvas2D.': 'Note: the graphics card does not support instancing, so while lineweights are displayed (LWT) the drawing is drawn with Canvas2D.',
+    /* ---------- ribbon kiểu AutoCAD, công cụ layer nhanh ---------- */
+    'Bố cục': 'Layout', 'Quản lý': 'Manage', 'Xuất': 'Output', 'Truy cập nhanh': 'Quick Access', 'Tiện ích': 'Utilities', 'Bộ nhớ tạm': 'Clipboard',
+    'Nhập': 'Import', 'Mở DXF/DWG': 'Open DXF/DWG', 'Cắt KN': 'Clip VP', 'Layer KN': 'VP Layer', 'Xoay KN': 'Rotate VP', 'Bảng': 'Palettes', 'Vẽ GPU': 'GPU Drawing',
+    'Giấy': 'Paper', 'Dọn dẹp': 'Cleanup', 'Bản vẽ': 'Drawing', 'Nạp mẫu tô': 'Load Patterns', 'Ứng dụng': 'Application', 'Gắn tệp': 'File Association', 'Mở': 'Open',
+    'Tắt layer': 'Layer Off', 'Cô lập layer': 'Isolate', 'Đóng băng layer': 'Freeze', 'Khoá layer': 'Lock', 'Đặt làm hiện hành': 'Make Current',
+    'Bật mọi layer': 'Turn All Layers On', 'Bỏ cô lập': 'Unisolate', 'Rã băng mọi layer': 'Thaw All Layers', 'Mở khoá layer': 'Unlock', 'Chuyển sang layer': 'Match Layer',
+    'Đặt layer của đối tượng làm hiện hành': 'Make the object\'s layer current', 'Chuyển đối tượng sang layer của đối tượng mẫu': 'Move objects to the layer of a sample object',
+    'Tắt layer của đối tượng được chọn': 'Turn off the layers of selected objects', 'Đóng băng layer của đối tượng được chọn': 'Freeze the layers of selected objects',
+    'Khoá layer của đối tượng': 'Lock the layer of an object', 'Mở khoá layer của đối tượng': 'Unlock the layer of an object',
+    'Chỉ giữ layer của đối tượng được chọn (tắt layer khác)': 'Keep only the layers of selected objects (turn others off)', 'Trả lại các layer đã tắt bằng LAYISO': 'Restore layers turned off by LAYISO',
+    'Chọn đối tượng có layer cần đặt hiện hành:': 'Select an object on the layer to make current:', 'Layer hiện hành: {}': 'Current layer: {}',
+    'Chọn đối tượng cần đổi layer': 'Select objects to change', 'Chọn đối tượng trên layer đích:': 'Select an object on the destination layer:',
+    'Đã chuyển {} đối tượng sang layer {}.': 'Moved {} objects to layer {}.', 'Chọn đối tượng trên layer cần tắt': 'Select objects on the layers to turn off',
+    'Chọn đối tượng trên layer cần đóng băng': 'Select objects on the layers to freeze', 'Chọn đối tượng trên layer cần khoá:': 'Select an object on the layer to lock:',
+    'Chọn đối tượng trên layer cần mở khoá:': 'Select an object on the layer to unlock:', 'Chọn đối tượng trên layer cần giữ lại': 'Select objects on the layers to keep',
+    'Chưa dùng LAYISO.': 'LAYISO has not been used.', 'Đã trả lại trạng thái layer.': 'Layer states restored.',
+    'Đã tắt layer: {}': 'Layers turned off: {}', 'Đã đóng băng layer: {}': 'Layers frozen: {}', 'Đã khoá layer: {}': 'Layers locked: {}', 'Đã mở khoá layer: {}': 'Layers unlocked: {}',
+    'Đã bật layer: {}': 'Layers turned on: {}', 'Đã rã băng layer: {}': 'Layers thawed: {}', 'Chỉ giữ layer: {}': 'Layers kept: {}',
   };
 })(globalThis.CAD = globalThis.CAD || {});

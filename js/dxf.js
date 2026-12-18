@@ -57,7 +57,7 @@
       if (isNaN(code)) { i -= 1; continue; }
       pairs.push([code, raw[i + 1]]);
     }
-    const res = { layers: [], blocks: {}, entities: [], header: {}, unsupported: {}, ltypes: {}, layoutObjs: [], blockRecords: {}, blockReps: {}, visParams: [] };
+    const res = { layers: [], blocks: {}, entities: [], header: {}, unsupported: {}, ltypes: {}, styles: {}, layoutObjs: [], blockRecords: {}, blockReps: {}, visParams: [] };
     const mlStyles = new Map(); // handle → nhóm mã của MLINESTYLE
     let i = 0;
     const next = () => pairs[i++];
@@ -154,6 +154,10 @@
           let name = null; const pat = [];
           for (const [c, v] of r.g) { if (c === 2) name = v.trim().toUpperCase(); else if (c === 49) pat.push(parseFloat(v)); }
           if (name) res.ltypes[name] = pat;
+        } else if (r.type === 'STYLE') { // kiểu chữ: [hệ số rộng, cao cố định, góc nghiêng (rad)]
+          let name = null, w = 1, h = 0, ob = 0;
+          for (const [c, v] of r.g) { if (c === 2) name = v.trim().toUpperCase(); else if (c === 41) w = parseFloat(v); else if (c === 40) h = parseFloat(v); else if (c === 50) ob = parseFloat(v) * Math.PI / 180; }
+          if (name) res.styles[name] = [w, h, ob];
         }
       }
     }
@@ -268,6 +272,7 @@
         const ha = pi(gv(rec, 72, '0')), va = pi(gv(rec, rec.type === 'TEXT' ? 73 : 74, '0'));
         let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined) p = pt(rec, 11);
         if (ha === 3 || ha === 5) p = pt(rec, 10);
+        const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') o.style = st; // STANDARD: mặc định, DXF thường bỏ mã 7
         return [Object.assign(o, { type: 'text', p, h: gn(rec, 40, 2.5), rot: gn(rec, 50) * D2R, text: unescapeText(gv(rec, 1, '')), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va, wf: gn(rec, 41, 1) })];
       }
       case 'MTEXT': {
@@ -275,7 +280,13 @@
         const s = gAll(rec, 3).join('') + gv(rec, 1, '');
         const att = pi(gv(rec, 71, '1'));
         let rot = gn(rec, 50) * D2R; if (gv(rec, 11) !== undefined) rot = Math.atan2(gn(rec, 21), gn(rec, 11));
-        return [Object.assign(o, { type: 'text', p: pt(rec, 10), h: gn(rec, 40, 2.5), rot, text: mtextPlain(s), ha: (att - 1) % 3, va: 3 - Math.floor((att - 1) / 3) === 1 ? 1 : 3 - Math.floor((att - 1) / 3) })];
+        // MTEXT không có hệ số rộng riêng: lấy của kiểu chữ (hoặc mã \W đầu chuỗi), như AutoCAD
+        const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') o.style = st; // STANDARD: mặc định, DXF thường bỏ mã 7
+        const S = ctx.styles && ctx.styles[st.toUpperCase()]; let wf = S && S[0] > 0 ? S[0] : 1;
+        { const m = /^(?:\{)?\\W([\d.]+)x?;/i.exec(s); if (m && +m[1] > 0) wf = +m[1]; }
+        const mt = Object.assign(o, { type: 'text', p: pt(rec, 10), h: gn(rec, 40, 2.5), rot, text: mtextPlain(s), ha: (att - 1) % 3, va: 3 - Math.floor((att - 1) / 3) === 1 ? 1 : 3 - Math.floor((att - 1) / 3) });
+        if (Math.abs(wf - 1) > 1e-9) mt.wf = wf;
+        return [mt];
       }
       case 'ELLIPSE': { // tâm, trục lớn theo WCS; pháp tuyến âm → tham số chạy ngược chiều
         const c = pt(rec, 10), mj = pt(rec, 11); let ratio = gn(rec, 40, 1); if (!(ratio > 0)) return [];
@@ -371,6 +382,39 @@
     return out;
   }
 
+  /** Hình khối *D của kích thước (AutoCAD dựng sẵn theo kiểu kích thước của file) → { lines, arcs, arrows, texts } */
+  function dimBlockGeom(raw, o, ctx) {
+    const g = { lines: [], arcs: [], arrows: [], texts: [] };
+    const walk = (list, depth) => {
+      for (const e of list) {
+        switch (e.type) {
+          case 'insert': { // mũi tên là khối (_ArchTick, _Oblique, khối riêng…)
+            const rb = ctx.blocks[String(e.name).toUpperCase()]; if (!rb || depth > 6) break;
+            walk(expandBlock(rb, CAD.Blocks.insMatrix(e, { base: rb.base || { x: 0, y: 0 } }), e, ctx, depth + 1), depth + 1); break;
+          }
+          case 'line': g.lines.push([e.p1, e.p2]); break;
+          case 'pline': for (const S of E.plineSegs(e)) { if (S.k === 'L') g.lines.push([S.a, S.b]); else g.arcs.push({ c: S.c, r: S.r, a1: S.a1, a2: S.a2 }); } break;
+          case 'arc': g.arcs.push({ c: e.c, r: e.r, a1: e.a1, a2: e.a2 }); break;
+          case 'circle': g.arcs.push({ c: e.c, r: e.r, a1: 0, a2: Math.PI }, { c: e.c, r: e.r, a1: Math.PI, a2: 0 }); break;
+          case 'solid': { const P = E.solidPts(e); g.arrows.push({ pts: [P[0], P[1], P[2]] }); if (P.length === 4) g.arrows.push({ pts: [P[0], P[2], P[3]] }); break; }
+          case 'text': if (e.text) g.texts.push({ p: e.p, rot: e.rot || 0, s: e.text, h: e.h, ha: e.ha || 0, va: e.va || 0, wf: e.wf, style: e.style }); break;
+          default: break; // điểm định nghĩa, mặt cắt…: bỏ
+        }
+      }
+    };
+    walk(expandBlock(raw, [1, 0, 0, 1, 0, 0], o, ctx, 0), 0);
+    return g.lines.length + g.arcs.length + g.arrows.length + g.texts.length ? g : null;
+  }
+  /** Gắn hình khối *D vào kích thước; kiểu dự phòng (khi kích thước bị sửa) suy từ cỡ chữ trong khối */
+  function attachDimBlock(rec, o, ctx) {
+    const bn = (gv(rec, 2, '') || '').trim().toUpperCase(); const raw = bn && ctx.blocks[bn]; if (!raw) return o;
+    let g = null; try { g = dimBlockGeom(raw, o, ctx); } catch (err) { g = null; }
+    if (!g) return o;
+    o.bg = g; o.bsig = E.dimSig(o);
+    const th = g.texts.length ? g.texts[0].h : 0;
+    if (th > 0) o.ds = { dimscale: 1, dimtxt: th, dimasz: th, dimexo: th * 0.5, dimexe: th * 0.6, dimgap: th * 0.4, dimblk: g.arrows.length ? 'closed' : 'tick' };
+    return o;
+  }
   function convertDim(rec, o, ctx) {
     const t = pi(gv(rec, 70, '0')) & 7;
     let txt = gv(rec, 1, ''); txt = txt === '<>' ? '' : unescapeText(txt);
@@ -387,14 +431,14 @@
     }
     if (t === 0 || t === 1) {
       Object.assign(o, { dt: t === 0 ? 'linear' : 'aligned', p1: p13, p2: p14, p3: p10, rot: gn(rec, 50) * D2R });
-      return [o];
+      return [attachDimBlock(rec, o, ctx)];
     }
     if (t === 4 || t === 3) {
       const c = t === 4 ? p10 : G.mid(p10, p15); const r = G.dist(c, p15);
       let tp = p11; if (G.dist(c, tp) < 1e-9) tp = p15;
       const ll = gn(rec, 40); if (ll > 1e-9 && r > 1e-12) tp = G.polar(c, G.ang(c, p15), r + ll); // đường dẫn: tâm → điểm trên đường tròn, dài thêm 40
       Object.assign(o, { dt: t === 4 ? 'radius' : 'diameter', c, r, tp });
-      return [o];
+      return [attachDimBlock(rec, o, ctx)];
     }
     if (t === 2) {
       const x = G.lineLine(p13, p14, p15, p10); if (!x) return [];
@@ -407,7 +451,7 @@
       for (const [s, e] of cands) if (G.angOnArc(am, s, e) && G.sweep(s, e) < Math.PI) { a1 = G.normAng(s); a2 = G.normAng(e); break; }
       void dirs;
       Object.assign(o, { dt: 'angular', c, r, a1, a2, q1, q2 });
-      return [o];
+      return [attachDimBlock(rec, o, ctx)];
     }
     // Loại khác (tọa độ, góc 3 điểm...) → bung khối hình học
     const bn = (gv(rec, 2, '') || '').trim().toUpperCase();
@@ -644,8 +688,9 @@
       if (k >= 0) { const ns = pi(g[k][1]) || 0; let q = k + 1; for (let m = 0; m < ns; m++) { while (q < g.length && g[q][0] !== 10) q++; if (q + 1 >= g.length) break; seeds.push({ x: (flip ? -1 : 1) * +g[q][1], y: +g[q + 1][1] }); q += 2; } }
       h._natAssoc = { loopsH: natSrc, ext: natExt, seeds };
     }
-    // Định nghĩa mẫu ghi trong HATCH (78 đường) → dùng khi tên mẫu không có trong thư viện
-    if (!solid && !CAD.Hatch.PATTERNS[pat]) {
+    // Định nghĩa mẫu ghi trong HATCH (78 đường): AutoCAD vẽ theo định nghĩa này, kể cả khi trùng tên mẫu thư viện
+    // (cùng tên ANSI34 nhưng acad.pat hệ inch dày gấp 25,4 lần acadiso.pat hệ mét)
+    if (!solid) {
       let k = g.findIndex((x, q) => q >= i && x[0] === 78);
       if (k >= 0) {
         const nl = pi(g[k][1]) || 0; k++; const pdef = [];
@@ -699,7 +744,7 @@
     const dwg = !!(u8 && CAD.DWG && CAD.DWG.isDwg(u8)); // DWG: đọc bằng bộ đọc riêng, cùng cấu trúc bản ghi với DXF
     const r = dwg ? CAD.DWG.parse(u8, prog) : parse(input, prog);
     if (prog) prog(0.35, 'convert');
-    const ctx = { doc, blocks: r.blocks, unsupported: r.unsupported, depth: 0, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
+    const ctx = { doc, blocks: r.blocks, unsupported: r.unsupported, styles: r.styles || {}, depth: 0, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
     doc.reset();
     doc.layers = [];
     const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }

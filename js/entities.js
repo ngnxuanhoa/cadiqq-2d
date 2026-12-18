@@ -186,9 +186,13 @@
     if (e.txt) s = e.txt.indexOf('<>') >= 0 ? e.txt.replace('<>', s) : e.txt;
     return s;
   };
+  /** Chữ ký hình học của kích thước: hình khối *D đọc từ file (e.bg) chỉ dùng khi kích thước chưa bị sửa */
+  const r9 = (v) => (typeof v === 'number' ? +v.toPrecision(12) : v && typeof v === 'object' ? [+v.x.toPrecision(12), +v.y.toPrecision(12)] : v);
+  E.dimSig = (e) => JSON.stringify([e.dt, e.txt || '', e.tol || 0, ...['p1', 'p2', 'p3', 'c', 'r', 'tp', 'q1', 'q2', 'a1', 'a2', 'rot'].map((k) => r9(e[k]))]);
   /** Hình học hiển thị của kích thước: lines, arcs, arrows (tam giác), texts */
   E.dimGeom = (e, st0) => {
-    const st = Object.assign({}, CAD.DEFAULT_DIMSTYLE, st0 || {});
+    if (e.bg && e.bsig === E.dimSig(e)) return e.bg; // đúng hình AutoCAD đã dựng (kiểu kích thước, mũi tên, chữ của file)
+    const st = Object.assign({}, CAD.DEFAULT_DIMSTYLE, st0 || {}, e.ds || {});
     const k = st.dimscale || 1;
     const asz = st.dimasz * k, exo = st.dimexo * k, exe = st.dimexe * k, gap = st.dimgap * k, th = st.dimtxt * k;
     const g = { lines: [], arcs: [], arrows: [], texts: [] };
@@ -463,10 +467,19 @@
       case 'point': e.p = T(e.p); break;
       case 'solid': e.pts = e.pts.map(T); break;
       case 'dim': {
+        const keep = e.bg && e.bsig === E.dimSig(e); // hình khối của file đi theo phép biến đổi (dời, xoay, co giãn, lật)
+        if (keep) {
+          const g = e.bg, P = (p) => T(p);
+          const nt = (t) => { const x = E.transform({ type: 'text', p: t.p, h: t.h, rot: t.rot }, m); return Object.assign({}, t, { p: x.p, h: x.h, rot: x.rot }); };
+          const na = (a) => { const x = E.transform({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 }, m); return { c: x.c, r: x.r, a1: x.a1, a2: x.a2 }; };
+          e.bg = { lines: g.lines.map((l) => l.map(P)), arcs: g.arcs.map(na), arrows: g.arrows.map((a) => (a.dot ? { dot: true, c: P(a.c), r: a.r * k } : { pts: a.pts.map(P) })), texts: g.texts.map(nt) };
+          if (e.ds) { e.ds = Object.assign({}, e.ds); for (const f of ['dimtxt', 'dimasz', 'dimexo', 'dimexe', 'dimgap']) if (e.ds[f]) e.ds[f] *= k; }
+        } else if (e.bg) { delete e.bg; delete e.bsig; }
         ['p1', 'p2', 'p3', 'c', 'tp', 'q1', 'q2'].forEach((f) => { if (e[f]) e[f] = T(e[f]); });
         if (e.r) e.r *= k;
         if (e.dt === 'linear') e.rot = angT(e.rot || 0);
         if (e.dt === 'angular') { const a1 = angT(e.a1), a2 = angT(e.a2); if (mir) { e.a1 = a2; e.a2 = a1; const q = e.q1; e.q1 = e.q2; e.q2 = q; } else { e.a1 = a1; e.a2 = a2; } }
+        if (keep) e.bsig = E.dimSig(e);
         break;
       }
     }

@@ -2000,6 +2000,53 @@
   def('UNDO', ['U'], 'Hoàn tác', function* (cad) { cad.undo(); });
   def('REDO', ['MREDO'], 'Làm lại', function* (cad) { cad.redo(); });
   def('LAYER', ['LA', 'LAYERS'], 'Quản lý layer', function* (cad) { cad.ui.layerDialog(); });
+  /* ----- Công cụ layer nhanh (như panel Layers của AutoCAD) ----- */
+  const layerObj = (cad, name) => cad.doc.layers.find((l) => l.name === name);
+  function* pickLayers(cad, prompt) { // layer của các đối tượng được chọn
+    const ids = (yield S(prompt)) || []; const names = new Set();
+    for (const id of ids) { const e = cad.doc.get(id); if (e) names.add(e.layer || '0'); }
+    return [...names];
+  }
+  const setLayers = (cad, label, names, fn, msg) => {
+    const ls = names.map((n) => layerObj(cad, n)).filter(Boolean); if (!ls.length) return;
+    cad.commit(label, () => { for (const l of ls) fn(l); cad.doc.emit('change'); });
+    cad.print(msg + ': ' + ls.map((l) => l.name).join(', '));
+  };
+  def('LAYMCUR', [], 'Đặt layer của đối tượng làm hiện hành', function* (cad) {
+    const r = yield ENT('Chọn đối tượng có layer cần đặt hiện hành:'); if (!r) return; const l = layerObj(cad, r.e.layer || '0'); if (!l) return;
+    cad.commit('LAYMCUR', () => { if (l.frozen) l.frozen = false; if (!l.on) l.on = true; cad.doc.curLayer = l.name; cad.doc.emit('change'); }); cad.print('Layer hiện hành: ' + l.name);
+  });
+  def('LAYMCH', [], 'Chuyển đối tượng sang layer của đối tượng mẫu', function* (cad) {
+    const ids = editableIds(cad, (yield S('Chọn đối tượng cần đổi layer')) || []); if (!ids.length) return;
+    const r = yield ENT('Chọn đối tượng trên layer đích:'); if (!r) return; const L = r.e.layer || '0';
+    cad.commit('LAYMCH', () => { for (const id of ids) { const e = cad.doc.get(id); if (e) e.layer = L; } cad.doc.emit('change'); }); cad.print(`Đã chuyển ${ids.length} đối tượng sang layer ${L}.`);
+  });
+  def('LAYOFF', [], 'Tắt layer của đối tượng được chọn', function* (cad) {
+    const ns = yield* pickLayers(cad, 'Chọn đối tượng trên layer cần tắt'); setLayers(cad, 'LAYOFF', ns, (l) => { l.on = false; }, 'Đã tắt layer');
+  });
+  def('LAYFRZ', [], 'Đóng băng layer của đối tượng được chọn', function* (cad) {
+    const ns = (yield* pickLayers(cad, 'Chọn đối tượng trên layer cần đóng băng')).filter((n) => n !== cad.doc.curLayer);
+    if (!ns.length) { cad.print('Không thể đóng băng layer hiện hành.', 'err'); return; }
+    setLayers(cad, 'LAYFRZ', ns, (l) => { l.frozen = true; }, 'Đã đóng băng layer');
+  });
+  def('LAYLCK', [], 'Khoá layer của đối tượng', function* (cad) {
+    const r = yield ENT('Chọn đối tượng trên layer cần khoá:'); if (!r) return; setLayers(cad, 'LAYLCK', [r.e.layer || '0'], (l) => { l.locked = true; }, 'Đã khoá layer');
+  });
+  def('LAYULK', [], 'Mở khoá layer của đối tượng', function* (cad) {
+    const r = yield ENT('Chọn đối tượng trên layer cần mở khoá:', { any: true }); if (!r) return; setLayers(cad, 'LAYULK', [r.e.layer || '0'], (l) => { l.locked = false; }, 'Đã mở khoá layer');
+  });
+  def('LAYON', [], 'Bật mọi layer', function* (cad) { setLayers(cad, 'LAYON', cad.doc.layers.filter((l) => !l.on).map((l) => l.name), (l) => { l.on = true; }, 'Đã bật layer'); });
+  def('LAYTHW', [], 'Rã băng mọi layer', function* (cad) { setLayers(cad, 'LAYTHW', cad.doc.layers.filter((l) => l.frozen).map((l) => l.name), (l) => { l.frozen = false; }, 'Đã rã băng layer'); });
+  def('LAYISO', [], 'Chỉ giữ layer của đối tượng được chọn (tắt layer khác)', function* (cad) {
+    const ns = yield* pickLayers(cad, 'Chọn đối tượng trên layer cần giữ lại'); if (!ns.length) return; const keep = new Set(ns);
+    const d = cad.doc; const prev = d.layers.map((l) => [l.name, l.on]);
+    cad.commit('LAYISO', () => { d._layIso = prev; for (const l of d.layers) l.on = keep.has(l.name); if (!keep.has(d.curLayer)) d.curLayer = ns[0]; d.emit('change'); });
+    cad.print('Chỉ giữ layer: ' + ns.join(', '));
+  });
+  def('LAYUNISO', [], 'Trả lại các layer đã tắt bằng LAYISO', function* (cad) {
+    const d = cad.doc; const prev = d._layIso; if (!prev) { cad.print('Chưa dùng LAYISO.', 'err'); return; }
+    cad.commit('LAYUNISO', () => { for (const [n, on] of prev) { const l = layerObj(cad, n); if (l) l.on = on; } delete d._layIso; d.emit('change'); }); cad.print('Đã trả lại trạng thái layer.');
+  });
   def('OSNAP', ['OS', 'DS', 'DSETTINGS'], 'Thiết lập bắt điểm', function* (cad) { cad.ui.osnapDialog(); });
   def('LTSCALE', ['LTS'], 'Tỉ lệ kiểu đường', function* (cad) {
     const v = yield N('Tỉ lệ kiểu đường mới', { def: cad.doc.ltscale }); if (typeof v === 'number' && v > 0) { cad.commit('LTSCALE', () => { cad.doc.ltscale = v; cad.doc.emit('change'); }); }

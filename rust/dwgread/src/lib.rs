@@ -828,7 +828,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1194,7 +1194,13 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::dash, Val::A(dash));
             Spec::None
         }
-        "APPID" | "STYLE" | "DIMSTYLE" => { table_common(r, o); Spec::None }
+        "STYLE" => { // kiểu chữ: dọc, tệp hình, cao cố định, hệ số rộng, góc nghiêng, sinh chữ, cao cuối, phông, phông lớn
+            table_common(r, o);
+            r.b(); r.b(); let h = r.bd(); set(o, K::ht, n(h)); let w = r.bd(); set(o, K::wf, n(w)); let ob = r.bd(); set(o, K::obl, n(ob));
+            r.rc(); r.bd(); let f = r.t(); set(o, K::src, Val::S(f)); let bf = r.t(); set(o, K::desc, Val::S(bf));
+            Spec::None
+        }
+        "APPID" | "DIMSTYLE" => { table_common(r, o); Spec::None }
         "BLOCK_CONTROL" => Spec::BlockControl(r.bl() as i64),
         "LAYOUT" => {
             // thiết lập in (thứ tự như CAD.Layout.sheetFromPlot): cờ, lề, gốc in, đơn vị, loại in, cửa sổ, tỉ lệ; rồi giới hạn, phạm vi

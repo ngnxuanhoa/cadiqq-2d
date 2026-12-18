@@ -19,16 +19,30 @@ button { font: inherit; color: inherit; }
 .tab:hover { color: #fff; }
 .spacer { flex: 1; }
 #docTitle { color: var(--muted); font-size: 12px; }
-#panels { display: flex; padding: 4px 6px; gap: 4px; height: 96px; align-items: stretch; overflow-x: auto; overflow-y: hidden; }
+#panels { display: flex; padding: 3px 6px 0; gap: 2px; height: 100px; scrollbar-width: thin; align-items: stretch; overflow-x: auto; overflow-y: hidden; }
 .grp { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding: 0 6px; flex: none; }
 .grp:last-child { border-right: none; }
 .grp .btns { display: flex; flex-wrap: nowrap; gap: 2px; align-items: center; flex: 1; }
-.grp .btns.small { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 24px); gap: 1px 2px; align-content: center; }
-.grp .title { text-align: center; color: var(--muted); font-size: 11px; padding-top: 2px; }
-.tb { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 52px; height: 52px; border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; font-size: 10.5px; gap: 2px; }
-.tb.sm { flex-direction: row; width: auto; height: 24px; padding: 0 6px; gap: 4px; justify-content: flex-start; }
+/* nút nhỏ: lưới 3 hàng, xếp theo cột (như ribbon AutoCAD) */
+.grp .small { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 22px); gap: 1px 2px; align-content: center; margin-left: 2px; }
+.grp .title { text-align: center; color: var(--muted); font-size: 11px; padding-top: 1px; border-top: 1px solid var(--line); margin-top: 2px; }
+.tb { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; border: 1px solid transparent; background: none; border-radius: 3px; cursor: pointer; font-size: 10.5px; gap: 2px; color: var(--text); }
+.tb.lg { width: 56px; height: 70px; padding-top: 4px; line-height: 1.15; text-align: center; }
+.tb.lg svg { width: 30px; height: 30px; flex: none; }
+.tb.sm { flex-direction: row; width: auto; height: 22px; padding: 0 5px; gap: 4px; justify-content: flex-start; white-space: nowrap; }
+.tb.ic { width: 24px; height: 22px; padding: 0; justify-content: center; }
 .tb svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.tb.sm svg { width: 16px; height: 16px; }
+.tb.sm svg, .tb.ic svg { width: 16px; height: 16px; }
+.laypanel, .proppanel { display: flex; flex-direction: column; gap: 2px; justify-content: center; margin-left: 2px; }
+.laypanel select { width: 190px; }
+.proppanel select { width: 130px; height: 22px; }
+.icrow { display: flex; gap: 1px; }
+.grp.cmp .tb.sm span { display: none; }
+.grp.cmp .tb.sm { width: 24px; padding: 0; justify-content: center; }
+.grp.cmp2 .tb.lg { width: 36px; } .grp.cmp2 .tb.lg span { display: none; }
+.grp.cmp2 .laypanel select { width: 150px; } .grp.cmp2 .proppanel select { width: 110px; }
+#qat { display: flex; gap: 1px; margin: 0 10px 0 2px; padding: 0 6px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+#qat .tb.ic svg { width: 15px; height: 15px; }
 .tb:hover { background: var(--panel2); border-color: var(--line); }
 .tb.on { background: #1f3b66; border-color: var(--accent); }
 .grp select, .field select, .field input, .dlg input, .dlg select {

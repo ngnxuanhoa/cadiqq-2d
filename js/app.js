@@ -339,7 +339,7 @@
       const q = this.req; const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
       if (q && this.wantsPoint()) { this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
       if (q && q.type === 'entity') {
-        const e = this.pick(sx, sy, (x) => this.doc.isEditable(x) && (!q.filter || q.filter(x)));
+        const e = this.pick(sx, sy, (x) => (q.any ? this.doc.isVisible(x) : this.doc.isEditable(x)) && (!q.filter || q.filter(x))); // any: cả đối tượng trên layer khoá (LAYULK)
         if (e) this.provide({ e, pt: w }); else this.print('Không chọn được đối tượng phù hợp.', 'err');
         return;
       }

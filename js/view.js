@@ -346,7 +346,7 @@
                 else { f.moveTo(k * a.pts[0].x + tx, ty - k * a.pts[0].y); f.lineTo(k * a.pts[1].x + tx, ty - k * a.pts[1].y); f.lineTo(k * a.pts[2].x + tx, ty - k * a.pts[2].y); } // không closePath: rất chậm trên Path2D lớn, tô màu tự khép
               }
             }
-            for (const q of g.texts) this.drawText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va }, st.color);
+            for (const q of g.texts) this.drawText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va, wf: q.wf, style: q.style }, st.color);
             return;
           }
           if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
@@ -562,7 +562,7 @@
             if (!dashPx) c.lineWidth = Math.max(th ? 0.5 : 0.18, px) + extraPx * px;
             c.beginPath(); for (const l of g.lines) if (!!l.thick === th) { c.moveTo(l[0].x, l[0].y); c.lineTo(l[1].x, l[1].y); } c.stroke();
           }
-          for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, color);
+          for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, color);
           break;
         }
         case 'hatch':
@@ -591,7 +591,7 @@
             else { c.moveTo(a.pts[0].x, a.pts[0].y); c.lineTo(a.pts[1].x, a.pts[1].y); c.lineTo(a.pts[2].x, a.pts[2].y); c.closePath(); }
             c.fill();
           }
-          for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, color);
+          for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, color);
           break;
         }
       }
@@ -733,7 +733,7 @@
         if (e.type === 'tblock') {
           const g = CAD.Layout.tblockGeom(e, d);
           for (const th of [true, false]) out.push(`<path fill="none" stroke="${col}" stroke-width="${th ? 0.5 : 0.18}" d="${g.lines.filter((l) => !!l.thick === th).map(([a, c]) => 'M' + tx(a) + ' L' + tx(c)).join(' ')}"/>`);
-          g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, col)));
+          g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, col)));
           return;
         }
         if (e.type === 'dim' || e.type === 'fcf') {
@@ -741,7 +741,7 @@
           g.lines.forEach((l) => out.push(`<polyline points="${l.map(tx).join(' ')}" ${s2}/>`));
           g.arcs.forEach((a) => out.push(`<polyline points="${E.arcPts(a.c, a.r, a.a1, a.a2).map(tx).join(' ')}" ${s2}/>`));
           g.arrows.forEach((a) => out.push(a.pts ? `<polygon points="${a.pts.map(tx).join(' ')}" fill="${col}"/>` : ''));
-          g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, col)));
+          g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, col)));
           return;
         }
         for (const pl of E.tess(e, d)) out.push(`<polyline points="${pl.map(tx).join(' ')}" ${st}/>`);

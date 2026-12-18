@@ -575,7 +575,7 @@
     },
     APPID: (r, o) => { tableCommon(r, o); },
     BLOCK_CONTROL: (r, o) => { const n = r.bl(); return { h(H) { o.items = []; for (let k = 0; k < n && k < 1e6; k++) o.items.push(H()); o.ms = H(); o.ps = H(); } }; },
-    STYLE: (r, o) => { tableCommon(r, o); },
+    STYLE: (r, o) => { tableCommon(r, o); r.b(); r.b(); o.ht = r.bd(); o.wf = r.bd(); o.obl = r.bd(); r.rc(); r.bd(); o.src = r.t(); o.desc = r.t(); }, // kiểu chữ (như Rust)
     DIMSTYLE: (r, o) => { tableCommon(r, o); },
     LAYOUT: (r, o, v) => {
       // thiết lập in (thứ tự như CAD.Layout.sheetFromPlot): cờ, lề, gốc in, đơn vị, loại in, cửa sổ, tỉ lệ; rồi giới hạn, phạm vi của layout
@@ -765,13 +765,14 @@
     const R = readObjectsJS(u, ver, cp, prog);
     const objs = R.objs;
     if (prog) prog(0.3, 'read');
-    const res = { layers: [], blocks: {}, entities: [], header: { $ACADVER: { 1: vs } }, unsupported: {}, ltypes: {}, layoutObjs: [], blockRecords: {}, blockReps: {}, visParams: [], dwg: { version: vs, engine: R.engine } };
+    const res = { layers: [], blocks: {}, entities: [], header: { $ACADVER: { 1: vs } }, unsupported: {}, ltypes: {}, styles: {}, layoutObjs: [], blockRecords: {}, blockReps: {}, visParams: [], dwg: { version: vs, engine: R.engine } };
     const nameOf = (h, t) => { const o = objs.get(h); return o && (!t || o.type === t) ? o.name || '' : ''; };
     // bảng: layer, kiểu đường, appid, khối
     const appName = new Map();
     for (const o of objs.values()) {
       if (o.type === 'APPID') appName.set(o.handle, o.name);
       else if (o.type === 'LTYPE' && o.name) { const nm = o.name.toUpperCase(); if (!/^(BYLAYER|BYBLOCK|CONTINUOUS)$/.test(nm)) res.ltypes[nm] = o.dash || []; }
+      else if (o.type === 'STYLE' && o.name) res.styles[o.name.toUpperCase()] = [o.wf, o.ht, o.obl];
     }
     for (const o of objs.values()) {
       if (o.type !== 'LAYER') continue;
@@ -782,6 +783,7 @@
     }
     const layerName = new Map(); for (const o of objs.values()) if (o.type === 'LAYER') layerName.set(o.handle, o.name || '0');
     const ltName = new Map(); for (const o of objs.values()) if (o.type === 'LTYPE') ltName.set(o.handle, (o.name || '').toUpperCase());
+    const stName = new Map(); for (const o of objs.values()) if (o.type === 'STYLE' && o.name) stName.set(o.handle, o.name);
     const blocks = [...objs.values()].filter((o) => o.type === 'BLOCK_HEADER');
     // không gian giấy hiện hành lấy từ BLOCK_CONTROL; các không gian giấy khác (cũng tên *Paper_Space trong DWG) → *Paper_Space0, 1…;
     // khối vô danh (*U, *D, *X…) được đánh số như khi ghi DXF
@@ -820,7 +822,7 @@
       return list;
     };
     const dbc = new Map(); for (const o of objs.values()) if (o.type === 'DBCOLOR' && o.cmc && o.cmc.rgb != null) dbc.set(o.handle, o.cmc.rgb);
-    const cvt = (o, paper) => toRec(o, { objs, kids, layerName, ltName, blkName, appName, ver, cp, res, paper, dbc });
+    const cvt = (o, paper) => toRec(o, { objs, kids, layerName, ltName, stName, blkName, appName, ver, cp, res, paper, dbc });
     const msB = objs.get(msH), psB = objs.get(psH);
     const msL = ordered(msB, kids.get(msH) || []); let k = 0; const all = msL.length;
     for (const o of msL) { if (prog && (++k & 0x3fff) === 0) prog(0.3 + 0.05 * k / all, 'read'); const r = cvt(o, false); if (r) res.entities.push(r); }
@@ -901,10 +903,10 @@
       }
       case 'TEXT': case 'ATTRIB': case 'ATTDEF':
         P(10, o.ip); if (o.ap) P(11, o.ap); g.push([40, o.ht], [1, o.text || ''], [50, deg(o.rot || 0)], [41, o.wf], [72, o.ha]);
-        g.push([o.type === 'TEXT' ? 73 : 74, o.va]); ez(o.ex);
+        g.push([o.type === 'TEXT' ? 73 : 74, o.va]); ez(o.ex); { const s = X.stName.get(o.styleH); if (s) g.push([7, s]); }
         if (o.type !== 'TEXT') { g.push([2, o.tag || ''], [70, o.aflags || 0]); if (o.type === 'ATTDEF') g.push([3, o.prompt || '']); }
         break;
-      case 'MTEXT': P(10, o.ip); P(11, o.xdir); g.push([40, o.ht], [41, o.width], [71, o.attach || 1], [1, o.text || '']); ez(o.ex); break;
+      case 'MTEXT': { P(10, o.ip); P(11, o.xdir); g.push([40, o.ht], [41, o.width], [71, o.attach || 1], [1, o.text || '']); ez(o.ex); const s = X.stName.get(o.styleH); if (s) g.push([7, s]); break; }
       case 'LEADER': for (const p of o.pts) P(10, p); break;
       case 'TOLERANCE': P(10, o.ip); P(11, o.xdir); g.push([1, o.text || '']); break;
       case 'MLINE': { // như DXF; kiểu (MLINESTYLE) chép vào cuối sau dấu AcDbMlineStyle
