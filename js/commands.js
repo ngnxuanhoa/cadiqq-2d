@@ -297,19 +297,27 @@
   });
 
   def('TEXT', ['DT', 'DTEXT', 'T', 'MTEXT', 'MT'], 'Viết chữ', function* (cad) {
-    const p = yield P('Chỉ định điểm bắt đầu chữ', { keywords: ['Justify'] }); if (p == null) return;
+    let p = yield P(`Kiểu chữ hiện hành: "${CAD.Syms.curText(cad.doc).n}". Chỉ định điểm bắt đầu chữ`, { keywords: ['Justify', 'Style'] }); if (p == null) return;
+    if (p === 'Style') {
+      const names = CAD.Syms.textList(cad.doc).map((t) => t.n); cad.print(CAD.t('Kiểu chữ') + ': ' + names.join(', '));
+      const s = yield T('Tên kiểu chữ:', { def: CAD.Syms.curText(cad.doc).n }); if (s == null) return;
+      const t = names.find((n) => n.toUpperCase() === String(s).trim().toUpperCase()); if (!t) { cad.print(CAD.t('Không có kiểu chữ') + ' "' + s + '".'); return; }
+      if (t.toUpperCase() !== CAD.Syms.curText(cad.doc).n.toUpperCase()) cad.commit('STYLE', () => CAD.Syms.setTexts(cad.doc, CAD.Syms.textList(cad.doc), t));
+      p = yield P('Chỉ định điểm bắt đầu chữ', { keywords: ['Justify'] }); if (p == null) return;
+    }
     let ha = 0, va = 0, ip = p;
     if (p === 'Justify') {
       const j = yield K('Căn lề', ['Left', 'Center', 'Right', 'Middle', 'TL', 'TC', 'TR', 'ML', 'MC', 'MR', 'BL', 'BC', 'BR'], { def: 'Left' }); if (!j) return;
       const map = { Left: [0, 0], Center: [1, 0], Right: [2, 0], Middle: [1, 2], TL: [0, 3], TC: [1, 3], TR: [2, 3], ML: [0, 2], MC: [1, 2], MR: [2, 2], BL: [0, 1], BC: [1, 1], BR: [2, 1] };
       [ha, va] = map[j]; ip = yield P('Chỉ định điểm căn lề:'); if (!isPt(ip)) return;
     }
-    const h = yield D('Chiều cao chữ', { base: ip, def: cad.doc.textH }); if (typeof h !== 'number' || h <= 0) return; cad.doc.textH = h;
+    const fixH = +CAD.Syms.curText(cad.doc).h || 0; // kiểu chữ có chiều cao cố định: không hỏi
+    const h = fixH > 0 ? fixH : yield D('Chiều cao chữ', { base: ip, def: cad.doc.textH }); if (typeof h !== 'number' || h <= 0) return; if (!fixH) cad.doc.textH = h;
     const rot = yield A('Góc xoay chữ', { base: ip, def: 0 }); if (typeof rot !== 'number') return;
     let pos = G.copy(ip);
     for (;;) {
       const s = yield T('Nhập nội dung (Enter trống để kết thúc):', { preview: () => [] }); if (!s) return;
-      cad.commit('TEXT', () => cad.doc.add({ type: 'text', p: pos, h, rot: G.rad(rot), text: s, ha, va }));
+      cad.commit('TEXT', () => cad.doc.add(CAD.Syms.applyText(cad.doc, { type: 'text', p: pos, h, rot: G.rad(rot), text: s, ha, va })));
       pos = G.polar(pos, G.rad(rot) - Math.PI / 2, h * E.TEXT_LS);
     }
   });
@@ -354,7 +362,7 @@
     const r = yield ENT('Chọn cung hoặc đường tròn:', { filter: (e) => e.type === 'arc' || e.type === 'circle' }); if (!r) return;
     const e = r.e; const make = (q) => ({ type: 'dim', dt, c: G.copy(e.c), r: e.r, tp: G.copy(q) });
     const q = yield P('Vị trí chữ kích thước:', { preview: (c) => [ghost(make(c))] }); if (!isPt(q)) return;
-    const d = make(q); cad.commit('DIM', () => cad.doc.add(d)); cad.print('Kích thước = ' + E.dimText(d, cad.doc.dimStyle));
+    const d = make(q); cad.commit('DIM', () => cad.doc.add(d)); cad.print('Kích thước = ' + E.dimText(d, E.dimSt(cad.doc, d)));
   }
   def('DIMRADIUS', ['DRA'], 'Kích thước bán kính', function* (cad) { yield* dimRD(cad, 'radius'); });
   def('DIMDIAMETER', ['DDI'], 'Kích thước đường kính', function* (cad) { yield* dimRD(cad, 'diameter'); });
@@ -417,9 +425,65 @@
       return { type: 'dim', dt: 'angular', c: G.copy(c), r, a1: G.normAng(a1), a2: G.normAng(a2), q1: q1 && G.copy(q1), q2: q2 && G.copy(q2) };
     };
     const q = yield P('Vị trí cung kích thước:', { preview: (p) => [ghost(make(p))] }); if (!isPt(q)) return;
-    const d = make(q); cad.commit('DIMANGULAR', () => cad.doc.add(d)); cad.print('Góc = ' + E.dimText(d, cad.doc.dimStyle));
+    const d = make(q); cad.commit('DIMANGULAR', () => cad.doc.add(d)); cad.print('Góc = ' + E.dimText(d, E.dimSt(cad.doc, d)));
   });
   def('DIMSTYLE', ['D', 'DST', 'DDIM'], 'Thiết lập kiểu kích thước', function* (cad) { cad.ui.dimStyleDialog(); });
+  def('-DIMSTYLE', [], 'Kiểu kích thước có tên (dòng lệnh)', function* (cad) {
+    const Y = CAD.Syms; const { list, cur } = Y.dimList(cad.doc);
+    const k = yield K(`Kiểu hiện hành: "${cur}". Tuỳ chọn`, ['Save', 'Restore', '?'], { def: 'Restore' }); if (!k) return;
+    if (k === '?') { cad.print(list.map((x) => (x.n === cur ? '* ' : '  ') + x.n + `  (DIMSCALE ${x.p.dimscale}, DIMTXT ${x.p.dimtxt})`).join('\n')); return; }
+    const s = yield T(k === 'Save' ? 'Tên kiểu mới (lưu biến hiện hành):' : 'Tên kiểu đặt hiện hành:'); if (!s || !String(s).trim()) return; const nm = String(s).trim();
+    const ex = list.find((x) => x.n.toUpperCase() === nm.toUpperCase());
+    if (k === 'Restore') { if (!ex) { cad.print(CAD.t('Không có kiểu kích thước') + ` "${nm}".`); return; } cad.commit('DIMSTYLE', () => Y.setDims(cad.doc, list, ex.n)); cad.print(CAD.t('Kiểu kích thước hiện hành') + `: ${ex.n}`); return; }
+    const L2 = list.map((x) => (ex && x === ex ? { n: x.n, p: Object.assign({}, cad.doc.dimStyle) } : x)); if (!ex) L2.push({ n: nm, p: Object.assign({}, cad.doc.dimStyle) });
+    const cn = list.find((x) => x.n === cur); if (cn && (!ex || ex !== cn)) { const o0 = (cad.doc.syms && cad.doc.syms.ds || []).find((x) => x.n === cur); if (o0) L2[L2.indexOf(cn)] = { n: cn.n, p: Object.assign({}, CAD.DEFAULT_DIMSTYLE, o0.p) }; } // kiểu cũ giữ biến đã lưu
+    cad.commit('DIMSTYLE', () => Y.setDims(cad.doc, L2, ex ? ex.n : nm)); cad.print(CAD.t('Đã lưu kiểu kích thước') + ` ${ex ? ex.n : nm}.`);
+  });
+
+  /* ================= KIỂU CHỮ, NHÓM ================= */
+  def('STYLE', ['ST', 'DDSTYLE'], 'Kiểu chữ', function* (cad) { if (cad.ui && cad.ui.textStyleDialog) cad.ui.textStyleDialog(); else yield* CAD.Commands.COMMANDS['-STYLE'].fn(cad); });
+  def('-STYLE', [], 'Tạo/sửa kiểu chữ (dòng lệnh)', function* (cad) {
+    const Y = CAD.Syms; const L = Y.textList(cad.doc).map((t) => Object.assign({}, t));
+    const s = yield T(`Tên kiểu chữ (hiện hành "${Y.curText(cad.doc).n}", ? liệt kê):`, { def: Y.curText(cad.doc).n }); if (s == null) return; const nm = String(s).trim(); if (!nm) return;
+    if (nm === '?') { cad.print(L.map((t) => `${t.n}: ${t.f || ''}  h=${t.h || 0}  wf=${t.wf || 1}  ${t.ob ? 'obl=' + t.ob : ''}`).join('\n')); return; }
+    let t = L.find((x) => x.n.toUpperCase() === nm.toUpperCase()); const isNew = !t; if (!t) { t = { n: nm, f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }; L.push(t); }
+    const f = yield T('Phông chữ (tên tệp .ttf/.shx):', { def: t.f || 'arial.ttf' }); if (f == null) return; if (String(f).trim()) t.f = String(f).trim();
+    const hh = yield N('Chiều cao (0 = hỏi khi viết):', { def: +t.h || 0 }); if (typeof hh !== 'number' || hh < 0) return; t.h = hh;
+    const wf = yield N('Hệ số rộng:', { def: +t.wf || 1 }); if (typeof wf !== 'number' || wf <= 0) return; t.wf = wf;
+    const ob = yield N('Góc nghiêng (độ):', { def: +t.ob || 0 }); if (typeof ob !== 'number' || Math.abs(ob) >= 85) return; t.ob = ob;
+    cad.commit('STYLE', () => Y.setTexts(cad.doc, L, t.n)); cad.print((isNew ? CAD.t('Đã tạo kiểu chữ') : CAD.t('Đã sửa kiểu chữ')) + ` "${t.n}" — ` + CAD.t('đang hiện hành.'));
+  });
+  def('GROUP', ['G', 'GROUPS'], 'Nhóm đối tượng', function* (cad) {
+    const Y = CAD.Syms; Y.prune(cad.doc);
+    const ids = yield S('Chọn đối tượng cho nhóm', { keywords: ['List', 'Name'] }); if (ids == null) return;
+    if (ids === 'List') { const G2 = Y.groups(cad.doc); cad.print(G2.length ? G2.map((g) => `${g.un ? '(' + CAD.t('không tên') + ')' : g.n}: ${g.ids.length} ${CAD.t('đối tượng')}${g.d ? ' — ' + g.d : ''}${g.sel === false ? ' [' + CAD.t('không chọn theo nhóm') + ']' : ''}`).join('\n') : CAD.t('Bản vẽ chưa có nhóm.')); return; }
+    let name = '';
+    let sel = ids;
+    if (ids === 'Name') {
+      const s0 = yield T('Tên nhóm:'); if (!s0 || !String(s0).trim()) return; name = String(s0).trim();
+      sel = yield S('Chọn đối tượng cho nhóm'); if (!Array.isArray(sel)) return;
+    } else {
+      const s0 = yield T('Tên nhóm (Enter = nhóm không tên):', { def: '' }); if (s0 == null) return; name = String(s0).trim();
+    }
+    sel = sel.filter((id) => cad.doc.get(id)); if (!sel.length) { cad.print(CAD.t('Chưa chọn đối tượng nào.')); return; }
+    if (name && Y.groupOf(cad.doc, name)) { // đã có: thêm đối tượng vào nhóm
+      cad.commit('GROUP', () => { const g = Y.groupOf(cad.doc, name); g.ids = [...new Set([...g.ids, ...sel])]; });
+      cad.print(CAD.t('Đã thêm vào nhóm') + ` "${name}" (${Y.groupOf(cad.doc, name).ids.length}).`); return;
+    }
+    let g; cad.commit('GROUP', () => { g = Y.addGroup(cad.doc, name, sel); });
+    cad.print((name ? CAD.t('Đã tạo nhóm') + ` "${name}"` : CAD.t('Đã tạo nhóm không tên')) + ` — ${g.ids.length} ${CAD.t('đối tượng')}.`);
+  });
+  def('UNGROUP', ['UG'], 'Rã nhóm', function* (cad) {
+    const Y = CAD.Syms; Y.prune(cad.doc);
+    const ids = yield S('Chọn đối tượng thuộc nhóm cần rã'); if (!Array.isArray(ids) || !ids.length) return;
+    const gs = Y.groups(cad.doc).filter((g) => g.ids.some((i) => ids.includes(i))); if (!gs.length) { cad.print(CAD.t('Đối tượng đã chọn không thuộc nhóm nào.')); return; }
+    cad.commit('UNGROUP', () => { for (const g of gs) Y.removeGroup(cad.doc, g); });
+    cad.print(CAD.t('Đã rã') + ` ${gs.length} ${CAD.t('nhóm')}.`);
+  });
+  def('PICKSTYLE', ['GROUPSEL'], 'Bật/tắt chọn theo nhóm', function* (cad) {
+    const k = yield K(`Chọn theo nhóm đang ${cad.pickGroup === false ? 'TẮT' : 'BẬT'}. Đặt`, ['On', 'Off'], { def: cad.pickGroup === false ? 'On' : 'Off' }); if (!k) return;
+    cad.pickGroup = k === 'On'; if (cad.saveSettings) cad.saveSettings(); cad.print(CAD.t('Chọn theo nhóm') + ': ' + (cad.pickGroup ? 'BẬT' : 'TẮT'));
+  });
 
   /* ================= HIỆU CHỈNH ================= */
   def('ERASE', ['E', 'DEL'], 'Xoá đối tượng', function* (cad) {
@@ -2188,7 +2252,7 @@
       if (e.type === 'ellipse') { const A = CAD.Curves.eAxes(e); s += `\n   Tâm ${pp(e.c)}  Bán trục lớn = ${f(A.a)}  Bán trục nhỏ = ${f(A.b)}  Góc trục = ${G.fmt(G.deg(G.normAng(Math.atan2(e.maj.y, e.maj.x))), 4)}°  Dài = ${f(E.length(e))}${CAD.Curves.eFull(e) ? '  Diện tích = ' + f(E.area(e)) : `  Tham số ${G.fmt(G.deg(e.t1), 4)}° → ${G.fmt(G.deg(e.t2), 4)}°`}`; }
       if (e.type === 'spline') s += `\n   Bậc ${e.deg}, ${e.ctrl.length} đỉnh điều khiển${e.fit ? `, ${e.fit.length} điểm đi qua` : ''}, ${CAD.Curves.sClosedGeom(e) ? 'kín' : 'hở'}  Dài = ${f(E.length(e))}${CAD.Curves.sClosedGeom(e) ? '  Diện tích = ' + f(E.area(e)) : ''}`;
       if (e.type === 'text') s += `\n   "${e.text}"  Cao = ${f(e.h)}  Vị trí ${pp(e.p)}`;
-      if (e.type === 'dim') s += `\n   Giá trị = ${E.dimText(e, cad.doc.dimStyle)}`;
+      if (e.type === 'dim') s += `\n   Giá trị = ${E.dimText(e, E.dimSt(cad.doc, e))}`;
       cad.print(s);
     }
   });

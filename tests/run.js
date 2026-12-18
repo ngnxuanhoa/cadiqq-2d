@@ -2069,6 +2069,10 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
     const a = CAD.DWG.parse(u8, null, { engine: 'js' }); let b = null, err = '';
     try { b = CAD.DWG.parse(u8, null, { engine: 'rs' }); } catch (e) { err = e.message; }
     ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
+    if (b) { // phần chỉ bộ đọc Rust có: bảng kiểu/nhóm thô, tên kiểu hiện hành, tên kiểu của kích thước
+      delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE;
+      for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION') r.g = r.g.filter((x) => x[0] !== 3);
+    }
     ok(b && canon(a) === canon(b), name + ': Rust và JS cho kết quả giống hệt');
   };
   const dir = path.join(__dirname, 'dwg');
@@ -2103,6 +2107,7 @@ console.log('— BỘ ĐỌC DXF VIẾT BẰNG RUST: kết quả phải giống 
   const both = (u, name) => {
     const a = CAD.DXF.parse(u, null, { engine: 'js' }); let b = null, err = '';
     try { b = CAD.DXF.parse(u, null, { engine: 'rs' }); } catch (e) { err = e.message; }
+    if (b) delete b.tblObjs; // bảng kiểu/nhóm thô: chỉ bộ đọc Rust có
     a.entities.forEach(norm); for (const k in a.blocks) a.blocks[k].entities.forEach(norm);
     ok(b && canon(a) === canon(b), 'DXF ' + name + ': bản ghi Rust = JS' + (err ? ' (' + err + ')' : ''));
     ok(docOf(u, 'js') === docOf(u, 'rs'), 'DXF ' + name + ': bản vẽ sau khi nạp giống nhau');
@@ -2508,6 +2513,45 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       ok(E.gripInfo(e, d).some((g) => g.k === 'str'), 'có grip kéo giãn như AutoCAD'); }
     { const d = new CAD.Doc(); CAD.DXF.load(d, mk(25, 20)); const e = d.model.find((x) => x.type === 'insert'); CAD.curDoc = d; ok(e && e.name === '*U5' && !e.dyn, 'hình tính lại lệch hình *U → giữ *U (an toàn)'); }
     { const d = new CAD.Doc(); CAD.DXF.load(d, mk(20, 20, ['SC'])); const e = d.model.find((x) => x.type === 'insert'); CAD.curDoc = d; ok(e && e.name === '*U5' && !d.blocks.BAR.dyn, 'nút chưa hỗ trợ (Scale) → giữ *U'); }
+  }
+
+  console.log('— Kiểu chữ, kiểu kích thước theo bản vẽ, nhóm (GROUP)');
+  {
+    const Y = CAD.Syms; const d = new CAD.Doc(); CAD.curDoc = d;
+    const l1 = d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } }), l2 = d.add({ type: 'line', p1: { x: 0, y: 10 }, p2: { x: 100, y: 10 } }), c1 = d.add({ type: 'circle', c: { x: 50, y: 50 }, r: 10 });
+    const dimA = d.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, p3: { x: 50, y: -20 }, rot: 0, txt: '' }); // kích thước cũ (chưa có kiểu)
+    ok(!d.syms && E.dimSt(d, dimA) === d.dimStyle, 'bản vẽ mới: chưa có doc.syms, kích thước dùng kiểu hiện hành');
+    run(d, '-STYLE', ['RS', 'romans.shx', 2.5, 0.7, 0]); run(d, '-STYLE', ['VN', 'arial.ttf', 0, 0.8, 15]);
+    ok(d.syms && d.syms.ts.map((t) => t.n).join() === 'Standard,RS,VN' && d.syms.cts === 'VN' && Y.curText(d).ob === 15, '-STYLE: tạo kiểu chữ, kiểu vừa tạo hiện hành');
+    run(d, 'TEXT', [{ x: 0, y: 20 }, 5, 0, 'Xin chao', '']);
+    run(d, 'TEXT', ['Style', 'rs', { x: 0, y: 30 }, 0, 'Romans', '']);
+    const tx = d.model.filter((e) => e.type === 'text');
+    ok(tx[0].style === 'VN' && tx[0].wf === 0.8 && tx[1].style === 'RS' && tx[1].h === 2.5 && d.syms.cts === 'RS', 'TEXT: dùng kiểu hiện hành (hệ số rộng, chiều cao cố định), tuỳ chọn Style đổi kiểu');
+    d.dimStyle.dimscale = 100; d.dimStyle.dimtxt = 3.5; d.dimStyle.dimdec = 1;
+    run(d, '-DIMSTYLE', ['Save', 'KT100']);
+    ok(d.syms.ds.map((x) => x.n).join() === 'Standard,KT100' && d.syms.cds === 'KT100' && dimA.dst === 'Standard' && Y.dimList(d).list[0].p.dimscale === 1, '-DIMSTYLE Save: kiểu mới hiện hành, Standard giữ biến cũ, kích thước cũ gắn Standard');
+    const dimB = d.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 10 }, p2: { x: 100, y: 10 }, p3: { x: 50, y: 30 }, rot: 0, txt: '' });
+    ok(dimB.dst === 'KT100' && E.dimSt(d, dimB).dimscale === 100 && E.dimSt(d, dimA).dimscale === 1, 'kích thước mới mang kiểu hiện hành; mỗi kích thước vẽ theo kiểu của nó');
+    ok(Math.abs(E.dimGeom(dimB, E.dimSt(d, dimB)).texts[0].h - 350) < 1e-9 && Math.abs(E.dimGeom(dimA, E.dimSt(d, dimA)).texts[0].h - 2.5) < 1e-9, 'cỡ chữ kích thước theo kiểu có tên (3.5×100 và 2.5)');
+    run(d, 'GROUP', ['G1'], [l1.id, l2.id]); run(d, 'GROUP', [''], [c1.id]);
+    ok(Y.groups(d).length === 2 && Y.groupOf(d, 'G1').ids.length === 2 && Y.groups(d)[1].un, 'GROUP: nhóm có tên và nhóm không tên');
+    ok(Y.expand(d, [l1.id]).sort().join() === [l1.id, l2.id].sort().join(), 'chọn một đối tượng → cả nhóm (PICKSTYLE)');
+    Y.groupOf(d, 'G1').d = 'Mo ta';
+    const sum = (x) => JSON.stringify({ ts: x.syms.ts.map((t) => [t.n.toUpperCase(), t.f, t.h, t.wf, Math.round(t.ob * 1e6) / 1e6]), cts: x.syms.cts.toUpperCase(), ds: x.syms.ds.map((q) => [q.n.toUpperCase(), q.p.dimscale, q.p.dimtxt, q.p.dimdec]), cds: x.syms.cds.toUpperCase(),
+      gr: x.syms.gr.map((g) => [g.un ? '*' : g.n, g.un ? '' : g.d, g.ids.length]), dims: x.model.filter((e) => e.type === 'dim').map((e) => String(e.dst).toUpperCase()), tx: x.model.filter((e) => e.type === 'text').map((e) => String(e.style).toUpperCase()) });
+    const a = sum(d);
+    const dx = CAD.DXF.save(d, { version: 'R2018' }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, dx);
+    ok(d2.syms && sum(d2) === a, 'DXF 2018: giữ kiểu chữ, kiểu kích thước, kiểu hiện hành, nhóm (+ mô tả)');
+    ok(/\n\s*0\r?\nGROUP\r?\n/.test(dx) && /ACAD_REACTORS/.test(dx), 'DXF 2018: đối tượng GROUP, thực thể có reactor trỏ về nhóm');
+    for (const v of ['AC1015', 'AC1024', 'AC1032']) { const d3 = new CAD.Doc(); CAD.DXF.load(d3, CAD.DWG.write(d, { version: v })); ok(d3.syms && sum(d3) === a, `DWG ${v}: giữ kiểu chữ, kiểu kích thước, nhóm`); }
+    const d12 = new CAD.Doc(); CAD.DXF.load(d12, CAD.DXF.save(d, { version: 'R12' }));
+    ok(d12.syms && d12.syms.cts.toUpperCase() === 'RS' && d12.syms.cds === 'KT100' && d12.syms.ds.length === 2 && d12.model.filter((e) => e.type === 'dim').map((e) => String(e.dst).toUpperCase()).join() === 'STANDARD,KT100' && !d12.syms.gr.length, 'DXF R12: kiểu chữ, kiểu kích thước (R12 không có nhóm)');
+    run(d, '-DIMSTYLE', ['Restore', 'standard']); ok(d.syms.cds === 'Standard' && d.dimStyle.dimscale === 1 && Y.dimList(d).list[1].p.dimscale === 100, '-DIMSTYLE Restore: đổi kiểu hiện hành, biến kiểu cũ được giữ');
+    d.undo(); ok(d.syms.cds === 'KT100' && d.dimStyle.dimscale === 100, 'hoàn tác đổi kiểu kích thước');
+    run(d, 'UNGROUP', [], [l2.id]); ok(Y.groups(d).length === 1 && !Y.groupOf(d, 'G1'), 'UNGROUP: rã nhóm chứa đối tượng đã chọn');
+    d.undo(); ok(Y.groupOf(d, 'G1'), 'hoàn tác UNGROUP');
+    d.remove([c1.id]); Y.prune(d); ok(Y.groups(d).length === 1, 'xoá đối tượng: nhóm rỗng bị bỏ');
+    const d4 = new CAD.Doc(); CAD.DXF.load(d4, CAD.DXF.save(new CAD.Doc(), { version: 'R2018' })); ok(!d4.syms, 'bản vẽ không có kiểu riêng/nhóm: không tạo doc.syms');
   }
 
   const { safeWrite, bakPath } = require('../electron/safewrite');

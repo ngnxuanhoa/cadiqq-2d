@@ -66,6 +66,9 @@
     MSPACE: '<rect x="3" y="4" width="18" height="16"/><path d="M8 15l4-6 4 6z"/>',
     MODEL: '<path d="M4 19l8-14 8 14z"/><path d="M8 19l4-7 4 7"/>',
     DIMSTYLE: '<path d="M4 18h16M4 14v8M20 14v8"/><circle cx="12" cy="7" r="3"/>',
+    STYLE: '<path d="M5 20L11 4h2l6 16M8 13h8"/>',
+    GROUP: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="6" y="6" width="5" height="5"/><circle cx="15.5" cy="15.5" r="2.5"/>',
+    UNGROUP: '<rect x="6" y="6" width="5" height="5"/><circle cx="15.5" cy="15.5" r="2.5"/><path d="M3 3l18 18"/>',
     LAYER: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
     ZOOMEXT: '<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6M7 10h6M10 7v6"/>',
     ZOOMWIN: '<rect x="3" y="3" width="10" height="8" stroke-dasharray="2 2"/><circle cx="14" cy="14" r="5"/><path d="M18 18l4 4"/>',
@@ -149,11 +152,12 @@
     home: [
       { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['REGION', 'Region']] },
       { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BREAK', 'Break']] },
-      { t: 'Chú thích', big: [['TEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style']] },
+      { t: 'Chú thích', big: [['TEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
       { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
       { t: 'Thuộc tính', big: [['MATCHPROP', 'Match Properties']], custom: 'props' },
       { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point']] },
+      { t: 'Nhóm', sm: [['GROUP', 'Group'], ['UNGROUP', 'Ungroup']] },
       { t: 'Bộ nhớ tạm', big: [['PASTECLIP', 'Paste']], sm: [['COPYCLIP', 'Copy Clip'], ['SELECTALL', 'Select All']] },
       { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous']] },
     ],
@@ -548,6 +552,10 @@
         case 'text': {
           const ta = h('textarea', { style: 'width:100%;height:48px;background:#1c2129;color:inherit;border:1px solid var(--line);font:inherit' }); ta.value = e.text;
           ta.addEventListener('change', () => app.commit('PROPS', () => { e.text = ta.value; })); row('Nội dung', ta);
+          { const TL = CAD.Syms.textList(d); const ss = h('select'); for (const t of TL) ss.append(h('option', { value: t.n }, t.n)); const cu = TL.find((t) => t.n.toUpperCase() === String(e.style || 'Standard').toUpperCase());
+            if (!cu && e.style) ss.append(h('option', { value: e.style }, e.style)); ss.value = cu ? cu.n : (e.style || TL[0].n);
+            ss.addEventListener('change', () => app.commit('PROPS', () => { const t = TL.find((x) => x.n === ss.value); if (!t || t.n.toUpperCase() === 'STANDARD') delete e.style; else e.style = t.n; if (t) { if (t.wf && t.wf !== 1) e.wf = t.wf; else delete e.wf; } }));
+            row('Kiểu chữ', ss); }
           num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
           num('Hệ số rộng', () => e.wf || 1, (v) => { if (v > 0) e.wf = v; });
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
@@ -665,6 +673,11 @@
         }
         case 'dim': {
           num('Giá trị đo', () => E.dimValue(e), null, true);
+          { const { list, cur } = CAD.Syms.dimList(d); if (list.length > 1) {
+            const ss = h('select'); for (const x of list) ss.append(h('option', { value: x.n }, x.n)); const cu = list.find((x) => x.n.toUpperCase() === String(e.dst || cur).toUpperCase()); ss.value = cu ? cu.n : cur;
+            ss.addEventListener('change', () => app.commit('PROPS', () => { e.dst = ss.value; delete e.bg; delete e.bsig; delete e.ds; })); // đổi kiểu: bỏ hình khối *D và kiểu suy từ khối
+            row('Kiểu kích thước', ss);
+          } }
           txt('Ghi đè chữ', () => e.txt || '', (v) => { e.txt = v; });
           if (e.dt === 'angular') break;
           body.append(h('div', { class: 'cat' }, 'Dung sai'));
@@ -1338,17 +1351,58 @@
       this.modal('Thiết lập bản vẽ (DSETTINGS)', body);
     }
 
+    /** Kiểu kích thước có tên: chọn kiểu để sửa, tạo kiểu mới từ kiểu đang sửa; Áp dụng = lưu và đặt kiểu đang chọn hiện hành */
     dimStyleDialog() {
-      const app = this.app, st = Object.assign({}, app.doc.dimStyle);
-      const f = (k, lbl) => { const i = h('input', { type: 'number', step: 'any', value: st[k] }); i.addEventListener('change', () => { st[k] = parseFloat(i.value); }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
-      const blk = h('select'); [['closed', 'Mũi tên đặc (Cơ khí)'], ['tick', 'Gạch chéo (Kiến trúc)'], ['dot', 'Chấm tròn']].forEach(([v, l]) => blk.append(h('option', { value: v }, l))); blk.value = st.dimblk;
-      blk.addEventListener('change', () => { st.dimblk = blk.value; });
-      const post = h('input', { type: 'text', value: st.dimpost || '' }); post.addEventListener('change', () => { st.dimpost = post.value; });
-      const body = h('div', { class: 'grid2' },
-        f('dimtxt', 'Cao chữ'), f('dimasz', 'Cỡ mũi tên'), f('dimexo', 'Hở đường gióng'), f('dimexe', 'Vượt đường gióng'),
-        f('dimgap', 'Khe chữ'), f('dimdec', 'Số thập phân'), f('dimadec', 'TP góc'), f('dimscale', 'Tỉ lệ tổng (DIMSCALE)'),
-        h('div', { class: 'field' }, h('label', {}, 'Ký hiệu đầu'), blk), h('div', { class: 'field' }, h('label', {}, 'Hậu tố'), post));
-      this.modal('Kiểu kích thước (DIMSTYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('DIMSTYLE', () => { app.doc.dimStyle = st; }); }, true]]);
+      const app = this.app, Y = CAD.Syms, { list, cur } = Y.dimList(app.doc);
+      const work = list.map((x) => ({ n: x.n, p: Object.assign({}, x.p) })); let st = work.find((x) => x.n === cur) || work[0];
+      const pick = h('select'); const grid = h('div', { class: 'grid2' });
+      const fill = () => { pick.innerHTML = ''; for (const x of work) pick.append(h('option', { value: x.n }, x.n + (x.n === cur ? ' ★' : ''))); pick.value = st.n; };
+      const build = () => {
+        const p = st.p; grid.innerHTML = '';
+        const f = (k, lbl) => { const i = h('input', { type: 'number', step: 'any', value: p[k] }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v)) p[k] = v; }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
+        const blk = h('select'); [['closed', 'Mũi tên đặc (Cơ khí)'], ['tick', 'Gạch chéo (Kiến trúc)'], ['dot', 'Chấm tròn']].forEach(([v, l]) => blk.append(h('option', { value: v }, l))); blk.value = p.dimblk;
+        blk.addEventListener('change', () => { p.dimblk = blk.value; });
+        const post = h('input', { type: 'text', value: p.dimpost || '' }); post.addEventListener('change', () => { p.dimpost = post.value; });
+        grid.append(f('dimtxt', 'Cao chữ'), f('dimasz', 'Cỡ mũi tên'), f('dimexo', 'Hở đường gióng'), f('dimexe', 'Vượt đường gióng'),
+          f('dimgap', 'Khe chữ'), f('dimdec', 'Số thập phân'), f('dimadec', 'TP góc'), f('dimscale', 'Tỉ lệ tổng (DIMSCALE)'),
+          h('div', { class: 'field' }, h('label', {}, 'Ký hiệu đầu'), blk), h('div', { class: 'field' }, h('label', {}, 'Hậu tố'), post));
+      };
+      pick.addEventListener('change', () => { st = work.find((x) => x.n === pick.value) || st; build(); });
+      const nn = h('input', { type: 'text', placeholder: CAD.t('Tên kiểu mới') });
+      const add = h('button', { class: 'btn', style: 'white-space:nowrap;flex:none', onclick: () => {
+        const n = nn.value.trim(); if (!n) return; if (work.some((x) => x.n.toUpperCase() === n.toUpperCase())) { app.print(CAD.t('Đã có kiểu kích thước') + ` "${n}".`, 'err'); return; }
+        st = { n, p: Object.assign({}, st.p) }; work.push(st); nn.value = ''; fill(); build();
+      } }, 'Tạo mới');
+      fill(); build();
+      const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add),
+        h('div', { class: 'cat', style: 'margin:6px 0;color:var(--muted)' }, CAD.t('Áp dụng: lưu các kiểu và đặt kiểu đang chọn làm hiện hành (★).')), grid);
+      this.modal('Kiểu kích thước (DIMSTYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('DIMSTYLE', () => Y.setDims(app.doc, work, st.n)); }, true]]);
+    }
+
+    /** Kiểu chữ (STYLE): tên, phông, chiều cao cố định, hệ số rộng, góc nghiêng; Áp dụng = lưu và đặt kiểu đang chọn hiện hành */
+    textStyleDialog() {
+      const app = this.app, Y = CAD.Syms; const cur = Y.curText(app.doc).n;
+      const work = Y.textList(app.doc).map((t) => Object.assign({}, t)); let st = work.find((t) => t.n === cur) || work[0];
+      const pick = h('select'); const grid = h('div', { class: 'grid2' });
+      const fill = () => { pick.innerHTML = ''; for (const t of work) pick.append(h('option', { value: t.n }, t.n + (t.n === cur ? ' ★' : ''))); pick.value = st.n; };
+      const build = () => {
+        grid.innerHTML = '';
+        const num = (k, lbl, min) => { const i = h('input', { type: 'number', step: 'any', value: +st[k] || 0 }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v) && v >= min) st[k] = v; }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
+        const font = h('input', { type: 'text', value: st.f || '' }); font.addEventListener('change', () => { st.f = font.value.trim() || 'arial.ttf'; });
+        const big = h('input', { type: 'text', value: st.b || '' }); big.addEventListener('change', () => { st.b = big.value.trim(); });
+        grid.append(h('div', { class: 'field' }, h('label', {}, 'Phông chữ'), font), h('div', { class: 'field' }, h('label', {}, 'Phông lớn (SHX)'), big),
+          num('h', 'Chiều cao (0 = hỏi)', 0), num('wf', 'Hệ số rộng', 0.01), num('ob', 'Góc nghiêng (độ)', -85));
+      };
+      pick.addEventListener('change', () => { st = work.find((t) => t.n === pick.value) || st; build(); });
+      const nn = h('input', { type: 'text', placeholder: CAD.t('Tên kiểu mới') });
+      const add = h('button', { class: 'btn', style: 'white-space:nowrap;flex:none', onclick: () => {
+        const n = nn.value.trim(); if (!n) return; if (work.some((t) => t.n.toUpperCase() === n.toUpperCase())) { app.print(CAD.t('Đã có kiểu chữ') + ` "${n}".`, 'err'); return; }
+        st = Object.assign({}, st, { n }); work.push(st); nn.value = ''; fill(); build();
+      } }, 'Tạo mới');
+      fill(); build();
+      const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add),
+        h('div', { class: 'cat', style: 'margin:6px 0;color:var(--muted)' }, CAD.t('Áp dụng: lưu các kiểu và đặt kiểu đang chọn làm hiện hành (★). Chữ mới dùng kiểu hiện hành.')), grid);
+      this.modal('Kiểu chữ (STYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('STYLE', () => Y.setTexts(app.doc, work, st.n)); }, true]]);
     }
 
     helpDialog() {

@@ -464,7 +464,7 @@
 
   /* ---------- WBLOCK: bản vẽ mới chỉ chứa một khối / các đối tượng chọn ---------- */
   function wblockDoc(doc, src) {
-    const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion;
+    const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); if (doc.syms) out.syms = E.clone(doc.syms); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion;
     let ents; const bp = src.base || { x: 0, y: 0 };
     if (src.block) { const blk = doc.blocks[String(src.block).toUpperCase()]; if (!blk) return null; ents = stripIds(blk.ents).map((x) => E.transform(x, M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0)))); }
     else ents = stripIds(src.ents || []).map((x) => E.transform(x, M.translate(-bp.x, -bp.y)));

@@ -298,6 +298,65 @@
     return g.lines.length + g.arcs.length + g.arrows.length + g.texts.length ? g : null;
   }
   /** Gắn hình khối *D vào kích thước; kiểu dự phòng (khi kích thước bị sửa) suy từ cỡ chữ trong khối */
+  /* ---------- Kiểu chữ (STYLE), kiểu kích thước (DIMSTYLE), nhóm (GROUP) → doc.syms ----------
+     doc.syms = { ts: [{ n, f, b, h, wf, ob, fl, gen }], cts, ds: [{ n, p, g, tsn }], cds, gr: [{ n, d, sel, un, ids }] }
+     ts: kiểu chữ (tên, phông, phông lớn, cao cố định, hệ số rộng, góc nghiêng độ, cờ 70, cờ sinh 71); ds: kiểu kích thước
+     (p: các biến CADIQQ dùng để vẽ, g: mọi mã DXF khác để ghi lại nguyên vẹn, tsn: kiểu chữ); gr: nhóm (id đối tượng).
+     Chỉ tạo khi bản vẽ có hơn kiểu mặc định hoặc có nhóm. */
+  const DSP = [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimtfac', 146], ['dimdec', 271, 1], ['dimadec', 179, 1], ['dimtdec', 272, 1]];
+  /** Biến vẽ kích thước từ mã DXF của một DIMSTYLE (m: mã → giá trị) */
+  function dsProps(m) {
+    const p = Object.assign({}, CAD.DEFAULT_DIMSTYLE);
+    for (const [k, c, i] of DSP) if (m.has(c)) { const v = i ? pi(m.get(c)) : pf(m.get(c)); if (isFinite(v)) p[k] = v; }
+    const post = String(m.get(3) || ''); if (post) p.dimpost = post.includes('<>') ? post.split('<>')[1] : post;
+    if (pf(m.get(142)) > 0) p.dimblk = 'tick';
+    return p;
+  }
+  /** Mã DXF của DIMSTYLE không giữ trong g: tên, handle, lớp con, handle kiểu chữ / mũi tên / kiểu đường, dữ liệu mở rộng */
+  const dsSkip = (c) => c === 2 || c === 5 || c === 105 || c === 70 || c === 100 || c === 102 || c === 330 || (c >= 340 && c <= 347) || c >= 1000;
+  function loadSyms(doc, r, hmap) {
+    const T = r.tblObjs || []; if (!T.length) return;
+    const M = (o) => { const m = new Map(); for (const [c, v] of o.g) if (!m.has(c)) m.set(c, v); return m; };
+    const hx = (v) => String(v == null ? '' : v).trim().toUpperCase(); const nm = (v) => String(v == null ? '' : v).trim();
+    const stByH = new Map(), ts = [], ds = [], gr = [];
+    for (const o of T) {
+      if (o.type !== 'STYLE') continue; const m = M(o); const n = nm(m.get(2)); const fl = pi(m.get(70)) || 0;
+      if (!n || fl & 1) continue; // kiểu hình (shape) không tên
+      stByH.set(hx(m.get(5)), n);
+      const t = { n, f: nm(m.get(3)), b: nm(m.get(4)), h: pf(m.get(40)) || 0, wf: pf(m.get(41)) || 1, ob: pf(m.get(50)) || 0, fl, gen: pi(m.get(71)) || 0 };
+      ts.push(t);
+    }
+    for (const o of T) {
+      if (o.type !== 'DIMSTYLE') continue; const m = M(o); const n = nm(m.get(2)); if (!n) continue;
+      const d = { n, p: dsProps(m), g: o.g.filter(([c]) => !dsSkip(c)) }; const tsn = stByH.get(hx(m.get(340))); if (tsn && tsn.toUpperCase() !== 'STANDARD') d.tsn = tsn;
+      ds.push(d);
+    }
+    const grpByH = new Map(); for (const o of T) if (o.type === 'GROUP') grpByH.set(hx(gv(o, 5, '')), o);
+    for (const o of T) {
+      if (o.type !== 'DICTIONARY' || !grpByH.size) continue; let name = null;
+      for (const [c, v] of o.g) {
+        if (c === 3) { name = nm(v); continue; }
+        if ((c !== 350 && c !== 360) || name == null) continue;
+        const go = grpByH.get(hx(v)); const n = name; name = null; if (!go) continue; grpByH.delete(hx(v));
+        const m = M(go); const ids = []; const seen = new Set();
+        for (const [c2, v2] of go.g) { if (c2 !== 340) continue; const e = hmap.get(hx(v2)); if (e && !seen.has(e.id)) { seen.add(e.id); ids.push(e.id); } }
+        if (!ids.length) continue;
+        const g = { n, d: nm(m.get(300)), sel: pi(m.get(71)) !== 0, ids }; if (pi(m.get(70)) & 1) g.un = true;
+        gr.push(g);
+      }
+    }
+    const h = r.header || {};
+    const cts = h.$TEXTSTYLE ? nm(h.$TEXTSTYLE[7]) : 'Standard', cds = h.$DIMSTYLE ? nm(h.$DIMSTYLE[2]) : 'Standard';
+    const std = (x) => !x || x.toUpperCase() === 'STANDARD';
+    if (ts.length <= 1 && ds.length <= 1 && !gr.length && std(cts) && std(cds)) return;
+    doc.syms = { ts, cts: cts || 'Standard', ds, cds: cds || 'Standard', gr };
+    const cur = ds.find((d) => d.n.toUpperCase() === doc.syms.cds.toUpperCase());
+    if (cur) { // kiểu hiện hành: biến của kiểu + biến header (ghi đè hiện hành)
+      const D = doc.dimStyle, ov = {}; for (const [k, v] of [['dimscale', '$DIMSCALE'], ['dimtxt', '$DIMTXT'], ['dimasz', '$DIMASZ'], ['dimdec', '$DIMDEC']]) if (h[v]) ov[k] = D[k];
+      if (h.$DIMTSZ) ov.dimblk = pf(h.$DIMTSZ[40]) > 0 ? 'tick' : cur.p.dimblk;
+      doc.dimStyle = Object.assign({}, cur.p, ov); cur.p = Object.assign({}, doc.dimStyle);
+    }
+  }
   function attachDimBlock(rec, o, ctx) {
     const bn = (gv(rec, 2, '') || '').trim().toUpperCase(); const raw = bn && ctx.blocks[bn]; if (!raw) return o;
     let g = null; try { g = dimBlockGeom(raw, o, ctx); } catch (err) { g = null; }
@@ -312,6 +371,7 @@
     let txt = gv(rec, 1, ''); txt = txt === '<>' ? '' : unescapeText(txt);
     const p10 = pt(rec, 10), p11 = pt(rec, 11), p13 = pt(rec, 13), p14 = pt(rec, 14), p15 = pt(rec, 15), p16 = pt(rec, 16);
     o.type = 'dim'; o.txt = txt;
+    if (ctx.dimNames) { const sn = ctx.dimNames.get((gv(rec, 3, '') || '').trim().toUpperCase()); if (sn) o.dst = sn; } // kiểu kích thước có tên
     const xd = xdata(rec, 'CADIQQ'); let j = null; if (xd) { try { j = JSON.parse(xd); } catch (err) { j = null; } }
     if (j && j.t === 'tol') { o.tol = j.tol; o.txt = j.txt || ''; }
     else if (txt) { // Nhận dạng dung sai từ chữ thay thế của AutoCAD
@@ -772,6 +832,7 @@
       return at < 0 ? new Map() : CAD.ACIS.fromDxfText(new TextDecoder('latin1').decode(u8.subarray(at)));
     };
     const ctx = { doc, blocks: r.blocks, unsupported: r.unsupported, styles: r.styles || {}, depth: 0, acisSrc, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
+    { const dn = (r.tblObjs || []).filter((o) => o.type === 'DIMSTYLE').map((o) => (gv(o, 2, '') || '').trim()).filter(Boolean); if (dn.length > 1) ctx.dimNames = new Map(dn.map((n) => [n.toUpperCase(), n])); }
     doc.reset();
     doc.layers = [];
     const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }
@@ -925,6 +986,7 @@
         e.assoc = { seeds: A.seeds || [], outer: (A.outerH || []).map(ids), src, sel }; CAD.Hatch.stampAssoc(e, byId, doc);
       }
     }
+    loadSyms(doc, r, hmap);
     doc.rebuildIndex();
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
     const used = CAD.Blocks.keepNames(doc);
@@ -948,6 +1010,8 @@
   };
   const esc = (s) => String(s).replace(/Ø/g, '%%c').replace(/°/g, '%%d').replace(/±/g, '%%p')
     .replace(/[^\x20-\x7E]/g, (ch) => '\\U+' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+  /** Tên kiểu trong DXF R12: chữ, số, _ - $ (bỏ dấu tiếng Việt) */
+  const r12n = (n) => String(n).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31) || '_';
   const num = (v) => { if (!isFinite(v)) return '0.0'; if (Math.abs(v) >= 1e21) return String(v); /* dạng mũ: giữ nguyên */ const s = (Math.abs(v) < 1e-12 ? 0 : v).toFixed(10).replace(/0+$/, ''); return s.endsWith('.') ? s + '0' : s; };
 
   /** Ghi DXF: mặc định R2018 (AC1032); { version: 'R12' } → AC1009 */
@@ -976,6 +1040,8 @@
     w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$ATTMODE'); w(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1);
     w(9, '$TEXTSIZE'); w(40, doc.textH);
     w(9, '$CLAYER'); w(8, doc.curLayer);
+    { const SY = doc.syms, ok = (n, L) => n && (L || []).some((x) => x.n.toUpperCase() === String(n).toUpperCase()) && String(n).toUpperCase() !== 'STANDARD';
+      w(9, '$TEXTSTYLE'); w(7, SY && ok(SY.cts, SY.ts) ? r12n(SY.cts) : 'STANDARD'); w(9, '$DIMSTYLE'); w(2, SY && ok(SY.cds, SY.ds) ? r12n(SY.cds) : 'STANDARD'); }
     w(9, '$DIMSCALE'); w(40, doc.dimStyle.dimscale);
     w(9, '$DIMASZ'); w(40, doc.dimStyle.dimasz);
     w(9, '$DIMTXT'); w(40, doc.dimStyle.dimtxt);
@@ -999,6 +1065,17 @@
     w(40, hasExt ? Math.max(ext.maxy - ext.miny, (ext.maxx - ext.minx) * 0.6) * 1.1 || 100 : 297); w(41, 1.6); w(42, 50); w(43, 0); w(44, 0); w(50, 0); w(51, 0);
     wi(71, 0); wi(72, 100); wi(73, 1); wi(74, 3); wi(75, 0); wi(76, 0); wi(77, 0); wi(78, 0);
     w(0, 'ENDTAB');
+    // kiểu chữ / kiểu kích thước theo bản vẽ (R12: không có nhóm)
+    const SY = doc.syms || null; const UP = (x) => String(x || '').toUpperCase();
+    const r12ts = [{ n: 'STANDARD', std: true }], tsU = new Set(['STANDARD']);
+    const addT = (t) => { const u = UP(t.n); if (!u || tsU.has(u)) return; tsU.add(u); r12ts.push(t); };
+    for (const t of (SY && SY.ts) || []) addT(t);
+    for (const list of [doc.model, ...Object.values(doc.blocks).map((b) => b.ents || [])]) for (const e of list) if ((e.type === 'text' || e.type === 'attdef') && e.style) addT({ n: String(e.style) });
+    const r12st = (e) => (e && e.style && tsU.has(UP(e.style)) && UP(e.style) !== 'STANDARD' ? r12n(String(e.style)) : null);
+    const r12ds = [{ n: 'STANDARD', std: true, p: CAD.DEFAULT_DIMSTYLE }]; const cdsU = UP(SY && SY.cds) || 'STANDARD';
+    for (const d of (SY && SY.ds) || []) { if (UP(d.n) === 'STANDARD') r12ds[0].p = d.p; else r12ds.push({ n: d.n, p: d.p }); }
+    for (const d of r12ds) d.cur = UP(d.n) === cdsU; if (!r12ds.some((d) => d.cur)) r12ds[0].cur = true;
+    const r12dn = (e) => { if (r12ds.length < 2) return null; const u = UP(e.dst) || cdsU; const d = r12ds.find((x) => UP(x.n) === u) || r12ds.find((x) => x.cur); return d.std ? 'STANDARD' : r12n(d.n); };
     w(0, 'TABLE'); w(2, 'LTYPE'); wi(70, usedLt.size);
     for (const name of usedLt) {
       const lt = CAD.LINETYPES[name] || CAD.LINETYPES.CONTINUOUS;
@@ -1012,16 +1089,22 @@
       w(0, 'LAYER'); w(2, esc(l.name)); wi(70, (l.frozen ? 1 : 0) | (l.locked ? 4 : 0)); wi(62, l.on ? aci : -aci); w(6, (l.lt || 'CONTINUOUS').toUpperCase());
     }
     w(0, 'ENDTAB');
-    w(0, 'TABLE'); w(2, 'STYLE'); wi(70, 1);
-    w(0, 'STYLE'); w(2, 'STANDARD'); wi(70, 0); w(40, 0); w(41, 1); w(50, 0); wi(71, 0); w(42, 2.5); w(3, 'txt'); w(4, '');
+    w(0, 'TABLE'); w(2, 'STYLE'); wi(70, r12ts.length);
+    for (const t of r12ts) { w(0, 'STYLE'); w(2, t.std ? 'STANDARD' : r12n(t.n)); wi(70, (t.fl || 0) & 4); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, +t.ob || 0); wi(71, t.gen || 0); w(42, +t.h || 2.5); w(3, t.std ? 'txt' : esc(t.f || 'txt')); w(4, esc(t.b || '')); }
     w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'VIEW'); wi(70, 0); w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'UCS'); wi(70, 0); w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'APPID'); wi(70, 2); w(0, 'APPID'); w(2, 'ACAD'); wi(70, 0); w(0, 'APPID'); w(2, 'CADIQQ'); wi(70, 0); w(0, 'ENDTAB');
-    w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, 1);
-    w(0, 'DIMSTYLE'); w(2, 'STANDARD'); wi(70, 0);
-    w(40, doc.dimStyle.dimscale); w(41, doc.dimStyle.dimasz); w(42, doc.dimStyle.dimexo); w(44, doc.dimStyle.dimexe);
-    w(140, doc.dimStyle.dimtxt); w(147, doc.dimStyle.dimgap); w(142, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimasz : 0);
+    w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, r12ds.length);
+    for (const d of r12ds) {
+      const p = d.cur ? doc.dimStyle : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
+      w(0, 'DIMSTYLE'); w(2, d.std ? 'STANDARD' : r12n(d.n)); wi(70, 0); w(3, esc(p.dimpost || '')); w(4, ''); w(5, ''); w(6, ''); w(7, '');
+      // R12 bắt buộc đủ bộ mã theo thứ tự: lấy của kiểu (mã DXF gốc rồi biến CADIQQ), còn lại mặc định ISO
+      const m = new Map([[43, 3.75], [141, 2.5], [143, 25.4], [144, 1], [146, 1], [77, 1], [78, 8], [171, 2], [172, 1]]); for (const [c, v] of d.g || []) m.set(c, v);
+      Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimasz : 0 }).forEach(([c, v]) => m.set(+c, v));
+      for (const c of [40, 41, 42, 43, 44, 45, 46, 47, 48, 140, 141, 142, 143, 144, 145, 146, 147]) w(c, +m.get(c) || 0);
+      for (const c of [71, 72, 73, 74, 75, 76, 77, 78, 170, 171, 172, 173, 174, 175, 176, 177, 178]) wi(c, Math.round(+m.get(c) || 0));
+    }
     w(0, 'ENDTAB');
     w(0, 'ENDSEC');
 
@@ -1083,7 +1166,7 @@
         case 'text': {
           const lines = E.textLines(e);
           if (lines.length > 1) { (E.explode(e) || []).forEach((t) => writeEnt(t, lay)); break; }
-          w(0, 'TEXT'); props(e, lay); wp(10, e.p); w(40, e.h); w(1, esc(e.text));
+          w(0, 'TEXT'); props(e, lay); wp(10, e.p); w(40, e.h); w(1, esc(e.text)); if (r12st(e)) w(7, r12st(e));
           if (e.rot) w(50, G.deg(e.rot));
           if (e.wf && e.wf !== 1) w(41, e.wf);
           const ha = e.ha || 0, va = e.va || 0;
@@ -1148,9 +1231,9 @@
         case 'dim': {
           const bname = '*D' + (dn++);
           dimBlocks.push({ name: bname, ents: E.explode(e, doc) });
-          const g = E.dimGeom(e, doc.dimStyle);
+          const g = E.dimGeom(e, E.dimSt(doc, e));
           const tp = g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
-          w(0, 'DIMENSION'); props(e, lay); w(2, bname);
+          w(0, 'DIMENSION'); props(e, lay); w(2, bname); if (r12dn(e)) w(3, r12dn(e));
           if (e.dt === 'linear' || e.dt === 'aligned') {
             wp(10, g.defPts ? g.defPts[1] : e.p3); wp(11, tp); wi(70, e.dt === 'linear' ? 32 : 33); w(1, dimTxtOut(e));
             wp(13, e.p1); wp(14, e.p2); if (e.dt === 'linear') w(50, G.deg(e.rot || 0));

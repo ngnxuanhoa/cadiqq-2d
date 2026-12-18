@@ -829,7 +829,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -868,6 +868,10 @@ enum Spec {
     Hatch,
     /// MLINESTYLE (R2018+): handle kiểu đường của từng đường thành phần
     MlStyle(i64),
+    /// DIMSTYLE: số handle sau khối xref (340 kiểu chữ, 341–344 mũi tên, 345–347 kiểu đường)
+    DimSt(usize),
+    /// GROUP: số đối tượng
+    Group(i64),
 }
 
 fn text_common(r: &mut Bits, o: &mut Obj, ver: u32) {
@@ -925,6 +929,8 @@ fn att_mtext(r: &mut Bits, o: &mut Obj) {
     let ad = r.bs(); if ad > 0 { r.bytes(ad as usize); r.bs(); }
     set(o, K::mtIp, p3(ip)); set(o, K::xdir, p3(xd)); set(o, K::width, n(w)); set(o, K::mtHt, n(ht)); set(o, K::attach, n(at as f64)); set(o, K::mtText, Val::S(t));
 }
+/// Chỉ số màu ACI của một CMC (K::idx)
+fn gnum_obj(c: &Obj) -> f64 { for (k, v) in c { if *k == K::idx { if let Val::N(x) = v { return *x; } } } 0.0 }
 fn table_common(r: &mut Bits, o: &mut Obj) {
     let t = r.t(); set(o, K::name, Val::S(t));
     if r.ver >= R2007 { r.b(); r.b(); } else { r.b(); r.bs(); r.b(); }
@@ -1236,11 +1242,41 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         }
         "STYLE" => { // kiểu chữ: dọc, tệp hình, cao cố định, hệ số rộng, góc nghiêng, sinh chữ, cao cuối, phông, phông lớn
             table_common(r, o);
-            r.b(); r.b(); let h = r.bd(); set(o, K::ht, n(h)); let w = r.bd(); set(o, K::wf, n(w)); let ob = r.bd(); set(o, K::obl, n(ob));
-            r.rc(); r.bd(); let f = r.t(); set(o, K::src, Val::S(f)); let bf = r.t(); set(o, K::desc, Val::S(bf));
+            let vert = r.b(); let shp = r.b(); set(o, K::flags, n((shp | (vert << 2)) as f64));
+            let h = r.bd(); set(o, K::ht, n(h)); let w = r.bd(); set(o, K::wf, n(w)); let ob = r.bd(); set(o, K::obl, n(ob));
+            let gen = r.rc(); set(o, K::fl, n(gen as f64)); let lh = r.bd(); set(o, K::ph, n(lh)); let f = r.t(); set(o, K::src, Val::S(f)); let bf = r.t(); set(o, K::desc, Val::S(bf));
             Spec::None
         }
-        "APPID" | "DIMSTYLE" => { table_common(r, o); Spec::None }
+        "APPID" => { table_common(r, o); Spec::None }
+        "DIMSTYLE" => { // biến kích thước (R2000+, thứ tự như bộ ghi dwgw::dim_vars): K::dv = [mã DXF, giá trị, …]
+            table_common(r, o);
+            if v < R2000 { return Ok(Spec::None); }
+            let mut dv: Vec<Val> = Vec::with_capacity(140);
+            macro_rules! put { ($c:expr, $x:expr) => {{ dv.push(n($c as f64)); dv.push($x); }}; }
+            let post = r.t(); put!(3, Val::S(post)); let apost = r.t(); put!(4, Val::S(apost));
+            for c in [40, 41, 42, 43, 44, 45, 46, 47, 48] { let x = r.bd(); put!(c, n(x)); }
+            if v >= R2007 { let a = r.bd(); put!(49, n(a)); let b = r.bd(); put!(50, n(b)); let f = r.bs(); put!(69, n(f as f64)); let c = r.cmc(); put!(70, n(gnum_obj(&c))); }
+            for c in [71, 72, 73, 74, 75, 76] { let x = r.b(); put!(c, n(x as f64)); }
+            for c in [77, 78, 79] { let x = r.bs(); put!(c, n(x as f64)); }
+            if v >= R2007 { let x = r.bs(); put!(90, n(x as f64)); }
+            for c in [140, 141, 142, 143, 144, 145, 146, 147, 148] { let x = r.bd(); put!(c, n(x)); }
+            let x = r.b(); put!(170, n(x as f64)); let x = r.bs(); put!(171, n(x as f64));
+            for c in [172, 173, 174, 175] { let x = r.b(); put!(c, n(x as f64)); }
+            for c in [176, 177, 178] { let k = r.cmc(); put!(c, n(gnum_obj(&k))); }
+            for c in [179, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280] { let x = r.bs(); put!(c, n(x as f64)); }
+            let x = r.b(); put!(281, n(x as f64)); let x = r.b(); put!(282, n(x as f64));
+            for c in [283, 284, 285, 286] { let x = r.bs(); put!(c, n(x as f64)); }
+            let x = r.b(); put!(288, n(x as f64)); let x = r.bs(); put!(289, n(x as f64));
+            if v >= R2007 { let x = r.b(); put!(290, n(x as f64)); }
+            if v >= R2010 { let x = r.b(); put!(295, n(x as f64)); r.bd(); r.t(); r.bd(); r.t(); }
+            let x = r.bs(); put!(371, n(x as f64)); let x = r.bs(); put!(372, n(x as f64)); r.b();
+            set(o, K::dv, Val::A(dv));
+            Spec::DimSt(if v >= R2007 { 8 } else { 5 })
+        }
+        "GROUP" => { // nhóm: mô tả, không tên, chọn được, các đối tượng
+            let d = r.t(); set(o, K::desc, Val::S(d)); let un = r.bs(); set(o, K::flags, n(un as f64)); let sel = r.bs(); set(o, K::on, n(sel as f64));
+            let nh = r.bl() as i64; Spec::Group(nh.clamp(0, 10_000_000))
+        }
         "BLOCK_CONTROL" => Spec::BlockControl(r.bl() as i64),
         "LAYOUT" => {
             // thiết lập in (thứ tự như CAD.Layout.sheetFromPlot): cờ, lề, gốc in, đơn vị, loại in, cửa sổ, tỉ lệ; rồi giới hạn, phạm vi
@@ -1546,6 +1582,8 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
         }
         Some(Spec::Dim) => { let d = hr.h(); set(&mut o, K::dimstyleH, n(d)); let b = hr.h(); set(&mut o, K::blockH, n(b)); }
         Some(Spec::MlStyle(c)) => { let a = hr.list(c, 1000); set(&mut o, K::hs, a); }
+        Some(Spec::DimSt(c)) => { hr.h(); let a = hr.list(c as i64, 16); set(&mut o, K::hs, a); }
+        Some(Spec::Group(c)) => { let a = hr.list(c, 10_000_000); set(&mut o, K::items, a); }
         Some(Spec::Hatch) => {
             for (pp, nsrc) in paths.iter_mut() { let a = hr.list(*nsrc, 1_000_000); pp.push((K::src, a)); }
         }

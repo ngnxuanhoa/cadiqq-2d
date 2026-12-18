@@ -721,7 +721,7 @@
       // Kích thước / dung sai hình học: đường, cung, mũi tên (tam giác / chấm), chữ
       const prepDim = (x) => {
         if (!AT || !FILL) return null;
-        const g = x.type === 'fcf' ? CAD.Tol.fcfGeom(x) : E.dimGeom(x, doc.dimStyle);
+        const g = x.type === 'fcf' ? CAD.Tol.fcfGeom(x) : E.dimGeom(x, E.dimSt(doc, x));
         for (const q of g.texts) if (q.s && !AT.glyphsOk(q.s)) return null;
         return g;
       };

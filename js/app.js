@@ -348,7 +348,7 @@
       if (!this.cmd) { const g = this.gripAt(sx, sy); if (g) { this.startGrip(g); return; } }
       const e = this.pick(sx, sy);
       if (e) {
-        if (ev.shiftKey) this.selection.delete(e.id); else this.selection.add(e.id);
+        for (const id of this.grpIds([e.id])) { if (ev.shiftKey) this.selection.delete(id); else this.selection.add(id); }
         this.onSelChange(); return;
       }
       this.win = { a: w, sx, sy, shift: ev.shiftKey, t: performance.now() };
@@ -363,13 +363,14 @@
       const a = this.win.a; this.win = null; this.view.selRect = null;
       const crossing = b.x < a.x;
       const R = { minx: Math.min(a.x, b.x), maxx: Math.max(a.x, b.x), miny: Math.min(a.y, b.y), maxy: Math.max(a.y, b.y) };
-      let n = 0;
+      let n = 0; const hit = [];
       const av = this.view.paperFrame && this.doc.activeVp(); const fz = av && av.frz && av.frz.length ? av.frz : null;
       for (const e of CAD.Spatial.query(this.doc, this.doc.entities, R)) {
         if (!this.doc.isVisible(e) || (fz && fz.includes(this.doc.layerOf(e).name))) continue;
         const bb = this.view.bb(e); if (bb.maxx < R.minx || bb.minx > R.maxx || bb.maxy < R.miny || bb.miny > R.maxy) continue;
-        if (crossing ? E.crossRect(e, R, this.doc) : E.inRect(e, R, this.doc)) { if (shift) this.selection.delete(e.id); else this.selection.add(e.id); n++; }
+        if (crossing ? E.crossRect(e, R, this.doc) : E.inRect(e, R, this.doc)) { hit.push(e.id); n++; }
       }
+      for (const id of this.grpIds(hit)) { if (shift) this.selection.delete(id); else this.selection.add(id); }
       if (this.cmd) this.print(`Tìm thấy ${n}, tổng cộng ${this.selection.size}.`);
       this.onSelChange();
     }
@@ -650,7 +651,7 @@
       for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
       const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
       d.reset();
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode });
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, syms: M.syms });
       d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); d.emit('change'); d.emit('layers');
       return M.st;
     }
@@ -925,11 +926,13 @@
       if (native && native.autosaveLatest) { native.autosaveLatest().then((raw) => later(() => apply(raw || ls())), () => later(() => apply(ls()))); return; }
       later(() => apply(ls()));
     }
-    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec })); } catch (e) { /* */ } }
+    /** Chọn theo nhóm (PICKSTYLE): thêm mọi đối tượng cùng nhóm chọn được */
+    grpIds(ids) { return this.pickGroup === false || !ids.length ? ids : CAD.Syms.expand(this.doc, ids); }
+    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
     loadSettings() {
       try {
         const s = JSON.parse(localStorage.getItem('cadiqq.settings') || 'null'); if (!s) return;
-        Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4;
+        Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false;
       } catch (e) { /* */ }
     }
   }

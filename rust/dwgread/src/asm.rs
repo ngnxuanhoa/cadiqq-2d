@@ -449,6 +449,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
                 rec.tys = None; rec.ty = "DIMENSION";
                 let bn = gn(o, K::blockH).and_then(|h| x.blk_name.get(&hk(h))).cloned().unwrap_or_default();
                 g.push((2, GV::I(bn))); g.push((70, GV::N((i32of(dt) | 32) as f64))); g.push((1, GV::S(txt(K::text))));
+                if let Some(nm) = gn(o, K::dimstyleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((3, GV::S(nm.clone()))); }
                 for (k, kk) in [(10, K::p10), (11, K::tm), (12, K::p12), (13, K::p13), (14, K::p14), (15, K::p15), (16, K::p16)] {
                     if let Some(p) = gpt(o, kk) { P!(k, p); }
                 }
@@ -600,6 +601,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     for (h, o) in objs.iter() {
         match gtype(o) {
             "APPID" => { app_name.insert(hk(*h), name_of(o)); }
+            "DIMSTYLE" => { let nm = name_of(o); if !nm.is_empty() { st_name.insert(hk(*h), nm); } } // tên kiểu kích thước (mã 3 của DIMENSION)
             "STYLE" => {
                 let nm = name_of(o);
                 if !nm.is_empty() { st_name.insert(hk(*h), nm.clone()); styles.set(upper(&nm), vec![gnum(o, K::wf), gnum(o, K::ht), gnum(o, K::obl)]); }
@@ -855,6 +857,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     if let Some(v) = &hv {
         let n = |k: &str| v.iter().rev().find(|e| e.0 == k).and_then(|e| if let HVal::N(x) = e.1 { Some(x) } else { None });
         if let Some(cl) = n("CLAYER") { if let Some(i) = get(Some(cl)) { if gtype(&objs[i].1) == "LAYER" { hd.push(("$CLAYER", vec![("8", GV::S(name_of(&objs[i].1)))])); } } }
+        for (k, ty, hk2, c) in [("TEXTSTYLE", "STYLE", "$TEXTSTYLE", "7"), ("DIMSTYLE", "DIMSTYLE", "$DIMSTYLE", "2")] {
+            if let Some(i) = get(n(k)) { if gtype(&objs[i].1) == ty { let nm = name_of(&objs[i].1); if !nm.is_empty() { hd.push((hk2, vec![(c, GV::S(nm))])); } } }
+        }
         if let Some(x) = n("LTSCALE") { if ok(x) && x > 0.0 { hd.push(("$LTSCALE", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("TEXTSIZE") { if ok(x) && x > 0.0 { hd.push(("$TEXTSIZE", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("TILEMODE") { if ok(x) { hd.push(("$TILEMODE", vec![("70", GV::N(x))])); } }
@@ -879,6 +884,45 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     for (k, d) in &ltypes.list { out.str16(k); out.u8(3); out.u32(d.len() as u32); for x in d { out.u8(6); out.f64(*x); } }
     out.key(K::styles); out.u8(18); out.u32(styles.list.len() as u32);
     for (k, d) in &styles.list { out.str16(k); out.u8(3); out.u32(d.len() as u32); for x in d { out.u8(6); out.f64(*x); } }
+    // Bản ghi thô STYLE / DIMSTYLE / GROUP (+ từ điển ACAD_GROUP) dạng mã DXF để JS giữ nguyên khi ghi lại
+    {
+        let num = |o: &Obj, k: K| -> f64 { gn(o, k).filter(|x| x.is_finite()).unwrap_or(0.0) };
+        let st = |o: &Obj, k: K| -> U16 { gstr(o, k).map(|s| s16(s, cp)).unwrap_or_default() };
+        let mut tbl: Vec<(&'static str, G)> = Vec::new(); let mut grp: std::collections::HashSet<u64> = std::collections::HashSet::new();
+        for (h, o) in objs.iter() {
+            match gtype(o) {
+                "STYLE" => tbl.push(("STYLE", vec![(5, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(num(o, K::flags))), (40, GV::N(num(o, K::ht))), (41, GV::N(num(o, K::wf))),
+                    (50, GV::N(num(o, K::obl).to_degrees())), (71, GV::N(num(o, K::fl))), (42, GV::N(num(o, K::ph))), (3, GV::S(st(o, K::src))), (4, GV::S(st(o, K::desc)))])),
+                "DIMSTYLE" => {
+                    let mut g: G = vec![(105, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(0.0))];
+                    if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { match c { [Val::N(k), _] if matches!(*k as i32, 49 | 50 | 69 | 70 | 90 | 290 | 295) => {} [Val::N(k), Val::N(x)] => g.push((*k as i32, GV::N(*x))), [Val::N(k), Val::S(t)] => g.push((*k as i32, GV::S(s16(t, cp)))), _ => {} } } }
+                    if let Some(a) = garr(o, K::hs) { for (i, v) in a.iter().enumerate() { if let Val::N(x) = v { if *x != 0.0 && i < 8 { g.push((340 + i as i32, GV::S(hex(*x)))); } } } }
+                    tbl.push(("DIMSTYLE", g));
+                }
+                "GROUP" => {
+                    grp.insert(hk(*h));
+                    let mut g: G = vec![(5, GV::S(hex(*h))), (300, GV::S(st(o, K::desc))), (70, GV::N(num(o, K::flags))), (71, GV::N(num(o, K::on)))];
+                    if let Some(a) = garr(o, K::items) { for v in a { if let Val::N(x) = v { if *x != 0.0 { g.push((340, GV::S(hex(*x)))); } } } }
+                    tbl.push(("GROUP", g));
+                }
+                _ => {}
+            }
+        }
+        if !grp.is_empty() {
+            for (h, o) in objs.iter() {
+                if gtype(o) != "DICTIONARY" { continue; }
+                let (Some(nm), Some(it)) = (garr(o, K::names), garr(o, K::items)) else { continue };
+                if !it.iter().any(|v| matches!(v, Val::N(x) if grp.contains(&hk(*x)))) { continue; }
+                let mut g: G = vec![(5, GV::S(hex(*h)))];
+                for (a, b) in nm.iter().zip(it.iter()) { if let (Val::S(t), Val::N(x)) = (a, b) { g.push((3, GV::S(s16(t, cp)))); g.push((350, GV::S(hex(*x)))); } }
+                tbl.push(("DICTIONARY", g));
+            }
+        }
+        if !tbl.is_empty() {
+            out.key(K::tblObjs); out.u8(3); out.u32(tbl.len() as u32);
+            for (ty, g) in &tbl { out.u8(1); out.key(K::type_); out.istr(&lit(ty)); out.key(K::g); w_g(out, g); out.u8(255); }
+        }
+    }
     out.key(K::layoutObjs); out.u8(3); out.u32(layouts.len() as u32);
     for (name, tab, w, h, rot, br, ps) in &layouts {
         out.u8(1);

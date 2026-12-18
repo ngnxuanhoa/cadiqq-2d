@@ -161,6 +161,12 @@
 
   /* ---------- Kích thước (dimension) ---------- */
   CAD.DEFAULT_DIMSTYLE = { dimtxt: 2.5, dimasz: 2.5, dimexo: 0.625, dimexe: 1.25, dimgap: 0.625, dimdec: 2, dimadec: 0, dimscale: 1, dimblk: 'closed', dimpost: '' };
+  /** Kiểu kích thước của một kích thước: kiểu có tên trong bản vẽ (e.dst, doc.syms.ds) hoặc kiểu hiện hành (doc.dimStyle) */
+  E.dimSt = (doc, e) => {
+    if (!doc) return null; const S = doc.syms;
+    if (e && e.dst && S && S.ds && String(e.dst).toUpperCase() !== String(S.cds || 'Standard').toUpperCase()) { const u = String(e.dst).toUpperCase(); const d = S.ds.find((x) => x.n.toUpperCase() === u); if (d) return d.p; }
+    return doc.dimStyle;
+  };
   const readable = (r) => { r = G.normAng(r); if (r > Math.PI / 2 + 1e-6 && r <= Math.PI * 1.5 + 1e-6) return { r: r - Math.PI, flip: true }; return { r, flip: false }; };
   E.dimValue = (e) => {
     switch (e.dt) {
@@ -292,7 +298,7 @@
       case 'point': return [[e.p, e.p]];
       case 'solid': { const p = E.solidPts(e); return [[...p, p[0]]]; }
       case 'dim': {
-        const g = E.dimGeom(e, doc && doc.dimStyle); const out = g.lines.map((l) => l.slice());
+        const g = E.dimGeom(e, E.dimSt(doc, e)); const out = g.lines.map((l) => l.slice());
         g.arcs.forEach((a) => out.push(arcPts(a.c, a.r, a.a1, a.a2)));
         g.arrows.forEach((a) => { if (a.pts) out.push([...a.pts, a.pts[0]]); });
         g.texts.forEach((t) => { const c = E.textCorners({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }); out.push([...c, c[0]]); });
@@ -353,7 +359,7 @@
       default: {
         let d = Infinity;
         for (const pl of E.tess(e, doc)) for (let i = 0; i < pl.length - 1; i++) d = Math.min(d, G.distToSeg(p, pl[i], pl[i + 1]));
-        if (e.type === 'dim') for (const t of E.dimGeom(e, doc && doc.dimStyle).texts) d = Math.min(d, E.hitDist({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, p));
+        if (e.type === 'dim') for (const t of E.dimGeom(e, E.dimSt(doc, e)).texts) d = Math.min(d, E.hitDist({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, p));
         return d;
       }
     }
@@ -391,7 +397,7 @@
       case 'text': s.ins.push(e.p); break;
       case 'solid': s.end.push(...E.solidPts(e)); break;
       case 'dim': {
-        const g = E.dimGeom(e, doc && doc.dimStyle);
+        const g = E.dimGeom(e, E.dimSt(doc, e));
         if (e.p1) s.node.push(e.p1, e.p2);
         if (g.defPts) s.end.push(...g.defPts);
         break;
@@ -494,7 +500,7 @@
       return E.plineSegs(e).map((P) => P.k === 'L' ? mk({ type: 'line', p1: P.a, p2: P.b }) : mk({ type: 'arc', c: P.c, r: P.r, a1: P.a1, a2: P.a2 }));
     }
     if (e.type === 'dim') {
-      const g = E.dimGeom(e, doc && doc.dimStyle); const out = [];
+      const g = E.dimGeom(e, E.dimSt(doc, e)); const out = [];
       g.lines.forEach((l) => out.push(mk({ type: 'line', p1: l[0], p2: l[1] })));
       g.arcs.forEach((a) => out.push(mk({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 })));
       g.arrows.forEach((a) => { if (a.pts) out.push(mk({ type: 'solid', pts: [a.pts[0], a.pts[1], a.pts[2], a.pts[2]] })); else out.push(mk({ type: 'circle', c: a.c, r: a.r })); });

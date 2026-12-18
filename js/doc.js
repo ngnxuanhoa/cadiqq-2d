@@ -8,7 +8,7 @@
 
     reset() {
       this.model = []; this.layouts = []; this.space = 'MODEL'; this.vpId = null;
-      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode;
+      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms;
       this.dropped = null; // đối tượng của file gốc bị bỏ qua khi mở (chưa hỗ trợ): lưu đè sẽ mất
       this.asId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // khoá tự lưu của bản vẽ chưa có tên file
       this.layers = [{ name: '0', color: 7, lt: 'CONTINUOUS', lw: 0.25, on: true, frozen: false, locked: false, plot: true }];
@@ -101,6 +101,7 @@
     get(id) { return this.index.get(id); }
     add(e, silent) {
       if (!e.id) e.id = this.nextId++;
+      if (e.type === 'dim' && !e.dst && this.syms) { const dn = Syms.newDimName(this); if (dn) e.dst = dn; } // kiểu kích thước hiện hành
       if (!e.layer) e.layer = this.curLayer;
       if (e.color === undefined) e.color = this.curColor;
       if (e.lt === undefined) e.lt = this.curLt;
@@ -134,7 +135,7 @@
 
     /* ----- Hoàn tác ----- */
     state() {
-      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode });
+      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, syms: this.syms });
     }
     load(json) {
       const s = typeof json === 'string' ? JSON.parse(json) : json;
@@ -142,6 +143,7 @@
       this.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); this.ltscale = s.ltscale || 1;
       this.nextId = s.nextId || (this.allEntities().reduce((m, e) => Math.max(m, e.id || 0), 0) + 1);
       this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode;
+      if (s.syms) this.syms = s.syms; else delete this.syms; // kiểu chữ, kiểu kích thước có tên, nhóm
       this.rebuildIndex(); if (this.undo_) this.undo_.base = null;
     }
 
@@ -187,7 +189,7 @@
      Danh sách mô hình lớn dùng nhật ký của chỉ mục không gian (CAD.Spatial) để khỏi băm lại toàn bộ. */
   const SIG = (o) => CAD.Spatial.sigOf(o);
   const MAX_STEPS = 200, MAX_BYTES = 192 * 1024 * 1024;
-  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, space: d.space });
+  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, space: d.space, syms: d.syms || null });
   class UndoLog {
     constructor(doc) { this.doc = doc; this.stack = []; this.redo = []; this.cur = null; this.base = null; this.bytes = 0; this.primeAt = 0; }
     /** Bản nền: m = id → {o, s, j} (đối tượng, chữ ký, JSON); ids = thứ tự mô hình */
@@ -363,6 +365,7 @@
         const s = JSON.parse(r.meta[k]); b.meta = r.meta[k];
         d.layers = s.layers; d.curLayer = s.curLayer; d.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); d.ltscale = s.ltscale || 1;
         d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode;
+        if (s.syms) d.syms = s.syms; else delete d.syms;
         d.space = s.space && d.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL';
         b.meta = metaOf(d);
       } else if (r.lay && d.space !== 'MODEL' && !d.layouts.some((l) => l.name === d.space)) d.space = 'MODEL';
@@ -420,4 +423,72 @@
   };
 
   CAD.Doc = Doc;
+
+  /* ======================= Kiểu chữ, kiểu kích thước có tên, nhóm (doc.syms) =======================
+     doc.syms (xem dxf.js loadSyms) chỉ có khi bản vẽ dùng hơn kiểu mặc định hoặc có nhóm; các hàm dưới tạo khi cần. */
+  const UP = (x) => String(x == null ? '' : x).toUpperCase();
+  const Syms = {
+    ensure(d) {
+      if (!d.syms) d.syms = { ts: [{ n: 'Standard', f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }], cts: 'Standard', ds: [{ n: 'Standard', p: Object.assign({}, d.dimStyle), g: [] }], cds: 'Standard', gr: [] };
+      const S = d.syms; S.ts = S.ts || []; S.ds = S.ds || []; S.gr = S.gr || [];
+      if (!S.ts.some((t) => UP(t.n) === 'STANDARD')) S.ts.unshift({ n: 'Standard', f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 });
+      if (!S.ds.some((x) => UP(x.n) === UP(S.cds || 'Standard'))) S.ds.unshift({ n: S.cds || 'Standard', p: Object.assign({}, d.dimStyle), g: [] });
+      return S;
+    },
+    /** Danh sách kiểu kích thước [{ n, p }] (kiểu hiện hành mang biến hiện hành doc.dimStyle) và tên kiểu hiện hành */
+    dimList(d) {
+      const S = d.syms; if (!S || !S.ds || !S.ds.length) return { list: [{ n: 'Standard', p: Object.assign({}, d.dimStyle) }], cur: 'Standard' };
+      const cur = S.cds || 'Standard';
+      const list = S.ds.map((x) => ({ n: x.n, p: Object.assign({}, CAD.DEFAULT_DIMSTYLE, UP(x.n) === UP(cur) ? d.dimStyle : x.p) }));
+      if (!list.some((x) => UP(x.n) === UP(cur))) list.unshift({ n: cur, p: Object.assign({}, d.dimStyle) });
+      return { list, cur };
+    },
+    /** Ghi danh sách kiểu kích thước (từ hộp thoại) và đặt kiểu hiện hành; kích thước chưa có kiểu giữ kiểu hiện hành cũ */
+    setDims(d, list, cur) {
+      if (!d.syms && list.length === 1 && UP(list[0].n) === 'STANDARD') { d.dimStyle = Object.assign({}, list[0].p); return; }
+      const S = Syms.ensure(d), old = S.cds || 'Standard';
+      const ds = list.map((x) => { const o = S.ds.find((y) => UP(y.n) === UP(x.n)); return Object.assign({ g: [] }, o || {}, { n: x.n, p: Object.assign({}, x.p) }); });
+      S.ds = ds;
+      if (UP(cur) !== UP(old)) for (const e of Syms.allEnts(d)) if (e.type === 'dim' && !e.dst) e.dst = old;
+      S.cds = (ds.find((x) => UP(x.n) === UP(cur)) || ds[0]).n;
+      d.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, ds.find((x) => x.n === S.cds).p);
+    },
+    /** Kiểu kích thước cho kích thước mới: tên kiểu hiện hành khi bản vẽ có kiểu có tên */
+    newDimName(d) { return d.syms && d.syms.ds && d.syms.ds.length > 1 ? d.syms.cds || 'Standard' : null; },
+    allEnts(d) { const out = [...d.model]; for (const L of d.layouts) out.push(...L.ents); for (const b of Object.values(d.blocks)) if (b.ents) out.push(...b.ents); return out; },
+    /* ----- kiểu chữ ----- */
+    textList(d) { return d.syms && d.syms.ts && d.syms.ts.length ? d.syms.ts : [{ n: 'Standard', f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }]; },
+    curText(d) { const L = Syms.textList(d), c = UP(d.syms && d.syms.cts); return L.find((t) => UP(t.n) === c) || L[0]; },
+    setTexts(d, list, cur) {
+      if (!d.syms && list.length === 1 && UP(list[0].n) === 'STANDARD' && UP(cur) === 'STANDARD') return;
+      const S = Syms.ensure(d); S.ts = list.map((t) => Object.assign({ f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }, t));
+      S.cts = (S.ts.find((t) => UP(t.n) === UP(cur)) || S.ts[0]).n;
+    },
+    /** Gán kiểu chữ hiện hành cho chữ mới (tên, hệ số rộng) */
+    applyText(d, e) { const t = Syms.curText(d); if (!t || UP(t.n) === 'STANDARD') return e; e.style = t.n; if (t.wf && t.wf !== 1 && !(e.wf && e.wf !== 1)) e.wf = t.wf; return e; },
+    /* ----- nhóm ----- */
+    groups(d) { return (d.syms && d.syms.gr) || []; },
+    /** Thêm nhóm: name rỗng → nhóm không tên (*A) */
+    addGroup(d, name, ids, desc, sel = true) {
+      const S = Syms.ensure(d); const g = { n: name || '*A' + (S.gr.filter((x) => x.un).length + 1), d: desc || '', sel: sel !== false, ids: [...new Set(ids)] }; if (!name) g.un = true;
+      S.gr.push(g); return g;
+    },
+    groupOf(d, name) { return Syms.groups(d).find((g) => UP(g.n) === UP(name)) || null; },
+    /** Các nhóm chứa đối tượng id */
+    groupsWith(d, id) { return Syms.groups(d).filter((g) => g.ids.includes(id)); },
+    removeGroup(d, g) { const S = d.syms; if (!S || !S.gr) return; S.gr = S.gr.filter((x) => x !== g); },
+    /** Bỏ id không còn trong bản vẽ và nhóm rỗng */
+    prune(d) {
+      const S = d.syms; if (!S || !S.gr || !S.gr.length) return;
+      const live = new Set(); for (const e of d.model) live.add(e.id); for (const L of d.layouts) for (const e of L.ents) live.add(e.id);
+      S.gr = S.gr.map((g) => Object.assign(g, { ids: g.ids.filter((i) => live.has(i)) })).filter((g) => g.ids.length);
+    },
+    /** Mở rộng danh sách chọn theo nhóm chọn được (PICKSTYLE) */
+    expand(d, ids) {
+      const G = Syms.groups(d); if (!G.length) return ids;
+      const out = new Set(ids); for (const g of G) if (g.sel !== false && g.ids.some((i) => out.has(i))) for (const i of g.ids) if (d.index.has(i)) out.add(i);
+      return [...out];
+    },
+  };
+  CAD.Syms = Syms;
 })(globalThis.CAD = globalThis.CAD || {});

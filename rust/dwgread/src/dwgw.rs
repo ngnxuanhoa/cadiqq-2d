@@ -261,7 +261,7 @@ fn tnum(t: &str) -> u32 {
         "DIMENSION_ORDINATE" => 20, "DIMENSION_LINEAR" => 21, "DIMENSION_ALIGNED" => 22, "DIMENSION_ANG3PT" => 23, "DIMENSION_ANG2LN" => 24, "DIMENSION_RADIUS" => 25, "DIMENSION_DIAMETER" => 26,
         "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46,
         "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "UCS_CONTROL" => 62,
-        "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, "XRECORD" => 79, _ => 0 }
+        "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "GROUP" => 72, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, "XRECORD" => 79, _ => 0 }
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
@@ -960,6 +960,12 @@ impl<'a> Writer<'a> {
                 let nb = raw.pos >> 3;
                 let mut d = self.obj_start(tnum("XRECORD"), Some(r), h); d.bl(nb as i32); raw.pos = nb * 8; d.cat(&raw); d.bsf(clone.unwrap_or(1.0));
                 let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
+            } else if ty == "GROUP" {
+                // nhóm: mô tả, không tên (70), chọn được (71), các đối tượng (con trỏ cứng)
+                let ents: Vec<u64> = r.all(340).iter().map(|v| hn(pint(v, 16))).filter(|&x| x != 0 && self.all.contains_key(&x)).collect();
+                let mut d = self.obj_start(tnum("GROUP"), Some(r), h); d.t(&r.s(300, "")); d.bsf(r.n(70, 0.0)); d.bsf(r.n(71, 1.0)); d.bl(ents.len() as i32);
+                let mut hw = self.obj_handles(Some(r), None); for x in &ents { hw.h(5, *x); }
+                self.pack(h, d, hw);
             } else if ty == "WIPEOUTVARIABLES" {
                 let mut d = self.obj_start(self.class_num["WIPEOUTVARIABLES"], Some(r), h); d.bsf(r.n(70, 1.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "ACDBPLACEHOLDER" {

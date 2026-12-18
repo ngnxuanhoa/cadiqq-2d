@@ -110,7 +110,7 @@
     /* Thuộc tính nhiều dòng (như AutoCAD 2018): phần chữ chính rỗng, căn đỉnh tại điểm đặt; chữ thật ở MTEXT nhúng sau mã 101 */
     const isML = (a, txt) => !!(a && a.ml) || String(txt == null ? '' : txt).includes('\n');
     const flat = (txt) => String(txt == null ? '' : txt).split('\n').join(' ');
-    const mlMain = (g) => { const r = g.rot || 0; w(100, 'AcDbText'); wp(10, G.add(g.p, G.rot({ x: 0, y: -g.h }, { x: 0, y: 0 }, r))); w(40, g.h); w(1, ''); if (r) w(50, G.deg(r)); w(7, 'Standard'); wp(11, g.p); };
+    const mlMain = (g) => { const r = g.rot || 0; w(100, 'AcDbText'); wp(10, G.add(g.p, G.rot({ x: 0, y: -g.h }, { x: 0, y: 0 }, r))); w(40, g.h); w(1, ''); if (r) w(50, G.deg(r)); w(7, stName(g)); wp(11, g.p); };
     const mlEmb = (g, txt, def, mw) => {
       const ha = Math.min(2, g.ha || 0), va = g.va || 0, row = va === 3 ? 0 : va === 2 ? 1 : 2, r = g.rot || 0;
       wi(71, def ? 4 : 2); wi(72, 0); wp(11, g.p);
@@ -123,6 +123,21 @@
 
     const h = {};
     for (const k of ['root', 'group', 'layoutDict', 'psn', 'ph', 'mls', 'mlStd', 'tVport', 'tLtype', 'tLayer', 'tStyle', 'tView', 'tUcs', 'tAppid', 'tDim', 'tBR', 'vpActive', 'styleStd', 'appAcad', 'appCad', 'dimStd']) h[k] = H();
+
+    /* ---------- Kiểu chữ, kiểu kích thước theo bản vẽ (doc.syms) ---------- */
+    const S = doc.syms || null; const U = (x) => String(x || '').toUpperCase();
+    const tsList = [], tsByU = new Map();
+    const addTs = (t) => { const u = U(t.n); if (!u || tsByU.has(u)) return; const x = Object.assign({ f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }, t, { hh: u === 'STANDARD' ? h.styleStd : H() }); tsList.push(x); tsByU.set(u, x); };
+    addTs((S && S.ts || []).find((t) => U(t.n) === 'STANDARD') || { n: 'Standard' });
+    for (const t of (S && S.ts) || []) addTs(t);
+    for (const list of [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.values(doc.blocks).map((b) => b.ents || [])]) for (const e of list) if ((e.type === 'text' || e.type === 'attdef') && e.style) addTs({ n: String(e.style) });
+    const stName = (e) => { const x = e && e.style && tsByU.get(U(e.style)); return x ? clean(x.n) : 'Standard'; };
+    const dsList = ((S && S.ds) || []).slice(); if (!dsList.some((d) => U(d.n) === 'STANDARD')) dsList.unshift({ n: 'Standard', p: CAD.DEFAULT_DIMSTYLE, g: [] });
+    for (const d of dsList) if (d.tsn) addTs({ n: d.tsn });
+    const curDs = dsList.find((d) => U(d.n) === U(S && S.cds)) || dsList.find((d) => U(d.n) === 'STANDARD');
+    const dsH = new Map(dsList.map((d) => [d, d === dsList.find((x) => U(x.n) === 'STANDARD') ? h.dimStd : H()]));
+    const dsNameOf = (e) => { const u = U(e.dst); const d = (u && dsList.find((x) => U(x.n) === u)) || curDs; return clean(d.n); };
+    const curTs = tsByU.get(U(S && S.cts)) || tsByU.get('STANDARD');
 
     /* ---------- Bản ghi khối (BLOCK_RECORD) ---------- */
     const brs = []; const brByName = new Map();
@@ -166,6 +181,17 @@
           const hh = H(); preH.set(e, hh); hatchNat.set(e, loopSrc);
           for (const o of new Set(loopSrc.flat())) { let r = reactors.get(o); if (!r) reactors.set(o, (r = [])); r.push(hh); }
         }
+      }
+    }
+    // Nhóm (GROUP): handle định sẵn cho đối tượng trong nhóm, đối tượng có {ACAD_REACTORS} trỏ về nhóm (như AutoCAD)
+    const grW = [];
+    if (S && S.gr && S.gr.length) {
+      const byId = new Map(); for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) for (const e of list) byId.set(e.id, e);
+      for (const g of S.gr) {
+        const ents = [...new Set((g.ids || []).map((i) => byId.get(i)).filter(Boolean))]; if (!ents.length) continue;
+        const gh = H();
+        for (const o of ents) { if (!refH.has(o)) { const hh = H(); preH.set(o, hh); refH.set(o, hh); } let r = reactors.get(o); if (!r) reactors.set(o, (r = [])); r.push(gh); }
+        grW.push({ g, gh, ents });
       }
     }
     const common = (type, e, owner, paper, lay) => {
@@ -237,11 +263,11 @@
             common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p); w(40, e.h); w(41, 0);
             const row = va === 3 ? 0 : va === 2 ? 1 : 2; wi(71, row * 3 + Math.min(2, ha) + 1); wi(72, 1);
             let s = lines.map(clean).join('\\P'); while (s.length > 250) { w(3, s.slice(0, 250)); s = s.slice(250); } w(1, s);
-            w(11, Math.cos(e.rot || 0)); w(21, Math.sin(e.rot || 0)); w(31, 0); w(7, 'Standard');
+            w(11, Math.cos(e.rot || 0)); w(21, Math.sin(e.rot || 0)); w(31, 0); w(7, stName(e));
             break;
           }
           common('TEXT', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h); w(1, clean(e.text));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, 'Standard');
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, stName(e));
           if (ha) wi(72, ha); if (ha || va) wp(11, e.p);
           w(100, 'AcDbText'); if (va) wi(73, va);
           break;
@@ -254,7 +280,7 @@
             }
           }
           common('ATTDEF', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h || 2.5); w(1, clean(flat(e.def)));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, 'Standard');
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, stName(e));
           if (e.ha) wi(72, e.ha); if (e.ha || e.va) wp(11, e.p);
           w(100, 'AcDbAttributeDefinition'); wi(280, 0); w(3, clean(e.prompt || '')); w(2, clean(e.tag || 'TAG')); wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.va) wi(74, e.va); wi(280, 0);
           if (isML(e, e.def)) xd({ t: 'ml', v: String(e.def || '') });
@@ -275,7 +301,7 @@
                 mlEmb(t, t.text, false, a.mw ? a.mw * t.h / (a.h || 2.5) : 0); continue;
               }
               common('ATTRIB', t, ih, paper, null); w(100, 'AcDbText'); wp(10, t.p); w(40, t.h); w(1, clean(flat(t.text)));
-              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); w(7, 'Standard');
+              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); w(7, stName(t.style ? t : a));
               if (t.ha) wi(72, t.ha); if (t.ha || t.va) wp(11, t.p);
               w(100, 'AcDbAttribute'); wi(280, 0); w(2, clean(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0); if (t.va) wi(74, t.va); wi(280, 0);
               if (isML(a, t.text)) xd({ t: 'ml', v: String(t.text || '') });
@@ -348,9 +374,9 @@
         }
         case 'dim': {
           const bn = anonName('*D'); const br = addBR(bn); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { lt: 'BYLAYER' })), lay: '0' });
-          const g = E.dimGeom(e, ds); const tp = g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
+          const dse = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)); const g = E.dimGeom(e, dse); const tp = g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
           common('DIMENSION', e, owner, paper, lay); w(100, 'AcDbDimension'); wi(280, 0); w(2, bn);
-          const base = (def, type) => { wp(10, def); wp(11, tp); wi(70, type | 32); wi(71, 5); w(42, E.dimValue(e)); w(1, dimOverride(e, ds)); w(3, 'Standard'); };
+          const base = (def, type) => { wp(10, def); wp(11, tp); wi(70, type | 32); wi(71, 5); w(42, E.dimValue(e)); w(1, dimOverride(e, dse)); w(3, dsNameOf(e)); };
           if (e.dt === 'linear' || e.dt === 'aligned') {
             base(g.defPts ? g.defPts[1] : e.p3, e.dt === 'linear' ? 0 : 1);
             w(100, 'AcDbAlignedDimension'); wp(13, e.p1); wp(14, e.p2);
@@ -461,19 +487,30 @@
     }
     w(0, 'ENDTAB');
     // STYLE
-    table('STYLE', h.tStyle, 1);
-    rec('STYLE', h.styleStd, h.tStyle, 'AcDbTextStyleTableRecord', 'Standard', 0); w(40, 0); w(41, 1); w(50, 0); wi(71, 0); w(42, 2.5); w(3, 'arial.ttf'); w(4, '');
+    table('STYLE', h.tStyle, tsList.length);
+    for (const t of tsList) { rec('STYLE', t.hh, h.tStyle, 'AcDbTextStyleTableRecord', clean(t.n), (t.fl || 0) & 4); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, +t.ob || 0); wi(71, t.gen || 0); w(42, (+t.h || 2.5)); w(3, clean(t.f || 'arial.ttf')); w(4, clean(t.b || '')); }
     w(0, 'ENDTAB');
     table('VIEW', h.tView, 0); w(0, 'ENDTAB');
     table('UCS', h.tUcs, 0); w(0, 'ENDTAB');
     table('APPID', h.tAppid, 2);
     rec('APPID', h.appAcad, h.tAppid, 'AcDbRegAppTableRecord', 'ACAD', 0); rec('APPID', h.appCad, h.tAppid, 'AcDbRegAppTableRecord', 'CADIQQ', 0);
     w(0, 'ENDTAB');
-    table('DIMSTYLE', h.tDim, 1, () => { w(100, 'AcDbDimStyleTable'); wi(71, 1); w(340, h.dimStd); });
-    rec('DIMSTYLE', h.dimStd, h.tDim, 'AcDbDimStyleTableRecord', 'Standard', 0);
-    w(40, ds.dimscale); w(41, ds.dimasz); w(42, ds.dimexo); w(43, 3.75); w(44, ds.dimexe); w(140, ds.dimtxt); w(141, 2.5); w(147, ds.dimgap);
-    w(142, ds.dimblk === 'tick' ? ds.dimasz : 0); w(146, ds.dimtfac || 0.7); wi(77, 1); wi(73, 0); wi(74, 0); wi(271, ds.dimdec); wi(272, ds.dimtdec == null ? 3 : ds.dimtdec); wi(179, ds.dimadec || 0);
-    w(340, h.styleStd);
+    table('DIMSTYLE', h.tDim, dsList.length, () => { w(100, 'AcDbDimStyleTable'); wi(71, dsList.length); for (const d of dsList) w(340, dsH.get(d)); });
+    for (const d of dsList) {
+      rec('DIMSTYLE', dsH.get(d), h.tDim, 'AcDbDimStyleTableRecord', clean(d.n), 0);
+      const p = d === curDs ? ds : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
+      const m = new Map([[43, 3.75], [141, 2.5], [146, 0.7], [77, 1], [73, 0], [74, 0], [272, 3]]); for (const [c, v] of d.g || []) m.set(c, v);
+      for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
+      const post = String(m.get(3) || ''); if ((post.includes('<>') ? post.split('<>')[1] : post) !== (p.dimpost || '')) m.set(3, p.dimpost || '');
+      m.set(142, p.dimblk === 'tick' ? (+m.get(142) > 0 ? +m.get(142) : p.dimasz) : 0);
+      for (const c of [...m.keys()].sort((a, b) => a - b)) {
+        const v = m.get(c); if (v == null || v === '') { if (c === 3 || c === 4) continue; }
+        if (c === 3 || c === 4) w(c, clean(String(v)));
+        else if ((c >= 60 && c < 100) || (c >= 170 && c < 180) || (c >= 270 && c < 300) || (c >= 370 && c < 380)) wi(c, Math.round(+v) || 0);
+        else if (isFinite(+v)) w(c, +v);
+      }
+      const tx = d.tsn && tsByU.get(U(d.tsn)); w(340, tx ? tx.hh : h.styleStd);
+    }
     w(0, 'ENDTAB');
     table('BLOCK_RECORD', h.tBR, brs.length);
     for (const br of brs) { rec('BLOCK_RECORD', br.h, h.tBR, 'AcDbBlockTableRecord', clean(br.name)); w(340, br.layoutH); wi(70, 0); wi(280, 1); wi(281, 0); }
@@ -487,7 +524,14 @@
     };
     if (nWipe) h.wipeVars = H();
     dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ['ACAD_PLOTSTYLENAME', h.psn], ...(nWipe ? [['ACAD_WIPEOUT_VARS', h.wipeVars]] : [])], false);
-    dict(h.group, h.root, []);
+    const grOut = grW.map((x) => Object.assign(x, { hs: x.ents.filter((o) => !preH.has(o)).map((o) => refH.get(o)) })).filter((x) => x.hs.length); // bỏ đối tượng không được ghi
+    let gun = 0; const gNames = new Set();
+    for (const x of grOut) { let n = x.g.un ? '*A' + (++gun) : clean(x.g.n || 'GROUP'); while (gNames.has(U(n))) n = x.g.un ? '*A' + (++gun) : n + '_'; gNames.add(U(n)); x.name = n; }
+    dict(h.group, h.root, grOut.map((x) => [x.name, x.gh]));
+    for (const x of grOut) {
+      w(0, 'GROUP'); w(5, x.gh); w(102, '{ACAD_REACTORS'); w(330, h.group); w(102, '}'); w(330, h.group); w(100, 'AcDbGroup');
+      w(300, clean(x.g.d || '')); wi(70, x.g.un ? 1 : 0); wi(71, x.g.sel === false ? 0 : 1); for (const hh of x.hs) w(340, hh);
+    }
     dict(h.layoutDict, h.root, layouts.map((lo) => [clean(lo.name), lo.h]));
     dict(h.mls, h.root, [['Standard', h.mlStd]]);
     w(0, 'ACDBDICTIONARYWDFLT'); w(5, h.psn); w(102, '{ACAD_REACTORS'); w(330, h.root); w(102, '}'); w(330, h.root); w(100, 'AcDbDictionary'); wi(281, 1); w(3, 'Normal'); w(350, h.ph); w(100, 'AcDbDictionaryWithDefault'); w(340, h.ph);
@@ -550,9 +594,9 @@
     w(9, '$LIMMIN'); w(10, 0); w(20, 0); w(9, '$LIMMAX'); w(10, 420); w(20, 297);
     w(9, '$PLIMMIN'); w(10, 0); w(20, 0); w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
     w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1); w(9, '$ATTMODE'); wi(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1);
-    w(9, '$TEXTSIZE'); w(40, doc.textH); w(9, '$TEXTSTYLE'); w(7, 'Standard');
+    w(9, '$TEXTSIZE'); w(40, doc.textH); w(9, '$TEXTSTYLE'); w(7, clean(curTs.n));
     w(9, '$CLAYER'); w(8, clean(doc.curLayer)); w(9, '$CELTYPE'); w(6, 'ByLayer'); w(9, '$CECOLOR'); wi(62, 256); w(9, '$CELWEIGHT'); wi(370, -1);
-    w(9, '$DIMSTYLE'); w(2, 'Standard');
+    w(9, '$DIMSTYLE'); w(2, clean(curDs.n));
     w(9, '$DIMSCALE'); w(40, ds.dimscale); w(9, '$DIMASZ'); w(40, ds.dimasz); w(9, '$DIMTXT'); w(40, ds.dimtxt);
     w(9, '$DIMEXO'); w(40, ds.dimexo); w(9, '$DIMEXE'); w(40, ds.dimexe); w(9, '$DIMGAP'); w(40, ds.dimgap);
     w(9, '$DIMTSZ'); w(40, ds.dimblk === 'tick' ? ds.dimasz : 0); w(9, '$DIMTAD'); wi(70, 1); w(9, '$DIMDEC'); wi(70, ds.dimdec);

@@ -365,7 +365,7 @@
           }
           const color = ov ? ov.color : d.colorOf(e), lt = ov ? 'CONTINUOUS' : d.ltOf(e), lw = ov ? 0 : d.lwOf(e);
           if (fast && !ov && (t === 'dim' || t === 'fcf')) {
-            const g = this.cached(e, 'geom', () => (t === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, d.dimStyle)));
+            const g = this.cached(e, 'geom', () => (t === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e))));
             const st = this.strokeStyle(e, color, 'CONTINUOUS', lw); const path = bucket(st);
             for (const l of g.lines) { path.moveTo(k * l[0].x + tx, ty - k * l[0].y); path.lineTo(k * l[1].x + tx, ty - k * l[1].y); }
             for (const a of g.arcs) this.devArc(path, a.c, a.r, a.a1, a.a1 + G.sweep(a.a1, a.a2), false, k, tx, ty);
@@ -631,7 +631,7 @@
           break;
         }
         case 'dim': case 'fcf': {
-          const g = this.cached(e, 'geom', () => (e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, this.doc.dimStyle)));
+          const g = this.cached(e, 'geom', () => (e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(this.doc, e))));
           c.setLineDash(dashPx ? dashPx.map((v) => v * px) : []);
           c.beginPath(); for (const l of g.lines) { c.moveTo(l[0].x, l[0].y); c.lineTo(l[1].x, l[1].y); } c.stroke();
           for (const a of g.arcs) { c.beginPath(); c.arc(a.c.x, a.c.y, a.r, a.a1, a.a1 + G.sweep(a.a1, a.a2)); c.stroke(); }
@@ -788,7 +788,7 @@
           return;
         }
         if (e.type === 'dim' || e.type === 'fcf') {
-          const g = e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, d.dimStyle); const s2 = `fill="none" stroke="${col}" stroke-width="0.18"`;
+          const g = e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e)); const s2 = `fill="none" stroke="${col}" stroke-width="0.18"`;
           g.lines.forEach((l) => out.push(`<polyline points="${l.map(tx).join(' ')}" ${s2}/>`));
           g.arcs.forEach((a) => out.push(`<polyline points="${E.arcPts(a.c, a.r, a.a1, a.a2).map(tx).join(' ')}" ${s2}/>`));
           g.arrows.forEach((a) => out.push(a.pts ? `<polygon points="${a.pts.map(tx).join(' ')}" fill="${col}"/>` : ''));

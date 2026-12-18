@@ -157,6 +157,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     let mut xrecs: HashMap<String, Vec<(i32, String)>> = HashMap::new();
     // khối động AutoCAD: đồ thị đánh giá, tham số / hành động, từ điển và XRECORD giá trị theo tham chiếu (đưa nguyên cho JS ánh xạ)
     let mut dyn_recs: Vec<Rec> = Vec::new(); let mut has_graph = false;
+    let mut tbl_recs: Vec<Rec> = Vec::new(); let mut grp_dicts: Vec<Rec> = Vec::new(); let mut grp_h: std::collections::HashSet<String> = std::collections::HashSet::new(); // STYLE, DIMSTYLE, GROUP + từ điển nhóm
 
     fn read_entities<'a>(p: &mut P<'a>, end: &str) -> Vec<Rec<'a>> {
         let mut list = Vec::new();
@@ -203,6 +204,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                     if !p.peek0() { p.i += 1; continue; }
                     let r = p.record();
                     if r.ty == "ENDSEC" { break; }
+                    if r.ty == "STYLE" || r.ty == "DIMSTYLE" { tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     if r.ty == "BLOCK_RECORD" {
                         let (mut hh, mut nm2, mut app, mut rep) = (String::new(), String::new(), String::new(), String::new());
                         for &(c, v) in p.g(&r) {
@@ -269,6 +271,8 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                             else if t == "XRECORD" { let g = p.g(&r); g.iter().any(|x| x.0 == 1071) && g.iter().any(|x| x.0 == 70 && tr(x.1) == "104") }
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
+                        if t == "GROUP" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
+                        else if t == "DICTIONARY" && p.g(&r).iter().any(|x| x.0 == 350 || x.0 == 360) { grp_dicts.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     }
                     match r.ty {
                         "BLOCKVISIBILITYPARAMETER" => {
@@ -412,6 +416,8 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     w.out.key(K::blockReps); w.out.u8(18); w.out.u32(block_reps.len() as u32);
     for (k, v) in &block_reps { w.s(k); w.s(v); }
     if has_graph { w.out.key(K::dynObjs); w.list(&dyn_recs); }
+    if !grp_h.is_empty() { for d in grp_dicts { if pairs[d.s..d.e].iter().any(|x| (x.0 == 350 || x.0 == 360) && grp_h.contains(&tr(x.1).to_uppercase())) { tbl_recs.push(d); } } }
+    if !tbl_recs.is_empty() { w.out.key(K::tblObjs); w.list(&tbl_recs); }
     w.out.key(K::visParams); w.out.u8(3); w.out.u32(vis.len() as u32);
     for o in &vis {
         w.out.u8(18); w.out.u32(3);
