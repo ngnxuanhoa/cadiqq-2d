@@ -959,6 +959,18 @@
     cad.print(`Đã phá vỡ ${n} đối tượng.`);
   });
 
+  // REGION: mỗi đối tượng kín (đa tuyến kín, đường tròn, elip đủ vòng, spline kín) thành một vùng; xoá đối tượng gốc như DELOBJ = 1
+  def('REGION', ['REG'], 'Chuyển đối tượng kín thành vùng (Region)', function* (cad) {
+    const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
+    const made = [];
+    for (const id of ids) {
+      const e = cad.doc.get(id); const loop = e && E.regionLoopOf(e); if (!loop) continue;
+      made.push([id, { type: 'region', loops: [loop], layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }]);
+    }
+    if (made.length) cad.commit('REGION', () => { cad.doc.remove(made.map(([id]) => id)); for (const [, r] of made) cad.doc.add(r, true); cad.doc.emit('change'); });
+    cad.print(`Đã tạo ${made.length} vùng${ids.length > made.length ? `, bỏ qua ${ids.length - made.length} đối tượng không kín` : ''}.`);
+  });
+
   def('JOIN', ['J'], 'Nối các đoạn/cung/đa tuyến liền nhau thành đa tuyến', function* (cad) {
     const ids = editableIds(cad, (yield S()) || []).filter((id) => ['line', 'arc', 'pline'].includes(cad.doc.get(id).type)); if (ids.length < 2) return;
     // Chuyển tất cả về line/arc

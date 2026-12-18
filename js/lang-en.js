@@ -96,6 +96,8 @@
     'Bán kính bo:': 'Fillet radius:', 'Hai đường song song, không thể bo.': 'The lines are parallel and cannot be filleted.',
     'Vát góc giữa 2 đoạn thẳng': 'Chamfer two lines', 'Khoảng vát hiện tại: D1 = {}, D2 = {}': 'Current chamfer distances: D1 = {}, D2 = {}',
     'Khoảng vát thứ nhất:': 'First chamfer distance:', 'Khoảng vát thứ hai:': 'Second chamfer distance:',
+    'Chuyển đối tượng kín thành vùng (Region)': 'Convert closed objects to regions',
+    'Đã tạo {} vùng{}.': 'Created {} region(s){}.', ', bỏ qua {} đối tượng không kín': ', skipped {} non-closed object(s)',
     'Phá vỡ đối tượng': 'Explode objects', 'Đã phá vỡ {} đối tượng.': 'Exploded {} object(s).',
     'Nối các đoạn/cung/đa tuyến liền nhau thành đa tuyến': 'Join connected lines/arcs/polylines into a polyline',
     'Đã nối {} đoạn thành 1 đa tuyến{}.': 'Joined {} segments into 1 polyline{}.', ', {} đoạn không liền bị bỏ qua': ', {} unconnected segments skipped',
@@ -197,7 +199,7 @@
     'Tô đặc': 'Solid fill', 'Kim loại chung / gang (45°)': 'General metal / cast iron (45°)', 'Thép': 'Steel', 'Đồng, đồng thau': 'Bronze, brass',
     'Nhựa, cao su': 'Plastic, rubber', 'Chì, kẽm, vật liệu cách điện': 'Lead, zinc, electrical insulation', 'Nhôm': 'Aluminium', 'Lưới vuông': 'Square grid',
     'Đường song song': 'Parallel lines', 'Chấm': 'Dots', 'Gạch xây': 'Brick', 'Đất': 'Earth', 'Chữ thập': 'Cross', 'Bê tông (đơn giản)': 'Concrete (simple)',
-    'Mặt cắt (Hatch)': 'Hatch',
+    'Mặt cắt (Hatch)': 'Hatch', 'Vùng (Region)': 'Region',
 
     /* ---------- layout.js ---------- */
     'Tên bản vẽ': 'Drawing title', 'Số / ký hiệu bản vẽ': 'Drawing number', 'Đơn vị': 'Organization', 'Tỉ lệ (trống = tự động)': 'Scale (empty = automatic)',
@@ -786,7 +788,6 @@
     'Chọn đối tượng trên layer cần mở khoá:': 'Select an object on the layer to unlock:', 'Chọn đối tượng trên layer cần giữ lại': 'Select objects on the layers to keep',
     'Chưa dùng LAYISO.': 'LAYISO has not been used.', 'Đã trả lại trạng thái layer.': 'Layer states restored.',
     'Đã tắt layer: {}': 'Layers turned off: {}', 'Đã đóng băng layer: {}': 'Layers frozen: {}', 'Đã khoá layer: {}': 'Layers locked: {}', 'Đã mở khoá layer: {}': 'Layers unlocked: {}',
-    'Vùng REGION ×{}: hiển thị bằng đường bao (đa tuyến kín); khi lưu sẽ ghi thành đa tuyến.': 'REGION ×{}: shown as boundaries (closed polylines); saved as polylines.',
     'Đã bật layer: {}': 'Layers turned on: {}', 'Đã rã băng layer: {}': 'Layers thawed: {}', 'Chỉ giữ layer: {}': 'Layers kept: {}',
   };
 })(globalThis.CAD = globalThis.CAD || {});

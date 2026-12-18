@@ -14,7 +14,8 @@
   /* ---------- Lấy khối ACIS theo handle ---------- */
   const rl = (u, p) => (u[p] | (u[p + 1] << 8) | (u[p + 2] << 16) | (u[p + 3] << 24)) >>> 0;
   const SIG = [0x41, 0x43, 0x49, 0x53, 0x20, 0x42, 0x69, 0x6e, 0x61, 0x72, 0x79, 0x46, 0x69, 0x6c, 0x65]; // "ACIS BinaryFile"
-  const isSab = (u, p) => { for (let k = 0; k < SIG.length; k++) if (u[p + k] !== SIG[k]) return false; return true; };
+  const SIG2 = [0x41, 0x53, 0x4d, 0x20, 0x42, 0x69, 0x6e, 0x61, 0x72, 0x79, 0x46, 0x69, 0x6c, 0x65, 0x34]; // "ASM BinaryFile4" (AutoCAD 2013+ tự ghi; cùng độ dài, phần sau như ACIS)
+  const isSab = (u, p) => { const eq = (S) => { for (let k = 0; k < S.length; k++) if (u[p + k] !== S[k]) return false; return true; }; return eq(SIG) || eq(SIG2); };
 
   /** Kho AcDs (bytes của section AcDsPrototype_1b) → Map(handle HEX → Uint8Array SAB) */
   function fromAcDs(ds) {
@@ -219,7 +220,7 @@
       if (nm === 'intcurve-curve') {
         const S = intcurve(cv);
         if (S) {
-          const lo = S.K[S.deg], hi = S.K[S.K.length - S.deg - 1]; const o = [{ x: sv.x, y: sv.y, b: 0 }]; const N = 32;
+          const lo = S.K[S.deg], hi = S.K[S.K.length - S.deg - 1]; const o = [{ x: sv.x, y: sv.y, b: 0 }]; const N = 128; // đủ mịn để diện tích sai không quá ~1e-3 so với ACIS
           const ts = []; for (let k = 1; k < N; k++) ts.push(lo + (hi - lo) * k / N);
           const pts = ts.map((t) => bspline(S.deg, S.K, S.C, t)).map(([x, y]) => ({ x, y, b: 0 }));
           const s0 = bspline(S.deg, S.K, S.C, lo); const rev = Math.hypot(s0[0] - sv.x, s0[1] - sv.y) > Math.hypot(s0[0] - ev.x, s0[1] - ev.y);
@@ -255,5 +256,98 @@
     } catch (e) { return null; }
   }
 
-  CAD.ACIS = { fromAcDs, fromDwg, fromDxfText, decodeSat, parseSab, parseSat, regionLoops };
+  /* ---------- Dựng ACIS từ các vòng (ghi REGION) ----------
+   * faces: [{ outer: [{x, y, b}], holes: [[…]] }] (vòng ngoài ngược chiều kim đồng hồ, lỗ cùng chiều — như AutoCAD)
+   * fmt: 'asm' — SAB "ASM BinaryFile4" (DXF/DWG 2013+, như AutoCAD 2027 ghi)
+   *      'acis' — SAB "ACIS BinaryFile" bản 20800 (DWG 2004–2010)
+   *      'sat' — văn bản SAT bản 400 (DWG 2000)
+   * Cạnh: đoạn thẳng (straight-curve) hoặc cung tròn (ellipse-curve tỉ lệ 1, pháp tuyến ±Z theo chiều cung). */
+  function build(faces, fmt) {
+    const V7 = fmt !== 'sat', ASM = fmt === 'asm';
+    const R = []; // bản ghi: { nm, f: [token] }; token: {P} con trỏ, {I} số nguyên, {D} số thực, {V} vị trí, {W} hướng, 'T' (forward/out…), 'A' (double/F…), {S} chuỗi
+    const add = (nm) => { const r = { nm, f: [] }; R.push(r); return R.length - 1; };
+    const P = (i) => ({ P: i }), NIL = { P: -1 };
+    if (V7) { const h = add('asmheader'); R[h].f.push({ S: '232.8.1.65535' }); }
+    const body = add('body'), lump = add('lump'), shell = add('shell');
+    R[body].f.push(P(lump), NIL, NIL); R[lump].f.push(NIL, P(shell), P(body));
+    const faceIds = [];
+    for (const F of faces) {
+      const loops = [F.outer, ...F.holes].filter((L) => L && L.length >= 2);
+      if (!loops.length) continue;
+      const face = add('face'); faceIds.push(face);
+      let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity; for (const q of F.outer) { minx = Math.min(minx, q.x); maxx = Math.max(maxx, q.x); miny = Math.min(miny, q.y); maxy = Math.max(maxy, q.y); }
+      const loopIds = loops.map(() => add('loop'));
+      const surf = add('plane-surface'); R[surf].f.push({ V: [(minx + maxx) / 2, (miny + maxy) / 2, 0] }, { W: [0, 0, 1] }, { W: [1, 0, 0] }, 'T', 'T', 'T', 'T', 'T');
+      R[face].f.push(NIL, P(loopIds[0]), P(shell), NIL, P(surf), 'T', 'A', 'T');
+      loops.forEach((L, li) => {
+        const n = L.length; const co = L.map(() => add('coedge')), ed = L.map(() => add('edge')), vx = L.map(() => add('vertex')), pt = L.map(() => add('point'));
+        R[loopIds[li]].f.push(li + 1 < loopIds.length ? P(loopIds[li + 1]) : NIL, P(co[0]), P(face));
+        for (let i = 0; i < n; i++) {
+          const p = L[i], q = L[(i + 1) % n], j = (i + 1) % n;
+          R[pt[i]].f.push({ V: [p.x, p.y, 0] });
+          R[vx[i]].f.push(P(ed[i])); if (ASM) R[vx[i]].f.push({ I: i === 0 ? 0 : 1 }); R[vx[i]].f.push(P(pt[i]));
+          R[co[i]].f.push(P(co[j]), P(co[(i - 1 + n) % n]), NIL, P(ed[i]), 'T', P(loopIds[li])); if (ASM) R[co[i]].f.push({ I: 0 }); R[co[i]].f.push(NIL);
+          let t1, cv; const b = p.b || 0;
+          if (Math.abs(b) > 1e-12) { // cung: tâm c, bán kính r; t = 0 tại p, pháp tuyến +Z (ngược chiều kim đồng hồ) hoặc −Z
+            const th = 4 * Math.atan(Math.abs(b)); const dx = q.x - p.x, dy = q.y - p.y; const ch = Math.hypot(dx, dy);
+            const off = ch / 2 * (1 - b * b) / (2 * b); const cx = (p.x + q.x) / 2 - dy / ch * off, cy = (p.y + q.y) / 2 + dx / ch * off;
+            t1 = th; cv = add('ellipse-curve'); R[cv].f.push({ V: [cx, cy, 0] }, { W: [0, 0, b > 0 ? 1 : -1] }, { W: [p.x - cx, p.y - cy, 0] }, { D: 1 }, 'A', { D: 0 }, 'A', { D: th });
+          } else {
+            const len = Math.hypot(q.x - p.x, q.y - p.y) || 1e-12; t1 = len;
+            cv = add('straight-curve'); R[cv].f.push({ V: [p.x, p.y, 0] }, { W: [(q.x - p.x) / len, (q.y - p.y) / len, 0] }, 'A', { D: 0 }, 'A', { D: len });
+          }
+          R[ed[i]].f.push(P(vx[i]), { D: 0 }, P(vx[j]), { D: t1 }, P(co[i]), P(cv), 'T', { S: 'unknown' });
+        }
+      });
+    }
+    faceIds.forEach((f, k) => { R[f].f[0] = k + 1 < faceIds.length ? P(faceIds[k + 1]) : NIL; });
+    R[shell].f.push(NIL, NIL, faceIds.length ? P(faceIds[0]) : NIL, NIL, P(lump));
+    const now = new Date(); const D3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], M3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const p2 = (v) => String(v).padStart(2, '0');
+    const date = `${D3[now.getDay()]} ${M3[now.getMonth()]} ${p2(now.getDate())} ${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())} ${now.getFullYear()}`;
+    const prod = 'CADIQQ 2D', aver = 'ASM 232.8.1.65535 NT';
+    if (fmt === 'sat') { // bản 400: không có số lịch sử; cạnh không ghi tham số; chuỗi "độ dài nội dung"
+      const num = (v) => (Object.is(v, -0) ? '0' : String(+v));
+      const tok = (t) => (t === 'T' ? 'forward' : t === 'A' ? 'F' : 'P' in t ? '$' + t.P : 'I' in t ? String(t.I) : 'D' in t ? num(t.D) : 'V' in t ? t.V.map(num).join(' ') : 'W' in t ? t.W.map(num).join(' ') : t.S);
+      const lines = R.map((r) => {
+        let f = r.f;
+        if (r.nm === 'face') f = [f[0], f[1], f[2], f[3], f[4]];
+        if (r.nm === 'edge') f = [f[0], f[2], f[4], f[5]];
+        const tail = r.nm === 'face' ? ' forward double out' : r.nm === 'plane-surface' ? '' : r.nm === 'edge' ? ' forward' : '';
+        let body = f.map(tok).join(' ');
+        if (r.nm === 'plane-surface') body = r.f.slice(0, 3).map(tok).join(' ') + ' forward_v I I I I';
+        return `${r.nm} $-1 ${body}${tail} #`;
+      });
+      return [`400 ${R.length} 1 0           `, `${prod.length} ${prod} ${aver.length} ${aver} ${date.length} ${date} `, '1 9.999999999999999547e-07 1.000000000000000036e-10 ', ...lines].join('\r\n') + '\r\n';
+    }
+    // SAB
+    const out = []; const u8 = (v) => out.push(v & 255); const i32 = (v) => { u8(v); u8(v >> 8); u8(v >> 16); u8(v >> 24); };
+    const f64 = (v) => { const b = new Uint8Array(new Float64Array([v]).buffer); for (const x of b) out.push(x); };
+    const str = (tag, s) => { u8(tag); u8(s.length); for (let k = 0; k < s.length; k++) u8(s.charCodeAt(k)); };
+    const name = (nm) => { const parts = nm.split('-'); parts.forEach((x, k) => str(k + 1 < parts.length ? 0x0e : 0x0d, x)); };
+    for (const c of ASM ? 'ASM BinaryFile4' : 'ACIS BinaryFile') u8(c.charCodeAt(0));
+    if (ASM) [0x1c, 0x57, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0].forEach(u8); else [0x40, 0x51, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0].forEach(u8);
+    str(0x07, prod); str(0x07, aver); str(0x07, date); u8(0x06); f64(1); u8(0x06); f64(1e-6); u8(0x06); f64(1e-10);
+    for (const r of R) {
+      name(r.nm); u8(0x0c); i32(-1); u8(0x04); i32(-1); if (r.nm !== 'asmheader') { u8(0x0c); i32(-1); }
+      for (const t of r.f) {
+        if (t === 'T') u8(0x0b); else if (t === 'A') u8(0x0a);
+        else if ('P' in t) { u8(0x0c); i32(t.P); } else if ('I' in t) { u8(0x04); i32(t.I); } else if ('D' in t) { u8(0x06); f64(t.D); }
+        else if ('V' in t || 'W' in t) { u8('V' in t ? 0x13 : 0x14); for (const v of t.V || t.W) f64(v); } else if ('S' in t) str(0x07, t.S);
+      }
+      u8(0x11);
+    }
+    name(ASM ? 'End-of-ASM-data' : 'End-of-ACIS-data');
+    return Uint8Array.from(out);
+  }
+  /** Vùng → ACIS theo dạng fmt (xem build); vòng lấy từ CAD.E.regionFaces nếu có */
+  const fromLoops = (loops, fmt) => build(CAD.E && CAD.E.regionFaces ? CAD.E.regionFaces(loops) : loops.map((L) => ({ outer: L, holes: [] })), fmt);
+  /** Mã hoá SAT như trong DWG 2000 / DXF cũ: ký tự c > 32 → 159 − c */
+  const encodeSat = (txt) => { let o = ''; for (let k = 0; k < txt.length; k++) { const c = txt.charCodeAt(k); o += c > 32 ? String.fromCharCode(159 - c) : txt[k]; } return o; };
+
+  const hexBytes = (s) => { const u = new Uint8Array(s.length >> 1); for (let k = 0; k < u.length; k++) u[k] = parseInt(s.substr(k * 2, 2), 16); return u; };
+  /** SAB để ghi một vùng: dữ liệu gốc nếu còn (hình chưa sửa), không thì dựng lại từ các vòng (dạng ASM như AutoCAD 2013+) */
+  const sabOf = (e) => { if (e.acis && e.acis.sab) { const u = hexBytes(e.acis.sab); if (isSab(u, 0)) return u; } return fromLoops(e.loops || [], 'asm'); };
+
+  CAD.ACIS = { fromAcDs, fromDwg, fromDxfText, decodeSat, parseSab, parseSat, regionLoops, isSab, build, fromLoops, encodeSat, sabOf, hexBytes };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -110,6 +110,7 @@
   const icon = (k) => `<svg viewBox="0 0 24 24">${IC[k] || IC.HELP}</svg>`;
 
   Object.assign(IC, { // biểu tượng thêm cho ribbon kiểu AutoCAD
+    REGION: '<path d="M4 6l7-3 9 4-2 11-10 3-5-7z" fill="currentColor" fill-opacity=".2"/><circle cx="11" cy="11" r="3"/>',
     LAYOFF: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/><path d="M4 4l16 16"/>',
     LAYON: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/>',
     LAYISO: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5" stroke-dasharray="2 2"/>',
@@ -141,7 +142,7 @@
   /* Ribbon theo bố cục AutoCAD: mỗi nhóm có nút lớn (big) rồi lưới nút nhỏ 3 hàng (sm); 'custom' là nhóm tự dựng (layer, thuộc tính) */
   const RIBBON = {
     home: [
-      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point']] },
+      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['REGION', 'Region']] },
       { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BREAK', 'Break']] },
       { t: 'Chú thích', big: [['TEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
@@ -527,6 +528,11 @@
           if (e.attPos && Object.keys(e.attPos).length) {
             const rb = h('button', { class: 'btn' }, 'Đặt lại vị trí thuộc tính'); rb.addEventListener('click', () => app.commit('PROPS', () => { delete e.attPos; })); row('', rb);
           }
+          break;
+        }
+        case 'region': {
+          num('Số đường bao', () => e.loops.length, null, true);
+          num('Diện tích', () => E.area(e), null, true); num('Chu vi', () => E.length(e), null, true);
           break;
         }
         case 'attdef': {

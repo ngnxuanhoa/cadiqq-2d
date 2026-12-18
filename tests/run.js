@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -2279,7 +2279,35 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       }
       const P2 = (x) => x.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
       const dr = new CAD.Doc(); const sr = CAD.DXF.load(dr, P2([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'REGION'], [5, 'AB'], [8, 'R'], [100, 'AcDbModelerGeometry'], [70, 1], ...sat.map((t) => [1, enc(t)]), [0, 'ENDSEC'], [0, 'EOF']]));
-      ok(sr.regions === 1 && !sr.unsupported.REGION && dr.model.length === 2 && dr.model.every((e) => e.type === 'pline' && e.layer === 'R'), 'DXF: REGION hiện thành đa tuyến, không còn bị bỏ qua');
+      const rg = dr.model[0]; const rArea = 100 - 4 * Math.PI;
+      ok(!sr.unsupported.REGION && dr.model.length === 1 && rg.type === 'region' && rg.layer === 'R' && rg.loops.length === 2 && Math.abs(E.area(rg) - rArea) < 1e-9, 'DXF: REGION là đối tượng vùng thật (2 đường bao, diện tích trừ lỗ)');
+      ok(Math.abs(E.length(rg) - (40 + 4 * Math.PI)) < 1e-9 && E.regionPls(rg).length === 2 && E.explode(rg).length === 6, 'REGION: chu vi gồm cả lỗ; phá vỡ thành 4 đoạn + 2 cung');
+      ok(E.hitDist(rg, { x: 5, y: 0 }) < 1e-9 && E.hitDist(rg, { x: 2, y: 2 }) > 1.9, 'REGION: chọn theo đường bao');
+      // ghi lại: DXF 2018 (SAB trong ACDSDATA), đọc lại đúng hình; biến đổi thì bỏ hình ACIS cũ, dựng lại từ đường bao
+      const r2 = new CAD.Doc(); r2.add(JSON.parse(JSON.stringify(rg))); const mv = JSON.parse(JSON.stringify(rg)); mv.acis = { sab: 'XX' };
+      E.transform(mv, CAD.M.mirror({ x: 50, y: 0 }, { x: 50, y: 1 })); r2.add(mv);
+      ok(!mv.acis && Math.abs(E.area(mv) - rArea) < 1e-9, 'REGION: biến đổi bỏ hình ACIS cũ, giữ diện tích');
+      const t18 = CAD.DXF.save2018(r2); const r3 = new CAD.Doc(); CAD.DXF.load(r3, t18);
+      ok(/ACDSDATA/.test(t18) && (t18.match(/320\r?\n/g) || []).length >= 2 && r3.model.length === 2 && r3.model.every((e) => e.type === 'region' && e.acis && Math.abs(E.area(e) - rArea) < 1e-6), 'DXF 2018: REGION ghi kèm SAB (ACDSDATA), đọc lại đủ 2 vùng');
+      // dựng hình ACIS từ đường bao: cả ba dạng (ASM 2013+, ACIS BinaryFile 2004–2010, SAT 400) đọc lại cùng diện tích
+      for (const fm of ['asm', 'acis', 'sat']) {
+        const raw = CAD.ACIS.fromLoops(rg.loops, fm); const back = CAD.ACIS.regionLoops(raw) || [];
+        const tmp = { type: 'region', loops: back.map((l) => l.pts) };
+        ok(back.length === 2 && Math.abs(E.area(tmp) - rArea) < 1e-6, `ACIS dựng từ đường bao (${fm}) đọc lại đúng`);
+      }
+      // DWG 2000/2004/2018: ghi REGION rồi đọc lại bằng JS và Rust
+      for (const v of ['AC1015', 'AC1018', 'AC1032']) {
+        const u = CAD.DWG.write(r2, { version: v });
+        const d4 = new CAD.Doc(); CAD.DXF.load(d4, u); const rr = d4.model.filter((e) => e.type === 'region');
+        ok(rr.length === 2 && rr.every((e) => (v === 'AC1015' || e.acis) && Math.abs(E.area(e) - rArea) < 1e-6), `DWG ${v}: REGION ghi và đọc lại đúng hình`);
+        const nR = (eng) => CAD.DWG.parse(u, null, { engine: eng }).entities.filter((x) => x.type === 'REGION').length;
+        ok(nR('js') === 2 && nR('rs') === 2, `DWG ${v}: bộ đọc JS và Rust cùng thấy 2 REGION`);
+      }
+      // lệnh REGION: đường tròn và đa tuyến kín thành vùng, đoạn thẳng giữ nguyên
+      const dc = new CAD.Doc(); const c1 = dc.add({ type: 'circle', layer: '0', c: { x: 0, y: 0 }, r: 2 });
+      const p1 = dc.add({ type: 'pline', layer: '0', closed: true, pts: [{ x: 10, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 5 }] }); const l1 = dc.add({ type: 'line', layer: '0', a: { x: 0, y: 9 }, b: { x: 5, y: 9 } });
+      run(dc, 'REGION', [[c1.id, p1.id, l1.id]]); const made = dc.model.filter((e) => e.type === 'region');
+      ok(made.length === 2 && dc.model.length === 3 && dc.model.some((e) => e.type === 'line') && Math.abs(made.reduce((t, e) => t + E.area(e), 0) - (4 * Math.PI + 25)) < 1e-9, 'Lệnh REGION: đối tượng kín thành vùng, bỏ qua đoạn hở');
       // HATCH có vòng chỉ một đoạn thẳng (diện tích 0): giữ lại, không tô (như AutoCAD)
       const hz = P2([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'HATCH'], [8, '0'], [2, 'ANSI31'], [70, 0], [71, 0], [91, 1], [92, 1], [93, 1], [72, 1], [10, 0], [20, 0], [11, 5], [21, 0], [97, 0],
         [75, 1], [76, 1], [52, 0], [41, 1], [77, 0], [78, 0], [98, 0], [0, 'ENDSEC'], [0, 'EOF']]);

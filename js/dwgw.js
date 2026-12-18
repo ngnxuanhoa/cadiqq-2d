@@ -150,7 +150,7 @@
   const axis = (r, c, def) => { const p = fp(r, c, def); return p.x || p.y || p.z ? p : def; };
 
   /* Số kiểu đối tượng cố định */
-  const T = { TEXT: 1, ATTRIB: 2, ATTDEF: 3, BLOCK: 4, ENDBLK: 5, SEQEND: 6, INSERT: 7, MINSERT: 8, VERTEX_2D: 10, POLYLINE_2D: 15, ARC: 17, CIRCLE: 18, LINE: 19,
+  const T = { REGION: 37, TEXT: 1, ATTRIB: 2, ATTDEF: 3, BLOCK: 4, ENDBLK: 5, SEQEND: 6, INSERT: 7, MINSERT: 8, VERTEX_2D: 10, POLYLINE_2D: 15, ARC: 17, CIRCLE: 18, LINE: 19,
     DIMENSION_ORDINATE: 20, DIMENSION_LINEAR: 21, DIMENSION_ALIGNED: 22, DIMENSION_ANG3PT: 23, DIMENSION_ANG2LN: 24, DIMENSION_RADIUS: 25, DIMENSION_DIAMETER: 26,
     POINT: 27, SOLID: 31, TRACE: 32, VIEWPORT: 34, ELLIPSE: 35, SPLINE: 36, DICTIONARY: 42, MTEXT: 44, LEADER: 45, TOLERANCE: 46,
     BLOCK_CONTROL: 48, BLOCK_HEADER: 49, LAYER_CONTROL: 50, LAYER: 51, STYLE_CONTROL: 52, STYLE: 53, LTYPE_CONTROL: 56, LTYPE: 57, VIEW_CONTROL: 60, UCS_CONTROL: 62,
@@ -211,7 +211,7 @@
     VER = { AC1018: 18, AC1032: 32 }[opts.version] || 15;
     const recs = dxfRecords(opts.dxf || CAD.DXF.save2018(doc, { lines: true }));
     /* --- chia theo phần --- */
-    let sec = null; const S = { HEADER: [], CLASSES: [], TABLES: [], BLOCKS: [], ENTITIES: [], OBJECTS: [] };
+    let sec = null; const S = { HEADER: [], CLASSES: [], TABLES: [], BLOCKS: [], ENTITIES: [], OBJECTS: [], ACDSDATA: [] };
     for (const r of recs) {
       if (r.type === 'SECTION') { sec = (r.g.find((x) => x[0] === 2) || [])[1]; continue; }
       if (r.type === 'ENDSEC' || r.type === 'EOF') { sec = null; continue; }
@@ -222,6 +222,13 @@
     const hvN = (k, c, def) => { const x = HV[k] && HV[k][c]; const n = x == null ? NaN : pf(x); return isFinite(n) ? n : def; };
     const hvS = (k, c, def) => (HV[k] && HV[k][c] != null ? HV[k][c] : def);
 
+    // REGION: SAB theo handle (section ACDSDATA: 320 handle, 310 hex)
+    const acdsH = new Map();
+    for (const r of S.ACDSDATA) {
+      if (r.type !== 'ACDSRECORD') continue; let h = null; const hx = [];
+      for (const [c, v] of r.g) { if (c === 320) h = parseInt(String(v).trim(), 16); else if (c === 310) hx.push(String(v).trim()); }
+      if (h != null && hx.length && CAD.ACIS) acdsH.set(h, CAD.ACIS.hexBytes(hx.join('')));
+    }
     /* --- tập đối tượng theo handle --- */
     const all = new Map(); // h → bản ghi
     let maxH = 0; const addR = (r) => { prep(r); if (r.h == null || !isFinite(r.h)) return null; all.set(r.h, r); if (r.h > maxH) maxH = r.h; return r; };
@@ -369,7 +376,7 @@
       const nolinks = VER >= 18 || (ctx.prev === r.h - 1 && ctx.next === r.h + 1); // trước/sau liền handle: không cần ghi; 2004+ không còn
       d.bb(ctx.mode); d.bl(r.reactors.length);
       if (VER < 18) d.b(nolinks ? 1 : 0); else d.b(r.xdict ? 0 : 1);
-      if (VER >= 27) d.b(0);
+      if (VER >= 27) d.b(r.type === 'REGION' && acdsH.has(r.h) ? 1 : 0); // 2013+: đối tượng có dữ liệu trong kho AcDs (REGION: hình ACIS)
       const c = fv(r, 62); const ci = c == null ? 256 : parseInt(c, 10);
       if (VER >= 18 && fv(r, 420) != null) { d.bs(0x8000 | (ci & 0xff)); d.bl((0xc2000000 | (parseInt(fv(r, 420), 10) & 0xffffff)) >>> 0); } else d.bs(ci);
       d.bd(fn(r, 48, 1));
@@ -545,6 +552,24 @@
         if (derived) d.bd(fn(r, 47, 1));
         const k98 = at(98); i = k98 < 0 ? g.length : k98 + 1; const ns = k98 < 0 ? 0 : parseInt(g[k98][1], 10) || 0; d.bl(ns); for (let k = 0; k < ns; k++) d.rd2(pt2(10));
         for (const s of srcs) for (const h of s) X.hw.h(4, all.has(h) ? h : 0);
+      },
+      // vùng (REGION): DWG 2000 — SAT bản 400 mã hoá trong từng khối; 2004–2010 — SAB "ACIS BinaryFile" liền trong đối tượng;
+      // 2013+ — không có dữ liệu trong đối tượng (nằm ở mục AcDsPrototype_1b). Sau đó: khung dây (một điểm, ISOLINES 4), cờ ACIS
+      REGION(d, r, X) {
+        const sab = acdsH.get(r.h); const loops = sab && CAD.ACIS ? (CAD.ACIS.regionLoops(sab) || []).map((l) => l.pts) : [];
+        const p0 = loops.length && loops[0].length ? loops[0][0] : { x: 0, y: 0 };
+        if (VER < 32) {
+          let data = null;
+          if (loops.length && VER < 18) { const t = CAD.ACIS.encodeSat(CAD.ACIS.fromLoops(loops, 'sat')); data = new Uint8Array(t.length); for (let k = 0; k < t.length; k++) data[k] = t.charCodeAt(k) & 0xff; }
+          else if (sab && VER >= 18) data = sab[0] === 0x41 && sab[1] === 0x43 ? sab : CAD.ACIS.fromLoops(loops, 'acis'); // ASM (2013+) → dựng lại dạng ACIS cho 2004–2010
+          if (!data) d.b(1);
+          else if (VER < 18) { d.b(0); d.b(1); d.bs(1); for (let k = 0; k < data.length; k += 4096) { const c = data.subarray(k, k + 4096); d.bl(c.length); d.bytes(c); } d.bl(0); }
+          else { d.b(0); d.b(0); d.bs(2); d.bytes(data); }
+        }
+        d.b(1); d.b(1); d.bd(p0.x); d.bd(p0.y); d.bd(0); d.bl(4); d.b(0); d.bl(0); d.b(1); // khung dây: có điểm, 4 đường đẳng tham số, không dây, không bóng; ACIS rỗng = 1
+        if (VER >= 21) d.bl(0); // số vật liệu
+        if (VER >= 32) { d.b(0); d.bl(0); d.bs(0); d.bs(0); for (let k = 0; k < 8; k++) d.rc(0); d.bl(0); } // mã sửa đổi (GUID rỗng), số kiểu hiển thị
+        // không ghi handle lịch sử (AutoCAD 2013+ không ghi cho REGION)
       },
       // vùng che: như IMAGE không ảnh (khung 1×1, U/V là cạnh khung, đường cắt theo điểm ảnh)
       WIPEOUT(d, r, X) {
@@ -806,7 +831,7 @@
       if (VER >= 24) { ssClose(cw); u32(cw.u, 8, cw.pos - 64); }
       const cd = cw.done(); if (VER >= 24) { u32(cd, 0, cd.length - 8); u32(cd, 4, 0); } else u32(cd, 0, cd.length - 4);
       // Classes: thêm 8 byte 0 sau sentinel (như AutoCAD/ODA; thiếu → AutoCAD không mở)
-      return file18({ out, header: frame(S_HDR[0], hdr, S_HDR[1]), classes: (() => { const f = frame(S_CLS[0], cd, S_CLS[1]); const o = new Uint8Array(f.length + 8); o.set(f); return o; })(), seed, jDay, jMs, measurement: hvN('$MEASUREMENT', 70, 1) });
+      return file18({ acds: VER >= 32 ? [...acdsH].filter(([h]) => all.has(h) && all.get(h).type === 'REGION').sort((a, b) => a[0] - b[0]) : [], out, header: frame(S_HDR[0], hdr, S_HDR[1]), classes: (() => { const f = frame(S_CLS[0], cd, S_CLS[1]); const o = new Uint8Array(f.length + 8); o.set(f); return o; })(), seed, jDay, jMs, measurement: hvN('$MEASUREMENT', 70, 1) });
     }
 
     const F = new BW(1 << 16); const at = () => F.pos >> 3;
@@ -932,6 +957,36 @@
     void longCnt;
     return Uint8Array.from(out);
   }
+  /* ---------- Mục AcDb:AcDsPrototype_1b (DWG 2013+): kho SAB của REGION theo handle ----------
+   * đầu 0x80 byte "jard"; các đoạn (đầu 48 byte 0xD5AC + tên + chỉ số…, thân đệm 'p' tới bội 0x80):
+   * 1 segidx (vị trí/cỡ từng đoạn), 2 datidx, 3 _data_ (chỉ mục 20 byte/bản ghi, đệm 'b', rồi [RL cỡ][SAB]), 4 schidx, 5 schdat (lược đồ cố định), 6 search */
+  const ACDS_SCHIDX = 'BgAAAAAAAAAAAAAABQAAAEAAAAABAAAABQAAAIAAAAACAAAABQAAAMAAAAADAAAABQAAANIAAAAEAAAABQAAAOQAAAAFAAAABQAAAPYAAAAM8QoAAAAAAAgAAAAAAAAABQAAAAAAAAAEAAAABQAAAAgAAAACAAAABQAAABAAAAAFAAAABQAAABgAAAADAAAABQAAACAAAAACAAAABQAAACgAAAAEAAAABQAAADAAAAAFAAAABQAAADgAAAADAAAABgAAAEFjRGIzRFNvbGlkX0FTTV9EYXRhAEFjRGJfVGh1bWJuYWlsX1NjaGVtYQBBY0RiRHM6OlRyZWF0ZWRBc09iamVjdERhdGFTY2hlbWEAQWNEYkRzOjpMZWdhY3lTY2hlbWEAQWNEYkRzOjpJbmRleGVkUHJvcGVydHlTY2hlbWEAQWNEYkRzOjpIYW5kbGVBdHRyaWJ1dGVTY2hlbWEA';
+  const ACDS_SCHDAT = 'CAAAAAEAAAAIAAAAAQAAAAgAAAAAAAAACAAAAAEAAAAIAAAAAQAAAAgAAAABAAAACAAAAAAAAAAIAAAAAQAAAAIABAAAAAAAAAAHAAAAAAAAAAIAAAAAAAAAAAAKAAAAAgAFAAAAAAAAAAYAAAAAAAAAAAAAAAEAAAAPAAAAAAACAAEAAAAAAAAAAwAAAAAAAAACAAAAAAACAAAACgAAAAIAAAAAAAAAAAACAAAAAAAAAAAAAAADAAAADwAAAAAAAAABAAAAAAAEAAAAAQAAAAAAAAABAAAAAAAFAAAAAQAAAAAAAAABAAAAAAAGAAAAAQAAAAAAAAABAAgAAAAHAAAABwAAAAEAAAABAABzc3MIAAAAQWNEYkRzOjpJRABBU01fRGF0YQBBY0RiRHM6OklEAFRodW1ibmFpbF9EYXRhAEFjRGJEczo6VHJlYXRlZEFzT2JqZWN0RGF0YQBBY0RiRHM6OkxlZ2FjeQBBY0RzOkluZGV4YWJsZQBBY0RiRHM6OkhhbmRsZUF0dHJpYnV0ZQA=';
+  const b64 = (s) => { const bin = typeof atob === 'function' ? atob(s) : Buffer.from(s, 'base64').toString('latin1'); const u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); return u; };
+  function acdsSection(list) {
+    const N = list.length;
+    const W = () => { const a = []; return { a, u8: (v) => a.push(v & 255), u32(v) { for (let k = 0; k < 4; k++) a.push((v >>> (8 * k)) & 255); }, u64(v) { this.u32(v % 4294967296); this.u32(Math.floor(v / 4294967296)); }, bytes(u) { for (const x of u) a.push(x); } }; };
+    const seg = (name, idx, payload, sys, obj) => {
+      const size = (48 + payload.length + 0x7f) & ~0x7f; const o = new Uint8Array(size).fill(0x70);
+      o[0] = 0xac; o[1] = 0xd5; for (let k = 0; k < 6; k++) o[2 + k] = name.charCodeAt(k);
+      [idx, 0, size, 0, 1, 0, sys || 0, obj || 0].forEach((v, k) => u32(o, 8 + k * 4, v)); o.fill(0x55, 40, 48); o.set(payload, 48); return o;
+    };
+    const di = W(); di.u32(N); di.u32(0); for (let i = 0; i < N; i++) { di.u32(3); di.u32(i * 20); di.u32(0); }
+    const obj = Math.ceil((48 + 20 * N) / 16); const da = W(); let off = 0;
+    for (const [h, sab] of list) { da.u32(20); da.u32(1); da.u64(h); da.u32(off); off += 4 + sab.length; }
+    while (48 + da.a.length < obj * 16) da.u8(0x62);
+    for (const [, sab] of list) { da.u32(sab.length); da.bytes(sab); }
+    const se = W(); se.u32(2); se.u32(0); se.u64(N); for (let i = 0; i < N; i++) se.u64(i); se.u32(1); se.u32(0); se.u32(N);
+    list.forEach(([h], i) => { se.u64(h); se.u64(1); se.u64(i); }); se.u32(1); se.u64(0); se.u32(1); se.u32(0); se.u32(0);
+    const S = [null, null, seg('datidx', 2, Uint8Array.from(di.a)), seg('_data_', 3, Uint8Array.from(da.a), 0, obj), seg('schidx', 4, b64(ACDS_SCHIDX), 15), seg('schdat', 5, b64(ACDS_SCHDAT), 20), seg('search', 6, Uint8Array.from(se.a))];
+    const segidxSize = (48 + 8 * 12 + 0x7f) & ~0x7f; const offs = []; let p = 0x80 + segidxSize; offs[1] = 0x80;
+    for (let i = 2; i < S.length; i++) { offs[i] = p; p += S[i].length; }
+    const si = W(); for (let i = 0; i < 8; i++) { if (i >= 1 && i <= 6) { si.u64(offs[i]); si.u32(i === 1 ? segidxSize : S[i].length); } else { si.u64(0); si.u32(0); } }
+    S[1] = seg('segidx', 1, Uint8Array.from(si.a));
+    const out = new Uint8Array(p); [0x6472616a, 0x80, 8, 2, 0, 1, 0x80, 0, 7, 4, 2, 6, 0, p].forEach((v, k) => u32(out, k * 4, v));
+    for (let i = 1; i < S.length; i++) out.set(S[i], offs[i]);
+    return out;
+  }
   /** Ghép các phần thành file 2004+: trang dữ liệu (đầu 32 byte mã hoá), bản đồ phần, bản đồ trang, đầu file mã hoá */
   function file18(X) {
     const V32 = VER >= 32; const vs = V32 ? 'AC1032' : 'AC1018'; const dv = V32 ? 0x21 : 0x19, mv = V32 ? 0x37 : 0;
@@ -966,8 +1021,9 @@
       for (let k = 0; k < 5; k++) w.rl(0); w.rl(X.jDay); w.rl(X.jMs); w.rl(X.jDay); w.rl(X.jMs); w.rl(X.seed < 0x7fffffff ? X.seed : 0xffffffff); w.rl(0); w.rs(0); w.rs(1); w.rl(0); w.rl(0); w.rl(0); w.rl(1); for (let k = 0; k < 4; k++) w.rl(0);
       sec('AcDb:AuxHeader', w.done(), 2); }
     sec('AcDb:Header', X.header, 2);
+    if (V32 && X.acds && X.acds.length) sec('AcDb:AcDsPrototype_1b', acdsSection(X.acds), 2);
     // số phần (id) theo thứ tự ODA: Header 1, AuxHeader 2 … FileDepList 12
-    const IDS = { 'AcDb:Header': 1, 'AcDb:AuxHeader': 2, 'AcDb:Classes': 3, 'AcDb:Handles': 4, 'AcDb:Template': 5, 'AcDb:ObjFreeSpace': 6, 'AcDb:AcDbObjects': 7, 'AcDb:RevHistory': 8, 'AcDb:SummaryInfo': 9, 'AcDb:Preview': 10, 'AcDb:AppInfo': 11 };
+    const IDS = { 'AcDb:Header': 1, 'AcDb:AuxHeader': 2, 'AcDb:Classes': 3, 'AcDb:Handles': 4, 'AcDb:Template': 5, 'AcDb:ObjFreeSpace': 6, 'AcDb:AcDbObjects': 7, 'AcDb:RevHistory': 8, 'AcDb:SummaryInfo': 9, 'AcDb:Preview': 10, 'AcDb:AppInfo': 11, 'AcDb:AcDsPrototype_1b': 12 };
     for (const x of S) x.id = IDS[x.name];
     // trang dữ liệu
     const F = []; let addr = 0x100; const pages = []; let pid = 0; let summaryAt = 0, previewAt = 0, appAt = 0;
@@ -993,7 +1049,7 @@
       u32(pg, 16, pageSum(pageSum(0, pg, 0, 20), c)); return { pg, len: 20 + c.length };
     };
     // bản đồ phần
-    const order = ['', 'AcDb:AppInfo', 'AcDb:Preview', 'AcDb:SummaryInfo', 'AcDb:RevHistory', 'AcDb:AcDbObjects', 'AcDb:ObjFreeSpace', 'AcDb:Template', 'AcDb:Handles', 'AcDb:Classes', 'AcDb:AuxHeader', 'AcDb:Header'];
+    const order = ['', ...(S.some((y) => y.name === 'AcDb:AcDsPrototype_1b') ? ['AcDb:AcDsPrototype_1b'] : []), 'AcDb:AppInfo', 'AcDb:Preview', 'AcDb:SummaryInfo', 'AcDb:RevHistory', 'AcDb:AcDbObjects', 'AcDb:ObjFreeSpace', 'AcDb:Template', 'AcDb:Handles', 'AcDb:Classes', 'AcDb:AuxHeader', 'AcDb:Header'];
     const smW = new BW(); smW.rl(order.length); smW.rl(2); smW.rl(0x7400); smW.rl(0); smW.rl(order.length);
     for (const nm of order) {
       const x = nm ? S.find((y) => y.name === nm) : { name: '', data: new Uint8Array(0), comp: 2, max: 0x7400, id: 0, pages: [] };

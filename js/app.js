@@ -660,7 +660,6 @@
         this.print(`Đã mở "${name}" (${st.dwg ? 'DWG ' + (DV[st.version] || st.version) : 'DWG, qua ODA File Converter'}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
       }
       else this.print(`Đã mở "${name}" (DXF ${st.version}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
-      if (st.regions) this.print(CAD.t(`Vùng REGION ×${st.regions}: hiển thị bằng đường bao (đa tuyến kín); khi lưu sẽ ghi thành đa tuyến.`));
       const un = Object.entries(st.unsupported); if (un.length) this.print('Bỏ qua (chưa hỗ trợ): ' + un.map(([k, v]) => `${k}×${v}`).join(', '), 'err');
       this.doc.dropped = un.length ? st.unsupported : null;
       this.primeUndoLater();

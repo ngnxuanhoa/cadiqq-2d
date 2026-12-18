@@ -85,12 +85,15 @@
   const textRS = () => CAD.DXF.TEXT_RS !== false && CAD.DWGRS && CAD.DWGRS.available && CAD.DWGRS.dxfText;
 
   /** opts.lines: trả về mảng dòng (mã, giá trị, mã, giá trị…) thay vì chuỗi — bộ ghi DWG dùng thẳng, khỏi nối rồi tách lại */
+  const ACDS_SCHEMA = '70|2;71|8;0|ACDSSCHEMA;90|0;1|AcDb_Thumbnail_Schema;2|AcDbDs::ID;280|10;91|8;2|Thumbnail_Data;280|15;91|0;101|ACDSRECORD;95|0;90|2;2|AcDbDs::TreatedAsObjectData;280|1;291|1;101|ACDSRECORD;95|0;90|3;2|AcDbDs::Legacy;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|4;2|AcDs:Indexable;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|5;2|AcDbDs::HandleAttribute;280|7;282|1;0|ACDSSCHEMA;90|1;1|AcDb3DSolid_ASM_Data;2|AcDbDs::ID;280|10;91|8;2|ASM_Data;280|15;91|0;101|ACDSRECORD;95|1;90|2;2|AcDbDs::TreatedAsObjectData;280|1;291|1;101|ACDSRECORD;95|1;90|3;2|AcDbDs::Legacy;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|4;2|AcDs:Indexable;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|5;2|AcDbDs::HandleAttribute;280|7;282|1;0|ACDSSCHEMA;90|2;1|AcDbDs::TreatedAsObjectDataSchema;2|AcDbDs::TreatedAsObjectData;280|1;91|0;0|ACDSSCHEMA;90|3;1|AcDbDs::LegacySchema;2|AcDbDs::Legacy;280|1;91|0;0|ACDSSCHEMA;90|4;1|AcDbDs::IndexedPropertySchema;2|AcDs:Indexable;280|1;91|0;0|ACDSSCHEMA;90|5;1|AcDbDs::HandleAttributeSchema;2|AcDbDs::HandleAttribute;280|7;91|1;284|1';
+  const HEX2 = []; for (let k = 0; k < 256; k++) HEX2.push(k.toString(16).toUpperCase().padStart(2, '0'));
   function save2018(doc, opts) {
     // Chế độ mảng dòng (cho bộ ghi DWG): mã là số, số thực giữ nguyên độ chính xác double (khỏi đổi sang chuỗi rồi đọc lại)
     const LINES = !!(opts && opts.lines);
     // Văn bản ghép bằng Rust: các phần ghi vào băng dòng có kiểu (LineBuf) thay cho mảng chuỗi
     const RS = !LINES && !(opts && opts.noRS) && !!textRS(); const STRS = []; const buf = () => (RS ? new LineBuf(STRS) : []);
     let cur = buf();
+    const acds = []; // REGION: [handle, SAB] → section ACDSDATA (DXF 2013+ không nhận SAT trong mã 1/3)
     const w = LINES
       ? (c, v) => { cur.push(c, typeof v === 'number' ? (isFinite(v) ? (Math.abs(v) < 1e-12 ? 0 : v) : 0) : String(v)); }
       : RS ? (c, v) => { cur.put(0, c); if (typeof v === 'number') cur.put(1, v); else cur.str(String(v)); }
@@ -190,6 +193,11 @@
           for (const p of e.pts) { w(10, p.x); w(20, p.y); if (p.b) w(42, p.b); }
           break;
         case 'point': common('POINT', e, owner, paper, lay); w(100, 'AcDbPoint'); wp(10, e.p); break;
+        case 'region': { // vùng: hình ACIS (SAB) nằm ở section ACDSDATA theo handle
+          if (!CAD.ACIS || !e.loops || !e.loops.length) break;
+          const hh = common('REGION', e, owner, paper, lay); w(100, 'AcDbModelerGeometry'); wi(290, 0); w(2, '{00000000-0000-0000-0000-000000000000}');
+          acds.push([hh, CAD.ACIS.sabOf(e)]); break;
+        }
         case 'ellipse': {
           const full = CAD.Curves.eFull(e);
           common('ELLIPSE', e, owner, paper, lay); w(100, 'AcDbEllipse'); wp(10, e.c); wp(11, e.maj); w(210, 0); w(220, 0); w(230, 1); w(40, e.ratio);
@@ -468,6 +476,17 @@
     });
 
     /* ---------- HEADER ---------- */
+    // ACDSDATA: lược đồ cố định (như AutoCAD ghi) + mỗi vùng một bản ghi ASM_Data
+    const acdsBuf = buf();
+    if (acds.length) {
+      cur = acdsBuf; w(0, 'SECTION'); w(2, 'ACDSDATA');
+      for (const it of ACDS_SCHEMA.split(';')) { const k = it.indexOf('|'); const c = +it.slice(0, k), v = it.slice(k + 1); if (c >= 70 && c !== 101) wi(c, +v); else w(c, v); }
+      for (const [h, sab] of acds) {
+        w(0, 'ACDSRECORD'); wi(90, 1); w(2, 'AcDbDs::ID'); wi(280, 10); w(320, h); w(2, 'ASM_Data'); wi(280, 15); wi(94, sab.length);
+        let hx = ''; for (let k = 0; k < sab.length; k++) { hx += HEX2[sab[k]]; if (hx.length >= 254) { w(310, hx); hx = ''; } } if (hx) w(310, hx);
+      }
+      w(0, 'ENDSEC');
+    }
     const hdr = buf(); cur = hdr;
     const PL = active;
     w(0, 'SECTION'); w(2, 'HEADER');
@@ -502,12 +521,12 @@
     if (RS) { // ghép bằng Rust: cùng thứ tự như mảng all bên dưới
       const out = new LineBuf(STRS); const lit = (...a) => { for (const x of a) out.str(x); };
       out.append(hdr); out.append(cls); lit('  0', 'SECTION', '  2', 'TABLES'); out.append(tblBuf); lit('  0', 'ENDSEC', '  0', 'SECTION', '  2', 'BLOCKS'); out.append(blkBuf);
-      lit('  0', 'ENDSEC', '  0', 'SECTION', '  2', 'ENTITIES'); out.append(entBuf); lit('  0', 'ENDSEC', '  0', 'SECTION', '  2', 'OBJECTS'); out.append(objBuf); lit('  0', 'ENDSEC', '  0', 'EOF');
+      lit('  0', 'ENDSEC', '  0', 'SECTION', '  2', 'ENTITIES'); out.append(entBuf); lit('  0', 'ENDSEC', '  0', 'SECTION', '  2', 'OBJECTS'); out.append(objBuf); lit('  0', 'ENDSEC'); out.append(acdsBuf); lit('  0', 'EOF');
       const txt = CAD.DWGRS.dxfText(out.k, out.v, out.n, STRS); if (txt != null) return txt;
       return save2018(doc, Object.assign({}, opts, { noRS: true })); // Rust chưa sẵn sàng: ghi lại bằng JS
     }
     const all = [...hdr, ...cls, '  0', 'SECTION', '  2', 'TABLES', ...tblBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'BLOCKS', ...blkBuf, '  0', 'ENDSEC',
-      '  0', 'SECTION', '  2', 'ENTITIES', ...entBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'OBJECTS', ...objBuf, '  0', 'ENDSEC', '  0', 'EOF'];
+      '  0', 'SECTION', '  2', 'ENTITIES', ...entBuf, '  0', 'ENDSEC', '  0', 'SECTION', '  2', 'OBJECTS', ...objBuf, '  0', 'ENDSEC', ...acdsBuf, '  0', 'EOF'];
     if (opts && opts.lines) return all;
     return all.join('\r\n') + '\r\n';
   }

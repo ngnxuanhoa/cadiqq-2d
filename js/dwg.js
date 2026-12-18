@@ -162,11 +162,11 @@
     const sm = sysPage(pages.get(secMapId)); const nDesc = rl(sm, 0); const secs = {};
     let p = 20;
     for (let d = 0; d < nDesc && p < sm.length; d++) {
-      const size = rl(sm, p) + rl(sm, p + 4) * 2 ** 32; const np = rl(sm, p + 8); const maxSize = rl(sm, p + 12); const comp = rl(sm, p + 20); const enc = rl(sm, p + 28);
+      const size = rl(sm, p) + rl(sm, p + 4) * 2 ** 32; const np = rl(sm, p + 8); const maxSize = rl(sm, p + 12); const comp = rl(sm, p + 20); const sid = rl(sm, p + 24); const enc = rl(sm, p + 28);
       let name = ''; for (let k = 0; k < 64 && sm[p + 32 + k]; k++) name += String.fromCharCode(sm[p + 32 + k]);
       p += 96; const list = [];
       for (let k = 0; k < np; k++) { list.push({ id: rl(sm, p), csize: rl(sm, p + 4), off: rl(sm, p + 8) + rl(sm, p + 12) * 2 ** 32 }); p += 16; }
-      secs[name] = { size, maxSize, comp, enc, pages: list };
+      secs[name] = { size, maxSize, comp, enc, id: sid, pages: list };
     }
     const read = (name) => {
       const s = secs[name]; if (!s || !s.pages.length) return null;

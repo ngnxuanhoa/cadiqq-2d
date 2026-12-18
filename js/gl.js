@@ -16,7 +16,7 @@
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E;
-  const SIMPLE = { line: 1, circle: 1, arc: 1, pline: 1, ellipse: 1, spline: 1 };
+  const SIMPLE = { line: 1, circle: 1, arc: 1, pline: 1, ellipse: 1, spline: 1, region: 1 };
   const MAXPAT = 8;
 
   /* ---------- Chia nhỏ hình thành các đường gấp khúc (thuần JS, kiểm thử được trong node) ---------- */
@@ -95,6 +95,7 @@
       case 'circle': { const o = []; arcPts(o, e.c, e.r, 0, -Math.PI * 2, tol); return [o]; } // cùng chiều Canvas2D (nét đứt khớp pha)
       case 'arc': { const o = []; arcPts(o, e.c, e.r, e.a1, G.sweep(e.a1, e.a2), tol); return [o]; }
       case 'spline': return [splinePts(e, tol)];
+      case 'region': return E.regionPls(e).flatMap((q) => tess(q, tol)); // vùng: từng vòng như đa tuyến kín
       case 'ellipse': return [simplify(CAD.Curves.curvePts(e), tol)];
       case 'pline': {
         const segs = E.plineSegs(e); const out = []; let cur = null, lx = NaN, ly = NaN;

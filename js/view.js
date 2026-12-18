@@ -325,7 +325,7 @@
         const visible = (x) => { let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
         const proc = (e, b) => {
           const t = e.type;
-          if (fast && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline')) {
+          if (fast && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
             const sk = ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : '');
             let S = sty.get(sk);
             if (!S) {
@@ -335,6 +335,7 @@
             }
             const path = S.path;
             if (b.maxx - b.minx < tiny && b.maxy - b.miny < tiny) { const X = k * b.minx + tx, Y = ty - k * b.miny; path.moveTo(X, Y); path.lineTo(X + 0.8, Y); } // nhỏ hơn 1 điểm ảnh
+            else if (t === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) { if (S.tot) this.devPathLT(path, S.solid, S.tot, q, k, tx, ty); else this.devPath(path, q, k, tx, ty); } } // vùng: từng vòng như đa tuyến kín
             else if (S.tot && (t === 'line' || (t === 'pline' && !e.ltgen))) this.devPathLT(path, S.solid, S.tot, e, k, tx, ty);
             else this.devPath(path, e, k, tx, ty);
             return;
@@ -442,6 +443,7 @@
       }
     }
     devPath(p, e, k, tx, ty) {
+      if (e.type === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) this.devPath(p, q, k, tx, ty); return; }
       switch (e.type) {
         case 'ellipse': case 'spline': {
           const pts = this.cached(e, 'cpts', () => CAD.Curves.curvePts(e));
@@ -485,6 +487,7 @@
     }
     /** Thêm hình của đoạn/tròn/cung/đa tuyến vào đường vẽ p (ctx hoặc Path2D) */
     pathEntity(p, e) {
+      if (e.type === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) this.pathEntity(p, q); return; }
       switch (e.type) {
         case 'ellipse': case 'spline': {
           const pts = this.cached(e, 'cpts', () => CAD.Curves.curvePts(e));
@@ -550,6 +553,7 @@
       c.lineCap = 'round'; c.lineJoin = 'round';
       switch (e.type) {
         case 'line': case 'circle': case 'arc': case 'ellipse': case 'spline': c.beginPath(); this.pathEntity(c, e); c.stroke(); break;
+        case 'region': for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) this.drawEntity(q, color, lt, lw, dashPx, extraPx); break;
         case 'pline': {
           c.beginPath(); const segs = this.cached(e, 'segs', () => E.plineSegs(e));
           if (!segs.length && e.pts.length) { c.moveTo(e.pts[0].x, e.pts[0].y); c.lineTo(e.pts[0].x, e.pts[0].y); }

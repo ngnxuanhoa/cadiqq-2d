@@ -227,20 +227,24 @@
   /** Xử lý trục pháp tuyến (OCS) khi extrusion Z = -1 (phổ biến với đối tượng đối xứng gương) */
   const ocsFlip = (rec) => gn(rec, 230, 1) < 0;
 
-  /** Dữ liệu ACIS của REGION: kho AcDs (DWG 2013+) / ACDSDATA (DXF 2013+) theo handle, hoặc văn bản SAT mã 1/3 (DXF cũ) */
+  /** Dữ liệu ACIS của REGION: kho AcDs (DWG 2013+) / ACDSDATA (DXF 2013+) theo handle, dữ liệu trong đối tượng (DWG trước 2013),
+   *  hoặc văn bản SAT mã 1/3 (DXF cũ) → { L: các vòng, sab: SAB gốc (hex) nếu có } */
+  const HEXU = []; for (let k = 0; k < 256; k++) HEXU.push(k.toString(16).toUpperCase().padStart(2, '0'));
+  const hexOf = (u) => { const a = new Array(u.length); for (let k = 0; k < u.length; k++) a[k] = HEXU[u[k]]; return a.join(''); };
   function regionLoops(rec, ctx) {
     if (!CAD.ACIS) return null;
     if (!ctx.acis) { try { ctx.acis = ctx.acisSrc ? ctx.acisSrc() : new Map(); } catch (e) { ctx.acis = new Map(); } }
     const h = String(gv(rec, 5, '') || '').trim().toUpperCase(); const sab = h && ctx.acis.get(h);
-    if (sab) return CAD.ACIS.regionLoops(sab);
+    const withSab = (u) => { const L = CAD.ACIS.regionLoops(u); return L ? { L, sab: hexOf(u) } : null; };
+    if (sab) return withSab(sab);
     const hex = rec.g.filter((x) => x[0] === 310).map((x) => String(x[1]).trim()).join(''); // DWG trước 2013: dữ liệu trong đối tượng (SAB, hoặc SAT đã giải mã)
     if (hex.length > 30) {
-      const u = new Uint8Array(hex.length >> 1); for (let k = 0; k < u.length; k++) u[k] = parseInt(hex.substr(k * 2, 2), 16);
-      if (u[0] === 0x41 && u[1] === 0x43 && u[5] === 0x42) return CAD.ACIS.regionLoops(u); // "ACIS BinaryFile"
-      return CAD.ACIS.regionLoops(new TextDecoder('latin1').decode(u));
+      const u = CAD.ACIS.hexBytes(hex);
+      if (CAD.ACIS.isSab(u, 0)) return withSab(u); // "ACIS BinaryFile" / "ASM BinaryFile4"
+      const L = CAD.ACIS.regionLoops(new TextDecoder('latin1').decode(u)); return L ? { L } : null;
     }
     const sat = []; for (const [c, v] of rec.g) if (c === 1 || c === 3) { if (c === 1 || !sat.length) sat.push(String(v)); else sat[sat.length - 1] += String(v); }
-    return sat.length ? CAD.ACIS.regionLoops(CAD.ACIS.decodeSat(sat)) : null;
+    const L = sat.length ? CAD.ACIS.regionLoops(CAD.ACIS.decodeSat(sat)) : null; return L ? { L } : null;
   }
   function convert(rec, ctx) {
     const o = common(rec); const flip = ocsFlip(rec);
@@ -251,11 +255,12 @@
       case 'LINE': return [Object.assign(o, { type: 'line', p1: pt(rec, 10), p2: pt(rec, 11) })];
       case 'OLE2FRAME': return convertOle(rec, o, ctx);
       case 'MLINE': return convertMline(rec, o, ctx);
-      case 'REGION': { // vùng: hình ACIS → đường bao các mặt (đa tuyến kín), như AutoCAD hiển thị
-        const L = regionLoops(rec, ctx);
-        if (!L) { ctx.unsupported.REGION = (ctx.unsupported.REGION || 0) + 1; return []; }
-        ctx.regions = (ctx.regions || 0) + 1;
-        return L.map((l) => Object.assign({}, o, { type: 'pline', pts: l.pts.map((q) => (flip ? { x: -q.x, y: q.y, b: -q.b } : q)), closed: l.closed }));
+      case 'REGION': { // vùng: hình ACIS → đối tượng region (các vòng bao); giữ SAB gốc để ghi lại chính xác
+        const R = regionLoops(rec, ctx);
+        if (!R) { ctx.unsupported.REGION = (ctx.unsupported.REGION || 0) + 1; return []; }
+        const r = Object.assign(o, { type: 'region', loops: R.L.map((l) => l.pts.map((q) => (flip ? { x: -q.x, y: q.y, b: -q.b } : { x: q.x, y: q.y, b: q.b || 0 }))) });
+        if (R.sab && !flip) r.acis = { sab: R.sab };
+        return [r];
       }
       case 'WIPEOUT': { const pts = wipeoutPts(rec); return pts ? [Object.assign(o, { type: 'hatch', wipe: true, loops: [pts], pat: 'SOLID', scale: 1, ang: 0 })] : []; }
       case 'CIRCLE': return [Object.assign(o, { type: 'circle', c: fx(pt(rec, 10)), r: gn(rec, 40) })];
@@ -929,7 +934,7 @@
     doc.dirty = false; doc.clearUndo();
     doc.emit('change'); doc.emit('layers');
     const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = !dwg && /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : 'R2018';
-    return { count, unsupported: r.unsupported, regions: ctx.regions || 0, version: av, dwg, engine: dwg && r.dwg ? r.dwg.engine : '' };
+    return { count, unsupported: r.unsupported, version: av, dwg, engine: dwg && r.dwg ? r.dwg.engine : '' };
   }
 
   /* ================== GHI (R12 / AC1009) ================== */
@@ -1052,6 +1057,7 @@
       const js = JSON.stringify(xd); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
     };
     const writeEnt = (e, lay) => {
+      if (e.type === 'region') { for (const p of E.regionPls(e)) writeEnt(p, lay); return; } // R12 không có REGION: ghi đường bao (đa tuyến kín)
       switch (e.type) {
         case 'line': w(0, 'LINE'); props(e, lay); wp(10, e.p1); wp(11, e.p2); break;
         case 'circle': w(0, 'CIRCLE'); props(e, lay); wp(10, e.c); w(40, e.r); break;
