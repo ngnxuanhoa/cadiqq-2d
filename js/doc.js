@@ -87,13 +87,15 @@
     colorOf(e) {
       if (this.edit && this.isDimmed(e)) return '#4b525c';
       let c = e.color;
-      if (c === 'BYLAYER' || c == null) c = this.layerOf(e).color;
+      if (c === 'BYLAYER' || c == null) { const l = this.layerOf(e); const o = this._vpOv && this._vpOv[l.name]; c = o && o.color != null ? o.color : l.color; }
       if (typeof c === 'string' && c[0] === '#') return c;
       return CAD.ACI[Math.abs(c) || 7] || '#ffffff';
     }
-    aciOf(e) { const c = e.color; return (c === 'BYLAYER' || c == null) ? Math.abs(this.layerOf(e).color) : c; }
-    ltOf(e) { const t = e.lt && e.lt !== 'BYLAYER' ? e.lt : this.layerOf(e).lt; return (t || 'CONTINUOUS').toUpperCase(); }
-    lwOf(e) { let w = e.lw == null || e.lw === -1 ? this.layerOf(e).lw : e.lw; if (w == null || w < 0) w = 0.25; return w; }
+    /** Ghi đè thuộc tính layer của khung nhìn đang vẽ (vport.lov[LAYER] = { color, lt, lw, tr }) — như AutoCAD VP Color/Linetype/Lineweight */
+    vpOvOf(l) { const o = this._vpOv; return o ? o[l.name] || null : null; }
+    aciOf(e) { const c = e.color; if (c !== 'BYLAYER' && c != null) return c; const l = this.layerOf(e); const o = this.vpOvOf(l); return Math.abs(o && o.color != null ? o.color : l.color); }
+    ltOf(e) { let t = e.lt; if (!t || t === 'BYLAYER') { const l = this.layerOf(e); const o = this.vpOvOf(l); t = o && o.lt ? o.lt : l.lt; } return (t || 'CONTINUOUS').toUpperCase(); }
+    lwOf(e) { let w = e.lw; if (w == null || w === -1) { const l = this.layerOf(e); const o = this.vpOvOf(l); w = o && o.lw != null ? o.lw : l.lw; } if (w == null || w < 0) w = 0.25; return w; }
 
     /* ----- Đối tượng ----- */
     get(id) { return this.index.get(id); }

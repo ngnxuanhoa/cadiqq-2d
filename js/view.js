@@ -28,7 +28,7 @@
       const at = this.ctx.getContextAttributes ? this.ctx.getContextAttributes() : null;
       this.lowLatency = !!(at && at.desynchronized);
       if (this.lowLatency) { this.frame = document.createElement('canvas'); this.fctx = this.frame.getContext('2d', { alpha: false }); }
-      this.scale = 2; this.ox = 0; this.oy = 0; this.dpr = 1;
+      this.scale = 2; this.ox = 0; this.oy = 0; this.dpr = 1; this.rot = 0; // rot: góc xoay màn hình (sửa trong khung nhìn xoay)
       this.bg = '#1e232b';
       this.showGrid = true; this.showLwt = false; this.gridSpacing = 10;
       this.temp = []; this.highlight = new Set(); this.selection = new Set();
@@ -55,14 +55,25 @@
       if (this.frame) { this.frame.width = this.canvas.width; this.frame.height = this.canvas.height; }
       this.redraw();
     }
-    toScreen(p) { return { x: p.x * this.scale + this.ox, y: -p.y * this.scale + this.oy }; }
-    toWorld(sx, sy) { return { x: (sx - this.ox) / this.scale, y: -(sy - this.oy) / this.scale }; }
+    toScreen(p) {
+      if (!this.rot) return { x: p.x * this.scale + this.ox, y: -p.y * this.scale + this.oy };
+      const c = Math.cos(this.rot), s = Math.sin(this.rot); return { x: (c * p.x - s * p.y) * this.scale + this.ox, y: -(s * p.x + c * p.y) * this.scale + this.oy };
+    }
+    toWorld(sx, sy) {
+      const x = (sx - this.ox) / this.scale, y = -(sy - this.oy) / this.scale; if (!this.rot) return { x, y };
+      const c = Math.cos(this.rot), s = Math.sin(this.rot); return { x: c * x + s * y, y: -s * x + c * y };
+    }
+    /** Đặt phép biến đổi canvas thế giới → màn hình (có góc xoay khi sửa trong khung nhìn xoay) */
+    worldXf(c) {
+      const k = this.dpr * this.scale; if (!this.rot) { c.setTransform(k, 0, 0, -k, this.dpr * this.ox, this.dpr * this.oy); return; }
+      const co = Math.cos(this.rot) * k, si = Math.sin(this.rot) * k; c.setTransform(co, -si, -si, -co, this.dpr * this.ox, this.dpr * this.oy);
+    }
     pushView() { this.history.push({ s: this.scale, ox: this.ox, oy: this.oy }); if (this.history.length > 50) this.history.shift(); }
     zoomPrev() { const v = this.history.pop(); if (v) { this.scale = v.s; this.ox = v.ox; this.oy = v.oy; this.afterViewChange(); this.redraw(); } }
     zoomAt(sx, sy, f) {
       const w = this.toWorld(sx, sy);
       this.scale = Math.min(1e7, Math.max(1e-7, this.scale * f));
-      this.ox = sx - w.x * this.scale; this.oy = sy + w.y * this.scale; this.afterViewChange(); this.interact(); this.redraw();
+      this.ox = 0; this.oy = 0; const q = this.toScreen(w); this.ox = sx - q.x; this.oy = sy - q.y; this.afterViewChange(); this.interact(); this.redraw();
     }
     pan(dx, dy) { this.ox += dx; this.oy += dy; this.afterViewChange(); this.interact(); this.redraw(); }
     /** Đánh dấu đang tương tác (kéo/lăn): vẽ nhanh bằng ảnh cũ, 150 ms sau khi dừng thì vẽ lại đầy đủ */
@@ -75,16 +86,21 @@
     /* ---- Sửa trong khung nhìn: màn hình dùng toạ độ mô hình, giấy được vẽ ngược qua khung nhìn ---- */
     get vp() { return this.doc.activeVp ? this.doc.activeVp() : null; }
     enterVport() { this.paperFrame = { s: this.scale, ox: this.ox, oy: this.oy }; this.history = []; this.setModelFrame(); }
-    exitVport() { if (this.paperFrame) { this.scale = this.paperFrame.s; this.ox = this.paperFrame.ox; this.oy = this.paperFrame.oy; } this.paperFrame = null; this.history = []; this.invalidate(); }
+    exitVport() { if (this.paperFrame) { this.scale = this.paperFrame.s; this.ox = this.paperFrame.ox; this.oy = this.paperFrame.oy; } this.paperFrame = null; this.rot = 0; this.history = []; this.invalidate(); }
+    /** R(góc xoay khung nhìn)·tâm mô hình·tỉ lệ màn hình: phần dời của mô hình trên màn hình */
+    vcScreen(v, s) { const t = CAD.Layout.twistOf(v), c = Math.cos(t), si = Math.sin(t); return { x: (c * v.vc.x - si * v.vc.y) * s, y: (si * v.vc.x + c * v.vc.y) * s }; }
     setModelFrame() {
       const v = this.vp, pf = this.paperFrame; if (!v || !pf) return;
-      this.scale = pf.s * v.scale; this.ox = pf.ox + (v.p.x - v.vc.x * v.scale) * pf.s; this.oy = pf.oy - (v.p.y - v.vc.y * v.scale) * pf.s; this.invalidate();
+      this.scale = pf.s * v.scale; this.rot = CAD.Layout.twistOf(v) || 0; const r = this.vcScreen(v, this.scale);
+      this.ox = pf.ox + v.p.x * pf.s - r.x; this.oy = pf.oy - v.p.y * pf.s + r.y; this.invalidate();
     }
     /** Sau khi thu phóng/kéo trong khung nhìn: khung nhìn khoá → thu phóng tờ giấy; không khoá → đổi tỉ lệ/tâm khung nhìn */
     afterViewChange() {
       const v = this.vp, pf = this.paperFrame; if (!v || !pf) return;
-      if (v.locked) { pf.s = this.scale / v.scale; pf.ox = this.ox - (v.p.x - v.vc.x * v.scale) * pf.s; pf.oy = this.oy + (v.p.y - v.vc.y * v.scale) * pf.s; return; }
-      v.scale = this.scale / pf.s; v.vc = { x: (v.p.x - (this.ox - pf.ox) / pf.s) / v.scale, y: (v.p.y + (this.oy - pf.oy) / pf.s) / v.scale };
+      if (v.locked) { pf.s = this.scale / v.scale; const r = this.vcScreen(v, this.scale); pf.ox = this.ox - v.p.x * pf.s + r.x; pf.oy = this.oy + v.p.y * pf.s - r.y; return; }
+      v.scale = this.scale / pf.s;
+      const A = (pf.ox + pf.s * v.p.x - this.ox) / this.scale, B = (this.oy - pf.oy + pf.s * v.p.y) / this.scale; // = R(t)·vc
+      const t = CAD.Layout.twistOf(v), c = Math.cos(t), si = Math.sin(t); v.vc = { x: c * A + si * B, y: -si * A + c * B };
       this.doc.dirty = true; if (this.onVportView) this.onVportView(v);
     }
     zoomBox(b, margin = 0.06) {
@@ -160,7 +176,7 @@
         }
         c.drawImage(this.base, 0, 0);
       }
-      c.setTransform(this.dpr * this.scale, 0, 0, -this.dpr * this.scale, this.dpr * this.ox, this.dpr * this.oy);
+      this.worldXf(c);
       this.renderOverlay(L, AV);
     }
     selSig() { let a = 0, x = 0; for (const id of this.selection) { a += id; x ^= (id * 2654435761) >>> 0; } return this.selection.size + ':' + a + ':' + x; }
@@ -172,12 +188,13 @@
       if (!L && this.showGrid) this.drawGrid();
       if (!L) this.drawAxes();
       // Không gian thế giới
-      c.setTransform(this.dpr * this.scale, 0, 0, -this.dpr * this.scale, this.dpr * this.ox, this.dpr * this.oy);
+      this.worldXf(c);
       let vb = this.viewBox(); const S0 = this.scale;
       if (AV) { // đang sửa trong khung nhìn: vẽ giấy trong hệ toạ độ giấy
-        const s = AV.scale; c.save(); c.transform(1 / s, 0, 0, 1 / s, AV.vc.x - AV.p.x / s, AV.vc.y - AV.p.y / s);
-        const a = CAD.Layout.modelToPaper(AV, { x: vb.minx, y: vb.miny }), b = CAD.Layout.modelToPaper(AV, { x: vb.maxx, y: vb.maxy });
-        vb = { minx: a.x, miny: a.y, maxx: b.x, maxy: b.y }; this.scale = S0 / s; this._vb = vb;
+        const s = AV.scale; const M = CAD.Layout.vportMatrix(AV), det = M[0] * M[3] - M[1] * M[2]; c.save(); // giấy → mô hình = nghịch đảo ma trận khung nhìn
+        c.transform(M[3] / det, -M[1] / det, -M[2] / det, M[0] / det, (M[2] * M[5] - M[3] * M[4]) / det, (M[1] * M[4] - M[0] * M[5]) / det);
+        let pb = G.bboxEmpty(); for (const q of [{ x: vb.minx, y: vb.miny }, { x: vb.maxx, y: vb.miny }, { x: vb.maxx, y: vb.maxy }, { x: vb.minx, y: vb.maxy }]) { const m = CAD.Layout.modelToPaper(AV, q); pb = G.bboxUnion(pb, { minx: m.x, miny: m.y, maxx: m.x, maxy: m.y }); }
+        vb = pb; this.scale = S0 / s; this._vb = vb;
       }
       try {
         if (L) { // tờ giấy + nội dung các khung nhìn
@@ -214,7 +231,7 @@
       try { return g.sync(d, d.model, this.scale, true); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
     }
     /** Khung nhìn trên giấy vẽ được bằng GPU: không xoay (bộ đệm GPU là của cả mô hình; layer đóng băng riêng: bỏ qua lô theo thẻ layer) */
-    vportGLok(v) { const M = CAD.Layout.vportMatrix(v); return Math.abs(M[1]) < 1e-12 && Math.abs(M[2]) < 1e-12 && M[0] > 0 && Math.abs(M[3] - M[0]) < 1e-9 * M[0]; }
+    vportGLok(v) { if (v.lov && Object.keys(v.lov).length) return false; const M = CAD.Layout.vportMatrix(v); return Math.abs(M[1]) < 1e-12 && Math.abs(M[2]) < 1e-12 && M[0] > 0 && Math.abs(M[3] - M[0]) < 1e-9 * M[0]; }
     /** GPU cho các khung nhìn của tờ giấy L: dựng một lần ở tỉ lệ lớn nhất trong các khung nhìn đang thấy
      *  (mức chi tiết dùng được cho tỉ lệ nhỏ hơn tới 16 lần; mỗi khung nhìn tự dựng theo tỉ lệ riêng sẽ dựng lại liên tục) */
     paperGL(L, vb) {
@@ -270,11 +287,16 @@
       }
       if (this.selRect) {
         const a = this.toScreen(this.selRect[0]), b = this.toScreen(this.selRect[1]);
-        const crossing = b.x < a.x;
+        const crossing = this.rot ? this.selRect[1].x < this.selRect[0].x : b.x < a.x;
         c.fillStyle = crossing ? 'rgba(60,200,90,0.15)' : 'rgba(70,120,255,0.15)';
         c.strokeStyle = crossing ? '#5fd47a' : '#6f9bff'; c.lineWidth = 1; c.setLineDash(crossing ? [5, 4] : []);
+        if (this.rot) { // màn hình xoay: khung chọn theo trục mô hình (như phép chọn)
+          const [p, q] = this.selRect; const o = [p, { x: q.x, y: p.y }, q, { x: p.x, y: q.y }].map((w) => this.toScreen(w));
+          c.beginPath(); o.forEach((w, i) => (i ? c.lineTo(w.x, w.y) : c.moveTo(w.x, w.y))); c.closePath(); c.fill(); c.stroke(); c.setLineDash([]);
+        } else {
         c.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
         c.strokeRect(Math.min(a.x, b.x) + 0.5, Math.min(a.y, b.y) + 0.5, Math.abs(b.x - a.x), Math.abs(b.y - a.y)); c.setLineDash([]);
+        }
       }
       if (this.snapMark) this.drawSnapMark(this.snapMark);
       if (this.cursor) this.drawCursor(this.cursor);
@@ -292,9 +314,10 @@
       c.save(); c.beginPath(); LY.vportPath(c, v); c.clip();
       const M = LY.vportMatrix(v); c.transform(M[0], M[1], M[2], M[3], M[4], M[5]);
       const s0 = this.scale, vb0 = this._vb; this.scale = s0 * v.scale; this._vb = win; this._ltk = 1 / v.scale;
-      const fz0 = d._vpFrz; d._vpFrz = v.frz && v.frz.length ? v.frz : null; // layer đóng băng riêng trong khung nhìn này
+      const fz0 = d._vpFrz, ov0 = d._vpOv; d._vpFrz = v.frz && v.frz.length ? v.frz : null; // layer đóng băng riêng trong khung nhìn này
+      d._vpOv = v.lov || null; // màu / nét / độ dày layer riêng của khung nhìn
       this._glUse = gv && this.vportGLok(v) ? gv : null;
-      try { this.drawList(d.model, win); } finally { d._vpFrz = fz0; this.scale = s0; this._vb = vb0; this._ltk = 1; this._glUse = null; c.restore(); }
+      try { this.drawList(d.model, win); } finally { d._vpFrz = fz0; d._vpOv = ov0; this.scale = s0; this._vb = vb0; this._ltk = 1; this._glUse = null; c.restore(); }
     }
     /** Vẽ danh sách đối tượng trong khung vb (ov: ép màu/nét, dùng cho đối tượng đang chọn).
      *  Nét đơn giản (đoạn, tròn, cung, đa tuyến, đường kích thước) cùng kiểu được gộp thành một Path2D
@@ -302,8 +325,8 @@
      *  hệ toạ độ thế giới. Mặt cắt vẽ trước (nằm dưới). */
     drawList(list, vb, ov) {
       const c = this.ctx, d = this.doc; const m = c.getTransform ? c.getTransform() : null;
-      const k = m ? m.a : 0, tx = m ? m.e : 0, ty = m ? m.f : 0;
-      const fast = typeof Path2D !== 'undefined' && m && Math.abs(m.b) < 1e-12 && Math.abs(m.c) < 1e-12 && k > 0 && Math.abs(m.d + k) < 1e-9 * k;
+      const k = m ? Math.hypot(m.a, m.b) : 0, tx = m ? m.e : 0, ty = m ? m.f : 0;
+      const fast = typeof Path2D !== 'undefined' && m && Math.abs(m.b) < 1e-12 && Math.abs(m.c) < 1e-12 && m.a > 0 && Math.abs(m.d + k) < 1e-9 * k;
       const tiny = 0.8 / (k || 1);
       const vis = new Map(); // layer → hiện?
       const LO = d.curLayout();
@@ -513,7 +536,11 @@
         }
       }
     }
-    viewBox() { if (this._vb) return this._vb; const a = this.toWorld(0, this.h), b = this.toWorld(this.w, 0); return { minx: a.x, miny: a.y, maxx: b.x, maxy: b.y }; }
+    viewBox() {
+      if (this._vb) return this._vb; if (!this.rot) { const a = this.toWorld(0, this.h), b = this.toWorld(this.w, 0); return { minx: a.x, miny: a.y, maxx: b.x, maxy: b.y }; }
+      const q = [this.toWorld(0, 0), this.toWorld(this.w, 0), this.toWorld(this.w, this.h), this.toWorld(0, this.h)]; // màn hình xoay: khung bao 4 góc
+      return { minx: Math.min(...q.map((p) => p.x)), miny: Math.min(...q.map((p) => p.y)), maxx: Math.max(...q.map((p) => p.x)), maxy: Math.max(...q.map((p) => p.y)) };
+    }
 
     drawGrid() {
       const c = this.ctx; const vb = this.viewBox();
@@ -691,8 +718,8 @@
       if (this.cursorMode === 'pick') { c.rect(x - 5, y - 5, 10, 10); }
       else {
         const L = this.cursorMode === 'cross' ? 2000 : 40;
-        c.moveTo(x - L, y); c.lineTo(x - 6, y); c.moveTo(x + 6, y); c.lineTo(x + L, y);
-        c.moveTo(x, y - L); c.lineTo(x, y - 6); c.moveTo(x, y + 6); c.lineTo(x, y + L);
+        const ux = Math.cos(this.rot || 0), uy = -Math.sin(this.rot || 0); // trục X mô hình trên màn hình (khung nhìn xoay: con trỏ xoay theo)
+        for (const [dx, dy] of [[ux, uy], [-uy, ux]]) { c.moveTo(x - L * dx, y - L * dy); c.lineTo(x - 6 * dx, y - 6 * dy); c.moveTo(x + 6 * dx, y + 6 * dy); c.lineTo(x + L * dx, y + L * dy); }
         if (this.cursorMode !== 'point') c.rect(x - 5, y - 5, 10, 10);
       }
       c.stroke();
@@ -778,11 +805,11 @@
           const ol = CAD.Layout.vportOutline(v).map((q) => tx(q)).join(" ");
           out.push(`<clipPath id="${id}"><polygon points="${ol}"/></clipPath><g clip-path="url(#${id})">`);
           T = (p) => CAD.Layout.modelToPaper(v, p); K = v.scale; TW = CAD.Layout.twistOf(v);
-          const fz0 = d._vpFrz; d._vpFrz = v.frz && v.frz.length ? v.frz : null;
+          const fz0 = d._vpFrz, ov0 = d._vpOv; d._vpFrz = v.frz && v.frz.length ? v.frz : null; d._vpOv = v.lov || null;
           try {
             const ins = d.model.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < win.minx || bb.minx > win.maxx || bb.maxy < win.miny || bb.miny > win.maxy); });
             ins.filter((e) => e.type === 'hatch' && !e.wipe).forEach(emit); ins.filter((e) => e.type !== 'hatch' || e.wipe).forEach(emit); // vùng che giữ thứ tự
-          } finally { d._vpFrz = fz0; }
+          } finally { d._vpFrz = fz0; d._vpOv = ov0; }
           T = null; K = 1; TW = 0; out.push('</g>');
         }
       }

@@ -90,6 +90,7 @@
   function save2018(doc, opts) {
     // Chế độ mảng dòng (cho bộ ghi DWG): mã là số, số thực giữ nguyên độ chính xác double (khỏi đổi sang chuỗi rồi đọc lại)
     const LINES = !!(opts && opts.lines);
+    const MLSPLIT = !!(opts && opts.mlFlat); // DWG trước 2018: không có thuộc tính nhiều dòng → một dòng (nối bằng dấu cách), chữ đủ giữ trong XDATA
     // Văn bản ghép bằng Rust: các phần ghi vào băng dòng có kiểu (LineBuf) thay cho mảng chuỗi
     const RS = !LINES && !(opts && opts.noRS) && !!textRS(); const STRS = []; const buf = () => (RS ? new LineBuf(STRS) : []);
     let cur = buf();
@@ -106,6 +107,17 @@
     let nWipe = 0; // số vùng che đã ghi (cần lớp WIPEOUT + WIPEOUTVARIABLES)
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
     const xd = (obj) => { const js = JSON.stringify(obj); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 80) w(1000, js.slice(k, k + 80)); };
+    /* Thuộc tính nhiều dòng (như AutoCAD 2018): phần chữ chính rỗng, căn đỉnh tại điểm đặt; chữ thật ở MTEXT nhúng sau mã 101 */
+    const isML = (a, txt) => !!(a && a.ml) || String(txt == null ? '' : txt).includes('\n');
+    const flat = (txt) => String(txt == null ? '' : txt).split('\n').join(' ');
+    const mlMain = (g) => { const r = g.rot || 0; w(100, 'AcDbText'); wp(10, G.add(g.p, G.rot({ x: 0, y: -g.h }, { x: 0, y: 0 }, r))); w(40, g.h); w(1, ''); if (r) w(50, G.deg(r)); w(7, 'Standard'); wp(11, g.p); };
+    const mlEmb = (g, txt, def, mw) => {
+      const ha = Math.min(2, g.ha || 0), va = g.va || 0, row = va === 3 ? 0 : va === 2 ? 1 : 2, r = g.rot || 0;
+      wi(71, def ? 4 : 2); wi(72, 0); wp(11, g.p);
+      w(101, 'Embedded Object'); wp(10, g.p); w(40, g.h); w(41, mw > 0 ? mw : 0); w(46, 0); wi(71, row * 3 + ha + 1); wi(72, 5);
+      let s = String(txt == null ? '' : txt).split('\n').map(clean).join('\\P'); while (s.length > 250) { w(3, s.slice(0, 250)); s = s.slice(250); } w(1, s);
+      if (r) { w(11, Math.cos(r)); w(21, Math.sin(r)); w(31, 0); } wi(73, 1); w(44, 1);
+    };
     const ds = Object.assign({}, CAD.DEFAULT_DIMSTYLE, doc.dimStyle);
     CAD.DXF.lastWarnings = [];
 
@@ -139,6 +151,7 @@
     /* Mặt cắt liên kết: cấp sẵn handle cho đối tượng biên để mặt cắt tham chiếu được (XDATA CADIQQ) */
     /* Liên kết gốc của AutoCAD: mỗi vòng biên ghi 97 + 330 (handle đối tượng tạo nên vòng đó), HATCH 71 = 1,
        đối tượng biên có nhóm {ACAD_REACTORS} trỏ về mặt cắt. */
+    const lovVp = new Map(); for (const L of doc.layouts) for (const v of L.ents) if (v.type === 'vport' && v.lov && Object.keys(v.lov).length) lovVp.set(v, null);
     const preH = new Map(), refH = new Map(), hatchIds = new Map(), hatchNat = new Map(), reactors = new Map();
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) {
       let byId = null;
@@ -156,7 +169,7 @@
       }
     }
     const common = (type, e, owner, paper, lay) => {
-      w(0, type); let hh = preH.get(e); if (hh) preH.delete(e); else hh = H(); w(5, hh);
+      w(0, type); let hh = preH.get(e); if (hh) preH.delete(e); else hh = H(); w(5, hh); if (lovVp.has(e)) lovVp.set(e, hh);
       const rs = reactors.get(e); if (rs) { w(102, '{ACAD_REACTORS'); for (const r of rs) w(330, r); w(102, '}'); } // mặt cắt liên kết với đối tượng này
       w(330, owner); w(100, 'AcDbEntity'); if (paper) wi(67, 1);
       const ln = lay || e.layer || '0'; noteLayer(ln); w(8, clean(ln));
@@ -234,10 +247,17 @@
           break;
         }
         case 'attdef': {
-          common('ATTDEF', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h || 2.5); w(1, clean(e.def || ''));
+          if (isML(e, e.def)) {
+            if (!MLSPLIT) {
+              common('ATTDEF', e, owner, paper, lay); mlMain(e); w(100, 'AcDbAttributeDefinition'); wi(280, 0); w(3, clean(e.prompt || '')); w(2, clean(e.tag || 'TAG'));
+              wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); wi(74, 3); wi(280, 0); mlEmb(e, e.def, true, e.mw); break;
+            }
+          }
+          common('ATTDEF', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h || 2.5); w(1, clean(flat(e.def)));
           if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); w(7, 'Standard');
           if (e.ha) wi(72, e.ha); if (e.ha || e.va) wp(11, e.p);
           w(100, 'AcDbAttributeDefinition'); wi(280, 0); w(3, clean(e.prompt || '')); w(2, clean(e.tag || 'TAG')); wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.va) wi(74, e.va); wi(280, 0);
+          if (isML(e, e.def)) xd({ t: 'ml', v: String(e.def || '') });
           break;
         }
         case 'insert': {
@@ -250,10 +270,15 @@
           if (dyn) xd({ t: 'dyn', name: blk.name, v: e.dyn || {} });
           if (ats.length) {
             for (const { a, t } of ats) {
-              common('ATTRIB', t, ih, paper, null); w(100, 'AcDbText'); wp(10, t.p); w(40, t.h); w(1, clean(t.text));
+              if (isML(a, t.text) && !MLSPLIT) {
+                common('ATTRIB', t, ih, paper, null); mlMain(t); w(100, 'AcDbAttribute'); wi(280, 0); w(2, clean(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0); wi(74, 3); wi(280, 0);
+                mlEmb(t, t.text, false, a.mw ? a.mw * t.h / (a.h || 2.5) : 0); continue;
+              }
+              common('ATTRIB', t, ih, paper, null); w(100, 'AcDbText'); wp(10, t.p); w(40, t.h); w(1, clean(flat(t.text)));
               if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); w(7, 'Standard');
               if (t.ha) wi(72, t.ha); if (t.ha || t.va) wp(11, t.p);
               w(100, 'AcDbAttribute'); wi(280, 0); w(2, clean(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0); if (t.va) wi(74, t.va); wi(280, 0);
+              if (isML(a, t.text)) xd({ t: 'ml', v: String(t.text || '') });
             }
             w(0, 'SEQEND'); w(5, H()); w(330, ih); w(100, 'AcDbEntity'); if (paper) wi(67, 1); w(8, clean(lay || e.layer || '0'));
           }
@@ -363,6 +388,7 @@
     };
     let vpCounter = 1;
     const layerH = new Map(doc.layers.map((l) => [String(l.name).toUpperCase(), H()])); // handle layer đặt trước (VIEWPORT 331 trỏ tới)
+    // Ghi đè thuộc tính layer theo khung nhìn (vport.lov): ghi nhận handle khung nhìn khi ghi (common), bảng LAYER / OBJECTS ghi sau
 
     /* ---------- ENTITIES ---------- */
     const entBuf = buf(); cur = entBuf;
@@ -393,7 +419,7 @@
     /* ---------- TABLES ---------- */
     const tblBuf = buf(); cur = tblBuf;
     const table = (name, th, n, extra) => { w(0, 'TABLE'); w(2, name); w(5, th); w(330, 0); w(100, 'AcDbSymbolTable'); wi(70, n); if (extra) extra(); };
-    const rec = (type, hh, th, sub, name, flags) => { w(0, type); w(type === 'DIMSTYLE' ? 105 : 5, hh); w(330, th); w(100, 'AcDbSymbolTableRecord'); w(100, sub); w(2, name); if (flags != null) wi(70, flags); };
+    const rec = (type, hh, th, sub, name, flags, xdh) => { w(0, type); w(type === 'DIMSTYLE' ? 105 : 5, hh); if (xdh) { w(102, '{ACAD_XDICTIONARY'); w(360, xdh); w(102, '}'); } w(330, th); w(100, 'AcDbSymbolTableRecord'); w(100, sub); w(2, name); if (flags != null) wi(70, flags); };
     const ext = doc.modelExtents(); const hasExt = G.bboxValid(ext);
     // VPORT
     table('VPORT', h.tVport, 1);
@@ -405,12 +431,21 @@
     for (const [c, v] of [[71, 0], [72, 1000], [73, 1], [74, 3], [75, 0], [76, 0], [77, 0], [78, 0]]) wi(c, v);
     wi(281, 0); wi(65, 1); w(110, 0); w(120, 0); w(130, 0); w(111, 1); w(121, 0); w(131, 0); w(112, 0); w(122, 1); w(132, 0); wi(79, 0); w(146, 0);
     w(0, 'ENDTAB');
+    const lovOf = new Map(); // TÊN LAYER → [[handle khung nhìn, {color, lt, lw, tr}]]
+    for (const [v, vh] of lovVp) {
+      if (!vh) continue;
+      for (const [ln, o] of Object.entries(v.lov)) {
+        const k = String(ln).toUpperCase(); if (!layerH.has(k) || !o || !Object.keys(o).length) continue;
+        if (o.lt) noteLt(o.lt); if (!lovOf.has(k)) lovOf.set(k, []); lovOf.get(k).push([vh, o]);
+      }
+    }
+    const lovXd = new Map(); for (const k of lovOf.keys()) lovXd.set(k, H());
     // LTYPE
-    const ltList = ['BYBLOCK', 'BYLAYER', ...[...usedLt].filter((n) => !/^(BYLAYER|BYBLOCK)$/.test(n))];
+    const ltH = new Map(); const ltList = ['BYBLOCK', 'BYLAYER', ...[...usedLt].filter((n) => !/^(BYLAYER|BYBLOCK)$/.test(n))];
     table('LTYPE', h.tLtype, ltList.length);
     for (const name of ltList) {
       const lt = CAD.LINETYPES[name] || { desc: '', pat: [] }; const pat = /^(BYLAYER|BYBLOCK|CONTINUOUS)$/.test(name) ? [] : lt.pat;
-      rec('LTYPE', H(), h.tLtype, 'AcDbLinetypeTableRecord', LT_NAME(name), 0);
+      const lth = H(); ltH.set(name, lth); rec('LTYPE', lth, h.tLtype, 'AcDbLinetypeTableRecord', LT_NAME(name), 0);
       w(3, name === 'CONTINUOUS' ? 'Solid line' : clean(lt.desc || '')); wi(72, 65); wi(73, pat.length); w(40, pat.reduce((s, x) => s + Math.abs(x), 0));
       pat.forEach((x) => { w(49, x); wi(74, 0); });
     }
@@ -419,7 +454,7 @@
     const allLayers = [...doc.layers, ...[...extraLayers].map((n) => ({ name: n, color: 7, lt: 'CONTINUOUS', lw: -3, on: true, plot: true }))];
     table('LAYER', h.tLayer, allLayers.length);
     for (const l of allLayers) {
-      rec('LAYER', layerH.get(String(l.name).toUpperCase()) || H(), h.tLayer, 'AcDbLayerTableRecord', clean(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0));
+      rec('LAYER', layerH.get(String(l.name).toUpperCase()) || H(), h.tLayer, 'AcDbLayerTableRecord', clean(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0), lovXd.get(String(l.name).toUpperCase()));
       const hex = typeof l.color === 'string' && l.color[0] === '#'; const aci = hex ? nearestAci(l.color) : (Math.abs(l.color) || 7);
       wi(62, l.on === false ? -aci : aci); if (hex) wi(420, hexInt(l.color));
       w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false ? 0 : 1); wi(370, l.lw == null || l.lw < 0 ? -3 : lwCode(l.lw)); w(390, h.ph);
@@ -460,6 +495,24 @@
     w(0, 'MLINESTYLE'); w(5, h.mlStd); w(102, '{ACAD_REACTORS'); w(330, h.mls); w(102, '}'); w(330, h.mls); w(100, 'AcDbMlineStyle'); w(2, 'Standard'); wi(70, 0); w(3, '');
     wi(62, 256); w(51, 90); w(52, 90); wi(71, 2); w(49, 0.5); wi(62, 256); w(6, 'BYLAYER'); w(49, -0.5); wi(62, 256); w(6, 'BYLAYER');
     if (nWipe) { const f = doc.wipeFrame == null ? 1 : doc.wipeFrame; w(0, 'WIPEOUTVARIABLES'); w(5, h.wipeVars); w(102, '{ACAD_REACTORS'); w(330, h.root); w(102, '}'); w(330, h.root); w(100, 'AcDbWipeoutVariables'); wi(70, f); }
+    // ghi đè layer theo khung nhìn: như AutoCAD (từ điển mở rộng của layer, mỗi loại một XRECORD: 335 khung nhìn + giá trị)
+    for (const [k, list] of lovOf) {
+      const xdh = lovXd.get(k), lh = layerH.get(k);
+      const kinds = [['ADSK_XREC_LAYER_ALPHA_OVR', 'tr'], ['ADSK_XREC_LAYER_COLOR_OVR', 'color'], ['ADSK_XREC_LAYER_LINETYPE_OVR', 'lt'], ['ADSK_XREC_LAYER_LINEWT_OVR', 'lw']]
+        .filter(([, f]) => list.some(([, o]) => o[f] != null && (f !== 'lt' || ltH.has(String(o.lt).toUpperCase())))).map(([n, f]) => [n, f, H()]);
+      w(0, 'DICTIONARY'); w(5, xdh); w(330, lh); w(100, 'AcDbDictionary'); wi(280, 1); wi(281, 1);
+      for (const [n, , xh] of kinds) { w(3, n); w(360, xh); }
+      for (const [, f, xh] of kinds) {
+        w(0, 'XRECORD'); w(5, xh); w(102, '{ACAD_REACTORS'); w(330, xdh); w(102, '}'); w(330, xdh); w(100, 'AcDbXrecord'); wi(280, 1);
+        for (const [vh, o] of list) {
+          const v = o[f]; if (v == null) continue;
+          if (f === 'color') { const hex = typeof v === 'string' && v[0] === '#'; w(335, vh); wi(420, hex ? ((0xc2000000 | hexInt(v)) | 0) : ((0xc3000000 | (Math.abs(v) & 0xff)) | 0)); }
+          else if (f === 'lt') { const th = ltH.get(String(v).toUpperCase()); if (th) { w(335, vh); w(343, th); } }
+          else if (f === 'lw') { w(335, vh); wi(91, Math.round(v * 100)); }
+          else { w(335, vh); wi(440, 0x02000000 | Math.round(255 * (1 - Math.max(0, Math.min(90, v)) / 100))); }
+        }
+      }
+    }
     layouts.forEach((lo, i) => {
       const L = lo.L; const W = L ? L.w : 420, Hh = L ? L.h : 297;
       const media = L && L.paper && L.paper !== 'CUSTOM' ? `ISO_full_bleed_${L.paper}_(${W.toFixed(2)}_x_${Hh.toFixed(2)}_MM)` : '';

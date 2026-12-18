@@ -63,7 +63,6 @@
     /** Bắt đầu sửa mô hình trong khung nhìn vp (đang ở layout) */
     enterVport(vp) {
       const d = this.doc; if (!d.isPaper() || !vp || vp.type !== 'vport') return;
-      if (CAD.Layout.twistOf(vp)) { this.print(CAD.t(`Khung nhìn xoay ${G.fmt(G.deg(CAD.Layout.twistOf(vp)), 2)}°: sửa mô hình trong tab Model (MSM mở đúng vùng của khung nhìn).`), 'err'); return; }
       if (d.vpId) this.exitVport(true);
       this.selection.clear(); d.setVport(vp.id); this.view.enterVport();
       this.ui.refreshAll(); this.view.redraw();
@@ -389,9 +388,14 @@
         this.ui.pickMenu(s.x, s.y, blk.dyn.vis.states.map((st) => ({ label: st.name, on: st === cur, act: () => { app.commit('GRIP', () => { e0.dyn = Object.assign({}, e0.dyn || {}, { vis: st.name }); }); app.print(CAD.t(`Trạng thái hiển thị: ${st.name}`)); } })));
         return;
       }
+      if (ck === 'look' && this.ui && this.ui.pickMenu) { // bảng tra: chọn một dòng
+        const blk = d.blocks[String(e0.name).toUpperCase()]; const cur = CAD.Blocks.lookupRow(blk, e0); const s = this.view.toScreen(g.pt);
+        this.ui.pickMenu(s.x, s.y, blk.dyn.lookup.rows.map((r) => ({ label: r.label, on: r === cur, act: () => { app.commit('GRIP', () => { CAD.Blocks.applyLookup(e0, r); }); app.print(CAD.t(`Bảng tra: ${r.label}`)); } })));
+        return;
+      }
       if (ck) { app.commit('GRIP', () => { E.moveGrip(e0, g.i, g.pt, d); }); if (ck === 'vis') app.print(CAD.t(`Trạng thái hiển thị: ${(e0.dyn && e0.dyn.vis) || ''}`)); return; }
       const info = E.gripInfo && E.gripInfo(e0, d); const gk = info && info[g.i] ? info[g.i].k : null;
-      const msg = { str: '** KÉO GIÃN (khối động) **', rot: '** XOAY (khối động) **', att: '** DỜI THUỘC TÍNH **' }[gk] || '** KÉO GRIP **';
+      const msg = { str: '** KÉO GIÃN (khối động) **', rot: '** XOAY (khối động) **', att: '** DỜI THUỘC TÍNH **', xy: '** KÉO GIÃN XY (khối động) **', pol: '** KÉO GIÃN CỰC (khối động) **' }[gk] || '** KÉO GRIP **';
       this.print(CAD.t(msg) + ' ' + CAD.t('(Esc để huỷ, gõ toạ độ hoặc khoảng cách)'), 'cmd');
       const gen = (function* () {
         const p = yield C.P('Chỉ định điểm kéo giãn', { base: g.pt, preview: (c) => { const x = E.moveGrip(E.clone(e0), g.i, c, d); x._c = '#9fc5ff'; return [x]; } });

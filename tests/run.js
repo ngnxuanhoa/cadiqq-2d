@@ -451,6 +451,18 @@ console.log('— SỬA TRONG KHUNG NHÌN');
   a = V.toScreen(m); const pf2 = V.paperFrame; const P2 = LY.modelToPaper(v, m);
   ok(Math.abs(a.x - (P2.x * pf2.s + pf2.ox)) < 1e-6, 'khoá: toạ độ vẫn khớp');
   V.exitVport(); ok(V.scale === pf2.s && V.paperFrame === null, 'thoát khung nhìn trả lại khung giấy');
+  // khung nhìn xoay: màn hình xoay theo, vẫn khớp toạ độ giấy
+  v.locked = false; v.twist = G.rad(30); V.enterVport(); const pf3 = { ...V.paperFrame }; const scr3 = (P) => ({ x: P.x * pf3.s + pf3.ox, y: -P.y * pf3.s + pf3.oy });
+  a = V.toScreen(m); b = scr3(LY.modelToPaper(v, m)); ok(Math.abs(V.rot - G.rad(30)) < 1e-12 && Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9, 'khung nhìn xoay 30°: toạ độ màn hình khớp');
+  const w0 = V.toWorld(a.x, a.y); ok(Math.abs(w0.x - m.x) < 1e-9 && Math.abs(w0.y - m.y) < 1e-9, 'khung nhìn xoay: toWorld ngược toScreen');
+  V.pan(30, -20); V.zoomAt(400, 300, 1.5); a = V.toScreen(m); b = scr3(LY.modelToPaper(v, m));
+  ok(Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && V.paperFrame.s === pf3.s, 'khung nhìn xoay: thu phóng/kéo đổi vùng nhìn, tờ giấy đứng yên');
+  const q0 = V.toWorld(400, 300); V.zoomAt(400, 300, 2); const q1 = V.toWorld(400, 300); ok(Math.abs(q0.x - q1.x) < 1e-9 && Math.abs(q0.y - q1.y) < 1e-9, 'khung nhìn xoay: thu phóng giữ điểm dưới con trỏ');
+  v.locked = true; V.zoomAt(400, 300, 2); a = V.toScreen(m); const P3 = LY.modelToPaper(v, m), pf4 = V.paperFrame;
+  ok(Math.abs(a.x - (P3.x * pf4.s + pf4.ox)) < 1e-6 && Math.abs(a.y - (-P3.y * pf4.s + pf4.oy)) < 1e-6, 'khung nhìn xoay, khoá: toạ độ vẫn khớp');
+  const vb = V.viewBox(); const cs = [V.toWorld(0, 0), V.toWorld(1000, 0), V.toWorld(1000, 700), V.toWorld(0, 700)]; ok(cs.every((q) => q.x >= vb.minx - 1e-9 && q.x <= vb.maxx + 1e-9 && q.y >= vb.miny - 1e-9 && q.y <= vb.maxy + 1e-9), 'khung nhìn xoay: viewBox bao 4 góc màn hình');
+  V.exitVport(); ok(V.rot === 0, 'thoát khung nhìn xoay: màn hình hết xoay'); v.locked = false;
+  d.setVport(null); run(d, 'MS', []); ok(d.vpId === vp.id, 'MS vào khung nhìn xoay được'); run(d, 'PS', []); delete v.twist;
 }
 
 console.log('— DXF R2018');
@@ -1075,6 +1087,25 @@ console.log('— KHUNG NHÌN ĐA GIÁC / XOAY, ĐÓNG BĂNG LAYER THEO KHUNG NH�
     ok(w3 && w3.clip.length === 4 && Math.abs(w3.twist - G.rad(30)) < 1e-9 && G.eq(LY.modelToPaper(w3, q), pq, 1e-6), 'Đọc VIEWPORT của AutoCAD: góc xoay (51, tâm DCS), đường cắt (340)');
     ok(w3 && JSON.stringify([...w3.frz].sort()) === '["DIM","TEXT"]', 'Đọc VIEWPORT của AutoCAD: layer đóng băng (331 → tên layer)');
     ok(!L3.ents.some((e) => e.type === 'pline'), 'Đọc VIEWPORT của AutoCAD: đường bao cắt thành viền khung nhìn, không còn đa tuyến rời');
+  }
+  // 6b. Ghi đè màu / nét / độ dày layer theo khung nhìn (VPLAYER Color / Ltype / LWeight / TRansparency)
+  {
+    const { d, v, v2 } = mkDoc(); const circ = d.model.find((e) => e.type === 'circle'); circ.color = 'BYLAYER'; circ.lt = 'BYLAYER'; circ.lw = -1;
+    run(d, 'VPLAYER', ['Color', '1', 'DIM', 'Select'], [v.id]); ok(v.lov && v.lov.DIM.color === 1 && !v2.lov, 'VPLAYER Color: chỉ khung nhìn đã chọn');
+    run(d, 'VPLAYER', ['Ltype', 'HIDDEN', 'DIM', 'All']); run(d, 'VPLAYER', ['LWeight', 0.5, 'DIM', 'Select'], [v2.id]); run(d, 'VPLAYER', ['TRansparency', 40, 'DIM', 'Select'], [v2.id]);
+    ok(v.lov.DIM.lt === 'HIDDEN' && v2.lov.DIM.lt === 'HIDDEN' && v2.lov.DIM.lw === 0.5 && v2.lov.DIM.tr === 40 && v2.lov.DIM.color == null, 'VPLAYER Ltype / LWeight / TRansparency');
+    d._vpOv = v.lov; ok(d.colorOf(circ) === CAD.ACI[1] && d.ltOf(circ) === 'HIDDEN' && d.aciOf(circ) === 1, 'ghi đè: màu / nét theo khung nhìn đang vẽ');
+    d._vpOv = v2.lov; ok(d.lwOf(circ) === 0.5 && d.colorOf(circ) === CAD.ACI[7], 'ghi đè: độ dày nét, màu layer gốc'); d._vpOv = null; ok(d.ltOf(circ) === 'CONTINUOUS', 'ngoài khung nhìn: thuộc tính layer gốc');
+    const View = Object.create(CAD.View.prototype); Object.assign(View, { doc: d, scale: 2, ox: 0, oy: 0, w: 800, h: 600, history: [], bbc: new WeakMap() });
+    const svg = View.toSVG(null, 'Layout1'); const g = svg.split('<clipPath').slice(1); ok(g.length === 2 && /stroke="#ff0000"/i.test(g[0].split('</g>')[0]) && !/stroke="#ff0000"/i.test(g[1].split('</g>')[0]), 'SVG: khung nhìn 1 in màu đỏ, khung nhìn 2 không');
+    const p = run(d, 'VPLAYER', ['?', { id: v2.id, pt: v2.p }]); ok(p.some((m) => /Ghi đè layer: DIM \(nét HIDDEN, độ dày 0.5mm, trong suốt 40%\)/.test(m)), 'VPLAYER ?: liệt kê ghi đè');
+    const same = (d2, msg) => { const w = d2.layoutByName('Layout1').ents.filter((e) => e.type === 'vport'); ok(w.length === 2 && JSON.stringify(w[0].lov) === JSON.stringify(v.lov) && JSON.stringify(w[1].lov) === JSON.stringify(v2.lov), msg + ': giữ ghi đè layer theo khung nhìn ' + JSON.stringify(w.map((x) => x.lov))); };
+    const norm = (o) => { for (const x of [v, v2]) for (const k in x.lov) x.lov[k] = Object.fromEntries(Object.entries(x.lov[k]).sort()); };
+    norm();
+    for (const ver of ['R12', 'R2018']) { const d2 = new CAD.Doc(); CAD.DXF.load(d2, CAD.DXF.save(d, { version: ver })); CAD.curDoc = d; for (const w of d2.layoutByName('Layout1').ents) if (w.lov) for (const k in w.lov) w.lov[k] = Object.fromEntries(Object.entries(w.lov[k]).sort()); same(d2, 'DXF ' + ver); }
+    { const t = CAD.DXF.save(d, { version: 'R2018' }); ok(/ADSK_XREC_LAYER_COLOR_OVR/.test(t) && /ADSK_XREC_LAYER_LINEWT_OVR/.test(t) && !/"lov"/.test(t), 'R2018: ghi như AutoCAD (từ điển mở rộng layer, không dùng XDATA)'); }
+    for (const ver of ['AC1015', 'AC1032']) { const u = CAD.DWG.write(d, { version: ver }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); CAD.curDoc = d; for (const w of d2.layoutByName('Layout1').ents) if (w.lov) for (const k in w.lov) w.lov[k] = Object.fromEntries(Object.entries(w.lov[k]).sort()); same(d2, 'DWG ' + ver); }
+    run(d, 'VPLAYER', ['reMoveoverrides', 'DIM', 'All']); ok(!v.lov && !v2.lov, 'VPLAYER reMoveoverrides');
   }
   // 7. In hàng loạt
   {
@@ -2363,6 +2394,103 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     run(dl, 'LAYLCK', [{ id: lb.id, pt: { x: 0, y: 1 } }]); ok(L('B').locked, 'LAYLCK khoá layer'); run(dl, 'LAYULK', [{ id: lb.id, pt: { x: 0, y: 1 } }]); ok(!L('B').locked, 'LAYULK mở khoá');
     run(dl, 'LAYMCH', [[lb.id], { id: la.id, pt: { x: 0, y: 0 } }]); ok(dl.get(lb.id).layer === 'A', 'LAYMCH chuyển đối tượng sang layer mẫu');
     run(dl, 'LAYMCUR', [{ id: la.id, pt: { x: 0, y: 0 } }]); ok(dl.curLayer === 'A', 'LAYMCUR đặt layer hiện hành');
+  }
+
+  console.log('— Thuộc tính nhiều dòng, ATTSYNC / BATTMAN');
+  {
+    const B = CAD.Blocks; const d = new CAD.Doc();
+    d.blocks.TB = { name: 'TB', base: { x: 0, y: 0 }, ents: [
+      { type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, layer: '0', color: 'BYBLOCK', lt: 'BYLAYER', lw: -1 },
+      { type: 'attdef', tag: 'A', prompt: 'A?', def: 'a0', p: { x: 0, y: -5 }, h: 2.5, rot: 0, ha: 0, va: 0, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 },
+      { type: 'attdef', tag: 'GHICHU', prompt: 'Ghi chú', def: 'Dòng 1\nDòng 2', ml: true, p: { x: 0, y: 10 }, h: 2, rot: 0, ha: 0, va: 3, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }] };
+    const i1 = d.add({ type: 'insert', name: 'TB', p: { x: 100, y: 0 }, sx: 1, sy: 1, rot: 0.5, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, atts: { A: 'x', GHICHU: 'Một\nHai\nBa' } });
+    const t = B.attribs(i1, d).find((q) => q.a.tag === 'GHICHU').t; ok(t.text === 'Một\nHai\nBa' && E.textLines(t).length === 3, 'thuộc tính nhiều dòng: 3 dòng');
+    ok(B.mlOut('a\nb') === 'a\\Pb' && B.mlIn('a\\pb') === 'a\nb', 'thuộc tính nhiều dòng: \\P ↔ xuống dòng');
+    const chk = (dd, msg) => { const b = dd.blocks.TB; const g = b.ents.find((x) => x.tag === 'GHICHU'); const e = dd.model.find((x) => x.type === 'insert');
+      ok(g && g.ml && g.def === 'Dòng 1\nDòng 2' && e && e.atts.GHICHU === 'Một\nHai\nBa' && e.atts.A === 'x' && !e.attPos, msg + ': giữ thuộc tính nhiều dòng'); };
+    { const s2 = CAD.DXF.save(d); ok(/Embedded Object/.test(s2), 'DXF 2018: MTEXT nhúng'); const d2 = new CAD.Doc(); CAD.DXF.load(d2, new TextEncoder().encode(s2)); chk(d2, 'DXF 2018'); }
+    { const s2 = CAD.DXF.save(d, { version: 'R12' }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, new TextEncoder().encode(s2)); chk(d2, 'DXF R12'); }
+    for (const v of ['AC1015', 'AC1032']) { const u = CAD.DWG.write(d, { version: v }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); chk(d2, 'DWG ' + v); ok(!CAD.DWG.verify(d, u).length, 'DWG ' + v + ': kiểm tra đọc lại'); }
+    // ATTSYNC: thêm tag mới, bỏ tag đã xoá, đưa vị trí về định nghĩa, đổi tên giữ giá trị
+    i1.attPos = { A: { x: 3, y: 3 } }; i1.xatts = [{ tag: 'CU', p: { x: 0, y: 0 }, h: 1 }];
+    d.blocks.TB.ents.push({ type: 'attdef', tag: 'MOI', def: 'm0', p: { x: 0, y: -10 }, h: 2.5, rot: 0, ha: 0, va: 0, layer: '0' });
+    d.blocks.TB.ents = d.blocks.TB.ents.filter((x) => x.tag !== 'A');
+    ok(B.attSync(d, 'TB') === 1 && JSON.stringify(i1.atts) === JSON.stringify({ GHICHU: 'Một\nHai\nBa', MOI: 'm0' }) && !i1.attPos && !i1.xatts, 'ATTSYNC: thêm/bỏ tag, bỏ vị trí riêng');
+    d.blocks.TB.ents.find((x) => x.tag === 'MOI').tag = 'MOI2'; i1.atts.MOI = 'giữ';
+    B.attSync(d, 'TB', { MOI: 'MOI2' }); ok(i1.atts.MOI2 === 'giữ' && !('MOI' in i1.atts), 'ATTSYNC: đổi tên tag giữ giá trị');
+    const p = run(d, 'ATTSYNC', ['Name', 'TB']); ok(p.some((m) => /ATTSYNC: đã cập nhật thuộc tính của 1 tham chiếu/.test(m)), 'lệnh ATTSYNC');
+  }
+
+  console.log('— Khối động: tham số XY, cực, bảng tra');
+  {
+    const B = CAD.Blocks; const d = new CAD.Doc(); CAD.curDoc = d;
+    run(d, 'BEDIT', ['TU']); run(d, 'REC', [{ x: 0, y: 0 }, { x: 20, y: 10 }]); run(d, 'C', [{ x: 5, y: 5 }, 1]); const circ = d.entities.find((e) => e.type === 'circle');
+    run(d, 'BPARAMETER', ['XY', { x: 0, y: 0 }, { x: 20, y: 10 }, { x: 15, y: -1 }, { x: 21, y: 11 }]);
+    run(d, 'BPARAMETER', ['Array', 10, 10], [circ.id]);
+    run(d, 'BPARAMETER', ['Lookup', 'Nho', '20,10', 'Lon', '40,30', '']);
+    run(d, 'BCLOSE', ['Save']); const blk = d.blocks.TU;
+    ok(blk.dyn.xy && blk.dyn.xy.frame && blk.dyn.xy.array.gx === 10 && blk.dyn.lookup.rows.length === 2 && B.isDyn(blk), 'BPARAMETER XY + mảng XY + bảng tra');
+    run(d, 'INSERT', ['TU', { x: 100, y: 0 }, 1, 0]); const ins = d.model.find((e) => e.type === 'insert');
+    const cs = () => B.expand(ins, d).filter((x) => x.type === 'circle'); const pl = () => B.expand(ins, d).find((x) => x.type === 'pline');
+    ok(cs().length === 2 && B.lookupRow(blk, ins).label === 'Nho', 'XY mặc định 20×10: 2 cột × 1 hàng, bảng tra "Nho"');
+    const gi = () => E.gripInfo(ins, d); ok(gi().map((g) => g.k).join() === 'ins,xy,look', 'grip: chèn, XY, bảng tra: ' + gi().map((g) => g.k).join());
+    const ix = gi().findIndex((g) => g.k === 'xy'); ok(G.eq(gi()[ix].p, { x: 120, y: 10 }, 1e-9), 'grip XY ở góc tham số');
+    E.moveGrip(ins, ix, { x: 140, y: 30 }, d);
+    ok(ins.dyn.xy.x === 40 && ins.dyn.xy.y === 30 && pl().pts.some((p) => G.eq(p, { x: 140, y: 30 }, 1e-9)) && pl().pts.some((p) => G.eq(p, { x: 140, y: 20 }, 1e-9)) && pl().pts.some((p) => G.eq(p, { x: 100, y: 10 }, 1e-9)), 'kéo grip XY: điểm trong khung dời (20, 20)');
+    ok(cs().length === 12 && B.xyCount(blk.dyn, ins).nx === 4 && B.xyCount(blk.dyn, ins).ny === 3, 'mảng XY: 40×30 → 4 cột × 3 hàng');
+    ok(B.lookupRow(blk, ins).label === 'Lon', 'bảng tra nhận ra dòng "Lon"');
+    const il = gi().findIndex((g) => g.k === 'look'); ok(E.gripClick(ins, il, d) === 'look', 'grip bảng tra bấm là chọn');
+    E.moveGrip(ins, il, gi()[il].p, d); ok(B.lookupRow(blk, ins).label === 'Nho' && ins.dyn.xy.x === 20, 'grip bảng tra: sang dòng kế');
+    run(d, 'DYNPROP', [{ id: ins.id, pt: ins.p }, 'XY', -30, 10]); ok(ins.dyn.xy.x === -30 && !B.lookupRow(blk, ins) && cs().length === 3 && cs().every((c) => c.c.x <= 105), 'DYNPROP XY âm: mảng sang trái, bảng tra "tuỳ chỉnh"');
+    run(d, 'DYNPROP', [{ id: ins.id, pt: ins.p }, 'Lookup', 'lon']); ok(ins.dyn.xy.x === 40 && ins.dyn.xy.y === 30, 'DYNPROP Lookup');
+    // cực
+    run(d, 'BEDIT', ['CAN']); run(d, 'L', [{ x: 0, y: 0 }, { x: 10, y: 0 }, null]); run(d, 'C', [{ x: 10, y: 0 }, 0.5]); run(d, 'L', [{ x: 0, y: -2 }, { x: 3, y: -2 }, null]);
+    const tick = d.entities.filter((e) => e.type === 'line')[1];
+    run(d, 'BPARAMETER', ['Polar', { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 9, y: -1 }, { x: 11, y: 1 }, [tick.id]]);
+    run(d, 'BCLOSE', ['Save']); const cb = d.blocks.CAN;
+    ok(cb.dyn.polar && cb.dyn.polar.frame && cb.dyn.polar.keys.length === 1, 'BPARAMETER Polar: khung + đối tượng chỉ xoay');
+    run(d, 'INSERT', ['CAN', { x: 0, y: 50 }, 1, 0]); const ic = d.model.filter((e) => e.type === 'insert')[1];
+    run(d, 'DYNPROP', [{ id: ic.id, pt: ic.p }, 'Polar', 20, 90]);
+    const ex = B.expand(ic, d); const ln = ex.filter((x) => x.type === 'line'); const cc = ex.find((x) => x.type === 'circle');
+    ok(G.eq(ln[0].p2, { x: 0, y: 70 }, 1e-9) && G.eq(ln[0].p1, { x: 0, y: 50 }, 1e-9) && G.eq(cc.c, { x: 0, y: 70 }, 1e-9), 'cực 20<90°: đầu kéo giãn quay + dài ra');
+    ok(G.eq(ln[1].p2, { x: 2, y: 53 }, 1e-9), 'cực: đối tượng chỉ xoay quay quanh gốc 90°');
+    const ip = E.gripInfo(ic, d).findIndex((g) => g.k === 'pol'); ok(G.eq(E.gripInfo(ic, d)[ip].p, { x: 0, y: 70 }, 1e-9), 'grip cực ở đầu tham số');
+    E.moveGrip(ic, ip, { x: -5, y: 50 }, d); ok(Math.abs(ic.dyn.polar.d - 5) < 1e-9 && Math.abs(ic.dyn.polar.a - Math.PI) < 1e-9, 'kéo grip cực: khoảng cách 5, góc 180°');
+    // lưu / đọc
+    const same = (d2, msg) => { const b2 = d2.blocks.TU, c2 = d2.blocks.CAN; const i2 = d2.model.filter((e) => e.type === 'insert');
+      ok(b2 && c2 && JSON.stringify(b2.dyn) === JSON.stringify(blk.dyn) && JSON.stringify(c2.dyn) === JSON.stringify(cb.dyn) && i2.length === 2 && JSON.stringify(i2[0].dyn) === JSON.stringify(ins.dyn) && JSON.stringify(i2[1].dyn) === JSON.stringify(ic.dyn), msg + ': giữ tham số XY / cực / bảng tra');
+      ok(B.expand(i2[0], d2).length === B.expand(ins, d).length, msg + ': hình mảng XY giống'); };
+    for (const ver of ['R12', 'R2018']) { const d2 = new CAD.Doc(); CAD.DXF.load(d2, CAD.DXF.save(d, { version: ver })); CAD.curDoc = d; same(d2, 'DXF ' + ver); }
+    for (const ver of ['AC1015', 'AC1032']) { const d2 = new CAD.Doc(); CAD.DXF.load(d2, CAD.DWG.write(d, { version: ver })); CAD.curDoc = d; same(d2, 'DWG ' + ver); }
+  }
+
+  console.log('— Khối động gốc AutoCAD (ACAD_ENHANCEDBLOCK) → tham số CADIQQ');
+  {
+    const B = CAD.Blocks;
+    const mk = (uLen, val, extra = []) => { const P = (a) => a.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n'; return P([[0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1032'], [0, 'ENDSEC'],
+      [0, 'SECTION'], [2, 'TABLES'], [0, 'TABLE'], [2, 'BLOCK_RECORD'], [0, 'BLOCK_RECORD'], [5, 'A1'], [102, '{ACAD_XDICTIONARY'], [360, 'D1'], [102, '}'], [100, 'AcDbSymbolTableRecord'], [2, 'BAR'],
+      [0, 'BLOCK_RECORD'], [5, 'B1'], [2, '*U5'], [1001, 'AcDbBlockRepBTag'], [1070, 1], [1005, 'A1'], [0, 'ENDTAB'], [0, 'ENDSEC'],
+      [0, 'SECTION'], [2, 'BLOCKS'], [0, 'BLOCK'], [5, 'A2'], [8, '0'], [2, 'BAR'], [70, 0], [10, 0], [20, 0],
+      [0, 'LINE'], [5, 'L1'], [8, '0'], [10, 0], [20, 0], [11, 10], [21, 0], [0, 'CIRCLE'], [5, 'C1'], [8, '0'], [10, 5], [20, 5], [40, 1], [0, 'ENDBLK'],
+      [0, 'BLOCK'], [8, '0'], [2, '*U5'], [70, 1], [10, 0], [20, 0], [0, 'LINE'], [8, '0'], [10, 0], [20, 0], [11, uLen], [21, 0], [0, 'CIRCLE'], [8, '0'], [10, 5], [20, 5], [40, 1], [0, 'ENDBLK'], [0, 'ENDSEC'],
+      [0, 'SECTION'], [2, 'ENTITIES'], [0, 'INSERT'], [5, 'I1'], [102, '{ACAD_XDICTIONARY'], [360, 'X1'], [102, '}'], [8, '0'], [2, '*U5'], [10, 50], [20, 50], [0, 'ENDSEC'],
+      [0, 'SECTION'], [2, 'OBJECTS'], [0, 'DICTIONARY'], [5, 'D1'], [330, 'A1'], [100, 'AcDbDictionary'], [3, 'ACAD_ENHANCEDBLOCK'], [360, 'GR'],
+      [0, 'ACAD_EVALUATION_GRAPH'], [5, 'GR'], [330, 'D1'], [100, 'AcDbEvalGraph'], [96, 2], [97, 2], [91, 0], [93, 32], [95, 1], [360, 'P1'], [91, 1], [93, 32], [95, 2], [360, 'S1'], ...extra.map((h) => [360, h]),
+      [0, 'BLOCKLINEARPARAMETER'], [5, 'P1'], [330, 'GR'], [100, 'AcDbEvalExpr'], [90, 1], [98, 33], [99, 427], [100, 'AcDbBlockElement'], [300, 'Length'], [100, 'AcDbBlockParameter'], [280, 1], [281, 0],
+      [100, 'AcDbBlock2PtParameter'], [1010, 0], [1020, 0], [1030, 0], [1011, 10], [1021, 0], [1031, 0], [100, 'AcDbBlockLinearParameter'], [305, 'Length'],
+      [0, 'BLOCKSTRETCHACTION'], [5, 'S1'], [330, 'GR'], [100, 'AcDbEvalExpr'], [90, 2], [98, 33], [99, 427], [100, 'AcDbBlockElement'], [300, 'Stretch'], [100, 'AcDbBlockAction'], [70, 0], [71, 1], [330, 'L1'], [1010, 12], [1020, 0], [1030, 0],
+      [100, 'AcDbBlockStretchAction'], [92, 1], [301, 'EndXDelta'], [93, 1], [302, 'EndYDelta'], [72, 2], [1011, 9], [1021, -1], [1011, 11], [1021, 1], [73, 1], [331, 'L1'], [74, 1], [94, 1], [75, 0], [140, 1], [141, 0], [280, 0],
+      [0, 'BLOCKSCALEACTION'], [5, 'SC'], [330, 'GR'], [100, 'AcDbEvalExpr'], [90, 3],
+      [0, 'DICTIONARY'], [5, 'X1'], [330, 'I1'], [100, 'AcDbDictionary'], [3, 'AcDbBlockRepresentation'], [360, 'X2'], [0, 'DICTIONARY'], [5, 'X2'], [330, 'X1'], [100, 'AcDbDictionary'], [3, 'AppDataCache'], [360, 'X3'],
+      [0, 'DICTIONARY'], [5, 'X3'], [330, 'X2'], [100, 'AcDbDictionary'], [3, 'ACAD_ENHANCEDBLOCKDATA'], [360, 'X4'], [0, 'DICTIONARY'], [5, 'X4'], [330, 'X3'], [100, 'AcDbDictionary'], [3, '1'], [360, 'XR'],
+      [0, 'XRECORD'], [5, 'XR'], [330, 'X4'], [100, 'AcDbXrecord'], [280, 1], [1071, 1], [1071, 2], [70, 25], [70, 104], [10, 0], [20, 0], [30, 0], [10, val], [20, 0], [30, 0], [10, 0], [20, 0], [30, -1], [0, 'ENDSEC'], [0, 'EOF']]); };
+    { const d = new CAD.Doc(); CAD.DXF.load(d, mk(20, 20)); const e = d.model.find((x) => x.type === 'insert'); const blk = d.blocks.BAR; CAD.curDoc = d;
+      ok(blk.dyn && blk.dyn.stretch && blk.dyn.stretch.frame.minx === 9 && JSON.stringify(blk.dyn.stretch.sel) === '["hL1"]', 'đồ thị AutoCAD: Linear + Stretch → tham số kéo giãn (khung, đối tượng kéo)');
+      ok(e && e.name === 'BAR' && e.dyn && Math.abs(e.dyn.dist - 20) < 1e-9, 'tham chiếu *U → khối gốc + khoảng cách 20 (ACAD_ENHANCEDBLOCKDATA)');
+      const ln = B.expand(e, d).find((x) => x.type === 'line'), cc = B.expand(e, d).find((x) => x.type === 'circle'); ok(ln && Math.abs(ln.p2.x - 70) < 1e-9 && G.eq(cc.c, { x: 55, y: 55 }, 1e-9), 'hình tính lại trùng hình thể hiện, đường tròn ngoài "sel" không bị kéo');
+      ok(E.gripInfo(e, d).some((g) => g.k === 'str'), 'có grip kéo giãn như AutoCAD'); }
+    { const d = new CAD.Doc(); CAD.DXF.load(d, mk(25, 20)); const e = d.model.find((x) => x.type === 'insert'); CAD.curDoc = d; ok(e && e.name === '*U5' && !e.dyn, 'hình tính lại lệch hình *U → giữ *U (an toàn)'); }
+    { const d = new CAD.Doc(); CAD.DXF.load(d, mk(20, 20, ['SC'])); const e = d.model.find((x) => x.type === 'insert'); CAD.curDoc = d; ok(e && e.name === '*U5' && !d.blocks.BAR.dyn, 'nút chưa hỗ trợ (Scale) → giữ *U'); }
   }
 
   const { safeWrite, bakPath } = require('../electron/safewrite');

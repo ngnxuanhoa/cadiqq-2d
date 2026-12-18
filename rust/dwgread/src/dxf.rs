@@ -109,7 +109,7 @@ fn gv<'a>(g: &[Pair<'a>], c: i32) -> Option<&'a str> { g.iter().find(|x| x.0 == 
 
 /// Đối tượng LAYOUT (như readObjects của JS)
 struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23] }
-struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String> }
+struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String> }
 struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> }
 
 const PS_IX: [(i32, usize); 22] = [(40, 1), (41, 2), (42, 3), (43, 4), (46, 5), (47, 6), (72, 7), (74, 8), (48, 9), (49, 10), (140, 11), (141, 12), (142, 13), (143, 14), (10, 15), (20, 16), (11, 17), (21, 18), (14, 19), (24, 20), (15, 21), (25, 22)];
@@ -152,6 +152,11 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     let mut vis: Vec<Vis> = Vec::new();
     let mut ml_styles: HashMap<String, Vec<Pair>> = HashMap::new();
     let mut wipe: Option<String> = None;
+    let mut lt_h: HashMap<String, String> = HashMap::new(); // handle kiểu đường → tên
+    let mut dicts: HashMap<String, Vec<(String, String)>> = HashMap::new(); // từ điển (chỉ của layer có ghi đè theo khung nhìn cần)
+    let mut xrecs: HashMap<String, Vec<(i32, String)>> = HashMap::new();
+    // khối động AutoCAD: đồ thị đánh giá, tham số / hành động, từ điển và XRECORD giá trị theo tham chiếu (đưa nguyên cho JS ánh xạ)
+    let mut dyn_recs: Vec<Rec> = Vec::new(); let mut has_graph = false;
 
     fn read_entities<'a>(p: &mut P<'a>, end: &str) -> Vec<Rec<'a>> {
         let mut list = Vec::new();
@@ -207,9 +212,12 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                         if !rep.is_empty() { block_reps.push((nm2.to_uppercase(), rep)); }
                     }
                     if r.ty == "LAYER" {
-                        let mut l = Layer { name: "0".into(), color: Ok(7.0), lt: "CONTINUOUS".into(), lw: -3.0, on: true, frozen: false, locked: false, plot: true, h: None };
+                        let mut l = Layer { name: "0".into(), color: Ok(7.0), lt: "CONTINUOUS".into(), lw: -3.0, on: true, frozen: false, locked: false, plot: true, h: None, xd: None };
+                        let mut inx = false;
                         for &(c, v) in p.g(&r) {
                             match c {
+                                102 => inx = tr(v).eq_ignore_ascii_case("{ACAD_XDICTIONARY"),
+                                360 if inx => l.xd = Some(tr(v).to_uppercase()),
                                 5 => l.h = Some(tr(v).to_uppercase()),
                                 2 => l.name = tr(v).to_string(),
                                 62 => { let n = parse_int(v); l.color = Ok(match n { Some(n) if n != 0 => (n.abs()) as f64, _ => 7.0 }); l.on = matches!(n, Some(n) if n >= 0); }
@@ -224,8 +232,9 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                         layers.push(l);
                     } else if r.ty == "LTYPE" {
                         let mut name: Option<String> = None; let mut pat = Vec::new();
-                        for &(c, v) in p.g(&r) { if c == 2 { name = Some(tr(v).to_uppercase()); } else if c == 49 { pat.push(parse_float(v)); } }
-                        if let Some(n) = name { if !n.is_empty() { ltypes.push((n, pat)); } }
+                        let mut hh: Option<String> = None;
+                        for &(c, v) in p.g(&r) { if c == 2 { name = Some(tr(v).to_uppercase()); } else if c == 49 { pat.push(parse_float(v)); } else if c == 5 { hh = Some(tr(v).to_uppercase()); } }
+                        if let Some(n) = name { if !n.is_empty() { if let Some(h) = hh { lt_h.insert(h, n.clone()); } ltypes.push((n, pat)); } }
                     } else if r.ty == "STYLE" {
                         let mut name: Option<String> = None; let (mut w, mut h, mut ob) = (1.0, 0.0, 0.0);
                         for &(c, v) in p.g(&r) { match c { 2 => name = Some(tr(v).to_uppercase()), 41 => w = parse_float(v), 40 => h = parse_float(v), 50 => ob = parse_float(v).to_radians(), _ => {} } }
@@ -252,6 +261,15 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                     if !p.peek0() { p.i += 1; continue; }
                     let r = p.record();
                     if r.ty == "ENDSEC" { break; }
+                    {
+                        let t = r.ty;
+                        let keep = if t == "ACAD_EVALUATION_GRAPH" { has_graph = true; true }
+                            else if t.starts_with("BLOCK") && (t.ends_with("PARAMETER") || t.ends_with("ACTION")) { true }
+                            else if t == "DICTIONARY" { p.g(&r).iter().any(|x| x.0 == 3) }
+                            else if t == "XRECORD" { let g = p.g(&r); g.iter().any(|x| x.0 == 1071) && g.iter().any(|x| x.0 == 70 && tr(x.1) == "104") }
+                            else { false };
+                        if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
+                    }
                     match r.ty {
                         "BLOCKVISIBILITYPARAMETER" => {
                             let mut o = Vis { name: String::new(), all: Vec::new(), states: Vec::new() };
@@ -264,12 +282,24 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                                 else if phase == 1 && c == 331 && left > 0 { o.all.push(v.to_uppercase()); left -= 1; }
                                 else if phase == 2 && c == 303 { o.states.push((v.to_string(), Vec::new())); st = true; left = 0; }
                                 else if phase == 2 && st && c == 94 { left = parse_int(v).unwrap_or(0); }
-                                else if phase == 2 && st && c == 331 && left > 0 { o.states.last_mut().unwrap().1.push(v.to_uppercase()); left -= 1; }
+                                else if phase == 2 && st && (c == 331 || c == 332) && left > 0 { o.states.last_mut().unwrap().1.push(v.to_uppercase()); left -= 1; }
                             }
                             vis.push(o);
                         }
                         "MLINESTYLE" => {
                             if let Some(h) = gv(p.g(&r), 5) { if !h.is_empty() { ml_styles.insert(tr(h).to_uppercase(), p.g(&r).iter().filter(|x| !matches!(x.0, 5 | 102 | 330 | 100 | 360)).cloned().collect()); } }
+                        }
+                        "DICTIONARY" => {
+                            let g = p.g(&r);
+                            if g.iter().any(|x| x.0 == 3 && tr(x.1).starts_with("ADSK_XREC_LAYER_")) {
+                                let mut items = Vec::new(); let mut k: Option<String> = None;
+                                for &(c, v) in g { if c == 3 { k = Some(tr(v).to_string()); } else if (c == 350 || c == 360) && k.is_some() { items.push((k.take().unwrap(), tr(v).to_uppercase())); } }
+                                if let Some(h) = gv(g, 5) { dicts.insert(tr(h).to_uppercase(), items); }
+                            }
+                        }
+                        "XRECORD" => {
+                            let g = p.g(&r);
+                            if g.iter().any(|x| x.0 == 335) { if let Some(h) = gv(g, 5) { xrecs.insert(tr(h).to_uppercase(), g.iter().skip_while(|x| x.0 != 100).map(|&(c, v)| (c, tr(v).to_string())).collect()); } }
                         }
                         "WIPEOUTVARIABLES" => { wipe = Some(tr(gv(p.g(&r), 70).unwrap_or("0")).to_string()); }
                         "LAYOUT" => {
@@ -319,6 +349,31 @@ pub fn parse_text(text: &str) -> Vec<u8> {
         w.out.key(K::lw); w.n(l.lw);
         w.out.key(K::on); w.b(l.on); w.out.key(K::frozen); w.b(l.frozen); w.out.key(K::locked); w.b(l.locked); w.out.key(K::plot); w.b(l.plot);
         if let Some(h) = &l.h { w.out.key(K::_h); w.s(h); }
+        // ghi đè theo khung nhìn: [loại, handle khung nhìn, giá trị]… (như bộ đọc DWG)
+        let mut ov: Vec<(f64, String, Result<f64, String>)> = Vec::new();
+        if let Some(items) = l.xd.as_ref().and_then(|x| dicts.get(x)) {
+            for (nm, xh) in items {
+                let kind = match nm.as_str() { "ADSK_XREC_LAYER_COLOR_OVR" => 1, "ADSK_XREC_LAYER_LINETYPE_OVR" => 2, "ADSK_XREC_LAYER_LINEWT_OVR" => 3, "ADSK_XREC_LAYER_ALPHA_OVR" => 4, _ => 0 };
+                let Some(x) = (if kind > 0 { xrecs.get(xh) } else { None }) else { continue };
+                let mut vp: Option<String> = None;
+                for (c, v) in x {
+                    if *c == 335 { vp = Some(v.to_uppercase()); continue; }
+                    let Some(vh) = &vp else { continue };
+                    let val: Option<Result<f64, String>> = match (kind, *c) {
+                        (1, 420) => parse_int(v).and_then(|n| { let u = n as i64 as u32; match u >> 24 { 0xC3 => Some(Ok((u & 0xff) as f64)), 0xC2 => Some(Err(format!("#{:06x}", u & 0xffffff))), _ => None } }),
+                        (2, 343) => lt_h.get(&v.to_uppercase()).cloned().map(Err),
+                        (3, 91) => parse_int(v).map(|n| Ok(n as f64 / 100.0)),
+                        (4, 440) => parse_int(v).and_then(|n| { let u = n as i64 as u32; if u >> 24 == 2 { Some(Ok(((1.0 - (u & 0xff) as f64 / 255.0) * 100.0).round())) } else { None } }),
+                        _ => None,
+                    };
+                    if let Some(val) = val { ov.push((kind as f64, vh.clone(), val)); }
+                }
+            }
+        }
+        if !ov.is_empty() {
+            w.out.key(K::vpov); w.out.u8(3); w.out.u32(ov.len() as u32 * 3);
+            for (k, vh, v) in &ov { w.n(*k); w.s(vh); match v { Ok(n) => w.n(*n), Err(s) => w.s(s) } }
+        }
         w.out.u8(255);
     }
     w.out.key(K::blocks); w.out.u8(18); w.out.u32(blocks.len() as u32);
@@ -356,6 +411,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     for (k, v) in &block_records { w.s(k); w.s(v); }
     w.out.key(K::blockReps); w.out.u8(18); w.out.u32(block_reps.len() as u32);
     for (k, v) in &block_reps { w.s(k); w.s(v); }
+    if has_graph { w.out.key(K::dynObjs); w.list(&dyn_recs); }
     w.out.key(K::visParams); w.out.u8(3); w.out.u32(vis.len() as u32);
     for o in &vis {
         w.out.u8(18); w.out.u32(3);

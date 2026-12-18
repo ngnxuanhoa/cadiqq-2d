@@ -76,6 +76,32 @@ fn is_paper(s: &[u16]) -> bool {
     s.len() >= 12 && s[0] == b'*' as u16 && eq_ascii_ci(&s[1..12], "paper_space") && s[12..].iter().all(|&c| (0x30..=0x39).contains(&c))
 }
 /// handle → chữ hex in hoa (h.toString(16).toUpperCase())
+/// Dữ liệu XRECORD (DWG) → (mã, số): chỉ giá trị số / handle; chuỗi, nhị phân bỏ qua. Lỗi → dừng.
+fn xrec_pairs(b: &[u8], ver: u32) -> Vec<(i32, f64)> {
+    let mut i = 0usize; let mut out = Vec::new();
+    let u16at = |i: usize| -> Option<usize> { b.get(i..i + 2).map(|s| u16::from_le_bytes([s[0], s[1]]) as usize) };
+    let num = |i: usize, n: usize| -> Option<f64> { let s = b.get(i..i + n)?; Some(match n { 1 => s[0] as f64, 2 => i16::from_le_bytes([s[0], s[1]]) as f64, 4 => i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64,
+        8 => u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]) as f64, _ => 0.0 }) };
+    while i + 2 <= b.len() {
+        let c = match u16at(i) { Some(c) => c as i32, None => break }; i += 2;
+        let (n, keep, dbl) = match c {
+            0..=9 | 100..=102 | 300..=309 | 410..=419 | 430..=439 | 470..=479 | 999..=1003 | 1006..=1009 => {
+                let Some(l) = u16at(i) else { break }; i += 2; if ver >= R2007 { (l * 2, false, false) } else { i += 1; (l, false, false) } }
+            10..=17 | 1010..=1013 => (24, false, true),
+            18..=59 | 140..=149 | 210..=239 | 460..=469 | 1014..=1059 => (8, false, true),
+            60..=79 | 170..=179 | 270..=279 | 370..=389 | 400..=409 | 1060..=1070 => (2, true, false),
+            90..=99 | 420..=429 | 440..=459 | 1071 => (4, true, false),
+            160..=169 => (8, false, false),
+            280..=299 => (1, true, false),
+            310..=319 | 1004 => { let Some(&l) = b.get(i) else { break }; i += 1; (l as usize, false, false) }
+            320..=369 | 390..=399 | 1005 => (8, true, false),
+            _ => break,
+        };
+        if keep { match num(i, n) { Some(v) => out.push((c, v)), None => break } }
+        let _ = dbl; i += n;
+    }
+    out
+}
 fn hex(h: f64) -> U16 {
     if h < 0.0 { let mut v = lit("-"); v.extend(hex(-h)); return v; }
     lit(&format!("{:X}", h as u64))
@@ -355,6 +381,11 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             if otype != "TEXT" {
                 g.push((2, GV::S(txt(K::tag)))); g.push((70, GV::N(orz(K::aflags, 0.0))));
                 if otype == "ATTDEF" { g.push((3, GV::S(txt(K::prompt)))); }
+                if let Some(ip) = gpt(o, K::mtIp) { // thuộc tính nhiều dòng (DWG 2018+): MTEXT nhúng như DXF
+                    g.push((71, GV::N(gnum(o, K::multi)))); g.push((101, GV::S("Embedded Object".encode_utf16().collect())));
+                    P!(10, ip); if let Some(xd) = gpt(o, K::xdir) { P!(11, xd); }
+                    g.push((40, GV::N(gnum(o, K::mtHt)))); g.push((41, GV::N(gnum(o, K::width)))); g.push((71, GV::N(orz(K::attach, 1.0)))); g.push((1, GV::S(txt(K::mtText))));
+                }
             }
         }
         "MTEXT" => {
@@ -596,7 +627,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
     }
     // lớp
-    struct Layer { name: U16, color: Result<f64, U16>, lt: U16, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: U16 }
+    struct Layer { name: U16, color: Result<f64, U16>, lt: U16, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: U16, ov: Vec<(f64, U16, Result<f64, U16>)> }
     let mut layers: Vec<Layer> = Vec::new();
     for (h, o) in objs.iter() {
         if gtype(o) != "LAYER" { continue; }
@@ -609,9 +640,37 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         let lt = upper(&if ltn.is_empty() { lit("CONTINUOUS") } else { ltn });
         let lw = match gn(o, K::lw) { Some(w) if !(w < 0.0) => w / 100.0, _ => -3.0 };
         let n = name_of(o);
+        // ghi đè theo khung nhìn (VP Color / Linetype / Lineweight / Transparency): từ điển mở rộng → XRECORD (335 khung nhìn, giá trị)
+        let mut ov: Vec<(f64, U16, Result<f64, U16>)> = Vec::new();
+        if let Some(di) = gn(o, K::xdic).and_then(|x| get(Some(x))).filter(|&i| gtype(&objs[i].1) == "DICTIONARY") {
+            let d = &objs[di].1;
+            if let (Some(ns), Some(its)) = (garr(d, K::names), garr(d, K::items)) {
+                for (nv, iv) in ns.iter().zip(its.iter()) {
+                    let (Val::S(ss), Val::N(ih)) = (nv, iv) else { continue };
+                    let nm = s16(ss, cp);
+                    let kind = if eq_ascii_ci(&nm, "ADSK_XREC_LAYER_COLOR_OVR") { 1.0 } else if eq_ascii_ci(&nm, "ADSK_XREC_LAYER_LINETYPE_OVR") { 2.0 } else if eq_ascii_ci(&nm, "ADSK_XREC_LAYER_LINEWT_OVR") { 3.0 } else if eq_ascii_ci(&nm, "ADSK_XREC_LAYER_ALPHA_OVR") { 4.0 } else { 0.0 };
+                    if kind == 0.0 { continue; }
+                    let Some(xi) = get(Some(*ih)).filter(|&i| gtype(&objs[i].1) == "XRECORD") else { continue };
+                    let Some(Val::Bytes(bb)) = gv(&objs[xi].1, K::data) else { continue };
+                    let mut vp: Option<f64> = None;
+                    for (c, v) in xrec_pairs(bb, ver) {
+                        if c == 335 { vp = Some(v); continue; }
+                        let Some(vh) = vp else { continue };
+                        let val: Option<Result<f64, U16>> = match (kind as i32, c) {
+                            (1, 420) => { let u = (v as i64 as u32) as u32; match u >> 24 { 0xC3 => Some(Ok((u & 0xff) as f64)), 0xC2 => Some(Err(lit(&format!("#{:06x}", u & 0xffffff)))), _ => None } }
+                            (2, 343) => lt_name.get(&hk(v)).filter(|s| !s.is_empty()).cloned().map(Err),
+                            (3, 91) => Some(Ok(v / 100.0)),
+                            (4, 440) => { let u = v as i64 as u32; if u >> 24 == 2 { Some(Ok(((1.0 - (u & 0xff) as f64 / 255.0) * 100.0).round())) } else { None } }
+                            _ => None,
+                        };
+                        if let Some(val) = val { ov.push((kind, hex(vh), val)); }
+                    }
+                }
+            }
+        }
         layers.push(Layer {
             name: if n.is_empty() { lit("0") } else { n }, color, lt, lw, on,
-            frozen: truthy(gv(o, K::frozen)), locked: truthy(gv(o, K::locked)), plot: !matches!(gv(o, K::plot), Some(Val::B(false))), h: hex(*h),
+            frozen: truthy(gv(o, K::frozen)), locked: truthy(gv(o, K::locked)), plot: !matches!(gv(o, K::plot), Some(Val::B(false))), h: hex(*h), ov,
         });
     }
     // khối
@@ -772,6 +831,10 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         out.key(K::locked); out.u8(if l.locked { 8 } else { 9 });
         out.key(K::plot); out.u8(if l.plot { 8 } else { 9 });
         out.key(K::_h); out.str16(&l.h);
+        if !l.ov.is_empty() { // [loại, handle khung nhìn, giá trị]…  loại: 1 màu, 2 kiểu đường, 3 độ dày, 4 độ trong suốt
+            out.key(K::vpov); out.u8(3); out.u32(l.ov.len() as u32 * 3);
+            for (k, vh, v) in &l.ov { out.u8(6); out.f64(*k); out.str16(vh); match v { Ok(n) => { out.u8(6); out.f64(*n); } Err(s) => out.str16(s) } }
+        }
         out.u8(255);
     }
     out.key(K::blocks); out.u8(18); out.u32(blks.list.len() as u32);

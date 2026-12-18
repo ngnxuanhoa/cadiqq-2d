@@ -829,7 +829,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -901,11 +901,29 @@ fn text_common(r: &mut Bits, o: &mut Obj, ver: u32) {
 fn att_common(r: &mut Bits, o: &mut Obj, ver: u32) {
     text_common(r, o, ver);
     if ver >= R2010 { r.rc(); }
-    if ver >= R2018 { let t = r.rc(); if t > 1 { set(o, K::multi, Val::B(true)); } }
+    if ver >= R2018 { let t = r.rc(); if t > 1 { set(o, K::multi, n(t as f64)); att_mtext(r, o); } }
     let t = r.t(); set(o, K::tag, Val::S(t));
     r.bs();
     set(o, K::aflags, n(r.rc()));
     if ver >= R2007 { r.b(); }
+}
+/// MTEXT nhúng của thuộc tính nhiều dòng (DWG 2018+, kiểu 2 = ATTRIB, 4 = ATTDEF): phần chung của đối tượng
+/// từ entmode (handle nằm ở luồng handle), rồi các trường của MTEXT, rồi dữ liệu chú giải
+fn att_mtext(r: &mut Bits, o: &mut Obj) {
+    r.bb(); let nr = r.bl(); let _ = nr; r.b(); r.b();
+    r.enc(); r.bd(); r.bb(); r.bb(); r.bb(); r.rc(); r.b(); r.b(); r.b(); r.bs(); r.rc();
+    let ip = r.bd3(); r.bd3(); let xd = r.bd3();
+    let w = r.bd(); r.bd(); let ht = r.bd(); let at = r.bs(); r.bs(); r.bd(); r.bd();
+    let t = r.t();
+    r.bs(); r.bd(); r.b();
+    let bg = r.bl(); if bg & 0x11 != 0 { r.bd(); r.cmc(); r.bl(); }
+    if r.b() != 0 { // không chú giải: các trường lặp lại + cột
+        r.bs(); r.b(); r.bl(); r.bd3(); r.bd3(); r.bd(); r.bd(); r.bd(); r.bd();
+        let ct = r.bs();
+        if ct != 0 { let k = r.bl(); r.bd(); r.bd(); let auto = r.b(); r.b(); if auto == 0 && ct == 2 { for _ in 0..k.max(0).min(10000) { r.bd(); } } }
+    }
+    let ad = r.bs(); if ad > 0 { r.bytes(ad as usize); r.bs(); }
+    set(o, K::mtIp, p3(ip)); set(o, K::xdir, p3(xd)); set(o, K::width, n(w)); set(o, K::mtHt, n(ht)); set(o, K::attach, n(at as f64)); set(o, K::mtText, Val::S(t));
 }
 fn table_common(r: &mut Bits, o: &mut Obj) {
     let t = r.t(); set(o, K::name, Val::S(t));
@@ -1242,6 +1260,10 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::pset, Val::A(ps.iter().map(|&x| n(if x.is_finite() { x } else { 0.0 })).collect()));
             Spec::Layout
         }
+        "XRECORD" => { // dữ liệu thô (mã nhóm + giá trị), giải mã khi cần (ghi đè layer theo khung nhìn)
+            let nb = r.bl(); if nb > 0 && (nb as i64) * 8 <= r.lim - r.pos { let b = r.bytes(nb as usize); set(o, K::data, Val::Bytes(b)); }
+            Spec::None
+        }
         "DICTIONARY" => {
             let cnt = r.bl() as i64;
             if v == R14 { r.rc(); }
@@ -1488,7 +1510,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     } else {
         set(&mut o, K::owner, n(hr.h()));
         let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
-        if no_xdic == 0 { hr.h(); }
+        if no_xdic == 0 { let x = hr.h(); if ty == "LAYER" { set(&mut o, K::xdic, n(x)); } } // layer: ghi đè thuộc tính theo khung nhìn nằm ở từ điển mở rộng
     }
     match spec {
         None | Some(Spec::None) => {}

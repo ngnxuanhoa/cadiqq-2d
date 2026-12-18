@@ -215,7 +215,7 @@ fn enc_ansi(s: &str) -> Vec<u8> { let u: Vec<u16> = s.encode_utf16().collect(); 
 #[derive(Clone, Default)]
 struct Xd { app: String, g: Vec<(i32, V)> }
 #[derive(Clone, Default)]
-struct Rec { ty: String, g: Vec<(i32, V)>, body: Vec<(i32, V)>, h: Option<f64>, owner: Option<u64>, reactors: Vec<u64>, xdict: u64, xdata: Vec<Xd>, prepped: bool }
+struct Rec { ty: String, g: Vec<(i32, V)>, body: Vec<(i32, V)>, emb: Vec<(i32, V)>, h: Option<f64>, owner: Option<u64>, reactors: Vec<u64>, xdict: u64, xdata: Vec<Xd>, prepped: bool }
 impl Rec {
     fn new(ty: &str, g: Vec<(i32, V)>) -> Rec { Rec { ty: ty.into(), g, ..Default::default() } }
     /// Tách phần chung: handle, chủ, phản ứng, từ điển mở rộng, XDATA; còn lại là phần riêng (body)
@@ -233,6 +233,8 @@ impl Rec {
             if c == 330 && self.owner.is_none() { self.owner = Some(hn(pint(v, 16))); continue; }
             body.push((c, v.clone()));
         }
+        // "Embedded Object" (MTEXT nhúng của thuộc tính nhiều dòng): tách riêng, phần chính chỉ đọc trước mã 101
+        if let Some(k) = body.iter().position(|x| x.0 == 101) { self.emb = body.split_off(k + 1); body.pop(); }
         self.g = g; self.body = body;
     }
     fn hh(&self) -> Option<u64> { match self.h { Some(x) if x.is_finite() => Some(if x > 0.0 { x.floor() as u64 } else { 0 }), _ => None } }
@@ -259,7 +261,7 @@ fn tnum(t: &str) -> u32 {
         "DIMENSION_ORDINATE" => 20, "DIMENSION_LINEAR" => 21, "DIMENSION_ALIGNED" => 22, "DIMENSION_ANG3PT" => 23, "DIMENSION_ANG2LN" => 24, "DIMENSION_RADIUS" => 25, "DIMENSION_DIAMETER" => 26,
         "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46,
         "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "UCS_CONTROL" => 62,
-        "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, _ => 0 }
+        "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, "XRECORD" => 79, _ => 0 }
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
@@ -572,7 +574,7 @@ impl<'a> Writer<'a> {
 
     fn text_data(&self, d: &mut BW, r: &Rec, att: bool) {
         let ip = r.p(10, Z3); let has_al = r.has(11); let ap = r.p(11, ip);
-        let rot = r.n(50, 0.0) * D2R; let ht = r.n(40, 2.5); let wf = r.n(41, 1.0); let obl = r.n(51, 0.0) * D2R; let gen = r.n(71, 0.0); let ha = r.n(72, 0.0); let va = r.n(if att { 74 } else { 73 }, 0.0);
+        let rot = r.n(50, 0.0) * D2R; let ht = r.n(40, 2.5); let wf = r.n(41, 1.0); let obl = r.n(51, 0.0) * D2R; let gen = if att && !r.emb.is_empty() { 0.0 } else { r.n(71, 0.0) }; let ha = r.n(72, 0.0); let va = r.n(if att { 74 } else { 73 }, 0.0);
         let z = |x: f64| x == 0.0 || x.is_nan();
         let mut df = 0u32; if z(ip.z) { df |= 1; } if !has_al { df |= 2; } if z(obl) { df |= 4; } if z(rot) { df |= 8; } if wf == 1.0 { df |= 0x10; } if z(gen) { df |= 0x20; } if z(ha) { df |= 0x40; } if z(va) { df |= 0x80; }
         d.rc(df); if df & 1 == 0 { d.rd(ip.z); } d.rd2(ip); if df & 2 == 0 { d.dd(ap.x, ip.x); d.dd(ap.y, ip.y); }
@@ -580,8 +582,33 @@ impl<'a> Writer<'a> {
         if df & 4 == 0 { d.rd(obl); } if df & 8 == 0 { d.rd(rot); } d.rd(ht); if df & 0x10 == 0 { d.rd(wf); }
         d.t(&r.s(1, "")); if df & 0x20 == 0 { d.bsf(gen); } if df & 0x40 == 0 { d.bsf(ha); } if df & 0x80 == 0 { d.bsf(va); }
     }
-    fn att_tail(&self, d: &mut BW, r: &Rec) { let vv = self.vv; if vv >= 24 { d.rc(0); } if vv >= 32 { d.rc(1); } d.t(&r.s(2, "")); d.bs(0); d.rc(tu32(r.n(70, 0.0))); if vv >= 21 { d.b(truthy(r.n(280, 0.0))); } }
+    fn att_tail(&self, d: &mut BW, r: &Rec, def: bool) {
+        let vv = self.vv; if vv >= 24 { d.rc(0); }
+        if vv >= 32 {
+            if r.emb.is_empty() { d.rc(1); } else { d.rc(if def { 4 } else { 2 }); self.att_mtext(d, r); }
+        }
+        d.t(&r.s(2, "")); d.bs(0); d.rc(tu32(r.n(70, 0.0))); if vv >= 21 { d.b(truthy(r.n(280, 0.0))); }
+    }
+    /// MTEXT nhúng (DWG 2018): phần chung từ entmode (chủ = handle 0, layer/nét/kiểu in theo layer), trường MTEXT, không chú giải
+    fn att_mtext(&self, d: &mut BW, r: &Rec) {
+        let e = Rec { ty: "MTEXT".into(), body: r.emb.clone(), ..Default::default() };
+        d.bb(0); d.bl(0); d.b(1); d.b(0); d.bs(256); d.bd(1.0); d.bb(0); d.bb(0); d.bb(0); d.rc(0); d.b(0); d.b(0); d.b(0); d.bs(0); d.rc(29);
+        let ip = e.p(10, Z3); d.bd3(ip); d.bd3(EZ);
+        let xd = if e.fv(11).is_some() { e.p(11, Z3) } else { p3(1.0, 0.0, 0.0) }; d.bd3(xd);
+        let w = e.n(41, 0.0); let rh = e.n(46, 0.0); let ht = e.n(40, 2.5); let at = e.n(71, 1.0);
+        d.bd(w); d.bd(rh); d.bd(ht); d.bsf(at); d.bsf(e.n(72, 5.0)); d.bd(0.0); d.bd(0.0);
+        let mut txt: String = e.all(3).iter().map(|v| vstr(v)).collect(); txt.push_str(&e.s(1, "")); d.t(&txt);
+        d.bsf(e.n(73, 1.0)); d.bd(e.n(44, 1.0)); d.b(0); d.bl(0);
+        d.b(1); d.bs(4); d.b(1); d.bl(at as i32); d.bd3(xd); d.bd3(ip); d.bd(w); d.bd(rh); d.bd(0.0); d.bd(0.0); d.bs(0);
+        d.bs(0);
+    }
 
+    /// Handle của MTEXT nhúng: chủ (0), layer, kiểu chữ, ứng dụng chú giải (0)
+    fn att_mtext_h(&self, hw: &mut BW, r: &Rec) {
+        if self.vv < 32 || r.emb.is_empty() { return; }
+        hw.h(4, 0); hw.h(5, self.layer_h.get(&r.s(8, "0").to_uppercase()).copied().filter(|&x| x != 0).or_else(|| self.layer_h.get("0").copied()).unwrap_or(0));
+        hw.h(5, self.style_of(r)); hw.h(5, 0);
+    }
     /// Mã hoá phần riêng của đối tượng hình
     fn enc(&self, kind: &str, d: &mut BW, r: &Rec, hw: &mut BW, minsert: bool) {
         let vv = self.vv;
@@ -594,8 +621,8 @@ impl<'a> Writer<'a> {
             "ELLIPSE" => { d.bd3(r.p(10, Z3)); d.bd3(r.p(11, Z3)); d.bd3(r.ext()); d.bd(r.n(40, 1.0)); d.bd(r.n(41, 0.0)); d.bd(r.n(42, std::f64::consts::PI * 2.0)); }
             "SOLID" => { let d12 = r.p(12, Z3); let p: Vec<P3> = [10, 11, 12, 13].iter().map(|&c| r.p(c, d12)).collect(); d.bt(r.n(39, 0.0)); d.bd(p[0].z); for q in &p { d.rd2(*q); } d.be(r.ext()); }
             "TEXT" => { self.text_data(d, r, false); hw.h(5, self.style_of(r)); }
-            "ATTRIB" => { self.text_data(d, r, true); self.att_tail(d, r); hw.h(5, self.style_of(r)); }
-            "ATTDEF" => { self.text_data(d, r, true); self.att_tail(d, r); if vv >= 24 { d.rc(0); } d.t(&r.s(3, "")); hw.h(5, self.style_of(r)); }
+            "ATTRIB" => { self.text_data(d, r, true); self.att_tail(d, r, false); hw.h(5, self.style_of(r)); self.att_mtext_h(hw, r); }
+            "ATTDEF" => { self.text_data(d, r, true); self.att_tail(d, r, true); if vv >= 24 { d.rc(0); } d.t(&r.s(3, "")); hw.h(5, self.style_of(r)); self.att_mtext_h(hw, r); }
             "MTEXT" => {
                 d.bd3(r.p(10, Z3)); d.bd3(r.ext());
                 let xd = if r.fv(11).is_some() { r.p(11, Z3) } else { let a = r.n(50, 0.0) * D2R; p3(a.cos(), a.sin(), 0.0) }; d.bd3(xd);
@@ -909,6 +936,30 @@ impl<'a> Writer<'a> {
                 let mut hw = self.obj_handles(Some(r), Some(r.owner.unwrap_or(0))); for (c, x) in &its { hw.h(if *c == 360 { 3 } else { 2 }, *x); }
                 if ty == "ACDBDICTIONARYWDFLT" { hw.h(5, r.hx(340)); }
                 self.pack(h, d, hw);
+            } else if ty == "XRECORD" {
+                // dữ liệu: RS mã + giá trị nhị phân theo mã (như AutoCAD); 280 đầu tiên sau AcDbXrecord = cờ nhân bản
+                let mut raw = BW::new(); let mut clone: Option<f64> = None; let mut seen = false;
+                for (c, v) in &r.body {
+                    let c = *c; if c == 100 { seen = true; continue; } if !seen { continue; }
+                    if c == 280 && clone.is_none() { clone = Some(js_number(v)); continue; }
+                    let x = js_number(v);
+                    match c {
+                        0..=9 | 100..=102 | 300..=309 | 410..=419 | 430..=439 | 470..=479 | 999..=1003 | 1006..=1009 => {
+                            let st = vstr(v); raw.rs(c as u32);
+                            if vv >= 21 { let u: Vec<u16> = st.encode_utf16().collect(); raw.rs(u.len() as u32); for k in u { raw.rs(k as u32); } }
+                            else { let a = enc_ansi(&st); raw.rs(a.len() as u32); raw.rc(30); raw.bytes(&a); }
+                        }
+                        40..=59 | 140..=149 | 210..=239 | 460..=469 | 1014..=1059 => { raw.rs(c as u32); raw.rd(x); }
+                        60..=79 | 170..=179 | 270..=279 | 370..=389 | 400..=409 | 1060..=1070 => { raw.rs(c as u32); raw.rs((x as i64 as i32 as u32) & 0xffff); }
+                        90..=99 | 420..=429 | 440..=459 | 1071 => { raw.rs(c as u32); raw.rl(x as i64 as i32 as u32); }
+                        280..=299 => { raw.rs(c as u32); raw.rc((x as i64 as u32) & 0xff); }
+                        320..=369 | 390..=399 | 1005 => { raw.rs(c as u32); let hv = hn(pint(v, 16)); raw.rl(hv as u32); raw.rl((hv >> 32) as u32); }
+                        _ => {} // điểm (10…) và mã khác: chưa cần
+                    }
+                }
+                let nb = raw.pos >> 3;
+                let mut d = self.obj_start(tnum("XRECORD"), Some(r), h); d.bl(nb as i32); raw.pos = nb * 8; d.cat(&raw); d.bsf(clone.unwrap_or(1.0));
+                let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "WIPEOUTVARIABLES" {
                 let mut d = self.obj_start(self.class_num["WIPEOUTVARIABLES"], Some(r), h); d.bsf(r.n(70, 1.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "ACDBPLACEHOLDER" {

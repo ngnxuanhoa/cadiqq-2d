@@ -140,6 +140,8 @@
     VPROTATE: '<rect x="3" y="3" width="18" height="18"/><path d="M8 12a4 4 0 1 1 1.2 2.8"/><path d="M8 16v-3h3"/>',
     DONATE: '<path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/>',
     LAYOUT: '<rect x="3" y="4" width="18" height="16"/><path d="M3 8h18M9 8v12"/>',
+    BATTMAN: '<rect x="3" y="4" width="18" height="16"/><path d="M7 9h4M7 13h4M7 17h4M14 9h3M14 13h3M14 17h3"/>',
+    ATTSYNC: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
   });
 
   /* Ribbon theo bố cục AutoCAD: mỗi nhóm có nút lớn (big) rồi lưới nút nhỏ 3 hàng (sm); 'custom' là nhóm tự dựng (layer, thuộc tính) */
@@ -158,7 +160,7 @@
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
       { t: 'Định nghĩa khối', big: [['BEDIT', 'Block Editor']], sm: [['REFEDIT', 'Edit Reference'], ['BCLOSE', 'Close Editor'], ['PURGE', 'Purge']] },
-      { t: 'Thuộc tính khối', big: [['ATTDEF', 'Define Attributes']], sm: [['ATTEDIT', 'Edit Attributes'], ['ATTDISP', 'Display'], ['ATTEXT', 'Extract']] },
+      { t: 'Thuộc tính khối', big: [['ATTDEF', 'Define Attributes']], sm: [['ATTEDIT', 'Edit Attributes'], ['BATTMAN', 'Manage'], ['ATTSYNC', 'Synchronize'], ['ATTDISP', 'Display'], ['ATTEXT', 'Extract']] },
       { t: 'Khối động', big: [['BPARAMETER', 'Parameter']], sm: [['BVSTATE', 'Visibility State'], ['BVHIDE', 'Hide'], ['BVSHOW', 'Show'], ['DYNPROP', 'Set Parameter']] },
       { t: 'Nhập', big: [['OPEN', 'Mở DXF/DWG']] },
     ],
@@ -566,7 +568,7 @@
           const defs = B.attDefs(blk).filter((a) => !a.constant);
           if (defs.length) {
             body.append(h('div', { class: 'cat' }, 'Thuộc tính khối'));
-            for (const a of defs) txt(a.tag, () => B.attValue(e, a), (v) => { e.atts = Object.assign(B.defaultAtts(blk), e.atts || {}, { [B.tagKey(a.tag)]: v }); });
+            for (const a of defs) { const ml = B.isML(a, B.attValue(e, a)); txt(a.tag, () => (ml ? B.mlOut(B.attValue(e, a)) : B.attValue(e, a)), (v) => { e.atts = Object.assign(B.defaultAtts(blk), e.atts || {}, { [B.tagKey(a.tag)]: ml ? B.mlIn(v) : v }); }); } // nhiều dòng: \\P = xuống dòng
           }
           if (B.isDyn(blk)) {
             const D = blk.dyn; body.append(h('div', { class: 'cat' }, 'Khối động'));
@@ -578,6 +580,21 @@
             if (D.flip) { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = e.dyn && e.dyn.flip ? '1' : '0'; sf.addEventListener('change', () => setDyn({ flip: sf.value === '1' })); row('Lật', sf); }
             if (D.stretch) num('Khoảng cách kéo giãn', () => (e.dyn && typeof e.dyn.dist === 'number' ? e.dyn.dist : G.dist(D.stretch.p1, D.stretch.p2)), (v) => { if (v > 0) e.dyn = Object.assign({}, e.dyn || {}, { dist: v }); });
             if (D.array && D.stretch) row('Số phần tử mảng', h('input', { value: String(B.arrayCount(D, e)), readonly: true }));
+            if (D.lookup && D.lookup.rows && D.lookup.rows.length) {
+              const sl = h('select', { 'data-noi18n': true }); const cur = B.lookupRow(blk, e);
+              if (!cur) sl.append(h('option', { value: '' }, CAD.t('(tuỳ chỉnh)')));
+              D.lookup.rows.forEach((r, i) => sl.append(h('option', { value: String(i) }, r.label))); sl.value = cur ? String(D.lookup.rows.indexOf(cur)) : '';
+              sl.addEventListener('change', () => { const r = D.lookup.rows[+sl.value]; if (r) app.commit('PROPS', () => { B.applyLookup(e, r); }); }); row('Bảng tra', sl);
+            }
+            if (D.xy) {
+              num('Giá trị X (XY)', () => B.xyVal(D, e).x, (v) => { e.dyn = Object.assign({}, e.dyn || {}, { xy: { x: v, y: B.xyVal(D, e).y } }); });
+              num('Giá trị Y (XY)', () => B.xyVal(D, e).y, (v) => { e.dyn = Object.assign({}, e.dyn || {}, { xy: { x: B.xyVal(D, e).x, y: v } }); });
+              if (D.xy.array) { const c = B.xyCount(D, e); row('Mảng (cột × hàng)', h('input', { value: c.nx + ' × ' + c.ny, readonly: true, 'data-noi18n': true })); }
+            }
+            if (D.polar) {
+              num('Khoảng cách (cực)', () => B.polarVal(D, e).d, (v) => { if (v > 0) e.dyn = Object.assign({}, e.dyn || {}, { polar: { d: v, a: B.polarVal(D, e).a } }); });
+              num('Góc (cực)', () => +G.deg(B.polarVal(D, e).a).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { polar: { d: B.polarVal(D, e).d, a: G.normAng(G.rad(v)) } }); });
+            }
             if (D.rot) num('Góc xoay (tham số)', () => +G.deg(e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang : D.rot.a0 || 0).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { ang: G.normAng(G.rad(v)) }); });
           }
           if (e.attPos && Object.keys(e.attPos).length) {
@@ -691,6 +708,15 @@
               box.append(h('label', { class: 'vpFrzRow', 'data-noi18n': true }, cb, ' ' + l.name));
             }
             row(CAD.t(`Đóng băng layer (${fz.size})`), box);
+          }
+          { // ghi đè màu / nét / độ dày layer riêng của khung nhìn này (VPLAYER Color / Ltype / LWeight)
+            const ov = Object.entries(e.lov || {}).filter(([, o]) => o && Object.keys(o).length);
+            const box = h('div', { class: 'vpFrz' });
+            for (const [n, o] of ov) box.append(h('div', { class: 'vpFrzRow' }, h('span', { 'data-noi18n': true }, n + ': '), CAD.lovText ? CAD.lovText(o) : ''));
+            box.append(h('div', { style: 'display:flex;gap:4px;margin-top:3px' },
+              h('button', { class: 'btn', onclick: () => { app.selection.clear(); app.runCommand('VPLAYER'); } }, 'Ghi đè…'),
+              ov.length ? h('button', { class: 'btn', onclick: () => app.commit('VPLAYER', () => { delete e.lov; }) }, 'Bỏ hết ghi đè') : ''));
+            row(CAD.t(`Ghi đè layer (${ov.length})`), box);
           }
           num('Tâm mô hình X', () => e.vc.x, (v) => { e.vc.x = v; }); num('Tâm mô hình Y', () => e.vc.y, (v) => { e.vc.y = v; });
           row('', h('div', { style: 'display:flex;gap:4px;flex-wrap:wrap' },
@@ -862,15 +888,17 @@
       const app = this.app, V = CAD.Commands.vars;
       const tag = h('input', { type: 'text', placeholder: 'VD: SO_HIEU' }), prm = h('input', { type: 'text' }), dv = h('input', { type: 'text' });
       const ht = h('input', { type: 'number', step: 'any', min: 0, value: V.attH || app.doc.textH || 2.5 });
-      const hid = h('input', { type: 'checkbox' }), cst = h('input', { type: 'checkbox' });
-      const f = (lbl, el) => h('div', { class: 'field' }, h('label', {}, lbl), el);
-      const body = h('div', { style: 'min-width:360px' }, f('Tag', tag), f('Lời nhắc', prm), f('Giá trị mặc định', dv), f('Chiều cao chữ', ht),
-        h('label', { class: 'chk' }, hid, ' Ẩn (không hiện trên bản vẽ)'), h('label', { class: 'chk' }, cst, ' Hằng số (không hỏi khi chèn)'),
+      const hid = h('input', { type: 'checkbox' }), cst = h('input', { type: 'checkbox' }), mlc = h('input', { type: 'checkbox' });
+      const dvm = h('textarea', { rows: 3, style: 'width:100%;display:none;resize:vertical', 'data-noi18n': true });
+      mlc.addEventListener('change', () => { if (mlc.checked) { dvm.value = dv.value; dv.style.display = 'none'; dvm.style.display = ''; } else { dv.value = dvm.value.split('\n').join(' '); dvm.style.display = 'none'; dv.style.display = ''; } });
+      const f = (lbl, ...el) => h('div', { class: 'field' }, h('label', {}, lbl), ...el);
+      const body = h('div', { style: 'min-width:360px' }, f('Tag', tag), f('Lời nhắc', prm), f('Giá trị mặc định', dv, dvm), f('Chiều cao chữ', ht),
+        h('label', { class: 'chk' }, hid, ' Ẩn (không hiện trên bản vẽ)'), h('label', { class: 'chk' }, cst, ' Hằng số (không hỏi khi chèn)'), h('label', { class: 'chk' }, mlc, ' Nhiều dòng (điểm đặt là góc trên trái)'),
         h('div', { class: 'muted', style: 'margin-top:8px' }, 'Sau khi OK, chọn điểm đặt thuộc tính trên bản vẽ. Thuộc tính được đưa vào khối khi tạo khối (BLOCK) hoặc khi vẽ trong Block Editor (BEDIT).'));
       this.modal('Định nghĩa thuộc tính (ATTDEF)', body, [['Huỷ'], ['OK', () => {
         const t = tag.value.trim().toUpperCase().replace(/\s+/g, '_'); if (!t) { tag.focus(); return false; }
         const hv = parseFloat(ht.value) > 0 ? parseFloat(ht.value) : 2.5; V.attH = hv;
-        V.attPending = { tag: t, prompt: prm.value.trim() || t, def: dv.value, h: hv, hidden: hid.checked, constant: cst.checked };
+        V.attPending = { tag: t, prompt: prm.value.trim() || t, def: mlc.checked ? dvm.value.replace(/\r/g, '') : dv.value, h: hv, hidden: hid.checked, constant: cst.checked, ml: mlc.checked };
         setTimeout(() => app.runCommand('ATTDEF'), 0);
       }, true]]);
     }
@@ -889,12 +917,70 @@
     attEditDialog(e) {
       const app = this.app, d = app.doc, B = CAD.Blocks; const blk = d.blocks[String(e.name).toUpperCase()];
       const defs = B.attDefs(blk).filter((a) => !a.constant); if (!defs.length) return;
-      const inputs = defs.map((a) => { const i = h('input', { type: 'text', 'data-noi18n': true }); i.value = B.attValue(e, a); return [a, i]; });
+      const inputs = defs.map((a) => { const v = B.attValue(e, a); const i = B.isML(a, v) ? h('textarea', { rows: Math.min(8, Math.max(2, String(v).split('\n').length + 1)), style: 'width:100%;resize:vertical', 'data-noi18n': true }) : h('input', { type: 'text', 'data-noi18n': true }); i.value = v; return [a, i]; });
       const tbl = h('div', { style: 'min-width:380px' }, ...inputs.map(([a, i]) => h('div', { class: 'field' }, h('label', { title: a.tag, 'data-noi18n': true }, a.prompt || a.tag), i)));
       this.modal(`Sửa thuộc tính — ${e.name}`, tbl, [['Huỷ'], ['OK', () => {
-        const vals = Object.assign(B.defaultAtts(blk), e.atts || {}); for (const [a, i] of inputs) vals[B.tagKey(a.tag)] = i.value;
+        const vals = Object.assign(B.defaultAtts(blk), e.atts || {}); for (const [a, i] of inputs) vals[B.tagKey(a.tag)] = i.value.replace(/\r/g, '');
         app.commit('ATTEDIT', () => { e.atts = vals; }); app.print(`Đã cập nhật thuộc tính của khối "${e.name}".`);
       }, true]]);
+    }
+    /** BATTMAN: quản lý thuộc tính của khối — thứ tự, tag, lời nhắc, mặc định, chế độ; áp dụng xong đồng bộ tham chiếu (ATTSYNC) */
+    battmanDialog(name) {
+      const app = this.app, d = app.doc, B = CAD.Blocks;
+      const blocks = Object.values(d.blocks).filter((b) => b && !String(b.name).startsWith('*') && B.attDefs(b).length).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      if (!blocks.length) return;
+      let blk = (name && d.blocks[String(name).toUpperCase()]) || blocks[0], work = [], cur = 0;
+      const bs = h('select', { 'data-noi18n': true }); blocks.forEach((b) => bs.append(h('option', { value: b.name.toUpperCase() }, b.name))); bs.value = blk.name.toUpperCase();
+      const info = h('span', { class: 'muted' });
+      const tb = h('table', { class: 'lt', style: 'min-width:560px' });
+      const wrap = h('div', { style: 'max-height:34vh;overflow:auto;border:1px solid var(--line);margin:6px 0' }, tb);
+      const ed = h('div', {});
+      const sync = h('input', { type: 'checkbox', checked: true });
+      const load = () => { work = B.attDefs(blk).map((a) => Object.assign(E.clone(a), { _old: B.tagKey(a.tag) })); cur = 0; info.textContent = CAD.t(`${B.insertsOf(d, blk.name).length} tham chiếu`); draw(); };
+      const modes = (a) => [a.hidden ? 'I' : '', a.constant ? 'C' : '', a.ml ? 'M' : ''].join('') || '—';
+      const draw = () => {
+        tb.innerHTML = ''; tb.append(h('tr', {}, ...['Tag', 'Lời nhắc', 'Mặc định', 'Chế độ'].map((x) => h('th', {}, x))));
+        work.forEach((a, i) => { const r = h('tr', { class: i === cur ? 'cur' : '', style: 'cursor:pointer' }, h('td', { 'data-noi18n': true }, a.tag), h('td', { 'data-noi18n': true }, a.prompt || ''), h('td', { 'data-noi18n': true }, B.mlOut(a.def || '')), h('td', { 'data-noi18n': true }, modes(a))); r.addEventListener('click', () => { cur = i; draw(); }); tb.append(r); });
+        editor();
+      };
+      const editor = () => {
+        ed.innerHTML = ''; const a = work[cur]; if (!a) return;
+        const inp = (v, on) => { const i = h('input', { type: 'text', 'data-noi18n': true }); i.value = v; i.addEventListener('input', () => { on(i.value); drawRows(); }); return i; };
+        const tag = inp(a.tag, (v) => { a.tag = v.trim().toUpperCase().replace(/\s+/g, '_'); });
+        const prm = inp(a.prompt || '', (v) => { a.prompt = v; });
+        const dv = a.ml ? h('textarea', { rows: 3, style: 'width:100%;resize:vertical', 'data-noi18n': true }) : h('input', { type: 'text', 'data-noi18n': true });
+        dv.value = a.def || ''; dv.addEventListener('input', () => { a.def = dv.value.replace(/\r/g, ''); drawRows(); });
+        const ht = h('input', { type: 'number', step: 'any', min: 0, value: a.h || 2.5 }); ht.addEventListener('change', () => { const v = parseFloat(ht.value); if (v > 0) a.h = v; });
+        const chk = (lbl, k, after) => { const c = h('input', { type: 'checkbox' }); c.checked = !!a[k]; c.addEventListener('change', () => { if (c.checked) a[k] = true; else delete a[k]; if (after) after(); drawRows(); }); return h('label', { class: 'chk', style: 'margin-right:12px' }, c, ' ' + CAD.t(lbl)); };
+        const f = (lbl, el) => h('div', { class: 'field' }, h('label', {}, lbl), el);
+        ed.append(f('Tag', tag), f('Lời nhắc', prm), f('Giá trị mặc định', dv), f('Chiều cao chữ', ht),
+          h('div', {}, chk('Ẩn', 'hidden'), chk('Hằng số', 'constant'), chk('Nhiều dòng', 'ml', () => { if (a.ml) { a.va = 3; } else { a.def = String(a.def || '').split('\n').join(' '); if (a.va === 3) a.va = 0; } editor(); })));
+      };
+      const drawRows = () => { const rows = tb.querySelectorAll('tr'); work.forEach((a, i) => { const r = rows[i + 1]; if (!r) return; r.children[0].textContent = a.tag; r.children[1].textContent = a.prompt || ''; r.children[2].textContent = B.mlOut(a.def || ''); r.children[3].textContent = modes(a); }); };
+      const move = (k) => { const j = cur + k; if (j < 0 || j >= work.length) return; const t = work[cur]; work[cur] = work[j]; work[j] = t; cur = j; draw(); };
+      const del = () => { if (!work.length) return; work.splice(cur, 1); cur = Math.max(0, Math.min(cur, work.length - 1)); draw(); };
+      const apply = () => {
+        const tags = work.map((a) => B.tagKey(a.tag)); if (tags.some((t) => !t)) { app.print('Tag thuộc tính không được để trống.', 'err'); return false; }
+        if (new Set(tags).size !== tags.length) { app.print('Có tag thuộc tính trùng nhau.', 'err'); return false; }
+        const rename = {}; for (const a of work) if (a._old !== B.tagKey(a.tag)) rename[a._old] = B.tagKey(a.tag);
+        const defs = work.map((a) => { const c = E.clone(a); delete c._old; return c; });
+        app.commit('BATTMAN', () => {
+          const out = []; let k = 0; for (const x of blk.ents) { if (x.type !== 'attdef') out.push(x); else if (k < defs.length) out.push(defs[k++]); } while (k < defs.length) out.push(defs[k++]);
+          blk.ents = B.ensureKeys(out);
+          if (sync.checked) B.attSync(d, blk.name, rename);
+          else { for (const e of B.insertsOf(d, blk.name)) if (e.atts) for (const [o, n] of Object.entries(rename)) if (o in e.atts && !(n in e.atts)) { e.atts[n] = e.atts[o]; delete e.atts[o]; } d.blockVer = (d.blockVer || 0) + 1; }
+        });
+        app.print(CAD.t(`BATTMAN: đã cập nhật ${defs.length} thuộc tính của khối "${blk.name}"`) + (sync.checked ? CAD.t(' và đồng bộ các tham chiếu.') : '.'), 'ok');
+        work.forEach((a) => { a._old = B.tagKey(a.tag); }); return true;
+      };
+      bs.addEventListener('change', () => { blk = d.blocks[bs.value]; load(); });
+      const btn = (t, fn) => h('button', { class: 'btn', onclick: fn }, t);
+      const body = h('div', { style: 'min-width:600px' },
+        h('div', { style: 'display:flex;gap:8px;align-items:center' }, h('span', {}, 'Khối:'), bs, info),
+        wrap, h('div', { style: 'display:flex;gap:6px;margin-bottom:8px' }, btn('▲ Lên', () => move(-1)), btn('▼ Xuống', () => move(1)), btn('Xoá', del)),
+        ed, h('label', { class: 'chk', style: 'margin-top:8px' }, sync, ' Đồng bộ các tham chiếu (ATTSYNC) khi áp dụng'));
+      load();
+      this.modal('Quản lý thuộc tính khối (BATTMAN)', body, [['Huỷ'], ['Áp dụng', () => { apply(); return false; }], ['OK', () => apply(), true]]);
     }
     /** Thanh trạng thái khi đang sửa khối (BEDIT / REFEDIT): tên khối, trạng thái hiển thị, Lưu / Huỷ */
     refreshEditBar() {
