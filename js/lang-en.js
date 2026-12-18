@@ -32,7 +32,7 @@
     'Không lưu được file (file cũ vẫn giữ nguyên): {}': 'Could not save the file (the old file is unchanged): {}',
     'Bản trước khi lưu được giữ ở {}': 'The previous version was kept as {}',
     'Lý do: {}. Chi tiết ghi trong crash.log (thư mục dữ liệu CADIQQ).': 'Reason: {}. Details are written to crash.log (CADIQQ data folder).',
-    'hết bộ nhớ': 'out of memory', 'lỗi trong trang': 'page error', 'thoát bất thường': 'abnormal exit', 'bị hệ thống dừng': 'killed by the system', 'không khởi động được': 'failed to launch',
+    'hết bộ nhớ': 'out of memory', 'giao diện đã dừng khi cửa sổ bị ẩn': 'the interface stopped while the window was hidden', 'lỗi trong trang': 'page error', 'thoát bất thường': 'abnormal exit', 'bị hệ thống dừng': 'killed by the system', 'không khởi động được': 'failed to launch',
     'CADIQQ vừa bị dừng đột ngột và đã khởi động lại. Bản tự lưu vẫn được giữ: gõ RECOVER để khôi phục.': 'CADIQQ stopped unexpectedly and was restarted. The autosave is kept: type RECOVER to restore it.',
     'Không có bản tự lưu.': 'There is no autosave.', 'Bản vẽ đang có thay đổi chưa lưu: hãy lưu hoặc gõ NEW trước khi RECOVER.': 'The drawing has unsaved changes: save it or type NEW before RECOVER.',
     'Khôi phục bản tự lưu': 'Recover autosave',

@@ -15,6 +15,7 @@ const RELEASES = 'https://github.com/ngnxuanhoa/cadiqq-2d/releases/latest';
 let win = null;
 let dirty = false;
 let pendingOpen = null;
+let closeTimer = null; // đã bấm đóng: hẹn giờ thoát hẳn nếu việc đóng bị kẹt
 
 function fileFromArgv(argv) {
   const f = argv.slice(app.isPackaged ? 1 : 2).find((a) => /\.(dxf|dwg)$/i.test(a) && fs.existsSync(a));
@@ -39,6 +40,11 @@ function logCrash(d) {
     fs.writeFileSync(f, (old + line).slice(-65536));
   } catch (e) { /* bỏ qua */ }
 }
+/** Ghi một sự kiện vòng đời (đóng kẹt, trang dừng khi ẩn, lỗi tiến trình chính) vào crash.log */
+const logEvt = (what) => logCrash({ reason: what, exitCode: '-' });
+process.on('uncaughtException', (e) => { logEvt('main: ' + String((e && e.stack) || e).split('\n').slice(0, 3).join(' / ')); });
+/** Trang của cửa sổ chính còn sống không (đã dừng: không còn tiến trình giao diện) */
+const pageAlive = () => !!(win && !win.isDestroyed() && !win.webContents.isDestroyed() && !win.webContents.isCrashed());
 /** Hiện cửa sổ chính (một lần): gọi từ 'ready-to-show' và các mốc dự phòng */
 function showWin() { if (win && !win.isDestroyed() && !win.isVisible()) { win.maximize(); win.show(); } }
 function createWindow() {
@@ -75,7 +81,8 @@ function createWindow() {
   });
   win.webContents.on('render-process-gone', (_e, d) => {
     console.log('renderer gone:', d.reason, d.exitCode); // hết bộ nhớ JS: reason 'crashed', mã -36861 (hoặc 'oom')
-    if (d.reason === 'clean-exit' || !win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed()) return;
+    if (d.reason === 'clean-exit') { if (!win.isVisible() && !closeTimer) logEvt('page-exit-hidden'); return; }
     logCrash(d);
     showWin();
     // Nạp lại trang ở chế độ an toàn (không tự khôi phục bản tự lưu — có thể chính nó làm dừng); tối đa 3 lần mỗi phiên
@@ -83,14 +90,22 @@ function createWindow() {
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('close', (e) => {
-    if (!dirty) return;
-    const r = dialog.showMessageBoxSync(win, {
-      type: 'warning', buttons: [L('Thoát không lưu'), L('Huỷ')], defaultId: 1, cancelId: 1,
-      title: 'CADIQQ 2D', message: L('Bản vẽ có thay đổi chưa lưu.'), detail: L('Chọn Huỷ rồi nhấn Ctrl+S để lưu trước khi thoát.'),
-    });
-    if (r === 1) e.preventDefault();
+    if (dirty && pageAlive()) {
+      const r = dialog.showMessageBoxSync(win, {
+        type: 'warning', buttons: [L('Thoát không lưu'), L('Huỷ')], defaultId: 1, cancelId: 1,
+        title: 'CADIQQ 2D', message: L('Bản vẽ có thay đổi chưa lưu.'), detail: L('Chọn Huỷ rồi nhấn Ctrl+S để lưu trước khi thoát.'),
+      });
+      if (r === 1) { e.preventDefault(); return; }
+    }
+    // Dự phòng: có lúc Windows đã ẩn cửa sổ, trang đã dừng mà việc đóng không xong → tiến trình chạy ẩn mãi, giữ khoá
+    // "chỉ một bản" nên mở lại CADIQQ không lên gì. Quá 5 giây chưa đóng xong thì thoát hẳn.
+    if (!closeTimer) closeTimer = setTimeout(() => { logEvt('close-stuck'); app.exit(0); }, 5000);
   });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => {
+    win = null; if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.destroy(); // cửa sổ ẩn còn sót (in…) không được giữ tiến trình
+    if (!isMac) app.quit();
+  });
 }
 
 /* ---------- Thanh menu tự vẽ: nhãn + bật menu con gốc tại chỗ ---------- */
@@ -370,7 +385,16 @@ ipcMain.handle('print-pdf', async (_e, o) => {
 if (process.env.CADIQQ_SMOKE) app.setPath('userData', path.join(app.getPath('temp'), 'cadiqq-smoke'));
 if (!process.env.CADIQQ_SMOKE && !app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', (_e, argv) => { if (win) { showWin(); if (win.isMinimized()) win.restore(); win.focus(); } const f = fileFromArgv(argv); if (f) sendOpen(f); });
+  // Mở CADIQQ lần nữa (hoặc nhấp đúp file) khi đã có bản đang chạy: đưa cửa sổ lên; cửa sổ đã mất hoặc trang đã dừng
+  // (cửa sổ ẩn không còn giao diện) thì dựng lại, không chỉ gọi "hiện" vô ích
+  app.on('second-instance', (_e, argv) => {
+    const f = fileFromArgv(argv);
+    if (closeTimer) return; // đang thoát
+    if (!win || win.isDestroyed()) { if (f) pendingOpen = f; createWindow(); return; }
+    if (!pageAlive()) { logEvt('reload-dead-page'); if (f) pendingOpen = f; win.loadFile(path.join(__dirname, '..', 'index.html'), { query: { safe: '1', why: 'gone' } }); }
+    showWin(); if (win.isMinimized()) win.restore(); win.focus();
+    if (f && !pendingOpen) sendOpen(f);
+  });
   app.on('open-file', (e, p) => { e.preventDefault(); sendOpen(p); }); // macOS
   app.whenReady().then(() => {
     const f = fileFromArgv(process.argv); if (f) pendingOpen = f; // trước khi tạo cửa sổ (xem createWindow)

@@ -892,7 +892,7 @@
       if (!force && /[?&]safe=1/.test(location.search)) {
         this.print('CADIQQ vừa bị dừng đột ngột và đã khởi động lại. Bản tự lưu vẫn được giữ: gõ RECOVER để khôi phục.', 'err');
         const why = (/[?&]why=([^&]*)/.exec(location.search) || [])[1];
-        const W = { oom: 'hết bộ nhớ', crashed: 'lỗi trong trang', 'abnormal-exit': 'thoát bất thường', killed: 'bị hệ thống dừng', 'launch-failed': 'không khởi động được' };
+        const W = { oom: 'hết bộ nhớ', gone: 'giao diện đã dừng khi cửa sổ bị ẩn', crashed: 'lỗi trong trang', 'abnormal-exit': 'thoát bất thường', killed: 'bị hệ thống dừng', 'launch-failed': 'không khởi động được' };
         if (why) this.print(`Lý do: ${CAD.t(W[why] || decodeURIComponent(why))}. Chi tiết ghi trong crash.log (thư mục dữ liệu CADIQQ).`, 'err');
         return;
       }
