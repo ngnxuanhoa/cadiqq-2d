@@ -17,11 +17,11 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 **Mở file bằng nhấp đúp**: bộ cài đăng ký `.dxf` và `.dwg` (mục "Mở bằng" và **Cài đặt → Ứng dụng mặc định → CADIQQ 2D**). Nếu máy đã có AutoCAD/DWG TrueView…, Windows không cho bộ cài tự giành quyền: lần đầu chạy CADIQQ hiện hộp thoại (lệnh `FILEASSOC`, menu Công cụ) có nút mở thẳng trang Ứng dụng mặc định; hoặc nhấp phải file → *Open with* → CADIQQ 2D → *Always*.
 
-**Mở / lưu DWG** không cần phần mềm ngoài: CADIQQ tự đọc DWG R14 → 2018 (gồm cả 2007) và ghi DWG 2000, 2004, 2018. **ODA File Converter** (miễn phí) chỉ còn là dự phòng — khi muốn lưu DWG 2010/2013 hoặc gặp file DWG lỗi (xem mục *Tệp tin* ở phần 3).
+**Mở / lưu DWG** không cần phần mềm ngoài: CADIQQ tự đọc DWG R14 → 2018 (gồm cả 2007) và ghi DWG 2000, 2004, 2010, 2013, 2018. **ODA File Converter** (miễn phí) chỉ còn là dự phòng — khi gặp file DWG lỗi (xem mục *Tệp tin* ở phần 3).
 
 ### macOS, Linux, trình duyệt
 - macOS (`.dmg`) và Linux (`.AppImage`, `.deb`): đóng gói từ mã nguồn (mục 2). Trên macOS dùng menu của hệ thống; chưa có tự cập nhật.
-- Trình duyệt: chạy `node tools/serve.js` rồi mở http://localhost:5180 — mở/lưu DXF và DWG (lưu DWG 2000/2004/2018); in và in hàng loạt đi qua hộp thoại in của trình duyệt.
+- Trình duyệt: chạy `node tools/serve.js` rồi mở http://localhost:5180 — mở/lưu DXF và DWG (lưu DWG 2000/2004/2010/2013/2018); in và in hàng loạt đi qua hộp thoại in của trình duyệt.
 
 ---
 
@@ -104,15 +104,15 @@ js/titlebar.js        Thanh tiêu đề + menu tự vẽ của bản desktop (Wi
 electron/main.js      Cửa sổ desktop, menu, hộp thoại mở/lưu, in, liên kết file, tự cập nhật (electron-updater)
 electron/preload.js   Cầu nối an toàn giữa giao diện và hệ điều hành (contextIsolation + sandbox)
 js/dwg.js             Đọc DWG: nhận đời file, gọi bộ đọc Rust; phần dùng chung (vỏ file 2000/2004/2007, giải nén LZ77, Reed-Solomon, luồng bit)
-rust/dwgread/         Bộ đọc DWG và DXF viết bằng Rust (WebAssembly, không thư viện ngoài), bộ ghép văn bản DXF
+rust/dwgread/         Bộ đọc DWG và DXF, bộ ghi DWG, bộ ghép văn bản DXF viết bằng Rust (WebAssembly, không thư viện ngoài)
 rust/glkern/          Nhân hình học viết bằng Rust: spline, tam giác hoá, SDF, dò đường bao HATCH, R-tree
 js/dwgrs-wasm.js      Mã WebAssembly của bộ đọc Rust (base64, do tools/build-wasm.js sinh ra — không sửa tay)
-js/dwgrs.js           Nạp bộ đọc Rust và chuyển kết quả nhị phân thành bản ghi
-js/dwgw.js            Ghi DWG 2000/2004/2018 (AC1015/AC1018/AC1032) từ nội dung DXF R2018 của bản vẽ
+js/dwgrs.js           Nạp mã Rust: chuyển kết quả đọc nhị phân thành bản ghi, gửi dữ liệu cho bộ ghi DWG / DXF
+js/dwgw.js            Ghi DWG 2000/2004/2010/2013/2018 (AC1015…AC1032): chuẩn bị dữ liệu cho bộ ghi Rust, đọc lại kiểm tra
 electron/oda.js       Gọi ODA File Converter (dự phòng): DWG ↔ DXF
 electron/pdfmerge.js  Ghép nhiều trang PDF khi in hàng loạt (PUBLISH)
 tests/run.js          Kiểm thử tự động lõi hình học / lệnh / DXF / DWG / hoàn tác / ký hiệu
-backup/js/            Mã cũ đã được Rust thay thế (bộ đọc DWG và DXF bằng JS) — chỉ dùng trong kiểm thử, không đóng gói
+backup/js/            Mã cũ đã được Rust thay thế (bộ đọc DWG/DXF và bộ ghi DWG bằng JS) — chỉ dùng trong kiểm thử, không đóng gói
 tests/dwg/            File DWG mẫu R14…2018 + bản DXF tham chiếu (ODA) cho kiểm thử DWG
 tools/                Máy chủ thử (serve), đo hiệu năng (bench), smoke test, tạo icon, phát hành (release)
 ```
@@ -264,10 +264,10 @@ Quản lý layer đầy đủ: bật/tắt, đóng băng, khoá, in/không in, m
   - **Đọc** DWG R13/R14, 2000, 2004, 2010, 2013, 2018 (AC1012…AC1032): layer, kiểu đường, kiểu chữ, kiểu kích thước, khối (kể cả khối động, thuộc tính), mọi layout và khung nhìn, LINE/ARC/CIRCLE/ELLIPSE/SPLINE/LWPOLYLINE/POLYLINE, TEXT/MTEXT, DIMENSION (7 loại), HATCH, REGION, TOLERANCE, màu RGB, bề dày nét, XDATA. Đọc ở luồng nền như DXF. Kết quả được so với bản DXF do ODA chuyển từ cùng file: khớp hoàn toàn (R14 không lưu bề dày nét).
   - **Bộ đọc DWG viết bằng Rust** (WebAssembly); bộ đọc JS cũ nằm trong `backup/` và chỉ dùng để kiểm thử so khớp (hai bộ đọc cho kết quả giống hệt nhau). Bản vẽ 158.000 đối tượng (DWG 2018, 19 MB) mở trong khoảng 5 s (trước đây không mở được, sửa giải nén xong vẫn mất gần 50 s): bộ đọc nhanh hơn, spline/ellipse đưa lên GPU theo sai số khung nhìn (không còn hàng chục triệu đỉnh khi khối chứa spline được chèn hàng trăm lần), bung khối sao chép đối tượng nhanh hơn.
   - **Đọc DWG 2007** (AC1021: vỏ Reed-Solomon xen kẽ, nén riêng của đời 2007) cũng bằng mã riêng. Nếu mã riêng gặp file lỗi, bản cài đặt tự thử lại bằng ODA.
-  - **Ghi** DWG 2000 (AC1015), **2004** (AC1018) và **2018** (AC1032). 2004+: vỏ chia trang, nén LZ, đầu trang mã hoá, có tổng kiểm; 2018: chữ UTF-16 ở luồng chữ riêng, handle ở luồng riêng. Đã kiểm: ODA File Converter đọc lại các file thật (tới 1,6 MB) không cần sửa chữa và ra đúng nội dung bản gốc; từng đối tượng được so bit với file ODA ghi; AutoCAD 2027 mở file ghi ra, lệnh AUDIT báo 0 lỗi.
-  - **REGION** được ghi lại đúng là REGION: DWG 2000 (ACIS 400 dạng SAT), 2004 (SAB "ACIS BinaryFile"), 2018 (SAB trong mục `AcDb:AcDsPrototype_1b`), DXF 2018 (mục ACDSDATA). AutoCAD đọc ra đúng diện tích (vùng có lỗ, cạnh cung, cạnh spline).
-  - Mở DWG đời nào thì Lưu (Ctrl+S) giữ đời đó nếu mã riêng ghi được; DWG 2007/2010/2013 được lưu lại thành DWG 2004 (mọi AutoCAD từ 2004 đều mở được) — muốn giữ 2010/2013 thì dùng Lưu thành.
-- **ODA File Converter (dự phòng, bản cài đặt)**: để lưu DWG 2013 / 2010 và đọc file DWG mà mã riêng không đọc được.
+  - **Ghi** DWG 2000 (AC1015), **2004** (AC1018), **2010** (AC1024), **2013** (AC1027) và **2018** (AC1032) bằng **bộ ghi viết bằng Rust** (bộ ghi JS cũ trong `backup/` cho kết quả giống hệt từng byte, chỉ dùng để kiểm thử). 2004+: vỏ chia trang, nén LZ, đầu trang mã hoá, có tổng kiểm; 2010+: chữ UTF-16 ở luồng chữ riêng, handle ở luồng riêng. Đã kiểm: ODA File Converter đọc lại các file thật (tới 1,6 MB) không cần sửa chữa và ra đúng nội dung bản gốc; từng đối tượng được so bit với file ODA ghi; AutoCAD 2027 mở file ghi ra, lệnh AUDIT báo 0 lỗi.
+  - **REGION** được ghi lại đúng là REGION: DWG 2000 (ACIS 400 dạng SAT), 2004/2010 (SAB "ACIS BinaryFile"), 2013/2018 (SAB trong mục `AcDb:AcDsPrototype_1b`), DXF 2018 (mục ACDSDATA). AutoCAD đọc ra đúng diện tích (vùng có lỗ, cạnh cung, cạnh spline).
+  - Mở DWG đời nào thì Lưu (Ctrl+S) giữ đời đó; R13/R14 được lưu lại thành DWG 2000, DWG 2007 thành DWG 2004 (mọi AutoCAD từ 2004 đều mở được).
+- **ODA File Converter (dự phòng, bản cài đặt)**: để đọc file DWG mà mã riêng không đọc được.
   - CADIQQ **không đóng gói sẵn** ODA (điều khoản của ODA không cho phép phân phối lại). Lần đầu chạy, hoặc khi mở DWG mà máy chưa có ODA, hộp thoại **Hỗ trợ DWG** (lệnh `DWGSETUP`, menu Công cụ) cho phép: *Tải & cài ODA* (Windows: tải bộ cài từ opendesign.com rồi mở trình cài, người dùng tự đồng ý điều khoản; macOS/Linux: mở trang tải), *Kiểm tra lại*, *Chỉ đường dẫn…* tới `ODAFileConverter`.
   - Vị trí tự tìm: Windows `C:\Program Files\ODA\ODAFileConverter*\`, macOS `/Applications/ODAFileConverter.app`, Linux `/usr/bin`, `/usr/local/bin`, `/opt/ODAFileConverter*`.
 - **Lưu thành** (Ctrl+Shift+S) hỏi định dạng: DXF R2018 (khuyên dùng), DXF R12, DWG 2018/2004/2000 (ghi trực tiếp) hoặc DWG 2013/2010 (qua ODA, bản cài đặt); R12 dành cho phần mềm/máy CNC cũ. Lệnh Lưu (Ctrl+S) giữ định dạng đã chọn; file mở từ DXF R12 được lưu lại R12.
@@ -301,12 +301,12 @@ Chuột: lăn = zoom tại con trỏ · giữ nút giữa = pan · nhấp đúp 
 
 | Hạng mục | Trạng thái | Hướng phát triển |
 |---|---|---|
-| DWG | Đọc R13–2018 và ghi DWG 2000/2004/2018 bằng mã riêng; lưu DWG 2010/2013 vẫn qua ODA; file ghi ra đã kiểm bằng ODA và AutoCAD 2027 (AUDIT); khi ghi, tên khối vô danh được giữ nguyên (`*U12`…); DWG 2018 chưa ghi vật liệu / kiểu hiển thị (AutoCAD tự tạo khi mở) | Ghi DWG 2010/2013 bằng mã riêng |
+| DWG | Đọc R13–2018 và ghi DWG 2000/2004/2010/2013/2018 bằng mã riêng (Rust); file ghi ra đã kiểm bằng ODA và AutoCAD 2027 (AUDIT); khi ghi, tên khối vô danh được giữ nguyên (`*U12`…); DWG 2018 chưa ghi vật liệu / kiểu hiển thị (AutoCAD tự tạo khi mở) | Ghi DWG 2007 |
 | Khối | BEDIT/REFEDIT, WBLOCK (DXF/DWG), thuộc tính (dời riêng, ATTDISP, trích xuất CSV/bảng), khối động (hiển thị, lật, kéo giãn, xoay, mảng, grip động); tham số động chỉ CADIQQ hiểu — AutoCAD thấy hình thể hiện `*U` chứ không sửa được tham số; tham số động của AutoCAD không đọc được (chỉ hình và trạng thái hiển thị) | Ghi/đọc khối động gốc của AutoCAD (ACAD_ENHANCEDBLOCK), bảng tra (lookup), tham số XY/polar, BATTMAN/ATTSYNC, thuộc tính nhiều dòng |
 | HATCH | Liên kết gốc AutoCAD (71/97/330 + reactor) trong DXF R2018/DWG, GRADIENT hai màu/một màu, mẫu .pat; DXF R12 không lưu liên kết; mới kiểm bằng ezdxf và ODA, chưa mở thử trên AutoCAD thật; biên nằm trong khối (INSERT) vẫn tô được nhưng không liên kết; | Liên kết với biên là khối/đối tượng trong khối, HATCHEDIT đổi đường bao, tách mặt cắt nhiều vùng thành nhiều mặt cắt |
 | Layout | DXF R12 chỉ lưu 1 layout (R2018 lưu tất cả); thao tác của lệnh đang chạy không bị giới hạn trong khung; chưa sửa mô hình trực tiếp trong khung nhìn xoay | Sửa trong khung nhìn xoay; ghi đè thuộc tính layer theo khung nhìn (màu/nét riêng từng khung) |
 | Elip, spline | Thực thể gốc; R12 ghi đa tuyến xấp xỉ; OFFSET cho ra spline xấp xỉ (sai số rất nhỏ); FILLET/CHAMFER/JOIN chưa áp dụng cho elip/spline | FILLET với elip/spline, chỉnh tiếp tuyến đầu/cuối khi dựng spline (SPLINEDIT) |
-| Lưu DXF/DWG | DXF R2018 và R12, DWG 2000/2004/2018 (mã riêng), DWG 2010/2013 qua ODA; chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf và ODA) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP) |
+| Lưu DXF/DWG | DXF R2018 và R12, DWG 2000/2004/2010/2013/2018 (mã riêng); chưa thử mở trên AutoCAD thật (đã kiểm bằng ezdxf và ODA) | Ghi DIMSTYLE/STYLE theo bản vẽ, nhóm (GROUP) |
 | Thư viện ký hiệu | ~350 ký hiệu IEC 60617 / ISO / kiến trúc / cấp thoát nước; ổ lăn mới có ổ bi đỡ; ký hiệu vẽ theo cách đơn giản hoá; chưa có tham chiếu chéo cuộn dây ↔ tiếp điểm, đánh số dây tự động | Bảng tham chiếu chéo tiếp điểm (cross-reference), đánh số dây/cầu đấu tự động; ổ đũa, ổ côn (ISO 355), then, vòng chặn, chốt; ký hiệu thuỷ lực/khí nén (ISO 1219); nhập thư viện từ file DXF |
 | Cơ khí chính xác | Dung sai kích thước, ISO 286 đến 3150 mm (a…zc), chuỗi kích thước 1 chiều (cực đại–cực tiểu, RSS), GD&T, ký hiệu nhám (khối); bảng ISO 286 chưa có miền j/J (trục j5–j8, lỗ J6–J8 — chỉ có js/JS); chuỗi kích thước chưa tính dung sai hình học và chuỗi góc/2D | Chuỗi kích thước có dung sai hình học (vị trí, độ đảo) và mô phỏng Monte Carlo; dung sai chung ISO 2768 |
 | Phân phối | Bộ cài Windows chưa ký số (SmartScreen cảnh báo); tự cập nhật chỉ có trên bản cài Windows (macOS/Linux và bản portable tải tay) | Ký số bộ cài; chạy thử bản macOS/Linux trên máy thật (hiện chỉ đóng gói tự động trên GitHub Actions); tự cập nhật cho macOS/Linux; ghi chú phát hành hiện trong ứng dụng |

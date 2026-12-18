@@ -148,6 +148,31 @@
     } finally { prepare(); }
   }
 
-  CAD.DWGRS = { read, readDxf, dxfText, ready, prepare, get failed() { return failed; }, get available() { return !!(spare || mod); } };
+  /** Ghi DWG bằng Rust (rust/dwgread/src/dwgw.rs) từ băng dòng DXF (K, V, n, strs như dxfText) và khối tuỳ chọn opt (Uint8Array).
+   *  Trả về byte DWG; null khi chưa sẵn sàng. */
+  function dwgWrite(K, V, n, strs, opt) {
+    prepare();
+    const inst = spare; if (!inst) return null;
+    spare = null;
+    try {
+      const ex = inst.exports; if (!ex.dwg_write) return null;
+      let sn = 0; for (let i = 0; i < strs.length; i++) sn += strs[i].length;
+      const kp = ex.alloc(n || 1), vp = ex.alloc(n * 8 || 8), sp = ex.alloc(sn * 2 || 2), lp = ex.alloc(strs.length * 4 || 4), op = ex.alloc(opt.length || 1);
+      if ((vp & 7) || (sp & 1) || (lp & 3)) return null;
+      const mem = ex.memory.buffer;
+      new Uint8Array(mem, kp, n).set(K.subarray(0, n)); new Float64Array(mem, vp, n).set(V.subarray(0, n)); new Uint8Array(mem, op, opt.length).set(opt);
+      const S = new Uint16Array(mem, sp, sn), L = new Uint32Array(mem, lp, strs.length); let o = 0;
+      for (let i = 0; i < strs.length; i++) { const s = strs[i]; L[i] = s.length; for (let j = 0; j < s.length; j++) S[o++] = s.charCodeAt(j); }
+      const m = ex.dwg_write(kp, vp, n, sp, sn, lp, strs.length, op, opt.length);
+      if (!m) throw new Error('DWGRS: tuỳ chọn ghi DWG hỏng');
+      const u = new Uint8Array(ex.memory.buffer, ex.out_ptr(), m).slice(); ex.out_free();
+      return u;
+    } finally {
+      // luồng chính tạo phiên bản mới bất đồng bộ: ngay sau khi ghi còn đọc lại kiểm tra (CAD.DWG.verify) → dùng lại phiên bản này nếu chưa có
+      prepare(); if (!spare) spare = inst;
+    }
+  }
+
+  CAD.DWGRS = { read, readDxf, dxfText, dwgWrite, ready, prepare, get failed() { return failed; }, get available() { return !!(spare || mod); } };
   if (CAD.DWGRS_WASM) prepare();
 })(globalThis.CAD = globalThis.CAD || {});

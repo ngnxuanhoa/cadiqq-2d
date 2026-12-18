@@ -20,6 +20,7 @@ static ALLOC: alloc::Alloc = alloc::Alloc;
 mod asm;
 mod dxf;
 mod dxfw;
+mod dwgw;
 mod keys;
 use keys::K;
 
@@ -1701,6 +1702,19 @@ pub unsafe extern "C" fn dxf_text(kp: *const u8, vp: *const f64, n: usize, sp: *
     let s16 = if sn > 0 { std::slice::from_raw_parts(sp, sn) } else { &[] }; let sl = if ln > 0 { std::slice::from_raw_parts(lp, ln) } else { &[] };
     let mut o = Vec::new(); dxfw::text(k, v, s16, sl, &mut o);
     *std::ptr::addr_of_mut!(OUT) = o; (*std::ptr::addr_of!(OUT)).len()
+}
+/// Ghi DWG (xem dwgw.rs) từ băng dòng DXF (k: 0 mã, 1 số, 3 chỉ số chữ; v; bảng chữ UTF-16 s16/slen) và khối tuỳ chọn o.
+/// Kết quả (byte DWG) ở OUT; trả về độ dài, 0 khi tuỳ chọn hỏng.
+/// # Safety
+/// Con trỏ và độ dài phải đúng vùng đã cấp bằng `alloc`, căn lề theo kiểu.
+#[no_mangle]
+pub unsafe extern "C" fn dwg_write(kp: *const u8, vp: *const f64, n: usize, sp: *const u16, sn: usize, lp: *const u32, ln: usize, op: *const u8, on: usize) -> usize {
+    let k = std::slice::from_raw_parts(kp, n); let v = std::slice::from_raw_parts(vp, n);
+    let s16 = if sn > 0 { std::slice::from_raw_parts(sp, sn) } else { &[] }; let sl = if ln > 0 { std::slice::from_raw_parts(lp, ln) } else { &[] };
+    let ob = std::slice::from_raw_parts(op, on);
+    let Some(o) = dwgw::opts_from(ob) else { *std::ptr::addr_of_mut!(OUT) = Vec::new(); return 0 };
+    let lines = dwgw::tape(k, v, s16, sl);
+    *std::ptr::addr_of_mut!(OUT) = dwgw::write(lines, &o); (*std::ptr::addr_of!(OUT)).len()
 }
 #[no_mangle]
 pub extern "C" fn out_ptr() -> *const u8 { unsafe { (*std::ptr::addr_of!(OUT)).as_ptr() } }

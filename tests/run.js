@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -1961,17 +1961,28 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
   const d1 = new CAD.Doc(); d1.add({ type: 'text', p: { x: 0, y: 0 }, h: 2.5, text: 'Tiếng Việt 日本 ✓', color: '#12ab34' });
   const t1 = load(CAD.DWG.write(d1)).d.model[0]; ok(t1 && t1.text === 'Tiếng Việt 日本 ✓' && t1.color === '#12ab34', 'DWG: chữ Unicode (\\U+XXXX) và màu thật');
   // ghi DWG 2004 / 2018 (vỏ chia trang, nén; 2018: chữ UTF-16, luồng riêng) rồi đọc lại
-  for (const [ver, name] of [['AC1018', '2004'], ['AC1032', '2018']]) {
+  for (const [ver, name] of [['AC1018', '2004'], ['AC1024', '2010'], ['AC1027', '2013'], ['AC1032', '2018']]) {
     const o = CAD.DWG.write(src, { version: ver });
     ok(String.fromCharCode(...o.subarray(0, 6)) === ver, `ghi DWG ${name}: phiên bản ${ver}`);
     const bk = load(o); ok(bk.st.dwg && bk.st.version === ver && same(src, bk.d), `DWG ${name}: ghi → đọc lại khớp bản gốc`);
     const t = load(CAD.DWG.write(d1, { version: ver })).d.model[0]; ok(t && t.text === 'Tiếng Việt 日本 ✓' && t.color === '#12ab34', `DWG ${name}: chữ Unicode và màu thật`);
     ok(load(CAD.DWG.write(d0, { version: ver })).d.model.length === 1, `DWG ${name}: bản vẽ trống layout`);
   }
+  // bộ ghi Rust (CAD.DWG.write) trùng từng byte với bộ ghi JS cũ (backup/js/dwgw-js.js) ở cả 5 đời
+  {
+    const fix = () => { CAD.DWG.FIX_NOW = Date.UTC(2026, 0, 2, 3, 4, 5); let sd = 7; CAD.DWG.FIX_RAND = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; }; };
+    const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+    for (const f of ['sample.dxf', 'sample_r2000.dwg', 'sample_r2013.dwg', 'sample_r2018.dwg']) {
+      const dd = load(fs.readFileSync(path.join(dir, f))).d;
+      for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { fix(); const a = CAD.DWGJS.write(dd, { version: v }); fix(); const b = CAD.DWG.write(dd, { version: v }); ok(eq(a, b), `DWG Rust = JS từng byte: ${f} ${v}`); }
+    }
+    for (const v of ['AC1015', 'AC1024']) { fix(); const a = CAD.DWGJS.write(d1, { version: v }); fix(); ok(eq(a, CAD.DWG.write(d1, { version: v })), `DWG Rust = JS từng byte: chữ Unicode, màu thật ${v}`); }
+    delete CAD.DWG.FIX_NOW; delete CAD.DWG.FIX_RAND;
+  }
   // những điều AutoCAD đòi (ODA không đòi) — kiểm bằng AutoCAD 2027 AUDIT: thiếu là AutoCAD không mở được / báo lỗi
   {
     const rl = (a, p) => (a[p] | (a[p + 1] << 8) | (a[p + 2] << 16) | (a[p + 3] << 24)) >>> 0;
-    for (const ver of ['AC1018', 'AC1032']) {
+    for (const ver of ['AC1018', 'AC1024', 'AC1027', 'AC1032']) {
       const u = CAD.DWG.write(src, { version: ver }); const C = CAD.DWG.container18(u);
       // mỗi trang nén giải ra đủ cỡ trang (đệm 0)
       const o = C.secs['AcDb:Template']; const pg = o.pages[0];
@@ -1996,7 +2007,7 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
     for (let k = 0; k < 60; k++) {
       const n = 1 + Math.floor(rnd() * 40000); const a = new Uint8Array(n); const alpha = 1 + Math.floor(rnd() * 255);
       for (let i = 0; i < n; i++) a[i] = i > 20 && rnd() < 0.6 ? a[i - 1 - Math.floor(rnd() * Math.min(i - 1, 30000))] : Math.floor(rnd() * alpha);
-      const c = CAD.DWG.compress18(a); const b = CAD.DWG.decompress(c, 0, c.length, n); if (b.length !== n || b.some((x, i) => x !== a[i])) bad++;
+      const c = CAD.DWGJS.compress18(a); const b = CAD.DWG.decompress(c, 0, c.length, n); if (b.length !== n || b.some((x, i) => x !== a[i])) bad++;
     }
     ok(!bad, 'DWG 2004+: nén LZ → giải nén khớp (60 mẫu)');
   }
@@ -2019,7 +2030,7 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
   d.add({ type: 'text', p: { x: 0, y: 0 }, h: 2.5, text: 'Café é ü Tiếng Việt 日本 ✓', layer: 'Café' });
   d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 5 }, layer: 'Tường bê tông', color: '#12ab34' });
   d.add(Object.assign({ type: 'spline' }, CAD.Curves.fitSpline([{ x: 0, y: 0 }, { x: 5, y: 3 }, { x: 9, y: -1 }, { x: 14, y: 2 }])));
-  for (const ver of ['AC1015', 'AC1018', 'AC1032']) both(CAD.DWG.write(d, { version: ver }), 'ghi ' + ver);
+  for (const ver of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) both(CAD.DWG.write(d, { version: ver }), 'ghi ' + ver);
   // LWPOLYLINE có bề rộng (43) và cao độ (38): JS đọc đủ các trường tuỳ chọn như Rust, đỉnh không lệch
   {
     const dl = new CAD.Doc(); dl.add({ type: 'pline', closed: true, pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 0 }, { x: 10, y: 5, b: 0 }] });
@@ -2072,12 +2083,12 @@ console.log('— DWG: màu sổ màu (DBCOLOR) và số lượng rác do đọc 
 {
   const rd = (w, ver) => { const r = new CAD.DWG.Bits(w.u, 0); r.ver = ver; return r; };
   // ENC 2004+: cờ 0xC0 (sổ màu) — RGB nằm ở đối tượng DBCOLOR, phần dữ liệu không có; ngay sau là bề rộng nét (BD)
-  let w = new CAD.DWG.BW(); w.bs(0xc0fe); w.bd(2.5); let r = rd(w, CAD.DWG.R2018); let c = r.enc();
+  let w = new CAD.DWGJS.BW(); w.bs(0xc0fe); w.bd(2.5); let r = rd(w, CAD.DWG.R2018); let c = r.enc();
   ok(c.idx === 0xfe && c.rgb == null && r.bd() === 2.5, 'ENC cờ 0x40: không đọc RGB trong dữ liệu (không lệch các trường sau)');
-  w = new CAD.DWG.BW(); w.bs(0x80fe); w.bl(0xc2123456 | 0); w.bd(2.5); r = rd(w, CAD.DWG.R2018); c = r.enc();
+  w = new CAD.DWGJS.BW(); w.bs(0x80fe); w.bl(0xc2123456 | 0); w.bd(2.5); r = rd(w, CAD.DWG.R2018); c = r.enc();
   ok(c.rgb === 0xc2123456 && r.bd() === 2.5, 'ENC cờ 0x80: màu thật RGB đọc trong dữ liệu');
   // số lượng vượt phần dữ liệu còn lại → báo lỗi (không cấp phát hàng triệu phần tử)
-  r = rd(new CAD.DWG.BW(), CAD.DWG.R2018); r.lim = 1000; let err = '';
+  r = rd(new CAD.DWGJS.BW(), CAD.DWG.R2018); r.lim = 1000; let err = '';
   try { r.need(10000000, 128, 'HATCH'); } catch (e) { err = e.message; }
   ok(/HATCH: số lượng không hợp lệ/.test(err) && r.need(5, 128, 'HATCH') === 5 && r.need(-1, 128, 'HATCH') === -1, 'số lượng rác (đọc lệch) bị chặn, số hợp lệ vẫn qua');
 }
@@ -2102,7 +2113,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
   const fx = path.join(__dirname, 'dwg');
   for (const f of ['sample_r2000.dwg', 'sample_r2018.dwg', 'sample.dxf']) {
     const d = new CAD.Doc(); CAD.DXF.load(d, new Uint8Array(fs.readFileSync(path.join(fx, f))));
-    for (const v of ['AC1015', 'AC1018', 'AC1032']) { const u = CAD.DWG.write(d, { version: v }); const r = CAD.DWG.verify(d, u); ok(r.length === 0, `verify ${f} ${v}: ${r.join('; ')}`); }
+    for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const u = CAD.DWG.write(d, { version: v }); const r = CAD.DWG.verify(d, u); ok(r.length === 0, `verify ${f} ${v}: ${r.join('; ')}`); }
     const u = CAD.DWG.write(d, { version: 'AC1032' });
     ok(CAD.DWG.verify(d, u.slice(0, u.length >> 1)).length > 0, `verify ${f}: file cụt bị phát hiện`);
     const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); d2.model.pop();
@@ -2118,7 +2129,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     ok(CAD.E.bbox(d.model[0], d).maxy > 510, 'khung bao gồm thuộc tính mồ côi');
     const chk = (d2, how) => { const e = d2.model.find((x) => x.type === 'insert'); ok(e && e.atts && e.atts.TEN === 'Mặt bằng' && e.xatts && e.xatts.length === 1 && Math.abs(e.xatts[0].p.x - 10) < 1e-6 && Math.abs(e.xatts[0].h - 3) < 1e-6, 'thuộc tính mồ côi giữ khi ' + how); };
     { const d2 = new CAD.Doc(); CAD.DXF.load(d2, CAD.DXF.save(d, { version: 'R2018' })); chk(d2, 'lưu DXF'); }
-    for (const v of ['AC1015', 'AC1018', 'AC1032']) { const u = CAD.DWG.write(d, { version: v }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); chk(d2, 'lưu DWG ' + v); ok(CAD.DWG.verify(d, u).length === 0, 'verify thuộc tính mồ côi ' + v); }
+    for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const u = CAD.DWG.write(d, { version: v }); const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); chk(d2, 'lưu DWG ' + v); ok(CAD.DWG.verify(d, u).length === 0, 'verify thuộc tính mồ côi ' + v); }
     const d3 = new CAD.Doc(); CAD.DXF.load(d3, CAD.DWG.write(d, { version: 'AC1032' })); delete d3.model[0].xatts;
     ok(CAD.DWG.verify(d, CAD.DWG.write(d3, { version: 'AC1032' })).some((m) => /thuộc tính/.test(m)), 'verify bắt được mất giá trị thuộc tính');
   }
@@ -2139,7 +2150,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     ok(/\r\n122\r\n1(\.0)?\r\n/.test(rs), 'DXF 2018: VPORT *Active có trục Y của UCS = (0, 1, 0)');
 
     // bộ mã hoá bit: đường nhanh (nguyên byte) = ghi từng bit
-    const ref = new CAD.DWG.BW(), fast = new CAD.DWG.BW(); const f64 = new DataView(new ArrayBuffer(8));
+    const ref = new CAD.DWGJS.BW(), fast = new CAD.DWGJS.BW(); const f64 = new DataView(new ArrayBuffer(8));
     const rc = (x) => { for (let k = 7; k >= 0; k--) ref.b((x >> k) & 1); };
     for (let n = 0; n < 3000; n++) {
       const op = Math.floor(rnd() * 6);
@@ -2147,7 +2158,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       else if (op === 1) { const a = Array.from({ length: Math.floor(rnd() * 20) }, () => Math.floor(rnd() * 256)); for (const x of a) rc(x); fast.bytes(a); }
       else if (op === 2) { const v = (rnd() - 0.5) * 10 ** Math.floor(rnd() * 20 - 5); f64.setFloat64(0, v, true); for (let k = 0; k < 8; k++) rc(f64.getUint8(k)); fast.rd(v); }
       else if (op === 3) { const c = Math.floor(rnd() * 16), v = Math.floor(rnd() * 2 ** (rnd() * 48)); const bs = []; let x = v; while (x > 0) { bs.unshift(x % 256); x = Math.floor(x / 256); } rc((c << 4) | bs.length); for (const y of bs) rc(y); fast.h(c, v); }
-      else if (op === 4) { const w = new CAD.DWG.BW(); const nb = Math.floor(rnd() * 70); for (let k = 0; k < nb; k++) w.b(rnd() < 0.5 ? 1 : 0); for (let k = 0; k < w.pos; k++) ref.b((w.u[k >> 3] >> (7 - (k & 7))) & 1); fast.cat(w); }
+      else if (op === 4) { const w = new CAD.DWGJS.BW(); const nb = Math.floor(rnd() * 70); for (let k = 0; k < nb; k++) w.b(rnd() < 0.5 ? 1 : 0); for (let k = 0; k < w.pos; k++) ref.b((w.u[k >> 3] >> (7 - (k & 7))) & 1); fast.cat(w); }
       else { const x = Math.floor(rnd() * 256); rc(x); fast.rc(x); }
     }
     const A = ref.done(), B = fast.done();
@@ -2166,7 +2177,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     const wips = (doc) => [...doc.model, ...((doc.blocks.KV || {}).ents || [])].filter((e) => e.wipe);
     const sameLoop = (e, tol) => e && e.loops[0].length === poly.length && e.loops[0].every((p, i) => Math.abs(p.x - poly[i].x) < tol && Math.abs(p.y - poly[i].y) < tol);
     { const d2 = new CAD.Doc(); CAD.DXF.load(d2, wt); const w2 = wips(d2); ok(w2.length === 2 && w2.every((e) => sameLoop(e, 1e-7)) && d2.wipeFrame === 2, 'DXF 2018: đọc lại đủ vùng che, đúng đỉnh và khung'); }
-    for (const v of ['AC1015', 'AC1018', 'AC1032']) {
+    for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) {
       const u = CAD.DWG.write(wd, { version: v }); const r = CAD.DWG.verify(wd, u); ok(r.length === 0, `DWG ${v}: vùng che ghi đủ (${r.join('; ')})`);
       const d2 = new CAD.Doc(); CAD.DXF.load(d2, u); const w2 = wips(d2); ok(w2.length === 2 && w2.every((e) => sameLoop(e, 1e-9)) && d2.wipeFrame === 2, `DWG ${v}: đọc lại đủ vùng che, đúng đỉnh và khung`);
     }
@@ -2321,8 +2332,8 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
         const tmp = { type: 'region', loops: back.map((l) => l.pts) };
         ok(back.length === 2 && Math.abs(E.area(tmp) - rArea) < 1e-6, `ACIS dựng từ đường bao (${fm}) đọc lại đúng`);
       }
-      // DWG 2000/2004/2018: ghi REGION rồi đọc lại bằng JS và Rust
-      for (const v of ['AC1015', 'AC1018', 'AC1032']) {
+      // DWG 2000/2004/2010/2013/2018: ghi REGION rồi đọc lại bằng JS và Rust
+      for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) {
         const u = CAD.DWG.write(r2, { version: v });
         const d4 = new CAD.Doc(); CAD.DXF.load(d4, u); const rr = d4.model.filter((e) => e.type === 'region');
         ok(rr.length === 2 && rr.every((e) => (v === 'AC1015' || e.acis) && Math.abs(E.area(e) - rArea) < 1e-6), `DWG ${v}: REGION ghi và đọc lại đúng hình`);
