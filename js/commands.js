@@ -2016,9 +2016,9 @@
     }
     return rows;
   }
-  def('BPARAMETER', ['BPARAM'], 'Thêm tham số khối động (hiển thị, lật, kéo giãn, xoay, XY, cực, mảng, bảng tra)', function* (cad) {
+  def('BPARAMETER', ['BPARAM'], 'Thêm tham số khối động (hiển thị, lật, kéo giãn, xoay, XY, cực, mảng, bảng tra, người dùng)', function* (cad) {
     const ed = beditDyn(cad); if (!ed) return;
-    const k = yield K('Loại tham số', ['Visibility', 'Flip', 'Linear', 'Rotation', 'XY', 'Polar', 'Array', 'Lookup', 'Remove'], { def: 'Visibility' }); if (!k) return;
+    const k = yield K('Loại tham số', ['Visibility', 'Flip', 'Linear', 'Rotation', 'XY', 'Polar', 'Array', 'Lookup', 'User', 'Remove'], { def: 'Visibility' }); if (!k) return;
     if (k === 'Visibility') {
       if (ed.dyn.vis && ed.dyn.vis.states.length) { cad.print('Khối đã có tham số hiển thị. Dùng BVSTATE để thêm trạng thái.'); return; }
       cad.commit('BPARAMETER', () => { ed.dyn.vis = { states: [{ name: 'VisibilityState0', hide: [] }] }; ed.vis = 'VisibilityState0'; });
@@ -2060,6 +2060,18 @@
       const rows = yield* askLookup(cad, ed.dyn); if (!rows) return; if (!rows.length) { cad.print('Bảng tra không có dòng nào.', 'err'); return; }
       cad.commit('BPARAMETER', () => { ed.dyn.lookup = { rows }; });
       cad.print(CAD.t(`Đã thêm bảng tra ${rows.length} dòng: ${rows.map((r) => r.label).join(', ')}.`), 'ok');
+    } else if (k === 'User') {
+      const nm0 = yield T('Tên tham số người dùng:'); if (!nm0) return; const nm = nm0.trim();
+      if (!CAD.Blocks.userNameOk(nm)) { cad.print('Tên chỉ gồm chữ, số, dấu _ và không bắt đầu bằng số.', 'err'); return; }
+      const old = (ed.dyn.user || []).find((p) => p.name.toUpperCase() === nm.toUpperCase());
+      const KT = { Distance: 'dist', Area: 'area', Volume: 'vol', Real: 'real', Angle: 'ang', String: 'text' };
+      const ty = yield K('Kiểu giá trị', Object.keys(KT), { def: old ? Object.keys(KT).find((q) => KT[q] === old.t) : 'Distance' }); if (!ty) return; const t = KT[ty]; const same = old && old.t === t;
+      let v;
+      if (t === 'text') { v = yield T('Giá trị mặc định:', { def: same ? old.v : '' }); if (typeof v !== 'string') return; }
+      else if (t === 'ang') { v = yield A('Giá trị mặc định (độ)', { def: same ? G.deg(old.v) : 0 }); if (typeof v !== 'number') return; v = G.rad(v); }
+      else { v = yield N('Giá trị mặc định', { def: same ? old.v : 1 }); if (typeof v !== 'number') return; }
+      cad.commit('BPARAMETER', () => { const L = (ed.dyn.user || []).slice(); const q = { name: old ? old.name : nm, t, v }; const i = L.indexOf(old); if (i >= 0) L[i] = q; else L.push(q); ed.dyn.user = L; });
+      cad.print(CAD.t(`Đã đặt tham số người dùng "${old ? old.name : nm}". Đổi giá trị từng tham chiếu bằng DYNPROP hoặc bảng thuộc tính.`), 'ok');
     } else if (k === 'Array' && ed.dyn.xy && (!ed.dyn.stretch || (yield K('Mảng theo', ['XY', 'Linear'], { def: 'XY' })) === 'XY')) {
       const keys = yield* pickKeys(cad, 'Chọn đối tượng sẽ lặp theo hàng / cột'); if (!keys) return;
       const d0 = G.sub(ed.dyn.xy.p2, ed.dyn.xy.p1);
@@ -2075,7 +2087,12 @@
       cad.commit('BPARAMETER', () => { ed.dyn.array = { keys, gap: g }; });
       cad.print(`Đã thêm mảng: ${keys.length} đối tượng, cách ${G.fmt(g, cad.prec)} — số phần tử = phần nguyên(chiều dài / ${G.fmt(g, cad.prec)}).`, 'ok');
     } else {
-      const r = yield K('Bỏ tham số', ['Visibility', 'Flip', 'Linear', 'Rotation', 'XY', 'Polar', 'Array', 'Lookup'], {}); if (!r) return;
+      const r = yield K('Bỏ tham số', ['Visibility', 'Flip', 'Linear', 'Rotation', 'XY', 'Polar', 'Array', 'Lookup', ...(ed.dyn.user && ed.dyn.user.length ? ['User'] : [])], {}); if (!r) return;
+      if (r === 'User') {
+        const L = ed.dyn.user; cad.print(CAD.t('Tham số người dùng: ') + L.map((p) => p.name).join(', '));
+        const n = L.length === 1 ? L[0].name : yield T('Tên tham số cần bỏ:'); if (!n) return; const i = L.findIndex((p) => p.name.toUpperCase() === n.trim().toUpperCase()); if (i < 0) { cad.print(CAD.t(`Không có tham số "${n}".`), 'err'); return; }
+        cad.commit('BPARAMETER', () => { const R = L.filter((_, j) => j !== i); if (R.length) ed.dyn.user = R; else delete ed.dyn.user; }); return;
+      }
       const key = { Visibility: 'vis', Flip: 'flip', Linear: 'stretch', Rotation: 'rot', XY: 'xy', Polar: 'polar', Array: 'array', Lookup: 'lookup' }[r];
       cad.commit('BPARAMETER', () => {
         if (key === 'array') { delete ed.dyn.array; if (ed.dyn.xy) delete ed.dyn.xy.array; } else delete ed.dyn[key];
@@ -2120,7 +2137,7 @@
   }
   def('BVHIDE', ['BVH'], 'Ẩn đối tượng ở trạng thái hiển thị hiện hành', function* (cad) { yield* bvToggle(cad, true); });
   def('BVSHOW', [], 'Hiện đối tượng ở trạng thái hiển thị hiện hành', function* (cad) { yield* bvToggle(cad, false); });
-  def('DYNPROP', ['BDYN'], 'Đặt tham số động cho tham chiếu khối (hiển thị, lật, kéo giãn, xoay, XY, cực, bảng tra)', function* (cad) {
+  def('DYNPROP', ['BDYN'], 'Đặt tham số động cho tham chiếu khối (hiển thị, lật, kéo giãn, xoay, XY, cực, bảng tra, người dùng)', function* (cad) {
     const B = CAD.Blocks; const dynOk = (x) => B.isDyn(blkOf(cad, x));
     let e = selInsert(cad, dynOk);
     if (!e) { const r = yield ENT('Chọn tham chiếu khối động:', { filter: (x) => x.type === 'insert' && dynOk(x) }); if (!r) return; e = r.e; }
@@ -2128,7 +2145,7 @@
     if (!cad.doc.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
     const DY = blkOf(cad, e).dyn; const kws = [];
     if (DY.vis && DY.vis.states.length) kws.push('Visibility'); if (DY.flip) kws.push('Flip'); if (DY.stretch) kws.push('Stretch'); if (DY.rot) kws.push('Rotation');
-    if (DY.xy) kws.push('XY'); if (DY.polar) kws.push('Polar'); if (DY.lookup && DY.lookup.rows && DY.lookup.rows.length) kws.push('Lookup');
+    if (DY.xy) kws.push('XY'); if (DY.polar) kws.push('Polar'); if (DY.lookup && DY.lookup.rows && DY.lookup.rows.length) kws.push('Lookup'); if (DY.user && DY.user.length) kws.push('User');
     const k = yield K('Tham số', kws, { def: kws[0] }); if (!k) return;
     const dyn = Object.assign({}, e.dyn || {});
     if (k === 'Visibility') {
@@ -2138,6 +2155,16 @@
       const st = DY.vis.states.find((s) => s.name.toUpperCase() === n.trim().toUpperCase()) || DY.vis.states[parseInt(n, 10) - 1];
       if (!st) { cad.print(`Không có trạng thái "${n}".`, 'err'); return; }
       dyn.vis = st.name;
+    } else if (k === 'User') {
+      const L = DY.user; const tx = (p) => { const v = B.userVal(p, e); return p.t === 'text' ? v : p.t === 'ang' ? G.fmt(G.deg(v), 4) + '°' : G.fmt(v, cad.prec); };
+      cad.print(CAD.t('Tham số người dùng: ') + L.map((p) => `${p.name} = ${tx(p)}`).join(', '));
+      const n = L.length === 1 ? L[0].name : yield T('Tên tham số người dùng:', { def: L[0].name }); if (!n) return;
+      const p = L.find((q) => q.name.toUpperCase() === n.trim().toUpperCase()); if (!p) { cad.print(CAD.t(`Không có tham số "${n}".`), 'err'); return; }
+      let v; const v0 = B.userVal(p, e);
+      if (p.t === 'text') { v = yield T('Giá trị:', { def: v0 }); if (typeof v !== 'string') return; }
+      else if (p.t === 'ang') { v = yield A('Giá trị (độ)', { def: G.deg(v0) }); if (typeof v !== 'number') return; v = G.rad(v); }
+      else { v = yield N('Giá trị', { def: v0 }); if (typeof v !== 'number') return; }
+      Object.assign(dyn, B.setUser(dyn, p.name, v));
     } else if (k === 'Flip') dyn.flip = !dyn.flip;
     else if (k === 'XY') {
       const v0 = B.xyVal(DY, e);

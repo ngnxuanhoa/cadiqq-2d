@@ -48,10 +48,17 @@
   /* ---------- Khối động (cơ bản): trạng thái hiển thị, lật, kéo giãn tuyến tính ---------- */
   /** Kéo giãn các điểm nằm trong khung R của một đối tượng (đối tượng nằm trọn trong khung thì dời cả) */
   /** d: độ dời {x, y} hoặc ma trận (kéo giãn cực: điểm trong khung quay + dời) */
-  function stretchEnt(e, R, d, doc) {
+  /** rm (kéo giãn cực): điểm ngoài khung của đối tượng có chạm khung vẫn quay quanh gốc, như AutoCAD */
+  function stretchEnt(e, R, d, doc, rm) {
     const inR = (p) => p.x >= R.minx - 1e-9 && p.x <= R.maxx + 1e-9 && p.y >= R.miny - 1e-9 && p.y <= R.maxy + 1e-9;
     const m = Array.isArray(d) ? d : M.translate(d.x, d.y); const tr = !Array.isArray(d) || (Math.abs(m[0] - 1) < 1e-12 && Math.abs(m[1]) < 1e-12 && Math.abs(m[2]) < 1e-12 && Math.abs(m[3] - 1) < 1e-12);
     const mv = (p) => M.apply(m, p); const set = (p) => { const q = mv(p); p.x = q.x; p.y = q.y; };
+    if (rm && !E.inRect(e, R, doc)) {
+      const at = (p) => (inR(p) ? mv(p) : M.apply(rm, p)), sv = (p) => { const q = at(p); p.x = q.x; p.y = q.y; };
+      if (e.type === 'line') { if (inR(e.p1) || inR(e.p2)) { e.p1 = at(e.p1); e.p2 = at(e.p2); } return e; }
+      if (e.type === 'pline' || e.type === 'solid') { if (e.pts.some(inR)) e.pts.forEach(sv); return e; }
+      if (e.type === 'hatch') { if (e.loops.some((l) => l.some(inR))) e.loops.forEach((l) => l.forEach(sv)); return e; }
+    }
     if (E.inRect(e, R, doc)) return E.transform(e, m);
     if (e.type === 'line') { if (inR(e.p1)) e.p1 = mv(e.p1); if (inR(e.p2)) e.p2 = mv(e.p2); }
     else if (e.type === 'pline') e.pts.forEach((p) => { if (inR(p)) set(p); });
@@ -215,7 +222,8 @@
       list = list.map((x) => (mv && x.bk && mv.has(x.bk) ? E.transform(E.clone(x), tm) : S.frame && inSel(S, x) ? stretchEnt(E.clone(x), S.frame, dl, doc) : x));
     }
     // Lật theo khoá (khối AutoCAD: hành động Flip chỉ lật các đối tượng chọn)
-    const FK = D.flip && D.flip.keys; if (FK && e.dyn && e.dyn.flip && G.dist(D.flip.p1, D.flip.p2) > 1e-12) { const ks = new Set(FK); const fm = M.mirror(D.flip.p1, D.flip.p2); list = list.map((x) => (x.bk && ks.has(x.bk) ? E.transform(E.clone(x), fm) : x)); }
+    const FK = D.flip && D.flip.keys; const flipKeys = () => { if (!(FK && e.dyn && e.dyn.flip && G.dist(D.flip.p1, D.flip.p2) > 1e-12)) return; const ks = new Set(FK); const fm = M.mirror(D.flip.p1, D.flip.p2); list = list.map((x) => (x.bk && ks.has(x.bk) ? E.transform(E.clone(x), fm) : x)); };
+    if (FK && !D.flip.last) flipKeys(); // last: tham số lật đứng sau tham số xoay trong đồ thị
     // Mảng theo tham số kéo giãn: lặp các đối tượng chọn, mỗi bản cách nhau "gap" theo hướng kéo giãn
     const A = D.array; if (A && D.stretch && A.gap > 1e-12 && A.keys && A.keys.length) {
       const n = arrayCount(D, e); if (n > 1) {
@@ -241,7 +249,7 @@
       const pm = polarMatrix(D, e);
       if (pm) {
         const v = polarVal(D, e), rk = new Set(D.polar.keys || []); const rm = M.rotate(D.polar.p1, v.a - G.ang(D.polar.p1, D.polar.p2));
-        list = list.map((x) => (x.bk && rk.has(x.bk.replace(/#\d+$/, '')) ? E.transform(E.clone(x), rm) : D.polar.frame && inSel(D.polar, x) ? stretchEnt(E.clone(x), D.polar.frame, pm, doc) : x));
+        list = list.map((x) => (x.bk && rk.has(x.bk.replace(/#\d+$/, '')) ? E.transform(E.clone(x), rm) : D.polar.frame && inSel(D.polar, x) ? stretchEnt(E.clone(x), D.polar.frame, pm, doc, rm) : x));
       }
     }
     // Xoay: các đối tượng chọn quay quanh tâm tham số theo góc của tham chiếu
@@ -250,13 +258,28 @@
       const ks = new Set(R.keys); const m = M.rotate(R.c, da);
       list = list.map((x) => (x.bk && ks.has(x.bk.replace(/#\d+$/, '')) ? E.transform(E.clone(x), m) : x));
     }
+    if (FK && D.flip.last) flipKeys();
     return list;
   }
+  /** Dấu vết hình học + tham số của định nghĩa (bỏ màu, layer, nét): khác lúc đọc = định nghĩa đã sửa, đồ thị AutoCAD giữ nguyên (blk.xg) không còn khớp */
+  const geomSig = (blk) => {
+    const s = JSON.stringify([blk.base, blk.ents, blk.dyn || null], (k, v) => (['id', 'bk', 'layer', 'color', 'lt', 'lw', 'lts', 'style', 'dst', 'xr'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
+    let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul((b << 5 | b >>> 27) ^ c, 2246822519) >>> 0; }
+    return s.length + ':' + a.toString(36) + b.toString(36);
+  };
   /** Chiều dài hiện tại của tham số kéo giãn */
   const stretchLen = (D, e) => (e && e.dyn && typeof e.dyn.dist === 'number' && e.dyn.dist > 0 ? e.dyn.dist : G.dist(D.stretch.p1, D.stretch.p2));
   /** Số phần tử của mảng động (như AutoCAD: phần nguyên của chiều dài / khoảng cách, tối thiểu 1) */
   const arrayCount = (D, e) => Math.max(1, Math.min(10000, Math.floor(stretchLen(D, e) / D.array.gap + 1e-9)));
-  const isDyn = (blk) => !!(blk && blk.dyn && ((blk.dyn.ag && blk.dyn.ag.params.length) || blk.dyn.flip || blk.dyn.stretch || blk.dyn.rot || blk.dyn.xy || blk.dyn.polar || (blk.dyn.lookup && blk.dyn.lookup.rows && blk.dyn.lookup.rows.length) || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
+  /* ----- Tham số người dùng (D.user = [{ name, t, v }]): giá trị tự đặt, không gắn hành động — như User Parameter của AutoCAD -----
+   * t: dist | area | vol | real | ang (rad) | text. Giá trị riêng của tham chiếu: e.dyn.user[tên] */
+  const USER_T = ['dist', 'area', 'vol', 'real', 'ang', 'text'];
+  const userVal = (P, e) => { const v = e && e.dyn && e.dyn.user && e.dyn.user[P.name]; return (P.t === 'text' ? typeof v === 'string' : typeof v === 'number' && isFinite(v)) ? v : P.v; };
+  /** Đặt giá trị tham số người dùng (trả về phần dyn mới) */
+  const setUser = (dyn, name, v) => Object.assign({}, dyn || {}, { user: Object.assign({}, (dyn && dyn.user) || {}, { [name]: v }) });
+  /** Tên hợp lệ như AutoCAD: chữ cái hoặc _ ở đầu, sau đó chữ, số, _ */
+  const userNameOk = (s) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(s) && !['__proto__', 'constructor', 'prototype'].includes(s);
+  const isDyn = (blk) => !!(blk && blk.dyn && ((blk.dyn.user && blk.dyn.user.length) || (blk.dyn.ag && blk.dyn.ag.params.length) || blk.dyn.flip || blk.dyn.stretch || blk.dyn.rot || blk.dyn.xy || blk.dyn.polar || (blk.dyn.lookup && blk.dyn.lookup.rows && blk.dyn.lookup.rows.length) || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
   /** Gán khoá ổn định (bk) cho đối tượng trong khối (dùng cho danh sách ẩn của trạng thái hiển thị) */
   function ensureKeys(list, taken) {
     const used = taken || new Set(); for (const x of list) if (x.bk) used.add(x.bk);
@@ -672,5 +695,5 @@
 
   CAD.Blocks = { expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
-    beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDefault };
+    USER_T, userVal, setUser, userNameOk, beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDefault };
 })(globalThis.CAD = globalThis.CAD || {});

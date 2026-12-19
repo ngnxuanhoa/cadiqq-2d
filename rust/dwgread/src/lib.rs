@@ -96,7 +96,7 @@ fn set(o: &mut Obj, k: K, v: Val) { o.push((k, v)); }
 pub struct Bits<'a> {
     u: &'a [u8],
     pub pos: i64,
-    ver: u32,
+    pub(crate) ver: u32,
     ss: Option<Box<Bits<'a>>>,
     /// cuối phần dữ liệu của đối tượng (bit), để kiểm tra số lượng
     pub lim: i64,
@@ -1192,7 +1192,8 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             while k < nb && k < 10_000_000 { bl.push(n(r.bd())); k += 1; }
             set(o, K::bulge, Val::A(bl));
             let mut k = 0;
-            while k < ni && k < 10_000_000 { r.bl(); k += 1; }
+            let mut ids = Vec::new(); while k < ni && k < 10_000_000 { ids.push(n(r.bl() as f64)); k += 1; }
+            if ni == np && ids.iter().any(|x| !matches!(x, Val::N(y) if *y == 0.0)) { set(o, K::vid, Val::A(ids)); } // mã đỉnh (ràng buộc hình học trỏ tới)
             let mut k = 0;
             while k < nw && k < 10_000_000 { r.bd(); r.bd(); k += 1; }
             Spec::None
@@ -1537,7 +1538,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     if ent {
         if mode == 0 { set(&mut o, K::owner, n(hr.h())); }
         let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
-        if no_xdic == 0 { let x = hr.h(); if ty == "INSERT" || ty == "MINSERT" { set(&mut o, K::xdic, n(x)); } } // khối động: giá trị tham số theo tham chiếu nằm ở từ điển mở rộng
+        if no_xdic == 0 { let x = hr.h(); if ty == "INSERT" || ty == "MINSERT" || ty == "LWPOLYLINE" { set(&mut o, K::xdic, n(x)); } } // khối động: giá trị tham số theo tham chiếu nằm ở từ điển mở rộng
         if ver <= R14 { set(&mut o, K::layerH, n(hr.h())); if bylt == 0 { set(&mut o, K::ltH, n(hr.h())); } }
         if ver <= R2000 && nolinks == 0 { hr.h(); hr.h(); }
         if ver >= R2004 && color_fl & 0x40 != 0 { set(&mut o, K::colorH, n(hr.h())); }
@@ -1547,7 +1548,9 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
         if ver >= R2010 { for f in vs { if f != 0 { hr.h(); } } }
     } else {
         set(&mut o, K::owner, n(hr.h()));
-        let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
+        let mut rea: Vec<Val> = Vec::new(); // tác nhân phản ứng của đối tượng khối động (ghi lại nguyên vẹn)
+        let mut k = 0; while k < nreact && k < 10_000 { let x = hr.h(); if dynobj { rea.push(n(x)); } k += 1; }
+        if dynobj && !rea.is_empty() { set(&mut o, K::react, Val::A(rea)); }
         if no_xdic == 0 { let x = hr.h(); if ty == "LAYER" { set(&mut o, K::xdic, n(x)); } } // layer: ghi đè thuộc tính theo khung nhìn nằm ở từ điển mở rộng
     }
     if dynobj { if let Some(g) = dynblk::decode(&mut r, &mut || hr.h(), &ty) { set(&mut o, K::g, Val::A(g)); } }

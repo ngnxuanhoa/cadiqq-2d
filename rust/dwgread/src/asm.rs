@@ -121,7 +121,7 @@ fn xrec_g(b: &[u8], ver: u32, cp: u32) -> G {
             90..=99 | 420..=429 | 440..=459 | 1071 => { let Some(s) = b.get(i..i + 4) else { break }; out.push((c, GV::N(i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64))); i += 4; }
             160..=169 => { i += 8; }
             280..=299 => { let Some(&v) = b.get(i) else { break }; out.push((c, GV::N(v as f64))); i += 1; }
-            310..=319 | 1004 => { let Some(&l) = b.get(i) else { break }; i += 1 + l as usize; }
+            310..=319 | 1004 => { let Some(&l) = b.get(i) else { break }; let l = l as usize; if let Some(s) = b.get(i + 1..i + 1 + l) { out.push((c, GV::S(lit(&s.iter().map(|q| format!("{:02X}", q)).collect::<String>())))); } i += 1 + l; }
             320..=369 | 390..=399 | 1005 => { let Some(s) = b.get(i..i + 8) else { break }; out.push((c, GV::S(lit(&format!("{:X}", u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])))))); i += 8; }
             _ => break,
         }
@@ -301,6 +301,7 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
 /* ---------- ghép ---------- */
 struct X<'a> {
     objs: &'a [(f64, Obj)],
+    vids: &'a HashMap<u64, Vec<f64>>,
     kids: &'a HashMap<Option<u64>, Vec<usize>>,
     layer_name: &'a HashMap<u64, U16>,
     dbc: &'a HashMap<u64, f64>,
@@ -378,7 +379,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             g.push((70, GV::N(if truthy(gv(o, K::closed)) { 1.0 } else { 0.0 } + if truthy(gv(o, K::plgen)) { 128.0 } else { 0.0 })));
             if let Some(cw) = gn(o, K::cw) { if tn(cw) { g.push((43, GV::N(cw))); } }
             let bl: Vec<f64> = garr(o, K::bulge).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
-            for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10, p); if let Some(&b) = bl.get(i) { if tn(b) { g.push((42, GV::N(b))); } } }
+            for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10, p); if let Some(&b) = bl.get(i) { if tn(b) { g.push((42, GV::N(b))); } } if let Some(Val::N(q)) = garr(o, K::vid).and_then(|a| a.get(i)) { g.push((91, GV::N(*q))); } else if let Some(&q) = x.vids.get(&hk(handle)).and_then(|a| a.get(i)) { g.push((91, GV::N(q))); } }
             ez!();
         }
         "SPLINE" => {
@@ -748,7 +749,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             for e in eed {
                 let e = match e { Val::O(e) => e, _ => continue };
                 let data: &[u8] = match gv(e, K::data) { Some(Val::Bytes(b)) => b, _ => &[] };
-                if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("AcDbDynamicBlockTrueName")) == Some(true) {
+                if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("AcDbDynamicBlockTrueName") || *a == lit("AcDbDynamicBlockTrueName2")) == Some(true) {
                     // DWG ≤ 2007: định nghĩa khối động lưu thành khối vô danh *U…, tên thật nằm ở EED
                     if nmu.first() == Some(&(b'*' as u16)) { if let Some(GV::S(s) | GV::I(s)) = eed_pairs(data, ver, cp).into_iter().find(|q| q.0 == 1000).map(|q| q.1) { true_names.set(nmu.clone(), s); } }
                     continue;
@@ -823,7 +824,24 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             if garr(&objs[di].1, K::names).map(|a| a.iter().any(|v| matches!(v, Val::S(t) if eq_ascii_ci(&s16(t, cp), "AcDbBlockRepresentation")))) == Some(true) { dynx.insert(hk(*h), xd); }
         }
     }
-    let mut xx = X { objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, st_name: &st_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, dynx: &dynx, ver, cp, paper: false };
+    // DWG ≤ 2007: mã đỉnh đa tuyến (ràng buộc hình học trỏ tới) cất ở từ điển mở rộng → XRECORD ACAD_XREC_ROUNDTRIP: 102 = VERTEXIDENTIFIER, 310 = [n + 1, mã…]
+    let mut vids: HashMap<u64, Vec<f64>> = HashMap::new();
+    if has_graph && ver < crate::R2010 {
+        for (h, o) in objs.iter() {
+            if gtype(o) != "LWPOLYLINE" { continue; }
+            let Some(di) = gn(o, K::xdic).and_then(|x| get(Some(x))).filter(|&i| gtype(&objs[i].1) == "DICTIONARY") else { continue };
+            let (Some(nm), Some(it)) = (garr(&objs[di].1, K::names), garr(&objs[di].1, K::items)) else { continue };
+            for (a, b) in nm.iter().zip(it.iter()) {
+                let (Val::S(t), Val::N(xh)) = (a, b) else { continue }; if !eq_ascii_ci(&s16(t, cp), "ACAD_XREC_ROUNDTRIP") { continue; }
+                let Some(Val::Bytes(bb)) = get(Some(*xh)).and_then(|i| gv(&objs[i].1, K::data)) else { continue };
+                let mut on = false; let mut hx = String::new();
+                for (c, v) in xrec_g(bb, ver, cp) { if let GV::S(s) = v { if c == 102 { on = s == lit("VERTEXIDENTIFIER"); } else if c == 310 && on { hx.push_str(&String::from_utf16_lossy(&s)); } } }
+                let by: Vec<u8> = (0..hx.len() / 2).filter_map(|i| u8::from_str_radix(&hx[i * 2..i * 2 + 2], 16).ok()).collect();
+                let v: Vec<f64> = by.chunks_exact(4).skip(1).map(|q| i32::from_le_bytes([q[0], q[1], q[2], q[3]]) as f64).collect(); if !v.is_empty() { vids.insert(hk(*h), v); }
+            }
+        }
+    }
+    let mut xx = X { vids: &vids, objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, st_name: &st_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, dynx: &dynx, ver, cp, paper: false };
     let ms_l = ordered(msb, kids.get(&ms_h.map(hk)).unwrap_or(&empty));
     let mut ents: Vec<Rec> = Vec::new();
     for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns, &mut sfs) { ents.push(r); } }
@@ -977,7 +995,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             let t = gtype(o);
             let head = |g: &mut G| { g.push((5, GV::S(hex(*h)))); g.push((330, GV::S(hex(gnum(o, K::owner))))); };
             if crate::dynblk::wanted(t) {
-                let mut g: G = Vec::new(); head(&mut g);
+                let mut g: G = Vec::new(); g.push((5, GV::S(hex(*h))));
+                if let Some(a) = garr(o, K::react) { g.push((102, GV::S(lit("{ACAD_REACTORS")))); for v in a { if let Val::N(x) = v { g.push((330, GV::S(hex(*x)))); } } g.push((102, GV::S(lit("}")))); }
+                g.push((330, GV::S(hex(gnum(o, K::owner)))));
                 if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), v] = c { let k = *k as i32; g.push((k, match v { Val::N(x) => GV::N(*x), Val::S(s) => GV::S(s16(s, cp)), Val::L(s) => GV::S(lit(s)), _ => GV::N(0.0) })); } } }
                 recs.push((lit(t), g));
             } else if t == "DICTIONARY" {
@@ -989,7 +1009,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             } else if t == "XRECORD" {
                 let Some(Val::Bytes(bb)) = gv(o, K::data) else { continue };
                 let xg = xrec_g(bb, ver, cp);
-                if !(xg.iter().any(|q| q.0 == 1071) && xg.iter().filter(|q| q.0 == 70).count() >= 2) { continue; }
+                if !(xg.iter().any(|q| q.0 == 1071) && xg.iter().filter(|q| q.0 == 70).count() >= 2) && !xg.iter().any(|q| q.0 == 1070) { continue; }
                 let mut g: G = Vec::new(); head(&mut g); g.push((100, GV::S(lit("AcDbXrecord")))); g.extend(xg);
                 recs.push((lit("XRECORD"), g));
             }

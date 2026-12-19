@@ -613,6 +613,11 @@
               num('Góc (cực)', () => +G.deg(B.polarVal(D, e).a).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { polar: { d: B.polarVal(D, e).d, a: G.normAng(G.rad(v)) } }); });
             }
             if (D.rot) num('Góc xoay (tham số)', () => +G.deg(e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang : D.rot.a0 || 0).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { ang: G.normAng(G.rad(v)) }); });
+            for (const P of D.user || []) { // tham số người dùng: tên do người dùng đặt (không dịch)
+              const nm = h('span', { 'data-noi18n': true }, P.name); const put = (v) => { e.dyn = B.setUser(e.dyn, P.name, v); };
+              if (P.t === 'text') { const ti = h('input', { value: B.userVal(P, e), 'data-noi18n': true }); ti.addEventListener('change', () => app.commit('PROPS', () => put(ti.value))); row(nm, ti); }
+              else if (P.t === 'ang') num(nm, () => +G.deg(B.userVal(P, e)).toFixed(6), (v) => put(G.rad(v))); else num(nm, () => B.userVal(P, e), put);
+            }
             if (D.ag) { // tham số theo đồ thị AutoCAD: tên do khối đặt (không dịch)
               const val = (id) => B.agRun(blk, e, d, blk.ents).vals[id];
               const setGv = (id, v) => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [id]: v }) }); };

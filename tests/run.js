@@ -2522,6 +2522,57 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     { const d = new CAD.Doc(); CAD.DXF.load(d, mk(20, 20, ['SC'])); const e = d.model.find((x) => x.type === 'insert'); CAD.curDoc = d; ok(e && e.name === '*U5' && !d.blocks.BAR.dyn, 'nút chưa hỗ trợ (Scale) → giữ *U'); }
   }
 
+  console.log('— Đồ thị bảng tra, cực, tham số người dùng, ràng buộc (không dựa vào XDATA)');
+  {
+    const B = CAD.Blocks; const L = (a, b, c, e, bk) => ({ type: 'line', p1: { x: a, y: b }, p2: { x: c, y: e }, layer: '0', bk });
+    const strip = (s) => s.replace(/1001\r?\nCADIQQ\r?\n(?:1\d\d\d\r?\n.*\r?\n)*/g, '');
+    const near = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-6 : a && b && typeof a === 'object' ? Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])) : a === b);
+    // mọi đường ghi → đọc lại, đã bỏ XDATA của CADIQQ
+    const trips = (d, fn) => { CAD.curDoc = d; const s = strip(CAD.DXF.save(d, { version: 'R2018' })); const out = [['DXF', s]]; for (const v of ['AC1015', 'AC1024', 'AC1032']) { CAD.curDoc = d; out.push([v, CAD.DWG.write(d, { version: v, dxf: strip(CAD.DXF.save2018(d, { lines: true, mlFlat: v !== 'AC1032', vidRt: v === 'AC1015' }).join('\n')) })]); }
+      for (const [v, data] of out) { const q = new CAD.Doc(); CAD.DXF.load(q, data); CAD.curDoc = q; fn(q, v); } };
+    const ins = (d) => d.model.filter((e) => e.type === 'insert');
+    { // cực + bảng tra
+      const d = new CAD.Doc(); CAD.curDoc = d;
+      d.blocks.POL = { name: 'POL', base: { x: 0, y: 0 }, ents: [L(0, 0, 10, 0, 'a'), L(0, 2, 3, 2, 'b')], dyn: { polar: { p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, frame: { minx: 9, maxx: 11, miny: -1, maxy: 1 }, keys: ['b'] },
+        lookup: { rows: [{ label: 'Ngắn', v: { polar: { d: 10, a: 0 } } }, { label: 'Dài', v: { polar: { d: 20, a: 0.5 } } }] } } };
+      d.add({ type: 'insert', name: 'POL', p: { x: 0, y: 0 }, layer: '0' }); d.add({ type: 'insert', name: 'POL', p: { x: 50, y: 0 }, layer: '0', dyn: { polar: { d: 20, a: 0.5 } } });
+      const want = B.expand(ins(d)[1], d).filter((x) => x.type === 'line').map((x) => x.p2);
+      trips(d, (q, v) => { const D = q.blocks.POL && q.blocks.POL.dyn, i = ins(q)[1]; ok(D && D.polar && D.polar.frame && D.polar.keys.length === 1 && D.lookup && D.lookup.rows.length === 2 && near(D.lookup.rows[1].v.polar, { d: 20, a: 0.5 }) && D.lookup.rows[1].label === 'Dài', v + ': đồ thị cực + bảng tra đọc lại đủ');
+        ok(i.name === 'POL' && i.dyn && near(i.dyn.polar, { d: 20, a: 0.5 }) && (B.lookupRow(q.blocks.POL, i) || {}).label === 'Dài' && near(B.expand(i, q).filter((x) => x.type === 'line').map((x) => x.p2), want), v + ': giá trị cực theo tham chiếu, dòng bảng tra, hình đúng'); });
+    }
+    const U = [{ name: 'Len', t: 'dist', v: 12 }, { name: 'S', t: 'area', v: 100 }, { name: 'V', t: 'vol', v: 7.5 }, { name: 'K', t: 'real', v: 1.25 }, { name: 'Goc', t: 'ang', v: 0.5 }, { name: 'Ma', t: 'text', v: 'A-1' }];
+    { // tham số người dùng
+      const d = new CAD.Doc(); CAD.curDoc = d; d.blocks.USR = { name: 'USR', base: { x: 0, y: 0 }, ents: [L(0, 0, 10, 0, 'a')], dyn: { user: U } };
+      d.add({ type: 'insert', name: 'USR', p: { x: 0, y: 0 }, layer: '0' }); d.add({ type: 'insert', name: 'USR', p: { x: 50, y: 0 }, layer: '0', dyn: { user: { Len: 20, Goc: 1, Ma: 'B-2' } } });
+      ok(B.isDyn(d.blocks.USR) && B.userVal(U[0], ins(d)[1]) === 20 && B.userVal(U[1], ins(d)[1]) === 100 && B.userVal(U[0], { dyn: { user: { Len: 'x' } } }) === 12, 'tham số người dùng: giá trị riêng, mặc định, giá trị sai kiểu bị bỏ qua');
+      ok(B.userNameOk('Chiều_dài2') && !B.userNameOk('2a') && !B.userNameOk('a b') && !B.userNameOk('__proto__'), 'tên tham số người dùng: kiểm hợp lệ');
+      const s = CAD.DXF.save(d, { version: 'R2018' }); ok(/\n *1\r?\nS\r?\n *1\r?\n100\r?\n *1\r?\nAcDbCalc:1\.0\r?\n *1\r?\n *\r?\n *40\r?\n100\.0\r?\n/.test(s), 'DXF: số thực của biến có dấu chấm (AutoCAD hiểu "100" là số nguyên)');
+      trips(d, (q, v) => { const D = q.blocks.USR.dyn; ok(D && near(D.user, U) && !q.blocks.USR.xg, v + ': 6 kiểu tham số người dùng đọc lại đủ'); ok(ins(q)[0].name === 'USR' && ins(q)[1].name === 'USR' && near(ins(q)[1].dyn, { user: { Len: 20, Goc: 1, Ma: 'B-2' } }), v + ': giá trị riêng của tham chiếu'); });
+      // lệnh
+      const c = new CAD.Doc(); CAD.curDoc = c; c.blocks.BX = { name: 'BX', base: { x: 0, y: 0 }, ents: [L(0, 0, 5, 0, 'a')] };
+      const i = c.add({ type: 'insert', name: 'BX', p: { x: 0, y: 0 }, layer: '0' }); run(c, 'BEDIT', ['BX']); run(c, 'BPARAMETER', ['User', 'Ma', 'String', 'M1']); run(c, 'BPARAMETER', ['User', '9x']); run(c, 'BPARAMETER', ['User', 'Dai', 'Distance', 8]); run(c, 'BCLOSE', ['Save']);
+      ok(near(c.blocks.BX.dyn && c.blocks.BX.dyn.user, [{ name: 'Ma', t: 'text', v: 'M1' }, { name: 'Dai', t: 'dist', v: 8 }]), 'BPARAMETER User: thêm hai tham số, từ chối tên sai');
+      const e = c.model.find((x) => x.type === 'insert'); run(c, 'DYNPROP', [{ id: e.id, pt: e.p }, 'User', 'dai', 9.5]); ok(near(e.dyn && e.dyn.user, { Dai: 9.5 }), 'DYNPROP User: đổi giá trị theo tham chiếu');
+    }
+    { // ràng buộc: CADIQQ không hiểu nhưng giữ nguyên để ghi lại (dữ liệu dựng tay)
+      const d = new CAD.Doc(); CAD.curDoc = d; d.blocks.CST = { name: 'CST', base: { x: 0, y: 0 }, ents: [L(0, 0, 10, 0, 'a')], dyn: { user: [U[0]] } }; d.add({ type: 'insert', name: 'CST', p: { x: 0, y: 0 }, layer: '0' });
+      const t = strip(CAD.DXF.save(d, { version: 'R2018' })).split(/\r?\n/); const recs = []; for (let i = 0; i + 1 < t.length; i += 2) { if (+t[i] === 0) recs.push([]); recs[recs.length - 1].push([+t[i], t[i + 1]]); }
+      const net = recs.find((r) => r[0][1] === 'ACDBASSOCNETWORK' && r.some((q) => q[0] === 360 && q[1] !== '0')); const nh = net.find((q) => q[0] === 5)[1]; const lh = recs.find((r) => r[0][1] === 'LINE').find((q) => q[0] === 5)[1];
+      const at = net.length - 1 - [...net].reverse().findIndex((q) => q[0] === 360); net.splice(at + 1, 0, [360, 'FF01']); net[at - 1][1] = '2'; const z = (n) => Array.from({ length: n }, () => [90, 0]);
+      const act = (o, k, deps) => [[330, o], [100, 'AcDbAssocAction'], [90, 2], [90, 0], [330, nh], [360, 0], [90, k], [90, deps.length], ...deps.map((h) => [360, h]), ...z(5)];
+      const P3 = (c, x, y) => [[c, x], [c + 10, y], [c + 20, 0]];
+      recs.splice(recs.indexOf(net) + 1, 0,
+        [[0, 'ACDBASSOC2DCONSTRAINTGROUP'], [5, 'FF01'], ...act(nh, 2, []), [90, 2], [70, 0], ...P3(10, 0, 0), ...P3(10, 1, 0), ...P3(10, 0, 1), [360, 0], [90, 1], [360, 'FF02'], [90, 2], [90, 0], [90, 0], [290, 0], [90, 2], [1, 'AcConstrainedBoundedLine'], [90, 1], [1, 'AcHorizontalConstraint'], [90, 2],
+          [90, 1], [90, 1], [90, 2], [70, 0], [330, 'FF02'], [90, 0], ...P3(10, 0, 0), ...P3(10, 1, 0), [290, 0], ...P3(10, 0, 0), ...P3(11, 10, 0), [90, 2], [90, 1], [90, 1], [70, 0], [90, 0], [290, 0], [290, 1], [90, -1]],
+        [[0, 'ACDBASSOCGEOMDEPENDENCY'], [5, 'FF02'], [330, 'FF01'], [100, 'AcDbAssocDependency'], [90, 2], [90, 0], [290, 1], [290, 1], [290, 1], [290, 1], [90, -10000], [330, lh], [290, 0], [330, 0], [330, 0], [360, 0], [90, 1], [100, 'AcDbAssocGeomDependency'], [90, 0], [290, 1], [1, 'AcDbAssocSingleEdgePersSubentId'], [290, 0]]);
+      const src = recs.flat().map(([c, v]) => c + '\n' + v).join('\n') + '\n';
+      const a = new CAD.Doc(); CAD.DXF.load(a, src); const X = a.blocks.CST.xg; ok(X && !a.blocks.CST.dyn && X.recs.some((r) => r[0] === 'ACDBASSOC2DCONSTRAINTGROUP'), 'khối có ràng buộc: giữ nguyên đồ thị AutoCAD');
+      const norm = (xg) => xg && xg.recs.filter((r) => /ASSOC|USERPARAM/.test(r[0])).map((r) => r[0] + ':' + r[1].map((v) => (typeof v === 'string' ? (/^E/.test(v) ? 'E' : v.trim() !== '' && isFinite(+v) ? +v : v) : v)).join(',')).join('|');
+      if (X) trips(a, (q, v) => { const Y = q.blocks.CST.xg; ok(!!Y && norm(Y) === norm(X), v + ': ràng buộc ghi ra và đọc lại giống hệt'); });
+      CAD.curDoc = a; a.blocks.CST.ents[0].p2.x = 12; const s2 = CAD.DXF.save(a, { version: 'R2018' }); ok(!/ACDBASSOC2DCONSTRAINTGROUP/.test(s2) && CAD.DXF.lastWarnings.some((w) => /CST/.test(w)), 'sửa hình định nghĩa: bỏ đồ thị cũ và báo cho người dùng');
+    }
+  }
+
   console.log('— Phông nét SHX, chữ nghiêng, mũi tên khối riêng của kiểu kích thước');
   {
     // phông unifont tự tạo: 'I' = nét đứng cao 8 (chiều cao phông 8) rồi dời 4; 'L' = đứng xuống + ngang; '中' không có → '?'

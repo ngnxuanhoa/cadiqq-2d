@@ -227,7 +227,7 @@ impl Rec {
             let c = *c;
             if let Some(i) = xd { if c == 1001 { self.xdata.push(Xd { app: vstr(v), g: vec![] }); xd = Some(self.xdata.len() - 1); } else { self.xdata[i].g.push((c, v.clone())); } continue; }
             if c == 1001 { self.xdata.push(Xd { app: vstr(v), g: vec![] }); xd = Some(self.xdata.len() - 1); continue; }
-            if c == 102 { let s = vstr(v); grp = if s.starts_with('{') { Some(s) } else { None }; continue; }
+            if c == 102 && (grp.is_some() || matches!(vstr(v).chars().next(), Some('{') | Some('}') | None)) { let s = vstr(v); grp = if s.starts_with('{') { Some(s) } else { None }; continue; }
             if let Some(gn) = &grp { if gn == "{ACAD_REACTORS" && c == 330 { self.reactors.push(hn(pint(v, 16))); } else if gn == "{ACAD_XDICTIONARY" && c == 360 { self.xdict = hn(pint(v, 16)); } continue; }
             if (c == 5 || c == 105) && self.h.is_none() { self.h = Some(pint(v, 16)); continue; }
             if c == 330 && self.owner.is_none() { self.owner = Some(hn(pint(v, 16))); continue; }
@@ -412,7 +412,7 @@ impl<'a> Writer<'a> {
         let n_wipe = self.all.values().filter(|&&i| self.recs[i].ty == "WIPEOUT").count() as u32;
         self.cls = vec![Cls { dxf: "ACDBDICTIONARYWDFLT", cpp: "AcDbDictionaryWithDefault", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "ACDBPLACEHOLDER", cpp: "AcDbPlaceHolder", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "LAYOUT", cpp: "AcDbLayout", app: None, item: 0x1f3, pfl: 0, n: 0 }];
         if n_wipe > 0 { self.cls.push(Cls { dxf: "WIPEOUT", cpp: "AcDbWipeout", app: Some(WIPE_APP), item: 0x1f2, pfl: 127, n: n_wipe }); self.cls.push(Cls { dxf: "WIPEOUTVARIABLES", cpp: "AcDbWipeoutVariables", app: Some(WIPE_APP), item: 0x1f3, pfl: 0, n: 1 }); }
-        for (dxf, cpp) in DYN_CLS.iter() { let n = self.all.values().filter(|&&i| self.recs[i].ty == *dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: None, item: 0x1f3, pfl: 1153, n }); } }
+        for (dxf, cpp) in DYN_CLS.iter() { let n = self.all.values().filter(|&&i| self.recs[i].ty == *dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: None, item: 0x1f3, pfl: dyn_pfl(dxf), n }); } }
         for (i, c) in self.cls.iter().enumerate() { self.class_num.insert(c.dxf, 500 + i as u32); }
         if vv >= 18 { self.class_num.insert("ACDBPLACEHOLDER", 80); self.class_num.insert("LAYOUT", 82); }
         /* --- tra cứu tên → handle --- */
@@ -639,11 +639,13 @@ impl<'a> Writer<'a> {
                 { let mut i: i64 = -1; for (c, v) in &r.body { if *c == 10 { i += 1; } else if *c == 42 && i >= 0 { if let Some(p) = pts.get_mut(i as usize) { p.2 = or0(pf(v)); } } } }
                 let fl70 = ti32(r.n(70, 0.0)); let cw = r.n(43, 0.0); let el = r.n(38, 0.0); let th = r.n(39, 0.0); let ex = r.ext();
                 let nb = pts.iter().any(|p| p.2 != 0.0);
-                let mut fl = 0; if fl70 & 1 != 0 { fl |= 512; } if fl70 & 128 != 0 { fl |= 256; } if cw != 0.0 { fl |= 4; } if el != 0.0 { fl |= 8; } if th != 0.0 { fl |= 2; } if !(ex.x == 0.0 && ex.y == 0.0 && ex.z == 1.0) { fl |= 1; } if nb { fl |= 16; }
+                let ids: Vec<i32> = if ver() >= 24 { r.all(91).iter().map(|v| ti32(js_number(v))).collect() } else { Vec::new() }; let ni = ids.len() == pts.len() && !ids.is_empty(); // mã định danh đỉnh (ràng buộc hình học)
+                let mut fl = 0; if ni { fl |= 1024; } if fl70 & 1 != 0 { fl |= 512; } if fl70 & 128 != 0 { fl |= 256; } if cw != 0.0 { fl |= 4; } if el != 0.0 { fl |= 8; } if th != 0.0 { fl |= 2; } if !(ex.x == 0.0 && ex.y == 0.0 && ex.z == 1.0) { fl |= 1; } if nb { fl |= 16; }
                 d.bs(fl); if fl & 4 != 0 { d.bd(cw); } if fl & 8 != 0 { d.bd(el); } if fl & 2 != 0 { d.bd(th); } if fl & 1 != 0 { d.bd3(ex); }
-                d.bl(pts.len() as i32); if nb { d.bl(pts.len() as i32); }
+                d.bl(pts.len() as i32); if nb { d.bl(pts.len() as i32); } if ni { d.bl(ids.len() as i32); }
                 for i in 0..pts.len() { if i == 0 { d.rd2(p3(pts[0].0, pts[0].1, 0.0)); } else { d.dd(pts[i].0, pts[i - 1].0); d.dd(pts[i].1, pts[i - 1].1); } }
                 if nb { for p in &pts { d.bd(p.2); } }
+                if ni { for &i in &ids { d.bl(i); } }
             }
             "SPLINE" => {
                 let fl = ti32(r.n(70, 0.0)); let deg = r.n(71, 3.0); let knots: Vec<f64> = r.all(40).iter().map(|v| js_number(v)).collect();
@@ -959,6 +961,7 @@ impl<'a> Writer<'a> {
                         60..=79 | 170..=179 | 270..=279 | 370..=389 | 400..=409 | 1060..=1070 => { raw.rs(c as u32); raw.rs((x as i64 as i32 as u32) & 0xffff); }
                         90..=99 | 420..=429 | 440..=459 | 1071 => { raw.rs(c as u32); raw.rl(x as i64 as i32 as u32); }
                         280..=299 => { raw.rs(c as u32); raw.rc((x as i64 as u32) & 0xff); }
+                        310..=319 => { let b = sent(&vstr(v)); if b.len() < 256 { raw.rs(c as u32); raw.rc(b.len() as u32); raw.bytes(&b); } } // khối byte (hex)
                         320..=369 | 390..=399 | 1005 => { raw.rs(c as u32); let hv = hn(pint(v, 16)); raw.rl(hv as u32); raw.rl((hv >> 32) as u32); }
                         _ => {} // điểm (10…) và mã khác: chưa cần
                     }
@@ -1367,12 +1370,20 @@ pub fn opts_from(b: &[u8]) -> Option<Opts> {
 
 /* ================== Khối động: đồ thị ACAD_EVALUATION_GRAPH, tham số / grip / hành động, dữ liệu thể hiện ==================
    Ngược với bộ đọc dynblk.rs: đọc các mã DXF (đúng thứ tự bộ ghi DXF của CADIQQ in ra) và mã hoá theo bit. */
-const DYN_CLS: [(&str, &str); 22] = [("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph"), ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr"), ("ACDB_BLOCKREPRESENTATION_DATA", "AcDbBlockRepresentationData"),
+const DYN_CLS: [(&str, &str); 45] = [("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph"), ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr"), ("ACDB_BLOCKREPRESENTATION_DATA", "AcDbBlockRepresentationData"),
     ("BLOCKLINEARPARAMETER", "AcDbBlockLinearParameter"), ("BLOCKXYPARAMETER", "AcDbBlockXYParameter"), ("BLOCKROTATIONPARAMETER", "AcDbBlockRotationParameter"), ("BLOCKFLIPPARAMETER", "AcDbBlockFlipParameter"),
     ("BLOCKPOINTPARAMETER", "AcDbBlockPointParameter"), ("BLOCKVISIBILITYPARAMETER", "AcDbBlockVisibilityParameter"), ("BLOCKLINEARGRIP", "AcDbBlockLinearGrip"), ("BLOCKXYGRIP", "AcDbBlockXYGrip"),
     ("BLOCKROTATIONGRIP", "AcDbBlockRotationGrip"), ("BLOCKFLIPGRIP", "AcDbBlockFlipGrip"), ("BLOCKVISIBILITYGRIP", "AcDbBlockVisibilityGrip"), ("BLOCKSTRETCHACTION", "AcDbBlockStretchAction"),
     ("BLOCKMOVEACTION", "AcDbBlockMoveAction"), ("BLOCKSCALEACTION", "AcDbBlockScaleAction"), ("BLOCKROTATEACTION", "AcDbBlockRotateAction"), ("BLOCKFLIPACTION", "AcDbBlockFlipAction"),
-    ("BLOCKARRAYACTION", "AcDbBlockArrayAction"), ("BLOCKALIGNMENTPARAMETER", "AcDbBlockAlignmentParameter"), ("BLOCKBASEPOINTPARAMETER", "AcDbBlockBasepointParameter")];
+    ("BLOCKARRAYACTION", "AcDbBlockArrayAction"), ("BLOCKALIGNMENTPARAMETER", "AcDbBlockAlignmentParameter"), ("BLOCKBASEPOINTPARAMETER", "AcDbBlockBasepointParameter"),
+    ("BLOCKPOLARPARAMETER", "AcDbBlockPolarParameter"), ("BLOCKPOLARGRIP", "AcDbBlockPolarGrip"), ("BLOCKPOLARSTRETCHACTION", "AcDbBlockPolarStretchAction"),
+    ("BLOCKLOOKUPPARAMETER", "AcDbBlockLookupParameter"), ("BLOCKLOOKUPGRIP", "AcDbBlockLookupGrip"), ("BLOCKLOOKUPACTION", "AcDbBlockLookupAction"),
+    ("ACDBASSOCNETWORK", "AcDbAssocNetwork"), ("ACDBASSOC2DCONSTRAINTGROUP", "AcDbAssoc2dConstraintGroup"), ("ACDBASSOCVARIABLE", "AcDbAssocVariable"), ("ACDBASSOCDEPENDENCY", "AcDbAssocDependency"), ("ACDBASSOCGEOMDEPENDENCY", "AcDbAssocGeomDependency"), ("ACDBASSOCVALUEDEPENDENCY", "AcDbAssocValueDependency"),
+    ("ASSOCDIMDEPENDENCYBODY", "AcDbAssocDimDependencyBody"), ("BLOCKPARAMDEPENDENCYBODY", "AcDbBlockParameterDependencyBody"), ("ACDB_DYNAMICBLOCKPROXYNODE", "AcDbDynamicBlockProxyNode"), ("BLOCKUSERPARAMETER", "AcDbBlockUserParameter"), ("BLOCKPROPERTIESTABLE", "AcDbBlockPropertiesTable"),
+    ("BLOCKPROPERTIESTABLEGRIP", "AcDbBlockPropertiesTableGrip"), ("BLOCKALIGNMENTGRIP", "AcDbBlockAlignmentGrip"), ("BLOCKHORIZONTALCONSTRAINTPARAMETER", "AcDbBlockHorizontalConstraintParameter"), ("BLOCKVERTICALCONSTRAINTPARAMETER", "AcDbBlockVerticalConstraintParameter"),
+    ("BLOCKALIGNEDCONSTRAINTPARAMETER", "AcDbBlockAlignedConstraintParameter"), ("BLOCKRADIALCONSTRAINTPARAMETER", "AcDbBlockRadialConstraintParameter")];
+/// cờ proxy của lớp (như AutoCAD ghi)
+fn dyn_pfl(t: &str) -> u32 { if t == "BLOCKPARAMDEPENDENCYBODY" { 1 } else if t.starts_with("ACDBASSOC") || t.starts_with("ASSOC") { 1025 } else { 1153 } }
 fn is_dyn_obj(t: &str) -> bool { DYN_CLS.iter().any(|x| x.0 == t) }
 /// con trỏ đọc tuần tự các mã của bản ghi (tìm mã kế tiếp từ vị trí hiện tại)
 struct Cur<'a> { b: &'a [(i32, V)], i: usize }
@@ -1383,7 +1394,60 @@ impl<'a> Cur<'a> {
     fn s(&mut self, c: i32) -> String { self.take(c).map(vstr).unwrap_or_default() }
     fn hx(&mut self, c: i32) -> u64 { self.take(c).map(|v| hn(pint(v, 16))).unwrap_or(0) }
     fn p3(&mut self, c: i32) -> P3 { let st = if c == 140 { 1 } else { 10 }; P3 { x: self.n(c), y: self.n(c + st), z: self.n(c + 2 * st) } }
+    fn peek(&self, k: usize) -> i32 { self.b.get(self.i + k).map(|x| x.0).unwrap_or(-1) }
     fn count(&self, c: i32) -> usize { self.b[self.i..].iter().filter(|x| x.0 == c).count() }
+}
+/// AcDbEvalVariant: ck = true → 170 kiểu + 300/140/90, không thì mã gốc của giá trị
+fn variant(d: &mut BW, c: &mut Cur, ck: bool) {
+    let t = if ck { c.n(170) as i32 } else { match c.peek(0) { x @ (1 | 10 | 40 | 70 | 90) => x, _ => -9999 } };
+    match t { 1 | 300 => { d.bs(t); d.t(&c.s(if ck { 300 } else { t })); } 40 => { d.bs(40); d.bd(c.n(if ck { 140 } else { 40 })); } 90 => { d.bs(90); d.blf(c.n(90)); } 70 => { d.bs(70); d.bsf(c.n(70)); } 10 => { d.bs(10); let p = c.p3(10); d.bd3(p); } _ => d.bs(-9999) }
+}
+/// Mạng ràng buộc (AcDbAssoc*): ngược với dynblk.rs, đọc mã DXF theo đúng thứ tự AutoCAD in
+fn write_assoc(ty: &str, c: &mut Cur, d: &mut BW, hw: &mut BW) {
+    let v13 = ver() >= 27;
+    fn owned(c: &mut Cur, d: &mut BW, hw: &mut BW) { let n = c.n(90) as i32; d.bl(n); for _ in 0..n.max(0) { let o = c.peek(0) == 360; d.b(o as u32); hw.h(if o { 3 } else { 4 }, c.hx(if o { 360 } else { 330 })); } }
+    if matches!(ty, "ACDBASSOCNETWORK" | "ACDBASSOCVARIABLE" | "ACDBASSOC2DCONSTRAINTGROUP") {
+        c.n(90); d.bs(if v13 { 2 } else { 1 }); d.blf(c.n(90)); hw.h(4, c.hx(330)); hw.h(3, c.hx(360)); d.blf(c.n(90)); d.blf(c.n(90)); owned(c, d, hw);
+        let x = [c.n(90), c.n(90), c.n(90), c.n(90)]; if v13 { d.bsf(x[0]); d.blf(x[1]); d.bsf(x[2]); d.blf(x[3]); }
+        match ty {
+            "ACDBASSOCNETWORK" => { d.bsf(c.n(90)); d.blf(c.n(90)); owned(c, d, hw); d.blf(c.n(90)); }
+            "ACDBASSOCVARIABLE" => { d.bsf(c.n(90)); for _ in 0..4 { d.t(&c.s(1)); } variant(d, c, false); d.b(truthy(c.n(290))); d.b(truthy(c.n(290))); let n = c.n(90) as i32; d.bl(n); for _ in 0..n.max(0) { hw.h(3, c.hx(360)); d.blf(c.n(90)); } }
+            _ => {
+                d.bsf(c.n(90)); d.b(truthy(c.n(70))); for _ in 0..3 { let p = c.p3(10); d.bd3(p); } hw.h(3, c.hx(360)); let n = c.n(90) as i32; d.bl(n); for _ in 0..n.max(0) { hw.h(3, c.hx(360)); }
+                d.blf(c.n(90)); let (a, b, f) = (c.n(90), c.n(90), c.n(290)); let m = (c.n(90) as i32).max(0); let hd: Vec<(String, f64)> = (0..m).map(|_| (c.s(1), c.n(90))).collect();
+                if v13 {
+                    d.blf(a); d.blf(b); d.b(truthy(f)); let mut names: Vec<&str> = Vec::new(); for (s, _) in &hd { if !names.contains(&s.as_str()) { names.push(s); } }
+                    d.bl(names.len() as i32); for s in &names { d.t(s); } d.bl(m); for (s, id) in &hd { d.b(0); d.bl(names.iter().position(|x| x == s).unwrap_or(0) as i32 + 1); d.blf(*id); }
+                } else { d.bl(m); }
+                for (cl, id) in hd {
+                    if !v13 { d.t(&cl); } d.blf(id); c.n(90); let k = c.n(90) as i32; let con: Vec<f64> = (0..k.max(0)).map(|_| c.n(90)).collect(); let st = tu32(c.n(70)); if !v13 { d.rc(st); } d.bl(k); for v in con { d.blf(v); } if v13 { d.rc(st); }
+                    if cl.starts_with("AcConstrained") {
+                        hw.h(4, c.hx(330)); d.blf(c.n(90));
+                        match &cl[13..] {
+                            "ImplicitPoint" => { d.rc(tu32(c.n(280))); d.blf(c.n(90)); d.blf(c.n(90)); }
+                            "Circle" | "Arc" => { for _ in 0..3 { let p = c.p3(10); d.bd3(p); } for _ in 0..3 { d.bd(c.n(40)); } let x = c.n(40); if v13 { d.bd(x); } if cl.ends_with("Arc") { let p = c.p3(10); d.bd3(p); let p = c.p3(11); d.bd3(p); } }
+                            x => { for _ in 0..2 { let p = c.p3(10); d.bd3(p); } if x == "BoundedLine" { d.b(truthy(c.n(290))); let p = c.p3(10); d.bd3(p); let p = c.p3(11); d.bd3(p); } }
+                        }
+                    } else {
+                        d.blf(c.n(90)); d.b(truthy(c.n(290))); d.b(truthy(c.n(290)));
+                        match cl.as_str() {
+                            "AcHorizontalConstraint" | "AcVerticalConstraint" => d.blf(c.n(90)),
+                            "AcDistanceConstraint" | "AcRadiusDiameterConstraint" | "AcAngleConstraint" => { hw.h(5, c.hx(340)); hw.h(5, c.hx(340)); d.rc(tu32(c.n(280))); if cl.starts_with("AcD") { let p = c.p3(10); d.bd3(p); } }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        return;
+    }
+    if ty.ends_with("DEPENDENCYBODY") { d.bsf(c.n(90)); d.bsf(c.n(90)); d.t(&c.s(1)); d.bsf(c.n(90)); return; }
+    d.bsf(c.n(90)); d.blf(c.n(90)); for _ in 0..4 { d.b(truthy(c.n(290))); } d.blf(c.n(90)); hw.h(4, c.hx(330)); d.b(truthy(c.n(290))); hw.h(4, c.hx(330)); hw.h(4, c.hx(330)); hw.h(3, c.hx(360)); d.blf(c.n(90));
+    match ty {
+        "ACDBASSOCVALUEDEPENDENCY" => { d.bsf(c.n(90)); d.t(&c.s(1)); variant(d, c, false); }
+        "ACDBASSOCGEOMDEPENDENCY" => { d.bsf(c.n(90)); d.b(truthy(c.n(290))); let s = c.s(1); if v13 { d.b(0); d.bl(if s == "AcDbAssocEdgePersSubentId" { 3 } else { 1 }); } else { d.t(&s); } if s == "AcDbAssocEdgePersSubentId" { for _ in 0..3 { d.blf(c.n(90)); } } d.b(truthy(c.n(290))); }
+        _ => {}
+    }
 }
 impl<'a> Writer<'a> {
     fn write_dyn(&self, r: &Rec, h: u64) {
@@ -1397,27 +1461,44 @@ impl<'a> Writer<'a> {
             for _ in 0..ne { d.blf(c.n(92)); d.blf(c.n(93)); d.blf(c.n(94)); d.blf(c.n(91)); d.blf(c.n(91)); for _ in 0..5 { d.blf(c.n(92)); } }
             self.pack(h, d, hw); return;
         }
-        if ty == "ACDB_BLOCKREPRESENTATION_DATA" { d.bsf(c.n(70)); hw.h(4, c.hx(340)); self.pack(h, d, hw); return; }
-        // AcDbEvalExpr: -1, phiên bản 33/427, không có giá trị (-9999), id nút
-        d.bl(-1); d.bl(33); d.bl(427); d.bs(-9999); d.blf(c.n(90)); c.n(98); c.n(99);
+        if ty == "ACDB_BLOCKREPRESENTATION_DATA" { d.bsf(c.n(70)); hw.h(5, c.hx(340)); self.pack(h, d, hw); return; }
+        if ty.starts_with("ACDBASSOC") || ty.ends_with("DEPENDENCYBODY") { write_assoc(ty, &mut c, &mut d, &mut hw); self.pack(h, d, hw); return; }
+        // AcDbEvalExpr: -1, phiên bản 33/427, giá trị (-9999 = không có), id nút
+        let id = c.n(90); let (va, vb) = (c.n(98), c.n(99)); d.bl(-1); d.blf(if va > 0.0 { va } else { 33.0 }); d.blf(if vb > 0.0 { vb } else { 427.0 });
+        if c.peek(0) == 1 && c.peek(1) == 70 { // giá trị tính được của nút: 1 = "", 70 = kiểu, giá trị
+            c.s(1); let t = c.n(70) as i32; match t { 40 => { d.bs(40); d.bd(c.n(140)); } 10 | 11 => { d.bs(t); let p = c.p3(t); d.bd3(p); } 1 | 300 => { d.bs(t); d.t(&c.s(t)); } 70 | 170 => { d.bs(t); d.bsf(c.n(t)); } 90 | 91 => { d.bs(t); d.blf(c.n(t)); } _ => d.bs(-9999) }
+        } else { d.bs(-9999); }
+        d.blf(id);
+        if ty == "ACDB_DYNAMICBLOCKPROXYNODE" { self.pack(h, d, hw); return; }
         if ty == "BLOCKGRIPLOCATIONCOMPONENT" { d.blf(c.n(91)); d.t(&c.s(300)); self.pack(h, d, hw); return; }
         // AcDbBlockElement: tên, phiên bản nút 25/104, 1071
         d.t(&c.s(300)); c.n(98); c.n(99); d.bl(25); d.bl(104); d.blf(c.n(1071));
         let list = |d: &mut BW, c: &mut Cur, cc: i32, ic: i32, tc: i32| { let n = c.n(cc) as i32; d.bl(n); for _ in 0..n.max(0) { d.blf(c.n(ic)); d.t(&c.s(tc)); } };
         let vset = |d: &mut BW, c: &mut Cur, fc: i32, c1: i32, nc: i32, lc: i32| { d.blf(c.n(fc)); d.bd(c.n(c1)); d.bd(c.n(c1 + 1)); d.bd(c.n(c1 + 2)); let n = c.n(nc) as i32; d.bl(n); for _ in 0..n.max(0) { d.bd(c.n(lc)); } };
         let is_param = ty.ends_with("PARAMETER"); let is_grip = ty.ends_with("GRIP");
-        if is_param {
+        let is_tab = ty == "BLOCKPROPERTIESTABLE"; let is_con = ty.ends_with("CONSTRAINTPARAMETER");
+        if is_param || is_tab {
             d.b(truthy(c.n(280))); d.b(truthy(c.n(281)));
-            if matches!(ty, "BLOCKPOINTPARAMETER" | "BLOCKVISIBILITYPARAMETER" | "BLOCKBASEPOINTPARAMETER") {
+            if matches!(ty, "BLOCKPOINTPARAMETER" | "BLOCKVISIBILITYPARAMETER" | "BLOCKBASEPOINTPARAMETER" | "BLOCKLOOKUPPARAMETER" | "BLOCKUSERPARAMETER" | "BLOCKPROPERTIESTABLE") {
                 d.bd3(c.p3(1010)); let g = c.n(93); list(&mut d, &mut c, 170, 91, 301); list(&mut d, &mut c, 171, 92, 302); d.blf(g);
             } else {
                 d.bd3(c.p3(1010)); d.bd3(c.p3(1011)); c.n(170); let ids = [c.n(91), c.n(91), c.n(91), c.n(91)];
                 for k in 0..4 { list(&mut d, &mut c, 171 + k, 92 + k, 301 + k); } for v in ids { d.blf(v); } d.blf(c.n(177));
             }
             match ty {
+                _ if is_con => { hw.h(4, c.hx(330)); d.t(&c.s(305)); d.t(&c.s(306)); d.bd(c.n(140)); c.s(307); vset(&mut d, &mut c, 96, 141, 175, 144); }
+                "BLOCKUSERPARAMETER" => { d.bsf(c.n(90)); hw.h(4, c.hx(330)); d.t(&c.s(301)); c.s(309); d.bs(-9999); d.bsf(c.n(170)); }
+                "BLOCKPROPERTIESTABLE" => {
+                    d.blf(c.n(90)); d.t(&c.s(300)); d.t(&c.s(301)); let nc = c.n(91) as i32; d.bl(nc);
+                    for _ in 0..nc.max(0) { hw.h(5, c.hx(340)); d.bsf(c.n(170)); d.bsf(c.n(171)); d.t(&c.s(300)); d.t(&c.s(301)); d.blf(c.n(90)); variant(&mut d, &mut c, true); variant(&mut d, &mut c, true); for k in 0..5 { d.b(truthy(c.n(290 + k))); } d.t(&c.s(302)); hw.h(3, c.hx(340)); }
+                    let nr = c.n(92) as i32; d.bl(nr); for _ in 0..nr.max(0) { d.blf(c.n(90)); for _ in 0..nc.max(0) { variant(&mut d, &mut c, true); } }
+                    d.blf(c.n(93)); for k in 0..3 { d.b(truthy(c.n(290 + k))); }
+                }
                 "BLOCKLINEARPARAMETER" => { d.t(&c.s(305)); d.t(&c.s(306)); d.bd(c.n(140)); c.s(307); vset(&mut d, &mut c, 96, 141, 175, 144); }
                 "BLOCKROTATIONPARAMETER" => { let at = c.i; c.s(305); c.s(306); let p = c.p3(1011); c.i = at; d.bd3(p); d.t(&c.s(305)); d.t(&c.s(306)); c.p3(1011); d.bd(c.n(140)); c.s(307); vset(&mut d, &mut c, 96, 141, 175, 144); }
                 "BLOCKXYPARAMETER" => { for k in 305..=308 { d.t(&c.s(k)); } d.bd(c.n(141)); d.bd(c.n(140)); c.s(309); vset(&mut d, &mut c, 97, 146, 176, 149); c.s(410); vset(&mut d, &mut c, 96, 142, 175, 145); }
+                "BLOCKPOLARPARAMETER" => { for k in 305..=308 { d.t(&c.s(k)); } d.bd(c.n(140)); c.s(309); vset(&mut d, &mut c, 96, 141, 175, 144); c.s(410); vset(&mut d, &mut c, 97, 145, 176, 148); }
+                "BLOCKLOOKUPPARAMETER" => { let (a, b) = (c.s(303), c.s(304)); d.blf(c.n(94)); d.t(&a); d.t(&b); }
                 "BLOCKFLIPPARAMETER" => { for k in 305..=308 { d.t(&c.s(k)); } d.bd3(c.p3(1012)); let t9 = c.s(309); d.blf(c.n(96)); d.t(&t9); }
                 "BLOCKPOINTPARAMETER" => { d.t(&c.s(303)); d.t(&c.s(304)); d.bd3(c.p3(1011)); }
                 "BLOCKBASEPOINTPARAMETER" => { d.bd3(c.p3(1011)); d.bd3(c.p3(1012)); }
@@ -1433,7 +1514,7 @@ impl<'a> Writer<'a> {
             }
         } else if is_grip {
             d.blf(c.n(91)); d.blf(c.n(92)); d.bd3(c.p3(1010)); d.b(truthy(c.n(280))); d.blf(c.n(93));
-            if ty == "BLOCKLINEARGRIP" { d.bd3(c.p3(140)); }
+            if ty == "BLOCKLINEARGRIP" || ty == "BLOCKALIGNMENTGRIP" { d.bd3(c.p3(140)); }
             else if ty == "BLOCKFLIPGRIP" { let p = c.p3(140); d.blf(c.n(93)); d.bd3(p); }
         } else {
             // AcDbBlockAction: DXF 70 + 91…, 71 + 330…, 1010 → DWG điểm, chọn, phụ thuộc
@@ -1449,6 +1530,20 @@ impl<'a> Writer<'a> {
                     let n = c.n(73) as i32; d.bl(n); for _ in 0..n.max(0) { hw.h(5, c.hx(331)); let k = c.n(74) as i32; d.bl(k); for _ in 0..k.max(0) { d.blf(c.n(94)); } }
                     let n = c.n(75) as i32; d.bl(n); for _ in 0..n.max(0) { d.blf(c.n(95)); let k = c.n(76) as i32; d.bl(k); for _ in 0..k.max(0) { d.blf(c.n(94)); } }
                     d.bd(c.n(140)); d.bd(c.n(141)); d.rc(tu32(c.n(280)));
+                }
+                "BLOCKPOLARSTRETCHACTION" => {
+                    for k in 0..6 { d.blf(c.n(92 + k)); d.t(&c.s(301 + k)); }
+                    let n = c.n(73) as i32; d.bl(n); for _ in 0..n.max(0) { let x = c.n(1011); let y = c.n(1021); d.rd2(P3 { x, y, z: 0.0 }); }
+                    let n = c.n(72) as i32; d.bl(n); for _ in 0..n.max(0) { hw.h(5, c.hx(331)); }
+                    let n = c.n(74) as i32; d.bl(n); for _ in 0..n.max(0) { hw.h(5, c.hx(332)); let k = c.n(75) as i32; d.bl(k); for _ in 0..k.max(0) { d.blf(c.n(76)); } }
+                    d.bl(0); // 78: tham số bị kéo theo (chưa dùng)
+                    d.bd(c.n(141)); d.bd(c.n(140)); d.blf(c.n(77));
+                }
+                "BLOCKLOOKUPACTION" => {
+                    let nr = c.n(92) as i32; let nc = c.n(93) as i32; d.bl(nr); d.bl(nc); c.s(301);
+                    for _ in 0..nr.max(0) * nc.max(0) { d.t(&c.s(302)); }
+                    for _ in 0..nc.max(0) { c.s(303); for k in [94, 95, 96] { d.blf(c.n(k)); } d.b(truthy(c.n(282))); d.t(&c.s(305)); d.b(truthy(c.n(281))); d.t(&c.s(304)); }
+                    d.b(truthy(c.n(280)));
                 }
                 "BLOCKSCALEACTION" => { with_base(&mut d, &mut c); pairs(&mut d, &mut c, 3, 94, 303); d.rc(0); }
                 "BLOCKROTATEACTION" => { with_base(&mut d, &mut c); d.blf(c.n(94)); d.t(&c.s(303)); }

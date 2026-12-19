@@ -209,7 +209,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                         let (mut hh, mut nm2, mut app, mut rep, mut tn) = (String::new(), String::new(), String::new(), String::new(), String::new());
                         for &(c, v) in p.g(&r) {
                             if c == 5 { hh = tr(v).to_uppercase(); } else if c == 2 && app.is_empty() { nm2 = tr(v).to_string(); } else if c == 1001 { app = tr(v).to_string(); } else if c == 1005 && app == "AcDbBlockRepBTag" { rep = tr(v).to_uppercase(); }
-                            else if c == 1000 && app == "AcDbDynamicBlockTrueName" && tn.is_empty() { tn = tr(v).to_string(); }
+                            else if c == 1000 && (app == "AcDbDynamicBlockTrueName" || app == "AcDbDynamicBlockTrueName2" && nm2.starts_with('*')) && tn.is_empty() { tn = tr(v).to_string(); }
                         }
                         // DWG/DXF ≤ 2007: định nghĩa khối động lưu thành khối vô danh *U…, tên thật nằm ở EED
                         if !tn.is_empty() && nm2.starts_with('*') { true_names.push((nm2.to_uppercase(), tn)); }
@@ -269,9 +269,9 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                     {
                         let t = r.ty;
                         let keep = if t == "ACAD_EVALUATION_GRAPH" { has_graph = true; true }
-                            else if t.starts_with("BLOCK") && (t.ends_with("PARAMETER") || t.ends_with("ACTION")) { true }
+                            else if t.starts_with("BLOCK") || t.starts_with("ACDBASSOC") || t.ends_with("DEPENDENCYBODY") || t == "ACDB_DYNAMICBLOCKPROXYNODE" || t == "ACDB_BLOCKREPRESENTATION_DATA" { true } // nút đồ thị, mạng ràng buộc, biến
                             else if t == "DICTIONARY" { p.g(&r).iter().any(|x| x.0 == 3) }
-                            else if t == "XRECORD" { let g = p.g(&r); g.iter().any(|x| x.0 == 1071) && g.iter().filter(|x| x.0 == 70).count() >= 2 } // giá trị tham số khối động: 1071 ×2, 70 = 25, 70 = phiên bản (104, 71…)
+                            else if t == "XRECORD" { let g = p.g(&r); (g.iter().any(|x| x.0 == 1071) && g.iter().filter(|x| x.0 == 70).count() >= 2) || g.iter().any(|x| x.0 == 1070) } // giá trị tham số khối động: 1071 ×2, 70 = 25, 70 = phiên bản (104, 71…)
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "GROUP" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
