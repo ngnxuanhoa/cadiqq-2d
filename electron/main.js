@@ -15,16 +15,15 @@ const RELEASES = 'https://github.com/ngnxuanhoa/cadiqq-2d/releases/latest';
 const REL_TAG = (v) => 'https://github.com/ngnxuanhoa/cadiqq-2d/releases/tag/v' + v;
 let win = null;
 let dirty = false;
-let pendingOpen = null;
+let pendingOpen = []; // tệp chờ mở khi trang nạp xong
+let dirtyNames = [];
 let closeTimer = null; // đã bấm đóng: hẹn giờ thoát hẳn nếu việc đóng bị kẹt
 
-function fileFromArgv(argv) {
-  const f = argv.slice(app.isPackaged ? 1 : 2).find((a) => /\.(dxf|dwg)$/i.test(a) && fs.existsSync(a));
-  return f || null;
-}
+const filesFromArgv = (argv) => argv.slice(app.isPackaged ? 1 : 2).filter((a) => /\.(dxf|dwg)$/i.test(a) && fs.existsSync(a));
+let sendChain = Promise.resolve(); // nhiều tệp: gửi đúng thứ tự
 function sendOpen(p) {
-  if (!win) { pendingOpen = p; return; }
-  readDrawing(p).then((r) => { win.webContents.send('open-path', r); if (r.data) app.addRecentDocument(p); })
+  if (!win) { pendingOpen.push(p); return; }
+  sendChain = sendChain.then(() => readDrawing(p)).then((r) => { if (!win) return; win.webContents.send('open-path', r); if (r.data) app.addRecentDocument(p); })
     .catch((e) => dialog.showErrorBox(L('Lỗi mở file'), String(e.message || e)));
 }
 
@@ -57,13 +56,13 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   // mở kèm file (nhấp đúp .dwg/.dxf): báo trang biết để không tự khôi phục bản tự lưu trước khi file tới
-  win.loadFile(path.join(__dirname, '..', 'index.html'), pendingOpen ? { query: { open: '1' } } : undefined);
+  win.loadFile(path.join(__dirname, '..', 'index.html'), pendingOpen.length ? { query: { open: '1' } } : undefined);
   win.once('ready-to-show', showWin);
   // Dự phòng: 'ready-to-show' có thể không đến (trang bận hoặc dừng trước lần vẽ đầu) → cửa sổ ẩn mãi, mở lại cũng không thấy gì
   win.webContents.once('did-finish-load', () => setTimeout(showWin, 2000));
   setTimeout(showWin, 10000);
   win.webContents.on('did-finish-load', () => {
-    if (pendingOpen) { const p = pendingOpen; pendingOpen = null; sendOpen(p); }
+    for (const p of pendingOpen.splice(0)) sendOpen(p);
     if (!process.env.CADIQQ_SMOKE) checkWhatsNew();
     if (process.env.CADIQQ_SMOKE) { // kiểm tra tự động: npm run smoke
       const dwgIn = process.env.CADIQQ_SMOKE_DWG, dwgOut = process.env.CADIQQ_SMOKE_OUT;
@@ -95,7 +94,7 @@ function createWindow() {
     if (dirty && pageAlive()) {
       const r = dialog.showMessageBoxSync(win, {
         type: 'warning', buttons: [L('Thoát không lưu'), L('Huỷ')], defaultId: 1, cancelId: 1,
-        title: 'CADIQQ 2D', message: L('Bản vẽ có thay đổi chưa lưu.'), detail: L('Chọn Huỷ rồi nhấn Ctrl+S để lưu trước khi thoát.'),
+        title: 'CADIQQ 2D', message: L('Bản vẽ có thay đổi chưa lưu.'), detail: (dirtyNames.length ? dirtyNames.slice(0, 10).join('\n') + (dirtyNames.length > 10 ? '\n…' : '') + '\n\n' : '') + L('Chọn Huỷ rồi nhấn Ctrl+S để lưu trước khi thoát.'),
       });
       if (r === 1) { e.preventDefault(); return; }
     }
@@ -207,7 +206,7 @@ ipcMain.handle('update-action', () => {
 /* ---------- Song ngữ: menu & hộp thoại hệ thống ---------- */
 let lang = 'vi';
 const EN = {
-  'Tệp': 'File', 'Bản vẽ mới': 'New drawing', 'Mở DXF…': 'Open DXF…', 'Lưu': 'Save', 'Lưu thành…': 'Save as…', 'Xuất SVG…': 'Export SVG…', 'Xuất PNG…': 'Export PNG…',
+  'Tệp': 'File', 'Đóng bản vẽ': 'Close drawing', 'Đóng mọi bản vẽ': 'Close all drawings', 'Bản vẽ mới': 'New drawing', 'Mở DXF…': 'Open DXF…', 'Lưu': 'Save', 'Lưu thành…': 'Save as…', 'Xuất SVG…': 'Export SVG…', 'Xuất PNG…': 'Export PNG…',
   'In / PDF…': 'Print / PDF…', 'In hàng loạt ra PDF…': 'Publish layouts to PDF…', 'Chọn thư mục lưu PDF': 'Choose a folder for the PDF files', 'Thoát': 'Exit', 'Chỉnh sửa': 'Edit', 'Hoàn tác': 'Undo', 'Làm lại': 'Redo', 'Cắt': 'Cut', 'Chép': 'Copy', 'Dán': 'Paste',
   'Chọn tất cả': 'Select all', 'Xoá': 'Erase', 'Thuộc tính': 'Properties', 'Vẽ': 'Draw', 'Đoạn thẳng': 'Line', 'Đa tuyến': 'Polyline', 'Đường tròn': 'Circle',
   'Cung tròn': 'Arc', 'Hình chữ nhật': 'Rectangle', 'Đa giác': 'Polygon', 'Elip': 'Ellipse', 'Đường cong trơn (Spline)': 'Spline', 'Điểm': 'Point', 'Chữ': 'Text', 'Mặt cắt (Hatch)': 'Hatch', 'Tô chuyển màu (Gradient)': 'Gradient', 'Nạp mẫu mặt cắt (.pat)…': 'Load hatch patterns (.pat)…',
@@ -247,7 +246,7 @@ function buildMenu() {
       cmd('Bản vẽ mới', 'NEW', 'CmdOrCtrl+N'), cmd('Mở bản vẽ (DWG/DXF)…', 'OPEN', 'CmdOrCtrl+O'), { role: 'recentDocuments', submenu: [{ role: 'clearRecentDocuments' }] }, { type: 'separator' },
       cmd('Lưu', 'SAVE', 'CmdOrCtrl+S'), cmd('Lưu thành…', 'SAVEAS', 'CmdOrCtrl+Shift+S'), { type: 'separator' },
       cmd('Xuất SVG…', 'EXPORT'), cmd('Xuất PNG…', 'PNGOUT'), cmd('In / PDF…', 'PLOT', 'CmdOrCtrl+P'), cmd('In hàng loạt ra PDF…', 'PUBLISH'), { type: 'separator' },
-      isMac ? { role: 'close' } : { role: 'quit', label: 'Thoát' },
+      cmd('Đóng bản vẽ', 'CLOSE', 'CmdOrCtrl+W'), cmd('Đóng mọi bản vẽ', 'CLOSEALL'), ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Thoát' }]),
     ] },
     { label: 'Chỉnh sửa', submenu: [
       cmd('Hoàn tác', 'UNDO'), cmd('Làm lại', 'REDO'), { type: 'separator' },
@@ -326,6 +325,10 @@ ipcMain.handle('shx-save', async (_e, name, bytes) => {
   try { fs.mkdirSync(shxUserDir(), { recursive: true }); fs.writeFileSync(path.join(shxUserDir(), n), Buffer.from(bytes)); return true; } catch (e) { return false; }
 });
 
+ipcMain.handle('pick-files', async () => {
+  const r = await dialog.showOpenDialog(win, { title: L('Mở bản vẽ'), properties: ['openFile', 'multiSelections'], filters: [{ name: L('Bản vẽ CAD (DWG, DXF)'), extensions: ['dwg', 'dxf'] }, { name: L('Bản vẽ DXF'), extensions: ['dxf'] }, { name: L('Bản vẽ DWG'), extensions: ['dwg'] }, { name: L('Tất cả'), extensions: ['*'] }] });
+  return r.canceled ? [] : r.filePaths;
+});
 ipcMain.handle('open-file', async (_e, given, opts) => {
   let p = given;
   if (!p) {
@@ -371,8 +374,8 @@ ipcMain.handle('assoc-settings', async () => {
   try { await shell.openExternal(`ms-settings:defaultapps?${machine ? 'registeredAppMachine' : 'registeredAppUser'}=` + encodeURIComponent('CADIQQ 2D')); } catch (e) { await shell.openExternal('ms-settings:defaultapps'); }
   return true;
 });
-/* Tự lưu ra đĩa: <dữ liệu ứng dụng>/autosave/<băm khoá>.json — mỗi bản vẽ một file, giữ 10 file mới nhất trong 30 ngày */
-const AS_KEEP = 10, AS_DAYS = 30;
+/* Tự lưu ra đĩa: <dữ liệu ứng dụng>/autosave/<băm khoá>.json — mỗi bản vẽ một file, giữ 40 file mới nhất trong 30 ngày */
+const AS_KEEP = 40, AS_DAYS = 30;
 const asDir = () => path.join(app.getPath('userData'), 'autosave');
 const asFile = (key) => path.join(asDir(), require('crypto').createHash('sha1').update(String(key)).digest('hex').slice(0, 16) + '.json');
 function asList() {
@@ -388,12 +391,15 @@ ipcMain.handle('autosave-write', (_e, key, json) => (asChain = asChain.then(asyn
     return true;
   } catch (e) { return false; }
 })));
+ipcMain.handle('autosave-read', (_e, key) => { try { return fs.readFileSync(asFile(key), 'utf8'); } catch (e) { return null; } });
 ipcMain.handle('autosave-latest', () => { const f = asList()[0]; if (!f) return null; try { return fs.readFileSync(f.p, 'utf8'); } catch (e) { return null; } });
 ipcMain.handle('save-file', async (_e, o) => {
   let p = o.path;
   if (!p) {
     const r = await dialog.showSaveDialog(win, { title: L('Lưu'), defaultPath: o.name, filters: o.filters });
     if (r.canceled || !r.filePath) return null; p = r.filePath;
+    const lc = (x) => (process.platform === 'linux' ? path.resolve(x) : path.resolve(x).toLowerCase());
+    if ((o.busy || []).some((x) => lc(String(x)) === lc(p))) return { error: 'BUSY', name: path.basename(p) }; // đang mở ở thẻ khác
   }
   // Mọi đường ghi đều qua safeWrite: file tạm → đĩa → .bak → thay; lỗi giữa chừng thì file gốc còn nguyên
   let w;
@@ -407,7 +413,7 @@ ipcMain.handle('save-file', async (_e, o) => {
   if (/\.(dxf|dwg)$/i.test(p)) app.addRecentDocument(p);
   return { path: p, name: path.basename(p), bak: w.bak };
 });
-ipcMain.on('set-dirty', (_e, d) => { dirty = !!d; if (win) win.setDocumentEdited(dirty); });
+ipcMain.on('set-dirty', (_e, d) => { dirtyNames = Array.isArray(d) ? d.map(String) : []; dirty = Array.isArray(d) ? d.length > 0 : !!d; if (win) win.setDocumentEdited(dirty); });
 /* ---------- In ra máy in (hộp thoại Plot) ----------
    Trang HTML ghi ra file tạm rồi nạp (URL data: chỉ chứa được ~2 MB — bản vẽ lớn trước đây không bao giờ nạp xong nên không in được).
    o: { html, page: {w,h} mm, deviceName, copies, dialog (true = hộp thoại in của Windows), color } → { ok, reason } */
@@ -468,16 +474,16 @@ else {
   // Mở CADIQQ lần nữa (hoặc nhấp đúp file) khi đã có bản đang chạy: đưa cửa sổ lên; cửa sổ đã mất hoặc trang đã dừng
   // (cửa sổ ẩn không còn giao diện) thì dựng lại, không chỉ gọi "hiện" vô ích
   app.on('second-instance', (_e, argv) => {
-    const f = fileFromArgv(argv);
+    const f = filesFromArgv(argv);
     if (closeTimer) return; // đang thoát
-    if (!win || win.isDestroyed()) { if (f) pendingOpen = f; createWindow(); return; }
-    if (!pageAlive()) { logEvt('reload-dead-page'); if (f) pendingOpen = f; win.loadFile(path.join(__dirname, '..', 'index.html'), { query: { safe: '1', why: 'gone' } }); }
+    if (!win || win.isDestroyed()) { pendingOpen.push(...f); createWindow(); return; }
+    if (!pageAlive()) { logEvt('reload-dead-page'); pendingOpen.push(...f); f.length = 0; win.loadFile(path.join(__dirname, '..', 'index.html'), { query: { safe: '1', why: 'gone' } }); }
     showWin(); if (win.isMinimized()) win.restore(); win.focus();
-    if (f && !pendingOpen) sendOpen(f);
+    for (const p of f) if (win.webContents.isLoading()) pendingOpen.push(p); else sendOpen(p);
   });
   app.on('open-file', (e, p) => { e.preventDefault(); sendOpen(p); }); // macOS
   app.whenReady().then(() => {
-    const f = fileFromArgv(process.argv); if (f) pendingOpen = f; // trước khi tạo cửa sổ (xem createWindow)
+    pendingOpen.push(...filesFromArgv(process.argv)); // trước khi tạo cửa sổ (xem createWindow)
     oda.init(app.getPath('userData')); buildMenu(); createWindow(); initUpdater();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

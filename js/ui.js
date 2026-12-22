@@ -805,6 +805,11 @@
       setTimeout(() => { const f = box.querySelector('input,select'); if (f) f.focus(); }, 0);
       return close;
     }
+    /** Đóng bản vẽ có thay đổi chưa lưu */
+    closeDialog(name, drop, save) {
+      const body = h('div', {}, h('p', {}, `"${name}" có thay đổi chưa lưu. Lưu trước khi đóng?`));
+      this.modal('Đóng bản vẽ', body, [['Huỷ'], ['Không lưu', () => { setTimeout(drop, 0); }], ['Lưu', () => { setTimeout(save, 0); }, true]]);
+    }
     /** Bản vẽ tham chiếu không nạp được: nêu tên, đường dẫn và cách bổ sung */
     xrefDialog(rows) {
       const WHY = { miss: 'không tìm thấy tệp', net: 'nằm trên máy chủ khác, không tự mở', err: 'không đọc được tệp', cyc: 'tham chiếu vòng' };

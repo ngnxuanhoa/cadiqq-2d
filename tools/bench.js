@@ -6,7 +6,7 @@ const { spawnSync } = require('child_process');
 const path = require('path');
 
 const js = `(async () => {
-  const a = CAD.app, d = a.doc, V = a.view; const ents = [];
+  const a = CAD.app, V = a.view; let d = a.doc; const ents = [];
   for (let i = 0; i < 150; i++) for (let j = 0; j < 100; j++) {
     const x = i * 100, y = j * 100;
     ents.push({ type: 'line', p1: { x, y }, p2: { x: x + 90, y } }, { type: 'line', p1: { x, y }, p2: { x, y: y + 90 } });
@@ -18,7 +18,7 @@ const js = `(async () => {
   for (let k = 0; k < 400; k++) { const x = (k % 20) * 800 + 20000, y = Math.floor(k / 20) * 800; ents.push({ type: 'hatch', loops: [[{ x, y }, { x: x + 600, y }, { x: x + 600, y: y + 600 }, { x, y: y + 600 }]], pat: 'ANSI31', scale: 10, ang: 0 }); }
   for (let k = 0; k < 1500; k++) { const x = (k % 50) * 300 + 20000, y = Math.floor(k / 50) * 300 + 17000; ents.push({ type: 'dim', dt: 'linear', p1: { x, y }, p2: { x: x + 200, y }, p3: { x: x + 100, y: y + 40 }, rot: 0 }); }
   const FILE = __FILE__;
-  if (FILE) { await a.openResult(await window.cadNative.openFile(FILE)); if (d !== a.doc) throw new Error('doc changed'); }
+  if (FILE) { await a.openResult(await window.cadNative.openFile(FILE)); d = a.doc; }
   else a.commit('BENCH', () => { for (const e of ents) d.add(e, true); });
   V.zoomExtents(); await new Promise((r) => setTimeout(r, 300));
   const VIEW = __VIEW__; // 'layout:Tên' hoặc 'x1,y1,x2,y2' (vùng mô hình)

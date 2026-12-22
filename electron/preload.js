@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('cadNative', {
   xrefRead: (p, base) => ipcRenderer.invoke('xref-read', p, base || ''),
   saveFile: (o) => ipcRenderer.invoke('save-file', o),
   autosave: (key, json) => ipcRenderer.invoke('autosave-write', key, json),
+  autosaveRead: (key) => ipcRenderer.invoke('autosave-read', key),
+  pickFiles: () => ipcRenderer.invoke('pick-files'),
   autosaveLatest: () => ipcRenderer.invoke('autosave-latest'),
   setDirty: (d) => ipcRenderer.send('set-dirty', d),
   crumb: (s) => ipcRenderer.send('crumb', s),

@@ -2405,6 +2405,8 @@
   def('WHATSNEW', ['CHANGELOG', 'COGIMOI', 'RELEASENOTES'], 'Có gì mới (ghi chú phát hành)', function* (cad) { cad.ui.whatsNewDialog(); });
   def('FILEASSOC', ['MACDINH', 'DEFAULTAPP'], 'Đặt CADIQQ mở file DXF/DWG khi nhấp đúp', function* (cad) { cad.ui.assocDialog(); });
   def('NEW', ['QNEW'], 'Bản vẽ mới', function* (cad) { yield* cad.fileNew(); });
+  def('CLOSE', ['DONG'], 'Đóng bản vẽ đang mở', function* (cad) { if (cad.closeTab) setTimeout(() => cad.closeTab(), 0); });
+  def('CLOSEALL', ['DONGHET'], 'Đóng mọi bản vẽ', function* (cad) { if (cad.closeAllTabs) setTimeout(() => cad.closeAllTabs(), 0); });
   def('RECOVER', ['RECOVERAUTOSAVE'], 'Khôi phục bản tự lưu', function* (cad) { if (cad.restoreAutosave) cad.restoreAutosave(true); });
   def('OPEN', [], 'Mở bản vẽ (DWG/DXF)', function* (cad) { cad.fileOpen(); });
   def('SAVE', ['QSAVE'], 'Lưu DXF', function* (cad) { cad.fileSave(false); });

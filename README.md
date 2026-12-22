@@ -15,6 +15,8 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 **Bản chạy trực tiếp** `CADIQQ-2D-Portable-<phiên bản>.exe`: không cần cài, không cần quyền quản trị, chạy được từ USB; không tự cập nhật (nút Cập nhật mở trang tải).
 
+**Nhiều bản vẽ cùng lúc**: mỗi bản vẽ một thẻ. Chọn nhiều tệp khi mở hoặc kéo thả nhiều tệp; Ctrl+Tab đổi thẻ, Ctrl+W đóng (lệnh CLOSE, CLOSEALL); sao chép và dán được giữa các bản vẽ. Lần khởi động sau mở lại các bản vẽ đang mở.
+
 **Mở file bằng nhấp đúp**: bộ cài đăng ký `.dxf` và `.dwg` (mục "Mở bằng" và **Cài đặt → Ứng dụng mặc định → CADIQQ 2D**). Nếu máy đã có AutoCAD/DWG TrueView…, Windows không cho bộ cài tự giành quyền: lần đầu chạy CADIQQ hiện hộp thoại (lệnh `FILEASSOC`, menu Công cụ) có nút mở thẳng trang Ứng dụng mặc định; hoặc nhấp phải file → *Open with* → CADIQQ 2D → *Always*.
 
 **Mở / lưu DWG** không cần phần mềm ngoài: CADIQQ tự đọc DWG R14 → 2018 (gồm cả 2007) và ghi DWG 2000, 2004, 2010, 2013, 2018. **ODA File Converter** (miễn phí) chỉ còn là dự phòng — khi gặp file DWG lỗi.

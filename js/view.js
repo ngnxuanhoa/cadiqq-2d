@@ -42,7 +42,7 @@
       // Lớp nền (bản vẽ) được lưu sẵn: di chuột chỉ vẽ lại lớp phủ (con trỏ, chọn, xem trước)
       this.base = document.createElement('canvas'); this.bctx = this.base.getContext('2d'); this._baseKey = '';
       this.hl = document.createElement('canvas'); this.hctx = this.hl.getContext('2d'); this._hlKey = ''; // lớp tô sáng (đối tượng dưới con trỏ)
-      doc.on(() => { this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev++; });
+      this.setDoc(doc);
       this.resize();
       this.ox = this.w / 2; this.oy = this.h / 2;
     }
@@ -135,6 +135,11 @@
     }
     pixel() { return 1 / this.scale; }
     bb(e) { let b = this.bbc.get(e); if (!b) { b = E.bbox(e, this.doc); this.bbc.set(e, b); } return b; }
+    /** Bản vẽ đang hiện (nhiều bản vẽ: đổi theo thẻ) */
+    setDoc(doc) {
+      this.doc = doc; const S = this._docs || (this._docs = new WeakSet()); if (S.has(doc)) return; S.add(doc);
+      doc.on(() => { if (this.doc !== doc) return; this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev++; });
+    }
     invalidate() { this.bbc = new WeakMap(); this.gc = new WeakMap(); this.rev++; this.redraw(); }
     /** Hình đối tượng đổi mà đối tượng không đổi (vd nạp phông nét SHX): bỏ mọi bộ nhớ đệm hình, chỉ mục không gian, bộ đệm GPU */
     refreshGeometry() {
