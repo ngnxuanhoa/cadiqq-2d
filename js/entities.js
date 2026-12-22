@@ -196,6 +196,71 @@
   /** Chữ ký hình học của kích thước: hình khối *D đọc từ file (e.bg) chỉ dùng khi kích thước chưa bị sửa */
   const r9 = (v) => (typeof v === 'number' ? +v.toPrecision(12) : v && typeof v === 'object' ? [+v.x.toPrecision(12), +v.y.toPrecision(12)] : v);
   E.dimSig = (e) => JSON.stringify([e.dt, e.txt || '', e.tol || 0, ...['p1', 'p2', 'p3', 'c', 'r', 'tp', 'q1', 'q2', 'a1', 'a2', 'rot'].map((k) => r9(e[k]))]);
+  /* ---------- Mũi tên kích thước ----------
+     st.dimblk: 'closed' (tam giác đặc), 'tick' (gạch xiên DIMTSZ) hoặc tên khối mũi tên: khối chuẩn của AutoCAD (_Dot, _Open30…) hay khối riêng
+     trong bản vẽ; st.dimblk1 / dimblk2: hai đầu khác nhau (DIMSAH). Hình khối theo đơn vị: điểm chạm ở gốc, thân về phía −X. */
+  const PI = Math.PI, SEG = (...a) => a.map(([x1, y1, x2, y2]) => [{ x: x1, y: y1 }, { x: x2, y: y2 }]), TRI = (...a) => a.map((q) => [{ x: q[0], y: q[1] }, { x: q[2], y: q[3] }, { x: q[4], y: q[5] }]);
+  const CIR = (r) => [{ c: { x: 0, y: 0 }, r, a1: 0, a2: PI }, { c: { x: 0, y: 0 }, r, a1: PI, a2: 0 }], TAIL = [-0.5, 0, -1, 0], t6 = 1 / 6, t30 = Math.tan(PI / 12), t60 = 1 / Math.sqrt(3), aw = 0.075 * Math.SQRT1_2;
+  const STD = {
+    _DOT: { tris: [], dots: [0.5], lines: SEG(TAIL) }, _DOTSMALL: { dots: [0.3125] }, _DOTBLANK: { arcs: CIR(0.5), lines: SEG(TAIL) }, _ORIGIN: { arcs: CIR(0.5), lines: SEG([0, 0, -1, 0]) }, _ORIGIN2: { arcs: [...CIR(0.5), ...CIR(0.25)], lines: SEG(TAIL) },
+    _OPEN: { lines: SEG([-1, t6, 0, 0], [-1, -t6, 0, 0], [0, 0, -1, 0]) }, _OPEN90: { lines: SEG([-0.5, 0.5, 0, 0], [0, 0, -0.5, -0.5], [0, 0, -1, 0]) }, _OPEN30: { lines: SEG([-1, t30, 0, 0], [0, 0, -1, -t30], [0, 0, -1, 0]) },
+    _CLOSED: { lines: SEG([-1, t6, 0, 0], [0, 0, -1, -t6], [-1, t6, -1, -t6], [0, 0, -1, 0]) }, _CLOSEDBLANK: { lines: SEG([-1, t6, 0, 0], [0, 0, -1, -t6], [-1, t6, -1, -t6]) }, _SMALL: { arcs: CIR(0.25) }, _NONE: {},
+    _OBLIQUE: { lines: SEG([-0.5, -0.5, 0.5, 0.5]) }, _ARCHTICK: { tris: TRI([-0.5 + aw, -0.5 - aw, 0.5 + aw, 0.5 - aw, 0.5 - aw, 0.5 + aw], [-0.5 + aw, -0.5 - aw, 0.5 - aw, 0.5 + aw, -0.5 - aw, -0.5 + aw]) },
+    _BOXFILLED: { tris: TRI([-0.5, 0.5, 0.5, 0.5, 0.5, -0.5], [-0.5, 0.5, 0.5, -0.5, -0.5, -0.5]), lines: SEG(TAIL) }, _BOXBLANK: { lines: SEG([-0.5, -0.5, 0.5, -0.5], [0.5, -0.5, 0.5, 0.5], [0.5, 0.5, -0.5, 0.5], [-0.5, 0.5, -0.5, -0.5], TAIL) },
+    _DATUMFILLED: { tris: TRI([0, t60, -1, 0, 0, -t60]) }, _DATUMBLANK: { lines: SEG([0, t60, -1, 0], [-1, 0, 0, -t60], [0, -t60, 0, t60]) },
+    _INTEGRAL: { arcs: [{ c: { x: 0.44488802, y: -0.09133463 }, r: 0.45416667, a1: G.rad(102), a2: G.rad(168) }, { c: { x: -0.44488802, y: 0.09133463 }, r: 0.45416667, a1: G.rad(282), a2: G.rad(348) }] },
+  };
+  /** Tên và nhãn các khối mũi tên chuẩn (hộp thoại Kiểu kích thước) */
+  const ARROWS = [['_ArchTick', 'Gạch kiến trúc'], ['_Oblique', 'Gạch xiên'], ['_Dot', 'Chấm đặc'], ['_DotSmall', 'Chấm nhỏ'], ['_DotBlank', 'Chấm rỗng'], ['_Small', 'Chấm nhỏ rỗng'], ['_Origin', 'Gốc'], ['_Origin2', 'Gốc 2'], ['_Open', 'Mũi tên mở'], ['_Open90', 'Mũi tên mở 90°'], ['_Open30', 'Mũi tên mở 30°'],
+    ['_Closed', 'Mũi tên kín'], ['_ClosedBlank', 'Mũi tên kín rỗng'], ['_BoxFilled', 'Ô vuông đặc'], ['_BoxBlank', 'Ô vuông rỗng'], ['_DatumFilled', 'Tam giác chuẩn đặc'], ['_DatumBlank', 'Tam giác chuẩn rỗng'], ['_Integral', 'Dấu tích phân'], ['_None', 'Không có']];
+  // Các mũi tên này không cắt ngắn đường kích thước, không lật ra ngoài khi chật (như AutoCAD)
+  const FULL = new Set(['_NONE', '_OBLIQUE', '_ARCHTICK', '_INTEGRAL', '_DOTSMALL', '_SMALL']);
+  const bare = (n) => String(n || '').toUpperCase().replace(/^.*\|/, ''); // khối của xref: Tệp|_Dot
+  const isBlk = (n) => !!n && n !== 'closed' && n !== 'tick' && n !== 'dot';
+  /** Chia đa giác đơn thành tam giác (cắt tai) */
+  const ears = (P0) => {
+    const P = P0.filter((p, i) => !G.eq(p, P0[(i + 1) % P0.length], 1e-12)); const cr = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); let A = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; A += p.x * q.y - q.x * p.y; }); if (A < 0) P.reverse();
+    const out = []; let guard = 0; while (P.length > 3 && guard++ < 4000) { let hit = false; for (let i = 0; i < P.length; i++) { const n = P.length, a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n]; if (cr(a, b, c) <= 0) { if (cr(a, b, c) === 0) { P.splice(i, 1); hit = true; break; } continue; } if (P.some((q) => q !== a && q !== b && q !== c && cr(a, b, q) >= 0 && cr(b, c, q) >= 0 && cr(c, a, q) >= 0)) continue; out.push([a, b, c]); P.splice(i, 1); hit = true; break; } if (!hit) break; }
+    if (P.length === 3) out.push(P.slice()); return out;
+  };
+  /** Hình khối mũi tên riêng của bản vẽ → { lines, arcs, tris } đơn vị */
+  const blkShape = new WeakMap();
+  const ofBlock = (b, doc) => {
+    const c = blkShape.get(b); if (c && c.v === (doc.blockVer || 0) && c.n === b.ents.length && c.e === b.ents[0]) return c.s;
+    const s = { lines: [], arcs: [], tris: [], dots: [] }; const o = b.base || { x: 0, y: 0 }; const mv = (p) => ({ x: p.x - o.x, y: p.y - o.y });
+    let L = b.ents; if (L.some((e) => e.type === 'insert')) L = L.flatMap((e) => (e.type === 'insert' ? CAD.Blocks.expand(e, doc) : [e]));
+    for (const e of L) {
+      if (e.type === 'line') s.lines.push([mv(e.p1), mv(e.p2)]);
+      else if (e.type === 'circle') s.arcs.push({ c: mv(e.c), r: e.r, a1: 0, a2: PI }, { c: mv(e.c), r: e.r, a1: PI, a2: 0 });
+      else if (e.type === 'arc') s.arcs.push({ c: mv(e.c), r: e.r, a1: e.a1, a2: e.a2 });
+      else if (e.type === 'solid') { const P = E.solidPts(e).map(mv); s.tris.push([P[0], P[1], P[2]]); if (P.length === 4) s.tris.push([P[0], P[2], P[3]]); }
+      else if (e.type === 'hatch' && CAD.Hatch && CAD.Hatch.isSolid(e)) { for (const l of CAD.Hatch.polys(e)) if (l.length <= 400) s.tris.push(...ears(l.map(mv))); }
+      else if (e.type !== 'attdef' && e.type !== 'point') for (const l of E.tess(e, doc)) for (let i = 1; i < l.length; i++) s.lines.push([mv(l[i - 1]), mv(l[i])]);
+    }
+    blkShape.set(b, { v: doc.blockVer || 0, n: b.ents.length, e: b.ents[0], s }); return s;
+  };
+  /** Hình của mũi tên theo tên khối; null: không có khối (vẽ mũi tên đặc) */
+  const arrowShape = (n, doc) => {
+    if (n === 'dot') return STD._DOTSMALL; if (!isBlk(n)) return null; const u = String(n).toUpperCase(); if (STD[bare(n)]) return STD[bare(n)];
+    const b = doc && doc.blocks && doc.blocks[u]; return b && b.ents ? ofBlock(b, doc) : null;
+  };
+  /** Định nghĩa khối cho mũi tên chuẩn (thêm vào bản vẽ khi chọn trong hộp thoại, để ghi tệp cho AutoCAD) */
+  const defineArrow = (doc, n) => {
+    const u = String(n || '').toUpperCase(); if (!isBlk(n) || doc.blocks[u] || !STD[u]) return; const q = STD[u], ents = []; const P = { layer: '0', color: 'BYBLOCK', lt: 'BYBLOCK', lw: -2 };
+    for (const [a, b] of q.lines || []) ents.push({ type: 'line', p1: G.copy(a), p2: G.copy(b) }); const A = q.arcs || []; for (let i = 0; i < A.length; i++) if (A[i].a1 === 0 && A[i + 1] && A[i + 1].a2 === 0) ents.push({ type: 'circle', c: G.copy(A[i].c), r: A[i++].r }); else ents.push({ type: 'arc', c: G.copy(A[i].c), r: A[i].r, a1: A[i].a1, a2: A[i].a2 });
+    for (const t of q.tris || []) ents.push({ type: 'solid', pts: [t[0], t[1], t[2], t[2]].map(G.copy) }); for (const r of q.dots || []) ents.push(...dotSolids({ x: 0, y: 0 }, r));
+    doc.blocks[u] = { name: (ARROWS.find((x) => x[0].toUpperCase() === u) || [n])[0], base: { x: 0, y: 0 }, ents: ents.map((e) => Object.assign(e, P)) };
+  };
+  /** Chấm đặc → các SOLID bốn đỉnh (đa giác 16 cạnh) */
+  const dotSolids = (c, r) => { const n = 16, V = Array.from({ length: n }, (_, i) => G.polar(c, (i * 2 * PI) / n, r)), out = []; for (let i = 0; i < n / 2 - 1; i++) out.push({ type: 'solid', pts: [V[i], V[i + 1], V[n - 1 - i], V[n - 2 - i]].map(G.copy) }); return out; };
+  /** Tên khối mũi tên theo mã DIMSTYLE (341 đường dẫn, 342 DIMBLK, 343/344 hai đầu) từ biến vẽ p và khối gốc của tệp bk; sah: DIMSAH */
+  const arrowCodes = (p, bk) => {
+    const o = Object.assign({}, bk || {}); if (p.dimblk === 'tick') return { o, sah: null }; const nm = (n) => (n === 'dot' ? '_DotSmall' : isBlk(n) ? n : null);
+    const put = (c, n) => { if (nm(n)) o[c] = nm(n); else delete o[c]; }; put(342, p.dimblk); const sah = !!(p.dimblk1 || p.dimblk2); if (sah) { put(343, p.dimblk1); put(344, p.dimblk2); } return { o, sah };
+  };
+  /** Khối mũi tên chuẩn đọc từ tệp có polyline bề rộng (CADIQQ không giữ bề rộng): dựng lại phần đặc bằng SOLID để hiện và ghi ra vẫn đặc */
+  const solidArrows = (doc) => { for (const u of ['_DOT', '_DOTSMALL', '_ARCHTICK']) { const b = doc.blocks[u]; if (!b || !b.ents || !b.ents.some((e) => e.type === 'pline')) continue; const n = b.name; delete doc.blocks[u]; defineArrow(doc, u); if (n) doc.blocks[u].name = n; } };
+  E.Arrows = { solidify: solidArrows, filled: (n) => { const q = STD[bare(n)]; return q && (q.dots || q.tris) ? q : null; }, codes: arrowCodes, list: ARROWS, isBlk, shape: arrowShape, define: defineArrow, std: (n) => !!STD[String(n || '').toUpperCase()] };
   /** Hình học hiển thị của kích thước: lines, arcs, arrows (tam giác), texts */
   E.dimGeom = (e, st0) => {
     if (e.bg && e.bsig === E.dimSig(e)) return e.bg; // đúng hình AutoCAD đã dựng (kiểu kích thước, mũi tên, chữ của file)
@@ -203,13 +268,20 @@
     const k = st.dimscale || 1;
     const asz = st.dimasz * k, exo = st.dimexo * k, exe = st.dimexe * k, gap = st.dimgap * k, th = st.dimtxt * k;
     const g = { lines: [], arcs: [], arrows: [], texts: [] };
-    const arrow = (tip, dir) => {
-      dir = G.norm(dir);
-      if (st.dimblk === 'tick') {
+    const tick = st.dimblk === 'tick', two = !tick && (st.dimblk1 || st.dimblk2), N = [two ? st.dimblk1 || 'closed' : st.dimblk, two ? st.dimblk2 || 'closed' : st.dimblk];
+    const SH = N.map((n) => (tick ? null : arrowShape(n, CAD.curDoc))); // hình khối của từng đầu (null: tam giác đặc)
+    const full = N.map((n, i) => tick || (!!SH[i] && FULL.has(n === 'dot' ? '_DOTSMALL' : bare(n)))), cut = full.map((f, i) => (f || !SH[i] ? 0 : asz)); // phần đường kích thước nằm dưới mũi tên
+    const arrow = (tip, dir, end = 0) => {
+      dir = G.norm(dir); const q = SH[end];
+      if (tick) {
         const t = G.norm(G.rot(dir, { x: 0, y: 0 }, Math.PI / 4));
         g.lines.push([G.sub(tip, G.mul(t, asz / 2)), G.add(tip, G.mul(t, asz / 2))]);
-      } else if (st.dimblk === 'dot') {
-        g.arrows.push({ dot: true, c: tip, r: asz / 4 });
+      } else if (q) {
+        const T = (p) => ({ x: tip.x + (dir.x * p.x - dir.y * p.y) * asz, y: tip.y + (dir.y * p.x + dir.x * p.y) * asz }), da = Math.atan2(dir.y, dir.x);
+        for (const l of q.lines || []) g.lines.push([T(l[0]), T(l[1])]);
+        for (const a of q.arcs || []) g.arcs.push({ c: T(a.c), r: a.r * asz, a1: G.normAng(a.a1 + da), a2: G.normAng(a.a2 + da) });
+        for (const t of q.tris || []) g.arrows.push({ pts: t.map(T) });
+        for (const r of q.dots || []) g.arrows.push({ dot: true, c: tip, r: r * asz });
       } else {
         const b = G.sub(tip, G.mul(dir, asz)); const n = G.mul(G.perp(dir), asz / 6);
         g.arrows.push({ pts: [tip, G.add(b, n), G.sub(b, n)] });
@@ -226,13 +298,15 @@
       });
       const meas = G.dist(d1, d2);
       const u1 = meas > 1e-9 ? G.norm(G.sub(d1, d2)) : G.mul(u, -1);
-      if (meas >= asz * 2.4 || st.dimblk === 'tick') {
-        g.lines.push([d1, d2]);
-        if (st.dimblk === 'tick') { g.lines.push([G.add(d1, G.mul(u1, exe)), d1], [d2, G.sub(d2, G.mul(u1, exe))]); }
-        arrow(d1, u1); arrow(d2, G.mul(u1, -1));
+      if (meas >= asz * 2.4 || (full[0] && full[1])) {
+        g.lines.push([G.sub(d1, G.mul(u1, cut[0])), G.add(d2, G.mul(u1, cut[1]))]);
+        if (tick) { g.lines.push([G.add(d1, G.mul(u1, exe)), d1], [d2, G.sub(d2, G.mul(u1, exe))]); }
+        arrow(d1, u1, 0); arrow(d2, G.mul(u1, -1), 1);
       } else {
-        g.lines.push([G.add(d1, G.mul(u1, asz * 2)), G.sub(d2, G.mul(u1, asz * 2))]);
-        arrow(d1, G.mul(u1, -1)); arrow(d2, u1);
+        if (SH[0] || SH[1]) { // khối mũi tên: đuôi ra ngoài từng bên, giữa hai đường gióng để trống (như AutoCAD)
+          for (const [d, v, i] of [[d1, u1, 0], [d2, G.mul(u1, -1), 1]]) g.lines.push([G.add(d, G.mul(v, cut[i])), G.add(d, G.mul(v, asz * 2))]);
+        } else g.lines.push([G.add(d1, G.mul(u1, asz * 2)), G.sub(d2, G.mul(u1, asz * 2))]);
+        arrow(d1, G.mul(u1, -1), 0); arrow(d2, u1, 1);
       }
       const rr = readable(Math.atan2(u.y, u.x)); const up = { x: -Math.sin(rr.r), y: Math.cos(rr.r) };
       const tp = e.tp || G.add(G.mid(d1, d2), G.mul(up, gap));
@@ -242,10 +316,10 @@
       const tp = e.tp; const ang = G.ang(e.c, tp); const u = { x: Math.cos(ang), y: Math.sin(ang) };
       const pc = G.polar(e.c, ang, e.r); const outside = G.dist(e.c, tp) > e.r;
       if (e.dt === 'radius') {
-        g.lines.push([e.c, pc]); arrow(pc, u);
+        g.lines.push([e.c, G.sub(pc, G.mul(u, Math.min(cut[1], e.r)))]); arrow(pc, u, 1);
       } else {
         const po = G.polar(e.c, ang + Math.PI, e.r);
-        g.lines.push([po, pc]); arrow(pc, u); arrow(po, G.mul(u, -1));
+        g.lines.push([G.add(po, G.mul(u, Math.min(cut[0], e.r))), G.sub(pc, G.mul(u, Math.min(cut[1], e.r)))]); arrow(pc, u, 1); arrow(po, G.mul(u, -1), 0);
       }
       if (outside) {
         const land = G.add(tp, { x: tp.x >= e.c.x ? 0 : 0, y: 0 });
@@ -263,10 +337,11 @@
         const dq = q ? G.dist(e.c, q) : 0;
         if (r > dq + 1e-9) g.lines.push([G.polar(e.c, a, dq + exo), G.polar(e.c, a, r + exe)]);
       });
-      g.arcs.push({ c: e.c, r, a1: e.a1, a2: e.a2 });
+      const hf = SH.map((q, i) => (cut[i] && asz < r ? Math.asin(asz / 2 / r) : 0)); // khối mũi tên: đuôi nằm trên cung, cung cắt ngắn đúng dây cung cỡ mũi tên
+      if (2 * (hf[0] + hf[1]) < sw) g.arcs.push({ c: e.c, r, a1: e.a1 + 2 * hf[0], a2: e.a2 - 2 * hf[1] });
       const s1 = G.polar(e.c, e.a1, r), s2 = G.polar(e.c, e.a2, r);
-      arrow(s1, { x: Math.sin(e.a1), y: -Math.cos(e.a1) });
-      arrow(s2, { x: -Math.sin(e.a2), y: Math.cos(e.a2) });
+      arrow(s1, { x: Math.sin(e.a1 + hf[0]), y: -Math.cos(e.a1 + hf[0]) }, 0);
+      arrow(s2, { x: -Math.sin(e.a2 - hf[1]), y: Math.cos(e.a2 - hf[1]) }, 1);
       const am = e.a1 + sw / 2; const rr = readable(am - Math.PI / 2);
       const tp = G.polar(e.c, am, r + gap + (rr.flip ? th : 0));
       g.texts.push({ p: tp, rot: rr.r, s, h: th, ha: 1, va: 0 });
@@ -301,7 +376,7 @@
       case 'dim': {
         const g = E.dimGeom(e, E.dimSt(doc, e)); const out = g.lines.map((l) => l.slice());
         g.arcs.forEach((a) => out.push(arcPts(a.c, a.r, a.a1, a.a2)));
-        g.arrows.forEach((a) => { if (a.pts) out.push([...a.pts, a.pts[0]]); });
+        g.arrows.forEach((a) => { if (a.pts) out.push([...a.pts, a.pts[0]]); else out.push(arcPts(a.c, a.r, 0, 0, true)); });
         g.texts.forEach((t) => { const c = E.textCorners({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }); out.push([...c, c[0]]); });
         return out;
       }
@@ -504,7 +579,7 @@
       const g = E.dimGeom(e, E.dimSt(doc, e)); const out = [];
       g.lines.forEach((l) => out.push(mk({ type: 'line', p1: l[0], p2: l[1] })));
       g.arcs.forEach((a) => out.push(mk({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 })));
-      g.arrows.forEach((a) => { if (a.pts) out.push(mk({ type: 'solid', pts: [a.pts[0], a.pts[1], a.pts[2], a.pts[2]] })); else out.push(mk({ type: 'circle', c: a.c, r: a.r })); });
+      g.arrows.forEach((a) => { if (a.pts) out.push(mk({ type: 'solid', pts: [a.pts[0], a.pts[1], a.pts[2], a.pts[2]] })); else dotSolids(a.c, a.r).forEach((x) => out.push(mk(x))); });
       g.texts.forEach((t) => out.push(mk({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va })));
       return out;
     }

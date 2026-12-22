@@ -71,7 +71,7 @@
       const src = (xd.syms && xd.syms.ds) || [];
       if (dims) for (const d of DL.list) {
         const n = pre(d.n), o = src.find((x) => U(x.n) === U(d.n)) || {}; if (has(S.ds, n)) continue;
-        const q = { n, p: Object.assign({}, d.p), g: o.g || [], xm: 1 }; if (o.bk) { q.bk = {}; for (const [c, v] of Object.entries(o.bk)) q.bk[c] = v ? pre(v) : v; } S.ds.push(q);
+        const q = { n, p: Object.assign({}, d.p), g: o.g || [], xm: 1 }; for (const k of ['dimblk', 'dimblk1', 'dimblk2']) if (CAD.E.Arrows.isBlk(q.p[k])) q.p[k] = pre(q.p[k]); if (o.bk) { q.bk = {}; for (const [c, v] of Object.entries(o.bk)) q.bk[c] = v ? pre(v) : v; } S.ds.push(q);
       }
     }
   }

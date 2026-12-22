@@ -926,6 +926,7 @@
       for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
       const post = String(m.get(3) || ''); if ((post.includes('<>') ? post.split('<>')[1] : post) !== (p.dimpost || '')) m.set(3, p.dimpost || '');
       m.set(142, p.dimblk === 'tick' ? (+m.get(142) > 0 ? +m.get(142) : p.dimasz) : 0);
+      const aw = E.Arrows.codes(p, d.bk); if (aw.sah != null) { if (aw.sah) m.set(173, 1); else m.delete(173); }
       for (const c of [...m.keys()].sort((a, b) => a - b)) {
         const v = m.get(c); if (v == null || v === '') { if (c === 3 || c === 4) continue; }
         if (c === 3 || c === 4) w(c, clean(String(v)));
@@ -933,7 +934,7 @@
         else if (isFinite(+v)) w(c, +v);
       }
       const tx = d.tsn && tsByU.get(U(d.tsn)); w(340, tx ? tx.hh : h.styleStd);
-      for (const c of [341, 342, 343, 344]) { const n = d.bk && d.bk[c]; const br = n && brByName.get(U(n)); if (br) w(c, br.h); } // khối mũi tên riêng
+      for (const c of [341, 342, 343, 344]) { const n = aw.o[c]; const br = n && brByName.get(U(n)); if (br) w(c, br.h); } // khối mũi tên riêng
     }
     w(0, 'ENDTAB');
     table('BLOCK_RECORD', h.tBR, brs.length);
@@ -1028,7 +1029,8 @@
     w(9, '$DIMSTYLE'); w(2, cln(curDs.n));
     w(9, '$DIMSCALE'); w(40, ds.dimscale); w(9, '$DIMASZ'); w(40, ds.dimasz); w(9, '$DIMTXT'); w(40, ds.dimtxt);
     w(9, '$DIMEXO'); w(40, ds.dimexo); w(9, '$DIMEXE'); w(40, ds.dimexe); w(9, '$DIMGAP'); w(40, ds.dimgap);
-    w(9, '$DIMTSZ'); w(40, ds.dimblk === 'tick' ? ds.dimasz : 0); w(9, '$DIMTAD'); wi(70, 1); w(9, '$DIMDEC'); wi(70, ds.dimdec);
+    w(9, '$DIMTSZ'); w(40, ds.dimblk === 'tick' ? ds.dimasz : 0);
+    { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); } w(9, '$DIMTAD'); wi(70, 1); w(9, '$DIMDEC'); wi(70, ds.dimdec);
     w(9, '$LUNITS'); wi(70, 2); w(9, '$LUPREC'); wi(70, 4); w(9, '$MEASUREMENT'); wi(70, 1); w(9, '$INSUNITS'); wi(70, 4);
     w(9, '$LWDISPLAY'); wi(290, 0); w(9, '$TILEMODE'); wi(70, doc.isPaper() ? 0 : 1);
     w(9, '$HANDSEED'); w(5, H());

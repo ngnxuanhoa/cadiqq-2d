@@ -1065,7 +1065,9 @@ impl<'a> Writer<'a> {
         hw.bd3(ib); hw.bd3(emin); hw.bd3(emax); hw.rd2(lmin); hw.rd2(lmax); hw.bd(0.0);
         hw.bd3(Z3); hw.bd3(X3); hw.bd3(Y3); H!(5, 0); H!(5, 0); hw.bs(0); H!(5, 0); for _ in 0..6 { hw.bd3(Z3); }
         dim_vars(&mut hw, &dim_cur);
-        H!(5, self.style_h.get("STANDARD").copied().unwrap_or(0)); H!(5, 0); H!(5, 0); H!(5, 0); H!(5, 0); if vv >= 21 { H!(5, 0); H!(5, 0); H!(5, 0); } hw.bsf(dim_cur.g("DIMLWD")); hw.bsf(dim_cur.g("DIMLWE"));
+        H!(5, self.style_h.get("STANDARD").copied().unwrap_or(0)); H!(5, dcur_r.map(|i| self.recs[i].hx(341)).unwrap_or(0));
+        for k in ["$DIMBLK", "$DIMBLK1", "$DIMBLK2"] { let h = self.br_h.get(&self.hv_s(k, 1, "").to_uppercase()).copied().unwrap_or(0); H!(5, h); } // khối mũi tên hiện hành
+        if vv >= 21 { H!(5, 0); H!(5, 0); H!(5, 0); } hw.bsf(dim_cur.g("DIMLWD")); hw.bsf(dim_cur.g("DIMLWE"));
         for t in ["BLOCK_RECORD", "LAYER", "STYLE", "LTYPE", "VIEW", "UCS", "VPORT", "APPID", "DIMSTYLE"] { let c = self.ctl(t); H!(3, c); } if vv < 18 { H!(3, self.vx_ctl); }
         H!(5, self.node_item("ACAD_GROUP")); H!(5, self.node_item("ACAD_MLINESTYLE")); H!(3, self.nod.map(|i| self.recs[i].h()).unwrap_or(0));
         hw.bs(1); hw.bs(70); hw.t(""); hw.t("");

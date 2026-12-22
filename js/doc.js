@@ -446,12 +446,13 @@
     },
     /** Ghi danh sách kiểu kích thước (từ hộp thoại) và đặt kiểu hiện hành; kích thước chưa có kiểu giữ kiểu hiện hành cũ */
     setDims(d, list, cur) {
-      if (!d.syms && list.length === 1 && UP(list[0].n) === 'STANDARD') { d.dimStyle = Object.assign({}, list[0].p); return; }
+      if (!d.syms && list.length === 1 && UP(list[0].n) === 'STANDARD') { const q = d.dimStyle.dimblk; d.dimStyle = Object.assign({}, list[0].p); if (q !== d.dimStyle.dimblk) { delete d.dimStyle.dimblk1; delete d.dimStyle.dimblk2; } CAD.E.Arrows.define(d, d.dimStyle.dimblk); return; }
       const S = Syms.ensure(d), old = S.cds || 'Standard';
       const ds = list.map((x) => {
         const o = S.ds.find((y) => UP(y.n) === UP(x.n)); const r = Object.assign({ g: [] }, o || {}, { n: x.n, p: Object.assign({}, x.p) });
         const op = o && (UP(o.n) === UP(old) ? d.dimStyle : o.p); // đổi kiểu mũi tên trong hộp thoại: bỏ khối mũi tên riêng (DIMBLK…) của bản vẽ
-        if (r.bk && op && op.dimblk !== r.p.dimblk) { r.bk = Object.assign({}, r.bk); delete r.bk[342]; delete r.bk[343]; delete r.bk[344]; r.g = r.g.filter(([c]) => c !== 173); }
+        if (op && op.dimblk !== r.p.dimblk) { delete r.p.dimblk1; delete r.p.dimblk2; }
+        CAD.E.Arrows.define(d, r.p.dimblk); if (r.bk && op && op.dimblk !== r.p.dimblk) { r.bk = Object.assign({}, r.bk); delete r.bk[342]; delete r.bk[343]; delete r.bk[344]; r.g = r.g.filter(([c]) => c !== 173); }
         return r;
       });
       S.ds = ds;

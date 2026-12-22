@@ -471,9 +471,13 @@
     if (ver >= R2007) BS();
     v.DIMTXT = BD(); BD(); v.DIMTSZ = BD(); for (let k = 0; k < 5; k++) BD();
     if (ver <= R14) { T(); T(); T(); T(); T(); }
-    if (ver >= R2000) { BD(); B(); BS(); B(); B(); B(); B(); }
+    if (ver >= R2000) { BD(); B(); BS(); B(); v.DIMSAH = B(); B(); B(); }
     r.cmc(); r.cmc(); r.cmc();
-    if (ver >= R2000) { BS(); v.DIMDEC = BS(); }
+    if (ver >= R2000) {
+      BS(); v.DIMDEC = BS(); for (let k = 0; k < 9; k++) BS(); B(); B(); for (let k = 0; k < 4; k++) BS(); B(); BS();
+      if (ver >= R2007) B(); if (ver >= R2010) { B(); BD(); T(); BD(); T(); }
+      H(); H(); v.DIMBLK = H(); v.DIMBLK1 = H(); v.DIMBLK2 = H(); // khối mũi tên hiện hành
+    }
     return v;
   }
 
@@ -591,6 +595,10 @@
       if (ok(HV.DIMASZ) && HV.DIMASZ > 0) hd.$DIMASZ = { 40: HV.DIMASZ };
       if (ok(HV.DIMTXT) && HV.DIMTXT > 0) hd.$DIMTXT = { 40: HV.DIMTXT };
       if (ok(HV.DIMTSZ) && HV.DIMTSZ >= 0) hd.$DIMTSZ = { 40: HV.DIMTSZ };
+      if (HV.DIMBLK !== undefined) {
+        for (const k of ['DIMBLK', 'DIMBLK1', 'DIMBLK2']) { const b = objs.get(HV[k]); hd['$' + k] = { 1: b && b.type === 'BLOCK_HEADER' ? b.name || '' : '' }; }
+        hd.$DIMSAH = { 70: HV.DIMSAH };
+      }
       if (ok(HV.DIMDEC) && HV.DIMDEC >= 0 && HV.DIMDEC <= 8) hd.$DIMDEC = { 70: HV.DIMDEC };
       res.dwg.hv = HV;
     }

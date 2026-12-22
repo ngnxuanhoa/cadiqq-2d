@@ -1167,7 +1167,7 @@
       const parts = [];
       g.lines.forEach(([a, c]) => parts.push(`<line x1="${X(a)}" y1="${Y(a)}" x2="${X(c)}" y2="${Y(c)}"/>`));
       g.arcs.forEach((a) => parts.push(`<polyline fill="none" points="${E.arcPts(a.c, a.r, a.a1, a.a2).map((p) => X(p) + ',' + Y(p)).join(' ')}"/>`));
-      g.arrows.forEach((a) => { if (a.pts) parts.push(`<polygon fill="currentColor" points="${a.pts.map((p) => X(p) + ',' + Y(p)).join(' ')}"/>`); });
+      g.arrows.forEach((a) => { if (a.dot) parts.push(`<circle fill="currentColor" cx="${X(a.c)}" cy="${Y(a.c)}" r="${G.fmt(a.r, 4)}"/>`); else parts.push(`<polygon fill="currentColor" points="${a.pts.map((p) => X(p) + ',' + Y(p)).join(' ')}"/>`); });
       g.texts.forEach((t) => parts.push(`<text x="${X(t.p)}" y="${Y(t.p)}" font-size="${G.fmt(t.h * 1.35, 3)}" font-family="Arial" fill="currentColor" stroke="none" text-anchor="${['start', 'middle', 'end'][t.ha || 0]}" dominant-baseline="${t.va === 2 ? 'central' : 'alphabetic'}">${esc(t.s)}</text>`));
       return `<svg viewBox="0 0 ${G.fmt(W + 2 * pad, 3)} ${G.fmt(H + 2 * pad, 3)}" width="${w}" height="${hgt}" preserveAspectRatio="xMinYMid meet" style="color:#e8edf3;stroke:#e8edf3;stroke-width:${sw}">${parts.join('')}</svg>`;
     }
@@ -1397,7 +1397,11 @@
       const build = () => {
         const p = st.p; grid.innerHTML = '';
         const f = (k, lbl) => { const i = h('input', { type: 'number', step: 'any', value: p[k] }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v)) p[k] = v; }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
-        const blk = h('select'); [['closed', 'Mũi tên đặc (Cơ khí)'], ['tick', 'Gạch chéo (Kiến trúc)'], ['dot', 'Chấm tròn']].forEach(([v, l]) => blk.append(h('option', { value: v }, l))); blk.value = p.dimblk;
+        const blk = h('select'); if (p.dimblk === 'dot') p.dimblk = '_DotSmall';
+        const AR = E.Arrows, own = Object.entries(app.doc.blocks).filter(([k, b]) => !/^[*_]/.test(k) && b.ents && b.ents.length && !(b.xref)).map(([k, b]) => b.name || k).sort();
+        const std = AR.list.map((a) => a[0]), known = new Set(['closed', 'tick', ...std, ...own]); if (!known.has(p.dimblk)) { const s = std.find((x) => x.toUpperCase() === String(p.dimblk).toUpperCase()); if (s) p.dimblk = s; else own.unshift(p.dimblk); }
+        [['closed', 'Mũi tên đặc (Cơ khí)'], ['tick', 'Gạch chéo (Kiến trúc)'], ...AR.list].forEach(([v, l]) => blk.append(h('option', { value: v }, l)));
+        if (own.length) { const og = h('optgroup', { label: CAD.t('Khối trong bản vẽ') }); own.forEach((n) => og.append(h('option', { value: n }, n))); blk.append(og); } blk.value = p.dimblk;
         blk.addEventListener('change', () => { p.dimblk = blk.value; });
         const post = h('input', { type: 'text', value: p.dimpost || '' }); post.addEventListener('change', () => { p.dimpost = post.value; });
         grid.append(f('dimtxt', 'Cao chữ'), f('dimasz', 'Cỡ mũi tên'), f('dimexo', 'Hở đường gióng'), f('dimexe', 'Vượt đường gióng'),

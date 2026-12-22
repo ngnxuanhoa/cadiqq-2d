@@ -292,9 +292,14 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     if ver >= R2007 { BS!(); }
     v.push(("DIMTXT", HVal::N(BD!()))); BD!(); v.push(("DIMTSZ", HVal::N(BD!()))); for _ in 0..5 { BD!(); }
     if ver <= R14 { T!(); T!(); T!(); T!(); T!(); }
-    if ver >= R2000 { BD!(); B!(); BS!(); B!(); B!(); B!(); B!(); }
+    if ver >= R2000 { BD!(); B!(); BS!(); B!(); v.push(("DIMSAH", HVal::N(B!() as f64))); B!(); B!(); }
     r.cmc(); r.cmc(); r.cmc();
-    if ver >= R2000 { BS!(); v.push(("DIMDEC", HVal::N(BS!() as f64))); }
+    if ver >= R2000 {
+        BS!(); v.push(("DIMDEC", HVal::N(BS!() as f64)));
+        for _ in 0..9 { BS!(); } B!(); B!(); for _ in 0..4 { BS!(); } B!(); BS!();
+        if ver >= R2007 { B!(); } if ver >= R2010 { B!(); BD!(); T!(); BD!(); T!(); }
+        H!(); H!(); for k in ["DIMBLK", "DIMBLK1", "DIMBLK2"] { v.push((k, HVal::N(H!()))); } // khối mũi tên hiện hành
+    }
     v
 }
 
@@ -937,6 +942,12 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("DIMASZ") { if ok(x) && x > 0.0 { hd.push(("$DIMASZ", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("DIMTXT") { if ok(x) && x > 0.0 { hd.push(("$DIMTXT", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("DIMTSZ") { if ok(x) && x >= 0.0 { hd.push(("$DIMTSZ", vec![("40", GV::N(x))])); } }
+        if n("DIMBLK").is_some() {
+            for (k, hk2) in [("DIMBLK", "$DIMBLK"), ("DIMBLK1", "$DIMBLK1"), ("DIMBLK2", "$DIMBLK2")] {
+                let nm = get(n(k)).filter(|&i| gtype(&objs[i].1) == "BLOCK_HEADER").map(|i| name_of(&objs[i].1)).unwrap_or_default(); hd.push((hk2, vec![("1", GV::S(nm))]));
+            }
+            hd.push(("$DIMSAH", vec![("70", GV::N(n("DIMSAH").unwrap_or(0.0)))]));
+        }
         if let Some(x) = n("DIMDEC") { if ok(x) && (0.0..=8.0).contains(&x) { hd.push(("$DIMDEC", vec![("70", GV::N(x))])); } }
     }
     if let Some(f) = objs.iter().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }

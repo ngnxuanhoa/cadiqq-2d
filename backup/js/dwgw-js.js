@@ -752,6 +752,7 @@
 
     /* ================== Header ================== */
     const now = CAD.DWG.FIX_NOW != null ? new Date(CAD.DWG.FIX_NOW) : new Date(); /* FIX_NOW / FIX_RAND: cố định để phép thử so từng byte */ const jd = now.getTime() / 864e5 + 2440587.5; const jDay = Math.floor(jd), jMs = Math.round((jd - jDay) * 864e5);
+    const dimCurR = (tables.DIMSTYLE || { items: [] }).items.find((x) => fs_(x, 2).toUpperCase() === String(hvS('$DIMSTYLE', 2, 'Standard')).toUpperCase());
     const dimCur = dimOf((tables.DIMSTYLE || { items: [] }).items.find((x) => fs_(x, 2).toUpperCase() === String(hvS('$DIMSTYLE', 2, 'Standard')).toUpperCase()));
     for (const k of Object.keys(DIMDEF)) { const c = DIMCODE[k]; const hv = HV['$' + k]; if (hv) { const v = Object.values(hv)[0]; if (v != null) dimCur[k] = typeof DIMDEF[k] === 'string' ? v : pf(v); } void c; }
     const guid = () => '{' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => { const r = (CAD.DWG.FIX_RAND ? CAD.DWG.FIX_RAND() : Math.random()) * 16 | 0; return (ch === 'x' ? r : (r & 3) | 8).toString(16).toUpperCase(); }) + '}';
@@ -792,7 +793,7 @@
       w.bd3(P3('$INSBASE', Z3)); w.bd3(P3('$EXTMIN', Z3)); w.bd3(P3('$EXTMAX', Z3)); w.rd2(P3('$LIMMIN', Z3)); w.rd2(P3('$LIMMAX', { x: 420, y: 297 })); w.bd(0);
       w.bd3(Z3); w.bd3(X3); w.bd3(Y3); H(5, 0); H(5, 0); w.bs(0); H(5, 0); for (let k = 0; k < 6; k++) w.bd3(Z3);
       dimVars(w, dimCur, true);
-      H(5, styleH.get('STANDARD') || 0); H(5, 0); H(5, 0); H(5, 0); H(5, 0); if (VER >= 21) { H(5, 0); H(5, 0); H(5, 0); } w.bs(dimCur.DIMLWD); w.bs(dimCur.DIMLWE);
+      H(5, styleH.get('STANDARD') || 0); H(5, (dimCurR && parseInt(fs_(dimCurR, 341, '0'), 16)) || 0); for (const k of ['$DIMBLK', '$DIMBLK1', '$DIMBLK2']) H(5, brH.get(String(hvS(k, 1, '')).toUpperCase()) || 0); if (VER >= 21) { H(5, 0); H(5, 0); H(5, 0); } w.bs(dimCur.DIMLWD); w.bs(dimCur.DIMLWE);
       H(3, ctl('BLOCK_RECORD')); H(3, ctl('LAYER')); H(3, ctl('STYLE')); H(3, ctl('LTYPE')); H(3, ctl('VIEW')); H(3, ctl('UCS')); H(3, ctl('VPORT')); H(3, ctl('APPID')); H(3, ctl('DIMSTYLE')); if (VER < 18) H(3, vxCtl);
       H(5, nodItem('ACAD_GROUP')); H(5, nodItem('ACAD_MLINESTYLE')); H(3, nod ? nod.h : 0);
       w.bs(1); w.bs(70); w.t(''); w.t('');

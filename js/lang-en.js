@@ -333,6 +333,7 @@
     '+ Layer mới': '+ New layer', 'Nạp bộ layer mẫu…': 'Load layer template…', 'Quản lý Layer': 'Layer Manager',
     'Chế độ bắt điểm đối tượng (F3)': 'Object snap modes (F3)', 'Bước lưới/SNAP': 'Grid/SNAP spacing', 'Góc POLAR': 'POLAR angle',
     'Thiết lập bản vẽ (DSETTINGS)': 'Drafting settings (DSETTINGS)', 'Mũi tên đặc (Cơ khí)': 'Closed filled arrow (Mechanical)', 'Gạch chéo (Kiến trúc)': 'Architectural tick',
+    'Gạch kiến trúc': 'Architectural tick (block)', 'Gạch xiên': 'Oblique', 'Chấm đặc': 'Dot', 'Chấm nhỏ': 'Dot small', 'Chấm rỗng': 'Dot blank', 'Chấm nhỏ rỗng': 'Dot small blank', 'Gốc': 'Origin indicator', 'Gốc 2': 'Origin indicator 2', 'Mũi tên mở': 'Open', 'Mũi tên mở 90°': 'Right angle', 'Mũi tên mở 30°': 'Open 30', 'Mũi tên kín': 'Closed', 'Mũi tên kín rỗng': 'Closed blank', 'Ô vuông đặc': 'Box filled', 'Ô vuông rỗng': 'Box', 'Tam giác chuẩn đặc': 'Datum triangle filled', 'Tam giác chuẩn rỗng': 'Datum triangle', 'Dấu tích phân': 'Integral',
     'Chấm tròn': 'Dot', 'Cỡ mũi tên': 'Arrow size', 'Hở đường gióng': 'Extension line offset', 'Vượt đường gióng': 'Extension beyond dim line', 'Khe chữ': 'Text gap',
     'Số thập phân': 'Decimal places', 'TP góc': 'Angle decimals', 'Tỉ lệ tổng (DIMSCALE)': 'Overall scale (DIMSCALE)', 'Ký hiệu đầu': 'Prefix', 'Hậu tố': 'Suffix',
     'Kiểu kích thước (DIMSTYLE)': 'Dimension style (DIMSTYLE)',

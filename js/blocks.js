@@ -490,7 +490,10 @@
   /** Các khối đang được dùng (kể cả lồng nhau) */
   function usedNames(doc) {
     const used = new Set(); const visit = (list) => { for (const e of list) if (e.type === 'insert') { const k = String(e.name).toUpperCase(); if (!used.has(k)) { used.add(k); const b = doc.blocks[k]; if (b) visit(b.ents); } } };
-    visit(doc.allEntities ? doc.allEntities() : doc.entities); return used;
+    visit(doc.allEntities ? doc.allEntities() : doc.entities);
+    const S = doc.syms, names = []; for (const p of [doc.dimStyle, ...((S && S.ds) || []).map((d) => d.p)]) if (p) names.push(p.dimblk, p.dimblk1, p.dimblk2); for (const d of (S && S.ds) || []) names.push(...Object.values(d.bk || {})); // khối mũi tên của kiểu kích thước
+    for (const n of names) { const k = String(n || '').toUpperCase(); if (E.Arrows.isBlk(n) && doc.blocks[k] && !used.has(k)) { used.add(k); visit(doc.blocks[k].ents || []); } }
+    return used;
   }
   /** Khối cần ghi khi lưu: mọi khối có tên (như AutoCAD, giữ đến khi PURGE) + khối vô danh còn được dùng, kể cả khối lồng bên trong */
   function keepNames(doc) {

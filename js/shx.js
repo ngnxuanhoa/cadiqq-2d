@@ -17,7 +17,7 @@
     const m = /AutoCAD-86 (shapes|unifont|bigfont) (\d\.\d)/i.exec(head); if (!m) throw new Error('Không phải tệp phông SHX');
     const kind = m[1].toLowerCase(); const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     const u16 = (k) => dv.getUint16(k, true);
-    const defs = new Map(); const F = { kind, above: 1, below: 0, modes: 0, defs, ranges: [], name: '', cache: new Map() };
+    const defs = new Map(); const F = { kind, above: 1, below: 0, modes: 0, defs, ranges: [], width: 1, name: '', cache: new Map() };
     const info = (b) => { if (b && b.length >= 2) { F.above = b[0] || 1; F.below = b[1]; F.modes = b[2] || 0; } };
     if (kind === 'shapes') {
       i += 4; const n = u16(i); i += 2; const idx = [];
@@ -40,7 +40,7 @@
         const code = u16(i), len = u16(i + 2), off = dv.getUint32(i + 4, true); i += 8;
         if (!len || off + len > u8.length) continue;
         const [nm, j] = cstr(u8, off); const body = u8.subarray(j, off + len);
-        if (code === 0) { F.name = nm; F.above = body[0] || 0; F.below = 0; F.modes = body[2] || 0; } else defs.set(code, body); // above = 0 (vd gbcbig): đo sau
+        if (code === 0) { F.name = nm; F.above = body[0] || 0; F.below = 0; F.modes = body[2] || 0; F.width = body[3] || F.above || 1; } else defs.set(code, body); // above = 0 (vd gbcbig): đo sau
       }
     }
     return F;
@@ -95,9 +95,11 @@
           else code = b[i++];
           if (skip || depth > 8) return true;
           const sub = F.defs.get(code); if (!sub) return true;
-          if (ext) { // bigfont mở rộng: đặt hình con vào ô (gốc x, y; rộng; cao)
-            const sc0 = st.sc, x0 = st.x, y0 = st.y; st.x += ext[0] * st.sc; st.y += ext[1] * st.sc; st.sc *= (ext[3] || F.above) / (F.above || 1); st.cur = null;
-            run(F, sub, st, depth + 1); st.sc = sc0; st.x = x0 + (ext[2] || 0) * sc0; st.y = y0; st.cur = null;
+          if (ext) { // bigfont mở rộng: đặt nét con vào ô (gốc x, y; rộng; cao), co riêng từng chiều theo ô chuẩn của phông; xong bút về chỗ cũ
+            const g = { x: 0, y: 0, sc: 1, pen: true, stack: [], polys: [], cur: null }; run(F, sub, g, depth + 1);
+            const kx = ((ext[2] || F.width) / F.width) * st.sc, ky = ((ext[3] || F.above) / (F.above || 1)) * st.sc, x0 = st.x + ext[0] * st.sc, y0 = st.y + ext[1] * st.sc;
+            for (const P of g.polys) { const o = new Array(P.length); for (let q = 0; q < P.length; q += 2) { o[q] = x0 + P[q] * kx; o[q + 1] = y0 + P[q + 1] * ky; } st.polys.push(o); }
+            st.cur = null;
           } else { const pen = st.pen; run(F, sub, st, depth + 1); st.pen = pen; }
           return true;
         }
@@ -184,7 +186,7 @@
     revCache.set(k, m); return m;
   };
   /** Bảng mã của bigfont theo tên tệp (gbcbig, chineset, whgtxt, extfont…); không đoán được: GBK */
-  const bigEnc = (B) => { const n = B.file || ''; return /^(gb|hz)/i.test(n) ? 'gbk' : /big5|chineset|^ct/i.test(n) ? 'big5' : /^wh|kor|^ks/i.test(n) ? 'euc-kr' : /ext|jis|japan|^@/i.test(n) ? 'shift_jis' : 'gbk'; };
+  const bigEnc = (B) => { const n = B.file || ''; return /^(gb|hz)/i.test(n) ? 'gbk' : /big5|chineset|^ct/i.test(n) ? 'big5' : /^wh|kor|^ks/i.test(n) ? 'euc-kr' : /ext|jis|japan|^@|^bigfont/i.test(n) ? 'shift_jis' : 'gbk'; };
   function glyphFor(fo, ch) {
     const { F, B } = fo; const u = ch.codePointAt(0);
     const sp = SPECIAL[ch];

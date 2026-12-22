@@ -2663,14 +2663,36 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     const d3 = new CAD.Doc(); CAD.curDoc = d3; const L0 = { layer: '0' };
     d3.blocks._ARCHTICK = { name: '_ArchTick', base: { x: 0, y: 0 }, ents: [Object.assign({ type: 'line', p1: { x: -0.5, y: -0.5 }, p2: { x: 0.5, y: 0.5 } }, L0)] };
     d3.blocks.MUITEN = { name: 'MuiTen', base: { x: 0, y: 0 }, ents: [Object.assign({ type: 'circle', c: { x: 0, y: 0 }, r: 0.5 }, L0)] };
-    d3.syms = { ts: [], cts: 'Standard', ds: [{ n: 'Standard', p: Object.assign({}, CAD.DEFAULT_DIMSTYLE), g: [] }, { n: 'KT', p: Object.assign({}, CAD.DEFAULT_DIMSTYLE, { dimblk: 'tick' }), g: [], bk: { 342: '_ArchTick', 341: 'MuiTen' } }], cds: 'Standard', gr: [] };
+    d3.syms = { ts: [], cts: 'Standard', ds: [{ n: 'Standard', p: Object.assign({}, CAD.DEFAULT_DIMSTYLE), g: [] }, { n: 'KT', p: Object.assign({}, CAD.DEFAULT_DIMSTYLE, { dimblk: '_ArchTick' }), g: [], bk: { 342: '_ArchTick', 341: 'MuiTen' } }], cds: 'Standard', gr: [] };
     d3.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, layer: '0' });
     for (const [nm, r] of [['R2018', back(CAD.DXF.save(d3, { version: 'R2018' }))], ['DWG', back(CAD.DWG.write(d3, { version: 'AC1032' }))], ['R12', back(CAD.DXF.save(d3, { version: 'R12' }))]]) {
       const k = r.syms && r.syms.ds.find((x) => x.n.toUpperCase() === 'KT');
-      ok(k && k.bk && k.bk[342] === '_ArchTick' && (nm === 'R12' || k.bk[341] === 'MuiTen') && k.p.dimblk === 'tick', `${nm}: giữ khối mũi tên riêng của kiểu kích thước (DIMBLK, DIMLDRBLK)`);
+      ok(k && k.bk && k.bk[342] === '_ArchTick' && (nm === 'R12' || k.bk[341] === 'MuiTen') && String(k.p.dimblk).toUpperCase() === '_ARCHTICK', `${nm}: giữ khối mũi tên riêng của kiểu kích thước (DIMBLK, DIMLDRBLK)`);
     }
     const Y = CAD.Syms; CAD.curDoc = d3; const li = Y.dimList(d3).list; li[1].p.dimblk = 'closed'; Y.setDims(d3, li, 'Standard');
     ok(!d3.syms.ds[1].bk[342] && d3.syms.ds[1].bk[341] === 'MuiTen', 'đổi kiểu mũi tên trong hộp thoại: bỏ khối mũi tên riêng (giữ mũi tên đường dẫn)');
+    // bigfont mở rộng: nét con đặt vào ô (x, y, rộng, cao), co riêng từng chiều, bút về chỗ cũ (phông tự tạo)
+    { const hb = Array.from('AutoCAD-86 bigfont 1.0\r\n\x1a', (c) => c.charCodeAt(0)); const D = [[0, [66, 0, 15, 0, 2, 14, 0]], [0x0101, [66, 0, 8, 14, 15, 0]], [0x8140, [66, 0, 7, 0, 1, 1, 2, 3, 7, 5, 2, 8, 18, 0, 0]]];
+      let off = hb.length + 6 + 4 + D.length * 8; const ix = [], bd = []; for (const [c, b] of D) { ix.push(...u16(c), ...u16(b.length), ...u32(off)); bd.push(...b); off += b.length; }
+      const B = CAD.SHX.parse(new Uint8Array([...hb, 8, 0, ...u16(D.length), ...u16(1), ...u16(0x81), ...u16(0x9f), ...ix, ...bd])); const g = CAD.SHX.glyph(B, 0x8140);
+      ok(B.width === 14 && B.above === 15 && g && g.polys.length === 1 && g.polys[0].map((v) => +v.toFixed(9)).join() === '2,3,9,8' && g.adv === 18, 'SHX: bigfont mở rộng đặt nét con đúng ô, đúng bước chữ'); }
+    // hình khối mũi tên: số đo theo AutoCAD 2027 (cỡ mũi tên 2.5)
+    { const q = new CAD.Doc(); CAD.curDoc = q; const st = (o) => Object.assign({}, CAD.DEFAULT_DIMSTYLE, o); const P = (x, y) => ({ x, y }); const dim = (w) => ({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(w, 0), p3: P(w / 2, 10), rot: 0, layer: '0' });
+      const has = (g, a, b, c, e) => g.lines.some((l) => [[l[0], l[1]], [l[1], l[0]]].some(([u, v]) => Math.hypot(u.x - a, u.y - b) + Math.hypot(v.x - c, v.y - e) < 1e-6)); const geo = (w, o) => E.dimGeom(dim(w), st(o));
+      let g = geo(50, { dimblk: '_Open90' }); ok(has(g, 2.5, 10, 47.5, 10) && has(g, 0, 10, 1.25, 11.25) && has(g, 50, 10, 48.75, 8.75) && !g.arrows.length, 'mũi tên _Open90: hai nét 45°, đường kích thước cắt ngắn cỡ mũi tên');
+      g = geo(50, { dimblk: '_DotSmall' }); ok(has(g, 0, 10, 50, 10) && g.arrows.length === 2 && g.arrows.every((a) => a.dot && Math.abs(a.r - 0.78125) < 1e-9), 'mũi tên _DotSmall: chấm đặc, đường kích thước liền');
+      g = geo(4, { dimblk: '_Dot' }); ok(has(g, -2.5, 10, -5, 10) && has(g, 6.5, 10, 9, 10) && !has(g, 0, 10, 4, 10), 'chỗ hẹp: mũi tên khối lật ra ngoài');
+      g = geo(4, { dimblk: '_ArchTick' }); ok(has(g, 0, 10, 4, 10) && g.arrows.length === 4, 'chỗ hẹp: gạch kiến trúc không lật');
+      ok(E.Arrows.list.every(([n]) => { const x = geo(50, { dimblk: n }); return x.lines.concat(x.arcs.map((a) => [a.c])).flat().every((p) => isFinite(p.x) && isFinite(p.y)); }), 'mọi mũi tên chuẩn dựng được hình');
+      q.blocks.RIENG = { name: 'Rieng', base: P(1, 0), ents: [{ type: 'line', p1: P(1, 0), p2: P(0, 1), layer: '0' }, { type: 'solid', pts: [P(1, 0), P(0, 0), P(0, -1), P(0, -1)], layer: '0' }] };
+      g = geo(50, { dimblk: 'Rieng' }); ok(has(g, 50, 10, 47.5, 12.5) && has(g, 0, 10, 2.5, 7.5) && g.arrows.length === 2, 'mũi tên là khối riêng của bản vẽ (điểm gốc, xoay hai đầu)');
+      const DL = Y.dimList(q).list; Y.setDims(q, [DL[0], { n: 'MO', p: st({ dimblk: '_Open30' }) }, { n: 'RI', p: st({ dimblk: 'Rieng' }) }], 'RI'); q.syms.ds.push({ n: 'HAI', p: st({ dimblk1: '_Dot', dimblk2: 'Rieng' }), g: [] }); E.Arrows.define(q, '_Dot');
+      ok(q.blocks._OPEN30 && q.blocks._OPEN30.ents.length === 3 && CAD.Blocks.usedNames(q).has('RIENG'), 'chọn mũi tên chuẩn: thêm khối; khối đang làm mũi tên không bị PURGE');
+      for (const n of ['MO', 'RI', 'HAI']) q.add(Object.assign(dim(50), { dst: n }));
+      for (const v of ['AC1015', 'AC1024', 'AC1032']) { const fx = () => { CAD.DWG.FIX_NOW = Date.UTC(2026, 0, 2); let sd = 7; CAD.DWG.FIX_RAND = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; }; }; fx(); const a = CAD.DWGJS.write(q, { version: v }); fx(); const b = CAD.DWG.write(q, { version: v }); delete CAD.DWG.FIX_NOW; delete CAD.DWG.FIX_RAND; ok(a.length === b.length && a.every((x, i) => x === b[i]), `DWG Rust = JS từng byte: mũi tên khối ${v}`); }
+      for (const [nm, r] of [['R2018', back(CAD.DXF.save(q, { version: 'R2018' }))], ['DWG', back(CAD.DWG.write(q, { version: 'AC1032' }))], ['DWG 2000', back(CAD.DWG.write(q, { version: 'AC1015' }))], ['R12', back(CAD.DXF.save(q, { version: 'R12' }))]]) {
+        const S2 = (n) => r.syms.ds.find((x) => x.n.toUpperCase() === n).p, U = (x) => String(x).toUpperCase(); ok(U(S2('MO').dimblk) === '_OPEN30' && U(S2('RI').dimblk) === 'RIENG' && U(S2('HAI').dimblk1) === '_DOT' && U(S2('HAI').dimblk2) === 'RIENG' && U(r.dimStyle.dimblk) === 'RIENG', `${nm}: DIMBLK, DIMBLK1/2, mũi tên hiện hành đọc lại đúng`); }
+      const x = E.explode(Object.assign(dim(50), { ds: st({ dimblk: '_Dot' }) }), q); ok(x.filter((e) => e.type === 'solid').length === 14 && !x.some((e) => e.type === 'circle'), 'EXPLODE: chấm đặc thành SOLID'); }
     CAD.curDoc = null;
   }
 

@@ -286,12 +286,16 @@
 
   /** Hình khối *D của kích thước (AutoCAD dựng sẵn theo kiểu kích thước của file) → { lines, arcs, arrows, texts } */
   function dimBlockGeom(raw, o, ctx) {
-    const g = { lines: [], arcs: [], arrows: [], texts: [] };
+    const g = { lines: [], arcs: [], arrows: [], texts: [] }, ins = [];
     const walk = (list, depth) => {
       for (const e of list) {
         switch (e.type) {
           case 'insert': { // mũi tên là khối (_ArchTick, _Oblique, khối riêng…)
-            const rb = ctx.blocks[String(e.name).toUpperCase()]; if (!rb || depth > 6) break;
+            const rb = ctx.blocks[String(e.name).toUpperCase()]; if (!depth) { ins.push((rb && rb.name) || String(e.name)); ins.s = Math.abs(e.sx) || 0; }
+            { const q = !depth && E.Arrows.filled(e.name); if (q) { // khối chuẩn có phần đặc (polyline bề rộng): dùng hình dựng sẵn
+              const cs = Math.cos(e.rot || 0), sn = Math.sin(e.rot || 0), T = (p) => ({ x: e.p.x + cs * p.x * e.sx - sn * p.y * e.sy, y: e.p.y + sn * p.x * e.sx + cs * p.y * e.sy });
+              for (const l of q.lines || []) g.lines.push(l.map(T)); for (const t of q.tris || []) g.arrows.push({ pts: t.map(T) }); for (const r2 of q.dots || []) g.arrows.push({ dot: true, c: T({ x: 0, y: 0 }), r: r2 * Math.abs(e.sx) }); break; } }
+            if (!rb || depth > 6) break;
             walk(expandBlock(rb, CAD.Blocks.insMatrix(e, { base: rb.base || { x: 0, y: 0 } }), e, ctx, depth + 1), depth + 1); break;
           }
           case 'line': g.lines.push([e.p1, e.p2]); break;
@@ -305,7 +309,7 @@
       }
     };
     walk(expandBlock(raw, [1, 0, 0, 1, 0, 0], o, ctx, 0), 0);
-    return g.lines.length + g.arcs.length + g.arrows.length + g.texts.length ? g : null;
+    if (!(g.lines.length + g.arcs.length + g.arrows.length + g.texts.length)) return null; o._ins = ins; return g;
   }
   /** Gắn hình khối *D vào kích thước; kiểu dự phòng (khi kích thước bị sửa) suy từ cỡ chữ trong khối */
   /* ---------- Kiểu chữ (STYLE), kiểu kích thước (DIMSTYLE), nhóm (GROUP) → doc.syms ----------
@@ -322,11 +326,15 @@
     if (pf(m.get(142)) > 0) p.dimblk = 'tick';
     return p;
   }
-  /** Mũi tên là khối (DIMBLK…): tên khối mũi tên chuẩn của AutoCAD → kiểu CADIQQ vẽ được (gạch xiên, chấm); khác: giữ mũi tên kín */
-  const ARROW_KIND = { _ARCHTICK: 'tick', _OBLIQUE: 'tick', _INTEGRAL: 'tick', _DOT: 'dot', _DOTSMALL: 'dot', _DOTBLANK: 'dot', _SMALL: 'dot' };
-  CAD.DXF_ARROW_KIND = ARROW_KIND;
   /** Mã DXF của DIMSTYLE không giữ trong g: tên, handle, lớp con, handle kiểu chữ / mũi tên / kiểu đường, dữ liệu mở rộng */
   const dsSkip = (c) => c === 2 || c === 5 || c === 105 || c === 70 || c === 100 || c === 102 || c === 330 || (c >= 340 && c <= 347) || c >= 1000;
+  /** Mũi tên hiện hành ở phần đầu tệp ($DIMBLK, $DIMSAH, $DIMBLK1/2; tên khối chuẩn có thể thiếu dấu _) → biến kiểu kích thước; null: tệp không ghi */
+  function hdrArrows(h, doc) {
+    if (!h.$DIMBLK) return null; const nm = (v) => { const s = String((v && v[1]) || '').trim(); if (!s) return 'closed'; const u = s.toUpperCase(); const k = doc.blocks[u] ? u : '_' + u; return doc.blocks[k] ? doc.blocks[k].name || k : E.Arrows.std(k) ? (E.Arrows.list.find((a) => a[0].toUpperCase() === k) || [k])[0] : 'closed'; };
+    const o = { dimblk: nm(h.$DIMBLK), dimblk1: undefined, dimblk2: undefined }; if (h.$DIMSAH && pi(h.$DIMSAH[70])) { o.dimblk1 = nm(h.$DIMBLK1); o.dimblk2 = nm(h.$DIMBLK2); } return o;
+  }
+  /** Tên khối mũi tên trong DXF R12: chữ hoa, khối chuẩn bỏ dấu _ (như AutoCAD ghi) */
+  const r12Arrow = (n) => { const u = String(n).toUpperCase(); return E.Arrows.std(u) ? u.slice(1) : u; };
   function loadSyms(doc, r, hmap) {
     const T = r.tblObjs || []; if (!T.length) return;
     const M = (o) => { const m = new Map(); for (const [c, v] of o.g) if (!m.has(c)) m.set(c, v); return m; };
@@ -344,8 +352,8 @@
       const d = { n, p: dsProps(m), g: o.g.filter(([c]) => !dsSkip(c)) }; const tsn = stByH.get(hx(m.get(340))); if (tsn && tsn.toUpperCase() !== 'STANDARD') d.tsn = tsn;
       // khối mũi tên riêng: 341 DIMLDRBLK, 342 DIMBLK, 343 DIMBLK1, 344 DIMBLK2 (handle BLOCK_RECORD → tên khối)
       for (const c of [341, 342, 343, 344]) { const k = (r.blockRecords || {})[hx(m.get(c))]; if (k && doc.blocks[k]) (d.bk = d.bk || {})[c] = doc.blocks[k].name || k; }
-      if (!d.bk && m.has(105) === false) for (const [c, c2] of [[5, 342], [6, 343], [7, 344]]) { const k = nm(m.get(c)).toUpperCase(); if (k && doc.blocks[k]) (d.bk = d.bk || {})[c2] = doc.blocks[k].name || k; } // R12: tên khối
-      if (d.bk && !(pf(m.get(142)) > 0)) { const a = d.bk[pi(m.get(173)) ? 343 : 342]; const kd = a && ARROW_KIND[String(a).toUpperCase()]; if (kd) d.p.dimblk = kd; }
+      if (!d.bk && m.has(105) === false) for (const [c, c2] of [[5, 342], [6, 343], [7, 344]]) { let k = nm(m.get(c)).toUpperCase(); if (k && !doc.blocks[k]) { k = '_' + k; if (!doc.blocks[k] && E.Arrows.std(k)) E.Arrows.define(doc, k); } if (k && doc.blocks[k]) (d.bk = d.bk || {})[c2] = doc.blocks[k].name || k; } // R12: tên khối
+      if (d.bk && !(pf(m.get(142)) > 0)) { if (d.bk[342]) d.p.dimblk = d.bk[342]; if (pi(m.get(173))) { d.p.dimblk1 = d.bk[343] || 'closed'; d.p.dimblk2 = d.bk[344] || 'closed'; } }
       ds.push(d);
     }
     const grpByH = new Map(); for (const o of T) if (o.type === 'GROUP') grpByH.set(hx(gv(o, 5, '')), o);
@@ -365,22 +373,36 @@
     const h = r.header || {};
     const cts = h.$TEXTSTYLE ? nm(h.$TEXTSTYLE[7]) : 'Standard', cds = h.$DIMSTYLE ? nm(h.$DIMSTYLE[2]) : 'Standard';
     const std = (x) => !x || x.toUpperCase() === 'STANDARD';
-    if (ts.length <= 1 && ds.length <= 1 && !gr.length && std(cts) && std(cds)) return;
+    if (ts.length <= 1 && ds.length <= 1 && !gr.length && std(cts) && std(cds) && !ds.some((d) => d.bk)) { const a = hdrArrows(r.header || {}, doc); if (!a || a.dimblk === 'closed' && !a.dimblk1) return; if (!ds.length) { if (!(doc.dimStyle.dimblk === 'tick')) { Object.assign(doc.dimStyle, a); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k]; } return; } }
     doc.syms = { ts, cts: cts || 'Standard', ds, cds: cds || 'Standard', gr };
     const cur = ds.find((d) => d.n.toUpperCase() === doc.syms.cds.toUpperCase());
     if (cur) { // kiểu hiện hành: biến của kiểu + biến header (ghi đè hiện hành)
       const D = doc.dimStyle, ov = {}; for (const [k, v] of [['dimscale', '$DIMSCALE'], ['dimtxt', '$DIMTXT'], ['dimasz', '$DIMASZ'], ['dimdec', '$DIMDEC']]) if (h[v]) ov[k] = D[k];
-      if (h.$DIMTSZ) ov.dimblk = pf(h.$DIMTSZ[40]) > 0 ? 'tick' : cur.p.dimblk;
-      doc.dimStyle = Object.assign({}, cur.p, ov); cur.p = Object.assign({}, doc.dimStyle);
+      if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) ov.dimblk = 'tick'; else if (h.$DIMBLK || h.$DIMTSZ) Object.assign(ov, hdrArrows(h, doc) || {});
+      if (h.$DIMTSZ && ov.dimblk !== 'tick' && !h.$DIMBLK && cur.p.dimblk === 'tick') ov.dimblk = 'tick';
+      doc.dimStyle = Object.assign({}, cur.p, ov); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k];
+      doc.dimStyle = Object.assign({}, doc.dimStyle); cur.p = Object.assign({}, doc.dimStyle);
     }
+  }
+  /** Kích thước nhập vào: cỡ đường gióng, khe chữ, mũi tên lấy theo kiểu của nó khi cỡ chữ trùng kiểu (không trùng: kích thước có biến riêng, giữ ước lượng) */
+  function dimSizes(doc) {
+    const fix = (e) => {
+      if (e.type !== 'dim' || !e.ds) return; const p = E.dimSt(doc, e), k = (p && p.dimscale) || 1, q = e.ds; if (!p || !(p.dimtxt > 0) || Math.abs(p.dimtxt * k - q.dimtxt) > 1e-6 * q.dimtxt) return;
+      const blk = E.Arrows.isBlk(q.dimblk); if (blk && Math.abs(p.dimasz * k - q.dimasz) > 1e-6 * q.dimasz) return;
+      q.dimasz = p.dimasz * k; for (const f of ['dimexo', 'dimexe', 'dimgap']) if (Number.isFinite(p[f])) q[f] = p[f] * k;
+    };
+    (doc.allEntities ? doc.allEntities() : doc.entities).forEach(fix); for (const b of Object.values(doc.blocks)) if (b && b.ents) b.ents.forEach(fix);
   }
   function attachDimBlock(rec, o, ctx) {
     const bn = (gv(rec, 2, '') || '').trim().toUpperCase(); const raw = bn && ctx.blocks[bn]; if (!raw) return o;
     let g = null; try { g = dimBlockGeom(raw, o, ctx); } catch (err) { g = null; }
     if (!g) return o;
-    o.bg = g; o.bsig = E.dimSig(o);
-    const th = g.texts.length ? g.texts[0].h : 0;
-    if (th > 0) o.ds = { dimscale: 1, dimtxt: th, dimasz: th, dimexo: th * 0.5, dimexe: th * 0.6, dimgap: th * 0.4, dimblk: g.arrows.length ? 'closed' : 'tick' };
+    o.bg = g; o.bsig = E.dimSig(o); const ins = o._ins || []; delete o._ins;
+    const th = g.texts.length ? g.texts[0].h : 0; const u0 = o.dt === 'linear' || o.dt === 'aligned' ? E.dimDir(o) : null; // không khối, không tam giác: gạch xiên (DIMTSZ) nếu có nét chéo so với đường kích thước
+    const slant = !u0 || g.lines.some((l) => { const v = G.norm(G.sub(l[1], l[0])); const c = Math.abs(G.dot(v, u0)); return c > 0.6 && c < 0.8; });
+    if (th > 0) o.ds = { dimscale: 1, dimtxt: th, dimasz: th, dimexo: th * 0.5, dimexe: th * 0.6, dimgap: th * 0.4, dimblk: ins.length ? ins[0] : g.arrows.length ? 'closed' : slant ? 'tick' : '_None' };
+    if (o.ds && ins.length > 1 && ins[0].toUpperCase() !== ins[1].toUpperCase()) { o.ds.dimblk1 = ins[0]; o.ds.dimblk2 = ins[1]; }
+    if (o.ds && ins.s > 0) o.ds.dimasz = ins.s;
     return o;
   }
   function convertDim(rec, o, ctx) {
@@ -1198,7 +1220,7 @@
         e.assoc = { seeds: A.seeds || [], outer: (A.outerH || []).map(ids), src, sel }; CAD.Hatch.stampAssoc(e, byId, doc);
       }
     }
-    loadSyms(doc, r, hmap);
+    E.Arrows.solidify(doc); loadSyms(doc, r, hmap); dimSizes(doc);
     if (nCons) try { loadCons(doc, r, hmap, consVid); } catch (err) { console.warn('ràng buộc hình học:', err); }
     doc.rebuildIndex();
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
@@ -1264,6 +1286,7 @@
     w(9, '$DIMEXE'); w(40, doc.dimStyle.dimexe);
     w(9, '$DIMGAP'); w(40, doc.dimStyle.dimgap);
     w(9, '$DIMTSZ'); w(40, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimasz : 0);
+    { const aw = E.Arrows.codes(doc.dimStyle, null), nb = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(r12Arrow(n)) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); }
     w(9, '$MEASUREMENT'); wi(70, 1);
     w(0, 'ENDSEC');
 
@@ -1313,10 +1336,11 @@
     w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, r12ds.length);
     for (const d of r12ds) {
       const p = d.cur ? doc.dimStyle : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
-      const ab = (c) => { const n = d.bk && d.bk[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(n) : ''; }; // khối mũi tên riêng (R12: tên)
+      const aw = E.Arrows.codes(p, d.bk); const ab = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(r12Arrow(n)) : ''; }; // khối mũi tên riêng (R12: tên)
       w(0, 'DIMSTYLE'); w(2, d.std ? 'STANDARD' : r12n(d.n)); wi(70, 0); w(3, esc(p.dimpost || '')); w(4, ''); w(5, ab(342)); w(6, ab(343)); w(7, ab(344));
       // R12 bắt buộc đủ bộ mã theo thứ tự: lấy của kiểu (mã DXF gốc rồi biến CADIQQ), còn lại mặc định ISO
       const m = new Map([[43, 3.75], [141, 2.5], [143, 25.4], [144, 1], [146, 1], [77, 1], [78, 8], [171, 2], [172, 1]]); for (const [c, v] of d.g || []) m.set(c, v);
+      if (aw.sah != null) m.set(173, aw.sah ? 1 : 0);
       Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimasz : 0 }).forEach(([c, v]) => m.set(+c, v));
       for (const c of [40, 41, 42, 43, 44, 45, 46, 47, 48, 140, 141, 142, 143, 144, 145, 146, 147]) w(c, +m.get(c) || 0);
       for (const c of [71, 72, 73, 74, 75, 76, 77, 78, 170, 171, 172, 173, 174, 175, 176, 177, 178]) wi(c, Math.round(+m.get(c) || 0));

@@ -810,7 +810,7 @@
           const g = e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e)); const s2 = `fill="none" stroke="${col}" stroke-width="0.18"`;
           g.lines.forEach((l) => out.push(`<polyline points="${l.map(tx).join(' ')}" ${s2}/>`));
           g.arcs.forEach((a) => out.push(`<polyline points="${E.arcPts(a.c, a.r, a.a1, a.a2).map(tx).join(' ')}" ${s2}/>`));
-          g.arrows.forEach((a) => out.push(a.pts ? `<polygon points="${a.pts.map(tx).join(' ')}" fill="${col}"/>` : ''));
+          g.arrows.forEach((a) => out.push(`<polygon points="${(a.pts || E.arcPts(a.c, a.r, 0, 0, true)).map(tx).join(' ')}" fill="${col}"/>`));
           g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, col)));
           return;
         }
