@@ -524,18 +524,21 @@
     /* Liên kết gốc của AutoCAD: mỗi vòng biên ghi 97 + 330 (handle đối tượng tạo nên vòng đó), HATCH 71 = 1,
        đối tượng biên có nhóm {ACAD_REACTORS} trỏ về mặt cắt. */
     const lovVp = new Map(); for (const L of doc.layouts) for (const v of L.ents) if (v.type === 'vport' && v.lov && Object.keys(v.lov).length) lovVp.set(v, null);
+    const refOf = (o) => { let h = refH.get(o); if (!h) { h = H(); preH.set(o, h); refH.set(o, h); } return h; };
     const preH = new Map(), refH = new Map(), hatchIds = new Map(), hatchNat = new Map(), reactors = new Map();
+    // Có đối tượng cần handle định sẵn (biên mặt cắt, nhóm, ràng buộc): cấp cho cả bản vẽ theo thứ tự vẽ — trong DWG thứ tự vẽ là thứ tự handle
+    if ((S && S.gr && S.gr.length) || (doc.cons && doc.cons.length) || [doc.model, ...doc.layouts.map((l) => l.ents)].some((l) => l.some((e) => e.type === 'hatch' && e.assoc))) for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) for (const e of list) refOf(e);
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) {
       let byId = null;
       for (const e of list) {
         if (e.type !== 'hatch' || !e.assoc) continue;
         if (!byId) byId = new Map(list.map((x) => [x.id, x]));
         const srcEnts = [];
-        for (const id of [...(e.assoc.src || []), ...(e.assoc.sel || [])]) { const o = byId.get(id); if (!o) continue; srcEnts.push(o); if (!refH.has(o)) { const hh = H(); preH.set(o, hh); refH.set(o, hh); } }
+        for (const id of [...(e.assoc.src || []), ...(e.assoc.sel || [])]) { const o = byId.get(id); if (!o) continue; srcEnts.push(o); refOf(o); }
         hatchIds.set(e, byId);
         const loopSrc = e.loops.map((l) => loopSources(l, srcEnts));
         if (loopSrc.some((x) => x.length)) {
-          const hh = H(); preH.set(e, hh); hatchNat.set(e, loopSrc);
+          const hh = refOf(e); hatchNat.set(e, loopSrc);
           for (const o of new Set(loopSrc.flat())) { let r = reactors.get(o); if (!r) reactors.set(o, (r = [])); r.push(hh); }
         }
       }
@@ -547,10 +550,39 @@
       for (const g of S.gr) {
         const ents = [...new Set((g.ids || []).map((i) => byId.get(i)).filter(Boolean))]; if (!ents.length) continue;
         const gh = H();
-        for (const o of ents) { if (!refH.has(o)) { const hh = H(); preH.set(o, hh); refH.set(o, hh); } let r = reactors.get(o); if (!r) reactors.set(o, (r = [])); r.push(gh); }
+        for (const o of ents) { refOf(o); let r = reactors.get(o); if (!r) reactors.set(o, (r = [])); r.push(gh); }
         grW.push({ g, gh, ents });
       }
     }
+    /* Ràng buộc hình học (doc.cons) → mạng ACDBASSOCNETWORK + ACDBASSOC2DCONSTRAINTGROUP của từng không gian, như AutoCAD */
+    const consNets = [], consVid = new Map();
+    if (CAD.Cons && doc.cons && doc.cons.length) {
+      const all = CAD.Cons.finder(doc, CAD.Cons.idsOf(doc.cons));
+      for (const L of [null, ...doc.layouts]) {
+        const list = new Set(L ? L.ents : doc.model); const cs = doc.cons.filter((c) => c.r.every((q) => list.has(all.get(q[0])))); if (!cs.length) continue;
+        const N = CAD.Cons.toNative(cs, all); if (N.nodes.length < 2) continue;
+        const q = { L, N, xd: H(), d: H(), net: H(), grp: H(), dh: N.deps.map(() => H()) }; consNets.push(q); if (!netH) { netH = H(); netD = H(); }
+        N.deps.forEach((p, i) => { const o = p.e; if (o.type === 'pline') consVid.set(o, o.pts.map((_, k) => k + 1)); refOf(o); let rs = reactors.get(o); if (!rs) reactors.set(o, (rs = [])); rs.push(q.dh[i]); });
+      }
+    }
+    const emitCons = (q, brh) => {
+      const { N } = q; netKids.push(q.net); const P = (g) => { for (let i = 0; i < g.length; i += 2) { const c = g[i]; if (c >= 60) wi(c, g[i + 1]); else w(c, g[i + 1]); } };
+      const dic = (hh, o, k, v, hard, rx) => { w(0, 'DICTIONARY'); w(5, hh); if (rx) { w(102, '{ACAD_REACTORS'); w(330, o); w(102, '}'); } w(330, o); w(100, 'AcDbDictionary'); if (hard) wi(280, 1); wi(281, 1); w(3, k); w(hard ? 360 : 350, v); };
+      dic(q.xd, brh, 'ACAD_ASSOCNETWORK', q.d, true, false); dic(q.d, q.xd, 'ACAD_ASSOCNETWORK', q.net, false, true);
+      const act = (par, k, m) => { w(100, 'AcDbAssocAction'); wi(90, 2); wi(90, 0); w(330, par); w(360, '0'); wi(90, k); wi(90, m); for (let i = 0; i < 5; i++) wi(90, 0); };
+      w(0, 'ACDBASSOCNETWORK'); w(5, q.net); w(102, '{ACAD_REACTORS'); w(330, q.d); w(102, '}'); w(330, q.d); noteCls('ACDBASSOCNETWORK'); act(netH, netKids.length, 0);
+      w(100, 'AcDbAssocNetwork'); wi(90, 0); wi(90, 1); wi(90, 1); w(360, q.grp); wi(90, 0);
+      const T = N.nodes.length - 1; w(0, 'ACDBASSOC2DCONSTRAINTGROUP'); w(5, q.grp); w(330, q.net); noteCls('ACDBASSOC2DCONSTRAINTGROUP'); act(q.net, 1, N.deps.length); wi(90, 2); wi(70, 0);
+      P([10, 0, 20, 0, 30, 0, 10, 1, 20, 0, 30, 0, 10, 0, 20, 1, 30, 0]); w(360, '0'); wi(90, q.dh.length); for (const x of q.dh) w(360, x); wi(90, T); wi(90, 0); wi(90, 0); wi(290, 0); wi(90, T);
+      for (let i = 1; i <= T; i++) { w(1, N.nodes[i].cl); wi(90, i); }
+      for (let i = 1; i <= T; i++) { const n = N.nodes[i]; wi(90, i); wi(90, n.con.length); for (const c of n.con) wi(90, c); wi(70, n.st); if (n.dep != null) w(330, n.dep ? q.dh[n.dep - 1] : '0'); P(n.g); }
+      N.deps.forEach((p, i) => {
+        const near = (s) => { for (let k = i + s; k >= 0 && k < N.deps.length; k += s) if (N.deps[k].e === p.e) return q.dh[k]; return '0'; };
+        w(0, 'ACDBASSOCGEOMDEPENDENCY'); w(5, q.dh[i]); w(330, q.grp); noteCls('ACDBASSOCGEOMDEPENDENCY'); w(100, 'AcDbAssocDependency'); wi(90, 2); wi(90, 0); for (let k = 0; k < 4; k++) wi(290, 1); wi(90, -10000); w(330, refH.get(p.e)); wi(290, 0); w(330, near(-1)); w(330, near(1)); w(360, '0'); wi(90, i + 1);
+        w(100, 'AcDbAssocGeomDependency'); wi(90, 0); wi(290, 1); w(1, p.seg ? 'AcDbAssocEdgePersSubentId' : 'AcDbAssocSingleEdgePersSubentId'); if (p.seg) { wi(90, 0); wi(90, p.seg[0]); wi(90, p.seg[1]); } wi(290, 0);
+      });
+    };
+    const vidOf = (e) => { const q = (curVid && e.bk && curVid[e.bk]) || consVid.get(e); return q && q.length === e.pts.length ? q : null; };
     let curRe = null, curVid = null; let curEntH = null, curHide = null; // đang ghi định nghĩa khối động: đối tượng → handle, đối tượng ẩn ở trạng thái hiển thị mặc định
     const common = (type, e, owner, paper, lay, xdh) => {
       w(0, type); let hh = preH.get(e); if (hh) preH.delete(e); else hh = H(); w(5, hh); if (lovVp.has(e)) lovVp.set(e, hh);
@@ -589,14 +621,14 @@
         case 'circle': common('CIRCLE', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); break;
         case 'arc': common('ARC', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); w(100, 'AcDbArc'); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':
-          const vx = opts && opts.vidRt && curVid && e.bk && curVid[e.bk] && curVid[e.bk].length === e.pts.length ? H() : null; // DWG ≤ 2007: mã đỉnh cất ở XRECORD khứ hồi (như AutoCAD)
-          const ph = common('LWPOLYLINE', e, owner, paper, lay, vx); if (vx) { const ids = curVid[e.bk].slice(); dynObjQ.push(() => {
+          const vx = opts && opts.vidRt && vidOf(e) ? H() : null; // DWG ≤ 2007: mã đỉnh cất ở XRECORD khứ hồi (như AutoCAD)
+          const ph = common('LWPOLYLINE', e, owner, paper, lay, vx); if (vx) { const ids = vidOf(e).slice(); dynObjQ.push(() => {
             const xh = H(); w(0, 'DICTIONARY'); w(5, vx); w(330, ph); w(100, 'AcDbDictionary'); wi(280, 1); wi(281, 1); w(3, 'ACAD_XREC_ROUNDTRIP'); w(360, xh);
             w(0, 'XRECORD'); w(5, xh); w(102, '{ACAD_REACTORS'); w(330, vx); w(102, '}'); w(330, vx); w(100, 'AcDbXrecord'); wi(280, 1); w(102, 'VERTEXIDENTIFIER');
             const L = [ids.length + 1, ...ids].map((v) => [0, 8, 16, 24].map((s) => ((v >>> s) & 255).toString(16).padStart(2, '0')).join('')); for (let i = 0; i < L.length; i += 31) w(310, L.slice(i, i + 31).join('').toUpperCase());
           }); }
           w(100, 'AcDbPolyline'); wi(90, e.pts.length); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0)); w(43, 0);
-          { const vid = curVid && e.bk && curVid[e.bk]; e.pts.forEach((p, i) => { w(10, p.x); w(20, p.y); if (p.b) w(42, p.b); if (vid && vid.length === e.pts.length) wi(91, vid[i]); }); } // mã đỉnh cho ràng buộc hình học
+          { const vid = vidOf(e); e.pts.forEach((p, i) => { w(10, p.x); w(20, p.y); if (p.b) w(42, p.b); if (vid) wi(91, vid[i]); }); } // mã đỉnh cho ràng buộc hình học
           break;
         case 'point': common('POINT', e, owner, paper, lay); w(100, 'AcDbPoint'); wp(10, e.p); break;
         case 'region': { // vùng: hình ACIS (SAB) nằm ở section ACDSDATA theo handle
@@ -792,6 +824,7 @@
     // Ghi đè thuộc tính layer theo khung nhìn (vport.lov): ghi nhận handle khung nhìn khi ghi (common), bảng LAYER / OBJECTS ghi sau
 
     /* ---------- ENTITIES ---------- */
+    for (const q of consNets) { const br = q.L ? (layouts.find((lo) => lo.L === q.L) || {}).br : brModel; if (br) { br.xdh = q.xd; dynObjQ.push(() => emitCons(q, br.h)); } }
     const entBuf = buf(); cur = entBuf;
     for (const e of doc.model) writeEnt(e, brModel.h, false);
     for (const lo of layouts.slice(1)) {

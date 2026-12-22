@@ -84,7 +84,11 @@
       this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
     }
     commit(label, fn) {
+      const cs = CAD.Cons.before(this.doc);
       this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); this.doc.touch(this.selection); // đối tượng đang chọn: báo chỉ mục xét lại
+      const q = CAD.Cons.after(this.doc, cs, label);
+      if (q && q.failed) this.print('Không giải được ràng buộc hình học với thay đổi này: hình được trả về như trước.', 'err');
+      if (q && q.dropped) this.print(CAD.t(`${q.dropped} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`));
       const a = CAD.Hatch.updateAssoc(this.doc); if (a.dropped) this.print(CAD.t(`${a.dropped} mặt cắt đã bỏ liên kết (không dò lại được đường bao).`));
       this.doc.dirty = true; this.doc.emit('change'); return r;
     }
@@ -392,7 +396,9 @@
       if (this.win) this.view.selRect = [this.win.a, w];
       if (!this.cmd || (this.req && (this.req.type === 'select' || this.req.type === 'entity'))) {
         const g = !this.cmd ? this.gripAt(sx, sy) : null; this.view.hoverGrip = g;
-        if (!g && !this.win) { const e = this.pick(sx, sy, this.req && this.req.filter); this.view.highlight = new Set(e ? [e.id] : []); }
+        const hc = this.view.hotCons = !this.cmd && !g && !this.win ? CAD.Cons.barAt(this.view, sx, sy) : null;
+        if (hc) this.view.highlight = new Set(hc.r.map((r) => r[0]));
+        else if (!g && !this.win) { const e = this.pick(sx, sy, this.req && this.req.filter); this.view.highlight = new Set(e ? [e.id] : []); }
       } else if (this.view.highlight.size && !(this.cmd && this.cmd.name === 'STRETCH')) this.view.highlight = new Set();
       this.refreshPreview();
       this.view.redraw();
@@ -414,6 +420,8 @@
       // Chọn (rảnh hoặc yêu cầu chọn)
       if (this.win) { this.finishWindow(w, ev.shiftKey); return; }
       if (!this.cmd) { const g = this.gripAt(sx, sy); if (g) { this.startGrip(g); return; } }
+      const hc = !this.cmd && CAD.Cons.barAt(this.view, sx, sy); // ký hiệu ràng buộc: xem tên, xoá
+      if (hc) { const nm = CAD.t(CAD.Cons.NAMES[hc.k]); this.ui.pickMenu(sx, sy, [{ label: CAD.t(`Xoá ràng buộc: ${nm}`), act: () => { this.commit('DELCONSTRAINT', () => CAD.Cons.remove(this.doc, hc)); this.view.hotCons = null; } }]); return; }
       const e = this.pick(sx, sy);
       if (e) {
         for (const id of this.grpIds([e.id])) { if (ev.shiftKey) this.selection.delete(id); else this.selection.add(id); }
@@ -467,7 +475,7 @@
       const msg = { str: '** KÉO GIÃN (khối động) **', rot: '** XOAY (khối động) **', att: '** DỜI THUỘC TÍNH **', xy: '** KÉO GIÃN XY (khối động) **', pol: '** KÉO GIÃN CỰC (khối động) **' }[gk] || '** KÉO GRIP **';
       this.print(CAD.t(msg) + ' ' + CAD.t('(Esc để huỷ, gõ toạ độ hoặc khoảng cách)'), 'cmd');
       const gen = (function* () {
-        const p = yield C.P('Chỉ định điểm kéo giãn', { base: g.pt, preview: (c) => { const x = E.moveGrip(E.clone(e0), g.i, c, d); x._c = '#9fc5ff'; return [x]; } });
+        const p = yield C.P('Chỉ định điểm kéo giãn', { base: g.pt, preview: (c) => { const L = CAD.Cons.preview(d, e0, E.moveGrip(E.clone(e0), g.i, c, d)); for (const x of L) x._c = '#9fc5ff'; return L; } });
         if (!C.isPt(p)) return;
         app.commit('GRIP', () => { E.moveGrip(app.doc.get(g.id), g.i, p, app.doc); });
       })();
@@ -710,7 +718,7 @@
       const M = parts.meta, d = new CAD.Doc();
       for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
       const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, syms: M.syms });
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, syms: M.syms, cons: M.cons });
       d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
       return M.st;
     }

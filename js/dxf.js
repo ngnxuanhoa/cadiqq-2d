@@ -847,6 +847,21 @@
     return parts.length ? parts.join('') : null;
   };
 
+  /** Ràng buộc hình học gốc của AutoCAD ở không gian mô hình/giấy → doc.cons (mạng của khối: xem acadDynBuild) */
+  function loadCons(doc, r, hmap, vids) {
+    const H = (x) => String(x == null ? '' : x).trim().toUpperCase(); const O = new Map(); for (const o of r.dynObjs) { const h = gv(o, 5); if (h != null) O.set(H(h), o); }
+    const own = (o) => { let rx = false; for (const [c, v] of o.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx) return H(v); } return ''; };
+    const cons = []; let skip = 0;
+    for (const o of r.dynObjs) {
+      if (o.type !== 'ACDBASSOC2DCONSTRAINTGROUP') continue;
+      const dep = (h) => { const q = O.get(H(h)); if (!q || q.type !== 'ACDBASSOCGEOMDEPENDENCY') return null; let rx = false, n = 0, e = null; for (const [c, v] of q.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx && ++n === 2) { e = hmap.get(H(v)); break; } } if (!e) return null; if (e.type !== 'pline') return { e }; const i = q.g.findIndex((x) => x[0] === 1); const a = pi(q.g[i + 2] && q.g[i + 2][1]), b = pi(q.g[i + 3] && q.g[i + 3][1]), V = vids.get(e); if (!V) return null; const k = V.indexOf(a), m = V.length; return k >= 0 && V[(k + 1) % m] === b ? { e, seg: k } : null; };
+      if (!o.g.some((q) => q[0] === 360 && dep(q[1]))) { // nhóm của khối, hoặc không có đối tượng nào đọc được
+        const net = O.get(own(o)), d1 = net && O.get(own(net)), d2 = d1 && O.get(own(d1)); const bn = d2 && r.blockRecords[own(d2)]; if (!bn || !/^\*(MODEL|PAPER)_SPACE/i.test(bn)) continue;
+      }
+      const q = CAD.Cons.fromNative(o.g, dep); if (!q) { skip++; continue; } cons.push(...q.cons); skip += q.skip;
+    }
+    if (cons.length) doc.cons = cons; if (skip) r.unsupported['Ràng buộc'] = (r.unsupported['Ràng buộc'] || 0) + skip;
+  }
   /** Liên kết gốc của AutoCAD (HATCH 71 = 1, mỗi vòng 97 + 330) → liên kết của CADIQQ.
    *  Vòng do đúng một đối tượng kín tạo nên → "chọn đối tượng"; còn lại → "chọn điểm" bên trong vùng (điểm chọn 98 nếu hợp lệ). */
   function nativeAssoc(e, N, hmap, list, byId, doc) {
@@ -1078,6 +1093,7 @@
     for (const b of Object.values(doc.blocks)) { delete b._h; delete b._own; delete b._hid; delete b._vid; if (b.xg) b.xg.sig = CAD.Blocks.geomSig(b); }
     // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
     for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
+    const nCons = (r.dynObjs || []).some((o) => o.type === 'ACDBASSOC2DCONSTRAINTGROUP'), consVid = new Map(); const noteVid = (rec, e) => { const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); if (q.length === e.pts.length) consVid.set(e, q); }; // mã đỉnh: ràng buộc hình học trỏ tới cạnh đa tuyến
     let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length;
     for (const rec of r.entities) {
       if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');
@@ -1087,7 +1103,7 @@
         if (e.color === 'BYBLOCK') e.color = 7;
         if (e.type === 'pline' && e.pts.length < 2) continue;
         doc.add(e, true); count++;
-        if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; }
+        if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
       }
     }
     // Không gian giấy → layout
@@ -1097,7 +1113,7 @@
     const loSize = (lo) => (lo && lo.w > 0 && lo.h > 0 ? (lo.rot === 1 || lo.rot === 3 ? { w: lo.h, h: lo.w } : { w: lo.w, h: lo.h }) : null);
     const makeLayout = (recs, name, size, lo) => {
       const ents = [];
-      for (const rec of recs) { let first = true; const hh = gv(rec, 5); for (const e of convert(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; } } }
+      for (const rec of recs) { let first = true; const hh = gv(rec, 5); for (const e of convert(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } }
       if (!ents.length) return;
       let W = size && size.w, H = size && size.h;
       if (!(W > 0 && H > 0)) { let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); W = G.bboxValid(b) ? b.maxx : 420; H = G.bboxValid(b) ? b.maxy : 297; }
@@ -1183,6 +1199,7 @@
       }
     }
     loadSyms(doc, r, hmap);
+    if (nCons) try { loadCons(doc, r, hmap, consVid); } catch (err) { console.warn('ràng buộc hình học:', err); }
     doc.rebuildIndex();
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
     const used = CAD.Blocks.keepNames(doc);
@@ -1222,7 +1239,8 @@
     const ext = doc.modelExtents();
     const hasExt = G.bboxValid(ext);
     const PL = doc.curLayout() || doc.layouts[0] || null; let inPaper = false;
-    CAD.DXF.lastWarnings = doc.layouts.length > 1 ? [`DXF R12 chỉ có một không gian giấy: đã lưu layout "${PL.name}", ${doc.layouts.length - 1} layout còn lại không được lưu vào file.`] : [];
+    const noCons = doc.cons && doc.cons.length ? ['DXF R12 không lưu được ràng buộc hình học (' + doc.cons.length + ').'] : [];
+    CAD.DXF.lastWarnings = doc.layouts.length > 1 ? [`DXF R12 chỉ có một không gian giấy: đã lưu layout "${PL.name}", ${doc.layouts.length - 1} layout còn lại không được lưu vào file.`] : []; CAD.DXF.lastWarnings.push(...noCons);
 
     // HEADER
     w(0, 'SECTION'); w(2, 'HEADER');

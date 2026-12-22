@@ -8,7 +8,7 @@
 
     reset() {
       this.model = []; this.layouts = []; this.space = 'MODEL'; this.vpId = null;
-      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms;
+      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms; delete this.cons;
       this.dropped = null; // đối tượng của file gốc bị bỏ qua khi mở (chưa hỗ trợ): lưu đè sẽ mất
       this.asId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // khoá tự lưu của bản vẽ chưa có tên file
       this.layers = [{ name: '0', color: 7, lt: 'CONTINUOUS', lw: 0.25, on: true, frozen: false, locked: false, plot: true }];
@@ -135,7 +135,7 @@
 
     /* ----- Hoàn tác ----- */
     state() {
-      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, syms: this.syms });
+      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, syms: this.syms, cons: this.cons });
     }
     load(json) {
       const s = typeof json === 'string' ? JSON.parse(json) : json;
@@ -144,6 +144,7 @@
       this.nextId = s.nextId || (this.allEntities().reduce((m, e) => Math.max(m, e.id || 0), 0) + 1);
       this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode;
       if (s.syms) this.syms = s.syms; else delete this.syms; // kiểu chữ, kiểu kích thước có tên, nhóm
+      if (s.cons && s.cons.length) this.cons = s.cons; else delete this.cons; // ràng buộc hình học (constraint.js)
       this.rebuildIndex(); if (this.undo_) this.undo_.base = null;
     }
 
@@ -189,7 +190,7 @@
      Danh sách mô hình lớn dùng nhật ký của chỉ mục không gian (CAD.Spatial) để khỏi băm lại toàn bộ. */
   const SIG = (o) => CAD.Spatial.sigOf(o);
   const MAX_STEPS = 200, MAX_BYTES = 192 * 1024 * 1024;
-  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, space: d.space, syms: d.syms || null });
+  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, space: d.space, syms: d.syms || null, cons: d.cons || null });
   class UndoLog {
     constructor(doc) { this.doc = doc; this.stack = []; this.redo = []; this.cur = null; this.base = null; this.bytes = 0; this.primeAt = 0; }
     /** Bản nền: m = id → {o, s, j} (đối tượng, chữ ký, JSON); ids = thứ tự mô hình */
@@ -365,7 +366,7 @@
         const s = JSON.parse(r.meta[k]); b.meta = r.meta[k];
         d.layers = s.layers; d.curLayer = s.curLayer; d.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); d.ltscale = s.ltscale || 1;
         d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode;
-        if (s.syms) d.syms = s.syms; else delete d.syms;
+        if (s.syms) d.syms = s.syms; else delete d.syms; if (s.cons) d.cons = s.cons; else delete d.cons;
         d.space = s.space && d.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL';
         b.meta = metaOf(d);
       } else if (r.lay && d.space !== 'MODEL' && !d.layouts.some((l) => l.name === d.space)) d.space = 'MODEL';

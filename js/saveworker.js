@@ -5,7 +5,7 @@
 /* global importScripts, OffscreenCanvas */
 'use strict';
 self.CAD = self.CAD || {};
-importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'symbols.js', 'tolerance.js', 'ole.js', 'layout.js', 'doc.js', 'xref.js', 'acis.js', 'region.js', 'dxf.js', 'dxf2018.js', 'dwg.js', 'dwgw.js', 'dwgrs-wasm.js', 'dwgrs.js');
+importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'symbols.js', 'tolerance.js', 'ole.js', 'layout.js', 'doc.js', 'constraint.js', 'xref.js', 'acis.js', 'region.js', 'dxf.js', 'dxf2018.js', 'dwg.js', 'dwgw.js', 'dwgrs-wasm.js', 'dwgrs.js');
 (function () {
   // Đo chữ giống luồng chính (view.js)
   try {

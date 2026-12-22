@@ -289,7 +289,7 @@
         c.font = '11px ' + FONT; const lbl = CAD.t(`Đang sửa trong khung nhìn ${CAD.Layout.scaleLabel(AV.scale)}${AV.locked ? ' (khoá)' : ''} — nhấp đúp ra ngoài hoặc gõ PS để về giấy`);
         const tw = c.measureText(lbl).width; c.fillStyle = 'rgba(47,124,246,0.92)'; c.fillRect(a.x, a.y - 18, tw + 10, 16); c.fillStyle = '#fff'; c.fillText(lbl, a.x + 5, a.y - 6);
       }
-      this.drawGrips();
+      CAD.Cons.draw(this); this.drawGrips();
       if (this.rubber) {
         const a = this.toScreen(this.rubber[0]), b = this.toScreen(this.rubber[1]);
         c.strokeStyle = '#9aa5b1'; c.setLineDash([4, 4]); c.lineWidth = 1;

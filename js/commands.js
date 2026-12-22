@@ -782,7 +782,11 @@
       const edges = CAD.Spatial.query(cad.doc, cad.doc.entities, E.bbox(r.e, cad.doc), 1e-6).filter((x) => cad.doc.isVisible(x)); // cạnh cắt phải giao với đối tượng cần cắt
       const res = trimEntity(cad, r.e, r.pt, edges);
       if (res === null) { cad.print('Không có giao điểm để cắt.'); continue; }
-      cad.commit('TRIM', () => { cad.doc.remove([r.e.id]); for (const x of res) { delete x.id; cad.doc.add(x, true); } cad.doc.emit('change'); });
+      cad.commit('TRIM', () => { // phần còn lại đầu tiên cùng loại giữ nguyên đối tượng (id, nhóm, ràng buộc), như AutoCAD
+        const e = r.e, keep = res.length && res[0].type === e.type ? res.shift() : null;
+        if (keep) { cad.doc.touch(e); const id = e.id; for (const k of Object.keys(e)) delete e[k]; Object.assign(e, keep, { id }); } else cad.doc.remove([e.id]);
+        for (const x of res) { delete x.id; cad.doc.add(x, true); } cad.doc.dirty = true; cad.doc.emit('change');
+      });
     }
   });
 
@@ -2405,6 +2409,66 @@
   def('WHATSNEW', ['CHANGELOG', 'COGIMOI', 'RELEASENOTES'], 'Có gì mới (ghi chú phát hành)', function* (cad) { cad.ui.whatsNewDialog(); });
   def('FILEASSOC', ['MACDINH', 'DEFAULTAPP'], 'Đặt CADIQQ mở file DXF/DWG khi nhấp đúp', function* (cad) { cad.ui.assocDialog(); });
   def('NEW', ['QNEW'], 'Bản vẽ mới', function* (cad) { yield* cad.fileNew(); });
+  /* ================= RÀNG BUỘC HÌNH HỌC (constraint.js) ================= */
+  const okCons = (cad) => { if (cad.doc.edit) { cad.print('Đang sửa khối: chưa đặt được ràng buộc hình học ở đây.', 'err'); return false; } return true; };
+  const consType = (e) => CAD.Cons.TYPES.includes(e.type);
+  const lineLike = (e) => e.type === 'line' || (e.type === 'pline' && e.pts.some((p, i) => !p.b && (e.closed || i < e.pts.length - 1)));
+  const roundLike = (e) => e.type === 'circle' || e.type === 'arc';
+  /** Chọn một điểm (gần chỗ bấm nhất) hoặc một nét của đối tượng → tham chiếu [id, phần] */
+  const pickPt = function* (msg, o = {}) { const r = yield ENT(msg, Object.assign({ filter: consType }, o)); return r && r.e ? CAD.Cons.pointRef(r.e, r.pt) : r; };
+  const pickCv = function* (msg, filter, o = {}) { const r = yield ENT(msg, Object.assign({ filter }, o)); return r && r.e ? CAD.Cons.curveRef(r.e, r.pt) : r; };
+  const addCons = (cad, k, refs) => {
+    if (refs.some((r) => !Array.isArray(r))) return false; let err = null; cad.commit('GEOMCONSTRAINT', () => { err = CAD.Cons.add(cad.doc, { k, r: refs }); });
+    if (err) { cad.print(err, 'err'); return false; } cad.print(CAD.t(`Đã thêm ràng buộc: ${CAD.t(CAD.Cons.NAMES[k])}`), 'ok'); return true;
+  };
+  const GC = {
+    Coincident: function* (cad) {
+      const a = yield* pickPt('Chọn điểm thứ nhất trên đối tượng', { keywords: ['Object', 'Autoconstrain'] }); if (!a) return;
+      if (a === 'Autoconstrain') { yield* COMMANDS.AUTOCONSTRAIN.fn(cad); return; }
+      if (a === 'Object') { const c = yield* pickCv('Chọn nét:', consType); if (!c) return; const p = yield* pickPt('Chọn điểm nằm trên nét đó:'); if (p) addCons(cad, 'pc', [p, c]); return; }
+      const b = yield* pickPt('Chọn điểm thứ hai (điểm này dời tới điểm thứ nhất)', { keywords: ['Object'] }); if (!b) return;
+      if (b === 'Object') { const c = yield* pickCv('Chọn nét:', consType); if (c) addCons(cad, 'pc', [a, c]); return; }
+      addCons(cad, 'co', [a, b]);
+    },
+    Fix: function* (cad) { const a = yield* pickPt('Chọn điểm cần cố định', { keywords: ['Object'] }); if (a === 'Object') { const c = yield* pickCv('Chọn đối tượng cần cố định:', consType); if (c) addCons(cad, 'fix', [c]); } else if (a) addCons(cad, 'fix', [a]); },
+    Symmetric: function* (cad) {
+      let a = yield ENT('Chọn đối tượng thứ nhất', { filter: consType, keywords: ['2Points'] }); if (!a) return; let r;
+      if (a === '2Points') { const p = yield* pickPt('Chọn điểm thứ nhất:'); if (!p) return; const q = yield* pickPt('Chọn điểm thứ hai:'); if (!q) return; r = [p, q]; }
+      else { const f = lineLike(a.e) ? lineLike : roundLike; const p = CAD.Cons.curveRef(a.e, a.pt); if (!p) return; const q = yield* pickCv('Chọn đối tượng thứ hai (cùng loại):', f); if (!q) return; r = [p, q]; }
+      const l = yield* pickCv('Chọn đường đối xứng:', lineLike); if (l) addCons(cad, 'sym', [...r, l]);
+    },
+  };
+  const oneOr2 = (k) => function* (cad) {
+    const a = yield* pickCv('Chọn đoạn thẳng hoặc cạnh đa tuyến', lineLike, { keywords: ['2Points'] }); if (!a) return;
+    if (a === '2Points') { const p = yield* pickPt('Chọn điểm thứ nhất:'); if (!p) return; const q = yield* pickPt('Chọn điểm thứ hai:'); if (q) addCons(cad, k, [p, q]); } else addCons(cad, k, [a]);
+  };
+  const pair = (k, f, g) => function* (cad) {
+    const r = yield ENT('Chọn đối tượng thứ nhất (giữ yên):', { filter: f }); if (!r) return; const a = CAD.Cons.curveRef(r.e, r.pt); if (!a) return;
+    const b = yield* pickCv('Chọn đối tượng thứ hai:', g ? g(r.e) : f); if (b) addCons(cad, k, [a, b]);
+  };
+  const kind = (e) => (lineLike(e) ? lineLike : roundLike);
+  Object.assign(GC, { Horizontal: oneOr2('hor'), Vertical: oneOr2('ver'), Parallel: pair('par', lineLike), Perpendicular: pair('per', lineLike), Tangent: pair('tan', consType, (e) => (lineLike(e) ? roundLike : consType)), cOLlinear: pair('col', lineLike), cONcentric: pair('conc', roundLike), Equal: pair('eq', consType, kind) });
+  const gcDef = (name, al, desc, key) => def(name, al, desc, function* (cad) { if (okCons(cad)) yield* GC[key](cad); });
+  gcDef('GCCOINCIDENT', [], 'Ràng buộc trùng điểm', 'Coincident'); gcDef('GCCOLLINEAR', [], 'Ràng buộc thẳng hàng', 'cOLlinear'); gcDef('GCCONCENTRIC', [], 'Ràng buộc đồng tâm', 'cONcentric'); gcDef('GCFIX', [], 'Ràng buộc cố định', 'Fix');
+  gcDef('GCPARALLEL', [], 'Ràng buộc song song', 'Parallel'); gcDef('GCPERPENDICULAR', [], 'Ràng buộc vuông góc', 'Perpendicular'); gcDef('GCHORIZONTAL', [], 'Ràng buộc nằm ngang', 'Horizontal'); gcDef('GCVERTICAL', [], 'Ràng buộc thẳng đứng', 'Vertical');
+  gcDef('GCTANGENT', [], 'Ràng buộc tiếp tuyến', 'Tangent'); gcDef('GCEQUAL', [], 'Ràng buộc bằng nhau', 'Equal'); gcDef('GCSYMMETRIC', [], 'Ràng buộc đối xứng', 'Symmetric');
+  def('GEOMCONSTRAINT', ['GCON'], 'Ràng buộc hình học', function* (cad) {
+    if (!okCons(cad)) return; const k = yield K('Loại ràng buộc', ['Horizontal', 'Vertical', 'Perpendicular', 'PArallel', 'Tangent', 'COincident', 'CONcentric', 'COLlinear', 'Symmetric', 'Equal', 'Fix'], { def: vars.gcLast || 'COincident' }); if (!k) return; vars.gcLast = k;
+    yield* GC[Object.keys(GC).find((q) => q.toUpperCase() === String(k).toUpperCase())](cad);
+  });
+  def('AUTOCONSTRAIN', ['ACON'], 'Tự gắn ràng buộc hình học', function* (cad) {
+    if (!okCons(cad)) return; const ids = yield S('Chọn đối tượng cần tự gắn ràng buộc:'); const L = editableIds(cad, ids || []).map((id) => cad.doc.get(id)).filter(consType); if (!L.length) return;
+    if (L.length > 300) { cad.print('Chọn tối đa 300 đối tượng mỗi lần.', 'err'); return; }
+    let r = null; cad.commit('AUTOCONSTRAIN', () => { r = CAD.Cons.auto(cad.doc, L); });
+    if (r.bad) cad.print('Không giải được các ràng buộc tìm thấy: bản vẽ giữ nguyên.', 'err'); else cad.print(CAD.t(`Đã gắn ${r.n} ràng buộc cho ${L.length} đối tượng.`), r.n ? 'ok' : undefined);
+  });
+  def('DELCONSTRAINT', ['DELCON'], 'Xoá mọi ràng buộc của đối tượng', function* (cad) {
+    const ids = yield S('Chọn đối tượng cần bỏ ràng buộc:'); if (!ids || !ids.length) return; let n = 0;
+    cad.commit('DELCONSTRAINT', () => { n = CAD.Cons.removeFor(cad.doc, ids); }); cad.print(CAD.t(`Đã xoá ${n} ràng buộc.`));
+  });
+  def('CONSTRAINTBAR', ['CBAR'], 'Hiện/ẩn ký hiệu ràng buộc', function* (cad) {
+    const k = yield K('Ký hiệu ràng buộc', ['Show', 'Hide'], { def: vars.consBar === false ? 'Show' : 'Hide' }); if (!k) return; vars.consBar = k === 'Show'; cad.print(vars.consBar ? 'Đang hiện ký hiệu ràng buộc.' : 'Đã ẩn ký hiệu ràng buộc.'); if (cad.view && cad.view.redraw) cad.view.redraw();
+  });
   def('CLOSE', ['DONG'], 'Đóng bản vẽ đang mở', function* (cad) { if (cad.closeTab) setTimeout(() => cad.closeTab(), 0); });
   def('CLOSEALL', ['DONGHET'], 'Đóng mọi bản vẽ', function* (cad) { if (cad.closeAllTabs) setTimeout(() => cad.closeAllTabs(), 0); });
   def('RECOVER', ['RECOVERAUTOSAVE'], 'Khôi phục bản tự lưu', function* (cad) { if (cad.restoreAutosave) cad.restoreAutosave(true); });

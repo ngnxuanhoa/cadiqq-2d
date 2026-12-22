@@ -41,6 +41,6 @@ try {
     if (lz) { await a.activateTab(lz); ok('nạp thẻ lười', !lz.lazy && lz.doc.model.length === 5 && a.cur === lz); }
     a.closeAllTabs(); ok('CLOSEALL hỏi bản chưa lưu', !document.querySelector('#modal').classList.contains('hidden')); await w(300)`));
   rep('Lượt 3 (nhấp đúp hai tệp)', run(`
-    for (let i = 0; i < 80 && !(a.tabByPath(P('a.dwg')) && a.tabByPath(P('c.dwg')) && !a._queued); i++) await w(50); ok('mở cả hai', a.tabByPath(P('a.dwg')) && a.tabByPath(P('c.dwg'))); ok('hiện tệp sau cùng', a.doc.fileName === 'c.dwg'); ok('giữ bản sửa dở', a.tabs.some((t) => t.doc.dirty))`, [path.join(dir, 'a.dwg'), path.join(dir, 'c.dwg')]));
+    for (let i = 0; i < 80 && !(a.tabByPath(P('a.dwg')) && a.tabByPath(P('c.dwg')) && !a._queued); i++) await w(50); ok('mở cả hai', a.tabByPath(P('a.dwg')) && a.tabByPath(P('c.dwg'))); ok('hiện tệp sau cùng', a.doc.fileName === 'c.dwg'); for (let i = 0; i < 60 && !a.tabs.some((t) => t.doc.dirty); i++) await w(50); ok('giữ bản sửa dở', a.tabs.some((t) => t.doc.dirty))`, [path.join(dir, 'a.dwg'), path.join(dir, 'c.dwg')]));
 } finally { fs.rmSync(dir, { recursive: true, force: true }); clean(); }
 console.log(bad ? bad + ' lỗi' : 'Nhiều bản vẽ: đạt'); process.exit(bad ? 1 : 0);

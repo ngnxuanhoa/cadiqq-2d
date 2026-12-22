@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'xref', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'constraint', 'xref', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -11,7 +11,7 @@ const near = (a, b, msg, tol = 1e-6) => ok(Math.abs(a - b) <= tol, `${msg}: ${a}
 /* Chạy lệnh bằng chuỗi đầu vào giả lập */
 function run(doc, name, inputs, preSel) {
   const sel = new Set(preSel || []); const printed = [];
-  const cad = { doc, print: (m) => printed.push(m), prec: 4, commit: (l, fn) => { doc.checkpoint(l); const r = fn(); CAD.Hatch.updateAssoc(doc); doc.emit('change'); return r; }, undo: () => doc.undo(), setHighlight() {}, ui: {}, view: {} };
+  const cad = { doc, print: (m) => printed.push(m), prec: 4, commit: (l, fn) => { const cs = CAD.Cons.before(doc); doc.checkpoint(l); const r = fn(); CAD.Cons.after(doc, cs, l); CAD.Hatch.updateAssoc(doc); doc.emit('change'); return r; }, undo: () => doc.undo(), setHighlight() {}, ui: {}, view: {} };
   const gen = CAD.Commands.COMMANDS[CAD.Commands.ALIASES[name]].fn(cad);
   let r = gen.next(); let i = 0; let usedPre = false;
   while (!r.done) {
@@ -33,6 +33,63 @@ console.log('— Hình học');
   near(E.area(pl), 100, 'diện tích hình vuông'); near(E.length(pl), 40, 'chu vi');
   const slot = { type: 'pline', pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 1 }, { x: 10, y: 10, b: 0 }, { x: 0, y: 10, b: 1 }], closed: true };
   near(E.area(slot), 100 + Math.PI * 25, 'diện tích rãnh có cung', 1e-6);
+}
+
+
+console.log('— Ràng buộc hình học');
+{
+  const X = CAD.Cons, P = (x, y) => ({ x, y }), ln = (d, a, b) => d.add({ type: 'line', p1: P(...a), p2: P(...b) }), ci = (d, c, r) => d.add({ type: 'circle', c: P(...c), r }), at = (e, x, y) => ({ id: e.id, pt: P(x, y) });
+  const len = (e) => G.dist(e.p1, e.p2), dir = (e) => G.ang(e.p1, e.p2); const good = (d, m) => near(X.error(d), 0, m, 1e-6);
+  let d = new CAD.Doc(); let a = ln(d, [0, 0], [100, 30]); run(d, 'GCHORIZONTAL', [at(a, 50, 15)]); near(a.p2.y, 0, 'ngang'); near(len(a), Math.hypot(100, 30), 'ngang giữ độ dài'); near(a.p1.x, 0, 'ngang giữ điểm đầu');
+  let b = ln(d, [120, 5], [130, 80]); run(d, 'GCCOINCIDENT', [at(a, 104, 0), at(b, 120, 5)]); ok(G.eq(a.p2, b.p1, 1e-6), 'trùng điểm'); near(a.p2.x, Math.hypot(100, 30), 'điểm thứ nhất đứng yên', 1e-2);
+  run(d, 'GCPERPENDICULAR', [at(a, 50, 0), at(b, 125, 40)]); near(Math.cos(dir(b) - dir(a)), 0, 'vuông góc'); good(d, 'cụm 3 ràng buộc'); ok(d.cons.length === 3, 'số ràng buộc');
+  // sửa: dời b → a dài ra (như AutoCAD), giữ vuông góc
+  const x0 = a.p1.x, bx = b.p1.x, bl = len(b); run(d, 'MOVE', [P(0, 0), P(20, 0)], [b.id]); near(a.p2.x, bx + 20, 'dời b: a kéo dài', 1e-3); near(a.p1.x, x0, 'đầu kia của a đứng yên', 1e-3); near(len(b), bl, 'b giữ độ dài', 1e-3); good(d, 'sau dời');
+  d.undo(); near(d.get(a.id).p2.x, d.get(b.id).p1.x, 'hoàn tác', 1e-6); ok(d.cons.length === 3, 'hoàn tác giữ ràng buộc'); a = d.get(a.id); b = d.get(b.id);
+  run(d, 'ROTATE', [P(0, 0), 30], [a.id]); good(d, 'xoay a: giải lại'); ok(len(a) > 50, 'xoay không làm co a'); d.undo(); a = d.get(a.id); b = d.get(b.id);
+  // thừa / mâu thuẫn
+  let msg = run(d, 'GCVERTICAL', [at(b, (b.p1.x + b.p2.x) / 2, 30)]).join(); ok(/Không cần thêm/.test(msg) && d.cons.length === 3, 'ràng buộc thừa bị từ chối'); const s0 = JSON.stringify(d.model);
+  msg = run(d, 'GCPARALLEL', [at(a, 50, 0), at(b, b.p1.x, 30)]).join(); ok(/Không thêm được/.test(msg) && JSON.stringify(d.model) === s0, 'ràng buộc mâu thuẫn: hình giữ nguyên');
+  run(d, 'E', [], [b.id]); ok(d.cons.length === 1, 'xoá đối tượng bỏ ràng buộc của nó'); d.undo(); ok(d.cons.length === 3, 'hoàn tác xoá: ràng buộc trở lại');
+  run(d, 'DELCONSTRAINT', [], [a.id]); ok(!d.cons, 'DELCONSTRAINT');
+  // tròn: đồng tâm, bằng nhau, tiếp tuyến, thẳng hàng, song song
+  d = new CAD.Doc(); const c1 = ci(d, [0, 0], 20), c2 = ci(d, [70, 10], 30), l1 = ln(d, [-50, 45], [120, 60]), c3 = ci(d, [3, 4], 8); run(d, 'GCCONCENTRIC', [at(c1, 20, 0), at(c3, 11, 4)]); ok(G.eq(c1.c, c3.c, 1e-6) && Math.abs(c3.r - 8) < 1e-6, 'đồng tâm giữ bán kính');
+  run(d, 'GCEQUAL', [at(c1, 20, 0), at(c2, 100, 10)]); near(c2.r, 20, 'bằng bán kính', 1e-2); run(d, 'GCTANGENT', [at(l1, 0, 50), at(c2, 70, 30)]); good(d, 'tiếp tuyến'); run(d, 'GCTANGENT', [at(c1, 0, -20), at(l1, 0, 50)]); good(d, 'hai đường tròn cùng tiếp xúc một đường');
+  const l2 = ln(d, [0, 200], [50, 220]), l3 = ln(d, [100, 260], [150, 250]); run(d, 'GCCOLLINEAR', [at(l2, 25, 210), at(l3, 120, 256)]); const u = G.sub(l2.p2, l2.p1); for (const p of [l3.p1, l3.p2]) near((u.x * (p.y - l2.p1.y) - u.y * (p.x - l2.p1.x)) / Math.hypot(u.x, u.y), 0, 'thẳng hàng'); near(len(l3), Math.hypot(50, 10), 'thẳng hàng giữ độ dài', 1e-3);
+  run(d, 'GCEQUAL', [at(l2, 25, 210), at(l3, 125, 250)]); near(len(l3), Math.hypot(50, 20), 'bằng độ dài', 1e-2);
+  // đối xứng, điểm trên nét, cố định
+  d = new CAD.Doc(); const ax = ln(d, [0, 0], [0, 100]), sa = ln(d, [-40, 10], [-20, 80]), sb = ln(d, [50, 0], [35, 90]); run(d, 'GCSYMMETRIC', [at(sa, -30, 45), at(sb, 42, 45), at(ax, 0, 50)]); good(d, 'đối xứng'); near(ax.p1.x, 0, 'trục đứng yên', 1e-2); near(G.normAng(dir(sa) + dir(sb)), Math.PI, 'góc đối xứng', 1e-6);
+  run(d, 'GCFIX', ['Object', at(ax, 0, 50)]); run(d, 'MOVE', [P(0, 0), P(15, 0)], [ax.id]); near(ax.p1.x, 0, 'cố định: dời không đi', 1e-2);
+  const q = ci(d, [30, 130], 4); run(d, 'GCCOINCIDENT', ['Object', at(ax, 0, 50), at(q, 34, 130)]); near(q.c.x, ax.p1.x, 'tâm nằm trên trục', 1e-6);
+  // đa tuyến: hình bình hành → chữ nhật; kéo một đỉnh vẫn là chữ nhật
+  d = new CAD.Doc(); const pl = d.add({ type: 'pline', closed: true, pts: [[0, 0], [100, 6], [95, 60], [2, 52]].map(([x, y]) => ({ x, y, b: 0 })) }); run(d, 'GCHORIZONTAL', [at(pl, 50, 3)]); run(d, 'GCHORIZONTAL', [at(pl, 50, 56)]); run(d, 'GCVERTICAL', [at(pl, 98, 30)]); run(d, 'GCVERTICAL', [at(pl, 1, 30)]); good(d, 'đa tuyến thành chữ nhật'); near(E.area(pl), Math.abs((pl.pts[1].x - pl.pts[0].x) * (pl.pts[2].y - pl.pts[1].y)), 'diện tích chữ nhật', 1e-3); near(X.dof(d, pl.id), 4, 'chữ nhật còn 4 bậc tự do');
+  const pv = X.preview(d, pl, E.moveGrip(E.clone(pl), 2, P(150, 90)))[0]; ok(G.dist(pv.pts[2], P(150, 90)) < 1e-2 && Math.abs(pv.pts[1].x - 150) < 1e-2 && Math.abs(pv.pts[3].y - 90) < 1e-2, 'xem trước kéo đỉnh'); ok(Math.abs(pl.pts[2].x - 150) > 1, 'xem trước không đổi bản vẽ');
+  ok(d.cons.length === 4, 'đủ 4 ràng buộc');
+  // cung nối trơn hai đoạn thẳng (như FILLET): tiếp tuyến ngay tại đầu nét
+  d = new CAD.Doc(); const f1 = ln(d, [0, 0], [80, 0]), fa = d.add({ type: 'arc', c: P(80, 20), r: 20, a1: Math.PI * 1.5, a2: 0 }), f2 = ln(d, [100, 20], [100, 90]); run(d, 'AUTOCONSTRAIN', [], [f1.id, fa.id, f2.id]); ok(d.cons.filter((c) => c.k === 'tan').length === 2, 'góc bo: 2 tiếp tuyến'); run(d, 'MOVE', [P(0, 0), P(30, 10)], [f2.id]); good(d, 'góc bo sau khi dời'); near(Math.abs(f2.p1.x - fa.c.x), fa.r, 'góc bo vẫn tiếp xúc', 1e-6); near(fa.c.y - f1.p1.y, fa.r, 'góc bo tiếp xúc đường ngang', 1e-6);
+  // cách giải khi sửa giống AutoCAD 2027 (kết quả đo bằng accoreconsole)
+  { const pts = (dd) => dd.model.flatMap((e) => (e.type === 'line' ? [e.p1.x, e.p1.y, e.p2.x, e.p2.y] : [e.c.x, e.c.y, e.r])); const same = (dd, want, m) => { const v = pts(dd); ok(want.every((w, i) => Math.abs(w - v[i]) < 1e-3), m + ' — ' + v.map((q) => +q.toFixed(3)).join()); };
+    const rect = () => { const dd = new CAD.Doc(), p = [[0, 0], [100, 0], [100, 60], [0, 60]]; p.forEach((q, i) => ln(dd, q, p[(i + 1) % 4])); X.auto(dd, dd.model); return dd; };
+    d = rect(); run(d, 'MOVE', [P(0, 0), P(20, 0)], [d.model[1].id]); same(d, [0, 0, 120, 0, 120, 0, 120, 60, 120, 60, 0, 60, 0, 60, 0, 0], 'dời một cạnh theo phương ngang: chữ nhật rộng ra');
+    d = rect(); run(d, 'MOVE', [P(0, 0), P(20, 7)], [d.model[1].id]); same(d, [20, 7, 120, 7, 120, 7, 120, 67, 120, 67, 20, 67, 20, 67, 20, 7], 'dời một cạnh chéo: cả chữ nhật tịnh tiến');
+    d = new CAD.Doc(); const a1 = ln(d, [0, 0], [100, 0]), b1 = ln(d, [100, 0], [100, 60]); X.add(d, { k: 'co', r: [[a1.id, 'b'], [b1.id, 'a']] }); X.add(d, { k: 'per', r: [[a1.id, 'c'], [b1.id, 'c']] }); run(d, 'ROTATE', [P(0, 0), 30], [a1.id]); same(d, [0, 0, 86.6025, 50, 86.6025, 50, 56.6025, 101.9615], 'xoay: nét vuông góc xoay theo, giữ độ dài');
+    d = new CAD.Doc(); const a2 = ln(d, [0, 0], [100, 0]), b2 = ci(d, [50, 20], 20); X.add(d, { k: 'tan', r: [[a2.id, 'c'], [b2.id, 'c']] }); run(d, 'MOVE', [P(0, 0), P(5, 10)], [a2.id]); same(d, [5, 10, 105, 10, 50, 30, 20], 'dời đường: đường tròn tiếp xúc giữ bán kính'); }
+  // khoá layer: đối tượng khoá đứng yên
+  d = new CAD.Doc(); const k1 = ln(d, [0, 0], [100, 0]), k2 = ln(d, [0, 20], [100, 40]); d.ensureLayer('KHOA').locked = true; k2.layer = 'KHOA'; ok(X.add(d, { k: 'par', r: [[k1.id, 'c'], [k2.id, 'c']] }) === null && k2.p2.y === 40, 'layer khoá: đối tượng kia xoay theo'); good(d, 'song song với layer khoá');
+  // tự gắn
+  d = new CAD.Doc(); const r1 = ln(d, [0, 0], [100, 0.01]), r2 = ln(d, [100, 0], [100.02, 60]), r3 = ln(d, [100, 60], [0, 60.01]), r4 = ln(d, [0, 60], [0, 0]), rc = ci(d, [50, 30], 10), rr = ci(d, [50, 30.01], 20); run(d, 'AUTOCONSTRAIN', [], [r1, r2, r3, r4, rc, rr].map((e) => e.id)); good(d, 'tự gắn: mọi ràng buộc thoả');
+  const nk = (k) => d.cons.filter((c) => c.k === k).length; ok(nk('co') === 4 && nk('conc') === 1 && nk('par') + nk('per') + nk('hor') + nk('ver') === 4, 'tự gắn: 4 trùng điểm, 1 đồng tâm, 4 phương — ' + d.cons.map((c) => c.k).join()); near(X.dof(d, r1.id), 4, 'chữ nhật 4 nét: 4 bậc tự do');
+  ok(CAD.Cons.auto(d, d.model).n === 0, 'tự gắn lần hai: không thêm');
+  // cắt nét: không kéo đối tượng khác theo
+  d = new CAD.Doc(); const t1 = ln(d, [0, 0], [100, 0]), t2 = ln(d, [100, 0], [100, 50]), t3 = ln(d, [60, -20], [60, 20]); X.add(d, { k: 'co', r: [[t1.id, 'b'], [t2.id, 'a']] }); X.add(d, { k: 'hor', r: [[t1.id, 'c']] }); run(d, 'TRIM', [at(t1, 80, 0)], [t3.id]); const T1 = d.get(t1.id); ok(T1 && Math.abs(T1.p2.x - 60) < 1e-6 && t2.p1.x === 100 && d.cons.length === 1, 'TRIM bỏ trùng điểm, giữ ngang');
+  // lưu và đọc lại
+  d = new CAD.Doc(); { const L = ln(d, [0, 0], [100, 0]), M = ln(d, [100, 0], [100, 60]), A = d.add({ type: 'arc', c: P(200, 0), r: 20, a1: 0.2, a2: 2.5 }), C = ci(d, [200, 0], 30), R = d.add({ type: 'pline', closed: true, pts: [[0, 100], [50, 100], [50, 140], [0, 140]].map(([x, y]) => ({ x, y, b: 0 })) }), Q = ln(d, [300, 0], [300, 50]), V = ln(d, [280, 0], [270, 50]), W = ln(d, [320, 0], [330, 50]);
+    const T = (k, ...r) => ok(X.add(d, { k, r }) === null, 'thêm ' + k); T('co', [L.id, 'b'], [M.id, 'a']); T('per', [L.id, 'c'], [M.id, 'c']); T('hor', [L.id, 'c']); T('conc', [A.id, 'c'], [C.id, 'c']); T('fix', [L.id, 'a']); T('par', [L.id, 'c'], [R.id, 's0']); T('ver', [R.id, 'v1'], [R.id, 'v2']); T('eq', [R.id, 's0'], [M.id, 'c']); T('sym', [V.id, 'c'], [W.id, 'c'], [Q.id, 'c']); T('pc', [Q.id, 'a'], [L.id, 'c']); T('co', [M.id, 'm'], [R.id, 'v1']); }
+  const key = (dd) => JSON.stringify(dd.cons.map((c) => [c.k, c.r.map(([id, s]) => dd.model.findIndex((e) => e.id === id) + s)])); const k0 = key(d);
+  { const e = new CAD.Doc(); e.load(d.state()); ok(key(e) === k0, 'state() giữ ràng buộc'); }
+  { const e = new CAD.Doc(); CAD.DXF.load(e, CAD.DXF.save(d)); ok(e.cons && key(e) === k0, 'DXF 2018 giữ ràng buộc'); good(e, 'DXF: hình khớp ràng buộc'); }
+  for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const e = new CAD.Doc(); CAD.DXF.load(e, CAD.DWG.write(d, { version: v })); ok(e.cons && key(e) === k0, 'DWG ' + v + ' giữ ràng buộc — ' + (e.cons ? key(e) + ' ≠ ' + k0 : 'mất')); }
+  CAD.DXF.save(d, { version: 'R12' }); ok(CAD.DXF.lastWarnings.some((w) => /ràng buộc/.test(w)), 'R12: báo không lưu được ràng buộc');
 }
 
 console.log('— Lệnh vẽ & hiệu chỉnh');

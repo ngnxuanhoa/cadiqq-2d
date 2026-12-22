@@ -816,7 +816,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         mls.insert(hk(*h), g);
     }
     // Khối động: có đồ thị đánh giá → INSERT có từ điển mở rộng chứa AcDbBlockRepresentation
-    let has_graph = objs.iter().any(|(_, o)| gtype(o) == "ACAD_EVALUATION_GRAPH");
+    let has_graph = objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_EVALUATION_GRAPH" | "ACDBASSOC2DCONSTRAINTGROUP")); // khối động hoặc ràng buộc hình học
     let mut dynx: HashMap<u64, f64> = HashMap::new();
     if has_graph {
         for (h, o) in objs.iter() {
