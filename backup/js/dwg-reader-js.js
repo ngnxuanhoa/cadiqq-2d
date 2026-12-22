@@ -299,7 +299,7 @@
     HATCH: (r, o, v) => hatchData(r, o, v),
     BLOCK_HEADER: (r, o, v) => {
       tableCommon(r, o); o.anon = r.b(); o.hasAtt = r.b(); o.xref = r.b(); o.overlaid = r.b(); if (v >= R2000) r.b();
-      if (v >= R2004) o.nOwned = r.bl();
+      if (v >= R2004) o.nOwned = o.xref || o.overlaid ? 0 : r.bl();
       o.base = r.bd3(); r.t();
       o.nIns = 0; if (v >= R2000) { for (let k = 0; k < 1e6; k++) { if (!r.rc()) break; o.nIns++; } r.t(); const np = r.bl(); r.pos += np * 8; }
       return { h(H) {

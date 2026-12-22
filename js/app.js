@@ -130,6 +130,40 @@
       inp.addEventListener('change', () => this.loadShxFiles([...inp.files]));
       inp.click();
     }
+    /** Nạp bản vẽ tham chiếu ngoài (xref). files: tệp người dùng chọn (khớp theo tên tệp); first: vừa mở bản vẽ */
+    async loadXrefs(files, first) {
+      const d = this.doc, X = CAD.Xref; const pick = new Map((files || []).map((f) => [X.fileOf(f.name).toUpperCase(), f])); const same = () => this.doc === d;
+      const read = async (p, base) => {
+        const f = pick.get(X.fileOf(p).toUpperCase());
+        if (f) return { name: f.name, path: (native && native.pathOf && native.pathOf(f)) || '', data: new Uint8Array(await f.arrayBuffer()), picked: true };
+        return native && native.xrefRead ? native.xrefRead(p, base || '') : null;
+      };
+      let only = null;
+      if (files) { // một tệp cho một tham chiếu thiếu: nhận cả khi khác tên
+        only = new Set(); const L = X.names(d); const need = L.filter((b) => b.xref.st !== 'ok');
+        for (const b of L) if (pick.has(X.fileOf(b.xref.path).toUpperCase())) only.add(b.name.toUpperCase());
+        if (!only.size && files.length === 1 && need.length === 1) { pick.set(X.fileOf(need[0].xref.path).toUpperCase(), files[0]); only.add(need[0].name.toUpperCase()); }
+        if (!only.size) { this.print(`Tệp đã chọn không khớp tên tham chiếu nào: ${L.map((b) => X.fileOf(b.xref.path)).join(', ')}.`, 'err'); return []; }
+      }
+      const was = d.filePath; const rows = await X.resolve(d, read, d.filePath || '', only);
+      if (!same() || d.filePath !== was || !rows.length) return rows;
+      if (files && native) for (const r of rows) { // chỉ tới tệp ở nơi khác: ghi nhớ đường dẫn mới vào bản vẽ
+        const b = d.blocks[r.name.toUpperCase()]; if (r.st === 'ok' && r.at && b && b.xref && b.xref.path !== r.at && pick.has(X.fileOf(b.xref.path).toUpperCase())) { b.xref.path = r.at; d.dirty = true; if (d.undo_) d.undo_.close(); }
+      }
+      const good = rows.filter((r) => r.st === 'ok'), bad = rows.filter((r) => r.st !== 'ok');
+      if (good.length) {
+        this.view.refreshGeometry(); if (first) this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
+        if (CAD.SHX) { this._shxRep = null; CAD.SHX.prefetch(d); }
+        this.print(`Đã nạp bản vẽ tham chiếu: ${good.map((r) => r.name).join(', ')}.`, 'ok');
+      }
+      if (bad.length) { this.print(`Thiếu bản vẽ tham chiếu: ${bad.map((r) => `${r.name} (${r.path})`).join('; ')}. Dùng lệnh XREF để nạp.`, 'err'); this.ui.xrefDialog(bad); }
+      return rows;
+    }
+    pickXrefFiles() {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.dwg,.dxf,.DWG,.DXF'; inp.multiple = true;
+      inp.addEventListener('change', () => { if (inp.files.length) this.loadXrefs([...inp.files]); });
+      inp.click();
+    }
     pickPatFiles() {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pat,.PAT'; inp.multiple = true;
       inp.addEventListener('change', () => this.loadPatFiles([...inp.files]));
@@ -704,6 +738,7 @@
       else this.print(`Đã mở "${name}" (DXF ${st.version}): ${st.count} đối tượng, ${this.doc.layers.length} layer, ${Math.round(performance.now() - t0)} ms.`, 'ok');
       const un = Object.entries(st.unsupported); if (un.length) this.print('Bỏ qua (chưa hỗ trợ): ' + un.map(([k, v]) => `${k}×${v}`).join(', '), 'err');
       this.doc.dropped = un.length ? st.unsupported : null;
+      if (CAD.Xref.names(this.doc).length) this.xrefJob = this.loadXrefs(null, true);
       this.primeUndoLater();
     }
     /** Dựng bản nền hoàn tác từng phần lúc rảnh (bản vẽ lớn: lệnh đầu tiên khỏi phải chờ) */

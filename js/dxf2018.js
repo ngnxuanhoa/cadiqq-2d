@@ -20,7 +20,7 @@
     for (let i = 1; i < 256; i++) { const m = hexInt(CAD.ACI[i]); const d = (r - (m >> 16 & 255)) ** 2 + (g - (m >> 8 & 255)) ** 2 + (b - (m & 255)) ** 2; if (d < bd) { bd = d; best = i; } }
     return best;
   };
-  const LT_NAME = (n) => ({ CONTINUOUS: 'Continuous', BYLAYER: 'ByLayer', BYBLOCK: 'ByBlock' }[String(n).toUpperCase()] || String(n).toUpperCase());
+  const LT_CASE = (n) => ({ CONTINUOUS: 'Continuous', BYLAYER: 'ByLayer', BYBLOCK: 'ByBlock' }[String(n).toUpperCase()] || String(n).toUpperCase());
   const clean = (s) => String(s == null ? '' : s).replace(/[\x00-\x1F]/g, ' ');
   const fmtDev = (v, d) => (CAD.Tol ? CAD.Tol.fmtDev(v, d) : (v >= 0 ? '+' : '') + v.toFixed(d));
 
@@ -88,6 +88,9 @@
   const ACDS_SCHEMA = '70|2;71|8;0|ACDSSCHEMA;90|0;1|AcDb_Thumbnail_Schema;2|AcDbDs::ID;280|10;91|8;2|Thumbnail_Data;280|15;91|0;101|ACDSRECORD;95|0;90|2;2|AcDbDs::TreatedAsObjectData;280|1;291|1;101|ACDSRECORD;95|0;90|3;2|AcDbDs::Legacy;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|4;2|AcDs:Indexable;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|5;2|AcDbDs::HandleAttribute;280|7;282|1;0|ACDSSCHEMA;90|1;1|AcDb3DSolid_ASM_Data;2|AcDbDs::ID;280|10;91|8;2|ASM_Data;280|15;91|0;101|ACDSRECORD;95|1;90|2;2|AcDbDs::TreatedAsObjectData;280|1;291|1;101|ACDSRECORD;95|1;90|3;2|AcDbDs::Legacy;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|4;2|AcDs:Indexable;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|5;2|AcDbDs::HandleAttribute;280|7;282|1;0|ACDSSCHEMA;90|2;1|AcDbDs::TreatedAsObjectDataSchema;2|AcDbDs::TreatedAsObjectData;280|1;91|0;0|ACDSSCHEMA;90|3;1|AcDbDs::LegacySchema;2|AcDbDs::Legacy;280|1;91|0;0|ACDSSCHEMA;90|4;1|AcDbDs::IndexedPropertySchema;2|AcDs:Indexable;280|1;91|0;0|ACDSSCHEMA;90|5;1|AcDbDs::HandleAttributeSchema;2|AcDbDs::HandleAttribute;280|7;91|1;284|1';
   const HEX2 = []; for (let k = 0; k < 256; k++) HEX2.push(k.toString(16).toUpperCase().padStart(2, '0'));
   function save2018(doc, opts) {
+    const XR = CAD.Xref; if (XR) doc = XR.forSave(doc);
+    const xn = (n) => (XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0); // tên và cờ của bản ghi thuộc tham chiếu ngoài
+    const cln = (n) => clean(xn(n)), LT_NAME = (n) => LT_CASE(xn(n));
     // Chế độ mảng dòng (cho bộ ghi DWG): mã là số, số thực giữ nguyên độ chính xác double (khỏi đổi sang chuỗi rồi đọc lại)
     const LINES = !!(opts && opts.lines);
     const MLSPLIT = !!(opts && opts.mlFlat); // DWG trước 2018: không có thuộc tính nhiều dòng → một dòng (nối bằng dấu cách), chữ đủ giữ trong XDATA
@@ -131,12 +134,12 @@
     addTs((S && S.ts || []).find((t) => U(t.n) === 'STANDARD') || { n: 'Standard' });
     for (const t of (S && S.ts) || []) addTs(t);
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.values(doc.blocks).map((b) => b.ents || [])]) for (const e of list) if ((e.type === 'text' || e.type === 'attdef') && e.style) addTs({ n: String(e.style) });
-    const stName = (e) => { const x = e && e.style && tsByU.get(U(e.style)); return x ? clean(x.n) : 'Standard'; };
+    const stName = (e) => { const x = e && e.style && tsByU.get(U(e.style)); return x ? cln(x.n) : 'Standard'; };
     const dsList = ((S && S.ds) || []).slice(); if (!dsList.some((d) => U(d.n) === 'STANDARD')) dsList.unshift({ n: 'Standard', p: CAD.DEFAULT_DIMSTYLE, g: [] });
     for (const d of dsList) if (d.tsn) addTs({ n: d.tsn });
     const curDs = dsList.find((d) => U(d.n) === U(S && S.cds)) || dsList.find((d) => U(d.n) === 'STANDARD');
     const dsH = new Map(dsList.map((d) => [d, d === dsList.find((x) => U(x.n) === 'STANDARD') ? h.dimStd : H()]));
-    const dsNameOf = (e) => { const u = U(e.dst); const d = (u && dsList.find((x) => U(x.n) === u)) || curDs; return clean(d.n); };
+    const dsNameOf = (e) => { const u = U(e.dst); const d = (u && dsList.find((x) => U(x.n) === u)) || curDs; return cln(d.n); };
     const curTs = tsByU.get(U(S && S.cts)) || tsByU.get('STANDARD');
 
     /* ---------- Bản ghi khối (BLOCK_RECORD) ---------- */
@@ -234,7 +237,7 @@
       const kind = sub.has('AcDbRadialDimension') ? 4 : sub.has('AcDbDiametricDimension') ? 3 : sub.has('AcDb2LineAngularDimension') ? 2 : sub.has('AcDb3PointAngularDimension') ? 5 : sub.has('AcDbRotatedDimension') ? 0 : sub.has('AcDbAlignedDimension') ? 1 : num(70, 0) & 7;
       const ln = String(G1(8, '0')), ds = dsList.find((x) => U(x.n) === U(G1(3, ''))) || curDs, col = G1(62), lt = G1(6); noteLayer(ln);
       w(0, type || 'DIMENSION'); w(5, P.hidH.get(k)); const rs = P.react.get(k); if (rs) { w(102, '{ACAD_REACTORS'); for (const r of rs) w(330, r); w(102, '}'); }
-      w(330, brh); w(100, 'AcDbEntity'); w(8, clean(ln)); if (lt && !/^BYLAYER$/i.test(lt)) { noteLt(lt); w(6, LT_NAME(lt)); } if (col != null) wi(62, Math.round(+col)); wi(60, 1);
+      w(330, brh); w(100, 'AcDbEntity'); w(8, cln(ln)); if (lt && !/^BYLAYER$/i.test(lt)) { noteLt(lt); w(6, LT_NAME(lt)); } if (col != null) wi(62, Math.round(+col)); wi(60, 1);
       if (type === 'LINE') { w(100, 'AcDbLine'); p(10); p(11); return; }
       w(100, 'AcDbDimension'); wi(280, 0); p(10); p(11); wi(70, kind); w(1, clean(String(G1(1, '')))); wi(71, 5); w(42, num(42, 0)); w(3, clean(ds.n));
       if (kind < 2) { w(100, 'AcDbAlignedDimension'); p(13); p(14); if (!kind) { w(50, num(50, 0)); w(100, 'AcDbRotatedDimension'); } }
@@ -555,7 +558,7 @@
       const rs = curRe && curRe.has(e) ? [...(reactors.get(e) || []), ...curRe.get(e)] : reactors.get(e); if (rs) { w(102, '{ACAD_REACTORS'); for (const r of rs) w(330, r); w(102, '}'); } // mặt cắt liên kết với đối tượng này
       if (xdh) { w(102, '{ACAD_XDICTIONARY'); w(360, xdh); w(102, '}'); }
       w(330, owner); w(100, 'AcDbEntity'); if (paper) wi(67, 1);
-      const ln = lay || e.layer || '0'; noteLayer(ln); w(8, clean(ln));
+      const ln = lay || e.layer || '0'; noteLayer(ln); w(8, cln(ln));
       if (e.lt && e.lt !== 'BYLAYER') { noteLt(e.lt); w(6, LT_NAME(e.lt)); }
       if (e.color === 'BYBLOCK') wi(62, 0);
       else if (typeof e.color === 'number') wi(62, e.color);
@@ -678,7 +681,7 @@
               w(100, 'AcDbAttribute'); wi(280, 0); w(2, clean(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0); if (t.va) wi(74, t.va); wi(280, 0);
               if (isML(a, t.text)) xd({ t: 'ml', v: String(t.text || '') });
             }
-            w(0, 'SEQEND'); w(5, H()); w(330, ih); w(100, 'AcDbEntity'); if (paper) wi(67, 1); w(8, clean(lay || e.layer || '0'));
+            w(0, 'SEQEND'); w(5, H()); w(330, ih); w(100, 'AcDbEntity'); if (paper) wi(67, 1); w(8, cln(lay || e.layer || '0'));
           }
           break;
         }
@@ -822,7 +825,7 @@
     const blkBuf = buf(); cur = blkBuf;
     for (const br of brs) {
       w(0, 'BLOCK'); w(5, br.bh); w(330, br.h); w(100, 'AcDbEntity'); if (br.paper) wi(67, 1); w(8, '0'); w(100, 'AcDbBlockBegin');
-      w(2, clean(br.name)); wi(70, (br.anon ? 1 : 0) | (br.user && br.user.ents.some((x) => x.type === 'attdef') ? 2 : 0)); wp(10, br.base); w(3, clean(br.name)); w(1, '');
+      w(2, clean(br.name)); wi(70, (br.anon ? 1 : 0) | (br.user && br.user.ents.some((x) => x.type === 'attdef') ? 2 : 0) | (br.user && br.user.xref ? (br.user.xref.ov ? 12 : 4) : 0)); wp(10, br.base); w(3, clean(br.name)); w(1, br.user && br.user.xref ? clean(br.user.xref.path) : '');
       if (RS) cur.append(br.buf); else for (const x of br.buf) cur.push(x); // không dùng push(...): block lớn làm tràn ngăn xếp
       w(0, 'ENDBLK'); w(5, br.eh); w(330, br.h); w(100, 'AcDbEntity'); if (br.paper) wi(67, 1); w(8, '0'); w(100, 'AcDbBlockEnd');
     }
@@ -856,7 +859,7 @@
     table('LTYPE', h.tLtype, ltList.length);
     for (const name of ltList) {
       const lt = CAD.LINETYPES[name] || { desc: '', pat: [] }; const pat = /^(BYLAYER|BYBLOCK|CONTINUOUS)$/.test(name) ? [] : lt.pat;
-      const lth = H(); ltH.set(name, lth); rec('LTYPE', lth, h.tLtype, 'AcDbLinetypeTableRecord', LT_NAME(name), 0);
+      const lth = H(); ltH.set(name, lth); rec('LTYPE', lth, h.tLtype, 'AcDbLinetypeTableRecord', LT_NAME(name), xfl(name));
       w(3, name === 'CONTINUOUS' ? 'Solid line' : clean(lt.desc || '')); wi(72, 65); wi(73, pat.length); w(40, pat.reduce((s, x) => s + Math.abs(x), 0));
       pat.forEach((x) => { w(49, x); wi(74, 0); });
     }
@@ -865,7 +868,7 @@
     const allLayers = [...doc.layers, ...[...extraLayers].map((n) => ({ name: n, color: 7, lt: 'CONTINUOUS', lw: -3, on: true, plot: true }))];
     table('LAYER', h.tLayer, allLayers.length);
     for (const l of allLayers) {
-      rec('LAYER', layerH.get(String(l.name).toUpperCase()) || H(), h.tLayer, 'AcDbLayerTableRecord', clean(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0), lovXd.get(String(l.name).toUpperCase()));
+      rec('LAYER', layerH.get(String(l.name).toUpperCase()) || H(), h.tLayer, 'AcDbLayerTableRecord', cln(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0) | xfl(l.name), lovXd.get(String(l.name).toUpperCase()));
       const hex = typeof l.color === 'string' && l.color[0] === '#'; const aci = hex ? nearestAci(l.color) : (Math.abs(l.color) || 7);
       wi(62, l.on === false ? -aci : aci); if (hex) wi(420, hexInt(l.color));
       w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false ? 0 : 1); wi(370, l.lw == null || l.lw < 0 ? -3 : lwCode(l.lw)); w(390, h.ph);
@@ -873,7 +876,7 @@
     w(0, 'ENDTAB');
     // STYLE
     table('STYLE', h.tStyle, tsList.length);
-    for (const t of tsList) { rec('STYLE', t.hh, h.tStyle, 'AcDbTextStyleTableRecord', clean(t.n), (t.fl || 0) & 4); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, +t.ob || 0); wi(71, t.gen || 0); w(42, (+t.h || 2.5)); w(3, clean(t.f || 'arial.ttf')); w(4, clean(t.b || '')); }
+    for (const t of tsList) { rec('STYLE', t.hh, h.tStyle, 'AcDbTextStyleTableRecord', cln(t.n), (t.fl || 0) & 4 | xfl(t.n)); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, +t.ob || 0); wi(71, t.gen || 0); w(42, (+t.h || 2.5)); w(3, clean(t.f || 'arial.ttf')); w(4, clean(t.b || '')); }
     w(0, 'ENDTAB');
     table('VIEW', h.tView, 0); w(0, 'ENDTAB');
     table('UCS', h.tUcs, 0); w(0, 'ENDTAB');
@@ -884,7 +887,7 @@
     w(0, 'ENDTAB');
     table('DIMSTYLE', h.tDim, dsList.length, () => { w(100, 'AcDbDimStyleTable'); wi(71, dsList.length); for (const d of dsList) w(340, dsH.get(d)); });
     for (const d of dsList) {
-      rec('DIMSTYLE', dsH.get(d), h.tDim, 'AcDbDimStyleTableRecord', clean(d.n), 0);
+      rec('DIMSTYLE', dsH.get(d), h.tDim, 'AcDbDimStyleTableRecord', cln(d.n), xfl(d.n));
       const p = d === curDs ? ds : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
       const m = new Map([[43, 3.75], [141, 2.5], [146, 0.7], [77, 1], [73, 0], [74, 0], [272, 3]]); for (const [c, v] of d.g || []) m.set(c, v);
       for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
@@ -987,9 +990,9 @@
     w(9, '$LIMMIN'); w(10, 0); w(20, 0); w(9, '$LIMMAX'); w(10, 420); w(20, 297);
     w(9, '$PLIMMIN'); w(10, 0); w(20, 0); w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
     w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1); w(9, '$ATTMODE'); wi(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1);
-    w(9, '$TEXTSIZE'); w(40, doc.textH); w(9, '$TEXTSTYLE'); w(7, clean(curTs.n));
-    w(9, '$CLAYER'); w(8, clean(doc.curLayer)); w(9, '$CELTYPE'); w(6, 'ByLayer'); w(9, '$CECOLOR'); wi(62, 256); w(9, '$CELWEIGHT'); wi(370, -1);
-    w(9, '$DIMSTYLE'); w(2, clean(curDs.n));
+    w(9, '$TEXTSIZE'); w(40, doc.textH); w(9, '$TEXTSTYLE'); w(7, cln(curTs.n));
+    w(9, '$CLAYER'); w(8, cln(doc.curLayer)); w(9, '$CELTYPE'); w(6, 'ByLayer'); w(9, '$CECOLOR'); wi(62, 256); w(9, '$CELWEIGHT'); wi(370, -1);
+    w(9, '$DIMSTYLE'); w(2, cln(curDs.n));
     w(9, '$DIMSCALE'); w(40, ds.dimscale); w(9, '$DIMASZ'); w(40, ds.dimasz); w(9, '$DIMTXT'); w(40, ds.dimtxt);
     w(9, '$DIMEXO'); w(40, ds.dimexo); w(9, '$DIMEXE'); w(40, ds.dimexe); w(9, '$DIMGAP'); w(40, ds.dimgap);
     w(9, '$DIMTSZ'); w(40, ds.dimblk === 'tick' ? ds.dimasz : 0); w(9, '$DIMTAD'); wi(70, 1); w(9, '$DIMDEC'); wi(70, ds.dimdec);

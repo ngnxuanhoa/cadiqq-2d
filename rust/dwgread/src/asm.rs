@@ -279,7 +279,7 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     if ver >= R2000 { BD!(); }
     r.bd3(); r.bd3(); r.bd3(); r.rd2(); let pm = r.rd2(); v.push(("PLIMMAX", HVal::P(pm[0], pm[1]))); BD!(); r.bd3(); r.bd3(); r.bd3(); H!();
     if ver >= R2000 { H!(); BS!(); H!(); for _ in 0..6 { r.bd3(); } }
-    r.bd3(); r.bd3(); r.bd3(); r.rd2(); r.rd2(); BD!(); r.bd3(); r.bd3(); r.bd3(); H!();
+    let ib = r.bd3(); v.push(("INSBASE", HVal::P(ib[0], ib[1]))); r.bd3(); r.bd3(); r.rd2(); r.rd2(); BD!(); r.bd3(); r.bd3(); r.bd3(); H!();
     if ver >= R2000 { H!(); BS!(); H!(); for _ in 0..6 { r.bd3(); } T!(); T!(); }
     if ver <= R14 {
         for _ in 0..11 { B!(); }
@@ -741,10 +741,12 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let mut block_records: OMap<U16> = OMap::new();
     let mut block_reps: OMap<U16> = OMap::new();
     let mut true_names: OMap<U16> = OMap::new();
+    let mut xrefs: OMap<U16> = OMap::new(); // khối tham chiếu ngoài → "A|đường dẫn" (gắn) / "O|đường dẫn" (chồng)
     for &b in &blocks {
         let nmu = upper(&bname[&b]);
         let key = hex(objs[b].0);
         block_records.set(key, nmu.clone());
+        if let Some(Val::S(p)) = gv(&objs[b].1, K::xpath) { let mut v = lit(if truthy(gv(&objs[b].1, K::overlaid)) { "O|" } else { "A|" }); v.extend_from_slice(&s16(p, cp)); xrefs.set(nmu.clone(), v); }
         if let Some(eed) = garr(&objs[b].1, K::eed) {
             for e in eed {
                 let e = match e { Val::O(e) => e, _ => continue };
@@ -930,6 +932,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("TILEMODE") { if ok(x) { hd.push(("$TILEMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("ATTMODE") { if ok(x) && (0.0..=2.0).contains(&x) { hd.push(("$ATTMODE", vec![("70", GV::N(x))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "PLIMMAX") { if ok(*x) { hd.push(("$PLIMMAX", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
+        if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "INSBASE") { if ok(*x) && ok(*y) && (*x != 0.0 || *y != 0.0) { hd.push(("$INSBASE", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
         if let Some(x) = n("DIMSCALE") { if ok(x) && x > 0.0 { hd.push(("$DIMSCALE", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("DIMASZ") { if ok(x) && x > 0.0 { hd.push(("$DIMASZ", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("DIMTXT") { if ok(x) && x > 0.0 { hd.push(("$DIMTXT", vec![("40", GV::N(x))])); } }
@@ -1035,6 +1038,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     out.key(K::blockReps); out.u8(18); out.u32(block_reps.list.len() as u32);
     for (k, v) in &block_reps.list { out.str16(k); out.str16(v); }
     if !true_names.list.is_empty() { out.key(K::trueNames); out.u8(18); out.u32(true_names.list.len() as u32); for (k, v) in &true_names.list { out.str16(k); out.str16(v); } }
+    if !xrefs.list.is_empty() { out.key(K::xrefs); out.u8(18); out.u32(xrefs.list.len() as u32); for (k, v) in &xrefs.list { out.str16(k); out.str16(v); } }
     // Trạng thái hiển thị (BLOCKVISIBILITYPARAMETER) → [{name, all, states:[{name, vis}]}] như bộ đọc DXF
     {
         let mut vps: Vec<(U16, Vec<U16>, Vec<(U16, Vec<U16>)>)> = Vec::new();

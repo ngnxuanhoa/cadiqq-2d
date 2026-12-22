@@ -5,7 +5,7 @@
 /* global importScripts, OffscreenCanvas */
 'use strict';
 self.CAD = self.CAD || {};
-importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'symbols.js', 'tolerance.js', 'ole.js', 'layout.js', 'doc.js', 'acis.js', 'region.js', 'dxf.js', 'dwg.js', 'dwgrs-wasm.js', 'dwgrs.js');
+importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'symbols.js', 'tolerance.js', 'ole.js', 'layout.js', 'doc.js', 'xref.js', 'acis.js', 'region.js', 'dxf.js', 'dwg.js', 'dwgrs-wasm.js', 'dwgrs.js');
 try { CAD.DWGRS.prepare(); } catch (e) { /* không có WebAssembly: bộ đọc JS */ } // dịch sẵn bộ đọc Rust (luồng dự phòng tạo trước lúc rảnh)
 (function () {
   // Đo chữ giống luồng chính (view.js) để hình bao chữ khi đọc file khớp nhau

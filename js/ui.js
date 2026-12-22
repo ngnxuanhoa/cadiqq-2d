@@ -95,6 +95,7 @@
     BLOCK: '<rect x="3" y="3" width="8" height="8"/><circle cx="17" cy="7" r="4"/><path d="M3 21l4-7 4 7zM14 14h7v7h-7z"/>',
     INSERT: '<rect x="9" y="3" width="12" height="12" stroke-dasharray="2 2"/><path d="M3 21l8-8M11 13H6M11 13v5"/>',
     BLOCKLIB: '<path d="M4 4h6v16H4zM10 4h5v16h-5zM15 5l4-1 3 15-4 1z"/>',
+    XREF: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
     PURGE: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
     BEDIT: '<rect x="3" y="3" width="12" height="12"/><path d="M13 21l1-4 7-7 3 3-7 7z"/>',
     REFEDIT: '<rect x="3" y="8" width="11" height="11" stroke-dasharray="2 2"/><path d="M12 15l1-4 7-7 3 3-7 7z"/>',
@@ -163,7 +164,7 @@
     ],
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
-      { t: 'Định nghĩa khối', big: [['BEDIT', 'Block Editor']], sm: [['REFEDIT', 'Edit Reference'], ['BCLOSE', 'Close Editor'], ['PURGE', 'Purge']] },
+      { t: 'Định nghĩa khối', big: [['BEDIT', 'Block Editor']], sm: [['REFEDIT', 'Edit Reference'], ['BCLOSE', 'Close Editor'], ['PURGE', 'Purge'], ['XREF', 'Xref']] },
       { t: 'Thuộc tính khối', big: [['ATTDEF', 'Define Attributes']], sm: [['ATTEDIT', 'Edit Attributes'], ['BATTMAN', 'Manage'], ['ATTSYNC', 'Synchronize'], ['ATTDISP', 'Display'], ['ATTEXT', 'Extract']] },
       { t: 'Khối động', big: [['BPARAMETER', 'Parameter']], sm: [['BVSTATE', 'Visibility State'], ['BVHIDE', 'Hide'], ['BVSHOW', 'Show'], ['DYNPROP', 'Set Parameter']] },
       { t: 'Nhập', big: [['OPEN', 'Mở DXF/DWG']] },
@@ -804,6 +805,14 @@
       setTimeout(() => { const f = box.querySelector('input,select'); if (f) f.focus(); }, 0);
       return close;
     }
+    /** Bản vẽ tham chiếu không nạp được: nêu tên, đường dẫn và cách bổ sung */
+    xrefDialog(rows) {
+      const WHY = { miss: 'không tìm thấy tệp', net: 'nằm trên máy chủ khác, không tự mở', err: 'không đọc được tệp', cyc: 'tham chiếu vòng' };
+      const body = h('div', {}, h('p', {}, 'Bản vẽ này dùng các bản vẽ tham chiếu ngoài (xref) chưa nạp được, nên phần nội dung đó không hiện:'),
+        h('ul', { class: 'xrefList' }, ...rows.map((r) => h('li', {}, h('b', {}, r.name), ' — ', h('span', {}, WHY[r.st] || r.st), r.msg ? ` (${r.msg})` : '', h('div', { class: 'muted' }, r.path)))),
+        h('p', {}, 'Cách khắc phục: chép các tệp này vào cùng thư mục với bản vẽ rồi dùng lệnh XREF, Reload; hoặc bấm "Chọn tệp…" để chỉ tới chúng.'));
+      this.modal('Thiếu bản vẽ tham chiếu', body, [['Đóng'], ['Chọn tệp…', () => { setTimeout(() => this.app.pickXrefFiles(), 0); }, true]]);
+    }
     /** Lưu đè lên file gốc có đối tượng chưa hỗ trợ: cb('as' | 'over'); đóng hộp thoại = huỷ */
     confirmDrop(name, list, cb) {
       const body = h('div', {}, h('p', {}, `File gốc "${name}" có các đối tượng CADIQQ chưa hỗ trợ nên đã bỏ qua khi mở: ${list}.`),
@@ -1112,7 +1121,7 @@
         c.addEventListener('click', () => { close(); app.runCommand('INSERT'); app.submit(name); app.focusCanvas(); });
         return c;
       };
-      const own = Object.values(d.blocks).filter((b) => !b.name.startsWith('*'));
+      const own = Object.values(d.blocks).filter((b) => !b.name.startsWith('*') && !CAD.Xref.isDep(d, b.name));
       if (own.length) { grid.append(h('div', { class: 'blkGroup' }, 'Khối trong bản vẽ')); own.forEach((b) => grid.append(card(b.name, `${b.ents.length} đối tượng`, libEnts(b)))); }
       const groups = {};
       for (const [k, v] of Object.entries(CAD.Blocks.LIBRARY)) (groups[v.group] = groups[v.group] || []).push([k, v]);

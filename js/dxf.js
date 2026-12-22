@@ -1033,6 +1033,7 @@
     for (const name of Object.keys(r.ltypes)) if (!CAD.LINETYPES[name] && r.ltypes[name].length) CAD.LINETYPES[name] = { desc: name, pat: r.ltypes[name] };
     const h = r.header;
     if (h.$CLAYER && doc.layer(h.$CLAYER[8])) doc.curLayer = doc.layer(h.$CLAYER[8]).name;
+    if (h.$INSBASE && (pf(h.$INSBASE[10]) || pf(h.$INSBASE[20]))) doc.insBase = { x: pf(h.$INSBASE[10]) || 0, y: pf(h.$INSBASE[20]) || 0 }; else delete doc.insBase; // gốc chèn khi làm tham chiếu ngoài
     if (h.$LTSCALE) doc.ltscale = pf(h.$LTSCALE[40]) || 1;
     doc.wipeFrame = h.$WIPEOUTFRAME ? pi(h.$WIPEOUTFRAME[70]) || 0 : 1; // khung vùng che: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in
     if (h.$ATTMODE) { const am = pi(h.$ATTMODE[70]); if (am === 0) doc.attMode = 'OFF'; else if (am === 2) doc.attMode = 'ON'; else delete doc.attMode; }
@@ -1053,7 +1054,8 @@
         const got = []; for (const e of convert(rec, ctx)) { if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); got.push(e); }
         byRec.push(got); const hh = gv(rec, 5); if (hh) { const H = String(hh).trim().toUpperCase(); byHandle.set(H, got); if (!got.length && (pi(gv(rec, 60, '0')) === 1 || isCdim(rec))) hidden.set(H, rec); if (rec.type === 'LWPOLYLINE' && got.length === 1) { const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); if (q.length && q.length === got[0].pts.length) vids.set(H, q); } }
       }
-      const blk = doc.blocks[k] = { name: b.name, base: b.base, ents }; if (hidden.size) blk._hid = hidden; if (vids.size) blk._vid = vids;
+      const blk = doc.blocks[k] = { name: b.name, base: b.base, ents }; { const x = r.xrefs && r.xrefs[k]; if (x) blk.xref = { path: x.slice(2), ov: x[0] === 'O' }; } // tham chiếu ngoài
+      if (hidden.size) blk._hid = hidden; if (vids.size) blk._vid = vids;
       if (dynDef && dynDef.dyn) { // khoá đối tượng theo thứ tự bản ghi
         for (const [key, start, cnt] of dynDef.map || []) for (let q = start; q < start + (cnt || 1); q++) for (const e of byRec[q] || []) e.bk = key;
         blk.dyn = dynDef.dyn; blk._own = true; // định nghĩa của CADIQQ: bỏ qua đồ thị AutoCAD ghi kèm
@@ -1212,6 +1214,7 @@
   function save(doc, opts) {
     const ver = (opts && opts.version) || doc.dxfVersion || 'R2018';
     if (ver !== 'R12' && CAD.DXF.save2018) return CAD.DXF.save2018(doc);
+    const XR = CAD.Xref; if (XR) doc = XR.forSave(doc); const lyr = (n) => esc(XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0), ltn = (n) => (XR ? XR.outName(doc, n) : n).toUpperCase();
     const out = [];
     const w = (code, val) => { out.push(String(code).padStart(3, ' ')); out.push(typeof val === 'number' ? num(val) : String(val)); };
     const wi = (code, v) => { out.push(String(code).padStart(3, ' ')); out.push(String(Math.round(v)).padStart(6, ' ')); };
@@ -1233,7 +1236,7 @@
     w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
     w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$ATTMODE'); w(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1);
     w(9, '$TEXTSIZE'); w(40, doc.textH);
-    w(9, '$CLAYER'); w(8, doc.curLayer);
+    w(9, '$CLAYER'); w(8, lyr(doc.curLayer));
     { const SY = doc.syms, ok = (n, L) => n && (L || []).some((x) => x.n.toUpperCase() === String(n).toUpperCase()) && String(n).toUpperCase() !== 'STANDARD';
       w(9, '$TEXTSTYLE'); w(7, SY && ok(SY.cts, SY.ts) ? r12n(SY.cts) : 'STANDARD'); w(9, '$DIMSTYLE'); w(2, SY && ok(SY.cds, SY.ds) ? r12n(SY.cds) : 'STANDARD'); }
     w(9, '$DIMSCALE'); w(40, doc.dimStyle.dimscale);
@@ -1273,14 +1276,14 @@
     w(0, 'TABLE'); w(2, 'LTYPE'); wi(70, usedLt.size);
     for (const name of usedLt) {
       const lt = CAD.LINETYPES[name] || CAD.LINETYPES.CONTINUOUS;
-      w(0, 'LTYPE'); w(2, name); wi(70, 0); w(3, lt.desc.replace(/[^\x20-\x7E]/g, '')); wi(72, 65); wi(73, lt.pat.length);
+      w(0, 'LTYPE'); w(2, ltn(name)); wi(70, xfl(name)); w(3, lt.desc.replace(/[^\x20-\x7E]/g, '')); wi(72, 65); wi(73, lt.pat.length);
       w(40, lt.pat.reduce((s, x) => s + Math.abs(x), 0)); lt.pat.forEach((x) => w(49, x));
     }
     w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'LAYER'); wi(70, doc.layers.length);
     for (const l of doc.layers) {
       const aci = typeof l.color === 'number' ? l.color : 7;
-      w(0, 'LAYER'); w(2, esc(l.name)); wi(70, (l.frozen ? 1 : 0) | (l.locked ? 4 : 0)); wi(62, l.on ? aci : -aci); w(6, (l.lt || 'CONTINUOUS').toUpperCase());
+      w(0, 'LAYER'); w(2, lyr(l.name)); wi(70, (l.frozen ? 1 : 0) | (l.locked ? 4 : 0) | xfl(l.name)); wi(62, l.on ? aci : -aci); w(6, ltn(l.lt || 'CONTINUOUS'));
     }
     w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'STYLE'); wi(70, r12ts.length);
@@ -1320,8 +1323,8 @@
     let dn = 1;
     const props = (e, lay) => {
       if (inPaper) wi(67, 1);
-      w(8, esc(lay || e.layer || '0'));
-      if (e.lt && e.lt !== 'BYLAYER') w(6, e.lt.toUpperCase());
+      w(8, lyr(lay || e.layer || '0'));
+      if (e.lt && e.lt !== 'BYLAYER') w(6, ltn(e.lt));
       if (e.color !== 'BYLAYER' && e.color != null) { const c = e.color === 'BYBLOCK' ? 0 : typeof e.color === 'number' ? e.color : 7; wi(62, c); }
     };
     let vpId = 1;
@@ -1344,16 +1347,16 @@
         case 'arc': w(0, 'ARC'); props(e, lay); wp(10, e.c); w(40, e.r); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':
           w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0));
-          for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0')); wp(10, p); if (p.b) w(42, p.b); }
-          w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0'));
+          for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0')); wp(10, p); if (p.b) w(42, p.b); }
+          w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0'));
           break;
         case 'ellipse': case 'spline': { // R12 không có ELLIPSE/SPLINE: đa tuyến xấp xỉ + XDATA để CADIQQ khôi phục
           const pl = E.explode(e, doc)[0];
           w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, pl.closed ? 1 : 0);
           const keep = ['type', 'c', 'maj', 'ratio', 't1', 't2', 'deg', 'knots', 'ctrl', 'w', 'fit', 'closed', 'periodic']; const g = {}; for (const k of keep) if (e[k] !== undefined) g[k] = e[k];
           const js = JSON.stringify({ t: 'curve', e: g }); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
-          for (const p of pl.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0')); wp(10, p); }
-          w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0'));
+          for (const p of pl.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0')); wp(10, p); }
+          w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0'));
           break;
         }
         case 'point': w(0, 'POINT'); props(e, lay); wp(10, e.p); break;
@@ -1392,7 +1395,7 @@
               if (t.ha || t.va) { wi(72, t.ha || 0); wp(11, t.p); wi(74, t.va || 0); }
               mlXd(a, t.text);
             }
-            w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, esc(lay || e.layer || '0'));
+            w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0'));
           }
           break;
         }
@@ -1465,7 +1468,7 @@
     const used = CAD.Blocks.keepNames(doc);
     for (const [k, b] of Object.entries(doc.blocks)) {
       if (!used.has(k)) continue;
-      w(0, 'BLOCK'); w(8, '0'); w(2, esc(b.name)); wi(70, (k.startsWith('*') ? 1 : 0) | (b.ents.some((x) => x.type === 'attdef') ? 2 : 0)); wp(10, b.base || { x: 0, y: 0 }); w(3, esc(b.name));
+      w(0, 'BLOCK'); w(8, '0'); w(2, esc(b.name)); wi(70, (k.startsWith('*') ? 1 : 0) | (b.ents.some((x) => x.type === 'attdef') ? 2 : 0) | (b.xref ? (b.xref.ov ? 12 : 4) : 0)); wp(10, b.base || { x: 0, y: 0 }); w(3, esc(b.name)); if (b.xref) w(1, esc(b.xref.path));
       for (const e of b.ents) writeEnt(e);
       writeDynDef(b);
       w(0, 'ENDBLK'); w(8, '0');

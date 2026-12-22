@@ -315,6 +315,12 @@ ipcMain.handle('shx-read', async (_e, name, docPath) => {
   for (const d of dirs) { const p = shxFind(d, n); if (!p) continue; try { const st = fs.statSync(p); if (st.size > 0 && st.size < 64 * 1048576) return fs.readFileSync(p); } catch (e) { /* bỏ qua */ } }
   return null;
 });
+/* ---------- Bản vẽ tham chiếu ngoài (xref) ---------- */
+const { xrefFind } = require('./xreffind');
+ipcMain.handle('xref-read', async (_e, p, base) => {
+  const r = xrefFind(p, base); if (!r || r.net) return r;
+  return { path: r.path, name: path.basename(r.path), data: new Uint8Array(await fs.promises.readFile(r.path)) };
+});
 ipcMain.handle('shx-save', async (_e, name, bytes) => {
   const n = shxName(name); if (!n || !bytes || bytes.length > 64 * 1048576) return false;
   try { fs.mkdirSync(shxUserDir(), { recursive: true }); fs.writeFileSync(path.join(shxUserDir(), n), Buffer.from(bytes)); return true; } catch (e) { return false; }

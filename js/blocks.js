@@ -473,7 +473,8 @@
     if (sx < 0) { e.sx = -e.sx; e.rot = G.normAng(e.rot + Math.PI); }
     return e;
   };
-  E.explode = (e, doc) => e.type === 'insert' ? expand(e, doc, false).map((x) => { const y = E.clone(x); delete y.id; return y; }) : base.explode(e, doc);
+  E.explode = (e, doc) => e.type === 'insert' && doc && CAD.Xref && CAD.Xref.isLocked(doc, e.name) ? null // tham chiếu ngoài: không phá vỡ
+    : e.type === 'insert' ? expand(e, doc, false).map((x) => { const y = E.clone(x); delete y.id; return y; }) : base.explode(e, doc);
   E.TYPE_NAMES.insert = 'Tham chiếu khối (Block)';
   E.TYPE_NAMES.attdef = 'Định nghĩa thuộc tính (Attdef)';
 

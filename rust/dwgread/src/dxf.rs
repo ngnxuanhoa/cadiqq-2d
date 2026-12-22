@@ -144,7 +144,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     let mut layers: Vec<Layer> = Vec::new();
     let mut ltypes: Vec<(String, Vec<f64>)> = Vec::new();
     let mut styles: Vec<(String, Vec<f64>)> = Vec::new(); // kiểu chữ: [hệ số rộng, cao cố định, góc nghiêng (rad)]
-    let mut block_records: Vec<(String, String)> = Vec::new(); let mut true_names: Vec<(String, String)> = Vec::new();
+    let mut block_records: Vec<(String, String)> = Vec::new(); let mut true_names: Vec<(String, String)> = Vec::new(); let mut xrefs: Vec<(String, String)> = Vec::new();
     let mut block_reps: Vec<(String, String)> = Vec::new();
     let mut blocks: Vec<(String, String, f64, f64, Vec<Rec>)> = Vec::new(); // khoá, tên, gốc x, y, đối tượng
     let mut entities: Vec<Rec> = Vec::new();
@@ -253,8 +253,9 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                     let r = p.record();
                     if r.ty == "ENDSEC" { break; }
                     if r.ty == "BLOCK" {
-                        let (mut name, mut bx, mut by) = (String::new(), 0.0, 0.0);
-                        for &(c, v) in p.g(&r) { if c == 2 { name = tr(v).to_string(); } else if c == 10 { bx = js_number(v); } else if c == 20 { by = js_number(v); } }
+                        let (mut name, mut bx, mut by) = (String::new(), 0.0, 0.0); let (mut fl, mut xp) = (0i64, String::new());
+                        for &(c, v) in p.g(&r) { if c == 2 { name = tr(v).to_string(); } else if c == 10 { bx = js_number(v); } else if c == 20 { by = js_number(v); } else if c == 70 { fl = parse_int(tr(v)).unwrap_or(0); } else if c == 1 { xp = tr(v).to_string(); } }
+                        if fl & 12 != 0 { xrefs.push((name.to_uppercase(), format!("{}|{}", if fl & 8 != 0 { "O" } else { "A" }, xp))); }
                         let es = read_entities(&mut p, "ENDBLK");
                         blocks.push((name.to_uppercase(), name, bx, by, es));
                     }
@@ -420,6 +421,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     for (k, v) in &block_reps { w.s(k); w.s(v); }
     if has_graph { w.out.key(K::dynObjs); w.list(&dyn_recs); }
     if !true_names.is_empty() { w.out.key(K::trueNames); w.out.u8(18); w.out.u32(true_names.len() as u32); for (k, v) in &true_names { w.s(k); w.s(v); } }
+    if !xrefs.is_empty() { w.out.key(K::xrefs); w.out.u8(18); w.out.u32(xrefs.len() as u32); for (k, v) in &xrefs { w.s(k); w.s(v); } }
     if !grp_h.is_empty() { for d in grp_dicts { if pairs[d.s..d.e].iter().any(|x| (x.0 == 350 || x.0 == 360) && grp_h.contains(&tr(x.1).to_uppercase())) { tbl_recs.push(d); } } }
     if !tbl_recs.is_empty() { w.out.key(K::tblObjs); w.list(&tbl_recs); }
     w.out.key(K::visParams); w.out.u8(3); w.out.u32(vis.len() as u32);

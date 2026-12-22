@@ -1763,7 +1763,7 @@
   def('INSERT', ['I', 'DDINSERT', 'CLASSICINSERT'], 'Chèn khối (kể cả thư viện ký hiệu)', function* (cad) {
     const B = CAD.Blocks;
     const listNames = () => {
-      const own = Object.values(cad.doc.blocks).filter((b) => !b.name.startsWith('*')).map((b) => b.name);
+      const own = Object.values(cad.doc.blocks).filter((b) => !b.name.startsWith('*') && !CAD.Xref.isDep(cad.doc, b.name)).map((b) => b.name);
       cad.print('Khối trong bản vẽ: ' + (own.length ? own.join(', ') : '(chưa có)'));
       const groups = {}; for (const [k, v] of Object.entries(B.LIBRARY)) (groups[v.group] = groups[v.group] || []).push(`${k} (${v.d})`);
       for (const [g, l] of Object.entries(groups)) cad.print(`Thư viện ${g}: ${l.join(', ')}`);
@@ -1773,6 +1773,7 @@
       name = yield T('Tên khối (? = liệt kê):', { def: vars.lastBlock });
       if (!name) return; name = name.trim();
       if (name === '?') { listNames(); continue; }
+      if (CAD.Xref.isDep(cad.doc, name)) { cad.print(`Khối "${name}" thuộc bản vẽ tham chiếu, không chèn riêng được.`, 'err'); continue; }
       if (cad.doc.blocks[name.toUpperCase()]) break;
       if (B.LIBRARY[name.toUpperCase()]) { B.fromLibrary(cad.doc, name); break; }
       cad.print(`Không có khối "${name}". Gõ ? để xem danh sách.`, 'err');
@@ -1821,6 +1822,18 @@
     return null;
   };
   const BNAME = /^[^<>/\\":;?*|,=`]{1,255}$/;
+  def('XREF', ['XR', 'EXTERNALREFERENCES', 'THAMCHIEU'], 'Bản vẽ tham chiếu ngoài: xem, nạp lại, chọn tệp', function* (cad) {
+    const L = CAD.Xref.names(cad.doc); if (!L.length) { cad.print('Bản vẽ không có tham chiếu ngoài.'); return; }
+    const used = CAD.Blocks.usedNames(cad.doc);
+    for (const b of L) {
+      const ok = b.xref.st === 'ok', s = !used.has(b.name.toUpperCase()) ? 'chưa chèn' : ok ? 'đã nạp' : 'chưa nạp được';
+      cad.print(`${b.name} (${CAD.t ? CAD.t(s) : s}): ${b.xref.path}`, ok ? undefined : 'err');
+    }
+    if (!cad.loadXrefs) return;
+    const k = yield K('Tham chiếu ngoài', ['Reload', 'Path'], { def: 'Reload' }); if (!k) return;
+    if (k === 'Path') cad.pickXrefFiles(); else cad.loadXrefs();
+  });
+
   def('BEDIT', ['BE'], 'Sửa định nghĩa khối (Block Editor)', function* (cad) {
     const B = CAD.Blocks, d = cad.doc;
     if (d.edit) { cad.print('Đang trong một phiên sửa khối. Dùng BCLOSE để đóng trước.', 'err'); return; }
@@ -1829,7 +1842,8 @@
     for (;;) {
       name = yield T('Tên khối cần sửa (? = liệt kê):', { def: s ? s.name : vars.lastBlock });
       if (!name) return; name = name.trim();
-      if (name === '?') { const own = Object.values(d.blocks).filter((b) => !b.name.startsWith('*')).map((b) => b.name); cad.print('Khối trong bản vẽ: ' + (own.length ? own.join(', ') : '(chưa có)')); continue; }
+      if (name === '?') { const own = Object.values(d.blocks).filter((b) => !b.name.startsWith('*') && !CAD.Xref.isLocked(d, b.name)).map((b) => b.name); cad.print('Khối trong bản vẽ: ' + (own.length ? own.join(', ') : '(chưa có)')); continue; }
+      if (CAD.Xref.isLocked(d, name)) { cad.print(`"${name}" là bản vẽ tham chiếu: hãy mở và sửa tệp gốc.`, 'err'); continue; }
       if (!BNAME.test(name)) { cad.print('Tên khối không hợp lệ.', 'err'); continue; }
       break;
     }
@@ -1850,6 +1864,7 @@
     const blk = blkOf(cad, e);
     if (!blk) { cad.print('Không tìm thấy định nghĩa khối.', 'err'); return; }
     if (String(e.name).startsWith('*')) { cad.print('Không sửa được khối vô danh.', 'err'); return; }
+    if (CAD.Xref.isLocked(d, e.name)) { cad.print(`"${e.name}" là bản vẽ tham chiếu: hãy mở và sửa tệp gốc.`, 'err'); return; }
     if (!d.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
     if (B.isDyn(blk)) cad.print('Khối động: REFEDIT sửa trên toàn bộ định nghĩa (tham số động của tham chiếu tạm bỏ qua).');
     cad.commit('REFEDIT', () => B.beginRefedit(d, e));
@@ -1919,7 +1934,7 @@
   def('-ATTEDIT', [], 'Sửa giá trị thuộc tính (dòng lệnh)', function* (cad) { yield* atteditCmd(cad, false); });
 
   /* ---------- ATTSYNC / BATTMAN: đồng bộ & quản lý thuộc tính của khối ---------- */
-  const attBlocks = (cad) => Object.values(cad.doc.blocks).filter((b) => b && !String(b.name).startsWith('*') && CAD.Blocks.attDefs(b).length);
+  const attBlocks = (cad) => Object.values(cad.doc.blocks).filter((b) => b && !String(b.name).startsWith('*') && !CAD.Xref.isLocked(cad.doc, b.name) && CAD.Blocks.attDefs(b).length);
   function* pickAttBlock(cad, what) {
     const pre = selInsert(cad, (x) => !!blkOf(cad, x)); if (pre) return blkOf(cad, pre);
     for (;;) {
@@ -1958,7 +1973,7 @@
       let name;
       for (;;) {
         name = yield T('Tên khối (? = liệt kê):', { def: s ? s.name : vars.lastBlock }); if (!name) return; name = name.trim();
-        if (name === '?') { const own = Object.values(d.blocks).filter((b) => !b.name.startsWith('*')).map((b) => b.name); cad.print('Khối trong bản vẽ: ' + (own.length ? own.join(', ') : '(chưa có)')); continue; }
+        if (name === '?') { const own = Object.values(d.blocks).filter((b) => !b.name.startsWith('*') && !CAD.Xref.isLocked(d, b.name)).map((b) => b.name); cad.print('Khối trong bản vẽ: ' + (own.length ? own.join(', ') : '(chưa có)')); continue; }
         if (d.blocks[name.toUpperCase()]) break;
         if (B.LIBRARY[name.toUpperCase()]) { cad.commit('WBLOCK', () => B.fromLibrary(d, name)); break; }
         cad.print(`Không có khối "${name}". Gõ ? để xem danh sách.`, 'err');

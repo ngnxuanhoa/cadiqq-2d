@@ -2,9 +2,9 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'xref', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
-let pass = 0, fail = 0;
+let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
 const near = (a, b, msg, tol = 1e-6) => ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≠ ${b}`);
 
@@ -2077,7 +2077,7 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
     try { b = CAD.DWG.parse(u8, null, { engine: 'rs' }); } catch (e) { err = e.message; }
     ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
     if (b) { // phần chỉ bộ đọc Rust có: bảng kiểu/nhóm thô, tên kiểu hiện hành, tên kiểu của kích thước
-      delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE;
+      delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.dwg.hv.INSBASE; delete b.xrefs;
       for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION') r.g = r.g.filter((x) => x[0] !== 3);
     }
     ok(b && canon(a) === canon(b), name + ': Rust và JS cho kết quả giống hệt');
@@ -2656,9 +2656,72 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     const d4 = new CAD.Doc(); CAD.DXF.load(d4, CAD.DXF.save(new CAD.Doc(), { version: 'R2018' })); ok(!d4.syms, 'bản vẽ không có kiểu riêng/nhóm: không tạo doc.syms');
   }
 
+  console.log('— Bản vẽ tham chiếu ngoài (xref)');
+  {
+    const X = CAD.Xref, ln = (x1, y1, x2, y2, o) => Object.assign({ type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 }, layer: '0' }, o);
+    // bản vẽ lồng ← mặt bằng ← bản vẽ chủ
+    const sub = new CAD.Doc(); CAD.curDoc = sub; sub.ensureLayer('S1'); sub.add(ln(0, 0, 7, 7, { layer: 'S1' }));
+    const plan = new CAD.Doc(); CAD.curDoc = plan; plan.ensureLayer('TUONG'); plan.layer('TUONG').color = 3;
+    plan.blocks.CUA = { name: 'CUA', base: { x: 0, y: 0 }, ents: [ln(0, 0, 5, 0, { layer: 'TUONG' })] };
+    plan.blocks.SUB = { name: 'SUB', base: { x: 0, y: 0 }, ents: [], xref: { path: 'sub.dwg', ov: false } };
+    plan.blocks.OV = { name: 'OV', base: { x: 0, y: 0 }, ents: [], xref: { path: 'ov.dwg', ov: true } };
+    run(plan, '-STYLE', ['RS', 'romans.shx', 0, 0.7, 0]);
+    plan.add(ln(0, 0, 100, 0, { layer: 'TUONG' })); plan.add({ type: 'text', p: { x: 1, y: 1 }, h: 5, rot: 0, text: 'PHONG', style: 'RS', layer: '0' });
+    plan.add({ type: 'insert', name: 'CUA', p: { x: 10, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' }); plan.add({ type: 'insert', name: 'SUB', p: { x: 0, y: 50 }, sx: 1, sy: 1, rot: 0, layer: '0' });
+    plan.add({ type: 'insert', name: 'OV', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' });
+    plan.dimStyle.dimscale = 10; plan.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, p3: { x: 50, y: -20 }, rot: 0, txt: '' });
+    const host = new CAD.Doc(); CAD.curDoc = host;
+    for (const [n, p, ov] of [['Xref-Plan', 'E:\\Du an\\Xref-Plan.dwg', false], ['Khung', '.\\Khung.dwg', true]]) host.blocks[n.toUpperCase()] = { name: n, base: { x: 0, y: 0 }, ents: [], xref: { path: p, ov } };
+    host.layers.push(Object.assign({}, host.layers[0], { name: 'Xref-Plan|TUONG', color: 1, lt: 'XREF-PLAN|TIM' })); CAD.LINETYPES['XREF-PLAN|TIM'] = { desc: 'tim', pat: [10, -2] };
+    host.add(ln(0, 0, 1, 1)); for (const n of ['Xref-Plan', 'Khung']) host.add({ type: 'insert', name: n, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' });
+    const files = {}; for (const [n, d] of [['sub.dwg', sub], ['Xref-Plan.dwg', plan]]) files[n] = CAD.DWG.write(d, { version: 'AC1024' });
+    const asked = []; const read = async (p, base) => { const n = X.fileOf(p); asked.push(n + '<' + X.fileOf(base)); return files[n] ? { path: 'D:\\x\\' + n, data: files[n] } : null; };
+    const sig = (d) => ['XREF-PLAN', 'KHUNG'].map((k) => { const b = d.blocks[k]; return b && b.xref ? `${b.name}:${b.xref.path}:${b.xref.ov}:${b.ents.length}` : '-'; }).join();
+    const want = 'Xref-Plan:E:\\Du an\\Xref-Plan.dwg:false:0,Khung:.\\Khung.dwg:true:0';
+    const formats = [['DXF 2018', (d) => CAD.DXF.save(d, { version: 'R2018' })], ['DXF R12', (d) => CAD.DXF.save(d, { version: 'R12' })], ...['AC1015', 'AC1018', 'AC1024', 'AC1032'].map((v) => ['DWG ' + v, (d) => CAD.DWG.write(d, { version: v })])];
+    const reopen = (data) => { const d = new CAD.Doc(); CAD.DXF.load(d, data); return d; };
+    for (const [n, f] of formats) { const d = reopen(f(host)); ok(sig(d).toUpperCase() === want.toUpperCase(), `${n}: giữ liên kết tham chiếu (gắn/chồng, đường dẫn): ${sig(d)}`); }
+    const flags = (txt, t) => { const L = txt.split(/\r?\n/), o = {}; for (let i = 0; i + 1 < L.length; i += 2) if (+L[i] === 0 && L[i + 1].trim() === t) { let n, f; for (let j = i + 2; j + 1 < L.length && +L[j] !== 0; j += 2) { if (+L[j] === 2) n = L[j + 1]; else if (+L[j] === 70) f = +L[j + 1]; } o[n] = f; } return o; };
+    for (const v of ['R2018', 'R12']) { const t = CAD.DXF.save(host, { version: v }); ok(flags(t, 'LAYER')['Xref-Plan|TUONG'] === 16 && flags(t, 'LTYPE')['XREF-PLAN|TIM'] === 16 && flags(t, 'LAYER')['0'] === 0, `DXF ${v}: layer, kiểu đường của tham chiếu có cờ 16`); }
+    pendingAsync.push(async () => {
+      CAD.curDoc = host; host.dirty = false; host.clearUndo(); host.primeUndo();
+      const rows = await X.resolve(host, read, 'D:\\x\\host.dwg'); const b = host.blocks['XREF-PLAN'];
+      ok(rows.map((r) => r.name + ':' + r.st).join() === 'Xref-Plan|SUB:ok,Xref-Plan:ok,Khung:miss', 'nạp tham chiếu, kể cả lồng nhau; tệp thiếu được báo: ' + rows.map((r) => r.name + ':' + r.st).join());
+      ok(!asked.some((x) => x.startsWith('ov.dwg')), 'tham chiếu chồng bên trong tệp khác: không nạp');
+      ok(asked.includes('sub.dwg<Xref-Plan.dwg'), 'tham chiếu lồng: tìm theo thư mục của tệp chứa nó');
+      ok(b.ents.length === 6 && b.ents[0].layer === 'Xref-Plan|TUONG' && host.layer('Xref-Plan|TUONG').color === 1, 'nội dung vào khối, layer mang tên tham chiếu, giữ thiết lập của bản vẽ chủ');
+      const tx = b.ents.find((e) => e.type === 'text'); ok(tx.style === 'Xref-Plan|RS' && host.syms.ts.some((t) => t.n === tx.style && /romans/.test(t.f)), 'kiểu chữ của tham chiếu');
+      const dm = b.ents.find((e) => e.type === 'dim'); ok(E.dimSt(host, dm).dimscale === 10 && host.dimStyle.dimscale === 1, 'kiểu kích thước của tham chiếu');
+      ok(host.blocks['XREF-PLAN|CUA'] && host.blocks['XREF-PLAN|SUB'].ents.length === 1, 'khối trong tham chiếu, tham chiếu lồng');
+      near(E.bbox(host.model[1], host).maxx, 100, 'khung bao tham chiếu theo nội dung đã nạp', 15);
+      ok(E.explode(host.model[1], host) === null, 'EXPLODE không phá vỡ tham chiếu');
+      ok(!host.dirty && !host.undoStack.length, 'nạp tham chiếu không phải là thay đổi của bản vẽ');
+      run(host, 'M', [{ x: 0, y: 0 }, { x: 5, y: 5 }], [host.model[0].id]); host.undo(); ok(host.blocks['XREF-PLAN'].ents.length === 6 && Math.abs(host.model[0].p1.x) < 1e-9, 'hoàn tác: nội dung tham chiếu còn nguyên');
+      for (const [n, f] of formats) { const data = f(host); const d = reopen(data); ok(sig(d).toUpperCase() === want.toUpperCase() && !Object.keys(d.blocks).some((k) => k.includes('|')) && d.model.length === 3, `${n}: lưu sau khi nạp chỉ ghi liên kết`); if (data instanceof Uint8Array || n[0] === 'D' && n[1] === 'W') ok(CAD.DWG.verify(host, data).length === 0, n + ': kiểm tra sau khi ghi'); }
+      ok(host.blocks['XREF-PLAN'].ents.length === 6, 'lưu không làm mất nội dung đang hiện');
+      await X.resolve(host, read, 'D:\\x\\host.dwg'); ok(host.blocks['XREF-PLAN'].ents.length === 6 && host.syms.ts.filter((t) => t.n === 'Xref-Plan|RS').length === 1, 'nạp lại: không nhân đôi');
+      await X.resolve(host, async () => null, ''); ok(host.blocks['XREF-PLAN'].ents.length === 6 && host.blocks['XREF-PLAN'].xref.st === 'ok', 'nạp lại không thấy tệp: giữ nội dung đang có');
+      // tham chiếu vòng
+      const cyc = new CAD.Doc(); cyc.blocks.A = { name: 'A', base: { x: 0, y: 0 }, ents: [], xref: { path: 'a.dwg', ov: false } }; cyc.add({ type: 'insert', name: 'A', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' });
+      const cd = CAD.DWG.write(cyc, { version: 'AC1024' }); const r2 = await X.resolve(cyc, async () => ({ path: 'D:\\a.dwg', data: cd }), 'D:\\a.dwg'); ok(r2.length === 1 && r2[0].st === 'cyc', 'tham chiếu vòng: dừng');
+      // tên "A|B" không còn tham chiếu: đổi thành A$0$B
+      const o = new CAD.Doc(); o.ensureLayer('Q|L1'); o.add(ln(0, 0, 1, 1, { layer: 'Q|L1' })); ok(reopen(CAD.DWG.write(o, { version: 'AC1024' })).model[0].layer === 'Q$0$L1', 'layer của tham chiếu đã mất: ghi tên hợp lệ');
+      const { xrefFind } = require('../electron/xreffind'); const td = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cadiqq-xr-'));
+      try {
+        fs.mkdirSync(path.join(td, 'con')); fs.writeFileSync(path.join(td, 'A.dwg'), 'x'); fs.writeFileSync(path.join(td, 'con', 'B.dwg'), 'x'); fs.writeFileSync(path.join(td, 'bi-mat.txt'), 'x'); const hs = path.join(td, 'chu.dwg');
+        ok((xrefFind('Q:\\khong co\\A.dwg', hs) || {}).path === path.join(td, 'A.dwg'), 'tìm tệp: đường dẫn hỏng → cùng thư mục bản vẽ');
+        ok((xrefFind('.\\con\\B.dwg', hs) || {}).path === path.join(td, 'con', 'B.dwg') && !xrefFind('B.dwg', hs), 'tìm tệp: đường dẫn tương đối');
+        ok(xrefFind('bi-mat.txt', hs) === null, 'chỉ đọc .dwg/.dxf'); ok((xrefFind('\\\\may-la\\chung\\Z.dwg', hs) || {}).net === true || process.platform !== 'win32', 'không tự kết nối máy chủ lạ');
+      } finally { fs.rmSync(td, { recursive: true, force: true }); }
+      if (process.env.XROUT) { for (const [n, d] of Object.entries(files)) fs.writeFileSync(path.join(process.env.XROUT, n), d); for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) fs.writeFileSync(path.join(process.env.XROUT, `host-${v}.dwg`), CAD.DWG.write(host, { version: v })); fs.writeFileSync(path.join(process.env.XROUT, 'host-r18.dxf'), CAD.DXF.save(host, { version: 'R2018' })); fs.writeFileSync(path.join(process.env.XROUT, 'host-r12.dxf'), CAD.DXF.save(host, { version: 'R12' })); }
+      CAD.curDoc = null;
+    });
+  }
+
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
+    for (const f of pendingAsync) { try { await f(); } catch (e) { fail++; console.log('  ✗', e.stack); } }
     try {
       const p = path.join(dir, 'Ban ve.dwg');
       let r = await safeWrite(p, Buffer.from('v1')); ok(fs.readFileSync(p, 'utf8') === 'v1' && !r.bak, 'safeWrite: file mới, không .bak');

@@ -568,7 +568,12 @@ impl<'a> Writer<'a> {
         (d, hw)
     }
     fn table_start(&self, ty: u32, r: &Rec, name: Option<String>) -> BW {
-        let mut d = self.obj_start(ty, Some(r), r.h()); d.t(&name.unwrap_or_else(|| r.s(2, ""))); d.b(1); if self.vv < 21 { d.bs(0); } d.b(0); d
+        let mut d = self.obj_start(ty, Some(r), r.h()); d.t(&name.unwrap_or_else(|| r.s(2, ""))); let x = self.xdep(r) != 0; d.b(1); if self.vv < 21 { d.bs(if x { 256 } else { 0 }); } d.b(x as u32); d // R2007+: hai bit này là BS 0 / 256
+    }
+    /// Bản ghi thuộc bản vẽ tham chiếu ngoài (tên "Xref|TÊN", mã 70 bit 16): handle BLOCK_HEADER của tham chiếu; 0 = không
+    fn xdep(&self, r: &Rec) -> u64 {
+        if matches!(r.ty.as_str(), "BLOCK_RECORD" | "VPORT") || ti32(r.n(70, 0.0)) & 16 == 0 { return 0; }
+        let n = r.s(2, ""); match n.find('|') { Some(i) => self.br_h.get(&n[..i].to_uppercase()).copied().unwrap_or(0), None => 0 }
     }
     fn style_of(&self, r: &Rec) -> u64 { self.style_h.get(&r.s(7, "Standard").to_uppercase()).copied().filter(|&x| x != 0).or_else(|| self.style_h.get("STANDARD").copied()).unwrap_or(0) }
     fn dim_of(&self, r: &Rec) -> u64 { self.dim_h.get(&r.s(3, "Standard").to_uppercase()).copied().filter(|&x| x != 0).or_else(|| self.dim_h.get("STANDARD").copied()).unwrap_or(0) }
@@ -837,15 +842,15 @@ impl<'a> Writer<'a> {
         let nm = if anon { name.trim_end_matches(|c: char| c.is_ascii_digit()).to_string() } else { name.clone() };
         let br = &self.recs[bri];
         let mut d = self.table_start(tnum("BLOCK_HEADER"), br, if anon { Some(nm) } else { None });
-        d.b((anon || bfl & 1 != 0) as u32); d.b((bfl & 2 != 0) as u32); d.b(0); d.b(0); d.b(0);
-        if vv >= 18 { d.bl(list.len() as i32); }
-        d.bd3(be.blk.map(|i| self.recs[i].p(10, Z3)).unwrap_or(Z3)); d.t("");
+        d.b((anon || bfl & 1 != 0) as u32); d.b((bfl & 2 != 0) as u32); let (xr, ov) = (bfl & 12 != 0, bfl & 8 != 0); d.b(xr as u32); d.b(ov as u32); d.b(0);
+        if vv >= 18 && !xr { d.bl(list.len() as i32); }
+        d.bd3(be.blk.map(|i| self.recs[i].p(10, Z3)).unwrap_or(Z3)); d.t(&if xr { be.blk.map(|i| self.recs[i].s(1, "")).unwrap_or_default() } else { String::new() });
         let ins = self.inserts_of.get(&brh).cloned().unwrap_or_default(); for _ in 0..ins.len() { d.rc(1); } d.rc(0);
         d.t(""); d.bl(0);
         if vv >= 21 { d.bsf(br.n(70, 0.0)); d.b(truthy(br.n(280, 1.0))); d.rc(tu32(br.n(281, 0.0))); }
         let mut hw = self.obj_handles(Some(br), Some(self.ctl("BLOCK_RECORD")));
         hw.h(5, 0); hw.h(3, blk_h);
-        if vv >= 18 { for &x in &list { hw.h(3, self.recs[x].h()); } } else { hw.h(4, list.first().map(|&x| self.recs[x].h()).unwrap_or(0)); hw.h(4, list.last().map(|&x| self.recs[x].h()).unwrap_or(0)); }
+        if vv >= 18 { if !xr { for &x in &list { hw.h(3, self.recs[x].h()); } } } else if !xr { hw.h(4, list.first().map(|&x| self.recs[x].h()).unwrap_or(0)); hw.h(4, list.last().map(|&x| self.recs[x].h()).unwrap_or(0)); }
         hw.h(3, end_h);
         for h in &ins { hw.h(4, *h); }
         hw.h(5, br.hx(340));
@@ -882,7 +887,7 @@ impl<'a> Writer<'a> {
             let plot = if r.fv(290).is_none() { 1.0 } else { r.n(290, 0.0) };
             d.bs(((f70 & 1 != 0) as i32) | (if off { 2 } else { 0 }) | (if f70 & 2 != 0 { 4 } else { 0 }) | (if f70 & 4 != 0 { 8 } else { 0 }) | (if truthy(plot) != 0 { 16 } else { 0 }) | ((lw_idx(if r.has(370) { r.n(370, 0.0) } else { -3.0 }) as i32) << 5));
             d.cmc(ti32(col), r.fv(420).map(|v| ti32(pint(v, 10)) & 0xffffff));
-            let mut hw = self.obj_handles(Some(r), Some(self.ctl("LAYER"))); hw.h(5, 0); hw.h(5, r.hx(390)); if vv >= 21 { hw.h(5, 0); }
+            let mut hw = self.obj_handles(Some(r), Some(self.ctl("LAYER"))); hw.h(5, self.xdep(r)); hw.h(5, r.hx(390)); if vv >= 21 { hw.h(5, 0); }
             hw.h(5, self.ltype_h.get(&r.s(6, "Continuous").to_uppercase()).copied().filter(|&x| x != 0).or(self.lt_cont).unwrap_or(0)); if vv >= 27 { hw.h(5, 0); }
             let h = r.h(); self.pack(h, d, hw);
         }
@@ -891,7 +896,7 @@ impl<'a> Writer<'a> {
             d.t(&r.s(3, "")); d.bd(r.n(40, 0.0)); d.rc(tu32(r.n(72, 65.0))); d.rc(dash.len() as u32);
             for x in &dash { d.bd(*x); d.bs(0); d.rd(0.0); d.rd(0.0); d.bd(0.0); d.bd(0.0); d.bs(0); }
             if vv < 21 { for _ in 0..256 { d.rc(0); } }
-            let mut hw = self.obj_handles(Some(r), Some(self.ctl("LTYPE"))); hw.h(5, 0); for _ in 0..dash.len() { hw.h(5, 0); }
+            let mut hw = self.obj_handles(Some(r), Some(self.ctl("LTYPE"))); hw.h(5, self.xdep(r)); for _ in 0..dash.len() { hw.h(5, 0); }
             let h = r.h(); self.pack(h, d, hw);
         }
         for ri in items(self, "STYLE") {
@@ -899,13 +904,13 @@ impl<'a> Writer<'a> {
             d.b((f & 4 != 0) as u32); d.b((f & 1 != 0) as u32); d.bd(r.n(40, 0.0)); d.bd(r.n(41, 1.0)); d.bd(r.n(50, 0.0) * D2R); d.rc(tu32(r.n(71, 0.0)));
             let cur = vv >= 18 && self.hv.contains_key("$TEXTSIZE") && r.s(2, "").to_uppercase() == self.hv_s("$TEXTSTYLE", 7, "Standard").to_uppercase();
             d.bd(if cur { self.hv_n("$TEXTSIZE", 40, 2.5) } else { r.n(42, 2.5) }); d.t(&r.s(3, "")); d.t(&r.s(4, ""));
-            let mut hw = self.obj_handles(Some(r), Some(self.ctl("STYLE"))); hw.h(5, 0); let h = r.h(); self.pack(h, d, hw);
+            let mut hw = self.obj_handles(Some(r), Some(self.ctl("STYLE"))); hw.h(5, self.xdep(r)); let h = r.h(); self.pack(h, d, hw);
         }
         for ri in items(self, "APPID") { let r = &self.recs[ri]; let mut d = self.table_start(tnum("APPID"), r, None); d.rc(0); let mut hw = self.obj_handles(Some(r), Some(self.ctl("APPID"))); hw.h(5, 0); let h = r.h(); self.pack(h, d, hw); }
         for ri in items(self, "DIMSTYLE") {
             let r = &self.recs[ri]; let mut d = self.table_start(tnum("DIMSTYLE"), r, None); let v = self.dim_from(Some(r));
             dim_vars(&mut d, &v); d.bsf(v.g("DIMLWD")); d.bsf(v.g("DIMLWE")); d.b(0);
-            let mut hw = self.obj_handles(Some(r), Some(self.ctl("DIMSTYLE"))); hw.h(5, 0);
+            let mut hw = self.obj_handles(Some(r), Some(self.ctl("DIMSTYLE"))); hw.h(5, self.xdep(r));
             hw.h(5, { let x = r.hx(340); if x != 0 { x } else { self.style_h.get("STANDARD").copied().unwrap_or(0) } }); for c in [341, 342, 343, 344] { hw.h(5, r.hx(c)); }
             if vv >= 21 { for c in [345, 346, 347] { hw.h(5, r.hx(c)); } }
             let h = r.h(); self.pack(h, d, hw);

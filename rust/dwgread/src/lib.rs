@@ -1205,9 +1205,10 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::anon, n(anon)); set(o, K::hasAtt, n(has_att)); set(o, K::xref, n(xref)); set(o, K::overlaid, n(overlaid));
             if v >= R2000 { r.b(); }
             let mut no = 0;
-            if v >= R2004 { no = r.bl() as i64; set(o, K::nOwned, n(no as f64)); }
+            if v >= R2004 && xref == 0 && overlaid == 0 { no = r.bl() as i64; } // tham chiếu ngoài: không có số đối tượng
+            if v >= R2004 { set(o, K::nOwned, n(no as f64)); }
             set(o, K::base, p3(r.bd3()));
-            r.t();
+            let xp = r.t(); if xref != 0 || overlaid != 0 { set(o, K::xpath, Val::S(xp)); } // tệp tham chiếu ngoài
             let mut n_ins: i64 = 0;
             if v >= R2000 {
                 for _ in 0..1_000_000 { if r.rc() == 0 { break; } n_ins += 1; }

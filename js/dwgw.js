@@ -89,6 +89,7 @@
   /** Đọc lại nội dung DWG vừa ghi (u8) bằng bộ đọc riêng và so với bản vẽ đang mở.
    *  Trả về danh sách chỗ lệch (rỗng = khớp). Đọc lỗi cũng trả về một dòng lỗi. */
   function verify(doc, u8) {
+    if (CAD.Xref) doc = CAD.Xref.forSave(doc);
     const diffs = [];
     let a, b;
     try {
