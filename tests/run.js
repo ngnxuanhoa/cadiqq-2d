@@ -1967,13 +1967,43 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   ok([...A.batches, ...A.tbatches].some((b) => b.segs.length > 1), 'GPU từng phần: lô hết chỗ → thêm khúc bộ đệm mới');
   d.undo(); check('hoàn tác sao chép'); d.undo(); check('hoàn tác xoá (mặt cắt trả lại đúng thứ tự chồng)'); fresh(); d.undo(); d.undo(); check('hoàn tác đa tuyến + màu');
   fresh(); d.redo(); check('làm lại đổi màu'); d.undo(); d.undo(); d.undo(); check('hoàn tác di chuyển (có thể dựng lại)', false);
+  { // ghi đè tại chỗ: di chuyển / hoàn tác nhiều lần không sinh đỉnh tắt, không thêm khúc, không tốn thêm ngân sách mặt cắt
+    fresh(); const v0 = A.totalVerts(), h0 = A.stats.hsegs, sg0 = A.batches.reduce((n, b) => n + b.segs.length, 0); let same = true;
+    for (let r = 0; r < 12; r++) { step('MOVE', () => { for (let i = 2; i < L.length; i += 2) CAD.E.transform(L[i], CAD.M.translate(r % 2 ? -1 : 1, 0)); }); A.sync(d, d.model, 2); same = same && A.built === B0; }
+    ok(same && A.dead < v0 * 0.01 && A.batches.reduce((n, b) => n + b.segs.length, 0) <= sg0 + A.batches.length, 'GPU tại chỗ: di chuyển 12 lần không dựng lại, gần như không sinh đỉnh tắt (chỉ mẫu mặt cắt đổi số đoạn: ' + A.dead + ', ' + A.totalVerts() + '/' + v0 + ')');
+    ok(A.stats.hsegs === h0, 'GPU tại chỗ: ngân sách đoạn mẫu mặt cắt không phình (' + h0 + ' → ' + A.stats.hsegs + ')'); check('ghi đè tại chỗ');
+    const dd = A.dead; d.undo(); check('hoàn tác ghi đè tại chỗ'); ok(A.dead - dd < v0 * 0.01, 'GPU tại chỗ: hoàn tác (đối tượng mới cùng id) dùng lại chỗ cũ'); for (let r = 0; r < 11; r++) d.undo(); check('hoàn tác hết');
+    // di chuyển lẫn đổi màu: một phần tại chỗ, một phần ghi cuối
+    step('MIX', () => { for (let i = 2; i < 500; i++) { if (i % 3) CAD.E.transform(L[i], CAD.M.translate(2, 1)); else L[i].color = 6; } }); check('lẫn di chuyển và đổi màu'); ok(A.dead > 0 && A.stats.inPlace > 0, 'GPU tại chỗ: lẫn hai kiểu cập nhật'); d.undo(); check('hoàn tác lẫn');
+  }
+  { // đổi layer: chỉ đối tượng thuộc layer đó
+    d.blocks.BL = { name: 'BL', base: { x: 0, y: 0 }, ents: [{ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 4, y: 0 }, layer: 'PHU' }, { type: 'line', p1: { x: 0, y: 0 }, p2: { x: 0, y: 4 }, layer: '0' }] };
+    d.blocks.BN = { name: 'BN', base: { x: 0, y: 0 }, ents: [{ type: 'insert', name: 'BL', p: { x: 1, y: 1 }, sx: 1, sy: 1, rot: 0, layer: '0' }] }; d.blockVer = (d.blockVer || 0) + 1;
+    step('LAY', () => { d.ensureLayer('PHU'); d.ensureLayer('KHAC'); for (let i = 100; i < 400; i++) if (i % 2) L[i].layer = 'PHU'; for (let i = 0; i < 9; i++) d.add({ type: 'insert', name: i % 2 ? 'BL' : 'BN', p: { x: i * 9, y: 50 }, sx: 1, sy: i % 3 ? 1 : 2, rot: 0, layer: '0' }, true); });
+    A.sync(d, d.model, 2); fresh();
+    const lay = (n, p) => () => Object.assign(d.layer(n), p);
+    step('LA', lay('PHU', { color: 2 })); check('đổi màu layer (có khối lồng chứa layer đó)');
+    ok(A.stats.patched < L.length / 2, 'GPU theo layer: chỉ xét đối tượng của layer (' + A.stats.patched + '/' + L.length + ')');
+    step('LA', lay('PHU', { on: false })); check('tắt layer'); step('LA', lay('PHU', { on: true })); check('bật lại layer (mặt cắt về đúng thứ tự chồng)');
+    step('LA', lay('PHU', { lt: 'HIDDEN', lw: 0.5 })); check('đổi dạng đường, bề dày layer');
+    const p0 = A.stats.patched; step('LTS', () => { d.ltscale = 3; }); check('LTSCALE'); ok(A.stats.patched === p0, 'GPU theo layer: LTSCALE không chia nét lại đối tượng nào');
+    step('LK', lay('PHU', { locked: true })); d.ensureLayer('MOI'); d.emit('change'); check('khoá layer, thêm layer mới'); ok(A.stats.patched === p0, 'GPU theo layer: khoá / thêm layer không chia nét lại');
+    step('LA2', () => { d.layer('PHU').frozen = true; for (let i = 500; i < 520; i++) { CAD.E.transform(L[i], CAD.M.translate(1, 1)); } }); check('đóng băng layer cùng lúc sửa đối tượng');
+    d.undo(); check('hoàn tác đóng băng');
+    step('DS', () => { d.dimStyle = Object.assign({}, d.dimStyle, { h: (d.dimStyle.h || 2.5) * 2 }); }); A.sync(d, d.model, 2); ok(A.built !== B0, 'GPU: đổi kiểu kích thước → dựng lại'); check('sau đổi kiểu kích thước', false);
+    while (d.undoStack.length && d.undoStack[d.undoStack.length - 1].label !== 'LAY') d.undo(); d.undo(); A.sync(d, d.model, 2); fresh();
+  }
+  { // bộ tô mặt cắt: câu loại điểm ảnh không được nằm trong chú thích (tô hai lượt đặc / mờ)
+    const src = []; const g0 = mockGL(); new GLL(new Proxy(g0, { get: (t, k) => k === 'shaderSource' ? (sh, x) => src.push(x) : t[k] }));
+    ok(src.some((x) => /u_op/.test(x) && x.split('\n').some((l) => /discard/.test(l.replace(/\/\/.*/, '')))), 'GPU mặt cắt: bộ tô có bỏ điểm ảnh theo lượt đặc / mờ');
+  }
   // chèn mặt cắt mới vào giữa thứ tự vẽ: số thứ tự không giữ được → dựng lại, vẫn đúng
   const h = { type: 'hatch', id: d.nextId++, loops: [[{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }]], pat: 'SOLID', scale: 1, ang: 0, layer: '0' };
   d.checkpoint('MID'); L.splice(5, 0, h); d.index.set(h.id, h); d.emit('change');
   A.sync(d, d.model, 2); ok(A.built !== B0, 'GPU từng phần: mặt cắt mới chen giữa thứ tự vẽ → dựng lại'); check('mặt cắt chen giữa', false);
   // sửa lặp lại cả bản vẽ: đỉnh đã tắt quá nửa → dựng lại (thu hồi bộ nhớ), vẫn đúng
   let rebuilt = false; const B1 = A.built;
-  for (let r = 0; r < 6 && !rebuilt; r++) { step('MOVE', () => { for (const e of L) CAD.E.transform(e, CAD.M.translate(0.5, 0)); }); A.sync(d, d.model, 2); rebuilt = A.built !== B1; }
+  for (let r = 0; r < 6 && !rebuilt; r++) { step('COLOR', () => { for (const e of L) e.color = 1 + r % 6; }); A.sync(d, d.model, 2); rebuilt = A.built !== B1; }
   ok(rebuilt && A.dead === 0, 'GPU từng phần: đỉnh đã tắt quá nửa → dựng lại'); check('sau khi dựng lại', false);
   { // chèn khối theo bản chia nét chung (CAD.GL.INST) ↔ chia nét từng bản chèn: cùng hình (độ dài nét, số ký tự, diện tích mặt cắt theo lô)
     const d2 = new CAD.Doc(); CAD.curDoc = d2; d2.addLayer && d2.addLayer('L1'); d2.layers.L1 = d2.layers.L1 || { name: 'L1', color: '#ff0000', lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false };

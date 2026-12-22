@@ -216,21 +216,31 @@
     }
     /** Chữ ký chung: thay đổi → hình bao của khối/kích thước/chữ cần tính lại, lớp GPU dựng lại toàn bộ */
     globalSig() { const d = this.doc; return sigOf([d.blockVer || 0, d.dimStyle || 0, d.ltscale || 1, d.layers || 0]); }
+    /** So phần chung với lần trước: tên (HOA) các layer thêm/bỏ/đổi thuộc tính hiển thị; null nếu khối / kiểu kích thước đổi (hình dạng đổi).
+     *  Tỉ lệ dạng đường không cần xét: bộ vẽ đọc lúc vẽ. '\x00' trong tập: layer đầu (layer mặc định của tên không có) đã đổi */
+    lookDiff() {
+      const d = this.doc, lays = new Map(); (d.layers || []).forEach((l, i) => { const k = String(l.name).toUpperCase(); if (!lays.has(k)) lays.set(k, sigOf(Object.assign({}, l, { locked: 0, plot: 0 }))); if (!i) lays.set('\x00', hashVal(lays.get(k), k, 0)); });
+      const now = { g: sigOf([d.blockVer || 0, d.dimStyle || 0]), lays }, old = this.look; this.look = now;
+      if (!old || old.g !== now.g) return null;
+      const r = new Set(); for (const [k, s] of lays) if (old.lays.get(k) !== s) r.add(k); for (const k of old.lays.keys()) if (!lays.has(k)) r.add(k);
+      return r;
+    }
     /** exact: bảo đảm mọi thay đổi (kể cả không được báo qua doc.touch) đã được ghi nhận — dùng cho hoàn tác */
     sync(exact) {
       const d = this.doc, L = this.list;
       if (this.rev !== d.rev || this.len !== L.length) {
-        const gs = this.globalSig();
-        if (gs === this.gsig && !this.pendAll && this.arr && L.length >= QUICK && this.tree.size && this.quick()) { /* đồng bộ nhanh xong */ }
-        else this.full(gs);
+        const gs = this.globalSig(); let lays; // undefined: phần chung không đổi; null: đổi hình dạng; Set: chỉ đổi layer / tỉ lệ dạng đường
+        if (gs !== this.gsig || !this.look) { lays = this.lookDiff(); this.gsig = gs; }
+        if (lays !== null && !this.pendAll && this.arr && L.length >= QUICK && this.tree.size && this.quick(lays)) { /* đồng bộ nhanh xong */ }
+        else this.full(lays);
       }
       if (exact && this.unver) this.audit(Infinity);
       return this;
     }
     /** Đồng bộ đầy đủ: băm mọi đối tượng */
-    full(gs) {
+    full(lays) {
       const d = this.doc, L = this.list;
-      const t0 = Date.now(); const gch = gs !== this.gsig; this.gsig = gs;
+      const t0 = Date.now(); const gch = lays === null; // đổi chung về hình dạng (đổi layer / LTSCALE không làm đổi hình bao)
       const stamp = ++STAMP; const changed = []; const fresh = []; const dirty = []; let moved = 0;
       for (let i = 0; i < L.length; i++) {
         const e = L[i]; let en = this.map.get(e); const s = sigOf(e);
@@ -247,12 +257,12 @@
       if (!this.tree.size || bulk || fresh.length + gone.length > L.length / 3) { // nhiều thay đổi: dựng lại cả cây (nhanh hơn)
         this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
       } else { for (const en of gone) if (en.ok) this.tree.remove(en); for (const en of fresh) if (en.ok) this.tree.insert(en); }
-      this.logPush(gch ? null : changed); // đổi chung → null (dựng lại); còn lại ghi đủ danh sách đổi (kể cả thay nhiều: lớp GPU cập nhật từng phần)
+      this.logPush(gch ? null : changed, lays); // đổi chung → null (dựng lại); còn lại ghi đủ danh sách đổi (kể cả thay nhiều: lớp GPU cập nhật từng phần)
       this.done(L); this.unver = false; this.trustNext = false; this.stats.last = Date.now() - t0; this.stats.moved = moved;
     }
     /** Đồng bộ nhanh: thành phần/thứ tự so với ảnh chụp danh sách (so địa chỉ), nội dung chỉ xét đối tượng được báo (doc.touch).
      *  Thay đổi không được báo sẽ được rà soát nền (audit) tìm ra sau. Trả về false nếu thay đổi quá lớn (dùng đồng bộ đầy đủ). */
-    quick() {
+    quick(lays) {
       const L = this.list, A = this.arr, t0 = Date.now(); const changed = []; let moved = 0;
       let i0 = 0; const n = Math.min(A.length, L.length); while (i0 < n && A[i0] === L[i0]) i0++;
       if (i0 < A.length || i0 < L.length) {
@@ -282,13 +292,14 @@
       const bulk = this.pend.size > Math.max(2000, L.length * 0.25);
       for (const e of this.pend) { const en = this.map.get(e); if (en && this.recheck(en, bulk)) { changed.push(e); moved++; } }
       if (bulk && moved) { this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++; }
-      this.logPush(changed); this.done(L, !struct); this.stats.quick++; this.stats.last = Date.now() - t0; this.stats.moved = moved;
+      this.logPush(changed, lays); this.done(L, !struct); this.stats.quick++; this.stats.last = Date.now() - t0; this.stats.moved = moved;
       if (this.trustNext && !this.unver) { /* thay đổi đã biết hết (hoàn tác/làm lại áp đối tượng mới): vẫn chính xác */ }
       else { this.unver = true; this.aud = 0; this.schedule(); }
       this.trustNext = false; return true;
     }
-    logPush(ents) {
-      this.ver++; this.log.push({ ver: this.ver, full: !ents, ents }); this.logN = (this.logN || 0) + (ents ? ents.length : 0);
+    /** lays: tên (HOA) các layer đổi thuộc tính ở phiên bản này — cho lớp GPU (lookSince) */
+    logPush(ents, lays) {
+      this.ver++; this.log.push({ ver: this.ver, full: !ents, ents, lays: lays || null }); this.logN = (this.logN || 0) + (ents ? ents.length : 0);
       // giới hạn bộ nhớ của nhật ký: bỏ mục cũ nhất (người hỏi phiên bản cũ hơn sẽ nhận null → dựng lại)
       while (this.log.length > 64 || (this.log.length > 1 && this.logN > Math.max(200000, this.list.length * 2))) { const o = this.log.shift(); this.logN -= o.ents ? o.ents.length : 0; }
     }
@@ -357,7 +368,7 @@
       if (this.map.size !== L.length) { this.sync(); return true; } // có mục cũ không còn: để sync dọn
       this.sv++;
       this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
-      this.gsig = this.globalSig(); this.logPush(null); this.done(L); this._pi = 0;
+      this.gsig = this.globalSig(); this.lookDiff(); this.logPush(null); this.done(L); this._pi = 0;
       this.unver = true; this.aud = 0; this.schedule(); // băm chữ ký các mục còn thiếu khi rảnh (đồng bộ chính xác thì băm ngay)
       return true;
     }
@@ -388,6 +399,14 @@
       const first = this.log[0]; if (!first || ver < first.ver - 1) return null;
       const out = new Set(); for (const l of this.log) if (l.ver > ver) { if (l.full) return null; for (const e of l.ents) out.add(e); }
       return [...out];
+    }
+    /** Như changesSince(ver, false) kèm layer đổi, cho lớp GPU: { ents: Set đối tượng tự đổi, lays: Set tên HOA layer đổi };
+     *  null = khối, kiểu kích thước đổi hoặc nhật ký đã cắt */
+    lookSince(ver) {
+      this.sync(); const ents = new Set(), lays = new Set(); if (ver === this.ver) return { ents, lays };
+      const first = this.log[0]; if (!first || ver < first.ver - 1) return null;
+      for (const l of this.log) if (l.ver > ver) { if (l.full) return null; for (const e of l.ents) ents.add(e); if (l.lays) for (const k of l.lays) lays.add(k); }
+      return { ents, lays };
     }
   }
 
