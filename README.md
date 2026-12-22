@@ -19,7 +19,7 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 **Mở file bằng nhấp đúp**: bộ cài đăng ký `.dxf` và `.dwg` (mục "Mở bằng" và **Cài đặt → Ứng dụng mặc định → CADIQQ 2D**). Nếu máy đã có AutoCAD/DWG TrueView…, Windows không cho bộ cài tự giành quyền: lần đầu chạy CADIQQ hiện hộp thoại (lệnh `FILEASSOC`, menu Công cụ) có nút mở thẳng trang Ứng dụng mặc định; hoặc nhấp phải file → *Open with* → CADIQQ 2D → *Always*.
 
-**Mở / lưu DWG** không cần phần mềm ngoài: CADIQQ tự đọc DWG R14 → 2018 (gồm cả 2007) và ghi DWG 2000, 2004, 2010, 2013, 2018. **ODA File Converter** (miễn phí) chỉ còn là dự phòng — khi gặp file DWG lỗi.
+**Mở / lưu DWG** không cần phần mềm ngoài: CADIQQ tự đọc DWG R13 → 2018 (gồm cả 2007) và ghi DWG 2000, 2004, 2010, 2013, 2018. **ODA File Converter** (miễn phí) chỉ còn là dự phòng — khi gặp file DWG lỗi.
 
 ### macOS, Linux, trình duyệt
 - **macOS** (Intel `x64` và Apple silicon `arm64`): tải `CADIQQ-2D-<phiên bản>-<arm64|x64>.dmg` ở trang Releases. Bản chưa ký số nên lần đầu mở: nhấp phải ứng dụng → **Open** (hoặc *System Settings → Privacy & Security → Open Anyway*). CADIQQ tự kiểm tra bản mới và hiện ghi chú phát hành; vì chưa có chữ ký Apple Developer ID nên bấm cập nhật sẽ mở trang tải `.dmg` (bản đã ký thì tự tải và cài). Trên macOS dùng menu của hệ thống.
@@ -29,13 +29,31 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ---
 
-## 2. Giới hạn hiện tại & lộ trình
+## 2. Tiến trình
+
+Bản mới nhất: **1.6.15** (23/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+
+| Phiên bản | Ngày | Nội dung chính |
+|---|---|---|
+| **1.6.15** | 23/12/2026 | Bộ đệm GPU cập nhật từng phần khi sửa nhiều đối tượng, đổi layer, đổi LTSCALE; sửa lỗi mặt cắt mẫu dày bị tô đậm hai lần |
+| 1.6.14 | 23/12/2026 | Mũi tên kích thước bằng khối riêng, mỗi đầu một kiểu; bigfont SHX mở rộng |
+| 1.6.13 | 23/12/2026 | Tạo và giải ràng buộc hình học; đọc/ghi ràng buộc gốc của AutoCAD; lưu DWG giữ thứ tự vẽ |
+| 1.6.12 | 22/12/2026 | Mở nhiều bản vẽ theo thẻ, sao chép giữa các bản vẽ, khôi phục phiên làm việc |
+| 1.6.11 | 22/12/2026 | Bản vẽ tham chiếu ngoài (xref): nạp, báo tệp thiếu, giữ liên kết khi lưu |
+| 1.6.10 | 19/12/2026 | Khối động ghi ra AutoCAD sửa được; tham số người dùng; phông SHX; STYLE, DIMSTYLE, GROUP theo bản vẽ |
+| 1.6.9 | 18/12/2026 | Sửa chữ vẽ bằng GPU bị vỡ nét, mất dấu tiếng Việt |
+| 1.6.0 – 1.6.8 | 18/12/2026 | Ribbon kiểu AutoCAD, layout đủ chi tiết, REGION, mẫu khung tên riêng, bộ ghi DWG viết bằng Rust, đọc khối động AutoCAD |
+| 1.5.0 | 18/12/2026 | Chuyển phần tính toán nặng sang Rust (WebAssembly); OFFSET/TRIM/EXTEND/BREAK cho đa tuyến |
+
+Tiến trình chuyển sang Rust (cả 7 giai đoạn đã xong) và tính năng còn thiếu: [docs/LO-TRINH-RUST.md](docs/LO-TRINH-RUST.md).
+
+## 3. Giới hạn hiện tại & lộ trình
 
 | Hạng mục | Trạng thái | Hướng phát triển |
 |---|---|---|
 | DWG | Đọc R13–2018 và ghi DWG 2000/2004/2010/2013/2018 bằng mã riêng (Rust); file ghi ra đã kiểm bằng ODA và AutoCAD 2027 (AUDIT); khi ghi, tên khối vô danh được giữ nguyên (`*U12`…); DWG 2018 chưa ghi vật liệu / kiểu hiển thị (AutoCAD tự tạo khi mở) | Ghi DWG 2007 |
-| Khối | BEDIT/REFEDIT, WBLOCK (DXF/DWG), thuộc tính (dời riêng, ATTDISP, trích xuất CSV/bảng), khối động (hiển thị, lật, kéo giãn, xoay, mảng, grip động); XY, cực, bảng tra, BATTMAN/ATTSYNC, thuộc tính nhiều dòng; đọc tham số khối động AutoCAD từ DXF và DWG, kể cả nhiều tham số cùng loại, Point, Scale/Move theo điểm; tham số người dùng (số, góc, chữ); khi ghi DXF/DWG có đồ thị `ACAD_ENHANCEDBLOCK` cho mọi tham số, kể cả cực và bảng tra, nên AutoCAD sửa được (đã kiểm AUDIT và dựng lại bằng AutoCAD 2027). Khối có ràng buộc hình học / kích thước của AutoCAD: giữ nguyên đồ thị và ghi lại ở DXF 2018, DWG 2000–2018; CADIQQ chưa giải được ràng buộc nên chỉ sửa tham số trong AutoCAD, và sửa hình định nghĩa trong CADIQQ thì ràng buộc bị bỏ (có báo) | Tạo và giải ràng buộc hình học trong CADIQQ |
-| HATCH | Liên kết gốc AutoCAD (71/97/330 + reactor) trong DXF R2018/DWG, GRADIENT hai màu/một màu, mẫu .pat; DXF R12 không lưu liên kết; mới kiểm bằng ezdxf và ODA, chưa mở thử trên AutoCAD thật; biên nằm trong khối (INSERT) vẫn tô được nhưng không liên kết; | Liên kết với biên là khối/đối tượng trong khối, HATCHEDIT đổi đường bao, tách mặt cắt nhiều vùng thành nhiều mặt cắt |
+| Khối | BEDIT/REFEDIT, WBLOCK (DXF/DWG), thuộc tính (dời riêng, ATTDISP, trích xuất CSV/bảng), khối động (hiển thị, lật, kéo giãn, xoay, mảng, grip động); XY, cực, bảng tra, BATTMAN/ATTSYNC, thuộc tính nhiều dòng; đọc tham số khối động AutoCAD từ DXF và DWG, kể cả nhiều tham số cùng loại, Point, Scale/Move theo điểm; tham số người dùng (số, góc, chữ); khi ghi DXF/DWG có đồ thị `ACAD_ENHANCEDBLOCK` cho mọi tham số, kể cả cực và bảng tra, nên AutoCAD sửa được (đã kiểm AUDIT và dựng lại bằng AutoCAD 2027). Khối có ràng buộc hình học / kích thước của AutoCAD: giữ nguyên đồ thị và ghi lại ở DXF 2018, DWG 2000–2018; CADIQQ chưa giải ràng buộc nằm trong khối (ràng buộc trên bản vẽ thì đã giải, xem dòng dưới) nên chỉ sửa tham số trong AutoCAD, và sửa hình định nghĩa trong CADIQQ thì ràng buộc bị bỏ (có báo) | Tạo và giải ràng buộc trong định nghĩa khối |
+| HATCH | Liên kết gốc AutoCAD (71/97/330 + reactor) trong DXF R2018/DWG, GRADIENT hai màu/một màu, mẫu .pat; DXF R12 không lưu liên kết; mới kiểm bằng ezdxf và ODA, chưa mở thử trên AutoCAD thật; biên nằm trong khối (INSERT) vẫn tô được nhưng không liên kết | Liên kết với biên là khối/đối tượng trong khối, HATCHEDIT đổi đường bao, tách mặt cắt nhiều vùng thành nhiều mặt cắt |
 | Layout | DXF R12 chỉ lưu 1 layout (R2018 lưu tất cả); thao tác của lệnh đang chạy không bị giới hạn trong khung; ghi đè độ trong suốt layer theo khung nhìn chưa vẽ mờ | Vẽ độ trong suốt; chọn khung theo màn hình khi khung nhìn xoay |
 | Elip, spline | Thực thể gốc; R12 ghi đa tuyến xấp xỉ; OFFSET cho ra spline xấp xỉ (sai số rất nhỏ); FILLET/CHAMFER/JOIN chưa áp dụng cho elip/spline | FILLET với elip/spline, chỉnh tiếp tuyến đầu/cuối khi dựng spline (SPLINEDIT) |
 | Ràng buộc hình học | Trùng điểm, điểm trên nét, thẳng hàng, đồng tâm, cố định, song song, vuông góc, ngang, đứng, tiếp tuyến, đối xứng, bằng nhau (thẻ Tham số, GEOMCONSTRAINT, AUTOCONSTRAIN, DELCONSTRAINT); áp cho đoạn thẳng, đường tròn, cung, cạnh thẳng của đa tuyến; đọc/ghi mạng ràng buộc gốc của AutoCAD trong DXF 2018 và DWG 2000–2018, đã thử trên AutoCAD 2027; DXF R12 không lưu được | Ràng buộc kích thước, làm trơn (smooth), elip/spline/chữ/khối, chép ràng buộc khi COPY, đặt ràng buộc trong lúc sửa khối |
@@ -44,13 +62,13 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 | Thư viện ký hiệu | ~350 ký hiệu IEC 60617 / ISO / kiến trúc / cấp thoát nước; ổ lăn mới có ổ bi đỡ; ký hiệu vẽ theo cách đơn giản hoá; chưa có tham chiếu chéo cuộn dây ↔ tiếp điểm, đánh số dây tự động | Bảng tham chiếu chéo tiếp điểm (cross-reference), đánh số dây/cầu đấu tự động; ổ đũa, ổ côn (ISO 355), then, vòng chặn, chốt; ký hiệu thuỷ lực/khí nén (ISO 1219); nhập thư viện từ file DXF |
 | Cơ khí chính xác | Dung sai kích thước, ISO 286 đến 3150 mm (a…zc), chuỗi kích thước 1 chiều (cực đại–cực tiểu, RSS), GD&T, ký hiệu nhám (khối); bảng ISO 286 chưa có miền j/J (trục j5–j8, lỗ J6–J8 — chỉ có js/JS); chuỗi kích thước chưa tính dung sai hình học và chuỗi góc/2D | Chuỗi kích thước có dung sai hình học (vị trí, độ đảo) và mô phỏng Monte Carlo; dung sai chung ISO 2768 |
 | Phân phối | Tự cập nhật: Windows (bộ cài), Linux (AppImage, .deb); macOS báo bản mới và mở trang tải. Ghi chú phát hành hiện trong ứng dụng. Bản macOS/Linux mới chạy thử tự động trên máy ảo GitHub Actions, chưa thử trên máy Mac / máy Linux thật. Bộ cài chưa ký số: SmartScreen (Windows) và Gatekeeper (macOS) cảnh báo — đã sẵn chỗ ký (xem dưới bảng), chỉ thiếu chứng thư | Có chứng thư ký số cho Windows và Apple Developer ID (ký + công chứng macOS → tự cập nhật trên Mac); thử trên máy Mac/Linux thật |
-| Hiệu năng | R-tree + WebGL: thử tới 500.000 đối tượng; GPU vẽ nét (kể cả có bề dày), chữ, mặt cắt và kích thước, nhưng chỉ trong Model — layout/khung nhìn và lúc sửa khối (BEDIT/REFEDIT) vẫn vẽ Canvas2D; mặt cắt gradient và mẫu quá dày vẫn vẽ Canvas2D; mẫu mặt cắt rất dày sát ngưỡng tô mờ hơi đậm hơn Canvas2D (nét GPU không hoà màu điểm ảnh lẻ); sửa 100.000 trong 300.000 đối tượng vẫn mất ~1 s (ghi hoàn tác ~0,4 s, chỉ mục và bộ đệm GPU ~0,6 s, bộ đệm cập nhật từng phần), sửa quá 3/4 bản vẽ hoặc đổi định nghĩa khối / kiểu kích thước thì dựng lại cả bộ đệm; thay đổi không qua lệnh/chọn/biến đổi (hiếm) được chỉ mục tìm ra sau vài trăm mili giây; DXF lớn đọc ở luồng nền nhưng DWG vẫn chờ ODA chuyển đổi | Đổi định nghĩa khối / kiểu kích thước chỉ cập nhật đối tượng dùng nó; giảm thời gian ghi hoàn tác khi sửa nhiều đối tượng |
+| Hiệu năng | R-tree + WebGL: thử tới 500.000 đối tượng; GPU vẽ nét (kể cả có bề dày), chữ, mặt cắt và kích thước, nhưng chỉ trong Model — layout/khung nhìn và lúc sửa khối (BEDIT/REFEDIT) vẫn vẽ Canvas2D; mặt cắt gradient và mẫu quá dày vẫn vẽ Canvas2D; mẫu mặt cắt rất dày sát ngưỡng tô mờ hơi đậm hơn Canvas2D (nét GPU không hoà màu điểm ảnh lẻ); sửa 100.000 trong 300.000 đối tượng vẫn mất ~1 s (ghi hoàn tác ~0,4 s, chỉ mục và bộ đệm GPU ~0,6 s, bộ đệm cập nhật từng phần), sửa quá 3/4 bản vẽ hoặc đổi định nghĩa khối / kiểu kích thước thì dựng lại cả bộ đệm; thay đổi không qua lệnh/chọn/biến đổi (hiếm) được chỉ mục tìm ra sau vài trăm mili giây; DXF và DWG đều đọc ở luồng nền bằng mã riêng | Đổi định nghĩa khối / kiểu kích thước chỉ cập nhật đối tượng dùng nó; giảm thời gian ghi hoàn tác khi sửa nhiều đối tượng |
 
 **Ký số bộ cài** (khi có chứng thư): `electron-builder` tự ký nếu có biến môi trường `CSC_LINK` (đường dẫn hoặc base64 file `.pfx`/`.p12`) và `CSC_KEY_PASSWORD`.
 - Windows, ký trên máy phát hành: đặt hai biến trên rồi đóng gói như thường; `tools/release.js` báo bộ cài đã ký hay chưa và dừng nếu chữ ký hỏng. Chứng thư có thể là OV/EV mua của CA, hoặc dịch vụ ký miễn phí cho dự án mã nguồn mở (SignPath Foundation) / Azure Trusted Signing. Sau khi đã phát hành bản có chữ ký, mọi bản sau phải ký cùng tên nhà phát hành (bản cài kiểm tra chữ ký trước khi tự cập nhật).
 - macOS / Windows trên GitHub Actions: khai báo secrets `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD` (chứng thư *Developer ID Application*), `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (công chứng — notarize), hoặc `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`. Chưa khai báo thì đóng gói không ký như hiện nay.
 
-## 3. Hiệu năng
+## 4. Hiệu năng
 
 - Bản vẽ được vẽ một lần vào ảnh đệm; di chuột chỉ vẽ lại con trỏ, nét bắt điểm và hình xem trước.
 - Khi kéo (pan) hoặc lăn chuột (zoom), ảnh đệm được dịch/phóng ngay; dừng tay 0,15 giây thì vẽ lại sắc nét.
@@ -75,6 +93,16 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
   | Chốt hoàn tác khi bản vẽ có 500 khối × 100 đối tượng | ~42 ms | ~0,6 ms |
 
   Với 500.000 đối tượng, vẽ lại bằng GPU còn ~5 ms; lần dựng bộ đệm GPU đầu tiên ~0,7 s. Bản vẽ 160.000 đối tượng có 60.000 chữ, bật LWT: ~1 ms/khung hình bằng GPU so với ~1.000 ms bằng Canvas2D.
-- **Hoàn tác theo phần thay đổi** và **đọc DXF ở luồng nền**: hoàn tác chỉ ghi phần đối tượng thay đổi, DXF lớn đọc ở luồng nền. Sau khi mở bản vẽ lớn, dữ liệu nền cho hoàn tác và chỉ mục không gian được dựng dần lúc rảnh để lệnh đầu tiên không phải chờ.
+- Sửa hàng loạt từ bản 1.6.15 (Electron, 300.000 đối tượng gồm nét, chữ, khối, mặt cắt; thời gian vẽ lại sau lệnh, chưa tính lúc chạy lệnh và ghi hoàn tác):
+
+  | Thao tác | 1.6.14 | 1.6.15 |
+  |---|---|---|
+  | Đổi màu một layer (60.000 đối tượng) | ~920 ms | ~240 ms |
+  | Tắt / bật một layer | ~710 / ~780 ms | ~250 ms |
+  | Đổi LTSCALE | ~760 ms | ~45 ms |
+  | Di chuyển 100.000 đối tượng nằm xen kẽ | ~540–720 ms | ~580–820 ms (nhiều lần liên tiếp không còn phải dựng lại) |
+  | Di chuyển cả 300.000 đối tượng | dựng lại, ~1 s | dựng lại, ~1,1 s |
+
+- **Hoàn tác theo phần thay đổi** và **đọc bản vẽ ở luồng nền**: hoàn tác chỉ ghi phần đối tượng thay đổi, DXF và DWG lớn đọc ở luồng nền (có hộp tiến độ, huỷ được). Sau khi mở bản vẽ lớn, dữ liệu nền cho hoàn tác và chỉ mục không gian được dựng dần lúc rảnh để lệnh đầu tiên không phải chờ.
 - Đo: `node tools/bench.js` (bản vẽ thử ~42.000 đối tượng) hoặc `node tools/bench.js --file ban-ve.dwg [--view x1,y1,x2,y2 | --view layout:Tên]`.
 

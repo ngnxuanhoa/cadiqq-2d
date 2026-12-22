@@ -43,9 +43,10 @@ Giữ JavaScript: `app.js`, `ui.js`, `view.js` (điều phối vẽ), `titlebar.
 
 - ~~WIPEOUT: ghi lại khi lưu DXF/DWG~~ — xong ở giai đoạn 6.
 - MLINE: ghi lại thành MLINE khi lưu (hiện lưu thành khối ẩn danh, vẫn đúng hình).
-- REGION / 3DSOLID (ACIS): hiện đường bao.
+- ~~REGION: hiện và ghi lại~~ — xong ở bản 1.6.2–1.6.4. 3DSOLID (ACIS): hiện đường bao.
 - Thông báo "Bỏ qua" mở được danh sách và chỗ đối tượng bị bỏ.
-- MLEADER, TABLE, IMAGE (ảnh raster), XREF.
+- ~~XREF: nạp, vẽ, giữ liên kết khi lưu~~ — xong ở bản 1.6.11.
+- MLEADER, TABLE, IMAGE (ảnh raster).
 
 ## Ghi chú giai đoạn 1
 
