@@ -124,6 +124,33 @@ console.log('— Ràng buộc hình học');
   CAD.DXF.save(d, { version: 'R12' }); ok(CAD.DXF.lastWarnings.some((w) => /ràng buộc/.test(w)), 'R12: báo không lưu được ràng buộc');
 }
 
+console.log('— Ràng buộc kích thước trong khối, đổi tham số ở tham chiếu');
+{
+  const X = CAD.Cons, B = CAD.Blocks, P = (x, y) => ({ x, y }), at = (e, x, y) => ({ id: e.id, pt: P(x, y) }), size = (e, d) => { const b = CAD.E.bbox(e, d); return [b.maxx - b.minx, b.maxy - b.miny].map((v) => +v.toFixed(6)).join('x'); };
+  const V = (m) => (n) => m[n]; ok(X.evalExpr('2*(a+3)^2/-4', V({ A: 1 })) === -8 && Math.abs(X.evalExpr('sin(30)+sqrt(4)', V({})) - 2.5) < 1e-12 && X.evalExpr('a+', V({ A: 1 })) === null && X.evalExpr('b', V({})) === null, 'biểu thức tham số');
+  ok(X.varValues({ vars: [{ n: 'a', x: 'b', v: 1 }, { n: 'b', x: 'A', v: 1 }] }) === null, 'biến gọi vòng bị từ chối');
+  const d = new CAD.Doc(); CAD.curDoc = d; const ids = [[0, 0, 100, 0], [100, 0, 100, 60], [100, 60, 0, 60], [0, 60, 0, 0]].map(([a, b, c, e]) => d.add({ type: 'line', p1: P(a, b), p2: P(c, e) }).id); const ci = d.add({ type: 'circle', c: P(50, 30), r: 10 }).id;
+  run(d, 'AUTOCONSTRAIN', [], ids); run(d, 'BLOCK', ['KT', P(0, 0)], [...ids, ci]); ok(/Block Editor/.test(run(d, 'DCRADIUS', []).join()), 'ngoài BEDIT: báo dùng Block Editor');
+  run(d, 'BEDIT', ['KT']); const [a, b, c, e, k] = d.model; let ms = run(d, 'DCLINEAR', [at(a, 1, 0), at(a, 99, 0), 'Rong=120', 'Yes']).join(); ok(/Đã thêm kích thước Rong/.test(ms), 'DCLINEAR — ' + ms); near(d.get(a.id).p2.x, 120, 'kích thước ngang kéo hình tới 120', 1e-6);
+  run(d, 'DCLINEAR', [at(e, 0, 59), at(e, 0, 1), 'Cao = Rong/2', 'No']); near(Math.abs(d.get(e.id).p1.y - d.get(e.id).p2.y), 60, 'chiều cao theo biểu thức', 1e-6); ms = run(d, 'DCRADIUS', [at(k, 60, 30), '', 'Yes']).join(); ok(X.cpOf(d).vars.length === 3 && X.cpOf(d).vars[2].n === 'rad1', 'tên tự đặt rad1 — ' + ms);
+  ok(/đã xác định/.test(run(d, 'DCALIGNED', [at(c, 1, 60), at(c, 119, 60), 'z=5', 'Yes']).join()), 'kích thước thừa bị từ chối'); run(d, 'PARAMETERS', ['Rong', 'Value', '160']); near(d.get(a.id).p2.x - d.get(a.id).p1.x, 160, 'PARAMETERS đổi giá trị', 1e-6); near(X.cpOf(d).vars[1].v, 80, 'biểu thức tính lại');
+  d.undo(); near(d.get(a.id).p2.x - d.get(a.id).p1.x, 120, 'hoàn tác đổi giá trị', 1e-6); d.redo(); run(d, 'PARAMETERS', ['Rong', 'Rename', 'W']); ok(X.cpOf(d).vars[0].n === 'W' && X.cpOf(d).vars[1].x === 'W/2' && d.cons.some((q) => q.n === 'W'), 'đổi tên cập nhật biểu thức'); ok(/vòng/.test(run(d, 'PARAMETERS', ['W', 'Value', 'Cao*2']).join()), 'biểu thức vòng bị từ chối'); run(d, 'PARAMETERS', ['W', 'List', '100; 160; 200']);
+  run(d, 'BCLOSE', ['Save']); const K = d.blocks.KT; ok(K.dyn.cp.vars.map((q) => q.n + (q.id == null ? '-' : '+')).join() === 'W+,Cao-,rad1+' && B.isDyn(K), 'lưu tham số vào khối');
+  const e1 = d.model.find((x) => x.type === 'insert'), e2 = d.add({ type: 'insert', name: 'KT', p: P(500, 0), sx: 1, sy: 1, rot: 0 }); run(d, 'DYNPROP', [at(e2, 500, 0), 'Dimension', 'W', 200], [e2.id]); ok(size(e2, d) === '200x100' && size(e1, d) === '160x80', 'DYNPROP: chỉ tham chiếu này đổi, chiều cao theo biểu thức — ' + size(e2, d) + ' ' + size(e1, d));
+  ok(/danh sách/.test(B.setCp(e2, d, { W: 130 })) && /Không có/.test(B.setCp(e2, d, { Cao: 5 })) && B.setCp(e2, d, { rad1: 25 }) === null && size(e2, d) === '200x100', 'chỉ nhận giá trị trong danh sách, tham số ẩn không đổi được'); ok(B.setCp(e2, d, { rad1: -3 }) !== null && e2.dyn.cv.rad1 === 25, 'giá trị không giải được: giữ nguyên');
+  const both = (x, tag) => { const q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, x); const L = q.model.filter((z) => z.type === 'insert'); ok(L.length === 2 && size(L[0], q) === '160x80' && size(L[1], q) === '200x100' && q.blocks.KT.dyn.cp.vars[1].x === 'W/2' && q.blocks.KT.cons.length === K.cons.length && B.cpVals(B.cpRef(L[1], q), L[1]).get('RAD1') === 25, tag + ': đọc lại tham số và ràng buộc'); ok(B.setCp(L[1], q, { W: 100, rad1: 10 }) === null && size(L[1], q) === '100x50', tag + ': đổi tiếp được'); CAD.curDoc = d; return q; };
+  const x18 = CAD.DXF.save(d); both(x18, 'DXF 2018'); both(CAD.DXF.save(d, { version: 'R12' }), 'DXF R12'); for (const v of ['AC1015', 'AC1021', 'AC1032']) both(CAD.DWG.write(d, { version: v }), 'DWG ' + v);
+  ok(/BLOCKHORIZONTALCONSTRAINTPARAMETER/.test(x18) && /BLOCKRADIALCONSTRAINTPARAMETER/.test(x18) && (x18.match(/\nACDBASSOC2DCONSTRAINTGROUP\r?\n *5\r?\n/g) || []).length === 2, 'ghi nút tham số và mạng của cả khối *U');
+  { // như tệp do AutoCAD lưu: bỏ XDATA của CADIQQ, tham chiếu nằm ở khối *U
+    const raw = x18.replace(/1001\r?\nCADIQQ\r?\n(1000\r?\n.*\r?\n)+/g, ''), q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, raw); const L = q.model.filter((z) => z.type === 'insert'), u = L.find((z) => z.name[0] === '*'); ok(u && B.cpRef(u, q) && B.cpRef(u, q).cv.W === 200, 'khối *U: nhận ra giá trị tham số'); const g0 = q.blocks.KT.xg;
+    ok(u && B.setCp(u, q, { W: 100, rad1: 10 }) === null && u.name === 'KT' && size(u, q) === '100x50', 'khối *U: đổi giá trị thì giải lại từ định nghĩa'); const y = CAD.DXF.save(q), z = new CAD.Doc(); CAD.curDoc = z; CAD.DXF.load(z, y); const M = z.model.filter((s) => s.type === 'insert').find((s) => B.cpRef(s, z) && B.cpRef(s, z).cv.W === 100); ok(!!g0 && M && size(M, z) === '100x50', 'ghi lại giá trị mới vào đồ thị giữ nguyên'); CAD.curDoc = d;
+  }
+  run(d, 'X', [], [e2.id]); ok(!(d.cons || []).some(X.isDim), 'phá vỡ khối bỏ ràng buộc kích thước'); d.undo(); run(d, 'BEDIT', ['KT']); run(d, 'E', [], [d.model[4].id]); run(d, 'BCLOSE', ['Save']); ok(d.blocks.KT.dyn.cp.vars.length === 2, 'xoá đường tròn: bỏ tham số của nó');
+  { // hành động kéo giãn của khối động kéo theo đối tượng có ràng buộc hình học
+    const q = new CAD.Doc(); CAD.curDoc = q; q.blocks.KG = { name: 'KG', base: P(0, 0), ents: [{ type: 'line', bk: 'a', p1: P(0, 0), p2: P(100, 0), layer: '0' }, { type: 'line', bk: 'b', p1: P(100, 0), p2: P(100, 50), layer: '0' }], cons: [{ k: 'co', r: [['a', 'b'], ['b', 'a']] }, { k: 'ver', r: [['b', 'c']] }], dyn: { stretch: { p1: P(0, 0), p2: P(100, 0), frame: { minx: 90, maxx: 110, miny: -5, maxy: 5 }, sel: ['a'] } } };
+    const z = q.add({ type: 'insert', name: 'KG', p: P(0, 0), sx: 1, sy: 1, rot: 0, dyn: { dist: 150 } }), L = B.dynEnts(q.blocks.KG, z, q); near(L[0].p2.x, 150, 'kéo giãn tham số'); near(L[1].p1.x, 150, 'ràng buộc giải lại: cạnh đứng đi theo', 1e-6); near(L[1].p2.x, 150, 'cạnh đứng vẫn thẳng đứng', 1e-6); CAD.curDoc = d;
+  }
+}
 console.log('— Ràng buộc trong định nghĩa khối');
 {
   const X = CAD.Cons, P = (x, y) => ({ x, y }), at = (e, x, y) => ({ id: e.id, pt: P(x, y) }); const ang = (e) => G.ang(e.p1, e.p2), ks = (o) => (o.cons || []).map((c) => c.k).join();

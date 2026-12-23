@@ -912,13 +912,45 @@
   function loadBlockCons(doc, r) {
     const H = (x) => String(x == null ? '' : x).trim().toUpperCase(); const O = new Map(); for (const o of r.dynObjs) { const h = gv(o, 5); if (h != null) O.set(H(h), o); }
     const own = (o) => { let rx = false; for (const [c, v] of o.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx) return H(v); } return ''; };
+    const nets = new Map(), num = (c, v) => (c === 1 ? String(v) : pf(v));
+    /** Biến của mạng: tên, biểu thức, giá trị */
+    const varAt = (o) => { const i = o.g.findIndex((q) => q[0] === 100 && q[1] === 'AcDbAssocVariable'); if (i < 0) return null; const g = o.g.slice(i + 1), s = g.filter((q) => q[0] === 1).map((q) => String(q[1])); const k = g.findIndex((q) => q[0] === 1 && /^AcDbCalc/.test(q[1])); const z = g.slice(k + 2).find((q) => q[0] === 40 || q[0] === 90 || q[0] === 70 || q[0] === 1); return { n: (s[0] || '').trim(), x: (s[1] || '').trim(), v: z ? num(z[0], z[1]) : null, h: H(gv(o, 5)) }; };
+    const varsOf = (net) => net.g.filter((q) => q[0] === 360).map((q) => O.get(H(q[1]))).filter((o) => o && o.type === 'ACDBASSOCVARIABLE').map(varAt).filter((q) => q && q.n);
+    const r330 = (o) => { const a = []; let rx = false; for (const [c, v] of o.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx) a.push(H(v)); } return a; };
+    const varOf = (h) => { const q = O.get(H(h)); if (!q || q.type !== 'ACDBASSOCVALUEDEPENDENCY') return null; const o = O.get(r330(q)[1]); return o && o.type === 'ACDBASSOCVARIABLE' ? varAt(o) : null; };
+    /** Tham số kích thước hiện ở tham chiếu (BLOCK…CONSTRAINTPARAMETER), tham số người dùng và bảng thuộc tính → blk.dyn.cp */
+    const loadParams = (blk, net, partial) => {
+      if (partial || !blk.cons || !blk.cons.some(CAD.Cons.isDim)) return; const V = varsOf(net), by = new Map(V.map((q) => [q.n.toUpperCase(), q])); const cp = { vars: V.map((q) => { const o = { n: q.n, x: q.x, v: q.v }; if (typeof q.v === 'string') o.t = 'text'; return o; }) }; const of = new Map(cp.vars.map((q) => [q.n.toUpperCase(), q]));
+      const d1 = O.get(own(net)), d2 = d1 && O.get(own(d1)); let k = null, gh = null; for (const [c, v] of (d2 || { g: [] }).g) { if (c === 3) k = v; else if ((c === 360 || c === 350) && k === 'ACAD_ENHANCEDBLOCK') { gh = H(v); break; } } const gr = gh && O.get(gh);
+      const nodes = new Map(); if (gr) for (const [c, v] of gr.g) if (c === 360) { const o = O.get(H(v)); if (o) nodes.set(H(v), o); } let table = null;
+      const after = (o, s) => { const i = o.g.findIndex((q) => q[0] === 100 && q[1] === s); return i < 0 ? [] : o.g.slice(i + 1); };
+      for (const o of nodes.values()) {
+        const m = /^BLOCK(HORIZONTAL|VERTICAL|ALIGNED|ANGULAR|RADIAL|DIAMETRIC)CONSTRAINTPARAMETER$/.exec(o.type);
+        if (m) { const i = o.g.findIndex((q) => q[0] === 305), g = o.g.slice(i), q = i < 0 ? null : of.get(String(g[0][1]).trim().toUpperCase()); if (!q) continue; if (pi(gv({ g: after(o, 'AcDbBlockParameter') }, 280, '1')) !== 0) q.id = pi(gv(o, 90)); if (m[1] === 'ANGULAR') q.t = 'ang'; const f = pi(gv({ g }, 96, '0')), L = g.filter((z) => z[0] === 144).map((z) => pf(z[1])); if (f & 8 && L.length) q.list = L; else if (f & 7) q.rng = [f & 1 ? pf(gv({ g }, 141)) : null, f & 2 ? pf(gv({ g }, 142)) : null, f & 4 ? pf(gv({ g }, 143)) : null]; }
+        else if (o.type === 'BLOCKUSERPARAMETER') { const vh = r330({ g: after(o, 'AcDbBlockUserParameter') })[0], vr = V.find((z) => z.h === vh), q = vr && of.get(vr.n.toUpperCase()); if (q) { q.id = pi(gv(o, 90)); q.u = 1; if (pi(gv({ g: after(o, 'AcDbBlockUserParameter') }, 170, '0')) === 5) { q.t = 'text'; q.v = String(q.v == null ? '' : q.v); } } }
+        else if (o.type === 'BLOCKPROPERTIESTABLE') table = o;
+      }
+      if (table) { // cột: 340 trỏ tới tham số; dòng: 90 số thứ tự, mỗi ô 170 (1 chữ, 40 số thực, 70/90 số nguyên) + giá trị
+        const g = after(table, 'AcDbBlockPropertiesTable'), at = g.findIndex((q) => q[0] === 92), cols = []; for (let i = 0; i < at; i++) if (g[i][0] === 340 && g[i + 1] && g[i + 1][0] === 170 && g[i + 1][1] != null && nodes.has(H(g[i][1]))) { const o = nodes.get(H(g[i][1])), id = pi(gv(o, 90)); cols.push(cp.vars.find((q) => q.id === id)); }
+        const nc = pi((g.find((q) => q[0] === 91) || [])[1]), nr = pi((g[at] || [])[1]), rows = []; let i = at + 1, okT = cols.length === nc && cols.every(Boolean);
+        for (let a = 0; a < nr && okT; a++) { if (!g[i] || g[i][0] !== 90) { okT = false; break; } i++; const row = []; for (let b = 0; b < nc; b++) { const c = g[i] && g[i][0] === 170 && g[i + 1]; if (!c || ![1, 40, 70, 90, 140, 300].includes(c[0])) { okT = false; break; } row.push(c[0] === 300 || c[0] === 1 ? String(c[1]) : pf(c[1])); i += 2; } rows.push(row); }
+        if (okT && rows.length) cp.table = { cols: cols.map((q) => q.n), rows };
+        else cp.lock = 1; // bảng chưa đọc được: không cho đổi lẻ
+      }
+      if (blk._own && blk.dyn && blk.dyn.cp && blk.dyn.cp.vars.length === cp.vars.length && blk.dyn.cp.vars.every((q) => of.has(q.n.toUpperCase()))) { // định nghĩa của CADIQQ: giữ phần riêng (bảng, danh sách), lấy giá trị và biểu thức mới nhất
+        blk.dyn.cp.vars.forEach((q) => { const z = of.get(q.n.toUpperCase()); if (q.t !== 'text' && typeof z.v === 'number' && typeof q.v === 'number' && Math.abs(z.v - q.v) > 1e-9 * Math.max(1, Math.abs(q.v))) q.v = z.v; if (q.x && z.x !== q.x) q.x = z.x; }); return;
+      }
+      if (CAD.Cons.varValues(cp) && !by.has('')) blk.dyn = Object.assign(blk.dyn || {}, { cp });
+    };
     const PURE = /^(DICTIONARY|ACAD_EVALUATION_GRAPH|ACDB_DYNAMICBLOCKPROXYNODE|ACDBASSOCNETWORK|ACDBASSOC2DCONSTRAINTGROUP|ACDBASSOCGEOMDEPENDENCY)$/; const bad = new Set();
     for (const o of r.dynObjs) {
-      if (o.type !== 'ACDBASSOC2DCONSTRAINTGROUP') continue; const net = O.get(own(o)), d1 = net && O.get(own(net)), d2 = d1 && O.get(own(d1)); const bn = d2 && r.blockRecords[own(d2)]; const blk = bn && bn[0] !== '*' && doc.blocks[bn]; if (!blk || !blk._h) continue;
+      if (o.type !== 'ACDBASSOC2DCONSTRAINTGROUP') continue; const net = O.get(own(o)), d1 = net && O.get(own(net)), d2 = d1 && O.get(own(d1)); const bn = d2 && r.blockRecords[own(d2)]; const blk = bn && bn[0] !== '*' && doc.blocks[bn]; if (bn && bn[0] === '*' && doc.blocks[bn] && !doc.blocks[bn].cpv) { const q = varsOf(net); if (q.length) doc.blocks[bn].cpv = Object.fromEntries(q.filter((z) => z.v != null).map((z) => [z.n, z.v])); } // khối *U: giá trị của tham chiếu
+      if (!blk || !blk._h) continue; nets.set(blk, net);
       const used = new Set(blk.ents.map((e) => e.bk).filter(Boolean)); const ent = (h) => { const L = blk._h.get(h); if (!L || L.length !== 1) return null; const e = L[0]; if (!e.bk) { let k = 'h' + h; while (used.has(k)) k += '_'; e.bk = k; used.add(k); } return e; };
-      const q = CAD.Cons.fromNative(o.g, consDep(O, ent, (e, h) => blk._vid && blk._vid.get(h))); if (!q) { bad.add(blk); if (!blk.xg) r.unsupported['Ràng buộc'] = (r.unsupported['Ràng buộc'] || 0) + 1; continue; }
+      const q = CAD.Cons.fromNative(o.g, consDep(O, ent, (e, h) => blk._vid && blk._vid.get(h)), varOf); if (!q) { bad.add(blk); if (!blk.xg) r.unsupported['Ràng buộc'] = (r.unsupported['Ràng buộc'] || 0) + 1; continue; }
       if (q.cons.length) blk.cons = [...(blk.cons || []), ...q.cons]; if (q.skip) { bad.add(blk); if (!blk.xg) r.unsupported['Ràng buộc'] = (r.unsupported['Ràng buộc'] || 0) + q.skip; }
     }
+    for (const [blk, net] of nets) loadParams(blk, net, bad.has(blk));
     // chỉ có ràng buộc hình học và đã hiểu hết: không cần giữ đồ thị thô, ghi lại từ blk.cons
     for (const b of Object.values(doc.blocks)) if (b.cons && b.xg && !b.dyn && !bad.has(b) && !b.xg.hid && b.xg.recs.every((q) => PURE.test(q[0]))) delete b.xg;
   }
@@ -1151,7 +1183,7 @@
       if (hidden.size) blk._hid = hidden; if (vids.size) blk._vid = vids;
       if (dynDef && dynDef.dyn) { // khoá đối tượng theo thứ tự bản ghi
         for (const [key, start, cnt] of dynDef.map || []) for (let q = start; q < start + (cnt || 1); q++) for (const e of byRec[q] || []) e.bk = key;
-        blk.dyn = dynDef.dyn; blk._own = true; // định nghĩa của CADIQQ: bỏ qua đồ thị AutoCAD ghi kèm
+        blk.dyn = dynDef.dyn; if (Array.isArray(dynDef.cons) && dynDef.cons.length) blk.cons = dynDef.cons; blk._own = true; // định nghĩa của CADIQQ: bỏ qua đồ thị AutoCAD ghi kèm
       }
       blk._h = byHandle;
     }
@@ -1318,7 +1350,7 @@
     const ext = doc.modelExtents();
     const hasExt = G.bboxValid(ext);
     const PL = doc.curLayout() || doc.layouts[0] || null; let inPaper = false;
-    const nCs = (doc.cons || []).length + Object.values(doc.blocks).reduce((n, b) => n + (b.cons || []).length, 0), noCons = nCs ? ['DXF R12 không lưu được ràng buộc hình học (' + nCs + ').'] : [];
+    const nCs = (doc.cons || []).length + Object.values(doc.blocks).reduce((n, b) => n + (b.dyn && b.dyn.cp ? 0 : (b.cons || []).length), 0), noCons = nCs ? ['DXF R12 không lưu được ràng buộc hình học (' + nCs + ').'] : [];
     CAD.DXF.lastWarnings = doc.layouts.length > 1 ? [`DXF R12 chỉ có một không gian giấy: đã lưu layout "${PL.name}", ${doc.layouts.length - 1} layout còn lại không được lưu vào file.`] : []; CAD.DXF.lastWarnings.push(...noCons);
 
     // HEADER
@@ -1415,10 +1447,10 @@
     /** Định nghĩa khối động của CADIQQ: một POINT ẩn (60=1) cuối khối mang XDATA; khoá đối tượng theo thứ tự bản ghi */
     const nRec = (e) => (e.type === 'text' && E.textLines(e).length > 1 ? (E.explode(e) || [1]).length : 1);
     const writeDynDef = (b) => {
-      if (!CAD.Blocks.isDyn(b)) return;
+      if (!CAD.Blocks.isDyn(b) && !(b.dyn && b.dyn.cp)) return;
       const map = []; let q = 0; for (const e of b.ents) { const n = nRec(e); if (e.bk) map.push([e.bk, q, n]); q += n; }
       w(0, 'POINT'); w(8, '0'); wi(60, 1); wp(10, b.base || { x: 0, y: 0 });
-      const js = JSON.stringify({ t: 'dyndef', dyn: b.dyn, map }); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
+      const js = JSON.stringify(Object.assign({ t: 'dyndef', dyn: b.dyn, map }, b.cons && b.dyn.cp ? { cons: b.cons } : {})); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
     };
     let dn = 1;
     const props = (e, lay) => {

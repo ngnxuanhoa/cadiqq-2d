@@ -441,7 +441,7 @@
       if (this.win) { this.finishWindow(w, ev.shiftKey); return; }
       if (!this.cmd) { const g = this.gripAt(sx, sy); if (g) { this.startGrip(g); return; } }
       const hc = !this.cmd && CAD.Cons.barAt(this.view, sx, sy); // ký hiệu ràng buộc: xem tên, xoá
-      if (hc) { const nm = CAD.t(CAD.Cons.NAMES[hc.k]); this.ui.pickMenu(sx, sy, [{ label: CAD.t(`Xoá ràng buộc: ${nm}`), act: () => { this.commit('DELCONSTRAINT', () => CAD.Cons.remove(this.doc, hc)); this.view.hotCons = null; } }]); return; }
+      if (hc) { const nm = CAD.t(CAD.Cons.NAMES[hc.k]); this.ui.pickMenu(sx, sy, [...(CAD.Cons.isDim(hc) && this.doc.edit && this.doc.edit.kind === 'BEDIT' ? [{ label: CAD.t('Sửa giá trị…'), act: () => { CAD.Commands.vars.parPick = hc.n; this.runCommand('PARAMETERS'); } }] : []), { label: CAD.t(`Xoá ràng buộc: ${nm}`), act: () => { this.commit('DELCONSTRAINT', () => CAD.Cons.remove(this.doc, hc)); this.view.hotCons = null; } }]); return; }
       const e = this.pick(sx, sy);
       if (e) {
         for (const id of this.grpIds([e.id])) { if (ev.shiftKey) this.selection.delete(id); else this.selection.add(id); }

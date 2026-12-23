@@ -182,6 +182,7 @@
     ],
     param: [
       { t: 'Ràng buộc hình học', big: [['AUTOCONSTRAIN', 'Tự gắn']], sm: [['GCCOINCIDENT', 'Trùng điểm'], ['GCCOLLINEAR', 'Thẳng hàng'], ['GCCONCENTRIC', 'Đồng tâm'], ['GCFIX', 'Cố định'], ['GCPARALLEL', 'Song song'], ['GCPERPENDICULAR', 'Vuông góc'], ['GCHORIZONTAL', 'Ngang'], ['GCVERTICAL', 'Đứng'], ['GCTANGENT', 'Tiếp tuyến'], ['GCSYMMETRIC', 'Đối xứng'], ['GCEQUAL', 'Bằng nhau']] },
+      { t: 'Ràng buộc kích thước (khối)', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['PARAMETERS', 'Tham số']] },
       { t: 'Quản lý ràng buộc', big: [['DELCONSTRAINT', 'Xoá ràng buộc']], sm: [['CONSTRAINTBAR', 'Hiện/ẩn ký hiệu']] },
     ],
     view: [
@@ -603,7 +604,7 @@
             body.append(h('div', { class: 'cat' }, 'Thuộc tính khối'));
             for (const a of defs) { const ml = B.isML(a, B.attValue(e, a)); txt(a.tag, () => (ml ? B.mlOut(B.attValue(e, a)) : B.attValue(e, a)), (v) => { e.atts = Object.assign(B.defaultAtts(blk), e.atts || {}, { [B.tagKey(a.tag)]: ml ? B.mlIn(v) : v }); }); } // nhiều dòng: \\P = xuống dòng
           }
-          if (B.isDyn(blk)) {
+          if (B.isDyn(blk) && Object.keys(blk.dyn).some((k) => k !== 'cp')) {
             const D = blk.dyn; body.append(h('div', { class: 'cat' }, 'Khối động'));
             const setDyn = (o) => app.commit('PROPS', () => { e.dyn = Object.assign({}, e.dyn || {}, o); });
             if (D.vis && D.vis.states.length) {
@@ -644,6 +645,20 @@
                 else if (P.t === 'xy') { num(nm(P, ' X'), () => val(P.id).x, (v) => setGv(P.id, { x: v, y: val(P.id).y })); num(nm(P, ' Y'), () => val(P.id).y, (v) => setGv(P.id, { x: val(P.id).x, y: v })); }
                 else if (P.t === 'rot') num(nm(P), () => +G.deg(val(P.id)).toFixed(6), (v) => setGv(P.id, G.normAng(G.rad(v))));
                 else if (P.t === 'flip') { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = val(P.id) ? '1' : '0'; sf.addEventListener('change', () => app.commit('PROPS', () => setGv(P.id, sf.value === '1'))); row(nm(P), sf); }
+              }
+            }
+          }
+          { // tham số kích thước (ràng buộc của khối): đổi giá trị thì giải lại hình của tham chiếu này
+            const R = B.cpRef(e, d); if (R) {
+              const cp = R.def.dyn.cp, V = B.cpVals(R, e), T = cp.table, inT = new Set(T ? T.cols : []); body.append(h('div', { class: 'cat' }, 'Tham số kích thước'));
+              const set = (o) => app.commit('PROPS', () => { const er = B.setCp(e, d, o); if (er) app.print(CAD.t(er), 'err'); });
+              if (T) { const st = h('select', { 'data-noi18n': true }); const cur = B.cpRow(R, e); if (cur < 0) st.append(h('option', { value: '' }, CAD.t('(tuỳ chỉnh)'))); T.rows.forEach((r, i) => st.append(h('option', { value: String(i) }, r.map((v) => (typeof v === 'number' ? G.fmt(v, 4) : v)).join(' · ')))); st.value = cur < 0 ? '' : String(cur); st.addEventListener('change', () => { const r = T.rows[+st.value]; if (r) set(Object.fromEntries(T.cols.map((n, i) => [n, r[i]]))); }); row('Bảng thuộc tính', st); }
+              for (const q of cp.vars) {
+                if (q.id == null) continue; const nm = h('span', { 'data-noi18n': true }, q.n), v = V && V.get(q.n.toUpperCase());
+                if (inT.has(q.n) || cp.lock) row(nm, h('input', { value: typeof v === 'number' ? G.fmt(v, 6) : String(v), readonly: true, 'data-noi18n': true }));
+                else if (q.list) { const sl = h('select', { 'data-noi18n': true }); if (!q.list.some((x) => Math.abs(x - v) < 1e-9 * Math.max(1, Math.abs(x)))) sl.append(h('option', { value: '' }, G.fmt(v, 6))); q.list.forEach((x) => sl.append(h('option', { value: String(x) }, G.fmt(x, 6)))); const at = q.list.find((x) => Math.abs(x - v) < 1e-9 * Math.max(1, Math.abs(x))); sl.value = at == null ? '' : String(at); sl.addEventListener('change', () => { if (sl.value !== '') set({ [q.n]: +sl.value }); }); row(nm, sl); }
+                else if (q.t === 'text') { const ti = h('input', { value: String(v), 'data-noi18n': true }); ti.addEventListener('change', () => set({ [q.n]: ti.value })); row(nm, ti); }
+                else num(nm, () => v, (x) => { const er = B.setCp(e, d, { [q.n]: x }); if (er) app.print(CAD.t(er), 'err'); });
               }
             }
           }

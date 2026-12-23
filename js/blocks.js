@@ -208,12 +208,45 @@
   /** Giá trị riêng của các tham số suy từ vị trí điểm đã lưu (AutoCAD) → e.dyn.gv */
   const agFromStored = (blk, st, doc) => agRun(blk, { dyn: {} }, doc, blk.ents, st).vals;
   /** Đối tượng của khối (toạ độ khối) sau khi áp tham số động của tham chiếu e */
+  /* ----- Tham số kích thước (D.cp): giá trị riêng của tham chiếu e.dyn.cv[tên]; đổi giá trị thì giải lại ràng buộc của khối ----- */
+  const cvSet = (D, e) => { const u = (e.dyn && e.dyn.user) || {}, s = {}; for (const P of D.user || []) if (u[P.name] != null) s[P.name] = P.t === 'ang' ? G.deg(u[P.name]) : u[P.name]; return Object.assign(s, e.dyn && e.dyn.cv); };
+  const cpLive = new WeakMap();
+  const sameGeom = (A, L, doc) => {
+    A = A.filter((x) => x.type !== 'attdef'); L = L.filter((x) => x.type !== 'attdef'); if (A.length !== L.length) return false; const bx = (Q) => Q.reduce((b, x) => G.bboxUnion(b, E.bbox(x, doc)), G.bboxEmpty()); const b = bx(L); if (!G.bboxValid(b)) return !L.length; const tol = 1e-6 * Math.max(1, b.maxx - b.minx, b.maxy - b.miny, Math.abs(b.maxx), Math.abs(b.maxy));
+    return A.every((x, i) => { const y = L[i]; if (x.type !== y.type) return false; const p = CAD.Cons.varsOf(x), q = CAD.Cons.varsOf(y); if (p && q) return p.length === q.length && p.every((v, j) => Math.abs(v - q[j]) <= tol); const m = E.bbox(x, doc), n = E.bbox(y, doc); return ['minx', 'miny', 'maxx', 'maxy'].every((k) => Math.abs(m[k] - n[k]) <= tol * 100); });
+  };
+  /** Tham số kích thước của tham chiếu: { def, cv, vis } — tham chiếu thẳng, hoặc khối *U do AutoCAD tính sẵn (khi hình giải lại khớp hình *U). null: không có */
+  function cpRef(e, doc) {
+    doc = docOf(doc); const blk = e && e.type === 'insert' ? blockOf(e, doc) : null; if (!blk) return null; if (hasCp(blk)) return { def: blk, cv: (e.dyn && e.dyn.cv) || {} };
+    const D = blk.dynOf && doc.blocks[String(blk.dynOf).toUpperCase()]; if (!hasCp(D) || !blk.cpv) return null; const old = cpLive.get(blk.ents); if (old && old.def === D && old.de === D.ents) return old.r;
+    const cv = {}; for (const q of D.dyn.cp.vars) if (q.id != null && blk.cpv[q.n] != null && blk.cpv[q.n] !== q.v) cv[q.n] = q.t === 'text' ? String(blk.cpv[q.n]) : blk.cpv[q.n];
+    let r = null; const sts = D.dyn.vis && D.dyn.vis.states && D.dyn.vis.states.length ? D.dyn.vis.states.map((s) => s.name) : [null];
+    for (const vis of sts) { const dyn = { cv }; if (vis != null) dyn.vis = vis; if (CAD.Cons.solveBlock(D, cv) && sameGeom(dynEnts(D, { type: 'insert', dyn }, doc), blk.ents, doc)) { r = { def: D, cv, vis, u: blk }; break; } }
+    cpLive.set(blk.ents, { def: D, de: D.ents, r }); return r;
+  }
+  /** Giá trị mọi biến ở tham chiếu: Map(TÊN → giá trị) */
+  const cpVals = (R, e) => CAD.Cons.varValues(CAD.Cons.allVars(R.def.dyn), R.u ? R.cv : cvSet(R.def.dyn, Object.assign({}, e, { dyn: Object.assign({}, e.dyn, { cv: R.cv }) })));
+  /** Dòng của bảng thuộc tính khớp giá trị hiện tại (−1: không có) */
+  const cpRow = (R, e) => { const T = R.def.dyn.cp.table, V = T && cpVals(R, e); return V ? T.rows.findIndex((w) => w.every((v, i) => { const x = V.get(T.cols[i].toUpperCase()); return typeof v === 'number' ? Math.abs(v - x) <= 1e-9 * Math.max(1, Math.abs(v)) : String(v) === String(x); })) : -1; };
+  /** Đổi giá trị tham số kích thước của tham chiếu (set: { tên: giá trị }) và giải lại. Trả về null hoặc chuỗi lỗi */
+  function setCp(e, doc, set) {
+    doc = docOf(doc); const R = cpRef(e, doc); if (!R) return 'Tham chiếu này không có tham số kích thước đổi được.'; const cp = R.def.dyn.cp, cv = Object.assign({}, R.cv);
+    for (const [n, v0] of Object.entries(set)) {
+      const q = cp.vars.find((x) => x.n.toUpperCase() === n.toUpperCase() && x.id != null); if (!q) return 'Không có tham số này.'; let v = v0;
+      if (q.t !== 'text') { if (typeof v !== 'number' || !isFinite(v)) return 'Giá trị kích thước phải là số.'; if (q.list) { if (!q.list.some((x) => Math.abs(x - v) < 1e-9 * Math.max(1, Math.abs(x)))) return 'Giá trị không nằm trong danh sách của tham số.'; }
+        else if (q.rng) { const [a, b, s] = q.rng; if (s > 0) v = q.v + Math.round((v - q.v) / s) * s; if ((a != null && v < a - 1e-9) || (b != null && v > b + 1e-9)) return 'Giá trị nằm ngoài khoảng cho phép của tham số.'; } }
+      if (v === q.v) delete cv[q.n]; else cv[q.n] = v;
+    }
+    const D = Object.assign({}, R.u ? null : e.dyn, { cv }); if (R.u && R.vis != null) D.vis = R.vis; if (!Object.keys(cv).length) delete D.cv; if (!CAD.Cons.solveBlock(R.def, cvSet(R.def.dyn, { dyn: D }))) return 'Không giải được các ràng buộc với giá trị này.';
+    if (R.u) e.name = R.def.name; if (Object.keys(D).length) e.dyn = D; else delete e.dyn; return null;
+  }
   function dynEnts(blk, e, doc) {
     const D = blk.dyn; if (!D) return blk.ents;
-    let list = blk.ents;
+    let list = blk.ents; if (D.cp && e.dyn && (e.dyn.cv || e.dyn.user)) list = CAD.Cons.solveBlock(blk, cvSet(D, e)) || list; // tham số kích thước: giải lại ràng buộc
+    
     const st = visState(blk, e);
     if (st && st.hide && st.hide.length) { const hs = new Set(st.hide); list = list.filter((x) => !(x.bk && hs.has(x.bk))); }
-    if (D.ag) return agRun(blk, e, doc, list).list;
+    const base1 = list; if (D.ag) { const L = agRun(blk, e, doc, list).list; return blk.cons ? CAD.Cons.follow(blk, L, base1) : L; }
     // sel: chỉ các đối tượng này bị kéo giãn theo khung (hành động Stretch của AutoCAD); move: dời nguyên (hành động Move)
     const inSel = (S, x) => !S.sel || (x.bk && S.sel.includes(x.bk.replace(/#\d+$/, '')));
     const dl = D.stretch && e.dyn ? stretchDelta(D.stretch, e.dyn.dist) : null;
@@ -252,6 +285,7 @@
         list = list.map((x) => (x.bk && rk.has(x.bk.replace(/#\d+$/, '')) ? E.transform(E.clone(x), rm) : D.polar.frame && inSel(D.polar, x) ? stretchEnt(E.clone(x), D.polar.frame, pm, doc, rm) : x));
       }
     }
+    if (blk.cons && list !== base1) list = CAD.Cons.follow(blk, list, base1); // ràng buộc hình học: đối tượng còn lại theo đối tượng vừa kéo giãn
     // Xoay: các đối tượng chọn quay quanh tâm tham số theo góc của tham chiếu
     const R = D.rot; const da = R && e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang - (R.a0 || 0) : 0;
     if (R && Math.abs(da) > 1e-12 && R.keys && R.keys.length) {
@@ -279,7 +313,9 @@
   const setUser = (dyn, name, v) => Object.assign({}, dyn || {}, { user: Object.assign({}, (dyn && dyn.user) || {}, { [name]: v }) });
   /** Tên hợp lệ như AutoCAD: chữ cái hoặc _ ở đầu, sau đó chữ, số, _ */
   const userNameOk = (s) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(s) && !['__proto__', 'constructor', 'prototype'].includes(s);
-  const isDyn = (blk) => !!(blk && blk.dyn && ((blk.dyn.user && blk.dyn.user.length) || (blk.dyn.ag && blk.dyn.ag.params.length) || blk.dyn.flip || blk.dyn.stretch || blk.dyn.rot || blk.dyn.xy || blk.dyn.polar || (blk.dyn.lookup && blk.dyn.lookup.rows && blk.dyn.lookup.rows.length) || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
+  /** Khối có tham số kích thước (ràng buộc) hiện ở tham chiếu */
+  const hasCp = (blk) => !!(blk && blk.dyn && blk.dyn.cp && (blk.dyn.cp.table || blk.dyn.cp.vars.some((q) => q.id != null)));
+  const isDyn = (blk) => !!(blk && blk.dyn && (hasCp(blk) || (blk.dyn.user && blk.dyn.user.length) || (blk.dyn.ag && blk.dyn.ag.params.length) || blk.dyn.flip || blk.dyn.stretch || blk.dyn.rot || blk.dyn.xy || blk.dyn.polar || (blk.dyn.lookup && blk.dyn.lookup.rows && blk.dyn.lookup.rows.length) || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
   /** Gán khoá ổn định (bk) cho đối tượng trong khối (dùng cho danh sách ẩn của trạng thái hiển thị) */
   function ensureKeys(list, taken) {
     const used = taken || new Set(); for (const x of list) if (x.bk) used.add(x.bk);
@@ -493,7 +529,7 @@
   function explodeCons(doc, e, parts) {
     const C = CAD.Cons, blk = blockOf(e, doc); if (!C || !blk || !blk.cons || e.type !== 'insert') return 0;
     const to = new Map([...C.keyMap(parts)].map(([k, x]) => [k, x.id])), ids = new Map(parts.map((x) => [x.id, x]));
-    const L = C.settle(C.remap(C.transformCons(blk.cons, insMatrix(e, blk)), to), ids, true); if (L.length) doc.cons = [...(doc.cons || []), ...L]; return L.length;
+    const L = C.settle(C.remap(C.transformCons(blk.cons.filter((c) => !C.isDim(c)), insMatrix(e, blk)), to), ids, true); if (L.length) doc.cons = [...(doc.cons || []), ...L]; return L.length;
   }
   /** Các khối đang được dùng (kể cả lồng nhau) */
   function usedNames(doc) {
@@ -603,7 +639,7 @@
         const ents = stripIds(doc.model);
         if (contains(doc, ents, ed.name)) return { ok: false, err: 'Khối không thể chứa chính nó.' };
         blk.ents = ensureKeys(ents); n = ents.length; C.setCons(blk, C.settle(C.remap(doc.cons, new Map(doc.model.map((x, i) => [x.id, ents[i].bk]))), C.keyMap(ents)));
-        if (ed.dyn && isDyn({ dyn: ed.dyn })) blk.dyn = ed.dyn; else delete blk.dyn;
+        C.pruneVars(ed.dyn, blk.cons); if (ed.dyn && (isDyn({ dyn: ed.dyn }) || ed.dyn.cp)) blk.dyn = ed.dyn; else delete blk.dyn;
       } else if (blk && ed.isNew && !blk.ents.length) delete doc.blocks[key]; // khối mới chưa lưu: bỏ
       doc.model = ed.model; doc.space = ed.space; C.setCons(doc, ed.cons);
     } else {
@@ -613,7 +649,7 @@
         const ents = stripIds(work).map((x) => E.transform(x, inv));
         if (contains(doc, ents, ed.name)) return { ok: false, err: 'Khối không thể chứa chính nó.' };
         blk.ents = ensureKeys(ents); n = ents.length;
-        const km = C.keyMap(ents), mine = C.transformCons(C.remap(doc.cons, new Map(work.map((x, i) => [x.id, ents[i].bk]))), inv), L = C.settle([...mine, ...(ed.off || [])], km, true); lost = mine.length + (ed.off || []).length - L.length; C.setCons(blk, L);
+        const km = C.keyMap(ents), mine = C.transformCons(C.remap(doc.cons, new Map(work.map((x, i) => [x.id, ents[i].bk]))), inv), L = C.settle([...mine, ...(ed.off || [])], km, true); lost = mine.length + (ed.off || []).length - L.length; C.setCons(blk, L); if (blk.dyn && blk.dyn.cp) { const D = Object.assign({}, blk.dyn); C.pruneVars(D, blk.cons); if (isDyn({ dyn: D }) || D.cp) blk.dyn = D; else delete blk.dyn; }
       }
       const ws = new Set(work.map((x) => x.id)); C.setCons(doc, (doc.cons || []).filter((c) => !c.r.some((r) => ws.has(r[0])))); const list = doc.entities.filter((x) => !ws.has(x.id));
       list.splice(Math.max(0, Math.min(ed.idx, list.length)), 0, ed.ins); doc.entities = list;
@@ -628,7 +664,7 @@
   function wblockDoc(doc, src) {
     const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); if (doc.syms) out.syms = E.clone(doc.syms); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion;
     let ents, cons = null; const bp = src.base || { x: 0, y: 0 }, C = CAD.Cons;
-    if (src.block) { const blk = doc.blocks[String(src.block).toUpperCase()]; if (!blk) return null; ents = stripIds(blk.ents).map((x) => E.transform(x, M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0)))); if (blk.cons) { const km = C.keyMap(ents); cons = [blk.cons, km]; } }
+    if (src.block) { const blk = doc.blocks[String(src.block).toUpperCase()]; if (!blk) return null; ents = stripIds(blk.ents).map((x) => E.transform(x, M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0)))); if (blk.cons) { const km = C.keyMap(ents); cons = [blk.cons.filter((c) => !C.isDim(c)), km]; } }
     else { ents = stripIds(src.ents || []).map((x) => E.transform(x, M.translate(-bp.x, -bp.y))); if (doc.cons) cons = [doc.cons, new Map((src.ents || []).map((x, i) => [x.id, ents[i]]))]; }
     // các khối được dùng (kể cả lồng nhau)
     const need = new Set(); const visit = (list) => { for (const x of list) if (x.type === 'insert') { const k = String(x.name).toUpperCase(); if (!need.has(k) && doc.blocks[k]) { need.add(k); visit(doc.blocks[k].ents); } } };
@@ -715,5 +751,5 @@
 
   CAD.Blocks = { expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
-    USER_T, userVal, setUser, userNameOk, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDefault };
+    USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDefault };
 })(globalThis.CAD = globalThis.CAD || {});
