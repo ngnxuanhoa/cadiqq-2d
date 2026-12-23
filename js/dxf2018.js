@@ -646,8 +646,8 @@
             w(0, 'XRECORD'); w(5, xh); w(102, '{ACAD_REACTORS'); w(330, vx); w(102, '}'); w(330, vx); w(100, 'AcDbXrecord'); wi(280, 1); w(102, 'VERTEXIDENTIFIER');
             const L = [ids.length + 1, ...ids].map((v) => [0, 8, 16, 24].map((s) => ((v >>> s) & 255).toString(16).padStart(2, '0')).join('')); for (let i = 0; i < L.length; i += 31) w(310, L.slice(i, i + 31).join('').toUpperCase());
           }); }
-          w(100, 'AcDbPolyline'); wi(90, e.pts.length); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0)); w(43, 0);
-          { const vid = vidOf(e); e.pts.forEach((p, i) => { w(10, p.x); w(20, p.y); if (p.b) w(42, p.b); if (vid) wi(91, vid[i]); }); } // mã đỉnh cho ràng buộc hình học
+          w(100, 'AcDbPolyline'); wi(90, e.pts.length); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0)); const gw = E.PW.global(e); if (gw != null) w(43, gw); // bề rộng chung (43) hoặc từng cạnh (40, 41)
+          { const vid = vidOf(e); e.pts.forEach((p, i) => { w(10, p.x); w(20, p.y); if (gw == null) { w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); } if (p.b) w(42, p.b); if (vid) wi(91, vid[i]); }); } // mã đỉnh cho ràng buộc hình học
           break;
         case 'point': common('POINT', e, owner, paper, lay); w(100, 'AcDbPoint'); wp(10, e.p); break;
         case 'region': { // vùng: hình ACIS (SAB) nằm ở section ACDSDATA theo handle
@@ -943,7 +943,7 @@
       rec('DIMSTYLE', dsH.get(d), h.tDim, 'AcDbDimStyleTableRecord', cln(d.n), xfl(d.n));
       const p = d === curDs ? ds : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
       const m = new Map([[43, 3.75], [141, 2.5], [146, 0.7], [77, 1], [73, 0], [74, 0], [272, 3]]); for (const [c, v] of d.g || []) m.set(c, v);
-      for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
+      for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272], ['dimtad', 77], ['dimatfit', 289], ['dimtix', 174], ['dimtmove', 279], ['dimtofl', 172], ['dimsoxd', 175]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
       const post = String(m.get(3) || ''); if ((post.includes('<>') ? post.split('<>')[1] : post) !== (p.dimpost || '')) m.set(3, p.dimpost || '');
       m.set(142, p.dimblk === 'tick' ? (+m.get(142) > 0 ? +m.get(142) : p.dimasz) : 0);
       const aw = E.Arrows.codes(p, d.bk); if (aw.sah != null) { if (aw.sah) m.set(173, 1); else m.delete(173); }
@@ -1050,7 +1050,7 @@
     w(9, '$DIMSCALE'); w(40, ds.dimscale); w(9, '$DIMASZ'); w(40, ds.dimasz); w(9, '$DIMTXT'); w(40, ds.dimtxt);
     w(9, '$DIMEXO'); w(40, ds.dimexo); w(9, '$DIMEXE'); w(40, ds.dimexe); w(9, '$DIMGAP'); w(40, ds.dimgap);
     w(9, '$DIMTSZ'); w(40, ds.dimblk === 'tick' ? ds.dimasz : 0);
-    { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); } w(9, '$DIMTAD'); wi(70, 1); w(9, '$DIMDEC'); wi(70, ds.dimdec);
+    { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); } for (const [k, v] of [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0]]) { w(9, '$' + k.toUpperCase()); wi(70, ds[k] != null ? +ds[k] : v); } w(9, '$DIMDEC'); wi(70, ds.dimdec);
     w(9, '$LUNITS'); wi(70, 2); w(9, '$LUPREC'); wi(70, 4); w(9, '$MEASUREMENT'); wi(70, 1); w(9, '$INSUNITS'); wi(70, 4);
     w(9, '$LWDISPLAY'); wi(290, 0); w(9, '$TILEMODE'); wi(70, doc.isPaper() ? 0 : 1);
     w(9, '$HANDSEED'); w(5, H());

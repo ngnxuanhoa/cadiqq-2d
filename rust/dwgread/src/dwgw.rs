@@ -641,16 +641,19 @@ impl<'a> Writer<'a> {
             "LWPOLYLINE" => {
                 let xs = r.all(10); let ys = r.all(20);
                 let mut pts: Vec<(f64, f64, f64)> = xs.iter().enumerate().map(|(i, x)| (or0(pf(x)), ys.get(i).map(|y| or0(pf(y))).unwrap_or(0.0), 0.0)).collect();
-                { let mut i: i64 = -1; for (c, v) in &r.body { if *c == 10 { i += 1; } else if *c == 42 && i >= 0 { if let Some(p) = pts.get_mut(i as usize) { p.2 = or0(pf(v)); } } } }
+                let mut ws: Vec<(f64, f64)> = vec![(0.0, 0.0); pts.len()]; // bề rộng đầu / cuối từng cạnh (40 / 41)
+                { let mut i: i64 = -1; for (c, v) in &r.body { if *c == 10 { i += 1; } else if i >= 0 && (i as usize) < pts.len() { let k = i as usize; match *c { 42 => pts[k].2 = or0(pf(v)), 40 => ws[k].0 = or0(pf(v)), 41 => ws[k].1 = or0(pf(v)), _ => {} } } } }
+                let nw = ws.iter().any(|w| w.0 != 0.0 || w.1 != 0.0);
                 let fl70 = ti32(r.n(70, 0.0)); let cw = r.n(43, 0.0); let el = r.n(38, 0.0); let th = r.n(39, 0.0); let ex = r.ext();
                 let nb = pts.iter().any(|p| p.2 != 0.0);
                 let ids: Vec<i32> = if ver() >= 24 { r.all(91).iter().map(|v| ti32(js_number(v))).collect() } else { Vec::new() }; let ni = ids.len() == pts.len() && !ids.is_empty(); // mã định danh đỉnh (ràng buộc hình học)
-                let mut fl = 0; if ni { fl |= 1024; } if fl70 & 1 != 0 { fl |= 512; } if fl70 & 128 != 0 { fl |= 256; } if cw != 0.0 { fl |= 4; } if el != 0.0 { fl |= 8; } if th != 0.0 { fl |= 2; } if !(ex.x == 0.0 && ex.y == 0.0 && ex.z == 1.0) { fl |= 1; } if nb { fl |= 16; }
+                let mut fl = 0; if ni { fl |= 1024; } if fl70 & 1 != 0 { fl |= 512; } if fl70 & 128 != 0 { fl |= 256; } if cw != 0.0 { fl |= 4; } if el != 0.0 { fl |= 8; } if th != 0.0 { fl |= 2; } if !(ex.x == 0.0 && ex.y == 0.0 && ex.z == 1.0) { fl |= 1; } if nb { fl |= 16; } if nw { fl |= 32; }
                 d.bs(fl); if fl & 4 != 0 { d.bd(cw); } if fl & 8 != 0 { d.bd(el); } if fl & 2 != 0 { d.bd(th); } if fl & 1 != 0 { d.bd3(ex); }
-                d.bl(pts.len() as i32); if nb { d.bl(pts.len() as i32); } if ni { d.bl(ids.len() as i32); }
+                d.bl(pts.len() as i32); if nb { d.bl(pts.len() as i32); } if ni { d.bl(ids.len() as i32); } if nw { d.bl(ws.len() as i32); }
                 for i in 0..pts.len() { if i == 0 { d.rd2(p3(pts[0].0, pts[0].1, 0.0)); } else { d.dd(pts[i].0, pts[i - 1].0); d.dd(pts[i].1, pts[i - 1].1); } }
                 if nb { for p in &pts { d.bd(p.2); } }
                 if ni { for &i in &ids { d.bl(i); } }
+                if nw { for w in &ws { d.bd(w.0); d.bd(w.1); } }
             }
             "SPLINE" => {
                 let fl = ti32(r.n(70, 0.0)); let deg = r.n(71, 3.0); let knots: Vec<f64> = r.all(40).iter().map(|v| js_number(v)).collect();

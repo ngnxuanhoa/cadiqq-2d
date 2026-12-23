@@ -108,7 +108,7 @@
       if (full && L.length > 1 && L[0][0] === 0 && L[L.length - 1][1] === 1) { const z = L.pop(); L[0] = [z[0] - 1, L[0][1]]; } // nối qua góc 0
       return L.map(([s, e]) => Object.assign({}, x, { type: 'arc', c: { x: x.c.x, y: x.c.y }, r: x.r, a1: G.normAng(a0 + w * s), a2: G.normAng(a0 + w * e) }));
     }
-    if (LINEAR[t]) {
+    if (LINEAR[t] && !(t === 'pline' && E.PW.has(x))) { // đa tuyến có bề rộng: phần tô vắt qua đường cắt để bộ vẽ cắt
       const src = t === 'pline' ? [x] : t === 'region' ? E.regionPls(x) : E.tess(x, doc).map((p) => ({ type: 'pline', pts: p.map((q) => ({ x: q.x, y: q.y, b: 0 })), closed: false }));
       const out = []; let whole = true;
       for (const s of src) {

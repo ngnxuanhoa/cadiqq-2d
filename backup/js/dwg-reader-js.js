@@ -185,7 +185,7 @@
     BLOCK: (r, o) => { o.name = r.t(); },
     INSERT: (r, o, v) => insertData(r, o, v, false),
     MINSERT: (r, o, v) => insertData(r, o, v, true),
-    VERTEX_2D: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); const sw = r.bd(); if (sw >= 0) r.bd(); o.bulge = r.bd(); },
+    VERTEX_2D: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); const sw = r.bd(), w = sw >= 0 ? [sw, r.bd()] : [-sw, -sw]; if (w[0] || w[1]) o.w = w; o.bulge = r.bd(); },
     VERTEX_3D: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); },
     VERTEX_MESH: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); },
     VERTEX_PFACE: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); },
@@ -294,7 +294,7 @@
       for (let k = 0; k < np && k < 1e7; k++) { const p = v <= R14 || !last ? r.rd2() : { x: r.dd(last.x), y: r.dd(last.y) }; o.pts.push(p); last = p; }
       o.bulge = []; for (let k = 0; k < nb; k++) o.bulge.push(r.bd());
       for (let k = 0; k < ni; k++) r.bl();
-      for (let k = 0; k < nw; k++) { r.bd(); r.bd(); }
+      const w = []; for (let k = 0; k < nw; k++) w.push(r.bd(), r.bd()); if (w.some((x) => x)) o.w = w;
     },
     HATCH: (r, o, v) => hatchData(r, o, v),
     BLOCK_HEADER: (r, o, v) => {
@@ -642,7 +642,7 @@
       case 'ELLIPSE': P(10, o.c); P(11, o.maj); g.push([40, o.ratio], [41, o.t1], [42, o.t2]); ez(o.ex); break;
       case 'LWPOLYLINE':
         g.push([70, (o.closed ? 1 : 0) | (o.plgen ? 128 : 0)]); if (o.cw) g.push([43, o.cw]);
-        o.pts.forEach((p, i) => { P(10, p); const b = o.bulge[i]; if (b) g.push([42, b]); }); ez(o.ex); break;
+        o.pts.forEach((p, i) => { P(10, p); const w = o.w || []; if (w[2 * i] || w[2 * i + 1]) g.push([40, w[2 * i]], [41, w[2 * i + 1]]); const b = o.bulge[i]; if (b) g.push([42, b]); }); ez(o.ex); break;
       case 'SPLINE': {
         let fl = 8; if (o.closed) fl |= 1; if (o.periodic) fl |= 2; if (o.rational) fl |= 4;
         g.push([70, fl], [71, o.deg]);
@@ -686,7 +686,7 @@
       }
       case 'POLYLINE_2D': case 'POLYLINE_3D': case 'POLYLINE_PFACE': case 'POLYLINE_MESH': {
         rec.type = 'POLYLINE'; g.push([66, 1], [70, o.flags]); ez(o.ex);
-        rec.vertices = (X.kids.get(o.handle) || []).filter((v) => /^VERTEX/.test(v.type) && v.p).map((v) => ({ type: 'VERTEX', g: [[10, v.p.x], [20, v.p.y], [42, v.bulge || 0], [70, v.flags || 0]] }));
+        rec.vertices = (X.kids.get(o.handle) || []).filter((v) => /^VERTEX/.test(v.type) && v.p).map((v) => ({ type: 'VERTEX', g: [[10, v.p.x], [20, v.p.y], [42, v.bulge || 0], [70, v.flags || 0], ...(v.w ? [[40, v.w[0]], [41, v.w[1]]] : [])] }));
         break;
       }
       case 'VIEWPORT':

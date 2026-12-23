@@ -2711,7 +2711,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       const has = (g, a, b, c, e) => g.lines.some((l) => [[l[0], l[1]], [l[1], l[0]]].some(([u, v]) => Math.hypot(u.x - a, u.y - b) + Math.hypot(v.x - c, v.y - e) < 1e-6)); const geo = (w, o) => E.dimGeom(dim(w), st(o));
       let g = geo(50, { dimblk: '_Open90' }); ok(has(g, 2.5, 10, 47.5, 10) && has(g, 0, 10, 1.25, 11.25) && has(g, 50, 10, 48.75, 8.75) && !g.arrows.length, 'mũi tên _Open90: hai nét 45°, đường kích thước cắt ngắn cỡ mũi tên');
       g = geo(50, { dimblk: '_DotSmall' }); ok(has(g, 0, 10, 50, 10) && g.arrows.length === 2 && g.arrows.every((a) => a.dot && Math.abs(a.r - 0.78125) < 1e-9), 'mũi tên _DotSmall: chấm đặc, đường kích thước liền');
-      g = geo(4, { dimblk: '_Dot' }); ok(has(g, -2.5, 10, -5, 10) && has(g, 6.5, 10, 9, 10) && !has(g, 0, 10, 4, 10), 'chỗ hẹp: mũi tên khối lật ra ngoài');
+      g = geo(4, { dimblk: '_Dot', dimtofl: 0 }); ok(has(g, -2.5, 10, -5, 10) && has(g, 6.5, 10, 9, 10) && !has(g, 0, 10, 4, 10), 'chỗ hẹp: mũi tên khối lật ra ngoài');
       g = geo(4, { dimblk: '_ArchTick' }); ok(has(g, 0, 10, 4, 10) && g.arrows.length === 4, 'chỗ hẹp: gạch kiến trúc không lật');
       ok(E.Arrows.list.every(([n]) => { const x = geo(50, { dimblk: n }); return x.lines.concat(x.arcs.map((a) => [a.c])).flat().every((p) => isFinite(p.x) && isFinite(p.y)); }), 'mọi mũi tên chuẩn dựng được hình');
       q.blocks.RIENG = { name: 'Rieng', base: P(1, 0), ents: [{ type: 'line', p1: P(1, 0), p2: P(0, 1), layer: '0' }, { type: 'solid', pts: [P(1, 0), P(0, 0), P(0, -1), P(0, -1)], layer: '0' }] };
@@ -2878,6 +2878,55 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     run(h1, 'XBIND', ['MB', 'Insert']); { const b = h1.blocks.MB; ok(clean(h1) && b.ents[0].layer === 'TUONG' && h1.layer('TUONG').color === 5 && h1.blocks.CUA.ents.length === 2 && h1.layer('TRUC'), 'Insert: bỏ tiền tố, tên trùng theo bản vẽ chủ'); ok(b.ents.filter((x) => x.type === 'insert').map((x) => x.name).join() === 'CUA,MB$0$MB' && !CAD.Blocks.contains(h1, b.ents, 'MB'), 'Insert: khối trùng tên tham chiếu không tạo vòng lặp'); }
     { const h = host(); attach(h); h.ensureLayer('MB$0$TUONG'); run(h, 'XBIND', ['*', 'Bind']); ok(h.layer('MB$1$TUONG') && h.blocks.MB.ents[0].layer === 'MB$1$TUONG', 'Bind: số tăng khi tên đã có'); }
     { const h = host(); attach(h); X.rebase(h, 'D:\\B\\h.dwg'); ok(h.blocks.MB.xref.path === '..\\A\\MB.dwg', 'lưu sang thư mục khác: tính lại đường dẫn tương đối'); }
+    CAD.curDoc = null;
+  }
+
+  console.log('— Bề rộng đa tuyến, chữ kích thước đặt ra ngoài');
+  {
+    const PW = E.PW, pl = (L, c) => ({ type: 'pline', layer: '0', closed: !!c, pts: L.map(([x, y, s, w, b]) => PW.set({ x, y, b: b || 0 }, s, w)) });
+    const area = (P) => { let a = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; a += p.x * q.y - q.x * p.y; }); return a / 2; }, sum = (e, d) => PW.polys(e, d).reduce((a, P) => a + area(P), 0); const nr = (a, b, t) => Math.abs(a - b) < (t || 1e-6);
+    // hình vuông kín bề rộng 6: góc vát mép, đúng vành 46² − 34²
+    const sq = pl([[0, 0, 6, 6], [40, 0, 6, 6], [40, 40, 6, 6], [0, 40, 6, 6]], 1); ok(nr(sum(sq), 46 * 46 - 34 * 34) && PW.global(sq) === 6, 'đa tuyến kín có bề rộng: góc vát mép');
+    ok(nr(sum(pl([[0, 0, 6, 0], [40, 0]])), 120) && nr(sum(pl([[0, 0, 4, 4], [40, 0]])), 160), 'thuôn về 0: tam giác');
+    { const ac = pl([[0, 0, 2, 2, 1], [20, 0]]); ok(nr(sum(ac), Math.PI / 2 * (121 - 81), 0.02), 'cạnh cung: vành khuyên'); const b = E.bbox(ac); ok(nr(b.miny, -11, 0.01) && nr(b.minx, -1, 0.01), 'khung bao gồm cả bề rộng'); }
+    { const f = (deg) => { const t = deg * Math.PI / 180; return PW.polys(pl([[0, 0, 6, 6], [40, 0, 6, 6], [40 - 40 * Math.cos(t), 40 * Math.sin(t)]]))[0].some((p) => Math.abs(p.y) < 3 + 1e-9 && p.x > 40.5); }; ok(f(30) && f(90) && !f(28) && !f(20), 'góc nhọn ≤ 28° không vát (như AutoCAD)'); }
+    ok(PW.polys(pl([[0, 0, 4, 4], [40, 0]]), [6, 2]).length === 5 && nr(sum(pl([[0, 0, 4, 4], [40, 0]]), [6, 2]), 120), 'nét đứt: mỗi nét một hình chữ nhật');
+    ok(PW.polys(sq).every((P) => area(P) > 0), 'các đa giác cùng chiều');
+    ok(E.hitDist(sq, { x: 20, y: 2.9 }) === 0 && nr(E.hitDist(sq, { x: 20, y: 20 }), 17) && E.crossRect(sq, { minx: 19, miny: 1, maxx: 20, maxy: 2 }), 'chọn bằng cách bấm vào phần tô');
+    { const m = E.transform(E.clone(sq), CAD.M.scale({ x: 0, y: 0 }, 2)); ok(PW.global(m) === 12, 'thu phóng nhân cả bề rộng'); }
+    { const t = pl([[0, 0, 2, 6, 0.5], [40, 0, 6, 1], [40, 30]]); const r = E.clone(t); CAD.reversePline(r); ok(nr(sum(r), sum(t)) && nr(r.pts[0].sw, 1) && nr(r.pts[1].ew, 2) && nr(r.pts[1].b, -0.5), 'đảo chiều giữ nguyên hình'); }
+    // lệnh sửa giữ bề rộng
+    { const W2 = (e) => e.pts.map((p) => [p.sw || 0, p.ew || 0].map((v) => +v.toFixed(3)).join('/')).join(' '), nd = (...L) => { const q = new CAD.Doc(); CAD.curDoc = q; return [q, ...L.map((e) => q.add(e))]; }; const at = (e, x, y) => ({ id: e.id || e, pt: { x, y } });
+      const ln = (a, b, c, e) => ({ type: 'line', layer: '0', p1: { x: a, y: b }, p2: { x: c, y: e } });
+      { const [q] = nd(); run(q, 'PLINE', [{ x: 0, y: 0 }, 'Width', 2, 4, { x: 10, y: 0 }, { x: 20, y: 0 }, 'Undo', 'Halfwidth', 1, 1, { x: 20, y: 5 }, null]); ok(W2(q.model[0]) === '2/4 2/2 0/0', 'PLINE Width, Halfwidth, Undo: ' + W2(q.model[0])); }
+      { const [q] = nd(); run(q, 'RECTANG', ['Width', 3, { x: 0, y: 0 }, { x: 10, y: 8 }]); ok(PW.global(q.model[0]) === 3, 'RECTANG Width'); run(q, 'RECTANG', ['Width', 0, { x: 0, y: 0 }, { x: 5, y: 5 }]); ok(!PW.has(q.model[1]), 'RECTANG Width 0'); }
+      { const [q, e] = nd(pl([[0, 0, 2, 6], [40, 0, 6, 6], [40, 30]])); run(q, 'OFFSET', [5, at(e, 20, 0), { x: 20, y: 10 }]); const o = q.model[1]; ok(o && W2(o).startsWith('2/5.5 6/6') , 'OFFSET giữ bề rộng: ' + (o && W2(o))); }
+      { const [q, e, c] = nd(pl([[0, 0, 2, 6], [40, 0]]), ln(10, -9, 10, 9)); run(q, 'TRIM', [at(e, 30, 0)], [c.id || c]); const o = q.model.find((x) => x.type === 'pline'); ok(o && W2(o).startsWith('2/3'), 'TRIM: bề rộng lấy đúng chỗ cắt: ' + (o && W2(o))); }
+      { const [q, e] = nd(pl([[0, 0, 4, 4], [40, 0, 4, 4], [40, 30]])); run(q, 'FILLET', ['Radius', 5, at(e, 30, 0), at(e, 40, 10)]); const o = q.model.find((x) => x.type === 'pline'); ok(o && o.pts.length === 4 && W2(o) === '4/4 4/4 4/4 0/0', 'FILLET giữ bề rộng: ' + (o && W2(o))); }
+      { const [q, a, b] = nd(pl([[0, 0, 1, 2], [10, 0]]), pl([[20, 5, 3, 4], [10, 0]])); run(q, 'JOIN', [], [a.id || a, b.id || b]); const o = q.model[0]; ok(q.model.length === 1 && [ '1/2 4/3 0/0', '3/4 2/1 0/0' ].includes(W2(o)), 'JOIN đảo chiều cả bề rộng: ' + W2(o)); }
+    }
+    // đọc / ghi mọi định dạng
+    const d = new CAD.Doc(); CAD.curDoc = d; d.add(sq); d.add(pl([[0, 100, 2, 6, 0.5], [40, 100], [40, 130, 0, 3], [80, 130]])); const key = (x) => JSON.stringify(x.model.map((e) => e.pts.map((p) => [p.x, p.y, p.b || 0, p.sw || 0, p.ew || 0].map((v) => +v.toFixed(6))))); const k0 = key(d);
+    for (const v of ['R12', 'R2018']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save(d, { version: v })); ok(key(q) === k0, 'DXF ' + v + ' giữ bề rộng'); }
+    if (CAD.DWGRS && CAD.DWGRS.available) for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) {
+      CAD.curDoc = d; const u = CAD.DWG.write(d, { version: v }), j = CAD.DWG.parse(u, null, { engine: 'js' }), g = (x) => JSON.stringify(x.entities.filter((r) => r.type === 'LWPOLYLINE').map((r) => r.g.filter((c) => c[0] !== 91))); ok(g(j) === g(CAD.DWG.parse(u, null, { engine: 'rs' })), 'DWG ' + v + ': hai bộ đọc như nhau');
+      const q = new CAD.Doc(); CAD.DXF.load(q, u); ok(key(q) === k0, 'DWG ' + v + ' giữ bề rộng');
+    }
+    // chữ và mũi tên khi chật: số đo theo AutoCAD 2027
+    const P = (x, y) => ({ x, y }), D = (w, o, x) => E.dimGeom(Object.assign({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(w, 0), p3: P(w / 2, 10), rot: 0, layer: '0', txt: '123.45' }, x), Object.assign({}, CAD.DEFAULT_DIMSTYLE, o));
+    const W = CAD.measureText('123.45', 2.5) + 1.25, has = (g, a, b) => g.lines.some((l) => nr(l[0].y, 10) && nr(l[1].y, 10) && nr(Math.min(l[0].x, l[1].x), a) && nr(Math.max(l[0].x, l[1].x), b)), tx = (g) => g.texts[0].p.x;
+    let g = D(W + 1); ok(nr(tx(g), (W + 1) / 2) && g.arrows[0].pts, 'đủ chỗ: chữ ở giữa');
+    g = D(W - 1); ok(nr(tx(g), W - 1 + 2.5 + W / 2) && has(g, W - 1, W - 1 + 2.5 + W), 'chữ không vừa: ra ngoài đường gióng thứ hai, đường kích thước kéo tới hết chữ');
+    g = D(4); ok(nr(tx(g), 4 + 5 + W / 2) && has(g, 4, 9 + W) && has(g, -5, 0) && has(g, 0, 4), 'cả chữ và mũi tên ra ngoài'); g = D(4, { dimtofl: 0 }); ok(!has(g, 0, 4), 'DIMTOFL 0: không có nét giữa');
+    g = D(W - 1, { dimtix: 1 }); ok(nr(tx(g), (W - 1) / 2) && has(g, -5, 0), 'DIMTIX: chữ ở trong, mũi tên ra ngoài'); g = D(4, { dimtix: 1, dimsoxd: 1 }); ok(!g.arrows.length && has(g, 0, 4), 'DIMSOXD: bỏ mũi tên');
+    g = D(4, { dimtmove: 2 }); ok(nr(tx(g), 2) && !has(g, 6.5, 9 + W), 'DIMTMOVE 2: chữ nằm trên'); g = D(4, { dimtad: 0 }); ok(g.texts[0].va === 2 && nr(g.texts[0].p.y, 10) && has(g, 4, 9), 'DIMTAD 0: chữ ngang hàng đường kích thước');
+    g = D(4, null, { tp: P(2, 20) }); ok(nr(g.texts[0].p.y, 20), 'chữ đặt tay giữ nguyên chỗ');
+    { const an = E.dimGeom({ type: 'dim', dt: 'angular', c: P(0, 0), r: 9, a1: 0, a2: 0.6, layer: '0', txt: '123.45' }, Object.assign({}, CAD.DEFAULT_DIMSTYLE)); ok(an.texts[0].p.y < -2 && an.lines.length >= 1, 'kích thước góc chật: chữ ra ngoài theo tiếp tuyến'); }
+    // cách xếp chữ của kiểu kích thước đi qua tệp
+    { const q = new CAD.Doc(); CAD.curDoc = q; Object.assign(q.dimStyle, { dimtad: 0, dimatfit: 1, dimtix: 1, dimtmove: 2, dimtofl: 0 }); q.add({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(4, 0), p3: P(2, 10), rot: 0, layer: '0' });
+      const T = (u) => { const r = new CAD.Doc(); CAD.DXF.load(r, u); const s = r.dimStyle; CAD.curDoc = q; return [s.dimtad, s.dimatfit, s.dimtix, s.dimtmove, s.dimtofl].map((v) => +v).join(); };
+      ok(T(CAD.DXF.save(q, { version: 'R2018' })) === '0,1,1,2,0', 'DXF giữ DIMTAD, DIMATFIT, DIMTIX, DIMTMOVE, DIMTOFL: ' + T(CAD.DXF.save(q, { version: 'R2018' })));
+      if (CAD.DWGRS && CAD.DWGRS.available) for (const v of ['AC1015', 'AC1032']) { const t = T(CAD.DWG.write(q, { version: v })); ok(t === '0,1,1,2,0', 'DWG ' + v + ' giữ cách xếp chữ: ' + t); } }
     CAD.curDoc = null;
   }
 

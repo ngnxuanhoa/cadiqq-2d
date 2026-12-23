@@ -85,6 +85,75 @@
     }
     return out;
   };
+  /* ---------- Đa tuyến có bề rộng ----------
+     Đỉnh i mang sw / ew: bề rộng ở đầu / cuối cạnh đi từ đỉnh i (không có = 0, nét mảnh), như mã 40 / 41 của AutoCAD. */
+  const wOf = (p) => { const s = p.sw > 0 ? p.sw : 0, w = p.ew > 0 ? p.ew : 0; return [s, w]; };
+  /** Gán bề rộng cho một đỉnh (0: bỏ hẳn thuộc tính) */
+  const setW = (p, s, w) => { if (s > 0) p.sw = s; else delete p.sw; if (w > 0) p.ew = w; else delete p.ew; return p; };
+  const hasWidth = (e) => { if (e.type !== 'pline' || !e.pts) return false; const P = e.pts, n = e.closed ? P.length : P.length - 1; for (let i = 0; i < n; i++) if (P[i].sw > 0 || P[i].ew > 0) return true; return false; };
+  /** Bề rộng chung của cả đa tuyến; null: các cạnh khác nhau */
+  const globalW = (e) => { const n = e.closed ? e.pts.length : e.pts.length - 1; let g = null; for (let i = 0; i < n; i++) { const [a, b] = wOf(e.pts[i]); if (a !== b || (g != null && a !== g)) return null; g = a; } return g || 0; };
+  const COS_MITER = -Math.cos(28 * Math.PI / 180); // góc giữa hai cạnh ≤ 28°: AutoCAD không vát góc nối
+  /** Các đa giác lồi (cùng chiều ngược kim đồng hồ) phủ phần tô của đa tuyến có bề rộng. dash: mẫu nét đứt [nét, hở, …] theo đơn vị bản vẽ
+   *  (mỗi cạnh bắt đầu lại mẫu, cạnh ngắn hơn một chu kỳ vẽ liền; PLINEGEN: mẫu chạy liền qua các đỉnh). Nối như AutoCAD: hai cạnh thẳng kề nhau
+   *  cắt mép tại góc, chỗ có cung hoặc nét đứt để đầu vuông */
+  const widePolys = (e, dash) => {
+    const S = E.plineSegs(e), n = S.length, out = []; if (!n) return out;
+    const add = (P) => { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j].x - P[0].x) * (P[i].y - P[0].y) - (P[i].x - P[0].x) * (P[j].y - P[0].y); if (Math.abs(a) > 0) out.push(a < 0 ? P.reverse() : P); };
+    const tot = dash && dash.length ? dash.reduce((a, v) => a + v, 0) : 0; let phase = 0;
+    const R = S.map((s) => {
+      const [w0, w1] = wOf(e.pts[s.i]); const r = { s, h0: w0 / 2, h1: w1 / 2 }; if (s.k !== 'L') { r.len = s.r * G.sweep(s.a1, s.a2); return r; }
+      r.len = G.dist(s.a, s.b); r.d = G.mul(G.sub(s.b, s.a), 1 / r.len); const m = G.perp(r.d);
+      r.L0 = G.add(s.a, G.mul(m, r.h0)); r.R0 = G.sub(s.a, G.mul(m, r.h0)); r.L1 = G.add(s.b, G.mul(m, r.h1)); r.R1 = G.sub(s.b, G.mul(m, r.h1)); return r;
+    });
+    if (!tot) for (let i = 0; i < n; i++) { // góc nối
+      if (i === n - 1 && (!e.closed || n < 3)) break; const a = R[i], b = R[(i + 1) % n]; if (!a.d || !b.d || !(a.h1 > 0) || !(b.h0 > 0) || !G.eq(a.s.b, b.s.a, 1e-9)) continue;
+      if (Math.abs(G.cross(a.d, b.d)) < 1e-9 || G.dot(a.d, b.d) < COS_MITER + 1e-9) continue;
+      const l = G.lineLine(a.L0, a.L1, b.L0, b.L1), r = G.lineLine(a.R0, a.R1, b.R0, b.R1); if (!l || !r) continue; a.jl = l.pt; a.jr = r.pt; b.kl = l.pt; b.kr = r.pt;
+    }
+    const quad = (L0, R0, R1, L1) => {
+      const x = G.lineLine(L0, R0, L1, R1); // cạnh rất ngắn ở góc: hai đầu cắt nhau → hai tam giác
+      if (x && x.t > 1e-9 && x.t < 1 - 1e-9 && x.u > 1e-9 && x.u < 1 - 1e-9) { add([x.pt, L0, L1]); add([x.pt, R0, R1]); return; }
+      add([R0, R1, L1, L0]);
+    };
+    for (const r of R) {
+      const s = r.s, W = r.h0 > 0 || r.h1 > 0; let parts = [[0, 1]];
+      if (tot && (e.ltgen || r.len >= tot) && r.len / tot < 20000) {
+        parts = []; let at = e.ltgen ? -phase : 0;
+        while (at < r.len) { for (let k = 0; k < dash.length; k++) { const a = Math.max(0, at), b = Math.min(r.len, at + dash[k]); if (!(k & 1) && b > a) parts.push([a / r.len, b / r.len]); at += dash[k]; if (at >= r.len) break; } }
+      }
+      if (tot) phase = (phase + r.len) % tot; if (!W) continue;
+      const h = (t) => r.h0 + (r.h1 - r.h0) * t;
+      if (s.k === 'L') {
+        if (!tot) { quad(r.kl || r.L0, r.kr || r.R0, r.jr || r.R1, r.jl || r.L1); continue; }
+        for (const [a, b] of parts) quad(G.lerp(r.L0, r.L1, a), G.lerp(r.R0, r.R1, a), G.lerp(r.R0, r.R1, b), G.lerp(r.L0, r.L1, b)); continue;
+      }
+      const sg = s.b > 0 ? 1 : -1, sw = G.sweep(s.a1, s.a2) * sg, a0 = s.b > 0 ? s.a1 : s.a2;
+      for (const [a, b] of parts) {
+        const m = Math.max(1, Math.min(512, Math.ceil(Math.abs(sw) * (b - a) / (G.TAU / 192)))); let p = null;
+        for (let k = 0; k <= m; k++) { const t = a + (b - a) * k / m, an = a0 + sw * t, q = [G.polar(s.c, an, Math.max(0, s.r - h(t))), G.polar(s.c, an, s.r + h(t))]; if (p) add([p[0], p[1], q[1], q[0]]); p = q; }
+      }
+    }
+    return out;
+  };
+  /** Viền phần tô: các đoạn [a, b], bỏ cạnh chung của hai đa giác kề nhau */
+  const wideOutline = (e) => {
+    const m = new Map(), key = (p) => p.x.toPrecision(10) + ',' + p.y.toPrecision(10);
+    for (const P of widePolys(e)) P.forEach((a, i) => { const b = P[(i + 1) % P.length], u = key(a), v = key(b); if (u === v) return; if (m.has(v + '|' + u)) m.delete(v + '|' + u); else m.set(u + '|' + v, [a, b]); }); return [...m.values()];
+  };
+  /** Điểm nằm trong phần tô? */
+  const inWide = (P, p) => P.every((a, i) => { const b = P[(i + 1) % P.length]; return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-12; });
+  /** Đa tuyến o sinh ra từ các đa tuyến src (offset…): mỗi cạnh lấy bề rộng ở chỗ gần nhất của cạnh gốc gần nhất */
+  const carryW = (src, o) => {
+    const L = (Array.isArray(src) ? src : [src]).filter(hasWidth); if (!L.length) return o;
+    if (L.length === 1) { const g = globalW(L[0]); if (g != null) { for (const p of o.pts) setW(p, g, g); return o; } }
+    const S = L.flatMap((x) => E.plineSegs(x).map((s) => ({ s, w: wOf(x.pts[s.i]) })));
+    const near = (p) => { let b = null, d = Infinity; for (const x of S) { const q = G.dist(p, E.primClosest(x.s, p)); if (q < d) { d = q; b = x; } } return b; };
+    const at = (x, p) => { const s = x.s; let t; if (s.k === 'L') { const v = G.sub(s.b, s.a); t = G.dot(G.sub(p, s.a), v) / G.dot(v, v); } else { const q = E.primClosest(s, p), w = G.sweep(s.a1, s.a2); t = Math.min(w, G.normAng(G.ang(s.c, q) - s.a1 + 1e-12)) / w; if (s.b < 0) t = 1 - t; } t = Math.max(0, Math.min(1, t)); const v = x.w[0] + (x.w[1] - x.w[0]) * t; return v < 1e-12 ? 0 : v; };
+    for (const s of E.plineSegs(o)) { const m = s.k === 'L' ? G.mid(s.a, s.b) : G.polar(s.c, s.a1 + G.sweep(s.a1, s.a2) / 2, s.r); const x = near(m); setW(o.pts[s.i], at(x, s.k === 'L' ? s.a : s.p), at(x, s.k === 'L' ? s.b : s.q)); }
+    return o;
+  };
+  E.PW = { of: wOf, set: setW, has: hasWidth, global: globalW, polys: widePolys, outline: wideOutline, inside: inWide, carry: carryW };
   E.prims = (e) => {
     switch (e.type) {
       case 'line': return [{ k: 'L', a: e.p1, b: e.p2 }];
@@ -161,7 +230,7 @@
   };
 
   /* ---------- Kích thước (dimension) ---------- */
-  CAD.DEFAULT_DIMSTYLE = { dimtxt: 2.5, dimasz: 2.5, dimexo: 0.625, dimexe: 1.25, dimgap: 0.625, dimdec: 2, dimadec: 0, dimscale: 1, dimblk: 'closed', dimpost: '' };
+  CAD.DEFAULT_DIMSTYLE = { dimtxt: 2.5, dimasz: 2.5, dimexo: 0.625, dimexe: 1.25, dimgap: 0.625, dimdec: 2, dimadec: 0, dimscale: 1, dimblk: 'closed', dimpost: '', dimtad: 1, dimatfit: 3, dimtix: 0, dimtmove: 0, dimtofl: 1, dimsoxd: 0 };
   /** Kiểu kích thước của một kích thước: kiểu có tên trong bản vẽ (e.dst, doc.syms.ds) hoặc kiểu hiện hành (doc.dimStyle) */
   E.dimSt = (doc, e) => {
     if (!doc) return null; const S = doc.syms;
@@ -234,6 +303,7 @@
       else if (e.type === 'circle') s.arcs.push({ c: mv(e.c), r: e.r, a1: 0, a2: PI }, { c: mv(e.c), r: e.r, a1: PI, a2: 0 });
       else if (e.type === 'arc') s.arcs.push({ c: mv(e.c), r: e.r, a1: e.a1, a2: e.a2 });
       else if (e.type === 'solid') { const P = E.solidPts(e).map(mv); s.tris.push([P[0], P[1], P[2]]); if (P.length === 4) s.tris.push([P[0], P[2], P[3]]); }
+      else if (hasWidth(e)) { for (const P of widePolys(e)) { const Q = P.map(mv); for (let i = 2; i < Q.length; i++) s.tris.push([Q[0], Q[i - 1], Q[i]]); } }
       else if (e.type === 'hatch' && CAD.Hatch && CAD.Hatch.isSolid(e)) { for (const l of CAD.Hatch.polys(e)) if (l.length <= 400) s.tris.push(...ears(l.map(mv))); }
       else if (e.type !== 'attdef' && e.type !== 'point') for (const l of E.tess(e, doc)) for (let i = 1; i < l.length; i++) s.lines.push([mv(l[i - 1]), mv(l[i])]);
     }
@@ -258,9 +328,19 @@
     const o = Object.assign({}, bk || {}); if (p.dimblk === 'tick') return { o, sah: null }; const nm = (n) => (n === 'dot' ? '_DotSmall' : isBlk(n) ? n : null);
     const put = (c, n) => { if (nm(n)) o[c] = nm(n); else delete o[c]; }; put(342, p.dimblk); const sah = !!(p.dimblk1 || p.dimblk2); if (sah) { put(343, p.dimblk1); put(344, p.dimblk2); } return { o, sah };
   };
-  /** Khối mũi tên chuẩn đọc từ tệp có polyline bề rộng (CADIQQ không giữ bề rộng): dựng lại phần đặc bằng SOLID để hiện và ghi ra vẫn đặc */
-  const solidArrows = (doc) => { for (const u of ['_DOT', '_DOTSMALL', '_ARCHTICK']) { const b = doc.blocks[u]; if (!b || !b.ents || !b.ents.some((e) => e.type === 'pline')) continue; const n = b.name; delete doc.blocks[u]; defineArrow(doc, u); if (n) doc.blocks[u].name = n; } };
+  /** Khối mũi tên chuẩn có đa tuyến mất bề rộng (bản vẽ lưu từ bản cũ): dựng lại phần đặc bằng SOLID để hiện và ghi ra vẫn đặc */
+  const solidArrows = (doc) => { for (const u of ['_DOT', '_DOTSMALL', '_ARCHTICK']) { const b = doc.blocks[u]; if (!b || !b.ents || !b.ents.some((e) => e.type === 'pline') || b.ents.some(hasWidth)) continue; const n = b.name; delete doc.blocks[u]; defineArrow(doc, u); if (n) doc.blocks[u].name = n; } };
   E.Arrows = { solidify: solidArrows, filled: (n) => { const q = STD[bare(n)]; return q && (q.dots || q.tris) ? q : null; }, codes: arrowCodes, list: ARROWS, isBlk, shape: arrowShape, define: defineArrow, std: (n) => !!STD[String(n || '').toUpperCase()] };
+  /** Bề rộng chữ kích thước (tolerance.js cộng thêm phần dung sai) */
+  E.dimTextWidth = (e, st, s, th) => Math.max(0, ...String(s).split('\n').map((l) => CAD.measureText(l, th)));
+  /** Xếp chữ và mũi tên như AutoCAD. L: khoảng giữa hai đường gióng (cung: chiều dài cung), W: chữ + hai khe, A: cỡ mũi tên, g2: phần hở thêm hai mũi tên cần;
+   *  full: ký hiệu không cần chỗ (gạch chéo, chấm nhỏ…); sep: chữ và mũi tên tranh nhau một chỗ (chữ nằm trên đường kích thước, kích thước góc).
+   *  DIMTIX: chữ luôn ở trong; DIMATFIT 0: cả hai ra ngoài, 1: mũi tên ra trước, 2: chữ ra trước, 3: cách vừa nhất. → { t: chữ ở trong, a: mũi tên ở trong } */
+  const dimFit = (st, L, W, A, g2, full, sep) => {
+    const eps = 1e-9 * (1 + L), tf = L >= W - eps, af = full || L >= 2 * A + g2 - eps; if (sep ? L >= W + (full ? 0 : 2 * A) - eps : tf && af) return { t: true, a: true };
+    if (+st.dimtix) return { t: true, a: full }; const T = { t: true, a: full }, O = { t: false, a: af };
+    switch (+st.dimatfit) { case 0: return { t: false, a: full }; case 1: return tf ? T : { t: false, a: full }; case 2: return O; default: return tf && (!af || W > 2 * A) ? T : O; }
+  };
   /** Hình học hiển thị của kích thước: lines, arcs, arrows (tam giác), texts */
   E.dimGeom = (e, st0) => {
     if (e.bg && e.bsig === E.dimSig(e)) return e.bg; // đúng hình AutoCAD đã dựng (kiểu kích thước, mũi tên, chữ của file)
@@ -298,19 +378,35 @@
       });
       const meas = G.dist(d1, d2);
       const u1 = meas > 1e-9 ? G.norm(G.sub(d1, d2)) : G.mul(u, -1);
-      if (meas >= asz * 2.4 || (full[0] && full[1])) {
-        g.lines.push([G.sub(d1, G.mul(u1, cut[0])), G.add(d2, G.mul(u1, cut[1]))]);
+      const v = G.mul(u1, -1), at = (t) => G.add(d1, G.mul(v, t)); // at(t): điểm trên đường kích thước, t tính từ đường gióng thứ nhất
+      const rr = readable(Math.atan2(u.y, u.x)); const up = { x: -Math.sin(rr.r), y: Math.cos(rr.r) };
+      const W = E.dimTextWidth(e, st, s, th) + 2 * gap, tad = +st.dimtad, FU = full[0] && full[1], tm = +st.dimtmove; const F = dimFit(st, meas, W, asz, 2 * gap, FU, !tad);
+      const off = F.a && !tick ? asz : 2 * asz; let tc = F.t || tm ? meas / 2 : meas + off + W / 2, tp = null, brk = !tad && F.t; // tc: tâm chữ dọc đường kích thước
+      let lo = 0, hi = !F.t && !tm ? meas + off + (tad ? W : 0) : meas; // đường kích thước kéo ra ngoài tới hết chữ
+      if (e.tp) { // chữ đặt tay: đường kích thước kéo theo khi chữ nằm ngoài, cùng hàng
+        const q = G.sub(e.tp, d1), h0 = Math.abs(G.dot(q, up)); tc = G.dot(q, v); lo = 0; hi = meas; brk = !tad && h0 < th; F.a = FU || meas >= 2 * asz + 2 * gap;
+        if (!tm && h0 < th + 2 * gap) { if (tc > meas) hi = Math.max(meas, tc + (tad ? W : -W) / 2); else if (tc < 0) lo = Math.min(0, tc - (tad ? W : -W) / 2); } tp = e.tp;
+      }
+      const dl = (a, b) => { // đoạn đường kích thước, chừa chỗ chữ khi chữ nằm trên đường
+        if (b - a < 1e-9) return; const x0 = tc - W / 2, x1 = tc + W / 2; if (!brk || x1 <= a || x0 >= b) { g.lines.push([at(a), at(b)]); return; }
+        if (x0 - a > 1e-9) g.lines.push([at(a), at(x0)]); if (b - x1 > 1e-9) g.lines.push([at(x1), at(b)]);
+      };
+      if (F.a) {
+        dl(cut[0], meas - cut[1]); if (hi > meas) dl(meas, hi); if (lo < 0) dl(lo, 0);
         if (tick) { g.lines.push([G.add(d1, G.mul(u1, exe)), d1], [d2, G.sub(d2, G.mul(u1, exe))]); }
         arrow(d1, u1, 0); arrow(d2, G.mul(u1, -1), 1);
       } else {
-        if (SH[0] || SH[1]) { // khối mũi tên: đuôi ra ngoài từng bên, giữa hai đường gióng để trống (như AutoCAD)
-          for (const [d, v, i] of [[d1, u1, 0], [d2, G.mul(u1, -1), 1]]) g.lines.push([G.add(d, G.mul(v, cut[i])), G.add(d, G.mul(v, asz * 2))]);
-        } else g.lines.push([G.add(d1, G.mul(u1, asz * 2)), G.sub(d2, G.mul(u1, asz * 2))]);
-        arrow(d1, G.mul(u1, -1), 0); arrow(d2, u1, 1);
+        const bare0 = +st.dimtix && +st.dimsoxd && !e.tp; // DIMSOXD: bỏ mũi tên không đủ chỗ
+        if (!bare0) { dl(Math.min(-2 * asz, lo), -cut[0]); dl(meas + cut[1], Math.max(meas + 2 * asz, hi)); arrow(d1, v, 0); arrow(d2, u1, 1); }
+        if (+st.dimtofl || bare0) dl(0, meas); // DIMTOFL 0: giữa hai đường gióng để trống
       }
-      const rr = readable(Math.atan2(u.y, u.x)); const up = { x: -Math.sin(rr.r), y: Math.cos(rr.r) };
-      const tp = e.tp || G.add(G.mid(d1, d2), G.mul(up, gap));
-      g.texts.push({ p: tp, rot: rr.r, s, h: th, ha: 1, va: 0 });
+      let va = 0;
+      if (!tp && !F.t && tm) { // DIMTMOVE 1: chữ có đường dẫn; 2: chữ nằm trên, không đường dẫn
+        const D = Math.max(asz, exe + 1.5 * gap + 0.51 * th), m = G.add(at(meas / 2), G.mul(up, D)); if (tm === 2) { tp = m; va = 2; } else {
+          const rd = { x: Math.cos(rr.r), y: Math.sin(rr.r) }, k0 = G.add(m, G.mul(rd, 0.3 * D)); g.lines.push([at(meas / 2), k0], [k0, G.add(k0, G.mul(rd, W))]); tp = G.add(k0, G.add(G.mul(rd, W / 2), G.mul(up, gap))); }
+      }
+      if (!tp) { if (tad) tp = G.add(at(tc), G.mul(up, tad === 4 ? -gap - th : gap)); else { tp = at(tc); va = 2; } }
+      g.texts.push({ p: tp, rot: rr.r, s, h: th, ha: 1, va });
       g.defPts = [d1, d2];
     } else if (e.dt === 'radius' || e.dt === 'diameter') {
       const tp = e.tp; const ang = G.ang(e.c, tp); const u = { x: Math.cos(ang), y: Math.sin(ang) };
@@ -338,13 +434,29 @@
         if (r > dq + 1e-9) g.lines.push([G.polar(e.c, a, dq + exo), G.polar(e.c, a, r + exe)]);
       });
       const hf = SH.map((q, i) => (cut[i] && asz < r ? Math.asin(asz / 2 / r) : 0)); // khối mũi tên: đuôi nằm trên cung, cung cắt ngắn đúng dây cung cỡ mũi tên
-      if (2 * (hf[0] + hf[1]) < sw) g.arcs.push({ c: e.c, r, a1: e.a1 + 2 * hf[0], a2: e.a2 - 2 * hf[1] });
-      const s1 = G.polar(e.c, e.a1, r), s2 = G.polar(e.c, e.a2, r);
-      arrow(s1, { x: Math.sin(e.a1 + hf[0]), y: -Math.cos(e.a1 + hf[0]) }, 0);
-      arrow(s2, { x: -Math.sin(e.a2 - hf[1]), y: Math.cos(e.a2 - hf[1]) }, 1);
-      const am = e.a1 + sw / 2; const rr = readable(am - Math.PI / 2);
-      const tp = G.polar(e.c, am, r + gap + (rr.flip ? th : 0));
-      g.texts.push({ p: tp, rot: rr.r, s, h: th, ha: 1, va: 0 });
+      const W = E.dimTextWidth(e, st, s, th) + 2 * gap, tad = +st.dimtad, FU = full[0] && full[1]; const F = dimFit(st, r * sw, W, asz, 0, FU, true);
+      const am = e.a1 + sw / 2, hw = !tad && F.t ? W / 2 / r : 0, da = [2 * Math.asin(Math.min(1, asz / 2 / r)), 2 * Math.asin(Math.min(1, asz / r))]; // góc ứng với dây cung một, hai cỡ mũi tên
+      const arc = (a, b) => { if (b - a > 1e-9) g.arcs.push({ c: e.c, r, a1: a, a2: b }); };
+      const mid = (a, b) => { if (hw && am - hw > a && am + hw < b) { arc(a, am - hw); arc(am + hw, b); } else if (!hw) arc(a, b); }; // cung giữa hai đường gióng, chừa chỗ chữ
+      const s1 = G.polar(e.c, e.a1, r), s2 = G.polar(e.c, e.a2, r), a2 = e.a1 + sw;
+      if (F.a) {
+        if (2 * (hf[0] + hf[1]) < sw) mid(e.a1 + 2 * hf[0], a2 - 2 * hf[1]); if (!F.t) arc(e.a1 - da[tick ? 1 : 0], e.a1);
+        arrow(s1, { x: Math.sin(e.a1 + hf[0]), y: -Math.cos(e.a1 + hf[0]) }, 0);
+        arrow(s2, { x: -Math.sin(e.a2 - hf[1]), y: Math.cos(e.a2 - hf[1]) }, 1);
+      } else {
+        const bare0 = +st.dimtix && +st.dimsoxd;
+        if (!bare0) { arc(e.a1 - da[1], e.a1 - da[0]); arc(a2 + da[0], a2 + da[1]); arrow(s1, G.sub(s1, G.polar(e.c, e.a1 - da[0], r)), 0); arrow(s2, G.sub(s2, G.polar(e.c, a2 + da[0], r)), 1); }
+        if (+st.dimtofl || bare0) mid(e.a1, a2);
+      }
+      if (F.t) {
+        const rr = readable(am - Math.PI / 2);
+        g.texts.push(tad ? { p: G.polar(e.c, am, r + (rr.flip ? -gap : gap)), rot: rr.r, s, h: th, ha: 1, va: 0 } : { p: G.polar(e.c, am, r), rot: rr.r, s, h: th, ha: 1, va: 2 });
+      } else { // chữ ra ngoài: đường thẳng tiếp tuyến với cung, phía đường gióng thứ nhất
+        const a0 = e.a1 - da[F.a && !tick ? 0 : 1], P0 = G.polar(e.c, a0, r), t = { x: Math.sin(a0), y: -Math.cos(a0) }, rr = readable(Math.atan2(t.y, t.x));
+        // chữ nằm phía ngoài cung; riêng hướng chữ 90…180° AutoCAD quay lại và đặt phía trong. dn: chữ đã quay 180° để đọc xuôi nhưng vẫn ở phía ngoài
+        const up0 = rr.flip && t.y > 1e-9, dn = rr.flip && !up0; if (tad) g.lines.push([P0, G.add(P0, G.mul(t, W))]);
+        g.texts.push({ p: G.add(G.add(P0, G.mul(t, W / 2)), !tad ? { x: 0, y: 0 } : G.polar({ x: 0, y: 0 }, a0, up0 ? -gap : gap + (dn ? th : 0))), rot: rr.r, s, h: th, ha: 1, va: tad ? 0 : 2 });
+      }
     }
     return g;
   };
@@ -394,6 +506,7 @@
     }
     // đoạn thẳng, đa tuyến không cung: cùng các điểm E.tess trả về (đỉnh đầu đoạn đầu + đỉnh cuối mỗi đoạn khác 0), không tạo mảng
     if (e.type === 'line') { G.bboxAdd(b, e.p1); G.bboxAdd(b, e.p2); return b; }
+    if (hasWidth(e)) for (const p of widePolys(e)) for (const q of p) G.bboxAdd(b, q); // phần tô của đa tuyến có bề rộng
     if (e.type === 'pline' && e.pts) {
       const P = e.pts, n = P.length, cnt = e.closed ? n : n - 1; let arc = false;
       for (let i = 0; i < cnt; i++) { const p = P[i]; if (p.b && Math.abs(p.b) > 1e-9) { arc = true; break; } }
@@ -414,7 +527,9 @@
       case 'line': return G.distToSeg(p, e.p1, e.p2);
       case 'circle': return Math.abs(G.dist(p, e.c) - e.r);
       case 'arc': case 'pline': {
-        let d = Infinity; for (const P of E.prims(e)) d = Math.min(d, G.dist(p, E.primClosest(P, p))); return d;
+        let d = Infinity; for (const P of E.prims(e)) d = Math.min(d, G.dist(p, E.primClosest(P, p)));
+        if (d > 0 && hasWidth(e)) for (const P of widePolys(e)) { if (inWide(P, p)) return 0; for (let i = 0; i < P.length; i++) d = Math.min(d, G.distToSeg(p, P[i], P[(i + 1) % P.length])); }
+        return d;
       }
       case 'point': return G.dist(p, e.p);
       case 'text': {
@@ -447,6 +562,7 @@
     if (E.inRect(e, r, doc)) return true;
     for (const pl of E.tess(e, doc)) for (let i = 0; i < pl.length - 1; i++) if (G.segRect(pl[i], pl[i + 1], r)) return true;
     if (e.type === 'text' || e.type === 'solid') { const c = { x: (r.minx + r.maxx) / 2, y: (r.miny + r.maxy) / 2 }; if (E.hitDist(e, c, doc) === 0) return true; }
+    if (hasWidth(e)) { const c = { x: (r.minx + r.maxx) / 2, y: (r.miny + r.maxy) / 2 }; for (const P of widePolys(e)) if (inWide(P, c) || P.some((a, i) => G.segRect(a, P[(i + 1) % P.length], r))) return true; }
     return false;
   };
 
@@ -539,7 +655,7 @@
         if (mir) { e.a1 = G.normAng(a2); e.a2 = G.normAng(a1); } else { e.a1 = G.normAng(a1); e.a2 = G.normAng(a2); }
         break;
       }
-      case 'pline': e.pts = e.pts.map((p) => { const q = T(p); return { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; }); break;
+      case 'pline': e.pts = e.pts.map((p) => { const q = T(p); const o = { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; if (p.sw > 0) o.sw = p.sw * k; if (p.ew > 0) o.ew = p.ew * k; return o; }); break;
       case 'text': {
         e.p = T(e.p); e.h *= k; let r = angT(e.rot || 0);
         if (mir) { r = G.normAng(r); if (r > Math.PI / 2 + 1e-6 && r <= Math.PI * 1.5 + 1e-6) r -= Math.PI; }

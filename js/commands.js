@@ -19,7 +19,7 @@
     line: (a, b) => ({ type: 'line', p1: G.copy(a), p2: G.copy(b) }),
     circle: (c, r) => ({ type: 'circle', c: G.copy(c), r }),
     arc: (c, r, a1, a2) => ({ type: 'arc', c: G.copy(c), r, a1: G.normAng(a1), a2: G.normAng(a2) }),
-    pline: (pts, closed) => ({ type: 'pline', pts: pts.map((p) => ({ x: p.x, y: p.y, b: p.b || 0 })), closed: !!closed }),
+    pline: (pts, closed) => ({ type: 'pline', pts: pts.map((p) => E.PW.set({ x: p.x, y: p.y, b: p.b || 0 }, p.sw, p.ew)), closed: !!closed }),
   };
   CAD.mk = mk;
   const ghost = (e, dash) => Object.assign(e, { _c: '#e8e8e8', _dash: !!dash });
@@ -61,6 +61,8 @@
   def('PLINE', ['PL'], 'Vẽ đa tuyến (đoạn thẳng + cung)', function* (cad) {
     const p0 = yield P('Chỉ định điểm đầu:'); if (!isPt(p0)) return;
     const pts = [{ x: p0.x, y: p0.y, b: 0 }]; let arc = false; let closed = false;
+    let w0 = vars.plineW || 0, w1 = w0; if (w0) cad.print(`Bề rộng hiện tại = ${G.fmt(w0)}`); // bề rộng đầu / cuối của cạnh sắp vẽ; cạnh sau dùng tiếp bề rộng cuối (PLINEWID)
+    const seg = (p, b) => { p.b = b; E.PW.set(p, w0, w1); };
     const tangent = () => {
       if (pts.length < 2) return null;
       const a = pts[pts.length - 2], b = pts[pts.length - 1];
@@ -70,23 +72,29 @@
     };
     const bulgeTo = (q) => { const t = tangent() || { x: 1, y: 0 }; return G.tangentBulge(pts[pts.length - 1], t, q); };
     const prev = (c) => {
-      const tmp = pts.map((p) => ({ ...p })); tmp[tmp.length - 1].b = arc ? bulgeTo(c) : 0; tmp.push({ x: c.x, y: c.y, b: 0 });
+      const tmp = pts.map((p) => ({ ...p })); seg(tmp[tmp.length - 1], arc ? bulgeTo(c) : 0); tmp.push({ x: c.x, y: c.y, b: 0 });
       return [ghost(mk.pline(tmp, false))];
     };
     for (;;) {
       const last = pts[pts.length - 1];
-      const kw = arc ? ['Line', 'Close', 'Undo'] : ['Arc', 'Close', 'Undo'];
+      const kw = [arc ? 'Line' : 'Arc', 'Close', 'Halfwidth', 'Undo', 'Width'];
       const p = yield P(arc ? 'Điểm cuối cung' : 'Chỉ định điểm tiếp theo', { base: last, keywords: kw, preview: prev });
       if (p == null) break;
       if (p === 'Arc') { arc = true; continue; }
       if (p === 'Line') { arc = false; continue; }
-      if (p === 'Undo') { if (pts.length > 1) { pts.pop(); pts[pts.length - 1].b = 0; } continue; }
+      if (p === 'Width' || p === 'Halfwidth') {
+        const k = p === 'Width' ? 1 : 2, nm = k === 1 ? 'Bề rộng' : 'Nửa bề rộng';
+        const a = yield D(nm + ' đầu cạnh:', { base: last, def: w0 / k }); if (a == null) return; if (typeof a !== 'number' || a < 0) continue;
+        const b = yield D(nm + ' cuối cạnh:', { base: last, def: a }); if (b == null) return; if (typeof b !== 'number' || b < 0) continue;
+        w0 = a * k; w1 = b * k; vars.plineW = w1; continue;
+      }
+      if (p === 'Undo') { if (pts.length > 1) { pts.pop(); const q = pts[pts.length - 1]; if (q.sw > 0 || q.ew > 0) { w0 = q.sw || 0; w1 = q.ew || 0; vars.plineW = w1; } E.PW.set(q, 0, 0); q.b = 0; } continue; }
       if (p === 'Close') {
-        if (pts.length >= 2) { if (arc) last.b = bulgeTo(pts[0]); closed = true; }
+        if (pts.length >= 2) { seg(last, arc ? bulgeTo(pts[0]) : 0); closed = true; }
         break;
       }
       if (G.eq(p, last)) continue;
-      last.b = arc ? bulgeTo(p) : 0; pts.push({ x: p.x, y: p.y, b: 0 });
+      seg(last, arc ? bulgeTo(p) : 0); w0 = w1; pts.push({ x: p.x, y: p.y, b: 0 });
     }
     if (pts.length >= 2) cad.commit('PLINE', () => cad.doc.add(mk.pline(pts, closed)));
   });
@@ -202,10 +210,15 @@
 
   const rectPts = (a, b) => [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }];
   def('RECTANG', ['REC', 'RECTANGLE'], 'Vẽ hình chữ nhật', function* (cad) {
-    let a = yield P('Chỉ định góc thứ nhất', { keywords: ['Fillet'] }); if (a == null) return;
-    let fr = vars.rectFillet || 0;
-    if (a === 'Fillet') { const r = yield D('Bán kính bo góc:', { def: fr }); if (typeof r === 'number') fr = vars.rectFillet = r; a = yield P('Chỉ định góc thứ nhất:'); if (!isPt(a)) return; }
-    const build = (b) => {
+    let a, fr = vars.rectFillet || 0, rw = vars.rectW || 0;
+    for (;;) {
+      a = yield P('Chỉ định góc thứ nhất', { keywords: ['Fillet', 'Width'] }); if (a == null) return;
+      if (a === 'Fillet') { const r = yield D('Bán kính bo góc:', { def: fr }); if (typeof r === 'number') fr = vars.rectFillet = r; continue; }
+      if (a === 'Width') { const r = yield D('Bề rộng nét:', { def: rw }); if (typeof r === 'number' && r >= 0) rw = vars.rectW = r; continue; }
+      if (isPt(a)) break; return;
+    }
+    const build = (b) => { const e = build0(b); if (rw) e.pts.forEach((p) => E.PW.set(p, rw, rw)); return e; };
+    const build0 = (b) => {
       if (!fr) return mk.pline(rectPts(a, b), true);
       const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
       const r = Math.min(fr, (x2 - x1) / 2, (y2 - y1) / 2); const bb = Math.tan(Math.PI / 8);
@@ -608,7 +621,7 @@
   /** Offset → mảng đối tượng (đa tuyến có thể tách nhiều mảnh như AutoCAD) */
   E.offsetAll = (e, d, side) => {
     if (CAD.Curves.isCurve(e)) { const o = CAD.Curves.offset(e, d, side); return o ? [o] : []; }
-    if (e.type === 'pline' && CAD.PlOffset) return CAD.PlOffset.offsetPline(e, d, side);
+    if (e.type === 'pline' && CAD.PlOffset) { const o = CAD.PlOffset.offsetPline(e, d, side); return E.PW.has(e) ? o.map((x) => E.PW.carry(e, x)) : o; }
     const o = offsetEntity(e, d, side); return o ? [o] : [];
   };
   E.offset = (e, d, side) => E.offsetAll(e, d, side)[0] || null;
@@ -682,6 +695,7 @@
       for (let s = 0, k = A.k; s < cnt; s++, k = (k + 1) % n) {
         const t0 = s === 0 ? A.t : 0, t1 = s === cnt - 1 ? B.t : 1; if (t1 - t0 <= 1e-12) continue;
         const Sk = S[k]; pts[pts.length - 1].b = Sk.k === 'A' ? Math.tan(plSegSw(Sk) * (t1 - t0) / 4) : 0;
+        { const [u, v] = E.PW.of(e.pts[Sk.i]); if (u || v) E.PW.set(pts[pts.length - 1], u + (v - u) * t0, u + (v - u) * t1); } // bề rộng thuôn: lấy đúng chỗ cắt
         const q = t1 === 1 ? Sk.q : plSegPt(Sk, t1); pts.push({ x: q.x, y: q.y, b: 0 });
       }
       return pts.length > 1 ? Object.assign(E.clone(e), { id: undefined, pts, closed: false }) : null;
@@ -766,9 +780,9 @@
       if (s.type === 'line') { a = s.p1; b = s.p2; }
       else { a = G.polar(s.c, s.a1, s.r); b = G.polar(s.c, s.a2, s.r); bulge = Math.tan(G.sweep(s.a1, s.a2) / 4); }
       // giữ hướng liên tục
-      if (pts.length && !G.eq(pts[pts.length - 1], a, 1e-6) && G.eq(pts[pts.length - 1], b, 1e-6)) { const t = a; a = b; b = t; bulge = -bulge; }
+      let w = s._w; if (pts.length && !G.eq(pts[pts.length - 1], a, 1e-6) && G.eq(pts[pts.length - 1], b, 1e-6)) { const t = a; a = b; b = t; bulge = -bulge; if (w) w = [w[1], w[0]]; }
       if (!pts.length || !G.eq(pts[pts.length - 1], a, 1e-6)) pts.push({ x: a.x, y: a.y, b: 0 });
-      pts[pts.length - 1].b = bulge; pts.push({ x: b.x, y: b.y, b: 0 });
+      pts[pts.length - 1].b = bulge; if (w) E.PW.set(pts[pts.length - 1], w[0], w[1]); pts.push({ x: b.x, y: b.y, b: 0 });
     });
     return { type: 'pline', pts, closed: false, layer: props.layer, color: props.color, lt: props.lt, lw: props.lw };
   }
@@ -921,9 +935,9 @@
     } else { t1 = dPrev; t2 = dNext; if (t1 <= 1e-12 && t2 <= 1e-12) return 'ZERO'; }
     if (t1 > la + 1e-9 || t2 > lc + 1e-9) return mode === 'F' ? 'Bán kính quá lớn so với cạnh.' : 'Khoảng vát quá lớn so với cạnh.';
     const T1 = G.add(B, G.mul(u1, t1)), T2 = G.add(B, G.mul(u2, t2));
-    const nv = [];
-    if (t1 < la - 1e-9) nv.push({ x: T1.x, y: T1.y, b: bulge }); else e.pts[(v - 1 + n) % n].b = bulge; // trùng đỉnh trước: gán cung cho đỉnh đó
-    if (t2 < lc - 1e-9) nv.push({ x: T2.x, y: T2.y, b: 0 });
+    const nv = []; const wa = E.PW.of(A)[1], [wb, wc] = E.PW.of(B); // góc bo / vát chuyển từ bề rộng cuối cạnh trước sang đầu cạnh sau
+    if (t1 < la - 1e-9) nv.push(E.PW.set({ x: T1.x, y: T1.y, b: bulge }, wa, wb)); else E.PW.set(e.pts[(v - 1 + n) % n], wa, wb).b = bulge; // trùng đỉnh trước: gán cung cho đỉnh đó
+    if (t2 < lc - 1e-9) nv.push(E.PW.set({ x: T2.x, y: T2.y, b: 0 }, wb, wc));
     e.pts.splice(v, 1, ...nv);
     if (!nv.length) return null;
     return null;
@@ -1018,6 +1032,31 @@
   def('FILLET', ['F'], 'Bo tròn góc (đoạn thẳng, cạnh đa tuyến, hình chữ nhật)', function* (cad) { yield* cornerCmd(cad, 'F'); });
   def('CHAMFER', ['CHA'], 'Vát góc (đoạn thẳng, cạnh đa tuyến, hình chữ nhật)', function* (cad) { yield* cornerCmd(cad, 'C'); });
 
+  /** Đảo chiều đa tuyến: hình không đổi, thứ tự đỉnh, độ phình và bề rộng từng cạnh đảo theo */
+  function reversePline(e) {
+    const P = e.pts, n = P.length, out = [];
+    for (let i = n - 1; i >= 0; i--) { const s = P[(i - 1 + n) % n], ok = e.closed || i > 0; out.push(E.PW.set({ x: P[i].x, y: P[i].y, b: ok && s.b ? -s.b : 0 }, ok ? s.ew : 0, ok ? s.sw : 0)); }
+    e.pts = out;
+  }
+  CAD.reversePline = reversePline;
+  def('PEDIT', ['PE'], 'Sửa đa tuyến (kín/hở, bề rộng, đảo chiều, dạng đường qua đỉnh)', function* (cad) {
+    const ids = editableIds(cad, (yield S('Chọn đa tuyến')) || []).filter((id) => cad.doc.get(id).type === 'pline'); if (!ids.length) { cad.print('Không có đa tuyến nào được chọn.'); return; }
+    const all = (f) => cad.commit('PEDIT', () => { for (const id of ids) { const e = cad.doc.get(id); if (e) { cad.doc.touch(e); f(e); } } cad.doc.emit('change'); });
+    for (;;) {
+      const closed = ids.every((id) => cad.doc.get(id).closed); const k = yield K('Nhập tùy chọn', [closed ? 'Open' : 'Close', 'Width', 'Taper', 'Reverse', 'Ltypegen', 'Undo', 'eXit'], { def: 'eXit' });
+      if (!k || k === 'eXit') return;
+      if (k === 'Undo') { cad.undo(); if (ids.some((id) => !cad.doc.get(id))) return; continue; }
+      if (k === 'Open' || k === 'Close') all((e) => { e.closed = k === 'Close'; });
+      else if (k === 'Reverse') all(reversePline);
+      else if (k === 'Ltypegen') { const v = yield K('Dạng đường chạy liền qua các đỉnh (PLINEGEN)', ['ON', 'OFF'], { def: cad.doc.get(ids[0]).ltgen ? 'ON' : 'OFF' }); if (v) all((e) => { if (v === 'ON') e.ltgen = true; else delete e.ltgen; }); }
+      else if (k === 'Width') { const w = yield D('Bề rộng mới cho mọi cạnh:', { def: E.PW.global(cad.doc.get(ids[0])) || 0 }); if (typeof w === 'number' && w >= 0) all((e) => e.pts.forEach((p) => E.PW.set(p, w, w))); }
+      else if (k === 'Taper') { // thuôn đều theo chiều dài từ đầu tới cuối đường
+        const a = yield D('Bề rộng đầu đường:', { def: E.PW.of(cad.doc.get(ids[0]).pts[0])[0] }); if (typeof a !== 'number' || a < 0) continue; const b = yield D('Bề rộng cuối đường:', { def: a }); if (typeof b !== 'number' || b < 0) continue;
+        all((e) => { const L = E.length(e); let t = 0; for (const s of E.plineSegs(e)) { const l = E.primLen(s), u = t / L; t += l; E.PW.set(e.pts[s.i], a + (b - a) * u, a + (b - a) * t / L); } });
+      }
+    }
+  });
+
   def('EXPLODE', ['X'], 'Phá vỡ đối tượng', function* (cad) {
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
     let n = 0;
@@ -1044,7 +1083,7 @@
     const ids = editableIds(cad, (yield S()) || []).filter((id) => ['line', 'arc', 'pline'].includes(cad.doc.get(id).type)); if (ids.length < 2) return;
     // Chuyển tất cả về line/arc
     let pieces = [];
-    for (const id of ids) { const e = cad.doc.get(id); pieces.push(...(e.type === 'pline' ? E.explode(e) : [E.clone(e)])); }
+    for (const id of ids) { const e = cad.doc.get(id); pieces.push(...(e.type === 'pline' ? E.explode(e) : [E.clone(e)])); if (E.PW.has(e)) { const S = E.plineSegs(e); pieces.slice(-S.length).forEach((x, i) => { const [u, v] = E.PW.of(e.pts[S[i].i]); x._w = S[i].b < 0 ? [v, u] : [u, v]; }); } } // _w: bề rộng theo chiều của mảnh
     const ends = (s) => s.type === 'line' ? [s.p1, s.p2] : [G.polar(s.c, s.a1, s.r), G.polar(s.c, s.a2, s.r)];
     const chain = [pieces.shift()]; let grew = true;
     while (grew && pieces.length) {
@@ -2367,7 +2406,7 @@
   def('MATCHPROP', ['MA'], 'Sao chép thuộc tính', function* (cad) {
     const r = yield ENT('Chọn đối tượng nguồn:'); if (!r) return; const src = r.e;
     const ids = editableIds(cad, (yield S('Chọn đối tượng đích', { noPre: true })) || []); if (!ids.length) return;
-    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (e.type === 'text' && src.type === 'text') e.h = src.h; } cad.doc.emit('change'); });
+    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
   });
 
   /* ================= TRUY VẤN ================= */
@@ -2401,7 +2440,7 @@
       if (e.type === 'line') s += `\n   Từ ${pp(e.p1)} đến ${pp(e.p2)}  Dài = ${f(G.dist(e.p1, e.p2))}  Góc = ${G.fmt(G.deg(G.normAng(G.ang(e.p1, e.p2))), 4)}°`;
       if (e.type === 'circle') s += `\n   Tâm ${pp(e.c)}  R = ${f(e.r)}  Chu vi = ${f(G.TAU * e.r)}  Diện tích = ${f(Math.PI * e.r * e.r)}`;
       if (e.type === 'arc') s += `\n   Tâm ${pp(e.c)}  R = ${f(e.r)}  Góc đầu = ${G.fmt(G.deg(e.a1), 4)}°  Góc cuối = ${G.fmt(G.deg(e.a2), 4)}°  Dài = ${f(E.length(e))}`;
-      if (e.type === 'pline') s += `\n   ${e.pts.length} đỉnh, ${e.closed ? 'kín' : 'hở'}  Dài = ${f(E.length(e))}${e.closed ? '  Diện tích = ' + f(E.area(e)) : ''}`;
+      if (e.type === 'pline') s += `\n   ${e.pts.length} đỉnh, ${e.closed ? 'kín' : 'hở'}${E.PW.has(e) ? `  Bề rộng = ${E.PW.global(e) != null ? f(E.PW.global(e)) : 'thay đổi'}` : ''}  Dài = ${f(E.length(e))}${e.closed ? '  Diện tích = ' + f(E.area(e)) : ''}`;
       if (e.type === 'ellipse') { const A = CAD.Curves.eAxes(e); s += `\n   Tâm ${pp(e.c)}  Bán trục lớn = ${f(A.a)}  Bán trục nhỏ = ${f(A.b)}  Góc trục = ${G.fmt(G.deg(G.normAng(Math.atan2(e.maj.y, e.maj.x))), 4)}°  Dài = ${f(E.length(e))}${CAD.Curves.eFull(e) ? '  Diện tích = ' + f(E.area(e)) : `  Tham số ${G.fmt(G.deg(e.t1), 4)}° → ${G.fmt(G.deg(e.t2), 4)}°`}`; }
       if (e.type === 'spline') s += `\n   Bậc ${e.deg}, ${e.ctrl.length} đỉnh điều khiển${e.fit ? `, ${e.fit.length} điểm đi qua` : ''}, ${CAD.Curves.sClosedGeom(e) ? 'kín' : 'hở'}  Dài = ${f(E.length(e))}${CAD.Curves.sClosedGeom(e) ? '  Diện tích = ' + f(E.area(e)) : ''}`;
       if (e.type === 'text') s += `\n   "${e.text}"  Cao = ${f(e.h)}  Vị trí ${pp(e.p)}`;

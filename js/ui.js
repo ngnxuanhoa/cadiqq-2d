@@ -45,6 +45,7 @@
     STRETCH: '<path d="M3 6h8v12H3M11 12h10M18 9l3 3-3 3"/>',
     ARRAYRECT: '<rect x="3" y="3" width="6" height="6"/><rect x="15" y="3" width="6" height="6"/><rect x="3" y="15" width="6" height="6"/><rect x="15" y="15" width="6" height="6"/>',
     ARRAYPOLAR: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="4" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="12" cy="20" r="2"/><circle cx="4" cy="12" r="2"/>',
+    PEDIT: '<path d="M3 18l6-9 5 5 7-9"/><path d="M3 21l6-9 5 5 7-9" stroke-dasharray="2 2"/>',
     JOIN: '<path d="M3 17l6-10M15 7l6 10"/><path d="M9 7h6" stroke-dasharray="2 2"/>',
     BREAK: '<path d="M3 12h6M15 12h6"/><path d="M10 8l-2 8M16 8l-2 8"/>',
     MATCHPROP: '<path d="M4 20l7-7M13 3l8 8-6 2-4-4z"/>',
@@ -154,7 +155,7 @@
   const RIBBON = {
     home: [
       { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['REGION', 'Region']] },
-      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BREAK', 'Break']] },
+      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline']] },
       { t: 'Chú thích', big: [['TEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
       { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
@@ -547,14 +548,18 @@
           cl.addEventListener('change', () => app.commit('PROPS', () => { e.closed = cl.value === '1'; })); row('Kín', cl);
           num('Số đỉnh', () => e.pts.length, null, true); num('Chiều dài', () => E.length(e), null, true);
           if (e.closed) num('Diện tích', () => E.area(e), null, true);
+          { const gw = h('input', { type: 'number', step: 'any', min: 0 }), g = E.PW.global(e); gw.value = g == null ? '' : G.fmt(g, p); if (g == null) gw.placeholder = CAD.t('Thay đổi');
+            gw.addEventListener('change', () => { const v = parseFloat(gw.value); if (v >= 0) app.commit('PROPS', () => { e.pts.forEach((q) => E.PW.set(q, v, v)); }); }); row('Bề rộng chung', gw); }
           const vi = h('select'); e.pts.forEach((_, i) => vi.append(h('option', { value: i }, `Đỉnh ${i + 1}`)));
           row('Đỉnh', vi);
           const vx = h('input', { type: 'number', step: 'any' }), vy = h('input', { type: 'number', step: 'any' });
-          const showV = () => { const q = e.pts[+vi.value]; vx.value = G.fmt(q.x, p); vy.value = G.fmt(q.y, p); };
+          const va = h('input', { type: 'number', step: 'any', min: 0 }), vb = h('input', { type: 'number', step: 'any', min: 0 });
+          const showV = () => { const q = e.pts[+vi.value], w = E.PW.of(q); vx.value = G.fmt(q.x, p); vy.value = G.fmt(q.y, p); va.value = G.fmt(w[0], p); vb.value = G.fmt(w[1], p); };
           vi.addEventListener('change', showV); showV();
           vx.addEventListener('change', () => app.commit('PROPS', () => { e.pts[+vi.value].x = parseFloat(vx.value); }));
           vy.addEventListener('change', () => app.commit('PROPS', () => { e.pts[+vi.value].y = parseFloat(vy.value); }));
-          row('Đỉnh X', vx); row('Đỉnh Y', vy);
+          for (const [inp, i] of [[va, 0], [vb, 1]]) inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (v >= 0) app.commit('PROPS', () => { const q = e.pts[+vi.value], w = E.PW.of(q); w[i] = v; E.PW.set(q, w[0], w[1]); }); });
+          row('Đỉnh X', vx); row('Đỉnh Y', vy); row('Bề rộng đầu cạnh', va); row('Bề rộng cuối cạnh', vb);
           break;
         }
         case 'text': {
@@ -1414,6 +1419,7 @@
       const build = () => {
         const p = st.p; grid.innerHTML = '';
         const f = (k, lbl) => { const i = h('input', { type: 'number', step: 'any', value: p[k] }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v)) p[k] = v; }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
+        const sel = (k, lbl, L) => { const i = h('select'); L.forEach(([v, t]) => i.append(h('option', { value: v }, CAD.t(t)))); const cur = +p[k] || 0; if (!L.some(([v]) => v === cur)) i.append(h('option', { value: cur }, String(cur))); i.value = String(cur); i.addEventListener('change', () => { p[k] = +i.value; }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
         const blk = h('select'); if (p.dimblk === 'dot') p.dimblk = '_DotSmall';
         const AR = E.Arrows, own = Object.entries(app.doc.blocks).filter(([k, b]) => !/^[*_]/.test(k) && b.ents && b.ents.length && !(b.xref)).map(([k, b]) => b.name || k).sort();
         const std = AR.list.map((a) => a[0]), known = new Set(['closed', 'tick', ...std, ...own]); if (!known.has(p.dimblk)) { const s = std.find((x) => x.toUpperCase() === String(p.dimblk).toUpperCase()); if (s) p.dimblk = s; else own.unshift(p.dimblk); }
@@ -1423,6 +1429,11 @@
         const post = h('input', { type: 'text', value: p.dimpost || '' }); post.addEventListener('change', () => { p.dimpost = post.value; });
         grid.append(f('dimtxt', 'Cao chữ'), f('dimasz', 'Cỡ mũi tên'), f('dimexo', 'Hở đường gióng'), f('dimexe', 'Vượt đường gióng'),
           f('dimgap', 'Khe chữ'), f('dimdec', 'Số thập phân'), f('dimadec', 'TP góc'), f('dimscale', 'Tỉ lệ tổng (DIMSCALE)'),
+          sel('dimtad', 'Vị trí chữ (DIMTAD)', [[1, 'Trên đường kích thước'], [0, 'Giữa đường kích thước'], [4, 'Dưới đường kích thước']]),
+          sel('dimatfit', 'Khi chật (DIMATFIT)', [[3, 'Chữ hoặc mũi tên ra ngoài, cách vừa nhất'], [1, 'Mũi tên ra ngoài trước'], [2, 'Chữ ra ngoài trước'], [0, 'Cả chữ và mũi tên ra ngoài']]),
+          sel('dimtmove', 'Chữ không vừa đặt ở (DIMTMOVE)', [[0, 'Cạnh đường gióng'], [1, 'Phía trên, có đường dẫn'], [2, 'Phía trên, không đường dẫn']]),
+          sel('dimtix', 'Luôn giữ chữ ở giữa (DIMTIX)', [[0, 'Không'], [1, 'Có']]), sel('dimsoxd', 'Bỏ mũi tên khi không vừa (DIMSOXD)', [[0, 'Không'], [1, 'Có']]),
+          sel('dimtofl', 'Luôn vẽ nét giữa hai đường gióng (DIMTOFL)', [[1, 'Có'], [0, 'Không']]),
           h('div', { class: 'field' }, h('label', {}, 'Ký hiệu đầu'), blk), h('div', { class: 'field' }, h('label', {}, 'Hậu tố'), post));
       };
       pick.addEventListener('change', () => { st = work.find((x) => x.n === pick.value) || st; build(); });

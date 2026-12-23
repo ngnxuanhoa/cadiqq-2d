@@ -151,6 +151,12 @@
     return { main };
   }
   const base = Object.assign({}, E);
+  /** Bề rộng chữ kể cả phần dung sai (để biết chữ có vừa giữa hai đường gióng không) */
+  E.dimTextWidth = (e, st, s, th) => {
+    if (!e.tol || !e.tol.mode || e.tol.mode === 'none') return base.dimTextWidth(e, st, s, th);
+    const P = tolParts(e, st), h2 = th * (st.dimtfac || 0.7), gap = st.dimgap * (st.dimscale || 1); const w = P.main ? CAD.measureText(P.main, th) : 0;
+    return w + (P.up != null ? gap * 0.6 + (P.paren ? 2 * CAD.measureText('(', th) : 0) + Math.max(CAD.measureText(P.up, h2), CAD.measureText(P.lo, h2)) : 0) + (P.box ? 2 * gap : 0);
+  };
   E.dimGeom = (e, st0) => {
     const g = base.dimGeom(e, st0);
     if (!e.tol || !e.tol.mode || e.tol.mode === 'none' || !g.texts.length) return g;

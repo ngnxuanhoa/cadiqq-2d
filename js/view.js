@@ -147,6 +147,8 @@
       this.invalidate();
     }
     /** Bộ nhớ đệm hình học (kích thước, khối) — xoá khi bản vẽ thay đổi */
+    /** Phần tô của đa tuyến có bề rộng (dash: mẫu nét đứt theo đơn vị bản vẽ) */
+    widePolys(e, dash) { const k = dash.join(), c = this.cached(e, 'wide', () => ({})); if (c.k !== k) { c.k = k; c.v = E.PW.polys(e, dash); } return c.v; }
     cached(e, k, f) { let m = this.gc.get(e); if (!m) { m = {}; this.gc.set(e, m); } if (!(k in m)) m[k] = f(); return m[k]; }
 
     redraw() {
@@ -358,17 +360,25 @@
         const visible = (x) => { let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
         const proc = (e, b) => {
           const t = e.type;
-          if (fast && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
-            const sk = ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : '');
+          if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
+            const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)); // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
+            const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
             let S = sty.get(sk);
             if (!S) {
-              const st = ov ? this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0) : this.strokeStyle(e, d.colorOf(e), d.ltOf(e), d.lwOf(e));
+              const st = ov ? this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0) : this.strokeStyle(e, d.colorOf(e), d.ltOf(e), wd ? 0 : d.lwOf(e));
               const tot = st.dash.length ? st.dash.reduce((a, v) => a + v, 0) : 0; // chu kỳ nét đứt (đơn vị bản vẽ)
-              S = { path: bucket(st), tot, solid: tot ? bucket({ color: st.color, width: st.width, dash: [] }) : null }; sty.set(sk, S);
+              S = { path: bucket(st), st, tot, solid: tot ? bucket({ color: st.color, width: st.width, dash: [] }) : null }; sty.set(sk, S);
             }
             const path = S.path;
-            if (b.maxx - b.minx < tiny && b.maxy - b.miny < tiny) { const X = k * b.minx + tx, Y = ty - k * b.miny; path.moveTo(X, Y); path.lineTo(X + 0.8, Y); } // nhỏ hơn 1 điểm ảnh
-            else if (t === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) { if (S.tot) this.devPathLT(path, S.solid, S.tot, q, k, tx, ty); else this.devPath(path, q, k, tx, ty); } } // vùng: từng vòng như đa tuyến kín
+            if (b.maxx - b.minx < tiny && b.maxy - b.miny < tiny) { const X = k * b.minx + tx, Y = ty - k * b.miny; path.moveTo(X, Y); path.lineTo(X + 0.8, Y); return; } // nhỏ hơn 1 điểm ảnh
+            if (wd) {
+              if (ov) for (const [p, q] of this.cached(e, 'wout', () => E.PW.outline(e))) { path.moveTo(k * p.x + tx, ty - k * p.y); path.lineTo(k * q.x + tx, ty - k * q.y); } // chọn, rê chuột: viền phần tô
+              else {
+                const fk = S.st.color + '|w'; let f = fills.get(fk); if (!f) { f = new Path2D(); f.col = S.st.color; fills.set(fk, f); }
+                for (const P of this.widePolys(e, S.st.dash)) { f.moveTo(k * P[0].x + tx, ty - k * P[0].y); for (let i = 1; i < P.length; i++) f.lineTo(k * P[i].x + tx, ty - k * P[i].y); }
+              }
+            }
+            if (t === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) { if (S.tot) this.devPathLT(path, S.solid, S.tot, q, k, tx, ty); else this.devPath(path, q, k, tx, ty); } } // vùng: từng vòng như đa tuyến kín
             else if (S.tot && (t === 'line' || (t === 'pline' && !e.ltgen))) this.devPathLT(path, S.solid, S.tot, e, k, tx, ty);
             else this.devPath(path, e, k, tx, ty);
             return;
@@ -413,7 +423,7 @@
         }
         if (!strokes.size && !fills.size) continue;
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.lineJoin = 'round';
-        for (const [col, f] of fills) { c.fillStyle = col; c.fill(f); }
+        for (const [col, f] of fills) { c.fillStyle = f.col || col; c.fill(f); }
         for (const { st, path } of strokes.values()) {
           // nét mảnh (≤ 1,5 điểm ảnh) vẽ đúng 1 điểm ảnh: trình duyệt dùng đường "hairline" nhanh gấp nhiều lần
           let w = st.width * k; const thin = w <= 1.5; if (thin) w = 1;
@@ -596,6 +606,11 @@
         case 'line': case 'circle': case 'arc': case 'ellipse': case 'spline': c.beginPath(); this.pathEntity(c, e); c.stroke(); break;
         case 'region': for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) this.drawEntity(q, color, lt, lw, dashPx, extraPx); break;
         case 'pline': {
+          if (this.cached(e, 'wd', () => E.PW.has(e))) {
+            c.lineWidth = (1 + extraPx) * px; c.beginPath();
+            if (dashPx) { for (const [p, q] of this.cached(e, 'wout', () => E.PW.outline(e))) { c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); } c.stroke(); } else {
+              for (const P of this.widePolys(e, st.dash)) { c.moveTo(P[0].x, P[0].y); for (let i = 1; i < P.length; i++) c.lineTo(P[i].x, P[i].y); c.closePath(); } c.fill(); }
+          }
           c.beginPath(); const segs = this.cached(e, 'segs', () => E.plineSegs(e));
           if (!segs.length && e.pts.length) { c.moveTo(e.pts[0].x, e.pts[0].y); c.lineTo(e.pts[0].x, e.pts[0].y); }
           segs.forEach((s, i) => {
@@ -826,6 +841,11 @@
           g.arrows.forEach((a) => out.push(`<polygon points="${(a.pts || E.arcPts(a.c, a.r, 0, 0, true)).map(tx).join(' ')}" fill="${col}"/>`));
           g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, col)));
           return;
+        }
+        if (E.PW.has(e)) { // đa tuyến có bề rộng: phần tô (nét đứt đã cắt sẵn), chỗ bề rộng 0 vẫn có nét mảnh
+          out.push(`<path fill="${col}" d="${E.PW.polys(e, L && L.pat.length ? L.pat.map((v) => Math.max(Math.abs(v) * k, 0.1)) : null).map((P) => 'M' + P.map(tx).join(' L') + ' Z').join(' ')}"/>`);
+          const n = e.closed ? e.pts.length : e.pts.length - 1; let thin = false; for (let i = 0; i < n; i++) { const [a, b] = E.PW.of(e.pts[i]); if (!(a > 0) || !(b > 0)) thin = true; }
+          if (thin) for (const pl of E.tess(e, d)) out.push(`<polyline points="${pl.map(tx).join(' ')}" fill="none" stroke="${col}" stroke-width="0.13"${dash}/>`); return;
         }
         for (const pl of E.tess(e, d)) out.push(`<polyline points="${pl.map(tx).join(' ')}" ${st}/>`);
       };

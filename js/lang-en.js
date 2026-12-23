@@ -964,5 +964,13 @@
     'Tên kiểu chữ:': 'Text style name:', 'Phông chữ (tên tệp .ttf/.shx):': 'Font (.ttf/.shx file name):', 'Chiều cao (0 = hỏi khi viết):': 'Height (0 = ask when writing):',
     'Hệ số rộng:': 'Width factor:', 'Góc nghiêng (độ):': 'Oblique angle (°):', 'Tên kiểu mới (lưu biến hiện hành):': 'New style name (saves current variables):',
     'Tên kiểu đặt hiện hành:': 'Style name to make current:',
+    'Bề rộng hiện tại = {}': 'Current line-width is {}', 'Bề rộng đầu cạnh:': 'Specify starting width:', 'Bề rộng cuối cạnh:': 'Specify ending width:', 'Nửa bề rộng đầu cạnh:': 'Specify starting half-width:', 'Nửa bề rộng cuối cạnh:': 'Specify ending half-width:', 'Bề rộng nét:': 'Specify line width for rectangles:',
+    'Sửa đa tuyến (kín/hở, bề rộng, đảo chiều, dạng đường qua đỉnh)': 'Edit polylines (closed/open, width, direction, linetype generation)', 'Chọn đa tuyến': 'Select polylines', 'Không có đa tuyến nào được chọn.': 'No polylines selected.', 'Nhập tùy chọn': 'Enter an option',
+    'Dạng đường chạy liền qua các đỉnh (PLINEGEN)': 'Polyline linetype generation (PLINEGEN)', 'Bề rộng mới cho mọi cạnh:': 'Specify new width for all segments:', 'Bề rộng đầu đường:': 'Width at the start of the polyline:', 'Bề rộng cuối đường:': 'Width at the end of the polyline:',
+    'Bề rộng chung': 'Global width', 'Thay đổi': 'Varies', 'Bề rộng đầu cạnh': 'Segment start width', 'Bề rộng cuối cạnh': 'Segment end width',
+    'Vị trí chữ (DIMTAD)': 'Text placement (DIMTAD)', 'Trên đường kích thước': 'Above the dimension line', 'Giữa đường kích thước': 'Centered on the dimension line', 'Dưới đường kích thước': 'Below the dimension line',
+    'Khi chật (DIMATFIT)': 'When there is no room (DIMATFIT)', 'Chữ hoặc mũi tên ra ngoài, cách vừa nhất': 'Move text or arrows, whichever fits best', 'Mũi tên ra ngoài trước': 'Move arrows first', 'Chữ ra ngoài trước': 'Move text first', 'Cả chữ và mũi tên ra ngoài': 'Move both text and arrows',
+    'Chữ không vừa đặt ở (DIMTMOVE)': 'Text that does not fit goes (DIMTMOVE)', 'Cạnh đường gióng': 'Beside the extension line', 'Phía trên, có đường dẫn': 'Above, with a leader', 'Phía trên, không đường dẫn': 'Above, without a leader',
+    'Luôn giữ chữ ở giữa (DIMTIX)': 'Always keep text between extension lines (DIMTIX)', 'Bỏ mũi tên khi không vừa (DIMSOXD)': 'Suppress arrows that do not fit (DIMSOXD)', 'Luôn vẽ nét giữa hai đường gióng (DIMTOFL)': 'Always draw a line between extension lines (DIMTOFL)',
   };
 })(globalThis.CAD = globalThis.CAD || {});

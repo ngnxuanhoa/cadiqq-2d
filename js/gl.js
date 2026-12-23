@@ -832,6 +832,16 @@
         for (const q of g.texts) pushText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va, wf: q.wf, style: q.style }, owner, color);
       };
       const DIMS = { dim: 1, fcf: 1 };
+      // Đa tuyến có bề rộng: phần tô (tam giác) + tim nét mảnh. Dạng đường đứt: chiều dài nét phụ thuộc mức thu phóng → Canvas2D vẽ
+      const isWide = (x) => x.type === 'pline' && E.PW.has(x);
+      const wideOk = (x) => { if (!FILL) return false; const L = CAD.LINETYPES[doc.ltOf(x)]; return !(L && L.pat.length); };
+      const wideTris = (x) => { const T = []; for (const P of E.PW.polys(x)) for (let i = 2; i < P.length; i++) T.push(P[0].x, P[0].y, P[i - 1].x, P[i - 1].y, P[i].x, P[i].y); return T; };
+      const thinOf = (x) => ({ type: 'line', layer: x.layer, color: x.color, lt: x.lt, lts: x.lts, lw: 0 });
+      const putLine = (x, owner) => {
+        if (!isWide(x)) { push(styleOf(x), tess(x, tol), owner); return; }
+        push(styleOf(thinOf(x)), tess(x, tol), owner); let T = wideTris(x); if (CP) T = CAD.XClip.clipTris(CP, T, 2);
+        if (T.length) { const s = kindStyle('f', doc.colorOf(x)), st = s.n; vtxs(s, T, 0, -1); mark(s, st, owner); }
+      };
       /* Khối chèn nhiều lần: chia nét định nghĩa khối MỘT lần (toạ độ khối, theo mức chi tiết), mỗi bản chèn chỉ biến đổi đỉnh
          (xoay + co giãn đều + dời — phép đồng dạng giữ đúng quãng đường nét đứt, chữ, mật độ mẫu mặt cắt). Lớp "0" / BYBLOCK
          giải theo bản chèn như CAD.Blocks.expand. Bản chèn lật, co giãn không đều, thuộc tính, khối động, mảng: đường cũ. */
@@ -858,11 +868,13 @@
         const id = { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0', color: 'BYBLOCK', lt: 'BYBLOCK', lw: -2 };
         const xs = CAD.Blocks.expand(id, doc); S = null;
         if (xs.length) {
-          const lines = new Map(), texts = new Map(), hatches = [], curves = []; let hs = 0, bad = false;
+          const lines = new Map(), texts = new Map(), hatches = [], curves = [], wides = []; let hs = 0, bad = false;
           const grp = (m, x) => { const k = descKey(x); let g = m.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; m.set(k, g); } return g.a; };
           for (const x of xs) {
             const xt = x.type; if (x.clipP) { bad = true; break; } // khối con có vùng cắt XCLIP: đường cũ
-            if (SIMPLE[xt]) { if (straight(x)) { const a = grp(lines, x); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(x); }
+            if (isWide(x)) { // bề rộng theo khối, dạng đường xét theo từng bản chèn (emitInst)
+              if (!FILL) { bad = true; break; } wides.push({ x: thinOf(x), tri: Float64Array.from(wideTris(x)) }); const y = Object.assign({}, x, { lw: 0 }); if (straight(x)) { const a = grp(lines, y); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(y);
+            } else if (SIMPLE[xt]) { if (straight(x)) { const a = grp(lines, x); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(x); }
             else if (TEXTY[xt]) {
               const tx = asText(x); const SX = CAD.SHX && tx.text && tx.h > 0 ? CAD.SHX.strokes(tx, doc) : null;
               if (SX) { const a = grp(lines, Object.assign({}, x, { lt: 'CONTINUOUS' })); for (const P of SX) segsOf(a, P); continue; } // phông nét SHX
@@ -876,7 +888,7 @@
               hatches.push({ x: { type: 'hatch', layer: x.layer, color: x.color, lt: x.lt, lts: 1, lw: x.lw }, tri: Float64Array.from(j.tri), segs: j.segs ? Float64Array.from(j.segs) : null, sp: j.sp });
             } else { bad = true; break; } // kích thước, chữ nhiều dòng... trong khối: đường cũ
           }
-          if (!bad) S = { lines, texts: [...texts.values()].map((g) => ({ x: g.x, f: Float64Array.from(g.a) })), hatches, curves, hs };
+          if (!bad) S = { lines, texts: [...texts.values()].map((g) => ({ x: g.x, f: Float64Array.from(g.a) })), hatches, curves, wides, hs };
         }
         BC.set(key, S); return S;
       };
@@ -884,13 +896,14 @@
         const S = baseOf(name); if (!S) return null;
         const lines = new Map(); for (const [k, g] of S.lines) lines.set(k, { x: g.x, a: g.a.slice() });
         for (const x of S.curves) { const k = descKey(x); let g = lines.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; lines.set(k, g); } for (const P of tess(x, ltol)) segsOf(g.a, P); }
-        return { lines: [...lines.values()].map((g) => ({ x: g.x, f: Float64Array.from(g.a) })), texts: S.texts, hatches: S.hatches, hs: S.hs };
+        return { lines: [...lines.values()].map((g) => ({ x: g.x, f: Float64Array.from(g.a) })), texts: S.texts, hatches: S.hatches, wides: S.wides, hs: S.hs };
       };
       // giải thuộc tính con theo bản chèn (lớp 0 → lớp bản chèn, BYBLOCK → của bản chèn)
       const resolve = (x, e, type) => ({ type, layer: x.layer === '0' ? e.layer : x.layer, color: x.color === 'BYBLOCK' ? e.color : x.color, lt: x.lt === 'BYBLOCK' ? e.lt : x.lt, lts: x.lts, lw: x.lw === -2 ? e.lw : x.lw });
       const XF = XF_JS; // (vòng lặp ngắn trên dữ liệu đã có sẵn trong JS: chép sang WASM rồi chép về còn chậm hơn)
       const emitInst = (e, B) => {
         if (B.hs && self.hsegs + B.hs > HSEG_MAX) return false;
+        const wds = B.wides.map((g) => ({ x: resolve(g.x, e, 'line'), tri: g.tri })); if (wds.some((g) => visible(g.x) && !wideOk(g.x))) return false;
         const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy, r = e.rot || 0, co = Math.cos(r), si = Math.sin(r);
         const m0 = sx * co, m1 = sx * si, m2 = -sy * si, m3 = sy * co, s0 = Math.abs(sx); const tx = e.p.x - ox, ty = e.p.y - oy; // xoay·co giãn (có thể lật)
         const put = (s, src, stride, kind, z, sp) => { // ghi đỉnh đã biến đổi vào cuối lô s
@@ -910,6 +923,7 @@
           if (h.tri.length) { const s = kindStyle('f', color); addRec(e, s, put(s, h.tri, 2, 2, z, h.sp * s0), h.tri.length / 2); }
           if (h.segs && h.segs.length) { const s = kindStyle('hl', color); addRec(e, s, put(s, h.segs, 2, 2, z, h.sp * s0), h.segs.length / 2); }
         }
+        for (const g of wds) { if (!visible(g.x) || !g.tri.length) continue; setLay(e.layer, g.x.layer); const s = kindStyle('f', doc.colorOf(g.x)); addRec(e, s, put(s, g.tri, 2, 2, -1, 0), g.tri.length / 2); }
         self.hsegs += B.hs;
         return true;
       };
@@ -917,7 +931,7 @@
       const done = (e) => { if (!rec.has(e)) rec.set(e, []); cnt.ents++; return true; };
       const one = (e) => {
         const t = e.type; setLay(e.layer, e.layer);
-        if (SIMPLE[t]) { if (!visible(e)) return false; push(styleOf(e), tess(e, tol), e); return done(e); }
+        if (SIMPLE[t]) { if (!visible(e) || (isWide(e) && !wideOk(e))) return false; putLine(e, e); return done(e); }
         if (TEXTY[t]) { if (visible(e) && pushText(asText(e), e)) { cnt.texts++; return done(e); } return false; } // không có atlas: chỉ chữ phông nét SHX
         if (t === 'hatch' && visible(e)) { const j = prepHatch(e); if (!j) return false; putHatch(e, j, e); cnt.hatches++; return done(e); }
         if (DIMS[t] && visible(e)) { const g = prepDim(e); if (!g) return false; putDim(e, g, e); cnt.dims++; return done(e); }
@@ -929,13 +943,13 @@
           for (const x of xs) {
             if (!visible(x)) { jobs.push(null); continue; }
             const xt = x.type; let j = null;
-            if (SIMPLE[xt]) j = 1; else if (AT && TEXTY[xt]) j = !x.text || AT.glyphsOk(asText(x).text) ? 1 : null;
+            if (SIMPLE[xt]) j = isWide(x) && !wideOk(x) ? null : 1; else if (AT && TEXTY[xt]) j = !x.text || AT.glyphsOk(asText(x).text) ? 1 : null;
             else if (xt === 'hatch') j = prepHatch(x); else if (DIMS[xt]) j = prepDim(x);
             if (!j) { cnt.skipped++; return false; } jobs.push(j);
           }
           xs.forEach((x, i) => {
             const j = jobs[i]; if (!j) return; const xt = x.type; setLay(e.layer, x.layer); CP = x.clipP || null;
-            if (SIMPLE[xt]) push(styleOf(x), tess(x, tol), e); else if (TEXTY[xt]) pushText(asText(x), e);
+            if (SIMPLE[xt]) putLine(x, e); else if (TEXTY[xt]) pushText(asText(x), e);
             else if (xt === 'hatch') putHatch(x, j, e); else putDim(x, j, e);
           }); CP = null;
           return done(e);

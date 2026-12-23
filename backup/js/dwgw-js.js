@@ -439,14 +439,16 @@
       LWPOLYLINE(d, r) {
         const xs = fall(r, 10), ys = fall(r, 20); const pts = xs.map((x, i) => ({ x: pf(x) || 0, y: pf(ys[i]) || 0, b: 0 }));
         // độ phình (42) gắn với đỉnh đứng trước
-        { let i = -1; for (const [c, v] of r.body) { if (c === 10) i++; else if (c === 42 && i >= 0) pts[i].b = pf(v) || 0; } }
+        { let i = -1; for (const [c, v] of r.body) { if (c === 10) i++; else if (i >= 0 && (c === 42 || c === 40 || c === 41)) pts[i][c === 42 ? 'b' : c === 40 ? 's' : 'e'] = pf(v) || 0; } }
+        const nw = pts.some((p) => p.s || p.e);
         const fl70 = fn(r, 70); const cw = fn(r, 43), el = fn(r, 38), th = fn(r, 39), ex = ext3(r);
         const nb = pts.some((p) => p.b);
-        let fl = 0; if (fl70 & 1) fl |= 512; if (fl70 & 128) fl |= 256; if (cw) fl |= 4; if (el) fl |= 8; if (th) fl |= 2; if (!(ex.x === 0 && ex.y === 0 && ex.z === 1)) fl |= 1; if (nb) fl |= 16;
+        let fl = 0; if (fl70 & 1) fl |= 512; if (fl70 & 128) fl |= 256; if (cw) fl |= 4; if (el) fl |= 8; if (th) fl |= 2; if (!(ex.x === 0 && ex.y === 0 && ex.z === 1)) fl |= 1; if (nb) fl |= 16; if (nw) fl |= 32;
         d.bs(fl); if (fl & 4) d.bd(cw); if (fl & 8) d.bd(el); if (fl & 2) d.bd(th); if (fl & 1) d.bd3(ex);
-        d.bl(pts.length); if (nb) d.bl(pts.length);
+        d.bl(pts.length); if (nb) d.bl(pts.length); if (nw) d.bl(pts.length);
         pts.forEach((p, i) => { if (!i) d.rd2(p); else { d.dd(p.x, pts[i - 1].x); d.dd(p.y, pts[i - 1].y); } });
         if (nb) for (const p of pts) d.bd(p.b);
+        if (nw) for (const p of pts) { d.bd(p.s || 0); d.bd(p.e || 0); }
       },
       SPLINE(d, r) {
         const fl = fn(r, 70), deg = fn(r, 71, 3); const knots = fall(r, 40).map(Number); const cx = fall(r, 10), cy = fall(r, 20), cz = fall(r, 30), wts = fall(r, 41).map(Number);

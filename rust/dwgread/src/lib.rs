@@ -975,7 +975,8 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         }
         "VERTEX_2D" => {
             set(o, K::flags, n(r.rc())); set(o, K::p, p3(r.bd3()));
-            let sw = r.bd(); if sw >= 0.0 { r.bd(); }
+            let sw = r.bd(); let (sw, ew) = if sw >= 0.0 { (sw, r.bd()) } else { (-sw, -sw) }; // âm: hai đầu bằng nhau
+            if sw != 0.0 || ew != 0.0 { set(o, K::w, Val::A(vec![n(sw), n(ew)])); }
             set(o, K::bulge, n(r.bd()));
             Spec::None
         }
@@ -1195,7 +1196,8 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             let mut ids = Vec::new(); while k < ni && k < 10_000_000 { ids.push(n(r.bl() as f64)); k += 1; }
             if ni == np && ids.iter().any(|x| !matches!(x, Val::N(y) if *y == 0.0)) { set(o, K::vid, Val::A(ids)); } // mã đỉnh (ràng buộc hình học trỏ tới)
             let mut k = 0;
-            while k < nw && k < 10_000_000 { r.bd(); r.bd(); k += 1; }
+            let mut ws = Vec::new(); while k < nw && k < 10_000_000 { ws.push(n(r.bd())); ws.push(n(r.bd())); k += 1; }
+            if ws.iter().any(|x| !matches!(x, Val::N(y) if *y == 0.0)) { set(o, K::w, Val::A(ws)); } // bề rộng đầu / cuối từng cạnh
             Spec::None
         }
         "HATCH" => return hatch(r, o, v, hatch_paths),

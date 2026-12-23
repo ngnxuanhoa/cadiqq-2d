@@ -388,7 +388,8 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             g.push((70, GV::N(if truthy(gv(o, K::closed)) { 1.0 } else { 0.0 } + if truthy(gv(o, K::plgen)) { 128.0 } else { 0.0 })));
             if let Some(cw) = gn(o, K::cw) { if tn(cw) { g.push((43, GV::N(cw))); } }
             let bl: Vec<f64> = garr(o, K::bulge).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
-            for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10, p); if let Some(&b) = bl.get(i) { if tn(b) { g.push((42, GV::N(b))); } } if let Some(Val::N(q)) = garr(o, K::vid).and_then(|a| a.get(i)) { g.push((91, GV::N(*q))); } else if let Some(&q) = x.vids.get(&hk(handle)).and_then(|a| a.get(i)) { g.push((91, GV::N(q))); } }
+            let ws: Vec<f64> = garr(o, K::w).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
+            for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10, p); if let (Some(&s), Some(&e)) = (ws.get(2 * i), ws.get(2 * i + 1)) { if tn(s) || tn(e) { g.push((40, GV::N(s))); g.push((41, GV::N(e))); } } if let Some(&b) = bl.get(i) { if tn(b) { g.push((42, GV::N(b))); } } if let Some(Val::N(q)) = garr(o, K::vid).and_then(|a| a.get(i)) { g.push((91, GV::N(*q))); } else if let Some(&q) = x.vids.get(&hk(handle)).and_then(|a| a.get(i)) { g.push((91, GV::N(q))); } }
             ez!();
         }
         "SPLINE" => {
@@ -469,7 +470,9 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
                     let p = match gpt(v, K::p) { Some(p) => p, None => continue }; // mặt của lưới đa diện: không có toạ độ
                     let b = gn(v, K::bulge).filter(|b| tn(*b)).unwrap_or(0.0);
                     let f = gn(v, K::flags).filter(|f| tn(*f)).unwrap_or(0.0);
-                    vs.push(vec![(10, GV::N(p.0)), (20, GV::N(p.1)), (42, GV::N(b)), (70, GV::N(f))]);
+                    let mut q = vec![(10, GV::N(p.0)), (20, GV::N(p.1)), (42, GV::N(b)), (70, GV::N(f))];
+                    if let Some([Val::N(s), Val::N(e)]) = garr(v, K::w).map(|a| a.as_slice()) { q.push((40, GV::N(*s))); q.push((41, GV::N(*e))); }
+                    vs.push(q);
                 }
             }
             rec.vertices = Some(vs);

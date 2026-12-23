@@ -124,13 +124,15 @@
         return [Object.assign(o, { type: 'arc', c: fx(pt(rec, 10)), r: gn(rec, 40), a1: G.normAng(a1), a2: G.normAng(a2) })];
       }
       case 'LWPOLYLINE': {
-        const pts = []; let cur = null;
+        const pts = []; let cur = null; const cw = gn(rec, 43); // 43: bề rộng chung; 40 / 41: đầu / cuối từng cạnh
         for (const [c, v] of rec.g) {
-          if (c === 10) { cur = { x: +v, y: 0, b: 0 }; pts.push(cur); }
+          if (c === 10) { cur = { x: +v, y: 0, b: 0 }; if (cw > 0) { cur.sw = cw; cur.ew = cw; } pts.push(cur); }
           else if (c === 20 && cur) cur.y = +v;
           else if (c === 42 && cur) cur.b = +v;
+          else if (c === 40 && cur && !(cw > 0) && +v > 0) cur.sw = +v;
+          else if (c === 41 && cur && !(cw > 0) && +v > 0) cur.ew = +v;
         }
-        const P = pts.map((p) => flip ? { x: -p.x, y: p.y, b: -p.b } : p);
+        const P = pts.map((p) => flip ? Object.assign(p, { x: -p.x, b: -p.b }) : p);
         const f70 = pi(gv(rec, 70, '0')); if (f70 & 128) o.ltgen = true; // PLINEGEN: nét đứt liền qua các đỉnh
         return [Object.assign(o, { type: 'pline', pts: P, closed: !!(f70 & 1) })];
       }
@@ -138,8 +140,8 @@
         { const xs = curveX(rec); if (xs) return [Object.assign(o, xs)]; }
         const f = pi(gv(rec, 70, '0'));
         if (f & (16 | 64)) { ctx.unsupported['POLYLINE 3D-MESH'] = (ctx.unsupported['POLYLINE 3D-MESH'] || 0) + 1; return []; }
-        const pts = rec.vertices.filter((v) => !(pi(gv(v, 70, '0')) & 16)).map((v) => ({ x: gn(v, 10), y: gn(v, 20), b: gn(v, 42) }));
-        const P = pts.map((p) => flip ? { x: -p.x, y: p.y, b: -p.b } : p);
+        const pts = rec.vertices.filter((v) => !(pi(gv(v, 70, '0')) & 16)).map((v) => E.PW.set({ x: gn(v, 10), y: gn(v, 20), b: gn(v, 42) }, gn(v, 40, gn(rec, 40)), gn(v, 41, gn(rec, 41)))); // không ghi ở đỉnh: bề rộng mặc định của cả đường
+        const P = pts.map((p) => flip ? Object.assign(p, { x: -p.x, b: -p.b }) : p);
         if (f & 128) o.ltgen = true; // PLINEGEN
         return [Object.assign(o, { type: 'pline', pts: P, closed: !!(f & 1) })];
       }
@@ -317,11 +319,13 @@
      ts: kiểu chữ (tên, phông, phông lớn, cao cố định, hệ số rộng, góc nghiêng độ, cờ 70, cờ sinh 71); ds: kiểu kích thước
      (p: các biến CADIQQ dùng để vẽ, g: mọi mã DXF khác để ghi lại nguyên vẹn, tsn: kiểu chữ); gr: nhóm (id đối tượng).
      Chỉ tạo khi bản vẽ có hơn kiểu mặc định hoặc có nhóm. */
-  const DSP = [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimtfac', 146], ['dimdec', 271, 1], ['dimadec', 179, 1], ['dimtdec', 272, 1]];
+  const DSP = [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimtfac', 146], ['dimdec', 271, 1], ['dimadec', 179, 1], ['dimtdec', 272, 1], ['dimtad', 77, 1], ['dimatfit', 289, 1], ['dimtix', 174, 1], ['dimtmove', 279, 1], ['dimtofl', 172, 1], ['dimsoxd', 175, 1]];
+  const DFIT = ['dimtad', 'dimatfit', 'dimtix', 'dimtmove', 'dimtofl', 'dimsoxd']; // cách xếp chữ và mũi tên khi chật
   /** Biến vẽ kích thước từ mã DXF của một DIMSTYLE (m: mã → giá trị) */
   function dsProps(m) {
     const p = Object.assign({}, CAD.DEFAULT_DIMSTYLE);
     for (const [k, c, i] of DSP) if (m.has(c)) { const v = i ? pi(m.get(c)) : pf(m.get(c)); if (isFinite(v)) p[k] = v; }
+    if (m.has(100) || m.has(105)) { if (!m.has(77)) p.dimtad = 0; if (!m.has(172)) p.dimtofl = 0; } // R13+: AutoCAD bỏ qua mã bằng mặc định gốc của nó (0). R12 luôn ghi đủ; thiếu là bản CADIQQ cũ ghi
     const post = String(m.get(3) || ''); if (post) p.dimpost = post.includes('<>') ? post.split('<>')[1] : post;
     if (pf(m.get(142)) > 0) p.dimblk = 'tick';
     return p;
@@ -373,11 +377,11 @@
     const h = r.header || {};
     const cts = h.$TEXTSTYLE ? nm(h.$TEXTSTYLE[7]) : 'Standard', cds = h.$DIMSTYLE ? nm(h.$DIMSTYLE[2]) : 'Standard';
     const std = (x) => !x || x.toUpperCase() === 'STANDARD';
-    if (ts.length <= 1 && ds.length <= 1 && !gr.length && std(cts) && std(cds) && !ds.some((d) => d.bk)) { const a = hdrArrows(r.header || {}, doc); if (!a || a.dimblk === 'closed' && !a.dimblk1) return; if (!ds.length) { if (!(doc.dimStyle.dimblk === 'tick')) { Object.assign(doc.dimStyle, a); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k]; } return; } }
+    if (ts.length <= 1 && ds.length <= 1 && !gr.length && std(cts) && std(cds) && !ds.some((d) => d.bk)) { if (ds.length) for (const k of DFIT) if (!h['$' + k.toUpperCase()] && ds[0].p[k] != null) doc.dimStyle[k] = ds[0].p[k]; const a = hdrArrows(r.header || {}, doc); if (!a || a.dimblk === 'closed' && !a.dimblk1) return; if (!ds.length) { if (!(doc.dimStyle.dimblk === 'tick')) { Object.assign(doc.dimStyle, a); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k]; } return; } }
     doc.syms = { ts, cts: cts || 'Standard', ds, cds: cds || 'Standard', gr };
     const cur = ds.find((d) => d.n.toUpperCase() === doc.syms.cds.toUpperCase());
     if (cur) { // kiểu hiện hành: biến của kiểu + biến header (ghi đè hiện hành)
-      const D = doc.dimStyle, ov = {}; for (const [k, v] of [['dimscale', '$DIMSCALE'], ['dimtxt', '$DIMTXT'], ['dimasz', '$DIMASZ'], ['dimdec', '$DIMDEC']]) if (h[v]) ov[k] = D[k];
+      const D = doc.dimStyle, ov = {}; for (const [k, v] of [['dimscale', '$DIMSCALE'], ['dimtxt', '$DIMTXT'], ['dimasz', '$DIMASZ'], ['dimdec', '$DIMDEC'], ...DFIT.map((k) => [k, '$' + k.toUpperCase()])]) if (h[v]) ov[k] = D[k];
       if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) ov.dimblk = 'tick'; else if (h.$DIMBLK || h.$DIMTSZ) Object.assign(ov, hdrArrows(h, doc) || {});
       if (h.$DIMTSZ && ov.dimblk !== 'tick' && !h.$DIMBLK && cur.p.dimblk === 'tick') ov.dimblk = 'tick';
       doc.dimStyle = Object.assign({}, cur.p, ov); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k];
@@ -1107,6 +1111,7 @@
     if (h.$DIMTXT) doc.dimStyle.dimtxt = pf(h.$DIMTXT[40]) || 2.5;
     if (h.$DIMASZ) doc.dimStyle.dimasz = pf(h.$DIMASZ[40]) || 2.5;
     if (h.$DIMDEC) doc.dimStyle.dimdec = pi(h.$DIMDEC[70]);
+    for (const k of DFIT) { const v = h['$' + k.toUpperCase()]; if (v && isFinite(pi(v[70]))) doc.dimStyle[k] = pi(v[70]); }
     if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) doc.dimStyle.dimblk = 'tick';
     if (h.$TEXTSIZE) doc.textH = pf(h.$TEXTSIZE[40]) || 2.5;
     // Định nghĩa khối (bỏ qua không gian mô hình/giấy và khối kích thước *D)
@@ -1314,6 +1319,7 @@
     w(9, '$DIMEXO'); w(40, doc.dimStyle.dimexo);
     w(9, '$DIMEXE'); w(40, doc.dimStyle.dimexe);
     w(9, '$DIMGAP'); w(40, doc.dimStyle.dimgap);
+    for (const k of ['dimtad', 'dimtofl', 'dimtix', 'dimsoxd']) { w(9, '$' + k.toUpperCase()); wi(70, +doc.dimStyle[k] || 0); }
     w(9, '$DIMTSZ'); w(40, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimasz : 0);
     { const aw = E.Arrows.codes(doc.dimStyle, null), nb = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(r12Arrow(n)) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); }
     w(9, '$MEASUREMENT'); wi(70, 1);
@@ -1370,7 +1376,7 @@
       // R12 bắt buộc đủ bộ mã theo thứ tự: lấy của kiểu (mã DXF gốc rồi biến CADIQQ), còn lại mặc định ISO
       const m = new Map([[43, 3.75], [141, 2.5], [143, 25.4], [144, 1], [146, 1], [77, 1], [78, 8], [171, 2], [172, 1]]); for (const [c, v] of d.g || []) m.set(c, v);
       if (aw.sah != null) m.set(173, aw.sah ? 1 : 0);
-      Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimasz : 0 }).forEach(([c, v]) => m.set(+c, v));
+      Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimasz : 0, 77: p.dimtad, 172: p.dimtofl, 174: p.dimtix, 175: p.dimsoxd }).forEach(([c, v]) => m.set(+c, v));
       for (const c of [40, 41, 42, 43, 44, 45, 46, 47, 48, 140, 141, 142, 143, 144, 145, 146, 147]) w(c, +m.get(c) || 0);
       for (const c of [71, 72, 73, 74, 75, 76, 77, 78, 170, 171, 172, 173, 174, 175, 176, 177, 178]) wi(c, Math.round(+m.get(c) || 0));
     }
@@ -1418,7 +1424,8 @@
         case 'arc': w(0, 'ARC'); props(e, lay); wp(10, e.c); w(40, e.r); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':
           w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0));
-          for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0')); wp(10, p); if (p.b) w(42, p.b); }
+          { const g = E.PW.global(e); if (g) { w(40, g); w(41, g); } }
+          for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0')); wp(10, p); if (p.sw > 0 || p.ew > 0 || E.PW.global(e)) { w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); } if (p.b) w(42, p.b); }
           w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0'));
           break;
         case 'ellipse': case 'spline': { // R12 không có ELLIPSE/SPLINE: đa tuyến xấp xỉ + XDATA để CADIQQ khôi phục
