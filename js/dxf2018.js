@@ -71,6 +71,34 @@
   /** opts.lines: trả về mảng dòng (mã, giá trị, mã, giá trị…) thay vì chuỗi — bộ ghi DWG dùng thẳng, khỏi nối rồi tách lại */
   const ACDS_SCHEMA = '70|2;71|8;0|ACDSSCHEMA;90|0;1|AcDb_Thumbnail_Schema;2|AcDbDs::ID;280|10;91|8;2|Thumbnail_Data;280|15;91|0;101|ACDSRECORD;95|0;90|2;2|AcDbDs::TreatedAsObjectData;280|1;291|1;101|ACDSRECORD;95|0;90|3;2|AcDbDs::Legacy;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|4;2|AcDs:Indexable;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|5;2|AcDbDs::HandleAttribute;280|7;282|1;0|ACDSSCHEMA;90|1;1|AcDb3DSolid_ASM_Data;2|AcDbDs::ID;280|10;91|8;2|ASM_Data;280|15;91|0;101|ACDSRECORD;95|1;90|2;2|AcDbDs::TreatedAsObjectData;280|1;291|1;101|ACDSRECORD;95|1;90|3;2|AcDbDs::Legacy;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|4;2|AcDs:Indexable;280|1;291|1;101|ACDSRECORD;1|AcDbDs::ID;90|5;2|AcDbDs::HandleAttribute;280|7;282|1;0|ACDSSCHEMA;90|2;1|AcDbDs::TreatedAsObjectDataSchema;2|AcDbDs::TreatedAsObjectData;280|1;91|0;0|ACDSSCHEMA;90|3;1|AcDbDs::LegacySchema;2|AcDbDs::Legacy;280|1;91|0;0|ACDSSCHEMA;90|4;1|AcDbDs::IndexedPropertySchema;2|AcDs:Indexable;280|1;91|0;0|ACDSSCHEMA;90|5;1|AcDbDs::HandleAttributeSchema;2|AcDbDs::HandleAttribute;280|7;91|1;284|1';
   const HEX2 = []; for (let k = 0; k < 256; k++) HEX2.push(k.toString(16).toUpperCase().padStart(2, '0'));
+  /** Tham số khối động của CADIQQ theo dạng tổng quát (tham số + hành động) như đồ thị AutoCAD */
+  const dynModel = (blk) => {
+    const D = blk.dyn; if (!D) return null;
+    if (D.ag) return { params: D.ag.params, acts: D.ag.acts, gv: (e) => (e && e.dyn && e.dyn.gv) || {} };
+    // mô hình đơn của CADIQQ → dạng tổng quát (mỗi loại một tham số)
+    const params = [], acts = [], gm = []; const allKeys = blk.ents.filter((x) => x.bk).map((x) => x.bk);
+    if (D.stretch && G.dist(D.stretch.p1, D.stretch.p2) > 1e-12) {
+      const S = D.stretch; params.push({ id: 1, t: 'lin', p1: S.p1, p2: S.p2, name: 'Distance1', label: S.label || 'Distance1' }); gm.push([1, 'dist']);
+      if (S.frame) acts.push({ t: 'stretch', pid: 1, px: 'EndXDelta', py: 'EndYDelta', frame: S.frame, sel: S.sel || null });
+      if (S.move && S.move.length) acts.push({ t: 'move', pid: 1, px: 'EndXDelta', py: 'EndYDelta', keys: S.move });
+      if (D.array && D.array.gap > 1e-12 && D.array.keys && D.array.keys.length) acts.push({ t: 'array', pid: 1, gap: D.array.gap, keys: D.array.keys });
+    }
+    // AutoCAD chạy hành động theo thứ tự tham số: lật theo đối tượng chọn trước khi xoay, lật cả khối sau cùng (như dynEnts / insMatrix)
+    const addFlip = () => { params.push({ id: 2, t: 'flip', p1: D.flip.p1, p2: D.flip.p2, name: 'Flip1', label: 'Flip state1' }); gm.push([2, 'flip']); acts.push({ t: 'flip', pid: 2, keys: D.flip.keys || allKeys, prm: D.flip.keys && !allKeys.every((k) => D.flip.keys.includes(k)) ? undefined : (D.flip.keys ? (D.flip.last ? [1, 3, 4] : [1, 3]) : [1, 3, 4, 5]).filter((id) => params.some((p) => p.id === id)) }); }; // lật cả khối: tham số kéo dài lật theo (thiếu thì AutoCAD kéo ngược chiều)
+    const hasFlip = D.flip && G.dist(D.flip.p1, D.flip.p2) > 1e-12; if (hasFlip && D.flip.keys && !D.flip.last) addFlip();
+    if (D.xy) {
+      const X = D.xy; params.push({ id: 3, t: 'xy', p1: X.p1, p2: X.p2, name: 'XY1', label: 'XY1' }); gm.push([3, 'xy']);
+      if (X.frame) acts.push({ t: 'stretch', pid: 3, px: 'EndXDelta', py: 'EndYDelta', frame: X.frame, sel: X.sel || null });
+      if (X.array && X.array.keys && X.array.keys.length && X.array.gx > 1e-12 && X.array.gy > 1e-12) acts.push({ t: 'array', pid: 3, gx: X.array.gx, gy: X.array.gy, keys: X.array.keys });
+    }
+    if (D.polar && G.dist(D.polar.p1, D.polar.p2) > 1e-12) { const Q = D.polar; params.push({ id: 5, t: 'pol', p1: Q.p1, p2: Q.p2, name: 'Polar1', label: 'Distance' }); gm.push([5, 'polar']); if (Q.frame || (Q.keys && Q.keys.length)) acts.push({ t: 'pstretch', pid: 5, frame: Q.frame || null, sel: Q.sel || null, keys: Q.keys || [] }); }
+    if (D.rot && D.rot.keys && D.rot.keys.length) { const R = D.rot; params.push({ id: 4, t: 'rot', p1: R.c, p2: G.polar(R.c, R.a0 || 0, R.r > 1e-12 ? R.r : 1), name: 'Angle1', label: 'Angle1' }); gm.push([4, 'ang']); acts.push({ t: 'rot', pid: 4, keys: R.keys, dep: true, bpid: 4 }); }
+    if (hasFlip && (!D.flip.keys || D.flip.last)) addFlip();
+    (D.al || []).forEach((q, i) => { params.push({ id: 20 + i, t: 'al', p1: q.p1, p2: q.p2, tan: q.tan, name: 'Alignment' }); if (hasFlip && !D.flip.keys) acts.find((a) => a.t === 'flip').prm = [...(acts.find((a) => a.t === 'flip').prm || []), 20 + i]; }); // lật cả khối: hướng căn lật theo
+    if (D.bp) params.push({ id: 19, t: 'bp', p1: blk.base || D.bp, name: 'Base Point' });
+    const gv = (e) => { const o = {}; const v = (e && e.dyn) || {}; for (const [id, k] of gm) if (v[k] != null) o[id] = k === 'flip' ? !!v[k] : v[k]; return o; };
+    return { params, acts, gv, gm };
+  };
   function save2018(doc, opts) {
     const XR = CAD.Xref; if (XR) doc = XR.forSave(doc);
     const xn = (n) => (XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0); // tên và cờ của bản ghi thuộc tham chiếu ngoài
@@ -139,45 +167,22 @@
     // Khối người dùng còn dùng
     const used = CAD.Blocks.keepNames(doc);
     for (const [k, b] of Object.entries(doc.blocks)) if (used.has(k)) addBR(b.name, { user: b, base: b.base || { x: 0, y: 0 } });
+    /* Số của đối tượng trong định nghĩa khối động (e.et): giữ số cũ, đối tượng mới lấy số kế tiếp */
+    const nextTag = (b) => b.ents.reduce((m, x) => (Number.isInteger(x.et) && x.et >= m ? x.et + 1 : m), 0);
+    for (const b of Object.values(doc.blocks)) if (used.has(String(b.name).toUpperCase()) && (CAD.Blocks.isDyn(b) || b.xg || (b.dyn && b.dyn.cp))) { const s = new Set(); let n = nextTag(b); for (const x of b.ents) { if (!Number.isInteger(x.et) || s.has(x.et)) x.et = n++; s.add(x.et); } }
+    for (const b of Object.values(doc.blocks)) { const d = b.dynOf && doc.blocks[String(b.dynOf).toUpperCase()]; if (d && b.ents.length === d.ents.length && b.ents.every((x, i) => x.et == null && x.type === d.ents[i].type)) b.ents.forEach((x, i) => { x.et = d.ents[i].et; }); } // khối *U do bản cũ ghi, thiếu số
     let an = 1; const anonName = (p) => { let n; do n = p + (an++); while (brByName.has(n.toUpperCase()) || doc.blocks[n.toUpperCase()]); return n; };
-    const anonQueue = []; const ownEnts = (L) => L.map((x) => Object.assign({}, x)); // khối *U có đối tượng riêng: đối tượng không đổi không được chung handle với định nghĩa
+    const anonQueue = []; const repUser = (e, blk) => { const hid = new Set(); return { ents: CAD.Blocks.resolvedEnts(e, doc, hid), base: blk.base || { x: 0, y: 0 }, hid }; }; // khối *U có đối tượng riêng (không chung handle với định nghĩa), gồm cả đối tượng đang ẩn: AutoCAD đổi trạng thái hiển thị bằng cách bật tắt chúng
     /* ---------- Khối động: đồ thị ACAD_ENHANCEDBLOCK (tham số, grip, hành động) để AutoCAD sửa được tham số ----------
        Cấu trúc theo các tệp AutoCAD lưu: định nghĩa có từ điển mở rộng ACAD_ENHANCEDBLOCK → ACAD_EVALUATION_GRAPH (các nút + cạnh);
        tham chiếu khác mặc định → khối *U (EED AcDbBlockRepBTag trỏ về định nghĩa) + từ điển AcDbBlockRepresentation
        (ACDB_BLOCKREPRESENTATION_DATA + XRECORD giá trị theo id nút); tham chiếu mặc định trỏ thẳng vào định nghĩa. */
-    const BK = CAD.Blocks; const dynPlans = new Map(); const dynObjQ = []; const dynCls = new Map(); let dynAny = false;
+    const BK = CAD.Blocks; const dynPlans = new Map(); const dynObjQ = []; const dynCls = new Map(); let dynAny = false, arrAny = false;
     const kBase = (k) => String(k).replace(/#\d+$/, '');
-    const dynModel = (blk) => {
-      const D = blk.dyn; if (!D) return null;
-      if (D.ag) return { params: D.ag.params, acts: D.ag.acts, gv: (e) => (e && e.dyn && e.dyn.gv) || {} };
-      // mô hình đơn của CADIQQ → dạng tổng quát (mỗi loại một tham số)
-      const params = [], acts = [], gm = []; const allKeys = blk.ents.filter((x) => x.bk).map((x) => x.bk);
-      if (D.stretch && G.dist(D.stretch.p1, D.stretch.p2) > 1e-12) {
-        const S = D.stretch; params.push({ id: 1, t: 'lin', p1: S.p1, p2: S.p2, name: 'Distance1', label: S.label || 'Distance1' }); gm.push([1, 'dist']);
-        if (S.frame) acts.push({ t: 'stretch', pid: 1, px: 'EndXDelta', py: 'EndYDelta', frame: S.frame, sel: S.sel || null });
-        if (S.move && S.move.length) acts.push({ t: 'move', pid: 1, px: 'EndXDelta', py: 'EndYDelta', keys: S.move });
-        if (D.array && D.array.gap > 1e-12 && D.array.keys && D.array.keys.length) acts.push({ t: 'array', pid: 1, gap: D.array.gap, keys: D.array.keys });
-      }
-      // AutoCAD chạy hành động theo thứ tự tham số: lật theo đối tượng chọn trước khi xoay, lật cả khối sau cùng (như dynEnts / insMatrix)
-      const addFlip = () => { params.push({ id: 2, t: 'flip', p1: D.flip.p1, p2: D.flip.p2, name: 'Flip1', label: 'Flip state1' }); gm.push([2, 'flip']); acts.push({ t: 'flip', pid: 2, keys: D.flip.keys || allKeys }); };
-      const hasFlip = D.flip && G.dist(D.flip.p1, D.flip.p2) > 1e-12; if (hasFlip && D.flip.keys && !D.flip.last) addFlip();
-      if (D.xy) {
-        const X = D.xy; params.push({ id: 3, t: 'xy', p1: X.p1, p2: X.p2, name: 'XY1', label: 'XY1' }); gm.push([3, 'xy']);
-        if (X.frame) acts.push({ t: 'stretch', pid: 3, px: 'EndXDelta', py: 'EndYDelta', frame: X.frame, sel: X.sel || null });
-        if (X.array && X.array.keys && X.array.keys.length && X.array.gx > 1e-12 && X.array.gy > 1e-12) acts.push({ t: 'array', pid: 3, gx: X.array.gx, gy: X.array.gy, keys: X.array.keys });
-      }
-      if (D.polar && G.dist(D.polar.p1, D.polar.p2) > 1e-12) { const Q = D.polar; params.push({ id: 5, t: 'pol', p1: Q.p1, p2: Q.p2, name: 'Polar1', label: 'Distance' }); gm.push([5, 'polar']); if (Q.frame || (Q.keys && Q.keys.length)) acts.push({ t: 'pstretch', pid: 5, frame: Q.frame || null, sel: Q.sel || null, keys: Q.keys || [] }); }
-      if (D.rot && D.rot.keys && D.rot.keys.length) { const R = D.rot; params.push({ id: 4, t: 'rot', p1: R.c, p2: G.polar(R.c, R.a0 || 0, R.r > 1e-12 ? R.r : 1), name: 'Angle1', label: 'Angle1' }); gm.push([4, 'ang']); acts.push({ t: 'rot', pid: 4, keys: R.keys, dep: true, bpid: 4 }); }
-      if (hasFlip && (!D.flip.keys || D.flip.last)) addFlip();
-      (D.al || []).forEach((q, i) => { params.push({ id: 20 + i, t: 'al', p1: q.p1, p2: q.p2, tan: q.tan, name: 'Alignment' }); if (hasFlip && !D.flip.keys) acts.find((a) => a.t === 'flip').prm = [...(acts.find((a) => a.t === 'flip').prm || []), 20 + i]; }); // lật cả khối: hướng căn lật theo
-      if (D.bp) params.push({ id: 19, t: 'bp', p1: blk.base || D.bp, name: 'Base Point' });
-      const gv = (e) => { const o = {}; const v = (e && e.dyn) || {}; for (const [id, k] of gm) if (v[k] != null) o[id] = k === 'flip' ? !!v[k] : v[k]; return o; };
-      return { params, acts, gv, gm };
-    };
     // điểm kéo giãn của đối tượng (thứ tự như AutoCAD: đường thẳng đầu/cuối, đỉnh polyline, điểm)
     const stretchPts = (x) => (x.type === 'line' ? [x.p1, x.p2] : x.type === 'pline' ? x.pts : x.type === 'point' ? [x.p] : x.type === 'solid' ? x.pts : null);
     const XTAG = { lin: [18597260, 25303744], xy: [2550941, 3467982], rot: [50242585, 68333042], flip: [6887019, 9372877], pt: [11324608, 15407465], pol: [11323277, 15401870], look: [18605567, 25317787], pstretch: [82519608, 111249311], user: [6894073, 9375021], vis: [135625452, 184556386], al: [82446124, 112284408],
-      dh: [105960582, 676247459], dv: [758938381, 1206874891], dr: [517989848, 1481701003], flipgrip: [575085, 763560], stretch: [6895636, 9291323], move: [1553528, 2094574], scale: [2551693, 3435815], rotA: [4195796, 5656503] };
+      dh: [105960582, 676247459], dv: [758938381, 1206874891], dr: [517989848, 1481701003], flipgrip: [575085, 763560], algrip: [6886097, 9208651], stretch: [6895636, 9291323], move: [1553528, 2094574], scale: [2551693, 3435815], rotA: [4195796, 5656503] };
     const PTYPE = { lin: 'BLOCKLINEARPARAMETER', xy: 'BLOCKXYPARAMETER', rot: 'BLOCKROTATIONPARAMETER', flip: 'BLOCKFLIPPARAMETER', pt: 'BLOCKPOINTPARAMETER', pol: 'BLOCKPOLARPARAMETER', al: 'BLOCKALIGNMENTPARAMETER', bp: 'BLOCKBASEPOINTPARAMETER' };
     const ATYPE = { stretch: 'BLOCKSTRETCHACTION', move: 'BLOCKMOVEACTION', scale: 'BLOCKSCALEACTION', rot: 'BLOCKROTATEACTION', flip: 'BLOCKFLIPACTION', array: 'BLOCKARRAYACTION', pstretch: 'BLOCKPOLARSTRETCHACTION' };
     const CPP = { ACAD_EVALUATION_GRAPH: 'AcDbEvalGraph', SPATIAL_FILTER: 'AcDbSpatialFilter', BLOCKGRIPLOCATIONCOMPONENT: 'AcDbBlockGripExpr', ACDB_BLOCKREPRESENTATION_DATA: 'AcDbBlockRepresentationData', BLOCKROTATEACTION: 'AcDbBlockRotateAction',
@@ -329,7 +334,7 @@
         const km = CAD.Cons.keyMap(blk.ents), cs = CAD.Cons.settle(blk.cons, km).filter(CAD.Cons.isDim);
         for (const q of blk.dyn.cp.vars) {
           const c = cs.find((x) => String(x.n).toUpperCase() === q.n.toUpperCase()), vh = H(), o = { q, vh, n: null }; cvs.push(o);
-          if (c) { const ps = dimPts(c, km); if (ps) { const n = o.n = node(CNODE[c.k], { C: q, con: c, ps, name: uname(q.n), rx: [] });
+          if (c && (q.id != null || (blk.dyn.cp.table && blk.dyn.cp.table.cols.includes(q.n)))) { const ps = dimPts(c, km); if (ps) { /* kích thước thường (không phải tham số) không có nút: AutoCAD sẽ hiện nó thành thuộc tính */ const n = o.n = node(CNODE[c.k], { C: q, con: c, ps, name: uname(q.n), rx: [] });
             if (q.id != null && q.g) { const u = c.k === 'dv' ? { x: 0, y: Math.sign(ps[1].y - ps[0].y) || 1 } : c.k === 'dh' ? { x: Math.sign(ps[1].x - ps[0].x) || 1, y: 0 } : G.norm(G.sub(ps[1], ps[0])), go = q.gp || [0, 0];
               if (q.g & 1) { n.bg = addGrip('BLOCKLINEARGRIP', n, ps[0], ['UpdatedBaseX', 'UpdatedBaseY'], { vec: { x: -u.x, y: -u.y } }); n.inp.push({ src: n.bg, n: 2 }); }
               if (q.g & 2) { n.eg = addGrip('BLOCKLINEARGRIP', n, G.add(ps[1], { x: go[0], y: go[1] }), ['UpdatedEndX', 'UpdatedEndY'], { vec: u }); n.inp.push({ src: n.eg, n: 2 }); } } } }
@@ -346,6 +351,7 @@
       for (const [n, a] of deps) { // hành động có tham số kích thước trong tập chọn (lật cả khối: mọi tham số kích thước) — như AutoCAD: chỉ ghi vào tập chọn, không có cạnh
         const all = n.type === 'BLOCKFLIPACTION' && blk.dyn.flip && !blk.dyn.flip.keys; for (const o of cvs) if (o.n && o.q.id != null && !o.q.u && (all || (blk.dyn.ag && !pn.has(o.q.id) && (a.prm || []).includes(o.q.id)))) n.dep.push(o.n);
       }
+      if (cvs.length) node('ACDB_DYNAMICBLOCKPROXYNODE', { proxy: true }); // AutoCAD cần nút này để tính lại khối có tham số kích thước (thiếu thì hành động ở khối *U không chạy)
       let net = null; if (us.length || cvs.length) { net = { d: H(), n: H() }; noteCls('ACDBASSOCVARIABLE'); if (!netH) { netH = H(); netD = H(); } }
       // cạnh: theo thứ tự nút đích; danh sách liên kết vào/ra
       const idx = new Map(nodes.map((n, i) => [n, i])); const edges = [];
@@ -381,12 +387,14 @@
       const an = node('BLOCKLOOKUPACTION', { look: T, cols, uniq, loc, name: uname('Lookup Table') }); ln.act = an; an.ln = ln;
       an.cyc = []; const seen = new Set(); for (const c of cols) if (!seen.has(c.n)) { seen.add(c.n); an.cyc.push([c.n, an]); } an.cyc.push([ln, an]);
     };
+    /** id nút → loại giá trị, để khi đọc lại hiểu được giá trị AutoCAD đã sửa: 'a<id tham số>', 'vis', 'u<tên>' */
+    const nodeMap = (P) => { const m = {}; for (const n of P.nodes) { if (n.P && n.P.t !== 'bp' && n.P.t !== 'al') m[n.id] = 'a' + n.P.id; else if (n === P.vn) m[n.id] = 'vis'; else if (n.U && P.us.includes(n)) m[n.id] = 'u' + n.U.name; } return m; };
     /** Giá trị và vị trí điểm của tham số ở một tham chiếu (chạy mô hình tổng quát) */
     const dynState = (P, e) => {
       if (!P.A || !P.A.params.length) return { pos: {}, vals: {} };
       const pol = P.A.params.filter((p) => p.t === 'pol'); const tmp = { name: P.blk.name, ents: P.blk.ents, base: P.blk.base, dyn: { ag: { params: P.A.params.filter((p) => p.t !== 'pol'), acts: P.A.acts.filter((a) => a.t !== 'pstretch') } } };
       const R = BK.agRun(tmp, { dyn: { gv: P.A.gv(e) } }, doc, P.blk.ents);
-      for (const p of pol) { const v = BK.polarVal(P.blk.dyn, e); R.pos[p.id] = { p1: p.p1, p2: G.polar(p.p1, v.a, v.d) }; }
+      for (const p of pol) { const v = BK.polarVal(P.blk.dyn, e), c = R.pos[p.id] = { p1: p.p1, p2: G.polar(p.p1, v.a, v.d) }; for (const a of P.A.acts) if (a.t === 'flip' && (a.prm || []).includes(p.id) && R.vals[a.pid]) { const f = R.pos[a.pid], m = CAD.M.mirror(f.p1, f.p2); c.p1 = CAD.M.apply(m, c.p1); c.p2 = CAD.M.apply(m, c.p2); } }
       return R;
     };
     const dynIsDefault = (P, e) => {
@@ -417,6 +425,7 @@
       const p3 = (c, p, z) => { w(c, p.x); w(c + 10, p.y); w(c + 20, z || 0); };
       const lab = (p) => G.add(p, { x: 0, y: 0 });
       for (const n of P.nodes) {
+        if (n.proxy) { head(n); continue; }
         if (n.type === 'BLOCKGRIPLOCATIONCOMPONENT') { head(n); w(100, 'AcDbBlockGripExpr'); wi(91, n.par.id); w(300, n.gcName); continue; }
         if (n.grip) {
           head(n); elem('Grip'); w(100, 'AcDbBlockGrip'); wi(91, n.gc[n.type === 'BLOCKFLIPGRIP' ? 1 : 0].id); wi(92, n.gc[n.type === 'BLOCKFLIPGRIP' ? 2 : 1].id); p3(1010, n.loc);
@@ -536,21 +545,22 @@
     };
     /** Từ điển AcDbBlockRepresentation của một tham chiếu *U (OBJECTS) */
     const dynEmitIns = (P, e, insH, xdh, defBrH) => {
-      const { pos } = dynState(P, e);
+      const DS = dynState(P, e), { pos } = DS, V0 = P.A ? P.A.gv(e) : {}, mir = new Set(); for (const n of P.nodes) if (n.type === 'BLOCKFLIPACTION' && V0[n.a.pid]) for (const q of n.dep || []) { if (mir.has(q)) mir.delete(q); else mir.add(q); } // tham số bị lật lẻ lần: pháp tuyến đổi dấu
       const rec = []; const Z = { x: 0, y: 0 }; const now = P.cvs.length ? CAD.Cons.keyMap(BK.dynEnts(P.blk, e, doc)) : null, cvv = P.cvs.length ? CAD.Cons.varValues(CAD.Cons.allVars(P.blk.dyn), BK.cvSet(P.blk.dyn, e)) : null;
       for (const n of P.nodes) {
-        const g = [];
+        const g = [], nz = mir.has(n) ? 1 : -1;
         const pts = (...ps) => { for (const [p, z] of ps) g.push([10, p.x], [20, p.y], [30, z || 0]); };
         if (n.P && n.P.t === 'bp') continue; if (n.P) { const c = pos[n.P.id] || { p1: n.P.p1, p2: n.P.p2 }; const t = n.P.t;
-          if (t === 'pt') pts([c.p1]); else if (t === 'lin' || t === 'xy' || t === 'al') pts([c.p1], [c.p2], [Z, -1]); else if (t === 'rot') pts([c.p1], [c.p2], [Z, -1], [n.P.p2]); else if (t === 'pol') pts([c.p1], [c.p2], [Z, -1], [Z]);
-          else if (t === 'flip') { pts([c.p1], [c.p2], [Z, -1]); const v = P.A.gv(e)[n.P.id]; g.push([70, v ? 1 : 0]); }
+          if (t === 'pt') pts([c.p1]); else if (t === 'lin' || t === 'xy' || t === 'al') pts([c.p1], [c.p2], [Z, nz]); else if (t === 'rot') pts([c.p1], [c.p2], [Z, nz], [DS.glb && mir.has(n) ? G.add(c.p1, DS.glb(n.P, G.sub(n.P.p2, n.P.p1))) : n.P.p2]); else if (t === 'pol') pts([c.p1], [c.p2], [Z, nz], [Z]);
+          else if (t === 'flip') { pts([c.p1], [c.p2], [Z, nz]); const v = P.A.gv(e)[n.P.id]; g.push([70, v ? 1 : 0]); }
           rec.push([n, XTAG[t], g]);
         } else if (n === P.vn) { pts([n.loc]); const s = BK.visState(P.blk, e); g.push([1, clean(s ? s.name : '')]); rec.push([n, XTAG.vis, g]); }
-        else if (n.C) { const t = XTAG[n.con.k], c = t && dimPts(n.con, now); if (c) { pts([c[0]], [c[1]], [Z, -1]); rec.push([n, t, g]); } }
+        else if (n.C) { const t = XTAG[n.con.k], c = t && dimPts(n.con, now); if (c) { pts([c[0]], [c[1]], [Z, nz]); rec.push([n, t, g]); } }
         else if (n.U) { pts([n.loc]); const cv = cvv && !P.us.includes(n) ? cvv.get(n.U.name.toUpperCase()) : null, q = cv != null ? cv : BK.userVal(n.U, e); g.push(n.U.t === 'text' ? [1, clean(q)] : [40, q]); rec.push([n, XTAG.user, g]); }
         else if (n.type === 'BLOCKLOOKUPPARAMETER') { pts([n.loc]); const r = BK.lookupRow(P.blk, e); g.push([1, clean(r ? r.label : 'Custom')]); rec.push([n, XTAG.look, g]); }
         else if (n.type === 'BLOCKPOLARSTRETCHACTION') { g.push([40, 0]); rec.push([n, XTAG.pstretch, g]); }
-        else if (n.type === 'BLOCKFLIPGRIP') { const v = P.A.gv(e)[n.par.P.id]; g.push([70, v ? 1 : 0], [70, 0]); rec.push([n, XTAG.flipgrip, g]); }
+        else if (n.type === 'BLOCKFLIPGRIP') { const v = P.A.gv(e)[n.par.P.id]; g.push([70, 0], [70, v ? 1 : 0]); rec.push([n, XTAG.flipgrip, g]); }
+        else if (n.type === 'BLOCKALIGNMENTGRIP') { g.push([70, mir.has(n.par) ? 1 : 0]); rec.push([n, XTAG.algrip, g]); }
         else if (n.type === 'BLOCKSTRETCHACTION' || n.type === 'BLOCKMOVEACTION') { g.push([40, 0]); rec.push([n, XTAG[n.type === 'BLOCKMOVEACTION' ? 'move' : 'stretch'], g]); }
         else if (n.type === 'BLOCKSCALEACTION' || n.type === 'BLOCKROTATEACTION') { pts([n.a.dep ? n.a.off || Z : n.a.bp || Z]); rec.push([n, XTAG[n.type === 'BLOCKSCALEACTION' ? 'scale' : 'rotA'], g]); }
       }
@@ -623,10 +633,34 @@
       }
     }
     /** Kế hoạch nhóm ràng buộc của một khối: dims = kích thước → { c, v: phụ thuộc giá trị, d: phụ thuộc tham số, b: thân, vr: biến, pr: nút tham số } */
-    function consPlan(blk, cs, all) {
+    /** Mã nút, mã phụ thuộc của nhóm ràng buộc trong đồ thị gốc của định nghĩa — khối *U phải dùng lại (AutoCAD tra chéo hai mạng theo mã, sai mã thì báo “Key not found”).
+     *  Ghép nút theo cấu trúc: nhãn đầu (loại, đối tượng, điểm) rồi tinh dần theo nhãn các nút nối tới; nút không ghép được nhận mã mới. km: khoá đối tượng → đối tượng của *U */
+    const nativeIds = (blk, N, km) => {
+      const R = blk.xg && blk.xg.recs, r = R && R.find((q) => q[0] === 'ACDBASSOC2DCONSTRAINTGROUP'); if (!r) return null; const g = r[1], cl = new Map(); let p = 0;
+      const LEN = { ImplicitPoint: 5, Line: 8, DatumLine: 8, BoundedLine: 15, Circle: 15, Arc: 21 }, TAIL = { AcHorizontalConstraint: 1, AcVerticalConstraint: 1, AcDistanceConstraint: 6, AcRadiusDiameterConstraint: 3, AcAngleConstraint: 3 };
+      for (let i = 0; i + 3 < g.length; i += 2) if (g[i] === 1 && g[i + 2] === 90) { cl.set(+g[i + 3], String(g[i + 1])); p = i + 4; }
+      const dep = (h) => { const q = typeof h === 'string' && h[0] === '#' ? R[+h.slice(1)] : null; if (!q) return null; const a = q[1], o = { id: 0, e: null, seg: null }; let s = '', n = 0; const v = []; for (let k = 0; k + 1 < a.length; k += 2) { if (a[k] === 100) s = a[k + 1]; else if (s === 'AcDbAssocDependency') { if (a[k] === 90) o.id = +a[k + 1]; else if (a[k] === 330 && !n++) o.e = String(a[k + 1]); } else if (s === 'AcDbAssocGeomDependency' && a[k] === 90) v.push(+a[k + 1]); } if (v.length > 2) o.seg = v.slice(2); return o; };
+      const ek = new Map(); for (const [k, e] of km) ek.set(e, k); const kind = (c, k, dir) => c + '|' + k + '|' + dir; const A = [], B = [], dir = (x, y) => (+x).toFixed(4) + ',' + (+y).toFixed(4);
+      for (const [id, c] of cl) { // nút của bản gốc
+        if (+g[p + 1] !== id) return null; const n = +g[p + 3], con = []; for (let k = 0; k < n; k++) con.push(+g[p + 5 + 2 * k]); const st = +g[p + 5 + 2 * n]; p += 6 + 2 * n; const len = c.startsWith('AcConstrained') ? LEN[c.slice(13)] : 3 + (TAIL[c] || 0); if (!len) return null; const b = g.slice(p, p + 2 * len); p += 2 * len;
+        const o = { id, con, st, own: 0, d: null, dims: null }; let lab = c;
+        if (c === 'AcConstrainedImplicitPoint') { lab = kind(c, b[5], ''); o.own = +b[9]; } else if (c.startsWith('AcConstrained')) { o.d = dep(b[1]); if (o.d) { const k = o.d.e && o.d.e[0] === 'E' ? 'h' + o.d.e.slice(1) : ''; const v = blk.xg.vid && blk.xg.vid[k]; lab = kind(c, k, o.d.seg ? (v ? v.indexOf(o.d.seg[0]) + 1 : o.d.seg[0]) : ''); } else if (c === 'AcConstrainedDatumLine') lab = kind(c, '', dir(b[11], b[13])); }
+        else { const z = []; for (let k = 0; k < b.length; k += 2) if (b[k] === 340) z.push(dep(b[k + 1])); if (z.length) o.dims = z; if (/^Ac(Horizontal|Vertical)/.test(c)) o.own = +b[7]; } o.lab = lab; A.push(o); }
+      N.nodes.forEach((n, i) => { if (!i) return; const o = { id: i, con: n.con, own: 0, n }; let lab = n.cl; const q = n.dep ? N.deps[n.dep - 1] : null; if (n.cl === 'AcConstrainedImplicitPoint') { lab = kind(n.cl, n.g[3], ''); o.own = n.g[7]; } else if (q) lab = kind(n.cl, ek.get(q.e) || '', q.seg ? q.seg[0] : ''); else if (n.cl === 'AcConstrainedDatumLine') lab = kind(n.cl, '', dir(n.g[9], n.g[11])); else if (/^Ac(Horizontal|Vertical)/.test(n.cl)) o.own = n.g[7]; o.lab = lab; B.push(o); });
+      const names = new Map(), code = (s) => { let v = names.get(s); if (!v) names.set(s, (v = names.size + 1)); return v; }, hist = [];
+      for (const L of [A, B]) for (const o of L) o.lab = code(o.lab);
+      for (let k = 0; k < 6; k++) { hist.push([new Map(A.map((o) => [o, o.lab])), new Map(B.map((o) => [o, o.lab]))]); const nx = []; for (const L of [A, B]) { const by = new Map(L.map((o) => [o.id, o.lab])); for (const o of L) nx.push([o, code(o.lab + ':' + o.con.map((c) => by.get(c) || 0).sort((a, b) => a - b).join(',') + ':' + (by.get(o.own) || 0))]); } for (const [o, v] of nx) o.lab = v; }
+      const to = new Map(), usedA = new Set(); for (const [ha, hb] of hist.slice(1).reverse()) { const by = new Map(); for (const o of A) if (!usedA.has(o)) { const v = ha.get(o); if (!by.has(v)) by.set(v, []); by.get(v).push(o); } for (const o of B) if (!to.has(o)) { const L = by.get(hb.get(o)), x = L && L.shift(); if (x) { to.set(o, x); usedA.add(x); } } }
+      let mx = Math.max(0, ...cl.keys()), dm = Math.max(0, ...A.flatMap((o) => [o.d ? o.d.id : 0, ...(o.dims || []).map((q) => (q ? q.id : 0))])); const ids = [0], sts = [0], dp = [], dim = [], got = new Set(), nd = (v) => { if (!(v > 0) || got.has(v)) v = ++dm; got.add(v); return v; };
+      for (const o of B) { const x = to.get(o), n = o.n; ids.push(x ? x.id : ++mx); sts.push(x && isFinite(x.st) ? x.st : n.st); if (n.dep) dp[n.dep - 1] = nd(x && x.d && x.d.id); let z = 0; for (let k = 0; k < n.g.length; k += 2) if (n.g[k] === 340) { const i = +n.g[k + 1].slice(1), q = x && x.dims && x.dims[z++]; (dim[i] || (dim[i] = []))[n.g[k + 1][0] === 'V' ? 0 : 1] = nd(q && q.id); } }
+      // mã của nhóm và của các biến trong mạng
+      const aid = (a) => { let n = 0; for (let k = a.indexOf('AcDbAssocAction') + 1; k > 0 && k + 1 < a.length && a[k] !== 100; k += 2) if (a[k] === 90 && ++n === 3) return +a[k + 1]; return 0; }, vars = new Map(); for (const [t, a] of R) if (t === 'ACDBASSOCVARIABLE') { const k = a.indexOf('AcDbAssocVariable'); for (let j = k + 1; k > 0 && j + 1 < a.length; j += 2) if (a[j] === 1) { vars.set(String(a[j + 1]).toUpperCase(), aid(a)); break; } }
+      return { grp: aid(g), vars, n: ids, st: sts, max: mx, dep: dp, dim, dmax: dm };
+    };
+    function consPlan(blk, cs, all, vids) { // vids: mã đỉnh polyline của định nghĩa AutoCAD (khối *U phải dùng đúng mã đó, khác đi thì AutoCAD báo “Key not found” khi đổi tham số)
       const N = CAD.Cons.toNative(cs, all); if (N.nodes.length < 2) return null; for (const e of blk.ents) refOf(e); if (!netH) { netH = H(); netD = H(); }
       const q = { N, xd: H(), d: H(), net: H(), grp: H(), dh: N.deps.map(() => H()), dims: N.dims.map((c) => ({ c, v: H(), d: H(), b: H(), vr: '0', pr: null })) };
-      N.deps.forEach((p, i) => { const o = p.e; if (o.type === 'pline') consVid.set(o, o.pts.map((_, k) => k + 1)); let rs = reactors.get(o); if (!rs) reactors.set(o, (rs = [])); rs.push(q.dh[i]); }); return q;
+      N.deps.forEach((p, i) => { const o = p.e; if (o.type === 'pline') { const own = vids && vids.get(o); consVid.set(o, own && own.length === o.pts.length ? own : o.pts.map((_, k) => k + 1)); } let rs = reactors.get(o); if (!rs) reactors.set(o, (rs = [])); rs.push(q.dh[i]); }); return q;
     }
     /** Nối kích thước của nhóm q với biến và nút tham số. vars: TÊN → handle biến; nodes: TÊN → { h, rx } */
     const linkDims = (q, vars, nodes, first) => { for (const x of q.dims) { const k = String(x.c.n).toUpperCase(), n = nodes.get(k); x.vr = vars.get(k) || '0'; if (n) { x.pr = n; if (first) n.rx.unshift(x.d); else n.rx.push(x.d); } } };
@@ -637,7 +671,7 @@
     };
     /** Khối *U của tham chiếu có kích thước riêng: mạng ràng buộc với giá trị mới, như AutoCAD */
     const anonCons = (br, blk, e, km0) => {
-      const K = CAD.Cons, all = K.allVars(blk.dyn), vals = K.varValues(all, BK.cvSet(blk.dyn, e)), ents = br.user.ents, km = km0 || K.keyMap(ents); if (!vals) return; const cs = K.settle(K.withValues(blk.cons, vals), km, true); if (!cs.some(K.isDim)) return; const q = consPlan(br.user, cs, km); if (!q) return;
+      const K = CAD.Cons, all = K.allVars(blk.dyn), vals = K.varValues(all, BK.cvSet(blk.dyn, e)), ents = br.user.ents, km = km0 || K.keyMap(ents); if (!vals) return; const cs = K.settle(K.withValues(blk.cons, vals), km, true); if (!cs.some(K.isDim)) return; const raw = !!rawPlan(blk) && !!blk.xg, vm = new Map(); if (raw && blk.xg.vid) for (const [k, o] of km) if (blk.xg.vid[k]) vm.set(o, blk.xg.vid[k]); const q = consPlan(br.user, cs, km, vm); if (!q) return; if (raw) q.ids = nativeIds(blk, q.N, km);
       q.vars = all.vars.map((x) => ({ q: vals.get(x.n.toUpperCase()) !== x.v && !x.x.match(/[\p{L}_]/u) ? { n: x.n, x: '' } : x, vh: H(), v: vals.get(x.n.toUpperCase()) })); linkDims(q, new Map(q.vars.map((o) => [o.q.n.toUpperCase(), o.vh])), dimNodes(blk)); br.xdh = q.xd; dynObjQ.push(() => emitCons(q, br.h));
     };
     /** Dữ liệu thể hiện của tham chiếu trỏ tới định nghĩa giữ nguyên đồ thị: chép bản gốc (e.xr) và thay giá trị, hoặc ghi mới */
@@ -645,18 +679,25 @@
     const rawChanged = (blk, e) => { const D = e.dyn; if (!D) return false; if (hasDims(blk) && D.cv && Object.keys(D.cv).length) return true; if (blk.dyn.ag && D.gv && Object.keys(D.gv).length) return true; return BK.visState(blk, e) !== BK.visState(blk, null); };
     const cvEmitIns = (blk, e, insH, xdh, defBrH) => {
       const pt = new Map(), uv = new Map(), xt = new Map(), D = blk.dyn;
-      if (D.ag) { const R = BK.agRun(blk, e, doc, blk.ents); for (const p of D.ag.params) { const c = R.pos[p.id]; if (p.t === 'bp' || !c) continue; pt.set(p.id, [p.t, c.p2 ? [c.p1, c.p2] : [c.p1]]); if (p.t === 'flip') { const v = R.vals[p.id] ? 1 : 0, r = blk.xg.recs.find(([t, g]) => t === 'BLOCKFLIPPARAMETER' && rawId(g) === p.id), g = r ? r[1] : []; xt.set(p.id, v); for (let i = g.indexOf('AcDbBlock2PtParameter') + 1; i > 0 && i < g.length; i += 2) if (g[i] === 91) { xt.set(+g[i + 1], v); break; } } } }
+      let sh = { x: 0, y: 0 }, AR = null; if (D.ag) { const R = BK.agRun(blk, e, doc, blk.ents); sh = R.sh || sh; AR = R; for (const p of D.ag.params) { const c = R.pos[p.id]; if (p.t === 'bp' || !c) continue; pt.set(p.id, [p.t, c.p2 ? [c.p1, c.p2] : [c.p1]]); if (p.t === 'flip') { const v = R.vals[p.id] ? 1 : 0, r = blk.xg.recs.find(([t, g]) => t === 'BLOCKFLIPPARAMETER' && rawId(g) === p.id), g = r ? r[1] : []; xt.set(p.id, v); for (let i = g.indexOf('AcDbBlock2PtParameter') + 1; i > 0 && i < g.length; i += 2) if (g[i] === 91) { xt.set(+g[i + 1], v); break; } } } }
       if (D.vis && D.vis.states && D.vis.states.length) { const r = blk.xg.recs.find((q) => q[0] === 'BLOCKVISIBILITYPARAMETER'); if (r) uv.set(rawId(r[1]), BK.visState(blk, e).name); }
       if (D.lookup) { const r = blk.xg.recs.find((q) => q[0] === 'BLOCKLOOKUPPARAMETER'), k = BK.lookupRow(blk, e); if (r) uv.set(rawId(r[1]), k ? k.label : 'Custom'); }
       const visId = D.vis && [...uv.keys()].find((id) => blk.xg.recs.some((q) => q[0] === 'BLOCKVISIBILITYPARAMETER' && rawId(q[1]) === id)), lookId = D.lookup && [...uv.keys()].find((id) => id !== visId);
       if (hasDims(blk)) { const K = CAD.Cons, km = K.keyMap(BK.dynEnts(blk, e, doc)), vals = K.varValues(K.allVars(blk.dyn), BK.cvSet(blk.dyn, e)), cs = K.settle(blk.cons, km).filter(K.isDim); for (const q of blk.dyn.cp.vars) { if (q.id == null) continue; if (q.u) { uv.set(q.id, vals.get(q.n.toUpperCase())); continue; } const c = cs.find((x) => String(x.n).toUpperCase() === q.n.toUpperCase()), ps = c && dimPts(c, km); if (ps) pt.set(q.id, [c.k, ps]); } }
-      if (!e.xr) { const rec = []; const Z0 = [[10, 0], [20, 0], [30, 0]];
-        for (const [id, [k, ps]] of pt) if (XTAG[k]) rec.push([{ id }, XTAG[k], [...ps.flatMap((p) => [[10, p.x], [20, p.y], [30, 0]]), ...(k === 'pt' ? [] : [[10, 0], [20, 0], [30, -1]]), ...(k === 'rot' ? (() => { const p = D.ag.params.find((q) => q.id === id).p2; return [[10, p.x], [20, p.y], [30, 0]]; })() : []), ...(xt.has(id) ? [[70, xt.get(id)]] : [])]]);
-        for (const [id, v] of xt) if (!pt.has(id)) rec.push([{ id }, XTAG.flipgrip, [[70, v], [70, 0]]]); for (const [id, v] of uv) rec.push([{ id }, id === visId ? XTAG.vis : id === lookId ? XTAG.look : XTAG.user, [[10, 0], [20, 0], [30, 0], typeof v === 'number' ? [40, v] : [1, clean(v)]]]); emitRep(rec, insH, xdh, defBrH); return; }
+      // Lật: tham số và hành động trong tập chọn của hành động lật bị đối xứng (lẻ lần): pháp tuyến đổi dấu, góc của hành động kéo giãn / dời đổi chiều
+      const mir = new Set(), av = new Map(), ag = new Map(), sc = new Map(); { const R = blk.xg.recs, at = (g, s, c) => { for (let i = Math.max(0, g.indexOf(s) + 1); i + 1 < g.length && g[i] !== 100; i += 2) if (g[i] === c) return g[i + 1]; return null; };
+        for (const [t, g] of R) if (t === 'BLOCKFLIPACTION' && xt.get(+at(g, 'AcDbBlockFlipAction', 92))) for (let i = g.indexOf('AcDbBlockAction') + 1; i + 1 < g.length && g[i] !== 100; i += 2) if (g[i] === 91) { const id = +g[i + 1]; if (mir.has(id)) mir.delete(id); else mir.add(id); }
+        for (const [t, g] of R) { const s = t === 'BLOCKSTRETCHACTION' ? 'AcDbBlockStretchAction' : t === 'BLOCKMOVEACTION' ? 'AcDbBlockMoveAction' : null; if (s) { const id = rawId(g), a = +at(g, s, 141) || 0; av.set(id, [t === 'BLOCKMOVEACTION' ? 'move' : 'stretch', mir.has(id) && a ? 2 * Math.PI - a : a]); } else if (t === 'BLOCKSCALEACTION') { const s2 = 'AcDbBlockActionWithBasePt', k = +at(g, s2, 280) === 1 ? 1012 : 1011; sc.set(rawId(g), { x: (+at(g, s2, k) || 0) - sh.x, y: (+at(g, s2, k + 10) || 0) - sh.y }); } else if (t === 'BLOCKALIGNMENTPARAMETER') { const id = +at(g, 'AcDbBlock2PtParameter', 91); if (id) ag.set(id, mir.has(rawId(g)) ? 1 : 0); } } }
+      const have = new Set(); if (e.xr) for (const [t, g] of e.xr.recs) if (t === 'DICTIONARY') for (let i = 0; i < g.length; i += 2) if (g[i] === 3) have.add(+g[i + 1]);
+      if (!e.xr || [...av.keys(), ...ag.keys()].some((id) => !have.has(id))) { const rec = []; // (dữ liệu do bản cũ ghi thiếu phần của hành động: ghi mới)
+ const Z0 = [[10, 0], [20, 0], [30, 0]];
+        for (const [id, [k, ps]] of pt) if (XTAG[k]) rec.push([{ id }, XTAG[k], [...ps.flatMap((p) => [[10, p.x], [20, p.y], [30, 0]]), ...(k === 'pt' ? [] : [[10, 0], [20, 0], [30, mir.has(id) ? 1 : -1]]), ...(k === 'rot' ? (() => { const q = D.ag.params.find((q) => q.id === id), p = AR && mir.has(id) ? G.add(ps[0], AR.glb(q, G.sub(q.p2, q.p1))) : q.p2; return [[10, p.x], [20, p.y], [30, 0]]; })() : []), ...(xt.has(id) ? [[70, xt.get(id)]] : [])]]);
+        for (const [id, v] of xt) if (!pt.has(id)) rec.push([{ id }, XTAG.flipgrip, [[70, 0], [70, v]]]); for (const [id, v] of ag) rec.push([{ id }, XTAG.algrip, [[70, v]]]); for (const [id, [k, v]] of av) rec.push([{ id }, XTAG[k], [[40, v]]]); for (const [id, p] of sc) rec.push([{ id }, XTAG.scale, [[10, p.x], [20, p.y], [30, 0]]]); for (const [id, v] of uv) rec.push([{ id }, id === visId ? XTAG.vis : id === lookId ? XTAG.look : XTAG.user, [[10, 0], [20, 0], [30, 0], typeof v === 'number' ? [40, v] : [1, clean(v)]]]); emitRep(rec, insH, xdh, defBrH); return; }
       const xr = { roots: e.xr.roots, recs: e.xr.recs.map(([t, g]) => [t, g.slice()]) };
-      for (const [t, g] of xr.recs) { if (t !== 'DICTIONARY') continue; let nm = null; for (let i = 0; i < g.length; i += 2) { if (g[i] === 3) { nm = +g[i + 1]; continue; } const s = String(g[i + 1]); if ((g[i] !== 360 && g[i] !== 350) || s[0] !== '#' || !(pt.has(nm) || uv.has(nm) || xt.has(nm))) continue; const X = xr.recs[+s.slice(1)]; if (!X || X[0] !== 'XRECORD') continue; const x = X[1];
-        if (xt.has(nm)) { const at = []; for (let j = 0; j < x.length; j += 2) if (x[j] === 70) at.push(j + 1); const k = pt.has(nm) ? at[at.length - 1] : at[at.length - 2]; if (k) x[k] = xt.get(nm); } // cờ lật của tham số và của grip lật
-        if (pt.has(nm)) { const ps = pt.get(nm)[1]; let n = 0; for (let j = 0; j + 5 < x.length && n < ps.length; j += 2) if (x[j] === 10 && x[j + 2] === 20) { x[j + 1] = ps[n].x; x[j + 3] = ps[n].y; n++; } } else if (uv.has(nm)) { const v = uv.get(nm); for (let j = x.length - 2; j >= 0; j -= 2) if (x[j] === 1 || x[j] === 40) { x[j] = typeof v === 'number' ? 40 : 1; x[j + 1] = v; break; } } } }
+      for (const [t, g] of xr.recs) { if (t !== 'DICTIONARY') continue; let nm = null; for (let i = 0; i < g.length; i += 2) { if (g[i] === 3) { nm = +g[i + 1]; continue; } const s = String(g[i + 1]); if ((g[i] !== 360 && g[i] !== 350) || s[0] !== '#' || !(pt.has(nm) || uv.has(nm) || xt.has(nm) || av.has(nm) || ag.has(nm))) continue; const X = xr.recs[+s.slice(1)]; if (!X || X[0] !== 'XRECORD') continue; const x = X[1];
+        if (xt.has(nm)) { const at = []; for (let j = 0; j < x.length; j += 2) if (x[j] === 70) at.push(j + 1); const k = at[at.length - 1]; if (k) x[k] = xt.get(nm); } // cờ lật của tham số và của grip lật (cờ cuối)
+        if (av.has(nm)) { for (let j = 0; j < x.length; j += 2) if (x[j] === 40) x[j + 1] = av.get(nm)[1]; continue; } if (ag.has(nm)) { for (let j = x.length - 2; j >= 0; j -= 2) if (x[j] === 70) { x[j + 1] = ag.get(nm); break; } continue; }
+        if (pt.has(nm)) { const ps = pt.get(nm)[1]; let n = 0; for (let j = 0; j + 5 < x.length && n < ps.length; j += 2) if (x[j] === 10 && x[j + 2] === 20) { x[j + 1] = ps[n].x; x[j + 3] = ps[n].y; n++; if (n === ps.length && ps.length === 2 && x[j + 6] === 10 && !+x[j + 7] && !+x[j + 9] && x[j + 10] === 30 && Math.abs(+x[j + 11]) === 1) x[j + 11] = mir.has(nm) ? 1 : -1; } } else if (uv.has(nm)) { const v = uv.get(nm); for (let j = x.length - 2; j >= 0; j -= 2) if (x[j] === 1 || x[j] === 40) { x[j] = typeof v === 'number' ? 40 : 1; x[j + 1] = v; break; } } } }
       rawEmitIns(xr, insH, xdh, defBrH);
     };
     /* Ràng buộc trong định nghĩa khối (blk.cons): mạng treo ở từ điển mở rộng của bản ghi khối, như AutoCAD */
@@ -671,23 +712,24 @@
       const dic = (hh, o, k, v, hard, rx) => { w(0, 'DICTIONARY'); w(5, hh); if (rx) { w(102, '{ACAD_REACTORS'); w(330, o); w(102, '}'); } w(330, o); w(100, 'AcDbDictionary'); if (hard) wi(280, 1); wi(281, 1); w(3, k); w(hard ? 360 : 350, v); };
       dic(q.xd, brh, 'ACAD_ASSOCNETWORK', q.d, true, false); dic(q.d, q.xd, 'ACAD_ASSOCNETWORK', q.net, false, true);
       w(0, 'ACDBASSOCNETWORK'); w(5, q.net); w(102, '{ACAD_REACTORS'); w(330, q.d); w(102, '}'); w(330, q.d); noteCls('ACDBASSOCNETWORK'); consAct(netH, netKids.length, 0);
-      w(100, 'AcDbAssocNetwork'); wi(90, 0); const vs = q.vars || []; wi(90, 1 + vs.length); wi(90, 1 + vs.length); w(360, q.grp); for (const o of vs) w(360, o.vh); wi(90, 0); const dv = vs.length ? depVars(q, vs) : null; consGroup(q, q.net, 1); vs.forEach((o, i) => emitVar(o.vh, q.net, i + 2, o.q, o.v, dv));
+      w(100, 'AcDbAssocNetwork'); wi(90, 0); const vs = q.vars || [], VI = q.ids && q.ids.vars; let vid = vs.map((o, i) => (VI && VI.get(o.q.n.toUpperCase())) || i + 2); const gid = (VI && q.ids.grp) || 1; if (new Set([gid, ...vid]).size !== vs.length + 1) { let m = Math.max(gid, ...vid); const seen = new Set([gid]); vid = vid.map((v) => { if (seen.has(v)) v = ++m; seen.add(v); return v; }); } /* mã biến phải trùng định nghĩa: lệch thì AutoCAD gán nhầm biến (có khi giải mãi không dứt) */ wi(90, Math.max(gid, ...vid)); wi(90, 1 + vs.length); w(360, q.grp); for (const o of vs) w(360, o.vh); wi(90, 0); const dv = vs.length ? depVars(q, vs) : null; consGroup(q, q.net, gid); vs.forEach((o, i) => emitVar(o.vh, q.net, vid[i], o.q, o.v, dv));
     };
     /** Nhóm ràng buộc thứ k của mạng net và các phụ thuộc vào đối tượng */
     const consGroup = (q, net, k0) => {
       const { N } = q; const P = (g) => { for (let i = 0; i < g.length; i += 2) { const c = g[i]; if (c === 340) { const s = g[i + 1], x = q.dims[+s.slice(1)]; w(340, s[0] === 'V' ? x.v : x.pr ? x.d : '0'); } else if (c >= 60) wi(c, g[i + 1]); else w(c, g[i + 1]); } };
-      const T = N.nodes.length - 1; w(0, 'ACDBASSOC2DCONSTRAINTGROUP'); w(5, q.grp); w(330, net); noteCls('ACDBASSOC2DCONSTRAINTGROUP'); const dl = (q.dims || []).flatMap((x) => (x.pr ? [x.v, x.d] : [x.v])); consAct(net, k0, N.deps.length + dl.length); wi(90, 2); wi(70, 0);
-      P([10, 0, 20, 0, 30, 0, 10, 1, 20, 0, 30, 0, 10, 0, 20, 1, 30, 0]); w(360, '0'); wi(90, q.dh.length + dl.length); for (const x of [...dl].reverse()) w(360, x); for (const x of q.dh) w(360, x); wi(90, T); wi(90, 0); wi(90, 0); wi(290, 0); wi(90, T);
-      for (let i = 1; i <= T; i++) { w(1, N.nodes[i].cl); wi(90, i); }
-      for (let i = 1; i <= T; i++) { const n = N.nodes[i]; wi(90, i); wi(90, n.con.length); for (const c of n.con) wi(90, c); wi(70, n.st); if (n.dep != null) w(330, n.dep ? q.dh[n.dep - 1] : '0'); P(n.g); }
+      const T = N.nodes.length - 1; w(0, 'ACDBASSOC2DCONSTRAINTGROUP'); w(5, q.grp); w(330, net); noteCls('ACDBASSOC2DCONSTRAINTGROUP'); const dl = (q.dims || []).flatMap((x) => (x.pr ? [x.v, x.d] : [x.v])); const I = q.ids, nid = (i) => (I && i > 0 ? I.n[i] : i); consAct(net, k0, I ? I.dmax : N.deps.length + dl.length); wi(90, 2); wi(70, 0);
+      P([10, 0, 20, 0, 30, 0, 10, 1, 20, 0, 30, 0, 10, 0, 20, 1, 30, 0]); w(360, '0'); wi(90, q.dh.length + dl.length); for (const x of [...dl].reverse()) w(360, x); for (const x of q.dh) w(360, x); wi(90, I ? I.max : T); wi(90, 0); wi(90, 0); wi(290, 0); wi(90, T);
+      const ord = N.nodes.map((_, i) => i).slice(1); if (I) ord.sort((a, b) => I.n[a] - I.n[b]); // mã nút phải tăng dần: không thì AutoCAD treo khi mở tệp
+      for (const i of ord) { w(1, N.nodes[i].cl); wi(90, nid(i)); }
+      for (const i of ord) { const n = N.nodes[i]; wi(90, nid(i)); wi(90, n.con.length); for (const c of n.con) wi(90, nid(c)); wi(70, I ? I.st[i] : n.st); if (n.dep != null) w(330, n.dep ? q.dh[n.dep - 1] : '0'); const z = n.g.length - 2; P(I && z > 0 && n.g[z] === 90 && n.g[z + 1] > 0 ? [...n.g.slice(0, z + 1), nid(n.g[z + 1])] : n.g); }
       N.deps.forEach((p, i) => {
         const near = (s) => { for (let k = i + s; k >= 0 && k < N.deps.length; k += s) if (N.deps[k].e === p.e) return q.dh[k]; return '0'; };
-        w(0, 'ACDBASSOCGEOMDEPENDENCY'); w(5, q.dh[i]); w(330, q.grp); noteCls('ACDBASSOCGEOMDEPENDENCY'); w(100, 'AcDbAssocDependency'); wi(90, 2); wi(90, 0); for (let k = 0; k < 4; k++) wi(290, 1); wi(90, -10000); w(330, refH.get(p.e)); wi(290, 0); w(330, near(-1)); w(330, near(1)); w(360, '0'); wi(90, i + 1);
-        w(100, 'AcDbAssocGeomDependency'); wi(90, 0); wi(290, 1); w(1, p.seg ? 'AcDbAssocEdgePersSubentId' : 'AcDbAssocSingleEdgePersSubentId'); if (p.seg) { wi(90, 0); wi(90, p.seg[0]); wi(90, p.seg[1]); } wi(290, 0);
+        w(0, 'ACDBASSOCGEOMDEPENDENCY'); w(5, q.dh[i]); w(330, q.grp); noteCls('ACDBASSOCGEOMDEPENDENCY'); w(100, 'AcDbAssocDependency'); wi(90, 2); wi(90, 0); for (let k = 0; k < 4; k++) wi(290, 1); wi(90, -10000); w(330, refH.get(p.e)); wi(290, 0); w(330, near(-1)); w(330, near(1)); w(360, '0'); wi(90, I ? I.dep[i] : i + 1);
+        w(100, 'AcDbAssocGeomDependency'); wi(90, 0); wi(290, 1); w(1, p.seg ? 'AcDbAssocEdgePersSubentId' : 'AcDbAssocSingleEdgePersSubentId'); if (p.seg) { wi(90, 0); const vq = consVid.get(p.e) || []; wi(90, vq[p.seg[0] - 1] || p.seg[0]); wi(90, vq[p.seg[1] - 1] || p.seg[1]); } wi(290, 0);
       });
-      let di = N.deps.length; const depHead = (t, hh, f, to, body, near) => { w(0, t); w(5, hh); w(330, q.grp); noteCls(t); w(100, 'AcDbAssocDependency'); wi(90, 2); wi(90, 0); for (const b of f) wi(290, b); wi(90, 0); w(330, to); wi(290, 0); w(330, near[0]); w(330, near[1]); w(360, body); wi(90, ++di); };
-      for (const x of q.dims || []) {
-        valueDep(x.v, q.grp, x.vr, x.c.v, ++di, q.dv ? rx0(q.dv, { h: x.v, to: x.vr }) : ['0', '0']);
+      let di = N.deps.length; const depHead = (t, hh, f, to, body, near) => { w(0, t); w(5, hh); w(330, q.grp); noteCls(t); w(100, 'AcDbAssocDependency'); wi(90, 2); wi(90, 0); for (const b of f) wi(290, b); wi(90, 0); w(330, to); wi(290, 0); w(330, near[0]); w(330, near[1]); w(360, body); wi(90, I ? I.dim[q.dims.indexOf(cx)][1] : ++di); }; let cx = null;
+      for (const x of q.dims || []) { cx = x;
+        valueDep(x.v, q.grp, x.vr, x.c.v, I ? I.dim[q.dims.indexOf(x)][0] : ++di, q.dv ? rx0(q.dv, { h: x.v, to: x.vr }) : ['0', '0']);
         if (!x.pr) continue; const L = x.pr.rx, i = L.indexOf(x.d);
         depHead('ACDBASSOCDEPENDENCY', x.d, [0, 1, 0, 1], x.pr.h, x.b, [L[i - 1] || '0', L[i + 1] || '0']);
         w(0, 'BLOCKPARAMDEPENDENCYBODY'); w(5, x.b); w(330, x.d); noteCls('BLOCKPARAMDEPENDENCYBODY'); w(100, 'AcDbAssocDependencyBody'); wi(90, 1); w(100, 'AcDbImpAssocDimDependencyBodyBase'); wi(90, 1); w(1, clean(x.c.n + '=' + G.fmt(x.c.v, 8))); w(100, 'AcDbBlockParameterDependencyBody'); wi(90, 0);
@@ -715,9 +757,14 @@
     const vidOf = (e) => { const q = (curVid && e.bk && curVid[e.bk]) || consVid.get(e); return q && q.length === e.pts.length ? q : null; };
     let curRe = null, curVid = null; let curEntH = null, curHide = null; // đang ghi định nghĩa khối động: đối tượng → handle, đối tượng ẩn ở trạng thái hiển thị mặc định
     const trCode = (t) => 0x02000000 | Math.floor(255 * (100 - Math.max(0, Math.min(90, t))) / 100 + 1e-9); // như AutoCAD: 255 = đục hẳn
+    /* Khối động: mỗi đối tượng của định nghĩa mang một số (e.et), đối tượng tương ứng ở khối *U mang cùng số (EED AcDbBlockRepETag).
+     * Thiếu dấu này thì AutoCAD đổi được giá trị tham số nhưng không đổi hình của tham chiếu */
+    let tagE = null, tagW = null; const tagOut = () => { if (tagW) { w(1001, 'AcDbBlockRepETag'); wi(1070, 1); wi(1071, tagW[0]); w(1005, tagW[1]); if (tagW[2]) { w(1001, 'AcDbBlockArrayActionTag'); wi(1070, 1); arrAny = true; } tagW = null; dynAny = true; } }; // bản sao của hành động mảng phải có dấu riêng: thiếu thì AutoCAD báo giá trị không hợp lệ khi đổi
+    const writeTagged = (e, owner, on, lay) => { tagE = on && Number.isInteger(e.et) ? e : null; writeEnt(e, owner, false, lay); tagOut(); tagE = null; };
     const common = (type, e, owner, paper, lay, xdh) => {
+      tagOut();
       w(0, type); let hh = preH.get(e); if (hh) preH.delete(e); else hh = H(); w(5, hh); if (lovVp.has(e)) lovVp.set(e, hh);
-      if (curEntH && !curEntH.has(e)) curEntH.set(e, hh);
+      if (curEntH && !curEntH.has(e)) curEntH.set(e, hh); if (tagE === e) { tagW = [e.et, hh, /#\d+$/.test(e.bk || '')]; tagE = null; }
       const rs = curRe && curRe.has(e) ? [...(reactors.get(e) || []), ...curRe.get(e)] : reactors.get(e); if (rs) { w(102, '{ACAD_REACTORS'); for (const r of rs) w(330, r); w(102, '}'); } // mặt cắt liên kết với đối tượng này
       if (xdh) { w(102, '{ACAD_XDICTIONARY'); w(360, xdh); w(102, '}'); }
       w(330, owner); w(100, 'AcDbEntity'); if (paper) wi(67, 1);
@@ -823,13 +870,13 @@
           const rDef = e.xr && blk && blk.dynOf ? doc.blocks[String(blk.dynOf).toUpperCase()] : null; const rBr = rDef && rawPlan(rDef) ? brByName.get(String(rDef.name).toUpperCase()) : null; const rOwn = rawPlan(blk);
           if (rBr) { xdh = H(); const sb = brByName.get(String(e.name).toUpperCase()); if (sb) { sb.btag = rBr.h; if (blk.cpv && !sb.xdh) { const Q = B.cpRef(e, doc); if (Q && Q.u === blk) { const x = { dyn: Object.assign({ cv: Q.cv }, Q.gv ? { gv: Q.gv } : {}, Q.vis != null ? { vis: Q.vis } : {}) }, A = B.dynEnts(Q.def, x, doc).filter((q) => q.type !== 'attdef'), L = blk.ents.filter((q) => q.type !== 'attdef'), km = new Map(); A.forEach((q, i) => { if (q.bk && L[i]) km.set(q.bk, L[i]); }); anonCons(sb, Q.def, x, km); } } } rawQ = (ih) => rawEmitIns(e.xr, ih, xdh, rBr.h); }
           else if (rOwn && dyn && rawChanged(blk, e)) { // định nghĩa giữ nguyên đồ thị, tham chiếu có kích thước riêng
-            const oBr = brByName.get(String(blk.name).toUpperCase()); bname = anonName('*U'); const b = addBR(bname, { user: { ents: ownEnts(B.resolvedEnts(e, doc)), base: blk.base || { x: 0, y: 0 } }, base: blk.base || { x: 0, y: 0 }, btag: oBr.h }); if (hasDims(blk)) anonCons(b, blk, e); xdh = H(); rawQ = (ih) => cvEmitIns(blk, e, ih, xdh, oBr.h);
+            const oBr = brByName.get(String(blk.name).toUpperCase()); bname = anonName('*U'); const b = addBR(bname, { user: repUser(e, blk), base: blk.base || { x: 0, y: 0 }, btag: oBr.h }); if (hasDims(blk)) anonCons(b, blk, e); xdh = H(); rawQ = (ih) => cvEmitIns(blk, e, ih, xdh, oBr.h);
           }
           else if (rOwn) { /* trỏ thẳng vào định nghĩa giữ nguyên đồ thị */ }
           else if (dyn) {
             dp = dynPlan(blk); const defBr = brByName.get(String(blk.name).toUpperCase());
             if (dp && defBr && dynIsDefault(dp, e)) bname = clean(blk.name); // giá trị mặc định: trỏ thẳng vào định nghĩa (như AutoCAD)
-            else { bname = anonName('*U'); addBR(bname, { user: { ents: ownEnts(B.resolvedEnts(e, doc)), base: blk.base || { x: 0, y: 0 } }, base: blk.base || { x: 0, y: 0 }, btag: dp && defBr ? defBr.h : null }); if (dp && defBr) { xdh = H(); if (hasDims(blk)) anonCons(brByName.get(bname.toUpperCase()), blk, e); } }
+            else { bname = anonName('*U'); addBR(bname, { user: repUser(e, blk), base: blk.base || { x: 0, y: 0 }, btag: dp && defBr ? defBr.h : null }); if (dp && defBr) { xdh = H(); if (hasDims(blk)) anonCons(brByName.get(bname.toUpperCase()), blk, e); } }
           }
           const ats = B.attribs(e, doc);
           const clp = e.clip && e.clip.pts && e.clip.pts.length >= 3, clOwn = clp && !xdh; if (clp) { if (!xdh) xdh = H(); xdOwn.set(xdh, H()); }
@@ -969,25 +1016,30 @@
       cur = lo.L === active ? entBuf : lo.br.buf; vpCounter = 1;
       writeOverallVp(lo, lo.br.h); for (const e of lo.L.ents) writeEnt(e, lo.br.h, true);
     }
+    const hideOf = (blk) => { const st = BK.visState(blk, null); return st && st.hide && st.hide.length ? new Set(blk.ents.filter((x) => x.bk && st.hide.includes(x.bk))) : null; };
     for (const br of brs) if (br.user) {
       cur = br.buf;
       const rp = !br.anon ? rawPlan(br.user) : null;
       if (rp) {
-        curEntH = new Map(); curRe = rp.react; curVid = rp.X.vid || null; for (const e of br.user.ents) writeEnt(e, br.h, false);
-        for (const [k, g, t] of rp.X.hid || []) rawHidden(rp, k, g, br.h, t);
-        const entH = curEntH; curEntH = null; curRe = null; curVid = null; br.xdh = rp.xdh; br.etag = 15; dynAny = true; dynObjQ.push(() => rawEmitDef(rp, br.h, entH)); continue;
+        curEntH = new Map(); curHide = hideOf(br.user); curRe = rp.react; curVid = rp.X.vid || null; for (const e of br.user.ents) writeTagged(e, br.h, true); let nt = nextTag(br.user);
+        for (const [k, g, t] of rp.X.hid || []) { rawHidden(rp, k, g, br.h, t); tagW = [nt++, rp.hidH.get(k)]; tagOut(); }
+        const entH = curEntH; curEntH = null; curHide = null; curRe = null; curVid = null; br.xdh = rp.xdh; br.etag = nt; dynAny = true; dynObjQ.push(() => rawEmitDef(rp, br.h, entH)); continue;
       }
       const dp = !br.anon && (CAD.Blocks.isDyn(br.user) || hasDims(br.user)) ? dynPlan(br.user) : null; const cq = blkCons.get(br.user); if (cq && dp) { dp.cq = cq; if (!dp.net) dp.net = { d: cq.d, n: cq.net }; if (dp.cvs.length) linkDims(cq, new Map(dp.cvs.map((o) => [o.q.n.toUpperCase(), o.vh])), dimNodes(br.user), true); }
       if (cq && !dp) { br.xdh = cq.xd; dynObjQ.push(() => emitCons(cq, br.h)); }
-      if (dp) { curEntH = new Map(); const st = BK.visState(br.user, null); curHide = st && st.hide && st.hide.length ? new Set(br.user.ents.filter((x) => x.bk && st.hide.includes(x.bk))) : null; }
-      for (const e of br.user.ents) writeEnt(e, br.h, false);
-      if (dp) { const entH = curEntH; curEntH = null; curHide = null; br.xdh = dp.dh; br.etag = true; dynAny = true; dynObjQ.push(() => { dynEmitDef(dp, br.h, entH); if (dp.net) dynEmitNet(dp); }); }
+      if (dp) { curEntH = new Map(); curHide = hideOf(br.user); } else if (br.user.hid && br.user.hid.size) curHide = br.user.hid;
+      for (const e of br.user.ents) writeTagged(e, br.h, dp || (br.anon && br.btag));
+      if (!dp) curHide = null;
+      { const d = br.anon && br.btag && br.user.dynOf ? doc.blocks[String(br.user.dynOf).toUpperCase()] : null, V = d && d.dyn && d.dyn.vis; // khối *U đọc từ tệp: bù các đối tượng đang ẩn của định nghĩa
+        if (V) { const on = new Set(br.user.ents.map((x) => x.et)), ks = new Set(V.states.flatMap((s) => s.hide || [])), L = d.ents.filter((x) => x.bk && ks.has(x.bk) && x.et != null && !on.has(x.et)).map((x) => Object.assign({}, x)); if (br.user.ents.some((x) => x.et != null)) { curHide = new Set(L); for (const x of L) writeTagged(x, br.h, true); curHide = null; } } }
+      let ptTag = -1; const tagPt = (hh) => { if (ptTag >= 0) { tagW = [ptTag++, hh]; tagOut(); br.etag = ptTag; } }; // điểm ẩn cũng phải có số: thiếu thì AutoCAD không tính lại được khối *U có tham số kích thước
+      if (dp) { const entH = curEntH; curEntH = null; curHide = null; br.xdh = dp.dh; br.etag = Math.max(1, nextTag(br.user)); ptTag = br.etag; dynAny = true; dynObjQ.push(() => { dynEmitDef(dp, br.h, entH); if (dp.net) dynEmitNet(dp); }); }
       if (CAD.Blocks.isDyn(br.user) || hasDims(br.user)) { // định nghĩa khối động của CADIQQ: POINT ẩn mang XDATA, khoá theo thứ tự bản ghi
         const map = []; br.user.ents.forEach((e, q) => { if (e.bk) map.push([e.bk, q, 1]); });
         // XDATA mỗi đối tượng ≤ 16 KB (AutoCAD từ chối cả tệp nếu vượt): định nghĩa lớn → chia nhiều điểm ẩn (dyndefp), bộ đọc ghép lại
-        const js = JSON.stringify({ t: 'dyndef', dyn: br.user.dyn, map }); const CH = 6000;
-        if (js.length <= CH) { common('POINT', { layer: '0' }, br.h, false); wi(60, 1); w(100, 'AcDbPoint'); wp(10, br.base); xd({ t: 'dyndef', dyn: br.user.dyn, map }); }
-        else { const n = Math.ceil(js.length / CH); for (let i = 0; i < n; i++) { common('POINT', { layer: '0' }, br.h, false); wi(60, 1); w(100, 'AcDbPoint'); wp(10, br.base); xd({ t: 'dyndefp', i, n, s: js.slice(i * CH, (i + 1) * CH) }); } }
+        const js = JSON.stringify(Object.assign({ t: 'dyndef', dyn: br.user.dyn, map }, dp ? { nm: nodeMap(dp) } : {})); const CH = 6000;
+        if (js.length <= CH) { const hh = common('POINT', { layer: '0' }, br.h, false); wi(60, 1); w(100, 'AcDbPoint'); wp(10, br.base); xd(JSON.parse(js)); tagPt(hh); }
+        else { const n = Math.ceil(js.length / CH); for (let i = 0; i < n; i++) { const hh = common('POINT', { layer: '0' }, br.h, false); wi(60, 1); w(100, 'AcDbPoint'); wp(10, br.base); xd({ t: 'dyndefp', i, n, s: js.slice(i * CH, (i + 1) * CH) }); tagPt(hh); } }
       }
     }
     while (anonQueue.length) { const q = anonQueue.shift(); cur = q.br.buf; for (const e of q.ents) writeEnt(e, q.br.h, false, q.lay); }
@@ -1052,7 +1104,7 @@
     w(0, 'ENDTAB');
     table('VIEW', h.tView, 0); w(0, 'ENDTAB');
     table('UCS', h.tUcs, 0); w(0, 'ENDTAB');
-    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency');
+    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency');
     table('APPID', h.tAppid, 2 + dynApps.length);
     rec('APPID', h.appAcad, h.tAppid, 'AcDbRegAppTableRecord', 'ACAD', 0); rec('APPID', h.appCad, h.tAppid, 'AcDbRegAppTableRecord', 'CADIQQ', 0);
     for (const n of dynApps) rec('APPID', H(), h.tAppid, 'AcDbRegAppTableRecord', n, 0);
@@ -1078,8 +1130,8 @@
     w(0, 'ENDTAB');
     table('BLOCK_RECORD', h.tBR, brs.length);
     for (const br of brs) {
-      rec('BLOCK_RECORD', br.h, h.tBR, 'AcDbBlockTableRecord', clean(br.name), undefined, br.xdh); w(340, br.layoutH); wi(70, 0); wi(280, 1); wi(281, 0);
-      if (br.etag) { w(1001, 'AcDbBlockRepETag'); wi(1070, 1); wi(1071, br.etag === true ? 1 : br.etag); w(1001, 'AcDbDynamicBlockGUID'); w(1000, dynGuid(br.name)); }
+      rec('BLOCK_RECORD', br.h, h.tBR, 'AcDbBlockTableRecord', clean(br.name), undefined, br.xdh); w(340, br.layoutH); wi(70, br.layoutH && br.layoutH !== '0' ? 0 : 4); /* đơn vị khối = $INSUNITS (mm): để trống thì AutoCAD chèn khối to 25,4 lần */ wi(280, 1); wi(281, 0);
+      if (br.etag) { w(1001, 'AcDbBlockRepETag'); wi(1070, 1); wi(1071, br.etag); w(1001, 'AcDbDynamicBlockGUID'); w(1000, dynGuid(br.name)); }
       if (br.btag) { w(1001, 'AcDbBlockRepBTag'); wi(1070, 1); w(1005, br.btag); }
     }
     w(0, 'ENDTAB');
@@ -1200,5 +1252,5 @@
   }
 
   CAD.DXF = CAD.DXF || {};
-  CAD.DXF.save2018 = save2018;
+  CAD.DXF.save2018 = save2018; CAD.DXF.dynModel = dynModel;
 })(globalThis.CAD = globalThis.CAD || {});

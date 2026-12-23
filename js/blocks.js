@@ -142,13 +142,15 @@
     // vị trí đã lưu là vị trí cuối: lật / xoay chưa chạy mà có kéo theo tham số này thì phải tính ngược lại trước khi suy giá trị
     const undo = (P, p) => { if (!p) return p; for (let i = ord.length - 1; i >= 0; i--) { const a = ord[i], Q = a.pid !== P.id && !ran.has(a) && (a.prm || []).includes(P.id) ? agParam(D, a.pid) : null; if (!Q) continue; if (a.t === 'flip' && st[Q.id] && st[Q.id].flip) p = M.apply(M.mirror(Q.p1, Q.p2), p); else if (a.t === 'rot' && Q.t === 'rot' && !(P.t === 'rot' && (ord.some((b) => b.pid === P.id && (b.prm || []).includes(Q.id)))) && st[Q.id]) p = M.apply(M.rotate(Q.p1, agDefault(Q) - own(Q)), p); } return p; };
     const base = (k) => String(k).replace(/#\d+$/, '');
+    // tham số đã bị lật theo: giá trị góc / XY tính trong hệ của chính nó như AutoCAD (lật xong giá trị không đổi) — ax: góc của các trục đối xứng đã qua
+    const ax = {}, wv = (P, q) => { for (const a of ax[P.id] || []) q = M.apply(M.mirror({ x: 0, y: 0 }, G.polar({ x: 0, y: 0 }, a, 1)), q); return q; }, lv = (P, q) => { for (const a of (ax[P.id] || []).slice().reverse()) q = M.apply(M.mirror({ x: 0, y: 0 }, G.polar({ x: 0, y: 0 }, a, 1)), q); return q; };
     const own = (P) => {
       if (P.id in vals) return vals[P.id];
       const c = pos[P.id]; let v;
       if (st && st[P.id]) { const s = { p1: undo(P, st[P.id].p1), p2: undo(P, st[P.id].p2), flip: st[P.id].flip };
         if (P.t === 'flip') v = !!s.flip;
         else if (P.t === 'pt') v = s.p1 ? G.sub(s.p1, c.p1) : null;
-        else if (s.p1 && s.p2) { if (P.t === 'lin') { const u = G.norm(G.sub(c.p2, c.p1)); v = G.dot(G.sub(s.p2, s.p1), u); } else if (P.t === 'xy') v = G.sub(s.p2, s.p1); else if (P.t === 'rot') v = G.normAng(G.ang(s.p1, s.p2)); }
+        else if (s.p1 && s.p2) { if (P.t === 'lin') { const u = G.norm(G.sub(c.p2, c.p1)); v = G.dot(G.sub(s.p2, s.p1), u); } else if (P.t === 'xy') v = lv(P, G.sub(s.p2, s.p1)); else if (P.t === 'rot') v = G.normAng(G.ang({ x: 0, y: 0 }, lv(P, G.sub(s.p2, s.p1)))); }
       } else v = gv[P.id];
       if (v == null || !agValid(P, v)) v = agDefault(P);
       return (vals[P.id] = v);
@@ -162,8 +164,8 @@
         d = P.mid ? { e: G.mul(u, dL / 2), b: G.mul(u, -dL / 2) } : { e: G.mul(u, dL), b: { x: 0, y: 0 } }; c.p1 = G.add(c.p1, d.b); c.p2 = G.add(c.p2, d.e);
       }
       else if (P.t === 'pt') { d = { e: { x: v.x, y: v.y }, b: { x: v.x, y: v.y } }; c.p1 = G.add(c.p1, d.e); }
-      else if (P.t === 'xy') { d = { e: G.sub(v, G.sub(c.p2, c.p1)), b: { x: 0, y: 0 } }; c.p2 = G.add(c.p2, d.e); }
-      else if (P.t === 'rot') { d = G.normAng(v - G.ang(c.p1, c.p2)); if (d > Math.PI) d -= 2 * Math.PI; c.p2 = M.apply(M.rotate(c.p1, d), c.p2); }
+      else if (P.t === 'xy') { d = { e: G.sub(wv(P, v), G.sub(c.p2, c.p1)), b: { x: 0, y: 0 } }; c.p2 = G.add(c.p2, d.e); }
+      else if (P.t === 'rot') { d = G.normAng((ax[P.id] ? G.ang({ x: 0, y: 0 }, wv(P, G.polar({ x: 0, y: 0 }, v, 1))) : v) - G.ang(c.p1, c.p2)); if (d > Math.PI) d -= 2 * Math.PI; c.p2 = M.apply(M.rotate(c.p1, d), c.p2); }
       else if (P.t === 'flip') d = !!v;
       return (dl[P.id] = d);
     };
@@ -199,13 +201,13 @@
         xform(a, M.rotate(b, d));
       } else if (a.t === 'flip') {
         if (d !== true || G.dist(c.p1, c.p2) < 1e-12) continue;
-        const fm = M.mirror(c.p1, c.p2); xform(a, fm); moveFrames(a, fm);
+        const fm = M.mirror(c.p1, c.p2), fa = G.ang(c.p1, c.p2); xform(a, fm); for (const id of a.prm || []) if (id !== a.pid) (ax[id] || (ax[id] = [])).push(fa); moveFrames(a, fm);
       } else if (a.t === 'array') {
         const v = own(P); const ks = new Set(a.keys || []); const src = list.filter((x) => x.bk && ks.has(x.bk)); const add = [];
-        if (P.t === 'lin' && a.gap > 1e-12) { const n = Math.max(1, Math.min(10000, Math.floor(Math.abs(v) / a.gap + 1e-9))); const u = G.norm(G.sub(P.p2, P.p1));
+        if (P.t === 'lin' && a.gap > 1e-12) { const n = Math.max(1, Math.min(10000, Math.floor(Math.abs(v) / a.gap + 1e-9))); const u = wv(P, G.norm(G.sub(P.p2, P.p1)));
           for (let k = 1; k < n; k++) { const m = M.translate(u.x * a.gap * k, u.y * a.gap * k); for (const x of src) { const cl = E.transform(E.clone(x), m); cl.bk = x.bk + '#' + k; add.push(cl); } } }
         else if (P.t === 'xy' && a.gx > 1e-12 && a.gy > 1e-12) { const f = (L, g) => Math.max(1, Math.min(1000, Math.floor(Math.abs(L) / g + 1e-9))); const nx = f(v.x, a.gx), ny = f(v.y, a.gy); const sx = v.x < 0 ? -1 : 1, sy = v.y < 0 ? -1 : 1;
-          for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { if (!i && !j) continue; const m = M.translate(sx * a.gx * i, sy * a.gy * j); for (const x of src) { const cl = E.transform(E.clone(x), m); cl.bk = x.bk + '#' + (j * nx + i); add.push(cl); } } }
+          for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { if (!i && !j) continue; const t = wv(P, { x: sx * a.gx * i, y: sy * a.gy * j }), m = M.translate(t.x, t.y); for (const x of src) { const cl = E.transform(E.clone(x), m); cl.bk = x.bk + '#' + (j * nx + i); add.push(cl); } } }
         list = list.concat(add);
       }
     }
@@ -213,7 +215,7 @@
     // Base Point nằm trong tập chọn của hành động: điểm gốc đi theo hình → hình tính lại sao cho điểm gốc vẫn ở điểm chèn
     const bp = A.params.find((P) => P.t === 'bp'), sh = bp ? G.sub(pos[bp.id].p1, bp.p1) : { x: 0, y: 0 };
     if (Math.abs(sh.x) > 1e-12 || Math.abs(sh.y) > 1e-12) { const m = M.translate(-sh.x, -sh.y); list = list.map((x) => E.transform(E.clone(x), m)); for (const c of Object.values(pos)) { c.p1 = M.apply(m, c.p1); if (c.p2) c.p2 = M.apply(m, c.p2); } }
-    return { list, pos, vals, sh };
+    return { list, pos, vals, sh, loc: lv, glb: wv };
   }
   /** Giá trị riêng của các tham số suy từ vị trí điểm đã lưu (AutoCAD) → e.dyn.gv */
   const agFromStored = (blk, st, doc) => agRun(blk, { dyn: {} }, doc, blk.ents, st).vals;
@@ -227,8 +229,8 @@
     const a = sh(); fn(); const d = G.sub(sh(), a); if (Math.abs(d.x) > 1e-12 || Math.abs(d.y) > 1e-12) e.p = G.add(e.p, M.vec(insMatrix(e, blockOf(e, docOf(doc))), d)); return e;
   }
   /* ----- Tham số Alignment: { p1, p2, tan } — p1 điểm căn, p1→p2 hướng căn. Kéo grip căn (hoặc chèn khối có p1 trùng điểm gốc) tới gần
-   * một đối tượng thì cả tham chiếu xoay theo đối tượng: Perpendicular (mặc định) — p1p2 nằm dọc theo đối tượng, thân khối ở phía con trỏ;
-   * Tangent (tan) — p1p2 vuông góc với đối tượng ----- */
+   * một đối tượng thì cả tham chiếu xoay theo đối tượng: p1p2 nằm dọc theo đối tượng,
+   * thân khối ở phía con trỏ. Kiểu Perpendicular (mặc định) và Tangent (tan) cho cùng kết quả: đã đối chiếu bằng cách kéo grip trong AutoCAD 2027 ----- */
   const alignList = (blk, e, doc) => { const D = blk && blk.dyn; if (!D) return []; if (!D.ag) return D.al || []; const L = D.ag.params.filter((P) => P.t === 'al'); if (!L.length) return []; const R = agRun(blk, e, doc, []); return L.map((P) => ({ p1: R.pos[P.id].p1, p2: R.pos[P.id].p2, tan: P.tan })); };
   const ALIGNABLE = /^(line|pline|arc|circle|ellipse|spline|ray|xline|mline|region|insert)$/;
   /** Điểm gần p nhất trên đối tượng trong khoảng tol và hướng tiếp tuyến ở đó: { q, t } hoặc null */
@@ -250,7 +252,7 @@
     const d = docOf(doc), m = insMatrix(e, blockOf(e, d)), w = M.apply(m, al.p1), u = M.vec(m, G.sub(al.p2, al.p1)), nv = M.vec(m, G.rot(G.sub(al.p2, al.p1), { x: 0, y: 0 }, -Math.PI / 2));
     const N = nearCurve(d, p, alignTol ? alignTol() : 1e-6 * (1 + Math.abs(p.x) + Math.abs(p.y)), [e.id, ...(skip || [])]), to = N ? N.q : p;
     if (N && G.len(u) > 1e-12) {
-      const t = al.tan ? G.perp(N.t) : N.t, a0 = Math.atan2(u.y, u.x), off = G.sub(p, N.q), side = !al.tan && G.len(off) > 1e-6 * (1 + Math.abs(p.x) + Math.abs(p.y));
+      const t = N.t, a0 = Math.atan2(u.y, u.x), off = G.sub(p, N.q), side = G.len(off) > 1e-6 * (1 + Math.abs(p.x) + Math.abs(p.y));
       const c = [t, G.mul(t, -1)].map((v) => { let f = Math.atan2(v.y, v.x) - a0; f = Math.atan2(Math.sin(f), Math.cos(f)); return { f, s: side && G.dot(G.rot(nv, { x: 0, y: 0 }, f), off) < 0 ? 1 : 0 }; }).sort((x, y) => x.s - y.s || Math.abs(x.f) - Math.abs(y.f))[0];
       if (Math.abs(c.f) > 1e-12) E.transform(e, M.rotate(w, c.f));
     }
@@ -383,7 +385,7 @@
   }
   /** Dấu vết hình học + tham số của định nghĩa (bỏ màu, layer, nét): khác lúc đọc = định nghĩa đã sửa, đồ thị AutoCAD giữ nguyên (blk.xg) không còn khớp */
   const geomSig = (blk) => {
-    const s = JSON.stringify([blk.base, blk.ents, blk.dyn || null, blk.cons || null], (k, v) => (['id', 'bk', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
+    const s = JSON.stringify([blk.base, blk.ents, blk.dyn || null, blk.cons || null], (k, v) => (['id', 'bk', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr', 'et'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
     let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul((b << 5 | b >>> 27) ^ c, 2246822519) >>> 0; }
     return s.length + ':' + a.toString(36) + b.toString(36);
   };
@@ -592,8 +594,8 @@
       const P = agParam(D, g.id); if (!P) return e; const R = agRun(blk, e, d, blk.ents); const c = R.pos[P.id]; let v;
       if (P.t === 'lin') { const u = G.norm(G.sub(c.p2, c.p1)); v = P.mid ? 2 * G.dot(G.sub(q, G.mid(c.p1, c.p2)), u) : G.dot(G.sub(q, c.p1), u); if (!(v > 1e-9)) return e; }
       else if (P.t === 'pt') v = G.sub(q, G.sub(c.p1, R.vals[P.id]));
-      else if (P.t === 'xy') v = G.sub(q, c.p1);
-      else if (P.t === 'rot') { if (G.eq(q, c.p1, 1e-12)) return e; v = G.normAng(G.ang(c.p1, q)); }
+      else if (P.t === 'xy') v = R.loc(P, G.sub(q, c.p1));
+      else if (P.t === 'rot') { if (G.eq(q, c.p1, 1e-12)) return e; v = G.normAng(G.ang({ x: 0, y: 0 }, R.loc(P, G.sub(q, c.p1)))); }
       else if (P.t === 'flip') v = !R.vals[P.id];
       keepPlace(e, d, () => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [P.id]: v }) }); });
     }
@@ -786,10 +788,11 @@
   }
 
   /** Hình thể hiện (toạ độ khối) của một tham chiếu khối động: đã áp hiển thị/kéo giãn/lật — dùng khi ghi DXF (*U…) */
-  function resolvedEnts(e, doc) {
+  function resolvedEnts(e, doc, hid) { // hid (Set): lấy cả đối tượng ẩn ở trạng thái hiển thị này và cho biết đối tượng nào ẩn
     const blk = blockOf(e, doc); if (!blk) return [];
-    const fm = flipMatrix(e, blk);
-    return dynEnts(blk, e, doc).map((x) => (fm ? E.transform(E.clone(x), fm) : x));
+    const fm = flipMatrix(e, blk), st = hid && visState(blk, e), hs = st && st.hide && st.hide.length ? new Set(st.hide) : null;
+    const all = hs ? Object.assign({}, blk, { dyn: Object.assign({}, blk.dyn, { vis: undefined }) }) : blk;
+    return dynEnts(all, e, doc).map((x) => { const y = fm ? E.transform(E.clone(x), fm) : hid ? Object.assign({}, x) : x; if (hs && x.bk && hs.has(x.bk.replace(/#\d+$/, ''))) hid.add(y); return y; });
   }
   /** ATTRIB của tham chiếu: định nghĩa + chữ trong toạ độ thế giới (không gồm thuộc tính hằng) */
   function attribs(e, doc) {

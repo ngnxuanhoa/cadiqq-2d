@@ -1049,7 +1049,7 @@ console.log('— KHỐI ĐỘNG (hiển thị / lật / kéo giãn)');
     const d3 = new CAD.Doc(); CAD.DXF.load(d3, plain); CAD.curDoc = d;
     const r3 = d3.model.find((e) => e.type === 'insert'); const e3 = B.expand(r3, d3);
     ok(r3 && (r3.name.startsWith('*U') || (ver === 'R2018' && r3.name === 'CUA')) && e3.length === 1 && Math.abs(Math.min(...e3[0].pts.map((p) => p.x)) - 80) < 1e-9, `${ver}: AutoCAD/phần mềm khác thấy hình thể hiện (*U)`);
-    if (ver === 'R2018') ok(r3.name === 'CUA' && r3.dyn.dist === 20 && r3.dyn.flip && r3.dyn.vis === 'Dong', 'R2018: đồ thị ACAD_ENHANCEDBLOCK đọc lại được tham số (không cần XDATA CADIQQ)');
+    if (ver === 'R2018') ok(r3.name === 'CUA' && ((D3) => (D3.ag ? ((V) => D3.ag.params.every((p) => (p.t === 'lin' ? Math.abs(V[p.id] - 20) < 1e-9 : p.t !== 'flip' || V[p.id] === true)))(r3.dyn.gv || {}) : r3.dyn.dist === 20 && r3.dyn.flip))(d3.blocks.CUA.dyn) && r3.dyn.vis === 'Dong', 'R2018: đồ thị ACAD_ENHANCEDBLOCK đọc lại được tham số (không cần XDATA CADIQQ)');
     ok(d3.blocks.CUA && d3.blocks.CUA.ents.length === 2, `${ver}: điểm ẩn mang định nghĩa không hiện ở phần mềm khác`);
   }
   // DWG: đồ thị khối động ghi theo bit, đọc lại được tham số
@@ -3237,7 +3237,7 @@ console.log('— Tham số Alignment, Base Point; hành động cùng tham số 
   E.moveGrip(e, g, P(995, 200), d); near(deg(e), 270, 'con trỏ bên trái: lật sang bên kia'); near(E.bbox(e, d).minx, 980, 'thân ở bên trái đường'); E.moveGrip(e, g, P(1000, 300), d); near(deg(e), 270, 'điểm nằm đúng trên đường: giữ phía hiện tại');
   const a45 = Math.SQRT1_2; E.moveGrip(e, g, P(3000 + 104 * a45, 104 * a45), d); near(deg(e), 135, 'căn theo cung: dọc tiếp tuyến'); near(G.dist(e.p, P(3000, 0)), 100, 'điểm căn nằm trên cung');
   E.moveGrip(e, g, P(5000, 104), d); near(Math.sin(e.rot), 0, 'căn theo elip', 1e-6); near(e.p.y, 100, 'điểm căn nằm trên elip', 1e-6);
-  const t = ins(d, 'CANT', 0, 0); E.moveGrip(t, at(d, t, 'al'), P(1003, 100), d); near(Math.abs(Math.cos(t.rot)), 1, 'Tangent: vuông góc với đối tượng', 1e-9);
+  const t = ins(d, 'CANT', 0, 0); E.moveGrip(t, at(d, t, 'al'), P(1003, 100), d); near(deg(t), 90, 'Tangent: cũng nằm dọc theo đối tượng, thân ở phía con trỏ (như AutoCAD 2027)'); E.moveGrip(t, at(d, t, 'al'), P(997, 100), d); near(deg(t), 270, 'Tangent: đổi phía theo con trỏ');
   const m = ins(d, 'CAN', 0, 0, { sy: -1 }); E.moveGrip(m, at(d, m, 'al'), P(1005, 200), d); near(E.bbox(m, d).maxx, 1020, 'tham chiếu lật gương: thân vẫn ở phía con trỏ'); d.remove([m.id, t.id, e.id]);
   run(d, 'INSERT', ['CAN', P(1004, 50), '', '']); const n = d.model[d.model.length - 1]; near(deg(n), 90, 'INSERT: tự căn theo đối tượng gần điểm chèn ' + JSON.stringify(n)); near(n.p.x, 1000, 'INSERT: điểm chèn nằm trên đối tượng'); d.remove([n.id]);
   // Base Point
@@ -3272,6 +3272,37 @@ console.log('— Tham số Alignment, Base Point; hành động cùng tham số 
   let q = d; for (let i = 0; i < 3; i++) { const x = i === 1 ? CAD.DWG.write(q, { version: 'AC1032' }) : strip(CAD.DXF.save(q)); q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, x); ok(b0 === '-10 10 10 110' && bx(q) === b0 && !!B.basePt(q.blocks.VOI.dyn) && q.model[0].name === 'VOI', 'xoay + điểm gốc, lần ghi ' + (i + 1) + ': ' + bx(q)); }
   CAD.curDoc = null;
 }
+/* ---------- Khối động: dữ liệu ghi ra phải đủ để AutoCAD tính lại (đã đối chiếu trực tiếp với AutoCAD 2027) ---------- */
+console.log('— Khối động ghi cho AutoCAD: thẻ đối tượng, nút trung gian, mã nút, lật, đơn vị khối');
+{
+  const B = CAD.Blocks, X = CAD.Cons, P = (x, y) => ({ x, y }), d = new CAD.Doc(); CAD.curDoc = d; const line = (a, b, c, e, o) => d.add(Object.assign({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }, o)), ins = (name, x, y, o) => d.add(Object.assign({ type: 'insert', layer: '0', name, p: P(x, y), sx: 1, sy: 1, rot: 0 }, o));
+  const recs = (s) => { const L = s.split(/\r?\n/), R = []; let c = null; for (let i = 0; i + 1 < L.length; i += 2) { if (+L[i] === 0) { c = [[0, L[i + 1]]]; R.push(c); } else if (c) c.push([+L[i], L[i + 1].trim()]); } return R; };
+  const inBlk = (R, f) => { const o = []; let on = false; for (const r of R) { if (r[0][1] === 'BLOCK') { on = f(r.find((q) => q[0] === 2)[1]); if (on) o.push([]); } else if (r[0][1] === 'ENDBLK') on = false; else if (on) o[o.length - 1].push(r); } return o; };
+  const tag = (r) => { const i = r.findIndex((q) => q[0] === 1001 && q[1] === 'AcDbBlockRepETag'); return i < 0 ? -1 : +r.slice(i).find((q) => q[0] === 1071)[1]; }, box = (e, q) => { const b = E.bbox(e, q || d); return [b.minx, b.miny, b.maxx, b.maxy].map((v) => +v.toFixed(4) + 0).join(' '); };
+  // tham số kích thước + một kích thước thường trong định nghĩa
+  B.beginBedit(d, 'KT'); { const a = line(0, 0, 0, 20).id, b = line(100, 0, 100, 20).id; X.add(d, { k: 'ver', r: [[a, 'c']] }); X.add(d, { k: 'ver', r: [[b, 'c']] }); X.add(d, { k: 'fix', r: [[a, 'a']] }); X.addDim(d, { k: 'dh', r: [[a, 'a'], [b, 'a']] }, { n: 'Rong', x: '100' }); } B.endEdit(d, true);
+  // trạng thái hiển thị (đối tượng ẩn) và hành động mảng
+  d.blocks.HT = { name: 'HT', base: P(0, 0), ents: [{ type: 'line', layer: '0', bk: 'a', p1: P(0, 0), p2: P(10, 0) }, { type: 'line', layer: '0', bk: 'b', p1: P(0, 5), p2: P(30, 5) }], dyn: { vis: { label: 'Kieu', states: [{ name: 'A', hide: ['b'] }, { name: 'B', hide: ['a'] }] } } };
+  d.blocks.MA = { name: 'MA', base: P(0, 0), ents: [{ type: 'line', layer: '0', bk: 'a', p1: P(0, 0), p2: P(0, 5) }], dyn: { ag: { params: [{ id: 1, t: 'lin', p1: P(0, 0), p2: P(40, 0), name: 'Dai', label: 'Dai' }], acts: [{ t: 'array', pid: 1, px: 'EndXDelta', py: 'EndYDelta', gap: 10, gx: 10, sel: ['a'], keys: ['a'], prm: [] }] } } };
+  // lật kéo theo tham số dài
+  d.blocks.LA = { name: 'LA', base: P(0, 0), ents: [{ type: 'line', layer: '0', bk: 'a', p1: P(0, 0), p2: P(100, 0) }], dyn: { ag: { params: [{ id: 1, t: 'lin', p1: P(0, 0), p2: P(100, 0), name: 'Rong', label: 'Rong' }, { id: 2, t: 'flip', p1: P(0, 0), p2: P(0, 10), name: 'Lat', label: 'Lat' }], acts: [{ t: 'stretch', pid: 1, px: 'EndXDelta', py: 'EndYDelta', frame: { minx: 90, maxx: 110, miny: -10, maxy: 10 }, sel: ['a'], prm: [] }, { t: 'flip', pid: 2, keys: ['a'], prm: [1] }] } } }; d.blockVer++;
+  const k1 = ins('KT', 0, 0), k2 = ins('KT', 300, 0), h1 = ins('HT', 0, 100, { dyn: { vis: 'B' } }), m1 = ins('MA', 0, 200), l1 = ins('LA', 0, 300, { dyn: { gv: { 1: 150, 2: true } } }); ok(B.setCp(k2, d, { Rong: 160 }) === null, 'đổi tham số của một tham chiếu');
+  const all = [k1, k2, h1, m1, l1], want = all.map((z) => box(z)); ok(want[4] === '-150 300 0 300', 'lật kéo theo tham số dài: ' + want[4]);
+  const x = CAD.DXF.save(d), R = recs(x), cnt = (t) => R.filter((r) => r[0][1] === t).length, own = inBlk(R, (n) => /^(KT|HT|MA|LA)$/.test(n)), anon = inBlk(R, (n) => /^\*U\d/.test(n));
+  ok(own.length === 4 && own.every((L) => L.length && L.every((r) => tag(r) >= 0) && new Set(L.map(tag)).size === L.length), 'mọi đối tượng trong định nghĩa đều có thẻ AcDbBlockRepETag, không trùng số — ' + own.map((L) => L.map((r) => r[0][1] + tag(r)).join()).join(' | '));
+  ok(anon.length >= 3 && anon.every((L) => L.every((r) => tag(r) >= 0)), 'đối tượng trong *U mang số của đối tượng gốc'); ok(cnt('ACDB_DYNAMICBLOCKPROXYNODE') >= 1, 'có nút trung gian cho khối có tham số kích thước');
+  const hid = anon.find((L) => L.length === 2 && L.filter((r) => r.some((q) => q[0] === 60 && +q[1] === 1)).length === 1); ok(!!hid, '*U giữ cả đối tượng đang ẩn');
+  ok(/AcDbBlockArrayActionTag/.test(x) || m1.dyn == null, 'thẻ mảng');
+  { const br = R.filter((r) => r[0][1] === 'BLOCK_RECORD'), u = (n) => +br.find((r) => r.some((q) => q[0] === 2 && q[1] === n)).find((q) => q[0] === 70)[1]; ok(u('KT') === 4 && u('LA') === 4 && u('*Model_Space') === 0, 'đơn vị khối trùng $INSUNITS: AutoCAD chèn không nhân tỉ lệ'); }
+  const groups = (RR) => RR.filter((r) => r[0][1] === 'ACDBASSOC2DCONSTRAINTGROUP').map((r) => { const o = []; r.forEach((q, i) => { if (q[0] === 1 && /^Ac/.test(q[1])) o.push(+r[i + 1][1]); }); return o; });
+  { const G1 = groups(R); ok(G1.length >= 2 && G1.every((o) => o.length > 3 && o.every((v, i) => !i || v > o[i - 1])), 'mã nút của mạng ràng buộc tăng dần'); }
+  // đọc lại dữ liệu AutoCAD (bỏ dữ liệu riêng của CADIQQ), đổi rồi ghi: vẫn đúng hình, mã nút vẫn tăng dần
+  const strip = (s) => s.replace(/1001\r?\nCADIQQ\r?\n(1000\r?\n.*\r?\n)+/g, ''), q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, strip(x)); const M = q.model.filter((z) => z.type === 'insert'); ok(M.every((z, i) => box(z, q) === want[i]), 'đọc theo dữ liệu AutoCAD: đủ hình — ' + M.map((z) => box(z, q)).join(' | ') + ' / ' + want.join(' | '));
+  ok(B.setCp(M[1], q, { Rong: 130 }) === null && box(M[1], q) === '300 0 430 20', 'đổi tham số trên khối *U'); ok(q.blocks.KT.xg, 'còn đồ thị gốc'); const y = CAD.DXF.save(q), G2 = groups(recs(y)); ok(G2.length >= 2 && G2.every((o) => o.every((v, i) => !i || v > o[i - 1])), 'ghi lại: mã nút tăng dần');
+  { const r = new CAD.Doc(); CAD.curDoc = r; CAD.DXF.load(r, strip(y)); const N = r.model.filter((z) => z.type === 'insert'); ok(N.every((z, i) => box(z, r) === (i === 1 ? '300 0 430 20' : want[i])), 'đọc lại lần hai — ' + N.map((z) => box(z, r)).join(' | ')); }
+  CAD.curDoc = d;
+}
+
 /* ---------- Đo bán kính, đường kính, góc của đối tượng trong khối; khối rất lớn vẽ bằng GPU ---------- */
 console.log('— Đo kích thước trong khối; khối lớn');
 {
