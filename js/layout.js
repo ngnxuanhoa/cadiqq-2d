@@ -362,7 +362,7 @@
   E.explode = (e, doc) => {
     if (e.type === 'vport') return null;
     if (e.type !== 'tblock') return base.explode(e, doc);
-    const g = tblockGeom(e, doc); const pr = { layer: e.layer, color: e.color, lt: e.lt };
+    const g = tblockGeom(e, doc); const pr = { layer: e.layer, color: e.color, lt: e.lt, ...E.trp(e) };
     return [...g.lines.map((l) => Object.assign({ type: 'line', p1: l[0], p2: l[1], lw: l.thick ? 0.5 : 0.18 }, pr)),
       ...g.texts.map((t) => Object.assign({ type: 'text', p: t.p, rot: 0, text: t.s, h: t.h, ha: t.ha, va: t.va, lw: -1 }, pr))];
   };
@@ -454,7 +454,7 @@
       const b = t.box, bw = b.maxx - b.minx, bh = b.maxy - b.miny; const s = Math.min(L.w / bw, L.h / bh);
       const ins = { type: 'insert', name: t.blocks[t.root].name || t.root, p: { x: L.w / 2 - (b.minx + b.maxx) / 2 * s, y: L.h / 2 - (b.miny + b.maxy) / 2 * s }, sx: s, sy: s, rot: 0, tbu: name,
         id: doc.nextId++, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 };
-      if (f && String(f.e.name).toUpperCase() === t.root) for (const k of ['atts', 'attPos', 'xatts']) if (f.e[k]) ins[k] = E.clone(f.e[k]); // đổi khổ giấy: giữ nội dung các ô
+      if (f && String(f.e.name).toUpperCase() === t.root) for (const k of ['atts', 'attPos', 'attFit', 'xatts']) if (f.e[k]) ins[k] = E.clone(f.e[k]); // đổi khổ giấy: giữ nội dung các ô
       L.ents.push(ins); doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true;
       // Một khung nhìn: đặt vào vùng vẽ của khung (trên dải khung tên); giữ tỉ lệ + tâm hình, hoặc căn lại (layout mới)
       const vps = L.ents.filter((e) => e.type === 'vport');
@@ -500,7 +500,7 @@
         blk.ents.forEach((x, i) => {
           if (x.type !== 'text' && x.type !== 'insert') return;
           if (x.type === 'insert' && CAD.Xref && CAD.Xref.isLocked(doc, x.name)) return;
-          const c = E.transform(E.clone(x), m); if (!c.layer || c.layer === '0') c.layer = ins.layer; if (c.color === 'BYBLOCK') c.color = ins.color;
+          const c = E.transform(E.clone(x), m); if (!c.layer || c.layer === '0') c.layer = ins.layer; if (c.color === 'BYBLOCK') c.color = ins.color; if (c.tr === 'BYBLOCK') c.tr = ins.tr;
           if (x.type === 'insert') walk(c, path.concat(i)); else if (String(x.text || '').trim() && see(c)) out.push({ t: c, text: x.text, src: x, path: path.concat(i) });
         });
       };
@@ -529,6 +529,46 @@
       }
       return isFinite(c.minx) && isFinite(c.maxx) && isFinite(c.miny) && isFinite(c.maxy) && c.maxx > c.minx && c.maxy > c.miny ? c : null;
     },
+    /** Khoảng trống dành cho chữ o trong ô của nó (toạ độ giấy, đã chừa lề, không chạm chữ khác); null: không có ô hoặc chữ nghiêng */
+    room(doc, e, o) {
+      const r = G.normAng(o.t.rot || 0); if (Math.min(r, G.TAU - r) > 1e-3) return null; const b = o.box; if (!G.bboxValid(b)) return null; const h = o.t.h, x = o.t.p.x, y = (b.miny + b.maxy) / 2;
+      const c = TBT.cell(doc, e, { x: Math.min(b.maxx, Math.max(b.minx, x + (o.t.ha === 2 ? -1 : o.t.ha ? 0 : 1) * h * 0.2)), y }); if (!c) return null; const m = Math.min(0.3 * h, 0.06 * (c.maxx - c.minx)), R = { minx: c.minx + m, maxx: c.maxx - m, miny: c.miny + 0.1 * h, maxy: c.maxy - 0.1 * h };
+      const side = []; for (const q of TBT.items(doc, e)) {
+        if ((q.tag && q.tag === o.tag) || !G.bboxValid(q.box) || !String(q.text).trim()) continue; const k = q.box, cx = (k.minx + k.maxx) / 2, cy = (k.miny + k.maxy) / 2; if (cx < c.minx || cx > c.maxx || cy < c.miny || cy > c.maxy) continue;
+        if (Math.min(k.maxy, b.maxy) - Math.max(k.miny, b.miny) > 0.35 * Math.min(k.maxy - k.miny, b.maxy - b.miny)) { side.push(k); if (k.minx > x) R.maxx = Math.min(R.maxx, k.minx - 0.3 * h); else if (k.maxx <= x + 0.2 * h) R.minx = Math.max(R.minx, k.maxx + 0.3 * h); }
+      }
+      for (const q of TBT.items(doc, e)) {
+        if ((q.tag && q.tag === o.tag) || !G.bboxValid(q.box) || !String(q.text).trim() || side.includes(q.box)) continue; const k = q.box; if (k.minx > R.maxx || k.maxx < R.minx || k.maxy < c.miny || k.miny > c.maxy || side.some((s) => Math.abs(s.minx - k.minx) < 1e-9 && Math.abs(s.miny - k.miny) < 1e-9)) continue;
+        if ((k.miny + k.maxy) / 2 > y) R.maxy = Math.min(R.maxy, k.miny - 0.05 * h); else R.miny = Math.max(R.miny, k.maxy + 0.05 * h);
+      }
+      return R.maxx > R.minx && R.maxy > R.miny ? R : null;
+    },
+    /** Ngắt chữ s thành các dòng không rộng hơn w (đơn vị giấy) với kiểu chữ của t */
+    wrap(t, s, w) {
+      const len = (x) => E.textLayout(Object.assign({}, t, { text: x })).w, out = [];
+      for (const ln of String(s).split('\n')) { let cur = ''; for (const k of ln.split(/ +/)) { const n = cur ? cur + ' ' + k : k; if (cur && len(n) > w) { out.push(cur); cur = k; } else cur = n; } out.push(cur); }
+      return out;
+    },
+    /** Chữ dài hơn ô: mode 's' tự co (bớt bề rộng chữ tới 0,7 rồi mới hạ cao chữ), 'w' xuống dòng, 'n' giữ nguyên. Gọi trong commit, sau khi đổi nội dung */
+    fit(doc, e, tags, mode) {
+      const MINW = 0.7; let n = 0; const up = () => { doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; };
+      const drop = (tag) => { if (e.attFit && e.attFit[tag]) { const f = Object.assign({}, e.attFit); delete f[tag]; if (Object.keys(f).length) e.attFit = f; else delete e.attFit; up(); } };
+      for (const tag of tags) {
+        if (mode !== 'n') drop(tag); else continue; let o = TBT.items(doc, e).find((x) => x.tag === tag); if (!o || !String(o.text).trim()) continue; const R = TBT.room(doc, e, o); if (!R) continue;
+        const b0 = o.box, ha = o.t.ha || 0, x = o.t.p.x, W = ha === 2 ? x - R.minx : ha === 1 || ha === 4 ? 2 * Math.min(x - R.minx, R.maxx - x) : R.maxx - x, H = R.maxy - R.miny, w = E.textLayout(o.t).w; if (!(W > o.t.h) || !(w > W * (1 + 1e-6))) continue;
+        const set = (f) => { e.attFit = Object.assign({}, e.attFit || {}, { [tag]: f }); up(); };
+        if (mode === 'w') {
+          let k = 1, L = null; for (; k > 0.35; k *= 0.95) { const t = Object.assign({}, o.t, { h: o.t.h * k }); L = TBT.wrap(t, o.text, W); const y = E.textLayout(Object.assign({}, t, { text: L.join('\n') })); if (y.w <= W * (1 + 1e-6) && (L.length < 2 || y.top - y.bottom <= H)) break; }
+          e.atts = Object.assign({}, e.atts || {}, { [tag]: L.join('\n') }); if (k < 1) set({ h: k }); up();
+          o = TBT.items(doc, e).find((q) => q.tag === tag); const b = o && o.box; // giữ khối chữ trong khoảng trống của ô
+          if (b && G.bboxValid(b) && (b.miny < R.miny || b.maxy > R.maxy)) { const dy = b.maxy - b.miny > H ? (R.miny + R.maxy - b.miny - b.maxy) / 2 : b.miny < R.miny ? R.miny - b.miny : R.maxy - b.maxy, blk = TBT.blk(doc, e), q = CAD.M.apply(CAD.Blocks.minv(CAD.Blocks.insMatrix(e, blk)), { x, y: o.t.p.y + dy }); e.attPos = Object.assign({}, e.attPos || {}, { [tag]: { x: q.x, y: q.y } }); up(); }
+        } else { const k = W / w; set(k >= MINW ? { wf: k } : { wf: MINW, h: k / MINW }); }
+        n++;
+      }
+      return n;
+    },
+    /** Cách xử lý chữ dài đang chọn: 's' | 'w' | 'n' */
+    mode: () => (/^[swn]$/.test(CAD.Commands.vars.tbFit) ? CAD.Commands.vars.tbFit : 's'),
     /** Ô nhỏ (không phải vùng vẽ) */
     isSmall(doc, e, c) { const b = E.bbox(e, doc); return !!c && (c.maxx - c.minx) * (c.maxy - c.miny) < 0.12 * (b.maxx - b.minx) * (b.maxy - b.miny); },
     /** Tag hợp lệ, không trùng, đặt theo nhãn của ô */
@@ -541,9 +581,9 @@
     set(doc, e, list) {
       const B = CAD.Blocks, blk = TBT.blk(doc, e); let n = 0; const sync = TBT.watch(doc, e);
       const vals = Object.assign({}, B.defaultAtts(blk), e.atts || {});
-      const todo = list.filter(([o, v]) => String(v) !== String(o.text));
+      const todo = list.filter(([o, v]) => String(v) !== String(o.text)), done = [];
       for (const [o, v0] of todo) {
-        const v = String(v0).replace(/\r/g, ''); if (o.tag) { vals[o.tag] = v; n++; continue; }
+        const v = String(v0).replace(/\r/g, ''); if (o.tag) { vals[o.tag] = v; done.push(o.tag); n++; continue; }
         // chữ trong khối lồng: phá khối lồng tại chỗ (hình không đổi) cho tới khi chữ nằm ở khối khung tên
         let src = o.src, guard = 0;
         while (!blk.ents.includes(src) && guard++ < 10) {
@@ -554,9 +594,9 @@
         }
         const i = blk.ents.indexOf(src); if (i < 0) continue;
         const tag = TBT.newTag(blk, e, o.label), a = E.clone(src); a.type = 'attdef'; a.tag = tag; a.prompt = o.label.slice(0, 80) || tag; a.def = src.text; delete a.text; if (String(a.def).includes('\n')) a.ml = true;
-        blk.ents[i] = a; vals[tag] = v; doc.blockVer = (doc.blockVer || 0) + 1; n++;
+        blk.ents[i] = a; vals[tag] = v; done.push(tag); doc.blockVer = (doc.blockVer || 0) + 1; n++;
       }
-      if (n) { e.atts = vals; doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; sync(); }
+      if (n) { e.atts = vals; doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; TBT.fit(doc, e, done, TBT.mode()); sync(); }
       return n;
     },
     /** Chỗ đặt chữ mới khi bấm vào p: { p, h, ref, label } (toạ độ giấy) */
@@ -586,7 +626,7 @@
       const a = { type: 'attdef', tag, prompt: (s.label || tag).slice(0, 80), def: '', p: t.p, h: t.h, rot: t.rot || 0, ha: 0, va: 2, layer: r.layer || '0', color: r.color == null ? 'BYLAYER' : r.color, lt: 'BYLAYER', lw: -1 };
       for (const k of ['wf', 'style', 'ob']) if (r[k]) a[k] = r[k];
       blk.ents.push(a); B.ensureKeys(blk.ents); e.atts = Object.assign({}, B.defaultAtts(blk), e.atts || {}, { [tag]: String(text).replace(/\r/g, '') });
-      doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; sync(); return tag;
+      doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; TBT.fit(doc, e, [tag], TBT.mode()); sync(); return tag;
     },
     /** Mẫu đã lưu (TBSAVE) giống hệt khối trong bản vẽ thì cập nhật theo: lần dùng sau có sẵn các ô sửa được */
     watch(doc, e) {

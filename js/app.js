@@ -457,14 +457,13 @@
     }
     finishWindow(b, shift) {
       const a = this.win.a; this.win = null; this.view.selRect = null;
-      const crossing = b.x < a.x;
-      const R = { minx: Math.min(a.x, b.x), maxx: Math.max(a.x, b.x), miny: Math.min(a.y, b.y), maxy: Math.max(a.y, b.y) };
+      const S = E.selWindow(a, b, this.view.rot, this.doc), crossing = S.left, R = S.box; // khung nhìn xoay: cửa sổ theo màn hình
       let n = 0; const hit = [];
       const av = this.view.paperFrame && this.doc.activeVp(); const fz = av && av.frz && av.frz.length ? av.frz : null;
       for (const e of CAD.Spatial.query(this.doc, this.doc.entities, R)) {
         if (!this.doc.isVisible(e) || (fz && fz.includes(this.doc.layerOf(e).name))) continue;
         const bb = this.view.bb(e); if (bb.maxx < R.minx || bb.minx > R.maxx || bb.maxy < R.miny || bb.miny > R.maxy) continue;
-        if (crossing ? E.crossRect(e, R, this.doc) : E.inRect(e, R, this.doc)) { hit.push(e.id); n++; }
+        if (crossing ? S.cross(e) : S.inside(e)) { hit.push(e.id); n++; }
       }
       for (const id of this.grpIds(hit)) { if (shift) this.selection.delete(id); else this.selection.add(id); }
       if (this.cmd) this.print(`Tìm thấy ${n}, tổng cộng ${this.selection.size}.`);
@@ -933,7 +932,7 @@
       const d = this.doc, L = d.curLayout(), LY = CAD.Layout;
       let pw, ph, svg, sw, sh, s = 1;
       if (L && cfg.area === 'layout') {
-        pw = L.w; ph = L.h; svg = this.view.toSVG(null, null, { mono: cfg.mono }); sw = L.w; sh = L.h;
+        pw = L.w; ph = L.h; svg = this.view.toSVG(null, null, { mono: cfg.mono, noTr: cfg.noTr }); sw = L.w; sh = L.h;
         if (cfg.paper && cfg.paper !== 'layout' && LY.PAPERS[cfg.paper]) { const [a, c] = LY.PAPERS[cfg.paper]; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c); s = Math.min(pw / L.w, ph / L.h); sw = L.w * s; sh = L.h * s; }
       } else {
         const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'extents' || !this.view.viewBox ? d.extents() : this.view.viewBox();
@@ -941,7 +940,7 @@
         const [a, c] = LY.PAPERS[cfg.paper] || LY.PAPERS.A3; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
         const bw = Math.max(box.maxx - box.minx, 1e-9), bh = Math.max(box.maxy - box.miny, 1e-9), m = 5; // lề in 5 mm
         s = cfg.scale === 'fit' || !LY.parseScale(cfg.scale) ? Math.min((pw - 2 * m) / bw, (ph - 2 * m) / bh) : LY.parseScale(cfg.scale);
-        sw = bw * s; sh = bh * s; svg = this.view.toSVG(box, null, { pad: 0, mono: cfg.mono });
+        sw = bw * s; sh = bh * s; svg = this.view.toSVG(box, null, { pad: 0, mono: cfg.mono, noTr: cfg.noTr });
       }
       svg = svg.replace(/^<svg([^>]*?) width="[^"]+" height="[^"]+"/, `<svg$1 width="${G.fmt(sw, 3)}mm" height="${G.fmt(sh, 3)}mm"`);
       const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:${G.fmt(pw, 3)}mm ${G.fmt(ph, 3)}mm;margin:0}html,body{margin:0;padding:0}body{width:${G.fmt(pw, 3)}mm;height:${G.fmt(ph, 3)}mm;display:flex;align-items:center;justify-content:center;overflow:hidden}svg{display:block;flex:none}</style></head><body>${svg}</body></html>`;
@@ -985,11 +984,11 @@
      *  bản web: localStorage (một chỗ). */
     /** Chọn theo nhóm (PICKSTYLE): thêm mọi đối tượng cùng nhóm chọn được */
     grpIds(ids) { return this.pickGroup === false || !ids.length ? ids : CAD.Syms.expand(this.doc, ids); }
-    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
+    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tbFit: C.vars.tbFit, tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
     loadSettings() {
       try {
         const s = JSON.parse(localStorage.getItem('cadiqq.settings') || 'null'); if (!s) return;
-        Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false;
+        if (s.tbFit) C.vars.tbFit = s.tbFit; Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false;
       } catch (e) { /* */ }
     }
   }

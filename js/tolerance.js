@@ -311,7 +311,7 @@
   };
   E.explode = (e, doc) => {
     if (e.type !== 'fcf') return b2.explode(e, doc);
-    const g = fcfGeom(e); const pr = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }; const out = [];
+    const g = fcfGeom(e); const pr = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...CAD.E.trp(e) }; const out = [];
     g.lines.forEach(([a, b]) => out.push(Object.assign({ type: 'line', p1: a, p2: b }, pr)));
     g.arcs.forEach((a) => out.push(Object.assign(a.a2 - a.a1 >= G.TAU - 1e-9 ? { type: 'circle', c: a.c, r: a.r } : { type: 'arc', c: a.c, r: a.r, a1: G.normAng(a.a1), a2: G.normAng(a.a2) }, pr)));
     g.arrows.forEach((a) => out.push(Object.assign({ type: 'solid', pts: [a.pts[0], a.pts[1], a.pts[2], a.pts[2]] }, pr)));

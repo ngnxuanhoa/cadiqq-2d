@@ -551,7 +551,10 @@ impl<'a> Writer<'a> {
         if vv < 18 { d.b(if nolinks { 1 } else { 0 }); } else { d.b(if r.xdict != 0 { 0 } else { 1 }); }
         if vv >= 27 { d.b(if r.ty == "REGION" && self.o.regions.contains_key(&rh) { 1 } else { 0 }); }
         let ci = match r.fv(62) { None => 256, Some(v) => ti32(pint(v, 10)) };
-        if vv >= 18 && r.fv(420).is_some() { d.bs(ti32((0x8000 | (ci & 0xff)) as f64)); d.bl((0xc2000000u32 | (tu32(pint(r.fv(420).unwrap(), 10)) & 0xffffff)) as i32); } else { d.bs(ci); }
+        // độ trong suốt (440): cờ 0x2000, giá trị BL sau màu
+        let ta = if vv >= 18 { r.fv(440).map(|v| tu32(pint(v, 10))) } else { None }; let tf = if ta.is_some() { 0x2000 } else { 0 };
+        if vv >= 18 && r.fv(420).is_some() { d.bs(ti32((0x8000 | tf | (ci & 0xff)) as f64)); d.bl((0xc2000000u32 | (tu32(pint(r.fv(420).unwrap(), 10)) & 0xffffff)) as i32); } else { d.bs(ci | tf); }
+        if let Some(t) = ta { d.bl(t as i32); }
         d.bd(r.n(48, 1.0));
         let lt = r.s(6, "BYLAYER").to_uppercase(); let lf = if lt == "BYLAYER" { 0 } else if lt == "BYBLOCK" { 1 } else if lt == "CONTINUOUS" { 2 } else if self.ltype_h.get(&lt).copied().unwrap_or(0) != 0 { 3 } else { 0 };
         d.bb(lf); d.bb(0);

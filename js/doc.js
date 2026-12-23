@@ -91,6 +91,10 @@
       if (typeof c === 'string' && c[0] === '#') return c;
       return CAD.ACI[Math.abs(c) || 7] || '#ffffff';
     }
+    /** Độ trong suốt (0–90 %) của đối tượng: e.tr = số | 'BYBLOCK' | không có (theo layer) */
+    trOf(e) { let t = e.tr; if (t == null) { const l = this.layerOf(e), o = this._vpOv && this._vpOv[l.name]; t = o && o.tr != null ? o.tr : l.tr; } return t > 0 ? Math.min(90, t) : 0; }
+    /** Màu để vẽ: #rrggbb, kèm độ đục (#rrggbbaa) khi đối tượng trong suốt */
+    paintOf(e) { const c = this.colorOf(e), t = this.trOf(e); return t && c.length === 7 && !(this.edit && this.isDimmed(e)) ? c + Math.round(255 * (1 - t / 100)).toString(16).padStart(2, '0') : c; }
     /** Ghi đè thuộc tính layer của khung nhìn đang vẽ (vport.lov[LAYER] = { color, lt, lw, tr }) — như AutoCAD VP Color/Linetype/Lineweight */
     vpOvOf(l) { const o = this._vpOv; return o ? o[l.name] || null : null; }
     aciOf(e) { const c = e.color; if (c !== 'BYLAYER' && c != null) return c; const l = this.layerOf(e); const o = this.vpOvOf(l); return Math.abs(o && o.color != null ? o.color : l.color); }

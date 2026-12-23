@@ -355,6 +355,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
     }
     if ci != 256.0 { g.push((62, GV::N(ci))); }
     if let Some(t) = tc { g.push((420, GV::N(t))); }
+    if let Some(a) = gobj(o, K::color).and_then(|c| gn(c, K::alpha)) { if a > 0.0 { g.push((440, GV::N(a))); } } // độ trong suốt
     let lt_of = |h: Option<f64>| -> U16 { h.and_then(|h| x.lt_name.get(&hk(h))).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| lit("BYLAYER")) };
     if x.ver <= R14 {
         if !truthy(gv(o, K::bylt)) && gn(o, K::ltH).is_some() { g.push((6, GV::I(lt_of(gn(o, K::ltH))))); }
@@ -672,7 +673,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
     }
     // lớp
-    struct Layer { name: U16, color: Result<f64, U16>, lt: U16, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: U16, ov: Vec<(f64, U16, Result<f64, U16>)> }
+    struct Layer { name: U16, color: Result<f64, U16>, lt: U16, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: U16, ov: Vec<(f64, U16, Result<f64, U16>)>, tr: Option<f64> }
     let mut layers: Vec<Layer> = Vec::new();
     for (h, o) in objs.iter() {
         if gtype(o) != "LAYER" { continue; }
@@ -713,9 +714,16 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                 }
             }
         }
+        // độ trong suốt: EED AcCmTransparency (1071 = 0x02000000 | độ đục)
+        let mut ltr: Option<f64> = None;
+        for e in garr(o, K::eed).map(|a| a.as_slice()).unwrap_or(&[]) {
+            let Val::O(e) = e else { continue };
+            if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("AcCmTransparency")) != Some(true) { continue; }
+            if let Some(Val::Bytes(b)) = gv(e, K::data) { if let Some((_, GV::N(v))) = eed_pairs(b, ver, cp).into_iter().find(|q| q.0 == 1071) { let u = i32of(v) as u32; if u >> 24 == 2 { let t = ((1.0 - (u & 0xff) as f64 / 255.0) * 100.0).round().min(90.0); if t > 0.0 { ltr = Some(t); } } } }
+        }
         layers.push(Layer {
             name: if n.is_empty() { lit("0") } else { n }, color, lt, lw, on,
-            frozen: truthy(gv(o, K::frozen)), locked: truthy(gv(o, K::locked)), plot: !matches!(gv(o, K::plot), Some(Val::B(false))), h: hex(*h), ov,
+            frozen: truthy(gv(o, K::frozen)), locked: truthy(gv(o, K::locked)), plot: !matches!(gv(o, K::plot), Some(Val::B(false))), h: hex(*h), ov, tr: ltr,
         });
     }
     // khối
@@ -912,6 +920,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         out.key(K::locked); out.u8(if l.locked { 8 } else { 9 });
         out.key(K::plot); out.u8(if l.plot { 8 } else { 9 });
         out.key(K::_h); out.str16(&l.h);
+        if let Some(t) = l.tr { out.key(K::tr); out.u8(6); out.f64(t); }
         if !l.ov.is_empty() { // [loại, handle khung nhìn, giá trị]…  loại: 1 màu, 2 kiểu đường, 3 độ dày, 4 độ trong suốt
             out.key(K::vpov); out.u8(3); out.u32(l.ov.len() as u32 * 3);
             for (k, vh, v) in &l.ov { out.u8(6); out.f64(*k); out.str16(vh); match v { Ok(n) => { out.u8(6); out.f64(*n); } Err(s) => out.str16(s) } }

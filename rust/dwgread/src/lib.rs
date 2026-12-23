@@ -1481,8 +1481,8 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     if !ent && !dynobj && !KEEP.contains(&ty.as_str()) { return None; }
     if ver >= R2000 && ver < R2010 { bitsize = r.rl() as i64; }
     let handle = r.h().1;
-    // EED (chỉ đối tượng hình và BLOCK_HEADER cần tới)
-    let want_eed = ent || ty == "BLOCK_HEADER";
+    // EED (chỉ đối tượng hình, BLOCK_HEADER và LAYER cần tới)
+    let want_eed = ent || ty == "BLOCK_HEADER" || ty == "LAYER";
     let mut eed = Vec::new();
     for _ in 0..4096 {
         let cnt = r.bs();

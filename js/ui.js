@@ -299,6 +299,12 @@
       if (cur === '*VARIES*') sel.append(h('option', { value: '*VARIES*' }, '*Khác nhau*'));
       sel.value = cur;
     }
+    /** Danh sách độ trong suốt (%): cur = số | 'BYBLOCK' | undefined (theo layer) | '*VARIES*' */
+    trOptions(sel, cur, byLayer = true) {
+      sel.innerHTML = ''; if (byLayer) sel.append(h('option', { value: 'BYLAYER' }, 'ByLayer'), h('option', { value: 'BYBLOCK' }, 'ByBlock'));
+      const L = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90]; if (typeof cur === 'number' && !L.includes(cur)) { L.push(cur); L.sort((a, b) => a - b); } for (const v of L) sel.append(h('option', { value: String(v) }, v + ' %'));
+      if (cur === '*VARIES*') sel.append(h('option', { value: '*VARIES*' }, '*Khác nhau*')); sel.value = cur == null ? (byLayer ? 'BYLAYER' : '0') : String(cur);
+    }
     lwOptions(sel, cur, withByLayer = true) {
       sel.innerHTML = '';
       if (withByLayer) sel.append(h('option', { value: -1 }, 'ByLayer'));
@@ -376,6 +382,7 @@
       const scale = sel(scs, cfg.scale, (v) => { cfg.scale = v; });
       const copies = h('input', { type: 'number', min: 1, max: 99, step: 1, value: cfg.copies || 1 }); copies.addEventListener('input', () => { cfg.copies = Math.max(1, Math.min(99, parseInt(copies.value, 10) || 1)); });
       const mono = h('input', { type: 'checkbox' }); mono.checked = !!cfg.mono; mono.addEventListener('change', () => { cfg.mono = mono.checked; });
+      const trc = h('input', { type: 'checkbox' }); trc.checked = !cfg.noTr; trc.addEventListener('change', () => { cfg.noTr = !trc.checked; });
       const winBtn = h('button', { class: 'btn' }, 'Chọn cửa sổ <');
       const note = h('p', { class: 'muted', style: 'font-size:11px;margin:6px 0 0' });
       let close = null;
@@ -395,7 +402,7 @@
           fld('Máy in', pr), fld('Số bản', copies),
           fld('Khổ giấy', paper), fld('Hướng giấy', orient),
           fld('Vùng in', area), L ? fld('', h('span')) : fld('', winBtn),
-          L ? fld('', h('span')) : fld('Tỉ lệ in (1 đơn vị = 1 mm)', scale), fld('In đen trắng', mono)),
+          L ? fld('', h('span')) : fld('Tỉ lệ in (1 đơn vị = 1 mm)', scale), fld('In đen trắng', mono), fld('In độ trong suốt', trc)),
         note);
       info();
       close = this.modal(L ? `In — ${L.name}` : 'In — Model', body, [
@@ -487,7 +494,8 @@
       const sT = h('select'); this.ltOptions(sT, this.common('lt')); sT.addEventListener('change', () => setAll((e) => { e.lt = sT.value; }));
       const sW = h('select'); this.lwOptions(sW, this.common('lw')); sW.addEventListener('change', () => setAll((e) => { e.lw = +sW.value; }));
       const row = (lbl, el) => body.append(h('div', { class: 'field' }, h('label', {}, lbl), el));
-      row('Layer', sL); row('Màu', sC); row('Kiểu đường', sT); row('Bề dày', sW);
+      const sR = h('select'); this.trOptions(sR, this.common('tr')); sR.addEventListener('change', () => { if (sR.value !== '*VARIES*') setAll((e) => CAD.Commands.setTr(e, sR.value)); });
+      row('Layer', sL); row('Màu', sC); row('Kiểu đường', sT); row('Bề dày', sW); row('Trong suốt', sR);
       const ltsI = h('input', { type: 'number', step: 'any', value: this.common('lts') === '*VARIES*' ? '' : (this.common('lts') || 1) });
       ltsI.addEventListener('change', () => { const v = parseFloat(ltsI.value); if (v > 0) setAll((e) => { e.lts = v; }); }); row('Tỉ lệ đường', ltsI);
       if (ids.length !== 1) return;
@@ -1093,16 +1101,21 @@
       const say = (r) => { msg.textContent = r.err ? CAD.t(r.err) : r.bad.length ? CAD.t(`Ràng buộc không giải được ở dòng: ${r.bad.join(', ')}.`) : CAD.t('Mọi dòng đều giải được.'); return !r.err && !r.bad.length; };
       draw(); this.modal('Bảng thuộc tính của khối', body, [['Kiểm tra', () => { say(C.checkTable(d, mk())); return false; }], ...(C.cpOf(d).table ? [['Bỏ bảng', () => { app.commit('BTABLE', () => C.setTable(d, null)); app.print('Đã bỏ bảng thuộc tính.', 'ok'); }]] : []), ['Huỷ'], ['OK', () => { if (!say(C.checkTable(d, mk()))) return false; app.commit('BTABLE', () => C.setTable(d, mk())); app.print(CAD.t(`Bảng thuộc tính: ${rows.length} dòng.`), 'ok'); }, true]]);
     }
+    /** Hộp chọn cách xử lý chữ dài hơn ô khung tên (nhớ cho lần sau) */
+    tbFitSelect() {
+      const V = CAD.Commands.vars, s = h('select', {}, h('option', { value: 's' }, 'Tự co chữ'), h('option', { value: 'w' }, 'Xuống dòng'), h('option', { value: 'n' }, 'Giữ nguyên')); s.value = CAD.Layout.TBT.mode();
+      s.addEventListener('change', () => { V.tbFit = s.value; this.app.saveSettings(); }); return h('div', { class: 'field' }, h('label', {}, 'Chữ dài hơn ô'), s);
+    }
     /** Nhấp đúp vào ô của khung tên: sửa chữ o, hoặc thêm chữ mới tại chỗ s (spot) */
     tbCellDialog(e, o, s) {
       const app = this.app, d = app.doc, X = CAD.Layout.TBT;
       const ta = h('textarea', { rows: Math.min(8, Math.max(2, String(o ? o.text : '').split('\n').length)), style: 'width:100%;resize:vertical', 'data-noi18n': true }); ta.value = o ? o.text : '';
       const ht = o ? null : h('input', { type: 'number', step: 'any', min: 0, value: String(+s.h.toFixed(3)) });
-      const body = h('div', { style: 'width:min(460px,82vw)' }, h('div', { class: 'field' }, h('label', { 'data-noi18n': true }, (o ? o.label : s.label) || CAD.t('Nội dung')), ta), ht ? h('div', { class: 'field' }, h('label', {}, 'Cao chữ'), ht) : '',
+      const body = h('div', { style: 'width:min(460px,82vw)' }, h('div', { class: 'field' }, h('label', { 'data-noi18n': true }, (o ? o.label : s.label) || CAD.t('Nội dung')), ta), ht ? h('div', { class: 'field' }, h('label', {}, 'Cao chữ'), ht) : '', this.tbFitSelect(),
         h('div', { class: 'muted', style: 'margin-top:8px' }, 'Enter: xong. Shift+Enter: xuống dòng. Nội dung chỉ đổi ở khung tên này, layout khác giữ nguyên.'));
       const apply = () => {
         const v = ta.value.replace(/\r/g, '');
-        if (o) { if (v !== o.text) app.commit('TBEDIT', () => X.set(d, e, [[o, v]])); } else if (v.trim()) { const hh = parseFloat(ht.value); app.commit('TBEDIT', () => X.add(d, e, s, v, hh > 0 ? hh : 0)); }
+        if (o) { if (v !== o.text) app.commit('TBEDIT', () => X.set(d, e, [[o, v]])); else if (o.tag && X.mode() !== 'n') app.commit('TBEDIT', () => X.fit(d, e, [o.tag], X.mode())); } else if (v.trim()) { const hh = parseFloat(ht.value); app.commit('TBEDIT', () => X.add(d, e, s, v, hh > 0 ? hh : 0)); }
         this.refreshAll();
       };
       const close = this.modal(o ? 'Sửa chữ trong khung tên' : 'Thêm chữ vào ô khung tên', body, [['Mọi ô…', () => { setTimeout(() => this.tbDialog(e), 0); }], ['Huỷ'], ['OK', apply, true]]);
@@ -1121,7 +1134,7 @@
       find.addEventListener('input', () => { const k = find.value.trim().toLowerCase(); for (const r of rows) r.el.style.display = !k || (r.o.label + ' ' + r.i.value).toLowerCase().includes(k) ? '' : 'none'; });
       const apply = () => { const L = rows.filter((r) => r.i.value !== r.o.text).map((r) => [r.o, r.i.value]); if (L.length) { let n = 0; app.commit('TBEDIT', () => { n = X.set(d, e, L); }); app.print(`Đã sửa ${n} ô của khung tên.`, 'ok'); this.refreshAll(); } };
       const body = h('div', { style: 'width:min(600px,82vw)' }, h('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Sửa chữ ở cột phải (● = ô đã sửa được riêng cho từng layout). Ô còn trống: bấm "Thêm chữ vào ô…", hoặc nhấp đúp thẳng vào ô trên bản vẽ.'),
-        find, h('div', { style: 'max-height:52vh;overflow:auto' }, ...rows.map((r) => r.el)));
+        find, h('div', { style: 'max-height:52vh;overflow:auto' }, ...rows.map((r) => r.el)), this.tbFitSelect());
       this.modal('Nội dung khung tên', body, [['Huỷ'], ['Thêm chữ vào ô…', () => { apply(); setTimeout(() => { app.selection.clear(); app.selection.add(e.id); app.runCommand('-TBEDIT'); }, 0); }], ['OK', apply, true]]);
     }
     /** BATTMAN: quản lý thuộc tính của khối — thứ tự, tag, lời nhắc, mặc định, chế độ; áp dụng xong đồng bộ tham chiếu (ATTSYNC) */
@@ -1431,7 +1444,7 @@
       const app = this.app, d = app.doc;
       const tbl = h('table', { class: 'lt' });
       const render = () => {
-        tbl.innerHTML = '<tr><th>Hiện hành</th><th>Tên</th><th>Bật</th><th>Đóng băng</th><th>Khoá</th><th>In</th><th>Màu</th><th>Kiểu đường</th><th>Bề dày</th><th>Đối tượng</th><th></th></tr>';
+        tbl.innerHTML = '<tr><th>Hiện hành</th><th>Tên</th><th>Bật</th><th>Đóng băng</th><th>Khoá</th><th>In</th><th>Màu</th><th>Kiểu đường</th><th>Bề dày</th><th>Trong suốt</th><th>Đối tượng</th><th></th></tr>';
         for (const l of d.layers) {
           const cnt = d.entities.filter((e) => e.layer.toUpperCase() === l.name.toUpperCase()).length;
           const tr = h('tr', { class: l.name === d.curLayer ? 'cur' : '' });
@@ -1447,12 +1460,13 @@
           col.addEventListener('change', () => { if (col.value === 'MORE') { this.aciPicker((c) => { app.commit('LAYER', () => { l.color = c; }); this.layerDialog(); }); return; } app.commit('LAYER', () => { l.color = +col.value; }); });
           const lt = h('select'); this.ltOptions(lt, (l.lt || 'CONTINUOUS').toUpperCase(), false); lt.addEventListener('change', () => app.commit('LAYER', () => { l.lt = lt.value; }));
           const lw = h('select'); this.lwOptions(lw, l.lw == null ? -3 : l.lw, false); lw.addEventListener('change', () => app.commit('LAYER', () => { l.lw = +lw.value; }));
+          const tr0 = h('select'); this.trOptions(tr0, l.tr || 0, false); tr0.addEventListener('change', () => app.commit('LAYER', () => { if (+tr0.value) l.tr = +tr0.value; else delete l.tr; }));
           const del = h('button', { class: 'btn', title: 'Xoá layer (chỉ khi rỗng)' }, 'Xoá');
           del.addEventListener('click', () => {
             if (l.name === '0' || l.name === d.curLayer || cnt > 0) { app.print('Chỉ xoá được layer rỗng, không phải layer 0 hoặc layer hiện hành.', 'err'); return; }
             app.commit('LAYER', () => { d.layers = d.layers.filter((x) => x !== l); }); render();
           });
-          tr.append(h('td', {}, cur), h('td', {}, nm), h('td', {}, cb('on')), h('td', {}, cb('frozen')), h('td', {}, cb('locked')), h('td', {}, cb('plot')), h('td', {}, h('span', { class: 'swatch', style: `background:${typeof l.color === 'number' ? CAD.ACI[l.color] : l.color};margin-right:4px` }), col), h('td', {}, lt), h('td', {}, lw), h('td', {}, String(cnt)), h('td', {}, del));
+          tr.append(h('td', {}, cur), h('td', {}, nm), h('td', {}, cb('on')), h('td', {}, cb('frozen')), h('td', {}, cb('locked')), h('td', {}, cb('plot')), h('td', {}, h('span', { class: 'swatch', style: `background:${typeof l.color === 'number' ? CAD.ACI[l.color] : l.color};margin-right:4px` }), col), h('td', {}, lt), h('td', {}, lw), h('td', {}, tr0), h('td', {}, String(cnt)), h('td', {}, del));
           tbl.append(tr);
         }
       };

@@ -307,7 +307,7 @@
     if (!isCurve(e)) return base.explode(e, doc);
     const pts = curvePts(e).map((q) => ({ x: q.x, y: q.y, b: 0 })); const closed = e.type === 'ellipse' ? eFull(e) : sClosedGeom(e);
     if (closed && pts.length > 2) pts.pop();
-    return [{ type: 'pline', pts, closed, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }];
+    return [{ type: 'pline', pts, closed, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...CAD.E.trp(e) }];
   };
   E.length = (e) => (e.type === 'ellipse' ? eLen(e) : e.type === 'spline' ? sLen(e) : base.length(e));
   E.area = (e) => {
@@ -360,7 +360,7 @@
     if (e.type === 'spline') {
       const [u0, u1] = sDom(e); const closed = sClosedGeom(e); const eps = (u1 - u0) * 1e-9;
       const us = [...new Set(cuts.map((p) => sParam(e, p)).filter((u) => closed || (u > u0 + eps && u < u1 - eps)).map((u) => u.toFixed(12)))].map(Number).sort((a, b) => a - b);
-      const up = sParam(e, pick); const props = (o) => clean(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }, e.lts ? { lts: e.lts } : {}, o));
+      const up = sParam(e, pick); const props = (o) => clean(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...CAD.E.trp(e) }, e.lts ? { lts: e.lts } : {}, o));
       if (closed) {
         if (us.length < 2) return us.length === 0 ? [] : null;
         let i = us.findIndex((u) => u > up); if (i < 0) i = 0; const a = us[i], b = us[(i - 1 + us.length) % us.length];
@@ -389,7 +389,7 @@
     // elip co vào quá bán kính cong → không offset được
     if (e.type === 'ellipse' && sign * d < 0) { const A = eAxes(e); const inside = G.dist(side, e.c) < G.dist(pts[bi], e.c); if (inside && d >= A.b * A.b / A.a - 1e-9) return null; }
     const r = fitSpline(off, closed); if (!r) return null;
-    return Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }, r);
+    return Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...CAD.E.trp(e) }, r);
   };
 
   Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, curvePts, isCurve, basisAll });

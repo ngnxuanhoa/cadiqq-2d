@@ -21,7 +21,7 @@
   const blockOf = (e, doc) => { const d = docOf(doc); return d && d.blocks ? d.blocks[String(e.name).toUpperCase()] : null; };
 
   /* ---------- Thuộc tính khối (ATTDEF trong định nghĩa, giá trị ATTRIB lưu ở tham chiếu: e.atts[TAG]) ---------- */
-  const attAsText = (a, text) => ({ type: 'text', p: a.p, h: a.h || 2.5, rot: a.rot || 0, text: text == null ? '' : String(text), ha: a.ha || 0, va: a.va || 0, wf: a.wf, style: a.style, ob: a.ob, layer: a.layer, color: a.color, lt: a.lt, lw: a.lw });
+  const attAsText = (a, text) => ({ type: 'text', p: a.p, h: a.h || 2.5, rot: a.rot || 0, text: text == null ? '' : String(text), ha: a.ha || 0, va: a.va || 0, wf: a.wf, style: a.style, ob: a.ob, layer: a.layer, color: a.color, lt: a.lt, lw: a.lw, ...(a.tr != null ? { tr: a.tr } : null) });
   const tagKey = (t) => String(t || '').trim().toUpperCase();
   /** Các định nghĩa thuộc tính của khối */
   const attDefs = (blk) => (blk && blk.ents ? blk.ents.filter((x) => x.type === 'attdef') : []);
@@ -41,7 +41,10 @@
   /** Giá trị mặc định cho mọi thuộc tính của khối */
   const defaultAtts = (blk) => { const o = {}; for (const a of attDefs(blk)) if (!a.constant) o[tagKey(a.tag)] = a.def || ''; return o; };
   /** Định nghĩa thuộc tính đặt tại vị trí riêng của tham chiếu (e.attPos[TAG], toạ độ khối — kéo grip thuộc tính hoặc ATTRIB đã dời trong AutoCAD) */
-  const attPlaced = (e, a) => { const q = e.attPos && e.attPos[tagKey(a.tag)]; return q ? Object.assign({}, a, { p: { x: q.x, y: q.y } }) : a; };
+  const attPlaced = (e, a) => {
+    const k = tagKey(a.tag), q = e.attPos && e.attPos[k], f = e.attFit && e.attFit[k]; if (!q && !f) return a; const o = Object.assign({}, a); if (q) o.p = { x: q.x, y: q.y };
+    if (f) { if (f.h > 0) o.h = (a.h || 2.5) * f.h; if (f.wf > 0) o.wf = (a.wf || 1) * f.wf; } return o; // f: cỡ chữ riêng (hệ số cao chữ, bề rộng chữ) — tự co cho vừa ô, hoặc sửa bằng EATTEDIT trong AutoCAD
+  };
   /** Chế độ hiện thuộc tính (ATTDISP): N = theo định nghĩa, ON = hiện cả thuộc tính ẩn, OFF = ẩn hết */
   const attMode = (d) => (d && d.attMode) || 'N';
 
@@ -325,7 +328,7 @@
   }
   /** Dấu vết hình học + tham số của định nghĩa (bỏ màu, layer, nét): khác lúc đọc = định nghĩa đã sửa, đồ thị AutoCAD giữ nguyên (blk.xg) không còn khớp */
   const geomSig = (blk) => {
-    const s = JSON.stringify([blk.base, blk.ents, blk.dyn || null, blk.cons || null], (k, v) => (['id', 'bk', 'layer', 'color', 'lt', 'lw', 'lts', 'style', 'dst', 'xr'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
+    const s = JSON.stringify([blk.base, blk.ents, blk.dyn || null, blk.cons || null], (k, v) => (['id', 'bk', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
     let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul((b << 5 | b >>> 27) ^ c, 2246822519) >>> 0; }
     return s.length + ':' + a.toString(36) + b.toString(36);
   };
@@ -356,7 +359,7 @@
   const cache = new WeakMap();
   function expand(e, doc, flatten = true, depth = 0) {
     const d = docOf(doc); const blk = blockOf(e, d); if (!blk || depth > 16) return [];
-    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
+    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
     const c = cache.get(e); if (c && c.sig === sig) return c.ents;
     const m = insMatrix(e, blk); let out = [];
     const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
@@ -367,7 +370,7 @@
       // mà nhanh hơn nhiều (bung khối lớn khi mở file); phần không biến đổi (chữ, nút spline…) dùng chung — đối tượng con chỉ để đọc
       const x = E.transform(Object.assign({}, src), m);
       if (!x.layer || x.layer === '0') x.layer = e.layer;
-      if (x.color === 'BYBLOCK') x.color = e.color;
+      if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK') x.tr = e.tr;
       if (x.lt === 'BYBLOCK') x.lt = e.lt;
       if (x.lw === -2) x.lw = e.lw;
       if (x.type === 'insert' && flatten) { for (const y of expand(x, d, true, depth + 1)) out.push(y); }
@@ -420,9 +423,9 @@
   const ibox = new WeakMap(); // tham chiếu → khung bao đã tính (kèm các giá trị nó phụ thuộc)
   function insertBox(e, d, blk) {
     const h = blockHull(blk, d), c = ibox.get(e); const xa = xattDefs(e, blk);
-    if (c && c.h === h && c.px === e.p.x && c.py === e.p.y && c.sx === e.sx && c.sy === e.sy && c.rot === e.rot && c.blk === blk && c.atts === e.atts && c.attPos === e.attPos && c.xa === xa && c.aj === (h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts]) : '')) return c.b;
+    if (c && c.h === h && c.px === e.p.x && c.py === e.p.y && c.sx === e.sx && c.sy === e.sy && c.rot === e.rot && c.blk === blk && c.atts === e.atts && c.attPos === e.attPos && c.attFit === e.attFit && c.xa === xa && c.aj === (h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts, e.attFit]) : '')) return c.b;
     const b = insertBox0(e, d, blk, h, xa);
-    ibox.set(e, { h, blk, xa, px: e.p.x, py: e.p.y, sx: e.sx, sy: e.sy, rot: e.rot, atts: e.atts, attPos: e.attPos, aj: h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts]) : '', b });
+    ibox.set(e, { h, blk, xa, px: e.p.x, py: e.p.y, sx: e.sx, sy: e.sy, rot: e.rot, atts: e.atts, attPos: e.attPos, attFit: e.attFit, aj: h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts, e.attFit]) : '', b });
     return b;
   }
   function insertBox0(e, d, blk, h, xa) {
@@ -725,7 +728,7 @@
     for (const a of dynEnts(blk, e, doc).concat(xattDefs(e, blk))) if (a.type === 'attdef' && !a.constant) {
       const t = E.transform(E.clone(attAsText(attPlaced(e, a), attValue(e, a))), m);
       if (!t.layer || t.layer === '0') t.layer = e.layer;
-      if (t.color === 'BYBLOCK') t.color = e.color;
+      if (t.color === 'BYBLOCK') t.color = e.color; if (t.tr === 'BYBLOCK') t.tr = e.tr;
       out.push({ a, t });
     }
     return out;
@@ -755,7 +758,7 @@
       if (rename) for (const [a, b] of Object.entries(rename)) if (a in old && !(b in old)) { old[b] = old[a]; delete old[a]; }
       const v = {}; for (const a of defs) { const k = tagKey(a.tag); v[k] = k in old ? old[k] : (a.def || ''); }
       if (defs.length) e.atts = v; else delete e.atts;
-      delete e.attPos; delete e.xatts;
+      delete e.attPos; delete e.attFit; delete e.xatts;
     }
     doc.blockVer = (doc.blockVer || 0) + 1;
     return list.length;

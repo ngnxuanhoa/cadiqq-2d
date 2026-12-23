@@ -113,7 +113,7 @@
         this.doc.dirty = true; this.setModelFrame(); if (this.onVportView) this.onVportView(vp); return;
       }
       this.scale = Math.min(this.w / bw, this.h / bh) * (1 - 2 * margin);
-      const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2;
+      const x0 = (b.minx + b.maxx) / 2, y0 = (b.miny + b.maxy) / 2, rc = Math.cos(this.rot || 0), rs = Math.sin(this.rot || 0), cx = rc * x0 - rs * y0, cy = rs * x0 + rc * y0; // khung nhìn xoay: tâm trên màn hình
       this.ox = this.w / 2 - cx * this.scale; this.oy = this.h / 2 + cy * this.scale; this.afterViewChange(); this.redraw();
     }
     zoomExtents() { this.zoomBox(this.doc.extents()); }
@@ -299,16 +299,11 @@
       }
       if (this.selRect) {
         const a = this.toScreen(this.selRect[0]), b = this.toScreen(this.selRect[1]);
-        const crossing = this.rot ? this.selRect[1].x < this.selRect[0].x : b.x < a.x;
+        const crossing = b.x < a.x;
         c.fillStyle = crossing ? 'rgba(60,200,90,0.15)' : 'rgba(70,120,255,0.15)';
         c.strokeStyle = crossing ? '#5fd47a' : '#6f9bff'; c.lineWidth = 1; c.setLineDash(crossing ? [5, 4] : []);
-        if (this.rot) { // màn hình xoay: khung chọn theo trục mô hình (như phép chọn)
-          const [p, q] = this.selRect; const o = [p, { x: q.x, y: p.y }, q, { x: p.x, y: q.y }].map((w) => this.toScreen(w));
-          c.beginPath(); o.forEach((w, i) => (i ? c.lineTo(w.x, w.y) : c.moveTo(w.x, w.y))); c.closePath(); c.fill(); c.stroke(); c.setLineDash([]);
-        } else {
         c.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
         c.strokeRect(Math.min(a.x, b.x) + 0.5, Math.min(a.y, b.y) + 0.5, Math.abs(b.x - a.x), Math.abs(b.y - a.y)); c.setLineDash([]);
-        }
       }
       if (this.snapMark) this.drawSnapMark(this.snapMark);
       if (this.cursor) this.drawCursor(this.cursor);
@@ -362,10 +357,10 @@
           const t = e.type;
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
             const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)); // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
-            const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
+            const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
             let S = sty.get(sk);
             if (!S) {
-              const st = ov ? this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0) : this.strokeStyle(e, d.colorOf(e), d.ltOf(e), wd ? 0 : d.lwOf(e));
+              const st = ov ? this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0) : this.strokeStyle(e, d.paintOf(e), d.ltOf(e), wd ? 0 : d.lwOf(e));
               const tot = st.dash.length ? st.dash.reduce((a, v) => a + v, 0) : 0; // chu kỳ nét đứt (đơn vị bản vẽ)
               S = { path: bucket(st), st, tot, solid: tot ? bucket({ color: st.color, width: st.width, dash: [] }) : null }; sty.set(sk, S);
             }
@@ -383,7 +378,7 @@
             else this.devPath(path, e, k, tx, ty);
             return;
           }
-          const color = ov ? ov.color : d.colorOf(e), lt = ov ? 'CONTINUOUS' : d.ltOf(e), lw = ov ? 0 : d.lwOf(e);
+          const color = ov ? ov.color : d.paintOf(e), lt = ov ? 'CONTINUOUS' : d.ltOf(e), lw = ov ? 0 : d.lwOf(e);
           if (fast && !ov && !e.clipP && (t === 'dim' || t === 'fcf')) {
             const g = this.cached(e, 'geom', () => (t === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e))));
             const st = this.strokeStyle(e, color, 'CONTINUOUS', lw); const path = bucket(st);
@@ -409,12 +404,12 @@
           const b = this.bb(e);
           if (b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy) continue;
           if (fast && e.type === 'insert' && !(d.edit && d.isDimmed(e))) { // khối: đưa từng đối tượng con vào đường vẽ gộp (khối bị làm mờ khi sửa khối: vẽ một màu)
-            if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, lt: 'CONTINUOUS', lw: e.lw }, b); continue; }
+            if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, tr: e.tr, lt: 'CONTINUOUS', lw: e.lw }, b); continue; }
             for (const x of CAD.Blocks.expand(e, d)) {
               if (!visible(x)) continue;
               const xb = CAD.Blocks.childBox(x, d);
               if (xb.maxx < vb.minx || xb.minx > vb.maxx || xb.maxy < vb.miny || xb.miny > vb.maxy) continue;
-              if (x.type === 'insert') this.drawEntity(x, ov ? ov.color : d.colorOf(x), ov ? 'CONTINUOUS' : d.ltOf(x), ov ? 0 : d.lwOf(x), ov && ov.dash, ov ? ov.extra || 0 : 0);
+              if (x.type === 'insert') this.drawEntity(x, ov ? ov.color : d.paintOf(x), ov ? 'CONTINUOUS' : d.ltOf(x), ov ? 0 : d.lwOf(x), ov && ov.dash, ov ? ov.extra || 0 : 0);
               else proc(x, xb);
             }
             continue;
@@ -462,7 +457,7 @@
           S.add(e);
         }
       }
-      for (const e of [...S].sort((a, b) => ord(a) - ord(b))) this.drawEntity(e, d.colorOf(e), d.ltOf(e), d.lwOf(e));
+      for (const e of [...S].sort((a, b) => ord(a) - ord(b))) this.drawEntity(e, d.paintOf(e), d.ltOf(e), d.lwOf(e));
       void vb;
     }
     /** Cung tròn trong toạ độ màn hình (trục y lật nên góc đổi dấu, chiều quay đảo) */
@@ -518,7 +513,7 @@
     /** Kiểu nét của 1 đối tượng (màu, bề dày thế giới, mẫu nét) */
     strokeStyle(e, color, lt, lw, dashPx, extraPx = 0) {
       const px = 1 / this.scale;
-      if (this.paperMode && typeof color === 'string' && /^#f{6}$/i.test(color)) color = '#000000';
+      if (this.paperMode && typeof color === 'string' && /^#f{6}([0-9a-f]{2})?$/i.test(color)) color = '#000000' + color.slice(7);
       const wpx = this.showLwt && lw > 0 ? Math.max(1, Math.round(lw * 3.78)) : 1;
       let dash = [];
       if (dashPx) dash = dashPx.map((v) => v * px);
@@ -655,7 +650,7 @@
           for (const x of this.cached(e, 'blk', () => CAD.Blocks.expand(e, d))) {
             if (!d.isVisible(x)) continue;
             if (dashPx || e._c || (d.edit && d.isDimmed(e))) this.drawEntity(x, color, 'CONTINUOUS', 0, dashPx, extraPx);
-            else this.drawEntity(x, d.colorOf(x), d.ltOf(x), d.lwOf(x));
+            else this.drawEntity(x, d.paintOf(x), d.ltOf(x), d.lwOf(x));
           }
           break;
         }
@@ -789,6 +784,7 @@
         });
         return s.join('');
       };
+      let inTr = false; // đang trong nhóm có độ trong suốt
       const emit = (e) => {
         if (!d.isVisible(e) || d.layerOf(e).plot === false) return;
         if (e.clipFr && CAD.XClip.frameOf(d) !== 1) return; // khung XCLIP: chỉ in khi XCLIPFRAME = 1
@@ -801,6 +797,7 @@
           const c = Object.assign({}, e); delete c.clipP; emit(c); out.push(end); return;
         }
         if (e.type === 'insert') { CAD.Blocks.expand(e, d).forEach(emit); return; }
+        { const t = inTr || opts.noTr || e.wipe ? 0 : d.trOf(e); if (t) { inTr = true; out.push(`<g opacity="${G.fmt(1 - t / 100, 3)}">`); try { emit(e); } finally { inTr = false; } out.push('</g>'); return; } }
         const col = plotColor(e); const sw = Math.max(0.13, d.lwOf(e));
         const L = CAD.LINETYPES[d.ltOf(e)]; const k = d.ltscale * (e.lts || 1);
         const dash = L && L.pat.length ? ` stroke-dasharray="${L.pat.map((v) => G.fmt(Math.max(Math.abs(v) * k, 0.1), 3)).join(' ')}"` : '';

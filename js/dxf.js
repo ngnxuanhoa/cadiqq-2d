@@ -71,6 +71,7 @@
     const tc = gv(rec, 420); if (tc !== undefined) o.color = '#' + pi(tc).toString(16).padStart(6, '0');
     const lt = gv(rec, 6); o.lt = lt ? lt.trim().toUpperCase() : 'BYLAYER'; if (o.lt === 'BYBLOCK') o.lt = 'BYLAYER';
     const lw = gv(rec, 370); o.lw = lw === undefined ? -1 : (pi(lw) >= 0 ? pi(lw) / 100 : -1);
+    const ta = gv(rec, 440); if (ta !== undefined) { const u = pi(ta) >>> 0, k = u >>> 24; if (k === 1) o.tr = 'BYBLOCK'; else if (k === 2 || k === 3) o.tr = Math.min(90, Math.round((1 - (u & 255) / 255) * 100)); } // độ trong suốt
     const lts = gn(rec, 48, 1); if (lts > 0 && Math.abs(lts - 1) > 1e-12) o.lts = lts; // tỉ lệ nét riêng của đối tượng
     return o;
   }
@@ -1077,7 +1078,7 @@
     for (const r of blk.entities) {
       for (const e of convert(r, ctx)) {
         if (e.layer === '0') e.layer = parent.layer;
-        if (e.color === 'BYBLOCK') e.color = parent.color;
+        if (e.color === 'BYBLOCK') e.color = parent.color; if (e.tr === 'BYBLOCK') e.tr = parent.tr;
         if (e.lt === 'BYLAYER' && parent.lt !== 'BYLAYER' && e.layer === parent.layer) e.lt = parent.lt;
         E.transform(e, m);
         out.push(e);
@@ -1256,8 +1257,14 @@
       const blk = doc.blocks[String(e.name).toUpperCase()]; if (!blk) continue; const inv = CAD.Blocks.minv(CAD.Blocks.insMatrix(e, blk)); if (!inv) continue;
       const defs = new Set();
       for (const a of CAD.Blocks.attDefs(blk)) {
-        const k = CAD.Blocks.tagKey(a.tag); defs.add(k); if (a.constant || !W[k]) continue; const q = CAD.M.apply(inv, W[k].p);
+        const k = CAD.Blocks.tagKey(a.tag); defs.add(k); if (a.constant || !W[k]) continue; let wp = W[k].p;
+        const av = a.va || 0, gv0 = W[k].va || 0, wv = W[k].ml && gv0 === 1 && !av ? 0 : gv0; // MTEXT neo góc dưới: AutoCAD đặt sát chân chữ
+        if (((W[k].ha || 0) !== (a.ha || 0) || wv !== av) && e.atts && e.atts[k]) { // căn lề khác định nghĩa (AutoCAD lưu lại chữ nhiều dòng theo góc trên trái): quy về căn lề của định nghĩa, chữ đứng yên
+          const t = { type: 'text', p: wp, h: W[k].h, rot: W[k].rot || 0, text: e.atts[k], wf: W[k].wf, style: W[k].style }, c1 = E.textCorners({ ...t, ha: W[k].ha, va: wv })[0], c2 = E.textCorners({ ...t, ha: a.ha, va: a.va })[0]; wp = { x: wp.x + c1.x - c2.x, y: wp.y + c1.y - c2.y };
+        }
+        const q = CAD.M.apply(inv, wp);
         if (G.dist(q, a.p) > 1e-4 * Math.max(1, a.h || 1)) (e.attPos || (e.attPos = {}))[k] = { x: q.x, y: q.y };
+        { const g = W[k], t0 = CAD.E.transform(CAD.Blocks.attAsText(a, ''), CAD.Blocks.insMatrix(e, blk)), fh = g.h / t0.h, fw = (g.wf || 1) / (t0.wf || 1), f = {}; if (fh > 0 && isFinite(fh) && Math.abs(fh - 1) > 1e-4) f.h = fh; if (!g.ml && !a.ml && fw > 0 && Math.abs(fw - 1) > 1e-4) f.wf = fw; if (f.h || f.wf) (e.attFit || (e.attFit = {}))[k] = f; } // cỡ chữ riêng của tham chiếu
       }
       // ATTRIB không có ATTDEF tương ứng trong khối (khối đã định nghĩa lại…): AutoCAD vẫn hiện → giữ ở e.xatts (toạ độ khối)
       const sc = Math.abs(e.sy == null ? 1 : e.sy) || 1;

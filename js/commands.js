@@ -784,7 +784,7 @@
       if (!pts.length || !G.eq(pts[pts.length - 1], a, 1e-6)) pts.push({ x: a.x, y: a.y, b: 0 });
       pts[pts.length - 1].b = bulge; if (w) E.PW.set(pts[pts.length - 1], w[0], w[1]); pts.push({ x: b.x, y: b.y, b: 0 });
     });
-    return { type: 'pline', pts, closed: false, layer: props.layer, color: props.color, lt: props.lt, lw: props.lw };
+    return { type: 'pline', pts, closed: false, layer: props.layer, color: props.color, lt: props.lt, lw: props.lw, ...E.trp(props) };
   }
   CAD.joinToPline = joinToPline;
 
@@ -1073,7 +1073,7 @@
     const made = [];
     for (const id of ids) {
       const e = cad.doc.get(id); const loop = e && E.regionLoopOf(e); if (!loop) continue;
-      made.push([id, { type: 'region', loops: [loop], layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }]);
+      made.push([id, { type: 'region', loops: [loop], layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...E.trp(e) }]);
     }
     if (made.length) cad.commit('REGION', () => { cad.doc.remove(made.map(([id]) => id)); for (const [, r] of made) cad.doc.add(r, true); cad.doc.emit('change'); });
     cad.print(`Đã tạo ${made.length} vùng${ids.length > made.length ? `, bỏ qua ${ids.length - made.length} đối tượng không kín` : ''}.`);
@@ -1132,8 +1132,8 @@
           out = CV.trim(e, [CV.sPt(e, ua), CV.sPt(e, ub)], CV.sPt(e, um));
         } else {
           const [lo, hi] = ua <= ub ? [ua, ub] : [ub, ua]; out = [];
-          if (lo > u0 + 1e-12) out.push(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }, CV.subSpline(e, u0, lo)));
-          if (hi < u1 - 1e-12) out.push(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw }, CV.subSpline(e, hi, u1)));
+          if (lo > u0 + 1e-12) out.push(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...E.trp(e) }, CV.subSpline(e, u0, lo)));
+          if (hi < u1 - 1e-12) out.push(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...E.trp(e) }, CV.subSpline(e, hi, u1)));
         }
       }
       if (!out) { cad.print('Không bẻ được đối tượng này.', 'err'); return; }
@@ -1165,15 +1165,14 @@
   def('STRETCH', ['S'], 'Kéo giãn (cửa sổ cắt ngang)', function* (cad) {
     const a = yield P('Góc thứ nhất của cửa sổ chọn:'); if (!isPt(a)) return;
     const b = yield P('Góc đối diện:', { rect: a }); if (!isPt(b)) return;
-    const R = { minx: Math.min(a.x, b.x), maxx: Math.max(a.x, b.x), miny: Math.min(a.y, b.y), maxy: Math.max(a.y, b.y) };
-    const inR = (p) => p.x >= R.minx && p.x <= R.maxx && p.y >= R.miny && p.y <= R.maxy;
-    const ents = CAD.Spatial.query(cad.doc, cad.doc.entities, R).filter((e) => cad.doc.isEditable(e) && E.crossRect(e, R, cad.doc));
+    const S = E.selWindow(a, b, cad.view && cad.view.rot, cad.doc), inR = S.has;
+    const ents = CAD.Spatial.query(cad.doc, cad.doc.entities, S.box).filter((e) => cad.doc.isEditable(e) && S.cross(e));
     if (!ents.length) return;
-    cad.setHighlight(ents.map((e) => e.id));
+    const all = new Set(ents.filter((e) => S.inside(e)).map((e) => e.id)); cad.setHighlight(ents.map((e) => e.id)); // nằm trọn trong cửa sổ: dời nguyên
     const base = yield P('Chỉ định điểm gốc:'); if (!isPt(base)) return;
     const apply = (list, d) => list.map((e0) => {
       const e = e0; const m = M.translate(d.x, d.y);
-      if (E.inRect(e, R, cad.doc)) return E.transform(e, m);
+      if (all.has(e.id)) return E.transform(e, m);
       if (e.type === 'line') { if (inR(e.p1)) e.p1 = G.add(e.p1, d); if (inR(e.p2)) e.p2 = G.add(e.p2, d); }
       else if (e.type === 'pline') e.pts.forEach((p) => { if (inR(p)) { p.x += d.x; p.y += d.y; } });
       else if (CAD.Curves.isCurve(e)) E.stretchCurve(e, inR, d);
@@ -1524,6 +1523,9 @@
     yield* tbPoints(cad, e);
   });
   def('-TBEDIT', ['TBTEXT'], 'Sửa / thêm chữ trong khung tên bằng cách bấm vào ô', function* (cad) { const e = yield* tbPick(cad); if (e) yield* tbPoints(cad, e); });
+  def('TBFIT', [], 'Chữ dài hơn ô khung tên: tự co, xuống dòng hoặc giữ nguyên', function* (cad) {
+    const k = yield K('Chữ dài hơn ô', ['Shrink', 'Wrap', 'None'], { def: { s: 'Shrink', w: 'Wrap', n: 'None' }[CAD.Layout.TBT.mode()] }); if (!k) return; vars.tbFit = String(k)[0].toLowerCase(); if (cad.saveSettings) cad.saveSettings();
+  });
   function* tbPoints(cad, e) {
     const d = cad.doc, X = CAD.Layout.TBT;
     for (;;) {
@@ -2524,7 +2526,7 @@
   def('MATCHPROP', ['MA'], 'Sao chép thuộc tính', function* (cad) {
     const r = yield ENT('Chọn đối tượng nguồn:'); if (!r) return; const src = r.e;
     const ids = editableIds(cad, (yield S('Chọn đối tượng đích', { noPre: true })) || []); if (!ids.length) return;
-    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
+    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (src.tr != null) e.tr = src.tr; else delete e.tr; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
   });
 
   /* ================= TRUY VẤN ================= */
@@ -2576,7 +2578,7 @@
     let a = k; if (k === 'Window') a = yield P('Góc thứ nhất:');
     if (!isPt(a)) return;
     const b = yield P('Góc đối diện:', { rect: a }); if (!isPt(b)) return;
-    cad.view.zoomBox({ minx: Math.min(a.x, b.x), maxx: Math.max(a.x, b.x), miny: Math.min(a.y, b.y), maxy: Math.max(a.y, b.y) }, 0.02);
+    const S = E.selWindow(a, b, cad.view.rot, cad.doc), m = G.mid(a, b); cad.view.zoomBox({ minx: m.x - S.w / 2, maxx: m.x + S.w / 2, miny: m.y - S.h / 2, maxy: m.y + S.h / 2 }, 0.02);
   });
   def('PAN', ['P'], 'Kéo màn hình', function* (cad) {
     const a = yield P('Điểm gốc:'); if (!isPt(a)) return;
@@ -2596,6 +2598,15 @@
   def('UNDO', ['U'], 'Hoàn tác', function* (cad) { cad.undo(); });
   def('REDO', ['MREDO'], 'Làm lại', function* (cad) { cad.redo(); });
   def('LAYER', ['LA', 'LAYERS'], 'Quản lý layer', function* (cad) { cad.ui.layerDialog(); });
+  /** Đặt độ trong suốt của đối tượng (hoặc layer): 0–90, 'BYLAYER', 'BYBLOCK' */
+  const setTr = (e, v) => { const s = String(v).toUpperCase(); if (s === 'BYBLOCK') e.tr = s; else if (isFinite(parseFloat(v))) e.tr = Math.max(0, Math.min(90, Math.round(parseFloat(v)))); else delete e.tr; };
+  def('TRANSPARENCY', ['CETRANSPARENCY'], 'Độ trong suốt của đối tượng hoặc layer', function* (cad) {
+    const s = yield S('Chọn đối tượng [Layer]', { keywords: ['Layer'] }); let ls = null, ids = [];
+    if (s === 'Layer') { const n = yield T('Tên layer', { def: cad.doc.curLayer }); const l = n && cad.doc.layer(String(n).trim()); if (!l) { cad.print('Không có layer này.', 'err'); return; } ls = l; } else { ids = editableIds(cad, s || []); if (!ids.length) return; }
+    const v = yield T(ls ? 'Độ trong suốt (0–90)' : 'Độ trong suốt (0–90, ByLayer, ByBlock)', { def: String(ls ? ls.tr || 0 : 50) }); if (v == null || v === '') return;
+    if (!/^(\d+(\.\d+)?|bylayer|byblock)$/i.test(String(v).trim()) || parseFloat(v) > 90 || (ls && !/^\d/.test(String(v).trim()))) { cad.print('Nhập số từ 0 đến 90.', 'err'); return; }
+    cad.commit('TRANSPARENCY', () => { if (ls) { setTr(ls, v); if (!ls.tr) delete ls.tr; } else for (const id of ids) setTr(cad.doc.get(id), String(v).trim()); cad.doc.emit('change'); });
+  });
   /* ----- Công cụ layer nhanh (như panel Layers của AutoCAD) ----- */
   const layerObj = (cad, name) => cad.doc.layers.find((l) => l.name === name);
   function* pickLayers(cad, prompt) { // layer của các đối tượng được chọn
@@ -2823,5 +2834,5 @@
   });
   def('PROPERTIES', ['PR', 'CH', 'MO'], 'Bảng thuộc tính', function* (cad) { cad.ui.toggleProps(true); });
 
-  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars };
+  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars, setTr };
 })(globalThis.CAD = globalThis.CAD || {});

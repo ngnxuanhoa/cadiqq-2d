@@ -68,6 +68,55 @@ console.log('— Khung tên dạng khối: sửa nội dung các ô');
   d.undo(); run(d, 'TBDELETE', ['Sua']); CAD.curDoc = null;
 }
 
+console.log('— Khung tên: chữ dài hơn ô');
+{
+  const LY = CAD.Layout, X = LY.TBT, B = CAD.Blocks, d = new CAD.Doc(), V = CAD.Commands.vars, f0 = V.tbFit; CAD.curDoc = d;
+  const ln = (a, b, c, e) => ({ type: 'line', p1: { x: a, y: b }, p2: { x: c, y: e }, layer: '0' }), tx = (x, y, s, o) => Object.assign({ type: 'text', p: { x, y }, h: 5, rot: 0, text: s, ha: 0, va: 0, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, o);
+  B.define(d, 'KT_FIT', { x: 0, y: 0 }, [ln(0, 0, 840, 0), ln(840, 0, 840, 594), ln(840, 594, 0, 594), ln(0, 594, 0, 0), ln(0, 60, 840, 60), ln(100, 0, 100, 60), ln(200, 0, 200, 60), ln(300, 0, 300, 60), tx(5, 45, 'NHAN'), tx(5, 20, 'NGAN'), tx(150, 25, 'GIUA', { ha: 1 })]);
+  const src = d.add({ type: 'insert', name: 'KT_FIT', p: { x: 1000, y: 0 }, sx: 1, sy: 1, rot: 0 }); run(d, 'TBSAVE', [[src.id], 'Fit']); run(d, 'LAYOUT', ['New', 'A', 'A3', 'Landscape', 'Fit']); d.setSpace('A');
+  const L = d.layoutByName('A'), e = LY.userTB.find(L).e, W = (x, y) => CAD.M.apply(B.insMatrix(e, d.blocks.KT_FIT), { x, y }), k = e.sx, long = 'CONG TRINH NHA XUONG SO HAI KHU CONG NGHIEP', it = (re) => X.items(d, e).find((o) => re.test(o.text));
+  const inCell = (o, a, b) => o.box.minx >= W(a, 0).x - 1e-6 && o.box.maxx <= W(b, 0).x + 1e-6 && o.box.miny >= W(0, 0).y - 1e-6 && o.box.maxy <= W(0, 60).y + 1e-6;
+  V.tbFit = 's'; X.set(d, e, [[it(/NGAN/), long]]); let o = it(/CONG/); ok(inCell(o, 0, 100) && o.t.wf < 1 && o.text === long, 'tự co: chữ nằm gọn trong ô, nội dung giữ nguyên'); ok(Math.abs(it(/GIUA/).t.h - 5 * k) < 1e-9 && !it(/GIUA/).t.wf, 'ô khác giữ cỡ chữ');
+  ok(o.t.wf >= 0.7 - 1e-9 || o.t.h < 5 * k, 'tự co: bề rộng chữ không dưới 0,7'); X.set(d, e, [[o, 'NGAN']]); ok(!e.attFit && Math.abs(it(/NGAN/).t.h - 5 * k) < 1e-9, 'chữ ngắn lại: về cỡ cũ');
+  X.set(d, e, [[it(/GIUA/), long]]); ok(inCell(it(/CONG/), 100, 200), 'tự co chữ căn giữa'); X.set(d, e, [[it(/CONG/), 'GIUA']]);
+  V.tbFit = 'w'; X.set(d, e, [[it(/NGAN/), long]]); o = it(/CONG/); ok(o.text.includes('\n') && o.text.replace(/\n/g, ' ') === long && inCell(o, 0, 100), 'xuống dòng: đủ chữ, nằm trong ô'); ok(o.box.maxy <= it(/NHAN/).box.miny + 0.5, 'xuống dòng: không đè lên nhãn');
+  const key = (q) => { CAD.curDoc = q; const f = q.layoutByName('A').ents.find((x) => x.type === 'insert'); const r = B.expand(f, q).filter((t) => t.type === 'text').map((t) => [t.text, t.h.toFixed(4), (t.wf || 1).toFixed(4), t.p.x.toFixed(3), t.p.y.toFixed(3)].join()).sort().join('|'); CAD.curDoc = d; return r; };
+  V.tbFit = 's'; X.set(d, e, [[it(/GIUA/), long]]); const k0 = key(d); { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save(d, { version: 'R2018' })); ok(key(q) === k0, 'DXF 2018 giữ cỡ chữ riêng'); }
+  if (CAD.DWGRS && CAD.DWGRS.available) for (const v of ['AC1015', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: v })); ok(key(q) === k0, 'DWG ' + v + ' giữ cỡ chữ riêng'); }
+  { // ATTRIB nhiều dòng AutoCAD lưu lại neo góc trên trái: chữ không nhảy dòng khi mở lại
+    const q = new CAD.Doc(); CAD.curDoc = q; B.define(q, 'KD', { x: 0, y: 0 }, [{ type: 'attdef', tag: 'A', def: '', p: { x: 5, y: 20 }, h: 5, rot: 0, layer: '0' }]); q.add({ type: 'insert', name: 'KD', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, atts: { A: 'MOT\nHAI' } });
+    const s0 = CAD.DXF.save(q, { version: 'R2018' }).replace(/\r/g, ''), i = s0.lastIndexOf('Embedded Object'), z = 5 + 5 * E.TEXT_LS, s1 = s0.slice(0, i) + s0.slice(i).replace('\n20\n20', '\n20\n' + (20 + z)).replace(/\n( *)20\n20\.0/, '\n$120\n' + (20 + z)).replace(/\n( *)71\n( *)7\n/, '\n$171\n$21\n');
+    const q2 = new CAD.Doc(); CAD.DXF.load(q2, s1); const u = B.expand(q2.model[0], q2)[0]; ok(s1 !== s0 && Math.abs(u.p.y - 20) < 1e-6 && u.text === 'MOT\nHAI', 'ATTRIB nhiều dòng neo góc trên trái: chữ đứng yên'); CAD.curDoc = d; }
+  run(d, 'TBFIT', ['None']); ok(X.mode() === 'n', 'TBFIT None'); X.set(d, e, [[it(/^NHAN/), long + ' X']]); ok(!inCell(it(/ X$/), 0, 100), 'giữ nguyên: không co'); V.tbFit = f0; run(d, 'TBDELETE', ['Fit']); CAD.curDoc = null;
+}
+
+console.log('— Cửa sổ chọn khi khung nhìn xoay');
+{
+  const d = new CAD.Doc(), r = G.rad(30), P = (x, y) => G.rot({ x, y }, { x: 0, y: 0 }, -r); CAD.curDoc = d; // P: toạ độ màn hình (đã xoay) → mô hình
+  const a = d.add({ type: 'line', p1: P(0, 0), p2: P(10, 0) }), c = d.add({ type: 'circle', c: P(30, 5), r: 4 }), t = d.add({ type: 'line', p1: P(8, 20), p2: P(8, -20) });
+  const S = E.selWindow(P(-1, -1), P(12, 3), r, d); ok(!S.left && S.inside(a) && !S.inside(t) && S.cross(t) && !S.cross(c), 'trái → phải theo màn hình, xét đúng cửa sổ nghiêng');
+  ok(E.selWindow(P(40, 12), P(24, -2), r, d).left && E.selWindow(P(25, 0), P(35, 10), r, d).inside(c) && !E.selWindow(P(25, 0), P(33, 10), r, d).inside(c), 'đường tròn: trong và vắt qua cửa sổ nghiêng');
+  near(E.selWindow(P(-1, -1), P(12, 3), r, d).w, 13, 'bề rộng cửa sổ theo màn hình (ZOOM)');
+  const n = E.selWindow({ x: 0, y: 0 }, { x: 5, y: 5 }, 0, d); ok(n.box.maxx === 5 && !n.left, 'khung nhìn không xoay: như cũ'); ok(JSON.stringify(a.p1) === JSON.stringify(P(0, 0)), 'xét chọn không đổi đối tượng'); CAD.curDoc = null;
+}
+
+console.log('— Độ trong suốt');
+{
+  const d = new CAD.Doc(), B = CAD.Blocks; CAD.curDoc = d; const ln = (y, o) => d.add(Object.assign({ type: 'line', p1: { x: 0, y }, p2: { x: 50, y }, layer: 'KINH' }, o));
+  const a = ln(0), b = ln(10, { tr: 50 }), c = ln(20, { tr: 0 }); d.layer('KINH').tr = 40;
+  ok(d.trOf(a) === 40 && d.trOf(b) === 50 && d.trOf(c) === 0, 'theo layer, riêng, đục hẳn'); ok(d.paintOf(a) === d.colorOf(a) + '99' && d.paintOf(c) === d.colorOf(c), 'màu vẽ kèm độ đục');
+  d._vpOv = { KINH: { tr: 80 } }; ok(d.trOf(a) === 80 && d.trOf(b) === 50, 'ghi đè theo khung nhìn'); d._vpOv = null;
+  B.define(d, 'KB', { x: 0, y: 0 }, [{ type: 'circle', c: { x: 0, y: 0 }, r: 5, layer: '0', color: 'BYBLOCK', tr: 'BYBLOCK', lt: 'BYLAYER', lw: -1 }, { type: 'circle', c: { x: 0, y: 0 }, r: 3, layer: '0', color: 1, lt: 'BYLAYER', lw: -1 }]);
+  const i = d.add({ type: 'insert', name: 'KB', p: { x: 80, y: 0 }, sx: 1, sy: 1, rot: 0, layer: 'KINH', tr: 20 }); const x = B.expand(i, d); ok(d.trOf(x[0]) === 20 && d.trOf(x[1]) === 40, 'trong khối: ByBlock theo tham chiếu, ByLayer theo layer'); i.tr = 70; ok(d.trOf(B.expand(i, d)[0]) === 70, 'đổi trên tham chiếu: khối dựng lại');
+  const h = d.add({ type: 'hatch', loops: [[{ x: 0, y: 30, b: 0 }, { x: 40, y: 30, b: 0 }, { x: 40, y: 60, b: 0 }]], pat: 'SOLID', scale: 1, ang: 0, layer: '0', color: '#12a0ff', tr: 60 });
+  run(d, 'TRANSPARENCY', ['25'], [c.id]); ok(d.get(c.id).tr === 25, 'lệnh TRANSPARENCY'); run(d, 'TRANSPARENCY', ['ByLayer'], [c.id]); ok(d.get(c.id).tr === undefined, 'trở về theo layer'); run(d, 'TRANSPARENCY', ['Layer', 'KINH', '45']); ok(d.layer('KINH').tr === 45, 'đặt cho layer'); run(d, 'TRANSPARENCY', ['95'], [c.id]); ok(d.get(c.id).tr === undefined, 'từ chối số quá 90');
+  ok(E.explode({ type: 'pline', pts: [{ x: 0, y: 0, b: 0 }, { x: 5, y: 0, b: 0 }, { x: 5, y: 5, b: 0 }], tr: 30, layer: '0' }, d).every((q) => q.tr === 30), 'phá khối, đa tuyến giữ độ trong suốt');
+  const key = (q) => JSON.stringify([q.layers.map((l) => [l.name, l.tr]), q.model.map((e) => [e.type, e.tr]), q.blocks.KB.ents.map((e) => e.tr)]), k0 = key(d);
+  const txt = CAD.DXF.save(d, { version: 'R2018' }); { const q = new CAD.Doc(); CAD.DXF.load(q, txt); ok(key(q) === k0, 'DXF 2018 ghi → đọc lại'); } ok(/\n\s*440\r?\n\s*33554559\r?\n/.test(txt) && /AcCmTransparency\r?\n\s*1071\r?\n\s*33554572\r?\n/.test(txt), 'mã 440 và XDATA của layer đúng như AutoCAD (50 % → 127, 45 % → 140)');
+  if (CAD.DWGRS && CAD.DWGRS.available) { for (const v of ['AC1018', 'AC1024', 'AC1027', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: v })); ok(key(q) === k0, 'DWG ' + v + ' ghi → đọc lại'); } const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: 'AC1015' })); ok(q.layer('KINH').tr === 45 && q.model.length === d.model.length, 'DWG 2000: giữ độ trong suốt của layer'); }
+  CAD.curDoc = null;
+}
+
 console.log('— Ràng buộc hình học');
 {
   const X = CAD.Cons, P = (x, y) => ({ x, y }), ln = (d, a, b) => d.add({ type: 'line', p1: P(...a), p2: P(...b) }), ci = (d, c, r) => d.add({ type: 'circle', c: P(...c), r }), at = (e, x, y) => ({ id: e.id, pt: P(x, y) });

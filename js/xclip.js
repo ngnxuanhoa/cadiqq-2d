@@ -113,7 +113,7 @@
       const out = []; let whole = true;
       for (const s of src) {
         const L = clipPts(R, s.pts, !!s.closed);
-        for (const p of L || [s.pts]) { const o = t === 'pline' ? Object.assign({}, x) : {}; if (t !== 'pline') for (const k of ['layer', 'color', 'lt', 'lw', 'lts', 'bk']) if (x[k] !== undefined) o[k] = x[k]; out.push(Object.assign(o, { type: 'pline', pts: p, closed: L ? false : !!s.closed })); }
+        for (const p of L || [s.pts]) { const o = t === 'pline' ? Object.assign({}, x) : {}; if (t !== 'pline') for (const k of ['layer', 'color', 'tr', 'lt', 'lw', 'lts', 'bk']) if (x[k] !== undefined) o[k] = x[k]; out.push(Object.assign(o, { type: 'pline', pts: p, closed: L ? false : !!s.closed })); }
         if (L) whole = false;
       }
       return whole ? [x] : out;

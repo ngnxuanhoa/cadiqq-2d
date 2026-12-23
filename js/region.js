@@ -8,7 +8,7 @@
   const E = CAD.E, G = CAD.G;
   const isR = (e) => e && e.type === 'region';
   /** Các vòng dưới dạng đa tuyến kín (mang thuộc tính hiển thị của vùng) */
-  const pls = (e) => (e.loops || []).map((L) => ({ type: 'pline', closed: true, pts: L, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts }));
+  const pls = (e) => (e.loops || []).map((L) => ({ type: 'pline', closed: true, pts: L, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...CAD.E.trp(e) }));
   E.regionPls = pls;
   /** Diện tích có dấu của một vòng (dương: ngược chiều kim đồng hồ), tính cả các cung */
   const loopArea = (L) => {

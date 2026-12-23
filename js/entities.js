@@ -205,6 +205,20 @@
   };
   E.primLen = (P) => P.k === 'L' ? G.dist(P.a, P.b) : P.k === 'C' ? G.TAU * P.r : P.r * G.sweep(P.a1, P.a2);
 
+  /** Cửa sổ chọn a → b theo trục màn hình xoay góc rot (khung nhìn xoay). Trả về { box: khung bao mô hình, corners, inside(e), cross(e), has(p) } */
+  E.selWindow = (a, b, rot, doc) => {
+    const r = rot || 0, m = r ? M.rotate({ x: 0, y: 0 }, r) : null, p = r ? M.apply(m, a) : a, q = r ? M.apply(m, b) : b, R = { minx: Math.min(p.x, q.x), maxx: Math.max(p.x, q.x), miny: Math.min(p.y, q.y), maxy: Math.max(p.y, q.y) };
+    if (!r) return { box: R, w: R.maxx - R.minx, h: R.maxy - R.miny, left: b.x < a.x, inside: (e) => E.inRect(e, R, doc), cross: (e) => E.crossRect(e, R, doc), has: (z) => z.x >= R.minx && z.x <= R.maxx && z.y >= R.miny && z.y <= R.maxy };
+    const im = M.rotate({ x: 0, y: 0 }, -r), corners = [[R.minx, R.miny], [R.maxx, R.miny], [R.maxx, R.maxy], [R.minx, R.maxy]].map(([x, y]) => M.apply(im, { x, y })), box = corners.reduce((z, c) => G.bboxAdd(z, c), G.bboxEmpty());
+    const has = (z) => { const w = M.apply(m, z); return w.x >= R.minx && w.x <= R.maxx && w.y >= R.miny && w.y <= R.maxy; };
+    const quick = (e) => { // khung bao của đối tượng: nằm trọn trong cửa sổ (1), ngoài hẳn (-1), phải xét kỹ (0)
+      const k = E.bbox(e, doc); if (!G.bboxValid(k)) return -1; const Q = [[k.minx, k.miny], [k.maxx, k.miny], [k.maxx, k.maxy], [k.minx, k.maxy]].map(([x, y]) => M.apply(m, { x, y })); if (Q.every((w) => w.x >= R.minx && w.x <= R.maxx && w.y >= R.miny && w.y <= R.maxy)) return 1;
+      return Q.every((w) => w.x < R.minx) || Q.every((w) => w.x > R.maxx) || Q.every((w) => w.y < R.miny) || Q.every((w) => w.y > R.maxy) ? -1 : 0;
+    };
+    const turned = (e) => E.transform(E.clone(e), m);
+    return { box, corners, w: R.maxx - R.minx, h: R.maxy - R.miny, left: q.x < p.x, has, inside: (e) => { const k = quick(e); return k ? k > 0 : E.inRect(turned(e), R, doc); }, cross: (e) => { const k = quick(e); return k ? k > 0 : E.crossRect(turned(e), R, doc); } };
+  };
+
   /* ---------- Chữ ---------- */
   E.textLines = (e) => String(e.text || '').split('\n');
   E.textLayout = (e) => {
@@ -747,8 +761,10 @@
   };
 
   /* ---------- Phá vỡ (EXPLODE) ---------- */
+  /** Độ trong suốt riêng của đối tượng, để chép sang đối tượng tạo từ nó */
+  E.trp = (e) => (e.tr != null ? { tr: e.tr } : null);
   E.explode = (e, doc) => {
-    const props = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw };
+    const props = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...E.trp(e) };
     const mk = (o) => Object.assign(o, props);
     if (e.type === 'pline') {
       return E.plineSegs(e).map((P) => P.k === 'L' ? mk({ type: 'line', p1: P.a, p2: P.b }) : mk({ type: 'arc', c: P.c, r: P.r, a1: P.a1, a2: P.a2 }));

@@ -232,14 +232,14 @@
   function draw(ctx, h, view, color, dashPx) {
     const px = 1 / view.scale;
     ctx.save(); ctx.fillStyle = color; ctx.strokeStyle = color;
-    pathOf(ctx, h);
+    pathOf(ctx, h); const al = /^#[0-9a-f]{8}$/i.test(color) ? parseInt(color.slice(7), 16) / 255 : 1; // độ đục (đối tượng trong suốt)
     if (dashPx) { ctx.setLineDash(dashPx.map((v) => v * px)); ctx.lineWidth = 2 * px; ctx.stroke(); ctx.globalAlpha = 0.18; ctx.fill('evenodd'); ctx.restore(); return; }
     if (h.grad) {
       const g = gradSpec(h);
       if (g) {
         const gr = g.kind === 'lin' ? ctx.createLinearGradient(g.p0.x, g.p0.y, g.p1.x, g.p1.y) : ctx.createRadialGradient(g.c.x, g.c.y, 0, g.c.x, g.c.y, Math.max(g.r, 1e-9));
         for (const [t, c] of g.stops) gr.addColorStop(t, c);
-        ctx.fillStyle = gr;
+        ctx.fillStyle = gr; ctx.globalAlpha *= al;
       }
       ctx.fill('evenodd'); ctx.restore(); return;
     }
@@ -524,7 +524,7 @@
   };
   E.explode = (e, doc) => {
     if (e.type !== 'hatch') return base.explode(e, doc);
-    const props = { layer: e.layer, color: e.color, lt: 'BYLAYER', lw: e.lw };
+    const props = { layer: e.layer, color: e.color, lt: 'BYLAYER', lw: e.lw, ...CAD.E.trp(e) };
     if (isSolid(e)) return trapezoids(e).map((t) => Object.assign({ type: 'solid', pts: t }, props));
     return segments(e).map(([a, b]) => Object.assign({ type: 'line', p1: a, p2: b }, props));
   };
@@ -534,7 +534,7 @@
 
   /* ---------- Mặt cắt liên kết: tự dò lại đường bao khi đối tượng biên thay đổi ---------- */
   const hash = (str) => { let h1 = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h1 ^= str.charCodeAt(i); h1 = Math.imul(h1, 16777619); } return (h1 >>> 0).toString(36) + ':' + str.length; };
-  const geomKey = (e) => { const o = Object.assign({}, e); delete o.id; delete o.color; delete o.lt; delete o.lw; delete o.layer; delete o.lts; return JSON.stringify(o); };
+  const geomKey = (e) => { const o = Object.assign({}, e); delete o.id; delete o.color; delete o.tr; delete o.lt; delete o.lw; delete o.layer; delete o.lts; return JSON.stringify(o); };
   /** Dấu nhận biết hình của định nghĩa khối (kể cả khối lồng); nhớ lại tới khi doc.blockVer đổi */
   const blkKeys = new WeakMap();
   function blkKey(name, doc, depth = 0) {

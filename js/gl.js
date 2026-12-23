@@ -391,7 +391,7 @@
         for (int i = 0; i < ${MAXPAT}; i++) { if (i >= u_n) break; float L = abs(u_pat[i]); if (t < acc + L) { on = u_pat[i] >= 0.0; break; } acc += L; }
         if (!on) discard;
       }
-      gl_FragColor = u_c;
+      gl_FragColor = vec4(u_c.rgb * u_c.a, u_c.a);
     }`;
   // Nét dày: mỗi đoạn (một "instance" = cặp đỉnh liền nhau trong bộ đệm GL_LINES) thành hình chữ nhật rộng u_w điểm ảnh, đầu vuông
   // Đoạn thẳng đơn (đường, cạnh đa tuyến) lưu quãng đường −L…0: v_d = quãng đường từ đầu đoạn, v_l = L → như AutoCAD, nét đứt bắt đầu ở đầu đoạn
@@ -414,6 +414,7 @@
     void main() {
       float a = v_d <= 0.0 ? 1.0 : (v_d * u_s < 2.0 ? clamp(1.2 / max(v_d * u_s, 1e-3), 0.6, 0.85) : 0.0);
       // mẫu dày: đậm theo mật độ nét như AutoCAD
+      a *= u_c.a; // đối tượng trong suốt: vẽ ở lượt mờ
       if (a <= 0.0 || (a >= 1.0) != (u_op > 0.5)) discard;
       gl_FragColor = vec4(u_c.rgb * a, a);
     }`;
@@ -433,7 +434,7 @@
       a += smoothstep(e - w, e + w, texture2D(u_tex, v_uv + dx * 0.375 + dy * -0.125, -1.5).a);
       a += smoothstep(e - w, e + w, texture2D(u_tex, v_uv + dx * 0.125 + dy * 0.375, -1.5).a);
       a += smoothstep(e - w, e + w, texture2D(u_tex, v_uv + dx * -0.375 + dy * 0.125, -1.5).a);
-      a = a * 0.25 * (1.0 - 0.35 * tn); if (a < 0.01) discard;
+      a = a * 0.25 * (1.0 - 0.35 * tn); if (a < 0.01) discard; a *= u_c.a;
       gl_FragColor = vec4(u_c.rgb * a, a);
     }`;
   /** Đỉnh suy biến (ngoài màn hình) để tắt n đỉnh có st thành phần */
@@ -453,7 +454,7 @@
       else for (let i = 0; i < n; i += 2) { const x = src[i], y = src[i + 1]; dst[o++] = m0 * x + m2 * y + tx; dst[o++] = m1 * x + m3 * y + ty; dst[o++] = sp; dst[o++] = z; }
     },
   };
-  const rgb = (s) => { const m = /^#?([0-9a-f]{6})$/i.exec(s || ''); const n = m ? parseInt(m[1], 16) : 0xffffff; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255, 1]; };
+  const rgb = (s) => { const m = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(s || ''); const n = m ? parseInt(m[1], 16) : 0xffffff; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255, m && m[2] ? parseInt(m[2], 16) / 255 : 1]; };
 
   class GLLayer {
     constructor(gl0) {
@@ -723,11 +724,11 @@
       const sfast = new Map(); const lvl = (m, k) => { let n = m.get(k); if (n === undefined) { n = new Map(); m.set(k, n); } return n; };
       const styleOf = (x) => {
         if (!x.type || doc.edit) return styleSlow(x);
-        const m = lvl(lvl(lvl(lvl(lvl(sfast, LK), x.layer), x.color), x.lt), x.lts);
+        const m = lvl(lvl(lvl(lvl(lvl(lvl(sfast, LK), x.layer), x.color), x.tr), x.lt), x.lts);
         let s = m.get(x.lw); if (s === undefined) { s = styleSlow(x); m.set(x.lw, s); } return s;
       };
       const styleSlow = (x) => {
-        const plain = !x.type; const color = plain ? x.color : doc.colorOf(x), lt = plain ? x.lt : doc.ltOf(x), lts = x.lts || 1, lw = plain ? x.lw : doc.lwOf(x); const key = color + '|' + lt + '|' + lts + '|' + lw + LK;
+        const plain = !x.type; const color = plain ? x.color : doc.paintOf(x), lt = plain ? x.lt : doc.ltOf(x), lts = x.lts || 1, lw = plain ? x.lw : doc.lwOf(x); const key = color + '|' + lt + '|' + lts + '|' + lw + LK;
         let s = styles.get(key); if (!s) { s = { key, color, lt, lts, lw, chunks: [], n: 0, stride: 3, ly: LY }; styles.set(key, s); } return s;
       };
       /* Thẻ layer của lô: [layer đối tượng gốc, layer nét con] — khung nhìn trên giấy đóng băng layer riêng thì bỏ qua lô đó.
@@ -740,9 +741,9 @@
       let CP = null; // vùng cắt XCLIP của đối tượng con đang ghi (chữ, mặt cắt, kích thước vắt qua đường cắt)
       const pushText = (x, owner, color) => {
         const SX = CAD.SHX && x.text && x.h > 0 ? CAD.SHX.strokes(x, doc) : null;
-        if (SX) { push(styleSlow({ color: color || doc.colorOf(x), lt: 'CONTINUOUS', lts: 1, lw: 0 }), SX, owner); return true; } // phông nét SHX: đường mảnh
+        if (SX) { push(styleSlow({ color: color || doc.paintOf(x), lt: 'CONTINUOUS', lts: 1, lw: 0 }), SX, owner); return true; } // phông nét SHX: đường mảnh
         if (!AT || !x.text || !(x.h > 0)) return !!AT && !!x.h; // chữ rỗng: coi như đã vẽ
-        color = color || doc.colorOf(x); const key = 't|' + color + LK; let s = tstyles.get(key); if (!s) { s = { key, color, chunks: [], cur: null, n: 0, stride: 4, ly: LY }; tstyles.set(key, s); }
+        color = color || doc.paintOf(x); const key = 't|' + color + LK; let s = tstyles.get(key); if (!s) { s = { key, color, chunks: [], cur: null, n: 0, stride: 4, ly: LY }; tstyles.set(key, s); }
         const start = s.n;
         const ok = textQuads(x, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => {
           if (CP) {
@@ -802,7 +803,7 @@
         self.hsegs += segs.length / 4; return { tri, sp, segs };
       };
       const putHatch = (h, job, owner) => {
-        const color = doc.colorOf(h); const z = zFor(owner); let zs = zOf.get(owner); if (!zs) { zs = []; zOf.set(owner, zs); } zs.push(z);
+        const color = doc.paintOf(h); const z = zFor(owner); let zs = zOf.get(owner); if (!zs) { zs = []; zOf.set(owner, zs); } zs.push(z);
         if (CP) job = { tri: CAD.XClip.clipTris(CP, job.tri, 2), sp: job.sp, segs: job.segs ? CAD.XClip.clipSegs(CP, job.segs) : null };
         if (job.tri.length) { const s = kindStyle('f', color), st = s.n; vtxs(s, job.tri, job.sp, z); mark(s, st, owner); }
         if (job.segs && job.segs.length) { const s = kindStyle('hl', color), st = s.n; vtxs(s, job.segs, job.sp, z); mark(s, st, owner); }
@@ -815,7 +816,7 @@
         return g;
       };
       const putDim = (x, g, owner) => {
-        const color = doc.colorOf(x); const s = styleOf({ color, lt: 'CONTINUOUS', lts: 1, lw: doc.lwOf(x) });
+        const color = doc.paintOf(x); const s = styleOf({ color, lt: 'CONTINUOUS', lts: 1, lw: doc.lwOf(x) });
         const polys = g.lines.map((l) => [l[0].x, l[0].y, l[1].x, l[1].y]);
         for (const a of g.arcs) { const P = []; arcPts(P, a.c, a.r, a.a1, G.sweep(a.a1, a.a2), tol); polys.push(P); }
         push(s, polys, owner);
@@ -836,11 +837,11 @@
       const isWide = (x) => x.type === 'pline' && E.PW.has(x);
       const wideOk = (x) => { if (!FILL) return false; const L = CAD.LINETYPES[doc.ltOf(x)]; return !(L && L.pat.length); };
       const wideTris = (x) => { const T = []; for (const P of E.PW.polys(x)) for (let i = 2; i < P.length; i++) T.push(P[0].x, P[0].y, P[i - 1].x, P[i - 1].y, P[i].x, P[i].y); return T; };
-      const thinOf = (x) => ({ type: 'line', layer: x.layer, color: x.color, lt: x.lt, lts: x.lts, lw: 0 });
+      const thinOf = (x) => ({ type: 'line', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: x.lts, lw: 0 });
       const putLine = (x, owner) => {
         if (!isWide(x)) { push(styleOf(x), tess(x, tol), owner); return; }
         push(styleOf(thinOf(x)), tess(x, tol), owner); let T = wideTris(x); if (CP) T = CAD.XClip.clipTris(CP, T, 2);
-        if (T.length) { const s = kindStyle('f', doc.colorOf(x)), st = s.n; vtxs(s, T, 0, -1); mark(s, st, owner); }
+        if (T.length) { const s = kindStyle('f', doc.paintOf(x)), st = s.n; vtxs(s, T, 0, -1); mark(s, st, owner); }
       };
       /* Khối chèn nhiều lần: chia nét định nghĩa khối MỘT lần (toạ độ khối, theo mức chi tiết), mỗi bản chèn chỉ biến đổi đỉnh
          (xoay + co giãn đều + dời — phép đồng dạng giữ đúng quãng đường nét đứt, chữ, mật độ mẫu mặt cắt). Lớp "0" / BYBLOCK
@@ -849,7 +850,7 @@
       const instOf = (e) => {
         if (!CAD.GL.INST) return null;
         const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
-        const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.clip || e.xatts || e.attPos || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1)) return null;
+        const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.clip || e.xatts || e.attPos || e.attFit || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1)) return null;
         const blk = doc.blocks && doc.blocks[String(e.name).toUpperCase()]; /* khối lưu theo tên HOA, như CAD.Blocks */ if (!blk || CAD.Blocks.isDyn(blk)) return null;
         const lv = Math.floor(Math.log2(tol / as)); // mức chi tiết trong toạ độ khối (lũy thừa 2, mịn hơn hoặc bằng yêu cầu)
         const key = e.name + '|' + lv + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc);
@@ -857,7 +858,7 @@
         B = bakeBlock(e.name, Math.pow(2, lv)); BC.set(key, B);
         return B && B.texts.length && sx * sy < 0 ? null : B; // lật gương có chữ: chữ không lật theo (đường cũ)
       };
-      const descKey = (x) => x.layer + '\x01' + x.color + '\x01' + x.lt + '\x01' + (x.lts || 1) + '\x01' + x.lw;
+      const descKey = (x) => x.layer + '\x01' + x.color + '\x01' + x.tr + '\x01' + x.lt + '\x01' + (x.lts || 1) + '\x01' + x.lw;
       // phần không phụ thuộc mức chi tiết (đoạn thẳng, đa tuyến không cung, chữ, mặt cắt) tính MỘT lần cho mỗi định nghĩa;
       // đường cong chia nét lại theo từng mức. null: khối có đối tượng GPU không vẽ được → đường cũ
       const segsOf = (a, P) => { let d = P.length === 4 ? -Math.hypot(P[2] - P[0], P[3] - P[1]) : 0; for (let i = 0; i + 3 < P.length; i += 2) { const L = Math.hypot(P[i + 2] - P[i], P[i + 3] - P[i + 1]); a.push(P[i], P[i + 1], d, P[i + 2], P[i + 3], d + L); d += L; } }; // đoạn thẳng đơn: −L…0 (xem VSW)
@@ -865,11 +866,11 @@
       const baseOf = (name) => {
         const key = 'b|' + name + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc);
         let S = BC.get(key); if (S !== undefined) return S;
-        const id = { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0', color: 'BYBLOCK', lt: 'BYBLOCK', lw: -2 };
+        const id = { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0', color: 'BYBLOCK', tr: 'BYBLOCK', lt: 'BYBLOCK', lw: -2 };
         const xs = CAD.Blocks.expand(id, doc); S = null;
         if (xs.length) {
           const lines = new Map(), texts = new Map(), hatches = [], curves = [], wides = []; let hs = 0, bad = false;
-          const grp = (m, x) => { const k = descKey(x); let g = m.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; m.set(k, g); } return g.a; };
+          const grp = (m, x) => { const k = descKey(x); let g = m.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; m.set(k, g); } return g.a; };
           for (const x of xs) {
             const xt = x.type; if (x.clipP) { bad = true; break; } // khối con có vùng cắt XCLIP: đường cũ
             if (isWide(x)) { // bề rộng theo khối, dạng đường xét theo từng bản chèn (emitInst)
@@ -885,7 +886,7 @@
             } else if (xt === 'hatch') {
               const j = prepHatch(x); if (!j) { bad = true; break; }
               const ns = j.segs ? j.segs.length / 4 : 0; hs += ns; self.hsegs -= ns; // ngân sách tính theo từng bản chèn (emitInst)
-              hatches.push({ x: { type: 'hatch', layer: x.layer, color: x.color, lt: x.lt, lts: 1, lw: x.lw }, tri: Float64Array.from(j.tri), segs: j.segs ? Float64Array.from(j.segs) : null, sp: j.sp });
+              hatches.push({ x: { type: 'hatch', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: 1, lw: x.lw }, tri: Float64Array.from(j.tri), segs: j.segs ? Float64Array.from(j.segs) : null, sp: j.sp });
             } else { bad = true; break; } // kích thước, chữ nhiều dòng... trong khối: đường cũ
           }
           if (!bad) S = { lines, texts: [...texts.values()].map((g) => ({ x: g.x, f: Float64Array.from(g.a) })), hatches, curves, wides, hs };
@@ -895,11 +896,11 @@
       const bakeBlock = (name, ltol) => {
         const S = baseOf(name); if (!S) return null;
         const lines = new Map(); for (const [k, g] of S.lines) lines.set(k, { x: g.x, a: g.a.slice() });
-        for (const x of S.curves) { const k = descKey(x); let g = lines.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; lines.set(k, g); } for (const P of tess(x, ltol)) segsOf(g.a, P); }
+        for (const x of S.curves) { const k = descKey(x); let g = lines.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; lines.set(k, g); } for (const P of tess(x, ltol)) segsOf(g.a, P); }
         return { lines: [...lines.values()].map((g) => ({ x: g.x, f: Float64Array.from(g.a) })), texts: S.texts, hatches: S.hatches, wides: S.wides, hs: S.hs };
       };
       // giải thuộc tính con theo bản chèn (lớp 0 → lớp bản chèn, BYBLOCK → của bản chèn)
-      const resolve = (x, e, type) => ({ type, layer: x.layer === '0' ? e.layer : x.layer, color: x.color === 'BYBLOCK' ? e.color : x.color, lt: x.lt === 'BYBLOCK' ? e.lt : x.lt, lts: x.lts, lw: x.lw === -2 ? e.lw : x.lw });
+      const resolve = (x, e, type) => ({ type, layer: x.layer === '0' ? e.layer : x.layer, color: x.color === 'BYBLOCK' ? e.color : x.color, tr: x.tr === 'BYBLOCK' ? e.tr : x.tr, lt: x.lt === 'BYBLOCK' ? e.lt : x.lt, lts: x.lts, lw: x.lw === -2 ? e.lw : x.lw });
       const XF = XF_JS; // (vòng lặp ngắn trên dữ liệu đã có sẵn trong JS: chép sang WASM rồi chép về còn chậm hơn)
       const emitInst = (e, B) => {
         if (B.hs && self.hsegs + B.hs > HSEG_MAX) return false;
@@ -913,17 +914,17 @@
         };
         for (const g of B.lines) { const x = resolve(g.x, e, 'line'); if (!visible(x)) continue; setLay(e.layer, x.layer); const s = styleOf(x); addRec(e, s, put(s, g.f, 3, 0), g.f.length / 3); }
         for (const g of B.texts) {
-          const x = resolve(g.x, e, 'text'); if (!visible(x)) continue; setLay(e.layer, x.layer); const color = doc.colorOf(x); const key = 't|' + color + LK;
+          const x = resolve(g.x, e, 'text'); if (!visible(x)) continue; setLay(e.layer, x.layer); const color = doc.paintOf(x); const key = 't|' + color + LK;
           let s = tstyles.get(key); if (!s) { s = { key, color, chunks: [], cur: null, n: 0, stride: 4, ly: LY }; tstyles.set(key, s); }
           addRec(e, s, put(s, g.f, 4, 1), g.f.length / 4);
         }
         for (const h of B.hatches) {
           const x = resolve(h.x, e, 'hatch'); if (!visible(x)) continue; setLay(e.layer, x.layer);
-          const color = doc.colorOf(x); const z = zFor(e); let zs = zOf.get(e); if (!zs) { zs = []; zOf.set(e, zs); } zs.push(z);
+          const color = doc.paintOf(x); const z = zFor(e); let zs = zOf.get(e); if (!zs) { zs = []; zOf.set(e, zs); } zs.push(z);
           if (h.tri.length) { const s = kindStyle('f', color); addRec(e, s, put(s, h.tri, 2, 2, z, h.sp * s0), h.tri.length / 2); }
           if (h.segs && h.segs.length) { const s = kindStyle('hl', color); addRec(e, s, put(s, h.segs, 2, 2, z, h.sp * s0), h.segs.length / 2); }
         }
-        for (const g of wds) { if (!visible(g.x) || !g.tri.length) continue; setLay(e.layer, g.x.layer); const s = kindStyle('f', doc.colorOf(g.x)); addRec(e, s, put(s, g.tri, 2, 2, -1, 0), g.tri.length / 2); }
+        for (const g of wds) { if (!visible(g.x) || !g.tri.length) continue; setLay(e.layer, g.x.layer); const s = kindStyle('f', doc.paintOf(g.x)); addRec(e, s, put(s, g.tri, 2, 2, -1, 0), g.tri.length / 2); }
         self.hsegs += B.hs;
         return true;
       };
@@ -1020,7 +1021,7 @@
       };
       // bề dày theo điểm ảnh thiết bị — cùng công thức Canvas2D (lw mm · 3,78, làm tròn, ≥ 1 điểm ảnh CSS)
       const wpx = (b) => (view.showLwt && b.lw > 0 ? Math.max(1, Math.round(b.lw * 3.78)) : 1) * dpr;
-      const BLK = [0, 0, 0, 1]; const ink = xf ? (b) => (b.rgba[0] === 1 && b.rgba[1] === 1 && b.rgba[2] === 1 ? BLK : b.rgba) : (b) => b.rgba; // trên giấy: trắng → đen như Canvas2D
+      const ink = xf ? (b) => (b.rgba[0] === 1 && b.rgba[1] === 1 && b.rgba[2] === 1 ? [0, 0, 0, b.rgba[3]] : b.rgba) : (b) => b.rgba; // trên giấy: trắng → đen như Canvas2D
       const thin = [], wide = [], fills = [], hls = [];
       const fz = xf && xf.frz && xf.frz.length ? xf.frz : null; const off = (b) => !!fz && !!b.ly && (fz.includes(b.ly[0]) || fz.includes(b.ly[1])); // layer đóng băng trong khung nhìn
       // nét đứt cũng đi đường nét dày (biết độ dài từng đoạn, như AutoCAD); nét liền mảnh dùng GL_LINES
@@ -1039,15 +1040,19 @@
         // phần đặc → đường mẫu → phần mờ: vùng mờ không ghi độ sâu nên phải vẽ sau cùng mới phủ được đường mẫu của mặt cắt nằm dưới nó
         drawFills(1);
         if (hls.length) {
-          const P = this.hl; on(P); gl.uniform1f(P.hm, s); gl.uniform1i(P.n, 0); gl.uniform1f(P.tot, 1); // ngưỡng 2 điểm ảnh CSS như Canvas2D
+          const P = this.hl; on(P); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(P.hm, s); gl.uniform1i(P.n, 0); gl.uniform1f(P.tot, 1); // ngưỡng 2 điểm ảnh CSS như Canvas2D
           for (const b of hls) { gl.uniform4fv(P.col, ink(b)); for (const sg of b.segs) { bindZ(P, sg); gl.drawArrays(gl.LINES, 0, sg.n); } }
-          offA(P);
+          offA(P); gl.disable(gl.BLEND);
         }
         drawFills(0);
         gl.disable(gl.DEPTH_TEST); gl.useProgram(this.prog);
       }
+      // Lô trong suốt: hoà màu, mỗi điểm ảnh chỉ vẽ một lần (độ sâu xoá theo lô) — chỗ các đoạn chồng nhau không đậm lên, như Canvas2D
+      const glass = (b) => { if (!(b.rgba[3] < 1)) return false; gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); return true; };
+      const unglass = () => { gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); };
       gl.enableVertexAttribArray(L.p); gl.enableVertexAttribArray(L.d);
       for (const b of thin) {
+        const gs = glass(b);
         const [n, tot] = patOf(b);
         gl.uniform4fv(L.c, ink(b)); gl.uniform1fv(L.pat, pat); gl.uniform1i(L.n, n); gl.uniform1f(L.tot, tot);
         for (const sg of b.segs) {
@@ -1055,6 +1060,7 @@
           gl.vertexAttribPointer(L.p, 2, gl.FLOAT, false, 12, 0); gl.vertexAttribPointer(L.d, 1, gl.FLOAT, false, 12, 8);
           gl.drawArrays(gl.LINES, 0, sg.n);
         }
+        if (gs) unglass();
       }
       gl.disableVertexAttribArray(L.p); gl.disableVertexAttribArray(L.d);
       if (wide.length) {
@@ -1063,6 +1069,7 @@
         gl.bindBuffer(gl.ARRAY_BUFFER, this.corner); gl.enableVertexAttribArray(P.c); gl.vertexAttribPointer(P.c, 2, gl.FLOAT, false, 8, 0); I.vertexAttribDivisorANGLE(P.c, 0);
         gl.enableVertexAttribArray(P.a); gl.enableVertexAttribArray(P.b); I.vertexAttribDivisorANGLE(P.a, 1); I.vertexAttribDivisorANGLE(P.b, 1);
         for (const b of wide) {
+          const gs = glass(b);
           const [n, tot] = patOf(b);
           gl.uniform4fv(P.col, ink(b)); gl.uniform1fv(P.pat, pat); gl.uniform1i(P.n, n); gl.uniform1f(P.tot, tot); gl.uniform1f(P.w, wpx(b));
           for (const sg of b.segs) {
@@ -1070,6 +1077,7 @@
             gl.vertexAttribPointer(P.a, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.b, 3, gl.FLOAT, false, 24, 12);
             I.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, sg.n / 2);
           }
+          if (gs) unglass();
         }
         I.vertexAttribDivisorANGLE(P.a, 0); I.vertexAttribDivisorANGLE(P.b, 0);
         gl.disableVertexAttribArray(P.a); gl.disableVertexAttribArray(P.b); gl.disableVertexAttribArray(P.c);

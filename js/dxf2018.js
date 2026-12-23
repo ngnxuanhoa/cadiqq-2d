@@ -697,6 +697,7 @@
     };
     const vidOf = (e) => { const q = (curVid && e.bk && curVid[e.bk]) || consVid.get(e); return q && q.length === e.pts.length ? q : null; };
     let curRe = null, curVid = null; let curEntH = null, curHide = null; // đang ghi định nghĩa khối động: đối tượng → handle, đối tượng ẩn ở trạng thái hiển thị mặc định
+    const trCode = (t) => 0x02000000 | Math.floor(255 * (100 - Math.max(0, Math.min(90, t))) / 100 + 1e-9); // như AutoCAD: 255 = đục hẳn
     const common = (type, e, owner, paper, lay, xdh) => {
       w(0, type); let hh = preH.get(e); if (hh) preH.delete(e); else hh = H(); w(5, hh); if (lovVp.has(e)) lovVp.set(e, hh);
       if (curEntH && !curEntH.has(e)) curEntH.set(e, hh);
@@ -709,6 +710,7 @@
       else if (typeof e.color === 'number') wi(62, e.color);
       else if (typeof e.color === 'string' && e.color[0] === '#') { wi(62, nearestAci(e.color)); wi(420, hexInt(e.color)); }
       if (e.lw === -2) wi(370, -2); else if (typeof e.lw === 'number' && e.lw >= 0) wi(370, lwCode(e.lw));
+      if (e.tr === 'BYBLOCK') wi(440, 0x01000000); else if (e.tr != null) wi(440, trCode(e.tr)); // độ trong suốt
       if (e.lts > 0 && e.lts !== 1) w(48, e.lts); // tỉ lệ nét riêng
       if (curHide && curHide.has(e)) wi(60, 1); // ẩn ở trạng thái hiển thị mặc định của khối động
       return hh;
@@ -1023,6 +1025,7 @@
       const hex = typeof l.color === 'string' && l.color[0] === '#'; const aci = hex ? nearestAci(l.color) : (Math.abs(l.color) || 7);
       wi(62, l.on === false ? -aci : aci); if (hex) wi(420, hexInt(l.color));
       w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false ? 0 : 1); wi(370, l.lw == null || l.lw < 0 ? -3 : lwCode(l.lw)); w(390, h.ph);
+      if (l.tr > 0) { w(1001, 'AcCmTransparency'); wi(1071, trCode(l.tr)); }
     }
     w(0, 'ENDTAB');
     // STYLE
@@ -1031,7 +1034,7 @@
     w(0, 'ENDTAB');
     table('VIEW', h.tView, 0); w(0, 'ENDTAB');
     table('UCS', h.tUcs, 0); w(0, 'ENDTAB');
-    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : [];
+    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency');
     table('APPID', h.tAppid, 2 + dynApps.length);
     rec('APPID', h.appAcad, h.tAppid, 'AcDbRegAppTableRecord', 'ACAD', 0); rec('APPID', h.appCad, h.tAppid, 'AcDbRegAppTableRecord', 'CADIQQ', 0);
     for (const n of dynApps) rec('APPID', H(), h.tAppid, 'AcDbRegAppTableRecord', n, 0);
@@ -1100,7 +1103,7 @@
           if (f === 'color') { const hex = typeof v === 'string' && v[0] === '#'; w(335, vh); wi(420, hex ? ((0xc2000000 | hexInt(v)) | 0) : ((0xc3000000 | (Math.abs(v) & 0xff)) | 0)); }
           else if (f === 'lt') { const th = ltH.get(String(v).toUpperCase()); if (th) { w(335, vh); w(343, th); } }
           else if (f === 'lw') { w(335, vh); wi(91, Math.round(v * 100)); }
-          else { w(335, vh); wi(440, 0x02000000 | Math.round(255 * (1 - Math.max(0, Math.min(90, v)) / 100))); }
+          else { w(335, vh); wi(440, trCode(v)); }
         }
       }
     }
