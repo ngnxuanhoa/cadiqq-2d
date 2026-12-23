@@ -1,7 +1,7 @@
 {
   "name": "cadiqq",
   "productName": "CADIQQ 2D",
-  "version": "1.6.19",
+  "version": "1.6.20",
   "description": "Phần mềm CAD 2D cho cơ khí chính xác, xây dựng, điện — đọc/ghi DXF, dòng lệnh kiểu AutoCAD",
   "main": "electron/main.js",
   "license": "UNLICENSED",

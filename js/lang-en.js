@@ -983,6 +983,6 @@
     'Khi chật (DIMATFIT)': 'When there is no room (DIMATFIT)', 'Chữ hoặc mũi tên ra ngoài, cách vừa nhất': 'Move text or arrows, whichever fits best', 'Mũi tên ra ngoài trước': 'Move arrows first', 'Chữ ra ngoài trước': 'Move text first', 'Cả chữ và mũi tên ra ngoài': 'Move both text and arrows',
     'Chữ không vừa đặt ở (DIMTMOVE)': 'Text that does not fit goes (DIMTMOVE)', 'Cạnh đường gióng': 'Beside the extension line', 'Phía trên, có đường dẫn': 'Above, with a leader', 'Phía trên, không đường dẫn': 'Above, without a leader',
     'Luôn giữ chữ ở giữa (DIMTIX)': 'Always keep text between extension lines (DIMTIX)', 'Bỏ mũi tên khi không vừa (DIMSOXD)': 'Suppress arrows that do not fit (DIMSOXD)', 'Luôn vẽ nét giữa hai đường gióng (DIMTOFL)': 'Always draw a line between extension lines (DIMTOFL)',
-    'Chữ bán kính, đường kính ở trong (DIMTIH)': 'Radius/diameter text inside (DIMTIH)', 'Chữ bán kính, đường kính ở ngoài (DIMTOH)': 'Radius/diameter text outside (DIMTOH)', 'Dọc theo đường kích thước': 'Aligned with dimension line', 'Nằm ngang': 'Horizontal',
+    'Chữ nằm trong hai đường gióng (DIMTIH)': 'Text inside extension lines (DIMTIH)', 'Chữ nằm ngoài hai đường gióng (DIMTOH)': 'Text outside extension lines (DIMTOH)', 'Dọc theo đường kích thước': 'Aligned with dimension line', 'Nằm ngang': 'Horizontal',
   };
 })(globalThis.CAD = globalThis.CAD || {});
