@@ -713,6 +713,7 @@
       c.save(); c.fillStyle = hot ? '#ff4d4d' : '#19c3c3'; c.strokeStyle = '#0b2b2b'; c.lineWidth = 1; c.beginPath();
       const dir = (v) => { const L = Math.hypot(v.x, v.y) || 1; return { x: v.x / L, y: -v.y / L }; }; // y màn hình hướng xuống
       if (g.k === 'str' || ((g.k === 'ag' || g.k === 'cp') && g.dir)) { const u = dir(g.dir || { x: 1, y: 0 }); const n = { x: -u.y, y: u.x }; c.moveTo(s.x + u.x * 7, s.y + u.y * 7); c.lineTo(s.x - u.x * 5 + n.x * 5, s.y - u.y * 5 + n.y * 5); c.lineTo(s.x - u.x * 5 - n.x * 5, s.y - u.y * 5 - n.y * 5); c.closePath(); }
+      else if (g.k === 'al') { const u = dir(g.dir || { x: 1, y: 0 }), n = { x: -u.y, y: u.x }; [[-6, 0], [6, 0], [6, -5], [0, -11], [-6, -5]].forEach(([a, b], i) => { const x = s.x + u.x * a + n.x * b, y = s.y + u.y * a + n.y * b; if (i) c.lineTo(x, y); else c.moveTo(x, y); }); c.closePath(); } // ngũ giác: đáy dọc theo hướng căn, như AutoCAD
       else if (g.k === 'rot') c.arc(s.x, s.y, 5, 0, Math.PI * 2);
       else if (g.k === 'xy' || g.k === 'pol' || g.k === 'ag') c.rect(s.x - 4.5, s.y - 4.5, 9, 9);
       else if (g.k === 'vis' || g.k === 'look' || g.k === 'cpt') { c.moveTo(s.x - 6, s.y - 3); c.lineTo(s.x + 6, s.y - 3); c.lineTo(s.x, s.y + 5); c.closePath(); }

@@ -3222,6 +3222,56 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     CAD.curDoc = null;
   }
 
+/* ---------- Khối động: Alignment, Base Point, hành động cùng tham số kích thước ---------- */
+console.log('— Tham số Alignment, Base Point; hành động cùng tham số kích thước');
+{
+  const B = CAD.Blocks, X = CAD.Cons, P = (x, y) => ({ x, y }), d = new CAD.Doc(); CAD.curDoc = d; B.setAlignTol(() => 10);
+  const line = (q, a, b, c, e) => q.add({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), ins = (q, name, x, y, o) => q.add(Object.assign({ type: 'insert', layer: '0', name, p: P(x, y), sx: 1, sy: 1, rot: 0 }, o)), at = (q, e, k, id) => E.gripInfo(e, q).findIndex((g) => g.k === k && (id == null || g.id === id)), deg = (e) => +(((e.rot * 180 / Math.PI) % 360 + 360) % 360).toFixed(6) % 360, box = (e, q) => { const b = E.bbox(e, q || d); return [b.minx, b.miny, b.maxx, b.maxy].map((v) => +v.toFixed(4) + 0).join(' '); };
+  // thân khối ở phía −Y của hướng căn
+  const mkBlk = (name, tan) => { B.beginBedit(d, name); line(d, 0, 0, 40, 0); line(d, 0, 0, 0, -20); run(d, 'BPARAMETER', tan ? ['alIgnment', 'Type', 'Tangent', P(0, 0), P(10, 0)] : ['alIgnment', P(0, 0), P(10, 0)]); run(d, 'BCLOSE', ['Save']); return d.blocks[name]; };
+  const K = mkBlk('CAN'); ok(K.dyn.al.length === 1 && !K.dyn.al[0].tan && B.isDyn(K), 'BPARAMETER alIgnment'); ok(mkBlk('CANT', true).dyn.al[0].tan === true, 'kiểu Tangent');
+  line(d, 1000, 0, 1000, 500); d.add({ type: 'arc', layer: '0', c: P(3000, 0), r: 100, a1: 0, a2: Math.PI }); d.add({ type: 'ellipse', layer: '0', c: P(5000, 0), maj: P(200, 0), ratio: 0.5, t1: 0, t2: 2 * Math.PI });
+  const e = ins(d, 'CAN', 0, 0), g = at(d, e, 'al'); ok(g > 0, 'tham chiếu có grip căn');
+  E.moveGrip(e, g, P(500, 100), d); ok(e.p.x === 500 && e.p.y === 100 && e.rot === 0, 'không có đối tượng gần: chỉ dời');
+  E.moveGrip(e, g, P(1005, 200), d); near(e.p.x, 1000, 'grip nằm trên đối tượng'); near(deg(e), 90, 'nằm dọc theo đường đứng, thân ở phía con trỏ (phải)'); near(E.bbox(e, d).maxx, 1020, 'thân ở bên phải đường');
+  E.moveGrip(e, g, P(995, 200), d); near(deg(e), 270, 'con trỏ bên trái: lật sang bên kia'); near(E.bbox(e, d).minx, 980, 'thân ở bên trái đường'); E.moveGrip(e, g, P(1000, 300), d); near(deg(e), 270, 'điểm nằm đúng trên đường: giữ phía hiện tại');
+  const a45 = Math.SQRT1_2; E.moveGrip(e, g, P(3000 + 104 * a45, 104 * a45), d); near(deg(e), 135, 'căn theo cung: dọc tiếp tuyến'); near(G.dist(e.p, P(3000, 0)), 100, 'điểm căn nằm trên cung');
+  E.moveGrip(e, g, P(5000, 104), d); near(Math.sin(e.rot), 0, 'căn theo elip', 1e-6); near(e.p.y, 100, 'điểm căn nằm trên elip', 1e-6);
+  const t = ins(d, 'CANT', 0, 0); E.moveGrip(t, at(d, t, 'al'), P(1003, 100), d); near(Math.abs(Math.cos(t.rot)), 1, 'Tangent: vuông góc với đối tượng', 1e-9);
+  const m = ins(d, 'CAN', 0, 0, { sy: -1 }); E.moveGrip(m, at(d, m, 'al'), P(1005, 200), d); near(E.bbox(m, d).maxx, 1020, 'tham chiếu lật gương: thân vẫn ở phía con trỏ'); d.remove([m.id, t.id, e.id]);
+  run(d, 'INSERT', ['CAN', P(1004, 50), '', '']); const n = d.model[d.model.length - 1]; near(deg(n), 90, 'INSERT: tự căn theo đối tượng gần điểm chèn ' + JSON.stringify(n)); near(n.p.x, 1000, 'INSERT: điểm chèn nằm trên đối tượng'); d.remove([n.id]);
+  // Base Point
+  const kb = mkBlk('GOC'), r0 = ins(d, 'GOC', 100, 100), b0 = box(r0); run(d, 'BEDIT', ['GOC']); run(d, 'BPARAMETER', ['Base', P(40, 0)]); ok(!!B.basePt(d.edit.dyn), 'BPARAMETER Base'); run(d, 'BCLOSE', ['Save']); ok(d.blocks.GOC.base.x === 40 && b0 === '100 80 140 100' && box(r0) === '60 80 100 100', 'điểm chèn là điểm gốc mới');
+  run(d, 'BEDIT', ['GOC']); run(d, 'BPARAMETER', ['Remove', 'alIgnment']); run(d, 'BPARAMETER', ['Remove', 'Base']); run(d, 'BCLOSE', ['Save']); ok(!d.blocks.GOC.dyn && d.blocks.GOC.base.x === 40, 'bỏ tham số căn, điểm gốc');
+  // đồ thị tổng quát: điểm gốc nằm trong tập chọn của hành động lật và kéo giãn
+  d.blocks.CUA = { name: 'CUA', base: P(0, 0), ents: [{ type: 'line', layer: '0', bk: 'a', p1: P(0, 0), p2: P(100, 0) }, { type: 'line', layer: '0', bk: 'b', p1: P(0, 0), p2: P(0, 60) }], dyn: { ag: { params: [{ id: 1, t: 'lin', p1: P(0, 0), p2: P(100, 0), name: 'Rong', label: 'Rong' }, { id: 2, t: 'flip', p1: P(50, 0), p2: P(50, 10), name: 'Lat', label: 'Lat' }, { id: 3, t: 'al', p1: P(0, 0), p2: P(10, 0), name: 'Can' }, { id: 4, t: 'bp', p1: P(0, 0), name: 'Goc' }], acts: [{ t: 'stretch', pid: 1, px: 'EndXDelta', py: 'EndYDelta', frame: { minx: 90, maxx: 110, miny: -10, maxy: 10 }, sel: ['a'], prm: [] }, { t: 'flip', pid: 2, keys: ['a', 'b'], prm: [1, 3, 4] }] } } }; d.blockVer++;
+  const c1 = ins(d, 'CUA', 0, 0), c2 = ins(d, 'CUA', 500, 0), c3 = ins(d, 'CUA', 900, 0); ok(E.gripInfo(c1, d).map((q) => q.k).join() === 'ins,ag,agf,al', 'điểm gốc không có grip');
+  E.moveGrip(c2, at(d, c2, 'agf', 2), P(0, 0), d); ok(box(c2) === '500 0 600 60' && Math.abs(c2.p.x - 600) < 1e-9, 'lật: hình giữ chỗ, điểm chèn theo điểm gốc'); near(E.gripInfo(c2, d)[at(d, c2, 'al')].p.x, 600, 'grip căn lật theo');
+  const ls = E.gripInfo(c2, d)[at(d, c2, 'ag', 1)]; near(ls.p.x, 500, 'grip kéo giãn sang bên trái'); E.moveGrip(c2, at(d, c2, 'ag', 1), P(450, 0), d); ok(box(c2) === '450 0 600 60', 'kéo giãn sau khi lật: đúng đầu — ' + box(c2));
+  run(d, 'DYNPROP', [{ id: c3.id, pt: P(900, 0) }, 'Parameter', 'Rong', 140]); ok(box(c3) === '900 0 1040 60', 'DYNPROP: tham số theo tên');
+  // tham số kích thước cùng hành động lật, căn
+  d.blocks.SO = { name: 'SO', base: P(0, 0), ents: [] }; B.beginBedit(d, 'SO'); { const a = line(d, 0, 0, 0, 20).id, b = line(d, 100, 0, 100, 20).id, c = line(d, 0, 10, 100, 10).id; X.add(d, { k: 'ver', r: [[a, 'c']] }); X.add(d, { k: 'ver', r: [[b, 'c']] }); X.add(d, { k: 'hor', r: [[c, 'c']] }); X.add(d, { k: 'fix', r: [[a, 'a']] }); X.addDim(d, { k: 'dh', r: [[a, 'a'], [b, 'a']] }, { n: 'Rong', x: '100' }); X.addDim(d, { k: 'dh', r: [[c, 'a'], [c, 'b']] }, { n: 'r2', x: 'Rong' }); }
+  run(d, 'BPARAMETER', ['Flip', P(0, 0), P(0, 10)]); run(d, 'BPARAMETER', ['alIgnment', P(0, 0), P(10, 0)]); run(d, 'BPARAMETER', ['Base', P(0, 0)]); B.endEdit(d, true);
+  const s1 = ins(d, 'SO', 0, 1000), s2 = ins(d, 'SO', 500, 1000); ok(B.setCp(s2, d, { Rong: 150 }) === null, 'đổi tham số kích thước'); E.moveGrip(s2, at(d, s2, 'flip'), P(0, 0), d); ok(box(s2) === '350 1000 500 1020' && box(s1) === '0 1000 100 1020', 'lật cùng tham số kích thước — ' + box(s2));
+  const list = [c1, c2, c3, s1, s2, ins(d, 'CAN', 0, 2000)], want = list.map((q) => box(q)), kinds = list.map((q) => E.gripInfo(q, d).map((z) => z.k).sort().join());
+  const chk = (raw, tag, kk) => { const q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, raw); const L = q.model.filter((z) => z.type === 'insert' && q.blocks[z.name.toUpperCase()]).slice(-list.length - 1), M = list.map((o) => L[d.model.filter((z) => z.type === 'insert').slice(-list.length - 1).indexOf(o)]); ok(M.every((z, i) => box(z, q) === want[i]), tag + ': hình giữ nguyên — ' + M.map((z) => box(z, q)).join(' | ')); const kn = M.map((z) => E.gripInfo(z, q).map((y) => y.k).sort().join()); ok(kn.every((z, i) => (kk || kinds)[i] === z), tag + ': đủ grip — ' + kn.join(' | ')); CAD.curDoc = d; return [q, M]; };
+  const x = CAD.DXF.save(d), strip = (s) => s.replace(/1001\r?\nCADIQQ\r?\n(1000\r?\n.*\r?\n)+/g, ''); chk(x, 'DXF 2018'); chk(CAD.DXF.save(d, { version: 'R12' }), 'DXF R12'); for (const v of ['AC1015', 'AC1032']) chk(CAD.DWG.write(d, { version: v }), 'DWG ' + v);
+  ok((x.match(/\nBLOCKALIGNMENTPARAMETER\r?\n *5\r?\n/g) || []).length === 4 && (x.match(/\nBLOCKALIGNMENTGRIP\r?\n *5\r?\n/g) || []).length === 4 && (x.match(/\nBLOCKBASEPOINTPARAMETER\r?\n *5\r?\n/g) || []).length === 2 && !CAD.DXF.lastWarnings.some((w) => /Khối động/.test(w)), 'ghi nút Alignment, Base Point');
+  { // như tệp của AutoCAD: đọc từ đồ thị gốc, đổi giá trị, ghi lại, đọc lại
+    const ks = kinds.map((k) => k.replace('flip', 'agf').split(',').sort().join()), [q, M] = chk(strip(x), 'chỉ có đồ thị AutoCAD', ks); CAD.curDoc = q; ok(q.blocks.SO.xg && q.blocks.SO.dyn.ag && q.blocks.SO.dyn.cp && B.basePt(q.blocks.CUA.dyn) && !q.blocks.CANT.dyn.ag.params[0].tan === false, 'giữ đồ thị gốc và hiểu tham số');
+    const z = M[4]; ok(z.name[0] === '*' && B.cpRef(z, q) && B.cpRef(z, q).cv.Rong === 150 && Object.values(B.cpRef(z, q).gv).join() === 'true', 'khối *U: nhận ra kích thước và lật'); const h0 = box(z, q); E.moveGrip(z, at(q, z, 'agf'), P(0, 0), q); ok(z.name === 'SO' && box(z, q) === '500 1000 650 1020' && h0 !== box(z, q), 'khối *U: lật lại — ' + box(z, q)); ok(B.setCp(z, q, { Rong: 80 }) === null && box(z, q) === '500 1000 580 1020', 'rồi đổi kích thước — ' + box(z, q) + JSON.stringify(z.dyn));
+    E.moveGrip(M[3], at(q, M[3], 'agf'), P(0, 0), q); ok(box(M[3], q) === '-100 1000 0 1020', 'lật tham chiếu mặc định'); const ex = M.map((y) => box(y, q)), y1 = CAD.DXF.save(q); ok(!CAD.DXF.lastWarnings.some((w) => /Khối động/.test(w)), 'ghi lại không báo mất đồ thị');
+    for (const [raw, tag] of [[strip(y1), 'DXF'], [CAD.DWG.write(q, { version: 'AC1024' }), 'DWG']]) { const r = new CAD.Doc(); CAD.curDoc = r; CAD.DXF.load(r, raw); const N = r.model.filter((w) => w.type === 'insert').slice(-list.length); ok(M.every((w, i) => { const j = q.model.filter((v) => v.type === 'insert').slice(-list.length).indexOf(w); return j < 0 || box(N[j], r) === ex[i]; }), tag + ': đọc lại sau khi đổi'); CAD.curDoc = q; }
+    B.beginBedit(q, 'SO'); line(q, 0, 30, 5, 30); B.endEdit(q, true); const y2 = CAD.DXF.save(q); ok(/BLOCKALIGNMENTPARAMETER/.test(y2) && /AcDbBlockAction\r?\n *70\r?\n *[1-9]/.test(y2) && box(M[3], q) === '-100 1000 5 1030', 'sửa định nghĩa: dựng lại đồ thị, còn đủ tham số — ' + box(M[3], q)); CAD.curDoc = d;
+  }
+  B.setAlignTol(null);
+}
+{ // khối chỉ có Rotation + Base Point (Base Point ngoài tập chọn): đọc từ đồ thị gốc, ghi lại không mất góc
+  const B = CAD.Blocks, P = (x, y) => ({ x, y }), d = new CAD.Doc(); CAD.curDoc = d; d.blocks.VOI = { name: 'VOI', base: P(0, 0), ents: [{ type: 'line', layer: '0', bk: 'a', p1: P(0, 0), p2: P(100, 20) }], dyn: { rot: { c: P(0, 0), r: 50, a0: 0, keys: ['a'] }, bp: P(0, 0) } };
+  d.add({ type: 'insert', layer: '0', name: 'VOI', p: P(10, 10), sx: 1, sy: 1, rot: 0, dyn: { ang: Math.PI / 2 } }); const strip = (s) => s.replace(/1001\r?\nCADIQQ\r?\n(1000\r?\n.*\r?\n)+/g, ''), bx = (q) => { const b = E.bbox(q.model[0], q); return [b.minx, b.miny, b.maxx, b.maxy].map((v) => +v.toFixed(4)).join(' '); }, b0 = bx(d);
+  let q = d; for (let i = 0; i < 3; i++) { const x = i === 1 ? CAD.DWG.write(q, { version: 'AC1032' }) : strip(CAD.DXF.save(q)); q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, x); ok(b0 === '-10 10 10 110' && bx(q) === b0 && !!B.basePt(q.blocks.VOI.dyn) && q.model[0].name === 'VOI', 'xoay + điểm gốc, lần ghi ' + (i + 1) + ': ' + bx(q)); }
+  CAD.curDoc = null;
+}
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

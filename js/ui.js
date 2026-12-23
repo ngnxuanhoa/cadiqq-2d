@@ -614,7 +614,22 @@
             body.append(h('div', { class: 'cat' }, 'Thuộc tính khối'));
             for (const a of defs) { const ml = B.isML(a, B.attValue(e, a)); txt(a.tag, () => (ml ? B.mlOut(B.attValue(e, a)) : B.attValue(e, a)), (v) => { e.atts = Object.assign(B.defaultAtts(blk), e.atts || {}, { [B.tagKey(a.tag)]: ml ? B.mlIn(v) : v }); }); } // nhiều dòng: \\P = xuống dòng
           }
-          if (B.isDyn(blk) && Object.keys(blk.dyn).some((k) => k !== 'cp')) {
+          /** Tham số theo đồ thị AutoCAD của khối bk: tên do khối đặt (không dịch); ev: tham chiếu trỏ thẳng vào định nghĩa (để đọc giá trị) */
+          const agProps = (bk, ev) => {
+            const val = (id) => B.agRun(bk, ev, d, bk.ents).vals[id];
+            const setGv = (id, v) => { B.linkRef(e, d); B.keepPlace(e, d, () => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [id]: v }) }); }); };
+            const nm = (P, suf) => h('span', { 'data-noi18n': true }, (P.label || P.name || '#' + P.id) + (suf || ''));
+            for (const P of bk.dyn.ag.params) {
+              if (P.t === 'lin') num(nm(P), () => val(P.id), (v) => { if (v > 0) setGv(P.id, v); });
+              else if (P.t === 'pt') { num(nm(P, ' X'), () => P.p1.x + val(P.id).x, (v) => setGv(P.id, { x: v - P.p1.x, y: val(P.id).y })); num(nm(P, ' Y'), () => P.p1.y + val(P.id).y, (v) => setGv(P.id, { x: val(P.id).x, y: v - P.p1.y })); }
+              else if (P.t === 'xy') { num(nm(P, ' X'), () => val(P.id).x, (v) => setGv(P.id, { x: v, y: val(P.id).y })); num(nm(P, ' Y'), () => val(P.id).y, (v) => setGv(P.id, { x: val(P.id).x, y: v })); }
+              else if (P.t === 'rot') num(nm(P), () => +G.deg(val(P.id)).toFixed(6), (v) => setGv(P.id, G.normAng(G.rad(v))));
+              else if (P.t === 'flip') { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = val(P.id) ? '1' : '0'; sf.addEventListener('change', () => app.commit('PROPS', () => setGv(P.id, sf.value === '1'))); row(nm(P), sf); }
+            }
+          };
+          const eL = B.linkRef(E.clone(e), d), dB = d.blocks[String(eL.name).toUpperCase()]; // khối *U: tham số của khối gốc
+          if (eL.name !== e.name && dB.dyn.ag && dB.dyn.ag.params.some((P) => P.t !== 'al' && P.t !== 'bp')) { body.append(h('div', { class: 'cat' }, 'Khối động')); agProps(dB, eL); }
+          if (B.isDyn(blk) && Object.keys(blk.dyn).some((k) => !['cp', 'al', 'bp', 'ag'].includes(k) || (k === 'ag' && blk.dyn.ag.params.some((P) => P.t !== 'al' && P.t !== 'bp')))) {
             const D = blk.dyn; body.append(h('div', { class: 'cat' }, 'Khối động'));
             const setDyn = (o) => app.commit('PROPS', () => { e.dyn = Object.assign({}, e.dyn || {}, o); });
             if (D.vis && D.vis.states.length) {
@@ -628,7 +643,7 @@
               const sl = h('select', { 'data-noi18n': true }); const cur = B.lookupRow(blk, e);
               if (!cur) sl.append(h('option', { value: '' }, CAD.t('(tuỳ chỉnh)')));
               D.lookup.rows.forEach((r, i) => sl.append(h('option', { value: String(i) }, r.label))); sl.value = cur ? String(D.lookup.rows.indexOf(cur)) : '';
-              sl.addEventListener('change', () => { const r = D.lookup.rows[+sl.value]; if (r) app.commit('PROPS', () => { B.applyLookup(e, r); }); }); row('Bảng tra', sl);
+              sl.addEventListener('change', () => { const r = D.lookup.rows[+sl.value]; if (r) app.commit('PROPS', () => { B.keepPlace(e, d, () => B.applyLookup(e, r)); }); }); row('Bảng tra', sl);
             }
             if (D.xy) {
               num('Giá trị X (XY)', () => B.xyVal(D, e).x, (v) => { e.dyn = Object.assign({}, e.dyn || {}, { xy: { x: v, y: B.xyVal(D, e).y } }); });
@@ -645,18 +660,7 @@
               if (P.t === 'text') { const ti = h('input', { value: B.userVal(P, e), 'data-noi18n': true }); ti.addEventListener('change', () => app.commit('PROPS', () => put(ti.value))); row(nm, ti); }
               else if (P.t === 'ang') num(nm, () => +G.deg(B.userVal(P, e)).toFixed(6), (v) => put(G.rad(v))); else num(nm, () => B.userVal(P, e), put);
             }
-            if (D.ag) { // tham số theo đồ thị AutoCAD: tên do khối đặt (không dịch)
-              const val = (id) => B.agRun(blk, e, d, blk.ents).vals[id];
-              const setGv = (id, v) => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [id]: v }) }); };
-              const nm = (P, suf) => h('span', { 'data-noi18n': true }, (P.label || P.name || '#' + P.id) + (suf || ''));
-              for (const P of D.ag.params) {
-                if (P.t === 'lin') num(nm(P), () => val(P.id), (v) => { if (v > 0) setGv(P.id, v); });
-                else if (P.t === 'pt') { num(nm(P, ' X'), () => P.p1.x + val(P.id).x, (v) => setGv(P.id, { x: v - P.p1.x, y: val(P.id).y })); num(nm(P, ' Y'), () => P.p1.y + val(P.id).y, (v) => setGv(P.id, { x: val(P.id).x, y: v - P.p1.y })); }
-                else if (P.t === 'xy') { num(nm(P, ' X'), () => val(P.id).x, (v) => setGv(P.id, { x: v, y: val(P.id).y })); num(nm(P, ' Y'), () => val(P.id).y, (v) => setGv(P.id, { x: val(P.id).x, y: v })); }
-                else if (P.t === 'rot') num(nm(P), () => +G.deg(val(P.id)).toFixed(6), (v) => setGv(P.id, G.normAng(G.rad(v))));
-                else if (P.t === 'flip') { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = val(P.id) ? '1' : '0'; sf.addEventListener('change', () => app.commit('PROPS', () => setGv(P.id, sf.value === '1'))); row(nm(P), sf); }
-              }
-            }
+            if (D.ag) agProps(blk, e);
           }
           { // tham số kích thước (ràng buộc của khối): đổi giá trị thì giải lại hình của tham chiếu này
             const R = B.cpRef(e, d); if (R) {

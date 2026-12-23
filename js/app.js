@@ -358,7 +358,7 @@
       for (const id of this.selection) {
         const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) continue;
         const gs = E.grips(e, this.doc);
-        if (e.type === 'dim') { // grip chữ và grip đường kích thước có thể sát nhau: lấy cái gần nhất, trùng nhau thì lấy chữ
+        if (e.type === 'dim' || e.type === 'insert') { // grip có thể sát hoặc trùng nhau: lấy cái gần nhất, trùng nhau thì lấy chữ kích thước / grip của tham số (căn, kéo giãn) thay cho điểm chèn
           let b = null; gs.forEach((p, i) => { const s = this.view.toScreen(p), x = Math.abs(s.x - sx), y = Math.abs(s.y - sy); if (x <= 6 && y <= 6 && (!b || x + y <= b.v + 1e-6)) b = { v: x + y, g: { id, i, pt: p } }; }); if (b) return b.g; continue;
         }
         for (let i = 0; i < gs.length; i++) { const s = this.view.toScreen(gs[i]); if (Math.abs(s.x - sx) <= 6 && Math.abs(s.y - sy) <= 6) return { id, i, pt: gs[i] }; }
@@ -479,17 +479,18 @@
       return G.copy(p);
     }
     startGrip(g) {
-      const app = this; const e0 = this.doc.get(g.id); const d = this.doc;
+      const app = this; const e0 = this.doc.get(g.id); const d = this.doc; const B0 = CAD.Blocks, eL = e0.type === 'insert' ? B0.linkRef(E.clone(e0), d) : e0; // eL: tham chiếu qua khối *U xem như trỏ thẳng vào định nghĩa
+      B0.setAlignTol(() => 14 / app.view.scale);
       // Grip bấm là xong của khối động: lật ⇄ / trạng thái hiển thị ▼
       const ck = E.gripClick && E.gripClick(e0, g.i, d);
       if (ck === 'vis' && this.ui && this.ui.pickMenu) {
-        const blk = d.blocks[String(e0.name).toUpperCase()]; const cur = CAD.Blocks.visState(blk, e0); const s = this.view.toScreen(g.pt);
-        this.ui.pickMenu(s.x, s.y, blk.dyn.vis.states.map((st) => ({ label: st.name, on: st === cur, act: () => { app.commit('GRIP', () => { e0.dyn = Object.assign({}, e0.dyn || {}, { vis: st.name }); }); app.print(CAD.t(`Trạng thái hiển thị: ${st.name}`)); } })));
+        const blk = d.blocks[String(eL.name).toUpperCase()]; const cur = B0.visState(blk, eL); const s = this.view.toScreen(g.pt);
+        this.ui.pickMenu(s.x, s.y, blk.dyn.vis.states.map((st) => ({ label: st.name, on: st === cur, act: () => { app.commit('GRIP', () => { d.touch(e0); B0.linkRef(e0, d); e0.dyn = Object.assign({}, e0.dyn || {}, { vis: st.name }); }); app.print(CAD.t(`Trạng thái hiển thị: ${st.name}`)); } })));
         return;
       }
       if (ck === 'look' && this.ui && this.ui.pickMenu) { // bảng tra: chọn một dòng
-        const blk = d.blocks[String(e0.name).toUpperCase()]; const cur = CAD.Blocks.lookupRow(blk, e0); const s = this.view.toScreen(g.pt);
-        this.ui.pickMenu(s.x, s.y, blk.dyn.lookup.rows.map((r) => ({ label: r.label, on: r === cur, act: () => { app.commit('GRIP', () => { CAD.Blocks.applyLookup(e0, r); }); app.print(CAD.t(`Bảng tra: ${r.label}`)); } })));
+        const blk = d.blocks[String(eL.name).toUpperCase()]; const cur = B0.lookupRow(blk, eL); const s = this.view.toScreen(g.pt);
+        this.ui.pickMenu(s.x, s.y, blk.dyn.lookup.rows.map((r) => ({ label: r.label, on: r === cur, act: () => { app.commit('GRIP', () => { d.touch(e0); B0.linkRef(e0, d); B0.keepPlace(e0, d, () => B0.applyLookup(e0, r)); }); app.print(CAD.t(`Bảng tra: ${r.label}`)); } })));
         return;
       }
       if (ck === 'cpt' && this.ui && this.ui.pickMenu) { // bảng thuộc tính: chọn một dòng
@@ -499,7 +500,7 @@
       }
       if (ck) { app.commit('GRIP', () => { E.moveGrip(e0, g.i, g.pt, d); }); if (ck === 'vis') app.print(CAD.t(`Trạng thái hiển thị: ${(e0.dyn && e0.dyn.vis) || ''}`)); return; }
       const info = E.gripInfo && E.gripInfo(e0, d); const gk = info && info[g.i] ? info[g.i].k : null;
-      const msg = { str: '** KÉO GIÃN (khối động) **', cp: '** ĐỔI KÍCH THƯỚC (khối động) **', rot: '** XOAY (khối động) **', att: '** DỜI THUỘC TÍNH **', xy: '** KÉO GIÃN XY (khối động) **', pol: '** KÉO GIÃN CỰC (khối động) **' }[gk] || '** KÉO GRIP **';
+      const msg = { str: '** KÉO GIÃN (khối động) **', cp: '** ĐỔI KÍCH THƯỚC (khối động) **', rot: '** XOAY (khối động) **', att: '** DỜI THUỘC TÍNH **', al: '** CĂN THEO ĐỐI TƯỢNG (khối động) **', xy: '** KÉO GIÃN XY (khối động) **', pol: '** KÉO GIÃN CỰC (khối động) **' }[gk] || '** KÉO GRIP **';
       this.print(CAD.t(msg) + ' ' + CAD.t('(Esc để huỷ, gõ toạ độ hoặc khoảng cách)'), 'cmd');
       const gen = (function* () {
         const p = yield C.P('Chỉ định điểm kéo giãn', { base: g.pt, preview: (c) => { const L = CAD.Cons.preview(d, e0, E.moveGrip(E.clone(e0), g.i, c, d)); for (const x of L) x._c = '#9fc5ff'; return L; } });
