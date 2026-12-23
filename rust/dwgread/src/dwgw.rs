@@ -1075,7 +1075,7 @@ impl<'a> Writer<'a> {
         if vv >= 18 { H!(5, self.node_item("ACAD_MATERIAL")); H!(5, self.node_item("ACAD_COLOR")); }
         if vv >= 21 { H!(5, self.node_item("ACAD_VISUALSTYLE")); } if vv >= 27 { H!(5, 0); }
         hw.bl(0x2a1d); hw.bsf(self.hv_n("$INSUNITS", 70, 4.0)); hw.bs(0); let (g1, g2) = (self.o.guid1.clone(), self.o.guid2.clone()); hw.t(&g1); hw.t(&g2);
-        if vv >= 18 { hw.rc(127); hw.rc(0); hw.rc(1); hw.rc(0); hw.rc(2); hw.rc(0); hw.bs(257); hw.bs(257); hw.rc(0); hw.rc(0); hw.t(""); }
+        if vv >= 18 { hw.rc(127); hw.rc(0); hw.rc(1); hw.rc(self.hv_n("$XCLIPFRAME", 280, 0.0) as u32); hw.rc(2); hw.rc(0); hw.bs(257); hw.bs(257); hw.rc(0); hw.rc(0); hw.t(""); }
         H!(5, self.ps_h.unwrap_or(0)); H!(5, self.ms_h.unwrap_or(0)); H!(5, self.lt_bylayer.unwrap_or(0)); H!(5, self.lt_byblock.unwrap_or(0)); H!(5, self.lt_cont.unwrap_or(0));
         if vv >= 21 {
                 hw.b(0); hw.bl(0); hw.bl(10); hw.bd(1.0); hw.bd(2.0); hw.bd(6.0); hw.bd(2.0); hw.bd(50.0); hw.bd(0.0); hw.rc(0); hw.rc(1); hw.bd(0.25); hw.bd(4.0); hw.bd(std::f64::consts::PI / 2.0); hw.bd(std::f64::consts::PI / 2.0); hw.bd(0.0); hw.bd(0.0);
@@ -1377,7 +1377,7 @@ pub fn opts_from(b: &[u8]) -> Option<Opts> {
 
 /* ================== Khối động: đồ thị ACAD_EVALUATION_GRAPH, tham số / grip / hành động, dữ liệu thể hiện ==================
    Ngược với bộ đọc dynblk.rs: đọc các mã DXF (đúng thứ tự bộ ghi DXF của CADIQQ in ra) và mã hoá theo bit. */
-const DYN_CLS: [(&str, &str); 45] = [("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph"), ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr"), ("ACDB_BLOCKREPRESENTATION_DATA", "AcDbBlockRepresentationData"),
+const DYN_CLS: [(&str, &str); 46] = [("SPATIAL_FILTER", "AcDbSpatialFilter"), ("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph"), ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr"), ("ACDB_BLOCKREPRESENTATION_DATA", "AcDbBlockRepresentationData"),
     ("BLOCKLINEARPARAMETER", "AcDbBlockLinearParameter"), ("BLOCKXYPARAMETER", "AcDbBlockXYParameter"), ("BLOCKROTATIONPARAMETER", "AcDbBlockRotationParameter"), ("BLOCKFLIPPARAMETER", "AcDbBlockFlipParameter"),
     ("BLOCKPOINTPARAMETER", "AcDbBlockPointParameter"), ("BLOCKVISIBILITYPARAMETER", "AcDbBlockVisibilityParameter"), ("BLOCKLINEARGRIP", "AcDbBlockLinearGrip"), ("BLOCKXYGRIP", "AcDbBlockXYGrip"),
     ("BLOCKROTATIONGRIP", "AcDbBlockRotationGrip"), ("BLOCKFLIPGRIP", "AcDbBlockFlipGrip"), ("BLOCKVISIBILITYGRIP", "AcDbBlockVisibilityGrip"), ("BLOCKSTRETCHACTION", "AcDbBlockStretchAction"),
@@ -1390,7 +1390,7 @@ const DYN_CLS: [(&str, &str); 45] = [("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph"),
     ("BLOCKPROPERTIESTABLEGRIP", "AcDbBlockPropertiesTableGrip"), ("BLOCKALIGNMENTGRIP", "AcDbBlockAlignmentGrip"), ("BLOCKHORIZONTALCONSTRAINTPARAMETER", "AcDbBlockHorizontalConstraintParameter"), ("BLOCKVERTICALCONSTRAINTPARAMETER", "AcDbBlockVerticalConstraintParameter"),
     ("BLOCKALIGNEDCONSTRAINTPARAMETER", "AcDbBlockAlignedConstraintParameter"), ("BLOCKRADIALCONSTRAINTPARAMETER", "AcDbBlockRadialConstraintParameter")];
 /// cờ proxy của lớp (như AutoCAD ghi)
-fn dyn_pfl(t: &str) -> u32 { if t == "BLOCKPARAMDEPENDENCYBODY" { 1 } else if t.starts_with("ACDBASSOC") || t.starts_with("ASSOC") { 1025 } else { 1153 } }
+fn dyn_pfl(t: &str) -> u32 { if t == "SPATIAL_FILTER" { 0 } else if t == "BLOCKPARAMDEPENDENCYBODY" { 1 } else if t.starts_with("ACDBASSOC") || t.starts_with("ASSOC") { 1025 } else { 1153 } }
 fn is_dyn_obj(t: &str) -> bool { DYN_CLS.iter().any(|x| x.0 == t) }
 /// con trỏ đọc tuần tự các mã của bản ghi (tìm mã kế tiếp từ vị trí hiện tại)
 struct Cur<'a> { b: &'a [(i32, V)], i: usize }
@@ -1467,6 +1467,11 @@ impl<'a> Writer<'a> {
             let ne = c.count(94); d.bl(ne as i32);
             for _ in 0..ne { d.blf(c.n(92)); d.blf(c.n(93)); d.blf(c.n(94)); d.blf(c.n(91)); d.blf(c.n(91)); for _ in 0..5 { d.blf(c.n(92)); } }
             self.pack(h, d, hw); return;
+        }
+        if ty == "SPATIAL_FILTER" { // đường cắt XCLIP
+            let n = c.n(70) as i32; d.bs(n); for _ in 0..n.max(0) { let (x, y) = (c.n(10), c.n(20)); d.rd(x); d.rd(y); }
+            let p = c.p3(210); d.bd3(p); let p = c.p3(11); d.bd3(p); d.bsf(c.n(71)); let f = c.n(72); d.bsf(f); if f == 1.0 { d.bd(c.n(40)); } let f = c.n(73); d.bsf(f); if f == 1.0 { d.bd(c.n(41)); }
+            for _ in 0..24 { d.bd(c.n(40)); } self.pack(h, d, hw); return;
         }
         if ty == "ACDB_BLOCKREPRESENTATION_DATA" { d.bsf(c.n(70)); hw.h(5, c.hx(340)); self.pack(h, d, hw); return; }
         if ty.starts_with("ACDBASSOC") || ty.ends_with("DEPENDENCYBODY") { write_assoc(ty, &mut c, &mut d, &mut hw); self.pack(h, d, hw); return; }

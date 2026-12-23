@@ -151,6 +151,11 @@ table.lt input[type=text] { width: 130px; }
 #spaceTabs .stab { background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-bottom: none; padding: 3px 12px; font-size: 12px; border-radius: 4px 4px 0 0; cursor: pointer; white-space: nowrap; }
 #spaceTabs .stab.active { background: var(--panel2); color: var(--text, #e6edf3); border-color: var(--accent); }
 #spaceTabs .stab.add { padding: 3px 9px; font-weight: bold; }
+.xrefDlg { display: flex; flex-direction: column; gap: 8px; max-width: min(520px, 78vw); }
+.xrefRow { display: flex; align-items: center; gap: 8px; }
+.xrefRow span { width: 84px; flex: none; }
+.xrefRow input, .xrefRow select { flex: 1; min-width: 0; }
+.xrefDlg .muted { opacity: .75; font-size: 12px; word-break: break-all; margin: 0; }
 .verDlg { display: flex; flex-direction: column; gap: 8px; max-width: min(520px, 78vw); }
 .verOpt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line, #444); border-radius: 6px; cursor: pointer; }
 .verOpt:has(input:checked) { border-color: var(--accent, #3a8ee6); }

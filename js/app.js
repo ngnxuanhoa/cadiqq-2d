@@ -168,6 +168,26 @@
       inp.addEventListener('change', () => { if (inp.files.length) this.loadXrefs([...inp.files]); });
       inp.click();
     }
+    /** Gắn bản vẽ tham chiếu (XATTACH): chọn tệp → đọc → hộp thoại tên, kiểu, đường dẫn → lệnh hỏi điểm chèn */
+    pickXrefAttach() {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.dwg,.dxf,.DWG,.DXF';
+      inp.addEventListener('change', () => { if (inp.files.length) this.attachXref(inp.files[0]); }); inp.click();
+    }
+    async attachXref(f) {
+      const d = this.doc, X = CAD.Xref, U = (s) => String(s || '').toUpperCase(); const at = (native && native.pathOf && native.pathOf(f)) || '';
+      if (d.edit) { this.print('Hãy đóng phiên sửa khối (BCLOSE / REFCLOSE) trước.', 'err'); return; }
+      if (at && U(at) === U(d.filePath)) { this.print('Không gắn được bản vẽ vào chính nó.', 'err'); return; }
+      const go = (o) => { if (this.doc !== d) return; this.xattach = o; this.runCommand('XATTACH'); this.focusCanvas(); };
+      const old = X.sameFile(d, at); if (old) { this.print(`"${old.name}" đã gắn vào bản vẽ: chèn thêm một chỗ nữa.`); go({ name: old.name }); return; }
+      let xd, sub;
+      try {
+        xd = new CAD.Doc(); CAD.DXF.load(xd, new Uint8Array(await f.arrayBuffer()));
+        sub = await X.resolve(xd, async (p, base) => (native && native.xrefRead ? native.xrefRead(p, base || '') : null), at, null, [U(d.filePath), U(at)].filter(Boolean));
+      } catch (e) { this.print(`Không đọc được "${f.name}": ${e.message}`, 'err'); return; } finally { CAD.curDoc = this.doc; }
+      if (this.doc !== d) return;
+      const bad = sub.filter((r) => r.st !== 'ok'); if (bad.length) this.print(`Tham chiếu bên trong "${f.name}" chưa nạp được: ${bad.map((r) => r.name).join(', ')}.`, 'err');
+      this.ui.xattachDialog({ name: X.freeName(d, f.name), file: at || f.name, full: at, rel: X.relPath(d.filePath, at) }, (o) => go(Object.assign(o, { at, xd })));
+    }
     pickPatFiles() {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pat,.PAT'; inp.multiple = true;
       inp.addEventListener('change', () => this.loadPatFiles([...inp.files]));
@@ -718,7 +738,7 @@
       const M = parts.meta, d = new CAD.Doc();
       for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
       const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, syms: M.syms, cons: M.cons });
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, syms: M.syms, cons: M.cons });
       d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
       return M.st;
     }
@@ -789,7 +809,9 @@
           if (r.error === 'BUSY') { this.print(`Không lưu: "${r.name}" đang mở ở một thẻ khác. Hãy chọn tên khác.`, 'err'); return; }
           if (r.error) { if (r.error === 'NO_ODA') this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); else this.print(`Không lưu được file (file cũ vẫn giữ nguyên): ${r.error}`, 'err'); return; }
           if (!same()) { this.print(`Đã lưu ${r.name}`, 'ok'); return; }
-          d.filePath = r.path; d.fileName = r.name; d.dropped = null; this._bak = r.bak || null;
+          const reb = d.filePath !== r.path && CAD.Xref.rebase(d, r.path); if (reb && d.undo_) d.undo_.close();
+          if (reb) this.print(`Đã tính lại đường dẫn tương đối của ${reb} tham chiếu theo thư mục mới. Hãy lưu lại lần nữa để ghi vào tệp.`, 'err');
+          d.filePath = r.path; d.fileName = r.name; if (reb) d._chg = (d._chg || 0) + 1; d.dropped = null; this._bak = r.bak || null;
         } else { this.download(txt, base + ext, dwg ? 'application/acad' : 'application/dxf'); if (!same()) return; d.fileName = base + ext; }
         if ((d._chg || 0) === chg0) d.dirty = false; // có sửa trong lúc đang lưu: vẫn còn thay đổi chưa lưu
         this.updateTitle();

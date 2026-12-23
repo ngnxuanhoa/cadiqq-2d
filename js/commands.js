@@ -1826,16 +1826,115 @@
     return null;
   };
   const BNAME = /^[^<>/\\":;?*|,=`]{1,255}$/;
-  def('XREF', ['XR', 'EXTERNALREFERENCES', 'THAMCHIEU'], 'Bản vẽ tham chiếu ngoài: xem, nạp lại, chọn tệp', function* (cad) {
-    const L = CAD.Xref.names(cad.doc); if (!L.length) { cad.print('Bản vẽ không có tham chiếu ngoài.'); return; }
+  /** Hỏi tên tham chiếu: tham chiếu đang chọn → mặc định; chỉ có một → mặc định; * = tất cả. Trả về danh sách khối */
+  function* askXref(cad, prompt) {
+    const d = cad.doc, L = CAD.Xref.names(d); if (!L.length) { cad.print('Bản vẽ không có tham chiếu ngoài.'); return null; }
+    if (d.edit) { cad.print('Hãy đóng phiên sửa khối (BCLOSE / REFCLOSE) trước.', 'err'); return null; }
+    const s = selInsert(cad, (e) => CAD.Xref.isX(blkOf(cad, e))); const df = s ? blkOf(cad, s).name : L.length === 1 ? L[0].name : undefined;
+    for (;;) {
+      const n = yield T(prompt, { def: df }); if (!n) return null; const v = n.trim(); if (v === '*') return L;
+      if (v === '?') { cad.print(CAD.t('Tham chiếu trong bản vẽ: ') + L.map((b) => b.name).join(', ')); continue; }
+      const b = d.blocks[v.toUpperCase()]; if (CAD.Xref.isX(b)) return [b];
+      if (CAD.Xref.isDep(d, v)) cad.print(`"${v}" nằm trong tham chiếu khác: hãy xử lý ở tham chiếu ngoài cùng.`, 'err'); else cad.print(`Không có tham chiếu "${v}". Gõ ? để xem danh sách.`, 'err');
+    }
+  }
+  def('XATTACH', ['XA', 'ATTACH'], 'Gắn bản vẽ tham chiếu ngoài (DWG, DXF)', function* (cad) {
+    const o = cad.xattach; cad.xattach = null; const d = cad.doc, X = CAD.Xref;
+    if (!o) { if (d.edit) { cad.print('Hãy đóng phiên sửa khối (BCLOSE / REFCLOSE) trước.', 'err'); return; } if (cad.pickXrefAttach) cad.pickXrefAttach(); return; }
+    const have = d.blocks[o.name.toUpperCase()]; let bx, base;
+    if (have) { base = have.base || { x: 0, y: 0 }; bx = E.bbox({ type: 'insert', name: o.name, p: base, sx: 1, sy: 1, rot: 0 }, d); } else { base = o.xd.insBase || { x: 0, y: 0 }; const cd = CAD.curDoc; CAD.curDoc = o.xd; try { bx = o.xd.modelExtents ? o.xd.modelExtents() : o.xd.extents(); } finally { CAD.curDoc = cd; } }
+    let sc = 1, rot = 0;
+    const box = (p, s = sc, r = rot) => { // khung bao của bản vẽ sẽ gắn
+      if (!G.bboxValid(bx)) return []; const m = M.mul(M.translate(p.x, p.y), M.mul(M.rotate({ x: 0, y: 0 }, G.rad(r)), M.mul([s, 0, 0, s, 0, 0], M.translate(-base.x, -base.y))));
+      return [ghost(mk.pline([[bx.minx, bx.miny], [bx.maxx, bx.miny], [bx.maxx, bx.maxy], [bx.minx, bx.maxy]].map(([x, y]) => M.apply(m, { x, y })), true))];
+    };
+    let p;
+    for (;;) {
+      p = yield P('Chỉ định điểm chèn', { keywords: ['Scale', 'Rotate'], def: '0,0', preview: (c) => box(c) });
+      if (p === 'Scale') { const k = yield N('Hệ số tỉ lệ', { def: sc }); if (typeof k === 'number' && k !== 0) sc = k; continue; }
+      if (p === 'Rotate') { const k = yield A('Góc xoay', { def: rot }); if (typeof k === 'number') rot = k; continue; }
+      break;
+    }
+    if (!isPt(p)) p = { x: 0, y: 0 }; // Enter: chồng đúng toạ độ gốc
+    cad.commit('XATTACH', () => { if (!have) X.attach(d, o, o.xd); d.add({ type: 'insert', name: o.name, p: G.copy(p), sx: sc, sy: sc, rot: G.rad(rot) }); });
+    if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry(); if (CAD.SHX && CAD.SHX.prefetch && cad.view) CAD.SHX.prefetch(d);
+    cad.print(`Đã gắn "${o.name}" (${d.blocks[o.name.toUpperCase()].ents.length} đối tượng).`, 'ok');
+  });
+  def('XDETACH', [], 'Gỡ bản vẽ tham chiếu khỏi bản vẽ', function* (cad) {
+    const L = yield* askXref(cad, 'Tên tham chiếu cần gỡ (? = liệt kê, * = tất cả):'); if (!L) return; let n = 0;
+    cad.commit('XDETACH', () => { for (const b of L) n += CAD.Xref.detach(cad.doc, b); });
+    if (cad.selection) cad.selection.clear(); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+    cad.print(`Đã gỡ tham chiếu ${L.map((b) => b.name).join(', ')}: bỏ ${n} chỗ chèn. Tệp gốc không bị ảnh hưởng.`, 'ok');
+  });
+  def('XBIND', ['BINDXREF'], 'Nhập hẳn bản vẽ tham chiếu vào bản vẽ (BIND)', function* (cad) {
+    const L0 = yield* askXref(cad, 'Tên tham chiếu cần nhập hẳn (? = liệt kê, * = tất cả):'); if (!L0) return;
+    const L = L0.filter((b) => b.xref.st === 'ok'), bad = L0.filter((b) => b.xref.st !== 'ok');
+    if (bad.length) cad.print(`Chưa nạp nên không nhập được: ${bad.map((b) => b.name).join(', ')}. Dùng XREF để nạp trước.`, 'err'); if (!L.length) return;
+    cad.print('Bind: giữ riêng layer, khối, kiểu của tham chiếu (X$0$TÊN). Insert: bỏ tiền tố, tên trùng thì theo bản vẽ này.');
+    const k = yield K('Kiểu nhập', ['Bind', 'Insert'], { def: 'Bind' });
+    cad.commit('XBIND', () => { for (const b of L) CAD.Xref.bind(cad.doc, b, k === 'Insert'); });
+    if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+    cad.print(`Đã nhập ${L.map((b) => b.name).join(', ')} thành khối của bản vẽ.`, 'ok');
+  });
+
+  /* ---------- Cắt vùng hiện (XCLIP) ---------- */
+  const crosses = (P) => { // đường cắt tự cắt nhau?
+    const n = P.length, o = (a, b, c) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { if (j === i + 1 || (i === 0 && j === n - 1)) continue; const a = P[i], b = P[(i + 1) % n], c = P[j], e = P[(j + 1) % n]; if (o(a, b, c) * o(a, b, e) < 0 && o(c, e, a) * o(c, e, b) < 0) return true; }
+    return false;
+  };
+  def('XCLIP', ['XC', 'CLIP'], 'Cắt vùng hiện của khối, bản vẽ tham chiếu', function* (cad) {
+    const d = cad.doc, B = CAD.Blocks; const sel = yield S('Chọn khối hoặc tham chiếu cần cắt', { filter: (e) => e.type === 'insert' }); if (!sel || !sel.length) return;
+    const ids = editableIds(cad, sel).filter((id) => { const e = d.get(id); return e.type === 'insert' && blkOf(cad, e); }); if (!ids.length) { cad.print('Không có khối hoặc tham chiếu nào sửa được trong các đối tượng đã chọn.', 'err'); return; }
+    const E1 = ids.map((id) => d.get(id)), has = E1.filter((e) => e.clip); let k = yield K('Vùng cắt', ['ON', 'OFF', 'Delete', 'Polyline', 'New'], { def: 'New' }); if (!k) k = 'New';
+    const set = (list, fn) => { cad.commit('XCLIP', () => { for (const e of list) fn(e); }); };
+    if (k !== 'New') {
+      if (!has.length) { cad.print('Các đối tượng đã chọn chưa có vùng cắt.', 'err'); return; }
+      if (k === 'ON' || k === 'OFF') set(has, (e) => { const c = Object.assign({}, e.clip); if (k === 'OFF') c.off = true; else delete c.off; e.clip = c; });
+      else if (k === 'Delete') set(has, (e) => { delete e.clip; });
+      else cad.commit('XCLIP', () => { for (const e of has) d.add(mk.pline(CAD.XClip.region(e.clip, B.insMatrix(e, blkOf(cad, e))).P, true)); });
+      cad.print(k === 'Polyline' ? `Đã vẽ đường cắt của ${has.length} đối tượng thành đa tuyến.` : k === 'Delete' ? `Đã xoá vùng cắt của ${has.length} đối tượng.` : `Đã đổi vùng cắt của ${has.length} đối tượng.`, 'ok'); return;
+    }
+    let inv = false, pts = null;
+    for (;;) {
+      cad.print(inv ? 'Chế độ đảo: ẩn phần bên trong đường cắt.' : 'Ẩn phần bên ngoài đường cắt.');
+      const w = (yield K('Đường cắt mới', ['Select polyline', 'Polygonal', 'Rectangular', 'Invert'], { def: 'Rectangular' })) || 'Rectangular';
+      if (w === 'Invert') { inv = !inv; continue; }
+      if (w === 'Rectangular') {
+        const a = yield P('Góc thứ nhất:'); if (!isPt(a)) return; const rc = (c) => [{ x: a.x, y: a.y }, { x: c.x, y: a.y }, { x: c.x, y: c.y }, { x: a.x, y: c.y }];
+        const c = yield P('Góc đối diện:', { base: a, preview: (q) => [ghost(mk.pline(rc(q), true))] }); if (!isPt(c)) return; pts = rc(c);
+      } else if (w === 'Polygonal') {
+        const L = []; for (;;) { const q = yield P(L.length ? 'Điểm tiếp theo' : 'Điểm đầu:', { base: L[L.length - 1], keywords: L.length ? ['Undo'] : undefined, preview: (z) => (L.length ? [ghost(mk.pline([...L, z], true))] : []) }); if (q === 'Undo') { L.pop(); continue; } if (!isPt(q)) break; if (!L.length || !G.eq(L[L.length - 1], q)) L.push(G.copy(q)); }
+        pts = L;
+      } else {
+        const r = yield ENT('Chọn đa tuyến:', { filter: (x) => x.type === 'pline' }); if (!r) return; pts = [];
+        const q = r.e.pts, n = q.length; q.forEach((p, i) => { pts.push({ x: p.x, y: p.y }); const nx = q[(i + 1) % n]; if (p.b && (r.e.closed || i < n - 1)) { const a = G.bulgeArc(p, nx, p.b), w4 = 4 * Math.atan(p.b), m = Math.max(1, Math.ceil(Math.abs(w4) / (Math.PI / 32))), a0 = G.ang(a.c, p); for (let j = 1; j < m; j++) pts.push(G.polar(a.c, a0 + w4 * j / m, a.r)); } }); // cung: chia nhỏ thành đoạn thẳng
+        if (pts.length > 1 && G.eq(pts[0], pts[pts.length - 1])) pts.pop();
+      }
+      break;
+    }
+    let ar = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) ar += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+    if (crosses(pts)) { cad.print('Đường cắt tự cắt nhau, không dùng được.', 'err'); return; }
+    if (pts.length < 3 || !(Math.abs(ar) > 1e-12)) { cad.print('Đường cắt phải bao một vùng (ít nhất 3 điểm không thẳng hàng).', 'err'); return; }
+    let n = 0; set(E1, (e) => { const mi = B.minv(B.insMatrix(e, blkOf(cad, e))); if (!mi) return; e.clip = Object.assign({ pts: pts.map((p) => M.apply(mi, p)) }, inv ? { inv: true } : {}); n++; });
+    cad.print(`Đã cắt vùng hiện của ${n} đối tượng.`, 'ok');
+  });
+  def('XCLIPFRAME', [], 'Hiện khung đường cắt XCLIP: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in', function* (cad) {
+    const d = cad.doc; const v = yield N('Khung XCLIP (0 = ẩn, 1 = hiện và in, 2 = hiện, không in)', { def: CAD.XClip.frameOf(d) }); if (typeof v !== 'number') return;
+    if (![0, 1, 2].includes(v)) { cad.print('Chỉ nhận 0, 1 hoặc 2.', 'err'); return; }
+    cad.commit('XCLIPFRAME', () => { if (v === 2) delete d.xclipFrame; else d.xclipFrame = v; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+  });
+
+  def('XREF', ['XR', '-XREF', 'EXTERNALREFERENCES', 'THAMCHIEU'], 'Bản vẽ tham chiếu ngoài: gắn, gỡ, nhập hẳn, nạp lại, chọn tệp', function* (cad) {
+    const L = CAD.Xref.names(cad.doc); if (!L.length) cad.print('Bản vẽ không có tham chiếu ngoài.');
     const used = CAD.Blocks.usedNames(cad.doc);
     for (const b of L) {
       const ok = b.xref.st === 'ok', s = !used.has(b.name.toUpperCase()) ? 'chưa chèn' : ok ? 'đã nạp' : 'chưa nạp được';
       cad.print(`${b.name} (${CAD.t ? CAD.t(s) : s}): ${b.xref.path}`, ok ? undefined : 'err');
     }
-    if (!cad.loadXrefs) return;
-    const k = yield K('Tham chiếu ngoài', ['Reload', 'Path'], { def: 'Reload' }); if (!k) return;
-    if (k === 'Path') cad.pickXrefFiles(); else cad.loadXrefs();
+    const k = yield K('Tham chiếu ngoài', L.length ? ['Attach', 'Detach', 'Bind', 'Reload', 'Path'] : ['Attach'], { def: L.length ? 'Reload' : 'Attach' }); if (!k) return;
+    if (k === 'Attach' || k === 'Detach' || k === 'Bind') { yield* COMMANDS['X' + k.toUpperCase()].fn(cad); return; }
+    if (!cad.loadXrefs) return; if (k === 'Path') cad.pickXrefFiles(); else cad.loadXrefs();
   });
 
   def('BEDIT', ['BE'], 'Sửa định nghĩa khối (Block Editor)', function* (cad) {
@@ -2516,5 +2615,5 @@
   });
   def('PROPERTIES', ['PR', 'CH', 'MO'], 'Bảng thuộc tính', function* (cad) { cad.ui.toggleProps(true); });
 
-  CAD.Commands = { COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars };
+  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars };
 })(globalThis.CAD = globalThis.CAD || {});

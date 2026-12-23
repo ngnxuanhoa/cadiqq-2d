@@ -801,7 +801,7 @@
       if (VER >= 18) { H(5, nodItem('ACAD_MATERIAL')); H(5, nodItem('ACAD_COLOR')); }
       if (VER >= 21) H(5, nodItem('ACAD_VISUALSTYLE')); if (VER >= 27) H(5, 0);
       w.bl(0x2a1d); w.bs(hvN('$INSUNITS', 70, 4)); w.bs(0); w.t(guid()); w.t(guid());
-      if (VER >= 18) { w.rc(127); w.rc(0); w.rc(1); w.rc(0); w.rc(2); w.rc(0); w.bs(257); w.bs(257); w.rc(0); w.rc(0); w.t(''); } // SORTENTS … PROJECTNAME
+      if (VER >= 18) { w.rc(127); w.rc(0); w.rc(1); w.rc(hvN('$XCLIPFRAME', 280, 0)); w.rc(2); w.rc(0); w.bs(257); w.bs(257); w.rc(0); w.rc(0); w.t(''); } // SORTENTS … PROJECTNAME
       H(5, psH || 0); H(5, msH || 0); H(5, ltByLayer || 0); H(5, ltByBlock || 0); H(5, ltCont || 0);
       if (VER >= 21) { // R2007+: máy ảnh, khối đặc, ánh sáng… (giá trị mặc định như AutoCAD)
         w.b(0); w.bl(0); w.bl(10); w.bd(1); w.bd(2); w.bd(6); w.bd(2); w.bd(50); w.bd(0); w.rc(0); w.rc(1); w.bd(0.25); w.bd(4); w.bd(Math.PI / 2); w.bd(Math.PI / 2); w.bd(0); w.bd(0);

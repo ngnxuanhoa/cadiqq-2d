@@ -269,10 +269,10 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                     if r.ty == "ENDSEC" { break; }
                     {
                         let t = r.ty;
-                        let keep = if t == "ACAD_EVALUATION_GRAPH" || t == "ACDBASSOC2DCONSTRAINTGROUP" { has_graph = true; true }
+                        let keep = if t == "ACAD_EVALUATION_GRAPH" || t == "ACDBASSOC2DCONSTRAINTGROUP" || t == "SPATIAL_FILTER" { has_graph = true; true }
                             else if t.starts_with("BLOCK") || t.starts_with("ACDBASSOC") || t.ends_with("DEPENDENCYBODY") || t == "ACDB_DYNAMICBLOCKPROXYNODE" || t == "ACDB_BLOCKREPRESENTATION_DATA" { true } // nút đồ thị, mạng ràng buộc, biến
                             else if t == "DICTIONARY" { p.g(&r).iter().any(|x| x.0 == 3) }
-                            else if t == "XRECORD" { let g = p.g(&r); (g.iter().any(|x| x.0 == 1071) && g.iter().filter(|x| x.0 == 70).count() >= 2) || g.iter().any(|x| x.0 == 1070) } // giá trị tham số khối động: 1071 ×2, 70 = 25, 70 = phiên bản (104, 71…)
+                            else if t == "XRECORD" { let g = p.g(&r); (g.iter().any(|x| x.0 == 1071) && g.iter().filter(|x| x.0 == 70).count() >= 2) || g.iter().any(|x| x.0 == 1070 || (x.0 == 102 && tr(x.1) == "ACAD_INVERTEDCLIP_ROUNDTRIP")) } // giá trị tham số khối động: 1071 ×2, 70 = 25, 70 = phiên bản (104, 71…)
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "GROUP" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }

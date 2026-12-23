@@ -96,6 +96,7 @@
     BLOCK: '<rect x="3" y="3" width="8" height="8"/><circle cx="17" cy="7" r="4"/><path d="M3 21l4-7 4 7zM14 14h7v7h-7z"/>',
     INSERT: '<rect x="9" y="3" width="12" height="12" stroke-dasharray="2 2"/><path d="M3 21l8-8M11 13H6M11 13v5"/>',
     BLOCKLIB: '<path d="M4 4h6v16H4zM10 4h5v16h-5zM15 5l4-1 3 15-4 1z"/>',
+    XATTACH: '<path d="M4 4h9l4 4v5M4 4v16h7M17 15v6M14 18h6"/>', XCLIP: '<path d="M7 3v14h14M3 7h14v14"/>', XBIND: '<path d="M4 5h10v14H4zM21 12h-9M15 9l-3 3 3 3"/>', XDETACH: '<path d="M4 4h9l4 4v5M4 4v16h7M14 18h6"/>',
     XREF: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
     PURGE: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
     BEDIT: '<rect x="3" y="3" width="12" height="12"/><path d="M13 21l1-4 7-7 3 3-7 7z"/>',
@@ -166,6 +167,7 @@
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
       { t: 'Định nghĩa khối', big: [['BEDIT', 'Block Editor']], sm: [['REFEDIT', 'Edit Reference'], ['BCLOSE', 'Close Editor'], ['PURGE', 'Purge'], ['XREF', 'Xref']] },
+      { t: 'Tham chiếu', big: [['XATTACH', 'Attach']], sm: [['XCLIP', 'Clip'], ['XBIND', 'Bind'], ['XDETACH', 'Detach']] },
       { t: 'Thuộc tính khối', big: [['ATTDEF', 'Define Attributes']], sm: [['ATTEDIT', 'Edit Attributes'], ['BATTMAN', 'Manage'], ['ATTSYNC', 'Synchronize'], ['ATTDISP', 'Display'], ['ATTEXT', 'Extract']] },
       { t: 'Khối động', big: [['BPARAMETER', 'Parameter']], sm: [['BVSTATE', 'Visibility State'], ['BVHIDE', 'Hide'], ['BVSHOW', 'Show'], ['DYNPROP', 'Set Parameter']] },
       { t: 'Nhập', big: [['OPEN', 'Mở DXF/DWG']] },
@@ -586,6 +588,7 @@
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
           num('Tỉ lệ X', () => e.sx == null ? 1 : e.sx, (v) => { if (v) e.sx = v; }); num('Tỉ lệ Y', () => e.sy == null ? 1 : e.sy, (v) => { if (v) e.sy = v; });
           num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
+          if (e.clip) { const sc = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); sc.value = e.clip.off ? '0' : '1'; sc.addEventListener('change', () => app.commit('XCLIP', () => { const c = Object.assign({}, e.clip); if (sc.value === '0') c.off = true; else delete c.off; e.clip = c; })); row('Vùng cắt (XCLIP)', sc); }
           const B = CAD.Blocks;
           if (blk && blk.dynOf) row('Khối động', h('input', { value: blk.dynOf, readonly: true, 'data-noi18n': true }));
           const defs = B.attDefs(blk).filter((a) => !a.constant);
@@ -814,6 +817,20 @@
     closeDialog(name, drop, save) {
       const body = h('div', {}, h('p', {}, `"${name}" có thay đổi chưa lưu. Lưu trước khi đóng?`));
       this.modal('Đóng bản vẽ', body, [['Huỷ'], ['Không lưu', () => { setTimeout(drop, 0); }], ['Lưu', () => { setTimeout(save, 0); }, true]]);
+    }
+    /** Gắn tham chiếu: tên, kiểu gắn, kiểu đường dẫn. cb({ name, path, ov }) */
+    xattachDialog(o, cb) {
+      const d = this.app.doc; const nm = h('input', { type: 'text', value: o.name });
+      const ty = h('select', {}, h('option', { value: '0' }, 'Gắn (Attachment): hiện cả khi bản vẽ này được tham chiếu tiếp'), h('option', { value: '1' }, 'Chồng (Overlay): chỉ hiện trong bản vẽ này'));
+      const paths = [...(o.rel ? [['Tương đối', o.rel]] : []), ...(o.full ? [['Đầy đủ', o.full]] : []), ['Chỉ tên tệp', CAD.Xref.fileOf(o.file)]];
+      const pk = h('select', {}, ...paths.map(([t], i) => h('option', { value: String(i) }, t))), note = h('div', { class: 'muted', 'data-noi18n': true }, paths[0][1]); pk.onchange = () => { note.textContent = paths[+pk.value][1]; };
+      const lab = (t, el) => h('label', { class: 'xrefRow' }, h('span', {}, t), el);
+      const body = h('div', { class: 'xrefDlg' }, lab('Tên', nm), lab('Kiểu', ty), lab('Đường dẫn', pk), note, d.filePath || !o.full ? '' : h('p', { class: 'muted' }, 'Bản vẽ chưa lưu nên chưa dùng được đường dẫn tương đối.'));
+      this.modal('Gắn bản vẽ tham chiếu', body, [['Huỷ'], ['Chèn', () => {
+        const n = nm.value.trim(); if (!CAD.Commands.BNAME.test(n)) { this.app.print('Tên khối không hợp lệ.', 'err'); return false; }
+        if (d.blocks[n.toUpperCase()]) { this.app.print(`Đã có khối "${n}". Hãy đặt tên khác.`, 'err'); return false; }
+        const r = { name: n, path: paths[+pk.value][1], ov: ty.value === '1' }; setTimeout(() => cb(r), 0);
+      }, true]]);
     }
     /** Bản vẽ tham chiếu không nạp được: nêu tên, đường dẫn và cách bổ sung */
     xrefDialog(rows) {

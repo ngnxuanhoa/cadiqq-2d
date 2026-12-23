@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'symbols', 'tolerance', 'layout', 'doc', 'constraint', 'xref', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'layout', 'doc', 'constraint', 'xref', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -2825,6 +2825,60 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       if (process.env.XROUT) { for (const [n, d] of Object.entries(files)) fs.writeFileSync(path.join(process.env.XROUT, n), d); for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) fs.writeFileSync(path.join(process.env.XROUT, `host-${v}.dwg`), CAD.DWG.write(host, { version: v })); fs.writeFileSync(path.join(process.env.XROUT, 'host-r18.dxf'), CAD.DXF.save(host, { version: 'R2018' })); fs.writeFileSync(path.join(process.env.XROUT, 'host-r12.dxf'), CAD.DXF.save(host, { version: 'R12' })); }
       CAD.curDoc = null;
     });
+  }
+
+  console.log('— Cắt vùng hiện (XCLIP), gắn, gỡ, nhập hẳn tham chiếu');
+  {
+    const X = CAD.Xref, XC = CAD.XClip, ln = (x1, y1, x2, y2, o) => Object.assign({ type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 }, layer: '0' }, o); const J = JSON.stringify;
+    const sq = (a, b, c, d) => [{ x: a, y: b }, { x: c, y: b }, { x: c, y: d }, { x: a, y: d }];
+    const R = { P: sq(0, 0, 10, 10), inv: false }, I = { P: R.P, inv: true }; const cut = (e, r) => XC.clipEnt(e, r, null, E.bbox(e, new CAD.Doc())); const len = (L) => L.reduce((s, e) => s + E.length(e), 0);
+    const L1 = ln(-5, 5, 15, 5); ok(cut(L1, R).length === 1 && Math.abs(len(cut(L1, R)) - 10) < 1e-9, 'đoạn cắt đúng ở hai cạnh'); ok(cut(L1, I).length === 2 && Math.abs(len(cut(L1, I)) - 10) < 1e-9, 'cắt đảo: còn hai đầu');
+    ok(cut(ln(20, 0, 30, 0), R).length === 0 && cut(ln(1, 1, 2, 2), R).length === 1 && cut(ln(1, 1, 2, 2), I).length === 0, 'nằm ngoài: bỏ; nằm trong: giữ');
+    ok(Math.abs(len(cut(ln(-5, 0, 15, 0), R)) - 10) < 1e-9, 'đoạn nằm trùng cạnh vùng cắt vẫn hiện');
+    const C = { type: 'circle', c: { x: 0, y: 0 }, r: 5, layer: '0' }; const ca = cut(C, R); ok(ca.length === 1 && ca[0].type === 'arc' && Math.abs(len(ca) - Math.PI * 2.5) < 1e-9, 'đường tròn → cung phần tư'); ok(cut(C, I).length === 1 && Math.abs(len(cut(C, I)) - Math.PI * 7.5) < 1e-9, 'cắt đảo đường tròn: một cung ba phần tư, không đứt ở góc 0');
+    const PL = { type: 'pline', closed: true, layer: '0', pts: [{ x: 5, y: 5, b: 1 }, { x: 15, y: 5, b: 0 }, { x: 5, y: -5, b: 0 }] }; const whole = E.length(PL); ok(Math.abs(len(cut(PL, R)) + len(cut(PL, I)) - whole) < 1e-9, 'đa tuyến có cung: phần trong + phần ngoài = cả đường');
+    { const U1 = { P: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }, { x: 20, y: 30 }, { x: 20, y: 10 }, { x: 10, y: 10 }, { x: 10, y: 30 }, { x: 0, y: 30 }], inv: false }; const q = cut(ln(-5, 20, 35, 20), U1); ok(q.length === 2 && Math.abs(len(q) - 20) < 1e-9, 'vùng cắt lõm (chữ U): hai đoạn');
+      const area = (T, st) => { let s = 0; for (let i = 0; i + 3 * st <= T.length; i += 3 * st) s += Math.abs((T[i + st] - T[i]) * (T[i + 2 * st + 1] - T[i + 1]) - (T[i + st + 1] - T[i + 1]) * (T[i + 2 * st] - T[i])) / 2; return s; };
+      const T = [-5, -5, 0, 35, -5, 1, 35, 35, 2, -5, -5, 0, 35, 35, 2, -5, 35, 1]; near(area(XC.clipTris([U1], T, 3), 3), 700, 'tam giác GPU cắt theo vùng lõm: diện tích', 1e-6); near(area(XC.clipTris([{ P: U1.P, inv: true }], T, 3), 3), 900, 'tam giác GPU, cắt đảo', 1e-6); }
+    // lệnh XCLIP trên khối có gốc lệch, xoay, tỉ lệ
+    const d = new CAD.Doc(); CAD.curDoc = d;
+    d.blocks.K = { name: 'K', base: { x: 10, y: 5 }, ents: [ln(0, 0, 100, 0), ln(0, 50, 100, 50), { type: 'text', p: { x: 40, y: 20 }, h: 5, rot: 0, text: 'ABCDEFGH', layer: '0' }] };
+    const ins = d.add({ type: 'insert', name: 'K', p: { x: 0, y: 0 }, sx: 2, sy: 2, rot: Math.PI / 2 }); d.clearUndo(); d.primeUndo();
+    run(d, 'XCLIP', ['New', 'Rectangular', { x: -40, y: 0 }, { x: 50, y: 80 }], [ins.id]); let e = d.get(ins.id);
+    ok(e.clip && e.clip.pts.length === 4 && !e.clip.inv, 'XCLIP hình chữ nhật'); { const z = CAD.Blocks.expand(e, d), t = z.find((x) => x.type === 'text'); ok(z.filter((x) => x.type === 'line').length === 1 && t && t.clipP && z.some((x) => x.clipFr), 'đường ngoài vùng bị bỏ, chữ vắt qua mang vùng cắt, có khung');
+      ok(E.hitDist(e, { x: 10, y: 150 }, d) > 50 && E.hitDist(e, { x: 10, y: 40 }, d) < 1e-6, 'chỉ chọn được phần còn hiện'); const s = E.snapPts(e, d); ok(!s.end.some((p) => p.y > 80.001), 'bắt điểm chỉ ở phần còn hiện'); }
+    const P0 = XC.region(e.clip, CAD.Blocks.insMatrix(e, d.blocks.K)).P; run(d, 'M', [{ x: 0, y: 0 }, { x: 7, y: 9 }], [ins.id]); e = d.get(ins.id); { const P1 = XC.region(e.clip, CAD.Blocks.insMatrix(e, d.blocks.K)).P; ok(P1.every((p, i) => G.dist(p, { x: P0[i].x + 7, y: P0[i].y + 9 }) < 1e-9), 'dời khối: vùng cắt đi theo'); }
+    run(d, 'MI', [{ x: 0, y: 0 }, { x: 0, y: 1 }, 'Yes'], [ins.id]); ok(d.model.length === 1 && d.model[0].clip, 'lật khối: giữ vùng cắt'); d.undo(); d.undo(); d.undo(); ok(!d.get(ins.id).clip, 'hoàn tác XCLIP'); d.redo(); ok(!!d.get(ins.id).clip, 'làm lại XCLIP');
+    run(d, 'XCLIP', ['OFF'], [ins.id]); ok(d.get(ins.id).clip.off && CAD.Blocks.expand(d.get(ins.id), d).length === 3, 'XCLIP OFF: hiện đủ, còn nhớ đường cắt'); run(d, 'XCLIP', ['ON'], [ins.id]); ok(!d.get(ins.id).clip.off, 'XCLIP ON');
+    run(d, 'XCLIP', ['Polyline'], [ins.id]); ok(d.model.length === 2 && d.model[1].type === 'pline' && d.model[1].closed && Math.abs(E.bbox(d.model[1], d).maxx - 50) < 1e-9, 'XCLIP Polyline: vẽ lại đường cắt'); d.remove([d.model[1].id]);
+    run(d, 'XCLIPFRAME', [0]); ok(!CAD.Blocks.expand(d.get(ins.id), d).some((x) => x.clipFr), 'XCLIPFRAME 0: không hiện khung');
+    ok(/tự cắt/.test(run(d, 'XCLIP', ['New', 'Polygonal', { x: 0, y: 0 }, { x: 10, y: 10 }, { x: 10, y: 0 }, { x: 0, y: 10 }, null], [ins.id]).join()), 'đường cắt tự cắt nhau: báo lỗi');
+    const ex = E.explode(d.get(ins.id), d); ok(ex.length === 3 && !ex.some((x) => x.clipP), 'phá vỡ khối đang cắt: trả về đủ hình');
+    // ghi / đọc mọi định dạng
+    const inv = d.add({ type: 'insert', name: 'K', p: { x: 300, y: 0 }, sx: 1, sy: -1, rot: 0.3, clip: { pts: [{ x: 5, y: -3 }, { x: 60, y: 4 }, { x: 30, y: 40 }], inv: true, off: true } }); void inv;
+    for (const [n, f] of [['DXF 2018', (x) => CAD.DXF.save(x, { version: 'R2018' })], ['DXF R12', (x) => CAD.DXF.save(x, { version: 'R12' })], ...['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'].map((v) => ['DWG ' + v, (x) => CAD.DWG.write(x, { version: v })])]) {
+      const b = new CAD.Doc(); CAD.DXF.load(b, f(d)); const A = d.model.map((x) => x.clip), B = b.model.map((x) => x.clip);
+      ok(B.length === 2 && A.every((a, i) => B[i] && !!a.inv === !!B[i].inv && !!a.off === !!B[i].off && a.pts.length === B[i].pts.length && a.pts.every((p, k) => G.dist(p, B[i].pts[k]) < 1e-6)), `${n}: giữ vùng cắt, đảo, tắt: ${J(B).slice(0, 160)}`);
+      if (/2018|AC10(18|2|3)/.test(n)) ok(b.xclipFrame === 0, `${n}: giữ XCLIPFRAME`);
+    }
+    // gắn → gỡ → nhập hẳn
+    ok(X.relPath('D:\\A\\B\\c.dwg', 'd:\\a\\X\\y.dwg') === '..\\X\\y.dwg' && X.relPath('D:\\A\\c.dwg', 'D:\\A\\y.dwg') === '.\\y.dwg' && X.relPath('D:\\A\\c.dwg', 'E:\\y.dwg') === null && X.relPath('\\\\m1\\s\\a.dwg', '\\\\m2\\s\\b.dwg') === null && X.relPath('/u/a/c.dwg', '/u/b.dwg') === '../b.dwg', 'đường dẫn tương đối');
+    const mkX = () => { const x = new CAD.Doc(); x.ensureLayer('TUONG'); x.ensureLayer('TRUC'); x.blocks.CUA = { name: 'CUA', base: { x: 0, y: 0 }, ents: [ln(0, 0, 5, 0, { layer: 'TUONG' })] }; x.blocks.MB = { name: 'MB', base: { x: 0, y: 0 }, ents: [ln(0, 0, 1, 0)] }; x.blocks.OV = { name: 'OV', base: { x: 0, y: 0 }, ents: [], xref: { path: 'ov.dwg', ov: true } };
+      run(x, '-STYLE', ['RS', 'romans.shx', 0, 0.7, 0]); x.add(ln(0, 0, 100, 0, { layer: 'TUONG' })); x.add({ type: 'text', p: { x: 1, y: 1 }, h: 5, rot: 0, text: 'A', style: 'RS', layer: 'TRUC' }); for (const n of ['CUA', 'MB', 'OV']) x.add({ type: 'insert', name: n, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' }); x.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, p3: { x: 50, y: -20 }, rot: 0, txt: '', layer: '0' }); return x; };
+    const attach = (doc) => { const sel = new Set(); const cad = { doc, print: () => {}, prec: 4, selection: sel, commit: (l, fn) => { doc.checkpoint(l); const r = fn(); doc.emit('change'); return r; }, xattach: { name: 'MB', path: '.\\MB.dwg', at: 'D:\\A\\MB.dwg', ov: false, xd: mkX() } }; const g = CAD.Commands.COMMANDS.XATTACH.fn(cad); g.next(); g.next({ x: 20, y: 0 }); };
+    const host = () => { const h = new CAD.Doc(); CAD.curDoc = h; h.ensureLayer('TUONG'); h.layer('TUONG').color = 5; h.blocks.CUA = { name: 'CUA', base: { x: 0, y: 0 }, ents: [ln(0, 0, 9, 9), ln(0, 0, 9, 0)] }; h.add(ln(0, 0, 1, 1)); h.clearUndo(); h.primeUndo(); return h; };
+    const clean = (h) => !/MB\|/i.test(h.state());
+    const h1 = host(), s0 = h1.state().replace(/"nextId":\d+/, ''); attach(h1); ok(h1.model.length === 2 && h1.blocks.MB.xref.path === '.\\MB.dwg' && h1.blocks.MB.ents.length === 6 && h1.layer('MB|TUONG') && E.bbox(h1.model[1], h1).maxx > 119, 'XATTACH: khối, nội dung, layer, chỗ chèn');
+    const s1 = h1.state(); h1.undo(); ok(h1.model.length === 1 && clean(h1), 'hoàn tác gắn'); h1.redo(); ok(h1.state() === s1, 'làm lại gắn');
+    run(h1, 'XDETACH', ['mb']); ok(h1.model.length === 1 && !h1.blocks.MB && clean(h1), 'XDETACH: không còn dấu vết'); h1.undo(); ok(h1.state() === s1, 'hoàn tác gỡ: trở lại nguyên vẹn'); void s0;
+    run(h1, 'XBIND', ['MB', 'Bind']); { const b = h1.blocks.MB; ok(clean(h1) && !b.xref && b.ents[0].layer === 'MB$0$TUONG' && h1.layer('MB$0$TUONG') && h1.blocks['MB$0$CUA'].ents.length === 1 && b.ents.some((x) => x.style === 'MB$0$RS') && h1.syms.ts.some((t) => t.n === 'MB$0$RS' && !t.xm), 'Bind: tên thành MB$0$…'); ok(!b.ents.some((x) => /OV/.test(x.name || '')), 'Bind: tham chiếu chồng bên trong bị bỏ');
+      const dm = b.ents.find((x) => x.type === 'dim'); ok(E.dimSt(h1, dm) && /^MB\$0\$/.test(dm.dst) && h1.syms.ds.some((t) => t.n === dm.dst && !t.xm), 'Bind: kiểu kích thước');
+      const r = new CAD.Doc(); CAD.DXF.load(r, CAD.DWG.write(h1, { version: 'AC1032' })); ok(r.blocks.MB.ents.length === 5 && !r.blocks.MB.xref && r.layer('MB$0$TUONG'), 'Bind rồi lưu DWG: nội dung nằm trong tệp'); }
+    h1.undo(); ok(h1.state() === s1, 'hoàn tác Bind');
+    run(h1, 'XBIND', ['MB', 'Insert']); { const b = h1.blocks.MB; ok(clean(h1) && b.ents[0].layer === 'TUONG' && h1.layer('TUONG').color === 5 && h1.blocks.CUA.ents.length === 2 && h1.layer('TRUC'), 'Insert: bỏ tiền tố, tên trùng theo bản vẽ chủ'); ok(b.ents.filter((x) => x.type === 'insert').map((x) => x.name).join() === 'CUA,MB$0$MB' && !CAD.Blocks.contains(h1, b.ents, 'MB'), 'Insert: khối trùng tên tham chiếu không tạo vòng lặp'); }
+    { const h = host(); attach(h); h.ensureLayer('MB$0$TUONG'); run(h, 'XBIND', ['*', 'Bind']); ok(h.layer('MB$1$TUONG') && h.blocks.MB.ents[0].layer === 'MB$1$TUONG', 'Bind: số tăng khi tên đã có'); }
+    { const h = host(); attach(h); X.rebase(h, 'D:\\B\\h.dwg'); ok(h.blocks.MB.xref.path === '..\\A\\MB.dwg', 'lưu sang thư mục khác: tính lại đường dẫn tương đối'); }
+    CAD.curDoc = null;
   }
 
   const { safeWrite, bakPath } = require('../electron/safewrite');

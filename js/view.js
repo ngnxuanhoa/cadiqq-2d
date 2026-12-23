@@ -374,7 +374,7 @@
             return;
           }
           const color = ov ? ov.color : d.colorOf(e), lt = ov ? 'CONTINUOUS' : d.ltOf(e), lw = ov ? 0 : d.lwOf(e);
-          if (fast && !ov && (t === 'dim' || t === 'fcf')) {
+          if (fast && !ov && !e.clipP && (t === 'dim' || t === 'fcf')) {
             const g = this.cached(e, 'geom', () => (t === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e))));
             const st = this.strokeStyle(e, color, 'CONTINUOUS', lw); const path = bucket(st);
             for (const l of g.lines) { path.moveTo(k * l[0].x + tx, ty - k * l[0].y); path.lineTo(k * l[1].x + tx, ty - k * l[1].y); }
@@ -584,6 +584,10 @@
 
     /** Vẽ 1 entity trong không gian thế giới */
     drawEntity(e, color, lt, lw, dashPx, extraPx = 0) {
+      if (e.clipP) { // chữ, mặt cắt, kích thước… trong khối, vắt qua đường cắt XCLIP
+        const q = Object.assign({}, e); delete q.clipP; const c0 = this.ctx; c0.save();
+        try { CAD.XClip.toCanvas(c0, e.clipP, (p) => [p.x, p.y]); this.drawEntity(this.cached(e, 'unclip', () => q), color, lt, lw, dashPx, extraPx); } finally { c0.restore(); } return;
+      }
       const c = this.ctx; const px = 1 / this.scale;
       const st = this.strokeStyle(e, color, lt, lw, dashPx, extraPx); color = st.color;
       c.strokeStyle = color; c.fillStyle = color; c.lineWidth = st.width; c.setLineDash(st.dash);
@@ -752,7 +756,7 @@
       const d = this.doc; const LO = d.curLayout();
       const b = LO ? CAD.Layout.sheet(LO) : onlyBox || d.extents(); // layout: đúng tờ giấy (in theo cửa sổ của AutoCAD: giấy quanh vùng in) if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
       const pad = LO ? 0 : opts.pad != null ? opts.pad : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
-      let gradN = 0;
+      let gradN = 0, clipN = 0;
       let T = null, K = 1, TW = 0; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn (TW: góc xoay khung nhìn)
       const W = b.maxx - b.minx + 2 * pad, H = b.maxy - b.miny + 2 * pad;
       const tx = (p0) => { const p = T ? T(p0) : p0; return `${G.fmt(p.x - b.minx + pad, 4)},${G.fmt(b.maxy + pad - p.y, 4)}`; };
@@ -771,6 +775,15 @@
       };
       const emit = (e) => {
         if (!d.isVisible(e) || d.layerOf(e).plot === false) return;
+        if (e.clipFr && CAD.XClip.frameOf(d) !== 1) return; // khung XCLIP: chỉ in khi XCLIPFRAME = 1
+        if (e.clipP) { // chữ, mặt cắt… vắt qua đường cắt XCLIP
+          let end = ''; const b = E.bbox(e, d), far = 10 * Math.max(b.maxx - b.minx, b.maxy - b.miny, 1);
+          for (const R of e.clipP) {
+            const id = 'cqx' + (clipN++); const pl = [R.P]; if (R.inv) { const u = R.P.reduce((a, p) => G.bboxAdd(a, p), { minx: b.minx, miny: b.miny, maxx: b.maxx, maxy: b.maxy }) || b; pl.unshift([{ x: u.minx - far, y: u.miny - far }, { x: u.maxx + far, y: u.miny - far }, { x: u.maxx + far, y: u.maxy + far }, { x: u.minx - far, y: u.maxy + far }]); }
+            out.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${pl.map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/></clipPath><g clip-path="url(#${id})">`); end += '</g>';
+          }
+          const c = Object.assign({}, e); delete c.clipP; emit(c); out.push(end); return;
+        }
         if (e.type === 'insert') { CAD.Blocks.expand(e, d).forEach(emit); return; }
         const col = plotColor(e); const sw = Math.max(0.13, d.lwOf(e));
         const L = CAD.LINETYPES[d.ltOf(e)]; const k = d.ltscale * (e.lts || 1);

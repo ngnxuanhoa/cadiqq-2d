@@ -60,7 +60,7 @@
       return e;
     };
     for (const [k, x] of Object.entries(xd.blocks)) {
-      x.name = pre(x.name); if (x.dynOf) x.dynOf = pre(x.dynOf); x.ents = (x.ents || []).map(fix); delete x.xref; doc.blocks[U(P + k)] = x;
+      x.name = pre(x.name); if (x.dynOf) x.dynOf = pre(x.dynOf); x.ents = (x.ents || []).map(fix); if (x.xref && x.xref.st !== 'ok') x.xmiss = 1; delete x.xref; doc.blocks[U(P + k)] = x;
     }
     b.ents = xd.model.map(fix); b.base = xd.insBase ? { x: xd.insBase.x, y: xd.insBase.y } : { x: 0, y: 0 };
     // layer đã có trong bản vẽ chủ: giữ thiết lập của bản vẽ chủ (VISRETAIN = 1)
@@ -104,8 +104,97 @@
     }
     return res;
   }
+  /** Mọi danh sách đối tượng của bản vẽ: mô hình, các layout, nội dung khối */
+  const lists = (doc) => [doc.model, ...(doc.layouts || []).map((l) => l.ents).filter(Boolean), ...Object.values(doc.blocks).map((b) => b.ents || (b.ents = []))];
+  /** Bỏ mọi tham chiếu tới các khối có tên trong names (Set chữ hoa). Trả về số đối tượng đã bỏ */
+  function dropInserts(doc, set) {
+    let n = 0; for (const L of lists(doc)) { let j = 0; for (let i = 0; i < L.length; i++) { const e = L[i]; if (e.type === 'insert' && set.has(U(e.name))) { n++; continue; } L[j++] = e; } L.length = j; }
+    return n;
+  }
+  const done = (doc) => { doc.rebuildIndex(); doc.blockVer = (doc.blockVer || 0) + 1; doc.rev = (doc.rev || 0) + 1; doc.dirty = true; };
+
+  /* ---------- Gắn ---------- */
+  const sepOf = (p) => (/^[A-Za-z]:|\\/.test(p) ? '\\' : '/');
+  /** Đường dẫn của tệp to tính từ thư mục chứa bản vẽ from (".\\A.dwg", "..\\KC\\B.dwg"); null khi khác ổ đĩa / khác máy chủ */
+  function relPath(from, to) {
+    if (!from || !to) return null; const win = sepOf(to) === '\\'; const cut = (p) => String(p).split(/[\\/]/), same = (a, b) => (win ? U(a) === U(b) : a === b);
+    const a = cut(from), b = cut(to); a.pop(); const net = (s) => s[0] === '' && s[1] === '' && s.length > 3; if (net(a) !== net(b)) return null; const root = net(a) ? 4 : 1;
+    for (let i = 0; i < root; i++) if (!same(a[i] == null ? '' : a[i], b[i])) return null;
+    let k = 0; while (k < a.length && k < b.length - 1 && same(a[k], b[k])) k++;
+    const up = a.length - k; return [...(up ? Array(up).fill('..') : ['.']), ...b.slice(k)].join(sepOf(to));
+  }
+  const isRel = (p) => /^\.{1,2}[\\/]/.test(String(p || ''));
+  /** Tên khối cho tệp gắn vào: tên tệp, bỏ ký tự không hợp lệ, thêm số khi trùng */
+  function freeName(doc, file) {
+    const s = fileOf(file).replace(/\.\w+$/, '').replace(/[<>/\\":;?*|,=`]/g, '_').trim().slice(0, 240) || 'Xref'; let n = s; for (let i = 1; doc.blocks[U(n)]; i++) n = s + i; return n;
+  }
+  /** Tham chiếu đã có của cùng một tệp */
+  const sameFile = (doc, at) => (at ? names(doc).find((b) => b.xref.st === 'ok' && U(b.xref.at) === U(at)) || null : null);
+  /** Tạo khối tham chiếu từ bản vẽ xd đã đọc. o: { name, path (ghi vào tệp), at (tệp đã đọc), ov } */
+  function attach(doc, o, xd) {
+    const b = { name: o.name, base: { x: 0, y: 0 }, ents: [], xref: { path: o.path, ov: !!o.ov, st: 'ok' } }; if (o.at) b.xref.at = o.at;
+    doc.blocks[U(o.name)] = b; merge(doc, b, xd); doc.blockVer = (doc.blockVer || 0) + 1; return b;
+  }
+  /** Bản vẽ chuyển sang thư mục khác: tính lại đường dẫn tương đối theo tệp đã nạp. Trả về số tham chiếu đã đổi */
+  function rebase(doc, to) {
+    let n = 0; for (const b of names(doc)) { const X = b.xref; if (!isRel(X.path) || X.st !== 'ok' || !X.at) continue; const r = relPath(to, X.at) || X.at; if (U(r) !== U(X.path)) { X.path = r; n++; } }
+    if (n) doc.blockVer = (doc.blockVer || 0) + 1; return n;
+  }
+
+  /* ---------- Gỡ ---------- */
+  /** Gỡ tham chiếu: bỏ mọi chỗ chèn, định nghĩa, layer và kiểu của nó. Trả về số chỗ chèn đã bỏ */
+  function detach(doc, b) {
+    const k = U(b.name), P = k + '|'; const set = new Set([k]); for (const x of Object.keys(doc.blocks)) if (x.startsWith(P)) set.add(x);
+    const n = dropInserts(doc, set); clear(doc, b); delete doc.blocks[k];
+    const L = (x) => U(x).startsWith(P); // đối tượng của bản vẽ chủ lỡ nằm trên layer của tham chiếu: về layer 0
+    for (const l of lists(doc)) for (const e of l) { if (e.layer && L(e.layer)) e.layer = '0'; if (e.lt && L(e.lt)) e.lt = 'BYLAYER'; if (e.style && L(e.style)) delete e.style; if (e.dst && L(e.dst)) delete e.dst; if (e.frz) { e.frz = e.frz.filter((x) => !L(x)); if (!e.frz.length) delete e.frz; } if (e.lov) for (const x of Object.keys(e.lov)) if (L(x)) delete e.lov[x]; }
+    doc.layers = doc.layers.filter((l) => !L(l.name)); for (const l of doc.layers) if (l.lt && L(l.lt)) l.lt = 'CONTINUOUS';
+    if (L(doc.curLayer)) doc.curLayer = '0';
+    done(doc); return n;
+  }
+
+  /* ---------- Nhập hẳn (BIND) ---------- */
+  /** Nội dung tham chiếu thành của bản vẽ. ins = false: "X|TÊN" → "X$0$TÊN" (Bind); true: bỏ tiền tố, tên đã có thì theo bản vẽ chủ (Insert) */
+  function bind(doc, b, ins) {
+    const k = U(b.name), P = k + '|'; const dep = (x) => typeof x === 'string' && U(x).startsWith(P);
+    // tham chiếu lồng chưa nạp được (hoặc chồng): không có nội dung để nhập
+    const miss = new Set(Object.keys(doc.blocks).filter((x) => x.startsWith(P) && doc.blocks[x].xmiss)); if (miss.size) { dropInserts(doc, miss); for (const x of miss) delete doc.blocks[x]; }
+    const S = doc.syms || {}; const has = {
+      block: (n) => !!doc.blocks[U(n)], layer: (n) => !!doc.layer(n), lt: (n) => !!CAD.LINETYPES[U(n)],
+      ts: (n) => (S.ts || []).some((t) => U(t.n) === U(n)), ds: (n) => (S.ds || []).some((t) => U(t.n) === U(n)) || U(n) === U(S.dcur) };
+    const old = { block: Object.keys(doc.blocks).filter(dep), layer: doc.layers.map((l) => l.name).filter(dep), ts: (S.ts || []).map((t) => t.n).filter(dep), ds: (S.ds || []).map((t) => t.n).filter(dep), lt: Object.keys(CAD.LINETYPES).filter(dep) };
+    let i = 0; const long = (n) => n.replace(/\|/g, '$' + i + '$'); while (Object.keys(old).some((t) => t !== 'lt' && old[t].some((n) => has[t](long(n))))) i++;
+    const M = { block: new Map(), layer: new Map(), ts: new Map(), ds: new Map(), lt: new Map() }, keep = { block: new Set(), layer: new Set(), ts: new Set(), ds: new Set() };
+    for (const t of Object.keys(old)) {
+      const taken = new Set();
+      for (const n of old[t]) {
+        const nm = t === 'block' ? doc.blocks[n].name : n; let to = long(nm);
+        if (ins) {
+          const s = nm.slice(nm.lastIndexOf('|') + 1), host = doc.blocks[U(s)];
+          const loop = t === 'block' && (U(s) === k || (host && CAD.Blocks.contains(doc, host.ents || [], b.name))); // tránh khối tự chứa chính nó
+          if (!loop) { to = s; if (has[t](s) || taken.has(U(s))) { M[t].set(U(n), t === 'block' && host ? host.name : s); continue; } taken.add(U(s)); }
+        }
+        M[t].set(U(n), to); if (keep[t]) keep[t].add(U(n)); if (t === 'lt') CAD.LINETYPES[U(to)] = CAD.LINETYPES[n];
+      }
+    }
+    const re = (t, v) => (dep(v) ? M[t].get(U(v)) || long(v) : v); const put = (o, f, t) => { if (o[f] && dep(o[f])) o[f] = re(t, o[f]); };
+    const style = (o) => { put(o, 'layer', 'layer'); put(o, 'lt', 'lt'); put(o, 'style', 'ts'); };
+    for (const l of lists(doc)) for (const e of l) {
+      const same = e.type === 'dim' && e.bg && e.bsig === CAD.E.dimSig(e); style(e);
+      if (e.type === 'insert') { put(e, 'name', 'block'); for (const x of e.xatts || []) style(x); }
+      else if (e.type === 'dim') { put(e, 'dst', 'ds'); if (e.bg) for (const t of e.bg.texts || []) style(t); if (same) e.bsig = CAD.E.dimSig(e); }
+      if (e.frz) e.frz = [...new Set(e.frz.map((x) => re('layer', x)))]; if (e.lov) for (const x of Object.keys(e.lov)) if (dep(x)) { const y = re('layer', x); if (!e.lov[y]) e.lov[y] = e.lov[x]; delete e.lov[x]; }
+    }
+    for (const n of old.block) { const x = doc.blocks[n]; delete doc.blocks[n]; if (!keep.block.has(n)) continue; x.name = M.block.get(n); put(x, 'dynOf', 'block'); doc.blocks[U(x.name)] = x; }
+    for (const x of Object.values(doc.blocks)) put(x, 'dynOf', 'block');
+    doc.layers = doc.layers.filter((l) => !dep(l.name) || keep.layer.has(U(l.name))); for (const l of doc.layers) { put(l, 'name', 'layer'); put(l, 'lt', 'lt'); } put(doc, 'curLayer', 'layer');
+    for (const t of ['ts', 'ds']) if (S[t]) S[t] = S[t].filter((x) => !dep(x.n) || keep[t].has(U(x.n))).map((x) => { if (!dep(x.n)) return x; const y = Object.assign({}, x, { n: M[t].get(U(x.n)) }); delete y.xm; return y; });
+    for (const d of [{ p: doc.dimStyle }, ...(S.ds || [])]) { for (const f of ['dimblk', 'dimblk1', 'dimblk2']) if (d.p) put(d.p, f, 'block'); if (d.p) put(d.p, 'dimtxsty', 'ts'); for (const c of Object.keys(d.bk || {})) put(d.bk, c, 'block'); }
+    delete b.xref; done(doc);
+  }
+
   /** Tên tệp (không kể thư mục) của một đường dẫn Windows hoặc Unix */
   const fileOf = (p) => String(p || '').split(/[\\/]/).pop();
 
-  CAD.Xref = { isX, names, ownerOf, isDep, isLocked, outName, flag, forSave, merge, clear, resolve, fileOf };
+  CAD.Xref = { isX, names, ownerOf, isDep, isLocked, outName, flag, forSave, merge, clear, resolve, fileOf, relPath, isRel, freeName, sameFile, attach, rebase, detach, bind };
 })(typeof globalThis !== 'undefined' ? (globalThis.CAD = globalThis.CAD || {}) : (self.CAD = self.CAD || {}));

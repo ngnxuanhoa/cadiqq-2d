@@ -292,9 +292,9 @@
   const cache = new WeakMap();
   function expand(e, doc, flatten = true, depth = 0) {
     const d = docOf(doc); const blk = blockOf(e, d); if (!blk || depth > 16) return [];
-    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}`;
+    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
     const c = cache.get(e); if (c && c.sig === sig) return c.ents;
-    const m = insMatrix(e, blk); const out = [];
+    const m = insMatrix(e, blk); let out = [];
     const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
     for (const s0 of srcs) {
       let src = s0;
@@ -309,6 +309,7 @@
       if (x.type === 'insert' && flatten) { for (const y of expand(x, d, true, depth + 1)) out.push(y); }
       else out.push(x);
     }
+    if (flatten && e.clip && CAD.XClip.active(e.clip)) out = CAD.XClip.apply(out, e, m, d); // XCLIP: chỉ giữ phần trong đường cắt (phá vỡ khối thì trả về đủ như AutoCAD)
     cache.set(e, { sig, ents: out });
     return out;
   }
@@ -380,7 +381,7 @@
     const d = docOf(doc), blk = blockOf(e, d);
     // Tỉ lệ không đều: cung/tròn khi bung được xấp xỉ lại → đi đường bung để khung bao khớp hình vẽ
     const sx = Math.abs(e.sx == null ? 1 : e.sx), sy = Math.abs(e.sy == null ? 1 : e.sy);
-    if (blk && !isDyn(blk) && Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy)) return insertBox(e, d, blk);
+    if (blk && !isDyn(blk) && Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy)) { const b = insertBox(e, d, blk); return e.clip && CAD.XClip.active(e.clip) ? CAD.XClip.clipBox(b, e, insMatrix(e, blk), d) : b; }
     const ents = expand(e, doc); const c = cache.get(e); if (c && c.bb) return c.bb;
     let b = G.bboxEmpty(); for (const x of ents) { const xb = childBox(x, doc); if (G.bboxValid(xb)) b = G.bboxUnion(b, xb); }
     if (!G.bboxValid(b)) b = { minx: e.p.x, maxx: e.p.x, miny: e.p.y, maxy: e.p.y };
@@ -392,15 +393,15 @@
     if (e.type === 'attdef') return base.hitDist(AT(e), p, doc);
     if (e.type !== 'insert') return base.hitDist(e, p, doc);
     let d = Infinity; // bỏ qua đối tượng con có khung bao xa hơn khoảng cách tốt nhất hiện có
-    for (const x of expand(e, doc)) { if (boxDist(childBox(x, doc), p) >= d) continue; d = Math.min(d, E.hitDist(x, p, doc)); }
+    for (const x of expand(e, doc)) { if (boxDist(childBox(x, doc), p) >= d || (x.clipP && !CAD.XClip.keepsAll(x.clipP, p))) continue; d = Math.min(d, E.hitDist(x, p, doc)); }
     return d;
   };
-  E.crossRect = (e, r, doc) => e.type === 'insert' ? expand(e, doc).some((x) => { const b = childBox(x, doc); return !(b.maxx < r.minx || b.minx > r.maxx || b.maxy < r.miny || b.miny > r.maxy) && E.crossRect(x, r, doc); }) : base.crossRect(e.type === 'attdef' ? AT(e) : e, r, doc);
+  E.crossRect = (e, r, doc) => e.type === 'insert' ? expand(e, doc).some((x) => { const b = childBox(x, doc); return !(b.maxx < r.minx || b.minx > r.maxx || b.maxy < r.miny || b.miny > r.maxy) && !(x.clipP && x.clipP.some((R) => CAD.XClip.boxRel(R, r) < 0)) && E.crossRect(x, r, doc); }) : base.crossRect(e.type === 'attdef' ? AT(e) : e, r, doc);
   E.snapPts = (e, doc) => {
     if (e.type === 'attdef') return base.snapPts(AT(e), doc);
     if (e.type !== 'insert') return base.snapPts(e, doc);
     const s = emptySnap(); s.ins.push(e.p);
-    for (const x of expand(e, doc)) { const t = E.snapPts(x, doc); for (const k in s) if (k !== 'ins') for (const q of t[k]) s[k].push(q); }
+    for (const x of expand(e, doc)) { const t = E.snapPts(x, doc); for (const k in s) if (k !== 'ins') for (const q of t[k]) if (!x.clipP || CAD.XClip.keepsAll(x.clipP, q)) s[k].push(q); }
     return s;
   };
   /** Grip của tham chiếu khối: điểm chèn, từng thuộc tính, và grip động (kéo giãn ▶, lật ⇄, hiển thị ▼, xoay ●) */

@@ -5,7 +5,7 @@ use crate::{Bits, Val, Str};
 
 /// Loại đối tượng khối động cần đọc
 pub(crate) fn wanted(ty: &str) -> bool {
-    ty == "ACAD_EVALUATION_GRAPH" || ty.starts_with("BLOCK") && !ty.starts_with("BLOCK_") || ty.starts_with("ACDBASSOC") || ty.ends_with("DEPENDENCYBODY") || ty == "ACDB_DYNAMICBLOCKPROXYNODE" || ty == "ACDB_BLOCKREPRESENTATION_DATA"
+    ty == "ACAD_EVALUATION_GRAPH" || ty == "SPATIAL_FILTER" || ty.starts_with("BLOCK") && !ty.starts_with("BLOCK_") || ty.starts_with("ACDBASSOC") || ty.ends_with("DEPENDENCYBODY") || ty == "ACDB_DYNAMICBLOCKPROXYNODE" || ty == "ACDB_BLOCKREPRESENTATION_DATA"
 }
 
 struct D<'a, 'b> { r: &'b mut Bits<'a>, h: &'b mut dyn FnMut() -> f64, g: Vec<Val>, bad: bool }
@@ -208,6 +208,12 @@ pub(crate) fn decode<'a>(r: &mut Bits<'a>, h: &mut dyn FnMut() -> f64, ty: &str)
         d.sub("AcDbEvalGraph"); d.bl(96); d.bl(97);
         let nn = d.cnt0(); for _ in 0..nn { d.bl(91); d.bl(93); d.bl(95); d.hd(360); for _ in 0..4 { d.bl(92); } if d.bad { break; } }
         let ne = d.cnt0(); for _ in 0..ne { d.bl(92); d.bl(93); d.bl(94); d.bl(91); d.bl(91); for _ in 0..5 { d.bl(92); } if d.bad { break; } }
+        return if d.ok() { Some(d.g) } else { None };
+    }
+    if ty == "SPATIAL_FILTER" { // đường cắt XCLIP
+        d.sub("AcDbFilter"); d.sub("AcDbSpatialFilter"); let n = d.bs(70); if !(0..=CAP).contains(&n) { return None; }
+        for _ in 0..n { d.rd2(10); if !d.ok() { return None; } }
+        d.p3(210); d.p3(11); d.bs(71); if d.bs(72) == 1 { d.bd(40); } if d.bs(73) == 1 { d.bd(41); } for _ in 0..24 { d.bd(40); }
         return if d.ok() { Some(d.g) } else { None };
     }
     let v13 = d.r.ver >= crate::R2013;

@@ -737,6 +737,7 @@
       // chữ: gom theo màu, mỗi ký tự 2 tam giác, đỉnh [x, y, u, v]
       const AT = this.txt ? this.atlas : null; const tstyles = new Map();
       const adv = AT && ((ch) => AT.adv(ch)), glyph = AT && ((ch) => AT.glyph(ch)), kern = AT && ((x, y) => AT.kern(x, y));
+      let CP = null; // vùng cắt XCLIP của đối tượng con đang ghi (chữ, mặt cắt, kích thước vắt qua đường cắt)
       const pushText = (x, owner, color) => {
         const SX = CAD.SHX && x.text && x.h > 0 ? CAD.SHX.strokes(x, doc) : null;
         if (SX) { push(styleSlow({ color: color || doc.colorOf(x), lt: 'CONTINUOUS', lts: 1, lw: 0 }), SX, owner); return true; } // phông nét SHX: đường mảnh
@@ -744,6 +745,12 @@
         color = color || doc.colorOf(x); const key = 't|' + color + LK; let s = tstyles.get(key); if (!s) { s = { key, color, chunks: [], cur: null, n: 0, stride: 4, ly: LY }; tstyles.set(key, s); }
         const start = s.n;
         const ok = textQuads(x, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => {
+          if (CP) {
+            const T = CAD.XClip.clipTris(CP, [ax, ay, g.u0, g.v1, bx, by, g.u1, g.v1, cx, cy, g.u1, g.v0, ax, ay, g.u0, g.v1, cx, cy, g.u1, g.v0, dx, dy, g.u0, g.v0], 4);
+            for (let i = 0; i < T.length; i += 4) { T[i] -= ox; T[i + 1] -= oy; }
+            let A = s.cur; if (!A || A.n + T.length > A.f.length) { A = { f: new Float32Array(Math.max(T.length, 1 << 12)), n: 0 }; s.chunks.push(A); s.cur = A; }
+            A.f.set(T, A.n); A.n += T.length; s.n += T.length / 4; return;
+          }
           let A = s.cur; if (!A || A.n + 24 > A.f.length) { A = { f: new Float32Array(Math.min(1 << 21, Math.max(1 << 12, s.n * 4))), n: 0 }; s.chunks.push(A); s.cur = A; }
           const f = A.f; let k = A.n; ax -= ox; bx -= ox; cx -= ox; dx -= ox; ay -= oy; by -= oy; cy -= oy; dy -= oy;
           f[k++] = ax; f[k++] = ay; f[k++] = g.u0; f[k++] = g.v1; f[k++] = bx; f[k++] = by; f[k++] = g.u1; f[k++] = g.v1; f[k++] = cx; f[k++] = cy; f[k++] = g.u1; f[k++] = g.v0;
@@ -759,7 +766,7 @@
       const push = (s, polys, owner) => {
         const grow = () => { const a = { f: new Float32Array(Math.min(1 << 20, Math.max(1 << 12, s.n * 3))), n: 0 }; s.chunks.push(a); s.cur = a; return a; }; // khối nhớ lớn dần
         let arr = s.cur || grow();
-        const start = s.n;
+        const start = s.n; if (CP) polys = CAD.XClip.clipFlat(CP, polys);
         for (const P of polys) {
           let d = P.length === 4 ? -Math.hypot(P[2] - P[0], P[3] - P[1]) : 0; // đoạn thẳng đơn: quãng đường −L…0 để bộ vẽ biết độ dài (xem VSW)
           for (let i = 0; i + 3 < P.length; i += 2) {
@@ -772,7 +779,7 @@
       };
       // đỉnh thô [x, y, d] (vùng tô: d = khoảng cách mẫu; đường mẫu mặt cắt: d = khoảng cách mẫu)
       const kindStyle = (kind, color) => { const key = kind + '|' + color + LK; let s = styles.get(key); if (!s) { s = { key, kind, color, lt: 'CONTINUOUS', lts: 1, lw: 0, chunks: [], n: 0, stride: 4, ly: LY }; styles.set(key, s); } return s; };
-      const vtx = (s, x, y, d, z) => { // [x, y, d, thứ tự]
+      const vtx0 = (s, x, y, d, z) => { // [x, y, d, thứ tự]
         let A = s.cur; if (!A || A.n + 4 > A.f.length) { A = { f: new Float32Array(Math.min(1 << 20, Math.max(1 << 12, s.n * 4))), n: 0 }; s.chunks.push(A); s.cur = A; }
         const f = A.f; f[A.n++] = x - ox; f[A.n++] = y - oy; f[A.n++] = d; f[A.n++] = z; s.n++;
       };
@@ -796,6 +803,7 @@
       };
       const putHatch = (h, job, owner) => {
         const color = doc.colorOf(h); const z = zFor(owner); let zs = zOf.get(owner); if (!zs) { zs = []; zOf.set(owner, zs); } zs.push(z);
+        if (CP) job = { tri: CAD.XClip.clipTris(CP, job.tri, 2), sp: job.sp, segs: job.segs ? CAD.XClip.clipSegs(CP, job.segs) : null };
         if (job.tri.length) { const s = kindStyle('f', color), st = s.n; vtxs(s, job.tri, job.sp, z); mark(s, st, owner); }
         if (job.segs && job.segs.length) { const s = kindStyle('hl', color), st = s.n; vtxs(s, job.segs, job.sp, z); mark(s, st, owner); }
       };
@@ -813,10 +821,12 @@
         push(s, polys, owner);
         if (g.arrows.length) {
           const f = kindStyle('f', color), st = f.n; const Z = -1; // mũi tên kích thước: trên mọi mặt cắt
+          const T = CP ? [] : null; const vtx = T ? (_s, x, y) => T.push(x, y) : vtx0;
           for (const a of g.arrows) {
             if (a.dot) { const n = 16; for (let i = 0; i < n; i++) { const t0 = 2 * Math.PI * i / n, t1 = 2 * Math.PI * (i + 1) / n; vtx(f, a.c.x, a.c.y, 0, Z); vtx(f, a.c.x + a.r * Math.cos(t0), a.c.y + a.r * Math.sin(t0), 0, Z); vtx(f, a.c.x + a.r * Math.cos(t1), a.c.y + a.r * Math.sin(t1), 0, Z); } }
             else for (let i = 0; i < 3; i++) vtx(f, a.pts[i].x, a.pts[i].y, 0, Z);
           }
+          if (T) for (let i = 0, V = CAD.XClip.clipTris(CP, T, 2); i < V.length; i += 2) vtx0(f, V[i], V[i + 1], 0, Z);
           mark(f, st, owner);
         }
         for (const q of g.texts) pushText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va, wf: q.wf, style: q.style }, owner, color);
@@ -829,7 +839,7 @@
       const instOf = (e) => {
         if (!CAD.GL.INST) return null;
         const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
-        const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.xatts || e.attPos || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1)) return null;
+        const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.clip || e.xatts || e.attPos || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1)) return null;
         const blk = doc.blocks && doc.blocks[String(e.name).toUpperCase()]; /* khối lưu theo tên HOA, như CAD.Blocks */ if (!blk || CAD.Blocks.isDyn(blk)) return null;
         const lv = Math.floor(Math.log2(tol / as)); // mức chi tiết trong toạ độ khối (lũy thừa 2, mịn hơn hoặc bằng yêu cầu)
         const key = e.name + '|' + lv + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc);
@@ -851,7 +861,7 @@
           const lines = new Map(), texts = new Map(), hatches = [], curves = []; let hs = 0, bad = false;
           const grp = (m, x) => { const k = descKey(x); let g = m.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; m.set(k, g); } return g.a; };
           for (const x of xs) {
-            const xt = x.type;
+            const xt = x.type; if (x.clipP) { bad = true; break; } // khối con có vùng cắt XCLIP: đường cũ
             if (SIMPLE[xt]) { if (straight(x)) { const a = grp(lines, x); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(x); }
             else if (TEXTY[xt]) {
               const tx = asText(x); const SX = CAD.SHX && tx.text && tx.h > 0 ? CAD.SHX.strokes(tx, doc) : null;
@@ -924,10 +934,10 @@
             if (!j) { cnt.skipped++; return false; } jobs.push(j);
           }
           xs.forEach((x, i) => {
-            const j = jobs[i]; if (!j) return; const xt = x.type; setLay(e.layer, x.layer);
+            const j = jobs[i]; if (!j) return; const xt = x.type; setLay(e.layer, x.layer); CP = x.clipP || null;
             if (SIMPLE[xt]) push(styleOf(x), tess(x, tol), e); else if (TEXTY[xt]) pushText(asText(x), e);
             else if (xt === 'hatch') putHatch(x, j, e); else putDim(x, j, e);
-          });
+          }); CP = null;
           return done(e);
         }
         return false;

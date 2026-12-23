@@ -299,6 +299,10 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
         for _ in 0..9 { BS!(); } B!(); B!(); for _ in 0..4 { BS!(); } B!(); BS!();
         if ver >= R2007 { B!(); } if ver >= R2010 { B!(); BD!(); T!(); BD!(); T!(); }
         H!(); H!(); for k in ["DIMBLK", "DIMBLK1", "DIMBLK2"] { v.push((k, HVal::N(H!()))); } // khối mũi tên hiện hành
+        if ver >= R2004 { // tới XCLIPFRAME
+            if ver >= R2007 { H!(); H!(); H!(); } BS!(); BS!(); for _ in 0..12 { H!(); } BS!(); BS!(); T!(); T!(); for _ in 0..5 { H!(); } if ver >= R2007 { H!(); } if ver >= R2013 { H!(); }
+            BL!(); BS!(); if BS!() == 3 { H!(); } T!(); T!(); r.rc(); r.rc(); r.rc(); v.push(("XCLIPFRAME", HVal::N(r.rc() as f64)));
+        }
     }
     v
 }
@@ -821,7 +825,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         mls.insert(hk(*h), g);
     }
     // Khối động: có đồ thị đánh giá → INSERT có từ điển mở rộng chứa AcDbBlockRepresentation
-    let has_graph = objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_EVALUATION_GRAPH" | "ACDBASSOC2DCONSTRAINTGROUP")); // khối động hoặc ràng buộc hình học
+    let has_graph = objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_EVALUATION_GRAPH" | "ACDBASSOC2DCONSTRAINTGROUP" | "SPATIAL_FILTER")); // khối động hoặc ràng buộc hình học
     let mut dynx: HashMap<u64, f64> = HashMap::new();
     if has_graph {
         for (h, o) in objs.iter() {
@@ -936,6 +940,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("TEXTSIZE") { if ok(x) && x > 0.0 { hd.push(("$TEXTSIZE", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("TILEMODE") { if ok(x) { hd.push(("$TILEMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("ATTMODE") { if ok(x) && (0.0..=2.0).contains(&x) { hd.push(("$ATTMODE", vec![("70", GV::N(x))])); } }
+        if let Some(x) = n("XCLIPFRAME") { if x == 0.0 || x == 1.0 { hd.push(("$XCLIPFRAME", vec![("280", GV::N(x))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "PLIMMAX") { if ok(*x) { hd.push(("$PLIMMAX", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "INSBASE") { if ok(*x) && ok(*y) && (*x != 0.0 || *y != 0.0) { hd.push(("$INSBASE", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
         if let Some(x) = n("DIMSCALE") { if ok(x) && x > 0.0 { hd.push(("$DIMSCALE", vec![("40", GV::N(x))])); } }
@@ -1023,7 +1028,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             } else if t == "XRECORD" {
                 let Some(Val::Bytes(bb)) = gv(o, K::data) else { continue };
                 let xg = xrec_g(bb, ver, cp);
-                if !(xg.iter().any(|q| q.0 == 1071) && xg.iter().filter(|q| q.0 == 70).count() >= 2) && !xg.iter().any(|q| q.0 == 1070) { continue; }
+                if !(xg.iter().any(|q| q.0 == 1071) && xg.iter().filter(|q| q.0 == 70).count() >= 2) && !xg.iter().any(|q| q.0 == 1070) && !xg.iter().any(|q| q.0 == 102 && matches!(&q.1, GV::S(s) if *s == lit("ACAD_INVERTEDCLIP_ROUNDTRIP"))) { continue; }
                 let mut g: G = Vec::new(); head(&mut g); g.push((100, GV::S(lit("AcDbXrecord")))); g.extend(xg);
                 recs.push((lit("XRECORD"), g));
             }
