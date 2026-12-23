@@ -1217,6 +1217,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
                 r.t();
                 let np = r.bl() as i64;
                 r.pos += np * 8;
+                if v >= R2007 { set(o, K::bunits, n(r.bs() as f64)); } // đơn vị của khối
             }
             set(o, K::nIns, n(n_ins as f64));
             Spec::BlockHeader { n_owned: no, xref: xref != 0, overlaid: overlaid != 0, n_ins }

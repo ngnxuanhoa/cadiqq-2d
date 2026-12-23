@@ -301,8 +301,8 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
         H!(); H!(); for k in ["DIMBLK", "DIMBLK1", "DIMBLK2"] { v.push((k, HVal::N(H!()))); } // khối mũi tên hiện hành
         if ver >= R2004 { // tới XCLIPFRAME
             if ver >= R2007 { H!(); H!(); H!(); } BS!(); BS!(); for _ in 0..12 { H!(); } BS!(); BS!(); T!(); T!(); for _ in 0..5 { H!(); } if ver >= R2007 { H!(); } if ver >= R2013 { H!(); }
-            BL!(); BS!(); if BS!() == 3 { H!(); } T!(); T!(); r.rc(); r.rc(); r.rc(); v.push(("XCLIPFRAME", HVal::N(r.rc() as f64)));
-        }
+            BL!(); v.push(("INSUNITS", HVal::N(BS!() as f64))); if BS!() == 3 { H!(); } T!(); T!(); r.rc(); r.rc(); r.rc(); v.push(("XCLIPFRAME", HVal::N(r.rc() as f64)));
+        } else { BS!(); BS!(); for _ in 0..13 { H!(); } BS!(); BS!(); T!(); T!(); for _ in 0..3 { H!(); } BL!(); v.push(("INSUNITS", HVal::N(BS!() as f64))); }
     }
     v
 }
@@ -764,11 +764,12 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let mut block_records: OMap<U16> = OMap::new();
     let mut block_reps: OMap<U16> = OMap::new();
     let mut true_names: OMap<U16> = OMap::new();
+    let mut bunits: OMap<U16> = OMap::new(); // đơn vị của khối (R2007+)
     let mut xrefs: OMap<U16> = OMap::new(); // khối tham chiếu ngoài → "A|đường dẫn" (gắn) / "O|đường dẫn" (chồng)
     for &b in &blocks {
         let nmu = upper(&bname[&b]);
         let key = hex(objs[b].0);
-        block_records.set(key, nmu.clone());
+        block_records.set(key, nmu.clone()); if let Some(x) = gn(&objs[b].1, K::bunits) { if x > 0.0 && x <= 24.0 { bunits.set(nmu.clone(), lit(&format!("{}", x as u32))); } }
         if let Some(Val::S(p)) = gv(&objs[b].1, K::xpath) { let mut v = lit(if truthy(gv(&objs[b].1, K::overlaid)) { "O|" } else { "A|" }); v.extend_from_slice(&s16(p, cp)); xrefs.set(nmu.clone(), v); }
         if let Some(eed) = garr(&objs[b].1, K::eed) {
             for e in eed {
@@ -839,7 +840,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         mls.insert(hk(*h), g);
     }
     // Khối động: có đồ thị đánh giá → INSERT có từ điển mở rộng chứa AcDbBlockRepresentation
-    let has_graph = objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_EVALUATION_GRAPH" | "ACDBASSOC2DCONSTRAINTGROUP" | "SPATIAL_FILTER")); // khối động hoặc ràng buộc hình học
+    let has_graph = objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_EVALUATION_GRAPH" | "ACDBASSOC2DCONSTRAINTGROUP" | "ACDBASSOCVARIABLE" | "SPATIAL_FILTER")); // khối động hoặc ràng buộc hình học
     let mut dynx: HashMap<u64, f64> = HashMap::new();
     if has_graph {
         for (h, o) in objs.iter() {
@@ -955,6 +956,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("TEXTSIZE") { if ok(x) && x > 0.0 { hd.push(("$TEXTSIZE", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("TILEMODE") { if ok(x) { hd.push(("$TILEMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("ATTMODE") { if ok(x) && (0.0..=2.0).contains(&x) { hd.push(("$ATTMODE", vec![("70", GV::N(x))])); } }
+        if let Some(x) = n("INSUNITS") { if (0.0..=24.0).contains(&x) { hd.push(("$INSUNITS", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("XCLIPFRAME") { if x == 0.0 || x == 1.0 { hd.push(("$XCLIPFRAME", vec![("280", GV::N(x))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "PLIMMAX") { if ok(*x) { hd.push(("$PLIMMAX", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "INSBASE") { if ok(*x) && ok(*y) && (*x != 0.0 || *y != 0.0) { hd.push(("$INSBASE", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
@@ -1069,6 +1071,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     out.key(K::blockReps); out.u8(18); out.u32(block_reps.list.len() as u32);
     for (k, v) in &block_reps.list { out.str16(k); out.str16(v); }
     if !true_names.list.is_empty() { out.key(K::trueNames); out.u8(18); out.u32(true_names.list.len() as u32); for (k, v) in &true_names.list { out.str16(k); out.str16(v); } }
+    if !bunits.list.is_empty() { out.key(K::bunits); out.u8(18); out.u32(bunits.list.len() as u32); for (k, v) in &bunits.list { out.str16(k); out.str16(v); } }
     if !xrefs.list.is_empty() { out.key(K::xrefs); out.u8(18); out.u32(xrefs.list.len() as u32); for (k, v) in &xrefs.list { out.str16(k); out.str16(v); } }
     // Trạng thái hiển thị (BLOCKVISIBILITYPARAMETER) → [{name, all, states:[{name, vis}]}] như bộ đọc DXF
     {

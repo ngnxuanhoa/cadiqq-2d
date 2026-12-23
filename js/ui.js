@@ -29,7 +29,7 @@
     SPLINE: '<path d="M3 17c3-10 6-10 9-3s6 7 9-6"/><circle cx="3" cy="17" r="1.2"/><circle cx="12" cy="14" r="1.2"/><circle cx="21" cy="8" r="1.2"/>',
     TEXT: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
     POINT: '<path d="M12 7v10M7 12h10"/><circle cx="12" cy="12" r="1.5"/>',
-    GCCOINCIDENT: '<path d="M4 4l7 7M20 4l-7 7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 15v6"/>', GCCOLLINEAR: '<path d="M3 21l7-7M14 10l7-7"/>', GCCONCENTRIC: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', GCFIX: '<rect x="5" y="11" width="14" height="9"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', GCPARALLEL: '<path d="M5 20L13 4M11 20l8-16"/>', GCPERPENDICULAR: '<path d="M3 20h18M12 20V4"/>', GCHORIZONTAL: '<path d="M3 12h18M3 8v8M21 8v8"/>', GCVERTICAL: '<path d="M12 3v18M8 3h8M8 21h8"/>', GCTANGENT: '<path d="M3 20h18"/><circle cx="12" cy="13" r="7"/>', GCEQUAL: '<path d="M5 9h14M5 15h14"/>', GCSYMMETRIC: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', AUTOCONSTRAIN: '<path d="M4 20h10V8M4 20V8h10"/><path d="M19 3v6M16 6h6"/>', DELCONSTRAINT: '<path d="M5 8h14M5 14h8M15 15l6 6M21 15l-6 6"/>', CONSTRAINTBAR: '<rect x="3" y="8" width="8" height="8"/><rect x="13" y="8" width="8" height="8"/>',
+    GCSMOOTH: '<path d="M3 20h6c6 0 5-15 12-15"/><circle cx="9" cy="20" r="1.8"/>', GCCOINCIDENT: '<path d="M4 4l7 7M20 4l-7 7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 15v6"/>', GCCOLLINEAR: '<path d="M3 21l7-7M14 10l7-7"/>', GCCONCENTRIC: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', GCFIX: '<rect x="5" y="11" width="14" height="9"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', GCPARALLEL: '<path d="M5 20L13 4M11 20l8-16"/>', GCPERPENDICULAR: '<path d="M3 20h18M12 20V4"/>', GCHORIZONTAL: '<path d="M3 12h18M3 8v8M21 8v8"/>', GCVERTICAL: '<path d="M12 3v18M8 3h8M8 21h8"/>', GCTANGENT: '<path d="M3 20h18"/><circle cx="12" cy="13" r="7"/>', GCEQUAL: '<path d="M5 9h14M5 15h14"/>', GCSYMMETRIC: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', AUTOCONSTRAIN: '<path d="M4 20h10V8M4 20V8h10"/><path d="M19 3v6M16 6h6"/>', DELCONSTRAINT: '<path d="M5 8h14M5 14h8M15 15l6 6M21 15l-6 6"/>', CONSTRAINTBAR: '<rect x="3" y="8" width="8" height="8"/><rect x="13" y="8" width="8" height="8"/>',
     MOVE: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
     COPY: '<rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/>',
     ROTATE: '<path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M17 2v4h4"/>',
@@ -183,8 +183,8 @@
       { t: 'Mẫu chuyên ngành', big: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
     ],
     param: [
-      { t: 'Ràng buộc hình học', big: [['AUTOCONSTRAIN', 'Tự gắn']], sm: [['GCCOINCIDENT', 'Trùng điểm'], ['GCCOLLINEAR', 'Thẳng hàng'], ['GCCONCENTRIC', 'Đồng tâm'], ['GCFIX', 'Cố định'], ['GCPARALLEL', 'Song song'], ['GCPERPENDICULAR', 'Vuông góc'], ['GCHORIZONTAL', 'Ngang'], ['GCVERTICAL', 'Đứng'], ['GCTANGENT', 'Tiếp tuyến'], ['GCSYMMETRIC', 'Đối xứng'], ['GCEQUAL', 'Bằng nhau']] },
-      { t: 'Ràng buộc kích thước (khối)', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['PARAMETERS', 'Tham số'], ['BTABLE', 'Bảng thuộc tính']] },
+      { t: 'Ràng buộc hình học', big: [['AUTOCONSTRAIN', 'Tự gắn']], sm: [['GCCOINCIDENT', 'Trùng điểm'], ['GCCOLLINEAR', 'Thẳng hàng'], ['GCCONCENTRIC', 'Đồng tâm'], ['GCFIX', 'Cố định'], ['GCPARALLEL', 'Song song'], ['GCPERPENDICULAR', 'Vuông góc'], ['GCHORIZONTAL', 'Ngang'], ['GCVERTICAL', 'Đứng'], ['GCTANGENT', 'Tiếp tuyến'], ['GCSYMMETRIC', 'Đối xứng'], ['GCSMOOTH', 'Làm trơn'], ['GCEQUAL', 'Bằng nhau']] },
+      { t: 'Ràng buộc kích thước', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['PARAMETERS', 'Tham số'], ['BTABLE', 'Bảng thuộc tính']] },
       { t: 'Quản lý ràng buộc', big: [['DELCONSTRAINT', 'Xoá ràng buộc']], sm: [['CONSTRAINTBAR', 'Hiện/ẩn ký hiệu']] },
     ],
     view: [
@@ -639,11 +639,11 @@
             if (D.flip) { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = e.dyn && e.dyn.flip ? '1' : '0'; sf.addEventListener('change', () => setDyn({ flip: sf.value === '1' })); row('Lật', sf); }
             if (D.stretch) num('Khoảng cách kéo giãn', () => (e.dyn && typeof e.dyn.dist === 'number' ? e.dyn.dist : G.dist(D.stretch.p1, D.stretch.p2)), (v) => { if (v > 0) e.dyn = Object.assign({}, e.dyn || {}, { dist: v }); });
             if (D.array && D.stretch) row('Số phần tử mảng', h('input', { value: String(B.arrayCount(D, e)), readonly: true }));
-            if (D.lookup && D.lookup.rows && D.lookup.rows.length) {
-              const sl = h('select', { 'data-noi18n': true }); const cur = B.lookupRow(blk, e);
+            const LT = B.lookTables(D); for (const T of LT) {
+              const sl = h('select', { 'data-noi18n': true }); const cur = B.lookupRow(blk, e, T);
               if (!cur) sl.append(h('option', { value: '' }, CAD.t('(tuỳ chỉnh)')));
-              D.lookup.rows.forEach((r, i) => sl.append(h('option', { value: String(i) }, r.label))); sl.value = cur ? String(D.lookup.rows.indexOf(cur)) : '';
-              sl.addEventListener('change', () => { const r = D.lookup.rows[+sl.value]; if (r) app.commit('PROPS', () => { B.keepPlace(e, d, () => B.applyLookup(e, r)); }); }); row('Bảng tra', sl);
+              T.rows.forEach((r, i) => sl.append(h('option', { value: String(i) }, r.label))); sl.value = cur ? String(T.rows.indexOf(cur)) : '';
+              sl.addEventListener('change', () => { const r = T.rows[+sl.value]; if (r) app.commit('PROPS', () => { B.keepPlace(e, d, () => B.applyLookup(e, r)); }); }); row(LT.length > 1 || T.name ? B.lookName(T, LT.indexOf(T)) : 'Bảng tra', sl);
             }
             if (D.xy) {
               num('Giá trị X (XY)', () => B.xyVal(D, e).x, (v) => { e.dyn = Object.assign({}, e.dyn || {}, { xy: { x: v, y: B.xyVal(D, e).y } }); });
@@ -1275,7 +1275,7 @@
       };
       { let g = null; for (const el of grid.children) { if (el.classList.contains('blkGroup')) g = el.textContent === 'Khối trong bản vẽ' || el.textContent === T('Khối trong bản vẽ') ? '*own' : Object.keys(groups).find((x) => el.textContent === 'Thư viện ' + x || el.textContent === T('Thư viện ' + x)); if (g) el.dataset.g = g; } }
       q.addEventListener('input', filter); gs.addEventListener('change', filter);
-      const wrap = h('div', {}, h('div', { style: 'display:flex;gap:8px;margin-bottom:8px' }, q, gs), grid);
+      const wrap = h('div', {}, h('div', { style: 'display:flex;gap:8px;margin-bottom:8px' }, q, gs, h('button', { class: 'btn', onclick: () => { close(); app.pickXrefAttach(true); } }, 'Chèn từ tệp…')), grid);
       const close = this.modal('Thư viện khối & ký hiệu', wrap);
       setTimeout(() => q.focus(), 0);
     }

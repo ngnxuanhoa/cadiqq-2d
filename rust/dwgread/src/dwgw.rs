@@ -1438,14 +1438,23 @@ fn write_assoc(ty: &str, c: &mut Cur, d: &mut BW, hw: &mut BW) {
                         hw.h(4, c.hx(330)); d.blf(c.n(90));
                         match &cl[13..] {
                             "ImplicitPoint" => { d.rc(tu32(c.n(280))); d.blf(c.n(90)); d.blf(c.n(90)); }
+                            "Point" => { let p = c.p3(10); d.bd3(p); }
+                            "Ellipse" | "BoundedEllipse" => { let p = c.p3(10); d.bd3(p); let p = c.p3(11); d.bd3(p); d.bd(c.n(40)); if cl.ends_with("BoundedEllipse") { let p = c.p3(10); d.bd3(p); let p = c.p3(11); d.bd3(p); } }
+                            "Spline" => {
+                                d.b(truthy(c.n(70))); d.b(truthy(c.n(70))); d.blf(c.n(90)); d.bd(c.n(40));
+                                for k in 0..3 { let n = (c.n(90) as i32).max(0); d.bl(n); d.blf(c.n(90)); d.blf(c.n(90)); for _ in 0..n { if k < 2 { d.bd(c.n(40)); } else { let p = c.p3(10); d.bd3(p); } } }
+                                let n = (c.n(90) as i32).max(0); d.bl(n); for _ in 0..n { d.blf(c.n(90)); }
+                            }
+                            "RigidSet" => { d.b(truthy(c.n(290))); for _ in 0..16 { d.bd(c.n(40)); } let n = (c.n(90) as i32).max(0); d.bl(n); for _ in 0..n { d.blf(c.n(90)); } }
                             "Circle" | "Arc" => { for _ in 0..3 { let p = c.p3(10); d.bd3(p); } for _ in 0..3 { d.bd(c.n(40)); } let x = c.n(40); if v13 { d.bd(x); } if cl.ends_with("Arc") { let p = c.p3(10); d.bd3(p); let p = c.p3(11); d.bd3(p); } }
                             x => { for _ in 0..2 { let p = c.p3(10); d.bd3(p); } if x == "BoundedLine" { d.b(truthy(c.n(290))); let p = c.p3(10); d.bd3(p); let p = c.p3(11); d.bd3(p); } }
                         }
-                    } else {
+                    } else if cl == "AcHelpParameter" { d.bd(c.n(40)); d.b(truthy(c.n(290))); } else {
                         d.blf(c.n(90)); d.b(truthy(c.n(290))); d.b(truthy(c.n(290)));
                         match cl.as_str() {
                             "AcHorizontalConstraint" | "AcVerticalConstraint" => d.blf(c.n(90)),
-                            "AcDistanceConstraint" | "AcRadiusDiameterConstraint" | "AcAngleConstraint" => { hw.h(5, c.hx(340)); hw.h(5, c.hx(340)); d.rc(tu32(c.n(280))); if cl.starts_with("AcD") { let p = c.p3(10); d.bd3(p); } }
+                            "AcG2SmoothConstraint" => { let n = (c.n(90) as i32).max(0); d.bl(n); for _ in 0..n { d.blf(c.n(90)); } }
+                            "AcDistanceConstraint" | "AcRadiusDiameterConstraint" | "AcAngleConstraint" => { hw.h(5, c.hx(340)); hw.h(5, c.hx(340)); let k = tu32(c.n(280)); d.rc(k); if cl.starts_with("AcD") && k != 0 { let p = c.p3(10); d.bd3(p); } }
                             _ => {}
                         }
                     }
@@ -1455,10 +1464,12 @@ fn write_assoc(ty: &str, c: &mut Cur, d: &mut BW, hw: &mut BW) {
         return;
     }
     if ty.ends_with("DEPENDENCYBODY") { d.bsf(c.n(90)); d.bsf(c.n(90)); d.t(&c.s(1)); d.bsf(c.n(90)); return; }
-    d.bsf(c.n(90)); d.blf(c.n(90)); for _ in 0..4 { d.b(truthy(c.n(290))); } d.blf(c.n(90)); hw.h(4, c.hx(330)); d.b(truthy(c.n(290))); hw.h(4, c.hx(330)); hw.h(4, c.hx(330)); hw.h(3, c.hx(360)); d.blf(c.n(90));
+    d.bsf(c.n(90)); d.blf(c.n(90)); for _ in 0..4 { d.b(truthy(c.n(290))); } d.blf(c.n(90)); hw.h(4, c.hx(330)); let p = truthy(c.n(290)); d.b(p);
+    if p != 0 { d.t(&c.s(1)); d.bsf(c.n(90)); let n = (c.n(91) as i32).max(0); d.bl(n); for _ in 0..n { d.rc(tu32(c.n(281))); d.rc(tu32(c.n(280))); hw.h(4, c.hx(332)); } } // đường dẫn tới đối tượng trong tham chiếu khối
+    hw.h(4, c.hx(330)); hw.h(4, c.hx(330)); hw.h(3, c.hx(360)); d.blf(c.n(90));
     match ty {
         "ACDBASSOCVALUEDEPENDENCY" => { d.bsf(c.n(90)); d.t(&c.s(1)); variant(d, c, false); }
-        "ACDBASSOCGEOMDEPENDENCY" => { d.bsf(c.n(90)); d.b(truthy(c.n(290))); let s = c.s(1); if v13 { d.b(0); d.bl(if s == "AcDbAssocEdgePersSubentId" { 3 } else { 1 }); } else { d.t(&s); } if s == "AcDbAssocEdgePersSubentId" { for _ in 0..3 { d.blf(c.n(90)); } } d.b(truthy(c.n(290))); }
+        "ACDBASSOCGEOMDEPENDENCY" => { d.bsf(c.n(90)); d.b(truthy(c.n(290))); let s = c.s(1); if v13 { d.b(0); d.bl(match s.as_str() { "AcDbAssocEdgePersSubentId" => 3, "AcDbAssocSimplePersSubentId" => 2, _ => 1 }); } else { d.t(&s); } if s == "AcDbAssocEdgePersSubentId" { for _ in 0..3 { d.blf(c.n(90)); } } else if s == "AcDbAssocSimplePersSubentId" { c.n(90); d.bs(if v13 { 1 } else { 0 }); d.blf(c.n(90)); d.blf(c.n(90)); let f = truthy(c.n(290)); if v13 { d.b(f); } } d.b(truthy(c.n(290))); }
         _ => {}
     }
 }

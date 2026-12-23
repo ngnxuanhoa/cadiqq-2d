@@ -121,7 +121,10 @@ fn assoc_action(d: &mut D) {
     d.sub("AcDbAssocAction"); let v = d.r.bs(); d.push(90, Val::N(2.0)); d.bl(90); d.hd(330); d.hd(360); d.bl(90); d.bl(90); owned(d);
     if v > 1 { d.bs(90); d.bl(90); d.bs(90); if d.bl(90) != 0 { bad(d); } } else { for _ in 0..4 { d.z(90); } }
 }
-fn assoc_dep(d: &mut D) { d.sub("AcDbAssocDependency"); d.bs(90); d.bl(90); for _ in 0..4 { d.b(290); } d.bl(90); d.hd(330); d.b(290); d.hd(330); d.hd(330); d.hd(360); d.bl(90); }
+fn assoc_dep(d: &mut D) { d.sub("AcDbAssocDependency"); d.bs(90); d.bl(90); for _ in 0..4 { d.b(290); } d.bl(90); d.hd(330);
+    // đường dẫn tới đối tượng bên trong tham chiếu khối: tên lớp, số cấp, mỗi cấp hai cờ + handle
+    let p = d.r.b(); d.push(290, Val::N(p as f64)); if p != 0 { d.t(1); d.bs(90); let n = d.cnt(91); for _ in 0..n { d.rc(281); d.rc(280); d.hd(332); if !d.ok() { bad(d); return; } } }
+    d.hd(330); d.hd(330); d.hd(360); d.bl(90); }
 fn cgroup(d: &mut D, v13: bool) {
     assoc_action(d); d.bs(90); // (bản DXF cũng không in dấu lớp của nhóm)
     d.b(70); d.p3(10); d.p3(10); d.p3(10); d.hd(360);
@@ -141,11 +144,21 @@ fn cgroup(d: &mut D, v13: bool) {
             "AcConstrainedLine" | "AcConstrainedDatumLine" => { d.hd(330); d.bl(90); d.p3(10); d.p3(10); }
             "AcConstrainedBoundedLine" => { d.hd(330); d.bl(90); d.p3(10); d.p3(10); d.b(290); d.p3(10); d.p3(11); }
             "AcConstrainedCircle" | "AcConstrainedArc" => { d.hd(330); d.bl(90); for _ in 0..3 { d.p3(10); } for _ in 0..3 { d.bd(40); } if v13 { d.bd(40); } else { d.z(40); } if cs == "AcConstrainedArc" { d.p3(10); d.p3(11); } }
-            "AcPointCurveConstraint" | "AcPointCoincidenceConstraint" | "AcParallelConstraint" | "AcPerpendicularConstraint" | "AcCenterPointConstraint" | "AcColinearConstraint" | "AcTangentConstraint" | "AcMidPointConstraint"
+            "AcConstrainedPoint" => { d.hd(330); d.bl(90); d.p3(10); }
+            "AcConstrainedEllipse" | "AcConstrainedBoundedEllipse" => { d.hd(330); d.bl(90); d.p3(10); d.p3(11); d.bd(40); if cs == "AcConstrainedBoundedEllipse" { d.p3(10); d.p3(11); } }
+            "AcConstrainedSpline" => { // bậc, dung sai, ba mảng (số phần tử, sức chứa, bước nới): nút, trọng số, đỉnh; mã các nút điểm
+                d.hd(330); d.bl(90); d.b(70); d.b(70); d.bl(90); d.bd(40);
+                for k in 0..3 { let n = d.cnt(90); d.bl(90); d.bl(90); for _ in 0..n { if k < 2 { d.bd(40); } else { d.p3(10); } if !d.ok() { bad(d); return; } } }
+                let n = d.cnt(90); for _ in 0..n { d.bl(90); }
+            }
+            "AcConstrainedRigidSet" => { d.hd(330); d.bl(90); d.b(290); for _ in 0..16 { d.bd(40); } let n = d.cnt(90); for _ in 0..n { d.bl(90); } }
+            "AcHelpParameter" => { d.bd(40); d.b(290); }
+            "AcG2SmoothConstraint" => { d.bl(90); d.b(290); d.b(290); let n = d.cnt(90); for _ in 0..n { d.bl(90); } }
+            "AcEqualCurvatureConstraint" | "AcPointCurveConstraint" | "AcPointCoincidenceConstraint" | "AcParallelConstraint" | "AcPerpendicularConstraint" | "AcCenterPointConstraint" | "AcColinearConstraint" | "AcTangentConstraint" | "AcMidPointConstraint"
                 | "AcEqualRadiusConstraint" | "AcFixedConstraint" | "AcEqualLengthConstraint" | "AcConcentricConstraint" | "AcSymmetricConstraint" => { d.bl(90); d.b(290); d.b(290); }
             "AcHorizontalConstraint" | "AcVerticalConstraint" => { d.bl(90); d.b(290); d.b(290); d.bl(90); }
-            "AcDistanceConstraint" | "AcRadiusDiameterConstraint" | "AcAngleConstraint" => { d.bl(90); d.b(290); d.b(290); d.hd(340); d.hd(340); d.rc(280); if cs == "AcDistanceConstraint" { d.p3(10); } }
-            _ => bad(d) // lớp chưa có mẫu (điểm, elip, spline…)
+            "AcDistanceConstraint" | "AcRadiusDiameterConstraint" | "AcAngleConstraint" => { d.bl(90); d.b(290); d.b(290); d.hd(340); d.hd(340); let k = d.r.rc(); d.push(280, Val::N(k as f64)); if cs == "AcDistanceConstraint" && k != 0 { d.p3(10); } }
+            _ => bad(d) // lớp chưa có mẫu
         }
         if !d.ok() { bad(d); return; }
         let body = d.g.split_off(at); nodes.push((id, c, body));
@@ -190,8 +203,8 @@ fn raw_kind(d: &mut D, ty: &str, ev: (f64, f64), v13: bool) -> bool {
         "ACDBASSOCGEOMDEPENDENCY" => {
             assoc_dep(d); d.sub("AcDbAssocGeomDependency"); d.bs(90); d.b(290);
             // loại cạnh: tên lớp, từ R2013 là cờ 0 + mã số (1 = một cạnh, 3 = cạnh theo chỉ số)
-            let edge = if v13 { if d.r.b() != 0 { bad(d); return true; } match d.r.bl() { 1 => "AcDbAssocSingleEdgePersSubentId", 3 => "AcDbAssocEdgePersSubentId", _ => "" }.to_string() } else { d.r.t().to_string() }; let edge = edge.trim_end_matches('\0'); d.push(1, Val::L(edge.to_string()));
-            match edge { "AcDbAssocEdgePersSubentId" => { d.bl(90); d.bl(90); d.bl(90); } "AcDbAssocSingleEdgePersSubentId" => {} _ => bad(d) } d.b(290);
+            let edge = if v13 { if d.r.b() != 0 { bad(d); return true; } match d.r.bl() { 1 => "AcDbAssocSingleEdgePersSubentId", 2 => "AcDbAssocSimplePersSubentId", 3 => "AcDbAssocEdgePersSubentId", _ => "" }.to_string() } else { d.r.t().to_string() }; let edge = edge.trim_end_matches('\0'); d.push(1, Val::L(edge.to_string()));
+            match edge { "AcDbAssocEdgePersSubentId" => { d.bl(90); d.bl(90); d.bl(90); } "AcDbAssocSimplePersSubentId" => { d.r.bs(); d.push(90, Val::N(1.0)); d.bl(90); d.bl(90); if v13 { d.b(290); } else { d.z(290); } } "AcDbAssocSingleEdgePersSubentId" => {} _ => bad(d) } d.b(290);
         }
         "ASSOCDIMDEPENDENCYBODY" | "BLOCKPARAMDEPENDENCYBODY" => { d.sub("AcDbAssocDependencyBody"); d.bs(90); d.sub("AcDbImpAssocDimDependencyBodyBase"); d.bs(90); d.t(1); d.sub(if ty.starts_with('A') { "AcDbAssocDimDependencyBody" } else { "AcDbBlockParameterDependencyBody" }); d.bs(90); }
         "ACDBASSOC2DCONSTRAINTGROUP" => cgroup(d, v13),

@@ -205,7 +205,7 @@
       const ids = [...this.selection]; if (!ids.length) return; const d = this.doc;
       const ents = ids.map((id) => E.clone(d.get(id)));
       let b = G.bboxEmpty(); ents.forEach((e) => { b = G.bboxUnion(b, E.bbox(e, d)); });
-      this.clip = { ents, base: { x: b.minx, y: b.miny }, from: d, defs: clipDefs(d, ents) };
+      const sel = new Set(ids); this.clip = { ents, ids, cons: (d.cons || []).filter((c) => c.r.every((r) => sel.has(r[0]))), base: { x: b.minx, y: b.miny }, from: d, u: CAD.Units.here(d), defs: clipDefs(d, ents) };
       this.print(`Đã sao chép ${ents.length} đối tượng vào bộ nhớ tạm.`);
     },
     /** Đối tượng để dán vào bản vẽ hiện hành; dán sang bản vẽ khác: thêm khối, layer, kiểu còn thiếu (bản đích giữ định nghĩa trùng tên) */
@@ -221,11 +221,11 @@
     visit(ents); const S = d.syms, used = [ents, ...Object.values(blocks).map((b) => b.ents || [])].flat();
     const pick = (L, ty, f) => { const n = new Set(used.filter((e) => ty.includes(e.type) && e[f]).map((e) => U(e[f]))); return JSON.parse(JSON.stringify((L || []).filter((x) => n.has(U(x.n))))); };
     const dims = used.some((e) => e.type === 'dim'); const DL = dims ? CAD.Syms.dimList(d) : null;
-    return { blocks, layers: JSON.parse(JSON.stringify(d.layers.filter((l) => lay.has(U(l.name))))), ts: pick(S && S.ts, ['text', 'attdef'], 'style'),
+    return { u: CAD.Units.of(d), blocks, layers: JSON.parse(JSON.stringify(d.layers.filter((l) => lay.has(U(l.name))))), ts: pick(S && S.ts, ['text', 'attdef'], 'style'),
       ds: dims ? JSON.parse(JSON.stringify(DL.list.filter((x) => U(x.n) === U(DL.cur) || used.some((e) => e.type === 'dim' && U(e.dst) === U(x.n))).map((x) => Object.assign({ g: [] }, (S && S.ds || []).find((y) => U(y.n) === U(x.n)), { n: x.n, p: x.p })))) : [], dimCur: dims ? DL.cur : null };
   }
   function clipImport(d, D) {
-    for (const [k, b] of Object.entries(D.blocks)) if (!d.blocks[k]) d.blocks[k] = JSON.parse(JSON.stringify(b));
+    for (const [k, b] of Object.entries(D.blocks)) if (!d.blocks[k]) d.blocks[k] = CAD.Units.stamp(d, JSON.parse(JSON.stringify(b)), D.u == null ? CAD.Units.of(d) : D.u);
     for (const l of D.layers) if (!d.layer(l.name)) d.layers.push(Object.assign({}, l));
     const add = (f, L) => { if (!L.length) return; const S = CAD.Syms.ensure(d); for (const x of L) if (!S[f].some((y) => U(y.n) === U(x.n))) S[f].push(JSON.parse(JSON.stringify(x))); };
     add('ts', D.ts); if (D.ds.length > 1 || (D.ds[0] && U(D.ds[0].n) !== 'STANDARD') || d.syms) add('ds', D.ds);

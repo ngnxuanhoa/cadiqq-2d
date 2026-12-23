@@ -84,9 +84,9 @@
       this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
     }
     commit(label, fn) {
-      const cs = CAD.Cons.before(this.doc);
+      const cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer;
       this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); this.doc.touch(this.selection); // đối tượng đang chọn: báo chỉ mục xét lại
-      const q = CAD.Cons.after(this.doc, cs, label);
+      const q = CAD.Cons.after(this.doc, cs, label); if (this.doc.blockVer !== bv) { const n = CAD.Cons.refresh(this.doc); if (n) this.print(CAD.t(`${n} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`)); }
       if (q && q.failed) this.print('Không giải được ràng buộc hình học với thay đổi này: hình được trả về như trước.', 'err');
       if (q && q.dropped) this.print(CAD.t(`${q.dropped} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`));
       const a = CAD.Hatch.updateAssoc(this.doc); if (a.dropped) this.print(CAD.t(`${a.dropped} mặt cắt đã bỏ liên kết (không dò lại được đường bao).`));
@@ -169,23 +169,25 @@
       inp.click();
     }
     /** Gắn bản vẽ tham chiếu (XATTACH): chọn tệp → đọc → hộp thoại tên, kiểu, đường dẫn → lệnh hỏi điểm chèn */
-    pickXrefAttach() {
+    pickXrefAttach(ins) {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.dwg,.dxf,.DWG,.DXF';
-      inp.addEventListener('change', () => { if (inp.files.length) this.attachXref(inp.files[0]); }); inp.click();
+      inp.addEventListener('change', () => { if (inp.files.length) this.attachXref(inp.files[0], ins); }); inp.click();
     }
-    async attachXref(f) {
+    /** ins: chèn bản vẽ thành khối (INSERT) thay vì gắn tham chiếu */
+    async attachXref(f, ins) {
       const d = this.doc, X = CAD.Xref, U = (s) => String(s || '').toUpperCase(); const at = (native && native.pathOf && native.pathOf(f)) || '';
       if (d.edit) { this.print('Hãy đóng phiên sửa khối (BCLOSE / REFCLOSE) trước.', 'err'); return; }
-      if (at && U(at) === U(d.filePath)) { this.print('Không gắn được bản vẽ vào chính nó.', 'err'); return; }
-      const go = (o) => { if (this.doc !== d) return; this.xattach = o; this.runCommand('XATTACH'); this.focusCanvas(); };
-      const old = X.sameFile(d, at); if (old) { this.print(`"${old.name}" đã gắn vào bản vẽ: chèn thêm một chỗ nữa.`); go({ name: old.name }); return; }
+      if (!ins && at && U(at) === U(d.filePath)) { this.print('Không gắn được bản vẽ vào chính nó.', 'err'); return; }
+      const go = (o) => { if (this.doc !== d) return; if (ins) { this.insfile = o; this.runCommand('INSERT'); this.focusCanvas(); return; } this.xattach = o; this.runCommand('XATTACH'); this.focusCanvas(); };
+      const old = ins ? null : X.sameFile(d, at); if (old) { this.print(`"${old.name}" đã gắn vào bản vẽ: chèn thêm một chỗ nữa.`); go({ name: old.name }); return; }
       let xd, sub;
       try {
         xd = new CAD.Doc(); CAD.DXF.load(xd, new Uint8Array(await f.arrayBuffer()));
-        sub = await X.resolve(xd, async (p, base) => (native && native.xrefRead ? native.xrefRead(p, base || '') : null), at, null, [U(d.filePath), U(at)].filter(Boolean));
+        sub = await X.resolve(xd, async (p, base) => (native && native.xrefRead ? native.xrefRead(p, base || '') : null), at, null, [ins ? '' : U(d.filePath), U(at)].filter(Boolean));
       } catch (e) { this.print(`Không đọc được "${f.name}": ${e.message}`, 'err'); return; } finally { CAD.curDoc = this.doc; }
       if (this.doc !== d) return;
       const bad = sub.filter((r) => r.st !== 'ok'); if (bad.length) this.print(`Tham chiếu bên trong "${f.name}" chưa nạp được: ${bad.map((r) => r.name).join(', ')}.`, 'err');
+      if (ins) { go({ name: X.fileOf(f.name).replace(/\.\w+$/, '').replace(/[<>/\\":;?*|,=`]/g, '_').trim().slice(0, 240) || 'Block', at, xd }); return; }
       this.ui.xattachDialog({ name: X.freeName(d, f.name), file: at || f.name, full: at, rel: X.relPath(d.filePath, at) }, (o) => go(Object.assign(o, { at, xd })));
     }
     pickPatFiles() {
@@ -451,7 +453,7 @@
       if (this.win) { this.finishWindow(w, ev.shiftKey); return; }
       if (!this.cmd) { const g = this.gripAt(sx, sy); if (g) { this.startGrip(g); return; } }
       const hc = !this.cmd && CAD.Cons.barAt(this.view, sx, sy); // ký hiệu ràng buộc: xem tên, xoá
-      if (hc) { const nm = CAD.t(CAD.Cons.NAMES[hc.k]); this.ui.pickMenu(sx, sy, [...(CAD.Cons.isDim(hc) && this.doc.edit && this.doc.edit.kind === 'BEDIT' ? [{ label: CAD.t('Sửa giá trị…'), act: () => { CAD.Commands.vars.parPick = hc.n; this.runCommand('PARAMETERS'); } }] : []), { label: CAD.t(`Xoá ràng buộc: ${nm}`), act: () => { this.commit('DELCONSTRAINT', () => CAD.Cons.remove(this.doc, hc)); this.view.hotCons = null; } }]); return; }
+      if (hc) { const nm = CAD.t(CAD.Cons.NAMES[hc.k]); this.ui.pickMenu(sx, sy, [...(CAD.Cons.isDim(hc) && CAD.Cons.cpOf(this.doc) ? [{ label: CAD.t('Sửa giá trị…'), act: () => { CAD.Commands.vars.parPick = hc.n; this.runCommand('PARAMETERS'); } }] : []), { label: CAD.t(`Xoá ràng buộc: ${nm}`), act: () => { this.commit('DELCONSTRAINT', () => CAD.Cons.remove(this.doc, hc)); this.view.hotCons = null; } }]); return; }
       const e = this.pick(sx, sy);
       if (e) {
         for (const id of this.grpIds([e.id])) { if (ev.shiftKey) this.selection.delete(id); else this.selection.add(id); }
@@ -496,8 +498,8 @@
         return;
       }
       if (ck === 'look' && this.ui && this.ui.pickMenu) { // bảng tra: chọn một dòng
-        const blk = d.blocks[String(eL.name).toUpperCase()]; const cur = B0.lookupRow(blk, eL); const s = this.view.toScreen(g.pt);
-        this.ui.pickMenu(s.x, s.y, blk.dyn.lookup.rows.map((r) => ({ label: r.label, on: r === cur, act: () => { app.commit('GRIP', () => { d.touch(e0); B0.linkRef(e0, d); B0.keepPlace(e0, d, () => B0.applyLookup(e0, r)); }); app.print(CAD.t(`Bảng tra: ${r.label}`)); } })));
+        const blk = d.blocks[String(eL.name).toUpperCase()]; const T = B0.gripInfo(eL, d)[g.i].T, cur = B0.lookupRow(blk, eL, T); const s = this.view.toScreen(g.pt);
+        this.ui.pickMenu(s.x, s.y, T.rows.map((r) => ({ label: r.label, on: r === cur, act: () => { app.commit('GRIP', () => { d.touch(e0); B0.linkRef(e0, d); B0.keepPlace(e0, d, () => B0.applyLookup(e0, r)); }); app.print(CAD.t(`Bảng tra: ${r.label}`)); } })));
         return;
       }
       if (ck === 'cpt' && this.ui && this.ui.pickMenu) { // bảng thuộc tính: chọn một dòng
@@ -648,10 +650,12 @@
     pasteClip() {
       if (!this.clip) return; const clip = this.clip; const app = this;
       this.print('Lệnh: PASTECLIP', 'cmd');
+      const f = clip.from === this.doc ? 1 : CAD.Units.factor(clip.u, CAD.Units.here(this.doc)), at = (c) => M.mul(M.translate(c.x, c.y), M.mul([f, 0, 0, f, 0, 0], M.translate(-clip.base.x, -clip.base.y))); // dán sang bản vẽ khác đơn vị: đổi tỉ lệ
+      if (f !== 1) this.print(CAD.t(`Đổi đơn vị ${CAD.t(CAD.Units.name(clip.u))} → ${CAD.t(CAD.Units.name(CAD.Units.here(this.doc)))}: nhân tỉ lệ ${G.fmt(f, 6)}.`));
       const gen = (function* () {
-        const p = yield C.P('Chỉ định điểm chèn', { preview: (c) => clip.ents.slice(0, 300).map((e) => Object.assign(E.transform(E.clone(e), M.translate(c.x - clip.base.x, c.y - clip.base.y)), { _c: '#9fc5ff' })) });
+        const p = yield C.P('Chỉ định điểm chèn', { preview: (c) => clip.ents.slice(0, 300).map((e) => Object.assign(E.transform(E.clone(e), at(c)), { _c: '#9fc5ff' })) });
         if (!C.isPt(p)) return;
-        app.commit('PASTE', () => { app.selection.clear(); for (const e of app.clipEnts(clip)) { const x = E.transform(E.clone(e), M.translate(p.x - clip.base.x, p.y - clip.base.y)); delete x.id; app.doc.add(x, true); app.selection.add(x.id); } });
+        app.commit('PASTE', () => { const to = new Map(); let n = 0; app.selection.clear(); for (const e of app.clipEnts(clip)) { const i = clip.ents.indexOf(e), x = E.transform(E.clone(e), at(p)); delete x.id; app.doc.add(x, true); app.selection.add(x.id); to.set(clip.ids[i < 0 ? n : i], x.id); n++; } CAD.Cons.copy(app.doc, to, at(p), clip.cons || []); });
       })();
       this.startGen('PASTECLIP', gen);
     }
@@ -760,7 +764,7 @@
       const M = parts.meta, d = new CAD.Doc();
       for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
       const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, syms: M.syms, cons: M.cons });
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
       d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
       return M.st;
     }

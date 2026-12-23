@@ -88,9 +88,13 @@
   };
   /** Số cột × hàng của mảng XY */
   const xyCount = (D, e) => { const A = D.xy.array, v = xyVal(D, e); const f = (L, g) => (g > 1e-12 ? Math.max(1, Math.min(1000, Math.floor(Math.abs(L) / g + 1e-9))) : 1); return { nx: f(v.x, A.gx), ny: f(v.y, A.gy) }; };
-  /** Dòng bảng tra khớp giá trị hiện tại của tham chiếu (hoặc null: "tuỳ chỉnh") */
-  function lookupRow(blk, e) {
-    const D = blk.dyn, T = D && D.lookup; if (!T || !T.rows || !T.rows.length) return null;
+  /** Các bảng tra của khối: D.lookup là bảng đầu, D.lookups là các bảng thêm ({ rows, name, at, id }) */
+  const lookTables = (D) => (D ? [D.lookup, ...(D.lookups || [])].filter((T) => T && T.rows && T.rows.length) : []);
+  const setLookTables = (D, L) => { delete D.lookup; delete D.lookups; if (L.length) D.lookup = L[0]; if (L.length > 1) D.lookups = L.slice(1); };
+  const lookName = (T, i) => T.name || (i ? 'Lookup' + (i + 1) : 'Lookup');
+  /** Dòng bảng tra khớp giá trị hiện tại của tham chiếu (hoặc null: "tuỳ chỉnh"); không nêu bảng: bảng đầu */
+  function lookupRow(blk, e, T0) {
+    const D = blk.dyn, T = T0 || (D && D.lookup); if (!T || !T.rows || !T.rows.length) return null;
     const near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
     const cur = { dist: D.stretch ? stretchLen(D, e) : null, ang: D.rot ? (e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang : D.rot.a0 || 0) : null, flip: !!(e.dyn && e.dyn.flip),
       vis: D.vis && D.vis.states && D.vis.states.length ? visState(blk, e).name : null, xy: D.xy ? xyVal(D, e) : null, polar: D.polar ? polarVal(D, e) : null };
@@ -268,7 +272,7 @@
   const cpLive = new WeakMap();
   const sameGeom = (A, L, doc) => {
     A = A.filter((x) => x.type !== 'attdef'); L = L.filter((x) => x.type !== 'attdef'); if (A.length !== L.length) return false; const bx = (Q) => Q.reduce((b, x) => G.bboxUnion(b, E.bbox(x, doc)), G.bboxEmpty()); const b = bx(L); if (!G.bboxValid(b)) return !L.length; const tol = 1e-6 * Math.max(1, b.maxx - b.minx, b.maxy - b.miny, Math.abs(b.maxx), Math.abs(b.maxy));
-    return A.every((x, i) => { const y = L[i]; if (x.type !== y.type) return false; const p = CAD.Cons.varsOf(x), q = CAD.Cons.varsOf(y); if (p && q) return p.length === q.length && p.every((v, j) => Math.abs(v - q[j]) <= tol); const m = E.bbox(x, doc), n = E.bbox(y, doc); return ['minx', 'miny', 'maxx', 'maxy'].every((k) => Math.abs(m[k] - n[k]) <= tol * 100); });
+    return A.every((x, i) => { const y = L[i]; if (x.type !== y.type) return false; const V = /^(line|circle|arc|pline)$/.test(x.type), p = V && CAD.Cons.varsOf(x), q = V && CAD.Cons.varsOf(y); if (p && q) return p.length === q.length && p.every((v, j) => Math.abs(v - q[j]) <= tol); const m = E.bbox(x, doc), n = E.bbox(y, doc); return ['minx', 'miny', 'maxx', 'maxy'].every((k) => Math.abs(m[k] - n[k]) <= tol * 100); });
   };
   /** Tham số kích thước của tham chiếu: { def, cv, vis } — tham chiếu thẳng, hoặc khối *U do AutoCAD tính sẵn (khi hình giải lại khớp hình *U). null: không có */
   function cpRef(e, doc) {
@@ -403,7 +407,7 @@
   const userNameOk = (s) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(s) && !['__proto__', 'constructor', 'prototype'].includes(s);
   /** Khối có tham số kích thước (ràng buộc) hiện ở tham chiếu */
   const hasCp = (blk) => !!(blk && blk.dyn && blk.dyn.cp && (blk.dyn.cp.table || blk.dyn.cp.vars.some((q) => q.id != null)));
-  const isDyn = (blk) => !!(blk && blk.dyn && (hasCp(blk) || (blk.dyn.user && blk.dyn.user.length) || (blk.dyn.ag && blk.dyn.ag.params.length) || (blk.dyn.al && blk.dyn.al.length) || blk.dyn.bp || blk.dyn.flip || blk.dyn.stretch || blk.dyn.rot || blk.dyn.xy || blk.dyn.polar || (blk.dyn.lookup && blk.dyn.lookup.rows && blk.dyn.lookup.rows.length) || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
+  const isDyn = (blk) => !!(blk && blk.dyn && (hasCp(blk) || (blk.dyn.user && blk.dyn.user.length) || (blk.dyn.ag && blk.dyn.ag.params.length) || (blk.dyn.al && blk.dyn.al.length) || blk.dyn.bp || blk.dyn.flip || blk.dyn.stretch || blk.dyn.rot || blk.dyn.xy || blk.dyn.polar || lookTables(blk.dyn).length || (blk.dyn.vis && blk.dyn.vis.states && blk.dyn.vis.states.length)));
   /** Gán khoá ổn định (bk) cho đối tượng trong khối (dùng cho danh sách ẩn của trạng thái hiển thị) */
   function ensureKeys(list, taken) {
     const used = taken || new Set(); for (const x of list) if (x.bk) used.add(x.bk);
@@ -561,11 +565,12 @@
     if (D.flip) { const F = D.flip; const md = G.mid(F.p1, F.p2); out.push({ k: 'flip', p: M.apply(m, md), dir: M.vec(m, G.perp(G.norm(G.sub(F.p2, F.p1)))) }); }
     if (D.xy) out.push({ k: 'xy', p: M.apply(m, G.add(D.xy.p1, xyVal(D, e))) });
     if (D.polar) { const v = polarVal(D, e); out.push({ k: 'pol', p: M.apply(m, G.polar(D.polar.p1, v.a, v.d)) }); }
-    if ((D.vis && D.vis.states && D.vis.states.length > 1) || (D.lookup && D.lookup.rows && D.lookup.rows.length)) {
+    const LT = lookTables(D);
+    if ((D.vis && D.vis.states && D.vis.states.length > 1) || LT.length) {
       const b = E.bbox(e, d);
       if (G.bboxValid(b)) {
         if (D.vis && D.vis.states && D.vis.states.length > 1) out.push({ k: 'vis', p: { x: b.maxx, y: b.maxy } });
-        if (D.lookup && D.lookup.rows && D.lookup.rows.length) out.push({ k: 'look', p: { x: b.maxx, y: b.miny } });
+        LT.forEach((T, i) => out.push({ k: 'look', T, p: T.at ? M.apply(m, T.at) : { x: b.maxx, y: b.miny - i * (b.maxy - b.miny || b.maxx - b.minx) * 0.15 } }));
       }
     }
     return out;
@@ -599,7 +604,7 @@
       else if (P.t === 'flip') v = !R.vals[P.id];
       keepPlace(e, d, () => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [P.id]: v }) }); });
     }
-    else if (g.k === 'look') { const R = D.lookup.rows; const cur = lookupRow(blk, e); keepPlace(e, d, () => applyLookup(e, R[(R.indexOf(cur) + 1) % R.length])); }
+    else if (g.k === 'look') { const R = g.T.rows; const cur = lookupRow(blk, e, g.T); keepPlace(e, d, () => applyLookup(e, R[(R.indexOf(cur) + 1) % R.length])); }
     return e;
   };
   E.transform = (e, m) => {
@@ -624,15 +629,15 @@
     const key = name.toUpperCase();
     const list = ents.map((e) => { const c = E.transform(E.clone(e), M.translate(-basePt.x, -basePt.y)); delete c.id; return c; });
     const blk = doc.blocks[key] = { name, base: { x: 0, y: 0 }, ents: list };
-    if (doc.cons && CAD.Cons) { const to = new Map(); ensureKeys(list); ents.forEach((e, i) => { if (e.id != null) to.set(e.id, list[i].bk); }); CAD.Cons.setCons(blk, CAD.Cons.remap(doc.cons, to)); } // ràng buộc nằm trọn trong các đối tượng đi theo vào khối
+    if (doc.cons && CAD.Cons) { const to = new Map(); ensureKeys(list); ents.forEach((e, i) => { if (e.id != null) to.set(e.id, list[i].bk); }); const C = CAD.Cons, cp0 = C.cpOf(doc); let L = C.remap(doc.cons, to); if (!cp0) L = L.filter((c) => !C.isDim(c)); C.setCons(blk, L); const cp = C.cpFor(cp0, L); if (cp) blk.dyn = { cp }; } // ràng buộc nằm trọn trong các đối tượng đi theo vào khối
     doc.blockVer = (doc.blockVer || 0) + 1;
     return doc.blocks[key];
   }
-  /** Phá vỡ khối: chép ràng buộc của định nghĩa cho các mảnh đã thêm vào bản vẽ (như AutoCAD). Trả về số ràng buộc */
+  /** Phá vỡ khối: chép ràng buộc hình học của định nghĩa cho các mảnh đã thêm vào bản vẽ; kích thước ràng buộc bị bỏ (như AutoCAD). Trả về số ràng buộc */
   function explodeCons(doc, e, parts) {
     const C = CAD.Cons, blk = blockOf(e, doc); if (!C || !blk || !blk.cons || e.type !== 'insert') return 0;
     const to = new Map([...C.keyMap(parts)].map(([k, x]) => [k, x.id])), ids = new Map(parts.map((x) => [x.id, x]));
-    const L = C.settle(C.remap(C.transformCons(blk.cons.filter((c) => !C.isDim(c)), insMatrix(e, blk)), to), ids, true); if (L.length) doc.cons = [...(doc.cons || []), ...L]; return L.length;
+    C.use(doc); return C.adopt(doc, C.settle(C.remap(C.transformCons(blk.cons.filter((c) => !C.isDim(c)), insMatrix(e, blk)), to), ids, true), true);
   }
   /** Các khối đang được dùng (kể cả lồng nhau) */
   function usedNames(doc) {
@@ -691,7 +696,7 @@
   function fromLibrary(doc, name) {
     const k = String(name).toUpperCase(); const lib = LIBRARY[k]; if (!lib) return null;
     for (const e of lib.ents) if (e.layer !== '0') doc.ensureLayer(e.layer);
-    doc.blocks[k] = { name: k, base: { x: 0, y: 0 }, ents: lib.ents.map(E.clone) }; doc.blockVer = (doc.blockVer || 0) + 1;
+    doc.blocks[k] = CAD.Units.stamp(doc, { name: k, base: { x: 0, y: 0 }, ents: lib.ents.map(E.clone) }, 4); doc.blockVer = (doc.blockVer || 0) + 1;
     if (lib.dyn) doc.blocks[k].dyn = JSON.parse(JSON.stringify(lib.dyn)); // khối động (trạng thái hiển thị, lật, kéo giãn)
     return doc.blocks[k];
   }
@@ -774,15 +779,15 @@
 
   /* ---------- WBLOCK: bản vẽ mới chỉ chứa một khối / các đối tượng chọn ---------- */
   function wblockDoc(doc, src) {
-    const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); if (doc.syms) out.syms = E.clone(doc.syms); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion;
+    const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); if (doc.syms) out.syms = E.clone(doc.syms); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion; out.units = CAD.Units.of(doc);
     let ents, cons = null; const bp = src.base || { x: 0, y: 0 }, C = CAD.Cons;
-    if (src.block) { const blk = doc.blocks[String(src.block).toUpperCase()]; if (!blk) return null; ents = stripIds(blk.ents).map((x) => E.transform(x, M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0)))); if (blk.cons) { const km = C.keyMap(ents); cons = [blk.cons.filter((c) => !C.isDim(c)), km]; } }
-    else { ents = stripIds(src.ents || []).map((x) => E.transform(x, M.translate(-bp.x, -bp.y))); if (doc.cons) cons = [doc.cons, new Map((src.ents || []).map((x, i) => [x.id, ents[i]]))]; }
+    if (src.block) { const blk = doc.blocks[String(src.block).toUpperCase()]; if (!blk) return null; out.units = CAD.Units.ofBlock(doc, blk); ents = stripIds(blk.ents).map((x) => E.transform(x, M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0)))); if (blk.cons) { const km = C.keyMap(ents); cons = [blk.cons, km, blk.dyn && blk.dyn.cp]; } }
+    else { ents = stripIds(src.ents || []).map((x) => E.transform(x, M.translate(-bp.x, -bp.y))); if (doc.cons) cons = [doc.cons, new Map((src.ents || []).map((x, i) => [x.id, ents[i]])), C.cpOf(doc)]; }
     // các khối được dùng (kể cả lồng nhau)
     const need = new Set(); const visit = (list) => { for (const x of list) if (x.type === 'insert') { const k = String(x.name).toUpperCase(); if (!need.has(k) && doc.blocks[k]) { need.add(k); visit(doc.blocks[k].ents); } } };
-    visit(ents); for (const k of need) out.blocks[k] = E.clone(doc.blocks[k]);
+    visit(ents); for (const k of need) out.blocks[k] = CAD.Units.stamp(out, E.clone(doc.blocks[k]), CAD.Units.of(doc)); if (out.units === 4) delete out.units;
     for (const x of ents) { if (x.layer && !out.layer(x.layer)) out.ensureLayer(x.layer); out.add(x, true); }
-    if (cons) C.setCons(out, C.settle(C.remap(cons[0], new Map([...cons[1]].map(([k, x]) => [k, x.id]))), new Map(ents.map((x) => [x.id, x]))));
+    if (cons) { C.use(out); let L = C.settle(C.remap(cons[0], new Map([...cons[1]].map(([k, x]) => [k, x.id]))), new Map(ents.map((x) => [x.id, x]))); const cp = C.cpFor(cons[2], L); if (cp) out.cp = cp; else L = L.filter((c) => !C.isDim(c)); C.setCons(out, L); }
     out.blockVer++; out.dirty = false;
     return out;
   }
@@ -864,5 +869,5 @@
 
   CAD.Blocks = { nearChild, expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
-    USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
+    lookTables, setLookTables, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

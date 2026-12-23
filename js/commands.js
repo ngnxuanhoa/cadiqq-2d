@@ -547,13 +547,12 @@
     cad.commit('ERASE', () => cad.doc.remove(ids)); cad.print(`Đã xoá ${ids.length} đối tượng.`);
   });
 
+  /** Chép các đối tượng ids theo phép biến hình m, kèm ràng buộc giữa chúng (như AutoCAD) */
+  const copyEnts = (d, ids, m) => { const to = new Map(); for (const id of ids) { const e = d.get(id); if (!e) continue; const c = E.transform(E.clone(e), m); delete c.id; d.add(c, true); to.set(id, c.id); } CAD.Cons.copy(d, to, m); return to; };
   function* xform(cad, name, copyDefault) {
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
     const apply = (m) => {
-      for (const id of ids) {
-        const e = cad.doc.get(id); if (!e) continue;
-        if (copyDefault) { const c = E.transform(E.clone(e), m); delete c.id; cad.doc.add(c, true); } else E.transform(e, m);
-      }
+      if (copyDefault) copyEnts(cad.doc, ids, m); else for (const id of ids) { const e = cad.doc.get(id); if (e) E.transform(e, m); }
       cad.doc.emit('change');
     };
     const base = yield P('Chỉ định điểm gốc', { keywords: ['Displacement'] }); if (base == null) return;
@@ -581,7 +580,7 @@
       if (a === 'Reference') { const r = yield A('Góc tham chiếu:', { base }); if (typeof r !== 'number') return; ref = G.rad(r); continue; }
       if (typeof a !== 'number') return;
       const m = M.rotate(base, G.rad(a) - ref);
-      cad.commit('ROTATE', () => { for (const id of ids) { const e = cad.doc.get(id); if (copy) { const c = E.transform(E.clone(e), m); delete c.id; cad.doc.add(c, true); } else E.transform(e, m); } cad.doc.emit('change'); });
+      cad.commit('ROTATE', () => { if (copy) copyEnts(cad.doc, ids, m); else for (const id of ids) E.transform(cad.doc.get(id), m); cad.doc.emit('change'); });
       return;
     }
   });
@@ -597,12 +596,12 @@
         const r = yield D('Chiều dài tham chiếu:', { base, def: 1 }); if (typeof r !== 'number' || r <= 0) return;
         const n = yield D('Chiều dài mới:', { base }); if (typeof n !== 'number' || n <= 0) return;
         const m = M.scale(base, n / r);
-        cad.commit('SCALE', () => { for (const id of ids) { const e = cad.doc.get(id); if (copy) { const c = E.transform(E.clone(e), m); delete c.id; cad.doc.add(c, true); } else E.transform(e, m); } cad.doc.emit('change'); });
+        cad.commit('SCALE', () => { if (copy) copyEnts(cad.doc, ids, m); else for (const id of ids) E.transform(cad.doc.get(id), m); cad.doc.emit('change'); });
         return;
       }
       if (typeof k !== 'number' || k <= 0) return;
       const f = k / refLen; const m = M.scale(base, f);
-      cad.commit('SCALE', () => { for (const id of ids) { const e = cad.doc.get(id); if (copy) { const c = E.transform(E.clone(e), m); delete c.id; cad.doc.add(c, true); } else E.transform(e, m); } cad.doc.emit('change'); });
+      cad.commit('SCALE', () => { if (copy) copyEnts(cad.doc, ids, m); else for (const id of ids) E.transform(cad.doc.get(id), m); cad.doc.emit('change'); });
       return;
     }
   }, { distIsFactor: true });
@@ -614,7 +613,7 @@
     const er = yield K('Xoá đối tượng nguồn?', ['Yes', 'No'], { def: 'No' }); if (!er) return;
     const m = M.mirror(a, b);
     cad.commit('MIRROR', () => {
-      for (const id of ids) { const e = cad.doc.get(id); const c = E.transform(E.clone(e), m); delete c.id; cad.doc.add(c, true); }
+      copyEnts(cad.doc, ids, m);
       if (er === 'Yes') cad.doc.remove(ids); else cad.doc.emit('change');
     });
   });
@@ -1244,7 +1243,7 @@
       for (let r = 0; r < vars.arrRows; r++) for (let c = 0; c < vars.arrCols; c++) {
         if (!r && !c) continue;
         const m = M.translate(c * dc, r * dr);
-        for (const id of ids) { const x = E.transform(E.clone(cad.doc.get(id)), m); delete x.id; cad.doc.add(x, true); }
+        copyEnts(cad.doc, ids, m);
       }
       cad.doc.emit('change');
     });
@@ -1256,7 +1255,7 @@
     const fill = yield A('Góc lấp đầy (+ = ngược chiều kim đồng hồ)', { def: vars.arrFill }); if (typeof fill !== 'number') return; vars.arrFill = fill;
     const full = Math.abs(Math.abs(fill) - 360) < 1e-9; const step = G.rad(fill) / (full ? vars.arrN : vars.arrN - 1);
     cad.commit('ARRAYPOLAR', () => {
-      for (let i = 1; i < vars.arrN; i++) { const m = M.rotate(c, step * i); for (const id of ids) { const x = E.transform(E.clone(cad.doc.get(id)), m); delete x.id; cad.doc.add(x, true); } }
+      for (let i = 1; i < vars.arrN; i++) { copyEnts(cad.doc, ids, M.rotate(c, step * i)); }
       cad.doc.emit('change');
     });
   }
@@ -1952,8 +1951,11 @@
     cad.print(`Đã tạo khối "${name}" gồm ${ids.length} đối tượng.`);
   });
 
+  /** Hệ số đổi đơn vị khi chèn khối (khối và bản vẽ khác đơn vị), có báo cho người dùng */
+  const unitF = (cad, name) => { const U = CAD.Units, b = cad.doc.blocks[String(name).toUpperCase()], f = U.insert(cad.doc, b); if (f !== 1) cad.print(CAD.t(`Đổi đơn vị ${CAD.t(U.name(U.ofBlock(cad.doc, b)))} → ${CAD.t(U.name(U.here(cad.doc)))}: nhân tỉ lệ ${G.fmt(f, 6)}.`)); return f; };
+  def('INSERTFILE', ['CHENTEP'], 'Chèn bản vẽ khác (DWG, DXF) thành khối', function* (cad) { if (cad.pickXrefAttach) cad.pickXrefAttach(true); });
   def('INSERT', ['I', 'DDINSERT', 'CLASSICINSERT'], 'Chèn khối (kể cả thư viện ký hiệu)', function* (cad) {
-    const B = CAD.Blocks;
+    const B = CAD.Blocks, file = cad.insfile; cad.insfile = null;
     const listNames = () => {
       const own = Object.values(cad.doc.blocks).filter((b) => !b.name.startsWith('*') && !CAD.Xref.isDep(cad.doc, b.name)).map((b) => b.name);
       cad.print('Khối trong bản vẽ: ' + (own.length ? own.join(', ') : '(chưa có)'));
@@ -1961,9 +1963,14 @@
       for (const [g, l] of Object.entries(groups)) cad.print(`Thư viện ${g}: ${l.join(', ')}`);
     };
     let name;
-    for (;;) {
-      name = yield T('Tên khối (? = liệt kê):', { def: vars.lastBlock });
+    if (file) { // chèn cả bản vẽ thành khối
+      name = file.name; let use = false; const old = cad.doc.blocks[name.toUpperCase()];
+      if (old) { const lk = CAD.Xref.isLocked(cad.doc, name), k = lk ? 'New' : yield K(CAD.t(`Khối "${name}" đã có trong bản vẽ`), ['Use', 'Redefine', 'New'], { def: 'Redefine' }); if (!k) return; if (k === 'Use') use = true; else if (k === 'New') name = CAD.Xref.freeName(cad.doc, name); }
+      if (!use) { let b; cad.commit('INSERT', () => { b = CAD.Xref.importBlock(cad.doc, name, file.xd); }); name = b.name; if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry(); cad.print(CAD.t(`Đã đưa bản vẽ vào khối "${name}" (${b.ents.length} đối tượng).`), 'ok'); }
+    } else for (;;) {
+      name = yield T('Tên khối (? = liệt kê, ~ = chọn tệp):', { def: vars.lastBlock });
       if (!name) return; name = name.trim();
+      if (name === '~') { if (cad.pickXrefAttach) cad.pickXrefAttach(true); return; }
       if (name === '?') { listNames(); continue; }
       if (CAD.Xref.isDep(cad.doc, name)) { cad.print(`Khối "${name}" thuộc bản vẽ tham chiếu, không chèn riêng được.`, 'err'); continue; }
       if (cad.doc.blocks[name.toUpperCase()]) break;
@@ -1971,8 +1978,8 @@
       cad.print(`Không có khối "${name}". Gõ ? để xem danh sách.`, 'err');
     }
     vars.lastBlock = name;
-    let sc = 1, rot = 0;
-    const mkI = (p, s = sc, r = rot) => ({ type: 'insert', name, p: G.copy(p), sx: s, sy: s, rot: G.rad(r) });
+    let sc = 1, rot = 0; const uf = unitF(cad, name);
+    const mkI = (p, s = sc, r = rot) => ({ type: 'insert', name, p: G.copy(p), sx: s * uf, sy: s * uf, rot: G.rad(r) });
     if (cad.view && cad.view.scale) B.setAlignTol(() => 14 / cad.view.scale); const near = (c) => B.alignInsert(mkI(c), cad.doc); // khối có tham số Alignment ở điểm gốc: xoay theo đối tượng gần con trỏ
     let p;
     for (;;) {
@@ -2033,8 +2040,9 @@
     if (!o) { if (d.edit) { cad.print('Hãy đóng phiên sửa khối (BCLOSE / REFCLOSE) trước.', 'err'); return; } if (cad.pickXrefAttach) cad.pickXrefAttach(); return; }
     const have = d.blocks[o.name.toUpperCase()]; let bx, base;
     if (have) { base = have.base || { x: 0, y: 0 }; bx = E.bbox({ type: 'insert', name: o.name, p: base, sx: 1, sy: 1, rot: 0 }, d); } else { base = o.xd.insBase || { x: 0, y: 0 }; const cd = CAD.curDoc; CAD.curDoc = o.xd; try { bx = o.xd.modelExtents ? o.xd.modelExtents() : o.xd.extents(); } finally { CAD.curDoc = cd; } }
-    let sc = 1, rot = 0;
-    const box = (p, s = sc, r = rot) => { // khung bao của bản vẽ sẽ gắn
+    let sc = 1, rot = 0; const uf = have ? unitF(cad, o.name) : CAD.Units.factor(CAD.Units.of(o.xd), CAD.Units.of(d)); // khác đơn vị: tự nhân tỉ lệ
+    if (!have && uf !== 1) cad.print(CAD.t(`Đổi đơn vị ${CAD.t(CAD.Units.name(CAD.Units.of(o.xd)))} → ${CAD.t(CAD.Units.name(CAD.Units.of(d)))}: nhân tỉ lệ ${G.fmt(uf, 6)}.`));
+    const box = (p, s = sc * uf, r = rot) => { // khung bao của bản vẽ sẽ gắn
       if (!G.bboxValid(bx)) return []; const m = M.mul(M.translate(p.x, p.y), M.mul(M.rotate({ x: 0, y: 0 }, G.rad(r)), M.mul([s, 0, 0, s, 0, 0], M.translate(-base.x, -base.y))));
       return [ghost(mk.pline([[bx.minx, bx.miny], [bx.maxx, bx.miny], [bx.maxx, bx.maxy], [bx.minx, bx.maxy]].map(([x, y]) => M.apply(m, { x, y })), true))];
     };
@@ -2046,7 +2054,7 @@
       break;
     }
     if (!isPt(p)) p = { x: 0, y: 0 }; // Enter: chồng đúng toạ độ gốc
-    cad.commit('XATTACH', () => { if (!have) X.attach(d, o, o.xd); d.add({ type: 'insert', name: o.name, p: G.copy(p), sx: sc, sy: sc, rot: G.rad(rot) }); });
+    cad.commit('XATTACH', () => { if (!have) X.attach(d, o, o.xd); d.add({ type: 'insert', name: o.name, p: G.copy(p), sx: sc * uf, sy: sc * uf, rot: G.rad(rot) }); });
     if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry(); if (CAD.SHX && CAD.SHX.prefetch && cad.view) CAD.SHX.prefetch(d);
     cad.print(`Đã gắn "${o.name}" (${d.blocks[o.name.toUpperCase()].ents.length} đối tượng).`, 'ok');
   });
@@ -2307,10 +2315,16 @@
     return { minx: Math.min(c1.x, c2.x), maxx: Math.max(c1.x, c2.x), miny: Math.min(c1.y, c2.y), maxy: Math.max(c1.y, c2.y) };
   }
   /** Bảng tra: nhập các dòng (tên + giá trị từng tham số) */
-  function* askLookup(cad, D) {
+  function* askLookup(cad, D, others) {
     const rows = []; const B = CAD.Blocks;
     const has = { dist: !!D.stretch, ang: !!D.rot, flip: !!D.flip, vis: !!(D.vis && D.vis.states && D.vis.states.length), xy: !!D.xy, polar: !!D.polar };
     if (!Object.values(has).some(Boolean)) { cad.print('Bảng tra cần ít nhất một tham số khác (Linear, Rotation, Flip, Visibility, XY, Polar).', 'err'); return null; }
+    if (others.length) { // khối đã có bảng khác: chọn tham số thuộc bảng này
+      const KN = { Linear: 'dist', Rotation: 'ang', Flip: 'flip', Visibility: 'vis', XY: 'xy', Polar: 'polar' }, all = Object.keys(KN).filter((q) => has[KN[q]]), used = new Set(others.flatMap((T) => T.rows.flatMap((r) => Object.keys(r.v)))), free = all.filter((q) => !used.has(KN[q]));
+      const t = yield T(CAD.t(`Các tham số thuộc bảng này, cách nhau dấu ; (${all.join(', ')}):`), { def: (free.length ? free : all).join('; ') }); if (typeof t !== 'string') return null;
+      const pick = t.split(/[;,]/).map((s) => s.trim().toUpperCase()).filter(Boolean).map((s) => all.find((q) => q.toUpperCase() === s)); if (!pick.length || pick.some((q) => !q)) { cad.print('Tên tham số không đúng.', 'err'); return null; }
+      for (const q of all) if (!pick.includes(q)) has[KN[q]] = false;
+    }
     for (;;) {
       const label = yield T(CAD.t(`Tên dòng ${rows.length + 1} của bảng tra (Enter: xong):`), { def: '' }); if (label == null) return null; if (!label.trim()) break;
       const v = {};
@@ -2379,8 +2393,13 @@
       cad.commit('BPARAMETER', () => { ed.dyn.polar = Object.assign({ p1: G.copy(a), p2: G.copy(b) }, frame ? { frame } : {}, keys.length ? { keys } : {}); });
       cad.print(CAD.t(`Đã thêm tham số cực: khoảng cách ${G.fmt(G.dist(a, b), cad.prec)}, góc ${G.fmt(G.deg(G.ang(a, b)), 2)}°.`), 'ok');
     } else if (k === 'Lookup') {
-      const rows = yield* askLookup(cad, ed.dyn); if (!rows) return; if (!rows.length) { cad.print('Bảng tra không có dòng nào.', 'err'); return; }
-      cad.commit('BPARAMETER', () => { ed.dyn.lookup = { rows }; });
+      const B = CAD.Blocks, LT = B.lookTables(ed.dyn); let at = 0, name = null; // đã có bảng: tên trùng thì thay bảng đó, tên mới thì thêm bảng
+      if (LT.length) {
+        cad.print(CAD.t('Bảng tra hiện có: ') + LT.map(B.lookName).join(', ')); const nw = (() => { for (let i = LT.length + 1; ; i++) if (!LT.some((q, j) => B.lookName(q, j).toUpperCase() === 'LOOKUP' + i)) return 'Lookup' + i; })();
+        const t = yield T('Tên bảng tra (tên đang có: thay bảng đó):', { def: nw }); if (typeof t !== 'string' || !t.trim()) return; name = t.trim(); const i = LT.findIndex((q, j) => B.lookName(q, j).toUpperCase() === name.toUpperCase()); at = i < 0 ? LT.length : i;
+      }
+      const rows = yield* askLookup(cad, ed.dyn, LT.filter((_, i) => i !== at)); if (!rows) return; if (!rows.length) { cad.print('Bảng tra không có dòng nào.', 'err'); return; }
+      cad.commit('BPARAMETER', () => { const L = LT.slice(), o = LT[at]; L[at] = Object.assign({}, o && o.at ? { at: o.at } : {}, name ? { name } : {}, { rows }); B.setLookTables(ed.dyn, L); });
       cad.print(CAD.t(`Đã thêm bảng tra ${rows.length} dòng: ${rows.map((r) => r.label).join(', ')}.`), 'ok');
     } else if (k === 'User') {
       const nm0 = yield T('Tên tham số người dùng:'); if (!nm0) return; const nm = nm0.trim();
@@ -2420,13 +2439,18 @@
         const n = L.length === 1 ? L[0].name : yield T('Tên tham số cần bỏ:'); if (!n) return; const i = L.findIndex((p) => p.name.toUpperCase() === n.trim().toUpperCase()); if (i < 0) { cad.print(CAD.t(`Không có tham số "${n}".`), 'err'); return; }
         cad.commit('BPARAMETER', () => { const R = L.filter((_, j) => j !== i); if (R.length) ed.dyn.user = R; else delete ed.dyn.user; }); return;
       }
+      if (r === 'Lookup' && CAD.Blocks.lookTables(ed.dyn).length > 1) {
+        const B = CAD.Blocks, LT = B.lookTables(ed.dyn); cad.print(CAD.t('Bảng tra hiện có: ') + LT.map(B.lookName).join(', '));
+        const n = yield T('Tên bảng tra cần bỏ:', { def: B.lookName(LT[LT.length - 1], LT.length - 1) }); if (typeof n !== 'string') return; const i = LT.findIndex((q, j) => B.lookName(q, j).toUpperCase() === n.trim().toUpperCase()); if (i < 0) { cad.print(CAD.t(`Không có bảng tra "${n}".`), 'err'); return; }
+        cad.commit('BPARAMETER', () => { B.setLookTables(ed.dyn, LT.filter((_, j) => j !== i)); }); return;
+      }
       const key = { Visibility: 'vis', Flip: 'flip', Linear: 'stretch', Rotation: 'rot', XY: 'xy', Polar: 'polar', Array: 'array', Lookup: 'lookup' }[r];
       cad.commit('BPARAMETER', () => {
         if (key === 'array') { delete ed.dyn.array; if (ed.dyn.xy) delete ed.dyn.xy.array; } else delete ed.dyn[key];
         if (key === 'stretch') delete ed.dyn.array; if (key === 'vis') ed.vis = null;
         // dòng bảng tra bỏ giá trị của tham số đã xoá
         const lk = { stretch: 'dist', rot: 'ang', flip: 'flip', vis: 'vis', xy: 'xy', polar: 'polar' }[key];
-        if (lk && ed.dyn.lookup) { for (const row of ed.dyn.lookup.rows) delete row.v[lk]; ed.dyn.lookup.rows = ed.dyn.lookup.rows.filter((row) => Object.keys(row.v).length); if (!ed.dyn.lookup.rows.length) delete ed.dyn.lookup; }
+        if (lk && ed.dyn.lookup) { const LT = CAD.Blocks.lookTables(ed.dyn); for (const q of LT) { for (const row of q.rows) delete row.v[lk]; q.rows = q.rows.filter((row) => Object.keys(row.v).length); } CAD.Blocks.setLookTables(ed.dyn, LT.filter((q) => q.rows.length)); }
       });
     }
   });
@@ -2473,7 +2497,7 @@
     const e1 = B.linkRef(E.clone(e), cad.doc), DB = blkOf(cad, e1), DY = DB.dyn || {}; const kws = []; const CR = B.cpRef(e, cad.doc); if (CR) kws.push('Dimension'); // e1: khối *U xem như trỏ thẳng vào định nghĩa
     const AP = DY.ag ? DY.ag.params.filter((q) => q.t !== 'al' && q.t !== 'bp') : []; if (AP.length) kws.push('Parameter');
     if (DY.vis && DY.vis.states.length) kws.push('Visibility'); if (DY.flip) kws.push('Flip'); if (DY.stretch) kws.push('Stretch'); if (DY.rot) kws.push('Rotation');
-    if (DY.xy) kws.push('XY'); if (DY.polar) kws.push('Polar'); if (DY.lookup && DY.lookup.rows && DY.lookup.rows.length) kws.push('Lookup'); if (DY.user && DY.user.length) kws.push('User');
+    if (DY.xy) kws.push('XY'); if (DY.polar) kws.push('Polar'); if (B.lookTables(DY).length) kws.push('Lookup'); if (DY.user && DY.user.length) kws.push('User');
     if (!kws.length) { cad.print('Khối này không có tham số nào đổi được bằng lệnh (chỉ có grip căn hoặc điểm gốc).'); return; }
     const k = yield K('Tham số', kws, { def: kws[0] }); if (!k) return;
     if (k === 'Parameter') { // tham số theo đồ thị AutoCAD: gọi theo tên
@@ -2527,7 +2551,9 @@
       const a = yield A('Góc', { def: G.deg(v0.a) }); if (typeof a !== 'number') return;
       dyn.polar = { d: dd, a: G.normAng(G.rad(a)) };
     } else if (k === 'Lookup') {
-      const R = DY.lookup.rows; const cur = B.lookupRow(DB, e1);
+      const LT = B.lookTables(DY); let TB = LT[0];
+      if (LT.length > 1) { const n = yield T(CAD.t(`Bảng tra nào (${LT.map(B.lookName).join(', ')}):`), { def: B.lookName(LT[0], 0) }); if (typeof n !== 'string') return; TB = LT.find((q, j) => B.lookName(q, j).toUpperCase() === n.trim().toUpperCase()); if (!TB) { cad.print(CAD.t(`Không có bảng tra "${n}".`), 'err'); return; } }
+      const R = TB.rows; const cur = B.lookupRow(DB, e1, TB);
       cad.print(CAD.t('Bảng tra: ') + R.map((r, i) => `${i + 1}. ${r === cur ? '*' : ''}${r.label}`).join(', '));
       const t = yield T('Dòng bảng tra:', { def: cur ? cur.label : R[0].label }); if (!t) return;
       const r = R.find((x) => x.label.toUpperCase() === t.trim().toUpperCase()) || R[parseInt(t, 10) - 1]; if (!r) { cad.print(CAD.t(`Không có dòng "${t}".`), 'err'); return; }
@@ -2731,9 +2757,16 @@
   def('LTSCALE', ['LTS'], 'Tỉ lệ kiểu đường', function* (cad) {
     const v = yield N('Tỉ lệ kiểu đường mới', { def: cad.doc.ltscale }); if (typeof v === 'number' && v > 0) { cad.commit('LTSCALE', () => { cad.doc.ltscale = v; cad.doc.emit('change'); }); }
   });
-  def('UNITS', ['UN', 'LUPREC'], 'Độ chính xác hiển thị', function* (cad) {
+  const askUnits = function* (cad) {
+    const U = CAD.Units, d = cad.doc, cur = U.of(d), nm = Object.keys(U.list).find((k) => U.list[k] === cur) || Object.keys(U.list)[0]; cad.print(CAD.t('Đơn vị bản vẽ: ') + CAD.t(U.name(cur)));
+    const k = yield K('Đơn vị bản vẽ (dùng khi chèn khối, gắn tham chiếu, dán giữa các bản vẽ)', Object.keys(U.list), { def: nm }); if (!k) return; const u = U.list[Object.keys(U.list).find((q) => q.toUpperCase() === String(k).toUpperCase())]; if (u == null || (u === cur || (k === nm && U.list[nm] !== cur))) return;
+    cad.commit('UNITS', () => U.set(d, u)); cad.print(CAD.t('Đơn vị bản vẽ: ') + CAD.t(U.name(u)) + CAD.t(' (hình vẽ giữ nguyên số đo)'), 'ok');
+  };
+  def('UNITS', ['UN', 'LUPREC'], 'Độ chính xác hiển thị và đơn vị bản vẽ', function* (cad) {
     const v = yield N('Số chữ số thập phân (0-8)', { def: cad.prec }); if (typeof v === 'number' && v >= 0 && v <= 8) { cad.prec = Math.round(v); cad.print('Độ chính xác: ' + cad.prec); }
+    yield* askUnits(cad);
   });
+  def('INSUNITS', ['DONVI'], 'Đơn vị bản vẽ', askUnits);
   def('TEMPLATE', ['TPL', 'LAYERSET'], 'Nạp bộ layer theo chuyên ngành', function* (cad) {
     const k = yield K('Chuyên ngành', ['Mech', 'Arch', 'Elec'], { def: 'Mech' }); if (!k) return;
     cad.applyTemplate(k.toUpperCase());
@@ -2751,11 +2784,15 @@
   def('NEW', ['QNEW'], 'Bản vẽ mới', function* (cad) { yield* cad.fileNew(); });
   /* ================= RÀNG BUỘC HÌNH HỌC (constraint.js) ================= */
   const consType = (e) => CAD.Cons.TYPES.includes(e.type);
-  const lineLike = (e) => e.type === 'line' || (e.type === 'pline' && e.pts.some((p, i) => !p.b && (e.closed || i < e.pts.length - 1)));
-  const roundLike = (e) => e.type === 'circle' || e.type === 'arc';
+  // hình bên trong tham chiếu khối cũng chọn được: bấm gần nét nào lấy nét đó
+  const inIns = (f) => (e) => (e.type === 'insert' ? CAD.Blocks.expand(e, CAD.curDoc).some((x) => x.type !== 'insert' && f(x)) : f(e));
+  const lineLike = inIns((e) => CAD.Cons.lineable(e)), segLike = (e) => lineLike(e) && e.type !== 'ellipse';
+  const roundLike = inIns((e) => e.type === 'circle' || e.type === 'arc'), cenLike = inIns((e) => e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse'), curveLike = inIns((e) => /^(line|circle|arc|pline|ellipse)$/.test(e.type));
   /** Chọn một điểm (gần chỗ bấm nhất) hoặc một nét của đối tượng → tham chiếu [id, phần] */
-  const pickPt = function* (msg, o = {}) { const r = yield ENT(msg, Object.assign({ filter: consType }, o)); return r && r.e ? CAD.Cons.pointRef(r.e, r.pt) : r; };
-  const pickCv = function* (msg, filter, o = {}) { const r = yield ENT(msg, Object.assign({ filter }, o)); return r && r.e ? CAD.Cons.curveRef(r.e, r.pt) : r; };
+  const pickPt = function* (msg, o = {}) { const r = yield ENT(msg, Object.assign({ filter: consType }, o)); if (r && r.e) CAD.Cons.use(CAD.curDoc); return r && r.e ? CAD.Cons.pointRef(r.e, r.pt) : r; };
+  const wantOf = (f) => (f === lineLike || f === segLike ? 'line' : undefined);
+  const pickCv = function* (msg, filter, o = {}) { const r = yield ENT(msg, Object.assign({ filter }, o)); if (r && r.e) CAD.Cons.use(CAD.curDoc); return r && r.e ? CAD.Cons.curveRef(r.e, r.pt, o.want || wantOf(filter)) : r; };
+  const kindOf = (cad, r) => { const C = CAD.Cons, e = C.finder(cad.doc, new Set([r[0]])).get(r[0]); return e && C.curveKind(e, r[1]); };
   const addCons = (cad, k, refs) => {
     if (refs.some((r) => !Array.isArray(r))) return false; let err = null; cad.commit('GEOMCONSTRAINT', () => { err = CAD.Cons.add(cad.doc, { k, r: refs }); });
     if (err) { cad.print(err, 'err'); return false; } cad.print(CAD.t(`Đã thêm ràng buộc: ${CAD.t(CAD.Cons.NAMES[k])}`), 'ok'); return true;
@@ -2769,30 +2806,37 @@
       if (b === 'Object') { const c = yield* pickCv('Chọn nét:', consType); if (c) addCons(cad, 'pc', [a, c]); return; }
       addCons(cad, 'co', [a, b]);
     },
-    Fix: function* (cad) { const a = yield* pickPt('Chọn điểm cần cố định', { keywords: ['Object'] }); if (a === 'Object') { const c = yield* pickCv('Chọn đối tượng cần cố định:', consType); if (c) addCons(cad, 'fix', [c]); } else if (a) addCons(cad, 'fix', [a]); },
+    Fix: function* (cad) { const a = yield* pickPt('Chọn điểm cần cố định', { keywords: ['Object'] }); if (a === 'Object') { const c = yield* pickCv('Chọn đối tượng cần cố định:', consType, { want: 'whole' }); if (c) addCons(cad, 'fix', [c]); } else if (a) addCons(cad, 'fix', [a]); },
     Symmetric: function* (cad) {
       let a = yield ENT('Chọn đối tượng thứ nhất', { filter: consType, keywords: ['2Points'] }); if (!a) return; let r;
       if (a === '2Points') { const p = yield* pickPt('Chọn điểm thứ nhất:'); if (!p) return; const q = yield* pickPt('Chọn điểm thứ hai:'); if (!q) return; r = [p, q]; }
-      else { const f = lineLike(a.e) ? lineLike : roundLike; const p = CAD.Cons.curveRef(a.e, a.pt); if (!p) return; const q = yield* pickCv('Chọn đối tượng thứ hai (cùng loại):', f); if (!q) return; r = [p, q]; }
+      else { const p = CAD.Cons.curveRef(a.e, a.pt), k = p && kindOf(cad, p); if (!p || !/^(line|circ)$/.test(k)) { cad.print('Đối tượng này chỉ đặt đối xứng được theo điểm (2Points).', 'err'); return; } const q = yield* pickCv('Chọn đối tượng thứ hai (cùng loại):', k === 'line' ? lineLike : roundLike); if (!q) return; r = [p, q]; }
       const l = yield* pickCv('Chọn đường đối xứng:', lineLike); if (l) addCons(cad, 'sym', [...r, l]);
+    },
+    SMooth: function* (cad) {
+      const C = CAD.Cons, a = yield ENT('Chọn spline (gần đầu cần làm trơn):', { filter: (e) => e.type === 'spline' && C.clamped(e) }); if (!a) return; const p = C.pointRef(a.e, a.pt); if (!p) return;
+      const b = yield ENT('Chọn đường thẳng, cung, đa tuyến hoặc spline nối vào (gần đầu cần nối):', { filter: (e) => e.type === 'line' || e.type === 'arc' || (e.type === 'pline' && lineLike(e)) || (e.type === 'spline' && C.clamped(e)) }); if (!b) return; let q;
+      if (b.e.type === 'pline') { const s = C.curveRef(b.e, b.pt), i = +s[1].slice(1), n = b.e.pts.length; q = [b.e.id, `e${i}${G.dist(b.pt, b.e.pts[i]) <= G.dist(b.pt, b.e.pts[(i + 1) % n]) ? 'a' : 'b'}`]; }
+      else { const w = (s) => G.dist(b.pt, C.partPos(b.e, s)); q = [b.e.id, w('a') <= w('b') ? 'a' : 'b']; }
+      addCons(cad, 'smo', [p, q]);
     },
   };
   const oneOr2 = (k) => function* (cad) {
-    const a = yield* pickCv('Chọn đoạn thẳng hoặc cạnh đa tuyến', lineLike, { keywords: ['2Points'] }); if (!a) return;
+    const a = yield* pickCv('Chọn đoạn thẳng, cạnh đa tuyến, trục elip hoặc chữ', lineLike, { keywords: ['2Points'] }); if (!a) return;
     if (a === '2Points') { const p = yield* pickPt('Chọn điểm thứ nhất:'); if (!p) return; const q = yield* pickPt('Chọn điểm thứ hai:'); if (q) addCons(cad, k, [p, q]); } else addCons(cad, k, [a]);
   };
   const pair = (k, f, g) => function* (cad) {
-    const r = yield ENT('Chọn đối tượng thứ nhất (giữ yên):', { filter: f }); if (!r) return; const a = CAD.Cons.curveRef(r.e, r.pt); if (!a) return;
-    const b = yield* pickCv('Chọn đối tượng thứ hai:', g ? g(r.e) : f); if (b) addCons(cad, k, [a, b]);
+    const r = yield ENT('Chọn đối tượng thứ nhất (giữ yên):', { filter: f }); if (!r) return; CAD.Cons.use(cad.doc); const a = CAD.Cons.curveRef(r.e, r.pt, wantOf(f)); if (!a) return;
+    const b = yield* pickCv('Chọn đối tượng thứ hai:', g ? g(kindOf(cad, a)) : f); if (b) addCons(cad, k, [a, b]);
   };
-  const kind = (e) => (lineLike(e) ? lineLike : roundLike);
-  Object.assign(GC, { Horizontal: oneOr2('hor'), Vertical: oneOr2('ver'), Parallel: pair('par', lineLike), Perpendicular: pair('per', lineLike), Tangent: pair('tan', consType, (e) => (lineLike(e) ? roundLike : consType)), cOLlinear: pair('col', lineLike), cONcentric: pair('conc', roundLike), Equal: pair('eq', consType, kind) });
+  const roundish = inIns((e) => cenLike(e)), eqLike = inIns((e) => /^(line|pline|circle|arc)$/.test(e.type));
+  Object.assign(GC, { Horizontal: oneOr2('hor'), Vertical: oneOr2('ver'), Parallel: pair('par', lineLike), Perpendicular: pair('per', lineLike), Tangent: pair('tan', curveLike, (k) => (k === 'line' ? roundish : curveLike)), cOLlinear: pair('col', lineLike), cONcentric: pair('conc', cenLike), Equal: pair('eq', eqLike, (k) => (k === 'line' ? segLike : roundLike)) });
   const gcDef = (name, al, desc, key) => def(name, al, desc, function* (cad) { yield* GC[key](cad); });
   gcDef('GCCOINCIDENT', [], 'Ràng buộc trùng điểm', 'Coincident'); gcDef('GCCOLLINEAR', [], 'Ràng buộc thẳng hàng', 'cOLlinear'); gcDef('GCCONCENTRIC', [], 'Ràng buộc đồng tâm', 'cONcentric'); gcDef('GCFIX', [], 'Ràng buộc cố định', 'Fix');
   gcDef('GCPARALLEL', [], 'Ràng buộc song song', 'Parallel'); gcDef('GCPERPENDICULAR', [], 'Ràng buộc vuông góc', 'Perpendicular'); gcDef('GCHORIZONTAL', [], 'Ràng buộc nằm ngang', 'Horizontal'); gcDef('GCVERTICAL', [], 'Ràng buộc thẳng đứng', 'Vertical');
-  gcDef('GCTANGENT', [], 'Ràng buộc tiếp tuyến', 'Tangent'); gcDef('GCEQUAL', [], 'Ràng buộc bằng nhau', 'Equal'); gcDef('GCSYMMETRIC', [], 'Ràng buộc đối xứng', 'Symmetric');
+  gcDef('GCTANGENT', [], 'Ràng buộc tiếp tuyến', 'Tangent'); gcDef('GCEQUAL', [], 'Ràng buộc bằng nhau', 'Equal'); gcDef('GCSYMMETRIC', [], 'Ràng buộc đối xứng', 'Symmetric'); gcDef('GCSMOOTH', [], 'Ràng buộc làm trơn (spline nối liền độ cong)', 'SMooth');
   def('GEOMCONSTRAINT', ['GCON'], 'Ràng buộc hình học', function* (cad) {
-    const k = yield K('Loại ràng buộc', ['Horizontal', 'Vertical', 'Perpendicular', 'PArallel', 'Tangent', 'COincident', 'CONcentric', 'COLlinear', 'Symmetric', 'Equal', 'Fix'], { def: vars.gcLast || 'COincident' }); if (!k) return; vars.gcLast = k;
+    const k = yield K('Loại ràng buộc', ['Horizontal', 'Vertical', 'Perpendicular', 'PArallel', 'Tangent', 'COincident', 'CONcentric', 'COLlinear', 'SMooth', 'Symmetric', 'Equal', 'Fix'], { def: vars.gcLast || 'COincident' }); if (!k) return; vars.gcLast = k;
     yield* GC[Object.keys(GC).find((q) => q.toUpperCase() === String(k).toUpperCase())](cad);
   });
   def('AUTOCONSTRAIN', ['ACON'], 'Tự gắn ràng buộc hình học', function* (cad) {
@@ -2801,14 +2845,15 @@
     let r = null; cad.commit('AUTOCONSTRAIN', () => { r = CAD.Cons.auto(cad.doc, L); });
     if (r.bad) cad.print('Không giải được các ràng buộc tìm thấy: bản vẽ giữ nguyên.', 'err'); else cad.print(CAD.t(`Đã gắn ${r.n} ràng buộc cho ${L.length} đối tượng.`), r.n ? 'ok' : undefined);
   });
-  /* ---------- Ràng buộc kích thước trong Block Editor ---------- */
-  const inBedit = (cad) => { const ed = cad.doc.edit; if (ed && ed.kind === 'BEDIT') return true; cad.print('Ràng buộc kích thước chỉ đặt trong Block Editor (BEDIT).', 'err'); return false; };
-  const pickSeg = function* (msg) { const r = yield ENT(msg, { filter: lineLike }); if (!r) return null; const a = CAD.Cons.curveRef(r.e, r.pt); if (!a) return null; const [p, q] = r.e.type === 'line' ? [r.e.p1, r.e.p2] : [r.e.pts[+a[1].slice(1)], r.e.pts[(+a[1].slice(1) + 1) % r.e.pts.length]]; return { a, p, q, pt: r.pt }; };
+  /* ---------- Ràng buộc kích thước: trên bản vẽ và trong Block Editor ---------- */
+  const inBedit = (cad) => { const ed = cad.doc.edit; if (ed && ed.kind === 'BEDIT') return true; cad.print('Bảng thuộc tính chỉ sửa trong Block Editor (BEDIT).', 'err'); return false; };
+  const dimOk = (cad) => { if (CAD.Cons.cpOf(cad.doc)) return true; cad.print('Đang sửa khối tại chỗ (REFEDIT): hãy đặt ràng buộc kích thước trong Block Editor (BEDIT).', 'err'); return false; };
+  const pickSeg = function* (msg) { const r = yield ENT(msg, { filter: lineLike }); if (!r) return null; CAD.Cons.use(CAD.curDoc); const a = CAD.Cons.curveRef(r.e, r.pt, 'line'); if (!a) return null; const [p, q] = CAD.Cons.segOf(r.e, a[1]); return { a, p, q, pt: r.pt }; };
   /** Hỏi tên = biểu thức rồi đặt kích thước */
   const askDim = function* (cad, c) {
     const C = CAD.Cons, d = cad.doc, ents = C.finder(d, C.idsOf([c])), m = C.measure(c, ents), n0 = C.freeName(d, c.k); const t = yield T(CAD.t('Tên = giá trị hoặc biểu thức:'), { def: `${n0} = ${G.fmt(m, 6)}` }); if (typeof t !== 'string') return;
     const s = t.trim(), i = s.indexOf('='); let n = n0, x = s; if (i >= 0) { n = s.slice(0, i).trim() || n0; x = s.slice(i + 1).trim(); } if (x === G.fmt(m, 6)) x = '';
-    const show = yield K('Hiện tham số này ở bảng thuộc tính của tham chiếu', ['Yes', 'No'], { def: 'Yes' }); if (!show) return;
+    const show = d.edit ? yield K('Hiện tham số này ở bảng thuộc tính của tham chiếu', ['Yes', 'No'], { def: 'Yes' }) : 'No'; if (!show) return;
     let er = null; cad.commit('DIMCONSTRAINT', () => { er = C.addDim(d, c, { n, x, show: show === 'Yes' }); }); if (er) cad.print(er, 'err'); else cad.print(CAD.t(`Đã thêm kích thước ${n}.`), 'ok');
   };
   const DC = {
@@ -2825,14 +2870,14 @@
       const opp = f1 !== f2, th = Math.atan2(cr, G.dot(u, w)); yield* askDim(cad, Object.assign({ k: 'an', r: [a.a, b.a], s: (th > 0) !== opp ? 1 : -1 }, opp ? { h: 1 } : {}));
     },
   };
-  const dcDef = (name, desc, key) => def(name, [], desc, function* (cad) { if (inBedit(cad)) yield* DC[key](cad); });
-  dcDef('DCLINEAR', 'Ràng buộc kích thước ngang hoặc đứng (trong khối)', 'Linear'); dcDef('DCALIGNED', 'Ràng buộc khoảng cách hai điểm (trong khối)', 'Aligned'); dcDef('DCRADIUS', 'Ràng buộc bán kính (trong khối)', 'Radius'); dcDef('DCDIAMETER', 'Ràng buộc đường kính (trong khối)', 'Diameter'); dcDef('DCANGULAR', 'Ràng buộc góc (trong khối)', 'ANgular');
-  def('DIMCONSTRAINT', ['DCON'], 'Ràng buộc kích thước (trong khối)', function* (cad) { if (!inBedit(cad)) return; const k = yield K('Loại kích thước', Object.keys(DC), { def: 'Linear' }); if (k) yield* DC[Object.keys(DC).find((q) => q.toUpperCase() === String(k).toUpperCase())](cad); });
-  def('PARAMETERS', ['PAR'], 'Tham số kích thước của khối: đổi giá trị, biểu thức, tên, danh sách giá trị', function* (cad) {
-    if (!inBedit(cad)) return; const C = CAD.Cons, d = cad.doc; const get = () => { const cp = C.cpOf(d); return cp.vars; }; if (!get().length) { cad.print('Khối chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.', 'err'); return; }
-    const pre = vars.parPick; vars.parPick = null; const show = (q) => `${q.n} = ${q.x ? q.x + ' = ' : ''}${typeof q.v === 'number' ? G.fmt(q.v, 6) : q.v}${q.id == null ? CAD.t(' (ẩn)') : ''}`; cad.print(CAD.t('Tham số kích thước: ') + get().map(show).join(', '));
+  const dcDef = (name, desc, key) => def(name, [], desc, function* (cad) { if (dimOk(cad)) yield* DC[key](cad); });
+  dcDef('DCLINEAR', 'Ràng buộc kích thước ngang hoặc đứng', 'Linear'); dcDef('DCALIGNED', 'Ràng buộc khoảng cách hai điểm', 'Aligned'); dcDef('DCRADIUS', 'Ràng buộc bán kính', 'Radius'); dcDef('DCDIAMETER', 'Ràng buộc đường kính', 'Diameter'); dcDef('DCANGULAR', 'Ràng buộc góc', 'ANgular');
+  def('DIMCONSTRAINT', ['DCON'], 'Ràng buộc kích thước', function* (cad) { if (!dimOk(cad)) return; const k = yield K('Loại kích thước', Object.keys(DC), { def: 'Linear' }); if (k) yield* DC[Object.keys(DC).find((q) => q.toUpperCase() === String(k).toUpperCase())](cad); });
+  def('PARAMETERS', ['PAR'], 'Tham số kích thước: đổi giá trị, biểu thức, tên, danh sách giá trị', function* (cad) {
+    if (!dimOk(cad)) return; const C = CAD.Cons, d = cad.doc; const get = () => { const cp = C.cpOf(d); return cp.vars; }; if (!get().length) { cad.print(d.edit ? 'Khối chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.' : 'Bản vẽ chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.', 'err'); return; }
+    const pre = vars.parPick; vars.parPick = null; const show = (q) => `${q.n} = ${q.x ? q.x + ' = ' : ''}${typeof q.v === 'number' ? G.fmt(q.v, 6) : q.v}${q.id == null && d.edit ? CAD.t(' (ẩn)') : ''}`; cad.print(CAD.t('Tham số kích thước: ') + get().map(show).join(', '));
     const n = pre || (get().length === 1 ? get()[0].n : yield T('Tên tham số:', { def: get()[0].n })); if (typeof n !== 'string') return; const q = get().find((x) => x.n.toUpperCase() === n.trim().toUpperCase()); if (!q) { cad.print(CAD.t(`Không có tham số "${n}".`), 'err'); return; }
-    const k = yield K(CAD.t(`Sửa ${q.n}`), ['Value', 'Rename', 'Show', 'List', 'raNge', 'Grip'], { def: 'Value' }); if (!k) return; const kk = String(k).toUpperCase(); let nq = Object.assign({}, q), cons = d.cons || [], L = null, tb = null;
+    const k = yield K(CAD.t(`Sửa ${q.n}`), d.edit ? ['Value', 'Rename', 'Show', 'List', 'raNge', 'Grip'] : ['Value', 'Rename'], { def: 'Value' }); if (!k) return; const kk = String(k).toUpperCase(); let nq = Object.assign({}, q), cons = d.cons || [], L = null, tb = null;
     if (kk === 'VALUE') { const t = yield T('Giá trị hoặc biểu thức:', { def: q.x || String(typeof q.v === 'number' ? G.fmt(q.v, 6) : q.v) }); if (typeof t !== 'string' || !t.trim()) return; const s = t.trim(); if (q.t === 'text') nq.v = s; else if (isFinite(+s)) { nq.x = ''; nq.v = +s; } else nq.x = s; }
     else if (kk === 'RENAME') {
       const t = yield T('Tên mới:', { def: q.n }); if (typeof t !== 'string') return; const m = t.trim(); if (!C.nameOk(m)) { cad.print('Tên tham số phải bắt đầu bằng chữ cái, chỉ gồm chữ, số và dấu _.', 'err'); return; } if (get().some((x) => x !== q && x.n.toUpperCase() === m.toUpperCase())) { cad.print('Tên tham số đã có.', 'err'); return; }

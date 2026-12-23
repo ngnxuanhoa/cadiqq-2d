@@ -144,7 +144,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     let mut layers: Vec<Layer> = Vec::new();
     let mut ltypes: Vec<(String, Vec<f64>)> = Vec::new();
     let mut styles: Vec<(String, Vec<f64>)> = Vec::new(); // kiểu chữ: [hệ số rộng, cao cố định, góc nghiêng (rad)]
-    let mut block_records: Vec<(String, String)> = Vec::new(); let mut true_names: Vec<(String, String)> = Vec::new(); let mut xrefs: Vec<(String, String)> = Vec::new();
+    let mut block_records: Vec<(String, String)> = Vec::new(); let mut true_names: Vec<(String, String)> = Vec::new(); let mut xrefs: Vec<(String, String)> = Vec::new(); let mut bunits: Vec<(String, String)> = Vec::new();
     let mut block_reps: Vec<(String, String)> = Vec::new();
     let mut blocks: Vec<(String, String, f64, f64, Vec<Rec>)> = Vec::new(); // khoá, tên, gốc x, y, đối tượng
     let mut entities: Vec<Rec> = Vec::new();
@@ -207,13 +207,15 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                     if r.ty == "STYLE" || r.ty == "DIMSTYLE" { tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     if r.ty == "BLOCK_RECORD" {
                         let (mut hh, mut nm2, mut app, mut rep, mut tn) = (String::new(), String::new(), String::new(), String::new(), String::new());
+                        let mut un = 0u32; // đơn vị của khối
                         for &(c, v) in p.g(&r) {
-                            if c == 5 { hh = tr(v).to_uppercase(); } else if c == 2 && app.is_empty() { nm2 = tr(v).to_string(); } else if c == 1001 { app = tr(v).to_string(); } else if c == 1005 && app == "AcDbBlockRepBTag" { rep = tr(v).to_uppercase(); }
+                            if c == 70 && app.is_empty() { un = tr(v).parse().unwrap_or(0); } if c == 5 { hh = tr(v).to_uppercase(); } else if c == 2 && app.is_empty() { nm2 = tr(v).to_string(); } else if c == 1001 { app = tr(v).to_string(); } else if c == 1005 && app == "AcDbBlockRepBTag" { rep = tr(v).to_uppercase(); }
                             else if c == 1000 && (app == "AcDbDynamicBlockTrueName" || app == "AcDbDynamicBlockTrueName2" && nm2.starts_with('*')) && tn.is_empty() { tn = tr(v).to_string(); }
                         }
                         // DWG/DXF ≤ 2007: định nghĩa khối động lưu thành khối vô danh *U…, tên thật nằm ở EED
                         if !tn.is_empty() && nm2.starts_with('*') { true_names.push((nm2.to_uppercase(), tn)); }
                         if !hh.is_empty() { block_records.push((hh, nm2.to_uppercase())); }
+                        if un > 0 && un <= 24 { bunits.push((nm2.to_uppercase(), un.to_string())); }
                         if !rep.is_empty() { block_reps.push((nm2.to_uppercase(), rep)); }
                     }
                     if r.ty == "LAYER" {
@@ -271,7 +273,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                     if r.ty == "ENDSEC" { break; }
                     {
                         let t = r.ty;
-                        let keep = if t == "ACAD_EVALUATION_GRAPH" || t == "ACDBASSOC2DCONSTRAINTGROUP" || t == "SPATIAL_FILTER" { has_graph = true; true }
+                        let keep = if t == "ACAD_EVALUATION_GRAPH" || t == "ACDBASSOC2DCONSTRAINTGROUP" || t == "ACDBASSOCVARIABLE" || t == "SPATIAL_FILTER" { has_graph = true; true }
                             else if t.starts_with("BLOCK") || t.starts_with("ACDBASSOC") || t.ends_with("DEPENDENCYBODY") || t == "ACDB_DYNAMICBLOCKPROXYNODE" || t == "ACDB_BLOCKREPRESENTATION_DATA" { true } // nút đồ thị, mạng ràng buộc, biến
                             else if t == "DICTIONARY" { p.g(&r).iter().any(|x| x.0 == 3) }
                             else if t == "XRECORD" { let g = p.g(&r); (g.iter().any(|x| x.0 == 1071) && g.iter().filter(|x| x.0 == 70).count() >= 2) || g.iter().any(|x| x.0 == 1070 || (x.0 == 102 && tr(x.1) == "ACAD_INVERTEDCLIP_ROUNDTRIP")) } // giá trị tham số khối động: 1071 ×2, 70 = 25, 70 = phiên bản (104, 71…)
@@ -424,6 +426,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     for (k, v) in &block_reps { w.s(k); w.s(v); }
     if has_graph { w.out.key(K::dynObjs); w.list(&dyn_recs); }
     if !true_names.is_empty() { w.out.key(K::trueNames); w.out.u8(18); w.out.u32(true_names.len() as u32); for (k, v) in &true_names { w.s(k); w.s(v); } }
+    if !bunits.is_empty() { w.out.key(K::bunits); w.out.u8(18); w.out.u32(bunits.len() as u32); for (k, v) in &bunits { w.s(k); w.s(v); } }
     if !xrefs.is_empty() { w.out.key(K::xrefs); w.out.u8(18); w.out.u32(xrefs.len() as u32); for (k, v) in &xrefs { w.s(k); w.s(v); } }
     if !grp_h.is_empty() { for d in grp_dicts { if pairs[d.s..d.e].iter().any(|x| (x.0 == 350 || x.0 == 360) && grp_h.contains(&tr(x.1).to_uppercase())) { tbl_recs.push(d); } } }
     if !tbl_recs.is_empty() { w.out.key(K::tblObjs); w.list(&tbl_recs); }

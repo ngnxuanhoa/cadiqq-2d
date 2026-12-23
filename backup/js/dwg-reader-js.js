@@ -301,7 +301,7 @@
       tableCommon(r, o); o.anon = r.b(); o.hasAtt = r.b(); o.xref = r.b(); o.overlaid = r.b(); if (v >= R2000) r.b();
       if (v >= R2004) o.nOwned = o.xref || o.overlaid ? 0 : r.bl();
       o.base = r.bd3(); r.t();
-      o.nIns = 0; if (v >= R2000) { for (let k = 0; k < 1e6; k++) { if (!r.rc()) break; o.nIns++; } r.t(); const np = r.bl(); r.pos += np * 8; }
+      o.nIns = 0; if (v >= R2000) { for (let k = 0; k < 1e6; k++) { if (!r.rc()) break; o.nIns++; } r.t(); const np = r.bl(); r.pos += np * 8; if (v >= R2007) o.bunits = r.bs(); }
       return { h(H) {
         H(); // tham chiếu xref (bảng)
         o.blockEnt = H();
@@ -479,8 +479,8 @@
       H(); H(); v.DIMBLK = H(); v.DIMBLK1 = H(); v.DIMBLK2 = H(); // khối mũi tên hiện hành
       if (ver >= R2004) { // tới XCLIPFRAME
         if (ver >= R2007) { H(); H(); H(); } BS(); BS(); for (let k = 0; k < 12; k++) H(); BS(); BS(); T(); T(); for (let k = 0; k < 5; k++) H(); if (ver >= R2007) H(); if (ver >= R2013) H();
-        BL(); BS(); if (BS() === 3) H(); T(); T(); r.rc(); r.rc(); r.rc(); v.XCLIPFRAME = r.rc();
-      }
+        BL(); v.INSUNITS = BS(); if (BS() === 3) H(); T(); T(); r.rc(); r.rc(); r.rc(); v.XCLIPFRAME = r.rc();
+      } else { BS(); BS(); for (let k = 0; k < 13; k++) H(); BS(); BS(); T(); T(); H(); H(); H(); BL(); v.INSUNITS = BS(); }
     }
     return v;
   }
@@ -545,7 +545,7 @@
       } }
     const blkName = new Map(blocks.map((b) => [b.handle, b.name || '']));
     for (const b of blocks) {
-      res.blockRecords[hex(b.handle)] = (b.name || '').toUpperCase();
+      res.blockRecords[hex(b.handle)] = (b.name || '').toUpperCase(); if (b.bunits > 0 && b.bunits <= 24) (res.bunits = res.bunits || {})[(b.name || '').toUpperCase()] = String(b.bunits);
       for (const e of b.eed || []) if (appName.get(e.app) === 'AcDbBlockRepBTag') { const p = eedPairs(e.data, ver, cp).find((x) => x[0] === 1005); if (p) res.blockReps[(b.name || '').toUpperCase()] = String(p[1]).toUpperCase(); }
     }
     // đối tượng của từng khối: danh sách sở hữu của khối (2004+), không thì theo chế độ (2 mô hình, 1 giấy hiện hành) / handle chủ
@@ -594,6 +594,7 @@
       if (ok(HV.TEXTSIZE) && HV.TEXTSIZE > 0) hd.$TEXTSIZE = { 40: HV.TEXTSIZE };
       if (ok(HV.TILEMODE)) hd.$TILEMODE = { 70: HV.TILEMODE };
       if (ok(HV.ATTMODE) && HV.ATTMODE >= 0 && HV.ATTMODE <= 2) hd.$ATTMODE = { 70: HV.ATTMODE };
+      if (HV.INSUNITS >= 0 && HV.INSUNITS <= 24) hd.$INSUNITS = { 70: HV.INSUNITS };
       if (HV.XCLIPFRAME === 0 || HV.XCLIPFRAME === 1) hd.$XCLIPFRAME = { 280: HV.XCLIPFRAME };
       if (HV.PLIMMAX && ok(HV.PLIMMAX.x)) hd.$PLIMMAX = { 10: HV.PLIMMAX.x, 20: HV.PLIMMAX.y };
       if (ok(HV.DIMSCALE) && HV.DIMSCALE > 0) hd.$DIMSCALE = { 40: HV.DIMSCALE };

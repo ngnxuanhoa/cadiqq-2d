@@ -60,9 +60,9 @@
       return e;
     };
     for (const [k, x] of Object.entries(xd.blocks)) {
-      x.name = pre(x.name); if (x.dynOf) x.dynOf = pre(x.dynOf); x.ents = (x.ents || []).map(fix); if (x.xref && x.xref.st !== 'ok') x.xmiss = 1; delete x.xref; doc.blocks[U(P + k)] = x;
+      x.name = pre(x.name); if (x.dynOf) x.dynOf = pre(x.dynOf); x.ents = (x.ents || []).map(fix); if (x.xref && x.xref.st !== 'ok') x.xmiss = 1; delete x.xref; doc.blocks[U(P + k)] = CAD.Units.stamp(doc, x, CAD.Units.of(xd));
     }
-    b.ents = xd.model.map(fix); b.base = xd.insBase ? { x: xd.insBase.x, y: xd.insBase.y } : { x: 0, y: 0 };
+    delete b.u; CAD.Units.stamp(doc, b, CAD.Units.of(xd)); b.ents = xd.model.map(fix); b.base = xd.insBase ? { x: xd.insBase.x, y: xd.insBase.y } : { x: 0, y: 0 };
     // layer đã có trong bản vẽ chủ: giữ thiết lập của bản vẽ chủ (VISRETAIN = 1)
     for (const l of xd.layers) { const n = lay(l.name); if (n !== l.name && !doc.layer(n)) doc.layers.push(Object.assign({}, l, { name: n })); }
     if (ts || dims) {
@@ -135,6 +135,15 @@
     const b = { name: o.name, base: { x: 0, y: 0 }, ents: [], xref: { path: o.path, ov: !!o.ov, st: 'ok' } }; if (o.at) b.xref.at = o.at;
     doc.blocks[U(o.name)] = b; merge(doc, b, xd); doc.blockVer = (doc.blockVer || 0) + 1; return b;
   }
+  /** Đưa cả bản vẽ xd vào doc thành khối tên name (như INSERT một tệp): layer, khối, kiểu trùng tên thì theo bản vẽ này. Khối đã có tên đó được thay bằng nội dung mới */
+  function importBlock(doc, name, xd) {
+    const own = xd.blocks[U(name)]; // khối trong tệp trùng tên với khối sẽ tạo: đổi tên khối bên trong
+    if (own) { let n = name; for (let i = 1; xd.blocks[U(n)] || doc.blocks[U(n)]; i++) n = name + '_' + i; for (const l of lists(xd)) for (const e of l) if (e.type === 'insert' && U(e.name) === U(name)) e.name = n; for (const x of Object.values(xd.blocks)) if (U(x.dynOf) === U(name)) x.dynOf = n; delete xd.blocks[U(name)]; own.name = n; xd.blocks[U(n)] = own; }
+    const t = freeName(doc, '__' + name); bind(doc, attach(doc, { name: t, path: '' }, xd), true); const b = doc.blocks[U(t)]; delete doc.blocks[U(t)];
+    let old = doc.blocks[U(name)]; if (old && CAD.Blocks.contains(doc, b.ents, name)) { name = freeName(doc, name); old = null; } // tránh khối tự chứa chính nó
+    if (old) { for (const k of ['dyn', 'cons', 'xg', 'u', 'dynOf', 'cpv', 'agv']) delete old[k]; old.ents = b.ents; old.base = b.base; if (b.u != null) old.u = b.u; } else { b.name = name; doc.blocks[U(name)] = b; }
+    done(doc); return doc.blocks[U(name)];
+  }
   /** Bản vẽ chuyển sang thư mục khác: tính lại đường dẫn tương đối theo tệp đã nạp. Trả về số tham chiếu đã đổi */
   function rebase(doc, to) {
     let n = 0; for (const b of names(doc)) { const X = b.xref; if (!isRel(X.path) || X.st !== 'ok' || !X.at) continue; const r = relPath(to, X.at) || X.at; if (U(r) !== U(X.path)) { X.path = r; n++; } }
@@ -196,5 +205,5 @@
   /** Tên tệp (không kể thư mục) của một đường dẫn Windows hoặc Unix */
   const fileOf = (p) => String(p || '').split(/[\\/]/).pop();
 
-  CAD.Xref = { isX, names, ownerOf, isDep, isLocked, outName, flag, forSave, merge, clear, resolve, fileOf, relPath, isRel, freeName, sameFile, attach, rebase, detach, bind };
+  CAD.Xref = { isX, names, ownerOf, isDep, isLocked, outName, flag, forSave, merge, clear, resolve, fileOf, relPath, isRel, freeName, sameFile, attach, importBlock, rebase, detach, bind };
 })(typeof globalThis !== 'undefined' ? (globalThis.CAD = globalThis.CAD || {}) : (self.CAD = self.CAD || {}));
