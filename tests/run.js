@@ -36,6 +36,38 @@ console.log('— Hình học');
 }
 
 
+console.log('— Khung tên dạng khối: sửa nội dung các ô');
+{
+  const LY = CAD.Layout, X = LY.TBT, B = CAD.Blocks, d = new CAD.Doc(); CAD.curDoc = d;
+  const ln = (a, b, c, e) => ({ type: 'line', p1: { x: a, y: b }, p2: { x: c, y: e }, layer: '0' }), tx = (x, y, s, o) => Object.assign({ type: 'text', p: { x, y }, h: 5, rot: 0, text: s, ha: 0, va: 0, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, o);
+  // dải khung tên 840×60: ô 1 (0–200) có chữ, ô 2 (200–400) trống, ô 3 có chữ nằm trong khối lồng (tỉ lệ 2)
+  B.define(d, 'LONG_T', { x: 0, y: 0 }, [tx(5, 5, 'TÊN BẢN VẼ', { h: 2.5 }), { type: 'circle', c: { x: 40, y: 8 }, r: 3, layer: '0' }]);
+  B.define(d, 'KT_SUA', { x: 0, y: 0 }, [ln(0, 0, 840, 0), ln(840, 0, 840, 594), ln(840, 594, 0, 594), ln(0, 594, 0, 0), ln(0, 60, 840, 60), ln(200, 0, 200, 60), ln(400, 0, 400, 60), tx(10, 40, 'DỰ ÁN\\nPROJECT'.replace('\\n', '\n'), { va: 3 }), tx(10, 10, 'DATE :'),
+    { type: 'insert', name: 'LONG_T', p: { x: 410, y: 10 }, sx: 2, sy: 2, rot: 0, layer: '0' }]);
+  const src = d.add({ type: 'insert', name: 'KT_SUA', p: { x: 1000, y: 0 }, sx: 1, sy: 1, rot: 0 }); run(d, 'TBSAVE', [[src.id], 'Sua']);
+  for (const n of ['A', 'B']) run(d, 'LAYOUT', ['New', n, 'A3', 'Landscape', 'Sua']);
+  const LA = d.layoutByName('A'), LB = d.layoutByName('B'); d.setSpace('A'); const ea = LY.userTB.find(LA).e, eb = LY.userTB.find(LB).e, k = ea.sx;
+  const W = (x, y) => CAD.M.apply(B.insMatrix(ea, d.blocks.KT_SUA), { x, y }); const vis = (e) => B.expand(e, d).filter((t) => t.type === 'text').map((t) => t.text).sort().join('|'); const v0 = vis(ea);
+  const pos = (e) => B.expand(e, d).filter((t) => t.type === 'text').map((t) => [t.p.x, t.p.y, t.h, t.rot || 0].map((v) => +v.toFixed(6)).join()).sort().join('|'), p0 = pos(ea), nx = B.expand(ea, d).length;
+  ok(X.items(d, ea).length === 3 && X.find(d, LA) === ea, 'liệt kê mọi chữ, kể cả trong khối lồng');
+  run(d, 'TBEDIT', [W(12, 12), 'DATE : 24/12', null]);
+  ok(vis(ea).includes('DATE : 24/12') && vis(eb) === v0, 'sửa chữ ở một layout, layout khác giữ nguyên'); ok(pos(ea) === p0, 'chữ sửa không đổi chỗ, cỡ');
+  const it = X.items(d, ea).find((o) => o.text === 'TÊN BẢN VẼ'); run(d, 'TBEDIT', [{ x: (it.box.minx + it.box.maxx) / 2, y: (it.box.miny + it.box.maxy) / 2 }, 'MẶT BẰNG', null]);
+  ok(vis(ea).includes('MẶT BẰNG') && !vis(ea).includes('TÊN BẢN VẼ') && vis(eb) === v0 && pos(ea) === p0 && pos(eb) === p0 && B.expand(ea, d).length === nx && d.blocks.LONG_T.ents.length === 2, 'sửa chữ trong khối lồng: hình không đổi, khối lồng còn nguyên');
+  run(d, 'TBEDIT', [W(300, 30), 'BV-01', null]); const nw = B.expand(ea, d).find((t) => t.text === 'BV-01');
+  ok(nw && Math.abs(nw.p.y - W(0, 30).y) < 1e-6 && nw.p.x > W(200, 0).x && nw.p.x < W(230, 0).x && Math.abs(nw.h - 5 * k) < 1e-6 && vis(eb) === v0, 'thêm chữ vào ô trống: đầu ô, giữa chiều cao, layout khác không hiện');
+  { const s = X.spot(d, ea, W(150, 21)); ok(Math.abs(s.p.x - Math.min(...X.items(d, ea).filter((o) => o.box.maxx < W(200, 0).x).map((o) => o.box.minx))) < 1e-6 && Math.abs(s.p.y - W(0, 21).y) < 1e-6, 'thêm chữ ở hàng trống của ô: thẳng lề với nhãn'); }
+  run(d, 'TBEDIT', [W(12, 12), '.', null]); ok(!vis(ea).includes('DATE') && vis(eb).includes('DATE :'), 'để trống một ô');
+  ok(Object.keys(ea.atts).sort().join() === 'DATE,DU_AN,TEN_BAN_VE' || Object.keys(ea.atts).length === 3, 'tag đặt theo nhãn: ' + Object.keys(ea.atts));
+  { const c = X.cell(d, ea, W(300, 30)); ok(c && Math.abs(c.minx - W(200, 0).x) < 1e-6 && Math.abs(c.maxy - W(0, 60).y) < 1e-6 && X.isSmall(d, ea, c) && !X.isSmall(d, ea, X.cell(d, ea, W(300, 300))), 'dò ô: ô khung tên, không nhận vùng vẽ'); }
+  ok(B.attDefs(LY.userTB.get('Sua').blocks.KT_SUA).length === 3, 'mẫu đã lưu có sẵn các ô sửa được'); { const q = new CAD.Doc(); run(q, 'LAYOUT', ['New', 'M', 'A3', 'Landscape', 'Sua']); CAD.curDoc = q; const e = LY.userTB.find(q.layoutByName('M')).e; ok(B.expand(e, q).filter((t) => t.type === 'text').map((t) => t.text).sort().join('|') === v0, 'mẫu ở bản vẽ mới: nội dung gốc'); CAD.curDoc = d; }
+  const after = vis(ea); { const s = LY.snapLayout(LA); LY.setPaper(LA, 'A2', 'L'); LY.userTB.place(d, LA, 'Sua'); d.rebuildIndex(); ok(vis(LY.userTB.find(LA).e) === after, 'đổi khổ giấy giữ nội dung ô'); }
+  const all = (q) => { CAD.curDoc = q; const r = q.layouts.map((l) => vis2(q, l)).join(' / '); CAD.curDoc = d; return r; }, vis2 = (q, l) => B.expand(l.ents.find((e) => e.type === 'insert'), q).filter((t) => t.type === 'text').map((t) => t.text).sort().join('|'); const k0 = all(d);
+  for (const v of ['R2018']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save(d, { version: v })); ok(all(q) === k0, 'DXF ' + v + ' giữ nội dung từng layout'); }
+  if (CAD.DWGRS && CAD.DWGRS.available) for (const v of ['AC1015', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: v })); ok(all(q) === k0, 'DWG ' + v + ' giữ nội dung từng layout'); }
+  d.undo(); run(d, 'TBDELETE', ['Sua']); CAD.curDoc = null;
+}
+
 console.log('— Ràng buộc hình học');
 {
   const X = CAD.Cons, P = (x, y) => ({ x, y }), ln = (d, a, b) => d.add({ type: 'line', p1: P(...a), p2: P(...b) }), ci = (d, c, r) => d.add({ type: 'circle', c: P(...c), r }), at = (e, x, y) => ({ id: e.id, pt: P(x, y) });

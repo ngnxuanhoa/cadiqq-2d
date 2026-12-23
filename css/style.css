@@ -45,7 +45,7 @@ button { font: inherit; color: inherit; }
 #qat .tb.ic svg { width: 15px; height: 15px; }
 .tb:hover { background: var(--panel2); border-color: var(--line); }
 .tb.on { background: #1f3b66; border-color: var(--accent); }
-.grp select, .field select, .field input, .dlg input, .dlg select {
+.grp select, .field select, .field input, .dlg input, .dlg textarea, .dlg select {
   background: #1c2129; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 3px 5px; font: inherit; height: 24px;
 }
 .propRow { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
@@ -74,7 +74,8 @@ button { font: inherit; color: inherit; }
 #propsBody .cat { color: var(--accent2); font-size: 11px; text-transform: uppercase; margin: 8px 0 3px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
 .field { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 4px; margin: 2px 0; }
 .field label { color: var(--muted); font-size: 12px; }
-.field input, .field select { width: 100%; }
+.field input, .field textarea, .field select { width: 100%; }
+.field textarea, .dlg textarea { height: auto; }
 .field input[readonly] { color: var(--muted); }
 #layersQuick { flex: 1 1 40%; overflow: auto; border-top: 1px solid var(--line); min-height: 0; }
 .lrow { display: flex; align-items: center; gap: 6px; padding: 3px 8px; cursor: pointer; }

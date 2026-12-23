@@ -454,6 +454,7 @@
       const b = t.box, bw = b.maxx - b.minx, bh = b.maxy - b.miny; const s = Math.min(L.w / bw, L.h / bh);
       const ins = { type: 'insert', name: t.blocks[t.root].name || t.root, p: { x: L.w / 2 - (b.minx + b.maxx) / 2 * s, y: L.h / 2 - (b.miny + b.maxy) / 2 * s }, sx: s, sy: s, rot: 0, tbu: name,
         id: doc.nextId++, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 };
+      if (f && String(f.e.name).toUpperCase() === t.root) for (const k of ['atts', 'attPos', 'xatts']) if (f.e[k]) ins[k] = E.clone(f.e[k]); // đổi khổ giấy: giữ nội dung các ô
       L.ents.push(ins); doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true;
       // Một khung nhìn: đặt vào vùng vẽ của khung (trên dải khung tên); giữ tỉ lệ + tâm hình, hoặc căn lại (layout mới)
       const vps = L.ents.filter((e) => e.type === 'vport');
@@ -464,6 +465,134 @@
         if (o.refit) Object.assign(v, fitVport(doc, v)); else v.vc = c;
       }
       return ins;
+    },
+  };
+
+  /* ---------- Nội dung các ô của khung tên dạng khối (TBEDIT, nhấp đúp vào ô) ----------
+   * Chữ tĩnh trong khối khi được sửa lần đầu trở thành thuộc tính (ATTDEF, giá trị mặc định = chữ cũ): mỗi tham chiếu giữ nội dung riêng,
+   * các layout khác không đổi, AutoCAD sửa tiếp được bằng EATTEDIT. */
+  const TBT = {
+    blk: (doc, e) => (e && e.type === 'insert' ? doc.blocks[String(e.name).toUpperCase()] || null : null),
+    /** Khối khung tên trong layout L: mẫu riêng, hoặc khối phủ gần hết tờ giấy (khung có sẵn trong bản vẽ AutoCAD) */
+    find(doc, L) {
+      const u = userTB.find(L); if (u) return u.e;
+      let best = null, ba = 0;
+      for (const e of L.ents) if (e.type === 'insert' && TBT.blk(doc, e)) {
+        const b = E.bbox(e, doc); if (!G.bboxValid(b)) continue; const w = b.maxx - b.minx, h = b.maxy - b.miny;
+        if (w >= 0.6 * L.w && h >= 0.6 * L.h && w * h > ba) { best = e; ba = w * h; }
+      }
+      return best;
+    },
+    /** Lý do không sửa được (null = sửa được) */
+    deny(doc, e) {
+      const blk = TBT.blk(doc, e); if (!blk) return 'Hãy chọn một khối khung tên.';
+      if (CAD.Xref && CAD.Xref.isLocked(doc, e.name)) return 'Khung tên này là bản vẽ tham chiếu ngoài: hãy nhập hẳn (XREF, Bind) trước khi sửa.';
+      if (!doc.isEditable(e)) return 'Đối tượng nằm trên layer bị khoá.';
+      return null;
+    },
+    /** Mọi chữ của khung tên, theo thứ tự đọc: { t: chữ (toạ độ giấy), text, tag, label, src, path } — tag: thuộc tính, không có: chữ tĩnh */
+    items(doc, e) {
+      const B = CAD.Blocks, out = [];
+      const see = (t) => doc.isVisible(t);
+      const walk = (ins, path) => {
+        const blk = TBT.blk(doc, ins); if (!blk || path.length > 8) return; const m = B.insMatrix(ins, blk);
+        for (const { a, t } of B.attribs(ins, doc)) if (!a.hidden && see(t)) out.push(path.length ? { t, text: t.text, src: a, path } : { t, text: t.text, src: a, path, tag: B.tagKey(a.tag), label: a.prompt || a.tag });
+        blk.ents.forEach((x, i) => {
+          if (x.type !== 'text' && x.type !== 'insert') return;
+          if (x.type === 'insert' && CAD.Xref && CAD.Xref.isLocked(doc, x.name)) return;
+          const c = E.transform(E.clone(x), m); if (!c.layer || c.layer === '0') c.layer = ins.layer; if (c.color === 'BYBLOCK') c.color = ins.color;
+          if (x.type === 'insert') walk(c, path.concat(i)); else if (String(x.text || '').trim() && see(c)) out.push({ t: c, text: x.text, src: x, path: path.concat(i) });
+        });
+      };
+      walk(e, []);
+      for (const o of out) { o.box = E.bbox(o.t, doc); if (!o.label) o.label = String(o.text).split('\n')[0].trim(); }
+      const cy = (o) => (G.bboxValid(o.box) ? (o.box.miny + o.box.maxy) / 2 : o.t.p.y), cx = (o) => (G.bboxValid(o.box) ? o.box.minx : o.t.p.x);
+      return out.sort((a, b) => (Math.abs(cy(a) - cy(b)) > 0.5 * Math.min(a.t.h, b.t.h) ? cy(b) - cy(a) : cx(a) - cx(b)));
+    },
+    /** Chữ nằm dưới điểm p */
+    hit(doc, e, p, tol = 0) {
+      let best = null, bd = Infinity;
+      for (const o of TBT.items(doc, e)) { const k = E.hitDist(o.t, p, doc); if (k <= tol && (k < bd || (k === bd && o.t.h < best.t.h))) { best = o; bd = k; } }
+      return best;
+    },
+    /** Ô (hình chữ nhật giữa các nét ngang/dọc gần nhất) chứa điểm p; null: không có ô kín */
+    cell(doc, e, p) {
+      const c = { minx: -Infinity, miny: -Infinity, maxx: Infinity, maxy: Infinity }, b = E.bbox(e, doc), tx = 1e-4 * (b.maxx - b.minx), eps = 1e-6 * (b.maxx - b.minx);
+      const seg = (q, r) => {
+        if (Math.abs(q.x - r.x) <= tx * 0.1 && Math.min(q.y, r.y) - eps <= p.y && Math.max(q.y, r.y) + eps >= p.y) { if (q.x <= p.x) c.minx = Math.max(c.minx, q.x); if (q.x >= p.x) c.maxx = Math.min(c.maxx, q.x); }
+        else if (Math.abs(q.y - r.y) <= tx * 0.1 && Math.min(q.x, r.x) - eps <= p.x && Math.max(q.x, r.x) + eps >= p.x) { if (q.y <= p.y) c.miny = Math.max(c.miny, q.y); if (q.y >= p.y) c.maxy = Math.min(c.maxy, q.y); }
+      };
+      for (const x of CAD.Blocks.expand(e, doc)) {
+        if (!doc.isVisible(x)) continue;
+        if (x.type === 'line') seg(x.p1, x.p2);
+        else if (x.type === 'pline') { const n = x.pts.length; for (let i = 0; i < n - (x.closed ? 0 : 1); i++) if (!x.pts[i].b) seg(x.pts[i], x.pts[(i + 1) % n]); }
+      }
+      return isFinite(c.minx) && isFinite(c.maxx) && isFinite(c.miny) && isFinite(c.maxy) && c.maxx > c.minx && c.maxy > c.miny ? c : null;
+    },
+    /** Ô nhỏ (không phải vùng vẽ) */
+    isSmall(doc, e, c) { const b = E.bbox(e, doc); return !!c && (c.maxx - c.minx) * (c.maxy - c.miny) < 0.12 * (b.maxx - b.minx) * (b.maxy - b.miny); },
+    /** Tag hợp lệ, không trùng, đặt theo nhãn của ô */
+    newTag(blk, e, label) {
+      const s = String(label || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'D').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30).replace(/_+$/, '') || 'O_CHU';
+      const used = new Set(CAD.Blocks.attDefs(blk).map((a) => CAD.Blocks.tagKey(a.tag))); for (const x of e.xatts || []) used.add(CAD.Blocks.tagKey(x.tag));
+      let t = s, i = 1; while (used.has(t)) t = s + '_' + (++i); return t;
+    },
+    /** Đặt nội dung cho nhiều chữ: list = [[mục của items(), chữ mới]]. Gọi trong commit. Trả về số ô đã đổi */
+    set(doc, e, list) {
+      const B = CAD.Blocks, blk = TBT.blk(doc, e); let n = 0; const sync = TBT.watch(doc, e);
+      const vals = Object.assign({}, B.defaultAtts(blk), e.atts || {});
+      const todo = list.filter(([o, v]) => String(v) !== String(o.text));
+      for (const [o, v0] of todo) {
+        const v = String(v0).replace(/\r/g, ''); if (o.tag) { vals[o.tag] = v; n++; continue; }
+        // chữ trong khối lồng: phá khối lồng tại chỗ (hình không đổi) cho tới khi chữ nằm ở khối khung tên
+        let src = o.src, guard = 0;
+        while (!blk.ents.includes(src) && guard++ < 10) {
+          const cur = TBT.items(doc, e).find((x) => !x.tag && x.text === o.text && Math.abs(x.t.h - o.t.h) < 1e-6 * o.t.h && G.dist(x.t.p, o.t.p) < 1e-3 * o.t.h); if (!cur) break;
+          src = cur.src; if (blk.ents.includes(src)) break;
+          const i = cur.path[0], kids = E.explode(blk.ents[i], doc); if (!kids) break;
+          blk.ents.splice(i, 1, ...kids); B.ensureKeys(blk.ents); doc.blockVer = (doc.blockVer || 0) + 1;
+        }
+        const i = blk.ents.indexOf(src); if (i < 0) continue;
+        const tag = TBT.newTag(blk, e, o.label), a = E.clone(src); a.type = 'attdef'; a.tag = tag; a.prompt = o.label.slice(0, 80) || tag; a.def = src.text; delete a.text; if (String(a.def).includes('\n')) a.ml = true;
+        blk.ents[i] = a; vals[tag] = v; doc.blockVer = (doc.blockVer || 0) + 1; n++;
+      }
+      if (n) { e.atts = vals; doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; sync(); }
+      return n;
+    },
+    /** Chỗ đặt chữ mới khi bấm vào p: { p, h, ref, label } (toạ độ giấy) */
+    spot(doc, e, p) {
+      const items = TBT.items(doc, e), c = TBT.cell(doc, e, p), mid = (o) => ({ x: (o.box.minx + o.box.maxx) / 2, y: (o.box.miny + o.box.maxy) / 2 });
+      const inC = c ? items.filter((o) => { const q = mid(o); return q.x > c.minx && q.x < c.maxx && q.y > c.miny && q.y < c.maxy; }) : [];
+      const gap = (o) => Math.hypot(Math.max(o.box.minx - p.x, 0, p.x - o.box.maxx), Math.max(o.box.miny - p.y, 0, p.y - o.box.maxy));
+      const near = (L) => L.reduce((b, o) => (!b || gap(o) < gap(b) ? o : b), null);
+      // nhãn: chữ cùng ô ở bên trái / phía trên điểm bấm, rồi ô liền bên trái, rồi chữ gần nhất
+      const row = (L) => L.filter((o) => o.box.minx <= p.x && o.box.maxy >= (c ? c.miny : p.y) && o.box.miny <= (c ? c.maxy : p.y));
+      const same = inC.filter((o) => Math.abs(mid(o).y - p.y) < o.t.h && o.box.maxx <= p.x + o.t.h), ref = near(inC) || near(row(items)) || near(items);
+      const lab = near(same) || (inC.length ? inC[0] : near(row(items))) || ref;
+      let h = ref ? ref.t.h : 2.5; const q = G.copy(p);
+      if (c) { h = Math.min(h, 0.7 * (c.maxy - c.miny)); if (!inC.length) { q.x = c.minx + Math.min(0.6 * h, 0.1 * (c.maxx - c.minx)); q.y = (c.miny + c.maxy) / 2; } }
+      if (same.length) q.y = mid(near(same)).y;
+      else if (c && inC.length) { // hàng còn trống trong ô có nhãn: thẳng lề trái với nhãn, không chạm nét
+        q.y = Math.min(Math.max(p.y, c.miny + 0.6 * h), c.maxy - 0.6 * h);
+        if (!inC.some((o) => Math.abs(mid(o).y - q.y) < 0.5 * (h + o.box.maxy - o.box.miny))) q.x = Math.min(...inC.map((o) => o.box.minx));
+      }
+      return { p: q, h, ref, label: lab ? lab.label : '' };
+    },
+    /** Thêm chữ mới vào khung tên (thuộc tính, mặc định trống nên layout khác không hiện gì). Gọi trong commit. Trả về tag */
+    add(doc, e, s, text, h) {
+      const B = CAD.Blocks, blk = TBT.blk(doc, e), sync = TBT.watch(doc, e); const m = B.insMatrix(e, blk), D = m[0] * m[3] - m[1] * m[2]; if (!D) return null;
+      const im = [m[3] / D, -m[1] / D, -m[2] / D, m[0] / D, (m[2] * m[5] - m[3] * m[4]) / D, (m[1] * m[4] - m[0] * m[5]) / D];
+      const r = s.ref ? s.ref.t : {}, t = E.transform({ type: 'text', p: G.copy(s.p), h: h || s.h, rot: e.rot || 0, text, ha: 0, va: 2 }, im); const tag = TBT.newTag(blk, e, s.label);
+      const a = { type: 'attdef', tag, prompt: (s.label || tag).slice(0, 80), def: '', p: t.p, h: t.h, rot: t.rot || 0, ha: 0, va: 2, layer: r.layer || '0', color: r.color == null ? 'BYLAYER' : r.color, lt: 'BYLAYER', lw: -1 };
+      for (const k of ['wf', 'style', 'ob']) if (r[k]) a[k] = r[k];
+      blk.ents.push(a); B.ensureKeys(blk.ents); e.atts = Object.assign({}, B.defaultAtts(blk), e.atts || {}, { [tag]: String(text).replace(/\r/g, '') });
+      doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; sync(); return tag;
+    },
+    /** Mẫu đã lưu (TBSAVE) giống hệt khối trong bản vẽ thì cập nhật theo: lần dùng sau có sẵn các ô sửa được */
+    watch(doc, e) {
+      const K = String(e.name).toUpperCase(), sig = (b) => JSON.stringify((b && b.ents || []).map((x) => [x.type, x.p || x.p1 || (x.pts && x.pts[0]) || x.c || 0, x.text || x.tag || x.name || '']));
+      const names = userTB.list().filter((n) => userTB.get(n).root === K && sig(userTB.get(n).blocks[K]) === sig(doc.blocks[K]));
+      return () => { for (const n of names) userTB.save(doc, K, n); };
     },
   };
 
@@ -484,5 +613,5 @@
   /** Danh sách kiểu khung tên cho ô chọn: [giá trị, nhãn] */
   const tbStyleOptions = () => [...Object.entries(STYLES).map(([k, v]) => [k, v.n]), ...userTB.list().map((n) => ['U:' + n, `★ ${n} (${CAD.t ? CAD.t('mẫu riêng') : 'mẫu riêng'})`])];
 
-  CAD.Layout = { setTBStyle, tbStyleOptions, publishHTML, userTB, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, sheet, sheetFromPlot, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
+  CAD.Layout = { TBT, setTBStyle, tbStyleOptions, publishHTML, userTB, fileSafe, PAPERS, SCALES, FIELDS, STYLES, scaleLabel, parseScale, fitScale, fieldValue, innerFrame, tbArea, tblockGeom, geomOf, vportWindow, vportCorners, vportCut, vportOutline, inVport, vportPath, vportModelPath, vportMatrix, vportClip, setClip, clipFromEntity, twistOf, fullVportRect, fitVport, sheet, sheetFromPlot, modelToPaper, paperToModel, makeVport, newLayout, setPaper, snapLayout, fitToSheet };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.17** (23/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.18** (23/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.17** | 23/12/2026 | Bề rộng đa tuyến (PLINE, RECTANG, lệnh mới PEDIT, bảng thuộc tính), đọc/ghi trong DXF và DWG; chữ kích thước tự ra ngoài khi chật như AutoCAD |
+| **1.6.18** | 23/12/2026 | Sửa nội dung các ô của khung tên dạng khối (mẫu riêng TBSAVE hoặc khung có sẵn trong bản vẽ AutoCAD): nhấp đúp vào ô, lệnh TBEDIT; mỗi layout giữ nội dung riêng |
+| 1.6.17 | 23/12/2026 | Bề rộng đa tuyến (PLINE, RECTANG, lệnh mới PEDIT, bảng thuộc tính), đọc/ghi trong DXF và DWG; chữ kích thước tự ra ngoài khi chật như AutoCAD |
 | 1.6.16 | 23/12/2026 | Gắn, gỡ, nhập hẳn (BIND) bản vẽ tham chiếu; cắt vùng hiện của khối và tham chiếu (XCLIP), đọc/ghi trong DXF và DWG |
 | 1.6.15 | 23/12/2026 | Bộ đệm GPU cập nhật từng phần khi sửa nhiều đối tượng, đổi layer, đổi LTSCALE; sửa lỗi mặt cắt mẫu dày bị tô đậm hai lần |
 | 1.6.14 | 23/12/2026 | Mũi tên kích thước bằng khối riêng, mỗi đầu một kiểu; bigfont SHX mở rộng |

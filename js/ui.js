@@ -64,6 +64,7 @@
     VPSCALE: '<rect x="3" y="4" width="18" height="16"/><path d="M7 15l3-6 3 6M15 10h3M15 14h3"/>',
     VPFULL: '<path d="M3 4h18v10h-8v6H3z"/><path d="M13 14h8v6h-8z" stroke-dasharray="2 2"/>',
     TITLEBLOCK: '<rect x="2" y="4" width="20" height="16"/><path d="M11 13h11M11 13v7M15 13v7M11 16.5h11"/>',
+    TBEDIT: '<rect x="2" y="4" width="20" height="16"/><path d="M10 13h12M10 13v7"/><path d="M12 18l1-3 6-6 2 2-6 6z"/>',
     TBSAVE: '<rect x="2" y="4" width="14" height="12"/><path d="M7 12h9M7 12v4"/><path d="M19 11v9M15.5 16.5L19 20l3.5-3.5" stroke-width="1.6"/>',
     MSPACE: '<rect x="3" y="4" width="18" height="16"/><path d="M8 15l4-6 4 6z"/>',
     MODEL: '<path d="M4 19l8-14 8 14z"/><path d="M8 19l4-7 4 7"/>',
@@ -189,7 +190,7 @@
       { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
     ],
     layout: [
-      { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']], sm: [['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên'], ['TBSAVE', 'Lưu mẫu KT']] },
+      { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']], sm: [['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên'], ['TBEDIT', 'Sửa ô KT'], ['TBSAVE', 'Lưu mẫu KT']] },
       { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
     ],
     manage: [
@@ -588,6 +589,7 @@
               ss.addEventListener('change', () => { let ne = null; app.commit('TITLEBLOCK', () => { ne = LY.setTBStyle(d, Lo, ss.value); }); if (ne) { app.selection.clear(); app.selection.add(ne.id); } this.refreshAll(); });
               row('Khung tên', ss);
             }
+            if (Lo && blk && (!ut || ut.e === e) && LY.TBT.find(d, Lo) === e) row('', h('button', { class: 'btn', onclick: () => { const why = LY.TBT.deny(d, e); if (why) app.print(why, 'err'); else this.tbDialog(e); } }, 'Sửa nội dung các ô…'));
           }
           num('Số đối tượng', () => (blk ? blk.ents.length : 0), null, true);
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
@@ -1055,6 +1057,37 @@
         const vals = Object.assign(B.defaultAtts(blk), e.atts || {}); for (const [a, i] of inputs) vals[B.tagKey(a.tag)] = i.value.replace(/\r/g, '');
         app.commit('ATTEDIT', () => { e.atts = vals; }); app.print(`Đã cập nhật thuộc tính của khối "${e.name}".`);
       }, true]]);
+    }
+    /** Nhấp đúp vào ô của khung tên: sửa chữ o, hoặc thêm chữ mới tại chỗ s (spot) */
+    tbCellDialog(e, o, s) {
+      const app = this.app, d = app.doc, X = CAD.Layout.TBT;
+      const ta = h('textarea', { rows: Math.min(8, Math.max(2, String(o ? o.text : '').split('\n').length)), style: 'width:100%;resize:vertical', 'data-noi18n': true }); ta.value = o ? o.text : '';
+      const ht = o ? null : h('input', { type: 'number', step: 'any', min: 0, value: String(+s.h.toFixed(3)) });
+      const body = h('div', { style: 'width:min(460px,82vw)' }, h('div', { class: 'field' }, h('label', { 'data-noi18n': true }, (o ? o.label : s.label) || CAD.t('Nội dung')), ta), ht ? h('div', { class: 'field' }, h('label', {}, 'Cao chữ'), ht) : '',
+        h('div', { class: 'muted', style: 'margin-top:8px' }, 'Enter: xong. Shift+Enter: xuống dòng. Nội dung chỉ đổi ở khung tên này, layout khác giữ nguyên.'));
+      const apply = () => {
+        const v = ta.value.replace(/\r/g, '');
+        if (o) { if (v !== o.text) app.commit('TBEDIT', () => X.set(d, e, [[o, v]])); } else if (v.trim()) { const hh = parseFloat(ht.value); app.commit('TBEDIT', () => X.add(d, e, s, v, hh > 0 ? hh : 0)); }
+        this.refreshAll();
+      };
+      const close = this.modal(o ? 'Sửa chữ trong khung tên' : 'Thêm chữ vào ô khung tên', body, [['Mọi ô…', () => { setTimeout(() => this.tbDialog(e), 0); }], ['Huỷ'], ['OK', apply, true]]);
+      ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); apply(); close(); } });
+      setTimeout(() => { ta.focus(); ta.select(); }, 0);
+    }
+    /** TBEDIT: mọi chữ của khung tên trong một bảng */
+    tbDialog(e) {
+      const app = this.app, d = app.doc, X = CAD.Layout.TBT; const items = X.items(d, e);
+      const rows = items.map((o) => {
+        const ml = String(o.text).includes('\n'); const i = ml ? h('textarea', { rows: Math.min(6, String(o.text).split('\n').length), style: 'width:100%;resize:vertical', 'data-noi18n': true }) : h('input', { type: 'text', style: 'width:100%', 'data-noi18n': true }); i.value = o.text;
+        const el = h('div', { class: 'field' }, h('label', { title: o.label, 'data-noi18n': true, style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, (o.tag ? '● ' : '') + o.label), i);
+        return { o, i, el };
+      });
+      const find = h('input', { type: 'text', placeholder: CAD.t('Tìm chữ…'), style: 'width:100%;margin-bottom:8px' });
+      find.addEventListener('input', () => { const k = find.value.trim().toLowerCase(); for (const r of rows) r.el.style.display = !k || (r.o.label + ' ' + r.i.value).toLowerCase().includes(k) ? '' : 'none'; });
+      const apply = () => { const L = rows.filter((r) => r.i.value !== r.o.text).map((r) => [r.o, r.i.value]); if (L.length) { let n = 0; app.commit('TBEDIT', () => { n = X.set(d, e, L); }); app.print(`Đã sửa ${n} ô của khung tên.`, 'ok'); this.refreshAll(); } };
+      const body = h('div', { style: 'width:min(600px,82vw)' }, h('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Sửa chữ ở cột phải (● = ô đã sửa được riêng cho từng layout). Ô còn trống: bấm "Thêm chữ vào ô…", hoặc nhấp đúp thẳng vào ô trên bản vẽ.'),
+        find, h('div', { style: 'max-height:52vh;overflow:auto' }, ...rows.map((r) => r.el)));
+      this.modal('Nội dung khung tên', body, [['Huỷ'], ['Thêm chữ vào ô…', () => { apply(); setTimeout(() => { app.selection.clear(); app.selection.add(e.id); app.runCommand('-TBEDIT'); }, 0); }], ['OK', apply, true]]);
     }
     /** BATTMAN: quản lý thuộc tính của khối — thứ tự, tag, lời nhắc, mặc định, chế độ; áp dụng xong đồng bộ tham chiếu (ATTSYNC) */
     battmanDialog(name) {

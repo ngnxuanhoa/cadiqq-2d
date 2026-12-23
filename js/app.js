@@ -585,6 +585,13 @@
         if (this.cmd) return;
         const r = cv.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
         const d = this.doc; const L = d.curLayout();
+        if (L && !d.vpId) { // nhấp đúp vào ô của khung tên dạng khối: sửa / thêm chữ ngay tại ô
+          const X = CAD.Layout.TBT, w = this.view.toWorld(sx, sy), fe = X.find(d, L);
+          if (fe && !X.deny(d, fe)) {
+            const o = X.hit(d, fe, w, 2 / this.view.scale); if (o) { this.ui.tbCellDialog(fe, o); return; }
+            if (!L.ents.some((v) => v.type === 'vport' && d.isVisible(v) && CAD.Layout.inVport(v, w, 0)) && X.isSmall(d, fe, X.cell(d, fe, w))) { this.ui.tbCellDialog(fe, null, X.spot(d, fe, w)); return; }
+          }
+        }
         if (L) { // vào/ra khung nhìn
           const av = this.view.paperFrame && d.activeVp(); const w = this.view.toWorld(sx, sy);
           const pp = av ? CAD.Layout.modelToPaper(av, w) : w; const tol = 6 / (av ? this.view.scale / av.scale : this.view.scale);

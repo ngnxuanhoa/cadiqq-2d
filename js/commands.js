@@ -1511,6 +1511,32 @@
     if (r.err) { cad.print(r.err, 'err'); return; }
     const b = r.box; cad.print(`${r.replaced ? 'Đã thay' : 'Đã lưu'} mẫu khung tên "${r.name}" (${ins ? 'khối ' + ins.name : ents.length + ' đối tượng'}, ${G.fmt(b.maxx - b.minx, 0)}×${G.fmt(b.maxy - b.miny, 0)}). Chọn nó trong Khung tên, Thiết lập trang hoặc Layout mới.`);
   });
+  /** Khung tên (khối) để sửa nội dung: đang chọn, của layout đang mở, hoặc hỏi */
+  function* tbPick(cad) {
+    const d = cad.doc, X = CAD.Layout.TBT; const L = d.isPaper() && !d.vpId ? d.curLayout() : null;
+    let e = [...(cad.selection || [])].map((id) => d.get(id)).find((x) => x && x.type === 'insert') || (L && X.find(d, L));
+    if (!e) { if (L && L.ents.some((x) => x.type === 'tblock')) { cad.print('Khung tên có sẵn: chọn khung rồi sửa nội dung trong bảng Thuộc tính.'); return null; } const r = yield ENT('Chọn khối khung tên:', { filter: (x) => x.type === 'insert' }); if (!r) return null; e = r.e; }
+    const why = X.deny(d, e); if (why) { cad.print(why, 'err'); return null; } return e;
+  }
+  def('TBEDIT', ['TBE', 'SUAKHUNG'], 'Sửa nội dung các ô của khung tên dạng khối (mẫu riêng, khung từ bản vẽ AutoCAD)', function* (cad) {
+    const e = yield* tbPick(cad); if (!e) return;
+    if (cad.ui && cad.ui.tbDialog) { cad.ui.tbDialog(e); return; }
+    yield* tbPoints(cad, e);
+  });
+  def('-TBEDIT', ['TBTEXT'], 'Sửa / thêm chữ trong khung tên bằng cách bấm vào ô', function* (cad) { const e = yield* tbPick(cad); if (e) yield* tbPoints(cad, e); });
+  function* tbPoints(cad, e) {
+    const d = cad.doc, X = CAD.Layout.TBT;
+    for (;;) {
+      const p = yield P('Bấm vào chữ cần sửa hoặc ô cần thêm chữ (Enter: xong)', { nosnap: true }); if (!isPt(p)) return;
+      const o = X.hit(d, e, p);
+      if (o) {
+        const v = yield T(`Nội dung mới (\\P = xuống dòng, . = để trống) <${CAD.Blocks.mlOut(o.text)}>:`, { def: CAD.Blocks.mlOut(o.text) }); if (v == null) continue;
+        const nv = v === '.' ? '' : CAD.Blocks.mlIn(v); if (nv !== o.text) cad.commit('TBEDIT', () => X.set(d, e, [[o, nv]])); continue;
+      }
+      const s = X.spot(d, e, p); const v = yield T(`Chữ cần thêm vào ô "${s.label}" (\\P = xuống dòng):`); if (!v || !v.trim()) continue;
+      cad.commit('TBEDIT', () => X.add(d, e, s, CAD.Blocks.mlIn(v)));
+    }
+  }
   def('TBDELETE', ['XOAKHUNG'], 'Xoá một mẫu khung tên riêng đã lưu', function* (cad) {
     const LY = CAD.Layout; const users = LY.userTB.list(); if (!users.length) { cad.print('Chưa có mẫu khung tên riêng nào (lưu bằng TBSAVE).'); return; }
     const n = yield K('Mẫu cần xoá', users); if (!n) return;
