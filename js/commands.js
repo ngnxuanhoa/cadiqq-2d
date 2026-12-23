@@ -1061,7 +1061,7 @@
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
     let n = 0;
     cad.commit('EXPLODE', () => {
-      for (const id of ids) { const e = cad.doc.get(id); const parts = E.explode(e, cad.doc); if (!parts) continue; cad.doc.remove([id]); parts.forEach((p) => { delete p.id; cad.doc.add(p, true); }); n++; }
+      for (const id of ids) { const e = cad.doc.get(id); const parts = E.explode(e, cad.doc); if (!parts) continue; cad.doc.remove([id]); parts.forEach((p) => { delete p.id; cad.doc.add(p, true); }); CAD.Blocks.explodeCons(cad.doc, e, parts); n++; }
       cad.doc.emit('change');
     });
     cad.print(`Đã phá vỡ ${n} đối tượng.`);
@@ -1820,7 +1820,7 @@
     const base = yield P('Chỉ định điểm gốc chèn:'); cad.setHighlight([]); if (!isPt(base)) return;
     cad.commit('BLOCK', () => {
       const ents = ids.map((id) => cad.doc.get(id));
-      const blk = B.define(cad.doc, name, base, ents);
+      const blk = B.define(cad.doc, name, base, ents); if (blk.cons) { const s = new Set(ids); CAD.Cons.setCons(cad.doc, cad.doc.cons.filter((c) => !c.r.every((r) => s.has(r[0])))); } // đã vào khối
       cad.doc.remove(ids);
       const ins = { type: 'insert', name, p: G.copy(base), sx: 1, sy: 1, rot: 0 };
       if (B.attDefs(blk).length) ins.atts = B.defaultAtts(blk);
@@ -2050,6 +2050,7 @@
     const nRef = d.allEntities().filter((x) => x.type === 'insert' && String(x.name).toUpperCase() === String(r.name).toUpperCase()).length;
     if (r.saved) cad.print(`Đã lưu khối "${r.name}" (${r.n} đối tượng), cập nhật ${nRef} tham chiếu.`, 'ok');
     else cad.print(`Đã huỷ thay đổi của khối "${r.name}".`);
+    if (r.lost) cad.print(CAD.t(`${r.lost} ràng buộc không còn đúng trong hệ trục của khối (tỉ lệ chèn lệch) nên đã bỏ.`));
   }
   def('BCLOSE', ['BC'], 'Đóng Block Editor (lưu / huỷ)', function* (cad) { yield* closeEdit(cad, 'BCLOSE'); });
   def('REFCLOSE', ['REFC'], 'Kết thúc sửa khối tại chỗ (lưu / huỷ)', function* (cad) { yield* closeEdit(cad, 'REFCLOSE'); });
@@ -2574,7 +2575,6 @@
   def('FILEASSOC', ['MACDINH', 'DEFAULTAPP'], 'Đặt CADIQQ mở file DXF/DWG khi nhấp đúp', function* (cad) { cad.ui.assocDialog(); });
   def('NEW', ['QNEW'], 'Bản vẽ mới', function* (cad) { yield* cad.fileNew(); });
   /* ================= RÀNG BUỘC HÌNH HỌC (constraint.js) ================= */
-  const okCons = (cad) => { if (cad.doc.edit) { cad.print('Đang sửa khối: chưa đặt được ràng buộc hình học ở đây.', 'err'); return false; } return true; };
   const consType = (e) => CAD.Cons.TYPES.includes(e.type);
   const lineLike = (e) => e.type === 'line' || (e.type === 'pline' && e.pts.some((p, i) => !p.b && (e.closed || i < e.pts.length - 1)));
   const roundLike = (e) => e.type === 'circle' || e.type === 'arc';
@@ -2612,16 +2612,16 @@
   };
   const kind = (e) => (lineLike(e) ? lineLike : roundLike);
   Object.assign(GC, { Horizontal: oneOr2('hor'), Vertical: oneOr2('ver'), Parallel: pair('par', lineLike), Perpendicular: pair('per', lineLike), Tangent: pair('tan', consType, (e) => (lineLike(e) ? roundLike : consType)), cOLlinear: pair('col', lineLike), cONcentric: pair('conc', roundLike), Equal: pair('eq', consType, kind) });
-  const gcDef = (name, al, desc, key) => def(name, al, desc, function* (cad) { if (okCons(cad)) yield* GC[key](cad); });
+  const gcDef = (name, al, desc, key) => def(name, al, desc, function* (cad) { yield* GC[key](cad); });
   gcDef('GCCOINCIDENT', [], 'Ràng buộc trùng điểm', 'Coincident'); gcDef('GCCOLLINEAR', [], 'Ràng buộc thẳng hàng', 'cOLlinear'); gcDef('GCCONCENTRIC', [], 'Ràng buộc đồng tâm', 'cONcentric'); gcDef('GCFIX', [], 'Ràng buộc cố định', 'Fix');
   gcDef('GCPARALLEL', [], 'Ràng buộc song song', 'Parallel'); gcDef('GCPERPENDICULAR', [], 'Ràng buộc vuông góc', 'Perpendicular'); gcDef('GCHORIZONTAL', [], 'Ràng buộc nằm ngang', 'Horizontal'); gcDef('GCVERTICAL', [], 'Ràng buộc thẳng đứng', 'Vertical');
   gcDef('GCTANGENT', [], 'Ràng buộc tiếp tuyến', 'Tangent'); gcDef('GCEQUAL', [], 'Ràng buộc bằng nhau', 'Equal'); gcDef('GCSYMMETRIC', [], 'Ràng buộc đối xứng', 'Symmetric');
   def('GEOMCONSTRAINT', ['GCON'], 'Ràng buộc hình học', function* (cad) {
-    if (!okCons(cad)) return; const k = yield K('Loại ràng buộc', ['Horizontal', 'Vertical', 'Perpendicular', 'PArallel', 'Tangent', 'COincident', 'CONcentric', 'COLlinear', 'Symmetric', 'Equal', 'Fix'], { def: vars.gcLast || 'COincident' }); if (!k) return; vars.gcLast = k;
+    const k = yield K('Loại ràng buộc', ['Horizontal', 'Vertical', 'Perpendicular', 'PArallel', 'Tangent', 'COincident', 'CONcentric', 'COLlinear', 'Symmetric', 'Equal', 'Fix'], { def: vars.gcLast || 'COincident' }); if (!k) return; vars.gcLast = k;
     yield* GC[Object.keys(GC).find((q) => q.toUpperCase() === String(k).toUpperCase())](cad);
   });
   def('AUTOCONSTRAIN', ['ACON'], 'Tự gắn ràng buộc hình học', function* (cad) {
-    if (!okCons(cad)) return; const ids = yield S('Chọn đối tượng cần tự gắn ràng buộc:'); const L = editableIds(cad, ids || []).map((id) => cad.doc.get(id)).filter(consType); if (!L.length) return;
+    const ids = yield S('Chọn đối tượng cần tự gắn ràng buộc:'); const L = editableIds(cad, ids || []).map((id) => cad.doc.get(id)).filter(consType); if (!L.length) return;
     if (L.length > 300) { cad.print('Chọn tối đa 300 đối tượng mỗi lần.', 'err'); return; }
     let r = null; cad.commit('AUTOCONSTRAIN', () => { r = CAD.Cons.auto(cad.doc, L); });
     if (r.bad) cad.print('Không giải được các ràng buộc tìm thấy: bản vẽ giữ nguyên.', 'err'); else cad.print(CAD.t(`Đã gắn ${r.n} ràng buộc cho ${L.length} đối tượng.`), r.n ? 'ok' : undefined);

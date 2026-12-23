@@ -471,12 +471,13 @@
     };
     /** Mạng của khối: các biến của tham số người dùng (như AutoCAD) */
     const dynEmitNet = (P) => {
-      const { d, n } = P.net; netKids.push(n);
+      const { d, n } = P.net, cq = P.cq, us = P.us || []; netKids.push(n);
       w(0, 'DICTIONARY'); w(5, d); w(102, '{ACAD_REACTORS'); w(330, P.dh); w(102, '}'); w(330, P.dh); w(100, 'AcDbDictionary'); wi(281, 1); w(3, 'ACAD_ASSOCNETWORK'); w(350, n);
       const act = (o, par, k) => { w(330, o); w(100, 'AcDbAssocAction'); wi(90, 2); wi(90, 0); w(330, par); w(360, '0'); wi(90, k); for (let i = 0; i < 6; i++) wi(90, 0); };
       w(0, 'ACDBASSOCNETWORK'); w(5, n); w(102, '{ACAD_REACTORS'); w(330, d); w(102, '}'); noteCls('ACDBASSOCNETWORK'); act(d, netH, netKids.length);
-      w(100, 'AcDbAssocNetwork'); wi(90, 0); wi(90, P.us.length); wi(90, P.us.length); for (const u of P.us) w(360, u.vh); wi(90, 0);
-      P.us.forEach((u, i) => {
+      w(100, 'AcDbAssocNetwork'); wi(90, 0); { const m = us.length + (cq ? 1 : 0); wi(90, m); wi(90, m); } for (const u of us) w(360, u.vh); if (cq) w(360, cq.grp); wi(90, 0);
+      if (cq) consGroup(cq, n, us.length + 1);
+      us.forEach((u, i) => {
         const tx = u.U.t === 'text'; w(0, 'ACDBASSOCVARIABLE'); w(5, u.vh); act(n, n, i + 1);
         w(100, 'AcDbAssocVariable'); wi(90, 2); w(1, clean(u.U.name)); w(1, tx ? '' : String(u.U.v)); w(1, 'AcDbCalc:1.0'); w(1, ''); if (tx) w(1, clean(u.U.v)); else w(40, Number.isInteger(u.U.v) && Math.abs(u.U.v) < 1e15 ? u.U.v + '.0' : String(u.U.v)); /* thiếu dấu chấm: AutoCAD hiểu là số nguyên */ wi(290, 0); wi(290, 0); wi(90, 0);
       });
@@ -565,14 +566,26 @@
         N.deps.forEach((p, i) => { const o = p.e; if (o.type === 'pline') consVid.set(o, o.pts.map((_, k) => k + 1)); refOf(o); let rs = reactors.get(o); if (!rs) reactors.set(o, (rs = [])); rs.push(q.dh[i]); });
       }
     }
+    /* Ràng buộc trong định nghĩa khối (blk.cons): mạng treo ở từ điển mở rộng của bản ghi khối, như AutoCAD */
+    const blkCons = new Map();
+    if (CAD.Cons) for (const br of brs) {
+      const blk = br.user; if (br.anon || !blk || !blk.cons || !blk.cons.length || blk.xref || rawPlan(blk)) continue; const all = CAD.Cons.keyMap(blk.ents), cs = CAD.Cons.settle(blk.cons, all); if (!cs.length) continue;
+      const N = CAD.Cons.toNative(cs, all); if (N.nodes.length < 2) continue; for (const e of blk.ents) refOf(e); if (!netH) { netH = H(); netD = H(); }
+      const q = { N, xd: H(), d: H(), net: H(), grp: H(), dh: N.deps.map(() => H()) }; blkCons.set(blk, q);
+      N.deps.forEach((p, i) => { const o = p.e; if (o.type === 'pline') consVid.set(o, o.pts.map((_, k) => k + 1)); let rs = reactors.get(o); if (!rs) reactors.set(o, (rs = [])); rs.push(q.dh[i]); });
+    }
+    const consAct = (par, k, m) => { w(100, 'AcDbAssocAction'); wi(90, 2); wi(90, 0); w(330, par); w(360, '0'); wi(90, k); wi(90, m); for (let i = 0; i < 5; i++) wi(90, 0); };
     const emitCons = (q, brh) => {
-      const { N } = q; netKids.push(q.net); const P = (g) => { for (let i = 0; i < g.length; i += 2) { const c = g[i]; if (c >= 60) wi(c, g[i + 1]); else w(c, g[i + 1]); } };
+      netKids.push(q.net);
       const dic = (hh, o, k, v, hard, rx) => { w(0, 'DICTIONARY'); w(5, hh); if (rx) { w(102, '{ACAD_REACTORS'); w(330, o); w(102, '}'); } w(330, o); w(100, 'AcDbDictionary'); if (hard) wi(280, 1); wi(281, 1); w(3, k); w(hard ? 360 : 350, v); };
       dic(q.xd, brh, 'ACAD_ASSOCNETWORK', q.d, true, false); dic(q.d, q.xd, 'ACAD_ASSOCNETWORK', q.net, false, true);
-      const act = (par, k, m) => { w(100, 'AcDbAssocAction'); wi(90, 2); wi(90, 0); w(330, par); w(360, '0'); wi(90, k); wi(90, m); for (let i = 0; i < 5; i++) wi(90, 0); };
-      w(0, 'ACDBASSOCNETWORK'); w(5, q.net); w(102, '{ACAD_REACTORS'); w(330, q.d); w(102, '}'); w(330, q.d); noteCls('ACDBASSOCNETWORK'); act(netH, netKids.length, 0);
-      w(100, 'AcDbAssocNetwork'); wi(90, 0); wi(90, 1); wi(90, 1); w(360, q.grp); wi(90, 0);
-      const T = N.nodes.length - 1; w(0, 'ACDBASSOC2DCONSTRAINTGROUP'); w(5, q.grp); w(330, q.net); noteCls('ACDBASSOC2DCONSTRAINTGROUP'); act(q.net, 1, N.deps.length); wi(90, 2); wi(70, 0);
+      w(0, 'ACDBASSOCNETWORK'); w(5, q.net); w(102, '{ACAD_REACTORS'); w(330, q.d); w(102, '}'); w(330, q.d); noteCls('ACDBASSOCNETWORK'); consAct(netH, netKids.length, 0);
+      w(100, 'AcDbAssocNetwork'); wi(90, 0); wi(90, 1); wi(90, 1); w(360, q.grp); wi(90, 0); consGroup(q, q.net, 1);
+    };
+    /** Nhóm ràng buộc thứ k của mạng net và các phụ thuộc vào đối tượng */
+    const consGroup = (q, net, k0) => {
+      const { N } = q; const P = (g) => { for (let i = 0; i < g.length; i += 2) { const c = g[i]; if (c >= 60) wi(c, g[i + 1]); else w(c, g[i + 1]); } };
+      const T = N.nodes.length - 1; w(0, 'ACDBASSOC2DCONSTRAINTGROUP'); w(5, q.grp); w(330, net); noteCls('ACDBASSOC2DCONSTRAINTGROUP'); consAct(net, k0, N.deps.length); wi(90, 2); wi(70, 0);
       P([10, 0, 20, 0, 30, 0, 10, 1, 20, 0, 30, 0, 10, 0, 20, 1, 30, 0]); w(360, '0'); wi(90, q.dh.length); for (const x of q.dh) w(360, x); wi(90, T); wi(90, 0); wi(90, 0); wi(290, 0); wi(90, T);
       for (let i = 1; i <= T; i++) { w(1, N.nodes[i].cl); wi(90, i); }
       for (let i = 1; i <= T; i++) { const n = N.nodes[i]; wi(90, i); wi(90, n.con.length); for (const c of n.con) wi(90, c); wi(70, n.st); if (n.dep != null) w(330, n.dep ? q.dh[n.dep - 1] : '0'); P(n.g); }
@@ -860,7 +873,8 @@
         for (const [k, g, t] of rp.X.hid || []) rawHidden(rp, k, g, br.h, t);
         const entH = curEntH; curEntH = null; curRe = null; curVid = null; br.xdh = rp.xdh; br.etag = 15; dynAny = true; dynObjQ.push(() => rawEmitDef(rp, br.h, entH)); continue;
       }
-      const dp = !br.anon && CAD.Blocks.isDyn(br.user) ? dynPlan(br.user) : null;
+      const dp = !br.anon && CAD.Blocks.isDyn(br.user) ? dynPlan(br.user) : null; const cq = blkCons.get(br.user); if (cq && dp) { dp.cq = cq; if (!dp.net) dp.net = { d: cq.d, n: cq.net }; }
+      if (cq && !dp) { br.xdh = cq.xd; dynObjQ.push(() => emitCons(cq, br.h)); }
       if (dp) { curEntH = new Map(); const st = BK.visState(br.user, null); curHide = st && st.hide && st.hide.length ? new Set(br.user.ents.filter((x) => x.bk && st.hide.includes(x.bk))) : null; }
       for (const e of br.user.ents) writeEnt(e, br.h, false);
       if (dp) { const entH = curEntH; curEntH = null; curHide = null; br.xdh = dp.dh; br.etag = true; dynAny = true; dynObjQ.push(() => { dynEmitDef(dp, br.h, entH); if (dp.net) dynEmitNet(dp); }); }

@@ -902,6 +902,26 @@
     return parts.length ? parts.join('') : null;
   };
 
+  /** Phụ thuộc hình học (handle) → { e: đối tượng, seg: cạnh của đa tuyến }. ent(handle), vid(e, handle): mã đỉnh */
+  const consDep = (O, ent, vid) => (h0) => {
+    const H = (x) => String(x == null ? '' : x).trim().toUpperCase(); const q = O.get(H(h0)); if (!q || q.type !== 'ACDBASSOCGEOMDEPENDENCY') return null; let rx = false, n = 0, e = null, eh = '';
+    for (const [c, v] of q.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx && ++n === 2) { e = ent(eh = H(v)); break; } } if (!e) return null; if (e.type !== 'pline') return { e, id: e.id == null ? e.bk : e.id };
+    const i = q.g.findIndex((x) => x[0] === 1); const a = pi(q.g[i + 2] && q.g[i + 2][1]), b = pi(q.g[i + 3] && q.g[i + 3][1]), V = vid(e, eh); if (!V) return null; const k = V.indexOf(a), m = V.length; return k >= 0 && V[(k + 1) % m] === b ? { e, seg: k, id: e.id == null ? e.bk : e.id } : null;
+  };
+  /** Ràng buộc hình học trong định nghĩa khối → blk.cons (theo khoá bk). Gọi khi blk._h, blk._vid còn */
+  function loadBlockCons(doc, r) {
+    const H = (x) => String(x == null ? '' : x).trim().toUpperCase(); const O = new Map(); for (const o of r.dynObjs) { const h = gv(o, 5); if (h != null) O.set(H(h), o); }
+    const own = (o) => { let rx = false; for (const [c, v] of o.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx) return H(v); } return ''; };
+    const PURE = /^(DICTIONARY|ACAD_EVALUATION_GRAPH|ACDB_DYNAMICBLOCKPROXYNODE|ACDBASSOCNETWORK|ACDBASSOC2DCONSTRAINTGROUP|ACDBASSOCGEOMDEPENDENCY)$/; const bad = new Set();
+    for (const o of r.dynObjs) {
+      if (o.type !== 'ACDBASSOC2DCONSTRAINTGROUP') continue; const net = O.get(own(o)), d1 = net && O.get(own(net)), d2 = d1 && O.get(own(d1)); const bn = d2 && r.blockRecords[own(d2)]; const blk = bn && bn[0] !== '*' && doc.blocks[bn]; if (!blk || !blk._h) continue;
+      const used = new Set(blk.ents.map((e) => e.bk).filter(Boolean)); const ent = (h) => { const L = blk._h.get(h); if (!L || L.length !== 1) return null; const e = L[0]; if (!e.bk) { let k = 'h' + h; while (used.has(k)) k += '_'; e.bk = k; used.add(k); } return e; };
+      const q = CAD.Cons.fromNative(o.g, consDep(O, ent, (e, h) => blk._vid && blk._vid.get(h))); if (!q) { bad.add(blk); if (!blk.xg) r.unsupported['Ràng buộc'] = (r.unsupported['Ràng buộc'] || 0) + 1; continue; }
+      if (q.cons.length) blk.cons = [...(blk.cons || []), ...q.cons]; if (q.skip) { bad.add(blk); if (!blk.xg) r.unsupported['Ràng buộc'] = (r.unsupported['Ràng buộc'] || 0) + q.skip; }
+    }
+    // chỉ có ràng buộc hình học và đã hiểu hết: không cần giữ đồ thị thô, ghi lại từ blk.cons
+    for (const b of Object.values(doc.blocks)) if (b.cons && b.xg && !b.dyn && !bad.has(b) && !b.xg.hid && b.xg.recs.every((q) => PURE.test(q[0]))) delete b.xg;
+  }
   /** Ràng buộc hình học gốc của AutoCAD ở không gian mô hình/giấy → doc.cons (mạng của khối: xem acadDynBuild) */
   function loadCons(doc, r, hmap, vids) {
     const H = (x) => String(x == null ? '' : x).trim().toUpperCase(); const O = new Map(); for (const o of r.dynObjs) { const h = gv(o, 5); if (h != null) O.set(H(h), o); }
@@ -909,7 +929,7 @@
     const cons = []; let skip = 0;
     for (const o of r.dynObjs) {
       if (o.type !== 'ACDBASSOC2DCONSTRAINTGROUP') continue;
-      const dep = (h) => { const q = O.get(H(h)); if (!q || q.type !== 'ACDBASSOCGEOMDEPENDENCY') return null; let rx = false, n = 0, e = null; for (const [c, v] of q.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx && ++n === 2) { e = hmap.get(H(v)); break; } } if (!e) return null; if (e.type !== 'pline') return { e }; const i = q.g.findIndex((x) => x[0] === 1); const a = pi(q.g[i + 2] && q.g[i + 2][1]), b = pi(q.g[i + 3] && q.g[i + 3][1]), V = vids.get(e); if (!V) return null; const k = V.indexOf(a), m = V.length; return k >= 0 && V[(k + 1) % m] === b ? { e, seg: k } : null; };
+      const dep = consDep(O, (h) => hmap.get(h), (e) => vids.get(e));
       if (!o.g.some((q) => q[0] === 360 && dep(q[1]))) { // nhóm của khối, hoặc không có đối tượng nào đọc được
         const net = O.get(own(o)), d1 = net && O.get(own(net)), d2 = d1 && O.get(own(d1)); const bn = d2 && r.blockRecords[own(d2)]; if (!bn || !/^\*(MODEL|PAPER)_SPACE/i.test(bn)) continue;
       }
@@ -1148,6 +1168,7 @@
       blk.dyn = Object.assign(blk.dyn || {}, { vis: V });
     }
     { const hOf = new Map(); for (const [k, b] of Object.entries(doc.blocks)) if (b._h) hOf.set(k, b._h); try { ctx.acadDyn = acadDynBuild(r, doc, hOf); } catch (err) { ctx.acadDyn = null; console.warn('khối động AutoCAD:', err); } }
+    if ((r.dynObjs || []).some((o) => o.type === 'ACDBASSOC2DCONSTRAINTGROUP')) try { loadBlockCons(doc, r); } catch (err) { console.warn('ràng buộc trong khối:', err); }
     for (const b of Object.values(doc.blocks)) { delete b._h; delete b._own; delete b._hid; delete b._vid; if (b.xg) b.xg.sig = CAD.Blocks.geomSig(b); }
     // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
     for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
@@ -1297,7 +1318,7 @@
     const ext = doc.modelExtents();
     const hasExt = G.bboxValid(ext);
     const PL = doc.curLayout() || doc.layouts[0] || null; let inPaper = false;
-    const noCons = doc.cons && doc.cons.length ? ['DXF R12 không lưu được ràng buộc hình học (' + doc.cons.length + ').'] : [];
+    const nCs = (doc.cons || []).length + Object.values(doc.blocks).reduce((n, b) => n + (b.cons || []).length, 0), noCons = nCs ? ['DXF R12 không lưu được ràng buộc hình học (' + nCs + ').'] : [];
     CAD.DXF.lastWarnings = doc.layouts.length > 1 ? [`DXF R12 chỉ có một không gian giấy: đã lưu layout "${PL.name}", ${doc.layouts.length - 1} layout còn lại không được lưu vào file.`] : []; CAD.DXF.lastWarnings.push(...noCons);
 
     // HEADER

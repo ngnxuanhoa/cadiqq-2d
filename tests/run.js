@@ -124,6 +124,52 @@ console.log('— Ràng buộc hình học');
   CAD.DXF.save(d, { version: 'R12' }); ok(CAD.DXF.lastWarnings.some((w) => /ràng buộc/.test(w)), 'R12: báo không lưu được ràng buộc');
 }
 
+console.log('— Ràng buộc trong định nghĩa khối');
+{
+  const X = CAD.Cons, P = (x, y) => ({ x, y }), at = (e, x, y) => ({ id: e.id, pt: P(x, y) }); const ang = (e) => G.ang(e.p1, e.p2), ks = (o) => (o.cons || []).map((c) => c.k).join();
+  const mk = () => { // L vuông góc có góc trùng điểm + đường tròn, thêm một đoạn ngoài khối
+    const d = new CAD.Doc(); CAD.curDoc = d; const a = d.add({ type: 'line', p1: P(0, 0), p2: P(100, 0) }), b = d.add({ type: 'line', p1: P(100, 0), p2: P(100, 60) }), c = d.add({ type: 'circle', c: P(50, 30), r: 10 }), o = d.add({ type: 'line', p1: P(0, 200), p2: P(80, 200) });
+    X.add(d, { k: 'hor', r: [[a.id, 'c']] }); X.add(d, { k: 'co', r: [[a.id, 'b'], [b.id, 'a']] }); X.add(d, { k: 'per', r: [[a.id, 'c'], [b.id, 'c']] }); X.add(d, { k: 'hor', r: [[o.id, 'c']] }); return { d, a, b, c, o };
+  };
+  { // BLOCK: ràng buộc đi theo vào khối
+    const { d, a, b, c, o } = mk(); run(d, 'BLOCK', ['KC', P(0, 0)], [a.id, b.id, c.id]); ok(ks(d.blocks.KC) === 'hor,co,per' && ks(d) === 'hor' && d.cons[0].r[0][0] === o.id, 'BLOCK: ràng buộc vào khối — ' + ks(d.blocks.KC) + ' / ' + ks(d));
+    ok(d.blocks.KC.cons.every((q) => q.r.every((r) => d.blocks.KC.ents.some((e) => e.bk === r[0]))), 'ràng buộc trỏ theo khoá bk'); d.undo(); ok(ks(d) === 'hor,co,per,hor' && !d.blocks.KC, 'hoàn tác BLOCK'); d.redo(); ok(ks(d.blocks.KC) === 'hor,co,per', 'làm lại BLOCK');
+    // BEDIT: sửa thì giải lại, thêm ràng buộc, lưu
+    run(d, 'BEDIT', ['KC']); ok(ks(d) === 'hor,co,per' && near(X.error(d), 0, 'mở BEDIT: ràng buộc của khối') === undefined, 'BEDIT thấy ràng buộc của khối'); const [A, B0, C0] = d.model;
+    run(d, 'MOVE', [P(0, 0), P(25, 0)], [B0.id]); near(d.get(A.id).p2.x, 125, 'BEDIT: dời cạnh, cạnh kia kéo dài'); near(X.error(d), 0, 'BEDIT: thoả ràng buộc', 1e-6);
+    run(d, 'GCTANGENT', [at(A, 50, 0), at(C0, 50, 20)]); ok(ks(d) === 'hor,co,per,tan', 'BEDIT: thêm tiếp tuyến'); near(d.get(C0.id).c.y, d.get(C0.id).r, 'BEDIT: đường tròn tiếp xúc', 1e-6);
+    d.undo(); ok(ks(d) === 'hor,co,per' && d.edit, 'hoàn tác trong BEDIT'); d.redo(); ok(ks(d) === 'hor,co,per,tan', 'làm lại trong BEDIT');
+    const ms = run(d, 'BCLOSE', ['Save']).join(); ok(/Đã lưu/.test(ms) && !/huỷ|đã bỏ/.test(ms), 'BCLOSE chỉ báo đã lưu — ' + ms); ok(ks(d.blocks.KC) === 'hor,co,per,tan' && ks(d) === 'hor' && d.cons[0].r[0][0] === o.id && !d.edit, 'BCLOSE: lưu vào khối, bản vẽ giữ ràng buộc riêng'); near(d.blocks.KC.ents[0].p2.x, 125, 'hình khối đã sửa');
+    d.undo(); ok(d.edit && ks(d) === 'hor,co,per,tan', 'hoàn tác BCLOSE: trở lại phiên sửa'); ok(/Đã huỷ/.test(run(d, 'BCLOSE', ['Discard']).join()), 'BCLOSE báo đã huỷ'); ok(ks(d.blocks.KC) === 'hor,co,per' && ks(d) === 'hor', 'huỷ: khối như cũ');
+    run(d, 'BEDIT', ['KC']); run(d, 'E', [], [d.model[1].id]); run(d, 'BCLOSE', ['Save']); ok(ks(d.blocks.KC) === 'hor', 'xoá đối tượng trong khối bỏ ràng buộc của nó');
+    run(d, 'BEDIT', ['KC']); run(d, 'DELCONSTRAINT', [], [d.model[0].id]); run(d, 'BCLOSE', ['Save']); ok(!d.blocks.KC.cons, 'DELCONSTRAINT trong khối'); run(d, 'BEDIT', ['KC']); run(d, 'AUTOCONSTRAIN', [], d.model.map((e) => e.id)); run(d, 'BCLOSE', ['Save']); ok(ks(d.blocks.KC).includes('hor'), 'AUTOCONSTRAIN trong khối');
+  }
+  const ins = (o) => { const q = mk(); run(q.d, 'BLOCK', ['KC', P(0, 0)], [q.a.id, q.b.id, q.c.id]); const e = q.d.model.find((x) => x.type === 'insert'); Object.assign(e, o); return Object.assign(q, { e }); };
+  { // phá vỡ khối xoay 30°: ngang theo hệ trục của khối, như AutoCAD
+    const { d, e } = ins({ p: P(300, 0), rot: Math.PI / 6 }); run(d, 'X', [], [e.id]); ok(ks(d) === 'hor,hor,co,per', 'EXPLODE chép ràng buộc — ' + ks(d)); near(d.cons[1].a, Math.PI / 6, 'ngang theo hệ trục xoay 30°'); near(X.error(d), 0, 'phá vỡ: thoả ràng buộc', 1e-6);
+    const L = d.get(d.cons[1].r[0][0]), b = d.get(d.cons[3].r[1][0]); run(d, 'MOVE', [P(0, 0), P(10, 0)], [b.id]); near(ang(d.get(L.id)), Math.PI / 6, 'kéo cạnh: vẫn giữ phương 30°'); near(X.error(d), 0, 'kéo cạnh: thoả', 1e-6);
+    const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save(d)); ok(ks(q) === ks(d), 'DXF giữ ràng buộc hệ trục xoay'); near(q.cons[1].a, Math.PI / 6, 'DXF giữ góc hệ trục', 1e-8);
+    const z = ins({ rot: Math.PI / 2 }); run(z.d, 'X', [], [z.e.id]); ok(ks(z.d) === 'hor,ver,co,per' && z.d.cons[1].a == null, 'xoay 90°: ngang thành đứng');
+    const y = ins({ sx: 2, rot: 0.3 }); run(y.d, 'X', [], [y.e.id]); near(X.error(y.d), 0, 'tỉ lệ lệch: chỉ giữ ràng buộc còn đúng', 1e-6);
+  }
+  { // REFEDIT ở tham chiếu xoay, lật
+    const { d, e, o } = ins({ p: P(300, 0), rot: Math.PI / 6, sx: -1 }); run(d, 'REFEDIT', [at(e, 300, 0)]); ok(ks(d) === 'hor,hor,co,per', 'REFEDIT: có ràng buộc của khối — ' + ks(d)); near(X.error(d), 0, 'REFEDIT: thoả', 1e-6); const w = CAD.Blocks.refWorking(d);
+    const s0 = ks(d), m = run(d, 'GCPARALLEL', [at(o, 40, 200), at(w[0], 0, 0)]).join(); ok(/đang sửa/.test(m) && ks(d) === s0, 'REFEDIT: không nối với đối tượng ngoài khối');
+    run(d, 'MOVE', [P(0, 0), P(30, 5)], [w[1].id]); near(X.error(d), 0, 'REFEDIT: sửa thì giải lại', 1e-6); run(d, 'REFCLOSE', ['Save']); const K = d.blocks.KC; ok(ks(K) === 'hor,co,per' && K.cons[0].a == null && ks(d) === 'hor', 'REFCLOSE: về hệ trục của khối — ' + JSON.stringify(K.cons)); near(K.ents[0].p2.y, K.ents[0].p1.y, 'cạnh vẫn ngang trong khối');
+    const u = ins({ sx: 2, rot: 0.2 }); run(u.d, 'REFEDIT', [at(u.e, 0, 0)]); run(u.d, 'REFCLOSE', ['Save']); ok(ks(u.d.blocks.KC).split(',').sort().join() === 'co,hor,per', 'tỉ lệ lệch: không sửa thì không mất ràng buộc — ' + ks(u.d.blocks.KC));
+  }
+  { // WBLOCK, lưu và đọc lại
+    const { d, a, b, o } = mk(); const w1 = CAD.Blocks.wblockDoc(d, { ents: [a, b], base: P(5, 5) }); ok(ks(w1) === 'hor,co,per' && X.error(w1) < 1e-6, 'WBLOCK đối tượng: kèm ràng buộc');
+    run(d, 'BLOCK', ['KC', P(0, 0)], [a.id, b.id]); d.blocks.KC.ents.push({ type: 'pline', closed: true, layer: '0', bk: 'pp', pts: [[0, 0], [10, 0], [10, 8], [0, 8]].map(([x, y]) => ({ x, y, b: 0 })) }); d.blocks.KC.cons.push({ k: 'par', r: [['pp', 's0'], ['pp', 's2']] });
+    const w2 = CAD.Blocks.wblockDoc(d, { block: 'KC' }); ok(ks(w2) === 'hor,co,per,par', 'WBLOCK khối: kèm ràng buộc');
+    d.blocks.KV = E.clone(d.blocks.KC); d.blocks.KV.name = 'KV'; d.blocks.KV.dyn = { flip: { p1: P(0, 0), p2: P(0, 50) } }; d.blocks.KU = E.clone(d.blocks.KC); d.blocks.KU.name = 'KU'; d.blocks.KU.dyn = { user: [{ name: 'Rong', t: 'dist', v: 12.5 }] };
+    const key = (B0) => JSON.stringify(B0.cons.map((c) => [c.k, c.r.map(([k, s]) => B0.ents.findIndex((e) => e.bk === k) + s)])), k0 = key(d.blocks.KC); d.add({ type: 'insert', name: 'KV', p: P(0, 300), sx: 1, sy: 1, rot: 0, dyn: { flip: true } });
+    for (const v of ['DXF', 'AC1015', 'AC1021', 'AC1032']) { const e = new CAD.Doc(); CAD.DXF.load(e, v === 'DXF' ? CAD.DXF.save(d) : CAD.DWG.write(d, { version: v })); for (const n of ['KC', 'KV', 'KU']) ok(e.blocks[n].cons && key(e.blocks[n]) === k0, v + ' giữ ràng buộc trong khối ' + n); ok(ks(e) === 'hor', v + ': ràng buộc của bản vẽ'); }
+    CAD.DXF.save(d, { version: 'R12' }); ok(CAD.DXF.lastWarnings.some((x) => /ràng buộc.*\(13\)/.test(x)), 'R12: báo cả ràng buộc trong khối — ' + CAD.DXF.lastWarnings.join());
+    const g = CAD.Blocks.geomSig(d.blocks.KC); d.blocks.KC.cons.pop(); ok(CAD.Blocks.geomSig(d.blocks.KC) !== g, 'đổi ràng buộc: dấu vết định nghĩa đổi');
+  }
+}
+
 console.log('— Lệnh vẽ & hiệu chỉnh');
 {
   const d = new CAD.Doc();
@@ -2688,7 +2734,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       const a = new CAD.Doc(); CAD.DXF.load(a, src); const X = a.blocks.CST.xg; ok(X && !a.blocks.CST.dyn && X.recs.some((r) => r[0] === 'ACDBASSOC2DCONSTRAINTGROUP'), 'khối có ràng buộc: giữ nguyên đồ thị AutoCAD');
       const norm = (xg) => xg && xg.recs.filter((r) => /ASSOC|USERPARAM/.test(r[0])).map((r) => r[0] + ':' + r[1].map((v) => (typeof v === 'string' ? (/^E/.test(v) ? 'E' : v.trim() !== '' && isFinite(+v) ? +v : v) : v)).join(',')).join('|');
       if (X) trips(a, (q, v) => { const Y = q.blocks.CST.xg; ok(!!Y && norm(Y) === norm(X), v + ': ràng buộc ghi ra và đọc lại giống hệt'); });
-      CAD.curDoc = a; a.blocks.CST.ents[0].p2.x = 12; const s2 = CAD.DXF.save(a, { version: 'R2018' }); ok(!/ACDBASSOC2DCONSTRAINTGROUP/.test(s2) && CAD.DXF.lastWarnings.some((w) => /CST/.test(w)), 'sửa hình định nghĩa: bỏ đồ thị cũ và báo cho người dùng');
+      CAD.curDoc = a; a.blocks.CST.ents[0].p2.x = 12; const s2 = CAD.DXF.save(a, { version: 'R2018' }); ok(!/BLOCKUSERPARAMETER/.test(s2) && CAD.DXF.lastWarnings.some((w) => /CST/.test(w)), 'sửa hình định nghĩa: bỏ đồ thị cũ và báo cho người dùng'); { const q = new CAD.Doc(); CAD.DXF.load(q, s2); ok(q.blocks.CST.cons && q.blocks.CST.cons.length === 1 && q.blocks.CST.cons[0].k === 'hor', 'sửa hình định nghĩa: ràng buộc hình học vẫn được ghi lại'); }
     }
   }
 

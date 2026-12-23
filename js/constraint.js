@@ -105,8 +105,9 @@
         }
         case 'par': case 'per': { const a = line(r0), b = line(r1), P = c.k === 'par'; add([...a.vs, ...b.vs], (X) => { const u = dir(a, X), v = dir(b, X); return P ? u[0] * v[1] - u[1] * v[0] : u[0] * v[0] + u[1] * v[1]; }); break; }
         case 'hor': case 'ver': {
-          const i = c.k === 'hor' ? 1 : 0; let p, q; if (r1) { p = pt(r0); q = pt(r1); } else { const l = line(r0); p = l.p; q = l.q; }
-          add([...p.vs, ...q.vs], (X) => p.at(X)[i] - q.at(X)[i]); break;
+          const i = c.k === 'hor' ? 1 : 0, sa = Math.sin(c.a || 0), ca = Math.cos(c.a || 0); let p, q; if (r1) { p = pt(r0); q = pt(r1); } else { const l = line(r0); p = l.p; q = l.q; }
+          if (c.a) add([...p.vs, ...q.vs], (X) => { const A = p.at(X), D = q.at(X), u = A[0] - D[0], v = A[1] - D[1]; return i ? v * ca - u * sa : u * ca + v * sa; }); // hệ trục xoay (khối chèn xoay, UCS)
+          else add([...p.vs, ...q.vs], (X) => p.at(X)[i] - q.at(X)[i]); break;
         }
         case 'tan': {
           const T = shared(r0, r1);
@@ -259,14 +260,14 @@
   const lockedFn = (doc) => (e) => !doc.isEditable(e);
   /** Trước một lệnh sửa: chụp hình các đối tượng có ràng buộc */
   function before(doc) {
-    if (!doc.cons || !doc.cons.length || doc.edit) return null; const ids = idsOf(doc.cons), m = finder(doc, ids), snap = new Map(), sig = new Map();
+    if (!doc.cons || !doc.cons.length) return null; const ids = idsOf(doc.cons), m = finder(doc, ids), snap = new Map(), sig = new Map();
     for (const [id, e] of m) { snap.set(id, varsOf(e)); sig.set(id, shapeSig(e)); } return { snap, sig };
   }
   // Các lệnh cắt nét: đầu nét dời theo ý người dùng → bỏ ràng buộc điểm ở đầu đó thay vì kéo đối tượng khác theo
   const CUTS = new Set(['TRIM', 'EXTEND', 'BREAK', 'FILLET', 'CHAMFER', 'JOIN', 'LENGTHEN']);
   /** Sau lệnh sửa: bỏ ràng buộc của đối tượng đã xoá, giải lại. Trả về { moved, dropped, failed } */
   function after(doc, snap, label) {
-    if (!doc.cons || !doc.cons.length || doc.edit) return null; const R = { moved: 0, dropped: 0, failed: 0 }; const n0 = doc.cons.length;
+    if (!doc.cons || !doc.cons.length) return null; const R = { moved: 0, dropped: 0, failed: 0 }; const n0 = doc.cons.length;
     const ents = finder(doc, idsOf(doc.cons)); const sig = snap && snap.sig;
     let L = doc.cons.filter((c) => c.r.every(([id, s]) => { const e = ents.get(id); return e && hasPart(e, s) && !(sig && sig.has(id) && sig.get(id) !== shapeSig(e)); }));
     if (snap && CUTS.has(label)) L = L.filter((c) => !c.r.some((r) => isPart(r[1]) && snap.snap.has(r[0]) && changedVars(ents.get(r[0]), varsOf(ents.get(r[0])), snap.snap.get(r[0])).size) || residual(build([c], ents, { ref: snap.snap }).eqs, build([c], ents).x) < 1e-9);
@@ -280,7 +281,7 @@
   }
   /** Xem trước khi kéo grip: e1 là bản sao đã kéo của đối tượng id → các đối tượng (bản sao) sẽ đổi */
   function preview(doc, e0, e1) {
-    if (!doc.cons || doc.edit) return [e1]; const gs = groups(doc.cons, [e0.id]); if (!gs.length || gs[0].length > 110) return [e1]; const cs = gs[0];
+    if (!doc.cons) return [e1]; const gs = groups(doc.cons, [e0.id]); if (!gs.length || gs[0].length > 110) return [e1]; const cs = gs[0];
     const ents = finder(doc, idsOf(cs)), ref = new Map([...ents].map(([id, e]) => [id, varsOf(e)])); ents.set(e0.id, e1);
     const { out, bad } = solveEdit(cs, ents, ref, lockedFn(doc)); if (bad.length) return [e0]; const L = [];
     if (!out.has(e0.id)) L.push(e1); for (const [id, v] of out) L.push(apply(CAD.E.clone(ents.get(id)), v)); return L;
@@ -288,6 +289,7 @@
   const sameRef = (a, b) => a[0] === b[0] && a[1] === b[1];
   /** Thêm ràng buộc và giải. o.hold: số tham chiếu đầu được giữ yên (mặc định 1). Trả về null (được) hoặc chuỗi lỗi; hình chỉ đổi khi được */
   function add(doc, c, o = {}) {
+    if (doc.edit && doc.edit.kind === 'REFEDIT') { const out = new Set(doc.edit.others); if (c.r.some((r) => out.has(r[0]))) return 'Chỉ đặt được ràng buộc giữa các đối tượng của khối đang sửa.'; }
     const cons = [...(doc.cons || []), c]; const cs = groups(cons, [c.r[0][0]])[0]; const ents = finder(doc, idsOf(cs));
     if (c.r.some((r, i) => c.r.some((q, j) => j > i && sameRef(r, q))) || !c.r.every((r) => hasPart(ents.get(r[0]), r[1]))) return 'Hãy chọn các phần khác nhau của hình.';
     const S = build(cs, ents); const lk = lockedFn(doc); const last = new Set([c.r[c.k === 'sym' ? 1 : c.r.length - 1][0]]); const hold = new Set((c.k === 'sym' ? [c.r[0], c.r[2]] : c.r.slice(0, c.r.length > 1 ? 1 : 0)).map((r) => r[0]));
@@ -307,6 +309,25 @@
   function dof(doc, id) {
     const cs = doc.cons && groups(doc.cons, [id])[0]; if (!cs) return null; const S = build(cs, finder(doc, idsOf(cs))); return S.x.length - elim(S.eqs.map((q) => rowOf(q, S.x)), new Float64Array(S.x.length).fill(1), null, 1e-9);
   }
+
+  /* ---------- Ràng buộc trong định nghĩa khối: blk.cons, tham chiếu bằng khoá bk của đối tượng ---------- */
+  /** Ngang/đứng theo hệ trục xoay góc a (rad): đưa về (−π/2, π/2), bội của 90° thì đổi ngang ↔ đứng */
+  const withAngle = (c, a) => {
+    const n = Object.assign({}, c); delete n.a; a -= Math.PI * Math.round(a / Math.PI); if (Math.abs(a) > Math.PI / 2 - 1e-9) { n.k = c.k === 'hor' ? 'ver' : 'hor'; a = 0; }
+    if (Math.abs(a) > 1e-9) n.a = a; return n;
+  };
+  /** Ràng buộc sau phép biến hình m của mọi đối tượng (chỉ ngang/đứng mang phương riêng) */
+  const transformCons = (cons, m) => cons.map((c) => {
+    if (c.k !== 'hor' && c.k !== 'ver') return c; const q = (c.k === 'ver' ? Math.PI / 2 : 0), t = (c.a || 0) + q, x = Math.cos(t), y = Math.sin(t); return withAngle(c, Math.atan2(m[1] * x + m[3] * y, m[0] * x + m[2] * y) - q);
+  });
+  /** Đổi tham chiếu (id ↔ bk) theo to: Map; ràng buộc có đối tượng ngoài bảng bị bỏ */
+  const remap = (cons, to) => { const L = []; for (const c of cons || []) if (c.r.every((r) => to.has(r[0]))) L.push(Object.assign({}, c, { r: c.r.map((r) => [to.get(r[0]), r[1]]) })); return L; };
+  /** Bảng khoá bk → đối tượng của một định nghĩa (khoá trùng: bỏ) */
+  const keyMap = (ents) => { const m = new Map(), dup = new Set(); for (const e of ents) if (e.bk) { if (m.has(e.bk)) dup.add(e.bk); m.set(e.bk, e); } for (const k of dup) m.delete(k); return m; };
+  /** Chỉ giữ ràng buộc còn nghĩa (đối tượng và phần còn đó); fit: và đang được thoả */
+  const settle = (cons, ents, fit) => (cons || []).filter((c) => c.r.every((r) => hasPart(ents.get(r[0]), r[1])) && (!fit || residual(build([c], ents).eqs, build([c], ents).x) < 1e-6));
+  /** Đặt danh sách ràng buộc của bản vẽ hoặc khối (rỗng: xoá) */
+  const setCons = (o, L) => { if (L && L.length) o.cons = L; else delete o.cons; return o; };
 
   /* ---------- Phần gần điểm chọn ---------- */
   const parts = (e) => {
@@ -353,7 +374,7 @@
     sym: [[6, 0, 6, 12], [4, 3, 1, 6], [1, 6, 4, 9], [8, 3, 11, 6], [11, 6, 8, 9]], tan: [[1, 11, 11, 11], ['c', 6, 6.5, 4]], conc: [['c', 6, 6, 5], ['c', 6, 6, 2]], fix: [[3, 6, 9, 6], [9, 6, 9, 11], [9, 11, 3, 11], [3, 11, 3, 6], [4, 6, 4, 3], [4, 3, 8, 3], [8, 3, 8, 6]], pc: [[1, 11, 11, 1], ['c', 6, 6, 2]], co: [['c', 6, 6, 2]] };
   /** Ô ký hiệu theo màn hình: [{ c, x, y, w, h }]; điểm trùng: ô vuông nhỏ ngay tại điểm */
   function layoutBars(view) {
-    const d = view.doc, L = []; if (!d.cons || CAD.vars.consBar === false || d.edit) return L; const cnt = new Map(), seen = new Set(); const W = view.w, H = view.h;
+    const d = view.doc, L = []; if (!d.cons || CAD.vars.consBar === false) return L; const cnt = new Map(), seen = new Set(); const W = view.w, H = view.h;
     for (const c of d.cons) {
       if (c.k === 'co') { const e = d.index.get(c.r[0][0]); if (!e || !hasPart(e, c.r[0][1]) || !d.isVisible(e)) continue; const s = view.toScreen(partPos(e, c.r[0][1])); if (s.x > -9 && s.y > -9 && s.x < W + 9 && s.y < H + 9) L.push({ c, x: s.x - 4, y: s.y - 4, w: 8, h: 8, dot: true }); continue; }
       const rs = c.k === 'pc' ? [c.r[0]] : c.r;
@@ -388,8 +409,8 @@
     const P3 = (c, p) => [c, p.x, c + 10, p.y, c + 20, 0]; const cur = new Map(), pts = new Map();
     const point = (id, s, kind, owner, cl) => { const k = node('AcConstrainedImplicitPoint', 1, [90, 0, 280, kind, 90, -1, 90, owner], 0); link(cl || 'AcPointCurveConstraint', [k, owner], true); pts.set(id + s, k); return k; };
     const seg = (id, a, b, dep, na, nb) => { const l = G.dist(a, b) || 1; const k = node('AcConstrainedBoundedLine', 1, [90, 0, ...P3(10, a), ...P3(10, { x: (b.x - a.x) / l, y: (b.y - a.y) / l }), 290, 0, ...P3(10, a), ...P3(11, b)], dep); return [k, point(id, na, 0, k), point(id, nb, 1, k)]; };
-    const addEnt = (e) => {
-      const id = e.id + ':'; if (cur.has(id)) return; cur.set(id, 1); const dep = (sg) => deps.push({ e, seg: sg });
+    const addEnt = (key, e) => {
+      const id = key + ':'; if (cur.has(id)) return; cur.set(id, 1); const dep = (sg) => deps.push({ e, seg: sg });
       if (e.type === 'line') { cur.set(id + 'c', seg(id, e.p1, e.p2, dep(null), 'a', 'b')[0]); return; }
       if (e.type === 'pline') { // mọi cạnh thẳng; đỉnh chung của hai cạnh kề là một điểm
         const n = e.pts.length; e.pts.forEach((p, i) => { if (!straight(e, i)) return; const j = (i + 1) % n; const [k, a, b] = seg(id, p, e.pts[j], dep([i + 1, j + 1]), `e${i}a`, `e${i}b`); cur.set(id + 's' + i, k); for (const [v, q] of [[i, a], [j, b]]) { const o = pts.get(id + 'v' + v); if (o) link(CLS.co, [o, q], true); else pts.set(id + 'v' + v, q); } });
@@ -404,14 +425,14 @@
       for (const [kind, o] of [[0, a], [1, b]]) { const h = node('AcConstrainedImplicitPoint', 1, [90, 0, 280, kind, 90, -1, 90, k], 0); link('AcPointCurveConstraint', [h, k], true); link(CLS.co, [o, h], false); } return k;
     };
     const get = ([id, s]) => {
-      const e = ents.get(id), key = id + ':'; addEnt(e); if (!isPart(s)) return cur.get(key + s);
+      const e = ents.get(id), key = id + ':'; addEnt(id, e); if (!isPart(s)) return cur.get(key + s);
       if (s[0] === 'm' && !pts.has(key + s)) { const k = cur.get(key + (e.type === 'line' ? 'c' : 's' + s.slice(1))); const q = point(key, s, 2, k); link('AcMidPointConstraint', [q, k], true); }
       return pts.get(key + s);
     };
     const datum = {}; let skip = 0;
     for (const c of cons) {
       const ids = c.r.map(get); if (ids.some((q) => !q)) { skip++; continue; }
-      if (c.k === 'hor' || c.k === 'ver') { const v = c.k === 'ver' ? 1 : 0; if (!datum[c.k]) datum[c.k] = node('AcConstrainedDatumLine', 0, [90, 0, 10, 0, 20, 0, 30, 0, 10, 1 - v, 20, v, 30, 0], 0); const L = ids.length < 2 ? ids[0] : helper(...c.r.map((q) => partPos(ents.get(q[0]), q[1])), ...ids); link(CLS[c.k], [L], false, [90, datum[c.k]]); }
+      if (c.k === 'hor' || c.k === 'ver') { const v = c.k === 'ver' ? 1 : 0, dk = c.k + (c.a ? c.a.toFixed(9) : ''); if (!datum[dk]) datum[dk] = node('AcConstrainedDatumLine', 0, [90, 0, 10, 0, 20, 0, 30, 0, 10, c.a ? Math.cos(c.a + v * Math.PI / 2) : 1 - v, 20, c.a ? Math.sin(c.a + v * Math.PI / 2) : v, 30, 0], 0); const L = ids.length < 2 ? ids[0] : helper(...c.r.map((q) => partPos(ents.get(q[0]), q[1])), ...ids); link(CLS[c.k], [L], false, [90, datum[dk]]); }
       else link(c.k === 'eq' ? (isLine(ents.get(c.r[0][0]), c.r[0][1]) ? 'AcEqualLengthConstraint' : 'AcEqualRadiusConstraint') : CLS[c.k], ids, false);
     }
     return { deps, nodes, skip };
@@ -429,8 +450,11 @@
     const ref = (id) => {
       const n = N.get(id); if (!n || !n.c.startsWith('AcConstrained')) return null;
       if (n.c === 'AcConstrainedImplicitPoint') { const k = +n.b[2][1], o = ref(+n.b[4][1]); if (!o) return null; const e = o[1][0] === 's'; const s = k === 3 ? 'o' : k === 2 ? (e ? 'm' + o[1].slice(1) : 'm') : e ? 'v' + (+o[1].slice(1) + k) % o[2].pts.length : k ? 'b' : 'a'; return [o[0], s, o[2]]; }
-      const d = depOf(String(n.b[0][1])); if (!d) return null; const s = d.e.type === 'pline' ? 's' + d.seg : 'c'; return hasPart(d.e, s) ? [d.e.id, s, d.e] : null;
+      const d = depOf(String(n.b[0][1])); if (!d) return null; const s = d.e.type === 'pline' ? 's' + d.seg : 'c'; return hasPart(d.e, s) ? [d.id == null ? d.e.id : d.id, s, d.e] : null;
     };
+    // hệ trục của nhóm (UCS lúc tạo, hoặc khối chèn xoay bị phá vỡ): phương ngang/đứng tính theo hệ này
+    const ax = [], ay = []; for (const [c, v] of g) { if (c === 10 && ax.length < 3) ax.push(+v); else if (c === 20 && ay.length < 3) ay.push(+v); else if (c === 1) break; } const flat = ax.length < 3 || Math.hypot(ax[1], ay[1]) < 1e-9 || Math.hypot(ax[2], ay[2]) < 1e-9;
+    const angleOf = (k, b) => { const D = N.get(+(b[3] || [])[1]), q = k === 'ver' ? Math.PI / 2 : 0; let x = 1 - (q ? 1 : 0), y = q ? 1 : 0; if (D && D.c === 'AcConstrainedDatumLine') { const u = D.b.filter((z) => z[0] === 10)[1], v = D.b.filter((z) => z[0] === 20)[1]; if (u && v && Math.hypot(+u[1], +v[1]) > 1e-9) { x = +u[1]; y = +v[1]; } } if (!flat) [x, y] = [ax[1] * x + ax[2] * y, ay[1] * x + ay[2] * y]; return Math.atan2(y, x) - q; };
     const aux = (id) => { const p = N.get(id), l = p && p.c === 'AcConstrainedImplicitPoint' && N.get(+p.b[4][1]); return !!l && /^0*$/.test(String(l.b[0][1])); };
     /** Đường phụ không gắn đối tượng → hai điểm thật trùng với hai đầu của nó */
     const ends = (id) => {
@@ -444,12 +468,12 @@
       const k = K[c]; let r = k && con.map(ref); if ((k === 'hor' || k === 'ver') && con.length === 1 && !r[0]) r = ends(con[0]); if (k === 'co' && con.some(aux)) continue; // đầu đường phụ của ngang/đứng qua hai điểm
       if (!k || !r.length || r.some((q) => !q) || r.some((q) => !hasPart(q[2], q[1]))) { skip++; continue; }
       let L = r.map((q) => [q[0], q[1]]); if (k === 'pc' && !isPart(L[0][1])) L.reverse(); if (k === 'sym' && L.length !== 3) { skip++; continue; }
-      cons.push({ k, r: L });
+      cons.push(k === 'hor' || k === 'ver' ? withAngle({ k, r: L }, angleOf(k, b)) : { k, r: L });
     }
     return { cons, skip };
   }
 
-  CAD.Cons = { NAMES, TYPES, varsOf, apply, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, toNative, fromNative, hasPart, groups,
+  CAD.Cons = { NAMES, TYPES, varsOf, apply, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const S = build(cs, m); r = Math.max(r, residual(S.eqs, S.x) * S.sc); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */
