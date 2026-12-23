@@ -1467,6 +1467,7 @@
           sel('dimtmove', 'Chữ không vừa đặt ở (DIMTMOVE)', [[0, 'Cạnh đường gióng'], [1, 'Phía trên, có đường dẫn'], [2, 'Phía trên, không đường dẫn']]),
           sel('dimtix', 'Luôn giữ chữ ở giữa (DIMTIX)', [[0, 'Không'], [1, 'Có']]), sel('dimsoxd', 'Bỏ mũi tên khi không vừa (DIMSOXD)', [[0, 'Không'], [1, 'Có']]),
           sel('dimtofl', 'Luôn vẽ nét giữa hai đường gióng (DIMTOFL)', [[1, 'Có'], [0, 'Không']]),
+          sel('dimtih', 'Chữ bán kính, đường kính ở trong (DIMTIH)', [[0, 'Dọc theo đường kích thước'], [1, 'Nằm ngang']]), sel('dimtoh', 'Chữ bán kính, đường kính ở ngoài (DIMTOH)', [[0, 'Dọc theo đường kích thước'], [1, 'Nằm ngang']]),
           h('div', { class: 'field' }, h('label', {}, 'Ký hiệu đầu'), blk), h('div', { class: 'field' }, h('label', {}, 'Hậu tố'), post));
       };
       pick.addEventListener('change', () => { st = work.find((x) => x.n === pick.value) || st; build(); });
