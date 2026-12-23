@@ -340,7 +340,9 @@
     }
 
     /* ================= Chuột ================= */
-    pick(sx, sy, filter) {
+    /** nest(x, điểm): lệnh đo chọn thẳng đối tượng trong khối → this.pickSub là đối tượng con được chọn */
+    pick(sx, sy, filter, nest) {
+      this.pickSub = null; let sub = null;
       const w = this.view.toWorld(sx, sy); const tol = 6 / this.view.scale; let best = null, bd = tol;
       const av = this.view.paperFrame && this.doc.activeVp(); // chỉ chọn trong khung nhìn đang sửa
       if (av && !CAD.Layout.inVport(av, CAD.Layout.modelToPaper(av, w))) return null;
@@ -348,8 +350,13 @@
       for (const e of CAD.Spatial.query(this.doc, this.doc.entities, { minx: w.x, miny: w.y, maxx: w.x, maxy: w.y }, tol)) { // chỉ mục không gian: chỉ xét đối tượng gần con trỏ
         if (!this.doc.isVisible(e) || (fz && fz.includes(this.doc.layerOf(e).name))) continue; if (filter && !filter(e)) continue;
         const b = this.view.bb(e); if (w.x < b.minx - tol || w.x > b.maxx + tol || w.y < b.miny - tol || w.y > b.maxy + tol) continue;
+        if (nest) {
+          let s = null, dn; if (e.type === 'insert') { const n = CAD.Blocks.nearChild(e, w, this.doc, nest, bd); if (!n) continue; s = n.x; dn = n.d; } else { dn = E.hitDist(e, w, this.doc); if (dn > bd || !nest(e, w)) continue; }
+          bd = dn; best = e; sub = s; continue;
+        }
         const d = E.hitDist(e, w, this.doc) + (e.type === 'hatch' ? tol * 0.6 : 0); if (d <= bd) { bd = d; best = e; }
       }
+      this.pickSub = sub; if (nest) return best;
       if (best) this.doc.touch(best); // đối tượng vừa chỉ vào thường là đối tượng lệnh sẽ sửa (TRIM, EXTEND, FILLET...)
       return best;
     }
@@ -421,7 +428,7 @@
         const g = !this.cmd ? this.gripAt(sx, sy) : null; this.view.hoverGrip = g;
         const hc = this.view.hotCons = !this.cmd && !g && !this.win ? CAD.Cons.barAt(this.view, sx, sy) : null;
         if (hc) this.view.highlight = new Set(hc.r.map((r) => r[0]));
-        else if (!g && !this.win) { const e = this.pick(sx, sy, this.req && this.req.filter); this.view.highlight = new Set(e ? [e.id] : []); }
+        else if (!g && !this.win) { const e = this.pick(sx, sy, this.req && this.req.filter, this.req && this.req.nest); this.view.highlight = new Set(e && !this.pickSub ? [e.id] : []); this.view.setSub(this.pickSub); } // lệnh đo: chỉ sáng đối tượng con sẽ đo
       } else if (this.view.highlight.size && !(this.cmd && this.cmd.name === 'STRETCH')) this.view.highlight = new Set();
       this.refreshPreview();
       this.view.redraw();
@@ -435,8 +442,8 @@
       const q = this.req; const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
       if (q && this.wantsPoint()) { this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
       if (q && q.type === 'entity') {
-        const e = this.pick(sx, sy, (x) => (q.any ? this.doc.isVisible(x) : this.doc.isEditable(x)) && (!q.filter || q.filter(x))); // any: cả đối tượng trên layer khoá (LAYULK)
-        if (e) this.provide({ e, pt: w }); else this.print('Không chọn được đối tượng phù hợp.', 'err');
+        const e = this.pick(sx, sy, (x) => (q.any ? this.doc.isVisible(x) : this.doc.isEditable(x)) && (!q.filter || q.filter(x)), q.nest); const sub = this.pickSub; this.view.setSub(null); // any: cả đối tượng trên layer khoá (LAYULK)
+        if (e) this.provide(sub ? { e, pt: w, sub } : { e, pt: w }); else this.print('Không chọn được đối tượng phù hợp.', 'err');
         return;
       }
       if (q && q.type !== 'select') return;

@@ -1031,6 +1031,7 @@
     'Điểm căn (grip căn theo đối tượng khác):': 'Alignment point (the grip that aligns to other objects):',
     'Kiểu căn': 'Alignment type',
     'Tham số: ': 'Parameters: ',
+    'Đối tượng này không phải cung hay đường tròn.': 'This object is not an arc or a circle.',
     'Hướng căn:': 'Alignment direction:',
     'Đã thêm tham số căn: kéo grip căn của tham chiếu tới gần một đối tượng thì khối xoay theo đối tượng đó.': 'Alignment parameter added: drag the alignment grip of a reference near an object and the block rotates to match it.',
     'Khối đã có tham số điểm gốc, điểm mới thay điểm cũ.': 'The block already has a base point parameter; the new point replaces it.',

@@ -234,6 +234,27 @@
   function refit(s) { const r = fitSpline(s.fit, !!s.closed); if (!r) return s; s.deg = r.deg; s.knots = r.knots; s.ctrl = r.ctrl; delete s.w; s.periodic = !!r.periodic; s.fit = r.fit; return s; }
 
   /* ================= Gắn vào hệ thống đối tượng ================= */
+  /** Elip gần tròn, spline nằm trên một đường tròn (AutoCAD hay xuất ra khi làm phẳng mô hình 3D) → { c, r, a1, a2 } (tròn kín: không có a1); không phải thì null */
+  const asC = new WeakMap();
+  function asCircle(e) {
+    if (e.type === 'ellipse') {
+      if (Math.abs(1 - e.ratio) > 1e-4) return null; const r = G.len(e.maj), a = Math.atan2(e.maj.y, e.maj.x);
+      return eFull(e) ? { c: G.copy(e.c), r } : { c: G.copy(e.c), r, a1: G.normAng(a + (e.t1 || 0)), a2: G.normAng(a + e.t2) };
+    }
+    if (e.type !== 'spline') return null; const s = asC.get(e); if (s && s.k === e.ctrl) return s.v;
+    const p = sSamples(e).pts, n = p.length; let v = null;
+    if (n > 4) {
+      const closed = G.dist(p[0], p[n - 1]) < 1e-6 * sLen(e), A = p[0], B = p[Math.floor(n / 3)], C = p[closed ? Math.floor(2 * n / 3) : n - 1];
+      const bx = B.x - A.x, by = B.y - A.y, cx = C.x - A.x, cy = C.y - A.y, D = 2 * (bx * cy - by * cx), L = Math.max(G.dist(A, B), G.dist(A, C), G.dist(B, C));
+      if (Math.abs(D) > 1e-9 * L * L) {
+        const u = bx * bx + by * by, w = cx * cx + cy * cy, c = { x: A.x + (cy * u - by * w) / D, y: A.y + (bx * w - cx * u) / D }, r = G.dist(c, A);
+        if (r < 50 * L && p.every((q) => Math.abs(G.dist(q, c) - r) <= 1e-3 * r * Math.min(1, L / r))) {
+          if (closed) v = { c, r }; else { const a = G.ang(c, A), z = G.ang(c, C), k = G.angOnArc(G.normAng(G.ang(c, B)), G.normAng(a), G.normAng(z)); v = { c, r, a1: G.normAng(k ? a : z), a2: G.normAng(k ? z : a) }; }
+        }
+      }
+    }
+    asC.set(e, { k: e.ctrl, v }); return v;
+  }
   const curvePts = (e) => (e.type === 'ellipse' ? ePts(e) : sSamples(e).pts);
   const isCurve = (e) => e && (e.type === 'ellipse' || e.type === 'spline');
   const base = Object.assign({}, E);
@@ -393,5 +414,5 @@
   };
 
   Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, curvePts, isCurve, basisAll });
-  CAD.Curves = CV;
+  CV.asCircle = asCircle; CAD.Curves = CV;
 })(globalThis.CAD = globalThis.CAD || {});

@@ -340,8 +340,9 @@
     let p1 = yield P('Gốc đường gióng thứ nhất', { keywords: ['Object'] }); if (p1 == null) return;
     let p2;
     if (p1 === 'Object') {
-      const r = yield ENT('Chọn đoạn thẳng/cung/tròn:', { filter: (e) => ['line', 'arc', 'circle'].includes(e.type) }); if (!r) return;
-      const e = r.e; if (e.type === 'line') { p1 = e.p1; p2 = e.p2; } else { p1 = G.polar(e.c, Math.PI, e.r); p2 = G.polar(e.c, 0, e.r); }
+      const r = yield ENT('Chọn đoạn thẳng/cung/tròn:', pickIn((x, p) => !!angEdge(x, p))); if (!r) return;
+      const x = picked(cad, r, (y, p) => !!angEdge(y, p)), g = x && angEdge(x, r.pt); if (!g) { cad.print('Không chọn được đối tượng phù hợp.', 'err'); return; }
+      const e = g.arc || g.circle; if (g.seg) { [p1, p2] = g.seg; } else { p1 = G.polar(e.c, Math.PI, e.r); p2 = G.polar(e.c, 0, e.r); }
     } else { p2 = yield P('Gốc đường gióng thứ hai:', { base: p1 }); if (!isPt(p2)) return; }
     let forced = null; let txt = '';
     const make = (q) => {
@@ -371,19 +372,29 @@
     const q = yield P('Vị trí đường kích thước:', { preview: (c) => [ghost(make(c))] }); if (!isPt(q)) return;
     const d = make(q); cad.commit('DIMALIGNED', () => cad.doc.add(d)); cad.print('Kích thước = ' + G.fmt(E.dimValue(d), cad.doc.dimStyle.dimdec));
   });
+  /** Cung / đường tròn tại điểm chọn của một đối tượng đơn: cung, đường tròn, đoạn cung của đa tuyến, elip hay spline tròn → {c, r, a1?, a2?} */
+  function circOf(e, pt) {
+    if (e.type === 'circle') return { c: e.c, r: e.r }; if (e.type === 'arc') return { c: e.c, r: e.r, a1: e.a1, a2: e.a2 };
+    if (e.type === 'ellipse' || e.type === 'spline') return CAD.Curves.asCircle(e);
+    if (e.type === 'pline' && e.pts.length > 1) { const i = plSegAt(e, pt); if (i < 0) return null; const a = e.pts[i], b = e.pts[(i + 1) % e.pts.length]; if (a.b && Math.abs(a.b) > 1e-9) { const A = G.bulgeArc(a, b, a.b); return { c: A.c, r: A.r, a1: A.a1, a2: A.a2 }; } }
+    return null;
+  }
+  /** Lệnh đo chọn thẳng đối tượng trong khối: đối tượng con được chọn, hoặc chính đối tượng */
+  const picked = (cad, r, ok) => { if (r.sub) return r.sub; if (r.e.type !== 'insert') return r.e; const n = CAD.Blocks.nearChild(r.e, r.pt, cad.doc, ok); return n ? n.x : null; };
+  const pickIn = (ok) => ({ any: true, nest: ok, filter: (e) => e.type === 'insert' || NESTABLE.has(e.type) });
+  const NESTABLE = new Set(['line', 'pline', 'arc', 'circle', 'ellipse', 'spline']);
   function* dimRD(cad, dt) {
-    const r = yield ENT('Chọn cung hoặc đường tròn:', { filter: (e) => e.type === 'arc' || e.type === 'circle' }); if (!r) return;
-    const e = r.e; const make = (q) => ({ type: 'dim', dt, c: G.copy(e.c), r: e.r, tp: G.copy(q) });
+    const ok = (x, p) => !!circOf(x, p); const r = yield ENT('Chọn cung hoặc đường tròn:', pickIn(ok)); if (!r) return;
+    const x = picked(cad, r, ok), e = x && circOf(x, r.pt); if (!e) { cad.print('Đối tượng này không phải cung hay đường tròn.', 'err'); return; }
+    const make = (q) => ({ type: 'dim', dt, c: G.copy(e.c), r: e.r, tp: G.copy(q) });
     const q = yield P('Vị trí chữ kích thước:', { preview: (c) => [ghost(make(c))] }); if (!isPt(q)) return;
     const d = make(q); cad.commit('DIM', () => cad.doc.add(d)); cad.print('Kích thước = ' + E.dimText(d, E.dimSt(cad.doc, d)));
   }
   def('DIMRADIUS', ['DRA'], 'Kích thước bán kính', function* (cad) { yield* dimRD(cad, 'radius'); });
   def('DIMDIAMETER', ['DDI'], 'Kích thước đường kính', function* (cad) { yield* dimRD(cad, 'diameter'); });
   /* ---------- DIMANGULAR: cạnh đoạn thẳng / đa tuyến / trong block, cung, đường tròn, hoặc 3 điểm ---------- */
-  const ANG_TYPES = new Set(['line', 'pline', 'arc', 'circle', 'insert']);
   /** Cạnh dùng để đo góc tại điểm chọn: {seg:[p1,p2]} | {arc:{c,r,a1,a2}} | {circle:{c,r}} | null */
-  function angEdge(cad, e, pt, depth = 0) {
-    if (!e) return null;
+  function angEdge(e, pt) {
     if (e.type === 'line') return { seg: [e.p1, e.p2] };
     if (e.type === 'arc') return { arc: { c: e.c, r: e.r, a1: e.a1, a2: e.a2 } };
     if (e.type === 'circle') return { circle: { c: e.c, r: e.r } };
@@ -392,16 +403,13 @@
       if (a.b && Math.abs(a.b) > 1e-9) { const A = G.bulgeArc(a, b, a.b); return { arc: { c: A.c, r: A.r, a1: A.a1, a2: A.a2 } }; }
       return { seg: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }] };
     }
-    if (e.type === 'insert' && depth < 8 && CAD.Blocks) { // cạnh bên trong block: đối tượng con gần điểm chọn nhất
-      let best = null, bd = Infinity;
-      for (const x of CAD.Blocks.expand(e, cad.doc)) { if (!ANG_TYPES.has(x.type) || x.type === 'insert') continue; const dd = E.hitDist(x, pt, cad.doc); if (dd < bd) { bd = dd; best = x; } }
-      return best ? angEdge(cad, best, pt, depth + 1) : null;
-    }
-    return null;
+    const c = e.type === 'ellipse' || e.type === 'spline' ? CAD.Curves.asCircle(e) : null;
+    return !c ? null : c.a1 == null ? { circle: c } : { arc: c };
   }
   def('DIMANGULAR', ['DAN'], 'Kích thước góc', function* (cad) {
-    const filter = (e) => ANG_TYPES.has(e.type);
-    const r1 = yield ENT('Chọn cạnh, cung hoặc đường tròn (Enter = chỉ định đỉnh góc):', { filter, keywords: ['Vertex'], def: 'Vertex' }); if (!r1) return;
+    const ok = (x, p) => !!angEdge(x, p), okSeg = (x, p) => { const g = angEdge(x, p); return !!g && !!g.seg; };
+    const edge = (r, f) => { const x = picked(cad, r, f); return x ? angEdge(x, r.pt) : null; };
+    const r1 = yield ENT('Chọn cạnh, cung hoặc đường tròn (Enter = chỉ định đỉnh góc):', Object.assign(pickIn(ok), { keywords: ['Vertex'], def: 'Vertex' })); if (!r1) return;
     // mode 'lines': hai đường thẳng vô hạn (chọn 1 trong 4 góc theo vị trí đặt); 'rays': hai tia từ tâm (góc trong hoặc góc ngoài)
     let c, L1, L2, mode;
     if (r1 === 'Vertex') {
@@ -411,15 +419,15 @@
       if (G.dist(a, c) < 1e-9 || G.dist(b, c) < 1e-9) { cad.print('Điểm trùng đỉnh góc.', 'err'); return; }
       L1 = [c, a]; L2 = [c, b]; mode = 'rays';
     } else {
-      const g1 = angEdge(cad, r1.e, r1.pt); if (!g1) { cad.print('Đối tượng này không có cạnh để đo góc.', 'err'); return; }
+      const g1 = edge(r1, ok); if (!g1) { cad.print('Đối tượng này không có cạnh để đo góc.', 'err'); return; }
       if (g1.arc) { const A = g1.arc; c = A.c; L1 = [c, G.polar(c, A.a1, A.r)]; L2 = [c, G.polar(c, A.a2, A.r)]; mode = 'rays'; }
       else if (g1.circle) {
         c = g1.circle.c; const a = G.polar(c, G.ang(c, r1.pt), g1.circle.r);
         const b = yield P('Điểm thứ hai trên đường tròn:', { base: c }); if (!isPt(b) || G.dist(b, c) < 1e-9) return;
         L1 = [c, a]; L2 = [c, b]; mode = 'rays';
       } else {
-        const r2 = yield ENT('Chọn cạnh thứ hai:', { filter }); if (!r2) return;
-        const g2 = angEdge(cad, r2.e, r2.pt); if (!g2 || !g2.seg) { cad.print('Cạnh thứ hai phải là đoạn thẳng hoặc cạnh thẳng của đa tuyến / block.', 'err'); return; }
+        const r2 = yield ENT('Chọn cạnh thứ hai:', pickIn(okSeg)); if (!r2) return;
+        const g2 = edge(r2, okSeg); if (!g2 || !g2.seg) { cad.print('Cạnh thứ hai phải là đoạn thẳng hoặc cạnh thẳng của đa tuyến / block.', 'err'); return; }
         L1 = g1.seg; L2 = g2.seg; mode = 'lines';
         const x = G.lineLine(L1[0], L1[1], L2[0], L2[1]); if (!x) { cad.print('Hai cạnh song song, không có góc.', 'err'); return; }
         c = x.pt;

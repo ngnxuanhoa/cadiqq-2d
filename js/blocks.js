@@ -439,6 +439,15 @@
   /** Khung bao của một đối tượng con đã bung (đối tượng con không bị sửa nên lưu mãi) */
   const cbb = new WeakMap();
   function childBox(x, doc) { let b = cbb.get(x); if (!b) { b = E.bbox(x, doc); cbb.set(x, b); } return b; }
+  /** Đối tượng con (đã bung) gần điểm p nhất trong số ok(x, p), cách không quá tol: { x, d } | null */
+  function nearChild(e, p, doc, ok, tol = Infinity) {
+    let x = null, d = tol;
+    for (const y of expand(e, doc)) {
+      if (y.type === 'insert' || boxDist(childBox(y, doc), p) > d || !doc.isVisible(y) || (y.clipP && !CAD.XClip.keepsAll(y.clipP, p))) continue;
+      const q = E.hitDist(y, p, doc); if ((q < d || (!x && q <= d)) && ok(y, p)) { d = q; x = y; }
+    }
+    return x ? { x, d } : null;
+  }
   const boxDist = (b, p) => Math.hypot(Math.max(b.minx - p.x, 0, p.x - b.maxx), Math.max(b.miny - p.y, 0, p.y - b.maxy));
 
   const base = Object.assign({}, E);
@@ -850,7 +859,7 @@
   /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
-  CAD.Blocks = { expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+  CAD.Blocks = { nearChild, expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

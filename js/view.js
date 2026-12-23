@@ -121,7 +121,7 @@
      *  trả về step(ms) → true khi xong; null nếu không dùng GPU. Không làm thì lần vẽ đầu dựng một lèo (~2 s, giao diện đứng). */
     prebuildGL() {
       const d = this.doc;
-      if (d.edit || this.paperFrame || this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.model.length < CAD.GL.MIN || !(this.w > 0)) return null;
+      if (d.edit || this.paperFrame || this.glMode === 'off' || typeof CAD.GL === 'undefined' || !CAD.GL.heavy(d, d.model) || !(this.w > 0)) return null;
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return null;
       const b = d.extents(); if (!G.bboxValid(b)) return null;
       const s0 = Math.min(this.w / Math.max(b.maxx - b.minx, 1e-6), this.h / Math.max(b.maxy - b.miny, 1e-6)) * (1 - 2 * 0.06); // tỉ lệ sau zoomExtents
@@ -191,6 +191,21 @@
       this.worldXf(c);
       this.renderOverlay(L, AV);
     }
+    /** Nét của khối rất lớn (tô sáng, đang chọn) vẽ bằng GPU; trả về các đối tượng còn lại cho Canvas2D */
+    glMarks(c, list, st) {
+      if (!this.glActive || this.doc.curLayout()) return list;
+      const g = CAD.GL.layer(), big = [], rest = [];
+      for (const e of list) (e.type === 'insert' && g.has(e) && CAD.Blocks.expand(e, this.doc).length >= 1500 ? big : rest).push(e);
+      if (!big.length) return list;
+      const by = new Map(); for (const e of big) { const k = st.color || this.doc.colorOf(e); if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
+      for (const [color, L] of by) {
+        const cv = g.drawEnts(this, L, { color, dash: st.dash, w: st.w }); if (!cv) { rest.push(...L); continue; }
+        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore();
+      }
+      return rest;
+    }
+    /** Đối tượng con của khối đang được tô sáng (lệnh đo kích thước) */
+    setSub(x) { if (this.hlSub !== x) { this.hlSub = x; this._subN = (this._subN || 0) + 1; } }
     selSig() { let a = 0, x = 0; for (const id of this.selection) { a += id; x ^= (id * 2654435761) >>> 0; } return this.selection.size + ':' + a + ':' + x; }
     renderBase() {
       const c = this.ctx, d = this.doc;
@@ -222,7 +237,7 @@
       if (this.selection.size) { // đối tượng đang chọn: nét đứt xanh
         if (AV) { c.save(); c.beginPath(); CAD.Layout.vportModelPath(c, AV); c.clip(); }
         const sel = []; for (const id of this.selection) { const e = d.get(id); if (e) sel.push(e); }
-        this.drawList(sel, this.viewBox(), { color: '#5ab0ff', dash: [6, 4] });
+        this.drawList(this.glMarks(c, sel, { color: '#5ab0ff', dash: [6, 4], w: 1 }), this.viewBox(), { color: '#5ab0ff', dash: [6, 4] });
         if (AV) c.restore();
       }
     }
@@ -234,9 +249,9 @@
       // Tự động: bản vẽ lớn thì dùng GPU ở mọi mức thu phóng (trước đây phóng to là rơi về Canvas2D: khung đầu hàng trăm ms → giật);
       // đã có bộ đệm thì vẫn dùng khi phóng vào vùng ít đối tượng, chưa có thì chỉ dựng khi khung nhìn đủ nhiều đối tượng
       if (this.glMode !== 'on') {
-        if (d.model.length < CAD.GL.MIN) return false;
+        if (!CAD.GL.heavy(d, d.model)) return false;
         const g0 = CAD.GL.layer(); const has = g0 && g0.built && g0.built.doc === d && g0.built.list === d.model;
-        if (!has && CAD.Spatial.indexOf(d, d.model).count(vb) < CAD.GL.MIN) return false;
+        if (!has && !CAD.GL.heavy(d, CAD.Spatial.query(d, d.model, vb))) return false;
       }
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return false;
       g.onBuilt = () => { this.rev++; this.redraw(); }; // dựng lại ngầm (đổi mức chi tiết) xong → vẽ lại nền (khoá ảnh nền đổi)
@@ -248,7 +263,7 @@
      *  (mức chi tiết dùng được cho tỉ lệ nhỏ hơn tới 16 lần; mỗi khung nhìn tự dựng theo tỉ lệ riêng sẽ dựng lại liên tục) */
     paperGL(L, vb) {
       const d = this.doc;
-      if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || (this.glMode !== 'on' && d.model.length < CAD.GL.MIN)) return null;
+      if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || (this.glMode !== 'on' && !CAD.GL.heavy(d, d.model))) return null;
       const sm = this.paperScale(L, vb, this.scale); if (!(sm > 0)) return null;
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return null;
       g.onBuilt = () => { this.rev++; this.redraw(); };
@@ -267,13 +282,14 @@
       // tô sáng & xem trước cũng dùng đường vẽ gộp (khối lớn có hàng chục nghìn nét con)
       const ovb = this.viewBox();
       const hls = []; for (const id of this.highlight) { const e = d.get(id); if (e && !this.selection.has(id)) hls.push(e); }
+      const sub = this.cursorMode === 'pick' && this.hlSub; if (sub) hls.push(sub);
       if (hls.length && !this._interactive) { // vẽ vào lớp riêng (bỏ qua lúc đang kéo/lăn), chỉ vẽ lại khi đổi đối tượng hoặc đổi khung nhìn
-        const hk = [this._baseKey, this.scale, this.ox, this.oy, hls.map((e) => e.id).join(',')].join('|');
+        const hk = [this._baseKey, this.scale, this.ox, this.oy, hls.map((e) => e.id).join(','), sub ? this._subN : 0].join('|');
         if (hk !== this._hlKey) {
           const h = this.hctx; h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, this.hl.width, this.hl.height);
           h.setTransform(c.getTransform()); const m = this.ctx; this.ctx = h;
           try { if (AV) { h.save(); h.beginPath(); CAD.Layout.vportModelPath(h, AV); h.clip(); }
-            for (const e of hls) this.drawList([e], ovb, { color: d.colorOf(e), dash: [5, 3], extra: 2 });
+            for (const e of this.glMarks(h, hls, { dash: [5, 3], w: 3 })) this.drawList([e], ovb, { color: d.colorOf(e), dash: [5, 3], extra: 2 });
             if (AV) h.restore();
           } finally { this.ctx = m; }
           this._hlKey = hk;
@@ -397,16 +413,19 @@
           if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
         };
         for (const e of list) {
-          if (!ov && this.isWipe(e)) { if (pass === 1 && visible(e)) { const b = this.bb(e); if (!(b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy)) wipes.push(e); } continue; }
+          if (!ov && !this._noWipe && this.isWipe(e)) {
+            if (pass === 1 && visible(e)) { const b = this.bb(e); if (!(b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy)) wipes.push(e); }
+            if (e.wipe) continue; // khối có vùng che: phần còn lại vẽ như thường, vùng che vẽ sau (drawWipes)
+          }
           if ((e.type === 'hatch') !== (pass === 0)) continue;
-          if (glL && glL.has(e)) continue;
+          const part = glL && glL.part.get(e); if (glL && !part && glL.has(e)) continue; // part: phần của khối lớn GPU không vẽ được
           if (!(ov && ov.temp) && !visible(e)) continue;
           const b = this.bb(e);
           if (b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy) continue;
           if (fast && e.type === 'insert' && !(d.edit && d.isDimmed(e))) { // khối: đưa từng đối tượng con vào đường vẽ gộp (khối bị làm mờ khi sửa khối: vẽ một màu)
             if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, tr: e.tr, lt: 'CONTINUOUS', lw: e.lw }, b); continue; }
-            for (const x of CAD.Blocks.expand(e, d)) {
-              if (!visible(x)) continue;
+            for (const x of part || CAD.Blocks.expand(e, d)) {
+              if (!visible(x) || (x.wipe && !ov)) continue;
               const xb = CAD.Blocks.childBox(x, d);
               if (xb.maxx < vb.minx || xb.minx > vb.maxx || xb.maxy < vb.miny || xb.miny > vb.maxy) continue;
               if (x.type === 'insert') this.drawEntity(x, ov ? ov.color : d.paintOf(x), ov ? 'CONTINUOUS' : d.ltOf(x), ov ? 0 : d.lwOf(x), ov && ov.dash, ov ? ov.extra || 0 : 0);
@@ -442,23 +461,32 @@
       };
       return has(e.name, 0);
     }
-    /** Vẽ vùng che theo thứ tự đối tượng: mỗi vùng che rồi mọi đối tượng đứng sau nó (trong danh sách) mà chồng lên nó */
+    /** Vẽ vùng che theo thứ tự đối tượng: tô nền trong vùng, rồi vẽ lại trong đúng vùng đó những gì đứng sau nó
+     *  (trong cùng khối và trong danh sách). Mọi thứ ngoài vùng che giữ nguyên, nên khối lớn có vùng che vẫn vẽ bằng GPU / đường vẽ gộp. */
     drawWipes(list, wipes, vb) {
-      const d = this.doc;
+      const d = this.doc, c = this.ctx, BL = CAD.Blocks, px = 1 / this.scale;
       let W = this._wipeOrd; if (!W || W.list !== list || W.n !== list.length || W.rev !== this.rev) { const m = new Map(); list.forEach((e, i) => m.set(e, i)); W = this._wipeOrd = { list, n: list.length, rev: this.rev, m }; }
       const ord = (e) => { const i = W.m.get(e); return i === undefined ? -1 : i; };
-      const S = new Set(wipes);
-      for (const w of wipes) {
-        const b = this.bb(w); const i0 = ord(w);
-        const cand = list.length >= CAD.Spatial.MIN ? CAD.Spatial.query(d, list, b) : list;
-        for (const e of cand) {
-          if (S.has(e) || ord(e) <= i0 || !d.isVisible(e)) continue;
-          const eb = this.bb(e); if (eb.maxx < b.minx || eb.minx > b.maxx || eb.maxy < b.miny || eb.miny > b.maxy) continue;
-          S.add(e);
+      const hit = (p, q) => !(p.maxx < q.minx || p.minx > q.maxx || p.maxy < q.miny || p.miny > q.maxy);
+      const one = (w, b, i0, kids) => {
+        if (!d.isVisible(w) || !hit(b, vb) || (b.maxx - b.minx < px && b.maxy - b.miny < px)) return;
+        this.drawEntity(w, d.paintOf(w), d.ltOf(w), d.lwOf(w));
+        const box = { minx: Math.max(b.minx, vb.minx), miny: Math.max(b.miny, vb.miny), maxx: Math.min(b.maxx, vb.maxx), maxy: Math.min(b.maxy, vb.maxy) };
+        const top = (list.length >= CAD.Spatial.MIN ? CAD.Spatial.query(d, list, box) : list).filter((e) => !e.wipe && ord(e) > i0 && hit(this.bb(e), box)).sort((p, q) => ord(p) - ord(q));
+        const L = kids.concat(top); if (!L.length) return;
+        c.save(); c.beginPath(); for (const p of CAD.Hatch.polys(w)) { p.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); } c.clip('evenodd');
+        const nw = this._noWipe; this._noWipe = true; try { this.drawList(L, box); } finally { this._noWipe = nw; c.restore(); } // vùng che đứng sau: đến lượt nó tự che
+      };
+      for (const w of wipes.slice().sort((p, q) => ord(p) - ord(q))) {
+        if (w.wipe) { one(w, this.bb(w), ord(w), []); continue; }
+        const xs = BL.expand(w, d); if (!this._wipeK) this._wipeK = new WeakMap(); // vùng che trong khối → đối tượng con đứng sau, chồng lên nó
+        let K = this._wipeK.get(xs);
+        if (!K) {
+          K = []; xs.forEach((x, i) => { if (!x.wipe) return; const b = BL.childBox(x, d), a = []; for (let k = i + 1; k < xs.length; k++) if (!xs[k].wipe && hit(BL.childBox(xs[k], d), b)) a.push(xs[k]); K.push([x, b, a]); });
+          this._wipeK.set(xs, K);
         }
+        for (const [x, b, a] of K) one(x, b, ord(w), a);
       }
-      for (const e of [...S].sort((a, b) => ord(a) - ord(b))) this.drawEntity(e, d.paintOf(e), d.ltOf(e), d.lwOf(e));
-      void vb;
     }
     /** Cung tròn trong toạ độ màn hình (trục y lật nên góc đổi dấu, chiều quay đảo) */
     devArc(p, cc, r, a1, a2, ccw, k, tx, ty) {

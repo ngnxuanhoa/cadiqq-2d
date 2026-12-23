@@ -3272,6 +3272,35 @@ console.log('— Tham số Alignment, Base Point; hành động cùng tham số 
   let q = d; for (let i = 0; i < 3; i++) { const x = i === 1 ? CAD.DWG.write(q, { version: 'AC1032' }) : strip(CAD.DXF.save(q)); q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, x); ok(b0 === '-10 10 10 110' && bx(q) === b0 && !!B.basePt(q.blocks.VOI.dyn) && q.model[0].name === 'VOI', 'xoay + điểm gốc, lần ghi ' + (i + 1) + ': ' + bx(q)); }
   CAD.curDoc = null;
 }
+/* ---------- Đo bán kính, đường kính, góc của đối tượng trong khối; khối rất lớn vẽ bằng GPU ---------- */
+console.log('— Đo kích thước trong khối; khối lớn');
+{
+  const P = (x, y) => ({ x, y }), d = new CAD.Doc(); CAD.curDoc = d; const L0 = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 };
+  d.blocks.TRONG = { name: 'TRONG', base: P(0, 0), ents: [Object.assign({ type: 'circle', c: P(0, 0), r: 4 }, L0)] };
+  d.blocks.MAY = { name: 'MAY', base: P(0, 0), ents: [Object.assign({ type: 'circle', c: P(0, 0), r: 10 }, L0), Object.assign({ type: 'arc', c: P(50, 0), r: 5, a1: 0, a2: Math.PI }, L0), Object.assign({ type: 'line', p1: P(-20, -30), p2: P(80, -30) }, L0), Object.assign({ type: 'line', p1: P(-20, -30), p2: P(30, 20) }, L0),
+    Object.assign({ type: 'ellipse', c: P(100, 0), maj: P(8, 0), ratio: 1 - 1e-9, t1: 0, t2: 2 * Math.PI }, L0), Object.assign({ type: 'ellipse', c: P(130, 0), maj: P(8, 0), ratio: 0.5, t1: 0, t2: 2 * Math.PI }, L0),
+    Object.assign({ type: 'pline', pts: [{ x: 0, y: 50, b: 0 }, { x: 20, y: 50, b: 1 }, { x: 20, y: 62, b: 0 }, { x: 0, y: 62, b: 0 }], closed: false }, L0), Object.assign({ type: 'insert', name: 'TRONG', p: P(0, 0), sx: 1, sy: 1, rot: 0 }, L0)] }; d.blockVer++;
+  const e = d.add({ type: 'insert', layer: '0', name: 'MAY', p: P(1000, 0), sx: 2, sy: 2, rot: Math.PI / 2 }); const W = (x, y) => P(1000 - 2 * y, 2 * x); // điểm trong khối → bản vẽ
+  const last = () => d.model[d.model.length - 1], dim = (cmd, x, y) => { const n = d.model.length; run(d, cmd, [{ id: e.id, pt: W(x, y) }, W(x + 30, y + 30)]); return d.model.length > n ? last() : null; };
+  let k = dim('DIMRADIUS', 10, 0); ok(k && k.dt === 'radius', 'DIMRADIUS: đường tròn trong khối'); near(k.r, 20, 'bán kính theo tỉ lệ khối'); near(k.c.x, 1000, 'tâm');
+  k = dim('DIMDIAMETER', 50, 5); near(E.dimValue(k), 20, 'DIMDIAMETER: cung trong khối'); near(k.c.y, 100, 'tâm cung');
+  k = dim('DIMRADIUS', 4, 0); near(k.r, 8, 'đường tròn trong khối lồng'); k = dim('DIMDIAMETER', 108, 0); near(E.dimValue(k), 32, 'elip tròn', 1e-6);
+  k = dim('DIMRADIUS', 26, 56); near(k.r, 12, 'đoạn cung của đa tuyến'); k = dim('DIMRADIUS', 138, 0); ok(!k || G.dist(k.c, W(130, 0)) > 1, 'elip dẹt: không phải đường tròn');
+  { const n = d.model.length; run(d, 'DIMANGULAR', [{ id: e.id, pt: W(60, -30) }, { id: e.id, pt: W(20, 10) }, W(20, -20)]); ok(d.model.length === n + 1 && last().dt === 'angular', 'DIMANGULAR: hai cạnh của cùng một khối'); near(E.dimValue(last()), 45, 'góc 45°', 1e-6); }
+  { const n = d.model.length; run(d, 'DIMANGULAR', [{ id: e.id, pt: W(50, 5) }, W(50, 20)]); near(d.model.length > n ? E.dimValue(last()) : 0, 180, 'góc của cung trong khối', 1e-6); }
+  { const n = d.model.length; run(d, 'DIMLINEAR', ['Object', { id: e.id, pt: W(60, -30) }, P(1200, 50)]); near(d.model.length > n ? E.dimValue(last()) : 0, 200, 'DIMLINEAR Object: đoạn thẳng trong khối'); }
+  ok(CAD.Blocks.nearChild(e, W(10.2, 0), d, (x) => x.type === 'circle', 1).x.r === 20 && !CAD.Blocks.nearChild(e, W(14, 3), d, (x) => x.type === 'circle', 1), 'chọn đối tượng con trong dung sai');
+  const sp = (r0, n) => { const ctrl = []; for (let i = 0; i <= n; i++) { const a = Math.PI * i / n; ctrl.push(P(r0 * Math.cos(a), r0 * Math.sin(a))); } return { type: 'spline', deg: 1, ctrl, knots: [0, ...Array.from({ length: n + 1 }, (_, i) => i), n] }; };
+  const cs = CAD.Curves.asCircle(sp(10, 200)); ok(cs && Math.abs(cs.r - 10) < 0.01 && Math.abs(G.sweep(cs.a1, cs.a2) - Math.PI) < 1e-3, 'spline nằm trên đường tròn'); ok(!CAD.Curves.asCircle({ type: 'spline', deg: 1, ctrl: [P(0, 0), P(5, 1), P(9, 7), P(20, 0)], knots: [0, 0, 1, 2, 3, 3] }), 'spline tự do: không phải');
+  // khối lớn: tính theo số nét trong khối
+  const big = { name: 'BIG', base: P(0, 0), ents: [] }; for (let i = 0; i < 300; i++) big.ents.push(Object.assign({ type: 'line', p1: P(i, 0), p2: P(i, 9) }, L0)); big.ents.push(Object.assign({ type: 'point', p: P(5, 5) }, L0)); d.blocks.BIG = big; d.blockVer++;
+  const b1 = d.add({ type: 'insert', layer: '0', name: 'BIG', p: P(0, 0), sx: 1, sy: 1, rot: 0 }); ok(CAD.GL.weight(d, [b1, e], 1e9) === 309 && CAD.GL.weight(d, [b1, b1, b1], 400) >= 400 && !CAD.GL.heavy(d, d.model), 'số nét của khối, kể cả khối lồng');
+  { const bk = new CAD.GL.GLLayer().baker(d, 0.1, 0, 0, () => 0, 0); ok(bk.one(b1) && bk.part.get(b1).length === 1 && bk.part.get(b1)[0].type === 'point' && bk.rec.get(b1).reduce((a, x) => a + x[2], 0) === 600, 'khối lớn: GPU nhận phần vẽ được, chỉ để lại đối tượng không vẽ được'); }
+  { const g = new CAD.GL.GLLayer(), tot = (k) => [...k.bk.styles.values()].reduce((q, v) => q + v.n, 0), ix = CAD.Spatial.indexOf(d, d.model); for (let i = 0; i < 3000; i++) big.ents.push(Object.assign({ type: 'line', p1: P(i, 20), p2: P(i, 29) }, L0)); d.blockVer++;
+    const A = g.beginBuild(d, d.model, 1, ix); g.stepBuild(A, Infinity); const B = g.beginBuild(d, d.model, 1, ix); let n = 0; const D = vm.runInContext('Date', ctx), now = D.now; let clk = 0; D.now = () => (clk += 1); try { while (!g.stepBuild(B, 3) && n < 1e4) n++; } finally { D.now = now; }
+    ok(n > 10 && n < 1e4 && tot(A) === tot(B) && A.rest.length === B.rest.length && B.bk.part.get(b1).length === 1, 'dựng ngầm chia lát trong khối lớn: đủ nét như dựng một lần — ' + n); }
+  CAD.curDoc = null;
+}
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
