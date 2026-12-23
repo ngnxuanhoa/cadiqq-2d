@@ -277,7 +277,7 @@
     if (e.type === 'spline') return sGripPts(e).map((q) => ({ x: q.x, y: q.y }));
     return base.grips(e, doc);
   };
-  E.moveGrip = (e, i, p) => {
+  E.moveGrip = (e, i, p, doc) => {
     if (e.type === 'ellipse') {
       if (i === 0) { e.c = G.copy(p); return e; }
       const A = eAxes(e); const r = Math.max(1e-9, G.dist(e.c, p));
@@ -296,7 +296,7 @@
       e.ctrl[i] = { x: p.x, y: p.y }; if (e.periodic && i < e.deg) e.ctrl[e.ctrl.length - e.deg + i] = { x: p.x, y: p.y };
       delete e.fit; return e;
     }
-    return base.moveGrip(e, i, p);
+    return base.moveGrip(e, i, p, doc);
   };
   E.transform = (e, m) => {
     if (e.type === 'ellipse') return eTransform(e, m);

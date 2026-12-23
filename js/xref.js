@@ -53,7 +53,7 @@
       if (e.type === 'text' || e.type === 'attdef') { const s = st(e.style); if (s) e.style = s; }
       else if (e.type === 'insert') { e.name = pre(e.name); for (const x of e.xatts || []) { if (x.layer) x.layer = lay(x.layer); const s = st(x.style); if (s) x.style = s; } }
       else if (e.type === 'dim') {
-        dims = true; const same = e.bg && e.bsig === CAD.E.dimSig(e); e.dst = pre(e.dst || DL.cur || 'Standard');
+        dims = true; const same = e.bg && e.bsig === CAD.E.dimSig(e); if (e.ov) { e.ov = Object.assign({}, e.ov); for (const f of ['dimblk', 'dimblk1', 'dimblk2']) if (CAD.E.Arrows.isBlk(e.ov[f])) e.ov[f] = pre(e.ov[f]); } e.dst = pre(e.dst || DL.cur || 'Standard');
         if (e.bg) for (const t of e.bg.texts || []) { const s = st(t.style); if (s) t.style = s; }
         if (same) e.bsig = CAD.E.dimSig(e);
       }
@@ -182,7 +182,7 @@
     for (const l of lists(doc)) for (const e of l) {
       const same = e.type === 'dim' && e.bg && e.bsig === CAD.E.dimSig(e); style(e);
       if (e.type === 'insert') { put(e, 'name', 'block'); for (const x of e.xatts || []) style(x); }
-      else if (e.type === 'dim') { put(e, 'dst', 'ds'); if (e.bg) for (const t of e.bg.texts || []) style(t); if (same) e.bsig = CAD.E.dimSig(e); }
+      else if (e.type === 'dim') { put(e, 'dst', 'ds'); if (e.ov) for (const f of ['dimblk', 'dimblk1', 'dimblk2']) put(e.ov, f, 'block'); if (e.bg) for (const t of e.bg.texts || []) style(t); if (same) e.bsig = CAD.E.dimSig(e); }
       if (e.frz) e.frz = [...new Set(e.frz.map((x) => re('layer', x)))]; if (e.lov) for (const x of Object.keys(e.lov)) if (dep(x)) { const y = re('layer', x); if (!e.lov[y]) e.lov[y] = e.lov[x]; delete e.lov[x]; }
     }
     for (const n of old.block) { const x = doc.blocks[n]; delete doc.blocks[n]; if (!keep.block.has(n)) continue; x.name = M.block.get(n); put(x, 'dynOf', 'block'); doc.blocks[U(x.name)] = x; }

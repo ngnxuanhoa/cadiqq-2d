@@ -365,7 +365,7 @@
   }
   function dimData(r, o, v, k) {
     if (v >= R2010) r.rc();
-    o.ex = r.bd3(); o.tm = r.rd2(); r.bd(); r.rc(); o.text = r.t(); o.trot = r.bd(); r.bd(); r.bd3(); r.bd();
+    o.ex = r.bd3(); o.tm = r.rd2(); r.bd(); o.flags = r.rc() & 1 ? 0 : 128; o.text = r.t(); o.trot = r.bd(); r.bd(); r.bd3(); r.bd();
     if (v >= R2000) { r.bs(); r.bs(); r.bd(); o.meas = r.bd(); }
     if (v >= R2007) { r.b(); r.b(); r.b(); }
     o.p12 = r.rd2();
@@ -699,7 +699,7 @@
       case 'BLOCK': case 'ENDBLK': case 'SEQEND': case 'VERTEX_2D': case 'VERTEX_3D': case 'VERTEX_MESH': case 'VERTEX_PFACE': case 'VERTEX_PFACE_FACE': return null;
       default:
         if (o.dt != null) { // kích thước
-          rec.type = 'DIMENSION'; g.push([2, X.blkName.get(o.blockH) || ''], [70, o.dt | 32], [1, o.text || '']);
+          rec.type = 'DIMENSION'; g.push([2, X.blkName.get(o.blockH) || ''], [70, o.dt | 32 | (o.flags || 0)], [1, o.text || '']);
           for (const k of [10, 11, 12, 13, 14, 15, 16]) { const p = k === 11 ? o.tm : o['p' + k]; if (p) P(k, p); }
           g.push([50, deg(o.rot || 0)], [53, deg(o.trot || 0)]); if (o.meas != null) g.push([42, o.meas]); if (o.ll != null) g.push([40, o.ll]); ez(o.ex);
         }
@@ -707,7 +707,8 @@
     }
     // XDATA (EED). Bản R14/2000 do ODA ghi: nét dày (RTLwPs) và màu thật (RTTcAl) nằm trong EED của ACAD
     for (const e of o.eed || []) {
-      const an = X.appName.get(e.app); if (!an) continue; const pr = eedPairs(e.data, X.ver, X.cp);
+      const an = X.appName.get(e.app); if (!an) continue; let pr = eedPairs(e.data, X.ver, X.cp);
+      if (an === 'ACAD' && X.ver <= R2000) { const i = pr.findIndex((x) => x[1] === 'DSTYLE'); if (i > 0) { g.push([1001, an]); for (const x of pr.slice(i)) g.push(x); pr = pr.slice(0, i); } }
       if (an === 'ACAD' && X.ver <= R2000 && pr.length >= 2 && pr[0][0] === 1000) {
         if (pr[0][1] === 'RTLwPs' && pr[1][0] === 1070 && !g.some((x) => x[0] === 370)) { const w = lwOf(pr[1][1] & 31); if (w >= 0) g.push([370, w]); continue; }
         if (pr[0][1] === 'RTTcAl') { const v = pr.find((x) => x[0] === 1071); if (v && (v[1] >>> 24) === 0xc2) g.push([420, v[1] & 0xffffff]); continue; }

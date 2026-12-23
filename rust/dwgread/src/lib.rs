@@ -1325,7 +1325,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
 fn dim(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, dt: i32) -> Spec {
     if v >= R2010 { r.rc(); }
     set(o, K::ex, p3(r.bd3())); set(o, K::tm, p2(r.rd2()));
-    r.bd(); r.rc();
+    r.bd(); let f1 = r.rc(); set(o, K::flags, n(if f1 & 1 == 0 { 128.0 } else { 0.0 })); // bit 0 tắt: chữ do người dùng đặt (mã 70 cờ 128)
     let t = r.t(); set(o, K::text, Val::S(t));
     set(o, K::trot, n(r.bd())); r.bd(); r.bd3(); r.bd();
     if v >= R2000 { r.bs(); r.bs(); r.bd(); set(o, K::meas, n(r.bd())); }

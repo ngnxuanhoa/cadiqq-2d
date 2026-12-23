@@ -3134,7 +3134,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     g = D(4); ok(nr(tx(g), 4 + 5 + W / 2) && has(g, 4, 9 + W) && has(g, -5, 0) && has(g, 0, 4), 'cả chữ và mũi tên ra ngoài'); g = D(4, { dimtofl: 0 }); ok(!has(g, 0, 4), 'DIMTOFL 0: không có nét giữa');
     g = D(W - 1, { dimtix: 1 }); ok(nr(tx(g), (W - 1) / 2) && has(g, -5, 0), 'DIMTIX: chữ ở trong, mũi tên ra ngoài'); g = D(4, { dimtix: 1, dimsoxd: 1 }); ok(!g.arrows.length && has(g, 0, 4), 'DIMSOXD: bỏ mũi tên');
     g = D(4, { dimtmove: 2 }); ok(nr(tx(g), 2) && !has(g, 6.5, 9 + W), 'DIMTMOVE 2: chữ nằm trên'); g = D(4, { dimtad: 0 }); ok(g.texts[0].va === 2 && nr(g.texts[0].p.y, 10) && has(g, 4, 9), 'DIMTAD 0: chữ ngang hàng đường kích thước');
-    g = D(4, null, { tp: P(2, 20) }); ok(nr(g.texts[0].p.y, 20), 'chữ đặt tay giữ nguyên chỗ');
+    g = D(4, null, { tp: P(2, 10) }); ok(nr(g.texts[0].p.y, 10.625) && nr(tx(g), 2) && g.tu, 'chữ đặt tay giữ nguyên chỗ, nằm trên đường kích thước');
     { const an = E.dimGeom({ type: 'dim', dt: 'angular', c: P(0, 0), r: 9, a1: 0, a2: 0.6, layer: '0', txt: '123.45' }, Object.assign({}, CAD.DEFAULT_DIMSTYLE)); ok(an.texts[0].p.y < -2 && an.lines.length >= 1, 'kích thước góc chật: chữ ra ngoài theo tiếp tuyến'); }
     { // chữ nằm ngang (DIMTIH, DIMTOH) của kích thước thẳng, góc: số đo theo AutoCAD 2027
       const H = { dimtih: 1, dimtoh: 1 }, A = (deg, w, o, s = 1) => { const a = deg * Math.PI / 180, u = P(Math.cos(a), Math.sin(a)), q = E.dimGeom({ type: 'dim', dt: 'aligned', p1: P(0, 0), p2: P(w * u.x, w * u.y), p3: P(w / 2 * u.x - 10 * s * u.y, w / 2 * u.y + 10 * s * u.x), layer: '0', txt: '123.45' }, Object.assign({}, CAD.DEFAULT_DIMSTYLE, o));
@@ -3179,6 +3179,46 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       const T = (u) => { const r = new CAD.Doc(); CAD.DXF.load(r, u); const s = r.dimStyle; CAD.curDoc = q; return [s.dimtad, s.dimatfit, s.dimtix, s.dimtmove, s.dimtofl].map((v) => +v).join(); };
       ok(T(CAD.DXF.save(q, { version: 'R2018' })) === '0,1,1,2,0', 'DXF giữ DIMTAD, DIMATFIT, DIMTIX, DIMTMOVE, DIMTOFL: ' + T(CAD.DXF.save(q, { version: 'R2018' })));
       if (CAD.DWGRS && CAD.DWGRS.available) for (const v of ['AC1015', 'AC1032']) { const t = T(CAD.DWG.write(q, { version: v })); ok(t === '0,1,1,2,0', 'DWG ' + v + ' giữ cách xếp chữ: ' + t); } }
+    CAD.curDoc = null;
+  }
+
+  console.log('— Vị trí chữ kích thước (DIMJUST, kéo chữ), biến ghi đè riêng');
+  {
+    const P = (x, y) => ({ x, y }), nr = (a, b, t) => Math.abs(a - b) < (t || 1e-6), W = CAD.measureText('123.45', 2.5) + 1.25, TH = 0.51 * 2.5 + 0.625;
+    const S = (o) => Object.assign({}, CAD.DEFAULT_DIMSTYLE, o), L = (w, x) => Object.assign({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(w, 0), p3: P(w / 2, 10), rot: 0, layer: '0', txt: '123.45' }, x), mid = (e, o) => E.dimTextMid(e, S(o));
+    const has = (g, a, b, y = 10) => g.lines.some((l) => nr(l[0].y, y) && nr(l[1].y, y) && nr(Math.min(l[0].x, l[1].x), a, 1e-4) && nr(Math.max(l[0].x, l[1].x), b, 1e-4));
+    const at = (p, x, y) => nr(p.x, x, 0.01) && nr(p.y, y, 0.01), tr = (g) => G.deg(g.texts[0].rot || 0) % 180;
+    // DIMJUST: số đo theo AutoCAD 2027
+    ok(at(mid(L(40), { dimjust: 1 }), 3.125 + W / 2, 10 + TH) && at(mid(L(40), { dimjust: 2 }), 40 - 3.125 - W / 2, 10 + TH), 'DIMJUST 1, 2: cạnh đường gióng thứ nhất, thứ hai');
+    ok(at(mid(L(W + 5), { dimjust: 1 }), (W + 5) / 2, 10 + TH), 'DIMJUST 1: khoảng hẹp thì chữ ở giữa');
+    { const g = E.dimGeom(L(8), S({ dimjust: 1 })); ok(at(mid(L(8), { dimjust: 1 }), -2.5 - W / 2, 10 + TH) && has(g, -2.5 - W, 0), 'DIMJUST 1 khi chật: chữ ra ngoài phía đường gióng thứ nhất'); }
+    { const g = E.dimGeom(L(8), S({ dimjust: 3 })), h = E.dimGeom(L(8), S({ dimjust: 4 })); ok(nr(tr(g), 90) && at(mid(L(8), { dimjust: 3 }), -TH, 11.25 + W / 2) && at(mid(L(8), { dimjust: 4 }), 8 - TH, 11.25 + W / 2) && h.lines.some((l) => nr(l[0].x, 8) && nr(l[1].y, 11.25 + W)), 'DIMJUST 3, 4: chữ dọc đường gióng, đường gióng kéo hết chữ'); }
+    const A = (x) => Object.assign({ type: 'dim', dt: 'angular', c: P(0, 0), r: 40, a1: 0.5, a2: 1.7, q1: P(3 * Math.cos(0.5), 3 * Math.sin(0.5)), q2: P(3 * Math.cos(1.7), 3 * Math.sin(1.7)), layer: '0', txt: '123.45' }, x);
+    { const a = (j) => { const m = mid(A(), { dimjust: j }); return Math.atan2(m.y, m.x); }; const d = 2 * Math.asin(1.25 / 40) + 2 * Math.asin(W / 4 / 40); ok(nr(a(1), 1.7 - d, 1e-4) && nr(a(2), 0.5 + d, 1e-4) && nr(a(0), 1.1, 1e-6), 'DIMJUST của kích thước góc'); }
+    // chữ đặt tay
+    { const e = L(40); E.dimPlace(e, S(), P(8, 22)); ok(at(mid(e), 8, 22 + TH) && has(E.dimGeom(e, S()), 2.5, 37.5, 22) === false && nr(E.dimGeom(e, S()).defPts[1].y, 22), 'DIMTMOVE 0: đường kích thước đi theo chữ'); }
+    { const e = L(40, { tp: P(60, 10) }); ok(has(E.dimGeom(e, S()), 40, 60 + W / 2) && at(mid(L(40, { tp: P(44, 10) })), 42.5 + W / 2, 10 + TH), 'chữ ở ngoài: đường kích thước kéo tới chữ, chữ không lấn mũi tên'); }
+    { const e = L(40); E.dimPlace(e, S({ dimtmove: 1 }), P(36, 20)); const g = E.dimGeom(e, S({ dimtmove: 1 })); ok(nr(e.p3.y, 10) && at(mid(e, { dimtmove: 1 }), 36 - 0.625 + W / 2, 20 + TH) && g.lines.some((l) => nr(l[0].x, 20) && nr(l[1].x, 35.375) && nr(l[1].y, 20)), 'DIMTMOVE 1: chữ rời đường kích thước có đường dẫn'); }
+    { const e = L(40); E.dimPlace(e, S({ dimtmove: 2 }), P(15, 25)); ok(nr(e.p3.y, 10) && at(mid(e, { dimtmove: 2 }), 15, 25), 'DIMTMOVE 2: chữ để tự do'); }
+    { const e = A(); E.dimPlace(e, S(), P(20, 30)); ok(nr(e.r, Math.hypot(20, 30)) && nr(Math.atan2(mid(e).y, mid(e).x), Math.atan2(30, 20), 1e-6), 'kích thước góc: cung đi theo chữ'); }
+    // grip chữ
+    const d = new CAD.Doc(); CAD.curDoc = d; const e1 = d.add(L(40)), gs = E.grips(d.get(e1.id), d); ok(gs.length === 4 && at(gs[3], 20, 10 + TH), 'kích thước thẳng có grip ở tâm chữ');
+    { const x = E.clone(d.get(e1.id)); E.moveGrip(x, 3, P(gs[3].x - 7, gs[3].y + 5), d); const m = E.grips(x, d)[3]; ok(at(m, 13, 15 + TH) && nr(x.p3.y, 15), 'kéo grip: chữ theo đúng con trỏ'); E.moveGrip(x, 2, P(3, 30), d); ok(at(E.grips(x, d)[3], 13, 30 + TH), 'kéo đường kích thước: chữ đi theo'); }
+    { const x = L(40, { ov: { dimtmove: 1 } }); E.moveGrip(x, 3, P(27, 26), d); ok(at(E.grips(x, d)[3], 27, 26) && nr(x.p3.y, 10), 'kéo grip DIMTMOVE 1: chữ theo đúng con trỏ, có đường dẫn'); }
+    // lệnh DIMTEDIT, DIMOVERRIDE
+    const ed = (id) => d.get(id); run(d, 'DIMTEDIT', [{ e: ed(e1.id), pt: P(20, 10) }, P(30, 18)]); ok(ed(e1.id).tp && nr(ed(e1.id).p3.y, 18), 'DIMTEDIT đặt chữ tại điểm');
+    run(d, 'DIMTEDIT', [{ e: ed(e1.id), pt: P(20, 10) }, 'Right']); ok(!ed(e1.id).tp && ed(e1.id).ov.dimjust === 2, 'DIMTEDIT Right: DIMJUST 2 riêng'); run(d, 'DIMTEDIT', [{ e: ed(e1.id), pt: P(20, 10) }, 'Home']); ok(!ed(e1.id).ov && !ed(e1.id).tp, 'DIMTEDIT Home: về chỗ mặc định');
+    const e2 = d.add(L(40, { p1: P(0, 50), p2: P(40, 50), p3: P(20, 60), txt: '' })); run(d, 'DIMOVERRIDE', ['DIMTXT', '5', 'dimblk', 'open30', 'zzz', 'dimjust', '9', 'dimdec', '3', '', [e2.id]], [e2.id]);
+    ok(JSON.stringify(ed(e2.id).ov) === '{"dimtxt":5,"dimblk":"_Open30","dimdec":3}' && d.blocks._OPEN30, 'DIMOVERRIDE đặt biến riêng, bỏ biến và giá trị sai: ' + JSON.stringify(ed(e2.id).ov)); ok(E.dimGeom(ed(e2.id), E.dimSt(d, ed(e2.id))).texts[0].h === 5 && E.dimGeom(ed(e1.id), E.dimSt(d, ed(e1.id))).texts[0].h === 2.5, 'biến riêng chỉ đổi một kích thước');
+    ok(CAD.dimVarOf(d, 'txt', '0') === null && CAD.dimVarOf(d, 'dimtih', 'on').v === 1 && CAD.dimVarOf(d, 'dimtsz', '2').v === 'tick', 'đọc giá trị biến');
+    // qua tệp
+    E.dimPlace(ed(e1.id), E.dimSt(d, ed(e1.id)), P(12, 20)); ed(e2.id).ovx = [[176, 1070, 1]]; d.add(A({ tp: P(20, 34), r: Math.hypot(20, 34) })); d.dimStyle.dimjust = 2;
+    const key = (q) => q.model.filter((x) => x.type === 'dim').map((x) => [x.dt, x.tp ? [x.tp.x.toFixed(4), x.tp.y.toFixed(4)] : 0, Object.entries(x.ov || {}).sort().join('|').toUpperCase(), JSON.stringify(x.ovx || 0)]).join(' / ') + ' j' + q.dimStyle.dimjust, k0 = key(d);
+    const rd = (u) => { const q = new CAD.Doc(); CAD.DXF.load(q, u); CAD.curDoc = d; return q; };
+    ok(key(rd(CAD.DXF.save(d, { version: 'R2018' }))) === k0, 'DXF 2018 giữ chữ đặt tay, biến riêng, DIMJUST: ' + key(rd(CAD.DXF.save(d, { version: 'R2018' })))); ok(key(rd(CAD.DXF.save(d))).replace(/ j\d$/, '') === k0.replace(/ j\d$/, ''), 'DXF R12 giữ chữ đặt tay, biến riêng: ' + key(rd(CAD.DXF.save(d))));
+    if (CAD.DWGRS && CAD.DWGRS.available) for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { ed(e2.id).color = '#123456'; const u = CAD.DWG.write(d, { version: v }), k = key(rd(u)); ok(k === k0, 'DWG ' + v + ' giữ chữ đặt tay, biến riêng: ' + k); CAD.curDoc = d; }
+    // đọc từ tệp rồi sửa: cỡ chữ, mũi tên giữ nguyên
+    { const q = rd(CAD.DXF.save(d, { version: 'R2018' })); CAD.curDoc = q; const x = q.model.find((y) => y.ov && y.ov.dimtxt); ok(x.bg && x.bsig === E.dimSig(x), 'biến riêng đọc từ tệp: vẫn dùng hình của tệp'); E.setDimVar(q, x, 'dimtad', 0); const g = E.dimGeom(x, E.dimSt(q, x)); ok(!x.bg && !x.ds && nr(g.texts[0].h, 5) && x.ov.dimblk === '_Open30', 'sửa biến riêng: giữ các biến khác'); E.clearDimVars(x); ok(nr(E.dimGeom(x, E.dimSt(q, x)).texts[0].h, 2.5), 'bỏ ghi đè: theo kiểu'); ok(CAD.Blocks.usedNames(d).has('_OPEN30'), 'khối mũi tên của biến riêng được tính là đang dùng'); }
     CAD.curDoc = null;
   }
 

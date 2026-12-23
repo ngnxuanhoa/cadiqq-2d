@@ -217,7 +217,7 @@
 
   function clipDefs(d, ents) {
     const blocks = {}, lay = new Set();
-    const visit = (list) => { for (const e of list) { if (e.layer) lay.add(U(e.layer)); if (e.type === 'insert') { const k = U(e.name), b = d.blocks[k]; if (b && !blocks[k]) { blocks[k] = JSON.parse(JSON.stringify(b)); if (b.dynOf && d.blocks[U(b.dynOf)] && !blocks[U(b.dynOf)]) { blocks[U(b.dynOf)] = JSON.parse(JSON.stringify(d.blocks[U(b.dynOf)])); visit(b.ents.concat(d.blocks[U(b.dynOf)].ents)); } else visit(b.ents || []); } } } };
+    const visit = (list) => { for (const e of list) { if (e.layer) lay.add(U(e.layer)); if (e.type === 'dim' && e.ov) for (const f of ['dimblk', 'dimblk1', 'dimblk2']) { const k = U(e.ov[f]), b = d.blocks[k]; if (b && !blocks[k]) { blocks[k] = JSON.parse(JSON.stringify(b)); visit(b.ents || []); } } if (e.type === 'insert') { const k = U(e.name), b = d.blocks[k]; if (b && !blocks[k]) { blocks[k] = JSON.parse(JSON.stringify(b)); if (b.dynOf && d.blocks[U(b.dynOf)] && !blocks[U(b.dynOf)]) { blocks[U(b.dynOf)] = JSON.parse(JSON.stringify(d.blocks[U(b.dynOf)])); visit(b.ents.concat(d.blocks[U(b.dynOf)].ents)); } else visit(b.ents || []); } } } };
     visit(ents); const S = d.syms, used = [ents, ...Object.values(blocks).map((b) => b.ents || [])].flat();
     const pick = (L, ty, f) => { const n = new Set(used.filter((e) => ty.includes(e.type) && e[f]).map((e) => U(e[f]))); return JSON.parse(JSON.stringify((L || []).filter((x) => n.has(U(x.n))))); };
     const dims = used.some((e) => e.type === 'dim'); const DL = dims ? CAD.Syms.dimList(d) : null;

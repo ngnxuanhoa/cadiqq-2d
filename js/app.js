@@ -358,6 +358,9 @@
       for (const id of this.selection) {
         const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) continue;
         const gs = E.grips(e, this.doc);
+        if (e.type === 'dim') { // grip chữ và grip đường kích thước có thể sát nhau: lấy cái gần nhất, trùng nhau thì lấy chữ
+          let b = null; gs.forEach((p, i) => { const s = this.view.toScreen(p), x = Math.abs(s.x - sx), y = Math.abs(s.y - sy); if (x <= 6 && y <= 6 && (!b || x + y <= b.v + 1e-6)) b = { v: x + y, g: { id, i, pt: p } }; }); if (b) return b.g; continue;
+        }
         for (let i = 0; i < gs.length; i++) { const s = this.view.toScreen(gs[i]); if (Math.abs(s.x - sx) <= 6 && Math.abs(s.y - sy) <= 6) return { id, i, pt: gs[i] }; }
       }
       return null;

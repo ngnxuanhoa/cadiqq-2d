@@ -68,7 +68,7 @@
     else if (tr && E.stretchCurve && E.stretchCurve(e, inR, { x: m[4], y: m[5] })) { /* elip / spline */ }
     else if (e.type === 'solid') e.pts = e.pts.map((p) => (inR(p) ? mv(p) : p));
     else if (e.type === 'hatch') e.loops.forEach((l) => l.forEach((p) => { if (inR(p)) set(p); }));
-    else if (e.type === 'dim' && e.p1) { ['p1', 'p2', 'p3'].forEach((k) => { if (inR(e[k])) e[k] = mv(e[k]); }); }
+    else if (e.type === 'dim' && e.p1) { ['p1', 'p2', 'p3', 'tp'].forEach((k) => { if (e[k] && inR(e[k])) e[k] = mv(e[k]); }); }
     else if (e.type === 'arc') {
       const s = G.polar(e.c, e.a1, e.r), en = G.polar(e.c, e.a2, e.r), md = G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r);
       const q = [s, md, en].map((p) => (inR(p) ? mv(p) : p)); const ar = G.arc3P(q[0], q[1], q[2]); if (ar) Object.assign(e, ar);
@@ -570,6 +570,7 @@
     const used = new Set(); const visit = (list) => { for (const e of list) if (e.type === 'insert') { const k = String(e.name).toUpperCase(); if (!used.has(k)) { used.add(k); const b = doc.blocks[k]; if (b) visit(b.ents); } } };
     visit(doc.allEntities ? doc.allEntities() : doc.entities);
     const S = doc.syms, names = []; for (const p of [doc.dimStyle, ...((S && S.ds) || []).map((d) => d.p)]) if (p) names.push(p.dimblk, p.dimblk1, p.dimblk2); for (const d of (S && S.ds) || []) names.push(...Object.values(d.bk || {})); // khối mũi tên của kiểu kích thước
+    for (const l of [doc.allEntities ? doc.allEntities() : doc.entities, ...Object.values(doc.blocks).map((b) => (b && b.ents) || [])]) for (const e of l) if (e.ov && e.type === 'dim') names.push(e.ov.dimblk, e.ov.dimblk1, e.ov.dimblk2); // … và của biến ghi đè riêng
     for (const n of names) { const k = String(n || '').toUpperCase(); if (E.Arrows.isBlk(n) && doc.blocks[k] && !used.has(k)) { used.add(k); visit(doc.blocks[k].ents || []); } }
     return used;
   }

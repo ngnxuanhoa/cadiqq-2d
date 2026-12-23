@@ -508,8 +508,8 @@
   };
   E.snapPts = (e, doc) => e.type === 'hatch' ? { end: [], mid: [], cen: [], qua: [], node: [], ins: [] } : base.snapPts(e, doc);
   E.grips = (e, doc) => { if (e.type !== 'hatch') return base.grips(e, doc); const b = bboxOf(e); return [{ x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }]; };
-  E.moveGrip = (e, i, p) => {
-    if (e.type !== 'hatch') return base.moveGrip(e, i, p);
+  E.moveGrip = (e, i, p, doc) => {
+    if (e.type !== 'hatch') return base.moveGrip(e, i, p, doc);
     const b = bboxOf(e); return E.transform(e, CAD.M.translate(p.x - (b.minx + b.maxx) / 2, p.y - (b.miny + b.maxy) / 2));
   };
   E.transform = (e, m) => {

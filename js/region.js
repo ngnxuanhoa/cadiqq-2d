@@ -71,7 +71,7 @@
   // một nắm ở tâm khung bao (AutoCAD: một nắm ở trọng tâm); kéo nắm = dời cả vùng
   const center = (e) => { const b = E.bbox(e); return { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }; };
   E.grips = (e, doc) => isR(e) ? [center(e)] : base.grips(e, doc);
-  E.moveGrip = (e, i, p) => { if (!isR(e)) return base.moveGrip(e, i, p); const c = center(e); return E.transform(e, CAD.M.translate(p.x - c.x, p.y - c.y)); };
+  E.moveGrip = (e, i, p, doc) => { if (!isR(e)) return base.moveGrip(e, i, p, doc); const c = center(e); return E.transform(e, CAD.M.translate(p.x - c.x, p.y - c.y)); };
   E.transform = (e, m) => {
     if (!isR(e)) return base.transform(e, m);
     const M = CAD.M; const mir = M.det(m) < 0;

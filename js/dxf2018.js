@@ -900,7 +900,7 @@
         }
         case 'dim': {
           const bn = anonName('*D'); const br = addBR(bn); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { lt: 'BYLAYER' })), lay: '0' });
-          const dse = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)); const g = E.dimGeom(e, dse); const rm = e.dt === 'radius' || e.dt === 'diameter' ? E.dimTm(e, dse) : null, tp = rm ? rm.p : g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
+          const st0 = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)), dse = E.dimVars(e, st0); const g = E.dimGeom(e, st0); const rm = e.dt === 'radius' || e.dt === 'diameter' ? E.dimTm(e, st0) : e.tp ? { p: g.tm || e.tp, u: 128 } : null, tp = rm ? rm.p : g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
           common('DIMENSION', e, owner, paper, lay); w(100, 'AcDbDimension'); wi(280, 0); w(2, bn);
           const base = (def, type) => { wp(10, def); wp(11, tp); wi(70, type | 32 | (rm ? rm.u : 0)); wi(71, 5); w(42, E.dimValue(e)); w(1, dimOverride(e, dse)); w(3, dsNameOf(e)); };
           if (e.dt === 'linear' || e.dt === 'aligned') {
@@ -915,6 +915,7 @@
             const q1 = e.q1 || G.polar(e.c, e.a1, e.r), q2 = e.q2 || G.polar(e.c, e.a2, e.r);
             base(q2, 2); w(100, 'AcDb2LineAngularDimension'); wp(13, e.c); wp(14, q1); wp(15, e.c); wp(16, G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r));
           }
+          E.dimXdata(e, w, wi, (n) => { const b = n && brByName.get(U(n)); return b ? b.h : null; });
           if (e.tol && e.tol.mode && e.tol.mode !== 'none') xd({ t: 'tol', tol: e.tol, txt: e.txt || '' });
           break;
         }
@@ -1044,7 +1045,7 @@
       rec('DIMSTYLE', dsH.get(d), h.tDim, 'AcDbDimStyleTableRecord', cln(d.n), xfl(d.n));
       const p = d === curDs ? ds : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
       const m = new Map([[43, 3.75], [141, 2.5], [146, 0.7], [77, 1], [73, 0], [74, 0], [272, 3]]); for (const [c, v] of d.g || []) m.set(c, v); if (!(d.g && d.g.length)) m.set(78, 8); /* DIMZIN 8: bỏ số 0 cuối như CADIQQ hiện; kiểu đọc từ tệp giữ như tệp */
-      for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272], ['dimtad', 77], ['dimatfit', 289], ['dimtix', 174], ['dimtmove', 279], ['dimtofl', 172], ['dimsoxd', 175], ['dimtih', 73], ['dimtoh', 74]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
+      for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272], ['dimtad', 77], ['dimatfit', 289], ['dimtix', 174], ['dimtmove', 279], ['dimtofl', 172], ['dimsoxd', 175], ['dimtih', 73], ['dimtoh', 74], ['dimjust', 280]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
       const post = String(m.get(3) || ''); if ((post.includes('<>') ? post.split('<>')[1] : post) !== (p.dimpost || '')) m.set(3, p.dimpost || '');
       m.set(142, p.dimblk === 'tick' ? (+m.get(142) > 0 ? +m.get(142) : p.dimasz) : 0);
       const aw = E.Arrows.codes(p, d.bk); if (aw.sah != null) { if (aw.sah) m.set(173, 1); else m.delete(173); }
@@ -1151,7 +1152,7 @@
     w(9, '$DIMSCALE'); w(40, ds.dimscale); w(9, '$DIMASZ'); w(40, ds.dimasz); w(9, '$DIMTXT'); w(40, ds.dimtxt);
     w(9, '$DIMEXO'); w(40, ds.dimexo); w(9, '$DIMEXE'); w(40, ds.dimexe); w(9, '$DIMGAP'); w(40, ds.dimgap);
     w(9, '$DIMTSZ'); w(40, ds.dimblk === 'tick' ? ds.dimasz : 0);
-    { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); } for (const [k, v] of [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0], ['dimtih', 0], ['dimtoh', 0]]) { w(9, '$' + k.toUpperCase()); wi(70, ds[k] != null ? +ds[k] : v); } w(9, '$DIMDEC'); wi(70, ds.dimdec); { const G0 = curDs && curDs.g && curDs.g.length ? curDs.g.find((x) => x[0] === 78) || [78, 0] : [78, 8]; w(9, '$DIMZIN'); wi(70, +G0[1] || 0); }
+    { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); } for (const [k, v] of [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0], ['dimtih', 0], ['dimtoh', 0], ['dimjust', 0]]) { w(9, '$' + k.toUpperCase()); wi(70, ds[k] != null ? +ds[k] : v); } w(9, '$DIMDEC'); wi(70, ds.dimdec); { const G0 = curDs && curDs.g && curDs.g.length ? curDs.g.find((x) => x[0] === 78) || [78, 0] : [78, 8]; w(9, '$DIMZIN'); wi(70, +G0[1] || 0); }
     w(9, '$LUNITS'); wi(70, 2); w(9, '$LUPREC'); wi(70, 4); w(9, '$MEASUREMENT'); wi(70, 1); w(9, '$INSUNITS'); wi(70, 4);
     w(9, '$LWDISPLAY'); wi(290, 0); w(9, '$TILEMODE'); wi(70, doc.isPaper() ? 0 : 1);
     w(9, '$HANDSEED'); w(5, H());

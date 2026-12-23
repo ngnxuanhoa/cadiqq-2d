@@ -453,6 +453,41 @@
     cad.commit('DIMSTYLE', () => Y.setDims(cad.doc, L2, ex ? ex.n : nm)); cad.print(CAD.t('Đã lưu kiểu kích thước') + ` ${ex ? ex.n : nm}.`);
   });
 
+  /* Biến kích thước ghi đè riêng, chữ kích thước đặt tay */
+  /** Đọc giá trị gõ vào của biến kích thước → { k, v } hoặc null */
+  const dimVarOf = (doc, name, s) => {
+    let k = String(name).trim().toLowerCase(); const t = String(s == null ? '' : s).trim(); if (!k.startsWith('dim')) k = 'dim' + k; if (k === 'dimtsz') return parseFloat(t) > 0 ? { k: 'dimblk', v: 'tick' } : { k: 'dimblk', v: 'closed' };
+    if (k === 'dimblk') { const u = t.toUpperCase().replace(/^_/, ''); if (!u || u === '.' || u === 'CLOSED' || u === 'CLOSEDFILLED') return { k, v: 'closed' }; if (u === 'TICK' || u === 'OBLIQUE') return { k, v: 'tick' }; const a = E.Arrows.list.find((x) => x[0].toUpperCase() === '_' + u), b = doc.blocks[t.toUpperCase()]; return a ? { k, v: a[0] } : b ? { k, v: b.name || t } : null; }
+    const d = E.DIMVARS[k]; if (!d) return null; if (d[1] === 2) return { k, v: t === '.' ? '' : t.includes('<>') ? t.split('<>')[1] : t }; if (/^(on|off)$/i.test(t) && d[1] === 1) return { k, v: /^on$/i.test(t) ? 1 : 0 };
+    const v = parseFloat(t.replace(',', '.')); if (!isFinite(v) || (d[1] === 1 && (v !== Math.round(v) || v < 0)) || (d[1] === 0 && v < 0 && k !== 'dimgap') || ((k === 'dimtxt' || k === 'dimscale' || k === 'dimtfac') && v <= 0) || (k === 'dimjust' && v > 4) || (k === 'dimatfit' && v > 3) || (k === 'dimtmove' && v > 2) || (/dec$/.test(k) && v > 8)) return null; return { k, v };
+  };
+  CAD.dimVarOf = dimVarOf;
+  def('DIMOVERRIDE', ['DOV', 'DIMOVER'], 'Ghi đè biến kích thước riêng cho từng kích thước', function* (cad) {
+    const L = []; let clear = false;
+    for (;;) {
+      const s = yield T(L.length ? 'Biến kích thước tiếp theo (Enter = xong):' : 'Tên biến kích thước cần ghi đè, hoặc C = bỏ mọi ghi đè (? liệt kê):'); if (s == null || !String(s).trim()) break; const n = String(s).trim();
+      if (n === '?') { cad.print(['dimblk', ...Object.keys(E.DIMVARS)].map((k) => k.toUpperCase()).sort().join(', ')); continue; }
+      if (/^c(lear)?$/i.test(n) && !L.length) { clear = true; break; }
+      const k = n.toLowerCase().replace(/^dim/, ''); if (k !== 'blk' && k !== 'tsz' && !E.DIMVARS['dim' + k]) { cad.print(CAD.t(`Không có biến kích thước "${n}".`), 'err'); continue; }
+      const cur = E.dimVars({}, cad.doc.dimStyle)['dim' + k]; const v = yield T(CAD.t(`Giá trị mới cho DIM${k.toUpperCase()}`) + (cur != null && cur !== '' ? ` <${cur}>:` : ':')); if (v == null) continue;
+      const q = dimVarOf(cad.doc, n, v); if (!q) { cad.print(CAD.t('Giá trị không hợp lệ.'), 'err'); continue; } L.push(q);
+    }
+    if (!L.length && !clear) return; const ids = editableIds(cad, (yield S('Chọn kích thước')) || []).filter((id) => cad.doc.get(id).type === 'dim'); if (!ids.length) { cad.print('Không có kích thước nào được chọn.', 'err'); return; }
+    cad.commit('DIMOVERRIDE', () => { for (const id of ids) { const e = cad.doc.get(id); if (clear) E.clearDimVars(e); else for (const { k, v } of L) E.setDimVar(cad.doc, e, k, v); } });
+    cad.print(CAD.t(clear ? `Đã bỏ biến ghi đè của ${ids.length} kích thước.` : `Đã ghi đè ${L.length} biến cho ${ids.length} kích thước.`));
+  });
+  /** Chữ về bên trái / phải khi nhìn theo chiều đọc: DIMJUST 1 hoặc 2 */
+  const dimSide = (e, left) => { let first; if (e.dt === 'angular') first = Math.sin(e.a1 + G.sweep(e.a1, e.a2) / 2) > 1e-9; else { const u = E.dimDir(e), s = G.dot(G.sub(e.p2, e.p1), u) < 0 ? -1 : 1; first = s * (Math.abs(u.x) > 1e-6 ? u.x : u.y) > 0; } return first === left ? 1 : 2; };
+  /** Bỏ chỗ đặt tay của chữ kích thước */
+  const dimHome = (doc, e) => { E.dimOwn(doc, e); if (e.dt !== 'radius' && e.dt !== 'diameter') delete e.tp; };
+  E.dimHome = dimHome;
+  def('DIMTEDIT', ['DIMTED', 'DTED'], 'Dời chữ kích thước', function* (cad) {
+    const r = yield ENT('Chọn kích thước:', { filter: (e) => e.type === 'dim' }); if (!r) return; const id = r.e.id, e0 = cad.doc.get(id); if (!e0 || !cad.doc.isEditable(e0)) return; const rad = e0.dt === 'radius' || e0.dt === 'diameter';
+    const put = (x, q) => { delete x.bg; delete x.bsig; if (rad) x.tp = G.copy(q); else E.dimPlace(x, E.dimSt(cad.doc, x), q); return x; };
+    const q = yield P('Vị trí mới của chữ', { keywords: rad ? [] : ['Left', 'Right', 'Center', 'Home'], preview: (c) => [put(E.clone(e0), c)] }); if (q == null) return;
+    cad.commit('DIMTEDIT', () => { const e = cad.doc.get(id); if (isPt(q)) { E.dimOwn(cad.doc, e); put(e, q); return; } dimHome(cad.doc, e); E.setDimVar(cad.doc, e, 'dimjust', q === 'Left' ? dimSide(e, true) : q === 'Right' ? dimSide(e, false) : q === 'Center' ? 0 : null); });
+  });
+
   /* ================= KIỂU CHỮ, NHÓM ================= */
   def('STYLE', ['ST', 'DDSTYLE'], 'Kiểu chữ', function* (cad) { if (cad.ui && cad.ui.textStyleDialog) cad.ui.textStyleDialog(); else yield* CAD.Commands.COMMANDS['-STYLE'].fn(cad); });
   def('-STYLE', [], 'Tạo/sửa kiểu chữ (dòng lệnh)', function* (cad) {
@@ -1176,7 +1211,7 @@
       if (e.type === 'line') { if (inR(e.p1)) e.p1 = G.add(e.p1, d); if (inR(e.p2)) e.p2 = G.add(e.p2, d); }
       else if (e.type === 'pline') e.pts.forEach((p) => { if (inR(p)) { p.x += d.x; p.y += d.y; } });
       else if (CAD.Curves.isCurve(e)) E.stretchCurve(e, inR, d);
-      else if (e.type === 'dim' && e.p1) { ['p1', 'p2', 'p3'].forEach((k) => { if (inR(e[k])) e[k] = G.add(e[k], d); }); }
+      else if (e.type === 'dim' && e.p1) { ['p1', 'p2', 'p3', 'tp'].forEach((k) => { if (e[k] && inR(e[k])) e[k] = G.add(e[k], d); }); }
       else if (e.type === 'arc') {
         const s = G.polar(e.c, e.a1, e.r), en = G.polar(e.c, e.a2, e.r), md = G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r);
         const q = [s, md, en].map((p) => inR(p) ? G.add(p, d) : p); const ar = G.arc3P(q[0], q[1], q[2]); if (ar) Object.assign(e, ar);
@@ -2564,7 +2599,7 @@
       if (e.type === 'ellipse') { const A = CAD.Curves.eAxes(e); s += `\n   Tâm ${pp(e.c)}  Bán trục lớn = ${f(A.a)}  Bán trục nhỏ = ${f(A.b)}  Góc trục = ${G.fmt(G.deg(G.normAng(Math.atan2(e.maj.y, e.maj.x))), 4)}°  Dài = ${f(E.length(e))}${CAD.Curves.eFull(e) ? '  Diện tích = ' + f(E.area(e)) : `  Tham số ${G.fmt(G.deg(e.t1), 4)}° → ${G.fmt(G.deg(e.t2), 4)}°`}`; }
       if (e.type === 'spline') s += `\n   Bậc ${e.deg}, ${e.ctrl.length} đỉnh điều khiển${e.fit ? `, ${e.fit.length} điểm đi qua` : ''}, ${CAD.Curves.sClosedGeom(e) ? 'kín' : 'hở'}  Dài = ${f(E.length(e))}${CAD.Curves.sClosedGeom(e) ? '  Diện tích = ' + f(E.area(e)) : ''}`;
       if (e.type === 'text') s += `\n   "${e.text}"  Cao = ${f(e.h)}  Vị trí ${pp(e.p)}`;
-      if (e.type === 'dim') s += `\n   Giá trị = ${E.dimText(e, E.dimSt(cad.doc, e))}`;
+      if (e.type === 'dim') s += `\n   Giá trị = ${E.dimText(e, E.dimVars(e, E.dimSt(cad.doc, e)))}${e.ov ? '\n   ' + CAD.t('Biến ghi đè') + ': ' + Object.entries(e.ov).map(([k, v]) => k.toUpperCase() + '=' + v).join(', ') : ''}`;
       cad.print(s);
     }
   });

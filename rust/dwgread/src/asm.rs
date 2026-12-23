@@ -492,7 +492,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             if let Some(dt) = gn(o, K::dt) {
                 rec.tys = None; rec.ty = "DIMENSION";
                 let bn = gn(o, K::blockH).and_then(|h| x.blk_name.get(&hk(h))).cloned().unwrap_or_default();
-                g.push((2, GV::I(bn))); g.push((70, GV::N((i32of(dt) | 32) as f64))); g.push((1, GV::S(txt(K::text))));
+                g.push((2, GV::I(bn))); g.push((70, GV::N((i32of(dt) | 32 | i32of(orz(K::flags, 0.0))) as f64))); g.push((1, GV::S(txt(K::text))));
                 if let Some(nm) = gn(o, K::dimstyleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((3, GV::S(nm.clone()))); }
                 for (k, kk) in [(10, K::p10), (11, K::tm), (12, K::p12), (13, K::p13), (14, K::p14), (15, K::p15), (16, K::p16)] {
                     if let Some(p) = gpt(o, kk) { P!(k, p); }
@@ -510,7 +510,10 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             let e = match e { Val::O(e) => e, _ => continue };
             let an = match gn(e, K::app).and_then(|h| x.app_name.get(&hk(h))) { Some(a) if !a.is_empty() => a.clone(), _ => continue };
             let data: &[u8] = match gv(e, K::data) { Some(Val::Bytes(b)) => b, _ => &[] };
-            let pr = eed_pairs(data, x.ver, x.cp);
+            let mut pr = eed_pairs(data, x.ver, x.cp);
+            let ds = if an == lit("ACAD") && x.ver <= R2000 { pr.iter().position(|q| matches!(&q.1, GV::S(s) if *s == lit("DSTYLE"))).filter(|&i| i > 0) } else { None };
+            let tail = ds.map(|i| pr.split_off(i)); // DWG 2000: biến kích thước ghi đè nối sau màu, bề rộng nét
+            if let Some(t) = tail { g.push((1001, GV::I(an.clone()))); g.extend(t); }
             if an == lit("ACAD") && x.ver <= R2000 && pr.len() >= 2 && pr[0].0 == 1000 {
                 let s0 = match &pr[0].1 { GV::S(s) => s.clone(), _ => Vec::new() };
                 if s0 == lit("RTLwPs") && pr[1].0 == 1070 && !g.iter().any(|q| q.0 == 370) {

@@ -69,6 +69,8 @@
     MSPACE: '<rect x="3" y="4" width="18" height="16"/><path d="M8 15l4-6 4 6z"/>',
     MODEL: '<path d="M4 19l8-14 8 14z"/><path d="M8 19l4-7 4 7"/>',
     DIMSTYLE: '<path d="M4 18h16M4 14v8M20 14v8"/><circle cx="12" cy="7" r="3"/>',
+    DIMTEDIT: '<path d="M4 18h16M4 14v8M20 14v8"/><path d="M9 4h6M12 4v7"/><path d="M4 8h3M4 8l1.5-1.5M4 8l1.5 1.5M20 8h-3M20 8l-1.5-1.5M20 8l-1.5 1.5"/>',
+    DIMOVERRIDE: '<path d="M4 18h16M4 14v8M20 14v8"/><path d="M9 11l1-3 5-5 2 2-5 5z"/>',
     STYLE: '<path d="M5 20L11 4h2l6 16M8 13h8"/>',
     GROUP: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="6" y="6" width="5" height="5"/><circle cx="15.5" cy="15.5" r="2.5"/>',
     UNGROUP: '<rect x="6" y="6" width="5" height="5"/><circle cx="15.5" cy="15.5" r="2.5"/><path d="M3 3l18 18"/>',
@@ -176,7 +178,7 @@
     ],
     annotate: [
       { t: 'Chữ', big: [['TEXT', 'Text']] },
-      { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMSTYLE', 'Dim Style']] },
+      { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMSTYLE', 'Dim Style'], ['DIMTEDIT', 'Text Edit'], ['DIMOVERRIDE', 'Override']] },
       { t: 'Dung sai', big: [['TOLERANCE', 'GD&T']], sm: [['DIMTOL', 'Dung sai KT'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
       { t: 'Mẫu chuyên ngành', big: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
     ],
@@ -737,6 +739,20 @@
             row('Kiểu kích thước', ss);
           } }
           txt('Ghi đè chữ', () => e.txt || '', (v) => { e.txt = v; });
+          { // biến ghi đè riêng (DIMOVERRIDE): giá trị đang dùng; ô có ghi đè đánh dấu •
+            const st = E.dimSt(d, e), k0 = (e.ov && e.ov.dimscale) || (st && st.dimscale) || 1, V = Object.assign({}, CAD.DEFAULT_DIMSTYLE, st, e.ov), ov = e.ov || {}, rad = e.dt === 'radius' || e.dt === 'diameter';
+            if (e.ds) for (const f of ['dimtxt', 'dimasz']) if (ov[f] == null) V[f] = +(e.ds[f] / k0).toPrecision(6); if (e.ds && !ov.dimblk) V.dimblk = e.ds.dimblk;
+            const set = (k, v) => app.commit('DIMOVERRIDE', () => E.setDimVar(d, e, k, v)), mark = (k, l) => CAD.t(l) + (ov[k] != null ? ' •' : '');
+            const vn = (k, l) => { const i = h('input', { type: 'text', value: String(V[k]), title: k.toUpperCase() }); i.addEventListener('change', () => { const q = CAD.dimVarOf(d, k, i.value); if (!q) { i.value = String(V[k]); app.print(CAD.t('Giá trị không hợp lệ.'), 'err'); return; } set(k, q.v); }); i.addEventListener('keydown', (ev) => ev.stopPropagation()); row(mark(k, l), i); };
+            const vs = (k, l, L) => { const i = h('select', { title: k.toUpperCase() }); for (const [v, t] of L) i.append(h('option', { value: v }, CAD.t(t))); const c = String(V[k]); if (!L.some(([v]) => String(v) === c)) i.append(h('option', { value: c }, c)); i.value = c; i.addEventListener('change', () => set(k, k === 'dimblk' ? i.value : +i.value)); row(mark(k, l), i); };
+            body.append(h('div', { class: 'cat' }, 'Ghi đè kiểu (•)'));
+            vn('dimscale', 'Tỉ lệ tổng'); vn('dimtxt', 'Cao chữ'); vn('dimasz', 'Cỡ mũi tên'); vs('dimblk', 'Ký hiệu đầu', [['closed', 'Mũi tên đặc (Cơ khí)'], ['tick', 'Gạch chéo (Kiến trúc)'], ...E.Arrows.list]);
+            if (e.dt === 'angular') vn('dimadec', 'TP góc'); else vn('dimdec', 'Số thập phân'); vn('dimgap', 'Khe chữ'); if (!rad) { vn('dimexo', 'Hở đường gióng'); vn('dimexe', 'Vượt đường gióng'); }
+            vs('dimtad', 'Chữ so với đường KT', [[1, 'Trên đường kích thước'], [0, 'Giữa đường kích thước'], [4, 'Dưới đường kích thước']]); if (!rad) vs('dimjust', 'Chữ dọc đường KT', [[0, 'Giữa hai đường gióng'], [1, 'Cạnh đường gióng thứ nhất'], [2, 'Cạnh đường gióng thứ hai'], [3, 'Dọc đường gióng thứ nhất'], [4, 'Dọc đường gióng thứ hai']]);
+            vs('dimtmove', 'Khi dời chữ', [[0, 'Đường kích thước đi theo'], [1, 'Có đường dẫn'], [2, 'Để tự do']]);
+            if (e.ov || e.ovx) { const b = h('button', { class: 'btn' }, 'Bỏ ghi đè'); b.addEventListener('click', () => app.commit('DIMOVERRIDE', () => E.clearDimVars(e))); row('', b); }
+            if (!rad && e.tp) { const b = h('button', { class: 'btn' }, 'Đưa chữ về chỗ cũ'); b.addEventListener('click', () => app.commit('DIMTEDIT', () => E.dimHome(d, e))); row('', b); }
+          }
           if (e.dt === 'angular') break;
           body.append(h('div', { class: 'cat' }, 'Dung sai'));
           const t = e.tol || { mode: 'none' };
@@ -1512,6 +1528,7 @@
         grid.append(f('dimtxt', 'Cao chữ'), f('dimasz', 'Cỡ mũi tên'), f('dimexo', 'Hở đường gióng'), f('dimexe', 'Vượt đường gióng'),
           f('dimgap', 'Khe chữ'), f('dimdec', 'Số thập phân'), f('dimadec', 'TP góc'), f('dimscale', 'Tỉ lệ tổng (DIMSCALE)'),
           sel('dimtad', 'Vị trí chữ (DIMTAD)', [[1, 'Trên đường kích thước'], [0, 'Giữa đường kích thước'], [4, 'Dưới đường kích thước']]),
+          sel('dimjust', 'Chữ dọc đường kích thước (DIMJUST)', [[0, 'Giữa hai đường gióng'], [1, 'Cạnh đường gióng thứ nhất'], [2, 'Cạnh đường gióng thứ hai'], [3, 'Dọc đường gióng thứ nhất'], [4, 'Dọc đường gióng thứ hai']]),
           sel('dimatfit', 'Khi chật (DIMATFIT)', [[3, 'Chữ hoặc mũi tên ra ngoài, cách vừa nhất'], [1, 'Mũi tên ra ngoài trước'], [2, 'Chữ ra ngoài trước'], [0, 'Cả chữ và mũi tên ra ngoài']]),
           sel('dimtmove', 'Chữ không vừa đặt ở (DIMTMOVE)', [[0, 'Cạnh đường gióng'], [1, 'Phía trên, có đường dẫn'], [2, 'Phía trên, không đường dẫn']]),
           sel('dimtix', 'Luôn giữ chữ ở giữa (DIMTIX)', [[0, 'Không'], [1, 'Có']]), sel('dimsoxd', 'Bỏ mũi tên khi không vừa (DIMSOXD)', [[0, 'Không'], [1, 'Có']]),
