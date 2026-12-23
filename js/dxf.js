@@ -926,7 +926,9 @@
       const after = (o, s) => { const i = o.g.findIndex((q) => q[0] === 100 && q[1] === s); return i < 0 ? [] : o.g.slice(i + 1); };
       for (const o of nodes.values()) {
         const m = /^BLOCK(HORIZONTAL|VERTICAL|ALIGNED|ANGULAR|RADIAL|DIAMETRIC)CONSTRAINTPARAMETER$/.exec(o.type);
-        if (m) { const i = o.g.findIndex((q) => q[0] === 305), g = o.g.slice(i), q = i < 0 ? null : of.get(String(g[0][1]).trim().toUpperCase()); if (!q) continue; if (pi(gv({ g: after(o, 'AcDbBlockParameter') }, 280, '1')) !== 0) q.id = pi(gv(o, 90)); if (m[1] === 'ANGULAR') q.t = 'ang'; const f = pi(gv({ g }, 96, '0')), L = g.filter((z) => z[0] === 144).map((z) => pf(z[1])); if (f & 8 && L.length) q.list = L; else if (f & 7) q.rng = [f & 1 ? pf(gv({ g }, 141)) : null, f & 2 ? pf(gv({ g }, 142)) : null, f & 4 ? pf(gv({ g }, 143)) : null]; }
+        if (m) { const i = o.g.findIndex((q) => q[0] === 305), g = o.g.slice(i), q = i < 0 ? null : of.get(String(g[0][1]).trim().toUpperCase()); if (!q) continue; if (pi(gv({ g: after(o, 'AcDbBlockParameter') }, 280, '1')) !== 0) q.id = pi(gv(o, 90)); if (m[1] === 'ANGULAR') q.t = 'ang';
+          { const p2 = after(o, 'AcDbBlock2PtParameter'), ids = p2.filter((z) => z[0] === 91).slice(0, 2).map((z) => pi(z[1])), at = (c) => ({ x: pf(gv({ g: p2 }, c, '0')), y: pf(gv({ g: p2 }, c + 10, '0')) }), gg = ids.map((id) => id && [...nodes.values()].find((z) => /GRIP$/.test(z.type) && pi(gv(z, 90)) === id));
+            q.g = (gg[0] ? 1 : 0) | (gg[1] ? 2 : 0); if (!q.g) delete q.g; else if (gg[1]) { const a = after(gg[1], 'AcDbBlockGrip'), b = at(1011), d = [pf(gv({ g: a }, 1010, '0')) - b.x, pf(gv({ g: a }, 1020, '0')) - b.y]; if (Math.hypot(d[0], d[1]) > 1e-6 * (1 + Math.abs(b.x) + Math.abs(b.y))) q.gp = d; } } /* grip đầu, cuối; gp: grip đã dời khỏi điểm cuối */ const f = pi(gv({ g }, 96, '0')), L = g.filter((z) => z[0] === 144).map((z) => pf(z[1])); if (f & 8 && L.length) q.list = L; else if (f & 7) q.rng = [f & 1 ? pf(gv({ g }, 141)) : null, f & 2 ? pf(gv({ g }, 142)) : null, f & 4 ? pf(gv({ g }, 143)) : null]; }
         else if (o.type === 'BLOCKUSERPARAMETER') { const vh = r330({ g: after(o, 'AcDbBlockUserParameter') })[0], vr = V.find((z) => z.h === vh), q = vr && of.get(vr.n.toUpperCase()); if (q) { q.id = pi(gv(o, 90)); q.u = 1; if (pi(gv({ g: after(o, 'AcDbBlockUserParameter') }, 170, '0')) === 5) { q.t = 'text'; q.v = String(q.v == null ? '' : q.v); } } }
         else if (o.type === 'BLOCKPROPERTIESTABLE') table = o;
       }
@@ -934,7 +936,10 @@
         const g = after(table, 'AcDbBlockPropertiesTable'), at = g.findIndex((q) => q[0] === 92), cols = []; for (let i = 0; i < at; i++) if (g[i][0] === 340 && g[i + 1] && g[i + 1][0] === 170 && g[i + 1][1] != null && nodes.has(H(g[i][1]))) { const o = nodes.get(H(g[i][1])), id = pi(gv(o, 90)); cols.push(cp.vars.find((q) => q.id === id)); }
         const nc = pi((g.find((q) => q[0] === 91) || [])[1]), nr = pi((g[at] || [])[1]), rows = []; let i = at + 1, okT = cols.length === nc && cols.every(Boolean);
         for (let a = 0; a < nr && okT; a++) { if (!g[i] || g[i][0] !== 90) { okT = false; break; } i++; const row = []; for (let b = 0; b < nc; b++) { const c = g[i] && g[i][0] === 170 && g[i + 1]; if (!c || ![1, 40, 70, 90, 140, 300].includes(c[0])) { okT = false; break; } row.push(c[0] === 300 || c[0] === 1 ? String(c[1]) : pf(c[1])); i += 2; } rows.push(row); }
-        if (okT && rows.length) cp.table = { cols: cols.map((q) => q.n), rows };
+        if (okT && rows.length) {
+          const p1 = after(table, 'AcDbBlock1PtParameter'), T = cp.table = { cols: cols.map((q) => q.n), rows, at: { x: pf(gv({ g: p1 }, 1010, '0')), y: pf(gv({ g: p1 }, 1020, '0')) }, name: String(gv({ g }, 300, 'Block Table1')) }, id = pi(gv({ g: p1 }, 93, '0')), gr = id && [...nodes.values()].find((z) => z.type === 'BLOCKPROPERTIESTABLEGRIP' && pi(gv(z, 90)) === id);
+          if (gr) { const a = after(gr, 'AcDbBlockGrip'); T.gp = { x: pf(gv({ g: a }, 1010, '0')), y: pf(gv({ g: a }, 1020, '0')) }; } const fl = g.slice(i).find((q) => q[0] === 290); if (fl && pi(fl[1]) === 0) T.free = 1; // free: không buộc khớp một dòng
+        }
         else cp.lock = 1; // bảng chưa đọc được: không cho đổi lẻ
       }
       if (blk._own && blk.dyn && blk.dyn.cp && blk.dyn.cp.vars.length === cp.vars.length && blk.dyn.cp.vars.every((q) => of.has(q.n.toUpperCase()))) { // định nghĩa của CADIQQ: giữ phần riêng (bảng, danh sách), lấy giá trị và biểu thức mới nhất

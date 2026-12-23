@@ -490,9 +490,14 @@
         this.ui.pickMenu(s.x, s.y, blk.dyn.lookup.rows.map((r) => ({ label: r.label, on: r === cur, act: () => { app.commit('GRIP', () => { CAD.Blocks.applyLookup(e0, r); }); app.print(CAD.t(`Bảng tra: ${r.label}`)); } })));
         return;
       }
+      if (ck === 'cpt' && this.ui && this.ui.pickMenu) { // bảng thuộc tính: chọn một dòng
+        const B = CAD.Blocks, R = B.cpRef(e0, d), T = R.def.dyn.cp.table, cur = B.cpRow(R, e0), s = this.view.toScreen(g.pt);
+        this.ui.pickMenu(s.x, s.y, T.rows.map((r, i) => ({ label: r.map((v) => (typeof v === 'number' ? G.fmt(v, 4) : v)).join(' · '), on: i === cur, act: () => { let er = null; app.commit('GRIP', () => { er = B.setCp(e0, d, Object.fromEntries(T.cols.map((n, k) => [n, r[k]]))); }); if (er) app.print(CAD.t(er), 'err'); } })));
+        return;
+      }
       if (ck) { app.commit('GRIP', () => { E.moveGrip(e0, g.i, g.pt, d); }); if (ck === 'vis') app.print(CAD.t(`Trạng thái hiển thị: ${(e0.dyn && e0.dyn.vis) || ''}`)); return; }
       const info = E.gripInfo && E.gripInfo(e0, d); const gk = info && info[g.i] ? info[g.i].k : null;
-      const msg = { str: '** KÉO GIÃN (khối động) **', rot: '** XOAY (khối động) **', att: '** DỜI THUỘC TÍNH **', xy: '** KÉO GIÃN XY (khối động) **', pol: '** KÉO GIÃN CỰC (khối động) **' }[gk] || '** KÉO GRIP **';
+      const msg = { str: '** KÉO GIÃN (khối động) **', cp: '** ĐỔI KÍCH THƯỚC (khối động) **', rot: '** XOAY (khối động) **', att: '** DỜI THUỘC TÍNH **', xy: '** KÉO GIÃN XY (khối động) **', pol: '** KÉO GIÃN CỰC (khối động) **' }[gk] || '** KÉO GRIP **';
       this.print(CAD.t(msg) + ' ' + CAD.t('(Esc để huỷ, gõ toạ độ hoặc khoảng cách)'), 'cmd');
       const gen = (function* () {
         const p = yield C.P('Chỉ định điểm kéo giãn', { base: g.pt, preview: (c) => { const L = CAD.Cons.preview(d, e0, E.moveGrip(E.clone(e0), g.i, c, d)); for (const x of L) x._c = '#9fc5ff'; return L; } });

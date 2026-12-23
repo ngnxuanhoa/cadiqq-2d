@@ -418,8 +418,8 @@
     const z = build([Object.assign({}, c, { v: 0 })], ents), f = z.eqs[z.eqs.length - 1].f(z.x); if (c.k !== 'an') return Math.abs(f) * z.sc * (c.k === 'dd' ? 2 : 1); const w = c.s * f * 180 / Math.PI; return ((w % 360) + 360) % 360;
   }
   /** Đặt lại danh sách biến + ràng buộc đang sửa rồi giải. Trả về null hoặc chuỗi lỗi (khi lỗi: không đổi gì) */
-  function applyVars(doc, vars, cons) {
-    const cp = cpOf(doc); if (!cp) return 'Ràng buộc kích thước chỉ đặt trong Block Editor (BEDIT).'; const D = Object.assign({}, doc.edit.dyn, { cp: Object.assign({}, cp, { vars }) });
+  function applyVars(doc, vars, cons, table) {
+    const cp = cpOf(doc); if (!cp) return 'Ràng buộc kích thước chỉ đặt trong Block Editor (BEDIT).'; const D = Object.assign({}, doc.edit.dyn, { cp: Object.assign({}, cp, { vars }, table ? { table } : {}) });
     const vals = varValues(allVars(D)); if (!vals) return 'Biểu thức sai, thiếu biến hoặc các biến gọi vòng lẫn nhau.'; const L = withValues(cons, vals), ents = finder(doc, idsOf(L)); if (L.some((c) => isDim(c) && c.n != null && typeof vals.get(c.n.toUpperCase()) !== 'number')) return 'Giá trị kích thước phải là số.';
     const out = solveDims(L, ents, lockedFn(doc)); if (!out) return 'Không giải được với giá trị này: các ràng buộc mâu thuẫn hoặc đối tượng bị khoá.';
     for (const [id, v] of out) { const e = ents.get(id); doc.touch(e); apply(e, v); }
@@ -432,10 +432,32 @@
     const n = o.n || freeName(doc, c.k); const all = allVars(Object.assign({}, doc.edit.dyn, { cp })).vars; if (!nameOk(n)) return 'Tên tham số phải bắt đầu bằng chữ cái, chỉ gồm chữ, số và dấu _.'; if (all.some((q) => q.n.toUpperCase() === n.toUpperCase())) return 'Tên tham số đã có.';
     const cur = Object.assign({}, c, { n, v: m }), L = [...(doc.cons || []), cur], cs = groups(L, [c.r[0][0]])[0], S = build(cs, ents), one = new Float64Array(S.x.length).fill(1), rk = (E) => elim(E.map((q) => rowOf(q, S.x)), one, null, 1e-9);
     if (rk(S.eqs) <= rk(S.eqs.filter((q) => q.c !== cur))) return 'Không cần thêm: các ràng buộc đang có đã xác định kích thước này.';
-    const x = o.x == null || o.x === '' ? '' : String(o.x).trim(), num = x !== '' && isFinite(+x); const q = { n, x: num ? '' : x, v: num ? +x : m }; if (c.k === 'an') q.t = 'ang'; if (o.show !== false) q.id = freeId(cp); return applyVars(doc, [...cp.vars, q], L);
+    const x = o.x == null || o.x === '' ? '' : String(o.x).trim(), num = x !== '' && isFinite(+x); const q = { n, x: num ? '' : x, v: num ? +x : m }; if (c.k === 'an') q.t = 'ang'; if (o.show !== false) { q.id = freeId(cp); q.g = 2; } return applyVars(doc, [...cp.vars, q], L);
   }
   const freeName = (doc, k) => { const cp = cpOf(doc), s = new Set((cp ? cp.vars : []).map((q) => q.n.toUpperCase())), p = { an: 'ang', dr: 'rad', dd: 'dia' }[k] || 'd'; let i = 1; while (s.has((p + i).toUpperCase())) i++; return p + i; };
   const freeId = (cp) => cp.vars.reduce((m, q) => Math.max(m, q.id || 0), 0) + 1;
+  /** Thêm tham số chữ (nhãn dòng của bảng thuộc tính). Trả về null hoặc chuỗi lỗi */
+  function addText(doc, n, v) {
+    const cp = cpOf(doc); if (!cp) return 'Ràng buộc kích thước chỉ đặt trong Block Editor (BEDIT).'; if (!nameOk(n)) return 'Tên tham số phải bắt đầu bằng chữ cái, chỉ gồm chữ, số và dấu _.';
+    if (allVars(Object.assign({}, doc.edit.dyn, { cp })).vars.some((q) => q.n.toUpperCase() === n.toUpperCase())) return 'Tên tham số đã có.'; return applyVars(doc, [...cp.vars, { n, x: '', v: String(v == null ? '' : v), t: 'text', u: 1, id: freeId(cp) }], doc.cons || []);
+  }
+  /** Kiểm bảng thuộc tính của khối đang sửa. Trả về { err } hoặc { table, bad: số thứ tự các dòng không giải được } */
+  function checkTable(doc, T) {
+    const cp = cpOf(doc); if (!cp) return { err: 'Bảng thuộc tính chỉ sửa trong Block Editor (BEDIT).' }; const cols = [], vars = cp.vars;
+    for (const n of T.cols) { const q = vars.find((x) => x.n.toUpperCase() === String(n).toUpperCase()); if (!q) return { err: 'Bảng có cột không phải tham số của khối.' }; if (q.x && !isFinite(+q.x)) return { err: 'Tham số có biểu thức không đặt vào bảng được.' }; if (cols.includes(q)) return { err: 'Bảng có hai cột trùng nhau.' }; cols.push(q); }
+    if (!cols.length || !T.rows.length) return { err: 'Bảng cần ít nhất một cột và một dòng.' }; const rows = [], seen = new Set();
+    for (const r of T.rows) { const w = cols.map((q, i) => (q.t === 'text' ? String(r[i] == null ? '' : r[i]).trim() : typeof r[i] === 'number' ? r[i] : String(r[i] == null ? '' : r[i]).trim() === '' ? NaN : +String(r[i]).trim().replace(',', '.'))); if (w.some((v) => typeof v === 'number' && !isFinite(v))) return { err: 'Ô của cột kích thước phải là số.' }; const k = JSON.stringify(w); if (seen.has(k)) return { err: 'Bảng có hai dòng trùng nhau.' }; seen.add(k); rows.push(w); }
+    const L = settleDoc(doc), blk = { ents: L.ents, cons: L.cons, dyn: Object.assign({}, doc.edit.dyn, { cp }) }, bad = []; rows.forEach((w, i) => { if (!solveBlock(blk, Object.fromEntries(cols.map((q, j) => [q.n, w[j]])))) bad.push(i + 1); });
+    return { table: Object.assign({}, T, { cols: cols.map((q) => q.n), rows }), bad };
+  }
+  /** Hình và ràng buộc đang sửa theo khoá, như định nghĩa khối */
+  const settleDoc = (doc) => ({ ents: doc.model.map((e) => Object.assign({}, e, { bk: 'i' + e.id })), cons: (doc.cons || []).map((c) => Object.assign({}, c, { r: c.r.map((r) => ['i' + r[0], r[1]]) })) });
+  /** Đặt bảng thuộc tính (T: null để bỏ bảng). Trả về null hoặc chuỗi lỗi */
+  function setTable(doc, T) {
+    const cp = cpOf(doc); if (!cp) return 'Bảng thuộc tính chỉ sửa trong Block Editor (BEDIT).'; if (!T) { const n = Object.assign({}, cp); delete n.table; delete n.lock; doc.edit.dyn = Object.assign({}, doc.edit.dyn, { cp: n }); return null; }
+    const r = checkTable(doc, T); if (r.err) return r.err; if (r.bad.length) return 'Có dòng của bảng mà ràng buộc không giải được.'; const on = new Set(r.table.cols); let id = freeId(cp);
+    const vars = cp.vars.map((q) => (on.has(q.n) && q.id == null ? Object.assign({}, q, { id: id++ }) : q)), n = Object.assign({}, cp, { vars, table: r.table }); delete n.lock; doc.edit.dyn = Object.assign({}, doc.edit.dyn, { cp: n }); return null;
+  }
   /** Bỏ biến của kích thước đã xoá (biến còn được biểu thức khác dùng thì giữ lại) */
   function pruneVars(D, cons) {
     if (!D || !D.cp) return; const used = new Set((cons || []).filter(isDim).map((c) => String(c.n).toUpperCase())); let L = D.cp.vars; const word = (x) => new Set((String(x || '').match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []).map((s) => s.toUpperCase()));
@@ -452,6 +474,13 @@
     return P;
   };
   const partPos = (e, s) => { const q = parts(e).find((x) => x[0] === s); return q ? q[1] : null; };
+  /** Hai điểm định nghĩa của kích thước trên hình (ents: khoá → đối tượng) */
+  const dimPts = (c, ents) => {
+    const L = c.r.map((r) => { const e = ents.get(r[0]); if (!e) return null; if (isPart(r[1])) return { p: partPos(e, r[1]) }; if (isLine(e, r[1])) { const [a, b] = segOf(e, r[1]); return { p: G.mid(a, b), a, b }; } return { c: e.c, p: G.polar(e.c, e.type === 'arc' ? e.a1 + G.sweep(e.a1, e.a2) / 2 : Math.PI / 4, e.r) }; }); if (L.some((q) => !q || !q.p)) return null;
+    if (c.k === 'an') { const [l, o] = L, u = G.sub(l.b, l.a), v = G.sub(o.b, o.a), cr = u.x * v.y - u.y * v.x; if (!cr) return null; const t = ((o.a.x - l.a.x) * v.y - (o.a.y - l.a.y) * v.x) / cr; return [l.p, o.p, { x: l.a.x + u.x * t, y: l.a.y + u.y * t }]; }
+    if (c.k === 'dr') return [L[0].c, L[0].p]; if (c.k === 'dd') return [G.sub(G.add(L[0].c, L[0].c), L[0].p), L[0].p];
+    if (c.k === 'da') { const l = L.find((q) => q.a), o = L.find((q) => q !== l); if (l && o) { const u = G.norm(G.sub(l.b, l.a)); return [o.p, G.add(l.a, G.mul(u, G.dot(G.sub(o.p, l.a), u)))]; } } return [L[0].p, L[1].p];
+  };
   const pointRef = (e, p) => { let b = null, bd = Infinity; for (const [s, q] of parts(e)) { const d = G.dist(p, q); if (d < bd) { bd = d; b = s; } } return b && [e.id, b]; };
   const curveRef = (e, p) => {
     if (e.type !== 'pline') return TYPES.includes(e.type) ? [e.id, 'c'] : null; let b = -1, bd = Infinity;
@@ -603,7 +632,7 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { NAMES, TYPES, varsOf, apply, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars,
+  CAD.Cons = { NAMES, TYPES, varsOf, apply, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const S = build(cs, m); r = Math.max(r, residual(S.eqs, S.x) * S.sc); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */

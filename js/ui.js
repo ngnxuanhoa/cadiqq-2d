@@ -182,7 +182,7 @@
     ],
     param: [
       { t: 'Ràng buộc hình học', big: [['AUTOCONSTRAIN', 'Tự gắn']], sm: [['GCCOINCIDENT', 'Trùng điểm'], ['GCCOLLINEAR', 'Thẳng hàng'], ['GCCONCENTRIC', 'Đồng tâm'], ['GCFIX', 'Cố định'], ['GCPARALLEL', 'Song song'], ['GCPERPENDICULAR', 'Vuông góc'], ['GCHORIZONTAL', 'Ngang'], ['GCVERTICAL', 'Đứng'], ['GCTANGENT', 'Tiếp tuyến'], ['GCSYMMETRIC', 'Đối xứng'], ['GCEQUAL', 'Bằng nhau']] },
-      { t: 'Ràng buộc kích thước (khối)', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['PARAMETERS', 'Tham số']] },
+      { t: 'Ràng buộc kích thước (khối)', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['PARAMETERS', 'Tham số'], ['BTABLE', 'Bảng thuộc tính']] },
       { t: 'Quản lý ràng buộc', big: [['DELCONSTRAINT', 'Xoá ràng buộc']], sm: [['CONSTRAINTBAR', 'Hiện/ẩn ký hiệu']] },
     ],
     view: [
@@ -1073,6 +1073,25 @@
         const vals = Object.assign(B.defaultAtts(blk), e.atts || {}); for (const [a, i] of inputs) vals[B.tagKey(a.tag)] = i.value.replace(/\r/g, '');
         app.commit('ATTEDIT', () => { e.atts = vals; }); app.print(`Đã cập nhật thuộc tính của khối "${e.name}".`);
       }, true]]);
+    }
+    /** BTABLE: bảng thuộc tính của khối đang sửa (cột: tham số, dòng: một bộ giá trị); dán được từ bảng tính */
+    btableDialog(T0) {
+      const app = this.app, d = app.doc, C = CAD.Cons, fm = (v) => (typeof v === 'number' ? String(+v.toPrecision(12)) : String(v == null ? '' : v)); const free = () => C.cpOf(d).vars.filter((q) => !q.x || isFinite(+q.x));
+      let cols = T0.cols.length ? T0.cols.slice() : free().filter((q) => q.id != null).map((q) => q.n), rows = T0.rows.map((r) => r.map(fm)); const cur = () => cols.map((n) => { const q = C.cpOf(d).vars.find((x) => x.n === n); return fm(q && q.v); }); if (!rows.length && cols.length) rows.push(cur());
+      const box = h('div', { style: 'max-height:46vh;overflow:auto;min-width:min(520px,84vw)' }), msg = h('div', { class: 'muted', style: 'margin-top:8px;min-height:18px' }), must = h('input', { type: 'checkbox' }); must.checked = !T0.free;
+      const paste = (ev, a, b) => { const t = (ev.clipboardData || window.clipboardData).getData('text'); if (!/[\t\n]/.test(t.trim())) return; ev.preventDefault(); t.replace(/\r/g, '').replace(/\n+$/, '').split('\n').forEach((l, i) => { const w = l.split('\t'); if (!rows[a + i]) rows[a + i] = cur(); w.forEach((v, j) => { if (b + j < cols.length) rows[a + i][b + j] = v.trim(); }); }); draw(); };
+      const draw = () => {
+        const add = h('select', { title: 'Thêm cột' }); add.append(h('option', { value: '' }, '+ Cột…')); for (const q of free()) if (!cols.includes(q.n)) add.append(h('option', { value: q.n, 'data-noi18n': true }, q.n)); add.append(h('option', { value: '\u0000' }, 'Cột chữ mới…'));
+        add.addEventListener('change', () => { if (add.value !== '\u0000') { if (add.value) { cols.push(add.value); const v = cur()[cols.length - 1]; rows.forEach((r) => r.push(v)); if (!rows.length) rows.push(cur()); } draw(); return; } let n = 'Ten', i = 1; while (C.cpOf(d).vars.some((q) => q.n.toUpperCase() === n.toUpperCase())) n = 'Ten' + i++; const er = C.addText(d, n, ''); if (er) { msg.textContent = CAD.t(er); return; } cols.unshift(n); rows.forEach((r) => r.unshift('')); draw(); });
+        const t = h('table', { class: 'lt' }, h('tr', {}, h('th', {}, '#'), ...cols.map((n, j) => h('th', { 'data-noi18n': true }, n + ' ', h('button', { class: 'btn', title: 'Bỏ cột', onclick: () => { cols.splice(j, 1); rows.forEach((r) => r.splice(j, 1)); draw(); } }, '×'))), h('th', {}, add)));
+        rows.forEach((r, i) => t.append(h('tr', {}, h('td', {}, String(i + 1)), ...cols.map((n, j) => { const x = h('input', { type: 'text', 'data-noi18n': true }); x.value = r[j] == null ? '' : r[j]; x.addEventListener('input', () => { r[j] = x.value; }); x.addEventListener('paste', (ev) => paste(ev, i, j)); return h('td', {}, x); }), h('td', {}, h('button', { class: 'btn', title: 'Bỏ dòng', onclick: () => { rows.splice(i, 1); draw(); } }, '×')))));
+        box.replaceChildren(t, h('button', { class: 'btn', style: 'margin-top:6px', onclick: () => { rows.push(rows.length ? rows[rows.length - 1].slice() : cur()); draw(); } }, '+ Dòng'));
+        if (CAD.I18N && CAD.I18N.apply) CAD.I18N.apply(box);
+      };
+      const body = h('div', {}, box, h('label', { style: 'display:block;margin-top:10px' }, must, ' ', h('span', {}, 'Tham chiếu phải khớp một dòng của bảng')), h('div', { class: 'muted' }, 'Dán được nhiều ô từ bảng tính (Excel).'), msg);
+      const mk = () => { const t = Object.assign({}, T0, { cols, rows }); if (must.checked) delete t.free; else t.free = 1; return t; };
+      const say = (r) => { msg.textContent = r.err ? CAD.t(r.err) : r.bad.length ? CAD.t(`Ràng buộc không giải được ở dòng: ${r.bad.join(', ')}.`) : CAD.t('Mọi dòng đều giải được.'); return !r.err && !r.bad.length; };
+      draw(); this.modal('Bảng thuộc tính của khối', body, [['Kiểm tra', () => { say(C.checkTable(d, mk())); return false; }], ...(C.cpOf(d).table ? [['Bỏ bảng', () => { app.commit('BTABLE', () => C.setTable(d, null)); app.print('Đã bỏ bảng thuộc tính.', 'ok'); }]] : []), ['Huỷ'], ['OK', () => { if (!say(C.checkTable(d, mk()))) return false; app.commit('BTABLE', () => C.setTable(d, mk())); app.print(CAD.t(`Bảng thuộc tính: ${rows.length} dòng.`), 'ok'); }, true]]);
     }
     /** Nhấp đúp vào ô của khung tên: sửa chữ o, hoặc thêm chữ mới tại chỗ s (spot) */
     tbCellDialog(e, o, s) {

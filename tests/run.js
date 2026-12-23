@@ -151,6 +151,29 @@ console.log('— Ràng buộc kích thước trong khối, đổi tham số ở 
     const z = q.add({ type: 'insert', name: 'KG', p: P(0, 0), sx: 1, sy: 1, rot: 0, dyn: { dist: 150 } }), L = B.dynEnts(q.blocks.KG, z, q); near(L[0].p2.x, 150, 'kéo giãn tham số'); near(L[1].p1.x, 150, 'ràng buộc giải lại: cạnh đứng đi theo', 1e-6); near(L[1].p2.x, 150, 'cạnh đứng vẫn thẳng đứng', 1e-6); CAD.curDoc = d;
   }
 }
+/* ---------- Khối: grip tham số kích thước, bảng thuộc tính (BTABLE), sửa định nghĩa giữ tham chiếu *U ---------- */
+{
+  const X = CAD.Cons, B = CAD.Blocks, d = new CAD.Doc(); CAD.curDoc = d; const P = (x, y) => ({ x, y }); d.blocks.KG = { name: 'KG', base: P(0, 0), ents: [] }; B.beginBedit(d, 'KG');
+  const L = (a, b, c, e) => d.add({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }).id, a = L(0, 0, 100, 0), b = L(100, 0, 100, 60), c = L(100, 60, 0, 60), e = L(0, 60, 0, 0), o = d.add({ type: 'circle', layer: '0', c: P(50, 30), r: 10 }).id;
+  for (const [k, ...r] of [['co', [a, 'b'], [b, 'a']], ['co', [b, 'b'], [c, 'a']], ['co', [c, 'b'], [e, 'a']], ['co', [e, 'b'], [a, 'a']], ['hor', [a, 'c']], ['ver', [b, 'c']], ['hor', [c, 'c']], ['ver', [e, 'c']]]) X.add(d, { k, r });
+  ok(X.addDim(d, { k: 'dh', r: [[a, 'a'], [a, 'b']] }, { n: 'Rong', x: '100' }) === null && X.addDim(d, { k: 'dv', r: [[e, 'b'], [e, 'a']] }, { n: 'Cao', x: '60' }) === null && X.addDim(d, { k: 'dr', r: [[o, 'c']] }, { n: 'Bk', x: '10' }) === null, 'đặt ba kích thước'); ok(X.cpOf(d).vars.every((q) => q.g === 2), 'kích thước hiện ở tham chiếu có grip cuối');
+  run(d, 'PARAMETERS', ['Rong', 'Grip', 'Both']); ok(X.cpOf(d).vars[0].g === 3, 'PARAMETERS Grip Both'); ok(X.addText(d, 'Ten', 'A') === null && /đã có/.test(X.addText(d, 'ten', 'A')), 'thêm tham số chữ');
+  ok(/trùng/.test(X.setTable(d, { cols: ['Rong', 'Rong'], rows: [[1, 2]] })) && /phải là số/.test(X.setTable(d, { cols: ['Rong'], rows: [['x']] })) && /dòng trùng/.test(X.setTable(d, { cols: ['Rong'], rows: [[5], ['5']] })) && /không phải tham số/.test(X.setTable(d, { cols: ['Zz'], rows: [[5]] })), 'bảng sai bị từ chối'); ok(X.checkTable(d, { cols: ['Rong'], rows: [[100], [-5]] }).bad.join() === '2', 'báo dòng không giải được');
+  run(d, 'BTABLE', [P(0, -20), 'Yes', 'Ten; Rong; Cao', 'A;100;60', 'B;150;80', 'C;200;90', '']); const T0 = X.cpOf(d).table; ok(T0 && T0.rows.length === 3 && T0.rows[1][1] === 150 && T0.gp.y === -20, 'BTABLE tạo bảng');
+  run(d, 'PARAMETERS', ['Rong', 'Rename', 'W']); ok(X.cpOf(d).table.cols.join() === 'Ten,W,Cao', 'đổi tên tham số cập nhật cột của bảng'); B.endEdit(d, true);
+  const i1 = d.add({ type: 'insert', layer: '0', name: 'KG', p: P(0, 0), sx: 1, sy: 1, rot: 0 }), i2 = d.add({ type: 'insert', layer: '0', name: 'KG', p: P(500, 0), sx: 2, sy: 2, rot: 0 }), G1 = (x) => E.gripInfo(x, d), at = (x, n, end) => G1(x).findIndex((q) => q.k === 'cp' && q.g.q.n === n && q.g.end === end), w = (x) => { const q = E.bbox(x, d); return [q.minx, q.maxx, q.maxy - q.miny]; };
+  ok(G1(i1).filter((q) => q.k === 'cp').length === 4 && G1(i1).some((q) => q.k === 'cpt'), 'tham chiếu có 4 grip kích thước và grip bảng'); E.moveGrip(i1, at(i1, 'W', true), P(140, 5), d); near(w(i1)[1], 150, 'kéo grip cuối: nhận giá trị gần nhất trong bảng', 1e-6); near(w(i1)[2], 80, 'cả dòng của bảng đổi theo', 1e-6);
+  E.moveGrip(i2, at(i2, 'W', false), P(290, 0), d); near(w(i2)[1], 700, 'kéo grip đầu: điểm cuối đứng yên', 1e-6); near(w(i2)[0], 300, 'kéo grip đầu: điểm đầu đi theo', 1e-6); E.moveGrip(i1, at(i1, 'Bk', true), P(50, 46), d); near(B.cpVals(B.cpRef(i1, d), i1).get('BK'), 16, 'kéo grip bán kính', 1e-6);
+  ok(E.gripClick(i1, G1(i1).findIndex((q) => q.k === 'cpt'), d) === 'cpt', 'grip bảng bấm là chọn'); const vals = (doc) => doc.model.map((x) => { const R = B.cpRef(x, doc); return B.cpRow(R, x) + ':' + E.gripInfo(x, doc).filter((q) => /^cp/.test(q.k)).length; }).join(' ');
+  const dx = CAD.DXF.save(d), v0 = vals(d); { const r = new CAD.Doc(); CAD.DXF.load(r, dx); CAD.curDoc = r; ok(vals(r) === v0, 'DXF giữ grip, bảng: ' + vals(r)); const q = r.blocks.KG.dyn.cp; ok(q.table.gp && q.vars.find((z) => z.n === 'W').g === 3, 'DXF đọc lại grip hai đầu và vị trí bảng'); }
+  { // khối *U có đối tượng riêng: ràng buộc của *U không được trỏ vào hình của định nghĩa
+    const R = []; let c = null; const T = dx.split(/\r?\n/); for (let i = 0; i + 1 < T.length; i += 2) { if (+T[i] === 0) R.push((c = { t: T[i + 1], g: [] })); else if (c) c.g.push([+T[i], T[i + 1]]); } const seen = new Map(); let bad = 0, n = 0;
+    for (const r of R) if (r.t === 'ACDBASSOCGEOMDEPENDENCY') { n++; const own = r.g.find((q) => q[0] === 330)[1], ent = r.g.filter((q) => q[0] === 330)[1][1]; if (seen.has(ent) && seen.get(ent) !== own) bad++; seen.set(ent, own); } ok(n > 9 && !bad, 'mỗi mạng ràng buộc có đối tượng riêng');
+    ok(R.filter((r) => r.t === 'BLOCKLINEARGRIP').length === 4 && R.filter((r) => r.t === 'BLOCKPROPERTIESTABLEGRIP').length === 1 && R.filter((r) => r.t === 'BLOCKPROPERTIESTABLE').length === 1, 'DXF có bản ghi grip và bảng'); }
+  { // tệp mở lại: tham chiếu là khối *U; sửa định nghĩa thì theo hình mới, giữ giá trị
+    const r = new CAD.Doc(); CAD.DXF.load(r, dx); CAD.curDoc = r; const q = r.model[1]; for (const x of r.model) delete r.blocks.KG.xg; B.beginBedit(r, 'KG'); r.add({ type: 'line', layer: '0', p1: P(0, 200), p2: P(100, 200) }); B.endEdit(r, true); ok(vals(r) === v0, 'sửa định nghĩa: tham chiếu giữ dòng của bảng'); near(E.bbox(q, r).maxy, 400, 'tham chiếu theo hình mới', 1e-6); }
+  CAD.curDoc = d;
+}
 console.log('— Ràng buộc trong định nghĩa khối');
 {
   const X = CAD.Cons, P = (x, y) => ({ x, y }), at = (e, x, y) => ({ id: e.id, pt: P(x, y) }); const ang = (e) => G.ang(e.p1, e.p2), ks = (o) => (o.cons || []).map((c) => c.k).join();

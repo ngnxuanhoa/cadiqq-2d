@@ -240,6 +240,34 @@
     const D = Object.assign({}, R.u ? null : e.dyn, { cv }); if (R.u && R.vis != null) D.vis = R.vis; if (!Object.keys(cv).length) delete D.cv; if (!CAD.Cons.solveBlock(R.def, cvSet(R.def.dyn, { dyn: D }))) return 'Không giải được các ràng buộc với giá trị này.';
     if (R.u) e.name = R.def.name; if (Object.keys(D).length) e.dyn = D; else delete e.dyn; return null;
   }
+  /** Giá trị nhận được gần v nhất của tham số n (danh sách, khoảng, dòng của bảng) → { tên: giá trị } cho setCp */
+  function cpFit(R, e, n, v) {
+    const cp = R.def.dyn.cp, q = cp.vars.find((x) => x.n === n), T = cp.table; if (T && !T.free && T.cols.includes(n)) {
+      const V = cpVals(R, e), c = T.cols.indexOf(n); let b = null, bd = null; for (const r of T.rows) { let o = 0; r.forEach((x, i) => { if (i === c) return; const y = V && V.get(T.cols[i].toUpperCase()); o += typeof x === 'number' ? Math.abs(x - y) / (1 + Math.abs(y)) : x === y ? 0 : 1e-3; }); const d = [Math.abs(r[c] - v), o]; if (!b || d[0] < bd[0] - 1e-9 || (d[0] < bd[0] + 1e-9 && d[1] < bd[1])) { b = r; bd = d; } }
+      return b && Object.fromEntries(T.cols.map((m, i) => [m, b[i]]));
+    }
+    if (q.list && q.list.length) v = q.list.reduce((a, x) => (Math.abs(x - v) < Math.abs(a - v) ? x : a)); else if (q.rng) { const [a, b, s] = q.rng; if (a != null) v = Math.max(a, v); if (b != null) v = Math.min(b, v); if (s > 0) { v = q.v + Math.round((v - q.v) / s) * s; if (b != null && v > b + 1e-9) v -= s; if (a != null && v < a - 1e-9) v += s; } }
+    return { [n]: v };
+  }
+  /** Grip của tham số kích thước ở tham chiếu (toạ độ khối): { q, c, ps, end, p, dir } */
+  function cpGrips(e, doc) {
+    const R = cpRef(e, doc); if (!R || R.def.dyn.cp.lock) return { R: null, L: [] }; const cp = R.def.dyn.cp, L = []; if (!cp.vars.some((q) => q.id != null && q.g)) return { R, L }; const vis = R.u && R.vis != null ? { vis: R.vis } : {};
+    const km = CAD.Cons.keyMap(dynEnts(R.def, R.u ? { type: 'insert', dyn: Object.assign({ cv: R.cv }, vis) } : e, doc)), cs = CAD.Cons.settle(R.def.cons || [], km);
+    for (const q of cp.vars) {
+      if (q.id == null || !q.g || (q.x && !isFinite(+q.x))) continue; const c = cs.find((x) => CAD.Cons.isDim(x) && String(x.n).toUpperCase() === q.n.toUpperCase()), ps = c && CAD.Cons.dimPts(c, km); if (!ps) continue;
+      const a = c.a || 0, u = c.k === 'dh' ? { x: Math.cos(a), y: Math.sin(a) } : c.k === 'dv' ? { x: -Math.sin(a), y: Math.cos(a) } : G.norm(G.sub(ps[1], ps[0])), s = G.dot(G.sub(ps[1], ps[0]), u) < 0 ? -1 : 1, d = c.k === 'an' ? G.perp(G.norm(G.sub(ps[1], ps[2]))) : G.mul(u, s);
+      if (q.g & 2) L.push({ q, c, ps, end: true, p: q.gp ? G.add(ps[1], { x: q.gp[0], y: q.gp[1] }) : ps[1], dir: d }); if (q.g & 1) L.push({ q, c, ps, end: false, p: ps[0], dir: G.mul(d, -1) });
+    }
+    return { R, L };
+  }
+  /** Kéo grip tham số kích thước tới điểm q (toạ độ khối) */
+  function cpDrag(e, doc, g, q) {
+    const R = cpRef(e, doc); if (!R) return; const { c, ps, end } = g, k = c.k, blk = blockOf(e, doc), v0 = cpVals(R, e).get(g.q.n.toUpperCase()); let v; if (end && g.q.gp) q = G.sub(q, { x: g.q.gp[0], y: g.q.gp[1] });
+    if (k === 'an') { const w = G.ang(ps[2], q) - G.ang(ps[2], ps[1]); v = v0 + (c.s < 0 ? -1 : 1) * G.deg(Math.atan2(Math.sin(w), Math.cos(w))); v = ((v % 360) + 360) % 360; }
+    else if (k === 'dr') v = G.dist(ps[0], q); else if (k === 'dd') v = 2 * G.dist(G.mid(ps[0], ps[1]), q); else v = end ? G.dot(G.sub(q, ps[0]), g.dir) : G.dot(G.sub(q, ps[1]), g.dir);
+    if (!(v > 1e-9)) return; const set = cpFit(R, e, g.q.n, v); if (!set || setCp(e, doc, set)) return;
+    if (!end && !/^(an|dr|dd)$/.test(k)) { const t = M.vec(insMatrix(e, blk), G.mul(g.dir, set[g.q.n] - v0)); e.p = G.add(e.p, t); } // grip đầu: giữ yên điểm cuối
+  }
   function dynEnts(blk, e, doc) {
     const D = blk.dyn; if (!D) return blk.ents;
     let list = blk.ents; if (D.cp && e.dyn && (e.dyn.cv || e.dyn.user)) list = CAD.Cons.solveBlock(blk, cvSet(D, e)) || list; // tham số kích thước: giải lại ràng buộc
@@ -445,6 +473,7 @@
     const out = [{ k: 'ins', p: e.p }]; const d = docOf(doc); const blk = blockOf(e, d); if (!blk) return out;
     const m = insMatrix(e, blk);
     for (const { a, t } of attribs(e, d)) if (!a.hidden && attValue(e, a) !== '') out.push({ k: 'att', tag: tagKey(a.tag), p: t.p });
+    { const { R, L } = cpGrips(e, d); L.forEach((g, i) => out.push({ k: 'cp', i, g, p: M.apply(m, g.p), dir: M.vec(m, g.dir) })); const T = R && R.def.dyn.cp.table; if (T && T.gp) out.push({ k: 'cpt', p: M.apply(m, T.gp) }); }
     const D = blk.dyn; if (!D) return out;
     if (D.ag) { // tổng quát: một grip cho mỗi tham số (vị trí sau đánh giá)
       const R = agRun(blk, e, d, blk.ents);
@@ -473,14 +502,16 @@
   E.gripInfo = (e, doc) => (e.type === 'insert' ? gripInfo(e, doc) : base.gripInfo ? base.gripInfo(e, doc) : null);
   E.grips = (e, doc) => e.type === 'insert' ? gripInfo(e, doc).map((g) => g.p) : e.type === 'attdef' ? [e.p] : base.grips(e, doc);
   /** Grip bấm là xong (lật, trạng thái hiển thị) — không cần chỉ điểm */
-  E.gripClick = (e, i, doc) => { if (e.type !== 'insert') return base.gripClick ? base.gripClick(e, i, doc) : null; const g = gripInfo(e, doc)[i]; return g && (g.k === 'flip' || g.k === 'vis' || g.k === 'look' || g.k === 'agf') ? g.k : null; };
+  E.gripClick = (e, i, doc) => { if (e.type !== 'insert') return base.gripClick ? base.gripClick(e, i, doc) : null; const g = gripInfo(e, doc)[i]; return g && (g.k === 'flip' || g.k === 'vis' || g.k === 'look' || g.k === 'agf' || g.k === 'cpt') ? g.k : null; };
   E.moveGrip = (e, i, p, doc) => {
     if (e.type === 'attdef') { e.p = G.copy(p); return e; }
     if (e.type !== 'insert') return base.moveGrip(e, i, p, doc);
     const d = docOf(doc); const g = gripInfo(e, d)[i]; const blk = blockOf(e, d);
     if (!g || g.k === 'ins' || !blk) { e.p = G.copy(p); return e; }
     const inv = minv(insMatrix(e, blk)); if (!inv) return e; const q = M.apply(inv, p); const D = blk.dyn || {};
-    if (g.k === 'att') { e.attPos = Object.assign({}, e.attPos || {}, { [g.tag]: { x: q.x, y: q.y } }); }
+    if (g.k === 'cp') cpDrag(e, d, g.g, q);
+    else if (g.k === 'cpt') { const R = cpRef(e, d), T = R.def.dyn.cp.table, r = T.rows[(cpRow(R, e) + 1) % T.rows.length]; setCp(e, d, Object.fromEntries(T.cols.map((n, i) => [n, r[i]]))); }
+    else if (g.k === 'att') { e.attPos = Object.assign({}, e.attPos || {}, { [g.tag]: { x: q.x, y: q.y } }); }
     else if (g.k === 'str') { const u = G.norm(G.sub(D.stretch.p2, D.stretch.p1)); const L = G.dot(G.sub(q, D.stretch.p1), u); if (L > 1e-9) e.dyn = Object.assign({}, e.dyn || {}, { dist: L }); }
     else if (g.k === 'rot') { if (!G.eq(q, D.rot.c, 1e-12)) e.dyn = Object.assign({}, e.dyn || {}, { ang: G.normAng(G.ang(D.rot.c, q)) }); }
     else if (g.k === 'flip') e.dyn = Object.assign({}, e.dyn || {}, { flip: !(e.dyn && e.dyn.flip) });
@@ -634,6 +665,8 @@
     const ed = doc.edit; if (!ed) return { ok: false, err: 'Không có phiên sửa khối nào đang mở.' };
     const key = String(ed.name).toUpperCase(); const blk = doc.blocks[key];
     let n = 0, lost = 0; const C = CAD.Cons;
+    // tham chiếu qua khối *U tính sẵn của AutoCAD: nối thẳng vào định nghĩa để theo hình mới, giữ giá trị riêng
+    const live = []; if (save && hasCp(blk)) for (const L of [doc.model, ed.model, ...(doc.layouts || []).map((l) => l.ents), ...Object.values(doc.blocks).map((b) => b.ents)]) for (const x of L || []) if (x.type === 'insert') { const R = cpRef(x, doc); if (R && R.u && R.def === blk) live.push([x, R]); }
     if (ed.kind === 'BEDIT') {
       if (save && blk) {
         const ents = stripIds(doc.model);
@@ -653,6 +686,10 @@
       }
       const ws = new Set(work.map((x) => x.id)); C.setCons(doc, (doc.cons || []).filter((c) => !c.r.some((r) => ws.has(r[0])))); const list = doc.entities.filter((x) => !ws.has(x.id));
       list.splice(Math.max(0, Math.min(ed.idx, list.length)), 0, ed.ins); doc.entities = list;
+    }
+    for (const [x, R] of live) {
+      const cv = {}; for (const k of Object.keys(R.cv)) if (hasCp(blk) && blk.dyn.cp.vars.some((q) => q.n === k && q.id != null && q.v !== R.cv[k])) cv[k] = R.cv[k];
+      const D = {}; if (Object.keys(cv).length && C.solveBlock(blk, cv)) D.cv = cv; if (R.vis != null && blk.dyn && blk.dyn.vis && blk.dyn.vis.states.some((s) => s.name === R.vis)) D.vis = R.vis; x.name = blk.name; delete x.xr; if (Object.keys(D).length) x.dyn = D; else delete x.dyn;
     }
     doc.edit = null; doc.blockVer = (doc.blockVer || 0) + 1; doc.rebuildIndex();
     return { ok: true, n, lost, kind: ed.kind, name: ed.name, saved: !!save };

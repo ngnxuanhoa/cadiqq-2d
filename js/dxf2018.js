@@ -140,7 +140,7 @@
     const used = CAD.Blocks.keepNames(doc);
     for (const [k, b] of Object.entries(doc.blocks)) if (used.has(k)) addBR(b.name, { user: b, base: b.base || { x: 0, y: 0 } });
     let an = 1; const anonName = (p) => { let n; do n = p + (an++); while (brByName.has(n.toUpperCase()) || doc.blocks[n.toUpperCase()]); return n; };
-    const anonQueue = [];
+    const anonQueue = []; const ownEnts = (L) => L.map((x) => Object.assign({}, x)); // khối *U có đối tượng riêng: đối tượng không đổi không được chung handle với định nghĩa
     /* ---------- Khối động: đồ thị ACAD_ENHANCEDBLOCK (tham số, grip, hành động) để AutoCAD sửa được tham số ----------
        Cấu trúc theo các tệp AutoCAD lưu: định nghĩa có từ điển mở rộng ACAD_ENHANCEDBLOCK → ACAD_EVALUATION_GRAPH (các nút + cạnh);
        tham chiếu khác mặc định → khối *U (EED AcDbBlockRepBTag trỏ về định nghĩa) + từ điển AcDbBlockRepresentation
@@ -203,7 +203,7 @@
         P = { blk, X, hs: X.recs.map(() => H()), xdh: H(), eb, hidH, react: new Map() };
         X.recs.forEach(([t, g], i) => { if (!/DEPENDENCY$/.test(t)) return; for (let k = 0; k < g.length; k += 2) if (g[k] === 330 && typeof g[k + 1] === 'string' && g[k + 1][0] === 'E') { const e = hidH.has(g[k + 1].slice(1)) ? g[k + 1].slice(1) : eb.get('h' + g[k + 1].slice(1)); if (!P.react.has(e)) P.react.set(e, []); P.react.get(e).push(P.hs[i]); } });
         if (X.recs.some((q) => q[0] === 'ACDBASSOCNETWORK') && !netH) { netH = H(); netD = H(); }
-      } else CAD.DXF.lastWarnings.push('Khối động "' + blk.name + '": ' + (ok ? 'đối tượng của ràng buộc không ghi lại được' : unknown ? 'có loại tham số chưa hỗ trợ (' + unknown[0] + ')' : 'định nghĩa đã sửa') + (hasDims(blk) ? ', ràng buộc và tham số kích thước được ghi lại; grip, bảng thuộc tính và tham số khác của AutoCAD không được giữ' : ', đồ thị AutoCAD không được giữ'));
+      } else CAD.DXF.lastWarnings.push('Khối động "' + blk.name + '": ' + (ok ? 'đối tượng của ràng buộc không ghi lại được' : unknown ? 'có loại tham số chưa hỗ trợ (' + unknown[0] + ')' : 'định nghĩa đã sửa') + (hasDims(blk) ? ', đồ thị được dựng lại cùng ràng buộc, tham số kích thước, grip và bảng thuộc tính' + (X.recs.some((q) => /^BLOCK(ALIGNMENT|BASEPOINT)PARAMETER$/.test(q[0])) ? '; tham số Alignment, Base Point không được giữ' : '') : ', đồ thị AutoCAD không được giữ'));
       rawPlans.set(blk, P); return P;
     };
     const rawIsH = (c) => (c >= 320 && c <= 369) || (c >= 390 && c <= 399) || c === 1005;
@@ -256,13 +256,7 @@
     /** Kế hoạch đồ thị của một định nghĩa (handle cấp sẵn; handle đối tượng của khối tra lúc ghi) — null: không có gì để ghi */
     const hasDims = (blk) => !!(blk && blk.dyn && blk.dyn.cp && blk.dyn.cp.vars.length && blk.cons && blk.cons.some(CAD.Cons.isDim)); // khối có ràng buộc kích thước
     const CNODE = { dh: 'BLOCKHORIZONTALCONSTRAINTPARAMETER', dv: 'BLOCKVERTICALCONSTRAINTPARAMETER', da: 'BLOCKALIGNEDCONSTRAINTPARAMETER', dr: 'BLOCKRADIALCONSTRAINTPARAMETER', dd: 'BLOCKDIAMETRICCONSTRAINTPARAMETER', an: 'BLOCKANGULARCONSTRAINTPARAMETER' };
-    /** Hai điểm định nghĩa của kích thước trên hình (ents: khoá → đối tượng) */
-    const dimPts = (c, ents) => {
-      const K = CAD.Cons, L = c.r.map((r) => { const e = ents.get(r[0]); if (!e) return null; if (K.isPart(r[1])) return { p: K.partPos(e, r[1]) }; if (K.isLine(e, r[1])) { const [a, b] = K.segOf(e, r[1]); return { p: G.mid(a, b), a, b }; } return { c: e.c, p: G.polar(e.c, e.type === 'arc' ? e.a1 + G.sweep(e.a1, e.a2) / 2 : Math.PI / 4, e.r) }; }); if (L.some((q) => !q || !q.p)) return null;
-      if (c.k === 'an') { const [l, o] = L, u = G.sub(l.b, l.a), v = G.sub(o.b, o.a), cr = u.x * v.y - u.y * v.x; if (!cr) return null; const t = ((o.a.x - l.a.x) * v.y - (o.a.y - l.a.y) * v.x) / cr; return [l.p, o.p, { x: l.a.x + u.x * t, y: l.a.y + u.y * t }]; }
-      if (c.k === 'dr') return [L[0].c, L[0].p]; if (c.k === 'dd') return [G.sub(G.add(L[0].c, L[0].c), L[0].p), L[0].p];
-      if (c.k === 'da') { const l = L.find((q) => q.a), o = L.find((q) => q !== l); if (l && o) { const u = G.norm(G.sub(l.b, l.a)); return [o.p, G.add(l.a, G.mul(u, G.dot(G.sub(o.p, l.a), u)))]; } } return [L[0].p, L[1].p];
-    };
+    const dimPts = (c, ents) => CAD.Cons.dimPts(c, ents);
     const dynPlan = (blk) => {
       if (dynPlans.has(blk)) return dynPlans.get(blk);
       let P = null;
@@ -332,8 +326,18 @@
         const km = CAD.Cons.keyMap(blk.ents), cs = CAD.Cons.settle(blk.cons, km).filter(CAD.Cons.isDim);
         for (const q of blk.dyn.cp.vars) {
           const c = cs.find((x) => String(x.n).toUpperCase() === q.n.toUpperCase()), vh = H(), o = { q, vh, n: null }; cvs.push(o);
-          if (c) { const ps = dimPts(c, km); if (ps) o.n = node(CNODE[c.k], { C: q, con: c, ps, name: uname(q.n), rx: [] }); }
+          if (c) { const ps = dimPts(c, km); if (ps) { const n = o.n = node(CNODE[c.k], { C: q, con: c, ps, name: uname(q.n), rx: [] });
+            if (q.id != null && q.g) { const u = c.k === 'dv' ? { x: 0, y: Math.sign(ps[1].y - ps[0].y) || 1 } : c.k === 'dh' ? { x: Math.sign(ps[1].x - ps[0].x) || 1, y: 0 } : G.norm(G.sub(ps[1], ps[0])), go = q.gp || [0, 0];
+              if (q.g & 1) { n.bg = addGrip('BLOCKLINEARGRIP', n, ps[0], ['UpdatedBaseX', 'UpdatedBaseY'], { vec: { x: -u.x, y: -u.y } }); n.inp.push({ src: n.bg, n: 2 }); }
+              if (q.g & 2) { n.eg = addGrip('BLOCKLINEARGRIP', n, G.add(ps[1], { x: go[0], y: go[1] }), ['UpdatedEndX', 'UpdatedEndY'], { vec: u }); n.inp.push({ src: n.eg, n: 2 }); } } } }
           else if (q.u) o.n = node('BLOCKUSERPARAMETER', { U: { name: q.n, t: q.t === 'text' ? 'text' : 'real', v: q.v }, name: '', loc: blk.base || { x: 0, y: 0 }, vh });
+        }
+        const T = blk.dyn.cp.table; // bảng thuộc tính: tham số một điểm + grip, nối hai chiều với các tham số của cột
+        if (T && T.rows.length) {
+          const cn = T.cols.map((n) => cvs.find((o) => o.q.n === n)); if (cn.every((o) => o && o.n)) {
+            const at = T.at || blk.base || { x: 0, y: 0 }, tn = node('BLOCKPROPERTIESTABLE', { T, cn: cn.map((o) => o.n), cq: cn.map((o) => o.q), loc: at, name: uname('Block Table') });
+            if (T.gp) { tn.eg = addGrip('BLOCKPROPERTIESTABLEGRIP', tn, T.gp, ['UpdatedX', 'UpdatedY']); tn.inp.push({ src: tn.eg, n: 1 }); } tn.cyc = tn.cn.map((n) => [tn, n]);
+          }
         }
       }
       let net = null; if (us.length || cvs.length) { net = { d: H(), n: H() }; noteCls('ACDBASSOCVARIABLE'); if (!netH) { netH = H(); netD = H(); } }
@@ -410,7 +414,7 @@
         if (n.type === 'BLOCKGRIPLOCATIONCOMPONENT') { head(n); w(100, 'AcDbBlockGripExpr'); wi(91, n.par.id); w(300, n.gcName); continue; }
         if (n.grip) {
           head(n); elem('Grip'); w(100, 'AcDbBlockGrip'); wi(91, n.gc[n.type === 'BLOCKFLIPGRIP' ? 1 : 0].id); wi(92, n.gc[n.type === 'BLOCKFLIPGRIP' ? 2 : 1].id); p3(1010, n.loc);
-          wi(280, n.type === 'BLOCKVISIBILITYGRIP' ? 0 : 1); wi(93, -1); w(100, CPP[n.type]);
+          wi(280, n.type === 'BLOCKVISIBILITYGRIP' || n.type === 'BLOCKPROPERTIESTABLEGRIP' ? 0 : 1); wi(93, -1); if (n.type === 'BLOCKPROPERTIESTABLEGRIP') continue; w(100, CPP[n.type]);
           if (n.type === 'BLOCKLINEARGRIP') { w(140, n.vec.x); w(141, n.vec.y); w(142, 0); }
           else if (n.type === 'BLOCKFLIPGRIP') { w(140, n.vec.x); w(141, n.vec.y); w(142, 0); wi(93, n.gc[0].id); }
           continue;
@@ -423,10 +427,16 @@
           continue;
         }
         if (n.C) {
-          const q = n.C, k = n.con.k; head(n); elem(n.name); w(100, 'AcDbBlockParameter'); wi(280, q.id == null ? 0 : 1); wi(281, 0); w(100, 'AcDbBlock2PtParameter'); p3(1010, n.ps[0]); p3(1011, n.ps[1]); wi(170, 4); for (let i = 0; i < 4; i++) wi(91, 0); for (const c of [171, 172, 173, 174, 177]) wi(c, 0);
+          const q = n.C, k = n.con.k; head(n); elem(n.name); w(100, 'AcDbBlockParameter'); wi(280, q.id == null ? 0 : 1); wi(281, 0); w(100, 'AcDbBlock2PtParameter'); p3(1010, n.ps[0]); p3(1011, n.ps[1]); { const bg = n.bg ? n.bg.id : 0, eg = n.eg ? n.eg.id : 0; wi(170, 4); wi(91, bg); wi(91, eg); wi(91, 0); wi(91, 0); conn(171, 92, 301, bg ? [[bg, 'DisplacementX']] : []); conn(172, 93, 302, bg ? [[bg, 'DisplacementY']] : []); conn(173, 94, 303, eg ? [[eg, 'DisplacementX']] : []); conn(174, 95, 304, eg ? [[eg, 'DisplacementY']] : []); wi(177, 0); }
           w(100, 'AcDbBlockConstraintParameter'); w(330, n.rx[0] || '0'); if (/^d[hva]$/.test(k)) w(100, 'AcDbBlockLinearConstraintParameter'); else w(100, CPP[n.type]);
           if (k === 'an') { p3(1011, n.ps[2]); p3(1012, n.ps[1]); } w(305, clean(q.n)); w(306, ''); w(140, 0); if (k === 'an') wi(280, 0); w(307, ''); const L = q.list || [], g = q.rng || []; wi(96, L.length ? 8 : (g[0] != null ? 1 : 0) | (g[1] != null ? 2 : 0) | (g[2] != null ? 4 : 0)); for (let i = 0; i < 3; i++) w(141 + i, L.length ? 0 : g[i] || 0); wi(175, L.length); for (const v of L) w(144, v);
           if (/^d[hva]$/.test(k)) w(100, CPP[n.type]); continue;
+        }
+        if (n.T) {
+          const T = n.T; head(n); elem('Block Table'); w(100, 'AcDbBlockParameter'); wi(280, 1); wi(281, 0); w(100, 'AcDbBlock1PtParameter'); p3(1010, n.loc); wi(93, n.eg ? n.eg.id : 0); wi(170, 0); wi(171, 0);
+          w(100, 'AcDbBlockPropertiesTable'); wi(90, 2); w(300, clean(T.name || 'Block Table1')); w(301, ''); wi(91, n.cn.length);
+          n.cn.forEach((c, i) => { const tx = n.cq[i].t === 'text'; w(340, c.h); wi(170, 0); wi(171, -1); w(300, ''); w(301, c.U ? 'UserVariable' : c.con.k === 'an' ? 'UpdatedAngle' : 'UpdatedDistance'); wi(90, c.id); wi(170, -9999); if (tx) { wi(170, 1); w(300, 'Custom'); } else wi(170, -9999); wi(290, 0); wi(291, 1); wi(292, 1); wi(293, 0); wi(294, 0); w(302, ''); w(340, '0'); });
+          wi(92, T.rows.length); T.rows.forEach((r, k) => { wi(90, k); r.forEach((v) => { if (typeof v === 'number') { wi(170, 40); w(140, v); } else { wi(170, 1); w(300, clean(v)); } }); }); wi(93, T.rows.length); wi(290, T.free ? 0 : 1); wi(291, 1); wi(292, 0); continue;
         }
         if (n.U) {
           head(n); elem(n.name); w(100, 'AcDbBlockParameter'); wi(280, 1); wi(281, 0); w(100, 'AcDbBlock1PtParameter'); p3(1010, n.loc); wi(93, 0); wi(170, 0); wi(171, 0);
@@ -794,13 +804,13 @@
           const rDef = e.xr && blk && blk.dynOf ? doc.blocks[String(blk.dynOf).toUpperCase()] : null; const rBr = rDef && rawPlan(rDef) ? brByName.get(String(rDef.name).toUpperCase()) : null; const rOwn = rawPlan(blk);
           if (rBr) { xdh = H(); const sb = brByName.get(String(e.name).toUpperCase()); if (sb) { sb.btag = rBr.h; if (blk.cpv && !sb.xdh) { const Q = B.cpRef(e, doc); if (Q && Q.u === blk) { const x = { dyn: Object.assign({ cv: Q.cv }, Q.vis != null ? { vis: Q.vis } : {}) }, A = B.dynEnts(Q.def, x, doc).filter((q) => q.type !== 'attdef'), L = blk.ents.filter((q) => q.type !== 'attdef'), km = new Map(); A.forEach((q, i) => { if (q.bk && L[i]) km.set(q.bk, L[i]); }); anonCons(sb, Q.def, x, km); } } } rawQ = (ih) => rawEmitIns(e.xr, ih, xdh, rBr.h); }
           else if (rOwn && dyn && hasDims(blk) && e.dyn && e.dyn.cv && Object.keys(e.dyn.cv).length) { // định nghĩa giữ nguyên đồ thị, tham chiếu có kích thước riêng
-            const oBr = brByName.get(String(blk.name).toUpperCase()); bname = anonName('*U'); const b = addBR(bname, { user: { ents: B.resolvedEnts(e, doc), base: blk.base || { x: 0, y: 0 } }, base: blk.base || { x: 0, y: 0 }, btag: oBr.h }); anonCons(b, blk, e); xdh = H(); rawQ = (ih) => cvEmitIns(blk, e, ih, xdh, oBr.h);
+            const oBr = brByName.get(String(blk.name).toUpperCase()); bname = anonName('*U'); const b = addBR(bname, { user: { ents: ownEnts(B.resolvedEnts(e, doc)), base: blk.base || { x: 0, y: 0 } }, base: blk.base || { x: 0, y: 0 }, btag: oBr.h }); anonCons(b, blk, e); xdh = H(); rawQ = (ih) => cvEmitIns(blk, e, ih, xdh, oBr.h);
           }
           else if (rOwn && (!dyn || BK.visState(blk, e) === BK.visState(blk, null))) { /* trỏ thẳng vào định nghĩa giữ nguyên đồ thị */ }
           else if (dyn) {
             dp = dynPlan(blk); const defBr = brByName.get(String(blk.name).toUpperCase());
             if (dp && defBr && dynIsDefault(dp, e)) bname = clean(blk.name); // giá trị mặc định: trỏ thẳng vào định nghĩa (như AutoCAD)
-            else { bname = anonName('*U'); addBR(bname, { user: { ents: B.resolvedEnts(e, doc), base: blk.base || { x: 0, y: 0 } }, base: blk.base || { x: 0, y: 0 }, btag: dp && defBr ? defBr.h : null }); if (dp && defBr) { xdh = H(); if (hasDims(blk)) anonCons(brByName.get(bname.toUpperCase()), blk, e); } }
+            else { bname = anonName('*U'); addBR(bname, { user: { ents: ownEnts(B.resolvedEnts(e, doc)), base: blk.base || { x: 0, y: 0 } }, base: blk.base || { x: 0, y: 0 }, btag: dp && defBr ? defBr.h : null }); if (dp && defBr) { xdh = H(); if (hasDims(blk)) anonCons(brByName.get(bname.toUpperCase()), blk, e); } }
           }
           const ats = B.attribs(e, doc);
           const clp = e.clip && e.clip.pts && e.clip.pts.length >= 3, clOwn = clp && !xdh; if (clp) { if (!xdh) xdh = H(); xdOwn.set(xdh, H()); }
