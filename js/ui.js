@@ -714,8 +714,9 @@
             num('Góc mẫu', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
           }
           const as = h('select'); as.append(h('option', { value: '1' }, 'Có'), h('option', { value: '0' }, 'Không')); as.value = e.assoc ? '1' : '0'; if (!e.assoc) as.disabled = true;
-          as.title = 'Mặt cắt liên kết tự cập nhật khi sửa đường bao. Chỉ có thể bỏ liên kết; muốn liên kết lại hãy tạo lại mặt cắt.';
+          as.title = 'Mặt cắt liên kết tự cập nhật khi sửa đường bao. Muốn liên kết lại: HATCHEDIT, chọn ASsociate hoặc New boundary.';
           as.addEventListener('change', () => app.commit('PROPS', () => { if (as.value === '0') delete e.assoc; })); row('Liên kết', as);
+          { const b = h('button', { class: 'btn', title: 'HATCHEDIT: thêm, bỏ, đổi đường bao; liên kết; tách vùng' }, 'Sửa đường bao, tách vùng…'); b.addEventListener('click', () => app.runCommand('HATCHEDIT')); row('', b); }
           num('Số đường bao', () => e.loops.length, null, true);
           num('Diện tích', () => E.area(e), null, true); num('Chu vi', () => E.length(e), null, true);
           break;

@@ -975,39 +975,7 @@
     const H = CAD.Hatch; const get = (h) => { const o = hmap.get(h); return o && list.includes(o) ? o : null; };
     const per = N.loopsH.map((hs) => hs.map(get));
     if (per.some((os) => os.some((o) => !o)) || !per.some((os) => os.length)) return; // thiếu đối tượng biên → mặt cắt thường
-    const sel = [], src = [], seeds = [], outer = [];
-    const polys = H.polys(e);
-    const used = new Set();
-    // vòng ngoài (cờ external, hoặc vòng đầu) cùng các đảo bên trong nó → một điểm chọn
-    e.loops.forEach((l, i) => {
-      const os = per[i];
-      if (os.length === 1 && H.loopFromEntity(os[0]) && !used.has(i)) { sel.push(os[0].id); used.add(i); return; }
-    });
-    const rest = e.loops.map((l, i) => i).filter((i) => !used.has(i));
-    if (rest.length) {
-      const outers = rest.filter((i) => N.ext[i] || !rest.some((j) => j !== i && H.inside([polys[j]], polys[i][0])));
-      for (const i of outers) {
-        const isl = rest.filter((j) => j !== i && H.inside([polys[i]], polys[j][0]));
-        const region = [polys[i], ...isl.map((j) => polys[j])];
-        let sd = (N.seeds || []).find((p) => H.inside(region, p));
-        if (!sd) sd = interiorPoint(region); if (!sd) return;
-        seeds.push(sd); outer.push(per[i].map((o) => o.id));
-        for (const j of [i, ...isl]) for (const o of per[j]) if (!src.includes(o.id)) src.push(o.id);
-      }
-    }
-    e.assoc = { seeds, outer, src, sel }; H.stampAssoc(e, byId, doc);
-  }
-  /** Một điểm nằm trong vùng (vòng ngoài trừ các đảo): giữa đoạn trong dài nhất trên vài đường quét ngang */
-  function interiorPoint(region) {
-    const P = region[0]; let y0 = Infinity, y1 = -Infinity; for (const p of P) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-    let best = null, bw = 0;
-    for (const f of [0.5, 0.3, 0.7, 0.15, 0.85, 0.42, 0.58]) {
-      const y = y0 + (y1 - y0) * f; const xs = [];
-      for (const pts of region) for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; if ((a.y > y) !== (b.y > y)) xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y)); }
-      xs.sort((a, b) => a - b);
-      for (let k = 0; k + 1 < xs.length; k += 2) { const w = xs[k + 1] - xs[k]; const q = { x: (xs[k] + xs[k + 1]) / 2, y }; if (w > bw && CAD.Hatch.inside(region, q)) { bw = w; best = q; } }
-    }
-    return best;
+    H.assocFrom(e, per, N.seeds, byId, doc);
   }
   /** HATCH (R2000+) → mặt cắt */
   function convertHatch(rec, o, ctx) {
@@ -1094,7 +1062,7 @@
     }
     // Thông tin riêng của CADIQQ (mẫu .pat, gradient, liên kết)
     const xs = xdata(rec, 'CADIQQ');
-    if (xs) { try { const j = JSON.parse(xs); if (j.t === 'hx') { if (j.pdef) h.pdef = j.pdef; if (j.grad) h.grad = j.grad; if (j.assoc && ctx.depth === 0) { h._assocH = j.assoc; delete h._natAssoc; } } } catch (err) { /* bỏ qua */ } }
+    if (xs) { try { const j = JSON.parse(xs); if (j.t === 'hx') { if (j.pdef) h.pdef = j.pdef; if (j.grad) h.grad = j.grad; if (j.assoc && ctx.depth === 0) { h._assocH = j.assoc; h._assocF = assocFlag; } } } catch (err) { /* bỏ qua */ } }
     return [h];
   }
   function expandBlock(blk, m, parent, ctx, depth) {
@@ -1299,14 +1267,18 @@
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) {
       let byId = null;
       for (const e of list) {
+        if (e.type === 'hatch' && e._assocH && e._natAssoc) { // AutoCAD đã sửa biên sau khi CADIQQ ghi: điểm chọn cũ nằm ngoài vùng → theo liên kết gốc
+          const pls = CAD.Hatch.polys(e); if ((e._assocH.seeds || []).every((p) => CAD.Hatch.inside(pls, p))) delete e._natAssoc; else { delete e._assocH; delete e._assocF; }
+        }
         if (e.type === 'hatch' && e._natAssoc) { const N = e._natAssoc; delete e._natAssoc; if (!byId) byId = new Map(list.map((x) => [x.id, x])); nativeAssoc(e, N, hmap, list, byId, doc); continue; }
         if (e.type !== 'hatch' || !e._assocH) continue;
-        const A = e._assocH; delete e._assocH;
+        const A = e._assocH, flag = e._assocF; delete e._assocH; delete e._assocF;
         const ids = (hs) => (hs || []).map((x) => hmap.get(String(x).toUpperCase())).filter((o) => o && list.includes(o)).map((o) => o.id);
         const src = ids(A.srcH), sel = ids(A.selH);
         if (src.length !== (A.srcH || []).length || sel.length !== (A.selH || []).length || !(src.length || sel.length)) continue;
         if (!byId) byId = new Map(list.map((x) => [x.id, x]));
         e.assoc = { seeds: A.seeds || [], outer: (A.outerH || []).map(ids), src, sel }; CAD.Hatch.stampAssoc(e, byId, doc);
+        if (!flag && !CAD.Hatch.linkOk(e, byId, doc)) delete e.assoc; // AutoCAD đã bỏ liên kết
       }
     }
     E.Arrows.solidify(doc); loadSyms(doc, r, hmap); dimSizes(doc);

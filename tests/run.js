@@ -1408,6 +1408,43 @@ console.log('— KHỐI: GRIP ĐỘNG, XOAY, MẢNG, VỊ TRÍ THUỘC TÍNH, AT
   }
 }
 
+console.log('— Mặt cắt liên kết với khối, HATCHEDIT, tách vùng');
+{
+  const H = CAD.Hatch, P = (x, y) => ({ x, y }), Ln = (a, b, c, e) => ({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), hats = (d) => d.entities.filter((e) => e.type === 'hatch'), box = (h) => { const b = H.bboxOf(h); return [b.minx, b.miny, b.maxx, b.maxy].map((v) => +v.toFixed(4)).join(); };
+  const rect = (x, y, w, h) => ({ type: 'pline', closed: true, pts: [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)].map((p) => ({ ...p, b: 0 })) }), C1 = 3000 - Math.PI * 100;
+  const mk = () => { const d = new CAD.Doc(); CAD.curDoc = d; d.blocks.KA = { name: 'KA', base: P(0, 0), ents: [Ln(0, 0, 100, 0), Ln(100, 0, 100, 60), Ln(100, 60, 0, 60), Ln(0, 60, 0, 0), Ln(50, 0, 50, 60), { type: 'circle', layer: '0', c: P(25, 30), r: 10 }] }; const i = d.add({ type: 'insert', name: 'KA', p: P(0, 0), sx: 1, sy: 1, rot: 0 }); return { d, i }; };
+  let { d, i } = mk(); run(d, 'H', [P(5, 5), null]); let h = hats(d)[0]; ok(h.assoc && h.assoc.src.join() === String(i.id), 'biên trong khối: liên kết với tham chiếu');
+  run(d, 'M', [P(0, 0), P(-50, 0)], [i.id]); ok(h.assoc && box(h) === '-50,0,0,60', 'dời khối: mặt cắt theo đúng ô, không nhảy sang ô bên — ' + box(h)); near(E.area(h), C1, 'dời khối: giữ đảo', 1e-6);
+  run(d, 'RO', [P(-50, 0), 90], [i.id]); ok(h.assoc && box(h) === '-110,0,-50,50', 'xoay khối — ' + box(h)); run(d, 'SC', [P(-50, 0), 2], [i.id]); near(E.area(h), 4 * C1, 'co giãn khối', 1e-6);
+  run(d, 'M', [P(0, 0), P(7, 9)], [i.id, h.id]); ok(h.assoc && box(h) === '-163,9,-43,109', 'dời khối cùng mặt cắt: không dời hai lần — ' + box(h));
+  run(d, 'BEDIT', ['KA']); const ci = d.model.find((e) => e.type === 'circle'); ci.r = 20; run(d, 'BCLOSE', ['Save']); h = hats(d)[0]; near(E.area(h), 4 * (3000 - Math.PI * 400), 'sửa định nghĩa khối: mặt cắt cập nhật', 1e-6);
+  run(d, 'E', [], [i.id]); ok(!hats(d)[0].assoc, 'xoá khối: bỏ liên kết');
+  { // khối ghép với nét ngoài khối; khối lồng
+    const q = new CAD.Doc(); CAD.curDoc = q; q.blocks.KD = { name: 'KD', base: P(0, 0), ents: [Ln(0, 0, 0, 60)] }; q.blocks.KN = { name: 'KN', base: P(0, 0), ents: [{ type: 'insert', name: 'KD', layer: '0', p: P(0, 0), sx: 1, sy: 1, rot: 0 }] };
+    const L3 = [Ln(-20, 0, 100, 0), Ln(100, 0, 100, 60), Ln(100, 60, -20, 60)].map((e) => q.add(e)), n = q.add({ type: 'insert', name: 'KN', p: P(0, 0), sx: 1, sy: 1, rot: 0 }); run(q, 'H', [P(50, 30), null]); const k = hats(q)[0]; ok(k.assoc && k.assoc.src.length === 4, 'biên gồm khối và nét rời'); run(q, 'M', [P(0, 0), P(-20, 0)], [n.id]); near(E.area(k), 7200, 'dời khối làm một cạnh: vùng nới ra', 1e-6);
+    q.checkpoint('x'); q.blocks.KD.ents = [Ln(10, 0, 10, 60)]; q.blockVer = (q.blockVer || 0) + 1; H.updateAssoc(q); near(E.area(k), 6600, 'sửa khối lồng bên trong: mặt cắt cập nhật', 1e-6); L3[0].p1.y = 5; H.updateAssoc(q); ok(k.assoc === undefined || E.area(k) !== 6600, 'sửa nét ngoài: vùng cập nhật hoặc bỏ liên kết');
+  }
+  ({ d, i } = mk()); run(d, 'H', ['Select', [i.id], null]); h = hats(d)[0]; ok(h && h.assoc && h.assoc.sel.join() === String(i.id) && h.loops.length === 2, 'HATCH Select khối: đường bao ngoài và vòng tròn'); near(E.area(h), 6000 - Math.PI * 100, 'HATCH Select khối: diện tích', 1e-6); run(d, 'M', [P(0, 0), P(0, 5)], [i.id]); ok(h.assoc && box(h) === '0,5,100,65', 'HATCH Select khối: đi theo khối');
+  for (const [tag, get] of [['DXF 2018', (x) => CAD.DXF.save(x)], ['DWG 2018', (x) => CAD.DWG.write(x, { version: 'AC1032' })], ['DWG 2000', (x) => CAD.DWG.write(x, { version: 'AC1015' })]]) for (const bare of tag === 'DXF 2018' ? [0, 1] : [0]) {
+    ({ d, i } = mk()); run(d, 'H', [P(5, 5), null]); let s = get(d); if (bare) s = s.replace(/1001\r?\nCADIQQ\r?\n(1000\r?\n.*\r?\n)+/g, ''); const z = new CAD.Doc(); CAD.curDoc = z; CAD.DXF.load(z, s); const k = hats(z)[0], j = z.entities.find((e) => e.type === 'insert');
+    ok(k && k.assoc && k.assoc.src.join() === String(j.id), tag + (bare ? ' (chỉ liên kết gốc AutoCAD)' : '') + ': đọc lại liên kết với khối'); run(z, 'M', [P(0, 0), P(-50, 0)], [j.id]); ok(k.assoc && box(k) === '-50,0,0,60', tag + ': dời khối sau khi đọc — ' + box(k));
+  }
+  { // tệp CADIQQ được AutoCAD dời khối rồi lưu: hình mới, XDATA cũ
+    ({ d, i } = mk()); run(d, 'H', [P(5, 5), null]); const k0 = hats(d)[0]; k0.loops = k0.loops.map((l) => l.map((p) => ({ ...p, x: p.x - 50 }))); i.p = P(-50, 0); const z = new CAD.Doc(); CAD.curDoc = z; CAD.DXF.load(z, CAD.DXF.save(d)); const k = hats(z)[0], j = z.entities.find((e) => e.type === 'insert'); ok(k.assoc && H.inside(H.polys(k), k.assoc.seeds[0]), 'điểm chọn cũ nằm ngoài vùng: lấy theo liên kết gốc'); run(z, 'M', [P(0, 0), P(1, 0)], [j.id]); ok(box(k) === '-49,0,1,60', 'dời tiếp: đúng ô — ' + box(k));
+    ({ d, i } = mk()); run(d, 'H', [P(5, 5), null]); i.p = P(70, 0); const y = CAD.DXF.save(d).replace(/(\n *71\r?\n *)1(\r?\n *91\r?\n)/, '$10$2').replace(/(\n *97\r?\n *)1\r?\n *330\r?\n.*(\r?\n)/g, '$10$2'); const w = new CAD.Doc(); CAD.curDoc = w; CAD.DXF.load(w, y); ok(hats(w).length === 1 && !hats(w)[0].assoc, 'AutoCAD đã bỏ liên kết: không gắn lại');
+  }
+  { // HATCHEDIT
+    const q = new CAD.Doc(); CAD.curDoc = q; const [a, b, c, e, f] = [rect(0, 0, 100, 100), rect(20, 20, 60, 60), rect(40, 40, 20, 20), rect(200, 0, 50, 50), rect(300, 0, 10, 10)].map((x) => q.add(x)); run(q, 'H', ['Select', [a.id, b.id, c.id, e.id], null]); const top = q.add(Ln(0, 0, 9, 9)); let k = hats(q)[0]; near(E.area(k), 10000 - 3600 + 400 + 2500, 'mặt cắt hai vùng, đảo lồng');
+    run(q, 'HATCHEDIT', ['separate Hatches'], [k.id]); let L = hats(q); ok(L.length === 2 && L[0] === k && L[0].loops.length === 3 && L[1].loops.length === 1 && L[0].assoc.sel.length === 3 && L[1].assoc.sel.join() === String(e.id) && q.entities.indexOf(L[1]) === q.entities.indexOf(k) + 1 && q.entities[q.entities.length - 1] === top, 'tách vùng: hai mặt cắt, giữ liên kết và thứ tự vẽ'); near(E.area(L[1]), 2500, 'vùng tách ra');
+    run(q, 'M', [P(0, 0), P(0, 10)], [e.id]); ok(box(L[1]) === '200,10,250,60' && box(k) === '0,0,100,100', 'mỗi mặt cắt theo biên của mình'); ok(/một vùng/.test(run(q, 'HE', ['separate Hatches'], [k.id]).join()), 'một vùng: không tách'); q.undo(); q.undo(); ok(hats(q).length === 1 && hats(q)[0].loops.length === 4 && hats(q)[0].assoc, 'hoàn tác tách vùng'); q.redo(); L = hats(q); k = L[0]; ok(L.length === 2, 'làm lại');
+    run(q, 'HE', ['Remove', P(41, 50)], [k.id]); near(E.area(k), 6400, 'bỏ đảo lồng trong cùng'); ok(k.assoc && k.assoc.sel.length === 2, 'bỏ đảo: vẫn liên kết với biên còn lại'); run(q, 'HE', ['ADd', 'Select', [f.id], null], [k.id]); near(E.area(k), 6500, 'thêm đường bao'); ok(k.assoc && k.assoc.sel.includes(f.id), 'thêm đường bao: liên kết');
+    run(q, 'HE', ['Remove', P(20, 50)], [k.id]); near(E.area(k), 10100, 'bỏ đảo: vùng kín lại'); run(q, 'HE', ['Remove', P(0, 50)], [k.id]); ok(box(k) === '300,0,310,10' && /ít nhất/.test(run(q, 'HE', ['Remove', P(300, 5)], [k.id]).join()), 'bỏ cả vùng, không cho bỏ vòng cuối');
+    run(q, 'HE', ['ASsociate', [a.id, b.id]], [k.id]); near(E.area(k), 6400, 'ASsociate: đổi hẳn đường bao'); run(q, 'HE', ['New boundary', P(50, 50), null], [k.id]); near(E.area(k), 400, 'New boundary: chọn điểm'); ok(k.assoc && k.assoc.src.join() === String(c.id), 'New boundary: liên kết'); ok(/đã được tô/.test(run(q, 'HE', ['ADd', P(50, 50), null], [k.id]).join()), 'ADd vào vùng đã tô: báo');
+    run(q, 'HE', ['DIsassociate'], [k.id]); ok(!k.assoc, 'DIsassociate'); const n0 = q.entities.length; run(q, 'HE', ['recreate Boundary', 'Yes'], [k.id]); const w = q.entities[q.entities.length - 1]; ok(q.entities.length === n0 + 1 && w.type === 'pline' && k.assoc.sel.join() === String(w.id), 'recreate Boundary: đa tuyến mới, liên kết'); run(q, 'M', [P(0, 0), P(5, 5)], [w.id]); ok(box(k) === '45,45,65,65', 'theo đường bao mới');
+    run(q, 'HE', ['Pattern', 'SOLID', 'Scale', 3, 'ANgle', 30], [k.id]); ok(k.pat === 'SOLID' && k.scale === 3 && Math.abs(k.ang - G.rad(30)) < 1e-12, 'mẫu, tỉ lệ, góc');
+  }
+  ({ d, i } = mk()); run(d, 'H', [P(5, 5), null]); h = hats(d)[0]; run(d, 'HE', ['ADd', P(25, 30), null], [h.id]); ok(h.loops.length === 1 && Math.abs(E.area(h) - 3000) < 1e-6, 'tô thêm vào đảo của chính mặt cắt: lỗ được lấp'); ok(!h.assoc || (() => { run(d, 'M', [P(0, 0), P(3, 0)], [i.id]); return Math.abs(E.area(h) - 3000) < 1e-6; })(), 'lấp đảo trong khối: không quay lại sau khi dời');
+}
 console.log('— MẶT CẮT LIÊN KẾT, GRADIENT, MẪU .PAT');
 {
   const HT = CAD.Hatch; const V = CAD.Commands.vars;

@@ -38,22 +38,6 @@
     }
     return out;
   }
-  /** Các đối tượng biên tạo nên một vòng: trung điểm mỗi cạnh nằm trên đối tượng nào */
-  function loopSources(loop, ents) {
-    if (!ents.length) return [];
-    let b = G.bboxEmpty(); for (const p of loop) b = G.bboxUnion(b, { minx: p.x, miny: p.y, maxx: p.x, maxy: p.y });
-    const tol = 1e-6 * (1 + Math.hypot(b.maxx - b.minx, b.maxy - b.miny)); const out = [];
-    for (const g of edgesOf(loop)) {
-      let m;
-      if (g.k === 'L') m = G.mid(g.a, g.b);
-      else { const am = G.rad(g.ccw ? (g.s + g.e) / 2 : -(g.s + g.e) / 2); m = { x: g.c.x + g.r * Math.cos(am), y: g.c.y + g.r * Math.sin(am) }; }
-      let best = null, bd = tol;
-      for (const o of ents) { const d = E.hitDist(o, m, null); if (d <= bd) { bd = d; best = o; } }
-      if (best && !out.includes(best)) out.push(best);
-    }
-    return out;
-  }
-
   function dimOverride(e, st) {
     if (e.txt) return clean(e.txt);
     const t = e.tol; if (!t || !t.mode || t.mode === 'none') return '';
@@ -591,7 +575,7 @@
         const srcEnts = [];
         for (const id of [...(e.assoc.src || []), ...(e.assoc.sel || [])]) { const o = byId.get(id); if (!o) continue; srcEnts.push(o); refOf(o); }
         hatchIds.set(e, byId);
-        const loopSrc = e.loops.map((l) => loopSources(l, srcEnts));
+        const loopSrc = e.loops.map((l) => CAD.Hatch.loopSources(l, srcEnts, doc));
         if (loopSrc.some((x) => x.length)) {
           const hh = refOf(e); hatchNat.set(e, loopSrc);
           for (const o of new Set(loopSrc.flat())) { let r = reactors.get(o); if (!r) reactors.set(o, (r = [])); r.push(hh); }
