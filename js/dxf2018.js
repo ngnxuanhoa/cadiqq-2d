@@ -213,6 +213,8 @@
       } else CAD.DXF.lastWarnings.push('Khối động "' + blk.name + '": ' + (ok ? 'đối tượng của ràng buộc không ghi lại được' : unknown ? 'có loại tham số chưa hỗ trợ (' + unknown[0] + ')' : 'định nghĩa đã sửa') + (hasDims(blk) ? ', đồ thị được dựng lại cùng ràng buộc, tham số kích thước, grip và bảng thuộc tính' : BK.isDyn(blk) ? ', đồ thị được dựng lại từ các tham số' : ', đồ thị AutoCAD không được giữ'));
       rawPlans.set(blk, P); return P;
     };
+    /** Tâm của Scale / Rotate như AutoCAD ghi (mã 1011): độ lệch khỏi điểm gốc của tham số, hoặc chính tâm đó khi độc lập */
+    const baseOf = (a) => { const o = a.off || { x: 0, y: 0 }, b = a.bp; return a.dep || !b ? o : { x: b.x + o.x, y: b.y + o.y }; };
     const rawIsH = (c) => (c >= 320 && c <= 369) || (c >= 390 && c <= 399) || c === 1005;
     const rawIsI = (c) => (c >= 60 && c <= 79) || (c >= 90 && c <= 99) || (c >= 160 && c <= 179) || (c >= 270 && c <= 299) || (c >= 370 && c <= 389) || (c >= 400 && c <= 409) || (c >= 420 && c <= 429) || (c >= 440 && c <= 459) || (c >= 1060 && c <= 1071);
     const rawWrite = (recs, hs, tok) => recs.forEach(([t, g], i) => {
@@ -322,7 +324,8 @@
       const reach = (from, to) => { const seen = new Set(); const st = [from]; while (st.length) { const x = st.pop(); if (x === to) return true; if (seen.has(x)) continue; seen.add(x); for (const y of nodes) if (y.inp.some((i) => i.src === x)) st.push(y); } return false; };
       for (const [n, a] of deps) {
         n.dep = []; const ids = [...new Set([...(a.prm || []), ...(a.pp || []).map((q) => q[0])])];
-        for (const id of ids) { const q = pn.get(id); if (!q || q === n.dn) continue; if (!reach(q, n)) q.inp.push({ src: n, n: 1 }); n.dep.push(q); }
+        for (const k of a.ka || []) { const t = deps.find((q) => q[1].k === k); if (t && t[0] !== n && !ids.includes(t[0])) ids.push(t[0]); } // hành động Scale / Rotate nằm trong tập chọn: tâm phóng, tâm xoay của nó đi theo
+        for (const id of ids) { const q = typeof id === 'object' ? id : pn.get(id); if (!q || q === n.dn) continue; if (!reach(q, n)) q.inp.push({ src: n, n: 1 }); n.dep.push(q); }
         if (n.type === 'BLOCKSTRETCHACTION') n.pp = (a.pp || []).filter((x) => n.dep.includes(pn.get(x[0]))).map((x) => [pn.get(x[0]), x[1]]);
       }
       // bảng tra: tham số tra (nhãn + grip) và hành động tra nối hai chiều với các tham số có cột
@@ -493,7 +496,7 @@
         const sel = [...hs(n.st ? n.st.map((q) => q[0]) : n.ents || []), ...dep.flatMap((q) => [q.h, ...[q.bg, q.eg].filter(Boolean).map((g) => g.h)])];
         head(n); elem(n.name); w(100, 'AcDbBlockAction'); wi(70, dep.length); for (const q of dep) wi(91, q.id); wi(71, sel.length); for (const hh of sel) w(330, hh);
         p3(1010, lab(n.dn.P.p2 || n.dn.P.p1));
-        const withBase = () => { const bid = n.bn ? n.bn.id : pid; w(100, 'AcDbBlockActionWithBasePt'); wi(92, bid); wi(93, bid); w(301, 'UpdatedBaseX'); w(302, 'UpdatedBaseY'); p3(1011, a.dep ? a.off || { x: 0, y: 0 } : { x: 0, y: 0 }); wi(280, a.dep ? 1 : 0); p3(1012, a.dep ? { x: 0, y: 0 } : a.bp || { x: 0, y: 0 }); };
+        const withBase = () => { const bid = n.bn ? n.bn.id : pid; w(100, 'AcDbBlockActionWithBasePt'); wi(92, bid); wi(93, bid); w(301, 'UpdatedBaseX'); w(302, 'UpdatedBaseY'); p3(1011, baseOf(a)); wi(280, a.dep ? 1 : 0); p3(1012, { x: 0, y: 0 }); };
         if (n.type === 'BLOCKMOVEACTION') { w(100, 'AcDbBlockMoveAction'); wi(92, pid); w(301, a.px || 'XDelta'); wi(93, pid); w(302, a.py || 'YDelta'); w(140, a.mul == null ? 1 : a.mul); w(141, a.ang || 0); wi(280, 0); }
         else if (n.type === 'BLOCKSTRETCHACTION') {
           const f = n.frame; w(100, 'AcDbBlockStretchAction'); wi(92, pid); w(301, a.px || 'EndXDelta'); wi(93, pid); w(302, a.py || 'EndYDelta');
@@ -562,7 +565,7 @@
         else if (n.type === 'BLOCKFLIPGRIP') { const v = P.A.gv(e)[n.par.P.id]; g.push([70, 0], [70, v ? 1 : 0]); rec.push([n, XTAG.flipgrip, g]); }
         else if (n.type === 'BLOCKALIGNMENTGRIP') { g.push([70, mir.has(n.par) ? 1 : 0]); rec.push([n, XTAG.algrip, g]); }
         else if (n.type === 'BLOCKSTRETCHACTION' || n.type === 'BLOCKMOVEACTION') { g.push([40, 0]); rec.push([n, XTAG[n.type === 'BLOCKMOVEACTION' ? 'move' : 'stretch'], g]); }
-        else if (n.type === 'BLOCKSCALEACTION' || n.type === 'BLOCKROTATEACTION') { pts([n.a.dep ? n.a.off || Z : n.a.bp || Z]); rec.push([n, XTAG[n.type === 'BLOCKSCALEACTION' ? 'scale' : 'rotA'], g]); }
+        else if (n.type === 'BLOCKSCALEACTION' || n.type === 'BLOCKROTATEACTION') { pts([(n.a.k && DS.bases && DS.bases[n.a.k]) || baseOf(n.a)]); rec.push([n, XTAG[n.type === 'BLOCKSCALEACTION' ? 'scale' : 'rotA'], g]); }
       }
       emitRep(rec, insH, xdh, defBrH);
     };
@@ -707,7 +710,7 @@
       // Lật: tham số và hành động trong tập chọn của hành động lật bị đối xứng (lẻ lần): pháp tuyến đổi dấu, góc của hành động kéo giãn / dời đổi chiều
       const mir = new Set(), av = new Map(), ag = new Map(), sc = new Map(); { const R = blk.xg.recs, at = (g, s, c) => { for (let i = Math.max(0, g.indexOf(s) + 1); i + 1 < g.length && g[i] !== 100; i += 2) if (g[i] === c) return g[i + 1]; return null; };
         for (const [t, g] of R) if (t === 'BLOCKFLIPACTION' && xt.get(+at(g, 'AcDbBlockFlipAction', 92))) for (let i = g.indexOf('AcDbBlockAction') + 1; i + 1 < g.length && g[i] !== 100; i += 2) if (g[i] === 91) { const id = +g[i + 1]; if (mir.has(id)) mir.delete(id); else mir.add(id); }
-        for (const [t, g] of R) { const s = t === 'BLOCKSTRETCHACTION' ? 'AcDbBlockStretchAction' : t === 'BLOCKMOVEACTION' ? 'AcDbBlockMoveAction' : null; if (s) { const id = rawId(g), a = +at(g, s, 141) || 0; av.set(id, [t === 'BLOCKMOVEACTION' ? 'move' : 'stretch', mir.has(id) && a ? 2 * Math.PI - a : a]); } else if (t === 'BLOCKSCALEACTION') { const s2 = 'AcDbBlockActionWithBasePt', k = +at(g, s2, 280) === 1 ? 1012 : 1011; sc.set(rawId(g), { x: (+at(g, s2, k) || 0) - sh.x, y: (+at(g, s2, k + 10) || 0) - sh.y }); } else if (t === 'BLOCKALIGNMENTPARAMETER') { const id = +at(g, 'AcDbBlock2PtParameter', 91); if (id) ag.set(id, mir.has(rawId(g)) ? 1 : 0); } } }
+        for (const [t, g] of R) { const s = t === 'BLOCKSTRETCHACTION' ? 'AcDbBlockStretchAction' : t === 'BLOCKMOVEACTION' ? 'AcDbBlockMoveAction' : null; if (s) { const id = rawId(g), a = +at(g, s, 141) || 0; av.set(id, [t === 'BLOCKMOVEACTION' ? 'move' : 'stretch', mir.has(id) && a ? 2 * Math.PI - a : a]); } else if (t === 'BLOCKSCALEACTION') { const s2 = 'AcDbBlockActionWithBasePt', k = +at(g, s2, 280) === 1 ? 1012 : 1011; sc.set(rawId(g), (AR && AR.bases['k' + rawId(g)]) || { x: (+at(g, s2, k) || 0) - sh.x, y: (+at(g, s2, k + 10) || 0) - sh.y }); } else if (t === 'BLOCKALIGNMENTPARAMETER') { const id = +at(g, 'AcDbBlock2PtParameter', 91); if (id) ag.set(id, mir.has(rawId(g)) ? 1 : 0); } } }
       const have = new Set(); if (e.xr) for (const [t, g] of e.xr.recs) if (t === 'DICTIONARY') for (let i = 0; i < g.length; i += 2) if (g[i] === 3) have.add(+g[i + 1]);
       if (!e.xr || [...av.keys(), ...ag.keys()].some((id) => !have.has(id))) { const rec = []; // (dữ liệu do bản cũ ghi thiếu phần của hành động: ghi mới)
  const Z0 = [[10, 0], [20, 0], [30, 0]];

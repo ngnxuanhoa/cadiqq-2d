@@ -818,7 +818,8 @@
         const numOk = (v, d) => { const x = pf(v ?? d); return isFinite(x) ? x : NaN; };
         for (const o of nodes) {
           const t = o.type; if (!/ACTION$/.test(t)) continue;
-          const prm = sec(o, 'AcDbBlockAction').filter((q) => q[0] === 91).map((q) => pi(q[1])); const keys = ents(selOf(o));
+          const isAct = (i, re) => { const q = ids.get(i); return !!q && re.test(q.type); }, p91 = sec(o, 'AcDbBlockAction').filter((q) => q[0] === 91).map((q) => pi(q[1])), prm = p91.filter((i) => !isAct(i, /ACTION$/)), ka = p91.filter((i) => isAct(i, /^BLOCK(SCALE|ROTATE)ACTION$/)).map((i) => 'k' + i);
+          const put = (x) => { if (ka.length) x.ka = ka; if (x.t === 'scale' || x.t === 'rot') x.k = 'k' + idOf(o); acts.push(x); }; const keys = ents(selOf(o));
           const drv = (pid, kinds) => { const pr = P.get(pid); return pr && kinds.includes(pr.t) ? pr : null; };
           const deltaProps = (a) => { const px = String(sv(a, 301) || ''), py = String(sv(a, 302) || ''); return pi(sv(a, 92)) !== pi(sv(a, 93)) || !/^(End|Base)?XDelta$/i.test(px) || !/^(End|Base)?YDelta$/i.test(py) ? null : { px, py }; };
           const wb = () => { const w = sec(o, 'AcDbBlockActionWithBasePt'); return { bpid: pi(sv(w, 92)), dep: pi(sv(w, 280) || 0) === 1, off: spt(w, 1011) || { x: 0, y: 0 }, bp: spt(w, 1012) || { x: 0, y: 0 } }; };
@@ -833,21 +834,21 @@
               for (const [c, v] of a) { if (c === 75) ph = 1; else if (c === 140) ph = 2; else if (ph === 1 && c === 95) { cur = [pi(v), []]; pp.push(cur); } else if (ph === 1 && c === 76) left = pi(v); else if (ph === 1 && c === 94 && cur && left > 0) { cur[1].push(pi(v)); left--; } }
               if (pp.length) act.pp = pp;
             }
-            acts.push(act);
+            put(act);
           } else if (t === 'BLOCKSCALEACTION') {
             const a = sec(o, 'AcDbBlockScaleAction'); const pid = pi(sv(a, 94)); const pr = drv(pid, ['lin', 'xy']); if (!pr) return no(8);
-            acts.push(Object.assign({ t: 'scale', pid, keys, prm }, wb()));
+            put(Object.assign({ t: 'scale', pid, keys, prm }, wb()));
           } else if (t === 'BLOCKROTATEACTION') {
             const pid = pi(sv(sec(o, 'AcDbBlockRotationAction'), 94)); if (!drv(pid, ['rot'])) return no(9);
-            acts.push(Object.assign({ t: 'rot', pid, keys, prm }, wb()));
+            put(Object.assign({ t: 'rot', pid, keys, prm }, wb()));
           } else if (t === 'BLOCKFLIPACTION') {
             const pid = pi(sv(sec(o, 'AcDbBlockFlipAction'), 92)); if (!drv(pid, ['flip'])) return no(10);
-            acts.push({ t: 'flip', pid, keys, prm });
+            put({ t: 'flip', pid, keys, prm });
           } else if (t === 'BLOCKARRAYACTION') {
             const a = sec(o, 'AcDbBlockArrayAction'); const pid = pi(sv(a, 92)); const pr = drv(pid, ['lin', 'xy']); if (!pr || !keys.length) return no(11);
             const act = { t: 'array', pid, keys };
             if (pr.t === 'lin') { act.gap = pf(sv(a, 141)); if (!(act.gap > 0)) return no(12); } else { act.gx = pf(sv(a, 141)); act.gy = pf(sv(a, 140)); if (!(act.gx > 0 && act.gy > 0)) return no(13); }
-            acts.push(act);
+            put(act);
           } else if (t === 'BLOCKLOOKUPACTION') {
             if (hasCN && !T('LOOKUPPARAMETER').length) continue;
             const a = sec(o, 'AcDbBlockLookupAction'); const nr = pi(sv(a, 92)), nc = pi(sv(a, 93)); const vals = a.filter((q) => q[0] === 302).map((q) => String(q[1]));
@@ -865,6 +866,7 @@
             look.push(Object.assign(lookInfo(cols), { rows }));
           }
         }
+        { const used = new Set(acts.flatMap((a) => a.ka || [])); for (const a of acts) if (a.k && !used.has(a.k)) delete a.k; } // chỉ giữ mã của hành động được hành động khác kéo theo
         const dyn = { ag: { params, acts } }; CAD.Blocks.setLookTables(dyn, look);
         return { dyn, map };
       };
@@ -913,7 +915,10 @@
         const fm = B.insMatrix(fake, M.blk); const mine = B.dynEnts(M.blk, fake, doc).map((x) => E.transform(E.clone(x), fm)); const b1 = box(mine), b2 = box(ub.ents);
         if (!G.bboxValid(b1) || !G.bboxValid(b2)) return null;
         const tol = 1e-4 * Math.max(1, b2.maxx - b2.minx, b2.maxy - b2.miny);
-        if (['minx', 'miny', 'maxx', 'maxy'].some((k) => Math.abs(b1[k] - b2[k]) > tol) || mine.filter((x) => x.type !== 'attdef').length !== ub.ents.filter((x) => x.type !== 'attdef').length) { if (CAD.DXF.dynDbg) CAD.DXF.dynDbg(M.blk.name, uName, v, b1, b2, mine.length, ub.ents.length); return null; }
+        const KS = ['minx', 'miny', 'maxx', 'maxy'], far = (p, q) => KS.some((k) => Math.abs(p[k] - q[k]) > tol);
+        /** Từng nét phải trùng chỗ: cùng khung bao chung vẫn có thể lệch bên trong (viên bi của ổ lăn) */
+        const same = () => { const L = new Map(); for (const x of ub.ents) if (x.type !== 'attdef') { if (!L.has(x.type)) L.set(x.type, []); L.get(x.type).push(E.bbox(x, doc)); } return mine.every((x) => { if (x.type === 'attdef') return true; const q = L.get(x.type), b = E.bbox(x, doc), i = q ? q.findIndex((c) => !far(b, c)) : -1; if (i < 0) return false; q.splice(i, 1); return true; }); };
+        if (far(b1, b2) || mine.filter((x) => x.type !== 'attdef').length !== ub.ents.filter((x) => x.type !== 'attdef').length || !same()) { if (CAD.DXF.dynDbg) CAD.DXF.dynDbg(M.blk.name, uName, v, b1, b2, mine.length, ub.ents.length); return null; }
       } catch (err) { if (CAD.DXF.dynDbg) CAD.DXF.dynDbg(M.blk.name, uName, v, String(err)); return null; }
       return { name: M.blk.name, v };
     }

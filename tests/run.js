@@ -3408,6 +3408,34 @@ console.log('— Ràng buộc trên bản vẽ: kích thước, elip, spline, ch
   const u = new CAD.Doc(); u.cp = { vars: [{ n: 'K1', x: '', v: 7, u: 1 }] }; const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save(u)); ok(q.cp && q.cp.vars[0].n === 'K1' && q.cp.vars[0].v === 7 && q.cp.vars[0].u, 'bản vẽ chỉ có tham số người dùng'); CAD.curDoc = null;
 }
 
+/* ---------- Khối động có tham số điểm kéo theo lẫn nhau (khối đường của AutoCAD) ---------- */
+console.log('— Khối động có tham số điểm kéo theo lẫn nhau');
+{
+  const B = CAD.Blocks, E = CAD.E, P = (x, y) => ({ x, y }), L0 = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, d = new CAD.Doc(); CAD.curDoc = d;
+  const l = (bk, a, b, c, e) => Object.assign({ type: 'line', bk, p1: P(a, b), p2: P(c, e) }, L0), st = (pid, sel, x0, y0, x1, y1, o) => Object.assign({ t: 'stretch', pid, px: 'EndXDelta', py: 'EndYDelta', frame: { minx: x0, maxx: x1, miny: y0, maxy: y1 }, sel, prm: [] }, o);
+  // rộng 80, dài 50; điểm A ở góc: rộng, dài kéo A đi, còn A lại dời cả hình
+  d.blocks.DUONG = { name: 'DUONG', base: P(0, 0), ents: [l('a', 0, 40, 50, 40), l('b', 0, -40, 50, -40), l('c', 0, 0, 50, 0)], dyn: { ag: { params: [{ id: 1, t: 'lin', p1: P(0, -40), p2: P(0, 40), name: 'Rong', label: 'Rong' }, { id: 2, t: 'lin', p1: P(0, 0), p2: P(50, 0), name: 'Dai', label: 'Dai' }, { id: 3, t: 'pt', p1: P(50, 40), name: 'A', label: 'A' }], acts: [
+    { t: 'move', pid: 3, px: 'XDelta', py: 'YDelta', keys: ['a', 'b', 'c'], prm: [1, 2] }, st(1, ['a'], -10, 30, 60, 50, { prm: [3], pp: [[3, [0]]] }), st(2, ['a', 'b', 'c'], 40, -50, 60, 50, { prm: [3], pp: [[3, [0]]] })] } } };
+  // tâm phóng độc lập của Scale đi theo Move có chọn cả hành động Scale
+  d.blocks.PHONG = { name: 'PHONG', base: P(0, 0), ents: [Object.assign({ type: 'circle', bk: 's', c: P(100, 0), r: 5 }, L0)], dyn: { ag: { params: [{ id: 4, t: 'lin', p1: P(0, 0), p2: P(50, 0), name: 'Xa', label: 'Xa' }, { id: 5, t: 'lin', p1: P(0, 50), p2: P(10, 50), name: 'To', label: 'To' }], acts: [
+    { t: 'move', pid: 4, px: 'EndXDelta', py: 'EndYDelta', keys: ['s'], ka: ['ks'], prm: [] }, { t: 'scale', pid: 5, keys: ['s'], k: 'ks', dep: false, bp: P(100, 0), prm: [] }] } } }; d.blockVer++;
+  const ins = (name, x, gv) => d.add(Object.assign({ type: 'insert', name, p: P(x, 0), sx: 1, sy: 1, rot: 0 }, L0, gv ? { dyn: { gv } } : {})), box = (e, q) => { const b = E.bbox(e, q || d); return [b.minx, b.miny, b.maxx, b.maxy].map((v) => +v.toFixed(4) || 0).join(' '); }, segs = (e, q) => B.resolvedEnts(e, q).map((x) => [x.p1.x, x.p1.y, x.p2.x, x.p2.y].map((v) => +v.toFixed(4) || 0).join(' ')).sort().join(' | ');
+  const a = ins('DUONG', 0), b = ins('DUONG', 1000, { 1: 180, 2: 90 }), c = ins('PHONG', 2000, { 4: 80, 5: 20 });
+  ok(segs(b, d) === '0 -40 90 -40 | 0 0 90 0 | 0 140 90 140', 'rộng đẩy nét ra ngoài khung của Dài, Dài vẫn kéo đủ ba nét — ' + segs(b, d)); ok(box(c) === '2120 -10 2140 10', 'tâm phóng đi theo Move — ' + box(c));
+  { const g = B.agDiff(d.blocks.DUONG, { 1: { p1: P(0, -40), p2: P(0, 140) }, 2: { p1: P(0, 0), p2: P(90, 0) }, 3: { p1: P(90, 140) } }, d); near(g[1], 180, 'vị trí AutoCAD lưu → Rộng'); near(g[2], 90, 'vị trí AutoCAD lưu → Dài'); ok(!g[3], 'điểm A đi theo Rộng, Dài: không phải người dùng dời — ' + JSON.stringify(g)); }
+  const same = (raw, tag) => { const q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, raw); const I = q.model.filter((e) => e.type === 'insert'); [a, b, c].forEach((o, i) => { CAD.curDoc = d; const w = box(o); CAD.curDoc = q; ok(box(I[i], q) === w, `${tag}: hình ${i} — ${box(I[i], q)} / ${w}`); }); CAD.curDoc = q; return [q, I]; };
+  const raw = CAD.DXF.save(d), only = raw.replace(/1001\r?\nCADIQQ\r?\n(1000\r?\n.*\r?\n)+/g, '');
+  for (const [src, tag] of [[raw, 'DXF'], [CAD.DWG.write(d, { version: 'AC1032' }), 'DWG'], [only, 'chỉ có đồ thị AutoCAD']]) {
+    const [q, I] = same(src, tag), e = I[1]; B.linkRef(e, q); const D = q.blocks[e.name.toUpperCase()].dyn, id = (n) => D.ag.params.find((p) => p.label === n).id; near(e.dyn.gv[id('Rong')], 180, tag + ': đọc lại Rộng'); near(e.dyn.gv[id('Dai')], 90, tag + ': đọc lại Dài');
+    run(q, 'DYNPROP', [{ id: e.id, pt: P(1000, 0) }, 'Parameter', 'Rong', 100]); ok(box(e, q) === '1000 -40 1090 60', tag + ': đổi tiếp Rộng — ' + box(e, q)); CAD.curDoc = d;
+  }
+  { const q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, only); const A = q.blocks.PHONG.dyn.ag.acts, m = A.find((x) => x.t === 'move'), s = A.find((x) => x.t === 'scale'); ok(m.ka && m.ka[0] === s.k && !m.prm.length, 'ghi và đọc lại: Move kéo theo tâm phóng'); near((s.bp ? s.bp.x : 0) + (s.off ? s.off.x : 0), 100, 'tâm phóng độc lập'); CAD.curDoc = d; }
+  // khối *U có nét lệch bên trong dù khung bao vẫn vậy: giữ hình của AutoCAD, không nhận giá trị
+  { const t = only.replace(/\r/g, ''), n = t.split(/\n *10\n0(?:\.0)?\n *20\n0(?:\.0)?\n *30\n0(?:\.0)?\n *11\n90(?:\.0)?\n *21\n0(?:\.0)?\n/).length - 1; ok(n >= 1, 'tìm thấy nét giữa trong *U ' + n);
+    const q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, t.replace(/(\n *10\n0(?:\.0)?\n *20\n)0(?:\.0)?(\n *30\n0(?:\.0)?\n *11\n90(?:\.0)?\n *21\n)0(?:\.0)?\n/g, '$17.0$27.0\n')); const e = q.model.filter((x) => x.type === 'insert')[1]; ok(e.name[0] === '*' && segs(e, q).includes('0 7 90 7'), 'nét bên trong lệch: giữ khối *U — ' + e.name + ' ' + segs(e, q)); }
+  CAD.curDoc = null;
+}
+
 /* ---------- Đo bán kính, đường kính, góc của đối tượng trong khối; khối rất lớn vẽ bằng GPU ---------- */
 console.log('— Đo kích thước trong khối; khối lớn');
 {
