@@ -3465,6 +3465,35 @@ console.log('— Đo kích thước trong khối; khối lớn');
     ok(n > 10 && n < 1e4 && tot(A) === tot(B) && A.rest.length === B.rest.length && B.bk.part.get(b1).length === 1, 'dựng ngầm chia lát trong khối lớn: đủ nét như dựng một lần — ' + n); }
   CAD.curDoc = null;
 }
+{ // khối mẫu của Autodesk: đường phụ ẩn trong ràng buộc (Hex Head Bolt), bảng thuộc tính lái tham số XY có mảng (Parking)
+  const P = (x, y) => ({ x, y }), B = CAD.Blocks, X = CAD.Cons, E = CAD.E, d = new CAD.Doc(); CAD.curDoc = d; const L = (bk, a, b, o) => Object.assign({ type: 'line', layer: '0', bk, p1: P(...a), p2: P(...b) }, o);
+  const strip = (s) => s.replace(/1001\r?\nCADIQQ\r?\n(1000\r?\n.*\r?\n)+/g, ''), box = (e, q) => { const b = E.bbox(e, q); return [b.minx, b.miny, b.maxx, b.maxy].map((v) => +v.toFixed(3) + 0).join(' '); };
+  // bulông: thân nằm ngang nhờ song song với trục phụ ẩn (mang số thẻ 54)
+  d.blocks.BL = { name: 'BL', base: P(0, 0), ents: [L('a', [0, 0], [50, 0])], cg: [L('h2AD9', [-10, 3], [60, 3], { et: 54 })], cons: [{ k: 'par', r: [['a', 'c'], ['h2AD9', 'c']] }, { k: 'fix', r: [['a', 'a']] }, { k: 'fix', r: [['h2AD9', 'c']] }, { k: 'da', r: [['a', 'a'], ['a', 'b']], n: 'Dai', pos: P(25, 10) }],
+    dyn: { cp: { vars: [{ n: 'Dai', x: '', v: 50, id: 1, t: 'dist', g: 2 }] } } };
+  // ô đỗ: mảng theo tham số XY (điểm cuối ở phía Y âm), bảng nhãn + bề rộng, không bắt buộc khớp dòng
+  d.blocks.OD = { name: 'OD', base: P(0, 0), ents: [L('a', [0, 0], [0, -5]), L('b', [3, 0], [3, -5])], dyn: { ag: { params: [{ id: 1, t: 'xy', p1: P(0, 0), p2: P(3, -5), name: 'XY', label: 'XY', lx: 'Rong', ly: 'Sau' }], acts: [{ t: 'array', pid: 1, px: 'EndXDelta', py: 'EndYDelta', gx: 3, gy: 5, sel: ['a', 'b'], keys: ['a', 'b'], prm: [] }] },
+    cp: { vars: [{ n: 'SoO', x: '', v: '1 o', id: 26, t: 'text', u: 1 }], table: { cols: ['SoO', '@1.x'], rows: [['1 o', 3], ['2 o', 6], ['3 o', 9]], free: 1, name: 'Block Table1', gp: P(0, 0) } } }, cons: [{ k: 'ver', r: [['a', 'c']] }, { k: 'ver', r: [['b', 'c']] }] }; d.blockVer++;
+  const e = d.add({ type: 'insert', layer: '0', name: 'BL', p: P(0, 0), sx: 1, sy: 1, rot: 0 }), o = d.add({ type: 'insert', layer: '0', name: 'OD', p: P(100, 0), sx: 1, sy: 1, rot: 0 }), row = (r, i) => { const R = B.cpRef(r, CAD.curDoc), T = R.def.dyn.cp.table; return B.setCp(r, CAD.curDoc, Object.fromEntries(T.cols.map((n, k) => [n, T.rows[i][k]]))); };
+  ok(B.setCp(e, d, { Dai: 80 }) === null && box(e, d) === '0 0 80 0', 'giải theo đường phụ ẩn: ' + box(e, d)); ok(!B.dynEnts(d.blocks.BL, e, d).some((x) => x.bk === 'h2AD9') && E.prims(e, d).length === 1, 'đường phụ không hiện');
+  { const hid = new Set(), A = B.resolvedEnts(e, d, hid); ok(A.length === 2 && hid.size === 1 && [...hid][0].et === 54, 'khối *U mang theo đường phụ ẩn'); }
+  ok(row(o, 2) === null && box(o, d) === '100 -5 109 0' && B.cpRow(B.cpRef(o, d), o) === 2, 'chọn 3 ô: ' + box(o, d)); ok(B.colName(d.blocks.OD, '@1.x') === 'Rong' && B.colVals(B.cpRef(o, d), o)[1] === 9 && B.xySign(d.blocks.OD.dyn.ag.params[0], 'y') === -1, 'tên và giá trị cột lái tham số XY');
+  B.keepPlace(o, d, () => { o.dyn = Object.assign({}, o.dyn, { gv: { 1: { x: 9, y: -11 } } }); }); ok(box(o, d) === '100 -10 109 0' && B.cpRow(B.cpRef(o, d), o) === 2, 'đổi chiều sâu: hai hàng, vẫn khớp dòng');
+  B.keepPlace(o, d, () => { o.dyn = Object.assign({}, o.dyn, { gv: { 1: { x: 10, y: -11 } } }); }); ok(o.dyn.cv.SoO === 'Custom' && B.cpRow(B.cpRef(o, d), o) === -1 && box(o, d) === '100 -10 109 0', 'đổi lẻ bề rộng: nhãn thành Custom');
+  { const q = E.clone(o); q.dyn = { gv: { 1: { x: 9, y: -3 } } }; ok(B.dynEnts(d.blocks.OD, q, d).length === 2, 'một chiều ngắn hơn bước: không lặp chiều nào (như AutoCAD)'); }
+  ok(row(o, 1) === null, 'về dòng 2'); const want = [box(e, d), box(o, d)]; ok(want[1] === '100 -10 106 0', '2 cột × 2 hàng');
+  // ghi rồi đọc lại: theo dữ liệu CADIQQ và chỉ theo dữ liệu AutoCAD
+  const x = CAD.DXF.save(d, { version: 'AC1032' }), fs2 = [['DXF', x], ['DXF, đồ thị AutoCAD', strip(x)], ['DXF R12', CAD.DXF.save(d, { version: 'AC1009' })], ['DWG', CAD.DWG.write(d, { version: 'AC1032' })]];
+  ok(/ACAD_BCONSTRUCTION\r?\n1070\r?\n1\r?\n/.test(x) && /UpdatedDistanceX/.test(x) && /305\r?\nSau\r?\n306\r?\nRong/.test(x.replace(/^ +/gm, '')), 'DXF: đánh dấu hình dựng, cột UpdatedDistanceX, nhãn hai trục');
+  for (const [nm, s] of fs2) { const q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, s); const M = q.model.filter((z) => z.type === 'insert'), R = M.map((z) => B.cpRef(z, q)); ok(M.length === 2 && M.every((z, i) => box(z, q) === want[i]), nm + ': đúng hình — ' + M.map((z) => box(z, q)).join(' | '));
+    ok(R.every(Boolean) && (R[0].def.cg || []).length === 1 && B.cpRow(R[1], M[1]) === 1, nm + ': còn đường phụ ẩn và bảng'); if (!R.every(Boolean)) continue;
+    ok(B.setCp(M[0], q, { Dai: 65 }) === null && box(M[0], q) === '0 0 65 0' && row(M[1], 2) === null && box(M[1], q) === '100 -10 109 0', nm + ': đổi tiếp được — ' + box(M[0], q) + ' | ' + box(M[1], q)); }
+  CAD.curDoc = d;
+  // Block Editor: đường phụ hiện ra để sửa, lưu lại thì ẩn như cũ
+  run(d, 'BEDIT', ['BL']); { const g = d.model.filter((z) => z.cst); ok(d.model.length === 2 && g.length === 1 && g[0].lt === 'DASHED', 'BEDIT hiện đường phụ'); } run(d, 'BCLOSE', ['Save']); ok(d.blocks.BL.ents.length === 1 && d.blocks.BL.cg.length === 1 && d.blocks.BL.cg[0].et === 54 && !('cst' in d.blocks.BL.cg[0]) && d.blocks.BL.cg[0].lt !== 'DASHED' && d.blocks.BL.cons.length === 4, 'lưu: đường phụ lại ẩn, còn đủ ràng buộc');
+  run(d, 'BEDIT', ['OD']); run(d, 'BCLOSE', ['Save']); ok(d.blocks.OD.dyn.cp.table && d.blocks.OD.dyn.cp.table.cols.join() === 'SoO,@1.x', 'sửa khối: giữ cột lái tham số XY');
+  run(d, 'BEDIT', ['BL']); d.remove(d.model.filter((z) => z.cst).map((z) => z.id)); run(d, 'BCLOSE', ['Save']); ok(!d.blocks.BL.cg && !d.blocks.BL.cons.some((c) => c.k === 'par'), 'xoá đường phụ: bỏ ràng buộc theo nó'); CAD.curDoc = null;
+}
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

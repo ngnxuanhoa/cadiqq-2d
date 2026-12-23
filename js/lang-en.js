@@ -1090,5 +1090,6 @@
     'Để tự do': 'Free',
     'Bỏ ghi đè': 'Clear overrides',
     'Đưa chữ về chỗ cũ': 'Reset text position',
+    'Bảng cần thêm một cột chữ hoặc một cột tham số kích thước.': 'The table also needs a text column or a dimensional parameter column.',
   };
 })(globalThis.CAD = globalThis.CAD || {});

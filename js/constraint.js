@@ -475,6 +475,8 @@
   const remap = (cons, to) => { const L = []; for (const c of cons || []) if (c.r.every((r) => to.has(r[0]))) L.push(Object.assign({}, c, { r: c.r.map((r) => [to.get(r[0]), r[1]]) })); return L; };
   /** Bảng khoá bk → đối tượng của một định nghĩa (khoá trùng: bỏ) */
   const keyMap = (ents) => { const m = new Map(), dup = new Set(); for (const e of ents) if (e.bk) { if (m.has(e.bk)) dup.add(e.bk); m.set(e.bk, e); } for (const k of dup) m.delete(k); return m; };
+  /** Đối tượng của khối kèm đường phụ ẩn (blk.cg: hình dựng chỉ để ràng buộc, không vẽ) */
+  const allEnts = (blk, list) => (blk.cg && blk.cg.length ? (list || blk.ents).concat(blk.cg) : list || blk.ents);
   /** Chỉ giữ ràng buộc còn nghĩa (đối tượng và phần còn đó); fit: và đang được thoả */
   const settle = (cons, ents, fit) => (cons || []).filter((c) => c.r.every((r) => hasPart(ents.get(r[0]), r[1])) && (!fit || residual(build([c], ents).eqs, build([c], ents).x) < 1e-6));
   /** Đặt danh sách ràng buộc của bản vẽ hoặc khối (rỗng: xoá) */
@@ -531,13 +533,15 @@
   const varKey = (ents, cons) => [...idsOf(cons)].map((k) => { const e = ents.get(k); return k + shapeSig(e) + varsOf(e).join(); }).join(';');
   const put = (list, ents, out) => list.map((e) => (e.bk && out.has(e.bk) && ents.get(e.bk) === e ? apply(CAD.E.clone(e), out.get(e.bk)) : e));
   /** Hình của định nghĩa khối với các giá trị set (kích thước của tham chiếu). Trả về danh sách đối tượng, null: không giải được */
-  function solveBlock(blk, set) {
-    const D = blk.dyn; if (!D || !D.cp || !blk.cons) return null; const vals = varValues(allVars(D), set); if (!vals) return null; const ents = keyMap(blk.ents), cons = withValues(settle(blk.cons, ents), vals); if (!cons.length) return blk.ents;
-    const out = cached(blk.cons, 'S' + cons.map((c) => c.v).join() + '|' + varKey(ents, cons), () => solveDims(cons, ents)); return out ? (out.size ? put(blk.ents, ents, out) : blk.ents) : null;
+  function solveBlock(blk, set, full) { // full: trả về cả đường phụ ẩn (nằm cuối)
+    const D = blk.dyn; if (!D || !D.cp || (!blk.cons && !drives(D.cp))) return null; if (!blk.cons) return full ? allEnts(blk) : blk.ents; const vals = varValues(allVars(D), set); if (!vals) return null; const src = full ? allEnts(blk) : blk.ents, ents = keyMap(allEnts(blk)), cons = withValues(settle(blk.cons, ents), vals); if (!cons.length) return src;
+    const out = cached(blk.cons, 'S' + cons.map((c) => c.v).join() + '|' + varKey(ents, cons), () => solveDims(cons, ents)); return out ? (out.size ? put(src, ents, out) : src) : null;
   }
+  /** Đường phụ ẩn của khối ở tham chiếu có các giá trị set */
+  const cgOf = (blk, set) => { if (!blk.cg || !blk.cg.length) return []; const L = solveBlock(blk, set, true); return L ? L.slice(blk.ents.length) : blk.cg; };
   /** Khối động có ràng buộc hình học: đối tượng bị hành động đổi (list so với base) kéo các đối tượng còn lại theo. Trả về list mới */
   function follow(blk, list, from) {
-    const base = keyMap(from), now = keyMap(list), ref = new Map(), moved = new Set(); if (!blk.cons || list === from) return list;
+    const base = keyMap(allEnts(blk, from)), now = keyMap(allEnts(blk, list)), ref = new Map(), moved = new Set(); if (!blk.cons || list === from) return list;
     for (const [k, e] of now) { const o = base.get(k); if (!o || !TYPES.includes(e.type) || shapeSig(o) !== shapeSig(e)) continue; const a = varsOf(o); ref.set(k, a); if (varsOf(e).some((v, i) => Math.abs(v - a[i]) > 1e-9 * Math.max(1, Math.abs(a[i])))) moved.add(k); }
     if (!moved.size) return list; const cons = settle(blk.cons, now).filter((c) => !isDim(c) && c.r.every((r) => ref.has(r[0])) && c.r.some((r) => !moved.has(r[0]))); if (!cons.length) return list; // cả hai cùng bị hành động đổi: hành động quyết định
     const out = cached(blk.cons, 'F' + [...moved].join() + '|' + varKey(base, cons) + '|' + varKey(now, cons), () => solveEdit(cons, now, ref, (e) => moved.has(e.bk)).out); return out.size ? put(list, now, out) : list;
@@ -601,10 +605,11 @@
   /** Kiểm bảng thuộc tính của khối đang sửa. Trả về { err } hoặc { table, bad: số thứ tự các dòng không giải được } */
   function checkTable(doc, T) {
     const cp = cpOf(doc); if (!cp) return { err: 'Bảng thuộc tính chỉ sửa trong Block Editor (BEDIT).' }; if (!doc.edit) return { err: 'Bảng thuộc tính chỉ sửa trong Block Editor (BEDIT).' }; const cols = [], vars = cp.vars;
-    for (const n of T.cols) { const q = vars.find((x) => x.n.toUpperCase() === String(n).toUpperCase()); if (!q) return { err: 'Bảng có cột không phải tham số của khối.' }; if (q.x && !isFinite(+q.x)) return { err: 'Tham số có biểu thức không đặt vào bảng được.' }; if (cols.includes(q)) return { err: 'Bảng có hai cột trùng nhau.' }; cols.push(q); }
-    if (!cols.length || !T.rows.length) return { err: 'Bảng cần ít nhất một cột và một dòng.' }; const rows = [], seen = new Set();
+    const B = CAD.Blocks, ag = B.agCols(doc.edit.dyn), hb = { dyn: doc.edit.dyn };
+    for (const n of T.cols) { const N = String(n).toUpperCase(), g = vars.some((x) => x.n.toUpperCase() === N) ? null : ag.find((k) => k.toUpperCase() === N) || ag.find((k) => B.colName(hb, k).toUpperCase() === N), q = g ? cols.find((x) => x.n === g) || { n: g } : vars.find((x) => x.n.toUpperCase() === N); if (!q) return { err: 'Bảng có cột không phải tham số của khối.' }; if (q.x && !isFinite(+q.x)) return { err: 'Tham số có biểu thức không đặt vào bảng được.' }; if (cols.includes(q)) return { err: 'Bảng có hai cột trùng nhau.' }; cols.push(q); }
+    if (!cols.length || !T.rows.length) return { err: 'Bảng cần ít nhất một cột và một dòng.' }; if (cols.every((q) => B.isAgCol(q.n))) return { err: 'Bảng cần thêm một cột chữ hoặc một cột tham số kích thước.' }; const rows = [], seen = new Set();
     for (const r of T.rows) { const w = cols.map((q, i) => (q.t === 'text' ? String(r[i] == null ? '' : r[i]).trim() : typeof r[i] === 'number' ? r[i] : String(r[i] == null ? '' : r[i]).trim() === '' ? NaN : +String(r[i]).trim().replace(',', '.'))); if (w.some((v) => typeof v === 'number' && !isFinite(v))) return { err: 'Ô của cột kích thước phải là số.' }; const k = JSON.stringify(w); if (seen.has(k)) return { err: 'Bảng có hai dòng trùng nhau.' }; seen.add(k); rows.push(w); }
-    const L = settleDoc(doc), blk = { ents: L.ents, cons: L.cons, dyn: Object.assign({}, dynOf(doc), { cp }) }, bad = []; rows.forEach((w, i) => { if (!solveBlock(blk, Object.fromEntries(cols.map((q, j) => [q.n, w[j]])))) bad.push(i + 1); });
+    const L = settleDoc(doc), blk = { ents: L.ents, cons: L.cons, dyn: Object.assign({}, dynOf(doc), { cp }) }, bad = []; rows.forEach((w, i) => { if (!solveBlock(blk, Object.fromEntries(cols.map((q, j) => [q.n, w[j]]).filter(([n]) => !B.isAgCol(n))))) bad.push(i + 1); });
     return { table: Object.assign({}, T, { cols: cols.map((q) => q.n), rows }), bad };
   }
   /** Hình và ràng buộc đang sửa theo khoá, như định nghĩa khối */
@@ -615,12 +620,14 @@
     const r = checkTable(doc, T); if (r.err) return r.err; if (r.bad.length) return 'Có dòng của bảng mà ràng buộc không giải được.'; const on = new Set(r.table.cols); let id = freeId(cp);
     const vars = cp.vars.map((q) => (on.has(q.n) && q.id == null ? Object.assign({}, q, { id: id++ }) : q)), n = Object.assign({}, cp, { vars, table: r.table }); delete n.lock; doc.edit.dyn = Object.assign({}, doc.edit.dyn, { cp: n }); return null;
   }
+  /** Bảng thuộc tính có cột lái tham số thẳng/XY của khối: có nghĩa cả khi khối không có ràng buộc kích thước nào */
+  const drives = (cp) => !!(cp && cp.table && cp.table.cols.some(CAD.Blocks.isAgCol));
   /** Bỏ biến của kích thước đã xoá (biến còn được biểu thức khác dùng thì giữ lại) */
   function pruneVars(D, cons, keep) {
     if (!D || !D.cp) return; const used = new Set((cons || []).filter(isDim).map((c) => String(c.n).toUpperCase())); let L = D.cp.vars; const word = (x) => new Set((String(x || '').match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []).map((s) => s.toUpperCase()));
     const refs = new Set(L.filter((q) => used.has(q.n.toUpperCase()) || q.u).flatMap((q) => [...word(q.x)])); for (const q of L) if (refs.has(q.n.toUpperCase())) for (const w of word(q.x)) refs.add(w);
     L = L.filter((q) => q.u || used.has(q.n.toUpperCase()) || refs.has(q.n.toUpperCase())).map((q) => { if (q.u || used.has(q.n.toUpperCase()) || q.id == null) return q; const z = Object.assign({}, q); delete z.id; return z; });
-    const T = D.cp.table; if (T && T.cols.some((n) => !L.some((q) => q.n === n && q.id != null))) { D.cp = Object.assign({}, D.cp); delete D.cp.table; } if (!L.length || (!used.size && !(keep && L.some((q) => q.u)))) delete D.cp; else if (L.length !== D.cp.vars.length || L.some((q, i) => q !== D.cp.vars[i])) D.cp = Object.assign({}, D.cp, { vars: L });
+    const T = D.cp.table; if (T && T.cols.some((n) => (CAD.Blocks.isAgCol(n) ? !CAD.Blocks.agCols(D).includes(n) : !L.some((q) => q.n === n && q.id != null)))) { D.cp = Object.assign({}, D.cp); delete D.cp.table; } if (!L.length || (!used.size && !(keep && L.some((q) => q.u)) && !drives(D.cp))) delete D.cp; else if (L.length !== D.cp.vars.length || L.some((q, i) => q !== D.cp.vars[i])) D.cp = Object.assign({}, D.cp, { vars: L });
   }
 
   /* ---------- Phần gần điểm chọn ---------- */
@@ -855,7 +862,7 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
+  CAD.Cons = { drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const S = build(cs, m); r = Math.max(r, residual(S.eqs, S.x) * S.sc); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */

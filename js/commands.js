@@ -2502,10 +2502,10 @@
     const k = yield K('Tham số', kws, { def: kws[0] }); if (!k) return;
     if (k === 'Parameter') { // tham số theo đồ thị AutoCAD: gọi theo tên
       const nm = (q) => q.label || q.name || '#' + q.id, V = B.agRun(DB, e1, cad.doc, DB.ents).vals, F = (v) => G.fmt(v, 6);
-      const tx = (q) => { const v = V[q.id]; return q.t === 'flip' ? CAD.t(v ? 'Có' : 'Không') : q.t === 'rot' ? F(G.deg(v)) + '°' : q.t === 'lin' ? F(v) : F(v.x) + ',' + F(v.y); }; cad.print(CAD.t('Tham số: ') + AP.map((q) => `${nm(q)} = ${tx(q)}`).join(', '));
+      const tx = (q) => { const v = V[q.id]; return q.t === 'flip' ? CAD.t(v ? 'Có' : 'Không') : q.t === 'rot' ? F(G.deg(v)) + '°' : q.t === 'lin' ? F(v) : q.t === 'xy' ? F(v.x * B.xySign(q, 'x')) + ',' + F(v.y * B.xySign(q, 'y')) : F(v.x) + ',' + F(v.y); }; cad.print(CAD.t('Tham số: ') + AP.map((q) => `${nm(q)} = ${tx(q)}`).join(', '));
       const n = AP.length === 1 ? nm(AP[0]) : yield T('Tên tham số:', { def: nm(AP[0]) }); if (typeof n !== 'string') return; const q = AP.find((x) => nm(x).toUpperCase() === n.trim().toUpperCase()); if (!q) { cad.print(CAD.t(`Không có tham số "${n}".`), 'err'); return; } let v = V[q.id];
       if (q.t === 'flip') v = !v; else if (q.t === 'lin') { v = yield D2('Khoảng cách', { def: v }); if (typeof v !== 'number' || !(v > 0)) return; } else if (q.t === 'rot') { v = yield A('Góc', { def: G.deg(v) }); if (typeof v !== 'number') return; v = G.normAng(G.rad(v)); }
-      else { const x = yield N('Giá trị X', { def: v.x }); if (typeof x !== 'number') return; const y = yield N('Giá trị Y', { def: v.y }); if (typeof y !== 'number') return; v = { x, y }; }
+      else { const sx = q.t === 'xy' ? B.xySign(q, 'x') : 1, sy = q.t === 'xy' ? B.xySign(q, 'y') : 1, x = yield N('Giá trị X', { def: v.x * sx }); if (typeof x !== 'number') return; const y = yield N('Giá trị Y', { def: v.y * sy }); if (typeof y !== 'number') return; v = { x: x * sx, y: y * sy }; }
       cad.commit('DYNPROP', () => { cad.doc.touch(e); B.linkRef(e, cad.doc); B.keepPlace(e, cad.doc, () => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [q.id]: v }) }); }); }); return;
     }
     if (k === 'Dimension') { // tham số kích thước: giải lại ràng buộc của khối ở tham chiếu này
@@ -2894,7 +2894,7 @@
     let T = cp.table;
     if (!T) { const p = yield P('Vị trí của bảng thuộc tính'); if (!isPt(p)) return; const g = yield K('Hiện grip chọn dòng ở tham chiếu', ['Yes', 'No'], { def: 'Yes' }); if (!g) return; T = Object.assign({ cols: [], rows: [], at: { x: p.x, y: p.y }, name: 'Block Table1' }, g === 'Yes' ? { gp: { x: p.x, y: p.y } } : {}); }
     if (cad.ui && cad.ui.btableDialog) { cad.ui.btableDialog(T); return; }
-    const c = yield T_('Các cột (tên tham số), cách nhau dấu ;', { def: (T.cols.length ? T.cols : cp.vars.filter((q) => q.id != null).map((q) => q.n)).join('; ') }); if (typeof c !== 'string') return; const cols = c.split(';').map((s) => s.trim()).filter(Boolean), rows = [];
+    const c = yield T_('Các cột (tên tham số), cách nhau dấu ;', { def: (T.cols.length ? T.cols.map((n) => CAD.Blocks.colName({ dyn: d.edit.dyn }, n)) : cp.vars.filter((q) => q.id != null).map((q) => q.n)).join('; ') }); if (typeof c !== 'string') return; const cols = c.split(';').map((s) => s.trim()).filter(Boolean), rows = [];
     for (;;) { const r = yield T_(CAD.t(`Dòng ${rows.length + 1}, các ô cách nhau dấu ; (Enter để kết thúc)`), { def: '' }); if (typeof r !== 'string' || !r.trim()) break; rows.push(r.split(';').map((s) => s.trim())); }
     let er = null; cad.commit('BTABLE', () => { er = C.setTable(d, rows.length ? Object.assign({}, T, { cols, rows }) : null); }); if (er) cad.print(er, 'err'); else cad.print(rows.length ? CAD.t(`Bảng thuộc tính: ${rows.length} dòng.`) : 'Đã bỏ bảng thuộc tính.', 'ok');
   });
