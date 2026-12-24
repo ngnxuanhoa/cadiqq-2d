@@ -3851,12 +3851,12 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     { // kiểu đảo, chữ, gốc mẫu
       const d = mkd(); for (const q of [[0, 100], [10, 80], [20, 60], [30, 40]]) d.add(rc(q[0], q[0], q[1], q[1])); const t = d.add({ type: 'text', layer: '0', p: P(15, 3), text: 'Hx', h: 5, rot: 0 }), hs = () => d.model.filter((e) => e.type === 'hatch'), box = Math.abs(H.loopArea(H.textLoops(t, d)[0]));
-      const S = [10000 - 6400 + 3600 - 1600 - box, 3600 - box, 10000], old = V.hpIsl; ok(old === 1, 'mặc định: Outer như AutoCAD');
-      for (let k = 0; k < 3; k++) { V.hpIsl = k; run(d, 'HATCH', [P(5, 95), null]); const h = hs()[k]; ok((h.isl || 0) === k && nr(CAD.E.area(h), S[k]), `kiểu đảo ${k}: diện tích ${CAD.E.area(h)}`); ok(h.loops.length === 5 && h.assoc && h.assoc.opt.length === 3, 'giữ mọi vòng, chữ và đảo sâu là biên phụ'); }
+      const S = [10000 - 6400 + 3600 - 1600, 3600, 10000], fillA = (h) => H.trapezoids(h).reduce((s, t) => s + Math.abs((t[1].x - t[0].x + t[3].x - t[2].x) * (t[2].y - t[0].y) / 2), 0), old = V.hpIsl; ok(old === 1, 'mặc định: Outer như AutoCAD');
+      for (let k = 0; k < 3; k++) { V.hpIsl = k; run(d, 'HATCH', [P(5, 95), null]); const h = hs()[k]; ok((h.isl || 0) === k && nr(CAD.E.area(h), S[k]) && nr(fillA(h), S[k] - (k < 2 ? box : 0), 1e-6), `kiểu đảo ${k}: diện tích ${CAD.E.area(h)} (như AREA của AutoCAD, không trừ chữ), phần tô ${fillA(h)}`); ok(h.loops.length === 5 && h.assoc && h.assoc.opt.length === 3, 'giữ mọi vòng, chữ và đảo sâu là biên phụ'); }
       V.hpIsl = 1; run(d, 'HATCH', ['Origin', 'top Right', P(5, 95), P(25, 50), null]); const h4 = hs()[3]; ok(nr(CAD.E.area(h4), S[0]), 'Outer, chọn hai vùng lồng nhau'); run(d, 'HATCH', ['Origin', P(3, 7), 'No', P(5, 95), null]); const h5 = hs()[4]; ok(h5.org.x === 3 && h5.org.y === 7, 'gốc mẫu chọn điểm');
       for (const [n, z] of [...forms(d), ['R12', (() => { const z = new CAD.Doc(); CAD.DXF.load(z, CAD.DXF.save(d, 'R12')); return z; })()]]) { const L = z.model.filter((e) => e.type === 'hatch'); ok(L.length === 5 && L.every((h, i) => (h.isl || 0) === (hs()[i].isl || 0) && nr(CAD.E.area(h), CAD.E.area(hs()[i]), 1e-4)), `${n}: kiểu đảo và vùng tô giữ nguyên`); ok(L[4] && L[4].org && nr(L[4].org.x, 3) && nr(L[4].org.y, 7), `${n}: gốc mẫu giữ nguyên`); }
       run(d, 'HATCHEDIT', [[h4.id], 'Islands', 'Ignore']); ok(nr(CAD.E.area(h4), 10000) && h4.assoc, 'HATCHEDIT Islands'); run(d, 'HATCHEDIT', [[h4.id], 'Origin', 'bottom Left']); ok(h4.org.x === 0 && h4.org.y === 0, 'HATCHEDIT Origin theo góc khung');
-      run(d, 'MOVE', [[t.id], P(0, 0), P(20, 0)]); ok(hs()[1].assoc && nr(CAD.E.area(hs()[1]), S[1]) && H.effLoops(hs()[1]).some((l) => H.isText(l) && l[0].x > 30), 'dời chữ: chỗ chừa đi theo'); run(d, 'ERASE', [[t.id]]); ok(hs()[1].assoc && nr(CAD.E.area(hs()[1]), 3600), 'xoá chữ: lấp lại, vẫn liên kết');
+      run(d, 'MOVE', [[t.id], P(0, 0), P(20, 0)]); ok(hs()[1].assoc && nr(fillA(hs()[1]), S[1] - box, 1e-6) && H.effLoops(hs()[1]).some((l) => H.isText(l) && l[0].x > 30), 'dời chữ: chỗ chừa đi theo'); run(d, 'ERASE', [[t.id]]); ok(hs()[1].assoc && nr(CAD.E.area(hs()[1]), 3600), 'xoá chữ: lấp lại, vẫn liên kết');
       const e2 = mkd(); e2.add(rc(0, 0, 50, 50)); run(e2, 'HPORIGIN', [P(4, 5)]); run(e2, 'HPISLANDDETECTION', ['Normal']); run(e2, 'HATCH', [P(5, 5), null]); const g = e2.model[1]; ok(!g.isl && g.org.x === 4 && g.org.y === 5, 'HPORIGIN, HPISLANDDETECTION'); V.hpIsl = old;
     }
     { // mặt cắt liên kết trong khối
@@ -4055,6 +4055,57 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     CAD.curDoc = null;
   }
 
+  // 1.6.49: chữ vắt qua biên, gốc mẫu lưu vào tệp, dung sai khe hở (số liệu đo từ AutoCAD 2027)
+  {
+    console.log('— HATCH: chữ vắt qua biên, HPORIGIN, HPGAPTOL');
+    const { G, E } = CAD, H = CAD.Hatch, P = (x, y) => ({ x, y }), nr = (a, b, t = 1e-6) => Math.abs(a - b) < t, V5 = ['R2018', 'AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'];
+    const run = (d, name, inp, opt) => { const out = [], cad = { doc: d, opt, view: { invalidate() {}, ui0: {} }, saveSettings() {}, candidates: () => d.current, print: (m) => out.push(CAD.t(m)), prec: 4, selection: new Set(), noDialog: true, commit: (l, fn) => { d.checkpoint(l); const o = fn(); d.emit('change'); return o; } }; const g = CAD.Commands.COMMANDS[name].fn(cad); let r = g.next(), i = 0; while (!r.done && i < inp.length + 30) { const v = i < inp.length ? inp[i] : null; i++; r = g.next(v); } return out; };
+    const back = (d, v) => { const q = new CAD.Doc(); CAD.DXF.load(q, /^AC/.test(v) ? CAD.DWG.write(d, { version: v }) : CAD.DXF.save(d, { version: v })); CAD.curDoc = d; return q; };
+    const ln = (d, ...a) => { for (let i = 0; i + 3 < a.length; i += 2) d.add({ type: 'line', layer: '0', p1: P(a[i], a[i + 1]), p2: P(a[i + 2], a[i + 3]) }); }, doc0 = () => { const d = new CAD.Doc(); CAD.curDoc = d; return d; };
+    const rect = (d, x, y, w, h) => d.add({ type: 'pline', layer: '0', closed: true, pts: [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)].map((p) => ({ ...p, b: 0 })) });
+    const lenOf = (h) => H.segments(h).reduce((s, [a, b]) => s + G.dist(a, b), 0);
+    const mid = (h, p) => H.inside(H.polys(h), p);
+    { // chữ vắt qua biên, qua đảo, chồng nhau
+      const d = doc0(); rect(d, 0, 0, 100, 60); d.add({ type: 'circle', layer: '0', c: P(30, 30), r: 15 }); const tx = (x, y, t) => d.add({ type: 'text', layer: '0', p: P(x, y), h: 6, rot: 0, text: t });
+      tx(88, 10, 'VATQUA'); tx(38, 28, 'DAO'); tx(60, 45, 'CHONG'); tx(70, 47, 'NHAU'); const z = tx(120, 45, 'NGOAI');
+      const r = H.findRegion(d, P(5, 5), d.model.filter((e) => e.type !== 'text'), null, d.model.filter((e) => e.type === 'text')), T = r.all.filter(H.isText); ok(T.length === 4 && T.filter((l) => l[0].f & 1).length === 1 && T.every((l) => l.length === 4), 'chữ vắt qua biên, qua đảo, chồng nhau: mỗi chữ một khung nguyên vẹn; chữ ở ngoài không lấy');
+      const h = d.add({ type: 'hatch', layer: '0', loops: r.all, pat: 'SOLID', scale: 1, ang: 0 }); let bad = 0, n = 0; const bx = T.map((l) => ({ minx: l[0].x, miny: l[0].y, maxx: l[2].x, maxy: l[2].y }));
+      const want = (x, y) => x > 0 && x < 100 && y > 0 && y < 60 && Math.hypot(x - 30, y - 30) > 15 && !bx.some((q) => x > q.minx && x < q.maxx && y > q.miny && y < q.maxy); for (let x = -5.03; x < 130; x += 1.37) for (let y = -4.01; y < 66; y += 1.19) { if (Math.abs(Math.hypot(x - 30, y - 30) - 15) < 0.3) continue; n++; if (want(x, y) !== mid(h, P(x, y))) bad++; } ok(n > 4000 && bad === 0, 'phần tô = vùng trừ mọi khung chữ', bad);
+      ok(nr(E.area(h), 6000 - Math.PI * 225, 1e-6), 'diện tích không trừ khung chữ (như AREA của AutoCAD)', E.area(h)); const tz = H.trapezoids(h); ok(tz.every((t) => { const c = P((t[0].x + t[1].x + t[2].x + t[3].x) / 4, (t[0].y + t[2].y) / 2); return want(c.x, c.y) || Math.abs(Math.hypot(c.x - 30, c.y - 30) - 15) < 0.3; }), 'hình thang tô đặc tránh khung chữ');
+      h.pat = 'ANSI31'; h.scale = 1; d.touch(h); const sg = H.segments(h); ok(sg.length > 20 && sg.every(([p, q]) => { const m = G.mid(p, q); return want(m.x, m.y) || Math.abs(Math.hypot(m.x - 30, m.y - 30) - 15) < 0.3; }), 'nét mẫu ngắt ở mọi khung chữ');
+      for (const v of V5) { const q = back(d, v).model.find((e) => e.type === 'hatch'); ok(q && q.loops.filter(H.isText).length === 4 && q.loops.filter((l) => H.isText(l) && l[0].f & 1).length === 1 && nr(lenOf(q), lenOf(h), 1e-3 * lenOf(h)), `đọc lại ${v}: khung chữ còn nguyên`); }
+      const L0 = lenOf(h), hN = Object.assign({}, h, { loops: h.loops.map((l) => l.map((p) => ({ ...p }))) }); H.setIsl(hN, 2); ok(lenOf(hN) > L0, 'kiểu Ignore: tô cả đảo và chữ'); ok(z && !mid(h, P(125, 47)), 'ngoài vùng không tô');
+    }
+    { // liên kết: kéo biên thì khung chữ theo
+      const d = doc0(), R = rect(d, 0, 0, 100, 60); d.add({ type: 'text', layer: '0', p: P(90, 20), h: 6, rot: 0, text: 'ABCDEFGH' }); run(d, 'HATCH', [P(10, 10), null]); let h = d.model.find((e) => e.type === 'hatch'); ok(h && h.loops.length === 2 && h.loops[1][0].f === 9 && h.assoc, 'HATCH: chữ vắt qua biên thành khung chừa');
+      if (h && h.assoc) { const R2 = JSON.parse(JSON.stringify(R)); R2.pts[1].x = R2.pts[2].x = 200; Object.assign(R, R2); d.touch(R); const L = H.rebuildLoops(h, new Map(d.model.map((e) => [e.id, e])), d); ok(L && L.length === 2 && H.isText(L[1]) && !(L[1][0].f & 1), 'kéo biên qua khỏi chữ: khung chữ thành nằm trong'); }
+    }
+    { // gốc mẫu lưu vào tệp
+      const d = doc0(); rect(d, 0, 0, 10, 10); run(d, 'HPORIGIN', [P(4.25, 5.75)]); ok(d.hpOrg && d.hpOrg.x === 4.25, 'HPORIGIN đặt gốc'); d.undo(); ok(!d.hpOrg, 'hoàn tác HPORIGIN'); d.redo(); ok(d.hpOrg && d.hpOrg.y === 5.75, 'làm lại HPORIGIN');
+      for (const v of V5) { const q = back(d, v).hpOrg; ok(q && nr(q.x, 4.25) && nr(q.y, 5.75), `gốc mẫu qua ${v}`); } ok(/HPORIGIN[\s\S]*DICTIONARYVAR[\s\S]*4\.250000;5\.750000/.test(CAD.DXF.save(d, { version: 'R2018' })), 'ghi đúng dạng biến của AutoCAD');
+      const q = new CAD.Doc(); q.load(JSON.parse(d.state())); ok(q.hpOrg && q.hpOrg.x === 4.25, 'bản chụp giữ gốc mẫu'); q.reset(); ok(!q.hpOrg, 'bản vẽ mới: gốc 0,0'); run(d, 'HPORIGIN', ['World zero']); ok(!d.hpOrg && !back(d, 'R2018').hpOrg, 'gốc 0,0 không ghi');
+    }
+    { // dung sai khe hở = 5
+      const area = (f, tol = 5, s = P(10, 40)) => { const d = doc0(); f(d); const r = H.findRegion(d, s, d.model, { gap: tol }, []); return r ? H.areaOf({ loops: r.loops }) : 0; }, top = (d, x = 0) => ln(d, x, 0, 100, 0, 100, 60, 0, 60), T = [];
+      for (const v of [3, 5, 8, 9, 9.9]) T.push([`đầu nét cách góc ${v}`, (d) => { top(d); ln(d, 0, 60, 0, v); }, 6000]); T.push(['đầu nét cách góc 12', (d) => { top(d); ln(d, 0, 60, 0, 12); }, 0]);
+      for (const v of [2, 4]) T.push([`cả hai nét thiếu ${v}`, (d) => { top(d, v); ln(d, 0, 60, 0, v); }, 6000]); for (const v of [6, 8]) T.push([`cả hai nét thiếu ${v}`, (d) => { top(d, v); ln(d, 0, 60, 0, v); }, 0]);
+      for (const v of [4, 6, 9]) T.push([`chữ T cách ${v}`, (d) => { top(d); ln(d, 0, 60, 0, v); ln(d, -50, 0, 0, 0); }, 6000]);
+      T.push(['nét xiên 4', (d) => { top(d); ln(d, 0, 60, 20, 4); }, 6000 - 21.428571 * 30], ['nét xiên 8', (d) => { top(d); ln(d, 0, 60, 20, 8); }, 6000 - 23.076923 * 30]);
+      for (const v of [4, 4.9]) T.push([`hở giữa cạnh ${v}`, (d) => { top(d); ln(d, 0, 60, 0, 30 + v / 2); ln(d, 0, 30 - v / 2, 0, 0); }, 6000]); for (const v of [7, 9]) T.push([`hở giữa cạnh ${v}`, (d) => { top(d); ln(d, 0, 60, 0, 30 + v / 2); ln(d, 0, 30 - v / 2, 0, 0); }, 0]);
+      for (const v of [1, 3, 4.9]) T.push([`hai đầu lệch ngang ${v}`, (d) => { top(d, v); ln(d, 0, 60, 0, 30); ln(d, v, 30, v, 0); }, 6000 - v * 30]);
+      T.push(['nhiều khe cùng lúc', (d) => { ln(d, 3, 0, 97, 0); ln(d, 100, 3, 100, 57); ln(d, 97, 60, 3, 60); ln(d, 0, 57, 0, 3); }, 6000], ['đa tuyến hở 3', (d) => d.add({ type: 'pline', layer: '0', pts: [P(0, 3), P(0, 60), P(100, 60), P(100, 0), P(0, 0)].map((p) => ({ ...p, b: 0 })) }), 6000]);
+      T.push(['cung hở một mình', (d) => d.add({ type: 'arc', layer: '0', c: P(10, 40), r: 20, a1: 0, a2: G.TAU - 0.1 }), 0], ['vùng nhỏ hở trong vùng kín lớn', (d) => { rect(d, -50, -50, 200, 200); top(d); ln(d, 0, 60, 0, 3); }, 6000]);
+      for (const [n, f, w] of T) { const a = area(f); ok(nr(a, w, 1e-3), 'khe hở 5: ' + n, a); }
+      ok(area((d) => { top(d); ln(d, 0, 60, 0, 3); }, 0) === 0, 'dung sai 0: phải kín hẳn');
+      { const d = doc0(); top(d); ln(d, 0, 60, 0, 3); const o = CAD.Options.clean({}); ok(o.gapTol === 0, 'mặc định 0'); let out = run(d, 'HATCH', [P(10, 40), null], o); ok(!d.model.some((e) => e.type === 'hatch') && out.length > 0, 'chưa đặt dung sai: báo và gợi ý');
+        const app = { opt: o }; out = run(d, 'HATCH', ['Gap', 5, P(10, 40), null], app.opt); let h = d.model.find((e) => e.type === 'hatch'); if (!h) { run(d, 'HATCH', [P(10, 40), null], CAD.Options.clean({ gapTol: 5 })); h = d.model.find((e) => e.type === 'hatch'); }
+        ok(h && nr(E.area(h), 6000, 1e-3) && h.assoc && h.assoc.gap === 5 && h.assoc.src.length === 4, 'HATCH với dung sai: tô và liên kết với bốn nét', h && JSON.stringify(h.assoc)); if (h) {
+          for (const v of V5) { const q = back(d, v), k = q.model.find((e) => e.type === 'hatch'); ok(k && k.assoc && nr(k.assoc.gap, 5, 1e-6), `dung sai của liên kết qua ${v}`, k && JSON.stringify(k.assoc)); }
+          const L = d.model.find((e) => e.type === 'line' && e.p1.x === 100 && e.p1.y === 0), t = d.model.find((e) => e.type === 'line' && e.p1.y === 60 && e.p1.x === 100), b = d.model.find((e) => e.type === 'line' && e.p1.y === 0 && e.p1.x === 0); L.p1.x = L.p2.x = t.p1.x = b.p2.x = 120; [L, t, b].forEach((e) => d.touch(e)); const R = H.rebuildLoops(h, new Map(d.model.map((e) => [e.id, e])), d); ok(R && nr(H.areaOf({ loops: R }), 7200, 1e-3), 'kéo biên có khe hở: mặt cắt theo'); }
+      }
+      { const o = { opt: CAD.Options.clean({}) }, V = CAD.Options.VARS.HPGAPTOL; ok(V && V[0] === 'gapTol' && CAD.Commands.COMMANDS.HPGAPTOL && CAD.Options.clean({ gapTol: 9999 }).gapTol === 5000 && o.opt.gapTol === 0, 'biến HPGAPTOL 0–5000'); }
+    }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

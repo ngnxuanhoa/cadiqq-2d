@@ -10,6 +10,7 @@
     rclick: ['enter', { in: ['enter', 'cancel'] }], dbl: [true, 'b'], zoomK: [60, [3, 100, 1]], zoomRev: [false, 'b'],
     snap: [7, [3, 20, 1]], snapCol: ['#ffd400', 'c'], mark: [true, 'b'], tip: [true, 'b'], aper: [14, [2, 50, 1]],
     pick: [5, [1, 20, 1]], grip: [4, [2, 20, 1]], gripCol: ['#2f7cf6', 'c'], gripHot: ['#ff4d4d', 'c'], grips: [true, 'b'], pickadd: [true, 'b'], hover: [true, 'b'],
+    gapTol: [0, [0, 5000]],
     dirCtb: [[], 'd'], dirFont: [[], 'd'], dirSup: [[], 'd'],
   };
   const isCol = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
@@ -40,6 +41,7 @@
   }
   /** Biến hệ thống gõ ở dòng lệnh → khoá tuỳ chọn */
   const VARS = { CURSORSIZE: ['cross', 'Cỡ dấu cộng của con trỏ (% màn hình)'], PICKBOX: ['pick', 'Cỡ ô chọn (điểm ảnh)'], GRIPSIZE: ['grip', 'Cỡ nút kéo (điểm ảnh)'], GRIPS: ['grips', 'Hiện nút kéo khi chọn đối tượng'], APERTURE: ['aper', 'Tầm bắt điểm quanh con trỏ (điểm ảnh)'], ZOOMFACTOR: ['zoomK', 'Tốc độ thu phóng của con lăn (3–100)'],
+    HPGAPTOL: ['gapTol', 'Dung sai khe hở của đường bao mặt cắt (đơn vị bản vẽ, 0 = phải kín hẳn)'],
     PICKADD: ['pickadd', 'Chọn thêm vào tập đang chọn'], ISAVEBAK: ['bak', 'Giữ bản cũ (.bak) khi lưu'], DBLCLKEDIT: ['dbl', 'Nhấp đúp để sửa đối tượng'] };
   CAD.Options = { DEF, clean, apply, Prof, VARS, set(app, k, v) { app.opt = clean(Object.assign({}, app.opt, { [k]: v })); apply(app); app.saveSettings(); } };
 })(globalThis.CAD = globalThis.CAD || {});

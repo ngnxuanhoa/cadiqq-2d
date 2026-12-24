@@ -1030,7 +1030,7 @@
           let derived = false; // có vòng dò ra (cờ 92 bit 4) → mới có kích thước điểm ảnh 47 (AutoCAD đọc theo đúng điều kiện này)
           e.loops.forEach((l, i) => {
             const src = nat ? nat[i] : []; const srcH = src.map((o) => refH.get(o)).filter(Boolean);
-            const ext = HT.isText(l) ? 8 | (HT.effLoops(e).includes(l) ? 16 : 128) : RL[i];
+            const ext = HT.isText(l) ? 8 | (l[0].f & 1 ? 1 : HT.effLoops(e).includes(l) ? 16 : 128) : RL[i];
             if (!srcH.length || HT.isText(l) || (src.length === 1 && src[0].type === 'pline')) { // vòng dạng đa tuyến
               if (srcH.length) derived = true; wi(92, ext | 2 | (srcH.length ? 4 : 0)); wi(72, l.some((p) => p.b) ? 1 : 0); wi(73, 1); wi(93, l.length);
               for (const p of l) { w(10, p.x); w(20, p.y); if (l.some((q) => q.b)) w(42, p.b || 0); }
@@ -1068,7 +1068,7 @@
           const byId = hatchIds.get(e);
           if (e.assoc && byId) {
             const hs = (ids) => (ids || []).map((id) => refH.get(byId.get(id))).filter(Boolean);
-            x.assoc = { seeds: e.assoc.seeds || [], outerH: (e.assoc.outer || []).map(hs), srcH: hs(e.assoc.src), selH: hs(e.assoc.sel), ...(e.assoc.opt ? { optH: hs(e.assoc.opt) } : {}) };
+            x.assoc = { seeds: e.assoc.seeds || [], outerH: (e.assoc.outer || []).map(hs), srcH: hs(e.assoc.src), selH: hs(e.assoc.sel), ...(e.assoc.opt ? { optH: hs(e.assoc.opt) } : {}), ...(e.assoc.gap ? { gap: e.assoc.gap } : {}) };
           }
           if (Object.keys(x).length) xd(Object.assign({ t: 'hx' }, x));
           break;
@@ -1256,8 +1256,8 @@
       w(0, 'DICTIONARY'); w(5, hh); if (reactor && owner !== '0') { w(102, '{ACAD_REACTORS'); w(330, owner); w(102, '}'); } w(330, owner); w(100, 'AcDbDictionary'); wi(281, 1);
       for (const [n, eh] of entries) { w(3, n); w(350, eh); }
     };
-    const mlsOut = nMl || MLS.length ? MLS : []; if (mlsOut.length) { h.mlsDict = H(); h.varDict = H(); h.varMls = H(); } if (nWipe) h.wipeVars = H(); if (imgD.size) { h.imgDict = H(); h.imgVars = H(); }
-    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ['ACAD_PLOTSTYLENAME', h.psn], ...(mlsOut.length ? [['ACAD_MLEADERSTYLE', h.mlsDict], ['AcDbVariableDictionary', h.varDict]] : []), ...(nWipe ? [['ACAD_WIPEOUT_VARS', h.wipeVars]] : []), ...(imgD.size ? [['ACAD_IMAGE_DICT', h.imgDict], ['ACAD_IMAGE_VARS', h.imgVars]] : []), ...(netD ? [['ACAD_ASSOCNETWORK', netD]] : [])], false);
+    const mlsOut = nMl || MLS.length ? MLS : []; if (mlsOut.length) { h.mlsDict = H(); h.varMls = H(); } const dvars = []; if (mlsOut.length) dvars.push(['CMLEADERSTYLE', h.varMls, clean(CAD.MLeader.find(doc).n)]); if (doc.hpOrg) dvars.push(['HPORIGIN', H(), `${doc.hpOrg.x.toFixed(6)};${doc.hpOrg.y.toFixed(6)}`]); if (dvars.length) h.varDict = H(); if (nWipe) h.wipeVars = H(); if (imgD.size) { h.imgDict = H(); h.imgVars = H(); }
+    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ['ACAD_PLOTSTYLENAME', h.psn], ...(mlsOut.length ? [['ACAD_MLEADERSTYLE', h.mlsDict]] : []), ...(dvars.length ? [['AcDbVariableDictionary', h.varDict]] : []), ...(nWipe ? [['ACAD_WIPEOUT_VARS', h.wipeVars]] : []), ...(imgD.size ? [['ACAD_IMAGE_DICT', h.imgDict], ['ACAD_IMAGE_VARS', h.imgVars]] : []), ...(netD ? [['ACAD_ASSOCNETWORK', netD]] : [])], false);
     const grOut = grW.map((x) => Object.assign(x, { hs: x.ents.filter((o) => !preH.has(o)).map((o) => refH.get(o)) })).filter((x) => x.hs.length); // bỏ đối tượng không được ghi
     let gun = 0; const gNames = new Set();
     for (const x of grOut) { let n = x.g.un ? '*A' + (++gun) : clean(x.g.n || 'GROUP'); while (gNames.has(U(n))) n = x.g.un ? '*A' + (++gun) : n + '_'; gNames.add(U(n)); x.name = n; }
@@ -1288,7 +1288,7 @@
       }
       w(0, 'RASTERVARIABLES'); w(5, h.imgVars); w(102, '{ACAD_REACTORS'); w(330, h.root); w(102, '}'); w(330, h.root); w(100, 'AcDbRasterVariables'); wi(90, 0); wi(70, CAD.Image.frameOf(doc)); wi(71, 1); wi(72, 5);
     }
-    if (mlsOut.length) { dict(h.varDict, h.root, [['CMLEADERSTYLE', h.varMls]]); w(0, 'DICTIONARYVAR'); w(5, h.varMls); w(102, '{ACAD_REACTORS'); w(330, h.varDict); w(102, '}'); w(330, h.varDict); w(100, 'DictionaryVariables'); wi(280, 0); w(1, clean(CAD.MLeader.find(doc).n)); } // kiểu đường dẫn hiện hành
+    if (dvars.length) { dict(h.varDict, h.root, dvars.map((x) => [x[0], x[1]])); for (const [, vh, v] of dvars) { w(0, 'DICTIONARYVAR'); w(5, vh); w(102, '{ACAD_REACTORS'); w(330, h.varDict); w(102, '}'); w(330, h.varDict); w(100, 'DictionaryVariables'); wi(280, 0); w(1, v); } } // biến lưu theo bản vẽ: kiểu đường dẫn hiện hành, gốc mẫu tô
     if (nWipe) { const f = doc.wipeFrame == null ? 1 : doc.wipeFrame; w(0, 'WIPEOUTVARIABLES'); w(5, h.wipeVars); w(102, '{ACAD_REACTORS'); w(330, h.root); w(102, '}'); w(330, h.root); w(100, 'AcDbWipeoutVariables'); wi(70, f); }
     // ghi đè layer theo khung nhìn: như AutoCAD (từ điển mở rộng của layer, mỗi loại một XRECORD: 335 khung nhìn + giá trị)
     for (const [k, list] of lovOf) {
@@ -1365,7 +1365,7 @@
     }
     for (const [n, cnt] of dynCls) { w(0, 'CLASS'); w(1, n); w(2, CPP[n].replace('LookUp', 'Lookup')); w(3, 'ObjectDBX Classes'); wi(90, clsFlag(n)); wi(91, cnt); wi(280, 0); wi(281, 0); }
     if (imgD.size) { const n = [...imgD.values()].reduce((a, D) => a + D.rs.length, 0); for (const [t, c, f, k, ent] of [['IMAGEDEF', 'AcDbRasterImageDef', 0, imgD.size, 0], ['IMAGEDEF_REACTOR', 'AcDbRasterImageDefReactor', 1, n, 0], ['RASTERVARIABLES', 'AcDbRasterVariables', 0, 1, 0], ['IMAGE', 'AcDbRasterImage', 2175, n, 1]]) { w(0, 'CLASS'); w(1, t); w(2, c); w(3, 'ISM'); wi(90, f); wi(91, k); wi(280, 0); wi(281, ent); } }
-    if (mlsOut.length) { w(0, 'CLASS'); w(1, 'DICTIONARYVAR'); w(2, 'AcDbDictionaryVar'); w(3, 'ObjectDBX Classes'); wi(90, 0); wi(91, 1); wi(280, 0); wi(281, 0); }
+    if (dvars.length) { w(0, 'CLASS'); w(1, 'DICTIONARYVAR'); w(2, 'AcDbDictionaryVar'); w(3, 'ObjectDBX Classes'); wi(90, 0); wi(91, dvars.length); wi(280, 0); wi(281, 0); }
     for (const [t, c, a, f, k, ent] of [['MULTILEADER', 'AcDbMLeader', 'ACDB_MLEADER_CLASS', 1025, nMl, 1], ['MLEADERSTYLE', 'AcDbMLeaderStyle', 'ACDB_MLEADERSTYLE_CLASS', 4095, mlsOut.length, 0]]) if (k) { w(0, 'CLASS'); w(1, t); w(2, c); w(3, a); wi(90, f); wi(91, k); wi(280, 0); wi(281, ent); }
     if (nWipe) for (const [n, c, ent] of [['WIPEOUT', 'AcDbWipeout', 1], ['WIPEOUTVARIABLES', 'AcDbWipeoutVariables', 0]]) {
       w(0, 'CLASS'); w(1, n); w(2, c); w(3, 'WipeOut|AutoCAD Express Tool|expresstools@autodesk.com'); wi(90, ent ? 127 : 0); wi(91, ent ? nWipe : 1); wi(280, 0); wi(281, ent);

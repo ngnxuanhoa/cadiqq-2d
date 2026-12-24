@@ -1300,7 +1300,7 @@
     const ids = (hs) => (hs || []).map((x) => get(String(x).toUpperCase())).filter(Boolean).map((o) => o.id);
     const src = ids(A.srcH), sel = ids(A.selH);
     if (src.length !== (A.srcH || []).length || sel.length !== (A.selH || []).length || !(src.length || sel.length)) return;
-    const byId = map(), op = ids(A.optH); e.assoc = Object.assign({ seeds: A.seeds || [], outer: (A.outerH || []).map(ids), src, sel }, op.length ? { opt: op } : {}); CAD.Hatch.stampAssoc(e, byId, doc);
+    const byId = map(), op = ids(A.optH); e.assoc = Object.assign({ seeds: A.seeds || [], outer: (A.outerH || []).map(ids), src, sel }, op.length ? { opt: op } : {}, A.gap > 0 ? { gap: A.gap } : {}); CAD.Hatch.stampAssoc(e, byId, doc);
     if (!flag && !CAD.Hatch.linkOk(e, byId, doc)) delete e.assoc; // AutoCAD đã bỏ liên kết
   }
   /** Mặt cắt liên kết trong định nghĩa khối: theo khoá bk */
@@ -1358,12 +1358,12 @@
         }
       }
       const nsrc = pi(take(97) || '0'); const hs = []; for (let k = 0; k < nsrc; k++) { const v = take(330); if (v != null) hs.push(String(v).trim().toUpperCase()); }
-      if (loop.length >= 2) { loops.push(flip ? loop.map((p) => ({ x: -p.x, y: p.y, b: -p.b })) : loop); natSrc.push(hs); natExt.push(!!(flags & 1)); role.push(flags & 8 ? 8 : flags & 1 ? 1 : flags & 16 ? 16 : 0); }
+      if (loop.length >= 2) { loops.push(flip ? loop.map((p) => ({ x: -p.x, y: p.y, b: -p.b })) : loop); natSrc.push(hs); natExt.push(!!(flags & 1)); role.push(flags & 8 ? 8 | (flags & 1) : flags & 1 ? 1 : flags & 16 ? 16 : 0); }
     }
     if (!loops.length) { ctx.unsupported['HATCH (rỗng)'] = (ctx.unsupported['HATCH (rỗng)'] || 0) + 1; return []; }
     const scale = gn(rec, 41, 1) || 1, ang = gn(rec, 52, 0) * D2R;
     { const k = g.findIndex((x, q) => q >= i && x[0] === 75), st = k >= 0 ? pi(g[k][1]) : 0; // kiểu đảo + vai trò vòng (thiếu cờ đảo ngoài cùng: tính theo bậc lồng nhau)
-      if (st === 1 || st === 2) o.isl = st; const known = o.isl && role.includes(1) && (st === 2 || loops.length === 1 || role.includes(16)); loops.forEach((l, q) => { if (role[q] === 8 || known) l[0].f = role[q]; }); }
+      if (st === 1 || st === 2) o.isl = st; const known = o.isl && role.includes(1) && (st === 2 || loops.length === 1 || role.includes(16)); loops.forEach((l, q) => { if (role[q] & 8 || known) l[0].f = role[q]; }); }
     const h = Object.assign(o, { type: 'hatch', loops, pat: solid ? 'SOLID' : pat, scale, ang });
     if (assocFlag && ctx.depth === 0 && natSrc.some((x) => x.length)) { // điểm chọn (98) nằm sau các vòng
       const k = g.findIndex((x, q) => q >= i && x[0] === 98); const seeds = [];
@@ -1469,6 +1469,7 @@
     { const f = h.$IMAGEFRAME_ ? pi(h.$IMAGEFRAME_[70]) : 1; if (f === 0 || f === 2) doc.imageFrame = f; else delete doc.imageFrame; }
     { const xf = h.$XCLIPFRAME ? pi(h.$XCLIPFRAME[280] ?? h.$XCLIPFRAME[290]) : 2; if (xf === 0 || xf === 1) doc.xclipFrame = xf; else delete doc.xclipFrame; }
     if (h.$FILLMODE && pi(h.$FILLMODE[70]) === 0) doc.fillmode = 0; else delete doc.fillmode; if (h.$SPLFRAME && pi(h.$SPLFRAME[70]) === 1) doc.splframe = 1; else delete doc.splframe;
+    { const m = /^\s*([-+.\deE]+)\s*;\s*([-+.\deE]+)/.exec(String((h.$HPORIGIN && h.$HPORIGIN[1]) || '')), x = m ? +m[1] : 0, y = m ? +m[2] : 0; if (isFinite(x) && isFinite(y) && (x || y)) doc.hpOrg = { x, y }; else delete doc.hpOrg; } // gốc mẫu tô mặc định của bản vẽ
     if (h.$ATTMODE) { const am = pi(h.$ATTMODE[70]); if (am === 0) doc.attMode = 'OFF'; else if (am === 2) doc.attMode = 'ON'; else delete doc.attMode; }
     if (h.$DIMSCALE) doc.dimStyle.dimscale = pf(h.$DIMSCALE[40]) || 1;
     if (h.$DIMTXT) doc.dimStyle.dimtxt = pf(h.$DIMTXT[40]) || 2.5;

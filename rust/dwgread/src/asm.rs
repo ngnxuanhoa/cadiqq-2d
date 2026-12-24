@@ -1013,10 +1013,12 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("DIMDEC") { if ok(x) && (0.0..=8.0).contains(&x) { hd.push(("$DIMDEC", vec![("70", GV::N(x))])); } }
     }
     if let Some(f) = objs.iter().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }
-    if let Some(x) = objs.iter().find_map(|(_, o)| { // kiểu đường dẫn nhiều nhánh hiện hành: AcDbVariableDictionary → DICTIONARYVAR
-        if gtype(o) != "DICTIONARY" { return None; } let (nm, it) = (garr(o, K::names)?, garr(o, K::items)?);
-        nm.iter().zip(it.iter()).find_map(|(a, b)| match (a, b) { (Val::S(t), Val::N(x)) if s16(t, cp) == lit("CMLEADERSTYLE") => Some(*x), _ => None })
-    }) { if let Some(i) = get(Some(x)).filter(|&i| gtype(&objs[i].1) == "DICTIONARYVAR") { hd.push(("$CMLEADERSTYLE", vec![("1", GV::S(name_of(&objs[i].1)))])); } }
+    for (nm0, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN")] { // biến lưu theo bản vẽ: AcDbVariableDictionary → DICTIONARYVAR
+        if let Some(x) = objs.iter().find_map(|(_, o)| {
+            if gtype(o) != "DICTIONARY" { return None; } let (nm, it) = (garr(o, K::names)?, garr(o, K::items)?);
+            nm.iter().zip(it.iter()).find_map(|(a, b)| match (a, b) { (Val::S(t), Val::N(x)) if s16(t, cp) == lit(nm0) => Some(*x), _ => None })
+        }) { if let Some(i) = get(Some(x)).filter(|&i| gtype(&objs[i].1) == "DICTIONARYVAR") { hd.push((hn, vec![("1", GV::S(name_of(&objs[i].1)))])); } }
+    }
     if let Some(f) = objs.iter().find_map(|(_, o)| if gtype(o) == "RASTERVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$IMAGEFRAME_", vec![("70", GV::N(f))])); }
     out.u8(18); out.u32(hd.len() as u32);
     for (k, fields) in &hd {
