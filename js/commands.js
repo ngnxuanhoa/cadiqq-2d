@@ -915,6 +915,28 @@
     }
   });
 
+  /* ---------- OVERKILL / PLOUTLINE ---------- */
+  const okOpt = Object.assign({}, CAD.Overkill.DEF, { ignore: [] });
+  def('OVERKILL', ['-OVERKILL'], 'Xoá đối tượng trùng, gộp đoạn thẳng, cung chồng nhau hoặc nối tiếp, dọn đa tuyến', function* (cad) {
+    const O = CAD.Overkill, o = okOpt, all = (yield S()) || []; let ids = editableIds(cad, all); if (!ids.length) return; if (all.length > ids.length) cad.print(`Bỏ qua ${all.length - ids.length} đối tượng trên layer khoá.`); const yn = (v) => CAD.t(v ? 'Có' : 'Không'), ask = function* (q, k) { const v = yield K(q, ['Yes', 'No'], { def: o[k] ? 'Yes' : 'No' }); if (v) o[k] = v === 'Yes'; };
+    for (;;) {
+      cad.print(CAD.t(`Dung sai ${o.tol}; bỏ qua khi so: ${o.ignore.length ? o.ignore.map((k) => k.toUpperCase()).join(', ') : CAD.t('không')}; dọn đa tuyến: ${yn(o.pl)}; gộp chồng một phần: ${yn(o.part)}; gộp nối tiếp: ${yn(o.end)}; giữ nguyên đa tuyến: ${yn(o.keep)}; giữ đối tượng đang liên kết: ${yn(o.assoc)}`));
+      const k = yield K('Đổi thiết lập, hoặc Enter để chạy', ['Done', 'Ignore', 'tOlerance', 'Plines', 'parTial', 'Endtoend', 'Maintain', 'Associativity'], { def: 'Done' }); if (!k || k === 'Done') break;
+      if (k === 'tOlerance') { const v = yield N('Dung sai', { def: o.tol }); if (typeof v === 'number') { if (v >= 0) o.tol = v; else cad.print('Dung sai không được âm.', 'err'); } }
+      else if (k === 'Ignore') { const P = Object.keys(O.PROPS); for (;;) { const v = yield K('Bỏ qua thuộc tính nào khi so sánh (chọn lại để bật, tắt; Enter: xong)', ['None', 'All', ...P]); if (!v) break; o.ignore = v === 'None' ? [] : v === 'All' ? P : o.ignore.includes(v) ? o.ignore.filter((x) => x !== v) : [...o.ignore, v]; cad.print(CAD.t('Bỏ qua: ') + (o.ignore.map((x) => x.toUpperCase()).join(', ') || CAD.t('không'))); if (v === 'None' || v === 'All') break; } }
+      else if (k === 'Plines') yield* ask('Dọn đa tuyến và xét từng cạnh của nó?', 'pl'); else if (k === 'parTial') yield* ask('Gộp các đoạn chồng nhau một phần?', 'part'); else if (k === 'Endtoend') yield* ask('Gộp các đoạn thẳng hàng nối tiếp nhau?', 'end'); else if (k === 'Maintain') yield* ask('Giữ nguyên đa tuyến, không cắt hay kéo dài?', 'keep'); else yield* ask('Giữ đối tượng đang được mặt cắt, ràng buộc liên kết?', 'assoc');
+    }
+    const n0 = ids.length, d = cad.doc; let r = O.run(ids.map((id) => d.get(id)), o, d), dup = r.dup, over = r.over; if (!r.del.length && !r.set.length && !r.add.length) { cad.print('Không có đối tượng trùng hay chồng nhau.'); return; }
+    let n1 = n0; cad.commit('OVERKILL', () => { for (let k = 0; ; k++) { const had = new Set(d.entities.map((e) => e.id)); O.apply(d, r); const neu = r.add.length ? d.entities.filter((e) => !had.has(e.id)).map((e) => e.id) : []; ids = [...ids.filter((id) => d.get(id)), ...neu]; if (k > 2 || ids.length > 30000) break; r = O.run(ids.map((id) => d.get(id)), o, d); if (!r.del.length && !r.set.length && !r.add.length) break; dup += r.dup; over += r.over; } n1 = ids.length; });
+    cad.print(CAD.t(`Đã xoá ${dup} đối tượng trùng, gộp ${over} đoạn chồng hoặc nối tiếp: còn ${n1} trong ${n0} đối tượng.`), 'ok');
+  });
+  def('PLOUTLINE', ['WPOUTLINE'], 'Đổi đa tuyến có bề rộng thành đường bao kín viền quanh phần tô', function* (cad) {
+    const d = cad.doc, ids = editableIds(cad, (yield S()) || []).filter((id) => E.PW.has(d.get(id))); if (!ids.length) { cad.print('Cần chọn đa tuyến có bề rộng.', 'err'); return; }
+    const k = yield K('Xoá đa tuyến gốc?', ['Yes', 'No'], { def: 'Yes' }); if (!k) return; const made = [], done = []; let bad = 0;
+    for (const id of ids) { const e = d.get(id), r = CAD.WidePath.outline(e); if (!r || !r.loops.length || r.bad) { bad++; continue; } done.push(id); const pr = E.clone(e); for (const q of ['id', 'type', 'pts', 'closed', 'crv', 'ltgen']) delete pr[q]; for (const o of [...r.loops, ...r.thin]) made.push(Object.assign({}, pr, o)); }
+    if (made.length) cad.commit('PLOUTLINE', () => { if (k === 'Yes') d.remove(done); for (const o of made) d.add(o, true); d.emit('change'); }); cad.print(CAD.t(`Đã đổi ${done.length} đa tuyến thành ${made.length} đường bao.`), 'ok'); if (bad) cad.print(`${bad} đa tuyến không dựng được đường bao, giữ nguyên.`, 'err');
+  });
+
   /* ---------- LENGTHEN / DIVIDE / MEASURE ---------- */
   const lenOpt = { mode: 'DElta', d: 0, da: 0, p: 100, t: 1, ta: 90, ang: false };
   def('LENGTHEN', ['LEN'], 'Đổi độ dài của đoạn thẳng, cung, đa tuyến, cung elip, spline', function* (cad) {

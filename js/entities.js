@@ -97,7 +97,7 @@
   /** Các đa giác lồi (cùng chiều ngược kim đồng hồ) phủ phần tô của đa tuyến có bề rộng. dash: mẫu nét đứt [nét, hở, …] theo đơn vị bản vẽ
    *  (mỗi cạnh bắt đầu lại mẫu, cạnh ngắn hơn một chu kỳ vẽ liền; PLINEGEN: mẫu chạy liền qua các đỉnh). Nối như AutoCAD: hai cạnh thẳng kề nhau
    *  cắt mép tại góc, chỗ có cung hoặc nét đứt để đầu vuông */
-  const widePolys = (e, dash) => {
+  const widePolys = (e, dash, arcs) => { // arcs: mảng nhận riêng các cạnh cung { s, h0, h1 } thay vì đa giác
     const S = E.plineSegs(e), n = S.length, out = []; if (!n) return out;
     const add = (P) => { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j].x - P[0].x) * (P[i].y - P[0].y) - (P[i].x - P[0].x) * (P[j].y - P[0].y); if (Math.abs(a) > 0) out.push(a < 0 ? P.reverse() : P); };
     const tot = dash && dash.length ? dash.reduce((a, v) => a + v, 0) : 0; let phase = 0;
@@ -114,7 +114,8 @@
     const quad = (L0, R0, R1, L1) => {
       const x = G.lineLine(L0, R0, L1, R1); // cạnh rất ngắn ở góc: hai đầu cắt nhau → hai tam giác
       if (x && x.t > 1e-9 && x.t < 1 - 1e-9 && x.u > 1e-9 && x.u < 1 - 1e-9) { add([x.pt, L0, L1]); add([x.pt, R0, R1]); return; }
-      add([R0, R1, L1, L0]);
+      const Q = [R0, R1, L1, L0], C = Q.map((p, i) => G.cross(G.sub(p, Q[(i + 3) % 4]), G.sub(Q[(i + 1) % 4], p))), sg = Math.sign(C.reduce((s, v) => s + v, 0)), k = C.findIndex((v) => v * sg < 0); // góc nối rất nhọn: tứ giác lõm → tách tại đỉnh lõm
+      if (k < 0) add(Q); else { const [a, b, c, d] = [0, 1, 2, 3].map((i) => Q[(k + i) % 4]); add([a, b, c]); add([a, c, d]); }
     };
     for (const r of R) {
       const s = r.s, W = r.h0 > 0 || r.h1 > 0; let parts = [[0, 1]];
@@ -123,7 +124,7 @@
         while (at < r.len) { for (let k = 0; k < dash.length; k++) { const a = Math.max(0, at), b = Math.min(r.len, at + dash[k]); if (!(k & 1) && b > a) parts.push([a / r.len, b / r.len]); at += dash[k]; if (at >= r.len) break; } }
       }
       if (tot) phase = (phase + r.len) % tot; if (!W) continue;
-      const h = (t) => r.h0 + (r.h1 - r.h0) * t;
+      if (arcs && s.k !== 'L') { arcs.push(r); continue; } const h = (t) => r.h0 + (r.h1 - r.h0) * t;
       if (s.k === 'L') {
         if (!tot) { quad(r.kl || r.L0, r.kr || r.R0, r.jr || r.R1, r.jl || r.L1); continue; }
         for (const [a, b] of parts) quad(G.lerp(r.L0, r.L1, a), G.lerp(r.R0, r.R1, a), G.lerp(r.R0, r.R1, b), G.lerp(r.L0, r.L1, b)); continue;

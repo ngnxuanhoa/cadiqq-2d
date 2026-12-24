@@ -52,6 +52,7 @@
     FILL: '<path d="M4 4h16v16H4z"/><path d="M4 20L20 4v16z" fill="currentColor"/>',
     PEDIT: '<path d="M3 18l6-9 5 5 7-9"/><path d="M3 21l6-9 5 5 7-9" stroke-dasharray="2 2"/>',
     LENGTHEN: '<path d="M4 7v10M4 12h9"/><path d="M13 12h7" stroke-dasharray="2 2"/><path d="M17 9l3 3-3 3"/>', DIVIDE: '<path d="M3 17C8 3 15 21 21 7"/><circle cx="8" cy="10.5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="16" cy="13.3" r="1.4" fill="currentColor"/>', MEASURE: '<path d="M3 8h18"/><path d="M7 5v6M12 5v6M17 5v6"/><path d="M3 17h4M3 15v4M7 15v4"/>',
+    OVERKILL: '<path d="M3 9h13M8 9h13" stroke-width="2.6"/><path d="M3 17h18"/>', PLOUTLINE: '<path d="M4 20V6h16v5H9v9z"/><path d="M6.5 20V8.5H20" stroke-dasharray="2 2"/>',
     BLEND: '<path d="M3 5h5M16 19h5"/><path d="M8 5c6 0 2 14 8 14" stroke-dasharray="3 2"/>',
     JOIN: '<path d="M3 17l6-10M15 7l6 10"/><path d="M9 7h6" stroke-dasharray="2 2"/>',
     BREAK: '<path d="M3 12h6M15 12h6"/><path d="M10 8l-2 8M16 8l-2 8"/>',
@@ -167,7 +168,7 @@
   const RIBBON = {
     home: [
       { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['DIVIDE', 'Divide'], ['MEASURE', 'Measure Points'], ['REGION', 'Region']] },
-      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['LENGTHEN', 'Lengthen'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BLEND', 'Blend'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['SPLINEDIT', 'Edit Spline']] },
+      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['LENGTHEN', 'Lengthen'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['OVERKILL', 'Overkill'], ['BLEND', 'Blend'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['PLOUTLINE', 'Polyline Outline'], ['SPLINEDIT', 'Edit Spline']] },
       { t: 'Chú thích', big: [['MTEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['TEXT', 'Single Line'], ['MLEADER', 'Multileader'], ['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
       { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
