@@ -827,6 +827,15 @@
         case 'circle': common('CIRCLE', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); break;
         case 'arc': common('ARC', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); w(100, 'AcDbArc'); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':
+          const cv = e.crv && !vidOf(e) ? CAD.Curves.frameOf(e) : null;
+          if (cv) { // đã làm cong bằng PEDIT Fit / Spline: đa tuyến kiểu cũ như AutoCAD
+            const ph = common('POLYLINE', e, owner, paper, lay); w(100, 'AcDb2dPolyline'); wi(66, 1); w(10, 0); w(20, 0); w(30, 0); wi(70, (e.closed ? 1 : 0) | (cv.k === 'fit' ? 2 : 4) | (e.ltgen ? 128 : 0));
+            const V = CAD.Curves.heavyVerts(e, cv); if (cv.pts[0].sw > 0 || cv.pts[0].ew > 0) { w(40, cv.pts[0].sw || 0); w(41, cv.pts[0].ew || 0); } if (cv.k === 'spl') wi(75, cv.t);
+            const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...(e.tr != null ? { tr: e.tr } : {}) };
+            for (const [p, f] of V) { common('VERTEX', { ...o }, ph, paper, lay); w(100, 'AcDbVertex'); w(100, 'AcDb2dVertex'); w(10, p.x); w(20, p.y); w(30, 0); w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); if (p.b) w(42, p.b); if (f) wi(70, f); if (f & 2) w(50, G.deg(p.tn)); }
+            w(0, 'SEQEND'); w(5, H()); w(330, ph); w(100, 'AcDbEntity'); if (paper) wi(67, 1); w(8, cln(lay || e.layer || '0'));
+            break;
+          }
           const vx = opts && opts.vidRt && vidOf(e) ? H() : null; // DWG ≤ 2007: mã đỉnh cất ở XRECORD khứ hồi (như AutoCAD)
           const ph = common('LWPOLYLINE', e, owner, paper, lay, vx); if (vx) { const ids = vidOf(e).slice(); dynObjQ.push(() => {
             const xh = H(); w(0, 'DICTIONARY'); w(5, vx); w(330, ph); w(100, 'AcDbDictionary'); wi(280, 1); wi(281, 1); w(3, 'ACAD_XREC_ROUNDTRIP'); w(360, xh);
@@ -853,12 +862,15 @@
           const CV = CAD.Curves; const [u0, u1] = CV.sDom(e); const S = e.periodic ? CV.subSpline(e, u0, u1) : e;
           const rat = !!(S.w && S.w.some((x) => Math.abs(x - 1) > 1e-12)); const closed = CV.sClosedGeom(e);
           common('SPLINE', e, owner, paper, lay); w(100, 'AcDbSpline'); w(210, 0); w(220, 0); w(230, 1);
-          wi(70, 8 | (rat ? 4 : 0) | (closed && !e.periodic ? 1 : 0)); wi(71, S.deg); wi(72, S.knots.length); wi(73, S.ctrl.length); wi(74, 0);
-          w(42, 1e-10); w(43, 1e-10);
+          const F = e.kp != null && e.fit && !rat && S.deg === 3 && (e.kp === 0 || (opts && opts.fitKp && !e.closed)) && !(e.closed && !e.t0 && !e.t1) ? (e.closed ? [...e.fit, e.fit[0]] : e.fit) : null, tv = (c, t) => { w(c, t.x); w(c + 10, t.y); w(c + 20, 0); }; // điểm đi qua, tiếp tuyến: AutoCAD sửa tiếp được. AutoCAD dựng lại hình từ các điểm này (DXF: luôn theo dây cung): chỉ ghi khi hình không đổi
+          wi(70, 8 | (rat ? 4 : 0) | (closed && !e.periodic ? 1 : 0) | (F ? 1024 | [32, 64, 128][e.kp] : 0)); wi(71, S.deg); wi(72, S.knots.length); wi(73, S.ctrl.length); wi(74, F ? F.length : 0);
+          w(42, F ? 1e-9 : 1e-10); w(43, 1e-10);
+          if (F) { w(44, 1e-10); const t0 = e.t0 || (e.closed ? e.t1 : null), t1 = e.t1 || (e.closed ? t0 : null); if (t0) tv(12, t0); if (t1) tv(13, t1); }
           for (const k of S.knots) w(40, k);
           if (rat) for (const x of S.w) w(41, x);
           for (const q of S.ctrl) wp(10, q);
-          if (e.fit || e.periodic) { const g = {}; for (const k of ['type', 'deg', 'knots', 'ctrl', 'w', 'fit', 'closed', 'periodic']) if (e[k] !== undefined) g[k] = e[k]; xd({ t: 'curve', e: g }); }
+          if (F) for (const q of F) wp(11, q);
+          if ((e.fit && !(F && !e.closed)) || e.periodic) { const g = {}; for (const k of ['type', 'deg', 'knots', 'ctrl', 'w', 'fit', 'closed', 'periodic', 'kp', 't0', 't1']) if (e[k] !== undefined) g[k] = e[k]; xd({ t: 'curve', e: g }); }
           break;
         }
         case 'solid': { common('SOLID', e, owner, paper, lay); w(100, 'AcDbTrace'); const p = e.pts; wp(10, p[0]); wp(11, p[1]); wp(12, p[2]); wp(13, p[3] || p[2]); break; }
@@ -1245,7 +1257,7 @@
     w(9, '$EXTMAX'); wp(10, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 });
     w(9, '$LIMMIN'); w(10, 0); w(20, 0); w(9, '$LIMMAX'); w(10, 420); w(20, 297);
     w(9, '$PLIMMIN'); w(10, 0); w(20, 0); w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
-    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1); w(9, '$ATTMODE'); wi(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1); w(9, '$XCLIPFRAME'); wi(280, CAD.XClip.frameOf(doc));
+    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1); w(9, '$ATTMODE'); wi(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1); w(9, '$FILLMODE'); wi(70, doc.fillmode === 0 ? 0 : 1); w(9, '$XCLIPFRAME'); wi(280, CAD.XClip.frameOf(doc));
     w(9, '$TEXTSIZE'); w(40, doc.textH); w(9, '$TEXTSTYLE'); w(7, cln(curTs.n));
     w(9, '$CLAYER'); w(8, cln(doc.curLayer)); w(9, '$CELTYPE'); w(6, 'ByLayer'); w(9, '$CECOLOR'); wi(62, 256); w(9, '$CELWEIGHT'); wi(370, -1);
     w(9, '$DIMSTYLE'); w(2, cln(curDs.n));

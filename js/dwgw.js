@@ -57,7 +57,7 @@
   /** Bản vẽ → DWG (Uint8Array). opts.version: 'AC1015' (mặc định) | 'AC1018' | 'AC1024' | 'AC1027' | 'AC1032'; opts.dxf: dùng sẵn nội dung DXF R2018 (để thử) */
   function write(doc, opts = {}) {
     const ver = VERS[opts.version] || 15;
-    const L = opts.dxf ? opts.dxf.split(/\r?\n/) : CAD.DXF.save2018(doc, { lines: true, mlFlat: ver < 32, vidRt: ver < 24 });
+    const L = opts.dxf ? opts.dxf.split(/\r?\n/) : CAD.DXF.save2018(doc, { lines: true, mlFlat: ver < 32, vidRt: ver < 24, fitKp: ver >= 27 });
     if (!CAD.DWGRS || !CAD.DWGRS.dwgWrite) throw new Error('Thiếu bộ ghi DWG (WebAssembly)');
     const t = tapeOf(L);
     const u = CAD.DWGRS.dwgWrite(t.K, t.V, t.n, t.strs, optsBytes(ver, regionsOf(L, ver)));

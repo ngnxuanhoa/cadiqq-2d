@@ -733,7 +733,8 @@
         if (!cnt) return; let r = rec.get(owner); if (!r) { r = []; rec.set(owner, r); }
         const l = r[r.length - 1]; if (l && l[0] === s && l[1] + l[2] === start) l[2] += cnt; else r.push([s, start, cnt, null]);
       };
-      const visible = (x) => { let v = vis.get(x.layer); if (v === undefined) { v = doc.isVisible(x); vis.set(x.layer, v); } return v; };
+      const NF = doc.fillmode === 0, NFK = NF ? '|nf' : ''; // FILL tắt: mặt cắt ẩn, phần tô chỉ vẽ viền
+      const visible = (x) => { if (NF && x.type === 'hatch' && !x.wipe) return false; let v = vis.get(x.layer); if (v === undefined) { v = doc.isVisible(x); vis.set(x.layer, v); } return v; };
       // bảng tra nhiều tầng theo thuộc tính gốc (layer, màu, dạng đường, tỉ lệ, bề dày) → lô: khỏi ghép chuỗi khoá cho từng đối tượng.
       // Kết quả chỉ phụ thuộc các thuộc tính này và LK (trừ lúc sửa khối/REFEDIT: màu mờ theo từng đối tượng → đường thường)
       const sfast = new Map(); const lvl = (m, k) => { let n = m.get(k); if (n === undefined) { n = new Map(); m.set(k, n); } return n; };
@@ -835,7 +836,8 @@
         const polys = g.lines.map((l) => [l[0].x, l[0].y, l[1].x, l[1].y]);
         for (const a of g.arcs) { const P = []; arcPts(P, a.c, a.r, a.a1, G.sweep(a.a1, a.a2), tol); polys.push(P); }
         push(s, polys, owner);
-        if (g.arrows.length) {
+        if (NF) push(s, g.arrows.map((a) => { const P = []; if (a.dot) arcPts(P, a.c, a.r, 0, 2 * Math.PI, tol); else for (let i = 0; i < 4; i++) P.push(a.pts[i % 3].x, a.pts[i % 3].y); return P; }), owner);
+        else if (g.arrows.length) {
           const f = kindStyle('f', color), st = f.n; const Z = -1; // mũi tên kích thước: trên mọi mặt cắt
           const T = CP ? [] : null; const vtx = T ? (_s, x, y) => T.push(x, y) : vtx0;
           for (const a of g.arrows) {
@@ -850,11 +852,12 @@
       const DIMS = { dim: 1, fcf: 1 };
       // Đa tuyến có bề rộng: phần tô (tam giác) + tim nét mảnh. Dạng đường đứt: chiều dài nét phụ thuộc mức thu phóng → Canvas2D vẽ
       const isWide = (x) => x.type === 'pline' && E.PW.has(x);
-      const wideOk = (x) => { if (!FILL) return false; const L = CAD.LINETYPES[doc.ltOf(x)]; return !(L && L.pat.length); };
+      const wideOk = (x) => { if (NF) return true; if (!FILL) return false; const L = CAD.LINETYPES[doc.ltOf(x)]; return !(L && L.pat.length); };
       const wideTris = (x) => { const T = []; for (const P of E.PW.polys(x)) for (let i = 2; i < P.length; i++) T.push(P[0].x, P[0].y, P[i - 1].x, P[i - 1].y, P[i].x, P[i].y); return T; };
       const thinOf = (x) => ({ type: 'line', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: x.lts, lw: 0 });
       const putLine = (x, owner) => {
         if (!isWide(x)) { push(styleOf(x), tess(x, tol), owner); return; }
+        if (NF) { push(styleOf(Object.assign(thinOf(x), { lt: 'CONTINUOUS' })), E.PW.outline(x).map(([a, b]) => [a.x, a.y, b.x, b.y]), owner); return; }
         push(styleOf(thinOf(x)), tess(x, tol), owner); let T = wideTris(x); if (CP) T = CAD.XClip.clipTris(CP, T, 2);
         if (T.length) { const s = kindStyle('f', doc.paintOf(x)), st = s.n; vtxs(s, T, 0, -1); mark(s, st, owner); }
       };
@@ -868,7 +871,7 @@
         const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.clip || e.xatts || e.attPos || e.attFit || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1)) return null;
         const blk = doc.blocks && doc.blocks[String(e.name).toUpperCase()]; /* khối lưu theo tên HOA, như CAD.Blocks */ if (!blk || CAD.Blocks.isDyn(blk)) return null;
         const lv = Math.floor(Math.log2(tol / as)); // mức chi tiết trong toạ độ khối (lũy thừa 2, mịn hơn hoặc bằng yêu cầu)
-        const key = e.name + '|' + lv + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc);
+        const key = e.name + '|' + lv + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc) + NFK;
         let B = BC.get(key); if (B !== undefined) return B;
         B = bakeBlock(e.name, Math.pow(2, lv)); BC.set(key, B);
         return B && B.texts.length && sx * sy < 0 ? null : B; // lật gương có chữ: chữ không lật theo (đường cũ)
@@ -879,7 +882,7 @@
       const segsOf = (a, P) => { let d = P.length === 4 ? -Math.hypot(P[2] - P[0], P[3] - P[1]) : 0; for (let i = 0; i + 3 < P.length; i += 2) { const L = Math.hypot(P[i + 2] - P[i], P[i + 3] - P[i + 1]); a.push(P[i], P[i + 1], d, P[i + 2], P[i + 3], d + L); d += L; } }; // đoạn thẳng đơn: −L…0 (xem VSW)
       const straight = (x) => x.type === 'line' || (x.type === 'pline' && !(x.pts || []).some((q, i) => q.b && (i < x.pts.length - 1 || x.closed)));
       const baseOf = (name) => {
-        const key = 'b|' + name + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc);
+        const key = 'b|' + name + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc) + NFK;
         let S = BC.get(key); if (S !== undefined) return S;
         const id = { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0', color: 'BYBLOCK', tr: 'BYBLOCK', lt: 'BYBLOCK', lw: -2 };
         const xs = CAD.Blocks.expand(id, doc); S = null;
@@ -888,6 +891,8 @@
           const grp = (m, x) => { const k = descKey(x); let g = m.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; m.set(k, g); } return g.a; };
           for (const x of xs) {
             const xt = x.type; if (x.clipP) { bad = true; break; } // khối con có vùng cắt XCLIP: đường cũ
+            if (NF && xt === 'hatch' && !x.wipe) continue;
+            if (NF && isWide(x)) { const a = grp(lines, Object.assign(thinOf(x), { lt: 'CONTINUOUS' })); for (const [p, q] of E.PW.outline(x)) segsOf(a, [p.x, p.y, q.x, q.y]); continue; }
             if (isWide(x)) { // bề rộng theo khối, dạng đường xét theo từng bản chèn (emitInst)
               if (!FILL) { bad = true; break; } wides.push({ x: thinOf(x), tri: Float64Array.from(wideTris(x)) }); const y = Object.assign({}, x, { lw: 0 }); if (straight(x)) { const a = grp(lines, y); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(y);
             } else if (SIMPLE[xt]) { if (straight(x)) { const a = grp(lines, x); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(x); }

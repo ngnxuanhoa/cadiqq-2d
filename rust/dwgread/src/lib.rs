@@ -974,15 +974,15 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             Spec::Insert { has_att: has_att != 0, n_owned: no }
         }
         "VERTEX_2D" => {
-            set(o, K::flags, n(r.rc())); set(o, K::p, p3(r.bd3()));
+            let vfl = r.rc(); set(o, K::flags, n(vfl)); set(o, K::p, p3(r.bd3()));
             let sw = r.bd(); let (sw, ew) = if sw >= 0.0 { (sw, r.bd()) } else { (-sw, -sw) }; // âm: hai đầu bằng nhau
             if sw != 0.0 || ew != 0.0 { set(o, K::w, Val::A(vec![n(sw), n(ew)])); }
-            set(o, K::bulge, n(r.bd()));
+            set(o, K::bulge, n(r.bd())); if v >= R2010 { r.bl(); } let t = r.bd(); if (vfl as i64) & 2 != 0 { set(o, K::ang, n(t)); } // hướng tiếp tuyến
             Spec::None
         }
         "VERTEX_3D" | "VERTEX_MESH" | "VERTEX_PFACE" => { set(o, K::flags, n(r.rc())); set(o, K::p, p3(r.bd3())); Spec::None }
         "POLYLINE_2D" => {
-            set(o, K::flags, n(r.bs())); r.bs(); r.bd(); r.bd(); r.bt();
+            set(o, K::flags, n(r.bs())); let ct = r.bs(); if ct != 0 { set(o, K::kp, n(ct)); } r.bd(); r.bd(); r.bt(); // ct: kiểu đường cong (75)
             set(o, K::elev, n(r.bd())); set(o, K::ex, p3(r.be()));
             owned_pl(r, o, v)
         }

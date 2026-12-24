@@ -54,6 +54,8 @@
     const CV = CAD.Curves; let s2 = null;
     try { s2 = CV && sf.deg === 3 ? CV.fitTangents(sf.fit, sf.t0, sf.t1, sf.kp | 0) : null; } catch (e) { s2 = null; }
     const ins = [];
+    const f70 = g.find((x) => x[0] === 70); if (f70) f70[1] |= [32, 64, 128][sf.kp | 0] || 0; // cách chia tham số
+    for (const [c, t] of [[12, sf.t0], [13, sf.t1]]) if (t && Math.hypot(t.x, t.y) > 1e-9) ins.push([c, t.x], [c + 10, t.y]);
     if (s2) { for (const k of s2.knots) ins.push([40, k]); for (const p of s2.ctrl) ins.push([10, p.x], [20, p.y]); }
     g.splice(at, 1, ...ins);
   }

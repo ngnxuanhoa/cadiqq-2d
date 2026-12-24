@@ -63,6 +63,13 @@
     try { const j = JSON.parse(xs); if (j.t === 'curve' && j.e && (j.e.type === 'ellipse' || j.e.type === 'spline')) return j.e; } catch (err) { /* bỏ qua */ }
     return null;
   };
+  /** Đa tuyến đã làm cong bằng PEDIT: khôi phục khung gốc; hình không đúng như dựng từ khung (đã sửa sau khi làm cong) thì để đa tuyến thường */
+  function readCurve(e, V, f, vf, vtx, ct) {
+    const CV = CAD.Curves; let c = null;
+    if (f & 4) { const fr = V.filter((v) => vf(v) & 16).map(vtx), n = fr.length; if (n > 1 && (ct === 5 || ct === 6 || !ct)) { const t = ct || 6, sp = e.closed ? n : t === 5 ? n - 2 : Math.max(1, n - 3), k = (e.pts.length - (e.closed ? 0 : 1)) / sp; if (k >= 1 && k === Math.round(k)) c = { k: 'spl', t, n: k, pts: fr }; } }
+    else if (V.some((v) => vf(v) & 1)) { const fr = []; e.pts.forEach((p, i) => { if (vf(V[i]) & 1) { const q = fr[fr.length - 1]; if (q) E.PW.set(q, E.PW.of(q)[0], E.PW.of(p)[1]); } else fr.push(Object.assign({}, p, { b: 0 })); }); e.pts.forEach((p, i) => { if (vf(V[i]) & 1) p.ex = 1; }); c = { k: 'fit', pts: fr }; }
+    if (c) { e.crv = c; if (!CV.frameOf(e)) { delete e.crv; for (const p of e.pts) delete p.ex; } }
+  }
   const pt = (rec, cx) => ({ x: gn(rec, cx), y: gn(rec, cx + 10) });
 
   function common(rec) {
@@ -141,10 +148,12 @@
         { const xs = curveX(rec); if (xs) return [Object.assign(o, xs)]; }
         const f = pi(gv(rec, 70, '0'));
         if (f & (16 | 64)) { ctx.unsupported['POLYLINE 3D-MESH'] = (ctx.unsupported['POLYLINE 3D-MESH'] || 0) + 1; return []; }
-        const pts = rec.vertices.filter((v) => !(pi(gv(v, 70, '0')) & 16)).map((v) => E.PW.set({ x: gn(v, 10), y: gn(v, 20), b: gn(v, 42) }, gn(v, 40, gn(rec, 40)), gn(v, 41, gn(rec, 41)))); // không ghi ở đỉnh: bề rộng mặc định của cả đường
-        const P = pts.map((p) => flip ? Object.assign(p, { x: -p.x, b: -p.b }) : p);
+        const vf = (v) => pi(gv(v, 70, '0')) || 0, vtx = (v) => { const q = E.PW.set({ x: gn(v, 10), y: gn(v, 20), b: gn(v, 42) }, gn(v, 40, gn(rec, 40)), gn(v, 41, gn(rec, 41))); if (flip) { q.x = -q.x; q.b = -q.b; } if (vf(v) & 2) q.tn = flip ? Math.PI - gn(v, 50) * D2R : gn(v, 50) * D2R; return q; }; // không ghi ở đỉnh: bề rộng mặc định của cả đường
+        const V = rec.vertices, P = V.filter((v) => !(vf(v) & 16)).map(vtx);
         if (f & 128) o.ltgen = true; // PLINEGEN
-        return [Object.assign(o, { type: 'pline', pts: P, closed: !!(f & 1) })];
+        const e = Object.assign(o, { type: 'pline', pts: P, closed: !!(f & 1) });
+        if (!(f & 8) && (f & 6)) readCurve(e, V, f, vf, vtx, pi(gv(rec, 75, '0')) || 0); // PEDIT Fit / Spline
+        return [e];
       }
       case 'POINT': return [Object.assign(o, { type: 'point', p: pt(rec, 10) })];
       case 'SOLID': case 'TRACE': case '3DFACE': {
@@ -196,6 +205,14 @@
         if (ctrl.length >= deg + 1 && knots.length === ctrl.length + deg + 1) sp = { deg, knots, ctrl };
         else if (ctrl.length >= 2 && (fl & 2) && knots.length === ctrl.length + 2 * deg + 1) sp = { deg, knots, ctrl: [...ctrl, ...ctrl.slice(0, deg)] }; // tuần hoàn: đỉnh không lặp lại
         if (sp && (fl & 4) && w.length >= ctrl.length && w.some((x) => Math.abs(x - 1) > 1e-12)) sp.w = sp.ctrl.map((_, k) => w[k % ctrl.length]);
+        const kp = fl & 128 ? 2 : fl & 64 ? 1 : 0, tg = (c) => { const x = gn(rec, c), y = gn(rec, c + 10); return Math.hypot(x, y) > 1e-9 ? { x, y } : null; }; // cách chia tham số, tiếp tuyến đầu / cuối (mã 12, 13)
+        if (fit.length >= 2 && deg === 3 && fit.length <= 600 && !(sp && sp.w)) { // spline "Fit" của AutoCAD: giữ tiếp tuyến và cách dựng để sửa tiếp
+          const cl = !!(fl & 1) && fit.length > 3 && G.eq(fit[0], fit[fit.length - 1], 1e-9), T0 = tg(12), T1 = tg(13);
+          for (const o1 of cl ? [{}, { t0: T0, t1: T1 }] : [{ t0: T0, t1: T1 }]) {
+            const r = CV.fitAcad(cl ? fit.slice(0, -1) : fit, Object.assign({ kp, closed: cl }, o1)); if (!r) continue;
+            const tol = 1e-6 * Math.max(1e-9, r.knots[r.knots.length - 1]); if (!sp || (sp.ctrl.length === r.ctrl.length && sp.ctrl.every((q, k) => G.dist(q, r.ctrl[k]) < Math.max(tol, 1e-5 * G.dist(r.fit[0], r.fit[1]))))) { sp = sp ? Object.assign(r, { knots: sp.knots, ctrl: sp.ctrl }) : r; break; }
+          }
+        }
         if (!sp && fit.length >= 2) sp = CV.fitSpline(fit, !!(fl & 1));
         if (!sp && ctrl.length >= 2) sp = CV.cvSpline(ctrl, deg, !!(fl & 1));
         if (!sp) return [];
@@ -1248,6 +1265,7 @@
     if (h.$LTSCALE) doc.ltscale = pf(h.$LTSCALE[40]) || 1;
     doc.wipeFrame = h.$WIPEOUTFRAME ? pi(h.$WIPEOUTFRAME[70]) || 0 : 1; // khung vùng che: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in
     { const xf = h.$XCLIPFRAME ? pi(h.$XCLIPFRAME[280] ?? h.$XCLIPFRAME[290]) : 2; if (xf === 0 || xf === 1) doc.xclipFrame = xf; else delete doc.xclipFrame; }
+    if (h.$FILLMODE && pi(h.$FILLMODE[70]) === 0) doc.fillmode = 0; else delete doc.fillmode;
     if (h.$ATTMODE) { const am = pi(h.$ATTMODE[70]); if (am === 0) doc.attMode = 'OFF'; else if (am === 2) doc.attMode = 'ON'; else delete doc.attMode; }
     if (h.$DIMSCALE) doc.dimStyle.dimscale = pf(h.$DIMSCALE[40]) || 1;
     if (h.$DIMTXT) doc.dimStyle.dimtxt = pf(h.$DIMTXT[40]) || 2.5;
@@ -1465,7 +1483,7 @@
     w(9, '$LIMMAX'); w(10, 420); w(20, 297);
     w(9, '$PLIMMIN'); w(10, 0); w(20, 0);
     w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
-    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$ATTMODE'); w(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1);
+    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$ATTMODE'); w(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1); w(9, '$FILLMODE'); w(70, doc.fillmode === 0 ? 0 : 1);
     w(9, '$TEXTSIZE'); w(40, doc.textH);
     w(9, '$CLAYER'); w(8, lyr(doc.curLayer));
     { const SY = doc.syms, ok = (n, L) => n && (L || []).some((x) => x.n.toUpperCase() === String(n).toUpperCase()) && String(n).toUpperCase() !== 'STANDARD';
@@ -1580,15 +1598,17 @@
         case 'circle': w(0, 'CIRCLE'); props(e, lay); wp(10, e.c); w(40, e.r); break;
         case 'arc': w(0, 'ARC'); props(e, lay); wp(10, e.c); w(40, e.r); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':
-          w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0));
-          { const g = E.PW.global(e); if (g) { w(40, g); w(41, g); } }
-          for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0')); wp(10, p); if (p.sw > 0 || p.ew > 0 || E.PW.global(e)) { w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); } if (p.b) w(42, p.b); }
+          const cv = CAD.Curves.frameOf(e);
+          w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, (e.closed ? 1 : 0) | (cv ? (cv.k === 'fit' ? 2 : 4) : 0) | (e.ltgen ? 128 : 0));
+          { const g = E.PW.global(e); if (g) { w(40, g); w(41, g); } } if (cv && cv.k === 'spl') wi(75, cv.t);
+          if (cv) { for (const [p, f] of CAD.Curves.heavyVerts(e, cv)) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0')); wp(10, p); w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); if (p.b) w(42, p.b); if (f) wi(70, f); if (f & 2) w(50, G.deg(p.tn)); } }
+          else for (const p of e.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0')); wp(10, p); if (p.sw > 0 || p.ew > 0 || E.PW.global(e)) { w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); } if (p.b) w(42, p.b); }
           w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0'));
           break;
         case 'ellipse': case 'spline': { // R12 không có ELLIPSE/SPLINE: đa tuyến xấp xỉ + XDATA để CADIQQ khôi phục
           const pl = E.explode(e, doc)[0];
           w(0, 'POLYLINE'); props(e, lay); wi(66, 1); wp(10, { x: 0, y: 0 }); wi(70, pl.closed ? 1 : 0);
-          const keep = ['type', 'c', 'maj', 'ratio', 't1', 't2', 'deg', 'knots', 'ctrl', 'w', 'fit', 'closed', 'periodic']; const g = {}; for (const k of keep) if (e[k] !== undefined) g[k] = e[k];
+          const keep = ['type', 'c', 'maj', 'ratio', 't1', 't2', 'deg', 'knots', 'ctrl', 'w', 'fit', 'closed', 'periodic', 'kp', 't0', 't1']; const g = {}; for (const k of keep) if (e[k] !== undefined) g[k] = e[k];
           const js = JSON.stringify({ t: 'curve', e: g }); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
           for (const p of pl.pts) { w(0, 'VERTEX'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0')); wp(10, p); }
           w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0'));

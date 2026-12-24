@@ -368,11 +368,11 @@
           const key = st.color + '|' + st.width + '|' + st.dash.join(',');
           let b = strokes.get(key); if (!b) { b = { st, path: new Path2D() }; strokes.set(key, b); } return b.path;
         };
-        const visible = (x) => { let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
+        const visible = (x) => { if (d.fillmode === 0 && x.type === 'hatch' && !x.wipe) return false; let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
         const proc = (e, b) => {
           const t = e.type;
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
-            const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)); // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
+            const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)), nf = wd && !ov && d.fillmode === 0; // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
             const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
             let S = sty.get(sk);
             if (!S) {
@@ -383,12 +383,13 @@
             const path = S.path;
             if (b.maxx - b.minx < tiny && b.maxy - b.miny < tiny) { const X = k * b.minx + tx, Y = ty - k * b.miny; path.moveTo(X, Y); path.lineTo(X + 0.8, Y); return; } // nhỏ hơn 1 điểm ảnh
             if (wd) {
-              if (ov) for (const [p, q] of this.cached(e, 'wout', () => E.PW.outline(e))) { path.moveTo(k * p.x + tx, ty - k * p.y); path.lineTo(k * q.x + tx, ty - k * q.y); } // chọn, rê chuột: viền phần tô
+              if (ov || nf) for (const [p, q] of this.cached(e, 'wout', () => E.PW.outline(e))) { path.moveTo(k * p.x + tx, ty - k * p.y); path.lineTo(k * q.x + tx, ty - k * q.y); } // chọn, rê chuột, FILL tắt: viền phần tô
               else {
                 const fk = S.st.color + '|w'; let f = fills.get(fk); if (!f) { f = new Path2D(); f.col = S.st.color; fills.set(fk, f); }
                 for (const P of this.widePolys(e, S.st.dash)) { f.moveTo(k * P[0].x + tx, ty - k * P[0].y); for (let i = 1; i < P.length; i++) f.lineTo(k * P[i].x + tx, ty - k * P[i].y); }
               }
             }
+            if (nf) return;
             if (t === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) { if (S.tot) this.devPathLT(path, S.solid, S.tot, q, k, tx, ty); else this.devPath(path, q, k, tx, ty); } } // vùng: từng vòng như đa tuyến kín
             else if (S.tot && (t === 'line' || (t === 'pline' && !e.ltgen))) this.devPathLT(path, S.solid, S.tot, e, k, tx, ty);
             else this.devPath(path, e, k, tx, ty);
@@ -401,10 +402,10 @@
             for (const l of g.lines) { path.moveTo(k * l[0].x + tx, ty - k * l[0].y); path.lineTo(k * l[1].x + tx, ty - k * l[1].y); }
             for (const a of g.arcs) this.devArc(path, a.c, a.r, a.a1, a.a1 + G.sweep(a.a1, a.a2), false, k, tx, ty);
             if (g.arrows.length) {
-              let f = fills.get(st.color); if (!f) { f = new Path2D(); fills.set(st.color, f); }
+              const nf = d.fillmode === 0; let f = nf ? path : fills.get(st.color); if (!f) { f = new Path2D(); fills.set(st.color, f); }
               for (const a of g.arrows) {
                 if (a.dot) { f.moveTo(k * (a.c.x + a.r) + tx, ty - k * a.c.y); f.arc(k * a.c.x + tx, ty - k * a.c.y, a.r * k, 0, Math.PI * 2); }
-                else { f.moveTo(k * a.pts[0].x + tx, ty - k * a.pts[0].y); f.lineTo(k * a.pts[1].x + tx, ty - k * a.pts[1].y); f.lineTo(k * a.pts[2].x + tx, ty - k * a.pts[2].y); } // không closePath: rất chậm trên Path2D lớn, tô màu tự khép
+                else { f.moveTo(k * a.pts[0].x + tx, ty - k * a.pts[0].y); f.lineTo(k * a.pts[1].x + tx, ty - k * a.pts[1].y); f.lineTo(k * a.pts[2].x + tx, ty - k * a.pts[2].y); if (nf) f.lineTo(k * a.pts[0].x + tx, ty - k * a.pts[0].y); } // không closePath: rất chậm trên Path2D lớn, tô màu tự khép
               }
             }
             for (const q of g.texts) this.drawText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va, wf: q.wf, style: q.style }, st.color);
@@ -631,7 +632,7 @@
         case 'pline': {
           if (this.cached(e, 'wd', () => E.PW.has(e))) {
             c.lineWidth = (1 + extraPx) * px; c.beginPath();
-            if (dashPx) { for (const [p, q] of this.cached(e, 'wout', () => E.PW.outline(e))) { c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); } c.stroke(); } else {
+            if (dashPx || this.doc.fillmode === 0) { if (!dashPx) c.setLineDash([]); for (const [p, q] of this.cached(e, 'wout', () => E.PW.outline(e))) { c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); } c.stroke(); if (!dashPx) break; } else {
               for (const P of this.widePolys(e, st.dash)) { c.moveTo(P[0].x, P[0].y); for (let i = 1; i < P.length; i++) c.lineTo(P[i].x, P[i].y); c.closePath(); } c.fill(); }
           }
           c.beginPath(); const segs = this.cached(e, 'segs', () => E.plineSegs(e));
@@ -653,7 +654,7 @@
         }
         case 'solid': {
           const p = E.solidPts(e); c.beginPath(); c.moveTo(p[0].x, p[0].y); for (let i = 1; i < p.length; i++) c.lineTo(p[i].x, p[i].y); c.closePath();
-          if (dashPx) c.stroke(); else c.fill(); break;
+          if (dashPx || this.doc.fillmode === 0) c.stroke(); else c.fill(); break;
         }
         case 'text': this.drawText(e, color); break;
         case 'attdef': this.drawText(E.attdefText(e), color); break;
@@ -691,7 +692,7 @@
             c.beginPath();
             if (a.dot) c.arc(a.c.x, a.c.y, a.r, 0, Math.PI * 2);
             else { c.moveTo(a.pts[0].x, a.pts[0].y); c.lineTo(a.pts[1].x, a.pts[1].y); c.lineTo(a.pts[2].x, a.pts[2].y); c.closePath(); }
-            c.fill();
+            if (this.doc.fillmode === 0) c.stroke(); else c.fill();
           }
           for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, color);
           break;
@@ -833,7 +834,8 @@
         const st = `fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"${dash}`;
         if (e.type === 'text') { out.push(textSvg(e, col)); return; }
         if (e.type === 'attdef') { out.push(textSvg(E.attdefText(e), col)); return; }
-        if (e.type === 'solid') { out.push(`<polygon points="${E.solidPts(e).map(tx).join(' ')}" fill="${col}"/>`); return; }
+        const thinFill = d.fillmode === 0 ? `fill="none" stroke="${col}" stroke-width="0.13"` : `fill="${col}"`; // FILL tắt: chỉ in viền
+        if (e.type === 'solid') { out.push(`<polygon points="${E.solidPts(e).map(tx).join(' ')}" ${thinFill}/>`); return; }
         if (e.type === 'hatch' && e.wipe) { // vùng che: tô trắng (giấy), khung chỉ in khi WIPEOUTFRAME = 1
           out.push(`<path fill="#ffffff" ${d.wipeFrame === 1 || d.wipeFrame == null ? `stroke="${col}" stroke-width="${sw}"` : ''} d="${e.loops.map((pl) => 'M' + pl.map(tx).join(' L') + ' Z').join(' ')}"/>`);
           return;
@@ -865,10 +867,11 @@
           const g = e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e)); const s2 = `fill="none" stroke="${col}" stroke-width="0.18"`;
           g.lines.forEach((l) => out.push(`<polyline points="${l.map(tx).join(' ')}" ${s2}/>`));
           g.arcs.forEach((a) => out.push(`<polyline points="${E.arcPts(a.c, a.r, a.a1, a.a2).map(tx).join(' ')}" ${s2}/>`));
-          g.arrows.forEach((a) => out.push(`<polygon points="${(a.pts || E.arcPts(a.c, a.r, 0, 0, true)).map(tx).join(' ')}" fill="${col}"/>`));
+          g.arrows.forEach((a) => out.push(`<polygon points="${(a.pts || E.arcPts(a.c, a.r, 0, 0, true)).map(tx).join(' ')}" ${thinFill}/>`));
           g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, col)));
           return;
         }
+        if (d.fillmode === 0 && E.PW.has(e)) { out.push(`<path ${thinFill} d="${E.PW.outline(e).map(([p, q]) => 'M' + tx(p) + ' L' + tx(q)).join(' ')}"/>`); return; }
         if (E.PW.has(e)) { // đa tuyến có bề rộng: phần tô (nét đứt đã cắt sẵn), chỗ bề rộng 0 vẫn có nét mảnh
           out.push(`<path fill="${col}" d="${E.PW.polys(e, L && L.pat.length ? L.pat.map((v) => Math.max(Math.abs(v) * k, 0.1)) : null).map((P) => 'M' + P.map(tx).join(' L') + ' Z').join(' ')}"/>`);
           const n = e.closed ? e.pts.length : e.pts.length - 1; let thin = false; for (let i = 0; i < n; i++) { const [a, b] = E.PW.of(e.pts[i]); if (!(a > 0) || !(b > 0)) thin = true; }

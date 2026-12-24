@@ -1699,7 +1699,7 @@ console.log('— ELIP & SPLINE GỐC');
   run(d, 'SPL', ['Method', 'CV', ...P, null]); const cv = only(d, 'spline')[1]; CAD.Commands.vars.splMethod = 'Fit';
   ok(cv && !cv.fit && cv.ctrl.length === 5 && G.eq(CV.sPt(cv, CV.sDom(cv)[0]), P[0], 1e-12), 'SPLINE CV: đỉnh điều khiển, kẹp đầu');
   run(d, 'SPL', [{ x: 0, y: 50 }, { x: 20, y: 50 }, { x: 20, y: 70 }, { x: 0, y: 70 }, 'Close']); const cl = only(d, 'spline')[2];
-  ok(cl && cl.periodic && CV.sClosedGeom(cl) && [{ x: 20, y: 50 }, { x: 0, y: 70 }].every((q) => E.hitDist(cl, q) < 1e-6), 'SPLINE Close: spline kín tuần hoàn');
+  ok(cl && cl.closed && CV.sClosedGeom(cl) && [{ x: 20, y: 50 }, { x: 0, y: 70 }].every((q) => E.hitDist(cl, q) < 1e-6), 'SPLINE Close: spline kín qua mọi điểm');
   ok(E.area(cl) > 400 && E.area(cl) < 700, 'Spline kín có diện tích: ' + E.area(cl).toFixed(2));
   // grip điểm đi qua → dựng lại vẫn đi qua điểm mới
   d.checkpoint('G'); E.moveGrip(sp, 2, { x: 20, y: -10 }); ok(E.hitDist(sp, { x: 20, y: -10 }) < 1e-6 && E.hitDist(sp, P[1]) < 1e-6, 'Grip điểm đi qua: spline dựng lại qua điểm mới');
@@ -3494,6 +3494,67 @@ console.log('— Đo kích thước trong khối; khối lớn');
   run(d, 'BEDIT', ['OD']); run(d, 'BCLOSE', ['Save']); ok(d.blocks.OD.dyn.cp.table && d.blocks.OD.dyn.cp.table.cols.join() === 'SoO,@1.x', 'sửa khối: giữ cột lái tham số XY');
   run(d, 'BEDIT', ['BL']); d.remove(d.model.filter((z) => z.cst).map((z) => z.id)); run(d, 'BCLOSE', ['Save']); ok(!d.blocks.BL.cg && !d.blocks.BL.cons.some((c) => c.k === 'par'), 'xoá đường phụ: bỏ ràng buộc theo nó'); CAD.curDoc = null;
 }
+console.log('— PEDIT sửa đỉnh, Fit/Spline; FILL; FILLET với đường cong; SPLINEDIT');
+{ // số đối chiếu lấy từ AutoCAD 2027 (accoreconsole)
+  const CV = CAD.Curves, pts = (...L) => L.map(([x, y, b]) => ({ x, y, b: b || 0 })), A = () => pts([0, 0], [10, 5], [20, 0], [30, 12], [35, -3]), V = CAD.Commands.vars;
+  const same = (P, T, msg, tol = 1e-8) => ok(P.length === T.length && P.every((p, i) => Math.abs(p.x - T[i][0]) < tol && Math.abs(p.y - T[i][1]) < tol && Math.abs((p.b || 0) - (T[i][2] || 0)) < tol), msg + ' ' + JSON.stringify(P.map((p) => [p.x, p.y, p.b])).slice(0, 200));
+  const mkd = () => { const d = new CAD.Doc(); CAD.curDoc = d; return d; }, add = (d, P, o) => d.add(Object.assign({ type: 'pline', pts: P, closed: false }, o));
+  const FO = [[0, 0, -0.1164338215], [4.442814491, 3.707867917, -0.1181407662], [10, 5, -0.2401593185], [15.103739375, 2.35508047, 0.255975096], [20, 0, 0.4660823065], [24.887525727, 6.487715002, -0.5298212161], [30, 12, -0.2815058983], [36.989222126, 6.110231762, -0.2749969793], [35, -3, 0]];
+  const FC = [[0, 0, -0.0468732893], [5.979459179, 3.726579401, -0.0786188441], [10, 5, -0.3029361866], [14.868790024, 2.716908916, 0.27666001], [20, 0, 0.4768685779], [24.82639457, 6.647512393, -0.56617684], [30, 12, -0.2609631775], [35.574415615, 6.925313362, -0.1920916436], [35, -3, -0.3145299064], [5.777469895, -19.885749022, -0.6860042157]];
+  let d = mkd(), e = add(d, A()); run(d, 'PEDIT', [[e.id], 'Fit', 'eXit']); same(e.pts, FO, 'PEDIT Fit đường hở như AutoCAD'); ok(CV.frameOf(e) && CV.frameOf(e).pts.length === 5, 'Fit giữ khung gốc');
+  run(d, 'PEDIT', [[e.id], 'Close', 'eXit']); same(e.pts, FC, 'Fit đường kín như AutoCAD'); run(d, 'PEDIT', [[e.id], 'Decurve', 'eXit']); ok(!e.crv && e.closed && e.pts.length === 5 && e.pts.every((p) => !p.b), 'Decurve trả lại khung');
+  e = add(d, pts([0, 0], [10, 0], [20, 0], [20, 10])); run(d, 'PEDIT', [[e.id], 'Fit', 'eXit']); same(e.pts, [[0, 0, 0], [10, 0, 0], [20, 0, 0.4142135624], [22.928932188, 2.928932188, 0.1989123674], [20, 10, 0]], 'Fit: đoạn thẳng hàng giữ thẳng');
+  // Spline bậc 3 và bậc 2, bề rộng, khung 3 đỉnh
+  e = add(d, pts([0, 0], [10, 5], [20, 0])); run(d, 'PEDIT', [[e.id], 'Spline', 'eXit']); ok(e.pts.length === 9, 'Spline: 8 đoạn mỗi nhịp'); near(e.pts[1].x, 3.3203125, 'spline 3 đỉnh x'); near(e.pts[1].y, 1.640625, 'spline 3 đỉnh y'); near(e.pts[4].y, 3.75, 'spline 3 đỉnh giữa');
+  e = add(d, [{ x: 0, y: 0, b: 0, sw: 1, ew: 2 }, { x: 10, y: 0, b: 0, sw: 2, ew: 2 }, { x: 10, y: 10, b: 0 }], { closed: true }); run(d, 'PEDIT', [[e.id], 'Spline', 'eXit']); ok(e.pts.length === 24, 'Spline kín'); near(e.pts[0].x, 8.333333333, 'spline kín x'); near(e.pts[0].ew, 0.9520705747, 'bề rộng theo chiều dài', 1e-8); near(e.pts[12].sw, 0.4760352873, 'bề rộng giữa', 1e-8);
+  V.splType = 5; e = add(d, A()); run(d, 'PEDIT', [[e.id], 'Spline', 'eXit']); ok(e.pts.length === 25 && e.crv.t === 5, 'SPLINETYPE 5'); V.splType = 6;
+  // grip của đường làm cong nằm ở khung; dời grip dựng lại; biến đổi giữ khung; sửa kiểu khác thì khung mất hiệu lực
+  ok(E.grips(e, d).length === 5, 'grip ở đỉnh khung'); E.moveGrip(e, 1, { x: 10, y: 9 }, d); ok(CV.frameOf(e).pts[1].y === 9 && e.pts.length === 25, 'dời đỉnh khung');
+  { const q = E.transform(E.clone(e), CAD.M.mirror({ x: 0, y: 0 }, { x: 3, y: 5 })); ok(CV.frameOf(q), 'lật gương giữ khung'); q.pts[3].x += 1; ok(!CV.frameOf(q), 'sửa điểm của đường cong: khung không còn dùng'); }
+  // tiếp tuyến tại đỉnh rồi Fit
+  e = add(d, A()); run(d, 'PEDIT', [[e.id], 'Edit', 'Next', 'Tangent', 90, 'eXit', 'Fit', 'eXit']); near(e.pts[0].b, -0.307522515, 'tiếp tuyến đỉnh 2', 1e-9); near(e.pts[1].x, 6.273220038, 'điểm nối hai cung', 1e-8); near(e.pts[2].b, -1.0257717791, 'cung sau đỉnh 2', 1e-8);
+  // sửa từng đỉnh
+  e = add(d, A()); run(d, 'PEDIT', [[e.id], 'Edit', 'Next', 'Insert', { x: 15, y: 9 }, 'Move', { x: 9, y: 6 }, 'Width', 1, 2, 'eXit', 'eXit']); ok(e.pts.length === 6 && e.pts[1].x === 9 && e.pts[2].x === 15 && e.pts[1].sw === 1 && e.pts[1].ew === 2 && !e.pts[0].sw, 'Edit vertex: thêm, dời, bề rộng');
+  run(d, 'PEDIT', [[e.id], 'Edit', 'Next', 'Straighten', 'Next', 'Next', 'Go', 'eXit', 'eXit']); ok(e.pts.length === 5 && e.pts[2].x === 20, 'Straighten bỏ đỉnh ở giữa');
+  { const n = d.model.length; e = add(d, A()); run(d, 'PEDIT', [[e.id], 'Edit', 'Next', 'Break', 'Next', 'Next', 'Go', 'eXit', 'eXit']); const o = d.model[d.model.length - 1]; ok(d.model.length === n + 2 && e.pts.length === 2 && o.pts.length === 2 && o.pts[0].x === 30, 'Break giữa hai đỉnh'); }
+  { e = add(d, A(), { closed: true }); run(d, 'PEDIT', [[e.id], 'Edit', 'Next', 'Next', 'Break', 'Go', 'eXit', 'eXit']); const o = d.model[d.model.length - 1]; ok(!e.closed && e.pts.length === 3 && o.pts.length === 4 && o.pts[3].x === 0, 'Break đường kín'); }
+  // SPLINE có tiếp tuyến
+  const Q = pts([0, 0], [10, 5], [20, 0], [30, 12]);
+  d = mkd(); run(d, 'SPLINE', [Q[0], 'Tangency', { x: 0, y: 5 }, Q[1], Q[2], Q[3], 'Tangency', { x: 35, y: 12 }]); let s = d.model[0]; ok(s && s.t0.y === -1 && s.t1.x === 1, 'SPLINE: hướng tiếp tuyến');
+  const cmp = (L, T, msg) => ok(L.length === T.length && L.every((p, i) => Math.abs(p.x - T[i][0]) < 1e-8 && Math.abs(p.y - T[i][1]) < 1e-8), msg);
+  const TAN = [[0, 0], [0, -3.726779962], [11.171699761, 11.897312074], [22.186757363, -8.426343009], [24.793166883, 12], [30, 12]]; cmp(s.ctrl, TAN, 'SPLINE có tiếp tuyến như AutoCAD'); near(s.knots[5], 22.360679775, 'nút theo dây cung', 1e-9);
+  run(d, 'SPLINEDIT', [{ id: s.id, pt: Q[1] }, 'Reverse', 'eXit']); cmp(s.ctrl, TAN.slice().reverse(), 'SPLINEDIT Reverse'); ok(s.t0.x === -1 && s.t1.y === 1, 'Reverse đổi tiếp tuyến');
+  run(d, 'SPLINEDIT', [{ id: s.id, pt: Q[1] }, 'Reverse', 'Fit', 'Tangents', { x: 5, y: 0 }, { x: 30, y: 7 }, 'eXit', 'eXit']); cmp(s.ctrl, [[0, 0], [-3.726779962, 0], [13.307876522, 10.599556966], [19.767793568, -9.441311083], [30, 17.206833117], [30, 12]], 'SPLINEDIT Tangents như AutoCAD');
+  run(d, 'SPLINEDIT', [{ id: s.id, pt: Q[1] }, 'Fit', 'Tangents', null, null, 'eXit', 'Close', 'eXit']); cmp(s.ctrl, [[0, 0], [1.00707042817, 1.17127620251], [11.192943354, 9.412522646], [20.389170185, -6.569057444], [43.394845717, 28.135182294], [-2.910416114, -3.384967961], [0, 0]], 'SPLINEDIT Close như AutoCAD');
+  run(d, 'SPLINEDIT', [{ id: s.id, pt: Q[1] }, 'Open', 'Fit', 'Add', Q[3], { x: 35, y: -3 }, null, 'eXit', 'eXit']); cmp(s.ctrl, [[0, 0], [3.294764517, 2.914147961], [9.884293551, 8.742443883], [21.863211667, -6.784998843], [31.074182911, 21.199893152], [33.686106813, 5.099224699], [35, -3]], 'SPLINEDIT Add như AutoCAD');
+  run(d, 'SPLINEDIT', [{ id: s.id, pt: Q[1] }, 'Fit', 'Move', Q[2], { x: 21, y: 1 }, 'Delete', Q[1], 'eXit', 'eXit']); ok(s.fit.length === 4 && s.fit[1].x === 21, 'SPLINEDIT Move, Delete');
+  { const a = CV.sPt(s, 17); run(d, 'SPLINEDIT', [{ id: s.id, pt: Q[1] }, 'Edit', 'Add', { x: 15, y: 3 }, 'eXit', 'eXit']); ok(!s.fit && G.eq(a, CV.sPt(s, 17), 1e-9) && s.knots.length === s.ctrl.length + 4, 'thêm đỉnh điều khiển: hình không đổi'); const n = s.ctrl.length; run(d, 'SPLINEDIT', [{ id: s.id, pt: Q[1] }, 'Edit', 'Weight', s.ctrl[2], 3, 'Delete', s.ctrl[3], 'eXit', 'eXit']); ok(s.w && s.w[2] === 3 && s.ctrl.length === n - 1 && s.w.length === n - 1 && s.knots.length === n + 3 && isFinite(CV.sPt(s, 17).x), 'trọng số, bỏ đỉnh điều khiển'); }
+  run(d, 'SPLINEDIT', [{ id: s.id, pt: Q[1] }, 'Polyline', 10]); ok(d.model.length === 1 && d.model[0].type === 'pline' && d.model[0].pts.length > 20, 'SPLINEDIT Polyline');
+  { e = add(d, A()); run(d, 'PEDIT', [[e.id], 'Spline', 'eXit']); const P = e.pts; run(d, 'SPLINE', ['Object', { id: e.id, pt: Q[1] }]); const o = d.model[d.model.length - 1]; ok(o.type === 'spline' && P.every((p) => E.hitDist(o, p) < 1e-7), 'SPLINE Object: đường làm cong thành spline thật'); }
+  // FILLET với đường cong
+  const sp = (...L) => Object.assign({ type: 'spline' }, CV.fitAcad(pts(...L), {})), ln = (a, b, c, g) => ({ type: 'line', p1: { x: a, y: b }, p2: { x: c, y: g } }), el = (a, b) => ({ type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 20, y: 0 }, ratio: 0.5, t1: a, t2: b });
+  const fil = (R, a, pa, b, pb) => { const q = mkd(); q.add(a); q.add(b); V.filletR = R; const m = run(q, 'FILLET', [{ id: a.id, pt: { x: pa[0], y: pa[1] } }, { id: b.id, pt: { x: pb[0], y: pb[1] } }]); V.filletR = 0; return { q, a, b, arc: q.model.find((x) => x.type === 'arc' && x !== a && x !== b), m }; };
+  { const r = fil(1.5, sp([0, 0], [10, 5], [20, 0], [30, 12]), [10, 5], ln(15, -10, 15, 20), [15, 15]); near(r.arc.c.x, 13.5, 'FILLET spline–đường: tâm', 1e-8); near(r.arc.c.y, 5.246747863, 'tâm y', 1e-8); near(r.arc.a1, 4.2096286314, 'góc đầu', 1e-8); near(r.b.p1.y, 5.246747863, 'đường được cắt', 1e-8); cmp(r.a.ctrl, [[0, 0], [3.281206981, 2.795040789], [7.440125713, 6.33774552], [11.850274856, 4.442089827], [12.777230785, 3.932364105]], 'spline được cắt như AutoCAD'); ok(!r.a.fit && r.a.kp === undefined, 'cắt xong bỏ điểm đi qua'); }
+  { const r = fil(1.5, sp([0, 0], [10, 5], [20, 0], [30, 12]), [10, 5], sp([15, -10], [14, 3], [17, 20]), [17, 20]); near(r.arc.c.x, 12.663476818, 'FILLET hai spline', 1e-8); near(r.arc.a2, 6.1924471382, 'góc cuối', 1e-8); }
+  { const r = fil(3, sp([0, 0], [10, 5], [20, 0]), [10, 5], ln(30, -10, 30, 20), [30, 15]); near(r.arc.c.x, 27, 'FILLET kéo dài spline', 1e-8); near(r.arc.c.y, -1.5, 'kéo dài y', 1e-8); near(r.a.knots[r.a.knots.length - 1], 28.1744565165, 'nút phần kéo dài', 1e-8); }
+  { const r = fil(0, sp([0, 0], [10, 5], [20, 0], [30, 12]), [10, 5], ln(15, -10, 15, 20), [15, 15]); ok(!r.arc, 'R = 0 không có cung'); near(r.b.p1.y, 2.557788432, 'R = 0: cắt tới giao điểm', 1e-8); }
+  { const r = fil(0, el(1.2, 3), [0, 10], ln(15, 8, 15, 20), [15, 15]); near(r.a.t1, 0.7227342478, 'R = 0: kéo dài cung elip', 1e-8); near(r.b.p1.y, 6.614378278, 'kéo dài đường', 1e-8); }
+  { const r = fil(2, el(0, Math.PI), [-10, 8.66], ln(5, 15, 5, 30), [5, 20]); near(r.a.t1, 1.4275019113, 'FILLET elip–đường', 1e-8); near(r.arc.c.y, 11.892324914, 'tâm', 1e-8); }
+  { const r = fil(2, { type: 'arc', c: { x: 0, y: 0 }, r: 10, a1: 0, a2: Math.PI }, [-7.07, 7.07], ln(5, -20, 5, 30), [5, 20]); near(r.a.a1, 1.3181160717, 'FILLET cung–đường', 1e-8); near(r.arc.c.y, 11.618950039, 'tâm', 1e-8); }
+  { const r = fil(2, { type: 'circle', c: { x: 0, y: 0 }, r: 10 }, [-7.07, 7.07], ln(5, -20, 5, 30), [5, 20]); ok(r.a.type === 'circle' && r.arc, 'đường tròn giữ nguyên'); near(r.b.p1.y, 11.618950039, 'đường được cắt', 1e-8); }
+  { const r = fil(1.5, { type: 'pline', closed: false, pts: pts([15, 20], [15, -10]) }, [15, 15], sp([0, 0], [10, 5], [20, 0], [30, 12]), [10, 5]); near(r.a.pts[1].y, 5.246747863, 'FILLET đa tuyến–spline', 1e-8); }
+  { const r = fil(0, ln(0, 0, 10, 0), [5, 0], { type: 'circle', c: { x: 0, y: 50 }, r: 5 }, [5, 50]); ok(!r.arc && r.m.join().includes('Không bo được'), 'không có giao: báo lỗi, giữ nguyên'); }
+  // ghi / đọc: DXF R12, DXF 2018, DWG
+  d = mkd(); const o1 = add(d, [{ x: 0, y: 0, b: 0, sw: 1, ew: 2 }, { x: 10, y: 5, b: 0, sw: 2, ew: 2, tn: Math.PI / 2 }, { x: 20, y: 0, b: 0 }, { x: 30, y: 12, b: 0 }], { color: 3 }), o2 = add(d, A(), { closed: true }), o3 = add(d, A()); run(d, 'PEDIT', [[o1.id, o2.id], 'Fit', 'eXit']); run(d, 'PEDIT', [[o3.id], 'Spline', 'eXit']);
+  d.add(Object.assign({ type: 'spline' }, CV.fitAcad(Q, { t0: { x: 0, y: -1 }, t1: { x: 1, y: 0 } }))); d.add(Object.assign({ type: 'spline' }, CV.fitAcad(Q, { kp: 1 }))); d.add(Object.assign({ type: 'spline' }, CV.fitAcad(Q, { closed: true }))); run(d, 'FILL', ['OFF']); ok(d.fillmode === 0 && !d.isVisible({ type: 'hatch', layer: '0' }) && d.isVisible({ type: 'hatch', wipe: true, layer: '0' }), 'FILL OFF: mặt cắt ẩn, vùng che vẫn hiện');
+  const chk = (raw, tag) => { const q = new CAD.Doc(); CAD.DXF.load(q, raw); const M = q.model; const c = M.map((x) => (x.type === 'pline' ? CV.frameOf(x) : null));
+    ok(q.fillmode === 0, tag + ': FILLMODE'); ok(M.length === 6 && c[0] && c[0].k === 'fit' && c[0].pts.length === 4 && Math.abs(c[0].pts[1].tn - Math.PI / 2) < 1e-9 && c[0].pts[0].ew === 2 && M[0].color === 3 && c[1] && M[1].closed && c[2] && c[2].k === 'spl' && c[2].pts.length === 5, tag + ': giữ khung Fit/Spline ' + JSON.stringify(c.map((x) => x && x.k)));
+    ok(M[3] && M[3].t0 && Math.abs(M[3].t0.y + 1) < 1e-9 && M[3].kp === 0 && M[4].kp === 1 && M[4].fit && M[5].closed && M[5].fit.length === 4 && M[5].kp === 0, tag + ': tiếp tuyến, cách chia tham số của spline ' + JSON.stringify([M[3], M[4], M[5]].map((x) => x && [x.kp, x.t0, x.closed, x.fit && x.fit.length])));
+    ok(M.every((x, i) => x.type !== 'spline' || x.ctrl.every((p, j) => G.dist(p, d.model[i].ctrl[j]) < 1e-6)), tag + ': hình spline không đổi'); };
+  chk(CAD.DXF.save(d), 'DXF R12'); chk(CAD.DXF.save(d, { version: 'R2018' }), 'DXF 2018'); for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const q = v < 'AC1027' ? 1 : 0; if (!q) chk(CAD.DWG.write(d, { version: v }), 'DWG ' + v); else { const z = new CAD.Doc(); CAD.DXF.load(z, CAD.DWG.write(d, { version: v })); ok(z.fillmode === 0 && [0, 1, 2].every((i) => CV.frameOf(z.model[i])) && z.model[3].t0 && z.model.length === 6, 'DWG ' + v + ': khung, tiếp tuyến'); } }
+  run(d, 'FILL', ['ON']); ok(d.fillmode === undefined, 'FILL ON');
+}
+
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

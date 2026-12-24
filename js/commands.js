@@ -278,23 +278,39 @@
     } else cad.commit('ELLIPSE', () => cad.doc.add(e));
   });
 
-  vars.splMethod = 'Fit';
+  vars.splMethod = 'Fit'; vars.splKnots = 0; vars.splType = 6; vars.splSegs = 8;
+  const KNOTS = ['Chord', 'Square', 'Uniform']; // cách chia tham số: dây cung, căn dây cung, đều
+  /** Dấu X chỉ đỉnh đang xét, cỡ cố định trên màn hình */
+  const xMark = (...ps) => (sc) => ps.filter(Boolean).flatMap((p) => { const s = 7 / (sc || 1); return [[-s, -s, s, s], [-s, s, s, -s]].map(([a, b, c, d]) => Object.assign(ghost({ type: 'line', p1: { x: p.x + a, y: p.y + b }, p2: { x: p.x + c, y: p.y + d } }), { _c: '#ff9f43' })); });
   def('SPLINE', ['SPL'], 'Vẽ đường cong trơn (spline) qua điểm hoặc theo đỉnh điều khiển', function* (cad) {
-    const CV = CAD.Curves; const pts = [];
-    const build = (list, closed) => {
-      const r = vars.splMethod === 'CV' ? CV.cvSpline(list, 3, closed) : CV.fitSpline(list, closed);
+    const CV = CAD.Curves; const pts = []; let t0 = null;
+    const build = function (list, closed) {
+      const r = vars.splMethod === 'CV' ? CV.cvSpline(list, 3, closed) : CV.fitAcad(list, { closed, kp: vars.splKnots, t0, t1: arguments[2] || null });
       return r ? Object.assign({ type: 'spline' }, r) : null;
     };
     cad.print(`Cách dựng: ${vars.splMethod === 'CV' ? 'đỉnh điều khiển (CV)' : 'đi qua điểm (Fit)'}.`);
     for (;;) {
       const first = !pts.length;
-      const kws = first ? ['Method'] : pts.length >= 3 ? ['Close', 'Undo'] : ['Undo'];
+      const fit = vars.splMethod === 'Fit';
+      const kws = first ? (fit ? ['Method', 'Knots', 'Object'] : ['Method', 'Object']) : [...(fit ? ['Tangency'] : []), ...(pts.length >= 3 ? ['Close'] : []), 'Undo'];
       const r = yield P(first ? 'Chỉ định điểm đầu' : 'Điểm tiếp theo (Enter để kết thúc)', {
         keywords: kws, base: pts[pts.length - 1],
         preview: (q) => { const out = []; const sp = pts.length ? build([...pts, q], false) : null; if (sp) out.push(ghost(sp)); if (vars.splMethod === 'CV' && pts.length) out.push(ghost(mk.pline([...pts, q], false), true)); return out; },
       });
       if (r === 'Method') { const k = yield K('Cách dựng spline', ['Fit', 'CV'], { def: vars.splMethod }); if (k) vars.splMethod = k; cad.print(`Cách dựng: ${vars.splMethod === 'CV' ? 'đỉnh điều khiển (CV)' : 'đi qua điểm (Fit)'}.`); continue; }
-      if (r === 'Undo') { pts.pop(); continue; }
+      if (r === 'Knots') { const k = yield K('Chia tham số giữa các điểm: Chord dây cung, Square căn dây cung, Uniform đều', KNOTS, { def: KNOTS[vars.splKnots] }); if (k) vars.splKnots = KNOTS.indexOf(k); continue; }
+      if (r === 'Object') { // đa tuyến đã làm cong bằng PEDIT Spline → spline thật
+        const q = yield ENT('Chọn đa tuyến đã làm cong bằng PEDIT Spline', { filter: (e) => e.type === 'pline' && !!e.crv }); if (!q || !q.e) return; const c = CV.frameOf(q.e); if (!c || c.k !== 'spl') { cad.print('Đa tuyến này không phải đường làm cong bằng PEDIT Spline.', 'err'); return; }
+        const F = c.pts, s = CV.cvSpline(F.length === 3 && c.t === 6 && !q.e.closed ? [F[0], F[1], F[1], F[2]] : F, c.t === 5 ? 2 : 3, !!q.e.closed); const o = { layer: q.e.layer, color: q.e.color, lt: q.e.lt, lw: q.e.lw, ...(q.e.lts ? { lts: q.e.lts } : {}), ...E.trp(q.e) };
+        cad.commit('SPLINE', () => { cad.doc.remove([q.e.id]); cad.doc.add(Object.assign({ type: 'spline' }, s, o), true); cad.doc.emit('change'); }); return;
+      }
+      if (r === 'Tangency') { // như AutoCAD: con trỏ nằm phía ngoài đầu mút, đường cong đi tiếp từ hướng đó
+        const st = pts.length === 1, b = pts[pts.length - 1], dir = (q) => (G.eq(q, b, 1e-12) ? null : st ? G.sub(b, q) : G.sub(q, b));
+        const q = yield P(st ? 'Hướng tiếp tuyến đầu (Enter: tự nhiên)' : 'Hướng tiếp tuyến cuối (Enter: tự nhiên)', { base: b, preview: (c) => { if (st) return []; const s = build(pts, false, dir(c)); return s ? [ghost(s)] : []; } });
+        if (st) { t0 = isPt(q) ? dir(q) : null; continue; }
+        const e = build(pts, false, isPt(q) ? dir(q) : null); if (e) cad.commit('SPLINE', () => cad.doc.add(e)); return;
+      }
+      if (r === 'Undo') { pts.pop(); if (!pts.length) t0 = null; continue; }
       if (r === 'Close') { const e = build(pts, true); if (e) cad.commit('SPLINE', () => cad.doc.add(e)); return; }
       if (r == null) break;
       if (!isPt(r)) continue;
@@ -303,6 +319,69 @@
     }
     if (pts.length < 2) return;
     const e = build(pts, false); if (e) cad.commit('SPLINE', () => cad.doc.add(e));
+  });
+
+  /** SPLINEDIT: sửa điểm đi qua, tiếp tuyến hai đầu, đỉnh điều khiển */
+  def('SPLINEDIT', ['SPE'], 'Sửa spline: kín/hở, điểm đi qua, tiếp tuyến đầu/cuối, đỉnh điều khiển, đổi thành đa tuyến', function* (cad) {
+    const CV = CAD.Curves, d = cad.doc; const r0 = yield ENT('Chọn spline:', { filter: (e) => e.type === 'spline' }); if (!r0 || !r0.e || r0.e.type !== 'spline') return; const id = r0.e.id; if (!editableIds(cad, [id]).length) return;
+    const cur = () => d.get(id), edit = (f) => cad.commit('SPLINEDIT', () => { const e = cur(); d.touch(e); f(e); d.emit('change'); });
+    const set = (e, r) => { for (const k of ['deg', 'knots', 'ctrl', 'w', 'closed', 'periodic', 'fit', 'kp', 't0', 't1']) { if (r[k] === undefined || r[k] === null) delete e[k]; else e[k] = r[k]; } };
+    const nearest = (L, p) => { let b = 0; L.forEach((q, i) => { if (G.dist(q, p) < G.dist(L[b], p)) b = i; }); return b; };
+    /** Dựng lại qua các điểm F (kp cũ, hoặc theo dây cung) */
+    const refit = (e, F, o) => { const r = CV.fitAcad(F, Object.assign({ kp: e.kp || 0, closed: !!e.closed, t0: e.t0, t1: e.t1 }, o)); if (!r) return false; set(e, r); return true; };
+    const canClose = (e) => (e.fit ? e.fit.length : e.ctrl.length) >= 3;
+    function* fitData() {
+      for (;;) {
+        const e = cur(); if (!e || !e.fit) return; const F = e.fit;
+        const k = yield K('Điểm đi qua', ['Add', ...(canClose(e) ? [e.closed ? 'Open' : 'Close'] : []), 'Delete', 'Move', 'Purge', 'Tangents', 'eXit'], { def: 'eXit', mark: xMark(...F) }); if (!k || k === 'eXit') return;
+        if (k === 'Open' || k === 'Close') { edit((s) => refit(s, F, { closed: k === 'Close' })); continue; }
+        if (k === 'Purge') { edit(CV.dropFit); cad.print('Đã bỏ điểm đi qua, còn đỉnh điều khiển.'); return; }
+        if (k === 'Tangents') {
+          if (e.closed) { const t = yield P('Hướng tiếp tuyến tại điểm khép (Enter: tự nhiên)', { base: F[0], preview: (c) => { const s = E.clone(e); return refit(s, F, { t0: G.sub(F[0], c), t1: null }) ? [ghost(s)] : []; } }); edit((s) => refit(s, F, { t0: isPt(t) && !G.eq(t, F[0], 1e-12) ? G.sub(F[0], t) : null, t1: null })); continue; }
+          const A = F[0], B = F[F.length - 1]; const pv = (o) => { const s = E.clone(e); return refit(s, F, o) ? [ghost(s)] : []; };
+          const a = yield P('Hướng tiếp tuyến đầu (Enter: tự nhiên)', { base: A, keywords: ['Keep'], preview: (c) => pv({ t0: G.sub(A, c) }) }); const T0 = a === 'Keep' ? e.t0 : isPt(a) && !G.eq(a, A, 1e-12) ? G.sub(A, a) : null;
+          const b = yield P('Hướng tiếp tuyến cuối (Enter: tự nhiên)', { base: B, keywords: ['Keep'], preview: (c) => pv({ t0: T0, t1: G.sub(c, B) }) }); const T1 = b === 'Keep' ? e.t1 : isPt(b) && !G.eq(b, B, 1e-12) ? G.sub(b, B) : null;
+          edit((s) => refit(s, F, { t0: T0, t1: T1 })); continue;
+        }
+        const q = yield P(k === 'Add' ? 'Chọn điểm đi qua: điểm mới thêm vào ngay sau điểm này' : k === 'Move' ? 'Chọn điểm đi qua cần dời' : 'Chọn điểm đi qua cần bỏ', { mark: xMark(...F) }); if (!isPt(q)) continue; let i = nearest(F, q);
+        if (k === 'Delete') { if (F.length <= (e.closed ? 3 : 2)) { cad.print('Không bỏ thêm được: spline cần đủ điểm.', 'err'); continue; } edit((s) => refit(s, F.filter((_, j) => j !== i))); continue; }
+        if (k === 'Move') { const t = yield P('Vị trí mới', { base: F[i], preview: (c) => { const s = E.clone(e); return refit(s, F.map((p, j) => (j === i ? c : p))) ? [ghost(s)] : []; } }); if (isPt(t)) edit((s) => refit(s, F.map((p, j) => (j === i ? G.copy(t) : p)))); continue; }
+        let before = false; if (i === 0 && !e.closed) { const w = yield K('Thêm trước hay sau điểm đầu', ['After', 'Before'], { def: 'After', mark: xMark(F[0]) }); before = w === 'Before'; }
+        for (;;) {
+          const L = cur().fit, ins = (p) => { const a = L.slice(); a.splice(before ? 0 : i + 1, 0, G.copy(p)); return a; }; const t = yield P('Điểm mới (Enter để kết thúc)', { base: L[i], preview: (c) => { const s = E.clone(cur()); return refit(s, ins(c)) ? [ghost(s)] : []; } });
+          if (!isPt(t)) break; edit((s) => refit(s, ins(t))); if (!before) i++;
+        }
+      }
+    }
+    function* vertices() {
+      for (;;) {
+        const e = cur(); if (!e) return; const n = e.periodic ? e.ctrl.length - e.deg : e.ctrl.length, V = e.ctrl.slice(0, n);
+        const k = yield K('Đỉnh điều khiển', ['Add', 'Delete', 'Move', 'Weight', 'eXit'], { def: 'eXit', mark: xMark(...V) }); if (!k || k === 'eXit') return;
+        if (k === 'Add') { const p = yield P('Chỉ định điểm trên spline', { mark: xMark(...V) }); if (!isPt(p)) continue; const [a, b] = CV.sDom(e), u = CV.sParam(e, p); if (u <= a + 1e-9 * (b - a) || u >= b - 1e-9 * (b - a)) continue; edit((s) => { const [x, y] = CV.sDom(s), t = CV.insertKnot(s.periodic ? CV.subSpline(s, x, y) : s, u); if (s.periodic) { delete s.periodic; } CV.dropFit(s); s.knots = t.knots; s.ctrl = t.ctrl; if (t.w) s.w = t.w; }); continue; }
+        const p = yield P('Chọn đỉnh điều khiển', { mark: xMark(...V) }); if (!isPt(p)) continue; const i = nearest(V, p);
+        if (k === 'Move') { const t = yield P('Vị trí mới', { base: V[i], preview: (c) => { const s = CV.dropFit(E.clone(e)); return [ghost(E.moveGrip(s, i, c, d))]; } }); if (isPt(t)) edit((s) => { CV.dropFit(s); E.moveGrip(s, i, t, d); }); continue; }
+        if (k === 'Weight') { const w = yield N('Trọng số của đỉnh (lớn hơn 0)', { def: e.w ? e.w[i] : 1 }); if (typeof w === 'number' && w > 0) edit((s) => { CV.dropFit(s); s.w = s.w || s.ctrl.map(() => 1); s.w[i] = w; if (s.periodic && i < s.deg) s.w[n + i] = w; if (s.w.every((x) => Math.abs(x - 1) < 1e-12)) delete s.w; }); continue; }
+        if (n <= e.deg + 1 || (!e.periodic && (i === 0 || i === n - 1))) { cad.print('Không bỏ được đỉnh này: đỉnh đầu, đỉnh cuối hoặc spline chỉ còn đủ đỉnh.', 'err'); continue; }
+        edit((s) => { CV.dropFit(s); if (s.periodic) { const r = CV.cvSpline(s.ctrl.slice(0, n).filter((_, j) => j !== i), s.deg, true); s.knots = r.knots; s.ctrl = r.ctrl; delete s.w; return; } s.ctrl.splice(i, 1); if (s.w) s.w.splice(i, 1); s.knots.splice(Math.min(s.knots.length - s.deg - 2, Math.max(s.deg + 1, i + Math.ceil((s.deg + 1) / 2))), 1); });
+      }
+    }
+    for (;;) {
+      const e = cur(); if (!e) return; const k = yield K('Nhập tùy chọn', [...(canClose(e) ? [e.closed ? 'Open' : 'Close'] : []), ...(e.fit ? ['Fit'] : []), 'Edit', 'Polyline', 'Reverse', 'Undo', 'eXit'], { def: 'eXit' });
+      if (!k || k === 'eXit') return;
+      if (k === 'Undo') cad.undo();
+      else if (k === 'Fit') yield* fitData();
+      else if (k === 'Edit') yield* vertices();
+      else if (k === 'Reverse') edit(CV.reverseSpline);
+      else if (k === 'Open' || k === 'Close') edit((s) => {
+        if (s.fit) { refit(s, s.fit, { closed: k === 'Close' }); return; }
+        const n = s.periodic ? s.ctrl.length - s.deg : s.ctrl.length, V = s.ctrl.slice(0, n), r = CV.cvSpline(k === 'Close' && G.eq(V[0], V[n - 1], 1e-9) ? V.slice(0, -1) : V, s.deg, k === 'Close'); if (r) set(s, r);
+      });
+      else if (k === 'Polyline') {
+        const n = yield N('Độ chính xác (0–99, số lớn thì nhiều đỉnh hơn)', { def: 10 }); if (typeof n !== 'number' || n < 0 || n > 99) continue;
+        const [a, b] = CV.sDom(e), kn = [...new Set(e.knots.filter((x) => x >= a && x <= b))], m = e.deg < 2 ? 1 : Math.max(2, Math.round(n) + 1), pts = []; for (let i = 0; i + 1 < kn.length; i++) for (let j = 0; j < m; j++) pts.push(CV.sPt(e, kn[i] + (kn[i + 1] - kn[i]) * j / m)); const cl = CV.sClosedGeom(e); if (!cl) pts.push(CV.sPt(e, b));
+        cad.commit('SPLINEDIT', () => { d.remove([id]); d.add({ type: 'pline', pts: pts.map((p) => ({ x: p.x, y: p.y, b: 0 })), closed: cl, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...(e.lts ? { lts: e.lts } : {}), ...E.trp(e) }, true); d.emit('change'); }); cad.print(CAD.t('Đã đổi spline thành đa tuyến, số đỉnh: ') + pts.length); return;
+      }
+    }
   });
 
   def('POINT', ['PO'], 'Đặt điểm', function* (cad) {
@@ -945,6 +1024,7 @@
     if (!r || !r.e) return null;
     const e = r.e;
     if (e.type === 'line') return { e, p1: e.p1, p2: e.p2, pt: r.pt };
+    if (CURVED[e.type]) return { e, pt: r.pt, curve: true };
     if (e.type !== 'pline') return null;
     const i = plSegAt(e, r.pt); if (i < 0) return null;
     const n = e.pts.length, a = e.pts[i], b = e.pts[(i + 1) % n];
@@ -952,6 +1032,7 @@
     return { e, seg: i, p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y }, pt: r.pt };
   }
   const edgeFilter = (e) => e.type === 'line' || (e.type === 'pline' && e.pts.length > 1);
+  const CURVED = { arc: 1, circle: 1, ellipse: 1, spline: 1 }, filletFilter = (e) => edgeFilter(e) || !!CURVED[e.type];
   /** Hai cạnh kề nhau của cùng một đa tuyến → chỉ số đỉnh chung (hoặc -1) */
   function sharedVertex(e, i, j) {
     const n = e.pts.length, cnt = e.closed ? n : n - 1;
@@ -1009,7 +1090,7 @@
     let multi = false;
     for (;;) {
       cad.print(F ? `Bán kính hiện tại = ${G.fmt(vars.filletR)}` : `Khoảng vát hiện tại: D1 = ${G.fmt(vars.chamferD1)}, D2 = ${G.fmt(vars.chamferD2)}`);
-      const r1 = yield ENT('Chọn cạnh thứ nhất (đoạn thẳng hoặc cạnh đa tuyến)', { keywords: [F ? 'Radius' : 'Distance', 'Polyline', 'Multiple'], filter: edgeFilter });
+      const r1 = yield ENT(F ? 'Chọn đối tượng thứ nhất (đoạn thẳng, cạnh đa tuyến, cung, đường tròn, elip, spline)' : 'Chọn cạnh thứ nhất (đoạn thẳng hoặc cạnh đa tuyến)', { keywords: [F ? 'Radius' : 'Distance', 'Polyline', 'Multiple'], filter: F ? filletFilter : edgeFilter });
       if (r1 === 'Radius') { const r = yield D('Bán kính bo:', { def: vars.filletR }); if (typeof r === 'number' && r >= 0) vars.filletR = r; continue; }
       if (r1 === 'Distance') {
         const a = yield D('Khoảng vát thứ nhất:', { def: vars.chamferD1 }); if (typeof a !== 'number') return; vars.chamferD1 = a;
@@ -1023,7 +1104,7 @@
       }
       if (!r1) return;
       const a = pickEdge(r1); if (!a || a.arcSeg) { cad.print('Cạnh đã chọn là cung tròn, chỉ bo/vát được cạnh thẳng.', 'err'); continue; }
-      const r2 = yield ENT('Chọn cạnh thứ hai:', { filter: edgeFilter }); if (!r2) return;
+      const r2 = yield ENT(F ? 'Chọn đối tượng thứ hai:' : 'Chọn cạnh thứ hai:', { filter: F ? filletFilter : edgeFilter }); if (!r2) return;
       const b = pickEdge(r2); if (!b || b.arcSeg) { cad.print('Cạnh đã chọn là cung tròn, chỉ bo/vát được cạnh thẳng.', 'err'); if (multi) continue; return; }
       let msg = null;
       if (a.e === b.e && a.e.type === 'pline') { // hai cạnh của cùng một đa tuyến (vd. góc hình chữ nhật)
@@ -1040,6 +1121,13 @@
           }
         }
       } else if (a.e === b.e) msg = 'Hãy chọn hai đối tượng khác nhau.';
+      else if (a.curve || b.curve) { // có đường cong: tìm cung tiếp xúc với cả hai
+        const f = CAD.Curves.filletCurves(a, b, vars.filletR), far = (ed, k) => (k.dir > 0 ? ed.p2 : ed.p1);
+        const put = (ed, k, T) => (ed.e.type === 'pline' ? setEdgeEnd(ed, G.copy(far(ed, k)), T) : CAD.Curves.applyKeep(ed.e, k, T));
+        if (!f) msg = 'Không bo được với bán kính này.';
+        else if (![[a, f.k1, f.T1], [b, f.k2, f.T2]].every(([ed, k, T]) => put({ ...ed, e: E.clone(ed.e) }, k, T))) msg = 'Với đa tuyến, chỉ bo/vát được cạnh đầu hoặc cạnh cuối của đa tuyến hở với đối tượng khác (hoặc hai cạnh kề nhau của cùng đa tuyến).';
+        else cad.commit(name, () => { cad.doc.touch(a.e); cad.doc.touch(b.e); put(a, f.k1, f.T1); put(b, f.k2, f.T2); if (f.arc) cad.doc.add(Object.assign(mk.arc(f.arc.c, f.arc.r, f.arc.a1, f.arc.a2), { layer: a.e.layer }), true); cad.doc.emit('change'); });
+      }
       else {
         const c = corner(a, a.pt, b, b.pt);
         if (!c) msg = F ? 'Hai đường song song, không thể bo.' : 'Hai đường song song.';
@@ -1071,7 +1159,7 @@
       if (!multi) return;
     }
   }
-  def('FILLET', ['F'], 'Bo tròn góc (đoạn thẳng, cạnh đa tuyến, hình chữ nhật)', function* (cad) { yield* cornerCmd(cad, 'F'); });
+  def('FILLET', ['F'], 'Bo tròn góc (đoạn thẳng, cạnh đa tuyến, cung, đường tròn, elip, spline)', function* (cad) { yield* cornerCmd(cad, 'F'); });
   def('CHAMFER', ['CHA'], 'Vát góc (đoạn thẳng, cạnh đa tuyến, hình chữ nhật)', function* (cad) { yield* cornerCmd(cad, 'C'); });
 
   /** Đảo chiều đa tuyến: hình không đổi, thứ tự đỉnh, độ phình và bề rộng từng cạnh đảo theo */
@@ -1081,16 +1169,45 @@
     e.pts = out;
   }
   CAD.reversePline = reversePline;
-  def('PEDIT', ['PE'], 'Sửa đa tuyến (kín/hở, bề rộng, đảo chiều, dạng đường qua đỉnh)', function* (cad) {
-    const ids = editableIds(cad, (yield S('Chọn đa tuyến')) || []).filter((id) => cad.doc.get(id).type === 'pline'); if (!ids.length) { cad.print('Không có đa tuyến nào được chọn.'); return; }
-    const all = (f) => cad.commit('PEDIT', () => { for (const id of ids) { const e = cad.doc.get(id); if (e) { cad.doc.touch(e); f(e); } } cad.doc.emit('change'); });
+  /** PEDIT → Edit vertex: đi qua từng đỉnh, thêm, dời, làm thẳng, ngắt, tiếp tuyến, bề rộng. Đa tuyến đã làm cong: sửa trên khung gốc rồi dựng lại */
+  function* editVertices(cad, id) {
+    const CV = CAD.Curves, d = cad.doc; let i = 0, last = 'Next';
+    const st = () => { const e = d.get(id); if (!e) return null; const c = CV.frameOf(e); return { e, c, P: c ? c.pts : e.pts }; }, xy = (p) => `${G.fmt(p.x, cad.prec)}, ${G.fmt(p.y, cad.prec)}`;
+    const edit = (f) => cad.commit('PEDIT', () => { const e = d.get(id); d.touch(e); CV.editFrame(e, f); d.emit('change'); });
+    const show = (P, j) => cad.print(CAD.t('Đỉnh ') + `${j + 1}/${P.length}: ${xy(P[j])}`);
+    { const s = st(); show(s.P, 0); }
     for (;;) {
-      const closed = ids.every((id) => cad.doc.get(id).closed); const k = yield K('Nhập tùy chọn', [closed ? 'Open' : 'Close', 'Width', 'Taper', 'Reverse', 'Ltypegen', 'Undo', 'eXit'], { def: 'eXit' });
+      const s = st(); if (!s) return; const { e, c, P: V } = s, n = V.length; i = Math.min(i, n - 1); const p = V[i];
+      const k = yield K('Sửa đỉnh có dấu X', ['Next', 'Previous', 'Break', 'Insert', 'Move', 'Straighten', 'Tangent', 'Width', 'eXit'], { def: last, mark: xMark(p) }); if (!k || k === 'eXit') return;
+      if (k === 'Next' || k === 'Previous') { last = k; const j = i + (k === 'Next' ? 1 : -1); if (j < 0 || j >= n) { if (!e.closed) { cad.print('Đã tới đầu mút của đa tuyến.'); continue; } i = (j + n) % n; } else i = j; show(V, i); continue; }
+      if (k === 'Insert') { const q = yield P('Vị trí đỉnh mới (thêm ngay sau đỉnh này)', { base: p, mark: xMark(p) }); if (isPt(q)) edit((t) => { const w = E.PW.of(t.pts[i])[1]; t.pts.splice(i + 1, 0, E.PW.set({ x: q.x, y: q.y, b: 0 }, w, w)); }); continue; }
+      if (k === 'Move') { const q = yield P('Vị trí mới của đỉnh', { base: p, mark: xMark(p), preview: (m) => { const g = E.clone(e); CV.editFrame(g, (t) => { t.pts[i].x = m.x; t.pts[i].y = m.y; }); return [ghost(g)]; } }); if (isPt(q)) edit((t) => { t.pts[i].x = q.x; t.pts[i].y = q.y; }); continue; }
+      if (k === 'Tangent') { const a = yield A('Hướng tiếp tuyến tại đỉnh (dùng khi làm cong bằng Fit)', { base: p, def: typeof p.tn === 'number' ? G.deg(p.tn) : undefined, mark: xMark(p) }); if (typeof a === 'number') edit((t) => { t.pts[i].tn = a * Math.PI / 180; }); continue; }
+      if (k === 'Width') { const w = E.PW.of(p); const a = yield D('Bề rộng đầu cạnh sau đỉnh này:', { def: w[0] }); if (typeof a !== 'number' || a < 0) continue; const b = yield D('Bề rộng cuối cạnh:', { def: a }); if (typeof b === 'number' && b >= 0) edit((t) => E.PW.set(t.pts[i], a, b)); continue; }
+      // Break / Straighten: chọn đỉnh thứ hai rồi Go
+      let j = i, go = false; for (;;) { const g = yield K('Đi tới đỉnh thứ hai rồi chọn Go', ['Next', 'Previous', 'Go', 'eXit'], { def: 'Next', mark: xMark(p, V[j]) }); if (!g || g === 'eXit') break; if (g === 'Go') { go = true; break; } j = Math.max(0, Math.min(n - 1, j + (g === 'Next' ? 1 : -1))); show(V, j); }
+      if (!go) continue; const lo = Math.min(i, j), hi = Math.max(i, j);
+      if (k === 'Straighten') { edit((t) => { const w1 = E.PW.of(t.pts[lo])[0], w2 = E.PW.of(t.pts[Math.max(lo, hi - 1)])[1]; t.pts.splice(lo + 1, Math.max(0, hi - lo - 1)); E.PW.set(t.pts[lo], w1, w2).b = 0; }); i = lo; continue; }
+      if (c && c.k === 'spl') { cad.print('Đường đã làm cong bằng Spline: dùng Decurve trước khi ngắt.', 'err'); continue; }
+      let Q = e.pts, a = lo, b = hi; if (c) { const at = []; Q.forEach((q, m) => { if (!q.ex) at.push(m); }); a = at[lo]; b = at[hi]; } const cp = (L) => L.map(({ x, y, b: g, sw, ew }) => E.PW.set({ x, y, b: g || 0 }, sw, ew));
+      const parts = [cp(Q.slice(0, a + 1)), cp(e.closed ? [...Q.slice(b), Q[0]] : Q.slice(b))].filter((L) => L.length > 1); if (parts.length < 2 && !e.closed && lo === hi) { cad.print('Không ngắt được ở đầu mút.', 'err'); continue; } if (!parts.length) continue;
+      for (const L of parts) L[L.length - 1].b = 0;
+      cad.commit('PEDIT', () => { d.touch(e); delete e.crv; e.closed = false; e.pts = parts[0]; if (parts[1]) { const o = E.clone(e); delete o.id; o.pts = parts[1]; d.add(o, true); } d.emit('change'); }); i = 0;
+    }
+  }
+  def('PEDIT', ['PE'], 'Sửa đa tuyến (kín/hở, bề rộng, sửa từng đỉnh, làm cong Fit/Spline, đảo chiều)', function* (cad) {
+    const ids = editableIds(cad, (yield S('Chọn đa tuyến')) || []).filter((id) => cad.doc.get(id).type === 'pline'); if (!ids.length) { cad.print('Không có đa tuyến nào được chọn.'); return; }
+    const CV = CAD.Curves, raw = (f) => cad.commit('PEDIT', () => { for (const id of ids) { const e = cad.doc.get(id); if (e) { cad.doc.touch(e); f(e); } } cad.doc.emit('change'); }), all = (f) => raw((e) => CV.editFrame(e, f));
+    const curve = (k) => { let bad = 0; raw((e) => { const c = CV.frameOf(e); if (!CV.setCurve(e, k, c ? c.pts : e.pts, { t: vars.splType, n: vars.splSegs })) bad++; }); if (bad) cad.print('Cần ít nhất 3 đỉnh để làm cong bằng Spline.', 'err'); };
+    for (;;) {
+      const closed = ids.every((id) => cad.doc.get(id).closed); const k = yield K('Nhập tùy chọn', [closed ? 'Open' : 'Close', 'Width', ...(ids.length === 1 ? ['Edit'] : []), 'Fit', 'Spline', 'Decurve', 'Taper', 'Reverse', 'Ltypegen', 'Undo', 'eXit'], { def: 'eXit' });
       if (!k || k === 'eXit') return;
+      if (k === 'Edit') { yield* editVertices(cad, ids[0]); if (!cad.doc.get(ids[0])) return; continue; }
+      if (k === 'Fit' || k === 'Spline' || k === 'Decurve') { curve({ Fit: 'fit', Spline: 'spl' }[k]); continue; }
       if (k === 'Undo') { cad.undo(); if (ids.some((id) => !cad.doc.get(id))) return; continue; }
       if (k === 'Open' || k === 'Close') all((e) => { e.closed = k === 'Close'; });
       else if (k === 'Reverse') all(reversePline);
-      else if (k === 'Ltypegen') { const v = yield K('Dạng đường chạy liền qua các đỉnh (PLINEGEN)', ['ON', 'OFF'], { def: cad.doc.get(ids[0]).ltgen ? 'ON' : 'OFF' }); if (v) all((e) => { if (v === 'ON') e.ltgen = true; else delete e.ltgen; }); }
+      else if (k === 'Ltypegen') { const v = yield K('Dạng đường chạy liền qua các đỉnh (PLINEGEN)', ['ON', 'OFF'], { def: cad.doc.get(ids[0]).ltgen ? 'ON' : 'OFF' }); if (v) raw((e) => { if (v === 'ON') e.ltgen = true; else delete e.ltgen; }); }
       else if (k === 'Width') { const w = yield D('Bề rộng mới cho mọi cạnh:', { def: E.PW.global(cad.doc.get(ids[0])) || 0 }); if (typeof w === 'number' && w >= 0) all((e) => e.pts.forEach((p) => E.PW.set(p, w, w))); }
       else if (k === 'Taper') { // thuôn đều theo chiều dài từ đầu tới cuối đường
         const a = yield D('Bề rộng đầu đường:', { def: E.PW.of(cad.doc.get(ids[0]).pts[0])[0] }); if (typeof a !== 'number' || a < 0) continue; const b = yield D('Bề rộng cuối đường:', { def: a }); if (typeof b !== 'number' || b < 0) continue;
@@ -1098,6 +1215,9 @@
       }
     }
   });
+
+  def('SPLINETYPE', [], 'Bậc của đường cong PEDIT Spline: 5 bậc hai, 6 bậc ba', function* (cad) { const v = yield N('Bậc của đường cong PEDIT Spline (5 = bậc hai, 6 = bậc ba)', { def: vars.splType }); if (v === 5 || v === 6) vars.splType = v; else if (typeof v === 'number') cad.print('Chỉ nhận 5 hoặc 6.', 'err'); });
+  def('SPLINESEGS', [], 'Số đoạn thẳng cho mỗi nhịp của đường cong PEDIT Spline', function* (cad) { const v = yield N('Số đoạn thẳng cho mỗi nhịp', { def: vars.splSegs }); if (typeof v === 'number' && v >= 1 && v <= 200) vars.splSegs = Math.round(v); });
 
   def('EXPLODE', ['X'], 'Phá vỡ đối tượng', function* (cad) {
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
@@ -2121,6 +2241,12 @@
     const d = cad.doc; const v = yield N('Khung XCLIP (0 = ẩn, 1 = hiện và in, 2 = hiện, không in)', { def: CAD.XClip.frameOf(d) }); if (typeof v !== 'number') return;
     if (![0, 1, 2].includes(v)) { cad.print('Chỉ nhận 0, 1 hoặc 2.', 'err'); return; }
     cad.commit('XCLIPFRAME', () => { if (v === 2) delete d.xclipFrame; else d.xclipFrame = v; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+  });
+
+  def('FILL', ['FILLMODE'], 'Bật/tắt phần tô: mặt cắt, đa tuyến có bề rộng, hình đặc, mũi tên', function* (cad) {
+    const d = cad.doc, on = d.fillmode !== 0; const v = yield K('Hiện phần tô', ['ON', 'OFF'], { def: on ? 'ON' : 'OFF' }); if (!v || (v === 'ON') === on) return;
+    cad.commit('FILL', () => { if (v === 'ON') delete d.fillmode; else d.fillmode = 0; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+    cad.print(v === 'ON' ? 'Đã bật phần tô.' : 'Đã tắt phần tô: mặt cắt ẩn, đa tuyến có bề rộng và hình đặc chỉ còn viền (cả khi in).', 'ok');
   });
 
   def('XREF', ['XR', '-XREF', 'EXTERNALREFERENCES', 'THAMCHIEU'], 'Bản vẽ tham chiếu ngoài: gắn, gỡ, nhập hẳn, nạp lại, chọn tệp', function* (cad) {

@@ -45,6 +45,8 @@
     STRETCH: '<path d="M3 6h8v12H3M11 12h10M18 9l3 3-3 3"/>',
     ARRAYRECT: '<rect x="3" y="3" width="6" height="6"/><rect x="15" y="3" width="6" height="6"/><rect x="3" y="15" width="6" height="6"/><rect x="15" y="15" width="6" height="6"/>',
     ARRAYPOLAR: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="4" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="12" cy="20" r="2"/><circle cx="4" cy="12" r="2"/>',
+    SPLINEDIT: '<path d="M3 17c3-10 6-10 9-3s6 7 9-6"/><path d="M3 17L6 6" stroke-dasharray="2 2"/><circle cx="3" cy="17" r="1.2"/><circle cx="6" cy="6" r="1.2"/>',
+    FILL: '<path d="M4 4h16v16H4z"/><path d="M4 20L20 4v16z" fill="currentColor"/>',
     PEDIT: '<path d="M3 18l6-9 5 5 7-9"/><path d="M3 21l6-9 5 5 7-9" stroke-dasharray="2 2"/>',
     JOIN: '<path d="M3 17l6-10M15 7l6 10"/><path d="M9 7h6" stroke-dasharray="2 2"/>',
     BREAK: '<path d="M3 12h6M15 12h6"/><path d="M10 8l-2 8M16 8l-2 8"/>',
@@ -158,7 +160,7 @@
   const RIBBON = {
     home: [
       { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['REGION', 'Region']] },
-      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline']] },
+      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['SPLINEDIT', 'Edit Spline']] },
       { t: 'Chú thích', big: [['TEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
       { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
@@ -190,7 +192,7 @@
     view: [
       { t: 'Thu phóng', big: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window']], sm: [['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },
       { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
-      { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
+      { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['FILL', 'Phần tô'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
     ],
     layout: [
       { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']], sm: [['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên'], ['TBEDIT', 'Sửa ô KT'], ['TBSAVE', 'Lưu mẫu KT']] },

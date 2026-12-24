@@ -400,9 +400,9 @@
     }
     refreshPreview() {
       const q = this.req; const v = this.view; const eff = this.mouse.eff;
-      v.temp = []; v.rubber = null;
+      v.temp = q && q.mark ? q.mark(v.scale) : []; v.rubber = null; // mark: dấu chỉ đỉnh đang xét (PEDIT, SPLINEDIT)
       if (q && this.wantsPoint()) {
-        try { if (q.preview) v.temp = q.preview(eff) || []; } catch (e) { console.warn(e); v.temp = []; }
+        try { if (q.preview) v.temp = v.temp.concat(q.preview(eff) || []); } catch (e) { console.warn(e); v.temp = []; }
         if (q.base && (!q.preview || q.type !== 'point')) v.rubber = [q.base, eff];
         if (q.rect) v.selRect = [q.rect, eff];
       }
@@ -764,7 +764,7 @@
       const M = parts.meta, d = new CAD.Doc();
       for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
       const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, fillmode: M.fillmode, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
       d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
       return M.st;
     }

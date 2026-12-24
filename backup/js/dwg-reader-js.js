@@ -185,11 +185,11 @@
     BLOCK: (r, o) => { o.name = r.t(); },
     INSERT: (r, o, v) => insertData(r, o, v, false),
     MINSERT: (r, o, v) => insertData(r, o, v, true),
-    VERTEX_2D: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); const sw = r.bd(), w = sw >= 0 ? [sw, r.bd()] : [-sw, -sw]; if (w[0] || w[1]) o.w = w; o.bulge = r.bd(); },
+    VERTEX_2D: (r, o, v) => { o.flags = r.rc(); o.p = r.bd3(); const sw = r.bd(), w = sw >= 0 ? [sw, r.bd()] : [-sw, -sw]; if (w[0] || w[1]) o.w = w; o.bulge = r.bd(); if (v >= R2010) r.bl(); const t = r.bd(); if (o.flags & 2) o.ang = t; },
     VERTEX_3D: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); },
     VERTEX_MESH: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); },
     VERTEX_PFACE: (r, o) => { o.flags = r.rc(); o.p = r.bd3(); },
-    POLYLINE_2D: (r, o, v) => { o.flags = r.bs(); r.bs(); r.bd(); r.bd(); r.bt(); o.elev = r.bd(); o.ex = r.be(); if (v >= R2004) o.nOwned = r.bl(); return ownedH(o, v); },
+    POLYLINE_2D: (r, o, v) => { o.flags = r.bs(); const ct = r.bs(); if (ct) o.kp = ct; r.bd(); r.bd(); r.bt(); o.elev = r.bd(); o.ex = r.be(); if (v >= R2004) o.nOwned = r.bl(); return ownedH(o, v); },
     POLYLINE_3D: (r, o, v) => { r.rc(); o.flags = (r.rc() & 1) | 8; if (v >= R2004) o.nOwned = r.bl(); return ownedH(o, v); },
     POLYLINE_PFACE: (r, o, v) => { r.bs(); r.bs(); o.flags = 64; if (v >= R2004) o.nOwned = r.bl(); return ownedH(o, v); },
     POLYLINE_MESH: (r, o, v) => { r.bs(); r.bs(); r.bs(); r.bs(); r.bs(); r.bs(); o.flags = 16; if (v >= R2004) o.nOwned = r.bl(); return ownedH(o, v); },
@@ -438,7 +438,7 @@
     BD(); BD(); BD(); BD(); T(); T(); T(); T(); BL(); BL();
     if (ver <= R14) BS();
     if (ver < R2004) H();
-    B(); B(); if (ver <= R14) B(); B(); B(); B(); B(); B(); B(); B(); if (ver <= R14) B(); if (ver >= R2004) B();
+    B(); B(); if (ver <= R14) B(); B(); B(); B(); v.FILLMODE = B(); B(); B(); B(); if (ver <= R14) B(); if (ver >= R2004) B();
     B(); B(); B(); B(); if (ver <= R14) { B(); B(); }
     B(); B(); if (ver <= R14) B();
     v.TILEMODE = B(); B(); B(); if (ver <= R14) B();
@@ -595,6 +595,7 @@
       if (ok(HV.TILEMODE)) hd.$TILEMODE = { 70: HV.TILEMODE };
       if (ok(HV.ATTMODE) && HV.ATTMODE >= 0 && HV.ATTMODE <= 2) hd.$ATTMODE = { 70: HV.ATTMODE };
       if (HV.INSUNITS >= 0 && HV.INSUNITS <= 24) hd.$INSUNITS = { 70: HV.INSUNITS };
+      if (HV.FILLMODE === 0) hd.$FILLMODE = { 70: 0 };
       if (HV.XCLIPFRAME === 0 || HV.XCLIPFRAME === 1) hd.$XCLIPFRAME = { 280: HV.XCLIPFRAME };
       if (HV.PLIMMAX && ok(HV.PLIMMAX.x)) hd.$PLIMMAX = { 10: HV.PLIMMAX.x, 20: HV.PLIMMAX.y };
       if (ok(HV.DIMSCALE) && HV.DIMSCALE > 0) hd.$DIMSCALE = { 40: HV.DIMSCALE };
@@ -646,7 +647,8 @@
         o.pts.forEach((p, i) => { P(10, p); const w = o.w || []; if (w[2 * i] || w[2 * i + 1]) g.push([40, w[2 * i]], [41, w[2 * i + 1]]); const b = o.bulge[i]; if (b) g.push([42, b]); }); ez(o.ex); break;
       case 'SPLINE': {
         let fl = 8; if (o.closed) fl |= 1; if (o.periodic) fl |= 2; if (o.rational) fl |= 4;
-        g.push([70, fl], [71, o.deg]);
+        if (o.fit) fl |= [32, 64, 128][o.kp | 0] || 0; g.push([70, fl], [71, o.deg]);
+        if (o.fit) for (const [c, t] of [[12, o.t0], [13, o.t1]]) if (t && Math.hypot(t.x, t.y) > 1e-9) g.push([c, t.x], [c + 10, t.y]);
         for (const k of o.knots || []) g.push([40, k]);
         (o.ctrl || []).forEach((p, i) => { P(10, p); if (o.rational) g.push([41, o.w[i]]); });
         for (const p of o.fit || []) P(11, p);
@@ -686,8 +688,8 @@
         break;
       }
       case 'POLYLINE_2D': case 'POLYLINE_3D': case 'POLYLINE_PFACE': case 'POLYLINE_MESH': {
-        rec.type = 'POLYLINE'; g.push([66, 1], [70, o.flags]); ez(o.ex);
-        rec.vertices = (X.kids.get(o.handle) || []).filter((v) => /^VERTEX/.test(v.type) && v.p).map((v) => ({ type: 'VERTEX', g: [[10, v.p.x], [20, v.p.y], [42, v.bulge || 0], [70, v.flags || 0], ...(v.w ? [[40, v.w[0]], [41, v.w[1]]] : [])] }));
+        rec.type = 'POLYLINE'; g.push([66, 1], [70, o.flags]); if (o.kp) g.push([75, o.kp]); ez(o.ex);
+        rec.vertices = (X.kids.get(o.handle) || []).filter((v) => /^VERTEX/.test(v.type) && v.p).map((v) => ({ type: 'VERTEX', g: [[10, v.p.x], [20, v.p.y], [42, v.bulge || 0], [70, v.flags || 0], ...(v.w ? [[40, v.w[0]], [41, v.w[1]]] : []), ...(v.ang !== undefined ? [[50, deg(v.ang)]] : [])] }));
         break;
       }
       case 'VIEWPORT':

@@ -255,7 +255,7 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     BD!(); BD!(); BD!(); BD!(); T!(); T!(); T!(); T!(); BL!(); BL!();
     if ver <= R14 { BS!(); }
     if ver < R2004 { H!(); }
-    B!(); B!(); if ver <= R14 { B!(); } B!(); B!(); B!(); B!(); B!(); B!(); B!(); if ver <= R14 { B!(); } if ver >= R2004 { B!(); }
+    B!(); B!(); if ver <= R14 { B!(); } B!(); B!(); B!(); v.push(("FILLMODE", HVal::N(B!() as f64))); B!(); B!(); B!(); if ver <= R14 { B!(); } if ver >= R2004 { B!(); }
     B!(); B!(); B!(); B!(); if ver <= R14 { B!(); B!(); }
     B!(); B!(); if ver <= R14 { B!(); }
     v.push(("TILEMODE", HVal::N(B!() as f64))); B!(); B!(); if ver <= R14 { B!(); }
@@ -462,7 +462,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
         }
         "POLYLINE_2D" | "POLYLINE_3D" | "POLYLINE_PFACE" | "POLYLINE_MESH" => {
             rec.tys = None; rec.ty = "POLYLINE";
-            g.push((66, GV::N(1.0))); g.push((70, GV::N(gnum(o, K::flags)))); ez!();
+            g.push((66, GV::N(1.0))); g.push((70, GV::N(gnum(o, K::flags)))); if let Some(t) = gn(o, K::kp) { g.push((75, GV::N(t))); } ez!();
             let mut vs = Vec::new();
             if let Some(l) = x.kids.get(&Some(hk(handle))) {
                 for &k in l {
@@ -473,6 +473,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
                     let f = gn(v, K::flags).filter(|f| tn(*f)).unwrap_or(0.0);
                     let mut q = vec![(10, GV::N(p.0)), (20, GV::N(p.1)), (42, GV::N(b)), (70, GV::N(f))];
                     if let Some([Val::N(s), Val::N(e)]) = garr(v, K::w).map(|a| a.as_slice()) { q.push((40, GV::N(*s))); q.push((41, GV::N(*e))); }
+                    if let Some(t) = gn(v, K::ang) { q.push((50, GV::N(t.to_degrees()))); }
                     vs.push(q);
                 }
             }
@@ -956,6 +957,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("TEXTSIZE") { if ok(x) && x > 0.0 { hd.push(("$TEXTSIZE", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("TILEMODE") { if ok(x) { hd.push(("$TILEMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("ATTMODE") { if ok(x) && (0.0..=2.0).contains(&x) { hd.push(("$ATTMODE", vec![("70", GV::N(x))])); } }
+        if let Some(x) = n("FILLMODE") { if x == 0.0 { hd.push(("$FILLMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("INSUNITS") { if (0.0..=24.0).contains(&x) { hd.push(("$INSUNITS", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("XCLIPFRAME") { if x == 0.0 || x == 1.0 { hd.push(("$XCLIPFRAME", vec![("280", GV::N(x))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "PLIMMAX") { if ok(*x) { hd.push(("$PLIMMAX", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }

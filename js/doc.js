@@ -28,7 +28,7 @@
 
     reset() {
       this.model = []; this.layouts = []; this.space = 'MODEL'; this.vpId = null;
-      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms; delete this.cons; delete this.cp; delete this.units; delete this.xclipFrame;
+      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms; delete this.cons; delete this.cp; delete this.units; delete this.xclipFrame; delete this.fillmode;
       this.dropped = null; // đối tượng của file gốc bị bỏ qua khi mở (chưa hỗ trợ): lưu đè sẽ mất
       this.asId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // khoá tự lưu của bản vẽ chưa có tên file
       this.layers = [{ name: '0', color: 7, lt: 'CONTINUOUS', lw: 0.25, on: true, frozen: false, locked: false, plot: true }];
@@ -88,7 +88,7 @@
       return l;
     }
     layerOf(e) { return this.layer(e.layer) || this.layers[0]; }
-    isVisible(e) { const l = this.layerOf(e); if (!l.on || l.frozen) return false; const f = this._vpFrz; return !(f && f.length && f.includes(l.name)); }
+    isVisible(e) { if (this.fillmode === 0 && e.type === 'hatch' && !e.wipe) return false; /* FILL tắt: mặt cắt không hiện */ const l = this.layerOf(e); if (!l.on || l.frozen) return false; const f = this._vpFrz; return !(f && f.length && f.includes(l.name)); }
     /** Layer đóng băng trong khung nhìn đang sửa (áp cho đối tượng mô hình khi chọn / bắt điểm) */
     vpFrozen() { const v = this.activeVp(); return v && v.frz && v.frz.length ? v.frz : null; }
     isEditable(e) { const l = this.layerOf(e); return l.on && !l.frozen && !l.locked && !this.isLockedByEdit(e); }
@@ -159,14 +159,14 @@
 
     /* ----- Hoàn tác ----- */
     state() {
-      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, xclipFrame: this.xclipFrame, syms: this.syms, cons: this.cons, cp: this.cp, units: this.units });
+      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, xclipFrame: this.xclipFrame, fillmode: this.fillmode, syms: this.syms, cons: this.cons, cp: this.cp, units: this.units });
     }
     load(json) {
       const s = typeof json === 'string' ? JSON.parse(json) : json;
       this.model = s.model || s.entities || []; this.layouts = s.layouts || []; this.space = s.space && this.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL'; this.layers = s.layers; this.blocks = s.blocks || {}; this.blockVer = (this.blockVer || 0) + 1; this.curLayer = s.curLayer;
       this.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); this.ltscale = s.ltscale || 1;
       this.nextId = s.nextId || (this.allEntities().reduce((m, e) => Math.max(m, e.id || 0), 0) + 1);
-      this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode; if (s.xclipFrame != null) this.xclipFrame = s.xclipFrame; else delete this.xclipFrame;
+      this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode; if (s.xclipFrame != null) this.xclipFrame = s.xclipFrame; else delete this.xclipFrame; if (s.fillmode === 0) this.fillmode = 0; else delete this.fillmode;
       if (s.syms) this.syms = s.syms; else delete this.syms; // kiểu chữ, kiểu kích thước có tên, nhóm
       if (s.cons && s.cons.length) this.cons = s.cons; else delete this.cons; // ràng buộc hình học (constraint.js)
       if (s.cp && s.cp.vars && s.cp.vars.length) this.cp = s.cp; else delete this.cp; if (typeof s.units === 'number') this.units = s.units; else delete this.units; // tham số kích thước, đơn vị
@@ -215,7 +215,7 @@
      Danh sách mô hình lớn dùng nhật ký của chỉ mục không gian (CAD.Spatial) để khỏi băm lại toàn bộ. */
   const SIG = (o) => CAD.Spatial.sigOf(o);
   const MAX_STEPS = 200, MAX_BYTES = 192 * 1024 * 1024;
-  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, space: d.space, syms: d.syms || null, cons: d.cons || null, cp: d.cp || null, units: d.units == null ? null : d.units });
+  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, fillmode: d.fillmode, space: d.space, syms: d.syms || null, cons: d.cons || null, cp: d.cp || null, units: d.units == null ? null : d.units });
   class UndoLog {
     constructor(doc) { this.doc = doc; this.stack = []; this.redo = []; this.cur = null; this.base = null; this.bytes = 0; this.primeAt = 0; }
     /** Bản nền: m = id → {o, s, j} (đối tượng, chữ ký, JSON); ids = thứ tự mô hình */
@@ -390,7 +390,7 @@
       if (r.meta) {
         const s = JSON.parse(r.meta[k]); b.meta = r.meta[k];
         d.layers = s.layers; d.curLayer = s.curLayer; d.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); d.ltscale = s.ltscale || 1;
-        d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode; if ((s.xclipFrame == null ? 2 : s.xclipFrame) !== (d.xclipFrame == null ? 2 : d.xclipFrame)) d.blockVer = (d.blockVer || 0) + 1; if (s.xclipFrame != null) d.xclipFrame = s.xclipFrame; else delete d.xclipFrame;
+        d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode; if ((s.xclipFrame == null ? 2 : s.xclipFrame) !== (d.xclipFrame == null ? 2 : d.xclipFrame)) d.blockVer = (d.blockVer || 0) + 1; if (s.xclipFrame != null) d.xclipFrame = s.xclipFrame; else delete d.xclipFrame; if ((s.fillmode === 0) !== (d.fillmode === 0)) { d.blockVer = (d.blockVer || 0) + 1; if (s.fillmode === 0) d.fillmode = 0; else delete d.fillmode; }
         if (s.syms) d.syms = s.syms; else delete d.syms; if (s.cons) d.cons = s.cons; else delete d.cons; if (s.cp) d.cp = s.cp; else delete d.cp; if (s.units != null) d.units = s.units; else delete d.units;
         d.space = s.space && d.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL';
         b.meta = metaOf(d);

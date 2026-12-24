@@ -257,7 +257,7 @@ fn lw_idx(v: f64) -> u32 { if v == -1.0 { return 29; } if v == -2.0 { return 30;
 
 /* Số kiểu đối tượng cố định */
 fn tnum(t: &str) -> u32 {
-    match t { "REGION" => 37, "TEXT" => 1, "ATTRIB" => 2, "ATTDEF" => 3, "BLOCK" => 4, "ENDBLK" => 5, "SEQEND" => 6, "INSERT" => 7, "MINSERT" => 8, "VERTEX_2D" => 10, "POLYLINE_2D" => 15, "ARC" => 17, "CIRCLE" => 18, "LINE" => 19,
+    match t { "REGION" => 37, "TEXT" => 1, "ATTRIB" => 2, "ATTDEF" => 3, "BLOCK" => 4, "ENDBLK" => 5, "SEQEND" => 6, "INSERT" => 7, "MINSERT" => 8, "VERTEX_2D" | "VERTEX" => 10, "POLYLINE_2D" | "POLYLINE" => 15, "ARC" => 17, "CIRCLE" => 18, "LINE" => 19,
         "DIMENSION_ORDINATE" => 20, "DIMENSION_LINEAR" => 21, "DIMENSION_ALIGNED" => 22, "DIMENSION_ANG3PT" => 23, "DIMENSION_ANG2LN" => 24, "DIMENSION_RADIUS" => 25, "DIMENSION_DIAMETER" => 26,
         "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46,
         "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "UCS_CONTROL" => 62,
@@ -265,7 +265,7 @@ fn tnum(t: &str) -> u32 {
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
-fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "BLOCK" | "ENDBLK" | "SEQEND") }
+fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
 
 struct Cls { dxf: &'static str, cpp: &'static str, app: Option<&'static str>, item: u32, pfl: u32, n: u32 }
 const WIPE_APP: &str = "WipeOut|AutoCAD Express Tool|expresstools@autodesk.com";
@@ -658,19 +658,31 @@ impl<'a> Writer<'a> {
                 if ni { for &i in &ids { d.bl(i); } }
                 if nw { for w in &ws { d.bd(w.0); d.bd(w.1); } }
             }
+            "VERTEX" => {
+                d.rc(tu32(r.n(70, 0.0))); let p = r.p(10, Z3); d.bd3(p3(p.x, p.y, 0.0)); let sw = r.n(40, 0.0); let ew = r.n(41, 0.0); if sw == ew && sw > 0.0 { d.bd(-sw); } else { d.bd(sw); d.bd(ew); }
+                d.bd(r.n(42, 0.0)); if vv >= 24 { d.bl(0); } d.bd(r.n(50, 0.0) * D2R);
+            }
+            "POLYLINE" => {
+                d.bsf(r.n(70, 0.0)); d.bsf(r.n(75, 0.0)); d.bd(r.n(40, 0.0)); d.bd(r.n(41, 0.0)); d.bt(r.n(39, 0.0)); d.bd(r.p(10, Z3).z); d.be(r.ext());
+                let e = Sub::default(); let a = self.sub_of.get(&r.h()).unwrap_or(&e);
+                if vv >= 18 { d.bl(a.sub.len() as i32); for &x in &a.sub { hw.h(3, self.recs[x].h()); } } else { hw.h(4, a.sub.first().map(|&x| self.recs[x].h()).unwrap_or(0)); hw.h(4, a.sub.last().map(|&x| self.recs[x].h()).unwrap_or(0)); }
+                hw.h(3, a.seq.map(|x| self.recs[x].h()).unwrap_or(0));
+            }
             "SPLINE" => {
                 let fl = ti32(r.n(70, 0.0)); let deg = r.n(71, 3.0); let knots: Vec<f64> = r.all(40).iter().map(|v| js_number(v)).collect();
                 let cx = r.all(10); let cy = r.all(20); let cz = r.all(30); let wts: Vec<f64> = r.all(41).iter().map(|v| js_number(v)).collect();
                 let num0 = |v: Option<&&V>| v.map(|x| or0(js_number(x))).unwrap_or(0.0);
                 let ctrl: Vec<P3> = cx.iter().enumerate().map(|(i, x)| p3(js_number(x), num0(cy.get(i)), num0(cz.get(i)))).collect();
-                if !ctrl.is_empty() {
+                let kpb = if fl & 32 != 0 { 0 } else if fl & 64 != 0 { 1 } else if fl & 128 != 0 { 2 } else { -1 };
+                let native = fl & 1024 != 0 && fl & 1 == 0 && deg == 3.0 && r.fv(11).is_some() && (kpb == 0 || (kpb > 0 && vv >= 27)); // spline "Fit" hở: ghi điểm đi qua + tiếp tuyến như AutoCAD
+                if !ctrl.is_empty() && !native {
                     let rat = fl & 4 != 0 && wts.len() == ctrl.len();
                     d.bl(1); if vv >= 27 { d.bl(if fl & 4 != 0 { 4 } else { 0 }); d.bl(15); } d.blf(deg); d.b(rat as u32); d.b((fl & 1 != 0) as u32); d.b((fl & 2 != 0) as u32); d.bd(r.n(42, 1e-10)); d.bd(r.n(43, 1e-10));
                     d.bl(knots.len() as i32); d.bl(ctrl.len() as i32); d.b(rat as u32);
                     for k in &knots { d.bd(*k); } for (i, p) in ctrl.iter().enumerate() { d.bd3(*p); if rat { d.bd(wts[i]); } }
                 } else {
                     let fx = r.all(11); let fy = r.all(21); let fz = r.all(31); let fit: Vec<P3> = fx.iter().enumerate().map(|(i, x)| p3(js_number(x), num0(fy.get(i)), num0(fz.get(i)))).collect();
-                    d.bl(2); if vv >= 27 { d.bl(1 | if fl & 1 != 0 { 4 } else { 0 }); d.bl(0); } d.blf(deg); d.bd(r.n(44, 1e-10)); d.bd3(r.p(12, Z3)); d.bd3(r.p(13, Z3)); d.bl(fit.len() as i32); for p in &fit { d.bd3(*p); }
+                    d.bl(if vv >= 27 { 1 } else { 2 }); if vv >= 27 { d.bl(9); /* điểm đi qua (1) + dùng cách chia tham số (8), như AutoCAD ghi */ d.bl(kpb.max(0)); } d.blf(deg); d.bd(r.n(44, 1e-10)); d.bd3(r.p(12, Z3)); d.bd3(r.p(13, Z3)); d.bl(fit.len() as i32); for p in &fit { d.bd3(*p); }
                 }
             }
             "INSERT" => {
@@ -1036,7 +1048,7 @@ impl<'a> Writer<'a> {
         hw.bd(412148564080.0); hw.bd(1.0); hw.bd(1.0); hw.bd(1.0); hw.t("m"); hw.t(""); hw.t(""); hw.t(""); hw.bl(0); hw.bl(0);
         if vv < 18 { H!(5, 0); }
         let tile = self.hv_n("$TILEMODE", 70, 1.0);
-        let mut fl: Vec<u32> = vec![1, 1, 0, 0, 1, 1, 0, truthy(self.hv_n("$PSLTSCALE", 70, 1.0)), 0]; if vv >= 18 { fl.push(0); } fl.extend_from_slice(&[1, 0, 0, 0, 0, 1]);
+        let mut fl: Vec<u32> = vec![1, 1, 0, 0, 1, truthy(self.hv_n("$FILLMODE", 70, 1.0)), 0, truthy(self.hv_n("$PSLTSCALE", 70, 1.0)), 0]; if vv >= 18 { fl.push(0); } fl.extend_from_slice(&[1, 0, 0, 0, 0, 1]);
         // PSLTSCALE: JS ghi hw.b(x) với x là số → b() chỉ xét khác 0
         for x in fl { hw.b(x); }
         hw.b(truthy(tile)); hw.b(0); hw.b(1); hw.b(0); hw.b(0);
