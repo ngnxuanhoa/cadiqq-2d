@@ -3652,6 +3652,52 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
   ok(N.ole(Object.assign({}, oe, { rot: 0.3 }), w) === null, 'OLE đã xoay: ghi thành khối');
 }
 
+  console.log('— Đổi kích thước ↔ ràng buộc (DCCONVERT), bảng tham số, mặt cắt trước/sau');
+  {
+    const ln = (a, b, c, d, o) => Object.assign({ type: 'line', p1: { x: a, y: b }, p2: { x: c, y: d }, layer: '0' }, o || {});
+    const K = CAD.Cons, B = CAD.Blocks, XC = CAD.XClip, d = new CAD.Doc(); CAD.curDoc = d; const P = (x, y) => ({ x, y }), nr = (a, b, t) => Math.abs(a - b) < (t || 1e-6);
+    const a = d.add(ln(0, 0, 100, 0)), b = d.add(ln(0, 50, 80, 90)), c = d.add({ type: 'circle', c: P(200, 50), r: 20, layer: '0' }), c2 = d.add({ type: 'circle', c: P(300, 50), r: 30, layer: '0' }), u = d.add(ln(0, 200, 100, 200)), v = d.add(ln(0, 200, 70, 270));
+    const D = (o) => d.add(Object.assign({ type: 'dim', layer: '0', txt: '' }, o)); const dl = D({ dt: 'linear', p1: P(0, 0), p2: P(100, 0), p3: P(50, -20), rot: 0 }); const da = D({ dt: 'aligned', p1: P(0, 50), p2: P(80, 90), p3: P(40, 90) }), dr = D({ dt: 'radius', c: P(200, 50), r: 20, tp: P(240, 60) }), dd = D({ dt: 'diameter', c: P(300, 50), r: 30, tp: P(350, 60) });
+    const an = D({ dt: 'angular', c: P(0, 200), r: 60, a1: 0, a2: Math.PI / 4, q1: P(100, 200), q2: P(70, 270) }), free = D({ dt: 'linear', p1: P(500, 0), p2: P(600, 0), p3: P(550, -20), rot: 0 }), dv = D({ dt: 'linear', p1: P(0, 50), p2: P(80, 90), p3: P(-20, 70), rot: Math.PI / 2 }); d.clearUndo(); d.primeUndo();
+    const m1 = run(d, 'DCCONVERT', [], [dl.id, da.id, dr.id, dd.id, an.id, free.id]).join(); ok(/đổi 5 .*1 không/.test(m1) && d.cons.map((q) => q.k).join() === 'dh,da,dr,dd,an' && d.model.filter((e) => e.type === 'dim').length === 2, `DCCONVERT: năm loại kích thước, cái không bám vào hình giữ nguyên: ${m1}`);
+    const val = (k) => d.cons.find((q) => q.k === k).v; ok(nr(val('dh'), 100) && nr(val('da'), Math.hypot(80, 40)) && nr(val('dr'), 20) && nr(val('dd'), 60) && nr(val('an'), 45), 'DCCONVERT: giá trị đúng'); near(K.error(d), 0, 'DCCONVERT: hình vẫn thoả', 1e-6);
+    { const q = d.cons.find((x) => x.k === 'dh'), pl = K.dimPlace(q, K.finder(d, K.idsOf([q])), 2.5); ok(pl.t.y < -17 && pl.t.y > -23, 'DCCONVERT: nhãn ở chỗ đường kích thước cũ'); }
+    d.undo(); ok(d.model.filter((e) => e.type === 'dim').length === 7 && !(d.cons || []).length, 'hoàn tác DCCONVERT'); d.redo(); run(d, 'DCCONVERT', ['Constraint'], [dv.id]); ok(d.cons.some((q) => q.k === 'dv' && nr(q.v, 40)), 'DCCONVERT: kích thước đứng');
+    const n0 = d.cons.length; run(d, 'DCCONVERT', ['Dimension', '*']); const L = d.model.filter((e) => e.type === 'dim' && e.id !== free.id); ok(n0 === 6 && !(d.cons || []).length && L.length === 6 && !(d.cp && d.cp.vars.length), 'DCCONVERT Dimension: đổi ngược hết, không còn tham số');
+    ok([100, Math.hypot(80, 40), 20, 60, 45, 40].every((x) => L.some((e) => nr(E.dimValue(e), x))), `đổi ngược: số đo giữ nguyên (${L.map((e) => G.fmt(E.dimValue(e), 3))})`); { const h = L.find((e) => e.dt === 'linear' && !e.rot); ok(h && nr(h.p3.y, -20, 3), 'đổi ngược: đường kích thước về chỗ cũ'); }
+    // góc bù: kích thước đo phía tù
+    { const q = new CAD.Doc(); CAD.curDoc = q; q.add(ln(0, 0, 100, 0)); q.add(ln(0, 0, 70, 70)); const z = q.add({ type: 'dim', dt: 'angular', c: P(0, 0), r: 30, a1: Math.PI / 4, a2: Math.PI, q1: P(70, 70), q2: null, txt: '', layer: '0' }); run(q, 'DCCONVERT', [], [z.id]); ok(q.cons && q.cons.length === 1 && nr(q.cons[0].v, 135), 'DCCONVERT: góc bù 135°'); run(q, 'DCCONVERT', ['Dimension', '*']); ok(nr(E.dimValue(q.model[2]), 135), 'góc bù đổi ngược'); CAD.curDoc = d; }
+    // khung chữ nhật, kích thước xoay theo phương khác 0/90
+    { const q = new CAD.Doc(); CAD.curDoc = q; const r = q.add({ type: 'pline', layer: '0', closed: true, pts: [[0, 0], [60, 0], [60, 40], [0, 40]].map(([x, y]) => ({ x, y, b: 0 })) }); const z = q.add({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(60, 40), p3: P(30, -30), rot: Math.PI / 6, txt: '', layer: '0' }), w = E.dimValue(z); run(q, 'DCCONVERT', [], [z.id]); ok(q.cons && q.cons[0].k === 'dh' && nr(q.cons[0].v, w) && nr(q.cons[0].a, Math.PI / 6) && q.cons[0].r.every((x) => x[0] === r.id), 'DCCONVERT: kích thước nghiêng, đỉnh đa tuyến'); CAD.curDoc = d; }
+
+    // bảng tham số
+    const e = new CAD.Doc(); CAD.curDoc = e; const x1 = e.add(ln(0, 0, 100, 0)), y1 = e.add(ln(0, 0, 0, 50)); e.clearUndo(); e.primeUndo();
+    ok(K.addDim(e, { k: 'dh', r: [[x1.id, 'a'], [x1.id, 'b']] }, { n: 'Rong' }) === null && K.addDim(e, { k: 'dv', r: [[y1.id, 'a'], [y1.id, 'b']] }, { n: 'Cao', x: 'Rong/2' }) === null, 'đặt hai ràng buộc');
+    const rows = () => K.cpOf(e).vars.map((q) => { const x = q.x || String(q.v); return { o: q.n, n: q.n, x, x0: x }; }); let R = rows(); R[0].n = 'W'; R[0].x = 'He*20'; R.push({ o: null, n: 'He', x: '8' });
+    const dry = K.setParams(e, R, true); ok(!dry.err && dry.vals.get('W') === 160 && dry.vals.get('CAO') === 80 && nr(e.get(x1.id).p2.x, 100), 'bảng tham số: kiểm thử không đổi bản vẽ');
+    const len = (l) => { const z = e.get(l.id); return G.dist(z.p1, z.p2); }; let r = null; e.checkpoint('PARAMETERS'); r = K.setParams(e, R); e.emit('change'); ok(!r.err && nr(len(x1), 160) && nr(len(y1), 80) && e.cp.vars.find((q) => q.n === 'Cao').x === 'W/2' && e.cp.vars.find((q) => q.n === 'He').u === 1 && e.cons.some((q) => q.n === 'W'), `bảng tham số: đổi tên, biểu thức, tham số mới: ${r.err || ''}`);
+    R = rows(); R[2].x = 'W'; ok(/vòng/.test(K.setParams(e, R).err), 'bảng: gọi vòng bị từ chối'); R = rows(); R[2].n = 'w'; ok(/đã có/.test(K.setParams(e, R).err), 'bảng: trùng tên'); R = rows(); R[2].n = '1a'; ok(/chữ cái/.test(K.setParams(e, R).err), 'bảng: tên sai'); R = rows().filter((q) => q.n !== 'He'); ok(/thiếu biến/.test(K.setParams(e, R).err), 'bảng: xoá tham số đang dùng bị từ chối'); R = rows(); R[0].x = ''; ok(/nhập giá trị/.test(K.setParams(e, R).err), 'bảng: bỏ trống'); ok(nr(len(x1), 160), 'lỗi thì hình giữ nguyên');
+    for (const ver of ['AC1015', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(e, { version: ver })); ok(q.cp && q.cp.vars.length === 3 && q.cp.vars.some((z) => z.n === 'He' && z.u) && q.cons.length === 2, `${ver}: giữ tham số người dùng của bản vẽ`); CAD.curDoc = e; }
+    R = rows().filter((q) => q.n !== 'Cao'); r = K.setParams(e, R); ok(!r.err && e.cons.length === 1 && e.cp.vars.length === 2, 'bảng: xoá tham số bỏ luôn ràng buộc'); e.undo();
+
+    // mặt cắt trước/sau: tỉ lệ 2, cao độ trong khối −20, −5, 0, 5, 20 → −40, −10, 0, 10, 40 (kết quả đã đối chiếu AutoCAD)
+    const f = new CAD.Doc(); CAD.curDoc = f; f.blocks.Q = { name: 'Q', base: P(0, 0), ents: [-20, -5, 0, 5, 20].map((z) => Object.assign(ln(0, 30 + z, 50, 30 + z), z ? { zr: [z, z] } : {})) };
+    const ins = f.add({ type: 'insert', name: 'Q', p: P(0, 0), sx: 2, sy: 2, rot: 0, layer: '0' }); run(f, 'XCLIP', ['New', 'Rectangular', P(-10, -10), P(200, 200)], [ins.id]);
+    const vis = (doc) => B.expand(doc.model[0], doc).filter((x) => x.type === 'line').map((x) => Math.round(x.p1.y - 60)).join(); ok(vis(f) === '-40,-10,0,10,40', 'chưa đặt mặt cắt: hiện đủ');
+    const W = { '12,-12': '-10,0,10', '12,8': '10', '-8,-12': '-10', '60,-60': '-40,-10,0,10,40', '12,Remove': '-40,-10,0,10', 'Remove,-12': '-10,0,10,40' };
+    for (const k in W) { run(f, 'XCLIP', ['Clipdepth', ...k.split(',').map((x) => (isNaN(+x) ? x : +x))], [ins.id]); ok(vis(f) === W[k], `Clipdepth ${k}: ${vis(f)}`); }
+    run(f, 'XCLIP', ['Clipdepth', 12, 8], [ins.id]); ok(/không áp dụng/.test(run(f, 'XCLIP', ['Clipdepth', 8, 12], [ins.id]).join()) && vis(f) === '10', 'mặt trước nằm sau mặt sau: giữ như cũ');
+    for (const ver of ['AC1015', 'AC1018', 'AC1032', 'dxf']) { const q = new CAD.Doc(); CAD.DXF.load(q, ver === 'dxf' ? CAD.DXF.save(f, { version: 'R2018' }) : CAD.DWG.write(f, { version: ver })); CAD.curDoc = q; ok(vis(q) === '10' && q.model[0].clip.fb[0] === 6 && q.model[0].clip.fb[1] === 4, `${ver}: giữ mặt cắt trước/sau và cao độ: ${vis(q)} ${JSON.stringify(q.model[0].clip.fb)}`); CAD.curDoc = f; }
+    run(f, 'XCLIP', ['Clipdepth', 'Remove', 'Remove'], [ins.id]); ok(!f.model[0].clip.fb && vis(f) === '-40,-10,0,10,40', 'bỏ mặt cắt'); { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(f, { version: 'AC1032' })); ok(!q.blocks.Q.ents.some((x) => x.zr), 'không có mặt cắt: nội dung khối vẫn ghi phẳng'); CAD.curDoc = f; }
+    { const q = new CAD.Doc(); CAD.curDoc = q; q.blocks.N = { name: 'N', base: P(0, 0), ents: [Object.assign(ln(0, 0, 9, 0), { zr: [3, 3] })] }; q.blocks.M = { name: 'M', base: P(0, 0), ents: [{ type: 'insert', name: 'N', p: P(0, 0), sx: 2, sy: 2, rot: 0, layer: '0', zr: [10, 10] }] };
+      const i = q.add({ type: 'insert', name: 'M', p: P(0, 0), sx: 1, sy: 1, rot: 0, layer: '0', clip: { pts: [P(-50, -50), P(50, -50), P(50, 50), P(-50, 50)], fb: [17, 15] } }); const n = () => B.expand(q.get(i.id), q).filter((x) => x.type === 'line').length; ok(n() === 1, 'khối lồng: cao độ 10 + 2 × 3 = 16'); q.get(i.id).clip = Object.assign({}, q.get(i.id).clip, { fb: [15, 0] }); ok(n() === 0, 'khối lồng ngoài mặt cắt trước'); void XC; }
+
+    // gắn bản vẽ khác đơn vị: tự nhân tỉ lệ
+    { const x = new CAD.Doc(); x.add(ln(0, 0, 2, 0)); x.units = 6; const h = new CAD.Doc(); CAD.curDoc = h; if (CAD.Units.of(x) === 6 && CAD.Units.of(h) === 4) {
+      const cad = { doc: h, print: () => {}, prec: 4, selection: new Set(), commit: (l, fn) => { h.checkpoint(l); const o = fn(); h.emit('change'); return o; }, xattach: { name: 'MX', path: '.\\MX.dwg', at: 'D:\\A\\MX.dwg', ov: false, xd: x } }; const g = CAD.Commands.COMMANDS.XATTACH.fn(cad); g.next(); g.next(P(0, 0)); ok(h.model[0].sx === 1000 && nr(E.bbox(h.model[0], h).maxx, 2000), 'gắn tham chiếu mét vào bản vẽ mm: tỉ lệ 1000'); } else ok(false, 'biến đơn vị bản vẽ'); }
+    CAD.curDoc = null;
+  }
+
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

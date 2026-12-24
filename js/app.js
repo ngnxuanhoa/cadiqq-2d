@@ -453,7 +453,7 @@
       if (this.win) { this.finishWindow(w, ev.shiftKey); return; }
       if (!this.cmd) { const g = this.gripAt(sx, sy); if (g) { this.startGrip(g); return; } }
       const hc = !this.cmd && CAD.Cons.barAt(this.view, sx, sy); // ký hiệu ràng buộc: xem tên, xoá
-      if (hc) { const nm = CAD.t(CAD.Cons.NAMES[hc.k]); this.ui.pickMenu(sx, sy, [...(CAD.Cons.isDim(hc) && CAD.Cons.cpOf(this.doc) ? [{ label: CAD.t('Sửa giá trị…'), act: () => { CAD.Commands.vars.parPick = hc.n; this.runCommand('PARAMETERS'); } }] : []), { label: CAD.t(`Xoá ràng buộc: ${nm}`), act: () => { this.commit('DELCONSTRAINT', () => CAD.Cons.remove(this.doc, hc)); this.view.hotCons = null; } }]); return; }
+      if (hc) { const nm = CAD.t(CAD.Cons.NAMES[hc.k]); this.ui.pickMenu(sx, sy, [...(CAD.Cons.isDim(hc) && CAD.Cons.cpOf(this.doc) ? [{ label: CAD.t('Sửa giá trị…'), act: () => { CAD.Commands.vars.parPick = hc.n; this.runCommand('PARAMETERS'); } }, { label: CAD.t('Đổi thành kích thước thường'), act: () => { this.commit('DCCONVERT', () => CAD.Cons.dimsOut(this.doc, [hc])); this.view.hotCons = null; } }] : []), { label: CAD.t(`Xoá ràng buộc: ${nm}`), act: () => { this.commit('DELCONSTRAINT', () => CAD.Cons.remove(this.doc, hc)); this.view.hotCons = null; } }]); return; }
       const e = this.pick(sx, sy);
       if (e) {
         for (const id of this.grpIds([e.id])) { if (ev.shiftKey) this.selection.delete(id); else this.selection.add(id); }
@@ -819,8 +819,16 @@
         return;
       }
       if (this.saving) { this.print('Đang lưu, chờ xong rồi lưu lại.', 'err'); return; }
-      this.saving = true; const id0 = d.asId, chg0 = d._chg || 0;
+      this.saving = true; const id0 = d.asId; let xOld = null; // đường dẫn tương đối của tham chiếu trước khi tính lại (lưu hỏng thì trả lại)
+      const filters = dwg ? [{ name: 'AutoCAD ' + d.dwgVer.replace('ACAD', '') + ' DWG', extensions: ['dwg'] }] : [{ name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }], busy = () => this.tabs.filter((t) => t.doc !== d && t.doc.filePath).map((t) => t.doc.filePath);
+      let chg0 = d._chg || 0;
       try {
+        let to = keepPath;
+        if (native && !to && native.savePath && CAD.Xref.names(d).some((b) => CAD.Xref.isRel(b.xref.path))) { // có tham chiếu theo đường dẫn tương đối: hỏi chỗ lưu trước để ghi đúng ngay
+          const w = await native.savePath({ name: base + ext, filters, busy: busy() }); if (!w) return; if (w.error) { this.print(`Không lưu: "${w.name}" đang mở ở một thẻ khác. Hãy chọn tên khác.`, 'err'); return; }
+          to = w.path; const o = CAD.Xref.names(d).map((b) => [b.xref, b.xref.path]); if (d.filePath !== to && CAD.Xref.rebase(d, to)) { xOld = o; if (d.undo_) d.undo_.close(); d._chg = (d._chg || 0) + 1; }
+          chg0 = d._chg || 0;
+        }
         // Ghi (và đọc lại kiểm tra DWG) — bản vẽ lớn chạy ở luồng nền từ một bản chụp trạng thái: giao diện không đứng
         let res;
         try { res = await this.writeDrawing(d, own ? DWG_OWN[d.dwgVer] : null, ver); } catch (err) { console.error(err); this.print(`Không ghi được file: ${err.message}`, 'err'); return; }
@@ -829,22 +837,19 @@
         const same = () => !!this.tabOf(d) && d.asId === id0; // bản vẽ chưa bị đóng trong lúc lưu
         if (native) {
           if (dwg && !own) this.print('Đang chuyển sang DWG bằng ODA File Converter…');
-          const filters = dwg ? [{ name: 'AutoCAD ' + d.dwgVer.replace('ACAD', '') + ' DWG', extensions: ['dwg'] }] : [{ name: ver === 'R12' ? 'AutoCAD R12 DXF' : 'AutoCAD 2018 DXF', extensions: ['dxf'] }];
-          const r = await native.saveFile({ path: keepPath, name: base + ext, data: txt, filters, dwgVer: d.dwgVer, raw: own, busy: this.tabs.filter((t) => t.doc !== d && t.doc.filePath).map((t) => t.doc.filePath) });
+          const r = await native.saveFile({ path: to, name: base + ext, data: txt, filters, dwgVer: d.dwgVer, raw: own, busy: busy() });
           if (!r) return;
           if (r.error === 'BUSY') { this.print(`Không lưu: "${r.name}" đang mở ở một thẻ khác. Hãy chọn tên khác.`, 'err'); return; }
           if (r.error) { if (r.error === 'NO_ODA') this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); else this.print(`Không lưu được file (file cũ vẫn giữ nguyên): ${r.error}`, 'err'); return; }
-          if (!same()) { this.print(`Đã lưu ${r.name}`, 'ok'); return; }
-          const reb = d.filePath !== r.path && CAD.Xref.rebase(d, r.path); if (reb && d.undo_) d.undo_.close();
-          if (reb) this.print(`Đã tính lại đường dẫn tương đối của ${reb} tham chiếu theo thư mục mới. Hãy lưu lại lần nữa để ghi vào tệp.`, 'err');
-          d.filePath = r.path; d.fileName = r.name; if (reb) d._chg = (d._chg || 0) + 1; d.dropped = null; this._bak = r.bak || null;
+          xOld = null; if (!same()) { this.print(`Đã lưu ${r.name}`, 'ok'); return; }
+          d.filePath = r.path; d.fileName = r.name; d.dropped = null; this._bak = r.bak || null;
         } else { this.download(txt, base + ext, dwg ? 'application/acad' : 'application/dxf'); if (!same()) return; d.fileName = base + ext; }
         if ((d._chg || 0) === chg0) d.dirty = false; // có sửa trong lúc đang lưu: vẫn còn thay đổi chưa lưu
         this.updateTitle();
         CAD.DXF.lastWarnings = res.warnings || CAD.DXF.lastWarnings;
         const what = dwg ? `DWG ${d.dwgVer.replace('ACAD', '')}` : `DXF ${ver === 'R12' ? 'R12 / AC1009' : 'R2018 / AC1032'}`;
         this.print(`Đã lưu ${d.fileName} (${what})`, 'ok'); if (native && this._bak) this.print(`Bản trước khi lưu được giữ ở ${this._bak.split(/[\\/]/).pop()}`); this._bak = null; if (!dwg) (CAD.DXF.lastWarnings || []).forEach((m) => this.print(m, 'err'));
-      } finally { this.saving = false; }
+      } finally { this.saving = false; if (xOld) { for (const [X, p] of xOld) X.path = p; d.blockVer = (d.blockVer || 0) + 1; if (d.undo_) d.undo_.close(); } }
     }
     /** Ghi bản vẽ thành nội dung file: { data, bad (chỗ lệch khi đọc lại DWG), warnings }.
      *  dwgVer: 'AC1015' | 'AC1018' | 'AC1024' | 'AC1027' | 'AC1032' (mã riêng) hoặc null (DXF phiên bản ver). Bản vẽ lớn: luồng nền. */

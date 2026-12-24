@@ -162,9 +162,9 @@
   function textCommon(r, o, ver) {
     if (ver <= R14) {
       const elev = r.bd(); const ip = r.rd2(); const ap = r.rd2(); const ex = r.bd3(); r.bd(); r.bd(); o.rot = r.bd(); o.ht = r.bd(); o.wf = r.bd(); o.text = r.t(); r.bs(); o.ha = r.bs(); o.va = r.bs();
-      o.ip = ip; o.ap = ap; o.ex = ex; void elev; return;
+      o.ip = ip; o.ap = ap; o.ex = ex; o.elev = elev; return;
     }
-    const df = r.rc(); if (!(df & 1)) r.rd();
+    const df = r.rc(); if (!(df & 1)) o.elev = r.rd();
     o.ip = r.rd2(); o.ap = (df & 2) ? null : { x: r.dd(o.ip.x), y: r.dd(o.ip.y) };
     o.ex = r.be(); r.bt();
     if (!(df & 4)) r.rd(); o.rot = (df & 8) ? 0 : r.rd(); o.ht = r.rd(); o.wf = (df & 0x10) ? 1 : r.rd();
@@ -649,6 +649,16 @@
     if (X.paper) g.push([67, 1]);
     const ez = (e) => { if (e && e.z < 0) g.push([230, e.z]); };
     const rec = { type, g };
+    const zg = (c, z) => { if (Number.isFinite(z) && Math.abs(z) > 1e-9) g.push([c, z]); }; // cao độ khác 0 (như asm.rs)
+    switch (o.type) {
+      case 'LINE': zg(30, o.p1.z); zg(31, o.p2.z); break;
+      case 'CIRCLE': case 'ARC': case 'ELLIPSE': zg(30, o.c.z); break;
+      case 'POINT': zg(30, o.p.z); break;
+      case 'MTEXT': case 'INSERT': case 'MINSERT': zg(30, o.ip.z); break;
+      case 'POLYLINE_2D': zg(30, o.elev); break;
+      case 'LWPOLYLINE': case 'TEXT': zg(38, o.elev); break;
+      default:
+    }
     switch (o.type) {
       case 'LINE': P(10, o.p1); P(11, o.p2); break;
       case 'CIRCLE': P(10, o.c); g.push([40, o.r]); ez(o.ex); break;

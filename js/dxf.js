@@ -108,8 +108,13 @@
   const isCdim = (rec) => rec.type === 'DIMENSION' && String(gv(rec, 8, '')).toUpperCase() === '*ADSK_CONSTRAINTS';
   function convert(rec, ctx) {
     const r = convert0(rec, ctx);
+    const zz = r.length ? elevOf(rec) : null; if (zz) for (const e of r) e.zr = zz; // cao độ [đầu, cuối]: hình vẫn vẽ phẳng, chỉ dùng cho mặt cắt trước/sau của XCLIP
     if (ctx.annE && r.length === 1 && /^(MTEXT|TEXT|INSERT|TOLERANCE)$/.test(rec.type)) ctx.annE.set(String(gv(rec, 5, '')).trim().toUpperCase(), r[0]); // đường dẫn (LEADER) trỏ tới chú thích theo handle
     return r;
+  }
+  function elevOf(rec) {
+    if (!/^(LINE|CIRCLE|ARC|ELLIPSE|POINT|MTEXT|TEXT|INSERT|LWPOLYLINE|POLYLINE)$/.test(rec.type) || (rec.type === 'POLYLINE' && gn(rec, 70, 0) & 88)) return null; let a = gn(rec, 30, gn(rec, 38, 0)), b = rec.type === 'LINE' ? gn(rec, 31, 0) : a;
+    if (!isFinite(a) || !isFinite(b) || (Math.abs(a) <= 1e-9 && Math.abs(b) <= 1e-9)) return null; if (!(Math.abs(a) < 1e15 && Math.abs(b) < 1e15)) return null; if (/^(CIRCLE|ARC|TEXT|INSERT|LWPOLYLINE|POLYLINE)$/.test(rec.type) && gn(rec, 230, 1) < 0) { a = -a; b = -b; } return [a, b];
   }
   function convert0(rec, ctx) {
     const o = common(rec.type === 'MLINE' ? { g: entOnly(rec.g) } : rec); const flip = ocsFlip(rec); // MLINE: mã của kiểu (màu, nét từng đường) nối ở cuối bản ghi, không phải của đối tượng
@@ -1057,7 +1062,9 @@
       const i40 = g.filter((q) => q[0] === 40).map((q) => pf(q[1])); const f1 = pi(gv({ g }, 72)) === 1, b1 = pi(gv({ g }, 73)) === 1; const m = i40.slice(-24); if (m.length !== 24 || m.some((v) => !isFinite(v))) continue;
       const mat = (a) => [a[0], a[4], a[1], a[5], a[3], a[7]]; const M2 = CAD.M; const c2 = CAD.Blocks.minv(mat(m.slice(12))); if (!c2) continue; const T = M2.mul(mat(m), c2); // đường cắt → thế giới (lúc tạo) → khối
       P = CAD.XClip.fromCorners(P).map((p) => M2.apply(T, p)); if (P.some((p) => !isFinite(p.x) || !isFinite(p.y))) continue;
-      const cl = { pts: P }; if (inv) cl.inv = true; if (pi(gv({ g }, 71)) === 0) cl.off = true; if (f1 || b1) cl.fb = [f1 ? i40[0] : null, b1 ? pf(gv({ g }, 41)) : null];
+      const cl = { pts: P }; if (inv) cl.inv = true; if (pi(gv({ g }, 71)) === 0) cl.off = true; if (f1 || b1) { // mặt cắt trước/sau: khoảng cách theo trục Z của bản vẽ → theo toạ độ khối
+        const s10 = m[22] || 1, k = m[10] / s10, zb = (v) => (v - m[23]) * k + m[11], f = f1 ? zb(i40[0]) : null, bk = b1 ? zb(pf(gv({ g }, 41))) : null; cl.fb = k < 0 ? [bk, f] : [f, bk];
+      }
       out.set(own(d2), cl);
     }
     return out;

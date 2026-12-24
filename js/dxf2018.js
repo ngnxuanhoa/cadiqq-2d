@@ -118,7 +118,8 @@
       ? (c, v) => { cur.push(c, String(Math.round(v))); }
       : RS ? (c, v) => { cur.put(0, c); const r = Math.round(v); if (Number.isFinite(r) && Math.abs(r) < 1e21) cur.put(2, r); else cur.str(String(r)); }
         : (c, v) => { cur.push(String(c).padStart(3, ' '), String(Math.round(v))); };
-    const wp = (c, p) => { w(c, p.x); w(c + 10, p.y); w(c + 20, 0); };
+    const wp = (c, p, z) => { w(c, p.x); w(c + 10, p.y); w(c + 20, z || 0); };
+    const zBlk = CAD.XClip ? CAD.XClip.depthBlocks(doc) : new Set(); let zOn = false; const zOf = (e, i) => (zOn && e.zr ? e.zr[i || 0] : 0); // cao độ: chỉ giữ cho nội dung khối có mặt cắt trước/sau
     let nWipe = 0; // số vùng che đã ghi (cần lớp WIPEOUT + WIPEOUTVARIABLES)
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
     const xd = (obj) => { const js = JSON.stringify(obj); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 80) w(1000, js.slice(k, k + 80)); };
@@ -840,9 +841,9 @@
     };
     const writeEnt = (e, owner, paper, lay) => {
       switch (e.type) {
-        case 'line': common('LINE', e, owner, paper, lay); w(100, 'AcDbLine'); wp(10, e.p1); wp(11, e.p2); break;
-        case 'circle': common('CIRCLE', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); break;
-        case 'arc': common('ARC', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c); w(40, e.r); w(100, 'AcDbArc'); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
+        case 'line': common('LINE', e, owner, paper, lay); w(100, 'AcDbLine'); wp(10, e.p1, zOf(e)); wp(11, e.p2, zOf(e, 1)); break;
+        case 'circle': common('CIRCLE', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c, zOf(e)); w(40, e.r); break;
+        case 'arc': common('ARC', e, owner, paper, lay); w(100, 'AcDbCircle'); wp(10, e.c, zOf(e)); w(40, e.r); w(100, 'AcDbArc'); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':
           { const LD = CAD.Native.leader(e);
           if (LD) { // đọc từ LEADER: ghi lại đường dẫn (mũi tên theo kiểu kích thước + biến ghi đè)
@@ -853,10 +854,10 @@
           } }
           const cv = e.crv && !vidOf(e) ? CAD.Curves.frameOf(e) : null;
           if (cv) { // đã làm cong bằng PEDIT Fit / Spline: đa tuyến kiểu cũ như AutoCAD
-            const ph = common('POLYLINE', e, owner, paper, lay); w(100, 'AcDb2dPolyline'); wi(66, 1); w(10, 0); w(20, 0); w(30, 0); wi(70, (e.closed ? 1 : 0) | (cv.k === 'fit' ? 2 : 4) | (e.ltgen ? 128 : 0));
+            const ph = common('POLYLINE', e, owner, paper, lay); w(100, 'AcDb2dPolyline'); wi(66, 1); w(10, 0); w(20, 0); w(30, zOf(e)); wi(70, (e.closed ? 1 : 0) | (cv.k === 'fit' ? 2 : 4) | (e.ltgen ? 128 : 0));
             const V = CAD.Curves.heavyVerts(e, cv); if (cv.pts[0].sw > 0 || cv.pts[0].ew > 0) { w(40, cv.pts[0].sw || 0); w(41, cv.pts[0].ew || 0); } if (cv.k === 'spl') wi(75, cv.t);
             const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...(e.tr != null ? { tr: e.tr } : {}) };
-            for (const [p, f] of V) { common('VERTEX', { ...o }, ph, paper, lay); w(100, 'AcDbVertex'); w(100, 'AcDb2dVertex'); w(10, p.x); w(20, p.y); w(30, 0); w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); if (p.b) w(42, p.b); if (f) wi(70, f); if (f & 2) w(50, G.deg(p.tn)); }
+            for (const [p, f] of V) { common('VERTEX', { ...o }, ph, paper, lay); w(100, 'AcDbVertex'); w(100, 'AcDb2dVertex'); w(10, p.x); w(20, p.y); w(30, zOf(e)); w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); if (p.b) w(42, p.b); if (f) wi(70, f); if (f & 2) w(50, G.deg(p.tn)); }
             w(0, 'SEQEND'); w(5, H()); w(330, ph); w(100, 'AcDbEntity'); if (paper) wi(67, 1); w(8, cln(lay || e.layer || '0'));
             break;
           }
@@ -866,10 +867,10 @@
             w(0, 'XRECORD'); w(5, xh); w(102, '{ACAD_REACTORS'); w(330, vx); w(102, '}'); w(330, vx); w(100, 'AcDbXrecord'); wi(280, 1); w(102, 'VERTEXIDENTIFIER');
             const L = [ids.length + 1, ...ids].map((v) => [0, 8, 16, 24].map((s) => ((v >>> s) & 255).toString(16).padStart(2, '0')).join('')); for (let i = 0; i < L.length; i += 31) w(310, L.slice(i, i + 31).join('').toUpperCase());
           }); }
-          w(100, 'AcDbPolyline'); wi(90, e.pts.length); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0)); const gw = E.PW.global(e); if (gw != null) w(43, gw); // bề rộng chung (43) hoặc từng cạnh (40, 41)
+          w(100, 'AcDbPolyline'); wi(90, e.pts.length); wi(70, (e.closed ? 1 : 0) | (e.ltgen ? 128 : 0)); const gw = E.PW.global(e); if (gw != null) w(43, gw); if (zOf(e)) w(38, zOf(e)); // bề rộng chung (43) hoặc từng cạnh (40, 41)
           { const vid = vidOf(e); e.pts.forEach((p, i) => { w(10, p.x); w(20, p.y); if (gw == null) { w(40, p.sw > 0 ? p.sw : 0); w(41, p.ew > 0 ? p.ew : 0); } if (p.b) w(42, p.b); if (vid) wi(91, vid[i]); }); } // mã đỉnh cho ràng buộc hình học
           break;
-        case 'point': common('POINT', e, owner, paper, lay); w(100, 'AcDbPoint'); wp(10, e.p); break;
+        case 'point': common('POINT', e, owner, paper, lay); w(100, 'AcDbPoint'); wp(10, e.p, zOf(e)); break;
         case 'region': { // vùng: hình ACIS (SAB) nằm ở section ACDSDATA theo handle
           if (!CAD.ACIS || !e.loops || !e.loops.length) break;
           const hh = common('REGION', e, owner, paper, lay); w(100, 'AcDbModelerGeometry'); wi(290, 0); w(2, '{00000000-0000-0000-0000-000000000000}');
@@ -877,7 +878,7 @@
         }
         case 'ellipse': {
           const full = CAD.Curves.eFull(e);
-          common('ELLIPSE', e, owner, paper, lay); w(100, 'AcDbEllipse'); wp(10, e.c); wp(11, e.maj); w(210, 0); w(220, 0); w(230, 1); w(40, e.ratio);
+          common('ELLIPSE', e, owner, paper, lay); w(100, 'AcDbEllipse'); wp(10, e.c, zOf(e)); wp(11, e.maj); w(210, 0); w(220, 0); w(230, 1); w(40, e.ratio);
           const t1 = full ? 0 : G.normAng(e.t1); let t2 = full ? Math.PI * 2 : G.normAng(e.t2); if (!full && t2 <= t1) t2 += Math.PI * 2;
           w(41, t1); w(42, t2); break;
         }
@@ -901,7 +902,7 @@
         case 'text': {
           const lines = E.textLines(e); const ha = e.ha || 0, va = e.va || 0; const N = CAD.Native.mtext(e, doc);
           if (N) { // đọc từ MTEXT: giữ định dạng, bề rộng khung, giãn dòng, nền che, cột
-            common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p); w(40, e.h); w(41, N.w || 0); if (N.rh) w(46, N.rh);
+            common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p, zOf(e)); w(40, e.h); w(41, N.w || 0); if (N.rh) w(46, N.rh);
             const row = va === 3 ? 0 : va === 2 ? 1 : 2, att = row * 3 + Math.min(2, ha) + 1, xd0 = { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) }; wi(71, att); wi(72, N.dir || 1);
             let s = N.s; while (s.length > 250) { let n = 250; if (/[\uD800-\uDBFF]/.test(s[n - 1])) n--; w(3, s.slice(0, n)); s = s.slice(n); } w(1, s); w(7, stName(e)); wp(11, xd0); wi(73, N.ls || 1); w(44, N.lsf || 1);
             if (N.bg) { wi(90, N.bg.f); wi(63, N.bg.tc != null ? nearestAci('#' + N.bg.tc.toString(16).padStart(6, '0')) : N.bg.c == null ? 256 : N.bg.c); if (N.bg.tc != null) wi(421, N.bg.tc); w(45, N.bg.s || 1.5); if (N.bg.tr) wi(441, N.bg.tr); }
@@ -909,15 +910,15 @@
             break;
           }
           if (lines.length > 1) { // MTEXT
-            common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p); w(40, e.h); w(41, 0);
+            common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p, zOf(e)); w(40, e.h); w(41, 0);
             const row = va === 3 ? 0 : va === 2 ? 1 : 2; wi(71, row * 3 + Math.min(2, ha) + 1); wi(72, 1);
             let s = lines.map(clean).join('\\P'); while (s.length > 250) { w(3, s.slice(0, 250)); s = s.slice(250); } w(1, s);
             w(11, Math.cos(e.rot || 0)); w(21, Math.sin(e.rot || 0)); w(31, 0); w(7, stName(e));
             break;
           }
-          common('TEXT', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h); w(1, clean(e.text));
+          common('TEXT', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p, zOf(e)); w(40, e.h); w(1, clean(e.text));
           if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, e.ob); w(7, stName(e));
-          if (ha) wi(72, ha); if (ha || va) wp(11, e.p);
+          if (ha) wi(72, ha); if (ha || va) wp(11, e.p, zOf(e));
           w(100, 'AcDbText'); if (va) wi(73, va);
           break;
         }
@@ -963,8 +964,8 @@
           const ats = B.attribs(e, doc);
           const clp = e.clip && e.clip.pts && e.clip.pts.length >= 3, clOwn = clp && !xdh; if (clp) { if (!xdh) xdh = H(); xdOwn.set(xdh, H()); }
           const ih = common('INSERT', e, owner, paper, lay, xdh); if (clp) dynObjQ.push(() => emitClip(e, ih, xdh, clOwn));
-          if (rawQ) dynObjQ.push(() => rawQ(ih)); else if (xdh && !clOwn) { const P = dp, defH = brByName.get(String(blk.name).toUpperCase()).h; dynObjQ.push(() => dynEmitIns(P, e, ih, xdh, defH)); } w(100, 'AcDbBlockReference'); if (ats.length) wi(66, 1); w(2, bname); wp(10, e.p);
-          w(41, e.sx == null ? 1 : e.sx); w(42, e.sy == null ? 1 : e.sy); w(43, 1); w(50, G.deg(e.rot || 0));
+          if (rawQ) dynObjQ.push(() => rawQ(ih)); else if (xdh && !clOwn) { const P = dp, defH = brByName.get(String(blk.name).toUpperCase()).h; dynObjQ.push(() => dynEmitIns(P, e, ih, xdh, defH)); } w(100, 'AcDbBlockReference'); if (ats.length) wi(66, 1); w(2, bname); wp(10, e.p, zOf(e));
+          w(41, e.sx == null ? 1 : e.sx); w(42, e.sy == null ? 1 : e.sy); w(43, zOn || (e.clip && e.clip.fb) ? Math.abs(e.sx) || 1 : 1); w(50, G.deg(e.rot || 0));
           if (dyn && !rOwn) xd({ t: 'dyn', name: blk.name, v: e.dyn || {} });
           if (ats.length) {
             for (const { a, t } of ats) {
@@ -1100,7 +1101,7 @@
     }
     const hideOf = (blk) => { const st = BK.visState(blk, null); return st && st.hide && st.hide.length ? new Set(blk.ents.filter((x) => x.bk && st.hide.includes(x.bk))) : null; };
     for (const br of brs) if (br.user) {
-      cur = br.buf;
+      cur = br.buf; zOn = zBlk.size > 0 && (zBlk.has(String(br.user.name).toUpperCase()) || zBlk.has(String(br.user.dynOf || '').toUpperCase()));
       const rp = !br.anon ? rawPlan(br.user) : null;
       if (rp) {
         curEntH = new Map(); curHide = hideOf(br.user); curRe = rp.react; curVid = rp.X.vid || null; for (const e of br.user.ents) writeTagged(e, br.h, true); let nt = nextTag(br.user);
@@ -1127,7 +1128,7 @@
         else { const n = Math.ceil(js.length / CH); for (let i = 0; i < n; i++) { const hh = common('POINT', { layer: '0' }, br.h, false); wi(60, 1); w(100, 'AcDbPoint'); wp(10, br.base); xd({ t: 'dyndefp', i, n, s: js.slice(i * CH, (i + 1) * CH) }); tagPt(hh); } }
       }
     }
-    while (anonQueue.length) { const q = anonQueue.shift(); cur = q.br.buf; for (const e of q.ents) writeEnt(e, q.br.h, false, q.lay); }
+    zOn = false; while (anonQueue.length) { const q = anonQueue.shift(); cur = q.br.buf; for (const e of q.ents) writeEnt(e, q.br.h, false, q.lay); }
 
     /* ---------- BLOCKS ---------- */
     const blkBuf = buf(); cur = blkBuf;

@@ -103,6 +103,7 @@
     BLOCK: '<rect x="3" y="3" width="8" height="8"/><circle cx="17" cy="7" r="4"/><path d="M3 21l4-7 4 7zM14 14h7v7h-7z"/>',
     INSERT: '<rect x="9" y="3" width="12" height="12" stroke-dasharray="2 2"/><path d="M3 21l8-8M11 13H6M11 13v5"/>',
     BLOCKLIB: '<path d="M4 4h6v16H4zM10 4h5v16h-5zM15 5l4-1 3 15-4 1z"/>',
+    DCCONVERT: '<path d="M3 4v7M13 4v7M3 7h10"/><rect x="11" y="15" width="10" height="6"/><path d="M4 14v4h4M6.5 16l2 2-2 2"/>',
     XATTACH: '<path d="M4 4h9l4 4v5M4 4v16h7M17 15v6M14 18h6"/>', XCLIP: '<path d="M7 3v14h14M3 7h14v14"/>', XBIND: '<path d="M4 5h10v14H4zM21 12h-9M15 9l-3 3 3 3"/>', XDETACH: '<path d="M4 4h9l4 4v5M4 4v16h7M14 18h6"/>',
     XREF: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
     PURGE: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
@@ -187,7 +188,7 @@
     ],
     param: [
       { t: 'Ràng buộc hình học', big: [['AUTOCONSTRAIN', 'Tự gắn']], sm: [['GCCOINCIDENT', 'Trùng điểm'], ['GCCOLLINEAR', 'Thẳng hàng'], ['GCCONCENTRIC', 'Đồng tâm'], ['GCFIX', 'Cố định'], ['GCPARALLEL', 'Song song'], ['GCPERPENDICULAR', 'Vuông góc'], ['GCHORIZONTAL', 'Ngang'], ['GCVERTICAL', 'Đứng'], ['GCTANGENT', 'Tiếp tuyến'], ['GCSYMMETRIC', 'Đối xứng'], ['GCSMOOTH', 'Làm trơn'], ['GCEQUAL', 'Bằng nhau']] },
-      { t: 'Ràng buộc kích thước', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['PARAMETERS', 'Tham số'], ['BTABLE', 'Bảng thuộc tính']] },
+      { t: 'Ràng buộc kích thước', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['DCCONVERT', 'Đổi từ kích thước'], ['PARAMETERS', 'Tham số'], ['BTABLE', 'Bảng thuộc tính']] },
       { t: 'Quản lý ràng buộc', big: [['DELCONSTRAINT', 'Xoá ràng buộc']], sm: [['CONSTRAINTBAR', 'Hiện/ẩn ký hiệu']] },
     ],
     view: [
@@ -1106,6 +1107,27 @@
       }, true]]);
     }
     /** BTABLE: bảng thuộc tính của khối đang sửa (cột: tham số, dòng: một bộ giá trị); dán được từ bảng tính */
+    /** Trình quản lý tham số: bảng tên, biểu thức, giá trị; thêm tham số người dùng, xoá; kiểm ngay khi gõ */
+    paramDialog() {
+      const app = this.app, d = app.doc, C = CAD.Cons, cp = C.cpOf(d); if (!cp) return; const fm = (v) => (typeof v === 'number' ? G.fmt(v, 6) : String(v == null ? '' : v)), ed = !!d.edit;
+      const kind = (q) => { const c = (d.cons || []).find((x) => C.isDim(x) && x.n === q.n); return c ? C.NAMES[c.k] : q.t === 'text' ? 'Chữ' : 'Người dùng'; };
+      const rows = cp.vars.map((q) => { const x = q.x || fm(q.v); return Object.assign({ o: q.n, n: q.n, x, x0: x, k: kind(q), t: q.t, u: q.u }, ed ? { on: q.id != null } : {}); });
+      const box = h('div', { style: 'max-height:50vh;overflow:auto;min-width:min(600px,86vw)' }), msg = h('div', { class: 'muted', style: 'margin-top:8px;min-height:18px' }); let cells = [];
+      const check = () => { const r = C.setParams(d, rows, true); msg.textContent = r.err ? CAD.t(r.err) : ''; rows.forEach((w, i) => { const v = r.vals && r.vals.get(String(w.n).trim().toUpperCase()); cells[i].textContent = v == null ? '—' : fm(v) + (w.t === 'ang' ? '°' : ''); }); return !r.err; };
+      const draw = () => {
+        cells = []; const t = h('table', { class: 'lt' }, h('tr', {}, h('th', {}, 'Tên'), h('th', {}, 'Biểu thức'), h('th', {}, 'Giá trị'), h('th', {}, 'Loại'), ...(ed ? [h('th', {}, 'Hiện')] : []), h('th', {}, '')));
+        rows.forEach((w, i) => {
+          const inp = (f) => { const x = h('input', { type: 'text', 'data-noi18n': true }); x.value = w[f]; x.addEventListener('input', () => { w[f] = x.value; check(); }); return x; }; const val = h('td', { 'data-noi18n': true }); cells.push(val);
+          const on = h('input', { type: 'checkbox' }); on.checked = !!w.on; on.addEventListener('change', () => { w.on = on.checked; });
+          t.append(h('tr', {}, h('td', {}, inp('n')), h('td', {}, inp('x')), val, h('td', {}, w.k), ...(ed ? [h('td', {}, on)] : []), h('td', {}, h('button', { class: 'btn', title: w.u || w.o == null ? 'Xoá tham số' : 'Xoá tham số và ràng buộc kích thước của nó', onclick: () => { rows.splice(i, 1); draw(); } }, '×'))));
+        });
+        const add = h('button', { class: 'btn', style: 'margin-top:6px', onclick: () => { let i = 1; while (rows.some((w) => String(w.n).toUpperCase() === 'USER' + i)) i++; rows.push(Object.assign({ o: null, n: 'user' + i, x: '1', k: 'Người dùng', u: 1 }, ed ? { on: true } : {})); draw(); const L = box.querySelectorAll('tr'), q = L[L.length - 1].querySelector('input'); if (q) { q.focus(); q.select(); } } }, '+ Tham số người dùng');
+        box.replaceChildren(...(rows.length ? [t] : [h('p', { class: 'muted' }, 'Chưa có tham số. Đặt ràng buộc kích thước (DIMCONSTRAINT), đổi kích thước có sẵn (DCCONVERT) hoặc thêm tham số người dùng.')]), add); if (CAD.I18N && CAD.I18N.apply) CAD.I18N.apply(box); check();
+      };
+      const body = h('div', {}, box, h('div', { class: 'muted', style: 'margin-top:8px' }, 'Biểu thức dùng được tên tham số khác, + - * / ^ và các hàm như sin, sqrt. Ví dụ: Rong/2 + 5'), msg);
+      const go = () => { if (app.doc !== d) return true; if (!check()) return false; let r = null; app.commit('PARAMETERS', () => { r = C.setParams(d, rows); }); if (r.err) { msg.textContent = CAD.t(r.err); return false; } return true; };
+      draw(); this.modal('Trình quản lý tham số', body, [['Huỷ'], ['Áp dụng', () => { if (go()) setTimeout(() => this.paramDialog(), 0); else return false; }], ['OK', go, true]]);
+    }
     btableDialog(T0) {
       const app = this.app, d = app.doc, C = CAD.Cons, fm = (v) => (typeof v === 'number' ? String(+v.toPrecision(12)) : String(v == null ? '' : v)); const free = () => C.cpOf(d).vars.filter((q) => !q.x || isFinite(+q.x));
       let cols = T0.cols.length ? T0.cols.slice() : free().filter((q) => q.id != null).map((q) => q.n), rows = T0.rows.map((r) => r.map(fm)); const B = CAD.Blocks, hb = { dyn: d.edit.dyn }, agc = () => B.agCols(hb.dyn), nmOf = (n) => B.colName(hb, n), agv = (n) => { const V = {}; for (const P of hb.dyn.ag.params) V[P.id] = B.agDefault(P); return B.agColVal(hb, V, n); };

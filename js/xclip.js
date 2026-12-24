@@ -1,5 +1,5 @@
 /* CADIQQ 2D - Cắt vùng hiện của khối / bản vẽ tham chiếu (XCLIP)
-   Tham chiếu khối mang e.clip = { pts: [{x, y}…] theo toạ độ định nghĩa khối, inv: ẩn phần bên trong, off: tạm tắt, fb: mặt cắt trước/sau của AutoCAD (giữ nguyên) }.
+   Tham chiếu khối mang e.clip = { pts: [{x, y}…] theo toạ độ định nghĩa khối, inv: ẩn phần bên trong, off: tạm tắt, fb: [mặt cắt trước, sau] theo cao độ Z }.
    Vì đường cắt nằm trong toạ độ khối nên dời, xoay, phóng, lật tham chiếu thì vùng cắt đi theo.
    Khi bung khối (CAD.Blocks.expand): đối tượng con nằm ngoài bị bỏ; nét (đoạn, cung, tròn, đa tuyến, elip, spline, vùng) cắt đúng bằng hình học;
    chữ, mặt cắt, kích thước… nằm vắt qua đường cắt mang x.clipP = [{ P, inv }…] (toạ độ thế giới) để bộ vẽ cắt. */
@@ -7,6 +7,10 @@
   'use strict';
   const G = CAD.G, E = CAD.E, M = CAD.M; const TAU = Math.PI * 2;
   const active = (c) => !!(c && !c.off && c.pts && c.pts.length >= 3);
+  /** Mặt cắt trước/sau (clip.fb = [trước, sau], cao độ Z trong toạ độ khối; null: không đặt): đối tượng có cao độ zr = [đầu, cuối] còn hiện? Không có zr: nằm ở cao độ 0 */
+  const inDepth = (c, zr) => { const F = c.fb; if (!F) return true; const lo = zr ? Math.min(zr[0], zr[1]) : 0, hi = zr ? Math.max(zr[0], zr[1]) : 0; return !((F[0] != null && lo > F[0] + 1e-9 * (1 + Math.abs(F[0]))) || (F[1] != null && hi < F[1] - 1e-9 * (1 + Math.abs(F[1])))); };
+  /** Đặt mặt cắt trước/sau cho vùng cắt c. Trả về vùng cắt mới, null: mặt trước nằm sau mặt sau */
+  const setDepth = (c, f, b) => { if (f != null && b != null && f < b) return null; const o = Object.assign({}, c); if (f == null && b == null) delete o.fb; else o.fb = [f == null ? null : f, b == null ? null : b]; return o; };
   /** Khung đường cắt (XCLIPFRAME): 0 ẩn, 1 hiện và in, 2 hiện nhưng không in (mặc định, như AutoCAD) */
   const frameOf = (d) => (d && d.xclipFrame != null ? d.xclipFrame : 2);
 
@@ -127,7 +131,7 @@
   /** Áp vùng cắt của tham chiếu e lên các đối tượng con đã bung */
   function apply(ents, e, m, doc) {
     const R = region(e.clip, m), out = [];
-    for (const x of ents) for (const y of clipEnt(x, R, doc, CAD.Blocks.childBox(x, doc))) out.push(y);
+    for (const x of ents) if (inDepth(e.clip, x.zr)) for (const y of clipEnt(x, R, doc, CAD.Blocks.childBox(x, doc))) out.push(y);
     if (frameOf(doc)) out.push(frameEnt(R, e));
     return out;
   }
@@ -215,5 +219,11 @@
   /** Đỉnh đường cắt đọc từ tệp: 2 điểm = hai góc hình chữ nhật */
   const fromCorners = (P) => (P.length === 2 ? [P[0], { x: P[1].x, y: P[0].y }, P[1], { x: P[0].x, y: P[1].y }] : P);
 
-  CAD.XClip = { active, frameOf, region, apply, clipBox, clipEnt, clipPts, keeps, keepsAll, boxRel, toCanvas, clipFlat, clipSegs, clipTris, keyhole, fromCorners };
+  /** Tên (chữ hoa) các khối nằm trong tham chiếu có mặt cắt trước/sau: khi lưu giữ cao độ của nội dung, vì cao độ quyết định phần nào còn hiện */
+  function depthBlocks(doc) {
+    const S = new Set(), go = (n) => { const k = String(n).toUpperCase(), b = doc.blocks[k]; if (!b || S.has(k)) return; S.add(k); for (const x of b.ents) if (x.type === 'insert') go(x.name); };
+    const at = (L) => { for (const x of L || []) if (x.type === 'insert' && x.clip && x.clip.fb) go(x.name); };
+    at(doc.model); for (const l of doc.layouts || []) at(l.ents); for (const k in doc.blocks) at(doc.blocks[k].ents); return S;
+  }
+  CAD.XClip = { depthBlocks, inDepth, setDepth, active, frameOf, region, apply, clipBox, clipEnt, clipPts, keeps, keepsAll, boxRel, toCanvas, clipFlat, clipSegs, clipTris, keyhole, fromCorners };
 })(typeof globalThis !== 'undefined' ? (globalThis.CAD = globalThis.CAD || {}) : (self.CAD = self.CAD || {}));

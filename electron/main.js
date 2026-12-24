@@ -395,14 +395,18 @@ ipcMain.handle('autosave-write', (_e, key, json) => (asChain = asChain.then(asyn
 })));
 ipcMain.handle('autosave-read', (_e, key) => { try { return fs.readFileSync(asFile(key), 'utf8'); } catch (e) { return null; } });
 ipcMain.handle('autosave-latest', () => { const f = asList()[0]; if (!f) return null; try { return fs.readFileSync(f.p, 'utf8'); } catch (e) { return null; } });
+/** Hỏi chỗ lưu: { path, name } | { error: 'BUSY', name } (tệp đang mở ở thẻ khác) | null (huỷ) */
+async function askSavePath(o) {
+  const r = await dialog.showSaveDialog(win, { title: L('Lưu'), defaultPath: o.name, filters: o.filters });
+  if (r.canceled || !r.filePath) return null; const p = r.filePath;
+  const lc = (x) => (process.platform === 'linux' ? path.resolve(x) : path.resolve(x).toLowerCase());
+  if ((o.busy || []).some((x) => lc(String(x)) === lc(p))) return { error: 'BUSY', name: path.basename(p) };
+  return { path: p, name: path.basename(p) };
+}
+ipcMain.handle('save-path', (_e, o) => askSavePath(o));
 ipcMain.handle('save-file', async (_e, o) => {
   let p = o.path;
-  if (!p) {
-    const r = await dialog.showSaveDialog(win, { title: L('Lưu'), defaultPath: o.name, filters: o.filters });
-    if (r.canceled || !r.filePath) return null; p = r.filePath;
-    const lc = (x) => (process.platform === 'linux' ? path.resolve(x) : path.resolve(x).toLowerCase());
-    if ((o.busy || []).some((x) => lc(String(x)) === lc(p))) return { error: 'BUSY', name: path.basename(p) }; // đang mở ở thẻ khác
-  }
+  if (!p) { const r = await askSavePath(o); if (!r || r.error) return r; p = r.path; }
   // Mọi đường ghi đều qua safeWrite: file tạm → đĩa → .bak → thay; lỗi giữa chừng thì file gốc còn nguyên
   let w;
   try {

@@ -879,7 +879,7 @@ enum Spec {
 
 fn text_common(r: &mut Bits, o: &mut Obj, ver: u32) {
     if ver <= R14 {
-        r.bd();
+        let el = r.bd(); set(o, K::elev, n(el));
         let ip = r.rd2(); let ap = r.rd2(); let ex = r.bd3();
         r.bd(); let ob = r.bd(); if ob != 0.0 { set(o, K::obl, n(ob)); }
         set(o, K::rot, n(r.bd())); set(o, K::ht, n(r.bd())); set(o, K::wf, n(r.bd()));
@@ -890,7 +890,7 @@ fn text_common(r: &mut Bits, o: &mut Obj, ver: u32) {
         return;
     }
     let df = r.rc();
-    if df & 1 == 0 { r.rd(); }
+    if df & 1 == 0 { let el = r.rd(); set(o, K::elev, n(el)); }
     let ip = r.rd2();
     set(o, K::ip, p2(ip));
     if df & 2 != 0 { set(o, K::ap, Val::Null); } else { let x = r.dd(ip[0]); let y = r.dd(ip[1]); set(o, K::ap, Val::P2(x, y)); }

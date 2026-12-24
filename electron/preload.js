@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('cadNative', {
   onOdaProgress: (fn) => ipcRenderer.on('oda-progress', (_e, p) => fn(p)),
   xrefRead: (p, base) => ipcRenderer.invoke('xref-read', p, base || ''),
   saveFile: (o) => ipcRenderer.invoke('save-file', o),
+  savePath: (o) => ipcRenderer.invoke('save-path', o),
   autosave: (key, json) => ipcRenderer.invoke('autosave-write', key, json),
   autosaveRead: (key) => ipcRenderer.invoke('autosave-read', key),
   pickFiles: () => ipcRenderer.invoke('pick-files'),

@@ -374,6 +374,17 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
     let txt = |k: K| -> U16 { match gstr(o, k) { Some(s) => s16(s, x.cp), None => Vec::new() } };
     let orz = |k: K, d: f64| -> f64 { match gn(o, k) { Some(v) if tn(v) => v, _ => d } };
     let pts = |k: K| -> Vec<(f64, f64)> { garr(o, k).map(|a| a.iter().map(pt).collect()).unwrap_or_default() };
+    // cao độ khác 0 (mặt cắt trước/sau của XCLIP): 30 (LINE: 30, 31), đa tuyến và chữ: 38
+    let zof = |k: K| -> Option<f64> { match gv(o, k) { Some(Val::P3(_, _, z)) if z.is_finite() && z.abs() > 1e-9 => Some(*z), _ => None } };
+    match otype {
+        "LINE" => { if let Some(z) = zof(K::p1) { g.push((30, GV::N(z))); } if let Some(z) = zof(K::p2) { g.push((31, GV::N(z))); } }
+        "CIRCLE" | "ARC" | "ELLIPSE" => { if let Some(z) = zof(K::c) { g.push((30, GV::N(z))); } }
+        "POINT" => { if let Some(z) = zof(K::p) { g.push((30, GV::N(z))); } }
+        "MTEXT" | "INSERT" | "MINSERT" => { if let Some(z) = zof(K::ip) { g.push((30, GV::N(z))); } }
+        "POLYLINE_2D" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((30, GV::N(z))); } } }
+        "LWPOLYLINE" | "TEXT" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((38, GV::N(z))); } } }
+        _ => {}
+    }
     match otype {
         "LINE" => { P!(10, gpt(o, K::p1).unwrap_or((f64::NAN, f64::NAN))); P!(11, gpt(o, K::p2).unwrap_or((f64::NAN, f64::NAN))); }
         "CIRCLE" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); ez!(); }
