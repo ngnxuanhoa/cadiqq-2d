@@ -729,7 +729,8 @@
     const list = ents.map((e) => { const c = E.transform(E.clone(e), M.translate(-basePt.x, -basePt.y)); delete c.id; return c; });
     const blk = doc.blocks[key] = { name, base: { x: 0, y: 0 }, ents: list };
     if (hasLink(list)) { ensureKeys(list); CAD.Hatch.remapAssoc(list, new Map(ents.map((e, i) => [e.id, list[i].bk])), 'bk', doc); }
-    if (doc.cons && CAD.Cons) { const to = new Map(); ensureKeys(list); ents.forEach((e, i) => { if (e.id != null) to.set(e.id, list[i].bk); }); const C = CAD.Cons, cp0 = C.cpOf(doc); let L = C.remap(doc.cons, to); if (!cp0) L = L.filter((c) => !C.isDim(c)); C.setCons(blk, L); const cp = C.cpFor(cp0, L); if (cp) blk.dyn = { cp }; } // ràng buộc nằm trọn trong các đối tượng đi theo vào khối
+    const W = CAD.Cons ? CAD.Cons.worldCons(doc) : [];
+    if (W.length) { const to = new Map(); ensureKeys(list); ents.forEach((e, i) => { if (e.id != null) to.set(e.id, list[i].bk); }); const C = CAD.Cons, cp0 = C.cpOf(doc); let L = C.remap(W, to); if (!cp0) L = L.filter((c) => !C.isDim(c)); C.setCons(blk, L); const cp = C.cpFor(cp0, L); if (cp) blk.dyn = { cp }; } // ràng buộc nằm trọn trong các đối tượng đi theo vào khối
     doc.blockVer = (doc.blockVer || 0) + 1;
     return doc.blocks[key];
   }
@@ -738,6 +739,7 @@
     if (e.type === 'insert' && hasLink(parts)) { const at = new Map(); for (const x of parts) if (x.bk) at.set(x.bk, x.id); for (const x of parts) { const s = /#\d+$/.exec(x.bk || ''); if (s && x.type === 'hatch' && x.assoc) for (const k of ['src', 'sel', 'opt']) for (const q of x.assoc[k] || []) if (!at.has(q)) at.set(q, null); } CAD.Hatch.remapAssoc(parts, at, 'id', doc); }
     const C = CAD.Cons, blk = blockOf(e, doc); if (!C || !blk || !blk.cons || e.type !== 'insert') return 0;
     const to = new Map([...C.keyMap(parts)].map(([k, x]) => [k, x.id])), ids = new Map(parts.map((x) => [x.id, x]));
+    if (C.live(doc)) return C.onSide(doc, new Set(to.values()), (s) => { C.use(s); return C.adopt(s, C.settle(C.remap(C.transformCons(blk.cons.filter((c) => !C.isDim(c)), M.mul(s.inv, insMatrix(e, blk))), to), s.index, true), true); }) || 0;
     C.use(doc); return C.adopt(doc, C.settle(C.remap(C.transformCons(blk.cons.filter((c) => !C.isDim(c)), insMatrix(e, blk)), to), ids, true), true);
   }
   /** Các khối đang được dùng (kể cả lồng nhau) */
@@ -838,8 +840,8 @@
     doc.edit = { kind: 'REFEDIT', name: blk.name, ins: E.clone(ins), idx, m, others: list.filter((x) => x !== ins).map((x) => x.id), space: doc.space };
     doc.entities = list.filter((x) => x !== ins); ensureKeys(blk.ents);
     const got = []; for (const src of [...blk.ents, ...cgOpen(blk)]) { const c = E.transform(E.clone(src), m); c.id = doc.nextId++; doc.entities.push(c); got.push(c); } linkIn(got, doc);
-    if (blk.cons) { // tỉ lệ chèn lệch: ràng buộc không còn đúng trên bản vẽ được cất lại, khi lưu xét lại
-      const C = CAD.Cons, km = C.keyMap(got), all = C.settle(C.transformCons(blk.cons, m), km), fit = new Set(C.settle(all, km, true)), src = C.settle(blk.cons, km); const off = src.filter((c, i) => !fit.has(all[i]));
+    if (blk.cons) { // tỉ lệ X, Y khác nhau: ràng buộc giữ ở toạ độ khối (doc.edit.off), giải ở đó khi sửa hình
+      const C = CAD.Cons, km = C.keyMap(got), all = C.settle(C.transformCons(blk.cons, m), km), fit = new Set(C.uneven(m) ? [] : C.settle(all, km, true)), src = C.settle(blk.cons, km); const off = src.filter((c, i) => !fit.has(all[i]));
       if (off.length) doc.edit.off = off; C.setCons(doc, [...(doc.cons || []), ...C.remap([...fit], new Map([...km].map(([k, x]) => [k, x.id])))]);
     }
     doc.rebuildIndex();

@@ -2336,7 +2336,7 @@
     const base = yield P('Chỉ định điểm gốc chèn:'); cad.setHighlight([]); if (!isPt(base)) return;
     cad.commit('BLOCK', () => {
       const ents = ids.map((id) => cad.doc.get(id));
-      const blk = B.define(cad.doc, name, base, ents); if (blk.cons) { const s = new Set(ids); CAD.Cons.setCons(cad.doc, cad.doc.cons.filter((c) => !c.r.every((r) => s.has(r[0])))); } // đã vào khối
+      const blk = B.define(cad.doc, name, base, ents); if (blk.cons) { const s = new Set(ids); const f = (q) => CAD.Cons.setCons(q, (q.cons || []).filter((c) => !c.r.every((r) => s.has(r[0])))); f(cad.doc); CAD.Cons.onSide(cad.doc, null, f); } // đã vào khối
       cad.doc.remove(ids);
       const ins = { type: 'insert', name, p: G.copy(base), sx: 1, sy: 1, rot: 0 };
       if (B.attDefs(blk).length) ins.atts = B.defaultAtts(blk);
@@ -2625,7 +2625,7 @@
     cad.commit('REFEDIT', () => B.beginRefedit(d, e));
     if (cad.selection) cad.selection.clear();
     cad.print(`Đang sửa tại chỗ khối "${blk.name}": ${blk.ents.length} đối tượng trong tập làm việc, các đối tượng khác bị khoá. REFCLOSE: lưu hoặc huỷ.`, 'ok');
-    if (d.edit.off) cad.print(CAD.t(`${d.edit.off.length} ràng buộc không giữ được ở tỉ lệ X, Y khác nhau của tham chiếu này: hiện mờ, khi lưu sẽ xét lại ở toạ độ khối.`));
+    if (d.edit.off) cad.print(CAD.t(`Tham chiếu này phóng X, Y khác nhau: ${d.edit.off.length} ràng buộc của khối được giữ theo toạ độ khối, nên góc vuông hay độ dài bằng nhau có thể trông lệch trên bản vẽ.`));
   });
   function* closeEdit(cad, label) {
     const d = cad.doc; const ed = d.edit;

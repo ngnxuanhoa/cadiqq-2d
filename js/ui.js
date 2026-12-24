@@ -1207,7 +1207,7 @@
     /** Trình quản lý tham số: bảng tên, biểu thức, giá trị; thêm tham số người dùng, xoá; kiểm ngay khi gõ */
     paramDialog() {
       const app = this.app, d = app.doc, C = CAD.Cons, cp = C.cpOf(d); if (!cp) return; const fm = (v) => (typeof v === 'number' ? G.fmt(v, 6) : String(v == null ? '' : v)), ed = !!d.edit;
-      const kind = (q) => { const c = (d.cons || []).find((x) => C.isDim(x) && x.n === q.n); return c ? C.NAMES[c.k] : q.t === 'text' ? 'Chữ' : 'Người dùng'; };
+      const O = C.offCons(d), kind = (q) => { const c = (d.cons || []).concat(O ? O.cons : []).find((x) => C.isDim(x) && x.n === q.n); return c ? C.NAMES[c.k] : q.t === 'text' ? 'Chữ' : 'Người dùng'; };
       const rows = cp.vars.map((q) => { const x = q.x || fm(q.v); return Object.assign({ o: q.n, n: q.n, x, x0: x, k: kind(q), t: q.t, u: q.u }, ed ? { on: q.id != null } : {}); });
       const box = h('div', { style: 'max-height:50vh;overflow:auto;min-width:min(600px,86vw)' }), msg = h('div', { class: 'muted', style: 'margin-top:8px;min-height:18px' }); let cells = [];
       const check = () => { const r = C.setParams(d, rows, true); msg.textContent = r.err ? CAD.t(r.err) : ''; rows.forEach((w, i) => { const v = r.vals && r.vals.get(String(w.n).trim().toUpperCase()); cells[i].textContent = v == null ? '—' : fm(v) + (w.t === 'ang' ? '°' : ''); }); return !r.err; };

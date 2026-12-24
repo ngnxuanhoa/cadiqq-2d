@@ -392,7 +392,33 @@
   /* ---------- Gắn vào bản vẽ ---------- */
   const lockedFn = (doc) => (e) => !doc.isEditable(e);
   /** Trước một lệnh sửa: chụp hình các đối tượng có ràng buộc */
+  /* REFEDIT tham chiếu có tỉ lệ X, Y khác nhau: góc và khoảng cách trên bản vẽ không phải góc và khoảng cách của khối, nên mọi ràng buộc của khối
+     nằm ở doc.edit.off (toạ độ khối, theo khoá bk) và được giải trên các bản sao ở toạ độ khối; hình giải xong mới đưa về bản vẽ. */
+  const uneven = (m) => { const a = Math.hypot(m[0], m[1]), b = Math.hypot(m[2], m[3]); return Math.abs(a - b) > 1e-9 * (a + b) || Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-9 * a * b; };
+  const live = (doc) => { const ed = doc.edit; return !doc._side && !!ed && ed.kind === 'REFEDIT' && uneven(ed.m); };
+  const moved = (e, m) => { const c = CAD.E.clone(e), id = c.id; delete c.id; return Object.assign(CAD.E.transform(c, m), { id }); };
+  /** Mặt toạ độ khối của phiên sửa: bản vẽ giả chỉ gồm các đối tượng có ràng buộc và các đối tượng ids; null: không cần. Hình đổi ở đây về bản vẽ khi gọi put() */
+  function sideOf(doc, ids) {
+    if (!live(doc)) return null; const ed = doc.edit, inv = CAD.Blocks.minv(ed.m); if (!inv) return null; const O = offCons(doc), cons = O ? O.cons : [], need = idsOf(cons); for (const id of ids || []) need.add(id);
+    const s = Object.create(doc), out = new Set(ed.others), T = new Set(); s._side = true; s._ixs = null; s.layouts = []; s.model = []; s.index = new Map(); s.cons = cons.length ? cons : undefined; s.m = ed.m; s.inv = inv; s.lost = (ed.off || []).length - cons.length; // lost: ràng buộc có đối tượng đã xoá
+    for (const id of need) { const e = out.has(id) ? null : (O && O.ents.get(id)) || (doc.index.get(id) && moved(doc.index.get(id), inv)); if (e) { s.model.push(e); s.index.set(id, e); } }
+    s.isEditable = (e) => { const r = doc.index.get(e.id); return !!r && doc.isEditable(r); }; s.touch = (e) => { T.add(e.id); };
+    s.put = () => {
+      for (const id of T) { const e = doc.index.get(id), n = e && s.index.get(id); if (!n) continue; const w = moved(n, ed.m); doc.touch(e); for (const k of Object.keys(e)) if (!(k in w)) delete e[k]; Object.assign(e, w); }
+      const L = s.cons || []; if (!s.lost && (L === cons || (!L.length && !cons.length))) return; const to = new Map(); for (const id of idsOf(L)) { const e = doc.index.get(id); if (e) to.set(id, e.bk); } const K = remap(L, to); if (K.length) ed.off = K; else delete ed.off;
+    };
+    return s;
+  }
+  /** Chạy một việc trên ràng buộc của khối ở toạ độ khối rồi đưa kết quả về bản vẽ */
+  const onSide = (doc, ids, fn) => { if (ids) CAD.Blocks.ensureKeys(CAD.Blocks.refWorking(doc)); const s = sideOf(doc, ids); if (!s) return null; const r = fn(s); s.put(); use(doc); return r; };
+  /** Mọi ràng buộc nhìn từ bản vẽ (để chép, tạo khối): của bản vẽ và những cái của khối đang sửa còn đúng ở toạ độ bản vẽ */
+  function worldCons(doc) {
+    const O = live(doc) && offCons(doc); if (!O) return doc.cons || []; const L = transformCons(O.cons, O.m); return [...(doc.cons || []), ...settle(L, finder(doc, idsOf(L)), true)];
+  }
   function before(doc) {
+    const w = before0(doc), s = sideOf(doc), q = s && before0(s); if (s) use(doc); return q ? Object.assign(w || { snap: new Map(), sig: new Map(), nest: new Map() }, { side: q }) : w;
+  }
+  function before0(doc) {
     if (!doc.cons || !doc.cons.length) return null; const ids = idsOf(doc.cons), m = finder(doc, ids), snap = new Map(), sig = new Map(), nest = new Map();
     for (const [id, e] of m) { snap.set(id, varsOf(e)); sig.set(id, shapeSig(e)); if (e.type === 'insert') nest.set(id, nestSig(e)); } return { snap, sig, nest };
   }
@@ -400,7 +426,7 @@
   const CUTS = new Set(['TRIM', 'EXTEND', 'BREAK', 'FILLET', 'CHAMFER', 'JOIN', 'LENGTHEN']);
   /** Sau lệnh sửa: bỏ ràng buộc của đối tượng đã xoá, giải lại. Trả về { moved, dropped, failed } */
   function after(doc, snap, label) {
-    const R = after0(doc, snap, label); if (doc.cp && !doc.edit) { const h = { cp: doc.cp }; pruneVars(h, doc.cons, true); if (h.cp) doc.cp = h.cp; else delete doc.cp; } return R; // tham số của kích thước đã xoá
+    let R = after0(doc, snap, label); if (snap && snap.side && live(doc)) { const Q = onSide(doc, null, (s) => { const q = after0(s, snap.side, label) || { moved: 0, dropped: 0, failed: 0 }; q.dropped += s.lost; return q; }); R = R && Q ? { moved: R.moved + Q.moved, dropped: R.dropped + Q.dropped, failed: R.failed + Q.failed } : Q || R; } if (doc.cp && !doc.edit) { const h = { cp: doc.cp }; pruneVars(h, doc.cons, true); if (h.cp) doc.cp = h.cp; else delete doc.cp; } return R; // tham số của kích thước đã xoá
   }
   function after0(doc, snap, label) {
     if (!doc.cons || !doc.cons.length) return null; const R = { moved: 0, dropped: 0, failed: 0 }; const n0 = doc.cons.length;
@@ -420,6 +446,7 @@
   }
   /** Xem trước khi kéo grip: e1 là bản sao đã kéo của đối tượng id → các đối tượng (bản sao) sẽ đổi */
   function preview(doc, e0, e1) {
+    const s = sideOf(doc); if (s) { const a = s.index.get(e0.id), L = a && preview(s, a, moved(e1, s.inv)); use(doc); return !L ? [e1] : L.map((e) => (e === a ? e0 : moved(e, s.m))); }
     if (!doc.cons) return [e1]; const gs = groups(doc.cons, [e0.id]); if (!gs.length || gs[0].length > 110) return [e1]; const cs = gs[0];
     const ents = finder(doc, idsOf(cs)), ref = new Map([...ents].map(([id, e]) => [id, varsOf(e)])); ents.set(e0.id, e1);
     const { out, bad } = solveEdit(cs, ents, ref, lockedFn(doc)); if (bad.length) return [e0]; const L = [];
@@ -436,6 +463,7 @@
   /** Thêm ràng buộc và giải. o.hold: số tham chiếu đầu được giữ yên (mặc định 1). Trả về null (được) hoặc chuỗi lỗi; hình chỉ đổi khi được */
   function add(doc, c, o = {}) {
     if (doc.edit && doc.edit.kind === 'REFEDIT') { const out = new Set(doc.edit.others); if (c.r.some((r) => out.has(r[0]))) return 'Chỉ đặt được ràng buộc giữa các đối tượng của khối đang sửa.'; }
+    if (live(doc)) return onSide(doc, idsOf([c]), (s) => add(s, transformCons([c], s.inv)[0], o));
     const cons = [...(doc.cons || []), c]; const cs = groups(cons, [c.r[0][0]])[0]; const ents = finder(doc, idsOf(cs));
     if (c.r.some((r, i) => c.r.some((q, j) => j > i && sameRef(r, q))) || !c.r.every((r) => hasPart(ents.get(r[0]), r[1]))) return 'Hãy chọn các phần khác nhau của hình.';
     const S = build(cs, ents); const lk = lockedFn(doc); const last = new Set([c.r[c.k === 'sym' ? 1 : c.r.length - 1][0]]); const hold = new Set((c.k === 'sym' ? [c.r[0], c.r[2]] : c.r.slice(0, c.r.length > 1 ? 1 : 0)).map((r) => r[0]));
@@ -454,6 +482,7 @@
   }
   /** Số bậc tự do còn lại của nhóm chứa đối tượng id (null: không có ràng buộc) */
   function dof(doc, id) {
+    { const s = sideOf(doc); if (s && s.index.has(id)) { const n = dof(s, id); use(doc); return n; } }
     const cs = doc.cons && groups(doc.cons, [id])[0]; if (!cs) return null; const S = build(cs, finder(doc, idsOf(cs))); return S.x.length - elim(S.eqs.map((q) => rowOf(q, S.x)), new Float64Array(S.x.length).fill(1), null, 1e-9);
   }
 
@@ -647,6 +676,7 @@
   }
   /** Chép ràng buộc nằm trọn trong các đối tượng vừa sao chép. to: id gốc → id bản sao, m: phép biến hình của bản sao; cons: danh sách nguồn (mặc định của bản vẽ) */
   function copy(doc, to, m, cons) {
+    if (live(doc)) { const own = !cons, W = new Set(CAD.Blocks.refWorking(doc).map((e) => e.id)); if ([...to.values()].every((id) => W.has(id))) return onSide(doc, new Set(to.values()), (s) => { const { inv, m: w } = s, M = CAD.M, L = cons || s.cons || []; return copy(s, to, own ? M.mul(inv, M.mul(m || [1, 0, 0, 1, 0, 0], w)) : M.mul(inv, m || [1, 0, 0, 1, 0, 0]), L); }) || 0; }
     cons = cons || doc.cons; if (!cons || !cons.length || !to.size) return 0; const L = remap(cons, to); if (!L.length) return 0;
     const ents = finder(doc, idsOf(L)), G1 = settle(m ? transformCons(L, m) : L, ents, true).filter((c) => !(c.a && (c.k === 'hor' || c.k === 'ver') && !cons.some((q) => q.a))); return adopt(doc, G1); // bản sao xoay lệch: bỏ ngang/đứng
   }
@@ -740,6 +770,7 @@
 
   /* ---------- Tự gắn ràng buộc (AUTOCONSTRAIN) ---------- */
   function auto(doc, list, tolD = 0.05, tolA = Math.PI / 180) {
+    if (live(doc)) { const out = new Set(doc.edit.others), I = list.map((e) => e.id).filter((id) => !out.has(id)); return onSide(doc, new Set(I), (s) => auto(s, I.map((id) => s.index.get(id)), tolD, tolA)); }
     const P = [], C = [], K = []; for (const e of list) { if (!TYPES.includes(e.type) || e.type === 'text' || e.type === 'insert') continue; for (const [s, p] of parts(e)) if (!/^[mo]/.test(s)) P.push([[e.id, s], p]); if (e.type === 'spline') continue; if (e.type === 'line') C.push([[e.id, 'c'], e]); else if (e.type === 'pline') e.pts.forEach((q, i) => { if (straight(e, i)) C.push([[e.id, 's' + i], e]); }); else K.push([[e.id, 'c'], e]); }
     const cand = []; const par = new Map(), root = (i) => { while (par.has(i)) i = par.get(i); return i; };
     P.forEach(([r, p], i) => { for (let j = 0; j < i; j++) if (P[j][0][0] !== r[0] && G.dist(P[j][1], p) <= tolD && root(i) !== root(j)) { cand.push({ k: 'co', r: [P[j][0], r] }); par.set(root(i), root(j)); } });
@@ -773,12 +804,12 @@
   };
   /** Kích thước c thuộc khối đang REFEDIT (không phải ràng buộc của bản vẽ bên ngoài) */
   const inRef = (d, c) => { const ed = d.edit; return !!ed && ed.kind === 'REFEDIT' && c.r.every((r) => { const e = d.index.get(r[0]); return !!e && !d.isLockedByEdit(e); }); };
-  /** Ràng buộc đang cất lại khi REFEDIT tham chiếu có tỉ lệ X, Y khác nhau: { m: toạ độ khối → bản vẽ, cons: theo id đối tượng, ents: đối tượng ở toạ độ khối } */
+  /** Ràng buộc của khối giữ ở toạ độ khối khi REFEDIT tham chiếu có tỉ lệ X, Y khác nhau: { m: toạ độ khối → bản vẽ, cons: theo id đối tượng, ents: đối tượng ở toạ độ khối } */
   const offMemo = new WeakMap();
   function offCons(d) {
     const ed = d.edit; if (!ed || ed.kind !== 'REFEDIT' || !ed.off || !ed.off.length) return null; const need = new Set(ed.off.flatMap((c) => c.r.map((r) => r[0]))), to = new Map(); for (const e of CAD.Blocks.refWorking(d)) if (e.bk && need.has(e.bk) && !to.has(e.bk)) to.set(e.bk, e.id);
     const sig = [...to].join(';'); let q = offMemo.get(ed.off); if (!q || q.sig !== sig) offMemo.set(ed.off, q = { sig, cons: remap(ed.off, to) }); // giữ nguyên đối tượng ràng buộc giữa các lần vẽ: nhãn dưới con trỏ sáng lên được
-    const inv = CAD.Blocks.minv(ed.m); if (!inv) return null; const ents = new Map(); for (const id of to.values()) ents.set(id, CAD.E.transform(CAD.E.clone(d.index.get(id)), inv)); return { m: ed.m, cons: q.cons, ents };
+    const inv = CAD.Blocks.minv(ed.m); if (!inv) return null; const ents = new Map(); for (const id of to.values()) ents.set(id, moved(d.index.get(id), inv)); return { m: ed.m, cons: q.cons, ents };
   }
   const isOff = (d, c) => { const ed = d.edit, q = ed && ed.off && offMemo.get(ed.off); return !!q && q.cons.includes(c); };
   /** Giá trị hiện ở nhãn: khi REFEDIT tham chiếu đang phóng thì theo đơn vị của khối, như trong bảng tham số */
@@ -802,7 +833,7 @@
         const k = cnt.get(key) || 0; cnt.set(key, k + 1); L.push({ c, off, x: p.x + n.x * 17 - SZ / 2 + k * (SZ + 1), y: p.y + n.y * 17 - SZ / 2, w: SZ, h: SZ });
       }
     } };
-    put(d.cons || [], d.index, (p) => view.toScreen(p), false); const O = offCons(d); if (O) put(O.cons, O.ents, (p) => view.toScreen(CAD.M.apply(O.m, p)), true);
+    put(d.cons || [], d.index, (p) => view.toScreen(p), false); const O = offCons(d); if (O) put(O.cons, O.ents, (p) => view.toScreen(CAD.M.apply(O.m, p)), !live(d));
     return L;
   }
   function draw(view) {
@@ -937,7 +968,7 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, shownVal, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
+  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const S = build(cs, m); r = Math.max(r, residual(S.eqs, S.x) * S.sc); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */

@@ -33,8 +33,8 @@
       const n = Object.assign(E.transform(E.clone(e), m), { id: e.id, bk: e.bk }); if (w) doc.replace(e.id, n); else doc.add(n, true); s._was.set(e.id, j);
     }
     s._was = new Map([...s._was].filter(([id]) => now.has(id))); doc.nextId = Math.max(doc.nextId, s.nextId);
-    // ràng buộc: tỉ lệ lệch làm vài cái không còn đúng trên bản vẽ thì cất lại, như lúc mở REFEDIT
-    const work = B.refWorking(doc), ents = new Map(work.map((e) => [e.id, e])), src = C.settle(s.cons || [], new Map(s.model.map((e) => [e.id, e]))), all = C.transformCons(src, m), fit = new Set(C.settle(all, ents, true));
+    // ràng buộc: tỉ lệ X, Y khác nhau thì giữ tất cả ở toạ độ khối, như lúc mở REFEDIT
+    const work = B.refWorking(doc), ents = new Map(work.map((e) => [e.id, e])), src = C.settle(s.cons || [], new Map(s.model.map((e) => [e.id, e]))), all = C.transformCons(src, m), fit = new Set(C.uneven(m) ? [] : C.settle(all, ents, true));
     const off = C.remap(src.filter((c, i) => !fit.has(all[i])), new Map(work.map((e) => [e.id, e.bk]))); if (off.length) ed.off = off; else delete ed.off;
     C.setCons(doc, [...(doc.cons || []).filter((c) => !c.r.every((r) => old.has(r[0]))), ...fit]);
     ed.tdyn = E.clone(s.edit.dyn || {}); const has = ed.tdyn.vis && ed.tdyn.vis.states && ed.tdyn.vis.states.length;

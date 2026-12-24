@@ -50,7 +50,7 @@
   /** Chạy trên các đối tượng ents. Trả về { del: [id], set: [[id, đối tượng mới]], add: [đối tượng], dup, over } */
   function run(ents, opt, doc) {
     const o = Object.assign({}, DEF, opt), tol = Math.max(0, o.tol) + 1e-9, ign = new Set((o.ignore || []).flatMap((k) => PROPS[k] || [])), res = { del: [], set: [], add: [], dup: 0, over: 0 }, pin = new Set();
-    if (o.assoc && doc) { for (const e of doc.entities || doc.model || []) if (e.type === 'hatch' && e.assoc) for (const k of ['src', 'sel', 'opt']) (e.assoc[k] || []).forEach((id) => pin.add(id)); for (const c of doc.cons || []) (c.r || []).forEach((r) => pin.add(r[0])); }
+    if (o.assoc && doc) { for (const e of doc.entities || doc.model || []) if (e.type === 'hatch' && e.assoc) for (const k of ['src', 'sel', 'opt']) (e.assoc[k] || []).forEach((id) => pin.add(id)); for (const c of CAD.Cons ? CAD.Cons.worldCons(doc).concat((CAD.Cons.offCons(doc) || {}).cons || []) : doc.cons || []) (c.r || []).forEach((r) => pin.add(r[0])); }
     /* 1. Đối tượng trùng hẳn */
     const gone = new Set(), seen = new Map(), info = ents.map((e, i) => ({ e, i }));
     const cell = Math.max(tol * 8, 1e-3), grid = (x) => Math.floor(x / cell);
