@@ -4,7 +4,7 @@
 const fs = require('fs'), path = require('path'), os = require('os'), { spawnSync } = require('child_process');
 const root = path.join(__dirname, '..');
 globalThis.CAD = {}; globalThis.TextDecoder = TextDecoder;
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'ploffset', 'commands']) require(path.join(root, 'js', f + '.js'));
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'curves', 'rtree', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018', 'ploffset', 'crvoffset', 'along', 'commands']) require(path.join(root, 'js', f + '.js'));
 const d = new CAD.Doc(); const E = CAD.E;
 d.layers.push({ name: 'TUONG', color: 1, lt: 'CONTINUOUS', lw: 0.5, on: true, frozen: false, locked: false, plot: true });
 d.layers.push({ name: 'TRUC', color: 5, lt: 'CENTER', lw: 0.18, on: true, frozen: false, locked: false, plot: true });

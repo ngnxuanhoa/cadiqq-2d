@@ -896,7 +896,7 @@
   }
   /** Offset → mảng đối tượng (đa tuyến có thể tách nhiều mảnh như AutoCAD) */
   E.offsetAll = (e, d, side) => {
-    if (CAD.Curves.isCurve(e)) { const o = CAD.Curves.offset(e, d, side); return o ? [o] : []; }
+    if (CAD.Curves.isCurve(e)) return CAD.Curves.offsetAll(e, d, side);
     if (e.type === 'pline' && CAD.PlOffset) { const o = CAD.PlOffset.offsetPline(e, d, side); return E.PW.has(e) ? o.map((x) => E.PW.carry(e, x)) : o; }
     const o = offsetEntity(e, d, side); return o ? [o] : [];
   };
@@ -913,6 +913,48 @@
       const dd = through ? E.hitDist(r.e, side) : d; const os = E.offsetAll(r.e, dd, side);
       if (os.length) { os.forEach((o) => { delete o.id; }); cad.commit('OFFSET', () => { os.forEach((o, i) => cad.doc.add(o, i < os.length - 1)); }); } else cad.print('Không thể offset đối tượng này với khoảng cách đó.');
     }
+  });
+
+  /* ---------- LENGTHEN / DIVIDE / MEASURE ---------- */
+  const lenOpt = { mode: 'DElta', d: 0, da: 0, p: 100, t: 1, ta: 90, ang: false };
+  def('LENGTHEN', ['LEN'], 'Đổi độ dài của đoạn thẳng, cung, đa tuyến, cung elip, spline', function* (cad) {
+    const W = CAD.Along, filter = (e) => W.TYPES.includes(e.type), KW = ['DElta', 'Percent', 'Total', 'DYnamic']; let k;
+    for (;;) {
+      k = yield ENT('Chọn đối tượng để xem độ dài, hoặc chọn cách đổi', { filter, keywords: KW, def: lenOpt.mode }); if (k == null) return; if (typeof k === 'string') break;
+      const w = W.angleOf(k.e), L = G.fmt(E.length(k.e), cad.prec); cad.print(w == null ? CAD.t(`Độ dài hiện tại: ${L}`) : CAD.t(`Độ dài hiện tại: ${L}, góc ở tâm: ${G.fmt(G.deg(w), cad.prec)}°`));
+    }
+    lenOpt.mode = k; lenOpt.ang = false;
+    if (k === 'DElta') {
+      const v = yield N('Độ dài thêm vào (âm: bớt đi)', { keywords: ['Angle'], def: lenOpt.d }); if (v === 'Angle') { const a = yield N('Góc thêm vào, độ (âm: bớt đi)', { def: lenOpt.da }); if (typeof a !== 'number') return; lenOpt.da = a; lenOpt.ang = true; } else if (typeof v === 'number') lenOpt.d = v; else return;
+    } else if (k === 'Percent') { const v = yield N('Phần trăm so với độ dài hiện tại', { def: lenOpt.p }); if (typeof v !== 'number') return; if (!(v > 0)) { cad.print('Phải lớn hơn 0.', 'err'); return; } lenOpt.p = v; } else if (k === 'Total') {
+      const v = yield N('Tổng độ dài', { keywords: ['Angle'], def: lenOpt.t }); if (v === 'Angle') { const a = yield N('Tổng góc ở tâm, độ', { def: lenOpt.ta }); if (typeof a !== 'number') return; if (!(a > 0 && a < 360)) { cad.print('Góc phải lớn hơn 0 và nhỏ hơn 360°.', 'err'); return; } lenOpt.ta = a; lenOpt.ang = true; } else if (typeof v === 'number') { if (!(v > 0)) { cad.print('Phải lớn hơn 0.', 'err'); return; } lenOpt.t = v; } else return;
+    }
+    let n = 0; const put = (e, r) => { cad.commit('LENGTHEN', () => { if (cad.doc.touch) cad.doc.touch(e); for (const q of Object.keys(e)) if (!(q in r)) delete e[q]; const id = e.id; Object.assign(e, r, { id }); cad.doc.emit('change'); }); n++; };
+    for (;;) {
+      const r = yield ENT('Chọn đối tượng cần đổi, gần đầu thay đổi (Enter để thoát)', { filter, keywords: n ? ['Undo'] : [] }); if (!r) return; if (r === 'Undo') { cad.undo(); n--; continue; }
+      const e = r.e; if (!W.open(e)) { cad.print('Không đổi được độ dài của đối tượng kín.', 'err'); continue; } const end = W.atEnd(e, r.pt), L = E.length(e), w = W.angleOf(e); let o = null;
+      if (k === 'DYnamic') { const at = (c) => { const l = W.dynLength(e, end, c); return l == null ? null : W.toLength(e, end, l); }, p = yield P('Vị trí mới của đầu mút', { base: W.ends(e)[end ? 1 : 0], preview: (c) => { const x = at(c); return x ? [ghost(x)] : []; } }); if (!isPt(p)) continue; o = at(p); } else if (lenOpt.ang) {
+        if (w == null) { cad.print('Chỉ đổi theo góc được với cung và cung elip.', 'err'); continue; } o = W.withAngle(e, end, k === 'DElta' ? w + G.rad(lenOpt.da) : G.rad(lenOpt.ta));
+      } else o = W.toLength(e, end, k === 'DElta' ? L + lenOpt.d : k === 'Percent' ? L * lenOpt.p / 100 : lenOpt.t);
+      if (!o) { cad.print('Không đổi được: độ dài mới phải lớn hơn 0, cung phải ngắn hơn một vòng.', 'err'); continue; } put(e, o);
+    }
+  });
+  /** Đặt điểm hoặc khối tại các vị trí chia; các điểm mới thành tập chọn trước */
+  function* alongPut(cad, name, ask, fn) {
+    const W = CAD.Along, r = yield ENT(name === 'DIVIDE' ? 'Chọn đối tượng cần chia' : 'Chọn đối tượng cần chia theo độ dài, gần đầu bắt đầu', { filter: (e) => W.TYPES.includes(e.type) }); if (!r) return; let blk = null, turn = true, v;
+    for (;;) {
+      v = yield ask(!blk); if (v !== 'Block') break;
+      const n = yield T('Tên khối cần chèn:', { def: vars.lastBlock }); if (n == null) return; const q = String(n).trim(); if (!cad.doc.blocks[q.toUpperCase()] && CAD.Blocks.LIBRARY[q.toUpperCase()]) CAD.Blocks.fromLibrary(cad.doc, q);
+      const b = cad.doc.blocks[q.toUpperCase()]; if (!b || CAD.Xref.isDep(cad.doc, q)) { cad.print(`Không có khối "${q}". Gõ ? để xem danh sách.`, 'err'); continue; } blk = b.name || q; const a = yield K('Xoay khối theo hướng của đường?', ['Yes', 'No'], { def: 'Yes' }); if (!a) return; turn = a === 'Yes';
+    }
+    if (typeof v !== 'number') return; const A = fn(r, v); if (typeof A === 'string') { cad.print(A, 'err'); return; } if (!A.length) { cad.print('Đối tượng ngắn hơn độ dài đã cho.', 'err'); return; }
+    const uf = blk ? unitF(cad, blk) : 1; cad.commit(name, () => { for (const x of A) cad.doc.add(blk ? { type: 'insert', name: blk, p: G.copy(x.p), sx: uf, sy: uf, rot: turn ? G.normAng(x.a) : 0 } : { type: 'point', p: G.copy(x.p) }, true); cad.doc.emit('change'); }); cad.print(CAD.t(`Đã đặt ${A.length} ${blk ? CAD.t('khối') : CAD.t('điểm')}.`), 'ok');
+  }
+  def('DIVIDE', ['DIV'], 'Chia đối tượng thành các phần bằng nhau bằng điểm hoặc khối', function* (cad) {
+    yield* alongPut(cad, 'DIVIDE', (b) => N('Số phần', { keywords: b ? ['Block'] : [] }), (r, v) => (Number.isInteger(v) && v >= 2 && v <= CAD.Along.MAX ? CAD.Along.divide(r.e, v) : 'Số phần phải là số nguyên từ 2 đến 32767.'));
+  });
+  def('MEASURE', ['ME'], 'Đặt điểm hoặc khối cách đều một độ dài dọc theo đối tượng', function* (cad) {
+    yield* alongPut(cad, 'MEASURE', (b) => D('Độ dài mỗi đoạn', { keywords: b ? ['Block'] : [] }), (r, v) => (v > 0 ? CAD.Along.measure(r.e, v, r.pt) || 'Quá nhiều điểm (tối đa 32767): hãy tăng độ dài mỗi đoạn.' : 'Phải lớn hơn 0.'));
   });
 
   /* ---------- TRIM / EXTEND ---------- */

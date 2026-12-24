@@ -25,18 +25,16 @@
     for (let i = 0; i <= n; i++) { const t = t1 + sw * i / n; const ca = A.a * Math.cos(t), sb = A.b * Math.sin(t); out.push({ x: cx + A.u.x * ca + A.v.x * sb, y: cy + A.u.y * ca + A.v.y * sb }); }
     return out;
   };
-  /** Điểm gần nhất trên elip (Newton trên tham số) */
+  /** Điểm gần nhất trên elip: dò thô rồi Newton có chặn hai đầu (Newton trần dễ hội tụ nhầm khi điểm nằm gần tâm) */
   function eClosest(e, p) {
-    const A = eAxes(e); const d = G.sub(p, e.c); const x = G.dot(d, A.u), y = G.dot(d, A.v);
-    let t = Math.atan2(y * A.a, x * A.b);
-    for (let k = 0; k < 30; k++) {
-      const c = Math.cos(t), s = Math.sin(t); const ex = A.a * c - x, ey = A.b * s - y;
-      const f = -A.a * s * ex + A.b * c * ey, df = -A.a * c * ex + A.a * A.a * s * s - A.b * s * ey + A.b * A.b * c * c;
-      if (Math.abs(df) < 1e-18) break; const dt = f / df; t -= dt; if (Math.abs(dt) < 1e-14) break;
+    const A = eAxes(e), d = G.sub(p, e.c), x = G.dot(d, A.u), y = G.dot(d, A.v), full = eFull(e), t0 = full ? 0 : e.t1, sw = full ? TAU : eSweep(e), n = Math.max(4, Math.ceil(24 * sw / TAU)), D = (t) => Math.hypot(A.a * Math.cos(t) - x, A.b * Math.sin(t) - y);
+    let bi = 0, bd = Infinity; for (let i = 0; i <= n; i++) { const v = D(t0 + sw * i / n); if (v < bd) { bd = v; bi = i; } }
+    const at = (i) => t0 + sw * i / n; let lo = at(full ? bi - 1 : Math.max(0, bi - 1)), hi = at(full ? bi + 1 : Math.min(n, bi + 1)), t = at(bi);
+    for (let k = 0; k < 60 && hi > lo; k++) {
+      const c = Math.cos(t), s = Math.sin(t), ex = A.a * c - x, ey = A.b * s - y, f = -A.a * s * ex + A.b * c * ey, df = -A.a * c * ex + A.a * A.a * s * s - A.b * s * ey + A.b * A.b * c * c;
+      if (f > 0) hi = t; else lo = t; let m = df > 0 ? t - f / df : (lo + hi) / 2; if (!(m >= lo && m <= hi)) m = (lo + hi) / 2; if (Math.abs(m - t) < 1e-15 * (1 + Math.abs(t))) { t = m; break; } t = m;
     }
-    t = G.normAng(t);
-    if (!eFull(e) && eRel(e, t) > eSweep(e)) { const s = ePt(e, e.t1), en = ePt(e, e.t2); return G.dist(p, s) < G.dist(p, en) ? { pt: s, t: e.t1 } : { pt: en, t: e.t2 }; }
-    return { pt: ePt(e, t), t };
+    if (!full) for (const z of [t0, t0 + sw]) if (D(z) <= D(t)) t = z; t = G.normAng(t); return { pt: ePt(e, t), t };
   }
   /** Ảnh của elip qua ma trận affine bất kỳ (kể cả co giãn không đều, đối xứng) */
   function eTransform(e, m) {
@@ -426,7 +424,7 @@
     return G.dist(x, p) < sz * 1e-3 ? x : p; // chỉ nhận khi hội tụ gần giao điểm dây cung
   };
 
-  /* ---------- Cắt xén / offset ---------- */
+  /* ---------- Cắt xén (OFFSET: crvoffset.js) ---------- */
   /** TRIM: các mảnh còn lại sau khi bỏ đoạn chứa điểm chọn (null = không cắt được) */
   CV.trim = (e, cuts, pick) => {
     const clean = (o) => { delete o.id; return o; };
@@ -463,21 +461,6 @@
       return out;
     }
     return null;
-  };
-  /** OFFSET: đường cong song song → spline đi qua các điểm offset */
-  CV.offset = (e, d, side) => {
-    const pts = e.type === 'ellipse' ? ePts(e, Math.max(48, Math.ceil(96 * eSweep(e) / TAU))) : (() => { const [u0, u1] = sDom(e); const n = Math.max(48, (e.ctrl.length) * 8); const a = []; for (let i = 0; i <= n; i++) a.push(sPt(e, u0 + (u1 - u0) * i / n)); return a; })();
-    const closed = e.type === 'ellipse' ? eFull(e) : sClosedGeom(e);
-    // phía: theo điểm gần side nhất
-    let bi = 0, bd = Infinity; pts.forEach((q, i) => { const dd = G.dist(q, side); if (dd < bd) { bd = dd; bi = i; } });
-    const tan = (i) => G.norm(G.sub(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]));
-    const sign = G.cross(tan(bi), G.sub(side, pts[bi])) > 0 ? 1 : -1;
-    const off = pts.map((q, i) => G.add(q, G.mul(G.perp(tan(closed && (i === 0 || i === pts.length - 1) ? 0 : i)), sign * d)));
-    if (closed) { const t0 = G.norm(G.sub(pts[1], pts[pts.length - 2])); off[0] = G.add(pts[0], G.mul(G.perp(t0), sign * d)); off.pop(); }
-    // elip co vào quá bán kính cong → không offset được
-    if (e.type === 'ellipse' && sign * d < 0) { const A = eAxes(e); const inside = G.dist(side, e.c) < G.dist(pts[bi], e.c); if (inside && d >= A.b * A.b / A.a - 1e-9) return null; }
-    const r = fitSpline(off, closed); if (!r) return null;
-    return Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...CAD.E.trp(e) }, r);
   };
 
   /* ================= ĐA TUYẾN LÀM CONG (PEDIT Fit / Spline) =================
@@ -746,6 +729,6 @@
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
   Object.assign(CV, { filletCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
-  Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, fitAcad, curvePts, isCurve, basisAll });
+  Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve, basisAll });
   Object.assign(CV, { eZr, eFrom3, eTo3, eCutZ, ocs }); CV.asCircle = asCircle; CAD.Curves = CV;
 })(globalThis.CAD = globalThis.CAD || {});
