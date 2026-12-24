@@ -771,6 +771,10 @@
     if (e.type === 'spline') { const [a, b] = CV.sDom(e), u = (a + b) / 2, h = (b - a) * 1e-3, p = CV.sPt(e, u), d = G.sub(CV.sPt(e, u + h), CV.sPt(e, u - h)); return [p, G.sub(p, G.perp(d))]; }
     return [G.polar(e.c, e.type === 'arc' ? e.a1 + G.sweep(e.a1, e.a2) / 2 : Math.PI / 4, e.r), e.c];
   };
+  /** Kích thước c thuộc khối đang REFEDIT (không phải ràng buộc của bản vẽ bên ngoài) */
+  const inRef = (d, c) => { const ed = d.edit; return !!ed && ed.kind === 'REFEDIT' && c.r.every((r) => { const e = d.index.get(r[0]); return !!e && !d.isLockedByEdit(e); }); };
+  /** Giá trị hiện ở nhãn: khi REFEDIT tham chiếu đang phóng thì theo đơn vị của khối, như trong bảng tham số */
+  const shownVal = (d, c) => { if (c.k === 'an' || !inRef(d, c)) return c.v; const m = d.edit.m, k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); return k > 0 ? c.v / k : c.v; };
   /** Ô ký hiệu theo màn hình: [{ c, x, y, w, h }]; điểm trùng: ô vuông nhỏ ngay tại điểm */
   function layoutBars(view) {
     const d = view.doc, L = []; use(d); if (!d.cons || CAD.vars.consBar === false) return L; const cnt = new Map(), seen = new Set(); const W = view.w, H = view.h;
@@ -778,7 +782,7 @@
       if (c.k === 'co' || c.k === 'smo') { const e = d.index.get(c.r[0][0]); if (!e || !hasPart(e, c.r[0][1]) || !d.isVisible(e)) continue; const s = view.toScreen(partPos(e, c.r[0][1])); if (c.k === 'smo') { if (s.x > -20 && s.y > -20 && s.x < W + 20 && s.y < H + 20) L.push({ c, x: s.x - SZ / 2, y: s.y - 17 - SZ / 2, w: SZ, h: SZ }); continue; } if (s.x > -9 && s.y > -9 && s.x < W + 9 && s.y < H + 9) L.push({ c, x: s.x - 4, y: s.y - 4, w: 8, h: 8, dot: true }); continue; }
       if (isDim(c)) { // nhãn tên = giá trị ở giữa kích thước
         const ps = c.r.map((r) => { const e = d.index.get(r[0]); if (!e || !hasPart(e, r[1]) || !d.isVisible(e)) return null; if (isPart(r[1])) return partPos(e, r[1]); if (isLine(e, r[1])) { const [a, b] = segOf(e, r[1]); return G.mid(a, b); } return rim(e, r[1])[0]; }); if (ps.some((q) => !q)) continue;
-        const s = ps.map((q) => view.toScreen(q)), p = { x: (s[0].x + s[s.length - 1].x) / 2, y: (s[0].y + s[s.length - 1].y) / 2 }; let g = null; if (c.tp) { const pl = dimPlace(c, d.index), q = pl && view.toScreen(pl.t); if (q) { p.x = q.x; p.y = q.y; g = dimLines(c, pl).map((z) => z.map((v) => view.toScreen(v))); } } if (p.x < -80 || p.y < -40 || p.x > W + 80 || p.y > H + 40) continue; const t = (c.n ? c.n + ' = ' : '') + G.fmt(c.v, 4) + (c.k === 'an' ? '°' : ''), w = t.length * 6.6 + 10; const key = Math.round(p.x) + ',' + Math.round(p.y), k = cnt.get(key) || 0; cnt.set(key, k + 1);
+        const s = ps.map((q) => view.toScreen(q)), p = { x: (s[0].x + s[s.length - 1].x) / 2, y: (s[0].y + s[s.length - 1].y) / 2 }; let g = null; if (c.tp) { const pl = dimPlace(c, d.index), q = pl && view.toScreen(pl.t); if (q) { p.x = q.x; p.y = q.y; g = dimLines(c, pl).map((z) => z.map((v) => view.toScreen(v))); } } if (p.x < -80 || p.y < -40 || p.x > W + 80 || p.y > H + 40) continue; const t = (c.n ? c.n + ' = ' : '') + G.fmt(shownVal(d, c), 4) + (c.k === 'an' ? '°' : ''), w = t.length * 6.6 + 10; const key = Math.round(p.x) + ',' + Math.round(p.y), k = cnt.get(key) || 0; cnt.set(key, k + 1);
         L.push({ c, x: p.x - w / 2, y: p.y - 9 - k * 19, w, h: 18, t, g }); continue;
       }
       const rs = c.k === 'pc' ? [c.r[0]] : c.r;
@@ -924,7 +928,7 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
+  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, shownVal, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const S = build(cs, m); r = Math.max(r, residual(S.eqs, S.x) * S.sc); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */

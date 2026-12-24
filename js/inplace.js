@@ -66,9 +66,14 @@
     const g = fn(c2); let r = g.next(); try { while (!r.done) { const q = r.value; r = g.next(back(q, yield ask(q))); } } finally { if (!r.done) g.return(); } return r.value;
   }
 
+  /** Đổi hoặc xoá một kích thước ràng buộc c (bấm vào nhãn) trên bản nháp: phần động của khối đổi cùng lúc */
+  function withDim(cad, label, c, fn) {
+    const g = run(cad, function* (c2) { const q = (c2.doc.cons || []).find((x) => C.isDim(x) && x.k === c.k && x.n === c.n); if (q) c2.commit(label, () => fn(c2.doc, label === 'DCCONVERT' ? [q] : q)); }, true); while (!g.next().done);
+  }
+
   const L = CAD.Commands.COMMANDS;
   for (const n of ['BPARAMETER', 'BVSTATE', 'BVHIDE', 'BVSHOW', 'BTABLE', 'DCLINEAR', 'DCALIGNED', 'DCRADIUS', 'DCDIAMETER', 'DCANGULAR', 'DIMCONSTRAINT', 'DCCONVERT', 'PARAMETERS', '-PARAMETERS']) {
     const f = L[n].fn; L[n].fn = function* (cad) { const ed = cad.doc.edit; return yield* (ed && ed.kind === 'REFEDIT' ? run(cad, f, /^BV/.test(n)) : f(cad)); };
   }
-  CAD.InPlace = { open, sync, run };
+  CAD.InPlace = { open, sync, run, withDim };
 })(globalThis.CAD = globalThis.CAD || {});

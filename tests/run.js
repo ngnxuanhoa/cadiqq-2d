@@ -4036,6 +4036,13 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const strip = (x) => x.replace(/\n1001\r?\nCADIQQ\r?\n(1000\r?\n.*\r?\n)+/g, '\n'), tv = (z) => z.model.map((e) => { const R = B.cpRef(e, z); return R ? B.cpVals(R, e).get('TEN') + B.cpRow(R, e) : '?'; }).join();
       for (const [n, f] of [['DXF', (x) => x], ['DXF không có dữ liệu CADIQQ', strip]]) { const z = new CAD.Doc(); CAD.curDoc = z; CAD.DXF.load(z, f(CAD.DXF.save(d))); ok(tv(z) === 'B1,C2,Custom-1,Custom-1', `${n}: nhãn dòng đúng như tệp ghi — ${tv(z)}`); }
       for (const v of ['AC1015', 'AC1032']) { const z = new CAD.Doc(), u = CAD.DWG.write(d, { version: v }); CAD.DXF.load(z, CAD.DWG.toDXF ? CAD.DWG.toDXF(u) : u); CAD.curDoc = z; ok(tv(z) === 'B1,C2,Custom-1,Custom-1', `DWG ${v}: nhãn dòng — ${tv(z)}`); } }
+    { // 1.6.47: nhãn kích thước khi REFEDIT theo đơn vị của khối
+      const q = mk(), { d, w } = q; const o1 = d.model[0]; C.use(d); C.addDim(d, { k: 'dh', r: [[o1.id, 'a'], [o1.id, 'b']] }, { n: 'ngoai' }); const lb = () => C.layoutBars({ doc: d, w: 1e5, h: 1e5, toScreen: (p) => P(p.x + 5000, p.y + 5000) }).filter((x) => x.t).map((x) => x.t).sort().join('; ');
+      open(q); const b = of(d, 'b'); run(d, 'DCLINEAR', [{ e: b, id: b.id, pt: w(60, 0) }, { e: b, id: b.id, pt: w(80, 0) }, 'd1 = 30', 'Yes']); ok(lb() === 'd1 = 30; ngoai = 100', 'REFEDIT tham chiếu phóng 2: nhãn theo khối, kích thước ngoài khối giữ nguyên — ' + lb());
+      const x = of(d, 'b'), y = of(d, 'a'); run(d, 'DCANGULAR', [{ e: x, id: x.id, pt: w(75, 0) }, { e: y, id: y.id, pt: w(40, 7) }, 'g1 = 90', 'No']); ok(/g1 = 90°/.test(lb()), 'góc không chia tỉ lệ — ' + lb());
+      const c1 = d.cons.find((z) => z.n === 'd1'), cad = { doc: d, print() {}, commit: (l, f) => { d.checkpoint(l); return f(); } }; ok(C.inRef(d, c1) && !C.inRef(d, d.cons.find((z) => z.n === 'ngoai')), 'phân biệt kích thước trong và ngoài khối');
+      CAD.curDoc = d; CAD.InPlace.withDim(cad, 'DCCONVERT', c1, C.dimsOut); ok(d.model.some((z) => z.type === 'dim' && z.dt === 'linear') && !d.cons.some((z) => z.n === 'd1'), 'bấm nhãn: đổi thành kích thước thường'); d.undo(); ok(d.cons.some((z) => z.n === 'd1') && !d.model.some((z) => z.type === 'dim'), 'hoàn tác');
+      CAD.InPlace.withDim(cad, 'DELCONSTRAINT', d.cons.find((z) => z.n === 'd1'), C.remove); ok(!/d1/.test(lb()) && /ngoai = 100/.test(lb()), 'bấm nhãn: xoá'); run(d, 'REFCLOSE', ['Save']); ok(!(K(d).cons || []).some((z) => z.n === 'd1') && lb() === 'ngoai = 100', 'lưu: không còn d1'); }
     CAD.curDoc = null;
   }
 
