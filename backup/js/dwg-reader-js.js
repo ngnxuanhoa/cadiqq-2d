@@ -439,7 +439,7 @@
     if (ver <= R14) BS();
     if (ver < R2004) H();
     B(); B(); if (ver <= R14) B(); B(); B(); B(); v.FILLMODE = B(); B(); B(); B(); if (ver <= R14) B(); if (ver >= R2004) B();
-    B(); B(); B(); B(); if (ver <= R14) { B(); B(); }
+    B(); B(); B(); v.SPLFRAME = B(); if (ver <= R14) { B(); B(); }
     B(); B(); if (ver <= R14) B();
     v.TILEMODE = B(); B(); B(); if (ver <= R14) B();
     B(); B(); BS(); if (ver <= R14) BS();
@@ -595,7 +595,7 @@
       if (ok(HV.TILEMODE)) hd.$TILEMODE = { 70: HV.TILEMODE };
       if (ok(HV.ATTMODE) && HV.ATTMODE >= 0 && HV.ATTMODE <= 2) hd.$ATTMODE = { 70: HV.ATTMODE };
       if (HV.INSUNITS >= 0 && HV.INSUNITS <= 24) hd.$INSUNITS = { 70: HV.INSUNITS };
-      if (HV.FILLMODE === 0) hd.$FILLMODE = { 70: 0 };
+      if (HV.FILLMODE === 0) hd.$FILLMODE = { 70: 0 }; if (HV.SPLFRAME === 1) hd.$SPLFRAME = { 70: 1 };
       if (HV.XCLIPFRAME === 0 || HV.XCLIPFRAME === 1) hd.$XCLIPFRAME = { 280: HV.XCLIPFRAME };
       if (HV.PLIMMAX && ok(HV.PLIMMAX.x)) hd.$PLIMMAX = { 10: HV.PLIMMAX.x, 20: HV.PLIMMAX.y };
       if (ok(HV.DIMSCALE) && HV.DIMSCALE > 0) hd.$DIMSCALE = { 40: HV.DIMSCALE };

@@ -256,7 +256,7 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     if ver <= R14 { BS!(); }
     if ver < R2004 { H!(); }
     B!(); B!(); if ver <= R14 { B!(); } B!(); B!(); B!(); v.push(("FILLMODE", HVal::N(B!() as f64))); B!(); B!(); B!(); if ver <= R14 { B!(); } if ver >= R2004 { B!(); }
-    B!(); B!(); B!(); B!(); if ver <= R14 { B!(); B!(); }
+    B!(); B!(); B!(); v.push(("SPLFRAME", HVal::N(B!() as f64))); if ver <= R14 { B!(); B!(); }
     B!(); B!(); if ver <= R14 { B!(); }
     v.push(("TILEMODE", HVal::N(B!() as f64))); B!(); B!(); if ver <= R14 { B!(); }
     B!(); B!(); BS!(); if ver <= R14 { BS!(); }
@@ -958,6 +958,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("TILEMODE") { if ok(x) { hd.push(("$TILEMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("ATTMODE") { if ok(x) && (0.0..=2.0).contains(&x) { hd.push(("$ATTMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("FILLMODE") { if x == 0.0 { hd.push(("$FILLMODE", vec![("70", GV::N(x))])); } }
+        if let Some(x) = n("SPLFRAME") { if x == 1.0 { hd.push(("$SPLFRAME", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("INSUNITS") { if (0.0..=24.0).contains(&x) { hd.push(("$INSUNITS", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("XCLIPFRAME") { if x == 0.0 || x == 1.0 { hd.push(("$XCLIPFRAME", vec![("280", GV::N(x))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "PLIMMAX") { if ok(*x) { hd.push(("$PLIMMAX", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }

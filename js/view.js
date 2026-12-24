@@ -448,6 +448,17 @@
         c.restore();
       }
       if (wipes.length) this.drawWipes(full, wipes, vb);
+      if (d.splframe && !ov) this.drawFrames(full, vb);
+    }
+    /** SPLFRAME = 1: khung gốc của đa tuyến làm cong, đa giác điều khiển của spline (chỉ trên màn hình, kể cả trong khối) */
+    drawFrames(list, vb) {
+      const d = this.doc, CV = CAD.Curves; if (list.length >= CAD.Spatial.MIN && (list === d.model || list === d.entities)) list = CAD.Spatial.query(d, list, vb);
+      const one = (e, dp) => {
+        if (e.type === 'insert') { if (dp < 16) for (const x of CAD.Blocks.expand(e, d)) one(x, dp + 1); return; }
+        if (e.type !== 'spline' && !e.crv) return; if (!d.isVisible(e)) return; const f = e.crv ? CV.frameOf(e) : null, P = e.type === 'spline' ? e.ctrl : f && f.pts; if (!P) return;
+        this.drawEntity({ type: 'pline', pts: P.map((p) => ({ x: p.x, y: p.y, b: 0 })), closed: !!(f && e.closed), layer: e.layer }, d.paintOf(e), 'CONTINUOUS', 0);
+      };
+      for (const e of list) one(e, 0);
     }
     /** Vùng che hoặc khối chứa vùng che (đệ quy, nhớ theo phiên bản khối) */
     isWipe(e) {

@@ -378,8 +378,8 @@
       });
       else if (k === 'Polyline') {
         const n = yield N('Độ chính xác (0–99, số lớn thì nhiều đỉnh hơn)', { def: 10 }); if (typeof n !== 'number' || n < 0 || n > 99) continue;
-        const [a, b] = CV.sDom(e), kn = [...new Set(e.knots.filter((x) => x >= a && x <= b))], m = e.deg < 2 ? 1 : Math.max(2, Math.round(n) + 1), pts = []; for (let i = 0; i + 1 < kn.length; i++) for (let j = 0; j < m; j++) pts.push(CV.sPt(e, kn[i] + (kn[i + 1] - kn[i]) * j / m)); const cl = CV.sClosedGeom(e); if (!cl) pts.push(CV.sPt(e, b));
-        cad.commit('SPLINEDIT', () => { d.remove([id]); d.add({ type: 'pline', pts: pts.map((p) => ({ x: p.x, y: p.y, b: 0 })), closed: cl, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...(e.lts ? { lts: e.lts } : {}), ...E.trp(e) }, true); d.emit('change'); }); cad.print(CAD.t('Đã đổi spline thành đa tuyến, số đỉnh: ') + pts.length); return;
+        const { pts, closed: cl } = splinePts(e, n);
+        cad.commit('SPLINEDIT', () => { d.remove([id]); d.add({ type: 'pline', pts, closed: cl, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...(e.lts ? { lts: e.lts } : {}), ...E.trp(e) }, true); d.emit('change'); }); cad.print(CAD.t('Đã đổi spline thành đa tuyến, số đỉnh: ') + pts.length); return;
       }
     }
   });
@@ -1195,16 +1195,46 @@
       cad.commit('PEDIT', () => { d.touch(e); delete e.crv; e.closed = false; e.pts = parts[0]; if (parts[1]) { const o = E.clone(e); delete o.id; o.pts = parts[1]; d.add(o, true); } d.emit('change'); }); i = 0;
     }
   }
-  def('PEDIT', ['PE'], 'Sửa đa tuyến (kín/hở, bề rộng, sửa từng đỉnh, làm cong Fit/Spline, đảo chiều)', function* (cad) {
-    const ids = editableIds(cad, (yield S('Chọn đa tuyến')) || []).filter((id) => cad.doc.get(id).type === 'pline'); if (!ids.length) { cad.print('Không có đa tuyến nào được chọn.'); return; }
+  /** Đỉnh của đa tuyến cùng hình với đoạn thẳng, cung hoặc đa tuyến */
+  const linePts = (e) => (e.type === 'line' ? [{ x: e.p1.x, y: e.p1.y, b: 0 }, { x: e.p2.x, y: e.p2.y, b: 0 }] : e.type === 'arc' ? [{ ...G.polar(e.c, e.a1, e.r), b: Math.tan(G.sweep(e.a1, e.a2) / 4) }, { ...G.polar(e.c, e.a2, e.r), b: 0 }] : e.pts.map((p) => E.PW.set({ x: p.x, y: p.y, b: p.b || 0 }, ...E.PW.of(p))));
+  /** Spline → đỉnh đa tuyến; n: độ chính xác 0–99 */
+  const splinePts = (e, n) => { const CV = CAD.Curves, [a, b] = CV.sDom(e), kn = [...new Set(e.knots.filter((x) => x >= a && x <= b))], m = e.deg < 2 ? 1 : Math.max(2, Math.round(n) + 1), pts = []; for (let i = 0; i + 1 < kn.length; i++) for (let j = 0; j < m; j++) pts.push(CV.sPt(e, kn[i] + (kn[i + 1] - kn[i]) * j / m)); const closed = CV.sClosedGeom(e); if (!closed) pts.push(CV.sPt(e, b)); return { pts: pts.map((p) => ({ x: p.x, y: p.y, b: 0 })), closed }; };
+  vars.joinType = 'Extend'; vars.joinFuzz = 0;
+  /** PEDIT Join. Một đa tuyến: chọn thêm đường chạm đầu. Nhiều đa tuyến: nối trong nhóm, có dung sai và cách nối. Trả về ids còn lại hoặc null */
+  function* peditJoin(cad, ids, multi) {
+    const d = cad.doc, CV = CAD.Curves; let list = ids, fuzz = 0;
+    if (!multi) { const more = editableIds(cad, (yield S('Chọn các đường nối vào đa tuyến')) || []).filter((id) => id !== ids[0] && ['line', 'arc', 'pline'].includes(d.get(id).type)); if (!more.length) return null; list = [ids[0], ...more]; }
+    else for (;;) {
+      cad.print(CAD.t('Cách nối: ') + vars.joinType); const v = yield D('Dung sai khoảng hở (0 = chỉ nối đầu trùng nhau)', { def: vars.joinFuzz, keywords: ['Jointype'] }); if (v == null) return null;
+      if (v === 'Jointype') { const t = yield K('Cách nối: Extend kéo dài/cắt tới giao điểm, Add thêm đoạn nối, Both thử Extend rồi Add', ['Extend', 'Add', 'Both'], { def: vars.joinType }); if (t) vars.joinType = t; continue; }
+      if (typeof v !== 'number' || v < 0) continue; fuzz = vars.joinFuzz = v; break;
+    }
+    const L = list.map((id) => d.get(id)).filter((e) => CV.endsOf(e)), pts = L.map((e) => { const c = CV.frameOf(e); return { pts: linePts(c ? { type: 'pline', pts: c.pts } : e) }; }); if (L.length < 2) { cad.print('Cần ít nhất hai đường hở để nối.', 'err'); return null; }
+    let R = CV.joinPlines(pts, { Extend: 'ext', Add: 'add', Both: 'both' }[vars.joinType], fuzz).filter((r) => r.from.length > 1 && (multi || r.i === 0));
+    if (!R.length) { cad.print(multi ? 'Không có đầu nào gần nhau trong dung sai.' : 'Không có đường nào chạm đầu đa tuyến. Chọn nhiều đường ngay từ đầu lệnh PEDIT để nối theo dung sai.', 'err'); return null; }
+    const gone = new Set(); let n = 0; cad.commit('PEDIT', () => { for (const r of R) { const e = L[r.i]; const rest = r.from.filter((i) => i !== r.i).map((i) => L[i].id); n += rest.length; if (e.type === 'pline') { d.touch(e); delete e.crv; e.pts = r.pts; e.closed = r.closed; } d.remove(rest); rest.forEach((x) => gone.add(x)); } d.emit('change'); });
+    cad.print(`Đã nối thêm ${n} đường.`, 'ok'); return { ids: ids.filter((id) => !gone.has(id)), gone: [...gone] };
+  }
+  def('PEDIT', ['PE'], 'Sửa đa tuyến (kín/hở, nối, bề rộng, sửa từng đỉnh, làm cong Fit/Spline, đảo chiều)', function* (cad) {
+    let ids = editableIds(cad, (yield S('Chọn đa tuyến')) || []).filter((id) => ['pline', 'line', 'arc', 'spline'].includes(cad.doc.get(id).type)); const odd = ids.filter((id) => cad.doc.get(id).type !== 'pline'), joins = [];
+    if (odd.length) { // đoạn thẳng, cung, spline: đổi thành đa tuyến trước khi sửa
+      const ok = yield K('Có đối tượng chưa phải đa tuyến. Đổi thành đa tuyến?', ['Yes', 'No'], { def: 'Yes' });
+      if (ok !== 'Yes') ids = ids.filter((id) => !odd.includes(id));
+      else {
+        let n = 10; if (odd.some((id) => cad.doc.get(id).type === 'spline')) { const v = yield N('Độ chính xác (0–99, số lớn thì nhiều đỉnh hơn)', { def: 10 }); if (typeof v !== 'number' || v < 0 || v > 99) return; n = v; }
+        const map = new Map(); cad.commit('PEDIT', () => { for (const id of odd) { const e = cad.doc.get(id), o = { type: 'pline', ...(e.type === 'spline' ? splinePts(e, n) : { pts: linePts(e), closed: false }), layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...(e.lts ? { lts: e.lts } : {}), ...E.trp(e) }; cad.doc.remove([id]); map.set(id, cad.doc.add(o, true).id); } cad.doc.emit('change'); }); ids = ids.map((id) => map.get(id) || id);
+      }
+    }
+    if (!ids.length) { cad.print('Không có đa tuyến nào được chọn.'); return; } const multi = ids.length > 1;
     const CV = CAD.Curves, raw = (f) => cad.commit('PEDIT', () => { for (const id of ids) { const e = cad.doc.get(id); if (e) { cad.doc.touch(e); f(e); } } cad.doc.emit('change'); }), all = (f) => raw((e) => CV.editFrame(e, f));
     const curve = (k) => { let bad = 0; raw((e) => { const c = CV.frameOf(e); if (!CV.setCurve(e, k, c ? c.pts : e.pts, { t: vars.splType, n: vars.splSegs })) bad++; }); if (bad) cad.print('Cần ít nhất 3 đỉnh để làm cong bằng Spline.', 'err'); };
     for (;;) {
-      const closed = ids.every((id) => cad.doc.get(id).closed); const k = yield K('Nhập tùy chọn', [closed ? 'Open' : 'Close', 'Width', ...(ids.length === 1 ? ['Edit'] : []), 'Fit', 'Spline', 'Decurve', 'Taper', 'Reverse', 'Ltypegen', 'Undo', 'eXit'], { def: 'eXit' });
+      const closed = ids.every((id) => cad.doc.get(id).closed); const k = yield K('Nhập tùy chọn', [closed ? 'Open' : 'Close', 'Join', 'Width', ...(ids.length === 1 ? ['Edit'] : []), 'Fit', 'Spline', 'Decurve', 'Taper', 'Reverse', 'Ltypegen', 'Undo', 'eXit'], { def: 'eXit' });
       if (!k || k === 'eXit') return;
       if (k === 'Edit') { yield* editVertices(cad, ids[0]); if (!cad.doc.get(ids[0])) return; continue; }
       if (k === 'Fit' || k === 'Spline' || k === 'Decurve') { curve({ Fit: 'fit', Spline: 'spl' }[k]); continue; }
-      if (k === 'Undo') { cad.undo(); if (ids.some((id) => !cad.doc.get(id))) return; continue; }
+      if (k === 'Join') { const r = yield* peditJoin(cad, ids, multi); if (r) { joins.push({ ids, gone: r.gone }); ids = r.ids; } continue; }
+      if (k === 'Undo') { cad.undo(); const j = joins[joins.length - 1]; if (j && j.gone.every((id) => cad.doc.get(id))) { joins.pop(); ids = j.ids; } if (ids.some((id) => !cad.doc.get(id))) return; continue; }
       if (k === 'Open' || k === 'Close') all((e) => { e.closed = k === 'Close'; });
       else if (k === 'Reverse') all(reversePline);
       else if (k === 'Ltypegen') { const v = yield K('Dạng đường chạy liền qua các đỉnh (PLINEGEN)', ['ON', 'OFF'], { def: cad.doc.get(ids[0]).ltgen ? 'ON' : 'OFF' }); if (v) raw((e) => { if (v === 'ON') e.ltgen = true; else delete e.ltgen; }); }
@@ -1241,29 +1271,40 @@
     cad.print(`Đã tạo ${made.length} vùng${ids.length > made.length ? `, bỏ qua ${ids.length - made.length} đối tượng không kín` : ''}.`);
   });
 
-  def('JOIN', ['J'], 'Nối các đoạn/cung/đa tuyến liền nhau thành đa tuyến', function* (cad) {
-    const ids = editableIds(cad, (yield S()) || []).filter((id) => ['line', 'arc', 'pline'].includes(cad.doc.get(id).type)); if (ids.length < 2) return;
-    // Chuyển tất cả về line/arc
-    let pieces = [];
-    for (const id of ids) { const e = cad.doc.get(id); pieces.push(...(e.type === 'pline' ? E.explode(e) : [E.clone(e)])); if (E.PW.has(e)) { const S = E.plineSegs(e); pieces.slice(-S.length).forEach((x, i) => { const [u, v] = E.PW.of(e.pts[S[i].i]); x._w = S[i].b < 0 ? [v, u] : [u, v]; }); } } // _w: bề rộng theo chiều của mảnh
-    const ends = (s) => s.type === 'line' ? [s.p1, s.p2] : [G.polar(s.c, s.a1, s.r), G.polar(s.c, s.a2, s.r)];
-    const chain = [pieces.shift()]; let grew = true;
-    while (grew && pieces.length) {
-      grew = false;
-      const head = ends(chain[0])[0], tail = ends(chain[chain.length - 1])[1];
-      for (let i = 0; i < pieces.length; i++) {
-        const [a, b] = ends(pieces[i]); const tol = 1e-6;
-        const tailE = (() => { const f = chain[chain.length - 1]; const [x, y] = ends(f); return y; })();
-        void tailE;
-        if (G.eq(a, tail, tol) || G.eq(b, tail, tol)) { chain.push(pieces.splice(i, 1)[0]); grew = true; break; }
-        if (G.eq(a, head, tol) || G.eq(b, head, tol)) { chain.unshift(pieces.splice(i, 1)[0]); grew = true; break; }
-      }
+  def('JOIN', ['J'], 'Nối các đường liền nhau (đoạn, cung, đa tuyến, cung elip, spline) thành một đối tượng', function* (cad) {
+    const CV = CAD.Curves, d = cad.doc, ids = editableIds(cad, (yield S()) || []).filter((id) => CV.endsOf(d.get(id))); if (!ids.length) { cad.print('Không có đường hở nào để nối.'); return; }
+    const L = ids.map((id) => d.get(id)), prop = (e) => ({ layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...(e.lts ? { lts: e.lts } : {}), ...E.trp(e) });
+    if (L.length === 1) { // một cung: khép thành đường tròn / elip đủ
+      const e = L[0]; if (e.type !== 'arc' && e.type !== 'ellipse') { cad.print('Cần chọn ít nhất 2 đối tượng để nối.'); return; }
+      if ((yield K('Chỉ có một cung. Khép thành đường kín?', ['cLose', 'eXit'], { def: 'eXit' })) !== 'cLose') return;
+      cad.commit('JOIN', () => { d.remove(ids); d.add({ ...CV.mergeSame(L), ...prop(e) }, true); d.emit('change'); }); cad.print('Đã khép cung thành đường kín.', 'ok'); return;
     }
-    const first = cad.doc.get(ids[0]);
-    const pl = joinToPline(chain, first);
-    if (pl.pts.length > 2 && G.eq(pl.pts[0], pl.pts[pl.pts.length - 1], 1e-6)) { pl.pts.pop(); pl.closed = true; }
-    cad.commit('JOIN', () => { cad.doc.remove(ids); cad.doc.add(pl); });
-    cad.print(`Đã nối ${chain.length} đoạn thành 1 đa tuyến${pieces.length ? `, ${pieces.length} đoạn không liền bị bỏ qua` : ''}.`);
+    const one = CV.mergeSame(L); if (one) { cad.commit('JOIN', () => { d.remove(ids); d.add({ ...one, ...prop(L[0]) }, true); d.emit('change'); }); cad.print(`Đã gộp ${L.length} đối tượng thành một.`, 'ok'); return; }
+    const made = [], used = []; let spl = 0;
+    for (const C of CV.chains(L)) {
+      if (C.length < 2) continue; const src = C.map((x) => x.e).sort((x, y) => L.indexOf(x) - L.indexOf(y))[0]; let r;
+      if (C.some(({ e }) => e.type === 'spline' || e.type === 'ellipse')) { r = CV.joinToSpline(C); if (!r) continue; spl++; }
+      else {
+        const pts = []; for (const { e, rev } of C) { const t = { type: 'pline', pts: linePts(e), closed: false }; if (rev) reversePline(t); if (pts.length) { pts.pop(); } pts.push(...t.pts); }
+        r = { type: 'pline', pts, closed: false }; if (pts.length > 2 && G.eq(pts[0], pts[pts.length - 1], 1e-6)) { pts.pop(); r.closed = true; }
+      }
+      made.push({ ...r, ...prop(src) }); used.push(...C.map((x) => x.e.id));
+    }
+    if (!made.length) { cad.print('Các đường không chạm đầu nhau nên không nối được (PEDIT Join nối được đường hở theo dung sai).', 'err'); return; }
+    cad.commit('JOIN', () => { d.remove(used); for (const o of made) d.add(o, true); d.emit('change'); });
+    cad.print(`Đã nối ${used.length} đối tượng thành ${made.length - spl} đa tuyến, ${spl} spline.`, 'ok'); if (L.length > used.length) cad.print(`${L.length - used.length} đối tượng không liền bị bỏ qua.`);
+  });
+
+  vars.blendCon = 'Tangent';
+  def('BLEND', ['BLENDCURVE'], 'Nối trơn hai đường hở bằng một spline (Tangent: liền tiếp tuyến, Smooth: liền cả độ cong)', function* (cad) {
+    const CV = CAD.Curves, filter = (e) => !!CV.endsOf(e); let a;
+    for (;;) {
+      cad.print(CAD.t('Kiểu nối: ') + vars.blendCon); a = yield ENT('Chọn đường thứ nhất, gần đầu cần nối', { filter, keywords: ['CONtinuity'] }); if (!a) return; if (a !== 'CONtinuity') break;
+      const v = yield K('Kiểu nối', ['Tangent', 'Smooth'], { def: vars.blendCon }); if (v) vars.blendCon = v;
+    }
+    const I = CV.endInfo(a.e, a.pt); if (!I) return; const mk = (e, pt) => { const J = CV.endInfo(e, pt); return J && CV.blend(I, J, vars.blendCon === 'Smooth'); };
+    const b = yield ENT('Chọn đường thứ hai, gần đầu cần nối', { filter, mark: (sc) => xMark(I.p, sc) }); if (!b) return; const r = mk(b.e, b.pt);
+    if (!r) { cad.print('Hai đầu đường trùng nhau: dùng JOIN để nối.', 'err'); return; } cad.commit('BLEND', () => cad.doc.add(r));
   });
 
   def('BREAK', ['BR'], 'Bẻ gãy đối tượng giữa 2 điểm', function* (cad) {
@@ -2241,6 +2282,11 @@
     const d = cad.doc; const v = yield N('Khung XCLIP (0 = ẩn, 1 = hiện và in, 2 = hiện, không in)', { def: CAD.XClip.frameOf(d) }); if (typeof v !== 'number') return;
     if (![0, 1, 2].includes(v)) { cad.print('Chỉ nhận 0, 1 hoặc 2.', 'err'); return; }
     cad.commit('XCLIPFRAME', () => { if (v === 2) delete d.xclipFrame; else d.xclipFrame = v; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+  });
+
+  def('SPLFRAME', [], 'Hiện khung gốc của đường làm cong (PEDIT Fit/Spline) và đa giác điều khiển của spline: 0 ẩn, 1 hiện', function* (cad) {
+    const d = cad.doc; const v = yield N('Hiện khung của đường làm cong (0 = ẩn, 1 = hiện, không in)', { def: d.splframe ? 1 : 0 }); if (v == null || typeof v !== 'number') return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v === !!d.splframe) return;
+    cad.commit('SPLFRAME', () => { if (v) d.splframe = 1; else delete d.splframe; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
   });
 
   def('FILL', ['FILLMODE'], 'Bật/tắt phần tô: mặt cắt, đa tuyến có bề rộng, hình đặc, mũi tên', function* (cad) {
