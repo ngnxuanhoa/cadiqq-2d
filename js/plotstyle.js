@@ -41,7 +41,7 @@
   /** Bút in của màu aci theo bảng T: { col, lw (mm | null), dash (mm | null), cap, join, fill (65–72 | 0) } */
   function penOf(T, aci) {
     const c = Math.abs(aci) || 7, s = T && T.st[c - 1]; if (!s) return { col: aciPlot(c), lw: null, dash: null, cap: null, join: null, fill: 0 };
-    let col = s.col || aciPlot(c); if (s.pol & 2) col = grey(col);
+    let col = s.col || aciPlot(c); if (s.pol & 2) col = s.col ? aciPlot(c) : grey(col); // vừa đặt màu riêng vừa bật thang xám: AutoCAD 2027 in màu của đối tượng
     return { col: screen(col, s.scr), lw: s.lw > 0 && T.lws[s.lw - 1] != null ? T.lws[s.lw - 1] : null, dash: s.lt >= 0 && s.lt < 31 ? LT[s.lt][1] : null, cap: ['butt', 'square', 'round', 'square'][s.end] || null, join: ['miter', 'bevel', 'round', 'bevel'][s.join] || null, fill: s.fill > 64 && s.fill < 73 ? s.fill : 0 };
   }
 

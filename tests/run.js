@@ -3878,7 +3878,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const C = (c) => PS.aciPlot(c); ok(C(7) === '#000000' && C(8) === '#808080' && C(9) === '#dcdcdc' && C(1) === '#ff0000' && C(250) === '#545454' && C(255) === '#fafafa', 'CTB: màu in của ACI 1, 7–9, 250, 255');
       ok(C(13) === '#dd6e6e' && C(23) === '#dd8a6e', `CTB: màu in ACI 13, 23 như AutoCAD: ${C(13)} ${C(23)}`);
       const pen = (n, c) => PS.penOf(PS.BUILTIN[n](), c); ok(pen('monochrome.ctb', 30).col === '#000000' && pen('Grayscale.ctb', 1).col === '#4c4c4c' && pen('Screening 50%.ctb', 1).col === '#ff8080' && pen('acad.ctb', 5).col === '#0000ff', 'CTB có sẵn: đen, thang xám, độ đậm 50%');
-      ok(pen('Fill Patterns.ctb', 2).fill === 65 && pen('Fill Patterns.ctb', 1).fill === 0 && pen('DWF Virtual Pens.ctb', 3).lw === 0, 'CTB có sẵn: kiểu tô, DWF Virtual Pens'); ok(PS.screen('#204060', 50) === '#90a0b0', 'CTB: độ đậm áp cả lên màu đặt riêng');
+      ok(pen('Fill Patterns.ctb', 2).fill === 65 && pen('Fill Patterns.ctb', 1).fill === 0 && pen('DWF Virtual Pens.ctb', 3).lw === 0, 'CTB có sẵn: kiểu tô, DWF Virtual Pens'); ok(PS.screen('#204060', 50) === '#90a0b0', 'CTB: độ đậm áp cả lên màu đặt riêng'); ok(PS.penOf(PS.make('a.ctb', () => ({ col: '#204060', pol: 3 })), 11).col === PS.aciPlot(11), 'CTB: màu riêng kèm thang xám in màu đối tượng, như AutoCAD');
     }
     const T = PS.make('Thu.ctb', (c) => (c === 1 ? { col: '#0000ff', lw: 14 } : c === 2 ? { lt: 1, end: 0, join: 0 } : c === 3 ? { fill: 65 } : null), 'mô tả');
     { // áp vào bản in
