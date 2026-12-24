@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.42** (24/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.43** (24/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.42** | 24/12/2026 | Bảng kiểu nét in (.ctb) như AutoCAD: chọn khi in, sửa, tạo, nhập, xuất; xem trước bản in; hộp thoại Tuỳ chọn (OPTIONS) |
+| **1.6.43** | 24/12/2026 | Làm lại khung xem trước bản in: thanh công cụ không còn bị nút cửa sổ che, kéo, phóng cửa sổ, vừa trang, cỡ thật |
+| 1.6.42 | 24/12/2026 | Bảng kiểu nét in (.ctb) như AutoCAD: chọn khi in, sửa, tạo, nhập, xuất; xem trước bản in; hộp thoại Tuỳ chọn (OPTIONS) |
 | 1.6.41 | 24/12/2026 | Bảng thuộc tính của khối lái được tham số xoay, lật, cực; kiểu đảo Normal/Outer/Ignore, chừa chữ, gốc mẫu tô (HPORIGIN); mặt cắt liên kết bên trong định nghĩa khối |
 | 1.6.40 | 24/12/2026 | Ảnh gắn ngoài (IMAGE): đọc, vẽ, gắn, cắt, lưu; cung, đường tròn, elip trên mặt phẳng nghiêng; vẽ chữ bằng đúng phông TrueType; đường dẫn đi theo chú thích, dung sai trong LEADER; đường dẫn nhiều nhánh (MLEADER) và kiểu của nó; thứ tự vẽ (DRAWORDER) đọc từ tệp |
 | 1.6.39 | 24/12/2026 | Ô soạn chữ nhiều dòng (MTEXT), định dạng từng đoạn; vẽ nền che, khung, cột của MTEXT; lệnh vẽ đường dẫn (LEADER); mặt cắt trước/sau cắt đúng chỗ đối tượng nghiêng theo Z, tính cao độ của OLE |

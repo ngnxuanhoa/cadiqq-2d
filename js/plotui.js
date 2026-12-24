@@ -61,19 +61,46 @@
       this.modal('Bảng kiểu nét in (STYLESMANAGER)', h('div', { style: 'display:flex;gap:10px' }, ls, h('div', { class: 'optBtns' }, B('Sửa…', edit), B('Tạo từ bảng này…', fresh), B('Nhập tệp .ctb…', () => fi.click()), B('Xuất ra tệp…', save), B('Xoá', del), paths(nat))), [['Đóng', () => { if (back) setTimeout(back, 0); }, true]], () => { if (back) back(); });
       function paths(n) { return n && n.openDir ? B('Mở thư mục', () => n.openDir('ctb')) : null; }
     },
-    /** Xem trước bản in: tờ giấy đúng tỉ lệ, lăn chuột để phóng; Esc / nhấp phải để đóng. back(in ngay?) */
+    /** Xem trước bản in như AutoCAD: thanh công cụ dưới thanh tiêu đề, tờ giấy đúng tỉ lệ. Lăn chuột: phóng; kéo: dời; nhấp phải: menu; Enter / Esc: đóng.
+     *  o.cfg: thiết lập in (ghi ở thanh dưới); o.back(việc): 'plot' in ngay | 'setup' về hộp thoại in | '' đóng */
     plotPreview(pg, o = {}) {
-      const url = URL.createObjectURL(new Blob([pg.svg.replace(/^<svg([^>]*?) width="[^"]+" height="[^"]+"/, '<svg$1 width="' + pg.sw + 'mm" height="' + pg.sh + 'mm"')], { type: 'image/svg+xml' }));
-      const W = window.innerWidth - 80, H = window.innerHeight - 110; let k = Math.min(W / pg.w, H / pg.h), ox = (window.innerWidth - pg.w * k) / 2, oy = 60 + (H - pg.h * k) / 2, drag = null;
-      const im = h('img', { src: url, alt: '', draggable: false }), sheet = h('div', { class: 'pvSheet' }, im), box = h('div', { class: 'pvBox', role: 'dialog', tabindex: 0, 'aria-label': CAD.t('Xem trước bản in') });
-      const lay = () => { const l = pg.off ? 5 + (+o.ox || 0) : (pg.w - pg.sw) / 2, b = pg.off ? 5 + (+o.oy || 0) : (pg.h - pg.sh) / 2; sheet.style.cssText = `left:${ox}px;top:${oy}px;width:${pg.w * k}px;height:${pg.h * k}px${o.flip ? ';transform:rotate(180deg)' : ''}`; im.style.cssText = `left:${l * k}px;bottom:${b * k}px;width:${pg.sw * k}px;height:${pg.sh * k}px`; };
-      const end = (p) => { box.remove(); URL.revokeObjectURL(url); this.app.focusCanvas(); if (o.back) o.back(!!p); };
-      box.append(sheet, h('div', { class: 'pvBar' }, h('b', {}, 'Xem trước bản in'), h('span', { class: 'muted' }, `${CAD.G.fmt(pg.w, 0)}×${CAD.G.fmt(pg.h, 0)} mm`), h('span', { style: 'flex:1' }), h('button', { class: 'btn primary', onclick: () => end(true) }, 'In'), h('button', { class: 'btn', onclick: () => end(false) }, 'Đóng')));
-      box.addEventListener('wheel', (e) => { e.preventDefault(); const f = Math.pow(1.0015, -e.deltaY), n = Math.max(0.2, Math.min(60, k * f)); ox = e.clientX - ((e.clientX - ox) * n) / k; oy = e.clientY - ((e.clientY - oy) * n) / k; k = n; lay(); }, { passive: false });
-      box.addEventListener('mousedown', (e) => { if (e.target.closest('.pvBar')) return; e.preventDefault(); if (e.button === 2) return; drag = { x: e.clientX - ox, y: e.clientY - oy }; });
-      box.addEventListener('mousemove', (e) => { if (drag) { ox = e.clientX - drag.x; oy = e.clientY - drag.y; lay(); } }); box.addEventListener('mouseup', () => { drag = null; }); box.addEventListener('contextmenu', (e) => { e.preventDefault(); end(false); });
-      box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') end(false); });
-      document.body.append(box); lay(); box.focus();
+      document.querySelectorAll('.pvBox').forEach((x) => x.remove()); const app = this.app, c = o.cfg || {}, G = CAD.G, t = (s) => CAD.t(s), LY = CAD.Layout, TRUE = 96 / 25.4; // px màn hình cho 1 mm: 100%
+      const url = URL.createObjectURL(new Blob([pg.svg.replace(/^<svg([^>]*?) width="[^"]+" height="[^"]+"/, `<svg$1 width="${pg.sw}mm" height="${pg.sh}mm"`)], { type: 'image/svg+xml' }));
+      const im = h('img', { src: url, alt: '', draggable: false }), sheet = h('div', { class: 'pvSheet' }, im), rub = h('div', { class: 'pvRub' }), area = h('div', { class: 'pvArea' }, sheet, rub);
+      const IC = { print: '<path d="M7 9V3h10v6M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7z"/>', setup: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', pan: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>', win: '<path d="M3 3h12v9H3z" stroke-dasharray="2 2"/><circle cx="15" cy="14" r="4"/><path d="M18 17l3 4"/>', plus: '<circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6M7 10h6M10 7v6"/>', minus: '<circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6M7 10h6"/>', fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8.5" width="8" height="7"/>', close: '<path d="M5 5l14 14M19 5L5 19"/>' };
+      const B = (ic, l, title, fn, cls = '') => h('button', { class: 'pvBtn ' + cls, type: 'button', title, onclick: () => { fn(); if (box.isConnected) box.focus(); } }, h('span', { class: 'pvIc', html: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${IC[ic]}</svg>` }), l ? h('span', {}, l) : null);
+      const pct = h('button', { class: 'pvBtn pvPct', type: 'button', title: 'Cỡ thật (100%)', 'data-noi18n': true, onclick: () => { zoomTo(TRUE); box.focus(); } }), bPan = B('pan', 'Kéo', 'Kéo tờ giấy bằng chuột trái', () => setTool('pan')), bWin = B('win', 'Phóng cửa sổ', 'Quét một vùng để phóng to (W)', () => setTool('win'));
+      const bar = h('div', { class: 'pvBar', role: 'toolbar' }, B('print', 'In', 'In theo thiết lập này', () => end('plot'), 'pri'), o.setup !== false ? B('setup', 'Thiết lập in…', 'Về hộp thoại in', () => end('setup')) : null, h('i', { class: 'pvSep' }), bPan, bWin, h('i', { class: 'pvSep' }),
+        B('minus', '', 'Thu nhỏ (−)', () => step(1 / 1.25)), pct, B('plus', '', 'Phóng to (+)', () => step(1.25)), B('fit', 'Vừa trang', 'Hiện cả tờ giấy (F)', () => fit()), h('span', { class: 'pvTitle' }, 'Xem trước bản in'), B('close', 'Đóng', 'Đóng (Esc)', () => end('')));
+      const L = app.doc.curLayout(), info = [L ? L.name : 'Model', `${G.fmt(pg.w, 0)}×${G.fmt(pg.h, 0)} mm`, `${t('Tỉ lệ')} ${LY.scaleLabel(pg.s)}`, `${t('Bảng nét in')}: ${c.ctb && (c.pf == null || c.pf & 32) ? c.ctb : t('Không dùng')}`, ...(c.mono ? [t('In đen trắng')] : []), `${t('Máy in')}: ${c.printer === '#PDF' ? t('Lưu ra file PDF') : c.printer || t('Máy in mặc định của Windows')}`];
+      const box = h('div', { class: 'pvBox', role: 'dialog', tabindex: 0, 'aria-label': t('Xem trước bản in') }, bar, area, h('div', { class: 'pvInfo', 'data-noi18n': true }, ...info.map((x) => h('span', {}, x))));
+      let k = 1, ox = 0, oy = 0, fitted = true, tool = 'pan', drag = null, idle = 0, k0 = 1; const R = () => area.getBoundingClientRect();
+      /** Vẽ lại hẳn ở độ phóng hiện tại (nét sắc); trong lúc lăn chuột chỉ co giãn hình đang có cho mượt */
+      const sharp = () => { k0 = k; const l = pg.off ? 5 + (+c.ox || 0) : (pg.w - pg.sw) / 2, b = pg.off ? 5 + (+c.oy || 0) : (pg.h - pg.sh) / 2; sheet.style.width = pg.w * k + 'px'; sheet.style.height = pg.h * k + 'px'; im.style.cssText = `left:${l * k}px;bottom:${b * k}px;width:${pg.sw * k}px;height:${pg.sh * k}px${c.flip ? `;transform-origin:${(pg.w / 2 - l) * k}px ${(pg.sh - (pg.h / 2 - b)) * k}px;transform:rotate(180deg)` : ''}`; place(); };
+      const place = () => { sheet.style.transform = `translate(${ox}px,${oy}px)` + (k !== k0 ? ` scale(${k / k0})` : ''); pct.textContent = Math.round((k / TRUE) * 100) + '%'; };
+      const zoomAt = (x, y, n) => { n = Math.max(0.1, Math.min(60, n)); ox = x - ((x - ox) * n) / k; oy = y - ((y - oy) * n) / k; k = n; fitted = false; place(); clearTimeout(idle); idle = setTimeout(sharp, 140); };
+      const zoomTo = (n) => { const r = R(); zoomAt(r.width / 2, r.height / 2, n); }, step = (f) => zoomTo(k * f);
+      const fit = () => { const r = R(), m = 28; k = Math.max(0.05, Math.min((r.width - 2 * m) / pg.w, (r.height - 2 * m) / pg.h)); ox = (r.width - pg.w * k) / 2; oy = (r.height - pg.h * k) / 2; fitted = true; clearTimeout(idle); sharp(); };
+      const setTool = (n) => { tool = n; bPan.classList.toggle('on', n === 'pan'); bWin.classList.toggle('on', n === 'win'); area.classList.toggle('win', n === 'win'); };
+      const onSize = () => { const b = document.getElementById('titlebar'), y = b && !b.classList.contains('hidden') ? b.getBoundingClientRect().bottom : 0; box.style.top = y + 'px'; if (fitted) fit(); }; // chừa thanh tiêu đề: nút của cửa sổ Windows nằm đè lên trang
+      const end = (what) => { clearTimeout(idle); window.removeEventListener('resize', onSize); document.body.classList.remove('pvOpen'); document.querySelectorAll('.pickMenu').forEach((m) => m.remove()); box.remove(); URL.revokeObjectURL(url); app.focusCanvas(); if (o.back) o.back(what); };
+      const at = (e) => { const r = R(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+      area.addEventListener('wheel', (e) => { e.preventDefault(); const p = at(e); zoomAt(p.x, p.y, k * Math.pow(1.0015, -e.deltaY * (e.deltaMode === 1 ? 33 : 1) * (app.opt && app.opt.zoomRev ? -1 : 1))); }, { passive: false });
+      area.addEventListener('pointerdown', (e) => { if (e.button === 2) return; e.preventDefault(); box.focus(); const p = at(e); area.setPointerCapture(e.pointerId); drag = tool === 'win' && e.button === 0 ? { w: p } : { x: p.x - ox, y: p.y - oy }; if (!drag.w) area.classList.add('drag'); });
+      area.addEventListener('pointermove', (e) => { if (!drag) return; const p = at(e); if (drag.w) rub.style.cssText = `display:block;left:${Math.min(p.x, drag.w.x)}px;top:${Math.min(p.y, drag.w.y)}px;width:${Math.abs(p.x - drag.w.x)}px;height:${Math.abs(p.y - drag.w.y)}px`; else { ox = p.x - drag.x; oy = p.y - drag.y; fitted = false; place(); } });
+      area.addEventListener('pointerup', (e) => {
+        const g = drag; drag = null; area.classList.remove('drag'); rub.style.display = 'none'; if (!g || !g.w) return; const p = at(e), w = Math.abs(p.x - g.w.x), hh = Math.abs(p.y - g.w.y); if (w < 6 || hh < 6) return;
+        const r = R(), n = Math.min(60, k * Math.min(r.width / w, r.height / hh)), cx = (p.x + g.w.x) / 2, cy = (p.y + g.w.y) / 2; ox = r.width / 2 - ((cx - ox) * n) / k; oy = r.height / 2 - ((cy - oy) * n) / k; k = n; fitted = false; sharp(); setTool('pan');
+      });
+      area.addEventListener('dblclick', () => fit());
+      box.addEventListener('contextmenu', (e) => {
+        e.preventDefault(); const r = app.view.canvas.getBoundingClientRect(); this.pickMenu(e.clientX - r.left, e.clientY - r.top, [['Đóng', () => end('')], ['In', () => end('plot')], ['Kéo', () => setTool('pan'), tool === 'pan'], ['Phóng cửa sổ', () => setTool('win'), tool === 'win'], ['Vừa trang', () => fit()], ['Cỡ thật (100%)', () => zoomTo(TRUE)]].map(([l, act, on]) => ({ label: t(l), act, on })));
+      });
+      box.addEventListener('keydown', (e) => {
+        e.stopPropagation(); if (e.key === 'Tab') return; const key = e.key.toLowerCase(), mv = { arrowleft: [60, 0], arrowright: [-60, 0], arrowup: [0, 60], arrowdown: [0, -60] }[key];
+        if (key === 'escape' && tool === 'win') setTool('pan'); else if (key === 'escape' || (key === 'enter' && e.target === box)) end(''); else if (key === '+' || key === '=') step(1.25); else if (key === '-') step(1 / 1.25); else if (key === 'f' || key === 'home') fit(); else if (key === 'w') setTool('win'); else if ((e.ctrlKey || e.metaKey) && key === 'p') { e.preventDefault(); end('plot'); } else if (mv) { ox += mv[0]; oy += mv[1]; fitted = false; place(); } else if (key !== 'enter' && key !== ' ') return; else if (e.target !== box) return; e.preventDefault();
+      });
+      window.addEventListener('resize', onSize); document.body.classList.add('pvOpen'); document.body.append(box); setTool('pan'); onSize(); box.focus();
     },
   });
 })(globalThis.CAD = globalThis.CAD || {});

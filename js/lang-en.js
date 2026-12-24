@@ -1484,5 +1484,18 @@
     'Lưu vào bản vẽ': 'Save to drawing',
     'Đã lưu bảng nét và cách in vào bản vẽ.': 'Plot style table and plot options saved to the drawing.',
     'Bảng nét và cách in không đổi.': 'Plot style table and plot options are unchanged.',
+    'Kéo': 'Pan',
+    'Phóng cửa sổ': 'Zoom window',
+    'Vừa trang': 'Fit page',
+    'Cỡ thật (100%)': 'Actual size (100%)',
+    'Kéo tờ giấy bằng chuột trái': 'Drag the sheet with the left button',
+    'Quét một vùng để phóng to (W)': 'Drag a window to zoom in (W)',
+    'In theo thiết lập này': 'Plot with these settings',
+    'Thiết lập in…': 'Plot settings…',
+    'Về hộp thoại in': 'Back to the Plot dialog',
+    'Thu nhỏ (−)': 'Zoom out (−)',
+    'Phóng to (+)': 'Zoom in (+)',
+    'Hiện cả tờ giấy (F)': 'Show the whole sheet (F)',
+    'Đóng (Esc)': 'Close (Esc)',
   };
 })(globalThis.CAD = globalThis.CAD || {});

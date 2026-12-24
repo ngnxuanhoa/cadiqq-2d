@@ -408,7 +408,7 @@
       const cen = h('input', { type: 'checkbox' }); cen.checked = cfg.center !== false; const flip = h('input', { type: 'checkbox' }); flip.checked = !!cfg.flip; flip.addEventListener('change', () => { cfg.flip = flip.checked; });
       const off = ['ox', 'oy'].map((k) => { const x = h('input', { type: 'number', step: 'any', value: cfg[k] || 0, style: 'width:70px' }); x.addEventListener('input', () => { const v = parseFloat(x.value); cfg[k] = isFinite(v) ? v : 0; }); return x; });
       const syncC = () => { cfg.center = cen.checked; off.forEach((x) => { x.disabled = cen.checked; }); }; cen.addEventListener('change', syncC); if (!L) syncC();
-      const preview = async () => { const T = cfg.ctb && cfg.pf & 32 ? await app.plotTable(cfg.ctb) : null, pg = app.plotPage(cfg, T); if (!pg) { app.print('Không có gì để in.', 'err'); return; } if (close) close(); this.plotPreview(pg, { ox: cfg.ox, oy: cfg.oy, flip: cfg.flip, back: (p) => { if (p) app.plotRun(cfg); else this.plotDialog(); } }); };
+      const preview = async () => { const T = cfg.ctb && cfg.pf & 32 ? await app.plotTable(cfg.ctb) : null, pg = app.plotPage(cfg, T); if (!pg) { app.print('Không có gì để in.', 'err'); return; } if (close) close(); this.plotPreview(pg, { cfg, back: (w) => { if (w === 'plot') app.plotRun(cfg); else this.plotDialog(); } }); };
       const winBtn = h('button', { class: 'btn' }, 'Chọn cửa sổ <');
       const note = h('p', { class: 'muted', style: 'font-size:11px;margin:6px 0 0' });
       let close = null;

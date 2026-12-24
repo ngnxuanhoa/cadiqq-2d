@@ -283,7 +283,24 @@ body.ownTitle .tbCtl { width: calc(100vw - env(titlebar-area-width, calc(100vw -
 .ctbDlg { width: min(720px, 86vw); }
 .ctbBody { display: grid; grid-template-columns: 190px 1fr; gap: 16px; margin-top: 10px; }
 .dlg select.ctbList { width: 190px; height: 330px; padding: 2px; }
-.pvBox { position: fixed; inset: 0; z-index: 60; background: #4a4f57; overflow: hidden; cursor: grab; outline: none; }
-.pvSheet { position: absolute; background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.5); overflow: hidden; }
+.pvBox { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 60; display: flex; flex-direction: column; background: #4a4f57; outline: none; }
+.pvBar { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.pvBtn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
+.pvBtn:hover { background: var(--panel2); border-color: var(--line); }
+.pvBtn:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+.pvBtn.on { background: #1f3b66; border-color: var(--accent); }
+.pvBtn.pri { background: var(--accent); color: #fff; padding: 0 14px; }
+.pvBtn.pri:hover { background: #4a8dff; border-color: transparent; }
+.pvPct { min-width: 58px; justify-content: center; font-variant-numeric: tabular-nums; }
+.pvIc { display: inline-flex; }
+.pvSep { width: 1px; height: 20px; background: var(--line); margin: 0 5px; }
+.pvTitle { flex: 1; min-width: 0; text-align: center; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvArea { flex: 1; min-height: 0; position: relative; overflow: hidden; cursor: grab; touch-action: none; }
+.pvArea.drag { cursor: grabbing; }
+.pvArea.win { cursor: crosshair; }
+.pvSheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.5); overflow: hidden; }
 .pvSheet img { position: absolute; max-width: none; }
-.pvBar { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); cursor: default; }
+.pvRub { display: none; position: absolute; border: 1px dashed #2f7cf6; background: rgba(47,124,246,.15); pointer-events: none; }
+.pvInfo { flex: none; display: flex; flex-wrap: wrap; gap: 2px 20px; padding: 5px 14px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+body.pvOpen #titlebar button { pointer-events: none; opacity: .45; }
+@media (max-width: 860px) { .pvBar .pvBtn:not(.pri) .pvIc + span { display: none; } }

@@ -3278,7 +3278,7 @@
   def('PLOT', ['PRINT'], 'In bản vẽ', function* (cad) { cad.plot(); });
   def('PREVIEW', ['PRE'], 'Xem trước bản in', function* (cad) {
     if (!cad.ui || !cad.ui.plotPreview) return; const cfg = cad.plotCfg();
-    (cfg.ctb && cfg.pf & 32 ? cad.plotTable(cfg.ctb) : Promise.resolve(null)).then((T) => { const pg = cad.plotPage(cfg, T); if (!pg) { cad.print('Không có gì để in.', 'err'); return; } cad.ui.plotPreview(pg, { ox: cfg.ox, oy: cfg.oy, flip: cfg.flip, back: (p) => { if (p) cad.plotRun(cfg); } }); });
+    (cfg.ctb && cfg.pf & 32 ? cad.plotTable(cfg.ctb) : Promise.resolve(null)).then((T) => { const pg = cad.plotPage(cfg, T); if (!pg) { cad.print('Không có gì để in.', 'err'); return; } cad.ui.plotPreview(pg, { cfg, back: (w) => { if (w === 'plot') cad.plotRun(cfg); else if (w === 'setup') cad.ui.plotDialog(); } }); });
   });
   def('STYLESMANAGER', ['PLOTSTYLE', 'CTB', 'BANGNETIN'], 'Quản lý bảng kiểu nét in (.ctb): tạo, sửa, nhập, xuất', function* (cad) { if (cad.ui && cad.ui.ctbManager) cad.ui.ctbManager(); });
   def('OPTIONS', ['OP', 'PREFERENCES', 'TUYCHON'], 'Tuỳ chọn chương trình: tệp, hiển thị, lưu, in, thao tác, bắt điểm, chọn, hồ sơ', function* (cad) { if (cad.ui && cad.ui.optionsDialog) cad.ui.optionsDialog(); });
