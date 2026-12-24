@@ -804,7 +804,7 @@
       const M = parts.meta, d = new CAD.Doc();
       for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
       const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, wipeFrame: M.wipeFrame, imageFrame: M.imageFrame, mls: M.mls, msPlot: M.msPlot, fillmode: M.fillmode, splframe: M.splframe, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, wipeFrame: M.wipeFrame, imageFrame: M.imageFrame, mls: M.mls, cmls: M.cmls, msPlot: M.msPlot, fillmode: M.fillmode, splframe: M.splframe, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
       d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
       return M.st;
     }

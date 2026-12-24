@@ -151,7 +151,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     let mut layouts: Vec<Lo> = Vec::new();
     let mut vis: Vec<Vis> = Vec::new();
     let mut ml_styles: HashMap<String, Vec<Pair>> = HashMap::new();
-    let mut wipe: Option<String> = None;
+    let mut wipe: Option<String> = None; let mut cml_h: Option<String> = None; let mut dvars: Vec<(String, &str)> = Vec::new();
     let mut lt_h: HashMap<String, String> = HashMap::new(); // handle kiểu đường → tên
     let mut dicts: HashMap<String, Vec<(String, String)>> = HashMap::new(); // từ điển (chỉ của layer có ghi đè theo khung nhìn cần)
     let mut xrecs: HashMap<String, Vec<(i32, String)>> = HashMap::new();
@@ -303,6 +303,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                             if let Some(h) = gv(p.g(&r), 5) { if !h.is_empty() { ml_styles.insert(tr(h).to_uppercase(), p.g(&r).iter().filter(|x| !matches!(x.0, 5 | 102 | 330 | 100 | 360)).cloned().collect()); } }
                         }
                         "DICTIONARY" => {
+                            { let g = p.g(&r); if let Some(i) = g.iter().position(|x| x.0 == 3 && tr(x.1) == "CMLEADERSTYLE") { if let Some(h) = g[i + 1..].iter().take(1).find(|x| x.0 == 350 || x.0 == 360) { cml_h = Some(tr(h.1).to_uppercase()); } } }
                             let g = p.g(&r);
                             if g.iter().any(|x| x.0 == 3 && tr(x.1).starts_with("ADSK_XREC_LAYER_")) {
                                 let mut items = Vec::new(); let mut k: Option<String> = None;
@@ -314,6 +315,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                             let g = p.g(&r);
                             if g.iter().any(|x| x.0 == 335) { if let Some(h) = gv(g, 5) { xrecs.insert(tr(h).to_uppercase(), g.iter().skip_while(|x| x.0 != 100).map(|&(c, v)| (c, tr(v).to_string())).collect()); } }
                         }
+                        "DICTIONARYVAR" => { let g = p.g(&r); if let (Some(h), Some(v)) = (gv(g, 5), gv(g, 1)) { dvars.push((tr(h).to_uppercase(), v)); } }
                         "WIPEOUTVARIABLES" => { wipe = Some(tr(gv(p.g(&r), 70).unwrap_or("0")).to_string()); }
                         "LAYOUT" => {
                             let mut o = Lo { name: String::new(), tab: 0.0, w: 0.0, h: 0.0, rot: 0.0, br: String::new(), ps: [0.0; 23], ctb: String::new() };
@@ -400,6 +402,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
         w.out.u8(255);
     }
     w.out.key(K::entities); w.list(&entities);
+    if let Some((_, v)) = cml_h.as_ref().and_then(|h| dvars.iter().find(|x| x.0 == *h)) { header.push(("$CMLEADERSTYLE", vec![(1, *v)])); } // kiểu đường dẫn nhiều nhánh hiện hành
     w.out.key(K::header); w.out.u8(18); w.out.u32(header.len() as u32 + wipe.is_some() as u32);
     for (v, fs) in &header {
         w.s(v);

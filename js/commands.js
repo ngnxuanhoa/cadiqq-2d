@@ -523,6 +523,44 @@
       const e = d.get(id); if (!e) return; if (mode === 'Add') cad.commit('MLEADEREDIT', () => { d.touch(e); CAD.MLeader.addLine(e, p, d); }); else if (e.L.reduce((a, l) => a + l.ln.length, 0) < 2) cad.print('Đường dẫn chỉ còn một nhánh.', 'err'); else cad.commit('MLEADEREDIT', () => { d.touch(e); CAD.MLeader.dropLine(e, p); });
     }
   });
+  /** Chọn các đường dẫn nhiều nhánh sửa được, theo thứ tự chọn */
+  function* mlSel(cad, ok) { const d = cad.doc, s = yield S('Chọn các đường dẫn nhiều nhánh'); if (!Array.isArray(s)) return []; const A = editableIds(cad, s).map((i) => d.get(i)).filter((e) => e && e.type === 'mleader'), L = ok ? A.filter(ok) : A; if (ok && L.length < A.length) cad.print(CAD.t(`Bỏ qua ${A.length - L.length} đường dẫn không có nội dung là khối.`), 'warn'); return L; }
+  const mlGhost = (d, L, fn) => { const C = new Map(L.map((e) => { const x = E.clone(e); delete x.id; return [e, x]; })); fn((e) => C.get(e) || e, [...C.values()]); return [...C.values()].flatMap((x) => CAD.MLeader.pieces(x, d)).map((y) => ghost(y)); };
+  const mlMode = { m: 'current', gap: 0, c: 'H', n: 0, w: 0 };
+  def('MLEADERALIGN', ['MLA'], 'Canh thẳng các đường dẫn nhiều nhánh', function* (cad) {
+    const d = cad.doc, ML = CAD.MLeader, L = yield* mlSel(cad); if (!L.length) return; const NM = { current: 'theo khoảng cách hiện có', spacing: 'cách đều cho trước', distribute: 'chia đều giữa hai điểm', parallel: 'đoạn dẫn song song' };
+    const run = (o) => { let n = 0; cad.commit('MLEADERALIGN', () => { for (const e of L) d.touch(e); n = ML.align(d, L, o); }); cad.print(CAD.t(`Đã canh ${n} đường dẫn.`)); };
+    for (;;) {
+      cad.print(CAD.t('Cách canh:') + ' ' + CAD.t(NM[mlMode.m]) + (mlMode.m === 'spacing' ? ` (${G.fmt(mlMode.gap, 4)})` : '')); const r = mlMode.m === 'distribute' ? yield P('Điểm đầu của hàng', { keywords: ['Options'] }) : yield ENT('Chọn đường dẫn làm mẫu', { filter: (x) => x.type === 'mleader', keywords: ['Options'] });
+      if (r === 'Options') { const k = yield K('Cách canh', ['Distribute', 'Parallel', 'Spacing', 'Current'], { def: 'Current' }); if (!k) return; if (k === 'Spacing') { const v = yield N('Khoảng trống giữa các nội dung', { def: mlMode.gap }); if (typeof v !== 'number') return; mlMode.gap = Math.max(0, v); } mlMode.m = k.toLowerCase(); continue; }
+      if (mlMode.m === 'distribute') { if (!isPt(r)) return; if (L.length < 2) { cad.print('Cần ít nhất hai đường dẫn.', 'err'); return; } const b = yield P('Điểm cuối của hàng', { base: r, preview: (c) => (G.eq(c, r) ? [] : mlGhost(d, L, (f, C) => ML.align(d, C, { mode: 'distribute', a: r, b: c }))) }); if (isPt(b) && !G.eq(r, b)) run({ mode: 'distribute', a: r, b }); return; }
+      if (!r) return; const ref = r.e && r.e.type === 'mleader' ? d.get(r.e.id) || r.e : null; if (!ref) { cad.print('Không chọn được đối tượng phù hợp.', 'err'); continue; }
+      if (mlMode.m === 'parallel') { run({ mode: 'parallel', ref }); return; } const o = { mode: mlMode.m, ref, gap: mlMode.gap }, base = ML.frame(ref, d).p, to = yield P('Hướng canh', { base, preview: (c) => (G.eq(c, base) ? [] : mlGhost(d, L, (f, C) => ML.align(d, C, Object.assign({}, o, { ref: f(ref), to: c })))) }); if (isPt(to) && !G.eq(to, base)) run(Object.assign(o, { to })); return;
+    }
+  });
+  def('MLEADERCOLLECT', ['MLC'], 'Gom các đường dẫn có khối về một đường dẫn', function* (cad) {
+    const d = cad.doc, ML = CAD.MLeader, L = yield* mlSel(cad, (e) => !!e.bk && !!d.blocks[String(e.bk.n).toUpperCase()]); if (L.length < 2) { cad.print('Cần ít nhất hai đường dẫn có nội dung là khối.', 'err'); return; }
+    for (;;) {
+      const o = { count: mlMode.n, width: mlMode.w }, p = yield P('Vị trí góc trên trái của nhóm', { keywords: ['Vertical', 'Horizontal', 'Wrap'], preview: (c) => mlGhost(d, L, (f, C) => ML.collect(d, C, c, mlMode.c, o)) });
+      if (p === 'Vertical') { mlMode.c = 'V'; continue; } if (p === 'Horizontal') { mlMode.c = 'H'; continue; }
+      if (p === 'Wrap') { const w = yield N('Bề rộng mỗi hàng', { def: mlMode.w || undefined, keywords: ['Number'] }); if (w === 'Number') { const n = yield N('Số khối mỗi hàng', { def: mlMode.n || 2 }); if (typeof n !== 'number') return; mlMode.n = Math.max(1, Math.round(n)); } else if (typeof w === 'number' && w > 0) { mlMode.w = w; mlMode.n = 0; } else return; mlMode.c = 'W'; continue; }
+      if (!isPt(p)) return; cad.commit('MLEADERCOLLECT', () => { for (const e of L) d.touch(e); ML.collect(d, L, p, mlMode.c, o); }); cad.print(CAD.t(`Đã gom ${L.length} đường dẫn.`)); return;
+    }
+  });
+  def('DIMBREAK', ['MLEADERBREAK'], 'Ngắt đường dẫn nhiều nhánh ở chỗ cắt đối tượng khác', function* (cad) {
+    const d = cad.doc, ML = CAD.MLeader; let L = null; { const r = yield ENT('Chọn đường dẫn nhiều nhánh cần ngắt', { filter: (x) => x.type === 'mleader', keywords: ['Multiple'] }); if (!r) return; if (r === 'Multiple') L = yield* mlSel(cad); else { const e = r.e && r.e.type === 'mleader' ? d.get(r.e.id) || r.e : null; if (!e) { cad.print('Lệnh này chỉ ngắt đường dẫn nhiều nhánh (MLEADER).', 'err'); return; } L = editableIds(cad, [e.id]).map((i) => d.get(i)); } } if (!L.length) return;
+    const run = (fn) => { let n = 0; cad.commit('DIMBREAK', () => { for (const e of L) { d.touch(e); ML.hold(e); if (fn(e)) n++; } }); return n; }, many = L.length > 1; let first = true;
+    for (;;) {
+      const r = yield ENT(first ? 'Chọn đối tượng cắt qua đường dẫn' : 'Chọn thêm đối tượng cắt qua (Enter: xong)', { keywords: first ? ['Auto', ...(many ? [] : ['Manual']), 'Remove'] : [], def: first ? 'Auto' : undefined });
+      if (!r && !first) return; if (!r || r === 'Auto') { const n = run((e) => ML.breakAt(e, d, null)); cad.print(n ? CAD.t(`Đã ngắt ${n} đường dẫn.`) : CAD.t('Không có đối tượng nào cắt qua đường dẫn.'), n ? undefined : 'warn'); return; }
+      if (r === 'Remove') { cad.print(CAD.t(`Đã bỏ chỗ ngắt của ${run((e) => ML.clearBreaks(e))} đường dẫn.`)); return; }
+      if (r === 'Manual') { const a = yield P('Điểm đầu của khe'); if (!isPt(a)) return; const b = yield P('Điểm cuối của khe', { base: a }); if (!isPt(b)) return; if (!run((e) => ML.breakManual(e, d, a, b))) cad.print('Không ngắt được ở chỗ này.', 'err'); return; }
+      const x = r.e && d.get(r.e.id); if (!x || L.includes(x)) { cad.print('Không chọn được đối tượng phù hợp.', 'err'); continue; } if (run((e) => ML.breakAt(e, d, [x], !first))) first = false; else cad.print('Đối tượng này không cắt qua đường dẫn.', 'warn');
+    }
+  });
+  def('CMLEADERSTYLE', [], 'Kiểu đường dẫn nhiều nhánh hiện hành', function* (cad) {
+    const d = cad.doc, ML = CAD.MLeader, n = yield T('Tên kiểu đường dẫn:', { def: ML.find(d).n }); if (n == null) return; const q = ML.list(d).find((x) => x.n.toUpperCase() === String(n).trim().toUpperCase()); if (!q) { cad.print(CAD.t(`Không có kiểu đường dẫn "${n}".`), 'err'); return; } cad.commit('CMLEADERSTYLE', () => { d.cmls = q.n; });
+  });
   def('MLEADERSTYLE', ['MLS'], 'Kiểu đường dẫn nhiều nhánh', function* (cad) {
     const d = cad.doc, ML = CAD.MLeader; if (canEdit(cad) && cad.ui.mleaderStyleDialog) { cad.ui.mleaderStyleDialog(); return; }
     const L = ML.list(d).map((x) => JSON.parse(JSON.stringify(x))), n = yield T('Tên kiểu đường dẫn:', { def: ML.find(d).n }); if (n == null || !String(n).trim()) return; const u = String(n).trim(); if (!BNAME.test(u)) { cad.print('Tên không hợp lệ.', 'err'); return; } let s = L.find((x) => x.n.toUpperCase() === u.toUpperCase()); if (!s) { s = Object.assign(JSON.parse(JSON.stringify(ML.find(d))), { n: u }); delete s.d; L.push(s); }

@@ -421,7 +421,7 @@
   }
   function loadSyms(doc, r, hmap) {
     const T = r.tblObjs || []; if (!T.length) return;
-    if (CAD.MLeader && T.some((o) => o.type === 'MLEADERSTYLE')) { const H = handleNames(r); doc.mls = T.filter((o) => o.type === 'MLEADERSTYLE').map((o) => CAD.MLeader.styleFrom(o.g, H.style(String(gv(o, 5)).trim().toUpperCase()), H)); }
+    if (CAD.MLeader && T.some((o) => o.type === 'MLEADERSTYLE')) { const H = handleNames(r); doc.mls = T.filter((o) => o.type === 'MLEADERSTYLE').map((o) => CAD.MLeader.styleFrom(o.g, H.style(String(gv(o, 5)).trim().toUpperCase()), H)); const c = (r.header || {}).$CMLEADERSTYLE, n = c && String(c[1] || '').trim().toUpperCase(), q = n && doc.mls.find((s) => String(s.n).toUpperCase() === n); if (q) doc.cmls = q.n; else delete doc.cmls; }
     const M = (o) => { const m = new Map(); for (const [c, v] of o.g) if (!m.has(c)) m.set(c, v); return m; };
     const hx = (v) => String(v == null ? '' : v).trim().toUpperCase(); const nm = (v) => String(v == null ? '' : v).trim();
     const stByH = new Map(), ts = [], ds = [], gr = [];

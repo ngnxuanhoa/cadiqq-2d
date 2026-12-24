@@ -28,6 +28,7 @@
     ELLIPSE: '<ellipse cx="12" cy="12" rx="9" ry="5.5"/>',
     SPLINE: '<path d="M3 17c3-10 6-10 9-3s6 7 9-6"/><circle cx="3" cy="17" r="1.2"/><circle cx="12" cy="14" r="1.2"/><circle cx="21" cy="8" r="1.2"/>',
     TEXT: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+    MLEADERALIGN: '<path d="M14 3v18" stroke-dasharray="2 2"/><path d="M3 9l5-4h4M3 15l5-3h4M3 21l5-2h4M16 5h5M16 12h5M16 19h5"/>', MLEADERCOLLECT: '<path d="M3 21l5-9h2"/><circle cx="12.5" cy="12" r="2.5"/><circle cx="17.5" cy="12" r="2.5"/><path d="M20 12h2"/><path d="M3 21l.8-4 2.4 1.4z" fill="currentColor"/>', DIMBREAK: '<path d="M3 20l5-5M12.5 10.5L17 6h4"/><path d="M6 7l9 11"/><path d="M3 20l1-4 3 3z" fill="currentColor"/>', MLEADEREDIT: '<path d="M4 19L12 8h4M4 10l8-2"/><path d="M18 14v7M14.5 17.5h7"/><path d="M4 19l1-4 2.6 2z" fill="currentColor"/>', MLEADERSTYLE: '<path d="M3 13L9 5h4M15 3v4M15 5h4"/><path d="M8 21c0-3 2-3 3-4l8-8 2 2-8 8c-1 1-2 2-5 2z"/>',
     MTEXT: '<path d="M4 6V4h9v2M8.5 4v9M6.5 13h4"/><path d="M15 6h6M15 10h6M4 17h17M4 21h12"/>', MLEADER: '<path d="M4 20L13 8h4"/><path d="M4 11L13 8"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M4 11l4-3 1 3z" fill="currentColor"/><path d="M18 5v6M18 5h4M18 8h3M18 11h4"/>', LEADER: '<path d="M4 20L13 8h4"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M18 5v6M18 5h3M18 8h2"/>',
     POINT: '<path d="M12 7v10M7 12h10"/><circle cx="12" cy="12" r="1.5"/>',
     OPTIONS: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M18.7 5.3l-2.8 2.8M8.1 15.9l-2.8 2.8"/>', STYLESMANAGER: '<rect x="3" y="4" width="18" height="16"/><path d="M6 8h5M6 12h5M6 16h5"/><path d="M14 8h5" stroke-width="1"/><path d="M14 12h5" stroke-width="2.5"/><path d="M14 16h5" stroke-width="4"/>', PREVIEW: '<path d="M5 3h10l4 4v14H5z"/><circle cx="11" cy="12" r="3.5"/><path d="M13.7 14.7L17 18"/>',
@@ -185,7 +186,7 @@
     ],
     annotate: [
       { t: 'Chữ', big: [['MTEXT', 'Multiline Text']], sm: [['TEXT', 'Single Line'], ['TEXTEDIT', 'Edit'], ['STYLE', 'Text Style']] },
-      { t: 'Đường dẫn', big: [['MLEADER', 'Multileader']], sm: [['LEADER', 'Leader'], ['MLEADEREDIT', 'Edit Leaders'], ['MLEADERSTYLE', 'Leader Style']] },
+      { t: 'Đường dẫn', big: [['MLEADER', 'Multileader']], sm: [['LEADER', 'Leader'], ['MLEADEREDIT', 'Edit Leaders'], ['MLEADERALIGN', 'Align'], ['MLEADERCOLLECT', 'Collect'], ['DIMBREAK', 'Break'], ['MLEADERSTYLE', 'Leader Style']] },
       { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMSTYLE', 'Dim Style'], ['DIMTEDIT', 'Text Edit'], ['DIMOVERRIDE', 'Override']] },
       { t: 'Dung sai', big: [['TOLERANCE', 'GD&T']], sm: [['DIMTOL', 'Dung sai KT'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
       { t: 'Mẫu chuyên ngành', big: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
@@ -1717,7 +1718,7 @@
         grid.append(sel('Loại đường dẫn', F[173], [[1, 'Thẳng'], [2, 'Đường cong'], [0, 'Không vẽ']], n(173)), sel('Ký hiệu đầu', st.ah || 'closed', [['closed', 'Mũi tên đặc (Cơ khí)'], ...CAD.E.Arrows.list], (v) => { if (v === 'closed') delete st.ah; else st.ah = v; }), num(44, 'Cỡ mũi tên', 0), sel('Đoạn ngang', F[291] ? 1 : 0, [[1, 'Có'], [0, 'Không']], n(291)), num(43, 'Dài đoạn ngang', 0), num(42, 'Khe tới nội dung', 0),
           sel('Loại nội dung', F[170], [[2, 'Chữ nhiều dòng'], ...(blk.length ? [[1, 'Khối']] : []), [0, 'Không có']], (v) => { F[170] = +v; if (+v === 1 && !st.cb) st.cb = blk[0][0]; build(); }));
         if (F[170] === 1) grid.append(sel('Khối', st.cb || '', blk, (v) => { st.cb = v; })); else grid.append(sel('Kiểu chữ', st.ts || 'Standard', CAD.Syms.textList(d).map((t) => [t.n, t.n]), (v) => { st.ts = v; }), num(45, 'Cao chữ', 0), sel('Nối bên trái chữ', F[174], att, n(174)), sel('Nối bên phải chữ', F[178], att, n(178)), sel('Khung quanh chữ', F[292] ? 1 : 0, [[0, 'Không'], [1, 'Có']], n(292)));
-        grid.append(num(142, 'Tỉ lệ tổng', 0), num(90, 'Số điểm tối đa (0: không giới hạn)', 0));
+        grid.append(num(142, 'Tỉ lệ tổng', 0), num(143, 'Khe ngắt (DIMBREAK)', 0), num(90, 'Số điểm tối đa (0: không giới hạn)', 0));
       };
       pick.addEventListener('change', () => { st = work.find((s) => s.n === pick.value) || st; build(); }); const nn = h('input', { type: 'text', placeholder: CAD.t('Tên kiểu mới') }), add = h('button', { class: 'btn', style: 'white-space:nowrap;flex:none', onclick: () => {
         const n = nn.value.trim(); if (!n) return; if (!CAD.Commands.BNAME.test(n)) { app.print('Tên không hợp lệ.', 'err'); return; } if (work.some((s) => s.n.toUpperCase() === n.toUpperCase())) { app.print(CAD.t('Đã có kiểu đường dẫn') + ` "${n}".`, 'err'); return; } st = Object.assign(JSON.parse(JSON.stringify(st)), { n }); delete st.d; work.push(st); nn.value = ''; fill(); build(); } }, 'Tạo mới');

@@ -413,7 +413,7 @@ impl<'a> Writer<'a> {
         self.cls = vec![Cls { dxf: "ACDBDICTIONARYWDFLT", cpp: "AcDbDictionaryWithDefault", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "ACDBPLACEHOLDER", cpp: "AcDbPlaceHolder", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "LAYOUT", cpp: "AcDbLayout", app: None, item: 0x1f3, pfl: 0, n: 0 }];
         if n_wipe > 0 { self.cls.push(Cls { dxf: "WIPEOUT", cpp: "AcDbWipeout", app: Some(WIPE_APP), item: 0x1f2, pfl: 127, n: n_wipe }); self.cls.push(Cls { dxf: "WIPEOUTVARIABLES", cpp: "AcDbWipeoutVariables", app: Some(WIPE_APP), item: 0x1f3, pfl: 0, n: 1 }); }
         for (dxf, cpp, app, item, pfl) in [("IMAGEDEF", "AcDbRasterImageDef", "ISM", 0x1f3, 0), ("IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", "ISM", 0x1f3, 1), ("RASTERVARIABLES", "AcDbRasterVariables", "ISM", 0x1f3, 0), ("IMAGE", "AcDbRasterImage", "ISM", 0x1f2, 2175),
-            ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025)] {
+            ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025)] {
             let n = self.all.values().filter(|&&i| self.recs[i].ty == dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: Some(app), item, pfl, n }); }
         }
         for (dxf, cpp) in DYN_CLS.iter() { let n = self.all.values().filter(|&&i| self.recs[i].ty == *dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: None, item: 0x1f3, pfl: dyn_pfl(dxf), n }); } }
@@ -1048,6 +1048,8 @@ impl<'a> Writer<'a> {
                 let mut d = self.obj_start(self.class_num["RASTERVARIABLES"], Some(r), h); d.blf(r.n(90, 0.0)); d.bsf(r.n(70, 1.0)); d.bsf(r.n(71, 1.0)); d.bsf(r.n(72, 5.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "MLEADERSTYLE" {
                 let mut d = self.obj_start(self.class_num["MLEADERSTYLE"], Some(r), h); let mut hw = self.obj_handles(Some(r), None); enc_mlstyle(&mut d, &mut hw, r, vv); self.pack(h, d, hw);
+            } else if ty == "DICTIONARYVAR" {
+                let mut d = self.obj_start(self.class_num["DICTIONARYVAR"], Some(r), h); d.rc(tu32(r.n(280, 0.0))); d.t(&r.s(1, "")); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "WIPEOUTVARIABLES" {
                 let mut d = self.obj_start(self.class_num["WIPEOUTVARIABLES"], Some(r), h); d.bsf(r.n(70, 1.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "ACDBPLACEHOLDER" {

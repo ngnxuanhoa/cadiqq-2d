@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -2378,7 +2378,7 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
     try { b = CAD.DWG.parse(u8, null, { engine: 'rs' }); } catch (e) { err = e.message; }
     ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
     if (b) { // phần chỉ bộ đọc Rust có: bảng kiểu/nhóm thô, tên kiểu hiện hành, tên kiểu của kích thước
-      delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.dwg.hv.INSBASE; delete b.xrefs;
+      delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.header.$CMLEADERSTYLE; delete b.dwg.hv.INSBASE; delete b.xrefs;
       for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION' || r.type === 'LEADER') r.g = r.g.filter((x) => x[0] !== 3);
     }
     ok(b && canon(a) === canon(b), name + ': Rust và JS cho kết quả giống hệt');
@@ -2415,7 +2415,7 @@ console.log('— BỘ ĐỌC DXF VIẾT BẰNG RUST: kết quả phải giống 
   const both = (u, name) => {
     const a = CAD.DXF.parse(u, null, { engine: 'js' }); let b = null, err = '';
     try { b = CAD.DXF.parse(u, null, { engine: 'rs' }); } catch (e) { err = e.message; }
-    if (b) delete b.tblObjs; // bảng kiểu/nhóm thô: chỉ bộ đọc Rust có
+    if (b) { delete b.tblObjs; delete b.header.$CMLEADERSTYLE; } // bảng kiểu/nhóm thô, kiểu đường dẫn hiện hành: chỉ bộ đọc Rust có
     a.entities.forEach(norm); for (const k in a.blocks) a.blocks[k].entities.forEach(norm);
     ok(b && canon(a) === canon(b), 'DXF ' + name + ': bản ghi Rust = JS' + (err ? ' (' + err + ')' : ''));
     ok(docOf(u, 'js') === docOf(u, 'rs'), 'DXF ' + name + ': bản vẽ sau khi nạp giống nhau');
@@ -3916,6 +3916,45 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const view = { ui0: {} }, app = { opt: O.clean({}), view, saveSettings() { this.sv = 1; }, print() {} }; for (const [n, v, k, w] of [['PICKBOX', 9, 'pick', 9], ['GRIPS', 0, 'grips', false], ['CURSORSIZE', 20, 'cross', 20], ['GRIPSIZE', 99, 'grip', 4], ['SAVETIME', 2, 'asSec', 120], ['ISAVEBAK', 0, 'bak', false]]) { const g = CAD.Commands.COMMANDS[n].fn(app); g.next(); g.next(v); ok(app.opt[k] === w, `${n} = ${v} → ${app.opt[k]}`); } ok(view.ui0.pick === 9 && view.ui0.grips === false && app.sv, 'Biến hệ thống áp vào khung nhìn và lưu lại');
       const A = Object.create(V.prototype); A.doc = { curLayout: () => null }; A.bg = '#ffffff'; ok(A.lightBg && A.ink === '#20252d', 'Nền sáng: con trỏ màu tối'); A.bg = '#1e232b'; ok(!A.lightBg && A.ink === '#e6edf3', 'Nền tối: con trỏ màu sáng'); for (const n of ['OPTIONS', 'STYLESMANAGER', 'PREVIEW']) ok(!!CAD.Commands.COMMANDS[n], 'Có lệnh ' + n);
       CAD.Layout.defCtb = 'acad.ctb'; const d = new CAD.Doc(); CAD.Layout.newLayout(d, 'A', {}); CAD.Layout.defCtb = ''; ok(d.layouts[0].ctb === 'acad.ctb', 'Layout mới lấy bảng nét mặc định');
+    }
+    CAD.curDoc = null;
+  }
+
+  // 1.6.44: canh, gom, ngắt đường dẫn nhiều nhánh; kiểu hiện hành lưu vào tệp (số liệu đo từ AutoCAD 2027)
+  {
+    console.log('— MLEADERALIGN, MLEADERCOLLECT, DIMBREAK, CMLEADERSTYLE');
+    const { G, E } = CAD, ML = CAD.MLeader, P = (x, y) => ({ x, y }), nr = (a, b, t = 1e-6) => Math.abs(a - b) < t, V5 = ['R2018', 'AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'];
+    const run = (d, name, inp) => { const out = [], cad = { doc: d, print: (m) => out.push(m), prec: 4, selection: new Set(), noDialog: true, commit: (l, fn) => { const lb = CAD.Leader.before(d); d.checkpoint(l); const o = fn(); CAD.Leader.after(d, lb); d.emit('change'); return o; } }; const g = CAD.Commands.COMMANDS[name].fn(cad); let r = g.next(), i = 0; while (!r.done && i < inp.length + 30) { const v = i < inp.length ? inp[i] : null; i++; r = g.next(v); } return out; };
+    const mk = (d, pts, o) => { const e = ML.create(d, Object.assign({ pts }, o)); e.layer = '0'; e.color = 'BYLAYER'; return d.add(e); }, back = (d, v) => { const q = new CAD.Doc(); CAD.DXF.load(q, /^AC/.test(v) ? CAD.DWG.write(d, { version: v }) : CAD.DXF.save(d, { version: v })); CAD.curDoc = d; return q; };
+    const mls = () => { const d = new CAD.Doc(); CAD.curDoc = d; mk(d, [P(0, 0), P(20, 30)], { s: 'AAA' }); mk(d, [P(5, -10), P(33, 12)], { s: 'BBB' }); mk(d, [P(-5, -20), P(41, -9)], { s: 'DDDDD' }); return d; }, at = (e, x, y, t = 1e-4) => nr(e.L[0].p.x, x, t) && nr(e.L[0].p.y, y, t);
+    { // canh
+      let d = mls(), m = d.model, ids = m.map((e) => e.id); run(d, 'MLEADERALIGN', [ids, { e: m[0] }, P(60, 60)]); ok(at(d.model[0], 20, 30) && at(d.model[2], 11.71726, 22.23493) && nr(d.model[1].tx.p.x - d.model[1].L[0].p.x, 10), 'canh theo hướng: chiếu vuông góc lên đường canh, đường dẫn mẫu đứng yên'); ok(d.model.every((e, i) => nr(e.L[0].ln[0].pts[0].x, [0, 5, -5][i])), 'canh: đầu mũi tên đứng yên'); d.undo(); ok(at(d.model[2], 41, -9), 'hoàn tác canh');
+      run(d, 'MLEADERALIGN', [ids, 'Options', 'Parallel', { e: d.model[0] }]); ok(at(d.model[1], 24.75231, 19.62847) && at(d.model[2], 21.23562, 19.35343), 'canh song song: giữ độ dài đoạn dẫn');
+      d = mls(); run(d, 'MLEADERALIGN', [d.model.map((e) => e.id), 'Options', 'Distribute', P(100, 50), P(100, -50)]); ok(at(d.model[0], 92, 50) && at(d.model[1], 92, 0) && at(d.model[2], 92, -50), 'chia đều giữa hai điểm');
+      d = mls(); run(d, 'MLEADERALIGN', [d.model.map((e) => e.id), 'Options', 'Spacing', 10, { e: d.model[0] }, P(28, -50)]); ok(at(d.model[0], 20, 30) && at(d.model[1], 20, 16) && at(d.model[2], 20, 2), 'cách đều: khoảng trống 10 giữa các khung chữ'); run(d, 'MLEADERALIGN', [[], null]);
+      d = mls(); d.touch(d.model[1]); d.model[1].L[0].ln[0].pts = [P(200, 0)]; run(d, 'MLEADERALIGN', [d.model.map((e) => e.id), 'Options', 'Current', { e: d.model[0] }, P(28, -50)]); const e = d.model[1], w = E.bbox(ML.textOf(e, d), d); ok(e.L[0].d.x === -1 && nr(w.minx, 30, 1e-3) && nr(e.L[0].p.x, w.maxx + 10, 1e-3), 'đầu mũi tên ở phía bên kia: đường dẫn nối sang mép phải');
+    }
+    { // gom
+      const bl = () => { const d = new CAD.Doc(); CAD.curDoc = d; for (const [n, w, h] of [['A', 6, 10], ['B', 12, 4], ['C', 4, 4]]) d.blocks[n] = { name: n, base: P(0, 0), ents: [{ type: 'pline', layer: '0', closed: true, pts: [P(0, 0), P(w, 0), P(w, h), P(0, h)].map((q) => Object.assign(q, { b: 0 })) }] }; ['A', 'B', 'C'].forEach((n, i) => mk(d, [P(i * 10, -i * 10), P(30 + i * 10, 20 - i * 10)], { blk: n })); return d; };
+      const go = (inp) => { const d = bl(); run(d, 'MLEADERCOLLECT', [d.model.map((e) => e.id), ...inp]); return d.model; }, b = (e, x, y) => nr(e.bk.p.x, x) && nr(e.bk.p.y, y);
+      let m = go(['Horizontal', P(80, 60)]); ok(b(m[0], 80, 50) && b(m[1], 86, 56) && b(m[2], 98, 56) && at(m[0], 72, 55) && !m[1].L.length && !m[2].L.length && nr(m[0].L[0].ln[0].pts[0].x, 20), 'gom ngang: một đường dẫn, đầu mũi tên của cái chọn sau cùng');
+      m = go(['Vertical', P(80, 60)]); ok(b(m[1], 80, 46) && b(m[2], 80, 42) && at(m[2], 72, 44) && !m[0].L.length, 'gom dọc: đường dẫn nối vào khối cuối'); m = go(['Wrap', 20, P(80, 60)]); ok(b(m[1], 86, 56) && b(m[2], 80, 46) && at(m[0], 72, 55), 'gom xuống dòng theo bề rộng');
+      m = go(['Horizontal', P(-60, 60)]); ok(at(m[2], -60 + 22 + 8, 58) && m[2].L[0].d.x === -1, 'gom: đầu mũi tên bên phải thì nối mép phải'); const d = bl(); mk(d, [P(0, 100), P(20, 120)], { s: 'CHU' }); const o = run(d, 'MLEADERCOLLECT', [[d.model[3].id, d.model[0].id]]); ok(o.length === 2 && d.model.every((e) => e.L.length === 1), 'gom: bỏ qua đường dẫn chữ, thiếu khối thì báo');
+      const D = bl(); run(D, 'MLEADERCOLLECT', [D.model.map((e) => e.id), 'Horizontal', P(80, 60)]); for (const v of V5) { const q = back(D, v); ok(q.model.length === 3 && q.model[0].L.length === 1 && !q.model[1].L.length && nr(q.model[2].bk.p.x, 98), `nhóm đã gom giữ nguyên qua ${v}`); }
+    }
+    { // ngắt
+      const d = new CAD.Doc(); CAD.curDoc = d; const row = (y, x) => { const e = mk(d, [P(0, y), ...(x || []), P(100, y)], { s: 'R' }); return e.id; }, br = (id) => d.get(id).L[0].ln[0].br || [], is = (b, k, x0, x1) => b && b[0] === k && nr(b[1].x, x0, 1e-4) && nr(b[2].x, x1, 1e-4);
+      const a = row(0), t = row(40), c = row(80), v = row(120, [P(50, 120)]), z = row(160); const L = (x, y) => d.add({ type: 'line', layer: '0', p1: P(x, y - 5), p2: P(x, y + 5) }); L(2, 0); const l2 = L(20, 0); L(22, 0); const near = L(99, 40), ci = d.add({ type: 'circle', layer: '0', c: P(50, 80), r: 10 }); L(50, 120); const dog = L(104, 160);
+      for (const id of [a, t, c, v, z]) run(d, 'DIMBREAK', [{ e: d.get(id) }, 'Auto']);
+      ok(br(a).length === 1 && is(br(a)[0], 0, 18.125, 23.875), 'khe gộp khi hai chỗ cắt sát nhau, bỏ chỗ cắt trong mũi tên'); ok(is(br(t)[0], 0, 97.125, 100), 'khe không tràn qua điểm nối'); ok(br(c).length === 2 && is(br(c)[0], 0, 38.125, 41.875) && is(br(c)[1], 0, 58.125, 61.875), 'đường tròn: hai khe'); ok(is(br(v)[0], 0, 48.125, 50) && is(br(v)[1], 1, 50, 51.875), 'cắt đúng đỉnh: khe chia hai đoạn'); ok(d.get(z).L[0].br.length === 1 && nr(d.get(z).L[0].br[0][0].x, 102.125) && !br(z).length, 'ngắt đoạn ngang');
+      const S = (id) => ML.pieces(d.get(id), d).filter((x) => x.type === 'pline'); ok(S(c).length === 3 && nr(S(c)[0].pts[0].x, 4) && nr(S(c)[0].pts[1].x, 38.125) && nr(S(c)[2].pts[0].x, 61.875), 'vẽ thành các mảnh rời, bắt đầu ở chân mũi tên'); ok(E.explode(d.get(c), d).filter((x) => x.type === 'pline').length === 1, 'phá khối: đường liền như AutoCAD');
+      for (const w of V5) { const q = back(d, w); ok(q.model.filter((e) => e.type === 'mleader').every((e, i) => { const o = d.get([a, t, c, v, z][i]), f = (x) => JSON.stringify([x.L[0].br, x.L[0].ln.map((n) => n.br)], (k, y) => (typeof y === 'number' ? +y.toFixed(6) : y)); return f(e) === f(o); }), `chỗ ngắt giữ nguyên qua ${w}`); if (w === 'AC1032') { const e = q.model.filter((x) => x.type === 'mleader')[2]; CAD.curDoc = q; const k = ML.link(e, q); ok(k && k.length === 1 && q.get(k[0]).type === 'circle', 'mở lại tệp: nhận ra đối tượng gây khe'); CAD.curDoc = d; } }
+      run(d, 'MOVE', [[ci.id], P(0, 0), P(5, 0)]); ok(is(br(c)[0], 0, 43.125, 46.875), 'dời đối tượng: khe đi theo'); d.undo(); ok(is(br(c)[0], 0, 38.125, 41.875), 'hoàn tác'); run(d, 'MOVE', [[c], P(0, 0), P(0, 2)]); ok(is(br(c)[0], 0, 38.327041, 42.077041), 'dời đường dẫn: khe tính lại'); d.undo(); run(d, 'ERASE', [[ci.id]]); ok(!br(c).length, 'xoá đối tượng: đường liền lại'); d.undo();
+      run(d, 'DIMBREAK', [{ e: d.get(c) }, 'Remove']); ok(!ML.hasBr(d.get(c)), 'bỏ chỗ ngắt'); run(d, 'DIMBREAK', [{ e: d.get(c) }, 'Manual', P(20, 85), P(30, 79)]); ok(br(c).length === 1 && is(br(c)[0], 0, 20, 30), 'ngắt giữa hai điểm'); run(d, 'MOVE', [[ci.id], P(0, 0), P(5, 0)]); ok(is(br(c)[0], 0, 20, 30), 'khe đặt tay đứng yên');
+      run(d, 'DIMBREAK', [{ e: d.get(a) }, 'Remove']); run(d, 'DIMBREAK', [{ e: d.get(a) }, { e: l2 }, null]); ok(br(a).length === 1 && is(br(a)[0], 0, 18.125, 21.875), 'ngắt ở đối tượng được chọn'); { const g = br(a).length, o = run(d, 'DIMBREAK', [{ e: d.get(a) }, { e: near }, 'Remove']); ok(/không cắt qua/.test(o[0]) && g === 1 && !br(a).length, 'đối tượng không cắt qua: báo, rồi chọn tiếp được'); };
+    }
+    { // kiểu hiện hành
+      const d = new CAD.Doc(); CAD.curDoc = d; run(d, 'MLEADERSTYLE', ['Kiểu 2', 7, 5, 10, 3, 1]); ok(ML.find(d).n === 'Kiểu 2', 'kiểu mới là hiện hành'); for (const v of V5) ok(back(d, v).cmls === 'Kiểu 2', `kiểu đường dẫn hiện hành giữ qua ${v}`); run(d, 'CMLEADERSTYLE', ['standard']); ok(d.cmls === 'Standard' && back(d, 'AC1032').cmls === 'Standard', 'CMLEADERSTYLE đổi kiểu hiện hành'); ok(/Không có kiểu/.test(run(d, 'CMLEADERSTYLE', ['xx'])[0]) && d.cmls === 'Standard', 'tên sai: báo');
     }
     CAD.curDoc = null;
   }

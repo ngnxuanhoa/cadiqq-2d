@@ -836,7 +836,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1184,6 +1184,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         }
         "SORTENTSTABLE" => { let c = r.need_bl(8, "SORTENTSTABLE")? as i64; let mut a = Vec::new(); for _ in 0..c { a.push(n(r.h().1)); } set(o, K::hs, Val::A(a)); Spec::Group(c + 1) } // thứ tự vẽ (DRAWORDER)
         "RASTERVARIABLES" => { r.bl(); set(o, K::flags, n(r.bs())); Spec::None }
+        "DICTIONARYVAR" => { r.rc(); let s = r.t(); set(o, K::name, Val::S(s)); Spec::None } // biến lưu theo bản vẽ (CMLEADERSTYLE…)
         "WIPEOUTVARIABLES" => { set(o, K::flags, n(r.bs())); Spec::None }
         "REGION" => {
             // DWG trước 2013: hình ACIS ngay trong đối tượng (như dwg.js REGION). Bản 1: khối [BL n][SAT mã hoá 159 − c] tới n = 0; bản 2: SAB tới "End-of-ACIS/ASM-data"
