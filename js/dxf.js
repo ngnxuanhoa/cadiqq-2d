@@ -104,9 +104,15 @@
     const sat = []; for (const [c, v] of rec.g) if (c === 1 || c === 3) { if (c === 1 || !sat.length) sat.push(String(v)); else sat[sat.length - 1] += String(v); }
     const L = sat.length ? CAD.ACIS.regionLoops(CAD.ACIS.decodeSat(sat)) : null; return L ? { L } : null;
   }
+  const entOnly = (g) => { const k = g.findIndex((x) => x[0] === 100 && x[1] === 'AcDbMlineStyle'); return k < 0 ? g : g.slice(0, k); };
   const isCdim = (rec) => rec.type === 'DIMENSION' && String(gv(rec, 8, '')).toUpperCase() === '*ADSK_CONSTRAINTS';
   function convert(rec, ctx) {
-    const o = common(rec); const flip = ocsFlip(rec);
+    const r = convert0(rec, ctx);
+    if (ctx.annE && r.length === 1 && /^(MTEXT|TEXT|INSERT|TOLERANCE)$/.test(rec.type)) ctx.annE.set(String(gv(rec, 5, '')).trim().toUpperCase(), r[0]); // đường dẫn (LEADER) trỏ tới chú thích theo handle
+    return r;
+  }
+  function convert0(rec, ctx) {
+    const o = common(rec.type === 'MLINE' ? { g: entOnly(rec.g) } : rec); const flip = ocsFlip(rec); // MLINE: mã của kiểu (màu, nét từng đường) nối ở cuối bản ghi, không phải của đối tượng
     const fx = (p) => flip ? { x: -p.x, y: p.y } : p;
     if (rec.type === 'LWPOLYLINE' && /"t":"vpclip"/.test(xdata(rec, 'CADIQQ') || '')) return []; // đường bao cắt của khung nhìn chữ L
     if (isCdim(rec)) return []; // kích thước ràng buộc: AutoCAD không vẽ như đối tượng thường (DXF có mã 60 = 1, DWG thì không)
@@ -172,7 +178,7 @@
         return [Object.assign(o, { type: 'text', p, h: gn(rec, 40, 2.5), rot: gn(rec, 50) * D2R, text: unescapeText(gv(rec, 1, '')), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va, wf: gn(rec, 41, 1) })];
       }
       case 'MTEXT': {
-        { const k = rec.g.findIndex((x) => x[0] === 101); if (k >= 0) rec = { type: rec.type, g: rec.g.slice(0, k) }; } // bỏ "Embedded Object" (DXF 2018): mã 10/11 trong đó không phải của MTEXT
+        let emb = null; { const k = rec.g.findIndex((x) => x[0] === 101); if (k >= 0) { emb = { g: rec.g.slice(k + 1) }; rec = { type: rec.type, g: rec.g.slice(0, k) }; } } // bỏ "Embedded Object" (DXF 2018): mã 10/11 trong đó không phải của MTEXT
         const s = gAll(rec, 3).join('') + gv(rec, 1, '');
         const att = pi(gv(rec, 71, '1'));
         let rot = gn(rec, 50) * D2R; if (gv(rec, 11) !== undefined) rot = Math.atan2(gn(rec, 21), gn(rec, 11));
@@ -183,6 +189,7 @@
         const mt = Object.assign(o, { type: 'text', p: pt(rec, 10), h: gn(rec, 40, 2.5), rot, text: mtextPlain(s), ha: (att - 1) % 3, va: 3 - Math.floor((att - 1) / 3) === 1 ? 1 : 3 - Math.floor((att - 1) / 3) });
         if (Math.abs(wf - 1) > 1e-9) mt.wf = wf;
         if (S && S[2]) mt.ob = Math.round(S[2] / D2R * 1e9) / 1e9; // MTEXT nghiêng theo kiểu chữ
+        mt.mt = mtextKeep(rec, s, mt.h, emb);
         return [mt];
       }
       case 'ELLIPSE': { // tâm, trục lớn theo WCS; pháp tuyến âm → tham số chạy ngược chiều
@@ -222,7 +229,7 @@
       case 'DIMENSION': return convertDim(rec, o, ctx);
       case 'LEADER': {
         const xs = gAll(rec, 10), ys = gAll(rec, 20); const pts = xs.map((x, k) => ({ x: +x, y: +ys[k], b: 0 }));
-        return pts.length >= 2 ? [Object.assign(o, { type: 'pline', pts, closed: false })] : [];
+        return pts.length >= 2 ? [Object.assign(o, { type: 'pline', pts, closed: false, ldr: leaderKeep(rec, ctx) })] : [];
       }
       case 'INSERT': return convertInsert(rec, o, ctx);
       case 'HATCH': return convertHatch(rec, o, ctx);
@@ -417,17 +424,17 @@
       if (c === 142) { if (pf(v) > 0) ov.dimblk = 'tick'; } else if (c === 173) sah = pi(v) || 0; else if (c === 3) { const t = String(v); ov.dimpost = t.includes('<>') ? t.split('<>')[1] : t; }
       else if (d) { const x = d[1][1] ? pi(v) : pf(v); if (isFinite(x)) ov[d[0]] = x; } else ox.push([c, gc, gc === 1000 ? String(v) : pf(v)]);
     }
-    if (Object.keys(ov).length) o.ov = ov; if (ox.length) o.ovx = ox; if (h[342] != null || (sah && (h[343] != null || h[344] != null))) o._ova = { h, sah };
+    if (Object.keys(ov).length) o.ov = ov; if (ox.length) o.ovx = ox; if (h[341] != null || h[342] != null || (sah && (h[343] != null || h[344] != null))) o._ova = { h, sah };
   }
   /** Khối mũi tên ghi đè riêng (handle BLOCK_RECORD) → tên khối; gọi khi đã đọc xong các khối */
   function dimOvArrows(doc, e, recs) {
-    const { h, sah } = e._ova; delete e._ova; const nm = (x) => { const k = x && x !== '0' && recs[x]; return k && doc.blocks[k] ? doc.blocks[k].name || k : 'closed'; }; const ov = Object.assign({}, e.ov); if (ov.dimblk === 'tick') return;
+    const { h, sah } = e._ova; delete e._ova; const nm = (x) => { const k = x && x !== '0' && recs[x]; return k && doc.blocks[k] ? doc.blocks[k].name || k : 'closed'; }; if (h[341] != null) e.lb = nm(h[341]); if (h[342] == null && !(sah && (h[343] != null || h[344] != null))) return; const ov = Object.assign({}, e.ov); if (ov.dimblk === 'tick') return;
     if (h[342] != null) ov.dimblk = nm(h[342]); if (sah && (h[343] != null || h[344] != null)) { ov.dimblk1 = nm(h[343]); ov.dimblk2 = nm(h[344]); if (!ov.dimblk) ov.dimblk = ov.dimblk1; } e.ov = ov;
   }
   /** Kích thước nhập vào: cỡ đường gióng, khe chữ, mũi tên lấy theo kiểu của nó khi cỡ chữ trùng kiểu (không trùng: kích thước có biến riêng, giữ ước lượng) */
   function dimSizes(doc, recs) {
     const radial = (e) => { const [pc, q] = e._rd, same = e.bg && e.bsig === E.dimSig(e); delete e._rd; e.tp = E.radialTp(e, E.dimSt(doc, e), pc, q); if (same) e.bsig = E.dimSig(e); };
-    const fix = (e) => { if (e.type === 'dim') { const same = e.ov || e._ova ? e.bg && e.bsig === E.dimSig(e) : false; if (e._ova) dimOvArrows(doc, e, recs || {}); if (same) e.bsig = E.dimSig(e); size(e); if (e._rd) radial(e); } };
+    const fix = (e) => { if (e.ldr && e.ldr._ova) dimOvArrows(doc, e.ldr, recs || {}); if (e.type === 'dim') { const same = e.ov || e._ova ? e.bg && e.bsig === E.dimSig(e) : false; if (e._ova) dimOvArrows(doc, e, recs || {}); if (same) e.bsig = E.dimSig(e); size(e); if (e._rd) radial(e); } };
     const size = (e) => {
       if (!e.ds) return; const p0 = E.dimSt(doc, e), p = p0 && e.ov ? Object.assign({}, p0, e.ov) : p0, k = (p && p.dimscale) || 1, q = e.ds; if (!p || !(p.dimtxt > 0) || Math.abs(p.dimtxt * k - q.dimtxt) > 1e-6 * q.dimtxt) return;
       const blk = E.Arrows.isBlk(q.dimblk); if (blk && Math.abs(p.dimasz * k - q.dimasz) > 1e-6 * q.dimasz) return;
@@ -510,32 +517,49 @@
    *  Kiểu (sau dấu AcDbMlineStyle): cờ 70 (1 tô, 2 nét vát, 16/256 nắp vuông đầu/cuối, 64/1024 nắp tròn), màu tô 62, từng đường: lệch 49, màu 62/420, nét 6.
    *  → khối ẩn danh (đường thành phần, nắp, tô) chèn tại gốc */
   function convertMline(rec, o, ctx) {
+    const M = mlineKeep(rec); if (!M) { ctx.unsupported['MLINE (rỗng)'] = (ctx.unsupported['MLINE (rỗng)'] || 0) + 1; return []; }
+    const ents = mlineEnts(M);
+    if (!ents.length || !ctx.doc) return [];
+    const doc = ctx.doc; let n = 1; while (doc.blocks['*U' + n] || ctx.blocks['*U' + n]) n++; const name = '*U' + n;
+    doc.blocks[name] = { name, base: { x: 0, y: 0 }, ents };
+    return [Object.assign(o, { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 }, M.flip ? {} : { mln: M })];
+  }
+  /** Bản ghi MLINE → dữ liệu gốc: { sc tỉ lệ, just căn, oc cờ, v: [{ p, d, m, e: [tham số từng đường] }], st: kiểu { n, ds, f, c, tc, a1, a2, els: [{ o, c, tc, lt }] } } */
+  function mlineKeep(rec) {
     const g = rec.g; const mk = g.findIndex((x) => x[0] === 100 && x[1] === 'AcDbMlineStyle');
-    const body = mk >= 0 ? g.slice(0, mk) : g, sty = mk >= 0 ? g.slice(mk + 1) : [];
-    const flags = pi(gv({ g: body }, 71, '1')) || 0; const closed = !!(flags & 2);
-    const vs = []; let cur = null, el = null, bx = null;
+    const body = mk >= 0 ? g.slice(0, mk) : g, sty = mk >= 0 ? g.slice(mk + 1) : [], B = { g: body };
+    const M = { sc: gn(B, 40, 1), just: pi(gv(B, 70, '0')) || 0, oc: pi(gv(B, 71, '1')) || 0, v: [] }; let cur = null, el = null, bx = null;
+    if (gn(B, 230, 1) < 0) M.flip = true;
     for (const [c, v0] of body) {
       const v = pf(v0);
-      if (c === 11) { cur = { p: { x: v, y: 0 }, d: { x: 1, y: 0 }, m: { x: 0, y: 1 }, els: [] }; vs.push(cur); el = null; bx = 'p'; }
+      if (c === 11) { cur = { p: { x: v, y: 0 }, d: { x: 1, y: 0 }, m: { x: 0, y: 1 }, e: [] }; M.v.push(cur); el = null; bx = 'p'; }
       else if (!cur) continue;
       else if (c === 21 && bx === 'p') cur.p.y = v;
       else if (c === 12) { cur.d.x = v; bx = 'd'; } else if (c === 22 && bx === 'd') cur.d.y = v;
       else if (c === 13) { cur.m.x = v; bx = 'm'; } else if (c === 23 && bx === 'm') cur.m.y = v;
-      else if (c === 74) { el = []; cur.els.push(el); } else if (c === 41 && el) el.push(v);
+      else if (c === 74) { el = []; cur.e.push(el); } else if (c === 41 && el) el.push(v);
     }
-    // kiểu
-    let sf = 0, fill = null; const sEls = []; let se = null, seenN = false;
+    const S = { n: 'Standard', f: 0, c: 256, els: [] }; let se = null, seenN = false;
     for (const [c, v0] of sty) {
       const v = String(v0).trim();
-      if (c === 70 && !seenN) sf = pi(v) || 0;
-      else if (c === 62 && !seenN) fill = pi(v);
+      if (c === 1001) break;
+      if (c === 2 && !seenN) S.n = v || S.n; else if (c === 3 && !seenN && v) S.ds = v;
+      else if (c === 51 && !seenN) { if (Math.abs(pf(v) - 90) > 1e-9) S.a1 = Math.round(pf(v) * 1e9) / 1e9; } else if (c === 52 && !seenN) { if (Math.abs(pf(v) - 90) > 1e-9) S.a2 = Math.round(pf(v) * 1e9) / 1e9; }
+      else if (c === 70 && !seenN) S.f = pi(v) || 0;
+      else if (c === 62 && !seenN) S.c = pi(v); else if (c === 420 && !seenN) S.tc = pi(v) & 0xffffff;
       else if (c === 71) seenN = true;
-      else if (c === 49) { se = { off: pf(v), color: 'BYBLOCK', lt: 'BYBLOCK' }; sEls.push(se); }
-      else if (se && c === 62) { const n = pi(v); se.color = n === 256 || n === 0 ? 'BYBLOCK' : Math.abs(n); }
-      else if (se && c === 420) se.color = '#' + (pi(v) & 0xffffff).toString(16).padStart(6, '0');
-      else if (se && c === 6) { const t = v.toUpperCase(); se.lt = t === 'BYLAYER' || t === 'BYBLOCK' || !t ? 'BYBLOCK' : t; }
+      else if (c === 49) { se = { o: pf(v), c: 256, lt: 'BYLAYER' }; S.els.push(se); }
+      else if (se && c === 62) se.c = pi(v);
+      else if (se && c === 420) se.tc = pi(v) & 0xffffff;
+      else if (se && c === 6) se.lt = v || 'BYLAYER';
     }
-    const nl = Math.max(0, ...vs.map((q) => q.els.length)); if (vs.length < 2 || !nl) { ctx.unsupported['MLINE (rỗng)'] = (ctx.unsupported['MLINE (rỗng)'] || 0) + 1; return []; }
+    M.st = S; return M.v.length < 2 || !M.v.some((q) => q.e.length) ? null : M;
+  }
+  /** Dữ liệu MLINE → hình: đường thành phần, nắp, nét vát, tô */
+  function mlineEnts(M) {
+    const flags = M.oc, closed = !!(flags & 2), vs = M.v.map((q) => ({ p: q.p, d: q.d, m: q.m, els: q.e })), nl = Math.max(0, ...vs.map((q) => q.els.length));
+    const sf = M.st.f, fill = M.st.c; // cờ, màu tô của kiểu
+    const sEls = M.st.els.map((s) => { const t = String(s.lt).toUpperCase(); return { off: s.o, color: s.tc != null ? '#' + s.tc.toString(16).padStart(6, '0') : s.c === 256 || s.c === 0 ? 'BYBLOCK' : Math.abs(s.c), lt: t === 'BYLAYER' || t === 'BYBLOCK' || !t ? 'BYBLOCK' : t }; });
     const X = (q) => ({ x: q.x, y: q.y }); const ok = (q) => isFinite(q.x) && isFinite(q.y);
     const at = (V, k) => { const e = V.els[k] || [0]; return { x: V.p.x + V.m.x * (e[0] || 0), y: V.p.y + V.m.y * (e[0] || 0) }; }; // điểm của đường k tại đỉnh (theo hướng vát)
     const ents = []; const base = (k) => { const s = sEls[k] || {}; return { layer: '0', color: s.color || 'BYBLOCK', lt: s.lt || 'BYBLOCK', lw: -2 }; };
@@ -577,10 +601,7 @@
       if (!(flags & 4)) cap(vs[0], !!(sf & 16), !!(sf & 64), -1);
       if (!(flags & 8)) cap(vs[vs.length - 1], !!(sf & 256), !!(sf & 1024), 1);
     }
-    if (!ents.length || !ctx.doc) return [];
-    const doc = ctx.doc; let n = 1; while (doc.blocks['*U' + n] || ctx.blocks['*U' + n]) n++; const name = '*U' + n;
-    doc.blocks[name] = { name, base: { x: 0, y: 0 }, ents };
-    return [Object.assign(o, { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 })];
+    return ents;
   }
   function convertOle(rec, o, ctx) {
     const miss = (k) => { ctx.unsupported[k] = (ctx.unsupported[k] || 0) + 1; return []; };
@@ -590,8 +611,82 @@
     const r = CAD.OLE.toEnts(u8, { layer: '0' }); if (!r || !r.ents.length) return miss('OLE2FRAME (không có ảnh)');
     const doc = ctx.doc; let k = 1; while (doc.blocks['*U' + k] || ctx.blocks['*U' + k]) k++; const name = '*U' + k;
     doc.blocks[name] = { name, base: { x: 0, y: 0 }, ents: r.ents };
-    return [Object.assign(o, { type: 'insert', name, p: r.p, sx: 1, sy: 1, rot: 0 })];
+    const O = { hex: s, f: pi(gv(rec, 70, '2')) || 0, m: pi(gv(rec, 71, '0')) || 0, n: r.ents.length }; const xi = rec.g.findIndex((x) => x[0] === 1001 && String(x[1]).trim() === 'ACAD');
+    if (xi >= 0) { O.x = []; for (let i = xi + 1; i < rec.g.length && rec.g[i][0] !== 1001; i++) O.x.push([rec.g[i][0], rec.g[i][1]]); }
+    return [Object.assign(o, { type: 'insert', name, p: r.p, sx: 1, sy: 1, rot: 0, ole: O })];
   }
+  /* ----- Giữ đối tượng gốc của AutoCAD (MTEXT, LEADER, MLINE, OLE2FRAME) để lưu lại đúng loại -----
+   * CADIQQ vẽ chúng bằng chữ, đa tuyến, khối ẩn danh; dữ liệu gốc đi kèm đối tượng (e.mt, e.ldr, e.mln, e.ole).
+   * Khi ghi: đối tượng vẫn còn diễn tả được bằng loại gốc thì ghi loại gốc (theo vị trí, cỡ, góc hiện tại), không thì ghi như đối tượng CADIQQ. */
+  function mtextKeep(rec, s, h, emb) {
+    const m = { s, w: gn(rec, 41, 0), h }, set = (k, c, d) => { const x = gn(rec, c, d); if (Math.abs(x - d) > 1e-12) m[k] = x; };
+    set('rh', 46, 0); set('dir', 72, 1); set('ls', 73, 1); set('lsf', 44, 1);
+    const bg = pi(gv(rec, 90, '0')) || 0; if (bg) { m.bg = { f: bg, s: gn(rec, 45, 1.5), c: pi(gv(rec, 63, '256')) }; const tc = gv(rec, 421), tr = gv(rec, 441); if (tc !== undefined) m.bg.tc = pi(tc) & 0xffffff; if (tr !== undefined && pi(tr)) m.bg.tr = pi(tr); }
+    if (emb && pi(gv(emb, 71, '0'))) m.col = { t: pi(gv(emb, 71)), n: pi(gv(emb, 72, '0')) || 0, H: gn(emb, 41, 0), w: gn(emb, 44, 0), g: gn(emb, 45, 0), a: pi(gv(emb, 73, '0')) || 0, f: pi(gv(emb, 74, '0')) || 0, h: gAll(emb, 46).map(pf) };
+    return m;
+  }
+  function leaderKeep(rec, ctx) {
+    const v2 = (c, x) => { const q = { x: gn(rec, c, x), y: gn(rec, c + 10, 0) }; return q; };
+    const L = { path: pi(gv(rec, 72, '0')) || 0, ann: pi(gv(rec, 73, '3')) || 0, arr: pi(gv(rec, 71, '1')) || 0, hk: pi(gv(rec, 74, '1')) || 0, xd: v2(211, 1), io: v2(212, 0), ep: v2(213, 0) };
+    if (gn(rec, 230, 1) < 0) L.nz = -1; const th = gn(rec, 40, 0), tw = gn(rec, 41, 0); if (th) L.th = th; if (tw) L.tw = tw;
+    const sn = String(gv(rec, 3, '') || '').trim(); if (sn) L.dst = (ctx.dimNames && ctx.dimNames.get(sn.toUpperCase())) || sn;
+    dimOverrides(rec, L); const ah = String(gv(rec, 340, '') || '').trim().toUpperCase(); if (ah && ah !== '0' && ctx.annE) { L._ah = ah; ctx.ldrs = true; }
+    return L;
+  }
+  /** Nối đường dẫn với chú thích của nó: a = mã đối tượng (không gian vẽ) hoặc ai = thứ tự trong khối; ad = khoảng cách từ điểm cuối tới điểm đặt chú thích */
+  function linkLeaders(doc, ctx) {
+    if (!ctx.ldrs) return;
+    const go = (list, blk) => { let ix = null; for (const e of list) { const L = e.ldr; if (!L || !L._ah) continue; const t = ctx.annE.get(L._ah); delete L._ah; if (!t || !t.p) continue; if (!ix) ix = new Map(list.map((x, i) => [x, i])); if (!ix.has(t)) continue; if (blk) L.ai = ix.get(t); else L.a = t.id; L.ad = G.dist(e.pts[e.pts.length - 1], t.p); } };
+    for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) go(list, false); for (const b of Object.values(doc.blocks)) if (b && b.ents) go(b.ents, true);
+  }
+  const NEAR = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+  const Native = {
+    mlineEnts,
+    /** Chữ đọc từ MTEXT → { s: chuỗi định dạng, k: tỉ lệ cỡ chữ, … } để ghi lại MTEXT; null: không phải / không diễn tả được */
+    mtext(e, doc) {
+      const m = e.mt; if (!m || e.type !== 'text' || typeof m.s !== 'string' || !(m.h > 0) || !(e.h > 0)) return null;
+      const S = (((doc && doc.syms && doc.syms.ts) || []).find((x) => String(x.n).toUpperCase() === String(e.style || 'STANDARD').toUpperCase())) || {};
+      if (e.ob != null && Math.abs(e.ob - (S.ob || 0)) > 1e-6) return null; // góc nghiêng riêng: chỉ TEXT có
+      let s = m.s; const want = e.text == null ? '' : String(e.text).replace(/\r\n?/g, '\n');
+      if (mtextPlain(s) !== want) { // đã sửa nội dung: giữ định dạng chung ở đầu chuỗi (phông, cỡ, căn)
+        const pre = (/^(?:\{|\\[ACcFfHhQqTtWwp][^;\\{}]*;)+/.exec(s) || [''])[0], body = want.split('\n').map((x) => x.replace(/[\x00-\x1F]/g, ' ')).join('\\P'); s = pre + body + '}'.repeat((pre.match(/\{/g) || []).length); if (mtextPlain(s) !== want) s = body;
+      }
+      const k = e.h / m.h; if (!NEAR(k, 1)) s = s.replace(/\\H([\d.]+);/g, (_, x) => `\\H${+(x * k).toPrecision(12)};`);
+      const lead = /^(\{?)\\W([\d.]+)x?;/i.exec(s), wf0 = lead && +lead[2] > 0 ? +lead[2] : S.wf > 0 ? S.wf : 1, wf = e.wf > 0 ? e.wf : 1;
+      if (Math.abs(wf - wf0) > 1e-9 ) s = lead ? s.replace(lead[0], `${lead[1]}\\W${wf};`) : `\\W${wf};${s}`;
+      return Object.assign({}, m, { s });
+    },
+    /** Đa tuyến đọc từ LEADER còn là đường dẫn được không */
+    leader(e) { const L = e.ldr; return L && e.type === 'pline' && !e.closed && !e.crv && e.pts.length >= 2 && !e.pts.some((p) => p.b || p.sw > 0 || p.ew > 0) ? L : null; },
+    /** Chú thích của đường dẫn trong cùng danh sách, còn đúng vị trí tương đối (chép riêng đường dẫn thì bỏ liên kết) */
+    leaderAnn(e, list, byId) { const L = e.ldr; if (!L || L.ad == null) return null; const t = L.a != null ? byId && byId.get(L.a) : L.ai != null ? list[L.ai] : null; return t && t.p && /^(text|insert|fcf)$/.test(t.type) && Math.abs(G.dist(e.pts[e.pts.length - 1], t.p) - L.ad) <= 1e-6 * Math.max(1, L.ad) ? t : null; },
+    /** Tham chiếu khối dựng từ MLINE → dữ liệu MLINE ở vị trí hiện tại; null: đã lật / co hai chiều khác nhau / sửa khối */
+    mline(e, doc) {
+      const M = e.mln; if (!M || e.type !== 'insert' || !(e.sx > 0) || !NEAR(e.sx, e.sy) || e.clip || (e.atts && Object.keys(e.atts).length)) return null;
+      const B = doc.blocks[String(e.name).toUpperCase()]; if (!B || !B.ents || (B.base && (B.base.x || B.base.y))) return null;
+      const q = mlineEnts(M); if (q.length !== B.ents.length) return null;
+      const pk = (x) => x.p1 || x.c || (x.pts && x.pts[0]) || (x.loops && x.loops[0][0]); for (let i = 0; i < q.length; i++) { const a = q[i], b = B.ents[i]; if (a.type !== b.type || a.color !== b.color) return null; const u = pk(a), v = pk(b); if (!u || !v || !NEAR(u.x, v.x) || !NEAR(u.y, v.y) || (a.pts && a.pts.length !== b.pts.length)) return null; }
+      const s = e.sx, r = e.rot || 0, c = Math.cos(r), n = Math.sin(r), rt = (q0) => (r ? { x: q0.x * c - q0.y * n, y: q0.x * n + q0.y * c } : { x: q0.x, y: q0.y }), at = (q0) => { const z = rt(q0); return { x: z.x * s + e.p.x, y: z.y * s + e.p.y }; };
+      return { sc: M.sc * s, just: M.just, oc: M.oc, st: M.st, v: M.v.map((V) => ({ p: at(V.p), d: rt(V.d), m: rt(V.m), e: V.e.map((L) => L.map((x) => x * s)) })) };
+    },
+    /** Tham chiếu khối dựng từ OLE → { hex, a, b: góc trên trái / dưới phải, … }; null: đã xoay / lật / sửa khối */
+    ole(e, doc) {
+      const O = e.ole; if (!O || e.type !== 'insert' || !(e.sx > 0) || !(e.sy > 0) || Math.abs(Math.sin((e.rot || 0) / 2)) > 1e-12 || e.clip) return null;
+      const B = doc.blocks[String(e.name).toUpperCase()]; if (!B || !B.ents || B.ents.length !== O.n || (B.base && (B.base.x || B.base.y))) return null;
+      const u = new Uint8Array(98); for (let i = 0; i < 98; i++) u[i] = parseInt(O.hex.substr(i * 2, 2), 16); const dv = new DataView(u.buffer);
+      const C = [0, 1, 2, 3].map((k) => ({ x: dv.getFloat64(2 + k * 24, true), y: dv.getFloat64(10 + k * 24, true) })), x0 = Math.min(...C.map((q) => q.x)), y0 = Math.min(...C.map((q) => q.y));
+      const D = C.map((q) => ({ x: e.p.x + (q.x - x0) * e.sx, y: e.p.y + (q.y - y0) * e.sy })), same = D.every((q, i) => q.x === C[i].x && q.y === C[i].y); let hex = O.hex;
+      if (!same) { D.forEach((q, k) => { dv.setFloat64(2 + k * 24, q.x, true); dv.setFloat64(10 + k * 24, q.y, true); }); hex = [...u].map((x) => HEXU[x]).join('') + hex.slice(196); }
+      return { hex, a: D[0], b: D[2], f: O.f, m: O.m, x: NEAR(e.sx, 1) && NEAR(e.sy, 1) ? O.x : null };
+    },
+    /** Khối ẩn danh chỉ dùng cho các tham chiếu ghi được thành MLINE / OLE: không ghi khối đó → { skip: tên khối, out: tham chiếu → { mln | ole } } */
+    inserts(doc) {
+      const out = new Map(), nat = new Set(), other = new Set();
+      const go = (L) => { for (const e of L || []) { if (e.type !== 'insert') continue; const U = String(e.name).toUpperCase(); const m = e.mln ? Native.mline(e, doc) : null, o = !m && e.ole ? Native.ole(e, doc) : null; if (m || o) { out.set(e, m ? { mln: m } : { ole: o }); nat.add(U); } else other.add(U); } };
+      go(doc.model); for (const l of doc.layouts || []) go(l.ents); for (const b of Object.values(doc.blocks || {})) if (b) { go(b.ents); go(b.cg); }
+      const skip = new Set(); for (const n of nat) if (n[0] === '*' && !other.has(n)) skip.add(n); return { out, skip };
+    },
+  };
   /* ----- Khối động gốc của AutoCAD (ACAD_ENHANCEDBLOCK): đồ thị đánh giá → tham số CADIQQ (blk.dyn), giá trị theo tham chiếu → e.dyn -----
    * Chỉ ánh xạ khi mọi nút đều hiểu được (mỗi loại tham số một cái): Linear + Stretch/Move/Array, Rotation + Rotate, Flip + Flip, Visibility,
    * XY + Stretch/Array, Polar + PolarStretch, Lookup (cột khoảng cách / trạng thái hiển thị). Mỗi tham chiếu còn được kiểm: hình tính lại phải
@@ -1249,6 +1344,7 @@
     const visKeep = new Set(); for (const vp of r.visParams || []) { for (const hh of vp.all) visKeep.add(hh); for (const st of vp.states) for (const hh of st.vis) visKeep.add(hh); }
     const ctx = { visKeep: visKeep.size ? visKeep : null, visOff: new Set(), doc, blocks: r.blocks, unsupported: r.unsupported, styles: r.styles || {}, depth: 0, acisSrc, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
     { const dn = (r.tblObjs || []).filter((o) => o.type === 'DIMSTYLE').map((o) => (gv(o, 2, '') || '').trim()).filter(Boolean); if (dn.length > 1) ctx.dimNames = new Map(dn.map((n) => [n.toUpperCase(), n])); }
+    if (r.entities.some((x) => x.type === 'LEADER') || Object.values(r.blocks).some((b) => b && b.entities && b.entities.some((x) => x.type === 'LEADER'))) ctx.annE = new Map();
     try { ctx.clips = readClips(r.dynObjs); } catch (err) { console.warn('XCLIP:', err); }
     doc.reset();
     doc.layers = [];
@@ -1429,7 +1525,7 @@
         if (!flag && !CAD.Hatch.linkOk(e, byId, doc)) delete e.assoc; // AutoCAD đã bỏ liên kết
       }
     }
-    E.Arrows.solidify(doc); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords);
+    E.Arrows.solidify(doc); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
     doc.rebuildIndex();
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
@@ -1751,5 +1847,6 @@
     return all.join('\r\n') + '\r\n';
   }
 
+  CAD.Native = Native;
   CAD.DXF = { parse, load, save, decodeBytes, mtextPlain, _int: { decodeBytes, gv, PS_IX } }; // _int: cho bộ đọc JS cũ (backup/)
 })(globalThis.CAD = globalThis.CAD || {});

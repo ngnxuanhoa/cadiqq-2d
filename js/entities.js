@@ -300,6 +300,7 @@
     for (const [k, [c, t]] of Object.entries(E.DIMVARS)) if (v[k] != null) put(c, t === 2 ? 1000 : t ? 1070 : 1040, t === 2 ? (v[k] ? '<>' + v[k] : '') : v[k]);
     if (v.dimblk === 'tick') { const s = v.dimasz || (e.ds && e.ds.dimasz) || (E.dimSt(CAD.curDoc, e) || CAD.DEFAULT_DIMSTYLE).dimasz; put(142, 1040, s); }
     else if (v.dimblk) { put(142, 1040, 0); if (hOf) { const two = !!(v.dimblk1 || v.dimblk2); put(173, 1070, two ? 1 : 0); for (const [c, n] of two ? [[343, v.dimblk1], [344, v.dimblk2]] : [[342, v.dimblk]]) put(c, 1005, (E.Arrows.isBlk(n) && hOf(n)) || '0'); } }
+    if (e.lb && hOf) put(341, 1005, (E.Arrows.isBlk(e.lb) && hOf(e.lb)) || '0'); // khối mũi tên của đường dẫn (DIMLDRBLK)
     for (const x of e.ovx || []) if (!L.some((q) => q[0] === x[0])) L.push(x); if (!L.length) return; L.sort((a, b) => a[0] - b[0]);
     w(1001, 'ACAD'); w(1000, 'DSTYLE'); w(1002, '{'); for (const [c, gc, x] of L) { wi(1070, c); if (gc === 1070) wi(1070, x); else w(gc, x); } w(1002, '}');
   };
@@ -811,9 +812,12 @@
         if (mir) { e.a1 = G.normAng(a2); e.a2 = G.normAng(a1); } else { e.a1 = G.normAng(a1); e.a2 = G.normAng(a2); }
         break;
       }
-      case 'pline': e.pts = e.pts.map((p) => { const q = T(p); const o = { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; if (p.sw > 0) o.sw = p.sw * k; if (p.ew > 0) o.ew = p.ew * k; return o; }); break;
+      case 'pline': e.pts = e.pts.map((p) => { const q = T(p); const o = { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; if (p.sw > 0) o.sw = p.sw * k; if (p.ew > 0) o.ew = p.ew * k; return o; });
+        if (e.ldr) { const L = Object.assign({}, e.ldr), v = (q) => M.vec(m, q), d = v(L.xd), n = Math.hypot(d.x, d.y); if (n > 1e-12) L.xd = { x: d.x / n, y: d.y / n }; L.io = v(L.io); L.ep = v(L.ep); if (L.ad != null) L.ad *= k; e.ldr = L; } // LEADER: hướng ngang, độ lệch tới chú thích
+        break;
       case 'text': {
-        e.p = T(e.p); e.h *= k; let r = angT(e.rot || 0);
+        e.p = T(e.p); e.h *= k; if (e.mt && k !== 1) { const m = Object.assign({}, e.mt); for (const f of ['h', 'w', 'rh']) if (m[f]) m[f] *= k; if (m.col) m.col = Object.assign({}, m.col, { H: m.col.H * k, w: m.col.w * k, g: m.col.g * k, h: m.col.h.map((x) => x * k) }); m.s = m.s.replace(/\\H([\d.]+);/g, (_, x) => `\\H${+(x * k).toPrecision(12)};`); e.mt = m; } // MTEXT: bề rộng khung, cỡ chữ ghi trong chuỗi
+        let r = angT(e.rot || 0);
         if (mir) { r = G.normAng(r); if (r > Math.PI / 2 + 1e-6 && r <= Math.PI * 1.5 + 1e-6) r -= Math.PI; }
         e.rot = G.normAng(r); if (e.rot > Math.PI * 2 - 1e-9) e.rot = 0;
         break;

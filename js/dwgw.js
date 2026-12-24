@@ -69,16 +69,18 @@
   /** Tóm tắt bản vẽ để đối chiếu: số đối tượng theo loại ở từng không gian, layer, khối, layout, tổng toạ độ điểm chính, giá trị thuộc tính */
   function summary(doc) {
     const pts = ['p', 'p1', 'p2', 'c'];
+    const NI = CAD.Native ? CAD.Native.inserts(doc) : { out: new Map(), skip: new Set() }; // MLINE, OLE ghi thành đối tượng gốc: khối ẩn danh của chúng không ghi
     const one = (L) => {
       const t = {}; let xy = 0, att = 0, attLen = 0;
       for (const e of L) {
         t[e.type] = (t[e.type] || 0) + 1;
         if (e.atts) for (const v of Object.values(e.atts)) if (v != null && v !== '') { att++; attLen += String(v).length; }
+        const N = NI.out.get(e); if (N && N.mln) { const q = N.mln.v[0].p; t.mline = (t.mline || 0) + 1; xy += Math.abs(q.x) + Math.abs(q.y); continue; }
         for (const k of pts) { const q = e[k]; if (q && isFinite(q.x) && isFinite(q.y)) xy += Math.abs(q.x) + Math.abs(q.y); }
       }
       return { n: L.length, t, xy, att, attLen };
     };
-    const blocks = {}; for (const [k, b] of Object.entries(doc.blocks || {})) blocks[k.toUpperCase()] = ((b && b.ents) || []).length;
+    const blocks = {}; for (const [k, b] of Object.entries(doc.blocks || {})) if (!NI.skip.has(k.toUpperCase())) blocks[k.toUpperCase()] = ((b && b.ents) || []).length;
     return {
       model: one(doc.model),
       layouts: Object.fromEntries((doc.layouts || []).map((l) => [l.name.toUpperCase(), one(l.ents)])),

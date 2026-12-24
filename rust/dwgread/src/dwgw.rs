@@ -259,13 +259,13 @@ fn lw_idx(v: f64) -> u32 { if v == -1.0 { return 29; } if v == -2.0 { return 30;
 fn tnum(t: &str) -> u32 {
     match t { "REGION" => 37, "TEXT" => 1, "ATTRIB" => 2, "ATTDEF" => 3, "BLOCK" => 4, "ENDBLK" => 5, "SEQEND" => 6, "INSERT" => 7, "MINSERT" => 8, "VERTEX_2D" | "VERTEX" => 10, "POLYLINE_2D" | "POLYLINE" => 15, "ARC" => 17, "CIRCLE" => 18, "LINE" => 19,
         "DIMENSION_ORDINATE" => 20, "DIMENSION_LINEAR" => 21, "DIMENSION_ALIGNED" => 22, "DIMENSION_ANG3PT" => 23, "DIMENSION_ANG2LN" => 24, "DIMENSION_RADIUS" => 25, "DIMENSION_DIAMETER" => 26,
-        "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46,
+        "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46, "MLINE" => 47, "OLE2FRAME" => 74,
         "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "UCS_CONTROL" => 62,
         "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "GROUP" => 72, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, "XRECORD" => 79, _ => 0 }
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
-fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
+fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
 
 struct Cls { dxf: &'static str, cpp: &'static str, app: Option<&'static str>, item: u32, pfl: u32, n: u32 }
 const WIPE_APP: &str = "WipeOut|AutoCAD Express Tool|expresstools@autodesk.com";
@@ -637,9 +637,42 @@ impl<'a> Writer<'a> {
                 let xd = if r.fv(11).is_some() { r.p(11, Z3) } else { let a = r.n(50, 0.0) * D2R; p3(a.cos(), a.sin(), 0.0) }; d.bd3(xd);
                 d.bd(r.n(41, 0.0)); if vv >= 21 { d.bd(r.n(46, 0.0)); } d.bd(r.n(40, 2.5)); d.bsf(r.n(71, 1.0)); d.bsf(r.n(72, 1.0)); d.bd(r.n(42, 0.0)); d.bd(r.n(43, 0.0));
                 let mut txt: String = r.all(3).iter().map(|v| vstr(v)).collect(); txt.push_str(&r.s(1, "")); d.t(&txt); d.bsf(r.n(73, 1.0)); d.bd(r.n(44, 1.0)); d.b(0);
-                if vv >= 18 { d.bl(0); }
+                if vv >= 18 { let bg = ti32(r.n(90, 0.0)); d.bl(bg); if bg & 0x11 != 0 { d.bd(r.n(45, 1.5)); d.cmc(ti32(r.n(63, 7.0)), r.fv(421).map(|v| ti32(pint(v, 10)))); d.bl(ti32(r.n(441, 0.0))); } } // nền che
                 hw.h(5, self.style_of(r));
-                if vv >= 32 { d.b(1); d.bs(4); d.b(1); d.blf(r.n(71, 1.0)); d.bd3(xd); d.bd3(r.p(10, Z3)); d.bd(r.n(41, 0.0)); d.bd(r.n(46, 0.0)); d.bd(r.n(42, 0.0)); d.bd(r.n(43, 0.0)); d.bl(0); hw.h(5, 0); }
+                if vv >= 32 { d.b(1); d.bs(4); d.b(1); d.blf(r.n(71, 1.0)); d.bd3(xd); d.bd3(r.p(10, Z3)); d.bd(r.n(41, 0.0));
+                    if r.emb.is_empty() { d.bd(r.n(46, 0.0)); d.bd(r.n(42, 0.0)); d.bd(r.n(43, 0.0)); d.bl(0); }
+                    else { // chữ chia cột
+                        let e = Rec { body: r.emb.clone(), prepped: true, ..Default::default() }; let ct = ti32(e.n(71, 0.0)); d.bd(e.n(41, 0.0)); d.bd(r.n(42, 0.0)); d.bd(r.n(43, 0.0)); d.bs(ct);
+                        if ct != 0 { let hs = e.all(46); let k = if ct == 2 && truthy(e.n(73, 0.0)) == 0 { hs.len() as i32 } else { ti32(e.n(72, 0.0)) }; let auto = truthy(e.n(73, 0.0)); d.bl(k); d.bd(e.n(44, 0.0)); d.bd(e.n(45, 0.0)); d.b(auto); d.b(truthy(e.n(74, 0.0))); if auto == 0 && ct == 2 { for h in &hs { d.bd(js_number(h)); } } }
+                    }
+                    hw.h(5, 0); }
+            }
+            "LEADER" => {
+                let xs = r.all(10); let ys = r.all(20); let pts: Vec<P3> = xs.iter().enumerate().map(|(i, x)| p3(js_number(x), ys.get(i).map(|y| or0(js_number(y))).unwrap_or(0.0), 0.0)).collect();
+                d.b(0); d.bsf(r.n(73, 3.0)); d.bsf(r.n(72, 0.0)); d.bl(pts.len() as i32); for p in &pts { d.bd3(*p); }
+                d.bd3(pts.first().copied().unwrap_or(Z3)); d.bd3(r.ext()); d.bd3(r.p(211, X3)); d.bd3(r.p(212, Z3)); d.bd3(r.p(213, Z3));
+                if vv < 24 { d.bd(r.n(40, 0.0)); d.bd(r.n(41, 0.0)); }
+                d.b(truthy(r.n(74, 1.0))); d.b(truthy(r.n(71, 1.0))); d.bs(0); d.b(0); d.b(0);
+                let an = r.hx(340); hw.h(2, if self.all.contains_key(&an) { an } else { 0 }); hw.h(5, self.dim_of(r));
+            }
+            "MLINE" => {
+                let vs = r.all(11).len(); d.bd(r.n(40, 1.0)); d.rc(tu32(r.n(70, 0.0))); d.bd3(r.p(10, Z3)); d.bd3(r.ext()); d.bsf(r.n(71, 1.0)); d.rc(tu32(r.n(73, 0.0))); d.bs(vs as i32);
+                let g = &r.body; let mut i = g.iter().position(|x| x.0 == 11).unwrap_or(g.len());
+                while i < g.len() { // 11/21, 12/22, 13/23: điểm, hướng đoạn, hướng vát; 74 + 41…: tham số nét; 75 + 42…: tham số tô
+                    let (c, v) = &g[i];
+                    match *c {
+                        11 | 12 | 13 => { let y = g[i + 1..].iter().take(2).find(|x| x.0 == *c + 10).map(|x| or0(js_number(&x.1))).unwrap_or(0.0); d.bd3(p3(or0(js_number(v)), y, 0.0)); }
+                        74 | 75 => d.bs(ti32(js_number(v))), 41 | 42 => d.bd(or0(js_number(v))), _ => {}
+                    }
+                    i += 1;
+                }
+                hw.h(5, r.hx(340));
+            }
+            "OLE2FRAME" => {
+                d.bsf(r.n(70, 2.0)); d.bsf(r.n(71, 0.0));
+                let hx: Vec<String> = r.all(310).iter().map(|v| vstr(v)).collect(); let n: usize = hx.iter().map(|s| s.trim().len() / 2).sum(); d.bl(n as i32);
+                for s in &hx { d.bytes(&sent(s.trim())); }
+                d.rc(0);
             }
             "LWPOLYLINE" => {
                 let xs = r.all(10); let ys = r.all(20);
@@ -1005,9 +1038,18 @@ impl<'a> Writer<'a> {
             } else if ty == "ACDBPLACEHOLDER" {
                 let d = self.obj_start(self.class_num["ACDBPLACEHOLDER"], Some(r), h); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "MLINESTYLE" {
-                let mut d = self.obj_start(tnum("MLINESTYLE"), Some(r), h); d.t(&r.s(2, "")); d.t(&r.s(3, "")); d.bsf(r.n(70, 0.0)); d.cmc(256, None); d.bd(r.n(51, 90.0) * D2R); d.bd(r.n(52, 90.0) * D2R);
-                let off: Vec<f64> = r.all(49).iter().map(|v| js_number(v)).collect(); d.rc(off.len() as u32); for x in &off { d.bd(*x); d.cmc(256, None); if vv < 32 { d.bs(32767); } }
-                let mut hw = self.obj_handles(Some(r), None); if vv >= 32 { for _ in 0..off.len() { hw.h(5, self.lt_bylayer.unwrap_or(0)); } }
+                let mut d = self.obj_start(tnum("MLINESTYLE"), Some(r), h); d.t(&r.s(2, "")); d.t(&r.s(3, "")); d.bsf(crate::ml_flags(r.n(70, 0.0) as i64) as f64);
+                let mut fc = (256, None); let mut els: Vec<(f64, i32, Option<i32>, String)> = Vec::new(); // màu tô; từng đường: độ lệch, màu, màu thật, kiểu nét
+                for (c, v) in &r.body { match *c {
+                    49 => els.push((or0(js_number(v)), 256, None, "BYLAYER".into())),
+                    62 => { let x = ti32(pint(v, 10)); match els.last_mut() { Some(l) => l.1 = x, None => fc.0 = x } }
+                    420 => { let x = Some(ti32(pint(v, 10))); match els.last_mut() { Some(l) => l.2 = x, None => fc.1 = x } }
+                    6 => if let Some(l) = els.last_mut() { l.3 = vstr(v).trim().to_uppercase(); }, _ => {} } }
+                d.cmc(fc.0, fc.1); d.bd(r.n(51, 90.0) * D2R); d.bd(r.n(52, 90.0) * D2R);
+                let ord: Vec<u64> = self.tables.get("LTYPE").map(|t| t.items.iter().map(|&i| self.recs[i].h()).filter(|&h| Some(h) != self.lt_bylayer && Some(h) != self.lt_byblock).collect()).unwrap_or_default();
+                let lt = |s: &str| self.ltype_h.get(s).copied().filter(|&x| x != 0).or(self.lt_bylayer).unwrap_or(0);
+                d.rc(els.len() as u32); for e in &els { d.bd(e.0); d.cmc(e.1, e.2); if vv < 32 { let h = lt(&e.3); d.bs(if Some(h) == self.lt_byblock { 32766 } else { ord.iter().position(|&x| x == h).map(|k| k as i32).unwrap_or(32767) }); } }
+                let mut hw = self.obj_handles(Some(r), None); if vv >= 32 { for e in &els { hw.h(5, lt(&e.3)); } }
                 self.pack(h, d, hw);
             } else if ty == "LAYOUT" {
                 let mut ps = vec![]; let mut lo = vec![]; let mut in_lo = false;

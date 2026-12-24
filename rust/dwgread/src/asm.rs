@@ -434,13 +434,19 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap());
             g.push((40, GV::N(gnum(o, K::ht)))); g.push((41, GV::N(gnum(o, K::width)))); g.push((71, GV::N(orz(K::attach, 1.0)))); g.push((1, GV::S(txt(K::text)))); ez!();
             if let Some(s) = gn(o, K::styleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((7, GV::S(s.clone()))); }
+            flat(o, &mut g);
         }
-        "LEADER" => { for p in pts(K::pts) { P!(10, p); } }
+        "LEADER" => {
+            for p in pts(K::pts) { P!(10, p); } flat(o, &mut g);
+            if let Some(nm) = gn(o, K::dimstyleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((3, GV::S(nm.clone()))); }
+            if let Some(h) = gn(o, K::first).filter(|h| *h != 0.0) { g.push((340, GV::S(hex(h)))); }
+        }
         "MLINE" | "WIPEOUT" => { // mã nhóm phẳng đã dựng sẵn lúc đọc (như dwg.js)
-            if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), Val::N(v)] = c { g.push((*k as i32, GV::N(*v))); } } }
+            flat(o, &mut g);
             if otype == "MLINE" { if let Some(s) = gn(o, K::styleH).and_then(|h| x.mls.get(&hk(h))) { g.extend(s.iter().cloned()); } }
         }
         "REGION" | "OLE2FRAME" => { // như DXF: mã 310 (hex in hoa)
+            if otype == "OLE2FRAME" { g.push((70, GV::N(gnum(o, K::flags)))); g.push((71, GV::N(gnum(o, K::status)))); }
             if let Some(Val::Bytes(b)) = gv(o, K::data) { const HX: &[u8; 16] = b"0123456789ABCDEF"; let mut s: U16 = Vec::with_capacity(b.len() * 2); for &c in b { s.push(HX[(c >> 4) as usize] as u16); s.push(HX[(c & 15) as usize] as u16); } g.push((310, GV::S(s))); }
         }
         "TOLERANCE" => { P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap()); g.push((1, GV::S(txt(K::text)))); }
@@ -535,6 +541,9 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
     rec.g = g;
     Some(rec)
 }
+
+/// Mã nhóm phẳng (mã, giá trị, …) dựng sẵn lúc đọc → bản ghi
+fn flat(o: &Obj, g: &mut G) { if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), Val::N(v)] = c { if *k == 101.0 { g.push((101, GV::I(lit("Embedded Object")))); } else { g.push((*k as i32, GV::N(*v))); } } } } }
 
 fn hatch_rec(o: &Obj, g: &mut G, deg: impl Fn(f64) -> f64, cp: u32) {
     macro_rules! P { ($c:expr, $p:expr) => {{ let (px, py) = $p; g.push(($c, GV::N(px))); g.push(($c + 10, GV::N(py))); }}; }
@@ -822,12 +831,13 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let mut dbc: HashMap<u64, f64> = HashMap::new();
     for (h, o) in objs.iter() { if gtype(o) == "DBCOLOR" { if let Some(rgb) = gobj(o, K::cmc).and_then(|c| gn(c, K::rgb)) { dbc.insert(hk(*h), rgb); } } }
     // kiểu đường đôi → mã nhóm (như dwg.js toRec MLINE): dấu AcDbMlineStyle, tên, cờ, màu tô, số đường, từng đường: lệch, màu, nét
+    let lt_ord: Vec<U16> = objs.iter().find(|(_, o)| gtype(o) == "LTYPE_CONTROL").and_then(|(_, o)| garr(o, K::items)).map(|a| a.iter().filter_map(|v| if let Val::N(h) = v { lt_name.get(&hk(*h)).cloned() } else { None }).collect()).unwrap_or_default();
     let mut mls: HashMap<u64, G> = HashMap::new();
     for (h, o) in objs.iter() {
         if gtype(o) != "MLINESTYLE" { continue; }
         let col = |c: Option<&Obj>, g: &mut G| { let i = c.and_then(|c| gn(c, K::idx)).unwrap_or(256.0); g.push((62, GV::N(i))); if let Some(t) = c.and_then(|c| gn(c, K::tc)) { g.push((420, GV::N(t))); } };
-        let mut g: G = vec![(100, GV::I(lit("AcDbMlineStyle"))), (2, GV::S(name_of(o)))];
-        let fl = gn(o, K::flags).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(0.0); g.push((70, GV::N(fl)));
+        let mut g: G = vec![(100, GV::I(lit("AcDbMlineStyle"))), (2, GV::S(name_of(o)))]; if let Some(s) = gstr(o, K::desc) { let t = s16(s, cp); if !t.is_empty() { g.push((3, GV::S(t))); } } for (c, k) in [(51, K::a1), (52, K::a2)] { if let Some(a) = gn(o, k) { if (a - std::f64::consts::FRAC_PI_2).abs() > 1e-12 { g.push((c, GV::N(a.to_degrees()))); } } }
+        let fl = gn(o, K::flags).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(0.0); g.push((70, GV::N(crate::ml_flags(fl as i64) as f64)));
         col(gobj(o, K::color), &mut g);
         let empty: Vec<Val> = Vec::new(); let els = garr(o, K::lines).unwrap_or(&empty); let hs = garr(o, K::hs);
         g.push((71, GV::N(els.len() as f64)));
@@ -835,7 +845,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             let e = if let Val::O(e) = e { e } else { continue };
             g.push((49, GV::N(gnum(e, K::o)))); col(gobj(e, K::color), &mut g);
             let lt = if let Some(hs) = hs { match hs.get(i) { Some(Val::N(lh)) => lt_name.get(&hk(*lh)).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| lit("BYLAYER")), _ => lit("BYLAYER") } }
-                     else if gn(e, K::idx) == Some(32766.0) { lit("BYBLOCK") } else { lit("BYLAYER") };
+                     else { match gn(e, K::idx) { Some(v) if v == 32766.0 => lit("BYBLOCK"), Some(v) if v < 32766.0 && v >= 0.0 => lt_ord.get(v as usize).cloned().unwrap_or_else(|| lit("BYLAYER")), _ => lit("BYLAYER") } };
             g.push((6, GV::I(lt)));
         }
         mls.insert(hk(*h), g);

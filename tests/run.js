@@ -2379,7 +2379,7 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
     ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
     if (b) { // phần chỉ bộ đọc Rust có: bảng kiểu/nhóm thô, tên kiểu hiện hành, tên kiểu của kích thước
       delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.dwg.hv.INSBASE; delete b.xrefs;
-      for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION') r.g = r.g.filter((x) => x[0] !== 3);
+      for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION' || r.type === 'LEADER') r.g = r.g.filter((x) => x[0] !== 3);
     }
     ok(b && canon(a) === canon(b), name + ': Rust và JS cho kết quả giống hệt');
   };
@@ -3598,6 +3598,58 @@ console.log('— Lưu DWG: khung nhìn của layout khi có nhóm đối tượn
   const d = new CAD.Doc(); CAD.curDoc = d; const mk = (n, x) => { const L = { name: n, paper: 'A3', orient: 'L', w: 420, h: 297, ents: [] }; L.ents = [{ type: 'line', p1: { x: 1, y: 1 }, p2: { x: 5, y: 5 }, layer: '0' }, { type: 'vport', p: { x, y: 100 }, w: 120, h: 80, vc: { x: 500, y: 300 }, scale: 0.1, layer: '0' }, { type: 'line', p1: { x: 2, y: 1 }, p2: { x: 5, y: 9 }, layer: '0' }].map((e) => ({ color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ...e, id: d.nextId++ })); return L; };
   d.layouts = [mk('L1', 90), mk('L2', 140), mk('L3', 190)]; d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 9, y: 9 } }); const all = d.layouts.flatMap((L) => L.ents); CAD.Syms.addGroup(d, 'NHOM', all.map((e) => e.id));
   for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const w = CAD.DWG.write(d, { version: v }), bad = CAD.DWG.verify(d, w); ok(!bad.length, v + ': đọc lại khớp ' + bad.join('; ')); const q = new CAD.Doc(); CAD.DXF.load(q, w); ok(q.layouts.map((L) => L.ents.filter((e) => e.type === 'vport').map((e) => Math.round(e.p.x)).join()).join('|') === '90|140|190', v + ': đúng khung nhìn thật'); if (v !== 'AC1015') ok(q.layouts.every((L) => L.ents.map((e) => e.type).join() === 'line,vport,line'), v + ': giữ thứ tự đối tượng'); }
+}
+
+console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT, LEADER, MLINE, OLE2FRAME');
+{
+  const E = CAD.E, N = CAD.Native, near = (a, b, t) => Math.abs(a - b) < (t || 1e-6);
+  const d = new CAD.Doc(); CAD.curDoc = d; const std = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 };
+  const cfg = (s) => ({ s, w: 30, h: 2.5, ls: 2, lsf: 1.5 });
+  const S1 = '{\\fArial|b1|i0|c0|p34;\\C1;Dam} thuong\\P\\H1.5x;to \\H4;bon \\S1/2; het', P1 = 'Dam thuong\nto bon 1/2 het';
+  const t1 = d.add(Object.assign({ type: 'text', p: { x: 0, y: 0 }, h: 2.5, rot: 0, ha: 1, va: 2, text: P1, mt: Object.assign(cfg(S1), { bg: { f: 1, s: 1.3, c: 2 } }) }, std), true);
+  const t2 = d.add(Object.assign({ type: 'text', p: { x: 0, y: 30 }, h: 2.5, rot: 0.5, ha: 0, va: 3, text: 'noi dung\nmoi', mt: Object.assign(cfg('{\\fArial|b1|i0|c0|p34;\\C1;Cu}'), { col: { t: 2, n: 2, H: 0, w: 12, g: 3, a: 0, f: 0, h: [9, 8] } }) }, std), true);
+  const t3 = E.clone(t1); delete t3.id; E.transform(t3, [2, 0, 0, 2, 100, 0]); d.add(t3, true);
+  ok(N.mtext(t1, d).s === S1 && N.mtext(t1, d).w === 30, 'MTEXT chưa sửa: chuỗi định dạng giữ nguyên');
+  ok(/^\{\\fArial\|b1\|i0\|c0\|p34;\\C1;noi dung\\Pmoi\}$/.test(N.mtext(t2, d).s), 'MTEXT đã sửa chữ: giữ định dạng đầu chuỗi, thay nội dung');
+  ok(near(t3.mt.w, 60) && t3.mt.s.includes('\\H8;') && t3.mt.s.includes('\\H1.5x;') && t1.mt.w === 30, 'phóng MTEXT: bề rộng khung, cỡ chữ tuyệt đối trong chuỗi phóng theo, bản gốc không đổi');
+  // đường dẫn gắn với chú thích
+  const L1 = d.add(Object.assign({ type: 'pline', pts: [{ x: -30, y: -20 }, { x: -20, y: -5 }, { x: -10, y: 0 }], closed: false, ldr: { path: 0, ann: 0, arr: 1, hk: 1, xd: { x: 1, y: 0 }, io: { x: 0, y: 0 }, ep: { x: 0, y: 0 }, dst: 'Standard', a: t1.id, ad: 10 } }, std), true);
+  const L2 = E.clone(L1); delete L2.id; E.transform(L2, [0, 1, -1, 0, 400, 0]); d.add(L2, true); // chép riêng đường dẫn, xoay 90°
+  const L3 = E.clone(L1); delete L3.id; L3.closed = true; d.add(L3, true); // đã khép kín: không còn là đường dẫn
+  // đường đôi: 9 kiểu cờ, một cái chép xoay phóng, một cái lật gương
+  const EL = [{ o: 1, c: 1, lt: 'BYLAYER' }, { o: 0, c: 3, lt: 'HIDDEN' }, { o: -1, c: 256, lt: 'BYBLOCK' }]; let nb = 500;
+  const add = (st, y, o) => {
+    const u = { x: 1, y: 0 }, m = { x: 0, y: 1 }, e = EL.map((x) => [x.o * 2, 0]);
+    const M = { sc: 2, just: 1, oc: 1, st: Object.assign({ ds: 'mo ta', c: 30, a2: 60, els: EL }, st), v: [{ p: { x: 0, y }, d: u, m, e }, { p: { x: 30, y }, d: u, m, e }] };
+    const name = '*U' + nb++; d.blocks[name] = { name, base: { x: 0, y: 0 }, ents: N.mlineEnts(M) }; return d.add(Object.assign({ type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, mln: M }, std, o || {}), true);
+  };
+  const FL = [0, 1, 2, 16, 32, 64, 256, 512, 1024]; for (const f of FL) add({ n: 'K' + f, f }, 100 + f);
+  add({ n: 'K0', f: 0 }, 50, { p: { x: 200, y: 50 }, rot: Math.PI / 2, sx: 3, sy: 3 }); add({ n: 'K0', f: 1 }, 60); add({ n: 'K0', f: 0 }, 70, { sx: -1 });
+  const nBlk = Object.keys(d.blocks).length;
+  const chk = (q, lb, o) => {
+    const m = q.model, T = m.filter((e) => e.type === 'text'), L = m.filter((e) => e.ldr), M = m.filter((e) => e.mln);
+    ok(T.length === 3 && T.every((e) => e.mt) && T[0].mt.s === S1 && T[0].text === P1 && T[0].ha === 1 && near(T[0].mt.lsf, 1.5) && T[0].mt.ls === 2 && near(T[1].rot, 0.5) && T[1].text === t2.text && near(T[2].mt.w, 60) && near(T[2].h, 5), lb + ': MTEXT giữ định dạng, khung, giãn dòng');
+    if (o.bg) ok(T[0].mt.bg && T[0].mt.bg.f === 1 && near(T[0].mt.bg.s, 1.3) && T[0].mt.bg.c === 2, lb + ': nền che của MTEXT');
+    if (o.col) ok(T[1].mt.col && T[1].mt.col.t === 2 && T[1].mt.col.n === 2 && near(T[1].mt.col.w, 12) && T[1].mt.col.h.join() === '9,8', lb + ': cột của MTEXT');
+    ok(L.length === 2 && L[0].ldr.a === T[0].id && near(L[0].ldr.ad, 10) && L[0].ldr.hk === 1 && L[0].pts.length === 3 && L[1].ldr.a == null && L[1].ldr.ann === 3 && near(L[1].ldr.xd.x, 0) && near(L[1].ldr.xd.y, 1), lb + ': LEADER gắn chú thích; bản chép riêng xoay theo, bỏ liên kết');
+    const f = (k) => M.find((e) => e.mln.st.n === 'K' + k && near(e.mln.v[0].p.y, 100 + k));
+    ok(M.length === 11 && FL.every((k) => f(k) && f(k).mln.st.f === k && f(k).mln.st.ds === 'mo ta' && f(k).mln.st.a2 === 60 && f(k).mln.st.els.map((x) => x.c + x.lt.toUpperCase()).join() === '1BYLAYER,3HIDDEN,256BYBLOCK' && f(k).mln.st.c === 30), lb + ': MLINE giữ kiểu (cờ, màu, nét, mô tả, góc nắp)');
+    const r = M[9].mln, z = M[10].mln; ok(near(r.sc, 6) && near(r.v[0].p.x, 50) && near(r.v[0].p.y, 50) && near(r.v[1].p.y, 140) && near(r.v[0].d.y, 1) && near(r.v[0].e[0][0], 6) && z.st.n === 'K0_2' && z.st.f === 1, lb + ': MLINE đã xoay, phóng ghi theo vị trí mới; kiểu trùng tên khác hình đổi tên');
+    ok(m.filter((e) => e.type === 'insert' && !e.mln).length === 1 && Object.keys(q.blocks).length === nBlk, lb + ': MLINE lật gương ghi thành khối, không sinh khối thừa');
+  };
+  { const q = new CAD.Doc(); CAD.DXF.load(q, new TextEncoder().encode(CAD.DXF.save(d))); chk(q, 'DXF', { bg: 1, col: 1 }); }
+  for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) {
+    const u = CAD.DWG.write(d, { version: v }); ok(!CAD.DWG.verify(d, u).length, v + ': kiểm lại tệp vừa ghi khớp');
+    const q = new CAD.Doc(); CAD.DXF.load(q, u); chk(q, v, { bg: v !== 'AC1015', col: v === 'AC1032' });
+  }
+  // bảng OLE: khung nằm trong 98 byte đầu
+  const O = new Uint8Array(200), dv = new DataView(O.buffer); O[0] = 0x81; [[10, 40], [50, 40], [50, 20], [10, 20]].forEach((c, k) => { dv.setFloat64(2 + k * 24, c[0], true); dv.setFloat64(10 + k * 24, c[1], true); });
+  const hex = [...O].map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join('');
+  const w = new CAD.Doc(); w.blocks['*U900'] = { name: '*U900', base: { x: 0, y: 0 }, ents: [Object.assign({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 40, y: 20 }, id: 1 }, std)] };
+  const oe = Object.assign({ type: 'insert', name: '*U900', p: { x: 10, y: 20 }, sx: 1, sy: 1, rot: 0, ole: { hex, f: 2, m: 0, n: 1 } }, std);
+  ok(N.ole(oe, w).hex === hex, 'OLE chưa đổi: dữ liệu nguyên từng byte');
+  const o2 = N.ole(Object.assign({}, oe, { p: { x: 110, y: 20 }, sx: 2, sy: 2 }), w); ok(o2.a.x === 110 && o2.a.y === 60 && o2.b.x === 190 && o2.b.y === 20 && o2.hex.slice(196) === hex.slice(196) && o2.hex.slice(0, 4) === hex.slice(0, 4), 'OLE dời, phóng: chỉ đổi bốn góc khung');
+  ok(N.ole(Object.assign({}, oe, { rot: 0.3 }), w) === null, 'OLE đã xoay: ghi thành khối');
 }
 
   const { safeWrite, bakPath } = require('../electron/safewrite');

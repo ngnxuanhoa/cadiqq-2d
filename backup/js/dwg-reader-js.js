@@ -230,10 +230,25 @@
       }
     },
     MTEXT: (r, o, v) => {
-      o.ip = r.bd3(); o.ex = r.bd3(); o.xdir = r.bd3(); o.width = r.bd(); if (v >= R2007) r.bd(); o.ht = r.bd(); o.attach = r.bs(); r.bs(); r.bd(); r.bd(); o.text = r.t();
+      o.ip = r.bd3(); o.ex = r.bd3(); o.xdir = r.bd3(); o.width = r.bd(); const rh = v >= R2007 ? r.bd() : 0; o.ht = r.bd(); o.attach = r.bs(); const dir = r.bs(); r.bd(); r.bd(); o.text = r.t();
+      const g = o.g = []; if (rh) g.push([46, rh]); g.push([72, dir]); // như bộ đọc Rust: khung, hướng, giãn dòng, nền che, cột
+      if (v >= R2000) {
+        g.push([73, r.bs()]); g.push([44, r.bd()]); r.b();
+        if (v >= R2004) { const bg = r.bl(); if (bg) g.push([90, bg]); if (bg & 0x11) { g.push([45, r.bd()]); const c = r.cmc(); g.push([63, c && c.idx != null ? c.idx : 256]); if (c && c.tc != null) g.push([421, c.tc]); const tr = r.bl(); if (tr) g.push([441, tr]); } }
+        if (v >= R2018 && r.b()) {
+          r.bs(); r.b(); r.bl(); r.bd3(); r.bd3(); const cw = r.bd(), ch = r.bd(); r.bd(); r.bd(); const ct = r.bs();
+          if (ct) { const k = r.bl(), w = r.bd(), gu = r.bd(), au = r.b(), fl = r.b(); g.push([101, 'Embedded Object'], [40, cw], [41, ch], [71, ct], [72, k], [44, w], [45, gu], [73, au ? 1 : 0], [74, fl ? 1 : 0]); if (!au && ct === 2) for (let q = 0; q < k && q < 10000; q++) g.push([46, r.bd()]); }
+        }
+      }
       return styleH(o);
     },
-    LEADER: (r, o) => { r.b(); r.bs(); r.bs(); const n = r.bl(); o.pts = []; for (let k = 0; k < n && k < 1e5; k++) o.pts.push(r.bd3()); },
+    LEADER: (r, o, v) => {
+      r.b(); const ann = r.bs(), path = r.bs(); const n = r.bl(); o.pts = []; for (let k = 0; k < n && k < 1e5; k++) o.pts.push(r.bd3()); o.g = []; if (v < R2000) return undefined;
+      r.bd3(); const ex = r.bd3(), xd = r.bd3(), io = r.bd3(), ep = r.bd3(); let bh = 0, bw = 0; if (v < R2010) { bh = r.bd(); bw = r.bd(); } const hk = r.b(), arr = r.b(); const g = o.g;
+      g.push([71, arr ? 1 : 0], [72, path], [73, ann], [74, hk ? 1 : 0]); if (bh) g.push([40, bh]); if (bw) g.push([41, bw]); if (ex.z < 0) g.push([230, ex.z]);
+      for (const [c, p] of [[211, xd], [212, io], [213, ep]]) g.push([c, p.x], [c + 10, p.y]);
+      return { h(H) { o.annH = H(); } };
+    },
     // đường đôi: tỉ lệ, căn, gốc, pháp tuyến, cờ (1 có đỉnh, 2 kín), số đường, số đỉnh; mỗi đỉnh: điểm, hướng đoạn, hướng vát, tham số từng đường
     MLINE: (r, o) => {
       o.sc = r.bd(); o.just = r.rc(); o.base = r.bd3(); o.ex = r.bd3(); o.oc = r.bs(); const nl = r.rc(); const nv = r.need(r.bs(), 9 * 2, 'MLINE');
@@ -246,7 +261,7 @@
       return { h(H) { o.styleH = H(); } };
     },
     MLINESTYLE: (r, o, v) => {
-      o.name = r.t(); r.t(); o.flags = r.bs(); o.fill = r.cmc(); r.bd(); r.bd(); const n = r.rc(); o.els = [];
+      o.name = r.t(); o.desc = r.t(); o.flags = r.bs(); o.fill = r.cmc(); o.a1 = r.bd(); o.a2 = r.bd(); const n = r.rc(); o.els = [];
       for (let k = 0; k < n; k++) { const e = { off: r.bd(), color: r.cmc() }; if (v < R2018) e.lti = r.bs(); o.els.push(e); }
       return { h(H) { if (v >= R2018) for (const e of o.els) e.ltH = H(); } };
     },
@@ -276,7 +291,7 @@
         o.data = Uint8Array.from(out);
       }
     },
-    OLE2FRAME: (r, o, v) => { r.bs(); if (v >= R2000) r.bs(); const n = r.need(r.bl(), 8, 'OLE2FRAME'); o.data = r.bytes(n); }, // dữ liệu: khung + tệp ghép OLE (CAD.OLE)
+    OLE2FRAME: (r, o, v) => { o.f = r.bs(); o.m = v >= R2000 ? r.bs() : 0; const n = r.need(r.bl(), 8, 'OLE2FRAME'); o.data = r.bytes(n); }, // dữ liệu: khung + tệp ghép OLE (CAD.OLE)
     TOLERANCE: (r, o, v) => { if (v <= R14) { r.bs(); r.bd(); r.bd(); } o.ip = r.bd3(); o.xdir = r.bd3(); o.ex = r.bd3(); o.text = r.t(); },
     VIEWPORT: (r, o, v) => {
       o.c = r.bd3(); o.w = r.bd(); o.ht = r.bd();
@@ -659,16 +674,16 @@
         g.push([o.type === 'TEXT' ? 73 : 74, o.va]); ez(o.ex); { const s = X.stName.get(o.styleH); if (s) g.push([7, s]); }
         if (o.type !== 'TEXT') { g.push([2, o.tag || ''], [70, o.aflags || 0]); if (o.type === 'ATTDEF') g.push([3, o.prompt || '']); }
         break;
-      case 'MTEXT': { P(10, o.ip); P(11, o.xdir); g.push([40, o.ht], [41, o.width], [71, o.attach || 1], [1, o.text || '']); ez(o.ex); const s = X.stName.get(o.styleH); if (s) g.push([7, s]); break; }
-      case 'LEADER': for (const p of o.pts) P(10, p); break;
+      case 'MTEXT': { P(10, o.ip); P(11, o.xdir); g.push([40, o.ht], [41, o.width], [71, o.attach || 1], [1, o.text || '']); ez(o.ex); const s = X.stName.get(o.styleH); if (s) g.push([7, s]); g.push(...o.g); break; }
+      case 'LEADER': for (const p of o.pts) P(10, p); g.push(...o.g); if (o.annH) g.push([340, o.annH.toString(16).toUpperCase()]); break;
       case 'TOLERANCE': P(10, o.ip); P(11, o.xdir); g.push([1, o.text || '']); break;
       case 'MLINE': { // như DXF; kiểu (MLINESTYLE) chép vào cuối sau dấu AcDbMlineStyle
-        P(10, o.base); g.push([40, o.sc], [70, o.just], [71, o.oc], [72, o.mv.length], [73, o.nl]);
+        P(10, o.base); g.push([40, o.sc], [70, o.just], [71, o.oc], [72, o.mv.length], [73, o.nl]); if (o.ex.z < 0) g.push([230, o.ex.z]);
         for (const V of o.mv) { P(11, V.p); P(12, V.d); P(13, V.m); for (const a of V.els) { g.push([74, a.length]); for (const x of a) g.push([41, x]); g.push([75, 0]); } }
         const S = X.objs.get(o.styleH);
         if (S && S.type === 'MLINESTYLE') {
           const col = (c) => { const out = [[62, c && c.idx != null ? c.idx : 256]]; if (c && c.tc != null) out.push([420, c.tc]); return out; };
-          g.push([100, 'AcDbMlineStyle'], [2, S.name || ''], [70, S.flags || 0], ...col(S.fill), [71, S.els.length]);
+          g.push([100, 'AcDbMlineStyle'], [2, S.name || ''], ...(S.desc ? [[3, S.desc]] : []), ...[[51, S.a1], [52, S.a2]].filter((q) => Math.abs(q[1] - Math.PI / 2) > 1e-12).map((q) => [q[0], (q[1] * 180) / Math.PI]), [70, ((f) => (f & ~1635) | ((f & 1) << 1) | ((f & 2) >> 1) | ((f & 32) << 1) | ((f & 64) >> 1) | ((f & 512) << 1) | ((f & 1024) >> 1))(S.flags || 0)], ...col(S.fill), [71, S.els.length]);
           for (const e of S.els) { g.push([49, e.off], ...col(e.color)); const lt = e.ltH != null ? X.ltName.get(e.ltH) : e.lti === 32766 ? 'BYBLOCK' : 'BYLAYER'; g.push([6, lt || 'BYLAYER']); }
         }
         break;
@@ -678,7 +693,7 @@
         for (const q of o.clip) P(14, q);
         break;
       }
-      case 'REGION': case 'OLE2FRAME': if (o.data) { let s = ''; for (let k = 0; k < o.data.length; k++) s += HEX2[o.data[k]]; g.push([310, s]); } break; // như DXF: mã 310 (hex)
+      case 'REGION': case 'OLE2FRAME': if (o.data) { let s = ''; for (let k = 0; k < o.data.length; k++) s += HEX2[o.data[k]]; g.push([310, s]); } if (o.type === 'OLE2FRAME') g.push([70, o.f], [71, o.m]); break; // như DXF: mã 310 (hex)
       case 'INSERT': case 'MINSERT': {
         rec.type = 'INSERT';
         g.push([2, X.blkName.get(o.blockH) || '']); P(10, o.ip); g.push([41, o.sc.x], [42, o.sc.y], [50, deg(o.rot)]); ez(o.ex);

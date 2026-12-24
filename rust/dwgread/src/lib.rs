@@ -830,7 +830,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -871,6 +871,8 @@ enum Spec {
     MlStyle(i64),
     /// DIMSTYLE: số handle sau khối xref (340 kiểu chữ, 341–344 mũi tên, 345–347 kiểu đường)
     DimSt(usize),
+    /// LEADER: chú thích (340), kiểu kích thước
+    Leader,
     /// GROUP: số đối tượng
     Group(i64),
 }
@@ -929,6 +931,12 @@ fn att_mtext(r: &mut Bits, o: &mut Obj) {
     }
     let ad = r.bs(); if ad > 0 { r.bytes(ad as usize); r.bs(); }
     set(o, K::mtIp, p3(ip)); set(o, K::xdir, p3(xd)); set(o, K::width, n(w)); set(o, K::mtHt, n(ht)); set(o, K::attach, n(at as f64)); set(o, K::mtText, Val::S(t));
+}
+/// Màu nền che của MTEXT → mã 63 (số màu) và 421 (màu thật)
+fn bg_color(c: &Obj, g: &mut Vec<Val>) {
+    let i = gnum_obj(c); let mut idx = i; let mut tc = None;
+    for (k, v) in c { if *k == K::rgb { if let Val::N(x) = v { let u = *x as u32; match u >> 24 { 0xc2 => tc = Some(u & 0xffffff), 0xc3 => idx = (u & 0xff) as f64, _ => {} } } } }
+    g.push(n(63)); g.push(n(idx)); if let Some(t) = tc { g.push(n(421)); g.push(n(t as f64)); }
 }
 /// Chỉ số màu ACI của một CMC (K::idx)
 fn gnum_obj(c: &Obj) -> f64 { for (k, v) in c { if *k == K::idx { if let Val::N(x) = v { return *x; } } } 0.0 }
@@ -1065,27 +1073,57 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         }
         "MTEXT" => {
             set(o, K::ip, p3(r.bd3())); set(o, K::ex, p3(r.bd3())); set(o, K::xdir, p3(r.bd3()));
-            set(o, K::width, n(r.bd())); if v >= R2007 { r.bd(); }
-            set(o, K::ht, n(r.bd())); set(o, K::attach, n(r.bs())); r.bs(); r.bd(); r.bd();
+            set(o, K::width, n(r.bd())); let rh = if v >= R2007 { r.bd() } else { 0.0 };
+            set(o, K::ht, n(r.bd())); set(o, K::attach, n(r.bs())); let dir = r.bs(); r.bd(); r.bd();
             let t = r.t(); set(o, K::text, Val::S(t));
+            // phần còn lại → mã nhóm phẳng (để ghi lại MTEXT nguyên vẹn): cao khung, hướng, giãn dòng, nền che, cột
+            let mut g: Vec<Val> = Vec::new(); let gp = |c: i32, x: f64, g: &mut Vec<Val>| { g.push(n(c)); g.push(n(x)); };
+            if rh != 0.0 { gp(46, rh, &mut g); } gp(72, dir as f64, &mut g);
+            if v >= R2000 {
+                let ls = r.bs(); gp(73, ls as f64, &mut g); gp(44, r.bd(), &mut g); r.b();
+                if v >= R2004 {
+                    let bg = r.bl(); if bg != 0 { gp(90, bg as f64, &mut g); }
+                    if bg & 0x11 != 0 { gp(45, r.bd(), &mut g); let c = r.cmc(); bg_color(&c, &mut g); let tr = r.bl(); if tr != 0 { gp(441, tr as f64, &mut g); } }
+                }
+                if v >= R2018 && r.b() != 0 {
+                    r.bs(); r.b(); r.bl(); r.bd3(); r.bd3(); let cw = r.bd(); let ch = r.bd(); r.bd(); r.bd();
+                    let ct = r.bs();
+                    if ct != 0 {
+                        let k = r.bl(); let w = r.bd(); let gu = r.bd(); let auto = r.b(); let fl = r.b();
+                        gp(101, 0.0, &mut g); gp(40, cw, &mut g); gp(41, ch, &mut g); gp(71, ct as f64, &mut g); gp(72, k as f64, &mut g); gp(44, w, &mut g); gp(45, gu, &mut g); gp(73, auto as f64, &mut g); gp(74, fl as f64, &mut g);
+                        if auto == 0 && ct == 2 { for _ in 0..k.max(0).min(10000) { gp(46, r.bd(), &mut g); } }
+                    }
+                }
+            }
+            set(o, K::g, Val::A(g));
             Spec::Style
         }
         "LEADER" => {
-            r.b(); r.bs(); r.bs();
+            r.b(); let ann = r.bs(); let path = r.bs();
             let cnt = r.bl() as i64;
             let mut pts = Vec::new();
             let mut k = 0;
             while k < cnt && k < 100_000 { pts.push(p3(r.bd3())); k += 1; }
             set(o, K::pts, Val::A(pts));
-            Spec::None
+            if v < R2000 { return Ok(Spec::None); }
+            // phần còn lại → mã nhóm phẳng (để ghi lại LEADER nguyên vẹn)
+            r.bd3(); let ex = r.bd3(); let xd = r.bd3(); let io = r.bd3(); let ep = r.bd3(); let (mut bh, mut bw) = (0.0, 0.0); if v < R2010 { bh = r.bd(); bw = r.bd(); }
+            let hk = r.b(); let arr = r.b();
+            let mut g: Vec<Val> = Vec::new(); let gp = |c: i32, x: f64, g: &mut Vec<Val>| { g.push(n(c)); g.push(n(x)); };
+            gp(71, arr as f64, &mut g); gp(72, path as f64, &mut g); gp(73, ann as f64, &mut g); gp(74, hk as f64, &mut g); if bh != 0.0 { gp(40, bh, &mut g); } if bw != 0.0 { gp(41, bw, &mut g); }
+            if ex[2] < 0.0 { gp(230, ex[2], &mut g); }
+            for (c, p) in [(211, xd), (212, io), (213, ep)] { gp(c, p[0], &mut g); gp(c + 10, p[1], &mut g); }
+            set(o, K::g, Val::A(g));
+            Spec::Leader
         }
         "MLINE" => {
             // như dwg.js: ghi thẳng ra mã nhóm DXF (phẳng: mã, giá trị, …); kiểu (styleH) ghép ở asm.rs
-            let sc = r.bd(); let just = r.rc(); let base = r.bd3(); r.bd3(); let oc = r.bs(); let nl = r.rc();
+            let sc = r.bd(); let just = r.rc(); let base = r.bd3(); let ex = r.bd3(); let oc = r.bs(); let nl = r.rc();
             let nv = r.need_bs(9 * 2, "MLINE")?;
             let mut g: Vec<Val> = Vec::new();
             let gp = |c: i32, x: f64, g: &mut Vec<Val>| { g.push(n(c)); g.push(n(x)); };
             gp(10, base[0], &mut g); gp(20, base[1], &mut g); gp(40, sc, &mut g); gp(70, just as f64, &mut g); gp(71, oc as f64, &mut g); gp(72, nv as f64, &mut g); gp(73, nl as f64, &mut g);
+            if ex[2] < 0.0 { gp(230, ex[2], &mut g); }
             for _ in 0..nv {
                 let p = r.bd3(); let d = r.bd3(); let m = r.bd3();
                 gp(11, p[0], &mut g); gp(21, p[1], &mut g); gp(12, d[0], &mut g); gp(22, d[1], &mut g); gp(13, m[0], &mut g); gp(23, m[1], &mut g);
@@ -1100,8 +1138,8 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             Spec::Style
         }
         "MLINESTYLE" => {
-            let t = r.t(); set(o, K::name, Val::S(t)); r.t();
-            set(o, K::flags, n(r.bs())); let f = r.cmc(); set(o, K::color, Val::O(f)); r.bd(); r.bd();
+            let t = r.t(); set(o, K::name, Val::S(t)); let ds = r.t(); set(o, K::desc, Val::S(ds));
+            set(o, K::flags, n(r.bs())); let f = r.cmc(); set(o, K::color, Val::O(f)); set(o, K::a1, n(r.bd())); set(o, K::a2, n(r.bd()));
             let cnt = r.rc() as i64; let mut els = Vec::new();
             for _ in 0..cnt {
                 let off = r.bd(); let c = r.cmc(); let mut e: Obj = vec![(K::o, n(off)), (K::color, Val::O(c))];
@@ -1145,7 +1183,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         }
         "OLE2FRAME" => {
             // dữ liệu: khung + tệp ghép OLE (js/ole.js dịch ảnh trình bày WMF)
-            r.bs(); if v >= R2000 { r.bs(); }
+            let f = r.bs(); let m = if v >= R2000 { r.bs() } else { 0 }; set(o, K::flags, n(f)); set(o, K::status, n(m));
             let n = r.need_bl(8, "OLE2FRAME")? as usize; let d = r.bytes(n); set(o, K::data, Val::Bytes(d));
             Spec::None
         }
@@ -1284,6 +1322,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             let nh = r.bl() as i64; Spec::Group(nh.clamp(0, 10_000_000))
         }
         "BLOCK_CONTROL" => Spec::BlockControl(r.bl() as i64),
+        "LTYPE_CONTROL" => Spec::Group(r.bl() as i64), // chỉ cần thứ tự các kiểu nét (MLINESTYLE trước 2018 trỏ theo số thứ tự)
         "LAYOUT" => {
             // thiết lập in (thứ tự như CAD.Layout.sheetFromPlot): cờ, lề, gốc in, đơn vị, loại in, cửa sổ, tỉ lệ; rồi giới hạn, phạm vi
             let mut ps = [0.0f64; 23];
@@ -1591,6 +1630,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
             }
         }
         Some(Spec::Dim) => { let d = hr.h(); set(&mut o, K::dimstyleH, n(d)); let b = hr.h(); set(&mut o, K::blockH, n(b)); }
+        Some(Spec::Leader) => { let a = hr.h(); set(&mut o, K::first, n(a)); let d = hr.h(); set(&mut o, K::dimstyleH, n(d)); }
         Some(Spec::MlStyle(c)) => { let a = hr.list(c, 1000); set(&mut o, K::hs, a); }
         Some(Spec::DimSt(c)) => { hr.h(); let a = hr.list(c as i64, 16); set(&mut o, K::hs, a); }
         Some(Spec::Group(c)) => { let a = hr.list(c, 10_000_000); set(&mut o, K::items, a); }
@@ -1797,3 +1837,8 @@ pub extern "C" fn out_free() { unsafe { *std::ptr::addr_of_mut!(OUT) = Vec::new(
 pub extern "C" fn keys_ptr() -> *const u8 { keys::NAMES_JOINED.as_ptr() }
 #[no_mangle]
 pub extern "C" fn keys_len() -> usize { keys::NAMES_JOINED.len() }
+
+/// Cờ kiểu đường đôi: DWG và DXF đổi chỗ các bit 1↔2, 32↔64, 512↔1024 (đã đối chiếu với AutoCAD); hai chiều như nhau
+pub fn ml_flags(f: i64) -> i64 {
+    (f & !(3 | 96 | 1536)) | ((f & 1) << 1) | ((f & 2) >> 1) | ((f & 32) << 1) | ((f & 64) >> 1) | ((f & 512) << 1) | ((f & 1024) >> 1)
+}

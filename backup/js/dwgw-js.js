@@ -729,7 +729,7 @@
       } else if (r.type === 'ACDBPLACEHOLDER') {
         const d = objStart(classNum.get('ACDBPLACEHOLDER'), r); pack(r.h, d, objHandles(r));
       } else if (r.type === 'MLINESTYLE') {
-        const d = objStart(T.MLINESTYLE, r); d.t(fs_(r, 2)); d.t(fs_(r, 3)); d.bs(fn(r, 70)); d.cmc(256); d.bd(fn(r, 51, 90) * D2R); d.bd(fn(r, 52, 90) * D2R);
+        const d = objStart(T.MLINESTYLE, r); d.t(fs_(r, 2)); d.t(fs_(r, 3)); d.bs(((f) => (f & ~1635) | ((f & 1) << 1) | ((f & 2) >> 1) | ((f & 32) << 1) | ((f & 64) >> 1) | ((f & 512) << 1) | ((f & 1024) >> 1))(fn(r, 70))); d.cmc(256); d.bd(fn(r, 51, 90) * D2R); d.bd(fn(r, 52, 90) * D2R);
         const off = fall(r, 49).map(Number); d.rc(off.length); for (const o of off) { d.bd(o); d.cmc(256); if (VER < 32) d.bs(32767); }
         const hw = objHandles(r); if (VER >= 32) for (let k = 0; k < off.length; k++) hw.h(5, ltByLayer || 0); // 2018: kiểu đường là handle
         pack(r.h, d, hw);
