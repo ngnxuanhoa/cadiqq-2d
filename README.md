@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.34** (24/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.35** (24/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.34** | 24/12/2026 | JOIN nối cung, cung elip, spline, đa tuyến thành một spline; BLEND nối trơn hai đường; PEDIT Join với dung sai; SPLFRAME hiện khung của đường làm cong |
+| **1.6.35** | 24/12/2026 | Sửa lỗi không lưu được DWG (báo "toạ độ lệch" ở layout) khi bản vẽ có nhóm, hatch liên kết hoặc ràng buộc nằm trong layout |
+| 1.6.34 | 24/12/2026 | JOIN nối cung, cung elip, spline, đa tuyến thành một spline; BLEND nối trơn hai đường; PEDIT Join với dung sai; SPLFRAME hiện khung của đường làm cong |
 | 1.6.33 | 24/12/2026 | PEDIT sửa từng đỉnh, làm cong Fit/Spline, Decurve; tắt/bật phần tô (FILL); FILLET với cung, đường tròn, elip, spline; SPLINE có tiếp tuyến đầu/cuối và lệnh SPLINEDIT |
 | 1.6.32 | 24/12/2026 | Sửa được tham số của khối mẫu Autodesk Hex Head Bolt (ràng buộc dựa vào đường phụ ẩn) và Parking (chọn số ô đỗ trong bảng thuộc tính); AutoCAD mở lại tệp và đổi tiếp vẫn đúng |
 | 1.6.31 | 24/12/2026 | Sửa được tham số của khối mẫu Autodesk (Road Section, Roller Bearing…) sau khi AutoCAD đổi số làn, bề rộng, chiều dài; AutoCAD mở lại tệp và đổi tiếp vẫn đúng |

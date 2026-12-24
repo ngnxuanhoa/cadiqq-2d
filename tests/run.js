@@ -3593,6 +3593,13 @@ console.log('— JOIN thành spline, BLEND, PEDIT Join, SPLFRAME');
     for (const [t, raw] of [['R12', CAD.DXF.save(d)], ['2018', CAD.DXF.save(d, { version: 'R2018' })], ...['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'].map((v) => [v, CAD.DWG.write(d, { version: v })])]) { const q = new CAD.Doc(); CAD.DXF.load(q, raw); ok(q.splframe === 1 && q.fillmode === undefined, 'SPLFRAME qua ' + t); } run(d, 'SPLFRAME', [0]); const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: 'AC1032' })); ok(!q.splframe, 'SPLFRAME 0 qua DWG'); const j = new CAD.Doc(); d.splframe = 1; j.load(JSON.parse(d.state())); ok(j.splframe === 1, 'lưu phiên'); }
 }
 
+console.log('— Lưu DWG: khung nhìn của layout khi có nhóm đối tượng');
+{ // nhóm (GROUP) đặt trước handle cho đối tượng: khung nhìn cả tờ giấy vẫn phải đứng đầu, không lẫn với khung nhìn thật
+  const d = new CAD.Doc(); CAD.curDoc = d; const mk = (n, x) => { const L = { name: n, paper: 'A3', orient: 'L', w: 420, h: 297, ents: [] }; L.ents = [{ type: 'line', p1: { x: 1, y: 1 }, p2: { x: 5, y: 5 }, layer: '0' }, { type: 'vport', p: { x, y: 100 }, w: 120, h: 80, vc: { x: 500, y: 300 }, scale: 0.1, layer: '0' }, { type: 'line', p1: { x: 2, y: 1 }, p2: { x: 5, y: 9 }, layer: '0' }].map((e) => ({ color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ...e, id: d.nextId++ })); return L; };
+  d.layouts = [mk('L1', 90), mk('L2', 140), mk('L3', 190)]; d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 9, y: 9 } }); const all = d.layouts.flatMap((L) => L.ents); CAD.Syms.addGroup(d, 'NHOM', all.map((e) => e.id));
+  for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const w = CAD.DWG.write(d, { version: v }), bad = CAD.DWG.verify(d, w); ok(!bad.length, v + ': đọc lại khớp ' + bad.join('; ')); const q = new CAD.Doc(); CAD.DXF.load(q, w); ok(q.layouts.map((L) => L.ents.filter((e) => e.type === 'vport').map((e) => Math.round(e.p.x)).join()).join('|') === '90|140|190', v + ': đúng khung nhìn thật'); if (v !== 'AC1015') ok(q.layouts.every((L) => L.ents.map((e) => e.type).join() === 'line,vport,line'), v + ': giữ thứ tự đối tượng'); }
+}
+
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

@@ -807,8 +807,8 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             if let Some(ow) = garr(&objs[b].1, K::owned) {
                 if !ow.is_empty() {
                     let set: std::collections::HashSet<usize> = list.iter().cloned().collect();
-                    let o2: Vec<usize> = ow.iter().filter_map(|v| if let Val::N(h) = v { idx.get(&hk(*h)).cloned() } else { None }).filter(|i| set.contains(i)).collect();
-                    if o2.len() == list.len() { return o2; }
+                    let mut o2: Vec<usize> = ow.iter().filter_map(|v| if let Val::N(h) = v { idx.get(&hk(*h)).cloned() } else { None }).filter(|i| set.contains(i)).collect();
+                    if !o2.is_empty() { if o2.len() < list.len() { let s2: std::collections::HashSet<usize> = o2.iter().cloned().collect(); o2.extend(list.iter().cloned().filter(|i| !s2.contains(i))); } return o2; } // list còn có bản ghi BLOCK / ENDBLK, không nằm trong danh sách sở hữu
                 }
             }
         }

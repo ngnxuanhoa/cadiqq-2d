@@ -563,7 +563,7 @@
     for (const l of kids.values()) l.sort(byH);
     /** Thứ tự đối tượng của một khối: theo danh sách sở hữu (2004+) nếu có, không thì theo handle */
     const ordered = (bh, list) => {
-      if (bh && bh.owned && bh.owned.length) { const set = new Set(list); const o2 = bh.owned.map((h) => objs.get(h)).filter((x) => x && set.has(x)); if (o2.length === list.length) return o2; }
+      if (bh && bh.owned && bh.owned.length) { const set = new Set(list); const o2 = bh.owned.map((h) => objs.get(h)).filter((x) => x && set.has(x)); if (o2.length) { if (o2.length < list.length) { const s2 = new Set(o2); for (const x of list) if (!s2.has(x)) o2.push(x); } return o2; } } // list còn có bản ghi BLOCK / ENDBLK, không nằm trong danh sách sở hữu
       return list;
     };
     const dbc = new Map(); for (const o of objs.values()) if (o.type === 'DBCOLOR' && o.cmc && o.cmc.rgb != null) dbc.set(o.handle, o.cmc.rgb);

@@ -594,7 +594,9 @@
     /* Liên kết gốc của AutoCAD: mỗi vòng biên ghi 97 + 330 (handle đối tượng tạo nên vòng đó), HATCH 71 = 1,
        đối tượng biên có nhóm {ACAD_REACTORS} trỏ về mặt cắt. */
     const lovVp = new Map(); for (const L of doc.layouts) for (const v of L.ents) if (v.type === 'vport' && v.lov && Object.keys(v.lov).length) lovVp.set(v, null);
-    const refOf = (o) => { let h = refH.get(o); if (!h) { h = H(); preH.set(o, h); refH.set(o, h); } return h; };
+    /* Khung nhìn cả tờ giấy của mỗi layout phải có handle nhỏ hơn mọi đối tượng của layout: DWG 2000 xếp theo handle, khung đầu tiên là khung cả tờ */
+    let sheetVp = null; const sheetOf = (L) => (sheetVp && sheetVp.get(L)) || { layer: '0' };
+    const refOf = (o) => { let h = refH.get(o); if (!h) { if (!sheetVp) sheetVp = new Map((doc.layouts || []).map((L) => { const v = { layer: '0' }; preH.set(v, H()); return [L, v]; })); h = H(); preH.set(o, h); refH.set(o, h); } return h; };
     const preH = new Map(), refH = new Map(), hatchIds = new Map(), hatchNat = new Map(), reactors = new Map();
     // Có đối tượng cần handle định sẵn (biên mặt cắt, nhóm, ràng buộc): cấp cho cả bản vẽ theo thứ tự vẽ — trong DWG thứ tự vẽ là thứ tự handle
     if ((S && S.gr && S.gr.length) || (doc.cons && doc.cons.length) || doc.cp || [doc.model, ...doc.layouts.map((l) => l.ents)].some((l) => l.some((e) => e.type === 'hatch' && e.assoc))) for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) for (const e of list) refOf(e);
@@ -819,7 +821,7 @@
     };
     const writeOverallVp = (lo, owner) => {
       const L = lo.L; const c = { x: L.w / 2, y: L.h / 2 };
-      vportRec({ layer: '0' }, owner, 1, c, L.w * 1.05, L.h * 1.05, c, L.h * 1.05, false);
+      vportRec(sheetOf(L), owner, 1, c, L.w * 1.05, L.h * 1.05, c, L.h * 1.05, false);
     };
     const writeEnt = (e, owner, paper, lay) => {
       switch (e.type) {
