@@ -14,10 +14,10 @@
   /** Các phần để vẽ: [đa tuyến hoặc spline, mũi tên (kích thước chỉ có hình)]; null: đa tuyến thường, vẽ thẳng */
   function parts(e, doc) {
     const L = e.ldr; if (!L || !CAD.Native || !CAD.Native.leader(e)) return null; if (!L.arr && L.path !== 1) { if (!(L.ov && +L.ov.dimclrd) && !L.dst) return null; }
-    doc = doc || CAD.curDoc; const v = vars(e, doc), key = JSON.stringify([e.pts, v, L.arr, L.path, e.layer, e.color, e.lt, e.lw, e.lts, e.tr, (doc && doc.blockVer) || 0]), c = memo.get(e); if (c && c.key === key) return c.v;
+    doc = doc || CAD.curDoc; const v = vars(e, doc), key = JSON.stringify([e.pts, e.zv, v, L.arr, L.path, e.layer, e.color, e.lt, e.lw, e.lts, e.tr, (doc && doc.blockVer) || 0]), c = memo.get(e); if (c && c.key === key) return c.v;
     const color = v.col ? (v.col === 256 ? 'BYLAYER' : v.col) : e.color, P = e.pts.map((p) => ({ x: p.x, y: p.y })).filter((p, i, a) => !i || !G.eq(p, a[i - 1], 1e-12)); let R = null;
     if (P.length > 1) {
-      const d = G.dist(P[0], P[1]), arr = !!L.arr && v.asz > 0 && d >= 2 * v.asz * (1 - 1e-9), own = {}; for (const k of ['id', 'layer', 'lt', 'lw', 'lts', 'tr', 'clipP', 'zr']) if (e[k] !== undefined) own[k] = e[k]; own.color = color;
+      const d = G.dist(P[0], P[1]), arr = !!L.arr && v.asz > 0 && d >= 2 * v.asz * (1 - 1e-9), own = {}; for (const k of ['id', 'layer', 'lt', 'lw', 'lts', 'tr', 'clipP', 'zr', 'zv']) if (e[k] !== undefined) own[k] = e[k]; own.color = color;
       const Q = P.slice(), out = []; let g = null;
       if (arr) { g = { lines: [], arcs: [], arrows: [], texts: [] }; const u = G.norm(G.sub(P[0], P[1])); Q[0] = G.sub(P[0], G.mul(u, E.Arrows.put(g, v.blk, doc, v.asz, P[0], u) * v.asz)); }
       if (L.path === 1) { const s = CAD.Curves.fitAcad(Q, { t0: G.sub(Q[1], Q[0]), t1: G.sub(Q[Q.length - 1], Q[Q.length - 2]) }); if (s) out.push(Object.assign({ type: 'spline' }, s, own)); }

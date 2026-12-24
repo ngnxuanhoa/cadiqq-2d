@@ -477,7 +477,7 @@
       if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK') x.tr = e.tr;
       if (x.lt === 'BYBLOCK') x.lt = e.lt;
       if (x.lw === -2) x.lw = e.lw;
-      if (x.type === 'insert' && flatten) { const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of expand(x, d, true, depth + 1)) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }) : y); } // cao độ theo toạ độ khối e
+      if (x.type === 'insert' && flatten) { const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of expand(x, d, true, depth + 1)) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}) : y); } // cao độ theo toạ độ khối e
       else out.push(x);
     }
     if (flatten && e.clip && CAD.XClip.active(e.clip)) out = CAD.XClip.apply(out, e, m, d); // XCLIP: chỉ giữ phần trong đường cắt (phá vỡ khối thì trả về đủ như AutoCAD)

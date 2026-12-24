@@ -239,3 +239,18 @@ body.ownTitle .tbCtl { width: calc(100vw - env(titlebar-area-width, calc(100vw -
 .relNotes p { margin: 4px 0; }
 .relNotes code { background: rgba(127,127,127,.18); padding: 0 3px; border-radius: 3px; }
 .relNotes a { color: var(--accent, #4ea1ff); }
+
+/* Soạn chữ nhiều dòng (MTEXT) */
+.mtDlg { width: min(880px, 86vw); display: flex; flex-direction: column; gap: 8px; }
+.mtBar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.mtBar .mtB { min-width: 28px; padding: 3px 6px; }
+.mtBar .mtB.on { outline: 1px solid var(--accent, #4aa3ff); background: rgba(74, 163, 255, .25); }
+.mtEd { min-height: 170px; max-height: 42vh; overflow: auto; background: #1c2129; border: 1px solid var(--line); padding: 8px 10px; white-space: pre-wrap; word-break: break-word; line-height: 1.35; font-family: Arial, sans-serif; font-size: 18px; outline: none; cursor: text; user-select: text; tab-size: 4; }
+.mtEd:focus { border-color: var(--accent, #4aa3ff); }
+.mtEd .cb { border-top: 1px dashed var(--muted); margin-top: 6px; padding-top: 6px; }
+.mtEd .frac { border: 1px solid var(--line); border-radius: 3px; padding: 0 2px; }
+.mtOpt { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: end; }
+.mtF { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.mtF span { color: var(--muted); }
+.mtF.chk { flex-direction: row; align-items: center; }
+.mtF input[type=number] { width: 92px; }

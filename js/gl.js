@@ -756,7 +756,7 @@
       const adv = AT && ((ch) => AT.adv(ch)), glyph = AT && ((ch) => AT.glyph(ch)), kern = AT && ((x, y) => AT.kern(x, y));
       let CP = null; // vùng cắt XCLIP của đối tượng con đang ghi (chữ, mặt cắt, kích thước vắt qua đường cắt)
       /** MTEXT có định dạng riêng từng đoạn → các mẩu chữ + nét gạch; undefined: chữ thường; null: có ký tự chưa có ô trong atlas */
-      const richOf = (x) => { const R = x.mt && CAD.MText ? CAD.MText.parts(x, doc) : null; if (!R) return undefined; for (const q of R.texts) if (!(CAD.SHX && CAD.SHX.fontOf(q, doc)) && (!AT || !AT.glyphsOk(q.text))) return null; return R; };
+      const richOf = (x) => { if (x.mt && CAD.MText && CAD.MText.masked(x)) return null; /* có nền che: Canvas2D vẽ theo thứ tự đối tượng */ const R = x.mt && CAD.MText ? CAD.MText.parts(x, doc) : null; if (!R) return undefined; for (const q of R.texts) if (!(CAD.SHX && CAD.SHX.fontOf(q, doc)) && (!AT || !AT.glyphsOk(q.text))) return null; return R; };
       const pushText = (x, owner, color) => {
         const R = richOf(x); if (R === null) return false;
         if (R) {
@@ -980,7 +980,7 @@
           const jobs = [];
           const prep = (x) => {
             const xt = x.type; let j = null;
-            if (SIMPLE[xt]) j = isWide(x) && !wideOk(x) ? null : 1; else if (AT && TEXTY[xt]) j = !x.text || AT.glyphsOk(asText(x).text) ? 1 : null;
+            if (SIMPLE[xt]) j = isWide(x) && !wideOk(x) ? null : 1; else if (AT && TEXTY[xt]) j = !x.text || (AT.glyphsOk(asText(x).text) && richOf(asText(x)) !== null) ? 1 : null;
             else if (xt === 'hatch') j = prepHatch(x); else if (DIMS[xt]) j = prepDim(x);
             return j;
           };

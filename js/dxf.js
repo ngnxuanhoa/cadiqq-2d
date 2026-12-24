@@ -109,11 +109,24 @@
   const isCdim = (rec) => rec.type === 'DIMENSION' && String(gv(rec, 8, '')).toUpperCase() === '*ADSK_CONSTRAINTS';
   function convert(rec, ctx) {
     const r = convert0(rec, ctx);
-    const zz = r.length ? elevOf(rec) : null; if (zz) for (const e of r) e.zr = zz; // cao độ [đầu, cuối]: hình vẫn vẽ phẳng, chỉ dùng cho mặt cắt trước/sau của XCLIP
+    const zz = r.length ? elevOf(rec) : null; if (zz) for (const e of r) { e.zr = zz; const zv = zz[0] !== zz[1] && slopeOf(rec, e); if (zv) e.zv = zv; } // zv: cao độ từng đỉnh (đa tuyến 3D, đường dẫn) hoặc từng đỉnh điều khiển (spline); cao độ [đầu, cuối]: hình vẫn vẽ phẳng, chỉ dùng cho mặt cắt trước/sau của XCLIP
     if (ctx.annE && r.length === 1 && /^(MTEXT|TEXT|INSERT|TOLERANCE)$/.test(rec.type)) ctx.annE.set(String(gv(rec, 5, '')).trim().toUpperCase(), r[0]); // đường dẫn (LEADER) trỏ tới chú thích theo handle
     return r;
   }
+  /** Cao độ từng đỉnh của đối tượng nghiêng theo Z; null: đoạn thẳng (đã có hai đầu) hoặc số đỉnh không khớp */
+  function slopeOf(rec, e) {
+    const L = rec.type === 'POLYLINE' ? rec.vertices.filter((v) => !((pi(gv(v, 70, '0')) || 0) & 16)).map((v) => gn(v, 30, 0)) : rec.type === '3DFACE' ? [30, 31, 32, 33].map((c) => gn(rec, c, 0)) : gAll(rec, 30).map(pf);
+    const n = e.type === 'pline' ? e.pts.length : e.type === 'spline' ? e.ctrl.length : -1; if (rec.type === 'SPLINE' && L.length !== n && e.fit && e.type === 'spline') { // chỉ có điểm đi qua: tìm cao độ đỉnh điều khiển sao cho đường cong đi đúng cao độ các điểm
+      const Z = gAll(rec, 31).map(pf), m = Z.length, CV = CAD.Curves; if (m < 2 || e.fit.length !== m || n !== m + 2 || !Z.every((z) => isFinite(z))) return null;
+      const us = [...new Set(e.knots)], C = [Z[0], ...Z, Z[m - 1]]; if (us.length !== m) return null; C[1] = Z[0] + (Z[1] - Z[0]) / 3; C[m] = Z[m - 1] - (Z[m - 1] - Z[m - 2]) / 3;
+      for (let k = 0; k < 80; k++) { const s = { deg: e.deg, knots: e.knots, ctrl: C.map((z) => ({ x: z, y: 0 })) }; let w = 0; for (let i = 1; i < m - 1; i++) { const d = Z[i] - CV.sPt(s, us[i]).x; C[i + 1] += d; w = Math.max(w, Math.abs(d)); } if (w < 1e-9) break; } return C;
+    }
+    if (rec.type === 'SPLINE' && L.length < n && L.length + e.deg === n) L.push(...L.slice(0, e.deg)); return L.length === n && L.every((z) => isFinite(z)) ? L : null;
+  }
+  const range = (Z) => { let lo = Infinity, hi = -Infinity; for (const z of Z) { if (z < lo) lo = z; if (z > hi) hi = z; } return hi >= lo && hi < 1e15 && lo > -1e15 && (Math.abs(lo) > 1e-9 || Math.abs(hi) > 1e-9) ? [lo, hi] : null; };
   function elevOf(rec) {
+    if (rec.type === 'POLYLINE' && (pi(gv(rec, 70, '0')) || 0) & 8) return range(rec.vertices.map((v) => gn(v, 30, 0)));
+    if (rec.type === '3DFACE') return range([30, 31, 32, 33].map((c) => gn(rec, c, 0)));
     if (rec.type === 'SPLINE' || rec.type === 'LEADER') { let lo = Infinity, hi = -Infinity; for (const x of rec.g) if (x[0] === 30 || (x[0] === 31 && rec.type === 'SPLINE')) { const z = pf(x[1]); if (z < lo) lo = z; if (z > hi) hi = z; } return hi >= lo && hi < 1e15 && lo > -1e15 && (Math.abs(lo) > 1e-9 || Math.abs(hi) > 1e-9) ? [lo, hi] : null; } // thấp nhất, cao nhất
     if (!/^(LINE|CIRCLE|ARC|ELLIPSE|POINT|MTEXT|TEXT|INSERT|LWPOLYLINE|POLYLINE|HATCH|SOLID|TRACE|DIMENSION|TOLERANCE)$/.test(rec.type) || (rec.type === 'POLYLINE' && gn(rec, 70, 0) & 88)) return null; let a = gn(rec, 30, gn(rec, 38, 0)), b = rec.type === 'LINE' ? gn(rec, 31, 0) : a;
     if (!isFinite(a) || !isFinite(b) || (Math.abs(a) <= 1e-9 && Math.abs(b) <= 1e-9)) return null; if (!(Math.abs(a) < 1e15 && Math.abs(b) < 1e15)) return null; if (/^(CIRCLE|ARC|TEXT|INSERT|LWPOLYLINE|POLYLINE|HATCH|SOLID|TRACE)$/.test(rec.type) && gn(rec, 230, 1) < 0) { a = -a; b = -b; } return [a, b];
@@ -624,6 +637,7 @@
     doc.blocks[name] = { name, base: { x: 0, y: 0 }, ents: r.ents };
     const O = { hex: s, f: pi(gv(rec, 70, '2')) || 0, m: pi(gv(rec, 71, '0')) || 0, n: r.ents.length }; const xi = rec.g.findIndex((x) => x[0] === 1001 && String(x[1]).trim() === 'ACAD');
     if (xi >= 0) { O.x = []; for (let i = xi + 1; i < rec.g.length && rec.g[i][0] !== 1001; i++) O.x.push([rec.g[i][0], rec.g[i][1]]); }
+    { const z = new DataView(u8.buffer).getFloat64(18, true), zz = range([z]); if (zz) o.zr = zz; } // cao độ nằm trong dữ liệu (góc thứ nhất)
     return [Object.assign(o, { type: 'insert', name, p: r.p, sx: 1, sy: 1, rot: 0, ole: O })];
   }
   /* ----- Giữ đối tượng gốc của AutoCAD (MTEXT, LEADER, MLINE, OLE2FRAME) để lưu lại đúng loại -----
@@ -688,7 +702,7 @@
       const C = [0, 1, 2, 3].map((k) => ({ x: dv.getFloat64(2 + k * 24, true), y: dv.getFloat64(10 + k * 24, true) })), x0 = Math.min(...C.map((q) => q.x)), y0 = Math.min(...C.map((q) => q.y));
       const D = C.map((q) => ({ x: e.p.x + (q.x - x0) * e.sx, y: e.p.y + (q.y - y0) * e.sy })), same = D.every((q, i) => q.x === C[i].x && q.y === C[i].y); let hex = O.hex;
       if (!same) { D.forEach((q, k) => { dv.setFloat64(2 + k * 24, q.x, true); dv.setFloat64(10 + k * 24, q.y, true); }); hex = [...u].map((x) => HEXU[x]).join('') + hex.slice(196); }
-      return { hex, a: D[0], b: D[2], f: O.f, m: O.m, x: NEAR(e.sx, 1) && NEAR(e.sy, 1) ? O.x : null };
+      return { hex, a: D[0], b: D[2], z: dv.getFloat64(18, true) || 0, f: O.f, m: O.m, x: NEAR(e.sx, 1) && NEAR(e.sy, 1) ? O.x : null };
     },
     /** Khối ẩn danh chỉ dùng cho các tham chiếu ghi được thành MLINE / OLE: không ghi khối đó → { skip: tên khối, out: tham chiếu → { mln | ole } } */
     inserts(doc) {

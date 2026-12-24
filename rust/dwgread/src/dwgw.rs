@@ -691,12 +691,14 @@ impl<'a> Writer<'a> {
                 if ni { for &i in &ids { d.bl(i); } }
                 if nw { for w in &ws { d.bd(w.0); d.bd(w.1); } }
             }
+            "VERTEX" if ti32(r.n(70, 0.0)) & 32 != 0 => { d.rc(tu32(r.n(70, 0.0))); d.bd3(r.p(10, Z3)); } // đỉnh của đa tuyến 3D
             "VERTEX" => {
                 d.rc(tu32(r.n(70, 0.0))); let p = r.p(10, Z3); d.bd3(p3(p.x, p.y, 0.0)); let sw = r.n(40, 0.0); let ew = r.n(41, 0.0); if sw == ew && sw > 0.0 { d.bd(-sw); } else { d.bd(sw); d.bd(ew); }
                 d.bd(r.n(42, 0.0)); if vv >= 24 { d.bl(0); } d.bd(r.n(50, 0.0) * D2R);
             }
             "POLYLINE" => {
-                d.bsf(r.n(70, 0.0)); d.bsf(r.n(75, 0.0)); d.bd(r.n(40, 0.0)); d.bd(r.n(41, 0.0)); d.bt(r.n(39, 0.0)); d.bd(r.p(10, Z3).z); d.be(r.ext());
+                if ti32(r.n(70, 0.0)) & 8 != 0 { d.rc(0); d.rc(tu32(r.n(70, 0.0)) & 1); } // đa tuyến 3D
+                else { d.bsf(r.n(70, 0.0)); d.bsf(r.n(75, 0.0)); d.bd(r.n(40, 0.0)); d.bd(r.n(41, 0.0)); d.bt(r.n(39, 0.0)); d.bd(r.p(10, Z3).z); d.be(r.ext()); }
                 let e = Sub::default(); let a = self.sub_of.get(&r.h()).unwrap_or(&e);
                 if vv >= 18 { d.bl(a.sub.len() as i32); for &x in &a.sub { hw.h(3, self.recs[x].h()); } } else { hw.h(4, a.sub.first().map(|&x| self.recs[x].h()).unwrap_or(0)); hw.h(4, a.sub.last().map(|&x| self.recs[x].h()).unwrap_or(0)); }
                 hw.h(3, a.seq.map(|x| self.recs[x].h()).unwrap_or(0));
@@ -859,7 +861,7 @@ impl<'a> Writer<'a> {
         let r = &self.recs[ri]; let mut ty = r.ty.clone(); let mut dt: Option<&str> = None;
         if ty == "DIMENSION" { let t = DIM_T[(ti32(r.n(70, 0.0)) & 7) as usize]; dt = Some(t); ty = t.into(); }
         if ty == "INSERT" && (r.n(70, 1.0) > 1.0 || r.n(71, 1.0) > 1.0) { ty = "MINSERT".into(); }
-        let tn = self.type_num(&ty); let kind: String = if dt.is_some() { "DIMENSION".into() } else if ty == "MINSERT" { "INSERT".into() } else { ty.clone() };
+        let f70 = ti32(self.recs[ri].n(70, 0.0)); let tn = if ty == "POLYLINE" && f70 & 8 != 0 { 16 } else if ty == "VERTEX" && f70 & 32 != 0 { 11 } else { self.type_num(&ty) }; let kind: String = if dt.is_some() { "DIMENSION".into() } else if ty == "MINSERT" { "INSERT".into() } else { ty.clone() };
         if tn == 0 || !has_enc(&kind) { return false; }
         let (mut d, mut hw) = self.ent_start(tn, r, &ctx);
         self.enc(&kind, &mut d, r, &mut hw, ty == "MINSERT");

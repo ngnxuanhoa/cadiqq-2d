@@ -119,7 +119,7 @@
       : RS ? (c, v) => { cur.put(0, c); const r = Math.round(v); if (Number.isFinite(r) && Math.abs(r) < 1e21) cur.put(2, r); else cur.str(String(r)); }
         : (c, v) => { cur.push(String(c).padStart(3, ' '), String(Math.round(v))); };
     const wp = (c, p, z) => { w(c, p.x); w(c + 10, p.y); w(c + 20, z || 0); };
-    const zBlk = CAD.XClip ? CAD.XClip.depthBlocks(doc) : new Set(); let zOn = false; const zOf = (e, i) => (zOn && e.zr ? e.zr[i || 0] : 0), zAt = (e, i, n) => (zOn && e.zr ? e.zr[0] + ((e.zr[1] - e.zr[0]) * i) / Math.max(1, n - 1) : 0); // cao độ: chỉ giữ cho nội dung khối có mặt cắt trước/sau
+    const zBlk = CAD.XClip ? CAD.XClip.depthBlocks(doc) : new Set(); let zOn = false; const zOf = (e, i) => (zOn && e.zr ? e.zr[i || 0] : 0), zAt = (e, i, n) => (zOn && e.zv && e.zv.length === n ? e.zv[i] : zOn && e.zr ? e.zr[0] + ((e.zr[1] - e.zr[0]) * i) / Math.max(1, n - 1) : 0); // cao độ: chỉ giữ cho nội dung khối có mặt cắt trước/sau
     let nWipe = 0; // số vùng che đã ghi (cần lớp WIPEOUT + WIPEOUTVARIABLES)
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
     const xd = (obj) => { const js = JSON.stringify(obj); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 80) w(1000, js.slice(k, k + 80)); };
@@ -852,6 +852,11 @@
             e.pts.forEach((q, i) => wp(10, q, zAt(e, i, e.pts.length))); if (t) w(340, refOf(t)); w(210, 0); w(220, 0); w(230, LD.nz || 1); v3(211, LD.xd); v3(212, LD.io); v3(213, LD.ep);
             E.dimXdata(LD, w, wi, (n) => { const b = n && brByName.get(U(n)); return b ? b.h : null; }); break;
           } }
+          if (zOn && e.zv && e.zv.length === e.pts.length) { // nghiêng theo Z: đa tuyến 3D
+            const ph = common('POLYLINE', e, owner, paper, lay); w(100, 'AcDb3dPolyline'); wi(66, 1); w(10, 0); w(20, 0); w(30, 0); wi(70, 8 | (e.closed ? 1 : 0)); const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...(e.tr != null ? { tr: e.tr } : {}) };
+            e.pts.forEach((p, i) => { common('VERTEX', { ...o }, ph, paper, lay); w(100, 'AcDbVertex'); w(100, 'AcDb3dPolylineVertex'); wp(10, p, e.zv[i]); wi(70, 32); });
+            w(0, 'SEQEND'); w(5, H()); w(330, ph); w(100, 'AcDbEntity'); if (paper) wi(67, 1); w(8, cln(lay || e.layer || '0')); break;
+          }
           const cv = e.crv && !vidOf(e) ? CAD.Curves.frameOf(e) : null;
           if (cv) { // đã làm cong bằng PEDIT Fit / Spline: đa tuyến kiểu cũ như AutoCAD
             const ph = common('POLYLINE', e, owner, paper, lay); w(100, 'AcDb2dPolyline'); wi(66, 1); w(10, 0); w(20, 0); w(30, zOf(e)); wi(70, (e.closed ? 1 : 0) | (cv.k === 'fit' ? 2 : 4) | (e.ltgen ? 128 : 0));
@@ -886,9 +891,9 @@
           // spline kín tuần hoàn → dạng kẹp hai đầu tương đương (AutoCAD đọc chắc chắn); điểm đi qua & dạng gốc giữ trong XDATA
           const CV = CAD.Curves; const [u0, u1] = CV.sDom(e); const S = e.periodic ? CV.subSpline(e, u0, u1) : e;
           const rat = !!(S.w && S.w.some((x) => Math.abs(x - 1) > 1e-12)); const closed = CV.sClosedGeom(e);
-          common('SPLINE', e, owner, paper, lay); w(100, 'AcDbSpline'); w(210, 0); w(220, 0); w(230, 1);
-          const F = e.kp != null && e.fit && !rat && S.deg === 3 && (e.kp === 0 || (opts && opts.fitKp && !e.closed)) && !(e.closed && !e.t0 && !e.t1) ? (e.closed ? [...e.fit, e.fit[0]] : e.fit) : null, tv = (c, t) => { w(c, t.x); w(c + 10, t.y); w(c + 20, 0); }; // điểm đi qua, tiếp tuyến: AutoCAD sửa tiếp được. AutoCAD dựng lại hình từ các điểm này (DXF: luôn theo dây cung): chỉ ghi khi hình không đổi
-          wi(70, 8 | (rat ? 4 : 0) | (closed && !e.periodic ? 1 : 0) | (F ? 1024 | [32, 64, 128][e.kp] : 0)); wi(71, S.deg); wi(72, S.knots.length); wi(73, S.ctrl.length); wi(74, F ? F.length : 0);
+          common('SPLINE', e, owner, paper, lay); w(100, 'AcDbSpline'); const tilt = zOn && e.zv && e.zv.length === S.ctrl.length; if (!tilt) { w(210, 0); w(220, 0); w(230, 1); } // nghiêng theo Z: không còn phẳng
+          const F = !tilt && e.kp != null && e.fit && !rat && S.deg === 3 && (e.kp === 0 || (opts && opts.fitKp && !e.closed)) && !(e.closed && !e.t0 && !e.t1) ? (e.closed ? [...e.fit, e.fit[0]] : e.fit) : null, tv = (c, t) => { w(c, t.x); w(c + 10, t.y); w(c + 20, 0); }; // điểm đi qua, tiếp tuyến: AutoCAD sửa tiếp được. AutoCAD dựng lại hình từ các điểm này (DXF: luôn theo dây cung): chỉ ghi khi hình không đổi
+          wi(70, (tilt ? 0 : 8) | (rat ? 4 : 0) | (closed && !e.periodic ? 1 : 0) | (F ? 1024 | [32, 64, 128][e.kp] : 0)); wi(71, S.deg); wi(72, S.knots.length); wi(73, S.ctrl.length); wi(74, F ? F.length : 0);
           w(42, F ? 1e-9 : 1e-10); w(43, 1e-10);
           if (F) { w(44, 1e-10); const t0 = e.t0 || (e.closed ? e.t1 : null), t1 = e.t1 || (e.closed ? t0 : null); if (t0) tv(12, t0); if (t1) tv(13, t1); }
           for (const k of S.knots) w(40, k);
@@ -943,7 +948,7 @@
             for (const V of q.v) { wp(11, V.p); wp(12, V.d); wp(13, V.m); for (const L1 of V.e) { wi(74, L1.length); for (const x of L1) w(41, x); wi(75, 0); } } break;
           }
           if (nat && nat.ole) {
-            const o = nat.ole; common('OLE2FRAME', e, owner, paper, lay); w(100, 'AcDbOle2Frame'); wi(70, o.f); w(3, 'OLE'); wp(10, o.a); wp(11, o.b); wi(71, o.m); wi(72, paper ? 1 : 0); wi(73, 0); wi(90, o.hex.length / 2);
+            const o = nat.ole; common('OLE2FRAME', e, owner, paper, lay); w(100, 'AcDbOle2Frame'); wi(70, o.f); w(3, 'OLE'); wp(10, o.a, o.z); wp(11, o.b, o.z); wi(71, o.m); wi(72, paper ? 1 : 0); wi(73, 0); wi(90, o.hex.length / 2);
             for (let i = 0; i < o.hex.length; i += 254) w(310, o.hex.slice(i, i + 254)); w(1, 'OLE'); if (o.x) { w(1001, 'ACAD'); for (const [c, v] of o.x) (c === 1070 || c === 1071 ? wi : w)(c, v); } break;
           }
           if (NI.skip.has(U(e.name)) && !brByName.has(U(e.name))) { const b = doc.blocks[U(e.name)]; anonQueue.push({ br: addBR(b.name, { base: b.base || { x: 0, y: 0 } }), ents: b.ents }); }

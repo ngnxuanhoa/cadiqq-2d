@@ -619,6 +619,7 @@
         }
         const ent = this.pick(sx, sy);
         if (ent && ent.type === 'insert' && this.doc.isEditable(ent) && CAD.Blocks.attDefs(this.doc.blocks[String(ent.name).toUpperCase()]).some((a) => !a.constant)) { this.ui.attEditDialog(ent); return; } // nhấp đúp khối có thuộc tính: sửa giá trị
+        if (ent && ent.type === 'text' && this.doc.isEditable(ent)) { this.ui.mtextDialog({ e: ent }); return; } // nhấp đúp chữ: soạn nội dung
         if (ent) { this.selection.clear(); this.selection.add(ent.id); this.ui.toggleProps(true); this.onSelChange(); }
       });
       cv.addEventListener('mousedown', (e) => { if (e.button === 1) { const now = performance.now(); if (now - (this._mmT || 0) < 350) this.view.zoomExtents(); this._mmT = now; } });

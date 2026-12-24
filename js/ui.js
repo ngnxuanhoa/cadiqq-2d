@@ -28,6 +28,7 @@
     ELLIPSE: '<ellipse cx="12" cy="12" rx="9" ry="5.5"/>',
     SPLINE: '<path d="M3 17c3-10 6-10 9-3s6 7 9-6"/><circle cx="3" cy="17" r="1.2"/><circle cx="12" cy="14" r="1.2"/><circle cx="21" cy="8" r="1.2"/>',
     TEXT: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+    MTEXT: '<path d="M4 6V4h9v2M8.5 4v9M6.5 13h4"/><path d="M15 6h6M15 10h6M4 17h17M4 21h12"/>', LEADER: '<path d="M4 20L13 8h4"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M18 5v6M18 5h3M18 8h2"/>',
     POINT: '<path d="M12 7v10M7 12h10"/><circle cx="12" cy="12" r="1.5"/>',
     GCSMOOTH: '<path d="M3 20h6c6 0 5-15 12-15"/><circle cx="9" cy="20" r="1.8"/>', GCCOINCIDENT: '<path d="M4 4l7 7M20 4l-7 7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 15v6"/>', GCCOLLINEAR: '<path d="M3 21l7-7M14 10l7-7"/>', GCCONCENTRIC: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', GCFIX: '<rect x="5" y="11" width="14" height="9"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', GCPARALLEL: '<path d="M5 20L13 4M11 20l8-16"/>', GCPERPENDICULAR: '<path d="M3 20h18M12 20V4"/>', GCHORIZONTAL: '<path d="M3 12h18M3 8v8M21 8v8"/>', GCVERTICAL: '<path d="M12 3v18M8 3h8M8 21h8"/>', GCTANGENT: '<path d="M3 20h18"/><circle cx="12" cy="13" r="7"/>', GCEQUAL: '<path d="M5 9h14M5 15h14"/>', GCSYMMETRIC: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', AUTOCONSTRAIN: '<path d="M4 20h10V8M4 20V8h10"/><path d="M19 3v6M16 6h6"/>', DELCONSTRAINT: '<path d="M5 8h14M5 14h8M15 15l6 6M21 15l-6 6"/>', CONSTRAINTBAR: '<rect x="3" y="8" width="8" height="8"/><rect x="13" y="8" width="8" height="8"/>',
     MOVE: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
@@ -163,7 +164,7 @@
     home: [
       { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['REGION', 'Region']] },
       { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BLEND', 'Blend'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['SPLINEDIT', 'Edit Spline']] },
-      { t: 'Chú thích', big: [['TEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
+      { t: 'Chú thích', big: [['MTEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['TEXT', 'Single Line'], ['LEADER', 'Leader'], ['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
       { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
       { t: 'Thuộc tính', big: [['MATCHPROP', 'Match Properties']], custom: 'props' },
@@ -181,7 +182,8 @@
       { t: 'Nhập', big: [['OPEN', 'Mở DXF/DWG']] },
     ],
     annotate: [
-      { t: 'Chữ', big: [['TEXT', 'Text']] },
+      { t: 'Chữ', big: [['MTEXT', 'Multiline Text']], sm: [['TEXT', 'Single Line'], ['TEXTEDIT', 'Edit'], ['STYLE', 'Text Style']] },
+      { t: 'Đường dẫn', big: [['LEADER', 'Leader']] },
       { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMSTYLE', 'Dim Style'], ['DIMTEDIT', 'Text Edit'], ['DIMOVERRIDE', 'Override']] },
       { t: 'Dung sai', big: [['TOLERANCE', 'GD&T']], sm: [['DIMTOL', 'Dung sai KT'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
       { t: 'Mẫu chuyên ngành', big: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
@@ -582,7 +584,7 @@
         }
         case 'text': {
           const ta = h('textarea', { style: 'width:100%;height:48px;background:#1c2129;color:inherit;border:1px solid var(--line);font:inherit' }); ta.value = e.text;
-          ta.addEventListener('change', () => app.commit('PROPS', () => { e.text = ta.value; })); row('Nội dung', ta);
+          ta.addEventListener('change', () => app.commit('PROPS', () => { e.text = ta.value; })); row('Nội dung', ta); if (CAD.MEdit) row('', h('button', { class: 'btn', onclick: () => this.mtextDialog({ e }) }, 'Soạn chữ…'));
           { const TL = CAD.Syms.textList(d); const ss = h('select'); for (const t of TL) ss.append(h('option', { value: t.n }, t.n)); const cu = TL.find((t) => t.n.toUpperCase() === String(e.style || 'Standard').toUpperCase());
             if (!cu && e.style) ss.append(h('option', { value: e.style }, e.style)); ss.value = cu ? cu.n : (e.style || TL[0].n);
             ss.addEventListener('change', () => app.commit('PROPS', () => { const t = TL.find((x) => x.n === ss.value); if (!t || t.n.toUpperCase() === 'STANDARD') delete e.style; else e.style = t.n; if (t) { if (t.wf && t.wf !== 1) e.wf = t.wf; else delete e.wf; if (+t.ob) e.ob = +t.ob; else delete e.ob; } }));
@@ -871,6 +873,50 @@
       m.onkeydown = (ev) => { if (ev.key === 'Escape') close(); ev.stopPropagation(); };
       setTimeout(() => { const f = box.querySelector('input,select'); if (f) f.focus(); }, 0);
       return close;
+    }
+    /** Ô soạn chữ nhiều dòng, định dạng từng đoạn. o: { e: đối tượng, isNew: chưa có trong bản vẽ, done(e) } */
+    mtextDialog(o) {
+      const app = this.app, d = app.doc, ME = CAD.MEdit, e = o.e, m = e.mt || {}, F4 = (x) => String(+(+x || 0).toFixed(6)), colorOf = (c) => (c === 'BYLAYER' || c === 'BYBLOCK' ? d.colorOf(Object.assign({}, e, { color: c === 'BYLAYER' ? 'BYLAYER' : e.color })) : typeof c === 'number' ? CAD.ACI[c] : c);
+      if (!o.isNew && !d.isEditable(e)) { app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
+      const M0 = ME.read(e, d), el = h('div', { 'data-noi18n': true }), hold = (b) => { b.addEventListener('mousedown', (ev) => ev.preventDefault()); return b; };
+      const btn = (t, title, fn, css) => hold(h('button', { class: 'btn mtB', type: 'button', title, style: css || '', onclick: () => { fn(); } }, t));
+      const fonts = ['Arial', 'Arial Narrow', 'Calibri', 'Courier New', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Verdana']; for (const P of M0) for (const q of P.ch) { const n = q.st.raw && q.st.raw.split('|')[0]; if (n && !fonts.includes(n)) fonts.push(n); }
+      const fs = h('select', { title: 'Phông', 'data-noi18n': true, style: 'width:130px' }, h('option', { value: '' }, CAD.t('Theo kiểu chữ')), ...fonts.map((f) => h('option', { value: f }, f))), hh = h('input', { type: 'number', step: 'any', min: 0, title: 'Chiều cao chữ', style: 'width:72px' });
+      const cs = h('select', { title: 'Màu', style: 'width:120px' }, h('option', { value: '' }, 'Theo đối tượng'), h('option', { value: 'BYLAYER' }, 'ByLayer'), ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => h('option', { value: i, style: `color:${CAD.ACI[i]}` }, `■ ${i} ${CAD.aciName[i]}`)), h('option', { value: '#' }, 'Màu RGB')), cp = h('input', { type: 'color', title: 'Màu RGB', value: '#ff0000', style: 'width:34px;padding:1px' });
+      let ed = null; const B = {}, sync = () => {
+        if (!ed) return; const { st, p } = ed.cur(), n = st.raw ? st.raw.split('|')[0] : ''; if (n && ![...fs.options].some((x) => x.value === n)) fs.append(h('option', { value: n }, n)); fs.value = n; if (document.activeElement !== hh) hh.value = F4(st.h);
+        const c = st.col; if (typeof c === 'number' && c > 9 && ![...cs.options].some((x) => x.value === String(c))) cs.append(h('option', { value: c, style: `color:${CAD.ACI[c]}` }, `■ ${c}`)); cs.value = c == null || c === 'BYBLOCK' ? '' : typeof c === 'string' && c[0] === '#' ? '#' : String(c); if (typeof c === 'string' && c[0] === '#') cp.value = c;
+        for (const k of ['b', 'i', 'u', 'o', 'k']) B[k].classList.toggle('on', !!st[k]); for (const k of ['l', 'c', 'r']) B['q' + k].classList.toggle('on', p.q === k);
+      };
+      const shx = (f) => /\.shx/i.test(f); fs.addEventListener('change', () => ed.format(Object.assign({ raw: fs.value || null }, shx(fs.value) ? { b: false, i: false } : {}))); hh.addEventListener('change', () => { const v = parseFloat(hh.value); if (v > 0) ed.format({ h: v }); });
+      cs.addEventListener('change', () => ed.format({ col: cs.value === '' ? null : cs.value === '#' ? cp.value : /^\d+$/.test(cs.value) ? +cs.value : cs.value })); cp.addEventListener('change', () => ed.format({ col: cp.value }));
+      B.b = btn('B', 'Đậm (Ctrl+B)', () => ed.toggle('b'), 'font-weight:700'); B.i = btn('I', 'Nghiêng (Ctrl+I)', () => ed.toggle('i'), 'font-style:italic'); B.u = btn('U', 'Gạch dưới (Ctrl+U)', () => ed.toggle('u'), 'text-decoration:underline'); B.o = btn('O', 'Gạch trên', () => ed.toggle('o'), 'text-decoration:overline'); B.k = btn('S', 'Gạch ngang', () => ed.toggle('k'), 'text-decoration:line-through');
+      const al = (k, t) => { B['q' + k] = btn({ l: '⇤', c: '↔', r: '⇥' }[k], t, () => ed.para({ q: ed.cur().p.q === k ? null : k })); return B['q' + k]; };
+      const bar = h('div', { class: 'mtBar' }, fs, hh, B.b, B.i, B.u, B.o, B.k, cs, cp, btn('a/b', 'Phân số: chọn chữ dạng a/b, a#b hoặc a^b', () => { if (!ed.stack()) app.print('Chọn chữ có dạng a/b, a#b hoặc a^b để tạo phân số.', 'err'); }), al('l', 'Căn đoạn sang trái'), al('c', 'Căn đoạn vào giữa'), al('r', 'Căn đoạn sang phải'), ...['Ø', '°', '±'].map((c) => btn(c, 'Chèn ký hiệu', () => ed.insert(c))), btn('⇥¶', 'Ngắt cột', () => ed.colBreak()), btn('↶', 'Hoàn tác', () => ed.undo(-1)), btn('↷', 'Làm lại', () => ed.undo(1)));
+      // khung, cột, nền
+      const inp = (v, st) => h('input', Object.assign({ type: 'number', step: 'any', min: 0, value: v == null ? '' : F4(v) }, st || {})), sel = (v, L) => { const s = h('select', {}, ...L.map(([k, t]) => h('option', { value: k }, t))); s.value = String(v); return s; };
+      const C0 = m.col, wI = inp(m.w || 0), jS = sel(`${(e.ha === 4 ? 1 : e.ha || 0)},${e.mt || e.va ? e.va || 3 : 3}`, [['0,3', 'Trên trái'], ['1,3', 'Trên giữa'], ['2,3', 'Trên phải'], ['0,2', 'Giữa trái'], ['1,2', 'Chính giữa'], ['2,2', 'Giữa phải'], ['0,1', 'Dưới trái'], ['1,1', 'Dưới giữa'], ['2,1', 'Dưới phải']]), j0 = jS.value;
+      const kS = sel(!C0 ? '0' : C0.t === 1 ? '1' : C0.a ? '2' : '3', [['0', 'Không chia cột'], ['1', 'Cột tĩnh'], ['2', 'Cột động (cao bằng nhau)'], ...(C0 && C0.t === 2 && !C0.a ? [['3', 'Cột động (cao riêng)']] : [])]), k0 = kS.value;
+      const nI = inp(C0 ? C0.n || 2 : 2, { step: 1, min: 1 }), cw = inp(C0 ? C0.w : m.w > 0 ? m.w : 30 * e.h), cg = inp(C0 ? C0.g : 2.5 * e.h), cH = inp(C0 && C0.H > 0 ? C0.H : 20 * e.h);
+      const b0 = m.bg, on0 = !!(b0 && b0.f & 3), bS = sel(!on0 ? '0' : b0.f & 2 ? '2' : '1', [['0', 'Không'], ['1', 'Tô màu'], ['2', 'Màu nền bản vẽ']]), bC = h('select'), bcs = b0 && b0.tc == null && b0.c != null && b0.c !== 256 && b0.c !== 0 ? b0.c : 1, bF = inp(b0 ? b0.s : 1.5, { min: 1, max: 5, step: 0.1 }), fr = h('input', { type: 'checkbox' }); this.colorOptions(bC, bcs, false); [...bC.options].forEach((x) => { if (x.value === 'MORE') x.remove(); }); if (b0 && (b0.tc != null || b0.c === 256 || b0.c === 0)) { bC.append(h('option', { value: 'KEEP' }, b0.tc != null ? '#' + b0.tc.toString(16).padStart(6, '0') : 'ByLayer')); bC.value = 'KEEP'; } fr.checked = !!(b0 && b0.f & 16);
+      const f = (t, x) => h('label', { class: 'mtF' }, h('span', {}, t), x), colF = [f('Số cột', nI), f('Rộng cột', cw), f('Khoảng cách cột', cg), f('Cao cột', cH)], bgF = [f('Màu nền', bC), f('Hệ số lề nền', bF)], wF = f('Bề rộng khung (0: không giới hạn)', wI);
+      const show = () => { const k = kS.value; wF.style.display = k === '0' ? '' : 'none'; colF.forEach((x, i) => { x.style.display = k === '0' || (i === 0 && k !== '1') || (i === 3 && k === '3') ? 'none' : ''; }); bgF[0].style.display = bS.value === '1' ? '' : 'none'; bgF[1].style.display = bS.value !== '0' || fr.checked ? '' : 'none'; }; for (const x of [kS, bS, fr]) x.addEventListener('change', show);
+      const body = h('div', { class: 'mtDlg' }, bar, el, h('div', { class: 'mtOpt' }, f('Điểm căn', jS), wF, f('Cột', kS), ...colF, f('Nền che', bS), ...bgF, h('label', { class: 'mtF chk' }, fr, h('span', {}, 'Khung quanh chữ')))); show();
+      const opts = () => {
+        const [ha, va] = jS.value.split(',').map(Number), r = {}, P = (x, z) => { const v = parseFloat(x.value); return v > 0 ? v : z; }; if (jS.value !== j0) { r.ha = ha; r.va = va; r.force = true; }
+        if (kS.value === '0') { if (C0) r.col = null; const w = Math.max(0, parseFloat(wI.value) || 0); if (Math.abs(w - (C0 ? -1 : m.w || 0)) > 1e-6) r.w = w; } else if (kS.value === k0 && [nI, cw, cg, cH].every((x) => x.value === x.defaultValue)) { /* giữ nguyên */ } else r.col = Object.assign({}, C0 || {}, { t: kS.value === '1' ? 1 : 2, a: kS.value === '2' ? 1 : 0, n: Math.max(1, Math.round(P(nI, 2))), w: P(cw, 30 * e.h), g: Math.max(0, parseFloat(cg.value) || 0), H: kS.value === '3' ? 0 : P(cH, 20 * e.h), f: (C0 && C0.f) || 0, h: kS.value === '3' ? C0.h : [] });
+        const fl = (bS.value === '1' ? 1 : bS.value === '2' ? 3 : 0) | (fr.checked ? 16 : 0), s = Math.min(5, Math.max(1, P(bF, 1.5))), f0 = b0 ? (b0.f & 2 ? 3 : b0.f & 1) | (b0.f & 16) : 0;
+        if (!fl) { if (b0) r.bg = null; } else if (!b0 || fl !== f0 || Math.abs(s - b0.s) > 1e-6 || (bC.value !== 'KEEP' && +bC.value !== b0.c)) r.bg = Object.assign({}, bC.value === 'KEEP' ? b0 : {}, { f: fl, s }, bC.value === 'KEEP' ? {} : { c: +bC.value }); return r;
+      };
+      const save = () => {
+        const M = ed.model(), r = opts(); if (!M.some((P) => P.ch.some((q) => q.c === undefined || q.c.trim()))) { if (!o.isNew) app.commit('MTEDIT', () => d.remove([e.id])); return; }
+        if (o.isNew) { ME.put(d, e, M, Object.assign({ force: true }, r)); if (o.done) o.done(e); else app.commit('MTEXT', () => d.add(e)); return; }
+        if (ME.toS(M, ME.baseOf(e, d)) === ME.toS(M0, ME.baseOf(e, d)) && !Object.keys(r).length) return; app.commit('MTEDIT', () => { d.touch(e); ME.put(d, e, M, r); }); this.refreshAll();
+      };
+      const box = $('#modal'), end = new MutationObserver(() => { if (!el.isConnected || box.classList.contains('hidden')) { end.disconnect(); ed.free(); } }); let done = false;
+      const close = this.modal(e.mt || o.isNew ? 'Soạn chữ nhiều dòng (MTEXT)' : 'Soạn chữ', body, [['Huỷ', () => { if (o.cancel) o.cancel(); }], ['OK', () => { if (!done) { done = true; save(); } }, true]]);
+      ed = new ME.Editor(el, M0, e.h, colorOf, sync); end.observe(box, { attributes: true, childList: true, subtree: true });
+      el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); if (!done) { done = true; save(); close(); } } }); setTimeout(() => { ed.select(0, o.isNew ? 0 : ME.size(M0)); sync(); }, 10); this._mtEd = ed; return ed;
     }
     /** Đóng bản vẽ có thay đổi chưa lưu */
     closeDialog(name, drop, save) {

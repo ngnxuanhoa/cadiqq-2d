@@ -384,7 +384,10 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
         "SPLINE" | "LEADER" => { // thấp nhất, cao nhất của các điểm
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
             for k in [K::ctrl, K::fit, K::pts] { for p in garr(o, k).map(|a| a.as_slice()).unwrap_or(&[]) { let z = ptz(p); if z.is_finite() { lo = lo.min(z); hi = hi.max(z); } } }
-            if hi >= lo && (lo.abs() > 1e-9 || hi.abs() > 1e-9) { g.push((30, GV::N(lo))); g.push((30, GV::N(hi))); }
+            if hi > lo && hi - lo > 1e-9 { // nghiêng theo Z: cao độ từng điểm (30: đỉnh điều khiển / đỉnh, 31: điểm đi qua)
+                let c = garr(o, K::ctrl).filter(|a| !a.is_empty()); let (code, l) = match c { Some(a) => (30, Some(a)), None => match garr(o, K::pts) { Some(a) => (30, Some(a)), None => (31, garr(o, K::fit)) } };
+                for p in l.map(|a| a.as_slice()).unwrap_or(&[]) { g.push((code, GV::N(ptz(p)))); }
+            } else if hi >= lo && (lo.abs() > 1e-9 || hi.abs() > 1e-9) { g.push((30, GV::N(lo))); g.push((30, GV::N(hi))); }
         }
         t if t.starts_with("DIMENSION") => { if let Some(z) = zof(K::p10) { g.push((30, GV::N(z))); } }
         "MTEXT" | "INSERT" | "MINSERT" | "TOLERANCE" => { if let Some(z) = zof(K::ip) { g.push((30, GV::N(z))); } }
@@ -398,7 +401,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
         "ARC" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); g.push((50, GV::N(deg(gnum(o, K::a1))))); g.push((51, GV::N(deg(gnum(o, K::a2))))); ez!(); }
         "POINT" => { P!(10, gpt(o, K::p).unwrap()); }
         "SOLID" | "TRACE" => { for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } ez!(); }
-        "3DFACE" => { for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } }
+        "3DFACE" => { for (i, p) in garr(o, K::pts).map(|a| a.as_slice()).unwrap_or(&[]).iter().enumerate() { let z = ptz(p); if z.is_finite() && z != 0.0 { g.push((30 + i as i32, GV::N(z))); } } for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } }
         "ELLIPSE" => {
             P!(10, gpt(o, K::c).unwrap()); P!(11, gpt(o, K::maj).unwrap());
             g.push((40, GV::N(gnum(o, K::ratio)))); g.push((41, GV::N(gnum(o, K::t1)))); g.push((42, GV::N(gnum(o, K::t2)))); ez!();
@@ -495,7 +498,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
                     let p = match gpt(v, K::p) { Some(p) => p, None => continue }; // mặt của lưới đa diện: không có toạ độ
                     let b = gn(v, K::bulge).filter(|b| tn(*b)).unwrap_or(0.0);
                     let f = gn(v, K::flags).filter(|f| tn(*f)).unwrap_or(0.0);
-                    let mut q = vec![(10, GV::N(p.0)), (20, GV::N(p.1)), (42, GV::N(b)), (70, GV::N(f))];
+                    let mut q = vec![(10, GV::N(p.0)), (20, GV::N(p.1)), (42, GV::N(b)), (70, GV::N(f))]; if gtype(v) == "VERTEX_3D" { let z = gv(v, K::p).map(ptz).unwrap_or(0.0); if z.is_finite() && z != 0.0 { q.push((30, GV::N(z))); } }
                     if let Some([Val::N(s), Val::N(e)]) = garr(v, K::w).map(|a| a.as_slice()) { q.push((40, GV::N(*s))); q.push((41, GV::N(*e))); }
                     if let Some(t) = gn(v, K::ang) { q.push((50, GV::N(t.to_degrees()))); }
                     vs.push(q);

@@ -9,6 +9,39 @@
   const active = (c) => !!(c && !c.off && c.pts && c.pts.length >= 3);
   /** Mặt cắt trước/sau (clip.fb = [trước, sau], cao độ Z trong toạ độ khối; null: không đặt): đối tượng có cao độ zr = [đầu, cuối] còn hiện? Không có zr: nằm ở cao độ 0 */
   const inDepth = (c, zr) => { const F = c.fb; if (!F) return true; const lo = zr ? Math.min(zr[0], zr[1]) : 0, hi = zr ? Math.max(zr[0], zr[1]) : 0; return !((F[0] != null && lo > F[0] + 1e-9 * (1 + Math.abs(F[0]))) || (F[1] != null && hi < F[1] - 1e-9 * (1 + Math.abs(F[1])))); };
+  /** Cao độ theo tham số của đối tượng nghiêng: [[điểm, cao độ]…] (đa tuyến, spline rời rạc hoá); null: không nghiêng / không biết */
+  function slope(x, doc) {
+    if (!x.zr || x.zr[0] === x.zr[1]) return null; if (x.type === 'line') return [[x.p1, x.zr[0]], [x.p2, x.zr[1]]]; const V = x.zv; if (!V) return null;
+    if (x.type === 'pline' && V.length === x.pts.length && !x.pts.some((p) => p.b)) { const L = x.pts.map((p, i) => [p, V[i]]); if (x.closed) L.push([x.pts[0], V[0]]); return L; }
+    if (x.type === 'spline' && V.length === x.ctrl.length) { const CV = CAD.Curves, s = Object.assign({}, x, { ctrl: V.map((z) => ({ x: z, y: 0 })) }), S = CV.sSamples(x); return S.us.map((u, i) => [S.pts[i], CV.sPt(s, u).x]); }
+    return null;
+  }
+  /** Cắt đối tượng nghiêng theo Z đúng tại mặt cắt trước/sau, như AutoCAD (đo bằng lệnh in). Không nghiêng: giữ hoặc bỏ cả đối tượng */
+  function depthCut(c, x, doc) {
+    if (!inDepth(c, x.zr)) return []; const F = c.fb; if (!F || !x.zr) return [x]; const hi0 = F[0] == null ? Infinity : F[0], lo0 = F[1] == null ? -Infinity : F[1], a = Math.min(x.zr[0], x.zr[1]), b = Math.max(x.zr[0], x.zr[1]);
+    if ((a >= lo0 && b <= hi0) || a === b) return [x]; if (x.ldr && CAD.Leader) return cutLeader(c, x, doc); const L = slope(x, doc); if (!L) return [x];
+    const runs = [], eq = 1e-12 * (1 + Math.abs(a) + Math.abs(b)); let cur = null;
+    for (let i = 0; i + 1 < L.length; i++) {
+      const [p, z0] = L[i], [q, z1] = L[i + 1], dz = z1 - z0; let s = 0, e = 1;
+      if (Math.abs(dz) <= eq) { if (z0 > hi0 + eq || z0 < lo0 - eq) { cur = null; continue; } } else { const t1 = (lo0 - z0) / dz, t2 = (hi0 - z0) / dz; s = Math.max(0, Math.min(t1, t2)); e = Math.min(1, Math.max(t1, t2)); if (!(e > s)) { cur = null; continue; } }
+      if (s > 0 || !cur) { cur = [Object.assign(lerp(p, q, s), { z: z0 + dz * s })]; runs.push(cur); } cur.push(Object.assign(lerp(p, q, e), { z: z0 + dz * e })); if (e < 1) cur = null;
+    }
+    if (x.closed && runs.length > 1 && L[0][1] <= hi0 && L[0][1] >= lo0 && cur) { const z = runs.pop(), f = runs.shift(); z.pop(); runs.push(z.concat(f)); }
+    const own = {}; for (const k of ['id', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'bk', 'ltgen']) if (x[k] !== undefined) own[k] = x[k];
+    return runs.map((P) => (x.type === 'line' ? Object.assign({}, x, { p1: { x: P[0].x, y: P[0].y }, p2: { x: P[P.length - 1].x, y: P[P.length - 1].y }, zr: [P[0].z, P[P.length - 1].z] })
+      : Object.assign({}, own, { type: 'pline', pts: P.map((p) => ({ x: p.x, y: p.y, b: 0 })), closed: false, zr: [Math.min(...P.map((p) => p.z)), Math.max(...P.map((p) => p.z))], zv: P.map((p) => p.z) })));
+  }
+  /** Đường dẫn nghiêng: nét cắt theo cao độ từng đỉnh, mũi tên giữ khi đỉnh đầu còn trong tầm */
+  function cutLeader(c, x, doc) {
+    const V = x.zv, parts = CAD.Leader.parts(x, doc) || [Object.assign({}, x, { ldr: undefined })]; if (!V || V.length !== x.pts.length) return [x]; const out = [];
+    for (const y of parts) {
+      if (y.type === 'dim') { if (inDepth(c, [V[0], V[0]])) out.push(Object.assign({}, y, { zr: [V[0], V[0]] })); continue; }
+      const P = y.type === 'spline' ? CAD.Curves.sSamples(y).pts : y.pts, D = x.pts.map((p, i, A) => (i ? G.dist(A[i - 1], p) : 0)); let len = 0; const S = D.map((d) => (len += d)); let l = 0; const T = P.map((p, i) => (l += i ? G.dist(P[i - 1], p) : G.dist(x.pts[0], p))), k = l > 0 ? len / l : 1;
+      const Z = T.map((t) => { t *= k; let i = 1; while (i < S.length - 1 && t > S[i]) i++; const w = S[i] - S[i - 1]; return V[i - 1] + (V[i] - V[i - 1]) * (w > 0 ? Math.min(1, Math.max(0, (t - S[i - 1]) / w)) : 0); });
+      const o = Object.assign({}, y, { type: 'pline', pts: P.map((p) => ({ x: p.x, y: p.y, b: 0 })), closed: false, zv: Z, zr: [Math.min(...Z), Math.max(...Z)] }); for (const k1 of ['ctrl', 'knots', 'fit', 'deg', 'w', 't0', 't1', 'kp', 'ldr']) delete o[k1]; out.push(...depthCut(c, o, doc));
+    }
+    return out;
+  }
   /** Đặt mặt cắt trước/sau cho vùng cắt c. Trả về vùng cắt mới, null: mặt trước nằm sau mặt sau */
   const setDepth = (c, f, b) => { if (f != null && b != null && f < b) return null; const o = Object.assign({}, c); if (f == null && b == null) delete o.fb; else o.fb = [f == null ? null : f, b == null ? null : b]; return o; };
   /** Khung đường cắt (XCLIPFRAME): 0 ẩn, 1 hiện và in, 2 hiện nhưng không in (mặc định, như AutoCAD) */
@@ -132,7 +165,7 @@
   /** Áp vùng cắt của tham chiếu e lên các đối tượng con đã bung */
   function apply(ents, e, m, doc) {
     const R = region(e.clip, m), out = [];
-    for (const x of ents) if (inDepth(e.clip, x.zr)) for (const y of clipEnt(x, R, doc, CAD.Blocks.childBox(x, doc))) out.push(y);
+    for (const x of ents) for (const q of e.clip.fb ? depthCut(e.clip, x, doc) : [x]) for (const y of clipEnt(q, R, doc, q === x ? CAD.Blocks.childBox(x, doc) : E.bbox(q, doc))) out.push(y);
     if (frameOf(doc)) out.push(frameEnt(R, e));
     return out;
   }
@@ -226,5 +259,5 @@
     const at = (L) => { for (const x of L || []) if (x.type === 'insert' && x.clip && x.clip.fb) go(x.name); };
     at(doc.model); for (const l of doc.layouts || []) at(l.ents); for (const k in doc.blocks) at(doc.blocks[k].ents); return S;
   }
-  CAD.XClip = { depthBlocks, inDepth, setDepth, active, frameOf, region, apply, clipBox, clipEnt, clipPts, keeps, keepsAll, boxRel, toCanvas, clipFlat, clipSegs, clipTris, keyhole, fromCorners };
+  CAD.XClip = { depthBlocks, inDepth, depthCut, setDepth, active, frameOf, region, apply, clipBox, clipEnt, clipPts, keeps, keepsAll, boxRel, toCanvas, clipFlat, clipSegs, clipTris, keyhole, fromCorners };
 })(typeof globalThis !== 'undefined' ? (globalThis.CAD = globalThis.CAD || {}) : (self.CAD = self.CAD || {}));

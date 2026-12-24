@@ -1,6 +1,6 @@
 /* CADIQQ 2D - Chữ nhiều dòng (MTEXT) có định dạng riêng từng đoạn.
    Đọc chuỗi định dạng của AutoCAD (e.mt.s) và xếp chữ như AutoCAD 2027 (quy tắc đo từ lệnh EXPLODE):
-   cỡ, màu, phông, hệ số rộng, độ nghiêng, giãn chữ, gạch dưới / trên / ngang, phân số, căn đoạn, thụt dòng, cột dừng (tab), giãn dòng, tự xuống dòng theo bề rộng khung.
+   cỡ, màu, phông, hệ số rộng, độ nghiêng, giãn chữ, gạch dưới / trên / ngang, phân số, căn đoạn, thụt dòng, cột dừng (tab), giãn dòng, tự xuống dòng theo bề rộng khung, cột (tĩnh, động), nền che và khung chữ.
    Kết quả là các mẩu chữ một dòng (đối tượng 'text' tạm) và các nét gạch, nên mọi nơi vẽ dùng chung đường vẽ chữ sẵn có. */
 (function () {
   'use strict';
@@ -13,8 +13,8 @@
   /** Mã phông \F, \f → { fk: khoá phông (null: phông của kiểu chữ), fnt: phông nét riêng, b, i, nw } */
   function fontOf(arg, base) {
     const p = arg.split('|'), n = p[0].trim(), flag = (c) => p.slice(1).some((x) => x[0] === c && x[1] === '1'); const f = n.split(',');
-    if (/\.shx$/i.test(f[0])) { const k = n.toLowerCase(); return k === base.shx ? { fk: null, fnt: null, b: false, i: false, nw: 1 } : { fk: k, fnt: { f: f[0].trim(), b: (f[1] || '').trim() }, b: false, i: false, nw: 1 }; }
-    const nw = /narrow|condensed/i.test(n) ? NARROW : 1; return { fk: base.shx || nw !== 1 ? 'ttf' + nw : null, fnt: base.shx ? { f: 'arial.ttf', b: '' } : null, b: flag('b'), i: flag('i'), nw };
+    if (/\.shx$/i.test(f[0])) { const k = n.toLowerCase(); return k === base.shx ? { raw: arg, fk: null, fnt: null, b: false, i: false, nw: 1 } : { raw: arg, fk: k, fnt: { f: f[0].trim(), b: (f[1] || '').trim() }, b: false, i: false, nw: 1 }; }
+    const nw = /narrow|condensed/i.test(n) ? NARROW : 1; return { raw: arg, fk: base.shx || nw !== 1 ? 'ttf' + nw : null, fnt: base.shx ? { f: 'arial.ttf', b: '' } : null, b: flag('b'), i: flag('i'), nw };
   }
   /** Chuỗi định dạng → các đoạn { p: thuộc tính đoạn, it: [{ s, st } | { tab, st } | { a, b, k, st }], st }. base: { h, wf, ob, shx } */
   function parse(src, base) {
@@ -32,7 +32,7 @@
       if (c === '^' && s[i + 1] === ' ') { buf += '^'; i++; continue; }
       if (c !== '\\') { buf += c; continue; }
       const d = s[++i]; if (d === undefined) break;
-      if (d === 'P' || d === 'N') { flush(); open(); continue; }
+      if (d === 'P' || d === 'N') { flush(); open(); if (d === 'N') cur.cb = true; continue; } // \N: sang cột mới
       if (d === '~') { buf += '\u00A0'; continue; }
       if (d === 'L') { set({ u: true }); continue; } if (d === 'l') { set({ u: false }); continue; }
       if (d === 'O') { set({ o: true }); continue; } if (d === 'o') { set({ o: false }); continue; }
@@ -85,14 +85,15 @@
   /** Xếp chữ trong hệ của đối tượng (gốc ở điểm đặt, chưa xoay) → { T: [mẩu chữ], L: [nét gạch], x0, x1, top, bottom } hoặc null (chữ thường: vẽ như cũ) */
   function layout(e, doc) {
     const m = e.mt; if (!m || (m.dir && m.dir !== 1 && m.dir !== 5) || !(e.h > 0) || !e.text) return null;
-    if (!(m.w > 0) && e.va === 3 && !e.ha && m.ls == null && m.lsf == null && !/[\\{}^\t]/.test(m.s.replace(/\\[P~]/g, ''))) return null; // không có gì để định dạng
+    const bg = m.bg && (m.bg.f & 19) ? m.bg : null, col = m.col && (m.col.t === 1 || m.col.t === 2) && m.col.w > 0 ? m.col : null;
+    if (!bg && !col && !(m.w > 0) && e.va === 3 && !e.ha && m.ls == null && m.lsf == null && !/[\\{}^\t]/.test(m.s.replace(/\\[P~]/g, ''))) return null; // không có gì để định dạng
     const N = CAD.Native && CAD.Native.mtext(e, doc); if (!N) return null; const S = (CAD.SHX && CAD.SHX.styleOf(e, doc)) || {}, H = e.h, fs = CAD.SHX && CAD.SHX.isShx(S.f) && CAD.SHX.fontOf({ style: e.style }, doc) ? String(S.f + (S.b ? ',' + S.b : '')).toLowerCase() : null;
-    const base = { h: H, wf: S.wf > 0 ? S.wf : 1, ob: +S.ob || 0, shx: fs }, R = parse(N.s, base), mw = meter(e), W = m.w > 0 ? m.w : 0, lsf = m.lsf > 0 ? m.lsf : 1, ha = e.ha || 0, tol = (fs ? 1 : TTF_TOL) + 1e-6;
+    const base = { h: H, wf: S.wf > 0 ? S.wf : 1, ob: +S.ob || 0, shx: fs }, R = parse(N.s, base), mw = meter(e), W = col ? col.w : m.w > 0 ? m.w : 0, lsf = m.lsf > 0 ? m.lsf : 1, ha = e.ha || 0, tol = (fs ? 1 : TTF_TOL) + 1e-6;
     const trail = (q) => (q && q.s !== undefined && CAD.SHX && CAD.SHX.trail ? CAD.SHX.trail(probe(e, q.st), q.s, q.st.h) * q.st.wf * q.st.nw : 0), ink = (s, st) => mw(s, st) - trail({ s, st }), shx = (st) => !!(CAD.SHX && CAD.SHX.fontOf(probe(e, st), doc));
     // từng đoạn → các dòng; mẩu: { x, w, s | tử/mẫu, st }
     const lines = []; let wrapped = false;
     for (const P of R.P) {
-      const p = P.p, un = p.x ? H : 1, left = W ? p.l * un : 0, first = W ? left + p.i * un : 0, lim = W ? Math.max(W - p.r * un, 0) : Infinity;
+      const n0 = lines.length, p = P.p, un = p.x ? H : 1, left = W ? p.l * un : 0, first = W ? left + p.i * un : 0, lim = W ? Math.max(W - p.r * un, 0) : Infinity;
       const stops = p.t.map((t) => ({ k: t.k, x: t.x * un })).sort((a, b) => a.x - b.x); if (p.i < 0 && left > 0 && !stops.some((t) => Math.abs(t.x - left) < 1e-9)) { stops.push({ k: 'l', x: left }); stops.sort((a, b) => a.x - b.x); }
       let x = first, ln = null, sp = 0, pendT = null; const start = () => { ln = { it: [], p, x0: x, w: 0, st: P.st }; lines.push(ln); }; start();
       const settle = () => { if (!pendT) return; const d = x - pendT.from, k = pendT.k === 'c' ? d / 2 : d, sh = Math.max(pendT.x - k, pendT.min) - pendT.from; for (const q of ln.it.slice(pendT.n)) q.x += sh; x += sh; pendT = null; };
@@ -110,30 +111,39 @@
           if (z >= '\u2E80') place(); const l = word[word.length - 1], v = z.replace(/\u00A0/g, ' '); if (l && l.s !== undefined && l.st === t.st) { ww -= l.w; l.s += v; l.w = mw(l.s, l.st); ww += l.w; } else { const q = { s: v, st: t.st, w: mw(v, t.st) }; word.push(q); ww += q.w; } if (z >= '\u2E80') place();
         }
       }
-      place(); settle();
+      place(); settle(); if (P.cb) lines[n0].cb = true;
     }
     while (lines.length > 1 && !lines[lines.length - 1].it.some((q) => !q.gap && !q.sps)) lines.pop();
-    if (!R.rich && !wrapped && lsf === 1 && e.va === 3 && !ha) return null; // góc trên trái: bố cục chữ thường đã đúng
+    if (!bg && !col && !R.rich && !wrapped && lsf === 1 && e.va === 3 && !ha) return null; // góc trên trái: bố cục chữ thường đã đúng
     // chiều cao từng dòng và chỗ đặt theo phương đứng
-    let y = 0, prev = null; const exact = m.ls === 2;
-    for (const l of lines) {
+    let y = 0, prev = null; const exact = m.ls === 2, cols = [{ L: [], H: 0 }], tall = fs ? 0 : 0.0164 * H; let cu = cols[0];
+    const most = !col ? 1 : col.t === 2 && col.a ? Infinity : Math.max(1, col.n || 0, col.t === 2 ? col.h.length : 0), highOf = (i) => (!col ? 0 : col.t === 2 && !col.a ? col.h[i] || 0 : col.H > 0 ? col.H : m.rh || 0); cu.H = highOf(0);
+    for (let li = 0; li < lines.length; li++) {
+      const l = lines[li]; if (l.cb && cu.L.length && cols.length < most) { cu = { L: [], H: highOf(cols.length) }; cols.push(cu); prev = null; }
       const txt = l.it.filter((q) => q.s !== undefined), ht = txt.length ? Math.max(...txt.map((q) => q.st.h)) : l.it.length ? 0 : l.st.h; let box = ht;
       for (const q of l.it) if (q.k !== undefined) { const h = q.st.h, na = q.a ? h : 0, nb = q.b ? h : 0; q.H = q.k === '#' ? 2 * h : na + nb + h / 3; box = Math.max(box, q.H); }
       const over = l.it.some((q) => q.st.o && (q.s === undefined || !q.gap)) ? 0.2 * Math.max(...l.it.filter((q) => q.st.o).map((q) => q.st.h)) : 0, sp = l.p.sp, f = sp && sp.k === 'm' ? sp.v : lsf, ex = sp ? sp.k === 'e' : exact; l.box = box;
       if (!prev) y = ex ? -Math.min(H, sp ? sp.v : H * f) : -(box + over); else if (ex) y -= (sp ? 5 / 3 * sp.v : 5 / 3 * f * H); else y -= box + over + prev.desc + H * prev.f / 3;
-      l.desc = Math.max(4 / 3 * f * ht, box > ht + 1e-9 ? box : 0) - box; l.y = y; l.f = f; prev = l;
+      l.desc = Math.max(4 / 3 * f * ht, box > ht + 1e-9 ? box : 0) - box;
+      if (prev && cu.H > 0 && cols.length < most && -y + tall > cu.H + 1e-9 * H) { cu = { L: [], H: highOf(cols.length) }; cols.push(cu); prev = null; li--; continue; } // hết chiều cao cột: sang cột sau
+      l.y = y; l.f = f; prev = l; cu.L.push(l);
     }
-    const last = lines[lines.length - 1], dr = last.it.some((q) => q.s !== undefined && /[gjpqy()[\]{}|]/.test(q.s)) ? last.st.h / 3 : 0, tot = -last.y + dr, dy = e.va === 3 ? 0 : e.va === 2 ? tot / 2 : tot;
+    if (col && col.t === 1) while (cols.length < col.n) cols.push({ L: [], H: highOf(cols.length) }); // cột tĩnh: giữ đủ số cột
+    for (const C of cols) {
+      const last = C.L[C.L.length - 1], low = last && last.it.some((q) => q.s !== undefined && /[gjpqy()[\]{}|]/.test(q.s)), dr = low ? last.st.h / 3 : 0, tot = last ? -last.y + dr : 0; C.last = last; C.dy = e.va === 3 ? 0 : e.va === 2 ? tot / 2 : tot;
+      C.box = Math.max(C.H || (col ? 0 : m.rh || 0), last ? -last.y + (fs ? dr : low ? 0.315 * last.st.h : 0.033 * last.st.h) : 0); for (const l of C.L) l.C = C;
+    }
     // căn ngang
     for (const l of lines) { let i = l.it.length - 1; while (i >= 0 && l.it[i].sps) i--; const q = l.it[i]; l.x1 = q ? q.x + q.w - (q.gp || trail(q)) : l.x0; }
-    const BW = W || Math.max(...lines.map((l) => l.x1), 0), ox = ha === 1 ? -BW / 2 : ha === 2 ? -BW : 0; const T = [], L = [], Q = { x0: Infinity, x1: -Infinity };
+    const BW = W || Math.max(...lines.map((l) => l.x1), 0), TW = col ? (m.w > 0 ? m.w : W) : BW, o0 = ha === 1 ? -TW / 2 : ha === 2 ? -TW : 0; const T = [], L = [], Q = { x0: Infinity, x1: -Infinity, top: -Infinity, bottom: Infinity };
+    cols.forEach((C, i) => { C.ox = o0 + (col ? (col.f ? cols.length - 1 - i : i) * (W + col.g) : 0); }); // cột chạy ngược: cột đầu ở bên phải
     const put = (s, x, yy, st) => {
       if (!s || !s.trim()) return; const q = probe(e, st), o = (ss, xx) => T.push(Object.assign({ x: xx, y: yy, text: ss, col: st.col, bold: st.b }, q)); if (Math.abs(st.tr - 1) < 1e-9) { o(s, x); return; }
       let c = 0; for (const ch of s) { if (ch !== ' ') o(ch, x + c); c += mw(ch, st); }
     };
     const seg = (x1, y1, x2, y2, st) => L.push({ x1, y1, x2, y2, col: st.col });
     for (const l of lines) {
-      const a = l.p.q || (ha === 1 ? 'c' : ha === 2 ? 'r' : 'l'), un = l.p.x ? H : 1, lo = l.x0, hi = W ? W - l.p.r * un : BW, d = a === 'c' ? (hi - lo - (l.x1 - lo)) / 2 : a === 'r' ? hi - l.x1 : 0, X = ox + d, Y = l.y + dy;
+      const a = l.p.q || (ha === 1 ? 'c' : ha === 2 ? 'r' : 'l'), un = l.p.x ? H : 1, lo = l.x0, hi = W ? W - l.p.r * un : BW, d = a === 'c' ? (hi - lo - (l.x1 - lo)) / 2 : a === 'r' ? hi - l.x1 : 0, X = l.C.ox + d, Y = l.y + l.C.dy;
       if (l.x1 > l.x0) { Q.x0 = Math.min(Q.x0, X + l.x0); Q.x1 = Math.max(Q.x1, X + l.x1); }
       for (const q of l.it) {
         if (q.gap) continue; const st = q.st, h = st.h, hh = q.k !== undefined ? q.H : h, yy = Y + (st.al === 1 ? (l.box - hh) / 2 : st.al === 2 ? l.box - hh : 0), x = X + q.x; let top = yy + h;
@@ -146,8 +156,27 @@
         const e1 = q === l.it[l.it.length - 1] ? l.x1 + X : x + q.w; if (st.u) seg(x, yy - 0.2 * h, e1, yy - 0.2 * h, st); if (st.o) seg(x, top + 0.2 * h, e1, top + 0.2 * h, st); if (st.k) seg(x, yy + h / 2, e1, yy + h / 2, st);
       }
     }
-    if (!(Q.x1 > Q.x0)) { Q.x0 = ox; Q.x1 = ox + 0.2 * H; }
-    return { T, L, x0: Q.x0, x1: Q.x1, top: dy, bottom: last.y + dy - 0.25 * last.st.h, n: lines.length };
+    if (!(Q.x1 > Q.x0)) { Q.x0 = o0; Q.x1 = o0 + 0.2 * H; }
+    for (const C of cols) if (C.last) { Q.top = Math.max(Q.top, C.dy); Q.bottom = Math.min(Q.bottom, C.last.y + C.dy - 0.25 * C.last.st.h); }
+    const out = { T, L, x0: Q.x0, x1: Q.x1, top: Q.top, bottom: Q.bottom, n: lines.length, cols: cols.length };
+    if (bg) { // nền che: khung chữ của từng cột nới ra mỗi bên (hệ số - 1) x cỡ chữ
+      const g = Math.max(0, (bg.s > 0 ? bg.s : 1.5) - 1) * H, w = Math.max(W, W ? 0 : BW); out.bg = [];
+      for (const C of cols) { const t = e.va === 3 ? 0 : e.va === 2 ? C.box / 2 : C.box, x1 = Math.max(C.ox + w, ...C.L.map((l) => C.ox + l.x1)); out.bg.push([C.ox - g, t - C.box - g, x1 + g, t + g]); }
+      for (const b of out.bg) { out.x0 = Math.min(out.x0, b[0]); out.bottom = Math.min(out.bottom, b[1]); out.x1 = Math.max(out.x1, b[2]); out.top = Math.max(out.top, b[3]); }
+      if (bg.f & 16) out.fr = outline(out.bg);
+    }
+    return out;
+  }
+  /** Đường viền chung của các khung cột (cột chạm hoặc chồng nhau thì nhập làm một) → các đoạn [x1, y1, x2, y2] */
+  function outline(B) {
+    const S = []; let X = [...new Set(B.flatMap((b) => [b[0], b[2]]))].sort((a, b) => a - b); const eps = 1e-6 * Math.max(1e-9, X[X.length - 1] - X[0]); X = X.filter((x, i) => !i || x - X[i - 1] > eps);
+    const at = (x) => { const L = B.filter((b) => b[0] < x && x < b[2]); return L.length ? [Math.min(...L.map((b) => b[1])), Math.max(...L.map((b) => b[3]))] : null; }; let p = null;
+    for (let i = 0; i < X.length; i++) {
+      const c = i + 1 < X.length ? at((X[i] + X[i + 1]) / 2) : null, x = X[i];
+      if (p && c) { if (p[0] !== c[0]) S.push([x, p[0], x, c[0]]); if (p[1] !== c[1]) S.push([x, p[1], x, c[1]]); } else if (p || c) { const q = p || c; S.push([x, q[0], x, q[1]]); }
+      if (c) S.push([x, c[0], X[i + 1], c[0]], [x, c[1], X[i + 1], c[1]]); p = c;
+    }
+    return S;
   }
   const memo = new WeakMap();
   /** Bố cục (đã nhớ theo nội dung, cỡ, kiểu chữ và phông đã nạp) */
@@ -161,9 +190,17 @@
   function parts(e, doc, one) {
     const R = of(e, doc); if (!R) return null; const r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), P = (x, y) => ({ x: e.p.x + co * x - si * y, y: e.p.y + si * x + co * y }), texts = [];
     for (const t of R.T) { const mk = (d) => { const q = { type: 'text', p: P(t.x + d, t.y), rot: r, h: t.h, text: t.text, ha: 0, va: 0, wf: t.wf, ob: t.ob, style: t.style, col: t.col }; if (t.fnt) q.fnt = t.fnt; texts.push(q); }; mk(0); if (t.bold && !one) mk(0.04 * t.h); }
-    return { texts, lines: R.L.map((l) => ({ a: P(l.x1, l.y1), b: P(l.x2, l.y2), col: l.col })) };
+    const lines = R.L.map((l) => ({ a: P(l.x1, l.y1), b: P(l.x2, l.y2), col: l.col })); if (R.fr && !one) for (const s of R.fr) lines.push({ a: P(s[0], s[1]), b: P(s[2], s[3]), col: null }); // khung chữ
+    return { texts, lines };
+  }
+  /** Chữ có nền che (không tính khung chữ trơn)? */
+  const masked = (e) => !!(e.mt && e.type === 'text' && e.mt.bg && (e.mt.bg.f & 3));
+  /** Nền che theo toạ độ bản vẽ: { polys: [4 góc], col: màu (null: màu nền bản vẽ), al: độ đục } hoặc null */
+  function mask(e, doc) {
+    const R = masked(e) ? of(e, doc) : null; if (!R || !R.bg) return null; const b = e.mt.bg, r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), P = (x, y) => ({ x: e.p.x + co * x - si * y, y: e.p.y + si * x + co * y });
+    return { polys: R.bg.map((q) => [P(q[0], q[1]), P(q[2], q[1]), P(q[2], q[3]), P(q[0], q[3])]), col: b.f & 2 ? null : b.tc != null ? '#' + (b.tc & 0xffffff).toString(16).padStart(6, '0') : b.c == null || b.c === 256 ? 'BYLAYER' : b.c === 0 ? 'BYBLOCK' : b.c, al: b.tr && (b.tr >>> 24) === 2 ? (b.tr & 255) / 255 : 1 };
   }
   /** Màu của mẩu: màu riêng trong chuỗi, không có thì màu của đối tượng */
   const paint = (e, col, own, doc) => (col == null ? own : doc.paintOf({ type: 'text', layer: e.layer, color: col === 'BYBLOCK' ? e.color : col, tr: e.tr, id: e.id }));
-  CAD.MText = { parse, of, parts, paint };
+  CAD.MText = { parse, of, parts, paint, masked, mask };
 })();
