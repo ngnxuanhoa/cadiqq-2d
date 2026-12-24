@@ -1010,7 +1010,6 @@
     'Luôn giữ chữ ở giữa (DIMTIX)': 'Always keep text between extension lines (DIMTIX)', 'Bỏ mũi tên khi không vừa (DIMSOXD)': 'Suppress arrows that do not fit (DIMSOXD)', 'Luôn vẽ nét giữa hai đường gióng (DIMTOFL)': 'Always draw a line between extension lines (DIMTOFL)',
     'Chữ nằm trong hai đường gióng (DIMTIH)': 'Text inside extension lines (DIMTIH)', 'Chữ nằm ngoài hai đường gióng (DIMTOH)': 'Text outside extension lines (DIMTOH)', 'Dọc theo đường kích thước': 'Aligned with dimension line', 'Nằm ngang': 'Horizontal',
     'Bảng thuộc tính của khối: mỗi dòng một bộ kích thước': 'Block properties table: one set of sizes per row',
-    'Bảng thuộc tính chỉ sửa trong Block Editor (BEDIT).': 'The properties table can only be edited in the Block Editor (BEDIT).',
     'Bảng có cột không phải tham số của khối.': 'The table has a column that is not a parameter of the block.',
     'Tham số có biểu thức không đặt vào bảng được.': 'A parameter with an expression cannot be placed in the table.',
     'Bảng có hai cột trùng nhau.': 'The table has duplicate columns.',
@@ -1533,5 +1532,11 @@
     'Đối tượng này không cắt qua đường dẫn.': 'This object does not cross the multileader.',
     'Kiểu đường dẫn nhiều nhánh hiện hành': 'Current multileader style',
     'Khe ngắt (DIMBREAK)': 'Break size (DIMBREAK)',
+    'Bảng thuộc tính đang trỏ tới dòng hoặc bảng tra vừa bỏ: hãy sửa lại bằng BTABLE.': 'The block properties table refers to a row or lookup table that was just removed: fix it with BTABLE.',
+    'Bảng thuộc tính chỉ sửa khi đang sửa khối (BEDIT hoặc REFEDIT).': 'The block properties table can only be edited while a block is being edited (BEDIT or REFEDIT).',
+    'Ô của cột trạng thái phải là tên một trạng thái hiển thị.': 'A cell of the visibility column must be the name of a visibility state.',
+    'Ô của cột bảng tra phải là nhãn của một dòng trong bảng tra.': 'A cell of the lookup column must be the label of a row in the lookup table.',
+    'Bảng tra không có dòng này.': 'The lookup table has no such row.',
+    'Khối không có trạng thái hiển thị này.': 'The block has no such visibility state.',
   };
 })(globalThis.CAD = globalThis.CAD || {});

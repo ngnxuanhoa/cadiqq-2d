@@ -346,9 +346,9 @@
               if (q.g & 2) { n.eg = addGrip('BLOCKLINEARGRIP', n, G.add(ps[1], { x: go[0], y: go[1] }), ['UpdatedEndX', 'UpdatedEndY'], { vec: u }); n.inp.push({ src: n.eg, n: 2 }); } } } }
           else if (q.u) o.n = node('BLOCKUSERPARAMETER', { U: { name: q.n, t: q.t === 'text' ? 'text' : 'real', v: q.v }, name: '', loc: blk.base || { x: 0, y: 0 }, vh });
         }
-        const T = blk.dyn.cp.table; // bảng thuộc tính: tham số một điểm + grip, nối hai chiều với các tham số của cột
+        const T = BK.flatTable(blk); // bảng thuộc tính (AutoCAD không nhận cột trỏ tới bảng tra: đổi thành cột của các tham số mà bảng tra lái): tham số một điểm + grip, nối hai chiều với các tham số của cột
         if (T && T.rows.length) {
-          const cn = T.cols.map((n) => { const g = BK.isAgCol(n) && /^@(\d+)/.exec(n), m = g && pn.get(+g[1]); return g ? m && { n: m, q: { n, prop: BK.colProp(blk.dyn, n), ck: BK.colKind(blk.dyn, n) } } : cvs.find((o) => o.q.n === n); }); if (cn.every((o) => o && o.n)) {
+          const cn = T.cols.map((n) => { if (n === BK.VISCOL) return vn && { n: vn, q: { n, prop: 'VisibilityState', ck: 'vis' } }; const g = BK.isAgCol(n) && /^@(\d+)/.exec(n), m = g && pn.get(+g[1]); return g ? m && { n: m, q: { n, prop: BK.colProp(blk.dyn, n), ck: BK.colKind(blk.dyn, n) } } : cvs.find((o) => o.q.n === n); }); if (cn.every((o) => o && o.n)) {
             const at = T.at || blk.base || { x: 0, y: 0 }, tn = node('BLOCKPROPERTIESTABLE', { T, cn: cn.map((o) => o.n), cq: cn.map((o) => o.q), loc: at, name: uname('Block Table') });
             if (T.gp) { tn.eg = addGrip('BLOCKPROPERTIESTABLEGRIP', tn, T.gp, ['UpdatedX', 'UpdatedY']); tn.inp.push({ src: tn.eg, n: 1 }); } tn.cyc = tn.cn.map((n) => [tn, n]);
           }
@@ -458,7 +458,7 @@
         if (n.T) {
           const T = n.T; head(n); elem('Block Table'); w(100, 'AcDbBlockParameter'); wi(280, 1); wi(281, 0); w(100, 'AcDbBlock1PtParameter'); p3(1010, n.loc); wi(93, n.eg ? n.eg.id : 0); wi(170, 0); wi(171, 0);
           w(100, 'AcDbBlockPropertiesTable'); wi(90, 2); w(300, clean(T.name || 'Block Table1')); w(301, ''); wi(91, n.cn.length);
-          n.cn.forEach((c, i) => { const tx = n.cq[i].t === 'text'; w(340, c.h); wi(170, /^@.*\.[ya]$/.test(n.cq[i].n) ? 1 : 0); wi(171, -1); w(300, ''); w(301, n.cq[i].prop || (c.U ? 'UserVariable' : c.con.k === 'an' ? 'UpdatedAngle' : 'UpdatedDistance')); wi(90, c.id); wi(170, -9999); if (tx) { wi(170, 1); w(300, 'Custom'); } else wi(170, -9999); wi(290, 0); wi(291, 1); wi(292, 1); wi(293, 0); wi(294, 0); w(302, ''); w(340, '0'); });
+          n.cn.forEach((c, i) => { const tx = n.cq[i].t === 'text' || n.cq[i].ck === 'vis'; w(340, c.h); wi(170, /^@.*\.[ya]$/.test(n.cq[i].n) ? 1 : 0); wi(171, -1); w(300, ''); w(301, n.cq[i].prop || (c.U ? 'UserVariable' : c.con.k === 'an' ? 'UpdatedAngle' : 'UpdatedDistance')); wi(90, c.id); wi(170, -9999); if (tx) { wi(170, 1); w(300, 'Custom'); } else wi(170, -9999); wi(290, 0); wi(291, 1); wi(292, 1); wi(293, 0); wi(294, 0); w(302, ''); w(340, '0'); });
           wi(92, T.rows.length); T.rows.forEach((r, k) => { wi(90, k); r.forEach((v, j) => { const ck = n.cq[j].ck; if (typeof v === 'boolean') { if (globalThis.FLIPT === 's') { wi(170, 1); w(300, v ? 'Flipped' : 'Not flipped'); } else { wi(170, 70); wi(171, v ? 1 : 0); } } else if (typeof v === 'number') { wi(170, 40); w(140, ck === 'ang' ? G.rad(v) : v); } else { wi(170, 1); w(300, clean(v)); } }); }); wi(93, T.rows.length); wi(290, T.free ? 0 : 1); wi(291, 1); wi(292, 0); continue;
         }
         if (n.U) {

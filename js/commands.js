@@ -2699,6 +2699,8 @@
     return { minx: Math.min(c1.x, c2.x), maxx: Math.max(c1.x, c2.x), miny: Math.min(c1.y, c2.y), maxy: Math.max(c1.y, c2.y) };
   }
   /** Bảng tra: nhập các dòng (tên + giá trị từng tham số) */
+  /** Bảng tra vừa đổi mà bảng thuộc tính đang trỏ tới */
+  const tabWarn = (cad, D) => { if (CAD.Blocks.tabBad(D)) cad.print('Bảng thuộc tính đang trỏ tới dòng hoặc bảng tra vừa bỏ: hãy sửa lại bằng BTABLE.', 'err'); };
   function* askLookup(cad, D, others) {
     const rows = []; const B = CAD.Blocks;
     const has = { dist: !!D.stretch, ang: !!D.rot, flip: !!D.flip, vis: !!(D.vis && D.vis.states && D.vis.states.length), xy: !!D.xy, polar: !!D.polar };
@@ -2783,7 +2785,7 @@
         const t = yield T('Tên bảng tra (tên đang có: thay bảng đó):', { def: nw }); if (typeof t !== 'string' || !t.trim()) return; name = t.trim(); const i = LT.findIndex((q, j) => B.lookName(q, j).toUpperCase() === name.toUpperCase()); at = i < 0 ? LT.length : i;
       }
       const rows = yield* askLookup(cad, ed.dyn, LT.filter((_, i) => i !== at)); if (!rows) return; if (!rows.length) { cad.print('Bảng tra không có dòng nào.', 'err'); return; }
-      cad.commit('BPARAMETER', () => { const L = LT.slice(), o = LT[at]; L[at] = Object.assign({}, o && o.at ? { at: o.at } : {}, name ? { name } : {}, { rows }); B.setLookTables(ed.dyn, L); });
+      cad.commit('BPARAMETER', () => { const L = LT.slice(), o = LT[at]; L[at] = Object.assign({}, o && o.id != null ? { id: o.id } : {}, o && o.at ? { at: o.at } : {}, name ? { name } : {}, { rows }); B.setLookTables(ed.dyn, L); }); tabWarn(cad, ed.dyn);
       cad.print(CAD.t(`Đã thêm bảng tra ${rows.length} dòng: ${rows.map((r) => r.label).join(', ')}.`), 'ok');
     } else if (k === 'User') {
       const nm0 = yield T('Tên tham số người dùng:'); if (!nm0) return; const nm = nm0.trim();
@@ -2826,7 +2828,7 @@
       if (r === 'Lookup' && CAD.Blocks.lookTables(ed.dyn).length > 1) {
         const B = CAD.Blocks, LT = B.lookTables(ed.dyn); cad.print(CAD.t('Bảng tra hiện có: ') + LT.map(B.lookName).join(', '));
         const n = yield T('Tên bảng tra cần bỏ:', { def: B.lookName(LT[LT.length - 1], LT.length - 1) }); if (typeof n !== 'string') return; const i = LT.findIndex((q, j) => B.lookName(q, j).toUpperCase() === n.trim().toUpperCase()); if (i < 0) { cad.print(CAD.t(`Không có bảng tra "${n}".`), 'err'); return; }
-        cad.commit('BPARAMETER', () => { B.setLookTables(ed.dyn, LT.filter((_, j) => j !== i)); }); return;
+        cad.commit('BPARAMETER', () => { B.setLookTables(ed.dyn, LT.filter((_, j) => j !== i)); }); tabWarn(cad, ed.dyn); return;
       }
       const key = { Visibility: 'vis', Flip: 'flip', Linear: 'stretch', Rotation: 'rot', XY: 'xy', Polar: 'polar', Array: 'array', Lookup: 'lookup' }[r];
       cad.commit('BPARAMETER', () => {
@@ -3231,7 +3233,7 @@
     if (r.bad) cad.print('Không giải được các ràng buộc tìm thấy: bản vẽ giữ nguyên.', 'err'); else cad.print(CAD.t(`Đã gắn ${r.n} ràng buộc cho ${L.length} đối tượng.`), r.n ? 'ok' : undefined);
   });
   /* ---------- Ràng buộc kích thước: trên bản vẽ và trong Block Editor ---------- */
-  const inBedit = (cad) => { const ed = cad.doc.edit; if (ed && ed.kind === 'BEDIT') return true; cad.print('Bảng thuộc tính chỉ sửa trong Block Editor (BEDIT).', 'err'); return false; };
+  const inEdit = (cad) => { const ed = cad.doc.edit; if (ed) return true; cad.print('Bảng thuộc tính chỉ sửa khi đang sửa khối (BEDIT hoặc REFEDIT).', 'err'); return false; };
   const dimOk = (cad) => { if (CAD.Cons.cpOf(cad.doc)) return true; cad.print('Đang sửa khối tại chỗ (REFEDIT): hãy đặt ràng buộc kích thước trong Block Editor (BEDIT).', 'err'); return false; };
   const pickSeg = function* (msg) { const r = yield ENT(msg, { filter: lineLike }); if (!r) return null; CAD.Cons.use(CAD.curDoc); const a = CAD.Cons.curveRef(r.e, r.pt, 'line'); if (!a) return null; const [p, q] = CAD.Cons.segOf(r.e, a[1]); return { a, p, q, pt: r.pt }; };
   /** Hỏi tên = biểu thức rồi đặt kích thước */
@@ -3289,12 +3291,12 @@
   };
   const T_ = T;
   def('BTABLE', ['BANGTHUOCTINH'], 'Bảng thuộc tính của khối: mỗi dòng một bộ kích thước', function* (cad) {
-    if (!inBedit(cad)) return; const C = CAD.Cons, d = cad.doc, AG = CAD.Blocks.agCols(d.edit.dyn); let cp = C.cpOf(d); if (!cp.vars.length && !AG.length) { cad.print('Khối chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.', 'err'); return; }
-    if (!cp.vars.length) { cad.commit('BTABLE', () => { C.addText(d, 'Ten', ''); }); cad.print('Đã thêm cột chữ "Ten" để đặt tên cho từng dòng.'); cp = C.cpOf(d); }
+    if (!inEdit(cad)) return; const C = CAD.Cons, d = cad.doc, TD = C.tabDyn(d), AG = CAD.Blocks.agCols(TD); let cp = TD.cp; if (!cp.vars.length && !AG.length) { cad.print('Khối chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.', 'err'); return; }
+    if (!cp.vars.length) { cad.commit('BTABLE', () => { C.addTabText(d, 'Ten', ''); }); cad.print('Đã thêm cột chữ "Ten" để đặt tên cho từng dòng.'); cp = C.tabDyn(d).cp; }
     let T = cp.table;
-    if (!T) { const p = yield P('Vị trí của bảng thuộc tính'); if (!isPt(p)) return; const g = yield K('Hiện grip chọn dòng ở tham chiếu', ['Yes', 'No'], { def: 'Yes' }); if (!g) return; T = Object.assign({ cols: [], rows: [], at: { x: p.x, y: p.y }, name: 'Block Table1' }, g === 'Yes' ? { gp: { x: p.x, y: p.y } } : {}); }
+    if (!T) { const p = yield P('Vị trí của bảng thuộc tính'); if (!isPt(p)) return; const g = yield K('Hiện grip chọn dòng ở tham chiếu', ['Yes', 'No'], { def: 'Yes' }); if (!g) return; const inv = d.edit.kind === 'REFEDIT' && CAD.Blocks.minv(d.edit.m), q = inv ? CAD.M.apply(inv, p) : p; T = Object.assign({ cols: [], rows: [], at: { x: q.x, y: q.y }, name: 'Block Table1' }, g === 'Yes' ? { gp: { x: q.x, y: q.y } } : {}); }
     if (cad.ui && cad.ui.btableDialog) { cad.ui.btableDialog(T); return; }
-    const c = yield T_('Các cột (tên tham số), cách nhau dấu ;', { def: (T.cols.length ? T.cols.map((n) => CAD.Blocks.colName({ dyn: d.edit.dyn }, n)) : [...cp.vars.filter((q) => q.id != null).map((q) => q.n), ...AG.map((n) => CAD.Blocks.colName({ dyn: d.edit.dyn }, n))]).join('; ') }); if (typeof c !== 'string') return; const cols = c.split(';').map((s) => s.trim()).filter(Boolean), rows = [];
+    const c = yield T_('Các cột (tên tham số), cách nhau dấu ;', { def: (T.cols.length ? T.cols.map((n) => CAD.Blocks.colName({ dyn: TD }, n)) : [...cp.vars.filter((q) => q.id != null).map((q) => q.n), ...AG.map((n) => CAD.Blocks.colName({ dyn: TD }, n))]).join('; ') }); if (typeof c !== 'string') return; const cols = c.split(';').map((s) => s.trim()).filter(Boolean), rows = [];
     for (;;) { const r = yield T_(CAD.t(`Dòng ${rows.length + 1}, các ô cách nhau dấu ; (Enter để kết thúc)`), { def: '' }); if (typeof r !== 'string' || !r.trim()) break; rows.push(r.split(';').map((s) => s.trim())); }
     let er = null; cad.commit('BTABLE', () => { er = C.setTable(d, rows.length ? Object.assign({}, T, { cols, rows }) : null); }); if (er) cad.print(er, 'err'); else cad.print(rows.length ? CAD.t(`Bảng thuộc tính: ${rows.length} dòng.`) : 'Đã bỏ bảng thuộc tính.', 'ok');
   });
