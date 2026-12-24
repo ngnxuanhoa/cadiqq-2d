@@ -5,6 +5,8 @@
   const PS_IX = { 40: 1, 41: 2, 42: 3, 43: 4, 46: 5, 47: 6, 72: 7, 74: 8, 48: 9, 49: 10, 140: 11, 141: 12, 142: 13, 143: 14, 10: 15, 20: 16, 11: 17, 21: 18, 14: 19, 24: 20, 15: 21, 25: 22 };
   const G = CAD.G, E = CAD.E, M = CAD.M;
   const D2R = Math.PI / 180;
+  /** Thiết lập in giữ lại của LAYOUT: bảng nét ctb + cờ pf (2 hiện kiểu nét, 32 in theo kiểu nét, 64 co bề dày, 128 in bề dày); null: như mặc định */
+  const plotOf = (lo) => { if (!lo) return null; const o = {}, f = lo.ps ? lo.ps[0] & 226 : 160; if (lo.ctb) o.ctb = lo.ctb; if (f !== 160) o.pf = f; return o.ctb || o.pf != null ? o : null; };
 
   /* ================== GIẢI MÃ ================== */
   function decodeBytes(buf) {
@@ -1522,6 +1524,7 @@
     const loInfo = {}; // tên khối không gian giấy → đối tượng LAYOUT
     for (const lo of r.layoutObjs) { const bn = r.blockRecords[lo.br]; if (bn && /^\*PAPER_SPACE/.test(bn)) loInfo[bn] = lo; }
     const loSize = (lo) => (lo && lo.w > 0 && lo.h > 0 ? (lo.rot === 1 || lo.rot === 3 ? { w: lo.h, h: lo.w } : { w: lo.w, h: lo.h }) : null);
+    { const ms = r.layoutObjs.find((x) => /^MODEL$/i.test(x.name)), q = plotOf(ms); if (q) doc.msPlot = q; else delete doc.msPlot; }
     const makeLayout = (recs, name, size, lo) => {
       const ents = [];
       for (const rec of recs) { let first = true; const hh = gv(rec, 5); for (const e of convert(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } }
@@ -1533,6 +1536,7 @@
       if (paper === 'CUSTOM') { const fit = Object.entries(LY.PAPERS).reverse().find(([, [pw, ph]]) => pw >= Math.max(W, H) - 1 && ph >= Math.min(W, H) - 1); if (fit) { paper = fit[0]; [W, H] = orient === 'L' ? fit[1] : [fit[1][1], fit[1][0]]; } }
       let nm = name; let k = 2; while (doc.layoutByName(nm)) nm = name + ' (' + (k++) + ')';
       const L = { name: nm, paper, orient, w: W, h: H, ents: [] }; doc.layouts.push(L);
+      const pp = plotOf(lo); if (pp) { if (pp.ctb) L.ctb = pp.ctb; if (pp.pf != null) L.pf = pp.pf; }
       if (lo && lo.ps) { // giấy đặt theo thiết lập in (in theo cửa sổ / phạm vi...) như AutoCAD hiện
         let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc));
         const s = LY.sheetFromPlot(lo.ps, W, H, lo.rot || 0, G.bboxValid(b) ? b : null); if (s) Object.assign(L, s);

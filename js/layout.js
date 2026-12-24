@@ -222,7 +222,7 @@
   function newLayout(doc, name, o = {}) {
     const paper = PAPERS[o.paper] ? o.paper : 'A3'; const port = o.orient === 'P';
     let [w, h] = PAPERS[paper]; if (port) [w, h] = [h, w];
-    const L = { name, paper, orient: port ? 'P' : 'L', w, h, ents: [] };
+    const L = { name, paper, orient: port ? 'P' : 'L', w, h, ents: [] }; if (CAD.Layout.defCtb) L.ctb = CAD.Layout.defCtb;
     doc.layouts.push(L);
     if (o.titleBlock !== false) {
       const sty = STYLES[o.style] ? o.style : 'CK';

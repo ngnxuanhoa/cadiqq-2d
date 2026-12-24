@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -3866,6 +3866,56 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const k = Object.fromEntries(blk.ents.map((e) => [e.type, e.bk])); blk.dyn = { stretch: { p1: P(0, 0), p2: P(100, 0), frame: { minx: 40, miny: -5, maxx: 110, maxy: 60 }, sel: [k.pline, k.circle] } }; d.blockVer++; ins.dyn = { dist: 150 }; ok(nr(CAD.E.area(hi(ins, d)), A0 + 2500), 'khối động kéo giãn: mặt cắt dò lại theo biên');
       for (const [n, z] of forms(d)) { const q = z.blocks.KH && z.blocks.KH.ents.find((e) => e.type === 'hatch'); ok(q && q.assoc && nr(CAD.E.area(hi(z.model[0], z)), A0 + 2500, 1e-4), `${n}: mặt cắt trong khối đọc lại vẫn liên kết`); }
       run(d, 'EXPLODE', [[ins.id]]); const hx = d.model.find((e) => e.type === 'hatch'), cx = d.model.find((e) => e.type === 'circle'); ok(hx.assoc && hx.assoc.src.includes(cx.id), 'EXPLODE: mặt cắt liên kết với các mảnh'); ok(B.wblockDoc(d, { block: 'KH' }).model.find((e) => e.type === 'hatch').assoc, 'WBLOCK: giữ liên kết');
+    }
+    CAD.curDoc = null;
+  }
+
+  // 1.6.42: bảng kiểu nét in (.ctb), tuỳ chọn (OPTIONS)
+  {
+    const P = (x, y) => ({ x, y }), PS = CAD.PStyle, V = CAD.View, svgOf = (d, o, box, lay) => { CAD.curDoc = d; const v = Object.create(V.prototype); v.doc = d; v.bg = '#1e232b'; return v.toSVG(box || null, lay, o); };
+    const ln = (d, y, o) => d.add(Object.assign({ type: 'line', layer: '0', p1: P(0, y), p2: P(100, y), color: 1 }, o)), tag = (s) => [...s.matchAll(/<(line|path|polyline)[^>]*stroke="(#\w+)"[^>]*>/g)].map((m) => m[0]);
+    { // màu in: đo từ bản in PDF của AutoCAD
+      const C = (c) => PS.aciPlot(c); ok(C(7) === '#000000' && C(8) === '#808080' && C(9) === '#dcdcdc' && C(1) === '#ff0000' && C(250) === '#545454' && C(255) === '#fafafa', 'CTB: màu in của ACI 1, 7–9, 250, 255');
+      ok(C(13) === '#dd6e6e' && C(23) === '#dd8a6e', `CTB: màu in ACI 13, 23 như AutoCAD: ${C(13)} ${C(23)}`);
+      const pen = (n, c) => PS.penOf(PS.BUILTIN[n](), c); ok(pen('monochrome.ctb', 30).col === '#000000' && pen('Grayscale.ctb', 1).col === '#4c4c4c' && pen('Screening 50%.ctb', 1).col === '#ff8080' && pen('acad.ctb', 5).col === '#0000ff', 'CTB có sẵn: đen, thang xám, độ đậm 50%');
+      ok(pen('Fill Patterns.ctb', 2).fill === 65 && pen('Fill Patterns.ctb', 1).fill === 0 && pen('DWF Virtual Pens.ctb', 3).lw === 0, 'CTB có sẵn: kiểu tô, DWF Virtual Pens'); ok(PS.screen('#204060', 50) === '#90a0b0', 'CTB: độ đậm áp cả lên màu đặt riêng');
+    }
+    const T = PS.make('Thu.ctb', (c) => (c === 1 ? { col: '#0000ff', lw: 14 } : c === 2 ? { lt: 1, end: 0, join: 0 } : c === 3 ? { fill: 65 } : null), 'mô tả');
+    { // áp vào bản in
+      const d = new CAD.Doc(); ln(d, 0); ln(d, 10, { color: 2, lw: 0.5 }); ln(d, 20, { color: '#ff0000', lw: 0.7 }); ln(d, 30, { color: 4 });
+      const box = { minx: -10, miny: -10, maxx: 110, maxy: 50 }, s = tag(svgOf(d, { ctb: T, unit: 1, pad: 0 }, box));
+      ok(/stroke="#0000ff" stroke-width="0.5"/.test(s[0]) && /stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3.81 2.54"/.test(s[1]), 'In theo CTB: màu, bề dày, kiểu nét, đầu nét: ' + s[0]);
+      ok(/stroke="#ff0000" stroke-width="0.7"/.test(s[2]) && /stroke="#00ffff" stroke-width="0.25"/.test(s[3]), 'In theo CTB: màu RGB không theo bảng; bề dày mặc định 0,25');
+      const k = tag(svgOf(d, { ctb: T, unit: 100, pad: 0 }, box)); ok(/stroke-width="50"/.test(k[0]) && /stroke-dasharray="381 254"/.test(k[1]), 'In 1:100: bề dày, kiểu nét đúng mm trên giấy');
+      ok(/stroke-width="0.05"/.test(tag(svgOf(d, { unit: 1, pad: 0, noLw: true }, box))[1]), 'Không in bề dày nét'); ok(tag(svgOf(d, { ctb: T, unit: 1, pad: 0, mono: true }, box)).every((x) => /stroke="#000000"/.test(x)), 'In đen trắng thắng bảng nét');
+      d.add({ type: 'solid', layer: '0', color: 3, pts: [P(0, 0), P(10, 0), P(0, 10), P(10, 10)] }); const f = svgOf(d, { ctb: T, unit: 1, pad: 0 }, box); ok(/<clipPath id="cqf0"><path d="M10,/.test(f) && /clip-path="url\(#cqf0\)" fill="none" stroke="#00ff00" stroke-width="0.169\d*" stroke-dasharray="0.169\d*"/.test(f) && !/<pattern/.test(f), 'CTB: kiểu tô ô cờ cho hình đặc, vẽ bằng nét');
+    }
+    { // lưu trong bản vẽ: DXF, DWG 2000 → 2018, bản tự lưu, hoàn tác
+      const d = new CAD.Doc(); ln(d, 0); CAD.Layout.newLayout(d, 'A', { paper: 'A3' }); CAD.Layout.newLayout(d, 'B', { paper: 'A4' }); d.layouts[0].ctb = 'monochrome.ctb'; d.layouts[1].pf = 128 | 64; d.msPlot = { ctb: 'acad.ctb' };
+      const chk = (z, n) => ok(z.layouts[0].ctb === 'monochrome.ctb' && z.layouts[0].pf == null && !z.layouts[1].ctb && z.layouts[1].pf === 192 && z.msPlot && z.msPlot.ctb === 'acad.ctb', `${n}: giữ bảng nét, cờ in của layout và mô hình ${JSON.stringify([z.layouts.map((l) => [l.ctb, l.pf]), z.msPlot])}`);
+      const load = (u) => { const z = new CAD.Doc(); CAD.DXF.load(z, u); return z; }; chk(load(CAD.DXF.save(d)), 'DXF');
+      for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) chk(load(CAD.DWG.toDXF ? CAD.DWG.toDXF(CAD.DWG.write(d, { version: v })) : CAD.DWG.write(d, { version: v })), 'DWG ' + v);
+      const z = new CAD.Doc(); z.load(JSON.parse(d.state())); chk(z, 'Tự lưu'); d.checkpoint('x'); delete d.msPlot; d.layouts[0].ctb = ''; d.undo(); chk(d, 'Hoàn tác'); const e = new CAD.Doc(); ok(!load(CAD.DXF.save(e)).msPlot, 'Bản vẽ không đặt bảng nét: không sinh msPlot');
+    }
+    pendingAsync.push(async () => { // tệp .ctb
+      for (const k of ['CompressionStream', 'DecompressionStream', 'Response', 'Blob']) ctx[k] = globalThis[k]; const u = await PS.write(T), dv = new DataView(u.buffer);
+      ok(Buffer.from(u.subarray(0, 48)).toString('latin1') === 'PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec' && dv.getUint32(56, true) === u.length - 60, '.ctb: đầu tệp như AutoCAD'); const zl = require('zlib'), raw = zl.inflateSync(Buffer.from(u.subarray(60)));
+      ok(raw.length === dv.getUint32(52, true) && /\n {2}color=-1040187137\n[^}]*color_policy=5\n/.test(raw.toString('latin1')), '.ctb: cỡ gốc, màu đặt riêng'); let a = 1, b = 0; for (const x of u.subarray(60)) { a = (a + x) % 65521; b = (b + a) % 65521; } ok(((b << 16) | a) >>> 0 === dv.getUint32(48, true), '.ctb: adler32 của phần nén');
+      const q = await PS.parse(u, 'Thu.ctb'); ok(JSON.stringify(q.st) === JSON.stringify(T.st) && JSON.stringify(q.lws) === JSON.stringify(T.lws), '.ctb: ghi rồi đọc lại y nguyên'); const w = await PS.parse(await PS.write(PS.make('T.ctb', () => ({ col: '#ffffff' }))), 'T.ctb'); ok(w.st[0].col === '#ffffff', '.ctb: màu trắng đặt riêng');
+      const bad = async (x) => { try { await PS.parse(x, 'a.ctb'); return ''; } catch (e) { return String(e.message); } }; ok(/\.stb/.test(await bad(Buffer.from('PIAFILEVERSION_2.0,STBVER1,compress\r\npmzlibcodec' + 'x'.repeat(40)))) && /không phải tệp/.test(await bad(Buffer.from('hello world'))) && !!(await bad(u.subarray(0, 400))), '.ctb: tệp theo tên, tệp lạ, tệp cụt → báo lỗi');
+      ok((await PS.load('MONOCHROME.CTB')).st[5].col === '#000000' && (await PS.load('khong-co.ctb')) === null && (await PS.load('../x.ctb')) === null, 'Nạp bảng theo tên, không phân biệt hoa thường'); const L = await PS.list(); ok(L.length === 9 && L.every((o) => o.src === 'built'), 'Danh sách bảng có sẵn');
+      // thư mục trên máy
+      const N = require('../electron/plotstyles'), os = require('os'), t = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-ps-')); try {
+        const mk = (y) => { const p = path.join(t, 'Autodesk', 'AutoCAD ' + y, 'R25', 'enu', 'Plotters', 'Plot Styles'); fs.mkdirSync(p, { recursive: true }); fs.writeFileSync(path.join(p, 'acad.ctb'), 'y' + y); return p; }; mk(2024); mk(2027); const u0 = path.join(t, 'user'); fs.mkdirSync(u0); fs.writeFileSync(path.join(u0, 'Rieng.CTB'), 'r'); fs.writeFileSync(path.join(u0, 'a.txt'), 'x');
+        const A = N.acadDirs(t), W = [['user', u0], ...A.map((x) => ['acad', x])]; ok(A.length === 2 && /2027/.test(A[0]) && String(N.read(W, 'ACAD.CTB')) === 'y2027' && String(N.read(W, 'rieng.ctb')) === 'r' && N.read(W, '..\\a.ctb') === null && N.read(W, 'a.txt') === null, 'Tìm .ctb: đời AutoCAD mới trước, chặn đường dẫn'); ok(JSON.stringify(N.list(W)) === '[{"name":"Rieng.CTB","src":"user"},{"name":"acad.ctb","src":"acad"}]', 'Liệt kê .ctb'); ok(N.dirs(['x', path.join(t, 'a'), 5]).length === 1, 'Thư mục trong OPTIONS: chỉ nhận đường dẫn tuyệt đối');
+        const { xrefFind } = require('../electron/xreffind'); fs.writeFileSync(path.join(u0, 'nen.dwg'), 'x'); ok((xrefFind('C:\\khong\\nen.dwg', path.join(t, 'chu.dwg'), undefined, [u0]) || {}).path === path.join(u0, 'nen.dwg') && !xrefFind('C:\\khong\\nen.dwg', path.join(t, 'chu.dwg')), 'Tham chiếu: tìm trong thư mục thêm');
+      } finally { fs.rmSync(t, { recursive: true, force: true }); }
+    });
+    { // OPTIONS
+      const O = CAD.Options, c = O.clean({ bg: 'red', cross: 500, pick: '7', grips: 0, saveFmt: 'X', dirCtb: ['a', 3, ''], la: 1, crossCol: '#ABCDEF', asSec: NaN }); ok(c.bg === '#1e232b' && c.cross === 100 && c.pick === 5 && c.grips === true && c.saveFmt === 'R2018' && c.dirCtb.length === 1 && !('la' in c) && c.crossCol === '#abcdef' && c.asSec === 1.5, 'OPTIONS: lọc giá trị sai'); ok(O.clean({}).dirCtb !== O.clean({}).dirCtb, 'OPTIONS: danh sách mặc định không dùng chung');
+      const view = { ui0: {} }, app = { opt: O.clean({}), view, saveSettings() { this.sv = 1; }, print() {} }; for (const [n, v, k, w] of [['PICKBOX', 9, 'pick', 9], ['GRIPS', 0, 'grips', false], ['CURSORSIZE', 20, 'cross', 20], ['GRIPSIZE', 99, 'grip', 4], ['SAVETIME', 2, 'asSec', 120], ['ISAVEBAK', 0, 'bak', false]]) { const g = CAD.Commands.COMMANDS[n].fn(app); g.next(); g.next(v); ok(app.opt[k] === w, `${n} = ${v} → ${app.opt[k]}`); } ok(view.ui0.pick === 9 && view.ui0.grips === false && app.sv, 'Biến hệ thống áp vào khung nhìn và lưu lại');
+      const A = Object.create(V.prototype); A.doc = { curLayout: () => null }; A.bg = '#ffffff'; ok(A.lightBg && A.ink === '#20252d', 'Nền sáng: con trỏ màu tối'); A.bg = '#1e232b'; ok(!A.lightBg && A.ink === '#e6edf3', 'Nền tối: con trỏ màu sáng'); for (const n of ['OPTIONS', 'STYLESMANAGER', 'PREVIEW']) ok(!!CAD.Commands.COMMANDS[n], 'Có lệnh ' + n);
+      CAD.Layout.defCtb = 'acad.ctb'; const d = new CAD.Doc(); CAD.Layout.newLayout(d, 'A', {}); CAD.Layout.defCtb = ''; ok(d.layouts[0].ctb === 'acad.ctb', 'Layout mới lấy bảng nét mặc định');
     }
     CAD.curDoc = null;
   }

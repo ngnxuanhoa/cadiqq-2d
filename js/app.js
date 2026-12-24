@@ -24,7 +24,7 @@
       this.cmdHist = []; this.histIdx = -1;
       this.clip = null;
       this.mouse = { sx: 0, sy: 0, w: { x: 0, y: 0 }, eff: { x: 0, y: 0 } };
-      this.loadSettings();
+      this.opt = CAD.Options.clean({}); this.loadSettings(); CAD.Options.apply(this);
       this._shxGen = 0; this.initTabs();
       this.bindEvents();
       this.ui.init();
@@ -246,8 +246,9 @@
       clearTimeout(this._uiT); this._uiT = setTimeout(() => { this.ui.refreshAll(); this.ui.refreshSpaceTabs(); if (this.ui.refreshEditBar) this.ui.refreshEditBar(); }, 30);
       this.updateTitle();
       this.doc._chg = (this.doc._chg || 0) + 1;
-      clearTimeout(this._asT); this._asPending = true; this._asT = setTimeout(() => this.autosave(), 1500);
+      clearTimeout(this._asT); this._asPending = true; this._asT = setTimeout(() => this.autosave(), this.opt.asSec * 1000);
     }
+    asCancel() { clearTimeout(this._asT); this._asPending = false; }
     onSelChange() { this.view.redraw(); clearTimeout(this._uiT); this._uiT = setTimeout(() => this.ui.refreshAll(), 10); }
     updateTitle() {
       const n = this.docName() + (this.doc.dirty ? ' *' : '');
@@ -378,7 +379,7 @@
     /** nest(x, điểm): lệnh đo chọn thẳng đối tượng trong khối → this.pickSub là đối tượng con được chọn */
     pick(sx, sy, filter, nest) {
       this.pickSub = null; let sub = null;
-      const w = this.view.toWorld(sx, sy); const tol = 6 / this.view.scale; let best = null, bd = tol;
+      const w = this.view.toWorld(sx, sy); const tol = (this.opt.pick + 1) / this.view.scale; let best = null, bd = tol;
       const av = this.view.paperFrame && this.doc.activeVp(); // chỉ chọn trong khung nhìn đang sửa
       if (av && !CAD.Layout.inVport(av, CAD.Layout.modelToPaper(av, w))) return null;
       const fz = av && av.frz && av.frz.length ? av.frz : null; // layer đóng băng trong khung nhìn đang sửa
@@ -396,14 +397,14 @@
       return best;
     }
     gripAt(sx, sy) {
-      if (this.selection.size > 400) return null;
+      if (this.selection.size > 400 || !this.opt.grips) return null; const gz = this.opt.grip + 2;
       for (const id of this.selection) {
         const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) continue;
         const gs = E.grips(e, this.doc);
         if (e.type === 'dim' || e.type === 'insert') { // grip có thể sát hoặc trùng nhau: lấy cái gần nhất, trùng nhau thì lấy chữ kích thước / grip của tham số (căn, kéo giãn) thay cho điểm chèn
-          let b = null; gs.forEach((p, i) => { const s = this.view.toScreen(p), x = Math.abs(s.x - sx), y = Math.abs(s.y - sy); if (x <= 6 && y <= 6 && (!b || x + y <= b.v + 1e-6)) b = { v: x + y, g: { id, i, pt: p } }; }); if (b) return b.g; continue;
+          let b = null; gs.forEach((p, i) => { const s = this.view.toScreen(p), x = Math.abs(s.x - sx), y = Math.abs(s.y - sy); if (x <= gz && y <= gz && (!b || x + y <= b.v + 1e-6)) b = { v: x + y, g: { id, i, pt: p } }; }); if (b) return b.g; continue;
         }
-        for (let i = 0; i < gs.length; i++) { const s = this.view.toScreen(gs[i]); if (Math.abs(s.x - sx) <= 6 && Math.abs(s.y - sy) <= 6) return { id, i, pt: gs[i] }; }
+        for (let i = 0; i < gs.length; i++) { const s = this.view.toScreen(gs[i]); if (Math.abs(s.x - sx) <= gz && Math.abs(s.y - sy) <= gz) return { id, i, pt: gs[i] }; }
       }
       return null;
     }
@@ -412,7 +413,7 @@
       const v = this.view; const w = v.toWorld(sx, sy); let eff = w; let snap = null; let polarAng = null;
       if (this.wantsPoint() || this.gripDrag) {
         const base = this.req && this.req.base;
-        if (this.tog.osnap !== !!shift && this.osnapModes.size && !(this.req && this.req.nosnap)) snap = CAD.Snap.findAll(v, this.doc, { x: sx, y: sy }, this.osnapModes, base);
+        if (this.tog.osnap !== !!shift && this.osnapModes.size && !(this.req && this.req.nosnap)) snap = CAD.Snap.findAll(v, this.doc, { x: sx, y: sy }, this.osnapModes, base, this.opt.aper);
         this.mouse.lim = '';
         if (snap) eff = snap.pt;
         else {
@@ -463,7 +464,7 @@
         const g = !this.cmd ? this.gripAt(sx, sy) : null; this.view.hoverGrip = g;
         const hc = this.view.hotCons = !this.cmd && !g && !this.win ? CAD.Cons.barAt(this.view, sx, sy) : null;
         if (hc) this.view.highlight = new Set(hc.r.map((r) => r[0]));
-        else if (!g && !this.win) { const e = this.pick(sx, sy, this.req && this.req.filter, this.req && this.req.nest); this.view.highlight = new Set(e && !this.pickSub ? [e.id] : []); this.view.setSub(this.pickSub); } // lệnh đo: chỉ sáng đối tượng con sẽ đo
+        else if (!g && !this.win) { const e = this.pick(sx, sy, this.req && this.req.filter, this.req && this.req.nest); this.view.highlight = new Set(e && !this.pickSub && this.opt.hover ? [e.id] : []); this.view.setSub(this.pickSub); } // lệnh đo: chỉ sáng đối tượng con sẽ đo
       } else if (this.view.highlight.size && !(this.cmd && this.cmd.name === 'STRETCH')) this.view.highlight = new Set();
       this.refreshPreview();
       this.view.redraw();
@@ -472,7 +473,7 @@
       const r = this.view.canvas.getBoundingClientRect(); const sx = ev.clientX - r.left, sy = ev.clientY - r.top;
       $('#cmdSuggest').classList.add('hidden');
       if (ev.button === 1) { ev.preventDefault(); this.panning = { x: sx, y: sy }; this.view.canvas.style.cursor = 'grabbing'; return; }
-      if (ev.button === 2) { ev.preventDefault(); this.submit($('#cmdInput').value); $('#cmdInput').value = ''; return; }
+      if (ev.button === 2) { ev.preventDefault(); if (this.opt.rclick === 'cancel') { if (this.cmd) this.cancel(); return; } this.submit($('#cmdInput').value); $('#cmdInput').value = ''; return; }
       if (ev.button !== 0) return;
       const q = this.req; const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
       if (q && this.wantsPoint()) { this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
@@ -489,7 +490,8 @@
       if (hc) { const nm = CAD.t(CAD.Cons.NAMES[hc.k]); this.ui.pickMenu(sx, sy, [...(CAD.Cons.isDim(hc) && CAD.Cons.cpOf(this.doc) ? [{ label: CAD.t('Sửa giá trị…'), act: () => { CAD.Commands.vars.parPick = hc.n; this.runCommand('PARAMETERS'); } }, { label: CAD.t('Đổi thành kích thước thường'), act: () => { this.commit('DCCONVERT', () => CAD.Cons.dimsOut(this.doc, [hc])); this.view.hotCons = null; } }] : []), { label: CAD.t(`Xoá ràng buộc: ${nm}`), act: () => { this.commit('DELCONSTRAINT', () => CAD.Cons.remove(this.doc, hc)); this.view.hotCons = null; } }]); return; }
       const e = this.pick(sx, sy);
       if (e) {
-        for (const id of this.grpIds([e.id])) { if (ev.shiftKey) this.selection.delete(id); else this.selection.add(id); }
+        if (!this.opt.pickadd && !ev.shiftKey) this.selection.clear();
+        for (const id of this.grpIds([e.id])) { if (!this.opt.pickadd && ev.shiftKey && !this.selection.has(e.id)) { this.grpIds([e.id]).forEach((x) => this.selection.add(x)); break; } if (ev.shiftKey) this.selection.delete(id); else this.selection.add(id); }
         this.onSelChange(); return;
       }
       this.win = { a: w, sx, sy, shift: ev.shiftKey, t: performance.now() };
@@ -510,6 +512,7 @@
         const bb = this.view.bb(e); if (bb.maxx < R.minx || bb.minx > R.maxx || bb.maxy < R.miny || bb.miny > R.maxy) continue;
         if (crossing ? S.cross(e) : S.inside(e)) { hit.push(e.id); n++; }
       }
+      if (!this.opt.pickadd) { if (!shift) this.selection.clear(); shift = false; }
       for (const id of this.grpIds(hit)) { if (shift) this.selection.delete(id); else this.selection.add(id); }
       if (this.cmd) this.print(`Tìm thấy ${n}, tổng cộng ${this.selection.size}.`);
       this.onSelChange();
@@ -554,7 +557,7 @@
     onWheel(ev) {
       ev.preventDefault();
       const r = this.view.canvas.getBoundingClientRect();
-      const f = Math.pow(1.0015, -ev.deltaY * (ev.deltaMode === 1 ? 33 : 1));
+      const f = Math.pow(1 + 0.0015 * (this.opt.zoomK / 60), -ev.deltaY * (ev.deltaMode === 1 ? 33 : 1) * (this.opt.zoomRev ? -1 : 1));
       this.view.zoomAt(ev.clientX - r.left, ev.clientY - r.top, f);
       this.onMouseMove(ev);
     }
@@ -650,6 +653,7 @@
           if (av) { if (!hit) { this.exitVport(); return; } if (hit.id !== av.id) { this.enterVport(hit); return; } }
           else if (hit) { const ent = this.pick(sx, sy); if (!ent || ent.type === 'vport' || ent.type === 'tblock') { this.enterVport(hit); return; } }
         }
+        if (!this.opt.dbl) return;
         const ent = this.pick(sx, sy);
         if (ent && ent.type === 'insert' && this.doc.isEditable(ent) && CAD.Blocks.attDefs(this.doc.blocks[String(ent.name).toUpperCase()]).some((a) => !a.constant)) { this.ui.attEditDialog(ent); return; } // nhấp đúp khối có thuộc tính: sửa giá trị
         if (ent && ent.type === 'mleader' && ent.tx && this.doc.isEditable(ent)) { this.ui.mleaderText(ent); return; }
@@ -672,6 +676,7 @@
       window.addEventListener('dragover', (e) => e.preventDefault());
       window.addEventListener('drop', (e) => {
         e.preventDefault(); const pats = [...e.dataTransfer.files].filter((x) => /\.pat$/i.test(x.name)); if (pats.length) { this.loadPatFiles(pats); return; }
+        const ctb = [...e.dataTransfer.files].filter((x) => /\.[cs]tb$/i.test(x.name)); if (ctb.length) { this.loadCtbFiles(ctb); return; }
         const shx = [...e.dataTransfer.files].filter((x) => /\.shx$/i.test(x.name)); if (shx.length) { this.loadShxFiles(shx); return; }
         this.openFiles([...e.dataTransfer.files].filter((f) => /\.(dxf|dwg)$/i.test(f.name)));
       });
@@ -799,7 +804,7 @@
       const M = parts.meta, d = new CAD.Doc();
       for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
       const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, wipeFrame: M.wipeFrame, imageFrame: M.imageFrame, mls: M.mls, fillmode: M.fillmode, splframe: M.splframe, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, wipeFrame: M.wipeFrame, imageFrame: M.imageFrame, mls: M.mls, msPlot: M.msPlot, fillmode: M.fillmode, splframe: M.splframe, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
       d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
       return M.st;
     }
@@ -873,7 +878,7 @@
         const same = () => !!this.tabOf(d) && d.asId === id0; // bản vẽ chưa bị đóng trong lúc lưu
         if (native) {
           if (dwg && !own) this.print('Đang chuyển sang DWG bằng ODA File Converter…');
-          const r = await native.saveFile({ path: to, name: base + ext, data: txt, filters, dwgVer: d.dwgVer, raw: own, busy: busy() });
+          const r = await native.saveFile({ path: to, name: base + ext, data: txt, filters, dwgVer: d.dwgVer, raw: own, busy: busy(), bak: this.opt.bak });
           if (!r) return;
           if (r.error === 'BUSY') { this.print(`Không lưu: "${r.name}" đang mở ở một thẻ khác. Hãy chọn tên khác.`, 'err'); return; }
           if (r.error) { if (r.error === 'NO_ODA') this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); else this.print(`Không lưu được file (file cũ vẫn giữ nguyên): ${r.error}`, 'err'); return; }
@@ -940,7 +945,7 @@
       else { this.download(svg, nm, 'image/svg+xml'); this.print('Đã xuất ' + nm, 'ok'); }
     }
     async exportPNG() {
-      const svg = this.view.toSVG(); const img = new Image(); const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      const bx = this.doc.isPaper() ? null : this.doc.extents(); const svg = this.view.toSVG(null, null, bx && G.bboxValid(bx) ? { unit: Math.max(bx.maxx - bx.minx, bx.maxy - bx.miny) / 420 } : {}); const img = new Image(); const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
       img.onload = async () => {
         const ext = this.doc.isPaper() ? { minx: 0, miny: 0, maxx: this.doc.curLayout().w - 1, maxy: this.doc.curLayout().h - 1 } : this.doc.extents(); const W = 3000; const ratio = G.bboxValid(ext) ? (ext.maxy - ext.miny + 1) / (ext.maxx - ext.minx + 1) : 0.7;
         const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.max(1, Math.round(W * ratio));
@@ -955,8 +960,11 @@
     }
     /** In hàng loạt: names = tên layout ('' = Model). o.separate: mỗi layout một file. Trả về kết quả ghi file */
     async publish(names, o = {}) {
+      const TB = new Map(); for (const n of names) TB.set(n, await this.plotTable(CAD.PStyle.nameOf(this.doc, n ? this.doc.layoutByName(n) : null)));
       const d = this.doc; const LY = CAD.Layout; const base = (d.fileName || 'Drawing1').replace(/\.\w+$/, '');
-      const page = (n) => { const L = n ? d.layoutByName(n) : null; return { name: n || 'Model', svg: this.view.toSVG(null, L ? L.name : ''), w: L ? L.w : 0, h: L ? L.h : 0 }; };
+      const page = (n) => { const L = n ? d.layoutByName(n) : null; const po = this.plotOpts(L || d.msPlot, TB.get(n));
+        if (!L) { const s0 = d.space; d.space = 'MODEL'; const b = d.extents(); d.space = s0; if ( G.bboxValid(b)) { const q = Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.04 + 2; po.unit = Math.max((b.maxx - b.minx + q) / 420, (b.maxy - b.miny + q) / 297); } }
+        return { name: n || 'Model', svg: this.view.toSVG(null, L ? L.name : '', po), w: L ? L.w : 0, h: L ? L.h : 0 }; };
       const pages = names.map(page);
       const one = pages.map((pg) => LY.publishHTML([pg]));
       const docs = o.separate ? pages.map((pg, i) => ({ name: LY.fileSafe(base + '-' + pg.name), pages: [one[i]] })) : [{ name: LY.fileSafe(base), pages: one }];
@@ -978,33 +986,64 @@
     /** Thiết lập in (nhớ trong phiên làm việc, riêng cho mô hình / layout) */
     plotCfg() {
       const L = this.doc.curLayout(); this._plot = this._plot || {};
-      const key = L ? 'L' : 'M';
-      if (!this._plot[key]) this._plot[key] = L ? { area: 'layout', paper: 'layout', orient: L.w >= L.h ? 'L' : 'P', scale: '1:1', copies: 1, mono: false, printer: '' } : { area: 'display', paper: 'A3', orient: 'L', scale: 'fit', copies: 1, mono: false, printer: '' };
+      const key = L ? 'L' : 'M', o = this.opt, sp = () => (this.cur ? this.cur.pid || (this.cur.pid = ++App._pid) : 0) + '|' + (L ? L.name : '');
+      if (!this._plot[key]) this._plot[key] = L ? { area: 'layout', paper: 'layout', orient: L.w >= L.h ? 'L' : 'P', scale: '1:1', copies: 1, mono: false, printer: o.printer } : { area: 'display', paper: o.paper, orient: 'L', scale: 'fit', copies: 1, mono: false, printer: o.printer, ox: 0, oy: 0, center: true };
       if (this._plotPrinter != null) this._plot[key].printer = this._plotPrinter;
-      return this._plot[key];
+      const c = this._plot[key], id = sp(); // bảng nét, cờ in: theo từng bản vẽ, từng layout
+      if (c.sp !== id) { const q = L || this.doc.msPlot || {}; c.sp = id; c.ctb = q.ctb || ''; c.pf = q.pf == null ? 160 : q.pf; }
+      return c;
+    }
+    /** Nạp tệp .ctb vào CADIQQ; trả về tên bảng nạp được sau cùng */
+    async loadCtbFiles(files) {
+      const P = CAD.PStyle; let last = null; const have = new Set((await P.list()).filter((o) => o.src === 'user').map((o) => o.name.toUpperCase()));
+      for (const f of files) {
+        if (have.has(f.name.toUpperCase()) && !confirm(CAD.t(`Đã có bảng nét "${f.name}". Thay bằng bảng này?`))) continue;
+        try { const T = await P.parse(new Uint8Array(await f.arrayBuffer()), f.name); if (!(await P.save(T))) throw new Error('không ghi được tệp'); last = f.name; this.print(CAD.t(`Đã nạp bảng nét "${f.name}".`), 'ok'); }
+        catch (e) { this.print(CAD.t(`Không đọc được bảng nét "${f.name}"`) + ': ' + CAD.t(String(e.message || e)), 'err'); }
+      }
+      return last;
+    }
+    /** Tuỳ chọn vẽ khi in: q.pf = cờ in của layout / mô hình (32 in theo bảng nét, 64 co bề dày theo tỉ lệ, 128 in bề dày nét); T: bảng nét đã nạp */
+    plotOpts(q, T) { const f = !q || q.pf == null ? 160 : q.pf, st = !!(f & 32); return { ctb: st ? T : null, noLw: !st && !(f & 128) }; }
+    /** Nạp bảng nét theo tên; không có thì báo và in không kèm bảng nét */
+    async plotTable(name) {
+      if (!name) return null; let T = null, why = '';
+      try { T = await CAD.PStyle.load(name); } catch (e) { why = CAD.t(String(e.message || e)); }
+      if (!T) this.print(/\.stb$/i.test(name) ? CAD.t(`Bảng nét "${name}" là loại theo tên (.stb), CADIQQ chưa hỗ trợ: in theo màu đối tượng.`) : CAD.t(`Không có bảng nét in "${name}"${why ? ` (${why})` : ''}: in theo màu đối tượng.`), 'err');
+      return T;
+    }
+    /** Ghi bảng nét, cờ in vào layout / mô hình (lưu cùng bản vẽ) */
+    plotApply(cfg) {
+      const d = this.doc, L = d.curLayout(), q = L || d.msPlot || {}, pf = cfg.pf & 226;
+      if ((q.ctb || '') === (cfg.ctb || '') && (q.pf == null ? 160 : q.pf) === pf) return false;
+      this.commit('PAGESETUP', () => { const o = L || Object.assign({}, d.msPlot); if (cfg.ctb) o.ctb = cfg.ctb; else delete o.ctb; if (pf !== 160) o.pf = pf; else delete o.pf; if (!L) { if (Object.keys(o).length) d.msPlot = o; else delete d.msPlot; } });
+      return true;
     }
     /** Trang in: { html, w, h, s } — HTML một trang đúng khổ giấy (mm), hình căn giữa */
-    plotPage(cfg) {
+    plotPage(cfg, T = null) {
       const d = this.doc, L = d.curLayout(), LY = CAD.Layout;
-      let pw, ph, svg, sw, sh, s = 1;
+      let pw, ph, svg, sw, sh, s = 1; const po = Object.assign(this.plotOpts(cfg, T), { mono: cfg.mono, noTr: cfg.noTr });
       if (L && cfg.area === 'layout') {
-        pw = L.w; ph = L.h; svg = this.view.toSVG(null, null, { mono: cfg.mono, noTr: cfg.noTr }); sw = L.w; sh = L.h;
+        pw = L.w; ph = L.h; sw = L.w; sh = L.h;
         if (cfg.paper && cfg.paper !== 'layout' && LY.PAPERS[cfg.paper]) { const [a, c] = LY.PAPERS[cfg.paper]; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c); s = Math.min(pw / L.w, ph / L.h); sw = L.w * s; sh = L.h * s; }
+        if (!((cfg.pf == null ? 160 : cfg.pf) & 64)) po.lwk = 1 / s; // bề dày nét giữ đúng mm trên giấy, trừ khi chọn co theo tỉ lệ
+        svg = this.view.toSVG(null, null, po);
       } else {
         const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'extents' || !this.view.viewBox ? d.extents() : this.view.viewBox();
         if (!G.bboxValid(box)) return null;
         const [a, c] = LY.PAPERS[cfg.paper] || LY.PAPERS.A3; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
         const bw = Math.max(box.maxx - box.minx, 1e-9), bh = Math.max(box.maxy - box.miny, 1e-9), m = 5; // lề in 5 mm
         s = cfg.scale === 'fit' || !LY.parseScale(cfg.scale) ? Math.min((pw - 2 * m) / bw, (ph - 2 * m) / bh) : LY.parseScale(cfg.scale);
-        sw = bw * s; sh = bh * s; svg = this.view.toSVG(box, null, { pad: 0, mono: cfg.mono, noTr: cfg.noTr });
+        sw = bw * s; sh = bh * s; svg = this.view.toSVG(box, null, Object.assign(po, { pad: 0, unit: 1 / s }));
       }
       svg = svg.replace(/^<svg([^>]*?) width="[^"]+" height="[^"]+"/, `<svg$1 width="${G.fmt(sw, 3)}mm" height="${G.fmt(sh, 3)}mm"`);
-      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:${G.fmt(pw, 3)}mm ${G.fmt(ph, 3)}mm;margin:0}html,body{margin:0;padding:0}body{width:${G.fmt(pw, 3)}mm;height:${G.fmt(ph, 3)}mm;display:flex;align-items:center;justify-content:center;overflow:hidden}svg{display:block;flex:none}</style></head><body>${svg}</body></html>`;
-      return { html, w: pw, h: ph, s };
+      const off = !L && cfg.center === false; // gốc in: tính từ góc dưới trái vùng in được (lề 5 mm)
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:${G.fmt(pw, 3)}mm ${G.fmt(ph, 3)}mm;margin:0}html,body{margin:0;padding:0}body{width:${G.fmt(pw, 3)}mm;height:${G.fmt(ph, 3)}mm;${off ? 'position:relative' : 'display:flex;align-items:center;justify-content:center'};overflow:hidden${cfg.flip ? ';transform:rotate(180deg)' : ''}}svg{display:block;flex:none${off ? `;position:absolute;left:${G.fmt(5 + (+cfg.ox || 0), 3)}mm;bottom:${G.fmt(5 + (+cfg.oy || 0), 3)}mm` : ''}}</style></head><body>${svg}</body></html>`;
+      return { html, w: pw, h: ph, s, svg, sw, sh, off };
     }
     /** In theo thiết lập: máy in (silent), '#PDF' (ghi file PDF), hoặc cfg.dialog (hộp thoại in của Windows) */
     async plotRun(cfg) {
-      const pg = this.plotPage(cfg); if (!pg) { this.print('Không có gì để in.', 'err'); return null; }
+      const pg = this.plotPage(cfg, cfg.ctb && (cfg.pf == null || cfg.pf & 32) ? await this.plotTable(cfg.ctb) : null); if (!pg) { this.print('Không có gì để in.', 'err'); return null; }
       const name = (this.doc.fileName || 'Drawing1').replace(/\.\w+$/, '');
       if (native && cfg.printer === '#PDF' && native.printPdf) {
         const r = await native.printPdf({ docs: [{ name: CAD.Layout.fileSafe(name), pages: [pg.html] }] });
@@ -1040,15 +1079,16 @@
      *  bản web: localStorage (một chỗ). */
     /** Chọn theo nhóm (PICKSTYLE): thêm mọi đối tượng cùng nhóm chọn được */
     grpIds(ids) { return this.pickGroup === false || !ids.length ? ids : CAD.Syms.expand(this.doc, ids); }
-    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tbFit: C.vars.tbFit, tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
+    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tbFit: C.vars.tbFit, tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, opt: this.opt, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
     loadSettings() {
       try {
         const s = JSON.parse(localStorage.getItem('cadiqq.settings') || 'null'); if (!s) return;
-        if (s.tbFit) C.vars.tbFit = s.tbFit; Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false;
+        if (s.tbFit) C.vars.tbFit = s.tbFit; Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false; if (s.opt) this.opt = CAD.Options.clean(s.opt);
       } catch (e) { /* */ }
     }
   }
 
+  App._pid = 0;
   App.WORKER_MIN = 2 * 1024 * 1024; // file từ 2 MB đọc ở luồng nền
   App.SAVE_WORKER_MIN = 3000; // bản vẽ từ 3.000 đối tượng (kể cả trong khối) lưu ở luồng nền
   CAD.App = App;

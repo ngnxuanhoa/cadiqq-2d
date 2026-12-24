@@ -1101,7 +1101,7 @@
       };
       // bề dày theo điểm ảnh thiết bị — cùng công thức Canvas2D (lw mm · 3,78, làm tròn, ≥ 1 điểm ảnh CSS)
       const wpx = (b) => (view.showLwt && b.lw > 0 ? Math.max(1, Math.round(b.lw * 3.78)) : 1) * dpr;
-      const ink = xf ? (b) => (b.rgba[0] === 1 && b.rgba[1] === 1 && b.rgba[2] === 1 ? [0, 0, 0, b.rgba[3]] : b.rgba) : (b) => b.rgba; // trên giấy: trắng → đen như Canvas2D
+      const ink = xf || view.lightBg ? (b) => (b.rgba[0] === 1 && b.rgba[1] === 1 && b.rgba[2] === 1 ? [0, 0, 0, b.rgba[3]] : b.rgba) : (b) => b.rgba; // trên giấy: trắng → đen như Canvas2D
       const thin = [], wide = [], fills = [], hls = [];
       const fz = xf && xf.frz && xf.frz.length ? xf.frz : null; const off = (b) => !!fz && !!b.ly && (fz.includes(b.ly[0]) || fz.includes(b.ly[1])); // layer đóng băng trong khung nhìn
       // nét đứt cũng đi đường nét dày (biết độ dài từng đoạn, như AutoCAD); nét liền mảnh dùng GL_LINES

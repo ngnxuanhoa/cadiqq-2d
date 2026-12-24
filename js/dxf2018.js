@@ -1314,7 +1314,7 @@
       w(0, 'LAYOUT'); w(5, lo.h); w(102, '{ACAD_REACTORS'); w(330, h.layoutDict); w(102, '}'); w(330, h.layoutDict);
       w(100, 'AcDbPlotSettings'); w(1, ''); w(2, 'none_device'); w(4, media); w(6, '');
       for (const c of [40, 41, 42, 43]) w(c, 0); w(44, W); w(45, Hh); for (const c of [46, 47, 48, 49, 140, 141]) w(c, 0); w(142, 1); w(143, 1);
-      wi(70, 688); wi(72, 1); wi(73, 0); wi(74, L ? 1 : 0); w(7, ''); wi(75, 16); wi(76, 0); wi(77, 2); wi(78, 300); w(147, 1); w(148, 0); w(149, 0);
+      const PO = L || doc.msPlot || {}, pf = PO.pf == null ? 160 : PO.pf & 226; wi(70, 528 | pf); wi(72, 1); wi(73, 0); wi(74, L ? 1 : 0); w(7, clean(PO.ctb || '')); wi(75, 16); wi(76, 0); wi(77, 2); wi(78, 300); w(147, 1); w(148, 0); w(149, 0);
       w(100, 'AcDbLayout'); w(1, clean(lo.name)); wi(70, 1); wi(71, i);
       w(10, 0); w(20, 0); w(11, W); w(21, Hh); w(12, 0); w(22, 0); w(32, 0);
       const b = L ? { minx: 0, miny: 0, maxx: W, maxy: Hh } : hasExt ? ext : { minx: 0, miny: 0, maxx: 100, maxy: 100 };

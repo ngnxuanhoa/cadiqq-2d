@@ -52,7 +52,7 @@
         const o = { name: '', tab: 0, w: 0, h: 0, rot: 0, br: '' };
         const ps = new Array(23).fill(0); let f70 = false; // thiết lập in (thứ tự như CAD.Layout.sheetFromPlot)
         for (const [c, v] of r.g) {
-          if (c === 1) o.name = v.trim(); else if (c === 71) o.tab = +v; else if (c === 44) o.w = +v; else if (c === 45) o.h = +v; else if (c === 73) o.rot = +v; else if (c === 330) o.br = v.trim().toUpperCase();
+          if (c === 1) o.name = v.trim(); else if (c === 71) o.tab = +v; else if (c === 44) o.w = +v; else if (c === 45) o.h = +v; else if (c === 73) o.rot = +v; else if (c === 330) o.br = v.trim().toUpperCase(); else if (c === 7) { if (v.trim()) o.ctb = v.trim(); }
           else if (c === 70) { if (!f70) { ps[0] = +v; f70 = true; } }
           else { const j = PS_IX[c]; if (j !== undefined) ps[j] = +v; }
         }

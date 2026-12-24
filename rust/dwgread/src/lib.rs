@@ -1356,7 +1356,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::prot, n(r.bs()));
             ps[8] = r.bs() as f64; let a = r.bd2(); let b = r.bd2(); ps[9] = a[0]; ps[10] = a[1]; ps[11] = b[0]; ps[12] = b[1];
             if v <= R2000 { r.t(); }
-            ps[13] = r.bd(); ps[14] = r.bd(); r.t(); r.bs(); r.bd(); r.bd2();
+            ps[13] = r.bd(); ps[14] = r.bd(); let t = r.t(); set(o, K::ctb, Val::S(t)); r.bs(); r.bd(); r.bd2();
             if v >= R2004 { r.bs(); r.bs(); r.bs(); }
             let t = r.t(); set(o, K::name, Val::S(t));
             set(o, K::tab, n(r.bs()));

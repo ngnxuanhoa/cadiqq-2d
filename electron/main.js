@@ -223,6 +223,7 @@ const EN = {
   'Tỉ lệ khung nhìn': 'Viewport scale', 'Mở rộng khung nhìn ra vùng vẽ': 'Expand viewport to drawing area', 'Chèn khung tên': 'Insert title block', 'Dung sai': 'Tolerance', 'Dung sai kích thước': 'Dimension tolerance',
   'Dung sai hình học (GD&T)…': 'Geometric tolerance (GD&T)…', 'Tra lắp ghép ISO 286…': 'ISO 286 fits table…', 'Chuỗi kích thước (stack-up)…': 'Tolerance stack-up…', 'Công cụ': 'Tools', 'Quản lý Layer…': 'Layer manager…',
   'Thiết lập bắt điểm…': 'Object snap settings…', 'Bộ layer Cơ khí': 'Mechanical layer set', 'Bộ layer Xây dựng': 'Building layer set', 'Bộ layer Điện': 'Electrical layer set',
+  'Bảng kiểu nét in…': 'Plot style tables…', 'Tuỳ chọn… (OPTIONS)': 'Options…', 'Xem trước bản in': 'Plot preview', 'Chọn thư mục': 'Choose a folder',
   'Đo khoảng cách': 'Measure distance', 'Đo diện tích': 'Measure area', 'Liệt kê': 'List', 'Hiển thị': 'View', 'Toàn màn hình': 'Full screen',
   'Công cụ nhà phát triển': 'Developer tools', 'Trợ giúp': 'Help', 'Danh sách lệnh': 'Command list', 'Giới thiệu': 'About', 'Ủng hộ tác giả ♥': 'Support the author ♥', 'Ngôn ngữ / Language': 'Language / Ngôn ngữ',
   'Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).': '2D CAD software for mechanical, building and electrical drawings.\nFormat: DXF (R12 → R2018).',
@@ -246,7 +247,7 @@ function buildMenu() {
     { label: 'Tệp', submenu: [
       cmd('Bản vẽ mới', 'NEW', 'CmdOrCtrl+N'), cmd('Mở bản vẽ (DWG/DXF)…', 'OPEN', 'CmdOrCtrl+O'), { role: 'recentDocuments', submenu: [{ role: 'clearRecentDocuments' }] }, { type: 'separator' },
       cmd('Lưu', 'SAVE', 'CmdOrCtrl+S'), cmd('Lưu thành…', 'SAVEAS', 'CmdOrCtrl+Shift+S'), { type: 'separator' },
-      cmd('Xuất SVG…', 'EXPORT'), cmd('Xuất PNG…', 'PNGOUT'), cmd('In / PDF…', 'PLOT', 'CmdOrCtrl+P'), cmd('In hàng loạt ra PDF…', 'PUBLISH'), { type: 'separator' },
+      cmd('Xuất SVG…', 'EXPORT'), cmd('Xuất PNG…', 'PNGOUT'), cmd('In / PDF…', 'PLOT', 'CmdOrCtrl+P'), cmd('Xem trước bản in', 'PREVIEW'), cmd('In hàng loạt ra PDF…', 'PUBLISH'), { type: 'separator' },
       cmd('Đóng bản vẽ', 'CLOSE', 'CmdOrCtrl+W'), cmd('Đóng mọi bản vẽ', 'CLOSEALL'), ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Thoát' }]),
     ] },
     { label: 'Chỉnh sửa', submenu: [
@@ -267,7 +268,7 @@ function buildMenu() {
     { label: 'Dung sai', submenu: [cmd('Dung sai kích thước', 'DIMTOL'), cmd('Dung sai hình học (GD&T)…', 'TOLERANCE'), cmd('Tra lắp ghép ISO 286…', 'ISOFIT'), cmd('Chuỗi kích thước (stack-up)…', 'STACKUP')] },
     { label: 'Công cụ', submenu: [cmd('Quản lý Layer…', 'LAYER'), cmd('Nhóm đối tượng', 'GROUP'), cmd('Rã nhóm', 'UNGROUP'), cmd('Thiết lập bắt điểm…', 'OSNAP'), cmd('Hỗ trợ DWG (ODA File Converter)…', 'DWGSETUP'), cmd('Mở file DXF/DWG bằng CADIQQ…', 'FILEASSOC'), { type: 'separator' },
       cmd('Bộ layer Cơ khí', '!TEMPLATE M'), cmd('Bộ layer Xây dựng', '!TEMPLATE A'), cmd('Bộ layer Điện', '!TEMPLATE E'), { type: 'separator' },
-      cmd('Đo khoảng cách', 'DIST'), cmd('Đo diện tích', 'AREA'), cmd('Liệt kê', 'LIST')] },
+      cmd('Đo khoảng cách', 'DIST'), cmd('Đo diện tích', 'AREA'), cmd('Liệt kê', 'LIST'), { type: 'separator' }, cmd('Bảng kiểu nét in…', 'STYLESMANAGER'), cmd('Tuỳ chọn… (OPTIONS)', 'OPTIONS')] },
     { label: 'Hiển thị', submenu: [cmd('Zoom Extents', '!ZOOM E', 'CmdOrCtrl+Shift+E'), cmd('Zoom Window', '!ZOOM W'), cmd('Zoom Previous', '!ZOOM P'), cmd('Regen', 'REGEN'), { type: 'separator' }, { role: 'togglefullscreen', label: 'Toàn màn hình' }, { role: 'toggleDevTools', label: 'Công cụ nhà phát triển' }] },
     { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP', 'F1'), cmd('Ủng hộ tác giả ♥', 'DONATE'), cmd('Có gì mới…', 'WHATSNEW'), { label: 'Kiểm tra cập nhật…', click: () => { upd.manual = true; if (updater) updater.checkForUpdates().catch(() => {}); else shell.openExternal(RELEASES); } }, { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
       { type: 'separator' }, { label: 'Ngôn ngữ / Language', submenu: [
@@ -294,6 +295,7 @@ async function readDrawing(p, opts) {
 /* ---------- IPC ---------- */
 /* ---------- Phông nét AutoCAD (.shx): CADIQQ không kèm tệp phông, tìm trên máy ----------
    Thứ tự: thư mục bản vẽ (và Fonts con), thư mục phông của CADIQQ (lệnh SHXLOAD chép vào), thư mục Fonts của AutoCAD/Autodesk đã cài. */
+const optDirs = { ctb: [], font: [], sup: [] }; // thư mục người dùng thêm trong OPTIONS
 const shxName = (n) => { const b = path.basename(String(n || '')); return /^[^\\/:*?"<>|]{1,120}\.shx$/i.test(b) ? b : null; };
 const shxUserDir = () => path.join(app.getPath('userData'), 'fonts');
 let shxSys = null; // thư mục phông của phần mềm Autodesk đã cài (tìm một lần)
@@ -312,18 +314,31 @@ function shxFind(dir, name) { // tìm không phân biệt hoa thường
 ipcMain.handle('shx-read', async (_e, name, docPath) => {
   const n = shxName(name); if (!n) return null;
   const dirs = []; if (docPath) { const d = path.dirname(String(docPath)); dirs.push(d, path.join(d, 'Fonts')); }
-  dirs.push(shxUserDir(), ...shxSysDirs());
+  dirs.push(shxUserDir(), ...optDirs.font, ...shxSysDirs());
   for (const d of dirs) { const p = shxFind(d, n); if (!p) continue; try { const st = fs.statSync(p); if (st.size > 0 && st.size < 64 * 1048576) return fs.readFileSync(p); } catch (e) { /* bỏ qua */ } }
   return null;
 });
 /* ---------- Bản vẽ tham chiếu ngoài (xref) ---------- */
 const { xrefFind, IMG } = require('./xreffind');
+/* ---------- Thư mục đặt trong OPTIONS, bảng kiểu nét in (.ctb) ---------- */
+const PS = require('./plotstyles');
+ipcMain.on('set-dirs', (_e, o) => { for (const k of Object.keys(optDirs)) optDirs[k] = PS.dirs(o && o[k]); });
+const ctbDir = () => path.join(app.getPath('userData'), 'Plot Styles');
+const ctbWhere = () => [['user', ctbDir()], ...optDirs.ctb.map((d) => ['dir', d]), ...PS.acadDirs(app.getPath('appData')).map((d) => ['acad', d])];
+ipcMain.handle('ctb-list', () => PS.list(ctbWhere()));
+ipcMain.handle('ctb-read', (_e, name) => PS.read(ctbWhere(), name));
+ipcMain.handle('ctb-save', async (_e, name, bytes) => { const n = PS.okName(name); if (!n || !bytes || bytes.length > 4 * 1048576) return null; try { fs.mkdirSync(ctbDir(), { recursive: true }); const p = path.join(ctbDir(), n); await safeWrite(p, Buffer.from(bytes), { backup: false }); return { path: p }; } catch (e) { return null; } });
+ipcMain.handle('ctb-del', async (_e, name) => { const n = PS.okName(name), p = n && shxFind(ctbDir(), n); if (!p) return false; try { await shell.trashItem(p); return true; } catch (e) { return false; } });
+const appDirs = () => ({ ctb: ctbDir(), fonts: shxUserDir(), autosave: asDir(), data: app.getPath('userData') });
+ipcMain.handle('app-paths', () => Object.assign(appDirs(), { acadCtb: PS.acadDirs(app.getPath('appData')), acadFonts: shxSysDirs() }));
+ipcMain.handle('open-dir', async (_e, which) => { const d = Object.prototype.hasOwnProperty.call(appDirs(), which) ? appDirs()[which] : null; if (!d) return false; try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* báo khi mở */ } return !(await shell.openPath(d)); });
+ipcMain.handle('pick-dir', async () => { const r = await dialog.showOpenDialog(win, { title: L('Chọn thư mục'), properties: ['openDirectory'] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; });
 ipcMain.handle('image-read', async (_e, p, base) => {
-  const r = xrefFind(p, base, IMG); if (!r || r.net) return r;
+  const r = xrefFind(p, base, IMG, optDirs.sup); if (!r || r.net) return r;
   return { path: r.path, name: path.basename(r.path), data: new Uint8Array(await fs.promises.readFile(r.path)) };
 });
 ipcMain.handle('xref-read', async (_e, p, base) => {
-  const r = xrefFind(p, base); if (!r || r.net) return r;
+  const r = xrefFind(p, base, undefined, optDirs.sup); if (!r || r.net) return r;
   return { path: r.path, name: path.basename(r.path), data: new Uint8Array(await fs.promises.readFile(r.path)) };
 });
 ipcMain.handle('shx-save', async (_e, name, bytes) => {
@@ -414,11 +429,11 @@ ipcMain.handle('save-file', async (_e, o) => {
   // Mọi đường ghi đều qua safeWrite: file tạm → đĩa → .bak → thay; lỗi giữa chừng thì file gốc còn nguyên
   let w;
   try {
-    if (/\.dwg$/i.test(p) && (o.raw || o.dwgData)) w = await safeWrite(p, Buffer.from(o.raw ? o.data : o.dwgData)); // DWG 2000/2004/2018 do mã riêng ghi sẵn
+    if (/\.dwg$/i.test(p) && (o.raw || o.dwgData)) w = await safeWrite(p, Buffer.from(o.raw ? o.data : o.dwgData), { backup: o.bak !== false }); // DWG 2000/2004/2018 do mã riêng ghi sẵn
     else if (/\.dwg$/i.test(p)) {
       if (!oda.find()) return { error: 'NO_ODA' };
-      w = await safeWrite(p, await oda.dxfToDwg(typeof o.data === 'string' ? o.data : Buffer.from(o.data), null, o.dwgVer));
-    } else w = await safeWrite(p, typeof o.data === 'string' ? o.data : Buffer.from(o.data));
+      w = await safeWrite(p, await oda.dxfToDwg(typeof o.data === 'string' ? o.data : Buffer.from(o.data), null, o.dwgVer), { backup: o.bak !== false });
+    } else w = await safeWrite(p, typeof o.data === 'string' ? o.data : Buffer.from(o.data), { backup: o.bak !== false });
   } catch (e) { return { error: String(e.message || e) }; }
   if (/\.(dxf|dwg)$/i.test(p)) app.addRecentDocument(p);
   return { path: p, name: path.basename(p), bak: w.bak };

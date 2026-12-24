@@ -30,6 +30,7 @@
     TEXT: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
     MTEXT: '<path d="M4 6V4h9v2M8.5 4v9M6.5 13h4"/><path d="M15 6h6M15 10h6M4 17h17M4 21h12"/>', MLEADER: '<path d="M4 20L13 8h4"/><path d="M4 11L13 8"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M4 11l4-3 1 3z" fill="currentColor"/><path d="M18 5v6M18 5h4M18 8h3M18 11h4"/>', LEADER: '<path d="M4 20L13 8h4"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M18 5v6M18 5h3M18 8h2"/>',
     POINT: '<path d="M12 7v10M7 12h10"/><circle cx="12" cy="12" r="1.5"/>',
+    OPTIONS: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M18.7 5.3l-2.8 2.8M8.1 15.9l-2.8 2.8"/>', STYLESMANAGER: '<rect x="3" y="4" width="18" height="16"/><path d="M6 8h5M6 12h5M6 16h5"/><path d="M14 8h5" stroke-width="1"/><path d="M14 12h5" stroke-width="2.5"/><path d="M14 16h5" stroke-width="4"/>', PREVIEW: '<path d="M5 3h10l4 4v14H5z"/><circle cx="11" cy="12" r="3.5"/><path d="M13.7 14.7L17 18"/>',
     GCSMOOTH: '<path d="M3 20h6c6 0 5-15 12-15"/><circle cx="9" cy="20" r="1.8"/>', GCCOINCIDENT: '<path d="M4 4l7 7M20 4l-7 7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 15v6"/>', GCCOLLINEAR: '<path d="M3 21l7-7M14 10l7-7"/>', GCCONCENTRIC: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', GCFIX: '<rect x="5" y="11" width="14" height="9"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', GCPARALLEL: '<path d="M5 20L13 4M11 20l8-16"/>', GCPERPENDICULAR: '<path d="M3 20h18M12 20V4"/>', GCHORIZONTAL: '<path d="M3 12h18M3 8v8M21 8v8"/>', GCVERTICAL: '<path d="M12 3v18M8 3h8M8 21h8"/>', GCTANGENT: '<path d="M3 20h18"/><circle cx="12" cy="13" r="7"/>', GCEQUAL: '<path d="M5 9h14M5 15h14"/>', GCSYMMETRIC: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', AUTOCONSTRAIN: '<path d="M4 20h10V8M4 20V8h10"/><path d="M19 3v6M16 6h6"/>', DELCONSTRAINT: '<path d="M5 8h14M5 14h8M15 15l6 6M21 15l-6 6"/>', CONSTRAINTBAR: '<rect x="3" y="8" width="8" height="8"/><rect x="13" y="8" width="8" height="8"/>',
     MOVE: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
     COPY: '<rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/>',
@@ -206,10 +207,10 @@
     manage: [
       { t: 'Dọn dẹp', big: [['PURGE', 'Purge'], ['RECOVER', 'Recover']] },
       { t: 'Bản vẽ', big: [['UNITS', 'Units'], ['DWGSETUP', 'Thiết lập']], sm: [['LTSCALE', 'Tỉ lệ đường'], ['PATLOAD', 'Nạp mẫu tô'], ['OSNAP', 'Osnap']] },
-      { t: 'Ứng dụng', sm: [['LANGUAGE', 'Ngôn ngữ'], ['FILEASSOC', 'Gắn tệp'], ['HELP', 'Lệnh']] },
+      { t: 'Ứng dụng', big: [['OPTIONS', 'Tuỳ chọn']], sm: [['LANGUAGE', 'Ngôn ngữ'], ['FILEASSOC', 'Gắn tệp'], ['HELP', 'Lệnh']] },
     ],
     output: [
-      { t: 'In', big: [['PLOT', 'Plot'], ['PUBLISH', 'In loạt PDF']], sm: [['PAGESETUP', 'Trang & khung tên']] },
+      { t: 'In', big: [['PLOT', 'Plot'], ['PUBLISH', 'In loạt PDF']], sm: [['PREVIEW', 'Xem trước'], ['STYLESMANAGER', 'Bảng nét in'], ['PAGESETUP', 'Trang & khung tên']] },
       { t: 'Xuất', big: [['EXPORT', 'SVG'], ['PNGOUT', 'PNG']], sm: [['SAVEAS', 'Lưu thành']] },
     ],
   };
@@ -394,6 +395,20 @@
       const copies = h('input', { type: 'number', min: 1, max: 99, step: 1, value: cfg.copies || 1 }); copies.addEventListener('input', () => { cfg.copies = Math.max(1, Math.min(99, parseInt(copies.value, 10) || 1)); });
       const mono = h('input', { type: 'checkbox' }); mono.checked = !!cfg.mono; mono.addEventListener('change', () => { cfg.mono = mono.checked; });
       const trc = h('input', { type: 'checkbox' }); trc.checked = !cfg.noTr; trc.addEventListener('change', () => { cfg.noTr = !trc.checked; });
+      // bảng kiểu nét in (.ctb)
+      const st = h('select'), again = (n) => { if (n) cfg.ctb = n; this.plotDialog(); };
+      const fillCtb = (names) => { st.innerHTML = ''; st.append(h('option', { value: '' }, 'Không dùng')); const L0 = names.slice(); if (cfg.ctb && !L0.some((n) => n.toUpperCase() === cfg.ctb.toUpperCase())) L0.push(cfg.ctb); for (const n of L0) st.append(h('option', { value: n, 'data-noi18n': true }, names.includes(n) || !names.length ? n : `${n} (${CAD.t('không có trên máy')})`)); st.append(h('option', { value: '#new' }, 'Tạo mới…')); st.value = L0.find((n) => n.toUpperCase() === (cfg.ctb || '').toUpperCase()) || ''; };
+      fillCtb([]); CAD.PStyle.forget(); CAD.PStyle.list().then((l) => fillCtb(l.map((x) => x.name)));
+      const editCtb = async (nw) => { let T = null; try { T = await CAD.PStyle.load((!nw || cfg.ctb) && cfg.ctb || 'acad.ctb'); } catch (e) { /* báo dưới */ } if (!T) { app.print(CAD.t(`Không đọc được bảng nét "${cfg.ctb}"`), 'err'); return; } if (nw) { T = CAD.PStyle.clone(T, 'MyStyle.ctb'); T.fresh = true; } if (close) close(); this.ctbEditor(T, again); };
+      st.addEventListener('change', () => { if (st.value === '#new') { st.value = cfg.ctb || ''; editCtb(true); } else cfg.ctb = st.value; });
+      const edB = h('button', { class: 'btn', title: 'Sửa bảng kiểu nét in', onclick: () => { if (cfg.ctb) editCtb(false); else app.print('Hãy chọn một bảng nét trước.', 'err'); } }, 'Sửa…');
+      const flag = (b, l, on) => { const c = h('input', { type: 'checkbox' }); c.checked = !!(cfg.pf & b); c.addEventListener('change', () => { cfg.pf = c.checked ? cfg.pf | b : cfg.pf & ~b; if (on) on(); }); return [c, h('label', { class: 'chk' }, c, l)]; };
+      const [cLw, lLw] = flag(128, 'In bề dày nét của đối tượng'), [cSt, lSt] = flag(32, 'In theo bảng kiểu nét', () => syncF()), [, lSc] = flag(64, 'Co bề dày nét theo tỉ lệ in');
+      const syncF = () => { cLw.disabled = cSt.checked; if (cSt.checked) { cLw.checked = true; cfg.pf |= 128; } }; syncF(); // in theo bảng nét thì luôn in bề dày, như AutoCAD
+      const cen = h('input', { type: 'checkbox' }); cen.checked = cfg.center !== false; const flip = h('input', { type: 'checkbox' }); flip.checked = !!cfg.flip; flip.addEventListener('change', () => { cfg.flip = flip.checked; });
+      const off = ['ox', 'oy'].map((k) => { const x = h('input', { type: 'number', step: 'any', value: cfg[k] || 0, style: 'width:70px' }); x.addEventListener('input', () => { const v = parseFloat(x.value); cfg[k] = isFinite(v) ? v : 0; }); return x; });
+      const syncC = () => { cfg.center = cen.checked; off.forEach((x) => { x.disabled = cen.checked; }); }; cen.addEventListener('change', syncC); if (!L) syncC();
+      const preview = async () => { const T = cfg.ctb && cfg.pf & 32 ? await app.plotTable(cfg.ctb) : null, pg = app.plotPage(cfg, T); if (!pg) { app.print('Không có gì để in.', 'err'); return; } if (close) close(); this.plotPreview(pg, { ox: cfg.ox, oy: cfg.oy, flip: cfg.flip, back: (p) => { if (p) app.plotRun(cfg); else this.plotDialog(); } }); };
       const winBtn = h('button', { class: 'btn' }, 'Chọn cửa sổ <');
       const note = h('p', { class: 'muted', style: 'font-size:11px;margin:6px 0 0' });
       let close = null;
@@ -408,16 +423,20 @@
         const s = cfg.scale === 'fit' ? fit : LY.parseScale(cfg.scale) || fit;
         note.textContent = CAD.t(`Khổ ${G.fmt(pw, 0)}×${G.fmt(ph, 0)} mm; hình in ${G.fmt(bw * s, 0)}×${G.fmt(bh * s, 0)} mm, tỉ lệ ${LY.scaleLabel(s)}${bw * s > pw + 0.5 || bh * s > ph + 0.5 ? ' — lớn hơn khổ giấy, phần thừa bị cắt' : ''}.`);
       };
-      const body = h('div', { style: 'min-width:520px' },
+      const body = h('div', { class: 'plotDlg', style: 'min-width:560px' },
         h('div', { class: 'grid2' },
           fld('Máy in', pr), fld('Số bản', copies),
           fld('Khổ giấy', paper), fld('Hướng giấy', orient),
           fld('Vùng in', area), L ? fld('', h('span')) : fld('', winBtn),
-          L ? fld('', h('span')) : fld('Tỉ lệ in (1 đơn vị = 1 mm)', scale), fld('In đen trắng', mono), fld('In độ trong suốt', trc)),
+          L ? fld('', h('span')) : fld('Tỉ lệ in (1 đơn vị = 1 mm)', scale), fld('Bảng kiểu nét in (CTB)', h('span', { style: 'display:flex;gap:5px' }, st, edB))),
+        h('div', { class: 'grid2', style: 'margin-top:6px' }, h('div', {}, lSt, lLw, L ? lSc : null, h('label', { class: 'chk' }, mono, 'In đen trắng'), h('label', { class: 'chk' }, trc, 'In độ trong suốt')),
+          h('div', {}, L ? null : h('label', { class: 'chk' }, cen, 'Canh giữa trang'), L ? null : h('div', { class: 'optRow' }, h('label', {}, 'Dời gốc in X, Y (mm)'), ...off), h('label', { class: 'chk' }, flip, 'In lộn ngược'))),
         note);
       info();
       close = this.modal(L ? `In — ${L.name}` : 'In — Model', body, [
         ['Huỷ'],
+        ['Xem trước…', () => { preview(); return false; }],
+        [L ? 'Lưu vào layout' : 'Lưu vào bản vẽ', () => { app.print(app.plotApply(cfg) ? 'Đã lưu bảng nét và cách in vào bản vẽ.' : 'Bảng nét và cách in không đổi.', 'ok'); return false; }],
         ['Hộp thoại Windows…', () => { app._plotPrinter = cfg.printer; app.plotRun(Object.assign({}, cfg, { dialog: true, printer: cfg.printer === '#PDF' ? '' : cfg.printer })); }],
         ['In', () => { app._plotPrinter = cfg.printer; app.plotRun(cfg); }, true]]);
     }
@@ -886,15 +905,16 @@
     }
 
     /* ---------- Hộp thoại chung ---------- */
-    modal(title, body, buttons) {
+    /** onClose: gọi khi đóng bằng × hoặc Esc */
+    modal(title, body, buttons, onClose) {
       const m = $('#modal'), box = $('#modalBox'); box.innerHTML = '';
       const close = () => { m.classList.add('hidden'); this.app.focusCanvas(); };
-      const hd = h('div', { class: 'dlg-h' }, h('span', {}, title), h('button', { onclick: close }, '×'));
+      const hd = h('div', { class: 'dlg-h' }, h('span', {}, title), h('button', { onclick: () => { close(); if (onClose) onClose(); } }, '×'));
       const ft = h('div', { class: 'dlg-f' });
       for (const [lbl, fn, primary] of buttons || [['Đóng', null, true]]) ft.append(h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: () => { if (!fn || fn() !== false) close(); } }, lbl));
       box.append(hd, h('div', { class: 'dlg' }, body), ft);
       m.classList.remove('hidden');
-      m.onkeydown = (ev) => { if (ev.key === 'Escape') close(); ev.stopPropagation(); };
+      m.onkeydown = (ev) => { if (ev.key === 'Escape') { close(); if (onClose) onClose(); } ev.stopPropagation(); };
       setTimeout(() => { const f = box.querySelector('input,select'); if (f) f.focus(); }, 0);
       return close;
     }

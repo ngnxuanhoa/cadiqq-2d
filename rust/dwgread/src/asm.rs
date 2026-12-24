@@ -938,13 +938,13 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         let key = upper(&nm);
         blks.set(key, (nm, base, es));
     }
-    let mut layouts: Vec<(U16, f64, f64, f64, f64, U16, Vec<f64>)> = Vec::new();
+    let mut layouts: Vec<(U16, f64, f64, f64, f64, U16, Vec<f64>, U16)> = Vec::new();
     for (_, o) in objs.iter() {
         if gtype(o) != "LAYOUT" { continue; }
         let br = garr(o, K::hs).and_then(|a| a.iter().find_map(|v| if let Val::N(h) = v { get(Some(*h)).filter(|&i| gtype(&objs[i].1) == "BLOCK_HEADER").map(|_| *h) } else { None }));
         let or0 = |k: K| match gn(o, k) { Some(v) if tn(v) => v, _ => 0.0 };
         let ps: Vec<f64> = garr(o, K::pset).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
-        layouts.push((name_of(o), or0(K::tab), or0(K::pw), or0(K::ph), or0(K::prot), match br { Some(b) if tn(b) => hex(b), _ => Vec::new() }, ps));
+        layouts.push((name_of(o), or0(K::tab), or0(K::pw), or0(K::ph), or0(K::prot), match br { Some(b) if tn(b) => hex(b), _ => Vec::new() }, ps, gstr(o, K::ctb).map(|s| s16(s, cp)).unwrap_or_default()));
     }
     let hv = header.map(|h| read_header(h, ver));
 
@@ -1099,7 +1099,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         for (ty, g) in &recs { out.u8(1); out.key(K::type_); out.istr(ty); out.key(K::g); w_g(out, g); out.u8(255); }
     }
     out.key(K::layoutObjs); out.u8(3); out.u32(layouts.len() as u32);
-    for (name, tab, w, h, rot, br, ps) in &layouts {
+    for (name, tab, w, h, rot, br, ps, ctb) in &layouts {
         out.u8(1);
         out.key(K::name); out.str16(name);
         out.key(K::tab); out.u8(6); out.f64(*tab);
@@ -1109,6 +1109,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         out.key(K::br); out.str16(br);
         // thiết lập in → vị trí tờ giấy (cùng dạng ps của bộ đọc JS; thiếu → null)
         out.key(K::ps); if ps.len() == 23 { out.u8(3); out.u32(23); for x in ps { out.u8(6); out.f64(*x); } } else { out.u8(10); }
+        if !ctb.is_empty() { out.key(K::ctb); out.str16(ctb); } // bảng kiểu nét in
         out.u8(255);
     }
     out.key(K::blockRecords); out.u8(18); out.u32(block_records.list.len() as u32);

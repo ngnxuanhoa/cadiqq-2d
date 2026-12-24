@@ -348,7 +348,7 @@
       r.t(); r.t(); ps[0] = r.bs(); for (let k = 1; k <= 4; k++) ps[k] = r.bd(); o.pw = r.bd(); o.ph = r.bd(); r.t();
       { const q = r.bd2(); ps[5] = q.x; ps[6] = q.y; } ps[7] = r.bs(); o.prot = r.bs(); ps[8] = r.bs();
       { const a = r.bd2(), b = r.bd2(); ps[9] = a.x; ps[10] = a.y; ps[11] = b.x; ps[12] = b.y; }
-      if (v <= R2000) r.t(); ps[13] = r.bd(); ps[14] = r.bd(); r.t(); r.bs(); r.bd(); r.bd2(); if (v >= R2004) { r.bs(); r.bs(); r.bs(); }
+      if (v <= R2000) r.t(); ps[13] = r.bd(); ps[14] = r.bd(); o.ctb = r.t(); r.bs(); r.bd(); r.bd2(); if (v >= R2004) { r.bs(); r.bs(); r.bs(); }
       o.name = r.t(); o.tab = r.bs();
       try { // giới hạn, phạm vi (chỉ cần khi in theo giới hạn / phạm vi): đọc lỗi thì bỏ qua, không mất layout
         r.bs(); r.bd3(); { const a = r.rd2(), b = r.rd2(); ps[15] = a.x; ps[16] = a.y; ps[17] = b.x; ps[18] = b.y; }
@@ -597,7 +597,7 @@
     for (const o of objs.values()) {
       if (o.type !== 'LAYOUT') continue;
       const br = (o.hs || []).find((h) => objs.get(h) && objs.get(h).type === 'BLOCK_HEADER');
-      res.layoutObjs.push({ name: o.name || '', tab: o.tab || 0, w: o.pw || 0, h: o.ph || 0, rot: o.prot || 0, br: br ? hex(br) : '', ps: o.ps || null });
+      res.layoutObjs.push({ name: o.name || '', tab: o.tab || 0, w: o.pw || 0, h: o.ph || 0, rot: o.prot || 0, br: br ? hex(br) : '', ps: o.ps || null, ...(o.ctb ? { ctb: o.ctb } : {}) });
     }
     // biến hệ thống → dạng mã nhóm DXF
     let HV = null; try { HV = readHeader(R.header, ver, cp); } catch (e) { HV = null; }

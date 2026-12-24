@@ -3276,6 +3276,25 @@
   def('EXPORT', ['SVGOUT', 'EXP'], 'Xuất SVG', function* (cad) { cad.exportSVG(); });
   def('PNGOUT', [], 'Xuất ảnh PNG', function* (cad) { cad.exportPNG(); });
   def('PLOT', ['PRINT'], 'In bản vẽ', function* (cad) { cad.plot(); });
+  def('PREVIEW', ['PRE'], 'Xem trước bản in', function* (cad) {
+    if (!cad.ui || !cad.ui.plotPreview) return; const cfg = cad.plotCfg();
+    (cfg.ctb && cfg.pf & 32 ? cad.plotTable(cfg.ctb) : Promise.resolve(null)).then((T) => { const pg = cad.plotPage(cfg, T); if (!pg) { cad.print('Không có gì để in.', 'err'); return; } cad.ui.plotPreview(pg, { ox: cfg.ox, oy: cfg.oy, flip: cfg.flip, back: (p) => { if (p) cad.plotRun(cfg); } }); });
+  });
+  def('STYLESMANAGER', ['PLOTSTYLE', 'CTB', 'BANGNETIN'], 'Quản lý bảng kiểu nét in (.ctb): tạo, sửa, nhập, xuất', function* (cad) { if (cad.ui && cad.ui.ctbManager) cad.ui.ctbManager(); });
+  def('OPTIONS', ['OP', 'PREFERENCES', 'TUYCHON'], 'Tuỳ chọn chương trình: tệp, hiển thị, lưu, in, thao tác, bắt điểm, chọn, hồ sơ', function* (cad) { if (cad.ui && cad.ui.optionsDialog) cad.ui.optionsDialog(); });
+  // biến hệ thống tương ứng với tuỳ chọn trong OPTIONS
+  if (CAD.Options) {
+    for (const [v, [k, desc]] of Object.entries(CAD.Options.VARS)) def(v, [], desc, function* (cad) {
+      if (!cad.opt) return; const b = CAD.Options.DEF[k][1] === 'b', cur = b ? (cad.opt[k] ? 1 : 0) : cad.opt[k];
+      const n = yield N(`${CAD.t('Giá trị mới cho')} ${v}`, { def: cur }); if (typeof n !== 'number') return;
+      if (b ? n !== 0 && n !== 1 : n < CAD.Options.DEF[k][1][0] || n > CAD.Options.DEF[k][1][1]) { cad.print(b ? 'Chỉ nhận 0 hoặc 1.' : CAD.t(`Phải nằm trong khoảng ${CAD.Options.DEF[k][1][0]}–${CAD.Options.DEF[k][1][1]}.`), 'err'); return; }
+      CAD.Options.set(cad, k, b ? n === 1 : n);
+    });
+    def('SAVETIME', [], 'Tự lưu sau bao nhiêu phút ngừng sửa (0: tắt tự lưu)', function* (cad) {
+      if (!cad.opt) return; const n = yield N(`${CAD.t('Giá trị mới cho')} SAVETIME`, { def: cad.opt.asOn ? +(cad.opt.asSec / 60).toFixed(3) : 0 }); if (typeof n !== 'number') return;
+      if (n < 0 || n > 10) { cad.print(CAD.t(`Phải nằm trong khoảng ${0}–${10}.`), 'err'); return; } CAD.Options.set(cad, 'asOn', n > 0); if (n > 0) CAD.Options.set(cad, 'asSec', n * 60); else if (cad.asCancel) cad.asCancel();
+    });
+  }
   // chọn cửa sổ in (từ hộp thoại Plot) rồi mở lại hộp thoại
   def('PLOTWINDOW', [], 'Chọn cửa sổ cần in rồi mở lại hộp thoại in', function* (cad) {
     if (!cad.plotCfg) return; const cfg = cad.plotCfg();

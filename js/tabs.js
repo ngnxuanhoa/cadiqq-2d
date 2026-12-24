@@ -14,7 +14,7 @@
 
   Object.assign(CAD.App.prototype, {
     /* ---------- Thẻ ---------- */
-    initTabs() { this.tabs = []; this._docNo = 0; this.cur = this.makeTab(this.doc); this.tabs.push(this.cur); this.bindDoc(this.doc); },
+    initTabs() { this.freshDoc(this.doc); this.tabs = []; this._docNo = 0; this.cur = this.makeTab(this.doc); this.tabs.push(this.cur); this.bindDoc(this.doc); },
     makeTab(doc, o) { return Object.assign({ doc, no: doc.fileName ? 0 : ++this._docNo }, o); },
     bindDoc(d) { d.on((kind) => { if (this.doc === d && (kind === 'change' || kind === 'layers' || kind === 'reset')) this.onDocChange(); }); },
     tabOf(d) { return this.tabs.find((t) => t.doc === d) || null; },
@@ -73,7 +73,9 @@
       else { t = this.makeTab(d, { no: 0 }); this.tabs.splice(this.tabs.indexOf(this.cur) + 1, 0, t); }
       this.showTab(t); return t;
     },
-    newTab() { const d = new CAD.Doc(); this.bindDoc(d); const t = this.makeTab(d); this.tabs.push(t); this.showTab(t); return t; },
+    newTab() { const d = this.freshDoc(new CAD.Doc()); this.bindDoc(d); const t = this.makeTab(d); this.tabs.push(t); this.showTab(t); return t; },
+    /** Bản vẽ mới: định dạng lưu, bảng nét in mặc định trong OPTIONS */
+    freshDoc(d) { const o = this.opt; if (!o) return d; if (/^DWG:/.test(o.saveFmt)) { d.fileFormat = 'DWG'; d.dwgVer = o.saveFmt.slice(4); } else d.dxfVersion = o.saveFmt; if (o.ctb) d.msPlot = { ctb: o.ctb }; return d; },
     /** Bỏ thẻ, không hỏi */
     dropTab(t) {
       const i = this.tabs.indexOf(t); if (i < 0) return;
@@ -148,6 +150,7 @@
       // Ghi cả bản vẽ thì phải JSON hoá hàng chục MB trên luồng chính ngay sau khi mở file (khựng ~0,5 s khi đang phóng/kéo)
       if (!d.dirty && d.filePath && native && native.autosave && native.openFile) { native.autosave(key, JSON.stringify({ name: d.fileName, path: d.filePath, ref: 1, t: Date.now() })).catch(() => { /* bỏ qua */ }); this.saveSession(); return; }
       if (d.allEntities().length >= 200000) return;
+      if (this.opt && !this.opt.asOn) { this.saveSession(); return; } // OPTIONS tắt tự lưu
       let json; try { json = JSON.stringify({ name: d.fileName, path: d.filePath, id: d.asId, s: d.state(), dirty: d.dirty, fmt: [d.fileFormat, d.dwgVer, d.dxfVersion], t: Date.now() }); } catch (e) { return; }
       if (native && native.autosave) native.autosave(key, json).catch(() => { /* bỏ qua */ });
       else if (store.set('cadiqq.as.' + key, json)) store.set('cadiqq.asLast', key);
@@ -187,7 +190,7 @@
       const old = this._oldSess; const got = []; let act = null;
       const latest = async () => { try { return (native && native.autosaveLatest ? await native.autosaveLatest() : store.get('cadiqq.as.' + store.get('cadiqq.asLast'))) || store.get('cadiqq.autosave'); } catch (e) { return null; } };
       const add = (raw, i) => {
-        if (!raw) return; const isRef = /"ref":1[,}]/.test(raw.slice(-60)); if (isRef && (force || withFile)) return;
+        if (!raw) return; const isRef = /"ref":1[,}]/.test(raw.slice(-60)); if (isRef && (force || withFile || (this.opt && !this.opt.restore))) return;
         const t = this.tabFromSave(raw); if (!t) return; this.tabs.push(t); got.push(t); if (i === old.active) act = t;
       };
       for (const [i, k] of (old.keys || []).entries()) { let raw = null; try { raw = await readAs(k); } catch (e) { /* bỏ qua */ } add(raw, i); }

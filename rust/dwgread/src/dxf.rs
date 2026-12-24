@@ -108,7 +108,7 @@ impl<'a> P<'a> {
 fn gv<'a>(g: &[Pair<'a>], c: i32) -> Option<&'a str> { g.iter().find(|x| x.0 == c).map(|x| x.1) }
 
 /// Đối tượng LAYOUT (như readObjects của JS)
-struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23] }
+struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23], ctb: String }
 struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64> }
 struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> }
 
@@ -316,12 +316,12 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                         }
                         "WIPEOUTVARIABLES" => { wipe = Some(tr(gv(p.g(&r), 70).unwrap_or("0")).to_string()); }
                         "LAYOUT" => {
-                            let mut o = Lo { name: String::new(), tab: 0.0, w: 0.0, h: 0.0, rot: 0.0, br: String::new(), ps: [0.0; 23] };
+                            let mut o = Lo { name: String::new(), tab: 0.0, w: 0.0, h: 0.0, rot: 0.0, br: String::new(), ps: [0.0; 23], ctb: String::new() };
                             let mut f70 = false;
                             for &(c, v) in p.g(&r) {
                                 match c {
                                     1 => o.name = tr(v).to_string(), 71 => o.tab = js_number(v), 44 => o.w = js_number(v), 45 => o.h = js_number(v), 73 => o.rot = js_number(v),
-                                    330 => o.br = tr(v).to_uppercase(),
+                                    330 => o.br = tr(v).to_uppercase(), 7 => o.ctb = tr(v).to_string(),
                                     70 => { if !f70 { o.ps[0] = js_number(v); f70 = true; } }
                                     _ => { if let Some(&(_, j)) = PS_IX.iter().find(|x| x.0 == c) { o.ps[j] = js_number(v); } }
                                 }
@@ -419,6 +419,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
         w.out.key(K::tab); w.n(o.tab); w.out.key(K::w); w.n(o.w); w.out.key(K::h); w.n(o.h); w.out.key(K::rot); w.n(o.rot);
         w.out.key(K::br); w.s(&o.br);
         w.out.key(K::ps); w.out.u8(3); w.out.u32(23); for x in o.ps { w.n(x); }
+        if !o.ctb.is_empty() { w.out.key(K::ctb); w.s(&o.ctb); }
         w.out.u8(255);
     }
     w.out.key(K::blockRecords); w.out.u8(18); w.out.u32(block_records.len() as u32);
