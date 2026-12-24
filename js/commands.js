@@ -2682,7 +2682,7 @@
   /* ---------- Khối động (cơ bản) ---------- */
   const beditDyn = (cad) => {
     const ed = cad.doc.edit;
-    if (!ed || ed.kind !== 'BEDIT') { cad.print('Lệnh này chỉ dùng trong Block Editor (BEDIT).', 'err'); return null; }
+    if (!ed || ed.kind !== 'BEDIT') { cad.print('Lệnh này chỉ dùng khi đang sửa khối (BEDIT hoặc REFEDIT).', 'err'); return null; }
     if (!ed.dyn) ed.dyn = {}; return ed;
   };
   /** Chọn đối tượng trong Block Editor → khoá ổn định (bk) */
@@ -3291,10 +3291,10 @@
   };
   const T_ = T;
   def('BTABLE', ['BANGTHUOCTINH'], 'Bảng thuộc tính của khối: mỗi dòng một bộ kích thước', function* (cad) {
-    if (!inEdit(cad)) return; const C = CAD.Cons, d = cad.doc, TD = C.tabDyn(d), AG = CAD.Blocks.agCols(TD); let cp = TD.cp; if (!cp.vars.length && !AG.length) { cad.print('Khối chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.', 'err'); return; }
-    if (!cp.vars.length) { cad.commit('BTABLE', () => { C.addTabText(d, 'Ten', ''); }); cad.print('Đã thêm cột chữ "Ten" để đặt tên cho từng dòng.'); cp = C.tabDyn(d).cp; }
+    if (!inEdit(cad)) return; const C = CAD.Cons, d = cad.doc, AG = CAD.Blocks.agCols(d.edit.dyn); let cp = C.cpOf(d); const TD = d.edit.dyn; if (!cp.vars.length && !AG.length) { cad.print('Khối chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.', 'err'); return; }
+    if (!cp.vars.length) { cad.commit('BTABLE', () => { C.addText(d, 'Ten', ''); }); cad.print('Đã thêm cột chữ "Ten" để đặt tên cho từng dòng.'); cp = C.cpOf(d); }
     let T = cp.table;
-    if (!T) { const p = yield P('Vị trí của bảng thuộc tính'); if (!isPt(p)) return; const g = yield K('Hiện grip chọn dòng ở tham chiếu', ['Yes', 'No'], { def: 'Yes' }); if (!g) return; const inv = d.edit.kind === 'REFEDIT' && CAD.Blocks.minv(d.edit.m), q = inv ? CAD.M.apply(inv, p) : p; T = Object.assign({ cols: [], rows: [], at: { x: q.x, y: q.y }, name: 'Block Table1' }, g === 'Yes' ? { gp: { x: q.x, y: q.y } } : {}); }
+    if (!T) { const p = yield P('Vị trí của bảng thuộc tính'); if (!isPt(p)) return; const g = yield K('Hiện grip chọn dòng ở tham chiếu', ['Yes', 'No'], { def: 'Yes' }); if (!g) return; T = Object.assign({ cols: [], rows: [], at: { x: p.x, y: p.y }, name: 'Block Table1' }, g === 'Yes' ? { gp: { x: p.x, y: p.y } } : {}); }
     if (cad.ui && cad.ui.btableDialog) { cad.ui.btableDialog(T); return; }
     const c = yield T_('Các cột (tên tham số), cách nhau dấu ;', { def: (T.cols.length ? T.cols.map((n) => CAD.Blocks.colName({ dyn: TD }, n)) : [...cp.vars.filter((q) => q.id != null).map((q) => q.n), ...AG.map((n) => CAD.Blocks.colName({ dyn: TD }, n))]).join('; ') }); if (typeof c !== 'string') return; const cols = c.split(';').map((s) => s.trim()).filter(Boolean), rows = [];
     for (;;) { const r = yield T_(CAD.t(`Dòng ${rows.length + 1}, các ô cách nhau dấu ; (Enter để kết thúc)`), { def: '' }); if (typeof r !== 'string' || !r.trim()) break; rows.push(r.split(';').map((s) => s.trim())); }

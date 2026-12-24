@@ -368,8 +368,8 @@
   const colName = (blk, n) => { if (n === VISCOL) return CAD.t('Trạng thái hiển thị'); const T = lookOf(blk.dyn, n); if (T) return lookName(T, lookTables(blk.dyn).indexOf(T)); const c = isAgCol(n) && colRef(n), P = c && colParam(blk.dyn, c.id), nm = P && (P.label || P.name || '#' + P.id); return !P ? String(n) : P.t === 'pol' ? nm + ' ' + CAD.t(c.ax === 'a' ? '(góc)' : '(khoảng cách)') : c.ax ? P['l' + c.ax] || nm + ' ' + c.ax.toUpperCase() : nm; };
   /** Giá trị các cột của bảng ở tham chiếu */
   const colVals = (R, e, T = R.def.dyn.cp.table) => { const V = T && cpVals(R, e); if (!V) return null; const g = T.cols.some(isAgCol) ? dynVals(R.def, R.u ? { dyn: dynOfU(R) } : e) : null; return T.cols.map((n) => (isAgCol(n) ? agColVal(R.def, g, n) : V.get(n.toUpperCase()))); };
-  /** Khối *U không kèm mạng ràng buộc (khối không có ràng buộc nào): giá trị các biến suy từ dòng của bảng khớp với tham số có hành động (v: phần dyn của tham chiếu) */
-  const rowCpv = (blk, dv) => { const cp = blk.dyn.cp, T = cp && flatTable(blk); if (!CAD.Cons.drives(cp)) return null; const g = dynVals(blk, { dyn: dv || {} }), ag = T.cols.map((n) => (isAgCol(n) ? agColVal(blk, g, n) : null)), w = T.rows.find((r) => r.every((v, i) => ag[i] == null || cellEq(blk.dyn, T.cols[i], v, ag[i]))), o = {}; for (const q of cp.vars) { const i = T.cols.indexOf(q.n); o[q.n] = i < 0 ? q.v : w ? w[i] : q.t === 'text' ? 'Custom' : q.v; } return o; };
+  /** Khối *U không kèm mạng ràng buộc (khối không có ràng buộc nào): giá trị các biến suy từ dòng của bảng khớp với tham số có hành động (v: phần dyn của tham chiếu; uv: giá trị tham số người dùng có ghi trong tệp, như nhãn "Custom" khi AutoCAD đổi riêng một tham số) */
+  const rowCpv = (blk, dv, uv = {}) => { const cp = blk.dyn.cp, T = cp && flatTable(blk); if (!CAD.Cons.drives(cp)) return null; const g = dynVals(blk, { dyn: dv || {} }), ag = T.cols.map((n) => (isAgCol(n) ? agColVal(blk, g, n) : null)), L = T.rows.filter((r) => r.every((v, i) => ag[i] == null || cellEq(blk.dyn, T.cols[i], v, ag[i]))), w = L.find((r) => T.cols.every((n, i) => uv[n] == null || cellEq(blk.dyn, n, r[i], uv[n]))) || L[0], o = {}; for (const q of cp.vars) { const i = T.cols.indexOf(q.n); o[q.n] = q.u && uv[q.n] != null && typeof uv[q.n] === (q.t === 'text' ? 'string' : 'number') ? uv[q.n] : i < 0 ? q.v : w ? w[i] : q.t === 'text' ? 'Custom' : q.v; } return o; };
   /** Dòng của bảng thuộc tính khớp giá trị hiện tại (−1: không có); cột bảng tra xét theo tham số mà nó lái, như AutoCAD */
   const cpRow = (R, e) => { const T = flatTable(R.def), V = colVals(R, e, T); return V ? T.rows.findIndex((w) => w.every((v, i) => cellEq(R.def.dyn, T.cols[i], v, V[i]))) : -1; };
   /** Đổi giá trị tham số kích thước của tham chiếu (set: { tên: giá trị }) và giải lại. Trả về null hoặc chuỗi lỗi */
@@ -870,8 +870,9 @@
         const ents = stripIds(work).map((x) => E.transform(x, inv));
         if (contains(doc, ents, ed.name)) return { ok: false, err: 'Khối không thể chứa chính nó.' };
         ensureKeys(ents); linkOut(work, ents, doc); blk.ents = cgClose(blk, ents); n = blk.ents.length;
-        const km = C.keyMap(ents), mine = C.transformCons(C.remap(doc.cons, new Map(work.map((x, i) => [x.id, ents[i].bk]))), inv), L = C.settle([...mine, ...(ed.off || [])], km, true); lost = mine.length + (ed.off || []).length - L.length; C.setCons(blk, L); const D0 = ed.tdyn || blk.dyn; if (D0 && D0.cp) { const D = Object.assign({}, D0); C.pruneVars(D, blk.cons); if (isDyn({ dyn: D }) || D.cp) blk.dyn = D; else delete blk.dyn; }
+        const km = C.keyMap(ents), mine = C.transformCons(C.remap(doc.cons, new Map(work.map((x, i) => [x.id, ents[i].bk]))), inv), L = C.settle([...mine, ...(ed.off || [])], km, true); lost = mine.length + (ed.off || []).length - L.length; C.setCons(blk, L); const D0 = ed.tdyn || blk.dyn; if (D0 && (D0.cp || ed.tdyn)) { const D = Object.assign({}, D0); C.pruneVars(D, blk.cons); if (isDyn({ dyn: D }) || D.cp) blk.dyn = D; else delete blk.dyn; }
       }
+      if (save && blk) { const q = basePt(blk.dyn); if (q && !G.eq(q, blk.base || { x: 0, y: 0 })) { blk.base = G.copy(q); ed.ins.p = Object.assign({}, ed.ins.p, M.apply(ed.m, q)); } } // đổi điểm gốc: tham chiếu đang sửa đứng yên trên bản vẽ
       const ws = new Set(work.map((x) => x.id)); C.setCons(doc, (doc.cons || []).filter((c) => !c.r.some((r) => ws.has(r[0])))); const list = doc.entities.filter((x) => !ws.has(x.id));
       list.splice(Math.max(0, Math.min(ed.idx, list.length)), 0, ed.ins); doc.entities = list;
     }
@@ -883,7 +884,9 @@
     return { ok: true, n, lost, kind: ed.kind, name: ed.name, saved: !!save };
   }
   /** Trạng thái hiển thị đang sửa trong Block Editor */
-  const editVis = (doc) => { const ed = doc.edit; if (!ed || ed.kind !== 'BEDIT' || !ed.dyn || !ed.dyn.vis) return null; return ed.dyn.vis.states.find((s) => s.name === ed.vis) || ed.dyn.vis.states[0] || null; };
+  const editVis = (doc) => { const ed = doc.edit; if (!ed || (ed.kind !== 'BEDIT' && ed.vis == null)) return null; const D = editDyn(doc); if (!D || !D.vis) return null; return D.vis.states.find((s) => s.name === ed.vis) || D.vis.states[0] || null; }; // REFEDIT: chưa chọn trạng thái nào thì hiện mọi đối tượng
+  /** Phần động của khối đang sửa: BEDIT là doc.edit.dyn; REFEDIT là bản sao đang sửa (doc.edit.tdyn, xem inplace.js), chưa sửa gì thì của định nghĩa */
+  const editDyn = (doc) => { const ed = doc.edit; return !ed ? null : ed.kind === 'BEDIT' ? ed.dyn : ed.tdyn || (doc.blocks[String(ed.name).toUpperCase()] || {}).dyn || null; };
 
   /* ---------- WBLOCK: bản vẽ mới chỉ chứa một khối / các đối tượng chọn ---------- */
   function wblockDoc(doc, src) {
@@ -979,5 +982,5 @@
 
   CAD.Blocks = { nearChild, expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
-    lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
+    lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

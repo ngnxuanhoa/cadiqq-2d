@@ -101,7 +101,7 @@
     /** Hiển thị mờ: ngoài tập REFEDIT, hoặc bị ẩn ở trạng thái hiển thị đang sửa (Block Editor) */
     isDimmed(e) {
       const ed = this.edit; if (!ed || e.id == null) return false;
-      if (ed.kind === 'REFEDIT') return this.isLockedByEdit(e);
+      if (ed.kind === 'REFEDIT' && (ed.vis == null || this.isLockedByEdit(e))) return this.isLockedByEdit(e);
       const st = CAD.Blocks && CAD.Blocks.editVis(this); return !!(st && e.bk && st.hide && st.hide.includes(e.bk));
     }
     colorOf(e) {

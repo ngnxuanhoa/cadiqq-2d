@@ -756,7 +756,7 @@
     const items = (h) => { const d = O.get(H(h)); if (!d || d.type !== 'DICTIONARY') return null; const m = new Map(); let k = null; for (const [c, v] of d.g) { if (c === 3) k = String(v); else if ((c === 350 || c === 360) && k != null) { m.set(k, H(v)); k = null; } } return m; };
     const data = (rec) => { const i = rec.g.findIndex((q) => q[0] === 102 && q[1] === '{ACAD_XDICTIONARY'); let m = i < 0 || !rec.g[i + 1] ? null : items(rec.g[i + 1][1]); for (const k of ['AcDbBlockRepresentation', 'AppDataCache', 'ACAD_ENHANCEDBLOCKDATA']) m = m && m.get(k) ? items(m.get(k)) : null; return m; };
     const NOBOX = /^(attdef|text|dim|leader|mleader|fcf|table|tblock)$/, box = (L) => { let b = G.bboxEmpty(), n = 0; for (const e of L) if (!NOBOX.test(e.type)) { b = G.bboxUnion(b, E.bbox(e, doc)); n++; } return n ? b : null; };
-    const memo = new Map();
+    const UN = userNodes(O, r), memo = new Map();
     const fits = (blk, v, u) => { // hình tính từ giá trị v trùng khối thể hiện u?
       const k = u + '|' + JSON.stringify(v); if (memo.has(k)) return memo.get(k); let ok = true;
       try { const a = box(B.resolvedEnts({ type: 'insert', name: blk.name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, dyn: v }, doc)), b = box(doc.blocks[u].ents); if (a && b && G.bboxValid(b)) { const t = 1e-3 * Math.max(1, b.maxx - b.minx, b.maxy - b.miny); ok = G.bboxValid(a) && ['minx', 'miny', 'maxx', 'maxy'].every((q) => Math.abs(a[q] - b[q]) <= t); } } catch (err) { ok = false; }
@@ -780,7 +780,7 @@
         const gvv = B.agDiff(T, st, doc); if (!A.gm) { if (Object.keys(gvv).length) v.gv = gvv; } else for (const [id, k] of A.gm) if (gvv[id] != null) v[k] = gvv[id];
         if (pol && st[pol.id] && st[pol.id].p2) { const q = st[pol.id]; for (const a of A.acts) if (a.t === 'flip' && (a.prm || []).includes(pol.id) && st[a.pid] && st[a.pid].flip) { const f = A.params.find((p) => p.id === a.pid), m = M.mirror(f.p1, f.p2); q.p1 = M.apply(m, q.p1); q.p2 = M.apply(m, q.p2); } v.polar = { d: G.dist(q.p1, q.p2), a: G.normAng(G.ang(q.p1, q.p2)) }; }
       }
-      const cpv = D.cp && (doc.blocks[u].cpv || B.rowCpv(blk, v)); if (cpv) { const cv = {}; for (const q of D.cp.vars) if (q.id != null && cpv[q.n] != null && !(q.x && !isFinite(+q.x)) && !near(cpv[q.n], q.v)) cv[q.n] = q.t === 'text' ? String(cpv[q.n]) : cpv[q.n]; if (Object.keys(cv).length) v.cv = cv; }
+      const cpv = D.cp && (doc.blocks[u].cpv || B.rowCpv(blk, v, userAt(O, UN.get(String(blk.name).toUpperCase()), m))); if (cpv) { const cv = {}; for (const q of D.cp.vars) if (q.id != null && cpv[q.n] != null && !(q.x && !isFinite(+q.x)) && !near(cpv[q.n], q.v)) cv[q.n] = q.t === 'text' ? String(cpv[q.n]) : cpv[q.n]; if (Object.keys(cv).length) v.cv = cv; }
       return v;
     };
     return (rec, uName, dynX) => {
@@ -1051,10 +1051,10 @@
       if (!hasCN || !rawDefs.has(key)) byBlock.set(key, { map: res.map, blk }); Object.defineProperty(blk, '_gm', { value: res.map, configurable: true }); // số nút → loại tham số: bảng thuộc tính đọc sau
     }
     // INSERT của khối giữ nguyên đồ thị: dữ liệu thể hiện (giá trị tham số theo id nút) → e.xr
-    const rawIns = rawDefs.size ? (rec, uName) => {
+    let UN = null; const rawIns = rawDefs.size ? (rec, uName) => {
       const brh = H((r.blockReps || {})[String(uName).toUpperCase()]); const key = brh && r.blockRecords[brh]; if (!key || !rawDefs.has(key)) return null;
       const d1 = xdOf(rec.g); const m = d1 && dictItems(d1); const h0 = m && m.get('AcDbBlockRepresentation'); if (!h0) return null;
-      const db = doc.blocks[key], ub = doc.blocks[String(uName).toUpperCase()]; const cm = cnMap.get(key); if (cm && db.dyn && db.dyn.ag && ub && !ub.agv) { const d3 = (dictItems(h0) || new Map()).get('AppDataCache'), d4 = d3 && (dictItems(d3) || new Map()).get('ACAD_ENHANCEDBLOCKDATA'), st = {}; for (const [id, xh] of (d4 && dictItems(d4)) || []) if (cm[id] === 'ag' && O.get(xh)) st[id] = agAt(O.get(xh)); ub.agv = CAD.Blocks.agDiff(db, st, doc); if (!ub.cpv && db.dyn.cp) { const q = CAD.Blocks.rowCpv(db, ub.agv); if (q) ub.cpv = q; } } // giá trị tham số có hành động của khối *U
+      const db = doc.blocks[key], ub = doc.blocks[String(uName).toUpperCase()]; const cm = cnMap.get(key); if (cm && db.dyn && db.dyn.ag && ub && !ub.agv) { const d3 = (dictItems(h0) || new Map()).get('AppDataCache'), d4 = d3 && (dictItems(d3) || new Map()).get('ACAD_ENHANCEDBLOCKDATA'), st = {}; for (const [id, xh] of (d4 && dictItems(d4)) || []) if (cm[id] === 'ag' && O.get(xh)) st[id] = agAt(O.get(xh)); ub.agv = CAD.Blocks.agDiff(db, st, doc); if (!ub.cpv && db.dyn.cp) { const q = CAD.Blocks.rowCpv(db, ub.agv, userAt(O, (UN || (UN = userNodes(O, r))).get(key), d4 && dictItems(d4))); if (q) ub.cpv = q; } } // giá trị tham số có hành động của khối *U
       return rawTree([[ 'AcDbBlockRepresentation', h0 ]], { self: null, own: H(d1), def: brh });
     } : null;
     const agAt = (x) => { const g = sec(x, 'AcDbXrecord'), pts = allPts(g, 10), f = g.filter((q) => q[0] === 70); return { p1: pts[0], p2: pts[1], flip: f.length > 2 && pi(f[f.length - 1][1]) === 1 }; };
@@ -1173,6 +1173,18 @@
     const i = q.g.findIndex((x) => x[0] === 1 && /PersSubentId$/.test(x[1])); if (i > 0 && /Simple/.test(q.g[i][1])) return Object.assign(R, { sub: [pi(q.g[i + 2][1]), pi(q.g[i + 3][1])] }); if (x0.type !== 'pline') return R; const a = pi(q.g[i + 2] && q.g[i + 2][1]), b = pi(q.g[i + 3] && q.g[i + 3][1]), V = vid(x0, eh); if (!V) return null; const k = V.indexOf(a), m = V.length; return k >= 0 && V[(k + 1) % m] === b ? Object.assign(R, { seg: k }) : null;
   };
   /** Đọc biến của mạng ràng buộc. O: handle → đối tượng */
+  /** Tham số người dùng trong đồ thị của từng khối: tên khối → { số nút: tên biến }. Khối *U không có mạng ràng buộc riêng thì giá trị của chúng (nhãn dòng của bảng thuộc tính…) chỉ có ở dữ liệu thể hiện */
+  const userNodes = (O, r) => {
+    const T = netTools(O), out = new Map(), own = (o) => T.r330(o)[0];
+    for (const o of O.values()) {
+      if (o.type !== 'BLOCKUSERPARAMETER') continue; const g1 = O.get(own(o)), xd = g1 && O.get(own(g1)), bn = xd && r.blockRecords[own(xd)]; if (!bn) continue;
+      const i = o.g.findIndex((q) => q[0] === 100 && q[1] === 'AcDbBlockUserParameter'), h = i < 0 ? null : T.r330({ g: o.g.slice(i + 1) })[0], v = h && O.get(h), q = v && v.type === 'ACDBASSOCVARIABLE' ? T.varAt(v) : null; if (!q || !q.n) continue;
+      if (!out.has(bn)) out.set(bn, {}); out.get(bn)[pi(gv(o, 90))] = q.n;
+    }
+    return out;
+  };
+  /** Giá trị các tham số người dùng của một tham chiếu: { tên: giá trị }. items: số nút → handle XRECORD */
+  const userAt = (O, nm, items) => { const o = {}; if (nm) for (const [id, xh] of items || []) { const x = nm[id] != null && O.get(String(xh).trim().toUpperCase()); if (!x) continue; const i = x.g.findIndex((q) => q[0] === 100 && q[1] === 'AcDbXrecord'), z = x.g.slice(i + 1).find((q) => q[0] === 1 || q[0] === 40 || q[0] === 90); if (z) o[nm[id]] = z[0] === 1 ? String(z[1]) : pf(z[1]); } return o; };
   const netTools = (O) => {
     const H = (x) => String(x == null ? '' : x).trim().toUpperCase(), num = (c, v) => (c === 1 ? String(v) : pf(v));
     /** Biến của mạng: tên, biểu thức, giá trị */
@@ -1180,7 +1192,7 @@
     const varsOf = (net) => net.g.filter((q) => q[0] === 360).map((q) => O.get(H(q[1]))).filter((o) => o && o.type === 'ACDBASSOCVARIABLE').map(varAt).filter((q) => q && q.n);
     const r330 = (o) => { const a = []; let rx = false; for (const [c, v] of o.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx) a.push(H(v)); } return a; };
     const varOf = (h) => { const q = O.get(H(h)); if (!q || q.type !== 'ACDBASSOCVALUEDEPENDENCY') return null; const o = O.get(r330(q)[1]); return o && o.type === 'ACDBASSOCVARIABLE' ? varAt(o) : null; };
-    return { varsOf, r330, varOf };
+    return { varsOf, r330, varOf, varAt };
   };
   /** Ràng buộc hình học trong định nghĩa khối → blk.cons (theo khoá bk). Gọi khi blk._h, blk._vid còn */
   function loadBlockCons(doc, r) {

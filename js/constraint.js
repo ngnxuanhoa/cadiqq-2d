@@ -663,18 +663,10 @@
     const cp = cpOf(doc); if (!cp) return NOCP; if (!nameOk(n)) return 'Tên tham số phải bắt đầu bằng chữ cái, chỉ gồm chữ, số và dấu _.';
     if (allVars(Object.assign({}, dynOf(doc), { cp })).vars.some((q) => q.n.toUpperCase() === n.toUpperCase())) return 'Tên tham số đã có.'; return applyVars(doc, [...cp.vars, { n, x: '', v: String(v == null ? '' : v), t: 'text', u: 1, ...(doc.edit ? { id: freeId(cp) } : {}) }], doc.cons || []);
   }
-  /** Phần động của khối đang sửa mà bảng thuộc tính nằm trong đó: BEDIT là doc.edit.dyn; REFEDIT là bản sao của định nghĩa, giữ ở doc.edit.tdyn từ lần đổi bảng đầu tiên */
   const NOTB = 'Bảng thuộc tính chỉ sửa khi đang sửa khối (BEDIT hoặc REFEDIT).';
-  function tabDyn(doc) { const ed = doc.edit; if (!ed) return null; if (ed.kind === 'BEDIT') { cpOf(doc); return ed.dyn; } if (ed.tdyn) return ed.tdyn; const b = doc.blocks[UPN(ed.name)], D = b && b.dyn ? CAD.Blocks.lookIds(CAD.E.clone(b.dyn)) : {}; if (!D.cp) D.cp = { vars: [] }; return D; }
-  const UPN = (s) => String(s).toUpperCase(), setTabDyn = (doc, D) => { if (doc.edit.kind === 'BEDIT') doc.edit.dyn = D; else doc.edit.tdyn = D; };
-  /** Thêm cột chữ cho bảng: khi REFEDIT chỉ ghi vào bản sao của định nghĩa */
-  function addTabText(doc, n, v) {
-    if (!doc.edit || doc.edit.kind === 'BEDIT') return addText(doc, n, v); const D = tabDyn(doc), cp = D.cp; if (!nameOk(n)) return 'Tên tham số phải bắt đầu bằng chữ cái, chỉ gồm chữ, số và dấu _.'; if (allVars(D).vars.some((q) => UPN(q.n) === UPN(n))) return 'Tên tham số đã có.';
-    setTabDyn(doc, Object.assign({}, D, { cp: Object.assign({}, cp, { vars: [...cp.vars, { n, x: '', v: String(v == null ? '' : v), t: 'text', u: 1, id: freeId(cp) }] }) })); return null;
-  }
   /** Kiểm bảng thuộc tính của khối đang sửa. Trả về { err } hoặc { table, bad: số thứ tự các dòng không giải được } */
   function checkTable(doc, T) {
-    const TD = tabDyn(doc); if (!TD) return { err: NOTB }; const cp = TD.cp, cols = [], vars = cp.vars;
+    const cp = doc.edit && cpOf(doc); if (!cp) return { err: NOTB }; const TD = doc.edit.dyn, cols = [], vars = cp.vars;
     const B = CAD.Blocks, ag = B.agCols(TD), hb = { dyn: TD };
     for (const n of T.cols) { const N = String(n).toUpperCase(), g = vars.some((x) => x.n.toUpperCase() === N) ? null : ag.find((k) => k.toUpperCase() === N) || ag.find((k) => B.colName(hb, k).toUpperCase() === N), q = g ? cols.find((x) => x.n === g) || { n: g } : vars.find((x) => x.n.toUpperCase() === N); if (!q) return { err: 'Bảng có cột không phải tham số của khối.' }; if (q.x && !isFinite(+q.x)) return { err: 'Tham số có biểu thức không đặt vào bảng được.' }; if (cols.includes(q)) return { err: 'Bảng có hai cột trùng nhau.' }; cols.push(q); }
     if (!cols.length || !T.rows.length) return { err: 'Bảng cần ít nhất một cột và một dòng.' }; if (cols.every((q) => B.isAgCol(q.n))) return { err: 'Bảng cần thêm một cột chữ hoặc một cột tham số kích thước.' }; const rows = [], seen = new Set();
@@ -683,17 +675,12 @@
     return { table: Object.assign({}, T, { cols: cols.map((q) => q.n), rows }), bad };
   }
   /** Hình và ràng buộc đang sửa theo khoá, như định nghĩa khối */
-  const settleDoc = (doc) => {
-    if (doc.edit.kind === 'REFEDIT') { // toạ độ khối: nghịch đảo phép đặt của tham chiếu; kèm các ràng buộc đang cất
-      const ed = doc.edit, inv = CAD.Blocks.minv(ed.m), work = CAD.Blocks.refWorking(doc); if (!inv) return { ents: [], cons: [] };
-      const ents = work.map((x) => { const y = CAD.E.transform(CAD.E.clone(x), inv); y.bk = 'i' + x.id; return y; }), to = new Map(work.map((x) => [x.id, 'i' + x.id])), kb = new Map(work.filter((x) => x.bk).reverse().map((x) => [x.bk, 'i' + x.id])), km = keyMap(ents); return { ents, cons: settle([...transformCons(remap(doc.cons || [], to), inv), ...remap(ed.off || [], kb)], km, true) };
-    }
-    return { ents: doc.model.map((e) => Object.assign({}, e, { bk: 'i' + e.id })), cons: (doc.cons || []).map((c) => Object.assign({}, c, { r: c.r.map((r) => ['i' + r[0], r[1]]) })) }; };
+  const settleDoc = (doc) => ({ ents: doc.model.map((e) => Object.assign({}, e, { bk: 'i' + e.id })), cons: (doc.cons || []).map((c) => Object.assign({}, c, { r: c.r.map((r) => ['i' + r[0], r[1]]) })) });
   /** Đặt bảng thuộc tính (T: null để bỏ bảng). Trả về null hoặc chuỗi lỗi */
   function setTable(doc, T) {
-    const TD = tabDyn(doc); if (!TD) return NOTB; const cp = TD.cp; if (!T) { const n = Object.assign({}, cp); delete n.table; delete n.lock; setTabDyn(doc, Object.assign({}, TD, { cp: n })); return null; }
+    const cp = doc.edit && cpOf(doc); if (!cp) return NOTB; const TD = doc.edit.dyn; if (!T) { const n = Object.assign({}, cp); delete n.table; delete n.lock; doc.edit.dyn = Object.assign({}, TD, { cp: n }); return null; }
     const r = checkTable(doc, T); if (r.err) return r.err; if (r.bad.length) return 'Có dòng của bảng mà ràng buộc không giải được.'; const on = new Set(r.table.cols); let id = freeId(cp);
-    const vars = cp.vars.map((q) => (on.has(q.n) && q.id == null ? Object.assign({}, q, { id: id++ }) : q)), n = Object.assign({}, cp, { vars, table: r.table }); delete n.lock; setTabDyn(doc, Object.assign({}, TD, { cp: n })); return null;
+    const vars = cp.vars.map((q) => (on.has(q.n) && q.id == null ? Object.assign({}, q, { id: id++ }) : q)), n = Object.assign({}, cp, { vars, table: r.table }); delete n.lock; doc.edit.dyn = Object.assign({}, TD, { cp: n }); return null;
   }
   /** Bảng thuộc tính có cột lái tham số thẳng/XY của khối: có nghĩa cả khi khối không có ràng buộc kích thước nào */
   const drives = (cp) => !!(cp && cp.table && cp.table.cols.some(CAD.Blocks.isAgCol));
@@ -937,7 +924,7 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, addTabText, tabDyn, setTable, checkTable,
+  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const S = build(cs, m); r = Math.max(r, residual(S.eqs, S.x) * S.sc); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */
