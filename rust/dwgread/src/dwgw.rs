@@ -265,7 +265,7 @@ fn tnum(t: &str) -> u32 {
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
-fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
+fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "IMAGE" | "MULTILEADER" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
 
 struct Cls { dxf: &'static str, cpp: &'static str, app: Option<&'static str>, item: u32, pfl: u32, n: u32 }
 const WIPE_APP: &str = "WipeOut|AutoCAD Express Tool|expresstools@autodesk.com";
@@ -367,7 +367,7 @@ impl<'a> Writer<'a> {
     fn hv_s(&self, k: &str, c: i32, def: &str) -> String { match self.hv.get(k).and_then(|m| m.iter().rev().find(|x| x.0 == c)) { Some((_, v)) => vstr(v), None => def.into() } }
     fn ctl(&self, n: &str) -> u64 { self.tables.get(n).map(|t| self.recs[t.ctl].h()).unwrap_or(0) }
     fn new_h(&self) -> u64 { let h = self.next_h.get(); self.next_h.set(h + 1); h }
-    fn type_num(&self, t: &str) -> u32 { let n = tnum(t); if n != 0 { return n; } if t == "WIPEOUT" { return *self.class_num.get("WIPEOUT").unwrap_or(&0); } 0 }
+    fn type_num(&self, t: &str) -> u32 { let n = tnum(t); if n != 0 { return n; } if matches!(t, "WIPEOUT" | "IMAGE" | "MULTILEADER") { return *self.class_num.get(t).unwrap_or(&0); } 0 }
     fn node_item(&self, name: &str) -> u64 {
         let Some(nod) = self.nod else { return 0 }; let mut k: Option<String> = None;
         for (c, v) in &self.recs[nod].body { if *c == 3 { k = Some(vstr(v)); } else if (*c == 350 || *c == 360) && k.as_deref() == Some(name) { return hn(pint(v, 16)); } }
@@ -412,6 +412,10 @@ impl<'a> Writer<'a> {
         let n_wipe = self.all.values().filter(|&&i| self.recs[i].ty == "WIPEOUT").count() as u32;
         self.cls = vec![Cls { dxf: "ACDBDICTIONARYWDFLT", cpp: "AcDbDictionaryWithDefault", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "ACDBPLACEHOLDER", cpp: "AcDbPlaceHolder", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "LAYOUT", cpp: "AcDbLayout", app: None, item: 0x1f3, pfl: 0, n: 0 }];
         if n_wipe > 0 { self.cls.push(Cls { dxf: "WIPEOUT", cpp: "AcDbWipeout", app: Some(WIPE_APP), item: 0x1f2, pfl: 127, n: n_wipe }); self.cls.push(Cls { dxf: "WIPEOUTVARIABLES", cpp: "AcDbWipeoutVariables", app: Some(WIPE_APP), item: 0x1f3, pfl: 0, n: 1 }); }
+        for (dxf, cpp, app, item, pfl) in [("IMAGEDEF", "AcDbRasterImageDef", "ISM", 0x1f3, 0), ("IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", "ISM", 0x1f3, 1), ("RASTERVARIABLES", "AcDbRasterVariables", "ISM", 0x1f3, 0), ("IMAGE", "AcDbRasterImage", "ISM", 0x1f2, 2175),
+            ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025)] {
+            let n = self.all.values().filter(|&&i| self.recs[i].ty == dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: Some(app), item, pfl, n }); }
+        }
         for (dxf, cpp) in DYN_CLS.iter() { let n = self.all.values().filter(|&&i| self.recs[i].ty == *dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: None, item: 0x1f3, pfl: dyn_pfl(dxf), n }); } }
         for (i, c) in self.cls.iter().enumerate() { self.class_num.insert(c.dxf, 500 + i as u32); }
         if vv >= 18 { self.class_num.insert("ACDBPLACEHOLDER", 80); self.class_num.insert("LAYOUT", 82); }
@@ -789,14 +793,15 @@ impl<'a> Writer<'a> {
                 if vv >= 21 { d.bl(0); }
                 if vv >= 27 { d.b(0); d.bl(0); d.bs(0); d.bs(0); for _ in 0..8 { d.rc(0); } d.bl(0); }
             }
-            "WIPEOUT" => {
+            "MULTILEADER" => enc_mlead(d, hw, &r.body, vv),
+            "WIPEOUT" | "IMAGE" => {
                 d.blf(r.n(90, 0.0)); d.bd3(r.p(10, Z3)); d.bd3(r.p(11, X3)); d.bd3(r.p(12, Y3)); d.rd2(r.p(13, p3(1.0, 1.0, 0.0)));
                 d.bsf(r.n(70, 7.0)); d.b(truthy(r.n(280, 1.0))); d.rc(tu32(r.n(281, 50.0))); d.rc(tu32(r.n(282, 50.0))); d.rc(tu32(r.n(283, 0.0))); if vv >= 24 { d.b(truthy(r.n(290, 0.0))); }
                 let mut xs: Vec<&V> = r.all(14); let mut ys: Vec<&V> = r.all(24);
                 if xs.len() > 3 && pf(xs[0]) == pf(xs[xs.len() - 1]) && !ys.is_empty() && pf(ys[0]) == pf(ys[ys.len() - 1]) { xs.pop(); ys.pop(); }
                 let ct = if xs.len() == 2 && r.n(71, 2.0) == 1.0 { 1 } else { 2 }; d.bs(ct);
                 if ct == 2 { d.bl(xs.len() as i32); } for k in 0..xs.len() { d.rd2(p3(or0(pf(xs[k])), ys.get(k).map(|y| or0(pf(y))).unwrap_or(0.0), 0.0)); }
-                hw.h(5, 0); hw.h(3, 0);
+                if kind == "IMAGE" { hw.h(5, r.hx(340)); hw.h(3, r.hx(360)); } else { hw.h(5, 0); hw.h(3, 0); }
             }
             "BLOCK" => d.t(&r.s(2, "")),
             _ => {}
@@ -1035,6 +1040,14 @@ impl<'a> Writer<'a> {
                 self.pack(h, d, hw);
             } else if is_dyn_obj(ty) {
                 self.write_dyn(r, h);
+            } else if ty == "IMAGEDEF" {
+                let mut d = self.obj_start(self.class_num["IMAGEDEF"], Some(r), h); d.blf(r.n(90, 0.0)); d.rd2(r.p(10, Z3)); d.t(&r.s(1, "")); d.b(truthy(r.n(280, 1.0))); d.rc(tu32(r.n(281, 0.0))); d.rd2(r.p(11, Z3)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
+            } else if ty == "IMAGEDEF_REACTOR" {
+                let mut d = self.obj_start(self.class_num["IMAGEDEF_REACTOR"], Some(r), h); d.blf(r.n(90, 2.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
+            } else if ty == "RASTERVARIABLES" {
+                let mut d = self.obj_start(self.class_num["RASTERVARIABLES"], Some(r), h); d.blf(r.n(90, 0.0)); d.bsf(r.n(70, 1.0)); d.bsf(r.n(71, 1.0)); d.bsf(r.n(72, 5.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
+            } else if ty == "MLEADERSTYLE" {
+                let mut d = self.obj_start(self.class_num["MLEADERSTYLE"], Some(r), h); let mut hw = self.obj_handles(Some(r), None); enc_mlstyle(&mut d, &mut hw, r, vv); self.pack(h, d, hw);
             } else if ty == "WIPEOUTVARIABLES" {
                 let mut d = self.obj_start(self.class_num["WIPEOUTVARIABLES"], Some(r), h); d.bsf(r.n(70, 1.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "ACDBPLACEHOLDER" {
@@ -1452,6 +1465,54 @@ const DYN_CLS: [(&str, &str); 46] = [("SPATIAL_FILTER", "AcDbSpatialFilter"), ("
     ("BLOCKPROPERTIESTABLEGRIP", "AcDbBlockPropertiesTableGrip"), ("BLOCKALIGNMENTGRIP", "AcDbBlockAlignmentGrip"), ("BLOCKHORIZONTALCONSTRAINTPARAMETER", "AcDbBlockHorizontalConstraintParameter"), ("BLOCKVERTICALCONSTRAINTPARAMETER", "AcDbBlockVerticalConstraintParameter"),
     ("BLOCKALIGNEDCONSTRAINTPARAMETER", "AcDbBlockAlignedConstraintParameter"), ("BLOCKRADIALCONSTRAINTPARAMETER", "AcDbBlockRadialConstraintParameter")];
 /// cờ proxy của lớp (như AutoCAD ghi)
+/// Màu dạng số nguyên 32 bit (MULTILEADER) → CMC
+fn cmc_raw(d: &mut BW, v: f64) { let u = v as i64 as u32; if ver() >= 18 { d.bs(0); d.bl(u as i32); d.rc(0); } else { d.bs(match u >> 24 { 0xc0 => 256, 0xc1 => 0, _ => (u & 0xff) as i32 }); } }
+const CBYB: f64 = -1056964608.0;
+/// Kiểu đường dẫn nhiều nhánh: thứ tự trường như bộ đọc ở mlead.rs
+fn enc_mlstyle(d: &mut BW, hw: &mut BW, r: &Rec, vv: u32) {
+    if vv >= 24 { d.bsf(r.n(179, 2.0)); } for (c, v) in [(170, 2.0), (171, 1.0), (172, 0.0)] { d.bsf(r.n(c, v)); } d.blf(r.n(90, 2.0)); d.bd(r.n(40, 0.0)); d.bd(r.n(41, 0.0)); d.bsf(r.n(173, 1.0)); cmc_raw(d, r.n(91, CBYB)); hw.h(5, r.hx(340)); d.blf(r.n(92, -2.0));
+    d.b(truthy(r.n(290, 1.0))); d.bd(r.n(42, 2.0)); d.b(truthy(r.n(291, 1.0))); d.bd(r.n(43, 8.0)); d.t(&r.s(3, "")); hw.h(5, r.hx(341)); d.bd(r.n(44, 4.0)); d.t(&r.s(300, "")); hw.h(5, r.hx(342));
+    for (c, v) in [(174, 1.0), (178, 1.0), (175, 1.0), (176, 0.0)] { d.bsf(r.n(c, v)); } cmc_raw(d, r.n(93, CBYB)); d.bd(r.n(45, 4.0)); d.b(truthy(r.n(292, 0.0))); d.b(truthy(r.n(297, 0.0))); d.bd(r.n(46, 4.0)); hw.h(5, r.hx(343)); cmc_raw(d, r.n(94, CBYB));
+    for c in [47, 49, 140] { d.bd(r.n(c, 1.0)); } d.b(truthy(r.n(293, 1.0))); d.bd(r.n(141, 0.0)); d.b(truthy(r.n(294, 1.0))); d.bsf(r.n(177, 0.0)); d.bd(r.n(142, 1.0)); d.b(truthy(r.n(295, 0.0))); d.b(truthy(r.n(296, 0.0))); d.bd(r.n(143, 3.75));
+    if vv >= 24 { d.bsf(r.n(271, 0.0)); d.bsf(r.n(272, 9.0)); d.bsf(r.n(273, 9.0)); } if vv >= 27 { d.b(truthy(r.n(298, 0.0))); }
+}
+/// MULTILEADER: các nhánh trước, nội dung sau (DXF ngược lại)
+fn enc_mlead(d: &mut BW, hw: &mut BW, b: &[(i32, V)], vv: u32) {
+    let find = |a: usize, z: usize, c: i32| (a..z).find(|&i| b[i].0 == c); let cut = |a: usize, z: usize| sub_rec(b[a.min(z)..z].to_vec()); let end = b.len();
+    let i0 = find(0, end, 300).map(|i| i + 1).unwrap_or(0); let i1 = find(i0, end, 301).unwrap_or(end); let ver0 = cut(0, i0); let rest = cut((i1 + 1).min(end), end);
+    let mut lead: Vec<(usize, usize)> = vec![]; let mut i = i0; while let Some(a) = find(i, i1, 302) { let z = find(a, i1, 303).unwrap_or(i1); lead.push((a + 1, z)); i = z.max(a + 1); }
+    let ce = lead.first().map(|x| x.0 - 1).or_else(|| find(i0, i1, 272)).unwrap_or(i1); let c = cut(i0, ce); let tail = cut(lead.last().map(|x| x.1).unwrap_or(ce), i1);
+    let pts = |r: &Rec, c: i32| -> Vec<P3> { let (x, y, z) = (r.all(c), r.all(c + 10), r.all(c + 20)); (0..x.len()).map(|i| p3(or0(pf(x[i])), y.get(i).map(|v| or0(pf(v))).unwrap_or(0.0), z.get(i).map(|v| or0(pf(v))).unwrap_or(0.0))).collect() };
+    if vv >= 24 { d.bsf(ver0.n(270, 2.0)); } d.bl(lead.len() as i32);
+    for &(a, z) in &lead {
+        let mut ln: Vec<(usize, usize)> = vec![]; let mut i = a; while let Some(p) = find(i, z, 304) { let q = find(p, z, 305).unwrap_or(z); ln.push((p + 1, q)); i = q.max(p + 1); }
+        let h = cut(a, ln.first().map(|x| x.0 - 1).unwrap_or(z)); let t = cut(ln.last().map(|x| x.1).unwrap_or(a), z);
+        d.b(truthy(h.n(290, 1.0))); d.b(truthy(h.n(291, 1.0))); d.bd3(h.p(10, Z3)); d.bd3(h.p(11, X3)); let (b1, b2) = (pts(&h, 12), pts(&h, 13)); let k = b1.len().min(b2.len()); d.bl(k as i32); for i in 0..k { d.bd3(b1[i]); d.bd3(b2[i]); }
+        d.blf(h.n(90, 0.0)); d.bd(h.n(40, 0.0)); d.bl(ln.len() as i32);
+        for &(p, q) in &ln {
+            let l = cut(p, q); let v = pts(&l, 10); d.bl(v.len() as i32); for x in &v { d.bd3(*x); }
+            let brk: Vec<usize> = (p..q).filter(|&i| b[i].0 == 90).collect(); d.bl(brk.len() as i32);
+            for (j, &i) in brk.iter().enumerate() { let s = cut(i, brk.get(j + 1).copied().unwrap_or(q)); d.blf(s.n(90, 0.0)); let (s1, s2) = (pts(&s, 11), pts(&s, 12)); let k = s1.len().min(s2.len()); d.bl(k as i32); for i in 0..k { d.bd3(s1[i]); d.bd3(s2[i]); } }
+            d.blf(l.n(91, 0.0)); if vv >= 24 { d.bsf(l.n(170, 1.0)); cmc_raw(d, l.n(92, CBYB)); hw.h(5, l.hx(340)); d.blf(l.n(171, -2.0)); d.bd(l.n(40, 0.0)); hw.h(5, l.hx(341)); d.blf(l.n(93, 0.0)); }
+        }
+        if vv >= 24 { d.bsf(t.n(271, 0.0)); }
+    }
+    d.bd(c.n(40, 1.0)); d.bd3(c.p(10, Z3)); for (k, v) in [(41, 4.0), (140, 4.0), (145, 2.0)] { d.bd(c.n(k, v)); } for k in 174..=177 { d.bsf(c.n(k, if k < 176 { 1.0 } else { 0.0 })); }
+    let tx = truthy(c.n(290, 0.0)); d.b(tx);
+    if tx != 0 {
+        d.t(&c.s(304, "")); d.bd3(c.p(11, EZ)); hw.h(5, c.hx(340)); d.bd3(c.p(12, Z3)); d.bd3(c.p(13, X3)); for (k, v) in [(42, 0.0), (43, 0.0), (44, 0.0), (45, 1.0)] { d.bd(c.n(k, v)); } d.bsf(c.n(170, 1.0)); cmc_raw(d, c.n(90, CBYB)); d.bsf(c.n(171, 1.0)); d.bsf(c.n(172, 5.0)); cmc_raw(d, c.n(91, CBYB)); d.bd(c.n(141, 1.5)); d.blf(c.n(92, 0.0));
+        d.b(truthy(c.n(291, 0.0))); d.b(truthy(c.n(292, 0.0))); d.bsf(c.n(173, 0.0)); d.b(truthy(c.n(293, 0.0))); d.bd(c.n(142, 0.0)); d.bd(c.n(143, 0.0)); d.b(truthy(c.n(294, 0.0))); let cs = c.all(144); d.bl(cs.len() as i32); for x in &cs { d.bd(or0(pf(x))); } d.b(truthy(c.n(295, 0.0))); d.b(0);
+    } else {
+        let bk = truthy(c.n(296, 0.0)); d.b(bk);
+        if bk != 0 { hw.h(5, c.hx(341)); d.bd3(c.p(14, EZ)); d.bd3(c.p(15, Z3)); d.bd3(c.p(16, p3(1.0, 1.0, 1.0))); d.bd(c.n(46, 0.0)); cmc_raw(d, c.n(93, CBYB)); let m = c.all(47); for i in 0..16 { d.bd(m.get(i).map(|v| or0(pf(v))).unwrap_or(if i % 5 == 0 { 1.0 } else { 0.0 })); } }
+    }
+    d.bd3(c.p(110, Z3)); d.bd3(c.p(111, X3)); d.bd3(c.p(112, Y3)); d.b(truthy(c.n(297, 0.0))); if vv >= 24 { d.bsf(tail.n(273, 9.0)); d.bsf(tail.n(272, 9.0)); }
+    let r = &rest; hw.h(5, r.hx(340)); d.blf(r.n(90, 0.0)); d.bsf(r.n(170, 1.0)); cmc_raw(d, r.n(91, CBYB)); hw.h(5, r.hx(341)); d.blf(r.n(171, -2.0)); d.b(truthy(r.n(290, 1.0))); d.b(truthy(r.n(291, 1.0))); d.bd(r.n(41, 8.0)); hw.h(5, r.hx(342)); d.bd(r.n(42, 4.0)); d.bsf(r.n(172, 2.0)); hw.h(5, r.hx(343));
+    d.bsf(r.n(173, 1.0)); d.bsf(r.n(95, 1.0)); d.bsf(r.n(174, 1.0)); d.bsf(r.n(175, 0.0)); cmc_raw(d, r.n(92, CBYB)); d.b(truthy(r.n(292, 0.0))); hw.h(5, r.hx(344)); cmc_raw(d, r.n(93, CBYB)); d.bd3(r.p(10, p3(1.0, 1.0, 1.0))); d.bd(r.n(43, 0.0)); d.bsf(r.n(176, 0.0)); d.b(truthy(r.n(293, 0.0)));
+    let (a, ah) = (r.all(94), r.all(345)); let k = if vv < 24 { a.len().min(ah.len()) } else { 0 }; if vv < 24 { d.bl(k as i32); } for i in 0..k { d.blf(pf(a[i])); hw.h(5, hn(pint(ah[i], 16))); }
+    let (lh, lt, li, lw) = (r.all(330), r.all(302), r.all(177), r.all(44)); let k = lh.len().min(lt.len()); d.bl(k as i32); for i in 0..k { hw.h(4, hn(pint(lh[i], 16))); d.t(&vstr(lt[i])); d.bsf(li.get(i).map(|v| pf(v)).unwrap_or(0.0)); d.bd(lw.get(i).map(|v| or0(pf(v))).unwrap_or(0.0)); }
+    d.b(truthy(r.n(294, 0.0))); d.bsf(r.n(178, 0.0)); d.bsf(r.n(179, 1.0)); d.bd(r.n(45, 1.0)); if vv >= 24 { d.bsf(r.n(271, 0.0)); d.bsf(r.n(272, 9.0)); d.bsf(r.n(273, 9.0)); } if vv >= 27 { d.b(truthy(r.n(295, 0.0))); }
+}
 fn dyn_pfl(t: &str) -> u32 { if t == "SPATIAL_FILTER" { 0 } else if t == "BLOCKPARAMDEPENDENCYBODY" { 1 } else if t.starts_with("ACDBASSOC") || t.starts_with("ASSOC") { 1025 } else { 1153 } }
 fn is_dyn_obj(t: &str) -> bool { DYN_CLS.iter().any(|x| x.0 == t) }
 /// con trỏ đọc tuần tự các mã của bản ghi (tìm mã kế tiếp từ vị trí hiện tại)

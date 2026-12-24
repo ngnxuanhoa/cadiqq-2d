@@ -309,8 +309,8 @@
   function textQuadsAT(e, AT, emit) {
     const lines = E.textLines(e); const h = e.h; const ls = h * E.TEXT_LS; const n = lines.length; const ha = e.ha || 0, va = e.va || 0;
     const y0 = va === 3 ? -h : va === 2 ? ((n - 1) * ls + h) / 2 - h : va === 1 ? (n - 1) * ls + 0.3 * h : (n - 1) * ls;
-    const k = h * FONT_K / SZ * (e.wf || 1);
-    const fs = e.h * FONT_K, u = fs / SZ, wf = e.wf || 1;
+    const FK = AT.k || FONT_K, k = h * FK / SZ * (e.wf || 1);
+    const fs = e.h * FK, u = fs / SZ, wf = e.wf || 1;
     const r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), px = e.p.x, py = e.p.y;
     const LI = new Array(n); for (let i = 0; i < n; i++) { const li = AT.line(lines[i]); if (!li.ok) return null; LI[i] = li; }
     const t = obl(e), sb = -(CELLH - BASE) * u * t, st = BASE * u * t; // nghiêng: dời ngang theo độ cao so với chân chữ
@@ -351,10 +351,12 @@
     return emit ? true : out;
   }
   class Atlas {
-    constructor() {
+    /** root, F: phần của một phông TrueType riêng (cùng ảnh atlas, bề rộng và ô ký tự riêng) */
+    constructor(root, F) {
+      this.root = root || this; this.font = F ? F.css(SZ) : `${SZ}px ${FONT}`; this.k = F ? F.k : FONT_K; this.subs = new Map();
       this.cv = document.createElement('canvas'); this.cv.width = SZ * 4; this.cv.height = CELLH; this.cx = this.cv.getContext('2d', { willReadFrequently: true });
-      this.cx.font = `${SZ}px ${FONT}`; this.cx.fontKerning = 'normal'; this.map = new Map(); this.advs = new Map(); this.kp = new Map(); this.lines = new Map();
-      this.data = new Uint8Array(ATLAS * ATLAS); this.x = 0; this.y = 0; this.dirty = false; this.full = false;
+      this.cx.font = this.font; this.cx.fontKerning = 'normal'; this.map = new Map(); this.advs = new Map(); this.kp = new Map(); this.lines = new Map();
+      this.data = root ? null : new Uint8Array(ATLAS * ATLAS); this.x = 0; this.y = 0; this.dirty = false; this.full = false;
     }
     adv(ch) { let a = this.advs.get(ch); if (a === undefined) { a = this.cx.measureText(ch).width; this.advs.set(ch, a); } return a; }
     /** Kerning của cặp ký tự (điểm ảnh atlas), đo một lần cho mỗi cặp */
@@ -375,19 +377,21 @@
       }
       r = { wpx, pen, g, ok }; if (this.lines.size > 200000) this.lines.clear(); this.lines.set(s, r); return r;
     }
+    /** Atlas cho phông của đối tượng chữ e */
+    of(e, doc) { const F = CAD.Fonts ? CAD.Fonts.of(e, doc) : null; if (!F) return this; let a = this.subs.get(F); if (!a) { a = new Atlas(this, F); this.subs.set(F, a); } return a; }
     glyphsOk(s) { for (const ch of Array.from(String(s))) if (ch.trim() && !this.glyph(ch)) return false; return true; }
     glyph(ch) {
       let g = this.map.get(ch); if (g !== undefined) return g;
-      const cw = PAD * 2 + ML * 2 + Math.ceil(this.adv(ch));
-      if (this.x + cw > ATLAS) { this.x = 0; this.y += CELLH; }
-      if (this.y + CELLH > ATLAS || cw > ATLAS) { this.full = true; this.map.set(ch, null); return null; }
-      const c = this.cx; if (this.cv.width < cw) { this.cv.width = cw; c.font = `${SZ}px ${FONT}`; }
+      const Z = this.root, cw = PAD * 2 + ML * 2 + Math.ceil(this.adv(ch));
+      if (Z.x + cw > ATLAS) { Z.x = 0; Z.y += CELLH; }
+      if (Z.y + CELLH > ATLAS || cw > ATLAS) { Z.full = true; this.map.set(ch, null); return null; }
+      const c = this.cx; if (this.cv.width < cw) { this.cv.width = cw; c.font = this.font; }
       c.clearRect(0, 0, this.cv.width, this.cv.height); c.fillStyle = '#000'; c.textBaseline = 'alphabetic'; c.fillText(ch, PAD + ML, BASE);
       const img = c.getImageData(0, 0, cw, CELLH).data;
       const d = sdfRGBA(img, cw, CELLH);
-      for (let y = 0; y < CELLH; y++) this.data.set(d.subarray(y * cw, y * cw + cw), (this.y + y) * ATLAS + this.x);
-      g = { u0: this.x / ATLAS, v0: this.y / ATLAS, u1: (this.x + cw) / ATLAS, v1: (this.y + CELLH) / ATLAS, w: cw };
-      this.x += cw + 1; this.map.set(ch, g); this.dirty = true; return g;
+      for (let y = 0; y < CELLH; y++) Z.data.set(d.subarray(y * cw, y * cw + cw), (Z.y + y) * ATLAS + Z.x);
+      g = { u0: Z.x / ATLAS, v0: Z.y / ATLAS, u1: (Z.x + cw) / ATLAS, v1: (Z.y + CELLH) / ATLAS, w: cw };
+      Z.x += cw + 1; this.map.set(ch, g); Z.dirty = true; return g;
     }
   }
 
@@ -756,7 +760,7 @@
       const adv = AT && ((ch) => AT.adv(ch)), glyph = AT && ((ch) => AT.glyph(ch)), kern = AT && ((x, y) => AT.kern(x, y));
       let CP = null; // vùng cắt XCLIP của đối tượng con đang ghi (chữ, mặt cắt, kích thước vắt qua đường cắt)
       /** MTEXT có định dạng riêng từng đoạn → các mẩu chữ + nét gạch; undefined: chữ thường; null: có ký tự chưa có ô trong atlas */
-      const richOf = (x) => { if (x.mt && CAD.MText && CAD.MText.masked(x)) return null; /* có nền che: Canvas2D vẽ theo thứ tự đối tượng */ const R = x.mt && CAD.MText ? CAD.MText.parts(x, doc) : null; if (!R) return undefined; for (const q of R.texts) if (!(CAD.SHX && CAD.SHX.fontOf(q, doc)) && (!AT || !AT.glyphsOk(q.text))) return null; return R; };
+      const richOf = (x) => { if (x.mt && CAD.MText && CAD.MText.masked(x)) return null; /* có nền che: Canvas2D vẽ theo thứ tự đối tượng */ const R = x.mt && CAD.MText ? CAD.MText.parts(x, doc) : null; if (!R) return undefined; for (const q of R.texts) if (!(CAD.SHX && CAD.SHX.fontOf(q, doc)) && (!AT || !AT.of(q, doc).glyphsOk(q.text))) return null; return R; };
       const pushText = (x, owner, color) => {
         const R = richOf(x); if (R === null) return false;
         if (R) {
@@ -780,7 +784,7 @@
           f[k++] = ax; f[k++] = ay; f[k++] = g.u0; f[k++] = g.v1; f[k++] = bx; f[k++] = by; f[k++] = g.u1; f[k++] = g.v1; f[k++] = cx; f[k++] = cy; f[k++] = g.u1; f[k++] = g.v0;
           f[k++] = ax; f[k++] = ay; f[k++] = g.u0; f[k++] = g.v1; f[k++] = cx; f[k++] = cy; f[k++] = g.u1; f[k++] = g.v0; f[k++] = dx; f[k++] = dy; f[k++] = g.u0; f[k++] = g.v0;
           A.n = k; s.n += 6;
-        }, AT);
+        }, AT.of(x, doc));
         if (!ok) return false;
         addRec(owner, s, start, s.n - start);
         return true;
@@ -835,7 +839,7 @@
       const prepDim = (x) => {
         if (!AT || !FILL) return null;
         const g = x.type === 'fcf' ? CAD.Tol.fcfGeom(x) : E.dimGeom(x, E.dimSt(doc, x));
-        for (const q of g.texts) if (q.s && !AT.glyphsOk(q.s)) return null;
+        for (const q of g.texts) if (q.s && !AT.of({ style: q.style }, doc).glyphsOk(q.s)) return null;
         return g;
       };
       const putDim = (x, g0, owner) => { for (const g of E.dimGroups(x, g0, doc, doc.paintOf(x))) putDim1(x, g, owner, g.color); };
@@ -908,14 +912,14 @@
               const RT = richOf(asText(x)); if (RT === null) { bad = true; break; }
               if (RT) { // từng đoạn theo màu riêng
                 const of = (q) => (q.col == null || q.col === 'BYBLOCK' ? x : Object.assign({}, x, { color: q.col })); for (const l of RT.lines) segsOf(grp(lines, Object.assign({}, of(l), { lt: 'CONTINUOUS' })), [l.a.x, l.a.y, l.b.x, l.b.y]);
-                for (const q of RT.texts) { const SQ = CAD.SHX && CAD.SHX.strokes(q, doc); if (SQ) { const a = grp(lines, Object.assign({}, of(q), { lt: 'CONTINUOUS' })); for (const P of SQ) segsOf(a, P); } else { const a = grp(texts, of(q)); textQuads(q, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => { a.push(ax, ay, g.u0, g.v1, bx, by, g.u1, g.v1, cx, cy, g.u1, g.v0, ax, ay, g.u0, g.v1, cx, cy, g.u1, g.v0, dx, dy, g.u0, g.v0); }, AT); } }
+                for (const q of RT.texts) { const SQ = CAD.SHX && CAD.SHX.strokes(q, doc); if (SQ) { const a = grp(lines, Object.assign({}, of(q), { lt: 'CONTINUOUS' })); for (const P of SQ) segsOf(a, P); } else { const a = grp(texts, of(q)); textQuads(q, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => { a.push(ax, ay, g.u0, g.v1, bx, by, g.u1, g.v1, cx, cy, g.u1, g.v0, ax, ay, g.u0, g.v1, cx, cy, g.u1, g.v0, dx, dy, g.u0, g.v0); }, AT.of(q, doc)); } }
                 continue;
               }
               const tx = asText(x); const SX = CAD.SHX && tx.text && tx.h > 0 ? CAD.SHX.strokes(tx, doc) : null;
               if (SX) { const a = grp(lines, Object.assign({}, x, { lt: 'CONTINUOUS' })); for (const P of SX) segsOf(a, P); continue; } // phông nét SHX
               if (!AT) { bad = true; break; } if (!tx.text || !(tx.h > 0)) continue;
               const a = grp(texts, x);
-              const ok = textQuads(tx, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => { a.push(ax, ay, g.u0, g.v1, bx, by, g.u1, g.v1, cx, cy, g.u1, g.v0, ax, ay, g.u0, g.v1, cx, cy, g.u1, g.v0, dx, dy, g.u0, g.v0); }, AT);
+              const ok = textQuads(tx, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => { a.push(ax, ay, g.u0, g.v1, bx, by, g.u1, g.v1, cx, cy, g.u1, g.v0, ax, ay, g.u0, g.v1, cx, cy, g.u1, g.v0, dx, dy, g.u0, g.v0); }, AT.of(tx, doc));
               if (!ok) { bad = true; break; }
             } else if (xt === 'hatch') {
               const j = prepHatch(x); if (!j) { bad = true; break; }
@@ -968,7 +972,7 @@
       const api = { cont: null };
       const one = (e, until) => {
         const t = e.type; setLay(e.layer, e.layer);
-        if (e.ldr && t === 'pline') { const P = CAD.Leader.parts(e, doc); if (P) { if (!visible(e)) return false; const J = P.map((x) => (DIMS[x.type] ? prepDim(x) : 1)); if (J.some((j) => !j)) return false; P.forEach((x, i) => (DIMS[x.type] ? putDim(x, J[i], e) : putLine(x, e))); return done(e); } }
+        if (t === 'mleader' || (e.ldr && t === 'pline')) { const P = CAD.Leader.parts(e, doc); if (P) { if (!visible(e)) return false; const J = P.map((x) => (DIMS[x.type] ? prepDim(x) : SIMPLE[x.type] ? !isWide(x) || wideOk(x) : TEXTY[x.type] && AT ? !x.text || (richOf(asText(x)) !== null && AT.of(asText(x), doc).glyphsOk(asText(x).text)) : null)); if (J.some((j) => !j)) return false; P.forEach((x, i) => (DIMS[x.type] ? putDim(x, J[i], e) : TEXTY[x.type] ? pushText(asText(x), e) : putLine(x, e))); return done(e); } }
         if (SIMPLE[t]) { if (!visible(e) || (isWide(e) && !wideOk(e))) return false; putLine(e, e); return done(e); }
         if (TEXTY[t]) { if (visible(e) && pushText(asText(e), e)) { cnt.texts++; return done(e); } return false; } // không có atlas: chỉ chữ phông nét SHX
         if (t === 'hatch' && visible(e)) { const j = prepHatch(e); if (!j) return false; putHatch(e, j, e); cnt.hatches++; return done(e); }
@@ -980,7 +984,7 @@
           const jobs = [];
           const prep = (x) => {
             const xt = x.type; let j = null;
-            if (SIMPLE[xt]) j = isWide(x) && !wideOk(x) ? null : 1; else if (AT && TEXTY[xt]) j = !x.text || (AT.glyphsOk(asText(x).text) && richOf(asText(x)) !== null) ? 1 : null;
+            if (SIMPLE[xt]) j = isWide(x) && !wideOk(x) ? null : 1; else if (AT && TEXTY[xt]) j = !x.text || (AT.of(asText(x), doc).glyphsOk(asText(x).text) && richOf(asText(x)) !== null) ? 1 : null;
             else if (xt === 'hatch') j = prepHatch(x); else if (DIMS[xt]) j = prepDim(x);
             return j;
           };

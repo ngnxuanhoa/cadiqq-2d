@@ -20,6 +20,7 @@ static ALLOC: alloc::Alloc = alloc::Alloc;
 mod asm;
 mod dxf;
 mod dynblk;
+mod mlead;
 mod dxfw;
 mod dwgw;
 mod keys;
@@ -282,6 +283,11 @@ impl<'a> Bits<'a> {
     /// Đặt luồng chữ R2007+ (dùng cho phần Header)
     pub(crate) fn set_ss(&mut self, u: &'a [u8], end_bit: i64) { self.ss = string_stream(u, end_bit, self.ver); }
     /// Màu (CMC) của bảng
+    /// Màu CMC dạng số nguyên 32 bit như DXF của MULTILEADER (byte cao: 0xC0 theo lớp, 0xC1 theo khối, 0xC2 màu thật, 0xC3 số màu)
+    pub(crate) fn cmc_raw(&mut self) -> i32 {
+        let i = self.bs() as i32; if self.ver < R2004 { return (match i { 256 => 0xc000_0000u32, 0 => 0xc100_0000, _ => 0xc300_0000 | (i as u32 & 0xff) }) as i32; }
+        let rgb = self.bl() as i32; let fl = self.rc(); if fl & 1 != 0 { self.t(); } if fl & 2 != 0 { self.t(); } rgb
+    }
     pub(crate) fn cmc(&mut self) -> Obj {
         let idx = self.bs();
         let mut o: Obj = Vec::with_capacity(4);
@@ -830,7 +836,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1160,6 +1166,24 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::g, Val::A(g));
             Spec::None
         }
+        "IMAGE" => {
+            r.bl(); let ip = r.bd3(); let u = r.bd3(); let vv = r.bd3(); let sz = r.rd2(); let disp = r.bs(); let con = r.b(); let br = r.rc(); let ct0 = r.rc(); let fd = r.rc(); let inv = if v >= R2010 { r.b() } else { 0 };
+            let ct = r.bs(); let mut cl: Vec<[f64; 2]> = Vec::new();
+            if ct == 1 { cl.push(r.rd2()); cl.push(r.rd2()); } else { let k = r.need_bl(128, "IMAGE")?; for _ in 0..k { cl.push(r.rd2()); } }
+            let mut g: Vec<Val> = Vec::new();
+            for (c, p) in [(10, ip), (11, u), (12, vv)] { for k in 0..3 { g.push(n(c + 10 * k)); g.push(n(p[k as usize])); } }
+            for (c, x) in [(13, sz[0]), (23, sz[1]), (70, disp as f64), (280, con as f64), (281, br as f64), (282, ct0 as f64), (283, fd as f64), (290, inv as f64), (71, ct as f64), (91, cl.len() as f64)] { g.push(n(c)); g.push(n(x)); }
+            for q in &cl { g.push(n(14)); g.push(n(q[0])); g.push(n(24)); g.push(n(q[1])); }
+            set(o, K::g, Val::A(g));
+            Spec::Style
+        }
+        "IMAGEDEF" => {
+            r.bl(); let sz = r.rd2(); let p = r.t(); let ld = r.b(); let un = r.rc(); let ps = r.rd2(); set(o, K::name, Val::S(p));
+            let mut g: Vec<Val> = Vec::new(); for (c, x) in [(10, sz[0]), (20, sz[1]), (11, ps[0]), (21, ps[1]), (280, ld as f64), (281, un as f64)] { g.push(n(c)); g.push(n(x)); } set(o, K::g, Val::A(g));
+            Spec::None
+        }
+        "SORTENTSTABLE" => { let c = r.need_bl(8, "SORTENTSTABLE")? as i64; let mut a = Vec::new(); for _ in 0..c { a.push(n(r.h().1)); } set(o, K::hs, Val::A(a)); Spec::Group(c + 1) } // thứ tự vẽ (DRAWORDER)
+        "RASTERVARIABLES" => { r.bl(); set(o, K::flags, n(r.bs())); Spec::None }
         "WIPEOUTVARIABLES" => { set(o, K::flags, n(r.bs())); Spec::None }
         "REGION" => {
             // DWG trước 2013: hình ACIS ngay trong đối tượng (như dwg.js REGION). Bản 1: khối [BL n][SAT mã hoá 159 − c] tới n = 0; bản 2: SAB tới "End-of-ACIS/ASM-data"
@@ -1597,6 +1621,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
         if no_xdic == 0 { let x = hr.h(); if ty == "LAYER" { set(&mut o, K::xdic, n(x)); } } // layer: ghi đè thuộc tính theo khung nhìn nằm ở từ điển mở rộng
     }
     if dynobj { if let Some(g) = dynblk::decode(&mut r, &mut || hr.h(), &ty) { set(&mut o, K::g, Val::A(g)); } }
+    if ty == "MULTILEADER" || ty == "MLEADERSTYLE" { match mlead::decode(&mut r, &mut || hr.h(), &ty, ver) { Some(g) => set(&mut o, K::g, Val::A(g)), None => if ent { set(&mut o, K::err, Val::S(Str::U("MULTILEADER".encode_utf16().collect()))); } } }
     match spec {
         None | Some(Spec::None) => {}
         Some(Spec::Style) => { let h = hr.h(); set(&mut o, K::styleH, n(h)); }

@@ -19,7 +19,10 @@
   /** Cắt đối tượng nghiêng theo Z đúng tại mặt cắt trước/sau, như AutoCAD (đo bằng lệnh in). Không nghiêng: giữ hoặc bỏ cả đối tượng */
   function depthCut(c, x, doc) {
     if (!inDepth(c, x.zr)) return []; const F = c.fb; if (!F || !x.zr) return [x]; const hi0 = F[0] == null ? Infinity : F[0], lo0 = F[1] == null ? -Infinity : F[1], a = Math.min(x.zr[0], x.zr[1]), b = Math.max(x.zr[0], x.zr[1]);
-    if ((a >= lo0 && b <= hi0) || a === b) return [x]; if (x.ldr && CAD.Leader) return cutLeader(c, x, doc); const L = slope(x, doc); if (!L) return [x];
+    if ((a >= lo0 && b <= hi0) || a === b) return [x]; if (x.ldr && CAD.Leader) return cutLeader(c, x, doc);
+    if (x.tz && x.type === 'ellipse') { const T = CAD.Curves.eCutZ(x, lo0, hi0); return T ? T.map(([t1, t2]) => { const y = Object.assign({}, x, { t1, t2 }); y.zr = CAD.Curves.eZr(y); return y; }) : [x]; }
+    if (x.z3 && x.type === 'image') { const y = CAD.Image.cutZ(x, lo0, hi0); return y ? [y] : []; }
+    const L = slope(x, doc); if (!L) return [x];
     const runs = [], eq = 1e-12 * (1 + Math.abs(a) + Math.abs(b)); let cur = null;
     for (let i = 0; i + 1 < L.length; i++) {
       const [p, z0] = L[i], [q, z1] = L[i + 1], dz = z1 - z0; let s = 0, e = 1;
@@ -135,7 +138,7 @@
   const LINEAR = { line: 1, circle: 1, arc: 1, pline: 1, ellipse: 1, spline: 1, region: 1 };
   /** Cắt một đối tượng (toạ độ thế giới) → danh sách đối tượng còn hiện */
   function clipEnt(x, R, doc, box) {
-    if (x.ldr) { const P = CAD.Leader.parts(x, doc); if (P) return P.flatMap((y) => clipEnt(y, R, doc, E.bbox(y, doc))); }
+    if (x.ldr || x.type === 'mleader') { const P = CAD.Leader.parts(x, doc); if (P) return P.flatMap((y) => clipEnt(y, R, doc, E.bbox(y, doc))); }
     const t = x.type;
     if (t === 'point') return keeps(R, x.p) ? [x] : [];
     const rel = boxRel(R, box); if (rel > 0) return [x]; if (rel < 0) return [];

@@ -6,8 +6,8 @@
   const FONT_K = 1.4; // cỡ font / chiều cao chữ hoa
 
   /** Đối tượng che những gì vẽ trước nó: vùng che (WIPEOUT), MTEXT có nền */
-  const covers = (x) => !!(x.wipe || (x.mt && CAD.MText && CAD.MText.masked(x)));
-  const coverPolys = (x, d) => { if (x.wipe) return CAD.Hatch.polys(x); const M = CAD.MText.mask(x, d); return M ? M.polys : []; };
+  const covers = (x) => !!(x.wipe || x.type === 'image' || (x.mt && CAD.MText && CAD.MText.masked(x)));
+  const coverPolys = (x, d) => { if (x.type === 'image') return CAD.Image.polys(x); if (x.wipe) return CAD.Hatch.polys(x); const M = CAD.MText.mask(x, d); return M ? M.polys : []; };
   // Bộ đo chữ thật
   (function () {
     if (typeof document === 'undefined') return;
@@ -373,7 +373,7 @@
         };
         const visible = (x) => { if (d.fillmode === 0 && x.type === 'hatch' && !x.wipe) return false; let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
         const proc = (e, b) => {
-          const t = e.type; if (e.ldr && t === 'pline') { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) proc(x, b); return; } } // đường dẫn: mũi tên, đường cong
+          const t = e.type; if (t === 'mleader' || (e.ldr && t === 'pline')) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) proc(x, b); return; } } // đường dẫn: mũi tên, đường cong
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
             const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)), nf = wd && !ov && d.fillmode === 0; // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
             const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
@@ -419,11 +419,11 @@
           if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
         };
         for (const e of list) {
-          if (!ov && !this._noWipe && this.isWipe(e)) {
+          if (!ov && !this._noWipe && (e.type === 'image' ? this.imgTop(e, full) : this.isWipe(e))) {
             if (pass === 1 && visible(e)) { const b = this.bb(e); if (!(b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy)) wipes.push(e); }
             if (e.type !== 'insert') continue; // khối có vùng che: phần còn lại vẽ như thường, vùng che vẽ sau (drawWipes)
           }
-          if ((e.type === 'hatch') !== (pass === 0)) continue;
+          if ((e.type === 'hatch' || e.type === 'image') !== (pass === 0)) continue;
           const part = glL && glL.part.get(e); if (glL && !part && glL.has(e)) continue; // part: phần của khối lớn GPU không vẽ được
           if (!(ov && ov.temp) && !visible(e)) continue;
           const b = this.bb(e);
@@ -465,6 +465,20 @@
       };
       for (const e of list) one(e, 0);
     }
+    ordOf(list) { let W = this._wipeOrd; if (!W || W.list !== list || W.n !== list.length || W.rev !== this.rev) { const m = new Map(); list.forEach((e, i) => m.set(e, i)); W = this._wipeOrd = { list, n: list.length, rev: this.rev, m, top: new Map() }; } return W; }
+    /** Ảnh đè lên đối tượng đứng trước nó (vẽ như vùng che); không: ảnh lót nền, vẽ cùng lượt mặt cắt */
+    imgTop(e, list) { const W = this.ordOf(list); let v = W.top.get(e); if (v === undefined) { v = CAD.Image.isTop(e, this.doc, list, (x) => { const i = W.m.get(x); return i === undefined ? -1 : i; }, (x) => this.bb(x)); W.top.set(e, v); } return v; }
+    /** Ảnh gắn ngoài: cắt theo đường bao, sáng / tương phản / mờ; thiếu tệp thì hiện khung và tên tệp */
+    drawImg(e, st, sel) {
+      const c = this.ctx, I = CAD.Image, r = I.get(e, this.doc), P = I.polys(e); const path = (L) => { c.beginPath(); for (const p of L) { p.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); } };
+      const ok = r.st === 'ok' && (e.fl == null || e.fl & 1);
+      if (ok && !sel) {
+        c.save(); path(P); c.clip('evenodd'); if (e.fd > 0) c.globalAlpha *= 1 - Math.min(100, e.fd) / 100; const f = I.filterOf(e); if (f) c.filter = f;
+        c.transform(e.u.x, e.u.y, -e.v.x, -e.v.y, e.p.x + e.v.x * e.px.y, e.p.y + e.v.y * e.px.y); c.drawImage(r.img, 0, 0, e.px.x, e.px.y); c.restore();
+      }
+      if (sel || !ok || I.frameOf(this.doc) !== 0) { path([I.outline(e)]); c.stroke(); }
+      if (!ok && !sel && r.st !== 'wait') { const D = I.dims(e), s = I.nameOf(e.path), h = Math.min(D.h * 0.2, D.w / Math.max(4, s.length * 0.9)); if (h > 0) this.drawText({ type: 'text', p: I.at(e, e.px.x / 2, e.px.y / 2), h, rot: D.rot, text: s, ha: 1, va: 2 }, st.color); }
+    }
     /** Vùng che hoặc khối chứa vùng che (đệ quy, nhớ theo phiên bản khối) */
     isWipe(e) {
       if (covers(e)) return true; if (e.type !== 'insert') return false;
@@ -482,7 +496,7 @@
      *  (trong cùng khối và trong danh sách). Mọi thứ ngoài vùng che giữ nguyên, nên khối lớn có vùng che vẫn vẽ bằng GPU / đường vẽ gộp. */
     drawWipes(list, wipes, vb) {
       const d = this.doc, c = this.ctx, BL = CAD.Blocks, px = 1 / this.scale;
-      let W = this._wipeOrd; if (!W || W.list !== list || W.n !== list.length || W.rev !== this.rev) { const m = new Map(); list.forEach((e, i) => m.set(e, i)); W = this._wipeOrd = { list, n: list.length, rev: this.rev, m }; }
+      const W = this.ordOf(list);
       const ord = (e) => { const i = W.m.get(e); return i === undefined ? -1 : i; };
       const hit = (p, q) => !(p.maxx < q.minx || p.minx > q.maxx || p.maxy < q.miny || p.miny > q.maxy);
       const one = (w, b, i0, kids) => {
@@ -634,7 +648,7 @@
 
     /** Vẽ 1 entity trong không gian thế giới */
     drawEntity(e, color, lt, lw, dashPx, extraPx = 0) {
-      if (e.ldr && e.type === 'pline') { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, this.doc)); if (P) { const own = color === this.doc.paintOf(e); for (const x of P) this.drawEntity(x, own ? this.doc.paintOf(x) : color, lt, lw, dashPx, extraPx); return; } }
+      if (e.type === 'mleader' || (e.ldr && e.type === 'pline')) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, this.doc)); if (P) { const own = color === this.doc.paintOf(e); for (const x of P) this.drawEntity(x, own ? this.doc.paintOf(x) : color, lt, lw, dashPx, extraPx); return; } }
       if (e.clipP) { // chữ, mặt cắt, kích thước… trong khối, vắt qua đường cắt XCLIP
         const q = Object.assign({}, e); delete q.clipP; const c0 = this.ctx; c0.save();
         try { CAD.XClip.toCanvas(c0, e.clipP, (p) => [p.x, p.y]); this.drawEntity(this.cached(e, 'unclip', () => q), color, lt, lw, dashPx, extraPx); } finally { c0.restore(); } return;
@@ -644,6 +658,7 @@
       c.strokeStyle = color; c.fillStyle = color; c.lineWidth = st.width; c.setLineDash(st.dash);
       c.lineCap = 'round'; c.lineJoin = 'round';
       switch (e.type) {
+        case 'image': this.drawImg(e, st, !!dashPx); break;
         case 'line': case 'circle': case 'arc': case 'ellipse': case 'spline': c.beginPath(); this.pathEntity(c, e); c.stroke(); break;
         case 'region': for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) this.drawEntity(q, color, lt, lw, dashPx, extraPx); break;
         case 'pline': {
@@ -745,7 +760,7 @@
       c.save();
       c.translate(e.p.x, e.p.y); c.rotate(e.rot || 0); c.scale(1, -1);
       c.fillStyle = color; c.textBaseline = 'alphabetic';
-      c.font = `${e.h * FONT_K}px ${FONT}`;
+      const FA = CAD.Fonts.of(e, this.doc); c.font = FA ? FA.css(e.h * FA.k) : `${e.h * FONT_K}px ${FONT}`;
       for (const l of L.lines) {
         // nghiêng quanh đường chân chữ của từng dòng: x' = x + y·tan (trục y đã lật)
         if ((e.wf && e.wf !== 1) || ob) { c.save(); c.translate(l.x, -l.y); if (ob) c.transform(1, 0, -Math.tan(ob * Math.PI / 180), 1, 0, 0); if (e.wf && e.wf !== 1) c.scale(e.wf, 1); c.fillText(l.s, 0, 0); c.restore(); }
@@ -840,17 +855,17 @@
           return (M ? `<path fill="${M.col == null ? '#ffffff' : d.colorOf({ type: 'text', layer: t.layer, id: t.id, color: M.col === 'BYBLOCK' ? t.color : M.col })}"${M.al < 1 ? ` fill-opacity="${G.fmt(M.al, 3)}"` : ''} d="${M.polys.map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/>` : '') + R.texts.map((q) => textSvg(Object.assign({ layer: t.layer, lw: t.lw }, q), pc(q))).join('') + R.lines.map((l) => `<polyline points="${tx(l.a)} ${tx(l.b)}" fill="none" stroke="${pc(l)}" stroke-width="${G.fmt(Math.max(0.13, t.layer ? d.lwOf(t) : 0), 3)}"/>`).join(''); }
         const SX = CAD.SHX && CAD.SHX.strokes(t, d);
         if (SX) return SX.length ? `<path fill="none" stroke="${col}" stroke-width="${G.fmt(Math.max(0.13, t.layer ? d.lwOf(t) : 0), 3)}" stroke-linecap="round" stroke-linejoin="round" d="${SX.map((P) => { let s = 'M' + tx({ x: P[0], y: P[1] }); for (let i = 2; i < P.length; i += 2) s += ' L' + tx({ x: P[i], y: P[i + 1] }); return s; }).join(' ')}"/>` : ''; // phông nét SHX
-        const L = E.textLayout(t); const p = t.p; const ob = CAD.SHX ? CAD.SHX.obliqueOf(t, d) : 0;
+        const L = E.textLayout(t); const p = t.p; const ob = CAD.SHX ? CAD.SHX.obliqueOf(t, d) : 0, FA = CAD.Fonts.of(t, d), FS = FA ? `font-family="'${FA.n.replace(/[&<>'"]/g, '')}', Arial"${FA.b ? ' font-weight="bold"' : ''}${FA.i ? ' font-style="italic"' : ''}` : 'font-family="Arial"';
         const s = L.lines.map((l) => {
           const q = G.add(p, G.rot({ x: l.x, y: l.y }, { x: 0, y: 0 }, t.rot || 0));
           const esc = l.s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-          return `<text x="0" y="0" transform="translate(${tx(q)}) rotate(${G.fmt(-G.deg((t.rot || 0) + TW), 3)})${ob ? ` skewX(${G.fmt(-ob, 4)})` : ''}${t.wf && t.wf !== 1 ? ` scale(${G.fmt(t.wf, 4)},1)` : ''}" font-family="Arial" font-size="${G.fmt(t.h * FONT_K * K, 4)}" fill="${col}">${esc}</text>`;
+          return `<text x="0" y="0" transform="translate(${tx(q)}) rotate(${G.fmt(-G.deg((t.rot || 0) + TW), 3)})${ob ? ` skewX(${G.fmt(-ob, 4)})` : ''}${t.wf && t.wf !== 1 ? ` scale(${G.fmt(t.wf, 4)},1)` : ''}" ${FS} font-size="${G.fmt(t.h * (FA ? FA.k : FONT_K) * K, 4)}" fill="${col}">${esc}</text>`;
         });
         return s.join('');
       };
       let inTr = false; // đang trong nhóm có độ trong suốt
       const emit = (e) => {
-        if (e.ldr && e.type === 'pline') { const P = CAD.Leader.parts(e, d); if (P) { P.forEach(emit); return; } }
+        if (e.type === 'mleader' || (e.ldr && e.type === 'pline')) { const P = CAD.Leader.parts(e, d); if (P) { P.forEach(emit); return; } }
         if (!d.isVisible(e) || d.layerOf(e).plot === false) return;
         if (e.clipFr && CAD.XClip.frameOf(d) !== 1) return; // khung XCLIP: chỉ in khi XCLIPFRAME = 1
         if (e.clipP) { // chữ, mặt cắt… vắt qua đường cắt XCLIP
@@ -891,6 +906,14 @@
           else out.push(`<path fill="none" stroke="${col}" stroke-width="0.13" d="${CAD.Hatch.segments(e).map(([a, b]) => 'M' + tx(a) + ' L' + tx(b)).join(' ')}"/>`);
           return;
         }
+        if (e.type === 'image') {
+          const I = CAD.Image, r = I.get(e, d), url = e.fl == null || e.fl & 1 ? I.urlOf(r) : null, fr = `<path fill="none" stroke="${col}" stroke-width="${sw}" d="M${I.outline(e).map(tx).join(' L')} Z"/>`;
+          if (url) {
+            const id = 'cqi' + (clipN++), q = (x, y) => tx(I.at(e, x, y)).split(',').map(Number), W1 = e.px.x, H1 = e.px.y, A = q(0, H1), B = q(W1, H1), C = q(0, 0), f = I.filterOf(e), n9 = (v) => +v.toPrecision(9);
+            out.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${I.polys(e).map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/></clipPath><g clip-path="url(#${id})"${e.fd > 0 ? ` opacity="${G.fmt(1 - e.fd / 100, 3)}"` : ''}><image href="${url}" width="${W1}" height="${H1}" preserveAspectRatio="none" transform="matrix(${[(B[0] - A[0]) / W1, (B[1] - A[1]) / W1, (C[0] - A[0]) / H1, (C[1] - A[1]) / H1, A[0], A[1]].map(n9).join(' ')})"${f ? ` style="filter:${f}"` : ''}/></g>`);
+          }
+          if (!url || I.frameOf(d) === 1) out.push(fr); return;
+        }
         if (e.type === 'vport') return; // viền khung nhìn không in
         if (e.type === 'tblock') {
           const g = CAD.Layout.tblockGeom(e, d);
@@ -914,6 +937,7 @@
         }
         for (const pl of E.tess(e, d)) out.push(`<polyline points="${pl.map(tx).join(' ')}" ${st}/>`);
       };
+      const low = (L) => { let W = null; return (e) => (e.type === 'image' ? !CAD.Image.isTop(e, d, L, (x) => { if (!W) W = new Map(L.map((q, i) => [q, i])); const i = W.get(x); return i === undefined ? -1 : i; }, (x) => E.bbox(x, d)) : e.type === 'hatch' && !e.wipe); }; // nằm dưới: mặt cắt, ảnh lót nền
       if (LO) {
         let n = 0;
         for (const v of d.entities) {
@@ -925,7 +949,7 @@
           const fz0 = d._vpFrz, ov0 = d._vpOv; d._vpFrz = v.frz && v.frz.length ? v.frz : null; d._vpOv = v.lov || null;
           try {
             const ins = d.model.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < win.minx || bb.minx > win.maxx || bb.maxy < win.miny || bb.miny > win.maxy); });
-            ins.filter((e) => e.type === 'hatch' && !e.wipe).forEach(emit); ins.filter((e) => e.type !== 'hatch' || e.wipe).forEach(emit); // vùng che giữ thứ tự
+            const lo1 = low(ins); ins.filter(lo1).forEach(emit); ins.filter((e) => !lo1(e)).forEach(emit); // vùng che giữ thứ tự
           } finally { d._vpFrz = fz0; d._vpOv = ov0; }
           T = null; K = 1; TW = 0; out.push('</g>');
         }
@@ -935,8 +959,8 @@
         list = list.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < b.minx || bb.minx > b.maxx || bb.maxy < b.miny || bb.miny > b.maxy); });
         out.push(`<clipPath id="cqbox"><rect x="${G.fmt(pad, 4)}" y="${G.fmt(pad, 4)}" width="${G.fmt(b.maxx - b.minx, 4)}" height="${G.fmt(b.maxy - b.miny, 4)}"/></clipPath><g clip-path="url(#cqbox)">`);
       }
-      list.filter((e) => e.type === 'hatch' && !e.wipe).forEach(emit);
-      list.filter((e) => e.type !== 'hatch' || e.wipe).forEach(emit);
+      const lo0 = low(list); list.filter(lo0).forEach(emit);
+      list.filter((e) => !lo0(e)).forEach(emit);
       if (!LO && onlyBox) out.push('</g>');
       out.push('</svg>');
       return out.join('\n');

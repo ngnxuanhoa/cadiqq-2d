@@ -229,7 +229,7 @@
     const out = []; let w = 0;
     lines.forEach((s, i) => {
       const sw = CAD.SHX ? CAD.SHX.measure(e, s, h) : null; // phông nét SHX (nếu có tệp phông)
-      const lw = (sw != null ? sw : CAD.measureText(s, h)) * (e.wf || 1); w = Math.max(w, lw);
+      const lw = (sw != null ? sw : CAD.textW ? CAD.textW(e, s, h) : CAD.measureText(s, h)) * (e.wf || 1); w = Math.max(w, lw);
       const x = ha === 1 || ha === 4 ? -lw / 2 : ha === 2 ? -lw : 0;
       out.push({ s, x, y: y0 - i * ls, w: lw });
     });
@@ -393,7 +393,7 @@
   };
   E.Arrows = { put: (g, n, doc, asz, tip, dir) => { const q = arrowShape(n, doc); putArrow(g, q, asz, tip, dir); return q && FULL.has(bare(n)) ? 0 : 1; }, solidify: solidArrows, filled: (n) => { const q = STD[bare(n)]; return q && (q.dots || q.tris) ? q : null; }, codes: arrowCodes, list: ARROWS, isBlk, shape: arrowShape, define: defineArrow, std: (n) => !!STD[String(n || '').toUpperCase()] };
   /** Bề rộng chữ kích thước (tolerance.js cộng thêm phần dung sai) */
-  E.dimTextWidth = (e, st, s, th) => Math.max(0, ...String(s).split('\n').map((l) => CAD.measureText(l, th)));
+  E.dimTextWidth = (e, st, s, th) => Math.max(0, ...String(s).split('\n').map((l) => (CAD.textW ? CAD.textW({}, l, th) : CAD.measureText(l, th))));
   /** Xếp chữ và mũi tên như AutoCAD. L: khoảng giữa hai đường gióng (cung: chiều dài cung), W: chữ + hai khe, A: cỡ mũi tên, g2: phần hở thêm hai mũi tên cần;
    *  full: ký hiệu không cần chỗ (gạch chéo, chấm nhỏ…); tot: chỗ chữ chiếm khi xếp chung với mũi tên; sep: chữ và mũi tên tranh nhau một chỗ (chữ nằm trên đường kích thước, kích thước góc).
    *  DIMTIX: chữ luôn ở trong; DIMATFIT 0: cả hai ra ngoài, 1: mũi tên ra trước, 2: chữ ra trước, 3: cách vừa nhất. → { t: chữ ở trong, a: mũi tên ở trong } */

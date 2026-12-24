@@ -47,14 +47,40 @@
     if (G.len(w) > G.len(mj)) { t0 += Math.PI / 2; mj = axis(t0); w = axis(t0 + Math.PI / 2); }
     const a = G.len(mj), b = G.len(w); const sgn = G.cross(mj, w) >= 0 ? 1 : -1;
     const map = (t) => G.normAng(sgn * (t - t0));
+    if (e.tz) { const [z, a1, b1] = e.tz, k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1, c1 = Math.cos(t0), s1 = Math.sin(t0); e.tz = [z * k, (a1 * c1 + b1 * s1) * k, sgn * (b1 * c1 - a1 * s1) * k]; }
     e.c = M.apply(m, e.c); e.maj = mj; e.ratio = a > 1e-15 ? Math.min(1, b / a) : 1;
     if (eFull(e)) { e.t1 = 0; e.t2 = TAU; }
     else if (sgn > 0) { e.t1 = map(e.t1); e.t2 = map(e.t2); }
     else { const s = map(e.t2), en = map(e.t1); e.t1 = s; e.t2 = en; }
-    return e;
+    if (e.tz) e.zr = eZr(e); return e;
+  }
+  /* ---------- Tròn, cung, elip trên mặt phẳng nghiêng: hình chiếu là elip, kèm cao độ tz = [zc, za, zb]: z(t) = zc + za·cos t + zb·sin t ---------- */
+  function eZr(e) { const [z, a, b] = e.tz, f = Math.atan2(b, a), T = eFull(e) ? [f, f + Math.PI] : [e.t1, e.t2, ...[f, f + Math.PI].filter((t) => eRel(e, G.normAng(t)) <= eSweep(e))], Z = T.map((t) => z + a * Math.cos(t) + b * Math.sin(t)); return [Math.min(...Z), Math.max(...Z)]; }
+  /** Hệ trục của mặt phẳng có pháp tuyến n (quy tắc trục tuỳ ý của AutoCAD): { ax, ay, n } */
+  function ocs(n) { const L = Math.hypot(n.x, n.y, n.z) || 1; n = { x: n.x / L, y: n.y / L, z: n.z / L }; const cr = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }), un = (v) => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; }; const ax = un(cr(Math.abs(n.x) < 1 / 64 && Math.abs(n.y) < 1 / 64 ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 }, n)); return { ax, ay: un(cr(n, ax)), n }; }
+  /** C + U·cos t + V·sin t (véc-tơ 3 chiều), t1…t2 → hình chiếu elip */
+  function eFrom3(C, U, V, t1, t2) {
+    let t0 = 0.5 * Math.atan2(2 * (U.x * V.x + U.y * V.y), U.x * U.x + U.y * U.y - V.x * V.x - V.y * V.y); const c = Math.cos(t0), s = Math.sin(t0), A = { x: U.x * c + V.x * s, y: U.y * c + V.y * s, z: U.z * c + V.z * s }, B = { x: V.x * c - U.x * s, y: V.y * c - U.y * s, z: V.z * c - U.z * s };
+    const sg = A.x * B.y - A.y * B.x >= 0 ? 1 : -1, a = Math.hypot(A.x, A.y), b = Math.hypot(B.x, B.y), full = Math.abs(t2 - t1) >= TAU - 1e-9; if (!(a > 1e-12)) return null; if (t2 < t1) t2 += TAU;
+    const e = { type: 'ellipse', c: { x: C.x, y: C.y }, maj: { x: A.x, y: A.y }, ratio: Math.min(1, Math.max(1e-6, b / a)), t1: full ? 0 : G.normAng(sg > 0 ? t1 - t0 : t0 - t2), t2: full ? TAU : G.normAng(sg > 0 ? t2 - t0 : t0 - t1), tz: [C.z, A.z, sg * B.z] }; e.zr = eZr(e); return e;
+  }
+  /** Ngược lại: { C, n, circle: { r, a1, a2 } } hoặc { C, n, maj, ratio, t1, t2 } để ghi CIRCLE / ARC / ELLIPSE đúng mặt phẳng */
+  function eTo3(e) {
+    const A0 = eAxes(e), [z, za, zb] = e.tz, C = { x: e.c.x, y: e.c.y, z }, U = { x: A0.u.x * A0.a, y: A0.u.y * A0.a, z: za }, V = { x: A0.v.x * A0.b, y: A0.v.y * A0.b, z: zb }; const dt = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z, cr = { x: U.y * V.z - U.z * V.y, y: U.z * V.x - U.x * V.z, z: U.x * V.y - U.y * V.x };
+    const O = ocs(cr), full = eFull(e), t1 = full ? 0 : e.t1, t2 = full ? TAU : t1 + eSweep(e), uu = dt(U, U), vv = dt(V, V), uv = dt(U, V);
+    if (Math.abs(uu - vv) <= 1e-6 * uu && Math.abs(uv) <= 1e-6 * uu) { const f = Math.atan2(dt(U, O.ay), dt(U, O.ax)); return { C, n: O.n, O, r: Math.sqrt((uu + vv) / 2), full, a1: f + t1, a2: f + t2 }; }
+    let t0 = 0.5 * Math.atan2(2 * uv, uu - vv); const c = Math.cos(t0), s = Math.sin(t0), P = { x: U.x * c + V.x * s, y: U.y * c + V.y * s, z: U.z * c + V.z * s }, Q = { x: V.x * c - U.x * s, y: V.y * c - U.y * s, z: V.z * c - U.z * s };
+    return { C, n: O.n, O, maj: P, ratio: Math.min(1, Math.sqrt(dt(Q, Q) / dt(P, P))), full, t1: full ? 0 : t1 - t0, t2: full ? TAU : t2 - t0 };
+  }
+  /** Phần của elip nghiêng nằm giữa hai cao độ lo…hi: các khoảng [t1, t2]; toàn bộ: null */
+  function eCutZ(e, lo, hi) {
+    const [z, a, b] = e.tz, R = Math.hypot(a, b), f = Math.atan2(b, a), t0 = eFull(e) ? f : e.t1, sw = eFull(e) ? TAU : eSweep(e), T = [0, sw], zt = (t) => z + a * Math.cos(t) + b * Math.sin(t); if (!(R > 0)) return null;
+    for (const h of [lo, hi]) { const q = (h - z) / R; if (!(Math.abs(q) < 1)) continue; for (const k of [1, -1]) { let t = (f + k * Math.acos(q) - t0) % TAU; if (t < 0) t += TAU; if (t < sw) T.push(t); } }
+    T.sort((p, q) => p - q); const out = []; for (let i = 0; i + 1 < T.length; i++) { if (T[i + 1] - T[i] < 1e-12) continue; const zz = zt(t0 + (T[i] + T[i + 1]) / 2); if (zz < lo || zz > hi) continue; const L = out[out.length - 1]; if (L && L[1] === T[i]) L[1] = T[i + 1]; else out.push([T[i], T[i + 1]]); }
+    if (out.length === 1 && out[0][1] - out[0][0] >= sw - 1e-12) return null; if (eFull(e) && out.length > 1 && out[0][0] === 0 && out[out.length - 1][1] === sw) { const L = out.pop(); out[0] = [L[0] - TAU, out[0][1]]; } return out.map(([p, q]) => [G.normAng(t0 + p), G.normAng(t0 + q)]);
   }
   /** Diện tích elip đủ / chu vi (tích phân số) */
-  const eLen = (e) => { const pts = ePts(e, Math.max(64, Math.ceil(2048 * eSweep(e) / TAU))); let s = 0; for (let i = 1; i < pts.length; i++) s += G.dist(pts[i - 1], pts[i]); return s; };
+  const eLen = (e) => { const pts = ePts(e, Math.max(64, Math.ceil(2048 * eSweep(e) / TAU))); let s = 0; const T = e.tz, z = (i) => { const t = (eFull(e) ? 0 : e.t1) + (eSweep(e) * i) / (pts.length - 1); return T[1] * Math.cos(t) + T[2] * Math.sin(t); }; for (let i = 1; i < pts.length; i++) s += T ? Math.hypot(G.dist(pts[i - 1], pts[i]), z(i) - z(i - 1)) : G.dist(pts[i - 1], pts[i]); return s; }; // nghiêng: độ dài thật trong không gian
   const eBBox = (e) => {
     const A = eAxes(e); const b = G.bboxEmpty();
     // cực trị theo x, y: tan t = (v·ex b)/(u·ex a) ...
@@ -341,6 +367,7 @@
   E.moveGrip = (e, i, p, doc) => {
     if (e.type === 'ellipse') {
       if (i === 0) { e.c = G.copy(p); return e; }
+      if (e.tz) { delete e.tz; delete e.zr; } // sửa trục của hình nghiêng: thành elip phẳng như đang thấy
       const A = eAxes(e); const r = Math.max(1e-9, G.dist(e.c, p));
       if (i === 1 || i === 3) { // trục lớn: giữ trục nhỏ
         const dir = G.norm(G.sub(p, e.c)); const mj = G.mul(dir, i === 1 ? r : -r); const b = A.b;
@@ -372,7 +399,7 @@
   };
   E.length = (e) => (e.type === 'ellipse' ? eLen(e) : e.type === 'spline' ? sLen(e) : base.length(e));
   E.area = (e) => {
-    if (e.type === 'ellipse') return eFull(e) ? Math.PI * G.len(e.maj) * G.len(e.maj) * e.ratio : null;
+    if (e.type === 'ellipse') { if (!eFull(e)) return null; if (e.tz) { const q = eTo3(e); return Math.PI * (q.r ? q.r * q.r : (q.maj.x ** 2 + q.maj.y ** 2 + q.maj.z ** 2) * q.ratio); } return Math.PI * G.len(e.maj) * G.len(e.maj) * e.ratio; }
     if (e.type === 'spline') return sClosedGeom(e) ? Math.abs(G.polyArea(sSamples(e).pts)) : null;
     return base.area(e);
   };
@@ -720,5 +747,5 @@
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
   Object.assign(CV, { filletCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
   Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, fitAcad, curvePts, isCurve, basisAll });
-  CV.asCircle = asCircle; CAD.Curves = CV;
+  Object.assign(CV, { eZr, eFrom3, eTo3, eCutZ, ocs }); CV.asCircle = asCircle; CAD.Curves = CV;
 })(globalThis.CAD = globalThis.CAD || {});

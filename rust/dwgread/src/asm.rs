@@ -370,6 +370,8 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
     if i32of(gnum(o, K::invis)) & 1 != 0 { g.push((60, GV::N(1.0))); }
     if x.paper { g.push((67, GV::N(1.0))); }
     macro_rules! ez { () => {{ if let Some(e) = gv(o, K::ex) { let z = ptz(e); if z < 0.0 { g.push((230, GV::N(z))); } } }}; }
+    // mặt phẳng nghiêng: ghi đủ véc-tơ pháp tuyến
+    macro_rules! ezt { () => {{ if let Some(Val::P3(a, b, c)) = gv(o, K::ex) { if a.abs() > 1e-9 || b.abs() > 1e-9 { g.push((210, GV::N(*a))); g.push((220, GV::N(*b))); g.push((230, GV::N(*c))); } else if *c < 0.0 { g.push((230, GV::N(*c))); } } }}; }
     let mut rec = Rec { ty: "", tys: Some(otype.to_string()), g: Vec::new(), attribs: None, vertices: None, sf: None };
     let txt = |k: K| -> U16 { match gstr(o, k) { Some(s) => s16(s, x.cp), None => Vec::new() } };
     let orz = |k: K, d: f64| -> f64 { match gn(o, k) { Some(v) if tn(v) => v, _ => d } };
@@ -397,14 +399,14 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
     }
     match otype {
         "LINE" => { P!(10, gpt(o, K::p1).unwrap_or((f64::NAN, f64::NAN))); P!(11, gpt(o, K::p2).unwrap_or((f64::NAN, f64::NAN))); }
-        "CIRCLE" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); ez!(); }
-        "ARC" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); g.push((50, GV::N(deg(gnum(o, K::a1))))); g.push((51, GV::N(deg(gnum(o, K::a2))))); ez!(); }
+        "CIRCLE" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); ezt!(); }
+        "ARC" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); g.push((50, GV::N(deg(gnum(o, K::a1))))); g.push((51, GV::N(deg(gnum(o, K::a2))))); ezt!(); }
         "POINT" => { P!(10, gpt(o, K::p).unwrap()); }
         "SOLID" | "TRACE" => { for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } ez!(); }
         "3DFACE" => { for (i, p) in garr(o, K::pts).map(|a| a.as_slice()).unwrap_or(&[]).iter().enumerate() { let z = ptz(p); if z.is_finite() && z != 0.0 { g.push((30 + i as i32, GV::N(z))); } } for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } }
         "ELLIPSE" => {
             P!(10, gpt(o, K::c).unwrap()); P!(11, gpt(o, K::maj).unwrap());
-            g.push((40, GV::N(gnum(o, K::ratio)))); g.push((41, GV::N(gnum(o, K::t1)))); g.push((42, GV::N(gnum(o, K::t2)))); ez!();
+            g.push((40, GV::N(gnum(o, K::ratio)))); g.push((41, GV::N(gnum(o, K::t1)))); g.push((42, GV::N(gnum(o, K::t2)))); if let Some(z) = zof(K::maj) { g.push((31, GV::N(z))); } ezt!();
         }
         "LWPOLYLINE" => {
             g.push((70, GV::N(if truthy(gv(o, K::closed)) { 1.0 } else { 0.0 } + if truthy(gv(o, K::plgen)) { 128.0 } else { 0.0 })));
@@ -412,7 +414,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             let bl: Vec<f64> = garr(o, K::bulge).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
             let ws: Vec<f64> = garr(o, K::w).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
             for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10, p); if let (Some(&s), Some(&e)) = (ws.get(2 * i), ws.get(2 * i + 1)) { if tn(s) || tn(e) { g.push((40, GV::N(s))); g.push((41, GV::N(e))); } } if let Some(&b) = bl.get(i) { if tn(b) { g.push((42, GV::N(b))); } } if let Some(Val::N(q)) = garr(o, K::vid).and_then(|a| a.get(i)) { g.push((91, GV::N(*q))); } else if let Some(&q) = x.vids.get(&hk(handle)).and_then(|a| a.get(i)) { g.push((91, GV::N(q))); } }
-            ez!();
+            ezt!();
         }
         "SPLINE" => {
             let mut fl = 8; if truthy(gv(o, K::closed)) { fl |= 1; } if truthy(gv(o, K::periodic)) { fl |= 2; } if truthy(gv(o, K::rational)) { fl |= 4; }
@@ -462,6 +464,8 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             if let Some(nm) = gn(o, K::dimstyleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((3, GV::S(nm.clone()))); }
             if let Some(h) = gn(o, K::first).filter(|h| *h != 0.0) { g.push((340, GV::S(hex(h)))); }
         }
+        "IMAGE" => { flat(o, &mut g); if let Some(h) = gn(o, K::styleH) { g.push((340, GV::S(hex(h)))); } }
+        "MULTILEADER" => flat_s(o, &mut g, x.cp),
         "MLINE" | "WIPEOUT" => { // mã nhóm phẳng đã dựng sẵn lúc đọc (như dwg.js)
             flat(o, &mut g);
             if otype == "MLINE" { if let Some(s) = gn(o, K::styleH).and_then(|h| x.mls.get(&hk(h))) { g.extend(s.iter().cloned()); } }
@@ -564,6 +568,8 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
 }
 
 /// Mã nhóm phẳng (mã, giá trị, …) dựng sẵn lúc đọc → bản ghi
+/// Mã nhóm phẳng có cả chữ (MULTILEADER, MLEADERSTYLE)
+fn flat_s(o: &Obj, g: &mut G, cp: u32) { if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), v] = c { g.push((*k as i32, match v { Val::N(x) => GV::N(*x), Val::S(s) => GV::S(s16(s, cp)), Val::L(s) => GV::S(lit(s)), _ => GV::N(0.0) })); } } } }
 fn flat(o: &Obj, g: &mut G) { if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), Val::N(v)] = c { if *k == 101.0 { g.push((101, GV::I(lit("Embedded Object")))); } else { g.push((*k as i32, GV::N(*v))); } } } } }
 
 fn hatch_rec(o: &Obj, g: &mut G, deg: impl Fn(f64) -> f64, cp: u32) {
@@ -1007,6 +1013,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("DIMDEC") { if ok(x) && (0.0..=8.0).contains(&x) { hd.push(("$DIMDEC", vec![("70", GV::N(x))])); } }
     }
     if let Some(f) = objs.iter().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }
+    if let Some(f) = objs.iter().find_map(|(_, o)| if gtype(o) == "RASTERVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$IMAGEFRAME_", vec![("70", GV::N(f))])); }
     out.u8(18); out.u32(hd.len() as u32);
     for (k, fields) in &hd {
         out.str16(&lit(k));
@@ -1034,6 +1041,10 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                     if let Some(a) = garr(o, K::hs) { for (i, v) in a.iter().enumerate() { if let Val::N(x) = v { if *x != 0.0 && i < 8 { g.push((340 + i as i32, GV::S(hex(*x)))); } } } }
                     tbl.push(("DIMSTYLE", g));
                 }
+                "IMAGEDEF" => { let mut g: G = vec![(5, GV::S(hex(*h))), (1, GV::S(name_of(o)))]; flat(o, &mut g); tbl.push(("IMAGEDEF", g)); }
+                "SORTENTSTABLE" => { if let (Some(a), Some(b)) = (garr(o, K::items), garr(o, K::hs)) { // items: khối chủ, rồi các đối tượng
+                    let mut g: G = vec![(5, GV::S(hex(*h)))]; for (e, s) in a.iter().skip(1).zip(b.iter()) { if let (Val::N(e), Val::N(s)) = (e, s) { g.push((331, GV::S(hex(*e)))); g.push((5, GV::S(hex(*s)))); } } tbl.push(("SORTENTSTABLE", g)); } }
+                "MLEADERSTYLE" => { grp.insert(hk(*h)); let mut g: G = vec![(5, GV::S(hex(*h)))]; flat_s(o, &mut g, cp); tbl.push(("MLEADERSTYLE", g)); }
                 "GROUP" => {
                     grp.insert(hk(*h));
                     let mut g: G = vec![(5, GV::S(hex(*h))), (300, GV::S(st(o, K::desc))), (70, GV::N(num(o, K::flags))), (71, GV::N(num(o, K::on)))];

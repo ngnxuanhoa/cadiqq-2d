@@ -199,7 +199,7 @@
   const sigOf = (o) => hashVal(2166136261, o, 0);
 
   /* ======================= Chỉ mục không gian của một danh sách đối tượng ======================= */
-  const HEAVY = { insert: 1, dim: 1, fcf: 1, tblock: 1, text: 1, attdef: 1, hatch: 1 }; // hình bao phụ thuộc bảng khối / kiểu kích thước / phông
+  const HEAVY = { insert: 1, dim: 1, fcf: 1, tblock: 1, text: 1, attdef: 1, hatch: 1, mleader: 1 }; // hình bao phụ thuộc bảng khối / kiểu kích thước / phông
   let STAMP = 1;
   const QUICK = 20000; // danh sách từ cỡ này: đồng bộ theo đối tượng được báo thay đổi + rà soát nền thay vì băm cả danh sách mỗi lần
   class SpatialIndex {

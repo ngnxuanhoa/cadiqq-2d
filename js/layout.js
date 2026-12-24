@@ -111,7 +111,7 @@
     L({ x: e.p.x + Math.max(0, (e.ml ?? 25) - mk), y: cy }, { x: f.minx, y: cy }); L({ x: f.maxx, y: cy }, { x: e.p.x + e.w - Math.max(0, (e.mo ?? 10) - mk), y: cy });
     // Khung tên ở góc dưới phải (hoặc dải dọc bên phải)
     const A = tbArea(e); const ox = A.x, oy = A.y, kk = A.k;
-    const fit = (s, h, wmax) => { const w = CAD.measureText(s, h); return w > wmax && w > 0 ? Math.max(h * wmax / w, 1) : h; };
+    const fit = (s, h, wmax) => { const w = CAD.textW ? CAD.textW({}, s, h) : CAD.measureText(s, h); return w > wmax && w > 0 ? Math.max(h * wmax / w, 1) : h; };
     for (const c of A.cells) {
       const [x1, y1, x2, y2] = c.r; const thickBox = false;
       rect(ox + x1, oy + y1, ox + x2, oy + y2, thickBox);

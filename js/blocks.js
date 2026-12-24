@@ -477,7 +477,7 @@
       if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK') x.tr = e.tr;
       if (x.lt === 'BYBLOCK') x.lt = e.lt;
       if (x.lw === -2) x.lw = e.lw;
-      if (x.type === 'insert' && flatten) { const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of expand(x, d, true, depth + 1)) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}) : y); } // cao độ theo toạ độ khối e
+      if (x.type === 'insert' && flatten) { const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of expand(x, d, true, depth + 1)) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
       else out.push(x);
     }
     if (flatten && e.clip && CAD.XClip.active(e.clip)) out = CAD.XClip.apply(out, e, m, d); // XCLIP: chỉ giữ phần trong đường cắt (phá vỡ khối thì trả về đủ như AutoCAD)
@@ -687,8 +687,9 @@
     const used = new Set(); const visit = (list) => { for (const e of list) if (e.type === 'insert') { const k = String(e.name).toUpperCase(); if (!used.has(k)) { used.add(k); const b = doc.blocks[k]; if (b) visit(b.ents); } } };
     visit(doc.allEntities ? doc.allEntities() : doc.entities);
     const S = doc.syms, names = []; for (const p of [doc.dimStyle, ...((S && S.ds) || []).map((d) => d.p)]) if (p) names.push(p.dimblk, p.dimblk1, p.dimblk2); for (const d of (S && S.ds) || []) names.push(...Object.values(d.bk || {})); // khối mũi tên của kiểu kích thước
-    for (const l of [doc.allEntities ? doc.allEntities() : doc.entities, ...Object.values(doc.blocks).map((b) => (b && b.ents) || [])]) for (const e of l) if (e.ov && e.type === 'dim') names.push(e.ov.dimblk, e.ov.dimblk1, e.ov.dimblk2); // … và của biến ghi đè riêng
-    for (const n of names) { const k = String(n || '').toUpperCase(); if (E.Arrows.isBlk(n) && doc.blocks[k] && !used.has(k)) { used.add(k); visit(doc.blocks[k].ents || []); } }
+    for (const l of [doc.allEntities ? doc.allEntities() : doc.entities, ...Object.values(doc.blocks).map((b) => (b && b.ents) || [])]) for (const e of l) if (e.type === 'mleader') { if (e.bk) names.push(e.bk.n); names.push(e.ah, ...e.L.flatMap((q) => q.ln.map((z) => z.ah))); } else if (e.ov && e.type === 'dim') names.push(e.ov.dimblk, e.ov.dimblk1, e.ov.dimblk2); // … và của biến ghi đè riêng
+    for (const s of doc.mls || []) names.push(s.ah, s.cb); // kiểu MLEADER: mũi tên, khối nội dung
+    for (const n of names) { const k = String(n || '').toUpperCase(); if ( doc.blocks[k] && !used.has(k)) { used.add(k); visit(doc.blocks[k].ents || []); } }
     return used;
   }
   /** Khối cần ghi khi lưu: mọi khối có tên (như AutoCAD, giữ đến khi PURGE) + khối vô danh còn được dùng, kể cả khối lồng bên trong */

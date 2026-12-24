@@ -38,5 +38,24 @@
     if (!e.ldr || !CAD.Native.leader(e)) return base.explode(e, doc);
     return (parts(e, doc) || [Object.assign({}, e)]).flatMap((x) => { if (x.type === 'dim') return E.explode(x, doc); const o = CAD.clone ? CAD.clone(x) : JSON.parse(JSON.stringify(x)); delete o.id; delete o.ldr; delete o.bk; return [o]; });
   };
-  CAD.Leader = { parts, flat, vars };
+  /* ---------- Đường dẫn đi theo chú thích ---------- */
+  const lastOf = (e) => e.pts[e.pts.length - 1], near = (e, t) => Math.abs(G.dist(lastOf(e), t.p) - e.ldr.ad) <= 1e-6 * Math.max(1, e.ldr.ad);
+  /** Trước một lệnh sửa: ghi chỗ của chú thích và đỉnh cuối của các đường dẫn còn nối */
+  function before(doc) {
+    const R = { id: doc.nextId, L: doc.entities, m: null }; for (const e of doc.entities) { const L = e.ldr; if (!L) continue; if (!R.m) R.m = new Map(); const t = L.a != null && L.ad != null && doc.get(L.a); if (t && t.p && near(e, t)) R.m.set(e.id, { a: L.a, t: G.copy(t.p), q: G.copy(lastOf(e)) }); } return R;
+  }
+  /** Sau lệnh: chú thích dời mà đường dẫn đứng yên → đỉnh cuối (và móc ngang) dời theo; đường dẫn chép cùng chú thích → nối với bản chép. Trả về số đường dẫn đã sửa */
+  function after(doc, R) {
+    if (!R.m || R.L !== doc.entities) return 0; const ch = [];
+    for (const [id, w] of R.m) {
+      const e = doc.get(id), t = doc.get(w.a); if (!e || !e.ldr || !t || !t.p || e.ldr.a !== w.a) continue; const d = G.sub(t.p, w.t), q = lastOf(e); if (Math.hypot(d.x, d.y) < 1e-9 || !G.eq(q, w.q, 1e-9)) continue;
+      const n = e.pts.length, k = e.pts[n - 2], v = vars(e, doc), hook = n > 2 && e.ldr.ann < 2 && Math.abs(k.y * (e.ldr.xd.x) - k.x * e.ldr.xd.y - (q.y * e.ldr.xd.x - q.x * e.ldr.xd.y)) < 1e-6 * Math.max(1, v.asz) && Math.abs(G.dist(k, q) - v.asz) < 1e-3 * v.asz;
+      e.pts = e.pts.map((p, i) => (i === n - 1 || (hook && i === n - 2) ? Object.assign({}, p, { x: p.x + d.x, y: p.y + d.y }) : p)); ch.push(id);
+    }
+    if (doc.nextId > R.id) { let N = null; for (const e of doc.entities) { // bản chép: mã chú thích vẫn chỉ tới bản gốc
+      if (!(e.id >= R.id) || !e.ldr || e.ldr.a == null || e.ldr.ad == null || e.ldr.a >= R.id) continue; const o = doc.get(e.ldr.a); if (o && near(e, o)) continue; if (!N) N = doc.entities.filter((x) => x.id >= R.id && x.p && /^(text|insert|fcf)$/.test(x.type));
+      const t = N.find((x) => near(e, x) && (!o || (x.type === o.type && x.text === o.text && x.name === o.name))); if (t) { e.ldr = Object.assign({}, e.ldr, { a: t.id }); ch.push(e.id); } } }
+    if (ch.length) doc.touch(ch); return ch.length;
+  }
+  CAD.Leader = { parts, flat, vars, before, after };
 })(globalThis.CAD = globalThis.CAD || {});

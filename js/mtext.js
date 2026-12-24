@@ -13,8 +13,9 @@
   /** Mã phông \F, \f → { fk: khoá phông (null: phông của kiểu chữ), fnt: phông nét riêng, b, i, nw } */
   function fontOf(arg, base) {
     const p = arg.split('|'), n = p[0].trim(), flag = (c) => p.slice(1).some((x) => x[0] === c && x[1] === '1'); const f = n.split(',');
-    if (/\.shx$/i.test(f[0])) { const k = n.toLowerCase(); return k === base.shx ? { raw: arg, fk: null, fnt: null, b: false, i: false, nw: 1 } : { raw: arg, fk: k, fnt: { f: f[0].trim(), b: (f[1] || '').trim() }, b: false, i: false, nw: 1 }; }
-    const nw = /narrow|condensed/i.test(n) ? NARROW : 1; return { raw: arg, fk: base.shx || nw !== 1 ? 'ttf' + nw : null, fnt: base.shx ? { f: 'arial.ttf', b: '' } : null, b: flag('b'), i: flag('i'), nw };
+    if (/\.shx$/i.test(f[0])) { const k = n.toLowerCase(); return k === base.shx ? { rl: false, raw: arg, fk: null, fnt: null, b: false, i: false, nw: 1 } : { rl: false, raw: arg, fk: k, fnt: { f: f[0].trim(), b: (f[1] || '').trim() }, b: false, i: false, nw: 1 }; }
+    const F = CAD.Fonts && CAD.Fonts.face(n, flag('b'), flag('i')); if (F) return { raw: arg, fk: 'tt' + F.key, fnt: { f: '', b: '', tt: n, bo: F.b, it: F.i }, b: F.b, i: F.i, nw: 1, rl: true }; // máy có phông: vẽ, đo đúng phông (đậm, nghiêng của chính phông)
+    const nw = /narrow|condensed/i.test(n) ? NARROW : 1; return { rl: false, raw: arg, fk: base.shx || nw !== 1 ? 'ttf' + nw : null, fnt: base.shx ? { f: 'arial.ttf', b: '' } : null, b: flag('b'), i: flag('i'), nw };
   }
   /** Chuỗi định dạng → các đoạn { p: thuộc tính đoạn, it: [{ s, st } | { tab, st } | { a, b, k, st }], st }. base: { h, wf, ob, shx } */
   function parse(src, base) {
@@ -75,11 +76,11 @@
   const tabOf = (s) => ({ k: /^[crd]/.test(s) ? s[0] : 'l', x: parseFloat(s.replace(/^[a-z]/, '')) || 0 });
 
   /** Đối tượng chữ tạm của một mẩu (để đo và vẽ) */
-  const probe = (e, st) => { const q = { type: 'text', h: st.h, wf: st.wf * st.nw, ob: st.ob + (st.i ? 12 : 0), style: e.style }; if (st.fnt) q.fnt = st.fnt; return q; };
+  const probe = (e, st) => { const q = { type: 'text', h: st.h, wf: st.wf * st.nw, ob: st.ob + (st.i && !st.rl ? 12 : 0), style: e.style }; if (st.fnt) q.fnt = st.fnt; return q; };
   function meter(e) {
     const memo = new Map(); return (s, st) => {
       let m = memo.get(st); if (!m) { m = { q: probe(e, st), w: new Map() }; memo.set(st, m); } let v = m.w.get(s); if (v !== undefined) return v;
-      const w = CAD.SHX ? CAD.SHX.measure(m.q, s, st.h) : null; m.shx = w != null; v = (w != null ? w : CAD.measureText(s, st.h) * (st.b ? 1.05 : 1)) * m.q.wf * st.tr; m.w.set(s, v); return v;
+      const w = CAD.SHX ? CAD.SHX.measure(m.q, s, st.h) : null; m.shx = w != null; v = (w != null ? w : (CAD.textW ? CAD.textW(m.q, s, st.h) : CAD.measureText(s, st.h)) * (st.b && !st.rl ? 1.05 : 1)) * m.q.wf * st.tr; m.w.set(s, v); return v;
     };
   }
   /** Xếp chữ trong hệ của đối tượng (gốc ở điểm đặt, chưa xoay) → { T: [mẩu chữ], L: [nét gạch], x0, x1, top, bottom } hoặc null (chữ thường: vẽ như cũ) */
@@ -138,7 +139,7 @@
     const BW = W || Math.max(...lines.map((l) => l.x1), 0), TW = col ? (m.w > 0 ? m.w : W) : BW, o0 = ha === 1 ? -TW / 2 : ha === 2 ? -TW : 0; const T = [], L = [], Q = { x0: Infinity, x1: -Infinity, top: -Infinity, bottom: Infinity };
     cols.forEach((C, i) => { C.ox = o0 + (col ? (col.f ? cols.length - 1 - i : i) * (W + col.g) : 0); }); // cột chạy ngược: cột đầu ở bên phải
     const put = (s, x, yy, st) => {
-      if (!s || !s.trim()) return; const q = probe(e, st), o = (ss, xx) => T.push(Object.assign({ x: xx, y: yy, text: ss, col: st.col, bold: st.b }, q)); if (Math.abs(st.tr - 1) < 1e-9) { o(s, x); return; }
+      if (!s || !s.trim()) return; const q = probe(e, st), o = (ss, xx) => T.push(Object.assign({ x: xx, y: yy, text: ss, col: st.col, bold: st.b && !st.rl }, q)); if (Math.abs(st.tr - 1) < 1e-9) { o(s, x); return; }
       let c = 0; for (const ch of s) { if (ch !== ' ') o(ch, x + c); c += mw(ch, st); }
     };
     const seg = (x1, y1, x2, y2, st) => L.push({ x1, y1, x2, y2, col: st.col });

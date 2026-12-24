@@ -317,7 +317,11 @@ ipcMain.handle('shx-read', async (_e, name, docPath) => {
   return null;
 });
 /* ---------- Bản vẽ tham chiếu ngoài (xref) ---------- */
-const { xrefFind } = require('./xreffind');
+const { xrefFind, IMG } = require('./xreffind');
+ipcMain.handle('image-read', async (_e, p, base) => {
+  const r = xrefFind(p, base, IMG); if (!r || r.net) return r;
+  return { path: r.path, name: path.basename(r.path), data: new Uint8Array(await fs.promises.readFile(r.path)) };
+});
 ipcMain.handle('xref-read', async (_e, p, base) => {
   const r = xrefFind(p, base); if (!r || r.net) return r;
   return { path: r.path, name: path.basename(r.path), data: new Uint8Array(await fs.promises.readFile(r.path)) };

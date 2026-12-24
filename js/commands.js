@@ -431,14 +431,30 @@
     const L = yield* askLines(); if (!L.length) return; cad.commit('MTEXT', () => d.add(CAD.MEdit.put(d, e, CAD.MEdit.fromPlain(L.join('\n'), CAD.MEdit.state0(CAD.MEdit.baseOf(e, d))), { w })));
   });
   def('TEXTEDIT', ['ED', 'DDEDIT', 'MTEDIT'], 'Sửa nội dung và định dạng chữ', function* (cad) {
-    const d = cad.doc, r = yield ENT('Chọn chữ cần sửa:', { filter: (x) => x.type === 'text' }); const e = r && r.e && r.e.type === 'text' ? d.get(r.e.id) || r.e : null; if (!e) { if (r) cad.print('Không chọn được đối tượng phù hợp.', 'err'); return; }
-    if (d.isEditable && !d.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; } if (canEdit(cad)) { cad.ui.mtextDialog({ e }); return; }
-    const L = yield* askLines('Nội dung mới (Enter trống: giữ nguyên):'); if (L.length) cad.commit('MTEDIT', () => { if (d.touch) d.touch(e); e.text = L.join('\n'); });
+    const d = cad.doc, r = yield ENT('Chọn chữ cần sửa:', { filter: (x) => x.type === 'text' || (x.type === 'mleader' && !!x.tx) }); const e = r && r.e && (r.e.type === 'text' || (r.e.type === 'mleader' && r.e.tx)) ? d.get(r.e.id) || r.e : null; if (!e) { if (r) cad.print('Không chọn được đối tượng phù hợp.', 'err'); return; }
+    if (d.isEditable && !d.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; } if (canEdit(cad)) { if (e.type === 'mleader') cad.ui.mleaderText(e); else cad.ui.mtextDialog({ e }); return; }
+    const L = yield* askLines('Nội dung mới (Enter trống: giữ nguyên):'); if (L.length) cad.commit('MTEDIT', () => { if (d.touch) d.touch(e); if (e.type === 'mleader') CAD.MLeader.setText(e, { text: L.join('\n') }); else e.text = L.join('\n'); });
   });
 
   /* ================= ĐƯỜNG DẪN ================= */
   /* Quy tắc đo từ lệnh LEADER của AutoCAD 2027: đoạn cuối lệch quá 15° so với phương ngang thì thêm móc ngang dài bằng mũi tên trước điểm cuối;
      chữ cách điểm cuối DIMGAP theo phương ngang; DIMTAD = 0: căn giữa theo chiều đứng, khác 0: chữ nằm trên, cách đường DIMGAP. */
+  /** Hỏi các hàng của khung dung sai ở dòng lệnh */
+  function* askTol(cad) {
+    const rows = [];
+    for (;;) {
+      const k = yield K(`Đặc tính hình học (hàng ${rows.length + 1})`, Object.keys(GDT_KW)); if (!k) break;
+      const sym = GDT_KW[k]; const info = CAD.Tol.GDT[sym];
+      let v = yield T('Giá trị dung sai (vd 0.02; Ø0.05 hoặc D0.05 cho miền tròn):'); if (v == null) break;
+      v = v.trim(); const dia = /^(Ø|%%c|D|DIA)\s*/i.test(v) && sym !== 'flatness'; v = v.replace(/^(Ø|%%c|DIA|D)\s*/i, '');
+      const m = yield K('Điều kiện vật liệu', Object.keys(MOD_KW), { def: 'None' });
+      let datums = [];
+      if (info.datum) { const ds = yield T('Chuẩn, cách nhau bởi dấu phẩy (vd A,B,C; Enter = không):', { def: '' }); datums = String(ds || '').split(/[,;\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean).slice(0, 3); if (!datums.length) cad.print(`Lưu ý: ${info.n} thường cần chuẩn.`); }
+      rows.push({ sym, dia, tol: v, mod: MOD_KW[m || 'None'] || '', datums });
+      const more = yield K('Thêm hàng (khung kép)?', ['Yes', 'No'], { def: 'No' }); if (more !== 'Yes') break;
+    }
+    return rows;
+  }
   def('LEADER', ['LEAD', 'LE', 'QLEADER'], 'Đường dẫn chú thích', function* (cad) {
     const d = cad.doc, dst = CAD.Syms.newDimName ? CAD.Syms.newDimName(d) : null, st = E.dimSt(d, dst ? { dst } : {}) || CAD.DEFAULT_DIMSTYLE, k = st.dimscale || 1, asz = st.dimasz * k, gap = Math.abs(st.dimgap) * k, hh = st.dimtxt * k;
     const pts = []; let path = 0, arr = 1, p = yield P('Điểm bắt đầu đường dẫn:'); if (!isPt(p)) return; pts.push(G.copy(p));
@@ -456,16 +472,62 @@
     const text = () => { const up = !!st.dimtad, e = CAD.Syms.applyText(d, { type: 'text', p: { x: end.x + sg * gap, y: end.y + (up ? gap : 0) }, h: hh, rot: 0, text: '', ha: right ? 0 : 2, va: up ? 1 : 2, layer: d.curLayer, color: st.dimclrt ? (st.dimclrt === 256 ? 'BYLAYER' : st.dimclrt) : d.curColor }); e.mt = { s: '', w: 0, h: hh }; return e; };
     const put = (e, L) => { if (L) CAD.MEdit.put(d, e, CAD.MEdit.fromPlain(L.join('\n'), CAD.MEdit.state0(CAD.MEdit.baseOf(e, d))), { force: true }); const R = CAD.MText.of(e, d), q = R || E.textLayout(e); add(e, 0, { th: q.top - q.bottom, tw: R ? R.x1 - R.x0 : q.w }); };
     const L = yield* askLines('Dòng chữ đầu tiên (Enter trống: chọn loại chú thích):'); if (L.length) { put(text(), L); return; }
-    const w = yield K('Loại chú thích', ['Mtext', 'Copy', 'Block', 'None'], { def: 'Mtext' }); if (!w) return;
+    const w = yield K('Loại chú thích', ['Mtext', 'Tolerance', 'Copy', 'Block', 'None'], { def: 'Mtext' }); if (!w) return;
     if (w === 'None') { add(null, 3); return; }
     if (w === 'Mtext') { const e = text(); if (canEdit(cad)) { cad.ui.mtextDialog({ e, isNew: true, done: () => put(e), cancel: () => add(null, 3) }); return; } const L2 = yield* askLines(); if (L2.length) put(e, L2); else add(null, 3); return; }
+    /** Khung dung sai đặt cạnh đầu đường dẫn, giữa theo phương đứng */
+    const atEnd = (e) => { e.p = { x: end.x, y: end.y }; const b = E.bbox(e, d); e.p = { x: end.x + sg * gap - (right ? b.minx - end.x : b.maxx - end.x), y: end.y - ((b.miny + b.maxy) / 2 - end.y) }; return e; };
+    if (w === 'Tolerance') {
+      const put = (rows) => add(atEnd({ type: 'fcf', p: G.copy(end), rot: 0, h: hh, rows }), 1); if (canEdit(cad) && cad.ui.tolDialog) { cad.ui.tolDialog(null, put); return; } const rows = yield* askTol(cad); if (rows.length) put(rows); else add(null, 3); return;
+    }
     if (w === 'Copy') {
       const r = yield ENT('Chọn chữ, dung sai hoặc khối để chép làm chú thích:', { filter: (x) => /^(text|fcf|insert)$/.test(x.type) }); const s = r && r.e; if (!s || !/^(text|fcf|insert)$/.test(s.type)) { cad.print('Không chọn được đối tượng phù hợp.', 'err'); return; }
       const e = JSON.parse(JSON.stringify(s)); delete e.id; if (s.type === 'text') { const t = text(); e.p = t.p; e.ha = t.ha; e.va = t.va; e.rot = 0; if (!e.mt) e.mt = { s: String(e.text).replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P'), w: 0, h: e.h }; const q = CAD.MText.of(e, d) || E.textLayout(e); add(e, 0, { th: q.top - q.bottom, tw: q.x1 != null ? q.x1 - q.x0 : q.w }); return; }
-      e.p = { x: end.x, y: end.y }; if (s.type === 'fcf') { const b = E.bbox(e, d); e.p = { x: end.x + sg * gap - (right ? b.minx - end.x : b.maxx - end.x), y: end.y - ((b.miny + b.maxy) / 2 - end.y) }; add(e, 1); } else add(e, 2); return;
+      if (s.type === 'fcf') add(atEnd(e), 1); else { e.p = { x: end.x, y: end.y }; add(e, 2); } return;
     }
     const nm = yield T('Tên khối:'); if (!nm) return; const b = d.blocks[String(nm).trim().toUpperCase()]; if (!b || /^\*/.test(b.name || '')) { cad.print(CAD.t(`Không có khối "${nm}".`), 'err'); return; }
     const sc = yield N('Tỉ lệ khối', { def: 1 }); if (typeof sc !== 'number' || !(sc > 0)) return; add({ type: 'insert', name: b.name, p: G.copy(end), sx: sc, sy: sc, rot: 0 }, 2);
+  });
+
+  /* ---------- Đường dẫn nhiều nhánh (MLEADER) ---------- */
+  const mlPick = (msg) => ENT(msg, { filter: (x) => x.type === 'mleader' });
+  function* mlGet(cad, msg) {
+    const r = yield mlPick(msg); if (!r) return null; const e = r.e && r.e.type === 'mleader' ? cad.doc.get(r.e.id) || r.e : null; if (!e) { cad.print('Không chọn được đối tượng phù hợp.', 'err'); return null; }
+    if (cad.doc.isEditable && !cad.doc.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return null; } return Object.assign({ e }, { pt: r.pt });
+  }
+  def('MLEADER', ['MLD'], 'Đường dẫn nhiều nhánh', function* (cad) {
+    const d = cad.doc, ML = CAD.MLeader; let S = ML.find(d), F = Object.assign({}, ML.DEF, S.F), kind = F[170], typ = F[173], blk = S.cb || null, pts = [];
+    for (;;) {
+      const p = yield P('Điểm đầu mũi tên', { keywords: ['Style', 'Content', 'Leader'] }); if (isPt(p)) { pts = [G.copy(p)]; break; }
+      if (p === 'Style') { const n = yield T('Tên kiểu đường dẫn:', { def: S.n }); const q = ML.list(d).find((x) => x.n.toUpperCase() === String(n || '').trim().toUpperCase()); if (!q) { if (n != null) cad.print(CAD.t(`Không có kiểu đường dẫn "${n}".`), 'err'); continue; } S = q; F = Object.assign({}, ML.DEF, S.F); kind = F[170]; typ = F[173]; blk = S.cb || null; cad.commit('CMLEADERSTYLE', () => { d.cmls = S.n; }); continue; }
+      if (p === 'Content') { const k = yield K('Loại nội dung', ['Mtext', 'Block', 'None'], { def: 'Mtext' }); if (!k) continue; if (k === 'Block') { const nm = yield T('Tên khối:'), b = nm && d.blocks[String(nm).trim().toUpperCase()]; if (!b || /^\*/.test(b.name || '')) { if (nm) cad.print(CAD.t(`Không có khối "${nm}".`), 'err'); continue; } blk = b.name; kind = 1; } else kind = k === 'None' ? 0 : 2; continue; }
+      if (p === 'Leader') { const k = yield K('Loại đường dẫn', ['STraight', 'SPline'], { def: 'STraight' }); if (k) typ = k === 'SPline' ? 2 : 1; continue; }
+      return;
+    }
+    const bl = kind === 1 && blk ? d.blocks[String(blk).toUpperCase()] : null, mk = (Q, o) => ML.create(d, Object.assign({ pts: Q, style: S.n, typ }, bl ? { blk: bl.name } : {}, o)), max = F[90] > 1 ? F[90] : Infinity;
+    while (pts.length < max) {
+      const many = pts.length > 1, p = yield P(many ? 'Điểm tiếp theo (Enter: ghi chú thích)' : 'Điểm nối của đường dẫn', { base: pts[pts.length - 1], keywords: many ? ['Undo'] : [], preview: (c) => (G.eq(c, pts[pts.length - 1]) ? [] : ML.pieces(mk([...pts, c]), d).map((x) => ghost(x))) });
+      if (isPt(p)) { if (!G.eq(p, pts[pts.length - 1])) pts.push(G.copy(p)); continue; } if (p === 'Undo') { pts.pop(); continue; } if (!many) return; break;
+    }
+    const add = (o) => cad.commit('MLEADER', () => { const e = mk(pts, o); e.layer = d.curLayer; e.color = d.curColor || 'BYLAYER'; d.add(e); });
+    if (bl) { const at = {}; for (const a of CAD.Blocks.attDefs(bl)) { if (a.constant) { at[a.tag] = a.def || ''; continue; } const v = yield T(`${a.prompt || a.tag}:`, { def: a.def || '' }); if (v == null) return; at[a.tag] = v; } add(Object.keys(at).length ? { atts: at } : {}); return; }
+    if (kind !== 2) { add({}); return; }
+    if (canEdit(cad)) { const t = ML.textOf(mk(pts, { s: ' .' }), d); t.text = ''; t.mt.s = ''; t.layer = d.curLayer; t.color = d.curColor || 'BYLAYER'; cad.ui.mtextDialog({ e: t, isNew: true, done: () => add({ s: t.mt.s, w: t.mt.w }), cancel: () => add({}) }); return; }
+    const L = yield* askLines(); add(L.length ? { s: L.join('\n').replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P') } : {});
+  });
+  def('MLEADEREDIT', ['MLE', 'AIMLEADEREDITADD'], 'Thêm, bỏ nhánh của đường dẫn', function* (cad) {
+    const d = cad.doc, r = yield* mlGet(cad, 'Chọn đường dẫn nhiều nhánh:'); if (!r) return; const id = r.e.id; let mode = 'Add';
+    for (;;) {
+      const p = yield P(mode === 'Add' ? 'Điểm đầu mũi tên của nhánh mới' : 'Chọn nhánh cần bỏ', { keywords: mode === 'Add' ? ['Remove'] : ['Add'], preview: mode === 'Add' ? (c) => { const x = E.clone(d.get(id)); delete x.id; return CAD.MLeader.pieces(CAD.MLeader.addLine(x, c, d), d).map((y) => ghost(y)); } : undefined });
+      if (p === 'Add' || p === 'Remove') { mode = p; continue; } if (!isPt(p)) return;
+      const e = d.get(id); if (!e) return; if (mode === 'Add') cad.commit('MLEADEREDIT', () => { d.touch(e); CAD.MLeader.addLine(e, p, d); }); else if (e.L.reduce((a, l) => a + l.ln.length, 0) < 2) cad.print('Đường dẫn chỉ còn một nhánh.', 'err'); else cad.commit('MLEADEREDIT', () => { d.touch(e); CAD.MLeader.dropLine(e, p); });
+    }
+  });
+  def('MLEADERSTYLE', ['MLS'], 'Kiểu đường dẫn nhiều nhánh', function* (cad) {
+    const d = cad.doc, ML = CAD.MLeader; if (canEdit(cad) && cad.ui.mleaderStyleDialog) { cad.ui.mleaderStyleDialog(); return; }
+    const L = ML.list(d).map((x) => JSON.parse(JSON.stringify(x))), n = yield T('Tên kiểu đường dẫn:', { def: ML.find(d).n }); if (n == null || !String(n).trim()) return; const u = String(n).trim(); if (!BNAME.test(u)) { cad.print('Tên không hợp lệ.', 'err'); return; } let s = L.find((x) => x.n.toUpperCase() === u.toUpperCase()); if (!s) { s = Object.assign(JSON.parse(JSON.stringify(ML.find(d))), { n: u }); delete s.d; L.push(s); }
+    s.F = Object.assign({}, ML.DEF, s.F); for (const [c, t] of [[45, 'Cao chữ'], [44, 'Cỡ mũi tên'], [43, 'Dài đoạn ngang'], [42, 'Khe tới nội dung'], [142, 'Tỉ lệ tổng']]) { const v = yield N(t, { def: s.F[c] }); if (typeof v !== 'number') return; if (v > 0 || (v === 0 && c !== 45 && c !== 142)) s.F[c] = v; }
+    cad.commit('MLEADERSTYLE', () => { d.mls = L; d.cmls = s.n; });
   });
 
   /* ================= KÍCH THƯỚC ================= */
@@ -1866,20 +1928,7 @@
   def('TOLERANCE', ['TOL', 'GDT', 'FCF'], 'Khung dung sai hình học GD&T (ISO 1101)', function* (cad) {
     let rows = vars.pendingFcf; vars.pendingFcf = null;
     if (!rows && cad.ui && cad.ui.tolDialog) { cad.ui.tolDialog(); return; } // giống AutoCAD: mở hộp thoại
-    if (!rows) {
-      rows = [];
-      for (;;) {
-        const k = yield K(`Đặc tính hình học (hàng ${rows.length + 1})`, Object.keys(GDT_KW)); if (!k) break;
-        const sym = GDT_KW[k]; const info = CAD.Tol.GDT[sym];
-        let v = yield T('Giá trị dung sai (vd 0.02; Ø0.05 hoặc D0.05 cho miền tròn):'); if (v == null) break;
-        v = v.trim(); const dia = /^(Ø|%%c|D|DIA)\s*/i.test(v) && sym !== 'flatness'; v = v.replace(/^(Ø|%%c|DIA|D)\s*/i, '');
-        const m = yield K('Điều kiện vật liệu', Object.keys(MOD_KW), { def: 'None' });
-        let datums = [];
-        if (info.datum) { const ds = yield T('Chuẩn, cách nhau bởi dấu phẩy (vd A,B,C; Enter = không):', { def: '' }); datums = String(ds || '').split(/[,;\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean).slice(0, 3); if (!datums.length) cad.print(`Lưu ý: ${info.n} thường cần chuẩn.`); }
-        rows.push({ sym, dia, tol: v, mod: MOD_KW[m || 'None'] || '', datums });
-        const more = yield K('Thêm hàng (khung kép)?', ['Yes', 'No'], { def: 'No' }); if (more !== 'Yes') break;
-      }
-    }
+    if (!rows) rows = yield* askTol(cad);
     if (!rows.length) return;
     const h = (cad.doc.dimStyle.dimtxt || 2.5) * (cad.doc.dimStyle.dimscale || 1);
     const mk = (p) => ({ type: 'fcf', p: G.copy(p), rot: 0, h, rows: rows.map((r) => Object.assign({}, r, { datums: (r.datums || []).slice() })) });
@@ -2342,6 +2391,50 @@
     const d = cad.doc; const v = yield N('Khung XCLIP (0 = ẩn, 1 = hiện và in, 2 = hiện, không in)', { def: CAD.XClip.frameOf(d) }); if (typeof v !== 'number') return;
     if (![0, 1, 2].includes(v)) { cad.print('Chỉ nhận 0, 1 hoặc 2.', 'err'); return; }
     cad.commit('XCLIPFRAME', () => { if (v === 2) delete d.xclipFrame; else d.xclipFrame = v; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+  });
+
+  /* ---------- Ảnh gắn ngoài ---------- */
+  def('IMAGEATTACH', ['IAT', 'IMAGE', 'IM'], 'Gắn ảnh ngoài (PNG, JPG, BMP, GIF, TIFF…) vào bản vẽ', function* (cad) {
+    const o = cad.imgfile; cad.imgfile = null; const d = cad.doc, I = CAD.Image; if (!o) { if (cad.pickImages) cad.pickImages(true); return; }
+    const mm = I.mmPx(o.info), W = o.info.w, H = o.info.h, uf = CAD.Units.factor(4, CAD.Units.of(d)); let sc = 1, rot = 0; // cỡ gốc: theo độ phân giải của ảnh, đổi từ mm sang đơn vị bản vẽ
+    const make = (p, s = sc, r = rot) => { const k = mm * uf * s, a = G.rad(r); return { type: 'image', p: G.copy(p), u: { x: k * Math.cos(a), y: k * Math.sin(a) }, v: { x: -k * Math.sin(a), y: k * Math.cos(a) }, px: { x: W, y: H }, path: o.path, fl: 7, br: 50, cn: 50, fd: 0, ps: [mm, mm], un: 2 }; };
+    const box = (e) => [ghost(mk.pline(I.full(e), true))];
+    cad.print(`Ảnh ${I.nameOf(o.path)}: ${W} × ${H} điểm ảnh, cỡ gốc ${G.fmt(W * mm * uf, 3)} × ${G.fmt(H * mm * uf, 3)}.`); let p;
+    for (;;) {
+      p = yield P('Chỉ định điểm chèn', { keywords: ['Rotate'], def: '0,0', preview: (c) => box(make(c)) }); if (p === 'Rotate') { const k = yield A('Góc xoay', { def: rot }); if (typeof k === 'number') rot = k; continue; } break;
+    }
+    if (p === undefined || p === null || !isPt(p)) p = { x: 0, y: 0 };
+    const diag = Math.hypot(W, H) * mm * uf, q = yield D('Hệ số tỉ lệ (gõ số, hoặc chỉ góc đối diện của ảnh)', { base: p, def: 1, preview: (c) => box(make(p, Math.max(1e-9, G.dist(p, c) / diag))) }); if (isPt(q)) sc = G.dist(p, q) / diag; else if (typeof q === 'number' && q > 0) sc = q;
+    if (!(sc > 0)) { cad.print('Tỉ lệ phải lớn hơn 0.', 'err'); return; } cad.commit('IMAGEATTACH', () => { d.add(make(p)); }); cad.print(`Đã gắn ảnh "${I.nameOf(o.path)}".`, 'ok');
+  });
+  def('DRAWORDER', ['DR'], 'Đưa đối tượng lên trên cùng hoặc xuống dưới cùng', function* (cad) {
+    const d = cad.doc, sel = yield S('Chọn đối tượng cần đổi thứ tự vẽ'); if (!sel || !sel.length) return; const ids = new Set(editableIds(cad, sel)); if (!ids.size) return;
+    const k = yield K('Đưa đối tượng', ['Front', 'Back'], { def: 'Back' }); if (!k) return;
+    cad.commit('DRAWORDER', () => { const L = d.entities, a = L.filter((e) => ids.has(e.id)), b = L.filter((e) => !ids.has(e.id)), O = k === 'Front' ? [...b, ...a] : [...a, ...b]; if (CAD.Spatial.drop) CAD.Spatial.drop(d, L); O.forEach((e, i) => { L[i] = e; }); });
+    if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry(); cad.print(k === 'Front' ? `Đã đưa ${ids.size} đối tượng lên trên cùng.` : `Đã đưa ${ids.size} đối tượng xuống dưới cùng.`, 'ok');
+  });
+  def('IMAGECLIP', ['ICL'], 'Cắt vùng hiện của ảnh', function* (cad) {
+    const d = cad.doc, I = CAD.Image, r = yield ENT('Chọn ảnh cần cắt', { filter: (e) => e.type === 'image' }); if (!r) return; if (!d.isEditable(r.e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
+    const id = r.e.id, k = (yield K('Vùng cắt của ảnh', ['ON', 'OFF', 'Delete', 'New'], { def: 'New' })) || 'New', e = () => d.get(id);
+    if (k !== 'New') { if (!e().clip) { cad.print('Ảnh chưa có vùng cắt.', 'err'); return; } cad.commit('IMAGECLIP', () => { const x = e(); if (k === 'Delete') { delete x.clip; delete x.con; delete x.inv; } else x.con = k === 'ON' ? 1 : 0; }); return; }
+    let inv = false, w; for (;;) { w = (yield K('Đường cắt mới', ['Polygonal', 'Rectangular', 'Invert'], { def: 'Rectangular' })) || 'Rectangular'; if (w !== 'Invert') break; inv = !inv; cad.print(inv ? 'Chế độ đảo: ẩn phần bên trong đường cắt.' : 'Ẩn phần bên ngoài đường cắt.'); }
+    let L = []; if (w === 'Rectangular') {
+      const a = yield P('Góc thứ nhất:'); if (!isPt(a)) return; const A1 = I.toPx(e(), a), rc = (c) => { const B1 = I.toPx(e(), c); return [{ x: Math.min(A1.x, B1.x), y: Math.min(A1.y, B1.y) }, { x: Math.max(A1.x, B1.x), y: Math.max(A1.y, B1.y) }]; };
+      const c = yield P('Góc đối diện:', { base: a, preview: (q) => [ghost(mk.pline(I.outline(Object.assign({}, e(), { clip: rc(q), con: 1 })), true))] }); if (!isPt(c)) return; L = rc(c); if (!(L[1].x - L[0].x > 1e-6 && L[1].y - L[0].y > 1e-6)) { cad.print('Đường cắt phải bao một vùng (ít nhất 3 điểm không thẳng hàng).', 'err'); return; }
+    } else {
+      const Q = []; for (;;) { const q = yield P(Q.length ? 'Điểm tiếp theo' : 'Điểm đầu:', { base: Q[Q.length - 1], keywords: Q.length ? ['Undo'] : undefined, preview: (z) => (Q.length ? [ghost(mk.pline([...Q, z], true))] : []) }); if (q === 'Undo') { Q.pop(); continue; } if (!isPt(q)) break; if (!Q.length || !G.eq(Q[Q.length - 1], q)) Q.push(G.copy(q)); }
+      if (Q.length < 3 || !(Math.abs(G.polyArea(Q)) > 1e-12)) { cad.print('Đường cắt phải bao một vùng (ít nhất 3 điểm không thẳng hàng).', 'err'); return; } if (crosses(Q)) { cad.print('Đường cắt tự cắt nhau, không dùng được.', 'err'); return; } L = Q.map((q) => I.toPx(e(), q));
+    }
+    cad.commit('IMAGECLIP', () => { const x = e(); x.clip = L; x.con = 1; if (inv) x.inv = 1; else delete x.inv; }); cad.print('Đã cắt ảnh.', 'ok');
+  });
+  def('IMAGEFRAME', [], 'Hiện khung ảnh: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in', function* (cad) {
+    const d = cad.doc, v = yield N('Khung ảnh (0 = ẩn, 1 = hiện và in, 2 = hiện, không in)', { def: CAD.Image.frameOf(d) }); if (typeof v !== 'number') return; if (![0, 1, 2].includes(v)) { cad.print('Chỉ nhận 0, 1 hoặc 2.', 'err'); return; }
+    cad.commit('IMAGEFRAME', () => { if (v === 1) delete d.imageFrame; else d.imageFrame = v; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+  });
+  def('IMAGERELOAD', ['IRL'], 'Nạp lại ảnh gắn ngoài, chỉ tới tệp ảnh bị thiếu', function* (cad) {
+    const d = cad.doc, I = CAD.Image, L = I.list(d); if (!L.length) { cad.print('Bản vẽ không có ảnh gắn ngoài.'); return; }
+    for (const q of L) { const s = I.get(q.es[0], d).st; cad.print(`${q.path}: ${CAD.t(s === 'ok' ? 'đã nạp' : s === 'wait' ? 'đang nạp' : s === 'bad' ? 'không giải mã được' : 'không tìm thấy')} (${q.es.length})`); }
+    const k = yield K('Nạp ảnh', ['Reload', 'Browse'], { def: 'Reload' }); if (k === 'Browse') { if (cad.pickImages) cad.pickImages(false); return; } I.forget(d); d._imgRep = null; if (cad.loadImages) cad.loadImages(d); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
   });
 
   def('SPLFRAME', [], 'Hiện khung gốc của đường làm cong (PEDIT Fit/Spline) và đa giác điều khiển của spline: 0 ẩn, 1 hiện', function* (cad) {

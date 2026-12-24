@@ -279,7 +279,8 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                             else if t == "XRECORD" { let g = p.g(&r); (g.iter().any(|x| x.0 == 1071) && g.iter().filter(|x| x.0 == 70).count() >= 2) || g.iter().any(|x| x.0 == 1070 || (x.0 == 102 && tr(x.1) == "ACAD_INVERTEDCLIP_ROUNDTRIP")) } // giá trị tham số khối động: 1071 ×2, 70 = 25, 70 = phiên bản (104, 71…)
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
-                        if t == "GROUP" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
+                        if t == "RASTERVARIABLES" { if let Some(f) = gv(p.g(&r), 70) { header.push(("$IMAGEFRAME_", vec![(70, f)])); } }
+                        if t == "GROUP" || t == "MLEADERSTYLE" || t == "IMAGEDEF" || t == "SORTENTSTABLE" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         else if t == "DICTIONARY" && p.g(&r).iter().any(|x| x.0 == 350 || x.0 == 360) { grp_dicts.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     }
                     match r.ty {

@@ -1,6 +1,7 @@
 /* CADIQQ - Dung sai cơ khí: ISO 286 (lắp ghép), dung sai kích thước, khung dung sai hình học (GD&T, ISO 1101) */
 (function (CAD) {
   'use strict';
+  const mtw = (s, h) => (CAD.textW ? CAD.textW({}, s, h) : CAD.measureText(s, h)); // chữ kích thước: phông của kiểu Standard
   const G = CAD.G, E = CAD.E;
 
   /* ================== ISO 286-1/2 (kích thước danh nghĩa đến 3150 mm, đơn vị µm) ==================
@@ -154,8 +155,8 @@
   /** Bề rộng chữ kể cả phần dung sai (để biết chữ có vừa giữa hai đường gióng không) */
   E.dimTextWidth = (e, st, s, th) => {
     if (!e.tol || !e.tol.mode || e.tol.mode === 'none') return base.dimTextWidth(e, st, s, th);
-    const P = tolParts(e, st), h2 = th * (st.dimtfac || 0.7), gap = st.dimgap * (st.dimscale || 1); const w = P.main ? CAD.measureText(P.main, th) : 0;
-    return w + (P.up != null ? gap * 0.6 + (P.paren ? 2 * CAD.measureText('(', th) : 0) + Math.max(CAD.measureText(P.up, h2), CAD.measureText(P.lo, h2)) : 0) + (P.box ? 2 * gap : 0);
+    const P = tolParts(e, st), h2 = th * (st.dimtfac || 0.7), gap = st.dimgap * (st.dimscale || 1); const w = P.main ? mtw(P.main, th) : 0;
+    return w + (P.up != null ? gap * 0.6 + (P.paren ? 2 * mtw('(', th) : 0) + Math.max(mtw(P.up, h2), mtw(P.lo, h2)) : 0) + (P.box ? 2 * gap : 0);
   };
   E.dimGeom = (e, st0) => {
     const g = base.dimGeom(e, st0);
@@ -164,10 +165,10 @@
     const k = st.dimscale || 1, th = st.dimtxt * k, h2 = th * (st.dimtfac || 0.7), gap = st.dimgap * k;
     const t0 = g.texts[0]; const P = tolParts(e, st);
     const stack = P.up != null;
-    const wMain = P.main ? CAD.measureText(P.main, th) : 0;
+    const wMain = P.main ? mtw(P.main, th) : 0;
     const op = P.paren ? '(' : '', cp = P.paren ? ')' : '';
-    const wOp = op ? CAD.measureText(op, th) : 0;
-    const wS = stack ? Math.max(CAD.measureText(P.up, h2), CAD.measureText(P.lo, h2)) : 0;
+    const wOp = op ? mtw(op, th) : 0;
+    const wS = stack ? Math.max(mtw(P.up, h2), mtw(P.lo, h2)) : 0;
     const total = wMain + (stack ? gap * 0.6 + wOp * 2 + wS : 0);
     const x0 = t0.ha === 1 ? -total / 2 : t0.ha === 2 ? -total : 0;
     let yb = t0.va === 2 ? -th / 2 : 0;
@@ -248,7 +249,7 @@
       glyph(g, r.sym, H / 2, yc, h * 1.05); x += H; xs.push(x);
       // Ô dung sai
       const s = (r.dia ? 'Ø' : '') + (r.tol || '');
-      const w = CAD.measureText(s || ' ', h) + 2 * pad + (r.mod ? h * 1.4 : 0);
+      const w = mtw(s || ' ', h) + 2 * pad + (r.mod ? h * 1.4 : 0);
       g.texts.push({ p: { x: x + pad, y: yc }, rot: 0, s, h, ha: 0, va: 2 });
       if (r.mod) {
         const mc = { x: x + w - pad - h * 0.6, y: yc }; g.arcs.push({ c: mc, r: h * 0.62, a1: 0, a2: G.TAU });
@@ -256,7 +257,7 @@
       }
       x += w; xs.push(x);
       // Ô chuẩn
-      for (const dt of (r.datums || []).filter(Boolean)) { const wd = Math.max(H, CAD.measureText(dt, h) + 2 * pad); g.texts.push({ p: { x: x + wd / 2, y: yc }, rot: 0, s: dt, h, ha: 1, va: 2 }); x += wd; xs.push(x); }
+      for (const dt of (r.datums || []).filter(Boolean)) { const wd = Math.max(H, mtw(dt, h) + 2 * pad); g.texts.push({ p: { x: x + wd / 2, y: yc }, rot: 0, s: dt, h, ha: 1, va: 2 }); x += wd; xs.push(x); }
       g.lines.push([{ x: 0, y: top }, { x, y: top }], [{ x: 0, y: bot }, { x, y: bot }]);
       for (const xx of xs) g.lines.push([{ x: xx, y: top }, { x: xx, y: bot }]);
     });

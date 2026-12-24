@@ -5,7 +5,7 @@
 /* global importScripts, OffscreenCanvas */
 'use strict';
 self.CAD = self.CAD || {};
-importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'xclip.js', 'symbols.js', 'tolerance.js', 'ole.js', 'layout.js', 'doc.js', 'constraint.js', 'xref.js', 'acis.js', 'region.js', 'dxf.js', 'dwg.js', 'dwgrs-wasm.js', 'dwgrs.js');
+importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'shx.js', 'fonts.js', 'curves.js', 'rtree.js', 'hatch.js', 'blocks.js', 'xclip.js', 'symbols.js', 'tolerance.js', 'image.js', 'ole.js', 'layout.js', 'doc.js', 'constraint.js', 'xref.js', 'acis.js', 'region.js', 'mtext.js', 'leader.js', 'mleader.js', 'dxf.js', 'dwg.js', 'dwgrs-wasm.js', 'dwgrs.js');
 try { CAD.DWGRS.prepare(); } catch (e) { /* không có WebAssembly: bộ đọc JS */ } // dịch sẵn bộ đọc Rust (luồng dự phòng tạo trước lúc rảnh)
 (function () {
   // Đo chữ giống luồng chính (view.js) để hình bao chữ khi đọc file khớp nhau
@@ -26,7 +26,7 @@ self.onmessage = (ev) => {
     self.postMessage({ t: 'progress', p: 0.92, s: 'send' });
     const lts = {}; for (const k of Object.keys(CAD.LINETYPES)) if (!lt0.has(k)) lts[k] = CAD.LINETYPES[k];
     self.postMessage({ t: 'meta', json: JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, nextId: d.nextId, textH: d.textH,
-      attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, fillmode: d.fillmode, splframe: d.splframe, syms: d.syms, cons: d.cons, cp: d.cp, units: d.units, space: d.space, layouts: d.layouts, dxfVersion: d.dxfVersion, lts, st, nModel: d.model.length, blockNames: Object.keys(d.blocks) }) });
+      attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, wipeFrame: d.wipeFrame, imageFrame: d.imageFrame, mls: d.mls, fillmode: d.fillmode, splframe: d.splframe, syms: d.syms, cons: d.cons, cp: d.cp, units: d.units, space: d.space, layouts: d.layouts, dxfVersion: d.dxfVersion, lts, st, nModel: d.model.length, blockNames: Object.keys(d.blocks) }) });
     for (const n of Object.keys(d.blocks)) self.postMessage({ t: 'block', n, json: JSON.stringify(d.blocks[n]) });
     const M = d.model; for (let i = 0; i < M.length; i += CHUNK) self.postMessage({ t: 'ents', json: JSON.stringify(M.slice(i, i + CHUNK)), i });
     self.postMessage({ t: 'done' });

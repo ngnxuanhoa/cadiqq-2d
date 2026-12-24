@@ -12,7 +12,7 @@
   class App {
     constructor() {
       this.doc = new CAD.Doc(); CAD.curDoc = this.doc;
-      this.view = new CAD.View($('#canvas'), this.doc); this.setupShx();
+      this.view = new CAD.View($('#canvas'), this.doc); this.setupShx(); this.setupImages();
       this.selection = this.view.selection;
       CAD.Spatial.onLate = (ix) => { if (ix.doc === this.doc) this.view.invalidate(); }; // rà soát nền tìm thấy thay đổi chưa được báo: vẽ lại
       this.ui = new CAD.UI(this);
@@ -84,8 +84,8 @@
       this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
     }
     commit(label, fn) {
-      const cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer;
-      this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); this.doc.touch(this.selection); // đối tượng đang chọn: báo chỉ mục xét lại
+      const cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer, lb = CAD.Leader ? CAD.Leader.before(this.doc) : null;
+      this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); this.doc.touch(this.selection); if (lb) CAD.Leader.after(this.doc, lb); // đối tượng đang chọn: báo chỉ mục xét lại
       const q = CAD.Cons.after(this.doc, cs, label); if (this.doc.blockVer !== bv) { const n = CAD.Cons.refresh(this.doc); if (n) this.print(CAD.t(`${n} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`)); }
       if (q && q.failed) this.print('Không giải được ràng buộc hình học với thay đổi này: hình được trả về như trước.', 'err');
       if (q && q.dropped) this.print(CAD.t(`${q.dropped} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`));
@@ -100,6 +100,38 @@
         else this.print(CAD.t(`Không có mẫu mới nào trong ${f.name}.`), 'err');
         this.ui.refreshAll();
       });
+    }
+    /** Ảnh gắn ngoài: nạp nền theo đường dẫn; xong thì vẽ lại. Tệp thiếu báo một lần cho mỗi bản vẽ */
+    setupImages() {
+      if (!CAD.Image) return;
+      CAD.Image.setLoader(async (p, doc) => (native && native.imageRead ? native.imageRead(p, doc.filePath || '') : null), (r, doc) => {
+        clearTimeout(this._imgT); this._imgT = setTimeout(() => { if (this.doc === doc) this.view.refreshGeometry(); this.reportImages(doc); }, 30);
+      });
+    }
+    loadImages(d) { if (!CAD.Image) return; const L = CAD.Image.list(d); for (const q of L) CAD.Image.get(q.es[0], d); if (L.length) this.reportImages(d); }
+    reportImages(d) {
+      const L = CAD.Image.list(d).map((q) => [q, CAD.Image.get(q.es[0], d)]); if (L.some(([, r]) => r.st === 'wait')) return; const key = L.map(([q, r]) => q.path + r.st).join('|'); if (d._imgRep === key) return; Object.defineProperty(d, '_imgRep', { value: key, writable: true, configurable: true, enumerable: false });
+      const miss = L.filter(([, r]) => r.st === 'miss').map(([q]) => CAD.Image.nameOf(q.path)), bad = L.filter(([, r]) => r.st === 'bad').map(([q]) => CAD.Image.nameOf(q.path));
+      if (miss.length) this.print(`Không tìm thấy tệp ảnh: ${miss.join(', ')}. Chép ảnh vào cùng thư mục với bản vẽ, hoặc dùng lệnh IMAGERELOAD để chỉ tới tệp.`, 'err'); if (bad.length) this.print(`Không giải mã được ảnh: ${bad.join(', ')} (chỉ hiện khung).`, 'err');
+    }
+    /** Chọn tệp ảnh. each: gắn ảnh mới; không: bổ sung tệp thiếu (khớp theo tên) */
+    pickImages(attach) {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,.tif,.tiff,.bmp'; inp.multiple = !attach;
+      inp.addEventListener('change', () => { if (!inp.files.length) return; if (attach) this.attachImage(inp.files[0]); else this.relinkImages([...inp.files]); }); inp.click();
+    }
+    async attachImage(f) {
+      const d = this.doc, I = CAD.Image, u8 = new Uint8Array(await f.arrayBuffer()), at = (native && native.pathOf && native.pathOf(f)) || '', info = I.sizeOf(u8);
+      if (!info || !(info.w > 0 && info.h > 0)) { this.print(`Không đọc được ảnh "${f.name}".`, 'err'); return; } const rel = CAD.Xref.relPath(d.filePath, at), path = rel || at || f.name; await I.put(path, d, { data: u8, name: f.name, path: at }); if (this.doc !== d) return;
+      this.imgfile = { path, info }; this.runCommand('IMAGEATTACH'); this.focusCanvas();
+    }
+    async relinkImages(files) {
+      const d = this.doc, I = CAD.Image, U = (s) => I.nameOf(s).toUpperCase(), L = I.list(d), need = L.filter((q) => I.get(q.es[0], d).st !== 'ok'); let n = 0; const ch = [];
+      for (const f of files) {
+        let t = L.filter((q) => U(q.path) === U(f.name)); if (!t.length && files.length === 1 && need.length === 1) t = need; const u8 = new Uint8Array(await f.arrayBuffer()), at = (native && native.pathOf && native.pathOf(f)) || '';
+        for (const q of t) { const p = at ? CAD.Xref.relPath(d.filePath, at) || at : q.path; await I.put(p, d, { data: u8, name: f.name, path: at }); if (p !== q.path) ch.push([q, p]); n++; }
+      }
+      if (this.doc !== d) return; if (ch.length) this.commit('IMAGERELOAD', () => { for (const [q, p] of ch) for (const e of q.es) e.path = p; d.blockVer = (d.blockVer || 0) + 1; }); this.view.refreshGeometry();
+      if (n) this.print(`Đã nạp ${n} ảnh.`, 'ok'); else this.print(`Tệp đã chọn không khớp tên ảnh nào: ${L.map((q) => I.nameOf(q.path)).join(', ')}.`, 'err');
     }
     /** Phông nét SHX: nạp tệp theo tên khi cần vẽ (bản cài đặt: tìm ở thư mục bản vẽ, thư mục phông CADIQQ, AutoCAD); xong thì dựng lại hình chữ */
     setupShx() {
@@ -200,8 +232,9 @@
       while (h.childNodes.length > 500) h.removeChild(h.firstChild);
       h.scrollTop = h.scrollHeight;
     }
-    undo() { const l = this.doc.undo(); this.selection.clear(); this.print(l ? `Hoàn tác: ${l}` : 'Không còn gì để hoàn tác.'); }
-    redo() { const l = this.doc.redo(); this.selection.clear(); this.print(l ? `Làm lại: ${l}` : 'Không còn gì để làm lại.'); }
+    undo() { const l = this.doc.undo(); this.reordered(); this.selection.clear(); this.print(l ? `Hoàn tác: ${l}` : 'Không còn gì để hoàn tác.'); }
+    reordered() { if (this.doc._reord) { this.doc._reord = false; this.view.refreshGeometry(); } } // hoàn tác đổi thứ tự vẽ: dựng lại hình
+    redo() { const l = this.doc.redo(); this.reordered(); this.selection.clear(); this.print(l ? `Làm lại: ${l}` : 'Không còn gì để làm lại.'); }
     setHighlight(ids) { this.view.highlight = new Set(ids); this.view.redraw(); }
     selectAll() { this.doc.entities.forEach((e) => { if (this.doc.isEditable(e)) this.selection.add(e.id); }); this.onSelChange(); }
     focusCanvas() { if (!this.ui.isModalOpen()) $('#cmdInput').focus(); }
@@ -619,6 +652,7 @@
         }
         const ent = this.pick(sx, sy);
         if (ent && ent.type === 'insert' && this.doc.isEditable(ent) && CAD.Blocks.attDefs(this.doc.blocks[String(ent.name).toUpperCase()]).some((a) => !a.constant)) { this.ui.attEditDialog(ent); return; } // nhấp đúp khối có thuộc tính: sửa giá trị
+        if (ent && ent.type === 'mleader' && ent.tx && this.doc.isEditable(ent)) { this.ui.mleaderText(ent); return; }
         if (ent && ent.type === 'text' && this.doc.isEditable(ent)) { this.ui.mtextDialog({ e: ent }); return; } // nhấp đúp chữ: soạn nội dung
         if (ent) { this.selection.clear(); this.selection.add(ent.id); this.ui.toggleProps(true); this.onSelChange(); }
       });
@@ -765,13 +799,14 @@
       const M = parts.meta, d = new CAD.Doc();
       for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
       const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, fillmode: M.fillmode, splframe: M.splframe, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
+      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, wipeFrame: M.wipeFrame, imageFrame: M.imageFrame, mls: M.mls, fillmode: M.fillmode, splframe: M.splframe, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
       d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
       return M.st;
     }
     afterLoad(st, name, path, fromDwg, t0) {
       this.doc.fileName = name; this.doc.filePath = path || null; this.doc.dirty = false;
       if (CAD.SHX) { CAD.SHX.retry(); this._shxRep = null; CAD.SHX.prefetch(this.doc); } // phông chưa thấy: tìm lại (thư mục bản vẽ mới)
+      this.loadImages(this.doc);
       this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
       this.crumb('đã mở ' + name);
       this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
@@ -825,9 +860,9 @@
       let chg0 = d._chg || 0;
       try {
         let to = keepPath;
-        if (native && !to && native.savePath && CAD.Xref.names(d).some((b) => CAD.Xref.isRel(b.xref.path))) { // có tham chiếu theo đường dẫn tương đối: hỏi chỗ lưu trước để ghi đúng ngay
+        if (native && !to && native.savePath && (CAD.Xref.names(d).some((b) => CAD.Xref.isRel(b.xref.path)) || CAD.Image.list(d).some((q) => CAD.Xref.isRel(q.path)))) { // có tham chiếu theo đường dẫn tương đối: hỏi chỗ lưu trước để ghi đúng ngay
           const w = await native.savePath({ name: base + ext, filters, busy: busy() }); if (!w) return; if (w.error) { this.print(`Không lưu: "${w.name}" đang mở ở một thẻ khác. Hãy chọn tên khác.`, 'err'); return; }
-          to = w.path; const o = CAD.Xref.names(d).map((b) => [b.xref, b.xref.path]); if (d.filePath !== to && CAD.Xref.rebase(d, to)) { xOld = o; if (d.undo_) d.undo_.close(); d._chg = (d._chg || 0) + 1; }
+          let io = []; to = w.path; const o = CAD.Xref.names(d).map((b) => [b.xref, b.xref.path]); if (d.filePath !== to && [CAD.Xref.rebase(d, to), ...(io = CAD.Image.rebase(d, to))].some(Boolean)) { xOld = [...o, ...io.map(([e, p]) => [e, p])]; if (d.undo_) d.undo_.close(); d._chg = (d._chg || 0) + 1; }
           chg0 = d._chg || 0;
         }
         // Ghi (và đọc lại kiểm tra DWG) — bản vẽ lớn chạy ở luồng nền từ một bản chụp trạng thái: giao diện không đứng
@@ -843,7 +878,7 @@
           if (r.error === 'BUSY') { this.print(`Không lưu: "${r.name}" đang mở ở một thẻ khác. Hãy chọn tên khác.`, 'err'); return; }
           if (r.error) { if (r.error === 'NO_ODA') this.ui.odaDialog({ save: true }, () => this.fileSave(as, format)); else this.print(`Không lưu được file (file cũ vẫn giữ nguyên): ${r.error}`, 'err'); return; }
           xOld = null; if (!same()) { this.print(`Đã lưu ${r.name}`, 'ok'); return; }
-          d.filePath = r.path; d.fileName = r.name; d.dropped = null; this._bak = r.bak || null;
+          { const f0 = d.filePath; d.filePath = r.path; if (f0 !== r.path) CAD.Image.moved(d, f0); } d.fileName = r.name; d.dropped = null; this._bak = r.bak || null;
         } else { this.download(txt, base + ext, dwg ? 'application/acad' : 'application/dxf'); if (!same()) return; d.fileName = base + ext; }
         if ((d._chg || 0) === chg0) d.dirty = false; // có sửa trong lúc đang lưu: vẫn còn thay đổi chưa lưu
         this.updateTitle();

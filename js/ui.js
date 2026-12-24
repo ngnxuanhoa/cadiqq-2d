@@ -28,7 +28,7 @@
     ELLIPSE: '<ellipse cx="12" cy="12" rx="9" ry="5.5"/>',
     SPLINE: '<path d="M3 17c3-10 6-10 9-3s6 7 9-6"/><circle cx="3" cy="17" r="1.2"/><circle cx="12" cy="14" r="1.2"/><circle cx="21" cy="8" r="1.2"/>',
     TEXT: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
-    MTEXT: '<path d="M4 6V4h9v2M8.5 4v9M6.5 13h4"/><path d="M15 6h6M15 10h6M4 17h17M4 21h12"/>', LEADER: '<path d="M4 20L13 8h4"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M18 5v6M18 5h3M18 8h2"/>',
+    MTEXT: '<path d="M4 6V4h9v2M8.5 4v9M6.5 13h4"/><path d="M15 6h6M15 10h6M4 17h17M4 21h12"/>', MLEADER: '<path d="M4 20L13 8h4"/><path d="M4 11L13 8"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M4 11l4-3 1 3z" fill="currentColor"/><path d="M18 5v6M18 5h4M18 8h3M18 11h4"/>', LEADER: '<path d="M4 20L13 8h4"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M18 5v6M18 5h3M18 8h2"/>',
     POINT: '<path d="M12 7v10M7 12h10"/><circle cx="12" cy="12" r="1.5"/>',
     GCSMOOTH: '<path d="M3 20h6c6 0 5-15 12-15"/><circle cx="9" cy="20" r="1.8"/>', GCCOINCIDENT: '<path d="M4 4l7 7M20 4l-7 7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 15v6"/>', GCCOLLINEAR: '<path d="M3 21l7-7M14 10l7-7"/>', GCCONCENTRIC: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', GCFIX: '<rect x="5" y="11" width="14" height="9"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', GCPARALLEL: '<path d="M5 20L13 4M11 20l8-16"/>', GCPERPENDICULAR: '<path d="M3 20h18M12 20V4"/>', GCHORIZONTAL: '<path d="M3 12h18M3 8v8M21 8v8"/>', GCVERTICAL: '<path d="M12 3v18M8 3h8M8 21h8"/>', GCTANGENT: '<path d="M3 20h18"/><circle cx="12" cy="13" r="7"/>', GCEQUAL: '<path d="M5 9h14M5 15h14"/>', GCSYMMETRIC: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', AUTOCONSTRAIN: '<path d="M4 20h10V8M4 20V8h10"/><path d="M19 3v6M16 6h6"/>', DELCONSTRAINT: '<path d="M5 8h14M5 14h8M15 15l6 6M21 15l-6 6"/>', CONSTRAINTBAR: '<rect x="3" y="8" width="8" height="8"/><rect x="13" y="8" width="8" height="8"/>',
     MOVE: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
@@ -105,6 +105,7 @@
     INSERT: '<rect x="9" y="3" width="12" height="12" stroke-dasharray="2 2"/><path d="M3 21l8-8M11 13H6M11 13v5"/>',
     BLOCKLIB: '<path d="M4 4h6v16H4zM10 4h5v16h-5zM15 5l4-1 3 15-4 1z"/>',
     DCCONVERT: '<path d="M3 4v7M13 4v7M3 7h10"/><rect x="11" y="15" width="10" height="6"/><path d="M4 14v4h4M6.5 16l2 2-2 2"/>',
+    IMAGEATTACH: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="9" r="1.5"/>', IMAGECLIP: '<path d="M7 3v14h14M3 7h14v14"/><circle cx="12" cy="12" r="2"/>',
     XATTACH: '<path d="M4 4h9l4 4v5M4 4v16h7M17 15v6M14 18h6"/>', XCLIP: '<path d="M7 3v14h14M3 7h14v14"/>', XBIND: '<path d="M4 5h10v14H4zM21 12h-9M15 9l-3 3 3 3"/>', XDETACH: '<path d="M4 4h9l4 4v5M4 4v16h7M14 18h6"/>',
     XREF: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
     PURGE: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
@@ -164,7 +165,7 @@
     home: [
       { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['REGION', 'Region']] },
       { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['BLEND', 'Blend'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['SPLINEDIT', 'Edit Spline']] },
-      { t: 'Chú thích', big: [['MTEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['TEXT', 'Single Line'], ['LEADER', 'Leader'], ['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
+      { t: 'Chú thích', big: [['MTEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['TEXT', 'Single Line'], ['MLEADER', 'Multileader'], ['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
       { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
       { t: 'Thuộc tính', big: [['MATCHPROP', 'Match Properties']], custom: 'props' },
@@ -176,14 +177,14 @@
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
       { t: 'Định nghĩa khối', big: [['BEDIT', 'Block Editor']], sm: [['REFEDIT', 'Edit Reference'], ['BCLOSE', 'Close Editor'], ['PURGE', 'Purge'], ['XREF', 'Xref']] },
-      { t: 'Tham chiếu', big: [['XATTACH', 'Attach']], sm: [['XCLIP', 'Clip'], ['XBIND', 'Bind'], ['XDETACH', 'Detach']] },
+      { t: 'Tham chiếu', big: [['XATTACH', 'Attach']], sm: [['XCLIP', 'Clip'], ['XBIND', 'Bind'], ['XDETACH', 'Detach'], ['IMAGEATTACH', 'Ảnh'], ['IMAGECLIP', 'Cắt ảnh']] },
       { t: 'Thuộc tính khối', big: [['ATTDEF', 'Define Attributes']], sm: [['ATTEDIT', 'Edit Attributes'], ['BATTMAN', 'Manage'], ['ATTSYNC', 'Synchronize'], ['ATTDISP', 'Display'], ['ATTEXT', 'Extract']] },
       { t: 'Khối động', big: [['BPARAMETER', 'Parameter']], sm: [['BVSTATE', 'Visibility State'], ['BVHIDE', 'Hide'], ['BVSHOW', 'Show'], ['DYNPROP', 'Set Parameter']] },
       { t: 'Nhập', big: [['OPEN', 'Mở DXF/DWG']] },
     ],
     annotate: [
       { t: 'Chữ', big: [['MTEXT', 'Multiline Text']], sm: [['TEXT', 'Single Line'], ['TEXTEDIT', 'Edit'], ['STYLE', 'Text Style']] },
-      { t: 'Đường dẫn', big: [['LEADER', 'Leader']] },
+      { t: 'Đường dẫn', big: [['MLEADER', 'Multileader']], sm: [['LEADER', 'Leader'], ['MLEADEREDIT', 'Edit Leaders'], ['MLEADERSTYLE', 'Leader Style']] },
       { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMSTYLE', 'Dim Style'], ['DIMTEDIT', 'Text Edit'], ['DIMOVERRIDE', 'Override']] },
       { t: 'Dung sai', big: [['TOLERANCE', 'GD&T']], sm: [['DIMTOL', 'Dung sai KT'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
       { t: 'Mẫu chuyên ngành', big: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
@@ -851,6 +852,25 @@
           for (const k of keys) { const inpF = h('input', { type: 'text', value: (e.f || {})[k] || '', placeholder: LY.fieldValue(e, k, d) }); inpF.addEventListener('change', () => app.commit('PROPS', () => { e.f = Object.assign({}, e.f, { [k]: inpF.value }); })); row(LY.FIELDS[k] || k, inpF); }
           break;
         }
+        case 'image': {
+          const I = CAD.Image, pct = (n, k, df) => num(n, () => e[k] ?? df, (v) => { if (v >= 0 && v <= 100) e[k] = Math.round(v); }), Z = I.dims(e), st = I.get(e, d).st;
+          row('Tệp ảnh', h('input', { readonly: true, value: e.path, title: e.path })); if (st !== 'ok') row('', h('button', { class: 'btn', onclick: () => app.pickImages(false) }, 'Chọn tệp ảnh…'));
+          num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
+          const sc = (k) => CAD.E.transform(e, [k, 0, 0, k, e.p.x * (1 - k), e.p.y * (1 - k)]); num('Rộng', () => Z.w, (v) => { if (v > 0) sc(v / Z.w); }); num('Cao', () => Z.h, (v) => { if (v > 0) sc(v / Z.h); });
+          num('Góc xoay', () => deg(Z.rot), (v) => { const a = G.rad(v) - Z.rot, p = e.p; e.u = G.rot(e.u, { x: 0, y: 0 }, a); e.v = G.rot(e.v, { x: 0, y: 0 }, a); e.p = p; });
+          row('Điểm ảnh', h('input', { readonly: true, value: `${e.px.x} × ${e.px.y}` })); pct('Độ sáng', 'br', 50); pct('Tương phản', 'cn', 50); pct('Độ mờ', 'fd', 0);
+          if (e.clip) { const s = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); s.value = e.con ? '1' : '0'; s.addEventListener('change', () => app.commit('IMAGECLIP', () => { e.con = +s.value; })); row('Vùng cắt', s); }
+          break;
+        }
+        case 'mleader': {
+          const ML = CAD.MLeader, F = e.F, setF = (O, c) => (v) => { O[c] = v; }, sty = h('select'); for (const s of ML.list(d)) sty.append(h('option', { value: s.n }, s.n)); sty.value = e.sn || 'Standard'; sty.addEventListener('change', () => app.commit('PROPS', () => ML.restyle(e, sty.value, d))); row('Kiểu đường dẫn', sty);
+          const lt = h('select', {}, ...[[1, 'Thẳng'], [2, 'Đường cong'], [0, 'Không vẽ']].map(([v, t]) => h('option', { value: v }, t))); lt.value = String(F[170] ?? 1); lt.addEventListener('change', () => app.commit('PROPS', () => { F[170] = +lt.value; })); row('Loại đường dẫn', lt);
+          row('Số nhánh', h('input', { readonly: true, value: e.L.reduce((a, l) => a + l.ln.length, 0) })); num('Cỡ mũi tên', () => e.C[140], (v) => { if (v >= 0) { e.C[140] = v; F[42] = v / (F[45] || 1); } });
+          if (e.L.length) num('Dài đoạn ngang', () => e.L[0].k, (v) => { if (v >= 0) ML.setDogleg(e, v, d); });
+          if (e.tx) { num('Cao chữ', () => e.C[41], setF(e.C, 41)); num('Bề rộng khung', () => e.tx.F[43] || 0, (v) => { if (v >= 0) e.tx.F[43] = v; }); row('', h('button', { class: 'btn', onclick: () => this.mleaderText(e) }, 'Soạn chữ…')); const fr = h('input', { type: 'checkbox' }); fr.checked = !!F[292]; fr.addEventListener('change', () => app.commit('PROPS', () => { F[292] = fr.checked ? 1 : 0; })); row('Khung quanh chữ', fr); }
+          if (e.bk) { row('Khối', h('input', { readonly: true, value: e.bk.n })); (e.at || []).forEach((a) => { const i = h('input', { type: 'text', value: a.v, 'data-noi18n': true }); i.addEventListener('change', () => app.commit('ATTEDIT', () => { a.v = i.value; })); row(a.t, i); }); }
+          break;
+        }
         case 'fcf': {
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
           num('Cao chữ', () => e.h || 2.5, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
@@ -1372,7 +1392,8 @@
     }
 
     /** Hộp thoại khung dung sai hình học (GD&T) — tạo mới hoặc sửa đối tượng fcf */
-    tolDialog(target) {
+    /** target: khung có sẵn để sửa; cb(rows): nơi khác (LEADER) nhận kết quả */
+    tolDialog(target, cb) {
       const app = this.app; const T = CAD.Tol;
       const rows = target ? target.rows.map((r) => Object.assign({}, r, { datums: r.datums.slice() })) : [{ sym: 'position', dia: true, tol: '0.05', mod: '', datums: ['A', 'B', ''] }];
       const wrap = h('div', { style: 'min-width:680px' }); const prev = h('div', { class: 'tolPrev' });
@@ -1400,7 +1421,7 @@
       this.modal(target ? 'Sửa khung dung sai hình học' : 'Dung sai hình học — GD&T (ISO 1101 / ASME Y14.5)', wrap, [['Huỷ'], [target ? 'Cập nhật' : 'Đặt vào bản vẽ', () => {
         const rs = clean(); if (rs.some((r) => !r.tol)) { app.print('Hãy nhập giá trị dung sai cho mọi hàng.', 'err'); return false; }
         if (target) app.commit('TOLERANCE', () => { target.rows = rs; });
-        else { CAD.Commands.vars.pendingFcf = rs; app.runCommand('TOLERANCE'); }
+        else if (cb) cb(rs); else { CAD.Commands.vars.pendingFcf = rs; app.runCommand('TOLERANCE'); }
         return true;
       }, true]]);
     }
@@ -1654,6 +1675,30 @@
       const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add),
         h('div', { class: 'cat', style: 'margin:6px 0;color:var(--muted)' }, CAD.t('Áp dụng: lưu các kiểu và đặt kiểu đang chọn làm hiện hành (★). Chữ mới dùng kiểu hiện hành.')), grid);
       this.modal('Kiểu chữ (STYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('STYLE', () => Y.setTexts(app.doc, work, st.n)); }, true]]);
+    }
+
+    /** Soạn nội dung chữ của MLEADER */
+    mleaderText(e) {
+      const app = this.app, d = app.doc, t = CAD.MLeader.textOf(e, d); if (!t || !d.isEditable(e)) { if (t) app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; } t.layer = e.layer; t.color = e.color; const q = /^\\pxq[lcr];/.exec(t.mt.s); if (q) t.mt.s = t.mt.s.slice(q[0].length);
+      this.mtextDialog({ e: t, isNew: true, done: () => { app.commit('MTEDIT', () => { d.touch(e); CAD.MLeader.setText(e, t); }); this.refreshAll(); } });
+    }
+    /** Hộp kiểu đường dẫn nhiều nhánh (MLEADERSTYLE) */
+    mleaderStyleDialog() {
+      const app = this.app, d = app.doc, ML = CAD.MLeader, cur = ML.find(d).n, work = ML.list(d).map((s) => Object.assign(JSON.parse(JSON.stringify(s)), { F: Object.assign({}, ML.DEF, s.F) })); let st = work.find((s) => s.n === cur) || work[0];
+      const pick = h('select', { 'data-noi18n': true }), grid = h('div', { class: 'grid2' }), fill = () => { pick.innerHTML = ''; for (const s of work) pick.append(h('option', { value: s.n }, s.n + (s.n === cur ? ' ★' : ''))); pick.value = st.n; };
+      const build = () => {
+        const F = st.F, fld = (l, i) => h('div', { class: 'field' }, h('label', {}, l), i), num = (c, l, min) => { const i = h('input', { type: 'number', step: 'any', value: +(+F[c]).toFixed(6) }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (v > min || (v === min && min === 0 && c !== 45 && c !== 142)) F[c] = v; else i.value = F[c]; }); return fld(l, i); };
+        const sel = (l, v, L, set) => { const i = h('select', {}, ...L.map(([k, t]) => h('option', { value: k }, t))); if (!L.some(([k]) => String(k) === String(v))) i.append(h('option', { value: v }, String(v))); i.value = String(v); i.addEventListener('change', () => set(i.value)); return fld(l, i); }, n = (c) => (v) => { F[c] = +v; };
+        const att = [[0, 'Đỉnh dòng đầu'], [1, 'Giữa dòng đầu'], [2, 'Giữa cả khung chữ'], [3, 'Giữa dòng cuối'], [4, 'Đáy dòng cuối'], [5, 'Gạch dưới dòng cuối'], [6, 'Gạch dưới dòng đầu']], blk = Object.values(d.blocks).filter((b) => b && !/^[*_]/.test(b.name) && !b.xref).map((b) => [b.name, b.name]); grid.innerHTML = '';
+        grid.append(sel('Loại đường dẫn', F[173], [[1, 'Thẳng'], [2, 'Đường cong'], [0, 'Không vẽ']], n(173)), sel('Ký hiệu đầu', st.ah || 'closed', [['closed', 'Mũi tên đặc (Cơ khí)'], ...CAD.E.Arrows.list], (v) => { if (v === 'closed') delete st.ah; else st.ah = v; }), num(44, 'Cỡ mũi tên', 0), sel('Đoạn ngang', F[291] ? 1 : 0, [[1, 'Có'], [0, 'Không']], n(291)), num(43, 'Dài đoạn ngang', 0), num(42, 'Khe tới nội dung', 0),
+          sel('Loại nội dung', F[170], [[2, 'Chữ nhiều dòng'], ...(blk.length ? [[1, 'Khối']] : []), [0, 'Không có']], (v) => { F[170] = +v; if (+v === 1 && !st.cb) st.cb = blk[0][0]; build(); }));
+        if (F[170] === 1) grid.append(sel('Khối', st.cb || '', blk, (v) => { st.cb = v; })); else grid.append(sel('Kiểu chữ', st.ts || 'Standard', CAD.Syms.textList(d).map((t) => [t.n, t.n]), (v) => { st.ts = v; }), num(45, 'Cao chữ', 0), sel('Nối bên trái chữ', F[174], att, n(174)), sel('Nối bên phải chữ', F[178], att, n(178)), sel('Khung quanh chữ', F[292] ? 1 : 0, [[0, 'Không'], [1, 'Có']], n(292)));
+        grid.append(num(142, 'Tỉ lệ tổng', 0), num(90, 'Số điểm tối đa (0: không giới hạn)', 0));
+      };
+      pick.addEventListener('change', () => { st = work.find((s) => s.n === pick.value) || st; build(); }); const nn = h('input', { type: 'text', placeholder: CAD.t('Tên kiểu mới') }), add = h('button', { class: 'btn', style: 'white-space:nowrap;flex:none', onclick: () => {
+        const n = nn.value.trim(); if (!n) return; if (!CAD.Commands.BNAME.test(n)) { app.print('Tên không hợp lệ.', 'err'); return; } if (work.some((s) => s.n.toUpperCase() === n.toUpperCase())) { app.print(CAD.t('Đã có kiểu đường dẫn') + ` "${n}".`, 'err'); return; } st = Object.assign(JSON.parse(JSON.stringify(st)), { n }); delete st.d; work.push(st); nn.value = ''; fill(); build(); } }, 'Tạo mới');
+      fill(); build(); const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add), h('div', { class: 'cat', style: 'margin:6px 0;color:var(--muted)' }, CAD.t('Áp dụng: lưu các kiểu và đặt kiểu đang chọn làm hiện hành (★). Đường dẫn dùng kiểu đã sửa được cập nhật theo.')), grid);
+      this.modal('Kiểu đường dẫn nhiều nhánh (MLEADERSTYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('MLEADERSTYLE', () => ML.setStyles(d, work, st.n)); this.refreshAll(); }, true]]);
     }
 
     helpDialog() {
