@@ -62,13 +62,13 @@
       if (q.type === 'select') return Array.isArray(a) ? a.filter((id) => s.get(id)) : a;
       return q.type === 'point' && isPt(a) ? into(a) : a;
     };
-    if (!quiet && Math.abs(k - 1) > 1e-9 && told.get(doc) !== doc.edit.others) { told.set(doc, doc.edit.others); cad.print(CAD.t(`Giá trị tính theo đơn vị của khối (tham chiếu này đang phóng ${G.fmt(k, 4)} lần).`)); }
+    const kx = Math.hypot(m[0], m[1]), ky = Math.hypot(m[2], m[3]), un = Math.abs(kx - ky) > 1e-9 * (kx + ky); if (!quiet && (un || Math.abs(k - 1) > 1e-9) && told.get(doc) !== doc.edit.others) { told.set(doc, doc.edit.others); cad.print(CAD.t(`Giá trị tính theo đơn vị của khối (tham chiếu này đang phóng ${un ? `X ${G.fmt(kx, 4)}, Y ${G.fmt(ky, 4)}` : G.fmt(k, 4)} lần).`)); }
     const g = fn(c2); let r = g.next(); try { while (!r.done) { const q = r.value; r = g.next(back(q, yield ask(q))); } } finally { if (!r.done) g.return(); } return r.value;
   }
 
-  /** Đổi hoặc xoá một kích thước ràng buộc c (bấm vào nhãn) trên bản nháp: phần động của khối đổi cùng lúc */
+  /** Đổi hoặc xoá một ràng buộc c của khối (bấm vào nhãn, ký hiệu) trên bản nháp: phần động của khối đổi cùng lúc */
   function withDim(cad, label, c, fn) {
-    const g = run(cad, function* (c2) { const q = (c2.doc.cons || []).find((x) => C.isDim(x) && x.k === c.k && x.n === c.n); if (q) c2.commit(label, () => fn(c2.doc, label === 'DCCONVERT' ? [q] : q)); }, true); while (!g.next().done);
+    const g = run(cad, function* (c2) { const q = (c2.doc.cons || []).find((x) => x.k === c.k && (C.isDim(x) ? x.n === c.n : JSON.stringify(x.r) === JSON.stringify(c.r))); if (q) c2.commit(label, () => fn(c2.doc, label === 'DCCONVERT' ? [q] : q)); }, true); while (!g.next().done);
   }
 
   const L = CAD.Commands.COMMANDS;

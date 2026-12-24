@@ -1536,6 +1536,7 @@
     'Bảng thuộc tính chỉ sửa khi đang sửa khối (BEDIT hoặc REFEDIT).': 'The block properties table can only be edited while a block is being edited (BEDIT or REFEDIT).',
     'Ô của cột trạng thái phải là tên một trạng thái hiển thị.': 'A cell of the visibility column must be the name of a visibility state.',
     'Ô của cột bảng tra phải là nhãn của một dòng trong bảng tra.': 'A cell of the lookup column must be the label of a row in the lookup table.',
+    '{} ràng buộc không giữ được ở tỉ lệ X, Y khác nhau của tham chiếu này: hiện mờ, khi lưu sẽ xét lại ở toạ độ khối.': '{} constraints cannot hold at this reference\'s unequal X and Y scales: shown dimmed, checked again in block coordinates on save.',
     'Lệnh này chỉ dùng khi đang sửa khối (BEDIT hoặc REFEDIT).': 'This command only works while a block is being edited (BEDIT or REFEDIT).',
     'Giá trị tính theo đơn vị của khối (tham chiếu này đang phóng {} lần).': 'Values are in block units (this reference is scaled {} times).',
     '(hiện mọi đối tượng)': '(show all objects)',

@@ -773,38 +773,47 @@
   };
   /** Kích thước c thuộc khối đang REFEDIT (không phải ràng buộc của bản vẽ bên ngoài) */
   const inRef = (d, c) => { const ed = d.edit; return !!ed && ed.kind === 'REFEDIT' && c.r.every((r) => { const e = d.index.get(r[0]); return !!e && !d.isLockedByEdit(e); }); };
+  /** Ràng buộc đang cất lại khi REFEDIT tham chiếu có tỉ lệ X, Y khác nhau: { m: toạ độ khối → bản vẽ, cons: theo id đối tượng, ents: đối tượng ở toạ độ khối } */
+  const offMemo = new WeakMap();
+  function offCons(d) {
+    const ed = d.edit; if (!ed || ed.kind !== 'REFEDIT' || !ed.off || !ed.off.length) return null; const need = new Set(ed.off.flatMap((c) => c.r.map((r) => r[0]))), to = new Map(); for (const e of CAD.Blocks.refWorking(d)) if (e.bk && need.has(e.bk) && !to.has(e.bk)) to.set(e.bk, e.id);
+    const sig = [...to].join(';'); let q = offMemo.get(ed.off); if (!q || q.sig !== sig) offMemo.set(ed.off, q = { sig, cons: remap(ed.off, to) }); // giữ nguyên đối tượng ràng buộc giữa các lần vẽ: nhãn dưới con trỏ sáng lên được
+    const inv = CAD.Blocks.minv(ed.m); if (!inv) return null; const ents = new Map(); for (const id of to.values()) ents.set(id, CAD.E.transform(CAD.E.clone(d.index.get(id)), inv)); return { m: ed.m, cons: q.cons, ents };
+  }
+  const isOff = (d, c) => { const ed = d.edit, q = ed && ed.off && offMemo.get(ed.off); return !!q && q.cons.includes(c); };
   /** Giá trị hiện ở nhãn: khi REFEDIT tham chiếu đang phóng thì theo đơn vị của khối, như trong bảng tham số */
-  const shownVal = (d, c) => { if (c.k === 'an' || !inRef(d, c)) return c.v; const m = d.edit.m, k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); return k > 0 ? c.v / k : c.v; };
+  const shownVal = (d, c) => { if (c.k === 'an' || isOff(d, c) || !inRef(d, c)) return c.v; const m = d.edit.m, k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); return k > 0 ? c.v / k : c.v; };
   /** Ô ký hiệu theo màn hình: [{ c, x, y, w, h }]; điểm trùng: ô vuông nhỏ ngay tại điểm */
   function layoutBars(view) {
-    const d = view.doc, L = []; use(d); if (!d.cons || CAD.vars.consBar === false) return L; const cnt = new Map(), seen = new Set(); const W = view.w, H = view.h;
-    for (const c of d.cons) {
-      if (c.k === 'co' || c.k === 'smo') { const e = d.index.get(c.r[0][0]); if (!e || !hasPart(e, c.r[0][1]) || !d.isVisible(e)) continue; const s = view.toScreen(partPos(e, c.r[0][1])); if (c.k === 'smo') { if (s.x > -20 && s.y > -20 && s.x < W + 20 && s.y < H + 20) L.push({ c, x: s.x - SZ / 2, y: s.y - 17 - SZ / 2, w: SZ, h: SZ }); continue; } if (s.x > -9 && s.y > -9 && s.x < W + 9 && s.y < H + 9) L.push({ c, x: s.x - 4, y: s.y - 4, w: 8, h: 8, dot: true }); continue; }
+    const d = view.doc, L = []; use(d); if (CAD.vars.consBar === false) return L; const cnt = new Map(), seen = new Set(); const W = view.w, H = view.h;
+    const put = (cons, ents, scr, off) => { for (const c of cons) {
+      if (c.k === 'co' || c.k === 'smo') { const e = ents.get(c.r[0][0]); if (!e || !hasPart(e, c.r[0][1]) || !d.isVisible(e)) continue; const s = scr(partPos(e, c.r[0][1])); if (c.k === 'smo') { if (s.x > -20 && s.y > -20 && s.x < W + 20 && s.y < H + 20) L.push({ c, off, x: s.x - SZ / 2, y: s.y - 17 - SZ / 2, w: SZ, h: SZ }); continue; } if (s.x > -9 && s.y > -9 && s.x < W + 9 && s.y < H + 9) L.push({ c, off, x: s.x - 4, y: s.y - 4, w: 8, h: 8, dot: true }); continue; }
       if (isDim(c)) { // nhãn tên = giá trị ở giữa kích thước
-        const ps = c.r.map((r) => { const e = d.index.get(r[0]); if (!e || !hasPart(e, r[1]) || !d.isVisible(e)) return null; if (isPart(r[1])) return partPos(e, r[1]); if (isLine(e, r[1])) { const [a, b] = segOf(e, r[1]); return G.mid(a, b); } return rim(e, r[1])[0]; }); if (ps.some((q) => !q)) continue;
-        const s = ps.map((q) => view.toScreen(q)), p = { x: (s[0].x + s[s.length - 1].x) / 2, y: (s[0].y + s[s.length - 1].y) / 2 }; let g = null; if (c.tp) { const pl = dimPlace(c, d.index), q = pl && view.toScreen(pl.t); if (q) { p.x = q.x; p.y = q.y; g = dimLines(c, pl).map((z) => z.map((v) => view.toScreen(v))); } } if (p.x < -80 || p.y < -40 || p.x > W + 80 || p.y > H + 40) continue; const t = (c.n ? c.n + ' = ' : '') + G.fmt(shownVal(d, c), 4) + (c.k === 'an' ? '°' : ''), w = t.length * 6.6 + 10; const key = Math.round(p.x) + ',' + Math.round(p.y), k = cnt.get(key) || 0; cnt.set(key, k + 1);
-        L.push({ c, x: p.x - w / 2, y: p.y - 9 - k * 19, w, h: 18, t, g }); continue;
+        const ps = c.r.map((r) => { const e = ents.get(r[0]); if (!e || !hasPart(e, r[1]) || !d.isVisible(e)) return null; if (isPart(r[1])) return partPos(e, r[1]); if (isLine(e, r[1])) { const [a, b] = segOf(e, r[1]); return G.mid(a, b); } return rim(e, r[1])[0]; }); if (ps.some((q) => !q)) continue;
+        const s = ps.map((q) => scr(q)), p = { x: (s[0].x + s[s.length - 1].x) / 2, y: (s[0].y + s[s.length - 1].y) / 2 }; let g = null; if (c.tp) { const pl = dimPlace(c, ents), q = pl && scr(pl.t); if (q) { p.x = q.x; p.y = q.y; g = dimLines(c, pl).map((z) => z.map((v) => scr(v))); } } if (p.x < -80 || p.y < -40 || p.x > W + 80 || p.y > H + 40) continue; const t = (c.n ? c.n + ' = ' : '') + G.fmt(shownVal(d, c), 4) + (c.k === 'an' ? '°' : ''), w = t.length * 6.6 + 10; const key = Math.round(p.x) + ',' + Math.round(p.y), k = cnt.get(key) || 0; cnt.set(key, k + 1);
+        L.push({ c, off, x: p.x - w / 2, y: p.y - 9 - k * 19, w, h: 18, t, g }); continue;
       }
       const rs = c.k === 'pc' ? [c.r[0]] : c.r;
       for (const r of rs) {
-        const e = d.index.get(r[0]); if (!e || !hasPart(e, r[1]) || !d.isVisible(e)) continue; const key = r.join(); let p, n = { x: 0, y: -1 };
-        if (isPart(r[1])) p = view.toScreen(partPos(e, r[1])); else if (isLine(e, r[1])) { const [a, b] = segOf(e, r[1]).map((q) => view.toScreen(q)); p = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; if (l < 14) continue; n = { x: (b.y - a.y) / l, y: -(b.x - a.x) / l }; if (n.y > 0 || (Math.abs(n.y) < 1e-6 && n.x < 0)) n = { x: -n.x, y: -n.y }; }
-        else { const [q, z] = rim(e, r[1]); p = view.toScreen(q); const o = view.toScreen(z); const l = Math.hypot(p.x - o.x, p.y - o.y) || 1; if (l < 6) continue; n = { x: (p.x - o.x) / l, y: (p.y - o.y) / l }; }
-        if (p.x < -40 || p.y < -40 || p.x > W + 40 || p.y > H + 40) continue; const id = key + c.k + (seen.has(key + c.k) && c.k !== 'par' && c.k !== 'per' && c.k !== 'eq' ? d.cons.indexOf(c) : ''); if (c.k !== 'fix' && seen.has(id + d.cons.indexOf(c))) continue; seen.add(id + d.cons.indexOf(c));
-        const k = cnt.get(key) || 0; cnt.set(key, k + 1); L.push({ c, x: p.x + n.x * 17 - SZ / 2 + k * (SZ + 1), y: p.y + n.y * 17 - SZ / 2, w: SZ, h: SZ });
+        const e = ents.get(r[0]); if (!e || !hasPart(e, r[1]) || !d.isVisible(e)) continue; const key = r.join(); let p, n = { x: 0, y: -1 };
+        if (isPart(r[1])) p = scr(partPos(e, r[1])); else if (isLine(e, r[1])) { const [a, b] = segOf(e, r[1]).map((q) => scr(q)); p = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; if (l < 14) continue; n = { x: (b.y - a.y) / l, y: -(b.x - a.x) / l }; if (n.y > 0 || (Math.abs(n.y) < 1e-6 && n.x < 0)) n = { x: -n.x, y: -n.y }; }
+        else { const [q, z] = rim(e, r[1]); p = scr(q); const o = scr(z); const l = Math.hypot(p.x - o.x, p.y - o.y) || 1; if (l < 6) continue; n = { x: (p.x - o.x) / l, y: (p.y - o.y) / l }; }
+        if (p.x < -40 || p.y < -40 || p.x > W + 40 || p.y > H + 40) continue; const id = key + c.k + (seen.has(key + c.k) && c.k !== 'par' && c.k !== 'per' && c.k !== 'eq' ? cons.indexOf(c) : ''); if (c.k !== 'fix' && seen.has(id + cons.indexOf(c))) continue; seen.add(id + cons.indexOf(c));
+        const k = cnt.get(key) || 0; cnt.set(key, k + 1); L.push({ c, off, x: p.x + n.x * 17 - SZ / 2 + k * (SZ + 1), y: p.y + n.y * 17 - SZ / 2, w: SZ, h: SZ });
       }
-    }
+    } };
+    put(d.cons || [], d.index, (p) => view.toScreen(p), false); const O = offCons(d); if (O) put(O.cons, O.ents, (p) => view.toScreen(CAD.M.apply(O.m, p)), true);
     return L;
   }
   function draw(view) {
     const L = view._bars = layoutBars(view); if (!L.length) return; const c = view.ctx, hot = view.hotCons; c.save(); c.setLineDash([]);
     c.strokeStyle = '#c79a3a'; c.lineWidth = 1; c.beginPath(); for (const b of L) for (const [p, q] of b.g || []) { c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); } c.stroke();
     for (const b of L) {
-      const on = hot === b.c;
+      const on = hot === b.c; c.globalAlpha = b.off && !on ? 0.55 : 1; c.setLineDash(b.off ? [3, 2] : []); // nét đứt, mờ: đang cất lại, không giữ hình trên bản vẽ
       if (b.dot) { c.fillStyle = on ? '#ffd400' : '#3d8bff'; c.fillRect(b.x + 1, b.y + 1, 6, 6); c.strokeStyle = '#dce8ff'; c.lineWidth = 1; c.strokeRect(b.x + 0.5, b.y + 0.5, 7, 7); continue; }
       if (b.t) { const x = Math.round(b.x), y = Math.round(b.y); c.fillStyle = on ? '#2f7cf6' : 'rgba(45,52,62,0.94)'; c.fillRect(x, y, b.w, b.h); c.strokeStyle = on ? '#ffffff' : '#c79a3a'; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, b.w - 1, b.h - 1); c.fillStyle = on ? '#ffffff' : '#ffd98a'; c.font = '12px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(b.t, x + b.w / 2, y + b.h / 2 + 0.5); continue; }
       const x = Math.round(b.x), y = Math.round(b.y); c.fillStyle = on ? '#2f7cf6' : 'rgba(45,52,62,0.94)'; c.fillRect(x, y, SZ, SZ); c.strokeStyle = on ? '#ffffff' : '#6b7787'; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, SZ - 1, SZ - 1);
-      c.strokeStyle = on ? '#ffffff' : '#8fc3ff'; c.lineWidth = 1.3; c.beginPath(); for (const g of GL[b.c.k] || []) if (g[0] === 'c') { c.moveTo(x + 2 + g[1] + g[3], y + 2 + g[2]); c.arc(x + 2 + g[1], y + 2 + g[2], g[3], 0, Math.PI * 2); } else { c.moveTo(x + 2 + g[0], y + 2 + g[1]); c.lineTo(x + 2 + g[2], y + 2 + g[3]); } c.stroke();
+      c.setLineDash([]); c.strokeStyle = on ? '#ffffff' : '#8fc3ff'; c.lineWidth = 1.3; c.beginPath(); for (const g of GL[b.c.k] || []) if (g[0] === 'c') { c.moveTo(x + 2 + g[1] + g[3], y + 2 + g[2]); c.arc(x + 2 + g[1], y + 2 + g[2], g[3], 0, Math.PI * 2); } else { c.moveTo(x + 2 + g[0], y + 2 + g[1]); c.lineTo(x + 2 + g[2], y + 2 + g[3]); } c.stroke();
     }
     c.restore();
   }
@@ -928,10 +937,10 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, shownVal, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
+  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, shownVal, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const S = build(cs, m); r = Math.max(r, residual(S.eqs, S.x) * S.sc); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */
-    removeFor(doc, ids) { const s = new Set(ids), n = (doc.cons || []).length; const L = (doc.cons || []).filter((c) => !c.r.some((r) => s.has(r[0]))); if (L.length) doc.cons = L; else delete doc.cons; return n - L.length; },
+    removeFor(doc, ids) { const s = new Set(ids), n = (doc.cons || []).length; const L = (doc.cons || []).filter((c) => !c.r.some((r) => s.has(r[0]))); if (L.length) doc.cons = L; else delete doc.cons; let k = 0; const O = offCons(doc); if (O) { const bk = new Set(CAD.Blocks.refWorking(doc).filter((e) => s.has(e.id)).map((e) => e.bk)), F = doc.edit.off.filter((c) => !c.r.some((r) => bk.has(r[0]))); k = doc.edit.off.length - F.length; if (k) { if (F.length) doc.edit.off = F; else delete doc.edit.off; } } return n - L.length + k; },
     remove(doc, c) { const L = (doc.cons || []).filter((q) => q !== c); if (L.length) doc.cons = L; else delete doc.cons; } };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -2555,6 +2555,7 @@
     cad.commit('REFEDIT', () => B.beginRefedit(d, e));
     if (cad.selection) cad.selection.clear();
     cad.print(`Đang sửa tại chỗ khối "${blk.name}": ${blk.ents.length} đối tượng trong tập làm việc, các đối tượng khác bị khoá. REFCLOSE: lưu hoặc huỷ.`, 'ok');
+    if (d.edit.off) cad.print(CAD.t(`${d.edit.off.length} ràng buộc không giữ được ở tỉ lệ X, Y khác nhau của tham chiếu này: hiện mờ, khi lưu sẽ xét lại ở toạ độ khối.`));
   });
   function* closeEdit(cad, label) {
     const d = cad.doc; const ed = d.edit;
