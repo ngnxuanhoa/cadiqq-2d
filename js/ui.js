@@ -632,6 +632,7 @@
               if (P.t === 'lin') num(nm(P), () => val(P.id), (v) => { if (v > 0) setGv(P.id, v); });
               else if (P.t === 'pt') { num(nm(P, ' X'), () => P.p1.x + val(P.id).x, (v) => setGv(P.id, { x: v - P.p1.x, y: val(P.id).y })); num(nm(P, ' Y'), () => P.p1.y + val(P.id).y, (v) => setGv(P.id, { x: val(P.id).x, y: v - P.p1.y })); }
               else if (P.t === 'xy') for (const k of ['x', 'y']) { const s = B.xySign(P, k), z = h('span', { 'data-noi18n': true }, P['l' + k] || (P.label || P.name || '#' + P.id) + ' ' + k.toUpperCase()); num(z, () => val(P.id)[k] * s, (v) => setGv(P.id, Object.assign({}, val(P.id), { [k]: v * s }))); }
+              else if (P.t === 'pol') { num(nm(P, ' ' + CAD.t('(khoảng cách)')), () => val(P.id).d, (v) => { if (v > 0) setGv(P.id, { d: v, a: val(P.id).a }); }); num(nm(P, ' ' + CAD.t('(góc)')), () => +G.deg(val(P.id).a).toFixed(6), (v) => setGv(P.id, { d: val(P.id).d, a: G.normAng(G.rad(v)) })); }
               else if (P.t === 'rot') num(nm(P), () => +G.deg(val(P.id)).toFixed(6), (v) => setGv(P.id, G.normAng(G.rad(v))));
               else if (P.t === 'flip') { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = val(P.id) ? '1' : '0'; sf.addEventListener('change', () => app.commit('PROPS', () => setGv(P.id, sf.value === '1'))); row(nm(P), sf); }
             }
@@ -640,13 +641,13 @@
           if (eL.name !== e.name && dB.dyn.ag && dB.dyn.ag.params.some((P) => P.t !== 'al' && P.t !== 'bp')) { body.append(h('div', { class: 'cat' }, 'Khối động')); agProps(dB, eL); }
           if (B.isDyn(blk) && Object.keys(blk.dyn).some((k) => !['cp', 'al', 'bp', 'ag'].includes(k) || (k === 'ag' && blk.dyn.ag.params.some((P) => P.t !== 'al' && P.t !== 'bp')))) {
             const D = blk.dyn; body.append(h('div', { class: 'cat' }, 'Khối động'));
-            const setDyn = (o) => app.commit('PROPS', () => { e.dyn = Object.assign({}, e.dyn || {}, o); });
+            const setDyn = (o) => app.commit('PROPS', () => { B.setDyn(e, d, o); });
             if (D.vis && D.vis.states.length) {
               const sv = h('select', { 'data-noi18n': true }); D.vis.states.forEach((st) => sv.append(h('option', { value: st.name }, CAD.I18N ? CAD.I18N.t(st.name) : st.name)));
               sv.value = B.visState(blk, e).name; sv.addEventListener('change', () => setDyn({ vis: sv.value })); row('Trạng thái hiển thị', sv);
             }
             if (D.flip) { const sf = h('select'); sf.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sf.value = e.dyn && e.dyn.flip ? '1' : '0'; sf.addEventListener('change', () => setDyn({ flip: sf.value === '1' })); row('Lật', sf); }
-            if (D.stretch) num('Khoảng cách kéo giãn', () => (e.dyn && typeof e.dyn.dist === 'number' ? e.dyn.dist : G.dist(D.stretch.p1, D.stretch.p2)), (v) => { if (v > 0) e.dyn = Object.assign({}, e.dyn || {}, { dist: v }); });
+            if (D.stretch) num('Khoảng cách kéo giãn', () => (e.dyn && typeof e.dyn.dist === 'number' ? e.dyn.dist : G.dist(D.stretch.p1, D.stretch.p2)), (v) => { if (v > 0) B.setDyn(e, d, { dist: v }); });
             if (D.array && D.stretch) row('Số phần tử mảng', h('input', { value: String(B.arrayCount(D, e)), readonly: true }));
             const LT = B.lookTables(D); for (const T of LT) {
               const sl = h('select', { 'data-noi18n': true }); const cur = B.lookupRow(blk, e, T);
@@ -655,15 +656,15 @@
               sl.addEventListener('change', () => { const r = T.rows[+sl.value]; if (r) app.commit('PROPS', () => { B.keepPlace(e, d, () => B.applyLookup(e, r)); }); }); row(LT.length > 1 || T.name ? B.lookName(T, LT.indexOf(T)) : 'Bảng tra', sl);
             }
             if (D.xy) {
-              num('Giá trị X (XY)', () => B.xyVal(D, e).x, (v) => { e.dyn = Object.assign({}, e.dyn || {}, { xy: { x: v, y: B.xyVal(D, e).y } }); });
-              num('Giá trị Y (XY)', () => B.xyVal(D, e).y, (v) => { e.dyn = Object.assign({}, e.dyn || {}, { xy: { x: B.xyVal(D, e).x, y: v } }); });
+              num('Giá trị X (XY)', () => B.xyVal(D, e).x, (v) => { B.setDyn(e, d, { xy: { x: v, y: B.xyVal(D, e).y } }); });
+              num('Giá trị Y (XY)', () => B.xyVal(D, e).y, (v) => { B.setDyn(e, d, { xy: { x: B.xyVal(D, e).x, y: v } }); });
               if (D.xy.array) { const c = B.xyCount(D, e); row('Mảng (cột × hàng)', h('input', { value: c.nx + ' × ' + c.ny, readonly: true, 'data-noi18n': true })); }
             }
             if (D.polar) {
-              num('Khoảng cách (cực)', () => B.polarVal(D, e).d, (v) => { if (v > 0) e.dyn = Object.assign({}, e.dyn || {}, { polar: { d: v, a: B.polarVal(D, e).a } }); });
-              num('Góc (cực)', () => +G.deg(B.polarVal(D, e).a).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { polar: { d: B.polarVal(D, e).d, a: G.normAng(G.rad(v)) } }); });
+              num('Khoảng cách (cực)', () => B.polarVal(D, e).d, (v) => { if (v > 0) B.setDyn(e, d, { polar: { d: v, a: B.polarVal(D, e).a } }); });
+              num('Góc (cực)', () => +G.deg(B.polarVal(D, e).a).toFixed(6), (v) => { B.setDyn(e, d, { polar: { d: B.polarVal(D, e).d, a: G.normAng(G.rad(v)) } }); });
             }
-            if (D.rot) num('Góc xoay (tham số)', () => +G.deg(e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang : D.rot.a0 || 0).toFixed(6), (v) => { e.dyn = Object.assign({}, e.dyn || {}, { ang: G.normAng(G.rad(v)) }); });
+            if (D.rot) num('Góc xoay (tham số)', () => +G.deg(e.dyn && typeof e.dyn.ang === 'number' ? e.dyn.ang : D.rot.a0 || 0).toFixed(6), (v) => { B.setDyn(e, d, { ang: G.normAng(G.rad(v)) }); });
             for (const P of D.user || []) { // tham số người dùng: tên do người dùng đặt (không dịch)
               const nm = h('span', { 'data-noi18n': true }, P.name); const put = (v) => { e.dyn = B.setUser(e.dyn, P.name, v); };
               if (P.t === 'text') { const ti = h('input', { value: B.userVal(P, e), 'data-noi18n': true }); ti.addEventListener('change', () => app.commit('PROPS', () => put(ti.value))); row(nm, ti); }
@@ -675,7 +676,7 @@
             const R = B.cpRef(e, d); if (R) {
               const cp = R.def.dyn.cp, V = B.cpVals(R, e), T = cp.table, inT = new Set(T ? T.cols : []); body.append(h('div', { class: 'cat' }, 'Tham số kích thước'));
               const set = (o) => app.commit('PROPS', () => { const er = B.setCp(e, d, o); if (er) app.print(CAD.t(er), 'err'); });
-              if (T) { const st = h('select', { 'data-noi18n': true }); const cur = B.cpRow(R, e); if (cur < 0) st.append(h('option', { value: '' }, CAD.t('(tuỳ chỉnh)'))); T.rows.forEach((r, i) => st.append(h('option', { value: String(i) }, r.map((v) => (typeof v === 'number' ? G.fmt(v, 4) : v)).join(' · ')))); st.value = cur < 0 ? '' : String(cur); st.addEventListener('change', () => { const r = T.rows[+st.value]; if (r) set(Object.fromEntries(T.cols.map((n, i) => [n, r[i]]))); }); row('Bảng thuộc tính', st); }
+              if (T) { const st = h('select', { 'data-noi18n': true }); const cur = B.cpRow(R, e); if (cur < 0) st.append(h('option', { value: '' }, CAD.t('(tuỳ chỉnh)'))); T.rows.forEach((r, i) => st.append(h('option', { value: String(i) }, r.map(B.cellText).join(' · ')))); st.value = cur < 0 ? '' : String(cur); st.addEventListener('change', () => { const r = T.rows[+st.value]; if (r) set(Object.fromEntries(T.cols.map((n, i) => [n, r[i]]))); }); row('Bảng thuộc tính', st); }
               for (const q of cp.vars) {
                 if (q.id == null) continue; const nm = h('span', { 'data-noi18n': true }, q.n), v = V && V.get(q.n.toUpperCase());
                 if ((inT.has(q.n) && !T.free) || cp.lock) row(nm, h('input', { value: typeof v === 'number' ? G.fmt(v, 6) : String(v), readonly: true, 'data-noi18n': true }));
@@ -735,7 +736,10 @@
             const lb = h('button', { class: 'btn' }, 'Nạp mẫu .pat…'); lb.addEventListener('click', () => app.pickPatFiles()); row('', lb);
             num('Tỉ lệ mẫu', () => e.scale || 1, (v) => { if (v > 0) e.scale = v; });
             num('Góc mẫu', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
+            num('Gốc mẫu X', () => (e.org || { x: 0 }).x, (v) => { e.org = { x: v, y: (e.org || { y: 0 }).y }; }); num('Gốc mẫu Y', () => (e.org || { y: 0 }).y, (v) => { e.org = { x: (e.org || { x: 0 }).x, y: v }; });
           }
+          const il = h('select'); il.append(h('option', { value: '0' }, 'Normal (tô xen kẽ)'), h('option', { value: '1' }, 'Outer (chỉ vùng ngoài)'), h('option', { value: '2' }, 'Ignore (tô cả đảo)')); il.value = String(e.isl || 0);
+          il.addEventListener('change', () => app.commit('PROPS', () => { HT.setIsl(e, +il.value); if (d.touch) d.touch(e); })); row('Kiểu đảo', il);
           const as = h('select'); as.append(h('option', { value: '1' }, 'Có'), h('option', { value: '0' }, 'Không')); as.value = e.assoc ? '1' : '0'; if (!e.assoc) as.disabled = true;
           as.title = 'Mặt cắt liên kết tự cập nhật khi sửa đường bao. Muốn liên kết lại: HATCHEDIT, chọn ASsociate hoặc New boundary.';
           as.addEventListener('change', () => app.commit('PROPS', () => { if (as.value === '0') delete e.assoc; })); row('Liên kết', as);
@@ -1199,16 +1203,16 @@
       draw(); this.modal('Trình quản lý tham số', body, [['Huỷ'], ['Áp dụng', () => { if (go()) setTimeout(() => this.paramDialog(), 0); else return false; }], ['OK', go, true]]);
     }
     btableDialog(T0) {
-      const app = this.app, d = app.doc, C = CAD.Cons, fm = (v) => (typeof v === 'number' ? String(+v.toPrecision(12)) : String(v == null ? '' : v)); const free = () => C.cpOf(d).vars.filter((q) => !q.x || isFinite(+q.x));
-      let cols = T0.cols.length ? T0.cols.slice() : free().filter((q) => q.id != null).map((q) => q.n), rows = T0.rows.map((r) => r.map(fm)); const B = CAD.Blocks, hb = { dyn: d.edit.dyn }, agc = () => B.agCols(hb.dyn), nmOf = (n) => B.colName(hb, n), agv = (n) => { const V = {}; for (const P of hb.dyn.ag.params) V[P.id] = B.agDefault(P); return B.agColVal(hb, V, n); };
+      const app = this.app, d = app.doc, C = CAD.Cons, fm = (v) => (typeof v === 'number' ? String(+v.toPrecision(12)) : typeof v === 'boolean' ? v : String(v == null ? '' : v)); const free = () => C.cpOf(d).vars.filter((q) => !q.x || isFinite(+q.x));
+      let cols = T0.cols.length ? T0.cols.slice() : free().filter((q) => q.id != null).map((q) => q.n), rows = T0.rows.map((r) => r.map(fm)); const B = CAD.Blocks, hb = { dyn: d.edit.dyn }, agc = () => B.agCols(hb.dyn), nmOf = (n) => B.colName(hb, n), agv = (n) => B.agColVal(Object.assign({ ents: [] }, hb), B.dynVals(Object.assign({ ents: [] }, hb), null), n);
       const cur = () => cols.map((n) => { if (B.isAgCol(n)) return fm(agv(n)); const q = C.cpOf(d).vars.find((x) => x.n === n); return fm(q && q.v); }); if (!rows.length && cols.length) rows.push(cur());
       const box = h('div', { style: 'max-height:46vh;overflow:auto;min-width:min(520px,84vw)' }), msg = h('div', { class: 'muted', style: 'margin-top:8px;min-height:18px' }), must = h('input', { type: 'checkbox' }); must.checked = !T0.free;
       const paste = (ev, a, b) => { const t = (ev.clipboardData || window.clipboardData).getData('text'); if (!/[\t\n]/.test(t.trim())) return; ev.preventDefault(); t.replace(/\r/g, '').replace(/\n+$/, '').split('\n').forEach((l, i) => { const w = l.split('\t'); if (!rows[a + i]) rows[a + i] = cur(); w.forEach((v, j) => { if (b + j < cols.length) rows[a + i][b + j] = v.trim(); }); }); draw(); };
       const draw = () => {
         const add = h('select', { title: 'Thêm cột' }); add.append(h('option', { value: '' }, '+ Cột…')); for (const q of free()) if (!cols.includes(q.n)) add.append(h('option', { value: q.n, 'data-noi18n': true }, q.n)); for (const n of agc()) if (!cols.includes(n)) add.append(h('option', { value: n, 'data-noi18n': true }, nmOf(n))); add.append(h('option', { value: '\u0000' }, 'Cột chữ mới…'));
         add.addEventListener('change', () => { if (add.value !== '\u0000') { if (add.value) { cols.push(add.value); const v = cur()[cols.length - 1]; rows.forEach((r) => r.push(v)); if (!rows.length) rows.push(cur()); } draw(); return; } let n = 'Ten', i = 1; while (C.cpOf(d).vars.some((q) => q.n.toUpperCase() === n.toUpperCase())) n = 'Ten' + i++; const er = C.addText(d, n, ''); if (er) { msg.textContent = CAD.t(er); return; } cols.unshift(n); rows.forEach((r) => r.unshift('')); draw(); });
-        const t = h('table', { class: 'lt' }, h('tr', {}, h('th', {}, '#'), ...cols.map((n, j) => h('th', { 'data-noi18n': true }, nmOf(n) + ' ', h('button', { class: 'btn', title: 'Bỏ cột', onclick: () => { cols.splice(j, 1); rows.forEach((r) => r.splice(j, 1)); draw(); } }, '×'))), h('th', {}, add)));
-        rows.forEach((r, i) => t.append(h('tr', {}, h('td', {}, String(i + 1)), ...cols.map((n, j) => { const x = h('input', { type: 'text', 'data-noi18n': true }); x.value = r[j] == null ? '' : r[j]; x.addEventListener('input', () => { r[j] = x.value; }); x.addEventListener('paste', (ev) => paste(ev, i, j)); return h('td', {}, x); }), h('td', {}, h('button', { class: 'btn', title: 'Bỏ dòng', onclick: () => { rows.splice(i, 1); draw(); } }, '×')))));
+        const t = h('table', { class: 'lt' }, h('tr', {}, h('th', {}, '#'), ...cols.map((n, j) => h('th', { 'data-noi18n': true }, nmOf(n) + (B.colKind(hb.dyn, n) === 'ang' ? ' (°) ' : ' '), h('button', { class: 'btn', title: 'Bỏ cột', onclick: () => { cols.splice(j, 1); rows.forEach((r) => r.splice(j, 1)); draw(); } }, '×'))), h('th', {}, add)));
+        rows.forEach((r, i) => t.append(h('tr', {}, h('td', {}, String(i + 1)), ...cols.map((n, j) => { if (B.colKind(hb.dyn, n) === 'flip') { const s = h('select', {}, h('option', { value: '0' }, 'Không lật'), h('option', { value: '1' }, 'Lật')); s.value = B.flipCell(r[j]) ? '1' : '0'; r[j] = s.value === '1'; s.addEventListener('change', () => { r[j] = s.value === '1'; }); return h('td', {}, s); } const x = h('input', { type: 'text', 'data-noi18n': true }); x.value = r[j] == null ? '' : r[j]; x.addEventListener('input', () => { r[j] = x.value; }); x.addEventListener('paste', (ev) => paste(ev, i, j)); return h('td', {}, x); }), h('td', {}, h('button', { class: 'btn', title: 'Bỏ dòng', onclick: () => { rows.splice(i, 1); draw(); } }, '×')))));
         box.replaceChildren(t, h('button', { class: 'btn', style: 'margin-top:6px', onclick: () => { rows.push(rows.length ? rows[rows.length - 1].slice() : cur()); draw(); } }, '+ Dòng'));
         if (CAD.I18N && CAD.I18N.apply) CAD.I18N.apply(box);
       };

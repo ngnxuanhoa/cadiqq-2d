@@ -744,7 +744,7 @@
   });
 
   /** Chép các đối tượng ids theo phép biến hình m, kèm ràng buộc giữa chúng (như AutoCAD) */
-  const copyEnts = (d, ids, m) => { const to = new Map(); for (const id of ids) { const e = d.get(id); if (!e) continue; const c = E.transform(E.clone(e), m); delete c.id; d.add(c, true); to.set(id, c.id); } CAD.Cons.copy(d, to, m); return to; };
+  const copyEnts = (d, ids, m) => { const to = new Map(); for (const id of ids) { const e = d.get(id); if (!e) continue; const c = E.transform(E.clone(e), m); delete c.id; d.add(c, true); to.set(id, c.id); } CAD.Hatch.remapAssoc([...to.values()].map((id) => d.get(id)), to, 'id', d); CAD.Cons.copy(d, to, m); return to; };
   function* xform(cad, name, copyDefault) {
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
     const apply = (m) => {
@@ -2016,7 +2016,17 @@
   });
 
   /* ================= MẶT CẮT ================= */
-  vars.hatchPat = 'ANSI31'; vars.hatchScale = 1; vars.hatchAng = 0; vars.hatchAssoc = true;
+  vars.hatchPat = 'ANSI31'; vars.hatchScale = 1; vars.hatchAng = 0; vars.hatchAssoc = true; vars.hpIsl = 1; // kiểu đảo: 0 Normal, 1 Outer, 2 Ignore (HPISLANDDETECTION)
+  const ISL = ['Normal', 'Outer', 'Ignore'];
+  function* askIsl(def) { const k = yield K('Kiểu đảo (Normal: tô xen kẽ; Outer: chỉ vùng ngoài cùng; Ignore: tô cả đảo)', ISL, { def: ISL[def || 0] }), i = ISL.indexOf(k); return i < 0 ? null : i; }
+  /** Hỏi gốc mẫu tô → { x, y } | { c: góc khung biên } | null */
+  function* askOrigin(cur) {
+    const KW = { 'World zero': { x: 0, y: 0 }, 'bottom Left': { c: 'BL' }, 'bottom Right': { c: 'BR' }, 'top rIght': { c: 'TR' }, 'top lEft': { c: 'TL' }, Center: { c: 'C' } };
+    const r = yield P(CAD.t('Gốc mẫu tô hiện tại: ') + (cur.c ? CAD.t('theo khung biên') : `${G.fmt(cur.x, 4)}, ${G.fmt(cur.y, 4)}`) + '. ' + CAD.t('Chọn gốc mới, hoặc góc của khung biên'), { keywords: Object.keys(KW) }); return isPt(r) ? { x: r.x, y: r.y } : KW[r] || null;
+  }
+  const orgOf = (o, loops) => (o.c ? CAD.Hatch.cornerOf(loops, o.c) : { x: o.x, y: o.y });
+  /** Đối tượng có thể chứa chữ (chừa khung chữ khi tô) */
+  const textCands = (L) => L.filter((e) => e.type === 'text' || e.type === 'dim' || e.type === 'insert');
   vars.grad = { name: 'LINEAR', c1: '#0000ff', c2: '#ffff00', shift: 0 }; vars.gradAng = 0;
   /** Màu nhập: #rrggbb | r,g,b | số ACI 1–255 */
   const parseColor = (s) => {
@@ -2028,22 +2038,22 @@
   };
   CAD.parseColor = parseColor;
   function* hatchCmd(cad, grad) {
-    const H = CAD.Hatch; const loops = []; const groups = [];
+    const H = CAD.Hatch; let loops = []; const groups = []; let org = cad.doc.hpOrg || { x: 0, y: 0 };
     const mkH = () => {
-      const h = { type: 'hatch', loops: loops.map((l) => l.map((p) => ({ ...p }))), scale: vars.hatchScale, ang: G.rad(grad ? vars.gradAng : vars.hatchAng), org: { x: 0, y: 0 } };
+      const h = { type: 'hatch', loops: loops.map((l) => l.map((p) => ({ ...p }))), scale: vars.hatchScale, ang: G.rad(grad ? vars.gradAng : vars.hatchAng), org: grad || !loops.length ? { x: 0, y: 0 } : orgOf(org, loops) }; if (vars.hpIsl) h.isl = vars.hpIsl;
       if (grad) { h.pat = 'SOLID'; h.grad = Object.assign({}, vars.grad); } else H.setPattern(h, vars.hatchPat);
       return h;
     };
     const candidates = () => {
       const vb = cad.view && cad.view.viewBox ? cad.view.viewBox() : null;
-      return (vb ? CAD.Spatial.query(cad.doc, cad.doc.entities, vb) : cad.doc.entities).filter((e) => cad.doc.isVisible(e) && e.type !== 'hatch' && e.type !== 'text' && e.type !== 'dim');
+      return (vb ? CAD.Spatial.query(cad.doc, cad.doc.entities, vb) : cad.doc.entities).filter((e) => cad.doc.isVisible(e) && e.type !== 'hatch');
     };
     const status = () => cad.print(grad
-      ? `Gradient: ${vars.grad.name} (${H.GRADS[vars.grad.name] || ''}), ${vars.grad.one ? `một màu ${vars.grad.c1}, độ sáng ${G.fmt(vars.grad.tint == null ? 0.75 : vars.grad.tint, 2)}` : `màu ${vars.grad.c1} → ${vars.grad.c2}`}, góc ${vars.gradAng}°, ${vars.grad.shift ? 'lệch tâm' : 'căn giữa'}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}.`
-      : `Mẫu: ${vars.hatchPat}, tỉ lệ: ${vars.hatchScale}, góc: ${vars.hatchAng}°, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}.`);
+      ? `Gradient: ${vars.grad.name} (${H.GRADS[vars.grad.name] || ''}), ${vars.grad.one ? `một màu ${vars.grad.c1}, độ sáng ${G.fmt(vars.grad.tint == null ? 0.75 : vars.grad.tint, 2)}` : `màu ${vars.grad.c1} → ${vars.grad.c2}`}, góc ${vars.gradAng}°, ${vars.grad.shift ? 'lệch tâm' : 'căn giữa'}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}, kiểu đảo: ${ISL[vars.hpIsl]}.`
+      : `Mẫu: ${vars.hatchPat}, tỉ lệ: ${vars.hatchScale}, góc: ${vars.hatchAng}°, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}, kiểu đảo: ${ISL[vars.hpIsl]}.`);
     status();
     if (!grad) cad.print(`Mẫu có sẵn: ${Object.keys(H.PATTERNS).join(', ')}`);
-    const kws = grad ? ['Select', 'Type', 'Color', 'One', 'Angle', 'Centered', 'Associative', 'Undo'] : ['Select', 'Pattern', 'Scale', 'Angle', 'Associative', 'Undo'];
+    const kws = grad ? ['Select', 'Type', 'Color', 'One', 'Angle', 'Centered', 'Associative', 'Islands', 'Undo'] : ['Select', 'Pattern', 'Scale', 'Angle', 'Origin', 'Associative', 'Islands', 'Undo'];
     for (;;) {
       const r = yield P('Chọn điểm bên trong vùng kín (Enter để kết thúc)', { keywords: kws, nosnap: true, preview: () => (loops.length ? [Object.assign(mkH(), grad ? {} : { _c: '#9fc5ff' })] : []) });
       if (r == null) break;
@@ -2067,16 +2077,19 @@
       if (r === 'Associative') { vars.hatchAssoc = !vars.hatchAssoc; status(); continue; }
       if (r === 'Scale') { const k = yield N('Tỉ lệ mẫu', { def: vars.hatchScale }); if (typeof k === 'number' && k > 0) vars.hatchScale = k; continue; }
       if (r === 'Angle') { const k = yield A(grad ? 'Góc gradient' : 'Góc mẫu', { def: grad ? vars.gradAng : vars.hatchAng }); if (typeof k === 'number') { if (grad) vars.gradAng = k; else vars.hatchAng = k; } continue; }
-      if (r === 'Undo') { const g = groups.pop(); if (g) loops.splice(loops.length - g.n, g.n); continue; }
+      if (r === 'Undo') { const g = groups.pop(); if (g) loops = g.prev; continue; }
+      if (r === 'Islands') { const v = yield* askIsl(vars.hpIsl); if (v != null) { vars.hpIsl = v; if (loops.length) loops = H.setIsl({ loops, isl: v ? 0 : 1 }, v).loops; for (const g of groups) if (g.prev.length) g.prev = H.setIsl({ loops: g.prev, isl: v ? 0 : 1 }, v).loops; status(); } continue; }
+      if (r === 'Origin') { const o = yield* askOrigin(org); if (o) { org = o; if (!o.c && (yield K('Lưu làm gốc mặc định của bản vẽ này?', ['Yes', 'No'], { def: 'No' })) === 'Yes') cad.doc.hpOrg = { x: o.x, y: o.y }; } continue; }
       if (r === 'Select') {
         const ids = (yield S('Chọn đối tượng làm đường bao (đa tuyến kín, đường tròn, khối, các nét khép kín)', { noPre: true })) || [], s = H.selLoops(ids.map((id) => cad.doc.get(id)), cad.doc);
-        if (s) { loops.push(...s.loops); groups.push({ n: s.loops.length, sel: [...s.ids] }); } cad.print(s ? `Đã thêm ${s.loops.length} đường bao.` : 'Không có đối tượng kín nào.'); continue;
+        if (s) { groups.push({ prev: loops, sel: [...s.ids] }); loops = loops.concat(vars.hpIsl ? H.roles(s.loops).map((f, i) => H.setF(s.loops[i], f)) : s.loops); } cad.print(s ? `Đã thêm ${s.loops.length} đường bao.` : 'Không có đối tượng kín nào.'); continue;
       }
       if (!isPt(r)) continue;
-      const res = H.findBoundary(cad.doc, r, candidates());
+      if (loops.length && H.inside(H.polys({ loops, isl: vars.hpIsl }), r)) { cad.print('Vùng này đã được chọn.'); continue; }
+      const cs = candidates(), res = H.findRegion(cad.doc, r, cs.filter((e) => e.type !== 'text' && e.type !== 'dim'), null, textCands(cs));
       if (!res && H.findBoundary.tooBig) { cad.print(`Vùng quanh điểm này có quá nhiều nét (${H.findBoundary.tooBig} đoạn, kể cả nét trong khối) — hãy phóng to vào vùng cần tô rồi chọn lại.`, 'err'); continue; }
       if (!res) { cad.print('Không tìm thấy vùng kín bao quanh điểm này (hãy kiểm tra các khe hở hoặc thu phóng để thấy toàn bộ biên).', 'err'); continue; }
-      loops.push(...res.loops); groups.push({ n: res.loops.length, seed: { x: r.x, y: r.y }, src: res.src, outer: res.outer });
+      groups.push({ prev: loops, seed: { x: r.x, y: r.y }, src: res.src, outer: res.outer, opt: res.opt }); loops = H.mergeLoops(loops, res.all, vars.hpIsl);
       cad.print(`Đã tìm thấy vùng: diện tích ${G.fmt(res.area, cad.prec)}${res.loops.length > 1 ? `, ${res.loops.length - 1} đảo` : ''}.`);
     }
     if (!loops.length) return;
@@ -2084,7 +2097,8 @@
     if (vars.hatchAssoc) {
       const seeds = groups.filter((g) => g.seed).map((g) => g.seed), src = [...new Set(groups.flatMap((g) => g.src || []))], sel = [...new Set(groups.flatMap((g) => g.sel || []))];
       const outer = groups.filter((g) => g.seed).map((g) => g.outer || []);
-      if (src.length || sel.length) { h.assoc = { seeds, outer, src, sel }; H.stampAssoc(h, new Map(cad.doc.entities.map((e) => [e.id, e])), cad.doc); }
+      const req = new Set([...src, ...sel]), op = [...new Set(groups.flatMap((g) => g.opt || []))].filter((x) => !req.has(x));
+      if (src.length || sel.length) { h.assoc = Object.assign({ seeds, outer, src, sel }, op.length ? { opt: op } : {}); H.stampAssoc(h, new Map(cad.doc.entities.map((e) => [e.id, e])), cad.doc); }
     }
     cad.commit(grad ? 'GRADIENT' : 'HATCH', () => cad.doc.add(h));
     cad.print(`Đã tạo ${grad ? 'mặt tô gradient ' + h.grad.name : 'mặt cắt ' + h.pat}${h.assoc ? ' (liên kết)' : ''}, diện tích = ${G.fmt(E.area(h), cad.prec)}`);
@@ -2092,20 +2106,21 @@
   def('HATCH', ['H', 'BH', 'BHATCH'], 'Tô mặt cắt (chọn điểm trong vùng kín)', function* (cad) { yield* hatchCmd(cad, false); });
   /** Chọn đường bao mới cho mặt cắt h: điểm trong vùng kín hoặc đối tượng. → { loops, assoc } | null */
   function* hatchBounds(cad, h) {
-    const H = CAD.Hatch, doc = cad.doc, loops = [], a = { seeds: [], outer: [], src: [], sel: [] }; const uni = (L, x) => { for (const i of x) if (!L.includes(i)) L.push(i); };
+    const H = CAD.Hatch, doc = cad.doc, isl = h.isl || 0, a = { seeds: [], outer: [], src: [], sel: [], opt: [] }; let loops = []; const uni = (L, x) => { for (const i of x) if (!L.includes(i)) L.push(i); };
     for (;;) {
       const r = yield P('Chọn điểm bên trong vùng kín (Enter để kết thúc)', { keywords: ['Select'], nosnap: true, preview: () => (loops.length ? [Object.assign(E.clone(h), { loops, _c: '#9fc5ff' })] : []) });
       if (r == null) break;
       if (r === 'Select') {
         const s = H.selLoops(((yield S('Chọn đối tượng làm đường bao (đa tuyến kín, đường tròn, khối, các nét khép kín)', { noPre: true })) || []).map((id) => doc.get(id)), doc);
-        if (s) { loops.push(...s.loops); uni(a.sel, s.ids); } cad.print(s ? `Đã thêm ${s.loops.length} đường bao.` : 'Không có đối tượng kín nào.'); continue;
+        if (s) { loops = loops.concat(isl ? H.roles(s.loops).map((f, i) => H.setF(s.loops[i], f)) : s.loops); uni(a.sel, s.ids); } cad.print(s ? `Đã thêm ${s.loops.length} đường bao.` : 'Không có đối tượng kín nào.'); continue;
       }
-      if (!isPt(r)) continue; if (loops.length && H.inside(loops.map((l) => H.polys({ loops: [l] })[0]), r)) { cad.print('Vùng này đã được chọn.'); continue; }
+      if (!isPt(r)) continue; if (loops.length && H.inside(H.polys({ loops, isl }), r)) { cad.print('Vùng này đã được chọn.'); continue; }
       const vb = cad.view && cad.view.viewBox ? cad.view.viewBox() : null;
-      const res = H.findBoundary(doc, r, (vb ? CAD.Spatial.query(doc, doc.entities, vb) : doc.entities).filter((e) => doc.isVisible(e) && e.type !== 'hatch' && e.type !== 'text' && e.type !== 'dim'));
+      const cs = (vb ? CAD.Spatial.query(doc, doc.entities, vb) : doc.entities).filter((e) => doc.isVisible(e) && e.type !== 'hatch'), res = H.findRegion(doc, r, cs.filter((e) => e.type !== 'text' && e.type !== 'dim'), null, textCands(cs));
       if (!res) { cad.print('Không tìm thấy vùng kín bao quanh điểm này (hãy kiểm tra các khe hở hoặc thu phóng để thấy toàn bộ biên).', 'err'); continue; }
-      loops.push(...res.loops); a.seeds.push({ x: r.x, y: r.y }); a.outer.push(res.outer); uni(a.src, res.src); cad.print(`Đã tìm thấy vùng: diện tích ${G.fmt(res.area, cad.prec)}${res.loops.length > 1 ? `, ${res.loops.length - 1} đảo` : ''}.`);
+      loops = H.mergeLoops(loops, res.all, isl); a.seeds.push({ x: r.x, y: r.y }); a.outer.push(res.outer); uni(a.src, res.src); uni(a.opt, res.opt); cad.print(`Đã tìm thấy vùng: diện tích ${G.fmt(res.area, cad.prec)}${res.loops.length > 1 ? `, ${res.loops.length - 1} đảo` : ''}.`);
     }
+    a.opt = a.opt.filter((x) => !a.src.includes(x) && !a.sel.includes(x)); if (!a.opt.length) delete a.opt;
     return loops.length ? { loops, assoc: a } : null;
   }
   def('HATCHEDIT', ['HE', 'SUAMATCAT'], 'Sửa mặt cắt: đường bao, liên kết, tách vùng, mẫu', function* (cad) {
@@ -2114,7 +2129,7 @@
     const hs = () => ids.map((id) => doc.get(id)).filter((e) => e && e.type === 'hatch'), byAll = () => new Map(doc.entities.map((e) => [e.id, e])); const lost = 'Mặt cắt không còn liên kết: các biên này không dò lại được đúng vùng đang tô.';
     for (;;) {
       const L = hs(); if (!L.length) return; const h = L[0], one = L.length === 1;
-      const k = yield K('Sửa mặt cắt', [...(one ? ['ADd', 'Remove', 'New boundary', 'recreate Boundary', 'ASsociate'] : []), 'DIsassociate', 'Pattern', 'Scale', 'ANgle', 'separate Hatches'], { def: 'eXit' }); if (!k || k === 'eXit') return;
+      const k = yield K('Sửa mặt cắt', [...(one ? ['ADd', 'Remove', 'New boundary', 'recreate Boundary', 'ASsociate'] : []), 'DIsassociate', 'Pattern', 'Scale', 'ANgle', 'Origin', 'Islands', 'separate Hatches'], { def: 'eXit' }); if (!k || k === 'eXit') return;
       if (k === 'DIsassociate') { const n = L.filter((e) => e.assoc).length; if (n) cad.commit('HATCHEDIT', () => { for (const e of L) delete e.assoc; }); cad.print(`Đã bỏ liên kết ${n} mặt cắt.`); continue; }
       if (k === 'separate Hatches') {
         const jobs = L.map((e) => [e, H.separate(e, doc)]).filter(([, x]) => x); if (!jobs.length) { cad.print('Mặt cắt chỉ có một vùng: không có gì để tách.'); continue; }
@@ -2130,24 +2145,25 @@
         if (!H.PATTERNS[u]) { cad.print(`Không có mẫu "${u}". Dùng PATLOAD để nạp file .pat.`, 'err'); continue; }
         cad.commit('HATCHEDIT', () => { for (const e of L) { delete e.grad; H.setPattern(e, u); } }); continue;
       }
+      if (k === 'Islands') { const v = yield* askIsl(h.isl); if (v != null) { cad.commit('HATCHEDIT', () => { for (const e of L) { H.setIsl(e, v); if (doc.touch) doc.touch(e); } }); cad.print(CAD.t(`Kiểu đảo: ${ISL[v]}, diện tích = ${G.fmt(E.area(h), cad.prec)}`)); } continue; }
+      if (k === 'Origin') { const o = yield* askOrigin(h.org || { x: 0, y: 0 }); if (o) cad.commit('HATCHEDIT', () => { for (const e of L) { e.org = orgOf(o, e.loops); if (doc.touch) doc.touch(e); } }); continue; }
       if (k === 'Scale') { const v = yield N('Tỉ lệ mẫu', { def: h.scale || 1 }); if (typeof v === 'number' && v > 0) cad.commit('HATCHEDIT', () => { for (const e of L) e.scale = v; }); continue; }
       if (k === 'ANgle') { const v = yield A('Góc mẫu', { def: +G.deg(h.ang || 0).toFixed(6) }); if (typeof v === 'number') cad.commit('HATCHEDIT', () => { for (const e of L) e.ang = G.rad(v); }); continue; }
       if (k === 'ADd') {
         const r = yield* hatchBounds(cad, h); if (!r) continue; const cur = H.polys(h), fresh = r.loops;
         if (r.assoc.seeds.some((p) => H.inside(cur, p))) { cad.print('Vùng này đã được tô.', 'err'); continue; }
         // vòng mới trùng một vòng đang có (tô vào đảo của chính mặt cắt): hai vòng khử nhau
-        const same = (x, y) => { const a = H.bboxOf({ loops: [x] }), b = H.bboxOf({ loops: [y] }), t = 5e-3 * (a.maxx - a.minx + a.maxy - a.miny); /* cung chia đoạn từ điểm đầu khác nhau: khung lệch chút ít */ return ['minx', 'miny', 'maxx', 'maxy'].every((c) => Math.abs(a[c] - b[c]) <= t) && Math.abs(Math.abs(H.loopArea(x)) - Math.abs(H.loopArea(y))) <= 1e-6 * Math.abs(H.loopArea(x)); };
-        const next = h.loops.slice(); for (const l of fresh) { const i = next.findIndex((x) => same(x, l)); if (i >= 0) next.splice(i, 1); else next.push(l); }
+        const next = H.mergeLoops(h.loops, fresh, h.isl || 0);
         if (!next.length) { cad.print('Phải còn ít nhất một đường bao.', 'err'); continue; }
-        const was = h.assoc, by = H.srcMap(h, doc); for (const id of [...r.assoc.src, ...r.assoc.sel]) by.set(id, doc.get(id));
+        const was = h.assoc, by = H.srcMap(h, doc); for (const id of [...r.assoc.src, ...r.assoc.sel, ...(r.assoc.opt || [])]) by.set(id, doc.get(id));
         cad.commit('HATCHEDIT', () => { h.loops = next; if (was) H.relink(h, by, doc); if (doc.touch) doc.touch(h); }); if (was && !h.assoc) cad.print(lost);
         cad.print(`Mặt cắt có ${h.loops.length} đường bao, diện tích = ${G.fmt(E.area(h), cad.prec)}`); continue;
       }
       if (k === 'Remove') {
         const p = yield P('Chọn đường bao cần bỏ (đảo hoặc vùng)', { nosnap: true }); if (!isPt(p)) continue;
-        const pls = H.polys(h); let bi = -1, bd = Infinity; pls.forEach((q, i) => { for (let j = 0; j < q.length; j++) { const d = G.distToSeg(p, q[j], q[(j + 1) % q.length]); if (d < bd) { bd = d; bi = i; } } });
+        const pls = H.allPolys(h), eff = new Set(H.effLoops(h)); let bi = -1, bd = Infinity; pls.forEach((q, i) => { if (!eff.has(h.loops[i])) return; for (let j = 0; j < q.length; j++) { const d = G.distToSeg(p, q[j], q[(j + 1) % q.length]); if (d < bd) { bd = d; bi = i; } } });
         const nest = H.nesting(pls), rm = new Set([bi]); if (nest[bi].length % 2 === 0) nest.forEach((x, i) => { if (x.includes(bi)) rm.add(i); }); // bỏ một vùng: bỏ cả các đảo bên trong
-        const next = h.loops.filter((_, i) => !rm.has(i)); if (!next.length) { cad.print('Phải còn ít nhất một đường bao.', 'err'); continue; }
+        const next = H.setIsl({ loops: h.loops.filter((_, i) => !rm.has(i)), isl: h.isl ? 0 : 1 }, h.isl).loops; if (!next.length || next.every(H.isText)) { cad.print('Phải còn ít nhất một đường bao.', 'err'); continue; }
         const was = h.assoc, all = [...H.srcMap(h, doc).values()], keep = new Set(next.flatMap((l) => H.loopSources(l, all, doc)));
         cad.commit('HATCHEDIT', () => { h.loops = next; if (was) H.relink(h, new Map([...keep].map((e) => [e.id, e])), doc); if (doc.touch) doc.touch(h); }); if (was && !h.assoc) cad.print(lost);
         cad.print(`Mặt cắt có ${h.loops.length} đường bao, diện tích = ${G.fmt(E.area(h), cad.prec)}`); continue;
@@ -2162,12 +2178,17 @@
       if (k === 'recreate Boundary') {
         const y = yield K('Liên kết mặt cắt với đường bao mới?', ['Yes', 'No'], { def: 'No' }); if (!y) continue; const made = [];
         cad.commit('HATCHEDIT', () => {
-          for (const l of h.loops) made.push(doc.add({ type: 'pline', closed: true, pts: l.map((q) => ({ x: q.x, y: q.y, b: q.b || 0 })) }, true));
+          for (const l of h.loops.filter((l) => !H.isText(l))) made.push(doc.add({ type: 'pline', closed: true, pts: l.map((q) => ({ x: q.x, y: q.y, b: q.b || 0 })) }, true));
           if (y === 'Yes') { h.assoc = { seeds: [], outer: [], src: [], sel: made.map((e) => e.id) }; H.stampAssoc(h, byAll(), doc); }
         });
         cad.print(`Đã tạo ${made.length} đa tuyến đường bao.`); continue;
       }
     }
+  });
+  def('HPISLANDDETECTION', ['KIEUDAO'], 'Kiểu đảo của mặt cắt mới (Normal, Outer, Ignore)', function* (cad) { const v = yield* askIsl(vars.hpIsl); if (v != null) { vars.hpIsl = v; cad.print(CAD.t(`Kiểu đảo của mặt cắt mới: ${ISL[v]}.`)); } });
+  def('HPORIGIN', ['GOCMAU'], 'Gốc mẫu tô mặc định của bản vẽ', function* (cad) {
+    const o = cad.doc.hpOrg || { x: 0, y: 0 }, r = yield P(CAD.t('Gốc mẫu tô hiện tại: ') + `${G.fmt(o.x, 4)}, ${G.fmt(o.y, 4)}`, { keywords: ['World zero'] });
+    if (r === 'World zero') delete cad.doc.hpOrg; else if (isPt(r)) cad.doc.hpOrg = { x: r.x, y: r.y };
   });
   def('GRADIENT', ['GD', 'TOMAU'], 'Tô chuyển màu (gradient) cho vùng kín', function* (cad) { yield* hatchCmd(cad, true); });
   def('PATLOAD', ['NAPMAU', 'HPLOAD'], 'Nạp mẫu mặt cắt từ file .pat', function* (cad) {
@@ -2827,9 +2848,10 @@
     const k = yield K('Tham số', kws, { def: kws[0] }); if (!k) return;
     if (k === 'Parameter') { // tham số theo đồ thị AutoCAD: gọi theo tên
       const nm = (q) => q.label || q.name || '#' + q.id, V = B.agRun(DB, e1, cad.doc, DB.ents).vals, F = (v) => G.fmt(v, 6);
-      const tx = (q) => { const v = V[q.id]; return q.t === 'flip' ? CAD.t(v ? 'Có' : 'Không') : q.t === 'rot' ? F(G.deg(v)) + '°' : q.t === 'lin' ? F(v) : q.t === 'xy' ? F(v.x * B.xySign(q, 'x')) + ',' + F(v.y * B.xySign(q, 'y')) : F(v.x) + ',' + F(v.y); }; cad.print(CAD.t('Tham số: ') + AP.map((q) => `${nm(q)} = ${tx(q)}`).join(', '));
+      const tx = (q) => { const v = V[q.id]; return q.t === 'flip' ? CAD.t(v ? 'Có' : 'Không') : q.t === 'rot' ? F(G.deg(v)) + '°' : q.t === 'lin' ? F(v) : q.t === 'pol' ? F(v.d) + ' < ' + F(G.deg(v.a)) + '°' : q.t === 'xy' ? F(v.x * B.xySign(q, 'x')) + ',' + F(v.y * B.xySign(q, 'y')) : F(v.x) + ',' + F(v.y); }; cad.print(CAD.t('Tham số: ') + AP.map((q) => `${nm(q)} = ${tx(q)}`).join(', '));
       const n = AP.length === 1 ? nm(AP[0]) : yield T('Tên tham số:', { def: nm(AP[0]) }); if (typeof n !== 'string') return; const q = AP.find((x) => nm(x).toUpperCase() === n.trim().toUpperCase()); if (!q) { cad.print(CAD.t(`Không có tham số "${n}".`), 'err'); return; } let v = V[q.id];
       if (q.t === 'flip') v = !v; else if (q.t === 'lin') { v = yield D2('Khoảng cách', { def: v }); if (typeof v !== 'number' || !(v > 0)) return; } else if (q.t === 'rot') { v = yield A('Góc', { def: G.deg(v) }); if (typeof v !== 'number') return; v = G.normAng(G.rad(v)); }
+      else if (q.t === 'pol') { const r = yield D2('Khoảng cách', { def: v.d }); if (typeof r !== 'number' || !(r > 0)) return; const a = yield A('Góc', { def: G.deg(v.a) }); if (typeof a !== 'number') return; v = { d: r, a: G.normAng(G.rad(a)) }; }
       else { const sx = q.t === 'xy' ? B.xySign(q, 'x') : 1, sy = q.t === 'xy' ? B.xySign(q, 'y') : 1, x = yield N('Giá trị X', { def: v.x * sx }); if (typeof x !== 'number') return; const y = yield N('Giá trị Y', { def: v.y * sy }); if (typeof y !== 'number') return; v = { x: x * sx, y: y * sy }; }
       cad.commit('DYNPROP', () => { cad.doc.touch(e); B.linkRef(e, cad.doc); B.keepPlace(e, cad.doc, () => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [q.id]: v }) }); }); }); return;
     }
@@ -2838,7 +2860,7 @@
       cad.print(CAD.t('Tham số kích thước: ') + L.map((q) => `${q.n} = ${tx(V.get(q.n.toUpperCase()))}`).join(', '));
       if (cp.lock) { cad.print('Khối có bảng thuộc tính chưa đọc được: không đổi được tham số.', 'err'); return; }
       if (cp.table) {
-        const cur = B.cpRow(CR, e), R = cp.table.rows; cad.print(CAD.t('Bảng thuộc tính: ') + R.map((r, i) => `${i + 1}. ${i === cur ? '*' : ''}${r.map(tx).join(' · ')}`).join(', '));
+        const cur = B.cpRow(CR, e), R = cp.table.rows; cad.print(CAD.t('Bảng thuộc tính: ') + R.map((r, i) => `${i + 1}. ${i === cur ? '*' : ''}${r.map(B.cellText).join(' · ')}`).join(', '));
         const t = yield T('Dòng của bảng (số thứ tự hoặc giá trị cột đầu):', { def: cur < 0 ? '1' : String(cur + 1) }); if (typeof t !== 'string' || !t.trim()) return; const r = R.find((q) => String(tx(q[0])).toUpperCase() === t.trim().toUpperCase()) || R[parseInt(t, 10) - 1]; if (!r) { cad.print(CAD.t(`Không có dòng "${t}".`), 'err'); return; } set = Object.fromEntries(cp.table.cols.map((n, i) => [n, r[i]]));
       } else {
         const n = L.length === 1 ? L[0].n : yield T('Tên tham số:', { def: L[0].n }); if (typeof n !== 'string') return; const q = L.find((x) => x.n.toUpperCase() === n.trim().toUpperCase()); if (!q) { cad.print(CAD.t(`Không có tham số "${n}".`), 'err'); return; }
@@ -3229,11 +3251,12 @@
   };
   const T_ = T;
   def('BTABLE', ['BANGTHUOCTINH'], 'Bảng thuộc tính của khối: mỗi dòng một bộ kích thước', function* (cad) {
-    if (!inBedit(cad)) return; const C = CAD.Cons, d = cad.doc, cp = C.cpOf(d); if (!cp.vars.length) { cad.print('Khối chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.', 'err'); return; }
+    if (!inBedit(cad)) return; const C = CAD.Cons, d = cad.doc, AG = CAD.Blocks.agCols(d.edit.dyn); let cp = C.cpOf(d); if (!cp.vars.length && !AG.length) { cad.print('Khối chưa có tham số kích thước. Dùng DIMCONSTRAINT để thêm.', 'err'); return; }
+    if (!cp.vars.length) { cad.commit('BTABLE', () => { C.addText(d, 'Ten', ''); }); cad.print('Đã thêm cột chữ "Ten" để đặt tên cho từng dòng.'); cp = C.cpOf(d); }
     let T = cp.table;
     if (!T) { const p = yield P('Vị trí của bảng thuộc tính'); if (!isPt(p)) return; const g = yield K('Hiện grip chọn dòng ở tham chiếu', ['Yes', 'No'], { def: 'Yes' }); if (!g) return; T = Object.assign({ cols: [], rows: [], at: { x: p.x, y: p.y }, name: 'Block Table1' }, g === 'Yes' ? { gp: { x: p.x, y: p.y } } : {}); }
     if (cad.ui && cad.ui.btableDialog) { cad.ui.btableDialog(T); return; }
-    const c = yield T_('Các cột (tên tham số), cách nhau dấu ;', { def: (T.cols.length ? T.cols.map((n) => CAD.Blocks.colName({ dyn: d.edit.dyn }, n)) : cp.vars.filter((q) => q.id != null).map((q) => q.n)).join('; ') }); if (typeof c !== 'string') return; const cols = c.split(';').map((s) => s.trim()).filter(Boolean), rows = [];
+    const c = yield T_('Các cột (tên tham số), cách nhau dấu ;', { def: (T.cols.length ? T.cols.map((n) => CAD.Blocks.colName({ dyn: d.edit.dyn }, n)) : [...cp.vars.filter((q) => q.id != null).map((q) => q.n), ...AG.map((n) => CAD.Blocks.colName({ dyn: d.edit.dyn }, n))]).join('; ') }); if (typeof c !== 'string') return; const cols = c.split(';').map((s) => s.trim()).filter(Boolean), rows = [];
     for (;;) { const r = yield T_(CAD.t(`Dòng ${rows.length + 1}, các ô cách nhau dấu ; (Enter để kết thúc)`), { def: '' }); if (typeof r !== 'string' || !r.trim()) break; rows.push(r.split(';').map((s) => s.trim())); }
     let er = null; cad.commit('BTABLE', () => { er = C.setTable(d, rows.length ? Object.assign({}, T, { cols, rows }) : null); }); if (er) cad.print(er, 'err'); else cad.print(rows.length ? CAD.t(`Bảng thuộc tính: ${rows.length} dòng.`) : 'Đã bỏ bảng thuộc tính.', 'ok');
   });

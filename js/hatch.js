@@ -109,10 +109,77 @@
     }
     return out;
   };
-  const polys = (h) => h.loops.map(loopPts);
+  /* Kiểu đảo như AutoCAD (mã 75): h.isl = 0/không có: Normal (chẵn–lẻ), 1: Outer (chỉ tô vùng ngoài cùng), 2: Ignore (tô cả các đảo).
+     Mọi vòng dò được đều giữ lại, kể cả đảo nằm trong đảo; vai trò ghi ở điểm đầu của vòng (f, theo bit của mã 92):
+     1 biên ngoài, 16 đảo ngoài cùng, 0 vòng sâu hơn, 8 khung chữ. Không có f: tính theo bậc lồng nhau. */
+  const allPolys = (h) => h.loops.map(loopPts);
+  const isText = (l) => !!(l[0] && l[0].f & 8);
+  const setF = (l, f) => { const p = Object.assign({}, l[0]); if (f == null) delete p.f; else p.f = f; return [p, ...l.slice(1)]; };
+  /** Vai trò của từng vòng */
+  function roles(loops) {
+    const need = loops.some((l) => l[0] && l[0].f == null); if (!need) return loops.map((l) => l[0].f);
+    const ix = loops.map((_, i) => i).filter((i) => !isText(loops[i])), N = ix.length > 1500 ? ix.map((_, k) => (k ? [0] : [])) : nesting(ix.map((i) => loopPts(loops[i]))); // quá nhiều vòng: vòng đầu là biên ngoài
+    const out = loops.map((l) => (l[0] ? l[0].f : 0)); ix.forEach((i, k) => { if (out[i] == null) out[i] = [1, 16][N[k].length] || 0; }); return out;
+  }
+  const EFF = new WeakMap();
+  /** Các vòng có hiệu lực theo kiểu đảo: tô chẵn–lẻ các vòng này ra đúng vùng AutoCAD tô */
+  function effLoops(h) {
+    const isl = h.isl || 0, L = h.loops; if (!isl && !L.some(isText)) return L;
+    const c = EFF.get(L); if (c && c.isl === isl && c.n === L.length) return c.out;
+    const R = isl ? roles(L) : null; let out = L.filter((l, i) => !isText(l) && (!isl || R[i] & 1 || (isl === 1 && R[i] & 16)));
+    if (isl !== 2 && out.length < L.length) { // chữ: luôn chừa ra; khung nằm trong đảo (chỗ không tô) thì bỏ, khung cắt ngang biên cũng bỏ
+      const T = L.filter(isText); if (T.length) { const pl = out.map(loopPts); out = out.concat(T.filter((l) => l.every((p) => inside(pl, p)))); }
+    }
+    EFF.set(L, { isl, n: L.length, out }); return out;
+  }
+  const polys = (h) => effLoops(h).map(loopPts);
+  /** Hai vòng có cùng hình không (cung chia đoạn từ điểm đầu khác nhau: khung lệch chút ít) */
+  const shape = (l) => { const b = G.bboxEmpty(); for (const p of loopPts(l)) G.bboxAdd(b, p); return { b, s: Math.abs(loopArea(l)) }; };
+  const sameLoop = (x, y) => sameShape(shape(x), shape(y));
+  const sameShape = (x, y) => { const a = x.b, b = y.b, s = x.s, t = 5e-3 * (a.maxx - a.minx + a.maxy - a.miny); return ['minx', 'miny', 'maxx', 'maxy'].every((c) => Math.abs(a[c] - b[c]) <= t) && Math.abs(s - y.s) <= 1e-6 * s; };
+  /** Thêm các vòng của một vùng (có f) vào danh sách: vòng trùng một vòng đang có hiệu lực thì hai vòng khử nhau (tô vào đảo của chính mặt cắt) */
+  function mergeLoops(list, fresh, isl) {
+    const on = (l) => !isText(l) && (!isl || !!(l[0].f & (isl === 1 ? 17 : 1))); let next = list.slice(), hit = false;
+    if (isl && next.some((l) => l[0].f == null)) { const R = roles(next); next = next.map((l, i) => setF(l, R[i])); }
+    const SH = new Map(), sh = (l) => { let q = SH.get(l); if (!q) SH.set(l, (q = shape(l))); return q; };
+    if (!next.length) next = fresh.slice();
+    else for (const l of fresh) {
+      const i = next.findIndex((x) => isText(x) === isText(l) && sameShape(sh(x), sh(l))); if (i < 0) { next.push(l); continue; }
+      if (isText(l) || !(l[0].f & (isl === 2 ? 1 : 17))) continue; hit = true; if (on(next[i])) next.splice(i, 1); else next[i] = l;
+    }
+    if (hit && isl === 1) { const A = next.filter(on), N = nesting(A.map(loopPts)); A.forEach((l, k) => { next[next.indexOf(l)] = setF(l, N[k].length % 2 ? 16 : 1); }); }
+    return isl ? next : next.map((l) => (isText(l) || l[0].f == null ? l : setF(l)));
+  }
+  /** Đổi kiểu đảo: tính lại vai trò của các vòng */
+  function setIsl(h, v) {
+    v = v === 1 || v === 2 ? v : 0; if ((h.isl || 0) === v) return h; const L = h.loops.map((l) => (isText(l) ? l : setF(l))), R = v ? roles(L) : null;
+    h.loops = L.map((l, i) => (!v || isText(l) ? l : setF(l, R[i]))); if (v) h.isl = v; else delete h.isl; if (h.assoc && h.assoc.hs) h.assoc.hs = loopsKey(h); return h;
+  }
+  /** Khung chữ (nới 0,25 chiều cao chữ như AutoCAD) của chữ, kích thước, chữ trong khối */
+  function textLoops(e, doc, depth = 0) {
+    const box = (t) => { // góc theo thứ tự dưới trái, dưới phải, trên phải, trên trái; đáy đã chừa sẵn 0,25h cho nét móc (g, p, y…)
+      if (!t.h || !String(t.text == null ? '' : t.text).trim()) return []; const c = E.textCorners(t), k = 0.25 * t.h, r = t.rot || 0, low = /[gjpqyQ,;()\[\]{}|_\u1EA0-\u1EF9]/.test(t.text) ? k : 0;
+      const mv = (p, x, y) => { const d = G.rot({ x, y }, { x: 0, y: 0 }, r); return { x: p.x + d.x, y: p.y + d.y, b: 0 }; }; const L = [mv(c[0], -k, -low), mv(c[1], k, -low), mv(c[2], k, k), mv(c[3], -k, k)]; L[0].f = 8; return [L];
+    };
+    if (e.type === 'text') return e.hidden ? [] : box(e);
+    if (e.type === 'dim') return E.dimGeom(e, E.dimSt(doc, e)).texts.filter((t) => t.s).flatMap((t) => box({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }));
+    if (e.type === 'insert' && depth < 4) { const b = doc && doc.blocks[String(e.name).toUpperCase()]; if (!b || !b.ents || b.ents.length > 5000 || !b.ents.some((x) => /^(text|dim|insert|attdef)$/.test(x.type))) return []; return E.explode(e, doc).filter((x) => /^(text|dim|insert)$/.test(x.type)).flatMap((x) => textLoops(x, doc, depth + 1)); }
+    return [];
+  }
+  /** Dò vùng quanh điểm pt: các vòng có vai trò (biên ngoài, đảo, đảo sâu, chữ) và id của đối tượng chỉ góp đảo sâu hoặc chữ (opt).
+   *  texts: đối tượng có thể chứa chữ */
+  function findRegion(doc, pt, ents, opt, texts) {
+    const r = findBoundary(doc, pt, ents, opt); if (!r) return null; const deep = r.deep || { loops: [], src: [] };
+    const L = [...r.loops.map((l, i) => setF(l, i ? 16 : 1)), ...deep.loops.map((l) => setF(l, 0))], ids = new Set(deep.src); let pl = null;
+    for (const e of texts || []) {
+      const b = E.bbox(e, doc), B = r.ptsBox; if (!b || b.minx > B.maxx || b.maxx < B.minx || b.miny > B.maxy || b.maxy < B.miny) continue;
+      for (const l of textLoops(e, doc)) { if (!pl) pl = L.map(loopPts); if (!l.every((p) => inside([pl[0]], p))) continue; const q = l.map((p) => inside(pl, p)); if (q.some((x) => x !== q[0])) continue; L.push(l); if (!r.src.includes(e.id)) ids.add(e.id); } // chữ cắt ngang biên: không chừa
+    }
+    return Object.assign({}, r, { all: L, opt: [...ids] });
+  }
   const pathOf = (ctx, h) => {
     ctx.beginPath();
-    for (const loop of h.loops) {
+    for (const loop of effLoops(h)) {
       const n = loop.length; if (n < 2) continue;
       ctx.moveTo(loop[0].x, loop[0].y);
       for (let i = 0; i < n; i++) {
@@ -162,6 +229,19 @@
   /** Khoảng cách nhỏ nhất giữa các đường mẫu (để quyết định vẽ chi tiết hay tô mờ) */
   const minSpacing = (h) => { const f = patOf(h).f; if (!f) return Infinity; return Math.min(...f.map((x) => Math.abs(x[4]) || Infinity)) * (h.scale || 1); };
 
+  /** Gốc mẫu tô theo khung của các vòng: corner 'BL' | 'BR' | 'TR' | 'TL' | 'C' (HPORIGINMODE của AutoCAD) */
+  const cornerOf = (loops, c) => { const b = bboxOf({ loops }); return c === 'C' ? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 } : { x: c[1] === 'L' ? b.minx : b.maxx, y: c[0] === 'B' ? b.miny : b.maxy }; };
+  /** Tách gốc mẫu khỏi định nghĩa đọc từ file: các đường của mẫu có trong thư viện lệch chung một đoạn → { org, pdef } hoặc null */
+  function splitOrigin(pat, pdef, scale, ang) {
+    const P = PATTERNS[String(pat || '').toUpperCase()]; if (!P || !P.f || P.f.length !== pdef.length) return null; let d0 = null, k = 1;
+    for (let i = 0; i < pdef.length; i++) { // tỉ số cỡ mẫu (acad.pat hệ inch / acadiso.pat): theo bước giữa các đường
+      const a = P.f[i], b = pdef[i]; if (Math.abs(Math.sin(G.rad(a[0] - b[0]))) > 1e-6 || a.length !== b.length || !(Math.abs(a[4]) > 1e-9)) return null;
+      const r = Math.abs(b[4] / a[4]); if (!i) k = r; else if (Math.abs(r - k) > 1e-4 * k) return null;
+      const d = { x: b[1] - a[1] * k, y: b[2] - a[2] * k }; if (!d0) d0 = d; else if (G.dist(d, d0) > 1e-4 * k * (1 + Math.abs(a[4])) + 1e-9 * G.len(d0)) return null;
+    }
+    if (!d0 || G.len(d0) * scale < 1e-9) return null;
+    return { org: G.rot({ x: d0.x * scale, y: d0.y * scale }, { x: 0, y: 0 }, ang), pdef: pdef.map((f) => [f[0], f[1] - d0.x, f[2] - d0.y, ...f.slice(3)]) };
+  }
   /** Đoạn thẳng mẫu đã cắt theo vùng (dùng cho xuất DXF/SVG/EXPLODE) */
   function segments(h, limit = 200000) {
     const pls = polys(h); const bb = bboxOf(h);
@@ -223,8 +303,8 @@
   };
   /** Diện tích vùng theo quy tắc chẵn-lẻ (vòng lồng nhau xen kẽ cộng/trừ) */
   const areaOf = (h) => {
-    const pl = polys(h);
-    return h.loops.reduce((s, l, i) => { const depth = pl.filter((q, j) => j !== i && inside([q], G.mid(pl[i][0], pl[i][1] || pl[i][0]))).length; return s + (depth % 2 ? -1 : 1) * Math.abs(loopArea(l)); }, 0);
+    const L = effLoops(h), pl = L.map(loopPts);
+    return L.reduce((s, l, i) => { const depth = pl.filter((q, j) => j !== i && inside([q], G.mid(pl[i][0], pl[i][1] || pl[i][0]))).length; return s + (depth % 2 ? -1 : 1) * Math.abs(loopArea(l)); }, 0);
   };
   const bboxOf = (h) => { const b = G.bboxEmpty(); for (const pts of polys(h)) for (const p of pts) G.bboxAdd(b, p); return b; };
 
@@ -322,7 +402,9 @@
     const ids = (c) => { const a = []; for (let j = 0; j < c; j++) a.push(ents[R[k + j]].id); k += c; return a; };
     const src = ids(R[k++]); const out = ids(R[k++]); const area = R[k++];
     const res = { loops, src, outer: out, area };
-    Object.defineProperty(res, 'ptsBox', { value: { minx: R[k], miny: R[k + 1], maxx: R[k + 2], maxy: R[k + 3] }, enumerable: false }); return res;
+    Object.defineProperty(res, 'ptsBox', { value: { minx: R[k], miny: R[k + 1], maxx: R[k + 2], maxy: R[k + 3] }, enumerable: false }); k += 4;
+    const nd = R[k++]; if (nd) { const D2 = []; for (let i = 0; i < nd; i++) { const c = R[k++], L = []; for (let j = 0; j < c; j++) { L.push({ x: R[k], y: R[k + 1], b: R[k + 2] }); k += 3; } D2.push(L); } res.deep = { loops: D2, src: ids(R[k++]) }; }
+    return res;
   }
   // số nét nguyên thủy tối đa của một lần dò (findBoundary.tooBig: số nét khi vượt): bản JS / bản Rust (~1,3 triệu nét ≈ 10 s, 700 MB)
   findBoundary.MAXP = 250000; findBoundary.MAXP_RS = 1500000;
@@ -455,14 +537,16 @@
     }
     if (!best) return null;
     // 8. Đảo: đường bao ngoài (CW) của các thành phần nằm trong
-    let isl = faces.filter((f) => f.area < -1e-12 && -f.area < best.area && inside([best.pts], f.pts[0]) && (outer || !inside([f.pts], pt))
+    const isl0 = faces.filter((f) => f.area < -1e-12 && -f.area < best.area && inside([best.pts], f.pts[0]) && (outer || !inside([f.pts], pt))
       && f.pts.every((p) => inside([best.pts], p) || best.pts.some((q) => G.eq(p, q, 1e-6))));
-    isl = isl.filter((f) => !isl.some((g) => g !== f && -g.area > -f.area && inside([g.pts], f.pts[0])));
+    const isl = isl0.filter((f) => !isl0.some((g) => g !== f && -g.area > -f.area && inside([g.pts], f.pts[0])));
     const loops = [best.loop, ...isl.map((f) => f.loop)];
     const src = new Set(best.src); for (const f of isl) for (const id of f.src) src.add(id);
     const ptsBox = G.bboxEmpty(); for (const p of best.pts) G.bboxAdd(ptsBox, p); // khung của vùng (đảo nằm trong) — cho findBoundary dò theo khung
     const res = { loops, src: [...src], outer: [...best.src], area: best.area + isl.reduce((s, f) => s + f.area, 0) };
-    Object.defineProperty(res, 'ptsBox', { value: ptsBox, enumerable: false }); return res;
+    Object.defineProperty(res, 'ptsBox', { value: ptsBox, enumerable: false });
+    if (isl.length < isl0.length) { const D = isl0.filter((f) => !isl.includes(f)), ds = new Set(); for (const f of D) for (const id of f.src) if (!src.has(id)) ds.add(id); res.deep = { loops: D.map((f) => f.loop), src: [...ds] }; } // đảo nằm trong đảo (kiểu Normal)
+    return res;
   }
 
   /** Đường bao từ đối tượng kín đã chọn (đa tuyến kín, đường tròn) */
@@ -515,9 +599,9 @@
   E.transform = (e, m) => {
     if (e.type !== 'hatch') return base.transform(e, m);
     const M = CAD.M; const det = M.det(m); const mir = det < 0;
-    e.loops = e.loops.map((l) => l.map((p) => { const q = M.apply(m, p); return { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; }));
+    e.loops = e.loops.map((l) => l.map((p) => { const q = M.apply(m, p), r = { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; if (p.f != null) r.f = p.f; return r; }));
     e.org = M.apply(m, e.org || { x: 0, y: 0 });
-    if (e.assoc && e.assoc.seeds) e.assoc.seeds = e.assoc.seeds.map((p) => M.apply(m, p));
+    if (e.assoc && e.assoc.seeds) e.assoc = Object.assign({}, e.assoc, { seeds: e.assoc.seeds.map((p) => M.apply(m, p)) }); // không ghi đè: bản sao nông (bung khối) dùng chung assoc với định nghĩa
     if (!isSolid(e)) e.scale = (e.scale || 1) * Math.sqrt(Math.abs(det));
     if (!mir) { const v = M.vec(m, { x: 1, y: 0 }); e.ang = G.normAng((e.ang || 0) + Math.atan2(v.y, v.x)); }
     return e;
@@ -534,7 +618,7 @@
 
   /* ---------- Mặt cắt liên kết: tự dò lại đường bao khi đối tượng biên thay đổi ---------- */
   const hash = (str) => { let h1 = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h1 ^= str.charCodeAt(i); h1 = Math.imul(h1, 16777619); } return (h1 >>> 0).toString(36) + ':' + str.length; };
-  const geomKey = (e) => { const o = Object.assign({}, e); delete o.id; delete o.color; delete o.tr; delete o.lt; delete o.lw; delete o.layer; delete o.lts; return JSON.stringify(o); };
+  const geomKey = (e) => { const o = Object.assign({}, e); delete o.id; delete o.bk; delete o.et; delete o.color; delete o.tr; delete o.lt; delete o.lw; delete o.layer; delete o.lts; return JSON.stringify(o); };
   /** Dấu nhận biết hình của định nghĩa khối (kể cả khối lồng); nhớ lại tới khi doc.blockVer đổi */
   const blkKeys = new WeakMap();
   function blkKey(name, doc, depth = 0) {
@@ -546,23 +630,25 @@
   const srcKey = (e, doc, depth = 0) => (e.type === 'insert' ? geomKey(e) + '#' + blkKey(e.name, doc, depth) : geomKey(e));
   const insMat = (e, doc) => { const b = doc && doc.blocks[String(e.name).toUpperCase()]; return b && CAD.Blocks ? CAD.Blocks.insMatrix(e, b) : null; };
   const srcIds = (a) => [...new Set([...(a.src || []), ...(a.sel || [])])];
+  /** Đối tượng biên bắt buộc và đối tượng chỉ góp đảo sâu, chữ (opt: mất đi thì bỏ qua, không mất liên kết) */
+  const linkEnts = (a, byId) => [...srcIds(a).map((id) => byId.get(id)), ...(a.opt || []).map((id) => byId.get(id)).filter(Boolean)];
   const loopsKey = (h) => hash(JSON.stringify(h.loops));
   /** Ghi dấu hiện trạng (biên + mặt cắt) sau khi tạo/cập nhật */
   function stampAssoc(h, byId, doc) {
     const a = h.assoc; if (!a) return h;
-    const ents = srcIds(a).map((id) => byId.get(id)).filter(Boolean);
+    const ents = linkEnts(a, byId).filter(Boolean); if (a.opt && !a.opt.length) delete a.opt;
     a.sig = hash(ents.map((e) => srcKey(e, doc)).join('|')); a.hs = loopsKey(h);
-    delete a.im; for (const e of ents) if (e.type === 'insert') { const m = insMat(e, doc); if (m) (a.im = a.im || {})[e.id] = m; } // vị trí khối: khối dời/xoay thì điểm chọn đi theo
-    let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); a.bb = G.bboxValid(b) ? b : null;
+    delete a.im; for (const id of [...srcIds(a), ...(a.opt || [])]) { const e = byId.get(id); if (e && e.type === 'insert') { const m = insMat(e, doc); if (m) (a.im = a.im || {})[id] = m; } } // vị trí khối: khối dời/xoay thì điểm chọn đi theo
+    let b = G.bboxEmpty(); for (const e of ents) if (!(a.opt || []).includes(e.id)) b = G.bboxUnion(b, E.bbox(e, doc)); a.bb = G.bboxValid(b) ? b : null;
     return h;
   }
   /** Dò lại đường bao từ điểm chọn + đối tượng biên. Trả về loops hoặc null */
   function rebuildLoops(h, byId, doc) {
-    const a = h.assoc; const loops = [];
+    const a = h.assoc, isl = h.isl || 0; let loops = []; const extra = (a.opt || []).map((id) => byId.get(id)).filter(Boolean);
     const pickEnts = (a.src || []).map((id) => byId.get(id));
     const selEnts = (a.sel || []).map((id) => byId.get(id));
     if (pickEnts.some((e) => !e) || selEnts.some((e) => !e)) return null;
-    if (selEnts.length) { const r = selLoops(selEnts, doc); if (!r || selEnts.some((e) => !r.ids.has(e.id))) return null; loops.push(...r.loops); }
+    if (selEnts.length) { const r = selLoops(selEnts, doc); if (!r || selEnts.some((e) => !r.ids.has(e.id))) return null; loops.push(...r.loops); if (isl) { const old = h.loops.filter((l) => !isText(l)), R = !(a.seeds || []).length && old.length === loops.length && r.ids.size === loops.length ? roles(old) : roles(loops); loops = loops.map((l, i) => setF(l, R[i])); } }
     const self = a.hs && loopsKey(h) !== a.hs; // mặt cắt đã được biến đổi cùng biên: điểm chọn đã đi theo
     const carry = (k) => { // biên ngoài chỉ gồm (các) khối cùng dời/xoay/co giãn như nhau → biến đổi của khối
       const o = a.outer && a.outer[k]; if (self || !a.im || !o || !o.length) return null; let D = null;
@@ -580,18 +666,20 @@
         const f = (v, o0, o1, n0, n1) => (o1 - o0 > 1e-9 ? n0 + (v - o0) * (n1 - n0) / (o1 - o0) : v + (n0 - o0));
         return { x: f(p.x, ob.minx, ob.maxx, nb.minx, nb.maxx), y: f(p.y, ob.miny, ob.maxy, nb.miny, nb.maxy) };
       };
-      const newSeeds = [];
+      const newSeeds = [], cand = pickEnts.concat(extra.filter((e) => e.type !== 'text' && e.type !== 'dim'));
       for (let k = 0; k < a.seeds.length; k++) {
         const sd = a.seeds[k]; const opt = a.outer && a.outer[k] ? { outer: a.outer[k] } : null;
         const mv = carry(k), s0 = mv ? CAD.M.apply(mv, sd) : sd;
-        let res = findBoundary(doc, s0, pickEnts, opt), used = s0;
-        if (!res && !mv) { const q = mapPt(sd); if (q) { res = findBoundary(doc, q, pickEnts, opt); used = q; } }
+        let res = findRegion(doc, s0, cand, opt), used = s0;
+        if (!res && !mv) { const q = mapPt(sd); if (q) { res = findRegion(doc, q, cand, opt); used = q; } }
         if (!res) return null;
-        loops.push(...res.loops); newSeeds.push(used);
+        newSeeds.push(used); if (loops.length && inside(polys({ loops, isl }), used)) continue; // đã nằm trong vùng tô
+        loops = mergeLoops(loops, res.all, isl);
       }
       a.seeds = newSeeds;
     }
-    return loops.length ? loops : null;
+    if (!loops.length) return null; { const pl = loops.map(loopPts); for (const e of new Set([...pickEnts, ...selEnts, ...extra])) for (const l of textLoops(e, doc)) { const q = l.map((p) => inside(pl, p)); if (pl.some((x) => inside([x], l[0])) && q.every((x) => x === q[0])) loops.push(l); } }
+    return loops;
   }
   /** Khoảng cách từ điểm tới nét (không tính vùng tô, chữ bên trong khối) */
   function strokeDist(e, p, doc) {
@@ -606,6 +694,7 @@
   /** Các đối tượng biên tạo nên một vòng: trung điểm mỗi cạnh nằm trên đối tượng nào */
   function loopSources(loop, ents, doc) {
     if (!ents.length) return [];
+    if (isText(loop)) { const c = G.mid(loop[0], loop[2] || loop[0]), t = 1e-6 * (1 + G.dist(loop[0], loop[2] || loop[0])), o = ents.find((e) => textLoops(e, doc).some((l) => G.dist(G.mid(l[0], l[2]), c) <= t)); return o ? [o] : []; }
     const b = G.bboxEmpty(); for (const p of loop) G.bboxAdd(b, p);
     const tol = 1e-6 * (1 + Math.hypot(b.maxx - b.minx, b.maxy - b.miny)); const out = [];
     loop.forEach((p, i) => {
@@ -637,38 +726,62 @@
   /** Dựng liên kết từ đối tượng nguồn của từng vòng (per[i]). Vòng do đúng một đối tượng kín tạo nên → "chọn đối tượng";
    *  còn lại → "chọn điểm" bên trong vùng (điểm gợi ý sds nếu hợp lệ) */
   function assocFrom(e, per, sds, byId, doc) {
-    const sel = [], src = [], seeds = [], outer = [], pls = polys(e), rest = [];
-    e.loops.forEach((l, i) => { const os = per[i]; if (os.length === 1 && loopFromEntity(os[0])) sel.push(os[0].id); else rest.push(i); });
+    const sel = [], src = [], seeds = [], outer = [], pls = allPolys(e), rest = [], isl = e.isl || 0, more = new Set(), R = isl ? roles(e.loops) : null;
+    const lone = e.loops.map((l, i) => isText(l) || (per[i].length === 1 && !!loopFromEntity(per[i][0]))), mix = isl && lone.some((x) => !x), NA = mix ? nesting(pls) : null;
+    const geo = (i) => !mix || lone.every((x, j) => x || (!NA[i].includes(j) && !NA[j].includes(i))); // Outer / Ignore: các vòng lồng nhau đều là đối tượng kín → theo đối tượng; không thì dò lại theo điểm chọn
+    e.loops.forEach((l, i) => { const os = per[i]; if (isText(l)) for (const o of os) more.add(o.id); else if (geo(i) && os.length === 1 && loopFromEntity(os[0])) sel.push(os[0].id); else rest.push(i); });
     if (rest.length) {
       const N = nesting(rest.map((i) => pls[i]));
       for (let a = 0; a < rest.length; a++) {
-        if (N[a].length % 2) continue; const i = rest[a];
-        const isl = rest.filter((_, b) => N[b].length === N[a].length + 1 && N[b].includes(a)), region = [pls[i], ...isl.map((j) => pls[j])];
+        const i = rest[a]; if (isl ? !(R[i] & 1) : N[a].length % 2) { if (isl && !(R[i] & 17)) for (const o of per[i]) more.add(o.id); continue; }
+        const ils = rest.filter((_, b) => (isl ? R[rest[b]] & 16 : N[b].length === N[a].length + 1) && N[b].includes(a)), region = [pls[i], ...ils.map((j) => pls[j])];
         const sd = (sds || []).find((p) => inside(region, p)) || interiorPoint(region); if (!sd) return false;
         seeds.push({ x: sd.x, y: sd.y }); outer.push(per[i].map((o) => o.id));
-        for (const j of [i, ...isl]) for (const o of per[j]) if (!src.includes(o.id)) src.push(o.id);
+        for (const j of [i, ...ils]) for (const o of per[j]) if (!src.includes(o.id)) src.push(o.id);
       }
     }
-    e.assoc = { seeds, outer, src, sel }; stampAssoc(e, byId, doc); return true;
+    const op = [...more].filter((x) => !src.includes(x) && !sel.includes(x)); e.assoc = Object.assign({ seeds, outer, src, sel }, op.length ? { opt: op } : {}); stampAssoc(e, byId, doc); return true;
   }
-  const srcMap = (h, doc) => { const a = h.assoc, m = new Map(); if (a) for (const id of srcIds(a)) { const e = doc.index.get(id); if (e) m.set(id, e); } return m; };
+  /* Mặt cắt liên kết bên trong định nghĩa khối: assoc trỏ tới đối tượng cùng khối theo khoá bk (ngoài bản vẽ: theo id) */
+  const byKey = (list, key = 'bk') => { const m = new Map(); for (const x of list) if (x[key] != null) m.set(x[key], key === 'id' ? x : Object.assign({}, x, { id: x[key] })); return m; };
+  /** Đổi các tham chiếu trong assoc theo bảng to (khoá cũ → khoá mới); thiếu đối tượng biên thì bỏ liên kết */
+  function remapAssoc(list, to, key, doc) {
+    let by = null; for (const h of list) {
+      if (h.type !== 'hatch' || !h.assoc) continue; const a = h.assoc; if (srcIds(a).some((k) => !to.has(k))) { delete h.assoc; continue; }
+      const f = (L) => (L || []).filter((k) => to.has(k)).map((k) => to.get(k)); if (!by) by = byKey(list, key);
+      const n = Object.assign({}, a, { src: f(a.src), sel: f(a.sel), outer: (a.outer || []).map(f), seeds: (a.seeds || []).map((p) => ({ x: p.x, y: p.y })) }); if (a.opt) { n.opt = f(a.opt); if (!n.opt.length) delete n.opt; }
+      h.assoc = n; if (srcIds(n).some((k) => !by.has(k))) { delete h.assoc; continue; } stampAssoc(h, by, doc);
+    }
+  }
+  /** Khối động, ràng buộc trong khối: biên của mặt cắt liên kết đã đổi hình thì dò lại đường bao. list: hình thể hiện của một tham chiếu */
+  function followList(list, doc) {
+    if (!list.some((x) => x.type === 'hatch' && x.assoc)) return list; const by = byKey(list);
+    return list.map((x) => {
+      if (x.type !== 'hatch' || !x.assoc) return x; const s = /#\d+$/.exec(x.bk || ''), k1 = (k) => (s && by.has(k + s[0]) ? k + s[0] : k), a = x.assoc; // bản sao của mảng: biên là bản sao cùng số
+      if (srcIds(a).some((k) => !by.has(k1(k)))) return x; const f = (L) => (L || []).map(k1), n = Object.assign({}, a, { src: f(a.src), sel: f(a.sel), outer: (a.outer || []).map(f), seeds: (a.seeds || []).slice() });
+      if (a.opt) n.opt = f(a.opt); if (a.im) { n.im = {}; for (const k of Object.keys(a.im)) n.im[k1(k)] = a.im[k]; }
+      if (hash(linkEnts(n, by).map((e) => srcKey(e, doc)).join('|')) === a.sig) return x;
+      const L = rebuildLoops(Object.assign({}, x, { assoc: n }), by, doc); return L ? Object.assign({}, x, { loops: L, assoc: n }) : x;
+    });
+  }
+  const srcMap = (h, doc) => { const a = h.assoc, m = new Map(); if (a) for (const id of [...srcIds(a), ...(a.opt || [])]) { const e = doc.index.get(id); if (e) m.set(id, e); } return m; };
   /** Diện tích có dấu theo luật chẵn–lẻ: tổng các vòng, vòng nằm ở bậc lẻ trừ đi */
-  const netArea = (loops) => { const pls = loops.map(loopPts), N = nesting(pls); return loops.reduce((s, l, i) => s + (N[i].length % 2 ? -1 : 1) * Math.abs(loopArea(l)), 0); };
+  const netArea = (all) => { const loops = all.filter((l) => !isText(l)), pls = loops.map(loopPts), N = nesting(pls); return loops.reduce((s, l, i) => s + (N[i].length % 2 ? -1 : 1) * Math.abs(loopArea(l)), 0); };
   /** Dò lại từ các biên có ra đúng vùng đang tô không */
   function linkOk(h, byId, doc) {
-    const want = netArea(h.loops), L = rebuildLoops({ loops: h.loops, assoc: JSON.parse(JSON.stringify(h.assoc)) }, byId, doc);
-    return !!L && L.length === h.loops.length && Math.abs(netArea(L) - want) <= 1e-6 * (1 + Math.abs(want));
+    const want = netArea(h.loops), L = rebuildLoops({ loops: h.loops, isl: h.isl, assoc: JSON.parse(JSON.stringify(h.assoc)) }, byId, doc);
+    const nn = (x) => x.filter((l) => !isText(l)).length; return !!L && nn(L) === nn(h.loops) && Math.abs(netArea(L) - want) <= 1e-6 * (1 + Math.abs(want));
   }
   /** Gắn lại liên kết cho mặt cắt vừa đổi vòng; chỉ giữ nếu dò lại từ các biên ra đúng vùng này. Trả về true nếu liên kết được */
   function relink(h, byId, doc) {
     const ents = [...byId.values()]; delete h.assoc; if (!ents.length) return false;
-    const per = h.loops.map((l) => loopSources(l, ents, doc)); if (per.some((p) => !p.length)) return false;
+    const per = h.loops.map((l) => loopSources(l, ents, doc)); if (per.some((p, i) => !p.length && !isText(h.loops[i]))) return false;
     if (assocFrom(h, per, [], byId, doc) && linkOk(h, byId, doc)) return true;
     delete h.assoc; return false;
   }
   /** Tách mặt cắt nhiều vùng rời thành nhiều mặt cắt: mỗi đường bao ngoài cùng các vòng bên trong nó → một mặt cắt. null nếu chỉ có một vùng */
   function separate(h, doc) {
-    const N = nesting(polys(h)), tops = h.loops.map((_, i) => i).filter((i) => !N[i].length); if (tops.length < 2) return null;
+    const N = nesting(allPolys(h)), tops = h.loops.map((_, i) => i).filter((i) => !N[i].length); if (tops.length < 2) return null;
     const by = srcMap(h, doc);
     return tops.map((t) => {
       const x = Object.assign(E.clone(h), { loops: h.loops.filter((_, i) => i === t || N[i].includes(t)).map((l) => l.map((p) => ({ ...p }))) }); delete x.id; delete x.assoc;
@@ -708,9 +821,9 @@
       };
       for (const h of hs) {
         if (!isAssoc(h)) continue;
-        const a = h.assoc; const ids = srcIds(a); const byId = byIdFor(ids); const ents = ids.map((id) => byId.get(id));
-        if (!ids.length || ents.some((e) => !e)) { delete h.assoc; res.dropped++; continue; } // biên bị xoá
-        const sig = hash(ents.map((e) => srcKey(e, doc)).join('|'));
+        const a = h.assoc; const ids = srcIds(a); const byId = byIdFor(ids); const req = ids.map((id) => byId.get(id));
+        if (!ids.length || req.some((e) => !e)) { delete h.assoc; res.dropped++; continue; } // biên bị xoá
+        const ents = linkEnts(a, byId), sig = hash(ents.map((e) => srcKey(e, doc)).join('|'));
         if (sig === a.sig) { if (a.hs && loopsKey(h) !== a.hs) { delete h.assoc; res.dropped++; } continue; } // chỉ mặt cắt bị sửa riêng → bỏ liên kết
         const loops = rebuildLoops(h, byId, doc);
         if (!loops) { delete h.assoc; res.dropped++; continue; }
@@ -720,5 +833,5 @@
     return res;
   }
 
-  CAD.Hatch = { loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, relink, separate, nesting, netArea, srcMap, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

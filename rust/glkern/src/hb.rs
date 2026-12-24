@@ -438,4 +438,12 @@ pub fn find(inp: &[f64], out: &mut Vec<f64>) {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in bf.pts.iter() { if p.x < x0 { x0 = p.x; } if p.y < y0 { y0 = p.y; } if p.x > x1 { x1 = p.x; } if p.y > y1 { y1 = p.y; } }
     out.push(x0); out.push(y0); out.push(x1); out.push(y1);
+    // đảo nằm trong đảo (kiểu Normal): vòng + đối tượng nguồn chưa có trong danh sách trên
+    let deep: Vec<usize> = if isl.len() == isl0.len() { Vec::new() } else { let mut on = vec![false; faces.len()]; for &i in isl.iter() { on[i] = true; } isl0.iter().copied().filter(|&i| !on[i]).collect() };
+    out.push(deep.len() as f64);
+    if !deep.is_empty() {
+        for &fi in deep.iter() { let f = &faces[fi]; out.push(f.lp.len() as f64); for l in f.lp.iter() { out.push(l.x); out.push(l.y); out.push(l.b); } }
+        let mut ds: Vec<f64> = Vec::new(); for &fi in deep.iter() { for &s in faces[fi].src.iter() { if !mark[s as usize] { mark[s as usize] = true; ds.push(s); } } }
+        out.push(ds.len() as f64); out.extend_from_slice(&ds);
+    }
 }

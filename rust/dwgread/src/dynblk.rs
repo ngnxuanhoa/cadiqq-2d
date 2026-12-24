@@ -113,7 +113,7 @@ fn bad(d: &mut D) { d.bad = true; }
 /// AcDbEvalVariant: ck = true → in mã kiểu 170 + giá trị 300/140/90, không thì chỉ giá trị với mã gốc
 fn variant(d: &mut D, ck: bool) {
     let t = d.r.bs() as i32; if ck { d.push(170, Val::N(t as f64)); }
-    match t { -9999 => {} 1 | 300 => d.t(if ck { 300 } else { t }), 40 => { d.bd(if ck { 140 } else { 40 }); } 90 => { d.bl(90); } 70 => { d.bs(70); } 10 => d.p3(10), _ => bad(d) }
+    match t { -9999 => {} 1 | 300 => d.t(if ck { 300 } else { t }), 40 => { d.bd(if ck { 140 } else { 40 }); } 90 => { d.bl(90); } 70 => { d.bs(if ck { 171 } else { 70 }); } 10 => d.p3(10), _ => bad(d) }
 }
 /// phụ thuộc / hành động con: cờ sở hữu + handle (360 sở hữu, 330 trỏ)
 fn owned(d: &mut D) { let n = d.cnt(90); for _ in 0..n { let o = d.r.b(); d.hd(if o != 0 { 360 } else { 330 }); if !d.ok() { bad(d); return; } } }

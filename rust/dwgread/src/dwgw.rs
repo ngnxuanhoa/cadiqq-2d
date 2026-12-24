@@ -1530,7 +1530,7 @@ impl<'a> Cur<'a> {
 /// AcDbEvalVariant: ck = true → 170 kiểu + 300/140/90, không thì mã gốc của giá trị
 fn variant(d: &mut BW, c: &mut Cur, ck: bool) {
     let t = if ck { c.n(170) as i32 } else { match c.peek(0) { x @ (1 | 10 | 40 | 70 | 90) => x, _ => -9999 } };
-    match t { 1 | 300 => { d.bs(t); d.t(&c.s(if ck { 300 } else { t })); } 40 => { d.bs(40); d.bd(c.n(if ck { 140 } else { 40 })); } 90 => { d.bs(90); d.blf(c.n(90)); } 70 => { d.bs(70); d.bsf(c.n(70)); } 10 => { d.bs(10); let p = c.p3(10); d.bd3(p); } _ => d.bs(-9999) }
+    match t { 1 | 300 => { d.bs(t); d.t(&c.s(if ck { 300 } else { t })); } 40 => { d.bs(40); d.bd(c.n(if ck { 140 } else { 40 })); } 90 => { d.bs(90); d.blf(c.n(90)); } 70 => { d.bs(70); d.bsf(c.n(if ck { 171 } else { 70 })); } 10 => { d.bs(10); let p = c.p3(10); d.bd3(p); } _ => d.bs(-9999) }
 }
 /// Mạng ràng buộc (AcDbAssoc*): ngược với dynblk.rs, đọc mã DXF theo đúng thứ tự AutoCAD in
 fn write_assoc(ty: &str, c: &mut Cur, d: &mut BW, hw: &mut BW) {

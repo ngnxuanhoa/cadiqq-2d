@@ -537,7 +537,7 @@
       }
       if (ck === 'cpt' && this.ui && this.ui.pickMenu) { // bảng thuộc tính: chọn một dòng
         const B = CAD.Blocks, R = B.cpRef(e0, d), T = R.def.dyn.cp.table, cur = B.cpRow(R, e0), s = this.view.toScreen(g.pt);
-        this.ui.pickMenu(s.x, s.y, T.rows.map((r, i) => ({ label: r.map((v) => (typeof v === 'number' ? G.fmt(v, 4) : v)).join(' · '), on: i === cur, act: () => { let er = null; app.commit('GRIP', () => { er = B.setCp(e0, d, Object.fromEntries(T.cols.map((n, k) => [n, r[k]]))); }); if (er) app.print(CAD.t(er), 'err'); } })));
+        this.ui.pickMenu(s.x, s.y, T.rows.map((r, i) => ({ label: r.map(B.cellText).join(' · '), on: i === cur, act: () => { let er = null; app.commit('GRIP', () => { er = B.setCp(e0, d, Object.fromEntries(T.cols.map((n, k) => [n, r[k]]))); }); if (er) app.print(CAD.t(er), 'err'); } })));
         return;
       }
       if (ck) { app.commit('GRIP', () => { E.moveGrip(e0, g.i, g.pt, d); }); if (ck === 'vis') app.print(CAD.t(`Trạng thái hiển thị: ${(e0.dyn && e0.dyn.vis) || ''}`)); return; }
