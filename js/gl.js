@@ -755,7 +755,14 @@
       const AT = this.txt ? this.atlas : null; const tstyles = new Map();
       const adv = AT && ((ch) => AT.adv(ch)), glyph = AT && ((ch) => AT.glyph(ch)), kern = AT && ((x, y) => AT.kern(x, y));
       let CP = null; // vùng cắt XCLIP của đối tượng con đang ghi (chữ, mặt cắt, kích thước vắt qua đường cắt)
+      /** MTEXT có định dạng riêng từng đoạn → các mẩu chữ + nét gạch; undefined: chữ thường; null: có ký tự chưa có ô trong atlas */
+      const richOf = (x) => { const R = x.mt && CAD.MText ? CAD.MText.parts(x, doc) : null; if (!R) return undefined; for (const q of R.texts) if (!(CAD.SHX && CAD.SHX.fontOf(q, doc)) && (!AT || !AT.glyphsOk(q.text))) return null; return R; };
       const pushText = (x, owner, color) => {
+        const R = richOf(x); if (R === null) return false;
+        if (R) {
+          const own = color || doc.paintOf(x), pc = (q) => CAD.MText.paint(x, q.col, own, doc); for (const q of R.texts) pushText(q, owner, pc(q));
+          for (const l of R.lines) push(styleSlow({ color: pc(l), lt: 'CONTINUOUS', lts: 1, lw: 0 }), [[l.a.x, l.a.y, l.b.x, l.b.y]], owner); return true;
+        }
         const SX = CAD.SHX && x.text && x.h > 0 ? CAD.SHX.strokes(x, doc) : null;
         if (SX) { push(styleSlow({ color: color || doc.paintOf(x), lt: 'CONTINUOUS', lts: 1, lw: 0 }), SX, owner); return true; } // phông nét SHX: đường mảnh
         if (!AT || !x.text || !(x.h > 0)) return !!AT && !!x.h; // chữ rỗng: coi như đã vẽ
@@ -831,8 +838,9 @@
         for (const q of g.texts) if (q.s && !AT.glyphsOk(q.s)) return null;
         return g;
       };
-      const putDim = (x, g, owner) => {
-        const color = doc.paintOf(x); const s = styleOf({ color, lt: 'CONTINUOUS', lts: 1, lw: doc.lwOf(x) });
+      const putDim = (x, g0, owner) => { for (const g of E.dimGroups(x, g0, doc, doc.paintOf(x))) putDim1(x, g, owner, g.color); };
+      const putDim1 = (x, g, owner, color) => {
+        const s = styleOf({ color, lt: 'CONTINUOUS', lts: 1, lw: doc.lwOf(x) });
         const polys = g.lines.map((l) => [l[0].x, l[0].y, l[1].x, l[1].y]);
         for (const a of g.arcs) { const P = []; arcPts(P, a.c, a.r, a.a1, G.sweep(a.a1, a.a2), tol); polys.push(P); }
         push(s, polys, owner);
@@ -885,7 +893,7 @@
         const key = 'b|' + name + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc) + NFK;
         let S = BC.get(key); if (S !== undefined) return S;
         const id = { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0', color: 'BYBLOCK', tr: 'BYBLOCK', lt: 'BYBLOCK', lw: -2 };
-        const xs = CAD.Blocks.expand(id, doc); S = null;
+        const xs = CAD.Leader.flat(CAD.Blocks.expand(id, doc), doc); S = null;
         if (xs.length) {
           const lines = new Map(), texts = new Map(), hatches = [], curves = [], wides = []; let hs = 0, bad = false;
           const grp = (m, x) => { const k = descKey(x); let g = m.get(k); if (!g) { g = { x: { type: 'line', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: [] }; m.set(k, g); } return g.a; };
@@ -897,6 +905,12 @@
               if (!FILL) { bad = true; break; } wides.push({ x: thinOf(x), tri: Float64Array.from(wideTris(x)) }); const y = Object.assign({}, x, { lw: 0 }); if (straight(x)) { const a = grp(lines, y); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(y);
             } else if (SIMPLE[xt]) { if (straight(x)) { const a = grp(lines, x); for (const P of tess(x, 1)) segsOf(a, P); } else curves.push(x); }
             else if (TEXTY[xt]) {
+              const RT = richOf(asText(x)); if (RT === null) { bad = true; break; }
+              if (RT) { // từng đoạn theo màu riêng
+                const of = (q) => (q.col == null || q.col === 'BYBLOCK' ? x : Object.assign({}, x, { color: q.col })); for (const l of RT.lines) segsOf(grp(lines, Object.assign({}, of(l), { lt: 'CONTINUOUS' })), [l.a.x, l.a.y, l.b.x, l.b.y]);
+                for (const q of RT.texts) { const SQ = CAD.SHX && CAD.SHX.strokes(q, doc); if (SQ) { const a = grp(lines, Object.assign({}, of(q), { lt: 'CONTINUOUS' })); for (const P of SQ) segsOf(a, P); } else { const a = grp(texts, of(q)); textQuads(q, adv, glyph, kern, (ax, ay, bx, by, cx, cy, dx, dy, g) => { a.push(ax, ay, g.u0, g.v1, bx, by, g.u1, g.v1, cx, cy, g.u1, g.v0, ax, ay, g.u0, g.v1, cx, cy, g.u1, g.v0, dx, dy, g.u0, g.v0); }, AT); } }
+                continue;
+              }
               const tx = asText(x); const SX = CAD.SHX && tx.text && tx.h > 0 ? CAD.SHX.strokes(tx, doc) : null;
               if (SX) { const a = grp(lines, Object.assign({}, x, { lt: 'CONTINUOUS' })); for (const P of SX) segsOf(a, P); continue; } // phông nét SHX
               if (!AT) { bad = true; break; } if (!tx.text || !(tx.h > 0)) continue;
@@ -954,13 +968,14 @@
       const api = { cont: null };
       const one = (e, until) => {
         const t = e.type; setLay(e.layer, e.layer);
+        if (e.ldr && t === 'pline') { const P = CAD.Leader.parts(e, doc); if (P) { if (!visible(e)) return false; const J = P.map((x) => (DIMS[x.type] ? prepDim(x) : 1)); if (J.some((j) => !j)) return false; P.forEach((x, i) => (DIMS[x.type] ? putDim(x, J[i], e) : putLine(x, e))); return done(e); } }
         if (SIMPLE[t]) { if (!visible(e) || (isWide(e) && !wideOk(e))) return false; putLine(e, e); return done(e); }
         if (TEXTY[t]) { if (visible(e) && pushText(asText(e), e)) { cnt.texts++; return done(e); } return false; } // không có atlas: chỉ chữ phông nét SHX
         if (t === 'hatch' && visible(e)) { const j = prepHatch(e); if (!j) return false; putHatch(e, j, e); cnt.hatches++; return done(e); }
         if (DIMS[t] && visible(e)) { const g = prepDim(e); if (!g) return false; putDim(e, g, e); cnt.dims++; return done(e); }
         if (t === 'insert' && visible(e)) {
           const B = instOf(e); if (B && emitInst(e, B)) return done(e);
-          const xs = CAD.Blocks.expand(e, doc); if (!xs.length) { cnt.skipped++; return false; }
+          const xs = CAD.Leader.flat(CAD.Blocks.expand(e, doc), doc); if (!xs.length) { cnt.skipped++; return false; }
           // mọi đối tượng con đều phải đưa lên GPU được (chuẩn bị trước, chưa ghi đỉnh nào)
           const jobs = [];
           const prep = (x) => {

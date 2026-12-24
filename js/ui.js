@@ -217,6 +217,8 @@
     [['LAYON', 'Bật mọi layer'], ['LAYUNISO', 'Bỏ cô lập'], ['LAYTHW', 'Rã băng mọi layer'], ['LAYULK', 'Mở khoá layer'], ['LAYMCH', 'Chuyển sang layer']]];
   const SPECIAL = { BLOCKLIB: null, ZOOMEXT: 'ZOOM E', ZOOMWIN: 'ZOOM W', ZOOMPREV: 'ZOOM P', TPL_MECH: 'TEMPLATE M', TPL_ARCH: 'TEMPLATE A', TPL_ELEC: 'TEMPLATE E' };
 
+  /** Các màu của biến DIMCLRD, DIMCLRE, DIMCLRT */
+  const dimCols = () => [[0, 'ByBlock'], [256, 'ByLayer'], ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => [i, `■ Màu ${i}`])];
   class UI {
     constructor(app) { this.app = app; this.tab = 'home'; }
 
@@ -757,6 +759,8 @@
             vn('dimscale', 'Tỉ lệ tổng'); vn('dimtxt', 'Cao chữ'); vn('dimasz', 'Cỡ mũi tên'); vs('dimblk', 'Ký hiệu đầu', [['closed', 'Mũi tên đặc (Cơ khí)'], ['tick', 'Gạch chéo (Kiến trúc)'], ...E.Arrows.list]);
             if (e.dt === 'angular') vn('dimadec', 'TP góc'); else vn('dimdec', 'Số thập phân'); vn('dimgap', 'Khe chữ'); if (!rad) { vn('dimexo', 'Hở đường gióng'); vn('dimexe', 'Vượt đường gióng'); }
             vs('dimtad', 'Chữ so với đường KT', [[1, 'Trên đường kích thước'], [0, 'Giữa đường kích thước'], [4, 'Dưới đường kích thước']]); if (!rad) vs('dimjust', 'Chữ dọc đường KT', [[0, 'Giữa hai đường gióng'], [1, 'Cạnh đường gióng thứ nhất'], [2, 'Cạnh đường gióng thứ hai'], [3, 'Dọc đường gióng thứ nhất'], [4, 'Dọc đường gióng thứ hai']]);
+            if (!rad) { vs('dimse1', 'Đường gióng 1', [[0, 'Hiện'], [1, 'Ẩn']]); vs('dimse2', 'Đường gióng 2', [[0, 'Hiện'], [1, 'Ẩn']]); }
+            vs('dimclrd', 'Màu đường KT', dimCols()); if (!rad) vs('dimclre', 'Màu đường gióng', dimCols()); vs('dimclrt', 'Màu chữ', dimCols()); if (e.dt !== 'angular') { vn('dimlfac', 'Hệ số đo'); vn('dimrnd', 'Làm tròn'); }
             vs('dimtmove', 'Khi dời chữ', [[0, 'Đường kích thước đi theo'], [1, 'Có đường dẫn'], [2, 'Để tự do']]);
             if (e.ov || e.ovx) { const b = h('button', { class: 'btn' }, 'Bỏ ghi đè'); b.addEventListener('click', () => app.commit('DIMOVERRIDE', () => E.clearDimVars(e))); row('', b); }
             if (!rad && e.tp) { const b = h('button', { class: 'btn' }, 'Đưa chữ về chỗ cũ'); b.addEventListener('click', () => app.commit('DIMTEDIT', () => E.dimHome(d, e))); row('', b); }
@@ -1564,6 +1568,8 @@
           sel('dimtix', 'Luôn giữ chữ ở giữa (DIMTIX)', [[0, 'Không'], [1, 'Có']]), sel('dimsoxd', 'Bỏ mũi tên khi không vừa (DIMSOXD)', [[0, 'Không'], [1, 'Có']]),
           sel('dimtofl', 'Luôn vẽ nét giữa hai đường gióng (DIMTOFL)', [[1, 'Có'], [0, 'Không']]),
           sel('dimtih', 'Chữ nằm trong hai đường gióng (DIMTIH)', [[0, 'Dọc theo đường kích thước'], [1, 'Nằm ngang']]), sel('dimtoh', 'Chữ nằm ngoài hai đường gióng (DIMTOH)', [[0, 'Dọc theo đường kích thước'], [1, 'Nằm ngang']]),
+          sel('dimclrd', 'Màu đường kích thước, mũi tên (DIMCLRD)', dimCols()), sel('dimclre', 'Màu đường gióng (DIMCLRE)', dimCols()), sel('dimclrt', 'Màu chữ kích thước (DIMCLRT)', dimCols()),
+          sel('dimse1', 'Đường gióng thứ nhất (DIMSE1)', [[0, 'Hiện'], [1, 'Ẩn']]), sel('dimse2', 'Đường gióng thứ hai (DIMSE2)', [[0, 'Hiện'], [1, 'Ẩn']]), f('dimlfac', 'Hệ số đo (DIMLFAC)'), f('dimrnd', 'Làm tròn số đo (DIMRND)'),
           h('div', { class: 'field' }, h('label', {}, 'Ký hiệu đầu'), blk), h('div', { class: 'field' }, h('label', {}, 'Hậu tố'), post));
       };
       pick.addEventListener('change', () => { st = work.find((x) => x.n === pick.value) || st; build(); });

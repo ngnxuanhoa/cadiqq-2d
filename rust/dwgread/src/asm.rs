@@ -380,7 +380,14 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
         "LINE" => { if let Some(z) = zof(K::p1) { g.push((30, GV::N(z))); } if let Some(z) = zof(K::p2) { g.push((31, GV::N(z))); } }
         "CIRCLE" | "ARC" | "ELLIPSE" => { if let Some(z) = zof(K::c) { g.push((30, GV::N(z))); } }
         "POINT" => { if let Some(z) = zof(K::p) { g.push((30, GV::N(z))); } }
-        "MTEXT" | "INSERT" | "MINSERT" => { if let Some(z) = zof(K::ip) { g.push((30, GV::N(z))); } }
+        "HATCH" | "SOLID" | "TRACE" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((30, GV::N(z))); } } }
+        "SPLINE" | "LEADER" => { // thấp nhất, cao nhất của các điểm
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for k in [K::ctrl, K::fit, K::pts] { for p in garr(o, k).map(|a| a.as_slice()).unwrap_or(&[]) { let z = ptz(p); if z.is_finite() { lo = lo.min(z); hi = hi.max(z); } } }
+            if hi >= lo && (lo.abs() > 1e-9 || hi.abs() > 1e-9) { g.push((30, GV::N(lo))); g.push((30, GV::N(hi))); }
+        }
+        t if t.starts_with("DIMENSION") => { if let Some(z) = zof(K::p10) { g.push((30, GV::N(z))); } }
+        "MTEXT" | "INSERT" | "MINSERT" | "TOLERANCE" => { if let Some(z) = zof(K::ip) { g.push((30, GV::N(z))); } }
         "POLYLINE_2D" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((30, GV::N(z))); } } }
         "LWPOLYLINE" | "TEXT" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((38, GV::N(z))); } } }
         _ => {}

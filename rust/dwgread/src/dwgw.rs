@@ -648,7 +648,7 @@ impl<'a> Writer<'a> {
                     hw.h(5, 0); }
             }
             "LEADER" => {
-                let xs = r.all(10); let ys = r.all(20); let pts: Vec<P3> = xs.iter().enumerate().map(|(i, x)| p3(js_number(x), ys.get(i).map(|y| or0(js_number(y))).unwrap_or(0.0), 0.0)).collect();
+                let xs = r.all(10); let ys = r.all(20); let zs = r.all(30); let pts: Vec<P3> = xs.iter().enumerate().map(|(i, x)| p3(js_number(x), ys.get(i).map(|y| or0(js_number(y))).unwrap_or(0.0), zs.get(i).map(|z| or0(js_number(z))).unwrap_or(0.0))).collect();
                 d.b(0); d.bsf(r.n(73, 3.0)); d.bsf(r.n(72, 0.0)); d.bl(pts.len() as i32); for p in &pts { d.bd3(*p); }
                 d.bd3(pts.first().copied().unwrap_or(Z3)); d.bd3(r.ext()); d.bd3(r.p(211, X3)); d.bd3(r.p(212, Z3)); d.bd3(r.p(213, Z3));
                 if vv < 24 { d.bd(r.n(40, 0.0)); d.bd(r.n(41, 0.0)); }

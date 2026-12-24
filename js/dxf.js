@@ -23,10 +23,11 @@
     .replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%')
     .replace(/%%[uUoO]/g, '');
   const mtextPlain = (s) => unescapeText(s)
-    .replace(/\\P/g, '\n').replace(/\\~/g, ' ')
+    .replace(/\\([\\{}])/g, (_, c) => (c === '\\' ? '\x01' : c === '{' ? '\x02' : '\x03')) // ký tự thoát \\ \{ \}: để riêng, trả lại ở cuối
+    .replace(/\\[PN]/g, '\n').replace(/\\~/g, ' ')
     .replace(/\\[ACcFfHhQqTtWwp][^;\\]*;/g, '').replace(/\^I/g, '\t').replace(/\^J/g, '\n')
     .replace(/\\S([^;^#/]*)[\^#/]([^;]*);/g, '$1/$2')
-    .replace(/\\[LlOoKk]/g, '').replace(/\\\\/g, '\\').replace(/[{}]/g, '');
+    .replace(/\\[LlOoKk]/g, '').replace(/[{}]/g, '').replace(/[\x01-\x03]/g, (c) => (c === '\x01' ? '\\' : c === '\x02' ? '{' : '}'));
 
   /* ================== ĐỌC ================== */
   /** opt.engine: 'js' | 'rs' (bắt buộc một bộ đọc, để kiểm thử); mặc định Rust (rust/dwgread/src/dxf.rs), chưa sẵn sàng thì JS.
@@ -113,8 +114,9 @@
     return r;
   }
   function elevOf(rec) {
-    if (!/^(LINE|CIRCLE|ARC|ELLIPSE|POINT|MTEXT|TEXT|INSERT|LWPOLYLINE|POLYLINE)$/.test(rec.type) || (rec.type === 'POLYLINE' && gn(rec, 70, 0) & 88)) return null; let a = gn(rec, 30, gn(rec, 38, 0)), b = rec.type === 'LINE' ? gn(rec, 31, 0) : a;
-    if (!isFinite(a) || !isFinite(b) || (Math.abs(a) <= 1e-9 && Math.abs(b) <= 1e-9)) return null; if (!(Math.abs(a) < 1e15 && Math.abs(b) < 1e15)) return null; if (/^(CIRCLE|ARC|TEXT|INSERT|LWPOLYLINE|POLYLINE)$/.test(rec.type) && gn(rec, 230, 1) < 0) { a = -a; b = -b; } return [a, b];
+    if (rec.type === 'SPLINE' || rec.type === 'LEADER') { let lo = Infinity, hi = -Infinity; for (const x of rec.g) if (x[0] === 30 || (x[0] === 31 && rec.type === 'SPLINE')) { const z = pf(x[1]); if (z < lo) lo = z; if (z > hi) hi = z; } return hi >= lo && hi < 1e15 && lo > -1e15 && (Math.abs(lo) > 1e-9 || Math.abs(hi) > 1e-9) ? [lo, hi] : null; } // thấp nhất, cao nhất
+    if (!/^(LINE|CIRCLE|ARC|ELLIPSE|POINT|MTEXT|TEXT|INSERT|LWPOLYLINE|POLYLINE|HATCH|SOLID|TRACE|DIMENSION|TOLERANCE)$/.test(rec.type) || (rec.type === 'POLYLINE' && gn(rec, 70, 0) & 88)) return null; let a = gn(rec, 30, gn(rec, 38, 0)), b = rec.type === 'LINE' ? gn(rec, 31, 0) : a;
+    if (!isFinite(a) || !isFinite(b) || (Math.abs(a) <= 1e-9 && Math.abs(b) <= 1e-9)) return null; if (!(Math.abs(a) < 1e15 && Math.abs(b) < 1e15)) return null; if (/^(CIRCLE|ARC|TEXT|INSERT|LWPOLYLINE|POLYLINE|HATCH|SOLID|TRACE)$/.test(rec.type) && gn(rec, 230, 1) < 0) { a = -a; b = -b; } return [a, b];
   }
   function convert0(rec, ctx) {
     const o = common(rec.type === 'MLINE' ? { g: entOnly(rec.g) } : rec); const flip = ocsFlip(rec); // MLINE: mã của kiểu (màu, nét từng đường) nối ở cuối bản ghi, không phải của đối tượng
@@ -321,6 +323,7 @@
     const g = { lines: [], arcs: [], arrows: [], texts: [] }, ins = [];
     const walk = (list, depth) => {
       for (const e of list) {
+        const n0 = [g.lines.length, g.arcs.length, g.arrows.length, g.texts.length];
         switch (e.type) {
           case 'insert': { // mũi tên là khối (_ArchTick, _Oblique, khối riêng…)
             const rb = ctx.blocks[String(e.name).toUpperCase()]; if (!depth) { ins.push((rb && rb.name) || String(e.name)); ins.s = Math.abs(e.sx) || 0; }
@@ -338,10 +341,13 @@
           case 'text': if (e.text) g.texts.push({ p: e.p, rot: e.rot || 0, s: e.text, h: e.h, ha: e.ha || 0, va: e.va || 0, wf: e.wf, style: e.style }); break;
           default: break; // điểm định nghĩa, mặt cắt…: bỏ
         }
+        if (e.color !== o.color && e.color != null && (e.type !== 'insert' || E.Arrows.filled(e.name))) { // màu riêng của nét, mũi tên, chữ (DIMCLRD, DIMCLRE, DIMCLRT của tệp)
+          if (g.lines.length > n0[0]) { g.lc = g.lc || []; for (let i = n0[0]; i < g.lines.length; i++) g.lc[i] = e.color; } [['arcs', 1], ['arrows', 2], ['texts', 3]].forEach(([k, j]) => { for (let i = n0[j]; i < g[k].length; i++) if (g[k][i].cl == null) g[k][i].cl = e.color; }); g.hasCl = true;
+        }
       }
     };
     walk(expandBlock(raw, [1, 0, 0, 1, 0, 0], o, ctx, 0), 0);
-    if (!(g.lines.length + g.arcs.length + g.arrows.length + g.texts.length)) return null; o._ins = ins; return g;
+    if (!(g.lines.length + g.arcs.length + g.arrows.length + g.texts.length)) return null; o._ins = ins; if (g.lc) g.lc = Array.from({ length: g.lines.length }, (_, i) => (g.lc[i] == null ? 0 : g.lc[i])); return g;
   }
   /** Gắn hình khối *D vào kích thước; kiểu dự phòng (khi kích thước bị sửa) suy từ cỡ chữ trong khối */
   /* ---------- Kiểu chữ (STYLE), kiểu kích thước (DIMSTYLE), nhóm (GROUP) → doc.syms ----------
@@ -349,8 +355,8 @@
      ts: kiểu chữ (tên, phông, phông lớn, cao cố định, hệ số rộng, góc nghiêng độ, cờ 70, cờ sinh 71); ds: kiểu kích thước
      (p: các biến CADIQQ dùng để vẽ, g: mọi mã DXF khác để ghi lại nguyên vẹn, tsn: kiểu chữ); gr: nhóm (id đối tượng).
      Chỉ tạo khi bản vẽ có hơn kiểu mặc định hoặc có nhóm. */
-  const DSP = [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimtfac', 146], ['dimdec', 271, 1], ['dimadec', 179, 1], ['dimtdec', 272, 1], ['dimtad', 77, 1], ['dimatfit', 289, 1], ['dimtix', 174, 1], ['dimtmove', 279, 1], ['dimtofl', 172, 1], ['dimsoxd', 175, 1], ['dimtih', 73, 1], ['dimtoh', 74, 1], ['dimjust', 280, 1]];
-  const DFIT = ['dimtad', 'dimatfit', 'dimtix', 'dimtmove', 'dimtofl', 'dimsoxd', 'dimtih', 'dimtoh', 'dimjust']; // cách xếp chữ và mũi tên khi chật
+  const DSP = [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimtfac', 146], ['dimdec', 271, 1], ['dimadec', 179, 1], ['dimtdec', 272, 1], ['dimtad', 77, 1], ['dimatfit', 289, 1], ['dimtix', 174, 1], ['dimtmove', 279, 1], ['dimtofl', 172, 1], ['dimsoxd', 175, 1], ['dimtih', 73, 1], ['dimtoh', 74, 1], ['dimjust', 280, 1], ['dimse1', 75, 1], ['dimse2', 76, 1], ['dimclrd', 176, 1], ['dimclre', 177, 1], ['dimclrt', 178, 1], ['dimlfac', 144], ['dimrnd', 45]];
+  const DFIT = ['dimtad', 'dimatfit', 'dimtix', 'dimtmove', 'dimtofl', 'dimsoxd', 'dimtih', 'dimtoh', 'dimjust', 'dimse1', 'dimse2', 'dimclrd', 'dimclre', 'dimclrt', 'dimlfac', 'dimrnd']; const DREAL = { dimlfac: 1, dimrnd: 1 }; // cách xếp chữ và mũi tên khi chật
   /** Biến vẽ kích thước từ mã DXF của một DIMSTYLE (m: mã → giá trị) */
   function dsProps(m) {
     const p = Object.assign({}, CAD.DEFAULT_DIMSTYLE);
@@ -654,7 +660,7 @@
       if (e.ob != null && Math.abs(e.ob - (S.ob || 0)) > 1e-6) return null; // góc nghiêng riêng: chỉ TEXT có
       let s = m.s; const want = e.text == null ? '' : String(e.text).replace(/\r\n?/g, '\n');
       if (mtextPlain(s) !== want) { // đã sửa nội dung: giữ định dạng chung ở đầu chuỗi (phông, cỡ, căn)
-        const pre = (/^(?:\{|\\[ACcFfHhQqTtWwp][^;\\{}]*;)+/.exec(s) || [''])[0], body = want.split('\n').map((x) => x.replace(/[\x00-\x1F]/g, ' ')).join('\\P'); s = pre + body + '}'.repeat((pre.match(/\{/g) || []).length); if (mtextPlain(s) !== want) s = body;
+        const pre = (/^(?:\{|\\[ACcFfHhQqTtWwp][^;\\{}]*;)+/.exec(s) || [''])[0], body = want.split('\n').map((x) => x.replace(/[\x00-\x1F]/g, ' ').replace(/[\\{}]/g, '\\$&')).join('\\P'); s = pre + body + '}'.repeat((pre.match(/\{/g) || []).length); if (mtextPlain(s) !== want) s = body;
       }
       const k = e.h / m.h; if (!NEAR(k, 1)) s = s.replace(/\\H([\d.]+);/g, (_, x) => `\\H${+(x * k).toPrecision(12)};`);
       const lead = /^(\{?)\\W([\d.]+)x?;/i.exec(s), wf0 = lead && +lead[2] > 0 ? +lead[2] : S.wf > 0 ? S.wf : 1, wf = e.wf > 0 ? e.wf : 1;
@@ -1374,7 +1380,7 @@
     if (h.$DIMTXT) doc.dimStyle.dimtxt = pf(h.$DIMTXT[40]) || 2.5;
     if (h.$DIMASZ) doc.dimStyle.dimasz = pf(h.$DIMASZ[40]) || 2.5;
     if (h.$DIMDEC) doc.dimStyle.dimdec = pi(h.$DIMDEC[70]);
-    for (const k of DFIT) { const v = h['$' + k.toUpperCase()]; if (v && isFinite(pi(v[70]))) doc.dimStyle[k] = pi(v[70]); }
+    for (const k of DFIT) { const v = h['$' + k.toUpperCase()]; if (v && DREAL[k]) { if (isFinite(pf(v[40]))) doc.dimStyle[k] = pf(v[40]); } else if (v && isFinite(pi(v[70]))) doc.dimStyle[k] = pi(v[70]); }
     if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) doc.dimStyle.dimblk = 'tick';
     if (h.$TEXTSIZE) doc.textH = pf(h.$TEXTSIZE[40]) || 2.5;
     // Định nghĩa khối (bỏ qua không gian mô hình/giấy và khối kích thước *D)
@@ -1597,7 +1603,7 @@
     w(9, '$DIMEXO'); w(40, doc.dimStyle.dimexo);
     w(9, '$DIMEXE'); w(40, doc.dimStyle.dimexe);
     w(9, '$DIMGAP'); w(40, doc.dimStyle.dimgap);
-    for (const k of ['dimtad', 'dimtofl', 'dimtix', 'dimsoxd', 'dimtih', 'dimtoh']) { w(9, '$' + k.toUpperCase()); wi(70, +doc.dimStyle[k] || 0); }
+    for (const k of ['dimtad', 'dimtofl', 'dimtix', 'dimsoxd', 'dimtih', 'dimtoh', 'dimse1', 'dimse2', 'dimclrd', 'dimclre', 'dimclrt']) { w(9, '$' + k.toUpperCase()); wi(70, +doc.dimStyle[k] || 0); } w(9, '$DIMLFAC'); w(40, +doc.dimStyle.dimlfac || 1); w(9, '$DIMRND'); w(40, +doc.dimStyle.dimrnd || 0);
     w(9, '$DIMTSZ'); w(40, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimasz : 0);
     { const aw = E.Arrows.codes(doc.dimStyle, null), nb = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(r12Arrow(n)) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); }
     w(9, '$MEASUREMENT'); wi(70, 1);
@@ -1654,7 +1660,7 @@
       // R12 bắt buộc đủ bộ mã theo thứ tự: lấy của kiểu (mã DXF gốc rồi biến CADIQQ), còn lại mặc định ISO
       const m = new Map([[43, 3.75], [141, 2.5], [143, 25.4], [144, 1], [146, 1], [77, 1], [78, 8], [171, 2], [172, 1]]); for (const [c, v] of d.g || []) m.set(c, v);
       if (aw.sah != null) m.set(173, aw.sah ? 1 : 0);
-      Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimasz : 0, 77: p.dimtad, 172: p.dimtofl, 174: p.dimtix, 175: p.dimsoxd, 73: p.dimtih, 74: p.dimtoh }).forEach(([c, v]) => m.set(+c, v));
+      Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimasz : 0, 77: p.dimtad, 172: p.dimtofl, 174: p.dimtix, 175: p.dimsoxd, 73: p.dimtih, 74: p.dimtoh, 75: p.dimse1, 76: p.dimse2, 176: p.dimclrd, 177: p.dimclre, 178: p.dimclrt, 144: p.dimlfac || 1, 45: p.dimrnd }).forEach(([c, v]) => m.set(+c, v));
       for (const c of [40, 41, 42, 43, 44, 45, 46, 47, 48, 140, 141, 142, 143, 144, 145, 146, 147]) w(c, +m.get(c) || 0);
       for (const c of [71, 72, 73, 74, 75, 76, 77, 78, 170, 171, 172, 173, 174, 175, 176, 177, 178]) wi(c, Math.round(+m.get(c) || 0));
     }

@@ -102,6 +102,7 @@
   const LINEAR = { line: 1, circle: 1, arc: 1, pline: 1, ellipse: 1, spline: 1, region: 1 };
   /** Cắt một đối tượng (toạ độ thế giới) → danh sách đối tượng còn hiện */
   function clipEnt(x, R, doc, box) {
+    if (x.ldr) { const P = CAD.Leader.parts(x, doc); if (P) return P.flatMap((y) => clipEnt(y, R, doc, E.bbox(y, doc))); }
     const t = x.type;
     if (t === 'point') return keeps(R, x.p) ? [x] : [];
     const rel = boxRel(R, box); if (rel > 0) return [x]; if (rel < 0) return [];

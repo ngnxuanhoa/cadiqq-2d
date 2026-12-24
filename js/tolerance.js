@@ -134,7 +134,7 @@
   /** Các thành phần chữ: main, up, lo (xếp chồng), box */
   function tolParts(e, st) {
     const t = e.tol; const dec = st.dimtdec == null ? 3 : st.dimtdec;
-    const main = E.dimText(e, st); const val = E.dimValue(e);
+    const main = E.dimText(e, st); const val = E.dimShown(e, st);
     const prefix = e.dt === 'radius' ? 'R' : e.dt === 'diameter' ? 'Ø' : '';
     switch (t.mode) {
       case 'sym': return { main: `${main} ±${(+t.up || 0).toFixed(dec)}` };

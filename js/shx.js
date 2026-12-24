@@ -132,7 +132,7 @@
   const key = (f) => base(f).replace(/\.shx$/, '');
   function register(name, u8) {
     const k = key(name);
-    try { const F = parse(u8); F.file = k; if (F.kind === 'bigfont') fitBig(F); fonts.set(k, F); return F; } catch (e) { fonts.set(k, null); return null; }
+    try { const F = parse(u8); F.file = k; if (F.kind === 'bigfont') fitBig(F); fonts.set(k, F); verN++; return F; } catch (e) { fonts.set(k, null); return null; }
   }
   /** Bigfont khai chiều cao 0 (vd gbcbig: nét đổi tỉ lệ qua hình con): chiều cao = đỉnh nét cao nhất, làm tròn lên (khớp AutoCAD) */
   function fitBig(F) {
@@ -140,6 +140,7 @@
     for (const c of F.defs.keys()) { if (c < 256) continue; const g = glyph(F, c); if (g) for (const P of g.polys) for (let i = 1; i < P.length; i += 2) if (P[i] > hi) hi = P[i]; }
     F.above = Math.ceil(hi - 1e-6) || 1;
   }
+  let verN = 0; // tăng mỗi khi có thêm phông (bố cục chữ đã nhớ phải tính lại)
   let loader = null, onLoaded = null, pend = new Set(), timer = null;
   /** Cần phông nào: gom yêu cầu, nạp nền (loader trả Uint8Array | null), xong thì gọi onLoaded để vẽ lại */
   function want(f) {
@@ -165,7 +166,7 @@
   /** Phông nét cho đối tượng chữ: { F, B (bigfont) } hoặc null (vẽ bằng phông hệ thống) */
   function fontOf(e, doc) {
     if (CAD.SHX.off) return null;
-    const t = styleOf(e, doc); if (!t) return null;
+    const s = styleOf(e, doc), t = e && e.fnt ? { f: e.fnt.f, b: e.fnt.b, cp: s && s.cp } : s; if (!t) return null; // e.fnt: phông riêng của một đoạn trong MTEXT
     const F = ready(t.f); if (!F || F.kind === 'bigfont') return null;
     const B = t.b ? ready(t.b) : null;
     return { F, B: B && B.kind === 'bigfont' ? B : null, cp: t.cp };
@@ -218,6 +219,11 @@
     const fo = fontOf(e); if (!fo) return null;
     return lineGlyphs(fo, s).w * (h / (fo.F.above || 1));
   }
+  /** Khoảng trống sau nét cuối cùng của dòng chữ (AutoCAD căn giữa, căn phải theo nét, không theo bước chữ) */
+  function trail(e, s, h) {
+    const fo = fontOf(e); if (!fo) return 0; const { gl, w } = lineGlyphs(fo, s), q = gl[gl.length - 1]; if (!q || / $/.test(s)) return 0;
+    let hi = -Infinity; for (const P of q.g.polys) for (let i = 0; i < P.length; i += 2) if (P[i] > hi) hi = P[i]; return hi === -Infinity ? 0 : Math.max(0, w - q.x - hi * q.k) * (h / (fo.F.above || 1));
+  }
   /** Nét chữ theo toạ độ bản vẽ: [[x, y, x, y…]…] (đã căn lề, xoay, hệ số rộng, nghiêng) hoặc null */
   function strokes(e, doc) {
     const fo = fontOf(e, doc); if (!fo || !e.text || !(e.h > 0)) return null;
@@ -247,6 +253,6 @@
   /** Tên các phông đã nạp (không kể phông đang chờ / không có) */
   const loaded = () => [...fonts].filter(([, v]) => v && v !== 'wait').map(([k]) => k);
 
-  CAD.SHX = { parse, glyph, register, fontOf, styleOf, obliqueOf, measure, strokes, needed, status, prefetch, retry, loaded, isShx, fonts,
+  CAD.SHX = { parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, retry, loaded, isShx, fonts,
     setLoader(fn, done) { loader = fn; onLoaded = done; }, off: false };
 })();

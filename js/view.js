@@ -370,7 +370,7 @@
         };
         const visible = (x) => { if (d.fillmode === 0 && x.type === 'hatch' && !x.wipe) return false; let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
         const proc = (e, b) => {
-          const t = e.type;
+          const t = e.type; if (e.ldr && t === 'pline') { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) proc(x, b); return; } } // đường dẫn: mũi tên, đường cong
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
             const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)), nf = wd && !ov && d.fillmode === 0; // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
             const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
@@ -397,8 +397,9 @@
           }
           const color = ov ? ov.color : d.paintOf(e), lt = ov ? 'CONTINUOUS' : d.ltOf(e), lw = ov ? 0 : d.lwOf(e);
           if (fast && !ov && !e.clipP && (t === 'dim' || t === 'fcf')) {
-            const g = this.cached(e, 'geom', () => (t === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e))));
-            const st = this.strokeStyle(e, color, 'CONTINUOUS', lw); const path = bucket(st);
+            const g0 = this.cached(e, 'geom', () => (t === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e))));
+            for (const g of E.dimGroups(e, g0, d, color)) {
+            const st = this.strokeStyle(e, g.color, 'CONTINUOUS', lw); const path = bucket(st);
             for (const l of g.lines) { path.moveTo(k * l[0].x + tx, ty - k * l[0].y); path.lineTo(k * l[1].x + tx, ty - k * l[1].y); }
             for (const a of g.arcs) this.devArc(path, a.c, a.r, a.a1, a.a1 + G.sweep(a.a1, a.a2), false, k, tx, ty);
             if (g.arrows.length) {
@@ -409,6 +410,7 @@
               }
             }
             for (const q of g.texts) this.drawText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va, wf: q.wf, style: q.style }, st.color);
+            }
             return;
           }
           if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
@@ -629,11 +631,12 @@
 
     /** Vẽ 1 entity trong không gian thế giới */
     drawEntity(e, color, lt, lw, dashPx, extraPx = 0) {
+      if (e.ldr && e.type === 'pline') { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, this.doc)); if (P) { const own = color === this.doc.paintOf(e); for (const x of P) this.drawEntity(x, own ? this.doc.paintOf(x) : color, lt, lw, dashPx, extraPx); return; } }
       if (e.clipP) { // chữ, mặt cắt, kích thước… trong khối, vắt qua đường cắt XCLIP
         const q = Object.assign({}, e); delete q.clipP; const c0 = this.ctx; c0.save();
         try { CAD.XClip.toCanvas(c0, e.clipP, (p) => [p.x, p.y]); this.drawEntity(this.cached(e, 'unclip', () => q), color, lt, lw, dashPx, extraPx); } finally { c0.restore(); } return;
       }
-      const c = this.ctx; const px = 1 / this.scale;
+      const c = this.ctx; const px = 1 / this.scale, color0 = color;
       const st = this.strokeStyle(e, color, lt, lw, dashPx, extraPx); color = st.color;
       c.strokeStyle = color; c.fillStyle = color; c.lineWidth = st.width; c.setLineDash(st.dash);
       c.lineCap = 'round'; c.lineJoin = 'round';
@@ -667,7 +670,7 @@
           const p = E.solidPts(e); c.beginPath(); c.moveTo(p[0].x, p[0].y); for (let i = 1; i < p.length; i++) c.lineTo(p[i].x, p[i].y); c.closePath();
           if (dashPx || this.doc.fillmode === 0) c.stroke(); else c.fill(); break;
         }
-        case 'text': this.drawText(e, color); break;
+        case 'text': this.drawText(e, color, color0); break;
         case 'attdef': this.drawText(E.attdefText(e), color); break;
         case 'vport': { c.beginPath(); CAD.Layout.vportPath(c, e); c.stroke(); break; }
         case 'tblock': {
@@ -695,8 +698,10 @@
           break;
         }
         case 'dim': case 'fcf': {
-          const g = this.cached(e, 'geom', () => (e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(this.doc, e))));
+          const g0 = this.cached(e, 'geom', () => (e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(this.doc, e))));
           c.setLineDash(dashPx ? dashPx.map((v) => v * px) : []);
+          for (const g of E.dimGroups(e, g0, this.doc, color0)) {
+          const color = g.color === color0 ? st.color : this.strokeStyle(e, g.color, lt, lw, dashPx, extraPx).color; c.strokeStyle = c.fillStyle = color;
           c.beginPath(); for (const l of g.lines) { c.moveTo(l[0].x, l[0].y); c.lineTo(l[1].x, l[1].y); } c.stroke();
           for (const a of g.arcs) { c.beginPath(); c.arc(a.c.x, a.c.y, a.r, a.a1, a.a1 + G.sweep(a.a1, a.a2)); c.stroke(); }
           for (const a of g.arrows) {
@@ -706,14 +711,20 @@
             if (this.doc.fillmode === 0) c.stroke(); else c.fill();
           }
           for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, color);
+          }
           break;
         }
       }
     }
-    drawText(e, color) {
+    drawText(e, color, color0 = color) {
       const c = this.ctx; const hpx = e.h * this.scale;
       if (hpx < 1.5) { // quá nhỏ: vẽ hộp xám
         const cr = E.textCorners(e); c.save(); c.globalAlpha = 0.35; c.beginPath(); c.moveTo(cr[0].x, cr[0].y); cr.forEach((q) => c.lineTo(q.x, q.y)); c.closePath(); c.fill(); c.restore(); return;
+      }
+      const R = e.mt && CAD.MText ? CAD.MText.parts(e, this.doc) : null;
+      if (R) { // MTEXT có định dạng riêng từng đoạn; đang tô sáng thì mọi đoạn cùng màu
+        const own = color0 === this.doc.paintOf(e), pc = (q) => (own && q.col != null ? this.strokeStyle(e, CAD.MText.paint(e, q.col, color0, this.doc), 'CONTINUOUS', 0).color : color); for (const q of R.texts) this.drawText(q, pc(q));
+        if (R.lines.length) { const m = c.getTransform(); c.save(); c.setLineDash([]); c.lineWidth = Math.max(c.lineWidth || 0, 1 / (Math.hypot(m.a, m.b) || 1)); for (const l of R.lines) { c.strokeStyle = pc(l); c.beginPath(); c.moveTo(l.a.x, l.a.y); c.lineTo(l.b.x, l.b.y); c.stroke(); } c.restore(); } return;
       }
       const S = CAD.SHX && CAD.SHX.strokes(e, this.doc);
       if (S) { // phông nét SHX: vẽ bằng đường mảnh
@@ -815,6 +826,8 @@
       const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(LO ? LO.w : W, 3)}mm" height="${G.fmt(LO ? LO.h : H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
       const plotColor = (e) => { if (opts.mono) return '#000000'; const col = d.colorOf(e).toLowerCase(); return col === '#ffffff' ? '#000000' : col; };
       const textSvg = (t, col) => {
+        const R = t.mt && CAD.MText ? CAD.MText.parts(t, d) : null;
+        if (R) { const pc = (q) => (q.col == null ? col : plotColor({ type: 'text', layer: t.layer, id: t.id, color: q.col === 'BYBLOCK' ? t.color : q.col })); return R.texts.map((q) => textSvg(Object.assign({ layer: t.layer, lw: t.lw }, q), pc(q))).join('') + R.lines.map((l) => `<polyline points="${tx(l.a)} ${tx(l.b)}" fill="none" stroke="${pc(l)}" stroke-width="${G.fmt(Math.max(0.13, t.layer ? d.lwOf(t) : 0), 3)}"/>`).join(''); }
         const SX = CAD.SHX && CAD.SHX.strokes(t, d);
         if (SX) return SX.length ? `<path fill="none" stroke="${col}" stroke-width="${G.fmt(Math.max(0.13, t.layer ? d.lwOf(t) : 0), 3)}" stroke-linecap="round" stroke-linejoin="round" d="${SX.map((P) => { let s = 'M' + tx({ x: P[0], y: P[1] }); for (let i = 2; i < P.length; i += 2) s += ' L' + tx({ x: P[i], y: P[i + 1] }); return s; }).join(' ')}"/>` : ''; // phông nét SHX
         const L = E.textLayout(t); const p = t.p; const ob = CAD.SHX ? CAD.SHX.obliqueOf(t, d) : 0;
@@ -827,6 +840,7 @@
       };
       let inTr = false; // đang trong nhóm có độ trong suốt
       const emit = (e) => {
+        if (e.ldr && e.type === 'pline') { const P = CAD.Leader.parts(e, d); if (P) { P.forEach(emit); return; } }
         if (!d.isVisible(e) || d.layerOf(e).plot === false) return;
         if (e.clipFr && CAD.XClip.frameOf(d) !== 1) return; // khung XCLIP: chỉ in khi XCLIPFRAME = 1
         if (e.clipP) { // chữ, mặt cắt… vắt qua đường cắt XCLIP
@@ -875,11 +889,11 @@
           return;
         }
         if (e.type === 'dim' || e.type === 'fcf') {
-          const g = e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e)); const s2 = `fill="none" stroke="${col}" stroke-width="0.18"`;
+          for (const g of E.dimGroups(e, e.type === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e)), null, null)) { const own = col, thinF = thinFill; { const col = g.col == null ? own : plotColor({ type: 'dim', layer: e.layer, color: g.col, id: e.id }), thinFill = g.col == null ? thinF : thinF.split(own).join(col); const s2 = `fill="none" stroke="${col}" stroke-width="0.18"`;
           g.lines.forEach((l) => out.push(`<polyline points="${l.map(tx).join(' ')}" ${s2}/>`));
           g.arcs.forEach((a) => out.push(`<polyline points="${E.arcPts(a.c, a.r, a.a1, a.a2).map(tx).join(' ')}" ${s2}/>`));
           g.arrows.forEach((a) => out.push(`<polygon points="${(a.pts || E.arcPts(a.c, a.r, 0, 0, true)).map(tx).join(' ')}" ${thinFill}/>`));
-          g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, col)));
+          g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, col))); } }
           return;
         }
         if (d.fillmode === 0 && E.PW.has(e)) { out.push(`<path ${thinFill} d="${E.PW.outline(e).map(([p, q]) => 'M' + tx(p) + ' L' + tx(q)).join(' ')}"/>`); return; }

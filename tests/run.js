@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'layout', 'doc', 'constraint', 'xref', 'acis', 'region', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'layout', 'doc', 'constraint', 'xref', 'acis', 'region', 'leader', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'commands']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -3212,7 +3212,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     ok(JSON.stringify(ed(e2.id).ov) === '{"dimtxt":5,"dimblk":"_Open30","dimdec":3}' && d.blocks._OPEN30, 'DIMOVERRIDE đặt biến riêng, bỏ biến và giá trị sai: ' + JSON.stringify(ed(e2.id).ov)); ok(E.dimGeom(ed(e2.id), E.dimSt(d, ed(e2.id))).texts[0].h === 5 && E.dimGeom(ed(e1.id), E.dimSt(d, ed(e1.id))).texts[0].h === 2.5, 'biến riêng chỉ đổi một kích thước');
     ok(CAD.dimVarOf(d, 'txt', '0') === null && CAD.dimVarOf(d, 'dimtih', 'on').v === 1 && CAD.dimVarOf(d, 'dimtsz', '2').v === 'tick', 'đọc giá trị biến');
     // qua tệp
-    E.dimPlace(ed(e1.id), E.dimSt(d, ed(e1.id)), P(12, 20)); ed(e2.id).ovx = [[176, 1070, 1]]; d.add(A({ tp: P(20, 34), r: Math.hypot(20, 34) })); d.dimStyle.dimjust = 2;
+    E.dimPlace(ed(e1.id), E.dimSt(d, ed(e1.id)), P(12, 20)); ed(e2.id).ovx = [[141, 1040, 1.5]]; d.add(A({ tp: P(20, 34), r: Math.hypot(20, 34) })); d.dimStyle.dimjust = 2;
     const key = (q) => q.model.filter((x) => x.type === 'dim').map((x) => [x.dt, x.tp ? [x.tp.x.toFixed(4), x.tp.y.toFixed(4)] : 0, Object.entries(x.ov || {}).sort().join('|').toUpperCase(), JSON.stringify(x.ovx || 0)]).join(' / ') + ' j' + q.dimStyle.dimjust, k0 = key(d);
     const rd = (u) => { const q = new CAD.Doc(); CAD.DXF.load(q, u); CAD.curDoc = d; return q; };
     ok(key(rd(CAD.DXF.save(d, { version: 'R2018' }))) === k0, 'DXF 2018 giữ chữ đặt tay, biến riêng, DIMJUST: ' + key(rd(CAD.DXF.save(d, { version: 'R2018' })))); ok(key(rd(CAD.DXF.save(d))).replace(/ j\d$/, '') === k0.replace(/ j\d$/, ''), 'DXF R12 giữ chữ đặt tay, biến riêng: ' + key(rd(CAD.DXF.save(d))));
@@ -3598,6 +3598,52 @@ console.log('— Lưu DWG: khung nhìn của layout khi có nhóm đối tượn
   const d = new CAD.Doc(); CAD.curDoc = d; const mk = (n, x) => { const L = { name: n, paper: 'A3', orient: 'L', w: 420, h: 297, ents: [] }; L.ents = [{ type: 'line', p1: { x: 1, y: 1 }, p2: { x: 5, y: 5 }, layer: '0' }, { type: 'vport', p: { x, y: 100 }, w: 120, h: 80, vc: { x: 500, y: 300 }, scale: 0.1, layer: '0' }, { type: 'line', p1: { x: 2, y: 1 }, p2: { x: 5, y: 9 }, layer: '0' }].map((e) => ({ color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ...e, id: d.nextId++ })); return L; };
   d.layouts = [mk('L1', 90), mk('L2', 140), mk('L3', 190)]; d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 9, y: 9 } }); const all = d.layouts.flatMap((L) => L.ents); CAD.Syms.addGroup(d, 'NHOM', all.map((e) => e.id));
   for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const w = CAD.DWG.write(d, { version: v }), bad = CAD.DWG.verify(d, w); ok(!bad.length, v + ': đọc lại khớp ' + bad.join('; ')); const q = new CAD.Doc(); CAD.DXF.load(q, w); ok(q.layouts.map((L) => L.ents.filter((e) => e.type === 'vport').map((e) => Math.round(e.p.x)).join()).join('|') === '90|140|190', v + ': đúng khung nhìn thật'); if (v !== 'AC1015') ok(q.layouts.every((L) => L.ents.map((e) => e.type).join() === 'line,vport,line'), v + ': giữ thứ tự đối tượng'); }
+}
+
+console.log('— Chữ MTEXT theo từng đoạn, cao độ khi cắt trước/sau, màu và biến riêng của kích thước, mũi tên và đường cong LEADER');
+{
+  const P = (x, y) => ({ x, y }), nr = (a, b, t = 1e-6) => Math.abs(a - b) <= t, at = (p, x, y, t = 1e-3) => nr(p.x, x, t) && nr(p.y, y, t), std = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 };
+  const VERS = ['AC1015', 'AC1018', 'AC1027', 'AC1032', 'dxf'], rt = (d, v) => { const q = new CAD.Doc(); CAD.DXF.load(q, v === 'dxf' ? CAD.DXF.save(d, { version: 'R2018' }) : v === 'R12' ? CAD.DXF.save(d) : CAD.DWG.write(d, { version: v })); CAD.curDoc = q; return q; };
+  { // MTEXT
+    const d = new CAD.Doc(); CAD.curDoc = d; const mk = (s, p, w = 0) => { return d.get(d.add(Object.assign({ type: 'text', p: P(0, 100), h: 3, rot: 0, ha: 0, va: 3, text: p, mt: { s, h: 3, w, a: 1, ls: 1, lsf: 1 } }, std)).id); };
+    const pl = CAD.MText.parse('{\\C1;do} \\C3;xanh\\P\\H6;to\\A1;\\S1/2;', { h: 3, wf: 1, ob: 0, shx: 'x' }); ok(pl, 'đọc chuỗi định dạng');
+    const e = mk('{\\C1;do} \\C3;xanh\\P\\H6;to', 'do xanh\nto'); const M = CAD.MText.of(e, d); ok(M, 'MTEXT có định dạng: xếp từng đoạn');
+    if (M) { const q = CAD.MText.parts(e, d, true); const f = (s) => q.texts.find((t) => t.text.trim() === s); ok(f('do') && f('do').col === 1 && f('xanh').col === 3 && nr(f('to').h, 6) && nr(f('do').h, 3) && f('to').p.y < f('do').p.y && f('xanh').p.x > f('do').p.x, 'màu, cỡ chữ riêng từng đoạn: ' + JSON.stringify(q.texts.map((t) => [t.text, t.col, t.h])));
+      const X = E.explode(e, d); ok(X.length === q.texts.length + q.lines.length && X.some((x) => x.type === 'text' && x.color === 1) && X.some((x) => nr(x.h || 0, 6)), 'phá vỡ MTEXT: từng đoạn giữ màu, cỡ'); }
+    const s2 = mk('\\Lgach\\l \\S1/2;', 'gach 1/2'), M2 = CAD.MText.of(s2, d); ok(M2 && CAD.MText.parts(s2, d, true).lines.length === 2, 'gạch dưới và vạch phân số là nét');
+    ok(CAD.MText.of(mk('chu thuong', 'chu thuong'), d) === null, 'MTEXT không định dạng: vẽ như cũ');
+  }
+  { // cao độ
+    const d = new CAD.Doc(); CAD.curDoc = d; const S = CAD.Curves.fitAcad([P(0, 0), P(10, 8), P(20, 0)]);
+    const Z = (o, z) => Object.assign(o, std, { zr: [z, z] }), sp = Z(Object.assign({ type: 'spline' }, S), 7), ha = Z({ type: 'hatch', pattern: 'SOLID', scale: 1, angle: 0, loops: [[P(30, 0), P(40, 0), P(40, 10), P(30, 10)]] }, -4), dm = Z({ type: 'dim', dt: 'linear', p1: P(50, 0), p2: P(90, 0), p3: P(70, 10), rot: 0, txt: '' }, 12), so = Z({ type: 'solid', pts: [P(0, 20), P(5, 20), P(0, 25), P(5, 25)] }, 3), ld = Z({ type: 'pline', closed: false, pts: [{ x: 0, y: 40, b: 0 }, { x: 20, y: 50, b: 0 }, { x: 30, y: 50, b: 0 }], ldr: { path: 0, ann: 3, arr: 1, hk: 0, xd: P(1, 0), io: P(0, 0), ep: P(0, 0), dst: 'Standard' } }, 9);
+    d.blocks.B = { name: 'B', base: P(0, 0), ents: [sp, ha, dm, so, ld] }; const rc = [P(-100, -100), P(200, -100), P(200, 100), P(-100, 100)]; const I = d.add(Object.assign({ type: 'insert', name: 'B', p: P(0, 0), sx: 1, sy: 1, rot: 0, clip: { pts: rc, fb: [8, -1] } }, std));
+    const seen = (q) => { const e = q.model.find((x) => x.type === 'insert'); return [...new Set(CAD.Blocks.expand(e, q).map((x) => x.type))].sort().join(); }; const k0 = seen(d); ok(k0 === 'pline,solid,spline', 'chỉ còn đối tượng trong khoảng cao độ (và khung cắt): ' + k0);
+    for (const v of VERS) { const q = rt(d, v), z = q.blocks.B.ents.map((x) => x.type + (x.zr ? x.zr.map((y) => +y.toFixed(6)).join('/') : '-')).sort().join(' '); ok(z === 'dim12/12 hatch-4/-4 pline9/9 solid3/3 spline7/7' && seen(q) === k0, v + ': giữ cao độ của mặt cắt, spline, kích thước, đường dẫn: ' + z + ' ' + seen(q)); CAD.curDoc = d; }
+    void I;
+  }
+  { // màu, đường gióng, hệ số đo
+    const d = new CAD.Doc(); CAD.curDoc = d; const D = (o) => d.get(d.add(Object.assign({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(40, 0), p3: P(20, 10), rot: 0, txt: '' }, std, o)).id), a = D(), b = D({ p1: P(0, 50), p2: P(40, 50), p3: P(20, 60) });
+    const gr = (e, q = d) => E.dimGroups(e, E.dimGeom(e, E.dimSt(q, e)), q, q.paintOf(e)), sum = (e, q) => gr(e, q).map((g) => [g.col, g.lines.length, g.arrows.length, g.texts.length].join('/')).sort().join(' '); const n0 = E.dimGeom(a, E.dimSt(d, a)).lines.length; ok(gr(a).length === 1 && gr(a)[0].col === null, 'không màu riêng: một nhóm');
+    run(d, 'DIMOVERRIDE', ['DIMCLRD', '1', 'dimclre', 'bylayer', 'DIMCLRT', '3', 'dimclrt', '999', 'dimse2', '1', 'dimlfac', '2.5', '', [a.id]], [a.id]); const A = d.get(a.id); ok(JSON.stringify(A.ov) === '{"dimclrd":1,"dimclre":256,"dimclrt":3,"dimse2":1,"dimlfac":2.5}', 'DIMOVERRIDE nhận màu, ẩn đường gióng, hệ số đo: ' + JSON.stringify(A.ov));
+    const s0 = sum(A); ok(s0 === '1/1/2/0 3/0/0/1 BYLAYER/1/0/0' && n0 === 3, 'ba màu riêng, ẩn đường gióng thứ hai: ' + s0); ok(E.dimText(A, E.dimVars(A, E.dimSt(d, A))) === '100' && E.dimText(d.get(b.id), E.dimSt(d, b)) === '40', 'DIMLFAC nhân số đo của riêng kích thước đó'); ok(E.dimShown(A, { dimlfac: -3, dimrnd: 7 }) === 42, 'DIMLFAC âm chỉ dùng trên giấy; DIMRND làm tròn');
+    const X = E.explode(A, d); ok(X.filter((x) => x.color === 1).length === 3 && X.find((x) => x.type === 'text').color === 3 && X.length === 5, 'phá vỡ kích thước: giữ màu'); { const c = d.model.map((e) => E.clone(e)); const svg = CAD.View && CAD.View.toSVG ? 1 : 0; void svg; void c; }
+    for (const v of [...VERS, 'R12']) { const q = rt(d, v), x = q.model[0]; ok(E.dimValue(x) === 40 && JSON.stringify(Object.entries(x.ov).sort()) === JSON.stringify(Object.entries(A.ov).sort()) && (v === 'R12' || sum(x, q).replace(/^\//, 'BYLAYER/').split(' ').sort().join(' ') === s0), v + ': giữ màu, đường gióng, hệ số đo riêng: ' + JSON.stringify(x.ov) + ' ' + sum(x, q));
+      if (v !== 'R12') { E.setDimVar(q, x, 'dimclrd', 5); ok(!x.bg && sum(x, q) === '3/0/0/1 5/1/2/0 BYLAYER/1/0/0', v + ': đổi màu sau khi đọc: ' + sum(x, q)); } CAD.curDoc = d; }
+    d.dimStyle.dimclrt = 6; d.dimStyle.dimse1 = 1; d.dimStyle.dimlfac = 0.5; ok(sum(b) === '/2/2/0 6/0/0/1', 'theo kiểu kích thước: ' + sum(b)); for (const v of VERS) { const q = rt(d, v).dimStyle; ok(q.dimclrt === 6 && q.dimse1 === 1 && q.dimlfac === 0.5 && q.dimclrd === 0, v + ': kiểu kích thước giữ màu, đường gióng, hệ số đo'); CAD.curDoc = d; }
+  }
+  { // đường dẫn: số đo của AutoCAD 2027 (EXPLODE)
+    const d = new CAD.Doc(); CAD.curDoc = d; const L = (pts, o = {}, e = {}) => d.get(d.add(Object.assign({ type: 'pline', closed: false, pts: pts.map(([x, y]) => ({ x, y, b: 0 })), ldr: Object.assign({ path: 0, ann: 3, arr: 1, hk: 0, xd: P(1, 0), io: P(0, 0), ep: P(0, 0), dst: 'Standard', ov: { dimasz: 10, dimscale: 1 } }, o) }, std, e)).id), pa = (e) => CAD.Leader.parts(e, d);
+    const s1 = pa(L([[0, 0], [50, 30], [80, 30]])); ok(s1.length === 2 && at(s1[0].pts[0], 8.5749, 5.145) && s1[0].pts.length === 3 && at(s1[1].bg.arrows[0].pts[0], 0, 0) && s1[1].bg.arrows[0].pts.some((p) => at(p, 9.4324, 3.7158)) && s1[1].bg.arrows[0].pts.some((p) => at(p, 7.7174, 6.5741)), 'mũi tên ở đỉnh đầu, đường bắt đầu ở chân mũi tên');
+    ok(pa(L([[0, 0], [19, 0], [60, 30]])).length === 1 && pa(L([[0, 0], [21, 0], [60, 30]])).length === 2, 'đoạn đầu ngắn hơn hai mũi tên: không vẽ mũi tên');
+    const c = pa(L([[0, 0], [30, 40], [60, 0], [90, 40]], { path: 1 }))[0]; ok(c.type === 'spline' && [[6, 8], [14, 18.6667], [32, 68.0784], [60, -32.9412], [80, 26.6667], [90, 40]].every(([x, y], i) => at(c.ctrl[i], x, y)), 'đường cong đúng điểm điều khiển của AutoCAD: ' + JSON.stringify(c.ctrl.map((p) => [+p.x.toFixed(3), +p.y.toFixed(3)])));
+    const c4 = pa(L([[0, 0], [9, 0], [60, 30]], { path: 1 })); ok(c4.length === 1 && [[0, 0], [3, 0], [26.1373, -1.5211], [43, 20], [60, 30]].every(([x, y], i) => at(c4[0].ctrl[i], x, y)), 'đường cong không mũi tên');
+    ok(pa(L([[0, 0], [100, 30]], { lb: '_Dot' }))[0].pts[0].x > 9 && pa(L([[0, 0], [100, 30]], { lb: '_DotSmall' }))[0].pts[0].x === 0 && pa(L([[0, 0], [100, 30]], { lb: '_None' })).length === 1, 'mũi tên khối riêng (DIMLDRBLK)');
+    const k = L([[0, 0], [50, 30]], { ov: { dimasz: 5, dimscale: 2, dimclrd: 1 } }); ok(pa(k).every((x) => x.color === 1), 'DIMCLRD của đường dẫn'); const X = E.explode(k, d); ok(X.length === 2 && X[0].type === 'pline' && !X[0].ldr && X[1].type === 'solid' && X.every((x) => x.color === 1), 'phá vỡ đường dẫn: đa tuyến và mũi tên');
+    const n = L([[0, 0], [50, 30]], { arr: 0 }, {}); ok(E.bbox(n, d).miny === 0 && pa(n).length === 1, 'không mũi tên'); const w = L([[0, 0], [100, 0]]); ok(nr(E.bbox(w, d).maxy, 10 / 6) && E.hitDist(w, P(5, 0), d) < 1 && E.grips(w, d).length >= 2, 'khung bao, bắt chọn tính cả mũi tên');
+    w.pts[1] = { x: 0, y: 100, b: 0 }; ok(at(pa(w)[0].pts[0], 0, 10), 'kéo đỉnh: mũi tên quay theo'); w.pts[1].b = 0.5; ok(pa(w) === null, 'có cung: đa tuyến thường');
+    const q = rt(d, 'AC1032'), z = q.model.filter((e) => e.ldr); ok(z.length === d.model.filter((e) => CAD.Native.leader(e)).length && CAD.Leader.parts(z[3], q)[0].type === 'spline' && CAD.Leader.parts(z[0], q).length === 2, 'đọc lại DWG: vẽ mũi tên, đường cong');
+  }
+  CAD.curDoc = null;
 }
 
 console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT, LEADER, MLINE, OLE2FRAME');

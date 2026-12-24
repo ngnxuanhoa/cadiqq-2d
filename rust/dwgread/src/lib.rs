@@ -1395,7 +1395,7 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
         set(o, K::gcols, Val::A(cols));
         let t = r.t(); set(o, K::gname, Val::S(t));
     }
-    r.bd(); set(o, K::ex, p3(r.bd3()));
+    set(o, K::elev, n(r.bd())); set(o, K::ex, p3(r.bd3()));
     let t = r.t(); set(o, K::pat, Val::S(t));
     let solid = r.b();
     set(o, K::solid, n(solid)); set(o, K::assoc, n(r.b()));

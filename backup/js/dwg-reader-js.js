@@ -402,7 +402,7 @@
       for (let k = 0; k < nc && k < 64; k++) { r.bd(); const c = r.cmc(); o.gcols.push(c); }
       o.gname = r.t();
     }
-    r.bd(); o.ex = r.bd3(); o.pat = r.t(); o.solid = r.b(); o.assoc = r.b();
+    o.elev = r.bd(); o.ex = r.bd3(); o.pat = r.t(); o.solid = r.b(); o.assoc = r.b();
     const np = r.need(r.bl(), 4, 'HATCH'); o.paths = []; let derived = false;
     for (let p = 0; p < np && p < 1e5; p++) {
       const fl = r.bl(); const P = { fl }; if (fl & 4) derived = true;
@@ -654,10 +654,12 @@
       case 'LINE': zg(30, o.p1.z); zg(31, o.p2.z); break;
       case 'CIRCLE': case 'ARC': case 'ELLIPSE': zg(30, o.c.z); break;
       case 'POINT': zg(30, o.p.z); break;
-      case 'MTEXT': case 'INSERT': case 'MINSERT': zg(30, o.ip.z); break;
+      case 'MTEXT': case 'INSERT': case 'MINSERT': case 'TOLERANCE': zg(30, o.ip.z); break;
+      case 'HATCH': case 'SOLID': case 'TRACE': zg(30, o.elev); break;
+      case 'SPLINE': case 'LEADER': { const Z = [...(o.ctrl || []), ...(o.fit || []), ...(o.pts || [])].map((p) => p.z).filter(Number.isFinite), lo = Math.min(...Z), hi = Math.max(...Z); if (hi >= lo && (Math.abs(lo) > 1e-9 || Math.abs(hi) > 1e-9)) g.push([30, lo], [30, hi]); break; }
       case 'POLYLINE_2D': zg(30, o.elev); break;
       case 'LWPOLYLINE': case 'TEXT': zg(38, o.elev); break;
-      default:
+      default: if (/^DIMENSION/.test(o.type) && o.p10) zg(30, o.p10.z);
     }
     switch (o.type) {
       case 'LINE': P(10, o.p1); P(11, o.p2); break;

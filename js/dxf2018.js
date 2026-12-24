@@ -46,7 +46,7 @@
     switch (t.mode) {
       case 'sym': return `<>%%p${(+t.up || 0).toFixed(dec)}`;
       case 'dev': return '<>' + stack(fmtDev(+t.up || 0, dec), fmtDev(+t.lo || 0, dec));
-      case 'limits': { const v = E.dimValue(e), d2 = Math.max(st.dimdec, dec); const pre = e.dt === 'radius' ? 'R' : e.dt === 'diameter' ? '%%c' : ''; return pre + stack((v + (+t.up || 0)).toFixed(d2), (v + (+t.lo || 0)).toFixed(d2)); }
+      case 'limits': { const v = E.dimShown(e, E.dimVars(e, st)), d2 = Math.max(st.dimdec, dec); const pre = e.dt === 'radius' ? 'R' : e.dt === 'diameter' ? '%%c' : ''; return pre + stack((v + (+t.up || 0)).toFixed(d2), (v + (+t.lo || 0)).toFixed(d2)); }
       case 'fit': {
         const code = String(t.fit || '').trim(); if (!t.showDev || code.includes('/')) return '<>' + code;
         const dv = CAD.ISO286 && CAD.ISO286.deviations(code, E.dimValue(e)); if (!dv) return '<>' + code;
@@ -119,7 +119,7 @@
       : RS ? (c, v) => { cur.put(0, c); const r = Math.round(v); if (Number.isFinite(r) && Math.abs(r) < 1e21) cur.put(2, r); else cur.str(String(r)); }
         : (c, v) => { cur.push(String(c).padStart(3, ' '), String(Math.round(v))); };
     const wp = (c, p, z) => { w(c, p.x); w(c + 10, p.y); w(c + 20, z || 0); };
-    const zBlk = CAD.XClip ? CAD.XClip.depthBlocks(doc) : new Set(); let zOn = false; const zOf = (e, i) => (zOn && e.zr ? e.zr[i || 0] : 0); // cao độ: chỉ giữ cho nội dung khối có mặt cắt trước/sau
+    const zBlk = CAD.XClip ? CAD.XClip.depthBlocks(doc) : new Set(); let zOn = false; const zOf = (e, i) => (zOn && e.zr ? e.zr[i || 0] : 0), zAt = (e, i, n) => (zOn && e.zr ? e.zr[0] + ((e.zr[1] - e.zr[0]) * i) / Math.max(1, n - 1) : 0); // cao độ: chỉ giữ cho nội dung khối có mặt cắt trước/sau
     let nWipe = 0; // số vùng che đã ghi (cần lớp WIPEOUT + WIPEOUTVARIABLES)
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
     const xd = (obj) => { const js = JSON.stringify(obj); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 80) w(1000, js.slice(k, k + 80)); };
@@ -849,7 +849,7 @@
           if (LD) { // đọc từ LEADER: ghi lại đường dẫn (mũi tên theo kiểu kích thước + biến ghi đè)
             const t = ldrAnn.get(e) || null, v3 = (c, q) => { w(c, q.x); w(c + 10, q.y); w(c + 20, 0); };
             common('LEADER', e, owner, paper, lay); w(100, 'AcDbLeader'); w(3, dsNameOf(LD)); wi(71, LD.arr); wi(72, LD.path); wi(73, t ? (t.type === 'insert' ? 2 : t.type === 'fcf' ? 1 : 0) : 3); wi(74, LD.hk); wi(75, 0); w(40, LD.th || 0); w(41, LD.tw || 0); wi(76, e.pts.length);
-            for (const q of e.pts) wp(10, q); if (t) w(340, refOf(t)); w(210, 0); w(220, 0); w(230, LD.nz || 1); v3(211, LD.xd); v3(212, LD.io); v3(213, LD.ep);
+            e.pts.forEach((q, i) => wp(10, q, zAt(e, i, e.pts.length))); if (t) w(340, refOf(t)); w(210, 0); w(220, 0); w(230, LD.nz || 1); v3(211, LD.xd); v3(212, LD.io); v3(213, LD.ep);
             E.dimXdata(LD, w, wi, (n) => { const b = n && brByName.get(U(n)); return b ? b.h : null; }); break;
           } }
           const cv = e.crv && !vidOf(e) ? CAD.Curves.frameOf(e) : null;
@@ -893,12 +893,12 @@
           if (F) { w(44, 1e-10); const t0 = e.t0 || (e.closed ? e.t1 : null), t1 = e.t1 || (e.closed ? t0 : null); if (t0) tv(12, t0); if (t1) tv(13, t1); }
           for (const k of S.knots) w(40, k);
           if (rat) for (const x of S.w) w(41, x);
-          for (const q of S.ctrl) wp(10, q);
-          if (F) for (const q of F) wp(11, q);
+          S.ctrl.forEach((q, i) => wp(10, q, zAt(e, i, S.ctrl.length)));
+          if (F) F.forEach((q, i) => wp(11, q, zAt(e, i, F.length)));
           if ((e.fit && !(F && !e.closed)) || e.periodic) { const g = {}; for (const k of ['type', 'deg', 'knots', 'ctrl', 'w', 'fit', 'closed', 'periodic', 'kp', 't0', 't1']) if (e[k] !== undefined) g[k] = e[k]; xd({ t: 'curve', e: g }); }
           break;
         }
-        case 'solid': { common('SOLID', e, owner, paper, lay); w(100, 'AcDbTrace'); const p = e.pts; wp(10, p[0]); wp(11, p[1]); wp(12, p[2]); wp(13, p[3] || p[2]); break; }
+        case 'solid': { common('SOLID', e, owner, paper, lay); w(100, 'AcDbTrace'); const p = e.pts, z = zOf(e); wp(10, p[0], z); wp(11, p[1], z); wp(12, p[2], z); wp(13, p[3] || p[2], z); break; }
         case 'text': {
           const lines = E.textLines(e); const ha = e.ha || 0, va = e.va || 0; const N = CAD.Native.mtext(e, doc);
           if (N) { // đọc từ MTEXT: giữ định dạng, bề rộng khung, giãn dòng, nền che, cột
@@ -996,7 +996,7 @@
             break;
           }
           const HT = CAD.Hatch; const P = HT.isSolid(e) ? null : HT.patOf(e); const solid = !P || !P.f;
-          common('HATCH', e, owner, paper, lay); w(100, 'AcDbHatch'); wp(10, { x: 0, y: 0 }); w(210, 0); w(220, 0); w(230, 1);
+          common('HATCH', e, owner, paper, lay); w(100, 'AcDbHatch'); wp(10, { x: 0, y: 0 }, zOf(e)); w(210, 0); w(220, 0); w(230, 1);
           const nat = hatchNat.get(e);
           w(2, solid ? 'SOLID' : String(e.pat).toUpperCase()); wi(70, solid ? 1 : 0); wi(71, nat ? 1 : 0); wi(91, e.loops.length);
           let derived = false; // có vòng dò ra (cờ 92 bit 4) → mới có kích thước điểm ảnh 47 (AutoCAD đọc theo đúng điều kiện này)
@@ -1046,28 +1046,28 @@
           break;
         }
         case 'dim': {
-          const bn = anonName('*D'); const br = addBR(bn); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { lt: 'BYLAYER' })), lay: '0' });
+          const bn = anonName('*D'); const br = addBR(bn); const zd = zOf(e); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { lt: 'BYLAYER' })), lay: '0' }); // khối *D luôn nằm ở Z = 0: AutoCAD cộng thêm cao độ của kích thước
           const st0 = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)), dse = E.dimVars(e, st0); const g = E.dimGeom(e, st0); const rm = e.dt === 'radius' || e.dt === 'diameter' ? E.dimTm(e, st0) : e.tp ? { p: g.tm || e.tp, u: 128 } : null, tp = rm ? rm.p : g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
           common('DIMENSION', e, owner, paper, lay); w(100, 'AcDbDimension'); wi(280, 0); w(2, bn);
-          const base = (def, type) => { wp(10, def); wp(11, tp); wi(70, type | 32 | (rm ? rm.u : 0)); wi(71, 5); w(42, E.dimValue(e)); w(1, dimOverride(e, dse)); w(3, dsNameOf(e)); };
+          const base = (def, type) => { wp(10, def, zd); wp(11, tp, zd); wi(70, type | 32 | (rm ? rm.u : 0)); wi(71, 5); w(42, E.dimValue(e)); w(1, dimOverride(e, dse)); w(3, dsNameOf(e)); };
           if (e.dt === 'linear' || e.dt === 'aligned') {
             base(g.defPts ? g.defPts[1] : e.p3, e.dt === 'linear' ? 0 : 1);
-            w(100, 'AcDbAlignedDimension'); wp(13, e.p1); wp(14, e.p2);
+            w(100, 'AcDbAlignedDimension'); wp(13, e.p1, zd); wp(14, e.p2, zd);
             if (e.dt === 'linear') { w(50, G.deg(e.rot || 0)); w(100, 'AcDbRotatedDimension'); }
           } else if (e.dt === 'radius') {
-            base(e.c, 4); w(100, 'AcDbRadialDimension'); wp(15, G.polar(e.c, G.ang(e.c, e.tp), e.r)); w(40, rm.l);
+            base(e.c, 4); w(100, 'AcDbRadialDimension'); wp(15, G.polar(e.c, G.ang(e.c, e.tp), e.r), zd); w(40, rm.l);
           } else if (e.dt === 'diameter') {
-            const a = G.ang(e.c, e.tp); base(G.polar(e.c, a + Math.PI, e.r), 3); w(100, 'AcDbDiametricDimension'); wp(15, G.polar(e.c, a, e.r)); w(40, rm.l);
+            const a = G.ang(e.c, e.tp); base(G.polar(e.c, a + Math.PI, e.r), 3); w(100, 'AcDbDiametricDimension'); wp(15, G.polar(e.c, a, e.r), zd); w(40, rm.l);
           } else if (e.dt === 'angular') {
             const q1 = e.q1 || G.polar(e.c, e.a1, e.r), q2 = e.q2 || G.polar(e.c, e.a2, e.r);
-            base(q2, 2); w(100, 'AcDb2LineAngularDimension'); wp(13, e.c); wp(14, q1); wp(15, e.c); wp(16, G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r));
+            base(q2, 2); w(100, 'AcDb2LineAngularDimension'); wp(13, e.c, zd); wp(14, q1, zd); wp(15, e.c, zd); wp(16, G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r), zd);
           }
           E.dimXdata(e, w, wi, (n) => { const b = n && brByName.get(U(n)); return b ? b.h : null; });
           if (e.tol && e.tol.mode && e.tol.mode !== 'none') xd({ t: 'tol', tol: e.tol, txt: e.txt || '' });
           break;
         }
         case 'fcf':
-          common('TOLERANCE', e, owner, paper, lay); w(100, 'AcDbFcf'); w(3, 'Standard'); wp(10, e.p); w(1, CAD.Tol.toAcadTol(e.rows));
+          common('TOLERANCE', e, owner, paper, lay); w(100, 'AcDbFcf'); w(3, 'Standard'); wp(10, e.p, zOf(e)); w(1, CAD.Tol.toAcadTol(e.rows));
           w(11, Math.cos(e.rot || 0)); w(21, Math.sin(e.rot || 0)); w(31, 0);
           xd({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows });
           break;
@@ -1200,7 +1200,7 @@
       rec('DIMSTYLE', dsH.get(d), h.tDim, 'AcDbDimStyleTableRecord', cln(d.n), xfl(d.n));
       const p = d === curDs ? ds : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
       const m = new Map([[43, 3.75], [141, 2.5], [146, 0.7], [77, 1], [73, 0], [74, 0], [272, 3]]); for (const [c, v] of d.g || []) m.set(c, v); if (!(d.g && d.g.length)) m.set(78, 8); /* DIMZIN 8: bỏ số 0 cuối như CADIQQ hiện; kiểu đọc từ tệp giữ như tệp */
-      for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272], ['dimtad', 77], ['dimatfit', 289], ['dimtix', 174], ['dimtmove', 279], ['dimtofl', 172], ['dimsoxd', 175], ['dimtih', 73], ['dimtoh', 74], ['dimjust', 280]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
+      for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272], ['dimtad', 77], ['dimatfit', 289], ['dimtix', 174], ['dimtmove', 279], ['dimtofl', 172], ['dimsoxd', 175], ['dimtih', 73], ['dimtoh', 74], ['dimjust', 280], ['dimse1', 75], ['dimse2', 76], ['dimclrd', 176], ['dimclre', 177], ['dimclrt', 178], ['dimlfac', 144], ['dimrnd', 45]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
       const post = String(m.get(3) || ''); if ((post.includes('<>') ? post.split('<>')[1] : post) !== (p.dimpost || '')) m.set(3, p.dimpost || '');
       m.set(142, p.dimblk === 'tick' ? (+m.get(142) > 0 ? +m.get(142) : p.dimasz) : 0);
       const aw = E.Arrows.codes(p, d.bk); if (aw.sah != null) { if (aw.sah) m.set(173, 1); else m.delete(173); }
@@ -1311,7 +1311,7 @@
     w(9, '$DIMSCALE'); w(40, ds.dimscale); w(9, '$DIMASZ'); w(40, ds.dimasz); w(9, '$DIMTXT'); w(40, ds.dimtxt);
     w(9, '$DIMEXO'); w(40, ds.dimexo); w(9, '$DIMEXE'); w(40, ds.dimexe); w(9, '$DIMGAP'); w(40, ds.dimgap);
     w(9, '$DIMTSZ'); w(40, ds.dimblk === 'tick' ? ds.dimasz : 0);
-    { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); } for (const [k, v] of [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0], ['dimtih', 0], ['dimtoh', 0], ['dimjust', 0]]) { w(9, '$' + k.toUpperCase()); wi(70, ds[k] != null ? +ds[k] : v); } w(9, '$DIMDEC'); wi(70, ds.dimdec); { const G0 = curDs && curDs.g && curDs.g.length ? curDs.g.find((x) => x[0] === 78) || [78, 0] : [78, 8]; w(9, '$DIMZIN'); wi(70, +G0[1] || 0); }
+    { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); } for (const [k, v] of [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0], ['dimtih', 0], ['dimtoh', 0], ['dimjust', 0], ['dimse1', 0], ['dimse2', 0], ['dimclrd', 0], ['dimclre', 0], ['dimclrt', 0]]) { w(9, '$' + k.toUpperCase()); wi(70, ds[k] != null ? +ds[k] : v); } w(9, '$DIMLFAC'); w(40, +ds.dimlfac || 1); w(9, '$DIMRND'); w(40, +ds.dimrnd || 0); w(9, '$DIMDEC'); wi(70, ds.dimdec); { const G0 = curDs && curDs.g && curDs.g.length ? curDs.g.find((x) => x[0] === 78) || [78, 0] : [78, 8]; w(9, '$DIMZIN'); wi(70, +G0[1] || 0); }
     w(9, '$LUNITS'); wi(70, 2); w(9, '$LUPREC'); wi(70, 4); w(9, '$MEASUREMENT'); wi(70, 1); w(9, '$INSUNITS'); wi(70, CAD.Units.of(doc));
     w(9, '$LWDISPLAY'); wi(290, 0); w(9, '$TILEMODE'); wi(70, doc.isPaper() ? 0 : 1);
     w(9, '$HANDSEED'); w(5, H());
