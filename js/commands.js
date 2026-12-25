@@ -3148,11 +3148,11 @@
     cad.view.pan((b.x - a.x) * cad.view.scale, -(b.y - a.y) * cad.view.scale);
   });
   def('REGEN', ['RE', 'REGENALL', 'REA'], 'Tái tạo màn hình', function* (cad) { cad.view.invalidate(); });
-  def('WEBGL', ['GPU'], 'Vẽ bằng GPU (WebGL) cho bản vẽ lớn: Tự động / Bật / Tắt', function* (cad) {
+  def('WEBGL', ['GPU'], 'Vẽ bằng GPU (WebGL): Tự động / Bật / Tắt', function* (cad) {
     const v = cad.view; const names = { auto: 'Tự động', on: 'Bật', off: 'Tắt' };
     const g = typeof CAD.GL !== 'undefined' && CAD.GL.layer();
     if (!g || !g.ok) { cad.print('Máy này không hỗ trợ WebGL: luôn vẽ bằng Canvas2D.', 'err'); return; }
-    cad.print(CAD.t(`Vẽ GPU hiện tại: ${CAD.t(names[v.glMode] || v.glMode)}${v.glActive ? CAD.t(' (đang dùng)') : ''}. Tự động: dùng khi khung nhìn có từ ${CAD.GL.MIN} đối tượng.`));
+    cad.print(CAD.t(`Vẽ GPU hiện tại: ${CAD.t(names[v.glMode] || v.glMode)}${v.glActive ? CAD.t(' (đang dùng)') : ''}. Tự động: dùng cho mọi bản vẽ, thiếu độ chính xác khi phóng rất to thì tạm vẽ bằng Canvas2D.`));
     const k = yield K('Chế độ vẽ GPU', ['Auto', 'On', 'Off'], { def: v.glMode === 'on' ? 'On' : v.glMode === 'off' ? 'Off' : 'Auto' }); if (!k) return;
     v.setGLMode(k.toLowerCase()); cad.print(CAD.t(`Vẽ GPU: ${CAD.t(names[v.glMode])}.`), 'ok');
     const gl0 = CAD.GL.layer(); if (v.glMode !== 'off' && v.showLwt && gl0 && !gl0.wide) cad.print('Lưu ý: card đồ hoạ không hỗ trợ instancing nên khi hiện bề dày nét (LWT) bản vẽ vẫn vẽ bằng Canvas2D.');

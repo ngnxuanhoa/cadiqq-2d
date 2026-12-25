@@ -185,20 +185,41 @@
   }
 
   /* ======================= Chữ ký đối tượng (băm nhanh, chính xác tới từng bit số thực) ======================= */
-  const f64 = new Float64Array(1), i32 = new Int32Array(f64.buffer);
+  const imul = Math.imul, f64 = new Float64Array(1), i32 = new Int32Array(f64.buffer);
   // Không băm tên khoá (cấu trúc mỗi loại đối tượng cố định) để nhanh gấp đôi: ~0,4 µs/đối tượng
   function hashVal(h, v, dp) {
-    if (typeof v === 'number') { f64[0] = v; h = Math.imul(h ^ i32[0], 16777619); return Math.imul(h ^ i32[1], 16777619); }
-    if (typeof v === 'string') { h = Math.imul(h ^ v.length, 16777619); for (let i = 0; i < v.length; i++) h = Math.imul(h ^ v.charCodeAt(i), 16777619); return h; }
-    if (v === null || typeof v !== 'object') return Math.imul(h ^ (v === true ? 3 : v === false ? 5 : 11), 16777619);
+    if (typeof v === 'number') { f64[0] = v; h = imul(h ^ i32[0], 16777619); return imul(h ^ i32[1], 16777619); }
+    if (typeof v === 'string') { h = imul(h ^ v.length, 16777619); for (let i = 0; i < v.length; i++) h = imul(h ^ v.charCodeAt(i), 16777619); return h; }
+    if (v === null || typeof v !== 'object') return imul(h ^ (v === true ? 3 : v === false ? 5 : 11), 16777619);
     if (dp > 32) return h; // đủ sâu cho biên mặt cắt (loops → cạnh → điểm)
-    if (Array.isArray(v)) { h = Math.imul(h ^ (v.length + 17), 16777619); for (let i = 0; i < v.length; i++) h = hashVal(h, v[i], dp + 1); return h; }
+    if (Array.isArray(v)) { h = imul(h ^ (v.length + 17), 16777619); for (let i = 0; i < v.length; i++) h = hashVal(h, v[i], dp + 1); return h; }
     let n = 0; for (const k in v) { if (k.charCodeAt(0) === 95) continue; n++; h = hashVal(h, v[k], dp + 1); } // bỏ khoá tạm "_..."
-    return Math.imul(h ^ n, 16777619);
+    return imul(h ^ n, 16777619);
   }
   const sigOf = (o) => hashVal(2166136261, o, 0);
 
   /* ======================= Chỉ mục không gian của một danh sách đối tượng ======================= */
+  /* ----- Ai dùng khối / kiểu kích thước vừa đổi ----- */
+  const UP = (s) => String(s == null ? '' : s).toUpperCase();
+  /** Chữ ký từng kiểu kích thước (theo cách E.dimSt chọn kiểu); '\x00': kiểu hiện hành, dùng cho đối tượng không ghi tên kiểu hoặc tên không có */
+  function dimSigs(d) {
+    const S = d.syms, L = (S && S.ds) || [], cur = UP((S && S.cds) || 'Standard'), m = new Map(), of = (x) => sigOf([UP(x.n) === cur ? d.dimStyle || 0 : x.p, x.bk || 0]);
+    for (const x of L) if (!m.has(UP(x.n))) m.set(UP(x.n), of(x)); const c = L.find((x) => UP(x.n) === cur); m.set('\x00', sigOf([d.dimStyle || 0, (c && c.bk) || 0])); return m;
+  }
+  /** o (tham số kiểu, đối tượng) có nhắc tên khối nào trong C không (mũi tên, khối của đường dẫn...) */
+  function names(o, C, dp) { for (const k in o) { const v = o[k]; if (typeof v === 'string' ? C.has(v.toUpperCase()) : v && typeof v === 'object' && dp < 3 && !(Array.isArray(v) && v.length > 64) && names(v, C, dp + 1)) return true; } return false; }
+  /** Hàm kiểm: đối tượng có đổi hình khi các khối C, kiểu kích thước D (tên HOA) đổi. C được mở rộng tới các khối chứa chúng */
+  function userTest(d, C, D) {
+    const S = d.syms, has = new Set(((S && S.ds) || []).map((x) => UP(x.n)));
+    if (C.size) { for (const x of (S && S.ds) || []) if (names([x.p, x.bk], C, 0)) D.add(UP(x.n)); if (names(d.dimStyle, C, 0)) { D.add('\x00'); D.add(UP((S && S.cds) || 'Standard')); } }
+    const test = (e) => {
+      const t = e.type; if (t === 'insert') return C.has(UP(e.name)); if (t === 'mleader' || t === 'fcf' || t === 'tblock') return true;
+      if (t !== 'dim' && !(t === 'pline' && (e.ldr || e.af))) return false;
+      const n = UP(e.dst || (e.ldr && e.ldr.dst)); return D.has(has.has(n) ? n : '\x00') || (C.size > 0 && names(e, C, 0));
+    };
+    for (let more = true; more;) { more = false; for (const k of Object.keys(d.blocks || {})) if (!C.has(k) && (d.blocks[k].ents || []).some(test)) { C.add(k); more = true; } }
+    return test;
+  }
   const HEAVY = { insert: 1, dim: 1, fcf: 1, tblock: 1, text: 1, attdef: 1, hatch: 1, mleader: 1 }; // hình bao phụ thuộc bảng khối / kiểu kích thước / phông
   let STAMP = 1;
   const QUICK = 20000; // danh sách từ cỡ này: đồng bộ theo đối tượng được báo thay đổi + rà soát nền thay vì băm cả danh sách mỗi lần
@@ -215,38 +236,45 @@
       L.push(this);
     }
     /** Chữ ký chung: thay đổi → hình bao của khối/kích thước/chữ cần tính lại, lớp GPU dựng lại toàn bộ */
-    globalSig() { const d = this.doc; return sigOf([d.blockVer || 0, d.dimStyle || 0, d.ltscale || 1, d.layers || 0]); }
-    /** So phần chung với lần trước: tên (HOA) các layer thêm/bỏ/đổi thuộc tính hiển thị; null nếu khối / kiểu kích thước đổi (hình dạng đổi).
+    globalSig() { const d = this.doc; return sigOf([d.blockVer || 0, d.dimStyle || 0, (d.syms && [d.syms.ds, d.syms.cds]) || 0, d.ltscale || 1, d.layers || 0]); }
+    /** So phần chung với lần trước: { lays: tên (HOA) các layer thêm/bỏ/đổi thuộc tính hiển thị, users: đối tượng dùng khối / kiểu kích thước đã đổi (null: không có) };
+     *  null nếu không khoanh được phạm vi (biến chung như FILL, ATTDISP; blockVer tăng mà không khối nào đổi).
      *  Tỉ lệ dạng đường không cần xét: bộ vẽ đọc lúc vẽ. '\x00' trong tập: layer đầu (layer mặc định của tên không có) đã đổi */
     lookDiff() {
       const d = this.doc, lays = new Map(); (d.layers || []).forEach((l, i) => { const k = String(l.name).toUpperCase(); if (!lays.has(k)) lays.set(k, sigOf(Object.assign({}, l, { locked: 0, plot: 0 }))); if (!i) lays.set('\x00', hashVal(lays.get(k), k, 0)); });
-      const now = { g: sigOf([d.blockVer || 0, d.dimStyle || 0]), lays }, old = this.look; this.look = now;
-      if (!old || old.g !== now.g) return null;
+      const bver = d.blockVer || 0, old = this.look, now = { g: sigOf([d.attMode || 0, d.fillmode === 0, d.splframe || 0, d.xclipFrame == null ? 2 : d.xclipFrame, d.wipeFrame, d.imageFrame, d.mls || 0, d.units]), lays, bver, ds: dimSigs(d), blk: null }; this.look = now;
+      if (old && old.bver === bver && old.blocks === d.blocks) now.blk = old.blk; else { now.blk = new Map(); for (const k of Object.keys(d.blocks || {})) now.blk.set(k, sigOf(d.blocks[k])); }
+      now.blocks = d.blocks; if (!old || old.g !== now.g) return null;
+      const diff = (a, b) => { const s = new Set(); if (a !== b) { for (const [k, v] of b) if (a.get(k) !== v) s.add(k); for (const k of a.keys()) if (!b.has(k)) s.add(k); } return s; };
+      const C = diff(old.blk, now.blk), D = diff(old.ds, now.ds); if (old.bver !== bver && !C.size) return null;
+      let users = null; if (C.size || D.size) { const t = userTest(d, C, D); users = new Set(); for (const e of this.list) if (t(e)) users.add(e); }
       const r = new Set(); for (const [k, s] of lays) if (old.lays.get(k) !== s) r.add(k); for (const k of old.lays.keys()) if (!lays.has(k)) r.add(k);
-      return r;
+      return { lays: r, users };
     }
     /** exact: bảo đảm mọi thay đổi (kể cả không được báo qua doc.touch) đã được ghi nhận — dùng cho hoàn tác */
     sync(exact) {
       const d = this.doc, L = this.list;
       if (this.rev !== d.rev || this.len !== L.length) {
-        const gs = this.globalSig(); let lays; // undefined: phần chung không đổi; null: đổi hình dạng; Set: chỉ đổi layer / tỉ lệ dạng đường
-        if (gs !== this.gsig || !this.look) { lays = this.lookDiff(); this.gsig = gs; }
-        if (lays !== null && !this.pendAll && this.arr && L.length >= QUICK && this.tree.size && this.quick(lays)) { /* đồng bộ nhanh xong */ }
-        else this.full(lays);
+        const gs = this.globalSig(); let lays, users = null; // lays: undefined: phần chung không đổi; null: đổi hình dạng mọi nơi; Set: layer đổi. users: đối tượng dùng khối / kiểu kích thước đã đổi
+        if (gs !== this.gsig || !this.look) { const q = this.lookDiff(); lays = q && q.lays; users = q && q.users; this.gsig = gs; }
+        if (lays !== null && !this.pendAll && this.arr && L.length >= QUICK && this.tree.size && this.quick(lays, users)) { /* đồng bộ nhanh xong */ }
+        else this.full(lays, users);
+        this.hint = null;
       }
       if (exact && this.unver) this.audit(Infinity);
       return this;
     }
     /** Đồng bộ đầy đủ: băm mọi đối tượng */
-    full(lays) {
+    full(lays, users) {
       const d = this.doc, L = this.list;
       const t0 = Date.now(); const gch = lays === null; // đổi chung về hình dạng (đổi layer / LTSCALE không làm đổi hình bao)
-      const stamp = ++STAMP; const changed = []; const fresh = []; const dirty = []; let moved = 0;
+      const stamp = ++STAMP, H = this.hint, sure = this.trustNext && !gch; const changed = []; // sure: đối tượng đã có mục thì chắc chắn chưa đổi (hoàn tác chỉ đưa vào đối tượng mới)
+      const fresh = []; const dirty = []; let moved = 0;
       for (let i = 0; i < L.length; i++) {
-        const e = L[i]; let en = this.map.get(e); const s = sigOf(e);
+        const e = L[i]; let en = this.map.get(e); const s = en && sure && en.sig !== null ? en.sig : (H && H.get(e)) || sigOf(e);
         if (!en) { en = { e, sig: s, ord: i, mark: stamp, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en); fresh.push(en); changed.push(e); continue; }
         en.mark = stamp; if (en.ord !== i) { en.ord = i; this.sv++; }
-        if (s !== en.sig || (gch && HEAVY[e.type])) { if (en.sig === null) this.unsig--; en.sig = s; dirty.push(en); changed.push(e); }
+        if (s !== en.sig || (gch && HEAVY[e.type]) || (users && users.has(e))) { if (en.sig === null) this.unsig--; en.sig = s; dirty.push(en); changed.push(e); }
       }
       const bulk = dirty.length > Math.max(2000, L.length * 0.25); // trên ~25 % đối tượng đổi: tính hình bao rồi dựng lại cây một lượt (đo: gỡ+chèn từng mục chậm hơn từ đây)
       for (const en of dirty) if (this.rebox(en, bulk)) moved++;
@@ -262,8 +290,8 @@
     }
     /** Đồng bộ nhanh: thành phần/thứ tự so với ảnh chụp danh sách (so địa chỉ), nội dung chỉ xét đối tượng được báo (doc.touch).
      *  Thay đổi không được báo sẽ được rà soát nền (audit) tìm ra sau. Trả về false nếu thay đổi quá lớn (dùng đồng bộ đầy đủ). */
-    quick(lays) {
-      const L = this.list, A = this.arr, t0 = Date.now(); const changed = []; let moved = 0;
+    quick(lays, users) {
+      const L = this.list, A = this.arr, t0 = Date.now(), H = this.hint; const changed = []; let moved = 0;
       let i0 = 0; const n = Math.min(A.length, L.length); while (i0 < n && A[i0] === L[i0]) i0++;
       if (i0 < A.length || i0 < L.length) {
         let a1 = A.length, l1 = L.length; while (a1 > i0 && l1 > i0 && A[a1 - 1] === L[l1 - 1]) { a1--; l1--; }
@@ -275,7 +303,7 @@
         }
         for (let i = i0; i < l1; i++) {
           const e = L[i]; if (this.map.has(e)) continue;
-          const en = { e, sig: sigOf(e), ord: i, mark: 0, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en);
+          const en = { e, sig: (H && H.get(e)) || sigOf(e), ord: i, mark: 0, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en);
           if (en.ok) this.tree.insert(en); changed.push(e); this.pend.delete(e);
         }
         // thứ tự vẽ: ord chỉ cần tăng dần theo danh sách → chỉ đánh số lại vùng giữa, nằm giữa ord hai bên (xoá không cần đánh lại)
@@ -289,8 +317,9 @@
         moved = -1; this.sv++; // đánh dấu: thành phần đổi → chụp lại danh sách
       }
       const struct = moved < 0; moved = 0;
+      if (users) for (const e of users) this.pend.add(e);
       const bulk = this.pend.size > Math.max(2000, L.length * 0.25);
-      for (const e of this.pend) { const en = this.map.get(e); if (en && this.recheck(en, bulk)) { changed.push(e); moved++; } }
+      for (const e of this.pend) { const en = this.map.get(e); if (!en) continue; if (this.recheck(en, bulk)) { changed.push(e); moved++; } else if (users && users.has(e)) { this.rebox(en, bulk); changed.push(e); moved++; } }
       if (bulk && moved) { this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++; }
       this.logPush(changed, lays); this.done(L, !struct); this.stats.quick++; this.stats.last = Date.now() - t0; this.stats.moved = moved;
       if (this.trustNext && !this.unver) { /* thay đổi đã biết hết (hoàn tác/làm lại áp đối tượng mới): vẫn chính xác */ }
@@ -341,13 +370,15 @@
       if (this.aud < L.length) return false;
       this.unver = false; this.stats.audits++; return true;
     }
+    /** Một lát việc nền: rà soát, xong thì chuẩn bị trước phần ghi hoàn tác. Trả về true khi hết việc */
+    idle(ms) { const t0 = Date.now(); if (!this.audit(ms)) return false; const u = this.doc.undo_; return !u || !u.ahead || u.ahead(this, Math.max(2, ms - (Date.now() - t0))); }
     /** Lên lịch rà soát nền theo lát nhỏ (không chặn luồng chính): dùng hết thời gian rảnh của trình duyệt (requestIdleCallback), không có thì lát 6 ms */
     schedule() {
       if (this._tm || typeof setTimeout !== 'function') return;
       const ric = typeof requestIdleCallback === 'function' ? requestIdleCallback : null;
       const next = () => {
-        if (ric) this._tm = ric((dl) => { this._tm = null; if (!this.audit(Math.max(4, dl.timeRemaining() - 1))) next(); }, { timeout: 500 });
-        else { this._tm = setTimeout(() => { this._tm = null; if (!this.audit(6)) next(); }, 16); if (this._tm && this._tm.unref) this._tm.unref(); }
+        if (ric) this._tm = ric((dl) => { this._tm = null; if (!this.idle(Math.max(4, dl.timeRemaining() - 1))) next(); }, { timeout: 500 });
+        else { this._tm = setTimeout(() => { this._tm = null; if (!this.idle(6)) next(); }, 16); if (this._tm && this._tm.unref) this._tm.unref(); }
       };
       next();
     }

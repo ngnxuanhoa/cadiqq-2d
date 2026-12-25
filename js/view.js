@@ -16,7 +16,7 @@
     const cache = new Map();
     CAD.measureText = (s, h) => {
       let w = cache.get(s);
-      if (w === undefined) { w = c.measureText(s).width / 100 * FONT_K; if (cache.size > 5000) cache.clear(); cache.set(s, w); }
+      if (w === undefined) { w = c.measureText(s).width / 100 * FONT_K; if (cache.size > 200000) cache.clear(); cache.set(s, w); }
       return w * h;
     };
   })();
@@ -200,13 +200,14 @@
     }
     /** Nét của khối rất lớn (tô sáng, đang chọn) vẽ bằng GPU; trả về các đối tượng còn lại cho Canvas2D */
     glMarks(c, list, st) {
-      if (!this.glActive || this.doc.curLayout()) return list;
-      const g = CAD.GL.layer(), big = [], rest = [];
-      for (const e of list) (e.type === 'insert' && g.has(e) && CAD.Blocks.expand(e, this.doc).length >= 1500 ? big : rest).push(e);
+      const LO = this.doc.curLayout(), on = this.glActive && (!LO || this.doc.entities !== this.doc.model); if (!on) return list;
+      const g = CAD.GL.layer(!!LO), big = [], rest = [];
+      if (!g || !g.built || g.built.list !== this.doc.entities) return list;
+      for (const e of list) (g.has(e) && (g.linesOnly(e) || (e.type === 'insert' && CAD.Blocks.expand(e, this.doc).length >= 1500)) ? big : rest).push(e);
       if (!big.length) return list;
       const by = new Map(); for (const e of big) { const k = st.color || this.doc.colorOf(e); if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
       for (const [color, L] of by) {
-        const cv = g.drawEnts(this, L, { color, dash: st.dash, w: st.w }); if (!cv) { rest.push(...L); continue; }
+        const cv = g.drawEnts(this, L, { color: (LO || this.lightBg) && /^#f{6}/i.test(color) ? '#000000' : color, dash: st.dash, w: st.w }, c.getTransform()); if (!cv) { rest.push(...L); continue; }
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore();
       }
       return rest;
@@ -238,7 +239,7 @@
           const gv = this.paperGL(L, vb); // nội dung khung nhìn bằng GPU (bộ đệm chung với không gian mô hình)
           for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v)) this.drawVport(v, vb, gv);
         }
-        this._glUse = !L && this.useGL(vb) ? CAD.GL.layer() : null; this.glActive = !!this._glUse;
+        this._glUse = L ? this.sheetGL(L, vb) : this.useGL(vb) ? CAD.GL.layer() : null; this.glActive = !!this._glUse;
         try { this.drawList(L ? L.ents : d.entities, vb); } finally { this._glUse = null; }
       } finally { if (AV) { this.scale = S0; this._vb = null; c.restore(); } }
       if (this.selection.size) { // đối tượng đang chọn: nét đứt xanh
@@ -249,10 +250,10 @@
       }
     }
     /** Có vẽ bằng GPU không: chế độ Bật, hoặc Tự động khi khung nhìn chứa nhiều đối tượng.
-     *  Không dùng ở giấy hay khi sửa khối; hiện bề dày nét cần GPU vẽ được nét dày (instancing). */
+     *  Hiện bề dày nét cần GPU vẽ được nét dày (instancing). */
     useGL(vb) {
       const d = this.doc;
-      if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.curLayout() || d.edit || d.entities !== d.model) return false;
+      if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.curLayout() || d.entities !== d.model) return false;
       // Tự động: bản vẽ lớn thì dùng GPU ở mọi mức thu phóng (trước đây phóng to là rơi về Canvas2D: khung đầu hàng trăm ms → giật);
       // đã có bộ đệm thì vẫn dùng khi phóng vào vùng ít đối tượng, chưa có thì chỉ dựng khi khung nhìn đủ nhiều đối tượng
       if (this.glMode !== 'on') {
@@ -262,10 +263,17 @@
       }
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return false;
       g.onBuilt = () => { this.rev++; this.redraw(); }; // dựng lại ngầm (đổi mức chi tiết) xong → vẽ lại nền (khoá ảnh nền đổi)
-      try { return g.sync(d, d.model, this.scale, true); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
+      try { return g.sync(d, d.model, this.scale, true) && g.fine(d, d.model, this.scale, vb); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
     }
-    /** Khung nhìn trên giấy vẽ được bằng GPU: không xoay (bộ đệm GPU là của cả mô hình; layer đóng băng riêng: bỏ qua lô theo thẻ layer) */
-    vportGLok(v) { if (v.lov && Object.keys(v.lov).length) return false; const M = CAD.Layout.vportMatrix(v); return Math.abs(M[1]) < 1e-12 && Math.abs(M[2]) < 1e-12 && M[0] > 0 && Math.abs(M[3] - M[0]) < 1e-9 * M[0]; }
+    /** Lớp GPU cho đối tượng nằm trên tờ giấy (khung tên, chữ, viền khung nhìn) */
+    sheetGL(L, vb) {
+      const d = this.doc; if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || !L.ents.length) return null;
+      const g = CAD.GL.layer(true); if (!g || !g.ok || (this.showLwt && !g.wide)) return null; g.onBuilt = () => { this.rev++; this.redraw(); };
+      try { return g.sync(d, L.ents, this.scale, true) && g.fine(d, L.ents, this.scale, vb) ? g : null; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
+    }
+    /** Khung nhìn trên giấy vẽ được bằng GPU, kể cả khung nhìn xoay (bộ đệm GPU là của cả mô hình; layer đóng băng riêng: bỏ qua lô theo thẻ layer).
+     *  Layer có màu, dạng nét riêng cho khung nhìn: Canvas2D */
+    vportGLok(v) { if (v.lov && Object.keys(v.lov).length) return false; const M = CAD.Layout.vportMatrix(v); const k = Math.hypot(M[0], M[1]); return k > 0 && Math.abs(M[3] - M[0]) < 1e-9 * k && Math.abs(M[1] + M[2]) < 1e-9 * k; }
     /** GPU cho các khung nhìn của tờ giấy L: dựng một lần ở tỉ lệ lớn nhất trong các khung nhìn đang thấy
      *  (mức chi tiết dùng được cho tỉ lệ nhỏ hơn tới 16 lần; mỗi khung nhìn tự dựng theo tỉ lệ riêng sẽ dựng lại liên tục) */
     paperGL(L, vb) {
@@ -360,14 +368,14 @@
       const tiny = 0.8 / (k || 1);
       const vis = new Map(); // layer → hiện?
       const LO = d.curLayout();
-      const glL = this._glUse && list === d.model && (!LO || fast) ? this._glUse : null; // nét đơn giản đã nằm trên GPU
+      const glL = this._glUse && !ov && this._glUse.built.list === list && this._glUse.fine(d, list, k / (this.dpr || 1), vb) ? this._glUse : null; // nét đơn giản đã nằm trên GPU
       const full = list, wipes = []; // vùng che (WIPEOUT, khối có vùng che): vẽ sau cùng theo đúng thứ tự, che những gì vẽ trước nó
-      if (glL) list = glL.others(CAD.Spatial.indexOf(d, d.model)); // GPU đã có các nét đơn giản: Canvas2D chỉ vẽ phần còn lại
+      if (glL) list = glL.others(CAD.Spatial.indexOf(d, list)); // GPU đã có các nét đơn giản: Canvas2D chỉ vẽ phần còn lại
       else if (list.length >= CAD.Spatial.MIN && (list === d.model || list === d.entities || (LO && list === LO.ents))) list = CAD.Spatial.query(d, list, vb); // chỉ mục không gian: chỉ đối tượng trong khung nhìn
       for (const pass of [0, 1]) {
         if (pass === 1 && glL) { // GPU vẽ sau mặt cắt, trước chữ/kích thước
           const t0 = performance.now(); const dp = this.dpr || 1; // phép chiếu thật của canvas (khung nhìn trên giấy: co giãn + dời)
-          const cv = glL.draw(this, d, LO ? { s: k / dp, ox: tx / dp, oy: ty / dp, ltk: this._ltk || 1, frz: d._vpFrz } : null); glL.stats.draw = performance.now() - t0;
+          const cv = glL.draw(this, d, LO ? { m, s: k / dp, ltk: this._ltk || 1, frz: d._vpFrz } : null, vb); for (const e of glL.left) wipes.push(e); glL.stats.draw = performance.now() - t0;
           c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore();
         }
         const strokes = new Map(), fills = new Map(), sty = new Map(); // sty: kiểu riêng của đối tượng → đường vẽ gộp

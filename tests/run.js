@@ -2123,7 +2123,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   const content = (g) => {
     const out = [];
     for (const b of [...g.batches, ...g.tbatches]) {
-      const st = b.stride || 3, k = b.kind === 'f' ? 3 : 2;
+      const st = b.stride || 3, k = b.kind === 'f' || b.kind === 'cov' ? 3 : 2;
       for (const sg of b.segs) {
         if (sg.buf.deleted) out.push('XÓA');
         const f = sg.buf.f; ok(sg.n <= sg.cap && sg.n * st <= f.length, 'GPU từng phần: số đỉnh trong khúc ≤ dung lượng');
@@ -2204,7 +2204,25 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     step('LK', lay('PHU', { locked: true })); d.ensureLayer('MOI'); d.emit('change'); check('khoá layer, thêm layer mới'); ok(A.stats.patched === p0, 'GPU theo layer: khoá / thêm layer không chia nét lại');
     step('LA2', () => { d.layer('PHU').frozen = true; for (let i = 500; i < 520; i++) { CAD.E.transform(L[i], CAD.M.translate(1, 1)); } }); check('đóng băng layer cùng lúc sửa đối tượng');
     d.undo(); check('hoàn tác đóng băng');
-    step('DS', () => { d.dimStyle = Object.assign({}, d.dimStyle, { h: (d.dimStyle.h || 2.5) * 2 }); }); A.sync(d, d.model, 2); ok(A.built !== B0, 'GPU: đổi kiểu kích thước → dựng lại'); check('sau đổi kiểu kích thước', false);
+    step('DS', () => { d.dimStyle = Object.assign({}, d.dimStyle, { h: (d.dimStyle.h || 2.5) * 2 }); }); check('đổi kiểu kích thước');
+    { // khối lồng, kiểu kích thước có tên: chỉ đối tượng dùng nó cập nhật
+      const mk = (y, st) => d.add({ type: 'dim', kind: 'linear', p1: { x: 0, y }, p2: { x: 30, y }, pos: { x: 15, y: y + 8 }, rot: 0, layer: '0', ...(st ? { st } : {}) }, true);
+      step('DIMS', () => { for (let i = 0; i < 6; i++) mk(300 + i * 20); }); A.sync(d, d.model, 2); fresh();
+      step('DS2', () => { d.dimStyle = Object.assign({}, d.dimStyle, { h: d.dimStyle.h * 1.5 }); }); check('đổi kiểu kích thước, có kích thước');
+      const n0 = A.stats.patched; step('BLK', () => { d.blocks.BL.ents = [...d.blocks.BL.ents, { type: 'line', p1: { x: 0, y: 0 }, p2: { x: 9, y: 9 }, layer: '0' }]; d.blockVer++; });
+      check('đổi định nghĩa khối lồng'); ok(A.stats.patched - n0 <= 9, 'GPU: đổi khối chỉ cập nhật bản chèn dùng nó (' + (A.stats.patched - n0) + ')');
+      { const ix = CAD.Spatial.indexOf(d, d.model); ok(d.model.filter((e) => e.type === 'insert').every((e) => { const q = ix.map.get(e), b = E.bbox(e, d); return Math.abs(q.maxx - b.maxx) < 1e-6 && Math.abs(q.maxy - b.maxy) < 1e-6; }), 'chỉ mục: khung bao bản chèn theo định nghĩa khối mới'); }
+      d.undo(); check('hoàn tác đổi khối'); d.redo(); check('làm lại đổi khối');
+      // vùng che: giữ khoảng đỉnh của nó và của các con đứng sau
+      step('WIPE', () => { d.add({ type: 'hatch', wipe: 1, pat: 'SOLID', loops: [[{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }]], layer: '0' }, true); d.add({ type: 'point', p: { x: 5, y: 5 }, layer: '0' }, true); d.add({ type: 'solid', pts: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 5 }], layer: '0' }, true); });
+      check('vùng che, điểm, SOLID'); const wp = L.find((e) => e.wipe); ok(A.cov.get(wp) && A.cov.get(wp)[0].fill.length === 1 && A.cov.get(wp)[0].own.length === 1 && !A.others(CAD.Spatial.indexOf(d, L)).some((e) => e.type !== 'dim'), 'GPU: vùng che, điểm, SOLID đều nằm trên GPU');
+      const vw = { base: { width: 200, height: 100 }, dpr: 1, scale: 2, ox: 0, oy: 0, bg: '#000000', bb: (e) => E.bbox(e, d) }; const pl = A.plan(vw, d, null, { minx: -50, miny: -50, maxx: 50, maxy: 50 }, 2);
+      ok(pl.list.length === 1 && !pl.left.length && pl.list[0].G.tops.length >= 2, 'GPU: vẽ lại trên vùng che những gì đứng sau nó'); ok(!A.plan(vw, d, null, { minx: 500, miny: 500, maxx: 600, maxy: 600 }, 2).list.length, 'GPU: vùng che ngoài khung nhìn bỏ qua');
+      step('MV', () => CAD.E.transform(wp, CAD.M.translate(4, 4))); check('di chuyển vùng che'); ok(A.cov.size === 1 && A.cov.get(wp)[0].box.minx === 4, 'GPU: di chuyển vùng che → vùng mới'); d.undo(); d.undo(); check('hoàn tác vùng che'); ok(!A.cov.size, 'GPU: hết vùng che');
+      // chuẩn bị ghi hoàn tác lúc rảnh, rồi sửa tiếp: hoàn tác vẫn đúng
+      const ix = CAD.Spatial.indexOf(d, d.model), snap = () => JSON.stringify(L.map((e) => [e.id, e.type, e.p1, e.color])), s0 = snap(); d.checkpoint('A1'); for (const e of L) if (e.type === 'line') { e.p1 = { x: e.p1.x + 1, y: e.p1.y }; d.touch(e); } d.emit('change');
+      for (let i = 0; i < 200 && !ix.idle(5); i++); const l0 = L.find((e) => e.type === 'line'); l0.p1 = { x: 77, y: 77 }; const s1 = snap(); d.checkpoint('A2'); l0.color = 4; d.emit('change'); d.undo(); const okA = snap() === s1; d.undo(); const okB = snap() === s0; d.redo(); ok(okA && okB && snap() === s1, 'hoàn tác chuẩn bị lúc rảnh, sửa thêm sau đó: đúng từng bước'); d.undo(); fresh(); check('sau hoàn tác chuẩn bị lúc rảnh');
+    }
     while (d.undoStack.length && d.undoStack[d.undoStack.length - 1].label !== 'LAY') d.undo(); d.undo(); A.sync(d, d.model, 2); fresh();
   }
   { // bộ tô mặt cắt: câu loại điểm ảnh không được nằm trong chú thích (tô hai lượt đặc / mờ)
@@ -2246,13 +2264,13 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     const nL1 = [...GA.batches, ...GA.tbatches].filter((b) => b.ly && (b.ly[0] === 'L1' || b.ly[1] === 'L1')).reduce((q, b) => q + b.segs.length * (b.kind === 'f' ? 2 : 1), 0); // vùng tô vẽ hai lượt (đặc rồi trong suốt)
     ok(nAll > nFz && nAll - nFz === nL1, `GPU khung nhìn đóng băng layer L1: bỏ đúng ${nL1} lần vẽ (${nAll} → ${nFz})`); GA.gl = gl0;
     // phóng ngoài mức chi tiết trong khung nhìn (lazy): vẫn dùng bộ đệm cũ, hẹn dựng lại ngầm (không dựng ngay)
-    const T = []; ctx.setTimeout = (f) => { T.push(f); return T.length; }; ctx.clearTimeout = () => {}; let built = 0; GA.onBuilt = () => built++;
+    const T = []; ctx.setTimeout = (f) => { T.push(f); return T.length; }; ctx.clearTimeout = () => {}; let built = 0; GA.onBuilt = () => built++; GA.stats.build = 100; /* bản vẽ dựng lâu */
     const Bb = GA.built; GA.sync(d2, d2.model, 8 * 64, true); ok(GA.built === Bb && !!GA._job, 'GPU phóng ngoài mức chi tiết: giữ bộ đệm cũ, hẹn dựng lại ngầm');
     GA.sync(d2, d2.model, 8 * 60, true); const nT = T.length; // tỉ lệ gần đúng: không hẹn thêm
     for (let i = 0; i < T.length && i < 1000; i++) T[i]();
     ok(nT === 1 && built === 1 && GA.built !== Bb && GA.built.scale === 512 && !GA._job && GA.stats.why === 'lod', `GPU dựng lại ngầm theo lát: xong thì thay bộ đệm và vẽ lại (${T.length} lát)`);
     delete ctx.setTimeout; delete ctx.clearTimeout; GA.onBuilt = null;
-    const B2 = GA.built; GA.sync(d2, d2.model, 8); ok(GA.built !== B2 && GA.built.scale === 8, 'GPU (không lazy): ngoài mức chi tiết → dựng lại ngay');
+    const B2 = GA.built; GA.stats.build = 100; GA.sync(d2, d2.model, 8); ok(GA.built !== B2 && GA.built.scale === 8, 'GPU (không lazy): ngoài mức chi tiết → dựng lại ngay');
   }
   CAD.curDoc = old;
 }
@@ -3458,7 +3476,7 @@ console.log('— Đo kích thước trong khối; khối lớn');
   const cs = CAD.Curves.asCircle(sp(10, 200)); ok(cs && Math.abs(cs.r - 10) < 0.01 && Math.abs(G.sweep(cs.a1, cs.a2) - Math.PI) < 1e-3, 'spline nằm trên đường tròn'); ok(!CAD.Curves.asCircle({ type: 'spline', deg: 1, ctrl: [P(0, 0), P(5, 1), P(9, 7), P(20, 0)], knots: [0, 0, 1, 2, 3, 3] }), 'spline tự do: không phải');
   // khối lớn: tính theo số nét trong khối
   const big = { name: 'BIG', base: P(0, 0), ents: [] }; for (let i = 0; i < 300; i++) big.ents.push(Object.assign({ type: 'line', p1: P(i, 0), p2: P(i, 9) }, L0)); big.ents.push(Object.assign({ type: 'point', p: P(5, 5) }, L0)); d.blocks.BIG = big; d.blockVer++;
-  const b1 = d.add({ type: 'insert', layer: '0', name: 'BIG', p: P(0, 0), sx: 1, sy: 1, rot: 0 }); ok(CAD.GL.weight(d, [b1, e], 1e9) === 309 && CAD.GL.weight(d, [b1, b1, b1], 400) >= 400 && !CAD.GL.heavy(d, d.model), 'số nét của khối, kể cả khối lồng');
+  const b1 = d.add({ type: 'insert', layer: '0', name: 'BIG', p: P(0, 0), sx: 1, sy: 1, rot: 0 }); ok(CAD.GL.weight(d, [b1, e], 1e9) === 309 && CAD.GL.weight(d, [b1, b1, b1], 400) >= 400 && CAD.GL.heavy(d, d.model), 'số nét của khối, kể cả khối lồng');
   { const bk = new CAD.GL.GLLayer().baker(d, 0.1, 0, 0, () => 0, 0); ok(bk.one(b1) && bk.part.get(b1).length === 1 && bk.part.get(b1)[0].type === 'point' && bk.rec.get(b1).reduce((a, x) => a + x[2], 0) === 600, 'khối lớn: GPU nhận phần vẽ được, chỉ để lại đối tượng không vẽ được'); }
   { const g = new CAD.GL.GLLayer(), tot = (k) => [...k.bk.styles.values()].reduce((q, v) => q + v.n, 0), ix = CAD.Spatial.indexOf(d, d.model); for (let i = 0; i < 3000; i++) big.ents.push(Object.assign({ type: 'line', p1: P(i, 20), p2: P(i, 29) }, L0)); d.blockVer++;
     const A = g.beginBuild(d, d.model, 1, ix); g.stepBuild(A, Infinity); const B = g.beginBuild(d, d.model, 1, ix); let n = 0; const D = vm.runInContext('Date', ctx), now = D.now; let clk = 0; D.now = () => (clk += 1); try { while (!g.stepBuild(B, 3) && n < 1e4) n++; } finally { D.now = now; }

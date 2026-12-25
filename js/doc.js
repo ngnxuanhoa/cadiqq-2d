@@ -241,6 +241,18 @@
       if (S && L.length >= S.MIN) ix = sync ? S.indexOf(d, L) : (d._spatial && d._spatial.get(L)) || null;
       this.base.ixVer = ix ? ix.ver : null; this.base.sv = ix ? ix.sv : null; this.base.ix = ix;
     }
+    /** Lúc rảnh, sau khi chỉ mục rà soát xong: đổi sẵn ra JSON các đối tượng vừa sửa để lần chốt bước sau chỉ còn ghép lại.
+     *  Không chốt bước, không đổi bản nền; đối tượng sửa tiếp thì chữ ký khác và JSON được làm lại. Trả về true khi xong */
+    ahead(ix, ms) {
+      const b = this.base; if (!b || !b.ready || b.full || b.ixVer == null || b.ix !== ix || b.list !== ix.list || ix.unver || ix.rev !== this.doc.rev) return true;
+      let q = b.pre; if (!q || q.ver !== ix.ver || q.from !== b.ixVer) { const L = ix.changesSince(b.ixVer); if (!L) return true; q = b.pre = { ver: ix.ver, from: b.ixVer, L, i: 0, m: q ? q.m : new Map() }; }
+      const t0 = Date.now();
+      for (; q.i < q.L.length; q.i++) {
+        const e = q.L[q.i], en = ix.map.get(e); if (!en || en.sig === null) continue; const o = q.m.get(e); if (!o || o.s !== en.sig) q.m.set(e, { s: en.sig, j: JSON.stringify(e) });
+        if ((q.i & 255) === 255 && Date.now() - t0 > ms) { q.i++; return false; }
+      }
+      return true;
+    }
     open(label) {
       if (CAD.Spatial) CAD.Spatial.fillSigs(this.doc); // chỉ mục vừa dựng còn mục chưa băm: băm trước khi lệnh sửa
       this.close(); this.prime();
@@ -288,11 +300,14 @@
         for (const [, id] of rem) { const en = b.m.get(id); r.mod.set(id, [en.j, null]); b.m.delete(id); }
       }
       // 2. Đối tượng đổi nội dung / đổi đối tượng (replace)
+      // chữ ký lấy lại của chỉ mục (vừa rà đủ, khỏi băm lần nữa); JSON lấy bản chuẩn bị lúc rảnh (ahead) nếu chữ ký còn khớp
+      const pre = b.pre; b.pre = null; const known2 = cand && ix && !ix.unver ? ix.map : null;
+      const sg = (e) => { const q = known2 && known2.get(e); return q && q.sig !== null ? q.sig : SIG(e); }, js = (e, s) => { const q = pre && pre.m.get(e); return q && q.s === s ? q.j : JSON.stringify(e); };
       const check = (e) => {
-        const en = b.m.get(e.id);
-        if (!en) { const j = JSON.stringify(e); r.mod.set(e.id, [null, j]); b.m.set(e.id, { o: e, s: SIG(e), j }); return; }
-        const s = SIG(e); if (en.o === e && s === en.s) return;
-        const j = JSON.stringify(e); if (j !== en.j) r.mod.set(e.id, [en.j, j]);
+        const en = b.m.get(e.id), s = sg(e);
+        if (!en) { const j = js(e, s); r.mod.set(e.id, [null, j]); b.m.set(e.id, { o: e, s, j }); return; }
+        if (en.o === e && s === en.s) return;
+        const j = js(e, s); if (j !== en.j) r.mod.set(e.id, [en.j, j]);
         en.o = e; en.s = s; en.j = j;
       };
       if (cand) { for (const e of cand) if (ix.map.has(e)) check(e); } // chỉ đối tượng còn trong danh sách (đối tượng bị thay/xoá nằm ở phần thành phần)
@@ -345,8 +360,8 @@
     apply(r, k) {
       const d = this.doc, b = this.base, L = d.model;
       // chỉ mục đang chính xác (vừa rà đủ khi chốt bước) + mọi thay đổi dưới đây đều là thay đối tượng mới (nhận ra bằng so địa chỉ) → lần đồng bộ sau không cần rà soát lại
-      { const ix = d._spatial && d._spatial.get(L); if (ix) ix.trustNext = !ix.unver && ix.rev === d.rev && ix.len === L.length; }
-      const mk = (id) => { const j = r.mod.get(id)[k]; const o = JSON.parse(j); b.m.set(id, { o, s: SIG(o), j }); return o; };
+      { const ix = d._spatial && d._spatial.get(L); if (ix) { ix.hint = new Map(); this._hint = ix.hint; } else this._hint = null; if (ix) ix.trustNext = !ix.unver && ix.rev === d.rev && ix.len === L.length; }
+      const mk = (id) => { const j = r.mod.get(id)[k]; const o = JSON.parse(j), s = SIG(o); b.m.set(id, { o, s, j }); if (H) H.set(o, s); return o; }, H = this._hint;
       if (r.order) {
         d._reord = true; const cur = new Map(L.map((e) => [e.id, e])); const target = r.order[k]; L.length = 0;
         for (const id of target) L.push(r.mod.has(id) && r.mod.get(id)[k] != null ? mk(id) : cur.get(id));

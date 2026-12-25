@@ -903,9 +903,9 @@
     'Chuỗi kích thước (tolerance stack-up)': 'Tolerance stack-up', 'Ghi bảng lên bản vẽ': 'Place table on drawing', 'Chuỗi KT': 'Stack-up',
     'Chuỗi kích thước (stack-up)…': 'Tolerance stack-up…',
     // Vẽ GPU (WebGL)
-    'Vẽ bằng GPU (WebGL) cho bản vẽ lớn: Tự động / Bật / Tắt': 'GPU (WebGL) drawing for large drawings: Auto / On / Off',
+    'Vẽ bằng GPU (WebGL): Tự động / Bật / Tắt': 'GPU (WebGL) drawing: Auto / On / Off',
     'Máy này không hỗ trợ WebGL: luôn vẽ bằng Canvas2D.': 'WebGL is not available on this machine: drawing always uses Canvas2D.',
-    'Vẽ GPU hiện tại: {}{}. Tự động: dùng khi khung nhìn có từ {} đối tượng.': 'GPU drawing is currently {}{}. Auto: used when the view contains {} or more objects.',
+    'Vẽ GPU hiện tại: {}{}. Tự động: dùng cho mọi bản vẽ, thiếu độ chính xác khi phóng rất to thì tạm vẽ bằng Canvas2D.': 'GPU drawing is currently {}{}. Auto: used for every drawing; at extreme zoom, where GPU precision runs out, Canvas2D takes over.',
     ' (đang dùng)': ' (active)', 'Tự động': 'Auto', 'Tắt': 'Off',
     'Chế độ vẽ GPU': 'GPU drawing mode', 'Vẽ GPU: {}.': 'GPU drawing: {}.',
     'Lưu ý: card đồ hoạ không hỗ trợ instancing nên khi hiện bề dày nét (LWT) bản vẽ vẫn vẽ bằng Canvas2D.': 'Note: the graphics card does not support instancing, so while lineweights are displayed (LWT) the drawing is drawn with Canvas2D.',
