@@ -1109,7 +1109,7 @@ impl<'a> Writer<'a> {
         hw.bd(412148564080.0); hw.bd(1.0); hw.bd(1.0); hw.bd(1.0); hw.t("m"); hw.t(""); hw.t(""); hw.t(""); hw.bl(0); hw.bl(0);
         if vv < 18 { H!(5, 0); }
         let tile = self.hv_n("$TILEMODE", 70, 1.0);
-        let mut fl: Vec<u32> = vec![1, 1, 0, 0, 1, truthy(self.hv_n("$FILLMODE", 70, 1.0)), 0, truthy(self.hv_n("$PSLTSCALE", 70, 1.0)), 0]; if vv >= 18 { fl.push(0); } fl.extend_from_slice(&[1, 0, 0, if self.hv_n("$SPLFRAME", 70, 0.0) != 0.0 { 1 } else { 0 }, 0, 1]);
+        let mut fl: Vec<u32> = vec![1, 1, 0, 0, 1, truthy(self.hv_n("$FILLMODE", 70, 1.0)), 0, truthy(self.hv_n("$PSLTSCALE", 70, 1.0)), 0]; if vv >= 18 { fl.push(0); } fl.extend_from_slice(&[1, 0, 0, if self.hv_n("$SPLFRAME", 70, 0.0) != 0.0 { 1 } else { 0 }, if self.hv_n("$MIRRTEXT", 70, 0.0) != 0.0 { 1 } else { 0 }, 1]);
         // PSLTSCALE: JS ghi hw.b(x) với x là số → b() chỉ xét khác 0
         for x in fl { hw.b(x); }
         hw.b(truthy(tile)); hw.b(0); hw.b(1); hw.b(0); hw.b(0);

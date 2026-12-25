@@ -38,7 +38,7 @@
   /* Hỗ trợ: tạo bản sao xem trước của các đối tượng đã chọn với ma trận m */
   const previewXf = (cad, ids, mfn) => (cur) => {
     const m = mfn(cur); if (!m) return [];
-    return ids.slice(0, 300).map((id) => { const e = cad.doc.get(id); if (!e) return null; const c = E.transform(E.clone(e), m); c._c = '#9fc5ff'; return c; }).filter(Boolean);
+    return ids.slice(0, 300).map((id) => { const e = cad.doc.get(id); if (!e) return null; const c = E.mirror(E.clone(e), m, cad.doc); c._c = '#9fc5ff'; return c; }).filter(Boolean);
   };
   const editableIds = (cad, ids) => ids.filter((id) => { const e = cad.doc.get(id); return e && cad.doc.isEditable(e); });
 
@@ -782,7 +782,7 @@
   });
 
   /** Chép các đối tượng ids theo phép biến hình m, kèm ràng buộc giữa chúng (như AutoCAD) */
-  const copyEnts = (d, ids, m) => { const to = new Map(); for (const id of ids) { const e = d.get(id); if (!e) continue; const c = E.transform(E.clone(e), m); delete c.id; d.add(c, true); to.set(id, c.id); } CAD.Hatch.remapAssoc([...to.values()].map((id) => d.get(id)), to, 'id', d); CAD.Cons.copy(d, to, m); return to; };
+  const copyEnts = (d, ids, m) => { const to = new Map(); for (const id of ids) { const e = d.get(id); if (!e) continue; const c = E.mirror(E.clone(e), m, d); delete c.id; d.add(c, true); to.set(id, c.id); } CAD.Hatch.remapAssoc([...to.values()].map((id) => d.get(id)), to, 'id', d); CAD.Cons.copy(d, to, m); return to; };
   function* xform(cad, name, copyDefault) {
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
     const apply = (m) => {
@@ -2585,6 +2585,10 @@
     const k = yield K('Nạp ảnh', ['Reload', 'Browse'], { def: 'Reload' }); if (k === 'Browse') { if (cad.pickImages) cad.pickImages(false); return; } I.forget(d); d._imgRep = null; if (cad.loadImages) cad.loadImages(d); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
   });
 
+  def('MIRRTEXT', [], 'Chữ khi lật bằng MIRROR: 0 giữ đọc được, 1 soi gương theo hình', function* (cad) {
+    const d = cad.doc, v = yield N('Chữ khi MIRROR (0 = vẫn đọc được, 1 = soi gương)', { def: d.mirrtext ? 1 : 0 }); if (v == null || typeof v !== 'number') return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v === !!d.mirrtext) return;
+    cad.commit('MIRRTEXT', () => { if (v) d.mirrtext = 1; else delete d.mirrtext; });
+  });
   def('SPLFRAME', [], 'Hiện khung gốc của đường làm cong (PEDIT Fit/Spline) và đa giác điều khiển của spline: 0 ẩn, 1 hiện', function* (cad) {
     const d = cad.doc; const v = yield N('Hiện khung của đường làm cong (0 = ẩn, 1 = hiện, không in)', { def: d.splframe ? 1 : 0 }); if (v == null || typeof v !== 'number') return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v === !!d.splframe) return;
     cad.commit('SPLFRAME', () => { if (v) d.splframe = 1; else delete d.splframe; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();

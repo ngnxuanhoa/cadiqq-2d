@@ -248,6 +248,11 @@
   };
   /** Chữ soi gương? */
   E.backward = (e) => !!(e.sk && e.sk[0] < 0);
+  /** Bật, tắt soi gương (sửa tại chỗ). Chữ một dòng: điểm đặt đứng yên như thuộc tính Backward của AutoCAD; keep: khung chữ đứng yên */
+  E.setBack = (e, on, keep) => {
+    if (E.backward(e) === !!on) return e; const c0 = keep ? E.textCorners(e) : null, q = e.sk || [1, 0]; if (q[0] === -1 && !q[1]) delete e.sk; else e.sk = [-q[0], -q[1]];
+    if (keep) { const c1 = E.textCorners(e), a = G.mid(c0[0], c0[2]), b = G.mid(c1[0], c1[2]); e.p = { x: e.p.x + a.x - b.x, y: e.p.y + a.y - b.y }; } return e;
+  };
   /** Mã 71 của TEXT (2: soi gương ngang, 4: lộn ngược) → e.sk, e.rot. Lộn ngược = soi gương ngang + quay 180° */
   E.setGen = (e, g) => { if (g & 4) e.rot = G.normAng((e.rot || 0) + Math.PI); if (!!(g & 2) !== !!(g & 4)) e.sk = [-1, 0]; return e; };
   /** Khung nét mực của chữ một dòng, hệ của chữ (gốc ở điểm đặt, chưa xoay, chưa nghiêng): [x0, x1, y0, y1] */
@@ -851,6 +856,10 @@
   let exact = false;
   E.place = (e, m) => { const o = exact; exact = true; try { return E.transform(e, m); } finally { exact = o; } };
   E.exact = () => exact;
+  /** Loại đối tượng có chữ soi gương theo khi MIRRTEXT = 1 (đo với AutoCAD 2027; chữ kích thước luôn đọc được) */
+  const MTX = new Set(['text', 'attdef', 'insert', 'mleader', 'fcf']);
+  /** Phép biến đổi của lệnh MIRROR theo biến MIRRTEXT của bản vẽ */
+  E.mirror = (e, m, doc) => (doc && doc.mirrtext && M.det(m) < 0 && MTX.has(e.type) ? E.place : E.transform)(e, m);
   /** Chữ đọc xuôi: góc trong (-90°, 90°] */
   const upright = (r) => { r = G.normAng(r); return r <= Math.PI / 2 + 1e-6 || r > Math.PI * 1.5 + 1e-6; };
   E.transform = (e, m) => {

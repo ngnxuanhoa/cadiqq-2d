@@ -1099,7 +1099,7 @@
         }
         return { lv, n: k + 1 };
       };
-      const partsOf = (e) => (e.type === 'mleader' || ((e.ldr || e.af) && e.type === 'pline') ? CAD.Leader.parts(e, doc) : null);
+      const partsOf = (e) => (CAD.Leader.split(e) ? CAD.Leader.parts(e, doc) : null);
       const kidsOf = (e) => CAD.Leader.flat(CAD.Blocks.expand(e, doc), doc), kidsG = function* (e) { return CAD.Leader.flat(yield* CAD.Blocks.expandS(e, doc), doc); };
       /** Số bậc thứ tự đối tượng cần (biết trước khi ghi đỉnh) */
       const levels = (e) => { const P = partsOf(e); if (P) return levelsOf(P, false).n; if (e.type !== 'insert' || !visible(e)) return 1; const B = doc.edit && doc.isDimmed(e) ? null : instOf(e); return B ? Math.max(B.lvn, levelsAlt(e, B)) : levelsOf(kidsOf(e), true).n; };

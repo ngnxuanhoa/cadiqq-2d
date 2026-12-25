@@ -1106,8 +1106,8 @@
         }
         case 'fcf':
           common('TOLERANCE', e, owner, paper, lay); w(100, 'AcDbFcf'); w(3, 'Standard'); wp(10, e.p, zOf(e)); w(1, CAD.Tol.toAcadTol(e.rows));
-          w(11, Math.cos(e.rot || 0)); w(21, Math.sin(e.rot || 0)); w(31, 0);
-          xd({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows });
+          { const s = e.bw ? -1 : 1; if (s < 0) wp(210, { x: 0, y: 0 }, -1); w(11, s * Math.cos(e.rot || 0)); w(21, s * Math.sin(e.rot || 0)); w(31, 0); }
+          xd({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows, ...(e.bw ? { bw: 1 } : null) });
           break;
         case 'vport': {
           // khung nhìn chữ L (khuyết góc khung tên) hoặc đa giác: AutoCAD cắt theo đường bao LWPOLYLINE (mã 340, cờ 65536)
@@ -1366,7 +1366,7 @@
     w(9, '$EXTMAX'); wp(10, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 });
     w(9, '$LIMMIN'); w(10, 0); w(20, 0); w(9, '$LIMMAX'); w(10, 420); w(20, 297);
     w(9, '$PLIMMIN'); w(10, 0); w(20, 0); w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
-    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1); w(9, '$ATTMODE'); wi(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1); w(9, '$FILLMODE'); wi(70, doc.fillmode === 0 ? 0 : 1); w(9, '$SPLFRAME'); wi(70, doc.splframe ? 1 : 0); w(9, '$XCLIPFRAME'); wi(280, CAD.XClip.frameOf(doc));
+    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$PSLTSCALE'); wi(70, 1); w(9, '$ATTMODE'); wi(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1); w(9, '$FILLMODE'); wi(70, doc.fillmode === 0 ? 0 : 1); w(9, '$SPLFRAME'); wi(70, doc.splframe ? 1 : 0); w(9, '$MIRRTEXT'); wi(70, doc.mirrtext ? 1 : 0); w(9, '$XCLIPFRAME'); wi(280, CAD.XClip.frameOf(doc));
     w(9, '$TEXTSIZE'); w(40, doc.textH); w(9, '$TEXTSTYLE'); w(7, cln(curTs.n));
     w(9, '$CLAYER'); w(8, cln(doc.curLayer)); w(9, '$CELTYPE'); w(6, 'ByLayer'); w(9, '$CECOLOR'); wi(62, 256); w(9, '$CELWEIGHT'); wi(370, -1);
     w(9, '$DIMSTYLE'); w(2, cln(curDs.n));

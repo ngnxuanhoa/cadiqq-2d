@@ -293,10 +293,10 @@
       }
       case 'TOLERANCE': {
         const rows = CAD.Tol.parseAcadTol(gv(rec, 1, '')); if (!rows.length) return [];
-        const d = pt(rec, 11); const rot = d.x || d.y ? Math.atan2(d.y, d.x) : 0;
+        const d = pt(rec, 11), bw = gn(rec, 230, 1) < 0 ? -1 : 1; const rot = d.x || d.y ? Math.atan2(bw * d.y, bw * d.x) : 0, at = { p: pt(rec, 10), rot: G.normAng(rot), ...(bw < 0 ? { bw: 1 } : null) }; // pháp tuyến ngược: khung soi gương
         const xs = xdata(rec, 'CADIQQ'); let j = null; if (xs) { try { j = JSON.parse(xs); } catch (err) { j = null; } }
-        if (j && j.t === 'fcf') return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows })];
-        return [Object.assign(o, { type: 'fcf', p: pt(rec, 10), rot: G.normAng(rot), h: ctx.dimtxt || 2.5, rows })];
+        if (j && j.t === 'fcf') return [Object.assign(o, { type: 'fcf', h: j.h, rows: CAD.Tol.toAcadTol(j.rows) === String(gv(rec, 1, '')).trim() ? j.rows : rows }, at)]; // chỗ đặt lấy theo tệp: AutoCAD có thể đã dời, xoay, lật
+        return [Object.assign(o, { type: 'fcf', h: ctx.dimtxt || 2.5, rows }, at)];
       }
       default:
         ctx.unsupported[rec.type] = (ctx.unsupported[rec.type] || 0) + 1; return [];
@@ -1145,7 +1145,7 @@
     if (xd) { try { const j = JSON.parse(xd); if (j.t === 'hatch') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'hatch', loops: j.loops, pat: j.pat, scale: j.scale, ang: j.ang, org: j.org }, j.pdef ? { pdef: j.pdef } : {}, j.grad ? { grad: j.grad } : {}, j.isl ? { isl: j.isl } : {})]; }
       if (j.t === 'tblock') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'tblock', p: j.p, w: j.w, h: j.h, style: j.style, ml: j.ml, mo: j.mo, f: j.f || {} })]; }
       if (j.t === 'mleader' && j.e && CAD.MLeader) { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, j.e, { type: 'mleader' })]; }
-      if (j.t === 'fcf') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows })]; }
+      if (j.t === 'fcf') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows }, j.bw ? { bw: 1 } : null)]; }
       if (j.clip && Array.isArray(j.clip.pts) && j.clip.pts.length >= 3) clip = j.clip; // DXF R12: vùng cắt XCLIP cất ở XDATA
       if (j.t === 'dyn' && j.name && ctx.blocks[String(j.name).toUpperCase()]) dynX = j; } catch (e) { /* bỏ qua */ } }
     if (ctx.ownDyn && ctx.depth === 0) { const u = (gv(rec, 2, '') || '').trim(), m = ctx.ownDyn(rec, u, dynX); if (m) dynX = m.v ? m : null; } // AutoCAD đã đổi tham số: XDATA của CADIQQ là giá trị cũ
@@ -1484,7 +1484,7 @@
     doc.wipeFrame = h.$WIPEOUTFRAME ? pi(h.$WIPEOUTFRAME[70]) || 0 : 1; // khung vùng che: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in
     { const f = h.$IMAGEFRAME_ ? pi(h.$IMAGEFRAME_[70]) : 1; if (f === 0 || f === 2) doc.imageFrame = f; else delete doc.imageFrame; }
     { const xf = h.$XCLIPFRAME ? pi(h.$XCLIPFRAME[280] ?? h.$XCLIPFRAME[290]) : 2; if (xf === 0 || xf === 1) doc.xclipFrame = xf; else delete doc.xclipFrame; }
-    if (h.$FILLMODE && pi(h.$FILLMODE[70]) === 0) doc.fillmode = 0; else delete doc.fillmode; if (h.$SPLFRAME && pi(h.$SPLFRAME[70]) === 1) doc.splframe = 1; else delete doc.splframe;
+    if (h.$FILLMODE && pi(h.$FILLMODE[70]) === 0) doc.fillmode = 0; else delete doc.fillmode; if (h.$SPLFRAME && pi(h.$SPLFRAME[70]) === 1) doc.splframe = 1; else delete doc.splframe; if (h.$MIRRTEXT && pi(h.$MIRRTEXT[70]) === 1) doc.mirrtext = 1; else delete doc.mirrtext;
     { const m = /^\s*([-+.\deE]+)\s*;\s*([-+.\deE]+)/.exec(String((h.$HPORIGIN && h.$HPORIGIN[1]) || '')), x = m ? +m[1] : 0, y = m ? +m[2] : 0; if (isFinite(x) && isFinite(y) && (x || y)) doc.hpOrg = { x, y }; else delete doc.hpOrg; } // gốc mẫu tô mặc định của bản vẽ
     if (h.$ATTMODE) { const am = pi(h.$ATTMODE[70]); if (am === 0) doc.attMode = 'OFF'; else if (am === 2) doc.attMode = 'ON'; else delete doc.attMode; }
     if (h.$DIMSCALE) doc.dimStyle.dimscale = pf(h.$DIMSCALE[40]) || 1;
@@ -1701,7 +1701,7 @@
     w(9, '$LIMMAX'); w(10, 420); w(20, 297);
     w(9, '$PLIMMIN'); w(10, 0); w(20, 0);
     w(9, '$PLIMMAX'); w(10, PL ? PL.w : 420); w(20, PL ? PL.h : 297);
-    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$ATTMODE'); w(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1); w(9, '$FILLMODE'); w(70, doc.fillmode === 0 ? 0 : 1); w(9, '$SPLFRAME'); w(70, doc.splframe ? 1 : 0);
+    w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$ATTMODE'); w(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1); w(9, '$FILLMODE'); w(70, doc.fillmode === 0 ? 0 : 1); w(9, '$SPLFRAME'); w(70, doc.splframe ? 1 : 0); w(9, '$MIRRTEXT'); w(70, doc.mirrtext ? 1 : 0);
     w(9, '$TEXTSIZE'); w(40, doc.textH);
     w(9, '$CLAYER'); w(8, lyr(doc.curLayer));
     { const SY = doc.syms, ok = (n, L) => n && (L || []).some((x) => x.n.toUpperCase() === String(n).toUpperCase()) && String(n).toUpperCase() !== 'STANDARD';
@@ -1900,7 +1900,7 @@
           const bname = '*X' + (dn++);
           dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), keepColor: true });
           w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
-          const js = JSON.stringify({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows });
+          const js = JSON.stringify({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows, ...(e.bw ? { bw: 1 } : null) });
           w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
           break;
         }

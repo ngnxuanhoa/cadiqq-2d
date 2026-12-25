@@ -257,7 +257,7 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     if ver < R2004 { H!(); }
     B!(); B!(); if ver <= R14 { B!(); } B!(); B!(); B!(); v.push(("FILLMODE", HVal::N(B!() as f64))); B!(); B!(); B!(); if ver <= R14 { B!(); } if ver >= R2004 { B!(); }
     B!(); B!(); B!(); v.push(("SPLFRAME", HVal::N(B!() as f64))); if ver <= R14 { B!(); B!(); }
-    B!(); B!(); if ver <= R14 { B!(); }
+    v.push(("MIRRTEXT", HVal::N(B!() as f64))); B!(); if ver <= R14 { B!(); }
     v.push(("TILEMODE", HVal::N(B!() as f64))); B!(); B!(); if ver <= R14 { B!(); }
     B!(); B!(); BS!(); if ver <= R14 { BS!(); }
     BS!(); BS!(); BS!(); BS!(); BS!(); if ver <= R14 { BS!(); }
@@ -475,7 +475,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             if otype == "OLE2FRAME" { g.push((70, GV::N(gnum(o, K::flags)))); g.push((71, GV::N(gnum(o, K::status)))); }
             if let Some(Val::Bytes(b)) = gv(o, K::data) { const HX: &[u8; 16] = b"0123456789ABCDEF"; let mut s: U16 = Vec::with_capacity(b.len() * 2); for &c in b { s.push(HX[(c >> 4) as usize] as u16); s.push(HX[(c & 15) as usize] as u16); } g.push((310, GV::S(s))); }
         }
-        "TOLERANCE" => { P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap()); g.push((1, GV::S(txt(K::text)))); }
+        "TOLERANCE" => { P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap()); g.push((1, GV::S(txt(K::text)))); ez!(); }
         "INSERT" | "MINSERT" => {
             rec.tys = None; rec.ty = "INSERT";
             let bn = gn(o, K::blockH).and_then(|h| x.blk_name.get(&hk(h))).cloned().unwrap_or_default();
@@ -1005,6 +1005,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("ATTMODE") { if ok(x) && (0.0..=2.0).contains(&x) { hd.push(("$ATTMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("FILLMODE") { if x == 0.0 { hd.push(("$FILLMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("SPLFRAME") { if x == 1.0 { hd.push(("$SPLFRAME", vec![("70", GV::N(x))])); } }
+        if let Some(x) = n("MIRRTEXT") { if x == 1.0 { hd.push(("$MIRRTEXT", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("INSUNITS") { if (0.0..=24.0).contains(&x) { hd.push(("$INSUNITS", vec![("70", GV::N(x))])); } }
         if meas == Some(0) { hd.push(("$MEASUREMENT", vec![("70", GV::N(0.0))])); }
         if let Some(x) = n("XCLIPFRAME") { if x == 0.0 || x == 1.0 { hd.push(("$XCLIPFRAME", vec![("280", GV::N(x))])); } }

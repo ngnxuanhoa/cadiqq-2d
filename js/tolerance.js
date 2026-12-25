@@ -290,13 +290,13 @@
     g.texts.forEach((t) => { const c = E.textCorners({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }); out.push([...c, c[0]]); });
     return out;
   };
-  const b2 = Object.assign({}, E);
-  E.tess = (e, doc) => (e.type === 'fcf' ? geomTess(fcfGeom(e)) : b2.tess(e, doc));
+  const b2 = Object.assign({}, E), flipOf = (e) => (e.bw ? CAD.M.mirror(e.p, G.polar(e.p, (e.rot || 0) + Math.PI / 2, 1)) : null); // e.bw: khung soi gương (MIRROR với MIRRTEXT = 1), sang trái điểm đặt
+  E.tess = (e, doc) => { if (e.type !== 'fcf') return b2.tess(e, doc); const L = geomTess(fcfGeom(e)), m = flipOf(e); return m ? L.map((l) => l.map((q) => CAD.M.apply(m, q))) : L; };
   E.prims = (e, doc) => (e.type === 'fcf' ? [] : b2.prims(e, doc));
   E.hitDist = (e, p, doc) => {
     if (e.type !== 'fcf') return b2.hitDist(e, p, doc);
     const b = E.bbox(e, doc); if (p.x >= b.minx && p.x <= b.maxx && p.y >= b.miny && p.y <= b.maxy) {
-      const loc = G.rot(G.sub(p, e.p), { x: 0, y: 0 }, -(e.rot || 0)); const H = (e.h || 2.5) * 2;
+      const loc = G.rot(G.sub(p, e.p), { x: 0, y: 0 }, -(e.rot || 0)); if (e.bw) loc.x = -loc.x; const H = (e.h || 2.5) * 2;
       if (loc.y <= H / 2 && loc.y >= -H * ((e.rows || []).length - 0.5) && loc.x >= 0) return 0;
     }
     let d = Infinity; for (const pl of E.tess(e, doc)) for (let i = 0; i < pl.length - 1; i++) d = Math.min(d, G.distToSeg(p, pl[i], pl[i + 1])); return d;
@@ -306,6 +306,7 @@
   E.moveGrip = (e, i, p, doc) => { if (e.type !== 'fcf') return b2.moveGrip(e, i, p, doc); e.p = G.copy(p); return e; };
   E.transform = (e, m) => {
     if (e.type !== 'fcf') return b2.transform(e, m);
+    if (e.bw || (E.exact() && CAD.M.det(m) < 0)) { const k0 = e.bw ? -1 : 1, bw = E.exact() && CAD.M.det(m) < 0 ? !e.bw : !!e.bw, k = bw ? -1 : 1, v = CAD.M.vec(m, { x: k0 * Math.cos(e.rot || 0), y: k0 * Math.sin(e.rot || 0) }); e.p = CAD.M.apply(m, e.p); e.rot = G.normAng(Math.atan2(k * v.y, k * v.x)); e.h = (e.h || 2.5) * Math.sqrt(Math.abs(CAD.M.det(m))); if (bw) e.bw = 1; else delete e.bw; return e; }
     const v = CAD.M.vec(m, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) }); e.p = CAD.M.apply(m, e.p);
     let r = G.normAng(Math.atan2(v.y, v.x)); if (CAD.M.det(m) < 0 && r > Math.PI / 2 + 1e-6 && r <= Math.PI * 1.5 + 1e-6) r -= Math.PI;
     e.rot = G.normAng(r); e.h = (e.h || 2.5) * Math.sqrt(Math.abs(CAD.M.det(m))); return e;
@@ -317,8 +318,13 @@
     g.arcs.forEach((a) => out.push(Object.assign(a.a2 - a.a1 >= G.TAU - 1e-9 ? { type: 'circle', c: a.c, r: a.r } : { type: 'arc', c: a.c, r: a.r, a1: G.normAng(a.a1), a2: G.normAng(a.a2) }, pr)));
     g.arrows.forEach((a) => out.push(Object.assign({ type: 'solid', pts: [a.pts[0], a.pts[1], a.pts[2], a.pts[2]] }, pr)));
     g.texts.forEach((t) => out.push(Object.assign({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, pr)));
-    return out;
+    const fm = flipOf(e); return fm ? out.map((x) => E.place(x, fm)) : out;
   };
+  /** Bật, tắt khung soi gương, khung đứng yên */
+  function setBack(e, on) {
+    if (!!e.bw === !!on) return e; const L = E.tess(e).flat().map((q) => G.rot(G.sub(q, e.p), { x: 0, y: 0 }, -(e.rot || 0)).x), c = G.polar(e.p, e.rot || 0, (Math.min(...L) + Math.max(...L)) / 2);
+    return E.place(e, CAD.M.mirror(c, G.polar(c, (e.rot || 0) + Math.PI / 2, 1)));
+  }
   E.TYPE_NAMES.fcf = 'Khung dung sai hình học (GD&T)';
 
   /* ================== Chuỗi kích thước (tolerance stack-up) ==================
@@ -365,5 +371,5 @@
     return { name: pre + G.fmt(v, 3) + (code ? ' ' + code : ''), nom: v, up: dv.up, lo: dv.lo, dir, id: e.id, hasTol: !!dimDeviation(e) };
   }
 
-  CAD.Tol = { stack, linkFromDim, Phi, TOL_MODES, tolParts, dimDeviation, fmtDev, GDT, MODS, fcfGeom, parseAcadTol, toAcadTol, glyph };
+  CAD.Tol = { setBack, stack, linkFromDim, Phi, TOL_MODES, tolParts, dimDeviation, fmtDev, GDT, MODS, fcfGeom, parseAcadTol, toAcadTol, glyph };
 })(globalThis.CAD = globalThis.CAD || {});

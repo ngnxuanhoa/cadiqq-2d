@@ -428,7 +428,7 @@
         };
         const visible = (x) => { if (d.fillmode === 0 && x.type === 'hatch' && !x.wipe) return false; let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
         const proc = (e, b, q) => {
-          const t = e.type; if (!q) before(e, b); if (t === 'mleader' || ((e.ldr || e.af) && t === 'pline')) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) { before(x, b); proc(x, b, 1); } return; } } // đường dẫn: mũi tên, đường cong
+          const t = e.type; if (!q) before(e, b); if (CAD.Leader.split(e)) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) { before(x, b); proc(x, b, 1); } return; } } // đường dẫn: mũi tên, đường cong
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
             const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)), nf = wd && !ov && d.fillmode === 0; // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
             const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
@@ -669,7 +669,7 @@
 
     /** Vẽ 1 entity trong không gian thế giới */
     drawEntity(e, color, lt, lw, dashPx, extraPx = 0) {
-      if (e.type === 'mleader' || ((e.ldr || e.af) && e.type === 'pline')) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, this.doc)); if (P) { const own = color === this.doc.paintOf(e); for (const x of P) this.drawEntity(x, own ? this.doc.paintOf(x) : color, lt, lw, dashPx, extraPx); return; } }
+      if (CAD.Leader.split(e)) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, this.doc)); if (P) { const own = color === this.doc.paintOf(e); for (const x of P) this.drawEntity(x, own ? this.doc.paintOf(x) : color, lt, lw, dashPx, extraPx); return; } }
       if (e.clipP) { // chữ, mặt cắt, kích thước… trong khối, vắt qua đường cắt XCLIP
         const q = Object.assign({}, e); delete q.clipP; const c0 = this.ctx; c0.save();
         try { CAD.XClip.toCanvas(c0, e.clipP, (p) => [p.x, p.y]); this.drawEntity(this.cached(e, 'unclip', () => q), color, lt, lw, dashPx, extraPx); } finally { c0.restore(); } return;
@@ -915,7 +915,7 @@
       };
       let inTr = false; // đang trong nhóm có độ trong suốt
       const emit = (e) => {
-        if (e.type === 'mleader' || ((e.ldr || e.af) && e.type === 'pline')) { const P = CAD.Leader.parts(e, d); if (P) { P.forEach(emit); return; } }
+        if (CAD.Leader.split(e)) { const P = CAD.Leader.parts(e, d); if (P) { P.forEach(emit); return; } }
         if (!d.isVisible(e) || d.layerOf(e).plot === false) return;
         if (e.clipFr && CAD.XClip.frameOf(d) !== 1) return; // khung XCLIP: chỉ in khi XCLIPFRAME = 1
         if (e.clipP) { // chữ, mặt cắt… vắt qua đường cắt XCLIP

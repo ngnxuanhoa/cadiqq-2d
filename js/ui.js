@@ -568,6 +568,7 @@
       };
       const txt = (lbl, get, set) => { const inp = h('input', { type: 'text', value: get() }); inp.addEventListener('change', () => app.commit('PROPS', () => set(inp.value))); row(lbl, inp); };
       const deg = (r) => G.deg(G.normAng(r));
+      const back = (lbl, on, set) => { const s = h('select', { title: 'Chữ hiện ngược như nhìn qua gương. MIRROR tạo chữ như vậy khi MIRRTEXT = 1' }, h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); s.value = on ? '1' : '0'; s.addEventListener('change', () => app.commit('PROPS', () => set(s.value === '1'))); row(lbl, s); };
       switch (e.type) {
         case 'line':
           num('Đầu X', () => e.p1.x, (v) => { e.p1.x = v; }); num('Đầu Y', () => e.p1.y, (v) => { e.p1.y = v; });
@@ -641,6 +642,7 @@
           num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
           num('Hệ số rộng', () => e.wf || 1, (v) => { if (v > 0) e.wf = v; });
           num('Góc nghiêng', () => CAD.SHX ? CAD.SHX.obliqueOf(e, d) : (e.ob || 0), (v) => { if (Math.abs(v) <= 85) { if (v) e.ob = v; else e.ob = 0; } });
+          back('Chữ soi gương', E.backward(e), (v) => E.setBack(e, v, !!e.mt || E.textLines(e).length > 1));
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
           const ja = h('select'); ['Trái', 'Giữa', 'Phải'].forEach((n, i) => ja.append(h('option', { value: i }, n))); ja.value = String(e.ha === 4 ? 1 : (e.ha || 0));
           ja.addEventListener('change', () => app.commit('PROPS', () => { e.ha = +ja.value; })); row('Căn ngang', ja);
@@ -670,6 +672,7 @@
           if (defs.length) {
             body.append(h('div', { class: 'cat' }, 'Thuộc tính khối'));
             for (const a of defs) { const ml = B.isML(a, B.attValue(e, a)); txt(a.tag, () => (ml ? B.mlOut(B.attValue(e, a)) : B.attValue(e, a)), (v) => { e.atts = Object.assign(B.defaultAtts(blk), e.atts || {}, { [B.tagKey(a.tag)]: ml ? B.mlIn(v) : v }); }); } // nhiều dòng: \\P = xuống dòng
+            const AT = B.attribs(e, d); if (AT.length) back('Chữ soi gương', AT.every(({ t }) => E.backward(t)), (v) => B.attBack(e, v, d));
           }
           /** Tham số theo đồ thị AutoCAD của khối bk: tên do khối đặt (không dịch); ev: tham chiếu trỏ thẳng vào định nghĩa (để đọc giá trị) */
           const agProps = (bk, ev) => {
@@ -749,6 +752,7 @@
           txt('Lời nhắc', () => e.prompt || '', (v) => { e.prompt = v; }); txt('Giá trị mặc định', () => e.def || '', (v) => { e.def = v; });
           num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
+          back('Chữ soi gương', E.backward(e), (v) => E.setBack(e, v));
           const sh = h('select'); sh.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sh.value = e.hidden ? '1' : '0';
           sh.addEventListener('change', () => app.commit('PROPS', () => { if (sh.value === '1') e.hidden = true; else delete e.hidden; })); row('Ẩn', sh);
           const sk = h('select'); sk.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sk.value = e.constant ? '1' : '0';
@@ -919,13 +923,13 @@
           const lt = h('select', {}, ...[[1, 'Thẳng'], [2, 'Đường cong'], [0, 'Không vẽ']].map(([v, t]) => h('option', { value: v }, t))); lt.value = String(F[170] ?? 1); lt.addEventListener('change', () => app.commit('PROPS', () => { F[170] = +lt.value; })); row('Loại đường dẫn', lt);
           row('Số nhánh', h('input', { readonly: true, value: e.L.reduce((a, l) => a + l.ln.length, 0) })); num('Cỡ mũi tên', () => e.C[140], (v) => { if (v >= 0) { e.C[140] = v; F[42] = v / (F[45] || 1); } });
           if (e.L.length) num('Dài đoạn ngang', () => e.L[0].k, (v) => { if (v >= 0) ML.setDogleg(e, v, d); });
-          if (e.tx) { num('Cao chữ', () => e.C[41], setF(e.C, 41)); num('Bề rộng khung', () => e.tx.F[43] || 0, (v) => { if (v >= 0) e.tx.F[43] = v; }); row('', h('button', { class: 'btn', onclick: () => this.mleaderText(e) }, 'Soạn chữ…')); const fr = h('input', { type: 'checkbox' }); fr.checked = !!F[292]; fr.addEventListener('change', () => app.commit('PROPS', () => { F[292] = fr.checked ? 1 : 0; })); row('Khung quanh chữ', fr); }
+          if (e.tx) { num('Cao chữ', () => e.C[41], setF(e.C, 41)); num('Bề rộng khung', () => e.tx.F[43] || 0, (v) => { if (v >= 0) e.tx.F[43] = v; }); row('', h('button', { class: 'btn', onclick: () => this.mleaderText(e) }, 'Soạn chữ…')); const fr = h('input', { type: 'checkbox' }); fr.checked = !!F[292]; fr.addEventListener('change', () => app.commit('PROPS', () => { F[292] = fr.checked ? 1 : 0; })); row('Khung quanh chữ', fr); back('Chữ soi gương', e.tx.nz < 0, (v) => ML.setBack(e, v, d)); }
           if (e.bk) { row('Khối', h('input', { readonly: true, value: e.bk.n })); (e.at || []).forEach((a) => { const i = h('input', { type: 'text', value: a.v, 'data-noi18n': true }); i.addEventListener('change', () => app.commit('ATTEDIT', () => { a.v = i.value; })); row(a.t, i); }); }
           break;
         }
         case 'fcf': {
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
-          num('Cao chữ', () => e.h || 2.5, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
+          num('Cao chữ', () => e.h || 2.5, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); }); back('Khung soi gương', !!e.bw, (v) => CAD.Tol.setBack(e, v));
           e.rows.forEach((r, i) => row(`Hàng ${i + 1}`, h('input', { readonly: true, value: `${CAD.Tol.GDT[r.sym].n}: ${r.dia ? 'Ø' : ''}${r.tol}${r.mod ? ' ' + r.mod : ''}${r.datums.length ? ' | ' + r.datums.join(' | ') : ''}` })));
           row('', h('button', { class: 'btn', onclick: () => this.tolDialog(e) }, 'Sửa khung dung sai…'));
           break;

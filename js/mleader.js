@@ -72,6 +72,7 @@
   function textOf(e, doc) {
     const t = e.tx; if (!t || !String(t.s).trim()) return null; const F = t.F, h = e.C[41] > 0 ? e.C[41] : 2.5, a = F[171] >= 1 && F[171] <= 9 ? F[171] : 1, q = e.F[175] === 2 ? '\\pxqr;' : e.F[175] === 1 ? '\\pxqc;' : '', s = q + t.s, S = ((doc && doc.syms && doc.syms.ts) || []).find((x) => U(x.n) === (U(t.st) || 'STANDARD')) || {};
     const o = { type: 'text', p: G.copy(t.p), h, rot: Math.atan2(t.d.y, t.d.x), text: CAD.DXF.mtextPlain(s), ha: (a - 1) % 3, va: 3 - Math.floor((a - 1) / 3) === 1 ? 1 : 3 - Math.floor((a - 1) / 3), mt: { s, w: F[43] > 0 ? F[43] : 0, h } }; if (okTs(t.st)) o.style = t.st; if (S.wf > 0 && S.wf !== 1) o.wf = S.wf; if (S.ob) o.ob = S.ob;
+    if (t.nz < 0) { o.sk = [-1, 0]; o.rot = Math.atan2(-t.d.y, -t.d.x); } // pháp tuyến ngược: chữ soi gương
     if (F[45] > 0 && F[45] !== 1) o.mt.lsf = F[45]; if (F[170] === 2) o.mt.ls = 2; if (F[291]) { const c = colOf(F[91]); o.mt.bg = { f: F[292] ? 2 : 1, s: F[141] >= 1 ? F[141] : 1.5, c: typeof c === 'number' ? c : 256 }; if (typeof c === 'string' && c[0] === '#') o.mt.bg.tc = parseInt(c.slice(1), 16); } return o;
   }
   const insOf = (e) => { const b = e.bk; if (!b || !b.n) return null; const o = { type: 'insert', name: b.n, p: G.copy(b.p), sx: b.sc[0], sy: b.sc[1], rot: b.rot || 0 }; if (e.at) { o.atts = {}; for (const a of e.at) if (a.t) o.atts[a.t] = a.v; } return o; };
@@ -103,7 +104,7 @@
     }
     const t = textOf(e, doc);
     if (t) {
-      const y = Object.assign({}, own, t, { color: col(e.tx.F[90]) }); delete y.lt; out.push(y); const R = extOf(t, doc), r = t.rot, at2 = (x, z) => G.add(t.p, G.rot({ x, y: z }, { x: 0, y: 0 }, r)), gp = e.C[145] || 0;
+      const y = Object.assign({}, own, t, { color: col(e.tx.F[90]) }); delete y.lt; out.push(y); const R = extOf(t, doc), r = t.rot, at2 = (x, z) => G.add(t.p, G.rot({ x: t.sk ? -x : x, y: z }, { x: 0, y: 0 }, r)), gp = e.C[145] || 0;
       if (F[292]) { const a = R.x0 - gp, b = R.x1 + gp, lo = R.bottom + 0.25 * t.h - descOf(t.text) * t.h - gp, hi = R.top + gp; out.push(line('pline', { pts: [at2(a, lo), at2(b, lo), at2(b, hi), at2(a, hi)].map((q) => Object.assign(q, { b: 0 })), closed: true }, c0, lw0)); }
       else for (const l of e.L) { const k = l.d.x * t.p.x + l.d.y * t.p.y >= l.d.x * l.p.x + l.d.y * l.p.y ? F[173] : F[95]; if (k === 5 || k === 6 || k === 8) { const en = G.add(l.p, G.mul(l.d, l.k)); out.push(line('line', { p1: en, p2: G.add(en, G.mul(l.d, R.x1 - R.x0 + gp)) }, c0, lw0)); } } // gạch dưới nối tiếp đoạn ngang
     }
@@ -120,8 +121,10 @@
 
   /* ---------- gắn vào hệ thống đối tượng ---------- */
   const is = (e) => e.type === 'mleader', b0 = Object.assign({}, E), LP = CAD.Leader.parts, uni = (b, q) => { if (G.bboxValid(q)) { G.bboxAdd(b, { x: q.minx, y: q.miny }); G.bboxAdd(b, { x: q.maxx, y: q.maxy }); } };
-  CAD.Leader.parts = (e, doc) => (is(e) ? parts(e, doc) : LP(e, doc)); CAD.Leader.is = (e) => is(e) || !!(e.ldr && e.type === 'pline');
-  CAD.Leader.flat = (xs, doc) => (xs.some((x) => x.ldr || x.af || is(x)) ? xs.flatMap((x) => ((x.ldr || x.af || is(x)) && CAD.Leader.parts(x, doc)) || [x]) : xs);
+  const bwf = (e) => e.type === 'fcf' && !!e.bw; // khung dung sai soi gương: vẽ bằng ảnh lật của các nét, chữ
+  CAD.Leader.split = (e) => is(e) || bwf(e) || ((e.ldr || e.af) && e.type === 'pline');
+  CAD.Leader.parts = (e, doc) => (is(e) ? parts(e, doc) : bwf(e) ? E.explode(e, doc).map((x) => Object.assign(x, { id: e.id }, e.clipP ? { clipP: e.clipP } : null)) : LP(e, doc)); CAD.Leader.is = (e) => is(e) || !!(e.ldr && e.type === 'pline');
+  CAD.Leader.flat = (xs, doc) => (xs.some((x) => x.ldr || x.af || is(x) || bwf(x)) ? xs.flatMap((x) => ((x.ldr || x.af || is(x) || bwf(x)) && CAD.Leader.parts(x, doc)) || [x]) : xs);
   E.tess = (e, doc) => (is(e) ? parts(e, doc).flatMap((x) => E.tess(x, doc)) : b0.tess(e, doc));
   E.bbox = (e, doc) => { if (!is(e)) return b0.bbox(e, doc); const b = G.bboxEmpty(); for (const x of parts(e, doc)) uni(b, E.bbox(x, doc)); for (const l of e.L) { G.bboxAdd(b, l.p); for (const n of l.ln) for (const q of n.pts) G.bboxAdd(b, q); } return b; };
   E.hitDist = (e, p, doc) => (is(e) ? Math.min(Infinity, ...parts(e, doc).map((x) => E.hitDist(x, p, doc))) : b0.hitDist(e, p, doc));
@@ -139,12 +142,14 @@
   E.transform = (e, m) => {
     if (!is(e)) return b0.transform(e, m); const det = m[0] * m[3] - m[1] * m[2], k = Math.sqrt(Math.abs(det)) || 1, P = (q) => { const z = M.apply(m, q); return { x: z.x, y: z.y }; }, D = (q) => G.norm(M.vec(m, q)), mul = (O, cs) => { const o = Object.assign({}, O); for (const c of cs) if (o[c]) o[c] *= k; return o; };
     if (e.tx) {
-      const t = e.tx, F = mul(t.F, [43, 44, 142, 143]); let p = P(t.p), d = D(t.d);
-      if (det < 0) { // lật: chữ vẫn đọc được — giữ chỗ khung chữ, đổi mép canh khi chữ quay đầu
+      const t = e.tx, F = mul(t.F, [43, 44, 142, 143]); let p = P(t.p), d = D(t.d), nz = t.nz;
+      if (det < 0 && E.exact()) nz = nz < 0 ? 1 : -1; // đúng phép lật: chữ soi gương theo
+      else if (det < 0 && nz < 0) { const q = textOf(e, CAD.curDoc); if (q) { E.transform(q, m); p = q.p; d = { x: -Math.cos(q.rot), y: -Math.sin(q.rot) }; F[171] = (3 - (q.va || 3)) * 3 + (q.ha || 0) + 1; } }
+      else if (det < 0) { // lật: chữ vẫn đọc được — giữ chỗ khung chữ, đổi mép canh khi chữ quay đầu
         const T = textOf(e, CAD.curDoc), R = T && extOf(T, CAD.curDoc); if (d.x < -1e-9 || (Math.abs(d.x) <= 1e-9 && d.y < 0)) d = { x: -d.x, y: -d.y };
         if (R) { const u0 = t.d, v0 = { x: -u0.y, y: u0.x }, cx = (R.x0 + R.x1) / 2, cy = (R.top + R.bottom) / 2, C0 = P({ x: t.p.x + u0.x * cx + v0.x * cy, y: t.p.y + u0.y * cx + v0.y * cy }), rev = G.dot(D(t.d), d) < 0, a = F[171] || 1, h = (a - 1) % 3; if (rev && h !== 1) { F[171] = a + (h === 0 ? 2 : -2); e.F = Object.assign({}, e.F); if (e.F[175] === 0 || e.F[175] === 2) e.F[175] = 2 - e.F[175]; } const x = (rev && h !== 1 ? -cx : cx) * k, y = cy * k, v = { x: -d.y, y: d.x }; p = { x: C0.x - d.x * x - v.x * y, y: C0.y - d.y * x - v.y * y }; }
       }
-      F[42] = Math.atan2(d.y, d.x); e.tx = Object.assign({}, t, { p, d, F }, t.hs ? { hs: t.hs.map((x) => x * k) } : {});
+      F[42] = Math.atan2(d.y, d.x); e.tx = Object.assign({}, t, { p, d, F }, nz === t.nz ? {} : { nz }, t.hs ? { hs: t.hs.map((x) => x * k) } : {});
     }
     if (e.bk) { const b = e.bk, u = D({ x: Math.cos(b.rot || 0), y: Math.sin(b.rot || 0) }); e.bk = Object.assign({}, b, { p: P(b.p), rot: det < 0 ? b.rot || 0 : Math.atan2(u.y, u.x), sc: b.sc.map((x) => x * k) }); }
     e.p = P(e.p); if (e.o) e.o = P(e.o); if (e.ox) { e.ox = D(e.ox); e.oy = D(e.oy); } e.C = mul(e.C, [40, 41, 140, 145]); e.F = mul(e.F, [45]);
@@ -158,7 +163,7 @@
   function place(e, doc) {
     const l = e.L[0], right = l.d.x >= 0, en = G.add(l.p, G.mul(l.d, l.F[291] ? l.k : 0)), g = e.C[145] || 0, sg = right ? 1 : -1;
     if (e.tx) {
-      e.tx = Object.assign({}, e.tx, { F: Object.assign({}, e.tx.F, { 171: right ? 1 : 3 }), p: { x: en.x + sg * g, y: en.y }, d: { x: 1, y: 0 } }); const T = textOf(e, doc), R = T ? extOf(T, doc) : { x0: 0, x1: 0, top: 0, bottom: 0 }, h = e.C[41], k = right ? e.F[173] : e.F[95], H = Math.max(h, -R.bottom - 0.25 * h);
+      e.tx = Object.assign({}, e.tx, { F: Object.assign({}, e.tx.F, { 171: right !== e.tx.nz < 0 ? 1 : 3 }), p: { x: en.x + sg * g, y: en.y }, d: { x: e.tx.nz < 0 ? -1 : 1, y: 0 } }); const T = textOf(e, doc), R = T ? extOf(T, doc) : { x0: 0, x1: 0, top: 0, bottom: 0 }, h = e.C[41], k = right ? e.F[173] : e.F[95], H = Math.max(h, -R.bottom - 0.25 * h);
       const up = k === 0 ? 0 : k === 2 ? H / 2 : k === 3 ? H - h / 2 : k === 4 ? H : k === 5 ? H + g : k === 6 || k === 7 ? h + g : k === 8 ? H + g : h / 2; e.tx.p.y = en.y + up; e.p = { x: right ? en.x : en.x - (R.x1 - R.x0) - 2 * g, y: en.y };
     } else if (e.bk) { e.bk = Object.assign({}, e.bk, { p: G.copy(en) }); const i = insOf(e), b = doc && doc.blocks[U(i.name)] ? E.bbox(i, doc) : null; if (b && G.bboxValid(b) && e.F[176] !== 1) { const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2, w = b.maxx - b.minx; e.bk.p = { x: 2 * en.x - cx + sg * w / 2, y: 2 * en.y - cy }; e.p = { x: right ? en.x : en.x - w, y: en.y }; } else e.p = G.copy(en); }
     return e;
@@ -177,6 +182,11 @@
   function addLine(e, p, doc) {
     const b = contentBox(e, doc), c = (b.minx + b.maxx) / 2, d = p.x < c ? 1 : -1; let l = e.L.find((q) => (q.d.x >= 0 ? 1 : -1) === d); const n = { pts: [{ x: p.x, y: p.y }], F: { 91: Math.max(-1, ...e.L.flatMap((q) => q.ln.map((z) => z.F[91] || 0))) + 1 } };
     if (l) { e.L = e.L.map((q) => (q === l ? Object.assign({}, q, { ln: [...q.ln, n] }) : q)); return e; } const l0 = e.L[0], k = l0 ? l0.k : (e.F[41] || 0) * (e.F[45] || 1), g = e.C[145] || 0, y = l0 ? l0.p.y : (b.miny + b.maxy) / 2, on = e.F[291] ? k : 0; l = { p: { x: d > 0 ? b.minx - (e.tx ? g : 0) - on : b.maxx + (e.tx ? g : 0) + on, y }, d: { x: d, y: 0 }, k, F: { 290: 1, 291: e.F[291] ? 1 : 0, 90: e.L.length, 271: 0 }, ln: [n] }; e.L = [...e.L, l]; return e;
+  }
+  /** Bật, tắt chữ soi gương, khung chữ đứng yên */
+  function setBack(e, on, doc) {
+    const T = e.tx && textOf(e, doc); if (!T || E.backward(T) === !!on) return e; const c = E.textCorners(T), q = G.mid(c[0], c[2]), u = e.tx.d, k = 2 * G.dot(G.sub(q, e.tx.p), u);
+    e.tx = Object.assign({}, e.tx, { p: G.add(e.tx.p, G.mul(u, k)), d: { x: -u.x, y: -u.y }, nz: on ? -1 : 1 }); return e;
   }
   const contentBox = (e, doc) => { const t = textOf(e, doc), i = insOf(e), b = t ? E.bbox(t, doc) : i ? E.bbox(i, doc) : null; return b && G.bboxValid(b) ? b : { minx: e.p.x, maxx: e.p.x, miny: e.p.y, maxy: e.p.y }; };
   /** Bỏ nhánh gần p nhất; false: chỉ còn một nhánh */
@@ -199,5 +209,5 @@
     const old = new Map(list(doc).map((s) => [U(s.n), JSON.stringify([Object.assign({}, DEF, s.F), s.ts, s.ah, s.cb, s.ltn])])), ch = new Set(L.filter((s) => old.has(U(s.n)) && old.get(U(s.n)) !== JSON.stringify([Object.assign({}, DEF, s.F), s.ts, s.ah, s.cb, s.ltn])).map((s) => U(s.n)));
     for (const s of L) if (s.ah) E.Arrows.define(doc, s.ah); doc.mls = L; doc.cmls = cur; if (ch.size) for (const e of [...doc.model, ...doc.layouts.flatMap((l) => l.ents)]) if (is(e) && ch.has(U(e.sn))) { if (doc.touch) doc.touch(e); restyle(e, e.sn, doc); }
   }
-  CAD.MLeader = { is, setDogleg, restyle, setStyles, fromRec, toRec, styleFrom, styleRec, DEF, list, find, pieces, parts, textOf, insOf, descOf, contentBox, cut, create, place, addLine, dropLine, setText, shift, colOf, rawOf, BYL, BYB };
+  CAD.MLeader = { is, setBack, setDogleg, restyle, setStyles, fromRec, toRec, styleFrom, styleRec, DEF, list, find, pieces, parts, textOf, insOf, descOf, contentBox, cut, create, place, addLine, dropLine, setText, shift, colOf, rawOf, BYL, BYB };
 })(globalThis.CAD = globalThis.CAD || {});

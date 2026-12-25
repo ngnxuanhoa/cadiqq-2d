@@ -1678,5 +1678,10 @@
     'Thiết lập in không đổi.': 'Plot settings unchanged.',
     'Khung nhìn (View)': 'View',
     'Thấp': 'Low',
+    'Chữ khi lật bằng MIRROR: 0 giữ đọc được, 1 soi gương theo hình': 'Text when mirroring with MIRROR: 0 keeps it readable, 1 mirrors it with the geometry',
+    'Chữ khi MIRROR (0 = vẫn đọc được, 1 = soi gương)': 'Text in MIRROR (0 = stays readable, 1 = mirrored)',
+    'Chữ hiện ngược như nhìn qua gương. MIRROR tạo chữ như vậy khi MIRRTEXT = 1': 'Text shown as in a mirror. MIRROR creates such text when MIRRTEXT = 1',
+    'Chữ soi gương': 'Backward text',
+    'Khung soi gương': 'Mirrored frame',
   };
 })(globalThis.CAD = globalThis.CAD || {});

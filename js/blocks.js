@@ -737,12 +737,20 @@
     e.sy = sy * k * (M.det(m) < 0 ? -1 : 1);
     if (sx < 0) { e.sx = -e.sx; e.rot = G.normAng(e.rot + Math.PI); }
     if (AW && AW.length) { // MIRROR: chữ trong khối soi gương theo khối, còn thuộc tính vẫn đọc được (như AutoCAD) → hướng riêng của tham chiếu
-      const at = Object.assign({}, e.attPos), own = new Set(xattDefs(e, bk));
-      for (const { a, t } of AW) { const w = attLocal(e, bk, attJust(E.transform(t, m), a)); if (!w) continue; const key = tagKey(a.tag), z = attSpot(a, w); if (own.has(a)) { e.xatts = e.xatts.map((x) => { if (tagKey(x.tag) !== key) return x; const y = Object.assign({}, x, { p: w.p, rot: w.rot }); if (E.backward(w)) y.sk = [-1, 0]; else delete y.sk; return y; }); } else if (z) at[key] = z; else delete at[key]; }
-      if (Object.keys(at).length) e.attPos = at; else delete e.attPos;
+      attPut(e, bk, AW.map(({ a, t }) => ({ a, t: attJust(E.transform(t, m), a) })));
     }
     return e;
   };
+  /** Đặt chỗ, hướng riêng cho các thuộc tính theo chữ t trên bản vẽ */
+  function attPut(e, bk, L) {
+      const at = Object.assign({}, e.attPos), own = new Set(xattDefs(e, bk));
+      for (const { a, t } of L) { const w = attLocal(e, bk, t); if (!w) continue; const key = tagKey(a.tag), z = attSpot(a, w); if (own.has(a)) { e.xatts = e.xatts.map((x) => { if (tagKey(x.tag) !== key) return x; const y = Object.assign({}, x, { p: w.p, rot: w.rot }); if (E.backward(w)) y.sk = [-1, 0]; else delete y.sk; return y; }); } else if (z) at[key] = z; else delete at[key]; }
+      if (Object.keys(at).length) e.attPos = at; else delete e.attPos;
+  }
+  /** Bật, tắt soi gương cho chữ thuộc tính của tham chiếu e, điểm đặt đứng yên (như ô Backwards của EATTEDIT) */
+  function attBack(e, on, doc) {
+    const bk = blockOf(e, doc), L = bk ? attribs(e, doc).filter(({ t }) => E.backward(t) !== !!on) : []; if (L.length) attPut(e, bk, L.map(({ a, t }) => ({ a, t: E.setBack(t, on) }))); return e;
+  }
   /** Đổi căn lề của chữ t về căn lề của định nghĩa a, chữ đứng yên */
   function attJust(t, a) {
     const ha = a.ha || 0, va = a.va || 0; if ((t.ha || 0) === ha && (t.va || 0) === va) return t; const u = Object.assign({}, t, { ha, va }), c1 = E.textCorners(t)[0], c2 = E.textCorners(u)[0];
@@ -1020,7 +1028,7 @@
   /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
-  CAD.Blocks = { attLocal, attSpot, nearChild, expand, expandS, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+  CAD.Blocks = { attBack, attLocal, attSpot, nearChild, expand, expandS, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});
