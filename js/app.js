@@ -776,7 +776,7 @@
             else if (m.t === 'done') {
               this.view.hold = true; const st = this.applyLoaded(parts, tab); try { w.terminate(); } catch (e) { /* bỏ qua */ }
               // dựng chỉ mục không gian từng lát (giao diện vẫn phản hồi), rồi mới vẽ lần đầu
-              const d = this.doc, ix = d.model.length >= CAD.Spatial.MIN ? CAD.Spatial.lazyIndex(d, d.model) : null;
+              const d = this.doc, tw = performance.now(); let sp = null;
               let gpu = undefined; // dựng sẵn hình GPU theo lát (hộp tiến độ vẫn hiện, giao diện vẫn phản hồi)
               // lát 40 ms, nhường luồng bằng MessageChannel: setTimeout(0) lồng nhau bị trình duyệt giữ ≥ 4 ms mỗi lần
               // (lát 12 ms + chờ + vẽ khung làm bước này chậm gần gấp đôi), giao diện vẫn phản hồi
@@ -784,8 +784,12 @@
               const next = () => { if (mc) mc.port2.postMessage(0); else setTimeout(step, 0); };
               const step = () => {
                 if (!this.loading) { if (mc) mc.port1.close(); return; }
+                // phông nét SHX còn đang đọc: chờ (tối đa 1,5 s) — phông tới giữa chừng thì hình bao chữ đổi, chỉ mục và hình GPU phải làm lại từ đầu
+                if (CAD.SHX && !CAD.SHX.off && CAD.SHX.pending(d) && performance.now() - tw < 1500) { setTimeout(step, 10); return; }
+                if (gpu !== undefined && d._spatial !== sp) gpu = undefined; // phông tới muộn: dựng lại theo chỉ mục mới
+                const ix = d.model.length >= CAD.Spatial.MIN ? CAD.Spatial.lazyIndex(d, d.model) : null;
                 if (ix && !ix.prime(40)) { if (box) box.set(0.97, CAD.t('Dựng chỉ mục không gian')); next(); return; }
-                if (gpu === undefined) { try { gpu = this.view.prebuildGL(); } catch (e) { gpu = null; } }
+                if (gpu === undefined) { sp = d._spatial; try { gpu = this.view.prebuildGL(); } catch (e) { gpu = null; } }
                 if (gpu) { let ok = true; try { ok = gpu(40); } catch (e) { ok = true; } if (!ok) { if (box) box.set(0.985, CAD.t('Dựng hình')); next(); return; } }
                 if (mc) mc.port1.close();
                 finish(); resolve(st);
@@ -830,7 +834,7 @@
     /** Dựng bản nền hoàn tác từng phần lúc rảnh (bản vẽ lớn: lệnh đầu tiên khỏi phải chờ) */
     primeUndoLater() {
       const d = this.doc; clearTimeout(this._primeT);
-      const step = () => { if (this.doc !== d || this.loading) return; if (!d.primeUndo(12)) this._primeT = setTimeout(step, 30); };
+      const step = () => { if (this.doc !== d || this.loading) return; if (this.view.glBusy()) { this._primeT = setTimeout(step, 200); return; } /* đang dựng hình GPU lần đầu: nhường */ if (!d.primeUndo(12)) this._primeT = setTimeout(step, 30); };
       this._primeT = setTimeout(step, 400);
     }
     /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2000/2004/2010/2013/2018 (mã riêng) */

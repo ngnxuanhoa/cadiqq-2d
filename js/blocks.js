@@ -517,15 +517,27 @@
     return list;
   }
 
+  /** Việc dài chia lát: hàm sinh (function*) yield khi due(); until = 0: không ngắt. drain: chạy một mạch tới kết quả */
+  const SL = CAD.Slice = {
+    until: 0, due() { return this.until !== 0 && Date.now() > this.until; },
+    drain(g) { const u = this.until; this.until = 0; try { let r; do r = g.next(); while (!r.done); return r.value; } finally { this.until = u; } },
+  };
   /** Bung khối thành đối tượng trong toạ độ thế giới. flatten=true: bung cả khối lồng nhau */
   const cache = new WeakMap();
   function expand(e, doc, flatten = true, depth = 0) {
-    const d = docOf(doc); const blk = blockOf(e, d); if (!blk || depth > 16) return [];
-    const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
-    const c = cache.get(e); if (c && c.sig === sig) return c.ents;
+    const d = docOf(doc), blk = blockOf(e, d); if (!blk || depth > 16) return [];
+    const sig = expSig(e, d, flatten), c = cache.get(e); return c && c.sig === sig ? c.ents : SL.drain(expandG(e, d, flatten, depth, sig, false));
+  }
+  /** Như expand (bung cả khối lồng) nhưng ngắt quãng được: yield khi hết hạn SL.until (dựng hình ngầm) */
+  function* expandS(e, doc) { return yield* expandG(e, docOf(doc), true, 0, '', true); }
+  const expSig = (e, d, flatten) => `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
+  function* expandG(e, doc, flatten, depth, sig, slow) {
+    const d = doc; const blk = blockOf(e, d); if (!blk || depth > 16) return [];
+    if (!sig) sig = expSig(e, d, flatten); const c = cache.get(e); if (c && c.sig === sig) return c.ents;
     const m = insMatrix(e, blk), Q = splitFlip(e, blk, m), U = CAD.Curves.uneven(m), W = U || (flatten && M.det(Q.m) < 0); let out = [], one = [null];
     const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
     for (const s0 of srcs) {
+      if (slow && SL.due()) yield;
       let src = s0;
       if (src.type === 'attdef') { const am = attMode(d); if (am === 'OFF' || (src.hidden && am !== 'ON')) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(attPlaced(e, src), v); }
       // sao chép nông: mọi E.transform đều thay trường hình học bằng đối tượng mới (không sửa tại chỗ), nên kết quả như sao chép sâu
@@ -539,10 +551,11 @@
       if (x.lw === -2) x.lw = e.lw;
       if (x.type === 'insert' && flatten) {
         let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => CAD.Curves.image(Object.assign({}, y), Q.m)); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
-        const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || expand(x, d, true, depth + 1)) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
+        const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || (slow ? yield* expandG(x, d, true, depth + 1, '', true) : expand(x, d, true, depth + 1))) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
       else out.push(x);
       }
     }
+    if (slow && e.clip) for (const x of out) { childBox(x, d); if (SL.due()) yield; } // khung bao tính trước theo lát
     if (flatten && e.clip && CAD.XClip.active(e.clip)) out = CAD.XClip.apply(out, e, m, d); // XCLIP: chỉ giữ phần trong đường cắt (phá vỡ khối thì trả về đủ như AutoCAD)
     cache.set(e, { sig, ents: out });
     return out;
@@ -1007,7 +1020,7 @@
   /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
-  CAD.Blocks = { attLocal, attSpot, nearChild, expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+  CAD.Blocks = { attLocal, attSpot, nearChild, expand, expandS, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

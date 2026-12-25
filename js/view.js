@@ -271,11 +271,21 @@
       this.glBg(g); g.onBuilt = () => { this.rev++; this.redraw(); }; // dựng lại ngầm (đổi mức chi tiết) xong → vẽ lại nền (khoá ảnh nền đổi)
       try { return this.glSync(g, d.model, this.scale) && g.fine(d, d.model, this.scale, vb); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
     }
-    /** Dựng bộ đệm GPU không chặn giao diện: đang dựng dở thì khung hình chỉ hiện tiến độ (_wait), vẽ lại sau mỗi ~150 ms */
+    /** Dựng bộ đệm GPU không chặn giao diện: đang dựng dở thì khung hình chỉ hiện tiến độ (_wait), vẽ lại sau mỗi ~300 ms (mỗi lần vẽ tiến độ tốn thêm ~20 ms) */
     glBg(g) {
-      g.bg = bgBuild(); g.onStep = () => { const t = performance.now(); if (t - (this._stepT || 0) < 150) return; this._stepT = t; this.rev++; this.redraw(); };
+      g.bg = bgBuild(); g.onStep = () => { const t = performance.now(); if (t - (this._stepT || 0) < 300) return; this._stepT = t; this.rev++; this.redraw(); };
     }
-    glSync(g, list, scale) { if (g.sync(this.doc, list, scale, true)) return true; const p = g.progress(); if (p != null) this._wait = Math.max(this._wait || 0, p); return false; }
+    glSync(g, list, scale) {
+      if (g.bg && !(g.built && g.built.doc === this.doc && g.built.list === list) && this.shxWait()) { this._wait = Math.max(this._wait || 0, 0); return false; }
+      if (g.sync(this.doc, list, scale, true)) return true; const p = g.progress(); if (p != null) this._wait = Math.max(this._wait || 0, p); return false;
+    }
+    /** Lần dựng GPU đầu tiên của bản vẽ còn dở */
+    glBusy() { return this._wait != null; }
+    /** Phông nét SHX của bản vẽ mới mở còn đang đọc: chờ (tối đa 0,8 s) rồi mới dựng, kẻo phông tới là phải dựng lại từ đầu */
+    shxWait() {
+      const d = this.doc; if (!CAD.SHX || CAD.SHX.off || !CAD.SHX.pending(d)) return false; const t = performance.now(); if (this._shxDoc !== d) { this._shxDoc = d; this._shxT = t; } if (t - this._shxT > 800) return false;
+      if (!this._shxP) this._shxP = setTimeout(() => { this._shxP = 0; this.rev++; this.redraw(); }, 25); return true;
+    }
     /** Lớp GPU cho đối tượng nằm trên tờ giấy (khung tên, chữ, viền khung nhìn) */
     sheetGL(L, vb) {
       const d = this.doc; if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || !L.ents.length) return null;

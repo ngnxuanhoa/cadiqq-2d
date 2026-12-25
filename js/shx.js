@@ -248,11 +248,13 @@
   function status(doc) { return needed(doc).map((n) => { const v = fonts.get(n); return { n, ok: !!(v && v !== 'wait'), wait: v === undefined || v === 'wait' }; }); }
   /** Nạp trước mọi phông nét bản vẽ cần (kể cả bigfont) */
   function prefetch(doc) { for (const n of needed(doc)) want(n); }
+  /** Còn phông nét của bản vẽ đang đọc từ đĩa */
+  const pending = (doc) => needed(doc).some((n) => fonts.get(n) === 'wait');
   /** Thử nạp lại phông chưa tìm thấy (vd sau khi mở bản vẽ ở thư mục khác) */
   function retry() { for (const [k, v] of [...fonts]) if (v === null) fonts.delete(k); }
   /** Tên các phông đã nạp (không kể phông đang chờ / không có) */
   const loaded = () => [...fonts].filter(([, v]) => v && v !== 'wait').map(([k]) => k);
 
-  CAD.SHX = { parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, retry, loaded, isShx, fonts,
+  CAD.SHX = { parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, pending, retry, loaded, isShx, fonts,
     setLoader(fn, done) { loader = fn; onLoaded = done; }, off: false };
 })();
