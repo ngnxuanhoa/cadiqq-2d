@@ -520,20 +520,24 @@
     const d = docOf(doc); const blk = blockOf(e, d); if (!blk || depth > 16) return [];
     const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
     const c = cache.get(e); if (c && c.sig === sig) return c.ents;
-    const m = insMatrix(e, blk); let out = [];
+    const m = insMatrix(e, blk), U = CAD.Curves.uneven(m); let out = [], one = [null];
     const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
     for (const s0 of srcs) {
       let src = s0;
       if (src.type === 'attdef') { const am = attMode(d); if (am === 'OFF' || (src.hidden && am !== 'ON')) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(attPlaced(e, src), v); }
       // sao chép nông: mọi E.transform đều thay trường hình học bằng đối tượng mới (không sửa tại chỗ), nên kết quả như sao chép sâu
       // mà nhanh hơn nhiều (bung khối lớn khi mở file); phần không biến đổi (chữ, nút spline…) dùng chung — đối tượng con chỉ để đọc
-      const x = E.transform(Object.assign({}, src), m);
+      if (U) one = CAD.Curves.image(Object.assign({}, src), m, !flatten); else one[0] = E.transform(Object.assign({}, src), m);
+      for (const x of one) { // phóng lệch: tròn, cung thành elip
       if (!x.layer || x.layer === '0') x.layer = e.layer;
       if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK') x.tr = e.tr;
       if (x.lt === 'BYBLOCK') x.lt = e.lt;
       if (x.lw === -2) x.lw = e.lw;
-      if (x.type === 'insert' && flatten) { const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of expand(x, d, true, depth + 1)) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
+      if (x.type === 'insert' && flatten) {
+        let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => CAD.Curves.image(Object.assign({}, y), m)); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
+        const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || expand(x, d, true, depth + 1)) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
       else out.push(x);
+      }
     }
     if (flatten && e.clip && CAD.XClip.active(e.clip)) out = CAD.XClip.apply(out, e, m, d); // XCLIP: chỉ giữ phần trong đường cắt (phá vỡ khối thì trả về đủ như AutoCAD)
     cache.set(e, { sig, ents: out });
@@ -726,7 +730,7 @@
   /** Tạo định nghĩa khối từ các đối tượng (toạ độ thế giới) với điểm gốc */
   function define(doc, name, basePt, ents) {
     const key = name.toUpperCase();
-    const list = ents.map((e) => { const c = E.transform(E.clone(e), M.translate(-basePt.x, -basePt.y)); delete c.id; return c; });
+    const list = ents.map((e) => { const c = E.transform(CAD.Curves.unaf(E.clone(e)), M.translate(-basePt.x, -basePt.y)); delete c.id; return c; });
     const blk = doc.blocks[key] = { name, base: { x: 0, y: 0 }, ents: list };
     if (hasLink(list)) { ensureKeys(list); CAD.Hatch.remapAssoc(list, new Map(ents.map((e, i) => [e.id, list[i].bk])), 'bk', doc); }
     const W = CAD.Cons ? CAD.Cons.worldCons(doc) : [];
@@ -839,7 +843,7 @@
     const m = insMatrix(ins, blk); const list = doc.entities; const idx = list.indexOf(ins);
     doc.edit = { kind: 'REFEDIT', name: blk.name, ins: E.clone(ins), idx, m, others: list.filter((x) => x !== ins).map((x) => x.id), space: doc.space };
     doc.entities = list.filter((x) => x !== ins); ensureKeys(blk.ents);
-    const got = []; for (const src of [...blk.ents, ...cgOpen(blk)]) { const c = E.transform(E.clone(src), m); c.id = doc.nextId++; doc.entities.push(c); got.push(c); } linkIn(got, doc);
+    const got = []; for (const src of [...blk.ents, ...cgOpen(blk)]) { const c = CAD.Curves.affineRT(E.clone(src), m); c.id = doc.nextId++; doc.entities.push(c); got.push(c); } linkIn(got, doc);
     if (blk.cons) { // tỉ lệ X, Y khác nhau: ràng buộc giữ ở toạ độ khối (doc.edit.off), giải ở đó khi sửa hình
       const C = CAD.Cons, km = C.keyMap(got), all = C.settle(C.transformCons(blk.cons, m), km), fit = new Set(C.uneven(m) ? [] : C.settle(all, km, true)), src = C.settle(blk.cons, km); const off = src.filter((c, i) => !fit.has(all[i]));
       if (off.length) doc.edit.off = off; C.setCons(doc, [...(doc.cons || []), ...C.remap([...fit], new Map([...km].map(([k, x]) => [k, x.id])))]);
@@ -869,7 +873,7 @@
       const work = refWorking(doc);
       if (save && blk) {
         const inv = minv(ed.m); if (!inv) return { ok: false, err: 'Tham chiếu có tỉ lệ 0, không thể lưu.' };
-        const ents = stripIds(work).map((x) => E.transform(x, inv));
+        const ents = stripIds(work).map((x) => CAD.Curves.affineRT(x, inv, true));
         if (contains(doc, ents, ed.name)) return { ok: false, err: 'Khối không thể chứa chính nó.' };
         ensureKeys(ents); linkOut(work, ents, doc); blk.ents = cgClose(blk, ents); n = blk.ents.length;
         const km = C.keyMap(ents), mine = C.transformCons(C.remap(doc.cons, new Map(work.map((x, i) => [x.id, ents[i].bk]))), inv), L = C.settle([...mine, ...(ed.off || [])], km, true); lost = mine.length + (ed.off || []).length - L.length; C.setCons(blk, L); const D0 = ed.tdyn || blk.dyn; if (D0 && (D0.cp || ed.tdyn)) { const D = Object.assign({}, D0); C.pruneVars(D, blk.cons); if (isDyn({ dyn: D }) || D.cp) blk.dyn = D; else delete blk.dyn; }
@@ -895,7 +899,7 @@
     const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); if (doc.syms) out.syms = E.clone(doc.syms); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion; out.units = CAD.Units.of(doc);
     let ents, cons = null; const bp = src.base || { x: 0, y: 0 }, C = CAD.Cons;
     if (src.block) { const blk = doc.blocks[String(src.block).toUpperCase()]; if (!blk) return null; out.units = CAD.Units.ofBlock(doc, blk); ents = stripIds(blk.ents).map((x) => E.transform(x, M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0)))); if (blk.cons) { const km = C.keyMap(ents); cons = [blk.cons, km, blk.dyn && blk.dyn.cp]; } }
-    else { ents = stripIds(src.ents || []).map((x) => E.transform(x, M.translate(-bp.x, -bp.y))); if (doc.cons) cons = [doc.cons, new Map((src.ents || []).map((x, i) => [x.id, ents[i]])), C.cpOf(doc)]; }
+    else { ents = stripIds(src.ents || []).map((x) => E.transform(CAD.Curves.unaf(x), M.translate(-bp.x, -bp.y))); if (doc.cons) cons = [doc.cons, new Map((src.ents || []).map((x, i) => [x.id, ents[i]])), C.cpOf(doc)]; }
     // các khối được dùng (kể cả lồng nhau)
     const need = new Set(); const visit = (list) => { for (const x of list) if (x.type === 'insert') { const k = String(x.name).toUpperCase(); if (!need.has(k) && doc.blocks[k]) { need.add(k); visit(doc.blocks[k].ents); } } };
     visit(ents); for (const k of need) out.blocks[k] = CAD.Units.stamp(out, E.clone(doc.blocks[k]), CAD.Units.of(doc)); if (out.units === 4) delete out.units;

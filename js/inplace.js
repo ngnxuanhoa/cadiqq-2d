@@ -5,6 +5,7 @@
 (function (CAD) {
   'use strict';
   const E = CAD.E, M = CAD.M, G = CAD.G, B = CAD.Blocks, C = CAD.Cons;
+  const RT = CAD.Curves.affineRT; // tham chiếu phóng lệch: đường tròn của khối là elip trên bản vẽ
   const isPt = (p) => !!p && typeof p === 'object' && typeof p.x === 'number' && typeof p.y === 'number';
   const body = (e) => { const c = Object.assign({}, e); delete c.bk; return JSON.stringify(c); };
 
@@ -14,10 +15,10 @@
     const work = B.refWorking(doc); B.ensureKeys(work);
     const s = Object.create(doc), D = B.editDyn(doc);
     Object.assign(s, { listeners: [], space: 'MODEL', vpId: null, _ixs: null, _spatial: null, undo_: null, cons: null, cp: null,
-      model: work.map((e) => Object.assign(E.transform(E.clone(e), inv), { id: e.id, bk: e.bk })), nextId: doc.nextId });
+      model: work.map((e) => Object.assign(RT(E.clone(e), inv, true), { id: e.id, bk: e.bk })), nextId: doc.nextId });
     const st = B.editVis(doc), all = D && D.vis && D.vis.states;
     s.edit = { kind: 'BEDIT', name: ed.name, dyn: D ? B.lookIds(E.clone(D)) : {}, vis: st ? st.name : all && all.length ? all[0].name : null };
-    s.rebuildIndex();
+    s.rebuildIndex(); s.toBlock = inv;
     const key = new Map(work.map((e) => [e.bk, e.id])), own = new Map(work.map((e) => [e.id, e.id]));
     s.cons = [...C.transformCons(C.remap(doc.cons || [], own), inv), ...C.remap(ed.off || [], key)];
     s._was = new Map(s.model.map((e) => [e.id, body(e)])); s._vis = s.edit.vis; return s;
@@ -30,7 +31,7 @@
     for (const e of s.model) {
       const j = body(e), w = doc.get(e.id);
       if (w && s._was.get(e.id) === j) { if (w.bk !== e.bk) { doc.touch(w); w.bk = e.bk; } continue; }
-      const n = Object.assign(E.transform(E.clone(e), m), { id: e.id, bk: e.bk }); if (w) doc.replace(e.id, n); else doc.add(n, true); s._was.set(e.id, j);
+      const n = Object.assign(RT(E.clone(e), m), { id: e.id, bk: e.bk }); if (w) doc.replace(e.id, n); else doc.add(n, true); s._was.set(e.id, j);
     }
     s._was = new Map([...s._was].filter(([id]) => now.has(id))); doc.nextId = Math.max(doc.nextId, s.nextId);
     // ràng buộc: tỉ lệ X, Y khác nhau thì giữ tất cả ở toạ độ khối, như lúc mở REFEDIT
@@ -53,8 +54,8 @@
       const o = Object.assign({}, q), pv = q.preview;
       if (q.base) { o.base = out(q.base); if (q.type === 'dist') o.toDist = (p) => G.dist(q.base, into(p)); }
       if (q.rect) { const a = q.rect; delete o.rect; o.preview = (p) => { const b = into(p); return [{ type: 'pline', layer: '0', closed: true, _c: '#9fc5ff', pts: [[a.x, a.y], [b.x, a.y], [b.x, b.y], [a.x, b.y]].map(([x, y]) => Object.assign(out({ x, y }), { b: 0 })) }]; }; } // khung theo trục của khối
-      else if (pv) o.preview = (p) => (pv(into(p)) || []).map((e) => Object.assign(E.transform(e, m), e._c ? { _c: e._c } : {}));
-      if (q.type === 'entity' || q.type === 'select') o.filter = (e) => s.get(e.id) != null && (!q.filter || q.filter(e));
+      else if (pv) o.preview = (p) => (pv(into(p)) || []).map((e) => Object.assign(CAD.Curves.affine(e, m), e._c ? { _c: e._c } : {}));
+      if (q.type === 'entity' || q.type === 'select') o.filter = (e) => s.get(e.id) != null && (!q.filter || q.filter(s.get(e.id)));
       return o;
     };
     const back = (q, a) => {
@@ -75,5 +76,7 @@
   for (const n of ['BPARAMETER', 'BVSTATE', 'BVHIDE', 'BVSHOW', 'BTABLE', 'DCLINEAR', 'DCALIGNED', 'DCRADIUS', 'DCDIAMETER', 'DCANGULAR', 'DIMCONSTRAINT', 'DCCONVERT', 'PARAMETERS', '-PARAMETERS']) {
     const f = L[n].fn; L[n].fn = function* (cad) { const ed = cad.doc.edit; return yield* (ed && ed.kind === 'REFEDIT' ? run(cad, f, /^BV/.test(n)) : f(cad)); };
   }
+  // ràng buộc hình học khi tham chiếu phóng lệch: chọn trên hình của khối (đường tròn là đường tròn, không phải elip như đang thấy)
+  for (const n of Object.keys(L).filter((k) => k === 'GEOMCONSTRAINT' || /^GC[A-Z]+$/.test(k))) { const f = L[n].fn; L[n].fn = function* (cad) { return yield* (C.live(cad.doc) ? run(cad, f, true) : f(cad)); }; }
   CAD.InPlace = { open, sync, run, withDim };
 })(globalThis.CAD = globalThis.CAD || {});

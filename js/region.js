@@ -8,7 +8,7 @@
   const E = CAD.E, G = CAD.G;
   const isR = (e) => e && e.type === 'region';
   /** Các vòng dưới dạng đa tuyến kín (mang thuộc tính hiển thị của vùng) */
-  const pls = (e) => (e.loops || []).map((L) => ({ type: 'pline', closed: true, pts: L, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...CAD.E.trp(e) }));
+  const pls = (e) => (CAD.Curves.bentLoops(e, e.loops) || []).map((L) => ({ type: 'pline', closed: true, pts: L, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...CAD.E.trp(e) }));
   E.regionPls = pls;
   /** Diện tích có dấu của một vòng (dương: ngược chiều kim đồng hồ), tính cả các cung */
   const loopArea = (L) => {
@@ -56,7 +56,7 @@
   E.regionFaces = faces;
   E.regionLoopArea = loopArea;
   /** Diện tích: tổng vòng ngoài trừ lỗ (theo độ sâu lồng nhau) */
-  const areaOf = (e) => { const N = nesting(e.loops || []); return (e.loops || []).reduce((s, L, i) => s + (N[i].depth % 2 ? -1 : 1) * Math.abs(loopArea(L)), 0); };
+  const areaOf = (e) => { const Z = CAD.Curves.bentLoops(e, e.loops) || [], N = nesting(Z); return Z.reduce((s, L, i) => s + (N[i].depth % 2 ? -1 : 1) * Math.abs(loopArea(L)), 0); };
   const each = (e, f) => { for (const p of pls(e)) f(p); };
   const merge = (lists) => { const o = { end: [], mid: [], cen: [], qua: [], node: [], ins: [] }; for (const s of lists) for (const k of Object.keys(s)) (o[k] = o[k] || []).push(...s[k]); return o; };
 

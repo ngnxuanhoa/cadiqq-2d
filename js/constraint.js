@@ -61,7 +61,7 @@
   function nestOf(e) {
     const B = CAD.Blocks, d = ND || CAD.curDoc, blk = B && d && d.blocks && d.blocks[String(e.name).toUpperCase()]; if (!blk) return null; const key = nestSig(e) + [e.p.x, e.p.y, e.rot]; let q = nests.get(e); if (q && q.key === key && q.ents === blk.ents) return q;
     const list = B.dynEnts(blk, e, d), m = B.insMatrix(e, blk), by = new Map(), w = new Map(); list.forEach((x) => { if (x.bk && !by.has(x.bk)) by.set(x.bk, x); });
-    q = { key, ents: blk.ents, list, keyOf: (x) => (x.bk && by.get(x.bk) === x ? x.bk : '#' + blk.ents.indexOf(x)), get: (k) => { if (w.has(k)) return w.get(k); let x = by.get(k); if (!x && k[0] === '#') { x = blk.ents[+k.slice(1)]; if (!list.includes(x)) x = null; } const y = x && SUB.has(x.type) ? CAD.E.transform(CAD.E.clone(x), m) : null; w.set(k, y); return y; } }; nests.set(e, q); return q;
+    q = { key, ents: blk.ents, list, keyOf: (x) => (x.bk && by.get(x.bk) === x ? x.bk : '#' + blk.ents.indexOf(x)), get: (k) => { if (w.has(k)) return w.get(k); let x = by.get(k); if (!x && k[0] === '#') { x = blk.ents[+k.slice(1)]; if (!list.includes(x)) x = null; } const y = x && SUB.has(x.type) ? CAD.Curves.affine(CAD.E.clone(x), m) : null; w.set(k, y); return y; } }; nests.set(e, q); return q;
   }
   /** Phần s của e → [đối tượng thật (toạ độ bản vẽ), phần của nó]; null: không còn */
   const real = (e, s) => { const q = cutN(s); if (!q) return [e, s]; if (!e || e.type !== 'insert') return null; const N = nestOf(e), x = N && N.get(q[0]); return x ? [x, q[1]] : null; };
@@ -394,14 +394,19 @@
   /** Trước một lệnh sửa: chụp hình các đối tượng có ràng buộc */
   /* REFEDIT tham chiếu có tỉ lệ X, Y khác nhau: góc và khoảng cách trên bản vẽ không phải góc và khoảng cách của khối, nên mọi ràng buộc của khối
      nằm ở doc.edit.off (toạ độ khối, theo khoá bk) và được giải trên các bản sao ở toạ độ khối; hình giải xong mới đưa về bản vẽ. */
-  const uneven = (m) => { const a = Math.hypot(m[0], m[1]), b = Math.hypot(m[2], m[3]); return Math.abs(a - b) > 1e-9 * (a + b) || Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-9 * a * b; };
+  const uneven = (m) => CAD.Curves.uneven(m);
   const live = (doc) => { const ed = doc.edit; return !doc._side && !!ed && ed.kind === 'REFEDIT' && uneven(ed.m); };
-  const moved = (e, m) => { const c = CAD.E.clone(e), id = c.id; delete c.id; return Object.assign(CAD.E.transform(c, m), { id }); };
+  const moved = (e, m, into) => { const c = CAD.E.clone(e), id = c.id; delete c.id; return Object.assign(CAD.Curves.affineRT(c, m, into), { id }); };
+  /** Đường tròn, cung có ràng buộc hiện là elip trên bản vẽ; kéo một trục thì trong khối vẫn là tròn, bán kính theo trục vừa đổi. v: biến trước khi sửa */
+  const reround = (e, v) => {
+    if (e.type !== 'ellipse') return false; const a = Math.hypot(e.maj.x, e.maj.y), b = a * e.ratio, r0 = v[2], eq = (x) => Math.abs(x - r0) <= 1e-6 * r0, r = eq(a) ? b : eq(b) ? a : Math.sqrt(a * b), arc = v.length > 3, A = arc && G.ang(e.c, CAD.Curves.ePt(e, e.t1)), B = arc && G.ang(e.c, CAD.Curves.ePt(e, e.t2));
+    for (const k of ['maj', 'ratio', 't1', 't2']) delete e[k]; Object.assign(e, { type: arc ? 'arc' : 'circle', r }); if (arc) { e.a1 = G.normAng(A); e.a2 = G.normAng(B); } return true;
+  };
   /** Mặt toạ độ khối của phiên sửa: bản vẽ giả chỉ gồm các đối tượng có ràng buộc và các đối tượng ids; null: không cần. Hình đổi ở đây về bản vẽ khi gọi put() */
   function sideOf(doc, ids) {
     if (!live(doc)) return null; const ed = doc.edit, inv = CAD.Blocks.minv(ed.m); if (!inv) return null; const O = offCons(doc), cons = O ? O.cons : [], need = idsOf(cons); for (const id of ids || []) need.add(id);
     const s = Object.create(doc), out = new Set(ed.others), T = new Set(); s._side = true; s._ixs = null; s.layouts = []; s.model = []; s.index = new Map(); s.cons = cons.length ? cons : undefined; s.m = ed.m; s.inv = inv; s.lost = (ed.off || []).length - cons.length; // lost: ràng buộc có đối tượng đã xoá
-    for (const id of need) { const e = out.has(id) ? null : (O && O.ents.get(id)) || (doc.index.get(id) && moved(doc.index.get(id), inv)); if (e) { s.model.push(e); s.index.set(id, e); } }
+    for (const id of need) { const e = out.has(id) ? null : (O && O.ents.get(id)) || (doc.index.get(id) && moved(doc.index.get(id), inv, true)); if (e) { s.model.push(e); s.index.set(id, e); } }
     s.isEditable = (e) => { const r = doc.index.get(e.id); return !!r && doc.isEditable(r); }; s.touch = (e) => { T.add(e.id); };
     s.put = () => {
       for (const id of T) { const e = doc.index.get(id), n = e && s.index.get(id); if (!n) continue; const w = moved(n, ed.m); doc.touch(e); for (const k of Object.keys(e)) if (!(k in w)) delete e[k]; Object.assign(e, w); }
@@ -426,7 +431,7 @@
   const CUTS = new Set(['TRIM', 'EXTEND', 'BREAK', 'FILLET', 'CHAMFER', 'JOIN', 'LENGTHEN']);
   /** Sau lệnh sửa: bỏ ràng buộc của đối tượng đã xoá, giải lại. Trả về { moved, dropped, failed } */
   function after(doc, snap, label) {
-    let R = after0(doc, snap, label); if (snap && snap.side && live(doc)) { const Q = onSide(doc, null, (s) => { const q = after0(s, snap.side, label) || { moved: 0, dropped: 0, failed: 0 }; q.dropped += s.lost; return q; }); R = R && Q ? { moved: R.moved + Q.moved, dropped: R.dropped + Q.dropped, failed: R.failed + Q.failed } : Q || R; } if (doc.cp && !doc.edit) { const h = { cp: doc.cp }; pruneVars(h, doc.cons, true); if (h.cp) doc.cp = h.cp; else delete doc.cp; } return R; // tham số của kích thước đã xoá
+    let R = after0(doc, snap, label); if (snap && snap.side && live(doc)) { const Q = onSide(doc, null, (s) => { for (const e of s.model) if (/^(circle|arc)$/.test(snap.side.sig.get(e.id)) && reround(e, snap.side.snap.get(e.id))) s.touch(e); const q = after0(s, snap.side, label) || { moved: 0, dropped: 0, failed: 0 }; q.dropped += s.lost; return q; }); R = R && Q ? { moved: R.moved + Q.moved, dropped: R.dropped + Q.dropped, failed: R.failed + Q.failed } : Q || R; } if (doc.cp && !doc.edit) { const h = { cp: doc.cp }; pruneVars(h, doc.cons, true); if (h.cp) doc.cp = h.cp; else delete doc.cp; } return R; // tham số của kích thước đã xoá
   }
   function after0(doc, snap, label) {
     if (!doc.cons || !doc.cons.length) return null; const R = { moved: 0, dropped: 0, failed: 0 }; const n0 = doc.cons.length;
@@ -446,7 +451,7 @@
   }
   /** Xem trước khi kéo grip: e1 là bản sao đã kéo của đối tượng id → các đối tượng (bản sao) sẽ đổi */
   function preview(doc, e0, e1) {
-    const s = sideOf(doc); if (s) { const a = s.index.get(e0.id), L = a && preview(s, a, moved(e1, s.inv)); use(doc); return !L ? [e1] : L.map((e) => (e === a ? e0 : moved(e, s.m))); }
+    const s = sideOf(doc); if (s) { const a = s.index.get(e0.id), b = a && moved(e1, s.inv, true); if (a && (a.type === 'circle' || a.type === 'arc')) reround(b, varsOf(a)); const L = a && preview(s, a, b); use(doc); return !L ? [e1] : L.map((e) => (e === a ? e0 : moved(e, s.m))); }
     if (!doc.cons) return [e1]; const gs = groups(doc.cons, [e0.id]); if (!gs.length || gs[0].length > 110) return [e1]; const cs = gs[0];
     const ents = finder(doc, idsOf(cs)), ref = new Map([...ents].map(([id, e]) => [id, varsOf(e)])); ents.set(e0.id, e1);
     const { out, bad } = solveEdit(cs, ents, ref, lockedFn(doc)); if (bad.length) return [e0]; const L = [];
@@ -809,7 +814,7 @@
   function offCons(d) {
     const ed = d.edit; if (!ed || ed.kind !== 'REFEDIT' || !ed.off || !ed.off.length) return null; const need = new Set(ed.off.flatMap((c) => c.r.map((r) => r[0]))), to = new Map(); for (const e of CAD.Blocks.refWorking(d)) if (e.bk && need.has(e.bk) && !to.has(e.bk)) to.set(e.bk, e.id);
     const sig = [...to].join(';'); let q = offMemo.get(ed.off); if (!q || q.sig !== sig) offMemo.set(ed.off, q = { sig, cons: remap(ed.off, to) }); // giữ nguyên đối tượng ràng buộc giữa các lần vẽ: nhãn dưới con trỏ sáng lên được
-    const inv = CAD.Blocks.minv(ed.m); if (!inv) return null; const ents = new Map(); for (const id of to.values()) ents.set(id, moved(d.index.get(id), inv)); return { m: ed.m, cons: q.cons, ents };
+    const inv = CAD.Blocks.minv(ed.m); if (!inv) return null; const ents = new Map(); for (const id of to.values()) ents.set(id, moved(d.index.get(id), inv, true)); return { m: ed.m, cons: q.cons, ents };
   }
   const isOff = (d, c) => { const ed = d.edit, q = ed && ed.off && offMemo.get(ed.off); return !!q && q.cons.includes(c); };
   /** Giá trị hiện ở nhãn: khi REFEDIT tham chiếu đang phóng thì theo đơn vị của khối, như trong bảng tham số */

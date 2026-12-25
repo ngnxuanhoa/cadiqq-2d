@@ -972,7 +972,7 @@
       const api = { cont: null };
       const one = (e, until) => {
         const t = e.type; setLay(e.layer, e.layer);
-        if (t === 'mleader' || (e.ldr && t === 'pline')) { const P = CAD.Leader.parts(e, doc); if (P) { if (!visible(e)) return false; const J = P.map((x) => (DIMS[x.type] ? prepDim(x) : SIMPLE[x.type] ? !isWide(x) || wideOk(x) : TEXTY[x.type] && AT ? !x.text || (richOf(asText(x)) !== null && AT.of(asText(x), doc).glyphsOk(asText(x).text)) : null)); if (J.some((j) => !j)) return false; P.forEach((x, i) => (DIMS[x.type] ? putDim(x, J[i], e) : TEXTY[x.type] ? pushText(asText(x), e) : putLine(x, e))); return done(e); } }
+        if (t === 'mleader' || ((e.ldr || e.af) && t === 'pline')) { const P = CAD.Leader.parts(e, doc); if (P) { if (!visible(e)) return false; const J = P.map((x) => (DIMS[x.type] ? prepDim(x) : SIMPLE[x.type] ? !isWide(x) || wideOk(x) : TEXTY[x.type] && AT ? !x.text || (richOf(asText(x)) !== null && AT.of(asText(x), doc).glyphsOk(asText(x).text)) : null)); if (J.some((j) => !j)) return false; P.forEach((x, i) => (DIMS[x.type] ? putDim(x, J[i], e) : TEXTY[x.type] ? pushText(asText(x), e) : putLine(x, e))); return done(e); } }
         if (SIMPLE[t]) { if (!visible(e) || (isWide(e) && !wideOk(e))) return false; putLine(e, e); return done(e); }
         if (TEXTY[t]) { if (visible(e) && pushText(asText(e), e)) { cnt.texts++; return done(e); } return false; } // không có atlas: chỉ chữ phông nét SHX
         if (t === 'hatch' && visible(e)) { const j = prepHatch(e); if (!j) return false; putHatch(e, j, e); cnt.hatches++; return done(e); }

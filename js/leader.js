@@ -13,6 +13,7 @@
   }
   /** Các phần để vẽ: [đa tuyến hoặc spline, mũi tên (kích thước chỉ có hình)]; null: đa tuyến thường, vẽ thẳng */
   function parts(e, doc) {
+    if (e.af && !e.ldr) return e.type === 'pline' ? CAD.Curves.afParts(e) : null; // REFEDIT tham chiếu phóng lệch: cung của đa tuyến là cung elip
     const L = e.ldr; if (!L || !CAD.Native || !CAD.Native.leader(e)) return null; if (!L.arr && L.path !== 1) { if (!(L.ov && +L.ov.dimclrd) && !L.dst) return null; }
     doc = doc || CAD.curDoc; const v = vars(e, doc), key = JSON.stringify([e.pts, e.zv, v, L.arr, L.path, e.layer, e.color, e.lt, e.lw, e.lts, e.tr, (doc && doc.blockVer) || 0]), c = memo.get(e); if (c && c.key === key) return c.v;
     const color = v.col ? (v.col === 256 ? 'BYLAYER' : v.col) : e.color, P = e.pts.map((p) => ({ x: p.x, y: p.y })).filter((p, i, a) => !i || !G.eq(p, a[i - 1], 1e-12)); let R = null;
@@ -27,14 +28,21 @@
     }
     memo.set(e, { key, v: R }); return R;
   }
-  const flat = (xs, doc) => (xs.some((x) => x.ldr) ? xs.flatMap((x) => (x.ldr && parts(x, doc)) || [x]) : xs);
-  const base = Object.assign({}, E), of = (e, doc) => (e.ldr ? parts(e, doc) : null);
+  const flat = (xs, doc) => (xs.some((x) => x.ldr || x.af) ? xs.flatMap((x) => ((x.ldr || x.af) && parts(x, doc)) || [x]) : xs);
+  const base = Object.assign({}, E), of = (e, doc) => (e.ldr || e.af ? parts(e, doc) : null);
   E.tess = (e, doc) => { const P = of(e, doc); return P ? P.flatMap((x) => E.tess(x, doc)) : base.tess(e, doc); };
   E.bbox = (e, doc) => { const P = of(e, doc); if (!P) return base.bbox(e, doc); const b = G.bboxEmpty(); for (const x of P) { const q = E.bbox(x, doc); G.bboxAdd(b, { x: q.minx, y: q.miny }); G.bboxAdd(b, { x: q.maxx, y: q.maxy }); } for (const p of e.pts) G.bboxAdd(b, p); return b; };
   E.hitDist = (e, p, doc) => { const P = of(e, doc); return P ? Math.min(...P.map((x) => E.hitDist(x, p, doc))) : base.hitDist(e, p, doc); };
-  E.prims = (e, doc) => { const P = of(e, doc); return P && P[0].type === 'spline' ? E.prims(P[0], doc) : base.prims(e, doc); };
-  E.snapPts = (e, doc) => { const s = base.snapPts(e, doc); if (e.ldr && e.ldr.path === 1 && of(e, doc)) s.mid = []; return s; };
+  E.prims = (e, doc) => { const P = of(e, doc); if (P && e.af) return P.flatMap((x) => E.prims(x, doc)); return P && P[0].type === 'spline' ? E.prims(P[0], doc) : base.prims(e, doc); };
+  { // đa tuyến có cung khi REFEDIT tham chiếu phóng lệch: điểm nắm, bắt điểm, diện tích tính ở hệ của khối rồi đưa về
+    const V = CAD.Curves, is = (e) => e.af && e.type === 'pline', b1 = Object.assign({}, E), M = CAD.M;
+    E.grips = (e, doc) => (is(e) ? b1.grips(V.unlin(e), doc).map((p) => Object.assign({}, p, M.apply(V.linOf(e), p))) : b1.grips(e, doc));
+    E.moveGrip = (e, i, p, doc) => { if (!is(e)) return b1.moveGrip(e, i, p, doc); const m = V.linOf(e), x = E.transform(b1.moveGrip(V.unlin(e), i, M.apply(CAD.Blocks.minv(m), p), doc), m); return Object.assign(e, x); };
+    E.area = (e) => (is(e) ? b1.area(V.unaf(E.clone(e))) : b1.area(e));
+  }
+  E.snapPts = (e, doc) => { if (e.af && e.type === 'pline') { const s = { end: [], mid: [], cen: [], qua: [], node: [], ins: [] }; for (const x of parts(e, doc)) { const t = E.snapPts(x, doc); for (const k in s) s[k].push(...(t[k] || [])); } return s; } const s = base.snapPts(e, doc); if (e.ldr && e.ldr.path === 1 && of(e, doc)) s.mid = []; return s; };
   E.explode = (e, doc) => {
+    if (e.af && e.type === 'pline') return CAD.Curves.afParts(e, true).map((x) => { delete x.id; return x; });
     if (!e.ldr || !CAD.Native.leader(e)) return base.explode(e, doc);
     return (parts(e, doc) || [Object.assign({}, e)]).flatMap((x) => { if (x.type === 'dim') return E.explode(x, doc); const o = CAD.clone ? CAD.clone(x) : JSON.parse(JSON.stringify(x)); delete o.id; delete o.ldr; delete o.bk; return [o]; });
   };

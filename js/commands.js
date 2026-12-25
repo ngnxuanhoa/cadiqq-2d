@@ -3252,7 +3252,7 @@
   const pickCv = function* (msg, filter, o = {}) { const r = yield ENT(msg, Object.assign({ filter }, o)); if (r && r.e) CAD.Cons.use(CAD.curDoc); return r && r.e ? CAD.Cons.curveRef(r.e, r.pt, o.want || wantOf(filter)) : r; };
   const kindOf = (cad, r) => { const C = CAD.Cons, e = C.finder(cad.doc, new Set([r[0]])).get(r[0]); return e && C.curveKind(e, r[1]); };
   const addCons = (cad, k, refs) => {
-    if (refs.some((r) => !Array.isArray(r))) return false; let err = null; cad.commit('GEOMCONSTRAINT', () => { err = CAD.Cons.add(cad.doc, { k, r: refs }); });
+    if (refs.some((r) => !Array.isArray(r))) return false; let err = null; cad.commit('GEOMCONSTRAINT', () => { const c = { k, r: refs }, m = cad.doc.toBlock; err = CAD.Cons.add(cad.doc, m ? CAD.Cons.transformCons([c], m)[0] : c); /* ngang, đứng luôn theo trục của bản vẽ */ });
     if (err) { cad.print(err, 'err'); return false; } cad.print(CAD.t(`Đã thêm ràng buộc: ${CAD.t(CAD.Cons.NAMES[k])}`), 'ok'); return true;
   };
   const GC = {

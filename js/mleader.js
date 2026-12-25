@@ -121,7 +121,7 @@
   /* ---------- gắn vào hệ thống đối tượng ---------- */
   const is = (e) => e.type === 'mleader', b0 = Object.assign({}, E), LP = CAD.Leader.parts, uni = (b, q) => { if (G.bboxValid(q)) { G.bboxAdd(b, { x: q.minx, y: q.miny }); G.bboxAdd(b, { x: q.maxx, y: q.maxy }); } };
   CAD.Leader.parts = (e, doc) => (is(e) ? parts(e, doc) : LP(e, doc)); CAD.Leader.is = (e) => is(e) || !!(e.ldr && e.type === 'pline');
-  CAD.Leader.flat = (xs, doc) => (xs.some((x) => x.ldr || is(x)) ? xs.flatMap((x) => ((x.ldr || is(x)) && CAD.Leader.parts(x, doc)) || [x]) : xs);
+  CAD.Leader.flat = (xs, doc) => (xs.some((x) => x.ldr || x.af || is(x)) ? xs.flatMap((x) => ((x.ldr || x.af || is(x)) && CAD.Leader.parts(x, doc)) || [x]) : xs);
   E.tess = (e, doc) => (is(e) ? parts(e, doc).flatMap((x) => E.tess(x, doc)) : b0.tess(e, doc));
   E.bbox = (e, doc) => { if (!is(e)) return b0.bbox(e, doc); const b = G.bboxEmpty(); for (const x of parts(e, doc)) uni(b, E.bbox(x, doc)); for (const l of e.L) { G.bboxAdd(b, l.p); for (const n of l.ln) for (const q of n.pts) G.bboxAdd(b, q); } return b; };
   E.hitDist = (e, p, doc) => (is(e) ? Math.min(Infinity, ...parts(e, doc).map((x) => E.hitDist(x, p, doc))) : b0.hitDist(e, p, doc));

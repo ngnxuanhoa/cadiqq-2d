@@ -112,7 +112,7 @@
   /* Kiểu đảo như AutoCAD (mã 75): h.isl = 0/không có: Normal (chẵn–lẻ), 1: Outer (chỉ tô vùng ngoài cùng), 2: Ignore (tô cả các đảo).
      Mọi vòng dò được đều giữ lại, kể cả đảo nằm trong đảo; vai trò ghi ở điểm đầu của vòng (f, theo bit của mã 92):
      1 biên ngoài, 16 đảo ngoài cùng, 0 vòng sâu hơn, 8 khung chữ. Không có f: tính theo bậc lồng nhau. */
-  const allPolys = (h) => h.loops.map(loopPts);
+  const allPolys = (h) => (h.af ? CAD.Curves.bentLoops(h, h.loops) : h.loops).map(loopPts); // h.af: đang REFEDIT tham chiếu phóng lệch (curves.js)
   const isText = (l) => !!(l[0] && l[0].f & 8);
   const setF = (l, f) => { const p = Object.assign({}, l[0]); if (f == null) delete p.f; else p.f = f; return [p, ...l.slice(1)]; };
   /** Vai trò của từng vòng */
@@ -160,7 +160,7 @@
     }
     return { fill: R.map((r) => r.l), hit };
   }
-  const polys = (h) => fillLoops(h).map(loopPts);
+  const polys = (h) => { const L = fillLoops(h); return (h.af ? CAD.Curves.bentLoops(h, L) : L).map(loopPts); };
   /** Hai vòng có cùng hình không (cung chia đoạn từ điểm đầu khác nhau: khung lệch chút ít) */
   const shape = (l) => { const b = G.bboxEmpty(); for (const p of loopPts(l)) G.bboxAdd(b, p); return { b, s: Math.abs(loopArea(l)) }; };
   const sameLoop = (x, y) => sameShape(shape(x), shape(y));
@@ -637,6 +637,7 @@
 
   /** Đường bao từ đối tượng kín đã chọn (đa tuyến kín, đường tròn) */
   function loopFromEntity(e) {
+    if (e.af) e = CAD.Curves.unaf(e);
     if (e.type === 'circle') return [{ x: e.c.x + e.r, y: e.c.y, b: 1 }, { x: e.c.x - e.r, y: e.c.y, b: 1 }];
     if (e.type === 'pline' && (e.closed || (e.pts.length > 2 && G.eq(e.pts[0], e.pts[e.pts.length - 1], 1e-9)))) {
       const pts = e.pts.map((p) => ({ x: p.x, y: p.y, b: p.b || 0 })); if (!e.closed) pts.pop(); return pts;
