@@ -1288,11 +1288,12 @@
     const per = N.loopsH.map((hs) => hs.map(get));
     if (per.some((os, i) => !CAD.Hatch.isText(e.loops[i]) && os.some((o) => !o)) || !per.some((os) => os.length)) return; // thiếu đối tượng biên → mặt cắt thường
     H.assocFrom(e, per.map((os) => os.filter(Boolean)), N.seeds, byId, doc);
+    if (e.assoc && e.assoc.src.some((id) => /^(insert|region)$/.test((byId.get(id) || {}).type))) H.fillIslands(e, byId, doc); // đảo của khối đã được tô: thêm điểm chọn trong đảo
   }
   /** Nối mặt cắt vừa đọc với đối tượng biên. get: handle → đối tượng trong cùng danh sách; map(): id → đối tượng */
   function linkHatch(e, get, map, doc) {
     if (e._assocH && e._natAssoc) { // AutoCAD đã sửa biên sau khi CADIQQ ghi: điểm chọn cũ nằm ngoài vùng → theo liên kết gốc
-      const pls = CAD.Hatch.polys(e); if ((e._assocH.seeds || []).every((p) => CAD.Hatch.inside(pls, p))) delete e._natAssoc; else { delete e._assocH; delete e._assocF; }
+      const pls = CAD.Hatch.polys(e); if ((e._assocH.seeds || []).every((p) => p.rm || CAD.Hatch.inside(pls, p))) delete e._natAssoc; else { delete e._assocH; delete e._assocF; }
     }
     if (e._natAssoc) { const N = e._natAssoc; delete e._natAssoc; nativeAssoc(e, N, get, map(), doc); return; }
     if (!e._assocH) return;

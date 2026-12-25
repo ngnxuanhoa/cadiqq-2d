@@ -506,6 +506,22 @@
 
     /* ---------- Bảng thuộc tính ---------- */
     toggleProps(show) { $('#side').classList.toggle('hidden', !show); this.app.view.resize(); }
+    /** Nhiều mặt cắt đang chọn (kể cả lẫn với đối tượng khác): đổi mẫu, tỉ lệ, góc, gốc, kiểu đảo cùng lúc; ô để *Khác nhau* khi giá trị không giống nhau */
+    hatchProps(L, body, row) {
+      if (L.length < 2) return; const app = this.app, d = app.doc, HT = CAD.Hatch, V = '*VARIES*', set = (o) => app.commit('PROPS', () => HT.setMany(L, o, d));
+      const com = (f) => { const v = f(L[0]); return L.every((e) => { const w = f(e); return w === v || (typeof v === 'number' && Math.abs(w - v) <= 1e-9 * (1 + Math.abs(v))); }) ? v : V; };
+      const pick = (lbl, cur, opts, fn) => { const s = h('select'); if (cur === V || !opts.some(([v]) => v === cur)) s.append(h('option', { value: String(cur) }, cur === V ? '*Khác nhau*' : String(cur))); for (const [v, t] of opts) s.append(h('option', { value: v }, t)); s.value = String(cur); s.addEventListener('change', () => { if (s.value !== V) fn(s.value); }); row(lbl, s); };
+      const num = (lbl, cur, fn) => { const i = h('input', { type: 'number', step: 'any', value: cur === V ? '' : G.fmt(cur, app.prec), placeholder: cur === V ? CAD.t('*Khác nhau*') : '' }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v)) fn(v); }); row(lbl, i); };
+      body.append(h('div', { class: 'cat' }, `Mặt cắt × ${L.length}`));
+      pick('Mẫu', com((e) => (e.grad ? 'GRADIENT ' + (e.grad.name || 'LINEAR') : String(e.pat || '').toUpperCase())), Object.entries(HT.PATTERNS).map(([k, v]) => [k, `${k} — ${v.d}${v.user ? ' (.pat)' : ''}`]), (v) => { if (HT.PATTERNS[v]) set({ pat: v }); });
+      num('Tỉ lệ mẫu', com((e) => e.scale || 1), (v) => { if (v > 0) set({ scale: v }); }); num('Góc mẫu', com((e) => +G.deg(G.normAng(e.ang || 0)).toFixed(9)), (v) => set({ ang: G.rad(v) }));
+      num('Gốc mẫu X', com((e) => (e.org || { x: 0 }).x), (v) => set({ org: { x: v } })); num('Gốc mẫu Y', com((e) => (e.org || { y: 0 }).y), (v) => set({ org: { y: v } }));
+      { const s = h('select', { title: 'Mỗi mặt cắt lấy góc khung bao của chính nó làm gốc mẫu' }); for (const [v, t] of [['', '—'], ['BL', 'Dưới trái'], ['BR', 'Dưới phải'], ['TR', 'Trên phải'], ['TL', 'Trên trái'], ['C', 'Tâm']]) s.append(h('option', { value: v }, t)); s.addEventListener('change', () => { if (s.value) set({ org: { c: s.value } }); }); row('Gốc theo khung biên', s); }
+      pick('Kiểu đảo', com((e) => String(e.isl || 0)), [['0', 'Normal (tô xen kẽ)'], ['1', 'Outer (chỉ vùng ngoài)'], ['2', 'Ignore (tô cả đảo)']], (v) => set({ isl: +v }));
+      { const c = com((e) => (e.assoc ? '1' : '0')); pick('Liên kết', c, c === '0' ? [['0', 'Không']] : c === '1' ? [['1', 'Có'], ['0', 'Không']] : [['0', 'Không']], (v) => { if (v === '0') set({ assoc: false }); }); }
+      if (L.length <= 2000) row('Tổng diện tích', h('input', { value: G.fmt(L.reduce((s, e) => s + E.area(e), 0), app.prec), readonly: true }));
+      { const b = h('button', { class: 'btn', title: 'HATCHEDIT với các mặt cắt đang chọn' }, 'Sửa các mặt cắt…'); b.addEventListener('click', () => app.runCommand('HATCHEDIT')); row('', b); }
+    }
     refreshProps() {
       const app = this.app, d = app.doc; const body = $('#propsBody'); body.innerHTML = '';
       const ids = [...app.selection].filter((id) => d.get(id));
@@ -531,7 +547,7 @@
       row('Layer', sL); row('Màu', sC); row('Kiểu đường', sT); row('Bề dày', sW); row('Trong suốt', sR);
       const ltsI = h('input', { type: 'number', step: 'any', value: this.common('lts') === '*VARIES*' ? '' : (this.common('lts') || 1) });
       ltsI.addEventListener('change', () => { const v = parseFloat(ltsI.value); if (v > 0) setAll((e) => { e.lts = v; }); }); row('Tỉ lệ đường', ltsI);
-      if (ids.length !== 1) return;
+      if (ids.length !== 1) { this.hatchProps(ids.map((id) => d.get(id)).filter((e) => e.type === 'hatch' && d.isEditable(e)), body, row); return; }
       // Hình học
       const e = d.get(ids[0]); const p = app.prec;
       body.append(h('div', { class: 'cat' }, 'Hình học'));

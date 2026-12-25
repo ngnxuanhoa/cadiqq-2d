@@ -2234,10 +2234,10 @@
   def('HATCHEDIT', ['HE', 'SUAMATCAT'], 'Sửa mặt cắt: đường bao, liên kết, tách vùng, mẫu', function* (cad) {
     const H = CAD.Hatch, doc = cad.doc; const ids = editableIds(cad, (yield S('Chọn mặt cắt cần sửa', { filter: (e) => e.type === 'hatch' })) || []).filter((id) => doc.get(id).type === 'hatch');
     if (!ids.length) { cad.print('Chưa chọn mặt cắt nào.', 'err'); return; }
-    const hs = () => ids.map((id) => doc.get(id)).filter((e) => e && e.type === 'hatch'), byAll = () => new Map(doc.entities.map((e) => [e.id, e])); const lost = 'Mặt cắt không còn liên kết: các biên này không dò lại được đúng vùng đang tô.';
+    const hs = () => ids.map((id) => doc.get(id)).filter((e) => e && e.type === 'hatch'), byAll = () => new Map(doc.entities.map((e) => [e.id, e])); const lost = 'Mặt cắt không còn liên kết: các biên này không dò lại được đúng vùng đang tô.', sayN = (L) => { if (L.length > 1) cad.print(`Đã đổi ${L.length} mặt cắt.`); };
     for (;;) {
       const L = hs(); if (!L.length) return; const h = L[0], one = L.length === 1;
-      const k = yield K('Sửa mặt cắt', [...(one ? ['ADd', 'Remove', 'New boundary', 'recreate Boundary', 'ASsociate'] : []), 'DIsassociate', 'Pattern', 'Scale', 'ANgle', 'Origin', 'Islands', 'separate Hatches'], { def: 'eXit' }); if (!k || k === 'eXit') return;
+      const k = yield K('Sửa mặt cắt', [...(one ? ['ADd', 'Remove', 'New boundary', 'recreate Boundary', 'ASsociate'] : []), 'DIsassociate', 'Pattern', 'Scale', 'ANgle', 'Origin', 'Islands', 'Match', 'separate Hatches'], { def: 'eXit' }); if (!k || k === 'eXit') return;
       if (k === 'DIsassociate') { const n = L.filter((e) => e.assoc).length; if (n) cad.commit('HATCHEDIT', () => { for (const e of L) delete e.assoc; }); cad.print(`Đã bỏ liên kết ${n} mặt cắt.`); continue; }
       if (k === 'separate Hatches') {
         const jobs = L.map((e) => [e, H.separate(e, doc)]).filter(([, x]) => x); if (!jobs.length) { cad.print('Mặt cắt chỉ có một vùng: không có gì để tách.'); continue; }
@@ -2251,12 +2251,13 @@
       if (k === 'Pattern') {
         const u = String((yield T(`Tên mẫu (${Object.keys(H.PATTERNS).length} mẫu, PATLOAD để nạp file .pat)`, { def: h.pat })) || '').trim().toUpperCase(); if (!u) continue;
         if (!H.PATTERNS[u]) { cad.print(`Không có mẫu "${u}". Dùng PATLOAD để nạp file .pat.`, 'err'); continue; }
-        cad.commit('HATCHEDIT', () => { for (const e of L) { delete e.grad; H.setPattern(e, u); } }); continue;
+        cad.commit('HATCHEDIT', () => H.setMany(L, { pat: u }, doc)); sayN(L); continue;
       }
-      if (k === 'Islands') { const v = yield* askIsl(h.isl); if (v != null) { cad.commit('HATCHEDIT', () => { for (const e of L) { H.setIsl(e, v); if (doc.touch) doc.touch(e); } }); cad.print(CAD.t(`Kiểu đảo: ${ISL[v]}, diện tích = ${G.fmt(E.area(h), cad.prec)}`)); } continue; }
-      if (k === 'Origin') { const o = yield* askOrigin(h.org || { x: 0, y: 0 }); if (o) cad.commit('HATCHEDIT', () => { for (const e of L) { e.org = orgOf(o, e.loops); if (doc.touch) doc.touch(e); } }); continue; }
-      if (k === 'Scale') { const v = yield N('Tỉ lệ mẫu', { def: h.scale || 1 }); if (typeof v === 'number' && v > 0) cad.commit('HATCHEDIT', () => { for (const e of L) e.scale = v; }); continue; }
-      if (k === 'ANgle') { const v = yield A('Góc mẫu', { def: +G.deg(h.ang || 0).toFixed(6) }); if (typeof v === 'number') cad.commit('HATCHEDIT', () => { for (const e of L) e.ang = G.rad(v); }); continue; }
+      if (k === 'Islands') { const v = yield* askIsl(h.isl); if (v != null) { cad.commit('HATCHEDIT', () => H.setMany(L, { isl: v }, doc)); cad.print(CAD.t(`Kiểu đảo: ${ISL[v]}, diện tích = ${G.fmt(L.reduce((s, e) => s + E.area(e), 0), cad.prec)}`)); sayN(L); } continue; }
+      if (k === 'Origin') { const o = yield* askOrigin(h.org || { x: 0, y: 0 }); if (o) { cad.commit('HATCHEDIT', () => H.setMany(L, { org: o }, doc)); sayN(L); } continue; }
+      if (k === 'Match') { const r = yield ENT('Chọn mặt cắt nguồn (lấy mẫu, tỉ lệ, góc, gốc mẫu):', { filter: (e) => e.type === 'hatch' }); if (r) { cad.commit('HATCHEDIT', () => H.matchTo(r.e, L, doc, true)); sayN(L); } continue; }
+      if (k === 'Scale') { const v = yield N('Tỉ lệ mẫu', { def: h.scale || 1 }); if (typeof v === 'number' && v > 0) { cad.commit('HATCHEDIT', () => H.setMany(L, { scale: v }, doc)); sayN(L); } continue; }
+      if (k === 'ANgle') { const v = yield A('Góc mẫu', { def: +G.deg(h.ang || 0).toFixed(6) }); if (typeof v === 'number') { cad.commit('HATCHEDIT', () => H.setMany(L, { ang: G.rad(v) }, doc)); sayN(L); } continue; }
       if (k === 'ADd') {
         const r = yield* hatchBounds(cad, h); if (!r) continue; const cur = H.polys(h), fresh = r.loops;
         if (r.assoc.seeds.some((p) => H.inside(cur, p))) { cad.print('Vùng này đã được tô.', 'err'); continue; }
@@ -2292,6 +2293,10 @@
         cad.print(`Đã tạo ${made.length} đa tuyến đường bao.`); continue;
       }
     }
+  });
+  def('HATCHSETORIGIN', ['DOIGOCMAU'], 'Đặt gốc mẫu cho các mặt cắt đã chọn', function* (cad) {
+    const doc = cad.doc, L = editableIds(cad, (yield S('Chọn các mặt cắt', { filter: (e) => e.type === 'hatch' })) || []).map((id) => doc.get(id)).filter((e) => e.type === 'hatch'); if (!L.length) { cad.print('Chưa chọn mặt cắt nào.', 'err'); return; }
+    const o = yield* askOrigin(L[0].org || { x: 0, y: 0 }); if (!o) return; cad.commit('HATCHSETORIGIN', () => CAD.Hatch.setMany(L, { org: o }, doc)); cad.print(`Đã đổi ${L.length} mặt cắt.`);
   });
   def('HPISLANDDETECTION', ['KIEUDAO'], 'Kiểu đảo của mặt cắt mới (Normal, Outer, Ignore)', function* (cad) { const v = yield* askIsl(vars.hpIsl); if (v != null) { vars.hpIsl = v; cad.print(CAD.t(`Kiểu đảo của mặt cắt mới: ${ISL[v]}.`)); } });
   def('HPORIGIN', ['GOCMAU'], 'Gốc mẫu tô mặc định của bản vẽ', function* (cad) {
@@ -3083,7 +3088,7 @@
   def('MATCHPROP', ['MA'], 'Sao chép thuộc tính', function* (cad) {
     const r = yield ENT('Chọn đối tượng nguồn:'); if (!r) return; const src = r.e;
     const ids = editableIds(cad, (yield S('Chọn đối tượng đích', { noPre: true })) || []); if (!ids.length) return;
-    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (src.tr != null) e.tr = src.tr; else delete e.tr; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
+    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (src.tr != null) e.tr = src.tr; else delete e.tr; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (src.type === 'hatch') CAD.Hatch.matchTo(src, [e], cad.doc); if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
   });
 
   /* ================= TRUY VẤN ================= */

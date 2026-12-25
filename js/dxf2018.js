@@ -628,7 +628,7 @@
         for (const id of [...(e.assoc.src || []), ...(e.assoc.sel || []), ...(e.assoc.opt || [])]) { const o = byId.get(id); if (!o) continue; srcEnts.push(o); refOf(o); }
         hatchIds.set(e, byId);
         const loopSrc = e.loops.map((l) => CAD.Hatch.loopSources(l, srcEnts, doc));
-        if (loopSrc.some((x) => x.length)) {
+        if (loopSrc.some((x) => x.length) && !(e.assoc.seeds || []).some((p) => p.rm)) { // có đảo của khối đã lấp: AutoCAD dò lại sẽ hiện đảo hoặc lấp nhầm đảo khác → chỉ CADIQQ giữ liên kết
           const hh = refOf(e); hatchNat.set(e, loopSrc);
           for (const o of new Set(loopSrc.flat())) { let r = reactors.get(o); if (!r) reactors.set(o, (r = [])); r.push(hh); }
         }
@@ -1054,7 +1054,7 @@
               w(53, G.deg(a)); w(43, o.x); w(44, o.y); w(45, off.x); w(46, off.y); wi(79, dashes.length); dashes.forEach((d) => w(49, d * s));
             }
           }
-          const seeds = e.assoc && e.assoc.seeds && e.assoc.seeds.length ? e.assoc.seeds : [e.loops[0][0]];
+          const sd0 = ((e.assoc && e.assoc.seeds) || []).filter((p) => !p.rm), seeds = sd0.length ? sd0 : [e.loops[0][0]];
           if (derived) w(47, 1); wi(98, seeds.length); for (const sp of seeds) { w(10, sp.x); w(20, sp.y); }
           if (e.grad) {
             const g = e.grad; const [c1, c2] = CAD.Hatch.gradColors(g); // một màu: 452 = 1, 462 = độ sáng (tint)

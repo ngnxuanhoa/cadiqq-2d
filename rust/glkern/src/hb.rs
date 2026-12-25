@@ -421,7 +421,7 @@ pub fn find(inp: &[f64], out: &mut Vec<f64>) {
     let mut isl0: Vec<usize> = Vec::new();
     for i in 0..faces.len() {
         let f = &faces[i];
-        if f.area < -1e-12 && -f.area < bf.area && in_b(f.pts[0]) && (outer.is_some() || !inside(&f.pts, p0))
+        if f.area < -1e-12 && -f.area < bf.area && !(f.pts.len() == bf.pts.len() && (f.area + bf.area).abs() <= 1e-6 * bf.area) && in_b(f.pts[0]) && (outer.is_some() || !inside(&f.pts, p0))
             && f.pts.iter().all(|&p| in_b(p) || on_b(p)) { isl0.push(i); }
     }
     // khoảng y của từng đảo: điểm ngoài khoảng [miny, maxy) không thể nằm trong (không cạnh nào vắt qua)
