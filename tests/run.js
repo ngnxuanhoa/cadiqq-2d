@@ -4434,6 +4434,52 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     });
   }
 
+  // 1.6.59: chữ trong khối lật soi gương theo khối, MIRROR giữ chữ đọc được đúng chỗ, chữ kích thước trong khối phóng lệch (số liệu đo từ AutoCAD 2027)
+  {
+    console.log('— Chữ trong khối lật, chữ kích thước trong khối phóng lệch');
+    const E = CAD.E, G = CAD.G, M = CAD.M, B = CAD.Blocks, D0 = CAD.curDoc, D2 = Math.PI / 180, pt = (x, y) => ({ x, y }), nr = (a, b, e) => Math.abs(a - b) <= e, at = (p, x, y, e) => Math.hypot(p.x - x, p.y - y) < (e || 1e-6), rot = (e, a) => Math.abs(Math.sin(((e.rot || 0) - a * D2) / 2)) < 1e-6;
+    const T = (x, y, text, o) => Object.assign({ type: 'text', p: pt(x, y), h: 3, rot: 0, text, ha: 0, va: 0, layer: '0', color: 'BYLAYER' }, o), mt = (x, y, o) => T(x, y, 'MNO\nPQ', Object.assign({ va: 3, mt: { s: 'MNO\\PPQ', w: 30, h: 3 } }, o));
+    const d = new CAD.Doc(); CAD.curDoc = d;
+    // MIRROR (số đo từ AutoCAD 2027, MIRRTEXT = 0): chữ xuôi vẫn xuôi, khung chữ đứng yên
+    const mx = M.mirror(pt(0, -60), pt(0, 300)), my = M.mirror(pt(0, -60), pt(300, -60));
+    { const a = E.transform(mt(300, 14), mx), b = E.transform(mt(10, 14), my), c = E.transform(mt(0, 0, { rot: Math.PI / 2 }), my), e = E.transform(mt(0, 0, { rot: 200 * D2 }), my); ok(a.ha === 2 && a.va === 3 && at(a.p, -300, 14) && rot(a, 0), 'MIRROR qua trục đứng: chữ nhiều dòng đổi mép canh trái → phải'); ok(b.ha === 0 && b.va === 1 && at(b.p, 10, -134) && rot(b, 0), 'MIRROR qua trục ngang: đổi mép trên → dưới'); ok(rot(c, 90) && c.ha === 2 && c.va === 3, 'Chữ dọc 90° lật qua trục ngang vẫn đọc từ dưới lên'); ok(rot(e, 160) && e.ha === 0 && e.va === 1, 'Chữ đang ngược thì vẫn ngược'); }
+    { const w = E.textLayout(T(0, 0, 'ABC')).lines[0].w, a = E.transform(T(0, 0, 'ABC'), mx), b = E.transform(T(0, 0, 'ABC'), M.mirror(pt(0, 0), pt(9, 0))), c = E.transform(T(45, 2, 'GH', { ha: 1, va: 2 }), mx); ok(a.ha === 0 && at(a.p, -w, 0) && rot(a, 0) && !a.sk, 'Chữ một dòng giữ căn lề, điểm đặt dời theo khung chữ'); ok(b.va === 0 && at(b.p, 0, -3), 'Lật qua đường chân chữ: chân chữ hạ xuống một cao chữ'); ok(at(c.p, -45, 2, 1e-6) && c.ha === 1 && c.va === 2, 'Chữ căn giữa đứng yên'); }
+    { let bad = 0; for (let a = 0; a < 360; a += 17) for (let r = 5; r < 360; r += 31) for (const o of [T(7, 3, 'Abg', { rot: r * D2, ha: r % 3, va: r % 4 }), mt(4, 9, { rot: r * D2, ha: r % 3 }), T(2, 2, 'X', { rot: r * D2, sk: [-1, 0] })]) for (const f of [E.transform, E.place]) { const m = M.mirror(pt(1, 2), pt(1 + Math.cos(a * D2), 2 + Math.sin(a * D2))), z = f(f(E.clone(o), m), m); if (!at(z.p, o.p.x, o.p.y) || !rot(z, r) || E.backward(z) !== E.backward(o) || z.ha !== o.ha || z.va !== o.va) bad++; } ok(!bad, 'Lật hai lần trở về như cũ, mọi góc — sai ' + bad); }
+    { const t = E.place(T(10, 5, 'ABC', { rot: 30 * D2 }), mx), c0 = E.textCorners(T(10, 5, 'ABC', { rot: 30 * D2 })), c1 = E.textCorners(t); ok(E.backward(t) && c0.every((p, i) => at(c1[i], -p.x, p.y)), 'E.place: khung chữ soi gương đúng từng góc'); }
+    { const g = (n) => E.setGen(T(0, 0, 'A', { rot: 0.3 }), n); ok(E.backward(g(2)) && Math.abs(g(2).rot - 0.3) < 1e-12 && E.backward(g(4)) && Math.abs(g(4).rot - 0.3 - Math.PI) < 1e-12 && !E.backward(g(6)) && Math.abs(g(6).rot - 0.3 - Math.PI) < 1e-12, 'Mã 71: 2 soi gương, 4 lộn ngược, 6 quay 180°'); }
+
+    // khối: chữ, kích thước, thuộc tính
+    const dim = (dt, o) => Object.assign({ type: 'dim', dt, layer: '0', color: 'BYLAYER' }, o);
+    d.blocks.K = { name: 'K', base: pt(0, 0), ents: [T(0, 0, 'ABC'), mt(0, 14), dim('linear', { p1: pt(0, 20), p2: pt(40, 20), p3: pt(0, 30), rot: 0 }), dim('radius', { c: pt(50, 25), r: 6, tp: pt(64, 35) })] }; d.blockVer = 1;
+    const ins = (n, x, y, sx, sy, r, o) => Object.assign({ type: 'insert', name: n, p: pt(x, y), sx, sy, rot: r || 0, layer: '0', color: 'BYLAYER' }, o), tx = (L) => L.filter((e) => e.type === 'text');
+    { const L = B.expand(ins('K', 300, 0, -1, 1), d); ok(tx(L).length >= 4 && tx(L).every((e) => E.backward(e)), 'Khối lật: mọi chữ, cả chữ kích thước, soi gương theo khối'); ok(tx(B.expand(ins('K', 300, 0, -1, -1), d)).every((e) => !E.backward(e)), 'Lật cả hai trục là xoay 180°: chữ không soi gương'); }
+    { const L = B.expand(ins('K', 0, 0, 2, 1), d), n = tx(L).find((e) => /40/.test(e.text)), n0 = tx(E.explode(d.blocks.K.ents[2], d))[0]; ok(!L.some((e) => e.type === 'dim'), 'Khối phóng lệch: kích thước vẽ bằng ảnh của hình đã dựng'); ok(n && n.sk && Math.abs(n.sk[0] - 2) < 1e-9 && Math.abs(n.h - n0.h) < 1e-9 && at(n.p, 2 * n0.p.x, n0.p.y), 'Chữ kích thước giãn đúng 2 lần theo X, cao chữ giữ nguyên'); const u = tx(B.expand(ins('K', 0, 0, 1.5, 0.8, 0.5), d)).find((e) => /40/.test(e.text)), m = B.insMatrix(ins('K', 0, 0, 1.5, 0.8, 0.5), d.blocks.K), q0 = E.textCorners(n0), q1 = E.textCorners(u); ok(q0.every((p, i) => { const z = M.apply(m, p); return at(q1[i], z.x, z.y, 1e-6); }), 'Khung chữ kích thước trùng ảnh của khung trong khối'); }
+    { const L = E.explode(ins('K', 300, 0, -1, 1), d), Y = E.explode(ins('K', 400, 100, 1, -1), d); ok(tx(L).every((e) => !E.backward(e)) && tx(L)[1].ha === 2 && at(tx(L)[1].p, 300, 14) && tx(Y)[1].va === 1 && at(tx(Y)[1].p, 400, 86) && at(tx(Y)[0].p, 400, 97), 'EXPLODE khối lật: chữ trở lại đọc được, đúng chỗ như AutoCAD'); const R = (sx, sy) => E.explode(ins('K', 0, 0, sx, sy), d).find((e) => e.dt === 'radius').r; ok(nr(R(2, 1), 10.37, 0.01) && nr(R(1, 2), 8.514, 0.002) && nr(R(1.5, 0.8), 7.837, 0.002), 'EXPLODE khối phóng lệch: bán kính đo lại như AutoCAD'); }
+
+    // thuộc tính: MIRROR giữ đọc được (số đo từ AutoCAD 2027)
+    const ad = (tag, x, y, o) => Object.assign({ type: 'attdef', tag, prompt: 'p', def: 'v', p: pt(x, y), h: 3, rot: 0, ha: 0, va: 0, layer: '0', color: 'BYLAYER' }, o);
+    d.blocks.A = { name: 'A', base: pt(0, 0), ents: [T(0, 2, 'chu'), ad('TAG', 70, 0), ad('TAG2', 70, 10, { rot: 30 * D2, ha: 1, va: 2 }), ad('ML', 10, 20, { va: 3, ml: true })] }; const av = { TAG: 'XYZ', TAG2: 'UVW', ML: 'AAA\nBB' }; d.blockVer++;
+    const A = (e, q) => B.attribs(e, q || d).map((z) => z.t);
+    { const L = A(E.transform(ins('A', 0, 0, 1, 1, 0, { atts: av }), my)); ok(at(L[0].p, 70, -123) && rot(L[0], 0) && at(L[1].p, 70, -130) && rot(L[1], 330) && L.every((t) => !E.backward(t)), 'MIRROR tham chiếu: thuộc tính vẫn đọc được, chỗ như ATTRIB của AutoCAD'); const N = A(ins('A', 200, 0, -1, 1, 0, { atts: av })), Q = A(E.transform(ins('A', 200, 0, -1, 1, 0, { atts: av }), my)); ok(N.every((t) => E.backward(t)) && Q.every((t) => E.backward(t)) && at(Q[0].p, 130, -123), 'Chèn với tỉ lệ âm: thuộc tính soi gương; MIRROR lần nữa vẫn soi gương'); const Z = E.transform(E.transform(ins('A', 0, 0, 1, 1, 0.2, { atts: av }), mx), mx); ok(!Z.attPos, 'MIRROR hai lần: thuộc tính trở về chỗ của định nghĩa'); }
+    { const e = E.transform(ins('A', 0, 0, 1, 1, 0, { atts: av }), my), i = B.attribs(e, d).findIndex((z) => z.a.tag === 'TAG'); d.add(e, true); const G0 = E.grips(e, d), t = A(e)[i], j = G0.findIndex((p) => at(p, t.p.x, t.p.y)); if (j >= 0) E.moveGrip(e, j, pt(80, -100), d); const u = A(e)[i]; ok(j >= 0 && at(u.p, 80, -100) && !E.backward(u) && rot(u, 0), 'Kéo grip thuộc tính giữ hướng riêng'); d.remove([e.id]); }
+
+    // ghi, đọc lại
+    d.add(T(0, 0, 'BW', { sk: [-1, 0] }), true); d.add(T(20, 0, 'BWR', { sk: [-1, 0], rot: 0.5, ha: 1, va: 2, ob: 15, wf: 0.8 }), true); d.add(mt(40, 0, { sk: [-1, 0], rot: 0.3 }), true);
+    for (const e of [ins('A', 100, 0, 1, 1), ins('A', 200, 0, -1, 1, 0.3), ins('A', 300, 0, -2, 1), E.transform(ins('A', 400, 0, 1, 1, 0.2), mx), E.transform(ins('A', 500, 0, 2, 1), my)]) { e.atts = Object.assign({}, av); d.add(e, true); }
+    const all = (q) => { CAD.curDoc = q; const L = q.model.flatMap((e) => (e.type === 'text' ? [e] : e.type === 'insert' ? A(e, q) : [])); CAD.curDoc = d; return L; }, S0 = all(d), one = (e) => !/\n/.test(e.text);
+    const same = (a, b) => at(a.p, b.p.x, b.p.y, 1e-3) && Math.abs(Math.sin(((a.rot || 0) - (b.rot || 0)) / 2)) < 1e-5 && E.backward(a) === E.backward(b) && nr(a.wf || 1, b.wf || 1, 1e-4) && nr(a.ob || 0, b.ob || 0, 1e-3) && nr(a.h, b.h, 1e-4);
+    const chk = (buf, n, r12) => { const q = new CAD.Doc(); CAD.DXF.load(q, buf); CAD.curDoc = d; const X = all(q), P = r12 ? S0.filter(one) : S0, Y = r12 ? X.filter((x) => P.some((p) => p.text === x.text)) : X; const bad = P.filter((p, i) => !Y[i] || !same(p, Y[i])); ok(P.length === Y.length && !bad.length, n + ' giữ chữ soi gương, hướng riêng của thuộc tính — sai ' + bad.length); };
+    chk(CAD.DXF.save(d), 'DXF 2018'); chk(CAD.DXF.save(d, { version: 'R12' }), 'DXF R12', true);
+    { const s = String(CAD.DXF.save(d)); ok(/\n\s*71\r?\n\s*2\r?\n/.test(s) && /\n\s*230\r?\n\s*-1/.test(s), 'DXF: TEXT soi gương ghi mã 71 = 2, MTEXT ghi pháp tuyến ngược'); }
+    if (CAD.DWGRS && CAD.DWGRS.available) for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) chk(CAD.DWG.write(d, { version: v }), 'DWG ' + v);
+
+    // REFEDIT tham chiếu lật: chữ của khối không đổi sau khi lưu
+    { const q = new CAD.Doc(); CAD.curDoc = q; q.blocks.K = { name: 'K', base: pt(0, 0), ents: [T(3, 4, 'ABC', { rot: 0.4 }), mt(0, 14)] }; q.blockVer = 1; const e = ins('K', 50, 0, -1, 1, 0.3); q.add(e, true); const k0 = JSON.stringify(q.blocks.K.ents.map((x) => [x.p.x.toFixed(6), x.p.y.toFixed(6), G.normAng(x.rot).toFixed(6), x.ha, x.va, E.backward(x)])); const r = B.beginRefedit(q, e); ok(tx(q.entities).length === 2 && tx(q.entities).every((x) => E.backward(x)), 'REFEDIT khối lật: chữ hiện soi gương như lúc chưa sửa'); B.endEdit(q, true); const k1 = JSON.stringify(q.blocks.K.ents.map((x) => [x.p.x.toFixed(6), x.p.y.toFixed(6), G.normAng(x.rot).toFixed(6), x.ha, x.va, E.backward(x)])); ok(k0 === k1, 'REFEDIT rồi lưu: chữ của khối như cũ'); }
+    // khối động có tham số lật: chữ vẫn đọc được
+    { const q = new CAD.Doc(); CAD.curDoc = q; q.blocks.F = { name: 'F', base: pt(0, 0), ents: [T(5, 5, 'ABC')], dyn: { flip: { p1: pt(0, 0), p2: pt(0, 10) } } }; q.blockVer = 1; const e = ins('F', 0, 0, 1, 1, 0, { dyn: { flip: true } }), g = ins('F', 0, 0, -1, 1, 0, { dyn: { flip: true } }); ok(!E.backward(tx(B.expand(e, q))[0]) && E.backward(tx(B.expand(g, q))[0]), 'Tham số lật của khối động giữ chữ đọc được; tham chiếu lật thì soi gương'); }
+    CAD.curDoc = D0;
+  }
+
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

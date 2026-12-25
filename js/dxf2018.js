@@ -127,13 +127,14 @@
     /* Thuộc tính nhiều dòng (như AutoCAD 2018): phần chữ chính rỗng, căn đỉnh tại điểm đặt; chữ thật ở MTEXT nhúng sau mã 101 */
     const isML = (a, txt) => !!(a && a.ml) || String(txt == null ? '' : txt).includes('\n');
     const flat = (txt) => String(txt == null ? '' : txt).split('\n').join(' ');
-    const mlMain = (g) => { const r = g.rot || 0; w(100, 'AcDbText'); wp(10, G.add(g.p, G.rot({ x: 0, y: -g.h }, { x: 0, y: 0 }, r))); w(40, g.h); w(1, ''); if (r) w(50, G.deg(r)); w(7, stName(g)); wp(11, g.p); };
+    const mlMain = (g) => { const r = g.rot || 0; w(100, 'AcDbText'); if (E.backward(g)) { const q = { x: -g.p.x, y: g.p.y }; wp(10, G.add(q, G.rot({ x: 0, y: -g.h }, { x: 0, y: 0 }, -r))); w(40, g.h); w(1, ''); if (r) w(50, G.deg(G.normAng(-r))); w(7, stName(g)); wp(11, q); wp(210, { x: 0, y: 0 }, -1); return; } // soi gương: pháp tuyến ngược như AutoCAD
+      wp(10, G.add(g.p, G.rot({ x: 0, y: -g.h }, { x: 0, y: 0 }, r))); w(40, g.h); w(1, ''); if (r) w(50, G.deg(r)); w(7, stName(g)); wp(11, g.p); };
     const mlEmb = (g, txt, def, mw) => {
       const ha = Math.min(2, g.ha || 0), va = g.va || 0, row = va === 3 ? 0 : va === 2 ? 1 : 2, r = g.rot || 0;
       wi(71, def ? 4 : 2); wi(72, 0); wp(11, g.p);
       w(101, 'Embedded Object'); wp(10, g.p); w(40, g.h); w(41, mw > 0 ? mw : 0); w(46, 0); wi(71, row * 3 + ha + 1); wi(72, 5);
       let s = String(txt == null ? '' : txt).split('\n').map(clean).join('\\P'); while (s.length > 250) { w(3, s.slice(0, 250)); s = s.slice(250); } w(1, s);
-      if (r) { w(11, Math.cos(r)); w(21, Math.sin(r)); w(31, 0); } wi(73, 1); w(44, 1);
+      if (E.backward(g)) { wp(210, { x: 0, y: 0 }, -1); wp(11, { x: -Math.cos(r), y: -Math.sin(r) }); } else if (r) { w(11, Math.cos(r)); w(21, Math.sin(r)); w(31, 0); } wi(73, 1); w(44, 1);
     };
     const ds = Object.assign({}, CAD.DEFAULT_DIMSTYLE, doc.dimStyle);
     CAD.DXF.lastWarnings = [];
@@ -938,9 +939,9 @@
         case 'text': {
           if (e.sk) e = E.unsk(Object.assign({}, e)); const lines = E.textLines(e); const ha = e.ha || 0, va = e.va || 0; const N = CAD.Native.mtext(e, doc);
           if (N) { // đọc từ MTEXT: giữ định dạng, bề rộng khung, giãn dòng, nền che, cột
-            common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p, zOf(e)); w(40, e.h); w(41, N.w || 0); if (N.rh) w(46, N.rh);
-            const row = va === 3 ? 0 : va === 2 ? 1 : 2, att = row * 3 + Math.min(2, ha) + 1, xd0 = { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) }; wi(71, att); wi(72, N.dir || 1);
-            let s = N.s; while (s.length > 250) { let n = 250; if (/[\uD800-\uDBFF]/.test(s[n - 1])) n--; w(3, s.slice(0, n)); s = s.slice(n); } w(1, s); w(7, stName(e)); wp(11, xd0); wi(73, N.ls || 1); w(44, N.lsf || 1);
+            common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p, zOf(e)); w(40, e.h); w(41, N.w || 0); if (N.rh) w(46, N.rh); const bw = E.backward(e) ? -1 : 1;
+            const row = va === 3 ? 0 : va === 2 ? 1 : 2, att = row * 3 + Math.min(2, ha) + 1, xd0 = { x: bw * Math.cos(e.rot || 0), y: bw * Math.sin(e.rot || 0) }; wi(71, att); wi(72, N.dir || 1);
+            let s = N.s; while (s.length > 250) { let n = 250; if (/[\uD800-\uDBFF]/.test(s[n - 1])) n--; w(3, s.slice(0, n)); s = s.slice(n); } w(1, s); w(7, stName(e)); if (bw < 0) wp(210, { x: 0, y: 0 }, -1); wp(11, xd0); wi(73, N.ls || 1); w(44, N.lsf || 1);
             if (N.bg) { wi(90, N.bg.f); wi(63, N.bg.tc != null ? nearestAci('#' + N.bg.tc.toString(16).padStart(6, '0')) : N.bg.c == null ? 256 : N.bg.c); if (N.bg.tc != null) wi(421, N.bg.tc); w(45, N.bg.s || 1.5); if (N.bg.tr) wi(441, N.bg.tr); }
             if (N.col) { const c = N.col; w(101, 'Embedded Object'); wi(70, att); wp(10, xd0); wp(11, e.p); w(40, N.w || 0); w(41, c.H || 0); w(42, 0); w(43, 0); wi(71, c.t); wi(72, c.n); w(44, c.w); w(45, c.g); wi(73, c.a); wi(74, c.f); for (const x of c.h || []) w(46, x); }
             break;
@@ -949,11 +950,11 @@
             common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p, zOf(e)); w(40, e.h); w(41, 0);
             const row = va === 3 ? 0 : va === 2 ? 1 : 2; wi(71, row * 3 + Math.min(2, ha) + 1); wi(72, 1);
             let s = lines.map(clean).join('\\P'); while (s.length > 250) { w(3, s.slice(0, 250)); s = s.slice(250); } w(1, s);
-            w(11, Math.cos(e.rot || 0)); w(21, Math.sin(e.rot || 0)); w(31, 0); w(7, stName(e));
+            { const bw = E.backward(e) ? -1 : 1; w(11, bw * Math.cos(e.rot || 0)); w(21, bw * Math.sin(e.rot || 0)); w(31, 0); w(7, stName(e)); if (bw < 0) wp(210, { x: 0, y: 0 }, -1); } // soi gương: pháp tuyến ngược
             break;
           }
           common('TEXT', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p, zOf(e)); w(40, e.h); w(1, clean(e.text));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); w(7, stName(e));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); w(7, stName(e)); if (E.backward(e)) wi(71, 2);
           if (ha) wi(72, ha); if (ha || va) wp(11, e.p, zOf(e));
           w(100, 'AcDbText'); if (va) wi(73, va);
           break;
@@ -966,7 +967,7 @@
             }
           }
           common('ATTDEF', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h || 2.5); w(1, clean(flat(e.def)));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); w(7, stName(e));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); w(7, stName(e)); if (E.backward(e)) wi(71, 2);
           if (e.ha) wi(72, e.ha); if (e.ha || e.va) wp(11, e.p);
           w(100, 'AcDbAttributeDefinition'); wi(280, 0); w(3, clean(e.prompt || '')); w(2, clean(e.tag || 'TAG')); wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.va) wi(74, e.va); wi(280, 0);
           if (isML(e, e.def)) xd({ t: 'ml', v: String(e.def || '') });
@@ -1010,7 +1011,7 @@
                 mlEmb(t, t.text, false, a.mw ? a.mw * t.h / (a.h || 2.5) : 0); continue;
               }
               common('ATTRIB', t, ih, paper, null); w(100, 'AcDbText'); wp(10, t.p); w(40, t.h); w(1, clean(flat(t.text)));
-              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, CAD.E.ob360(t.ob)); w(7, stName(t.style ? t : a));
+              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, CAD.E.ob360(t.ob)); w(7, stName(t.style ? t : a)); if (E.backward(t)) wi(71, 2);
               if (t.ha) wi(72, t.ha); if (t.ha || t.va) wp(11, t.p);
               w(100, 'AcDbAttribute'); wi(280, 0); w(2, clean(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0); if (t.va) wi(74, t.va); wi(280, 0);
               if (isML(a, t.text)) xd({ t: 'ml', v: String(t.text || '') });

@@ -16,6 +16,9 @@
     m = M.mul(M.rotate({ x: 0, y: 0 }, e.rot || 0), m);
     return M.mul(M.translate(e.p.x, e.p.y), m);
   };
+  /** Ma trận tham chiếu tách làm hai: f = phép lật của khối động (chữ vẫn đọc được), m = phần còn lại (tham chiếu lật thì chữ soi gương) */
+  const splitFlip = (e, blk, m) => { const f = flipMatrix(e, blk); return f ? { f, m: M.mul(m, f) } : { f: null, m }; };
+  const placed = (t, Q) => E.place(Q.f ? E.transform(t, Q.f) : t, Q.m);
   const minv = (m) => { const d = M.det(m); if (Math.abs(d) < 1e-300) return null; const a = m[3] / d, b = -m[1] / d, c = -m[2] / d, dd = m[0] / d; return [a, b, c, dd, -(a * m[4] + c * m[5]), -(b * m[4] + dd * m[5])]; };
   const docOf = (doc) => doc || CAD.curDoc;
   const blockOf = (e, doc) => { const d = docOf(doc); return d && d.blocks ? d.blocks[String(e.name).toUpperCase()] : null; };
@@ -32,7 +35,7 @@
     const X = e.xatts; if (!X || !X.length) return NOX;
     let c = xdefs.get(X); if (c && c.blk === blk && c.n === X.length) return c.list;
     const have = new Set(attDefs(blk).map((a) => tagKey(a.tag)));
-    const list = X.filter((x) => !have.has(tagKey(x.tag))).map((x) => ({ type: 'attdef', tag: x.tag, def: '', p: x.p, h: x.h || 2.5, rot: x.rot || 0, ha: x.ha || 0, va: x.va || 0, wf: x.wf, ...(x.style ? { style: x.style } : null), ...(x.ob != null ? { ob: x.ob } : null), hidden: !!x.hidden,
+    const list = X.filter((x) => !have.has(tagKey(x.tag))).map((x) => ({ type: 'attdef', tag: x.tag, def: '', p: x.p, h: x.h || 2.5, rot: x.rot || 0, ha: x.ha || 0, va: x.va || 0, wf: x.wf, ...(x.style ? { style: x.style } : null), ...(x.ob != null ? { ob: x.ob } : null), ...(x.sk ? { sk: x.sk } : null), hidden: !!x.hidden,
       layer: x.layer || '0', color: x.color == null ? 'BYLAYER' : x.color, lt: x.lt || 'BYLAYER', lw: x.lw == null ? -1 : x.lw }));
     xdefs.set(X, { blk, n: X.length, list }); return list;
   }
@@ -42,7 +45,7 @@
   const defaultAtts = (blk) => { const o = {}; for (const a of attDefs(blk)) if (!a.constant) o[tagKey(a.tag)] = a.def || ''; return o; };
   /** Định nghĩa thuộc tính đặt tại vị trí riêng của tham chiếu (e.attPos[TAG], toạ độ khối — kéo grip thuộc tính hoặc ATTRIB đã dời trong AutoCAD) */
   const attPlaced = (e, a) => {
-    const k = tagKey(a.tag), q = e.attPos && e.attPos[k], f = e.attFit && e.attFit[k]; if (!q && !f) return a; const o = Object.assign({}, a); if (q) o.p = { x: q.x, y: q.y };
+    const k = tagKey(a.tag), q = e.attPos && e.attPos[k], f = e.attFit && e.attFit[k]; if (!q && !f) return a; const o = Object.assign({}, a); if (q) { o.p = { x: q.x, y: q.y }; if (q.r != null) { o.rot = q.r; if (q.b) o.sk = [-1, 0]; else delete o.sk; } } // r, b: hướng riêng, soi gương riêng
     if (f) { if (f.h > 0) o.h = (a.h || 2.5) * f.h; if (f.wf > 0) o.wf = (a.wf || 1) * f.wf; } return o; // f: cỡ chữ riêng (hệ số cao chữ, bề rộng chữ) — tự co cho vừa ô, hoặc sửa bằng EATTEDIT trong AutoCAD
   };
   /** Chế độ hiện thuộc tính (ATTDISP): N = theo định nghĩa, ON = hiện cả thuộc tính ẩn, OFF = ẩn hết */
@@ -520,21 +523,22 @@
     const d = docOf(doc); const blk = blockOf(e, d); if (!blk || depth > 16) return [];
     const sig = `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
     const c = cache.get(e); if (c && c.sig === sig) return c.ents;
-    const m = insMatrix(e, blk), U = CAD.Curves.uneven(m); let out = [], one = [null];
+    const m = insMatrix(e, blk), Q = splitFlip(e, blk, m), U = CAD.Curves.uneven(m), W = U || (flatten && M.det(Q.m) < 0); let out = [], one = [null];
     const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
     for (const s0 of srcs) {
       let src = s0;
       if (src.type === 'attdef') { const am = attMode(d); if (am === 'OFF' || (src.hidden && am !== 'ON')) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(attPlaced(e, src), v); }
       // sao chép nông: mọi E.transform đều thay trường hình học bằng đối tượng mới (không sửa tại chỗ), nên kết quả như sao chép sâu
       // mà nhanh hơn nhiều (bung khối lớn khi mở file); phần không biến đổi (chữ, nút spline…) dùng chung — đối tượng con chỉ để đọc
-      if (U) one = CAD.Curves.image(Object.assign({}, src), m, !flatten); else one[0] = E.transform(Object.assign({}, src), m);
+      if (Q.f) src = E.transform(Object.assign({}, src), Q.f);
+      if (W) one = CAD.Curves.image(Object.assign({}, src), Q.m, !flatten); else one[0] = E.transform(Object.assign({}, src), Q.m);
       for (const x of one) { // phóng lệch: tròn, cung thành elip
       if (!x.layer || x.layer === '0') x.layer = e.layer;
       if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK' || (e.ole && x.tr == null && e.tr != null)) x.tr = e.tr; // OLE: độ trong suốt là của cả đối tượng
       if (x.lt === 'BYBLOCK') x.lt = e.lt;
       if (x.lw === -2) x.lw = e.lw;
       if (x.type === 'insert' && flatten) {
-        let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => CAD.Curves.image(Object.assign({}, y), m)); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
+        let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => CAD.Curves.image(Object.assign({}, y), Q.m)); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
         const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || expand(x, d, true, depth + 1)) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
       else out.push(x);
       }
@@ -601,7 +605,7 @@
     return b;
   }
   function insertBox0(e, d, blk, h, xa) {
-    const m = insMatrix(e, blk);
+    const m = insMatrix(e, blk), Q = splitFlip(e, blk, m);
     let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
     for (const p of h.pts) { const x = m[0] * p.x + m[2] * p.y + m[4], y = m[1] * p.x + m[3] * p.y + m[5]; if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y; }
     let b = { minx, miny, maxx, maxy };
@@ -609,7 +613,7 @@
       const am = attMode(d);
       for (const a of xa.length ? h.atts.concat(xa) : h.atts) {
         if (am === 'OFF' || (a.hidden && am !== 'ON')) continue; const v = attValue(e, a); if (v === '') continue;
-        const xb = base.bbox(E.transform(E.clone(attAsText(attPlaced(e, a), v)), m), d); if (G.bboxValid(xb)) b = G.bboxValid(b) ? G.bboxUnion(b, xb) : xb;
+        const xb = base.bbox(placed(E.clone(attAsText(attPlaced(e, a), v)), Q), d); if (G.bboxValid(xb)) b = G.bboxValid(b) ? G.bboxUnion(b, xb) : xb;
       }
     }
     return G.bboxValid(b) ? b : { minx: e.p.x, maxx: e.p.x, miny: e.p.y, maxy: e.p.y };
@@ -690,7 +694,7 @@
     const inv = minv(insMatrix(e, blk)); if (!inv) return e; const q = M.apply(inv, p); const D = blk.dyn || {};
     if (g.k === 'cp') cpDrag(e, d, g.g, q);
     else if (g.k === 'cpt') { const R = cpRef(e, d), T = R.def.dyn.cp.table, r = T.rows[(cpRow(R, e) + 1) % T.rows.length]; setCp(e, d, Object.fromEntries(T.cols.map((n, i) => [n, r[i]]))); }
-    else if (g.k === 'att') { e.attPos = Object.assign({}, e.attPos || {}, { [g.tag]: { x: q.x, y: q.y } }); }
+    else if (g.k === 'att') { e.attPos = Object.assign({}, e.attPos || {}, { [g.tag]: Object.assign({}, e.attPos && e.attPos[g.tag], { x: q.x, y: q.y }) }); }
     else if (g.k === 'str') { const u = G.norm(G.sub(D.stretch.p2, D.stretch.p1)); const L = G.dot(G.sub(q, D.stretch.p1), u); if (L > 1e-9) setDyn(e, d, { dist: L }); }
     else if (g.k === 'rot') { if (!G.eq(q, D.rot.c, 1e-12)) setDyn(e, d, { ang: G.normAng(G.ang(D.rot.c, q)) }); }
     else if (g.k === 'flip') setDyn(e, d, { flip: !(e.dyn && e.dyn.flip) });
@@ -711,16 +715,33 @@
     return e;
   };
   E.transform = (e, m) => {
-    if (e.type === 'attdef') { const t = base.transform(AT(e), m); e.p = t.p; e.h = t.h; e.rot = t.rot; if (t.sk) e.sk = t.sk; else delete e.sk; return e; }
+    if (e.type === 'attdef') { const t = base.transform(AT(e), m); e.p = t.p; e.h = t.h; e.rot = t.rot; if (t.ha !== (e.ha || 0)) e.ha = t.ha; if (t.va !== (e.va || 0)) e.va = t.va; if (t.sk) e.sk = t.sk; else delete e.sk; return e; }
     if (e.type !== 'insert') return base.transform(e, m);
     const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
     const xv = M.vec(m, { x: Math.cos(e.rot || 0) * sx, y: Math.sin(e.rot || 0) * sx });
-    const k = Math.sqrt(Math.abs(M.det(m)));
+    const k = Math.sqrt(Math.abs(M.det(m))), D = M.det(m) < 0 && !E.exact() ? CAD.curDoc : null, bk = D && blockOf(e, D), AW = bk && (xattDefs(e, bk).length || attDefs(bk).some((a) => !a.constant)) ? attribs(e, D) : null;
     e.p = M.apply(m, e.p); e.rot = G.normAng(Math.atan2(xv.y, xv.x)); e.sx = G.len(xv);
     e.sy = sy * k * (M.det(m) < 0 ? -1 : 1);
     if (sx < 0) { e.sx = -e.sx; e.rot = G.normAng(e.rot + Math.PI); }
+    if (AW && AW.length) { // MIRROR: chữ trong khối soi gương theo khối, còn thuộc tính vẫn đọc được (như AutoCAD) → hướng riêng của tham chiếu
+      const at = Object.assign({}, e.attPos), own = new Set(xattDefs(e, bk));
+      for (const { a, t } of AW) { const w = attLocal(e, bk, attJust(E.transform(t, m), a)); if (!w) continue; const key = tagKey(a.tag), z = attSpot(a, w); if (own.has(a)) { e.xatts = e.xatts.map((x) => { if (tagKey(x.tag) !== key) return x; const y = Object.assign({}, x, { p: w.p, rot: w.rot }); if (E.backward(w)) y.sk = [-1, 0]; else delete y.sk; return y; }); } else if (z) at[key] = z; else delete at[key]; }
+      if (Object.keys(at).length) e.attPos = at; else delete e.attPos;
+    }
     return e;
   };
+  /** Đổi căn lề của chữ t về căn lề của định nghĩa a, chữ đứng yên */
+  function attJust(t, a) {
+    const ha = a.ha || 0, va = a.va || 0; if ((t.ha || 0) === ha && (t.va || 0) === va) return t; const u = Object.assign({}, t, { ha, va }), c1 = E.textCorners(t)[0], c2 = E.textCorners(u)[0];
+    u.p = { x: t.p.x + c1.x - c2.x, y: t.p.y + c1.y - c2.y }; return u;
+  }
+  /** Chữ trên bản vẽ của một thuộc tính → chữ trong toạ độ khối của tham chiếu e */
+  function attLocal(e, blk, t) { const Q = splitFlip(e, blk, insMatrix(e, blk)), inv = minv(Q.m); if (!inv) return null; t = E.place(Object.assign({}, t), inv); return Q.f ? E.transform(t, Q.f) : t; }
+  /** Chỗ riêng của thuộc tính (cho e.attPos) khi chữ w (toạ độ khối) khác định nghĩa a: { x, y } hoặc { x, y, r, b }; null: đúng như định nghĩa */
+  function attSpot(a, w, tol) {
+    const da = Math.abs(Math.sin(((w.rot || 0) - (a.rot || 0)) / 2)), b = E.backward(w), turn = da > (tol || 1e-7) || b !== E.backward(a), far = G.dist(w.p, a.p) > (tol || 1e-9) * Math.max(1, a.h || 1);
+    return turn ? Object.assign({ x: w.p.x, y: w.p.y, r: w.rot || 0 }, b ? { b: 1 } : null) : far ? { x: w.p.x, y: w.p.y } : null;
+  }
   E.explode = (e, doc) => e.type === 'insert' && doc && CAD.Xref && CAD.Xref.isLocked(doc, e.name) ? null // tham chiếu ngoài: không phá vỡ
     : e.type === 'insert' ? expand(e, doc, false).map((x) => { const y = E.clone(x); delete y.id; return y; }) : base.explode(e, doc);
   E.TYPE_NAMES.insert = 'Tham chiếu khối (Block)';
@@ -921,9 +942,9 @@
   /** ATTRIB của tham chiếu: định nghĩa + chữ trong toạ độ thế giới (không gồm thuộc tính hằng) */
   function attribs(e, doc) {
     const blk = blockOf(e, doc); if (!blk) return [];
-    const m = insMatrix(e, blk); const out = [];
+    const Q = splitFlip(e, blk, insMatrix(e, blk)); const out = [];
     for (const a of dynEnts(blk, e, doc).concat(xattDefs(e, blk))) if (a.type === 'attdef' && !a.constant) {
-      const t = E.unsk(E.transform(E.clone(attAsText(attPlaced(e, a), attValue(e, a))), m));
+      const t = E.unsk(placed(E.clone(attAsText(attPlaced(e, a), attValue(e, a))), Q));
       if (!t.layer || t.layer === '0') t.layer = e.layer;
       if (t.color === 'BYBLOCK') t.color = e.color; if (t.tr === 'BYBLOCK') t.tr = e.tr;
       out.push({ a, t });
@@ -986,7 +1007,7 @@
   /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
-  CAD.Blocks = { nearChild, expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+  CAD.Blocks = { attLocal, attSpot, nearChild, expand, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

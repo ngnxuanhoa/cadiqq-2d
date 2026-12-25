@@ -734,16 +734,16 @@
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */
   const uneven = (m) => { const a = Math.hypot(m[0], m[1]), b = Math.hypot(m[2], m[3]); return Math.abs(a - b) > 1e-9 * (a + b) || Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-9 * a * b; };
   /** Như E.transform (sửa tại chỗ) nhưng đường tròn, cung thành elip khi phóng lệch */
-  function affine(e, m) {
+  function affine(e, m, exact) {
     if ((e.type === 'circle' || e.type === 'arc') && uneven(m)) { const full = e.type === 'circle'; Object.assign(e, { type: 'ellipse', maj: { x: e.r, y: 0 }, ratio: 1, t1: full ? 0 : e.a1, t2: full ? TAU : e.a2 }); delete e.r; delete e.a1; delete e.a2; }
-    return E.transform(e, m);
+    return exact ? E.place(e, m) : E.transform(e, m);
   }
   /** affine đi và về giữa toạ độ khối và bản vẽ khi REFEDIT: elip thành tròn thì lại là đường tròn, cung */
   function affineRT(e, m, into) {
     if (uneven(m) && !e.ldr) { // cung của đa tuyến, mặt cắt, vùng: giữ độ khum của khối, e.af (khối → bản vẽ) cho biết hình thật; hình mới vẽ trong phiên thì chia nhỏ
       if (into) { if (!e.af && bowed(e)) return bend(e, m); delete e.af; } else if (bowed(e)) e.af = m.slice(0, 4);
     }
-    affine(e, m); if (into && e.sk) E.unsk(e); // chữ mới viết trong phiên: chữ thẳng trên bản vẽ là chữ giãn, nghiêng trong khối
+    affine(e, m, true); if (into && e.sk) E.unsk(e); // chữ mới viết trong phiên: chữ thẳng trên bản vẽ là chữ giãn, nghiêng trong khối
     if (e.type !== 'ellipse' || e.tz || !uneven(m) || Math.abs(1 - e.ratio) > 1e-9) return e;
     const c = asCircle(e); delete e.maj; delete e.ratio; delete e.t1; delete e.t2; return Object.assign(e, { type: c.a1 == null ? 'circle' : 'arc' }, c);
   }
@@ -771,11 +771,24 @@
   /** Bỏ e.af: cung chia nhỏ thành hình thật (đưa đối tượng ra khỏi phiên sửa) */
   const unaf = (e) => (e.af ? bend(unlin(e), linOf(e)) : e);
   const bentMemo = new WeakMap(), bentLoops = (e, L) => { if (!e.af || !L) return L; const c = bentMemo.get(L), key = e.af.join(); if (c && c.key === key) return c.v; const m = linOf(e), v = L.map((l) => (l.some((p) => p.b) ? unaf({ type: 'region', loops: [l], af: e.af }).loops[0] : l)); bentMemo.set(L, { key, v }); return v; };
+  /* Đối tượng dựng ra từ nét, mũi tên, chữ: trong tham chiếu phóng lệch hoặc lật, AutoCAD hiện đúng ảnh của hình đã dựng (chữ giãn, nghiêng, soi gương theo) */
+  const MADE = new Set(['dim', 'mleader', 'fcf', 'tblock']);
+  function made(e) {
+    const d = CAD.curDoc, P = e.type === 'mleader' && CAD.Leader && CAD.Leader.parts(e, d), own = {}; for (const k of ['lts', 'zr', 'tz', 'z3', 'clipP', 'bk']) if (e[k] !== undefined) own[k] = e[k];
+    const L = P ? P.flatMap((x) => (x.type === 'dim' ? E.explode(x, d) : [Object.assign({}, x)])) : E.explode(e, d); return L && L.map((x) => { delete x.id; return Object.assign(x, own); });
+  }
+  /** Phá vỡ tham chiếu phóng lệch: kích thước dựng lại theo các điểm đã biến đổi, cỡ chữ và mũi tên như cũ (AutoCAD) */
+  function dimAt(e, m) {
+    delete e.bg; delete e.bsig; let q = null; const T = (p) => CAD.M.apply(m, p);
+    if (e.c && e.r) { if (e.dt === 'angular') q = G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 3, e.r); else if (e.tp) q = G.add(e.c, G.mul(G.norm(G.sub(e.tp, e.c)), e.r)); if (q) q = T(q); }
+    E.transform(e, m); if (q) e.r = G.dist(e.c, q); return e;
+  }
   /** Hình của đối tượng e trong một khối qua ma trận m, dạng danh sách (e là bản sao nông). parts: phá vỡ như AutoCAD (đa tuyến có cung → đoạn thẳng, cung elip, bỏ bề rộng) */
   function image(e, m, parts) {
-    if (!uneven(m)) return [E.transform(e, m)]; const k = Math.sqrt(Math.abs(CAD.M.det(m)));
-    if (parts && e.type === 'text') { affine(e, m); if (!e.sk) return [e]; if (!(e.mt && CAD.MText && CAD.MText.of(e)) && E.textLines(e).length < 2) return [E.unsk(e)]; return E.explode(e).map((x) => (e.zr ? Object.assign(x, { zr: e.zr }) : x)); }
-    if (!bowed(e)) return [affine(e, m)]; if (e.type !== 'pline') return [bend(e, m)];
+    const U = uneven(m); if (!parts && MADE.has(e.type) && (U || CAD.M.det(m) < 0)) { const L = made(e); if (L) return L.flatMap((x) => image(x, m)); }
+    if (!U) return [parts ? E.transform(e, m) : E.place(e, m)]; if (parts && e.type === 'dim') return [dimAt(e, m)]; const k = Math.sqrt(Math.abs(CAD.M.det(m)));
+    if (parts && e.type === 'text') { affine(e, m, true); if (!e.sk) return [e]; if (!(e.mt && CAD.MText && CAD.MText.of(e)) && E.textLines(e).length < 2) return [E.unsk(e)]; return E.explode(e).map((x) => (e.zr ? Object.assign(x, { zr: e.zr }) : x)); }
+    if (!bowed(e)) return [affine(e, m, true)]; if (e.type !== 'pline') return [bend(e, m)];
     const { pts, closed, crv, zv, ...o } = e, n = pts.length; if (!parts && E.PW.has(e)) return [Object.assign(o, { pts: bendLoop(pts, closed, m, k), closed })];
     const out = []; let run = null; const flush = () => { if (run) out.push(parts || run.length > 2 ? { ...o, closed: false, pts: run } : { ...o, type: 'line', p1: { x: run[0].x, y: run[0].y }, p2: { x: run[1].x, y: run[1].y } }); run = null; };
     for (let i = 0; i < (closed ? n : n - 1); i++) {

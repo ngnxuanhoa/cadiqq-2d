@@ -606,7 +606,7 @@ impl<'a> Writer<'a> {
     fn att_mtext(&self, d: &mut BW, r: &Rec) {
         let e = Rec { ty: "MTEXT".into(), body: r.emb.clone(), ..Default::default() };
         d.bb(0); d.bl(0); d.b(1); d.b(0); d.bs(256); d.bd(1.0); d.bb(0); d.bb(0); d.bb(0); d.rc(0); d.b(0); d.b(0); d.b(0); d.bs(0); d.rc(29);
-        let ip = e.p(10, Z3); d.bd3(ip); d.bd3(EZ);
+        let ip = e.p(10, Z3); d.bd3(ip); d.bd3(e.ext());
         let xd = if e.fv(11).is_some() { e.p(11, Z3) } else { p3(1.0, 0.0, 0.0) }; d.bd3(xd);
         let w = e.n(41, 0.0); let rh = e.n(46, 0.0); let ht = e.n(40, 2.5); let at = e.n(71, 1.0);
         d.bd(w); d.bd(rh); d.bd(ht); d.bsf(at); d.bsf(e.n(72, 5.0)); d.bd(0.0); d.bd(0.0);

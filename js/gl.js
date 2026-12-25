@@ -1080,7 +1080,7 @@
         const key = e.name + '|' + lv + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc) + NFK;
         let B = BC.get(key); if (B !== undefined) return B;
         B = bakeBlock(e.name, Math.pow(2, lv)); BC.set(key, B);
-        return B && B.texts.length && sx * sy < 0 ? null : B; // lật gương có chữ: chữ không lật theo (đường cũ)
+        return B; // lật gương: chữ soi gương theo khối như AutoCAD
       };
       const descKey = (x) => x.layer + '\x01' + x.color + '\x01' + x.tr + '\x01' + x.lt + '\x01' + (x.lts || 1) + '\x01' + x.lw;
       // phần không phụ thuộc mức chi tiết (đoạn thẳng, đa tuyến không cung, chữ, mặt cắt) tính MỘT lần cho mỗi định nghĩa;

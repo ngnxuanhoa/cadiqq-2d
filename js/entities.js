@@ -241,10 +241,21 @@
   E.skT = (e) => (e.sk ? (x, y) => ({ x: e.sk[0] * x + e.sk[1] * y, y }) : (x, y) => ({ x, y }));
   /** Hệ số rộng, góc nghiêng (độ) của một mẩu chữ (wf, ob) sau khi giãn, nghiêng theo sk */
   E.skText = (sk, wf, ob) => ({ wf: (wf || 1) * sk[0], ob: Math.atan(sk[0] * Math.tan(((ob || 0) * Math.PI) / 180) + sk[1]) * 180 / Math.PI });
-  /** Bỏ e.sk: ghi vào hệ số rộng, góc nghiêng như ATTRIB / EXPLODE của AutoCAD (góc nghiêng tối đa 85°). Sửa tại chỗ */
+  /** Bỏ e.sk: ghi vào hệ số rộng, góc nghiêng như ATTRIB / EXPLODE của AutoCAD (góc nghiêng tối đa 85°). Chữ soi gương (kx < 0) còn e.sk = [-1, 0], tức "Backwards" (mã 71 = 2). Sửa tại chỗ */
   E.unsk = (e) => {
-    if (!e.sk) return e; const q = E.skText(e.sk, e.wf, CAD.SHX ? CAD.SHX.obliqueOf(e) : e.ob); if (e.mt && e.mt.w) e.mt = Object.assign({}, e.mt, { w: e.mt.w * e.sk[0] });
-    delete e.sk; e.wf = q.wf; e.ob = Math.abs(q.ob) < 1e-9 ? 0 : Math.max(-85, Math.min(85, q.ob)); return e;
+    if (!e.sk || (e.sk[0] === -1 && !e.sk[1])) return e; const q = E.skText(e.sk, e.wf, CAD.SHX ? CAD.SHX.obliqueOf(e) : e.ob), neg = q.wf < 0; if (e.mt && e.mt.w) e.mt = Object.assign({}, e.mt, { w: e.mt.w * Math.abs(e.sk[0]) }); if (neg) { q.wf = -q.wf; q.ob = -q.ob; }
+    if (neg) e.sk = [-1, 0]; else delete e.sk; e.wf = q.wf; e.ob = Math.abs(q.ob) < 1e-9 ? 0 : Math.max(-85, Math.min(85, q.ob)); return e;
+  };
+  /** Chữ soi gương? */
+  E.backward = (e) => !!(e.sk && e.sk[0] < 0);
+  /** Mã 71 của TEXT (2: soi gương ngang, 4: lộn ngược) → e.sk, e.rot. Lộn ngược = soi gương ngang + quay 180° */
+  E.setGen = (e, g) => { if (g & 4) e.rot = G.normAng((e.rot || 0) + Math.PI); if (!!(g & 2) !== !!(g & 4)) e.sk = [-1, 0]; return e; };
+  /** Khung nét mực của chữ một dòng, hệ của chữ (gốc ở điểm đặt, chưa xoay, chưa nghiêng): [x0, x1, y0, y1] */
+  E.textInk = (e) => {
+    const l = E.textLayout(e).lines[0], S = CAD.SHX && CAD.SHX.strokes({ type: 'text', p: { x: 0, y: 0 }, h: e.h, rot: 0, text: e.text, ha: e.ha, va: e.va, wf: e.wf, style: e.style, ob: 0 }); let R = [l.x, l.x + l.w, l.y, l.y + e.h];
+    if (S) { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (const P of S) for (let i = 0; i + 1 < P.length; i += 2) { b[0] = Math.min(b[0], P[i]); b[1] = Math.max(b[1], P[i]); b[2] = Math.min(b[2], P[i + 1]); b[3] = Math.max(b[3], P[i + 1]); } if (b[1] >= b[0]) R = b; }
+    else { const q = CAD.textInk && CAD.textInk(e, l.s, e.h); if (q) { const w = e.wf || 1; R = [l.x + q[0] * w, l.x + q[1] * w, l.y + q[2], l.y + q[3]]; } }
+    return R;
   };
   /** Góc nghiêng (độ) trong tệp: AutoCAD chỉ nhận 0…85 và 275…360 (AUDIT báo lỗi với số âm); trong CADIQQ: -85…85 */
   E.ob360 = (a) => (a < 0 ? a + 360 : a);
@@ -835,6 +846,13 @@
   };
 
   /* ---------- Biến đổi affine (dời, xoay, tỉ lệ, đối xứng) ---------- */
+  /* Phép lật: chữ có hai cách. E.transform như lệnh MIRROR với MIRRTEXT = 0 (chữ vẫn đọc được, nằm đúng khung cũ đã lật);
+     E.place đúng phép biến đổi, chữ thành soi gương — cách AutoCAD hiện chữ bên trong tham chiếu khối bị lật. */
+  let exact = false;
+  E.place = (e, m) => { const o = exact; exact = true; try { return E.transform(e, m); } finally { exact = o; } };
+  E.exact = () => exact;
+  /** Chữ đọc xuôi: góc trong (-90°, 90°] */
+  const upright = (r) => { r = G.normAng(r); return r <= Math.PI / 2 + 1e-6 || r > Math.PI * 1.5 + 1e-6; };
   E.transform = (e, m) => {
     const D = CAD.curDoc; if (D && D._ixs) D.touch(e); // báo chỉ mục không gian: đối tượng này sắp đổi
     const T = (p) => M.apply(m, p);
@@ -853,12 +871,17 @@
         break;
       case 'text': {
         let k = Math.sqrt(Math.abs(det)); const r0 = e.rot || 0, X = M.vec(m, { x: Math.cos(r0), y: Math.sin(r0) }), Y = M.vec(m, { x: -Math.sin(r0), y: Math.cos(r0) }), lx = Math.hypot(X.x, X.y), ly = Math.hypot(Y.x, Y.y);
-        if (det && (e.sk || Math.abs(lx - ly) > 1e-9 * (lx + ly) || Math.abs(X.x * Y.x + X.y * Y.y) > 1e-9 * lx * ly)) { // phóng lệch: cao chữ theo phương vuông góc dòng chữ, phần còn lại là giãn, nghiêng (lật: hình bình hành chứa chữ giữ nguyên, chữ vẫn đọc được)
-          const [a, b] = e.sk || [1, 0], q = lx * a, t = (X.x * Y.x + X.y * Y.y) / lx + lx * b; k = Math.abs(det) / lx; const kx = q / k, s = (mir ? -t : t) / k; if (Math.abs(kx - 1) < 1e-9 && Math.abs(s) < 1e-9) delete e.sk; else e.sk = [kx, s];
+        // lật: giữ chiều đọc (chữ đang xuôi vẫn xuôi, như MIRROR của AutoCAD) → chữ quay đầu (rev) hoặc lật qua đường chân chữ; E.place: luôn quay đầu và soi gương
+        let r = angT(r0); const rev = mir && (exact || upright(r) !== upright(r0)), h0 = e.h, B0 = mir && !exact && e.text && !e.mt && E.textLines(e).length < 2 ? E.textInk(e) : null; let kx = 1, sh = 0;
+        if (det && (e.sk || (mir && exact) || Math.abs(lx - ly) > 1e-9 * (lx + ly) || Math.abs(X.x * Y.x + X.y * Y.y) > 1e-9 * lx * ly)) { // phóng lệch: cao chữ theo phương vuông góc dòng chữ, phần còn lại là giãn, nghiêng
+          const [a, b] = e.sk || [1, 0], t = (X.x * Y.x + X.y * Y.y) / lx + lx * b; k = Math.abs(det) / lx; kx = (mir && exact ? -lx : lx) * a / k; sh = (mir ? -t : t) / k; if (Math.abs(sh) < 1e-9) sh = 0; if (Math.abs(Math.abs(kx) - 1) < 1e-9) kx = Math.sign(kx); if (kx === 1 && !sh) delete e.sk; else e.sk = [kx, sh];
         }
-        e.p = T(e.p); e.h *= k; if (e.mt && k !== 1) { const m = Object.assign({}, e.mt); for (const f of ['h', 'w', 'rh']) if (m[f]) m[f] *= k; if (m.col) m.col = Object.assign({}, m.col, { H: m.col.H * k, w: m.col.w * k, g: m.col.g * k, h: m.col.h.map((x) => x * k) }); m.s = m.s.replace(/\\H([\d.]+);/g, (_, x) => `\\H${+(x * k).toPrecision(12)};`); e.mt = m; } // MTEXT: bề rộng khung, cỡ chữ ghi trong chuỗi
-        let r = angT(e.rot || 0);
-        if (mir) { r = G.normAng(r); if (r > Math.PI / 2 + 1e-6 && r <= Math.PI * 1.5 + 1e-6) r -= Math.PI; }
+        if (rev) r += Math.PI; e.p = T(e.p);
+        if (mir && !exact) { // khung chữ đứng yên tại chỗ đã lật
+          if (B0 && h0 > 0) { const u = rev ? -(B0[0] + B0[1]) * k : 0, v = rev ? 0 : -(B0[2] + B0[3]) * k, x = kx * u + sh * v, c = Math.cos(r), s = Math.sin(r); e.p = { x: e.p.x + c * x - s * v, y: e.p.y + s * x + c * v }; }
+          else if (rev) { const h = e.ha || 0; if (h === 0 || h === 2) e.ha = 2 - h; } else { const v = e.va || 0, ml = e.mt || E.textLines(e).length > 1; if (v !== 2) e.va = v === 3 ? (ml ? 1 : 0) : 3; }
+        }
+        e.h *= k; if (e.mt && k !== 1) { const m = Object.assign({}, e.mt); for (const f of ['h', 'w', 'rh']) if (m[f]) m[f] *= k; if (m.col) m.col = Object.assign({}, m.col, { H: m.col.H * k, w: m.col.w * k, g: m.col.g * k, h: m.col.h.map((x) => x * k) }); m.s = m.s.replace(/\\H([\d.]+);/g, (_, x) => `\\H${+(x * k).toPrecision(12)};`); e.mt = m; } // MTEXT: bề rộng khung, cỡ chữ ghi trong chuỗi
         e.rot = G.normAng(r); if (e.rot > Math.PI * 2 - 1e-9) e.rot = 0;
         break;
       }
@@ -868,7 +891,7 @@
         const keep = e.bg && e.bsig === E.dimSig(e); // hình khối của file đi theo phép biến đổi (dời, xoay, co giãn, lật)
         if (keep) {
           const g = e.bg, P = (p) => T(p);
-          const nt = (t) => { const x = E.transform({ type: 'text', p: t.p, h: t.h, rot: t.rot }, m); return Object.assign({}, t, { p: x.p, h: x.h, rot: x.rot }); };
+          const nt = (t) => { const x = E.transform({ type: 'text', p: t.p, h: t.h, rot: t.rot, text: t.s, ha: t.ha || 0, va: t.va || 0, wf: t.wf, style: t.style }, m); return Object.assign({}, t, { p: x.p, h: x.h, rot: x.rot, ha: x.ha, va: x.va }); };
           const na = (a) => { const x = E.transform({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 }, m); return { c: x.c, r: x.r, a1: x.a1, a2: x.a2, ...(a.cl != null ? { cl: a.cl } : null) }; };
           e.bg = { lines: g.lines.map((l) => l.map(P)), arcs: g.arcs.map(na), arrows: g.arrows.map((a) => Object.assign(a.dot ? { dot: true, c: P(a.c), r: a.r * k } : { pts: a.pts.map(P) }, a.cl != null ? { cl: a.cl } : null)), ...(g.hasCl ? { hasCl: true, lc: g.lc } : null), texts: g.texts.map(nt), ...(g.tm ? { tm: P(g.tm), tu: g.tu, tl: (g.tl || 0) * k } : null) };
           if (e.ds) { e.ds = Object.assign({}, e.ds); for (const f of SIZES) if (e.ds[f]) e.ds[f] *= k; if (e.ov && Math.abs(k - 1) > 1e-12) { e.ov = Object.assign({}, e.ov); for (const f of SIZES) if (e.ov[f]) e.ov[f] *= k; } }
@@ -900,14 +923,14 @@
         g.lines.forEach((l) => out.push(mk({ type: 'line', p1: l[0], p2: l[1] })));
         g.arcs.forEach((a) => out.push(mk({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 })));
         g.arrows.forEach((a) => { if (a.pts) out.push(mk({ type: 'solid', pts: [a.pts[0], a.pts[1], a.pts[2], a.pts[2]] })); else dotSolids(a.c, a.r).forEach((x) => out.push(mk(x))); });
-        g.texts.forEach((t) => out.push(mk({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va })));
+        g.texts.forEach((t) => out.push(mk(Object.assign({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, t.wf && t.wf !== 1 ? { wf: t.wf } : null, t.style ? { style: t.style } : null))));
       }
       return out;
     }
     const MP = e.type === 'text' && (e.mt || e.sk) && CAD.MText ? CAD.MText.parts(e, null, true) : null;
     if (MP) { // MTEXT có định dạng: mỗi đoạn chữ thành một TEXT, nét gạch thành LINE (như AutoCAD)
       const col = (q, o) => { if (q.col != null) o.color = q.col === 'BYBLOCK' ? e.color : q.col; return o; };
-      return [...MP.texts.map((q) => { const t = mk({ type: 'text', p: q.p, rot: q.rot, h: q.h, text: q.text, ha: 0, va: 0 }); if (e.style) t.style = e.style; if (q.wf !== 1) t.wf = q.wf; if (q.ob) t.ob = Math.max(-85, Math.min(85, q.ob)); return col(q, t); }), ...MP.lines.map((l) => col(l, mk({ type: 'line', p1: l.a, p2: l.b })))];
+      return [...MP.texts.map((q) => { const t = mk({ type: 'text', p: q.p, rot: q.rot, h: q.h, text: q.text, ha: 0, va: 0 }); if (e.style) t.style = e.style; if (q.wf < 0) t.sk = [-1, 0]; if (Math.abs(q.wf) !== 1) t.wf = Math.abs(q.wf); if (q.ob) t.ob = Math.max(-85, Math.min(85, q.wf < 0 ? -q.ob : q.ob)); return col(q, t); }), ...MP.lines.map((l) => col(l, mk({ type: 'line', p1: l.a, p2: l.b })))];
     }
     if (e.type === 'text' && E.textLines(e).length > 1) {
       const L = E.textLayout(e);

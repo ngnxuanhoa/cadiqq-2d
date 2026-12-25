@@ -11,7 +11,7 @@
   (function () {
     if (typeof document === 'undefined') return;
     const c = document.createElement('canvas').getContext('2d');
-    c.font = '100px ' + FONT;
+    c.font = '100px ' + FONT; CAD.textFace = [FONT, FONT_K];
     const cache = new Map();
     CAD.measureText = (s, h) => {
       let w = cache.get(s);

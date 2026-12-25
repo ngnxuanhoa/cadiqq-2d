@@ -37,5 +37,7 @@
   }
   /** Bề rộng dòng chữ s cao h của đối tượng e (không tính hệ số rộng) */
   CAD.textW = (e, s, h, doc) => { const F = of(e, doc); return F ? F.w(s, h) : CAD.measureText(s, h); };
+  /** Nét mực của dòng chữ s cao h so với điểm bắt đầu trên đường chân chữ: [trái, phải, đáy, đỉnh] (không tính hệ số rộng); null: không đo được */
+  CAD.textInk = (e, s, h, doc) => { const c = ctx(); if (!c || !s) return null; const F = of(e, doc), M = F ? null : CAD.textFace; if (!F && !M) return null; c.font = F ? F.css(100) : `100px ${M[0]}`; const q = c.measureText(s), k = h * (F ? F.k : M[1]) / 100; if (q.actualBoundingBoxAscent == null || !(q.actualBoundingBoxRight > -q.actualBoundingBoxLeft)) return null; return [-q.actualBoundingBoxLeft * k, q.actualBoundingBoxRight * k, -q.actualBoundingBoxDescent * k, q.actualBoundingBoxAscent * k]; };
   CAD.Fonts = { face, of, fileOf, GEN, off: false };
 })(globalThis.CAD = globalThis.CAD || {});
