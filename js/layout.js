@@ -529,19 +529,32 @@
       }
       return isFinite(c.minx) && isFinite(c.maxx) && isFinite(c.miny) && isFinite(c.maxy) && c.maxx > c.minx && c.maxy > c.miny ? c : null;
     },
-    /** Khoảng trống dành cho chữ o trong ô của nó (toạ độ giấy, đã chừa lề, không chạm chữ khác); null: không có ô hoặc chữ nghiêng */
+    /** Hệ toạ độ dọc theo dòng chữ t (gốc ở điểm đặt): { r: góc (0: chữ nằm ngang), to, from: giấy ↔ hệ chữ, box(chữ): khung bao trong hệ đó } */
+    along(t) {
+      const a = G.normAng(t.rot || 0), r = Math.min(a, G.TAU - a) > 1e-3 ? a : 0, to = r ? (q) => G.rot(q, t.p, -r) : (q) => q, from = r ? (q) => G.rot(q, t.p, r) : (q) => q;
+      return { r, to, from, box: (o) => { if (!r || !G.bboxValid(o.box)) return o.box; const b = G.bboxEmpty(); for (const q of E.textCorners(o.t)) G.bboxAdd(b, to(q)); return b; } };
+    },
+    /** Khoảng trống dành cho chữ o trong ô của nó (hệ dọc theo dòng chữ — along, đã chừa lề, không chạm chữ khác); null: không có ô. tilt: chữ xoay góc bất kỳ, chỉ xét đúng dải của dòng chữ */
     room(doc, e, o) {
-      const r = G.normAng(o.t.rot || 0); if (Math.min(r, G.TAU - r) > 1e-3) return null; const b = o.box; if (!G.bboxValid(b)) return null; const h = o.t.h, x = o.t.p.x, y = (b.miny + b.maxy) / 2;
-      const c = TBT.cell(doc, e, { x: Math.min(b.maxx, Math.max(b.minx, x + (o.t.ha === 2 ? -1 : o.t.ha ? 0 : 1) * h * 0.2)), y }); if (!c) return null; const m = Math.min(0.3 * h, 0.06 * (c.maxx - c.minx)), R = { minx: c.minx + m, maxx: c.maxx - m, miny: c.miny + 0.1 * h, maxy: c.maxy - 0.1 * h };
-      const side = []; for (const q of TBT.items(doc, e)) {
+      const F = TBT.along(o.t), b = F.box(o); if (!G.bboxValid(b)) return null; const h = o.t.h, x = o.t.p.x, y = (b.miny + b.maxy) / 2;
+      let c = TBT.cell(doc, e, F.from({ x: Math.min(b.maxx, Math.max(b.minx, x + (o.t.ha === 2 ? -1 : o.t.ha ? 0 : 1) * h * 0.2)), y })); if (!c) return null; const tilt = Math.abs(Math.sin(2 * F.r)) > 2e-3;
+      if (F.r) {
+        const P = [[c.minx, c.miny], [c.maxx, c.miny], [c.maxx, c.maxy], [c.minx, c.maxy]].map(([px, py]) => F.to({ x: px, y: py })), z = G.bboxEmpty(); for (const q of P) G.bboxAdd(z, q); c = z;
+        if (tilt) { // ô là hình chữ nhật nghiêng so với dòng chữ: phần chung của hai mép trên, dưới dòng chữ với ô
+          c = { minx: -Infinity, maxx: Infinity, miny: b.miny, maxy: b.maxy };
+          for (const v of [b.miny, b.maxy]) { const X = P.flatMap((q, i) => { const w = P[(i + 1) % 4]; return (q.y - v) * (w.y - v) <= 0 && q.y !== w.y ? [q.x + (w.x - q.x) * (v - q.y) / (w.y - q.y)] : []; }); if (X.length < 2) return null; c.minx = Math.max(c.minx, Math.min(...X)); c.maxx = Math.min(c.maxx, Math.max(...X)); }
+          if (!(c.maxx > c.minx)) return null;
+        }
+      } const m = Math.min(0.3 * h, 0.06 * (c.maxx - c.minx)), R = { minx: c.minx + m, maxx: c.maxx - m, miny: c.miny + 0.1 * h, maxy: c.maxy - 0.1 * h };
+      const all = TBT.items(doc, e).map((q) => (F.r ? Object.assign({}, q, { box: F.box(q) }) : q)), side = []; for (const q of all) {
         if ((q.tag && q.tag === o.tag) || !G.bboxValid(q.box) || !String(q.text).trim()) continue; const k = q.box, cx = (k.minx + k.maxx) / 2, cy = (k.miny + k.maxy) / 2; if (cx < c.minx || cx > c.maxx || cy < c.miny || cy > c.maxy) continue;
         if (Math.min(k.maxy, b.maxy) - Math.max(k.miny, b.miny) > 0.35 * Math.min(k.maxy - k.miny, b.maxy - b.miny)) { side.push(k); if (k.minx > x) R.maxx = Math.min(R.maxx, k.minx - 0.3 * h); else if (k.maxx <= x + 0.2 * h) R.minx = Math.max(R.minx, k.maxx + 0.3 * h); }
       }
-      for (const q of TBT.items(doc, e)) {
+      for (const q of all) {
         if ((q.tag && q.tag === o.tag) || !G.bboxValid(q.box) || !String(q.text).trim() || side.includes(q.box)) continue; const k = q.box; if (k.minx > R.maxx || k.maxx < R.minx || k.maxy < c.miny || k.miny > c.maxy || side.some((s) => Math.abs(s.minx - k.minx) < 1e-9 && Math.abs(s.miny - k.miny) < 1e-9)) continue;
         if ((k.miny + k.maxy) / 2 > y) R.maxy = Math.min(R.maxy, k.miny - 0.05 * h); else R.miny = Math.max(R.miny, k.maxy + 0.05 * h);
       }
-      return R.maxx > R.minx && R.maxy > R.miny ? R : null;
+      if (tilt) { R.miny = c.miny; R.maxy = c.maxy; R.tilt = true; } return R.maxx > R.minx && R.maxy > R.miny ? R : null;
     },
     /** Ngắt chữ s thành các dòng không rộng hơn w (đơn vị giấy) với kiểu chữ của t */
     wrap(t, s, w) {
@@ -555,14 +568,17 @@
       const drop = (tag) => { if (e.attFit && e.attFit[tag]) { const f = Object.assign({}, e.attFit); delete f[tag]; if (Object.keys(f).length) e.attFit = f; else delete e.attFit; up(); } };
       for (const tag of tags) {
         if (mode !== 'n') drop(tag); else continue; let o = TBT.items(doc, e).find((x) => x.tag === tag); if (!o || !String(o.text).trim()) continue; const R = TBT.room(doc, e, o); if (!R) continue;
-        const b0 = o.box, ha = o.t.ha || 0, x = o.t.p.x, W = ha === 2 ? x - R.minx : ha === 1 || ha === 4 ? 2 * Math.min(x - R.minx, R.maxx - x) : R.maxx - x, H = R.maxy - R.miny, w = E.textLayout(o.t).w; if (!(W > o.t.h) || !(w > W * (1 + 1e-6))) continue;
+        const ha = o.t.ha || 0, x = o.t.p.x, W = ha === 2 ? x - R.minx : ha === 1 || ha === 4 ? 2 * Math.min(x - R.minx, R.maxx - x) : R.maxx - x, H = R.maxy - R.miny, w = E.textLayout(o.t).w, wrap = mode === 'w' && !R.tilt;
+        // chữ có góc nghiêng: đầu chữ thò ra ov khỏi dòng chữ ở một phía. S: từng phía bị chặn [khoảng trống, phần bề rộng chữ ở phía đó, phần thò ra]
+        const ob = Math.tan((CAD.SHX ? CAD.SHX.obliqueOf(o.t, doc) : o.t.ob || 0) * Math.PI / 180) * o.t.h, S = ha === 2 ? [[x - R.minx, 1, Math.max(0, -ob)]] : ha === 1 || ha === 4 ? [[x - R.minx, 0.5, Math.max(0, -ob)], [R.maxx - x, 0.5, Math.max(0, ob)]] : [[R.maxx - x, 1, Math.max(0, ob)]];
+        if (!(W > o.t.h) || !S.some(([d, f, v]) => f * w + v > d * (1 + 1e-6))) continue; const Wk = (k) => Math.min(...S.map(([d, f, v]) => (d - v * k) / f));
         const set = (f) => { e.attFit = Object.assign({}, e.attFit || {}, { [tag]: f }); up(); };
-        if (mode === 'w') {
-          let k = 1, L = null; for (; k > 0.35; k *= 0.95) { const t = Object.assign({}, o.t, { h: o.t.h * k }); L = TBT.wrap(t, o.text, W); const y = E.textLayout(Object.assign({}, t, { text: L.join('\n') })); if (y.w <= W * (1 + 1e-6) && (L.length < 2 || y.top - y.bottom <= H)) break; }
+        if (wrap) {
+          let k = 1, L = null; for (; k > 0.35; k *= 0.95) { const t = Object.assign({}, o.t, { h: o.t.h * k }); L = TBT.wrap(t, o.text, Wk(k)); const y = E.textLayout(Object.assign({}, t, { text: L.join('\n') })); if (y.w <= Wk(k) * (1 + 1e-6) && (L.length < 2 || y.top - y.bottom <= H)) break; }
           e.atts = Object.assign({}, e.atts || {}, { [tag]: L.join('\n') }); if (k < 1) set({ h: k }); up();
-          o = TBT.items(doc, e).find((q) => q.tag === tag); const b = o && o.box; // giữ khối chữ trong khoảng trống của ô
-          if (b && G.bboxValid(b) && (b.miny < R.miny || b.maxy > R.maxy)) { const dy = b.maxy - b.miny > H ? (R.miny + R.maxy - b.miny - b.maxy) / 2 : b.miny < R.miny ? R.miny - b.miny : R.maxy - b.maxy, blk = TBT.blk(doc, e), q = CAD.M.apply(CAD.Blocks.minv(CAD.Blocks.insMatrix(e, blk)), { x, y: o.t.p.y + dy }); e.attPos = Object.assign({}, e.attPos || {}, { [tag]: { x: q.x, y: q.y } }); up(); }
-        } else { const k = W / w; set(k >= MINW ? { wf: k } : { wf: MINW, h: k / MINW }); }
+          o = TBT.items(doc, e).find((q) => q.tag === tag); const F = o && TBT.along(o.t), b = o && F.box(o); // giữ khối chữ trong khoảng trống của ô
+          if (b && G.bboxValid(b) && (b.miny < R.miny || b.maxy > R.maxy)) { const dy = b.maxy - b.miny > H ? (R.miny + R.maxy - b.miny - b.maxy) / 2 : b.miny < R.miny ? R.miny - b.miny : R.maxy - b.maxy, blk = TBT.blk(doc, e), q = CAD.M.apply(CAD.Blocks.minv(CAD.Blocks.insMatrix(e, blk)), F.from({ x, y: o.t.p.y + dy })); e.attPos = Object.assign({}, e.attPos || {}, { [tag]: { x: q.x, y: q.y } }); up(); }
+        } else { const k = Wk(1) / w; set(k >= MINW ? { wf: k } : { wf: MINW, h: Math.min(...S.map(([d, f, v]) => d / (f * w * MINW + v))) }); }
         n++;
       }
       return n;

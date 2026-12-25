@@ -432,7 +432,7 @@
           if (!(ov && ov.temp) && !visible(e)) continue;
           const b = this.bb(e);
           if (b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy) continue;
-          if (fast && e.type === 'insert' && !(d.edit && d.isDimmed(e))) { // khối: đưa từng đối tượng con vào đường vẽ gộp (khối bị làm mờ khi sửa khối: vẽ một màu)
+          if (fast && e.type === 'insert' && (ov || !e.ole || !d.trOf(e)) && !(d.edit && d.isDimmed(e))) { // khối: đưa từng đối tượng con vào đường vẽ gộp (khối bị làm mờ khi sửa khối: vẽ một màu)
             if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, tr: e.tr, lt: 'CONTINUOUS', lw: e.lw }, b); continue; }
             for (const x of part || CAD.Blocks.expand(e, d)) {
               if (!visible(x) || (!ov && covers(x))) continue;
@@ -443,6 +443,7 @@
             }
             continue;
           }
+          if (!ov && e.type === 'insert' && e.ole && d.trOf(e)) { this.drawGroup(e, b); continue; }
           proc(e, b);
         }
         if (!strokes.size && !fills.size) continue;
@@ -477,11 +478,19 @@
       const c = this.ctx, I = CAD.Image, r = I.get(e, this.doc), P = I.polys(e); const path = (L) => { c.beginPath(); for (const p of L) { p.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); } };
       const ok = r.st === 'ok' && (e.fl == null || e.fl & 1);
       if (ok && !sel) {
-        c.save(); path(P); c.clip('evenodd'); if (e.fd > 0) c.globalAlpha *= 1 - Math.min(100, e.fd) / 100; const f = I.filterOf(e); if (f) c.filter = f;
+        c.save(); path(P); c.clip('evenodd'); if (e.fd > 0) c.globalAlpha *= 1 - Math.min(100, e.fd) / 100; c.globalAlpha *= 1 - this.doc.trOf(e) / 100; const f = I.filterOf(e); if (f) c.filter = f;
         c.transform(e.u.x, e.u.y, -e.v.x, -e.v.y, e.p.x + e.v.x * e.px.y, e.p.y + e.v.y * e.px.y); c.drawImage(r.img, 0, 0, e.px.x, e.px.y); c.restore();
       }
       if (sel || !ok || I.frameOf(this.doc) !== 0) { path([I.outline(e)]); c.stroke(); }
       if (!ok && !sel && r.st !== 'wait') { const D = I.dims(e), s = I.nameOf(e.path), h = Math.min(D.h * 0.2, D.w / Math.max(4, s.length * 0.9)); if (h > 0) this.drawText({ type: 'text', p: I.at(e, e.px.x / 2, e.px.y / 2), h, rot: D.rot, text: s, ha: 1, va: 2 }, st.color); }
+    }
+    /** Đối tượng OLE trong suốt: vẽ đục cả nhóm ra lớp riêng rồi pha một lần (nền và chữ của OLE không lộ qua nhau). b: khung bao */
+    drawGroup(e, b) {
+      const c = this.ctx, d = this.doc, m = c.getTransform(), X = [], Y = [], k = 1 - d.trOf(e) / 100; for (const x of [b.minx, b.maxx]) for (const y of [b.miny, b.maxy]) { X.push(m.a * x + m.c * y + m.e); Y.push(m.b * x + m.d * y + m.f); }
+      const x0 = Math.max(0, Math.floor(Math.min(...X)) - 3), y0 = Math.max(0, Math.floor(Math.min(...Y)) - 3), w = Math.min(c.canvas.width, Math.ceil(Math.max(...X)) + 3) - x0, h = Math.min(c.canvas.height, Math.ceil(Math.max(...Y)) + 3) - y0; if (!(w > 0 && h > 0)) return;
+      const cv = this._grpCv || (this._grpCv = document.createElement('canvas')); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
+      const t0 = d._noTr; this.ctx = g; d._noTr = true; try { this.drawEntity(e, d.paintOf(e), d.ltOf(e), d.lwOf(e)); } finally { this.ctx = c; d._noTr = t0; }
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha *= k; c.drawImage(cv, x0, y0); c.restore();
     }
     /** Vùng che hoặc khối chứa vùng che (đệ quy, nhớ theo phiên bản khối) */
     isWipe(e) {
@@ -749,7 +758,7 @@
       if (hpx < 1.5) { // quá nhỏ: vẽ hộp xám
         const cr = E.textCorners(e); c.save(); c.globalAlpha = 0.35; c.beginPath(); c.moveTo(cr[0].x, cr[0].y); cr.forEach((q) => c.lineTo(q.x, q.y)); c.closePath(); c.fill(); c.restore(); return;
       }
-      const R = e.mt && CAD.MText ? CAD.MText.parts(e, this.doc) : null;
+      const R = (e.mt || e.sk) && CAD.MText ? CAD.MText.parts(e, this.doc) : null;
       if (R) { // MTEXT có định dạng riêng từng đoạn; đang tô sáng thì mọi đoạn cùng màu
         const own = color0 === this.doc.paintOf(e), pc = (q) => (own && q.col != null ? this.strokeStyle(e, CAD.MText.paint(e, q.col, color0, this.doc), 'CONTINUOUS', 0).color : color); for (const q of R.texts) this.drawText(q, pc(q));
         if (R.lines.length) { const m = c.getTransform(); c.save(); c.setLineDash([]); c.lineWidth = Math.max(c.lineWidth || 0, 1 / (Math.hypot(m.a, m.b) || 1)); for (const l of R.lines) { c.strokeStyle = pc(l); c.beginPath(); c.moveTo(l.a.x, l.a.y); c.lineTo(l.b.x, l.b.y); c.stroke(); } c.restore(); } return;
@@ -883,7 +892,7 @@
       const ptsPath = (P) => 'M' + P.map(tx).join(' L') + ' Z';
       const textSvg = (t, col) => {
         const lwT = t.pw || lwMM(t);
-        const R = t.mt && CAD.MText ? CAD.MText.parts(t, d) : null;
+        const R = (t.mt || t.sk) && CAD.MText ? CAD.MText.parts(t, d) : null;
         if (R) { const pc = (q) => (q.col == null ? col : plotColor({ type: 'text', layer: t.layer, id: t.id, color: q.col === 'BYBLOCK' ? t.color : q.col })), M = CAD.MText.mask(t, d);
           return (M ? `<path fill="${M.col == null ? '#ffffff' : d.colorOf({ type: 'text', layer: t.layer, id: t.id, color: M.col === 'BYBLOCK' ? t.color : M.col })}"${M.al < 1 ? ` fill-opacity="${G.fmt(M.al, 3)}"` : ''} d="${M.polys.map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/>` : '') + R.texts.map((q) => textSvg(Object.assign({ layer: t.layer, lw: t.lw, pw: lwT }, q), pc(q))).join('') + R.lines.map((l) => `<polyline points="${tx(l.a)} ${tx(l.b)}" fill="none" stroke="${pc(l)}" stroke-width="${um(lwT)}"/>`).join(''); }
         const SX = CAD.SHX && CAD.SHX.strokes(t, d);
@@ -909,7 +918,7 @@
           }
           const c = Object.assign({}, e); delete c.clipP; emit(c); out.push(end); return;
         }
-        if (e.type === 'insert') { CAD.Blocks.expand(e, d).forEach(emit); return; }
+        if (e.type === 'insert') { const t = e.ole && !inTr && !opts.noTr ? d.trOf(e) : 0; if (t) { inTr = true; out.push(`<g opacity="${G.fmt(1 - t / 100, 3)}">`); } try { CAD.Blocks.expand(e, d).forEach(emit); } finally { if (t) { inTr = false; out.push('</g>'); } } return; } // OLE trong suốt: pha cả nhóm
         { const t = inTr || opts.noTr || e.wipe ? 0 : d.trOf(e); if (t) { inTr = true; out.push(`<g opacity="${G.fmt(1 - t / 100, 3)}">`); try { emit(e); } finally { inTr = false; } out.push('</g>'); return; } }
         const pn = penOf(e), col = pn.col, sw = swOf(e);
         const L = CAD.LINETYPES[d.ltOf(e)]; const k = d.ltscale * (e.lts || 1);

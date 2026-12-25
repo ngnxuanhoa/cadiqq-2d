@@ -209,7 +209,7 @@
         let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined) p = pt(rec, 11);
         if (ha === 3 || ha === 5) p = pt(rec, 10);
         const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') o.style = st; // STANDARD: mặc định, DXF thường bỏ mã 7
-        const ob = Math.round(gn(rec, 51, 0) * 1e9) / 1e9; if (ob) o.ob = ob; // góc nghiêng (độ) riêng của dòng chữ (DWG lưu radian: làm tròn)
+        const ob = CAD.E.ob180(gn(rec, 51, 0)); if (ob) o.ob = ob; // góc nghiêng (độ) riêng của dòng chữ (DWG lưu radian: làm tròn)
         else { const S0 = ctx.styles && ctx.styles[(st || 'STANDARD').toUpperCase()]; if (S0 && S0[2]) o.ob = 0; } // kiểu nghiêng nhưng chữ này thẳng
         return [Object.assign(o, { type: 'text', p, h: gn(rec, 40, 2.5), rot: gn(rec, 50) * D2R, text: unescapeText(gv(rec, 1, '')), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va, wf: gn(rec, 41, 1) })];
       }
@@ -322,7 +322,7 @@
     let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined && ha !== 3 && ha !== 5) p = pt(rec, 11);
     const g = { p, h: gn(rec, 40, 2.5), rot: G.normAng(gn(rec, 50) * D2R), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va };
     const wf = gn(rec, 41, 1); if (wf !== 1) g.wf = wf;
-    const ob = Math.round(gn(rec, 51, 0) * 1e9) / 1e9; if (ob) g.ob = ob;
+    const ob = CAD.E.ob180(gn(rec, 51, 0)); if (ob) g.ob = ob;
     const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') g.style = st;
     if (mlX(rec) != null) g.ml = true; // ghi bởi CADIQQ ra DWG/DXF cũ: nhiều dòng giữ trong XDATA
     return g;
@@ -429,7 +429,7 @@
       if (o.type !== 'STYLE') continue; const m = M(o); const n = nm(m.get(2)); const fl = pi(m.get(70)) || 0;
       if (!n || fl & 1) continue; // kiểu hình (shape) không tên
       stByH.set(hx(m.get(5)), n);
-      const t = { n, f: nm(m.get(3)), b: nm(m.get(4)), h: pf(m.get(40)) || 0, wf: pf(m.get(41)) || 1, ob: Math.round((pf(m.get(50)) || 0) * 1e9) / 1e9, fl, gen: pi(m.get(71)) || 0 };
+      const t = { n, f: nm(m.get(3)), b: nm(m.get(4)), h: pf(m.get(40)) || 0, wf: pf(m.get(41)) || 1, ob: CAD.E.ob180(pf(m.get(50)) || 0), fl, gen: pi(m.get(71)) || 0 };
       { const fam = nm(m.get(1000)); if (fam && CAD.Fonts && t.f && !/\.shx$/i.test(t.f) && !CAD.Fonts.fileOf(t.f)) { const k = pi(m.get(1071)) || 0; t.fam = { n: fam, b: !!(k & 0x2000000), i: !!(k & 0x1000000) }; } } // tên họ phông AutoCAD ghi kèm
       ts.push(t);
     }
@@ -1608,14 +1608,15 @@
         }
         const q = CAD.M.apply(inv, wp);
         if (G.dist(q, a.p) > 1e-4 * Math.max(1, a.h || 1)) (e.attPos || (e.attPos = {}))[k] = { x: q.x, y: q.y };
-        { const g = W[k], t0 = CAD.E.transform(CAD.Blocks.attAsText(a, ''), CAD.Blocks.insMatrix(e, blk)), fh = g.h / t0.h, fw = (g.wf || 1) / (t0.wf || 1), f = {}; if (fh > 0 && isFinite(fh) && Math.abs(fh - 1) > 1e-4) f.h = fh; if (!g.ml && !a.ml && fw > 0 && Math.abs(fw - 1) > 1e-4) f.wf = fw; if (f.h || f.wf) (e.attFit || (e.attFit = {}))[k] = f; } // cỡ chữ riêng của tham chiếu
+        { const g = W[k], t0 = CAD.E.unsk(CAD.E.transform(CAD.Blocks.attAsText(a, ''), CAD.Blocks.insMatrix(e, blk))), fh = g.h / t0.h, fw = (g.wf || 1) / (t0.wf || 1), f = {}; if (fh > 0 && isFinite(fh) && Math.abs(fh - 1) > 1e-4) f.h = fh; if (!g.ml && !a.ml && fw > 0 && Math.abs(fw - 1) > 1e-4) f.wf = fw; if (f.h || f.wf) (e.attFit || (e.attFit = {}))[k] = f; } // cỡ chữ riêng của tham chiếu
       }
       // ATTRIB không có ATTDEF tương ứng trong khối (khối đã định nghĩa lại…): AutoCAD vẫn hiện → giữ ở e.xatts (toạ độ khối)
-      const sc = Math.abs(e.sy == null ? 1 : e.sy) || 1;
+      const sc = Math.abs(e.sy == null ? 1 : e.sy) || 1, UN = CAD.Curves.uneven(inv);
       for (const [k, g] of Object.entries(W)) {
         if (defs.has(k)) continue;
         const x = { tag: k, p: CAD.M.apply(inv, g.p), h: g.h / sc, rot: G.normAng((g.rot || 0) - (e.rot || 0)), layer: g.layer, color: g.color, lt: g.lt, lw: g.lw };
         for (const f of ['ha', 'va', 'wf', 'hidden', 'ml', 'mw', 'style', 'ob']) if (g[f]) x[f] = g[f];
+        if (UN) { const t = CAD.E.unsk(CAD.E.transform({ type: 'text', text: '', p: g.p, h: g.h, rot: g.rot || 0, wf: g.wf, ob: g.ob, style: g.style }, inv)); x.h = t.h; x.rot = t.rot; if (t.wf) x.wf = t.wf; if (t.ob != null) x.ob = t.ob; } // phóng lệch: chữ thẳng trên bản vẽ là chữ giãn, nghiêng trong khối
         (e.xatts || (e.xatts = [])).push(x);
       }
     }
@@ -1737,7 +1738,7 @@
     }
     w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'STYLE'); wi(70, r12ts.length);
-    for (const t of r12ts) { w(0, 'STYLE'); w(2, t.std ? 'STANDARD' : r12n(t.n)); wi(70, (t.fl || 0) & 4); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, +t.ob || 0); wi(71, t.gen || 0); w(42, +t.h || 2.5); w(3, t.std ? 'txt' : esc(t.f || 'txt')); w(4, esc(t.b || '')); }
+    for (const t of r12ts) { w(0, 'STYLE'); w(2, t.std ? 'STANDARD' : r12n(t.n)); wi(70, (t.fl || 0) & 4); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, CAD.E.ob360(+t.ob || 0)); wi(71, t.gen || 0); w(42, +t.h || 2.5); w(3, t.std ? 'txt' : esc(t.f || 'txt')); w(4, esc(t.b || '')); }
     w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'VIEW'); wi(70, 0); w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'UCS'); wi(70, 0); w(0, 'ENDTAB');
@@ -1816,10 +1817,10 @@
         case 'point': w(0, 'POINT'); props(e, lay); wp(10, e.p); break;
         case 'solid': { w(0, 'SOLID'); props(e, lay); const p = e.pts; wp(10, p[0]); wp(11, p[1]); wp(12, p[2]); wp(13, p[3] || p[2]); break; }
         case 'text': {
-          const lines = E.textLines(e);
+          if (e.sk && !e.mt && E.textLines(e).length < 2) e = E.unsk(Object.assign({}, e)); const lines = E.textLines(e);
           if (lines.length > 1) { (E.explode(e) || []).forEach((t) => writeEnt(t, lay)); break; }
           w(0, 'TEXT'); props(e, lay); wp(10, e.p); w(40, e.h); w(1, esc(e.text)); if (r12st(e)) w(7, r12st(e));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.ob) w(51, e.ob);
+          if (e.rot) w(50, G.deg(e.rot)); if (e.ob) w(51, CAD.E.ob360(e.ob));
           if (e.wf && e.wf !== 1) w(41, e.wf);
           const ha = e.ha || 0, va = e.va || 0;
           if (ha || va) { wi(72, ha); wp(11, e.p); wi(73, va); }
@@ -1827,7 +1828,7 @@
         }
         case 'attdef': {
           w(0, 'ATTDEF'); props(e, lay); wp(10, e.p); w(40, e.h || 2.5); w(1, esc(mlFlat(e.def))); w(3, esc(e.prompt || '')); w(2, esc(e.tag || 'TAG'));
-          wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, e.ob); if (r12st(e)) w(7, r12st(e));
+          wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); if (r12st(e)) w(7, r12st(e));
           if (e.ha || e.va) { wi(72, e.ha || 0); wp(11, e.p); wi(74, e.va || 0); }
           mlXd(e, e.def);
           break;
@@ -1845,7 +1846,7 @@
           if (ats.length) {
             for (const { a, t } of ats) {
               w(0, 'ATTRIB'); props(t, null); wp(10, t.p); w(40, t.h); w(1, esc(mlFlat(t.text))); w(2, esc(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0);
-              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, t.ob); if (r12st(t.style ? t : a)) w(7, r12st(t.style ? t : a));
+              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, CAD.E.ob360(t.ob)); if (r12st(t.style ? t : a)) w(7, r12st(t.style ? t : a));
               if (t.ha || t.va) { wi(72, t.ha || 0); wp(11, t.p); wi(74, t.va || 0); }
               mlXd(a, t.text);
             }

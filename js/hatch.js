@@ -899,16 +899,16 @@
       a.seeds.forEach((sd, k) => {
         let i = -1; pls.forEach((q, j) => { if (!isText(h.loops[j]) && inside([q], sd) && (i < 0 || N[j].length > N[i].length)) i = j; }); if (i < 0) return;
         const want = shape(h.loops[i]), opt = Object.assign({ outer: a.outer[k] }, a.gap ? { gap: a.gap } : {}), good = (p) => { const r = findRegion(doc, p, cand, opt); return !!r && sameShape(shape(r.loops[0]), want); }; if (good(sd)) return;
-        const q = pls[i], d0 = want.b.maxx - want.b.minx + want.b.maxy - want.b.miny, st = Math.max(1, Math.floor(q.length / 12));
+        const q = pls[i], d0 = want.b.maxx - want.b.minx + want.b.maxy - want.b.miny, st = Math.max(1, Math.floor(q.length / 12)); let left = 4; // sát biên mà vẫn không gặp đúng biên: thử thêm chỗ khác cũng vô ích
         for (const f of [0.02, 2e-3, 1e-4]) for (let j = 0; j < q.length; j += st) for (const s of [1, -1]) {
           const u = q[j], v = q[(j + 1) % q.length], l = G.dist(u, v); if (l < 1e-9 * d0) continue; const p = { x: (u.x + v.x) / 2 - (v.y - u.y) / l * s * f * d0, y: (u.y + v.y) / 2 + (v.x - u.x) / l * s * f * d0 };
-          if (inside(pls, p) === inside(pls, sd) && inside([q], p) && good(p)) { a.seeds[k] = p; return; }
+          if (inside(pls, p) === inside(pls, sd) && inside([q], p)) { if (good(p)) { a.seeds[k] = p; return; } if (!--left) return; }
         }
       });
       if (linkOk(h, byId, doc)) { stampAssoc(h, byId, doc); return true; }
     }
     for (let k = 0; k < 200; k++) {
-      const L = (rebuildLoops({ loops: h.loops, isl: h.isl, assoc: JSON.parse(JSON.stringify(a)) }, byId, doc) || []).filter((l) => !isText(l)), N = L.length ? nesting(L.map(loopPts)) : [];
+      const L = (rebuildLoops({ loops: h.loops, isl: h.isl, assoc: JSON.parse(JSON.stringify(a)) }, byId, doc) || []).filter((l) => !isText(l)), N = L.length ? nesting(L.map(loopPts)) : []; if (!k) { const T = L.map(shape); if (!have.every((s) => T.some((x) => sameShape(x, s)))) break; } // điểm đánh dấu chỉ bớt vòng: thiếu vòng đang tô thì không cứu được
       const ix = L.map((_, i) => i).filter((i) => { const s = shape(L[i]); return !have.some((x) => sameShape(x, s)) && !skip.some((x) => sameShape(x, s)); }).sort((p, q) => N[p].length - N[q].length); if (!ix.length) break;
       const i = ix[0], sd = clearPoint([L[i], ...L.filter((_, j) => N[j].includes(i) && N[j].length === N[i].length + 1)].map(loopPts)); skip.push(shape(L[i])); if (!sd) break;
       a.seeds.push({ x: sd.x, y: sd.y, rm: 1 }); a.outer.push(loopSources(L[i], ents, doc).map((e) => e.id)); if (linkOk(h, byId, doc)) { stampAssoc(h, byId, doc); return true; }

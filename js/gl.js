@@ -760,7 +760,7 @@
       const adv = AT && ((ch) => AT.adv(ch)), glyph = AT && ((ch) => AT.glyph(ch)), kern = AT && ((x, y) => AT.kern(x, y));
       let CP = null; // vùng cắt XCLIP của đối tượng con đang ghi (chữ, mặt cắt, kích thước vắt qua đường cắt)
       /** MTEXT có định dạng riêng từng đoạn → các mẩu chữ + nét gạch; undefined: chữ thường; null: có ký tự chưa có ô trong atlas */
-      const richOf = (x) => { if (x.mt && CAD.MText && CAD.MText.masked(x)) return null; /* có nền che: Canvas2D vẽ theo thứ tự đối tượng */ const R = x.mt && CAD.MText ? CAD.MText.parts(x, doc) : null; if (!R) return undefined; for (const q of R.texts) if (!(CAD.SHX && CAD.SHX.fontOf(q, doc)) && (!AT || !AT.of(q, doc).glyphsOk(q.text))) return null; return R; };
+      const richOf = (x) => { if (x.mt && CAD.MText && CAD.MText.masked(x)) return null; /* có nền che: Canvas2D vẽ theo thứ tự đối tượng */ const R = (x.mt || x.sk) && CAD.MText ? CAD.MText.parts(x, doc) : null; if (!R) return undefined; for (const q of R.texts) if (!(CAD.SHX && CAD.SHX.fontOf(q, doc)) && (!AT || !AT.of(q, doc).glyphsOk(q.text))) return null; return R; };
       const pushText = (x, owner, color) => {
         const R = richOf(x); if (R === null) return false;
         if (R) {
@@ -977,6 +977,7 @@
         if (TEXTY[t]) { if (visible(e) && pushText(asText(e), e)) { cnt.texts++; return done(e); } return false; } // không có atlas: chỉ chữ phông nét SHX
         if (t === 'hatch' && visible(e)) { const j = prepHatch(e); if (!j) return false; putHatch(e, j, e); cnt.hatches++; return done(e); }
         if (DIMS[t] && visible(e)) { const g = prepDim(e); if (!g) return false; putDim(e, g, e); cnt.dims++; return done(e); }
+        if (t === 'insert' && e.ole && doc.trOf(e)) return false; // OLE trong suốt: Canvas2D vẽ cả nhóm rồi mới pha
         if (t === 'insert' && visible(e)) {
           const B = instOf(e); if (B && emitInst(e, B)) return done(e);
           const xs = CAD.Leader.flat(CAD.Blocks.expand(e, doc), doc); if (!xs.length) { cnt.skipped++; return false; }

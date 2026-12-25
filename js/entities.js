@@ -236,14 +236,27 @@
     });
     return { lines: out, w, top: y0 + h, bottom: y0 - (n - 1) * ls - 0.25 * h };
   };
+  /* Chữ qua phép phóng lệch (tham chiếu khối tỉ lệ X, Y khác nhau): e.h theo tỉ lệ vuông góc với dòng chữ, e.sk = [kx, t] — bố cục chữ (hệ của chữ, gốc ở
+     điểm đặt) giãn ngang kx lần rồi nghiêng: (x, y) → (kx·x + t·y, y). Bề rộng, góc nghiêng, định dạng riêng của chữ (wf, ob, mt) giữ nguyên nên đi và về không lệch. */
+  E.skT = (e) => (e.sk ? (x, y) => ({ x: e.sk[0] * x + e.sk[1] * y, y }) : (x, y) => ({ x, y }));
+  /** Hệ số rộng, góc nghiêng (độ) của một mẩu chữ (wf, ob) sau khi giãn, nghiêng theo sk */
+  E.skText = (sk, wf, ob) => ({ wf: (wf || 1) * sk[0], ob: Math.atan(sk[0] * Math.tan(((ob || 0) * Math.PI) / 180) + sk[1]) * 180 / Math.PI });
+  /** Bỏ e.sk: ghi vào hệ số rộng, góc nghiêng như ATTRIB / EXPLODE của AutoCAD (góc nghiêng tối đa 85°). Sửa tại chỗ */
+  E.unsk = (e) => {
+    if (!e.sk) return e; const q = E.skText(e.sk, e.wf, CAD.SHX ? CAD.SHX.obliqueOf(e) : e.ob); if (e.mt && e.mt.w) e.mt = Object.assign({}, e.mt, { w: e.mt.w * e.sk[0] });
+    delete e.sk; e.wf = q.wf; e.ob = Math.abs(q.ob) < 1e-9 ? 0 : Math.max(-85, Math.min(85, q.ob)); return e;
+  };
+  /** Góc nghiêng (độ) trong tệp: AutoCAD chỉ nhận 0…85 và 275…360 (AUDIT báo lỗi với số âm); trong CADIQQ: -85…85 */
+  E.ob360 = (a) => (a < 0 ? a + 360 : a);
+  E.ob180 = (a) => { a = Math.round((a % 360) * 1e9) / 1e9; return a > 180 ? Math.round((a - 360) * 1e9) / 1e9 : a < -180 ? a + 360 : a; };
   E.textCorners = (e) => {
-    const R = e.mt && CAD.MText ? CAD.MText.of(e) : null; // MTEXT có định dạng: khung theo chữ đã xếp
-    if (R) return [[R.x0, R.bottom], [R.x1, R.bottom], [R.x1, R.top], [R.x0, R.top]].map(([x, y]) => G.add(e.p, G.rot({ x, y }, { x: 0, y: 0 }, e.rot || 0)));
+    const R = e.mt && CAD.MText ? CAD.MText.of(e) : null, K = E.skT(e); // MTEXT có định dạng: khung theo chữ đã xếp
+    if (R) return [[R.x0, R.bottom], [R.x1, R.bottom], [R.x1, R.top], [R.x0, R.top]].map(([x, y]) => G.add(e.p, G.rot(K(x, y), { x: 0, y: 0 }, e.rot || 0)));
     const L = E.textLayout(e); let minx = Infinity, maxx = -Infinity;
     L.lines.forEach((l) => { minx = Math.min(minx, l.x); maxx = Math.max(maxx, l.x + Math.max(l.w, e.h * 0.2)); });
     const loc = [{ x: minx, y: L.bottom }, { x: maxx, y: L.bottom }, { x: maxx, y: L.top }, { x: minx, y: L.top }];
     const r = e.rot || 0;
-    return loc.map((q) => G.add(e.p, G.rot(q, { x: 0, y: 0 }, r)));
+    return loc.map((q) => G.add(e.p, G.rot(K(q.x, q.y), { x: 0, y: 0 }, r)));
   };
 
   /* ---------- Kích thước (dimension) ---------- */
@@ -711,7 +724,8 @@
       }
       case 'point': return G.dist(p, e.p);
       case 'text': {
-        const c = E.textCorners(e); const loc = G.rot(G.sub(p, e.p), { x: 0, y: 0 }, -(e.rot || 0));
+        const c = E.textCorners(e); if (e.sk) { const s = c.map((q, i) => G.cross(G.sub(c[(i + 1) % 4], q), G.sub(p, q))); return s.every((v) => v >= 0) || s.every((v) => v <= 0) ? 0 : Math.min(...c.map((q, i) => G.distToSeg(p, q, c[(i + 1) % 4]))); }
+        const loc = G.rot(G.sub(p, e.p), { x: 0, y: 0 }, -(e.rot || 0));
         const lc = c.map((q) => G.rot(G.sub(q, e.p), { x: 0, y: 0 }, -(e.rot || 0)));
         const minx = Math.min(...lc.map((q) => q.x)), maxx = Math.max(...lc.map((q) => q.x)), miny = Math.min(...lc.map((q) => q.y)), maxy = Math.max(...lc.map((q) => q.y));
         const dx = Math.max(minx - loc.x, 0, loc.x - maxx), dy = Math.max(miny - loc.y, 0, loc.y - maxy); return Math.hypot(dx, dy);
@@ -838,6 +852,10 @@
         if (e.ldr) { const L = Object.assign({}, e.ldr), v = (q) => M.vec(m, q), d = v(L.xd), n = Math.hypot(d.x, d.y); if (n > 1e-12) L.xd = { x: d.x / n, y: d.y / n }; L.io = v(L.io); L.ep = v(L.ep); if (L.ad != null) L.ad *= k; e.ldr = L; } // LEADER: hướng ngang, độ lệch tới chú thích
         break;
       case 'text': {
+        let k = Math.sqrt(Math.abs(det)); const r0 = e.rot || 0, X = M.vec(m, { x: Math.cos(r0), y: Math.sin(r0) }), Y = M.vec(m, { x: -Math.sin(r0), y: Math.cos(r0) }), lx = Math.hypot(X.x, X.y), ly = Math.hypot(Y.x, Y.y);
+        if (det && (e.sk || Math.abs(lx - ly) > 1e-9 * (lx + ly) || Math.abs(X.x * Y.x + X.y * Y.y) > 1e-9 * lx * ly)) { // phóng lệch: cao chữ theo phương vuông góc dòng chữ, phần còn lại là giãn, nghiêng (lật: hình bình hành chứa chữ giữ nguyên, chữ vẫn đọc được)
+          const [a, b] = e.sk || [1, 0], q = lx * a, t = (X.x * Y.x + X.y * Y.y) / lx + lx * b; k = Math.abs(det) / lx; const kx = q / k, s = (mir ? -t : t) / k; if (Math.abs(kx - 1) < 1e-9 && Math.abs(s) < 1e-9) delete e.sk; else e.sk = [kx, s];
+        }
         e.p = T(e.p); e.h *= k; if (e.mt && k !== 1) { const m = Object.assign({}, e.mt); for (const f of ['h', 'w', 'rh']) if (m[f]) m[f] *= k; if (m.col) m.col = Object.assign({}, m.col, { H: m.col.H * k, w: m.col.w * k, g: m.col.g * k, h: m.col.h.map((x) => x * k) }); m.s = m.s.replace(/\\H([\d.]+);/g, (_, x) => `\\H${+(x * k).toPrecision(12)};`); e.mt = m; } // MTEXT: bề rộng khung, cỡ chữ ghi trong chuỗi
         let r = angT(e.rot || 0);
         if (mir) { r = G.normAng(r); if (r > Math.PI / 2 + 1e-6 && r <= Math.PI * 1.5 + 1e-6) r -= Math.PI; }
@@ -886,10 +904,10 @@
       }
       return out;
     }
-    const MP = e.type === 'text' && e.mt && CAD.MText ? CAD.MText.parts(e, null, true) : null;
+    const MP = e.type === 'text' && (e.mt || e.sk) && CAD.MText ? CAD.MText.parts(e, null, true) : null;
     if (MP) { // MTEXT có định dạng: mỗi đoạn chữ thành một TEXT, nét gạch thành LINE (như AutoCAD)
       const col = (q, o) => { if (q.col != null) o.color = q.col === 'BYBLOCK' ? e.color : q.col; return o; };
-      return [...MP.texts.map((q) => { const t = mk({ type: 'text', p: q.p, rot: q.rot, h: q.h, text: q.text, ha: 0, va: 0 }); if (e.style) t.style = e.style; if (q.wf !== 1) t.wf = q.wf; if (q.ob) t.ob = q.ob; return col(q, t); }), ...MP.lines.map((l) => col(l, mk({ type: 'line', p1: l.a, p2: l.b })))];
+      return [...MP.texts.map((q) => { const t = mk({ type: 'text', p: q.p, rot: q.rot, h: q.h, text: q.text, ha: 0, va: 0 }); if (e.style) t.style = e.style; if (q.wf !== 1) t.wf = q.wf; if (q.ob) t.ob = Math.max(-85, Math.min(85, q.ob)); return col(q, t); }), ...MP.lines.map((l) => col(l, mk({ type: 'line', p1: l.a, p2: l.b })))];
     }
     if (e.type === 'text' && E.textLines(e).length > 1) {
       const L = E.textLayout(e);

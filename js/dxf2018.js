@@ -927,7 +927,7 @@
         }
         case 'solid': { common('SOLID', e, owner, paper, lay); w(100, 'AcDbTrace'); const p = e.pts, z = zOf(e); wp(10, p[0], z); wp(11, p[1], z); wp(12, p[2], z); wp(13, p[3] || p[2], z); break; }
         case 'text': {
-          const lines = E.textLines(e); const ha = e.ha || 0, va = e.va || 0; const N = CAD.Native.mtext(e, doc);
+          if (e.sk) e = E.unsk(Object.assign({}, e)); const lines = E.textLines(e); const ha = e.ha || 0, va = e.va || 0; const N = CAD.Native.mtext(e, doc);
           if (N) { // đọc từ MTEXT: giữ định dạng, bề rộng khung, giãn dòng, nền che, cột
             common('MTEXT', e, owner, paper, lay); w(100, 'AcDbMText'); wp(10, e.p, zOf(e)); w(40, e.h); w(41, N.w || 0); if (N.rh) w(46, N.rh);
             const row = va === 3 ? 0 : va === 2 ? 1 : 2, att = row * 3 + Math.min(2, ha) + 1, xd0 = { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) }; wi(71, att); wi(72, N.dir || 1);
@@ -944,7 +944,7 @@
             break;
           }
           common('TEXT', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p, zOf(e)); w(40, e.h); w(1, clean(e.text));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, e.ob); w(7, stName(e));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); w(7, stName(e));
           if (ha) wi(72, ha); if (ha || va) wp(11, e.p, zOf(e));
           w(100, 'AcDbText'); if (va) wi(73, va);
           break;
@@ -957,7 +957,7 @@
             }
           }
           common('ATTDEF', e, owner, paper, lay); w(100, 'AcDbText'); wp(10, e.p); w(40, e.h || 2.5); w(1, clean(flat(e.def)));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, e.ob); w(7, stName(e));
+          if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); w(7, stName(e));
           if (e.ha) wi(72, e.ha); if (e.ha || e.va) wp(11, e.p);
           w(100, 'AcDbAttributeDefinition'); wi(280, 0); w(3, clean(e.prompt || '')); w(2, clean(e.tag || 'TAG')); wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.va) wi(74, e.va); wi(280, 0);
           if (isML(e, e.def)) xd({ t: 'ml', v: String(e.def || '') });
@@ -1001,7 +1001,7 @@
                 mlEmb(t, t.text, false, a.mw ? a.mw * t.h / (a.h || 2.5) : 0); continue;
               }
               common('ATTRIB', t, ih, paper, null); w(100, 'AcDbText'); wp(10, t.p); w(40, t.h); w(1, clean(flat(t.text)));
-              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, t.ob); w(7, stName(t.style ? t : a));
+              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, CAD.E.ob360(t.ob)); w(7, stName(t.style ? t : a));
               if (t.ha) wi(72, t.ha); if (t.ha || t.va) wp(11, t.p);
               w(100, 'AcDbAttribute'); wi(280, 0); w(2, clean(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0); if (t.va) wi(74, t.va); wi(280, 0);
               if (isML(a, t.text)) xd({ t: 'ml', v: String(t.text || '') });
@@ -1214,7 +1214,7 @@
     w(0, 'ENDTAB');
     // STYLE
     table('STYLE', h.tStyle, tsList.length);
-    for (const t of tsList) { rec('STYLE', t.hh, h.tStyle, 'AcDbTextStyleTableRecord', cln(t.n), (t.fl || 0) & 4 | xfl(t.n)); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, +t.ob || 0); wi(71, t.gen || 0); w(42, (+t.h || 2.5)); w(3, clean(t.f || 'arial.ttf')); w(4, clean(t.b || '')); }
+    for (const t of tsList) { rec('STYLE', t.hh, h.tStyle, 'AcDbTextStyleTableRecord', cln(t.n), (t.fl || 0) & 4 | xfl(t.n)); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, CAD.E.ob360(+t.ob || 0)); wi(71, t.gen || 0); w(42, (+t.h || 2.5)); w(3, clean(t.f || 'arial.ttf')); w(4, clean(t.b || '')); }
     w(0, 'ENDTAB');
     table('VIEW', h.tView, 0); w(0, 'ENDTAB');
     table('UCS', h.tUcs, 0); w(0, 'ENDTAB');

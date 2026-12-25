@@ -743,7 +743,8 @@
     if (uneven(m) && !e.ldr) { // cung của đa tuyến, mặt cắt, vùng: giữ độ khum của khối, e.af (khối → bản vẽ) cho biết hình thật; hình mới vẽ trong phiên thì chia nhỏ
       if (into) { if (!e.af && bowed(e)) return bend(e, m); delete e.af; } else if (bowed(e)) e.af = m.slice(0, 4);
     }
-    affine(e, m); if (e.type !== 'ellipse' || e.tz || !uneven(m) || Math.abs(1 - e.ratio) > 1e-9) return e;
+    affine(e, m); if (into && e.sk) E.unsk(e); // chữ mới viết trong phiên: chữ thẳng trên bản vẽ là chữ giãn, nghiêng trong khối
+    if (e.type !== 'ellipse' || e.tz || !uneven(m) || Math.abs(1 - e.ratio) > 1e-9) return e;
     const c = asCircle(e); delete e.maj; delete e.ratio; delete e.t1; delete e.t2; return Object.assign(e, { type: c.a1 == null ? 'circle' : 'arc' }, c);
   }
   /** Cung giữa hai đỉnh (độ khum b): tâm, bán kính, góc đầu, góc quét có dấu */
@@ -773,6 +774,7 @@
   /** Hình của đối tượng e trong một khối qua ma trận m, dạng danh sách (e là bản sao nông). parts: phá vỡ như AutoCAD (đa tuyến có cung → đoạn thẳng, cung elip, bỏ bề rộng) */
   function image(e, m, parts) {
     if (!uneven(m)) return [E.transform(e, m)]; const k = Math.sqrt(Math.abs(CAD.M.det(m)));
+    if (parts && e.type === 'text') { affine(e, m); if (!e.sk) return [e]; if (!(e.mt && CAD.MText && CAD.MText.of(e)) && E.textLines(e).length < 2) return [E.unsk(e)]; return E.explode(e).map((x) => (e.zr ? Object.assign(x, { zr: e.zr }) : x)); }
     if (!bowed(e)) return [affine(e, m)]; if (e.type !== 'pline') return [bend(e, m)];
     const { pts, closed, crv, zv, ...o } = e, n = pts.length; if (!parts && E.PW.has(e)) return [Object.assign(o, { pts: bendLoop(pts, closed, m, k), closed })];
     const out = []; let run = null; const flush = () => { if (run) out.push(parts || run.length > 2 ? { ...o, closed: false, pts: run } : { ...o, type: 'line', p1: { x: run[0].x, y: run[0].y }, p2: { x: run[1].x, y: run[1].y } }); run = null; };

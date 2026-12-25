@@ -21,7 +21,7 @@
   const blockOf = (e, doc) => { const d = docOf(doc); return d && d.blocks ? d.blocks[String(e.name).toUpperCase()] : null; };
 
   /* ---------- Thuộc tính khối (ATTDEF trong định nghĩa, giá trị ATTRIB lưu ở tham chiếu: e.atts[TAG]) ---------- */
-  const attAsText = (a, text) => ({ type: 'text', p: a.p, h: a.h || 2.5, rot: a.rot || 0, text: text == null ? '' : String(text), ha: a.ha || 0, va: a.va || 0, wf: a.wf, style: a.style, ob: a.ob, layer: a.layer, color: a.color, lt: a.lt, lw: a.lw, ...(a.tr != null ? { tr: a.tr } : null) });
+  const attAsText = (a, text) => ({ type: 'text', p: a.p, h: a.h || 2.5, rot: a.rot || 0, text: text == null ? '' : String(text), ha: a.ha || 0, va: a.va || 0, wf: a.wf, style: a.style, ob: a.ob, layer: a.layer, color: a.color, lt: a.lt, lw: a.lw, ...(a.tr != null ? { tr: a.tr } : null), ...(a.sk ? { sk: a.sk } : null) });
   const tagKey = (t) => String(t || '').trim().toUpperCase();
   /** Các định nghĩa thuộc tính của khối */
   const attDefs = (blk) => (blk && blk.ents ? blk.ents.filter((x) => x.type === 'attdef') : []);
@@ -32,7 +32,7 @@
     const X = e.xatts; if (!X || !X.length) return NOX;
     let c = xdefs.get(X); if (c && c.blk === blk && c.n === X.length) return c.list;
     const have = new Set(attDefs(blk).map((a) => tagKey(a.tag)));
-    const list = X.filter((x) => !have.has(tagKey(x.tag))).map((x) => ({ type: 'attdef', tag: x.tag, def: '', p: x.p, h: x.h || 2.5, rot: x.rot || 0, ha: x.ha || 0, va: x.va || 0, wf: x.wf, hidden: !!x.hidden,
+    const list = X.filter((x) => !have.has(tagKey(x.tag))).map((x) => ({ type: 'attdef', tag: x.tag, def: '', p: x.p, h: x.h || 2.5, rot: x.rot || 0, ha: x.ha || 0, va: x.va || 0, wf: x.wf, ...(x.style ? { style: x.style } : null), ...(x.ob != null ? { ob: x.ob } : null), hidden: !!x.hidden,
       layer: x.layer || '0', color: x.color == null ? 'BYLAYER' : x.color, lt: x.lt || 'BYLAYER', lw: x.lw == null ? -1 : x.lw }));
     xdefs.set(X, { blk, n: X.length, list }); return list;
   }
@@ -530,7 +530,7 @@
       if (U) one = CAD.Curves.image(Object.assign({}, src), m, !flatten); else one[0] = E.transform(Object.assign({}, src), m);
       for (const x of one) { // phóng lệch: tròn, cung thành elip
       if (!x.layer || x.layer === '0') x.layer = e.layer;
-      if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK') x.tr = e.tr;
+      if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK' || (e.ole && x.tr == null && e.tr != null)) x.tr = e.tr; // OLE: độ trong suốt là của cả đối tượng
       if (x.lt === 'BYBLOCK') x.lt = e.lt;
       if (x.lw === -2) x.lw = e.lw;
       if (x.type === 'insert' && flatten) {
@@ -711,7 +711,7 @@
     return e;
   };
   E.transform = (e, m) => {
-    if (e.type === 'attdef') { const t = base.transform(AT(e), m); e.p = t.p; e.h = t.h; e.rot = t.rot; return e; }
+    if (e.type === 'attdef') { const t = base.transform(AT(e), m); e.p = t.p; e.h = t.h; e.rot = t.rot; if (t.sk) e.sk = t.sk; else delete e.sk; return e; }
     if (e.type !== 'insert') return base.transform(e, m);
     const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
     const xv = M.vec(m, { x: Math.cos(e.rot || 0) * sx, y: Math.sin(e.rot || 0) * sx });
@@ -923,7 +923,7 @@
     const blk = blockOf(e, doc); if (!blk) return [];
     const m = insMatrix(e, blk); const out = [];
     for (const a of dynEnts(blk, e, doc).concat(xattDefs(e, blk))) if (a.type === 'attdef' && !a.constant) {
-      const t = E.transform(E.clone(attAsText(attPlaced(e, a), attValue(e, a))), m);
+      const t = E.unsk(E.transform(E.clone(attAsText(attPlaced(e, a), attValue(e, a))), m));
       if (!t.layer || t.layer === '0') t.layer = e.layer;
       if (t.color === 'BYBLOCK') t.color = e.color; if (t.tr === 'BYBLOCK') t.tr = e.tr;
       out.push({ a, t });

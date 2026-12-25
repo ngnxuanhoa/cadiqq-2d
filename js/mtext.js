@@ -189,8 +189,9 @@
   }
   /** Các mẩu để vẽ theo toạ độ bản vẽ: { texts: [chữ một dòng, col: màu riêng], lines: [{ a, b, col }] } hoặc null. bold: chữ đậm vẽ hai lần, lệch nhẹ; one: mỗi mẩu một lần (EXPLODE) */
   function parts(e, doc, one) {
-    const R = of(e, doc); if (!R) return null; const r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), P = (x, y) => ({ x: e.p.x + co * x - si * y, y: e.p.y + si * x + co * y }), texts = [];
-    for (const t of R.T) { const mk = (d) => { const q = { type: 'text', p: P(t.x + d, t.y), rot: r, h: t.h, text: t.text, ha: 0, va: 0, wf: t.wf, ob: t.ob, style: t.style, col: t.col }; if (t.fnt) q.fnt = t.fnt; texts.push(q); }; mk(0); if (t.bold && !one) mk(0.04 * t.h); }
+    let R = of(e, doc); if (!R && e.sk && e.type === 'text') { const ob = CAD.SHX ? CAD.SHX.obliqueOf(e, doc) : e.ob || 0; R = { L: [], T: E.textLayout(e).lines.map((l) => ({ x: l.x, y: l.y, text: l.s, h: e.h, wf: e.wf || 1, ob, style: e.style, col: null })) }; } // chữ thường bị giãn, nghiêng: từng dòng
+    if (!R) return null; const r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), K = E.skT(e), P = (x0, y0) => { const { x, y } = K(x0, y0); return { x: e.p.x + co * x - si * y, y: e.p.y + si * x + co * y }; }, texts = [];
+    for (const t of R.T) { const mk = (d) => { const q = { type: 'text', p: P(t.x + d, t.y), rot: r, h: t.h, text: t.text, ha: 0, va: 0, wf: t.wf, ob: t.ob, style: t.style, col: t.col }; if (e.sk) Object.assign(q, E.skText(e.sk, t.wf, t.ob)); if (t.fnt) q.fnt = t.fnt; texts.push(q); }; mk(0); if (t.bold && !one) mk(0.04 * t.h); }
     const lines = R.L.map((l) => ({ a: P(l.x1, l.y1), b: P(l.x2, l.y2), col: l.col })); if (R.fr && !one) for (const s of R.fr) lines.push({ a: P(s[0], s[1]), b: P(s[2], s[3]), col: null }); // khung chữ
     return { texts, lines };
   }
@@ -198,7 +199,7 @@
   const masked = (e) => !!(e.mt && e.type === 'text' && e.mt.bg && (e.mt.bg.f & 3));
   /** Nền che theo toạ độ bản vẽ: { polys: [4 góc], col: màu (null: màu nền bản vẽ), al: độ đục } hoặc null */
   function mask(e, doc) {
-    const R = masked(e) ? of(e, doc) : null; if (!R || !R.bg) return null; const b = e.mt.bg, r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), P = (x, y) => ({ x: e.p.x + co * x - si * y, y: e.p.y + si * x + co * y });
+    const R = masked(e) ? of(e, doc) : null; if (!R || !R.bg) return null; const b = e.mt.bg, r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), K = E.skT(e), P = (x0, y0) => { const { x, y } = K(x0, y0); return { x: e.p.x + co * x - si * y, y: e.p.y + si * x + co * y }; };
     return { polys: R.bg.map((q) => [P(q[0], q[1]), P(q[2], q[1]), P(q[2], q[3]), P(q[0], q[3])]), col: b.f & 2 ? null : b.tc != null ? '#' + (b.tc & 0xffffff).toString(16).padStart(6, '0') : b.c == null || b.c === 256 ? 'BYLAYER' : b.c === 0 ? 'BYBLOCK' : b.c, al: b.tr && (b.tr >>> 24) === 2 ? (b.tr & 255) / 255 : 1 };
   }
   /** Màu của mẩu: màu riêng trong chuỗi, không có thì màu của đối tượng */

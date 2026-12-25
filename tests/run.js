@@ -4256,6 +4256,71 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const d = new CAD.Doc(); CAD.curDoc = d; d.blocks.EL = { name: 'EL', base: P(0, 0), ents: [{ type: 'ellipse', ...L0, bk: 'e', c: P(0, 0), maj: P(6, 0), ratio: 0.5, t1: 0, t2: Math.PI * 2 }] }; const e = d.add({ type: 'insert', ...L0, name: 'EL', p: P(0, 0), sx: 1, sy: 2, rot: 0 }); B.beginRefedit(d, e); ok(d.model[0].type === 'circle' && nr(d.model[0].r, 6), 'elip của khối trông tròn'); B.endEdit(d, true); const x = d.blocks.EL.ents[0]; ok(x.type === 'ellipse' && nr(x.ratio, 0.5, 1e-12) && nr(G.len(x.maj), 6, 1e-9), 'lưu lại vẫn là elip'); }
     CAD.curDoc = null;
   }
+  // 1.6.55: chữ giãn, nghiêng theo khối phóng lệch; chữ xoay, nghiêng trong ô khung tên; ảnh, OLE trong suốt
+  {
+    // 1.6.55: chữ trong tham chiếu khối phóng lệch — số đo từ AutoCAD 2027 (EXPLODE, ATTRIB)
+    const d = new CAD.Doc(); CAD.curDoc = d; const E = CAD.E, B = CAD.Blocks, G = CAD.G, T = (o) => Object.assign({ type: 'text', layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, h: 2, rot: 0, ha: 0, va: 0 }, o);
+    const W = (t) => E.textLayout({ type: 'text', h: 2, text: t }).w;
+    d.blocks.KT = { name: 'KT', base: { x: 0, y: 0 }, ents: [T({ text: 'AAAA', p: { x: 0, y: 0 } }), T({ text: 'BBBB', p: { x: 10, y: 0 }, rot: 0.5 }), T({ text: 'CCCC', p: { x: 20, y: 0 }, rot: 0.5, wf: 0.8, ob: G.deg(0.2) }), T({ text: 'DDDD', p: { x: 30, y: 0 }, rot: 0.5, ha: 1, va: 3 }), T({ text: 'MM\nNN', p: { x: 0, y: 9 }, rot: 0.5, va: 3 })] };
+    const I = (sx, sy, rot = 0, o) => Object.assign({ type: 'insert', name: 'KT', p: { x: 0, y: 0 }, sx, sy, rot, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, id: d.nextId++ }, o);
+    const x = E.explode(I(3, 1, G.rad(17)), d), near = (a, b, e = 1e-5) => Math.abs(a - b) < e;
+    ok('chữ phóng lệch: chữ nằm ngang chỉ giãn', near(x[0].h, 2) && near(x[0].wf, 3) && !x[0].ob && near(x[0].rot, 0.296706));
+    ok('chữ phóng lệch: chữ xoay, cao/rộng/nghiêng như AutoCAD', near(x[1].h, 2.242116) && near(x[1].wf, 2.38707) && near(x[1].ob, G.deg(5.440375 - 2 * Math.PI), 1e-3) && near(x[1].rot, 0.476833) && near(x[1].p.x, 28.689143) && near(x[1].p.y, 8.771151));
+    ok('chữ phóng lệch: có sẵn hệ số rộng, góc nghiêng', near(x[2].wf, 1.909656) && near(x[2].ob, G.deg(5.715237 - 2 * Math.PI), 1e-3) && near(x[2].h, 2.242116));
+    ok('chữ phóng lệch: giữ căn lề và điểm căn', x[3].ha === 1 && x[3].va === 3 && near(x[3].p.x, 86.067428) && near(x[3].p.y, 26.313453));
+    ok('chữ nhiều dòng phóng lệch: phá vỡ thành từng dòng', x.length === 6 && x[4].text === 'MM' && x[5].text === 'NN' && near(x[5].wf, 2.38707));
+    // khung chữ = đúng ảnh của khung chữ trong khối
+    let bad = 0; for (const [a, b, r] of [[3, 1, 0.3], [0.5, 2, 1.2], [-2, 0.6, 0], [1, -2, 2]]) {
+      const e = I(a, b, r), m = B.insMatrix(e, d.blocks.KT), y = B.expand(e, d); d.blocks.KT.ents.forEach((s, i) => {
+        const c0 = E.textCorners(s).map((q) => CAD.M.apply(m, q)), c1 = E.textCorners(y[i]); if (a * b > 0) { if (c0.some((q, k) => G.dist(q, c1[k]) > 1e-9 * 100)) bad++; }
+        const ar = (c) => Math.abs(G.cross(G.sub(c[1], c[0]), G.sub(c[3], c[0]))); if (Math.abs(ar(c0) - ar(c1)) > 1e-7 * ar(c0)) bad++;
+        if (a * b > 0) { const P = CAD.MText.parts(y[i], d); if (s.rot && !P) bad++; if (P && i === 4) { const L = E.textLayout(s).lines; P.texts.forEach((t, k) => { const w = CAD.M.apply(m, G.add(s.p, G.rot({ x: L[k].x, y: L[k].y }, { x: 0, y: 0 }, s.rot))); if (G.dist(w, t.p) > 1e-9 * 100) bad++; }); } }
+      });
+      const w = B.expand(e, d)[1], c = E.textCorners(w); if (E.hitDist(w, G.mid(c[0], c[2]), d) !== 0 || !(E.hitDist(w, { x: 1e4, y: 0 }, d) > 1000)) bad++;
+    }
+    ok('chữ phóng lệch: khung chữ, từng dòng trùng ảnh của khối', bad === 0, bad);
+    // đi và về giữa khối và bản vẽ (REFEDIT)
+    let rt = 0; const MT = T({ text: 'AB\nCD', p: { x: 1, y: 2 }, rot: 0.7, va: 3, style: 'S1', mt: { s: '\\W0.9;AB\\PCD', w: 30, h: 2 }, wf: 0.9 });
+    for (const s of [...d.blocks.KT.ents, MT]) for (const [a, b, r] of [[3, 1, 0.3], [0.5, 2, 1.2], [-2, 0.6, 0.1]]) { const m = B.insMatrix(I(a, b, r), d.blocks.KT), w = CAD.Curves.affineRT(E.clone(s), m), q = CAD.Curves.affineRT(E.clone(w), B.minv(m), true); if (!w.sk && s.rot) rt++; if (q.sk || Math.abs(q.h - s.h) > 1e-9 || q.wf !== s.wf || q.ob !== s.ob || G.dist(q.p, s.p) > 1e-9 || (s.mt && Math.abs(q.mt.w - 30) > 1e-9) || Math.abs(Math.sin((q.rot - s.rot) * (a * b > 0 ? 0.5 : 1))) > 1e-9) rt++; }
+    ok('chữ phóng lệch: REFEDIT đi và về giữ nguyên chữ', rt === 0, rt);
+    { const m = B.insMatrix(I(3, 1, 0), d.blocks.KT), n = CAD.Curves.affineRT(T({ text: 'moi', p: { x: 5, y: 5 }, rot: 0.5 }), B.minv(m), true), w = E.transform(E.clone(n), m), c = E.textCorners(w), c0 = E.textCorners(T({ text: 'moi', p: { x: 5, y: 5 }, rot: 0.5 }));
+      ok('chữ mới viết khi REFEDIT phóng lệch: lưu vào khối rồi hiện lại đúng hình', !n.sk && n.ob && c.every((q, i) => G.dist(q, c0[i]) < 1e-6 || i > 1) && Math.abs(CAD.MText.parts(w, d) ? CAD.MText.parts(w, d).texts[0].ob : 0) < 1e-6); }
+    // thuộc tính: ATTRIB như AutoCAD, đọc lại không sinh cỡ chữ riêng
+    d.blocks.KA = { name: 'KA', base: { x: 0, y: 0 }, ents: [['TA', 0, 0, 1, 0, 0, 0], ['TB', 10, 0.5, 1, 0, 0, 0], ['TC', 20, 0.5, 0.8, 0.2, 1, 3]].map(([tag, X, rot, wf, ob, ha, va]) => ({ type: 'attdef', tag, prompt: tag, def: tag, p: { x: X, y: 0 }, h: 2, rot, wf, ob: G.deg(ob), ha, va, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 })) };
+    const ia = Object.assign(I(3, 1, 0), { name: 'KA', atts: { TA: 'TA', TB: 'TB', TC: 'TC' } }), A = B.attribs(ia, d).map((q) => q.t);
+    ok('thuộc tính trong tham chiếu phóng lệch như ATTRIB của AutoCAD', near(A[0].wf, 3) && near(A[1].h, 2.242116) && near(A[1].wf, 2.38707) && near(A[2].wf, 1.909656) && near(A[2].ob, G.deg(5.715237 - 2 * Math.PI), 1e-3) && near(A[2].p.x, 60) && !A.some((t) => t.sk));
+    d.model.push(ia, I(3, 1, 0.2)); for (const v of ['R12', 'R2018']) { const d2 = new CAD.Doc(); CAD.DXF.load(d2, CAD.DXF.save(d, { version: v })); const e2 = d2.model.find((e) => e.name === 'KA');
+    ok(!!e2 && !e2.attFit && !e2.attPos, v + ': thuộc tính phóng lệch ghi, đọc lại không đổi — ' + JSON.stringify(e2 && [e2.attFit, e2.attPos])); }
+    { const q = new CAD.Doc(); CAD.curDoc = q; q.blocks.KT = d.blocks.KT; for (const y of B.expand(I(3, 1, 0.2), d)) q.model.push(Object.assign(E.clone(y), { id: q.nextId++ })); const L = E.textCorners(q.model[1]); for (const v of ['R12', 'R2018']) { const z = new CAD.Doc(); CAD.DXF.load(z, CAD.DXF.save(q, { version: v })); const t = z.model.find((e) => e.text === 'BBBB'); ok(!!t && Math.abs(t.wf - 2.38707) < 1e-4 && Math.abs(Math.tan(t.ob * Math.PI / 180) + 1.12199) < 1e-3, v + ': chữ chép ra ngoài khối giữ độ giãn, nghiêng'); } }
+  }
+  { // 1.6.55: chữ xoay, chữ nghiêng trong ô khung tên tự co
+    const X = CAD.Layout.TBT, V = CAD.Commands.vars, f0 = V.tbFit, E = CAD.E, B = CAD.Blocks, long = 'CONG TRINH NHA XUONG SO HAI KHU CONG NGHIEP PHIA NAM';
+    const mk = (A, w = 100, h = 60) => { const d = new CAD.Doc(); CAD.curDoc = d; const L = (a, b, c, e) => ({ type: 'line', layer: '0', p1: { x: a, y: b }, p2: { x: c, y: e } }); B.define(d, 'KX', { x: 0, y: 0 }, [L(0, 0, w, 0), L(w, 0, w, h), L(w, h, 0, h), L(0, h, 0, 0), L(-300, -300, 400, -300), L(400, -300, 400, 400), L(400, 400, -300, 400), L(-300, 400, -300, -300), Object.assign({ type: 'attdef', tag: 'A', def: 'X', h: 5, rot: 0, ha: 0, va: 0, layer: '0' }, A)]); const e = d.add({ type: 'insert', name: 'KX', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, atts: { A: 'X' } }); return [d, e]; };
+    // góc thật của chữ, kể cả phần đầu chữ nghiêng thò ra
+    const quad = (t, d) => { const L = E.textLayout(t), k = Math.tan((t.ob || 0) * Math.PI / 180), x0 = Math.min(...L.lines.map((l) => l.x)), x1 = Math.max(...L.lines.map((l) => l.x + l.w)), y = L.lines[0].y; return [[x0, y], [x1, y], [x1 + k * t.h, y + t.h], [x0 + k * t.h, y + t.h]].map(([a, b]) => CAD.G.add(t.p, CAD.G.rot({ x: a, y: b }, { x: 0, y: 0 }, t.rot || 0))); };
+    const inside = (o, w = 100, h = 60) => quad(o.t).every((q) => q.x > -1e-6 && q.x < w + 1e-6 && q.y > -1e-6 && q.y < h + 1e-6);
+    for (const [n, A, w, h] of [['dọc 90°', { p: { x: 50, y: 4 }, rot: Math.PI / 2 }], ['dọc 270°, căn giữa', { p: { x: 50, y: 30 }, rot: 1.5 * Math.PI, ha: 1, va: 2 }], ['ngược 180°, căn phải', { p: { x: 5, y: 30 }, rot: Math.PI, ha: 2 }], ['xoay 30°', { p: { x: 8, y: 8 }, rot: Math.PI / 6 }], ['xoay -20°, căn giữa', { p: { x: 50, y: 30 }, rot: -Math.PI / 9, ha: 1, va: 2 }], ['nghiêng 30°', { p: { x: 4, y: 20 }, ob: 30 }], ['nghiêng -30°, căn phải', { p: { x: 95, y: 20 }, ob: -30, ha: 2 }], ['nghiêng 40°, căn giữa', { p: { x: 50, y: 20 }, ob: 40, ha: 1 }], ['dọc, nghiêng 15°', { p: { x: 50, y: 4 }, rot: Math.PI / 2, ob: 15 }]]) {
+      const [d, e] = mk(A); V.tbFit = 's'; X.set(d, e, [[X.items(d, e)[0], long]]); const o = X.items(d, e)[0]; ok(!!e.attFit && inside(o) && o.text === long, 'tự co chữ ' + n + ' — ' + JSON.stringify(e.attFit)); const len = E.textLayout(o.t).w; ok(len > 0.4 * (/dọc/.test(n) ? 60 : 80), 'chữ ' + n + ' vẫn dùng gần hết ô — ' + len.toFixed(1));
+      X.set(d, e, [[o, 'AB']]); ok(!e.attFit, 'chữ ' + n + ' ngắn lại: về cỡ cũ');
+    }
+    { const [d, e] = mk({ p: { x: 40, y: 4 }, rot: Math.PI / 2 }); V.tbFit = 'w'; X.set(d, e, [[X.items(d, e)[0], long]]); const o = X.items(d, e)[0]; ok(o.text.includes('\n') && o.box.minx > -1e-6 && o.box.maxx < 100 && o.box.miny > -1e-6 && o.box.maxy < 60 + 1e-6, 'chữ dọc: xuống dòng, nằm trong ô'); }
+    { const [d, e] = mk({ p: { x: 4, y: 40 }, ob: 20 }); V.tbFit = 'w'; X.set(d, e, [[X.items(d, e)[0], long]]); const o = X.items(d, e)[0]; ok(o.text.includes('\n') && E.textLayout(o.t).w + o.t.h * Math.tan(Math.PI / 9) < 96, 'chữ nghiêng: xuống dòng chừa phần đầu chữ thò ra'); }
+    { const [d, e] = mk({ p: { x: 8, y: 8 }, rot: Math.PI / 6 }); V.tbFit = 'w'; X.set(d, e, [[X.items(d, e)[0], long]]); ok(!X.items(d, e)[0].text.includes('\n') && inside(X.items(d, e)[0]), 'chữ xoay góc bất kỳ: chỉ co, không xuống dòng'); }
+    { const [d, e] = mk({ p: { x: 4, y: 20 }, rot: Math.PI / 2 }); d.blocks.KX.ents.push({ type: 'text', text: 'NHAN', p: { x: 1, y: 45 }, h: 4, rot: 0, layer: '0' }); V.tbFit = 's'; d.blockVer++; X.set(d, e, [[X.items(d, e).find((q) => q.tag), long]]); const o = X.items(d, e).find((q) => q.tag); ok(o.box.maxy < 45, 'chữ dọc không đè lên chữ khác trong ô'); }
+    V.tbFit = f0; CAD.curDoc = null;
+  }
+  { // góc nghiêng âm: ghi 275…360 như AutoCAD, đọc về số âm; độ trong suốt của ảnh, OLE
+    const d = new CAD.Doc(); CAD.curDoc = d; const E = CAD.E, L = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }; d.add({ type: 'text', ...L, p: { x: 0, y: 0 }, h: 2, rot: 0, ha: 0, va: 0, text: 'NG', ob: -20 });
+    for (const v of ['R12', 'R2018']) { const s = CAD.DXF.save(d, { version: v }), q = new CAD.Doc(); CAD.DXF.load(q, s); ok(/\n\s*51\r?\n\s*340/.test(s) && q.model[0].ob === -20, v + ': góc nghiêng âm ghi thành 340°, đọc lại -20°'); }
+    if (CAD.DWGRS && CAD.DWGRS.available) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: 'AC1032' })); ok(Math.abs(q.model[0].ob + 20) < 1e-6, 'DWG: góc nghiêng âm'); }
+    const hx = (c, x, y, s) => ({ type: 'hatch', layer: '0', color: c, pat: 'SOLID', loops: [[[x, y], [x + s, y], [x + s, y + s], [x, y + s]].map(([a, b]) => ({ x: a, y: b, b: 0 }))] });
+    d.blocks['*U1'] = { name: '*U1', base: { x: 0, y: 0 }, ents: [hx('#ffffff', 0, 0, 30), hx('#2050d0', 5, 5, 10)] }; d.blocks.VO = { name: 'VO', base: { x: 0, y: 0 }, ents: [{ type: 'insert', ...L, name: '*U1', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, tr: 40, ole: { hex: '', n: 2 } }] }; d.blockVer = (d.blockVer || 0) + 1;
+    const o = d.add({ type: 'insert', ...L, name: '*U1', p: { x: 50, y: 0 }, sx: 1, sy: 1, rot: 0, tr: 50, ole: { hex: '', n: 2 } }), im = d.add({ type: 'image', ...L, p: { x: 100, y: 0 }, u: { x: 1, y: 0 }, v: { x: 0, y: 1 }, px: { x: 10, y: 10 }, path: 'khong-co.png', fl: 7, br: 50, cn: 50, fd: 0, tr: 60 });
+    const V = Object.create(CAD.View.prototype); V.doc = d; const g = (q) => (V.toSVG(null, null, q).match(/<g opacity="[\d.]+">/g) || []).join(); ok(g() === '<g opacity="0.4">,<g opacity="0.5">', 'in: OLE trong suốt pha một lần cho cả nhóm, ảnh theo đối tượng — ' + g()); ok(g({ noTr: true }) === '', 'in: tắt độ trong suốt');
+    d._noTr = true; ok(d.trOf(o) === 0 && d.paintOf(o).length === 7, 'vẽ cả nhóm đục trước khi pha'); d._noTr = false; ok(d.trOf(o) === 50 && d.trOf(im) === 60, 'độ trong suốt của OLE, ảnh');
+    ok(CAD.Blocks.expand({ type: 'insert', ...L, name: 'VO', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 }, d).every((x) => x.tr === 40), 'OLE trong khối: nội dung theo độ trong suốt của OLE'); delete o.tr; d.layers[0].tr = 30; ok(d.trOf(o) === 30 && /opacity="0.7"/.test(g()), 'OLE, ảnh theo độ trong suốt của layer'); delete d.layers[0].tr;
+    { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save(d, { version: 'R2018' })); ok(q.model.find((e) => e.type === 'image').tr === 60, 'DXF: giữ độ trong suốt của ảnh'); } CAD.curDoc = null;
+  }
   // 1.6.54: lấp đảo nằm cùng khối với biên ngoài vẫn giữ liên kết; đổi nhiều mặt cắt cùng lúc
   {
     console.log('— Mặt cắt: lấp đảo của khối, đổi nhiều mặt cắt');
