@@ -1737,6 +1737,18 @@
       this.modal('Kiểu chữ (STYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('STYLE', () => Y.setTexts(app.doc, work, st.n)); }, true]]);
     }
 
+    /** Thiết lập OVERKILL; o: thiết lập đang dùng (sửa khi bấm OK), run(): chạy */
+    overkillDialog(ids, o, run) {
+      const app = this.app, O = CAD.Overkill,
+        tol = h('input', { type: 'number', step: 'any', min: 0, value: o.tol }), chk = (on, lbl, css) => { const i = h('input', { type: 'checkbox' }); i.checked = !!on; return { i, el: h('label', { class: 'chk', style: 'margin:5px 0;' + (css || '') }, i, h('span', {}, lbl)) }; };
+      const NM = { Color: 'Màu', LAyer: 'Layer', Ltype: 'Kiểu đường', ltScale: 'Tỉ lệ kiểu đường', LWeight: 'Bề dày nét', TRansparency: 'Độ trong suốt' }, P = Object.keys(O.PROPS).map((k) => [k, chk(o.ignore.includes(k), NM[k])]);
+      const C = { pl: chk(o.pl, 'Dọn đa tuyến và xét từng cạnh của nó'), keep: chk(o.keep, 'Giữ nguyên đa tuyến, không cắt hay kéo dài', 'margin-left:20px'), part: chk(o.part, 'Gộp đoạn thẳng, cung, cung elip chồng nhau một phần'), end: chk(o.end, 'Gộp các đoạn nối tiếp nhau'), assoc: chk(o.assoc, 'Giữ đối tượng đang được mặt cắt, ràng buộc liên kết') };
+      const info = h('div', { class: 'muted', style: 'margin-top:8px;min-height:18px' }), get = () => { const v = parseFloat(tol.value); return v >= 0 ? { tol: v, ignore: P.filter(([, c]) => c.i.checked).map(([k]) => k), ...Object.fromEntries(Object.entries(C).map(([k, c]) => [k, c.i.checked])) } : null; };
+      const show = () => { C.keep.i.disabled = !C.pl.i.checked; const v = get(); if (!v) { info.textContent = CAD.t('Dung sai không được âm.'); return; } if (ids.length > 5000) { info.textContent = CAD.t(`Đã chọn ${ids.length} đối tượng.`); return; } const r = O.run(ids.map((id) => app.doc.get(id)).filter(Boolean), v, app.doc); info.textContent = CAD.t(`Đã chọn ${ids.length} đối tượng: ${r.dup} trùng, ${r.over} đoạn chồng hoặc nối tiếp.`); };
+      const cat = (t) => h('div', { class: 'cat', style: 'margin:10px 0 4px;color:var(--muted)' }, t), body = h('div', { style: 'min-width:400px' }, h('div', { class: 'field' }, h('label', {}, 'Dung sai'), tol), cat('Bỏ qua thuộc tính khi so sánh'), h('div', { class: 'grid2' }, ...P.map(([, c]) => c.el)), cat('Tuỳ chọn'), ...['pl', 'keep', 'part', 'end', 'assoc'].map((k) => C[k].el), info);
+      body.addEventListener('change', show); show();
+      this.modal('Xoá đối tượng trùng (OVERKILL)', body, [['Huỷ'], ['OK', () => { const v = get(); if (!v) { tol.focus(); return false; } Object.assign(o, v); setTimeout(run, 0); }, true]]);
+    }
     /** Soạn nội dung chữ của MLEADER */
     mleaderText(e) {
       const app = this.app, d = app.doc, t = CAD.MLeader.textOf(e, d); if (!t || !d.isEditable(e)) { if (t) app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; } t.layer = e.layer; t.color = e.color; const q = /^\\pxq[lcr];/.exec(t.mt.s); if (q) t.mt.s = t.mt.s.slice(q[0].length);

@@ -918,8 +918,22 @@
 
   /* ---------- OVERKILL / PLOUTLINE ---------- */
   const okOpt = Object.assign({}, CAD.Overkill.DEF, { ignore: [] });
-  def('OVERKILL', ['-OVERKILL'], 'Xoá đối tượng trùng, gộp đoạn thẳng, cung chồng nhau hoặc nối tiếp, dọn đa tuyến', function* (cad) {
-    const O = CAD.Overkill, o = okOpt, all = (yield S()) || []; let ids = editableIds(cad, all); if (!ids.length) return; if (all.length > ids.length) cad.print(`Bỏ qua ${all.length - ids.length} đối tượng trên layer khoá.`); const yn = (v) => CAD.t(v ? 'Có' : 'Không'), ask = function* (q, k) { const v = yield K(q, ['Yes', 'No'], { def: o[k] ? 'Yes' : 'No' }); if (v) o[k] = v === 'Yes'; };
+  let okLoaded = false;
+  /** Thiết lập OVERKILL dùng chung cho hộp thoại và dòng lệnh, nhớ giữa các lần mở phần mềm */
+  function okLoad() { if (okLoaded) return; okLoaded = true; try { const s = JSON.parse(localStorage.getItem('cadiqq.overkill')), D0 = CAD.Overkill.DEF; if (s) for (const k in D0) if (typeof s[k] === typeof D0[k] && (k !== 'ignore' || Array.isArray(s[k]))) okOpt[k] = k === 'ignore' ? s[k].filter((x) => CAD.Overkill.PROPS[x]) : s[k]; if (!(okOpt.tol >= 0)) okOpt.tol = D0.tol; } catch (e) { /* chưa lưu */ } }
+  function okSave() { try { localStorage.setItem('cadiqq.overkill', JSON.stringify(okOpt)); } catch (e) { /* không lưu được */ } }
+  /** Chạy OVERKILL trên các đối tượng ids theo thiết lập okOpt */
+  function overkillRun(cad, ids) {
+    if (cad.ui) okSave();
+    const O = CAD.Overkill, o = okOpt, n0 = ids.length, d = cad.doc; let r = O.run(ids.map((id) => d.get(id)), o, d), dup = r.dup, over = r.over; if (!r.del.length && !r.set.length && !r.add.length) { cad.print('Không có đối tượng trùng hay chồng nhau.'); return; }
+    let n1 = n0; cad.commit('OVERKILL', () => { for (let k = 0; ; k++) { const had = new Set(d.entities.map((e) => e.id)); O.apply(d, r); const neu = r.add.length ? d.entities.filter((e) => !had.has(e.id)).map((e) => e.id) : []; ids = [...ids.filter((id) => d.get(id)), ...neu]; if (k > 2 || ids.length > 30000) break; r = O.run(ids.map((id) => d.get(id)), o, d); if (!r.del.length && !r.set.length && !r.add.length) break; dup += r.dup; over += r.over; } n1 = ids.length; });
+    cad.print(CAD.t(`Đã xoá ${dup} đối tượng trùng, gộp ${over} đoạn chồng hoặc nối tiếp: còn ${n1} trong ${n0} đối tượng.`), 'ok');
+  }
+  const okDesc = 'Xoá đối tượng trùng, gộp đoạn thẳng, cung, cung elip chồng nhau hoặc nối tiếp, dọn đa tuyến';
+  function* overkillCmd(cad, dlg) {
+    if (cad.ui) okLoad();
+    const O = CAD.Overkill, o = okOpt, all = (yield S()) || []; let ids = editableIds(cad, all); if (!ids.length) return; if (all.length > ids.length) cad.print(`Bỏ qua ${all.length - ids.length} đối tượng trên layer khoá.`);
+    if (dlg && cad.ui && cad.ui.overkillDialog) { cad.ui.overkillDialog(ids, o, () => overkillRun(cad, ids.filter((id) => cad.doc.get(id)))); return; } const yn = (v) => CAD.t(v ? 'Có' : 'Không'), ask = function* (q, k) { const v = yield K(q, ['Yes', 'No'], { def: o[k] ? 'Yes' : 'No' }); if (v) o[k] = v === 'Yes'; };
     for (;;) {
       cad.print(CAD.t(`Dung sai ${o.tol}; bỏ qua khi so: ${o.ignore.length ? o.ignore.map((k) => k.toUpperCase()).join(', ') : CAD.t('không')}; dọn đa tuyến: ${yn(o.pl)}; gộp chồng một phần: ${yn(o.part)}; gộp nối tiếp: ${yn(o.end)}; giữ nguyên đa tuyến: ${yn(o.keep)}; giữ đối tượng đang liên kết: ${yn(o.assoc)}`));
       const k = yield K('Đổi thiết lập, hoặc Enter để chạy', ['Done', 'Ignore', 'tOlerance', 'Plines', 'parTial', 'Endtoend', 'Maintain', 'Associativity'], { def: 'Done' }); if (!k || k === 'Done') break;
@@ -927,10 +941,10 @@
       else if (k === 'Ignore') { const P = Object.keys(O.PROPS); for (;;) { const v = yield K('Bỏ qua thuộc tính nào khi so sánh (chọn lại để bật, tắt; Enter: xong)', ['None', 'All', ...P]); if (!v) break; o.ignore = v === 'None' ? [] : v === 'All' ? P : o.ignore.includes(v) ? o.ignore.filter((x) => x !== v) : [...o.ignore, v]; cad.print(CAD.t('Bỏ qua: ') + (o.ignore.map((x) => x.toUpperCase()).join(', ') || CAD.t('không'))); if (v === 'None' || v === 'All') break; } }
       else if (k === 'Plines') yield* ask('Dọn đa tuyến và xét từng cạnh của nó?', 'pl'); else if (k === 'parTial') yield* ask('Gộp các đoạn chồng nhau một phần?', 'part'); else if (k === 'Endtoend') yield* ask('Gộp các đoạn thẳng hàng nối tiếp nhau?', 'end'); else if (k === 'Maintain') yield* ask('Giữ nguyên đa tuyến, không cắt hay kéo dài?', 'keep'); else yield* ask('Giữ đối tượng đang được mặt cắt, ràng buộc liên kết?', 'assoc');
     }
-    const n0 = ids.length, d = cad.doc; let r = O.run(ids.map((id) => d.get(id)), o, d), dup = r.dup, over = r.over; if (!r.del.length && !r.set.length && !r.add.length) { cad.print('Không có đối tượng trùng hay chồng nhau.'); return; }
-    let n1 = n0; cad.commit('OVERKILL', () => { for (let k = 0; ; k++) { const had = new Set(d.entities.map((e) => e.id)); O.apply(d, r); const neu = r.add.length ? d.entities.filter((e) => !had.has(e.id)).map((e) => e.id) : []; ids = [...ids.filter((id) => d.get(id)), ...neu]; if (k > 2 || ids.length > 30000) break; r = O.run(ids.map((id) => d.get(id)), o, d); if (!r.del.length && !r.set.length && !r.add.length) break; dup += r.dup; over += r.over; } n1 = ids.length; });
-    cad.print(CAD.t(`Đã xoá ${dup} đối tượng trùng, gộp ${over} đoạn chồng hoặc nối tiếp: còn ${n1} trong ${n0} đối tượng.`), 'ok');
-  });
+    overkillRun(cad, ids);
+  }
+  def('OVERKILL', [], okDesc, function* (cad) { yield* overkillCmd(cad, true); });
+  def('-OVERKILL', [], 'OVERKILL ở dòng lệnh', function* (cad) { yield* overkillCmd(cad, false); });
   def('PLOUTLINE', ['WPOUTLINE'], 'Đổi đa tuyến có bề rộng thành đường bao kín viền quanh phần tô', function* (cad) {
     const d = cad.doc, ids = editableIds(cad, (yield S()) || []).filter((id) => E.PW.has(d.get(id))); if (!ids.length) { cad.print('Cần chọn đa tuyến có bề rộng.', 'err'); return; }
     const k = yield K('Xoá đa tuyến gốc?', ['Yes', 'No'], { def: 'Yes' }); if (!k) return; const made = [], done = []; let bad = 0;
@@ -1310,7 +1324,7 @@
     let multi = false;
     for (;;) {
       cad.print(F ? `Bán kính hiện tại = ${G.fmt(vars.filletR)}` : `Khoảng vát hiện tại: D1 = ${G.fmt(vars.chamferD1)}, D2 = ${G.fmt(vars.chamferD2)}`);
-      const r1 = yield ENT(F ? 'Chọn đối tượng thứ nhất (đoạn thẳng, cạnh đa tuyến, cung, đường tròn, elip, spline)' : 'Chọn cạnh thứ nhất (đoạn thẳng hoặc cạnh đa tuyến)', { keywords: [F ? 'Radius' : 'Distance', 'Polyline', 'Multiple'], filter: F ? filletFilter : edgeFilter });
+      const r1 = yield ENT(F ? 'Chọn đối tượng thứ nhất (đoạn thẳng, cạnh đa tuyến, cung, đường tròn, elip, spline)' : 'Chọn đối tượng thứ nhất để vát (đoạn thẳng, cạnh đa tuyến, cung, đường tròn, elip, spline)', { keywords: [F ? 'Radius' : 'Distance', 'Polyline', 'Multiple'], filter: filletFilter });
       if (r1 === 'Radius') { const r = yield D('Bán kính bo:', { def: vars.filletR }); if (typeof r === 'number' && r >= 0) vars.filletR = r; continue; }
       if (r1 === 'Distance') {
         const a = yield D('Khoảng vát thứ nhất:', { def: vars.chamferD1 }); if (typeof a !== 'number') return; vars.chamferD1 = a;
@@ -1324,7 +1338,7 @@
       }
       if (!r1) return;
       const a = pickEdge(r1); if (!a || a.arcSeg) { cad.print('Cạnh đã chọn là cung tròn, chỉ bo/vát được cạnh thẳng.', 'err'); continue; }
-      const r2 = yield ENT(F ? 'Chọn đối tượng thứ hai:' : 'Chọn cạnh thứ hai:', { filter: F ? filletFilter : edgeFilter }); if (!r2) return;
+      const r2 = yield ENT('Chọn đối tượng thứ hai:', { filter: filletFilter }); if (!r2) return;
       const b = pickEdge(r2); if (!b || b.arcSeg) { cad.print('Cạnh đã chọn là cung tròn, chỉ bo/vát được cạnh thẳng.', 'err'); if (multi) continue; return; }
       let msg = null;
       if (a.e === b.e && a.e.type === 'pline') { // hai cạnh của cùng một đa tuyến (vd. góc hình chữ nhật)
@@ -1342,11 +1356,11 @@
         }
       } else if (a.e === b.e) msg = 'Hãy chọn hai đối tượng khác nhau.';
       else if (a.curve || b.curve) { // có đường cong: tìm cung tiếp xúc với cả hai
-        const f = CAD.Curves.filletCurves(a, b, vars.filletR), far = (ed, k) => (k.dir > 0 ? ed.p2 : ed.p1);
+        const f = F ? CAD.Curves.filletCurves(a, b, vars.filletR) : CAD.Curves.chamferCurves(a, b, vars.chamferD1, vars.chamferD2), far = (ed, k) => (k.dir > 0 ? ed.p2 : ed.p1);
         const put = (ed, k, T) => (ed.e.type === 'pline' ? setEdgeEnd(ed, G.copy(far(ed, k)), T) : CAD.Curves.applyKeep(ed.e, k, T));
-        if (!f) msg = 'Không bo được với bán kính này.';
+        if (!f) msg = F ? 'Không bo được với bán kính này.' : 'Hai đường không cắt nhau, không có góc để vát.'; else if (f === 'LONG') msg = 'Khoảng vát quá lớn so với cạnh.';
         else if (![[a, f.k1, f.T1], [b, f.k2, f.T2]].every(([ed, k, T]) => put({ ...ed, e: E.clone(ed.e) }, k, T))) msg = 'Với đa tuyến, chỉ bo/vát được cạnh đầu hoặc cạnh cuối của đa tuyến hở với đối tượng khác (hoặc hai cạnh kề nhau của cùng đa tuyến).';
-        else cad.commit(name, () => { cad.doc.touch(a.e); cad.doc.touch(b.e); put(a, f.k1, f.T1); put(b, f.k2, f.T2); if (f.arc) cad.doc.add(Object.assign(mk.arc(f.arc.c, f.arc.r, f.arc.a1, f.arc.a2), { layer: a.e.layer }), true); cad.doc.emit('change'); });
+        else cad.commit(name, () => { cad.doc.touch(a.e); cad.doc.touch(b.e); put(a, f.k1, f.T1); put(b, f.k2, f.T2); if (f.arc) cad.doc.add(Object.assign(mk.arc(f.arc.c, f.arc.r, f.arc.a1, f.arc.a2), { layer: a.e.layer }), true); if (!F && !G.eq(f.T1, f.T2)) cad.doc.add(Object.assign(mk.line(f.T1, f.T2), { layer: a.e.layer }), true); cad.doc.emit('change'); });
       }
       else {
         const c = corner(a, a.pt, b, b.pt);
@@ -1380,7 +1394,7 @@
     }
   }
   def('FILLET', ['F'], 'Bo tròn góc (đoạn thẳng, cạnh đa tuyến, cung, đường tròn, elip, spline)', function* (cad) { yield* cornerCmd(cad, 'F'); });
-  def('CHAMFER', ['CHA'], 'Vát góc (đoạn thẳng, cạnh đa tuyến, hình chữ nhật)', function* (cad) { yield* cornerCmd(cad, 'C'); });
+  def('CHAMFER', ['CHA'], 'Vát góc (đoạn thẳng, cạnh đa tuyến, cung, đường tròn, elip, spline)', function* (cad) { yield* cornerCmd(cad, 'C'); });
 
   /** Đảo chiều đa tuyến: hình không đổi, thứ tự đỉnh, độ phình và bề rộng từng cạnh đảo theo */
   function reversePline(e) {

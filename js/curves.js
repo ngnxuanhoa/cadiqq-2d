@@ -592,9 +592,26 @@
         const s = -k1.dir * G.cross(G.sub(T1, C), I.d(t)), z = k2.dir * G.cross(G.sub(T2, C), J.d(w)); if (!(s * z > 0) || G.eq(T1, T2, 1e-9 * sz)) continue; // cung phải nối trơn với cả hai phần giữ lại
         const u = G.normAng(G.ang(C, T1)), v = G.normAng(G.ang(C, T2)); arc = { type: 'arc', c: C, r: R, a1: s > 0 ? u : v, a2: s > 0 ? v : u }; if (G.sweep(arc.a1, arc.a2) > Math.PI + 1e-9) sc += 4 * R;
       }
-      if (!best || sc < best.sc) best = { sc, T1, T2, arc, k1, k2 };
+      if (!best || sc < best.sc) best = { sc, T1, T2, arc, k1, k2, t, w, I, J };
     }
     return best;
+  }
+  const GL5 = [[0, 128 / 225], [0.5384693101056831, 0.47862867049936647], [-0.5384693101056831, 0.47862867049936647], [0.906179845938664, 0.23692688505618908], [-0.906179845938664, 0.23692688505618908]];
+  /** Tham số cách t một đoạn dài d dọc theo đường I về phía tham số end; null khi đoạn còn lại không dài hơn d */
+  function walk(I, t, end, d) {
+    if (d <= 1e-12) return t; const g = end > t ? 1 : -1, N = 48, B = [...new Set([...Array.from({ length: N + 1 }, (_, i) => t + (end - t) * i / N), ...I.us.filter((u) => (u - t) * g > 0 && (end - u) * g > 0)])].sort((a, b) => (a - b) * g);
+    const len = (a, b) => { const m = (a + b) / 2, h = (b - a) / 2; return Math.abs(h) * GL5.reduce((s, [x, w]) => s + w * G.len(I.d(m + h * x)), 0); }; let L = 0;
+    for (let i = 0; i + 1 < B.length; i++) { const l = len(B[i], B[i + 1]); if (L + l > d) { let a = B[i], b = B[i + 1]; for (let k = 0; k < 60; k++) { const m = (a + b) / 2; if (L + len(B[i], m) > d) b = m; else a = m; } return (a + b) / 2; } L += l; }
+    return null;
+  }
+  /** CHAMFER có đường cong: góc là giao điểm, khoảng vát đo theo chiều dài đường (đoạn thẳng thì như AutoCAD). Trả về { T1, T2, k1, k2 }, null: không có giao, 'LONG': khoảng vát dài hơn đường */
+  function chamferCurves(a, b, d1, d2) {
+    const f = filletCurves(a, b, 0); if (!f) return null;
+    const cut = (I, t, k, d) => {
+      const full = k.a == null, u = walk(I, full ? t : k.dir > 0 ? k.a : k.b, full ? t + k.dir * (I.hi - I.lo) : k.dir > 0 ? k.b : k.a, d); if (u == null) return null;
+      const h = I.hi - I.lo; return { T: I.pt(full ? I.lo + (((u - I.lo) % h) + h) % h : u), k: full ? k : Object.assign({}, k, k.dir > 0 ? { a: u } : { b: u }) };
+    };
+    const p = cut(f.I, f.t, f.k1, d1), q = cut(f.J, f.w, f.k2, d2); return p && q ? { T1: p.T, T2: q.T, k1: p.k, k2: q.k } : 'LONG';
   }
   /** Áp phần giữ lại của filletCurves lên đối tượng (không phải đa tuyến) */
   function applyKeep(e, k, T) {
@@ -728,7 +745,7 @@
     return items;
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
-  Object.assign(CV, { filletCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
+  Object.assign(CV, { filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
   Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve, basisAll });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */

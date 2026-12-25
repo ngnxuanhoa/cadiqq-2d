@@ -1,12 +1,12 @@
 /* CADIQQ 2D - OVERKILL: xoá đối tượng trùng, gộp các đoạn thẳng, cung chồng nhau hoặc nối tiếp nhau, dọn đa tuyến.
    Quy tắc đo từ AutoCAD 2027: đoạn nằm trọn trong đoạn khác thì bỏ; chồng một phần thì kéo dài đoạn bắt đầu trước (cạnh giữa của đa tuyến:
-   tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. */
+   tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn). */
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E, TAU = G.TAU;
   const DEF = { tol: 1e-6, ignore: [], pl: true, part: true, end: true, keep: false, assoc: true };
   const PROPS = { Color: ['color'], LAyer: ['layer'], Ltype: ['lt'], ltScale: ['lts'], LWeight: ['lw'], TRansparency: ['tr'] };
-  const GEO = { line: ['p1', 'p2'], arc: ['c', 'r', 'a1', 'a2'], circle: ['c', 'r'], pline: ['pts', 'closed'] }, SKIP = new Set(['id', 'bg', 'bsig', 'type']);
+  const GEO = { line: ['p1', 'p2'], arc: ['c', 'r', 'a1', 'a2'], circle: ['c', 'r'], ellipse: ['c', 'maj', 'ratio', 't1', 't2'], pline: ['pts', 'closed'] }, SKIP = new Set(['id', 'bg', 'bsig', 'type']);
   const flat = (v) => v == null || /^bylayer$/i.test(v) ? '' : v;
   /** Khoá thuộc tính (không gồm hình): chỉ đối tượng cùng khoá mới được so */
   function propKey(e, ign, geo) { const o = []; for (const k of Object.keys(e).sort()) { if (SKIP.has(k) || ign.has(k) || (geo && geo.includes(k))) continue; const v = flat(e[k]); if (v !== '' && v !== false) o.push(k, v); } return JSON.stringify(o); }
@@ -17,12 +17,19 @@
   }
   const near = (a, b, t) => Math.abs(a.x - b.x) <= t && Math.abs(a.y - b.y) <= t && Math.hypot(a.x - b.x, a.y - b.y) <= t;
   const angNear = (a, b, t) => { const d = G.normAng(a - b); return d <= t || d >= TAU - t; };
+  /** Elip → { maj, b, s, w, mf }: trục lớn quay về một phía của một hướng lệch hẳn khỏi các góc hay gặp (mf: đã đổi chiều, tham số dời nửa vòng) để so hai elip vẽ ngược trục */
+  function ellOf(e) {
+    const a = G.len(e.maj), mf = e.maj.x * 0.7955 + e.maj.y * 0.606 < 0, full = CAD.Curves.eFull(e);
+    return { maj: mf ? { x: -e.maj.x, y: -e.maj.y } : { x: e.maj.x, y: e.maj.y }, q: a * e.ratio, r: a, c: e.c, mf, s: full ? 0 : G.normAng(e.t1 + (mf ? Math.PI : 0)), w: full ? TAU : CAD.Curves.eSweep(e) };
+  }
+  const ellSame = (a, b, t) => near(a.c, b.c, t) && near(a.maj, b.maj, t) && Math.abs(a.q - b.q) <= t;
   const revPl = (e) => { const o = E.clone(e); CAD.reversePline(o); return o; };
   const revSp = (e) => { const o = E.clone(e), k = o.knots, s = k[0] + k[k.length - 1]; o.knots = k.map((x) => s - x).reverse(); o.ctrl.reverse(); if (o.w) o.w.reverse(); return o; };
   /** Hai đối tượng cùng loại, cùng thuộc tính có trùng hình không (không kể chiều vẽ) */
   function twin(a, b, tol) {
     const t = a.type; if (t === 'line') return (near(a.p1, b.p1, tol) && near(a.p2, b.p2, tol)) || (near(a.p1, b.p2, tol) && near(a.p2, b.p1, tol));
     if (t === 'circle') return near(a.c, b.c, tol) && Math.abs(a.r - b.r) <= tol; if (t === 'arc') return near(a.c, b.c, tol) && Math.abs(a.r - b.r) <= tol && angNear(a.a1, b.a1, tol / a.r) && angNear(a.a2, b.a2, tol / a.r);
+    if (t === 'ellipse') { const p = ellOf(a), q = ellOf(b), f = tol / p.r; return ellSame(p, q, tol) && Math.abs(p.w - q.w) <= 2 * f && (p.w >= TAU - f || (angNear(p.s, q.s, f) && angNear(p.s + p.w, q.s + q.w, f))); }
     if (t === 'pline') {
       if (!a.closed !== !b.closed || a.pts.length !== b.pts.length) return false; const n = a.pts.length, eq = (p, q, last) => near(p, q, tol) && (last || (Math.abs((p.b || 0) - (q.b || 0)) <= 1e-6 && same(p.sw, q.sw, tol) && same(p.ew, q.ew, tol)));
       for (const B of [b.pts, revPl(b).pts]) for (let s = 0; s < (a.closed ? n : 1); s++) { let i = 0; while (i < n && eq(a.pts[i], B[(i + s) % n], !a.closed && i === n - 1)) i++; if (i === n) return true; } return false;
@@ -64,22 +71,22 @@
     const flatZ = (e) => !e.tz && !e.ldr && (!e.zr || (Array.isArray(e.zr) && Math.abs(e.zr[0] - e.zr[1]) < 1e-9));
     for (const { e, i } of info) {
       if (gone.has(e.id) || !GEO[e.type] || !flatZ(e)) continue; const key = propKey(e, new Set([...ign, 'ltgen']), GEO[e.type]), fix = pin.has(e.id), add = (s) => S.push(Object.assign(s, { e, i, fix }));
-      if (e.type === 'line') add({ k: 'L', a: e.p1, b: e.p2, fa: true, fb: true, key }); else if (e.type === 'arc') add({ k: 'A', c: e.c, r: e.r, s: e.a1, w: G.sweep(e.a1, e.a2), fa: true, fb: true, key }); else if (e.type === 'circle') add({ k: 'A', c: e.c, r: e.r, s: 0, w: TAU, fa: false, fb: false, key });
+      if (e.type === 'line') add({ k: 'L', a: e.p1, b: e.p2, fa: true, fb: true, key }); else if (e.type === 'arc') add({ k: 'A', c: e.c, r: e.r, s: e.a1, w: G.sweep(e.a1, e.a2), fa: true, fb: true, key }); else if (e.type === 'circle') add({ k: 'A', c: e.c, r: e.r, s: 0, w: TAU, fa: false, fb: false, key }); else if (e.type === 'ellipse') { const q = ellOf(e), f = q.w < TAU - 1e-9; if (q.r > 0 && q.q > 0) add({ k: 'E', ...q, fa: f, fb: f, key }); }
       else if (o.pl && !e.crv && e.pts.length > 1) {
         const q = fix ? e : cleanPline(e, tol), T = E.plineSegs(q), rec = { e, q, segs: [], cut: false }; if (!T.length) continue; PL.set(e.id, rec); if (q !== e) res.over += e.pts.length - q.pts.length; const m = T.length;
         T.forEach((t, j) => { const [w0, w1] = E.PW.of(q.pts[t.i]), par = { fa: !q.closed && !j, fb: !q.closed && j === m - 1, rec, j, w0, w1, off: Math.abs(w0 - w1) > 1e-9, key: key + (w0 || w1 ? '|w' + (w0 === w1 ? w0 : S.length + 'x') : '') }, s = t.k === 'L' ? { k: 'L', a: t.a, b: t.b, ...par } : { k: 'A', c: t.c, r: t.r, s: t.a1, w: G.sweep(t.a1, t.a2), rv: t.b < 0, ...par }; if (s.rv) [s.fa, s.fb] = [s.fb, s.fa]; add(s); rec.segs.push(s); });
       }
     }
     const lock = (s) => s.fix || (o.keep && s.rec), len = (s) => (s.k === 'L' ? G.dist(s.a, s.b) : s.r * s.w), drop = (s, cnt = true) => { s.dead = true; if (s.rec) s.rec.cut = true; if (cnt) res.over++; };
-    const make = (s, g) => { const n = { ...g, k: s.k, e: s.e, i: s.i, key: s.key, w0: s.w0, w1: s.w1, fa: true, fb: true, made: true }; S.push(n); return n; }, touch = (s) => { s.mod = true; if (s.rec) s.rec.cut = true; };
+    const make = (s, g) => { const n = { ...g, ...(s.k === 'E' ? { maj: s.maj, q: s.q, mf: s.mf } : {}), k: s.k, e: s.e, i: s.i, key: s.key, w0: s.w0, w1: s.w1, fa: true, fb: true, made: true }; S.push(n); return n; }, touch = (s) => { s.mod = true; if (s.rec) s.rec.cut = true; };
     /* 3. Nhóm các đoạn cùng đường thẳng, cung cùng đường tròn, chồng lên nhau */
     const solve = (kind) => { // kind: 0 chồng nhau, 1 nối tiếp
       const L = S.filter((s) => !s.dead && !s.off && len(s) > 4 * tol), up = L.map((_, i) => i), find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, join = (a, b) => { a = find(a); b = find(b); if (a !== b) up[Math.max(a, b)] = Math.min(a, b); };
       const byKey = new Map(); L.forEach((s, i) => { const k = s.k + s.key; if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(i); });
       for (const I of byKey.values()) {
         if (I.length < 2) continue;
-        if (L[I[0]].k === 'A') { // cùng tâm, bán kính: lưới băm
-          const M = new Map(); for (const i of I) { const s = L[i], c = Math.max(tol * 8, 1e-3), g = (x) => Math.floor(x / c), seen = new Set(); for (const u of new Set([g(s.c.x - tol), g(s.c.x + tol)])) for (const v of new Set([g(s.c.y - tol), g(s.c.y + tol)])) for (const w of new Set([g(s.r - tol), g(s.r + tol)])) for (const j of M.get(u + ',' + v + ',' + w) || []) if (!seen.has(j) && near(s.c, L[j].c, tol) && Math.abs(s.r - L[j].r) <= tol && link(s, L[j], kind, arcPair)) { seen.add(j); join(i, j); }
+        if (L[I[0]].k !== 'L') { // cùng tâm, bán kính: lưới băm
+          const M = new Map(); for (const i of I) { const s = L[i], c = Math.max(tol * 8, 1e-3), g = (x) => Math.floor(x / c), seen = new Set(); for (const u of new Set([g(s.c.x - tol), g(s.c.x + tol)])) for (const v of new Set([g(s.c.y - tol), g(s.c.y + tol)])) for (const w of new Set([g(s.r - tol), g(s.r + tol)])) for (const j of M.get(u + ',' + v + ',' + w) || []) if (!seen.has(j) && near(s.c, L[j].c, tol) && Math.abs(s.r - L[j].r) <= tol && (s.k === 'A' || ellSame(s, L[j], tol)) && link(s, L[j], kind, arcPair)) { seen.add(j); join(i, j); }
             const q = g(s.c.x) + ',' + g(s.c.y) + ',' + g(s.r); if (!M.has(q)) M.set(q, []); M.get(q).push(i); }
           continue;
         }
@@ -137,7 +144,7 @@
     solve(0); if (o.end) solve(1);
     /* 4. Ghi kết quả */
     const base = (s) => { const b = {}; for (const k in s.e) if (k !== 'id' && !(GEO[s.e.type] || []).includes(k) && k !== 'ltgen') b[k] = s.e[k]; return E.clone(b); };
-    const shape = (s) => (s.k === 'L' ? { type: 'line', p1: { x: s.a.x, y: s.a.y }, p2: { x: s.b.x, y: s.b.y } } : s.circle ? { type: 'circle', c: { ...s.c }, r: s.r } : { type: 'arc', c: { ...s.c }, r: s.r, a1: G.normAng(s.s), a2: G.normAng(s.s + s.w) });
+    const shape = (s) => (s.k === 'L' ? { type: 'line', p1: { x: s.a.x, y: s.a.y }, p2: { x: s.b.x, y: s.b.y } } : s.k === 'E' ? { type: 'ellipse', c: { ...s.c }, maj: s.mf ? { x: -s.maj.x, y: -s.maj.y } : { ...s.maj }, ratio: s.q / s.r, ...(s.w >= TAU - 1e-9 ? { t1: 0, t2: TAU } : { t1: G.normAng(s.s - (s.mf ? Math.PI : 0)), t2: G.normAng(s.s + s.w - (s.mf ? Math.PI : 0)) }) } : s.circle ? { type: 'circle', c: { ...s.c }, r: s.r } : { type: 'arc', c: { ...s.c }, r: s.r, a1: G.normAng(s.s), a2: G.normAng(s.s + s.w) });
     const vtx = (s) => { if (s.k === 'L') return [{ x: s.a.x, y: s.a.y, b: 0 }, { x: s.b.x, y: s.b.y, b: 0 }]; const p = G.polar(s.c, s.s, s.r), q = G.polar(s.c, s.s + s.w, s.r), b = Math.tan(s.w / 4); return s.rv ? [{ ...q, b: -b }, { ...p, b: 0 }] : [{ ...p, b }, { ...q, b: 0 }]; };
     for (const s of S) {
       if (s.made) { if (!s.dead) { const x = shape(s); if (s.w0 > 0 && s.w0 === s.w1) { const P = s.circle ? [{ ...G.polar(s.c, 0, s.r), b: 1 }, { ...G.polar(s.c, Math.PI, s.r), b: 1 }] : vtx(s); P.forEach((p) => E.PW.set(p, s.w0, s.w0)); res.add.push(Object.assign(base(s), { type: 'pline', closed: !!s.circle, pts: P })); } else res.add.push(Object.assign(base(s), x)); } continue; }
