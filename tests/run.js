@@ -1724,7 +1724,7 @@ console.log('— ELIP & SPLINE GỐC');
   // 5. Mặt cắt trong elip / spline kín
   d = new CAD.Doc(); d.add({ type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 40, y: 0 }, ratio: 0.5, t1: 0, t2: G.TAU });
   run(d, 'H', [{ x: 1, y: 1 }, null]); let hh = d.entities.find((e) => e.type === 'hatch'); ok(hh && Math.abs(E.area(hh) / (Math.PI * 800) - 1) < 1e-4, 'HATCH trong elip: diện tích ≈ πab');
-  const elx = d.entities[0]; run(d, 'SC', [{ x: 0, y: 0 }, 2], [elx.id]); hh = d.entities.find((e) => e.type === 'hatch'); ok(hh.assoc && Math.abs(E.area(hh) / (Math.PI * 3200) - 1) < 1e-4, 'HATCH liên kết theo elip khi SCALE');
+  const elx = d.entities.find((e) => e.type === 'ellipse'); run(d, 'SC', [{ x: 0, y: 0 }, 2], [elx.id]); hh = d.entities.find((e) => e.type === 'hatch'); ok(hh.assoc && Math.abs(E.area(hh) / (Math.PI * 3200) - 1) < 1e-4, 'HATCH liên kết theo elip khi SCALE');
   // 6. DXF R2018 / R12
   d = new CAD.Doc();
   const dE = d.add({ type: 'ellipse', c: { x: 5, y: 6 }, maj: { x: 20, y: 20 }, ratio: 0.3, t1: 1, t2: 5, color: 3, lt: 'DASHED' });
@@ -2123,7 +2123,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   const content = (g) => {
     const out = [];
     for (const b of [...g.batches, ...g.tbatches]) {
-      const st = b.stride || 3, k = b.kind === 'f' || b.kind === 'cov' ? 3 : 2;
+      const st = b.stride || 3, k = b.kind === 'f' || b.kind === 'a' || b.kind === 't' ? 3 : 2;
       for (const sg of b.segs) {
         if (sg.buf.deleted) out.push('XÓA');
         const f = sg.buf.f; ok(sg.n <= sg.cap && sg.n * st <= f.length, 'GPU từng phần: số đỉnh trong khúc ≤ dung lượng');
@@ -2136,10 +2136,10 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     }
     return out.sort().join('\n');
   };
-  const hatchOrder = (g, list) => { // chủ có mặt cắt theo số thứ tự mặt cắt ↔ theo thứ tự bản vẽ
-    const own = [...g.zOf.keys()].filter((o) => list.includes(o));
-    const byZ = own.slice().sort((a, b) => g.zOf.get(a)[0] - g.zOf.get(b)[0]); const byL = own.slice().sort((a, b) => list.indexOf(a) - list.indexOf(b));
-    return byZ.every((o, i) => o === byL[i]) && own.every((o) => g.zOf.get(o).every((z) => z < g.built.zn));
+  const hatchOrder = (g, list) => { // số thứ tự vẽ tăng dần theo bản vẽ, không chồng lấn; đỉnh trong bộ đệm mang đúng số của chủ
+    let z = 0; if (g.zOf.size !== list.length) return false; for (const e of list) { const q = g.zOf.get(e); if (!q || q[0] < z) return false; z = q[0] + q[1]; } if (z > g.built.zn + 1) return false;
+    for (const [e, r] of g.baked) { const [z0, n] = g.zOf.get(e); for (const [sg, off, cnt, b] of r) if (b.kind !== 'tex') for (const v of [off, off + cnt - 1]) { const q = sg.buf.f[(v + 1) * b.stride - 1]; if (!(q >= z0 && q < z0 + n)) return false; } }
+    return true;
   };
   const d = new CAD.Doc(); const old = CAD.curDoc; CAD.curDoc = d;
   d.blocks.BG = { name: 'BG', base: { x: 0, y: 0 }, ents: [
@@ -2162,7 +2162,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     if (expectPatch) ok(A.built === B0, `GPU từng phần (${label}): cập nhật từng phần, không dựng lại`);
     ok(content(A) === content(B), `GPU từng phần (${label}): hình trên GPU khớp bản dựng lại từ đầu`);
     ok(A.others(ix).length === B.others(ix).length && [...A.baked.keys()].every((e) => ix.map.has(e)) && A.baked.size === B.baked.size, `GPU từng phần (${label}): cùng tập đối tượng trên GPU / Canvas2D`);
-    ok(hatchOrder(A, d.model), `GPU từng phần (${label}): thứ tự chồng mặt cắt theo thứ tự bản vẽ`);
+    ok(hatchOrder(A, d.model), `GPU từng phần (${label}): thứ tự vẽ theo thứ tự bản vẽ`);
     B0 = A.built;
   };
   const step = (label, fn) => { d.checkpoint(label); fn(); CAD.Hatch.updateAssoc(d); d.emit('change'); };
@@ -2215,10 +2215,9 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
       d.undo(); check('hoàn tác đổi khối'); d.redo(); check('làm lại đổi khối');
       // vùng che: giữ khoảng đỉnh của nó và của các con đứng sau
       step('WIPE', () => { d.add({ type: 'hatch', wipe: 1, pat: 'SOLID', loops: [[{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }]], layer: '0' }, true); d.add({ type: 'point', p: { x: 5, y: 5 }, layer: '0' }, true); d.add({ type: 'solid', pts: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 5 }], layer: '0' }, true); });
-      check('vùng che, điểm, SOLID'); const wp = L.find((e) => e.wipe); ok(A.cov.get(wp) && A.cov.get(wp)[0].fill.length === 1 && A.cov.get(wp)[0].own.length === 1 && !A.others(CAD.Spatial.indexOf(d, L)).some((e) => e.type !== 'dim'), 'GPU: vùng che, điểm, SOLID đều nằm trên GPU');
-      const vw = { base: { width: 200, height: 100 }, dpr: 1, scale: 2, ox: 0, oy: 0, bg: '#000000', bb: (e) => E.bbox(e, d) }; const pl = A.plan(vw, d, null, { minx: -50, miny: -50, maxx: 50, maxy: 50 }, 2);
-      ok(pl.list.length === 1 && !pl.left.length && pl.list[0].G.tops.length >= 2, 'GPU: vẽ lại trên vùng che những gì đứng sau nó'); ok(!A.plan(vw, d, null, { minx: 500, miny: 500, maxx: 600, maxy: 600 }, 2).list.length, 'GPU: vùng che ngoài khung nhìn bỏ qua');
-      step('MV', () => CAD.E.transform(wp, CAD.M.translate(4, 4))); check('di chuyển vùng che'); ok(A.cov.size === 1 && A.cov.get(wp)[0].box.minx === 4, 'GPU: di chuyển vùng che → vùng mới'); d.undo(); d.undo(); check('hoàn tác vùng che'); ok(!A.cov.size, 'GPU: hết vùng che');
+      check('vùng che, điểm, SOLID'); const wp = L.find((e) => e.wipe); ok(A.baked.get(wp).some((x) => x[3].kind === 'f' && x[3].color === 'bg') && A.baked.get(wp).length === 2 && !A.others(CAD.Spatial.indexOf(d, L)).some((e) => e.type !== 'dim'), 'GPU: vùng che, điểm, SOLID đều nằm trên GPU');
+      { const z = (e) => A.zOf.get(e)[0], i = L.indexOf(wp); ok(z(L[i - 1]) < z(wp) && z(wp) < z(L[i + 1]) && z(L[i + 1]) < z(L[i + 2]), 'GPU: vùng che nằm trên những gì trước nó, dưới những gì sau nó'); }
+      step('MV', () => CAD.E.transform(wp, CAD.M.translate(4, 4))); check('di chuyển vùng che'); { const x = A.baked.get(wp).find((q) => q[3].kind === 'f'); ok(Math.abs(x[0].buf.f[x[1] * 4] + A.built.ox - 4) < 1e-3 || Math.abs(x[0].buf.f[x[1] * 4] + A.built.ox - 24) < 1e-3, 'GPU: di chuyển vùng che → vùng mới'); } d.undo(); d.undo(); check('hoàn tác vùng che'); ok(!A.batches.some((b) => b.color === 'bg' && b.n > b.dead), 'GPU: hết vùng che');
       // chuẩn bị ghi hoàn tác lúc rảnh, rồi sửa tiếp: hoàn tác vẫn đúng
       const ix = CAD.Spatial.indexOf(d, d.model), snap = () => JSON.stringify(L.map((e) => [e.id, e.type, e.p1, e.color])), s0 = snap(); d.checkpoint('A1'); for (const e of L) if (e.type === 'line') { e.p1 = { x: e.p1.x + 1, y: e.p1.y }; d.touch(e); } d.emit('change');
       for (let i = 0; i < 200 && !ix.idle(5); i++); const l0 = L.find((e) => e.type === 'line'); l0.p1 = { x: 77, y: 77 }; const s1 = snap(); d.checkpoint('A2'); l0.color = 4; d.emit('change'); d.undo(); const okA = snap() === s1; d.undo(); const okB = snap() === s0; d.redo(); ok(okA && okB && snap() === s1, 'hoàn tác chuẩn bị lúc rảnh, sửa thêm sau đó: đúng từng bước'); d.undo(); fresh(); check('sau hoàn tác chuẩn bị lúc rảnh');
@@ -2229,10 +2228,11 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     const src = []; const g0 = mockGL(); new GLL(new Proxy(g0, { get: (t, k) => k === 'shaderSource' ? (sh, x) => src.push(x) : t[k] }));
     ok(src.some((x) => /u_op/.test(x) && x.split('\n').some((l) => /discard/.test(l.replace(/\/\/.*/, '')))), 'GPU mặt cắt: bộ tô có bỏ điểm ảnh theo lượt đặc / mờ');
   }
-  // chèn mặt cắt mới vào giữa thứ tự vẽ: số thứ tự không giữ được → dựng lại, vẫn đúng
+  // chèn mặt cắt mới vào giữa thứ tự vẽ: lấy số trống giữa hai đối tượng, khỏi dựng lại; hết chỗ trống thì dựng lại, vẫn đúng
   const h = { type: 'hatch', id: d.nextId++, loops: [[{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }]], pat: 'SOLID', scale: 1, ang: 0, layer: '0' };
   d.checkpoint('MID'); L.splice(5, 0, h); d.index.set(h.id, h); d.emit('change');
-  A.sync(d, d.model, 2); ok(A.built !== B0, 'GPU từng phần: mặt cắt mới chen giữa thứ tự vẽ → dựng lại'); check('mặt cắt chen giữa', false);
+  A.sync(d, d.model, 2); ok(A.built === B0, 'GPU từng phần: mặt cắt mới chen giữa thứ tự vẽ, không dựng lại'); check('mặt cắt chen giữa');
+  for (let i = 0; i < 40; i++) { const q = { ...h, id: d.nextId++, loops: [h.loops[0].map((p) => ({ x: p.x + i, y: p.y }))] }; L.splice(5, 0, q); d.index.set(q.id, q); d.emit('change'); A.sync(d, d.model, 2); } check('chen giữa nhiều lần cùng một chỗ', false);
   // sửa lặp lại cả bản vẽ: đỉnh đã tắt quá nửa → dựng lại (thu hồi bộ nhớ), vẫn đúng
   let rebuilt = false; const B1 = A.built;
   for (let r = 0; r < 6 && !rebuilt; r++) { step('COLOR', () => { for (const e of L) e.color = 1 + r % 6; }); A.sync(d, d.model, 2); rebuilt = A.built !== B1; }
@@ -2250,7 +2250,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     const sumOf = (g) => { const o = {}; for (const b of [...g.batches, ...g.tbatches]) { const k = b.key.split('\x02')[0], st = b.stride || 3; let v = 0;
       for (const sg of b.segs) { const f = sg.buf.f;
         if (b.kind === 'f') for (let i = 0; i + 2 < sg.n; i += 3) v += Math.abs((f[(i + 1) * st] - f[i * st]) * (f[(i + 2) * st + 1] - f[i * st + 1]) - (f[(i + 2) * st] - f[i * st]) * (f[(i + 1) * st + 1] - f[i * st + 1])) / 2;
-        else if (b.stride === 4 && !b.kind) v += sg.n; else for (let i = 0; i + 1 < sg.n; i += 2) v += Math.hypot(f[(i + 1) * st] - f[i * st], f[(i + 1) * st + 1] - f[i * st + 1]); }
+        else if (b.kind === 't') v += sg.n; else for (let i = 0; i + 1 < sg.n; i += 2) v += Math.hypot(f[(i + 1) * st] - f[i * st], f[(i + 1) * st + 1] - f[i * st + 1]); }
       o[k] = (o[k] || 0) + v; } return o; };
     CAD.GL.INST = true; const GA = new GLL(mockGL()); GA.sync(d2, d2.model, 8); CAD.GL.INST = false; const GB = new GLL(mockGL()); GB.sync(d2, d2.model, 8); CAD.GL.INST = true;
     const sa = sumOf(GA), sb = sumOf(GB); let okI = Object.keys(sa).sort().join() === Object.keys(sb).sort().join(), why = okI ? '' : ' khoá ' + Object.keys(sa).sort().join() + ' ≠ ' + Object.keys(sb).sort().join();
@@ -2261,7 +2261,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     GA.canvas = { width: 0, height: 0 }; let drawn = 0; const gl0 = GA.gl; const cnt0 = () => { drawn = 0; }; GA.gl = new Proxy(gl0, { get: (t, k) => (k === 'drawArrays' || k === 'drawArraysInstancedANGLE' ? () => { drawn++; } : t[k]) });
     const V0 = { base: { width: 200, height: 100 }, dpr: 1, scale: 8, ox: 0, oy: 0, showLwt: false };
     cnt0(); GA.draw(V0, d2, { s: 8, ox: 0, oy: 0, ltk: 1, frz: null }); const nAll = drawn; cnt0(); GA.draw(V0, d2, { s: 8, ox: 0, oy: 0, ltk: 1, frz: ['L1'] }); const nFz = drawn;
-    const nL1 = [...GA.batches, ...GA.tbatches].filter((b) => b.ly && (b.ly[0] === 'L1' || b.ly[1] === 'L1')).reduce((q, b) => q + b.segs.length * (b.kind === 'f' ? 2 : 1), 0); // vùng tô vẽ hai lượt (đặc rồi trong suốt)
+    const nL1 = [...GA.batches, ...GA.tbatches].filter((b) => b.ly && (b.ly[0] === 'L1' || b.ly[1] === 'L1')).reduce((q, b) => q + (b.pat ? 0 : b.segs.length), 0); // nền mẫu dày: chỉ vẽ khi mẫu quá dày
     ok(nAll > nFz && nAll - nFz === nL1, `GPU khung nhìn đóng băng layer L1: bỏ đúng ${nL1} lần vẽ (${nAll} → ${nFz})`); GA.gl = gl0;
     // phóng ngoài mức chi tiết trong khung nhìn (lazy): vẫn dùng bộ đệm cũ, hẹn dựng lại ngầm (không dựng ngay)
     const T = []; ctx.setTimeout = (f) => { T.push(f); return T.length; }; ctx.clearTimeout = () => {}; let built = 0; GA.onBuilt = () => built++; GA.stats.build = 100; /* bản vẽ dựng lâu */
@@ -3875,7 +3875,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       for (const [n, z] of [...forms(d), ['R12', (() => { const z = new CAD.Doc(); CAD.DXF.load(z, CAD.DXF.save(d, 'R12')); return z; })()]]) { const L = z.model.filter((e) => e.type === 'hatch'); ok(L.length === 5 && L.every((h, i) => (h.isl || 0) === (hs()[i].isl || 0) && nr(CAD.E.area(h), CAD.E.area(hs()[i]), 1e-4)), `${n}: kiểu đảo và vùng tô giữ nguyên`); ok(L[4] && L[4].org && nr(L[4].org.x, 3) && nr(L[4].org.y, 7), `${n}: gốc mẫu giữ nguyên`); }
       run(d, 'HATCHEDIT', [[h4.id], 'Islands', 'Ignore']); ok(nr(CAD.E.area(h4), 10000) && h4.assoc, 'HATCHEDIT Islands'); run(d, 'HATCHEDIT', [[h4.id], 'Origin', 'bottom Left']); ok(h4.org.x === 0 && h4.org.y === 0, 'HATCHEDIT Origin theo góc khung');
       run(d, 'MOVE', [[t.id], P(0, 0), P(20, 0)]); ok(hs()[1].assoc && nr(fillA(hs()[1]), S[1] - box, 1e-6) && H.effLoops(hs()[1]).some((l) => H.isText(l) && l[0].x > 30), 'dời chữ: chỗ chừa đi theo'); run(d, 'ERASE', [[t.id]]); ok(hs()[1].assoc && nr(CAD.E.area(hs()[1]), 3600), 'xoá chữ: lấp lại, vẫn liên kết');
-      const e2 = mkd(); e2.add(rc(0, 0, 50, 50)); run(e2, 'HPORIGIN', [P(4, 5)]); run(e2, 'HPISLANDDETECTION', ['Normal']); run(e2, 'HATCH', [P(5, 5), null]); const g = e2.model[1]; ok(!g.isl && g.org.x === 4 && g.org.y === 5, 'HPORIGIN, HPISLANDDETECTION'); V.hpIsl = old;
+      const e2 = mkd(); e2.add(rc(0, 0, 50, 50)); run(e2, 'HPORIGIN', [P(4, 5)]); run(e2, 'HPISLANDDETECTION', ['Normal']); run(e2, 'HATCH', [P(5, 5), null]); const g = e2.model.find((e) => e.type === 'hatch'); ok(!g.isl && g.org.x === 4 && g.org.y === 5, 'HPORIGIN, HPISLANDDETECTION'); V.hpIsl = old;
     }
     { // mặt cắt liên kết trong khối
       const d = mkd(); d.add(rc(0, 0, 100, 50)); d.add({ type: 'circle', layer: '0', c: P(80, 25), r: 10 }); run(d, 'HATCH', [P(5, 5), null]); const all = d.model.slice(); B.define(d, 'KH', P(0, 0), all); d.remove(all.map((e) => e.id)); const blk = d.blocks.KH, hb = () => blk.ents.find((e) => e.type === 'hatch'), A0 = 5000 - Math.PI * 100;
@@ -4334,7 +4334,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     const hx = (c, x, y, s) => ({ type: 'hatch', layer: '0', color: c, pat: 'SOLID', loops: [[[x, y], [x + s, y], [x + s, y + s], [x, y + s]].map(([a, b]) => ({ x: a, y: b, b: 0 }))] });
     d.blocks['*U1'] = { name: '*U1', base: { x: 0, y: 0 }, ents: [hx('#ffffff', 0, 0, 30), hx('#2050d0', 5, 5, 10)] }; d.blocks.VO = { name: 'VO', base: { x: 0, y: 0 }, ents: [{ type: 'insert', ...L, name: '*U1', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, tr: 40, ole: { hex: '', n: 2 } }] }; d.blockVer = (d.blockVer || 0) + 1;
     const o = d.add({ type: 'insert', ...L, name: '*U1', p: { x: 50, y: 0 }, sx: 1, sy: 1, rot: 0, tr: 50, ole: { hex: '', n: 2 } }), im = d.add({ type: 'image', ...L, p: { x: 100, y: 0 }, u: { x: 1, y: 0 }, v: { x: 0, y: 1 }, px: { x: 10, y: 10 }, path: 'khong-co.png', fl: 7, br: 50, cn: 50, fd: 0, tr: 60 });
-    const V = Object.create(CAD.View.prototype); V.doc = d; const g = (q) => (V.toSVG(null, null, q).match(/<g opacity="[\d.]+">/g) || []).join(); ok(g() === '<g opacity="0.4">,<g opacity="0.5">', 'in: OLE trong suốt pha một lần cho cả nhóm, ảnh theo đối tượng — ' + g()); ok(g({ noTr: true }) === '', 'in: tắt độ trong suốt');
+    const V = Object.create(CAD.View.prototype); V.doc = d; const g = (q) => (V.toSVG(null, null, q).match(/<g opacity="[\d.]+">/g) || []).join(); ok(g() === '<g opacity="0.5">,<g opacity="0.4">', 'in: OLE trong suốt pha một lần cho cả nhóm, ảnh theo đối tượng — ' + g()); ok(g({ noTr: true }) === '', 'in: tắt độ trong suốt');
     d._noTr = true; ok(d.trOf(o) === 0 && d.paintOf(o).length === 7, 'vẽ cả nhóm đục trước khi pha'); d._noTr = false; ok(d.trOf(o) === 50 && d.trOf(im) === 60, 'độ trong suốt của OLE, ảnh');
     ok(CAD.Blocks.expand({ type: 'insert', ...L, name: 'VO', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 }, d).every((x) => x.tr === 40), 'OLE trong khối: nội dung theo độ trong suốt của OLE'); delete o.tr; d.layers[0].tr = 30; ok(d.trOf(o) === 30 && /opacity="0.7"/.test(g()), 'OLE, ảnh theo độ trong suốt của layer'); delete d.layers[0].tr;
     { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save(d, { version: 'R2018' })); ok(q.model.find((e) => e.type === 'image').tr === 60, 'DXF: giữ độ trong suốt của ảnh'); } CAD.curDoc = null;
@@ -4363,6 +4363,28 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       H.setMany(L, { org: { x: 9 }, isl: 0, assoc: false }, q); ok(all((e) => e.org.x === 9 && e.org.y === 2 && !e.isl && !e.assoc), 'setMany: chỉ đổi gốc X, kiểu đảo, bỏ liên kết'); near(L.reduce((s, e) => s + E.area(e), 0), 268, 'Normal: chừa đảo');
       const s = L[2]; H.setMany([s], { pat: 'ANSI31', scale: 3, ang: 0.5, org: P(7, 8) }, q); run(q, 'MATCHPROP', [{ e: s, pt: P(200, 0) }, [L[0].id]]); ok(L[0].pat === 'ANSI31' && L[0].scale === 3 && L[0].ang === 0.5 && L[0].org.x === 9, 'MATCHPROP: mẫu, tỉ lệ, góc; giữ gốc mẫu'); run(q, 'HE', ['Match', { e: s, pt: P(200, 0) }, null], [L[0].id, L[1].id]); ok(L[1].pat === 'ANSI31' && L[0].org.x === 7 && L[1].org.y === 8, 'HATCHEDIT Match: cả gốc mẫu');
       const g = H.setMany([s], { grad: { name: 'LINEAR', c1: '#ff0000', c2: '#0000ff' } }, q); H.matchTo(s, [L[0]], q); ok(L[0].grad && L[0].grad !== s.grad && L[0].pat === 'SOLID', 'lấy gradient'); H.setMany([L[0]], { pat: 'ANSI31' }, q); ok(!L[0].grad && L[0].pat === 'ANSI31' && s.grad, 'gradient về mẫu'); }
+  }
+  // 1.6.57: đúng thứ tự vẽ (DRAWORDER) khi vẽ, in, ghi tệp; HATCH nằm dưới đường bao; màu riêng của khung nhìn trên GPU
+  {
+    const P = (x, y) => ({ x, y }), L = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, sq = (x, y, w) => [P(x, y), P(x + w, y), P(x + w, y + w), P(x, y + w)].map((p) => ({ ...p, b: 0 }));
+    const ln = (y, o) => ({ type: 'line', ...L, p1: P(0, y), p2: P(20, y), ...o }), hx = (x, y, w, o) => ({ type: 'hatch', ...L, pat: 'SOLID', scale: 1, ang: 0, loops: [sq(x, y, w)], ...o });
+    const mk = () => { const d = new CAD.Doc(); CAD.curDoc = d; return d; }, types = (d) => d.model.map((e) => e.type + (e.type === 'hatch' ? e.color : '')).join();
+    { const d = mk(); d.add(ln(5, { color: 1 })); d.add(hx(2, 2, 10, { color: 3 })); d.add(ln(6, { color: 5 })); d.add(hx(4, 4, 3, { color: 2 }));
+      const V = Object.create(CAD.View.prototype); V.doc = d; const s = V.toSVG(null, null, {}), at = (c) => s.indexOf('"' + c.toLowerCase() + '"') < 0 ? s.toLowerCase().indexOf(c.toLowerCase()) : s.indexOf('"' + c.toLowerCase() + '"'), I = [1, 3, 5, 2].map((c) => at(CAD.ACI[c]));
+      ok(I.every((v, i) => v > 0 && (!i || v > I[i - 1])), 'in: nét, mặt cắt đúng thứ tự vẽ ' + I);
+      const o0 = types(d), q = mk(); CAD.DXF.load(q, CAD.DXF.save(d)); ok(types(q) === o0, 'DXF: giữ thứ tự vẽ ' + types(q)); if (CAD.DWGRS && CAD.DWGRS.available) { const w = mk(); CAD.DXF.load(w, CAD.DWG.write(d, { version: 'AC1032' })); ok(types(w) === o0, 'DWG: giữ thứ tự vẽ ' + types(w)); }
+      CAD.curDoc = d; const ids = d.model.map((e) => e.id); run(d, 'DR', ['Above', [ids[1]]], [ids[0]]); ok(d.model.map((e) => e.id).join() === [ids[1], ids[0], ids[2], ids[3]].join(), 'DRAWORDER Above'); run(d, 'DR', ['Under', [ids[1]]], [ids[3]]); ok(d.model[0].id === ids[3] && d.model[1].id === ids[1], 'DRAWORDER Under');
+      d.undo(); d.undo(); ok(d.model.map((e) => e.id).join() === ids.join(), 'DRAWORDER: hoàn tác'); run(d, 'HATCHTOBACK', []); ok(types(d) === 'hatch3,hatch2,line,line', 'HATCHTOBACK giữ thứ tự giữa các mặt cắt ' + types(d)); }
+    { const d = mk(); d.add(ln(-5)); d.add({ type: 'pline', ...L, closed: true, pts: sq(0, 0, 10) }); d.add(ln(-6)); Object.assign(CAD.Commands.vars, { hatchPat: 'SOLID', hatchScale: 1, hatchAng: 0, hpIsl: 0, hatchAssoc: true }); run(d, 'HATCH', [P(5, 5), null]);
+      ok(d.model.map((e) => e.type).join() === 'line,hatch,pline,line' && d.get(d.model[1].id) === d.model[1], 'HATCH: nằm ngay dưới đường bao'); d.undo(); ok(d.model.length === 3, 'hoàn tác'); d.redo(); ok(d.model[1].type === 'hatch', 'làm lại: đúng chỗ'); }
+    { // bậc thứ tự trong khối, đường dẫn; màu riêng của khung nhìn
+      const d = mk(); d.ensureLayer('A1'); d.blocks.V = { name: 'V', base: P(0, 0), ents: [ln(1), hx(0, 0, 5, { color: 3 }), ln(2), hx(100, 0, 5), hx(1, 1, 2, { color: 1 }), ln(3)] }; d.blockVer++;
+      const a = d.add({ type: 'insert', ...L, name: 'V', p: P(0, 0), sx: 1, sy: 1, rot: 0 }), b = d.add({ type: 'insert', ...L, name: 'V', p: P(0, 0), sx: 1, sy: 2, rot: 0 }), z = []; const g = new CAD.GL.GLLayer(); g.fill = {}; const bk = g.baker(d, 0.1, 0, 0, (e, n) => { z.push(n); return z.length * 10; }, 0); ok(bk.one(a) && bk.one(b) && z.join() === '3,3', 'khối: số bậc thứ tự theo vùng tô chồng lên hình trước nó ' + z);
+      for (const e of [a, b]) { const R = bk.rec.get(e).map((x) => x[4]); ok(Math.max(...R) - Math.min(...R) === 2, 'khối: vùng tô, nét nằm đúng bậc ' + R); }
+      const x = d.add(ln(9, { layer: 'A1' })), y = d.add(ln(9, { layer: 'A1', color: 1, lt: 'CONTINUOUS' })), h = d.add(hx(0, 0, 3, { layer: 'A1' })); for (const e of [x, y, h]) bk.one(e); const S = (e) => bk.rec.get(e)[0][0], C = { doc: d, view: {}, ov: { A1: { color: '#ff00ff', lt: 'DASHED', lw: 0.7, tr: 50 } } }; d._vpOv = C.ov;
+      try { for (const e of [x, y, h]) S(e).rgba = [1, 0, 0, 1]; const k = g.look(S(x), C), m = g.look(S(y), C), n = g.look(S(h), C), al = (q) => Math.abs(q.c[3] - 0.5) < 0.01; ok(k.c[0] === 1 && k.c[1] === 0 && k.c[2] === 1 && al(k) && k.lt === 'DASHED' && k.lw === 0.7, 'khung nhìn có màu riêng: nét theo layer'); ok(m.c[2] === 0 && al(m) && m.lt === 'CONTINUOUS' && m.lw === 0.7, 'khung nhìn có màu riêng: màu, dạng nét đặt riêng giữ nguyên'); ok(n.c[2] === 1 && al(n), 'khung nhìn có màu riêng: vùng tô'); } finally { d._vpOv = null; }
+      ok(g.look(S(x), { ...C, ov: null }).lt === 'CONTINUOUS', 'khung nhìn không có màu riêng: như mô hình');
+      const pen = g.baker(d, 0.1, 0, 0, () => 0, 0, { color: '#123456', mark: true }); ok(pen.one(h) && pen.one(a) && [...pen.styles.values()].every((s) => s.color.startsWith('#123456')) && [...pen.styles.values()].some((s) => s.color === '#1234562e'), 'tô sáng: một màu, vùng tô thành viền và lớp mờ'); }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

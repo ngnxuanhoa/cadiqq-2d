@@ -137,8 +137,6 @@
   const mmPx = (info) => 25.4 / (info && info.dpi > 1 ? info.dpi : 96);
   /** Cỡ (đơn vị bản vẽ), góc của ảnh */
   const dims = (e) => ({ w: G.len(e.u) * e.px.x, h: G.len(e.v) * e.px.y, rot: Math.atan2(e.u.y, e.u.x) });
-  /** Ảnh có che đối tượng đứng trước nó trong danh sách L không (ord: thứ tự, box: khung bao). Không: ảnh lót dưới cùng, vẽ như mặt cắt */
-  function isTop(e, d, L, ord, box) { const b = box(e), i0 = ord(e), c = L.length >= CAD.Spatial.MIN && (L === d.model || L === d.entities) ? CAD.Spatial.query(d, L, b) : L; for (const x of c) { if (ord(x) >= i0 || !d.isVisible(x)) continue; const q = box(x); if (q.maxx <= b.minx || q.minx >= b.maxx || q.maxy <= b.miny || q.miny >= b.maxy) continue; if (is(x) && !isTop(x, d, L, ord, box)) continue; return true; } return false; }
 
-  CAD.Image = { rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, sizeOf, tiff, fromRec, defOf, nameOf, list, dims, isTop, setLoader(f, done) { loader = f; onLoaded = done; } };
+  CAD.Image = { rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, sizeOf, tiff, fromRec, defOf, nameOf, list, dims, setLoader(f, done) { loader = f; onLoaded = done; } };
 })(globalThis.CAD = globalThis.CAD || {});

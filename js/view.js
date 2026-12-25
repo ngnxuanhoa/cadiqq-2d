@@ -7,7 +7,6 @@
 
   /** Đối tượng che những gì vẽ trước nó: vùng che (WIPEOUT), MTEXT có nền */
   const covers = (x) => !!(x.wipe || x.type === 'image' || (x.mt && CAD.MText && CAD.MText.masked(x)));
-  const coverPolys = (x, d) => { if (x.type === 'image') return CAD.Image.polys(x); if (x.wipe) return CAD.Hatch.polys(x); const M = CAD.MText.mask(x, d); return M ? M.polys : []; };
   // Bộ đo chữ thật
   (function () {
     if (typeof document === 'undefined') return;
@@ -198,19 +197,22 @@
       this.worldXf(c);
       this.renderOverlay(L, AV);
     }
-    /** Nét của khối rất lớn (tô sáng, đang chọn) vẽ bằng GPU; trả về các đối tượng còn lại cho Canvas2D */
-    glMarks(c, list, st) {
-      const LO = this.doc.curLayout(), on = this.glActive && (!LO || this.doc.entities !== this.doc.model); if (!on) return list;
-      const g = CAD.GL.layer(!!LO), big = [], rest = [];
-      if (!g || !g.built || g.built.list !== this.doc.entities) return list;
-      for (const e of list) (g.has(e) && (g.linesOnly(e) || (e.type === 'insert' && CAD.Blocks.expand(e, this.doc).length >= 1500)) ? big : rest).push(e);
-      if (!big.length) return list;
-      const by = new Map(); for (const e of big) { const k = st.color || this.doc.colorOf(e); if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
-      for (const [color, L] of by) {
-        const cv = g.drawEnts(this, L, { color: (LO || this.lightBg) && /^#f{6}/i.test(color) ? '#000000' : color, dash: st.dash, w: st.w }, c.getTransform()); if (!cv) { rest.push(...L); continue; }
-        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore();
-      }
-      return rest;
+    /** Vẽ hình tạm (tô sáng, đánh dấu chọn, xem trước của lệnh) bằng GPU lên canvas c. id, sig: giữ bộ đệm giữa các lần vẽ khi chưa đổi gì.
+     *  groups: [{ ents, color, dash, w, mark, all }]; trả về các nhóm còn lại cho Canvas2D: [[nhóm, đối tượng]...] */
+    glOver(c, id, sig, groups) {
+      const all = groups.map((g) => [g, g.ents]); if (this.glMode === 'off' || typeof CAD.GL === 'undefined') return all;
+      const LO = this.doc.curLayout(), g = CAD.GL.layer(!!LO); if (!g || !g.ok) return all;
+      const m = c.getTransform(), blit = (cv) => { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore(); }, G2 = [];
+      const bake = this.glActive && (!LO || this.doc.entities !== this.doc.model) && g.built && g.built.list === this.doc.entities; // khối rất lớn: lấy nét từ bộ đệm bản vẽ
+      try {
+        for (const q of groups) {
+          const big = [], ents = []; for (const e of q.ents) (bake && q.mark && !q.all && g.has(e) && (e.type === 'insert' ? CAD.Blocks.expand(e, this.doc).length >= 1500 : g.linesOnly(e)) ? big : ents).push(e);
+          if (big.length) { const cv = g.drawEnts(this, big, { color: (LO || this.lightBg) && /^#f{6}/i.test(q.color) ? '#000000' : q.color, dash: q.dash, w: q.w }, m); if (cv) blit(cv); else ents.push(...big); }
+          if (ents.length) G2.push(Object.assign({}, q, { ents }));
+        }
+        if (!G2.length) return []; const r = g.over(this, this.doc, id, sig, G2, LO ? { m, s: Math.hypot(m.a, m.b) / (this.dpr || 1) } : null, this.viewBox()); if (!r) return G2.map((q) => [q, q.ents]);
+        blit(r.cv); return r.left;
+      } catch (err) { console.warn('WebGL:', err); return all; }
     }
     /** Đối tượng con của khối đang được tô sáng (lệnh đo kích thước) */
     setSub(x) { if (this.hlSub !== x) { this.hlSub = x; this._subN = (this._subN || 0) + 1; } }
@@ -245,7 +247,7 @@
       if (this.selection.size) { // đối tượng đang chọn: nét đứt xanh
         if (AV) { c.save(); c.beginPath(); CAD.Layout.vportModelPath(c, AV); c.clip(); }
         const sel = []; for (const id of this.selection) { const e = d.get(id); if (e) sel.push(e); }
-        this.drawList(this.glMarks(c, sel, { color: '#5ab0ff', dash: [6, 4], w: 1 }), this.viewBox(), { color: '#5ab0ff', dash: [6, 4] });
+        for (const [, L2] of this.glOver(c, 'sel', [this.rev, d.space, d.vpId, this.selSig()].join('|'), [{ ents: sel, color: '#5ab0ff', dash: [6, 4], w: 1, mark: 1 }])) this.drawList(L2, this.viewBox(), { color: '#5ab0ff', dash: [6, 4] });
         if (AV) c.restore();
       }
     }
@@ -272,8 +274,8 @@
       try { return g.sync(d, L.ents, this.scale, true) && g.fine(d, L.ents, this.scale, vb) ? g : null; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
     }
     /** Khung nhìn trên giấy vẽ được bằng GPU, kể cả khung nhìn xoay (bộ đệm GPU là của cả mô hình; layer đóng băng riêng: bỏ qua lô theo thẻ layer).
-     *  Layer có màu, dạng nét riêng cho khung nhìn: Canvas2D */
-    vportGLok(v) { if (v.lov && Object.keys(v.lov).length) return false; const M = CAD.Layout.vportMatrix(v); const k = Math.hypot(M[0], M[1]); return k > 0 && Math.abs(M[3] - M[0]) < 1e-9 * k && Math.abs(M[1] + M[2]) < 1e-9 * k; }
+     *  Layer có màu, dạng nét, bề dày, độ trong suốt riêng cho khung nhìn: giải lại theo lô lúc vẽ */
+    vportGLok(v) { const M = CAD.Layout.vportMatrix(v); const k = Math.hypot(M[0], M[1]); return k > 0 && Math.abs(M[3] - M[0]) < 1e-9 * k && Math.abs(M[1] + M[2]) < 1e-9 * k; }
     /** GPU cho các khung nhìn của tờ giấy L: dựng một lần ở tỉ lệ lớn nhất trong các khung nhìn đang thấy
      *  (mức chi tiết dùng được cho tỉ lệ nhỏ hơn tới 16 lần; mỗi khung nhìn tự dựng theo tỉ lệ riêng sẽ dựng lại liên tục) */
     paperGL(L, vb) {
@@ -304,14 +306,18 @@
           const h = this.hctx; h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, this.hl.width, this.hl.height);
           h.setTransform(c.getTransform()); const m = this.ctx; this.ctx = h;
           try { if (AV) { h.save(); h.beginPath(); CAD.Layout.vportModelPath(h, AV); h.clip(); }
-            for (const e of this.glMarks(h, hls, { dash: [5, 3], w: 3 })) this.drawList([e], ovb, { color: d.colorOf(e), dash: [5, 3], extra: 2 });
+            const by = new Map(); for (const e of hls) { const k = d.colorOf(e); let a = by.get(k); if (!a) by.set(k, a = []); a.push(e); }
+            for (const [q, L2] of this.glOver(h, 'hl', [this.rev, d.space, d.vpId, hls.map((e) => e.id).join(','), sub ? this._subN : 0].join('|'), [...by].map(([color, ents]) => ({ ents, color, dash: [5, 3], w: 3, mark: 1 })))) this.drawList(L2, ovb, { color: q.color, dash: [5, 3], extra: 2 });
             if (AV) h.restore();
           } finally { this.ctx = m; }
           this._hlKey = hk;
         }
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.hl, 0, 0); c.restore();
       }
-      for (const e of this.temp) this.drawList([e], ovb, { color: e._c || (AV || (!L && this.lightBg) ? '#555555' : '#e8e8e8'), dash: e._dash ? [6, 4] : null, temp: true });
+      if (this.temp.length) { // hình xem trước của lệnh
+        const by = new Map(); for (const e of this.temp) { const color = e._c || (AV || (!L && this.lightBg) ? '#555555' : '#e8e8e8'), k = color + (e._dash ? '|-' : ''); let g = by.get(k); if (!g) by.set(k, g = { ents: [], color, dash: e._dash ? [6, 4] : null, w: 1, mark: !!e._dash, all: 1 }); g.ents.push(e); }
+        for (const [q, L2] of this.glOver(c, null, '', [...by.values()])) this.drawList(L2, ovb, { color: q.color, dash: q.dash, temp: true });
+      }
       if (AV) c.restore();
       // Lớp phủ màn hình
       c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -360,7 +366,7 @@
     /** Vẽ danh sách đối tượng trong khung vb (ov: ép màu/nét, dùng cho đối tượng đang chọn).
      *  Nét đơn giản (đoạn, tròn, cung, đa tuyến, đường kích thước) cùng kiểu được gộp thành một Path2D
      *  theo toạ độ điểm ảnh màn hình rồi vẽ một lần: nhanh hơn hàng chục lần so với vẽ từng nét trong
-     *  hệ toạ độ thế giới. Mặt cắt vẽ trước (nằm dưới). */
+     *  hệ toạ độ thế giới. Đúng thứ tự vẽ (DRAWORDER): vùng tô, ảnh, vùng che đè lên nét đang chờ thì vẽ các nét đó ra trước. */
     drawList(list, vb, ov) {
       const c = this.ctx, d = this.doc; const m = c.getTransform ? c.getTransform() : null;
       const k = m ? Math.hypot(m.a, m.b) : 0, tx = m ? m.e : 0, ty = m ? m.f : 0;
@@ -369,23 +375,41 @@
       const vis = new Map(); // layer → hiện?
       const LO = d.curLayout();
       const glL = this._glUse && !ov && this._glUse.built.list === list && this._glUse.fine(d, list, k / (this.dpr || 1), vb) ? this._glUse : null; // nét đơn giản đã nằm trên GPU
-      const full = list, wipes = []; // vùng che (WIPEOUT, khối có vùng che): vẽ sau cùng theo đúng thứ tự, che những gì vẽ trước nó
-      if (glL) list = glL.others(CAD.Spatial.indexOf(d, list)); // GPU đã có các nét đơn giản: Canvas2D chỉ vẽ phần còn lại
-      else if (list.length >= CAD.Spatial.MIN && (list === d.model || list === d.entities || (LO && list === LO.ents))) list = CAD.Spatial.query(d, list, vb); // chỉ mục không gian: chỉ đối tượng trong khung nhìn
-      for (const pass of [0, 1]) {
-        if (pass === 1 && glL) { // GPU vẽ sau mặt cắt, trước chữ/kích thước
-          const t0 = performance.now(); const dp = this.dpr || 1; // phép chiếu thật của canvas (khung nhìn trên giấy: co giãn + dời)
-          const cv = glL.draw(this, d, LO ? { m, s: k / dp, ltk: this._ltk || 1, frz: d._vpFrz } : null, vb); for (const e of glL.left) wipes.push(e); glL.stats.draw = performance.now() - t0;
-          c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore();
-        }
+      const full = list;
+      if (glL) { // GPU vẽ gần hết; vài đối tượng GPU không vẽ được: Canvas2D vẽ ra ảnh riêng rồi GPU dán vào đúng bậc thứ tự
+        const left = this.leftovers(glL, list, vb, m), t0 = performance.now(), dp = this.dpr || 1; // phép chiếu thật của canvas (khung nhìn trên giấy: co giãn + dời)
+        const cv = glL.draw(this, d, LO ? { m, s: k / dp, ltk: this._ltk || 1, frz: d._vpFrz } : null, left); glL.stats.draw = performance.now() - t0; glL.stats.left = left.length;
+        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0); c.restore(); if (d.splframe && !ov) this.drawFrames(full, vb); return;
+      }
+      if (list.length >= CAD.Spatial.MIN && (list === d.model || list === d.entities || (LO && list === LO.ents))) list = CAD.Spatial.query(d, list, vb); // chỉ mục không gian: chỉ đối tượng trong khung nhìn
+      const parts = this._glPart; // khối lớn: phần GPU không vẽ được
+      {
         const strokes = new Map(), fills = new Map(), sty = new Map(); // sty: kiểu riêng của đối tượng → đường vẽ gộp
+        // lưới thô trên màn hình: ô có nét (1), vùng tô (2) đang chờ vẽ
+        const NG = 48, order = fast && !ov, grid = order ? new Uint8Array(NG * NG) : null, gx = NG / Math.max(1, c.canvas ? c.canvas.width : 1), gy = NG / Math.max(1, c.canvas ? c.canvas.height : 1), at = (v, q) => Math.max(0, Math.min(NG - 1, Math.floor(v * q)));
+        const touch = (b, bit, set) => { const x0 = at(k * b.minx + tx - 2, gx), x1 = at(k * b.maxx + tx + 2, gx), y0 = at(ty - k * b.maxy - 2, gy), y1 = at(ty - k * b.miny + 2, gy); for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { if (set) grid[y * NG + x] |= bit; else if (grid[y * NG + x] & bit) return true; } return false; };
+        const flush = () => {
+          if (!strokes.size && !fills.size) return; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.lineJoin = 'round';
+          for (const [col, f] of fills) { c.fillStyle = f.col || col; c.fill(f); }
+          for (const { st, path } of strokes.values()) {
+            // nét mảnh (≤ 1,5 điểm ảnh) vẽ đúng 1 điểm ảnh: trình duyệt dùng đường "hairline" nhanh gấp nhiều lần
+            let w = st.width * k; const thin = w <= 1.5; if (thin) w = 1;
+            c.strokeStyle = st.color; c.lineWidth = w; c.lineCap = thin ? 'butt' : 'round';
+            c.setLineDash(st.dash.map((v) => v * k)); c.stroke(path);
+          }
+          c.restore(); strokes.clear(); fills.clear(); sty.clear(); if (grid) grid.fill(0);
+        };
+        const isArea = (x) => x.type === 'hatch' || x.type === 'solid' || covers(x) || (x.type === 'pline' && d.fillmode !== 0 && this.cached(x, 'wd', () => E.PW.has(x)));
+        const BATCH = { line: 1, circle: 1, arc: 1, pline: 1, ellipse: 1, spline: 1, region: 1, dim: 1, fcf: 1 };
+        /** Gọi trước khi vẽ x: vùng tô đè lên nét đang chờ, hoặc chữ đè lên vùng tô đang chờ → vẽ những gì đang chờ ra trước */
+        const before = (x, b) => { if (!order) return; const A = isArea(x), wait = BATCH[x.type] && !x.clipP; if (touch(b, A ? 3 : wait && !(x.type === 'dim' || x.type === 'fcf') ? 0 : 2)) flush(); if (wait) touch(b, A ? 3 : 1, true); };
         const bucket = (st) => {
           const key = st.color + '|' + st.width + '|' + st.dash.join(',');
           let b = strokes.get(key); if (!b) { b = { st, path: new Path2D() }; strokes.set(key, b); } return b.path;
         };
         const visible = (x) => { if (d.fillmode === 0 && x.type === 'hatch' && !x.wipe) return false; let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
-        const proc = (e, b) => {
-          const t = e.type; if (t === 'mleader' || ((e.ldr || e.af) && t === 'pline')) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) proc(x, b); return; } } // đường dẫn: mũi tên, đường cong
+        const proc = (e, b, q) => {
+          const t = e.type; if (!q) before(e, b); if (t === 'mleader' || ((e.ldr || e.af) && t === 'pline')) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) { before(x, b); proc(x, b, 1); } return; } } // đường dẫn: mũi tên, đường cong
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
             const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)), nf = wd && !ov && d.fillmode === 0; // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
             const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
@@ -431,42 +455,42 @@
           if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
         };
         for (const e of list) {
-          if (!ov && !this._noWipe && (e.type === 'image' ? this.imgTop(e, full) : this.isWipe(e))) {
-            if (pass === 1 && visible(e)) { const b = this.bb(e); if (!(b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy)) wipes.push(e); }
-            if (e.type !== 'insert') continue; // khối có vùng che: phần còn lại vẽ như thường, vùng che vẽ sau (drawWipes)
-          }
-          if ((e.type === 'hatch' || e.type === 'image') !== (pass === 0)) continue;
-          const part = glL && glL.part.get(e); if (glL && !part && glL.has(e)) continue; // part: phần của khối lớn GPU không vẽ được
+          const part = parts && parts.get(e);
           if (!(ov && ov.temp) && !visible(e)) continue;
           const b = this.bb(e);
           if (b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy) continue;
           if (fast && e.type === 'insert' && (ov || !e.ole || !d.trOf(e)) && !(d.edit && d.isDimmed(e))) { // khối: đưa từng đối tượng con vào đường vẽ gộp (khối bị làm mờ khi sửa khối: vẽ một màu)
             if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, tr: e.tr, lt: 'CONTINUOUS', lw: e.lw }, b); continue; }
             for (const x of part || CAD.Blocks.expand(e, d)) {
-              if (!visible(x) || (!ov && covers(x))) continue;
+              if (!visible(x)) continue;
               const xb = CAD.Blocks.childBox(x, d);
               if (xb.maxx < vb.minx || xb.minx > vb.maxx || xb.maxy < vb.miny || xb.miny > vb.maxy) continue;
-              if (x.type === 'insert') this.drawEntity(x, ov ? ov.color : d.paintOf(x), ov ? 'CONTINUOUS' : d.ltOf(x), ov ? 0 : d.lwOf(x), ov && ov.dash, ov ? ov.extra || 0 : 0);
+              if (x.type === 'insert') { if (order && touch(xb, 3)) flush(); this.drawEntity(x, ov ? ov.color : d.paintOf(x), ov ? 'CONTINUOUS' : d.ltOf(x), ov ? 0 : d.lwOf(x), ov && ov.dash, ov ? ov.extra || 0 : 0); }
               else proc(x, xb);
             }
             continue;
           }
-          if (!ov && e.type === 'insert' && e.ole && d.trOf(e)) { this.drawGroup(e, b); continue; }
+          if (!ov && e.type === 'insert' && e.ole && d.trOf(e)) { if (order && touch(b, 3)) flush(); this.drawGroup(e, b); continue; }
           proc(e, b);
         }
-        if (!strokes.size && !fills.size) continue;
-        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.lineJoin = 'round';
-        for (const [col, f] of fills) { c.fillStyle = f.col || col; c.fill(f); }
-        for (const { st, path } of strokes.values()) {
-          // nét mảnh (≤ 1,5 điểm ảnh) vẽ đúng 1 điểm ảnh: trình duyệt dùng đường "hairline" nhanh gấp nhiều lần
-          let w = st.width * k; const thin = w <= 1.5; if (thin) w = 1;
-          c.strokeStyle = st.color; c.lineWidth = w; c.lineCap = thin ? 'butt' : 'round';
-          c.setLineDash(st.dash.map((v) => v * k)); c.stroke(path);
-        }
-        c.restore();
+        flush();
       }
-      if (wipes.length) this.drawWipes(full, wipes, vb);
       if (d.splframe && !ov) this.drawFrames(full, vb);
+    }
+    /** Đối tượng GPU không vẽ được (ảnh quá lớn, mẫu quá dày, OLE trong suốt…): vẽ ra ảnh riêng, kèm bậc thứ tự → [{ cv, x, y, w, h, z }]. Nhiều quá thì gộp tám nhóm */
+    leftovers(g, list, vb, m) {
+      const d = this.doc, L = g.others(CAD.Spatial.indexOf(d, list)).filter((e) => { if (!d.isVisible(e)) return false; const b = this.bb(e); return !(b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy); }); if (!L.length) return [];
+      const n = Math.min(8, L.length), out = [], c0 = this.ctx, u0 = this._glUse, W = c0.canvas.width, H = c0.canvas.height, mg = Math.ceil(12 * (this.dpr || 1)), P = this._lvCv || (this._lvCv = []);
+      this._glUse = null; this._glPart = g.part;
+      try {
+        for (let i = 0; i < n; i++) {
+          const Q = L.slice(Math.floor(L.length * i / n), Math.floor(L.length * (i + 1) / n)), X = [], Y = []; for (const e of Q) { const b = this.bb(e); for (const x of [b.minx, b.maxx]) for (const y of [b.miny, b.maxy]) { X.push(m.a * x + m.c * y + m.e); Y.push(m.b * x + m.d * y + m.f); } }
+          const x = Math.max(0, Math.floor(Math.min(...X)) - mg), y = Math.max(0, Math.floor(Math.min(...Y)) - mg), w = Math.min(W, Math.ceil(Math.max(...X)) + mg) - x, h = Math.min(H, Math.ceil(Math.max(...Y)) + mg) - y; if (!(w > 0 && h > 0)) continue;
+          const cv = P[i] || (P[i] = document.createElement('canvas')); cv.width = w; cv.height = h; const c = cv.getContext('2d'); c.setTransform(m.a, m.b, m.c, m.d, m.e - x, m.f - y); this.ctx = c; this.drawList(Q, vb);
+          const z = g.zOf.get(Q[Q.length - 1]) || [0, 1]; out.push({ cv, x, y, w, h, z: z[0] + z[1] - 1 });
+        }
+      } finally { this.ctx = c0; this._glUse = u0; this._glPart = null; }
+      return out;
     }
     /** SPLFRAME = 1: khung gốc của đa tuyến làm cong, đa giác điều khiển của spline (chỉ trên màn hình, kể cả trong khối) */
     drawFrames(list, vb) {
@@ -478,9 +502,6 @@
       };
       for (const e of list) one(e, 0);
     }
-    ordOf(list) { let W = this._wipeOrd; if (!W || W.list !== list || W.n !== list.length || W.rev !== this.rev) { const m = new Map(); list.forEach((e, i) => m.set(e, i)); W = this._wipeOrd = { list, n: list.length, rev: this.rev, m, top: new Map() }; } return W; }
-    /** Ảnh đè lên đối tượng đứng trước nó (vẽ như vùng che); không: ảnh lót nền, vẽ cùng lượt mặt cắt */
-    imgTop(e, list) { const W = this.ordOf(list); let v = W.top.get(e); if (v === undefined) { v = CAD.Image.isTop(e, this.doc, list, (x) => { const i = W.m.get(x); return i === undefined ? -1 : i; }, (x) => this.bb(x)); W.top.set(e, v); } return v; }
     /** Ảnh gắn ngoài: cắt theo đường bao, sáng / tương phản / mờ; thiếu tệp thì hiện khung và tên tệp */
     drawImg(e, st, sel) {
       const c = this.ctx, I = CAD.Image, r = I.get(e, this.doc), P = I.polys(e); const path = (L) => { c.beginPath(); for (const p of L) { p.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); } };
@@ -499,46 +520,6 @@
       const cv = this._grpCv || (this._grpCv = document.createElement('canvas')); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
       const t0 = d._noTr; this.ctx = g; d._noTr = true; try { this.drawEntity(e, d.paintOf(e), d.ltOf(e), d.lwOf(e)); } finally { this.ctx = c; d._noTr = t0; }
       c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha *= k; c.drawImage(cv, x0, y0); c.restore();
-    }
-    /** Vùng che hoặc khối chứa vùng che (đệ quy, nhớ theo phiên bản khối) */
-    isWipe(e) {
-      if (covers(e)) return true; if (e.type !== 'insert') return false;
-      const d = this.doc; const ver = d.blockVer || 0;
-      if (!this._wipeB || this._wipeB.ver !== ver || this._wipeB.blocks !== d.blocks) this._wipeB = { ver, blocks: d.blocks, m: new Map() };
-      const M = this._wipeB.m;
-      const has = (name, depth) => {
-        let v = M.get(name); if (v !== undefined) return v; if (depth > 16) return false;
-        M.set(name, false); const B = d.blocks[name];
-        v = !!B && B.ents.some((x) => covers(x) || (x.type === 'insert' && has(x.name, depth + 1))); M.set(name, v); return v;
-      };
-      return has(e.name, 0);
-    }
-    /** Vẽ vùng che theo thứ tự đối tượng: tô nền trong vùng, rồi vẽ lại trong đúng vùng đó những gì đứng sau nó
-     *  (trong cùng khối và trong danh sách). Mọi thứ ngoài vùng che giữ nguyên, nên khối lớn có vùng che vẫn vẽ bằng GPU / đường vẽ gộp. */
-    drawWipes(list, wipes, vb) {
-      const d = this.doc, c = this.ctx, BL = CAD.Blocks, px = 1 / this.scale;
-      const W = this.ordOf(list);
-      const ord = (e) => { const i = W.m.get(e); return i === undefined ? -1 : i; };
-      const hit = (p, q) => !(p.maxx < q.minx || p.minx > q.maxx || p.maxy < q.miny || p.miny > q.maxy);
-      const one = (w, b, i0, kids) => {
-        if (!d.isVisible(w) || !hit(b, vb) || (b.maxx - b.minx < px && b.maxy - b.miny < px)) return;
-        this.drawEntity(w, d.paintOf(w), d.ltOf(w), d.lwOf(w));
-        const box = { minx: Math.max(b.minx, vb.minx), miny: Math.max(b.miny, vb.miny), maxx: Math.min(b.maxx, vb.maxx), maxy: Math.min(b.maxy, vb.maxy) };
-        const top = (list.length >= CAD.Spatial.MIN ? CAD.Spatial.query(d, list, box) : list).filter((e) => !covers(e) && ord(e) > i0 && hit(this.bb(e), box)).sort((p, q) => ord(p) - ord(q));
-        const L = kids.concat(top); if (!L.length) return;
-        c.save(); c.beginPath(); for (const p of coverPolys(w, d)) { p.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); } c.clip('evenodd');
-        const nw = this._noWipe; this._noWipe = true; try { this.drawList(L, box); } finally { this._noWipe = nw; c.restore(); } // vùng che đứng sau: đến lượt nó tự che
-      };
-      for (const w of wipes.slice().sort((p, q) => ord(p) - ord(q))) {
-        if (w.type !== 'insert') { one(w, this.bb(w), ord(w), []); continue; }
-        const xs = BL.expand(w, d); if (!this._wipeK) this._wipeK = new WeakMap(); // vùng che trong khối → đối tượng con đứng sau, chồng lên nó
-        let K = this._wipeK.get(xs);
-        if (!K) {
-          K = []; xs.forEach((x, i) => { if (!covers(x)) return; const b = BL.childBox(x, d), a = []; for (let k = i + 1; k < xs.length; k++) if (!covers(xs[k]) && hit(BL.childBox(xs[k], d), b)) a.push(xs[k]); K.push([x, b, a]); });
-          this._wipeK.set(xs, K);
-        }
-        for (const [x, b, a] of K) one(x, b, ord(w), a);
-      }
     }
     /** Cung tròn trong toạ độ màn hình (trục y lật nên góc đổi dấu, chiều quay đảo) */
     devArc(p, cc, r, a1, a2, ccw, k, tx, ty) {
@@ -987,7 +968,6 @@
         }
         for (const pl of E.tess(e, d)) out.push(`<polyline points="${pl.map(tx).join(' ')}" ${st}/>`);
       };
-      const low = (L) => { let W = null; return (e) => (e.type === 'image' ? !CAD.Image.isTop(e, d, L, (x) => { if (!W) W = new Map(L.map((q, i) => [q, i])); const i = W.get(x); return i === undefined ? -1 : i; }, (x) => E.bbox(x, d)) : e.type === 'hatch' && !e.wipe); }; // nằm dưới: mặt cắt, ảnh lót nền
       if (LO) {
         let n = 0;
         for (const v of d.entities) {
@@ -999,7 +979,7 @@
           const fz0 = d._vpFrz, ov0 = d._vpOv; d._vpFrz = v.frz && v.frz.length ? v.frz : null; d._vpOv = v.lov || null;
           try {
             const ins = d.model.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < win.minx || bb.minx > win.maxx || bb.maxy < win.miny || bb.miny > win.maxy); });
-            const lo1 = low(ins); ins.filter(lo1).forEach(emit); ins.filter((e) => !lo1(e)).forEach(emit); // vùng che giữ thứ tự
+            ins.forEach(emit); // theo đúng thứ tự vẽ
           } finally { d._vpFrz = fz0; d._vpOv = ov0; }
           T = null; K = 1; TW = 0; out.push('</g>');
         }
@@ -1009,8 +989,7 @@
         list = list.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < b.minx || bb.minx > b.maxx || bb.maxy < b.miny || bb.miny > b.maxy); });
         out.push(`<clipPath id="cqbox"><rect x="${G.fmt(pad, 4)}" y="${G.fmt(pad, 4)}" width="${G.fmt(b.maxx - b.minx, 4)}" height="${G.fmt(b.maxy - b.miny, 4)}"/></clipPath><g clip-path="url(#cqbox)">`);
       }
-      const lo0 = low(list); list.filter(lo0).forEach(emit);
-      list.filter((e) => !lo0(e)).forEach(emit);
+      list.forEach(emit);
       if (!LO && onlyBox) out.push('</g>');
       out.push('</svg>');
       return out.join('\n');

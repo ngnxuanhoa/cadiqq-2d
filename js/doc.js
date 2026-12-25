@@ -136,6 +136,8 @@
       if (!silent) this.emit('change');
       return e;
     }
+    /** Thêm vào giữa thứ tự vẽ, trước vị trí i của danh sách (i ngoài danh sách: trên cùng) */
+    addAt(e, i) { this.add(e, true); const L = this.entities; if (i >= 0 && i < L.length - 1) { L.pop(); L.splice(i, 0, e); } this.emit('change'); return e; }
     remove(ids) {
       const set = new Set(ids);
       const L = this.entities; let j = 0; // xoá tại chỗ: giữ nguyên mảng (chỉ mục không gian gắn với mảng)

@@ -2208,7 +2208,9 @@
       const req = new Set([...src, ...sel]), op = [...new Set(groups.flatMap((g) => g.opt || []))].filter((x) => !req.has(x));
       if (src.length || sel.length) { h.assoc = Object.assign({ seeds, outer, src, sel }, op.length ? { opt: op } : {}, groups.some((g) => g.gap) ? { gap: Math.max(...groups.map((g) => g.gap || 0)) } : {}); H.stampAssoc(h, new Map(cad.doc.entities.map((e) => [e.id, e])), cad.doc); }
     }
-    cad.commit(grad ? 'GRADIENT' : 'HATCH', () => cad.doc.add(h));
+    // nằm ngay dưới đường bao của nó như AutoCAD (HPDRAWORDER = 3): không che nét biên, chữ trong vùng
+    const near = new Set(groups.flatMap((g) => [...(g.src || []), ...(g.sel || []), ...(g.opt || [])]));
+    cad.commit(grad ? 'GRADIENT' : 'HATCH', () => cad.doc.addAt(h, near.size ? cad.doc.entities.findIndex((e) => near.has(e.id)) : -1));
     cad.print(`Đã tạo ${grad ? 'mặt tô gradient ' + h.grad.name : 'mặt cắt ' + h.pat}${h.assoc ? ' (liên kết)' : ''}, diện tích = ${G.fmt(E.area(h), cad.prec)}`);
   }
   def('HATCH', ['H', 'BH', 'BHATCH'], 'Tô mặt cắt (chọn điểm trong vùng kín)', function* (cad) { yield* hatchCmd(cad, false); });
@@ -2541,11 +2543,22 @@
     const diag = Math.hypot(W, H) * mm * uf, q = yield D('Hệ số tỉ lệ (gõ số, hoặc chỉ góc đối diện của ảnh)', { base: p, def: 1, preview: (c) => box(make(p, Math.max(1e-9, G.dist(p, c) / diag))) }); if (isPt(q)) sc = G.dist(p, q) / diag; else if (typeof q === 'number' && q > 0) sc = q;
     if (!(sc > 0)) { cad.print('Tỉ lệ phải lớn hơn 0.', 'err'); return; } cad.commit('IMAGEATTACH', () => { d.add(make(p)); }); cad.print(`Đã gắn ảnh "${I.nameOf(o.path)}".`, 'ok');
   });
-  def('DRAWORDER', ['DR'], 'Đưa đối tượng lên trên cùng hoặc xuống dưới cùng', function* (cad) {
+  /** Xếp lại thứ tự vẽ của không gian đang mở theo danh sách O */
+  const reorder = (cad, name, O) => { const d = cad.doc; cad.commit(name, () => { const L = d.entities; if (CAD.Spatial.drop) CAD.Spatial.drop(d, L); O.forEach((e, i) => { L[i] = e; }); }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry(); };
+  def('HATCHTOBACK', ['HTB'], 'Đưa mọi mặt cắt xuống dưới cùng', function* (cad) {
+    const d = cad.doc, is = (e) => e.type === 'hatch' && !e.wipe && d.isEditable(e), L = d.entities, a = L.filter(is); if (!a.length) { cad.print('Không có mặt cắt nào sửa được.'); return; }
+    reorder(cad, 'HATCHTOBACK', [...a, ...L.filter((e) => !is(e))]); cad.print(CAD.t(`Đã đưa ${a.length} đối tượng xuống dưới cùng.`), 'ok');
+  });
+  def('DRAWORDER', ['DR'], 'Đổi thứ tự vẽ: lên trên cùng, xuống dưới cùng, trên hoặc dưới đối tượng khác', function* (cad) {
     const d = cad.doc, sel = yield S('Chọn đối tượng cần đổi thứ tự vẽ'); if (!sel || !sel.length) return; const ids = new Set(editableIds(cad, sel)); if (!ids.size) return;
-    const k = yield K('Đưa đối tượng', ['Front', 'Back'], { def: 'Back' }); if (!k) return;
-    cad.commit('DRAWORDER', () => { const L = d.entities, a = L.filter((e) => ids.has(e.id)), b = L.filter((e) => !ids.has(e.id)), O = k === 'Front' ? [...b, ...a] : [...a, ...b]; if (CAD.Spatial.drop) CAD.Spatial.drop(d, L); O.forEach((e, i) => { L[i] = e; }); });
-    if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry(); cad.print(k === 'Front' ? `Đã đưa ${ids.size} đối tượng lên trên cùng.` : `Đã đưa ${ids.size} đối tượng xuống dưới cùng.`, 'ok');
+    const k = yield K('Đưa đối tượng', ['Front', 'Back', 'Above', 'Under'], { def: 'Back' }); if (!k) return;
+    if (k === 'Above' || k === 'Under') {
+      const ref = new Set(((yield S('Chọn đối tượng làm mốc', { noPre: true })) || []).filter((x) => !ids.has(x))); if (!ref.size) { cad.print('Chưa chọn đối tượng làm mốc.', 'err'); return; }
+      const a = d.entities.filter((e) => ids.has(e.id)), b = d.entities.filter((e) => !ids.has(e.id)); let at = k === 'Under' ? b.findIndex((e) => ref.has(e.id)) : -1; if (k === 'Above') b.forEach((e, i) => { if (ref.has(e.id)) at = i + 1; }); // trên mốc cao nhất, dưới mốc thấp nhất
+      reorder(cad, 'DRAWORDER', [...b.slice(0, at), ...a, ...b.slice(at)]); cad.print(CAD.t(k === 'Above' ? `Đã đưa ${ids.size} đối tượng lên trên đối tượng mốc.` : `Đã đưa ${ids.size} đối tượng xuống dưới đối tượng mốc.`), 'ok'); return;
+    }
+    { const a = d.entities.filter((e) => ids.has(e.id)), b = d.entities.filter((e) => !ids.has(e.id)); reorder(cad, 'DRAWORDER', k === 'Front' ? [...b, ...a] : [...a, ...b]); }
+    cad.print(k === 'Front' ? `Đã đưa ${ids.size} đối tượng lên trên cùng.` : `Đã đưa ${ids.size} đối tượng xuống dưới cùng.`, 'ok');
   });
   def('IMAGECLIP', ['ICL'], 'Cắt vùng hiện của ảnh', function* (cad) {
     const d = cad.doc, I = CAD.Image, r = yield ENT('Chọn ảnh cần cắt', { filter: (e) => e.type === 'image' }); if (!r) return; if (!d.isEditable(r.e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
