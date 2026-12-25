@@ -741,7 +741,7 @@
   /** affine đi và về giữa toạ độ khối và bản vẽ khi REFEDIT: elip thành tròn thì lại là đường tròn, cung */
   function affineRT(e, m, into) {
     if (uneven(m) && !e.ldr) { // cung của đa tuyến, mặt cắt, vùng: giữ độ khum của khối, e.af (khối → bản vẽ) cho biết hình thật; hình mới vẽ trong phiên thì chia nhỏ
-      if (into) { if (!e.af && bowed(e)) return bend(e, m); delete e.af; } else if (bowed(e)) e.af = m.slice(0, 4);
+      if (into) { if (!e.af && bowed(e)) return bend(e, m, E.place); delete e.af; } else if (bowed(e)) e.af = m.slice(0, 4);
     }
     affine(e, m, true); if (into && e.sk) E.unsk(e); // chữ mới viết trong phiên: chữ thẳng trên bản vẽ là chữ giãn, nghiêng trong khối
     if (e.type !== 'ellipse' || e.tz || !uneven(m) || Math.abs(1 - e.ratio) > 1e-9) return e;
@@ -762,8 +762,8 @@
   /** Đối tượng có cạnh cong ghi bằng độ khum */
   const bowed = (e) => (e.type === 'pline' ? e.pts.some((p, i) => p.b && (e.closed || i < e.pts.length - 1)) : (e.type === 'hatch' || e.type === 'region') && !!e.loops && e.loops.some((l) => l.some((p) => p.b)));
   /** Phép phóng lệch m với đa tuyến, mặt cắt, vùng có cung: vẫn là một đối tượng, cung chia nhỏ (sửa tại chỗ) */
-  function bend(e, m) {
-    const k = Math.sqrt(Math.abs(CAD.M.det(m))), P = e.type === 'pline' ? bendLoop(e.pts, e.closed, m, k) : e.loops.map((l) => bendLoop(l, true, m, k)); if (e.type === 'pline') { delete e.crv; delete e.zv; } E.transform(e, m); if (e.type === 'pline') e.pts = P; else e.loops = P; return e;
+  function bend(e, m, put = E.transform) {
+    const k = Math.sqrt(Math.abs(CAD.M.det(m))), P = e.type === 'pline' ? bendLoop(e.pts, e.closed, m, k) : e.loops.map((l) => bendLoop(l, true, m, k)); if (e.type === 'pline') { delete e.crv; delete e.zv; } put(e, m); if (e.type === 'pline') e.pts = P; else e.loops = P; return e;
   }
   /* Đang REFEDIT tham chiếu phóng lệch: e.af = phần tuyến tính của ma trận khối → bản vẽ. Các hàm dưới cho hình thật (cung elip) của đối tượng đó */
   const linOf = (e) => [...e.af, 0, 0], unlin = (e) => { const { af, ...o } = e; return E.transform(o, CAD.Blocks.minv(linOf(e))); };
@@ -786,9 +786,9 @@
   /** Hình của đối tượng e trong một khối qua ma trận m, dạng danh sách (e là bản sao nông). parts: phá vỡ như AutoCAD (đa tuyến có cung → đoạn thẳng, cung elip, bỏ bề rộng) */
   function image(e, m, parts) {
     const U = uneven(m); if (!parts && MADE.has(e.type) && (U || CAD.M.det(m) < 0)) { const L = made(e); if (L) return L.flatMap((x) => image(x, m)); }
-    if (!U) return [parts ? E.transform(e, m) : E.place(e, m)]; if (parts && e.type === 'dim') return [dimAt(e, m)]; const k = Math.sqrt(Math.abs(CAD.M.det(m)));
+    const mirD = (x, w) => E.mirror(x, w, CAD.curDoc); if (!U) return [parts ? mirD(e, m) : E.place(e, m)]; if (parts && e.type === 'dim') return [dimAt(e, m)]; const k = Math.sqrt(Math.abs(CAD.M.det(m)));
     if (parts && e.type === 'text') { affine(e, m, true); if (!e.sk) return [e]; if (!(e.mt && CAD.MText && CAD.MText.of(e)) && E.textLines(e).length < 2) return [E.unsk(e)]; return E.explode(e).map((x) => (e.zr ? Object.assign(x, { zr: e.zr }) : x)); }
-    if (!bowed(e)) return [affine(e, m, true)]; if (e.type !== 'pline') return [bend(e, m)];
+    if (!bowed(e)) return [parts && e.type === 'hatch' ? mirD(e, m) : affine(e, m, true)]; if (e.type !== 'pline') return [bend(e, m, parts ? mirD : E.place)];
     const { pts, closed, crv, zv, ...o } = e, n = pts.length; if (!parts && E.PW.has(e)) return [Object.assign(o, { pts: bendLoop(pts, closed, m, k), closed })];
     const out = []; let run = null; const flush = () => { if (run) out.push(parts || run.length > 2 ? { ...o, closed: false, pts: run } : { ...o, type: 'line', p1: { x: run[0].x, y: run[0].y }, p2: { x: run[1].x, y: run[1].y } }); run = null; };
     for (let i = 0; i < (closed ? n : n - 1); i++) {

@@ -409,7 +409,7 @@
     let pos = G.copy(ip);
     for (;;) {
       const s = yield T('Nhập nội dung (Enter trống để kết thúc):', { preview: () => [] }); if (!s) return;
-      cad.commit('TEXT', () => cad.doc.add(CAD.Syms.applyText(cad.doc, { type: 'text', p: pos, h, rot: G.rad(rot), text: s, ha, va })));
+      cad.commit('TEXT', () => cad.doc.add(CAD.Syms.applyText(cad.doc, { type: 'text', p: pos, h, rot: G.rad(rot), text: s, ha, va }, true)));
       pos = G.polar(pos, G.rad(rot) - Math.PI / 2, h * E.TEXT_LS);
     }
   });
@@ -735,12 +735,13 @@
   def('-STYLE', [], 'Tạo/sửa kiểu chữ (dòng lệnh)', function* (cad) {
     const Y = CAD.Syms; const L = Y.textList(cad.doc).map((t) => Object.assign({}, t));
     const s = yield T(`Tên kiểu chữ (hiện hành "${Y.curText(cad.doc).n}", ? liệt kê):`, { def: Y.curText(cad.doc).n }); if (s == null) return; const nm = String(s).trim(); if (!nm) return;
-    if (nm === '?') { cad.print(L.map((t) => `${t.n}: ${t.f || ''}  h=${t.h || 0}  wf=${t.wf || 1}  ${t.ob ? 'obl=' + t.ob : ''}`).join('\n')); return; }
+    if (nm === '?') { cad.print(L.map((t) => `${t.n}: ${t.f || ''}  h=${t.h || 0}  wf=${t.wf || 1}  ${t.ob ? 'obl=' + t.ob : ''}${(t.gen || 0) & 2 ? '  ' + CAD.t('soi gương') : ''}${(t.gen || 0) & 4 ? '  ' + CAD.t('lộn ngược') : ''}`).join('\n')); return; }
     let t = L.find((x) => x.n.toUpperCase() === nm.toUpperCase()); const isNew = !t; if (!t) { t = { n: nm, f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }; L.push(t); }
     const f = yield T('Phông chữ (tên tệp .ttf/.shx):', { def: t.f || 'arial.ttf' }); if (f == null) return; if (String(f).trim()) t.f = String(f).trim();
     const hh = yield N('Chiều cao (0 = hỏi khi viết):', { def: +t.h || 0 }); if (typeof hh !== 'number' || hh < 0) return; t.h = hh;
     const wf = yield N('Hệ số rộng:', { def: +t.wf || 1 }); if (typeof wf !== 'number' || wf <= 0) return; t.wf = wf;
     const ob = yield N('Góc nghiêng (độ):', { def: +t.ob || 0 }); if (typeof ob !== 'number' || Math.abs(ob) >= 85) return; t.ob = ob;
+    let g = t.gen || 0; for (const [b, q] of [[2, 'Chữ soi gương?'], [4, 'Chữ lộn ngược?']]) { const r = yield K(q, ['Yes', 'No'], { def: g & b ? 'Yes' : 'No' }); if (!r) return; g = r === 'Yes' ? g | b : g & ~b; } t.gen = g;
     cad.commit('STYLE', () => Y.setTexts(cad.doc, L, t.n)); cad.print((isNew ? CAD.t('Đã tạo kiểu chữ') : CAD.t('Đã sửa kiểu chữ')) + ` "${t.n}" — ` + CAD.t('đang hiện hành.'));
   });
   def('GROUP', ['G', 'GROUPS'], 'Nhóm đối tượng', function* (cad) {
@@ -2589,6 +2590,10 @@
     const d = cad.doc, v = yield N('Chữ khi MIRROR (0 = vẫn đọc được, 1 = soi gương)', { def: d.mirrtext ? 1 : 0 }); if (v == null || typeof v !== 'number') return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v === !!d.mirrtext) return;
     cad.commit('MIRRTEXT', () => { if (v) d.mirrtext = 1; else delete d.mirrtext; });
   });
+  def('MIRRHATCH', [], 'Mẫu mặt cắt khi lật bằng MIRROR: 0 giữ hướng mẫu, 1 soi gương theo hình', function* (cad) {
+    const d = cad.doc, v = yield N('Mẫu mặt cắt khi MIRROR (0 = giữ hướng, 1 = soi gương)', { def: d.mirrhatch ? 1 : 0 }); if (v == null || typeof v !== 'number') return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v === !!d.mirrhatch) return;
+    cad.commit('MIRRHATCH', () => { if (v) d.mirrhatch = 1; else delete d.mirrhatch; });
+  });
   def('SPLFRAME', [], 'Hiện khung gốc của đường làm cong (PEDIT Fit/Spline) và đa giác điều khiển của spline: 0 ẩn, 1 hiện', function* (cad) {
     const d = cad.doc; const v = yield N('Hiện khung của đường làm cong (0 = ẩn, 1 = hiện, không in)', { def: d.splframe ? 1 : 0 }); if (v == null || typeof v !== 'number') return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v === !!d.splframe) return;
     cad.commit('SPLFRAME', () => { if (v) d.splframe = 1; else delete d.splframe; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
@@ -2677,7 +2682,7 @@
       if (o.def.includes('\n')) o.ml = true;
     }
     for (;;) {
-      const mkA = (p) => { const a = { type: 'attdef', tag: o.tag, prompt: o.prompt, def: o.def, p: G.copy(p), h: o.h, rot: 0, ha: 0, va: o.ml ? 3 : 0 }; if (o.hidden) a.hidden = true; if (o.constant) a.constant = true; if (o.ml) a.ml = true; return a; };
+      const mkA = (p) => { const a = { type: 'attdef', tag: o.tag, prompt: o.prompt, def: o.def, p: G.copy(p), h: o.h, rot: 0, ha: 0, va: o.ml ? 3 : 0 }; if (o.hidden) a.hidden = true; if (o.constant) a.constant = true; if (o.ml) a.ml = true; return CAD.Syms.applyText(cad.doc, a, !o.ml); };
       const p = yield P(`Điểm đặt thuộc tính ${o.tag}${o.ml ? ' (góc trên trái)' : ''}`, { keywords: ['Height', 'Invisible', 'Constant', 'Multiline'], preview: (c) => [ghost(mkA(c))] });
       if (p === 'Multiline') { o.ml = !o.ml; cad.print(o.ml ? 'Thuộc tính nhiều dòng (giá trị gõ \\P để xuống dòng).' : 'Thuộc tính một dòng.'); continue; }
       if (p === 'Height') { const hh = yield D('Chiều cao chữ', { def: o.h }); if (typeof hh === 'number' && hh > 0) o.h = vars.attH = hh; continue; }

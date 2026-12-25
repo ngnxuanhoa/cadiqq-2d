@@ -530,11 +530,11 @@
   }
   /** Như expand (bung cả khối lồng) nhưng ngắt quãng được: yield khi hết hạn SL.until (dựng hình ngầm) */
   function* expandS(e, doc) { return yield* expandG(e, docOf(doc), true, 0, '', true); }
-  const expSig = (e, d, flatten) => `${flatten}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
+  const expSig = (e, d, flatten) => `${flatten || 'x' + (d.mirrtext || 0) + (d.mirrhatch || 0)}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
   function* expandG(e, doc, flatten, depth, sig, slow) {
     const d = doc; const blk = blockOf(e, d); if (!blk || depth > 16) return [];
     if (!sig) sig = expSig(e, d, flatten); const c = cache.get(e); if (c && c.sig === sig) return c.ents;
-    const m = insMatrix(e, blk), Q = splitFlip(e, blk, m), U = CAD.Curves.uneven(m), W = U || (flatten && M.det(Q.m) < 0); let out = [], one = [null];
+    const m = insMatrix(e, blk), Q = splitFlip(e, blk, m), U = CAD.Curves.uneven(m), W = U || M.det(Q.m) < 0; let out = [], one = [null];
     const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
     for (const s0 of srcs) {
       if (slow && SL.due()) yield;

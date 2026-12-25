@@ -1683,5 +1683,13 @@
     'Chữ hiện ngược như nhìn qua gương. MIRROR tạo chữ như vậy khi MIRRTEXT = 1': 'Text shown as in a mirror. MIRROR creates such text when MIRRTEXT = 1',
     'Chữ soi gương': 'Backward text',
     'Khung soi gương': 'Mirrored frame',
+    'Mẫu mặt cắt khi lật bằng MIRROR: 0 giữ hướng mẫu, 1 soi gương theo hình': 'Hatch patterns when mirroring with MIRROR: 0 keeps the pattern direction, 1 mirrors it with the geometry',
+    'Mẫu mặt cắt khi MIRROR (0 = giữ hướng, 1 = soi gương)': 'Hatch patterns in MIRROR (0 = keep direction, 1 = mirrored)',
+    'Chữ soi gương?': 'Display text backwards?',
+    'Chữ lộn ngược?': 'Display text upside-down?',
+    'Chữ lộn ngược': 'Upside-down text',
+    'soi gương': 'backwards',
+    'lộn ngược': 'upside-down',
+    'Áp dụng cho chữ một dòng và thuộc tính tạo mới; chữ nhiều dòng luôn hiện thường': 'Applies to new single-line text and attributes; multiline text is always shown normally',
   };
 })(globalThis.CAD = globalThis.CAD || {});

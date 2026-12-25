@@ -637,7 +637,7 @@
           ta.addEventListener('change', () => app.commit('PROPS', () => { e.text = ta.value; })); row('Nội dung', ta); if (CAD.MEdit) row('', h('button', { class: 'btn', onclick: () => this.mtextDialog({ e }) }, 'Soạn chữ…'));
           { const TL = CAD.Syms.textList(d); const ss = h('select'); for (const t of TL) ss.append(h('option', { value: t.n }, t.n)); const cu = TL.find((t) => t.n.toUpperCase() === String(e.style || 'Standard').toUpperCase());
             if (!cu && e.style) ss.append(h('option', { value: e.style }, e.style)); ss.value = cu ? cu.n : (e.style || TL[0].n);
-            ss.addEventListener('change', () => app.commit('PROPS', () => { const t = TL.find((x) => x.n === ss.value); if (!t || t.n.toUpperCase() === 'STANDARD') delete e.style; else e.style = t.n; if (t) { if (t.wf && t.wf !== 1) e.wf = t.wf; else delete e.wf; if (+t.ob) e.ob = +t.ob; else delete e.ob; } }));
+            ss.addEventListener('change', () => app.commit('PROPS', () => { CAD.Syms.setStyle(d, e, ss.value); }));
             row('Kiểu chữ', ss); }
           num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
           num('Hệ số rộng', () => e.wf || 1, (v) => { if (v > 0) e.wf = v; });
@@ -1719,10 +1719,11 @@
       const build = () => {
         grid.innerHTML = '';
         const num = (k, lbl, min) => { const i = h('input', { type: 'number', step: 'any', value: +st[k] || 0 }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v) && v >= min) st[k] = v; }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
+        const gen = (b, lbl) => { const s = h('select', { title: CAD.t('Áp dụng cho chữ một dòng và thuộc tính tạo mới; chữ nhiều dòng luôn hiện thường') }, h('option', { value: 0 }, 'Không'), h('option', { value: 1 }, 'Có')); s.value = (st.gen || 0) & b ? '1' : '0'; s.addEventListener('change', () => { st.gen = s.value === '1' ? (st.gen || 0) | b : (st.gen || 0) & ~b; }); return h('div', { class: 'field' }, h('label', {}, lbl), s); };
         const font = h('input', { type: 'text', value: st.f || '' }); font.addEventListener('change', () => { st.f = font.value.trim() || 'arial.ttf'; });
         const big = h('input', { type: 'text', value: st.b || '' }); big.addEventListener('change', () => { st.b = big.value.trim(); });
         grid.append(h('div', { class: 'field' }, h('label', {}, 'Phông chữ'), font), h('div', { class: 'field' }, h('label', {}, 'Phông lớn (SHX)'), big),
-          num('h', 'Chiều cao (0 = hỏi)', 0), num('wf', 'Hệ số rộng', 0.01), num('ob', 'Góc nghiêng (độ)', -85));
+          num('h', 'Chiều cao (0 = hỏi)', 0), num('wf', 'Hệ số rộng', 0.01), num('ob', 'Góc nghiêng (độ)', -85), gen(2, 'Chữ soi gương'), gen(4, 'Chữ lộn ngược'));
       };
       pick.addEventListener('change', () => { st = work.find((t) => t.n === pick.value) || st; build(); });
       const nn = h('input', { type: 'text', placeholder: CAD.t('Tên kiểu mới') });

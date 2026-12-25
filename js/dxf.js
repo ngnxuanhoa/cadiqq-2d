@@ -109,6 +109,8 @@
   }
   const entOnly = (g) => { const k = g.findIndex((x) => x[0] === 100 && x[1] === 'AcDbMlineStyle'); return k < 0 ? g : g.slice(0, k); };
   const isCdim = (rec) => rec.type === 'DIMENSION' && String(gv(rec, 8, '')).toUpperCase() === '*ADSK_CONSTRAINTS';
+  /** Cờ soi gương (2), lộn ngược (4) khi hiện: của chữ (71) hoặc của kiểu chữ, như AutoCAD */
+  const genR = (rec, ctx) => (((pi(gv(rec, 71, '0')) || 0) & 6) | ((ctx && ctx.sgen && ctx.sgen.get((gv(rec, 7, '') || 'STANDARD').trim().toUpperCase())) || 0));
   function convert(rec, ctx) {
     const r = convert0(rec, ctx);
     const zz = r.length && !r[0].zr ? elevOf(rec) : null; if (zz) for (const e of r) { e.zr = zz; const zv = zz[0] !== zz[1] && slopeOf(rec, e); if (zv) e.zv = zv; } // zv: cao độ từng đỉnh (đa tuyến 3D, đường dẫn) hoặc từng đỉnh điều khiển (spline); cao độ [đầu, cuối]: hình vẫn vẽ phẳng, chỉ dùng cho mặt cắt trước/sau của XCLIP
@@ -204,14 +206,14 @@
         return [Object.assign(o, { type: rec.type === '3DFACE' ? 'pline' : 'solid', pts: rec.type === '3DFACE' ? [p[0], p[1], p[3], p[2]].map((q) => ({ x: q.x, y: q.y, b: 0 })) : p, closed: true })];
       }
       case 'TEXT': case 'ATTRIB': case 'ATTDEF': {
-        if (rec.type === 'ATTDEF') { const mr = embSplit(rec); const R = mr ? mr.main : rec, g = attGeom(rec); if (flip) flipAtt(g); return [Object.assign(o, g, { type: 'attdef', tag: (gv(R, 2, '') || '').trim(), prompt: unescapeText(gv(R, 3, '') || ''), def: attText(rec) }, attFlags(R))]; }
+        if (rec.type === 'ATTDEF') { const mr = embSplit(rec); const R = mr ? mr.main : rec, g = attGeom(rec, ctx); if (flip) flipAtt(g); return [Object.assign(o, g, { type: 'attdef', tag: (gv(R, 2, '') || '').trim(), prompt: unescapeText(gv(R, 3, '') || ''), def: attText(rec) }, attFlags(R))]; }
         const ha = pi(gv(rec, 72, '0')), va = pi(gv(rec, rec.type === 'TEXT' ? 73 : 74, '0'));
         let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined) p = pt(rec, 11);
         if (ha === 3 || ha === 5) p = pt(rec, 10);
         const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') o.style = st; // STANDARD: mặc định, DXF thường bỏ mã 7
         const ob = CAD.E.ob180(gn(rec, 51, 0)); if (ob) o.ob = ob; // góc nghiêng (độ) riêng của dòng chữ (DWG lưu radian: làm tròn)
         else { const S0 = ctx.styles && ctx.styles[(st || 'STANDARD').toUpperCase()]; if (S0 && S0[2]) o.ob = 0; } // kiểu nghiêng nhưng chữ này thẳng
-        Object.assign(o, { type: 'text', p, h: gn(rec, 40, 2.5), rot: gn(rec, 50) * D2R, text: unescapeText(gv(rec, 1, '')), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va, wf: gn(rec, 41, 1) }); E.setGen(o, pi(gv(rec, 71, '0')) || 0);
+        Object.assign(o, { type: 'text', p, h: gn(rec, 40, 2.5), rot: gn(rec, 50) * D2R, text: unescapeText(gv(rec, 1, '')), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va, wf: gn(rec, 41, 1) }); E.setGen(o, genR(rec, ctx));
         return [flip ? E.place(o, MX) : o]; // pháp tuyến ngược: chữ soi gương qua trục Y
       }
       case 'MTEXT': {
@@ -310,7 +312,7 @@
   const attText = (rec) => { const E2 = embSplit(rec); if (E2) return mtextPlain(gAll(E2.mt, 3).join('') + gv(E2.mt, 1, '')); const v = mlX(rec); return v != null ? v : unescapeText(gv(rec, 1, '') || ''); };
   const MX = [-1, 0, 0, 1, 0, 0], flipAtt = (g) => { if (g.emb) { delete g.emb; g.rot = G.normAng(g.rot + Math.PI); g.sk = [-1, 0]; return g; } const t = E.place({ type: 'text', p: g.p, h: g.h, rot: g.rot || 0, text: '', ...(g.sk ? { sk: g.sk } : null) }, MX); g.p = t.p; g.rot = t.rot; if (t.sk) g.sk = t.sk; else delete g.sk; return g; };
   /** Vị trí / cỡ / căn lề của ATTDEF / ATTRIB (căn lề dọc ở mã 74) */
-  function attGeom(rec) {
+  function attGeom(rec, ctx) {
     const E2 = embSplit(rec);
     if (E2) { // nhiều dòng: điểm đặt / cỡ / hướng / căn lề theo MTEXT nhúng
       const m = E2.mt; const att = pi(gv(m, 71, '1')) || 1; const r = Math.floor((att - 1) / 3);
@@ -323,7 +325,7 @@
     const ha = pi(gv(rec, 72, '0')), va = pi(gv(rec, 74, '0'));
     let p = pt(rec, 10); if ((ha !== 0 || va !== 0) && gv(rec, 11) !== undefined && ha !== 3 && ha !== 5) p = pt(rec, 11);
     const g = { p, h: gn(rec, 40, 2.5), rot: G.normAng(gn(rec, 50) * D2R), ha: ha > 2 ? (ha === 4 ? 1 : 0) : ha, va: ha === 4 ? 2 : va };
-    const wf = gn(rec, 41, 1); if (wf !== 1) g.wf = wf; E.setGen(g, pi(gv(rec, 71, '0')) || 0);
+    const wf = gn(rec, 41, 1); if (wf !== 1) g.wf = wf; E.setGen(g, genR(rec, ctx));
     const ob = CAD.E.ob180(gn(rec, 51, 0)); if (ob) g.ob = ob;
     const st = (gv(rec, 7, '') || '').trim(); if (st && st.toUpperCase() !== 'STANDARD') g.style = st;
     if (mlX(rec) != null) g.ml = true; // ghi bởi CADIQQ ra DWG/DXF cũ: nhiều dòng giữ trong XDATA
@@ -1154,7 +1156,7 @@
     // ATTRIB → giá trị thuộc tính theo TAG
     let atts = null;
     let attW = null; // vị trí ATTRIB (thế giới) — so với ATTDEF sau khi đọc xong để giữ thuộc tính đã dời riêng
-    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = attText(a); if (ctx.depth === 0) { const g = attGeom(a); if (ocsFlip(a)) flipAtt(g); Object.assign(g, common(a), attFlags(a)); (attW || (attW = {}))[t] = g; } } } }
+    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = attText(a); if (ctx.depth === 0) { const g = attGeom(a, ctx); if (ocsFlip(a)) flipAtt(g); Object.assign(g, common(a), attFlags(a)); (attW || (attW = {}))[t] = g; } } } }
     let ip = pt(rec, 10); let sx = gn(rec, 41, 1); const sy = gn(rec, 42, 1); let rot = gn(rec, 50) * D2R;
     const cols = Math.max(1, pi(gv(rec, 70, '1')) || 1), rows = Math.max(1, pi(gv(rec, 71, '1')) || 1);
     const cs = gn(rec, 44), rs = gn(rec, 45);
@@ -1400,7 +1402,7 @@
           const b = G.rot({ x: bx, y: by }, { x: 0, y: 0 }, -ang); const off = { x: ox, y: oy };
           pdef.push([+(a - ang / D2R).toFixed(8), b.x / scale, b.y / scale, G.dot(off, u) / scale, G.dot(off, n) / scale, ...dashes]);
         }
-        if (pdef.length) { h.pdef = pdef; const q = flip ? null : CAD.Hatch.splitOrigin(pat, pdef, scale, ang); if (q) { h.org = q.org; h.pdef = q.pdef; } }
+        if (pdef.length) { h.pdef = pdef; const q = CAD.Hatch.splitOrigin(pat, pdef, scale, ang); if (q) { h.org = q.org; h.pdef = q.pdef; } }
       }
     }
     // Tô chuyển màu (gradient)
@@ -1412,6 +1414,7 @@
       if (pi(gv(rec, 452, '0')) === 1) { h.grad.one = true; h.grad.tint = Math.min(1, Math.max(0, tint)); } // gradient một màu
       h.ang = gn(rec, 460, 0);
     }
+    if (flip) CAD.Hatch.mirrorPattern(h, [-1, 0, 0, 1, 0, 0], true); // pháp tuyến ngược: mẫu ở toạ độ đối tượng, hiện soi gương
     // Thông tin riêng của CADIQQ (mẫu .pat, gradient, liên kết)
     const xs = xdata(rec, 'CADIQQ');
     if (xs) { try { const j = JSON.parse(xs); if (j.t === 'hx') { if (j.pdef) h.pdef = j.pdef; if (j.grad) h.grad = j.grad; if (j.assoc && ctx.depth === 0) { h._assocH = j.assoc; h._assocF = assocFlag; } } } catch (err) { /* bỏ qua */ } }
@@ -1464,6 +1467,7 @@
     };
     const visKeep = new Set(); for (const vp of r.visParams || []) { for (const hh of vp.all) visKeep.add(hh); for (const st of vp.states) for (const hh of st.vis) visKeep.add(hh); }
     const ctx = { r, visKeep: visKeep.size ? visKeep : null, visOff: new Set(), doc, blocks: r.blocks, unsupported: r.unsupported, styles: r.styles || {}, depth: 0, acisSrc, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
+    for (const o of r.tblObjs || []) if (o.type === 'STYLE') { const g = (pi(gv(o, 71, '0')) || 0) & 6; if (g) (ctx.sgen = ctx.sgen || new Map()).set((gv(o, 2, '') || '').trim().toUpperCase(), g); } // kiểu chữ soi gương, lộn ngược
     { const dn = (r.tblObjs || []).filter((o) => o.type === 'DIMSTYLE').map((o) => (gv(o, 2, '') || '').trim()).filter(Boolean); if (dn.length > 1) ctx.dimNames = new Map(dn.map((n) => [n.toUpperCase(), n])); }
     for (const q of r.tblObjs || []) if (q.type === 'IMAGEDEF' && CAD.Image) (ctx.imgs = ctx.imgs || new Map()).set(String(gv(q, 5, '')).trim().toUpperCase(), CAD.Image.defOf(q.g));
     if (r.entities.some((x) => x.type === 'LEADER') || Object.values(r.blocks).some((b) => b && b.entities && b.entities.some((x) => x.type === 'LEADER'))) ctx.annE = new Map();
@@ -1484,7 +1488,7 @@
     doc.wipeFrame = h.$WIPEOUTFRAME ? pi(h.$WIPEOUTFRAME[70]) || 0 : 1; // khung vùng che: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in
     { const f = h.$IMAGEFRAME_ ? pi(h.$IMAGEFRAME_[70]) : 1; if (f === 0 || f === 2) doc.imageFrame = f; else delete doc.imageFrame; }
     { const xf = h.$XCLIPFRAME ? pi(h.$XCLIPFRAME[280] ?? h.$XCLIPFRAME[290]) : 2; if (xf === 0 || xf === 1) doc.xclipFrame = xf; else delete doc.xclipFrame; }
-    if (h.$FILLMODE && pi(h.$FILLMODE[70]) === 0) doc.fillmode = 0; else delete doc.fillmode; if (h.$SPLFRAME && pi(h.$SPLFRAME[70]) === 1) doc.splframe = 1; else delete doc.splframe; if (h.$MIRRTEXT && pi(h.$MIRRTEXT[70]) === 1) doc.mirrtext = 1; else delete doc.mirrtext;
+    if (h.$FILLMODE && pi(h.$FILLMODE[70]) === 0) doc.fillmode = 0; else delete doc.fillmode; if (h.$SPLFRAME && pi(h.$SPLFRAME[70]) === 1) doc.splframe = 1; else delete doc.splframe; if (h.$MIRRTEXT && pi(h.$MIRRTEXT[70]) === 1) doc.mirrtext = 1; else delete doc.mirrtext; if (h.$MIRRHATCH && pi(h.$MIRRHATCH[1]) === 1) doc.mirrhatch = 1; else delete doc.mirrhatch;
     { const m = /^\s*([-+.\deE]+)\s*;\s*([-+.\deE]+)/.exec(String((h.$HPORIGIN && h.$HPORIGIN[1]) || '')), x = m ? +m[1] : 0, y = m ? +m[2] : 0; if (isFinite(x) && isFinite(y) && (x || y)) doc.hpOrg = { x, y }; else delete doc.hpOrg; } // gốc mẫu tô mặc định của bản vẽ
     if (h.$ATTMODE) { const am = pi(h.$ATTMODE[70]); if (am === 0) doc.attMode = 'OFF'; else if (am === 2) doc.attMode = 'ON'; else delete doc.attMode; }
     if (h.$DIMSCALE) doc.dimStyle.dimscale = pf(h.$DIMSCALE[40]) || 1;
@@ -1737,6 +1741,7 @@
     const addT = (t) => { const u = UP(t.n); if (!u || tsU.has(u)) return; tsU.add(u); r12ts.push(t); };
     for (const t of (SY && SY.ts) || []) addT(t);
     for (const list of [doc.model, ...Object.values(doc.blocks).map((b) => b.ents || [])]) for (const e of list) if ((e.type === 'text' || e.type === 'attdef') && e.style) addT({ n: String(e.style) });
+    const genW = (e, st) => E.genOut(e, CAD.Syms.genOf(doc, st && st.style)); // cờ soi gương, lộn ngược và góc theo kiểu chữ sẽ ghi
     const r12st = (e) => (e && e.style && tsU.has(UP(e.style)) && UP(e.style) !== 'STANDARD' ? r12n(String(e.style)) : null);
     const r12ds = [{ n: 'STANDARD', std: true, p: CAD.DEFAULT_DIMSTYLE }]; const cdsU = UP(SY && SY.cds) || 'STANDARD';
     for (const d of (SY && SY.ds) || []) { if (UP(d.n) === 'STANDARD') { r12ds[0].p = d.p; r12ds[0].bk = d.bk; } else r12ds.push({ n: d.n, p: d.p, bk: d.bk }); }
@@ -1838,15 +1843,15 @@
           if (e.sk && !e.mt && E.textLines(e).length < 2) e = E.unsk(Object.assign({}, e)); const lines = E.textLines(e);
           if (lines.length > 1) { (E.explode(e) || []).forEach((t) => writeEnt(t, lay)); break; }
           w(0, 'TEXT'); props(e, lay); wp(10, e.p); w(40, e.h); w(1, esc(e.text)); if (r12st(e)) w(7, r12st(e));
-          if (e.rot) w(50, G.deg(e.rot)); if (e.ob) w(51, CAD.E.ob360(e.ob));
-          if (e.wf && e.wf !== 1) w(41, e.wf); if (E.backward(e)) wi(71, 2);
+          const gq = genW(e, e); if (gq.rot) w(50, G.deg(gq.rot)); if (e.ob) w(51, CAD.E.ob360(e.ob));
+          if (e.wf && e.wf !== 1) w(41, e.wf); if (gq.g) wi(71, gq.g);
           const ha = e.ha || 0, va = e.va || 0;
           if (ha || va) { wi(72, ha); wp(11, e.p); wi(73, va); }
           break;
         }
         case 'attdef': {
           w(0, 'ATTDEF'); props(e, lay); wp(10, e.p); w(40, e.h || 2.5); w(1, esc(mlFlat(e.def))); w(3, esc(e.prompt || '')); w(2, esc(e.tag || 'TAG'));
-          wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); if (e.rot) w(50, G.deg(e.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); if (E.backward(e)) wi(71, 2); if (r12st(e)) w(7, r12st(e));
+          wi(70, (e.hidden ? 1 : 0) | (e.constant ? 2 : 0)); { const q = genW(e, e); if (q.rot) w(50, G.deg(q.rot)); if (e.wf && e.wf !== 1) w(41, e.wf); if (e.ob) w(51, CAD.E.ob360(e.ob)); if (q.g) wi(71, q.g); } if (r12st(e)) w(7, r12st(e));
           if (e.ha || e.va) { wi(72, e.ha || 0); wp(11, e.p); wi(74, e.va || 0); }
           mlXd(e, e.def);
           break;
@@ -1864,7 +1869,7 @@
           if (ats.length) {
             for (const { a, t } of ats) {
               w(0, 'ATTRIB'); props(t, null); wp(10, t.p); w(40, t.h); w(1, esc(mlFlat(t.text))); w(2, esc(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0);
-              if (t.rot) w(50, G.deg(t.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, CAD.E.ob360(t.ob)); if (E.backward(t)) wi(71, 2); if (r12st(t.style ? t : a)) w(7, r12st(t.style ? t : a));
+              const q = genW(t, t.style ? t : a); if (q.rot) w(50, G.deg(q.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, CAD.E.ob360(t.ob)); if (q.g) wi(71, q.g); if (r12st(t.style ? t : a)) w(7, r12st(t.style ? t : a));
               if (t.ha || t.va) { wi(72, t.ha || 0); wp(11, t.p); wi(74, t.va || 0); }
               mlXd(a, t.text);
             }

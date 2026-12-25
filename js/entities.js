@@ -254,7 +254,17 @@
     if (keep) { const c1 = E.textCorners(e), a = G.mid(c0[0], c0[2]), b = G.mid(c1[0], c1[2]); e.p = { x: e.p.x + a.x - b.x, y: e.p.y + a.y - b.y }; } return e;
   };
   /** Mã 71 của TEXT (2: soi gương ngang, 4: lộn ngược) → e.sk, e.rot. Lộn ngược = soi gương ngang + quay 180° */
-  E.setGen = (e, g) => { if (g & 4) e.rot = G.normAng((e.rot || 0) + Math.PI); if (!!(g & 2) !== !!(g & 4)) e.sk = [-1, 0]; return e; };
+  E.setGen = (e, g) => {
+    const u = !!(g & 4); if (u !== !!e.up) { e.rot = G.normAng((e.rot || 0) + Math.PI); if (u) e.up = 1; else delete e.up; }
+    if (!!(g & 2) !== u !== E.backward(e)) { const q = e.sk || [1, 0]; if (q[0] === -1 && !q[1]) delete e.sk; else e.sk = [-q[0], -q[1]]; } return e;
+  };
+  /** Cờ hiện có của chữ như mã 71 (e.up: đã quay nửa vòng vì lộn ngược) */
+  E.genOf = (e) => (e.up ? 4 : 0) | (E.backward(e) !== !!e.up ? 2 : 0);
+  /** Mã 71 và góc để ghi. AutoCAD hiện chữ theo cờ của chữ HOẶC cờ sg của kiểu chữ (đo từ AutoCAD 2027), nên chọn cách ghi có đủ cờ của kiểu */
+  E.genOut = (e, sg) => {
+    const b = E.backward(e), of = (u) => (u ? 4 : 0) | (b !== u ? 2 : 0); let u = !!e.up; if ((of(u) | sg) !== of(u) && (of(!u) | sg) === of(!u)) u = !u;
+    return { g: of(u), rot: u ? G.normAng((e.rot || 0) + Math.PI) : e.rot || 0 };
+  };
   /** Khung nét mực của chữ một dòng, hệ của chữ (gốc ở điểm đặt, chưa xoay, chưa nghiêng): [x0, x1, y0, y1] */
   E.textInk = (e) => {
     const l = E.textLayout(e).lines[0], S = CAD.SHX && CAD.SHX.strokes({ type: 'text', p: { x: 0, y: 0 }, h: e.h, rot: 0, text: e.text, ha: e.ha, va: e.va, wf: e.wf, style: e.style, ob: 0 }); let R = [l.x, l.x + l.w, l.y, l.y + e.h];
@@ -858,8 +868,8 @@
   E.exact = () => exact;
   /** Loại đối tượng có chữ soi gương theo khi MIRRTEXT = 1 (đo với AutoCAD 2027; chữ kích thước luôn đọc được) */
   const MTX = new Set(['text', 'attdef', 'insert', 'mleader', 'fcf']);
-  /** Phép biến đổi của lệnh MIRROR theo biến MIRRTEXT của bản vẽ */
-  E.mirror = (e, m, doc) => (doc && doc.mirrtext && M.det(m) < 0 && MTX.has(e.type) ? E.place : E.transform)(e, m);
+  /** Phép biến đổi của lệnh MIRROR (và phá vỡ tham chiếu bị lật) theo biến MIRRTEXT, MIRRHATCH của bản vẽ */
+  E.mirror = (e, m, doc) => (e.type === 'hatch' && E.mirrorHatch ? (doc && doc.mirrhatch && M.det(m) < 0 ? E.mirrorHatch : E.transform) : doc && doc.mirrtext && M.det(m) < 0 && MTX.has(e.type) ? E.place : E.transform)(e, m);
   /** Chữ đọc xuôi: góc trong (-90°, 90°] */
   const upright = (r) => { r = G.normAng(r); return r <= Math.PI / 2 + 1e-6 || r > Math.PI * 1.5 + 1e-6; };
   E.transform = (e, m) => {

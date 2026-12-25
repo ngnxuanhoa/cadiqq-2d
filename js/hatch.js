@@ -689,11 +689,30 @@
     if (e.type !== 'hatch') return base.moveGrip(e, i, p, doc);
     const b = bboxOf(e); return E.transform(e, CAD.M.translate(p.x - (b.minx + b.maxx) / 2, p.y - (b.miny + b.maxy) / 2));
   };
+  /* Phép lật (đo với AutoCAD 2027). MIRROR với MIRRHATCH = 0: đường mẫu và gốc mẫu giữ nguyên, chỉ biên lật. MIRRHATCH = 1: từng đường của mẫu
+     lật theo, góc của mặt cắt (52) giữ nguyên; hướng chuyển màu không đổi. Trong tham chiếu khối bị lật (E.place): cả mẫu lẫn chuyển màu lật theo. */
+  let mirPat = false;
+  E.mirrorHatch = (e, m) => { const o = mirPat; mirPat = true; try { return E.transform(e, m); } finally { mirPat = o; } };
+  /** Lật mẫu của mặt cắt qua ma trận lật m (gốc, từng đường); grad: lật cả hướng chuyển màu. Không đụng tới biên */
+  function mirrorPattern(e, m, grad) {
+    const M = CAD.M, A = e.ang || 0;
+    if (e.grad) { if (grad) { const v = M.vec(m, { x: Math.cos(A), y: Math.sin(A) }); e.ang = G.normAng(Math.atan2(v.y, v.x) + (/CURVED|HEMI/i.test(e.grad.name || '') ? Math.PI : 0)); } return e; } // hai dạng này lệch về một phía của trục: quay thêm nửa vòng
+    if (isSolid(e)) return e;
+    const s = e.scale || 1, k = Math.sqrt(Math.abs(M.det(m))), z = { x: 0, y: 0 }, r9 = (v) => +v.toFixed(10), o0 = e.org || z;
+    const f = patOf(e).f.map((l) => {
+      const a = G.rad(l[0]) + A, u = { x: Math.cos(a), y: Math.sin(a) }, n = G.perp(u), w = G.norm(M.vec(m, u)), q = G.perp(w), st = M.vec(m, G.add(G.mul(u, l[3]), G.mul(n, l[4]))), b = G.rot(M.vec(m, G.rot({ x: l[1], y: l[2] }, z, A)), z, -A);
+      return [r9(((G.deg(Math.atan2(w.y, w.x) - A) % 360) + 360) % 360), r9(b.x / k), r9(b.y / k), r9(G.dot(st, w) / k), r9(G.dot(st, q) / k), ...l.slice(5)];
+    });
+    e.org = M.apply(m, o0); e.scale = s; e.pdef = f;
+    const P = PATTERNS[String(e.pat || '').toUpperCase()]; // lật hai lần: lại đúng mẫu của thư viện
+    if (P && !P.user && P.f && P.f.length === f.length && P.f.every((l, i) => l.length === f[i].length && l.every((v, j) => { const d = Math.abs(v - f[i][j]); return d < 1e-8 || (!j && Math.abs(d % 360) < 1e-8); }))) delete e.pdef;
+    return e;
+  }
   E.transform = (e, m) => {
     if (e.type !== 'hatch') return base.transform(e, m);
     const M = CAD.M; const det = M.det(m); const mir = det < 0;
+    if (mir && (mirPat || E.exact())) mirrorPattern(e, m, E.exact()); else if (!mir) e.org = M.apply(m, e.org || { x: 0, y: 0 });
     e.loops = e.loops.map((l) => l.map((p) => { const q = M.apply(m, p), r = { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; if (p.f != null) r.f = p.f; return r; }));
-    e.org = M.apply(m, e.org || { x: 0, y: 0 });
     if (e.assoc && e.assoc.seeds) e.assoc = Object.assign({}, e.assoc, { seeds: e.assoc.seeds.map((p) => Object.assign({}, p, M.apply(m, p))) }); // không ghi đè: bản sao nông (bung khối) dùng chung assoc với định nghĩa
     if (!isSolid(e)) e.scale = (e.scale || 1) * Math.sqrt(Math.abs(det));
     if (!mir) { const v = M.vec(m, { x: 1, y: 0 }); e.ang = G.normAng((e.ang || 0) + Math.atan2(v.y, v.x)); }
@@ -991,5 +1010,5 @@
     return res;
   }
 
-  CAD.Hatch = { loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { mirrorPattern, loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

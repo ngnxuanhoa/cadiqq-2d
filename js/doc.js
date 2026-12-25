@@ -28,7 +28,7 @@
 
     reset() {
       this.model = []; this.layouts = []; this.space = 'MODEL'; this.vpId = null;
-      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms; delete this.cons; delete this.cp; delete this.units; delete this.xclipFrame; delete this.wipeFrame; delete this.imageFrame; delete this.mls; delete this.msPlot; delete this.pageSetups; delete this.cmls; delete this.fillmode; delete this.splframe; delete this.hpOrg; delete this.mirrtext;
+      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms; delete this.cons; delete this.cp; delete this.units; delete this.xclipFrame; delete this.wipeFrame; delete this.imageFrame; delete this.mls; delete this.msPlot; delete this.pageSetups; delete this.cmls; delete this.fillmode; delete this.splframe; delete this.hpOrg; delete this.mirrtext; delete this.mirrhatch;
       this.dropped = null; // đối tượng của file gốc bị bỏ qua khi mở (chưa hỗ trợ): lưu đè sẽ mất
       this.asId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // khoá tự lưu của bản vẽ chưa có tên file
       this.layers = [{ name: '0', color: 7, lt: 'CONTINUOUS', lw: 0.25, on: true, frozen: false, locked: false, plot: true }];
@@ -161,14 +161,14 @@
 
     /* ----- Hoàn tác ----- */
     state() {
-      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, xclipFrame: this.xclipFrame, wipeFrame: this.wipeFrame, imageFrame: this.imageFrame, mls: this.mls, cmls: this.cmls, msPlot: this.msPlot, pageSetups: this.pageSetups, fillmode: this.fillmode, splframe: this.splframe, hpOrg: this.hpOrg, mirrtext: this.mirrtext, syms: this.syms, cons: this.cons, cp: this.cp, units: this.units });
+      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, xclipFrame: this.xclipFrame, wipeFrame: this.wipeFrame, imageFrame: this.imageFrame, mls: this.mls, cmls: this.cmls, msPlot: this.msPlot, pageSetups: this.pageSetups, fillmode: this.fillmode, splframe: this.splframe, hpOrg: this.hpOrg, mirrtext: this.mirrtext, mirrhatch: this.mirrhatch, syms: this.syms, cons: this.cons, cp: this.cp, units: this.units });
     }
     load(json) {
       const s = typeof json === 'string' ? JSON.parse(json) : json;
       this.model = s.model || s.entities || []; this.layouts = s.layouts || []; this.space = s.space && this.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL'; this.layers = s.layers; this.blocks = s.blocks || {}; this.blockVer = (this.blockVer || 0) + 1; this.curLayer = s.curLayer;
       this.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); this.ltscale = s.ltscale || 1;
       this.nextId = s.nextId || (this.allEntities().reduce((m, e) => Math.max(m, e.id || 0), 0) + 1);
-      this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode; if (s.xclipFrame != null) this.xclipFrame = s.xclipFrame; else delete this.xclipFrame; for (const k of ['wipeFrame', 'imageFrame', 'mls', 'cmls', 'msPlot', 'pageSetups', 'hpOrg', 'mirrtext']) if (s[k] != null) this[k] = s[k]; else delete this[k]; if (s.fillmode === 0) this.fillmode = 0; else delete this.fillmode; if (s.splframe) this.splframe = 1; else delete this.splframe;
+      this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode; if (s.xclipFrame != null) this.xclipFrame = s.xclipFrame; else delete this.xclipFrame; for (const k of ['wipeFrame', 'imageFrame', 'mls', 'cmls', 'msPlot', 'pageSetups', 'hpOrg', 'mirrtext', 'mirrhatch']) if (s[k] != null) this[k] = s[k]; else delete this[k]; if (s.fillmode === 0) this.fillmode = 0; else delete this.fillmode; if (s.splframe) this.splframe = 1; else delete this.splframe;
       if (s.syms) this.syms = s.syms; else delete this.syms; // kiểu chữ, kiểu kích thước có tên, nhóm
       if (s.cons && s.cons.length) this.cons = s.cons; else delete this.cons; // ràng buộc hình học (constraint.js)
       if (s.cp && s.cp.vars && s.cp.vars.length) this.cp = s.cp; else delete this.cp; if (typeof s.units === 'number') this.units = s.units; else delete this.units; // tham số kích thước, đơn vị
@@ -217,7 +217,7 @@
      Danh sách mô hình lớn dùng nhật ký của chỉ mục không gian (CAD.Spatial) để khỏi băm lại toàn bộ. */
   const SIG = (o) => CAD.Spatial.sigOf(o);
   const MAX_STEPS = 200, MAX_BYTES = 192 * 1024 * 1024;
-  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, wipeFrame: d.wipeFrame, imageFrame: d.imageFrame, mls: d.mls, cmls: d.cmls, msPlot: d.msPlot, pageSetups: d.pageSetups, fillmode: d.fillmode, splframe: d.splframe, hpOrg: d.hpOrg, mirrtext: d.mirrtext, space: d.space, syms: d.syms || null, cons: d.cons || null, cp: d.cp || null, units: d.units == null ? null : d.units });
+  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, wipeFrame: d.wipeFrame, imageFrame: d.imageFrame, mls: d.mls, cmls: d.cmls, msPlot: d.msPlot, pageSetups: d.pageSetups, fillmode: d.fillmode, splframe: d.splframe, hpOrg: d.hpOrg, mirrtext: d.mirrtext, mirrhatch: d.mirrhatch, space: d.space, syms: d.syms || null, cons: d.cons || null, cp: d.cp || null, units: d.units == null ? null : d.units });
   class UndoLog {
     constructor(doc) { this.doc = doc; this.stack = []; this.redo = []; this.cur = null; this.base = null; this.bytes = 0; this.primeAt = 0; }
     /** Bản nền: m = id → {o, s, j} (đối tượng, chữ ký, JSON); ids = thứ tự mô hình */
@@ -407,7 +407,7 @@
       if (r.meta) {
         const s = JSON.parse(r.meta[k]); b.meta = r.meta[k];
         d.layers = s.layers; d.curLayer = s.curLayer; d.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); d.ltscale = s.ltscale || 1;
-        d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode; if (s.splframe) d.splframe = 1; else delete d.splframe; if ((s.xclipFrame == null ? 2 : s.xclipFrame) !== (d.xclipFrame == null ? 2 : d.xclipFrame)) d.blockVer = (d.blockVer || 0) + 1; if (s.xclipFrame != null) d.xclipFrame = s.xclipFrame; else delete d.xclipFrame; for (const k of ['wipeFrame', 'imageFrame', 'mls', 'cmls', 'msPlot', 'pageSetups', 'hpOrg', 'mirrtext']) if (s[k] != null) d[k] = s[k]; else delete d[k]; if ((s.fillmode === 0) !== (d.fillmode === 0)) { d.blockVer = (d.blockVer || 0) + 1; if (s.fillmode === 0) d.fillmode = 0; else delete d.fillmode; }
+        d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode; if (s.splframe) d.splframe = 1; else delete d.splframe; if ((s.xclipFrame == null ? 2 : s.xclipFrame) !== (d.xclipFrame == null ? 2 : d.xclipFrame)) d.blockVer = (d.blockVer || 0) + 1; if (s.xclipFrame != null) d.xclipFrame = s.xclipFrame; else delete d.xclipFrame; for (const k of ['wipeFrame', 'imageFrame', 'mls', 'cmls', 'msPlot', 'pageSetups', 'hpOrg', 'mirrtext', 'mirrhatch']) if (s[k] != null) d[k] = s[k]; else delete d[k]; if ((s.fillmode === 0) !== (d.fillmode === 0)) { d.blockVer = (d.blockVer || 0) + 1; if (s.fillmode === 0) d.fillmode = 0; else delete d.fillmode; }
         if (s.syms) d.syms = s.syms; else delete d.syms; if (s.cons) d.cons = s.cons; else delete d.cons; if (s.cp) d.cp = s.cp; else delete d.cp; if (s.units != null) d.units = s.units; else delete d.units;
         d.space = s.space && d.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL';
         b.meta = metaOf(d);
@@ -508,13 +508,23 @@
     /* ----- kiểu chữ ----- */
     textList(d) { return d.syms && d.syms.ts && d.syms.ts.length ? d.syms.ts : [{ n: 'Standard', f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }]; },
     curText(d) { const L = Syms.textList(d), c = UP(d.syms && d.syms.cts); return L.find((t) => UP(t.n) === c) || L[0]; },
+    /** Cờ sinh chữ (71) của kiểu tên n */
+    genOf(d, n) { const t = d && d.syms && d.syms.ts && d.syms.ts.find((x) => UP(x.n) === UP(n || 'Standard')); return (t && t.gen) || 0; },
     setTexts(d, list, cur) {
+      const add = new Map(); for (const t of list) { const g = (t.gen || 0) & ~Syms.genOf(d, t.n); if (g) add.set(UP(t.n), g); } // kiểu được thêm soi gương, lộn ngược: chữ một dòng đang dùng kiểu đổi theo; bỏ cờ thì chữ đã viết giữ nguyên (AutoCAD)
+      if (add.size) { let blk = false; const go = (L, inB) => { for (const e of L || []) { if ((e.type !== 'text' && e.type !== 'attdef') || e.mt || e.ml || /\n/.test(e.text || '')) continue; const g = add.get(UP(e.style || 'Standard')); if (!g) continue; if (!inB) d.touch(e); CAD.E.setGen(e, CAD.E.genOf(e) | g); blk = blk || inB; } }; go(d.model); for (const L of d.layouts) go(L.ents); for (const b of Object.values(d.blocks)) go(b.ents, true); if (blk) d.blockVer = (d.blockVer || 0) + 1; }
       if (!d.syms && list.length === 1 && UP(list[0].n) === 'STANDARD' && UP(cur) === 'STANDARD') return;
       const S = Syms.ensure(d); S.ts = list.map((t) => Object.assign({ f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }, t));
       S.cts = (S.ts.find((t) => UP(t.n) === UP(cur)) || S.ts[0]).n;
     },
-    /** Gán kiểu chữ hiện hành cho chữ mới (tên, hệ số rộng) */
-    applyText(d, e) { const t = Syms.curText(d); if (!t || UP(t.n) === 'STANDARD') return e; e.style = t.n; if (t.wf && t.wf !== 1 && !(e.wf && e.wf !== 1)) e.wf = t.wf; if (+t.ob && e.ob == null) e.ob = +t.ob; return e; },
+    /** Đổi kiểu của chữ có sẵn: hệ số rộng, góc nghiêng, soi gương, lộn ngược lấy theo kiểu mới (như AutoCAD) */
+    setStyle(d, e, n) {
+      const t = Syms.textList(d).find((x) => UP(x.n) === UP(n)); if (!t) return e;
+      if (UP(t.n) === 'STANDARD') delete e.style; else e.style = t.n; if (t.wf && t.wf !== 1) e.wf = t.wf; else delete e.wf; if (+t.ob) e.ob = +t.ob; else delete e.ob;
+      if (!e.mt && !/\n/.test(e.text || '')) CAD.E.setGen(e, t.gen || 0); return e;
+    },
+    /** Gán kiểu chữ hiện hành cho chữ mới (tên, hệ số rộng, góc nghiêng). one: chữ một dòng, thuộc tính — theo cả soi gương, lộn ngược của kiểu (chữ nhiều dòng thì không, như AutoCAD) */
+    applyText(d, e, one) { const t = Syms.curText(d); if (!t) return e; if (UP(t.n) !== 'STANDARD') e.style = t.n; if (one && t.gen) CAD.E.setGen(e, t.gen); if (t.wf && t.wf !== 1 && !(e.wf && e.wf !== 1)) e.wf = t.wf; if (+t.ob && e.ob == null) e.ob = +t.ob; return e; },
     /* ----- nhóm ----- */
     groups(d) { return (d.syms && d.syms.gr) || []; },
     /** Thêm nhóm: name rỗng → nhóm không tên (*A) */
