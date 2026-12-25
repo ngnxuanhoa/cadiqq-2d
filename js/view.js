@@ -20,6 +20,8 @@
     };
   })();
 
+  /** Cho dựng bộ đệm GPU ở nền (CAD.GL.sync = true: dựng xong ngay, để đo và thử) */
+  const bgBuild = () => typeof document !== 'undefined' && !CAD.GL.sync;
   class View {
     /** Nền mô hình sáng: nét trắng vẽ đen (như AutoCAD) */
     get lightBg() { if (this._lb !== this.bg) { this._lb = this.bg; const n = parseInt(String(this.bg).slice(1), 16) || 0; this._lbv = 0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255) > 128; } return this._lbv; }
@@ -40,6 +42,7 @@
       this.temp = []; this.highlight = new Set(); this.selection = new Set();
       this.cursor = null; this.snapMark = null; this.rubber = null; this.selRect = null; this.hoverGrip = null;
       this.cursorMode = 'cross';
+      if (typeof requestIdleCallback !== 'undefined') setTimeout(() => requestIdleCallback(() => { if (this.glMode !== 'off' && CAD.GL) { const g = CAD.GL.layer(); if (g && g.ok) g.warm(); } }, { timeout: 4000 }), 600); // lần mở tệp đầu khỏi chờ biên dịch bộ tô
       this.glMode = 'auto'; try { this.glMode = localStorage.getItem('cadiqq.webgl') || 'auto'; } catch (e) { /* không có bộ nhớ */ } // vẽ GPU: auto | on | off
       this.glActive = false;
       this.history = [];
@@ -218,7 +221,7 @@
     setSub(x) { if (this.hlSub !== x) { this.hlSub = x; this._subN = (this._subN || 0) + 1; } }
     selSig() { let a = 0, x = 0; for (const id of this.selection) { a += id; x ^= (id * 2654435761) >>> 0; } return this.selection.size + ':' + a + ':' + x; }
     renderBase() {
-      const c = this.ctx, d = this.doc;
+      const c = this.ctx, d = this.doc; this._wait = null;
       const L = d.curLayout(); this.paperMode = !!L; const AV = L && this.paperFrame ? this.vp : null;
       c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       c.fillStyle = L ? this.bgPaper : this.bg; c.fillRect(0, 0, this.w, this.h);
@@ -239,10 +242,10 @@
           c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(P.minx + sh, P.miny - sh, pw, ph);
           c.fillStyle = '#ffffff'; c.fillRect(P.minx, P.miny, pw, ph);
           const gv = this.paperGL(L, vb); // nội dung khung nhìn bằng GPU (bộ đệm chung với không gian mô hình)
-          for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v)) this.drawVport(v, vb, gv);
+          if (gv || this._wait == null) for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v)) this.drawVport(v, vb, gv);
         }
         this._glUse = L ? this.sheetGL(L, vb) : this.useGL(vb) ? CAD.GL.layer() : null; this.glActive = !!this._glUse;
-        try { this.drawList(L ? L.ents : d.entities, vb); } finally { this._glUse = null; }
+        try { if (this._glUse || this._wait == null || (L && L.ents.length < 5000)) this.drawList(L ? L.ents : d.entities, vb); } finally { this._glUse = null; }
       } finally { if (AV) { this.scale = S0; this._vb = null; c.restore(); } }
       if (this.selection.size) { // đối tượng đang chọn: nét đứt xanh
         if (AV) { c.save(); c.beginPath(); CAD.Layout.vportModelPath(c, AV); c.clip(); }
@@ -250,6 +253,7 @@
         for (const [, L2] of this.glOver(c, 'sel', [this.rev, d.space, d.vpId, this.selSig()].join('|'), [{ ents: sel, color: '#5ab0ff', dash: [6, 4], w: 1, mark: 1 }])) this.drawList(L2, this.viewBox(), { color: '#5ab0ff', dash: [6, 4] });
         if (AV) c.restore();
       }
+      if (this._wait != null) { c.save(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.font = '13px ' + FONT; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = L ? '#6b7280' : this.ink; c.fillText(CAD.t(`Đang dựng hình ${Math.round(this._wait * 100)}%`), this.w / 2, this.h / 2); c.restore(); }
     }
     /** Có vẽ bằng GPU không: chế độ Bật, hoặc Tự động khi khung nhìn chứa nhiều đối tượng.
      *  Hiện bề dày nét cần GPU vẽ được nét dày (instancing). */
@@ -264,14 +268,19 @@
         if (!has && !CAD.GL.heavy(d, CAD.Spatial.query(d, d.model, vb))) return false;
       }
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return false;
-      g.onBuilt = () => { this.rev++; this.redraw(); }; // dựng lại ngầm (đổi mức chi tiết) xong → vẽ lại nền (khoá ảnh nền đổi)
-      try { return g.sync(d, d.model, this.scale, true) && g.fine(d, d.model, this.scale, vb); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
+      this.glBg(g); g.onBuilt = () => { this.rev++; this.redraw(); }; // dựng lại ngầm (đổi mức chi tiết) xong → vẽ lại nền (khoá ảnh nền đổi)
+      try { return this.glSync(g, d.model, this.scale) && g.fine(d, d.model, this.scale, vb); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
     }
+    /** Dựng bộ đệm GPU không chặn giao diện: đang dựng dở thì khung hình chỉ hiện tiến độ (_wait), vẽ lại sau mỗi ~150 ms */
+    glBg(g) {
+      g.bg = bgBuild(); g.onStep = () => { const t = performance.now(); if (t - (this._stepT || 0) < 150) return; this._stepT = t; this.rev++; this.redraw(); };
+    }
+    glSync(g, list, scale) { if (g.sync(this.doc, list, scale, true)) return true; const p = g.progress(); if (p != null) this._wait = Math.max(this._wait || 0, p); return false; }
     /** Lớp GPU cho đối tượng nằm trên tờ giấy (khung tên, chữ, viền khung nhìn) */
     sheetGL(L, vb) {
       const d = this.doc; if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || !L.ents.length) return null;
-      const g = CAD.GL.layer(true); if (!g || !g.ok || (this.showLwt && !g.wide)) return null; g.onBuilt = () => { this.rev++; this.redraw(); };
-      try { return g.sync(d, L.ents, this.scale, true) && g.fine(d, L.ents, this.scale, vb) ? g : null; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
+      const g = CAD.GL.layer(true); if (!g || !g.ok || (this.showLwt && !g.wide)) return null; this.glBg(g); g.onBuilt = () => { this.rev++; this.redraw(); };
+      try { return this.glSync(g, L.ents, this.scale) && g.fine(d, L.ents, this.scale, vb) ? g : null; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
     }
     /** Khung nhìn trên giấy vẽ được bằng GPU, kể cả khung nhìn xoay (bộ đệm GPU là của cả mô hình; layer đóng băng riêng: bỏ qua lô theo thẻ layer).
      *  Layer có màu, dạng nét, bề dày, độ trong suốt riêng cho khung nhìn: giải lại theo lô lúc vẽ */
@@ -283,8 +292,8 @@
       if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || (this.glMode !== 'on' && !CAD.GL.heavy(d, d.model))) return null;
       const sm = this.paperScale(L, vb, this.scale); if (!(sm > 0)) return null;
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return null;
-      g.onBuilt = () => { this.rev++; this.redraw(); };
-      try { return g.sync(d, d.model, sm, true) ? g : null; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
+      this.glBg(g); g.onBuilt = () => { this.rev++; this.redraw(); };
+      try { return this.glSync(g, d.model, sm) ? g : null; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
     }
     /** Tỉ lệ dựng GPU cho tờ giấy L ở tỉ lệ giấy s, khung nhìn vb: lớn nhất trong các khung nhìn đang thấy (0: không có) */
     paperScale(L, vb, s) {

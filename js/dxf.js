@@ -386,11 +386,13 @@
      Chỉ tạo khi bản vẽ có hơn kiểu mặc định hoặc có nhóm. */
   const DSP = [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimtfac', 146], ['dimdec', 271, 1], ['dimadec', 179, 1], ['dimtdec', 272, 1], ['dimtad', 77, 1], ['dimatfit', 289, 1], ['dimtix', 174, 1], ['dimtmove', 279, 1], ['dimtofl', 172, 1], ['dimsoxd', 175, 1], ['dimtih', 73, 1], ['dimtoh', 74, 1], ['dimjust', 280, 1], ['dimse1', 75, 1], ['dimse2', 76, 1], ['dimclrd', 176, 1], ['dimclre', 177, 1], ['dimclrt', 178, 1], ['dimlfac', 144], ['dimrnd', 45]];
   const DFIT = ['dimtad', 'dimatfit', 'dimtix', 'dimtmove', 'dimtofl', 'dimsoxd', 'dimtih', 'dimtoh', 'dimjust', 'dimse1', 'dimse2', 'dimclrd', 'dimclre', 'dimclrt', 'dimlfac', 'dimrnd']; const DREAL = { dimlfac: 1, dimrnd: 1 }; // cách xếp chữ và mũi tên khi chật
+  const AC0 = [[40, 'dimscale', 1], [41, 'dimasz', 0.18], [42, 'dimexo', 0.0625], [44, 'dimexe', 0.18], [140, 'dimtxt', 0.18], [147, 'dimgap', 0.09], [146, 'dimtfac', 1], [271, 'dimdec', 4], [272, 'dimtdec', 4]];
   /** Biến vẽ kích thước từ mã DXF của một DIMSTYLE (m: mã → giá trị) */
   function dsProps(m) {
     const p = Object.assign({}, CAD.DEFAULT_DIMSTYLE);
     for (const [k, c, i] of DSP) if (m.has(c)) { const v = i ? pi(m.get(c)) : pf(m.get(c)); if (isFinite(v)) p[k] = v; }
     if (m.has(100) || m.has(105)) { if (!m.has(77)) p.dimtad = 0; if (!m.has(172)) p.dimtofl = 0; if (!m.has(73)) p.dimtih = 1; if (!m.has(74)) p.dimtoh = 1; } // R13+: AutoCAD bỏ qua mã bằng mặc định gốc của nó (77, 172: 0; 73, 74: 1). R12 luôn ghi đủ; thiếu là bản CADIQQ cũ ghi
+    if (m.has(105) && AC0.some(([c]) => c < 145 && !m.has(c))) for (const [c, k, v] of AC0) if (!m.has(c)) p[k] = v; // tệp do AutoCAD ghi: mã thiếu là mặc định gốc (hệ inch), không phải mặc định của CADIQQ
     const post = String(m.get(3) || ''); if (post) p.dimpost = post.includes('<>') ? post.split('<>')[1] : post;
     if (pf(m.get(142)) > 0) p.dimblk = 'tick';
     return p;
@@ -401,6 +403,16 @@
   function hdrArrows(h, doc) {
     if (!h.$DIMBLK) return null; const nm = (v) => { const s = String((v && v[1]) || '').trim(); if (!s) return 'closed'; const u = s.toUpperCase(); const k = doc.blocks[u] ? u : '_' + u; return doc.blocks[k] ? doc.blocks[k].name || k : E.Arrows.std(k) ? (E.Arrows.list.find((a) => a[0].toUpperCase() === k) || [k])[0] : 'closed'; };
     const o = { dimblk: nm(h.$DIMBLK), dimblk1: undefined, dimblk2: undefined }; if (h.$DIMSAH && pi(h.$DIMSAH[70])) { o.dimblk1 = nm(h.$DIMBLK1); o.dimblk2 = nm(h.$DIMBLK2); } return o;
+  }
+  /** Khe ngắt của kích thước (BREAKDATA): 330 kích thước, 331 đối tượng gây khe, 71 = 2 khe đặt tay (91: nét) */
+  function loadBreaks(doc, r, hmap) {
+    const T = (r.tblObjs || []).filter((o) => o.type === 'BREAKDATA'); if (!T.length || !CAD.DimBreak) return; const hx = (v) => String(v).trim().toUpperCase(), lists = [doc.model, ...doc.layouts.map((l) => l.ents)], cur = CAD.curDoc; CAD.curDoc = doc; // mũi tên khối tra theo bản vẽ này
+    for (const o of T) {
+      const i0 = o.g.findIndex((x) => x[0] === 100 && String(x[1]).trim() === 'AcDbBreakData'); let e = null, q = null; const on = [], M = [];
+      for (const [c, v] of o.g.slice(i0 + 1)) { if (c === 330 && !e) e = hmap.get(hx(v)); else if (c === 100) q = null; else if (c === 71) { q = { t: pi(v), k: 0, p: { x: 0, y: 0 }, q: { x: 0, y: 0 } }; if (q.t === 2) M.push(q); } else if (!q) continue; else if (c === 91) q.k = pi(v); else if (c === 10) q.p.x = pf(v); else if (c === 20) q.p.y = pf(v); else if (c === 11) q.q.x = pf(v); else if (c === 21) q.q.y = pf(v); else if (c === 331 && q.t === 0) { const x = hmap.get(hx(v)); if (x) on.push(x); } }
+      if (!e || !CAD.DimBreak.is(e)) continue; const L = lists.find((l) => l.includes(e)); try { CAD.DimBreak.load(e, doc, on.filter((x) => x !== e && L && L.includes(x)), M); } catch (err) { console.warn('khe ngắt:', err); }
+    }
+    CAD.curDoc = cur;
   }
   /** Tên khối mũi tên trong DXF R12: chữ hoa, khối chuẩn bỏ dấu _ (như AutoCAD ghi) */
   const r12Arrow = (n) => { const u = String(n).toUpperCase(); return E.Arrows.std(u) ? u.slice(1) : u; };
@@ -435,7 +447,8 @@
     }
     for (const o of T) {
       if (o.type !== 'DIMSTYLE') continue; const m = M(o); const n = nm(m.get(2)); if (!n) continue;
-      const d = { n, p: dsProps(m), g: o.g.filter(([c]) => !dsSkip(c)) }; const tsn = stByH.get(hx(m.get(340))); if (tsn && tsn.toUpperCase() !== 'STANDARD') d.tsn = tsn;
+      { const i = o.g.findIndex((x) => x[0] === 1001 && String(x[1]).trim() === 'ACAD_DSTYLE_DIMBREAK'), v = i < 0 ? null : (o.g.slice(i + 1, i + 5).find((x) => x[0] === 1040) || [])[1]; if (v != null && pf(v) >= 0) m.set('brk', pf(v)); else if (r.header && r.header.$MEASUREMENT && pi(r.header.$MEASUREMENT[70]) === 0) m.set('brk', 0.125); } // cỡ khe DIMBREAK; bản vẽ hệ inch mặc định 0.125
+      const d = { n, p: Object.assign(dsProps(m), m.has('brk') ? { dimbreak: m.get('brk') } : null), g: o.g.filter(([c]) => !dsSkip(c)) }; const tsn = stByH.get(hx(m.get(340))); if (tsn && tsn.toUpperCase() !== 'STANDARD') d.tsn = tsn;
       // khối mũi tên riêng: 341 DIMLDRBLK, 342 DIMBLK, 343 DIMBLK1, 344 DIMBLK2 (handle BLOCK_RECORD → tên khối)
       for (const c of [341, 342, 343, 344]) { const k = (r.blockRecords || {})[hx(m.get(c))]; if (k && doc.blocks[k]) (d.bk = d.bk || {})[c] = doc.blocks[k].name || k; }
       if (!d.bk && m.has(105) === false) for (const [c, c2] of [[5, 342], [6, 343], [7, 344]]) { let k = nm(m.get(c)).toUpperCase(); if (k && !doc.blocks[k]) { k = '_' + k; if (!doc.blocks[k] && E.Arrows.std(k)) E.Arrows.define(doc, k); } if (k && doc.blocks[k]) (d.bk = d.bk || {})[c2] = doc.blocks[k].name || k; } // R12: tên khối
@@ -459,7 +472,7 @@
     const h = r.header || {};
     const cts = h.$TEXTSTYLE ? nm(h.$TEXTSTYLE[7]) : 'Standard', cds = h.$DIMSTYLE ? nm(h.$DIMSTYLE[2]) : 'Standard';
     const std = (x) => !x || x.toUpperCase() === 'STANDARD';
-    if (ts.length <= 1 && ds.length <= 1 && !gr.length && std(cts) && std(cds) && !ds.some((d) => d.bk)) { if (ds.length) for (const k of DFIT) if (!h['$' + k.toUpperCase()] && ds[0].p[k] != null) doc.dimStyle[k] = ds[0].p[k]; const a = hdrArrows(r.header || {}, doc); if (!a || a.dimblk === 'closed' && !a.dimblk1) return; if (!ds.length) { if (!(doc.dimStyle.dimblk === 'tick')) { Object.assign(doc.dimStyle, a); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k]; } return; } }
+    if (ts.length <= 1 && ds.length <= 1 && !gr.length && std(cts) && std(cds) && !ds.some((d) => d.bk)) { if (ds.length && ds[0].p.dimbreak != null) doc.dimStyle.dimbreak = ds[0].p.dimbreak; if (ds.length) for (const k of DFIT) if (!h['$' + k.toUpperCase()] && ds[0].p[k] != null) doc.dimStyle[k] = ds[0].p[k]; const a = hdrArrows(r.header || {}, doc); if (!a || a.dimblk === 'closed' && !a.dimblk1) return; if (!ds.length) { if (!(doc.dimStyle.dimblk === 'tick')) { Object.assign(doc.dimStyle, a); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k]; } return; } }
     doc.syms = { ts, cts: cts || 'Standard', ds, cds: cds || 'Standard', gr };
     const cur = ds.find((d) => d.n.toUpperCase() === doc.syms.cds.toUpperCase());
     if (cur) { // kiểu hiện hành: biến của kiểu + biến header (ghi đè hiện hành)
@@ -1475,6 +1488,7 @@
     if (h.$DIMSCALE) doc.dimStyle.dimscale = pf(h.$DIMSCALE[40]) || 1;
     if (h.$DIMTXT) doc.dimStyle.dimtxt = pf(h.$DIMTXT[40]) || 2.5;
     if (h.$DIMASZ) doc.dimStyle.dimasz = pf(h.$DIMASZ[40]) || 2.5;
+    for (const k of ['dimexo', 'dimexe', 'dimgap']) { const v = h['$' + k.toUpperCase()]; if (v && isFinite(pf(v[40]))) doc.dimStyle[k] = pf(v[40]); }
     if (h.$DIMDEC) doc.dimStyle.dimdec = pi(h.$DIMDEC[70]);
     for (const k of DFIT) { const v = h['$' + k.toUpperCase()]; if (v && DREAL[k]) { if (isFinite(pf(v[40]))) doc.dimStyle[k] = pf(v[40]); } else if (v && isFinite(pi(v[70]))) doc.dimStyle[k] = pi(v[70]); }
     if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) doc.dimStyle.dimblk = 'tick';
@@ -1629,7 +1643,7 @@
         linkHatch(e, (h) => { const o = hmap.get(h); return o && inList.has(o) ? o : null; }, () => byId || (byId = new Map(list.map((x) => [x.id, x]))), doc);
       }
     }
-    E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); linkLeaders(doc, ctx);
+    E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
     doc.rebuildIndex();
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)

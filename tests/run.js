@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'crvoffset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'crvoffset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -2396,7 +2396,7 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
     try { b = CAD.DWG.parse(u8, null, { engine: 'rs' }); } catch (e) { err = e.message; }
     ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
     if (b) { // phần chỉ bộ đọc Rust có: bảng kiểu/nhóm thô, tên kiểu hiện hành, tên kiểu của kích thước
-      delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.header.$CMLEADERSTYLE; delete b.dwg.hv.INSBASE; delete b.xrefs;
+      delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.header.$CMLEADERSTYLE; delete b.header.$MEASUREMENT; delete b.dwg.hv.INSBASE; delete b.xrefs;
       for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION' || r.type === 'LEADER') r.g = r.g.filter((x) => x[0] !== 3);
     }
     ok(b && canon(a) === canon(b), name + ': Rust và JS cho kết quả giống hệt');
@@ -4386,6 +4386,54 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       ok(g.look(S(x), { ...C, ov: null }).lt === 'CONTINUOUS', 'khung nhìn không có màu riêng: như mô hình');
       const pen = g.baker(d, 0.1, 0, 0, () => 0, 0, { color: '#123456', mark: true }); ok(pen.one(h) && pen.one(a) && [...pen.styles.values()].every((s) => s.color.startsWith('#123456')) && [...pen.styles.values()].some((s) => s.color === '#1234562e'), 'tô sáng: một màu, vùng tô thành viền và lớp mờ'); }
   }
+  // 1.6.58: DIMBREAK cho kích thước, liên kết khe (BREAKDATA); bảng chữ GPU hai kênh, dựng bộ đệm lần đầu ở nền
+  {
+    console.log('— DIMBREAK cho kích thước, liên kết khe trong tệp, dựng bộ đệm GPU ở nền');
+    const { G, E } = CAD, ML = CAD.MLeader, DB = CAD.DimBreak, P = (x, y) => ({ x, y }), nr = (a, b, t = 1e-4) => Math.abs(a - b) < t, V6 = ['R2018', 'AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032'];
+    const run = (d, name, inp) => { const out = [], cad = { doc: d, print: (m) => out.push(m), prec: 4, selection: new Set(), noDialog: true, commit: (l, fn) => { const lb = CAD.Leader.before(d); d.checkpoint(l); const o = fn(); CAD.Leader.after(d, lb); d.emit('change'); return o; } }; const g = CAD.Commands.COMMANDS[name].fn(cad); let r = g.next(), i = 0; while (!r.done && i < inp.length + 30) { const v = i < inp.length ? inp[i] : null; i++; r = g.next(v); } return out; };
+    const save = (d, v) => (/^AC/.test(v) ? CAD.DWG.write(d, { version: v }) : CAD.DXF.save(d, { version: v })), back = (d, v) => { const q = new CAD.Doc(); CAD.DXF.load(q, save(d, v)); CAD.curDoc = d; return q; };
+    const f = (e) => JSON.stringify((e.brk || (e.L && e.L[0].ln[0].br) || []), (k, y) => (typeof y === 'number' ? +y.toFixed(5) : y));
+    const scene = (o) => { const d = new CAD.Doc(); CAD.curDoc = d; Object.assign(d.dimStyle, o); const L = (a, b) => d.add({ type: 'line', layer: '0', p1: a, p2: b }).id, D = (q) => d.add(Object.assign({ type: 'dim', layer: '0', color: 'BYLAYER', txt: '' }, q)).id;
+      const h = D({ dt: 'linear', p1: P(0, 0), p2: P(100, 0), p3: P(50, 30), rot: 0 }), l1 = L(P(30, 10), P(30, 50)), l2 = L(P(-10, 15), P(10, 15)), l3 = L(P(1, 25), P(1, 35));
+      const an = D({ dt: 'angular', c: P(400, 0), r: 60, a1: 0, a2: Math.PI / 2, q1: P(430, 0), q2: P(400, 30) }), l4 = L(P(400, 0), P(480, 30)), l5 = L(P(390, 45), P(410, 45));
+      const ra = D({ dt: 'radius', c: P(600, 0), r: 40, tp: P(670, 70) }), l6 = L(P(640, 60), P(660, 40)), m = D({ dt: 'aligned', p1: P(0, 100), p2: P(100, 100), p3: P(50, 130) });
+      const ml = ML.create(d, { pts: [P(0, 200), P(100, 200)], s: 'R' }); ml.layer = '0'; ml.color = 'BYLAYER'; d.add(ml); const l7 = L(P(40, 190), P(40, 210)); const go = (id, ...a) => run(d, 'DIMBREAK', [{ e: d.get(id) }, ...a]); return { d, h, l1, l2, l3, an, l4, l5, ra, l6, m, ml: ml.id, l7, go }; };
+    const mockGL58 = () => {
+    let cur = null; const calls = { data: 0, sub: 0 };
+    const o = {
+      ARRAY_BUFFER: 1, STATIC_DRAW: 2, DYNAMIC_DRAW: 3, calls,
+      createBuffer: () => ({ f: new Float32Array(0) }), deleteBuffer(b) { b.deleted = true; }, bindBuffer(t, b) { cur = b; },
+      bufferData(t, d) { calls.data++; cur.f = typeof d === 'number' ? new Float32Array(d / 4) : new Float32Array(d); },
+      bufferSubData(t, off, d) { calls.sub++; if (off % 4 || off / 4 + d.length > cur.f.length) throw new Error('bufferSubData ngoài bộ đệm'); cur.f.set(d, off / 4); },
+      createShader: () => ({}), createProgram: () => ({}), getShaderParameter: () => true, getProgramParameter: () => true,
+      getAttribLocation: () => 0, getUniformLocation: () => ({}), getExtension: () => null,
+    };
+    return new Proxy(o, { get: (t, k) => (k in t ? t[k] : () => {}) });
+  };
+    const S = scene(), { d, go } = S, brk = (id) => d.get(id).brk || [], is = (b, k, x0, y0, x1, y1) => b && b.k === k && nr(b.p.x, x0) && nr(b.p.y, y0) && nr(b.q.x, x1) && nr(b.q.y, y1); for (const id of [S.h, S.an, S.ra, S.ml]) go(id, 'Auto');
+    const ln = (id) => E.dimGeom(d.get(id), d.dimStyle).lines, has = (id, a, b) => ln(id).some((l) => [[l[0], l[1]], [l[1], l[0]]].some(([p, q]) => G.dist(p, a) < 1e-3 && G.dist(q, b) < 1e-3));
+    ok(brk(S.h).length === 2 && is(brk(S.h)[0], 0, 0, 13.125, 0, 16.875) && is(brk(S.h)[1], 3, 28.125, 30, 31.875, 30), 'ngắt đường gióng, đường kích thước; bỏ chỗ cắt trong mũi tên'); ok(has(S.h, P(0, 0.625), P(0, 13.125)) && has(S.h, P(0, 16.875), P(0, 31.25)) && has(S.h, P(0, 30), P(28.125, 30)), 'hình vẽ được cắt đúng khe');
+    ok(brk(S.an).length === 2 && is(brk(S.an)[0], 1, 400, 43.125, 400, 46.875) && nr(G.dist(P(400, 0), brk(S.an)[1].p), 60) && nr((G.ang(P(400, 0), brk(S.an)[1].q) - G.ang(P(400, 0), brk(S.an)[1].p)) * 60, 3.75), 'kích thước góc: khe trên cung đo theo chiều dài cung'); ok(E.dimGeom(d.get(S.an), d.dimStyle).arcs.length === E.dimGeom(Object.assign({}, d.get(S.an), { brk: null }), d.dimStyle).arcs.length + 1, 'cung vẽ thành hai mảnh'); ok(brk(S.ra).length === 1 && nr(G.dist(brk(S.ra)[0].p, brk(S.ra)[0].q), 3.75), 'đường bán kính');
+    { const c = Object.assign({}, d.get(S.h), { type: 'dim' }), st = Object.assign({}, d.dimStyle, { dimclre: 3 }), g = E.dimGeom(c, st); ok(g.cl.xl.length === 3 && g.cl.xl.every((i) => nr(g.lines[i][0].x, g.lines[i][1].x)), 'màu đường gióng giữ đúng nét sau khi cắt'); }
+    go(S.m, 'Manual', P(20, 131), P(30, 128)); go(S.m, 'Manual', P(0, 110), P(1, 115)); ok(brk(S.m).length === 2 && is(brk(S.m)[0], 3, 20, 130, 30, 130) && is(brk(S.m)[1], 0, 0, 110, 0, 115) && brk(S.m).every((b) => b.m), 'khe đặt tay');
+    for (const v of V6) { const q = back(d, v); ok([S.h, S.an, S.ra, S.m, S.ml].every((id) => f(d.get(id)) === f(q.model[d.model.indexOf(d.get(id))])), `khe và liên kết giữ nguyên qua ${v}`); const lq = q.model[d.model.indexOf(d.get(S.l1))]; CAD.curDoc = q; run(q, 'MOVE', [[lq.id], P(0, 0), P(5, 0)]); ok(is(q.model[d.model.indexOf(d.get(S.h))].brk[1], 3, 33.125, 30, 36.875, 30), `mở lại từ ${v}: khe vẫn đi theo`); CAD.curDoc = d; }
+    { const x = save(d, 'R2018').split(/\r?\n/), n = (s) => x.filter((l) => l.trim() === s).length; ok(n('BREAKDATA') === 6 && n('ACAD_BREAKDATA') === 5 && n('AcDbBreakPointRef') === 8, 'DXF: mỗi đối tượng bị ngắt có BREAKDATA, khe theo đối tượng và khe đặt tay'); }
+    run(d, 'MOVE', [[S.l1], P(0, 0), P(5, 0)]); ok(is(brk(S.h)[1], 3, 33.125, 30, 36.875, 30), 'dời vật cản: khe đi theo'); d.undo(); ok(is(brk(S.h)[1], 3, 28.125, 30, 31.875, 30), 'hoàn tác'); run(d, 'MOVE', [[S.h], P(0, 0), P(0, 5)]); ok(is(brk(S.h)[1], 3, 28.125, 35, 31.875, 35) && is(brk(S.h)[0], 0, 0, 13.125, 0, 16.875), 'dời kích thước: khe tính lại theo vật cản'); d.undo();
+    run(d, 'MOVE', [[S.m], P(0, 0), P(7, 1)]); ok(is(brk(S.m)[0], 3, 27, 131, 37, 131), 'khe đặt tay đi cùng kích thước'); d.undo(); run(d, 'COPY', [[S.h], P(0, 0), P(0, 1000), null]); { const c = d.model[d.model.length - 1]; ok(c.type === 'dim' && !c.brk, 'chép riêng kích thước: bản chép liền nét'); } d.undo();
+    run(d, 'ERASE', [[S.l1]]); ok(brk(S.h).length === 1, 'xoá vật cản: đường liền lại'); d.undo(); { const e = E.clone(d.get(S.an)); E.transform(e, CAD.M.mirror ? CAD.M.mirror(P(0, 0), P(1, 0)) : [1, 0, 0, -1, 0, 0]); const g = E.dimGeom(e, d.dimStyle), g0 = E.dimGeom(d.get(S.an), d.dimStyle); ok(g.arcs.length === g0.arcs.length && g.lines.length === g0.lines.length && nr(g.arcs.reduce((s, a) => s + G.sweep(a.a1, a.a2), 0), g0.arcs.reduce((s, a) => s + G.sweep(a.a1, a.a2), 0)), 'lật kích thước góc: khe lật theo'); }
+    go(S.h, 'Remove'); ok(!brk(S.h).length && has(S.h, P(0, 0.625), P(0, 31.25)), 'bỏ chỗ ngắt'); go(S.h, { e: d.get(S.l1) }, null); ok(brk(S.h).length === 1 && is(brk(S.h)[0], 3, 28.125, 30, 31.875, 30), 'ngắt ở đối tượng được chọn');
+    { const T = scene({ dimbreak: 8 }); T.go(T.h, 'Auto'); const b = T.d.get(T.h).brk; ok(nr(b[1].p.x, 26) && nr(b[1].q.x, 34), 'cỡ khe theo kiểu kích thước'); for (const v of V6) { const q = back(T.d, v); ok(q.dimStyle.dimbreak === 8 && f(q.model[0]) === f(T.d.model[0]), `cỡ khe giữ qua ${v}`); } }
+    { // tệp của AutoCAD bỏ mã DIMSTYLE bằng mặc định gốc (hệ inch)
+      const T = new CAD.Doc(); CAD.curDoc = T; let x = save(T, 'R2018').replace(/\r\n/g, '\n'); const i = x.indexOf('AcDbDimStyleTableRecord'), j = x.indexOf('ENDTAB', i); let r = x.slice(i, j); for (const c of [40, 41, 42, 44, 140, 147]) r = r.replace(new RegExp('\\n *' + c + '\\n[^\\n]*'), ''); x = x.slice(0, i) + r + x.slice(j);
+      for (const [k, v] of [['DIMEXO', 0.0625], ['DIMEXE', 0.18], ['DIMGAP', 0.09]]) x = x.replace(new RegExp('(\\$' + k + '\\n *40\\n)[^\\n]*'), '$1' + v); x = x.replace(/(\$MEASUREMENT\n *70\n)[^\n]*/, '$1     0'); const q = new CAD.Doc(); CAD.DXF.load(q, x); const D = q.dimStyle; ok(D.dimexo === 0.0625 && D.dimexe === 0.18 && D.dimgap === 0.09 && D.dimbreak === 0.125, 'DIMSTYLE thiếu mã: mặc định của AutoCAD, khe 0.125'); CAD.curDoc = d;
+    }
+    pendingAsync.push(async () => { ctx.setTimeout = setTimeout; ctx.clearTimeout = clearTimeout; // dựng bộ đệm lần đầu ở nền
+      const g = new CAD.GL.GLLayer(mockGL58()), D = new CAD.Doc(); CAD.curDoc = D; for (let i = 0; i < 6000; i++) D.add({ type: 'text', layer: '0', p: P(i % 100, Math.floor(i / 100)), h: 1, text: 'T' + i, rot: 0 }); g.bg = true; const sb = g.stepBuild; g.stepBuild = function (j, ms) { return sb.call(this, j, 0); }; let steps = 0, done = false; g.onStep = () => { steps++; }; const p = new Promise((r) => { g.onBuilt = () => { done = true; r(); }; });
+      ok(g.sync(D, D.model, 2) === false && !g.built && g.progress() != null, 'bản vẽ lớn: lần dựng đầu không chặn, báo tiến độ'); const e = D.model[0]; D.touch(e); e.text = 'DOI'; D.emit('change'); await p; g.stepBuild = sb; ok(done && steps > 0 && g.progress() == null, 'dựng xong ở nền thì báo vẽ lại'); ok(g.sync(D, D.model, 2) === true && !!g.built, 'bộ đệm dùng được, kể cả khi bản vẽ đổi giữa chừng');
+      const h = new CAD.GL.GLLayer(mockGL58()); h.sync(D, D.model, 2); ok(h.stats.texts === g.stats.texts && h.stats.verts === g.stats.verts, 'dựng ở nền và dựng ngay cho cùng kết quả'); g.bg = true; g.sync(D, D.model, 2); const q = new CAD.Doc(); g.first(q, q.model, 2, CAD.Spatial.indexOf(q, q.model), 0); ok(!g._job, 'bản vẽ nhỏ dựng xong ngay'); CAD.curDoc = d;
+    });
+  }
+
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

@@ -1454,7 +1454,7 @@ pub fn opts_from(b: &[u8]) -> Option<Opts> {
 
 /* ================== Khối động: đồ thị ACAD_EVALUATION_GRAPH, tham số / grip / hành động, dữ liệu thể hiện ==================
    Ngược với bộ đọc dynblk.rs: đọc các mã DXF (đúng thứ tự bộ ghi DXF của CADIQQ in ra) và mã hoá theo bit. */
-const DYN_CLS: [(&str, &str); 46] = [("SPATIAL_FILTER", "AcDbSpatialFilter"), ("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph"), ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr"), ("ACDB_BLOCKREPRESENTATION_DATA", "AcDbBlockRepresentationData"),
+const DYN_CLS: [(&str, &str); 47] = [("BREAKDATA", "AcDbBreakData"), ("SPATIAL_FILTER", "AcDbSpatialFilter"), ("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph"), ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr"), ("ACDB_BLOCKREPRESENTATION_DATA", "AcDbBlockRepresentationData"),
     ("BLOCKLINEARPARAMETER", "AcDbBlockLinearParameter"), ("BLOCKXYPARAMETER", "AcDbBlockXYParameter"), ("BLOCKROTATIONPARAMETER", "AcDbBlockRotationParameter"), ("BLOCKFLIPPARAMETER", "AcDbBlockFlipParameter"),
     ("BLOCKPOINTPARAMETER", "AcDbBlockPointParameter"), ("BLOCKVISIBILITYPARAMETER", "AcDbBlockVisibilityParameter"), ("BLOCKLINEARGRIP", "AcDbBlockLinearGrip"), ("BLOCKXYGRIP", "AcDbBlockXYGrip"),
     ("BLOCKROTATIONGRIP", "AcDbBlockRotationGrip"), ("BLOCKFLIPGRIP", "AcDbBlockFlipGrip"), ("BLOCKVISIBILITYGRIP", "AcDbBlockVisibilityGrip"), ("BLOCKSTRETCHACTION", "AcDbBlockStretchAction"),
@@ -1515,7 +1515,7 @@ fn enc_mlead(d: &mut BW, hw: &mut BW, b: &[(i32, V)], vv: u32) {
     let (lh, lt, li, lw) = (r.all(330), r.all(302), r.all(177), r.all(44)); let k = lh.len().min(lt.len()); d.bl(k as i32); for i in 0..k { hw.h(4, hn(pint(lh[i], 16))); d.t(&vstr(lt[i])); d.bsf(li.get(i).map(|v| pf(v)).unwrap_or(0.0)); d.bd(lw.get(i).map(|v| or0(pf(v))).unwrap_or(0.0)); }
     d.b(truthy(r.n(294, 0.0))); d.bsf(r.n(178, 0.0)); d.bsf(r.n(179, 1.0)); d.bd(r.n(45, 1.0)); if vv >= 24 { d.bsf(r.n(271, 0.0)); d.bsf(r.n(272, 9.0)); d.bsf(r.n(273, 9.0)); } if vv >= 27 { d.b(truthy(r.n(295, 0.0))); }
 }
-fn dyn_pfl(t: &str) -> u32 { if t == "SPATIAL_FILTER" { 0 } else if t == "BLOCKPARAMDEPENDENCYBODY" { 1 } else if t.starts_with("ACDBASSOC") || t.starts_with("ASSOC") { 1025 } else { 1153 } }
+fn dyn_pfl(t: &str) -> u32 { if t == "SPATIAL_FILTER" { 0 } else if t == "BREAKDATA" { 1024 } else if t == "BLOCKPARAMDEPENDENCYBODY" { 1 } else if t.starts_with("ACDBASSOC") || t.starts_with("ASSOC") { 1025 } else { 1153 } }
 fn is_dyn_obj(t: &str) -> bool { DYN_CLS.iter().any(|x| x.0 == t) }
 /// con trỏ đọc tuần tự các mã của bản ghi (tìm mã kế tiếp từ vị trí hiện tại)
 struct Cur<'a> { b: &'a [(i32, V)], i: usize }
@@ -1602,6 +1602,14 @@ impl<'a> Writer<'a> {
             for _ in 0..nn { d.blf(c.n(91)); d.blf(c.n(93)); d.blf(c.n(95)); hw.h(3, c.hx(360)); for _ in 0..4 { d.blf(c.n(92)); } }
             let ne = c.count(94); d.bl(ne as i32);
             for _ in 0..ne { d.blf(c.n(92)); d.blf(c.n(93)); d.blf(c.n(94)); d.blf(c.n(91)); d.blf(c.n(91)); for _ in 0..5 { d.blf(c.n(92)); } }
+            self.pack(h, d, hw); return;
+        }
+        if ty == "BREAKDATA" { // khe ngắt (DIMBREAK)
+            d.blf(c.n(70)); hw.h(4, c.hx(330)); let k = c.n(90) as i32; d.bl(k);
+            for _ in 0..k {
+                hw.h(4, 0); d.bl(0); if self.vv >= 18 { d.b(1); } else { hw.h(3, 0); } if self.vv >= 27 { d.b(0); } let kind = c.n(71); d.blf(kind); d.blf(c.n(72)); d.blf(c.n(91)); let p = c.p3(10); d.bd3(p); let p = c.p3(11); d.bd3(p);
+                if kind == 0.0 { d.bl(1); hw.h(4, c.hx(331)); d.blf(c.n(73)); d.blf(c.n(92)); } d.bl(0);
+            }
             self.pack(h, d, hw); return;
         }
         if ty == "SPATIAL_FILTER" { // đường cắt XCLIP

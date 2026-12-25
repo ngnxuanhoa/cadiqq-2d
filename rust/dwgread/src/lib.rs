@@ -450,6 +450,8 @@ pub struct Container {
     pub header: Option<Vec<u8>>,
     pub classes: Option<Vec<u8>>,
     pub handles: Option<Vec<u8>>,
+    /// mẫu: mô tả + hệ đo (MEASUREMENT); R2000: 4 byte hệ đo
+    pub tmpl: Option<Vec<u8>>,
     /// None = dùng cả file (R13–R2000)
     pub objects: Option<Vec<u8>>,
 }
@@ -466,7 +468,7 @@ fn container15(u: &[u8]) -> Container {
         k += 1;
     }
     let sec = |k: u32| loc.get(&k).map(|&(at, size)| sub(u, at, at + size).to_vec());
-    Container { header: sec(0), classes: sec(1), handles: sec(2), objects: None }
+    Container { header: sec(0), classes: sec(1), handles: sec(2), tmpl: sec(4), objects: None }
 }
 
 /// R2004+: đầu file mã hoá → bản đồ trang → bản đồ phần → ghép và giải nén từng phần theo tên
@@ -554,7 +556,7 @@ fn container18(u: &[u8]) -> Result<Container, String> {
         out.truncate(sz);
         Ok(Some(out))
     };
-    Ok(Container { header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
+    Ok(Container { header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, tmpl: if secs.get("AcDb:Template").map_or(false, |s| s.pages.is_empty()) { Some(vec![0; 4]) } else { read("AcDb:Template").ok().flatten() }, /* phần toàn số 0 (hệ inch): R2004 bỏ trang */ objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
 }
 
 /* ================== Vỏ file R2007 (AC1021) ================== */
@@ -743,7 +745,7 @@ fn container21(u: &[u8]) -> Result<Container, String> {
         out.truncate((s.size as usize).min(out.len()));
         Ok(Some(out))
     };
-    Ok(Container { header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
+    Ok(Container { header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, tmpl: if secs.get("AcDb:Template").map_or(false, |s| s.pages.is_empty()) { Some(vec![0; 4]) } else { read("AcDb:Template").ok().flatten() }, /* phần toàn số 0 (hệ inch): R2004 bỏ trang */ objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
 }
 
 /* ================== Lớp (số kiểu ≥ 500) ================== */
@@ -1542,12 +1544,12 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     let ent = ENTS.contains(&ty.as_str());
     // Chỉ những gì phần ghép bản ghi (dwg.js: parse, toRec) dùng tới: đối tượng hình và vài bảng.
     // Các đối tượng khác (từ điển, XRECORD, LS*COMPONENT…) không ảnh hưởng kết quả nên bỏ qua ngay.
-    let dynobj = !ent && dynblk::wanted(&ty);
+    let dynobj = !ent && (dynblk::wanted(&ty) || ty == "BREAKDATA");
     if !ent && !dynobj && !KEEP.contains(&ty.as_str()) { return None; }
     if ver >= R2000 && ver < R2010 { bitsize = r.rl() as i64; }
     let handle = r.h().1;
     // EED (chỉ đối tượng hình, BLOCK_HEADER và LAYER cần tới)
-    let want_eed = ent || ty == "BLOCK_HEADER" || ty == "LAYER";
+    let want_eed = ent || ty == "BLOCK_HEADER" || ty == "LAYER" || ty == "DIMSTYLE";
     let mut eed = Vec::new();
     for _ in 0..4096 {
         let cnt = r.bs();
@@ -1754,7 +1756,8 @@ pub fn parse_to(u: &[u8], ver: u32, cp: u32) -> Result<Vec<u8>, String> {
     }
     let t = prof::mark(2, t);
     let mut out = Out::new(objects.len() / 8 + 1024);
-    asm::assemble(objs, c.header.as_deref(), ver, cp, &u[0..6.min(u.len())], &mut out);
+    let meas = c.tmpl.as_deref().and_then(|t| { let w = |i: usize| t.get(i + 1).map(|&h| t[i] as usize | (h as usize) << 8); if ver <= R2000 { w(0) } else { let k = w(0)?; w(2 + k) } });
+    asm::assemble(objs, c.header.as_deref(), ver, cp, &u[0..6.min(u.len())], meas, &mut out);
     prof::mark(3, t);
     Ok(out.buf)
 }

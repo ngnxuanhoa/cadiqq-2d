@@ -223,6 +223,15 @@ pub(crate) fn decode<'a>(r: &mut Bits<'a>, h: &mut dyn FnMut() -> f64, ty: &str)
         let ne = d.cnt0(); for _ in 0..ne { d.bl(92); d.bl(93); d.bl(94); d.bl(91); d.bl(91); for _ in 0..5 { d.bl(92); } if d.bad { break; } }
         return if d.ok() { Some(d.g) } else { None };
     }
+    if ty == "BREAKDATA" { // khe ngắt (DIMBREAK): chủ, rồi từng khe theo đối tượng (71 = 0: 331) hoặc đặt tay (71 = 2: nét 91, hai điểm)
+        d.sub("AcDbBreakData"); d.bl(70); d.hd(330); let k = d.cnt(90);
+        for _ in 0..k {
+            // mỗi khe là một đối tượng nhúng: chủ, số tác nhân, từ điển mở rộng (có từ R2004: cờ), cờ dữ liệu nhị phân (R2013)
+            (d.h)(); let nr = d.cnt0(); for _ in 0..nr { (d.h)(); } let nx = d.r.ver >= crate::R2004 && d.r.b() != 0; if d.r.ver >= crate::R2013 { d.r.b(); } if !nx { (d.h)(); } d.sub("AcDbBreakPointRef"); d.bl(71); d.bl(72); d.bl(91); d.p3(10); d.p3(11);
+            let m = d.cnt0(); if m > 0 { for _ in 0..m { d.hd(331); } d.bl(73); d.bl(92); d.r.bl(); } if !d.ok() { return None; }
+        }
+        return if d.ok() { Some(d.g) } else { None };
+    }
     if ty == "SPATIAL_FILTER" { // đường cắt XCLIP
         d.sub("AcDbFilter"); d.sub("AcDbSpatialFilter"); let n = d.bs(70); if !(0..=CAP).contains(&n) { return None; }
         for _ in 0..n { d.rd2(10); if !d.ok() { return None; } }

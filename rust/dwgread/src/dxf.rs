@@ -280,7 +280,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "RASTERVARIABLES" { if let Some(f) = gv(p.g(&r), 70) { header.push(("$IMAGEFRAME_", vec![(70, f)])); } }
-                        if t == "GROUP" || t == "MLEADERSTYLE" || t == "IMAGEDEF" || t == "SORTENTSTABLE" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
+                        if t == "GROUP" || t == "MLEADERSTYLE" || t == "IMAGEDEF" || t == "SORTENTSTABLE" || t == "BREAKDATA" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         else if t == "DICTIONARY" && p.g(&r).iter().any(|x| x.0 == 350 || x.0 == 360) { grp_dicts.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     }
                     match r.ty {

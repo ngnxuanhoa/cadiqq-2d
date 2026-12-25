@@ -672,7 +672,7 @@ fn w_rec(out: &mut Out, r: &Rec, x: &X) {
 }
 
 /// Ghép toàn bộ và ghi kết quả ra băng
-pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32, vs: &[u8], out: &mut Out) {
+pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32, vs: &[u8], meas: Option<usize>, out: &mut Out) {
     let mut idx: HashMap<u64, usize> = HashMap::with_capacity(objs.len());
     for (i, (h, _)) in objs.iter().enumerate() { idx.insert(hk(*h), i); }
     let get = |h: Option<f64>| -> Option<usize> { h.and_then(|h| idx.get(&hk(h)).cloned()) };
@@ -997,6 +997,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("FILLMODE") { if x == 0.0 { hd.push(("$FILLMODE", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("SPLFRAME") { if x == 1.0 { hd.push(("$SPLFRAME", vec![("70", GV::N(x))])); } }
         if let Some(x) = n("INSUNITS") { if (0.0..=24.0).contains(&x) { hd.push(("$INSUNITS", vec![("70", GV::N(x))])); } }
+        if meas == Some(0) { hd.push(("$MEASUREMENT", vec![("70", GV::N(0.0))])); }
         if let Some(x) = n("XCLIPFRAME") { if x == 0.0 || x == 1.0 { hd.push(("$XCLIPFRAME", vec![("280", GV::N(x))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "PLIMMAX") { if ok(*x) { hd.push(("$PLIMMAX", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "INSBASE") { if ok(*x) && ok(*y) && (*x != 0.0 || *y != 0.0) { hd.push(("$INSBASE", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
@@ -1045,9 +1046,15 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                     let mut g: G = vec![(105, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(0.0))];
                     if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { match c { [Val::N(k), _] if matches!(*k as i32, 49 | 50 | 69 | 70 | 90 | 290 | 295) => {} [Val::N(k), Val::N(x)] => g.push((*k as i32, GV::N(*x))), [Val::N(k), Val::S(t)] => g.push((*k as i32, GV::S(s16(t, cp)))), _ => {} } } }
                     if let Some(a) = garr(o, K::hs) { for (i, v) in a.iter().enumerate() { if let Val::N(x) = v { if *x != 0.0 && i < 8 { g.push((340 + i as i32, GV::S(hex(*x)))); } } } }
+                    if let Some(eed) = garr(o, K::eed) { for e in eed { // biến không có mã riêng (cỡ khe DIMBREAK…) nằm ở dữ liệu mở rộng
+                        let Val::O(e) = e else { continue }; let Some(an) = gn(e, K::app).and_then(|h| app_name.get(&hk(h))).cloned() else { continue }; if an != lit("ACAD_DSTYLE_DIMBREAK") { continue; }
+                        if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(an))); g.extend(eed_pairs(b, ver, cp)); }
+                    } }
                     tbl.push(("DIMSTYLE", g));
                 }
                 "IMAGEDEF" => { let mut g: G = vec![(5, GV::S(hex(*h))), (1, GV::S(name_of(o)))]; flat(o, &mut g); tbl.push(("IMAGEDEF", g)); }
+                "BREAKDATA" => { // khe ngắt (DIMBREAK) của kích thước, đường dẫn
+                    let mut g: G = vec![(5, GV::S(hex(*h)))]; if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), v] = c { g.push((*k as i32, match v { Val::N(x) => GV::N(*x), Val::L(s) => GV::S(lit(s)), _ => GV::N(0.0) })); } } } tbl.push(("BREAKDATA", g)); }
                 "SORTENTSTABLE" => { if let (Some(a), Some(b)) = (garr(o, K::items), garr(o, K::hs)) { // items: khối chủ, rồi các đối tượng
                     let mut g: G = vec![(5, GV::S(hex(*h)))]; for (e, s) in a.iter().skip(1).zip(b.iter()) { if let (Val::N(e), Val::N(s)) = (e, s) { g.push((331, GV::S(hex(*e)))); g.push((5, GV::S(hex(*s)))); } } tbl.push(("SORTENTSTABLE", g)); } }
                 "MLEADERSTYLE" => { grp.insert(hk(*h)); let mut g: G = vec![(5, GV::S(hex(*h)))]; flat_s(o, &mut g, cp); tbl.push(("MLEADERSTYLE", g)); }

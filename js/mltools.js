@@ -64,11 +64,11 @@
   function solids(x, doc, out = { k: [], t: [] }, lv = 0) {
     if (lv > 8 || !x) return out; const each = (L) => { for (const y of L || []) solids(y, doc, out, lv + 1); };
     if (x.type === 'text' || x.type === 'attdef') { if (!String(x.text || '').trim()) return out; const b = E.bbox(x.rot ? Object.assign({}, x, { rot: 0 }) : x, doc); if (G.bboxValid(b)) out.t.push({ o: x.p || P(0, 0), r: x.rot || 0, b }); }
-    else if (x.type === 'insert') each(CAD.Blocks.expand(x, doc)); else if (ML.is(x)) each(ML.pieces(x, doc, true).filter((y) => y.type !== 'dim')); else if (x.type === 'dim' || x.type === 'fcf') each(E.explode(x, doc).filter((y) => y.type !== x.type)); else if (x.type !== 'hatch') out.k.push(...E.prims(x, doc)); return out;
+    else if (x.type === 'insert') each(CAD.Blocks.expand(x, doc)); else if (ML.is(x)) each(ML.pieces(x, doc, true).filter((y) => y.type !== 'dim')); else if (x.type === 'dim' || x.type === 'fcf') each(E.explode(x.brk ? Object.assign({}, x, { brk: null }) : x, doc).filter((y) => y.type !== x.type)); else if (x.type !== 'hatch') out.k.push(...E.prims(x, doc)); return out;
   }
   /** Các khe do đối tượng x gây ra trên các đường T: [thứ tự đường, đoạn, từ, tới] (khoảng cách trên đoạn) */
   function gapsOf(T, x, doc, g) {
-    const S = solids(x, doc), R = []; if (!S.k.length && !S.t.length) return R;
+    const S = x.type ? solids(x, doc) : x, R = []; if (!S.k.length && !S.t.length) return R;
     T.forEach((t, i) => { for (let k = 1; k < t.P.length; k++) {
       const a = t.P[k - 1], b = t.P[k], n = G.dist(a, b); if (n < 1e-9) continue; const u = G.mul(G.sub(b, a), 1 / n), min = k === 1 ? t.a : 0, add = (s0, s1) => { if (s1 < min - 1e-9) return; const p = Math.max(0, s0 - g / 2), q = Math.min(n, s1 + g / 2); if (q - p > 1e-9) R.push([i, k - 1, p, q]); };
       const L = { k: 'L', a, b }; for (const q of S.k) for (const z of E.primInt(L, q)) { const s = G.dot(G.sub(z, a), u); add(s, s); }
@@ -84,7 +84,7 @@
   /** Các khe đang lưu trong đối tượng, cùng dạng với gapsOf */
   function stored(e, T) { const R = []; T.forEach((t, i) => { const l = e.L[t.l], B = t.n < 0 ? (l.br || []).map((q) => [0, ...q]) : l.ln[t.n].br || []; for (const [k, a, b] of B) if (t.P[k + 1]) { const o = t.P[k], u = G.norm(G.sub(t.P[k + 1], o)), s = [G.dot(G.sub(a, o), u), G.dot(G.sub(b, o), u)].sort((x, y) => x - y); R.push([i, k, ...s]); } }); return merge(R); }
   const same = (A, B) => { const t = (r) => 1e-6 * Math.max(1, Math.abs(r[3])); return A.length === B.length && A.every((r, i) => r[0] === B[i][0] && r[1] === B[i][1] && Math.abs(r[2] - B[i][2]) < t(r) && Math.abs(r[3] - B[i][3]) < t(r)); };
-  const near = (e, doc, g) => { const b = E.bbox(e, doc); return CAD.Spatial.query(doc, doc.entities, b, g).filter((x) => x !== e && x.id !== e.id && (!doc.isVisible || doc.isVisible(x))); };
+  const near = (e, doc, g, list) => { const b = E.bbox(e, doc); return CAD.Spatial.query(doc, list || doc.entities, b, g).filter((x) => x !== e && x.id !== e.id && (!doc.isVisible || doc.isVisible(x))); };
   /** Ngắt e tại chỗ cắt các đối tượng objs (null: mọi đối tượng cắt qua). keep: giữ cả khe đang có. Trả về số khe */
   function breakAt(e, doc, objs, keep) { const T = tracks(e), g = gapOf(e, doc); if (!(g > 0)) return 0; const N = (objs || near(e, doc, g)).flatMap((x) => gapsOf(T, x, doc, g)); if (!N.length && objs) return 0; const R = merge([...(keep ? stored(e, T) : []), ...N]); setGaps(e, T, R); return N.length; }
   /** Ngắt giữa hai điểm (chiếu lên nhánh gần nhất) */
@@ -95,7 +95,7 @@
   }
   const clear = (e) => { const h = hasBr(e); if (h) setGaps(e, tracks(e), []); return h; };
   /** Các đối tượng đang gây ra đúng những khe của e; null: khe đặt tay hoặc không còn khớp, để yên */
-  function link(e, doc) { const T = tracks(e), S = stored(e, T), g = gapOf(e, doc), ids = [], N = []; if (!S.length || !(g > 0)) return null; const inS = (r) => S.some((s) => s[0] === r[0] && s[1] === r[1] && s[2] <= r[2] + 1e-6 * Math.max(1, r[3]) && s[3] >= r[3] - 1e-6 * Math.max(1, r[3])); for (const x of near(e, doc, g)) { const q = gapsOf(T, x, doc, g); if (q.length && q.every(inS)) { ids.push(x.id); N.push(...q); } } return ids.length && same(merge(N), S) ? ids : null; }
+  function link(e, doc, list) { const T = tracks(e), S = stored(e, T), g = gapOf(e, doc), ids = [], N = []; if (!S.length || !(g > 0)) return null; const inS = (r) => S.some((s) => s[0] === r[0] && s[1] === r[1] && s[2] <= r[2] + 1e-6 * Math.max(1, r[3]) && s[3] >= r[3] - 1e-6 * Math.max(1, r[3])); for (const x of near(e, doc, g, list)) { const q = gapsOf(T, x, doc, g); if (q.length && q.every(inS)) { ids.push(x.id); N.push(...q); } } return ids.length && same(merge(N), S) ? ids : null; }
 
   /* ---------- Khe đi theo đối tượng khi sửa ---------- */
   const B0 = CAD.Leader.before, A0 = CAD.Leader.after, hold = new Set();
@@ -105,5 +105,7 @@
     for (const [id, ids] of R.k) { const e = doc.get(id); if (!e || !ML.is(e) || hold.has(id)) continue; const T = tracks(e), g = gapOf(e, doc), N = merge(ids.map((i) => doc.get(i)).filter(Boolean).flatMap((x) => gapsOf(T, x, doc, g))); if (same(N, stored(e, T))) continue; setGaps(e, T, N); ch.push(id); }
     hold.clear(); if (ch.length) doc.touch(ch); return n + ch.length;
   };
-  Object.assign(ML, { align, collect, frame, reside, breakAt, breakManual, clearBreaks: clear, hasBr, hold: (e) => hold.add(e.id), link });
+  Object.assign(ML, { align, collect, frame, reside, breakAt, breakManual, clearBreaks: clear, hasBr, hold: (e) => hold.add(e.id), link, solids, gapsOf,
+    /** Khe đặt tay để ghi tệp: [[đầu, cuối]…]; null: nhiều nhánh hoặc khe ở đoạn ngang (chưa rõ cách AutoCAD đánh số) */
+    handGaps: (e) => (e.L.length === 1 && e.L[0].ln.length === 1 && !(e.L[0].br || []).length ? (e.L[0].ln[0].br || []).map((q) => q.slice(1)) : null), mergeGaps: merge });
 })(globalThis.CAD = globalThis.CAD || {});

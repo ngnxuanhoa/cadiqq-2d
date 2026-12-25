@@ -547,15 +547,15 @@
       if (!isPt(p)) return; cad.commit('MLEADERCOLLECT', () => { for (const e of L) d.touch(e); ML.collect(d, L, p, mlMode.c, o); }); cad.print(CAD.t(`Đã gom ${L.length} đường dẫn.`)); return;
     }
   });
-  def('DIMBREAK', ['MLEADERBREAK'], 'Ngắt đường dẫn nhiều nhánh ở chỗ cắt đối tượng khác', function* (cad) {
-    const d = cad.doc, ML = CAD.MLeader; let L = null; { const r = yield ENT('Chọn đường dẫn nhiều nhánh cần ngắt', { filter: (x) => x.type === 'mleader', keywords: ['Multiple'] }); if (!r) return; if (r === 'Multiple') L = yield* mlSel(cad); else { const e = r.e && r.e.type === 'mleader' ? d.get(r.e.id) || r.e : null; if (!e) { cad.print('Lệnh này chỉ ngắt đường dẫn nhiều nhánh (MLEADER).', 'err'); return; } L = editableIds(cad, [e.id]).map((i) => d.get(i)); } } if (!L.length) return;
-    const run = (fn) => { let n = 0; cad.commit('DIMBREAK', () => { for (const e of L) { d.touch(e); ML.hold(e); if (fn(e)) n++; } }); return n; }, many = L.length > 1; let first = true;
+  def('DIMBREAK', ['MLEADERBREAK'], 'Ngắt kích thước, đường dẫn nhiều nhánh ở chỗ cắt đối tượng khác', function* (cad) {
+    const d = cad.doc, DB = CAD.DimBreak, of = (e) => (e.type === 'dim' ? DB : CAD.MLeader), can = (x) => !!x && (x.type === 'mleader' || DB.is(x)); let L = null; { const r = yield ENT('Chọn kích thước hoặc đường dẫn nhiều nhánh cần ngắt', { filter: can, keywords: ['Multiple'] }); if (!r) return; if (r === 'Multiple') { const s = yield S('Chọn các kích thước, đường dẫn nhiều nhánh'); if (!Array.isArray(s)) return; L = editableIds(cad, s).map((i) => d.get(i)).filter(can); } else { const e = can(r.e) ? d.get(r.e.id) || r.e : null; if (!e) { cad.print('Lệnh này chỉ ngắt kích thước và đường dẫn nhiều nhánh (MLEADER).', 'err'); return; } L = editableIds(cad, [e.id]).map((i) => d.get(i)); } } if (!L.length) return;
+    const run = (fn) => { let n = 0; cad.commit('DIMBREAK', () => { for (const e of L) { d.touch(e); of(e).hold(e); if (fn(e, of(e))) n++; } }); return n; }, many = L.length > 1; let first = true;
     for (;;) {
-      const r = yield ENT(first ? 'Chọn đối tượng cắt qua đường dẫn' : 'Chọn thêm đối tượng cắt qua (Enter: xong)', { keywords: first ? ['Auto', ...(many ? [] : ['Manual']), 'Remove'] : [], def: first ? 'Auto' : undefined });
-      if (!r && !first) return; if (!r || r === 'Auto') { const n = run((e) => ML.breakAt(e, d, null)); cad.print(n ? CAD.t(`Đã ngắt ${n} đường dẫn.`) : CAD.t('Không có đối tượng nào cắt qua đường dẫn.'), n ? undefined : 'warn'); return; }
-      if (r === 'Remove') { cad.print(CAD.t(`Đã bỏ chỗ ngắt của ${run((e) => ML.clearBreaks(e))} đường dẫn.`)); return; }
-      if (r === 'Manual') { const a = yield P('Điểm đầu của khe'); if (!isPt(a)) return; const b = yield P('Điểm cuối của khe', { base: a }); if (!isPt(b)) return; if (!run((e) => ML.breakManual(e, d, a, b))) cad.print('Không ngắt được ở chỗ này.', 'err'); return; }
-      const x = r.e && d.get(r.e.id); if (!x || L.includes(x)) { cad.print('Không chọn được đối tượng phù hợp.', 'err'); continue; } if (run((e) => ML.breakAt(e, d, [x], !first))) first = false; else cad.print('Đối tượng này không cắt qua đường dẫn.', 'warn');
+      const r = yield ENT(first ? 'Chọn đối tượng cắt qua' : 'Chọn thêm đối tượng cắt qua (Enter: xong)', { keywords: first ? ['Auto', ...(many ? [] : ['Manual']), 'Remove'] : [], def: first ? 'Auto' : undefined });
+      if (!r && !first) return; if (!r || r === 'Auto') { const n = run((e, B) => B.breakAt(e, d, null)); cad.print(n ? CAD.t(`Đã ngắt ${n} đối tượng.`) : CAD.t('Không có đối tượng nào cắt qua.'), n ? undefined : 'warn'); return; }
+      if (r === 'Remove') { cad.print(CAD.t(`Đã bỏ chỗ ngắt của ${run((e, B) => (B === DB ? DB.clear(e, d) : B.clearBreaks(e)))} đối tượng.`)); return; }
+      if (r === 'Manual') { const a = yield P('Điểm đầu của khe'); if (!isPt(a)) return; const b = yield P('Điểm cuối của khe', { base: a }); if (!isPt(b)) return; if (!run((e, B) => B.breakManual(e, d, a, b))) cad.print('Không ngắt được ở chỗ này.', 'err'); return; }
+      const x = r.e && d.get(r.e.id); if (!x || L.includes(x)) { cad.print('Không chọn được đối tượng phù hợp.', 'err'); continue; } if (run((e, B) => B.breakAt(e, d, [x], !first))) first = false; else cad.print('Đối tượng này không cắt qua.', 'warn');
     }
   });
   def('CMLEADERSTYLE', [], 'Kiểu đường dẫn nhiều nhánh hiện hành', function* (cad) {

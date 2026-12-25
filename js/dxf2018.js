@@ -188,7 +188,7 @@
       dh: [105960582, 676247459], dv: [758938381, 1206874891], dr: [517989848, 1481701003], flipgrip: [575085, 763560], algrip: [6886097, 9208651], stretch: [6895636, 9291323], move: [1553528, 2094574], scale: [2551693, 3435815], rotA: [4195796, 5656503] };
     const PTYPE = { lin: 'BLOCKLINEARPARAMETER', xy: 'BLOCKXYPARAMETER', rot: 'BLOCKROTATIONPARAMETER', flip: 'BLOCKFLIPPARAMETER', pt: 'BLOCKPOINTPARAMETER', pol: 'BLOCKPOLARPARAMETER', al: 'BLOCKALIGNMENTPARAMETER', bp: 'BLOCKBASEPOINTPARAMETER' };
     const ATYPE = { stretch: 'BLOCKSTRETCHACTION', move: 'BLOCKMOVEACTION', scale: 'BLOCKSCALEACTION', rot: 'BLOCKROTATEACTION', flip: 'BLOCKFLIPACTION', array: 'BLOCKARRAYACTION', pstretch: 'BLOCKPOLARSTRETCHACTION' };
-    const CPP = { ACAD_EVALUATION_GRAPH: 'AcDbEvalGraph', SPATIAL_FILTER: 'AcDbSpatialFilter', BLOCKGRIPLOCATIONCOMPONENT: 'AcDbBlockGripExpr', ACDB_BLOCKREPRESENTATION_DATA: 'AcDbBlockRepresentationData', BLOCKROTATEACTION: 'AcDbBlockRotateAction',
+    const CPP = { BREAKDATA: 'AcDbBreakData', ACAD_EVALUATION_GRAPH: 'AcDbEvalGraph', SPATIAL_FILTER: 'AcDbSpatialFilter', BLOCKGRIPLOCATIONCOMPONENT: 'AcDbBlockGripExpr', ACDB_BLOCKREPRESENTATION_DATA: 'AcDbBlockRepresentationData', BLOCKROTATEACTION: 'AcDbBlockRotateAction',
       BLOCKLINEARPARAMETER: 'AcDbBlockLinearParameter', BLOCKXYPARAMETER: 'AcDbBlockXYParameter', BLOCKROTATIONPARAMETER: 'AcDbBlockRotationParameter', BLOCKFLIPPARAMETER: 'AcDbBlockFlipParameter', BLOCKPOINTPARAMETER: 'AcDbBlockPointParameter',
       BLOCKVISIBILITYPARAMETER: 'AcDbBlockVisibilityParameter', BLOCKLINEARGRIP: 'AcDbBlockLinearGrip', BLOCKXYGRIP: 'AcDbBlockXYGrip', BLOCKROTATIONGRIP: 'AcDbBlockRotationGrip', BLOCKFLIPGRIP: 'AcDbBlockFlipGrip',
       BLOCKVISIBILITYGRIP: 'AcDbBlockVisibilityGrip', BLOCKSTRETCHACTION: 'AcDbBlockStretchAction', BLOCKMOVEACTION: 'AcDbBlockMoveAction', BLOCKSCALEACTION: 'AcDbBlockScaleAction', BLOCKFLIPACTION: 'AcDbBlockFlipAction', BLOCKARRAYACTION: 'AcDbBlockArrayAction',
@@ -198,7 +198,7 @@
       BLOCKUSERPARAMETER: 'AcDbBlockUserParameter', BLOCKPROPERTIESTABLE: 'AcDbBlockPropertiesTable', BLOCKPROPERTIESTABLEGRIP: 'AcDbBlockPropertiesTableGrip', BLOCKALIGNMENTPARAMETER: 'AcDbBlockAlignmentParameter', BLOCKALIGNMENTGRIP: 'AcDbBlockAlignmentGrip', BLOCKBASEPOINTPARAMETER: 'AcDbBlockBasepointParameter',
       BLOCKHORIZONTALCONSTRAINTPARAMETER: 'AcDbBlockHorizontalConstraintParameter', BLOCKVERTICALCONSTRAINTPARAMETER: 'AcDbBlockVerticalConstraintParameter', BLOCKALIGNEDCONSTRAINTPARAMETER: 'AcDbBlockAlignedConstraintParameter', BLOCKRADIALCONSTRAINTPARAMETER: 'AcDbBlockRadialConstraintParameter',
       BLOCKDIAMETRICCONSTRAINTPARAMETER: 'AcDbBlockDiametricConstraintParameter', BLOCKANGULARCONSTRAINTPARAMETER: 'AcDbBlockAngularConstraintParameter' };
-    const clsFlag = (n) => (n === 'BLOCKPARAMDEPENDENCYBODY' ? 1 : /^ACDBASSOC|^ASSOC/.test(n) ? 1025 : 1153);
+    const clsFlag = (n) => (n === 'BREAKDATA' ? 1024 : n === 'BLOCKPARAMDEPENDENCYBODY' ? 1 : /^ACDBASSOC|^ASSOC/.test(n) ? 1025 : 1153);
     /* Đồ thị giữ nguyên từ AutoCAD (blk.xg, e.xr): ghi lại từng đối tượng, đổi ký hiệu handle thành handle mới */
     const rawPlans = new Map(); const netKids = []; let netH = null, netD = null;
     const ENT_T = { line: 'LINE', arc: 'ARC', circle: 'CIRCLE', pline: 'LWPOLYLINE', point: 'POINT', ellipse: 'ELLIPSE', spline: 'SPLINE', solid: 'SOLID', dim: 'DIMENSION', insert: 'INSERT', hatch: 'HATCH', attdef: 'ATTDEF' };
@@ -615,8 +615,10 @@
       for (const n of bs) { const b = doc.blocks[n]; if (b && used.has(n)) mlTag.set(n, (b.ents || []).filter((x) => x.type === 'attdef')); } }
     const mlR = { lt: (n) => { const k = U(n || 'BYBLOCK'); if (!/^(BYLAYER|BYBLOCK)$/.test(k)) noteLt(k); let q = ltPre.get(k); if (!q) ltPre.set(k, (q = H())); return q; }, ts: (n) => (tsByU.get(U(n)) || tsByU.get('STANDARD') || { hh: h.styleStd }).hh, blk: (n) => { const b = brByName.get(U(n)); return b ? b.h : null; },
       style: (n) => { const s = MLS.find((x) => U(x.n) === U(n)) || MLS.find((x) => U(x.n) === 'STANDARD') || MLS[0]; let q = mlsPre.get(s); if (!q) mlsPre.set(s, (q = H())); return q; }, tag: (bn, t, i) => { const A = mlTag.get(U(bn)); if (!A) return null; const a = A.find((x) => U(x.tag) === U(t)); return a ? refOf(a) : null; } };
+    // Khe ngắt (DIMBREAK): từ điển mở rộng + BREAKDATA trỏ tới đối tượng gây khe, đối tượng đó phản ứng về BREAKDATA → AutoCAD tự cập nhật khe
+    const brkW = new Map(); if (CAD.DimBreak) for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) { let by = null; for (const e of list) { if (e.type !== 'dim' && e.type !== 'mleader') continue; const q = CAD.DimBreak.data(e, doc, list); if (!q || !(q.ids.length + q.m.length)) continue; if (!by) by = new Map(list.map((x) => [x.id, x])); brkW.set(e, { m: q.m, on: q.ids.map((i) => by.get(i)).filter(Boolean) }); } }
     // Có đối tượng cần handle định sẵn (biên mặt cắt, nhóm, ràng buộc): cấp cho cả bản vẽ theo thứ tự vẽ — trong DWG thứ tự vẽ là thứ tự handle
-    if ((S && S.gr && S.gr.length) || (doc.cons && doc.cons.length) || doc.cp || ldrAnn.size || [doc.model, ...doc.layouts.map((l) => l.ents)].some((l) => l.some((e) => e.type === 'hatch' && e.assoc))) for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) for (const e of list) refOf(e);
+    if ((S && S.gr && S.gr.length) || (doc.cons && doc.cons.length) || doc.cp || ldrAnn.size || brkW.size || [doc.model, ...doc.layouts.map((l) => l.ents)].some((l) => l.some((e) => e.type === 'hatch' && e.assoc))) for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) for (const e of list) refOf(e);
     const linkBlk = Object.entries(doc.blocks).filter(([k, b]) => used.has(k) && b.ents && b.ents.some((e) => e.type === 'hatch' && e.assoc)).map(([, b]) => b.ents); // mặt cắt liên kết trong định nghĩa khối: biên theo khoá bk
     for (const list of linkBlk) for (const e of list) refOf(e);
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents), ...linkBlk]) {
@@ -635,6 +637,13 @@
       }
     }
     for (const list of ldrBlk) for (const e of list) refOf(e); for (const [n] of mlTag) for (const e of doc.blocks[n].ents) refOf(e);
+    for (const [e, q] of brkW) { q.xd = H(); q.bd = H(); for (const t of q.on) { let r = reactors.get(t); if (!r) reactors.set(t, (r = [])); r.push(q.bd); }
+      dynObjQ.push(() => { const eh = refH.get(e), v3 = (c, p) => { w(c, p.x); w(c + 10, p.y); w(c + 20, 0); };
+        w(0, 'DICTIONARY'); w(5, q.xd); w(330, eh); w(100, 'AcDbDictionary'); wi(280, 1); wi(281, 1); w(3, 'ACAD_BREAKDATA'); w(360, q.bd);
+        w(0, 'BREAKDATA'); w(5, q.bd); noteCls('BREAKDATA'); w(102, '{ACAD_REACTORS'); w(330, q.xd); w(102, '}'); w(330, q.xd); w(100, 'AcDbBreakData'); wi(70, 0); w(330, eh); wi(90, q.on.length + q.m.length);
+        for (const t of q.on) { w(100, 'AcDbBreakPointRef'); wi(71, 0); wi(72, 0); wi(91, -1); v3(10, { x: 0, y: 0 }); v3(11, { x: 0, y: 0 }); w(331, refH.get(t)); wi(73, 2); wi(92, 0); }
+        for (const b of q.m) { w(100, 'AcDbBreakPointRef'); wi(71, 2); wi(72, 0); wi(91, b.k); v3(10, b.p); v3(11, b.q); } }); }
+    const brkXd = (e) => { const q = brkW.get(e); return q ? q.xd : undefined; };
     for (const [e, t] of ldrAnn) { let r = reactors.get(t); if (!r) reactors.set(t, (r = [])); r.push(refOf(e)); }
     // Nhóm (GROUP): handle định sẵn cho đối tượng trong nhóm, đối tượng có {ACAD_REACTORS} trỏ về nhóm (như AutoCAD)
     const grW = [];
@@ -892,7 +901,7 @@
           const hh = common('REGION', e, owner, paper, lay); w(100, 'AcDbModelerGeometry'); wi(290, 0); w(2, '{00000000-0000-0000-0000-000000000000}');
           acds.push([hh, CAD.ACIS.sabOf(e)]); break;
         }
-        case 'mleader': { common('MULTILEADER', e, owner, paper, lay); w(100, 'AcDbMLeader'); for (const [c, v] of CAD.MLeader.toRec(e, mlR)) if (rawIsI(c)) wi(c, v); else w(c, typeof v === 'string' ? clean(v) : v); w(1001, 'ACAD_MLEADERVER'); wi(1070, 2); break; }
+        case 'mleader': { common('MULTILEADER', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbMLeader'); for (const [c, v] of CAD.MLeader.toRec(e, mlR)) if (rawIsI(c)) wi(c, v); else w(c, typeof v === 'string' ? clean(v) : v); w(1001, 'ACAD_MLEADERVER'); wi(1070, 2); break; }
         case 'image': {
           const P3 = (c, p, z) => { w(c, p.x); w(c + 10, p.y); w(c + 20, z); }, z3 = zOn && e.z3 ? e.z3 : [zOf(e), 0, 0], k = [e.path, e.px.x, e.px.y, e.ps, e.un].join('\x01'); let D = imgD.get(k); if (!D) { D = { h: H(), e, rs: [] }; imgD.set(k, D); } const rh = H(), full = !(e.clip && e.clip.length >= 2);
           const cl = full ? [{ x: -0.5, y: -0.5 }, { x: e.px.x - 0.5, y: e.px.y - 0.5 }] : e.clip, C = cl.length === 2 ? cl : [...cl, cl[0]]; imgHH = null; common('IMAGE', e, owner, paper, lay); D.rs.push([rh, preH0()]); w(100, 'AcDbRasterImage'); wi(90, 0); P3(10, e.p, z3[0]); P3(11, e.u, z3[1]); P3(12, e.v, z3[2]); w(13, e.px.x); w(23, e.px.y); w(340, D.h);
@@ -1076,7 +1085,7 @@
         case 'dim': {
           const bn = anonName('*D'); const br = addBR(bn); const zd = zOf(e); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { lt: 'BYLAYER' })), lay: '0' }); // khối *D luôn nằm ở Z = 0: AutoCAD cộng thêm cao độ của kích thước
           const st0 = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)), dse = E.dimVars(e, st0); const g = E.dimGeom(e, st0); const rm = e.dt === 'radius' || e.dt === 'diameter' ? E.dimTm(e, st0) : e.tp ? { p: g.tm || e.tp, u: 128 } : null, tp = rm ? rm.p : g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
-          common('DIMENSION', e, owner, paper, lay); w(100, 'AcDbDimension'); wi(280, 0); w(2, bn);
+          common('DIMENSION', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbDimension'); wi(280, 0); w(2, bn);
           const base = (def, type) => { wp(10, def, zd); wp(11, tp, zd); wi(70, type | 32 | (rm ? rm.u : 0)); wi(71, 5); w(42, E.dimValue(e)); w(1, dimOverride(e, dse)); w(3, dsNameOf(e)); };
           if (e.dt === 'linear' || e.dt === 'aligned') {
             base(g.defPts ? g.defPts[1] : e.p3, e.dt === 'linear' ? 0 : 1);
@@ -1218,7 +1227,7 @@
     w(0, 'ENDTAB');
     table('VIEW', h.tView, 0); w(0, 'ENDTAB');
     table('UCS', h.tUcs, 0); w(0, 'ENDTAB');
-    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
+    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (dsList.some((d) => (d === curDs ? ds : d.p || {}).dimbreak != null)) dynApps.push('ACAD_DSTYLE_DIMBREAK'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
     table('APPID', h.tAppid, 2 + dynApps.length);
     rec('APPID', h.appAcad, h.tAppid, 'AcDbRegAppTableRecord', 'ACAD', 0); rec('APPID', h.appCad, h.tAppid, 'AcDbRegAppTableRecord', 'CADIQQ', 0);
     for (const n of dynApps) rec('APPID', H(), h.tAppid, 'AcDbRegAppTableRecord', n, 0);
@@ -1240,6 +1249,7 @@
       }
       const tx = d.tsn && tsByU.get(U(d.tsn)); w(340, tx ? tx.hh : h.styleStd);
       for (const c of [341, 342, 343, 344]) { const n = aw.o[c]; const br = n && brByName.get(U(n)); if (br) w(c, br.h); } // khối mũi tên riêng
+      if (p.dimbreak != null) { w(1001, 'ACAD_DSTYLE_DIMBREAK'); wi(1070, 391); w(1040, +p.dimbreak); } // cỡ khe DIMBREAK
     }
     w(0, 'ENDTAB');
     table('BLOCK_RECORD', h.tBR, brs.length);
