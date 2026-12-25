@@ -108,7 +108,7 @@ impl<'a> P<'a> {
 fn gv<'a>(g: &[Pair<'a>], c: i32) -> Option<&'a str> { g.iter().find(|x| x.0 == c).map(|x| x.1) }
 
 /// Đối tượng LAYOUT (như readObjects của JS)
-struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23], ctb: String }
+struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23], ctb: String, ss: [String; 4], ns: [f64; 8] }
 struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64> }
 struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> }
 
@@ -317,17 +317,23 @@ pub fn parse_text(text: &str) -> Vec<u8> {
                         }
                         "DICTIONARYVAR" => { let g = p.g(&r); if let (Some(h), Some(v)) = (gv(g, 5), gv(g, 1)) { dvars.push((tr(h).to_uppercase(), v)); } }
                         "WIPEOUTVARIABLES" => { wipe = Some(tr(gv(p.g(&r), 70).unwrap_or("0")).to_string()); }
-                        "LAYOUT" => {
-                            let mut o = Lo { name: String::new(), tab: 0.0, w: 0.0, h: 0.0, rot: 0.0, br: String::new(), ps: [0.0; 23], ctb: String::new() };
-                            let mut f70 = false;
+                        "LAYOUT" | "PLOTSETTINGS" => { // PLOTSETTINGS: thiết lập trang có tên → tab = -1
+                            let named = r.ty == "PLOTSETTINGS"; let mut o = Lo { name: String::new(), tab: 0.0, w: 0.0, h: 0.0, rot: 0.0, br: String::new(), ps: [0.0; 23], ctb: String::new(), ss: Default::default(), ns: [0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 300.0, -1.0] };
+                            let (mut f70, mut f1, mut f76, mut ptr) = (false, false, false, false);
                             for &(c, v) in p.g(&r) {
                                 match c {
+                                    1 if !f1 => { f1 = true; o.ss[0] = tr(v).to_string(); if !named { o.name = o.ss[0].clone(); } }
+                                    2 => o.ss[1] = tr(v).to_string(), 4 => o.ss[2] = tr(v).to_string(), 6 => o.ss[3] = tr(v).to_string(),
+                                    75 => o.ns[0] = js_number(v), 147 => o.ns[1] = js_number(v), 148 => o.ns[2] = js_number(v), 149 => o.ns[3] = js_number(v),
+                                    76 => { if !f76 { o.ns[4] = js_number(v); f76 = true; } } 77 => o.ns[5] = js_number(v), 78 => o.ns[6] = js_number(v),
+                                    1001 => ptr = tr(v) == "PLOTTRANSPARENCY", 1071 => { if ptr { o.ns[7] = js_number(v); } }
                                     1 => o.name = tr(v).to_string(), 71 => o.tab = js_number(v), 44 => o.w = js_number(v), 45 => o.h = js_number(v), 73 => o.rot = js_number(v),
                                     330 => o.br = tr(v).to_uppercase(), 7 => o.ctb = tr(v).to_string(),
                                     70 => { if !f70 { o.ps[0] = js_number(v); f70 = true; } }
                                     _ => { if let Some(&(_, j)) = PS_IX.iter().find(|x| x.0 == c) { o.ps[j] = js_number(v); } }
                                 }
                             }
+                            if named { o.name = o.ss[0].clone(); o.tab = -1.0; if o.name.is_empty() { continue; } }
                             layouts.push(o);
                         }
                         _ => {}
@@ -423,6 +429,7 @@ pub fn parse_text(text: &str) -> Vec<u8> {
         w.out.key(K::br); w.s(&o.br);
         w.out.key(K::ps); w.out.u8(3); w.out.u32(23); for x in o.ps { w.n(x); }
         if !o.ctb.is_empty() { w.out.key(K::ctb); w.s(&o.ctb); }
+        w.out.key(K::plt); w.out.u8(3); w.out.u32(12); for s in &o.ss { w.s(s); } for x in o.ns { w.n(x); }
         w.out.u8(255);
     }
     w.out.key(K::blockRecords); w.out.u8(18); w.out.u32(block_records.len() as u32);

@@ -304,3 +304,35 @@ body.ownTitle .tbCtl { width: calc(100vw - env(titlebar-area-width, calc(100vw -
 .pvInfo { flex: none; display: flex; flex-wrap: wrap; gap: 2px 20px; padding: 5px 14px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 body.pvOpen #titlebar button { pointer-events: none; opacity: .45; }
 @media (max-width: 860px) { .pvBar .pvBtn:not(.pri) .pvIc + span { display: none; } }
+
+/* Thiết lập trang (Page Setup) */
+.psMgr { width: 600px; max-width: 86vw; }
+.psCols { display: flex; gap: 10px; }
+.dlg select.psList { flex: 1; min-width: 0; height: 236px; padding: 3px; }
+.psCols .optBtns { width: 140px; }
+.psHr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
+.psBox { border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px 8px; margin: 8px 0 0; min-width: 0; }
+.psBox legend { padding: 0 5px; font-size: 12px; color: var(--muted); }
+.psDet { font-size: 12px; line-height: 1.6; }
+.psDet > div { display: flex; gap: 8px; }
+.psDet > div > span:first-child { flex: 0 0 92px; }
+.psDet > div > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.psDlg { width: 800px; max-width: 88vw; }
+.psDlg .chk { font-size: 12px; margin: 2px 0; min-height: 22px; }
+.psDlg .chk input { height: 14px; margin: 0 4px; }
+.psCtl select.psUn { flex: 0 0 64px; }
+.psCtl .psNw { white-space: nowrap; }
+.psTop { display: flex; gap: 8px; font-size: 12px; }
+.psGrid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 0 12px; }
+.psTwo { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.psTwo > .psBox { align-self: stretch; }
+.psRow { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+.psRow > label { flex: 0 0 62px; color: var(--muted); }
+.psRow > .psCtl { flex: 1; min-width: 0; }
+.psCtl { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 3px 0; }
+.psCtl select { min-width: 0; flex: 1; }
+.psPr { display: flex; gap: 8px; align-items: flex-start; }
+.psThumb { flex: 0 0 190px; line-height: 0; }
+.psNote { font-size: 11px; margin: 8px 0 0; }
+.psImp { max-height: 320px; overflow: auto; min-width: 380px; }
+@media (max-width: 760px) { .psGrid, .psTwo { grid-template-columns: 1fr; } }

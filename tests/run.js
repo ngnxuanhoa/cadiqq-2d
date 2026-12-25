@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'crvoffset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'crvoffset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -2390,7 +2390,7 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
 console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả phải giống hệt bộ đọc JS');
 {
   ok(CAD.DWGRS && CAD.DWGRS.available, 'nạp được bộ đọc Rust (WebAssembly)');
-  const canon = (x) => JSON.stringify(x, (k, v) => (v instanceof Uint8Array ? Array.from(v) : typeof v === 'number' && !isFinite(v) ? String(v) : k === 'engine' ? undefined : v));
+  const canon = (x) => JSON.stringify(x, (k, v) => (v instanceof Uint8Array ? Array.from(v) : typeof v === 'number' && !isFinite(v) ? String(v) : k === 'engine' || k === 'plt' ? undefined : v));
   const both = (u8, name) => {
     const a = CAD.DWG.parse(u8, null, { engine: 'js' }); let b = null, err = '';
     try { b = CAD.DWG.parse(u8, null, { engine: 'rs' }); } catch (e) { err = e.message; }
@@ -2428,7 +2428,7 @@ console.log('— BỘ ĐỌC DXF VIẾT BẰNG RUST: kết quả phải giống 
 {
   const NUM = (c) => (c >= 10 && c <= 99) || (c >= 110 && c <= 179) || (c >= 210 && c <= 239) || (c >= 270 && c <= 299) || (c >= 370 && c <= 389) || (c >= 400 && c <= 409) || (c >= 420 && c <= 429) || (c >= 440 && c <= 469) || (c >= 1010 && c <= 1071);
   const norm = (r) => { r.g = r.g.map(([c, v]) => [c, NUM(c) ? parseFloat(v) : v]); (r.vertices || []).forEach(norm); (r.attribs || []).forEach(norm); };
-  const canon = (x) => JSON.stringify(x, (k, v) => (typeof v === 'number' && !isFinite(v) ? String(v) : v));
+  const canon = (x) => JSON.stringify(x, (k, v) => (k === 'plt' ? undefined : typeof v === 'number' && !isFinite(v) ? String(v) : v));
   const docOf = (u, eng) => { CAD.DXF.engine = eng; try { const d = new CAD.Doc(); CAD.DXF.load(d, u); return canon({ m: d.model, l: d.layouts.map((L) => [L.name, L.ents, L.w, L.h]), b: Object.keys(d.blocks).map((k) => [k, d.blocks[k].ents]), ly: d.layers }).replace(/"id":\d+,?/g, ''); } finally { CAD.DXF.engine = undefined; } };
   const both = (u, name) => {
     const a = CAD.DXF.parse(u, null, { engine: 'js' }); let b = null, err = '';
@@ -4480,6 +4480,39 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     CAD.curDoc = D0;
   }
 
+  // 1.6.60: thiết lập trang (PAGESETUP)
+  {
+    console.log('— Thiết lập trang: PAGESETUP, thiết lập có tên, vùng in, tỉ lệ');
+    const PS = CAD.PageSetup, LY = CAD.Layout, nr = (a, b, t = 1e-6) => Math.abs(a - b) <= t;
+    const mk = () => { const d = new CAD.Doc(); run(d, 'RECTANG', [{ x: 0, y: 0 }, { x: 200, y: 120 }]); LY.newLayout(d, 'P1', { paper: 'A3' }); LY.newLayout(d, 'P2', { paper: 'A4', titleBlock: false }); d.setSpace('P2'); d.add({ type: 'line', p1: { x: 10, y: 10 }, p2: { x: 150, y: 90 }, layer: '0' }, true); d.setSpace('MODEL'); return d; };
+    const named = (d, n, dev, k, f) => { const S = PS.of(d, d.layouts[0]); S.n = n; PS.setDevice(S, dev); PS.setPaper(S, k, 500, 300); if (f) f(S); PS.save(d, S); return S; };
+    // tờ giấy khi in theo layout: số đo từ AutoCAD 2027 (lề 5, 17, 5, 17; tỉ lệ 1:2; gốc in 10, 3)
+    const p5 = (rot, ox, oy, W, H) => LY.sheetFromPlot([688, 5, 17, 5, 17, ox, oy, 1, 5, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0], W, H, rot, null);
+    { const a = p5(0, 10, 3, 420, 297), b = p5(1, 3, 10, 420, 297); ok(a.sx === -30 && a.sy === -40 && a.pk === 2, 'in theo layout: gốc toạ độ ở góc vùng in được'); ok(b.sx === -54 && b.sy === -16, 'giấy xoay 90°: gốc in, lề đổi trục như AutoCAD'); ok(LY.sheetFromPlot([688, 0, 0, 0, 0, 0, 0, 1, 5, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0], 420, 297, 0, null) === null, 'không lề, 1:1: giấy ở gốc toạ độ'); }
+    { const S = { rot: 1, m: [1, 2, 3, 4] }; ok(PS.margins(S).join() === '4,1,2,3', 'lề theo hướng bản vẽ, xoay 90°: cạnh dưới là cạnh trái tờ giấy'); const r = LY.sheetFromPlot([688, 1, 2, 3, 4, 0, 0, 1, 5, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0], 420, 297, 1, null); ok(r.sx === -4 && r.sy === -1, 'tờ giấy dùng cùng cách xoay lề'); }
+    // khổ giấy, hướng, máy in
+    { const d = mk(), S = PS.of(d, d.layouts[0]); ok(S.t === 5 && S.dev === PS.NONE && S.w === 420 && S.std === 16, 'layout chưa đặt: suy ra từ khổ giấy');
+      PS.setPaper(S, 'A2'); ok(S.w === 594 && S.h === 420 && S.rot === 0 && /ISO_full_bleed_A2_\(594\.00_x_420\.00_MM\)/.test(S.med), 'A2 ngang'); PS.setDevice(S, 'May in 1'); ok(S.w === 420 && S.h === 594 && S.rot === 1 && S.med === 'A2' && PS.orient(S) === 'L', 'máy in Windows: khổ khai đứng rồi xoay');
+      PS.setOrient(S, 'P', true); ok(S.rot === 2 && PS.dims(S).w === 420, 'đứng, in lộn ngược'); PS.setPaper(S, 'CUSTOM', 500, 300); ok(PS.dims(S).w === 300 && PS.dims(S).h === 500 && PS.paperKey(S.w, S.h) === '', 'khổ riêng giữ hướng'); PS.setPaper(S, 'Letter'); ok(nr(S.w, 215.9) && PS.paperKey(S.w, S.h) === 'Letter', 'khổ Letter');
+      PS.setScale(S, 1, 50); ok(S.std === 25 && S.fl & PS.F.std && nr(PS.ratio(S), 0.02), 'tỉ lệ chuẩn 1:50'); PS.setScale(S, 1, 75); ok(S.std === 0 && !(S.fl & PS.F.std) && !PS.isFit(S), 'tỉ lệ tự đặt 1:75'); S.u = 0; ok(nr(PS.ratio(S), 25.4 / 75), 'đơn vị inch'); S.rot = 1; PS.setOffset(S, 10, 3); ok(S.ox === 3 && S.oy === 10 && PS.offset(S).x === 10, 'gốc in lưu theo khổ chưa xoay'); }
+    // vừa khổ giấy, vùng in
+    { const d = mk(), S = PS.of(d, d.layouts[1]); S.t = 4; S.win = [110, 60, 10, 10]; S.std = 0; S.fl |= PS.F.std | PS.F.center; S.m = [5, 5, 5, 5]; PS.put(d, d.layouts[1], S); const L = d.layouts[1]; ok(nr(1 / L.pk, 2.87) && nr(L.sx, 10 - 5 / 2.87) && nr((L.sy + L.sy + L.h * L.pk) / 2, 35), `cửa sổ in vừa khổ, canh giữa: tờ giấy quanh cửa sổ ${[L.sx, L.sy, L.pk]}`);
+      const c = PS.toCfg(d, L, PS.of(d, L)); ok(c.area === 'window' && c.win.minx === 10 && c.scale === 'fit' && c.center && c.paper === 'layout' && c.pw === 297, 'sang hộp thoại in'); const R = PS.fromCfg(d, L, c); ok(R.t === 4 && PS.isFit(R) && nr(R.den, L.pk), 'từ hộp thoại in về thiết lập trang');
+      S.t = 5; PS.put(d, L, S); ok(!PS.isFit(L.plot) && L.plot.den === 1, 'in theo layout: không có vừa khổ giấy'); }
+    // thiết lập có tên: tạo, dùng, sửa, đổi tên, xoá, hoàn tác
+    { const d = mk(); named(d, 'IN A2', PS.PDF, 'A2'); const M = PS.of(d, null); M.n = 'MO'; M.t = 1; PS.save(d, M); ok(PS.named(d, false).length === 1 && PS.named(d, true).length === 1 && !PS.find(d, 'MO', false), 'thiết lập của layout và của mô hình tách riêng');
+      const L = d.layouts[0], tb = L.ents.find((e) => e.type === 'tblock'); d.checkpoint('x'); ok(PS.assign(d, L, 'in a2') && L.w === 594 && L.paper === 'A2' && tb.w === 594 && L.plot.n === 'IN A2' && !L.sx, 'dùng cho layout: khổ giấy, khung tên theo'); d.emit('change');
+      d.undo(); ok(d.layouts[0].w === 420 && !d.layouts[0].plot, 'hoàn tác'); d.redo(); ok(d.layouts[0].w === 594, 'làm lại'); const L2 = d.layouts[0]; named(d, 'IN A2', PS.PDF, 'A1'); ok(L2.w === 841 && PS.named(d).length === 1, 'sửa thiết lập có tên: layout đang dùng đổi theo');
+      ok(PS.rename(d, 'IN A2', 'IN A1') && L2.plot.n === 'IN A1' && !PS.rename(d, 'KHONG', 'X'), 'đổi tên'); LY.setPaper(L2, 'A4', 'P'); ok(L2.plot.n === '' && PS.dims(L2.plot).w === 210 && L2.plot.t === 5, 'đổi khổ ở hộp thoại khung tên: thiết lập trang theo'); PS.assign(d, L2, 'IN A1'); PS.remove(d, 'IN A1'); ok(L2.plot.n === '' && L2.w === 841 && PS.named(d).length === 0, 'xoá: layout giữ thiết lập, bỏ tên');
+      PS.assign(d, null, 'MO'); ok(d.msPlot.plot.n === 'MO' && d.msPlot.plot.fl & PS.F.model, 'thiết lập của mô hình'); ok(PS.okName('IN A3-1') && !PS.okName('a/b') && !PS.okName(''), 'tên hợp lệ'); }
+    // ghi, đọc DXF / DWG
+    { const d = mk(); named(d, 'IN A2', PS.PDF, 'A2'); named(d, 'Win A3', 'May in 1', 'A3', (S) => { S.t = 4; S.win = [10, 10, 110, 60]; S.std = 0; S.fl |= PS.F.std | PS.F.center; S.ctb = 'monochrome.ctb'; S.tr = 1; S.m = [5, 17, 6, 18]; }); named(d, 'Rieng', PS.NONE, 'CUSTOM', (S) => { PS.setOrient(S, 'P', false); PS.setScale(S, 1, 2); PS.setOffset(S, 10, 3); S.m = [1, 2, 3, 4]; S.tr = 0; });
+      const M = PS.of(d, null); M.n = 'MO'; M.t = 1; PS.setPaper(M, 'Letter'); PS.save(d, M); PS.assign(d, null, 'MO'); PS.assign(d, d.layouts[0], 'IN A2'); PS.assign(d, d.layouts[1], 'Win A3');
+      const srt = (k, v) => (typeof v === 'number' ? +v.toFixed(6) : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : v), key = (z) => JSON.stringify([z.layouts.map((L) => [L.name, L.plot, L.ctb, L.pf, L.w, L.h, L.paper, L.orient, L.sx, L.sy, L.pk]), z.msPlot, z.pageSetups], srt), k0 = key(d), ld = (b) => { const z = new CAD.Doc(); CAD.DXF.load(z, b); return z; };
+      const txt = CAD.DXF.save(d); ok(key(ld(txt)) === k0, 'DXF giữ thiết lập trang của layout, mô hình và thiết lập có tên'); ok(/ACAD_PLOTSETTINGS/.test(txt) && (txt.match(/\nPLOTSETTINGS\r?\n/g) || []).length === 5, 'DXF có từ điển ACAD_PLOTSETTINGS, 4 đối tượng, 1 lớp'); { const z = new CAD.Doc(); z.load(JSON.parse(d.state())); ok(key(z) === k0, 'tự lưu'); }
+      ok(PS.readNamed(new TextEncoder().encode(txt)).length === 4, 'nhập từ tệp DXF'); if (CAD.DWGRS && CAD.DWGRS.available) for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const u = CAD.DWG.write(d, { version: v }); ok(key(ld(u)) === k0, 'DWG ' + v + ' giữ thiết lập trang'); if (v === 'AC1032') ok(PS.readNamed(u).map((S) => S.n).sort().join() === 'IN A2,MO,Rieng,Win A3', 'nhập từ tệp DWG'); } }
+    { const d = mk(), t = CAD.DXF.save(d), z = new CAD.Doc(); CAD.DXF.load(z, t); ok(!/PLOTSETTINGS/.test(t) && !z.layouts[0].plot && !z.pageSetups && !z.msPlot, 'bản vẽ không đặt gì: tệp như trước, không sinh thiết lập'); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

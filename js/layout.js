@@ -275,18 +275,19 @@
     const v = ps.map((x) => (typeof x === 'number' && isFinite(x) ? x : 0));
     const [fl, m40, m41, m42, m43, ox, oy, units, type, wx0, wy0, wx1, wy1, num, den, lx0, ly0, lx1, ly1, ex0, ey0, ex1, ey1] = v;
     const box = (a, b, c, d) => ({ minx: Math.min(a, c), miny: Math.min(b, d), maxx: Math.max(a, c), maxy: Math.max(b, d) });
+    let k = num > 0 && den > 0 ? den / num : 1; if (units === 0) k /= 25.4; // 142 đơn vị giấy = 143 đơn vị bản vẽ (giấy theo inch: đổi ra mm)
+    if (!(k > 0 && isFinite(k))) return null;
+    const M = [m40, m41, m42, m43].map((x) => (x > 0 ? x : 0)); const r = ((Math.round(rot) % 4) + 4) % 4, dx = r & 1 ? oy : ox, dy = r & 1 ? ox : oy; // gốc in lưu theo khổ chưa xoay
+    const [mL, mB, mR, mT] = r === 1 ? [M[3], M[0], M[1], M[2]] : r === 2 ? [M[2], M[3], M[0], M[1]] : r === 3 ? [M[1], M[2], M[3], M[0]] : M; // lề lưu theo khổ chưa xoay (xoay 1: cạnh dưới bản vẽ là cạnh trái tờ giấy, như bản in của AutoCAD)
+    if (type === 5) return mL || mB || dx || dy || k !== 1 ? { sx: -(mL + dx) * k, sy: -(mB + dy) * k, pk: k } : null; // in theo layout: gốc toạ độ ở góc vùng in được
     let A = null;
     if (type === 4) A = box(wx0, wy0, wx1, wy1); // cửa sổ
     else if (type === 2) A = box(lx0, ly0, lx1, ly1); // giới hạn
     else if (type === 1) A = ex1 > ex0 && ey1 > ey0 ? box(ex0, ey0, ex1, ey1) : extB; // phạm vi
     if (!A || !(A.maxx - A.minx > 1e-9) || !(A.maxy - A.miny > 1e-9)) return null;
-    let k = num > 0 && den > 0 ? den / num : 1; if (units === 0) k /= 25.4; // 142 đơn vị giấy = 143 đơn vị bản vẽ (giấy theo inch: đổi ra mm)
-    if (!(k > 0 && isFinite(k))) return null;
-    const M = [m40, m41, m42, m43].map((x) => (x > 0 ? x : 0)); const r = ((Math.round(rot) % 4) + 4) % 4;
-    const [mL, mB, mR, mT] = r === 1 ? [M[1], M[2], M[3], M[0]] : r === 2 ? [M[2], M[3], M[0], M[1]] : r === 3 ? [M[3], M[0], M[1], M[2]] : M; // lề lưu theo khổ chưa xoay
     let sx, sy;
     if (fl & 4) { const pw = W - mL - mR, ph = H - mB - mT; sx = (A.minx + A.maxx) / 2 - (mL + pw / 2) * k; sy = (A.miny + A.maxy) / 2 - (mB + ph / 2) * k; } // in canh giữa
-    else { sx = A.minx - (mL + ox) * k; sy = A.miny - (mB + oy) * k; } // góc vùng in tại gốc in (46/47) tính từ góc vùng in được
+    else { sx = A.minx - (mL + dx) * k; sy = A.miny - (mB + dy) * k; } // góc vùng in tại gốc in (46/47) tính từ góc vùng in được
     return isFinite(sx) && isFinite(sy) ? { sx, sy, pk: k } : null;
   }
   /** Đổi khổ giấy: co giãn khung tên theo khổ mới */
@@ -294,6 +295,7 @@
     if (!PAPERS[paper]) return; const port = orient === 'P'; let [w, h] = PAPERS[paper]; if (port) [w, h] = [h, w];
     L.paper = paper; L.orient = port ? 'P' : 'L'; L.w = w; L.h = h;
     for (const e of L.ents) if (e.type === 'tblock') { e.w = w; e.h = h; e.p = { x: 0, y: 0 }; }
+    if (CAD.PageSetup) CAD.PageSetup.follow(L);
   }
 
   /* ================== Gắn vào hệ thống đối tượng ================== */
@@ -376,7 +378,7 @@
   /** Một tài liệu HTML nhiều trang, mỗi trang đúng khổ giấy của layout (CSS @page có tên) — in ra một file PDF.
    *  pages: [{svg, w, h}] (mm); trang không có khổ (Model) in vừa A3 ngang. */
   function publishHTML(pages) {
-    const css = ['html,body{margin:0;padding:0;background:#fff}', '.pg{overflow:hidden;break-after:page;page-break-after:always}', '.pg:last-child{break-after:auto;page-break-after:auto}', '.pg svg{display:block;width:100%;height:100%}'];
+    const css = ['html,body{margin:0;padding:0;background:#fff}', '.pg{overflow:hidden;break-after:page;page-break-after:always}', '.pg:last-child{break-after:auto;page-break-after:auto}', '.pg>svg{display:block;width:100%;height:100%}'];
     const body = pages.map((pg, i) => {
       const ok = pg.w > 0 && pg.h > 0; const w = ok ? pg.w : 420, h = ok ? pg.h : 297;
       const sz = `${+w.toFixed(3)}mm ${+h.toFixed(3)}mm`, dim = `width:${+w.toFixed(3)}mm;height:${+h.toFixed(3)}mm`;

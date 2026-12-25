@@ -2,7 +2,7 @@
    bề dày nét (370), màu thật (420), nhiều layout, văn bản UTF-8 */
 (function (CAD) {
   'use strict';
-  const G = CAD.G, E = CAD.E;
+  const G = CAD.G, E = CAD.E, PGS = CAD.PageSetup;
   /** Số thực DXF: 10 chữ số thập phân, bỏ số 0 thừa, luôn có phần thập phân (nhánh nhanh cho số nguyên; kết quả như toFixed(10) + cắt 0) */
   const num = (v) => {
     if (!isFinite(v)) return '0.0';
@@ -1229,6 +1229,7 @@
     table('VIEW', h.tView, 0); w(0, 'ENDTAB');
     table('UCS', h.tUcs, 0); w(0, 'ENDTAB');
     const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (dsList.some((d) => (d === curDs ? ds : d.p || {}).dimbreak != null)) dynApps.push('ACAD_DSTYLE_DIMBREAK'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
+    if ([...(doc.pageSetups || []), ...doc.layouts.map((L) => L.plot), doc.msPlot && doc.msPlot.plot].some((S) => S && S.tr != null)) dynApps.push('PLOTTRANSPARENCY');
     table('APPID', h.tAppid, 2 + dynApps.length);
     rec('APPID', h.appAcad, h.tAppid, 'AcDbRegAppTableRecord', 'ACAD', 0); rec('APPID', h.appCad, h.tAppid, 'AcDbRegAppTableRecord', 'CADIQQ', 0);
     for (const n of dynApps) rec('APPID', H(), h.tAppid, 'AcDbRegAppTableRecord', n, 0);
@@ -1267,8 +1268,9 @@
       w(0, 'DICTIONARY'); w(5, hh); if (reactor && owner !== '0') { w(102, '{ACAD_REACTORS'); w(330, owner); w(102, '}'); } w(330, owner); w(100, 'AcDbDictionary'); wi(281, 1);
       for (const [n, eh] of entries) { w(3, n); w(350, eh); }
     };
+    const pgs = (doc.pageSetups || []).map((S) => ({ S, h: H() })); if (pgs.length) h.pgDict = H();
     const mlsOut = nMl || MLS.length ? MLS : []; if (mlsOut.length) { h.mlsDict = H(); h.varMls = H(); } const dvars = []; if (mlsOut.length) dvars.push(['CMLEADERSTYLE', h.varMls, clean(CAD.MLeader.find(doc).n)]); if (doc.hpOrg) dvars.push(['HPORIGIN', H(), `${doc.hpOrg.x.toFixed(6)};${doc.hpOrg.y.toFixed(6)}`]); if (dvars.length) h.varDict = H(); if (nWipe) h.wipeVars = H(); if (imgD.size) { h.imgDict = H(); h.imgVars = H(); }
-    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ['ACAD_PLOTSTYLENAME', h.psn], ...(mlsOut.length ? [['ACAD_MLEADERSTYLE', h.mlsDict]] : []), ...(dvars.length ? [['AcDbVariableDictionary', h.varDict]] : []), ...(nWipe ? [['ACAD_WIPEOUT_VARS', h.wipeVars]] : []), ...(imgD.size ? [['ACAD_IMAGE_DICT', h.imgDict], ['ACAD_IMAGE_VARS', h.imgVars]] : []), ...(netD ? [['ACAD_ASSOCNETWORK', netD]] : [])], false);
+    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ...(pgs.length ? [['ACAD_PLOTSETTINGS', h.pgDict]] : []), ['ACAD_PLOTSTYLENAME', h.psn], ...(mlsOut.length ? [['ACAD_MLEADERSTYLE', h.mlsDict]] : []), ...(dvars.length ? [['AcDbVariableDictionary', h.varDict]] : []), ...(nWipe ? [['ACAD_WIPEOUT_VARS', h.wipeVars]] : []), ...(imgD.size ? [['ACAD_IMAGE_DICT', h.imgDict], ['ACAD_IMAGE_VARS', h.imgVars]] : []), ...(netD ? [['ACAD_ASSOCNETWORK', netD]] : [])], false);
     const grOut = grW.map((x) => Object.assign(x, { hs: x.ents.filter((o) => !preH.has(o)).map((o) => refH.get(o)) })).filter((x) => x.hs.length); // bỏ đối tượng không được ghi
     let gun = 0; const gNames = new Set();
     for (const x of grOut) { let n = x.g.un ? '*A' + (++gun) : clean(x.g.n || 'GROUP'); while (gNames.has(U(n))) n = x.g.un ? '*A' + (++gun) : n + '_'; gNames.add(U(n)); x.name = n; }
@@ -1278,6 +1280,12 @@
       w(300, clean(x.g.d || '')); wi(70, x.g.un ? 1 : 0); wi(71, x.g.sel === false ? 0 : 1); for (const hh of x.hs) w(340, hh);
     }
     dict(h.layoutDict, h.root, layouts.map((lo) => [clean(lo.name), lo.h]));
+    const wPlot = (S, model) => { w(100, 'AcDbPlotSettings'); for (const [c, v] of PGS.codes(S, model)) if (typeof v === 'string') w(c, clean(v)); else if (c >= 70 && c < 80) wi(c, v); else w(c, v); };
+    const wPlotX = (S) => { if (S.tr != null) { w(1001, 'PLOTTRANSPARENCY'); wi(1071, S.tr); } };
+    if (pgs.length) { // thiết lập trang có tên
+      dict(h.pgDict, h.root, pgs.map((q) => [clean(q.S.n), q.h]));
+      for (const q of pgs) { w(0, 'PLOTSETTINGS'); w(5, q.h); w(102, '{ACAD_REACTORS'); w(330, h.pgDict); w(102, '}'); w(330, h.pgDict); wPlot(q.S); wPlotX(q.S); }
+    }
     const mlOut = mlSt.slice(); if (!mlOut.some((q) => q.h === h.mlStd)) mlOut.unshift({ n: 'Standard', h: h.mlStd, st: { f: 0, c: 256, els: [{ o: 0.5, c: 256, lt: 'BYLAYER' }, { o: -0.5, c: 256, lt: 'BYLAYER' }] } });
     dict(h.mls, h.root, mlOut.map((q) => [q.n, q.h]));
     w(0, 'ACDBDICTIONARYWDFLT'); w(5, h.psn); w(102, '{ACAD_REACTORS'); w(330, h.root); w(102, '}'); w(330, h.root); w(100, 'AcDbDictionary'); wi(281, 1); w(3, 'Normal'); w(350, h.ph); w(100, 'AcDbDictionaryWithDefault'); w(340, h.ph);
@@ -1324,15 +1332,17 @@
       const L = lo.L; const W = L ? L.w : 420, Hh = L ? L.h : 297;
       const media = L && L.paper && L.paper !== 'CUSTOM' ? `ISO_full_bleed_${L.paper}_(${W.toFixed(2)}_x_${Hh.toFixed(2)}_MM)` : '';
       w(0, 'LAYOUT'); w(5, lo.h); w(102, '{ACAD_REACTORS'); w(330, h.layoutDict); w(102, '}'); w(330, h.layoutDict);
+      const PQ = L ? L.plot : doc.msPlot && doc.msPlot.plot, SQ = PQ ? PGS.of(doc, L || null) : null; if (SQ) wPlot(SQ, !L); else {
       w(100, 'AcDbPlotSettings'); w(1, ''); w(2, 'none_device'); w(4, media); w(6, '');
       for (const c of [40, 41, 42, 43]) w(c, 0); w(44, W); w(45, Hh); for (const c of [46, 47, 48, 49, 140, 141]) w(c, 0); w(142, 1); w(143, 1);
-      const PO = L || doc.msPlot || {}, pf = PO.pf == null ? 160 : PO.pf & 226; wi(70, 528 | pf); wi(72, 1); wi(73, 0); wi(74, L ? 1 : 0); w(7, clean(PO.ctb || '')); wi(75, 16); wi(76, 0); wi(77, 2); wi(78, 300); w(147, 1); w(148, 0); w(149, 0);
+      const PO = L || doc.msPlot || {}, pf = PO.pf == null ? 160 : PO.pf & 226; wi(70, 528 | pf); wi(72, 1); wi(73, 0); wi(74, L ? 1 : 0); w(7, clean(PO.ctb || '')); wi(75, 16); wi(76, 0); wi(77, 2); wi(78, 300); w(147, 1); w(148, 0); w(149, 0); }
       w(100, 'AcDbLayout'); w(1, clean(lo.name)); wi(70, 1); wi(71, i);
-      w(10, 0); w(20, 0); w(11, W); w(21, Hh); w(12, 0); w(22, 0); w(32, 0);
-      const b = L ? { minx: 0, miny: 0, maxx: W, maxy: Hh } : hasExt ? ext : { minx: 0, miny: 0, maxx: 100, maxy: 100 };
+      const sh = L ? CAD.Layout.sheet(L) : { minx: 0, miny: 0, maxx: W, maxy: Hh }, lm = SQ && L ? (SQ.t === 4 && SQ.win ? SQ.win : SQ.t === 2 && SQ.lim ? SQ.lim : [sh.minx, sh.miny, sh.maxx, sh.maxy]) : [0, 0, W, Hh];
+      w(10, lm[0]); w(20, lm[1]); w(11, lm[2]); w(21, lm[3]); w(12, 0); w(22, 0); w(32, 0);
+      const eb = SQ && L ? PGS.area(doc, L, Object.assign({}, SQ, { t: 1 })) : null; const b = eb && G.bboxValid(eb) ? eb : L ? { minx: 0, miny: 0, maxx: W, maxy: Hh } : hasExt ? ext : { minx: 0, miny: 0, maxx: 100, maxy: 100 };
       w(14, b.minx); w(24, b.miny); w(34, 0); w(15, b.maxx); w(25, b.maxy); w(35, 0);
       w(146, 0); w(13, 0); w(23, 0); w(33, 0); w(16, 1); w(26, 0); w(36, 0); w(17, 0); w(27, 1); w(37, 0); wi(76, 0);
-      w(330, lo.br.h);
+      w(330, lo.br.h); if (SQ) wPlotX(SQ);
     });
 
     /* ---------- HEADER ---------- */
@@ -1374,6 +1384,7 @@
     for (const [n, c] of [['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault'], ['ACDBPLACEHOLDER', 'AcDbPlaceHolder'], ['LAYOUT', 'AcDbLayout']]) {
       w(0, 'CLASS'); w(1, n); w(2, c); w(3, 'ObjectDBX Classes'); wi(90, 0); wi(91, n === 'LAYOUT' ? layouts.length : 1); wi(280, 0); wi(281, 0);
     }
+    if (pgs.length) { w(0, 'CLASS'); w(1, 'PLOTSETTINGS'); w(2, 'AcDbPlotSettings'); w(3, 'ObjectDBX Classes'); wi(90, 0); wi(91, pgs.length); wi(280, 0); wi(281, 0); }
     for (const [n, cnt] of dynCls) { w(0, 'CLASS'); w(1, n); w(2, CPP[n].replace('LookUp', 'Lookup')); w(3, 'ObjectDBX Classes'); wi(90, clsFlag(n)); wi(91, cnt); wi(280, 0); wi(281, 0); }
     if (imgD.size) { const n = [...imgD.values()].reduce((a, D) => a + D.rs.length, 0); for (const [t, c, f, k, ent] of [['IMAGEDEF', 'AcDbRasterImageDef', 0, imgD.size, 0], ['IMAGEDEF_REACTOR', 'AcDbRasterImageDefReactor', 1, n, 0], ['RASTERVARIABLES', 'AcDbRasterVariables', 0, 1, 0], ['IMAGE', 'AcDbRasterImage', 2175, n, 1]]) { w(0, 'CLASS'); w(1, t); w(2, c); w(3, 'ISM'); wi(90, f); wi(91, k); wi(280, 0); wi(281, ent); } }
     if (dvars.length) { w(0, 'CLASS'); w(1, 'DICTIONARYVAR'); w(2, 'AcDbDictionaryVar'); w(3, 'ObjectDBX Classes'); wi(90, 0); wi(91, dvars.length); wi(280, 0); wi(281, 0); }

@@ -939,13 +939,21 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         let key = upper(&nm);
         blks.set(key, (nm, base, es));
     }
-    let mut layouts: Vec<(U16, f64, f64, f64, f64, U16, Vec<f64>, U16)> = Vec::new();
+    let mut layouts: Vec<(U16, f64, f64, f64, f64, U16, Vec<f64>, U16, Option<(Vec<U16>, Vec<f64>)>)> = Vec::new();
     for (_, o) in objs.iter() {
-        if gtype(o) != "LAYOUT" { continue; }
+        let named = gtype(o) == "PLOTSETTINGS"; if gtype(o) != "LAYOUT" && !named { continue; }
+        // phần còn lại của thiết lập trang: 4 chuỗi rồi 7 số, sau cùng là in độ trong suốt (dữ liệu mở rộng; -1: không ghi)
+        let plt = garr(o, K::plt).map(|a| {
+            let ss: Vec<U16> = a.iter().take(4).map(|v| if let Val::S(t) = v { s16(t, cp) } else { Vec::new() }).collect(); let mut ns: Vec<f64> = a.iter().skip(4).map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect();
+            let mut tr = -1.0; if let Some(eed) = garr(o, K::eed) { for e in eed {
+                let Val::O(e) = e else { continue }; if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("PLOTTRANSPARENCY")) != Some(true) { continue; }
+                if let Some(Val::Bytes(b)) = gv(e, K::data) { if let Some(GV::N(x)) = eed_pairs(b, ver, cp).into_iter().find(|q| q.0 == 1071).map(|q| q.1) { tr = x; } }
+            } } ns.push(tr); (ss, ns) });
+        if named && plt.as_ref().map(|p| p.0[0].is_empty()).unwrap_or(true) { continue; } // bản nháp không tên của AutoCAD
         let br = garr(o, K::hs).and_then(|a| a.iter().find_map(|v| if let Val::N(h) = v { get(Some(*h)).filter(|&i| gtype(&objs[i].1) == "BLOCK_HEADER").map(|_| *h) } else { None }));
         let or0 = |k: K| match gn(o, k) { Some(v) if tn(v) => v, _ => 0.0 };
         let ps: Vec<f64> = garr(o, K::pset).map(|a| a.iter().map(|v| if let Val::N(x) = v { *x } else { 0.0 }).collect()).unwrap_or_default();
-        layouts.push((name_of(o), or0(K::tab), or0(K::pw), or0(K::ph), or0(K::prot), match br { Some(b) if tn(b) => hex(b), _ => Vec::new() }, ps, gstr(o, K::ctb).map(|s| s16(s, cp)).unwrap_or_default()));
+        layouts.push((if named { plt.as_ref().unwrap().0[0].clone() } else { name_of(o) }, if named { -1.0 } else { or0(K::tab) }, or0(K::pw), or0(K::ph), or0(K::prot), match br { Some(b) if tn(b) => hex(b), _ => Vec::new() }, ps, gstr(o, K::ctb).map(|s| s16(s, cp)).unwrap_or_default(), plt));
     }
     let hv = header.map(|h| read_header(h, ver));
 
@@ -1113,7 +1121,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         for (ty, g) in &recs { out.u8(1); out.key(K::type_); out.istr(ty); out.key(K::g); w_g(out, g); out.u8(255); }
     }
     out.key(K::layoutObjs); out.u8(3); out.u32(layouts.len() as u32);
-    for (name, tab, w, h, rot, br, ps, ctb) in &layouts {
+    for (name, tab, w, h, rot, br, ps, ctb, plt) in &layouts {
         out.u8(1);
         out.key(K::name); out.str16(name);
         out.key(K::tab); out.u8(6); out.f64(*tab);
@@ -1124,6 +1132,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         // thiết lập in → vị trí tờ giấy (cùng dạng ps của bộ đọc JS; thiếu → null)
         out.key(K::ps); if ps.len() == 23 { out.u8(3); out.u32(23); for x in ps { out.u8(6); out.f64(*x); } } else { out.u8(10); }
         if !ctb.is_empty() { out.key(K::ctb); out.str16(ctb); } // bảng kiểu nét in
+        if let Some((ss, ns)) = plt { out.key(K::plt); out.u8(3); out.u32((ss.len() + ns.len()) as u32); for s in ss { out.str16(s); } for x in ns { out.u8(6); out.f64(*x); } }
         out.u8(255);
     }
     out.key(K::blockRecords); out.u8(18); out.u32(block_records.list.len() as u32);

@@ -838,7 +838,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "PLOTSETTINGS"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1350,17 +1350,21 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         }
         "BLOCK_CONTROL" => Spec::BlockControl(r.bl() as i64),
         "LTYPE_CONTROL" => Spec::Group(r.bl() as i64), // chỉ cần thứ tự các kiểu nét (MLINESTYLE trước 2018 trỏ theo số thứ tự)
-        "LAYOUT" => {
+        "LAYOUT" | "PLOTSETTINGS" => { // PLOTSETTINGS: thiết lập trang có tên (từ điển ACAD_PLOTSETTINGS), chỉ có phần thiết lập in
             // thiết lập in (thứ tự như CAD.Layout.sheetFromPlot): cờ, lề, gốc in, đơn vị, loại in, cửa sổ, tỉ lệ; rồi giới hạn, phạm vi
             let mut ps = [0.0f64; 23];
-            r.t(); r.t(); ps[0] = r.bs() as f64; for k in 1..=4 { ps[k] = r.bd(); }
+            let (sn, dev) = (r.t(), r.t()); ps[0] = r.bs() as f64; for k in 1..=4 { ps[k] = r.bd(); }
             set(o, K::pw, n(r.bd())); set(o, K::ph, n(r.bd()));
-            r.t(); let q = r.bd2(); ps[5] = q[0]; ps[6] = q[1]; ps[7] = r.bs() as f64;
+            let med = r.t(); let q = r.bd2(); ps[5] = q[0]; ps[6] = q[1]; ps[7] = r.bs() as f64;
             set(o, K::prot, n(r.bs()));
             ps[8] = r.bs() as f64; let a = r.bd2(); let b = r.bd2(); ps[9] = a[0]; ps[10] = a[1]; ps[11] = b[0]; ps[12] = b[1];
-            if v <= R2000 { r.t(); }
-            ps[13] = r.bd(); ps[14] = r.bd(); let t = r.t(); set(o, K::ctb, Val::S(t)); r.bs(); r.bd(); r.bd2();
-            if v >= R2004 { r.bs(); r.bs(); r.bs(); }
+            let vw = if v <= R2000 { Some(r.t()) } else { None };
+            ps[13] = r.bd(); ps[14] = r.bd(); let t = r.t(); set(o, K::ctb, Val::S(t)); let (sc, sf, io) = (r.bs(), r.bd(), r.bd2());
+            let sh = if v >= R2004 { [r.bs(), r.bs(), r.bs()] } else { [0, 2, 300] };
+            // tên thiết lập, máy in, khổ giấy, khung nhìn đặt tên; tỉ lệ chuẩn, hệ số, gốc hình, tô bóng (3 số)
+            let mut pl = vec![Val::S(sn), Val::S(dev), Val::S(med)]; pl.push(match vw { Some(t) => Val::S(t), None => Val::Null });
+            pl.extend([sc as f64, sf, io[0], io[1], sh[0] as f64, sh[1] as f64, sh[2] as f64].iter().map(|&x| n(if x.is_finite() { x } else { 0.0 }))); set(o, K::plt, Val::A(pl));
+            if ty == "PLOTSETTINGS" { set(o, K::pset, Val::A(ps.iter().map(|&x| n(if x.is_finite() { x } else { 0.0 })).collect())); return Ok(Spec::None); }
             let t = r.t(); set(o, K::name, Val::S(t));
             set(o, K::tab, n(r.bs()));
             r.bs(); r.bd3(); let a = r.rd2(); let b = r.rd2(); ps[15] = a[0]; ps[16] = a[1]; ps[17] = b[0]; ps[18] = b[1];
@@ -1549,7 +1553,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     if ver >= R2000 && ver < R2010 { bitsize = r.rl() as i64; }
     let handle = r.h().1;
     // EED (chỉ đối tượng hình, BLOCK_HEADER và LAYER cần tới)
-    let want_eed = ent || ty == "BLOCK_HEADER" || ty == "LAYER" || ty == "DIMSTYLE";
+    let want_eed = ent || ty == "BLOCK_HEADER" || ty == "LAYER" || ty == "DIMSTYLE" || ty == "LAYOUT" || ty == "PLOTSETTINGS";
     let mut eed = Vec::new();
     for _ in 0..4096 {
         let cnt = r.bs();

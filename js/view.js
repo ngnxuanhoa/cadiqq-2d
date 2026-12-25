@@ -852,7 +852,7 @@
         try { return this.toSVG(onlyBox, null, opts); } finally { d.space = s0; d.vpId = v0; }
       }
       const d = this.doc; const LO = d.curLayout();
-      const b = LO ? CAD.Layout.sheet(LO) : onlyBox || d.extents(); // layout: đúng tờ giấy (in theo cửa sổ của AutoCAD: giấy quanh vùng in)
+      const b = LO ? (opts.at && onlyBox ? Object.assign({}, onlyBox, { k: opts.at }) : CAD.Layout.sheet(LO)) : onlyBox || d.extents(); // layout: đúng tờ giấy (in theo cửa sổ của AutoCAD: giấy quanh vùng in)
       if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
       const pad = LO ? 0 : opts.pad != null ? opts.pad : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
       let gradN = 0, clipN = 0;

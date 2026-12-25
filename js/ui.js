@@ -67,6 +67,7 @@
     STACKUP: '<path d="M2 18h20M2 15v6M9 15v6M15 15v6M22 15v6"/><path d="M4 9h5M11 9h9M4 7v4M9 7v4M11 7v4M20 7v4" stroke-width="1.3"/><path d="M5 3h14" stroke-dasharray="2 2"/>',
     ISOFIT: '<rect x="3" y="4" width="7" height="16"/><rect x="13" y="7" width="7" height="10"/><path d="M1 12h22" stroke-dasharray="2 2"/>',
     NEWLAYOUT: '<rect x="3" y="5" width="18" height="14"/><path d="M14 14h7M14 14v5M17 9v-4" /><path d="M9 2v6M6 5h6" stroke-width="1.6"/>',
+    TBSETUP: '<rect x="3" y="4" width="18" height="16"/><path d="M12 14h9M12 14v6M15 17h6"/>',
     PAGESETUP: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
     MVIEW: '<rect x="3" y="4" width="18" height="16"/><rect x="6" y="7" width="12" height="9" stroke-dasharray="2 1.5"/><circle cx="12" cy="11.5" r="2.5"/>',
     VPSCALE: '<rect x="3" y="4" width="18" height="16"/><path d="M7 15l3-6 3 6M15 10h3M15 14h3"/>',
@@ -204,7 +205,7 @@
       { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['FILL', 'Phần tô'], ['SPLFRAME', 'Khung spline'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
     ],
     layout: [
-      { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Trang & khung tên']], sm: [['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên'], ['TBEDIT', 'Sửa ô KT'], ['TBSAVE', 'Lưu mẫu KT']] },
+      { t: 'Layout', big: [['NEWLAYOUT', 'Layout mới'], ['PAGESETUP', 'Thiết lập trang']], sm: [['TBSETUP', 'Trang & khung tên'], ['MODEL', 'Model'], ['PSPACE', 'Giấy'], ['TITLEBLOCK', 'Khung tên'], ['TBEDIT', 'Sửa ô KT'], ['TBSAVE', 'Lưu mẫu KT']] },
       { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
     ],
     manage: [
@@ -213,7 +214,7 @@
       { t: 'Ứng dụng', big: [['OPTIONS', 'Tuỳ chọn']], sm: [['LANGUAGE', 'Ngôn ngữ'], ['FILEASSOC', 'Gắn tệp'], ['HELP', 'Lệnh']] },
     ],
     output: [
-      { t: 'In', big: [['PLOT', 'Plot'], ['PUBLISH', 'In loạt PDF']], sm: [['PREVIEW', 'Xem trước'], ['STYLESMANAGER', 'Bảng nét in'], ['PAGESETUP', 'Trang & khung tên']] },
+      { t: 'In', big: [['PLOT', 'Plot'], ['PUBLISH', 'In loạt PDF']], sm: [['PREVIEW', 'Xem trước'], ['STYLESMANAGER', 'Bảng nét in'], ['PAGESETUP', 'Thiết lập trang']] },
       { t: 'Xuất', big: [['EXPORT', 'SVG'], ['PNGOUT', 'PNG']], sm: [['SAVEAS', 'Lưu thành']] },
     ],
   };
@@ -364,12 +365,12 @@
         b.addEventListener('click', () => { if (d.space !== name) this.app.setSpace(name); this.app.focusCanvas(); });
         if (name !== 'MODEL') {
           b.addEventListener('dblclick', () => { this.app.runCommand('LAYOUT'); this.app.submit('Rename'); this.app.submit(name); });
-          b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); if (d.space !== name) this.app.setSpace(name); this.pageSetupDialog(); });
+          b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); if (d.space !== name) this.app.setSpace(name); const r = this.app.view.canvas.getBoundingClientRect(), run = (c) => () => this.app.runCommand(c), m = this.pickMenu(ev.clientX - r.left, ev.clientY - r.top, [['Thiết lập trang…', run('PAGESETUP')], ['Trang & khung tên…', run('TBSETUP')], ['Đổi tên layout', () => { this.app.runCommand('LAYOUT'); this.app.submit('Rename'); this.app.submit(name); }], ['In…', run('PLOT')]].map(([l, act]) => ({ label: CAD.t(l), act }))); m.style.top = Math.max(0, ev.clientY - m.offsetHeight - 6) + 'px'; });
         }
         root.append(b);
       };
       tab('MODEL', 'Model', 'Không gian mô hình (vẽ theo kích thước thật)');
-      for (const L of d.layouts) tab(L.name, L.name, `${L.paper} ${L.orient === 'P' ? 'đứng' : 'ngang'} — nhấp đúp: đổi tên, nhấp phải: thiết lập trang`);
+      for (const L of d.layouts) tab(L.name, L.name, `${L.paper} ${L.orient === 'P' ? 'đứng' : 'ngang'} — nhấp đúp: đổi tên, nhấp phải: thiết lập trang, khung tên, in`);
       root.append(h('button', { class: 'stab add', title: 'Layout mới (A3 ngang, khung tên cơ khí, khung nhìn tự căn)', onclick: () => this.quickLayout() }, '+'));
     }
 
@@ -385,13 +386,21 @@
       pr.value = cfg.printer || ''; pr.addEventListener('change', () => { cfg.printer = pr.value; });
       if (nat && nat.printers) nat.printers().then((list) => {
         for (const p of list) pr.append(h('option', { value: p.name, 'data-noi18n': true }, p.label + (p.isDefault ? ' ✓' : '')));
-        if (cfg.printer && [...pr.options].some((o) => o.value === cfg.printer)) pr.value = cfg.printer;
+        if (cfg.printer) { if (![...pr.options].some((o) => o.value === cfg.printer)) pr.append(h('option', { value: cfg.printer, 'data-noi18n': true }, `${cfg.printer} (${CAD.t('không có trên máy')})`)); pr.value = cfg.printer; }
         if (!list.length) pr.append(h('option', { value: '', disabled: true }, '(Windows không báo máy in nào)'));
       });
-      const paper = sel(L ? [['layout', `Theo layout (${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm)`], ...papers] : papers, cfg.paper, (v) => { cfg.paper = v; });
+      const PS = CAD.PageSetup, vb = app.view.viewBox(), setups = PS.named(d, !L), own = (L || d.msPlot || {}).plot;
+      const psel = h('select', { 'data-noi18n': true }); psel.append(h('option', { value: '' }, own && !cfg.n ? `<${CAD.t('Theo bản vẽ')}>` : `<${CAD.t('Không')}>`)); for (const q of setups) psel.append(h('option', { value: q.n }, q.n)); psel.append(h('option', { value: '#new' }, CAD.t('Thêm…')), h('option', { value: '#man' }, CAD.t('Quản lý…'))); psel.value = setups.some((q) => q.n === cfg.n) ? cfg.n : '';
+      psel.addEventListener('change', () => {
+        const v = psel.value; if (close) close(); if (v === '#man') { this.pageSetupManager(); return; }
+        if (v === '#new') { const i = h('input', { type: 'text', maxlength: 250, value: `Setup${setups.length + 1}`, 'data-noi18n': true }); this.modal('Thêm thiết lập trang', h('div', {}, h('p', { class: 'muted' }, 'Lưu các thiết lập in hiện tại thành thiết lập trang có tên:'), i), [['Huỷ', () => { setTimeout(() => this.plotDialog(), 0); }], ['OK', () => { const n = i.value.trim(); if (!PS.okName(n) || PS.find(d, n, !L)) { app.print('Tên thiết lập trang không hợp lệ hoặc đã có.', 'err'); return false; } const S = PS.fromCfg(d, L, cfg, vb); S.n = n; app.commit('PAGESETUP', () => PS.save(d, S, vb)); cfg.n = n; setTimeout(() => this.plotDialog(), 0); }, true]], () => { setTimeout(() => this.plotDialog(), 0); }); return; }
+        if (v) app.plotUse(cfg, Object.assign(PS.copy(PS.find(d, v, !L)), { n: v })); else { cfg.sp = null; app.plotCfg(); } this.plotDialog();
+      });
+      if (cfg.paper === 'setup' && cfg.pw > 0) papers.push(['setup', `${G.fmt(cfg.pw, 0)}×${G.fmt(cfg.ph, 0)} mm`]);
+      const paper = sel(L ? [['layout', cfg.pw > 0 && cfg.n ? `Theo thiết lập (${G.fmt(cfg.pw, 0)}×${G.fmt(cfg.ph, 0)} mm)` : `Theo layout (${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm)`], ...papers] : papers, cfg.paper, (v) => { cfg.paper = v; });
       const orient = sel([['L', 'Ngang'], ['P', 'Đứng']], cfg.orient, (v) => { cfg.orient = v; });
-      const areas = L ? [['layout', 'Layout (cả tờ giấy)']] : [['display', 'Màn hình hiện tại'], ['extents', 'Toàn bộ bản vẽ'], ['window', cfg.win ? 'Cửa sổ (đã chọn)' : 'Cửa sổ (chọn trong bản vẽ)']];
-      const area = sel(areas, cfg.area, (v) => { cfg.area = v; if (v === 'window' && !cfg.win) pickWin(); });
+      const areas = [...(L ? [['layout', 'Layout (cả tờ giấy)']] : []), ['display', 'Màn hình hiện tại'], ['extents', 'Toàn bộ bản vẽ'], ['window', cfg.win ? 'Cửa sổ (đã chọn)' : 'Cửa sổ (chọn trong bản vẽ)'], ...(cfg.area === 'limits' ? [['limits', 'Giới hạn (Limits)']] : []), ...(cfg.area === 'view' ? [['view', 'Khung nhìn (View)']] : [])];
+      const area = sel(areas, cfg.area, (v) => { cfg.area = v; if (v === 'window' && !cfg.win) { pickWin(); return; } const f = v !== 'layout'; scF.style.visibility = f ? '' : 'hidden'; offB.style.display = f ? '' : 'none'; });
       const scs = [['fit', 'Vừa khổ giấy'], ...LY.SCALES.map((s) => [LY.scaleLabel(s), LY.scaleLabel(s)])];
       if (cfg.scale !== 'fit' && !scs.some(([k]) => k === cfg.scale)) scs.push([cfg.scale, cfg.scale]);
       const scale = sel(scs, cfg.scale, (v) => { cfg.scale = v; });
@@ -410,7 +419,7 @@
       const syncF = () => { cLw.disabled = cSt.checked; if (cSt.checked) { cLw.checked = true; cfg.pf |= 128; } }; syncF(); // in theo bảng nét thì luôn in bề dày, như AutoCAD
       const cen = h('input', { type: 'checkbox' }); cen.checked = cfg.center !== false; const flip = h('input', { type: 'checkbox' }); flip.checked = !!cfg.flip; flip.addEventListener('change', () => { cfg.flip = flip.checked; });
       const off = ['ox', 'oy'].map((k) => { const x = h('input', { type: 'number', step: 'any', value: cfg[k] || 0, style: 'width:70px' }); x.addEventListener('input', () => { const v = parseFloat(x.value); cfg[k] = isFinite(v) ? v : 0; }); return x; });
-      const syncC = () => { cfg.center = cen.checked; off.forEach((x) => { x.disabled = cen.checked; }); }; cen.addEventListener('change', syncC); if (!L) syncC();
+      const syncC = () => { cfg.center = cen.checked; off.forEach((x) => { x.disabled = cen.checked; }); }; cen.addEventListener('change', syncC); syncC(); const scF = fld('Tỉ lệ in (1 đơn vị = 1 mm)', scale), offB = h('div', {}, h('label', { class: 'chk' }, cen, 'Canh giữa trang'), h('div', { class: 'optRow' }, h('label', {}, 'Dời gốc in X, Y (mm)'), ...off)); if (cfg.area === 'layout') { scF.style.visibility = 'hidden'; offB.style.display = 'none'; }
       const preview = async () => { const T = cfg.ctb && cfg.pf & 32 ? await app.plotTable(cfg.ctb) : null, pg = app.plotPage(cfg, T); if (!pg) { app.print('Không có gì để in.', 'err'); return; } if (close) close(); this.plotPreview(pg, { cfg, back: (w) => { if (w === 'plot') app.plotRun(cfg); else this.plotDialog(); } }); };
       const winBtn = h('button', { class: 'btn' }, 'Chọn cửa sổ <');
       const note = h('p', { class: 'muted', style: 'font-size:11px;margin:6px 0 0' });
@@ -418,28 +427,29 @@
       const pickWin = () => { if (close) close(); app._plotPrinter = cfg.printer; app.runCommand('PLOTWINDOW'); };
       winBtn.addEventListener('click', pickWin);
       const info = () => {
-        if (L) { note.textContent = cfg.paper === 'layout' ? CAD.t(`In đúng khổ layout ${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm, tỉ lệ 1:1.`) : CAD.t('Layout được thu/phóng cho vừa khổ giấy đã chọn.'); return; }
-        const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'extents' ? d.extents() : app.view.viewBox();
-        const [a, c] = LY.PAPERS[cfg.paper] || LY.PAPERS.A3; const pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c), ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
+        if (L && cfg.area === 'layout') { note.textContent = cfg.paper === 'layout' ? CAD.t(`In đúng khổ layout ${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm, tỉ lệ 1:1.`) : CAD.t('Layout được thu/phóng cho vừa khổ giấy đã chọn.'); return; }
+        const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' ? PS.area(d, L, { t: 1 }) : app.view.viewBox();
+        const [a, c] = L && cfg.paper === 'layout' ? [cfg.pw || L.w, cfg.ph || L.h] : cfg.paper === 'setup' ? [cfg.pw, cfg.ph] : LY.PAPERS[cfg.paper] || LY.PAPERS.A3; const pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c), ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
         if (!G.bboxValid(box)) { note.textContent = CAD.t('Không có gì để in.'); return; }
-        const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const fit = Math.min((pw - 10) / bw, (ph - 10) / bh);
+        const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const M = cfg.m || [5, 5, 5, 5], fit = Math.min((pw - M[0] - M[2]) / bw, (ph - M[1] - M[3]) / bh);
         const s = cfg.scale === 'fit' ? fit : LY.parseScale(cfg.scale) || fit;
         note.textContent = CAD.t(`Khổ ${G.fmt(pw, 0)}×${G.fmt(ph, 0)} mm; hình in ${G.fmt(bw * s, 0)}×${G.fmt(bh * s, 0)} mm, tỉ lệ ${LY.scaleLabel(s)}${bw * s > pw + 0.5 || bh * s > ph + 0.5 ? ' — lớn hơn khổ giấy, phần thừa bị cắt' : ''}.`);
       };
       const body = h('div', { class: 'plotDlg', style: 'min-width:560px' },
+        h('div', { class: 'field', style: 'margin-bottom:8px' }, h('label', {}, 'Thiết lập trang'), psel),
         h('div', { class: 'grid2' },
           fld('Máy in', pr), fld('Số bản', copies),
           fld('Khổ giấy', paper), fld('Hướng giấy', orient),
-          fld('Vùng in', area), L ? fld('', h('span')) : fld('', winBtn),
-          L ? fld('', h('span')) : fld('Tỉ lệ in (1 đơn vị = 1 mm)', scale), fld('Bảng kiểu nét in (CTB)', h('span', { style: 'display:flex;gap:5px' }, st, edB))),
+          fld('Vùng in', area), fld('', winBtn),
+          scF, fld('Bảng kiểu nét in (CTB)', h('span', { style: 'display:flex;gap:5px' }, st, edB))),
         h('div', { class: 'grid2', style: 'margin-top:6px' }, h('div', {}, lSt, lLw, L ? lSc : null, h('label', { class: 'chk' }, mono, 'In đen trắng'), h('label', { class: 'chk' }, trc, 'In độ trong suốt')),
-          h('div', {}, L ? null : h('label', { class: 'chk' }, cen, 'Canh giữa trang'), L ? null : h('div', { class: 'optRow' }, h('label', {}, 'Dời gốc in X, Y (mm)'), ...off), h('label', { class: 'chk' }, flip, 'In lộn ngược'))),
+          h('div', {}, offB, h('label', { class: 'chk' }, flip, 'In lộn ngược'))),
         note);
       info();
       close = this.modal(L ? `In — ${L.name}` : 'In — Model', body, [
         ['Huỷ'],
         ['Xem trước…', () => { preview(); return false; }],
-        [L ? 'Lưu vào layout' : 'Lưu vào bản vẽ', () => { app.print(app.plotApply(cfg) ? 'Đã lưu bảng nét và cách in vào bản vẽ.' : 'Bảng nét và cách in không đổi.', 'ok'); return false; }],
+        [L ? 'Lưu vào layout' : 'Lưu vào bản vẽ', () => { app.print(app.plotApply(cfg) ? 'Đã lưu thiết lập in vào bản vẽ.' : 'Thiết lập in không đổi.', 'ok'); this.refreshSpaceTabs(); return false; }],
         ['Hộp thoại Windows…', () => { app._plotPrinter = cfg.printer; app.plotRun(Object.assign({}, cfg, { dialog: true, printer: cfg.printer === '#PDF' ? '' : cfg.printer })); }],
         ['In', () => { app._plotPrinter = cfg.printer; app.plotRun(cfg); }, true]]);
     }

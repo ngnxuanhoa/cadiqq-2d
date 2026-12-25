@@ -1665,7 +1665,7 @@
       });
       goSpace(cad, name);
       const vp = d.layoutByName(name).ents.find((e) => e.type === 'vport');
-      cad.print(`Đã tạo ${name}: khổ ${paper} ${o === 'Portrait' ? 'đứng' : 'ngang'}${vp ? `, khung nhìn tỉ lệ ${LY.scaleLabel(vp.scale)}` : ''}.`);
+      cad.print(`Đã tạo ${name}: khổ ${paper} ${o === 'Portrait' ? 'đứng' : 'ngang'}${vp ? `, khung nhìn tỉ lệ ${LY.scaleLabel(vp.scale)}` : ''}.`); if (cad.opt && cad.opt.psNew && cad.ui && cad.ui.pageSetupManager) setTimeout(() => cad.ui.pageSetupManager(), 0);
       return;
     }
     const name = ((yield T(k === 'Set' ? 'Chuyển tới (tên layout hoặc Model):' : 'Tên layout:', { def: d.isPaper() ? d.space : (d.layouts[0] || {}).name })) || '').trim(); if (!name) return;
@@ -1679,9 +1679,10 @@
     if (k === 'Delete') { const cur = d.space === L.name; cad.commit('LAYOUT', () => { d.layouts.splice(d.layouts.indexOf(L), 1); }); goSpace(cad, cur ? 'MODEL' : d.space); cad.print(`Đã xoá ${name}.`); }
   });
   def('MODEL', ['MODELSPACE'], 'Chuyển về không gian mô hình', function* (cad) { goSpace(cad, 'MODEL'); });
-  def('PAGESETUP', ['PSETUP'], 'Khổ giấy, hướng giấy, khung tên của layout', function* (cad) {
+  def('TBSETUP', ['KHUNGIAY'], 'Khổ giấy, khung tên và nội dung khung tên của layout', function* (cad) { if (needLayout(cad) && cad.ui && cad.ui.pageSetupDialog) cad.ui.pageSetupDialog(); });
+  def('PAGESETUP', ['PSETUP'], 'Quản lý thiết lập trang: máy in, khổ giấy, vùng in, tỉ lệ, bảng nét của layout và mô hình', function* (cad) {
+    if (cad.ui && cad.ui.pageSetupManager) { cad.ui.pageSetupManager(); return; }
     if (!needLayout(cad)) return; const L = cad.doc.curLayout();
-    if (cad.ui && cad.ui.pageSetupDialog) { cad.ui.pageSetupDialog(); return; }
     const paper = yield K('Khổ giấy', Object.keys(CAD.Layout.PAPERS), { def: L.paper }); if (!paper) return;
     const o = yield K('Hướng giấy', ['Landscape', 'Portrait'], { def: L.orient === 'P' ? 'Portrait' : 'Landscape' }); if (!o) return;
     cad.commit('PAGESETUP', () => { const s = CAD.Layout.snapLayout(L); CAD.Layout.setPaper(L, paper, o === 'Portrait' ? 'P' : 'L'); CAD.Layout.fitToSheet(L, s); });
@@ -3424,6 +3425,12 @@
       if (n < 0 || n > 10) { cad.print(CAD.t(`Phải nằm trong khoảng ${0}–${10}.`), 'err'); return; } CAD.Options.set(cad, 'asOn', n > 0); if (n > 0) CAD.Options.set(cad, 'asSec', n * 60); else if (cad.asCancel) cad.asCancel();
     });
   }
+  // chọn cửa sổ in cho hộp thoại thiết lập trang
+  def('PSETUPWINDOW', [], 'Chọn cửa sổ in cho thiết lập trang', function* (cad) {
+    const back = cad._psWin; cad._psWin = null; if (!back) return; let w = null;
+    try { const p1 = yield P('Góc thứ nhất của vùng in'); if (isPt(p1)) { const p2 = yield P('Góc đối diện', { rect: p1 }); if (isPt(p2) && Math.abs(p2.x - p1.x) > 1e-9 && Math.abs(p2.y - p1.y) > 1e-9) w = { minx: Math.min(p1.x, p2.x), miny: Math.min(p1.y, p2.y), maxx: Math.max(p1.x, p2.x), maxy: Math.max(p1.y, p2.y) }; } }
+    finally { setTimeout(() => back(w), 0); }
+  });
   // chọn cửa sổ in (từ hộp thoại Plot) rồi mở lại hộp thoại
   def('PLOTWINDOW', [], 'Chọn cửa sổ cần in rồi mở lại hộp thoại in', function* (cad) {
     if (!cad.plotCfg) return; const cfg = cad.plotCfg();
@@ -3431,7 +3438,7 @@
       const p2 = yield P('Góc đối diện', { rect: p1 });
       if (isPt(p2) && Math.abs(p2.x - p1.x) > 1e-9 && Math.abs(p2.y - p1.y) > 1e-9) { cfg.win = { minx: Math.min(p1.x, p2.x), miny: Math.min(p1.y, p2.y), maxx: Math.max(p1.x, p2.x), maxy: Math.max(p1.y, p2.y) }; cfg.area = 'window'; }
     }
-    if (cfg.area === 'window' && !cfg.win) cfg.area = 'display';
+    if (cfg.area === 'window' && !cfg.win) cfg.area = cad.doc.curLayout() ? 'layout' : 'display';
     if (cad.ui && cad.ui.plotDialog) setTimeout(() => cad.ui.plotDialog(), 0);
   });
   def('PUBLISH', ['BATCHPLOT', 'INLOAT', 'EXPORTPDF'], 'In hàng loạt nhiều layout ra PDF (đúng khổ giấy từng layout)', function* (cad) {

@@ -416,6 +416,7 @@ impl<'a> Writer<'a> {
             ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025)] {
             let n = self.all.values().filter(|&&i| self.recs[i].ty == dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: Some(app), item, pfl, n }); }
         }
+        { let n = self.all.values().filter(|&&i| self.recs[i].ty == "PLOTSETTINGS").count() as u32; if n > 0 { self.cls.push(Cls { dxf: "PLOTSETTINGS", cpp: "AcDbPlotSettings", app: None, item: 0x1f3, pfl: 0, n }); } }
         for (dxf, cpp) in DYN_CLS.iter() { let n = self.all.values().filter(|&&i| self.recs[i].ty == *dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: None, item: 0x1f3, pfl: dyn_pfl(dxf), n }); } }
         for (i, c) in self.cls.iter().enumerate() { self.class_num.insert(c.dxf, 500 + i as u32); }
         if vv >= 18 { self.class_num.insert("ACDBPLACEHOLDER", 80); self.class_num.insert("LAYOUT", 82); }
@@ -1068,15 +1069,16 @@ impl<'a> Writer<'a> {
                 d.rc(els.len() as u32); for e in &els { d.bd(e.0); d.cmc(e.1, e.2); if vv < 32 { let h = lt(&e.3); d.bs(if Some(h) == self.lt_byblock { 32766 } else { ord.iter().position(|&x| x == h).map(|k| k as i32).unwrap_or(32767) }); } }
                 let mut hw = self.obj_handles(Some(r), None); if vv >= 32 { for e in &els { hw.h(5, lt(&e.3)); } }
                 self.pack(h, d, hw);
-            } else if ty == "LAYOUT" {
+            } else if ty == "LAYOUT" || ty == "PLOTSETTINGS" {
                 let mut ps = vec![]; let mut lo = vec![]; let mut in_lo = false;
                 for (c, v) in &r.body { if *c == 100 && vstr(v) == "AcDbLayout" { in_lo = true; continue; } if *c == 100 { continue; } if in_lo { lo.push((*c, v.clone())); } else { ps.push((*c, v.clone())); } }
                 let ps = sub_rec(ps); let lo = sub_rec(lo);
-                let mut d = self.obj_start(self.class_num["LAYOUT"], Some(r), h);
+                let mut d = self.obj_start(self.class_num[if ty == "LAYOUT" { "LAYOUT" } else { "PLOTSETTINGS" }], Some(r), h);
                 d.t(&ps.s(1, "")); d.t(&ps.s(2, "none_device")); d.bsf(ps.n(70, 688.0)); for c in [40, 41, 42, 43, 44, 45] { d.bd(ps.n(c, 0.0)); }
                 d.t(&ps.s(4, "")); d.bd2(ps.n(46, 0.0), ps.n(47, 0.0)); d.bsf(ps.n(72, 1.0)); d.bsf(ps.n(73, 0.0)); d.bsf(ps.n(74, 0.0)); d.bd2(ps.n(48, 0.0), ps.n(49, 0.0)); d.bd2(ps.n(140, 0.0), ps.n(141, 0.0));
                 if vv < 18 { d.t(&ps.s(6, "")); } d.bd(ps.n(142, 1.0)); d.bd(ps.n(143, 1.0)); d.t(&ps.s(7, "")); d.bsf(ps.n(75, 0.0)); d.bd(ps.n(147, 1.0)); d.bd2(ps.n(148, 0.0), ps.n(149, 0.0));
                 if vv >= 18 { d.bsf(ps.n(76, 0.0)); d.bsf(ps.n(77, 2.0)); d.bsf(ps.n(78, 300.0)); }
+                if ty == "PLOTSETTINGS" { let mut hw = self.obj_handles(Some(r), None); if vv >= 18 { hw.h(5, 0); } if vv >= 21 { hw.h(4, 0); } self.pack(h, d, hw); continue; }
                 d.t(&lo.s(1, "")); d.bsf(lo.n(71, 0.0)); d.bsf(lo.n(70, 0.0)); d.bd3(lo.p(13, Z3)); d.rd2(lo.p(10, Z3)); d.rd2(lo.p(11, p3(420.0, 297.0, 0.0))); d.bd3(lo.p(12, Z3));
                 d.bd3(lo.p(16, X3)); d.bd3(lo.p(17, Y3)); d.bd(lo.n(146, 0.0)); d.bsf(lo.n(76, 0.0)); d.bd3(lo.p(14, Z3)); d.bd3(lo.p(15, Z3));
                 let lo_br = lo.hx(330);

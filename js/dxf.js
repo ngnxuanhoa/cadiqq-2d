@@ -1550,11 +1550,12 @@
       }
     }
     // Không gian giấy → layout
-    const LY = CAD.Layout;
+    const LY = CAD.Layout, PS = CAD.PageSetup;
     const loInfo = {}; // tên khối không gian giấy → đối tượng LAYOUT
-    for (const lo of r.layoutObjs) { const bn = r.blockRecords[lo.br]; if (bn && /^\*PAPER_SPACE/.test(bn)) loInfo[bn] = lo; }
+    for (const lo of r.layoutObjs) { const bn = r.blockRecords[lo.br]; if (lo.tab !== -1 && bn && /^\*PAPER_SPACE/.test(bn)) loInfo[bn] = lo; }
     const loSize = (lo) => (lo && lo.w > 0 && lo.h > 0 ? (lo.rot === 1 || lo.rot === 3 ? { w: lo.h, h: lo.w } : { w: lo.w, h: lo.h }) : null);
-    { const ms = r.layoutObjs.find((x) => /^MODEL$/i.test(x.name)), q = plotOf(ms); if (q) doc.msPlot = q; else delete doc.msPlot; }
+    { const ms = r.layoutObjs.find((x) => x.tab !== -1 && /^MODEL$/i.test(x.name)), S = PS.from(ms); let q = plotOf(ms); if (!PS.blank(S) && S.w > 0 && S.h > 0 && !(S.dev === PS.NONE && S.t === 0 && !S.n)) q = Object.assign(q || {}, { plot: PS.strip(S) }); if (q) doc.msPlot = q; else delete doc.msPlot; }
+    { const N = r.layoutObjs.filter((x) => x.tab === -1).map((x) => PS.from(x)).filter((S) => S && S.n); if (N.length) doc.pageSetups = N; else delete doc.pageSetups; } // thiết lập trang có tên
     const makeLayout = (recs, name, size, lo) => {
       const ents = [];
       for (const rec of recs) { let first = true; const hh = gv(rec, 5); for (const e of convert(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } }
@@ -1563,10 +1564,12 @@
       if (!(W > 0 && H > 0)) { let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); W = G.bboxValid(b) ? b.maxx : 420; H = G.bboxValid(b) ? b.maxy : 297; }
       let paper = 'CUSTOM', orient = W >= H ? 'L' : 'P';
       for (const [k, [pw, ph]] of Object.entries(LY.PAPERS)) if (Math.abs(Math.max(W, H) - pw) < 2 && Math.abs(Math.min(W, H) - ph) < 2) { paper = k; [W, H] = orient === 'L' ? [pw, ph] : [ph, pw]; }
-      if (paper === 'CUSTOM') { const fit = Object.entries(LY.PAPERS).reverse().find(([, [pw, ph]]) => pw >= Math.max(W, H) - 1 && ph >= Math.min(W, H) - 1); if (fit) { paper = fit[0]; [W, H] = orient === 'L' ? fit[1] : [fit[1][1], fit[1][0]]; } }
+      const plS = PS.from(lo), own = !PS.blank(plS) && plS.w > 0 && plS.h > 0; // có thiết lập in thật: giữ đúng khổ giấy của tệp
+      if (paper === 'CUSTOM' && own) paper = PS.paperKey(W, H) || 'CUSTOM'; else if (paper === 'CUSTOM') { const fit = Object.entries(LY.PAPERS).reverse().find(([, [pw, ph]]) => pw >= Math.max(W, H) - 1 && ph >= Math.min(W, H) - 1); if (fit) { paper = fit[0]; [W, H] = orient === 'L' ? fit[1] : [fit[1][1], fit[1][0]]; } }
       let nm = name; let k = 2; while (doc.layoutByName(nm)) nm = name + ' (' + (k++) + ')';
       const L = { name: nm, paper, orient, w: W, h: H, ents: [] }; doc.layouts.push(L);
       const pp = plotOf(lo); if (pp) { if (pp.ctb) L.ctb = pp.ctb; if (pp.pf != null) L.pf = pp.pf; }
+      if (own) L.plot = PS.strip(plS);
       if (lo && lo.ps) { // giấy đặt theo thiết lập in (in theo cửa sổ / phạm vi...) như AutoCAD hiện
         let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc));
         const s = LY.sheetFromPlot(lo.ps, W, H, lo.rot || 0, G.bboxValid(b) ? b : null); if (s) Object.assign(L, s);
@@ -1589,7 +1592,7 @@
       makeLayout(b.entities.filter((rc) => !(rc.type === 'VIEWPORT' && pi(gv(rc, 69, '0')) === 1)), li && li.name ? li.name : 'Layout' + (doc.layouts.length + 1), loSize(li), li);
     }
     // Thứ tự tab theo đối tượng LAYOUT
-    const tabOf = (L) => { const o = r.layoutObjs.find((x) => x.name === L.name); return o ? o.tab : 1e9; };
+    const tabOf = (L) => { const o = r.layoutObjs.find((x) => x.tab !== -1 && x.name === L.name); return o ? o.tab : 1e9; };
     doc.layouts.sort((a, b) => tabOf(a) - tabOf(b));
     if (h.$TILEMODE && pi(h.$TILEMODE[70]) === 0 && doc.layouts.length) { const li = loInfo['*PAPER_SPACE']; const L = (li && doc.layoutByName(li.name)) || doc.layouts[0]; doc.space = L.name; }
     // Khung nhìn của AutoCAD: layer đóng băng (331/341 → tên layer), đường cắt đa giác (340 → đối tượng kín, đối tượng đó thành viền khung nhìn)

@@ -6,7 +6,7 @@
   const DEF = {
     bg: ['#1e232b', 'c'], bgPaper: ['#3b4048', 'c'], cross: [100, [1, 100, 1]], crossCol: ['', 'c0'],
     saveFmt: ['R2018', { in: ['R2018', 'R12', 'DWG:ACAD2018', 'DWG:ACAD2013', 'DWG:ACAD2010', 'DWG:ACAD2004', 'DWG:ACAD2000'] }], asOn: [true, 'b'], asSec: [1.5, [0.5, 600]], bak: [true, 'b'], restore: [true, 'b'],
-    ctb: ['', 's'], printer: ['', 's'], paper: ['A3', { in: ['A0', 'A1', 'A2', 'A3', 'A4'] }],
+    ctb: ['', 's'], printer: ['', 's'], psNew: [false, 'b'], paper: ['A3', { in: ['A0', 'A1', 'A2', 'A3', 'A4'] }],
     rclick: ['enter', { in: ['enter', 'cancel'] }], dbl: [true, 'b'], zoomK: [60, [3, 100, 1]], zoomRev: [false, 'b'],
     snap: [7, [3, 20, 1]], snapCol: ['#ffd400', 'c'], mark: [true, 'b'], tip: [true, 'b'], aper: [14, [2, 50, 1]],
     pick: [5, [1, 20, 1]], grip: [4, [2, 20, 1]], gripCol: ['#2f7cf6', 'c'], gripHot: ['#ff4d4d', 'c'], grips: [true, 'b'], pickadd: [true, 'b'], hover: [true, 'b'],
