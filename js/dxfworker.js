@@ -6,7 +6,7 @@
 'use strict';
 self.CAD = self.CAD || {};
 importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'shx.js', 'fonts.js', 'curves.js', 'rtree.js', 'glk-wasm.js', 'gl.js', 'hatch.js', 'pack.js', 'geo.js', 'blocks.js', 'xclip.js', 'symbols.js', 'tolerance.js', 'image.js', 'ole.js', 'layout.js', 'pagesetup.js', 'doc.js', 'constraint.js', 'xref.js', 'acis.js', 'region.js', 'mtext.js', 'leader.js', 'mleader.js', 'dimbreak.js', 'peek.js', 'dxf.js', 'dwg.js', 'dwgrs-wasm.js', 'dwgrs.js');
-try { CAD.DWGRS.prepare(); } catch (e) { /* không có WebAssembly: bộ đọc JS */ } // dịch sẵn bộ đọc Rust (luồng dự phòng tạo trước lúc rảnh)
+try { CAD.DWGRS.prepare(); } catch (e) { /* không có WebAssembly: báo lỗi khi đọc tệp */ } // dịch sẵn bộ đọc Rust (luồng dự phòng tạo trước lúc rảnh)
 (function () {
   // Đo chữ giống luồng chính (view.js) để hình bao chữ khi đọc file khớp nhau
   try {

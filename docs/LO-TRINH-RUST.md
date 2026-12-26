@@ -6,9 +6,20 @@ trình duyệt chỉ điều khiển được giao diện qua JS, đưa sang Rus
 
 Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
 1. Crate Rust trong `rust/<tên>`, dựng bằng `node tools/build-wasm.js` → `js/<tên>-wasm.js` (nhúng sẵn, chạy cả trong worker).
-2. Lớp nối JS giữ nguyên giao diện hàm cũ; bản JS giữ làm dự phòng khi WebAssembly lỗi.
+2. Lớp nối JS giữ nguyên giao diện hàm cũ. Phần tính hình (`rust/glkern`) vẫn có bản JS chạy thay khi WebAssembly lỗi; phần đọc DWG/DXF và ghi DWG (`rust/dwgread`) thì không (xem [Khi WebAssembly không chạy được](#khi-webassembly-không-chạy-được)).
 3. Bộ đối chiếu JS ↔ Rust trên file mẫu + phép thử trong `tests/run.js`; chỉ bật Rust mặc định khi "GIỐNG".
 4. Đo thời gian trước/sau, ghi vào bảng dưới.
+
+## Khi WebAssembly không chạy được
+
+| Phần | Chuyện xảy ra |
+|---|---|
+| Đọc DWG, đọc DXF | Báo lỗi, không mở được tệp |
+| Ghi DWG | Báo lỗi, không ghi tệp |
+| Ghép văn bản DXF 2018 | Tự chuyển sang bản JS |
+| Ký tự và chia nét cho GPU, chỉ mục không gian, dò biên mặt cắt | Tự chuyển sang bản JS (chậm hơn; dò biên có giới hạn số nét thấp hơn) |
+
+Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`, không đóng gói vào phần mềm, chỉ dùng để đối chiếu trong `tests/run.js`.
 
 ## Đã xong
 
@@ -17,7 +28,7 @@ Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
 | Đọc DWG (R13–2018) | `rust/dwgread` | Layout-2024: 3,2 s → 1,3 s; trùng từng bản ghi với bộ đọc JS |
 | Cắt mẫu mặt cắt cho GPU | `rust/glkern` | ~50× nhanh hơn, trùng từng bit |
 | MLINE, WIPEOUT, OLE2FRAME trong bộ đọc DWG | `rust/dwgread` | đọc được, trùng bản JS |
-| **Giai đoạn 1** — Đọc DXF | `rust/dwgread/src/dxf.rs` | DXF 59 MB (39 nghìn đối tượng): mở 3,6 s → 1,5 s; DXF 300 nghìn đối tượng: 5,3 s → 3,0 s. Trùng bản JS trên 17 file (cả UTF-8, Windows-1258, BOM, `\r` đơn); bộ đọc JS giữ làm dự phòng |
+| **Giai đoạn 1** — Đọc DXF | `rust/dwgread/src/dxf.rs` | DXF 59 MB (39 nghìn đối tượng): mở 3,6 s → 1,5 s; DXF 300 nghìn đối tượng: 5,3 s → 3,0 s. Trùng bản JS trên 17 file (cả UTF-8, Windows-1258, BOM, `\r` đơn); bộ đọc JS nay chỉ dùng khi kiểm thử |
 | **Giai đoạn 2** — Hình học khi mở file | `rust/glkern` (SDF chữ, chia nét spline) + sửa JS | Mở rồi vẽ xong: L24x.dxf 6,1 s → 4,8 s; L26.dwg (158 nghìn đối tượng) 9,9 s → 8,4 s. Giao diện không còn đứng ~2 s sau khi mở |
 | **Giai đoạn 3** — Dựng lô GPU | `rust/glkern` (tam giác hoá vùng tô) + sửa JS | Dựng GPU: L26.dwg 1376 → ~850 ms, L24x.dxf 508 → ~330 ms; dữ liệu đỉnh trùng từng bit với trước (so mã băm) |
 | **Giai đoạn 4** — Chỉ mục không gian | `rust/glkern` (thứ tự nạp cây R) + sửa JS | Nạp cây R 158 nghìn hộp: 550 → 120 ms, cây giống hệt bản JS; dựng chỉ mục L26 942 → ~520 ms. Mở rồi vẽ xong (đo cùng ngày): L24x 6,2 → ~5,3 s, L26 11,6 → ~10,4 s |
@@ -34,7 +45,7 @@ Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
 | 3 | ~~Dựng lô GPU~~ — xong (xem trên) | | |
 | 4 | ~~Chỉ mục không gian (R-tree)~~ — xong phần nạp hàng loạt (xem trên); truy vấn giữ JS (1000 truy vấn ~8 ms) | | |
 | 5 | ~~Mặt cắt: dò biên~~ — xong (xem trên); vùng chẵn–lẻ và cắt mẫu cho GPU đã ở Rust từ trước, phần vẽ canvas giữ JS | | |
-| 6 | ~~Ghi DXF/DWG~~ — xong (xem trên); phần mã hoá bit DWG giữ JS (đã nhanh hơn, xem ghi chú) | | |
+| 6 | ~~Ghi DXF/DWG~~ — xong (xem trên); phần mã hoá bit DWG cũng đã chuyển sang Rust ở bản 1.6.7 | | |
 | 7 | ~~Lệnh nặng: OFFSET, TRIM, EXTEND, BREAK~~ — xong (xem trên), vẫn JS; FILLET cạnh cung của đa tuyến còn thiếu | | |
 
 Giữ JavaScript: `app.js`, `ui.js`, `view.js` (điều phối vẽ), `titlebar.js`, `i18n.js`, `electron/*`.
@@ -42,15 +53,16 @@ Giữ JavaScript: `app.js`, `ui.js`, `view.js` (điều phối vẽ), `titlebar.
 ## Bổ sung tính năng còn thiếu (làm xen kẽ)
 
 - ~~WIPEOUT: ghi lại khi lưu DXF/DWG~~ — xong ở giai đoạn 6.
-- MLINE: ghi lại thành MLINE khi lưu (hiện lưu thành khối ẩn danh, vẫn đúng hình).
+- ~~MLINE: ghi lại thành MLINE khi lưu~~ — xong ở bản 1.6.36.
 - ~~REGION: hiện và ghi lại~~ — xong ở bản 1.6.2–1.6.4. 3DSOLID (ACIS): hiện đường bao.
 - Thông báo "Bỏ qua" mở được danh sách và chỗ đối tượng bị bỏ.
 - ~~XREF: nạp, vẽ, giữ liên kết khi lưu~~ — xong ở bản 1.6.11.
-- MLEADER, TABLE, IMAGE (ảnh raster).
+- ~~MLEADER, IMAGE (ảnh raster)~~ — xong ở bản 1.6.40.
+- TABLE (bảng của AutoCAD): đọc và ghi lại đúng loại.
 
 ## Ghi chú giai đoạn 1
 
-- `CAD.DXF.parse` gọi Rust trước (`CAD.DWGRS.readDxf`). Rust chưa sẵn sàng hoặc lỗi thì chuyển sang bộ đọc JS. `CAD.DXF.lastEngine` cho biết bộ nào đã đọc. Muốn bắt buộc một bộ thì đặt `CAD.DXF.engine = 'js'` hoặc `'rs'`, hoặc truyền `opt.engine`.
+- `CAD.DXF.parse` đọc bằng Rust (`CAD.DWGRS.readDxf`); Rust chưa sẵn sàng hoặc lỗi thì báo lỗi, không tự chuyển sang JS. Khi kiểm thử, nạp thêm `backup/js/dxf-reader-js.js` rồi chọn bộ đọc JS bằng `CAD.DXF.engine = 'js'` hoặc `opt.engine`.
 - Byte không phải UTF-8 (bảng mã ANSI): Rust trả `need: 'text'`, JS giải mã theo `$DWGCODEPAGE`, rồi Rust đọc lại.
 - Rust trả giá trị mã số (10–99, 110–179, …) dạng số, giống bộ đọc DWG. `convert` dùng `pf`/`pi`: gặp số thì dùng luôn, nên không phải đổi số → chữ → số.
 - Thời gian còn lại khi mở file nằm ở `convert` và dựng khối (JS). Phần này sẽ giảm tiếp ở giai đoạn 2 và 3.
@@ -132,7 +144,8 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
   ra chữ và ghép một lần. `num()` của Rust làm đúng như `toFixed(10)` của JS, kể cả khi cách đều (|x|·2048 là số nguyên lẻ),
   nên văn bản trùng từng byte (L24x, L26, L24 và phép thử số khó). `CAD.DXF.TEXT_RS = false` để dùng bản JS.
 - Sửa lỗi cũ của `num()`: số từ 1e21 trở lên, `toFixed` ra dạng mũ, cắt số 0 cuối biến `1e+30` thành `1e+3`; nay giữ nguyên dạng mũ.
-- DWG: không chuyển bộ mã hoá bit sang Rust (rất lớn, dễ sai); thay vào đó tăng tốc JS mà file ra trùng từng byte
+- DWG: từ bản 1.6.7, bộ mã hoá bit đã viết lại bằng Rust (`rust/dwgread/src/dwgw.rs`), file ra trùng từng byte với bản JS; `js/dwgw.js` chỉ còn
+  chuẩn bị dữ liệu và kiểm tra đọc lại sau khi ghi. Trước đó, lúc làm giai đoạn này, chỉ tăng tốc bản JS mà file ra vẫn trùng từng byte
   (so bằng `CAD.DWG.FIX_NOW` / `FIX_RAND` cố định ngày giờ và GUID): ghi byte/số thực thẳng khi vị trí thẳng byte, handle không
   dùng mảng, ghép luồng theo byte, dùng lại bộ ghi bit (kho) thay cho cấp mảng mới mỗi đối tượng, đóng gói ghi thẳng vào mảng kết quả.
 - WIPEOUT: vùng che ghi như AutoCAD (khung vuông 1×1, U/V là cạnh khung, đường cắt theo toạ độ điểm ảnh; DXF lặp đỉnh đầu, DWG
@@ -142,8 +155,8 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
   47 theo đúng điều kiện này rồi đòi 98); bản vẽ chưa có layout giấy thì thêm `Layout1` rỗng (bắt buộc có `*Paper_Space`);
   VPORT `*Active` trục Y của UCS = (0, 1, 0).
 - Kiểm tra sau khi ghi DWG: khối ẩn danh (`*U…`) so theo tập kích thước của từng tiền tố (DWG chỉ lưu tiền tố, bên đọc đánh số lại).
-- Còn lại: `modelExtents` (~0,8 s mỗi lần lưu L24x: khung bao mặt cắt, khối), `loopSources`, nén DWG 2004+ (`compress18`) có thể
-  chuyển sang Rust sau; lưu R12 rất chậm với bản vẽ lớn (L24x: 94 s).
+- Còn lại: `modelExtents` (~0,8 s mỗi lần lưu L24x: khung bao mặt cắt, khối), `loopSources` có thể
+  chuyển sang Rust sau (nén DWG 2004+, `compress18`, đã ở Rust); lưu R12 rất chậm với bản vẽ lớn (L24x: 94 s).
 
 ## Ghi chú giai đoạn 7
 

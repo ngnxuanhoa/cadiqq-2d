@@ -32,7 +32,7 @@
     .replace(/\\[LlOoKk]/g, '').replace(/[{}]/g, '').replace(/[\x01-\x03]/g, (c) => (c === '\x01' ? '\\' : c === '\x02' ? '{' : '}'));
 
   /* ================== ĐỌC ================== */
-  /** opt.engine: 'js' | 'rs' (bắt buộc một bộ đọc, để kiểm thử); mặc định Rust (rust/dwgread/src/dxf.rs), chưa sẵn sàng thì JS.
+  /** opt.engine: 'js' | 'rs' (bắt buộc một bộ đọc, để kiểm thử); mặc định Rust (rust/dwgread/src/dxf.rs), chưa sẵn sàng thì báo lỗi; bộ JS chỉ có khi kiểm thử (backup/js).
    *  Bộ đọc Rust trả mã số dạng số (như bộ đọc DWG); convert xử lý được cả chữ lẫn số. */
   function parse(input, prog, opt) {
     const eng = (opt && opt.engine) || CAD.DXF.engine; // CAD.DXF.engine: chọn bộ đọc cho mọi lần đọc (kiểm thử, đo)
