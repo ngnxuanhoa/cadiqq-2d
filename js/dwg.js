@@ -145,6 +145,11 @@
     const sec = (k) => (loc[k] ? u.subarray(loc[k].at, loc[k].at + loc[k].size) : null);
     return { header: sec(0), classes: sec(1), handles: sec(2), objects: u, objBase: 0 };
   }
+  /** Các phần chính: giải nén khi được hỏi tới (thường chỉ cần một phần nhỏ, phần đối tượng rất lớn) */
+  function lazySecs(C) {
+    for (const [k, n] of [['header', 'AcDb:Header'], ['classes', 'AcDb:Classes'], ['handles', 'AcDb:Handles'], ['objects', 'AcDb:AcDbObjects']]) Object.defineProperty(C, k, { enumerable: true, configurable: true, get() { const v = C.read(n); Object.defineProperty(C, k, { value: v, enumerable: true, writable: true }); return v; } });
+    return C;
+  }
   /** R2004+: đầu file mã hoá → bản đồ trang → bản đồ phần → ghép và giải nén từng phần theo tên */
   function container18(u) {
     const hd = new Uint8Array(0x6c); let seed = 1;
@@ -181,7 +186,7 @@
       }
       return out.subarray(0, s.size);
     };
-    return { header: read('AcDb:Header'), classes: read('AcDb:Classes'), handles: read('AcDb:Handles'), objects: read('AcDb:AcDbObjects'), objBase: 0, secs, read };
+    return lazySecs({ objBase: 0, secs, read });
   }
 
 
@@ -269,7 +274,7 @@
       }
       return out.subarray(0, S.size);
     };
-    return { H, secs, read, header: read('AcDb:Header'), classes: read('AcDb:Classes'), handles: read('AcDb:Handles'), objects: read('AcDb:AcDbObjects') };
+    return lazySecs({ H, secs, read });
   }
 
   /* ================== Lớp (đối tượng có số kiểu ≥ 500) ================== */

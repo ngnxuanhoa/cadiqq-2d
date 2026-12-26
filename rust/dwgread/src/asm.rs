@@ -4,7 +4,7 @@
 
 use crate::keys::K;
 use crate::{Bits, Obj, Out, Str, Val, R14, R2000, R2004, R2007, R2010, R2013};
-use std::collections::HashMap;
+use crate::fx::HashMap;
 
 /* ---------- chữ (UTF-16 như chuỗi JS) ---------- */
 pub type U16 = Vec<u16>;
@@ -128,9 +128,20 @@ fn xrec_g(b: &[u8], ver: u32, cp: u32) -> G {
     }
     out
 }
+/// Chữ s trùng tên t (ASCII, không có \) không? Như s16(s, cp) == lit(t) nhưng không cấp bộ nhớ
+fn is_name(s: &Str, t: &str, cp: u32) -> bool {
+    match s {
+        Str::U(w) => w.len() == t.len() && w.iter().zip(t.bytes()).all(|(a, b)| *a == b as u16),
+        Str::A(b) if b.iter().all(|&c| c < 128 && c != b'\\') => b.as_slice() == t.as_bytes(),
+        _ => s16(s, cp) == lit(t),
+    }
+}
 fn hex(h: f64) -> U16 {
     if h < 0.0 { let mut v = lit("-"); v.extend(hex(-h)); return v; }
-    lit(&format!("{:X}", h as u64))
+    let mut x = h as u64; if x == 0 { return vec![48]; }
+    let n = (67 - x.leading_zeros() as usize) / 4; let mut v = vec![0u16; n];
+    for c in v.iter_mut().rev() { let d = (x & 15) as u16; *c = if d < 10 { 48 + d } else { 55 + d }; x >>= 4; }
+    v
 }
 #[inline]
 fn truthy(v: Option<&Val>) -> bool {
@@ -170,7 +181,7 @@ fn gtype(o: &Obj) -> &str { match o.first() { Some((K::type_, Val::L(s))) => s, 
 /// Bảng giữ thứ tự chèn như đối tượng JS: gán lại một khoá thì giữ chỗ cũ, thay giá trị
 struct OMap<V> { list: Vec<(U16, V)>, at: HashMap<U16, usize> }
 impl<V> OMap<V> {
-    fn new() -> Self { OMap { list: Vec::new(), at: HashMap::new() } }
+    fn new() -> Self { OMap { list: Vec::new(), at: HashMap::default() } }
     fn set(&mut self, k: U16, v: V) {
         if let Some(&i) = self.at.get(&k) { self.list[i].1 = v; } else { self.at.insert(k.clone(), self.list.len()); self.list.push((k, v)); }
     }
@@ -674,16 +685,18 @@ fn w_rec(out: &mut Out, r: &Rec, x: &X) {
 
 /// Ghép toàn bộ và ghi kết quả ra băng
 pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32, vs: &[u8], meas: Option<usize>, out: &mut Out) {
-    let mut idx: HashMap<u64, usize> = HashMap::with_capacity(objs.len());
+    let objs = std::mem::ManuallyDrop::new(objs); // phiên bản WebAssembly bị bỏ sau mỗi lần đọc: khỏi giải phóng từng giá trị
+    let misc: Vec<&(f64, Obj)> = objs.iter().filter(|(_, o)| !matches!(gv(o, K::ent), Some(Val::B(true)))).collect(); // bảng, từ điển, khối động…: phần lớn các vòng quét chỉ cần những đối tượng này
+    let mut idx: HashMap<u64, usize> = HashMap::with_capacity_and_hasher(objs.len(), Default::default());
     for (i, (h, _)) in objs.iter().enumerate() { idx.insert(hk(*h), i); }
     let get = |h: Option<f64>| -> Option<usize> { h.and_then(|h| idx.get(&hk(h)).cloned()) };
     let name_of = |o: &Obj| -> U16 { gstr(o, K::name).map(|s| s16(s, cp)).unwrap_or_default() };
     // bảng
-    let mut app_name: HashMap<u64, U16> = HashMap::new();
+    let mut app_name: HashMap<u64, U16> = HashMap::default();
     let mut ltypes: OMap<Vec<f64>> = OMap::new();
     let mut styles: OMap<Vec<f64>> = OMap::new(); // kiểu chữ: [hệ số rộng, cao cố định, góc nghiêng (rad)]
-    let mut st_name: HashMap<u64, U16> = HashMap::new();
-    for (h, o) in objs.iter() {
+    let mut st_name: HashMap<u64, U16> = HashMap::default();
+    for (h, o) in misc.iter().copied() {
         match gtype(o) {
             "APPID" => { app_name.insert(hk(*h), name_of(o)); }
             "DIMSTYLE" => { let nm = name_of(o); if !nm.is_empty() { st_name.insert(hk(*h), nm); } } // tên kiểu kích thước (mã 3 của DIMENSION)
@@ -704,9 +717,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             _ => {}
         }
     }
-    let mut lt_name: HashMap<u64, U16> = HashMap::new();
-    let mut layer_name: HashMap<u64, U16> = HashMap::new();
-    for (h, o) in objs.iter() {
+    let mut lt_name: HashMap<u64, U16> = HashMap::default();
+    let mut layer_name: HashMap<u64, U16> = HashMap::default();
+    for (h, o) in misc.iter().copied() {
         match gtype(o) {
             "LAYER" => { let n = name_of(o); layer_name.insert(hk(*h), if n.is_empty() { lit("0") } else { n }); }
             "LTYPE" => { lt_name.insert(hk(*h), upper(&name_of(o))); }
@@ -716,7 +729,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     // lớp
     struct Layer { name: U16, color: Result<f64, U16>, lt: U16, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: U16, ov: Vec<(f64, U16, Result<f64, U16>)>, tr: Option<f64> }
     let mut layers: Vec<Layer> = Vec::new();
-    for (h, o) in objs.iter() {
+    for (h, o) in misc.iter().copied() {
         if gtype(o) != "LAYER" { continue; }
         let (idxv, tc) = match gobj(o, K::color) { Some(c) => (gnum(c, K::idx), gn(c, K::tc)), None => (7.0, None) };
         let a = idxv.abs();
@@ -779,8 +792,8 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let ps_h = pick(K::ps, &|s| s.len() == 12 && s[0] == b'*' as u16 && eq_ascii_ci(&s[1..], "paper_space"));
     {
         let mut np = 0;
-        let mut cnt: HashMap<u16, u32> = HashMap::new();
-        let mut used: std::collections::HashSet<U16> = blocks.iter().map(|i| upper(&bname[i])).collect();
+        let mut cnt: HashMap<u16, u32> = HashMap::default();
+        let mut used: crate::fx::HashSet<U16> = blocks.iter().map(|i| upper(&bname[i])).collect();
         let mut sorted = blocks.clone();
         sorted.sort_by(|&a, &b| objs[a].0.partial_cmp(&objs[b].0).unwrap_or(std::cmp::Ordering::Equal));
         for b in sorted {
@@ -827,9 +840,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
     }
     // đối tượng của từng khối
-    let mut owner_of: HashMap<u64, f64> = HashMap::new();
+    let mut owner_of: HashMap<u64, f64> = HashMap::default();
     for &b in &blocks { for v in garr(&objs[b].1, K::owned).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(h) = v { owner_of.insert(hk(*h), objs[b].0); } } }
-    let mut kids: HashMap<Option<u64>, Vec<usize>> = HashMap::new();
+    let mut kids: HashMap<Option<u64>, Vec<usize>> = HashMap::default();
     for (i, (h, o)) in objs.iter().enumerate() {
         if !matches!(gv(o, K::ent), Some(Val::B(true))) { continue; }
         let key = if let Some(&ob) = owner_of.get(&hk(*h)) { Some(Some(hk(ob))) }
@@ -843,9 +856,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(b) = bh {
             if let Some(ow) = garr(&objs[b].1, K::owned) {
                 if !ow.is_empty() {
-                    let set: std::collections::HashSet<usize> = list.iter().cloned().collect();
+                    let set: crate::fx::HashSet<usize> = list.iter().cloned().collect();
                     let mut o2: Vec<usize> = ow.iter().filter_map(|v| if let Val::N(h) = v { idx.get(&hk(*h)).cloned() } else { None }).filter(|i| set.contains(i)).collect();
-                    if !o2.is_empty() { if o2.len() < list.len() { let s2: std::collections::HashSet<usize> = o2.iter().cloned().collect(); o2.extend(list.iter().cloned().filter(|i| !s2.contains(i))); } return o2; } // list còn có bản ghi BLOCK / ENDBLK, không nằm trong danh sách sở hữu
+                    if !o2.is_empty() { if o2.len() < list.len() { let s2: crate::fx::HashSet<usize> = o2.iter().cloned().collect(); o2.extend(list.iter().cloned().filter(|i| !s2.contains(i))); } return o2; } // list còn có bản ghi BLOCK / ENDBLK, không nằm trong danh sách sở hữu
                 }
             }
         }
@@ -856,12 +869,12 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let psb = get(ps_h);
     let mut uns = Unsup { list: Vec::new() };
     let mut sfs: Vec<usize> = Vec::new();
-    let mut dbc: HashMap<u64, f64> = HashMap::new();
-    for (h, o) in objs.iter() { if gtype(o) == "DBCOLOR" { if let Some(rgb) = gobj(o, K::cmc).and_then(|c| gn(c, K::rgb)) { dbc.insert(hk(*h), rgb); } } }
+    let mut dbc: HashMap<u64, f64> = HashMap::default();
+    for (h, o) in misc.iter().copied() { if gtype(o) == "DBCOLOR" { if let Some(rgb) = gobj(o, K::cmc).and_then(|c| gn(c, K::rgb)) { dbc.insert(hk(*h), rgb); } } }
     // kiểu đường đôi → mã nhóm (như dwg.js toRec MLINE): dấu AcDbMlineStyle, tên, cờ, màu tô, số đường, từng đường: lệch, màu, nét
-    let lt_ord: Vec<U16> = objs.iter().find(|(_, o)| gtype(o) == "LTYPE_CONTROL").and_then(|(_, o)| garr(o, K::items)).map(|a| a.iter().filter_map(|v| if let Val::N(h) = v { lt_name.get(&hk(*h)).cloned() } else { None }).collect()).unwrap_or_default();
-    let mut mls: HashMap<u64, G> = HashMap::new();
-    for (h, o) in objs.iter() {
+    let lt_ord: Vec<U16> = misc.iter().copied().find(|(_, o)| gtype(o) == "LTYPE_CONTROL").and_then(|(_, o)| garr(o, K::items)).map(|a| a.iter().filter_map(|v| if let Val::N(h) = v { lt_name.get(&hk(*h)).cloned() } else { None }).collect()).unwrap_or_default();
+    let mut mls: HashMap<u64, G> = HashMap::default();
+    for (h, o) in misc.iter().copied() {
         if gtype(o) != "MLINESTYLE" { continue; }
         let col = |c: Option<&Obj>, g: &mut G| { let i = c.and_then(|c| gn(c, K::idx)).unwrap_or(256.0); g.push((62, GV::N(i))); if let Some(t) = c.and_then(|c| gn(c, K::tc)) { g.push((420, GV::N(t))); } };
         let mut g: G = vec![(100, GV::I(lit("AcDbMlineStyle"))), (2, GV::S(name_of(o)))]; if let Some(s) = gstr(o, K::desc) { let t = s16(s, cp); if !t.is_empty() { g.push((3, GV::S(t))); } } for (c, k) in [(51, K::a1), (52, K::a2)] { if let Some(a) = gn(o, k) { if (a - std::f64::consts::FRAC_PI_2).abs() > 1e-12 { g.push((c, GV::N(a.to_degrees()))); } } }
@@ -879,8 +892,8 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         mls.insert(hk(*h), g);
     }
     // Khối động: có đồ thị đánh giá → INSERT có từ điển mở rộng chứa AcDbBlockRepresentation
-    let has_graph = objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_EVALUATION_GRAPH" | "ACDBASSOC2DCONSTRAINTGROUP" | "ACDBASSOCVARIABLE" | "SPATIAL_FILTER")); // khối động hoặc ràng buộc hình học
-    let mut dynx: HashMap<u64, f64> = HashMap::new();
+    let has_graph = misc.iter().copied().any(|(_, o)| matches!(gtype(o), "ACAD_EVALUATION_GRAPH" | "ACDBASSOC2DCONSTRAINTGROUP" | "ACDBASSOCVARIABLE" | "SPATIAL_FILTER")); // khối động hoặc ràng buộc hình học
+    let mut dynx: HashMap<u64, f64> = HashMap::default();
     if has_graph {
         for (h, o) in objs.iter() {
             if gtype(o) != "INSERT" { continue; }
@@ -890,7 +903,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
     }
     // DWG ≤ 2007: mã đỉnh đa tuyến (ràng buộc hình học trỏ tới) cất ở từ điển mở rộng → XRECORD ACAD_XREC_ROUNDTRIP: 102 = VERTEXIDENTIFIER, 310 = [n + 1, mã…]
-    let mut vids: HashMap<u64, Vec<f64>> = HashMap::new();
+    let mut vids: HashMap<u64, Vec<f64>> = HashMap::default();
     if has_graph && ver < crate::R2010 {
         for (h, o) in objs.iter() {
             if gtype(o) != "LWPOLYLINE" { continue; }
@@ -940,7 +953,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         blks.set(key, (nm, base, es));
     }
     let mut layouts: Vec<(U16, f64, f64, f64, f64, U16, Vec<f64>, U16, Option<(Vec<U16>, Vec<f64>)>)> = Vec::new();
-    for (_, o) in objs.iter() {
+    for (_, o) in misc.iter().copied() {
         let named = gtype(o) == "PLOTSETTINGS"; if gtype(o) != "LAYOUT" && !named { continue; }
         // phần còn lại của thiết lập trang: 4 chuỗi rồi 7 số, sau cùng là in độ trong suốt (dữ liệu mở rộng; -1: không ghi)
         let plt = garr(o, K::plt).map(|a| {
@@ -1023,14 +1036,14 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
         if let Some(x) = n("DIMDEC") { if ok(x) && (0.0..=8.0).contains(&x) { hd.push(("$DIMDEC", vec![("70", GV::N(x))])); } }
     }
-    if let Some(f) = objs.iter().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }
+    if let Some(f) = misc.iter().copied().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }
     for (nm0, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH")] { // biến lưu theo bản vẽ: AcDbVariableDictionary → DICTIONARYVAR
-        if let Some(x) = objs.iter().find_map(|(_, o)| {
+        if let Some(x) = misc.iter().copied().find_map(|(_, o)| {
             if gtype(o) != "DICTIONARY" { return None; } let (nm, it) = (garr(o, K::names)?, garr(o, K::items)?);
-            nm.iter().zip(it.iter()).find_map(|(a, b)| match (a, b) { (Val::S(t), Val::N(x)) if s16(t, cp) == lit(nm0) => Some(*x), _ => None })
+            nm.iter().zip(it.iter()).find_map(|(a, b)| match (a, b) { (Val::S(t), Val::N(x)) if is_name(t, nm0, cp) => Some(*x), _ => None })
         }) { if let Some(i) = get(Some(x)).filter(|&i| gtype(&objs[i].1) == "DICTIONARYVAR") { hd.push((hn, vec![("1", GV::S(name_of(&objs[i].1)))])); } }
     }
-    if let Some(f) = objs.iter().find_map(|(_, o)| if gtype(o) == "RASTERVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$IMAGEFRAME_", vec![("70", GV::N(f))])); }
+    if let Some(f) = misc.iter().copied().find_map(|(_, o)| if gtype(o) == "RASTERVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$IMAGEFRAME_", vec![("70", GV::N(f))])); }
     out.u8(18); out.u32(hd.len() as u32);
     for (k, fields) in &hd {
         out.str16(&lit(k));
@@ -1047,8 +1060,8 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     {
         let num = |o: &Obj, k: K| -> f64 { gn(o, k).filter(|x| x.is_finite()).unwrap_or(0.0) };
         let st = |o: &Obj, k: K| -> U16 { gstr(o, k).map(|s| s16(s, cp)).unwrap_or_default() };
-        let mut tbl: Vec<(&'static str, G)> = Vec::new(); let mut grp: std::collections::HashSet<u64> = std::collections::HashSet::new();
-        for (h, o) in objs.iter() {
+        let mut tbl: Vec<(&'static str, G)> = Vec::new(); let mut grp: crate::fx::HashSet<u64> = crate::fx::HashSet::default();
+        for (h, o) in misc.iter().copied() {
             match gtype(o) {
                 "STYLE" => tbl.push(("STYLE", vec![(5, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(num(o, K::flags))), (40, GV::N(num(o, K::ht))), (41, GV::N(num(o, K::wf))),
                     (50, GV::N(num(o, K::obl).to_degrees())), (71, GV::N(num(o, K::fl))), (42, GV::N(num(o, K::ph))), (3, GV::S(st(o, K::src))), (4, GV::S(st(o, K::desc)))])),
@@ -1078,7 +1091,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             }
         }
         if !grp.is_empty() {
-            for (h, o) in objs.iter() {
+            for (h, o) in misc.iter().copied() {
                 if gtype(o) != "DICTIONARY" { continue; }
                 let (Some(nm), Some(it)) = (garr(o, K::names), garr(o, K::items)) else { continue };
                 if !it.iter().any(|v| matches!(v, Val::N(x) if grp.contains(&hk(*x)))) { continue; }
@@ -1095,7 +1108,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     // Khối động: đồ thị + tham số + hành động (cặp mã như DXF), từ điển có tên, XRECORD giá trị tham số theo tham chiếu (1071, 70 = 25, 70 = phiên bản)
     if has_graph {
         let mut recs: Vec<(U16, G)> = Vec::new();
-        for (h, o) in objs.iter() {
+        // từ điển có tên của bản vẽ (con của từ điển gốc) mà không mục nào là từ điển, XRECORD hay đối tượng khối động: không ai tra tới, có tệp chứa hàng trăm nghìn mục
+        let root: Vec<u64> = misc.iter().copied().filter(|(_, o)| gtype(o) == "DICTIONARY" && gnum(o, K::owner) == 0.0).map(|(h, _)| hk(*h)).collect();
+        for (h, o) in misc.iter().copied() {
             let t = gtype(o);
             let head = |g: &mut G| { g.push((5, GV::S(hex(*h)))); g.push((330, GV::S(hex(gnum(o, K::owner))))); };
             if crate::dynblk::wanted(t) {
@@ -1107,6 +1122,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             } else if t == "DICTIONARY" {
                 let (Some(nm), Some(it)) = (garr(o, K::names), garr(o, K::items)) else { continue };
                 if nm.is_empty() { continue; }
+                if root.contains(&hk(gnum(o, K::owner))) && !it.iter().any(|v| matches!(v, Val::N(x) if get(Some(*x)).map_or(false, |i| { let t = gtype(&objs[i].1); t == "DICTIONARY" || t == "XRECORD" || crate::dynblk::wanted(t) }))) { continue; }
                 let mut g: G = Vec::new(); head(&mut g);
                 for (a, b) in nm.iter().zip(it.iter()) { if let (Val::S(tn), Val::N(x)) = (a, b) { g.push((3, GV::S(s16(tn, cp)))); g.push((350, GV::S(hex(*x)))); } }
                 recs.push((lit("DICTIONARY"), g));
@@ -1146,7 +1162,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     // Trạng thái hiển thị (BLOCKVISIBILITYPARAMETER) → [{name, all, states:[{name, vis}]}] như bộ đọc DXF
     {
         let mut vps: Vec<(U16, Vec<U16>, Vec<(U16, Vec<U16>)>)> = Vec::new();
-        for (_, o) in objs.iter() {
+        for (_, o) in misc.iter().copied() {
             if gtype(o) != "BLOCKVISIBILITYPARAMETER" { continue; }
             let Some(a) = garr(o, K::g) else { continue };
             let (mut name, mut all, mut states): (U16, Vec<U16>, Vec<(U16, Vec<U16>)>) = (Vec::new(), Vec::new(), Vec::new());

@@ -14,6 +14,7 @@ use std::collections::HashMap;
 
 #[cfg(target_arch = "wasm32")]
 mod alloc;
+mod fx;
 #[cfg(target_arch = "wasm32")]
 #[global_allocator]
 static ALLOC: alloc::Alloc = alloc::Alloc;
@@ -1684,9 +1685,9 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
    11 chữ ANSI: u32 độ dài + byte · 12 chữ UTF-16: u32 số ký tự, (đệm tới vị trí chẵn), ký tự
    16 chữ Latin-1 (được đánh số theo thứ tự xuất hiện) · 17 u32: chữ Latin-1 đã gặp
    13 byte: u32 độ dài + byte · 14 điểm {x,y} · 15 điểm {x,y,z} */
-pub struct Out { pub buf: Vec<u8>, types: HashMap<String, u32>, strs: HashMap<Vec<u16>, u32> }
+pub struct Out { pub buf: Vec<u8>, types: fx::HashMap<String, u32>, strs: fx::HashMap<Vec<u16>, u32> }
 impl Out {
-    pub fn new(cap: usize) -> Self { Out { buf: Vec::with_capacity(cap), types: HashMap::new(), strs: HashMap::new() } }
+    pub fn new(cap: usize) -> Self { Out { buf: Vec::with_capacity(cap), types: Default::default(), strs: Default::default() } }
     pub(crate) fn u8(&mut self, x: u8) { self.buf.push(x); }
     pub(crate) fn u32(&mut self, x: u32) { self.buf.extend_from_slice(&x.to_le_bytes()); }
     pub(crate) fn f64(&mut self, x: f64) { self.buf.extend_from_slice(&x.to_le_bytes()); }

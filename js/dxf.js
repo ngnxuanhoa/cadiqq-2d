@@ -56,7 +56,7 @@
   /* ----- Chuyển bản ghi → entity ----- */
   // giá trị mã nhóm: chữ (bộ đọc JS) hoặc số (bộ đọc Rust, bộ đọc DWG). parseFloat/parseInt trên số phải đổi số → chữ → số: chậm
   const pf = (v) => (typeof v === 'number' ? v : parseFloat(v));
-  const pi = (v) => (typeof v === 'number' ? Math.trunc(v) : parseInt(v, 10));
+  const pi = (v) => (typeof v === 'number' ? Math.trunc(v) : v === '0' ? 0 : parseInt(v, 10)); // '0': giá trị mặc định khi thiếu mã, gặp ở hầu hết đối tượng
   const gv = (rec, code, def) => { const g = rec.g; for (let i = 0; i < g.length; i++) { const x = g[i]; if (x[0] === code) return x[1]; } return def; }; // vòng chỉ số: nhanh hơn for…of + tách mảng nhiều lần
   const gn = (rec, code, def = 0) => { const v = gv(rec, code); return v === undefined ? def : pf(v); };
   const gAll = (rec, code) => rec.g.filter((x) => x[0] === code).map((x) => x[1]);
@@ -76,13 +76,15 @@
   const pt = (rec, cx) => ({ x: gn(rec, cx), y: gn(rec, cx + 10) });
 
   function common(rec) {
-    const o = { layer: (gv(rec, 8, '0') || '0').trim() };
-    const c = gv(rec, 62); o.color = c === undefined ? 'BYLAYER' : (pi(c) === 256 ? 'BYLAYER' : (pi(c) === 0 ? 'BYBLOCK' : Math.abs(pi(c))));
-    const tc = gv(rec, 420); if (tc !== undefined) o.color = '#' + pi(tc).toString(16).padStart(6, '0');
-    const lt = gv(rec, 6); o.lt = lt ? lt.trim().toUpperCase() : 'BYLAYER'; if (o.lt === 'BYBLOCK') o.lt = 'BYLAYER';
-    const lw = gv(rec, 370); o.lw = lw === undefined ? -1 : (pi(lw) >= 0 ? pi(lw) / 100 : -1);
-    const ta = gv(rec, 440); if (ta !== undefined) { const u = pi(ta) >>> 0, k = u >>> 24; if (k === 1) o.tr = 'BYBLOCK'; else if (k === 2 || k === 3) o.tr = Math.min(90, Math.round((1 - (u & 255) / 255) * 100)); } // độ trong suốt
-    const lts = gn(rec, 48, 1); if (lts > 0 && Math.abs(lts - 1) > 1e-12) o.lts = lts; // tỉ lệ nét riêng của đối tượng
+    let l8, c, tc, lt, lw, ta, l48; const g = rec.g; // lần gặp đầu tiên của từng mã, một lượt
+    for (let i = 0; i < g.length; i++) switch (g[i][0]) { case 8: if (l8 === undefined) l8 = g[i][1]; break; case 62: if (c === undefined) c = g[i][1]; break; case 420: if (tc === undefined) tc = g[i][1]; break; case 6: if (lt === undefined) lt = g[i][1]; break; case 370: if (lw === undefined) lw = g[i][1]; break; case 440: if (ta === undefined) ta = g[i][1]; break; case 48: if (l48 === undefined) l48 = g[i][1]; break; default: }
+    const o = { layer: (l8 || '0').trim() };
+    o.color = c === undefined ? 'BYLAYER' : (pi(c) === 256 ? 'BYLAYER' : (pi(c) === 0 ? 'BYBLOCK' : Math.abs(pi(c))));
+    if (tc !== undefined) o.color = '#' + pi(tc).toString(16).padStart(6, '0');
+    o.lt = lt ? lt.trim().toUpperCase() : 'BYLAYER'; if (o.lt === 'BYBLOCK') o.lt = 'BYLAYER';
+    o.lw = lw === undefined ? -1 : (pi(lw) >= 0 ? pi(lw) / 100 : -1);
+    if (ta !== undefined) { const u = pi(ta) >>> 0, k = u >>> 24; if (k === 1) o.tr = 'BYBLOCK'; else if (k === 2 || k === 3) o.tr = Math.min(90, Math.round((1 - (u & 255) / 255) * 100)); } // độ trong suốt
+    const lts = l48 === undefined ? 1 : pf(l48); if (lts > 0 && Math.abs(lts - 1) > 1e-12) o.lts = lts; // tỉ lệ nét riêng của đối tượng
     return o;
   }
   /** Xử lý trục pháp tuyến (OCS) khi extrusion Z = -1 (phổ biến với đối tượng đối xứng gương) */
@@ -128,12 +130,13 @@
     if (rec.type === 'SPLINE' && L.length < n && L.length + e.deg === n) L.push(...L.slice(0, e.deg)); return L.length === n && L.every((z) => isFinite(z)) ? L : null;
   }
   const range = (Z) => { let lo = Infinity, hi = -Infinity; for (const z of Z) { if (z < lo) lo = z; if (z > hi) hi = z; } return hi >= lo && hi < 1e15 && lo > -1e15 && (Math.abs(lo) > 1e-9 || Math.abs(hi) > 1e-9) ? [lo, hi] : null; };
+  const FLAT = new Set('LINE CIRCLE ARC ELLIPSE POINT MTEXT TEXT INSERT LWPOLYLINE POLYLINE HATCH SOLID TRACE DIMENSION TOLERANCE'.split(' ')), OCSZ = new Set('CIRCLE ARC TEXT INSERT LWPOLYLINE POLYLINE HATCH SOLID TRACE'.split(' '));
   function elevOf(rec) {
     if (rec.type === 'POLYLINE' && (pi(gv(rec, 70, '0')) || 0) & 8) return range(rec.vertices.map((v) => gn(v, 30, 0)));
     if (rec.type === '3DFACE') return range([30, 31, 32, 33].map((c) => gn(rec, c, 0)));
     if (rec.type === 'SPLINE' || rec.type === 'LEADER') { let lo = Infinity, hi = -Infinity; for (const x of rec.g) if (x[0] === 30 || (x[0] === 31 && rec.type === 'SPLINE')) { const z = pf(x[1]); if (z < lo) lo = z; if (z > hi) hi = z; } return hi >= lo && hi < 1e15 && lo > -1e15 && (Math.abs(lo) > 1e-9 || Math.abs(hi) > 1e-9) ? [lo, hi] : null; } // thấp nhất, cao nhất
-    if (!/^(LINE|CIRCLE|ARC|ELLIPSE|POINT|MTEXT|TEXT|INSERT|LWPOLYLINE|POLYLINE|HATCH|SOLID|TRACE|DIMENSION|TOLERANCE)$/.test(rec.type) || (rec.type === 'POLYLINE' && gn(rec, 70, 0) & 88)) return null; let a = gn(rec, 30, gn(rec, 38, 0)), b = rec.type === 'LINE' ? gn(rec, 31, 0) : a;
-    if (!isFinite(a) || !isFinite(b) || (Math.abs(a) <= 1e-9 && Math.abs(b) <= 1e-9)) return null; if (!(Math.abs(a) < 1e15 && Math.abs(b) < 1e15)) return null; if (/^(CIRCLE|ARC|TEXT|INSERT|LWPOLYLINE|POLYLINE|HATCH|SOLID|TRACE)$/.test(rec.type) && gn(rec, 230, 1) < 0) { a = -a; b = -b; } return [a, b];
+    if (!FLAT.has(rec.type) || (rec.type === 'POLYLINE' && gn(rec, 70, 0) & 88)) return null; let a = gn(rec, 30, gn(rec, 38, 0)), b = rec.type === 'LINE' ? gn(rec, 31, 0) : a;
+    if (!isFinite(a) || !isFinite(b) || (Math.abs(a) <= 1e-9 && Math.abs(b) <= 1e-9)) return null; if (!(Math.abs(a) < 1e15 && Math.abs(b) < 1e15)) return null; if (OCSZ.has(rec.type) && gn(rec, 230, 1) < 0) { a = -a; b = -b; } return [a, b];
   }
   /** Tròn, cung, elip, đa tuyến phẳng có pháp tuyến không song song trục Z → hình chiếu đúng, kèm cao độ; null: nằm ngang */
   function tilted(rec, o) {
@@ -154,7 +157,7 @@
     if (pi(gv(rec, 60, '0')) === 1) { // đối tượng ẩn (mã 60 = 1) — trừ đối tượng của tham số hiển thị (ẩn theo trạng thái hiện hành của định nghĩa khối)
       const hh = ctx.visKeep && String(gv(rec, 5, '') || '').trim().toUpperCase(); if (!hh || !ctx.visKeep.has(hh)) return []; ctx.visOff.add(hh);
     }
-    if (/^(CIRCLE|ARC|ELLIPSE|LWPOLYLINE)$/.test(rec.type)) { const e = tilted(rec, o); if (e) return [e]; }
+    if (rec.type === 'LWPOLYLINE' || rec.type === 'CIRCLE' || rec.type === 'ARC' || rec.type === 'ELLIPSE') { const e = tilted(rec, o); if (e) return [e]; }
     switch (rec.type) {
       case 'IMAGE': { const e = CAD.Image && CAD.Image.fromRec(rec, ctx.imgs && ctx.imgs.get(String(gv(rec, 340, '')).trim().toUpperCase())); if (e) return [Object.assign(o, e)]; ctx.unsupported.IMAGE = (ctx.unsupported.IMAGE || 0) + 1; return []; }
       case 'MULTILEADER': case 'MLEADER': { const e = CAD.MLeader && CAD.MLeader.fromRec(rec, ctx.hn || (ctx.hn = handleNames(ctx.r))); if (e) return [Object.assign(o, e)]; ctx.unsupported.MULTILEADER = (ctx.unsupported.MULTILEADER || 0) + 1; return []; }
@@ -424,7 +427,7 @@
   function sortEnts(doc, r, hmap) {
     const T = (r.tblObjs || []).filter((o) => o.type === 'SORTENTSTABLE' && o.g.some((x) => x[0] === 331)); if (!T.length) return; const num = (v) => parseInt(String(v).trim(), 16), K = new Map();
     for (const o of T) { let e = null; for (const [c, v] of o.g) { if (c === 331) e = String(v).trim().toUpperCase(); else if (c === 5 && e) { const k = num(v); if (k > 0 && k !== num(e)) K.set(e, k); e = null; } } } if (!K.size) return;
-    const key = new Map(); for (const [h, e] of hmap) key.set(e, K.has(h) ? K.get(h) : num(h));
+    const key = new Map(); for (const [h, e] of hmap) key.set(e, K.get(h) || parseInt(h, 16));
     for (const L of [doc.model, ...doc.layouts.map((l) => l.ents)]) { let last = -1, ch = false, pv = -1; const A = L.map((e, i) => { const k = key.has(e) ? (last = key.get(e)) : last; if (k < pv) ch = true; pv = k; return [k, i, e]; }); if (!ch) continue; A.sort((a, b) => a[0] - b[0] || a[1] - b[1]); A.forEach((x, i) => { L[i] = x[2]; }); }
   }
   /** Tra tên theo handle: kiểu MLEADER, kiểu chữ, khối, nhãn thuộc tính của khối */

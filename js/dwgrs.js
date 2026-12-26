@@ -65,8 +65,17 @@
     const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength); let p = 0;
     const names = []; // chữ Latin-1 theo thứ tự xuất hiện
     const strs = []; // chữ lặp lại (tên lớp, kiểu đường, khối…)
+    const W = buf.byteOffset & 1 ? null : new Uint16Array(buf.buffer, buf.byteOffset, buf.byteLength >> 1);
     const u16 = (n) => {
       if (p & 1) p++;
+      if (n <= 8 && W) { // handle, tên ngắn: rất nhiều, khỏi tạo mảng tạm cho từng chuỗi
+        const i = p >> 1; p += n * 2; const f = String.fromCharCode;
+        switch (n) {
+          case 0: return ''; case 1: return f(W[i]); case 2: return f(W[i], W[i + 1]); case 3: return f(W[i], W[i + 1], W[i + 2]); case 4: return f(W[i], W[i + 1], W[i + 2], W[i + 3]);
+          case 5: return f(W[i], W[i + 1], W[i + 2], W[i + 3], W[i + 4]); case 6: return f(W[i], W[i + 1], W[i + 2], W[i + 3], W[i + 4], W[i + 5]);
+          case 7: return f(W[i], W[i + 1], W[i + 2], W[i + 3], W[i + 4], W[i + 5], W[i + 6]); default: return f(W[i], W[i + 1], W[i + 2], W[i + 3], W[i + 4], W[i + 5], W[i + 6], W[i + 7]);
+        }
+      }
       const a = new Uint16Array(buf.buffer, buf.byteOffset + p, n); p += n * 2;
       if (n <= 8192) return String.fromCharCode.apply(null, a);
       let s = ''; for (let k = 0; k < n; k += 8192) s += String.fromCharCode.apply(null, a.subarray(k, Math.min(n, k + 8192))); return s;

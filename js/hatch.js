@@ -392,7 +392,10 @@
    *  đồ thị giao của cả bản vẽ (rất chậm, có thể hết bộ nhớ). */
   let PC = null; // nét của từng đối tượng, dùng chung cho mọi khung dò của một lần tìm (khối lớn: bung lại rất lâu)
   const primsOf = (e, doc) => { if (!PC) return E.prims(e, doc); let r = PC.get(e); if (!r) { r = E.prims(e, doc); PC.set(e, r); } return r; };
-  function findBoundary(doc, pt, ents, opt) { const old = PC; PC = new Map(); try { return findGap(doc, pt, ents, opt); } finally { PC = old; } }
+  let LC = null; // các nét nối khe đã tính (cùng danh sách đối tượng, cùng khe)
+  /** Nhiều lần dò liên tiếp mà đối tượng biên không đổi: tính nét và nét nối khe một lần */
+  function sharing(f) { if (PC) return f(); PC = new Map(); LC = []; try { return f(); } finally { PC = LC = null; } }
+  function findBoundary(doc, pt, ents, opt) { return sharing(() => findGap(doc, pt, ents, opt)); }
   function findGap(doc, pt, ents, opt) {
     const tol = opt && opt.gap; if (!(tol > 0)) return findPlain(doc, pt, ents, opt);
     const a = findPlain(doc, pt, ents, opt), big = findBoundary.tooBig, b = findPlain(doc, pt, ents, opt, tol); if (!b) { findBoundary.tooBig = findBoundary.tooBig || (a ? 0 : big); return a; } findBoundary.tooBig = 0;
@@ -401,6 +404,10 @@
   /** Các nét nối khe hở không quá tol (HPGAPTOL): từ mỗi đầu nét lơ lửng, kéo dài tới nét khác (tới 2·tol như AutoCAD) hoặc tới chỗ gặp phần kéo dài của đầu kia,
    *  không được thì nối thẳng sang đầu kia hay sang chỗ gần nhất. → các đối tượng tạm không có id (đoạn, cung) */
   function gapLinks(ents, tol, doc) {
+    const c = LC && LC.find((x) => x.tol === tol && x.doc === doc && x.ents.length === ents.length && x.ents.every((e, i) => e === ents[i])); if (c) return c.out;
+    const out = gapLinksOf(ents, tol, doc); if (LC) { if (LC.length > 15) LC.shift(); LC.push({ ents: ents.slice(), tol, doc, out }); } return out;
+  }
+  function gapLinksOf(ents, tol, doc) {
     const P = [], V = new Map(), key = (p) => Math.round(p.x * 1e5) + ',' + Math.round(p.y * 1e5), lim = findBoundary.MAXP;
     for (const e of ents) for (const q of primsOf(e, doc)) { if (q.k === 'C') { P.push(q); continue; } if (q.k === 'L' && G.dist(q.a, q.b) < 1e-9) continue; P.push(q); if (P.length > lim) return []; }
     const endsOf = (q) => (q.k === 'L' ? [q.a, q.b] : [G.polar(q.c, q.a1, q.r), G.polar(q.c, q.a2, q.r)]);
@@ -910,7 +917,8 @@
   }
   /** Đảo đã lấp nằm cùng đối tượng (khối, vùng) với một biên còn dùng: dò lại từ biên sẽ gặp lại đảo đó. Đánh dấu bằng một điểm
    *  (rm: 1) trong lòng đảo, nằm cùng danh sách điểm chọn nên đi theo khối, theo phép biến đổi và được lưu cùng tệp. → true nếu liên kết đúng */
-  function fillIslands(h, byId, doc) {
+  function fillIslands(h, byId, doc) { return sharing(() => fillIslandsIn(h, byId, doc)); }
+  function fillIslandsIn(h, byId, doc) {
     if (linkOk(h, byId, doc)) return true; const a = h.assoc; if (!a || !(a.seeds || []).length) return false;
     const ents = linkEnts(a, byId).filter(Boolean), have = h.loops.filter((l) => !isText(l)).map(shape), S0 = JSON.stringify([a.seeds, a.outer, a.src]), skip = [];
     { // điểm chọn của từng vùng có thể rơi đúng vào đảo đã lấp: dời ra sát biên ngoài của vùng, nơi dò lại gặp đúng biên đó

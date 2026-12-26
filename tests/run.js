@@ -4768,6 +4768,24 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const w0 = console.warn; console.warn = () => {}; try { let a = play(1, 1, (p) => { if (p.st === 'bake' && p.left < 20) p.on({ t: 'gerr', msg: 'thử' }); }); ok(a.p.dead && a.p.why === 'thử' && !a.g.end, 'luồng nền lỗi: bỏ, không ghép dở'); a = play(1, 1, (p) => { if (p.g) p.g.atlas.glyph = () => null; }); ok(a.p.dead && !a.g.end, 'atlas chữ đầy: bỏ'); a = play(1, 1, (p) => { p.t -= 40000; }); ok(a.p.late() || a.g.end, 'nhận ra luồng nền treo'); } finally { console.warn = w0; } }
     CAD.Image.setLoader(null, null); CAD.SHX.setLoader(null, null); delete ctx.OffscreenCanvas;
   }
+  // 1.6.70: rút ngắn khâu đọc tệp lớn
+  {
+    console.log('— 1.6.70: đọc tệp lớn nhanh hơn');
+    const P = (x, y) => ({ x, y }), A = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, d = new CAD.Doc(); CAD.curDoc = d;
+    const names = ['A', 'BC', 'DEF', 'GHIJ', 'KLMNO', 'PQRSTU', 'VWXYZ12', 'ĐƯỜNG_ỐNG'.slice(0, 8), 'LỚP DÀI 9', 'TÊN LỚP DÀI HƠN NHIỀU']; for (const n of names) d.layers.push({ name: n, color: 3, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true });
+    names.forEach((n, i) => { d.add({ ...A, type: 'line', p1: P(i, 0), p2: P(i, 5), layer: n, color: i % 2 ? 1 + i : '#1234ab', lw: i % 3 ? 0.25 : -1, ...(i % 4 ? {} : { lts: 2.5, tr: 40 }) }); d.add({ ...A, type: 'text', p: P(i, 9), h: 1, rot: 0, text: n, layer: n }); });
+    d.blockVer = 1; d.blocks.CUA = { name: 'CUA', base: P(0, 0), ents: [{ ...A, type: 'line', p1: P(0, 0), p2: P(10, 0), bk: 'a' }, { ...A, type: 'line', p1: P(10, 0), p2: P(10, 5), bk: 'b' }], dyn: { vis: { name: 'Kiểu', states: [{ name: 'Đủ', hide: [] }, { name: 'Một', hide: ['b'] }] } } }; d.add({ ...A, type: 'insert', name: 'CUA', p: P(30, 0), sx: 1, sy: 1, rot: 0, dyn: { vis: 'Một' } });
+    const by = new Uint8Array(CAD.DWG.write(d, { version: 'AC1032' })), C = CAD.DWG.container18(by), lazy = (k) => typeof (Object.getOwnPropertyDescriptor(C, k) || {}).get === 'function';
+    ok(['header', 'classes', 'handles', 'objects'].every(lazy), 'mở vỏ tệp: chưa giải nén phần nào'); const ob = C.objects; ok(!lazy('objects') && lazy('header') && ob === C.objects && ob.length > 100 && Buffer.compare(Buffer.from(ob), Buffer.from(C.read('AcDb:AcDbObjects'))) === 0, 'giải nén phần được hỏi, một lần');
+    const r = CAD.DWG.parse(by), O = new Map((r.dynObjs || []).map((o) => [o.g.find((q) => q[0] === 5)[1], o])), dic = [...O.values()].filter((o) => o.type === 'DICTIONARY'); ok(dic.length > 0, 'từ điển của khối động còn đủ: ' + dic.length);
+    const root = dic.find((o) => /^0*$/.test(o.g.find((q) => q[0] === 330)[1])), rh = root && root.g.find((q) => q[0] === 5)[1]; ok(!root || dic.filter((o) => o.g.find((q) => q[0] === 330)[1] === rh).every((o) => o.g.some((q) => q[0] === 350 && O.has(q[1]))), 'từ điển chung không dẫn tới dữ liệu cần dùng: không chuyển sang');
+    const e2 = new CAD.Doc(); CAD.curDoc = e2; CAD.DXF.load(e2, by); const L2 = e2.model.filter((e) => e.type === 'line'), T2 = e2.model.filter((e) => e.type === 'text'); ok(names.every((n, i) => L2[i].layer === n && T2[i].text === n), 'tên 1–21 ký tự đọc đúng'); ok(names.every((n, i) => L2[i].color === (i % 2 ? 1 + i : '#1234ab') && L2[i].lw === (i % 3 ? 0.25 : -1) && (L2[i].lts || 1) === (i % 4 ? 1 : 2.5) && (L2[i].tr || 0) === (i % 4 ? 0 : 40)), 'màu, bề dày, tỉ lệ nét, độ trong suốt đọc đúng');
+    ok((e2.model.find((e) => e.type === 'insert').dyn || {}).vis === 'Một', 'giá trị khối động đọc đúng');
+    // dò đường bao nhiều lần liên tiếp: nét của từng đối tượng chỉ tính một lần, kết quả như cũ
+    const D = new CAD.Doc(); CAD.curDoc = D; D.blockVer = 1; D.blocks.K = { name: 'K', base: P(0, 0), ents: [{ ...A, type: 'line', p1: P(0, 0), p2: P(20, 0) }, { ...A, type: 'line', p1: P(20, 0), p2: P(20, 20) }, { ...A, type: 'line', p1: P(20, 20), p2: P(0, 20) }, { ...A, type: 'line', p1: P(0, 20), p2: P(0, 0) }, { ...A, type: 'circle', c: P(10, 10), r: 3 }] }; const ins = D.add({ ...A, type: 'insert', name: 'K', p: P(0, 0), sx: 1, sy: 1, rot: 0 });
+    const h = { ...A, id: 999, type: 'hatch', pat: 'SOLID', scale: 1, ang: 0, loops: [[P(0, 0), P(20, 0), P(20, 20), P(0, 20)].map((p) => ({ ...p, b: 0 }))], assoc: { seeds: [P(3, 3)], outer: [[ins.id]], src: [ins.id], sel: [], gap: 0.5 } }, by1 = new Map([[ins.id, ins]]), pr = CAD.E.prims; let n = 0; CAD.E.prims = (e, ...x) => { if (e === ins) n++; return pr(e, ...x); };
+    let k = false; try { k = CAD.Hatch.fillIslands(h, by1, D); } finally { CAD.E.prims = pr; } ok(k && h.assoc.seeds.some((q) => q.rm) && n <= 3, 'lấp đảo, nối khe: liên kết đúng, đối tượng biên bung ' + n + ' lần');
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
