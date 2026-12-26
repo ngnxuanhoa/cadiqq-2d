@@ -4874,6 +4874,19 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     CAD.curDoc = was;
   }
+  // 1.6.75: tính bậc thứ tự trong khối, hình bao cung, tên phông nhanh hơn, kết quả như cũ
+  {
+    console.log('— 1.6.75: tối ưu khâu chia nét, kết quả như cũ');
+    const was = CAD.curDoc, GL = CAD.GL, J = JSON.stringify, P = (x, y) => ({ x, y }), A0 = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, d = new CAD.Doc(); CAD.curDoc = d; d.blockVer = 1;
+    const mk = () => { const g = new GL.GLLayer(null, true); Object.assign(g, { fill: {}, img: {}, cross: {}, dashW: {}, txt: null }); return g; };
+    { // bậc thứ tự trong khối: vùng tô đè lên nét đứng trước
+      const g2 = mk(), sq = (x) => [P(x, 0), P(x + 3, 0), P(x + 3, 3)].map((q) => ({ ...q, b: 0 })), H = (x) => ({ ...A0, type: 'hatch', pat: 'SOLID', scale: 1, ang: 0, loops: [sq(x)] }), Ln = (x) => ({ ...A0, type: 'line', p1: P(x, 1), p2: P(x + 2, 1) }), bk = g2.baker(d, 0.1, 0, 0, () => 0, 0);
+      d.blocks.C = { name: 'C', base: P(0, 0), ents: [Ln(0), Ln(20), H(0), Ln(0), H(20), H(0), Ln(40)] }; d.blockVer++; ok(bk.levels({ ...A0, type: 'insert', name: 'C', p: P(0, 0), sx: 1, sy: 1, rot: 0 }) === 3, 'bậc thứ tự trong khối giữ nguyên');
+    }
+    { let bad = 0; for (let i = 0; i < 400; i++) { const a1 = (i * 0.37) % 6.283, a2 = (i * 1.91) % 6.283, e = { type: 'arc', c: P(i, -i), r: 1 + i % 7, a1, a2 }, b = G.bboxEmpty(); G.bboxAdd(b, G.polar(e.c, a1, e.r)); G.bboxAdd(b, G.polar(e.c, a2, e.r)); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; if (G.angOnArc(a, a1, a2)) G.bboxAdd(b, G.polar(e.c, a, e.r)); } if (J(b) !== J(CAD.E.bbox(e))) bad++; } ok(bad === 0, 'hình bao cung trùng từng bit với cách cũ'); }
+    ok(CAD.SHX.isShx('C:\\Phong\\ROMANS.SHX') && CAD.SHX.isShx('txt') && !CAD.SHX.isShx('arial.ttf') && !CAD.SHX.isShx(''), 'nhận tên phông nét');
+    CAD.curDoc = was;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

@@ -714,12 +714,14 @@
   };
 
   const hasTess = (e) => !!e.af || !!e.ldr; // đa tuyến mà mô-đun khác vẽ khác đi (REFEDIT phóng lệch, đường dẫn)
+  const QA = [0, 1, 2, 3].map((k) => k * Math.PI / 2), QC = QA.map(Math.cos), QS = QA.map(Math.sin); // bốn góc phần tư
   E.bbox = (e, doc) => {
     const b = G.bboxEmpty();
     if (e.type === 'circle') return { minx: e.c.x - e.r, miny: e.c.y - e.r, maxx: e.c.x + e.r, maxy: e.c.y + e.r };
     if (e.type === 'arc') {
-      G.bboxAdd(b, G.polar(e.c, e.a1, e.r)); G.bboxAdd(b, G.polar(e.c, e.a2, e.r));
-      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; if (G.angOnArc(a, e.a1, e.a2)) G.bboxAdd(b, G.polar(e.c, a, e.r)); }
+      const x = e.c.x, y = e.c.y, r = e.r, a1 = e.a1, sw = G.sweep(a1, e.a2), put = (c, s) => { const u = x + c * r, v = y + s * r; if (u < b.minx) b.minx = u; if (v < b.miny) b.miny = v; if (u > b.maxx) b.maxx = u; if (v > b.maxy) b.maxy = v; };
+      put(Math.cos(a1), Math.sin(a1)); put(Math.cos(e.a2), Math.sin(e.a2));
+      for (let k = 0; k < 4; k++) { const t = G.normAng(QA[k] - a1); if (t <= sw + 1e-9 || t >= G.TAU - 1e-9) put(QC[k], QS[k]); } // như G.angOnArc
       return b;
     }
     // đoạn thẳng, đa tuyến không cung: cùng các điểm E.tess trả về (đỉnh đầu đoạn đầu + đỉnh cuối mỗi đoạn khác 0), không tạo mảng

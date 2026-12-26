@@ -129,8 +129,9 @@
   const raw = new Map(); // tên → nội dung tệp (gửi cho luồng dựng hình)
   const fonts = new Map(); // tên thường (không đuôi) → phông | null (không có) | 'wait'
   const base = (f) => String(f || '').trim().replace(/^.*[\\/]/, '').toLowerCase();
-  const isShx = (f) => { const b = base(f); return !!b && (/\.shx$/.test(b) || !/\.\w{2,4}$/.test(b)); };
-  const key = (f) => base(f).replace(/\.shx$/, '');
+  const names = new Map(); // tên tệp như ghi trong kiểu chữ → [là phông nét, tên thường] (hỏi lại cho từng chữ)
+  const nameOf = (f) => { let q = names.get(f); if (!q) { const b = base(f); q = [!!b && (/\.shx$/.test(b) || !/\.\w{2,4}$/.test(b)), b.replace(/\.shx$/, '')]; if (names.size > 2000) names.clear(); names.set(f, q); } return q; };
+  const isShx = (f) => nameOf(f)[0], key = (f) => nameOf(f)[1];
   function register(name, u8) {
     const k = key(name);
     try { const F = parse(u8); F.file = k; if (F.kind === 'bigfont') fitBig(F); fonts.set(k, F); raw.set(k, u8); verN++; return F; } catch (e) { fonts.set(k, null); return null; }

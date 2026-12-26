@@ -1106,11 +1106,15 @@
       const ctrlBox = (x) => { const b = G.bboxEmpty(); for (const q of x.ctrl) { if (q.x < b.minx) b.minx = q.x; if (q.x > b.maxx) b.maxx = q.x; if (q.y < b.miny) b.miny = q.y; if (q.y > b.maxy) b.maxy = q.y; } return b; };
       const levelsOf = (xs, boxed) => SL.drain(levelsG(xs, boxed));
       const levelsG = function* (xs, boxed) {
-        if (!xs.some(isArea)) return { lv: null, n: 1 }; const lv = new Uint32Array(xs.length); let k = 0, B = [];
+        if (!xs.some(isArea)) return { lv: null, n: 1 }; const lv = new Uint32Array(xs.length); let k = 0, B = [], up = 0; // B: khung bao các đối tượng cùng bậc, chỉ tính tới up (khi có vùng tô cần so)
+        const boxOf = (x) => (!boxed ? null : x.type === 'spline' && !x.clipP ? ctrlBox(x) : CAD.Blocks.childBox(x, doc));
         for (let i = 0; i < xs.length; i++) {
-          if (SL.due()) yield; const x = xs[i], b = !boxed ? null : x.type === 'spline' && !x.clipP ? ctrlBox(x) : CAD.Blocks.childBox(x, doc);
-          if (isArea(x) && i && (!b || B.length > 1000 || B.some((q) => !(q.maxx < b.minx || q.minx > b.maxx || q.maxy < b.miny || q.miny > b.maxy)))) { k++; B = []; }
-          lv[i] = k; if (b) B.push(b);
+          if (SL.due()) yield; const x = xs[i];
+          if (i && isArea(x)) {
+            const b = boxOf(x); for (; b && up < i && B.length <= 1000; up++) { if (SL.due()) yield; const q = boxOf(xs[up]); if (q) B.push(q); }
+            if (!b || B.length > 1000 || B.some((q) => !(q.maxx < b.minx || q.minx > b.maxx || q.maxy < b.miny || q.miny > b.maxy))) { k++; B = []; up = i; }
+          }
+          lv[i] = k;
         }
         return { lv, n: k + 1 };
       };
