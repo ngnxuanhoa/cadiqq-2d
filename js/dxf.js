@@ -1080,6 +1080,7 @@
     const agAt = (x) => { const g = sec(x, 'AcDbXrecord'), pts = allPts(g, 10), f = g.filter((q) => q[0] === 70); return { p1: pts[0], p2: pts[1], flip: f.length > 2 && pi(f[f.length - 1][1]) === 1 }; };
     if (rawIns) mkRef.rawIns = rawIns; if (!byBlock.size && !rawIns) return null;
     // Giá trị theo tham chiếu: INSERT → từ điển mở rộng → AcDbBlockRepresentation → AppDataCache → ACAD_ENHANCEDBLOCKDATA → XRECORD theo id nút
+    const seen = new Map();
     function mkRef(rec, uName) {
       const brh = (r.blockReps || {})[String(uName).toUpperCase()]; const key = brh && r.blockRecords[brh]; const M = key && byBlock.get(key); if (!M) return null;
       let xd = null; for (let i = 0; i < rec.g.length; i++) if (rec.g[i][0] === 102 && rec.g[i][1] === '{ACAD_XDICTIONARY' && rec.g[i + 1] && rec.g[i + 1][0] === 360) { xd = rec.g[i + 1][1]; break; }
@@ -1104,6 +1105,7 @@
       if (D.ag) { const gvv = B.agDiff(M.blk, st, doc); if (Object.keys(gvv).length) v.gv = gvv; }
       // kiểm: hình tính lại = hình thể hiện *U (bỏ thuộc tính)
       const ub = doc.blocks[String(uName).toUpperCase()]; if (!ub) return null; const fake = { type: 'insert', name: M.blk.name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, dyn: v };
+      const mk = uName + '|' + M.blk.name + '|' + JSON.stringify(v), was = seen.get(mk); if (was !== undefined) return was ? { name: M.blk.name, v } : null; seen.set(mk, false); // nhiều tham chiếu cùng khối thể hiện, cùng giá trị: kiểm một lần
       const box = (L) => { let b = G.bboxEmpty(); for (const e of L) if (e.type !== 'attdef') b = G.bboxUnion(b, E.bbox(e, doc)); return b; };
       try {
         const fm = B.insMatrix(fake, M.blk); const mine = B.dynEnts(M.blk, fake, doc).map((x) => E.transform(E.clone(x), fm)); const b1 = box(mine), b2 = box(ub.ents);
@@ -1114,7 +1116,7 @@
         const same = () => { const L = new Map(); for (const x of ub.ents) if (x.type !== 'attdef') { if (!L.has(x.type)) L.set(x.type, []); L.get(x.type).push(E.bbox(x, doc)); } return mine.every((x) => { if (x.type === 'attdef') return true; const q = L.get(x.type), b = E.bbox(x, doc), i = q ? q.findIndex((c) => !far(b, c)) : -1; if (i < 0) return false; q.splice(i, 1); return true; }); };
         if (far(b1, b2) || mine.filter((x) => x.type !== 'attdef').length !== ub.ents.filter((x) => x.type !== 'attdef').length || !same()) { if (CAD.DXF.dynDbg) CAD.DXF.dynDbg(M.blk.name, uName, v, b1, b2, mine.length, ub.ents.length); return null; }
       } catch (err) { if (CAD.DXF.dynDbg) CAD.DXF.dynDbg(M.blk.name, uName, v, String(err)); return null; }
-      return { name: M.blk.name, v };
+      seen.set(mk, true); return { name: M.blk.name, v };
     }
     return mkRef;
   }
@@ -1544,7 +1546,7 @@
     // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
     for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
     const nCons = (r.dynObjs || []).some((o) => o.type === 'ACDBASSOC2DCONSTRAINTGROUP' || o.type === 'ACDBASSOCVARIABLE'), consVid = consKidV; const noteVid = (rec, e) => { const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); if (q.length === e.pts.length) consVid.set(e, q); }; // mã đỉnh: ràng buộc hình học trỏ tới cạnh đa tuyến
-    let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length;
+    let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length, peek = opts && opts.peek && !(h.$TILEMODE && pi(h.$TILEMODE[70]) === 0) ? opts.peek : null; // hiện dần trong lúc đọc (bản vẽ mở ở không gian mô hình)
     for (const rec of r.entities) {
       if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');
       if (pi(gv(rec, 67, '0')) === 1) { paperRecs.push(rec); continue; }
@@ -1552,7 +1554,7 @@
       for (const e of convert(rec, ctx)) {
         if (e.color === 'BYBLOCK') e.color = 7;
         if (e.type === 'pline' && e.pts.length < 2) continue;
-        doc.add(e, true); count++;
+        doc.add(e, true); count++; if (peek) peek(e);
         if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
       }
     }

@@ -1,11 +1,11 @@
 /* CADIQQ - Đọc DXF ở luồng nền (Web Worker): giao diện không bị treo khi mở bản vẽ lớn.
    Nhận { buf: ArrayBuffer }, đọc vào một Doc riêng bằng đúng bộ đọc CAD.DXF.load, rồi gửi về luồng chính:
-   'progress' (tiến độ), 'meta' (bảng layer, kiểu, layout...), 'block' (từng khối), 'ents' (đối tượng mô hình theo khúc), 'done'. Sau đó giữ bản vẽ để dựng hình bao và đỉnh GPU cùng luồng chính ('box', 'bake', 'fix': xem geo.js).
+   'progress' (tiến độ), 'pre' (hình sơ bộ để hiện dần, xem peek.js), 'meta' (bảng layer, kiểu, layout...), 'block' (từng khối), 'ents' (đối tượng mô hình theo khúc), 'done'. Sau đó giữ bản vẽ để dựng hình bao và đỉnh GPU cùng luồng chính ('box', 'bake', 'fix': xem geo.js).
    Mỗi khúc là chuỗi JSON: luồng chính giải mã từng khúc trong một tác vụ riêng nên vẫn phản hồi được. */
 /* global importScripts, OffscreenCanvas */
 'use strict';
 self.CAD = self.CAD || {};
-importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'shx.js', 'fonts.js', 'curves.js', 'rtree.js', 'glk-wasm.js', 'gl.js', 'hatch.js', 'geo.js', 'blocks.js', 'xclip.js', 'symbols.js', 'tolerance.js', 'image.js', 'ole.js', 'layout.js', 'pagesetup.js', 'doc.js', 'constraint.js', 'xref.js', 'acis.js', 'region.js', 'mtext.js', 'leader.js', 'mleader.js', 'dimbreak.js', 'dxf.js', 'dwg.js', 'dwgrs-wasm.js', 'dwgrs.js');
+importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'shx.js', 'fonts.js', 'curves.js', 'rtree.js', 'glk-wasm.js', 'gl.js', 'hatch.js', 'geo.js', 'blocks.js', 'xclip.js', 'symbols.js', 'tolerance.js', 'image.js', 'ole.js', 'layout.js', 'pagesetup.js', 'doc.js', 'constraint.js', 'xref.js', 'acis.js', 'region.js', 'mtext.js', 'leader.js', 'mleader.js', 'dimbreak.js', 'peek.js', 'dxf.js', 'dwg.js', 'dwgrs-wasm.js', 'dwgrs.js');
 try { CAD.DWGRS.prepare(); } catch (e) { /* không có WebAssembly: bộ đọc JS */ } // dịch sẵn bộ đọc Rust (luồng dự phòng tạo trước lúc rảnh)
 (function () {
   // Đo chữ giống luồng chính (view.js) để hình bao chữ khi đọc file khớp nhau
@@ -23,8 +23,9 @@ self.onmessage = (ev) => {
   try {
     const d = new CAD.Doc(); CAD.curDoc = d;
     const lt0 = new Set(Object.keys(CAD.LINETYPES));
-    let last = 0;
-    const st = CAD.DXF.load(d, new Uint8Array(buf), { progress: (p, s) => { const now = Date.now(); if (now - last > 100) { last = now; self.postMessage({ t: 'progress', p, s }); } } });
+    let last = 0; const pk = ev.data.peek && CAD.Peek ? new CAD.Peek.Maker(d, (F, o) => self.postMessage({ t: 'pre', F, o }, [F.buffer])) : null; let bad = false;
+    const st = CAD.DXF.load(d, new Uint8Array(buf), { progress: (p, s) => { const now = Date.now(); if (now - last > 100) { last = now; self.postMessage({ t: 'progress', p, s }); } }, peek: pk && ((e) => { if (!bad) try { pk.add(e); } catch (err) { bad = true; } }) });
+    if (pk) pk.flush();
     self.postMessage({ t: 'progress', p: 0.92, s: 'send' });
     const lts = {}; for (const k of Object.keys(CAD.LINETYPES)) if (!lt0.has(k)) lts[k] = CAD.LINETYPES[k];
     const meta = JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, nextId: d.nextId, textH: d.textH,

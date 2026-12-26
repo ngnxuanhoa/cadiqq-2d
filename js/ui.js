@@ -1559,6 +1559,7 @@
       const host = document.querySelector('#canvasWrap') || document.querySelector('main') || document.body; host.append(ov);
       const t0 = Date.now(); ov.style.opacity = '0'; setTimeout(() => { ov.style.opacity = ''; }, 150); // file vừa: không nháy hộp
       return {
+        host: ov,
         set(p, stage) { const v = Math.max(0, Math.min(1, p)); bar.firstChild.style.width = (v * 100).toFixed(1) + '%'; pct.textContent = Math.round(v * 100) + '%'; if (stage) msg.textContent = stage + '…'; },
         close() { ov.remove(); void t0; },
       };

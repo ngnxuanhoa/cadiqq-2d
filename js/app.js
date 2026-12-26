@@ -768,14 +768,16 @@
         setTimeout(() => this.warmWorker(), 4000); // luồng dự phòng cho lần mở sau
         const box = this.ui.loadingBox ? this.ui.loadingBox(name, () => { finish(); reject({ cancel: true }); }) : null;
         let geo = CAD.Geo && !CAD.Geo.off ? new CAD.Geo.Pair(w) : null; // dựng hình bao, đỉnh GPU cùng luồng đọc tệp
-        const finish = () => { if (geo) geo.kill(); if (this.loading && this.loading.shx && this.loading.old === this.doc) { if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
+        let pre = null; // hình sơ bộ hiện dần trong lúc đọc
+        const finish = () => { if (pre) pre.close(); if (geo) geo.kill(); if (this.loading && this.loading.shx && this.loading.old === this.doc) { if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
         this.loading = { name, worker: w, path: path || '', old: this.doc };
         const parts = { meta: null, blocks: {}, model: [] }; let started = false;
         const stage = { read: 'Đọc file', convert: 'Chuyển đối tượng', send: 'Nạp vào bản vẽ' };
         w.onmessage = (ev) => {
           const m = ev.data; started = true;
           try {
-            if (m.t === 'progress') { if (box) box.set(m.p, CAD.t(stage[m.s] || m.s)); }
+            if (m.t === 'pre') { if (!pre && box && box.host && CAD.Peek && !this.noPeek) pre = new CAD.Peek.Painter(box.host, this.view.bg, this.view.lightBg); if (pre) pre.add(m.F, m.o); }
+            else if (m.t === 'progress') { if (box) box.set(m.p, CAD.t(stage[m.s] || m.s)); }
             else if (m.t === 'meta') { parts.meta = JSON.parse(m.json); if (geo) geo.begin(parts.meta); }
             else if (m.t === 'block') parts.blocks[m.n] = JSON.parse(m.json);
             else if (m.t === 'ents') { const a = JSON.parse(m.json); for (let i = 0; i < a.length; i++) parts.model.push(a[i]); if (box) box.set(0.92 + 0.08 * parts.model.length / Math.max(1, parts.meta.nModel), CAD.t(stage.send)); }
@@ -819,7 +821,7 @@
           } catch (err) { finish(); reject({ parse: true, message: err.message }); }
         };
         w.onerror = (ev) => { ev.preventDefault(); finish(); reject(started ? { parse: true, message: ev.message || 'Worker' } : new Error(ev.message || 'Worker')); };
-        w.postMessage({ buf: u8 }); // sao chép (không chuyển quyền): còn dữ liệu để đọc trực tiếp nếu luồng nền hỏng
+        w.postMessage({ buf: u8, peek: !this.noPeek }); // sao chép (không chuyển quyền): còn dữ liệu để đọc trực tiếp nếu luồng nền hỏng
       });
     }
     /** Nạp kết quả từ luồng nền vào bản vẽ (giống phần cuối của CAD.DXF.load) */
