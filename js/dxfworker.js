@@ -23,8 +23,8 @@ self.onmessage = (ev) => {
   try {
     const d = new CAD.Doc(); CAD.curDoc = d;
     const lt0 = new Set(Object.keys(CAD.LINETYPES));
-    let last = 0; const pk = ev.data.peek && CAD.Peek ? new CAD.Peek.Maker(d, (F, o, P) => self.postMessage({ t: 'pre', F, o, P }, [F.buffer])) : null; let bad = false;
-    const st = CAD.DXF.load(d, new Uint8Array(buf), { progress: (p, s) => { const now = Date.now(); if (now - last > 100) { last = now; self.postMessage({ t: 'progress', p, s }); } }, peek: pk && { add: (e) => { if (!bad) try { pk.add(e); } catch (err) { bad = true; } }, paper: (P, L) => { try { pk.paper(P, L); } catch (err) { bad = true; } } } });
+    let last = 0; const pk = ev.data.peek && CAD.Peek ? new CAD.Peek.Maker(d, (F, o, P, X) => self.postMessage({ t: 'pre', F, o, P, X }, X ? [F.buffer, X.T.buffer, X.H.buffer] : [F.buffer])) : null; let bad = false;
+    const st = CAD.DXF.load(d, new Uint8Array(buf), { progress: (p, s) => { const now = Date.now(); if (now - last > 100) { last = now; self.postMessage({ t: 'progress', p, s }); } }, peek: pk && { styles: (ts) => pk.styles(ts), add: (e) => { if (!bad) try { pk.add(e); } catch (err) { bad = true; } }, paper: (P, L) => { try { pk.paper(P, L); } catch (err) { bad = true; } } } });
     if (pk) pk.flush();
     self.postMessage({ t: 'progress', p: 0.92, s: 'send' });
     const lts = {}; for (const k of Object.keys(CAD.LINETYPES)) if (!lt0.has(k)) lts[k] = CAD.LINETYPES[k];

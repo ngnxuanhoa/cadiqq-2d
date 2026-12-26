@@ -438,12 +438,10 @@
     return { style: (h) => st.get(h), ts: (h) => ts.get(h), lt: () => null, blk: (h) => { const k = (r.blockRecords || {})[h]; return k ? (r.blocks[k] && r.blocks[k].name) || k : null; },
       tag: (h) => { if (!tag) { tag = new Map(); for (const b of Object.values(r.blocks || {})) for (const e of (b && b.entities) || []) if (e.type === 'ATTDEF') tag.set(hx(gv(e, 5)), String(gv(e, 2, '')).trim()); } return tag.get(hx(h)); } };
   }
-  function loadSyms(doc, r, hmap) {
-    const T = r.tblObjs || []; if (!T.length) return;
-    if (CAD.MLeader && T.some((o) => o.type === 'MLEADERSTYLE')) { const H = handleNames(r); doc.mls = T.filter((o) => o.type === 'MLEADERSTYLE').map((o) => CAD.MLeader.styleFrom(o.g, H.style(String(gv(o, 5)).trim().toUpperCase()), H)); const c = (r.header || {}).$CMLEADERSTYLE, n = c && String(c[1] || '').trim().toUpperCase(), q = n && doc.mls.find((s) => String(s.n).toUpperCase() === n); if (q) doc.cmls = q.n; else delete doc.cmls; }
+  /** Bảng kiểu chữ → { ts: [{ n, f, b, h, wf, ob, fl, gen, fam }], stByH: handle → tên } */
+  function textStyles(T) {
     const M = (o) => { const m = new Map(); for (const [c, v] of o.g) if (!m.has(c)) m.set(c, v); return m; };
-    const hx = (v) => String(v == null ? '' : v).trim().toUpperCase(); const nm = (v) => String(v == null ? '' : v).trim();
-    const stByH = new Map(), ts = [], ds = [], gr = [];
+    const hx = (v) => String(v == null ? '' : v).trim().toUpperCase(), nm = (v) => String(v == null ? '' : v).trim(), stByH = new Map(), ts = [];
     for (const o of T) {
       if (o.type !== 'STYLE') continue; const m = M(o); const n = nm(m.get(2)); const fl = pi(m.get(70)) || 0;
       if (!n || fl & 1) continue; // kiểu hình (shape) không tên
@@ -452,6 +450,14 @@
       { const fam = nm(m.get(1000)); if (fam && CAD.Fonts && t.f && !/\.shx$/i.test(t.f) && !CAD.Fonts.fileOf(t.f)) { const k = pi(m.get(1071)) || 0; t.fam = { n: fam, b: !!(k & 0x2000000), i: !!(k & 0x1000000) }; } } // tên họ phông AutoCAD ghi kèm
       ts.push(t);
     }
+    return { ts, stByH };
+  }
+  function loadSyms(doc, r, hmap) {
+    const T = r.tblObjs || []; if (!T.length) return;
+    if (CAD.MLeader && T.some((o) => o.type === 'MLEADERSTYLE')) { const H = handleNames(r); doc.mls = T.filter((o) => o.type === 'MLEADERSTYLE').map((o) => CAD.MLeader.styleFrom(o.g, H.style(String(gv(o, 5)).trim().toUpperCase()), H)); const c = (r.header || {}).$CMLEADERSTYLE, n = c && String(c[1] || '').trim().toUpperCase(), q = n && doc.mls.find((s) => String(s.n).toUpperCase() === n); if (q) doc.cmls = q.n; else delete doc.cmls; }
+    const M = (o) => { const m = new Map(); for (const [c, v] of o.g) if (!m.has(c)) m.set(c, v); return m; };
+    const hx = (v) => String(v == null ? '' : v).trim().toUpperCase(); const nm = (v) => String(v == null ? '' : v).trim();
+    const { ts, stByH } = textStyles(T), ds = [], gr = [];
     for (const o of T) {
       if (o.type !== 'DIMSTYLE') continue; const m = M(o); const n = nm(m.get(2)); if (!n) continue;
       { const i = o.g.findIndex((x) => x[0] === 1001 && String(x[1]).trim() === 'ACAD_DSTYLE_DIMBREAK'), v = i < 0 ? null : (o.g.slice(i + 1, i + 5).find((x) => x[0] === 1040) || [])[1]; if (v != null && pf(v) >= 0) m.set('brk', pf(v)); else if (r.header && r.header.$MEASUREMENT && pi(r.header.$MEASUREMENT[70]) === 0) m.set('brk', 0.125); } // cỡ khe DIMBREAK; bản vẽ hệ inch mặc định 0.125
@@ -1561,6 +1567,7 @@
       } finally { for (const k of Object.keys(ctx.unsupported)) if (k in un) ctx.unsupported[k] = un[k]; else delete ctx.unsupported[k]; for (const k of Object.keys(doc.blocks)) if (!had.has(k)) delete doc.blocks[k]; } // chuyển thử không để lại gì (khối ẩn *U, số đếm)
     };
     let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length; let peek = (opts && opts.peek) || null; // hiện dần trong lúc đọc
+    if (peek && peek.styles) peek.styles(textStyles(r.tblObjs || []).ts);
     if (peek && h.$TILEMODE && pi(h.$TILEMODE[70]) === 0) try { if (!peekPaper()) peek = null; } catch (err) { peek = null; }
     for (const rec of r.entities) {
       if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');

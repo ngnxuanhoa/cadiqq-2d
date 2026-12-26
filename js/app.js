@@ -777,7 +777,7 @@
         w.onmessage = (ev) => {
           const m = ev.data; started = true;
           try {
-            if (m.t === 'pre') { if (!pre && box && box.host && CAD.Peek && !this.noPeek) pre = new CAD.Peek.Painter(box.host, this.view.bg, this.view.lightBg, { paperBg: this.view.bgPaper, wheel: (e) => this.wheelK(e) }); if (pre) pre.add(m.F, m.o, m.P); }
+            if (m.t === 'pre') { if (!pre && box && box.host && CAD.Peek && !this.noPeek) pre = new CAD.Peek.Painter(box.host, this.view.bg, this.view.lightBg, { paperBg: this.view.bgPaper, wheel: (e) => this.wheelK(e) }); if (pre) pre.add(m.F, m.o, m.P, m.X); }
             else if (m.t === 'progress') { if (box) box.set(m.p, CAD.t(stage[m.s] || m.s)); }
             else if (m.t === 'meta') { parts.meta = JSON.parse(m.json); if (geo) geo.begin(parts.meta); }
             else if (m.t === 'block') parts.blocks[m.n] = JSON.parse(m.json);
