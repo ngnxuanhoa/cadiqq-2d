@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'crvoffset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'crvoffset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -4840,6 +4840,39 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const X = { T: Float32Array.from([1, 0, 0, 1, 10, 20, 5, 1, 0, 0, 0xff0000, 1, 0, 0, 1, 10, 60, 0.01, 1, 0, 0, 0xff0000]), S: ['AB', 'nho'], M: {}, K: [''], H: Float32Array.from([0, 0, 100, 0, 100, 80]), R: [[-3, 1, 3]], ts: [] }; p.add(new Float32Array(0), P(0, 0), null, X); ok(p.L.length === 2 && p.L[0].R && p.L[1].S && near(p.b, [0, 0, 100, 80]), 'vùng tô trước, chữ sau; phạm vi gồm cả vùng tô');
       const was = CAD.curDoc; p.paint(1000); const F = log.filter((q) => q[0] === 'fillText'), v = p.v, i = log.findIndex((q) => q[0] === 'fillText'), m = log.slice(0, i).reverse().find((q) => q[0] === 'setTransform'); ok(p.at === 2 && F.length === 1 && F[0][1] === 'AB' && Math.abs(m[5] - (v.x + 10 * v.s)) < 1e-6 && Math.abs(m[6] - (v.y - 20 * v.s)) < 1e-6 && Math.abs(m[1] - 0.05 * v.s) < 1e-6 && log.some((q) => q[0] === 'fillRect') && log.some((q) => q[0] === 'fill' && q[1] === 'evenodd') && p.ink(-3) === '#123456' && CAD.curDoc === was, 'chữ đúng chỗ, đúng cỡ; chữ quá nhỏ thành vệt; không đụng bản vẽ đang mở'); p.close();
     }
+  }
+  // 1.6.74: gửi dần đối tượng cho luồng chính trong lúc còn đang chuyển, gói nhị phân thay chuỗi JSON, hình bao và elip nhỏ tính nhanh hơn
+  {
+    console.log('— 1.6.74: gửi dần đối tượng, gói nhị phân');
+    const J = JSON.stringify, was = CAD.curDoc, { encoder, decoder, sender, receiver } = CAD.Pack;
+    { // gói → mở gói: như JSON.parse(JSON.stringify(x))
+      const en = encoder(), de = decoder(), L1 = [{ a: 1, b: 'x', c: null, d: undefined, e: [1, 2.5, -3], f: { x: 1e300, y: -0 } }, { b: 'x', a: 1 }, { a: NaN, z: [], y: [1, 'a', null, undefined, [true, false], { q: 1 }], w: Infinity }, {}], L2 = [{ p: { x: 1, y: 2 }, q: { x: 1, y: 2, b: 0.5 }, r: [{ x: 3, y: 4 }, { x: 5, y: 6, b: 1 }], t: true, f: false, g: () => 1 }, { a: 1, b: 'mới', c: null }, { p: { x: 'chữ', y: 2 } }];
+      const r1 = de(en(L1)), r2 = de(en(L2)); ok(J(r1) === J(L1) && J(r2) === J(L2), 'gói đối tượng: mở ra giống JSON (undefined, NaN, thứ tự khoá, mảng lẫn loại, nhiều lô)');
+      ok(!('d' in r1[0]) && Object.is(r1[0].f.y, 0) && !('g' in r2[0]), 'gói đối tượng: bỏ undefined, hàm; -0 thành 0');
+      const p = en([{ a: 1, b: 'x' }]); ok(p.S.length === 0 && p.I.BYTES_PER_ELEMENT === 4 && p.F.BYTES_PER_ELEMENT === 8, 'lô sau không gửi lại chuỗi đã có');
+      const out = [], post = sender((m, tr) => out.push([m, tr])), rc = receiver(), odd = [{ k: { toJSON: () => 7 } }]; post('t', L1, { n: 5 }); post('t', odd); post('t', L2);
+      ok(out[0][0].p && out[0][0].n === 5 && out[0][1].length === 2 && !out[1][0].p && !out[2][0].p && out.every(([m], i) => J(rc(m)) === J([L1, odd, L2][i])), 'dữ liệu lạ: lùi về chuỗi JSON, vẫn đúng');
+    }
+    { // hình bao đa tuyến có cung: đúng từng bit với các điểm chia
+      const bb = (P) => { const b = G.bboxEmpty(); for (const q of P) for (const p of q) G.bboxAdd(b, p); return b; }; let bad = 0, sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      for (let k = 0; k < 300; k++) { const n = 2 + (k % 6), pts = []; for (let i = 0; i < n; i++) { const p = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 }, t = rnd(); if (t < 0.6) p.b = (rnd() - 0.5) * 4; pts.push(p); if (t > 0.9) pts.push({ x: p.x, y: p.y, b: 1 }); } const e = { type: 'pline', pts, closed: k % 2 === 1 }; if (J(E.bbox(e)) !== J(bb(E.tess(e)))) bad++; }
+      ok(bad === 0, 'hình bao đa tuyến có cung trùng từng bit với cách cũ');
+    }
+    { // elip nhỏ hơn sai số: hai đầu, giống hệt rút gọn đủ 720 điểm
+      const T = CAD.GL.tess, CV = CAD.Curves; let same = true; for (const [t1, t2] of [[0, Math.PI * 2], [0.3, 2], [5, 1]]) { const e = { type: 'ellipse', c: { x: 1234.5, y: -77 }, maj: { x: 3, y: 1.7 }, ratio: 0.4, t1, t2 }, P = CV.ePts(e), a = P[0], b = P[P.length - 1]; for (const tol of [7, 50]) { const r = T(e, tol)[0]; if (J(r) !== J([a.x, a.y, b.x, b.y])) same = false; } if (T(e, 0.001)[0].length < 12) same = false; }
+      ok(same, 'elip nhỏ hơn sai số vẽ: đúng hai điểm đầu, cuối; elip to vẫn chia đủ');
+    }
+    { // gửi trước → ghép lại đúng thứ tự, hình bao đúng, đối tượng đổi sau khi gửi thì gửi lại
+      const d = new CAD.Doc(); CAD.curDoc = d; for (let i = 0; i < 5000; i++) d.add(i % 5 === 4 ? { type: 'point', p: { x: i, y: 1 }, layer: '0' } : i % 5 === 3 ? { type: 'text', p: { x: i, y: 2 }, h: 2.5, text: 'Chữ ' + i, layer: '0' } : i % 5 === 2 ? { type: 'arc', c: { x: i, y: 5 }, r: 3, a1: 1, a2: 4, layer: '0' } : { type: 'line', p1: { x: i, y: 0 }, p2: { x: i + 1, y: 3 }, layer: '0' }, true);
+      const box = [], A = new CAD.Geo.Ahead(), rc = receiver(), sd = new CAD.Geo.Sender(sender((m) => box.push(m))); sd.styles([]); for (const e of d.model) sd.add(e); ok(box.length === 1 && box[0].t === 'early', 'gửi theo lô');
+      d.model[1].them = 1; { const x = d.model[0]; d.model[0] = d.model[7]; d.model[7] = x; } // đổi thuộc tính, đổi thứ tự vẽ sau khi gửi
+      const { ord, rest } = sd.end(d.model); for (const m of box) A.add(rc(m), m); while (A.work(5)); const h = A.had(); let r = 0; const M = Array.from(ord, (k) => (k >= 0 ? A.L[k] : rest[r++]));
+      ok(J(M) === J(d.model) && r === rest.length && ord[1] === -1 && ord[0] >= 0, 'ghép lại đúng thứ tự bản vẽ; đối tượng đổi sau khi gửi được gửi lại');
+      const want = CAD.Geo.boxes(d, d.model).bb; let good = 0, wrong = 0; ord.forEach((k, i) => { if (k < 0 || !h[k]) return; for (let j = 0; j < 4; j++) if (A.bb[k * 4 + j] !== want[i * 4 + j]) wrong++; good++; }); ok(good === 2047 && wrong === 0, 'hình bao tính trước trùng từng bit ' + good + ' ' + wrong);
+      A.noText(); ok(A.had().reduce((a, b) => a + b, 0) < 2048 && A.L.every((e, k) => e.type !== 'text' || !A.had()[k]), 'bảng kiểu chữ khác: bỏ hình bao chữ, giữ phần nét');
+      const e0 = new CAD.Geo.Sender(() => { throw new Error('không được gửi'); }); for (const e of d.model.slice(0, 50)) e0.add(e); ok(e0.end(d.model).ord === null && e0.end(d.model).rest === d.model, 'bản vẽ nhỏ: gửi một lượt như cũ');
+    }
+    CAD.curDoc = was;
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

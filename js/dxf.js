@@ -729,7 +729,7 @@
     /** Chữ đọc từ MTEXT → { s: chuỗi định dạng, k: tỉ lệ cỡ chữ, … } để ghi lại MTEXT; null: không phải / không diễn tả được */
     mtext(e, doc) {
       const m = e.mt; if (!m || e.type !== 'text' || typeof m.s !== 'string' || !(m.h > 0) || !(e.h > 0)) return null;
-      const S = (((doc && doc.syms && doc.syms.ts) || []).find((x) => String(x.n).toUpperCase() === String(e.style || 'STANDARD').toUpperCase())) || {};
+      const S = (CAD.SHX ? CAD.SHX.styleOf(e, doc || {}) : ((doc && doc.syms && doc.syms.ts) || []).find((x) => String(x.n).toUpperCase() === String(e.style || 'STANDARD').toUpperCase())) || {};
       if (e.ob != null && Math.abs(e.ob - (S.ob || 0)) > 1e-6) return null; // góc nghiêng riêng: chỉ TEXT có
       let s = m.s; const want = e.text == null ? '' : String(e.text).replace(/\r\n?/g, '\n');
       if (mtextPlain(s) !== want) { // đã sửa nội dung: giữ định dạng chung ở đầu chuỗi (phông, cỡ, căn)
@@ -1567,7 +1567,8 @@
       } finally { for (const k of Object.keys(ctx.unsupported)) if (k in un) ctx.unsupported[k] = un[k]; else delete ctx.unsupported[k]; for (const k of Object.keys(doc.blocks)) if (!had.has(k)) delete doc.blocks[k]; } // chuyển thử không để lại gì (khối ẩn *U, số đếm)
     };
     let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length; let peek = (opts && opts.peek) || null; // hiện dần trong lúc đọc
-    if (peek && peek.styles) peek.styles(textStyles(r.tblObjs || []).ts);
+    const ahead = (opts && opts.ahead) || null; // gửi dần đối tượng đã chuyển xong cho luồng chính
+    if ((peek && peek.styles) || ahead) { const { ts } = textStyles(r.tblObjs || []); if (peek && peek.styles) peek.styles(ts); if (ahead) ahead.styles(ts); }
     if (peek && h.$TILEMODE && pi(h.$TILEMODE[70]) === 0) try { if (!peekPaper()) peek = null; } catch (err) { peek = null; }
     for (const rec of r.entities) {
       if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');
@@ -1578,6 +1579,7 @@
         if (e.type === 'pline' && e.pts.length < 2) continue;
         doc.add(e, true); count++; if (peek) peek.add(e);
         if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
+        if (ahead) ahead.add(e);
       }
     }
     // Không gian giấy → layout

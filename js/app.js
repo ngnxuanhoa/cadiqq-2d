@@ -770,7 +770,9 @@
         const box = this.ui.loadingBox ? this.ui.loadingBox(name, () => { finish(); this._peekView = null; reject({ cancel: true }); }) : null;
         let geo = CAD.Geo && !CAD.Geo.off ? new CAD.Geo.Pair(w) : null; // dựng hình bao, đỉnh GPU cùng luồng đọc tệp
         let pre = null; // hình sơ bộ hiện dần trong lúc đọc
-        this._peekView = null; const finish = () => { if (pre) { this._peekView = pre.view(); pre.close(); } if (geo) geo.kill(); if (this.loading && this.loading.shx && this.loading.old === this.doc) { if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
+        const ah = CAD.Geo && !this.noAhead ? new CAD.Geo.Ahead() : null; if (geo) geo.ahead = ah; // đối tượng gửi trước: mở gói, tính hình bao trong lúc luồng nền còn đang chuyển phần sau
+        const unpack = CAD.Pack.receiver(); let ahOn = false; const ahGo = () => { if (ahOn || !geo) return; ahOn = true; const f = () => { ahOn = false; if (ah.stop) return; try { if (ah.work(12)) ahGo(); else if (ah.t < ah.T.length) setTimeout(ahGo, 30); } catch (e) { console.warn('Hình bao tính trước:', e); ah.stop = true; } }; setTimeout(f, 0); };
+        this._peekView = null; const finish = () => { if (ah) ah.stop = true; if (pre) { this._peekView = pre.view(); pre.close(); } if (geo) geo.kill(); if (this.loading && this.loading.shx && this.loading.old === this.doc) { if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
         this.loading = { name, worker: w, path: path || '', old: this.doc };
         const parts = { meta: null, blocks: {}, model: [] }; let started = false;
         const stage = { read: 'Đọc file', convert: 'Chuyển đối tượng', send: 'Nạp vào bản vẽ' };
@@ -779,11 +781,13 @@
           try {
             if (m.t === 'pre') { if (!pre && box && box.host && CAD.Peek && !this.noPeek) pre = new CAD.Peek.Painter(box.host, this.view.bg, this.view.lightBg, { paperBg: this.view.bgPaper, wheel: (e) => this.wheelK(e) }); if (pre) pre.add(m.F, m.o, m.P, m.X); }
             else if (m.t === 'progress') { if (box) box.set(m.p, CAD.t(stage[m.s] || m.s)); }
-            else if (m.t === 'meta') { parts.meta = JSON.parse(m.json); if (geo) geo.begin(parts.meta); }
-            else if (m.t === 'block') parts.blocks[m.n] = JSON.parse(m.json);
-            else if (m.t === 'ents') { const a = JSON.parse(m.json); for (let i = 0; i < a.length; i++) parts.model.push(a[i]); if (box) box.set(0.92 + 0.08 * parts.model.length / Math.max(1, parts.meta.nModel), CAD.t(stage.send)); }
+            else if (m.t === 'early') { ah.add(unpack(m), m); ahGo(); }
+            else if (m.t === 'meta') { parts.meta = JSON.parse(m.json); if (ah) ah.meta(parts.meta); if (geo) geo.begin(parts.meta); }
+            else if (m.t === 'blocks') unpack(m).forEach((b, i) => { parts.blocks[m.names[i]] = b; });
+            else if (m.t === 'ents') { const a = unpack(m); for (let i = 0; i < a.length; i++) parts.model.push(a[i]); if (box) box.set(0.92 + 0.08 * (parts.model.length + (ah ? ah.L.length : 0)) / Math.max(1, parts.meta.nModel), CAD.t(stage.send)); }
             else if (m.t === 'done') {
-              this.view.hold = true; const st = this.applyLoaded(parts, tab); if (!geo) try { w.terminate(); } catch (e) { /* bỏ qua */ }
+              if (ah) ah.stop = true; if (m.ord) { const o = m.ord, R = parts.model, A = ah.L, M = new Array(o.length); let r = 0; for (let i = 0; i < o.length; i++) M[i] = o[i] >= 0 ? A[o[i]] : R[r++]; parts.model = M; } // ghép lại đúng thứ tự bản vẽ
+              this.view.hold = true; const st = this.applyLoaded(parts, tab); if (geo) geo.join(this.doc, m.ord); if (!geo) try { w.terminate(); } catch (e) { /* bỏ qua */ }
               // dựng chỉ mục không gian từng lát (giao diện vẫn phản hồi), rồi mới vẽ lần đầu
               const d = this.doc, tw = performance.now(); let sp = null;
               let gpu = undefined; // dựng sẵn hình GPU theo lát (hộp tiến độ vẫn hiện, giao diện vẫn phản hồi)
@@ -822,7 +826,7 @@
           } catch (err) { finish(); reject({ parse: true, message: err.message }); }
         };
         w.onerror = (ev) => { ev.preventDefault(); finish(); reject(started ? { parse: true, message: ev.message || 'Worker' } : new Error(ev.message || 'Worker')); };
-        w.postMessage({ buf: u8, peek: !this.noPeek }); // sao chép (không chuyển quyền): còn dữ liệu để đọc trực tiếp nếu luồng nền hỏng
+        w.postMessage({ buf: u8, peek: !this.noPeek, ahead: !!ah }); // sao chép (không chuyển quyền): còn dữ liệu để đọc trực tiếp nếu luồng nền hỏng
       });
     }
     /** Nạp kết quả từ luồng nền vào bản vẽ (giống phần cuối của CAD.DXF.load) */

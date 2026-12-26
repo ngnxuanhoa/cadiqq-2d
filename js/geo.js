@@ -11,18 +11,20 @@
   const none = () => [Infinity, Infinity, -Infinity, -Infinity];
 
   /* ---------- Phía luồng nền ---------- */
-  /** Hình bao các đối tượng i0…i1 của M (NaN: không có); vis: hình bao chung của các đối tượng đang hiện. Ngắt quãng được (CAD.Slice) */
-  function* boxesG(doc, M, i0, i1) {
+  /** Hình bao các đối tượng i0…i1 của M (NaN: không có); vis: hình bao chung của các đối tượng đang hiện. Ngắt quãng được (CAD.Slice). had(i): đã tính sẵn (Ahead) → bỏ qua */
+  function* boxesG(doc, M, i0, i1, had) {
     const bb = new Float64Array((i1 - i0) * 4), vis = none(), SL = CAD.Slice;
-    for (let i = i0, o = 0; i < i1; i++, o += 4) { const e = M[i], b = E.bbox(e, doc); if (!okBox(b)) bb.fill(NaN, o, o + 4); else { bb[o] = b.minx; bb[o + 1] = b.miny; bb[o + 2] = b.maxx; bb[o + 3] = b.maxy; if (isFinite(b.maxx) && doc.isVisible(e)) grow(vis, b.minx, b.miny, b.maxx, b.maxy); } if (SL.due()) yield; }
+    for (let i = i0, o = 0; i < i1; i++, o += 4) { if (had && had(i)) { bb[o] = NaN; continue; } const e = M[i], b = E.bbox(e, doc); if (!okBox(b)) bb.fill(NaN, o, o + 4); else { bb[o] = b.minx; bb[o + 1] = b.miny; bb[o + 2] = b.maxx; bb[o + 3] = b.maxy; if (isFinite(b.maxx) && doc.isVisible(e)) grow(vis, b.minx, b.miny, b.maxx, b.maxy); } if (SL.due()) yield; }
     return { bb, vis };
   }
   /** Lớp GPU không có ngữ cảnh: chỉ để dùng bộ chia nét. o.cap: khả năng của lớp thật */
   function layer(o) { const g = new CAD.GL.GLLayer(null, true), c = o.cap; for (const k of ['fill', 'img', 'cross', 'dashW', 'txt']) g[k] = c[k] ? {} : null; g.atlas = c.txt ? new CAD.GL.VAtlas() : null; g.nEnt = o.nEnt; return g; }
   /** Chia nét một khúc → dữ liệu phẳng, gửi được giữa các luồng. Số thứ tự vẽ tính từ 0. Ngắt quãng được */
   function* bakeG(g, doc, ents, o) {
-    const job = { arr: ents, i: 0, rest: [], hz: 0, ms: 0, zOf: new Map(), gap: o.gap, fin: { next: () => ({ done: true }) } }, at = new Map(ents.map((e, i) => [e, i])), imgs = [];
-    const bk = job.bk = g.baker(doc, 0.25 / o.scale, o.ox, o.oy, (e, n) => { const z = job.hz; job.zOf.set(e, [z, n]); job.hz = Math.min(ZTOP, z + n - 1 + o.gap); return z; }, 0);
+    // thứ tự vẽ ghi thẳng vào mảng theo vị trí (stepBuild đang làm đối tượng job.i), không qua bảng tra
+    const ZN = new Int32Array(ents.length * 2).fill(-1), setZ = (i, z, n) => { ZN[i * 2] = z; ZN[i * 2 + 1] = n; }; let am = null; const at = { get: (e) => { const i = job.i; if (ents[i] === e) return i; if (i && ents[i - 1] === e) return i - 1; if (!am) am = new Map(ents.map((x, j) => [x, j])); return am.get(e); } };
+    const zOf = { has: (e) => ZN[at.get(e) * 2] >= 0, set: (e, z) => setZ(at.get(e), z[0], z[1]) }, job = { arr: ents, i: 0, rest: [], hz: 0, ms: 0, zOf, gap: o.gap, fin: { next: () => ({ done: true }) } }, imgs = [];
+    const bk = job.bk = g.baker(doc, 0.25 / o.scale, o.ox, o.oy, (e, n) => { const z = job.hz; setZ(at.get(e), z, n); job.hz = Math.min(ZTOP, z + n - 1 + o.gap); return z; }, 0);
     const one = bk.one; bk.one = (e, u) => { g.sawImg = false; const r = one(e, u); if (g.sawImg) imgs.push(at.get(e)); return r; };
     { const SL = CAD.Slice; for (;;) { const u = SL.until; let ok; try { ok = g.stepBuild(job, u ? Math.max(1, u - Date.now()) : Infinity); } finally { SL.until = u; } if (ok) break; yield; } }
     const L = [...bk.styles.values(), ...bk.tstyles.values()], no = new Map(L.map((s, i) => [s, i])); let len = 0; for (const s of L) len += s.n * s.stride;
@@ -30,8 +32,8 @@
       const q = { key: s.key, kind: s.kind, color: s.color, lt: s.lt, lts: s.lts, lw: s.lw, n: s.n, stride: s.stride, ly: s.ly, x0: s.x0, run: s.run, nd: s.nd, pat: s.pat, z: s.z, at: p }; if (s.src) { q.src = Object.assign({}, s.src); delete q.src.make; }
       for (const c of s.chunks) { F.set(c.f.subarray(0, c.n), p); p += c.n; } s.chunks = null; s.cur = null; return q;
     });
-    let nr = 0; for (const r of bk.rec.values()) nr += r.length; const RN = new Int32Array(ents.length).fill(-1), RD = new Float64Array(nr * 5), ZN = new Int32Array(ents.length * 2).fill(-1); p = 0;
-    ents.forEach((e, i) => { const r = bk.rec.get(e), z = job.zOf.get(e); if (z) { ZN[i * 2] = z[0]; ZN[i * 2 + 1] = z[1]; } if (!r) return; RN[i] = r.length; for (const x of r) { RD[p++] = no.get(x[0]); RD[p++] = x[1]; RD[p++] = x[2]; RD[p++] = x[4]; RD[p++] = x[5] === undefined ? NaN : x[5]; } });
+    let nr = 0; for (const r of bk.rec.values()) nr += r.length; const RN = new Int32Array(ents.length).fill(-1), RD = new Float64Array(nr * 5); p = 0;
+    ents.forEach((e, i) => { const r = bk.rec.get(e); if (!r) return; RN[i] = r.length; for (const x of r) { RD[p++] = no.get(x[0]); RD[p++] = x[1]; RD[p++] = x[2]; RD[p++] = x[4]; RD[p++] = x[5] === undefined ? NaN : x[5]; } });
     return { styles, nt: bk.tstyles.size, F, RN, RD, ZN, rest: job.rest.map((e) => at.get(e)), part: [...bk.part].map(([e, l]) => [at.get(e), l]), imgs, cnt: bk.cnt, hz: job.hz, hsegs: bk.hsegOf() };
   }
   const drain = (it) => CAD.Slice.drain(it), boxes = (doc, L) => drain(boxesG(doc, L, 0, L.length)), bake = (g, doc, L, o) => drain(bakeG(g, doc, L, o));
@@ -70,6 +72,49 @@
     job.i = M.length; job.bk = { styles, tstyles, rec, part, cnt, hsegOf: () => hsegs }; yield* g.finish(job);
   }
 
+  /* Đối tượng gửi trước: trong lúc luồng nền còn đang chuyển đối tượng, các loại không bị sửa về sau (nét, cung, đa tuyến, chữ…) được gửi dần sang; luồng chính
+     mở gói và tính hình bao ngay. Đọc xong, luồng nền gửi phần còn lại và thứ tự: ord[i] = số của đối tượng gửi trước ở vị trí i (-1: lấy trong phần còn lại). */
+  const AHEAD = new Set(['line', 'circle', 'arc', 'ellipse', 'spline', 'pline', 'text']), BATCH = 2048;
+  const keysOf = (e) => { let n = 0; for (const k in e) n++; return n; };
+  /** Phía luồng nền */
+  class Sender {
+    constructor(post) { this.post = post; this.at = new Map(); this.L = []; this.n = 0; this.keys = []; this.ts = null; }
+    styles(ts) { this.ts = ts; }
+    add(e) { if (!AHEAD.has(e.type) || e.ldr) return; this.L.push(e); if (this.L.length >= BATCH) this.flush(); }
+    flush() { const L = this.L; this.post('early', L, { ts: this.n ? undefined : JSON.stringify(this.ts || []) }); for (const e of L) { this.at.set(e, this.n++); this.keys.push(keysOf(e)); } this.L = []; }
+    /** Xong: { ord, rest }. Đối tượng nào thêm, bớt thuộc tính sau khi gửi thì gửi lại */
+    end(M) {
+      const at = this.at, ord = new Int32Array(M.length).fill(-1); if (!this.n) return { ord: null, rest: M }; const rest = [];
+      for (let i = 0; i < M.length; i++) { const e = M[i], k = at.get(e); if (k !== undefined && keysOf(e) === this.keys[k]) ord[i] = k; else rest.push(e); } return { ord, rest };
+    }
+  }
+  /** Phía luồng chính */
+  class Ahead {
+    constructor() { this.L = []; this.bb = new Float64Array(BATCH * 32); this.ok = new Uint8Array(BATCH * 8); this.C = []; this.T = []; this.c = 0; this.t = 0; this.ver = 0; this.doc = null; this.stop = false; }
+    add(A, m) {
+      const n0 = this.L.length, n = n0 + A.length; if (m.ts) { this.tsj = m.ts; this.doc = { syms: { ts: JSON.parse(m.ts) }, blocks: {} }; if (CAD.SHX) CAD.SHX.prefetch(this.doc); }
+      if (n > this.ok.length) { const q = new Uint8Array(n * 2), f = new Float64Array(n * 8); q.set(this.ok); f.set(this.bb); this.ok = q; this.bb = f; }
+      for (let i = 0; i < A.length; i++) { this.L.push(A[i]); (A[i].type === 'text' ? this.T : this.C).push(n0 + i); }
+    }
+    /** Bảng kiểu chữ của bản vẽ thật giống bảng đã dùng: dùng chung đối tượng để bố cục chữ đã nhớ còn dùng được; khác: bỏ hình bao chữ */
+    meta(M) { if (!this.doc) return; const S = M.syms; if (S && S.ts && JSON.stringify(S.ts) === this.tsj) S.ts = this.doc.syms.ts; else if (this.tsj !== '[]' || (S && S.ts && S.ts.length)) this.noText(); }
+    noText() { for (const k of this.T) this.ok[k] = 0; this.T = []; this.t = 0; }
+    /** Tính tiếp tối đa ms. true: còn việc làm ngay được */
+    work(ms) {
+      const until = performance.now() + ms, X = CAD.SHX, was = CAD.curDoc; if (this.stop || !this.doc) return false; CAD.curDoc = this.doc;
+      try {
+        const one = (k) => { const b = E.bbox(this.L[k], this.doc), o = k * 4, B = this.bb; if (okBox(b)) { B[o] = b.minx; B[o + 1] = b.miny; B[o + 2] = b.maxx; B[o + 3] = b.maxy; } else B.fill(NaN, o, o + 4); this.ok[k] = 1; };
+        while (this.c < this.C.length) { one(this.C[this.c++]); if ((this.c & 15) === 0 && performance.now() > until) return true; }
+        while (this.t < this.T.length) {
+          if (X && !X.off && X.pending(this.doc)) return false; if (X && X.ver() !== this.ver) { this.ver = X.ver(); for (let i = 0; i < this.t; i++) this.ok[this.T[i]] = 0; this.t = 0; } // phông vừa nạp: đo lại
+          for (let j = 0; j < 16 && this.t < this.T.length; j++) one(this.T[this.t++]); if (performance.now() > until) return this.t < this.T.length;
+        }
+      } finally { CAD.curDoc = was; } return false;
+    }
+    /** Những đối tượng đã có hình bao dùng được với các phông hiện tại */
+    had() { const h = this.ok.slice(0, this.L.length); if (CAD.SHX && CAD.SHX.ver() !== this.ver) for (const k of this.T) h[k] = 0; return h; }
+  }
+
   /** Hai luồng cùng dựng: w là luồng đọc tệp */
   class Pair {
     constructor(w) { this.w = w; this.dead = false; this.gen = 0; this.st = 'fonts'; this.names = []; this.wake = null; this.t = Date.now(); this.poke = () => { const f = this.wake; this.wake = null; if (f) f(); }; }
@@ -83,7 +128,7 @@
     fonts(t0) {
       if (this.dead) return; const X = CAD.SHX; if (this.names.some((n) => X.fonts.get(n) === 'wait') && Date.now() - t0 < 1500) { this.tm = setTimeout(() => this.fonts(t0), 8); return; }
       if (this.gen && X.ver() === this.shx) { this.st = 'boxed'; this.poke(); return; } // phông gọi trong MTEXT không có trên máy: hình bao đã đúng
-      this.gen++; this.shx = X.ver(); this.post({ t: 'fonts', list: this.names.map((n) => [n, X.raw.get(n) || null]) }); this.open('box'); this.poke();
+      this.gen++; this.shx = X.ver(); this.had = this.ahead && this.ahead.L.length ? this.ahead.had() : null; this.post({ t: 'fonts', list: this.names.map((n) => [n, X.raw.get(n) || null]), had: this.had }); this.open('box'); this.poke();
     }
     /** Mở một lượt: R[k] kết quả khúc k; luồng nền lấy khúc từ đầu, luồng chính từ cuối */
     open(st) { this.st = st; this.R = new Array(this.N); this.lo = 0; this.hi = this.N; this.out = 0; this.left = this.N; this.it = null; this.feed(); }
@@ -94,9 +139,13 @@
       if (m.t !== this.st) return; this.out--; if (m.t === 'bake') this.far.push(m.k); this.put(m.k, m.b); this.feed();
     }
     put(k, b) { this.R[k] = b; if (--this.left === 0) { if (this.st === 'box') this.boxed(); else this.settle(); this.poke(); } }
+    /** Bản vẽ đã nhận đủ: d; ord: thứ tự các đối tượng gửi trước */
+    join(d, ord) { this.d = d; this.ord = ord; }
+    isHad() { const h = this.had, o = this.ord; return h && o ? (i) => o[i] >= 0 && h[o[i]] === 1 : null; }
     boxed() {
       const X = CAD.SHX, a = this.whole = none(), v = this.vis = none(), bb = this.bb = new Float64Array(this.n * 4); let p = 0; const more = new Set([...X.fonts].filter(([, q]) => q === 'wait').map(([k]) => k));
       for (const b of this.R) { grow(v, ...b.vis); const q = b.bb; bb.set(q, p); p += q.length; for (let i = 0; i < q.length; i += 4) if (q[i] === q[i]) grow(a, q[i], q[i + 1], q[i + 2], q[i + 3]); for (const n of b.wants || []) if (!this.names.includes(n)) more.add(n); }
+      const H = this.isHad(); if (H) { const B = this.ahead.bb, o = this.ord, d = this.d, M = d.model; for (let i = 0; i < this.n; i++) if (H(i)) { const q = o[i] * 4, x0 = B[q], y0 = B[q + 1], x1 = B[q + 2], y1 = B[q + 3], j = i * 4; bb[j] = x0; bb[j + 1] = y0; bb[j + 2] = x1; bb[j + 3] = y1; if (x0 === x0) { grow(a, x0, y0, x1, y1); if (isFinite(x1) && d.isVisible(M[i])) grow(v, x0, y0, x1, y1); } } }
       this.st = 'boxed'; if (!more.size || this.gen > 3) return; this.st = 'fonts'; for (const n of more) { X.want(n); if (!this.names.includes(n)) this.names.push(n); } this.fonts(Date.now()); // MTEXT gọi phông riêng: đọc rồi tính lại
     }
     extents(d) { if (d.curLayout()) return d.extents(); const v = this.vis; return { minx: v[0], miny: v[1], maxx: v[2], maxy: v[3] }; }
@@ -114,7 +163,7 @@
     work(d, ms) {
       if (this.st !== 'box' && this.st !== 'bake') return false; const SL = CAD.Slice, until = Date.now() + ms, st = this.st;
       do {
-        if (!this.it) { if (this.lo >= this.hi) return false; const k = this.k = --this.hi, i0 = k * this.size, i1 = Math.min(this.n, i0 + this.size); this.it = st === 'box' ? boxesG(d, d.model, i0, i1) : bakeG(this.g, d, d.model.slice(i0, i1), this.o); }
+        if (!this.it) { if (this.lo >= this.hi) return false; const k = this.k = --this.hi, i0 = k * this.size, i1 = Math.min(this.n, i0 + this.size); this.it = st === 'box' ? boxesG(d, d.model, i0, i1, this.isHad()) : bakeG(this.g, d, d.model.slice(i0, i1), this.o); }
         SL.until = until; let r; try { r = this.it.next(); } finally { SL.until = 0; } if (r.done) { this.it = null; this.put(this.k, r.value); }
       } while (this.st === st && Date.now() < until); return true;
     }
@@ -132,15 +181,15 @@
   }
 
   /** Phía luồng đọc tệp: nhận việc sau khi đã gửi hết đối tượng. meta: chuỗi JSON bảng của bản vẽ; d: bản vẽ vừa đọc */
-  function serve(d, meta) {
-    const M = JSON.parse(meta); M.cons = M.cp = null; const doc = CAD.docOf({ meta: M, blocks: d.blocks, model: [] }), L = d.model, X = CAD.SHX, out = new Map(); let lay = null; CAD.curDoc = doc;
+  function serve(d, meta, ord) {
+    const M = JSON.parse(meta); M.cons = M.cp = null; const doc = CAD.docOf({ meta: M, blocks: d.blocks, model: [] }), L = d.model, X = CAD.SHX, out = new Map(); let lay = null, had = null; CAD.curDoc = doc;
     const never = () => new Promise(() => {}); X.setLoader(never, null); CAD.Image.setLoader(never, null); // phông, ảnh do luồng chính đọc: ở đây chỉ ghi nhận là cần
     return (m, send) => {
-      if (m.t === 'fonts') { for (const [n, u] of m.list) if (u) X.register(n, u); else X.fonts.set(n, null); doc.blockVer = (doc.blockVer || 0) + 1; lay = null; out.clear(); }
-      else if (m.t === 'box') { const b = drain(boxesG(doc, L, m.i0, m.i1)); b.wants = [...X.fonts].filter(([, v]) => v === 'wait').map(([k]) => k); send({ t: 'box', gen: m.gen, k: m.k, b }, [b.bb.buffer]); }
+      if (m.t === 'fonts') { for (const [n, u] of m.list) if (u) X.register(n, u); else X.fonts.set(n, null); doc.blockVer = (doc.blockVer || 0) + 1; lay = null; out.clear(); const h = ord && m.had; had = h ? (i) => ord[i] >= 0 && h[ord[i]] === 1 : null; }
+      else if (m.t === 'box') { const b = drain(boxesG(doc, L, m.i0, m.i1, had)); b.wants = [...X.fonts].filter(([, v]) => v === 'wait').map(([k]) => k); send({ t: 'box', gen: m.gen, k: m.k, b }, [b.bb.buffer]); }
       else if (m.t === 'bake') { if (!lay) { Object.assign(CAD.LINETYPES, m.o.lts); lay = layer(m.o); } const b = bake(lay, doc, L.slice(m.i0, m.i1), m.o); out.set(m.k, b); send({ t: 'bake', gen: m.gen, k: m.k, b: { hz: b.hz, hsegs: b.hsegs, glyphs: lay.atlas ? lay.atlas.list : [] } }); }
       else if (m.t === 'fix') { for (const [k, b] of out) send({ t: 'fixed', gen: m.gen, k, b: fix(b, m.base[k], m.uv) }, [b.F.buffer, b.RN.buffer, b.RD.buffer, b.ZN.buffer]); out.clear(); }
     };
   }
-  CAD.Geo = { boxes, layer, bake, fix, place, merge, Pair, serve, off: false };
+  CAD.Geo = { boxes, layer, bake, fix, place, merge, Pair, Sender, Ahead, serve, off: false };
 })(globalThis.CAD);

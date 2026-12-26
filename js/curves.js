@@ -25,6 +25,8 @@
     for (let i = 0; i <= n; i++) { const t = t1 + sw * i / n; const ca = A.a * Math.cos(t), sb = A.b * Math.sin(t); out.push({ x: cx + A.u.x * ca + A.v.x * sb, y: cy + A.u.y * ca + A.v.y * sb }); }
     return out;
   };
+  /** Điểm đầu và cuối của ePts (cùng phép tính → cùng kết quả) */
+  const eEnds = (e) => { const sw = eSweep(e), n = Math.max(16, Math.ceil(720 * sw / TAU)), A = eAxes(e), t1 = e.t1 || 0, f = (i) => { const t = t1 + sw * i / n, ca = A.a * Math.cos(t), sb = A.b * Math.sin(t); return { x: e.c.x + A.u.x * ca + A.v.x * sb, y: e.c.y + A.u.y * ca + A.v.y * sb }; }; return [f(0), f(n)]; };
   /** Điểm gần nhất trên elip: dò thô rồi Newton có chặn hai đầu (Newton trần dễ hội tụ nhầm khi điểm nằm gần tâm) */
   function eClosest(e, p) {
     const A = eAxes(e), d = G.sub(p, e.c), x = G.dot(d, A.u), y = G.dot(d, A.v), full = eFull(e), t0 = full ? 0 : e.t1, sw = full ? TAU : eSweep(e), n = Math.max(4, Math.ceil(24 * sw / TAU)), D = (t) => Math.hypot(A.a * Math.cos(t) - x, A.b * Math.sin(t) - y);
@@ -93,14 +95,15 @@
   const sDom = (s) => [s.knots[s.deg], s.knots[s.ctrl.length]];
   const span = (s, u) => { const n = s.ctrl.length, p = s.deg, k = s.knots; if (u >= k[n]) { let i = n - 1; while (i > p && k[i] >= k[n]) i--; return i; } let i = p; while (i < n - 1 && u >= k[i + 1]) i++; return i; };
   /** Điểm trên spline tại tham số u (de Boor, có trọng số) */
+  const SX = [0, 0, 0, 0], SY = [0, 0, 0, 0], SZ = [0, 0, 0, 0]; // chỗ tính tạm, dùng lại (không tạo mảng cho từng điểm)
   function sPt(s, u) {
     const p = s.deg, k = s.knots, w = s.w; const i = span(s, u);
-    const d = []; for (let j = 0; j <= p; j++) { const q = s.ctrl[i - p + j]; const wj = w ? w[i - p + j] : 1; d.push([q.x * wj, q.y * wj, wj]); }
+    const X = SX, Y = SY, Z = SZ; for (let j = 0; j <= p; j++) { const q = s.ctrl[i - p + j]; const wj = w ? w[i - p + j] : 1; X[j] = q.x * wj; Y[j] = q.y * wj; Z[j] = wj; }
     for (let r = 1; r <= p; r++) for (let j = p; j >= r; j--) {
-      const i0 = i - p + j; const den = k[i0 + p - r + 1] - k[i0]; const a = den === 0 ? 0 : (u - k[i0]) / den;
-      d[j] = [(1 - a) * d[j - 1][0] + a * d[j][0], (1 - a) * d[j - 1][1] + a * d[j][1], (1 - a) * d[j - 1][2] + a * d[j][2]];
+      const i0 = i - p + j; const den = k[i0 + p - r + 1] - k[i0]; const a = den === 0 ? 0 : (u - k[i0]) / den, c = 1 - a;
+      X[j] = c * X[j - 1] + a * X[j]; Y[j] = c * Y[j - 1] + a * Y[j]; Z[j] = c * Z[j - 1] + a * Z[j];
     }
-    const h = d[p]; return { x: h[0] / h[2], y: h[1] / h[2] };
+    return { x: X[p] / Z[p], y: Y[p] / Z[p] };
   }
   /** Điểm rời: 64 điểm / nhịp nút (sai số dây cung rất nhỏ) — lưu đệm theo hình dạng */
   const tessCache = new WeakMap();
@@ -826,7 +829,7 @@
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
   Object.assign(CV, { uniteSp, dropKnot, exact, tailSpline, growSpline, implied, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
-  Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve, basisAll });
+  Object.assign(CV, { ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve, basisAll });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */
   const uneven = (m) => { const a = Math.hypot(m[0], m[1]), b = Math.hypot(m[2], m[3]); return Math.abs(a - b) > 1e-9 * (a + b) || Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-9 * a * b; };

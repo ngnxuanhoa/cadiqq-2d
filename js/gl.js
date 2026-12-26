@@ -115,7 +115,7 @@
       case 'arc': { const o = []; arcPts(o, e.c, e.r, e.a1, G.sweep(e.a1, e.a2), tol); return [o]; }
       case 'spline': return [splinePts(e, tol)];
       case 'region': return E.regionPls(e).flatMap((q) => tess(q, tol)); // vùng: từng vòng như đa tuyến kín
-      case 'ellipse': return [simplify(CAD.Curves.curvePts(e), tol)];
+      case 'ellipse': { const a = Math.hypot(e.maj.x, e.maj.y); if (tol > 0 && 2.01 * Math.max(a, Math.abs(a * e.ratio)) < tol) { const [p, q] = CAD.Curves.eEnds(e); return [[p.x, p.y, q.x, q.y]]; } return [simplify(CAD.Curves.curvePts(e), tol)]; } // nhỏ hơn sai số: rút gọn kiểu gì cũng chỉ còn hai đầu
       case 'pline': {
         const segs = E.plineSegs(e); const out = []; let cur = null, lx = NaN, ly = NaN;
         if (!segs.length && e.pts && e.pts.length) return [[e.pts[0].x, e.pts[0].y, e.pts[0].x, e.pts[0].y]];

@@ -713,6 +713,7 @@
     return [];
   };
 
+  const hasTess = (e) => !!e.af || !!e.ldr; // đa tuyến mà mô-đun khác vẽ khác đi (REFEDIT phóng lệch, đường dẫn)
   E.bbox = (e, doc) => {
     const b = G.bboxEmpty();
     if (e.type === 'circle') return { minx: e.c.x - e.r, miny: e.c.y - e.r, maxx: e.c.x + e.r, maxy: e.c.y + e.r };
@@ -733,6 +734,18 @@
         if (!any) for (const p of P) G.bboxAdd(b, p);
         return b;
       }
+    }
+    if (e.type === 'pline' && e.pts && !hasTess(e)) { // đa tuyến có cung: đúng các điểm chia của E.tess, không tạo mảng
+      const P = e.pts, n = P.length, cnt = e.closed ? n : n - 1; let any = false;
+      for (let i = 0; i < cnt; i++) {
+        const p = P[i], q = P[(i + 1) % n]; if (G.eq(p, q, 1e-12)) continue;
+        if (!(p.b && Math.abs(p.b) > 1e-9)) { if (!any) G.bboxAdd(b, p); any = true; G.bboxAdd(b, q); continue; }
+        const a = G.bulgeArc(p, q, p.b), sw = G.sweep(a.a1, a.a2), m = Math.max(8, Math.min(256, Math.ceil(sw / (G.TAU / 96)))), cx = a.c.x, cy = a.c.y, r = a.r;
+        // cung sau đoạn đầu: E.tess bỏ điểm nối (trùng cuối đoạn trước)
+        const k0 = any && p.b > 0 ? 1 : 0, k1 = any && p.b < 0 ? m - 1 : m; any = true;
+        for (let k = k0; k <= k1; k++) { const t = a.a1 + sw * k / m, x = cx + Math.cos(t) * r, y = cy + Math.sin(t) * r; if (x < b.minx) b.minx = x; if (y < b.miny) b.miny = y; if (x > b.maxx) b.maxx = x; if (y > b.maxy) b.maxy = y; }
+      }
+      if (any) return b;
     }
     for (const pl of E.tess(e, doc)) for (const p of pl) G.bboxAdd(b, p);
     return b;
