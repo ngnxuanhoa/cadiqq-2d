@@ -998,9 +998,11 @@
   function cutPoints(cad, target, edges) {
     const pts = [];
     const tp = E.prims(target, cad.doc); const curve = CAD.Curves.isCurve(target);
+    const chunks = []; for (let i = 0; i < tp.length; i += 32) { const L = tp.slice(i, i + 32); chunks.push({ L, b: L.reduce((a, q) => G.bboxUnion(a, primBox(q)), G.bboxEmpty()) }); } // từng cụm: cạnh thẳng không đi qua hộp thì bỏ cả cụm
+    const miss = (Q, b) => { if (Q.k !== 'L') return false; const t = 1e-6, x = b.maxx - b.minx, y = b.maxy - b.miny; if (Math.max(Q.a.x, Q.b.x) < b.minx - t || Math.min(Q.a.x, Q.b.x) > b.maxx + t || Math.max(Q.a.y, Q.b.y) < b.miny - t || Math.min(Q.a.y, Q.b.y) > b.maxy + t) return true; const dx = Q.b.x - Q.a.x, dy = Q.b.y - Q.a.y; return Math.abs(dx * ((b.miny + b.maxy) / 2 - Q.a.y) - dy * ((b.minx + b.maxx) / 2 - Q.a.x)) > (Math.abs(dx) * y + Math.abs(dy) * x) / 2 + t * (Math.abs(dx) + Math.abs(dy)); };
     for (const e of edges) {
-      if (e.id === target.id) continue;
-      for (const Q of E.prims(e, cad.doc)) for (const Pp of tp) for (const x of E.primInt(Pp, Q)) pts.push(curve && !CAD.Curves.isCurve(e) ? CAD.Curves.refineInt(target, Q, x) : x);
+      if (e === target || (e.id != null && e.id === target.id)) continue;
+      for (const Q of E.prims(e, cad.doc)) for (const C of chunks) if (!miss(Q, C.b)) for (const Pp of C.L) for (const x of E.primInt(Pp, Q)) { const ec = CAD.Curves.isCurve(e); pts.push(curve ? CAD.Curves.exact(target, ec ? e : Q, x) : ec ? CAD.Curves.exact(e, Pp, x) : x); }
     }
     return pts;
   }
@@ -1143,12 +1145,23 @@
   }
   CAD.joinToPline = joinToPline;
 
+  const boxHit = (a, b) => a.minx <= b.maxx + 1e-6 && a.maxx >= b.minx - 1e-6 && a.miny <= b.maxy + 1e-6 && a.maxy >= b.miny - 1e-6;
+  /* EDGEMODE như AutoCAD: 1 thì cạnh cắt, cạnh biên được coi như kéo dài ngầm tới chỗ giao. Thiết lập của phần mềm, không theo bản vẽ */
+  const edgeMode = () => (vars.edgeMode ? 1 : 0);
+  const loadEdge = (cad) => { if (vars.edgeMode != null || !cad.ui) return; vars.edgeMode = 0; try { vars.edgeMode = localStorage.getItem('cadiqq.edgemode') === '1' ? 1 : 0; } catch (e) { /* chưa lưu */ } }, setEdge = (cad, v) => { vars.edgeMode = v; try { if (cad.ui) localStorage.setItem('cadiqq.edgemode', String(v)); } catch (e) { /* không lưu được */ } };
+  function* askEdge(cad) { const k = yield K('Coi cạnh cắt, cạnh biên như kéo dài tới chỗ giao?', ['Extend', 'No extend'], { def: edgeMode() ? 'Extend' : 'No extend' }); if (k) setEdge(cad, k === 'Extend' ? 1 : 0); }
+  function* askEdges(cad, q) { const ids = (yield S(q)) || []; return ids.length ? new Set(ids) : null; }
+  /** Phần kéo dài ngầm của mọi cạnh (trừ đối tượng đang sửa e), đủ dài để đi hết vùng box */
+  const impliedEdges = (cad, e, box, only) => { const d = cad.doc, out = []; for (const x of only ? [...only].map((id) => d.get(id)) : d.entities) if (x && x !== e && x.id !== e.id && d.isVisible(x)) for (const y of CAD.Curves.implied(x, box)) out.push(y); return out; };
+  def('EDGEMODE', [], 'Cạnh cắt, cạnh biên của TRIM, EXTEND: 0 đúng hình, 1 kéo dài ngầm tới chỗ giao', function* (cad) { loadEdge(cad); const v = yield N('EDGEMODE', { def: edgeMode() }); if (v === 0 || v === 1) setEdge(cad, v); else if (v != null) cad.print('Chỉ nhận 0 hoặc 1.', 'err'); });
+
   def('TRIM', ['TR'], 'Cắt xén (chế độ nhanh: mọi đối tượng là cạnh cắt)', function* (cad) {
-    cad.print('Chế độ nhanh: tất cả đối tượng là cạnh cắt. Chọn phần cần xoá.');
+    cad.print('Chế độ nhanh: tất cả đối tượng là cạnh cắt. Chọn phần cần xoá.'); let only = null; loadEdge(cad); if (edgeMode()) cad.print('Edge = Extend: tính cả phần kéo dài của cạnh.');
     for (;;) {
-      const r = yield ENT('Chọn đối tượng cần cắt (Enter để thoát)', { keywords: ['Undo'], filter: (e) => ['line', 'circle', 'arc', 'pline', 'ellipse', 'spline'].includes(e.type) });
-      if (!r) return; if (r === 'Undo') { cad.undo(); continue; }
-      const edges = CAD.Spatial.query(cad.doc, cad.doc.entities, E.bbox(r.e, cad.doc), 1e-6).filter((x) => cad.doc.isVisible(x)); // cạnh cắt phải giao với đối tượng cần cắt
+      const r = yield ENT('Chọn đối tượng cần cắt (Enter để thoát)', { keywords: ['cuTting edges', 'Edge', 'Undo'], filter: (e) => ['line', 'circle', 'arc', 'pline', 'ellipse', 'spline'].includes(e.type) });
+      if (!r) return; if (r === 'Undo') { cad.undo(); continue; } if (r === 'Edge') { yield* askEdge(cad); continue; } if (r === 'cuTting edges') { only = yield* askEdges(cad, 'Chọn các cạnh cắt (Enter: mọi đối tượng)'); continue; }
+      const box = E.bbox(r.e, cad.doc), edges = CAD.Spatial.query(cad.doc, cad.doc.entities, box, 1e-6).filter((x) => cad.doc.isVisible(x) && (!only || only.has(x.id))); // cạnh cắt phải giao với đối tượng cần cắt
+      if (edgeMode()) edges.push(...impliedEdges(cad, r.e, box, only).filter((x) => boxHit(E.bbox(x), box)));
       const res = trimEntity(cad, r.e, r.pt, edges);
       if (res === null) { cad.print('Không có giao điểm để cắt.'); continue; }
       cad.commit('TRIM', () => { // phần còn lại đầu tiên cùng loại giữ nguyên đối tượng (id, nhóm, ràng buộc), như AutoCAD
@@ -1161,15 +1174,15 @@
 
   /** Điểm/góc mới khi kéo dài nguyên thủy base (L: đoạn a→b; A: cung a1→a2 ngược kim) tới biên gần nhất.
       Tìm biên qua chỉ mục không gian: với đoạn thẳng xét hộp dọc tia, nới gấp đôi tới khi gặp biên (không quét cả bản vẽ). */
-  function extendTo(cad, base, atEnd2, skip, extra) {
-    const doc = cad.doc; const cand = (box) => CAD.Spatial.query(doc, doc.entities, box, 1e-6).filter((x) => x !== skip && x.id !== skip.id && doc.isVisible(x));
+  function extendTo(cad, base, atEnd2, skip, extra, only) {
+    const doc = cad.doc; const cand = (box) => CAD.Spatial.query(doc, doc.entities, box, 1e-6).filter((x) => x !== skip && x.id !== skip.id && doc.isVisible(x) && (!only || only.has(x.id)));
     const primsOf = (x) => E.prims(x, doc).map((Q) => ({ Q, cv: CAD.Curves.isCurve(x) ? x : null }));
     if (base.k === 'L') {
       const d = G.sub(base.b, base.a); const L2 = G.dot(d, d); const L = Math.sqrt(L2); if (L < 1e-12) return null;
       const end = atEnd2 ? base.b : base.a, u = G.mul(d, (atEnd2 ? 1 : -1) / L);
       const ext = doc.extents(); const far = G.bboxValid(ext) ? Math.max(...[[ext.minx, ext.miny], [ext.maxx, ext.miny], [ext.minx, ext.maxy], [ext.maxx, ext.maxy]].map(([x, y]) => Math.hypot(x - end.x, y - end.y))) + 1 : 1e9;
       const seen = new Set(); let best = null; const ray = { k: 'L', a: base.a, b: base.b };
-      const test = (Q, cv) => { for (const p0 of E.primIntExt(ray, Q)) { const p = cv ? CAD.Curves.refineInt(cv, ray, p0) : p0; const t = G.dot(G.sub(p, base.a), d) / L2; if (atEnd2 ? t > 1 + 1e-9 && (best == null || t < best) : t < -1e-9 && (best == null || t > best)) best = t; } };
+      const test = (Q, cv) => { for (const p0 of E.primIntExt(ray, Q)) { const p = cv ? CAD.Curves.exact(cv, ray, p0) : p0; const t = G.dot(G.sub(p, base.a), d) / L2; if (atEnd2 ? t > 1 + 1e-9 && (best == null || t < best) : t < -1e-9 && (best == null || t > best)) best = t; } };
       for (const it of extra || []) test(it.Q, it.cv);
       for (let len = Math.max(L, far / 64); ; len *= 2) {
         const q = G.add(end, G.mul(u, len)); const box = { minx: Math.min(end.x, q.x), miny: Math.min(end.y, q.y), maxx: Math.max(end.x, q.x), maxy: Math.max(end.y, q.y) };
@@ -1181,7 +1194,7 @@
     }
     const sw = G.sweep(base.a1, base.a2); let best = null; const C = { k: 'C', c: base.c, r: base.r };
     const test = (Q, cv) => { for (const p0 of E.primIntExt(C, Q)) {
-      const p = cv ? CAD.Curves.refineInt(cv, C, p0) : p0; const a = G.ang(base.c, p);
+      const p = cv ? CAD.Curves.exact(cv, C, p0) : p0; const a = G.ang(base.c, p);
       const t = atEnd2 ? G.normAng(a - base.a2) : G.normAng(base.a1 - a);
       if (t > 1e-9 && t < G.TAU - sw && (best == null || t < best.t)) best = { t, a };
     } };
@@ -1190,32 +1203,51 @@
     return best ? { a: G.normAng(best.a) } : null;
   }
   CAD.extendTo = extendTo;
+  /** Cung elip, spline hở kéo dài tới biên gần nhất. Trả về đối tượng mới hoặc null */
+  function extendCurve(cad, e, atEnd, only, extra) {
+    const doc = cad.doc, CV = CAD.Curves, cand = (b) => CAD.Spatial.query(doc, doc.entities, b, 1e-6).filter((x) => x.id !== e.id && doc.isVisible(x) && (!only || only.has(x.id))), bb = E.bbox(e, doc), eps = 1e-8 * Math.max(bb.maxx - bb.minx, bb.maxy - bb.miny), XB = extra.map((x) => E.bbox(x)), near = (b) => extra.filter((_, i) => boxHit(XB[i], b));
+    if (e.type === 'ellipse') {
+      const g = Object.assign(E.clone(e), { id: undefined, t1: e.t2, t2: e.t1 }), sw = CV.eSweep(g), P = CV.ePt(e, atEnd ? e.t2 : e.t1); let best = null;
+      for (const p of cutPoints(cad, g, [...cand(E.bbox(g)), ...near(E.bbox(g))])) { const t = G.normAng(CV.eClosest(g, p).t - g.t1), s = atEnd ? t : sw - t; if (G.dist(p, P) > eps && s > 0 && s < sw - 1e-9 && (best == null || s < best)) best = s; }
+      if (best == null) return null; const o = E.clone(e); if (atEnd) o.t2 = G.normAng(e.t2 + best); else o.t1 = G.normAng(e.t1 - best); return o;
+    }
+    const P = CV.sPt(e, CV.sDom(e)[atEnd ? 1 : 0]), X = doc.extents(), all = XB.reduce((a, x) => G.bboxUnion(a, x), G.bboxValid(X) ? X : bb), far = Math.hypot(Math.max(Math.abs(all.minx - P.x), Math.abs(all.maxx - P.x)), Math.max(Math.abs(all.miny - P.y), Math.abs(all.maxy - P.y))) * 1.01 + 1e-9;
+    for (let R = Math.min(far, Math.max(G.dist({ x: bb.minx, y: bb.miny }, { x: bb.maxx, y: bb.maxy }) / 4, far / 1e4)); ; R *= 2) {
+      const T = CV.tailSpline(e, atEnd, Math.min(R, far)); if (!T) return null; let best = null;
+      for (const p of cutPoints(cad, T, [...cand(E.bbox(T)), ...near(E.bbox(T))])) if (G.dist(p, P) > eps) { const h = CV.sParam(T, p); if (h > 0 && (best == null || h < best)) best = h; }
+      if (best != null) return CV.growSpline(e, atEnd, best); if (R >= far) return null;
+    }
+  }
 
   def('EXTEND', ['EX'], 'Kéo dài tới cạnh biên', function* (cad) {
-    cad.print('Chế độ nhanh: tất cả đối tượng là biên. Chọn gần đầu cần kéo dài.');
+    cad.print('Chế độ nhanh: tất cả đối tượng là biên. Chọn gần đầu cần kéo dài.'); let only = null; loadEdge(cad); if (edgeMode()) cad.print('Edge = Extend: tính cả phần kéo dài của cạnh.');
     for (;;) {
-      const r = yield ENT('Chọn đối tượng cần kéo dài (Enter để thoát)', { filter: (e) => e.type === 'line' || e.type === 'arc' || (e.type === 'pline' && !e.closed && e.pts.length > 1) });
-      if (!r) return;
-      const e = r.e; let done = false;
-      if (e.type === 'line') {
+      const r = yield ENT('Chọn đối tượng cần kéo dài (Enter để thoát)', { keywords: ['Boundary edges', 'Edge', 'Undo'], filter: (e) => e.type === 'line' || e.type === 'arc' || (e.type === 'ellipse' && !CAD.Curves.eFull(e)) || (e.type === 'spline' && !CAD.Curves.sClosedGeom(e)) || (e.type === 'pline' && !e.closed && e.pts.length > 1) });
+      if (!r) return; if (r === 'Undo') { cad.undo(); continue; } if (r === 'Edge') { yield* askEdge(cad); continue; } if (r === 'Boundary edges') { only = yield* askEdges(cad, 'Chọn các cạnh biên (Enter: mọi đối tượng)'); continue; }
+      const e = r.e; let done = false, imp = [], ex = [];
+      if (edgeMode()) { const b = cad.doc.extents(), w = Math.max(b.maxx - b.minx, b.maxy - b.miny); imp = impliedEdges(cad, e, { minx: b.minx - w, miny: b.miny - w, maxx: b.maxx + w, maxy: b.maxy + w }, only); if (!CAD.Curves.isCurve(e)) ex = imp.flatMap((x) => E.prims(x, cad.doc).map((Q) => ({ Q, cv: CAD.Curves.isCurve(x) ? x : null }))); }
+      if (CAD.Curves.isCurve(e)) {
+        const CV = CAD.Curves, D = e.type === 'spline' ? CV.sDom(e) : null, [a, b] = D ? [CV.sPt(e, D[0]), CV.sPt(e, D[1])] : [CV.ePt(e, e.t1), CV.ePt(e, e.t2)], n = extendCurve(cad, e, G.dist(r.pt, b) < G.dist(r.pt, a), only, imp);
+        if (n) { cad.commit('EXTEND', () => { cad.doc.touch(e); const id = e.id; for (const k of Object.keys(e)) delete e[k]; Object.assign(e, n, { id }); cad.doc.dirty = true; cad.doc.emit('change'); }); done = true; }
+      } else if (e.type === 'line') {
         const atEnd2 = G.dist(r.pt, e.p2) < G.dist(r.pt, e.p1);
-        const res = extendTo(cad, { k: 'L', a: e.p1, b: e.p2 }, atEnd2, e);
+        const res = extendTo(cad, { k: 'L', a: e.p1, b: e.p2 }, atEnd2, e, ex, only);
         if (res) { cad.commit('EXTEND', () => { if (atEnd2) e.p2 = res.p; else e.p1 = res.p; cad.doc.emit('change'); }); done = true; }
       } else if (e.type === 'arc') {
         const s = G.polar(e.c, e.a1, e.r), en = G.polar(e.c, e.a2, e.r); const atEnd2 = G.dist(r.pt, en) < G.dist(r.pt, s);
-        const res = extendTo(cad, { k: 'A', c: e.c, r: e.r, a1: e.a1, a2: e.a2 }, atEnd2, e);
+        const res = extendTo(cad, { k: 'A', c: e.c, r: e.r, a1: e.a1, a2: e.a2 }, atEnd2, e, ex, only);
         if (res) { cad.commit('EXTEND', () => { if (atEnd2) e.a2 = res.a; else e.a1 = res.a; cad.doc.emit('change'); }); done = true; }
       } else { // đa tuyến hở: kéo dài cạnh đầu hoặc cạnh cuối (thẳng hoặc cung)
         const S = E.plineSegs(e); if (S.length) {
           const n = e.pts.length, atEnd = G.dist(r.pt, e.pts[n - 1]) < G.dist(r.pt, e.pts[0]);
           const seg = atEnd ? S[S.length - 1] : S[0];
-          const extra = S.filter((x) => x !== seg).map((Q) => ({ Q, cv: null })); // biên gồm cả các cạnh khác của chính nó
+          const extra = [...ex, ...S.filter((x) => x !== seg).map((Q) => ({ Q, cv: null }))]; // biên gồm cả các cạnh khác của chính nó
           if (seg.k === 'L') {
-            const res = extendTo(cad, { k: 'L', a: seg.a, b: seg.b }, atEnd, e, extra);
+            const res = extendTo(cad, { k: 'L', a: seg.a, b: seg.b }, atEnd, e, extra, only);
             if (res) { cad.commit('EXTEND', () => { const v = atEnd ? e.pts[n - 1] : e.pts[0]; v.x = res.p.x; v.y = res.p.y; cad.doc.emit('change'); }); done = true; }
           } else {
             const ccw = seg.b > 0; const atEnd2 = atEnd === ccw; // đầu ngược kim (a2) của cung
-            const res = extendTo(cad, { k: 'A', c: seg.c, r: seg.r, a1: seg.a1, a2: seg.a2 }, atEnd2, e, extra);
+            const res = extendTo(cad, { k: 'A', c: seg.c, r: seg.r, a1: seg.a1, a2: seg.a2 }, atEnd2, e, extra, only);
             if (res) {
               const a1 = atEnd2 ? seg.a1 : res.a, a2 = atEnd2 ? res.a : seg.a2; const nb = Math.tan(G.sweep(a1, a2) / 4) * (ccw ? 1 : -1);
               const np = G.polar(seg.c, res.a, seg.r);

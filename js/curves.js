@@ -556,6 +556,46 @@
     if (!closed) us.push(u0 - far / Math.max(1e-12, G.len(D0))); for (let i = 0; i + 1 < kn.length; i++) for (let j = 0; j < m; j++) us.push(kn[i] + (kn[i + 1] - kn[i]) * j / m); us.push(u1); if (!closed) us.push(u1 + far / Math.max(1e-12, G.len(D1)));
     return { k: 'S', full: closed, lo: u0, hi: u1, pt: (t) => (t < u0 ? G.add(P0, G.mul(D0, t - u0)) : t > u1 ? G.add(P1, G.mul(D1, t - u1)) : sPt(e, t)), d: (t) => (t <= u0 ? D0 : t >= u1 ? D1 : H ? sPt(H, t) : sD(e, t)), near: (p) => sParam(e, p), us };
   }
+  /** Giao điểm chính xác của đường e với Q (đối tượng hoặc nguyên thủy L/A/C), xuất phát từ giao điểm dây cung p; không hội tụ gần p thì trả lại p */
+  function exact(e, Q, p) {
+    const I = fItem(e, 1), J = fItem(Q.type ? Q : Q.k === 'L' ? { type: 'line', p1: Q.a, p2: Q.b } : { type: 'circle', c: Q.c, r: Q.r }, 1), b = E.bbox(e), sz = Math.max(b.maxx - b.minx, b.maxy - b.miny, 1e-9); if (J.k === 'L') J.near = (q) => G.dot(G.sub(q, J.pt(0)), J.d(0));
+    let t = I.near(p), w = J.near(p);
+    for (let k = 0; k < 40; k++) { const A = I.pt(t), B = J.pt(w), rx = B.x - A.x, ry = B.y - A.y, a = I.d(t), c = J.d(w), dt = a.x * c.y - a.y * c.x; if (Math.hypot(rx, ry) <= 1e-13 * sz) break; if (!(Math.abs(dt) > 1e-14 * G.len(a) * G.len(c))) break; const u = (rx * c.y - ry * c.x) / dt; t += u; w += (rx * a.y - ry * a.x) / dt; if (!isFinite(t) || !isFinite(w)) return p; if (Math.abs(u) * G.len(a) < 1e-15 * sz) break; }
+    const A = I.pt(t); return G.dist(A, J.pt(w)) < 1e-9 * sz && G.dist(A, p) < sz * 2e-3 ? A : CV.refineInt && !Q.type ? CV.refineInt(e, Q, p) : p;
+  }
+  /* ================= Kéo dài spline, cung elip; phần kéo dài ngầm của cạnh cắt =================
+     Phần kéo dài của spline là parabol giữ nguyên tiếp tuyến và độ cong ở đầu mút, cùng tốc độ tham số: số liệu đo từ AutoCAD 2027. */
+  /** Parabol ở đầu mút: q(h) = P + D·h + F·h²/2, h ≥ 0 đi ra ngoài */
+  function tailOf(s, end) {
+    const [a, b] = sDom(s), u = end ? b : a, W = s.w || s.ctrl.map(() => 1), H = { deg: s.deg, knots: s.knots, ctrl: s.ctrl.map((q, i) => ({ x: q.x * W[i], y: q.y * W[i] })) }, V = { deg: s.deg, knots: s.knots, ctrl: W.map((x) => ({ x, y: 0 })) }, P = sPt(s, u), w = sPt(V, u).x;
+    const H1 = hodo(H), V1 = hodo(V), A = sPt(H1, u), v = sPt(V1, u).x, D = { x: (A.x - v * P.x) / w, y: (A.y - v * P.y) / w }; let F = { x: 0, y: 0 };
+    if (s.deg > 1) { const B = sPt(hodo(H1), u), z = sPt(hodo(V1), u).x; F = { x: (B.x - 2 * v * D.x - z * P.x) / w, y: (B.y - 2 * v * D.y - z * P.y) / w }; }
+    if (!(G.len(D) > 1e-12) || !isFinite(F.x + F.y)) return null; return { P, D: end ? D : { x: -D.x, y: -D.y }, F };
+  }
+  const tailB = (T, a, b) => ({ x: T.P.x + T.D.x * (a + b) / 2 + T.F.x * a * b / 2, y: T.P.y + T.D.y * (a + b) / 2 + T.F.y * a * b / 2 });
+  /** Phần kéo dài của spline cho tới khi ra xa đầu mút hơn R (spline bậc 2, tham số h) */
+  function tailSpline(s, end, R) {
+    const T = tailOf(s, end); if (!T) return null; let h = R / G.len(T.D) / 64; const out = (x) => { const q = tailB(T, x, x), dx = q.x - T.P.x, dy = q.y - T.P.y; return Math.hypot(dx, dy) >= R && dx * (T.D.x + T.F.x * x) + dy * (T.D.y + T.F.y * x) > 0; };
+    for (let k = 0; k < 200 && !out(h); k++) h *= 1.5; const knots = [0, 0, 0], ctrl = [tailB(T, 0, 0)]; let a = 0;
+    for (let k = 7; k >= 0; k--) { const b = h / (1 << k); ctrl.push(tailB(T, a, b), tailB(T, b, b)); knots.push(b, b); a = b; } knots.push(h); return { type: 'spline', deg: 2, knots, ctrl };
+  }
+  /** Spline kéo dài thêm h (tham số) ở một đầu */
+  function growSpline(s, end, h) {
+    let c = E.clone(s); if (!end) reverseSpline(c); dropFit(c); delete c.periodic; const p = c.deg, k0 = c.knots, n = c.ctrl.length; if (k0[1] !== k0[p] || k0[n] !== k0[n + p - 1]) { const [a, b] = sDom(c), r = subCurve(c, a, b); if (!r) return null; delete c.w; Object.assign(c, r); }
+    const T = tailOf(c, true); if (!T) return null; const C = (m, r) => { let v = 1; for (let i = 1; i <= r; i++) v = v * (m - r + i) / i; return r < 0 || r > m ? 0 : v; }, q = [tailB(T, 0, 0), tailB(T, 0, h), tailB(T, h, h)], X = [];
+    for (let i = 0; i <= p; i++) { if (p === 1) { X.push(i ? q[2] : q[0]); continue; } const o = { x: 0, y: 0 }; for (let j = 0; j <= 2; j++) { const f = C(2, j) * C(p - 2, i - j) / C(p, i); o.x += f * q[j].x; o.y += f * q[j].y; } X.push(o); }
+    const J = joinSplines(c, { deg: p, knots: [...Array(p + 1).fill(0), ...Array(p + 1).fill(h)], ctrl: X }); if (!J) return null; Object.assign(c, J); if (!J.w) delete c.w; if (!end) reverseSpline(c); return c;
+  }
+  /** Phần kéo dài ngầm của cạnh cắt e, đủ dài để đi hết vùng box: các đối tượng không có id */
+  function implied(e, box) {
+    const far = (p) => 1.01 * Math.hypot(Math.max(Math.abs(box.minx - p.x), Math.abs(box.maxx - p.x)), Math.max(Math.abs(box.miny - p.y), Math.abs(box.maxy - p.y))) + 1e-9;
+    const ray = (a, b) => { const l = G.dist(a, b); return l > 1e-12 ? [{ type: 'line', p1: { x: b.x, y: b.y }, p2: G.add(b, G.mul(G.sub(b, a), far(b) / l)) }] : []; }, rest = (c, r, a1, a2) => (TAU - G.sweep(a1, a2) > 1e-9 ? [{ type: 'arc', c, r, a1: a2, a2: a1 }] : []);
+    if (e.type === 'line') return [...ray(e.p1, e.p2), ...ray(e.p2, e.p1)]; if (e.type === 'arc') return rest(e.c, e.r, e.a1, e.a2);
+    if (e.type === 'ellipse') return eFull(e) ? [] : [Object.assign(E.clone(e), { id: undefined, t1: e.t2, t2: e.t1 })];
+    if (e.type === 'spline') return sClosedGeom(e) ? [] : [false, true].map((z) => tailSpline(e, z, far(sPt(e, sDom(e)[z ? 1 : 0])))).filter(Boolean);
+    if (e.type === 'pline' && !e.closed) { const Z = E.plineSegs(e); if (!Z.length) return []; const a = Z[0], b = Z[Z.length - 1]; return [...(a.k === 'L' ? ray(a.b, a.a) : rest(a.c, a.r, a.a1, a.a2)), ...(b.k === 'L' ? ray(b.a, b.b) : rest(b.c, b.r, b.a1, b.a2))]; }
+    return [];
+  }
   const nearP = (t, sw) => (t <= sw ? t : t - sw < TAU - t ? sw : 0);
   /** Lựa chọn phần giữ lại khi cung bo chạm tại tham số t: dir = chiều đi vào phần giữ, [a, b] = miền còn lại, ext = độ kéo dài */
   function fKeep(I, t, p) {
@@ -745,7 +785,7 @@
     return items;
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
-  Object.assign(CV, { filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
+  Object.assign(CV, { exact, tailSpline, growSpline, implied, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
   Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve, basisAll });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */
