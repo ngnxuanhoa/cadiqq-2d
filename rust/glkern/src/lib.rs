@@ -11,6 +11,14 @@ mod crv;
 mod geo;
 mod hb;
 mod off;
+mod ovk;
+
+/// Dọn một đa tuyến (xem ovk.rs)
+#[no_mangle]
+pub extern "C" fn ovk_clean() -> i32 { unsafe { ovk::clean_one(&INP, &mut OUT); OUT.len() as i32 } }
+/// OVERKILL (xem ovk.rs). Vùng nhập/xuất: glk_inp / glk_out
+#[no_mangle]
+pub extern "C" fn ovk_run() -> i32 { unsafe { ovk::run(&INP, &mut OUT); OUT.len() as i32 } }
 
 /// OFFSET đa tuyến (xem off.rs), OFFSET elip và spline (xem crv.rs). Vùng nhập/xuất: glk_inp / glk_out
 #[no_mangle]

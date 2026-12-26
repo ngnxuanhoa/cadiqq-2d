@@ -109,6 +109,7 @@
     'Tạo đối tượng song song': 'Offset (create parallel object)', 'Khoảng cách offset': 'Offset distance',
     'Chọn đối tượng cần offset (Enter để thoát):': 'Select object to offset (Enter to exit):', 'Chỉ định điểm đi qua:': 'Specify through point:',
     'Chỉ định phía cần offset:': 'Specify side to offset:', 'Không thể offset đối tượng này với khoảng cách đó.': 'Cannot offset this object by that distance.',
+    'Phần tính bằng Rust (WebAssembly) chưa nạp được: không chạy được OVERKILL.': 'The Rust (WebAssembly) core is not loaded: OVERKILL cannot run.',
     'Phần tính bằng Rust (WebAssembly) chưa nạp được: không offset được đa tuyến, elip, spline.': 'The Rust (WebAssembly) core is not loaded: polylines, ellipses and splines cannot be offset.',
     'Cắt xén (chế độ nhanh: mọi đối tượng là cạnh cắt)': 'Trim (quick mode: all objects are cutting edges)',
     'Chế độ nhanh: tất cả đối tượng là cạnh cắt. Chọn phần cần xoá.': 'Quick mode: all objects are cutting edges. Pick the parts to remove.',

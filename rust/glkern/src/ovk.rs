@@ -1,0 +1,296 @@
+//! OVERKILL (trước đây ở js/overkill.js): bỏ hình trùng, dọn đa tuyến, gộp đoạn thẳng, cung, cung elip chồng nhau hoặc nối tiếp.
+//! JS (js/overkill.js) đánh số khoá thuộc tính (chỉ đối tượng cùng khoá mới được so), gói hình, dựng lại đối tượng từ kết quả.
+//!
+//! Vùng nhập: dung sai, cờ (1 dọn đa tuyến, 2 chồng một phần, 4 nối tiếp, 8 giữ đa tuyến), số đối tượng; mỗi đối tượng:
+//!   loại, khoá so trùng, khoá gộp, cờ (1 đang được liên kết: giữ nguyên, 2 nằm phẳng, 4 đa tuyến đã làm cong), tâm hộp bao x, y (NaN: không có), rồi hình:
+//!   0 đoạn: x1 y1 x2 y2 | 1 cung: x y r a1 a2 | 2 tròn: x y r | 3 elip: x y, trục lớn x y, tỉ lệ, t1, t2 | 4 đa tuyến: kín, n, (x y độ khum, bề rộng đầu, cuối)…
+//!   | 5 spline: bậc, số nút, nút…, số đỉnh, x y…, số trọng số, w…
+//! Vùng xuất: số trùng, số gộp, số bị xoá, chỉ số…, rồi các mục: việc (0 thay hình, 1 thêm đoạn/cung/tròn/elip, 2 thêm đa tuyến), chỉ số nguồn, loại, hình
+//!   (0 đoạn, 1 cung, 2 tròn, 3 elip như trên; 4 đa tuyến: kín, n, (đỉnh gốc hoặc -1, x, y, độ khum, bề rộng đầu, cuối, có đổi độ khum/bề rộng)…).
+use crate::geo::*;
+use crate::off::Uf;
+use std::collections::HashMap;
+use std::f64::consts::PI;
+use std::hash::{BuildHasherDefault, Hash, Hasher};
+
+#[derive(Default)]
+struct Fx(u64);
+impl Hasher for Fx {
+    fn finish(&self) -> u64 { self.0 ^ (self.0 >> 29) }
+    fn write(&mut self, b: &[u8]) { for &x in b { self.write_u64(x as u64); } }
+    fn write_u64(&mut self, x: u64) { self.0 = (self.0.rotate_left(23) ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15); }
+    fn write_i64(&mut self, x: i64) { self.write_u64(x as u64); }
+    fn write_u32(&mut self, x: u32) { self.write_u64(x as u64); }
+    fn write_u8(&mut self, x: u8) { self.write_u64(x as u64); }
+    fn write_usize(&mut self, x: usize) { self.write_u64(x as u64); }
+}
+type Map<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
+/// Nhóm theo khoá, giữ thứ tự gặp lần đầu
+fn group<K: Hash + Eq>(it: impl Iterator<Item = (K, usize)>) -> Vec<Vec<usize>> { let (mut m, mut o): (Map<K, usize>, Vec<Vec<usize>>) = Default::default(); for (k, i) in it { let n = o.len(); let j = *m.entry(k).or_insert(n); if j == n { o.push(Vec::new()); } o[j].push(i); } o }
+
+fn near(a: P, b: P, t: f64) -> bool { (a.x - b.x).abs() <= t && (a.y - b.y).abs() <= t && hypot(a.x - b.x, a.y - b.y) <= t }
+fn ang_near(a: f64, b: f64, t: f64) -> bool { let d = norm_ang(a - b); d <= t || d >= TAU - t }
+fn sweep(a: f64, b: f64) -> f64 { let s = norm_ang(b - a); if s < 1e-12 { TAU } else { s } }
+
+/// Đỉnh đa tuyến; src: đỉnh gốc (-1: mới), ch: đã đổi độ khum hoặc bề rộng
+#[derive(Clone, Copy)]
+struct V { p: P, b: f64, w0: f64, w1: f64, src: f64, ch: bool }
+/// Elip: trục lớn quay về một phía của một hướng lệch hẳn khỏi các góc hay gặp (mf: đã đổi chiều, tham số dời nửa vòng) để so hai elip vẽ ngược trục
+#[derive(Clone, Copy, Default)]
+struct Ell { c: P, maj: P, q: f64, r: f64, mf: bool, s: f64, w: f64 }
+impl Ell {
+    fn new(g: &[f64]) -> Ell {
+        let (m, w) = (p(g[2], g[3]), sweep(g[5], g[6])); let a = hypot(m.x, m.y); let mf = m.x * 0.7955 + m.y * 0.606 < 0.0; let full = w >= TAU - 1e-9;
+        Ell { c: p(g[0], g[1]), maj: if mf { p(-m.x, -m.y) } else { m }, q: a * g[4], r: a, mf, s: if full { 0.0 } else { norm_ang(g[5] + if mf { PI } else { 0.0 }) }, w: if full { TAU } else { w } }
+    }
+    fn same(&self, b: &Ell, t: f64) -> bool { near(self.c, b.c, t) && near(self.maj, b.maj, t) && (self.q - b.q).abs() <= t }
+}
+struct Ent<'a> { ty: u8, kt: u32, ks: u32, pin: bool, flat: bool, crv: bool, cx: f64, cy: f64, g: &'a [f64], pl: Vec<V>, closed: bool }
+
+fn rev(pl: &[V], closed: bool) -> Vec<V> { let n = pl.len(); (0..n).rev().map(|i| { let s = pl[(i + n - 1) % n]; let ok = closed || i > 0; V { b: if ok && s.b != 0.0 { -s.b } else { 0.0 }, w0: if ok { s.w1 } else { 0.0 }, w1: if ok { s.w0 } else { 0.0 }, ..pl[i] } }).collect() }
+/// Hai đối tượng cùng loại, cùng thuộc tính có trùng hình không (không kể chiều vẽ)
+fn twin(a: &Ent, b: &Ent, tol: f64) -> bool {
+    let (g, h) = (a.g, b.g); let q = |g: &[f64], i: usize| p(g[i], g[i + 1]); let ok = |x: f64, y: f64, t: f64| x == y || (x - y).abs() <= t;
+    match a.ty {
+        0 => (near(q(g, 0), q(h, 0), tol) && near(q(g, 2), q(h, 2), tol)) || (near(q(g, 0), q(h, 2), tol) && near(q(g, 2), q(h, 0), tol)),
+        1 => near(q(g, 0), q(h, 0), tol) && (g[2] - h[2]).abs() <= tol && ang_near(g[3], h[3], tol / g[2]) && ang_near(g[4], h[4], tol / g[2]),
+        2 => near(q(g, 0), q(h, 0), tol) && (g[2] - h[2]).abs() <= tol,
+        3 => { let (u, v) = (Ell::new(g), Ell::new(h)); let f = tol / u.r; u.same(&v, tol) && (u.w - v.w).abs() <= 2.0 * f && (u.w >= TAU - f || (ang_near(u.s, v.s, f) && ang_near(u.s + u.w, v.s + v.w, f))) }
+        4 => {
+            let n = a.pl.len(); if a.closed != b.closed || n != b.pl.len() { return false; }
+            let eq = |u: &V, v: &V, last: bool| near(u.p, v.p, tol) && (last || ((u.b - v.b).abs() <= 1e-6 && ok(u.w0, v.w0, tol) && ok(u.w1, v.w1, tol)));
+            let fit = |l: &[V]| (0..if a.closed { n } else { 1 }).any(|s| (0..n).all(|i| eq(&a.pl[i], &l[(i + s) % n], !a.closed && i == n - 1))); fit(&b.pl) || fit(&rev(&b.pl, b.closed))
+        }
+        _ => {
+            let f = tol.min(1e-3); if g.len() != h.len() { return false; } let nk = g[1] as usize; let nc = g[2 + nk] as usize; if g[1] != h[1] || g[2 + nk] != h[2 + nk] || !ok(g[0], h[0], f) { return false; }
+            let c = 3 + nk; let w = c + nc * 2; if g[w] != h[w] { return false; } if g.iter().zip(h).all(|(x, y)| ok(*x, *y, f)) { return true; } // ngược chiều:
+            let s = h[2] + h[1 + nk]; (0..nk).all(|i| ok(g[2 + i], s - h[1 + nk - i], f)) && (0..nc).all(|i| { let j = c + (nc - 1 - i) * 2; ok(g[c + i * 2], h[j], f) && ok(g[c + i * 2 + 1], h[j + 1], f) }) && (0..g[w] as usize).all(|i| ok(g[w + 1 + i], h[h.len() - 1 - i], f))
+        }
+    }
+}
+
+/// Dọn một đa tuyến: bỏ đỉnh trùng, đỉnh thẳng hàng, cung liền trên cùng đường tròn. Bề rộng thuôn chỉ gộp khi nét thuôn liền mạch. Trả về có đổi hay không
+fn clean(l: &mut Vec<V>, closed: bool, tol: f64) -> bool {
+    let mut cut = false; let mut i = 0;
+    while i < l.len() && l.len() > 2 {
+        let n = l.len(); let j = (i + 1) % n; if j == 0 && !closed { break; } if !near(l[i].p, l[j].p, tol) { i += 1; continue; } cut = true;
+        if j == 0 { l.pop(); } else if j == n - 1 && !closed { l[i] = V { p: l[j].p, b: 0.0, w0: 0.0, w1: 0.0, src: -1.0, ch: true }; l.remove(j); } else { l[j].p = l[i].p; l.remove(i); }
+    }
+    let mut via: Vec<Vec<P>> = vec![Vec::new(); l.len()]; let mut i = !closed as usize;
+    while i < (if closed { l.len() } else { l.len().saturating_sub(1) }) && l.len() > 2 {
+        let n = l.len(); let h = (i + n - 1) % n; let (a, m, c) = (l[h], l[i], l[(i + 1) % n]); i += 1; let (la, lm) = (dist(a.p, m.p), dist(m.p, c.p)); if !(la > 0.0) || !(lm > 0.0) { continue; } let (mut b, mut ka, mut km) = (0.0, la, lm);
+        if a.b == 0.0 && m.b == 0.0 { // duỗi thẳng rất chặt, tính cả các đỉnh đã bỏ: không làm mòn đường cong nhiều cạnh nhỏ
+            let ln = dist(a.p, c.p); let u = sub(c.p, a.p); let lim = tol.min(1e-6 + ln * 1e-9); if !(ln > 0.0) || dot(sub(m.p, a.p), sub(c.p, m.p)) <= 0.0 || !via[h].iter().chain([&m.p]).chain(&via[i - 1]).all(|&v| cross(sub(v, a.p), u).abs() / ln <= lim) { continue; }
+        } else {
+            if !(a.b * m.b > 0.0) { continue; } let ((ca, ra), (cb, rb)) = (bulge_arc(a.p, m.p, a.b), bulge_arc(m.p, c.p, m.b)); let s = 4.0 * (atan(a.b) + atan(m.b)); if !near(ca, cb, tol) || (ra - rb).abs() > tol || s.abs() >= TAU - 1e-6 || (closed && n < 3) { continue; }
+            b = tan(s / 4.0); ka = atan(a.b).abs(); km = atan(m.b).abs();
+        }
+        if (a.w1 - m.w0).abs() > tol || (a.w0 + (m.w1 - a.w0) * ka / (ka + km) - a.w1).abs() > tol { continue; }
+        i -= 1; let mv = std::mem::take(&mut via[i]); via[h].push(m.p); via[h].extend(mv); l[h] = V { b, w1: m.w1, ch: true, ..a }; l.remove(i); via.remove(i); cut = true;
+    }
+    cut
+}
+
+/// Đoạn thẳng, cung hoặc cung elip đang xét; fa, fb: đầu tự do (kéo dài, nối tiếp được); e: chỉ số đối tượng gốc; rec: cạnh của đa tuyến nào
+#[derive(Clone, Default)]
+struct Sg { k: u8, a: P, b: P, c: P, r: f64, s: f64, w: f64, maj: P, q: f64, mf: bool, fa: bool, fb: bool, e: usize, fix: bool, key: (u32, u64), rec: Option<usize>, w0: f64, w1: f64, off: bool, rv: bool, dead: bool, md: bool, made: bool, circle: bool, t0: f64, t1: f64, fl: bool, fits: bool, via: Vec<P> }
+impl Sg {
+    fn len(&self) -> f64 { if self.k == 0 { dist(self.a, self.b) } else { self.r * self.w } }
+    fn ell_same(&self, t: &Sg, tol: f64) -> bool { near(self.c, t.c, tol) && near(self.maj, t.maj, tol) && (self.q - t.q).abs() <= tol }
+    fn vtx(&self) -> [V; 2] {
+        let v = |p: P, b: f64| V { p, b, w0: 0.0, w1: 0.0, src: -1.0, ch: true }; if self.k == 0 { return [v(self.a, 0.0), v(self.b, 0.0)]; }
+        let at = |a: f64| p(self.c.x + self.r * cos(a), self.c.y + self.r * sin(a)); let (q0, q1, b) = (at(self.s), at(self.s + self.w), tan(self.w / 4.0)); if self.rv { [v(q1, -b), v(q0, 0.0)] } else { [v(q0, b), v(q1, 0.0)] }
+    }
+}
+struct Rec { e: usize, pts: Vec<V>, changed: bool, closed: bool, segs: Vec<usize>, cut: bool }
+
+/// Hộp bao xếp theo dải (STR), mỗi nút 16 con: hỏi các hộp chạm q
+struct Boxes { ids: Vec<u32>, lv: Vec<Vec<[f64; 4]>> }
+impl Boxes {
+    fn new(bb: &[[f64; 4]]) -> Boxes {
+        let mut ids: Vec<u32> = (0..bb.len() as u32).collect(); let mid = |i: u32, k: usize| bb[i as usize][k] + bb[i as usize][k + 2]; ids.sort_unstable_by(|&a, &b| cmp(mid(a, 0), mid(b, 0)));
+        let s = (((bb.len() as f64 / 16.0).sqrt().ceil() as usize) * 16).max(16); for c in ids.chunks_mut(s) { c.sort_unstable_by(|&a, &b| cmp(mid(a, 1), mid(b, 1))); }
+        let mut lv = vec![ids.iter().map(|&i| bb[i as usize]).collect::<Vec<_>>()];
+        while lv[lv.len() - 1].len() > 16 { let n = lv[lv.len() - 1].chunks(16).map(|c| c.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])).collect(); lv.push(n); }
+        Boxes { ids, lv }
+    }
+    fn query(&self, q: [f64; 4], f: &mut impl FnMut(usize)) { self.go(self.lv.len() - 1, 0, self.lv[self.lv.len() - 1].len(), &q, f) }
+    fn go(&self, l: usize, i0: usize, i1: usize, q: &[f64; 4], f: &mut impl FnMut(usize)) { for i in i0..i1.min(self.lv[l].len()) { let b = &self.lv[l][i]; if b[0] <= q[2] && b[2] >= q[0] && b[1] <= q[3] && b[3] >= q[1] { if l == 0 { f(self.ids[i] as usize) } else { self.go(l - 1, i * 16, i * 16 + 16, q, f) } } } }
+}
+
+struct Ctx { tol: f64, part: bool, keep: bool, s: Vec<Sg>, rec: Vec<Rec>, over: f64 }
+impl Ctx {
+    fn lock(&self, i: usize) -> bool { let s = &self.s[i]; s.fix || (self.keep && s.rec.is_some()) }
+    fn drop(&mut self, i: usize) { self.s[i].dead = true; if let Some(r) = self.s[i].rec { self.rec[r].cut = true; } self.over += 1.0; }
+    fn touch(&mut self, i: usize) { self.s[i].md = true; if let Some(r) = self.s[i].rec { self.rec[r].cut = true; } }
+    /// Đoạn mới, lấy thuộc tính của đoạn i
+    fn make(&mut self, i: usize, f: impl FnOnce(&mut Sg)) -> usize { let o = &self.s[i]; let mut n = Sg { k: o.k, a: o.a, b: o.b, maj: o.maj, q: o.q, mf: o.mf, e: o.e, key: o.key, w0: o.w0, w1: o.w1, fa: true, fb: true, made: true, ..Default::default() }; f(&mut n); self.s.push(n); self.s.len() - 1 }
+    /// Đoạn thẳng cùng đường và (chồng nhau | nối tiếp: chạm đầu)
+    fn line_pair(&self, s: &Sg, t: &Sg, chain: bool) -> bool {
+        let tol = self.tol; let (s, t) = if t.len() > s.len() { (t, s) } else { (s, t) }; let u = sub(s.b, s.a); let l = hypot(u.x, u.y); let (ox, oy) = (u.x / l, u.y / l); let f = |q: P| ((q.x - s.a.x) * ox + (q.y - s.a.y) * oy, ((q.y - s.a.y) * ox - (q.x - s.a.x) * oy).abs());
+        let a = f(t.a); if a.1 > tol { return false; } let b = f(t.b); if b.1 > tol { return false; } let (m, n) = (a.0.min(b.0), a.0.max(b.0)); let (lo, hi) = (m.max(0.0), n.min(l));
+        if chain { (hi - lo).abs() <= tol } else if !self.part { m.abs() <= tol && (n - l).abs() <= tol } else { hi - lo > tol }
+    }
+    fn arc_pair(&self, s: &Sg, t: &Sg, chain: bool) -> bool {
+        let e = self.tol / s.r; let (d, g) = (norm_ang(t.s - s.s), norm_ang(s.s - t.s)); let eq = d <= e || d >= TAU - e;
+        if chain { ang_near(s.s + s.w, t.s, e) || ang_near(t.s + t.w, s.s, e) } else if !self.part { (s.w - t.w).abs() <= e && (eq || s.w > TAU - e) } else { eq || d < s.w - e || g < t.w - e }
+    }
+    /// s nằm trọn trong t
+    fn inside(&self, s: &Sg, t: &Sg) -> bool {
+        let tol = self.tol; if s.len() > t.len() + 2.0 * tol { return false; }
+        if s.k == 0 { let l = t.len(); let f = |q: P| ((q.x - t.a.x) * (t.b.x - t.a.x) + (q.y - t.a.y) * (t.b.y - t.a.y)) / l; return [s.a, s.b].iter().all(|&q| f(q) >= -tol && f(q) <= l + tol); }
+        let e = tol / t.r; let d = norm_ang(s.s - t.s); t.w >= TAU - e || (if d >= TAU - e { 0.0 } else { d }) + s.w <= t.w + 2.0 * e
+    }
+    /// Hai đoạn i, j cùng một nét: gộp được thì trả true. Đoạn phải giữ nguyên (đang liên kết, đa tuyến được giữ) chỉ làm mất đoạn nằm trọn trong nó
+    fn link(&mut self, i: usize, j: usize, chain: bool) -> bool {
+        if self.s[i].dead || self.s[j].dead { return false; } let (a, b) = (self.lock(i), self.lock(j)); if !a && !b { return true; } if a && b { return false; }
+        let (x, y) = if a { (j, i) } else { (i, j) }; if !chain && self.inside(&self.s[x], &self.s[y]) { self.drop(x); } false
+    }
+    fn solve(&mut self, chain: bool) {
+        let tol = self.tol; let l: Vec<usize> = (0..self.s.len()).filter(|&i| { let s = &self.s[i]; !s.dead && !s.off && s.len() > 4.0 * tol }).collect(); let mut uf = Uf((0..l.len()).collect());
+        for g in group(l.iter().enumerate().map(|(i, &x)| ((self.s[x].k, self.s[x].key), i))) {
+            if g.len() < 2 { continue; }
+            if self.s[l[g[0]]].k != 0 { // cùng tâm, bán kính: lưới băm
+                let c = (tol * 8.0).max(1e-3); let cell = |x: f64| (x / c).floor() as i64; let two = |x: f64| { let (a, b) = (cell(x - tol), cell(x + tol)); [Some(a), if a == b { None } else { Some(b) }] }; let mut m: Map<(i64, i64, i64), Vec<usize>> = Default::default();
+                for i in g {
+                    let (sc, sr) = (self.s[l[i]].c, self.s[l[i]].r);
+                    for u in two(sc.x).into_iter().flatten() { for v in two(sc.y).into_iter().flatten() { for w in two(sr).into_iter().flatten() { if let Some(q) = m.get(&(u, v, w)) { for &j in q {
+                        let (s, t) = (&self.s[l[i]], &self.s[l[j]]); if near(s.c, t.c, tol) && (s.r - t.r).abs() <= tol && (s.k == 1 || s.ell_same(t, tol)) && self.arc_pair(s, t, chain) && self.link(l[i], l[j], chain) { uf.join(i, j); }
+                    } } } } }
+                    m.entry((cell(sc.x), cell(sc.y), cell(sr))).or_default().push(i);
+                }
+                continue;
+            }
+            let bb: Vec<[f64; 4]> = g.iter().map(|&i| { let s = &self.s[l[i]]; [s.a.x.min(s.b.x), s.a.y.min(s.b.y), s.a.x.max(s.b.x), s.a.y.max(s.b.y)] }).collect(); let t = Boxes::new(&bb); let mut hit = Vec::new();
+            for (n, &i) in g.iter().enumerate() {
+                let b = bb[n]; hit.clear(); let s = &self.s[l[i]]; t.query([b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], &mut |m| if m > n && self.line_pair(s, &self.s[l[g[m]]], chain) { hit.push(m); });
+                hit.sort_unstable(); for &m in &hit { if self.link(l[i], l[g[m]], chain) { uf.join(i, g[m]); } }
+            }
+        }
+        let c: Vec<Vec<usize>> = group((0..l.len()).map(|i| (uf.find(i), i)));
+        for m in c { let m: Vec<usize> = m.into_iter().map(|i| l[i]).filter(|&i| !self.s[i].dead).collect(); if m.len() < 2 { continue; } if chain { self.chain(m) } else if self.s[m[0]].k == 0 { self.lines(m) } else { self.arcs(m) } }
+    }
+    /// Người giữ trong nhóm: đoạn phủ trọn; không có thì đoạn kéo dài được, bắt đầu trước; không có nữa: None (tạo mới)
+    fn keeper(&self, m: &[usize], cover: impl Fn(&Sg) -> bool) -> Option<usize> {
+        let s = &self.s; if let Some(&i) = m.iter().filter(|&&i| cover(&s[i])).min_by(|&&a, &&b| s[b].rec.is_some().cmp(&s[a].rec.is_some()).then(s[a].e.cmp(&s[b].e))) { return Some(i); }
+        m.iter().filter(|&&i| s[i].fits).min_by(|&&a, &&b| cmp(s[a].t0, s[b].t0).then(s[a].e.cmp(&s[b].e))).copied()
+    }
+    fn lines(&mut self, mut m: Vec<usize>) {
+        let tol = self.tol; let mut rf = m[0]; for &i in &m { if self.s[i].len() > self.s[rf].len() { rf = i; } } let rs = &self.s[rf]; let (d, l, o) = (sub(rs.b, rs.a), rs.len(), rs.a); let sg = if d.x.abs() > tol { sign(d.x) } else { sign(d.y) }; let (ux, uy) = (d.x / l * sg, d.y / l * sg);
+        let t = |q: P| (q.x - o.x) * ux + (q.y - o.y) * uy; m.retain(|&i| [self.s[i].a, self.s[i].b].iter().all(|q| ((q.y - o.y) * ux - (q.x - o.x) * uy).abs() <= tol * 1.5)); if m.len() < 2 { return; }
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY); for &i in &m { let s = &mut self.s[i]; let (a, b) = (t(s.a), t(s.b)); s.t0 = a.min(b); s.t1 = a.max(b); s.fl = a > b; lo = lo.min(s.t0); hi = hi.max(s.t1); }
+        for &i in &m { let s = &mut self.s[i]; s.fits = ((if s.fl { s.fb } else { s.fa }) || s.t0 <= lo + tol) && ((if s.fl { s.fa } else { s.fb }) || s.t1 >= hi - tol); }
+        let cover = |s: &Sg| s.t0 <= lo + tol && s.t1 >= hi - tol; let end = |c: &Ctx, t: f64, e: bool| { let i = m.iter().copied().find(|&i| ((if e { c.s[i].t1 } else { c.s[i].t0 }) - t).abs() <= 1e-12).unwrap_or(rf); let s = &c.s[i]; if s.fl == e { s.a } else { s.b } };
+        let (a, b) = (end(self, lo, false), end(self, hi, true));
+        let k = match self.keeper(&m, cover) {
+            Some(k) => { if !cover(&self.s[k]) { let s = &mut self.s[k]; (s.a, s.b) = if s.fl { (b, a) } else { (a, b) }; self.touch(k); } k }
+            None => { let i = *m.iter().min_by(|&&a, &&b| cmp(self.s[a].t0, self.s[b].t0)).unwrap(); self.make(i, |n| { n.a = a; n.b = b; }) }
+        };
+        for i in m { if i != k { self.drop(i); } }
+    }
+    /// Phủ liên tục bao xa kể từ góc a
+    fn span(&self, m: &[usize], a: f64) -> f64 { let mut r = 0.0; loop { let mut g = r; for &i in m { let x = &self.s[i]; let (d, e) = (norm_ang(x.s - a), self.tol / x.r); let z = if d >= TAU - e { 0.0 } else { d }; if (d <= r + e || d >= TAU - e) && z + x.w > g { g = z + x.w; } } if !(g > r + 1e-12) { return r; } r = g; } }
+    fn arcs(&mut self, m: Vec<usize>) {
+        let s = &self.s; let first = |s: &[Sg], l: &mut dyn Iterator<Item = usize>| l.min_by_key(|&i| s[i].e); let e = self.tol / s[m[0]].r; let full = first(s, &mut m.iter().copied().filter(|&i| s[i].w >= TAU - e)); let mut t0 = None;
+        if full.is_none() { for &i in &m { let a = s[i].s; if !m.iter().any(|&x| { let d = norm_ang(a - s[x].s); x != i && d > e && d < s[x].w - e }) && !(m.iter().any(|&x| x != i && ang_near(s[x].s + s[x].w, a, e)) && self.span(&m, a) >= TAU - e) { t0 = Some(a); break; } } }
+        let Some(t0) = t0 else { // phủ kín vòng
+            let k = full.unwrap_or_else(|| { let i = first(&self.s, &mut m.iter().copied()).unwrap(); let (c, r) = (self.s[i].c, self.s[i].r); self.make(i, |n| { n.c = c; n.r = r; n.w = TAU; n.circle = true; n.fa = false; n.fb = false; }) }); for i in m { if i != k { self.drop(i); } } return;
+        };
+        let mut hi = f64::NEG_INFINITY; for &i in &m { let s = &mut self.s[i]; let mut d = norm_ang(s.s - t0); if d > TAU - e { d = 0.0; } s.t0 = d; s.t1 = d + s.w; hi = hi.max(s.t1); } for &i in &m { let s = &mut self.s[i]; s.fits = (s.fa || s.t0 <= e) && (s.fb || s.t1 >= hi - e); }
+        let cover = |s: &Sg| s.t0 <= e && s.t1 >= hi - e;
+        let k = match self.keeper(&m, cover) {
+            Some(k) => { if !cover(&self.s[k]) { self.s[k].s = t0; self.s[k].w = hi; self.touch(k); } k }
+            None => { let i = *m.iter().min_by(|&&a, &&b| cmp(self.s[a].t0, self.s[b].t0)).unwrap(); let (c, r) = (self.s[i].c, self.s[i].r); self.make(i, |n| { n.c = c; n.r = r; n.s = t0; n.w = hi; }) }
+        };
+        for i in m { if i != k { self.drop(i); } }
+    }
+    /// Nối tiếp: gộp từng cặp chạm đầu, cả hai đầu ở chỗ chạm đều tự do, và ít nhất một bên là đoạn rời (đường, cung, đa tuyến một cạnh)
+    fn chain(&mut self, m: Vec<usize>) {
+        let mut q: Vec<usize> = m.into_iter().filter(|&i| !self.lock(i)).collect(); q.sort_by_key(|&i| self.s[i].e); while self.chain1(&q) { q.retain(|&i| !self.s[i].dead); }
+    }
+    fn chain1(&mut self, q: &[usize]) -> bool {
+        let tol = self.tol;
+        for &i in q { for &j in q {
+            let (s, t) = (&self.s[i], &self.s[j]); if i == j || !(t.fa && t.fb) || (s.fa && s.fb && t.rec.is_some() && s.rec.is_none()) { continue; }
+            if s.k == 0 {
+                for x in [false, true] { for y in [false, true] {
+                    let (g, o) = if y { (t.b, t.a) } else { (t.a, t.b) }; if !(if x { s.fb } else { s.fa }) || !near(if x { s.b } else { s.a }, g, tol) || !self.line_pair(s, t, true) { continue; }
+                    let a = if x { s.a } else { s.b }; let l = dist(a, o); let ve = |s: &Sg| if s.via.is_empty() { vec![s.a, s.b] } else { s.via.clone() }; let mut v = ve(s); v.extend(ve(t)); if !v.iter().all(|&v| cross(sub(v, a), sub(o, a)).abs() / l <= tol) { continue; }
+                    let s = &mut self.s[i]; s.via = v; if x { s.b = o; } else { s.a = o; } self.touch(i); self.drop(j); return true;
+                } }
+                continue;
+            }
+            let e = tol / s.r; let (aft, bef) = (s.fb && ang_near(s.s + s.w, t.s, e), s.fa && ang_near(t.s + t.w, s.s, e)); if !aft && !bef { continue; } let (w, z) = (s.w + t.w, s.s + s.w);
+            if w >= TAU - e {
+                if !(aft && bef) || !(s.fa && s.fb) { continue; } let (c, r) = (s.c, s.r); self.make(i, |n| { n.c = c; n.r = r; n.w = TAU; n.circle = true; n.fa = false; n.fb = false; }); self.drop(i); self.drop(j); self.over -= 1.0;
+            } else { let (ts, tw) = (t.s, t.w); let s = &mut self.s[i]; if aft { s.w = norm_ang(ts + tw - s.s); } else { s.s = ts; s.w = norm_ang(z - ts); } self.touch(i); self.drop(j); }
+            return true;
+        } }
+        false
+    }
+}
+
+fn read<'a>(inp: &'a [f64], at: &mut usize) -> Option<Ent<'a>> {
+    let h = inp.get(*at..*at + 6)?; let ty = h[0] as u8; let g0 = *at + 6; let n = |i: usize| inp.get(i).filter(|&&x| (0.0..1e8).contains(&x)).map(|&x| x as usize);
+    let len = match ty { 0 => 4, 1 => 5, 2 => 3, 3 => 7, 4 => 2 + n(g0 + 1)? * 5, 5 => { let k = n(g0 + 1)?; let c = n(g0 + 2 + k)?; if k < 2 { return None; } 4 + k + c * 2 + n(g0 + 3 + k + c * 2)? } _ => return None };
+    let g = inp.get(g0..g0 + len)?; *at = g0 + len; let f = h[3] as u8;
+    let pl = if ty == 4 { verts(&g[2..]) } else { Vec::new() };
+    Some(Ent { ty, kt: h[1] as u32, ks: h[2] as u32, pin: f & 1 != 0, flat: f & 2 != 0, crv: f & 4 != 0, cx: h[4], cy: h[5], g, pl, closed: ty == 4 && g[0] != 0.0 })
+}
+fn verts(g: &[f64]) -> Vec<V> { g.chunks_exact(5).enumerate().map(|(i, v)| V { p: p(v[0], v[1]), b: v[2], w0: v[3], w1: v[4], src: i as f64, ch: false }).collect() }
+/// Dọn riêng một đa tuyến. Vùng nhập: dung sai, kín, n, đỉnh…; vùng xuất: rỗng nếu không đổi, có đổi thì như mục đa tuyến của run
+pub fn clean_one(inp: &[f64], out: &mut Vec<f64>) { out.clear(); if inp.len() < 3 { return; } let mut l = verts(&inp[3..]); let c = inp[1] != 0.0; if clean(&mut l, c, inp[0]) { put_pl(out, 0.0, 0, c, &l); } }
+fn put_pl(out: &mut Vec<f64>, op: f64, e: usize, closed: bool, l: &[V]) { out.extend([op, e as f64, 4.0, closed as u8 as f64, l.len() as f64]); for v in l { out.extend([v.src, v.p.x, v.p.y, v.b, v.w0, v.w1, v.ch as u8 as f64]); } }
+
+pub fn run(inp: &[f64], out: &mut Vec<f64>) {
+    out.clear(); out.extend([0.0; 3]); if inp.len() < 3 { return; } let (tol, fl) = (inp[0], inp[1] as u8); let (mut es, mut at) = (Vec::new(), 3); while es.len() < inp[2] as usize { let Some(e) = read(inp, &mut at) else { break }; es.push(e); }
+    // 1. đối tượng trùng hẳn; đối tượng đang được liên kết được giữ trước
+    let mut gone = vec![false; es.len()]; let mut list = Vec::new(); let c = (tol * 8.0).max(1e-3); let cell = |x: f64| (x / c).floor() as i64; let mut seen: Map<(u32, i64, i64), Vec<usize>> = Default::default(); let mut ord: Vec<usize> = (0..es.len()).collect(); ord.sort_by_key(|&i| !es[i].pin);
+    for i in ord {
+        let e = &es[i]; if e.cx.is_nan() || e.cy.is_nan() { continue; } let (x0, x1, y0, y1) = (cell(e.cx - tol), cell(e.cx + tol), cell(e.cy - tol), cell(e.cy + tol));
+        if !e.pin && (x0..=x1).any(|x| (y0..=y1).any(|y| seen.get(&(e.kt, x, y)).is_some_and(|l| l.iter().any(|&j| twin(&es[j], e, tol))))) { gone[i] = true; list.push(i); continue; } seen.entry((e.kt, cell(e.cx), cell(e.cy))).or_default().push(i);
+    }
+    let dup = list.len();
+    // 2. dọn từng đa tuyến, tách mọi thứ thành đoạn, cung
+    let mut x = Ctx { tol, part: fl & 2 != 0, keep: fl & 8 != 0, s: Vec::new(), rec: Vec::new(), over: 0.0 }; let mut uniq = 0u64;
+    for (i, e) in es.iter().enumerate() {
+        if gone[i] || !e.flat { continue; } let g = e.g; let o = Sg { e: i, fix: e.pin, key: (e.ks, 0), fa: true, fb: true, ..Default::default() };
+        match e.ty {
+            0 => x.s.push(Sg { a: p(g[0], g[1]), b: p(g[2], g[3]), ..o }),
+            1 => x.s.push(Sg { k: 1, c: p(g[0], g[1]), r: g[2], s: g[3], w: sweep(g[3], g[4]), ..o }),
+            2 => x.s.push(Sg { k: 1, c: p(g[0], g[1]), r: g[2], w: TAU, fa: false, fb: false, ..o }),
+            3 => { let q = Ell::new(g); let f = q.w < TAU - 1e-9; if q.r > 0.0 && q.q > 0.0 { x.s.push(Sg { k: 2, c: q.c, maj: q.maj, q: q.q, r: q.r, mf: q.mf, s: q.s, w: q.w, fa: f, fb: f, ..o }); } }
+            4 if fl & 1 != 0 && !e.crv && e.pl.len() > 1 => {
+                let mut pts = e.pl.clone(); let changed = !e.pin && clean(&mut pts, e.closed, tol); let n = pts.len(); let s0 = x.s.len(); let ri = x.rec.len();
+                for j in 0..if e.closed { n } else { n - 1 } {
+                    let (u, v) = (pts[j], pts[(j + 1) % n]); if (u.p.x - v.p.x).abs() <= 1e-12 && (u.p.y - v.p.y).abs() <= 1e-12 { continue; } let (w0, w1) = (u.w0, u.w1);
+                    let key = if w0 == w1 { w0.to_bits() } else { uniq += 1; uniq | 1 << 63 }; let b = Sg { rec: Some(ri), w0, w1, off: (w0 - w1).abs() > 1e-9, key: (e.ks, key), fa: false, fb: false, ..o.clone() };
+                    x.s.push(if u.b.abs() > 1e-9 { let (c, r) = bulge_arc(u.p, v.p, u.b); let an = |q: P| atan2(q.y - c.y, q.x - c.x); let (mut a, mut z) = (an(u.p), an(v.p)); if u.b < 0.0 { std::mem::swap(&mut a, &mut z); } Sg { k: 1, c, r, s: a, w: sweep(a, z), rv: u.b < 0.0, ..b } } else { Sg { a: u.p, b: v.p, ..b } });
+                }
+                let s1 = x.s.len(); if s1 == s0 { continue; } if !e.closed { for (j, first) in [(s0, true), (s1 - 1, false)] { let s = &mut x.s[j]; if first != s.rv { s.fa = true; } else { s.fb = true; } } }
+                if changed { x.over += (e.pl.len() - n) as f64; } x.rec.push(Rec { e: i, pts, changed, closed: e.closed, segs: (s0..s1).collect(), cut: false });
+            }
+            _ => {}
+        }
+    }
+    // 3. gộp đoạn, cung chồng nhau rồi nối tiếp
+    x.solve(false); if fl & 4 != 0 { x.solve(true); }
+    // 4. kết quả
+    let mut it: Vec<f64> = Vec::new();
+    for s in &x.s {
+        if s.rec.is_some() { continue; } if s.dead { if !s.made { list.push(s.e); } continue; } if !s.made && !s.md { continue; }
+        if s.made && s.w0 > 0.0 && s.w0 == s.w1 { // có bề rộng: giữ là đa tuyến
+            let at = |a: f64| V { p: p(s.c.x + s.r * cos(a), s.c.y + s.r * sin(a)), b: 1.0, w0: 0.0, w1: 0.0, src: -1.0, ch: true }; let mut l = if s.circle { [at(0.0), at(PI)] } else { s.vtx() }; for v in &mut l { v.w0 = s.w0; v.w1 = s.w0; } put_pl(&mut it, 1.0, s.e, s.circle, &l); continue;
+        }
+        it.extend([s.made as u8 as f64, s.e as f64]); let sh = if s.mf { PI } else { 0.0 };
+        match s.k { 0 => it.extend([0.0, s.a.x, s.a.y, s.b.x, s.b.y]), 2 => { let k = if s.mf { -1.0 } else { 1.0 }; it.extend([3.0, s.c.x, s.c.y, s.maj.x * k, s.maj.y * k, s.q / s.r]); it.extend(if s.w >= TAU - 1e-9 { [0.0, TAU] } else { [norm_ang(s.s - sh), norm_ang(s.s + s.w - sh)] }); } _ if s.circle => it.extend([2.0, s.c.x, s.c.y, s.r]), _ => it.extend([1.0, s.c.x, s.c.y, s.r, norm_ang(s.s), norm_ang(s.s + s.w)]) }
+    }
+    for r in &x.rec {
+        if !r.cut { if r.changed { put_pl(&mut it, 0.0, r.e, r.closed, &r.pts); } continue; } let n = r.segs.len(); let mut runs: Vec<Vec<usize>> = Vec::new(); let mut cur = false;
+        for &i in &r.segs { if x.s[i].dead { cur = false; continue; } if !cur { runs.push(Vec::new()); cur = true; } runs.last_mut().unwrap().push(i); } if runs.is_empty() { list.push(r.e); continue; }
+        let c = runs.len() == 1 && runs[0].len() == n && r.closed; if r.closed && runs.len() > 1 && !x.s[r.segs[0]].dead && !x.s[r.segs[n - 1]].dead { let mut l = runs.pop().unwrap(); l.append(&mut runs[0]); runs[0] = l; }
+        let mut pl: Vec<Vec<V>> = runs.iter().map(|g| { let mut l: Vec<V> = Vec::new(); for &i in g { let s = &x.s[i]; let [mut a, b] = s.vtx(); a.w0 = s.w0; a.w1 = s.w1; l.pop(); l.push(a); l.push(b); } if c { l.pop(); } clean(&mut l, c, tol); l }).collect();
+        pl.sort_by_key(|l| std::cmp::Reverse(l.len())); for (i, l) in pl.iter().enumerate() { put_pl(&mut it, if i == 0 { 0.0 } else { 2.0 }, r.e, c, l); }
+    }
+    out[0] = dup as f64; out[1] = x.over; out[2] = list.len() as f64; out.extend(list.iter().map(|&i| i as f64)); out.append(&mut it);
+}

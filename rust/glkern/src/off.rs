@@ -116,10 +116,10 @@ fn pairs(segs: &[Seg], mut cb: impl FnMut(usize, usize)) {
 struct Cut { t: f64, id: usize, p: P }
 struct Piece { segs: Vec<Seg>, n0: Option<usize>, n1: Option<usize>, ok: bool }
 /// Tập rời (union–find): gốc là chỉ số nhỏ nhất
-struct Uf(Vec<usize>);
+pub struct Uf(pub Vec<usize>);
 impl Uf {
-    fn find(&mut self, mut i: usize) -> usize { while self.0[i] != i { let r = self.0[self.0[i]]; self.0[i] = r; i = r; } i }
-    fn join(&mut self, a: usize, b: usize) { let (a, b) = (self.find(a), self.find(b)); if a != b { self.0[a.max(b)] = a.min(b); } }
+    pub fn find(&mut self, mut i: usize) -> usize { while self.0[i] != i { let r = self.0[self.0[i]]; self.0[i] = r; i = r; } i }
+    pub fn join(&mut self, a: usize, b: usize) { let (a, b) = (self.find(a), self.find(b)); if a != b { self.0[a.max(b)] = a.min(b); } }
 }
 /// Gộp các đoạn bị tách mà vẫn thẳng hàng, cùng cung
 fn merge(ss: &[Seg], d: f64, eps: f64) -> Vec<Seg> {

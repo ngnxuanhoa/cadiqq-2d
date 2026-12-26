@@ -453,7 +453,7 @@ console.log('— HATCH');
   const r4 = H.findBoundary(d2, { x: 15, y: 10 }, d2.entities); near(r4.area, 200 + Math.PI * 50, 'vùng có nửa tròn', 1e-6);
   // Dò biên bằng Rust (hb.rs) trùng từng bit bản JS; dò theo khung quanh điểm trùng kết quả dò cả bản vẽ; quá nhiều nét thì dừng
   if (CAD.GL.GLK.ex && CAD.GL.GLK.ex.hb_find) {
-    let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    let seed = 7; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 2147483648);
     const dr = new CAD.Doc();
     for (let gx = 0; gx < 6; gx++) for (let gy = 0; gy < 6; gy++) { // ô lưới: khung + đường cắt + tròn/cung/đa tuyến bo ngẫu nhiên
       const x0 = gx * 100, y0 = gy * 100, R = () => ({ x: x0 + rnd() * 100, y: y0 + rnd() * 100 });
@@ -1164,7 +1164,7 @@ console.log('— HOÀN TÁC THEO PHẦN THAY ĐỔI');
   const commitTo = (d) => (l, fn) => { d.checkpoint(l); const r = fn(); d.emit('change'); return r; };
   for (const N of [30, 3000]) {
     const d = new CAD.Doc(); CAD.curDoc = d; const C = commitTo(d);
-    let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    let seed = 7; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff);
     for (let i = 0; i < N; i++) d.add({ type: 'line', p1: { x: i, y: 0 }, p2: { x: i, y: 10 } }, true);
     d.add({ type: 'hatch', pat: 'ANSI31', scale: 1, ang: 0, loops: [{ edges: [{ t: 'poly', pts: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 5 }] }] }] }, true);
     if (N > 400) CAD.Spatial.indexOf(d, d.model); // nhánh dùng nhật ký chỉ mục không gian
@@ -2041,7 +2041,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
     // nhân Rust (rust/glkern) cho kết quả trùng từng bit với bản JS, kể cả khi vượt giới hạn (null)
     ok(!!GL.GLK.ex, 'GPU mặt cắt: nạp được nhân Rust/WebAssembly (js/glk-wasm.js)');
     { // SDF atlas chữ: Rust trùng từng byte với JS (ảnh rỗng, đặc, ngẫu nhiên, đĩa mềm, nét mảnh)
-      let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+      let seed = 7; const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
       const imgs = [];
       const mk = (w, h, fa) => { const img = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) img[(y * w + x) * 4 + 3] = fa(x, y); imgs.push([img, w, h]); };
       mk(40, 30, () => 0); mk(17, 23, () => 255); mk(64, 85, () => Math.floor(rnd() * 256));
@@ -2051,7 +2051,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
       ok(!bad, 'GPU chữ: SDF bằng Rust trùng từng byte với JS (6 ảnh, có ảnh làm bộ nhớ WASM lớn lên)');
     }
     { // chia nét spline: Rust trùng từng bit với JS (bậc 1–3, có/không trọng số, nút lặp, nhiều mức sai số, spline trong file mẫu)
-      let seed = 11; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+      let seed = 11; const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
       const sps = [];
       for (let t = 0; t < 60; t++) {
         const deg = 1 + (t % 3), n = deg + 1 + Math.floor(rnd() * 9); const ctrl = []; for (let i = 0; i < n; i++) ctrl.push({ x: rnd() * 200 - 100, y: rnd() * 120 - 60 });
@@ -2064,7 +2064,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
       ok(!bad && cnt >= 240, 'GPU spline: chia nét bằng Rust trùng từng bit với JS (' + cnt + ' trường hợp' + (bad ? ', ' + bad + ' khác' : '') + ')');
     }
     { // tam giác hoá vùng tô: Rust trùng từng bit với JS (đa giác ngẫu nhiên, nhiều đỉnh cùng tung độ, lỗ, mặt cắt trong file mẫu)
-      let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+      let seed = 7; const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
       const cases = [];
       for (let t = 0; t < 80; t++) {
         const nl = 1 + (t % 3), pls = [];
@@ -2377,7 +2377,7 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
   }
   // nén R2004: giải nén lại đúng dữ liệu (ngẫu nhiên + lặp dài + khoảng cách xa)
   {
-    let bad = 0; let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
+    let bad = 0; let seed = 7; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
     for (let k = 0; k < 60; k++) {
       const n = 1 + Math.floor(rnd() * 40000); const a = new Uint8Array(n); const alpha = 1 + Math.floor(rnd() * 255);
       for (let i = 0; i < n; i++) a[i] = i > 20 && rnd() < 0.6 ? a[i - 1 - Math.floor(rnd() * Math.min(i - 1, 30000))] : Math.floor(rnd() * alpha);
@@ -4890,7 +4890,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
   // 1.6.76: đối tượng đơn giản do Rust dựng thẳng từ tệp, giống hệt bản JS
   {
     console.log('— 1.6.76: dựng đối tượng bằng Rust');
-    let sd = 7; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, pick = (L) => L[Math.floor(rnd() * L.length)];
+    let sd = 7; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, pick = (L) => L[Math.floor(rnd() * L.length)];
     const num = () => pick([() => (rnd() * 200 - 100).toFixed(6), () => String(Math.round(rnd() * 20 - 5)), () => '0', () => '-0.0', () => (rnd() * 1e7).toExponential(8)])();
     const TY = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TRACE', '3DFACE', 'ELLIPSE', 'TEXT'];
     const make = (n) => {
@@ -4923,7 +4923,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
   // 1.6.77: MTEXT, INSERT, SPLINE, HATCH do Rust dựng, giống hệt bản JS
   {
     console.log('— 1.6.77: dựng MTEXT, INSERT, SPLINE, HATCH bằng Rust');
-    let sd = 11; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], num = () => pick([() => (rnd() * 200 - 100).toFixed(5), () => String(ri(30) - 10), () => '0'])();
+    let sd = 11; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], num = () => pick([() => (rnd() * 200 - 100).toFixed(5), () => String(ri(30) - 10), () => '0'])();
     const make = (n) => {
       const o = [], w = (...a) => { for (const x of a) o.push(String(x)); }; let h = 256; const old = [];
       w(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'STYLE'); for (const [nm, wf, ob, g] of [['Standard', 1, 0, 0], ['Hep', 0.7, 0, 0], ['Nghieng', 1, 12, 0], ['Guong', 0.9, 0, 2], ['Khong', 0, 0, 0]]) w(0, 'STYLE', 2, nm, 40, 0, 41, wf, 50, ob, 71, g); w(0, 'ENDTAB', 0, 'ENDSEC');
@@ -4968,7 +4968,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
   // 1.6.78: DIMENSION, LEADER, ATTDEF, INSERT có thuộc tính do Rust dựng, giống hệt bản JS
   {
     console.log('— 1.6.78: dựng DIMENSION, LEADER, ATTDEF, INSERT có thuộc tính bằng Rust');
-    let sd = 23; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], num = () => pick([() => (rnd() * 200 - 100).toFixed(5), () => String(ri(30) - 10), () => '0'])();
+    let sd = 23; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], num = () => pick([() => (rnd() * 200 - 100).toFixed(5), () => String(ri(30) - 10), () => '0'])();
     const make = (n, nds, guong) => {
       const o = [], w = (...a) => { for (const x of a) o.push(String(x)); }; let h = 256; const ann = [];
       w(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'STYLE'); for (const [nm, ob, g] of [['Standard', 0, 0], ['Hep', 0, 0], ['Nghieng', 12, 0], ['Guong', 0, 2]].slice(0, guong ? 4 : 2)) w(0, 'STYLE', 2, nm, 40, 0, 41, 1, 50, ob, 71, g);
@@ -5020,7 +5020,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
   // 1.6.79: OFFSET đa tuyến, elip, spline tính bằng Rust (off.rs, crv.rs), trùng từng bit với bản JS cũ (backup/js/ploffset.js, crvoffset.js)
   {
     console.log('— 1.6.79: OFFSET bằng Rust');
-    let sd = 97; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], CV = CAD.Curves, J = JSON.stringify;
+    let sd = 97; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], CV = CAD.Curves, J = JSON.stringify;
     let np = 0, sp = 0, nc = 0, sc = 0, bad = ''; const side = () => ({ x: (rnd() - 0.2) * 100, y: (rnd() - 0.5) * 60 });
     for (let t = 0; t < 500; t++) {
       const n = 2 + ri(pick([4, 12, 40])), gr = rnd() < 0.4, pts = []; let x = 0, y = 0;
@@ -5036,6 +5036,32 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     const W = { type: 'pline', layer: '0', closed: false, pts: Array.from({ length: 60000 }, (_, i) => ({ x: i * 2, y: 10 * Math.sin(i * 0.3), b: 0 })) }; { const r = E.offsetAll(W, 1, { x: 10, y: 99 }); ok(r.length === 1 && r[0].pts.length > 50000, 'OFFSET đa tuyến 60 000 đỉnh: bộ nhớ WASM lớn lên giữa chừng vẫn đúng'); }
     let err = 0; for (const pts of [[{ x: NaN, y: 0 }, { x: 1, y: 1 }], [{ x: 0, y: 0 }], [], [{ x: 0, y: 0 }, { x: 0, y: 0 }], [{ x: 1e300, y: 0, b: 1 }, { x: -1e300, y: 1e300 }, { x: 5, y: 5 }]]) for (const d of [1, 0, -1, Infinity, NaN, 1e200]) for (const closed of [true, false]) try { if (!Array.isArray(E.offsetAll({ type: 'pline', pts, closed }, d, { x: 3, y: 3 }))) err++; } catch (z) { err++; }
     ok(err === 0 && E.offsetAll(W, 0, { x: 0, y: 9 }).length === 0, 'OFFSET dữ liệu hỏng, khoảng cách lạ: không lỗi'); ok(CAD.Offset.ready() && CV.partsOf({ type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 2, y: 0 }, ratio: 0.5, t1: 0, t2: Math.PI * 2 })[0].br.length === 7, 'phần trơn của elip');
+  }
+  // 1.6.80: OVERKILL tính bằng Rust (ovk.rs), giống bản JS cũ (backup/js/overkill.js)
+  {
+    console.log('— 1.6.80: OVERKILL bằng Rust');
+    const NEW = CAD.Overkill, box = { CAD: Object.assign({}, CAD) }; new Function('globalThis', fs.readFileSync(path.join(__dirname, '../backup/js/overkill.js'), 'utf8'))(box); const OLD = box.CAD.Overkill, P = (x, y) => ({ x, y });
+    let sd = 80; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)];
+    const can = (v) => (Array.isArray(v) ? v.map(can) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).filter((k) => v[k] != null && v[k] !== false && v[k] !== 0).sort().map((k) => [k, can(v[k])])) : v), S = (L) => L.map((x) => JSON.stringify(can(x))).sort(), J = (r) => JSON.stringify([r.dup, r.over, S(r.del), S(r.set), S(r.add)]);
+    let n = 0, eq = 0, del = 0, set = 0, add = 0, touched = 0, bad = ''; const jit = () => (rnd() < 0.15 ? (rnd() - 0.5) * pick([1e-9, 1e-7, 3e-6, 1e-3]) : 0), an = () => ri(8) * Math.PI / 4 + jit() * 0.1;
+    for (let t = 0; t < 400; t++) {
+      const d = new CAD.Doc(), dir = pick([[1, 0], [0, 1], [3, 4], [0.6, -0.35]]), kinds = pick([[0], [1], [4], [3], [0, 4], [1, 4], [0, 1, 2, 3, 4, 5, 6]]), pt = () => { const s = ri(8) * pick([4, 4, 2]), o = ri(3) * 5; return P(s * dir[0] + o * dir[1] + jit(), s * dir[1] - o * dir[0] + jit()); };
+      for (let i = 5 + ri(40); i--;) {
+        const k = pick(kinds), a = { layer: pick(['0', '0', 'A']), color: pick(['BYLAYER', 'ByLayer', 1]), lt: 'BYLAYER', lw: -1, ...(rnd() < 0.05 ? { ltgen: true } : {}) }; let e;
+        if (k === 0) e = { type: 'line', ...a, p1: pt(), p2: pt() }; else if (k === 1) e = { type: 'arc', ...a, c: P(ri(2) * 7 + jit(), jit()), r: pick([5, 8]) + jit(), a1: an(), a2: an() }; else if (k === 2) e = { type: 'circle', ...a, c: P(ri(2) * 7, 0), r: pick([5, 8]) };
+        else if (k === 3) { const s = pick([1, -1]); e = { type: 'ellipse', ...a, c: P(ri(2) * 7, jit()), maj: P(s * 6, s * pick([0, 2])), ratio: pick([0.5, 0.3]), t1: an(), t2: an() }; }
+        else if (k === 4) { const w = pick([0, 0, 2]); e = { type: 'pline', ...a, closed: rnd() < 0.3, pts: Array.from({ length: 2 + ri(6) }, () => ({ ...pt(), b: rnd() < 0.15 ? pick([1, -1]) : 0, ...(w ? { sw: w, ew: rnd() < 0.1 ? 1 : w } : {}) })) }; }
+        else if (k === 5) e = { type: 'spline', ...a, ...CAD.Curves.cvSpline(Array.from({ length: 4 }, () => P(ri(3) * 4, ri(3) * 4)), 3, false) }; else e = { type: 'text', ...a, p: P(ri(2) * 5, 0), h: 2.5, text: pick(['a', 'b']), rot: 0 };
+        d.add(e, true); if (rnd() < 0.12) d.add({ ...JSON.parse(JSON.stringify(e)), id: undefined }, true);
+      }
+      const L = [...d.model]; if (t % 4 === 0) Object.defineProperty(d, 'entities', { value: [...L, { type: 'hatch', assoc: { src: L.filter(() => rnd() < 0.25).map((e) => e.id) } }], configurable: true });
+      const o = { tol: pick([1e-6, 0, 0.01, 0.5]), pl: rnd() < 0.85, part: rnd() < 0.85, end: rnd() < 0.85, keep: rnd() < 0.15, ignore: rnd() < 0.2 ? ['Color'] : [] }, z = JSON.stringify(L), b = NEW.run(L, o, d); if (JSON.stringify(L) !== z) touched++; n++; del += b.del.length; set += b.set.length; add += b.add.length; if (J(OLD.run(L, o, d)) === J(b)) eq++; else bad = bad || JSON.stringify(o);
+    }
+    ok(eq === n && del > 1000 && set > 300 && add > 50, `OVERKILL 400 bản vẽ ngẫu nhiên giống bản JS cũ: ${eq}/${n} (xoá ${del}, sửa ${set}, thêm ${add}) ${bad}`); ok(touched === 0, 'OVERKILL: không sửa đối tượng gốc khi tính');
+    { let same = 0, cut = 0; for (let t = 0; t < 400; t++) { const w = pick([0, 0, 2]), e = { type: 'pline', layer: '0', closed: rnd() < 0.4, pts: Array.from({ length: 2 + ri(12) }, () => ({ x: ri(4) * 5 + jit(), y: ri(2) * 5, b: rnd() < 0.2 ? pick([1, -1, 0.4]) : 0, ...(w ? { sw: w, ew: w } : {}) })) }, a = OLD.cleanPline(e, 1e-6), b = NEW.cleanPline(e, 1e-6); if (b !== e) cut++; if ((a === e) === (b === e) && JSON.stringify(can(a)) === JSON.stringify(can(b))) same++; } ok(same === 400 && cut > 50, `dọn đa tuyến giống bản JS cũ ${same}/400 (${cut} có đổi)`); }
+    const A = { layer: '0' }, G2 = []; for (let i = 0; i < 1000; i++) G2.push({ id: i + 1, type: 'line', ...A, p1: P(i * 10, 0), p2: P(i * 10, 9e4) }, { id: i + 5001, type: 'line', ...A, p1: P(0, i * 10), p2: P(9e4, i * 10) }); { const r = NEW.run(G2, {}, null); ok(!r.del.length && !r.set.length && !r.add.length, 'OVERKILL lưới 2.000 đường cắt nhau: không gộp nhầm'); }
+    let err = 0; for (const e of [{ type: 'line', p1: P(NaN, 0), p2: P(1, 1) }, { type: 'line', p1: P(0, 0), p2: P(0, 0) }, { type: 'arc', c: P(0, 0), r: 0, a1: 0, a2: 1 }, { type: 'ellipse', c: P(0, 0), maj: P(0, 0), ratio: 0 }, { type: 'pline', pts: [] }, { type: 'pline', closed: true, pts: [P(1, 1), P(1, 1), P(1, 1)] }, { type: 'pline', pts: [P(1, 1), P(NaN, 1), P(3, 1)] }]) try { NEW.run([1, 2, 3].map((id) => ({ ...e, id, ...A })), {}, null); } catch (z) { err++; }
+    { const X = CAD.GL.GLK.ex; CAD.GL.GLK.ex = null; try { if (NEW.ready() || NEW.run(G2, {}, null).del.length) err++; } catch (z) { err++; } CAD.GL.GLK.ex = X; } ok(err === 0 && NEW.ready(), 'OVERKILL dữ liệu hỏng, chưa nạp WebAssembly: không lỗi');
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

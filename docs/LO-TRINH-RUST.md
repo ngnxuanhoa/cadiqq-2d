@@ -6,7 +6,7 @@ trình duyệt chỉ điều khiển được giao diện qua JS, đưa sang Rus
 
 Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
 1. Crate Rust trong `rust/<tên>`, dựng bằng `node tools/build-wasm.js` → `js/<tên>-wasm.js` (nhúng sẵn, chạy cả trong worker).
-2. Lớp nối JS giữ nguyên giao diện hàm cũ. Phần tính hình (`rust/glkern`) vẫn có bản JS chạy thay khi WebAssembly lỗi, trừ OFFSET đa tuyến, elip, spline (chỉ còn bản Rust, lỗi thì lệnh báo rõ); phần đọc DWG/DXF và ghi DWG (`rust/dwgread`) thì không (xem [Khi WebAssembly không chạy được](#khi-webassembly-không-chạy-được)).
+2. Lớp nối JS giữ nguyên giao diện hàm cũ. Phần tính hình (`rust/glkern`) vẫn có bản JS chạy thay khi WebAssembly lỗi, trừ OVERKILL và OFFSET đa tuyến, elip, spline (chỉ còn bản Rust, lỗi thì lệnh báo rõ); phần đọc DWG/DXF và ghi DWG (`rust/dwgread`) thì không (xem [Khi WebAssembly không chạy được](#khi-webassembly-không-chạy-được)).
 3. Bộ đối chiếu JS ↔ Rust trên file mẫu + phép thử trong `tests/run.js`; chỉ bật Rust mặc định khi "GIỐNG".
 4. Đo thời gian trước/sau, ghi vào bảng dưới.
 
@@ -38,7 +38,10 @@ Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`,
 | **Giai đoạn 8, phần 1** — Dựng đối tượng từ tệp DXF/DWG | `rust/dwgread/src/ent.rs` | LINE, CIRCLE, ARC, LWPOLYLINE, POINT, SOLID, TRACE, 3DFACE, ELLIPSE, TEXT: 71–98 % số đối tượng của các tệp mẫu. Đọc và dựng (node, trung vị 3 lần): 213 → 116 ms, 692 → 599 ms, 2,07 → 1,97 s, 2,06 → 1,84 s, DXF 1,42 → 1,24 s. Bản vẽ nạp xong giống hệt bản JS trên 23 tệp và 3.000 đối tượng ngẫu nhiên |
 | **Giai đoạn 8, phần 2** — MTEXT, INSERT, SPLINE, HATCH | `rust/dwgread/src/ent.rs` | Rust nay dựng 89–99,8 % số đối tượng của các tệp mẫu. Đọc và dựng, so với để JS dựng tất cả (node, trung vị 3 lần, đo cùng lúc): 274 → 167 ms, 879 → 694 ms, 2,67 → 2,49 s, 3,43 → 2,60 s, DXF 2,93 → 2,00 s (máy lúc đo chậm hơn lần đo phần 1). Bản vẽ nạp xong giống hệt bản JS trên 23 tệp và 2.400 đối tượng ngẫu nhiên |
 | **Giai đoạn 8, phần 3** — DIMENSION, LEADER, ATTDEF, INSERT có thuộc tính | `rust/dwgread/src/ent.rs` | Rust nay dựng 92,4–99,9 % số đối tượng của các tệp mẫu. Đọc và dựng, so với để JS dựng tất cả (node, trung vị 3 lần, đo cùng lúc): 214 → 107 ms, 685 → 559 ms, 2,04 → 1,78 s, 2,09 → 1,66 s, DXF 1,49 → 1,17 s. Bản vẽ nạp xong giống hệt bản JS trên 23 tệp và 3.000 đối tượng ngẫu nhiên |
-| **Giai đoạn 9, phần 1** — OFFSET | `rust/glkern/src/off.rs` (đa tuyến), `crv.rs` (elip, spline), `geo.rs`; lớp nối `js/offset.js` | Đa tuyến 20 000 đỉnh: 706–975 → 48–80 ms; đa tuyến ngắn ~7×, elip và spline ~19×. Trùng từng bit với bản JS cũ trên 9.000 đa tuyến và 1.500 đường cong ngẫu nhiên. Bản JS cũ (`ploffset.js`, `crvoffset.js`) chuyển vào `backup/js/`, không đóng gói |
+| **Giai đoạn 9, phần 1** — OFFSET | `rust/glkern/src/off.rs` (đa tuyến), `crv.rs` (elip, spline), `geo.rs`; lớp nối `js/offset.js` | Đa tuyến 20 000 đỉnh: 706–975 → 48–80 ms; đa tuyến ngắn ~7×, elip và spline ~19×. Trùng từng bit với bản JS cũ trên 6.000 đa tuyến và 1.002 đường cong ngẫu nhiên. Bản JS cũ (`ploffset.js`, `crvoffset.js`) chuyển vào `backup/js/`, không đóng gói |
+| **Giai đoạn 9, phần 2** — OVERKILL | `rust/glkern/src/ovk.rs`; khoá thuộc tính, dựng lại đối tượng và ghép spline ở `js/overkill.js` | 60 000 đối tượng: 1,8–3,0 → 0,46–0,62 s (thưa), 3,8–4,7 → 0,61–0,70 s (dày); lưới 2 400 đường cắt nhau 2,6 → 0,13 s; bản vẽ thật 44 238 đối tượng 3,8 → 2,3 s (phần còn lại là ghép spline, vẫn JS). Giống bản JS cũ trên 5 bản vẽ thật và 5.999/6.000 bản vẽ ngẫu nhiên; chỗ khác duy nhất là do bản cũ xét cặp theo thứ tự của cây R khi có đối tượng đang liên kết, nay luôn theo thứ tự vẽ. Bản JS cũ ở `backup/js/overkill.js` |
+
+Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 lặp lại sau 10.466 số (tích vượt 2^53), nên số mẫu thật sự khác nhau ít hơn con số ghi ở giai đoạn 8. Từ 1.6.80 bộ thử dùng `Math.imul` (không lặp sớm); các phép đối chiếu cũ chạy lại đều đạt.
 
 ## Các giai đoạn tiếp theo
 
@@ -52,7 +55,7 @@ Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`,
 | 6 | ~~Ghi DXF/DWG~~ — xong (xem trên); phần mã hoá bit DWG cũng đã chuyển sang Rust ở bản 1.6.7 | | |
 | 7 | ~~Lệnh nặng: OFFSET, TRIM, EXTEND, BREAK~~ — xong (xem trên), vẫn JS; FILLET cạnh cung của đa tuyến còn thiếu | | |
 | 8 | Dựng đối tượng từ tệp — phần 1, 2, 3 xong (xem trên). Còn lại: hình khối *D của kích thước, POLYLINE cũ, khối động, spline đi qua điểm, đối tượng nghiêng… | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
-| 9 | Hình học — phần 1 (OFFSET) xong (xem trên). Còn lại: OVERKILL, elip, spline | `js/overkill.js`, `js/curves.js` | Phần tính toán thuần, dễ đối chiếu |
+| 9 | Hình học — phần 1, 2 (OFFSET, OVERKILL) xong (xem trên). Còn lại: elip, spline (gồm ghép spline của OVERKILL) | `js/curves.js` | Phần tính toán thuần, dễ đối chiếu |
 | 10 | Khối động, mặt cắt, chia nét GPU | | |
 | 11 | Bộ giải ràng buộc, bộ ghi DXF 2018 | `js/constraint.js`, `js/dxf2018.js` | |
 
