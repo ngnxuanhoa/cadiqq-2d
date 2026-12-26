@@ -1690,6 +1690,8 @@
     'Chữ lộn ngược': 'Upside-down text',
     'soi gương': 'backwards',
     'lộn ngược': 'upside-down',
+    'Chọn đối tượng cần cắt, giữ Shift để kéo dài (Enter để thoát)': 'Select object to trim, or Shift-select to extend (Enter to exit)',
+    'Chọn đối tượng cần kéo dài, giữ Shift để cắt (Enter để thoát)': 'Select object to extend, or Shift-select to trim (Enter to exit)',
     'Edge = Extend: tính cả phần kéo dài của cạnh.': 'Edge = Extend: implied extensions of the edges count too.',
     'Chọn các cạnh cắt (Enter: mọi đối tượng)': 'Select cutting edges (Enter: all objects)',
     'Chọn các cạnh biên (Enter: mọi đối tượng)': 'Select boundary edges (Enter: all objects)',

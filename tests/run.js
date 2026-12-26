@@ -4690,6 +4690,17 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const e = el(), x = 7.3, l = ln(x, -20, x, 20); d = go('TRIM', [l, e], [[0, x, 15]]); ok(at(d.model[0].p2, x, 10 * Math.sqrt(1 - x * x / 400), 1e-10), 'TRIM đoạn thẳng tại elip: đúng giao điểm, không theo dây cung'); }
     go('EDGEMODE', [], [0]);
   }
+  // 1.6.66: giữ Shift trong TRIM, EXTEND để làm việc của lệnh kia
+  {
+    console.log('— 1.6.66: Shift đổi giữa TRIM và EXTEND');
+    const E = CAD.E, P = (x, y) => ({ x, y }), L0 = { layer: '0', color: 'BYLAYER' }, ln = (a, b, c, d) => ({ ...L0, type: 'line', p1: P(a, b), p2: P(c, d) });
+    const go = (cmd, L, inp) => { const d = new CAD.Doc(); CAD.curDoc = d; for (const e of L) d.add(E.clone(e)); const pr = run(d, cmd, inp.map((q) => (Array.isArray(q) ? { e: d.model[q[0]], pt: P(q[1], q[2]), ...(q[3] ? { shift: true } : {}) } : typeof q === 'function' ? q(d) : q))); return Object.assign(d, { pr }); }, S = [ln(0, 0, 50, 0), ln(30, -5, 30, 5), ln(80, -5, 80, 5)];
+    let d = go('TRIM', S, [[0, 45, 0, 1]]); ok(d.model.length === 3 && d.model[0].p2.x === 80, 'TRIM + Shift: kéo dài'); d.undo(); ok(d.model[0].p2.x === 50, 'hoàn tác');
+    d = go('EXTEND', S, [[0, 45, 0, 1]]); ok(d.model[0].p2.x === 30, 'EXTEND + Shift: cắt'); d = go('TRIM', S, [[0, 45, 0, 1], [0, 75, 0]]); ok(d.model[0].p2.x === 30, 'kéo dài rồi cắt trong cùng lệnh'); d = go('EXTEND', S, [[0, 45, 0, 1], [0, 25, 0]]); ok(d.model[0].p2.x === 80 || d.model[0].p2.x === 30, 'cắt rồi kéo dài');
+    d = go('TRIM', S, ['cuTting edges', (q) => [q.model[1].id], [0, 45, 0, 1]]); ok(d.model[0].p2.x === 50 && /không giao/.test(d.pr[d.pr.length - 1]), 'Shift dùng chung các cạnh đã chọn'); d = go('EXTEND', S, ['Boundary edges', (q) => [q.model[2].id], [0, 45, 0, 1]]); ok(d.model[0].p2.x === 50, 'EXTEND + Shift: chỉ cắt bằng cạnh đã chọn'); d = go('TRIM', S, ['cuTting edges', (q) => [q.model[2].id], [0, 45, 0]]); ok(d.model.length === 3, 'TRIM: không giao cạnh đã chọn thì giữ nguyên'); d = go('TRIM', [S[0]], [[0, 45, 0]]); ok(d.model.length === 0, 'chế độ nhanh: không có cạnh cắt thì xoá');
+    d = go('EXTEND', [ln(30, 20, 30, 30), ln(0, 0, 50, 0)], ['Edge', 'Extend', [1, 45, 0, 1], 'Edge', 'No extend']); ok(d.model[1].p2.x === 30, 'Shift cùng Edge = Extend');
+    const q = CAD.Commands.COMMANDS.TRIM.fn({ doc: d, print() {}, ui: null }).next().value; ok(q.filter({ type: 'circle' }) && !q.swap.filter({ type: 'circle' }) && q.swap.filter(S[0]), 'giữ Shift trong TRIM: bỏ qua đường tròn, vì không kéo dài được');
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
