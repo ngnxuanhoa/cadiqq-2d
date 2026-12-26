@@ -1207,12 +1207,12 @@
     const box = E.bbox(r.e, cad.doc), edges = CAD.Spatial.query(cad.doc, cad.doc.entities, box, 1e-6).filter((x) => cad.doc.isVisible(x) && (!only || only.has(x.id))); // cạnh cắt phải giao với đối tượng cần cắt
     if (edgeMode()) edges.push(...impliedEdges(cad, r.e, box, only).filter((x) => boxHit(E.bbox(x), box)));
     const res = trimEntity(cad, r.e, r.pt, edges);
-    if (res === null || (only && !res.length)) { cad.print('Không có giao điểm để cắt.'); return; } // chế độ nhanh: không giao cạnh nào thì xoá cả đối tượng; đã chọn riêng cạnh cắt thì giữ nguyên, như AutoCAD
+    if (res === null || (only && !res.length)) { cad.print('Không có giao điểm để cắt.'); return false; } // chế độ nhanh: không giao cạnh nào thì xoá cả đối tượng; đã chọn riêng cạnh cắt thì giữ nguyên, như AutoCAD
     cad.commit('TRIM', () => { // phần còn lại đầu tiên cùng loại giữ nguyên đối tượng (id, nhóm, ràng buộc), như AutoCAD
       const e = r.e, keep = res.length && res[0].type === e.type ? res.shift() : null;
       if (keep) { cad.doc.touch(e); const id = e.id; for (const k of Object.keys(e)) delete e[k]; Object.assign(e, keep, { id }); } else cad.doc.remove([e.id]);
       for (const x of res) { delete x.id; cad.doc.add(x, true); } cad.doc.dirty = true; cad.doc.emit('change');
-    });
+    }); return true;
   }
   /** Kéo dài đầu gần điểm chọn của r.e tới biên gần nhất; only: các cạnh biên đã chọn (null: mọi đối tượng) */
   function extendPick(cad, r, only) {
@@ -1248,16 +1248,55 @@
         }
       }
     }
-    if (!done) cad.print('Đối tượng không giao với biên nào khi kéo dài.');
+    if (!done) cad.print('Đối tượng không giao với biên nào khi kéo dài.'); return done;
   }
   const canTrim = (e) => ['line', 'circle', 'arc', 'pline', 'ellipse', 'spline'].includes(e.type), canExtend = (e) => e.type === 'line' || e.type === 'arc' || (e.type === 'ellipse' && !CAD.Curves.eFull(e)) || (e.type === 'spline' && !CAD.Curves.sClosedGeom(e)) || (e.type === 'pline' && !e.closed && e.pts.length > 1);
+  /** Cắt hoặc kéo dài mọi đối tượng tại những chỗ đường rào pts đi qua, trong một bước hoàn tác. Mỗi đầu đối tượng chỉ kéo dài một lần (số liệu đo từ AutoCAD 2027) */
+  function fencePick(cad, pts, trim, only) {
+    const d = cad.doc, CV = CAD.Curves, ok = trim ? canTrim : canExtend, hits = [], size = (e) => { const b = E.bbox(e, d); return Math.max(b.maxx - b.minx, b.maxy - b.miny, 1e-9); };
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], L = G.dist(a, b); if (!(L > 1e-12)) continue; const F = { k: 'L', a, b };
+      for (const e of CAD.Spatial.query(d, d.entities, primBox(F), 1e-6)) {
+        if (!d.isVisible(e) || !d.isEditable(e) || !ok(e)) continue; const got = [], tol = 1e-7 * size(e), ends = trim ? null : CV.endsOf(e);
+        for (const Q of E.prims(e, d)) for (const x of E.primInt(F, Q)) { const p = CV.isCurve(e) ? CV.exact(e, F, x) : x; if (got.some((q) => G.dist(p, q) <= tol)) continue; got.push(p); hits.push({ id: e.id, p, s: i + G.dist(a, p) / L, end: ends ? +(G.dist(p, ends[1]) < G.dist(p, ends[0])) : 0 }); }
+      }
+    }
+    if (!hits.length) { cad.print('Đường rào không đi qua đối tượng nào phù hợp.'); return; } hits.sort((x, y) => x.s - y.s);
+    const quiet = Object.create(cad, { commit: { value: (l, f) => f() }, print: { value: () => {} } }), fam = new Map(), used = new Set(); let n = 0, ls = null;
+    cad.commit(trim ? 'TRIM' : 'EXTEND', () => {
+      ls = d.listeners; d.listeners = []; // chỉ báo giao diện một lần, sau khi xong cả lượt
+      try {
+        for (const h of hits) {
+          if (!trim) { const k = h.id + '|' + h.end; if (used.has(k)) continue; used.add(k); }
+          const ids = fam.get(h.id) || [h.id], e = ids.map((id) => d.get(id)).find((x) => x && (CV.isCurve(x) ? G.dist(CV.project(x, h.p), h.p) : E.hitDist(x, h.p, d)) <= 1e-6 * size(x)); if (!e) continue; // phần này đã bị cắt ở chỗ giao trước
+          const n0 = d.nextId; d.touch(e); if ((trim ? trimPick : extendPick)(quiet, { e, pt: h.p }, only)) n++; if (d.get(e.id)) d.touch(d.get(e.id)); for (let k = n0; k < d.nextId; k++) if (d.get(k)) ids.push(k); fam.set(h.id, ids);
+        }
+      } finally { d.listeners = ls; }
+    });
+    if (!n) { d.cancelCheckpoint(); cad.print(trim ? 'Không có giao điểm để cắt.' : 'Đối tượng không giao với biên nào khi kéo dài.'); return; }
+    cad.print(CAD.t(trim ? `Đã cắt ${n} chỗ.` : `Đã kéo dài ${n} đầu.`), 'ok');
+  }
+  const fenceGhost = (L) => (m) => [ghost({ type: 'pline', closed: false, pts: [...L, m].map((p) => ({ x: p.x, y: p.y, b: 0 })) }, true)];
+  /** Hỏi các điểm của đường rào; Enter để xong */
+  function* askFence() {
+    const L = []; for (;;) { const p = yield P(L.length ? 'Điểm tiếp theo của đường rào (Enter: xong)' : 'Điểm đầu của đường rào', Object.assign({ nosnap: true }, L.length ? { keywords: ['Undo'], base: L[L.length - 1], preview: fenceGhost(L) } : {})); if (p === 'Undo') { L.pop(); continue; } if (!isPt(p)) return L.length > 1 ? L : null; L.push(p); }
+  }
+  /** Hỏi hai góc cửa sổ → đường rào chạy theo viền cửa sổ (theo hướng màn hình khi khung nhìn xoay) */
+  function* askCross(cad) {
+    const a = yield P('Góc thứ nhất của cửa sổ', { nosnap: true }); if (!isPt(a)) return null; const b = yield P('Góc đối diện', { rect: a, nosnap: true }); if (!isPt(b)) return null;
+    const S = E.selWindow(a, b, cad.view && cad.view.rot, cad.doc), R = S.box, C = S.corners || [{ x: R.minx, y: R.miny }, { x: R.maxx, y: R.miny }, { x: R.maxx, y: R.maxy }, { x: R.minx, y: R.maxy }]; let i = 0; C.forEach((c, k) => { if (G.dist(c, a) < G.dist(C[i], a)) i = k; }); const v = 3 - i; return [i, v, (i + 2) % 4, (v + 2) % 4, i].map((k) => C[k]); // đi từ góc bấm đầu, cạnh đứng trước, như AutoCAD: thứ tự cắt ảnh hưởng kết quả
+  }
   /** Vòng chọn chung của TRIM và EXTEND; giữ Shift khi bấm thì làm việc của lệnh kia với cùng các cạnh, như AutoCAD */
   function* trimExtend(cad, trim) {
     cad.print(trim ? 'Chế độ nhanh: tất cả đối tượng là cạnh cắt. Chọn phần cần xoá.' : 'Chế độ nhanh: tất cả đối tượng là biên. Chọn gần đầu cần kéo dài.'); let only = null; loadEdge(cad); if (edgeMode()) cad.print('Edge = Extend: tính cả phần kéo dài của cạnh.');
     const kE = trim ? 'cuTting edges' : 'Boundary edges', q = trim ? 'Chọn đối tượng cần cắt, giữ Shift để kéo dài (Enter để thoát)' : 'Chọn đối tượng cần kéo dài, giữ Shift để cắt (Enter để thoát)';
     for (;;) {
-      const r = yield ENT(q, { keywords: [kE, 'Edge', 'Undo'], filter: trim ? canTrim : canExtend, swap: { filter: trim ? canExtend : canTrim, tip: trim ? 'EXTEND' : 'TRIM' } });
+      const r = yield ENT(q, { keywords: [kE, 'Fence', 'Crossing', 'Edge', 'Undo'], blank: true, filter: trim ? canTrim : canExtend, swap: { filter: trim ? canExtend : canTrim, tip: trim ? 'EXTEND' : 'TRIM' } });
       if (!r) return; if (r === 'Undo') { cad.undo(); continue; } if (r === 'Edge') { yield* askEdge(cad); continue; } if (r === kE) { only = yield* askEdges(cad, trim ? 'Chọn các cạnh cắt (Enter: mọi đối tượng)' : 'Chọn các cạnh biên (Enter: mọi đối tượng)'); continue; }
+      if (r === 'Fence' || r === 'Crossing' || r.blank) { // bấm vào chỗ trống: đường rào hai điểm, như chế độ nhanh của AutoCAD
+        let L; if (r.blank) { const b = yield P('Điểm thứ hai của đường rào', { base: r.blank, preview: fenceGhost([r.blank]), nosnap: true, drag: true }); L = isPt(b) ? [r.blank, b] : null; } else L = yield* (r === 'Fence' ? askFence() : askCross(cad));
+        if (L) fencePick(cad, L, trim !== !!(r.shift || (cad.mouse && cad.mouse.shift)), only); continue;
+      }
       (trim !== !!r.shift ? trimPick : extendPick)(cad, r, only);
     }
   }

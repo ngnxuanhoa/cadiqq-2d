@@ -338,7 +338,7 @@
     matchKeyword(s, kws) {
       if (!kws) return null; const u = s.toUpperCase();
       // khớp đúng tên, rồi chữ hoa viết tắt kiểu AutoCAD (vd. 'chord Length' → L), rồi phần đầu tên
-      return kws.find((k) => k.toUpperCase() === u) || kws.find((k) => k.replace(/[^A-Z]/g, '') === u && /[a-z]/.test(k[0])) || kws.find((k) => k.toUpperCase().startsWith(u)) || null;
+      return kws.find((k) => k.toUpperCase() === u) || kws.find((k) => k.replace(/[^A-Z]/g, '') === u && /[a-z]/.test(k[0])) || kws.find((k) => k.replace(/[^A-Z]/g, '') === u) || kws.find((k) => k.toUpperCase().startsWith(u)) || null;
     }
     submit(raw) {
       const s = String(raw).trim();
@@ -483,7 +483,7 @@
       if (q && this.wantsPoint()) { this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
       if (q && q.type === 'entity') {
         const flt = this.entFilter(q, ev.shiftKey), e = this.pick(sx, sy, (x) => (q.any ? this.doc.isVisible(x) : this.doc.isEditable(x)) && (!flt || flt(x)), q.nest); const sub = this.pickSub; this.view.setSub(null); // any: cả đối tượng trên layer khoá (LAYULK)
-        if (e) this.provide(Object.assign({ e, pt: w }, sub ? { sub } : null, q.swap && ev.shiftKey ? { shift: true } : null)); else this.print('Không chọn được đối tượng phù hợp.', 'err');
+        if (e) this.provide(Object.assign({ e, pt: w }, sub ? { sub } : null, q.swap && ev.shiftKey ? { shift: true } : null)); else if (q.blank) { this.blankAt = { sx, sy }; this.provide({ blank: w, shift: !!ev.shiftKey }); } else this.print('Không chọn được đối tượng phù hợp.', 'err');
         return;
       }
       if (q && q.type !== 'select') return;
@@ -502,6 +502,7 @@
     }
     onMouseUp(ev) {
       if (ev.button === 1 && this.panning) { this.panning = null; this.view.canvas.style.cursor = ''; return; }
+      if (ev.button === 0 && this.blankAt) { const b = this.blankAt, q = this.req, r = this.view.canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top; this.blankAt = null; if (q && q.drag && Math.hypot(sx - b.sx, sy - b.sy) > 5) { this.mouse.shift = !!ev.shiftKey; this.provide(this.view.toWorld(sx, sy)); return; } } // bấm giữ, kéo rồi thả: xong đường rào hai điểm
       if (ev.button !== 0 || !this.win) return;
       const r = this.view.canvas.getBoundingClientRect(); const sx = ev.clientX - r.left, sy = ev.clientY - r.top;
       if (Math.hypot(sx - this.win.sx, sy - this.win.sy) > 5) this.finishWindow(this.view.toWorld(sx, sy), ev.shiftKey);
