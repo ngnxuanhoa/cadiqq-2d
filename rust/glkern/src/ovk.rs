@@ -105,16 +105,16 @@ impl Sg {
 struct Rec { e: usize, pts: Vec<V>, changed: bool, closed: bool, segs: Vec<usize>, cut: bool }
 
 /// Hộp bao xếp theo dải (STR), mỗi nút 16 con: hỏi các hộp chạm q
-struct Boxes { ids: Vec<u32>, lv: Vec<Vec<[f64; 4]>> }
+pub struct Boxes { ids: Vec<u32>, lv: Vec<Vec<[f64; 4]>> }
 impl Boxes {
-    fn new(bb: &[[f64; 4]]) -> Boxes {
+    pub fn new(bb: &[[f64; 4]]) -> Boxes {
         let mut ids: Vec<u32> = (0..bb.len() as u32).collect(); let mid = |i: u32, k: usize| bb[i as usize][k] + bb[i as usize][k + 2]; ids.sort_unstable_by(|&a, &b| cmp(mid(a, 0), mid(b, 0)));
         let s = (((bb.len() as f64 / 16.0).sqrt().ceil() as usize) * 16).max(16); for c in ids.chunks_mut(s) { c.sort_unstable_by(|&a, &b| cmp(mid(a, 1), mid(b, 1))); }
         let mut lv = vec![ids.iter().map(|&i| bb[i as usize]).collect::<Vec<_>>()];
         while lv[lv.len() - 1].len() > 16 { let n = lv[lv.len() - 1].chunks(16).map(|c| c.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])).collect(); lv.push(n); }
         Boxes { ids, lv }
     }
-    fn query(&self, q: [f64; 4], f: &mut impl FnMut(usize)) { self.go(self.lv.len() - 1, 0, self.lv[self.lv.len() - 1].len(), &q, f) }
+    pub fn query(&self, q: [f64; 4], f: &mut impl FnMut(usize)) { self.go(self.lv.len() - 1, 0, self.lv[self.lv.len() - 1].len(), &q, f) }
     fn go(&self, l: usize, i0: usize, i1: usize, q: &[f64; 4], f: &mut impl FnMut(usize)) { for i in i0..i1.min(self.lv[l].len()) { let b = &self.lv[l][i]; if b[0] <= q[2] && b[2] >= q[0] && b[1] <= q[3] && b[3] >= q[1] { if l == 0 { f(self.ids[i] as usize) } else { self.go(l - 1, i * 16, i * 16 + 16, q, f) } } } }
 }
 

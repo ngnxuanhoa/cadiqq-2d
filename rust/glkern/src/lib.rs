@@ -12,6 +12,12 @@ mod geo;
 mod hb;
 mod off;
 mod ovk;
+mod spl;
+
+/// Thuật toán spline (xem spl.rs). Vùng nhập/xuất: glk_inp / glk_out
+#[no_mangle]
+pub extern "C" fn spl_run() -> i32 { unsafe { spl::run(&INP, &mut OUT, &mut SPL_LAST); OUT.len() as i32 } }
+static mut SPL_LAST: spl::Last = None;
 
 /// Dọn một đa tuyến (xem ovk.rs)
 #[no_mangle]

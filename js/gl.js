@@ -236,8 +236,8 @@
     // cây R (rt_order), dò biên mặt cắt (hb_find) gọi đúng hàm Math của JS → trùng tới từng bit với bản JS
     const imp = { env: { js_log: Math.log, js_exp: Math.exp, js_pow: Math.pow, js_atan2: Math.atan2, js_atan: Math.atan, js_cos: Math.cos, js_sin: Math.sin, js_tan: Math.tan, js_hypot: Math.hypot } };
     try {
-      if (typeof document === 'undefined') done(new WebAssembly.Instance(new WebAssembly.Module(bytes), imp)); // Node (kiểm thử): đồng bộ
-      else WebAssembly.instantiate(bytes, imp).then((r) => done(r.instance), () => { GLK.failed = true; });
+      try { done(new WebAssembly.Instance(new WebAssembly.Module(bytes), imp)); } // đồng bộ: Node, luồng nền, Electron (Chromium mới cho dịch tới 8 MB trên luồng chính), sẵn sàng ngay khi mở phần mềm
+      catch (e) { WebAssembly.instantiate(bytes, imp).then((r) => done(r.instance), () => { GLK.failed = true; }); }
     } catch (e) { GLK.failed = true; }
   })();
   /** patSegs bằng Rust: đóng gói họ đường (đã xoay, nhân tỉ lệ) + các vòng vào bộ nhớ WASM. undefined: không dùng được */

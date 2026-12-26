@@ -4,7 +4,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const ctx = { console, TextDecoder }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['geom', 'entities', 'curves', 'rtree', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018']) vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), ctx);
+for (const f of ['geom', 'entities', 'curves', 'rtree', 'glk-wasm', 'gl', 'hatch', 'blocks', 'xclip', 'symbols', 'tolerance', 'layout', 'doc', 'dxf', 'dxf2018']) vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), ctx);
 const d = new ctx.CAD.Doc(); d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } }); d.add({ type: 'circle', c: { x: 50, y: 50 }, r: 20 });
 ctx.CAD.Layout.newLayout(d, 'Sheet 1', { paper: 'A3', style: 'CK' });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-dwgtest-'));

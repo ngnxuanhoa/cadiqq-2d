@@ -5040,7 +5040,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
   // 1.6.80: OVERKILL tính bằng Rust (ovk.rs), giống bản JS cũ (backup/js/overkill.js)
   {
     console.log('— 1.6.80: OVERKILL bằng Rust');
-    const NEW = CAD.Overkill, box = { CAD: Object.assign({}, CAD) }; new Function('globalThis', fs.readFileSync(path.join(__dirname, '../backup/js/overkill.js'), 'utf8'))(box); const OLD = box.CAD.Overkill, P = (x, y) => ({ x, y });
+    const NEW = CAD.Overkill, box = { CAD: Object.assign({}, CAD, { E: Object.assign({}, CAD.E) }) }; for (const f of ['curves', 'overkill']) new Function('globalThis', fs.readFileSync(path.join(__dirname, '../backup/js/' + f + '.js'), 'utf8'))(box); const OLD = box.CAD.Overkill, P = (x, y) => ({ x, y });
     let sd = 80; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)];
     const can = (v) => (Array.isArray(v) ? v.map(can) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).filter((k) => v[k] != null && v[k] !== false && v[k] !== 0).sort().map((k) => [k, can(v[k])])) : v), S = (L) => L.map((x) => JSON.stringify(can(x))).sort(), J = (r) => JSON.stringify([r.dup, r.over, S(r.del), S(r.set), S(r.add)]);
     let n = 0, eq = 0, del = 0, set = 0, add = 0, touched = 0, bad = ''; const jit = () => (rnd() < 0.15 ? (rnd() - 0.5) * pick([1e-9, 1e-7, 3e-6, 1e-3]) : 0), an = () => ri(8) * Math.PI / 4 + jit() * 0.1;
@@ -5062,6 +5062,33 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     const A = { layer: '0' }, G2 = []; for (let i = 0; i < 1000; i++) G2.push({ id: i + 1, type: 'line', ...A, p1: P(i * 10, 0), p2: P(i * 10, 9e4) }, { id: i + 5001, type: 'line', ...A, p1: P(0, i * 10), p2: P(9e4, i * 10) }); { const r = NEW.run(G2, {}, null); ok(!r.del.length && !r.set.length && !r.add.length, 'OVERKILL lưới 2.000 đường cắt nhau: không gộp nhầm'); }
     let err = 0; for (const e of [{ type: 'line', p1: P(NaN, 0), p2: P(1, 1) }, { type: 'line', p1: P(0, 0), p2: P(0, 0) }, { type: 'arc', c: P(0, 0), r: 0, a1: 0, a2: 1 }, { type: 'ellipse', c: P(0, 0), maj: P(0, 0), ratio: 0 }, { type: 'pline', pts: [] }, { type: 'pline', closed: true, pts: [P(1, 1), P(1, 1), P(1, 1)] }, { type: 'pline', pts: [P(1, 1), P(NaN, 1), P(3, 1)] }]) try { NEW.run([1, 2, 3].map((id) => ({ ...e, id, ...A })), {}, null); } catch (z) { err++; }
     { const X = CAD.GL.GLK.ex; CAD.GL.GLK.ex = null; try { if (NEW.ready() || NEW.run(G2, {}, null).del.length) err++; } catch (z) { err++; } CAD.GL.GLK.ex = X; } ok(err === 0 && NEW.ready(), 'OVERKILL dữ liệu hỏng, chưa nạp WebAssembly: không lỗi');
+  }
+  // 1.6.81: thuật toán spline tính bằng Rust (spl.rs), trùng từng bit với bản JS cũ (backup/js/curves.js)
+  {
+    console.log('— 1.6.81: spline bằng Rust');
+    const NEW = CAD.Curves, box = { CAD: Object.assign({}, CAD, { E: Object.assign({}, CAD.E) }) }; for (const f of ['curves', 'overkill']) new Function('globalThis', fs.readFileSync(path.join(__dirname, '../backup/js/' + f + '.js'), 'utf8'))(box); const OLD = box.CAD.Curves, P = (x, y) => ({ x, y });
+    let sd = 81; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)];
+    const can = (v) => (Array.isArray(v) ? v.map(can) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).filter((k) => v[k] != null && v[k] !== false && v[k] !== 0).sort().map((k) => [k, can(v[k])])) : v), S = (v) => JSON.stringify(can(v));
+    const n = {}, bad = {}, run = (k, f) => { n[k] = (n[k] || 0) + 1; if (S(f(OLD)) !== S(f(NEW))) bad[k] = (bad[k] || 0) + 1; }, pts = (m, o) => Array.from({ length: m }, (_, i) => P(o + i * 8 + rnd() * 20, rnd() * 40));
+    for (let t = 0; t < 250; t++) {
+      const o = pick([0, 0, 1e6]), s = t % 3 ? OLD.cvSpline(pts(2 + ri(10), o), 1 + ri(5), rnd() < 0.3) : OLD.fitSpline(pts(3 + ri(8), o), rnd() < 0.4); if (!s) continue; delete s.fit; if (rnd() < 0.3) s.w = s.ctrl.map(() => pick([1, 2, 0.7])); const [a, b] = OLD.sDom(s), at = () => a + (b - a) * rnd();
+      const q = P(o + rnd() * 90 - 10, rnd() * 60 - 10), u = at(), v = at(), w = at(); run('tham số gần nhất', (V) => V.sParam(s, q)); if (u !== v) run('đoạn con', (V) => V.subSpline(s, Math.min(u, v), Math.max(u, v))); run('chèn nút', (V) => V.insertKnot(s, w)); run('nâng bậc', (V) => V.elevate(s));
+      const F = pts(1 + ri(12), o), tn = () => (rnd() < 0.5 ? null : P(rnd() - 0.5, rnd() - 0.5)), t0 = tn(), t1 = tn(), kp = ri(3), closed = rnd() < 0.4; if (rnd() < 0.2) F.push({ ...F[0] }); if (rnd() < 0.2) F.splice(1, 0, { ...F[0] });
+      run('qua điểm', (V) => V.fitSpline(F, closed)); run('tiếp tuyến', (V) => V.fitTangents(F, t0, t1, kp)); run('kiểu AutoCAD', (V) => V.fitAcad(F, { t0, t1, kp, closed }));
+    }
+    ok(!Object.keys(bad).length && Object.keys(n).length === 7, 'trùng từng bit với bản JS cũ ' + JSON.stringify(bad)); ok(n['nâng bậc'] > 200, 'đủ mẫu thử ' + JSON.stringify(n));
+    let same = 0, del = 0, set = 0; const J = (r) => JSON.stringify([r.over, r.del.map(S).sort(), r.set.map(S).sort()]);
+    for (let t = 0; t < 60; t++) {
+      const d = new CAD.Doc(), base = OLD.cvSpline(Array.from({ length: 4 + ri(5) }, (_, i) => P(i * 9 + rnd() * 5, rnd() * 30)), pick([2, 3, 3, 5]), false); if (rnd() < 0.25) base.w = base.ctrl.map(() => pick([1, 1.5]));
+      for (let i = 2 + ri(4); i--;) { let x = pick([0, 0.25, 0.5]), y = pick([0.6, 0.75, 1]); let s = OLD.subSpline(base, x, y); if (!s) continue; delete s.fit; if (rnd() < 0.4) OLD.reverseSpline(s); if (rnd() < 0.2) s = OLD.elevate(s) || s; d.add({ type: 'spline', layer: pick(['0', '0', 'A']), color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ...s }, true); }
+      const L = [...d.model], o = { tol: pick([1e-6, 1e-3]), part: rnd() < 0.85, end: rnd() < 0.85 }, r = CAD.Overkill.run(L, o, d); if (J(box.CAD.Overkill.run(L, o, d)) === J(r)) same++; del += r.del.length; set += r.set.length;
+    }
+    ok(same === 60 && del > 40 && set > 5, `OVERKILL ghép spline giống bản cũ ${same}/60, xoá ${del}, ghép ${set}`);
+    const nap = ['../index.html', '../js/dxfworker.js', '../js/saveworker.js'].filter((f) => { const s = fs.readFileSync(path.join(__dirname, f), 'utf8'), at = (m) => s.search(new RegExp('[\'"/]' + m + '\\.js')); return !(at('curves') > 0 && at('glk-wasm') > 0 && at('gl') > at('glk-wasm')); });
+    ok(!nap.length, 'chỗ nào nạp curves.js cũng nạp nhân Rust ' + nap);
+    const s0 = NEW.cvSpline([P(0, 0), P(1, 2), P(3, 1), P(4, 4)], 3, false), odd = [{ ...s0, knots: [1, 2] }, { ...s0, ctrl: s0.ctrl.map(() => P(NaN, 0)) }, { ...s0, deg: 99 }, { ...s0, w: [0, 0, 0, 0] }]; let err = 0;
+    for (const s of odd) for (const f of [() => NEW.subSpline(s, 0.2, 0.8), () => NEW.elevate(s), () => NEW.insertKnot(s, 0.5), () => NEW.uniteAll([{ s, key: 0 }, { s: s0, key: 0 }], 1e-6, true, true)]) try { f(); } catch (e) { err++; }
+    ok(!err && NEW.fitSpline([P(NaN, 1), P(2, 2), P(3, 1)], true) === null && NEW.fitSpline([P(0, 0), P(1, 2), P(3, 1)], false).deg === 2, 'spline hỏng: không treo, không lỗi');
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
