@@ -854,54 +854,6 @@
   });
 
   /* ---------- OFFSET ---------- */
-  function offsetEntity(e, d, side) {
-    const sgnLine = (a, b) => (G.cross(G.sub(b, a), G.sub(side, a)) > 0 ? 1 : -1);
-    if (e.type === 'line') {
-      const n = G.norm(G.perp(G.sub(e.p2, e.p1))); const s = sgnLine(e.p1, e.p2) * d;
-      return Object.assign(E.clone(e), { id: undefined, p1: G.add(e.p1, G.mul(n, s)), p2: G.add(e.p2, G.mul(n, s)) });
-    }
-    if (e.type === 'circle' || e.type === 'arc') {
-      const out = G.dist(side, e.c) > e.r; const r = e.r + (out ? d : -d); if (r <= 1e-9) return null;
-      return Object.assign(E.clone(e), { id: undefined, r });
-    }
-    if (e.type === 'pline') {
-      const segs = E.plineSegs(e); if (!segs.length) return null;
-      // Xác định phía: đoạn gần điểm side nhất
-      let best = null, bd = Infinity;
-      for (const sg of segs) { const q = E.primClosest(sg, side); const dd = G.dist(q, side); if (dd < bd) { bd = dd; best = sg; } }
-      let sign;
-      if (best.k === 'L') sign = sgnLine(best.a, best.b);
-      else { const outside = G.dist(side, best.c) > best.r; sign = (best.b > 0) === outside ? -1 : 1; }
-      const off = segs.map((sg) => {
-        if (sg.k === 'L') { const n = G.norm(G.perp(G.sub(sg.b, sg.a))); return { k: 'L', a: G.add(sg.a, G.mul(n, sign * d)), b: G.add(sg.b, G.mul(n, sign * d)) }; }
-        const dr = (sg.b > 0 ? -1 : 1) * sign * d; const r = sg.r + dr; if (r <= 1e-9) return null;
-        const pa = G.add(sg.c, G.mul(G.norm(G.sub(sg.p, sg.c)), r)), pb = G.add(sg.c, G.mul(G.norm(G.sub(sg.q, sg.c)), r));
-        return { k: 'A', a: pa, b: pb, bulge: sg.b, c: sg.c, r };
-      });
-      if (off.some((x) => !x)) return null;
-      const n = off.length; const pts = [];
-      const join = (s1, s2) => {
-        if (s1.k === 'L' && s2.k === 'L') { const x = G.lineLine(s1.a, s1.b, s2.a, s2.b); if (x) return x.pt; }
-        return G.mid(s1.b, s2.a);
-      };
-      for (let i = 0; i < n; i++) {
-        const s = off[i];
-        let start;
-        if (i === 0) start = e.closed ? join(off[n - 1], s) : s.a; else start = join(off[i - 1], s);
-        pts.push({ x: start.x, y: start.y, b: s.k === 'A' ? s.bulge : 0 });
-      }
-      if (!e.closed) { const l = off[n - 1]; pts.push({ x: l.b.x, y: l.b.y, b: 0 }); }
-      return Object.assign(E.clone(e), { id: undefined, pts, closed: e.closed });
-    }
-    return null;
-  }
-  /** Offset → mảng đối tượng (đa tuyến có thể tách nhiều mảnh như AutoCAD) */
-  E.offsetAll = (e, d, side) => {
-    if (CAD.Curves.isCurve(e)) return CAD.Curves.offsetAll(e, d, side);
-    if (e.type === 'pline' && CAD.PlOffset) { const o = CAD.PlOffset.offsetPline(e, d, side); return E.PW.has(e) ? o.map((x) => E.PW.carry(e, x)) : o; }
-    const o = offsetEntity(e, d, side); return o ? [o] : [];
-  };
-  E.offset = (e, d, side) => E.offsetAll(e, d, side)[0] || null;
   def('OFFSET', ['O'], 'Tạo đối tượng song song', function* (cad) {
     let d = yield D('Khoảng cách offset', { keywords: ['Through'], def: vars.offsetD });
     const through = d === 'Through'; if (!through && (typeof d !== 'number' || d <= 0)) return; if (!through) vars.offsetD = d;
@@ -912,7 +864,7 @@
       });
       if (!isPt(side)) return;
       const dd = through ? E.hitDist(r.e, side) : d; const os = E.offsetAll(r.e, dd, side);
-      if (os.length) { os.forEach((o) => { delete o.id; }); cad.commit('OFFSET', () => { os.forEach((o, i) => cad.doc.add(o, i < os.length - 1)); }); } else cad.print('Không thể offset đối tượng này với khoảng cách đó.');
+      if (os.length) { os.forEach((o) => { delete o.id; }); cad.commit('OFFSET', () => { os.forEach((o, i) => cad.doc.add(o, i < os.length - 1)); }); } else cad.print(CAD.Offset.ready() ? 'Không thể offset đối tượng này với khoảng cách đó.' : 'Phần tính bằng Rust (WebAssembly) chưa nạp được: không offset được đa tuyến, elip, spline.');
     }
   });
 

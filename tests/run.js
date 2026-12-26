@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', 'ploffset', 'crvoffset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -5016,6 +5016,26 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(['linear', 'aligned', 'angular', 'radius', 'diameter', 'LEADER', 'ATTDEF', 'INSERT có thuộc tính'].every((k) => cnt[k] > 40), 'Rust dựng đủ các loại mới ' + JSON.stringify(cnt));
     for (const v of ['AC1015', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, make(250, 3, false)); const [[, x], [, y]] = both(CAD.DWG.write(q, { version: v })); ok(x === y && x.length > 10000, 'DWG ' + v + ': Rust dựng giống JS'); }
+  }
+  // 1.6.79: OFFSET đa tuyến, elip, spline tính bằng Rust (off.rs, crv.rs), trùng từng bit với bản JS cũ (backup/js/ploffset.js, crvoffset.js)
+  {
+    console.log('— 1.6.79: OFFSET bằng Rust');
+    let sd = 97; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], CV = CAD.Curves, J = JSON.stringify;
+    let np = 0, sp = 0, nc = 0, sc = 0, bad = ''; const side = () => ({ x: (rnd() - 0.2) * 100, y: (rnd() - 0.5) * 60 });
+    for (let t = 0; t < 500; t++) {
+      const n = 2 + ri(pick([4, 12, 40])), gr = rnd() < 0.4, pts = []; let x = 0, y = 0;
+      for (let i = 0; i < n; i++) { x += (rnd() - 0.35) * 20; y += (rnd() - 0.5) * 20; if (gr) { x = Math.round(x / 5) * 5; y = Math.round(y / 5) * 5; } pts.push({ x, y, b: rnd() < 0.3 ? pick([1, -1, 0.5, (rnd() - 0.5) * 3, 1e-10]) : 0 }); }
+      const e = { type: 'pline', layer: '0', pts, closed: rnd() < 0.5 }, d = pick([0.1, 1, 3, 8, 30]), s = side(), a = J(CAD.PlOffset.offsetPline(e, d, s)), b = J(E.offsetAll(e, d, s)); np++; if (a === b) sp++; else bad = bad || J({ e, d, s }).slice(0, 300);
+    }
+    for (let t = 0; t < 45; t++) {
+      let c; if (t % 3 === 0) c = { type: 'ellipse', c: { x: 3, y: 5 }, maj: { x: 20 * rnd() + 1, y: rnd() * 20 }, ratio: pick([0.2, 0.5, 0.9, 1]), t1: rnd() < 0.5 ? 0 : rnd() * 6, t2: rnd() < 0.5 ? Math.PI * 2 : rnd() * 6 };
+      else { const P = Array.from({ length: 4 + ri(8) }, (_, i) => ({ x: i * 8 + rnd() * 20, y: rnd() * 40 })), f = t % 3 === 1 ? CV.fitSpline(P, rnd() < 0.4) : CV.cvSpline(P, pick([1, 2, 3, 4]), rnd() < 0.3); if (!f) continue; c = Object.assign({ type: 'spline' }, f); if (rnd() < 0.3) c.w = c.ctrl.map(() => pick([1, 2, 0.7])); }
+      c.layer = '0'; const d = pick([0.5, 2, 6]), s = side(), a = J(CV.offsetAll(c, d, s)), b = J(E.offsetAll(c, d, s)); nc++; if (a === b) sc++; else bad = bad || J({ c, d, s }).slice(0, 300);
+    }
+    ok(np === 500 && sp === np, `OFFSET đa tuyến ngẫu nhiên giống bản JS cũ ${sp}/${np} ${bad}`); ok(nc >= 40 && sc === nc, `OFFSET elip, spline ngẫu nhiên giống bản JS cũ ${sc}/${nc} ${bad}`);
+    const W = { type: 'pline', layer: '0', closed: false, pts: Array.from({ length: 60000 }, (_, i) => ({ x: i * 2, y: 10 * Math.sin(i * 0.3), b: 0 })) }; { const r = E.offsetAll(W, 1, { x: 10, y: 99 }); ok(r.length === 1 && r[0].pts.length > 50000, 'OFFSET đa tuyến 60 000 đỉnh: bộ nhớ WASM lớn lên giữa chừng vẫn đúng'); }
+    let err = 0; for (const pts of [[{ x: NaN, y: 0 }, { x: 1, y: 1 }], [{ x: 0, y: 0 }], [], [{ x: 0, y: 0 }, { x: 0, y: 0 }], [{ x: 1e300, y: 0, b: 1 }, { x: -1e300, y: 1e300 }, { x: 5, y: 5 }]]) for (const d of [1, 0, -1, Infinity, NaN, 1e200]) for (const closed of [true, false]) try { if (!Array.isArray(E.offsetAll({ type: 'pline', pts, closed }, d, { x: 3, y: 3 }))) err++; } catch (z) { err++; }
+    ok(err === 0 && E.offsetAll(W, 0, { x: 0, y: 9 }).length === 0, 'OFFSET dữ liệu hỏng, khoảng cách lạ: không lỗi'); ok(CAD.Offset.ready() && CV.partsOf({ type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 2, y: 0 }, ratio: 0.5, t1: 0, t2: Math.PI * 2 })[0].br.length === 7, 'phần trơn của elip');
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

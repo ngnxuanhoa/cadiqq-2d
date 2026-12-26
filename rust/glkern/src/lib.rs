@@ -7,7 +7,17 @@
 //! Giao tiếp với JS qua bộ nhớ tuyến tính: JS xin vùng nhập (`glk_inp`), ghi số liệu, gọi hàm, đọc vùng xuất (`glk_out`).
 #![allow(static_mut_refs)]
 
+mod crv;
+mod geo;
 mod hb;
+mod off;
+
+/// OFFSET đa tuyến (xem off.rs), OFFSET elip và spline (xem crv.rs). Vùng nhập/xuất: glk_inp / glk_out
+#[no_mangle]
+pub extern "C" fn off_pline() -> i32 { unsafe { off::offset(&INP, &mut OUT); OUT.len() as i32 } }
+#[no_mangle]
+pub extern "C" fn off_curve() -> i32 { unsafe { crv::offset(&INP, &mut OUT, &mut OFF_SRC); OUT.len() as i32 } }
+static mut OFF_SRC: Option<crv::Src> = None;
 
 /// Dò đường bao kín quanh điểm (xem hb.rs). Vùng nhập/xuất: glk_inp / glk_out
 #[no_mangle]
