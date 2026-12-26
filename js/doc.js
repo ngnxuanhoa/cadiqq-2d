@@ -210,6 +210,13 @@
     }
   }
 
+  /** Dựng Doc từ kết quả luồng đọc tệp: { meta, blocks: { tên: khối }, model } */
+  CAD.docOf = (parts) => {
+    const M = parts.meta, d = new CAD.Doc(); for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
+    const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
+    d.load(Object.assign({}, M, { model: parts.model, blocks, edit: null })); d.dxfVersion = M.dxfVersion; return d;
+  };
+
   /* ======================= Nhật ký hoàn tác theo phần thay đổi =======================
      Thay cho việc chụp JSON cả bản vẽ trước mỗi lệnh: giữ một "bản nền" (JSON + chữ ký băm của từng đối tượng mô hình,
      từng khối, các layout và phần thông số nhỏ). Khi chốt một bước, so chữ ký với bản nền để tìm phần đổi, chỉ lưu

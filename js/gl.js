@@ -359,9 +359,9 @@
     /** root, F: phần của một phông TrueType riêng (cùng ảnh atlas, bề rộng và ô ký tự riêng) */
     constructor(root, F) {
       this.root = root || this; this.font = F ? F.css(SZ) : `${SZ}px ${FONT}`; this.k = F ? F.k : FONT_K; this.subs = new Map();
-      this.cx = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); // chỉ để đo; vẽ ở flush
+      this.cx = (typeof document === 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas')).getContext('2d', { willReadFrequently: true }); // chỉ để đo; vẽ ở flush
       this.cx.font = this.font; this.cx.fontKerning = 'normal'; this.map = new Map(); this.advs = new Map(); this.kp = new Map(); this.lines = new Map();
-      this.data = root ? null : new Uint8Array(ATLAS * ATLASH * 2); /* mỗi điểm ảnh: độ phủ thật (chữ rất nhỏ), trường khoảng cách */ this.x = 0; this.y = 0; this.dirty = false; this.full = false; this.draws = []; this.todo = []; // draws: ô đã xếp chỗ, chưa vẽ; todo: ký tự chưa tính trường khoảng cách
+      this.F = F || null; this.data = root || this.virtual ? null : new Uint8Array(ATLAS * ATLASH * 2); /* mỗi điểm ảnh: độ phủ thật (chữ rất nhỏ), trường khoảng cách */ this.x = 0; this.y = 0; this.dirty = false; this.full = false; this.draws = []; this.todo = []; // draws: ô đã xếp chỗ, chưa vẽ; todo: ký tự chưa tính trường khoảng cách
     }
     adv(ch) { let a = this.advs.get(ch); if (a === undefined) { a = this.cx.measureText(ch).width; this.advs.set(ch, a); } return a; }
     /** Kerning của cặp ký tự (điểm ảnh atlas), đo một lần cho mỗi cặp */
@@ -383,7 +383,8 @@
       r = { wpx, pen, g, ok }; if (this.lines.size > 200000) this.lines.clear(); this.lines.set(s, r); return r;
     }
     /** Atlas cho phông của đối tượng chữ e */
-    of(e, doc) { const F = CAD.Fonts ? CAD.Fonts.of(e, doc) : null; if (!F) return this; let a = this.subs.get(F); if (!a) { a = new Atlas(this, F); this.subs.set(F, a); } return a; }
+    of(e, doc) { const F = CAD.Fonts ? CAD.Fonts.of(e, doc) : null; return F ? this.sub(F) : this; }
+    sub(F) { let a = this.subs.get(F); if (!a) { a = new this.constructor(this, F); this.subs.set(F, a); } return a; }
     /** Tính trường khoảng cách của các ký tự mới, tối đa ms mili giây (tốn hơn vẽ ký tự nhiều lần, chỉ chữ to mới cần). true: hết việc */
     settle(ms) {
       const t = Date.now(), Q = this.todo; let img = null;
@@ -419,6 +420,18 @@
       Z.x += cw + 1; this.map.set(ch, g); Z.dirty = true; Z.d0 = Math.min(Z.d0 == null ? Z.y : Z.d0, Z.y); return g;
     }
   }
+
+  /** Atlas ở luồng nền: đo như thật nhưng chưa xếp chỗ; ô của ký tự thứ k mang toạ độ tạm u = 4k…4k + 1, v = 0…1, luồng chính xếp chỗ rồi đổi lại (CAD.Geo.fix) */
+  class VAtlas extends Atlas {
+    get virtual() { return true; }
+    constructor(root, F) { super(root, F); this.list = root ? root.list : []; }
+    glyph(ch) {
+      let g = this.map.get(ch); if (g !== undefined) return g; const w = PAD * 2 + ML * 2 + Math.ceil(this.adv(ch)), k = this.list.length * 4, F = this.F; g = w > ATLAS ? null : { u0: k, v0: 0, u1: k + 1, v1: 1, w };
+      if (g) this.list.push([F ? [F.n, F.b, F.i] : null, ch, w]); this.map.set(ch, g); return g;
+    }
+  }
+  /** Ảnh vân của dải màu gradient */
+  const gradMake = (st) => () => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 1; const x = cv.getContext('2d'), G0 = x.createLinearGradient(0, 0, 256, 0); for (const [t, q] of st) G0.addColorStop(t, q); x.fillStyle = G0; x.fillRect(0, 0, 256, 1); return cv; };
 
   /* ---------- Bộ tô bóng ---------- */
   // Thứ tự vẽ (DRAWORDER) thành độ sâu: a_z = số thứ tự, u_zn = (số thứ tự lớn nhất, phần cộng theo loại: vùng tô 0 < nét 0,4 < chữ 0,7)
@@ -492,6 +505,8 @@
   const FSI = `precision highp float; varying vec2 v_uv; uniform sampler2D u_tex; uniform float u_a; uniform float u_m;
     void main() { vec4 c = texture2D(u_tex, u_m > 0.5 ? vec2(length(v_uv), 0.5) : v_uv) * u_a; if (c.a < 0.004) discard; gl_FragColor = c; }`;
   const IMG_MAX = 4096; // ảnh lớn hơn: Canvas2D vẽ (giữ đủ chi tiết khi phóng to)
+  const HSEG_MAX = 3e6; // số nét mẫu mặt cắt tối đa trên GPU
+  const gapOf = (n) => Math.max(1, Math.min(16, Math.floor(ZMAX / 3 / Math.max(1, n)))); // khe giữa hai số thứ tự vẽ
   const ZMAX = 3e6; // độ sâu 24 bit: tới 3 triệu bậc thứ tự
   const glassC = (c) => typeof c === 'string' && c.length === 9; // #rrggbbaa: trong suốt
   /** Đối tượng che những gì vẽ trước nó: vùng che (WIPEOUT), ảnh, MTEXT có nền */
@@ -532,10 +547,10 @@
   const f64 = (a) => (a instanceof Float64Array ? a : Float64Array.from(a));
   const soon = (f) => { if (typeof MessageChannel === 'undefined' || typeof document === 'undefined') { setTimeout(f, 0); return; } if (!soonC) { soonC = new MessageChannel(); soonC.port1.onmessage = () => { const g = soonQ.shift(); if (g) g(); }; } soonQ.push(f); soonC.port2.postMessage(0); };
   class GLLayer {
-    constructor(gl0) {
+    constructor(gl0, bare) { // bare: chỉ dùng bộ chia nét (luồng nền)
       this.ok = false; this.built = null; this.baked = new Map(); this.batches = []; this.tbatches = []; this.bmap = new Map(); this.zOf = new Map(); this.zGone = new Map(); this.hz = 0; this.dead = 0; this.killed = 0; this.stats = {}; this.rest = []; this.loose = new Set(); this.part = new Map(); this.texs = new Map(); this.ovs = new Map(); this.runOf = new Set(); this._runs = null; this.stampK = 0;
       if (gl0) { this.gl = gl0; this.init(); return; } // kiểm thử: ngữ cảnh WebGL giả
-      if (typeof document === 'undefined') return;
+      if (bare || typeof document === 'undefined') return;
       this.canvas = document.createElement('canvas');
       let gl = null; try { gl = this.canvas.getContext('webgl', { antialias: true, alpha: true, depth: true, stencil: true, premultipliedAlpha: true, preserveDrawingBuffer: true }); } catch (e) { gl = null; }
       if (!gl) return;
@@ -848,7 +863,7 @@
      *  rec: chủ → [[kiểu, đỉnh đầu, số đỉnh], ...] (các khoảng liền nhau của cùng kiểu đã gộp); zFor(chủ, số bậc): số thứ tự vẽ đầu tiên của chủ.
      *  pen { color, mark, all }: hình tạm (xem trước, tô sáng): ép một màu, nét liền mảnh; mark: vùng tô chỉ vẽ viền; all: bỏ qua layer tắt */
     baker(doc, tol, ox, oy, zFor, hsegs0, pen) {
-      ARC_MAX = (doc.entities || []).length < 5000 ? 4096 : 512; const SL = CAD.Slice;
+      ARC_MAX = (this.nEnt != null ? this.nEnt : (doc.entities || []).length) < 5000 ? 4096 : 512; const SL = CAD.Slice;
       const styles = new Map(); const vis = new Map(); const rec = new Map(); const part = new Map();
       let Z = 0, ZB = 0, ZN = 1; const begin = (e, n) => { ZB = Z = zFor(e, n); ZN = n; }, level = (k) => { Z = ZB + Math.min(k, ZN - 1); }; // Z: thứ tự vẽ của đỉnh đang ghi; khối có vùng tô chồng lên nét: nhiều bậc
       const paint = pen ? () => pen.color : (x) => doc.paintOf(x), MK = !!(pen && pen.mark);
@@ -952,7 +967,7 @@
       const mark = (s, start, owner, sp) => addRec(owner, s, start, s.n - start, sp);
       const FILL = !!this.fill;
       // Mặt cắt: vùng (chẵn–lẻ) chia hình thang → tam giác; đường mẫu cắt sẵn theo vùng. Bỏ qua (Canvas2D vẽ): gradient, biên quá nhiều đỉnh, mẫu quá dày
-      const H = CAD.Hatch; const HSEG_MAX = 3e6; const self = { hsegs: hsegs0 };
+      const H = CAD.Hatch; const self = { hsegs: hsegs0 };
       const prepHatch = (h) => {
         if (!FILL || (h.grad && !this.img) || h.wipe || !h.loops || !h.loops.length) return null; // vùng che: Canvas2D vẽ màu nền
         const pls = H.polys(h); let np = 0; for (const p of pls) np += p.length; if (!np || np > 200000) return null;
@@ -979,12 +994,12 @@
       };
       const putGrad = (h, job, owner) => {
         const g = job.g, c = doc.edit && doc.isDimmed(h) ? doc.colorOf(h) : null, st = c ? [[0, c], [1, c]] : g.stops, key = 'g' + JSON.stringify(st), a = 1 - doc.trOf(h) / 100;
-        const src = { key, a, a0: 1, x0: { type: 'line', layer: h.layer, tr: h.tr }, rad: g.kind === 'rad', op: a >= 1, make: () => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 1; const x = cv.getContext('2d'), G0 = x.createLinearGradient(0, 0, 256, 0); for (const [t, q] of st) G0.addColorStop(t, q); x.fillStyle = G0; x.fillRect(0, 0, 256, 1); return cv; } };
+        const src = { key, a, a0: 1, x0: { type: 'line', layer: h.layer, tr: h.tr }, rad: g.kind === 'rad', op: a >= 1, st, make: gradMake(st) };
         if (src.rad) { const r = Math.max(g.r, 1e-9); putTex(owner, job.tri, (x, y) => [(x - g.c.x) / r, (y - g.c.y) / r], src); return; }
         const dx = g.p1.x - g.p0.x, dy = g.p1.y - g.p0.y, L = dx * dx + dy * dy || 1; putTex(owner, job.tri, (x, y) => [((x - g.p0.x) * dx + (y - g.p0.y) * dy) / L, 0.5], src);
       };
       const I = CAD.Image;
-      const prepImg = (x) => { const r = I.get(x, doc), on = r.st === 'ok' && (x.fl == null || !!(x.fl & 1)); return !this.img || (on && (r.w > IMG_MAX || r.h > IMG_MAX || typeof document === 'undefined')) ? null : { r, on }; };
+      const prepImg = (x) => { this.sawImg = true; const r = I.get(x, doc), on = r.st === 'ok' && (x.fl == null || !!(x.fl & 1)); return !this.img || (on && (r.w > IMG_MAX || r.h > IMG_MAX || typeof document === 'undefined')) ? null : { r, on }; };
       const imgId = (o) => { const m = GLLayer.ids || (GLLayer.ids = new WeakMap()); if (!m.has(o)) m.set(o, (GLLayer.idn = (GLLayer.idn || 0) + 1)); return m.get(o); };
       const putImg = (x, j, owner) => {
         const { r, on } = j;
@@ -1257,7 +1272,7 @@
     /** Dựng bộ đệm theo từng phần: beginBuild → stepBuild (lặp, giới hạn thời gian) → endBuild (thay bộ đệm cũ) */
     beginBuild(doc, list, scale, ix) {
       const tol = 0.25 / scale; const ext = ix.tree.data; let ox = isFinite(ext.minx) ? (ext.minx + ext.maxx) / 2 : 0, oy = isFinite(ext.miny) ? (ext.miny + ext.maxy) / 2 : 0; if (this.org) { ox = this.org.x; oy = this.org.y; }
-      const job = { doc, list, arr: list.slice(), scale, ver: ix.ver, ox, oy, i: 0, rest: [], hz: 0, ms: 0, zOf: new Map(), gap: Math.max(1, Math.min(16, Math.floor(ZMAX / 3 / Math.max(1, list.length)))) }; // arr: bản chụp (dựng ngầm trong lúc bản vẽ có thể đổi) // hz: số thứ tự vẽ tiếp theo; gap: chừa khe để chèn, đổi thứ tự mà không phải dựng lại
+      const job = { doc, list, arr: list.slice(), scale, ver: ix.ver, ox, oy, i: 0, rest: [], hz: 0, ms: 0, zOf: new Map(), gap: gapOf(list.length) }; // arr: bản chụp (dựng ngầm trong lúc bản vẽ có thể đổi) // hz: số thứ tự vẽ tiếp theo; gap: chừa khe để chèn, đổi thứ tự mà không phải dựng lại
       job.bk = this.baker(doc, tol, ox, oy, (o, n) => { const z = job.hz; job.zOf.set(o, [z, n]); job.hz = Math.min(ZMAX, z + n - 1 + job.gap); return z; }, 0); return job;
     }
     stepBuild(job, ms) {
@@ -1473,7 +1488,7 @@
 
   let shared = null, paper = null;
   CAD.GL = {
-    GLLayer, tess, SIMPLE, sdf, sdfRGBA, edt, textQuads, fillTris, fillTrisJS, fillTrisRS, patSegs, GLK, SDF_CUT, SDF_RAD, ATLAS_SZ: SZ,
+    GLLayer, VAtlas, gradMake, gapOf, HSEG_MAX, tess, SIMPLE, sdf, sdfRGBA, edt, textQuads, fillTris, fillTrisJS, fillTrisRS, patSegs, GLK, SDF_CUT, SDF_RAD, ATLAS_SZ: SZ,
     /** Lớp GPU dùng chung (null nếu máy không hỗ trợ WebGL). sheet: lớp riêng cho đối tượng nằm trên tờ giấy */
     layer(sheet) { if (sheet) { if (paper === null) { paper = new GLLayer(); if (!paper.ok) paper = paper.gl ? paper : false; } return paper || null; } if (shared === null) { shared = new GLLayer(); if (!shared.ok) shared = shared.gl ? shared : false; } return shared || null; },
     /** Bỏ bộ đệm đã dựng (vd vừa nạp phông nét SHX: chữ đổi hình mà đối tượng không đổi) → lần vẽ sau dựng lại */

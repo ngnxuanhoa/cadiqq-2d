@@ -387,19 +387,20 @@
     prime(budgetMs = 12) {
       const d = this.doc, L = this.list;
       if (this.rev === d.rev && this.len === L.length) return true;
+      if (this.pre && this.pre.length !== L.length * 4) this.pre = null; // pre: hình bao tính sẵn ở luồng nền
       if (this._pRev !== d.rev || this._pLen !== L.length) { this._pi = 0; this._pRev = d.rev; this._pLen = L.length; }
       const t0 = Date.now();
       while (this._pi < L.length) {
         const e = L[this._pi]; let en = this.map.get(e);
         // chữ ký (băm cả đối tượng, ~40 % thời gian dựng) để sau: rà soát nền tính khi rảnh (sig null = chưa băm)
-        if (!en) { en = { e, sig: null, ord: this._pi, mark: 0, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; this.box(en); this.map.set(e, en); this.unsig++; } else en.ord = this._pi;
+        if (!en) { en = { e, sig: null, ord: this._pi, mark: 0, minx: 0, miny: 0, maxx: 0, maxy: 0, ok: false }; const P = this.pre; if (P) { const o = this._pi * 4; if (P[o] === P[o]) { en.ok = true; en.minx = P[o]; en.miny = P[o + 1]; en.maxx = P[o + 2]; en.maxy = P[o + 3]; } } else this.box(en); this.map.set(e, en); this.unsig++; } else en.ord = this._pi;
         this._pi++;
         if ((this._pi & 511) === 0 && Date.now() - t0 > budgetMs) return false;
       }
-      if (this.map.size !== L.length) { this.sync(); return true; } // có mục cũ không còn: để sync dọn
+      if (this.map.size !== L.length) { this.pre = null; this.sync(); return true; } // có mục cũ không còn: để sync dọn
       this.sv++;
       this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
-      this.gsig = this.globalSig(); this.lookDiff(); this.logPush(null); this.done(L); this._pi = 0;
+      this.gsig = this.globalSig(); this.lookDiff(); this.logPush(null); this.done(L); this._pi = 0; this.pre = null;
       this.unver = true; this.aud = 0; this.schedule(); // băm chữ ký các mục còn thiếu khi rảnh (đồng bộ chính xác thì băm ngay)
       return true;
     }

@@ -129,18 +129,23 @@
     /** Dựng sẵn lớp GPU theo lát cho khung nhìn toàn bản vẽ (gọi lúc đang nạp file, sau khi có chỉ mục không gian):
      *  trả về step(ms) → true khi xong; null nếu không dùng GPU. Không làm thì lần vẽ đầu dựng một lèo (~2 s, giao diện đứng). */
     prebuildGL() {
+      const d = this.doc, q = this.planGL(() => d.extents()); if (!q) return null; const { g, scale } = q;
+      g.cancelJob(); const job = g.beginBuild(d, d.model, scale, CAD.Spatial.indexOf(d, d.model));
+      return (ms) => { if (!g.stepBuild(job, ms)) return false; if (g.ok) { g.lastWhy = ''; g.endBuild(job); } return true; };
+    }
+    /** Lớp GPU và tỉ lệ của lần vẽ đầu sau khi mở tệp (ext(): khung toàn bản vẽ); null: không dựng trước */
+    planGL(ext) {
       const d = this.doc;
       if (d.edit || this.paperFrame || this.glMode === 'off' || typeof CAD.GL === 'undefined' || !CAD.GL.heavy(d, d.model) || !(this.w > 0)) return null;
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return null;
-      const b = d.extents(); if (!G.bboxValid(b)) return null;
+      const b = ext(); if (!G.bboxValid(b)) return null;
       const s0 = Math.min(this.w / Math.max(b.maxx - b.minx, 1e-6), this.h / Math.max(b.maxy - b.miny, 1e-6)) * (1 - 2 * 0.06); // tỉ lệ sau zoomExtents
       const L = d.curLayout(); let scale = s0;
       if (L) { // trang giấy: tỉ lệ dựng như paperGL (khung nhìn lớn nhất đang thấy)
         const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2, hw = this.w / 2 / s0, hh = this.h / 2 / s0;
         scale = this.paperScale(L, { minx: cx - hw, maxx: cx + hw, miny: cy - hh, maxy: cy + hh }, s0); if (!(scale > 0)) return null;
       }
-      g.cancelJob(); const job = g.beginBuild(d, d.model, scale, CAD.Spatial.indexOf(d, d.model));
-      return (ms) => { if (!g.stepBuild(job, ms)) return false; if (g.ok) { g.lastWhy = ''; g.endBuild(job); } return true; };
+      return { g, scale };
     }
     pixel() { return 1 / this.scale; }
     bb(e) { let b = this.bbc.get(e); if (!b) { b = E.bbox(e, this.doc); this.bbc.set(e, b); } return b; }

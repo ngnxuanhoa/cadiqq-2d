@@ -126,13 +126,14 @@
   }
 
   /* ================== Kho phông, tìm theo kiểu chữ ================== */
+  const raw = new Map(); // tên → nội dung tệp (gửi cho luồng dựng hình)
   const fonts = new Map(); // tên thường (không đuôi) → phông | null (không có) | 'wait'
   const base = (f) => String(f || '').trim().replace(/^.*[\\/]/, '').toLowerCase();
   const isShx = (f) => { const b = base(f); return !!b && (/\.shx$/.test(b) || !/\.\w{2,4}$/.test(b)); };
   const key = (f) => base(f).replace(/\.shx$/, '');
   function register(name, u8) {
     const k = key(name);
-    try { const F = parse(u8); F.file = k; if (F.kind === 'bigfont') fitBig(F); fonts.set(k, F); verN++; return F; } catch (e) { fonts.set(k, null); return null; }
+    try { const F = parse(u8); F.file = k; if (F.kind === 'bigfont') fitBig(F); fonts.set(k, F); raw.set(k, u8); verN++; return F; } catch (e) { fonts.set(k, null); return null; }
   }
   /** Bigfont khai chiều cao 0 (vd gbcbig: nét đổi tỉ lệ qua hình con): chiều cao = đỉnh nét cao nhất, làm tròn lên (khớp AutoCAD) */
   function fitBig(F) {
@@ -255,6 +256,6 @@
   /** Tên các phông đã nạp (không kể phông đang chờ / không có) */
   const loaded = () => [...fonts].filter(([, v]) => v && v !== 'wait').map(([k]) => k);
 
-  CAD.SHX = { parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, pending, retry, loaded, isShx, fonts,
+  CAD.SHX = { parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, pending, retry, loaded, isShx, fonts, raw, want,
     setLoader(fn, done) { loader = fn; onLoaded = done; }, off: false };
 })();

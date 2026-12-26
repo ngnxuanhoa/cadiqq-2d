@@ -138,8 +138,8 @@
       if (!CAD.SHX) return;
       CAD.SHX.setLoader(async (file) => {
         if (!native || !native.shxRead) return null;
-        const r = await native.shxRead(file, this.doc.filePath || ''); return r ? new Uint8Array(r) : null;
-      }, (any) => { if (any) { this._shxGen++; if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } this.reportShx(); });
+        const r = await native.shxRead(file, (this.loading ? this.loading.path : this.doc.filePath) || ''); return r ? new Uint8Array(r) : null;
+      }, (any) => { if (any) { this._shxGen++; if (this.loading && this.loading.old === this.doc) { this.loading.shx = true; return; } /* phông cho bản vẽ đang mở: bản vẽ cũ dựng lại khi quay về */ if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } this.reportShx(); });
     }
     /** Báo một lần cho mỗi bản vẽ: phông nét đã dùng / không tìm thấy */
     reportShx() {
@@ -749,7 +749,7 @@
         this.adoptDoc(d, opts.tab); return done(st);
       };
       if (!bg) return Promise.resolve(sync());
-      return this.loadInWorker(u8, name, opts.tab).then(done, (err) => {
+      return this.loadInWorker(u8, name, opts.tab, path).then(done, (err) => {
         if (err && err.cancel) { this.print(CAD.t(`Đã huỷ mở "${name}".`)); return null; }
         if (err && err.parse) return fail(err.message);
         console.warn('Luồng nền:', err); return sync(); // không tạo được luồng nền (vd. môi trường chặn Worker): đọc trực tiếp
@@ -761,25 +761,26 @@
       try { this._spare = new Worker('js/dxfworker.js'); this._spare.onerror = (ev) => { ev.preventDefault(); this._spare = null; }; } catch (e) { this._spare = null; }
     }
     /** Đọc trong Web Worker, nhận kết quả theo khúc rồi nạp vào bản vẽ hiện tại */
-    loadInWorker(u8, name, tab) {
+    loadInWorker(u8, name, tab, path) {
       return new Promise((resolve, reject) => {
         let w = this._spare; this._spare = null; if (w) w.onerror = null;
         if (!w) try { w = new Worker('js/dxfworker.js'); } catch (e) { reject(e); return; }
         setTimeout(() => this.warmWorker(), 4000); // luồng dự phòng cho lần mở sau
         const box = this.ui.loadingBox ? this.ui.loadingBox(name, () => { finish(); reject({ cancel: true }); }) : null;
-        const finish = () => { try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
-        this.loading = { name, worker: w };
+        let geo = CAD.Geo && !CAD.Geo.off ? new CAD.Geo.Pair(w) : null; // dựng hình bao, đỉnh GPU cùng luồng đọc tệp
+        const finish = () => { if (geo) geo.kill(); if (this.loading && this.loading.shx && this.loading.old === this.doc) { if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
+        this.loading = { name, worker: w, path: path || '', old: this.doc };
         const parts = { meta: null, blocks: {}, model: [] }; let started = false;
         const stage = { read: 'Đọc file', convert: 'Chuyển đối tượng', send: 'Nạp vào bản vẽ' };
         w.onmessage = (ev) => {
           const m = ev.data; started = true;
           try {
             if (m.t === 'progress') { if (box) box.set(m.p, CAD.t(stage[m.s] || m.s)); }
-            else if (m.t === 'meta') parts.meta = JSON.parse(m.json);
+            else if (m.t === 'meta') { parts.meta = JSON.parse(m.json); if (geo) geo.begin(parts.meta); }
             else if (m.t === 'block') parts.blocks[m.n] = JSON.parse(m.json);
             else if (m.t === 'ents') { const a = JSON.parse(m.json); for (let i = 0; i < a.length; i++) parts.model.push(a[i]); if (box) box.set(0.92 + 0.08 * parts.model.length / Math.max(1, parts.meta.nModel), CAD.t(stage.send)); }
             else if (m.t === 'done') {
-              this.view.hold = true; const st = this.applyLoaded(parts, tab); try { w.terminate(); } catch (e) { /* bỏ qua */ }
+              this.view.hold = true; const st = this.applyLoaded(parts, tab); if (!geo) try { w.terminate(); } catch (e) { /* bỏ qua */ }
               // dựng chỉ mục không gian từng lát (giao diện vẫn phản hồi), rồi mới vẽ lần đầu
               const d = this.doc, tw = performance.now(); let sp = null;
               let gpu = undefined; // dựng sẵn hình GPU theo lát (hộp tiến độ vẫn hiện, giao diện vẫn phản hồi)
@@ -787,10 +788,22 @@
               // (lát 12 ms + chờ + vẽ khung làm bước này chậm gần gấp đôi), giao diện vẫn phản hồi
               const mc = typeof MessageChannel === 'function' ? new MessageChannel() : null; if (mc) mc.port1.onmessage = () => step();
               const next = () => { if (mc) mc.port2.postMessage(0); else setTimeout(step, 0); };
+              let mg, spg = null; const wait = () => { geo.wake = next; setTimeout(() => { if (geo && geo.wake === next) { if (geo.late()) geo.fail('quá lâu'); else { geo.wake = null; next(); } } }, 1000); };
+              /** Dựng cùng luồng nền. false: chưa xong (đã hẹn chạy tiếp); true: xong; null: bỏ, tự dựng */
+              const useGeo = () => {
+                if (geo.dead || geo.n !== d.model.length || (spg && (d._spatial !== spg || geo.shx !== CAD.SHX.ver()))) return null; const st = geo.st;
+                if (st === 'fonts' || st === 'box') { if (box) box.set(0.97, CAD.t('Dựng chỉ mục không gian')); if (geo.work(d, 16)) next(); else wait(); return false; }
+                const ix = CAD.Spatial.lazyIndex(d, d.model); if (!spg) { spg = d._spatial; ix.pre = geo.bb; }
+                if (st === 'boxed') { const q = this.view.planGL(() => geo.extents(d)); if (q) geo.bake(d, q.g, q.scale); else geo.st = 'skip'; }
+                if (!ix.prime(40)) { next(); return false; } if (geo.st === 'skip') return true;
+                if (geo.st !== 'done') { if (box) box.set(0.985, CAD.t('Dựng hình')); if (geo.work(d, 16)) next(); else if (geo.st !== 'done') wait(); else next(); return false; }
+                if (!mg) mg = geo.finisher(d, ix); if (mg(40)) return true; next(); return false;
+              };
               const step = () => {
                 if (!this.loading) { if (mc) mc.port1.close(); return; }
                 // phông nét SHX còn đang đọc: chờ (tối đa 1,5 s) — phông tới giữa chừng thì hình bao chữ đổi, chỉ mục và hình GPU phải làm lại từ đầu
                 if (CAD.SHX && !CAD.SHX.off && CAD.SHX.pending(d) && performance.now() - tw < 1500) { setTimeout(step, 10); return; }
+                if (geo) { let r = null; try { r = useGeo(); } catch (e) { console.warn('Dựng hình ở luồng nền:', e); } if (r === false) return; if (r) { if (mc) mc.port1.close(); finish(); resolve(st); return; } geo.kill(); geo = null; const q = CAD.GL && CAD.GL.layer(); if (q) q.cancelJob(); if (d._spatial) { const ix = CAD.Spatial.lazyIndex(d, d.model); if (ix.pre) d._spatial = new WeakMap(); } }
                 if (gpu !== undefined && d._spatial !== sp) gpu = undefined; // phông tới muộn: dựng lại theo chỉ mục mới
                 const ix = d.model.length >= CAD.Spatial.MIN ? CAD.Spatial.lazyIndex(d, d.model) : null;
                 if (ix && !ix.prime(40)) { if (box) box.set(0.97, CAD.t('Dựng chỉ mục không gian')); next(); return; }
@@ -802,6 +815,7 @@
               step();
             }
             else if (m.t === 'error') { finish(); reject({ parse: true, message: m.msg }); }
+            else if (geo) geo.on(m);
           } catch (err) { finish(); reject({ parse: true, message: err.message }); }
         };
         w.onerror = (ev) => { ev.preventDefault(); finish(); reject(started ? { parse: true, message: ev.message || 'Worker' } : new Error(ev.message || 'Worker')); };
@@ -810,11 +824,8 @@
     }
     /** Nạp kết quả từ luồng nền vào bản vẽ (giống phần cuối của CAD.DXF.load) */
     applyLoaded(parts, tab) {
-      const M = parts.meta, d = new CAD.Doc();
-      for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;
-      const blocks = {}; for (const n of M.blockNames) if (parts.blocks[n]) blocks[n] = parts.blocks[n];
-      d.load({ model: parts.model, layouts: M.layouts, space: M.space, blocks, layers: M.layers, curLayer: M.curLayer, dimStyle: M.dimStyle, ltscale: M.ltscale, nextId: M.nextId, textH: M.textH, edit: null, attMode: M.attMode, xclipFrame: M.xclipFrame, wipeFrame: M.wipeFrame, imageFrame: M.imageFrame, mls: M.mls, cmls: M.cmls, msPlot: M.msPlot, pageSetups: M.pageSetups, fillmode: M.fillmode, splframe: M.splframe, hpOrg: M.hpOrg, mirrtext: M.mirrtext, mirrhatch: M.mirrhatch, syms: M.syms, cons: M.cons, cp: M.cp, units: M.units });
-      d.dxfVersion = M.dxfVersion; d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
+      const M = parts.meta, d = CAD.docOf(parts);
+      d.dirty = false; d.clearUndo(); this.adoptDoc(d, tab); d.emit('change'); d.emit('layers');
       return M.st;
     }
     afterLoad(st, name, path, fromDwg, t0) {

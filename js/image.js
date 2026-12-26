@@ -138,5 +138,7 @@
   /** Cỡ (đơn vị bản vẽ), góc của ảnh */
   const dims = (e) => ({ w: G.len(e.u) * e.px.x, h: G.len(e.v) * e.px.y, rot: Math.atan2(e.u.y, e.u.x) });
 
-  CAD.Image = { rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, sizeOf, tiff, fromRec, defOf, nameOf, list, dims, setLoader(f, done) { loader = f; onLoaded = done; } };
+  /** Có ảnh nào của bản vẽ đã nạp (hoặc biết là thiếu) từ trước không */
+  const known = (doc) => list(doc).some((q) => { const r = store.get(keyOf(q.path, doc)); return r && r.st !== 'wait'; });
+  CAD.Image = { known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, sizeOf, tiff, fromRec, defOf, nameOf, list, dims, setLoader(f, done) { loader = f; onLoaded = done; } };
 })(globalThis.CAD = globalThis.CAD || {});
