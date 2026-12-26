@@ -25,6 +25,7 @@
         return n;
       },
       now: () => performance.now(),
+      js_atan2: Math.atan2, js_cos: Math.cos, js_sin: Math.sin, js_tan: Math.tan, js_hypot: (x, y) => Math.hypot(x, y),
     } };
   }
   /** Tạo sẵn một phiên bản: đồng bộ nếu được (Node, worker), không thì bất đồng bộ (luồng chính của trình duyệt chặn biên dịch đồng bộ > 4 KB) */
@@ -60,7 +61,7 @@
     g.splice(at, 1, ...ins);
   }
 
-  const ENT = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TEXT', 'ELLIPSE', '3DFACE']; // loại bản ghi theo số trên băng (ent.rs)
+  const ENT = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TEXT', 'ELLIPSE', '3DFACE', 'MTEXT', 'INSERT', 'SPLINE', 'HATCH']; // loại bản ghi theo số trên băng (ent.rs)
   /** Dựng lại giá trị từ băng nhị phân (định dạng: xem Out trong rust/dwgread/src/lib.rs) */
   function decode(buf, keys, cp, ansi) {
     const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength); let p = 0;
@@ -82,16 +83,17 @@
       let s = ''; for (let k = 0; k < n; k += 8192) s += String.fromCharCode.apply(null, a.subarray(k, Math.min(n, k + 8192))); return s;
     };
     const f64 = () => { const x = dv.getFloat64(p, true); p += 8; return x; };
+    const u32 = () => { const n = dv.getUint32(p, true); p += 4; return n; };
     const RGB = new Map(); const rgb = (n) => { let s = RGB.get(n); if (s === undefined) RGB.set(n, s = '#' + n.toString(16).padStart(6, '0')); return s; };
     /** Đối tượng Rust đã dựng sẵn (rust/dwgread/src/ent.rs) → { type, h: handle, e: đối tượng, pa: trên giấy, et, vid }; thứ tự trường của e như convert của dxf.js */
     function ent() {
       const kind = buf[p++], fl = buf[p] | buf[p + 1] << 8; p += 2; const h = fl & 1 ? val() : '', layer = val(); let color = 'BYLAYER', style;
       if (fl & 2) { const c = buf[p++]; color = c === 1 ? 'BYBLOCK' : c === 2 ? f64() : rgb(f64()); }
-      const lt = fl & 4 ? val() : 'BYLAYER'; if (kind === 6 && fl & 1024) style = val();
+      const lt = fl & 4 ? val() : 'BYLAYER'; if (kind === 10 || ((kind === 6 || kind === 9) && fl & 1024)) style = val();
       const o = { layer, color, lt, lw: fl & 8 ? f64() : -1 };
       if (fl & 16) { const t = buf[p++]; o.tr = t === 255 ? 'BYBLOCK' : t; }
       if (fl & 32) o.lts = f64();
-      const zr = fl & 64 ? [f64(), f64()] : null; const R = { type: ENT[kind], h, e: o, pa: !!(fl & 256), et: fl & 128 ? f64() : -1, vid: null };
+      const zr = fl & 64 ? [f64(), f64()] : null; let zv = null; const R = { type: ENT[kind], h, e: o, pa: !!(fl & 256), et: fl & 128 ? f64() : -1, vid: null };
       switch (kind) {
         case 0: o.type = 'line'; o.p1 = { x: f64(), y: f64() }; o.p2 = { x: f64(), y: f64() }; break;
         case 1: o.type = 'circle'; o.c = { x: f64(), y: f64() }; o.r = f64(); break;
@@ -110,9 +112,41 @@
         }
         case 7: o.type = 'ellipse'; o.c = { x: f64(), y: f64() }; o.maj = { x: f64(), y: f64() }; o.ratio = f64(); o.t1 = f64(); o.t2 = f64(); break;
         case 8: o.type = 'pline'; o.pts = [{ x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }]; o.closed = true; break;
+        case 9: {
+          if (style !== undefined) o.style = style; const x = f64(), y = f64(), th = f64(), rot = f64(), w = f64(), wf = fl & 2048 ? f64() : 1;
+          const ha = dv.getInt32(p, true), va = dv.getInt32(p + 4, true); p += 8; const b = buf[p++], m = { s: '', w, h: th };
+          if (b & 1) m.rh = f64(); if (b & 2) m.dir = f64(); if (b & 4) m.ls = f64(); if (b & 8) m.lsf = f64();
+          const s = val(), raw = val(); m.s = raw === null ? s : raw;
+          o.type = 'text'; o.p = { x, y }; o.h = th; o.rot = rot; o.text = s; o.ha = ha; o.va = va; if (fl & 2048) o.wf = wf; o.mt = m; if (fl & 4096) o.sk = [-1, 0]; break;
+        }
+        case 10: o.type = 'insert'; o.name = style; o.p = { x: f64(), y: f64() }; o.sx = f64(); o.sy = f64(); o.rot = f64(); break;
+        case 11: {
+          o.type = 'spline'; o.deg = u32(); const K = o.knots = new Array(u32()); for (let k = 0; k < K.length; k++) K[k] = f64();
+          const C = o.ctrl = new Array(u32()); for (let k = 0; k < C.length; k++) C[k] = { x: f64(), y: f64() };
+          if (fl & 1024) { const Q = o.w = new Array(C.length); for (let k = 0; k < Q.length; k++) Q[k] = f64(); }
+          if (fl & 2048) { zv = new Array(C.length); for (let k = 0; k < zv.length; k++) zv[k] = f64(); } break;
+        }
+        case 12: {
+          const pat = val(), scale = f64(), ang = f64(); if (fl & 1024) o.isl = buf[p++]; const loops = new Array(u32());
+          for (let i = 0; i < loops.length; i++) {
+            const L = loops[i] = new Array(u32()), b = buf[p++], f = b & 2 ? buf[p++] : -1;
+            if (b & 1) for (let k = 0; k < L.length; k++) L[k] = { x: f64(), y: f64(), b: f64() }; else for (let k = 0; k < L.length; k++) L[k] = { x: f64(), y: f64(), b: 0 };
+            if (f >= 0) L[0].f = f;
+          }
+          o.type = 'hatch'; o.loops = loops; o.pat = pat; o.scale = scale; o.ang = ang;
+          if (fl & 2048) { // liên kết: handle đối tượng nguồn từng vòng, điểm chọn
+            const loopsH = [], ext = [], seeds = []; for (let i = 0; i < loops.length; i++) { ext.push(!!buf[p++]); const H = new Array(u32()); for (let k = 0; k < H.length; k++) H[k] = val(); loopsH.push(H); }
+            for (let n = u32(); n > 0; n--) seeds.push({ x: f64(), y: f64() }); o._natAssoc = { loopsH, ext, seeds };
+          }
+          if (fl & 4096) {
+            const D = new Array(u32()); for (let i = 0; i < D.length; i++) { const l = D[i] = new Array(u32()); for (let k = 0; k < l.length; k++) l[k] = f64(); l[0] = +l[0].toFixed(8); }
+            o.pdef = D; const q = CAD.Hatch.splitOrigin(pat, D, scale, ang); if (q) { o.org = q.org; o.pdef = q.pdef; } // gốc mẫu tách khỏi định nghĩa
+          }
+          break;
+        }
         default: throw new Error('DWGRS: loại đối tượng lạ (' + kind + ')');
       }
-      if (zr) { o.zr = zr; if (kind === 8 && fl & 1024) o.zv = [f64(), f64(), f64(), f64()]; }
+      if (zr) { o.zr = zr; if (kind === 8 && fl & 1024) o.zv = [f64(), f64(), f64(), f64()]; else if (zv) o.zv = zv; }
       return R;
     }
     function val() {

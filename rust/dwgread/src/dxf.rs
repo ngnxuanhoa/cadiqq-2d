@@ -363,7 +363,8 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     let mut w = W { out: &mut out, strs: HashMap::with_capacity_and_hasher(4096, Fx), ups: HashMap::with_hasher(Fx), nstr: 0, pairs: &pairs };
     let mut bld = if conv { Some(Builder::new()) } else { None };
     if let Some(b) = bld.as_mut() { // kiểu chữ nghiêng, soi gương, lộn ngược
-        for (n, v) in &styles { if v[2] != 0.0 { b.special.insert(n.encode_utf16().collect()); } }
+        for (n, v) in &styles { let k: Vec<u16> = n.encode_utf16().collect(); if v[2] != 0.0 { b.special.insert(k.clone()); } b.widths.insert(k, if v[0] > 0.0 { v[0] } else { 1.0 }); }
+        b.widths.retain(|_, w| *w != 1.0);
         for r in tbl_recs.iter().filter(|r| r.ty == "STYLE") { let g = &pairs[r.s..r.e]; if gv(g, 71).and_then(parse_int).unwrap_or(0) & 6 != 0 { b.special.insert(tr(gv(g, 2).unwrap_or("")).to_uppercase().encode_utf16().collect()); } }
     }
     w.out.u8(1);
@@ -509,7 +510,7 @@ impl<'o, 'a, 'p> W<'o, 'a, 'p> {
     fn ents(&mut self, l: &[Rec<'a>], b: &mut Option<Builder<'a>>) {
         self.out.u8(3); self.out.u32(l.len() as u32); let pairs = self.pairs;
         for r in l {
-            if let Some(b) = b { if r.extra.is_empty() && b.emit(r.ty, pairs[r.s..r.e].iter().map(|&(c, v)| (c, Cell::A(v))), self) { continue; } }
+            if let Some(b) = b { if r.extra.is_empty() && r.attribs.as_ref().is_none_or(|a| a.is_empty()) && b.emit(r.ty, pairs[r.s..r.e].iter().map(|&(c, v)| (c, Cell::A(v))), self) { continue; } }
             self.rec(r);
         }
     }

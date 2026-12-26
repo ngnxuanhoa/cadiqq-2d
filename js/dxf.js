@@ -115,14 +115,20 @@
   /** Cờ soi gương (2), lộn ngược (4) khi hiện: của chữ (71) hoặc của kiểu chữ, như AutoCAD */
   const genR = (rec, ctx) => (((pi(gv(rec, 71, '0')) || 0) & 6) | ((ctx && ctx.sgen && ctx.sgen.get((gv(rec, 7, '') || 'STANDARD').trim().toUpperCase())) || 0));
   /** Bản sao của đối tượng Rust dựng sẵn (khối nổ ra nhiều lần, xem trước tờ giấy): bỏ khoá riêng của định nghĩa khối */
-  const copyE = (e) => { const o = {}; for (const k in e) { const v = e[k]; if (k === 'et' || k === 'bk') continue; o[k] = v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map((q) => (typeof q === 'object' ? Object.assign({}, q) : q)) : Object.assign({}, v); } return o; };
+  const deepE = (v) => { if (v === null || typeof v !== 'object') return v; if (Array.isArray(v)) return v.map(deepE); const o = {}; for (const k in v) o[k] = deepE(v[k]); return o; };
+  const copyE = (e) => { const o = {}; for (const k in e) if (k !== 'et' && k !== 'bk') o[k] = deepE(e[k]); return o; };
   const handleOf = (rec) => { if (rec.e) return rec.h; const h = gv(rec, 5); return h ? String(h).trim().toUpperCase() : ''; };
   const onPaper = (rec) => (rec.e ? rec.pa : pi(gv(rec, 67, '0')) === 1);
   /** Mã đỉnh của LWPOLYLINE (mã 91); null: không đủ cho mọi đỉnh */
   const vidsOf = (rec, e) => { if (rec.e) return rec.vid; const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); return q.length && q.length === e.pts.length ? q : null; };
   /** own: lấy luôn đối tượng dựng sẵn (mỗi bản ghi một lần: mô hình, định nghĩa khối, tờ giấy); không thì trả bản sao */
   function convert(rec, ctx, own) {
-    if (rec.e) { const e = own ? rec.e : copyE(rec.e); if (ctx.annE && rec.type === 'TEXT') ctx.annE.set(rec.h, e); return [e]; } // Rust đã dựng
+    if (rec.e) { // Rust đã dựng
+      const T = rec.type; if (T === 'INSERT' && !ctx.blocks[rec.e.name.toUpperCase()]) return [];
+      const e = own ? rec.e : copyE(rec.e); if (T === 'HATCH' && ctx.depth) delete e._natAssoc;
+      if (T === 'INSERT' && ctx.clips) { const c = ctx.clips.get(rec.h); if (c) { const z = e.zr; delete e.zr; e.clip = JSON.parse(JSON.stringify(c)); if (z) e.zr = z; } }
+      if (ctx.annE && (T === 'TEXT' || T === 'MTEXT' || T === 'INSERT')) ctx.annE.set(rec.h, e); return [e];
+    }
     const r = convert0(rec, ctx);
     const zz = r.length && !r[0].zr ? elevOf(rec) : null; if (zz) for (const e of r) { e.zr = zz; const zv = zz[0] !== zz[1] && slopeOf(rec, e); if (zv) e.zv = zv; } // zv: cao độ từng đỉnh (đa tuyến 3D, đường dẫn) hoặc từng đỉnh điều khiển (spline); cao độ [đầu, cuối]: hình vẫn vẽ phẳng, chỉ dùng cho mặt cắt trước/sau của XCLIP
     if (ctx.annE && r.length === 1 && /^(MTEXT|TEXT|INSERT|TOLERANCE)$/.test(rec.type)) ctx.annE.set(String(gv(rec, 5, '')).trim().toUpperCase(), r[0]); // đường dẫn (LEADER) trỏ tới chú thích theo handle
@@ -1467,7 +1473,7 @@
     if (!ren.size) return;
     const nb = {}; for (const [k, b] of Object.entries(r.blocks)) { const n = ren.get(k); if (n) { b.name = n; nb[n.toUpperCase()] = b; } else nb[k] = b; } r.blocks = nb;
     for (const h of Object.keys(r.blockRecords || {})) { const n = ren.get(r.blockRecords[h]); if (n) r.blockRecords[h] = n.toUpperCase(); }
-    const fix = (L) => { for (const rec of L || []) if (rec.type === 'INSERT') for (const q of rec.g) if (q[0] === 2) { const n = ren.get(String(q[1]).trim().toUpperCase()); if (n) q[1] = n; break; } };
+    const fix = (L) => { for (const rec of L || []) if (rec.e) { const n = rec.type === 'INSERT' && ren.get(rec.e.name.toUpperCase()); if (n) rec.e.name = n; } else if (rec.type === 'INSERT') for (const q of rec.g) if (q[0] === 2) { const n = ren.get(String(q[1]).trim().toUpperCase()); if (n) q[1] = n; break; } };
     fix(r.entities); for (const b of Object.values(r.blocks)) fix(b.entities);
   }
   function load(doc, input, opts) {

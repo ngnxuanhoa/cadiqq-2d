@@ -4920,6 +4920,51 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     ok(CAD.DXF.parse(txt).entities.every((x) => x.g && !x.e), 'đọc bản ghi thường (parse) không đổi');
     for (const v of ['AC1015', 'AC1032']) { const u = CAD.DWG.write(a, { version: v }), [p, q] = both(u); ok(dump(p) === dump(q) && p.model.length > 1500, 'DWG ' + v + ': Rust dựng giống JS'); ok(CAD.DWG.parse(u, null, { ents: true }).entities.some((x) => x.e), 'DWG ' + v + ': có đối tượng Rust dựng sẵn'); }
   }
+  // 1.6.77: MTEXT, INSERT, SPLINE, HATCH do Rust dựng, giống hệt bản JS
+  {
+    console.log('— 1.6.77: dựng MTEXT, INSERT, SPLINE, HATCH bằng Rust');
+    let sd = 11; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], num = () => pick([() => (rnd() * 200 - 100).toFixed(5), () => String(ri(30) - 10), () => '0'])();
+    const make = (n) => {
+      const o = [], w = (...a) => { for (const x of a) o.push(String(x)); }; let h = 256; const old = [];
+      w(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'STYLE'); for (const [nm, wf, ob, g] of [['Standard', 1, 0, 0], ['Hep', 0.7, 0, 0], ['Nghieng', 1, 12, 0], ['Guong', 0.9, 0, 2], ['Khong', 0, 0, 0]]) w(0, 'STYLE', 2, nm, 40, 0, 41, wf, 50, ob, 71, g); w(0, 'ENDTAB', 0, 'ENDSEC');
+      const vec = () => { if (rnd() < 0.15) w(230, pick([1, -1])); };
+      const T = {
+        MTEXT: () => {
+          w(10, num(), 20, num()); if (rnd() < 0.3) w(30, num()); if (rnd() < 0.95) w(40, pick([2.5, 4])); if (rnd() < 0.8) w(41, num()); if (rnd() < 0.95) w(71, 1 + ri(9)); if (rnd() < 0.6) w(72, pick([1, 5])); if (rnd() < 0.1) w(3, 'Đoạn {đầu \\fArial|b0;');
+          w(1, pick(['Chữ', 'A\\PB\\~C', '{\\fArial|b0|i0|c163|p34;Nét} \\H2.5x;to', '\\W0.8;hẹp', '{\\w1.2x;rộng}', '\\W1.2.3;x', '\\A1;%%c20 \\S+0.1^-0.2; x', '\\S1/2;\\S3#4; \\Sabc; \\S1^ ;', '\\\\ \\{a\\} \\L gạch\\l', '^I tab ^J ^x', '\\U+00D8 \\U+zz', '\\H3;\\C1', '\\pxi-3,l3;dòng\\N2', '%%uA%%u 50%', '\\', '{}', '', '\\S;a^b;', '\\Q15;\\T1.2;q;'])); if (rnd() < 0.5) w(7, pick(['Standard', 'hep', 'Nghieng', 'Guong', 'Khong', 'La', 'Tên']));
+          if (rnd() < 0.4) w(11, num(), 21, num()); if (rnd() < 0.3) w(50, num()); if (rnd() < 0.4) w(73, pick([1, 2]), 44, pick([1, 0.8])); if (rnd() < 0.2) w(46, pick([0, 9.5])); if (rnd() < 0.1) w(90, pick([0, 1, 3]), 45, 1.5, 63, 2); vec();
+          if (rnd() < 0.2) { w(101, 'Embedded Object', 70, 1, 10, 1, 20, 0, 30, pick([0, 3]), 11, 5, 21, 6, 40, 99, 41, 88, 42, 1, 71, pick([0, 2]), 72, 1, 44, 5, 45, 1, 73, 0, 74, 0, 46, 0); }
+        },
+        INSERT: () => { w(2, pick(['K1', 'k1', ' K1 ', 'Không', '*U7'])); w(10, num(), 20, num()); if (rnd() < 0.2) w(30, num()); if (rnd() < 0.6) w(41, pick([1, -1, 2.5]), 42, pick([1, -2])); if (rnd() < 0.6) w(50, num()); if (rnd() < 0.15) w(70, pick([0, 1, 3]), 71, pick([1, 2]), 44, 10, 45, 5); if (rnd() < 0.1) w(102, '{ACAD_XDICTIONARY', 360, 'FF1', 102, '}'); vec(); },
+        SPLINE: () => {
+          const deg = pick([1, 2, 3, 3, 3]), n = ri(6) + 1, fl = pick([8, 8, 11, 12, 9]), nk = fl & 2 ? n + 2 * deg + 1 : n + deg + 1, z = rnd() < 0.3, tilt = rnd() < 0.5; w(70, fl, 71, deg); for (let k = 0; k < nk - (rnd() < 0.05); k++) w(40, k);
+          if (fl & 4) for (let k = 0; k < n; k++) w(41, pick([1, 2])); for (let k = 0; k < n; k++) { w(10, num(), 20, num()); if (z) w(30, tilt ? num() : 5); } if (rnd() < 0.2) for (let k = 0; k < 4; k++) w(11, num(), 21, num());
+        },
+        HATCH: () => {
+          const solid = rnd() < 0.4, as = rnd() < 0.4; w(10, 0, 20, 0, 30, pick([0, 0, 7])); vec(); w(2, solid ? 'SOLID' : pick(['ANSI31', 'ansi37', 'LA', 'ANSI34']), 70, solid ? 1 : 0, 71, as ? 1 : 0); const nl = ri(4); w(91, nl);
+          for (let l = 0; l < nl; l++) {
+            const f = pick([1, 16, 0, 9, 8]); if (rnd() < 0.5) { const b = ri(2), nv = ri(6); w(92, f | 2, 72, b, 73, 1, 93, nv); for (let k = 0; k < nv; k++) { w(10, num(), 20, num()); if (b && rnd() < 0.8) w(42, pick([0, 0.5, -1])); } } else {
+              const ne = ri(4); w(92, f, 93, ne); for (let k = 0; k < ne; k++) { const t = 1 + ri(4); w(72, t);
+                if (t === 1) w(10, num(), 20, num(), 11, num(), 21, num()); else if (t === 2) w(10, num(), 20, num(), 40, 1 + ri(9), 50, num(), 51, pick([num(), 360]), 73, ri(2)); else if (t === 3) w(10, num(), 20, num(), 11, num(), 21, num(), 40, 0.5, 50, num(), 51, pick([num(), 360]), 73, ri(2));
+                else { const r = ri(2), n = 2 + ri(5), d = pick([1, 2, 3]), bad = rnd() < 0.2, m = bad ? 1 : n + d + 1; w(94, d, 73, r, 74, 0, 95, m, 96, n); for (let q = 0; q < m; q++) w(40, q); for (let q = 0; q < n; q++) { w(10, num(), 20, num()); if (r) w(42, 1); } if (rnd() < 0.5) { const nf = pick([0, 3]); w(97, nf); for (let q = 0; q < nf; q++) w(11, num(), 21, num()); } } } }
+            const s = as ? ri(3) : 0; w(97, s); for (let k = 0; k < s; k++) w(330, old.length ? pick(old) : '1F');
+          }
+          w(75, ri(3), 76, 1); if (!solid) { w(52, pick([0, 30, 45]), 41, pick([1, 2, 0]), 77, 0); const m = 1 + ri(2); w(78, m); for (let k = 0; k < m; k++) { const nd = ri(3); w(53, pick([45, 135, 0]), 43, num(), 44, num(), 45, num(), 46, num(), 79, nd); for (let q = 0; q < nd; q++) w(49, num()); } }
+          w(98, 1, 10, num(), 20, num()); if (rnd() < 0.05) w(450, 1, 451, 0, 460, 0.5, 461, 0, 452, 0, 462, 0, 453, 2, 463, 0, 63, 5, 421, 255, 463, 1, 63, 2, 421, 16776960, 470, 'LINEAR');
+        },
+        LWPOLYLINE: () => { w(90, 3, 70, 1); for (let k = 0; k < 3; k++) w(10, num(), 20, num()); },
+      };
+      const ent = (ty) => { const H = (h++).toString(16).toUpperCase(); w(0, ty, 5, H, 100, 'AcDbEntity', 8, pick(['0', 'A'])); if (ty === 'LWPOLYLINE') old.push(H); if (rnd() < 0.05) w(67, 1); if (rnd() < 0.03) w(60, 1); if (rnd() < 0.2) w(62, ri(9)); T[ty](); if (rnd() < 0.05) w(1001, 'AcDbBlockRepETag', 1070, 1, 1071, 3, 1005, 'AB'); };
+      const TY = ['MTEXT', 'INSERT', 'SPLINE', 'HATCH', 'HATCH', 'LWPOLYLINE'];
+      w(0, 'SECTION', 2, 'BLOCKS', 0, 'BLOCK', 2, '*U7', 10, 0, 20, 0, 0, 'ENDBLK', 0, 'BLOCK', 2, 'K1', 10, 0, 20, 0); for (let k = 0; k < n / 4; k++) ent(pick(TY.filter((x) => x !== 'INSERT'))); w(0, 'ENDBLK', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES'); for (let k = 0; k < n; k++) ent(pick(TY)); w(0, 'ENDSEC', 0, 'EOF'); return o.join('\n') + '\n';
+    };
+    const dump = (d) => JSON.stringify([d.model, d.layouts, Object.fromEntries(Object.entries(d.blocks).map(([k, b]) => [k, b.ents]))], (k, v) => (typeof v === 'number' && !isFinite(v) ? String(v) : v));
+    const both = (u) => [false, true].map((on) => { CAD.DXF.ENT_RS = on; try { const q = new CAD.Doc(), st = CAD.DXF.load(q, u); return [q, dump(q) + JSON.stringify(st)]; } finally { delete CAD.DXF.ENT_RS; } });
+    const txt = make(2400), [[a, A], [, B]] = both(txt); let i = 0; while (i < A.length && A[i] === B[i]) i++;
+    ok(A === B && a.model.length > 1500, 'DXF ngẫu nhiên 2400 đối tượng: Rust dựng giống JS' + (A === B ? '' : ' — JS ' + A.slice(Math.max(0, i - 200), i + 80) + ' ## RS ' + B.slice(Math.max(0, i - 40), i + 80)));
+    const cnt = {}; for (const x of CAD.DXF.parse(txt, null, { ents: true }).entities) if (x.e) cnt[x.type] = (cnt[x.type] || 0) + 1; ok(['MTEXT', 'INSERT', 'SPLINE', 'HATCH'].every((k) => cnt[k] > 80), 'Rust dựng đủ 4 loại mới ' + JSON.stringify(cnt));
+    for (const v of ['AC1015', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, make(300)); const [[, x], [, y]] = both(CAD.DWG.write(q, { version: v })); ok(x === y && x.length > 10000, 'DWG ' + v + ': Rust dựng giống JS'); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
