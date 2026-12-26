@@ -1,6 +1,6 @@
 //! Dựng đối tượng vẽ thẳng từ bản ghi (mã nhóm) — làm đúng như `convert` trong js/dxf.js, dùng chung cho DXF và DWG.
 //!
-//! Loại đã làm ở đây: LINE, CIRCLE, ARC, LWPOLYLINE, POINT, SOLID, TRACE, 3DFACE, ELLIPSE, TEXT, MTEXT, INSERT, SPLINE, HATCH.
+//! Loại đã làm ở đây: LINE, CIRCLE, ARC, LWPOLYLINE, POINT, SOLID, TRACE, 3DFACE, ELLIPSE, TEXT, MTEXT, INSERT, SPLINE, HATCH, DIMENSION, LEADER, ATTDEF.
 //! Trường hợp đặc biệt (đối tượng ẩn, mặt phẳng nghiêng, dữ liệu riêng của CADIQQ, chữ soi gương / kiểu nghiêng, giá trị hỏng…)
 //! thì `emit` trả false: bản ghi được ghi nguyên và JS dựng như trước. Mọi phép thử đều chạy trước khi ghi byte đầu tiên.
 //!
@@ -78,7 +78,7 @@ pub trait Sink<'a> {
 }
 
 /// Loại trên băng
-const LINE: u8 = 0; const CIRCLE: u8 = 1; const ARC: u8 = 2; const PLINE: u8 = 3; const POINT: u8 = 4; const SOLID: u8 = 5; const TEXT: u8 = 6; const ELLIPSE: u8 = 7; const FACE: u8 = 8; const MTEXT: u8 = 9; const INSERT: u8 = 10; const SPLINE: u8 = 11; const HATCH: u8 = 12;
+const LINE: u8 = 0; const CIRCLE: u8 = 1; const ARC: u8 = 2; const PLINE: u8 = 3; const POINT: u8 = 4; const SOLID: u8 = 5; const TEXT: u8 = 6; const ELLIPSE: u8 = 7; const FACE: u8 = 8; const MTEXT: u8 = 9; const INSERT: u8 = 10; const SPLINE: u8 = 11; const HATCH: u8 = 12; const DIM: u8 = 13; const LEADER: u8 = 14; const ATTDEF: u8 = 15;
 /// Cờ
 const F_H: u16 = 1; const F_COLOR: u16 = 2; const F_LT: u16 = 4; const F_LW: u16 = 8; const F_TR: u16 = 16; const F_LTS: u16 = 32; const F_Z: u16 = 64; const F_ET: u16 = 128; const F_PAPER: u16 = 256; const F_VID: u16 = 512;
 /// riêng của từng loại
@@ -88,10 +88,10 @@ const F_X1: u16 = 1024; const F_X2: u16 = 2048; const F_X3: u16 = 4096;
 #[inline]
 fn slot(c: i32) -> usize {
     match c {
-        1..=79 => c as usize, 210 => 80, 220 => 81, 230 => 82, 370 => 83, 420 => 84, 440 => 85, 450 => 86, 90 => 87, _ => 0,
+        1..=79 => c as usize, 210 => 80, 220 => 81, 230 => 82, 370 => 83, 420 => 84, 440 => 85, 450 => 86, 90 => 87, 211 => 88, 221 => 89, 212 => 90, 222 => 91, 213 => 92, 223 => 93, 340 => 94, _ => 0,
     }
 }
-const NS: usize = 88;
+const NS: usize = 95;
 /// Mã lấy ở cả bản ghi MTEXT, kể cả sau "Embedded Object" (101); các mã khác chỉ lấy phần trước đó
 fn common_code(c: i32) -> bool { matches!(c, 5 | 6 | 8 | 30 | 38 | 48 | 60 | 62 | 67 | 210 | 220 | 230 | 370 | 420 | 440) }
 
@@ -101,6 +101,8 @@ pub struct Builder<'a> {
     pub special: HashSet<Vec<u16>>,
     /// kiểu chữ (tên viết hoa) có hệ số rộng khác 1: MTEXT lấy theo kiểu
     pub widths: HashMap<Vec<u16>, f64>,
+    /// kiểu kích thước: tên viết hoa → tên (rỗng khi bản vẽ chỉ có một kiểu)
+    dims: HashMap<Vec<u16>, Vec<u16>>,
     pts: Vec<[f64; 5]>, vid: Vec<f64>,
     /// HATCH: mọi cặp mã, các vòng đã dựng
     hg: Vec<(i32, Cell<'a>)>, hat: Hat,
@@ -223,12 +225,136 @@ impl<'a> Cur<'_, 'a> {
 fn rad(d: f64) -> f64 { d * PI / 180.0 }
 fn rot(p: (f64, f64), c: (f64, f64), a: f64) -> (f64, f64) { let (s, co) = (m::sin(a), m::cos(a)); let (dx, dy) = (p.0 - c.0, p.1 - c.1); (c.0 + dx * co - dy * s, c.1 + dx * s + dy * co) }
 
+/// Thuộc tính chung của đối tượng; fl: các cờ F_COLOR … F_LTS. Màu: 1 BYBLOCK, 2 số màu, 3 màu thật
+struct Com<'a> { fl: u16, layer: Cell<'a>, color: (u8, f64), lt: Option<Cell<'a>>, lw: f64, tr: u8, lts: f64 }
+impl<'a> Com<'a> {
+    fn w_names<S: Sink<'a>>(&self, k: &mut S) {
+        k.name(self.layer);
+        if self.color.0 != 0 { let o = k.out(); o.u8(self.color.0); if self.color.0 > 1 { o.f64(self.color.1); } }
+        if let Some(l) = self.lt { k.upper(l); }
+    }
+    fn w_nums(&self, o: &mut Out) { if self.fl & F_LW != 0 { o.f64(self.lw); } if self.fl & F_TR != 0 { o.u8(self.tr); } if self.fl & F_LTS != 0 { o.f64(self.lts); } }
+}
+struct Att<'a> { p: (f64, f64), h: f64, rot: f64, ha: i32, va: i32, wf: f64, ob: f64, style: Option<Cell<'a>>, tag: Vec<u16>, prompt: Vec<u16>, text: Vec<u16>, flags: u8, com: Com<'a> }
+impl<'a> Att<'a> {
+    /// cờ: 1 ẩn, 2 cố định, 4 hệ số rộng, 8 góc nghiêng, 16 kiểu chữ
+    fn write<S: Sink<'a>>(&self, k: &mut S) {
+        let ob = self.ob != 0.0 && !self.ob.is_nan(); let wf = self.wf != 1.0;
+        let o = k.out(); o.u8(self.flags | (wf as u8) << 2 | (ob as u8) << 3 | (self.style.is_some() as u8) << 4);
+        for x in [self.p.0, self.p.1, self.h, self.rot] { o.f64(x); } o.u32(self.ha as u32); o.u32(self.va as u32);
+        if wf { o.f64(self.wf); } if ob { o.f64(self.ob); } if let Some(s) = self.style { k.name(s); } k.out().str16(&self.text);
+    }
+}
+/// String.toUpperCase
+fn up_full(w: &[u16]) -> Vec<u16> { if w.iter().all(|&c| c < 0x80) { up16(w) } else { String::from_utf16_lossy(w).to_uppercase().encode_utf16().collect() } }
+
+/// Biến kích thước CADIQQ dùng (E.DIMVARS của js/entities.js): tên, mã, số nguyên
+pub const DIMVARS: [(&str, i32, bool); 26] = [("dimscale", 40, false), ("dimasz", 41, false), ("dimexo", 42, false), ("dimexe", 44, false), ("dimtxt", 140, false), ("dimgap", 147, false), ("dimtfac", 146, false),
+    ("dimdec", 271, true), ("dimadec", 179, true), ("dimtdec", 272, true), ("dimtad", 77, true), ("dimjust", 280, true), ("dimatfit", 289, true), ("dimtix", 174, true), ("dimtmove", 279, true), ("dimtofl", 172, true),
+    ("dimsoxd", 175, true), ("dimtih", 73, true), ("dimtoh", 74, true), ("dimse1", 75, true), ("dimse2", 76, true), ("dimclrd", 176, true), ("dimclre", 177, true), ("dimclrt", 178, true), ("dimlfac", 144, false), ("dimrnd", 45, false)];
+enum Ox { N(f64), S(Vec<u16>) }
+/// Biến ghi đè riêng của kích thước, đường dẫn: XDATA ACAD "DSTYLE" (dimOverrides của js/dxf.js)
+#[derive(Default)]
+struct Over { ov: Vec<(&'static str, Ox)>, ox: Vec<(i32, i32, Ox)>, h: Vec<(i32, Vec<u16>)>, sah: i32 }
+impl Over {
+    fn read<'a, I: Iterator<Item = (i32, Cell<'a>)> + Clone>(g: I) -> Option<Over> {
+        let mut r = Over::default(); let mut it = g.clone(); if !it.any(|(c, v)| c == 1000 && v.trim().is("DSTYLE")) { return Some(r); }
+        let l: Vec<(i32, Cell)> = it.collect(); let mut k = 0;
+        let num = |v: Cell| match v { Cell::U(w) => crate::dxf::parse_float(&String::from_utf16_lossy(w)), v => v.num() };
+        while k + 1 < l.len() {
+            if l[k].0 == 1001 || (l[k].0 == 1002 && l[k].1.trim().is("}")) { break; } if l[k].0 != 1070 { k += 1; continue; }
+            let c = small(num(l[k].1))?; let (gc, v) = l[k + 1]; k += 2;
+            if gc == 1005 { if (341..=344).contains(&c) { let v = v.trim(); if !v.ascii() { return None; } let u = up16(&v.units()); if let Some(q) = r.h.iter_mut().find(|q| q.0 == c) { q.1 = u; } else { r.h.push((c, u)); } } continue; }
+            let mut set = |n: &'static str, x: Ox| if let Some(q) = r.ov.iter_mut().find(|q| q.0 == n) { q.1 = x; } else { r.ov.push((n, x)); };
+            if c == 142 { if num(v) > 0.0 { set("dimblk", Ox::S("tick".encode_utf16().collect())); } }
+            else if c == 173 { r.sah = small(num(v)).unwrap_or(0); }
+            else if c == 3 {
+                if matches!(v, Cell::N(_)) { return None; } let t = v.units(); let sep = |t: &[u16]| t.windows(2).position(|q| q == [60, 62]);
+                let t = if let Some(i) = sep(&t) { let u = &t[i + 2..]; u[..sep(u).unwrap_or(u.len())].to_vec() } else { t }; set("dimpost", Ox::S(t));
+            } else if let Some(d) = DIMVARS.iter().find(|d| d.1 == c) { let x = num(v); let x = if d.2 { x.trunc() } else { x }; if x.is_finite() { set(d.0, Ox::N(x)); } }
+            else { let x = if gc == 1000 { if matches!(v, Cell::N(_)) { return None; } Ox::S(v.units()) } else { Ox::N(num(v)) }; r.ox.push((c, gc, x)); }
+        }
+        let has = |c: i32| r.h.iter().any(|q| q.0 == c); if !(has(341) || has(342) || (r.sah != 0 && (has(343) || has(344)))) { r.h.clear(); }
+        Some(r)
+    }
+    /// u8 (1 ov, 2 ovx, 4 _ova) rồi giá trị (thẻ của băng thường)
+    fn write(&self, o: &mut Out) {
+        let w = |o: &mut Out, x: &Ox| match x { Ox::N(x) => { o.u8(6); o.f64(*x); } Ox::S(s) => o.str16(s) };
+        let key = |o: &mut Out, s: &str| o.str16(&s.encode_utf16().collect::<Vec<u16>>());
+        o.u8((!self.ov.is_empty()) as u8 | ((!self.ox.is_empty()) as u8) << 1 | ((!self.h.is_empty()) as u8) << 2);
+        if !self.ov.is_empty() { o.u8(18); o.u32(self.ov.len() as u32); for (n, x) in &self.ov { key(o, n); w(o, x); } }
+        if !self.ox.is_empty() { o.u8(3); o.u32(self.ox.len() as u32); for (c, gc, x) in &self.ox { o.u8(3); o.u32(3); w(o, &Ox::N(*c as f64)); w(o, &Ox::N(*gc as f64)); w(o, x); } }
+        if !self.h.is_empty() { o.u8(18); o.u32(self.h.len() as u32); for (c, s) in &self.h { key(o, &c.to_string()); o.str16(s); } o.f64(self.sah as f64); }
+    }
+}
+type Pt = (f64, f64);
+fn sub(a: Pt, b: Pt) -> Pt { (a.0 - b.0, a.1 - b.1) }
+fn cross(a: Pt, b: Pt) -> f64 { a.0 * b.1 - a.1 * b.0 }
+fn dist(a: Pt, b: Pt) -> f64 { m::hypot(b.0 - a.0, b.1 - a.1) }
+fn ang(a: Pt, b: Pt) -> f64 { m::atan2(b.1 - a.1, b.0 - a.0) }
+fn sweep(a1: f64, a2: f64) -> f64 { let s = norm(a2 - a1); if s < 1e-12 { TAU } else { s } }
+/// Kích thước góc 2 đường: tâm, bán kính, hai góc, hai điểm gióng (convertDim của js/dxf.js); None: hai đường song song
+fn dim_ang(p13: Pt, p14: Pt, p15: Pt, p10: Pt, p16: Pt) -> Option<[f64; 9]> {
+    let (r, s) = (sub(p14, p13), sub(p10, p15)); let den = cross(r, s);
+    if !den.is_finite() || den.abs() < 1e-12 * (m::hypot(r.0, r.1) * m::hypot(s.0, s.1) + 1e-30) { return None; }
+    let t = cross(sub(p15, p13), s) / den; let c = (p13.0 + (p14.0 - p13.0) * t, p13.1 + (p14.1 - p13.1) * t);
+    let far = |a: Pt, b: Pt| if dist(c, a) > dist(c, b) { a } else { b }; let (q1, q2) = (far(p13, p14), far(p15, p10));
+    let (mut a1, mut a2) = (ang(c, q1), ang(c, q2)); let am = ang(c, p16);
+    for (s, e) in [(a1, a2), (a2, a1), (a1 + PI, a2), (a2, a1 + PI), (a1, a2 + PI), (a2 + PI, a1)] {
+        let w = norm(am - s); if (w <= sweep(s, e) + 1e-9 || w >= TAU - 1e-9) && sweep(s, e) < PI { a1 = norm(s); a2 = norm(e); break; }
+    }
+    Some([c.0, c.1, dist(c, p16), a1, a2, q1.0, q1.1, q2.0, q2.1])
+}
+
 impl<'a> Builder<'a> {
-    pub fn new() -> Self { Builder { gen: 0, seen: [0; NS], v: [Cell::N(0.0); NS], special: HashSet::new(), widths: HashMap::new(), hg: Vec::new(), hat: Hat::default(), pts: Vec::new(), vid: Vec::new() } }
+    pub fn new() -> Self { Builder { gen: 0, seen: [0; NS], v: [Cell::N(0.0); NS], special: HashSet::new(), widths: HashMap::new(), dims: HashMap::new(), hg: Vec::new(), hat: Hat::default(), pts: Vec::new(), vid: Vec::new() } }
+    /// Tên các kiểu kích thước của tệp (đã bỏ khoảng trắng hai đầu, bỏ tên rỗng)
+    pub fn set_dims(&mut self, l: Vec<Vec<u16>>) { if l.len() > 1 { self.dims = l.into_iter().map(|n| (up_full(&n), n)).collect(); } }
     #[inline] fn get(&self, s: usize) -> Option<Cell<'a>> { if self.seen[s] == self.gen { Some(self.v[s]) } else { None } }
     /// gn(rec, mã, mặc định) của JS
     #[inline] fn n(&self, s: usize, d: f64) -> f64 { match self.get(s) { Some(c) => c.num(), None => d } }
     #[inline] fn p(&self, s: usize) -> (f64, f64) { (self.n(s, 0.0), self.n(s + 10, 0.0)) }
+
+    /// Layer, màu, nét… (common của js/dxf.js) từ các mã đã quét; None: giá trị lạ, để JS dựng
+    fn com(&self) -> Option<Com<'a>> {
+        let mut c0 = Com { fl: 0, layer: Cell::A("0"), color: (0, 0.0), lt: None, lw: -1.0, tr: 0, lts: 1.0 };
+        c0.layer = match self.get(8) { Some(c) if !c.empty() => c.trim(), _ => Cell::A("0") };
+        // màu: 1 BYBLOCK, 2 số màu, 3 màu thật
+        let mut color = (0u8, 0.0);
+        if let Some(c) = self.get(62) { let Some(c) = small(c.num()) else { return None }; if c == 0 { color = (1, 0.0); } else if c != 256 { color = (2, c.abs() as f64); } }
+        if let Some(c) = self.get(84) { let x = c.num().trunc(); if !(0.0..9e15).contains(&x) { return None; } color = (3, x); }
+        if color.0 != 0 { c0.fl |= F_COLOR; }
+        let lt = self.get(6).filter(|c| !c.empty()).map(|c| c.trim()).filter(|c| !c.is_ci("BYLAYER") && !c.is_ci("BYBLOCK"));
+        if let Some(l) = lt { if !l.ascii() { return None; } c0.fl |= F_LT; }
+        let lw = match self.get(83) { Some(c) => { let w = c.num().trunc(); if w >= 0.0 { w / 100.0 } else { -1.0 } } None => -1.0 };
+        if lw != -1.0 { c0.fl |= F_LW; }
+        let mut tr = 0u8; // 255: BYBLOCK
+        if let Some(c) = self.get(85) {
+            let x = c.num().trunc(); if !(x.abs() < 9e15) { return None; }
+            let u = x as i64 as u32;
+            match u >> 24 { 1 => { c0.fl |= F_TR; tr = 255; } 2 | 3 => { c0.fl |= F_TR; tr = js_round((1.0 - (u & 255) as f64 / 255.0) * 100.0).min(90.0) as u8; } _ => {} }
+        }
+        let lts = self.n(48, 1.0);
+        if lts > 0.0 && (lts - 1.0).abs() > 1e-12 { c0.fl |= F_LTS; }
+        c0.color = color; c0.lt = lt; c0.lw = lw; c0.tr = tr; c0.lts = lts; Some(c0)
+    }
+    /// Thuộc tính (ATTRIB, ATTDEF): attGeom + attText + attFlags của js/dxf.js, từ các mã đã quét
+    fn att(&self) -> Option<Att<'a>> {
+        if self.n(82, 1.0) < 0.0 || small(self.n(71, 0.0))? & 6 != 0 { return None; }
+        let (h, v, f) = (small(self.n(72, 0.0))?, small(self.n(74, 0.0))?, small(self.n(70, 0.0))?);
+        let mut p = self.p(10); if (h != 0 || v != 0) && self.get(11).is_some() && h != 3 && h != 5 { p = self.p(11); }
+        let st = self.get(7).map(|c| c.trim()).filter(|c| !c.empty());
+        if !self.special.is_empty() { let u = match st { Some(s) => { if !s.ascii() { return None; } up16(&s.units()) } None => "STANDARD".encode_utf16().collect() }; if self.special.contains(&u) { return None; } }
+        let txt = |s: usize| -> Option<Vec<u16>> { match self.get(s) { Some(Cell::N(_)) => None, Some(c) => Some(unescape(&c.units())), None => Some(Vec::new()) } };
+        Some(Att { p, h: self.n(40, 2.5), rot: norm(self.n(50, 0.0) * D2R), ha: if h > 2 { (h == 4) as i32 } else { h }, va: if h == 4 { 2 } else { v }, wf: self.n(41, 1.0), ob: ob180(self.n(51, 0.0)),
+            style: st.filter(|s| !s.is_ci("STANDARD")), tag: self.get(2).map_or(Vec::new(), |c| c.trim().units()), prompt: txt(3)?, text: txt(1)?, flags: (f & 3) as u8, com: self.com()? })
+    }
+    /// Quét một ATTRIB của INSERT
+    fn sub_att<I: Iterator<Item = (i32, Cell<'a>)>>(&mut self, g: I) -> Option<Att<'a>> {
+        self.gen += 1;
+        for (c, v) in g { let s = slot(c); if s != 0 { if self.seen[s] != self.gen { self.seen[s] = self.gen; self.v[s] = v; } } else if c == 101 || (c == 1001 && v.trim().is("CADIQQ")) { return None; } }
+        self.att()
+    }
 
     /// Dựng các vòng, mẫu của HATCH vào self.hat / self.pts; None: để JS dựng (rỗng, gradient, dữ liệu bất thường)
     fn hatch(&mut self) -> Option<()> {
@@ -314,11 +440,12 @@ impl<'a> Builder<'a> {
         Some(())
     }
 
+    /// ats: các ATTRIB của INSERT.
     /// Ghi đối tượng ra băng; false: chưa ghi gì, bản ghi phải ghi nguyên cho JS dựng
-    pub fn emit<I: Iterator<Item = (i32, Cell<'a>)> + Clone, S: Sink<'a>>(&mut self, ty: &str, g: I, k: &mut S) -> bool {
+    pub fn emit<I: Iterator<Item = (i32, Cell<'a>)> + Clone, S: Sink<'a>>(&mut self, ty: &str, g: I, ats: &[I], k: &mut S) -> bool {
         let kind = match ty {
             "LINE" => LINE, "CIRCLE" => CIRCLE, "ARC" => ARC, "LWPOLYLINE" => PLINE, "POINT" => POINT, "SOLID" | "TRACE" => SOLID, "3DFACE" => FACE, "ELLIPSE" => ELLIPSE, "TEXT" => TEXT,
-            "MTEXT" => MTEXT, "INSERT" => INSERT, "SPLINE" => SPLINE, "HATCH" => HATCH,
+            "MTEXT" => MTEXT, "INSERT" => INSERT, "SPLINE" => SPLINE, "HATCH" => HATCH, "DIMENSION" => DIM, "LEADER" => LEADER, "ATTDEF" => ATTDEF,
             _ => return false,
         };
         self.gen += 1;
@@ -330,7 +457,7 @@ impl<'a> Builder<'a> {
             let s = slot(c);
             if emb > 0 && !common_code(c) && c < 1000 { if c == 71 && emb == 1 { emb = 2; let x = v.num().trunc(); if x != 0.0 && !x.is_nan() { return false; } } } // MTEXT nhiều cột: JS
             else if s != 0 { if self.seen[s] != self.gen { self.seen[s] = self.gen; self.v[s] = v; if c == 67 { paper = Some(v.num()); } else if c == 60 { hid = Some(v.num()); } } }
-            else if c == 101 { if kind == MTEXT { emb = 1; } }
+            else if c == 101 { if kind == MTEXT { emb = 1; } else if kind == ATTDEF { return false; } }
             else if kind == INSERT && c == 360 { return false; } // từ điển mở rộng: khối động, XCLIP
             else if kind == SPLINE && c == -1 { return false; }
             else if c == 1001 {
@@ -349,33 +476,16 @@ impl<'a> Builder<'a> {
         let mut fl = 0u16;
         let handle = self.get(5).map(|c| c.trim()).filter(|c| !c.empty());
         if let Some(h) = handle { if !h.ascii() { return false; } fl |= F_H; }
-        let layer = match self.get(8) { Some(c) if !c.empty() => c.trim(), _ => Cell::A("0") };
-        // màu: 1 BYBLOCK, 2 số màu, 3 màu thật
-        let mut color = (0u8, 0.0);
-        if let Some(c) = self.get(62) { let Some(c) = small(c.num()) else { return false }; if c == 0 { color = (1, 0.0); } else if c != 256 { color = (2, c.abs() as f64); } }
-        if let Some(c) = self.get(84) { let x = c.num().trunc(); if !(0.0..9e15).contains(&x) { return false; } color = (3, x); }
-        if color.0 != 0 { fl |= F_COLOR; }
-        let lt = self.get(6).filter(|c| !c.empty()).map(|c| c.trim()).filter(|c| !c.is_ci("BYLAYER") && !c.is_ci("BYBLOCK"));
-        if let Some(l) = lt { if !l.ascii() { return false; } fl |= F_LT; }
-        let lw = match self.get(83) { Some(c) => { let w = c.num().trunc(); if w >= 0.0 { w / 100.0 } else { -1.0 } } None => -1.0 };
-        if lw != -1.0 { fl |= F_LW; }
-        let mut tr = 0u8; // 255: BYBLOCK
-        if let Some(c) = self.get(85) {
-            let x = c.num().trunc(); if !(x.abs() < 9e15) { return false; }
-            let u = x as i64 as u32;
-            match u >> 24 { 1 => { fl |= F_TR; tr = 255; } 2 | 3 => { fl |= F_TR; tr = js_round((1.0 - (u & 255) as f64 / 255.0) * 100.0).min(90.0) as u8; } _ => {} }
-        }
-        let lts = self.n(48, 1.0);
-        if lts > 0.0 && (lts - 1.0).abs() > 1e-12 { fl |= F_LTS; }
+        let Some(com) = self.com() else { return false }; fl |= com.fl;
         if paper.is_some_and(|x| x.trunc() == 1.0) { fl |= F_PAPER; }
         if et.is_some_and(|x| x >= 0.0) { fl |= F_ET; }
 
         // ---- cao độ (elevOf) ----
         let mut zr = (0.0, 0.0); let mut fz = [0.0f64; 4];
         let mut szv: Vec<f64> = Vec::new();
-        if kind == SPLINE {
+        if kind == ATTDEF { } else if kind == SPLINE || kind == LEADER {
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-            for (c, v) in g.clone() { if c == 30 || c == 31 { let z = v.num(); if c == 30 { szv.push(z); } if z < lo { lo = z; } if z > hi { hi = z; } } }
+            for (c, v) in g.clone() { if c == 30 || (c == 31 && kind == SPLINE) { let z = v.num(); if c == 30 { szv.push(z); } if z < lo { lo = z; } if z > hi { hi = z; } } }
             if hi >= lo && hi < 1e15 && lo > -1e15 && (lo.abs() > 1e-9 || hi.abs() > 1e-9) { fl |= F_Z; zr = (lo, hi); }
         } else if kind == FACE {
             for (i, z) in fz.iter_mut().enumerate() { *z = self.n(30 + i, 0.0); }
@@ -384,17 +494,18 @@ impl<'a> Builder<'a> {
         } else {
             let mut a = match self.get(30) { Some(c) => c.num(), None => self.n(38, 0.0) }; let mut b = if kind == LINE { self.n(31, 0.0) } else { a };
             if a.is_finite() && b.is_finite() && (a.abs() > 1e-9 || b.abs() > 1e-9) && a.abs() < 1e15 && b.abs() < 1e15 {
-                if flip && !matches!(kind, LINE | POINT | ELLIPSE | MTEXT) { a = -a; b = -b; }
+                if flip && !matches!(kind, LINE | POINT | ELLIPSE | MTEXT | DIM) { a = -a; b = -b; }
                 fl |= F_Z; zr = (a, b);
             }
         }
 
         // ---- hình học ----
-        let mut q = [0.0f64; 8]; let mut nq = 0; // các số ghi thẳng
+        let mut q = [0.0f64; 12]; let mut nq = 0; // các số ghi thẳng
         let mut put = |x: f64| { q[nq] = x; nq += 1; };
         let (mut raw, mut opts): (Vec<u16>, [(f64, bool); 4]) = (Vec::new(), [(0.0, false); 4]); // MTEXT: chuỗi gốc; rh, dir, ls, lsf
         let (mut sdeg, mut sk, mut sc, mut sw): (usize, Vec<f64>, Vec<(f64, f64)>, Vec<f64>) = Default::default(); // SPLINE
         let mut text: Vec<u16> = Vec::new(); let mut style: Option<Cell<'a>> = None; let (mut ha, mut va) = (0i32, 0i32);
+        let mut al: Vec<Att> = Vec::new(); let mut over = Over::default(); let mut dst: Option<Vec<u16>> = None; let mut sub_ty = 0u8; // ATTRIB; biến ghi đè, tên kiểu, loại của kích thước
         match kind {
             LINE => { let (a, b) = (self.p(10), self.p(11)); put(a.0); put(a.1); put(b.0); put(b.1); }
             POINT => { let a = self.p(10); put(a.0); put(a.1); }
@@ -445,6 +556,7 @@ impl<'a> Builder<'a> {
                 let p = self.p(10); let (sx, sy, r) = (self.n(41, 1.0), self.n(42, 1.0), self.n(50, 0.0) * D2R);
                 if !(p.0.is_finite() && p.1.is_finite() && r.is_finite()) { return false; }
                 if flip { put(-p.0); put(p.1); put(-sx); put(sy); put(norm(norm(-r))); } else { put(p.0); put(p.1); put(sx); put(sy); put(norm(r)); }
+                if !ats.is_empty() { fl |= F_X1; for a in ats { let Some(mut a) = self.sub_att(a.clone()) else { return false }; if a.tag.is_empty() { continue; } a.tag = up_full(&a.tag); al.push(a); } }
             }
             MTEXT => {
                 let Some(att) = small(self.n(71, 1.0)) else { return false }; let Some(bg) = small(self.n(87, 0.0)) else { return false }; if bg != 0 { return false; }
@@ -461,6 +573,37 @@ impl<'a> Builder<'a> {
                 if (wf - 1.0f64).abs() > 1e-9 { fl |= F_X2; put(wf); }
                 if flip { fl |= F_X3; }
                 for (o, (s, d)) in opts.iter_mut().zip([(46, 0.0), (72, 1.0), (73, 1.0), (44, 1.0)]) { let x = self.n(s, d); if (x - d).abs() > 1e-12 { *o = (x, true); } }
+            }
+            ATTDEF => { let Some(a) = self.att() else { return false }; al.push(a); }
+            DIM => {
+                let Some(f) = small(self.n(70, 0.0)) else { return false }; let t = f & 7; if !(0..=4).contains(&t) || com.layer.is_ci("*ADSK_CONSTRAINTS") { return false; }
+                raw = match self.get(1) { Some(Cell::N(_)) => return false, Some(c) => c.units(), None => Vec::new() };
+                if raw == [60, 62] { raw.clear(); } text = unescape(&raw); if text.starts_with(&[60, 62]) { return false; } // chữ kèm dung sai: JS nhận dạng
+                style = self.get(2).map(|c| c.trim()).filter(|c| !c.empty()); // khối hình *D
+                if !self.dims.is_empty() { if let Some(c) = self.get(3) { dst = self.dims.get(&up_full(&c.trim().units())).cloned(); } }
+                let Some(v) = Over::read(g) else { return false }; over = v; sub_ty = t as u8;
+                let (p10, p11, p15) = (self.p(10), self.p(11), self.p(15)); let has = self.get(11).is_some(); if f & 128 != 0 { fl |= F_X2; }
+                match t {
+                    0 | 1 => { let (a, b) = (self.p(13), self.p(14)); for x in [a.0, a.1, b.0, b.1, p10.0, p10.1, self.n(50, 0.0) * D2R] { put(x); } }
+                    2 => { let Some(q) = dim_ang(self.p(13), self.p(14), p15, p10, self.p(16)) else { return false }; for x in q { put(x); } }
+                    _ => {
+                        let c = if t == 4 { p10 } else { ((p10.0 + p15.0) / 2.0, (p10.1 + p15.1) / 2.0) }; let r = dist(c, p15); let at = has && dist(c, p11) > 1e-9; let ll = self.n(40, 0.0);
+                        let mut tp = if at { p11 } else { p15 }; if ll > 1e-9 && r > 1e-12 { let a = ang(c, p15); tp = (c.0 + m::cos(a) * (r + ll), c.1 + m::sin(a) * (r + ll)); }
+                        for x in [c.0, c.1, r, tp.0, tp.1, p15.0, p15.1, ll] { put(x); } if at { fl |= F_X3; }
+                    }
+                }
+                if has { fl |= F_X1; put(p11.0); put(p11.1); }
+            }
+            LEADER => {
+                let mut ys = Vec::new(); for (c, v) in g.clone() { if c == 10 { sc.push((v.num(), f64::NAN)); } else if c == 20 { ys.push(v.num()); } }
+                for (p, y) in sc.iter_mut().zip(&ys) { p.1 = *y; } if sc.len() < 2 { return false; }
+                for (s, d) in [(72, 0.0), (73, 3.0), (71, 1.0), (74, 1.0)] { let Some(x) = small(self.n(s, d)) else { return false }; put(x as f64); }
+                for (s, d) in [(88, 1.0), (90, 0.0), (92, 0.0)] { put(self.n(s, d)); put(self.n(s + 1, 0.0)); }
+                put(self.n(40, 0.0)); put(self.n(41, 0.0)); if flip { fl |= F_X1; }
+                if let Some(c) = self.get(3).map(|c| c.trim()).filter(|c| !c.empty()) { let n = c.units(); dst = Some(self.dims.get(&up_full(&n)).cloned().unwrap_or(n)); }
+                if let Some(c) = self.get(94).map(|c| c.trim()).filter(|c| !c.empty() && !c.is("0")) { if !c.ascii() { return false; } text = up16(&c.units()); fl |= F_X3; } // chú thích của đường dẫn
+                let Some(v) = Over::read(g) else { return false }; over = v;
+                if fl & F_Z != 0 && zr.0 != zr.1 && szv.len() == sc.len() && szv.iter().all(|z| z.is_finite()) { fl |= F_X2; }
             }
             SPLINE => {
                 if self.get(11).is_some() { return false; } // đi qua điểm: dựng lại bằng Curves
@@ -497,18 +640,23 @@ impl<'a> Builder<'a> {
         // ---- ghi ----
         { let o = k.out(); o.u8(22); o.u8(kind); o.buf.extend_from_slice(&fl.to_le_bytes()); }
         if let Some(h) = handle { let w: Vec<u16> = h.units().iter().map(|&c| if (97..=122).contains(&c) { c - 32 } else { c }).collect(); k.out().str16(&w); }
-        k.name(layer);
-        if color.0 != 0 { let o = k.out(); o.u8(color.0); if color.0 > 1 { o.f64(color.1); } }
-        if let Some(l) = lt { k.upper(l); }
+        com.w_names(k);
+        if kind == DIM && style.is_some() { let o = k.out(); o.u8(1); } else if kind == DIM { k.out().u8(0); }
         if let Some(s) = style { k.name(s); }
         let o = k.out();
-        if fl & F_LW != 0 { o.f64(lw); }
-        if fl & F_TR != 0 { o.u8(tr); }
-        if fl & F_LTS != 0 { o.f64(lts); }
+        com.w_nums(o);
         if fl & F_Z != 0 { o.f64(zr.0); o.f64(zr.1); }
         if fl & F_ET != 0 { o.f64(et.unwrap_or(0.0)); }
+        if kind == DIM { o.u8(sub_ty | (dst.is_some() as u8) << 5); }
         for x in &q[..nq] { o.f64(*x); }
+        if kind == DIM { o.str16(&text); if let Some(d) = &dst { o.str16(d); } over.write(o); }
+        if kind == LEADER {
+            o.u32(sc.len() as u32); for p in &sc { o.f64(p.0); o.f64(p.1); } if fl & F_X2 != 0 { for x in &szv { o.f64(*x); } }
+            match &dst { Some(d) => o.str16(d), None => o.u8(10) } over.write(o); if fl & F_X3 != 0 { o.str16(&text); }
+        }
         if kind == FACE && fl & F_X1 != 0 { for z in fz { o.f64(z); } }
+        if kind == ATTDEF { for a in &al { let o = k.out(); o.str16(&a.tag); o.str16(&a.prompt); a.write(k); } return true; }
+        if kind == INSERT { if fl & F_X1 != 0 { o.u32(al.len() as u32); for a in &al { let o = k.out(); o.str16(&a.tag); o.buf.extend_from_slice(&a.com.fl.to_le_bytes()); a.com.w_names(k); a.com.w_nums(k.out()); a.write(k); } } return true; }
         if kind == MTEXT {
             o.u32(ha as u32); o.u32(va as u32); let mut b = 0u8; for (i, x) in opts.iter().enumerate() { if x.1 { b |= 1 << i; } } o.u8(b);
             for x in opts { if x.1 { o.f64(x.0); } } o.str16(&text);

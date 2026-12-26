@@ -111,7 +111,7 @@
     const L = sat.length ? CAD.ACIS.regionLoops(CAD.ACIS.decodeSat(sat)) : null; return L ? { L } : null;
   }
   const entOnly = (g) => { const k = g.findIndex((x) => x[0] === 100 && x[1] === 'AcDbMlineStyle'); return k < 0 ? g : g.slice(0, k); };
-  const isCdim = (rec) => rec.type === 'DIMENSION' && String(gv(rec, 8, '')).toUpperCase() === '*ADSK_CONSTRAINTS';
+  const isCdim = (rec) => !rec.e && rec.type === 'DIMENSION' && String(gv(rec, 8, '')).toUpperCase() === '*ADSK_CONSTRAINTS';
   /** Cờ soi gương (2), lộn ngược (4) khi hiện: của chữ (71) hoặc của kiểu chữ, như AutoCAD */
   const genR = (rec, ctx) => (((pi(gv(rec, 71, '0')) || 0) & 6) | ((ctx && ctx.sgen && ctx.sgen.get((gv(rec, 7, '') || 'STANDARD').trim().toUpperCase())) || 0));
   /** Bản sao của đối tượng Rust dựng sẵn (khối nổ ra nhiều lần, xem trước tờ giấy): bỏ khoá riêng của định nghĩa khối */
@@ -126,7 +126,12 @@
     if (rec.e) { // Rust đã dựng
       const T = rec.type; if (T === 'INSERT' && !ctx.blocks[rec.e.name.toUpperCase()]) return [];
       const e = own ? rec.e : copyE(rec.e); if (T === 'HATCH' && ctx.depth) delete e._natAssoc;
-      if (T === 'INSERT' && ctx.clips) { const c = ctx.clips.get(rec.h); if (c) { const z = e.zr; delete e.zr; e.clip = JSON.parse(JSON.stringify(c)); if (z) e.zr = z; } }
+      if (T === 'INSERT') {
+        if (e._attW && ctx.depth) delete e._attW;
+        const c = ctx.clips && ctx.clips.get(rec.h); if (c) { const { atts, _attW, zr } = e; delete e.atts; delete e._attW; delete e.zr; e.clip = JSON.parse(JSON.stringify(c)); if (atts) e.atts = atts; if (_attW) e._attW = _attW; if (zr) e.zr = zr; }
+      }
+      if (T === 'DIMENSION') { const z = e.zr; delete e.zr; attachDimBlock(rec.bn, e, ctx); if (rec.rd) radialAt(e, rec.rd.p, rec.rd.ll, rec.rd.tm, rec.rd.tu); if (z) e.zr = z; }
+      if (T === 'LEADER' && e.ldr._ah) ctx.ldrs = true;
       if (ctx.annE && (T === 'TEXT' || T === 'MTEXT' || T === 'INSERT')) ctx.annE.set(rec.h, e); return [e];
     }
     const r = convert0(rec, ctx);
@@ -451,7 +456,7 @@
     for (const o of T) { if (o.type === 'STYLE') ts.set(hx(gv(o, 5)), String(gv(o, 2, '')).trim()); else if (o.type === 'MLEADERSTYLE') { ml.add(hx(gv(o, 5))); st.set(hx(gv(o, 5)), String(gv(o, 3, 'Standard')).trim() || 'Standard'); } }
     for (const o of T) if (o.type === 'DICTIONARY') { let n = null; for (const [c, v] of o.g) { if (c === 3) n = String(v).trim(); else if ((c === 350 || c === 360) && n != null) { if (ml.has(hx(v))) st.set(hx(v), n); n = null; } } }
     return { style: (h) => st.get(h), ts: (h) => ts.get(h), lt: () => null, blk: (h) => { const k = (r.blockRecords || {})[h]; return k ? (r.blocks[k] && r.blocks[k].name) || k : null; },
-      tag: (h) => { if (!tag) { tag = new Map(); for (const b of Object.values(r.blocks || {})) for (const e of (b && b.entities) || []) if (e.type === 'ATTDEF') tag.set(hx(gv(e, 5)), String(gv(e, 2, '')).trim()); } return tag.get(hx(h)); } };
+      tag: (h) => { if (!tag) { tag = new Map(); for (const b of Object.values(r.blocks || {})) for (const e of (b && b.entities) || []) if (e.type === 'ATTDEF') tag.set(hx(e.e ? e.h : gv(e, 5)), e.e ? e.e.tag : String(gv(e, 2, '')).trim()); } return tag.get(hx(h)); } };
   }
   /** Bảng kiểu chữ → { ts: [{ n, f, b, h, wf, ob, fl, gen, fam }], stByH: handle → tên } */
   function textStyles(T) {
@@ -540,8 +545,8 @@
     };
     (doc.allEntities ? doc.allEntities() : doc.entities).forEach(fix); for (const b of Object.values(doc.blocks)) if (b && b.ents) b.ents.forEach(fix);
   }
-  function attachDimBlock(rec, o, ctx) {
-    const bn = (gv(rec, 2, '') || '').trim().toUpperCase(); const raw = bn && ctx.blocks[bn]; if (!raw) return o;
+  function attachDimBlock(bn, o, ctx) {
+    const raw = bn && ctx.blocks[bn.toUpperCase()]; if (!raw) return o;
     let g = null; try { g = dimBlockGeom(raw, o, ctx); } catch (err) { g = null; }
     if (!g) return o;
     o.bg = g; o.bsig = E.dimSig(o); const ins = o._ins || []; delete o._ins;
@@ -552,7 +557,10 @@
     if (o.ds && ins.s > 0) o.ds.dimasz = ins.s;
     return o;
   }
+  /** Bán kính, đường kính có chỗ chữ riêng (q: điểm trên đường tròn, tm: giữa chữ, ll: đường dẫn dài thêm, tu: chữ do người dùng đặt). _rd: dimSizes dời tp theo kiểu kích thước, khi đã đọc các kiểu */
+  function radialAt(o, q, ll, tm, tu) { if (o.bg) { o.bg.tm = tm; o.bg.tu = tu; o.bg.tl = ll; } if (!(ll > 1e-9)) o._rd = [q, tm]; }
   function convertDim(rec, o, ctx) {
+    const bn = (gv(rec, 2, '') || '').trim();
     const t = pi(gv(rec, 70, '0')) & 7;
     let txt = gv(rec, 1, ''); txt = txt === '<>' ? '' : unescapeText(txt);
     const p10 = pt(rec, 10), p11 = pt(rec, 11), p13 = pt(rec, 13), p14 = pt(rec, 14), p15 = pt(rec, 15), p16 = pt(rec, 16);
@@ -571,14 +579,14 @@
     if (pi(gv(rec, 70, '0')) & 128 && t <= 2 && rec.g.some((x) => x[0] === 11)) o.tp = p11; // chữ do người dùng đặt
     if (t === 0 || t === 1) {
       Object.assign(o, { dt: t === 0 ? 'linear' : 'aligned', p1: p13, p2: p14, p3: p10, rot: gn(rec, 50) * D2R });
-      return [attachDimBlock(rec, o, ctx)];
+      return [attachDimBlock(bn, o, ctx)];
     }
     if (t === 4 || t === 3) {
       const c = t === 4 ? p10 : G.mid(p10, p15); const r = G.dist(c, p15);
       let tp = p11; const at = rec.g.some((x) => x[0] === 11) && G.dist(c, p11) > 1e-9; if (!at) tp = p15;
       const ll = gn(rec, 40); if (ll > 1e-9 && r > 1e-12) tp = G.polar(c, G.ang(c, p15), r + ll); // đường dẫn: tâm → điểm trên đường tròn, dài thêm 40
       Object.assign(o, { dt: t === 4 ? 'radius' : 'diameter', c, r, tp });
-      const q = attachDimBlock(rec, o, ctx); if (q.bg && at) { q.bg.tm = p11; q.bg.tu = !!(pi(gv(rec, 70, '0')) & 128); q.bg.tl = ll; } if (at && !(ll > 1e-9)) q._rd = [p15, p11]; return [q]; // _rd: dimSizes dời tp theo kiểu kích thước, khi đã đọc các kiểu
+      attachDimBlock(bn, o, ctx); if (at) radialAt(o, p15, ll, p11, !!(pi(gv(rec, 70, '0')) & 128)); return [o];
     }
     if (t === 2) {
       const x = G.lineLine(p13, p14, p15, p10); if (!x) return [];
@@ -591,11 +599,10 @@
       for (const [s, e] of cands) if (G.angOnArc(am, s, e) && G.sweep(s, e) < Math.PI) { a1 = G.normAng(s); a2 = G.normAng(e); break; }
       void dirs;
       Object.assign(o, { dt: 'angular', c, r, a1, a2, q1, q2 });
-      return [attachDimBlock(rec, o, ctx)];
+      return [attachDimBlock(bn, o, ctx)];
     }
     // Loại khác (tọa độ, góc 3 điểm...) → bung khối hình học
-    const bn = (gv(rec, 2, '') || '').trim().toUpperCase();
-    if (bn && ctx.blocks[bn]) return expandBlock(ctx.blocks[bn], [1, 0, 0, 1, 0, 0], o, ctx, 0);
+    const raw = bn && ctx.blocks[bn.toUpperCase()]; if (raw) return expandBlock(raw, [1, 0, 0, 1, 0, 0], o, ctx, 0);
     return [];
   }
 

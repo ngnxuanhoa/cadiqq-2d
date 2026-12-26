@@ -61,7 +61,7 @@
     g.splice(at, 1, ...ins);
   }
 
-  const ENT = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TEXT', 'ELLIPSE', '3DFACE', 'MTEXT', 'INSERT', 'SPLINE', 'HATCH']; // loại bản ghi theo số trên băng (ent.rs)
+  const ENT = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TEXT', 'ELLIPSE', '3DFACE', 'MTEXT', 'INSERT', 'SPLINE', 'HATCH', 'DIMENSION', 'LEADER', 'ATTDEF']; // loại bản ghi theo số trên băng (ent.rs)
   /** Dựng lại giá trị từ băng nhị phân (định dạng: xem Out trong rust/dwgread/src/lib.rs) */
   function decode(buf, keys, cp, ansi) {
     const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength); let p = 0;
@@ -85,11 +85,22 @@
     const f64 = () => { const x = dv.getFloat64(p, true); p += 8; return x; };
     const u32 = () => { const n = dv.getUint32(p, true); p += 4; return n; };
     const RGB = new Map(); const rgb = (n) => { let s = RGB.get(n); if (s === undefined) RGB.set(n, s = '#' + n.toString(16).padStart(6, '0')); return s; };
+    /** Biến ghi đè riêng của kích thước, đường dẫn (Over trong ent.rs) */
+    const over = (o) => { const b = buf[p++]; if (b & 1) o.ov = val(); if (b & 2) o.ovx = val(); if (b & 4) { const h = val(); o._ova = { h, sah: f64() }; } };
+    /** Thuộc tính ATTRIB, ATTDEF (Att trong ent.rs) → [vị trí, cỡ, kiểu; chữ; cờ ẩn, cố định] */
+    const att = () => {
+      const b = buf[p++], g = { p: { x: f64(), y: f64() }, h: f64(), rot: f64(), ha: dv.getInt32(p, true), va: dv.getInt32(p + 4, true) }; p += 8;
+      if (b & 4) g.wf = f64(); if (b & 8) g.ob = f64(); if (b & 16) g.style = val(); const s = val(), f = {}; if (b & 1) f.hidden = true; if (b & 2) f.constant = true; return [g, s, f];
+    };
+    const lay = (o, fl) => { // layer, màu, nét (Com trong ent.rs)
+      o.layer = val(); o.color = 'BYLAYER'; if (fl & 2) { const c = buf[p++]; o.color = c === 1 ? 'BYBLOCK' : c === 2 ? f64() : rgb(f64()); }
+      o.lt = fl & 4 ? val() : 'BYLAYER'; o.lw = fl & 8 ? f64() : -1; if (fl & 16) { const t = buf[p++]; o.tr = t === 255 ? 'BYBLOCK' : t; } if (fl & 32) o.lts = f64();
+    };
     /** Đối tượng Rust đã dựng sẵn (rust/dwgread/src/ent.rs) → { type, h: handle, e: đối tượng, pa: trên giấy, et, vid }; thứ tự trường của e như convert của dxf.js */
     function ent() {
       const kind = buf[p++], fl = buf[p] | buf[p + 1] << 8; p += 2; const h = fl & 1 ? val() : '', layer = val(); let color = 'BYLAYER', style;
       if (fl & 2) { const c = buf[p++]; color = c === 1 ? 'BYBLOCK' : c === 2 ? f64() : rgb(f64()); }
-      const lt = fl & 4 ? val() : 'BYLAYER'; if (kind === 10 || ((kind === 6 || kind === 9) && fl & 1024)) style = val();
+      const lt = fl & 4 ? val() : 'BYLAYER'; if (kind === 10 || (kind === 13 ? buf[p++] : (kind === 6 || kind === 9) && fl & 1024)) style = val();
       const o = { layer, color, lt, lw: fl & 8 ? f64() : -1 };
       if (fl & 16) { const t = buf[p++]; o.tr = t === 255 ? 'BYBLOCK' : t; }
       if (fl & 32) o.lts = f64();
@@ -119,7 +130,12 @@
           const s = val(), raw = val(); m.s = raw === null ? s : raw;
           o.type = 'text'; o.p = { x, y }; o.h = th; o.rot = rot; o.text = s; o.ha = ha; o.va = va; if (fl & 2048) o.wf = wf; o.mt = m; if (fl & 4096) o.sk = [-1, 0]; break;
         }
-        case 10: o.type = 'insert'; o.name = style; o.p = { x: f64(), y: f64() }; o.sx = f64(); o.sy = f64(); o.rot = f64(); break;
+        case 10: o.type = 'insert'; o.name = style; o.p = { x: f64(), y: f64() }; o.sx = f64(); o.sy = f64(); o.rot = f64();
+          if (fl & 1024) { // thuộc tính theo tag: giá trị, và vị trí riêng (_attW)
+            o.atts = {}; let W = null; for (let n = u32(); n > 0; n--) { const t = val(), af = buf[p] | buf[p + 1] << 8; p += 2; const c = {}; lay(c, af); const [g, s, f] = att(); o.atts[t] = s; (W || (W = {}))[t] = Object.assign(g, c, f); }
+            if (W) o._attW = W;
+          }
+          break;
         case 11: {
           o.type = 'spline'; o.deg = u32(); const K = o.knots = new Array(u32()); for (let k = 0; k < K.length; k++) K[k] = f64();
           const C = o.ctrl = new Array(u32()); for (let k = 0; k < C.length; k++) C[k] = { x: f64(), y: f64() };
@@ -144,6 +160,21 @@
           }
           break;
         }
+        case 13: { // R.bn: khối hình *D; R.rd: đường kính, bán kính — điểm trên đường tròn, chỗ chữ (dxf.js gắn tiếp)
+          const b = buf[p++], t = b & 7, q = new Array(t < 2 ? 7 : t === 2 ? 9 : 8); for (let k = 0; k < q.length; k++) q[k] = f64(); const tm = fl & 1024 ? { x: f64(), y: f64() } : null;
+          o.type = 'dim'; o.txt = val(); if (b & 32) o.dst = val(); over(o); if (fl & 2048 && tm && t <= 2) o.tp = tm; R.bn = style;
+          if (t < 2) { o.dt = t ? 'aligned' : 'linear'; o.p1 = { x: q[0], y: q[1] }; o.p2 = { x: q[2], y: q[3] }; o.p3 = { x: q[4], y: q[5] }; o.rot = q[6]; }
+          else if (t === 2) { o.dt = 'angular'; o.c = { x: q[0], y: q[1] }; o.r = q[2]; o.a1 = q[3]; o.a2 = q[4]; o.q1 = { x: q[5], y: q[6] }; o.q2 = { x: q[7], y: q[8] }; }
+          else { o.dt = t === 4 ? 'radius' : 'diameter'; o.c = { x: q[0], y: q[1] }; o.r = q[2]; o.tp = { x: q[3], y: q[4] }; if (fl & 4096) R.rd = { p: { x: q[5], y: q[6] }, ll: q[7], tm, tu: !!(fl & 2048) }; }
+          break;
+        }
+        case 14: {
+          const L = { path: f64(), ann: f64(), arr: f64(), hk: f64(), xd: { x: f64(), y: f64() }, io: { x: f64(), y: f64() }, ep: { x: f64(), y: f64() } }, th = f64(), tw = f64();
+          if (fl & 1024) L.nz = -1; if (th) L.th = th; if (tw) L.tw = tw; const P = new Array(u32()); for (let k = 0; k < P.length; k++) P[k] = { x: f64(), y: f64(), b: 0 };
+          if (fl & 2048) { zv = new Array(P.length); for (let k = 0; k < zv.length; k++) zv[k] = f64(); }
+          const d = val(); if (d !== null) L.dst = d; over(L); if (fl & 4096) L._ah = val(); o.type = 'pline'; o.pts = P; o.closed = false; o.ldr = L; break;
+        }
+        case 15: { const tag = val(), prompt = val(), [g, s, f] = att(); Object.assign(o, g, { type: 'attdef', tag, prompt, def: s }, f); break; }
         default: throw new Error('DWGRS: loại đối tượng lạ (' + kind + ')');
       }
       if (zr) { o.zr = zr; if (kind === 8 && fl & 1024) o.zv = [f64(), f64(), f64(), f64()]; else if (zv) o.zv = zv; }

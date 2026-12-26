@@ -4965,6 +4965,58 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     const cnt = {}; for (const x of CAD.DXF.parse(txt, null, { ents: true }).entities) if (x.e) cnt[x.type] = (cnt[x.type] || 0) + 1; ok(['MTEXT', 'INSERT', 'SPLINE', 'HATCH'].every((k) => cnt[k] > 80), 'Rust dựng đủ 4 loại mới ' + JSON.stringify(cnt));
     for (const v of ['AC1015', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, make(300)); const [[, x], [, y]] = both(CAD.DWG.write(q, { version: v })); ok(x === y && x.length > 10000, 'DWG ' + v + ': Rust dựng giống JS'); }
   }
+  // 1.6.78: DIMENSION, LEADER, ATTDEF, INSERT có thuộc tính do Rust dựng, giống hệt bản JS
+  {
+    console.log('— 1.6.78: dựng DIMENSION, LEADER, ATTDEF, INSERT có thuộc tính bằng Rust');
+    let sd = 23; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], num = () => pick([() => (rnd() * 200 - 100).toFixed(5), () => String(ri(30) - 10), () => '0'])();
+    const make = (n, nds, guong) => {
+      const o = [], w = (...a) => { for (const x of a) o.push(String(x)); }; let h = 256; const ann = [];
+      w(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'STYLE'); for (const [nm, ob, g] of [['Standard', 0, 0], ['Hep', 0, 0], ['Nghieng', 12, 0], ['Guong', 0, 2]].slice(0, guong ? 4 : 2)) w(0, 'STYLE', 2, nm, 40, 0, 41, 1, 50, ob, 71, g);
+      w(0, 'ENDTAB', 0, 'TABLE', 2, 'DIMSTYLE'); for (const [k, nm] of ['Standard', 'Kiểu Đo', 'iso-25'].slice(0, nds).entries()) w(0, 'DIMSTYLE', 105, 'D' + k, 2, nm, 70, 0, 40, k + 1, 140, 2.5, 41, 2.5); w(0, 'ENDTAB', 0, 'ENDSEC');
+      const ov = () => { // biến ghi đè riêng
+        if (rnd() < 0.6) return; w(1001, 'ACAD', 1000, 'DSTYLE', 1002, '{');
+        for (let k = ri(5); k >= 0; k--) { const [c, g, v] = pick([[40, 1040, 2], [41, 1040, '3.5'], [140, 1040, 1.25], [77, 1070, 1], [271, 1070, 3], [176, 1070, 1], [142, 1040, pick([0, 1])], [173, 1070, pick([0, 1])], [3, 1000, pick(['<> mm', 'mm', '<>', 'Đ<>x<>y', ''])], [341, 1005, 'b1'], [342, 1005, pick(['B1', '0', 'FFF'])], [343, 1005, 'B1'], [344, 1005, '0'], [340, 1005, '11'], [69, 1070, 1], [4, 1000, '[<>]'], [45, 1040, 'x']]); w(1070, c, g, v); }
+        if (rnd() < 0.9) w(1002, '}'); if (rnd() < 0.1) w(1001, 'KHAC', 1070, 40, 1040, 9);
+      };
+      const attr = (def) => {
+        w(10, num(), 20, num()); if (rnd() < 0.9) w(40, pick([2.5, 4])); w(1, pick(['Chữ', 'A%%d', '', '%%c20', '\\U+00D8x', '  cách '])); if (def && rnd() < 0.8) w(3, pick(['Nhập giá trị', '%%p', ''])); w(2, pick(['TAG', 'tên', 'Số', ' x ', 'ß', '']));
+        w(70, ri(16)); if (rnd() < 0.4) w(50, num()); if (rnd() < 0.3) w(41, pick([1, 0.8])); if (rnd() < 0.2) w(51, pick([0, 15, 350])); if (rnd() < 0.5) w(7, pick(['Standard', 'Hep', 'nghieng', 'Guong', 'La', 'Tên'])); if (rnd() < 0.1) w(71, pick([0, 2, 4]));
+        if (rnd() < 0.5) w(72, ri(6), 74, ri(4)); if (rnd() < 0.5) w(11, num(), 21, num()); if (rnd() < 0.1) w(230, pick([1, -1])); if (rnd() < 0.08) w(101, 'Embedded Object', 70, 1, 10, 1, 20, 2, 40, 3, 41, 20, 71, 1 + ri(9), 1, 'dòng 1\\Pdòng 2', 11, 0, 21, 1);
+        if (rnd() < 0.05) w(1001, 'CADIQQ', 1000, '{"t":"ml","v":"a\\nb"}');
+      };
+      const T = {
+        DIMENSION: () => {
+          const t = pick([0, 0, 1, 2, 3, 4, 5, 6]); if (rnd() < 0.7) w(2, pick(['*D1', '*d2', '*D3', '*D9'])); w(70, t | pick([0, 32, 160])); if (rnd() < 0.5) w(1, pick(['<>', 'Chữ', '%%c<>', '<> H7', '<>%%p0.1', '<>\\H0.7x;\\S+0.1^-0.2;', '', 'a\\Pb']));
+          if (rnd() < 0.7) w(3, pick(['Standard', 'KIỂU ĐO', ' iso-25 ', 'ISO-25', 'La'])); for (const c of [10, 11, 13, 14, 15, 16]) if (rnd() < 0.93) w(c, num(), c + 10, num()); if (rnd() < 0.3) w(30, num()); if (rnd() < 0.5) w(50, pick([num(), 90])); if (rnd() < 0.3) w(40, pick([0, 5])); if (rnd() < 0.1) w(230, -1); ov();
+        },
+        LEADER: () => {
+          if (rnd() < 0.8) w(3, pick(['Standard', 'kiểu đo', 'La'])); if (rnd() < 0.7) w(71, ri(2), 72, ri(2), 73, ri(4)); if (rnd() < 0.5) w(74, ri(2), 40, pick([0, 2.5]), 41, pick([0, 9])); const n = 1 + ri(4), z = rnd() < 0.3, tilt = rnd() < 0.5;
+          for (let k = 0; k < n; k++) { w(10, num(), 20, num()); if (z) w(30, tilt ? num() : 4); } if (rnd() < 0.6) w(340, ann.length && rnd() < 0.8 ? pick(ann) : pick(['0', 'EEE'])); if (rnd() < 0.5) w(211, 1, 221, 0, 212, num(), 222, num(), 213, num(), 223, num()); if (rnd() < 0.1) w(230, -1); ov();
+        },
+        ATTDEF: () => attr(true),
+        INSERT: () => { w(2, pick(['K1', 'k1', 'Không'])); if (rnd() < 0.9) w(66, 1); w(10, num(), 20, num()); if (rnd() < 0.2) w(30, num()); if (rnd() < 0.5) w(41, pick([1, -1, 2.5]), 42, pick([1, -2])); if (rnd() < 0.5) w(50, num()); if (rnd() < 0.1) w(70, 2, 71, 1, 44, 10); if (rnd() < 0.1) w(230, -1); },
+        MTEXT: () => w(10, num(), 20, num(), 40, 2.5, 71, 1, 1, 'chú thích'),
+      };
+      const head = (ty) => { const H = (h++).toString(16).toUpperCase(); w(0, ty, 5, H, 100, 'AcDbEntity', 8, pick(['0', 'A'])); if (rnd() < 0.2) w(62, pick([0, 1, 256, 7])); if (rnd() < 0.1) w(370, 30); if (rnd() < 0.1) w(48, 2); if (rnd() < 0.1) w(6, 'hidden'); return H; };
+      const ent = (ty) => { const H = head(ty); if (ty === 'MTEXT') ann.push(H); if (rnd() < 0.05) w(67, 1); if (rnd() < 0.03) w(60, 1); T[ty](); if (ty === 'INSERT') { for (let k = ri(4); k > 0; k--) { head('ATTRIB'); attr(false); } w(0, 'SEQEND', 5, (h++).toString(16)); } };
+      const L = (a, b, c, d, col) => { w(0, 'LINE', 5, (h++).toString(16), 8, '0'); if (col) w(62, col); w(10, a, 20, b, 11, c, 21, d); };
+      w(0, 'SECTION', 2, 'BLOCKS');
+      w(0, 'BLOCK', 2, 'Mui', 10, 0, 20, 0); L(-1, -1, 1, 1); w(0, 'ENDBLK');
+      w(0, 'BLOCK', 2, '*D1', 10, 0, 20, 0); L(0, 0, 0, 9, 3); L(0, 9, 20, 9); w(0, 'SOLID', 8, '0', 10, 0, 20, 9, 11, 2, 21, 9.3, 12, 2, 22, 8.7, 13, 2, 23, 8.7, 0, 'MTEXT', 8, '0', 62, 2, 10, 10, 20, 10, 40, 2.5, 71, 5, 1, '20', 0, 'ENDBLK');
+      w(0, 'BLOCK', 2, '*D2', 10, 0, 20, 0); L(0, 0, 5, 5); for (const x of [0, 9]) w(0, 'INSERT', 8, '0', 2, x ? 'Mui' : '_Oblique', 10, x, 20, 0, 41, 3, 42, 3); w(0, 'INSERT', 8, '0', 2, 'Mui', 10, 5, 20, 0, 41, 3, 42, 3, 0, 'TEXT', 8, '0', 10, 1, 20, 1, 40, 2.5, 1, 'x', 0, 'ENDBLK');
+      w(0, 'BLOCK', 2, '*D3', 10, 0, 20, 0, 0, 'POINT', 8, 'Defpoints', 10, 0, 20, 0, 0, 'ENDBLK', 0, 'BLOCK', 2, 'K1', 10, 0, 20, 0); for (let k = 0; k < n / 5; k++) ent(pick(['ATTDEF', 'DIMENSION', 'LEADER', 'MTEXT']));
+      w(0, 'ENDBLK', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES'); for (let k = 0; k < n; k++) ent(pick(['DIMENSION', 'DIMENSION', 'LEADER', 'INSERT', 'ATTDEF', 'MTEXT'])); w(0, 'ENDSEC', 0, 'EOF'); return o.join('\n') + '\n';
+    };
+    const dump = (d) => JSON.stringify([d.model, d.layouts, d.syms, Object.fromEntries(Object.entries(d.blocks).map(([k, b]) => [k, b.ents]))], (k, v) => (typeof v === 'number' && !isFinite(v) ? String(v) : v));
+    const both = (u) => [false, true].map((on) => { CAD.DXF.ENT_RS = on; try { const q = new CAD.Doc(), st = CAD.DXF.load(q, u); return [q, dump(q) + JSON.stringify(st)]; } finally { delete CAD.DXF.ENT_RS; } });
+    const cnt = {}; for (const [nds, guong] of [[1, false], [3, true]]) {
+      const txt = make(1500, nds, guong), [[a, A], [, B]] = both(txt); let i = 0; while (i < A.length && A[i] === B[i]) i++;
+      ok(A === B && a.model.length > 900, `DXF ngẫu nhiên 1500 đối tượng, ${nds} kiểu kích thước: Rust dựng giống JS` + (A === B ? '' : ' — JS ' + A.slice(Math.max(0, i - 300), i + 80) + ' ## RS ' + B.slice(Math.max(0, i - 40), i + 80)));
+      for (const x of CAD.DXF.parse(txt, null, { ents: true }).entities) if (x.e) { const k = x.type === 'INSERT' ? (x.e._attW ? 'INSERT có thuộc tính' : '') : x.type === 'DIMENSION' ? x.e.dt : x.type; cnt[k] = (cnt[k] || 0) + 1; }
+    }
+    ok(['linear', 'aligned', 'angular', 'radius', 'diameter', 'LEADER', 'ATTDEF', 'INSERT có thuộc tính'].every((k) => cnt[k] > 40), 'Rust dựng đủ các loại mới ' + JSON.stringify(cnt));
+    for (const v of ['AC1015', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, make(250, 3, false)); const [[, x], [, y]] = both(CAD.DWG.write(q, { version: v })); ok(x === y && x.length > 10000, 'DWG ' + v + ': Rust dựng giống JS'); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

@@ -37,6 +37,7 @@ Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`,
 | **Giai đoạn 7** — Lệnh nặng trên đa tuyến | `js/ploffset.js` (OFFSET mới) + sửa JS (`commands.js`: TRIM, EXTEND, BREAK) | OFFSET đa tuyến 20 000 đỉnh: trước lệch tới 0,5 (d = 0,5) và không ra gì với d = 4/12; nay đúng một mảnh, không chỗ nào gần hơn d (sai số ~1e-11), không tự cắt, 2–3 s. TRIM đa tuyến 20 000 đỉnh: 200 s → 0,33 s, cắt qua đỉnh như AutoCAD. EXTEND và BREAK làm được đa tuyến; EXTEND tìm biên qua chỉ mục |
 | **Giai đoạn 8, phần 1** — Dựng đối tượng từ tệp DXF/DWG | `rust/dwgread/src/ent.rs` | LINE, CIRCLE, ARC, LWPOLYLINE, POINT, SOLID, TRACE, 3DFACE, ELLIPSE, TEXT: 71–98 % số đối tượng của các tệp mẫu. Đọc và dựng (node, trung vị 3 lần): 213 → 116 ms, 692 → 599 ms, 2,07 → 1,97 s, 2,06 → 1,84 s, DXF 1,42 → 1,24 s. Bản vẽ nạp xong giống hệt bản JS trên 23 tệp và 3.000 đối tượng ngẫu nhiên |
 | **Giai đoạn 8, phần 2** — MTEXT, INSERT, SPLINE, HATCH | `rust/dwgread/src/ent.rs` | Rust nay dựng 89–99,8 % số đối tượng của các tệp mẫu. Đọc và dựng, so với để JS dựng tất cả (node, trung vị 3 lần, đo cùng lúc): 274 → 167 ms, 879 → 694 ms, 2,67 → 2,49 s, 3,43 → 2,60 s, DXF 2,93 → 2,00 s (máy lúc đo chậm hơn lần đo phần 1). Bản vẽ nạp xong giống hệt bản JS trên 23 tệp và 2.400 đối tượng ngẫu nhiên |
+| **Giai đoạn 8, phần 3** — DIMENSION, LEADER, ATTDEF, INSERT có thuộc tính | `rust/dwgread/src/ent.rs` | Rust nay dựng 92,4–99,9 % số đối tượng của các tệp mẫu. Đọc và dựng, so với để JS dựng tất cả (node, trung vị 3 lần, đo cùng lúc): 214 → 107 ms, 685 → 559 ms, 2,04 → 1,78 s, 2,09 → 1,66 s, DXF 1,49 → 1,17 s. Bản vẽ nạp xong giống hệt bản JS trên 23 tệp và 3.000 đối tượng ngẫu nhiên |
 
 ## Các giai đoạn tiếp theo
 
@@ -49,7 +50,7 @@ Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`,
 | 5 | ~~Mặt cắt: dò biên~~ — xong (xem trên); vùng chẵn–lẻ và cắt mẫu cho GPU đã ở Rust từ trước, phần vẽ canvas giữ JS | | |
 | 6 | ~~Ghi DXF/DWG~~ — xong (xem trên); phần mã hoá bit DWG cũng đã chuyển sang Rust ở bản 1.6.7 | | |
 | 7 | ~~Lệnh nặng: OFFSET, TRIM, EXTEND, BREAK~~ — xong (xem trên), vẫn JS; FILLET cạnh cung của đa tuyến còn thiếu | | |
-| 8 | Dựng đối tượng từ tệp — phần 1, 2 xong (xem trên). Còn lại: DIMENSION, LEADER, POLYLINE cũ, INSERT có thuộc tính / khối động, spline đi qua điểm… | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
+| 8 | Dựng đối tượng từ tệp — phần 1, 2, 3 xong (xem trên). Còn lại: hình khối *D của kích thước, POLYLINE cũ, khối động, spline đi qua điểm, đối tượng nghiêng… | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
 | 9 | Hình học: elip, spline, OFFSET, OVERKILL | `js/curves.js`, `ploffset.js`… | Phần tính toán thuần, dễ đối chiếu |
 | 10 | Khối động, mặt cắt, chia nét GPU | | |
 | 11 | Bộ giải ràng buộc, bộ ghi DXF 2018 | `js/constraint.js`, `js/dxf2018.js` | |
@@ -188,6 +189,8 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
   nghiêng / soi gương / lộn ngược, elip có tỉ số trục trên 1, giá trị hỏng. Rust quyết định trước khi ghi byte đầu tiên.
 - Vẫn để JS ở phần 2: MTEXT có nền hoặc nhiều cột, INSERT có thuộc tính / từ điển mở rộng (khối động, XCLIP) / khối vô danh / nhiều hàng cột, spline đi qua điểm
   (dựng bằng `Curves.fitAcad`), HATCH gradient hoặc soi gương. Lượng giác gọi hàm của JS nên trùng từng bit; gốc mẫu tô tách ở JS (`Hatch.splitOrigin`, cần thư viện mẫu).
+- Vẫn để JS ở phần 3: kích thước tọa độ / góc 3 điểm, chữ kích thước bắt đầu bằng `<>` (nhận dạng dung sai), thuộc tính nhiều dòng hoặc soi gương; hình khối *D gắn vào kích thước
+  (`attachDimBlock`) vì cần các khối đã đọc.
 - `CAD.DXF.parse` / `CAD.DWG.parse` vẫn trả bản ghi như cũ; chỉ `load` xin đối tượng dựng sẵn (`{ ents: true }`). `CAD.DXF.ENT_RS = false` để JS dựng tất cả
   (đối chiếu).
 - Đối tượng dựng sẵn chỉ được lấy thẳng một lần; khối nổ ra nhiều lần và phần xem trước tờ giấy nhận bản sao.

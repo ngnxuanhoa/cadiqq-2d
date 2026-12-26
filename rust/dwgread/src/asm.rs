@@ -675,8 +675,9 @@ fn w_ents<'a>(out: &mut Out, l: &'a [Rec], x: &X, b: &mut Option<Builder<'a>>) {
     out.u8(3); out.u32(l.len() as u32);
     for r in l {
         if let Some(b) = b {
-            let g = r.g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }));
-            if r.attribs.as_ref().is_none_or(|a| a.is_empty()) && r.sf.is_none() && b.emit(r.tys.as_deref().unwrap_or(r.ty), g, &mut DwgSink { out }) { continue; }
+            let it = |r: &'a Rec| r.g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }));
+            let ats: Vec<_> = r.attribs.iter().flatten().map(it).collect();
+            if r.sf.is_none() && b.emit(r.tys.as_deref().unwrap_or(r.ty), it(r), &ats, &mut DwgSink { out }) { continue; }
         }
         w_rec(out, r, x);
     }
@@ -1012,6 +1013,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let mut bld = if conv { Some(Builder::new()) } else { None };
     if let Some(b) = bld.as_mut() { // kiểu chữ nghiêng, soi gương, lộn ngược
         for (k, v) in &styles.list { if v[0] > 0.0 && v[0] != 1.0 { b.widths.insert(k.clone(), v[0]); } }
+        b.set_dims(misc.iter().filter(|(_, o)| gtype(o) == "DIMSTYLE").map(|(_, o)| match Cell::U(&name_of(o)).trim() { Cell::U(t) => t.to_vec(), _ => Vec::new() }).filter(|n| !n.is_empty()).collect());
         for (_, o) in misc.iter().filter(|(_, o)| gtype(o) == "STYLE") {
             if gnum(o, K::obl) != 0.0 || i32of(gnum(o, K::fl)) & 6 != 0 { let n = upper(&name_of(o)); if let Cell::U(t) = Cell::U(&n).trim() { b.special.insert(t.to_vec()); } b.special.insert(n); }
         }
