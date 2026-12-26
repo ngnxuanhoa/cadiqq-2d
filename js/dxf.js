@@ -1546,7 +1546,22 @@
     // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
     for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
     const nCons = (r.dynObjs || []).some((o) => o.type === 'ACDBASSOC2DCONSTRAINTGROUP' || o.type === 'ACDBASSOCVARIABLE'), consVid = consKidV; const noteVid = (rec, e) => { const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); if (q.length === e.pts.length) consVid.set(e, q); }; // mã đỉnh: ràng buộc hình học trỏ tới cạnh đa tuyến
-    let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length, peek = opts && opts.peek && !(h.$TILEMODE && pi(h.$TILEMODE[70]) === 0) ? opts.peek : null; // hiện dần trong lúc đọc (bản vẽ mở ở không gian mô hình)
+    const LY = CAD.Layout, PS = CAD.PageSetup;
+    const loInfo = {}; // tên khối không gian giấy → đối tượng LAYOUT
+    for (const lo of r.layoutObjs) { const bn = r.blockRecords[lo.br]; if (lo.tab !== -1 && bn && /^\*PAPER_SPACE/.test(bn)) loInfo[bn] = lo; }
+    const loSize = (lo) => (lo && lo.w > 0 && lo.h > 0 ? (lo.rot === 1 || lo.rot === 3 ? { w: lo.h, h: lo.w } : { w: lo.w, h: lo.h }) : null);
+    /** Bản vẽ mở ở trang in: đưa tờ giấy, đối tượng trên giấy và khung nhìn sang trước (chuyển thử, sẽ chuyển lại khi dựng layout). false: không có gì để hiện */
+    const peekPaper = () => {
+      const lo = loInfo['*PAPER_SPACE'], recs = r.entities.filter((q) => pi(gv(q, 67, '0')) === 1 && !(q.type === 'VIEWPORT' && pi(gv(q, 69, '0')) === 1)), sz = loSize(lo); if (!recs.length || !sz) return false;
+      const un = Object.assign({}, ctx.unsupported), had = new Set(Object.keys(doc.blocks)), L = [];
+      try {
+      for (const q of recs) for (const e of convert(q, ctx)) { if (e._frzH && !e.frz) e.frz = e._frzH.map((z) => ctx.layerByH.get(z)).filter(Boolean); L.push(e); }
+      let b = G.bboxEmpty(); for (const e of L) if (e.type !== 'insert' && e.type !== 'dim') b = G.bboxUnion(b, E.bbox(e, doc));
+      const S = { w: sz.w, h: sz.h }; if (lo.ps) Object.assign(S, LY.sheetFromPlot(lo.ps, sz.w, sz.h, lo.rot || 0, G.bboxValid(b) ? b : null)); peek.paper(LY.sheet(S), L); return true;
+      } finally { for (const k of Object.keys(ctx.unsupported)) if (k in un) ctx.unsupported[k] = un[k]; else delete ctx.unsupported[k]; for (const k of Object.keys(doc.blocks)) if (!had.has(k)) delete doc.blocks[k]; } // chuyển thử không để lại gì (khối ẩn *U, số đếm)
+    };
+    let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length; let peek = (opts && opts.peek) || null; // hiện dần trong lúc đọc
+    if (peek && h.$TILEMODE && pi(h.$TILEMODE[70]) === 0) try { if (!peekPaper()) peek = null; } catch (err) { peek = null; }
     for (const rec of r.entities) {
       if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');
       if (pi(gv(rec, 67, '0')) === 1) { paperRecs.push(rec); continue; }
@@ -1554,15 +1569,11 @@
       for (const e of convert(rec, ctx)) {
         if (e.color === 'BYBLOCK') e.color = 7;
         if (e.type === 'pline' && e.pts.length < 2) continue;
-        doc.add(e, true); count++; if (peek) peek(e);
+        doc.add(e, true); count++; if (peek) peek.add(e);
         if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
       }
     }
     // Không gian giấy → layout
-    const LY = CAD.Layout, PS = CAD.PageSetup;
-    const loInfo = {}; // tên khối không gian giấy → đối tượng LAYOUT
-    for (const lo of r.layoutObjs) { const bn = r.blockRecords[lo.br]; if (lo.tab !== -1 && bn && /^\*PAPER_SPACE/.test(bn)) loInfo[bn] = lo; }
-    const loSize = (lo) => (lo && lo.w > 0 && lo.h > 0 ? (lo.rot === 1 || lo.rot === 3 ? { w: lo.h, h: lo.w } : { w: lo.w, h: lo.h }) : null);
     { const ms = r.layoutObjs.find((x) => x.tab !== -1 && /^MODEL$/i.test(x.name)), S = PS.from(ms); let q = plotOf(ms); if (!PS.blank(S) && S.w > 0 && S.h > 0 && !(S.dev === PS.NONE && S.t === 0 && !S.n)) q = Object.assign(q || {}, { plot: PS.strip(S) }); if (q) doc.msPlot = q; else delete doc.msPlot; }
     { const N = r.layoutObjs.filter((x) => x.tab === -1).map((x) => PS.from(x)).filter((S) => S && S.n); if (N.length) doc.pageSetups = N; else delete doc.pageSetups; } // thiết lập trang có tên
     const makeLayout = (recs, name, size, lo) => {

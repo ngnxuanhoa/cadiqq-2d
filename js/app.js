@@ -559,11 +559,12 @@
       })();
       this.startGen('GRIP', gen);
     }
+    /** Hệ số phóng của một nấc con lăn */
+    wheelK(ev) { return Math.pow(1 + 0.0015 * (this.opt.zoomK / 60), -ev.deltaY * (ev.deltaMode === 1 ? 33 : 1) * (this.opt.zoomRev ? -1 : 1)); }
     onWheel(ev) {
       ev.preventDefault();
       const r = this.view.canvas.getBoundingClientRect();
-      const f = Math.pow(1 + 0.0015 * (this.opt.zoomK / 60), -ev.deltaY * (ev.deltaMode === 1 ? 33 : 1) * (this.opt.zoomRev ? -1 : 1));
-      this.view.zoomAt(ev.clientX - r.left, ev.clientY - r.top, f);
+      this.view.zoomAt(ev.clientX - r.left, ev.clientY - r.top, this.wheelK(ev));
       this.onMouseMove(ev);
     }
 
@@ -740,7 +741,7 @@
         this.print((own ? 'Không đọc được file DWG: ' : 'Không đọc được file DXF: ') + msg + (own && !native ? ' — hãy dùng bản cài đặt CADIQQ (có ODA dự phòng) hoặc chuyển sang DXF.' : ''), 'err'); return null;
       };
       if (this.loading) { this.print(CAD.t(`Đang mở "${this.loading.name}", chờ xong hoặc bấm Huỷ.`), 'err'); return Promise.resolve(null); }
-      const t0 = performance.now();
+      const t0 = performance.now(); this._peekView = null;
       const bg = opts.worker != null ? opts.worker : u8.length >= App.WORKER_MIN && typeof Worker !== 'undefined';
       const done = (st) => { this.afterLoad(st, name, path, fromDwg, t0); return st; };
       const sync = () => {
@@ -766,17 +767,17 @@
         let w = this._spare; this._spare = null; if (w) w.onerror = null;
         if (!w) try { w = new Worker('js/dxfworker.js'); } catch (e) { reject(e); return; }
         setTimeout(() => this.warmWorker(), 4000); // luồng dự phòng cho lần mở sau
-        const box = this.ui.loadingBox ? this.ui.loadingBox(name, () => { finish(); reject({ cancel: true }); }) : null;
+        const box = this.ui.loadingBox ? this.ui.loadingBox(name, () => { finish(); this._peekView = null; reject({ cancel: true }); }) : null;
         let geo = CAD.Geo && !CAD.Geo.off ? new CAD.Geo.Pair(w) : null; // dựng hình bao, đỉnh GPU cùng luồng đọc tệp
         let pre = null; // hình sơ bộ hiện dần trong lúc đọc
-        const finish = () => { if (pre) pre.close(); if (geo) geo.kill(); if (this.loading && this.loading.shx && this.loading.old === this.doc) { if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
+        this._peekView = null; const finish = () => { if (pre) { this._peekView = pre.view(); pre.close(); } if (geo) geo.kill(); if (this.loading && this.loading.shx && this.loading.old === this.doc) { if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } try { w.terminate(); } catch (e) { /* bỏ qua */ } this.loading = null; if (box) box.close(); if (this.view.hold) { this.view.hold = false; this.view.redraw(); } };
         this.loading = { name, worker: w, path: path || '', old: this.doc };
         const parts = { meta: null, blocks: {}, model: [] }; let started = false;
         const stage = { read: 'Đọc file', convert: 'Chuyển đối tượng', send: 'Nạp vào bản vẽ' };
         w.onmessage = (ev) => {
           const m = ev.data; started = true;
           try {
-            if (m.t === 'pre') { if (!pre && box && box.host && CAD.Peek && !this.noPeek) pre = new CAD.Peek.Painter(box.host, this.view.bg, this.view.lightBg); if (pre) pre.add(m.F, m.o); }
+            if (m.t === 'pre') { if (!pre && box && box.host && CAD.Peek && !this.noPeek) pre = new CAD.Peek.Painter(box.host, this.view.bg, this.view.lightBg, { paperBg: this.view.bgPaper, wheel: (e) => this.wheelK(e) }); if (pre) pre.add(m.F, m.o, m.P); }
             else if (m.t === 'progress') { if (box) box.set(m.p, CAD.t(stage[m.s] || m.s)); }
             else if (m.t === 'meta') { parts.meta = JSON.parse(m.json); if (geo) geo.begin(parts.meta); }
             else if (m.t === 'block') parts.blocks[m.n] = JSON.parse(m.json);
@@ -836,7 +837,7 @@
       this.loadImages(this.doc);
       this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
       this.crumb('đã mở ' + name);
-      this.selection.clear(); this.view.zoomExtents(); this.updateTitle(); this.ui.refreshAll();
+      this.selection.clear(); this.view.zoomExtents(); { const p = this._peekView, V = this.view; this._peekView = null; if (p) { V.pushView(); V.scale = p.s; V.ox = p.ox; V.oy = p.oy; V.afterViewChange(); V.redraw(); } } this.updateTitle(); this.ui.refreshAll();
       clearTimeout(this._asT); this._asPending = true; this._asT = setTimeout(() => this.autosave(), 1500); // ghi tham chiếu file (khởi động lại thì mở lại)
       if (fromDwg) {
         const DV = { AC1012: 'R13', AC1014: 'R14', AC1015: '2000', AC1018: '2004', AC1021: '2007', AC1024: '2010', AC1027: '2013', AC1032: '2018' };
