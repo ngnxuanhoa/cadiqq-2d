@@ -1,12 +1,12 @@
 /* CADIQQ 2D - OVERKILL: xoá đối tượng trùng, gộp các đoạn thẳng, cung chồng nhau hoặc nối tiếp nhau, dọn đa tuyến.
    Quy tắc đo từ AutoCAD 2027: đoạn nằm trọn trong đoạn khác thì bỏ; chồng một phần thì kéo dài đoạn bắt đầu trước (cạnh giữa của đa tuyến:
-   tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn). */
+   tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn); spline cùng một đường ghép lại thành một. */
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E, TAU = G.TAU;
   const DEF = { tol: 1e-6, ignore: [], pl: true, part: true, end: true, keep: false, assoc: true };
   const PROPS = { Color: ['color'], LAyer: ['layer'], Ltype: ['lt'], ltScale: ['lts'], LWeight: ['lw'], TRansparency: ['tr'] };
-  const GEO = { line: ['p1', 'p2'], arc: ['c', 'r', 'a1', 'a2'], circle: ['c', 'r'], ellipse: ['c', 'maj', 'ratio', 't1', 't2'], pline: ['pts', 'closed'] }, SKIP = new Set(['id', 'bg', 'bsig', 'type']);
+  const GEO = { line: ['p1', 'p2'], arc: ['c', 'r', 'a1', 'a2'], circle: ['c', 'r'], ellipse: ['c', 'maj', 'ratio', 't1', 't2'], pline: ['pts', 'closed'] }, SKIP = new Set(['id', 'bg', 'bsig', 'type']), SPG = ['deg', 'knots', 'ctrl', 'w', 'fit', 'kp', 't0', 't1', 'closed', 'periodic'];
   const flat = (v) => v == null || /^bylayer$/i.test(v) ? '' : v;
   /** Khoá thuộc tính (không gồm hình): chỉ đối tượng cùng khoá mới được so */
   function propKey(e, ign, geo) { const o = []; for (const k of Object.keys(e).sort()) { if (SKIP.has(k) || ign.has(k) || (geo && geo.includes(k))) continue; const v = flat(e[k]); if (v !== '' && v !== false) o.push(k, v); } return JSON.stringify(o); }
@@ -142,6 +142,21 @@
       }
     }
     solve(0); if (o.end) solve(1);
+    /* Spline nằm trên cùng một đường: bỏ đường nằm trọn, ghép đường chồng một phần hoặc nối liền nhau. AutoCAD chỉ xoá spline trùng hẳn */
+    {
+      const M = new Map(); for (const { e, i } of info) if (e.type === 'spline' && !gone.has(e.id) && flatZ(e)) { const k = propKey(e, ign, SPG); if (!M.has(k)) M.set(k, []); M.get(k).push({ e, g: e, i, fix: pin.has(e.id), b: E.bbox(e) }); }
+      for (const Q of M.values()) {
+        if (Q.length < 2) continue; const T = new CAD.RTree(); T.load(Q.map((s, j) => ({ ...s.b, j })));
+        const pts = (s) => (s.pg === s.g ? s.pts : ((s.pg = s.g), (s.pts = CAD.Curves.sSamples(s.g).pts))), z = (s) => Math.hypot(s.b.maxx - s.b.minx, s.b.maxy - s.b.miny);
+        const on = (p, s) => { const m = tol + 0.005 * z(s), b = s.b; if (p.x < b.minx - tol || p.x > b.maxx + tol || p.y < b.miny - tol || p.y > b.maxy + tol) return false; const L = pts(s); for (let i = 1; i < L.length; i++) if (G.distToSeg(p, L[i - 1], L[i]) <= m) return true; return false; }; // xét thô theo dây cung
+        const may = (s, t) => { const P = pts(s), R = pts(t); let n = 0; for (const [L, x] of [[P, t], [R, s]]) for (const p of [L[0], L[L.length - 1]]) if (on(p, x)) n++; return n > 1; }; // chung đường thì ít nhất hai đầu mút nằm trên đường kia
+        const pair = (s, t) => { if ((s.fix && t.fix) || !may(s, t)) return false; const r = CAD.Curves.uniteSp(s.g, t.g, tol, { part: o.part && !s.fix && !t.fix, end: o.end && !s.fix && !t.fix }); if (!r) return false; const lose = (x) => { x.dead = true; gone.add(x.e.id); res.over++; };
+          if (r.in) { if (!o.part && r.in !== 'ab') return false; const x = r.in === 'a' ? s : r.in === 'b' ? t : s.fix ? t : t.fix ? s : s.i < t.i ? t : s; if (x.fix) return false; lose(x); return true; }
+          const [k, x] = s.i < t.i ? [s, t] : [t, s]; lose(x); const g = E.clone(k.g); for (const q of SPG) delete g[q]; k.g = Object.assign(g, r.s); k.b = E.bbox(k.g); k.mod = true; T.insert({ ...k.b, j: Q.indexOf(k) }); return true; };
+        for (let i = 0; i < Q.length; i++) for (let hit = true; hit && !Q[i].dead;) { hit = false; const b = Q[i].b; for (const c of T.search({ minx: b.minx - tol, miny: b.miny - tol, maxx: b.maxx + tol, maxy: b.maxy + tol })) { const t = Q[c.j]; if (c.j === i || t.dead || Q[i].dead) continue; if (pair(Q[i], t)) { hit = true; break; } } }
+        for (const s of Q) if (s.mod && !s.dead) res.set.push([s.e.id, s.g]);
+      }
+    }
     /* 4. Ghi kết quả */
     const base = (s) => { const b = {}; for (const k in s.e) if (k !== 'id' && !(GEO[s.e.type] || []).includes(k) && k !== 'ltgen') b[k] = s.e[k]; return E.clone(b); };
     const shape = (s) => (s.k === 'L' ? { type: 'line', p1: { x: s.a.x, y: s.a.y }, p2: { x: s.b.x, y: s.b.y } } : s.k === 'E' ? { type: 'ellipse', c: { ...s.c }, maj: s.mf ? { x: -s.maj.x, y: -s.maj.y } : { ...s.maj }, ratio: s.q / s.r, ...(s.w >= TAU - 1e-9 ? { t1: 0, t2: TAU } : { t1: G.normAng(s.s - (s.mf ? Math.PI : 0)), t2: G.normAng(s.s + s.w - (s.mf ? Math.PI : 0)) }) } : s.circle ? { type: 'circle', c: { ...s.c }, r: s.r } : { type: 'arc', c: { ...s.c }, r: s.r, a1: G.normAng(s.s), a2: G.normAng(s.s + s.w) });

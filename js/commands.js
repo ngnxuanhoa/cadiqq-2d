@@ -929,7 +929,7 @@
     let n1 = n0; cad.commit('OVERKILL', () => { for (let k = 0; ; k++) { const had = new Set(d.entities.map((e) => e.id)); O.apply(d, r); const neu = r.add.length ? d.entities.filter((e) => !had.has(e.id)).map((e) => e.id) : []; ids = [...ids.filter((id) => d.get(id)), ...neu]; if (k > 2 || ids.length > 30000) break; r = O.run(ids.map((id) => d.get(id)), o, d); if (!r.del.length && !r.set.length && !r.add.length) break; dup += r.dup; over += r.over; } n1 = ids.length; });
     cad.print(CAD.t(`Đã xoá ${dup} đối tượng trùng, gộp ${over} đoạn chồng hoặc nối tiếp: còn ${n1} trong ${n0} đối tượng.`), 'ok');
   }
-  const okDesc = 'Xoá đối tượng trùng, gộp đoạn thẳng, cung, cung elip chồng nhau hoặc nối tiếp, dọn đa tuyến';
+  const okDesc = 'Xoá đối tượng trùng, gộp đoạn thẳng, cung, cung elip, spline chồng nhau hoặc nối tiếp, dọn đa tuyến';
   function* overkillCmd(cad, dlg) {
     if (cad.ui) okLoad();
     const O = CAD.Overkill, o = okOpt, all = (yield S()) || []; let ids = editableIds(cad, all); if (!ids.length) return; if (all.length > ids.length) cad.print(`Bỏ qua ${all.length - ids.length} đối tượng trên layer khoá.`);

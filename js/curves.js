@@ -679,6 +679,46 @@
     for (let i = 0; i < n; i++) { const u = i * h, v = (i + 1) * h, A = pt(u), B = pt(v), a = d(u), b = d(v); knots.push(u, u, u); ctrl.push({ x: A.x + a.x * f, y: A.y + a.y * f }, { x: B.x - b.x * f, y: B.y - b.y * f }, B); w.push(w1, w1, 1); }
     knots.push(sw, sw, sw, sw); return { deg: 3, knots, ctrl, w };
   }
+  /* ================= Ghép hai spline nằm trên cùng một đường (OVERKILL) ================= */
+  /** Tham số trên s gần p nhất và khoảng cách: sParam rồi Newton */
+  function onSp(s, p) {
+    const [a, b] = sDom(s); let u = sParam(s, p); for (const x of [a, b]) if (G.dist(sPt(s, x), p) < G.dist(sPt(s, u), p)) u = x;
+    for (let k = 0; k < 6; k++) { const q = sPt(s, u), d = sD(s, u), l = G.dot(d, d); if (!(l > 0)) break; const v = Math.min(b, Math.max(a, u + G.dot(G.sub(p, q), d) / l)); if (!(G.dist(sPt(s, v), p) < G.dist(q, p))) break; u = v; }
+    return { u, d: G.dist(sPt(s, u), p) };
+  }
+  /** Bỏ bớt nút u khi hình không đổi quá tol; trả về { s, m }: spline và số lần lặp còn lại của u */
+  function dropKnot(s, u, tol) {
+    const p = s.deg; let k = s.knots.slice(), H = s.ctrl.map((q, i) => { const w = s.w ? s.w[i] : 1; return [q.x * w, q.y * w, w]; }), m = k.filter((x) => x === u).length; const eq = (a, b) => Math.hypot(a[0] / a[2] - b[0] / b[2], a[1] / a[2] - b[1] / b[2]) <= tol && Math.abs(a[2] / b[2] - 1) <= 1e-7;
+    while (m > 0) {
+      const K = k.slice(); K.splice(K.lastIndexOf(u), 1); let i = K.length - 1; while (i > 0 && K[i] > u) i--; const Q = []; for (let j = 0; j <= i - p; j++) Q[j] = H[j]; for (let j = i; j + 1 < H.length; j++) Q[j] = H[j + 1];
+      const A = (j) => (u - K[j]) / (K[j + p] - K[j]); let lo = i - p + 1, hi = i; // H[j] = (1 − A)·Q[j−1] + A·Q[j]: giải từ hai phía, phương trình còn lại để kiểm
+      while (lo < hi && A(lo) >= 0.5) { const a = A(lo); Q[lo] = H[lo].map((h, c) => (h - (1 - a) * Q[lo - 1][c]) / a); lo++; } while (hi > lo) { const a = A(hi); Q[hi - 1] = H[hi].map((h, c) => (h - a * Q[hi][c]) / (1 - a)); hi--; }
+      const a = A(lo), r = [0, 1, 2].map((c) => (1 - a) * Q[lo - 1][c] + a * Q[lo][c]); if (!Q.every((q) => q[2] > 0) || !eq(r, H[lo])) break; k = K; H = Q; m--;
+    }
+    const o = { deg: p, knots: k, ctrl: H.map((h) => ({ x: h[0] / h[2], y: h[1] / h[2] })) }; if (s.w) o.w = H.map((h) => h[2]); return { s: o, m };
+  }
+  /** Bản hở đầy đủ nút hai đầu của spline, chỉ còn phần hình */
+  function plainSp(e) { const s = { deg: e.deg, knots: e.knots.slice(), ctrl: e.ctrl.map((q) => ({ x: q.x, y: q.y })) }; if (e.w) s.w = e.w.slice(); const k = s.knots, p = s.deg, n = s.ctrl.length; if (k[0] === k[p] && k[n] === k[n + p]) return s; const [a, b] = sDom(s); return subCurve(s, a, b); }
+  /** a, b: spline. Trả về null (không chung đường), { in: 'a' | 'b' | 'ab' } (đường nào nằm trọn trên đường kia) hoặc { s }: spline phủ cả hai.
+   *  o.part: ghép khi chồng một phần; o.end: ghép khi chạm đầu mà nối liền như một đường (cùng độ cong, không gãy) */
+  function uniteSp(a, b, tol, o) {
+    let A = plainSp(a), B = plainSp(b); if (!A || !B) return null; const ends = (s) => { const [u, v] = sDom(s); return [sPt(s, u), sPt(s, v)]; };
+    const cover = (s, u, v, t) => { const [x, y] = sDom(s), W = [...new Set(s.knots.filter((z) => z > u && z < v))], L = [u, ...W, v]; for (const f of [0.5, 0.21, 0.79, 0.07, 0.35, 0.65, 0.93, 0]) for (let i = 0; i + 1 < L.length; i++) if (onSp(t, sPt(s, L[i] + (L[i + 1] - L[i]) * f)).d > tol) return false; return onSp(t, sPt(s, v)).d <= tol; }; // mọi điểm của s trong [u, v] nằm trên t
+    const D = (s) => sDom(s), whole = (s, t) => ends(s).every((p) => onSp(t, p).d <= tol) && cover(s, ...D(s), t), ia = whole(A, B), ib = whole(B, A); if (ia || ib) return { in: ia && ib ? 'ab' : ia ? 'a' : 'b' };
+    if (sClosedGeom(A) || sClosedGeom(B)) return null; while (A && A.deg < B.deg) A = elevate(A); while (B && B.deg < A.deg) B = elevate(B); if (!A || !B) return null;
+    const join = (X, Y) => { // nối Y vào cuối X, tốc độ tham số khớp nhau tại chỗ nối, rồi bỏ nút thừa
+      const u = D(X)[1], v = D(Y)[0], f = G.len(sD(Y, v)) / G.len(sD(X, u)); if (!(f > 1e-9) || !isFinite(f)) return null; const z = { ...Y, knots: Y.knots.map((k) => u + (k - v) * f), ctrl: Y.ctrl.map((q) => ({ ...q })) }; z.ctrl[0] = { ...X.ctrl[X.ctrl.length - 1] }; if (z.w || X.w) { const w = z.w || z.ctrl.map(() => 1), r = (X.w ? X.w[X.w.length - 1] : 1) / w[0]; z.w = w.map((q) => q * r); }
+      const J = joinSplines(X, z); if (!J) return null; if ((X.w || z.w) && !J.w) J.w = J.ctrl.map(() => 1); J.deg = X.deg; const r = dropKnot(J, u, Math.min(tol, 1e-3)); if (r.s.w && r.s.w.every((q) => Math.abs(q / r.s.w[0] - 1) < 1e-12)) delete r.s.w; return r; };
+    const rev = (s) => reverseSpline({ ...s, knots: s.knots.slice(), ctrl: s.ctrl.slice() }), chord = (s, u, v) => { let l = 0, p = sPt(s, u); for (let i = 1; i <= 64; i++) { const q = sPt(s, u + (v - u) * i / 64); l += G.dist(p, q); p = q; } return l; };
+    for (const [X, Y] of [[A, B], [A, rev(B)], [B, A], [rev(B), A]]) {
+      const [x0, x1] = D(X), [y0, y1] = D(Y), E1 = sPt(X, x1), S0 = sPt(Y, y0), q = onSp(Y, E1), r = onSp(X, S0), sp = G.dist(E1, S0);
+      if (sp <= tol) { if (!o.end) continue; const j = join(X, Y); if (j && j.m <= (X.deg > 2 ? 1 : 0)) return { s: j.s, end: true }; continue; }
+      if (!o.part || q.d > tol || r.d > tol || q.u <= y0 || r.u >= x1 || !cover(Y, y0, q.u, X)) continue; const l1 = chord(Y, y0, q.u), l2 = chord(X, r.u, x1); if (!(l1 > 2 * tol) || Math.abs(l1 - l2) > 2 * tol + 2e-3 * l1) continue;
+      let y = y1; { const c = onSp(Y, sPt(X, x0)); if (c.d <= tol && c.u > q.u && c.u < y1 && cover(Y, c.u, y1, X)) y = c.u; } // chồng ở cả hai đầu: khép kín
+      const T = subCurve(Y, q.u, y); if (!T) continue; const j = join(X, T); if (!j) continue; if (y < y1) j.s.ctrl[j.s.ctrl.length - 1] = { ...j.s.ctrl[0] }; return { s: j.s };
+    }
+    return null;
+  }
   /** Đường hở bất kỳ → NURBS cùng hình, bậc ≥ 3 */
   function toNurbs(e) {
     const line = (a, b) => ({ deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: [0, 1, 2, 3].map((i) => ({ x: a.x + (b.x - a.x) * i / 3, y: a.y + (b.y - a.y) * i / 3 })) });
@@ -785,7 +825,7 @@
     return items;
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
-  Object.assign(CV, { exact, tailSpline, growSpline, implied, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
+  Object.assign(CV, { uniteSp, dropKnot, exact, tailSpline, growSpline, implied, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, sD, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
   Object.assign(CV, { ePt, eParam, ePts, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve, basisAll });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */
