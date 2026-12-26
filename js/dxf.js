@@ -34,16 +34,17 @@
   /* ================== ĐỌC ================== */
   /** opt.engine: 'js' | 'rs' (bắt buộc một bộ đọc, để kiểm thử); mặc định Rust (rust/dwgread/src/dxf.rs), chưa sẵn sàng thì báo lỗi; bộ JS chỉ có khi kiểm thử (backup/js).
    *  Bộ đọc Rust trả mã số dạng số (như bộ đọc DWG); convert xử lý được cả chữ lẫn số. */
+  /** opt.ents: loại đơn giản (LINE, CIRCLE, ARC, LWPOLYLINE, TEXT…) do Rust dựng luôn: { type, h: handle, e: đối tượng, pa, et, vid } thay cho { type, g } (rust/dwgread/src/ent.rs) */
   function parse(input, prog, opt) {
     const eng = (opt && opt.engine) || CAD.DXF.engine; // CAD.DXF.engine: chọn bộ đọc cho mọi lần đọc (kiểm thử, đo)
     if (eng !== 'js' && CAD.DWGRS && CAD.DWGRS.readDxf && typeof TextEncoder !== 'undefined') {
-      let r = null;
+      let r = null; const cv = !!(opt && opt.ents);
       try {
-        if (typeof input === 'string') r = CAD.DWGRS.readDxf(new TextEncoder().encode(input), true);
+        if (typeof input === 'string') r = CAD.DWGRS.readDxf(new TextEncoder().encode(input), true, cv);
         else {
           const u8 = input instanceof Uint8Array ? input : new Uint8Array(input);
-          r = CAD.DWGRS.readDxf(u8, false);
-          if (r && r.need) r = CAD.DWGRS.readDxf(new TextEncoder().encode(decodeBytes(u8)), true); // bảng mã khác UTF-8
+          r = CAD.DWGRS.readDxf(u8, false, cv);
+          if (r && r.need) r = CAD.DWGRS.readDxf(new TextEncoder().encode(decodeBytes(u8)), true, cv); // bảng mã khác UTF-8
         }
       } catch (e) { r = null; if (eng === 'rs') throw e; }
       if (r && !r.need) { CAD.DXF.lastEngine = 'rs'; if (prog) prog(0.35, 'read'); return r; }
@@ -113,7 +114,15 @@
   const isCdim = (rec) => rec.type === 'DIMENSION' && String(gv(rec, 8, '')).toUpperCase() === '*ADSK_CONSTRAINTS';
   /** Cờ soi gương (2), lộn ngược (4) khi hiện: của chữ (71) hoặc của kiểu chữ, như AutoCAD */
   const genR = (rec, ctx) => (((pi(gv(rec, 71, '0')) || 0) & 6) | ((ctx && ctx.sgen && ctx.sgen.get((gv(rec, 7, '') || 'STANDARD').trim().toUpperCase())) || 0));
-  function convert(rec, ctx) {
+  /** Bản sao của đối tượng Rust dựng sẵn (khối nổ ra nhiều lần, xem trước tờ giấy): bỏ khoá riêng của định nghĩa khối */
+  const copyE = (e) => { const o = {}; for (const k in e) { const v = e[k]; if (k === 'et' || k === 'bk') continue; o[k] = v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map((q) => (typeof q === 'object' ? Object.assign({}, q) : q)) : Object.assign({}, v); } return o; };
+  const handleOf = (rec) => { if (rec.e) return rec.h; const h = gv(rec, 5); return h ? String(h).trim().toUpperCase() : ''; };
+  const onPaper = (rec) => (rec.e ? rec.pa : pi(gv(rec, 67, '0')) === 1);
+  /** Mã đỉnh của LWPOLYLINE (mã 91); null: không đủ cho mọi đỉnh */
+  const vidsOf = (rec, e) => { if (rec.e) return rec.vid; const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); return q.length && q.length === e.pts.length ? q : null; };
+  /** own: lấy luôn đối tượng dựng sẵn (mỗi bản ghi một lần: mô hình, định nghĩa khối, tờ giấy); không thì trả bản sao */
+  function convert(rec, ctx, own) {
+    if (rec.e) { const e = own ? rec.e : copyE(rec.e); if (ctx.annE && rec.type === 'TEXT') ctx.annE.set(rec.h, e); return [e]; } // Rust đã dựng
     const r = convert0(rec, ctx);
     const zz = r.length && !r[0].zr ? elevOf(rec) : null; if (zz) for (const e of r) { e.zr = zz; const zv = zz[0] !== zz[1] && slopeOf(rec, e); if (zv) e.zv = zv; } // zv: cao độ từng đỉnh (đa tuyến 3D, đường dẫn) hoặc từng đỉnh điều khiển (spline); cao độ [đầu, cuối]: hình vẫn vẽ phẳng, chỉ dùng cho mặt cắt trước/sau của XCLIP
     if (ctx.annE && r.length === 1 && /^(MTEXT|TEXT|INSERT|TOLERANCE)$/.test(rec.type)) ctx.annE.set(String(gv(rec, 5, '')).trim().toUpperCase(), r[0]); // đường dẫn (LEADER) trỏ tới chú thích theo handle
@@ -1462,10 +1471,10 @@
     fix(r.entities); for (const b of Object.values(r.blocks)) fix(b.entities);
   }
   function load(doc, input, opts) {
-    const prog = opts && opts.progress;
+    const prog = opts && opts.progress, ents = CAD.DXF.ENT_RS !== false; // ENT_RS = false: JS dựng mọi đối tượng (kiểm thử, đối chiếu)
     const u8 = typeof input === 'string' ? null : (input instanceof Uint8Array ? input : new Uint8Array(input));
     const dwg = !!(u8 && CAD.DWG && CAD.DWG.isDwg(u8)); // DWG: đọc bằng bộ đọc riêng, cùng cấu trúc bản ghi với DXF
-    const r = dwg ? CAD.DWG.parse(u8, prog) : parse(input, prog);
+    const r = dwg ? CAD.DWG.parse(u8, prog, { ents }) : parse(input, prog, { ents });
     trueNames(r);
     if (prog) prog(0.35, 'convert');
     const acisSrc = () => { // kho ACIS (chỉ dựng khi gặp REGION)
@@ -1515,12 +1524,12 @@
       if (/^\*(MODEL|PAPER)_SPACE/i.test(k) || /^\*D\d/i.test(k)) continue;
       const ents = []; const byRec = []; const byHandle = new Map(), hidden = new Map(), vids = new Map(); let dynDef = null, dynParts = null;
       for (const rec of b.entities) {
-        const xs = rec.type === 'POINT' ? xdata(rec, 'CADIQQ') : null;
+        const xs = rec.type === 'POINT' && !rec.e ? xdata(rec, 'CADIQQ') : null;
         if (xs && /"t":"dyndef"/.test(xs)) { try { dynDef = JSON.parse(xs); } catch (e) { dynDef = null; } continue; } // định nghĩa khối động của CADIQQ
         if (xs && /"t":"dyndefp"/.test(xs)) { try { const q = JSON.parse(xs); (dynParts = dynParts || [])[q.i] = q.s; if (dynParts.filter((x) => x != null).length === q.n) dynDef = JSON.parse(dynParts.join('')); } catch (e) { /* bỏ qua */ } continue; } // (chia nhiều phần)
-        const got = []; for (const e of convert(rec, ctx)) { if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); got.push(e); }
-        if (got.length === 1) { const i = rec.g.findIndex((q) => q[0] === 1001 && q[1] === 'AcDbBlockRepETag'), q = i < 0 ? null : rec.g.slice(i + 1, i + 4).find((x) => x[0] === 1071); if (q && pi(q[1]) >= 0) got[0].et = pi(q[1]); } // số của đối tượng trong khối động
-        byRec.push(got); const hh = gv(rec, 5); if (hh) { const H = String(hh).trim().toUpperCase(); byHandle.set(H, got); if (!got.length && (pi(gv(rec, 60, '0')) === 1 || isCdim(rec))) hidden.set(H, rec); if (rec.type === 'LWPOLYLINE' && got.length === 1) { const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); if (q.length && q.length === got[0].pts.length) vids.set(H, q); } }
+        const got = []; for (const e of convert(rec, ctx, true)) { if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); got.push(e); }
+        if (rec.e) { if (got.length === 1 && rec.et >= 0) got[0].et = rec.et; } else if (got.length === 1) { const i = rec.g.findIndex((q) => q[0] === 1001 && q[1] === 'AcDbBlockRepETag'), q = i < 0 ? null : rec.g.slice(i + 1, i + 4).find((x) => x[0] === 1071); if (q && pi(q[1]) >= 0) got[0].et = pi(q[1]); } // số của đối tượng trong khối động
+        byRec.push(got); const H = handleOf(rec); if (H) { byHandle.set(H, got); if (!got.length && !rec.e && (pi(gv(rec, 60, '0')) === 1 || isCdim(rec))) hidden.set(H, rec); if (rec.type === 'LWPOLYLINE' && got.length === 1) { const q = vidsOf(rec, got[0]); if (q) vids.set(H, q); } }
       }
       const blk = doc.blocks[k] = { name: b.name, base: b.base, ents }; { const x = r.xrefs && r.xrefs[k]; if (x) blk.xref = { path: x.slice(2), ov: x[0] === 'O' }; } // tham chiếu ngoài
       { const u = pi((r.bunits || {})[k]); if (u > 0 && CAD.Units.valid(u)) CAD.Units.stamp(doc, blk, u); } // đơn vị riêng của khối
@@ -1551,14 +1560,14 @@
     if (ctx.ownNm) ctx.ownDyn = ownDynBuild(r, doc, ctx.ownNm);
     // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
     for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
-    const nCons = (r.dynObjs || []).some((o) => o.type === 'ACDBASSOC2DCONSTRAINTGROUP' || o.type === 'ACDBASSOCVARIABLE'), consVid = consKidV; const noteVid = (rec, e) => { const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); if (q.length === e.pts.length) consVid.set(e, q); }; // mã đỉnh: ràng buộc hình học trỏ tới cạnh đa tuyến
+    const nCons = (r.dynObjs || []).some((o) => o.type === 'ACDBASSOC2DCONSTRAINTGROUP' || o.type === 'ACDBASSOCVARIABLE'), consVid = consKidV; const noteVid = (rec, e) => { const q = vidsOf(rec, e); if (q) consVid.set(e, q); }; // mã đỉnh: ràng buộc hình học trỏ tới cạnh đa tuyến
     const LY = CAD.Layout, PS = CAD.PageSetup;
     const loInfo = {}; // tên khối không gian giấy → đối tượng LAYOUT
     for (const lo of r.layoutObjs) { const bn = r.blockRecords[lo.br]; if (lo.tab !== -1 && bn && /^\*PAPER_SPACE/.test(bn)) loInfo[bn] = lo; }
     const loSize = (lo) => (lo && lo.w > 0 && lo.h > 0 ? (lo.rot === 1 || lo.rot === 3 ? { w: lo.h, h: lo.w } : { w: lo.w, h: lo.h }) : null);
     /** Bản vẽ mở ở trang in: đưa tờ giấy, đối tượng trên giấy và khung nhìn sang trước (chuyển thử, sẽ chuyển lại khi dựng layout). false: không có gì để hiện */
     const peekPaper = () => {
-      const lo = loInfo['*PAPER_SPACE'], recs = r.entities.filter((q) => pi(gv(q, 67, '0')) === 1 && !(q.type === 'VIEWPORT' && pi(gv(q, 69, '0')) === 1)), sz = loSize(lo); if (!recs.length || !sz) return false;
+      const lo = loInfo['*PAPER_SPACE'], recs = r.entities.filter((q) => onPaper(q) && !(q.type === 'VIEWPORT' && pi(gv(q, 69, '0')) === 1)), sz = loSize(lo); if (!recs.length || !sz) return false;
       const un = Object.assign({}, ctx.unsupported), had = new Set(Object.keys(doc.blocks)), L = [];
       try {
       for (const q of recs) for (const e of convert(q, ctx)) { if (e._frzH && !e.frz) e.frz = e._frzH.map((z) => ctx.layerByH.get(z)).filter(Boolean); L.push(e); }
@@ -1572,13 +1581,13 @@
     if (peek && h.$TILEMODE && pi(h.$TILEMODE[70]) === 0) try { if (!peekPaper()) peek = null; } catch (err) { peek = null; }
     for (const rec of r.entities) {
       if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');
-      if (pi(gv(rec, 67, '0')) === 1) { paperRecs.push(rec); continue; }
-      let first = true; const hh = gv(rec, 5);
-      for (const e of convert(rec, ctx)) {
+      if (onPaper(rec)) { paperRecs.push(rec); continue; }
+      let first = true; const hh = handleOf(rec);
+      for (const e of convert(rec, ctx, true)) {
         if (e.color === 'BYBLOCK') e.color = 7;
         if (e.type === 'pline' && e.pts.length < 2) continue;
         doc.add(e, true); count++; if (peek) peek.add(e);
-        if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
+        if (first && hh) { hmap.set(hh, e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
         if (ahead) ahead.add(e);
       }
     }
@@ -1587,7 +1596,7 @@
     { const N = r.layoutObjs.filter((x) => x.tab === -1).map((x) => PS.from(x)).filter((S) => S && S.n); if (N.length) doc.pageSetups = N; else delete doc.pageSetups; } // thiết lập trang có tên
     const makeLayout = (recs, name, size, lo) => {
       const ents = [];
-      for (const rec of recs) { let first = true; const hh = gv(rec, 5); for (const e of convert(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(String(hh).trim().toUpperCase(), e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } }
+      for (const rec of recs) { let first = true; const hh = handleOf(rec); for (const e of convert(rec, ctx, true)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(hh, e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } }
       if (!ents.length) return;
       let W = size && size.w, H = size && size.h;
       if (!(W > 0 && H > 0)) { let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); W = G.bboxValid(b) ? b.maxx : 420; H = G.bboxValid(b) ? b.maxy : 297; }

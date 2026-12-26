@@ -279,9 +279,9 @@
 
   /* ================== Lớp (đối tượng có số kiểu ≥ 500) ================== */
   /** Đọc cả file bằng bộ đọc Rust (WebAssembly, js/dwgrs.js) → kết quả như parse(); null nếu chưa sẵn sàng hoặc lỗi */
-  function parseRS(u, ver, cp, strict) {
+  function parseRS(u, ver, cp, strict, conv) {
     const RS = CAD.DWGRS; let r = null, why = '';
-    if (RS) { try { r = RS.read(u, ver, cp, decodeAnsi); } catch (e) { why = String(e && e.message || e); r = null; } }
+    if (RS) { try { r = RS.read(u, ver, cp, decodeAnsi, conv); } catch (e) { why = String(e && e.message || e); r = null; } }
     if (!r || r.err) { if (strict) throw new Error(r ? r.err : 'Bộ đọc DWG (Rust) ' + (why || (RS ? 'chưa sẵn sàng ' + (RS.failed || '') : 'chưa được nạp'))); return null; }
     r.dwg.engine = 'rs';
     return r;
@@ -294,7 +294,7 @@
     const cp = u[0x13] | (u[0x14] << 8);
     const eng = opt && opt.engine;
     if (eng === 'js') { if (!CAD.DWG.parseJS) throw new Error('Bộ đọc DWG bằng JS đã chuyển vào backup/ (chỉ dùng khi kiểm thử).'); return CAD.DWG.parseJS(u, ver, vs, cp, prog); }
-    const r = parseRS(u, ver, cp, true); if (prog) prog(0.35, 'read'); return r;
+    const r = parseRS(u, ver, cp, true, !!(opt && opt.ents)); if (prog) prog(0.35, 'read'); return r;
   }
 
   const isDwg = (u8) => u8 && u8.length > 0x80 && u8[0] === 0x41 && u8[1] === 0x43 && u8[2] === 0x31 && u8[3] === 0x30 && /^AC10\d\d$/.test(String.fromCharCode(...u8.subarray(0, 6)));

@@ -2,6 +2,7 @@
 //! { layers, blocks, entities, header, unsupported, ltypes, layoutObjs, blockRecords, blockReps, visParams, dwg }.
 //! Làm đúng từng bước như parse()/toRec()/hatchRec()/eedPairs()/readHeader() bên JS để kết quả giống hệt.
 
+use crate::ent::{Builder, Cell, Sink};
 use crate::keys::K;
 use crate::{Bits, Obj, Out, Str, Val, R14, R2000, R2004, R2007, R2010, R2013};
 use crate::fx::HashMap;
@@ -663,6 +664,23 @@ fn w_g(out: &mut Out, g: &G) {
         match v { GV::N(x) => { out.u8(6); out.f64(*x); } GV::S(s) => out.str16(s), GV::I(s) => out.istr(s) }
     }
 }
+struct DwgSink<'o> { out: &'o mut Out }
+impl<'a> Sink<'a> for DwgSink<'_> {
+    fn out(&mut self) -> &mut Out { self.out }
+    fn name(&mut self, c: Cell<'a>) { match c { Cell::U(w) => self.out.istr(w), Cell::A(s) => self.out.istr(&lit(s)), Cell::N(_) => {} } }
+    fn upper(&mut self, c: Cell<'a>) { if let Cell::U(w) = c { if w.iter().any(|c| (97..=122).contains(c)) { self.out.istr(&upper(w)); } else { self.out.istr(w); } } }
+}
+/// Đối tượng của mô hình / khối: loại Rust dựng được (ent.rs) thì ghi đối tượng hoàn chỉnh, còn lại ghi bản ghi
+fn w_ents<'a>(out: &mut Out, l: &'a [Rec], x: &X, b: &mut Option<Builder<'a>>) {
+    out.u8(3); out.u32(l.len() as u32);
+    for r in l {
+        if let Some(b) = b {
+            let g = r.g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }));
+            if b.emit(r.tys.as_deref().unwrap_or(r.ty), g, &mut DwgSink { out }) { continue; }
+        }
+        w_rec(out, r, x);
+    }
+}
 fn w_rec(out: &mut Out, r: &Rec, x: &X) {
     out.u8(1);
     out.key(K::type_);
@@ -684,7 +702,7 @@ fn w_rec(out: &mut Out, r: &Rec, x: &X) {
 }
 
 /// Ghép toàn bộ và ghi kết quả ra băng
-pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32, vs: &[u8], meas: Option<usize>, out: &mut Out) {
+pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32, vs: &[u8], meas: Option<usize>, conv: bool, out: &mut Out) {
     let objs = std::mem::ManuallyDrop::new(objs); // phiên bản WebAssembly bị bỏ sau mỗi lần đọc: khỏi giải phóng từng giá trị
     let misc: Vec<&(f64, Obj)> = objs.iter().filter(|(_, o)| !matches!(gv(o, K::ent), Some(Val::B(true)))).collect(); // bảng, từ điển, khối động…: phần lớn các vòng quét chỉ cần những đối tượng này
     let mut idx: HashMap<u64, usize> = HashMap::with_capacity_and_hasher(objs.len(), Default::default());
@@ -991,17 +1009,22 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
         out.u8(255);
     }
+    let mut bld = if conv { Some(Builder::new()) } else { None };
+    if let Some(b) = bld.as_mut() { // kiểu chữ nghiêng, soi gương, lộn ngược
+        for (_, o) in misc.iter().filter(|(_, o)| gtype(o) == "STYLE") {
+            if gnum(o, K::obl) != 0.0 || i32of(gnum(o, K::fl)) & 6 != 0 { let n = upper(&name_of(o)); if let Cell::U(t) = Cell::U(&n).trim() { b.special.insert(t.to_vec()); } b.special.insert(n); }
+        }
+    }
     out.key(K::blocks); out.u8(18); out.u32(blks.list.len() as u32);
     for (key, (nm, base, es)) in &blks.list {
         out.istr(key);
         out.u8(1);
         out.key(K::name); out.istr(nm);
         out.key(K::base); out.u8(1); out.key(K::x); out.u8(6); out.f64(base.0); out.key(K::y); out.u8(6); out.f64(base.1); out.u8(255);
-        out.key(K::entities); out.u8(3); out.u32(es.len() as u32); for r in es { w_rec(out, r, &xx); }
+        out.key(K::entities); w_ents(out, es, &xx, &mut bld);
         out.u8(255);
     }
-    out.key(K::entities); out.u8(3); out.u32(ents.len() as u32);
-    for r in &ents { w_rec(out, r, &xx); }
+    out.key(K::entities); w_ents(out, &ents, &xx, &mut bld);
     // header
     out.key(K::header);
     let ok = |x: f64| x.is_finite();

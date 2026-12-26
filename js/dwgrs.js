@@ -60,6 +60,7 @@
     g.splice(at, 1, ...ins);
   }
 
+  const ENT = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TEXT', 'ELLIPSE', '3DFACE']; // loại bản ghi theo số trên băng (ent.rs)
   /** Dựng lại giá trị từ băng nhị phân (định dạng: xem Out trong rust/dwgread/src/lib.rs) */
   function decode(buf, keys, cp, ansi) {
     const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength); let p = 0;
@@ -80,6 +81,40 @@
       if (n <= 8192) return String.fromCharCode.apply(null, a);
       let s = ''; for (let k = 0; k < n; k += 8192) s += String.fromCharCode.apply(null, a.subarray(k, Math.min(n, k + 8192))); return s;
     };
+    const f64 = () => { const x = dv.getFloat64(p, true); p += 8; return x; };
+    const RGB = new Map(); const rgb = (n) => { let s = RGB.get(n); if (s === undefined) RGB.set(n, s = '#' + n.toString(16).padStart(6, '0')); return s; };
+    /** Đối tượng Rust đã dựng sẵn (rust/dwgread/src/ent.rs) → { type, h: handle, e: đối tượng, pa: trên giấy, et, vid }; thứ tự trường của e như convert của dxf.js */
+    function ent() {
+      const kind = buf[p++], fl = buf[p] | buf[p + 1] << 8; p += 2; const h = fl & 1 ? val() : '', layer = val(); let color = 'BYLAYER', style;
+      if (fl & 2) { const c = buf[p++]; color = c === 1 ? 'BYBLOCK' : c === 2 ? f64() : rgb(f64()); }
+      const lt = fl & 4 ? val() : 'BYLAYER'; if (kind === 6 && fl & 1024) style = val();
+      const o = { layer, color, lt, lw: fl & 8 ? f64() : -1 };
+      if (fl & 16) { const t = buf[p++]; o.tr = t === 255 ? 'BYBLOCK' : t; }
+      if (fl & 32) o.lts = f64();
+      const zr = fl & 64 ? [f64(), f64()] : null; const R = { type: ENT[kind], h, e: o, pa: !!(fl & 256), et: fl & 128 ? f64() : -1, vid: null };
+      switch (kind) {
+        case 0: o.type = 'line'; o.p1 = { x: f64(), y: f64() }; o.p2 = { x: f64(), y: f64() }; break;
+        case 1: o.type = 'circle'; o.c = { x: f64(), y: f64() }; o.r = f64(); break;
+        case 2: o.type = 'arc'; o.c = { x: f64(), y: f64() }; o.r = f64(); o.a1 = f64(); o.a2 = f64(); break;
+        case 3: {
+          const n = dv.getUint32(p, true); p += 4; const P = new Array(n); if (fl & 2048) o.ltgen = true;
+          if (fl & 4096) for (let k = 0; k < n; k++) { const q = P[k] = { x: f64(), y: f64(), b: f64() }, s = f64(), w = f64(); if (s > 0) q.sw = s; if (w > 0) q.ew = w; }
+          else for (let k = 0; k < n; k++) P[k] = { x: f64(), y: f64(), b: 0 };
+          o.type = 'pline'; o.pts = P; o.closed = !!(fl & 1024); if (fl & 512) { const V = R.vid = new Array(n); for (let k = 0; k < n; k++) V[k] = f64(); } break;
+        }
+        case 4: o.type = 'point'; o.p = { x: f64(), y: f64() }; break;
+        case 5: o.type = 'solid'; o.pts = [{ x: f64(), y: f64() }, { x: f64(), y: f64() }, { x: f64(), y: f64() }, { x: f64(), y: f64() }]; o.closed = true; break;
+        case 6: {
+          if (style !== undefined) o.style = style; const x = f64(), y = f64(), th = f64(), rot = f64(), wf = f64(); if (fl & 2048) o.ob = f64();
+          const ha = dv.getInt32(p, true), va = dv.getInt32(p + 4, true); p += 8; o.type = 'text'; o.p = { x, y }; o.h = th; o.rot = rot; o.text = val(); o.ha = ha; o.va = va; o.wf = wf; break;
+        }
+        case 7: o.type = 'ellipse'; o.c = { x: f64(), y: f64() }; o.maj = { x: f64(), y: f64() }; o.ratio = f64(); o.t1 = f64(); o.t2 = f64(); break;
+        case 8: o.type = 'pline'; o.pts = [{ x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }]; o.closed = true; break;
+        default: throw new Error('DWGRS: loại đối tượng lạ (' + kind + ')');
+      }
+      if (zr) { o.zr = zr; if (kind === 8 && fl & 1024) o.zv = [f64(), f64(), f64(), f64()]; }
+      return R;
+    }
     function val() {
       const t = buf[p++];
       switch (t) {
@@ -100,14 +135,16 @@
         case 19: { const n = dv.getUint32(p, true); p += 4; const a = new Array(n); for (let k = 0; k < n; k++) { const c = dv.getInt32(p, true); p += 4; a[k] = [c, val()]; } return a; }
         case 20: { const s = val(); strs.push(s); return s; }
         case 21: { const k = dv.getUint32(p, true); p += 4; return strs[k]; }
+        case 22: return ent();
         default: throw new Error('DWGRS: băng hỏng (' + t + ' tại ' + (p - 1) + ')');
       }
     }
     return val();
   }
 
-  /** Đọc file DWG bằng Rust → kết quả như CAD.DWG.parse. ansi(raw, cp) giải mã chữ theo bảng mã (decodeAnsi của dwg.js). */
-  function read(u8, ver, cp, ansi) {
+  /** Đọc file DWG bằng Rust → kết quả như CAD.DWG.parse. ansi(raw, cp) giải mã chữ theo bảng mã (decodeAnsi của dwg.js).
+   *  conv: loại đơn giản (ENT) trả về đối tượng dựng sẵn { type, h, e, … } thay cho bản ghi { type, g } */
+  function read(u8, ver, cp, ansi, conv) {
     prepare();
     const inst = spare; if (!inst) return null;
     spare = null;
@@ -115,7 +152,7 @@
     try {
       const ex = inst.exports; const n = u8.length;
       const p = ex.alloc(n); new Uint8Array(ex.memory.buffer, p, n).set(u8);
-      const code = ex.parse(p, n, ver, cp);
+      const code = ex.parse(p, n, ver, cp, conv ? 1 : 0);
       const tape = new Uint8Array(ex.memory.buffer, ex.out_ptr(), ex.out_len()).slice();
       const top = decode(tape, keysOf(ex), cp, ansi);
       if (code !== 0) return { err: top.err || 'lỗi' };
@@ -125,14 +162,14 @@
 
   /** Đọc file DXF (byte UTF-8) bằng Rust → kết quả như CAD.DXF.parse (mã số trả về dạng số).
    *  null: chưa sẵn sàng; { need: 'text' }: không phải UTF-8 (gọi lại với byte đã giải mã, force = true). */
-  function readDxf(u8, force) {
+  function readDxf(u8, force, conv) {
     prepare();
     const inst = spare; if (!inst) return null;
     spare = null;
     try {
       const ex = inst.exports; if (!ex.parse_dxf) return null; const n = u8.length;
       const p = ex.alloc(n); new Uint8Array(ex.memory.buffer, p, n).set(u8);
-      const code = ex.parse_dxf(p, n, force ? 1 : 0);
+      const code = ex.parse_dxf(p, n, force ? 1 : 0, conv ? 1 : 0);
       if (code === 2) return { need: 'text' };
       const tape = new Uint8Array(ex.memory.buffer, ex.out_ptr(), ex.out_len());
       return decode(tape, keysOf(ex), 0, null);

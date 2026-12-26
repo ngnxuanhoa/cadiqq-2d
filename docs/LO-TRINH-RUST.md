@@ -35,6 +35,7 @@ Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`,
 | **Giai đoạn 5** — Dò biên mặt cắt (HATCH chọn điểm trong) | `rust/glkern/src/hb.rs` + sửa JS | Điểm chọn nặng nhất (L24x, phóng 3×): 21 s → 0,23 s. Phóng toàn bộ: trước treo hơn 10 phút rồi trang bị dừng (hết bộ nhớ), nay 0,02–0,2 s. Vùng 1,27 triệu nét (529 vòng): JS 64 s, Rust ~9,5 s. Kết quả trùng từng bit với bản JS |
 | **Giai đoạn 6** — Ghi DXF/DWG | `rust/dwgread/src/dxfw.rs` (ghép văn bản DXF) + sửa JS (`dwgw.js`, `dxf2018.js`) | Ghi DWG trong Electron (L24): 2000/2004/2018 từ 3,3/3,2/3,5 s → 2,0/2,3/2,3 s, file ra trùng từng byte với trước. Ghi DXF 2018 (node): L24x 4,4 → 2,7 s, L26 11,0 → 7,2 s; trong Electron chỉ nhanh hơn chút (1,84 → 1,77 s). Ghi lại được WIPEOUT; DXF 2018 lần đầu mở được trong AutoCAD; AUDIT 0 lỗi cả DXF và DWG |
 | **Giai đoạn 7** — Lệnh nặng trên đa tuyến | `js/ploffset.js` (OFFSET mới) + sửa JS (`commands.js`: TRIM, EXTEND, BREAK) | OFFSET đa tuyến 20 000 đỉnh: trước lệch tới 0,5 (d = 0,5) và không ra gì với d = 4/12; nay đúng một mảnh, không chỗ nào gần hơn d (sai số ~1e-11), không tự cắt, 2–3 s. TRIM đa tuyến 20 000 đỉnh: 200 s → 0,33 s, cắt qua đỉnh như AutoCAD. EXTEND và BREAK làm được đa tuyến; EXTEND tìm biên qua chỉ mục |
+| **Giai đoạn 8, phần 1** — Dựng đối tượng từ tệp DXF/DWG | `rust/dwgread/src/ent.rs` | LINE, CIRCLE, ARC, LWPOLYLINE, POINT, SOLID, TRACE, 3DFACE, ELLIPSE, TEXT: 71–98 % số đối tượng của các tệp mẫu. Đọc và dựng (node, trung vị 3 lần): 213 → 116 ms, 692 → 599 ms, 2,07 → 1,97 s, 2,06 → 1,84 s, DXF 1,42 → 1,24 s. Bản vẽ nạp xong giống hệt bản JS trên 23 tệp và 3.000 đối tượng ngẫu nhiên |
 
 ## Các giai đoạn tiếp theo
 
@@ -47,6 +48,10 @@ Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`,
 | 5 | ~~Mặt cắt: dò biên~~ — xong (xem trên); vùng chẵn–lẻ và cắt mẫu cho GPU đã ở Rust từ trước, phần vẽ canvas giữ JS | | |
 | 6 | ~~Ghi DXF/DWG~~ — xong (xem trên); phần mã hoá bit DWG cũng đã chuyển sang Rust ở bản 1.6.7 | | |
 | 7 | ~~Lệnh nặng: OFFSET, TRIM, EXTEND, BREAK~~ — xong (xem trên), vẫn JS; FILLET cạnh cung của đa tuyến còn thiếu | | |
+| 8 | Dựng đối tượng từ tệp — phần 1 xong (xem trên). Còn lại: INSERT, MTEXT, SPLINE, HATCH, DIMENSION, LEADER, POLYLINE cũ… | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
+| 9 | Hình học: elip, spline, OFFSET, OVERKILL | `js/curves.js`, `ploffset.js`… | Phần tính toán thuần, dễ đối chiếu |
+| 10 | Khối động, mặt cắt, chia nét GPU | | |
+| 11 | Bộ giải ràng buộc, bộ ghi DXF 2018 | `js/constraint.js`, `js/dxf2018.js` | |
 
 Giữ JavaScript: `app.js`, `ui.js`, `view.js` (điều phối vẽ), `titlebar.js`, `i18n.js`, `electron/*`.
 
@@ -173,3 +178,13 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - EXTEND: đoạn thẳng tìm biên trong hộp dọc tia, nới gấp đôi tới khi gặp (không quét cả bản vẽ); cung tìm trong hộp của đường
   tròn. Đa tuyến hở kéo dài cạnh đầu/cuối (thẳng hoặc cung), biên gồm cả các cạnh khác của chính nó.
 - BREAK đa tuyến: hở → bỏ phần giữa hai điểm (cùng điểm: tách đôi); kín → bỏ từ điểm 1 tới điểm 2 theo chiều đa tuyến.
+
+## Ghi chú giai đoạn 8
+
+- Rust ghi thẳng đối tượng hoàn chỉnh lên băng (thẻ 22) thay cho bản ghi mã nhóm; `js/dwgrs.js` chỉ tạo đối tượng JS từ các số đó. DXF và DWG
+  dùng chung một mã (`Builder::emit`), khác nhau ở cách lấy giá trị (chữ UTF-8 hoặc số).
+- Trường hợp đặc biệt vẫn để JS dựng từ bản ghi nguyên: đối tượng ẩn (mã 60), mặt phẳng nghiêng, dữ liệu riêng của CADIQQ (XDATA), chữ dùng kiểu
+  nghiêng / soi gương / lộn ngược, elip có tỉ số trục trên 1, giá trị hỏng. Rust quyết định trước khi ghi byte đầu tiên.
+- `CAD.DXF.parse` / `CAD.DWG.parse` vẫn trả bản ghi như cũ; chỉ `load` xin đối tượng dựng sẵn (`{ ents: true }`). `CAD.DXF.ENT_RS = false` để JS dựng tất cả
+  (đối chiếu).
+- Đối tượng dựng sẵn chỉ được lấy thẳng một lần; khối nổ ra nhiều lần và phần xem trước tờ giấy nhận bản sao.

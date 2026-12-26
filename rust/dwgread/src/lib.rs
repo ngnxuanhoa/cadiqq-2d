@@ -20,6 +20,7 @@ mod fx;
 static ALLOC: alloc::Alloc = alloc::Alloc;
 mod asm;
 mod dxf;
+mod ent;
 mod dynblk;
 mod mlead;
 mod dxfw;
@@ -1684,7 +1685,8 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
    6 số f64 · 8 true · 9 false · 10 null
    11 chữ ANSI: u32 độ dài + byte · 12 chữ UTF-16: u32 số ký tự, (đệm tới vị trí chẵn), ký tự
    16 chữ Latin-1 (được đánh số theo thứ tự xuất hiện) · 17 u32: chữ Latin-1 đã gặp
-   13 byte: u32 độ dài + byte · 14 điểm {x,y} · 15 điểm {x,y,z} */
+   13 byte: u32 độ dài + byte · 14 điểm {x,y} · 15 điểm {x,y,z}
+   22 đối tượng dựng sẵn (xem ent.rs) */
 pub struct Out { pub buf: Vec<u8>, types: fx::HashMap<String, u32>, strs: fx::HashMap<Vec<u16>, u32> }
 impl Out {
     pub fn new(cap: usize) -> Self { Out { buf: Vec::with_capacity(cap), types: Default::default(), strs: Default::default() } }
@@ -1742,7 +1744,7 @@ impl Out {
 }
 
 /// Đọc cả file → băng kết quả giống CAD.DWG.parse (xem asm.rs) hoặc lỗi
-pub fn parse_to(u: &[u8], ver: u32, cp: u32) -> Result<Vec<u8>, String> {
+pub fn parse_to(u: &[u8], ver: u32, cp: u32, conv: bool) -> Result<Vec<u8>, String> {
     let t = prof::start();
     let c = if ver == R2007 { container21(u)? } else if ver >= R2004 { container18(u)? } else { container15(u) };
     let t = prof::mark(0, t);
@@ -1762,7 +1764,7 @@ pub fn parse_to(u: &[u8], ver: u32, cp: u32) -> Result<Vec<u8>, String> {
     let t = prof::mark(2, t);
     let mut out = Out::new(objects.len() / 8 + 1024);
     let meas = c.tmpl.as_deref().and_then(|t| { let w = |i: usize| t.get(i + 1).map(|&h| t[i] as usize | (h as usize) << 8); if ver <= R2000 { w(0) } else { let k = w(0)?; w(2 + k) } });
-    asm::assemble(objs, c.header.as_deref(), ver, cp, &u[0..6.min(u.len())], meas, &mut out);
+    asm::assemble(objs, c.header.as_deref(), ver, cp, &u[0..6.min(u.len())], meas, conv, &mut out);
     prof::mark(3, t);
     Ok(out.buf)
 }
@@ -1800,10 +1802,11 @@ pub extern "C" fn alloc(n: usize) -> *mut u8 {
 pub unsafe extern "C" fn dealloc(p: *mut u8, n: usize) { drop(Vec::from_raw_parts(p, n, n)); }
 
 /// Đọc file DWG đã chép vào bộ nhớ tại p. Trả 0 nếu được; 1 nếu lỗi (băng là { err }).
+/// conv khác 0: dựng luôn đối tượng vẽ cho các loại đã có trong ent.rs.
 /// # Safety
 /// p, n phải là vùng do `alloc(n)` trả về.
 #[no_mangle]
-pub unsafe extern "C" fn parse(p: *const u8, n: usize, ver: u32, cp: u32) -> u32 {
+pub unsafe extern "C" fn parse(p: *const u8, n: usize, ver: u32, cp: u32, conv: u32) -> u32 {
     let u = std::slice::from_raw_parts(p, n);
     // Xin trước bộ nhớ một lần rồi trả lại cho bộ cấp phát: tránh hàng nghìn lần mở rộng bộ nhớ WebAssembly
     // (mỗi lần mở rộng tốn kém; bản vẽ lớn cần gấp ~25 lần kích thước file)
@@ -1812,7 +1815,7 @@ pub unsafe extern "C" fn parse(p: *const u8, n: usize, ver: u32, cp: u32) -> u32
         let want = n.saturating_mul(28).min(1 << 30);
         if v.try_reserve_exact(want).is_ok() { drop(v); }
     }
-    let (res, code) = match parse_to(u, ver, cp) {
+    let (res, code) = match parse_to(u, ver, cp, conv != 0) {
         Ok(b) => (b, 0),
         Err(e) => {
             let mut o = Out::new(256);
@@ -1828,12 +1831,12 @@ pub unsafe extern "C" fn parse(p: *const u8, n: usize, ver: u32, cp: u32) -> u32
 /// # Safety
 /// p, n phải là vùng do `alloc(n)` trả về.
 #[no_mangle]
-pub unsafe extern "C" fn parse_dxf(p: *const u8, n: usize, force: u32) -> u32 {
+pub unsafe extern "C" fn parse_dxf(p: *const u8, n: usize, force: u32, conv: u32) -> u32 {
     let mut u = std::slice::from_raw_parts(p, n);
     if u.len() >= 3 && u[0] == 0xef && u[1] == 0xbb && u[2] == 0xbf { u = &u[3..]; } // BOM: TextDecoder bỏ đi
     let t = match std::str::from_utf8(u) { Ok(t) => t, Err(_) => return 2 };
     if force == 0 && !t.is_ascii() && t.contains('\u{FFFD}') { return 2; }
-    *std::ptr::addr_of_mut!(OUT) = dxf::parse_text(t);
+    *std::ptr::addr_of_mut!(OUT) = dxf::parse_text(t, conv != 0);
     0
 }
 /// Ghép văn bản DXF 2018 từ băng dòng (xem dxfw.rs). Các vùng do `alloc` cấp: k (n byte), v (n số f64), s16 (sn chữ UTF-16),

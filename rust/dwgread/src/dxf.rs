@@ -7,6 +7,7 @@
 //!
 //! Kết quả ghi ra cùng dạng "băng" với bộ đọc DWG (xem `Out` trong lib.rs); `js/dwgrs.js` dựng lại.
 
+use crate::ent::{Builder, Cell, Sink};
 use crate::keys::K;
 use crate::Out;
 use std::collections::HashMap;
@@ -25,7 +26,7 @@ struct Rec<'a> {
 
 /// String.prototype.trim của JS (khoảng trắng Unicode và BOM)
 #[inline]
-fn tr(s: &str) -> &str {
+pub fn tr(s: &str) -> &str {
     // đường nhanh: chữ ASCII (gần như mọi dòng DXF)
     let b = s.as_bytes(); let (mut a, mut e) = (0, b.len());
     while a < e && matches!(b[a], b' ' | b'\t' | 0x0b | 0x0c) { a += 1; }
@@ -114,8 +115,8 @@ struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> 
 
 const PS_IX: [(i32, usize); 22] = [(40, 1), (41, 2), (42, 3), (43, 4), (46, 5), (47, 6), (72, 7), (74, 8), (48, 9), (49, 10), (140, 11), (141, 12), (142, 13), (143, 14), (10, 15), (20, 16), (11, 17), (21, 18), (14, 19), (24, 20), (15, 21), (25, 22)];
 
-/// Đọc văn bản DXF (UTF-8) → băng kết quả như `CAD.DXF.parse`
-pub fn parse_text(text: &str) -> Vec<u8> {
+/// Đọc văn bản DXF (UTF-8) → băng kết quả như `CAD.DXF.parse`; conv: dựng luôn đối tượng vẽ (ent.rs)
+pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     // tách dòng như text.split(/\r\n|\r|\n/)
     let t0 = crate::prof::start();
     let b = text.as_bytes();
@@ -359,7 +360,12 @@ pub fn parse_text(text: &str) -> Vec<u8> {
     /* ---- ghi băng ---- */
     let mut out = Out::new(text.len() / 2 + 1024);
     let pairs = std::mem::take(&mut p.pairs);
-    let mut w = W { out: &mut out, strs: HashMap::with_capacity_and_hasher(4096, Fx), pairs: &pairs };
+    let mut w = W { out: &mut out, strs: HashMap::with_capacity_and_hasher(4096, Fx), ups: HashMap::with_hasher(Fx), nstr: 0, pairs: &pairs };
+    let mut bld = if conv { Some(Builder::new()) } else { None };
+    if let Some(b) = bld.as_mut() { // kiểu chữ nghiêng, soi gương, lộn ngược
+        for (n, v) in &styles { if v[2] != 0.0 { b.special.insert(n.encode_utf16().collect()); } }
+        for r in tbl_recs.iter().filter(|r| r.ty == "STYLE") { let g = &pairs[r.s..r.e]; if gv(g, 71).and_then(parse_int).unwrap_or(0) & 6 != 0 { b.special.insert(tr(gv(g, 2).unwrap_or("")).to_uppercase().encode_utf16().collect()); } }
+    }
     w.out.u8(1);
     w.out.key(K::layers); w.out.u8(3); w.out.u32(layers.len() as u32);
     for l in &layers {
@@ -404,10 +410,10 @@ pub fn parse_text(text: &str) -> Vec<u8> {
         w.out.u8(1);
         w.out.key(K::name); w.s(name);
         w.out.key(K::base); w.out.u8(1); w.out.key(K::x); w.n(*bx); w.out.key(K::y); w.n(*by); w.out.u8(255);
-        w.out.key(K::entities); w.list(es);
+        w.out.key(K::entities); w.ents(es, &mut bld);
         w.out.u8(255);
     }
-    w.out.key(K::entities); w.list(&entities);
+    w.out.key(K::entities); w.ents(&entities, &mut bld);
     for (i, (hn, h)) in var_h.iter().enumerate() { if var_h[i + 1..].iter().any(|x| x.0 == *hn) { continue; } if let Some((_, v)) = dvars.iter().find(|x| x.0 == *h) { header.push((*hn, vec![(1, *v)])); } } // biến lưu theo bản vẽ
     w.out.key(K::header); w.out.u8(18); w.out.u32(header.len() as u32 + wipe.is_some() as u32);
     for (v, fs) in &header {
@@ -468,7 +474,8 @@ impl std::hash::Hasher for FxH {
 impl std::hash::BuildHasher for Fx { type Hasher = FxH; fn build_hasher(&self) -> FxH { FxH(0) } }
 
 /// Bộ ghi băng cho DXF: chữ UTF-16 ghi thẳng từ UTF-8 (không qua mảng trung gian), chữ lặp lại ghi một lần (thẻ 20/21)
-struct W<'o, 'a, 'p> { out: &'o mut Out, strs: HashMap<&'a str, u32, Fx>, pairs: &'p [Pair<'a>] }
+/// (ups: chữ gốc → số thứ tự của dạng chữ hoa)
+struct W<'o, 'a, 'p> { out: &'o mut Out, strs: HashMap<&'a str, u32, Fx>, ups: HashMap<&'a str, u32, Fx>, nstr: u32, pairs: &'p [Pair<'a>] }
 impl<'o, 'a, 'p> W<'o, 'a, 'p> {
     fn s(&mut self, s: &str) {
         let o = &mut *self.out; o.u8(12);
@@ -479,7 +486,7 @@ impl<'o, 'a, 'p> W<'o, 'a, 'p> {
     }
     fn is(&mut self, s: &'a str) {
         if let Some(&id) = self.strs.get(s) { self.out.u8(21); self.out.u32(id); return; }
-        let id = self.strs.len() as u32; self.strs.insert(s, id); self.out.u8(20); self.s(s);
+        let id = self.nstr; self.nstr += 1; self.strs.insert(s, id); self.out.u8(20); self.s(s);
     }
     #[inline] fn n(&mut self, x: f64) { self.out.u8(6); self.out.f64(x); }
     #[inline] fn b(&mut self, b: bool) { self.out.u8(if b { 8 } else { 9 }); }
@@ -498,5 +505,23 @@ impl<'o, 'a, 'p> W<'o, 'a, 'p> {
         if let Some(a) = &r.attribs { self.out.key(K::attribs); self.list(a); }
         self.out.u8(255);
     }
+    /// Đối tượng của mô hình / khối: loại Rust dựng được thì ghi đối tượng hoàn chỉnh, còn lại ghi bản ghi
+    fn ents(&mut self, l: &[Rec<'a>], b: &mut Option<Builder<'a>>) {
+        self.out.u8(3); self.out.u32(l.len() as u32); let pairs = self.pairs;
+        for r in l {
+            if let Some(b) = b { if r.extra.is_empty() && b.emit(r.ty, pairs[r.s..r.e].iter().map(|&(c, v)| (c, Cell::A(v))), self) { continue; } }
+            self.rec(r);
+        }
+    }
     fn list(&mut self, l: &[Rec<'a>]) { self.out.u8(3); self.out.u32(l.len() as u32); for r in l { self.rec(r); } }
+}
+impl<'o, 'a, 'p> Sink<'a> for W<'o, 'a, 'p> {
+    fn out(&mut self) -> &mut Out { self.out }
+    fn name(&mut self, c: Cell<'a>) { if let Cell::A(s) = c { self.is(s); } }
+    fn upper(&mut self, c: Cell<'a>) {
+        let Cell::A(s) = c else { return };
+        if !s.bytes().any(|b| b.is_ascii_lowercase()) { self.is(s); return; }
+        if let Some(&id) = self.ups.get(s) { self.out.u8(21); self.out.u32(id); return; }
+        let id = self.nstr; self.nstr += 1; self.ups.insert(s, id); self.out.u8(20); self.s(&s.to_ascii_uppercase());
+    }
 }

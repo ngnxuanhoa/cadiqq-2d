@@ -4887,6 +4887,39 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     ok(CAD.SHX.isShx('C:\\Phong\\ROMANS.SHX') && CAD.SHX.isShx('txt') && !CAD.SHX.isShx('arial.ttf') && !CAD.SHX.isShx(''), 'nhận tên phông nét');
     CAD.curDoc = was;
   }
+  // 1.6.76: đối tượng đơn giản do Rust dựng thẳng từ tệp, giống hệt bản JS
+  {
+    console.log('— 1.6.76: dựng đối tượng bằng Rust');
+    let sd = 7; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, pick = (L) => L[Math.floor(rnd() * L.length)];
+    const num = () => pick([() => (rnd() * 200 - 100).toFixed(6), () => String(Math.round(rnd() * 20 - 5)), () => '0', () => '-0.0', () => (rnd() * 1e7).toExponential(8)])();
+    const TY = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TRACE', '3DFACE', 'ELLIPSE', 'TEXT'];
+    const make = (n) => {
+      const o = ['0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'STYLE'], w = (...a) => { for (const x of a) o.push(String(x)); };
+      w(0, 'STYLE', 2, 'Standard', 40, 0, 41, 1, 50, 0, 71, 0, 0, 'STYLE', 2, 'Nghieng', 40, 0, 41, 0.8, 50, 15, 71, 0, 0, 'STYLE', 2, 'Guong', 40, 0, 41, 1, 50, 0, 71, 2, 0, 'ENDTAB', 0, 'ENDSEC');
+      let h = 256; const ent = (ty) => {
+        w(0, ty); if (rnd() < 0.95) w(5, pick(['', ' ']) + (h++).toString(16)); if (rnd() < 0.1) w(67, pick([0, 1])); w(100, 'AcDbEntity');
+        if (rnd() < 0.9) w(8, pick(['0', 'Tường', ' A ', '', 'Dim'])); if (rnd() < 0.4) w(62, pick([0, 1, 256, -3, 7, 'x'])); if (rnd() < 0.2) w(420, pick([0, 255, 16711680, 1193046, -5]));
+        if (rnd() < 0.3) w(6, pick(['ByLayer', 'Continuous', 'BYBLOCK', 'dashed', ' Hidden ', 'Nét'])); if (rnd() < 0.3) w(370, pick([-1, -3, 0, 25, 211])); if (rnd() < 0.2) w(440, pick([0, 16777216, 33554432, 33554559, 33554687, 50331775])); if (rnd() < 0.2) w(48, pick([1, 0.5, 0, -2]));
+        if (rnd() < 0.04) w(60, pick([0, 1])); if (rnd() < 0.1) w(38, num());
+        const pts = ty === 'LWPOLYLINE' ? Math.floor(rnd() * 6) : 0;
+        if (pts || ty === 'LWPOLYLINE') { w(90, pts, 70, pick([0, 1, 128, 129])); if (rnd() < 0.2) w(43, pick([0, 2.5])); const id = rnd() < 0.3; for (let k = 0; k < pts; k++) { w(10, num(), 20, num()); if (rnd() < 0.3) w(40, pick([0, 1.5]), 41, pick([0, 3])); if (rnd() < 0.4) w(42, num()); if (id) w(91, k + 1); } }
+        else for (const c of ({ LINE: [10, 11], CIRCLE: [10], ARC: [10], POINT: [10], ELLIPSE: [10, 11], TEXT: [10, 11] })[ty] || [10, 11, 12, 13]) if (rnd() < 0.96) { w(c, num(), c + 10, num()); if (rnd() < 0.4) w(c + 20, pick([0, num(), 5])); }
+        if (ty === 'CIRCLE' || ty === 'ARC') w(40, Math.abs(num())); if (ty === 'ARC') { w(50, num()); if (rnd() < 0.95) w(51, num()); }
+        if (ty === 'ELLIPSE') { w(40, pick([0.5, 1, 0.25, 2, 0])); if (rnd() < 0.8) w(41, pick([0, 1, -2]), 42, pick([6.283185307179586, 3, 0])); }
+        if (ty === 'TEXT') { if (rnd() < 0.9) w(40, pick([2.5, 3, 7])); w(1, pick(['A', '', ' Bản vẽ ', '%%c50 %%P0.1 %%d', '%%uA%%U %%%', '\\U+00D8 \\U+01 %%%%c', '100%% x', '%%%%%%'])); if (rnd() < 0.4) w(50, num()); if (rnd() < 0.3) w(41, pick([0.8, 1])); if (rnd() < 0.3) w(51, pick([0, 15, 340, -15, 'z'])); if (rnd() < 0.6) w(7, pick(['Standard', 'Nghieng', 'guong', 'Khac', ' STANDARD '])); if (rnd() < 0.1) w(71, pick([0, 2, 4])); if (rnd() < 0.5) w(72, pick([0, 1, 2, 3, 4, 5]), 73, pick([0, 1, 2, 3])); }
+        if (rnd() < 0.15) w(210, pick([0, 0, 0.6]), 220, 0, 230, pick([1, -1, 0.8]));
+        if (rnd() < 0.08) w(1001, pick(['ACAD', 'CADIQQ']), 1000, 'x'); if (rnd() < 0.15) w(1001, 'AcDbBlockRepETag', 1070, 1, 1071, pick([0, 5, 12]), 1005, 'AB');
+      };
+      w(0, 'SECTION', 2, 'BLOCKS', 0, 'BLOCK', 2, 'K1', 10, 0, 20, 0); for (let k = 0; k < n / 4; k++) ent(pick(TY)); w(0, 'ENDBLK', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES'); for (let k = 0; k < n; k++) ent(pick(TY)); w(0, 'ENDSEC', 0, 'EOF'); return o.join('\n') + '\n';
+    };
+    const dump = (d) => JSON.stringify([d.model, d.layouts, Object.fromEntries(Object.entries(d.blocks).map(([k, b]) => [k, b.ents]))], (k, v) => (typeof v === 'number' && !isFinite(v) ? String(v) : v));
+    const both = (u) => [false, true].map((on) => { CAD.DXF.ENT_RS = on; try { const q = new CAD.Doc(); CAD.DXF.load(q, u); return q; } finally { delete CAD.DXF.ENT_RS; } });
+    const txt = make(3000), [a, b] = both(txt), A = dump(a), B = dump(b); let i = 0; while (i < A.length && A[i] === B[i]) i++;
+    ok(A === B && a.model.length > 2000, 'DXF ngẫu nhiên 3000 đối tượng: Rust dựng giống JS' + (A === B ? '' : ' — JS ' + A.slice(Math.max(0, i - 120), i + 60) + ' ## RS ' + B.slice(Math.max(0, i - 40), i + 60)));
+    const r = CAD.DXF.parse(txt, null, { ents: true }), nE = r.entities.filter((x) => x.e).length; ok(nE > 1500 && new Set(r.entities.filter((x) => x.e).map((x) => x.type)).size === 9, 'Rust dựng đủ 9 loại (' + nE + '/3000)');
+    ok(CAD.DXF.parse(txt).entities.every((x) => x.g && !x.e), 'đọc bản ghi thường (parse) không đổi');
+    for (const v of ['AC1015', 'AC1032']) { const u = CAD.DWG.write(a, { version: v }), [p, q] = both(u); ok(dump(p) === dump(q) && p.model.length > 1500, 'DWG ' + v + ': Rust dựng giống JS'); ok(CAD.DWG.parse(u, null, { ents: true }).entities.some((x) => x.e), 'DWG ' + v + ': có đối tượng Rust dựng sẵn'); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
