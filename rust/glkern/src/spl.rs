@@ -5,23 +5,24 @@
 use crate::geo::*;
 use crate::ovk::Boxes;
 use std::cell::OnceCell;
+use std::rc::Rc;
 
 const MAXDEG: usize = 63;
 #[derive(Clone, Default)]
-pub struct Sp { p: usize, k: Vec<f64>, c: Vec<P>, w: Option<Vec<f64>>, smp: OnceCell<(Vec<f64>, Vec<P>)>, hd: OnceCell<Box<Sp>> }
+pub struct Sp { pub p: usize, pub k: Vec<f64>, pub c: Vec<P>, pub w: Option<Vec<f64>>, smp: OnceCell<(Vec<f64>, Vec<P>)>, hd: OnceCell<Box<Sp>> }
 type H3 = [f64; 3];
-fn eq(a: P, b: P, t: f64) -> bool { (a.x - b.x).abs() <= t && (a.y - b.y).abs() <= t }
-fn len(a: P) -> f64 { hypot(a.x, a.y) }
+pub fn eq(a: P, b: P, t: f64) -> bool { (a.x - b.x).abs() <= t && (a.y - b.y).abs() <= t }
+pub fn len(a: P) -> f64 { hypot(a.x, a.y) }
 fn uniq(k: &[f64], ok: impl Fn(f64) -> bool) -> Vec<f64> { let mut o: Vec<f64> = Vec::new(); for &x in k { if ok(x) && o.last() != Some(&x) && !o.contains(&x) { o.push(x); } } o }
 
 impl Sp {
-    fn new(p: usize, k: Vec<f64>, c: Vec<P>, w: Option<Vec<f64>>) -> Sp { Sp { p, k, c, w, ..Default::default() } }
+    pub fn new(p: usize, k: Vec<f64>, c: Vec<P>, w: Option<Vec<f64>>) -> Sp { Sp { p, k, c, w, ..Default::default() } }
     fn from_h(p: usize, k: Vec<f64>, h: &[H3], w: bool) -> Sp { Sp::new(p, k, h.iter().map(|h| P { x: h[0] / h[2], y: h[1] / h[2] }).collect(), if w { Some(h.iter().map(|h| h[2]).collect()) } else { None }) }
     fn h(&self) -> Vec<H3> { self.c.iter().enumerate().map(|(i, q)| { let w = self.wt(i); [q.x * w, q.y * w, w] }).collect() }
     fn wt(&self, i: usize) -> f64 { self.w.as_ref().map_or(1.0, |w| w[i]) }
-    fn dom(&self) -> (f64, f64) { (self.k[self.p], self.k[self.c.len()]) }
+    pub fn dom(&self) -> (f64, f64) { (self.k[self.p], self.k[self.c.len()]) }
     fn span(&self, u: f64) -> usize { let (n, p, k) = (self.c.len(), self.p, &self.k); if u >= k[n] { let mut i = n - 1; while i > p && k[i] >= k[n] { i -= 1; } return i; } (p + k[p + 1..n].partition_point(|&x| u >= x)).min(n - 1) }
-    fn at(&self, u: f64) -> P { if self.p < 8 { self.at_n::<8>(u) } else { self.at_n::<{ MAXDEG + 1 }>(u) } }
+    pub fn at(&self, u: f64) -> P { if self.p < 8 { self.at_n::<8>(u) } else { self.at_n::<{ MAXDEG + 1 }>(u) } }
     fn at_n<const N: usize>(&self, u: f64) -> P {
         let (p, k) = (self.p, &self.k[..]); let i = self.span(u); let mut d = [[0.0; 3]; N]; for j in 0..=p { let q = self.c[i - p + j]; let w = self.wt(i - p + j); d[j] = [q.x * w, q.y * w, w]; }
         for r in 1..=p { for j in (r..=p).rev() { let i0 = i - p + j; let den = k[i0 + p - r + 1] - k[i0]; let a = if den == 0.0 { 0.0 } else { (u - k[i0]) / den }; let c = 1.0 - a; for z in 0..3 { d[j][z] = c * d[j - 1][z] + a * d[j][z]; } } }
@@ -36,7 +37,7 @@ impl Sp {
     }
     fn bbox(&self) -> [f64; 4] { let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]; for q in &self.samples().1 { b = [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]; } b }
     /// Tham số gần điểm q nhất: dò theo dây cung rồi tìm kiếm vàng
-    fn param(&self, q: P) -> f64 {
+    pub fn param(&self, q: P) -> f64 {
         let (us, ps) = self.samples(); if us.len() < 2 { return us[0]; } let (mut bi, mut bd) = (0.0, f64::INFINITY); for i in 0..ps.len() - 1 { let t = seg_t(q, ps[i], ps[i + 1]); let d = dist(q, lerp(ps[i], ps[i + 1], t)); if d < bd { bd = d; bi = i as f64 + t; } }
         let i = (bi as usize).min(us.len() - 2); let (mut lo, mut hi) = (us[i.saturating_sub(1)], us[(i + 2).min(us.len() - 1)]); let f = |u: f64| dist(self.at(u), q);
         for _ in 0..40 { if !(hi - lo > 1e-13) { break; } let (a, b) = (lo + (hi - lo) * 0.382, lo + (hi - lo) * 0.618); if f(a) < f(b) { hi = b; } else { lo = a; } } (lo + hi) / 2.0
@@ -53,17 +54,17 @@ impl Sp {
         let mut nk = vec![u0]; nk.extend(k.get(a..c + p)?); nk.push(u1); let r = Sp::new(p, nk, t.c.get(a0..c)?.to_vec(), match &t.w { Some(w) => Some(w.get(a0..c)?.to_vec()), None => None }); if r.c.len() > p && r.k.len() == r.c.len() + p + 1 { Some(r) } else { None }
     }
     /// Đoạn con [u0, u1], kẹp hai đầu; số nút lệch thì nội suy lại qua điểm mẫu (kèm các điểm đó)
-    fn sub(&self, u0: f64, u1: f64) -> Option<(Sp, Vec<P>)> {
+    pub fn sub(&self, u0: f64, u1: f64) -> Option<(Sp, Vec<P>)> {
         if let Some(r) = self.sub0(u0, u1) { if [u0, u1, (u0 + u1) / 2.0].iter().all(|&u| eq(r.at(u), self.at(u), 1e-6)) { return Some((r, Vec::new())); } }
         fit(&(0..=24).map(|i| self.at(u0 + (u1 - u0) * i as f64 / 24.0)).collect::<Vec<_>>(), false)
     }
     /// Nối hai spline kẹp cùng bậc (cuối a = đầu b)
-    fn join(a: &Sp, b: &Sp) -> Option<Sp> {
+    pub fn join(a: &Sp, b: &Sp) -> Option<Sp> {
         let p = a.p; if b.p != p { return None; } let n = a.k.len(); let sh = a.k[n - 1] - b.k[0]; let mut k = a.k[..n - 1].to_vec(); k.extend(b.k[p + 1..].iter().map(|x| x + sh)); let mut c = a.c.clone(); c.extend(&b.c[1..]);
         let w = if a.w.is_some() || b.w.is_some() { let f = a.wt(a.c.len() - 1) / b.wt(0); let mut w: Vec<f64> = (0..a.c.len()).map(|i| a.wt(i)).collect(); w.extend((1..b.c.len()).map(|i| b.wt(i) * f)); Some(w) } else { None }; Some(Sp::new(p, k, c, w))
     }
     /// Nâng bậc thêm 1 (hình không đổi): đỉnh mới = trung bình dạng cực trên các nhóm nút
-    fn elevate(&self) -> Option<Sp> {
+    pub fn elevate(&self) -> Option<Sp> {
         let (p, k, n, h) = (self.p, &self.k, self.c.len(), self.h()); if p >= MAXDEG { return None; } let mut t = Vec::new(); for i in 0..k.len() { t.push(k[i]); if i + 1 == k.len() || k[i + 1] != k[i] { t.push(k[i]); } }
         let polar = |j: usize, a: &[f64]| { let mut d = h[j - p..=j].to_vec(); for r in 1..=p { for i in (r..=p).rev() { let m = j - p + i; let e = k[m + p - r + 1] - k[m]; let f = if e != 0.0 { (a[r - 1] - k[m]) / e } else { 0.0 }; d[i] = std::array::from_fn(|c| (1.0 - f) * d[i - 1][c] + f * d[i][c]); } } d[p] };
         let mut x = Vec::new();
@@ -73,11 +74,21 @@ impl Sp {
         }
         Some(Sp::from_h(p + 1, t, &x, self.w.is_some()))
     }
-    fn rev(&self) -> Sp { let s = self.k[0] + self.k[self.k.len() - 1]; Sp::new(self.p, self.k.iter().rev().map(|x| s - x).collect(), self.c.iter().rev().copied().collect(), self.w.as_ref().map(|w| w.iter().rev().copied().collect())) }
+    pub fn rev(&self) -> Sp { let s = self.k[0] + self.k[self.k.len() - 1]; Sp::new(self.p, self.k.iter().rev().map(|x| s - x).collect(), self.c.iter().rev().copied().collect(), self.w.as_ref().map(|w| w.iter().rev().copied().collect())) }
+    /// Đường đạo hàm (không trọng số)
+    fn hodo(&self) -> Sp { let (p, k) = (self.p, &self.k); Sp::new(p - 1, k[1..k.len() - 1].to_vec(), (1..self.c.len()).map(|i| { let h = k[i + p] - k[i]; let f = if h > 0.0 { p as f64 / h } else { 0.0 }; P { x: (self.c[i].x - self.c[i - 1].x) * f, y: (self.c[i].y - self.c[i - 1].y) * f } }).collect(), None) }
+    /// Điểm, đạo hàm bậc 1, bậc 2 (kể cả có trọng số)
+    pub fn d012(&self, u: f64) -> (P, P, P) {
+        let of = |c: Vec<P>| Sp::new(self.p, self.k.clone(), c, None); let h = of(self.c.iter().enumerate().map(|(i, q)| { let w = self.wt(i); P { x: q.x * w, y: q.y * w } }).collect()); let v = of((0..self.c.len()).map(|i| P { x: self.wt(i), y: 0.0 }).collect()); let (q, w, h1, v1) = (self.at(u), v.at(u).x, h.hodo(), v.hodo());
+        let (a, b) = (h1.at(u), v1.at(u).x); let d = P { x: (a.x - b * q.x) / w, y: (a.y - b * q.y) / w }; let (e, z) = if self.p < 2 { (P::default(), 0.0) } else { (h1.hodo().at(u), v1.hodo().at(u).x) }; (q, d, P { x: (e.x - 2.0 * b * d.x - z * q.x) / w, y: (e.y - 2.0 * b * d.y - z * q.y) / w })
+    }
+    pub fn knots_in(&self, a: f64, b: f64) -> Vec<f64> { uniq(&self.k, |x| x >= a && x <= b) }
+    /// Kẹp hai đầu
+    pub fn plain2(self) -> Option<Sp> { let (k, p, n) = (&self.k, self.p, self.c.len()); if k[1] == k[p] && k[n] == k[n + p - 1] { return Some(self); } let (a, b) = self.dom(); self.sub(a, b).map(|r| r.0) }
     /// Đạo hàm bậc nhất theo tham số
-    fn d1(&self, u: f64) -> P {
+    pub fn d1(&self, u: f64) -> P {
         if self.w.is_none() && self.p >= 2 {
-            let v = self.hd.get_or_init(|| { let (p, k) = (self.p, &self.k); Box::new(Sp::new(p - 1, k[1..k.len() - 1].to_vec(), (1..self.c.len()).map(|i| { let h = k[i + p] - k[i]; let f = if h > 0.0 { p as f64 / h } else { 0.0 }; P { x: (self.c[i].x - self.c[i - 1].x) * f, y: (self.c[i].y - self.c[i - 1].y) * f } }).collect(), None)) }).at(u); if v.x.is_finite() && v.y.is_finite() { return v; }
+            let v = self.hd.get_or_init(|| Box::new(self.hodo())).at(u); if v.x.is_finite() && v.y.is_finite() { return v; }
         }
         let (a, b) = self.dom(); let h = (b - a) * 1e-6; let x = u.max(a).min(b); let (l, r) = ((x - h).max(a), (x + h).min(b));
         if x - a < h || b - x < h { let (e, s) = if x - a < h { (a, 1.0) } else { (b, -1.0) }; let (m, n, o) = (self.at(e + s * h), self.at(e + 2.0 * s * h), self.at(e)); return P { x: s * (4.0 * m.x - 3.0 * o.x - n.x) / (2.0 * h), y: s * (4.0 * m.y - 3.0 * o.y - n.y) / (2.0 * h) }; }
@@ -200,27 +211,33 @@ fn over(l: &mut [It], tol: f64, part: bool, end: bool) -> f64 {
     n
 }
 
-struct Rd<'a>(&'a [f64], usize);
+pub struct Rd<'a>(pub &'a [f64], pub usize);
 impl Rd<'_> {
-    fn n(&mut self) -> Option<f64> { let x = *self.0.get(self.1)?; self.1 += 1; Some(x) }
-    fn l(&mut self, m: usize) -> Option<&[f64]> { let n = self.n()?; if !(0.0..1e8).contains(&n) { return None; } let n = n as usize * m; let v = self.0.get(self.1..self.1 + n)?; self.1 += n; Some(v) }
-    fn pts(&mut self) -> Option<Vec<P>> { Some(self.l(2)?.chunks_exact(2).map(|q| P { x: q[0], y: q[1] }).collect()) }
+    pub fn n(&mut self) -> Option<f64> { let x = *self.0.get(self.1)?; self.1 += 1; Some(x) }
+    pub fn l(&mut self, m: usize) -> Option<&[f64]> { let n = self.n()?; if !(0.0..1e8).contains(&n) { return None; } let n = n as usize * m; let v = self.0.get(self.1..self.1 + n)?; self.1 += n; Some(v) }
+    pub fn pts(&mut self) -> Option<Vec<P>> { Some(self.l(2)?.chunks_exact(2).map(|q| P { x: q[0], y: q[1] }).collect()) }
+    pub fn p(&mut self) -> Option<P> { Some(P { x: self.n()?, y: self.n()? }) }
+    /// Đọc spline, dùng lại bản đã dựng (kèm điểm rời) nếu vừa gặp
+    pub fn spc(&mut self, cache: &mut Cache) -> Option<Rc<Sp>> {
+        let a = self.1; self.n()?; self.l(1)?; self.l(2)?; self.l(1)?; let key = &self.0[a..self.1]; if let Some(i) = cache.iter().position(|c| c.0 == key) { let c = cache.remove(i); let s = c.1.clone(); cache.push(c); return Some(s); }
+        let s = Rc::new(Rd(self.0, a).sp()?); if cache.len() > 7 { cache.remove(0); } cache.push((key.to_vec(), s.clone())); Some(s)
+    }
     fn opt(&mut self) -> Option<Option<P>> { let (h, x, y) = (self.n()?, self.n()?, self.n()?); Some(if h != 0.0 { Some(P { x, y }) } else { None }) }
     fn sp(&mut self) -> Option<Sp> { let p = self.n()?; let k = self.l(1)?.to_vec(); let c = self.pts()?; let w = self.l(1)?.to_vec(); if !(1.0..=MAXDEG as f64).contains(&p) { return None; } let p = p as usize; if c.len() <= p || k.len() != c.len() + p + 1 || !(w.is_empty() || w.len() == c.len()) { return None; } Some(Sp::new(p, k, c, if w.is_empty() { None } else { Some(w) })) }
 }
-fn put(o: &mut Vec<f64>, s: &Sp) { o.push(s.p as f64); o.push(s.k.len() as f64); o.extend(&s.k); pts(o, &s.c); let w = s.w.as_deref().unwrap_or(&[]); o.push(w.len() as f64); o.extend(w); }
-fn pts(o: &mut Vec<f64>, c: &[P]) { o.push(c.len() as f64); for q in c { o.extend([q.x, q.y]); } }
-/// Đường vừa hỏi tham số gần nhất (rê con trỏ, cắt nhiều chỗ: hỏi liên tục trên cùng một đường)
-pub type Last = Option<(Vec<f64>, Sp)>;
+pub fn put(o: &mut Vec<f64>, s: &Sp) { o.push(s.p as f64); o.push(s.k.len() as f64); o.extend(&s.k); pts(o, &s.c); let w = s.w.as_deref().unwrap_or(&[]); o.push(w.len() as f64); o.extend(w); }
+pub fn pts(o: &mut Vec<f64>, c: &[P]) { o.push(c.len() as f64); for q in c { o.extend([q.x, q.y]); } }
+/// Các đường vừa hỏi (rê con trỏ, cắt nhiều chỗ: hỏi liên tục trên cùng vài đường), mới nhất ở cuối
+pub type Cache = Vec<(Vec<f64>, Rc<Sp>)>;
 
 /// 1 tham số gần nhất (x, y, spline) → u | 2 đoạn con (u0, u1, spline) | 3 chèn nút (u, spline) | 4 nâng bậc (spline) | 5 nối (a, b)
 /// | 6 qua điểm (kín, điểm…) | 7 qua điểm như AutoCAD (kp, kín, có t0, x, y, có t1, x, y, điểm…): 2–7 → spline, kín, số điểm đi qua, x y…
 /// | 8 OVERKILL (tol, chồng một phần, nối tiếp, n, (khoá, giữ nguyên, spline)…) → số đã gộp, n, (chỉ số, 0 xoá | 1 thay bằng spline…)…
-pub fn run(inp: &[f64], out: &mut Vec<f64>, last: &mut Last) { out.clear(); if go(inp, out, last).is_none() { out.clear(); } }
-fn go(inp: &[f64], out: &mut Vec<f64>, last: &mut Last) -> Option<()> {
+pub fn run(inp: &[f64], out: &mut Vec<f64>, last: &mut Cache) { out.clear(); if go(inp, out, last).is_none() { out.clear(); } }
+fn go(inp: &[f64], out: &mut Vec<f64>, last: &mut Cache) -> Option<()> {
     let mut r = Rd(inp, 0); let op = r.n()? as u8;
     let (s, f, c) = match op {
-        1 => { let q = P { x: r.n()?, y: r.n()? }; if last.as_ref().is_none_or(|l| l.0 != inp[3..]) { *last = Some((inp[3..].to_vec(), r.sp()?)); } out.push(last.as_ref()?.1.param(q)); return Some(()); }
+        1 => { let q = r.p()?; out.push(r.spc(last)?.param(q)); return Some(()); }
         2 => { let (a, b) = (r.n()?, r.n()?); let (s, f) = r.sp()?.sub(a, b)?; (s, f, false) }
         3 => { let u = r.n()?; (r.sp()?.insert(u), Vec::new(), false) }
         4 => (r.sp()?.elevate()?, Vec::new(), false),

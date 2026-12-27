@@ -6,7 +6,7 @@ trình duyệt chỉ điều khiển được giao diện qua JS, đưa sang Rus
 
 Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
 1. Crate Rust trong `rust/<tên>`, dựng bằng `node tools/build-wasm.js` → `js/<tên>-wasm.js` (nhúng sẵn, chạy cả trong worker).
-2. Lớp nối JS giữ nguyên giao diện hàm cũ. Phần tính hình (`rust/glkern`) vẫn có bản JS chạy thay khi WebAssembly lỗi, trừ thuật toán spline, OVERKILL và OFFSET đa tuyến, elip, spline (chỉ còn bản Rust, lỗi thì lệnh báo rõ); phần đọc DWG/DXF và ghi DWG (`rust/dwgread`) thì không (xem [Khi WebAssembly không chạy được](#khi-webassembly-không-chạy-được)).
+2. Lớp nối JS giữ nguyên giao diện hàm cũ. Phần tính hình (`rust/glkern`) vẫn có bản JS chạy thay khi WebAssembly lỗi, trừ thuật toán đường cong, OVERKILL và OFFSET đa tuyến, elip, spline (chỉ còn bản Rust, lỗi thì lệnh báo rõ); phần đọc DWG/DXF và ghi DWG (`rust/dwgread`) thì không (xem [Khi WebAssembly không chạy được](#khi-webassembly-không-chạy-được)).
 3. Bộ đối chiếu JS ↔ Rust trên file mẫu + phép thử trong `tests/run.js`; chỉ bật Rust mặc định khi "GIỐNG".
 4. Đo thời gian trước/sau, ghi vào bảng dưới.
 
@@ -41,6 +41,7 @@ Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`,
 | **Giai đoạn 9, phần 1** — OFFSET | `rust/glkern/src/off.rs` (đa tuyến), `crv.rs` (elip, spline), `geo.rs`; lớp nối `js/offset.js` | Đa tuyến 20 000 đỉnh: 706–975 → 48–80 ms; đa tuyến ngắn ~7×, elip và spline ~19×. Trùng từng bit với bản JS cũ trên 6.000 đa tuyến và 1.002 đường cong ngẫu nhiên. Bản JS cũ (`ploffset.js`, `crvoffset.js`) chuyển vào `backup/js/`, không đóng gói |
 | **Giai đoạn 9, phần 2** — OVERKILL | `rust/glkern/src/ovk.rs`; khoá thuộc tính, dựng lại đối tượng và ghép spline ở `js/overkill.js` | 60 000 đối tượng: 1,8–3,0 → 0,46–0,62 s (thưa), 3,8–4,7 → 0,61–0,70 s (dày); lưới 2 400 đường cắt nhau 2,6 → 0,13 s; bản vẽ thật 44 238 đối tượng 3,8 → 2,3 s (phần còn lại là ghép spline, vẫn JS). Giống bản JS cũ trên 5 bản vẽ thật và 5.999/6.000 bản vẽ ngẫu nhiên; chỗ khác duy nhất là do bản cũ xét cặp theo thứ tự của cây R khi có đối tượng đang liên kết, nay luôn theo thứ tự vẽ. Bản JS cũ ở `backup/js/overkill.js` |
 | **Giai đoạn 9, phần 3** — spline | `rust/glkern/src/spl.rs`; lớp nối ở `js/curves.js` | Tham số gần nhất, chèn nút, đoạn con, nâng bậc, nối, dựng spline qua điểm (cả kiểu AutoCAD), ghép spline của OVERKILL. Spline qua 600 điểm: 153–441 → 12–49 ms; OVERKILL bản vẽ thật 44 238 đối tượng 2,3–2,6 → 1,0–1,2 s; ghép spline ngẫu nhiên 18,0 → 1,4 s. Trùng từng bit với bản JS cũ trên 2.000 spline ngẫu nhiên, 1.500 bản vẽ ghép spline và 4 bản vẽ thật; chỗ khác duy nhất: điểm vào hỏng (NaN) của spline kín nay báo không dựng được thay vì ra spline hỏng. Nhân Rust nay nạp ngay khi mở phần mềm và có cả ở luồng lưu tệp. Bản JS cũ ở `backup/js/curves.js` |
+| **Giai đoạn 9, phần 4** — đường cong | `rust/glkern/src/cur.rs`; lớp nối ở `js/curves.js` (94 → 57 KB từ 1.6.80) | Điểm gần nhất trên elip, giao điểm chính xác (TRIM, EXTEND), FILLET / CHAMFER có đường cong, kéo dài spline, nối thành spline, PEDIT Fit / Spline / Join. Bo góc hai spline 60 đỉnh 1,2–1,8 s → 17–38 ms; giao điểm chính xác ~12×; PEDIT Join 300 đoạn không theo thứ tự 14,2 s → 24 ms (chỉ tính lại các cặp vừa đổi). Trùng từng bit với bản JS cũ trên khoảng 38.000 phép tính ngẫu nhiên. Còn ở JS: công thức vài phép tính cho từng điểm (gọi sang Rust tốn hơn), hình của khối phóng lệch |
 
 Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 lặp lại sau 10.466 số (tích vượt 2^53), nên số mẫu thật sự khác nhau ít hơn con số ghi ở giai đoạn 8. Từ 1.6.80 bộ thử dùng `Math.imul` (không lặp sớm); các phép đối chiếu cũ chạy lại đều đạt.
 
@@ -56,7 +57,7 @@ Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 l�
 | 6 | ~~Ghi DXF/DWG~~ — xong (xem trên); phần mã hoá bit DWG cũng đã chuyển sang Rust ở bản 1.6.7 | | |
 | 7 | ~~Lệnh nặng: OFFSET, TRIM, EXTEND, BREAK~~ — xong (xem trên), vẫn JS; FILLET cạnh cung của đa tuyến còn thiếu | | |
 | 8 | Dựng đối tượng từ tệp — phần 1, 2, 3 xong (xem trên). Còn lại: hình khối *D của kích thước, POLYLINE cũ, khối động, spline đi qua điểm, đối tượng nghiêng… | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
-| 9 | Hình học — phần 1, 2, 3 (OFFSET, OVERKILL, spline) xong (xem trên). Còn lại: elip, bo góc / vát / kéo dài đường cong, đa tuyến làm cong | `js/curves.js` | Phần tính toán thuần, dễ đối chiếu |
+| 9 | Hình học — xong 4 phần (xem trên). Còn lại: hình của khối phóng lệch (việc nhỏ) | `js/curves.js` | Phần tính toán thuần, dễ đối chiếu |
 | 10 | Khối động, mặt cắt, chia nét GPU | | |
 | 11 | Bộ giải ràng buộc, bộ ghi DXF 2018 | `js/constraint.js`, `js/dxf2018.js` | |
 
