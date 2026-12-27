@@ -816,21 +816,35 @@
     }
     return d;
   }
-  /** Các đối tượng biên tạo nên một vòng: trung điểm mỗi cạnh nằm trên đối tượng nào */
-  function loopSources(loop, ents, doc) {
-    if (!ents.length) return [];
-    if (isText(loop)) { const c = G.mid(loop[0], loop[2] || loop[0]), t = 1e-6 * (1 + G.dist(loop[0], loop[2] || loop[0])), o = ents.find((e) => textLoops(e, doc).some((l) => G.dist(G.mid(l[0], l[2]), c) <= t)); return o ? [o] : []; }
-    const b = G.bboxEmpty(); for (const p of loop) G.bboxAdd(b, p);
-    const tol = 1e-6 * (1 + Math.hypot(b.maxx - b.minx, b.maxy - b.miny)); const out = [];
-    loop.forEach((p, i) => {
-      const q = loop[(i + 1) % loop.length]; if (G.eq(p, q, 1e-12)) return; let m = G.mid(p, q);
-      if (p.b && Math.abs(p.b) >= 1e-12) { const A = G.bulgeArc(p, q, p.b); m = G.polar(A.c, A.a1 + G.sweep(A.a1, A.a2) / 2, A.r); }
-      let best = null, bd = tol;
-      for (const o of ents) { const d = strokeDist(o, m, doc); if (d <= bd) { bd = d; best = o; } }
-      if (best && !out.includes(best)) out.push(best);
+  /** Nét của một đối tượng gửi sang Rust (rust/glkern/src/near.rs): [kiểu, số nét, mỗi nét 6 số]; null: loại mà JS tự đo khoảng cách */
+  function strokesOf(e, doc) {
+    const ins = e.type === 'insert'; if (!ins && !(e.type === 'line' || e.type === 'circle' || e.type === 'arc' || (e.type === 'pline' && !e.ldr && !e.af && !E.PW.has(e)))) return null;
+    const P = E.prims(e, doc), L = new Float64Array(2 + P.length * 6); L[0] = ins ? 0 : 1; L[1] = P.length;
+    P.forEach((q, i) => { const k = 2 + i * 6; if (q.k === 'L') { L[k + 1] = q.a.x; L[k + 2] = q.a.y; L[k + 3] = q.b.x; L[k + 4] = q.b.y; } else { L[k] = q.k === 'C' ? 1 : 2; L[k + 1] = q.c.x; L[k + 2] = q.c.y; L[k + 3] = q.r; if (q.k === 'A') { L[k + 4] = q.a1; L[k + 5] = q.a2; } } });
+    return L;
+  }
+  /** Các đối tượng biên tạo nên từng vòng: trung điểm mỗi cạnh nằm trên đối tượng nào (tính bằng Rust). seen: bảng nét đã lấy, dùng lại cho nhiều mặt cắt */
+  function sourcesOf(loops, ents, doc, seen = new Map()) {
+    const out = loops.map(() => []); if (!ents.length) return out; const pts = [], of = [];
+    loops.forEach((loop, n) => {
+      if (isText(loop)) { const c = G.mid(loop[0], loop[2] || loop[0]), t = 1e-6 * (1 + G.dist(loop[0], loop[2] || loop[0])), o = ents.find((e) => textLoops(e, doc).some((l) => G.dist(G.mid(l[0], l[2]), c) <= t)); if (o) out[n].push(o); return; }
+      const b = G.bboxEmpty(); for (const p of loop) G.bboxAdd(b, p); const tol = 1e-6 * (1 + Math.hypot(b.maxx - b.minx, b.maxy - b.miny));
+      loop.forEach((p, i) => {
+        const q = loop[(i + 1) % loop.length]; if (G.eq(p, q, 1e-12)) return; let m = G.mid(p, q);
+        if (p.b && Math.abs(p.b) >= 1e-12) { const A = G.bulgeArc(p, q, p.b); m = G.polar(A.c, A.a1 + G.sweep(A.a1, A.a2) / 2, A.r); }
+        pts.push(m.x, m.y, tol); of.push(n);
+      });
     });
+    const g = CAD.GL && CAD.GL.GLK, X = g && g.ex; if (!of.length || !X || !X.near_run) return out;
+    const S = ents.map((e) => {
+      let s = seen.get(e); if (s === undefined) seen.set(e, s = strokesOf(e, doc)); if (s) return s;
+      s = new Float64Array(2 + of.length); s[0] = 2; s[1] = of.length; for (let k = 0; k < of.length; k++) s[k + 2] = strokeDist(e, { x: pts[k * 3], y: pts[k * 3 + 1] }, doc); return s;
+    });
+    const n = S.reduce((a, s) => a + s.length, 2 + pts.length), at = X.glk_inp(n), V = new Float64Array(X.memory.buffer, at, n); V[0] = of.length; V[1] = ents.length; V.set(pts, 2); let k = 2 + pts.length; for (const s of S) { V.set(s, k); k += s.length; }
+    const m = X.near_run(), R = new Float64Array(X.memory.buffer, X.glk_out(), m); for (let i = 0; i < m; i++) if (R[i] >= 0) { const o = out[of[i]], e = ents[R[i]]; if (!o.includes(e)) o.push(e); }
     return out;
   }
+  const loopSources = (loop, ents, doc) => sourcesOf([loop], ents, doc)[0];
   /** Khe hở lớn nhất giữa các vòng và đối tượng biên của từng vòng (0: khít): mặt cắt đọc từ tệp không ghi dung sai đã dùng */
   function gapOf(h, per, doc) {
     let g = 0; const B = bboxOf(h), T = 1e-3 * (B.maxx - B.minx + B.maxy - B.miny);
@@ -960,7 +974,7 @@
   /** Gắn lại liên kết cho mặt cắt vừa đổi vòng; chỉ giữ nếu dò lại từ các biên ra đúng vùng này. Trả về true nếu liên kết được */
   function relink(h, byId, doc) {
     const ents = [...byId.values()]; delete h.assoc; if (!ents.length) return false;
-    const per = h.loops.map((l) => loopSources(l, ents, doc)); if (per.some((p, i) => !p.length && !isText(h.loops[i]))) return false;
+    const per = sourcesOf(h.loops, ents, doc); if (per.some((p, i) => !p.length && !isText(h.loops[i]))) return false;
     if (assocFrom(h, per, [], byId, doc) && fillIslands(h, byId, doc)) return true;
     delete h.assoc; return false;
   }
@@ -1018,5 +1032,5 @@
     return res;
   }
 
-  CAD.Hatch = { mirrorPattern, loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { sourcesOf, mirrorPattern, loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

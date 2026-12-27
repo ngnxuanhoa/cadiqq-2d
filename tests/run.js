@@ -6,6 +6,10 @@ for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext',
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
+/** Bộ ghi DXF 2018 bản JS cũ (backup/js/dxf2018.js), chỉ để đối chiếu */
+let oldX = null; const oldDxf = () => { if (!oldX) { const box = { CAD: Object.assign(Object.create(CAD), { DXF: Object.assign({}, CAD.DXF) }) }; new Function('globalThis', fs.readFileSync(path.join(__dirname, '../backup/js/dxf2018.js'), 'utf8'))(box); oldX = box.CAD.DXF; } return oldX; };
+/** Ghi DWG hoàn toàn bằng bản JS cũ (dựng băng: backup/js/dxf2018.js, mã hoá: backup/js/dwgw-js.js) */
+const jsDwg = (d, v) => { const s = CAD.DXF.save2018; CAD.DXF.save2018 = oldDxf().save2018; try { return CAD.DWGJS.write(d, { version: v }); } finally { CAD.DXF.save2018 = s; } };
 const near = (a, b, msg, tol = 1e-6) => ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≠ ${b}`);
 
 /* Chạy lệnh bằng chuỗi đầu vào giả lập */
@@ -2348,9 +2352,9 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
     const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
     for (const f of ['sample.dxf', 'sample_r2000.dwg', 'sample_r2013.dwg', 'sample_r2018.dwg']) {
       const dd = load(fs.readFileSync(path.join(dir, f))).d; delete dd.mls; // bản ghi JS cũ không biết MLEADERSTYLE
-      for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { fix(); const a = CAD.DWGJS.write(dd, { version: v }); fix(); const b = CAD.DWG.write(dd, { version: v }); ok(eq(a, b), `DWG Rust = JS từng byte: ${f} ${v}`); }
+      for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { fix(); const a = jsDwg(dd, v); fix(); const b = CAD.DWG.write(dd, { version: v }); ok(eq(a, b), `DWG Rust = JS từng byte: ${f} ${v}`); }
     }
-    for (const v of ['AC1015', 'AC1024']) { fix(); const a = CAD.DWGJS.write(d1, { version: v }); fix(); ok(eq(a, CAD.DWG.write(d1, { version: v })), `DWG Rust = JS từng byte: chữ Unicode, màu thật ${v}`); }
+    for (const v of ['AC1015', 'AC1024']) { fix(); const a = jsDwg(d1, v); fix(); ok(eq(a, CAD.DWG.write(d1, { version: v })), `DWG Rust = JS từng byte: chữ Unicode, màu thật ${v}`); }
     delete CAD.DWG.FIX_NOW; delete CAD.DWG.FIX_RAND;
   }
   // những điều AutoCAD đòi (ODA không đòi) — kiểm bằng AutoCAD 2027 AUDIT: thiếu là AutoCAD không mở được / báo lỗi
@@ -2523,7 +2527,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     vals.forEach((v, i) => d.add(Object.assign({ type: 'line', p1: { x: v, y: i }, p2: { x: -v, y: v * 3 } }, L0)));
     d.add(Object.assign({ type: 'text', p: { x: 1, y: 2 }, h: 2.5, rot: 0, text: 'Tiếng Việt 日本 ✓ \u{1F600}' }, L0));
     ok(CAD.DWGRS.dxfText, 'có hàm ghép văn bản DXF bằng Rust');
-    const rs = CAD.DXF.save(d, { version: 'R2018' }); CAD.DXF.TEXT_RS = false; let js; try { js = CAD.DXF.save(d, { version: 'R2018' }); } finally { CAD.DXF.TEXT_RS = true; }
+    const rs = CAD.DXF.save(d, { version: 'R2018' }); const js = oldDxf().save2018(d, { noRS: true });
     ok(rs === js, `DXF 2018: văn bản Rust trùng bản JS (${rs.length} ký tự)`);
     ok(/\$ACADMAINTVER\r\n 90\r\n/.test(rs) && rs.includes('*Paper_Space') && rs.includes('Layout1'), 'DXF 2018: $ACADMAINTVER mã 90; chưa có layout giấy → thêm Layout1 rỗng (AutoCAD bắt buộc)');
     ok(/\r\n122\r\n1(\.0)?\r\n/.test(rs), 'DXF 2018: VPORT *Active có trục Y của UCS = (0, 1, 0)');
@@ -2847,7 +2851,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     const strip = (s) => s.replace(/1001\r?\nCADIQQ\r?\n(?:1\d\d\d\r?\n.*\r?\n)*/g, '');
     const near = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-6 : a && b && typeof a === 'object' ? Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])) : a === b);
     // mọi đường ghi → đọc lại, đã bỏ XDATA của CADIQQ
-    const trips = (d, fn) => { CAD.curDoc = d; const s = strip(CAD.DXF.save(d, { version: 'R2018' })); const out = [['DXF', s]]; for (const v of ['AC1015', 'AC1024', 'AC1032']) { CAD.curDoc = d; out.push([v, CAD.DWG.write(d, { version: v, dxf: strip(CAD.DXF.save2018(d, { lines: true, mlFlat: v !== 'AC1032', vidRt: v === 'AC1015' }).join('\n')) })]); }
+    const trips = (d, fn) => { CAD.curDoc = d; const s = strip(CAD.DXF.save(d, { version: 'R2018' })); const out = [['DXF', s]]; for (const v of ['AC1015', 'AC1024', 'AC1032']) { CAD.curDoc = d; out.push([v, CAD.DWG.write(d, { version: v, dxf: strip(CAD.DXF.save2018(d, { mlFlat: v !== 'AC1032', vidRt: v === 'AC1015' })) })]); }
       for (const [v, data] of out) { const q = new CAD.Doc(); CAD.DXF.load(q, data); CAD.curDoc = q; fn(q, v); } };
     const ins = (d) => d.model.filter((e) => e.type === 'insert');
     { // cực + bảng tra
@@ -2951,7 +2955,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       const DL = Y.dimList(q).list; Y.setDims(q, [DL[0], { n: 'MO', p: st({ dimblk: '_Open30' }) }, { n: 'RI', p: st({ dimblk: 'Rieng' }) }], 'RI'); q.syms.ds.push({ n: 'HAI', p: st({ dimblk1: '_Dot', dimblk2: 'Rieng' }), g: [] }); E.Arrows.define(q, '_Dot');
       ok(q.blocks._OPEN30 && q.blocks._OPEN30.ents.length === 3 && CAD.Blocks.usedNames(q).has('RIENG'), 'chọn mũi tên chuẩn: thêm khối; khối đang làm mũi tên không bị PURGE');
       for (const n of ['MO', 'RI', 'HAI']) q.add(Object.assign(dim(50), { dst: n }));
-      for (const v of ['AC1015', 'AC1024', 'AC1032']) { const fx = () => { CAD.DWG.FIX_NOW = Date.UTC(2026, 0, 2); let sd = 7; CAD.DWG.FIX_RAND = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; }; }; fx(); const a = CAD.DWGJS.write(q, { version: v }); fx(); const b = CAD.DWG.write(q, { version: v }); delete CAD.DWG.FIX_NOW; delete CAD.DWG.FIX_RAND; ok(a.length === b.length && a.every((x, i) => x === b[i]), `DWG Rust = JS từng byte: mũi tên khối ${v}`); }
+      for (const v of ['AC1015', 'AC1024', 'AC1032']) { const fx = () => { CAD.DWG.FIX_NOW = Date.UTC(2026, 0, 2); let sd = 7; CAD.DWG.FIX_RAND = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; }; }; fx(); const a = jsDwg(q, v); fx(); const b = CAD.DWG.write(q, { version: v }); delete CAD.DWG.FIX_NOW; delete CAD.DWG.FIX_RAND; ok(a.length === b.length && a.every((x, i) => x === b[i]), `DWG Rust = JS từng byte: mũi tên khối ${v}`); }
       for (const [nm, r] of [['R2018', back(CAD.DXF.save(q, { version: 'R2018' }))], ['DWG', back(CAD.DWG.write(q, { version: 'AC1032' }))], ['DWG 2000', back(CAD.DWG.write(q, { version: 'AC1015' }))], ['R12', back(CAD.DXF.save(q, { version: 'R12' }))]]) {
         const S2 = (n) => r.syms.ds.find((x) => x.n.toUpperCase() === n).p, U = (x) => String(x).toUpperCase(); ok(U(S2('MO').dimblk) === '_OPEN30' && U(S2('RI').dimblk) === 'RIENG' && U(S2('HAI').dimblk1) === '_DOT' && U(S2('HAI').dimblk2) === 'RIENG' && U(r.dimStyle.dimblk) === 'RIENG', `${nm}: DIMBLK, DIMBLK1/2, mũi tên hiện hành đọc lại đúng`); }
       const x = E.explode(Object.assign(dim(50), { ds: st({ dimblk: '_Dot' }) }), q); ok(x.filter((e) => e.type === 'solid').length === 14 && !x.some((e) => e.type === 'circle'), 'EXPLODE: chấm đặc thành SOLID'); }
@@ -5111,6 +5115,52 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     ok(!Object.keys(bad).length && Object.keys(n).length === 14, 'trùng từng bit với bản JS cũ ' + JSON.stringify(bad)); ok(got['bo góc'] > 60 && got['vát'] > 40 && got['NURBS'] > 100, 'đủ mẫu có kết quả ' + JSON.stringify(got));
     const big = Array.from({ length: 1500 }, (_, i) => ({ pts: [{ x: i, y: i % 7, b: 0 }, { x: i + 1, y: (i + 1) % 7, b: 0 }] })).sort((a, b) => (a.pts[0].x * 7919 % 1500) - (b.pts[0].x * 7919 % 1500)), one = NEW.joinPlines(big, 'both', 0); ok(one.length === 1 && one[0].pts.length === 1501 && one[0].from.length === 1500, 'nối 1.500 đoạn lộn xộn thành một đa tuyến');
     let err = 0; const s0 = sp(0), odd = [{ ...s0, ctrl: s0.ctrl.map(() => P(NaN, 0)) }, { ...el(), maj: P(0, 0) }, { type: 'line', p1: P(1, 1), p2: P(1, 1) }, { type: 'circle', c: P(0, 0), r: 0 }]; for (const a of odd) for (const b of odd) for (const f of [() => NEW.filletCurves({ e: a, pt: P(1, 1) }, { e: b, pt: P(2, 0) }, 1), () => NEW.chamferCurves({ e: a, pt: P(1, 1) }, { e: b, pt: P(2, 0) }, 1, 1), () => NEW.exact(a, b, P(1, 1))]) try { f(); } catch (x) { err++; } ok(!err, 'hình hỏng: không treo, không lỗi');
+  }
+  // 1.6.83: bộ ghi DXF 2018 / DWG: từng đối tượng do Rust viết ra cặp mã (entw.rs), trùng từng byte với bản JS cũ (backup/js/dxf2018.js)
+  {
+    console.log('— 1.6.83: ghi đối tượng DXF / DWG bằng Rust');
+    const OLD = oldDxf(), P = (x, y) => ({ x, y }); let sd = 83; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p, R = (a) => (rnd() - 0.5) * a, pt = () => P(R(1000), R(1000));
+    const txt = () => pick(['a', 'Tiếng Việt\u0007x', '%%c30', 'ệ'.repeat(ri(400)), 'dòng 1\ndòng 2\tq', 'x'.repeat(ri(600)), '', '日本\n' + 'éệ'.repeat(ri(300))]);
+    const base = () => ({ layer: pick(['0', 'Lớp A', 'B|c']), color: pick(['BYLAYER', 'BYBLOCK', ri(256), '#' + ri(1 << 24).toString(16).padStart(6, '0')]), lt: pick(['BYLAYER', 'CENTER', 'ByBlock']), lw: pick([-1, -2, -3, rnd() * 2.2, 0.25, 0]), ...(on(0.2) ? { tr: pick(['BYBLOCK', ri(100), 0]) } : {}), ...(on(0.2) ? { lts: pick([1, 0, rnd() * 3]) } : {}) });
+    const loop = () => { const n = 3 + ri(5), c = pt(), q = 5 + rnd() * 200; return Array.from({ length: n }, (_, i) => ({ x: c.x + Math.cos((i * 6.283) / n) * q, y: c.y + Math.sin((i * 6.283) / n) * q, ...(on(0.4) ? { b: R(2) } : {}) })); };
+    const text = () => ({ type: 'text', p: pt(), h: rnd() * 9 + 0.1, rot: on(0.5) ? 0 : R(20), text: txt(), ha: ri(6), va: ri(4), ...(on(0.3) ? { wf: pick([1, 0.8]) } : {}), ...(on(0.3) ? { ob: R(60) } : {}), ...(on(0.3) ? { sk: [-1, 0] } : {}), ...(on(0.3) ? { up: true } : {}), ...(on(0.5) ? { style: pick(['kiểu 1', 'Lạ', 'Standard']) } : {}) });
+    const gen = {
+      line: () => ({ type: 'line', p1: pt(), p2: pt() }), circle: () => ({ type: 'circle', c: pt(), r: rnd() * 50 }), arc: () => ({ type: 'arc', c: pt(), r: rnd() * 50, a1: R(20), a2: R(20) }), point: () => ({ type: 'point', p: pt() }),
+      pline: () => { const m = ri(3), g = rnd() * 5; return { type: 'pline', closed: on(0.5), ltgen: on(0.2), pts: Array.from({ length: 1 + ri(8) }, () => ({ ...pt(), ...(m === 1 ? { sw: g, ew: g } : m === 2 && on(0.5) ? { sw: rnd() * 4, ew: rnd() * 4 } : {}), ...(on(0.3) ? { b: R(4) } : {}) })) }; },
+      ellipse: () => ({ type: 'ellipse', c: pt(), maj: P(R(90), R(90)), ratio: rnd(), ...(on(0.5) ? { t1: R(14), t2: R(14) } : { t1: 0, t2: Math.PI * 2 }) }),
+      spline: () => { const L = Array.from({ length: 4 + ri(8) }, pt), s = on(0.5) ? CAD.Curves.fitSpline(L, on(0.4)) : CAD.Curves.cvSpline(L, 1 + ri(4), on(0.4)); if (!s) return gen.line(); if (!s.fit && on(0.4)) s.w = s.ctrl.map(() => pick([1, 2, 0.7])); return { type: 'spline', ...s, ...(s.fit && on(0.5) ? { kp: ri(3) } : {}) }; },
+      solid: () => ({ type: 'solid', pts: Array.from({ length: 3 + ri(2) }, pt) }), text,
+      attdef: () => { const e = Object.assign(text(), { type: 'attdef', tag: pick(['TAG', 'ô', '']), prompt: txt(), def: txt(), hidden: on(0.2), constant: on(0.2) }); delete e.text; return e; },
+      hatch: () => ({ type: 'hatch', pat: pick(['SOLID', 'ANSI31', 'AR-CONC', 'ESCHER']), scale: rnd() * 4 + 0.1, ang: R(6), loops: Array.from({ length: 1 + ri(3) }, loop), ...(on(0.2) ? { isl: ri(3) } : {}), ...(on(0.2) ? { org: pt() } : {}), ...(on(0.15) ? { grad: { name: 'LINEAR', c1: '#12ff3' + ri(9), c2: '#ab00' + (10 + ri(80)), one: on(0.5) } } : {}), ...(on(0.15) ? { pdef: [[R(300), R(9), R(9), R(9), R(9), 1, -1], [45, 0, 0, 1, 2]] } : {}) }),
+    };
+    const K = Object.keys(gen), mk = () => Object.assign(gen[pick(K)](), base()), seen = {}; let n = 0, bad = 0;
+    for (let t = 0; t < 30; t++) {
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; d.syms = Object.assign({}, d.syms, { ts: [{ n: 'Standard', f: 'arial.ttf', gen: ri(4) * 2 }, { n: 'Kiểu 1', f: 'txt.shx', gen: ri(4) * 2 }] });
+      const mine = (e) => { seen[e.type] = (seen[e.type] || 0) + 1; n++; return e; };
+      d.blocks.KB = { name: 'KB', base: pt(), ents: Array.from({ length: 15 }, () => mine(mk())) }; for (let i = 0; i < 40; i++) d.add(mine(mk()));
+      for (let i = 0; i < 4; i++) d.add(Object.assign({ type: 'insert', name: 'KB', p: pt(), rot: R(9), sx: pick([1, 2, -1]), sy: pick([1, 3]), atts: { TAG: txt() } }, base()));
+      d.layers[0].color = pick([7, '#3a7f12']); if (CAD.DXF.save2018(d) !== OLD.save2018(d, { noRS: true })) bad++;
+    }
+    ok(bad === 0 && K.every((k) => seen[k] > 20), `30 bản vẽ ngẫu nhiên (${n} đối tượng, đủ ${K.length} loại): văn bản DXF trùng bản JS cũ` + (bad ? ', lệch ' + bad : ''));
+    { // chữ dài: chỗ ngắt 250 ký tự không cắt đôi ký tự hai mã (😀); bản cũ ghi hỏng ký tự ở chỗ ngắt
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; const s = 'a\n' + '😀'.repeat(300); d.add({ type: 'text', p: P(0, 0), h: 2, rot: 0, text: s, layer: '0' }); let g = 0;
+      for (const b of [CAD.DXF.save2018(d), ...['AC1015', 'AC1032'].map((v) => CAD.DWG.write(d, { version: v }))]) { const q = new CAD.Doc(); CAD.DXF.load(q, b); if (q.model[0].text === s) g++; } ok(g === 3, 'chữ dài có 😀: DXF, DWG 2000, DWG 2018 đọc lại nguyên vẹn (' + g + '/3)');
+    }
+    const src = fs.readFileSync(path.join(__dirname, '../js/dxf2018.js'), 'utf8'); ok(!/toFixed\(10\)|cur\.push/.test(src), 'dxf2018.js không còn đường ghi văn bản bằng JS');
+    ok(['../index.html', '../js/saveworker.js'].every((f) => { const s = fs.readFileSync(path.join(__dirname, f), 'utf8'); return s.indexOf('dwgrs-wasm') > 0 && s.indexOf('dxf2018') > 0; }), 'nơi nào nạp bộ ghi DXF cũng nạp lõi Rust');
+    { // đối tượng nguồn của từng vòng biên (near.rs) = cách đo từng cạnh tới từng đối tượng
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; let bad = 0, hit = 0, n = 0; const gp = () => P(ri(6) * 10, ri(6) * 10);
+      const dist = (e, p) => (e.type !== 'insert' ? E.hitDist(e, p, d) : E.prims(e, d).reduce((m, q) => (q.k === 'L' ? Math.min(m, G.distToSeg(p, q.a, q.b)) : q.k === 'C' || G.normAng(G.ang(q.c, p) - q.a1) <= G.sweep(q.a1, q.a2) ? Math.min(m, Math.abs(G.dist(q.c, p) - q.r)) : m), Infinity));
+      const src = (l, ents) => { const b = G.bboxEmpty(), out = []; for (const p of l) G.bboxAdd(b, p); const tol = 1e-6 * (1 + Math.hypot(b.maxx - b.minx, b.maxy - b.miny));
+        l.forEach((p, i) => { const q = l[(i + 1) % l.length]; if (G.eq(p, q, 1e-12)) return; let m = G.mid(p, q); if (p.b) { const A = G.bulgeArc(p, q, p.b); m = G.polar(A.c, A.a1 + G.sweep(A.a1, A.a2) / 2, A.r); } let best = null, bd = tol; for (const e of ents) { const k = dist(e, m); if (k <= bd) { bd = k; best = e; } } if (best && !out.includes(best)) out.push(best); }); return out; };
+      for (let t = 0; t < 250; t++) {
+        const one = () => pick([() => ({ type: 'line', p1: gp(), p2: gp() }), () => ({ type: 'circle', c: gp(), r: 5 + ri(3) * 5 }), () => ({ type: 'arc', c: gp(), r: 5 + ri(3) * 5, a1: R(14), a2: R(14) }), () => ({ type: 'pline', closed: on(0.5), pts: Array.from({ length: 2 + ri(5) }, () => ({ ...gp(), ...(on(0.4) ? { b: R(3) } : {}) })) }), () => ({ type: 'spline', ...CAD.Curves.cvSpline([gp(), gp(), gp(), gp()], 3, false) })])();
+        const ents = Array.from({ length: 3 + ri(6) }, one), name = 'NG' + t; d.blocks[name] = { name, base: P(0, 0), ents: [one(), one()] }; ents.splice(ri(3), 0, { type: 'insert', name, p: gp(), rot: 0, sx: 1, sy: 1, layer: '0' });
+        const L = ents.filter((e) => e.type === 'pline').map((e) => e.pts).concat([[gp(), gp(), gp()], ...ents.filter((e) => e.type === 'circle').map((e) => [{ x: e.c.x - e.r, y: e.c.y, b: 1 }, { x: e.c.x + e.r, y: e.c.y, b: 1 }])]);
+        CAD.Hatch.sourcesOf(L, ents, d).forEach((o, i) => { const w = src(L[i], ents); n++; hit += w.length; if (o.length !== w.length || o.some((x, k) => x !== w[k])) bad++; });
+      }
+      ok(!bad && hit > 300, `đối tượng nguồn của ${n} vòng biên (${hit} liên kết) giống cách đo từng cạnh` + (bad ? ', lệch ' + bad : ''));
+    }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

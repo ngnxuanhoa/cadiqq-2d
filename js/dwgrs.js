@@ -257,8 +257,8 @@
       const S = new Uint16Array(mem, sp, sn), L = new Uint32Array(mem, lp, strs.length); let o = 0;
       for (let i = 0; i < strs.length; i++) { const s = strs[i]; L[i] = s.length; for (let j = 0; j < s.length; j++) S[o++] = s.charCodeAt(j); }
       const m = ex.dxf_text(kp, vp, n, sp, sn, lp, strs.length);
-      return new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.out_ptr(), m));
-    } finally { prepare(); }
+      const s = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.out_ptr(), m)); ex.out_free(); return s;
+    } finally { prepare(); if (!spare) spare = inst; }
   }
 
   /** Ghi DWG bằng Rust (rust/dwgread/src/dwgw.rs) từ băng dòng DXF (K, V, n, strs như dxfText) và khối tuỳ chọn opt (Uint8Array).

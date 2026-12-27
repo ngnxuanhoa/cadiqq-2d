@@ -2319,7 +2319,7 @@
         const pls = H.allPolys(h), eff = new Set(H.effLoops(h)); let bi = -1, bd = Infinity; pls.forEach((q, i) => { if (!eff.has(h.loops[i])) return; for (let j = 0; j < q.length; j++) { const d = G.distToSeg(p, q[j], q[(j + 1) % q.length]); if (d < bd) { bd = d; bi = i; } } });
         const nest = H.nesting(pls), rm = new Set([bi]); if (nest[bi].length % 2 === 0) nest.forEach((x, i) => { if (x.includes(bi)) rm.add(i); }); // bỏ một vùng: bỏ cả các đảo bên trong
         const next = H.setIsl({ loops: h.loops.filter((_, i) => !rm.has(i)), isl: h.isl ? 0 : 1 }, h.isl).loops; if (!next.length || next.every(H.isText)) { cad.print('Phải còn ít nhất một đường bao.', 'err'); continue; }
-        const was = h.assoc, all = [...H.srcMap(h, doc).values()], keep = new Set(next.flatMap((l) => H.loopSources(l, all, doc)));
+        const was = h.assoc, all = [...H.srcMap(h, doc).values()], keep = new Set(H.sourcesOf(next, all, doc).flat());
         cad.commit('HATCHEDIT', () => { h.loops = next; if (was) H.relink(h, new Map([...keep].map((e) => [e.id, e])), doc); if (doc.touch) doc.touch(h); }); if (was && !h.assoc) cad.print(lost);
         cad.print(`Mặt cắt có ${h.loops.length} đường bao, diện tích = ${G.fmt(E.area(h), cad.prec)}`); continue;
       }

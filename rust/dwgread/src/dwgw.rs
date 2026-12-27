@@ -1421,20 +1421,23 @@ fn file18(vv: u32, acds: &[(u64, &Vec<u8>)], objs: &[(u64, &Vec<u8>)], header: &
 }
 
 /* ================== Giao tiếp ================== */
-/// Dựng băng (mã, giá trị) từ dạng gửi qua WebAssembly: k (0 mã, 1 số, 3 chữ), v, bảng chữ UTF-16
-pub fn tape(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32]) -> Vec<(i32, V)> {
-    let mut off: Vec<usize> = Vec::with_capacity(slen.len() + 1); let mut a = 0usize; for &l in slen { off.push(a); a += l as usize; } off.push(a);
-    let mut out = Vec::with_capacity(k.len() / 2 + 1); let mut code: Option<i32> = None;
-    for i in 0..k.len() {
-        match k[i] {
-            0 => { code = Some(v[i] as i32); }
-            kind => {
-                let val = if kind == 3 { let j = v[i] as usize; let (s, e) = if j + 1 < off.len() { (off[j].min(s16.len()), off[j + 1].min(s16.len())) } else { (0, 0) }; V::S(String::from_utf16_lossy(&s16[s..e])) } else { V::N(v[i]) };
-                if let Some(c) = code.take() { out.push((c, val)); }
-            }
-        }
+struct Pairs(Vec<(i32, V)>);
+impl crate::entw::Sink for Pairs {
+    fn g(&mut self, c: i32, v: crate::entw::P) {
+        use crate::entw::P;
+        self.0.push((c, match v {
+            P::R(x) => V::N(if !x.is_finite() || x.abs() < 1e-12 { 0.0 } else { x }),
+            P::I(x) => V::S(js_str(x)),
+            P::W(s) => V::S(String::from_utf16_lossy(s)),
+            P::C(s) => V::S(char::decode_utf16(s.iter().copied()).map(|c| { let c = c.unwrap_or('\u{FFFD}'); if (c as u32) < 32 { ' ' } else { c } }).collect()),
+            P::A(s) => V::S(s.into()),
+            P::H(h) => V::S(format!("{:X}", h as u64)),
+        }));
     }
-    out
+}
+/// Dựng băng (mã, giá trị) từ dạng gửi qua WebAssembly (xem entw.rs)
+pub fn tape(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32]) -> Vec<(i32, V)> {
+    let mut o = Pairs(Vec::with_capacity(k.len())); crate::entw::expand(k, v, s16, slen, &mut o); o.0
 }
 /// Đọc tuỳ chọn: [ver u32][jday u32][jms u32][g1 38 byte][g2 38 byte][số REGION u32] rồi từng REGION:
 /// [h f64][p0x f64][p0y f64][cỡ SAB u32][SAB][cỡ dữ liệu trong đối tượng u32 (0xFFFFFFFF: không có)][dữ liệu]

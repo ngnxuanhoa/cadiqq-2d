@@ -2,12 +2,9 @@
 //! (mỗi số một lần toFixed) rồi join. Kết quả trùng từng byte với `all.join('\r\n') + '\r\n'` của bản JS (mã hoá UTF-8 như
 //! Node ghi chuỗi ra file: nửa cặp UTF-16 lẻ → U+FFFD).
 //!
-//! Mỗi dòng: loại k[i] và giá trị v[i]
-//!   0: mã nhóm — số nguyên, đệm trái tới 3 ký tự (String(c).padStart(3, ' '))
-//!   1: số thực — như num() của dxf2018.js (toFixed(10), bỏ số 0 thừa, luôn có phần thập phân)
-//!   2: số nguyên — như String(n) của JS (JS chỉ gửi |n| < 1e21, hữu hạn)
-//!   3: chữ — v[i] là chỉ số trong bảng chữ (UTF-16, độ dài từng chữ ở slen)
+//! Dạng băng và các bản ghi gọn: xem entw.rs.
 
+use crate::entw::{Sink, P};
 use std::fmt::Write;
 
 /// String(x) của JS cho số nguyên hữu hạn |x| < 1e21 (Display của Rust: chữ số ngắn nhất, không dùng số mũ — như JS)
@@ -49,23 +46,25 @@ pub fn num(v: f64, o: &mut String) {
     if o.ends_with('.') { o.push('0'); }
 }
 
-/// Ghép văn bản. s16: mọi chữ nối liền (UTF-16), slen: độ dài từng chữ.
-pub fn text(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32], out: &mut Vec<u8>) {
-    let mut off: Vec<usize> = Vec::with_capacity(slen.len() + 1); let mut a = 0usize;
-    for &l in slen { off.push(a); a += l as usize; } off.push(a);
-    let mut line = String::with_capacity(64);
-    out.reserve(k.len() * 10);
-    for i in 0..k.len() {
-        line.clear();
-        match k[i] {
-            0 => { let _ = write!(line, "{:>3}", v[i] as i64); }
-            1 => num(v[i], &mut line),
-            2 => int_str(v[i], &mut line),
-            _ => {
-                let j = v[i] as usize; let (s, e) = if j + 1 < off.len() { (off[j], off[j + 1]) } else { (0, 0) };
-                for c in char::decode_utf16(s16[s.min(s16.len())..e.min(s16.len())].iter().copied()) { line.push(c.unwrap_or('\u{FFFD}')); }
-            }
+struct Out<'a> { o: &'a mut Vec<u8>, l: String }
+impl Out<'_> { fn end(&mut self) { self.o.extend_from_slice(self.l.as_bytes()); self.o.extend_from_slice(b"\r\n"); self.l.clear(); } }
+impl Sink for Out<'_> {
+    fn g(&mut self, c: i32, v: P) {
+        let _ = write!(self.l, "{:>3}", c); self.end();
+        match v {
+            P::R(x) => num(x, &mut self.l),
+            P::I(x) => if x.is_finite() && x.abs() < 1e21 { int_str(x, &mut self.l) } else { self.l.push_str(&crate::dwgw::js_str(x)) },
+            P::W(s) => for c in char::decode_utf16(s.iter().copied()) { self.l.push(c.unwrap_or('\u{FFFD}')); },
+            P::C(s) => for c in char::decode_utf16(s.iter().copied()) { let c = c.unwrap_or('\u{FFFD}'); self.l.push(if (c as u32) < 32 { ' ' } else { c }); },
+            P::A(s) => self.l.push_str(s),
+            P::H(h) => { let _ = write!(self.l, "{:X}", h as u64); }
         }
-        out.extend_from_slice(line.as_bytes()); out.extend_from_slice(b"\r\n");
+        self.end();
     }
+}
+
+/// Ghép văn bản từ băng (xem entw.rs). s16: mọi chữ nối liền (UTF-16), slen: độ dài từng chữ.
+pub fn text(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32], out: &mut Vec<u8>) {
+    out.reserve(k.len() * 14);
+    crate::entw::expand(k, v, s16, slen, &mut Out { o: out, l: String::with_capacity(64) });
 }

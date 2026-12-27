@@ -13,6 +13,7 @@ mod hb;
 mod off;
 mod ovk;
 mod cur;
+mod near;
 mod spl;
 
 /// Thuật toán spline (xem spl.rs). Vùng nhập/xuất: glk_inp / glk_out
@@ -22,6 +23,10 @@ static mut SPL_LAST: spl::Cache = Vec::new();
 /// Tính toán trên đường bất kỳ (xem cur.rs)
 #[no_mangle]
 pub extern "C" fn cur_run() -> i32 { unsafe { cur::run(&INP, &mut OUT, &mut SPL_LAST); OUT.len() as i32 } }
+
+/// Đối tượng nguồn của từng cạnh biên mặt cắt (xem near.rs)
+#[no_mangle]
+pub extern "C" fn near_run() -> i32 { unsafe { near::run(&INP, &mut OUT); OUT.len() as i32 } }
 
 /// Dọn một đa tuyến (xem ovk.rs)
 #[no_mangle]

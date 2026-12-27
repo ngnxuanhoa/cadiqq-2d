@@ -16,7 +16,7 @@ use std::f64::consts::PI;
 #[link(wasm_import_module = "env")]
 extern "C" { fn js_atan2(y: f64, x: f64) -> f64; fn js_cos(x: f64) -> f64; fn js_sin(x: f64) -> f64; fn js_tan(x: f64) -> f64; fn js_hypot(x: f64, y: f64) -> f64; }
 #[cfg(target_arch = "wasm32")]
-mod m {
+pub(crate) mod m {
     pub fn atan2(y: f64, x: f64) -> f64 { unsafe { super::js_atan2(y, x) } }
     pub fn cos(x: f64) -> f64 { unsafe { super::js_cos(x) } }
     pub fn sin(x: f64) -> f64 { unsafe { super::js_sin(x) } }
@@ -24,7 +24,7 @@ mod m {
     pub fn hypot(x: f64, y: f64) -> f64 { unsafe { super::js_hypot(x, y) } }
 }
 #[cfg(not(target_arch = "wasm32"))]
-mod m {
+pub(crate) mod m {
     pub fn atan2(y: f64, x: f64) -> f64 { y.atan2(x) }
     pub fn cos(x: f64) -> f64 { x.cos() }
     pub fn sin(x: f64) -> f64 { x.sin() }

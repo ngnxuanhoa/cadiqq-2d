@@ -16,10 +16,10 @@ Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
 |---|---|
 | Đọc DWG, đọc DXF | Báo lỗi, không mở được tệp |
 | Ghi DWG | Báo lỗi, không ghi tệp |
-| Ghép văn bản DXF 2018 | Tự chuyển sang bản JS |
+| Ghi DXF 2018 | Báo lỗi, không ghi tệp (DXF R12 vẫn lưu được) |
 | Ký tự và chia nét cho GPU, chỉ mục không gian, dò biên mặt cắt | Tự chuyển sang bản JS (chậm hơn; dò biên có giới hạn số nét thấp hơn) |
 
-Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`, không đóng gói vào phần mềm, chỉ dùng để đối chiếu trong `tests/run.js`.
+Bộ đọc DWG, đọc DXF, ghi DWG và ghi DXF 2018 bản JS cũ nằm ở `backup/js/`, không đóng gói vào phần mềm, chỉ dùng để đối chiếu trong `tests/run.js`.
 
 ## Đã xong
 
@@ -42,6 +42,7 @@ Bộ đọc DWG, đọc DXF và ghi DWG viết bằng JS nằm ở `backup/js/`,
 | **Giai đoạn 9, phần 2** — OVERKILL | `rust/glkern/src/ovk.rs`; khoá thuộc tính, dựng lại đối tượng và ghép spline ở `js/overkill.js` | 60 000 đối tượng: 1,8–3,0 → 0,46–0,62 s (thưa), 3,8–4,7 → 0,61–0,70 s (dày); lưới 2 400 đường cắt nhau 2,6 → 0,13 s; bản vẽ thật 44 238 đối tượng 3,8 → 2,3 s (phần còn lại là ghép spline, vẫn JS). Giống bản JS cũ trên 5 bản vẽ thật và 5.999/6.000 bản vẽ ngẫu nhiên; chỗ khác duy nhất là do bản cũ xét cặp theo thứ tự của cây R khi có đối tượng đang liên kết, nay luôn theo thứ tự vẽ. Bản JS cũ ở `backup/js/overkill.js` |
 | **Giai đoạn 9, phần 3** — spline | `rust/glkern/src/spl.rs`; lớp nối ở `js/curves.js` | Tham số gần nhất, chèn nút, đoạn con, nâng bậc, nối, dựng spline qua điểm (cả kiểu AutoCAD), ghép spline của OVERKILL. Spline qua 600 điểm: 153–441 → 12–49 ms; OVERKILL bản vẽ thật 44 238 đối tượng 2,3–2,6 → 1,0–1,2 s; ghép spline ngẫu nhiên 18,0 → 1,4 s. Trùng từng bit với bản JS cũ trên 2.000 spline ngẫu nhiên, 1.500 bản vẽ ghép spline và 4 bản vẽ thật; chỗ khác duy nhất: điểm vào hỏng (NaN) của spline kín nay báo không dựng được thay vì ra spline hỏng. Nhân Rust nay nạp ngay khi mở phần mềm và có cả ở luồng lưu tệp. Bản JS cũ ở `backup/js/curves.js` |
 | **Giai đoạn 9, phần 4** — đường cong | `rust/glkern/src/cur.rs`; lớp nối ở `js/curves.js` (94 → 57 KB từ 1.6.80) | Điểm gần nhất trên elip, giao điểm chính xác (TRIM, EXTEND), FILLET / CHAMFER có đường cong, kéo dài spline, nối thành spline, PEDIT Fit / Spline / Join. Bo góc hai spline 60 đỉnh 1,2–1,8 s → 17–38 ms; giao điểm chính xác ~12×; PEDIT Join 300 đoạn không theo thứ tự 14,2 s → 24 ms (chỉ tính lại các cặp vừa đổi). Trùng từng bit với bản JS cũ trên khoảng 38.000 phép tính ngẫu nhiên. Còn ở JS: công thức vài phép tính cho từng điểm (gọi sang Rust tốn hơn), hình của khối phóng lệch |
+| **Giai đoạn 11, phần 1** — ghi đối tượng DXF 2018 / DWG | `rust/dwgread/src/entw.rs`, `rust/glkern/src/near.rs`; lớp nối ở `js/dxf2018.js`, `js/hatch.js` | JS chỉ gửi số liệu của đối tượng (bản ghi gọn), Rust viết ra các cặp mã cho cả DXF lẫn DWG: phần đầu chung, đoạn, tròn, cung, đa tuyến, điểm, elip, spline, SOLID, TEXT, MTEXT, ATTDEF, ATTRIB, INSERT, vòng biên và mẫu của HATCH, XDATA. Bỏ hẳn hai đường ghi bằng JS (mảng dòng cho DWG, văn bản dự phòng). Dò đối tượng nguồn của mặt cắt cũng sang Rust (605 → 12 ms trên một bản vẽ). So với 1.6.82, ba bản vẽ thật: DWG 0,81 / 2,8 / 3,4 s → 0,43 / 1,2 / 1,9 s; DXF 0,46 / 2,0 / 1,9 s → 0,32 / 0,88 / 1,4 s. Trùng từng byte với bản cũ trên 6 bản vẽ thật, 7 bản mẫu và hơn 1.400 bản vẽ ngẫu nhiên (~140.000 đối tượng). Khác bản cũ có chủ ý: chỗ ngắt 250 ký tự không cắt đôi ký tự hai mã như 😀 |
 
 Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 lặp lại sau 10.466 số (tích vượt 2^53), nên số mẫu thật sự khác nhau ít hơn con số ghi ở giai đoạn 8. Từ 1.6.80 bộ thử dùng `Math.imul` (không lặp sớm); các phép đối chiếu cũ chạy lại đều đạt.
 
@@ -59,7 +60,7 @@ Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 l�
 | 8 | Dựng đối tượng từ tệp — phần 1, 2, 3 xong (xem trên). Còn lại: hình khối *D của kích thước, POLYLINE cũ, khối động, spline đi qua điểm, đối tượng nghiêng… | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
 | 9 | Hình học — xong 4 phần (xem trên). Còn lại: hình của khối phóng lệch (việc nhỏ) | `js/curves.js` | Phần tính toán thuần, dễ đối chiếu |
 | 10 | Khối động, mặt cắt, chia nét GPU | | |
-| 11 | Bộ giải ràng buộc, bộ ghi DXF 2018 | `js/constraint.js`, `js/dxf2018.js` | |
+| 11 | Bộ ghi DXF 2018 — phần 1 xong (xem trên). Còn lại: DIMENSION, LEADER, MULTILEADER, IMAGE, khung nhìn, bảng, layout, đồ thị khối động, ràng buộc. Bộ giải ràng buộc | `js/dxf2018.js`, `js/constraint.js` | Khi lưu, chỗ nặng còn lại là tính khung bao cả bản vẽ và bung kích thước, khối (JS) |
 
 Giữ JavaScript: `app.js`, `ui.js`, `view.js` (điều phối vẽ), `titlebar.js`, `i18n.js`, `electron/*`.
 
@@ -153,9 +154,9 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 
 ## Ghi chú giai đoạn 6
 
-- DXF 2018: các phần ghi vào băng dòng có kiểu (`LineBuf`: mã, số, chỉ số chuỗi) thay cho mảng chuỗi; Rust (`dxf_text`) đổi số
+- DXF 2018: các phần ghi vào băng có kiểu (nay là `Tape`, xem `entw.rs`: mã, số, chỉ số chuỗi, bản ghi gọn) thay cho mảng chuỗi; Rust (`dxf_text`) đổi số
   ra chữ và ghép một lần. `num()` của Rust làm đúng như `toFixed(10)` của JS, kể cả khi cách đều (|x|·2048 là số nguyên lẻ),
-  nên văn bản trùng từng byte (L24x, L26, L24 và phép thử số khó). `CAD.DXF.TEXT_RS = false` để dùng bản JS.
+  nên văn bản trùng từng byte (L24x, L26, L24 và phép thử số khó). Từ 1.6.83 không còn bản JS chạy thay.
 - Sửa lỗi cũ của `num()`: số từ 1e21 trở lên, `toFixed` ra dạng mũ, cắt số 0 cuối biến `1e+30` thành `1e+3`; nay giữ nguyên dạng mũ.
 - DWG: từ bản 1.6.7, bộ mã hoá bit đã viết lại bằng Rust (`rust/dwgread/src/dwgw.rs`), file ra trùng từng byte với bản JS; `js/dwgw.js` chỉ còn
   chuẩn bị dữ liệu và kiểm tra đọc lại sau khi ghi. Trước đó, lúc làm giai đoạn này, chỉ tăng tốc bản JS mà file ra vẫn trùng từng byte

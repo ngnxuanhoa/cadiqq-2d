@@ -1,13 +1,13 @@
 /* CADIQQ 2D - Ghi file DWG 2000 (AC1015), 2004 (AC1018), 2010 (AC1024), 2013 (AC1027) và 2018 (AC1032) bằng mã riêng viết bằng Rust
    (rust/dwgread/src/dwgw.rs, chạy dạng WebAssembly qua js/dwgrs.js) — không cần ODA File Converter.
-   Cách làm: bản vẽ → các dòng DXF R2018 (bộ ghi DXF sẵn có) → Rust mã hoá từng bản ghi thành đối tượng DWG và ghép vỏ file.
+   Cách làm: bản vẽ → băng ghi của bộ ghi DXF R2018 (js/dxf2018.js) → Rust mã hoá từng bản ghi thành đối tượng DWG và ghép vỏ file.
    Phần ở đây: chuẩn bị băng dòng, hình ACIS của REGION (bộ ACIS bằng JS), ngày giờ / GUID; kiểm tra đọc lại sau khi ghi.
    Bản JS cũ (cùng kết quả từng byte) ở backup/js/dwgw-js.js, chỉ dùng cho phép thử. */
 (function (CAD) {
   'use strict';
   const VERS = { AC1015: 15, AC1018: 18, AC1024: 24, AC1027: 27, AC1032: 32 };
 
-  /** Băng dòng DXF: loại (0 mã, 1 số thực, 3 chữ) + giá trị (số, hoặc chỉ số trong bảng chữ) */
+  /** Nội dung DXF có sẵn (opts.dxf, phép thử) → băng: loại (0 mã, 1 số thực, 3 chữ) + giá trị (số, hoặc chỉ số trong bảng chữ) */
   function tapeOf(L) {
     const n = L.length - (L.length & 1); const K = new Uint8Array(n), V = new Float64Array(n); const strs = [], idx = new Map();
     for (let i = 0; i < n; i++) {
@@ -19,15 +19,23 @@
     return { K, V, n, strs };
   }
 
-  /** REGION: SAB theo handle (ACDSDATA: 320 handle, 310 hex) → điểm khung dây và dữ liệu ACIS trong đối tượng cho từng đời */
-  function regionsOf(L, ver) {
-    const out = []; const A = CAD.ACIS; if (!A) return out;
+  /** REGION trong nội dung DXF có sẵn: SAB theo handle (ACDSDATA: 320 handle, 310 hex) → [handle, SAB] */
+  function acdsOf(L) {
+    const out = [], A = CAD.ACIS; if (!A) return out;
     for (let i = 0; i + 1 < L.length; i += 2) {
       if (!(+L[i] === 0 && String(L[i + 1]).trim() === 'ACDSRECORD')) continue;
       let h = null; const hx = [];
       for (let j = i + 2; j + 1 < L.length && +L[j] !== 0; j += 2) { const c = +L[j], v = L[j + 1]; if (c === 320) h = parseInt(String(v).trim(), 16); else if (c === 310) hx.push(String(v).trim()); }
       if (h == null || !hx.length || !Number.isFinite(h)) continue;
-      const sab = A.hexBytes(hx.join(''));
+      out.push([h, A.hexBytes(hx.join(''))]);
+    }
+    return out;
+  }
+  /** REGION [handle, SAB] → điểm khung dây và dữ liệu ACIS trong đối tượng cho từng đời */
+  function regionsOf(acds, ver) {
+    const out = [], A = CAD.ACIS; if (!A) return out;
+    for (const [hx, sab] of acds) {
+      const h = typeof hx === 'string' ? parseInt(hx, 16) : hx; if (!sab.length) continue;
       const loops = (A.regionLoops(sab) || []).map((l) => l.pts);
       const p0 = loops.length && loops[0].length ? loops[0][0] : { x: 0, y: 0 };
       let data = null;
@@ -57,10 +65,9 @@
   /** Bản vẽ → DWG (Uint8Array). opts.version: 'AC1015' (mặc định) | 'AC1018' | 'AC1024' | 'AC1027' | 'AC1032'; opts.dxf: dùng sẵn nội dung DXF R2018 (để thử) */
   function write(doc, opts = {}) {
     const ver = VERS[opts.version] || 15;
-    const L = opts.dxf ? opts.dxf.split(/\r?\n/) : CAD.DXF.save2018(doc, { lines: true, mlFlat: ver < 32, vidRt: ver < 24, fitKp: ver >= 27 });
     if (!CAD.DWGRS || !CAD.DWGRS.dwgWrite) throw new Error('Thiếu bộ ghi DWG (WebAssembly)');
-    const t = tapeOf(L);
-    const u = CAD.DWGRS.dwgWrite(t.K, t.V, t.n, t.strs, optsBytes(ver, regionsOf(L, ver)));
+    let t; if (opts.dxf) { const L = opts.dxf.split(/\r?\n/); t = tapeOf(L); t.acds = acdsOf(L); } else t = CAD.DXF.save2018(doc, { tape: true, mlFlat: ver < 32, vidRt: ver < 24, fitKp: ver >= 27 });
+    const u = CAD.DWGRS.dwgWrite(t.K, t.V, t.n, t.strs, optsBytes(ver, regionsOf(t.acds, ver)));
     if (!u) throw new Error('Bộ ghi DWG (WebAssembly) chưa sẵn sàng' + (CAD.DWGRS.failed ? ': ' + CAD.DWGRS.failed : ''));
     return u;
   }

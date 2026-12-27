@@ -24,6 +24,7 @@ mod ent;
 mod dynblk;
 mod mlead;
 mod dxfw;
+mod entw;
 mod dwgw;
 mod keys;
 use keys::K;
@@ -1850,7 +1851,7 @@ pub unsafe extern "C" fn dxf_text(kp: *const u8, vp: *const f64, n: usize, sp: *
     let mut o = Vec::new(); dxfw::text(k, v, s16, sl, &mut o);
     *std::ptr::addr_of_mut!(OUT) = o; (*std::ptr::addr_of!(OUT)).len()
 }
-/// Ghi DWG (xem dwgw.rs) từ băng dòng DXF (k: 0 mã, 1 số, 3 chỉ số chữ; v; bảng chữ UTF-16 s16/slen) và khối tuỳ chọn o.
+/// Ghi DWG (xem dwgw.rs) từ băng ghi DXF (k, v, bảng chữ UTF-16 s16/slen; xem entw.rs) và khối tuỳ chọn o.
 /// Kết quả (byte DWG) ở OUT; trả về độ dài, 0 khi tuỳ chọn hỏng.
 /// # Safety
 /// Con trỏ và độ dài phải đúng vùng đã cấp bằng `alloc`, căn lề theo kiểu.
