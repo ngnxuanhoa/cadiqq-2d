@@ -8,6 +8,7 @@
 #![allow(static_mut_refs)]
 
 mod crv;
+mod ext;
 mod geo;
 mod hb;
 mod off;
@@ -27,6 +28,10 @@ pub extern "C" fn cur_run() -> i32 { unsafe { cur::run(&INP, &mut OUT, &mut SPL_
 /// Đối tượng nguồn của từng cạnh biên mặt cắt (xem near.rs)
 #[no_mangle]
 pub extern "C" fn near_run() -> i32 { unsafe { near::run(&INP, &mut OUT); OUT.len() as i32 } }
+
+/// Khung bao của cả bản vẽ (xem ext.rs)
+#[no_mangle]
+pub extern "C" fn ext_run() -> i32 { unsafe { ext::run(&INP, &mut OUT); OUT.len() as i32 } }
 
 /// Dọn một đa tuyến (xem ovk.rs)
 #[no_mangle]

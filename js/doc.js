@@ -23,6 +23,35 @@
     set(d, u) { if (u === uOf(d)) return; const old = uOf(d); d.units = u; for (const b of Object.values(d.blocks)) CAD.Units.stamp(d, b, old); if (u === 4) delete d.units; d.blockVer = (d.blockVer || 0) + 1; },
   };
 
+  /* ----- Khung bao cả bản vẽ: gửi hình của từng đối tượng cho Rust (rust/glkern/src/ext.rs) -----
+     Đoạn, tròn, cung, đa tuyến, chữ, kích thước, mặt cắt gửi thẳng số liệu; loại khác gửi khung E.bbox đã tính. */
+  function extentsRS(doc, onlyVisible) {
+    const g = CAD.GL && CAD.GL.GLK, X = g && g.ex; if (!X || !g.use || !X.ext_run) return null;
+    let A = new Float64Array(1 << 16), n = 0;
+    const room = (k) => { if (n + k > A.length) { const B = new Float64Array(Math.max(2 * A.length, n + k)); B.set(A); A = B; } };
+    const pts = (P) => { room(2 + 2 * P.length); A[n++] = 1; A[n++] = P.length; for (const p of P) { A[n++] = p.x; A[n++] = p.y; } };
+    const verts = (P) => { for (const p of P) { A[n++] = p.x; A[n++] = p.y; A[n++] = p.b || 0; } };
+    const arc = (a, full) => { room(7); A[n++] = 5; A[n++] = a.c.x; A[n++] = a.c.y; A[n++] = a.r; A[n++] = full ? 0 : a.a1; A[n++] = full ? 0 : a.a2; A[n++] = full ? 1 : 0; };
+    const one = (e) => {
+      if (!e.af && !e.ldr) switch (e.type) { // e.af, e.ldr: mô-đun khác vẽ khác đi
+        case 'line': room(6); A[n++] = 1; A[n++] = 2; A[n++] = e.p1.x; A[n++] = e.p1.y; A[n++] = e.p2.x; A[n++] = e.p2.y; return;
+        case 'circle': room(4); A[n++] = 4; A[n++] = e.c.x; A[n++] = e.c.y; A[n++] = e.r; return;
+        case 'arc': room(6); A[n++] = 3; A[n++] = e.c.x; A[n++] = e.c.y; A[n++] = e.r; A[n++] = e.a1; A[n++] = e.a2; return;
+        case 'pline': if (!e.pts || E.PW.has(e)) break; room(3 + 3 * e.pts.length); A[n++] = 2; A[n++] = e.pts.length; A[n++] = e.closed ? 1 : 0; verts(e.pts); return;
+        case 'text': pts(E.textCorners(e)); return;
+        case 'hatch': for (const L of CAD.Hatch.fillLoops(e)) { room(2 + 3 * L.length); A[n++] = 6; A[n++] = L.length; verts(L); } return;
+        case 'dim': { // như E.tess
+          const q = E.dimGeom(e, E.dimSt(doc, e)); for (const l of q.lines) pts(l); for (const a of q.arcs) arc(a); for (const a of q.arrows) if (a.pts) pts(a.pts); else arc(a, true);
+          for (const t of q.texts) pts(E.textCorners({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va })); return;
+        }
+      }
+      const b = E.bbox(e, doc); if (!G.bboxValid(b)) return; room(6); A[n++] = 1; A[n++] = 2; A[n++] = b.minx; A[n++] = b.miny; A[n++] = b.maxx; A[n++] = b.maxy;
+    };
+    for (const e of doc.model) { if (onlyVisible && !doc.isVisible(e)) continue; one(e); room(1); A[n++] = 0; }
+    const at = X.glk_inp(n); new Float64Array(X.memory.buffer, at, n).set(A.subarray(0, n)); if (X.ext_run() !== 4) return null;
+    const [minx, miny, maxx, maxy] = new Float64Array(X.memory.buffer, X.glk_out(), 4); return { minx, miny, maxx, maxy };
+  }
+
   class Doc {
     constructor() { this.listeners = []; this.reset(); if (!CAD.curDoc) CAD.curDoc = this; }
 
@@ -62,6 +91,7 @@
     }
     allEntities() { return [this.model, ...this.layouts.map((l) => l.ents)].flat(); }
     modelExtents(onlyVisible = true) {
+      const r = extentsRS(this, onlyVisible); if (r) return r; // chưa nạp được WebAssembly: hợp khung từng đối tượng
       let b = G.bboxEmpty();
       for (const e of this.model) { if (onlyVisible && !this.isVisible(e)) continue; const eb = E.bbox(e, this); if (G.bboxValid(eb)) b = G.bboxUnion(b, eb); }
       return b;

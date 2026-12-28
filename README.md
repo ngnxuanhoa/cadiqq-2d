@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.83** (27/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.84** (28/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.83** | 27/12/2026 | Lưu DWG nhanh hơn khoảng 1,8–2,3 lần, DXF 1,3–2,3 lần: phần ghi các đối tượng thường gặp chuyển sang Rust; sửa lỗi chữ dài có biểu tượng (😀) bị hỏng một ký tự khi lưu |
+| **1.6.84** | 28/12/2026 | Lưu bản vẽ lớn nhanh hơn: khung bao cả bản vẽ tính bằng Rust, nhanh hơn khoảng 1,5–5 lần (thời gian lưu giảm khoảng 5–19%), tệp lưu ra không đổi |
+| 1.6.83 | 27/12/2026 | Lưu DWG nhanh hơn khoảng 1,8–2,3 lần, DXF 1,3–2,3 lần: phần ghi các đối tượng thường gặp chuyển sang Rust; sửa lỗi chữ dài có biểu tượng (😀) bị hỏng một ký tự khi lưu |
 | 1.6.82 | 27/12/2026 | Bo góc, vát, cắt, kéo dài với elip và spline, PEDIT tính bằng Rust: bo góc giữa hai spline nhanh hơn khoảng 50 lần, PEDIT Join 300 đoạn từ 14 giây còn dưới 0,1 giây |
 | 1.6.81 | 26/12/2026 | Thuật toán spline tính bằng Rust: OVERKILL bản vẽ có nhiều spline nhanh hơn khoảng 2 lần, dựng spline qua 600 điểm nhanh hơn khoảng 9–18 lần |
 | 1.6.80 | 26/12/2026 | OVERKILL tính bằng Rust: 60.000 đối tượng nhanh hơn khoảng 4–6 lần, lưới nhiều đường cắt nhau khoảng 20 lần |

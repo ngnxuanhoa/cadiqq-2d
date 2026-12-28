@@ -5162,6 +5162,36 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       ok(!bad && hit > 300, `đối tượng nguồn của ${n} vòng biên (${hit} liên kết) giống cách đo từng cạnh` + (bad ? ', lệch ' + bad : ''));
     }
   }
+  // 1.6.84: khung bao cả bản vẽ tính bằng Rust (ext.rs), trùng từng bit với cách hợp E.bbox của từng đối tượng
+  {
+    console.log('— 1.6.84: khung bao bản vẽ bằng Rust');
+    const P = (x, y) => ({ x, y }), GK = CAD.GL.GLK; let sd = 84; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p, R = (a) => (rnd() - 0.5) * a;
+    let far = 1000; const pt = () => (on(0.2) ? P(ri(5) * 10 - 20, ri(5) * 10 - 20) : P(R(far), R(far))), rad = () => pick([rnd() * 20, rnd() * far, 10]);
+    const bow = () => pick([0, 1, -1, R(4), R(0.01), 1e-10, R(60)]), vs = (n) => Array.from({ length: n }, () => { const q = pt(); if (on(0.7)) q.b = bow(); return q; }).flatMap((q) => (on(0.1) ? [q, { ...q }] : [q]));
+    const gen = {
+      line: () => ({ type: 'line', p1: pt(), p2: pt() }), circle: () => ({ type: 'circle', c: pt(), r: rad() }), arc: () => ({ type: 'arc', c: pt(), r: rad(), a1: pick([R(20), ri(5) * Math.PI / 2]), a2: pick([R(20), ri(5) * Math.PI / 2]) }), point: () => ({ type: 'point', p: pt() }),
+      pline: () => ({ type: 'pline', closed: on(0.5), pts: vs(1 + ri(6)) }), wide: () => ({ type: 'pline', closed: on(0.5), pts: vs(2 + ri(4)).map((q) => ({ ...q, sw: 5, ew: rnd() * 30 })) }),
+      text: () => ({ type: 'text', p: pt(), h: rnd() * 30 + 0.1, rot: R(9), text: pick(['abc', 'dòng 1\ndòng 2', 'x'.repeat(40), '']), ha: ri(6), va: ri(4) }),
+      solid: () => ({ type: 'solid', pts: [pt(), pt(), pt(), pt()] }), ellipse: () => ({ type: 'ellipse', c: pt(), maj: P(R(90), R(90)), ratio: rnd(), t1: R(14), t2: R(14) }),
+      spline: () => ({ type: 'spline', ...CAD.Curves.cvSpline([pt(), pt(), pt(), pt(), pt()], 3, on(0.4)) }),
+      hatch: () => ({ type: 'hatch', pat: pick(['SOLID', 'ANSI31']), scale: 1, ang: 0, loops: Array.from({ length: 1 + ri(3) }, () => vs(2 + ri(4))), ...(on(0.3) ? { isl: 1 + ri(2) } : {}) }),
+      dim: () => ({ type: 'dim', dt: pick(['aligned', 'linear']), p1: pt(), p2: pt(), p3: pt(), dst: pick([undefined, 'CHAM']) }),
+      dimR: () => ({ type: 'dim', dt: pick(['radius', 'diameter']), c: pt(), r: rad() + 1, tp: pt() }), insert: () => ({ type: 'insert', name: 'KE', p: pt(), rot: R(9), sx: pick([1, 2, -1]), sy: pick([1, 3]) }),
+      nan: () => ({ type: 'line', p1: P(NaN, R(9e9)), p2: P(NaN, 5) }), inf: () => ({ type: 'pline', closed: true, pts: [P(Infinity, 0), { ...pt(), b: 1 }, pt()] }),
+    };
+    const K = Object.keys(gen), seen = {}, same = (a, b) => ['minx', 'miny', 'maxx', 'maxy'].every((k) => Object.is(a[k], b[k])); let bad = 0, why = '', n = 0, dots = 0;
+    for (let t = 0; t < 600; t++) {
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; far = pick([100, 1000, 1e6]); if (on(0.5)) d.dimStyle = Object.assign({}, d.dimStyle, { dimblk: 'dot', dimasz: 20 }); d.blocks.KE = { name: 'KE', base: P(0, 0), ents: [gen.arc(), gen.pline(), gen.text()].map((e) => Object.assign(e, { layer: '0' })) };
+      d.ensureLayer('TẮT', { on: false });
+      for (let i = ri(t % 3 ? 6 : 80); i >= 0; i--) { const k = pick(K), e = Object.assign(gen[k](), { layer: on(0.1) ? 'TẮT' : '0' }); try { E.bbox(e, d); } catch (z) { continue; } seen[k] = (seen[k] || 0) + 1; n++; d.model.push(e); if (e.type === 'dim' && E.dimGeom(e, E.dimSt(d, e)).arrows.some((a) => !a.pts)) dots++; }
+      for (const vis of [true, false]) { GK.use = true; const r = d.modelExtents(vis); GK.use = false; const j = d.modelExtents(vis); GK.use = true; if (!same(r, j)) { bad++; why = why || JSON.stringify([t, r, j]); } }
+    }
+    ok(!bad && K.every((k) => seen[k] > 100) && dots > 100, `600 bản vẽ ngẫu nhiên (${n} đối tượng, ${K.length} loại, ${dots} kích thước đầu chấm tròn): khung bao trùng từng bit` + (bad ? `, lệch ${bad} ${why}` : '') + (K.every((k) => seen[k] > 100) ? '' : ' ' + JSON.stringify(seen)));
+    { const d = new CAD.Doc(), X = GK.ex; ctx.CAD.curDoc = d; ok(!G.bboxValid(d.modelExtents()), 'bản vẽ trống: khung bao không hợp lệ như cũ'); d.add({ type: 'circle', c: P(5, 6), r: 2, layer: '0' }); GK.ex = null; const b = d.modelExtents(); GK.ex = X; ok(same(b, d.modelExtents()) && b.minx === 3 && b.maxy === 8, 'chưa nạp WebAssembly: khung bao vẫn đúng'); }
+    { // Rust phải thật sự được gọi, và cung nằm gọn bên trong không được chia điểm
+      const d = new CAD.Doc(), X = GK.ex; ctx.CAD.curDoc = d; let c = 0; GK.ex = Object.assign({}, X, { ext_run: () => { c++; return X.ext_run(); } }); d.add({ type: 'line', p1: P(-9, -9), p2: P(9, 9), layer: '0' }); d.modelExtents(); GK.ex = X; ok(c === 1, 'khung bao đi qua lõi Rust');
+    }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

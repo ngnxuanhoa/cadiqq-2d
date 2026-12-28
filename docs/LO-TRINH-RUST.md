@@ -43,6 +43,7 @@ Bộ đọc DWG, đọc DXF, ghi DWG và ghi DXF 2018 bản JS cũ nằm ở `ba
 | **Giai đoạn 9, phần 3** — spline | `rust/glkern/src/spl.rs`; lớp nối ở `js/curves.js` | Tham số gần nhất, chèn nút, đoạn con, nâng bậc, nối, dựng spline qua điểm (cả kiểu AutoCAD), ghép spline của OVERKILL. Spline qua 600 điểm: 153–441 → 12–49 ms; OVERKILL bản vẽ thật 44 238 đối tượng 2,3–2,6 → 1,0–1,2 s; ghép spline ngẫu nhiên 18,0 → 1,4 s. Trùng từng bit với bản JS cũ trên 2.000 spline ngẫu nhiên, 1.500 bản vẽ ghép spline và 4 bản vẽ thật; chỗ khác duy nhất: điểm vào hỏng (NaN) của spline kín nay báo không dựng được thay vì ra spline hỏng. Nhân Rust nay nạp ngay khi mở phần mềm và có cả ở luồng lưu tệp. Bản JS cũ ở `backup/js/curves.js` |
 | **Giai đoạn 9, phần 4** — đường cong | `rust/glkern/src/cur.rs`; lớp nối ở `js/curves.js` (94 → 57 KB từ 1.6.80) | Điểm gần nhất trên elip, giao điểm chính xác (TRIM, EXTEND), FILLET / CHAMFER có đường cong, kéo dài spline, nối thành spline, PEDIT Fit / Spline / Join. Bo góc hai spline 60 đỉnh 1,2–1,8 s → 17–38 ms; giao điểm chính xác ~12×; PEDIT Join 300 đoạn không theo thứ tự 14,2 s → 24 ms (chỉ tính lại các cặp vừa đổi). Trùng từng bit với bản JS cũ trên khoảng 38.000 phép tính ngẫu nhiên. Còn ở JS: công thức vài phép tính cho từng điểm (gọi sang Rust tốn hơn), hình của khối phóng lệch |
 | **Giai đoạn 11, phần 1** — ghi đối tượng DXF 2018 / DWG | `rust/dwgread/src/entw.rs`, `rust/glkern/src/near.rs`; lớp nối ở `js/dxf2018.js`, `js/hatch.js` | JS chỉ gửi số liệu của đối tượng (bản ghi gọn), Rust viết ra các cặp mã cho cả DXF lẫn DWG: phần đầu chung, đoạn, tròn, cung, đa tuyến, điểm, elip, spline, SOLID, TEXT, MTEXT, ATTDEF, ATTRIB, INSERT, vòng biên và mẫu của HATCH, XDATA. Bỏ hẳn hai đường ghi bằng JS (mảng dòng cho DWG, văn bản dự phòng). Dò đối tượng nguồn của mặt cắt cũng sang Rust (605 → 12 ms trên một bản vẽ). So với 1.6.82, ba bản vẽ thật: DWG 0,81 / 2,8 / 3,4 s → 0,43 / 1,2 / 1,9 s; DXF 0,46 / 2,0 / 1,9 s → 0,32 / 0,88 / 1,4 s. Trùng từng byte với bản cũ trên 6 bản vẽ thật, 7 bản mẫu và hơn 1.400 bản vẽ ngẫu nhiên (~140.000 đối tượng). Khác bản cũ có chủ ý: chỗ ngắt 250 ký tự không cắt đôi ký tự hai mã như 😀 |
+| **Giai đoạn 11, phần 2** — khung bao cả bản vẽ (1.6.84) | `rust/glkern/src/ext.rs`; lớp nối `extentsRS` ở `js/doc.js` | JS gửi hình của đoạn, tròn, cung, đa tuyến, chữ, kích thước, mặt cắt; loại khác gửi khung đã tính. Cung có hình tròn nằm hẳn trong khung chung thì không chia điểm (trước đây mỗi đầu mũi tên chấm tròn của kích thước cũng chia 97 điểm). Ba bản vẽ thật (39.311 / 20.783 / 158.309 đối tượng): 320 / 122 / 768 → 66 / 81 / 261 ms; lưu DXF 1,28 / 0,83 / 4,2 → 1,04 / 0,77 / 3,7 s; lưu DWG 1,65 / 1,12 / 5,5 → 1,41 / 1,06 / 5,0 s. Trùng từng bit trên 7 bản vẽ thật và 600 bản vẽ ngẫu nhiên. Chưa nạp được WebAssembly thì tự dùng cách cũ |
 
 Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 lặp lại sau 10.466 số (tích vượt 2^53), nên số mẫu thật sự khác nhau ít hơn con số ghi ở giai đoạn 8. Từ 1.6.80 bộ thử dùng `Math.imul` (không lặp sớm); các phép đối chiếu cũ chạy lại đều đạt.
 
@@ -60,7 +61,7 @@ Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 l�
 | 8 | Dựng đối tượng từ tệp — phần 1, 2, 3 xong (xem trên). Còn lại: hình khối *D của kích thước, POLYLINE cũ, khối động, spline đi qua điểm, đối tượng nghiêng… | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
 | 9 | Hình học — xong 4 phần (xem trên). Còn lại: hình của khối phóng lệch (việc nhỏ) | `js/curves.js` | Phần tính toán thuần, dễ đối chiếu |
 | 10 | Khối động, mặt cắt, chia nét GPU | | |
-| 11 | Bộ ghi DXF 2018 — phần 1 xong (xem trên). Còn lại: DIMENSION, LEADER, MULTILEADER, IMAGE, khung nhìn, bảng, layout, đồ thị khối động, ràng buộc. Bộ giải ràng buộc | `js/dxf2018.js`, `js/constraint.js` | Khi lưu, chỗ nặng còn lại là tính khung bao cả bản vẽ và bung kích thước, khối (JS) |
+| 11 | Bộ ghi DXF 2018 — phần 1 xong (xem trên). Còn lại: DIMENSION, LEADER, MULTILEADER, IMAGE, khung nhìn, bảng, layout, đồ thị khối động, ràng buộc. Bộ giải ràng buộc | `js/dxf2018.js`, `js/constraint.js` | Khi lưu, chỗ nặng còn lại là bung kích thước, khối (JS) |
 
 Giữ JavaScript: `app.js`, `ui.js`, `view.js` (điều phối vẽ), `titlebar.js`, `i18n.js`, `electron/*`.
 
@@ -169,7 +170,7 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
   47 theo đúng điều kiện này rồi đòi 98); bản vẽ chưa có layout giấy thì thêm `Layout1` rỗng (bắt buộc có `*Paper_Space`);
   VPORT `*Active` trục Y của UCS = (0, 1, 0).
 - Kiểm tra sau khi ghi DWG: khối ẩn danh (`*U…`) so theo tập kích thước của từng tiền tố (DWG chỉ lưu tiền tố, bên đọc đánh số lại).
-- Còn lại: `modelExtents` (~0,8 s mỗi lần lưu L24x: khung bao mặt cắt, khối), `loopSources` có thể
+- Còn lại: `loopSources` có thể
   chuyển sang Rust sau (nén DWG 2004+, `compress18`, đã ở Rust); lưu R12 rất chậm với bản vẽ lớn (L24x: 94 s).
 
 ## Ghi chú giai đoạn 7
