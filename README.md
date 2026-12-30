@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.95** (30/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.96** (30/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.95** | 30/12/2026 | Dựng hình GPU nhanh hơn ở bản vẽ có khối lồng nhau (bản thử: 1,24 → 0,83 giây); sửa lỗi hiếm khi dựng mặt cắt nhiều đỉnh |
+| **1.6.96** | 30/12/2026 | Mở tệp nhanh hơn: tệp có ảnh OLE 0,38 → 0,28 giây, tệp lớn 1,20 → 1,02 giây |
+| 1.6.95 | 30/12/2026 | Dựng hình GPU nhanh hơn ở bản vẽ có khối lồng nhau (bản thử: 1,24 → 0,83 giây); sửa lỗi hiếm khi dựng mặt cắt nhiều đỉnh |
 | 1.6.94 | 30/12/2026 | Bắt điểm (OSNAP) tự nhận khi con trỏ chạm vào đối tượng, không cần tới sát điểm: dấu hiện ở đầu mút, trung điểm, tâm hoặc chân vuông góc gần nhất, bấm là bắt; tâm cung vừa lướt qua bắt được. Hết giật khi bật bắt điểm ở bản vẽ có khối lớn, nhiều spline |
 | 1.6.93 | 30/12/2026 | Dựng hình cho card đồ họa nhanh hơn khoảng 15% ở bản vẽ có nhiều khối chứa góc bo và mặt cắt, khoảng 6% ở bản vẽ lớn khác; hình vẽ giống hệt bản trước |
 | 1.6.92 | 30/12/2026 | Dựng hình cho card đồ họa nhanh hơn khoảng 9–13% ở bản vẽ lớn có nhiều đường tròn, cung và góc bo; hình vẽ giống hệt bản trước |

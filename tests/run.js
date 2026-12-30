@@ -5601,6 +5601,31 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ctx.OffscreenCanvas = O0; CAD.curDoc = C0;
   }
+  // 1.6.96: đọc chữ DWG 4 ký tự một lần, đổi chuỗi hex bằng bảng tra, thứ tự vẽ theo handle dạng số
+  {
+    console.log('— 1.6.96: đọc chữ DWG, chuỗi hex, thứ tự vẽ');
+    let sd = +(process.env.CQ_SEED || 96); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], C0 = CAD.curDoc;
+    const CH = [...'abcXYZ019 .,-+=Ø±°ưởĐạtấẩỹ中文尺寸ひろ한글€'], word = (n) => 'x' + Array.from({ length: n }, () => pick(CH)).join('') + 'z';
+    let bad = 0, n = 0, why = '';
+    for (const ver of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) {
+      const d = new CAD.Doc(); CAD.curDoc = d; for (let k = 0; k < 90; k++) d.add({ type: 'text', p: { x: k * 10, y: ri(100) }, h: 1 + ri(4), rot: 0, text: ver === 'AC1015' ? 'x' + 'aB3 '.repeat(ri(9)) + 'z' : word(k < 40 ? k : ri(300)), layer: '0' });
+      const u = CAD.DWG.write(d, { version: ver }), q = new CAD.Doc(); CAD.curDoc = q; CAD.DXF.load(q, u);
+      d.model.forEach((e, i) => { n++; const g = q.model[i]; if (!g || g.text !== e.text) { bad++; why = why || JSON.stringify([ver, e.text, g && g.text]); } });
+    }
+    ok(!bad && n === 450, 'chữ DWG đọc lại đúng từng ký tự ở mọi độ dài ' + why);
+    const HB = CAD.ACIS.hexBytes, old = (s) => { const u = new Uint8Array(s.length >> 1); for (let k = 0; k < u.length; k++) u[k] = parseInt(s.substr(k * 2, 2), 16); return u; }; bad = 0;
+    for (let t = 0; t < 400; t++) { const s = Array.from({ length: ri(60) }, () => pick([...'0123456789abcdefABCDEF', ...(t % 4 ? '' : ' gZ-+é.')])).join(''); if (String([...HB(s)]) !== String([...old(s)])) { bad++; why = why || JSON.stringify(s); } }
+    ok(!bad, 'chuỗi hex → byte trùng parseInt, kể cả ký tự lạ ' + why);
+    bad = 0; let mv = 0;
+    for (let t = 0; t < 20; t++) { // trong tệp, handle tăng dần; bảng SORTENTS đảo thứ tự, chữ thường, có khoảng trắng
+      const N = 12, hs = Array.from({ length: N }, (_, i) => (0x9A0 + i * 7).toString(16)), to = hs.slice(); for (let i = N; i-- > 1;) { const j = ri(i + 1); [to[i], to[j]] = [to[j], to[i]]; }
+      const f = (s) => pick([s, s.toUpperCase(), '  ' + s]), L = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES']; hs.forEach((h, i) => L.push('0', 'LINE', '5', f(h), '8', '0', '10', String(i), '20', '0', '11', String(i), '21', '5'));
+      L.push('0', 'ENDSEC', '0', 'SECTION', '2', 'OBJECTS', '0', 'SORTENTSTABLE', '5', 'FFF0', '100', 'AcDbSortentsTable', '330', '1F'); hs.forEach((h, i) => L.push('331', f(h), '5', f(to[i]))); L.push('0', 'ENDSEC', '0', 'EOF');
+      const d = new CAD.Doc(); CAD.curDoc = d; CAD.DXF.load(d, L.join('\n')); const w = hs.map((_, i) => i).sort((a, b) => parseInt(to[a], 16) - parseInt(to[b], 16)), g = d.model.map((e) => (e.p1 || e.a || e.pts[0]).x); if (String(w) !== String(g)) { bad++; why = why || w + ' | ' + g; } if (String(w) !== String([...w].sort((a, b) => a - b))) mv++;
+    }
+    ok(!bad && mv > 15, 'thứ tự vẽ theo bảng SORTENTS ' + why);
+    CAD.curDoc = C0;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

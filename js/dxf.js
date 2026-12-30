@@ -445,10 +445,11 @@
   const r12Arrow = (n) => { const u = String(n).toUpperCase(); return E.Arrows.std(u) ? u.slice(1) : u; };
   /** Thứ tự vẽ (DRAWORDER của AutoCAD, SORTENTSTABLE): đối tượng vẽ theo "handle sắp xếp" tăng dần → xếp lại danh sách */
   function sortEnts(doc, r, hmap) {
-    const T = (r.tblObjs || []).filter((o) => o.type === 'SORTENTSTABLE' && o.g.some((x) => x[0] === 331)); if (!T.length) return; const num = (v) => parseInt(String(v).trim(), 16), K = new Map();
-    for (const o of T) { let e = null; for (const [c, v] of o.g) { if (c === 331) e = String(v).trim().toUpperCase(); else if (c === 5 && e) { if (v !== e) { const k = num(v); if (k > 0 && k !== num(e)) K.set(e, k); } e = null; } } } if (!K.size) return;
+    const T = (r.tblObjs || []).filter((o) => o.type === 'SORTENTSTABLE' && o.g.some((x) => x[0] === 331)); if (!T.length) return; const K = new Map(); // handle (số) → handle sắp xếp
+    const hx = (h) => { let k = 0; for (let i = 0; i < h.length; i++) { const c = h.charCodeAt(i), v = c > 47 && c < 58 ? c - 48 : c > 64 && c < 71 ? c - 55 : -1; if (v < 0) return parseInt(h, 16); k = k * 16 + v; } return h.length ? k : NaN; }; // handle viết hoa: nhanh hơn parseInt
+    for (const o of T) { let e = null; for (const [c, v] of o.g) { if (c === 331) e = hx(String(v)); else if (c === 5 && e) { const k = hx(String(v)); if (k > 0 && k !== e) K.set(e, k); e = null; } } } if (!K.size) return;
     // hmap được ghi theo đúng thứ tự thêm vào danh sách → đi song song, không cần bảng băm theo đối tượng; chỗ nào lệch thì mới lập bảng cho phần còn lại
-    const hs = [...hmap.keys()], es = [...hmap.values()], N = es.length, of = (h) => K.get(h) || parseInt(h, 16), left = []; let j = 0, key = null;
+    const hs = [...hmap.keys()], es = [...hmap.values()], N = es.length, of = (h) => { const k = hx(h); return K.get(k) || k; }, left = []; let j = 0, key = null;
     const Ls = [doc.model, ...doc.layouts.map((l) => l.ents)], Q = Ls.map((L) => {
       const A = new Float64Array(L.length); for (let i = 0; i < L.length; i++) { const e = L[i]; let m = j; while (m < N && m < j + 8 && es[m] !== e) m++; if (m >= N || es[m] !== e) { A[i] = NaN; continue; } while (j < m) left.push(j++); A[i] = of(hs[j++]); } return A;
     });
@@ -727,7 +728,7 @@
     const miss = (k) => { ctx.unsupported[k] = (ctx.unsupported[k] || 0) + 1; return []; };
     const hx = []; for (const [c, v] of rec.g) if (c === 310) hx.push(String(v).trim());
     const s = hx.join(''); if (!s || !CAD.OLE || !ctx.doc) return miss('OLE2FRAME');
-    const u8 = new Uint8Array(s.length >> 1); for (let i = 0; i < u8.length; i++) u8[i] = parseInt(s.substr(i * 2, 2), 16);
+    const u8 = CAD.ACIS.hexBytes(s);
     const r = CAD.OLE.toEnts(u8, { layer: '0' }); if (!r || !r.ents.length) return miss('OLE2FRAME (không có ảnh)');
     const doc = ctx.doc; let k = 1; while (doc.blocks['*U' + k] || ctx.blocks['*U' + k]) k++; const name = '*U' + k;
     doc.blocks[name] = { name, base: { x: 0, y: 0 }, ents: r.ents };

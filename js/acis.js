@@ -53,7 +53,7 @@
     const lines = txt.slice(txt.indexOf('\n', i0) + 1).split(/\r?\n/); // sau dòng "ACDSDATA": các cặp mã–giá trị
     let h = null, hex = null, asm = false;
     const flush = () => {
-      if (h && hex && hex.length) { const s = hex.join(''); const u = new Uint8Array(s.length >> 1); for (let k = 0; k < u.length; k++) u[k] = parseInt(s.substr(k * 2, 2), 16); if (isSab(u, 0)) out.set(h, u); }
+      if (h && hex && hex.length) { const u = hexBytes(hex.join('')); if (isSab(u, 0)) out.set(h, u); }
       h = null; hex = null; asm = false;
     };
     for (let k = 0; k + 1 < lines.length; k += 2) {
@@ -345,7 +345,11 @@
   /** Mã hoá SAT như trong DWG 2000 / DXF cũ: ký tự c > 32 → 159 − c */
   const encodeSat = (txt) => { let o = ''; for (let k = 0; k < txt.length; k++) { const c = txt.charCodeAt(k); o += c > 32 ? String.fromCharCode(159 - c) : txt[k]; } return o; };
 
-  const hexBytes = (s) => { const u = new Uint8Array(s.length >> 1); for (let k = 0; k < u.length; k++) u[k] = parseInt(s.substr(k * 2, 2), 16); return u; };
+  const HEX = new Int8Array(128).fill(-1); for (let k = 0; k < 16; k++) { const c = k.toString(16); HEX[c.charCodeAt(0)] = HEX[c.toUpperCase().charCodeAt(0)] = k; }
+  /** Chuỗi hex → byte (ảnh OLE, khối ACIS dài hàng triệu ký tự: tra bảng, không cắt chuỗi con). Vòng lặp ngắn trên chuỗi JS: chép sang WASM cũng phải đi qua đủ ký tự */
+  const hexBytes = (s) => {
+    const u = new Uint8Array(s.length >> 1); for (let k = 0, i = 0; k < u.length; k++, i += 2) { const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), v = a < 128 && b < 128 ? (HEX[a] << 4) | HEX[b] : -1; u[k] = v >= 0 ? v : parseInt(s.substr(i, 2), 16); } return u;
+  };
   /** SAB để ghi một vùng: dữ liệu gốc nếu còn (hình chưa sửa), không thì dựng lại từ các vòng (dạng ASM như AutoCAD 2013+) */
   const sabOf = (e) => { if (e.acis && e.acis.sab) { const u = hexBytes(e.acis.sab); if (isSab(u, 0)) return u; } return fromLoops(e.loops || [], 'asm'); };
 

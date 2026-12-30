@@ -272,13 +272,17 @@ impl<'a> Bits<'a> {
         if p >= 0 && i0 as usize + 2 * n < self.u.len() {
             let u = &self.u[i0 as usize..i0 as usize + 2 * n + 1];
             let s = (p & 7) as u32;
-            if s == 0 {
-                for k in 0..n { let c = u[2 * k] as u16 | (u[2 * k + 1] as u16) << 8; if c != 0 { w.push(c); } }
-            } else {
-                let r = 8 - s;
-                let by = |j: usize| (((u[j] as u32) << s | (u[j + 1] as u32) >> r) & 0xff) as u16;
-                for k in 0..n { let c = by(2 * k) | by(2 * k + 1) << 8; if c != 0 { w.push(c); } }
+            // 4 chữ một lần: ghép 8 byte lệch bit bằng số 64 bit (thứ tự byte lớn trước), rồi đảo lại từng byte
+            let mut k = 0;
+            while k + 4 <= n {
+                let b: [u8; 9] = u[2 * k..2 * k + 9].try_into().unwrap();
+                let h = u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+                let x = (if s == 0 { h } else { h << s | (b[8] >> (8 - s)) as u64 }).swap_bytes();
+                w.extend_from_slice(&[x as u16, (x >> 16) as u16, (x >> 32) as u16, (x >> 48) as u16]); k += 4;
             }
+            let by = |j: usize| ((((u[j] as u32) << 8 | u[j + 1] as u32) >> (8 - s)) & 0xff) as u16;
+            while k < n { w.push(by(2 * k) | by(2 * k + 1) << 8); k += 1; }
+            if w.contains(&0) { w.retain(|&c| c != 0); }
             self.pos += n as i64 * 16;
         } else {
             for _ in 0..n { let c = self.rs(); if c != 0 { w.push(c as u16); } }
@@ -356,6 +360,7 @@ pub fn decompress(src: &[u8], s0: i64, clen: i64, dlen: usize) -> Result<Vec<u8>
     let mut dst = vec![0u8; dlen];
     let mut i = s0;
     let mut o: usize = 0;
+    let mut top: usize = 0;
     let end = s0 + clen;
     let sl = src.len() as i64;
     let bad = || "DWG: dữ liệu nén hỏng".to_string();
@@ -430,7 +435,13 @@ pub fn decompress(src: &[u8], s0: i64, clen: i64, dlen: usize) -> Result<Vec<u8>
         }
         let s = o as i64 - off as i64 - 1;
         let m = cb.min(dlen - o);
-        if s >= 0 && off + 1 >= m {
+        // đoạn ngắn (đa số): chép dư từng 8 byte, khỏi gọi hàm chép khối; phần dư bị ghi đè sau, cuối hàm xoá về 0
+        if m <= 16 && s >= 0 && off >= 7 && o + 16 <= dlen {
+            let s = s as usize;
+            let a: [u8; 8] = dst[s..s + 8].try_into().unwrap(); dst[o..o + 8].copy_from_slice(&a);
+            if m > 8 { let a: [u8; 8] = dst[s + 8..s + 16].try_into().unwrap(); dst[o + 8..o + 16].copy_from_slice(&a); }
+            o += m; top = top.max(o + 16);
+        } else if s >= 0 && off + 1 >= m {
             // không chồng lấn: chép cả khối
             let s = s as usize;
             dst.copy_within(s..s + m, o);
@@ -440,13 +451,17 @@ pub fn decompress(src: &[u8], s0: i64, clen: i64, dlen: usize) -> Result<Vec<u8>
             for _ in 0..m { dst[o] = if s >= 0 { dst[s as usize] } else { 0 }; o += 1; s += 1; }
         }
         let m = ll.min(dlen - o);
-        if i >= 0 && i as usize + m <= src.len() {
+        if m <= 8 && i >= 0 && i as usize + 8 <= src.len() && o + 8 <= dlen {
+            let a: [u8; 8] = src[i as usize..i as usize + 8].try_into().unwrap(); dst[o..o + 8].copy_from_slice(&a);
+            o += m; i += m as i64; top = top.max(o + 8);
+        } else if i >= 0 && i as usize + m <= src.len() {
             dst[o..o + m].copy_from_slice(&src[i as usize..i as usize + m]);
             o += m; i += m as i64;
         } else {
             for _ in 0..m { dst[o] = g(src, i) as u8; o += 1; i += 1; }
         }
     }
+    let top = top.min(dlen); if top > o { dst[o..top].fill(0); } // dữ liệu hết sớm: phần chép dư trả về 0
     Ok(dst)
 }
 
@@ -1537,13 +1552,11 @@ fn hatch(r: &mut Bits, o: &mut Obj, v: u32, paths: &mut Vec<(Obj, i64)>) -> Resu
 
 /// Đọc một đối tượng tại vị trí off của vùng dữ liệu. Trả (handle, đối tượng) hoặc None (kiểu lạ).
 #[allow(unused_assignments)]
-fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> Option<(f64, Obj)> {
-    let mut r = Bits::new(u, off, ver);
-    let size = r.ms();
-    let mut addr = r.pos;
-    let mut bitsize: i64 = 0;
-    if ver >= R2010 { let hs = r.umc(); addr = r.pos; bitsize = (size * 8.0 - hs) as i64; }
-    let tnum = r.ot();
+/// Loại đối tượng theo số: tên, có phải đối tượng hình, đối tượng khối động
+#[derive(Clone)]
+struct Kind { ty: String, ent: bool, dynobj: bool }
+/// None: không cần cho kết quả, bỏ qua ngay
+fn kind(classes: &HashMap<i32, String>, tnum: i32) -> Option<Kind> {
     let ty: String = if tnum >= 500 {
         match classes.get(&tnum) { Some(c) => c.clone(), None => format!("CLASS{}", tnum) }
     } else {
@@ -1555,10 +1568,23 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     // Các đối tượng khác (từ điển, XRECORD, LS*COMPONENT…) không ảnh hưởng kết quả nên bỏ qua ngay.
     let dynobj = !ent && (dynblk::wanted(&ty) || ty == "BREAKDATA");
     if !ent && !dynobj && !KEEP.contains(&ty.as_str()) { return None; }
+    Some(Kind { ty, ent, dynobj })
+}
+/// kinds: bảng tra sẵn cho các số loại nhỏ (so tên một lần cho mỗi loại, không phải cho mỗi đối tượng)
+fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Option<Kind>], off: i64) -> Option<(f64, Obj)> {
+    let mut r = Bits::new(u, off, ver);
+    let size = r.ms();
+    let mut addr = r.pos;
+    let mut bitsize: i64 = 0;
+    if ver >= R2010 { let hs = r.umc(); addr = r.pos; bitsize = (size * 8.0 - hs) as i64; }
+    let tnum = r.ot();
+    let far;
+    let kd: &Kind = match kinds.get(tnum as usize) { Some(k) => k.as_ref()?, None => { far = kind(classes, tnum)?; &far } };
+    let (ty, ent, dynobj) = (&kd.ty, kd.ent, kd.dynobj);
     if ver >= R2000 && ver < R2010 { bitsize = r.rl() as i64; }
     let handle = r.h().1;
     // EED (chỉ đối tượng hình, BLOCK_HEADER và LAYER cần tới)
-    let want_eed = ent || ty == "BLOCK_HEADER" || ty == "LAYER" || ty == "DIMSTYLE" || ty == "LAYOUT" || ty == "PLOTSETTINGS";
+    let want_eed = ent || *ty == "BLOCK_HEADER" || *ty == "LAYER" || *ty == "DIMSTYLE" || *ty == "LAYOUT" || *ty == "PLOTSETTINGS";
     let mut eed = Vec::new();
     for _ in 0..4096 {
         let cnt = r.bs();
@@ -1609,7 +1635,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     let mut hr = HR { r: Bits::new(u, 0, ver), handle };
     hr.r.pos = hpos;
     let mut paths: Vec<(Obj, i64)> = Vec::new();
-    let spec = match decode(&mut r, &mut o, ver, &ty, &mut paths) {
+    let spec = match decode(&mut r, &mut o, ver, ty, &mut paths) {
         Ok(s) => Some(s),
         Err(e) => { set(&mut o, K::err, Val::S(Str::U(e.encode_utf16().collect()))); None } // lỗi: UTF-16 (giữ dấu tiếng Việt)
     };
@@ -1617,7 +1643,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
     if ent {
         if mode == 0 { set(&mut o, K::owner, n(hr.h())); }
         let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
-        if no_xdic == 0 { let x = hr.h(); if ty == "INSERT" || ty == "MINSERT" || ty == "LWPOLYLINE" { set(&mut o, K::xdic, n(x)); } } // khối động: giá trị tham số theo tham chiếu nằm ở từ điển mở rộng
+        if no_xdic == 0 { let x = hr.h(); if *ty == "INSERT" || *ty == "MINSERT" || *ty == "LWPOLYLINE" { set(&mut o, K::xdic, n(x)); } } // khối động: giá trị tham số theo tham chiếu nằm ở từ điển mở rộng
         if ver <= R14 { set(&mut o, K::layerH, n(hr.h())); if bylt == 0 { set(&mut o, K::ltH, n(hr.h())); } }
         if ver <= R2000 && nolinks == 0 { hr.h(); hr.h(); }
         if ver >= R2004 && color_fl & 0x40 != 0 { set(&mut o, K::colorH, n(hr.h())); }
@@ -1630,10 +1656,10 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
         let mut rea: Vec<Val> = Vec::new(); // tác nhân phản ứng của đối tượng khối động (ghi lại nguyên vẹn)
         let mut k = 0; while k < nreact && k < 10_000 { let x = hr.h(); if dynobj { rea.push(n(x)); } k += 1; }
         if dynobj && !rea.is_empty() { set(&mut o, K::react, Val::A(rea)); }
-        if no_xdic == 0 { let x = hr.h(); if ty == "LAYER" { set(&mut o, K::xdic, n(x)); } } // layer: ghi đè thuộc tính theo khung nhìn nằm ở từ điển mở rộng
+        if no_xdic == 0 { let x = hr.h(); if *ty == "LAYER" { set(&mut o, K::xdic, n(x)); } } // layer: ghi đè thuộc tính theo khung nhìn nằm ở từ điển mở rộng
     }
-    if dynobj { if let Some(g) = dynblk::decode(&mut r, &mut || hr.h(), &ty) { set(&mut o, K::g, Val::A(g)); } }
-    if ty == "MULTILEADER" || ty == "MLEADERSTYLE" { match mlead::decode(&mut r, &mut || hr.h(), &ty, ver) { Some(g) => set(&mut o, K::g, Val::A(g)), None => if ent { set(&mut o, K::err, Val::S(Str::U("MULTILEADER".encode_utf16().collect()))); } } }
+    if dynobj { if let Some(g) = dynblk::decode(&mut r, &mut || hr.h(), ty) { set(&mut o, K::g, Val::A(g)); } }
+    if *ty == "MULTILEADER" || *ty == "MLEADERSTYLE" { match mlead::decode(&mut r, &mut || hr.h(), ty, ver) { Some(g) => set(&mut o, K::g, Val::A(g)), None => if ent { set(&mut o, K::err, Val::S(Str::U("MULTILEADER".encode_utf16().collect()))); } } }
     match spec {
         None | Some(Spec::None) => {}
         Some(Spec::Style) => { let h = hr.h(); set(&mut o, K::styleH, n(h)); }
@@ -1675,7 +1701,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, off: i64) -> 
             for (pp, nsrc) in paths.iter_mut() { let a = hr.list(*nsrc, 1_000_000); pp.push((K::src, a)); }
         }
     }
-    if ty == "HATCH" {
+    if *ty == "HATCH" {
         let list: Vec<Val> = paths.into_iter().map(|(pp, _)| Val::O(pp)).collect();
         set(&mut o, K::paths, Val::A(list));
     }
@@ -1758,9 +1784,10 @@ pub fn parse_to(u: &[u8], ver: u32, cp: u32, conv: bool) -> Result<Vec<u8>, Stri
     let t = prof::mark(1, t);
     let len = objects.len() as f64;
     let mut objs: Vec<(f64, Obj)> = Vec::with_capacity(hmap.len() / 2);
+    let kinds: Vec<Option<Kind>> = (0..2048).map(|t| kind(&classes, t)).collect();
     for (h, off) in hmap {
         if off < 0.0 || off >= len { continue; }
-        if let Some((oh, o)) = read_object(objects, ver, &classes, off as i64) {
+        if let Some((oh, o)) = read_object(objects, ver, &classes, &kinds, off as i64) {
             if oh == h { objs.push((h, o)); }
         }
     }
