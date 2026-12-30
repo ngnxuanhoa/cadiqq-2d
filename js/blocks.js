@@ -457,9 +457,11 @@
   }
   /** Như expand (bung cả khối lồng) nhưng ngắt quãng được: yield khi hết hạn SL.until (dựng hình ngầm) */
   function* expandS(e, doc, keep) { return yield* expandG(e, docOf(doc), true, 0, '', true, keep); } // keep(x): khối con x để nguyên, không bung (gl.js ghép từ đỉnh đã dựng của nó; e phải là đối tượng tạm)
+  /** Bung riêng vài đối tượng ents (toạ độ khối) theo tham chiếu e, như thể khối của e chỉ có chúng; bộ nhớ của e không đổi */
+  function* expandL(e, doc, ents, keep) { return yield* expandG(Object.assign({}, e), docOf(doc), true, 0, '', true, keep, { base: null, ents }); }
   const expSig = (e, d, flatten) => `${flatten || 'x' + (d.mirrtext || 0) + (d.mirrhatch || 0)}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
-  function* expandG(e, doc, flatten, depth, sig, slow, keep) {
-    const d = doc; const blk = blockOf(e, d); if (!blk || depth > 16) return [];
+  function* expandG(e, doc, flatten, depth, sig, slow, keep, own) {
+    const d = doc; const blk = own || blockOf(e, d); if (!blk || depth > 16) return [];
     if (!sig) sig = expSig(e, d, flatten); const c = cache.get(e); if (c && c.sig === sig) return c.ents;
     const m = insMatrix(e, blk), Q = splitFlip(e, blk, m), U = CAD.Curves.uneven(m), W = U || M.det(Q.m) < 0; let out = [], one = [null];
     const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
@@ -985,7 +987,7 @@
   /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
-  CAD.Blocks = { kidsNear, kidsWork, _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+  CAD.Blocks = { kidsNear, kidsWork, _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, expandL, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

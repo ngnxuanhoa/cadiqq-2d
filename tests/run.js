@@ -5626,6 +5626,67 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     ok(!bad && mv > 15, 'thứ tự vẽ theo bảng SORTENTS ' + why);
     CAD.curDoc = C0;
   }
+  // 1.6.97: khối có vài đối tượng không dùng chung được (kích thước, gradient, vùng che, XCLIP…) vẫn dùng bản dựng chung cho phần còn lại
+  {
+    console.log('— 1.6.97: khối dùng chung có đối tượng lẻ');
+    let sd = +(process.env.CQ_SEED || 97); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p, P = (x, y) => ({ x, y }), R = (a) => (rnd() - 0.5) * a, C0 = CAD.curDoc, O0 = ctx.OffscreenCanvas;
+    ctx.OffscreenCanvas = class { getContext() { return { font: '', measureText: (s) => ({ width: 9 * [...s].length }) }; } };
+    const attr = () => ({ layer: pick(['0', '0', 'A', 'B']), color: pick(['BYLAYER', 'BYBLOCK', '#ff0000', '#00ff00', '#3333ff']), lt: pick(['BYLAYER', 'BYBLOCK', 'DASHED']), lw: pick([-1, -2, 0.5]) }), seen = {}; let STR = false; // STR: chỉ nét thẳng (so được cả đầu nét bị che)
+    const sq = (x, y, w, h) => [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)];
+    const prim0 = () => {
+      const k = STR ? pick(['line', 'line', 'pline', 'solid', 'fill', 'fill', 'ansi']) : pick(['line', 'line', 'circle', 'arc', 'pline', 'solid', 'fill', 'fill', 'ansi', 'ellipse', 'spline', 'text']), x = R(40), y = R(40), a = attr(); seen[k] = (seen[k] || 0) + 1;
+      if (k === 'line') return { type: 'line', p1: P(x, y), p2: P(R(40), R(40)), ...a }; if (k === 'circle') return { type: 'circle', c: P(x, y), r: 1 + rnd() * 9, ...a }; if (k === 'arc') return { type: 'arc', c: P(x, y), r: 1 + rnd() * 9, a1: rnd() * 6, a2: rnd() * 6, ...a };
+      if (k === 'pline' || k === 'wide') return { type: 'pline', closed: on(0.5), pts: Array.from({ length: 4 }, () => ({ x: R(40), y: R(40), b: !STR && on(0.3) ? R(1.5) : 0, ...(k === 'wide' ? { sw: 1, ew: 2 } : null) })), ...a, ...(k === 'wide' ? { lt: 'CONTINUOUS' } : null) };
+      if (k === 'solid') return { type: 'solid', pts: sq(x, y, 3 + rnd() * 9, 3 + rnd() * 9), ...a }; if (k === 'fill' || k === 'ansi') return { type: 'hatch', loops: [sq(x, y, 4 + rnd() * 12, 4 + rnd() * 12)], pat: k === 'fill' ? 'SOLID' : 'ANSI31', scale: 0.5, ang: 0, ...a };
+      if (k === 'ellipse') return { type: 'ellipse', c: P(x, y), maj: P(3 + rnd() * 5, R(4)), ratio: 0.5, t1: 0, t2: 5, ...a }; if (k === 'spline') return { type: 'spline', deg: 3, knots: [0, 0, 0, 0, 1, 2, 2, 2, 2], ctrl: Array.from({ length: 5 }, () => P(R(40), R(40))), ...a };
+      return { type: 'text', p: P(x, y), h: 2, rot: R(6), text: pick(['ab', 'x', 'M12']), ha: ri(3), va: ri(4), ...a };
+    };
+    const ins = (name, o) => { const s = pick([1, 1, 0.5, 2]), u = on(0.08); if (u) seen.uneven = (seen.uneven || 0) + 1; const e = { type: 'insert', name, p: P(R(60), R(60)), sx: s * (on(0.2) ? -1 : 1), sy: s * (on(0.2) ? -1 : 1) * (u ? 1.5 : 1), rot: on(0.5) ? 0 : R(6), ...attr(), ...o }; if (e.sx * e.sy < 0) seen.mirror = (seen.mirror || 0) + 1; return e; };
+    const build = (d, L) => { const g = CAD.Geo.layer({ cap: { fill: 1, img: 1, cross: 1, dashW: 1, txt: 1 }, nEnt: 9 }); CAD.curDoc = d; return CAD.Geo.bake(g, d, L, { scale: 8, ox: 0, oy: 0, gap: 1 }); };
+    // từng đối tượng + kiểu nét: số đỉnh, tổng toạ độ; cùng với chồng hình: màu vùng tô trên cùng tại các điểm thử, số đầu nét bị vùng tô đứng sau che
+    const read = (r, pts) => {
+      const M = new Map(), T = [], N = []; let p = 0; r.RN.forEach((n, e) => { for (let i = 0; i < n; i++, p += 5) {
+        const s = r.styles[r.RD[p]], key = e + '|' + s.key; let q = M.get(key); if (!q) M.set(key, q = { n: 0, v: [0, 0, 0, 0, 0] }); const a = s.at + r.RD[p + 1] * s.stride, b = a + r.RD[p + 2] * s.stride, F = r.F; q.n += r.RD[p + 2];
+        if (s.kind === 'f' || s.kind === 'tex' || s.kind === 'a') for (let k = a; k < b; k += 12) { const w = Math.abs((F[k + 4] - F[k]) * (F[k + 9] - F[k + 1]) - (F[k + 8] - F[k]) * (F[k + 5] - F[k + 1])) / 2; q.v[0] += w; q.v[1] += w * (F[k] + F[k + 4] + F[k + 8]) / 3; q.v[2] += w * (F[k + 1] + F[k + 5] + F[k + 9]) / 3; q.v[3] += w * 100; } // vùng tô: diện tích, trọng tâm (khối xoay thì chia tam giác khác)
+        else if (s.kind === 'w') for (let k = a; k + 15 <= b; k += 15) { const w = Math.abs((F[k + 5] - F[k]) * (F[k + 11] - F[k + 1]) - (F[k + 10] - F[k]) * (F[k + 6] - F[k + 1])) / 2; q.v[0] += w; q.v[1] += w * (F[k] + F[k + 5] + F[k + 10]) / 3; q.v[2] += w * (F[k + 1] + F[k + 6] + F[k + 11]) / 3; q.v[3] += w * 100; }
+        else if (s.kind !== 't') for (let k = a; k < b; k += 8) { const w = Math.hypot(F[k + 4] - F[k], F[k + 5] - F[k + 1]); q.v[0] += w; q.v[1] += w * (F[k] + F[k + 4]) / 2; q.v[2] += w * (F[k + 1] + F[k + 5]) / 2; q.v[3] += w * 100; } // nét: độ dài, trọng tâm; chữ: số ký tự
+        if (s.kind === 'f' && !s.pat) { for (let k = a; k < b; k += 12) if (Math.abs((F[k + 4] - F[k]) * (F[k + 9] - F[k + 1]) - (F[k + 8] - F[k]) * (F[k + 5] - F[k + 1])) > 1e-4) T.push([F[k], F[k + 1], F[k + 4], F[k + 5], F[k + 8], F[k + 9], F[k + 3], s.color]); } else if (!s.kind) for (let k = a; STR && k < b; k += 4) N.push([F[k], F[k + 1], F[k + 3]]);
+      } });
+      const inT = (t, x, y) => { const c = (i, j) => (t[j] - t[i]) * (y - t[i + 1]) - (t[j + 1] - t[i + 1]) * (x - t[i]), A = c(0, 2), B = c(2, 4), D = c(4, 0), e = 1e-3; return (A > -e && B > -e && D > -e) || (A < e && B < e && D < e); };
+      const top = pts.map(([x, y]) => { let z = -1, c = ''; for (const t of T) if (t[6] >= z && inT(t, x, y)) { if (t[6] === z && c !== t[7]) c = 'LẪN'; else c = t[7]; z = t[6]; } return c; });
+      let hid = 0; const cov = (x, y, z) => T.some((t) => t[6] > z && inT(t, x, y)); for (const [x, y, z] of N) if (cov(x, y, z) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([u, v]) => cov(x + u / 20, y + v / 20, z))) hid++; // xa mép vùng tô: không phụ thuộc cách chia tam giác
+      return { M, top, hid };
+    };
+    const sp = () => { // đối tượng lẻ
+      const k = pick(['dim', 'dimr', 'grad', 'wipe', 'dash', 'point', 'fcf']), x = R(40), y = R(40), a = attr(); seen[k] = (seen[k] || 0) + 1;
+      if (k === 'dim') return { type: 'dim', dt: 'linear', p1: P(x, y), p2: P(x + 9, y), p3: P(x, y + 5), rot: 0, ...a }; if (k === 'dimr') return { type: 'dim', dt: 'aligned', p1: P(x, y), p2: P(x + 6, y + 5), p3: P(x, y + 9), ...a };
+      if (k === 'grad') return { type: 'hatch', loops: [sq(x, y, 8, 5)], pat: 'SOLID', scale: 1, ang: 0, grad: { name: 'LINEAR', c1: '#ff0000', c2: '#0000ff', ang: 0 }, ...a }; if (k === 'wipe') return { type: 'hatch', wipe: true, loops: [sq(x, y, 4 + rnd() * 12, 4 + rnd() * 12)], pat: 'SOLID', scale: 1, ang: 0, ...a };
+      if (k === 'dash') return { type: 'pline', closed: false, pts: [P(x, y), P(R(40), R(40))].map((p) => ({ ...p, b: 0, sw: 1, ew: 1 })), ...a, layer: 'A', lt: 'DASHED' }; if (k === 'point') return { type: 'point', p: P(x, y), ...a };
+      return { type: 'fcf', p: P(x, y), h: 2, rot: 0, rows: [{ sym: 'position', tol: '0.1', datums: ['A'] }], ...a };
+    };
+    const cut = (n) => { seen.cut = (seen.cut || 0) + 1; const e = ins(n, { clip: { pts: on(0.5) ? sq(-15, -12, 25 + rnd() * 9, 22) : [P(-20, -15), P(22, -9), P(3, 24)], inv: on(0.3) } }); e.sy = Math.sign(e.sy) * Math.abs(e.sx); return e; }, prim = () => (on(0.25) ? sp() : prim0());
+    let bad = 0, why = '', nk = 0, tops = 0, hid = 0, lone = 0; const XL = CAD.Blocks.expandL;
+    try {
+      CAD.Blocks.expandL = (...q) => { lone++; return XL(...q); };
+      for (let t = 0; t < +(process.env.CQ_N || 40); t++) {
+        STR = t % 2 === 0; const d = new CAD.Doc(); CAD.curDoc = d; for (const n of ['A', 'B']) d.ensureLayer(n); if (on(0.2)) d.layer('B').frozen = true; d.xclipFrame = pick([0, 1, 2]); const names = ['K0', 'K1', 'K2', 'K3'];
+        const un0 = seen.uneven || 0; names.forEach((n, i) => { const ents = Array.from({ length: 3 + ri(4) }, prim); for (let k = 0; i && k < 3; k++) ents.splice(ri(ents.length + 1), 0, on(0.3) ? cut(names[ri(i)]) : ins(names[ri(i)])); d.blocks[n] = { name: n, base: P(R(9), R(9)), ents }; });
+        const L = names.map((n) => d.add(ins(n))); for (let i = 0; i < 3; i++) L.push(d.add(ins('K3'))); for (const e of L) if (Math.abs(e.sx) !== Math.abs(e.sy)) e.sy = e.sx;
+        const pts = Array.from({ length: 60 }, () => [R(150), R(150)]), ra = build(d, L), a = read(ra, pts); CAD.GL.INST = false; let rb; try { rb = build(d, L); } finally { CAD.GL.INST = true; } const b = read(rb, pts); let w = '';
+        for (const [k, q] of b.M) { const r = a.M.get(k); nk++; if (seen.uneven > un0 && /^\d+\|hl/.test(k)) continue; if (!r) { w = 'thiếu ' + k; break; } if (q.v.some((v, i) => Math.abs(v - r.v[i]) > (STR ? 1e-4 : 4e-3) * (Math.abs(q.v[1]) + Math.abs(q.v[2]) + q.v[3] + 1e-9))) { w = 'lệch ' + k + ' ' + q.v.map((v) => v.toFixed(2)) + ' / ' + r.v.map((v) => v.toFixed(2)); break; } }
+        if (!w && a.M.size !== b.M.size) w = 'thừa'; if (!w && ra.rest.length !== rb.rest.length) w = 'bỏ sót'; a.top.forEach((c, i) => { if (b.top[i]) tops++; if (!w && c !== b.top[i]) w = `chồng ${c}≠${b.top[i]}`; }); hid += b.hid; if (!w && Math.abs(a.hid - b.hid) > 1) w = `nét bị che ${a.hid}≠${b.hid}`;
+        if (w) { bad++; if (process.env.CQ_WHY) console.log(t, w.replace(/[\x00-\x1f]/g, '~')); why = why || t + ': ' + w.replace(/[\x00-\x1f]/g, '~'); }
+      }
+    } finally { CAD.Blocks.expandL = XL; }
+    ok(!bad && nk > 1500 && tops > 300 && hid > 100 && lone > 500 && ['dim', 'dimr', 'grad', 'wipe', 'dash', 'point', 'fcf', 'cut', 'mirror'].every((k) => seen[k] > 8), `40 bản vẽ ngẫu nhiên có đối tượng lẻ (${nk} nhóm nét, ${tops} điểm thử có vùng tô, ${hid} đầu nét bị che, ${lone} lần bung riêng): trùng với bung hết` + (bad ? `, lệch ${bad} — ${why}` : ''));
+    { // 1 kích thước + 1 khối con XCLIP trong khối 3000 nét: dựng lại sau khi dời chỉ biến đổi vài đối tượng
+      const d = new CAD.Doc(); CAD.curDoc = d; const a = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, I = (name, o) => ({ type: 'insert', name, p: P(0, 0), sx: 1, sy: 1, rot: 0, ...a, ...o }); d.blocks.C = { name: 'C', base: P(0, 0), ents: [{ type: 'line', p1: P(-50, 0), p2: P(50, 0), ...a }] };
+      d.blocks.M = { name: 'M', base: P(0, 0), ents: [...Array.from({ length: 3000 }, (_, i) => ({ type: 'line', p1: P(i, 0), p2: P(i, 9), ...a })), { type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(9, 0), p3: P(0, 5), rot: 0, ...a }, I('C', { clip: { pts: sq(-10, -10, 20, 20) } })] };
+      const e = d.add(I('M')), g = CAD.Geo.layer({ cap: { fill: 1, img: 1, cross: 1, dashW: 1, txt: 1 }, nEnt: 9 }), bk = () => CAD.Geo.bake(g, d, [e], { scale: 8, ox: 0, oy: 0, gap: 1 }), X0 = CAD.E.transform; const r0 = bk(); e.p = P(7, 3); let n = 0, r; CAD.E.transform = (x, m) => { n++; return X0(x, m); }; try { r = bk(); } finally { CAD.E.transform = X0; }
+      const A = read(r0, []), B = read(r, []); let same = A.M.size === B.M.size; for (const [k, q] of A.M) { const z = B.M.get(k); if (!z || z.n !== q.n || (/null|CONT/.test(k) && Math.abs(z.v[0] - q.v[0]) > 1e-3 * (1 + q.v[0]))) same = false; } ok(same && n > 0 && n < 20 && !r.rest.length, `dời khối 3000 nét có kích thước và XCLIP: ${n} lần biến đổi đối tượng`);
+    }
+    ctx.OffscreenCanvas = O0; CAD.curDoc = C0;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
