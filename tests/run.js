@@ -5819,6 +5819,52 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     for (const n of names) delete H.PATTERNS[n];
   }
+  // 1.6.102: TRIM, EXTEND xem trước khi rê chuột: hình xem trước phải trùng kết quả lúc bấm
+  {
+    console.log('— 1.6.102: xem trước TRIM, EXTEND');
+    const E = CAD.E, V = CAD.Curves, P = (x, y) => ({ x, y }), L0 = { layer: '0', color: 'BYLAYER' }, vars = CAD.Commands.vars, em0 = vars.edgeMode; let sd = +(process.env.CQ_SEED || 102); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, R = (a, b) => a + rnd() * (b - a), pt = () => P(R(0, 100), R(0, 100)), ang = () => R(0, Math.PI * 2);
+    const ln = (a, b, c, d) => ({ ...L0, type: 'line', p1: P(a, b), p2: P(c, d) });
+    const mk = { line: () => ({ ...L0, type: 'line', p1: pt(), p2: pt() }), circle: () => ({ ...L0, type: 'circle', c: pt(), r: R(8, 35) }), arc: () => ({ ...L0, type: 'arc', c: pt(), r: R(10, 40), a1: ang(), a2: ang() }), ellipse: () => ({ ...L0, type: 'ellipse', c: pt(), maj: P(R(15, 40), R(-20, 20)), ratio: R(0.3, 0.9), t1: 0, t2: Math.PI * 2 }), earc: () => ({ ...mk.ellipse(), t1: ang(), t2: ang() }),
+      spline: () => ({ ...L0, type: 'spline', deg: 3, knots: [0, 0, 0, 0, 1, 2, 2, 2, 2], ctrl: [pt(), pt(), pt(), pt(), pt()] }), sclosed: () => { const a = pt(); return { ...mk.spline(), ctrl: [a, pt(), pt(), pt(), P(a.x, a.y)] }; },
+      pline: () => ({ ...L0, type: 'pline', closed: false, pts: [1, 2, 3, 4].map(() => ({ ...pt(), b: rnd() < 0.5 ? 0 : R(-0.8, 0.8) })) }), wide: () => { const e = mk.pline(); e.pts.forEach((p) => E.PW.set(p, R(0, 2), R(0, 2))); return e; }, pclosed: () => ({ ...mk.pline(), closed: true }) }, KIND = Object.keys(mk);
+    const samp = (e) => { // điểm rải đều theo tham số trên đối tượng
+      const N = 12, T = Array.from({ length: N + 1 }, (_, i) => i / N); if (e.type === 'line') return T.map((t) => G.lerp(e.p1, e.p2, t)); if (e.type === 'circle') return T.map((t) => G.polar(e.c, t * G.TAU, e.r)); if (e.type === 'arc') return T.map((t) => G.polar(e.c, e.a1 + t * G.sweep(e.a1, e.a2), e.r));
+      if (e.type === 'ellipse') return T.map((t) => V.ePt(e, e.t1 + t * V.eSweep(e))); if (e.type === 'spline') { const [a, b] = V.sDom(e); return T.map((t) => V.sPt(e, a + t * (b - a))); } return E.explode(e).flatMap(samp); };
+    const toSp = (e, p) => { // khoảng cách tới spline: dò dày rồi thu hẹp dần (phép chiếu nhanh có thể dừng ở chỗ uốn gắt)
+      const q = G.dist(V.project(e, p), p); if (q < 1e-6) return q; const [a, b] = V.sDom(e), f = (u) => G.dist(V.sPt(e, Math.min(b, Math.max(a, u))), p); let m = a, h = (b - a) / 200; for (let i = 0; i <= 200; i++) if (f(a + i * h) < f(m)) m = a + i * h; for (; h > 1e-13; h *= 0.6) for (const u of [m - h, m + h]) if (f(u) < f(m)) m = u; return Math.min(q, f(m)); };
+    const on = (L, p) => Math.min(Infinity, ...L.map((e) => (e.type === 'spline' ? toSp(e, p) : V.isCurve(e) ? G.dist(V.project(e, p), p) : E.hitDist(e, p)))), sum = (L) => L.reduce((s, e) => s + E.length(e), 0), ends = (e) => { if (e.type === 'pline') return [e.pts[0], e.pts[e.pts.length - 1]]; const q = samp(e); return [q[0], q[q.length - 1]]; };
+    const start = (d, trim, only) => { const g = CAD.Commands.COMMANDS[trim ? 'TRIM' : 'EXTEND'].fn({ doc: d, print() {}, ui: {}, view: {}, commit: (l, f) => { d.checkpoint(l); const r = f(); d.emit('change'); return r; }, undo: () => d.undo() }); let q = g.next().value; if (only) { g.next(trim ? 'cuTting edges' : 'Boundary edges'); q = g.next(only).value; } return { g, q }; };
+    const N = +(process.env.CQ_N || 900), cnt = {}, bad = [], note = (k) => { cnt[k] = (cnt[k] || 0) + 1; }; let same = 0, none = 0, touched = 0;
+    for (let t = 0; t < N; t++) {
+      const d = new CAD.Doc(); CAD.curDoc = d; const kind = KIND[t % KIND.length], e = d.add(mk[kind]()); for (let i = 0; i < 5; i++) d.add(mk[KIND[Math.floor(rnd() * KIND.length)]]());
+      d.blocks.K = { name: 'K', base: P(0, 0), ents: [ln(0, 0, 60, 45), { ...L0, type: 'circle', c: P(20, 20), r: 12 }] }; d.add({ ...L0, type: 'insert', name: 'K', p: pt(), sx: 1, sy: 1, rot: ang() });
+      vars.edgeMode = t % 3 === 0 ? 1 : 0; const only = t % 4 === 0 ? d.model.slice(1, 4).map((x) => x.id) : null, trim = rnd() < 0.5, shift = rnd() < 0.4, cut = trim !== shift, { g, q } = start(d, trim, only);
+      if (!(shift ? q.swap.filter : q.filter)(e)) { g.return(); continue; }
+      const S = samp(e), pk = S[1 + Math.floor(rnd() * (S.length - 2))], before = JSON.stringify([d.model, d.nextId, d.rev]), o = E.clone(e), tag = `${t} ${cut ? 'cắt' : 'kéo'} ${kind} edge ${vars.edgeMode}${only ? ' chọn cạnh' : ''}`;
+      const h = q.hover({ e, pt: pk, shift }), h2 = q.hover({ e, pt: G.add(pk, P(1e-7, 1e-7)), shift }); if (h === h2) same++; if (JSON.stringify([d.model, d.nextId, d.rev]) !== before) touched++;
+      const n0 = d.model.length, ids = new Set(d.model.map((x) => x.id)), json = JSON.stringify(d.model); const shown = h && E.clone(h.cut || h.add); g.next({ e, pt: pk, ...(shift ? { shift: true } : {}) }); g.return();
+      if (!h) { none++; if (JSON.stringify(d.model) !== json) bad.push(tag + ': không xem trước mà vẫn sửa'); continue; }
+      if (JSON.stringify(d.model) === json) { bad.push(tag + ': có xem trước mà không sửa'); continue; }
+      const res = d.model.filter((x) => x.id === e.id || !ids.has(x.id)), l0 = E.length(o), ls = E.length(shown), tol = 1e-5 * Math.max(1, l0, ls), Q = samp(shown); note((cut ? 'cắt ' : 'kéo ') + kind); if (cut && !res.length) note('xoá cả');
+      if (!!h.cut !== cut) bad.push(tag + ': sai loại');
+      else if (cut) { if (Math.abs(sum(res) + ls - l0) > tol) bad.push(`${tag}: độ dài ${sum(res)} + ${ls} ≠ ${l0}`); else if (Q.some((p) => on([o], p) > 1e-5)) bad.push(tag + ': phần cắt ra ngoài hình gốc'); else if (on([shown], pk) > 1e-5) bad.push(tag + ': phần cắt không chứa điểm chọn'); else if (res.length && ends(shown).every((p) => on(res, p) > 1e-5)) bad.push(tag + ': phần cắt không nối với phần còn lại'); } else {
+        const n = res[0], A = ends(o), B = ends(n), C = ends(shown), at = (p, L) => Math.min(...L.map((x) => G.dist(p, x))); if (n0 !== d.model.length || Math.abs(E.length(n) - l0 - ls) > tol) bad.push(`${tag}: độ dài ${l0} + ${ls} ≠ ${E.length(n)}`); else if (Q.some((p) => on([n], p) > 1e-5)) bad.push(tag + ': phần thêm không nằm trên hình mới'); else if (!((at(C[0], A) < 1e-5 && at(C[1], B) < 1e-5) || (at(C[1], A) < 1e-5 && at(C[0], B) < 1e-5))) bad.push(tag + ': đầu phần thêm sai chỗ');
+      }
+    }
+    vars.edgeMode = em0; if (process.env.CQ_WHY) console.log(JSON.stringify(cnt), none, bad.slice(0, 20).join('\n'));
+    ok(!bad.length && KIND.every((k) => cnt['cắt ' + k] > N / 60) && ['line', 'arc', 'earc', 'spline', 'pline', 'wide'].every((k) => cnt['kéo ' + k] > N / 90) && cnt['xoá cả'] > 3 && none > 10, `hình xem trước trùng kết quả bấm (${JSON.stringify(cnt)}, ${none} lần không có gì), lệch ${bad.length}: ${bad.slice(0, 3).join('; ')}`);
+    ok(!touched, `xem trước không sửa bản vẽ (${touched})`); ok(same > N * 0.5, `rê trong cùng chỗ cắt trả lại đúng hình cũ (${same})`);
+    { // không tính lại giao điểm khi còn ở cùng đối tượng; tính lại sau khi bản vẽ đổi, đổi Shift
+      const d = new CAD.Doc(); CAD.curDoc = d; const a = d.add(ln(0, 0, 100, 0)); for (const x of [30, 60]) d.add(ln(x, -5, x, 5)); d.add(ln(130, -5, 130, 5)); const { g, q } = start(d, true); let n = 0; const PI = E.primInt; E.primInt = (...z) => { n++; return PI(...z); };
+      try {
+        const h = q.hover({ e: a, pt: P(45, 0) }), n1 = n; ok(h.cut.p1.x === 30 && h.cut.p2.x === 60 && n1 > 0, 'phần giữa hai cạnh cắt'); ok(q.hover({ e: a, pt: P(50, 0.2) }) === h && n === n1, 'cùng chỗ cắt: trả lại hình cũ'); ok(q.hover({ e: a, pt: P(80, 0) }).cut.p1.x === 60 && n === n1, 'sang đoạn khác của cùng đối tượng: không tính lại giao điểm');
+        ok(q.hover({ e: a, pt: P(80, 0), shift: true }).add.p2.x === 130, 'Shift: xem trước phần kéo dài'); d.model[2].p1.x = d.model[2].p2.x = 70; d.touch(d.model[2]); d.emit('change'); ok(q.hover({ e: a, pt: P(45, 0) }).cut.p2.x === 70, 'bản vẽ đổi thì tính lại');
+        const u = d.undo_ && JSON.stringify(d.undo_.n); q.hover({ e: a, pt: P(10, 0) }); ok((d.undo_ && JSON.stringify(d.undo_.n)) === u && d.undo() == null, 'xem trước không thêm bước hoàn tác');
+      } finally { E.primInt = PI; } g.return();
+      const D = new CAD.Doc(); CAD.curDoc = D; const b = D.add(ln(0, 0, 1000, 0)); for (let i = 0; i < 3000; i++) D.add(ln(i / 3 + 0.1, -5, i / 3 + 0.1, 5)); const z = start(D, true), want = z.q.hover({ e: b, pt: P(500, 0) }), y = start(D, true); let r, k = 0; do { r = y.q.hover({ e: b, pt: P(500, 0), ms: 1e-6 }); k++; } while (r === undefined && k < 1e5); ok(k > 100 && JSON.stringify(r) === JSON.stringify(want), `tính từng lát ra cùng kết quả (${k} lát)`); z.g.return(); y.g.return();
+      const pl = D.add({ ...L0, type: 'pline', closed: false, pts: [{ x: 37, y: 9, b: 0 }, { x: 26, y: 24, b: 0.7 }, { x: 60, y: 40, b: 0 }] }); let bad2 = 0; for (let i = 0; i < 400; i++) { const e0 = { ...pl, id: undefined, pts: [{ ...pt(), b: 0 }, { ...pt(), b: R(-0.8, 0.8) }, { ...pt(), b: 0 }] }, q = new CAD.Doc(); CAD.curDoc = q; const e = q.add(e0), l = E.length(e); run(q, 'EXTEND', [{ e, pt: e.pts[2] }]); if (E.length(q.model[0]) < l - 1e-6) bad2++; } ok(!bad2, `kéo dài cạnh cung của đa tuyến không làm mất cung (${bad2})`);
+    }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

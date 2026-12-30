@@ -314,39 +314,41 @@
 
   /* ---------- Cắt xén (OFFSET: crvoffset.js) ---------- */
   /** TRIM: các mảnh còn lại sau khi bỏ đoạn chứa điểm chọn (null = không cắt được) */
-  CV.trim = (e, cuts, pick) => {
-    const clean = (o) => { delete o.id; return o; };
+  CV.trim = (e, cuts, pick) => { const f = CV.trimmer(e, cuts), c = f && f(pick); return c && c.rest(); };
+  /** Chia đường cong tại các điểm cắt một lần; hàm trả về nhận điểm chọn → { key: đoạn đang chỉ, rest(): các mảnh còn lại, cut(): phần bị bỏ } | null */
+  CV.trimmer = (e, cuts) => {
+    const clean = (o) => { delete o.id; return o; }, whole = { key: 'all', rest: () => [], cut: () => clean(E.clone(e)) };
     if (e.type === 'ellipse') {
       const sw = eSweep(e); const full = eFull(e);
       const ts = [...new Set(cuts.map((p) => eRel(e, eParam(e, p))).filter((t) => full || (t > 1e-9 && t < sw - 1e-9)).map((t) => t.toFixed(12)))].map(Number).sort((a, b) => a - b);
-      const tp = eRel(e, eClosest(e, pick).t);
-      if (full) {
-        if (ts.length < 2) return ts.length === 0 ? [] : null;
-        let i = ts.findIndex((t) => t > tp); if (i < 0) i = 0; const nx = ts[i], pv = ts[(i - 1 + ts.length) % ts.length];
-        return [clean(Object.assign(E.clone(e), { t1: G.normAng(e.t1 + nx), t2: G.normAng(e.t1 + pv) }))];
-      }
-      let lo = 0, hi = sw; for (const t of ts) { if (t < tp) lo = t; else { hi = t; break; } }
-      const out = [];
-      if (lo > 0) out.push(clean(Object.assign(E.clone(e), { t2: G.normAng(e.t1 + lo) })));
-      if (hi < sw) out.push(clean(Object.assign(E.clone(e), { t1: G.normAng(e.t1 + hi) })));
-      return out;
+      const part = (o) => clean(Object.assign(E.clone(e), o)), at = (t) => G.normAng(e.t1 + t);
+      return (pick) => {
+        const tp = eRel(e, eClosest(e, pick).t);
+        if (full) {
+          if (ts.length < 2) return ts.length === 0 ? whole : null;
+          let i = ts.findIndex((t) => t > tp); if (i < 0) i = 0; const nx = ts[i], pv = ts[(i - 1 + ts.length) % ts.length];
+          return { key: 'c' + i, rest: () => [part({ t1: at(nx), t2: at(pv) })], cut: () => part({ t1: at(pv), t2: at(nx) }) };
+        }
+        let lo = 0, hi = sw; for (const t of ts) { if (t < tp) lo = t; else { hi = t; break; } }
+        return { key: lo + '|' + hi, rest: () => [...(lo > 0 ? [part({ t2: at(lo) })] : []), ...(hi < sw ? [part({ t1: at(hi) })] : [])], cut: () => part({ t1: lo > 0 ? at(lo) : e.t1, t2: hi < sw ? at(hi) : e.t2 }) };
+      };
     }
     if (e.type === 'spline') {
       const [u0, u1] = sDom(e); const closed = sClosedGeom(e); const eps = (u1 - u0) * 1e-9;
       const us = [...new Set(cuts.map((p) => sParam(e, p)).filter((u) => closed || (u > u0 + eps && u < u1 - eps)).map((u) => u.toFixed(12)))].map(Number).sort((a, b) => a - b);
-      const up = sParam(e, pick); const props = (o) => clean(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...CAD.E.trp(e) }, e.lts ? { lts: e.lts } : {}, o));
-      if (closed) {
-        if (us.length < 2) return us.length === 0 ? [] : null;
-        let i = us.findIndex((u) => u > up); if (i < 0) i = 0; const a = us[i], b = us[(i - 1 + us.length) % us.length];
-        if (a < b) return [props(subCurve(e, a, b))];
-        const A = subCurve(e, a, u1), B = subCurve(e, u0, b); const J = A && B && joinSplines(A, B);
-        return [props(J || A)];
-      }
-      let lo = u0, hi = u1; for (const u of us) { if (u < up) lo = u; else { hi = u; break; } }
-      const out = [];
-      if (lo > u0 + eps) out.push(props(subCurve(e, u0, lo)));
-      if (hi < u1 - eps) out.push(props(subCurve(e, hi, u1)));
-      return out;
+      const props = (o) => clean(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...CAD.E.trp(e) }, e.lts ? { lts: e.lts } : {}, o));
+      const from = (a, b) => { if (a < b) return props(subCurve(e, a, b)); const A = subCurve(e, a, u1), B = subCurve(e, u0, b); return props((A && B && joinSplines(A, B)) || A || B); }; // đường kín: từ a tới b, có thể đi qua chỗ nối
+      return (pick) => {
+        const up = sParam(e, pick);
+        if (closed) {
+          if (us.length < 2) return us.length === 0 ? whole : null;
+          let i = us.findIndex((u) => u > up); if (i < 0) i = 0; const a = us[i], b = us[(i - 1 + us.length) % us.length];
+          return { key: 'c' + i, rest: () => [from(a, b)], cut: () => from(b, a) };
+        }
+        let lo = u0, hi = u1; for (const u of us) { if (u < up) lo = u; else { hi = u; break; } }
+        const L = lo > u0 + eps, H = hi < u1 - eps;
+        return { key: lo + '|' + hi, rest: () => [...(L ? [props(subCurve(e, u0, lo))] : []), ...(H ? [props(subCurve(e, hi, u1))] : [])], cut: () => (L || H ? props(subCurve(e, lo, hi)) : whole.cut()) };
+      };
     }
     return null;
   };

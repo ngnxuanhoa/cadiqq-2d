@@ -339,7 +339,7 @@
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.hl, 0, 0); c.restore();
       }
       if (this.temp.length) { // hình xem trước của lệnh
-        const by = new Map(); for (const e of this.temp) { const color = e._c || (AV || (!L && this.lightBg) ? '#555555' : '#e8e8e8'), k = color + (e._dash ? '|-' : ''); let g = by.get(k); if (!g) by.set(k, g = { ents: [], color, dash: e._dash ? [6, 4] : null, w: 1, mark: !!e._dash, all: 1 }); g.ents.push(e); }
+        const by = new Map(); for (const e of this.temp) { if (e._look) { this.drawLook(e, ovb, !!(L || AV)); continue; } const color = e._c || (AV || (!L && this.lightBg) ? '#555555' : '#e8e8e8'), k = color + (e._dash ? '|-' : ''); let g = by.get(k); if (!g) by.set(k, g = { ents: [], color, dash: e._dash ? [6, 4] : null, w: 1, mark: !!e._dash, all: 1 }); g.ents.push(e); }
         for (const [q, L2] of this.glOver(c, null, '', [...by.values()])) this.drawList(L2, ovb, { color: q.color, dash: q.dash, temp: true });
       }
       if (AV) c.restore();
@@ -372,7 +372,17 @@
       }
       if (this.snapMark) this.drawSnapMark(this.snapMark);
       if (this.cursor) this.drawCursor(this.cursor);
+      if (this.cursor && this.temp.some((e) => e._look === 'cut')) { // dấu × đỏ cạnh con trỏ: bấm là cắt bỏ
+        const s = this.toScreen(this.cursor), x = s.x + this.ui0.pick + 9, y = s.y - this.ui0.pick - 9; c.strokeStyle = '#ff4d4d'; c.lineWidth = 2; c.setLineDash([]); c.beginPath(); c.moveTo(x - 4, y - 4); c.lineTo(x + 4, y + 4); c.moveTo(x + 4, y - 4); c.lineTo(x - 4, y + 4); c.stroke();
+      }
       this.drawUCS();
+    }
+    /** Hình xem trước của TRIM, EXTEND. cut: phần sẽ mất được làm mờ bằng màu nền, đúng bề dày đang hiện; add: phần sẽ nối thêm, màu của đối tượng, nét đậm hơn.
+     *  Vẽ thẳng lên lớp phủ nên giống nhau ở chế độ GPU và Canvas */
+    drawLook(e, vb, paper) {
+      if (e._look === 'add') { this.drawList([e], vb, { color: this.doc.colorOf(e), real: true, extra: 1.2, temp: true }); return; }
+      const c = this.ctx, bg = paper || /^#f{6}$/i.test(this.bg) ? 'white' : this.bg; // 'white': mã #ffffff bị đổi thành đen trên nền sáng
+      c.save(); c.globalAlpha *= 0.78; this.drawList([e], vb, { color: bg, real: true, extra: 1.5, temp: true }); c.restore();
     }
     /** Vẽ nội dung mô hình qua khung nhìn v (trên giấy) */
     drawVport(v, vb, gv) {
@@ -439,24 +449,24 @@
         const proc = (e, b, q) => {
           const t = e.type; if (!q) before(e, b); if (CAD.Leader.split(e)) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) { before(x, b); proc(x, b, 1); } return; } } // đường dẫn: mũi tên, đường cong
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
-            const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)), nf = wd && !ov && d.fillmode === 0; // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
+            const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)), nf = wd && (!ov || ov.real) && d.fillmode === 0; // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
             const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
             let S = sty.get(sk);
             if (!S) {
-              const st = ov ? this.strokeStyle(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0) : this.strokeStyle(e, d.paintOf(e), d.ltOf(e), wd ? 0 : d.lwOf(e));
+              const st = ov ? this.strokeStyle(e, ov.color, 'CONTINUOUS', ov.real && !wd ? d.lwOf(e) : 0, ov.dash, ov.extra || 0) : this.strokeStyle(e, d.paintOf(e), d.ltOf(e), wd ? 0 : d.lwOf(e));
               const tot = st.dash.length ? st.dash.reduce((a, v) => a + v, 0) : 0; // chu kỳ nét đứt (đơn vị bản vẽ)
               S = { path: bucket(st), st, tot, solid: tot ? bucket({ color: st.color, width: st.width, dash: [] }) : null }; sty.set(sk, S);
             }
             const path = S.path;
             if (b.maxx - b.minx < tiny && b.maxy - b.miny < tiny) { const X = k * b.minx + tx, Y = ty - k * b.miny; path.moveTo(X, Y); path.lineTo(X + 0.8, Y); return; } // nhỏ hơn 1 điểm ảnh
             if (wd) {
-              if (ov || nf) for (const [p, q] of this.cached(e, 'wout', () => E.PW.outline(e))) { path.moveTo(k * p.x + tx, ty - k * p.y); path.lineTo(k * q.x + tx, ty - k * q.y); } // chọn, rê chuột, FILL tắt: viền phần tô
+              if ((ov && !ov.real) || nf) for (const [p, q] of this.cached(e, 'wout', () => E.PW.outline(e))) { path.moveTo(k * p.x + tx, ty - k * p.y); path.lineTo(k * q.x + tx, ty - k * q.y); } // chọn, rê chuột, FILL tắt: viền phần tô
               else {
                 const fk = S.st.color + '|w'; let f = fills.get(fk); if (!f) { f = new Path2D(); f.col = S.st.color; fills.set(fk, f); }
                 for (const P of this.widePolys(e, S.st.dash)) { f.moveTo(k * P[0].x + tx, ty - k * P[0].y); for (let i = 1; i < P.length; i++) f.lineTo(k * P[i].x + tx, ty - k * P[i].y); }
               }
             }
-            if (nf) return;
+            if (nf || (wd && ov && ov.real)) return; // xem trước đường có bề rộng: chỉ phần tô, tim không bị phủ hai lần
             if (t === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) { if (S.tot) this.devPathLT(path, S.solid, S.tot, q, k, tx, ty); else this.devPath(path, q, k, tx, ty); } } // vùng: từng vòng như đa tuyến kín
             else if (S.tot && (t === 'line' || (t === 'pline' && !e.ltgen))) this.devPathLT(path, S.solid, S.tot, e, k, tx, ty);
             else this.devPath(path, e, k, tx, ty);
@@ -480,7 +490,7 @@
             }
             return;
           }
-          if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
+          if (ov) this.drawEntity(e, ov.color, 'CONTINUOUS', ov.real && !E.PW.has(e) ? d.lwOf(e) : 0, ov.dash, ov.extra || 0); else this.drawEntity(e, color, lt, lw);
         };
         for (const e of list) {
           const part = parts && parts.get(e);

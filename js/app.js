@@ -243,6 +243,7 @@
     focusCanvas() { if (!this.ui.isModalOpen()) $('#cmdInput').focus(); }
 
     onDocChange() {
+      this.dropHover();
       if (this.view.paperFrame) { if (!this.doc.activeVp()) { this.doc.vpId = null; this.doc.rebuildIndex(); this.view.exitVport(); } else this.view.setModelFrame(); }
       for (const id of [...this.selection]) if (!this.doc.get(id)) this.selection.delete(id);
       this.view.invalidate();
@@ -296,11 +297,11 @@
     provide(v) {
       if (!this.cmd) return;
       if (C.isPt(v)) this.lastPt = v;
-      this.view.temp = []; this.view.rubber = null; this.view.selRect = null;
+      this.hov = null; this.view.temp = []; this.view.rubber = null; this.view.selRect = null;
       this.step(v);
     }
     end() {
-      this.cmd = null; this.req = null; this.view.temp = []; this.view.rubber = null; this.view.selRect = null; this.view.highlight = new Set();
+      this.cmd = null; this.req = null; this.hov = null; this.view.temp = []; this.view.rubber = null; this.view.selRect = null; this.view.highlight = new Set();
       this.win = null; this.setPrompt(); this.updateCursor(); this.view.redraw(); this.ui.refreshAll();
     }
     cancel(silent) {
@@ -453,9 +454,20 @@
       v.cursorMode = !q ? 'cross' : (q.type === 'entity' || q.type === 'select') ? 'pick' : 'point';
       v.redraw();
     }
+    /** Bộ lọc khi bấm chọn. any: cả đối tượng trên layer khoá (LAYULK) */
+    pickFilter(q, shift) { const f = this.entFilter(q, shift); return (x) => (q.any ? this.doc.isVisible(x) : this.doc.isEditable(x)) && (!f || f(x)); }
+    /** Kết quả của lệnh nếu bấm vào đối tượng dưới con trỏ (TRIM, EXTEND): q.hover chỉ tính, không sửa bản vẽ */
+    hoverAt(q, e, pt, shift) { try { const r = e ? q.hover({ e, pt, shift: !!shift, ms: 8 }) : null; if (r === undefined) this.hoverLater(); return r || null; } catch (err) { console.warn(err); return null; } }
+    /** Chưa tính xong hình xem trước trong 8 ms: tính tiếp lúc rảnh ở chỗ con trỏ đang đứng */
+    hoverLater() {
+      if (this._hovT) return; const go = () => { this._hovT = null; const m = this.mouse; if (this.req && this.req.hover && m.cx != null && !this.panning) this.onMouseMove({ clientX: m.cx, clientY: m.cy, shiftKey: m.shift }); };
+      this._hovT = typeof requestIdleCallback === 'function' ? requestIdleCallback(go, { timeout: 60 }) : setTimeout(go, 16);
+    }
+    dropHover() { if (this.hov) { this.hov = null; this.view.temp = []; this.view.redraw(); } }
     refreshPreview() {
       const q = this.req; const v = this.view; const eff = this.mouse.eff;
       v.temp = q && q.mark ? q.mark(v.scale) : []; v.rubber = null; // mark: dấu chỉ đỉnh đang xét (PEDIT, SPLINEDIT)
+      if (q && q.hover && this.hov) v.temp = v.temp.concat(this.hov.cut ? Object.assign(this.hov.cut, { _look: 'cut' }) : Object.assign(this.hov.add, { _look: 'add' }));
       if (q && this.wantsPoint()) {
         try { if (q.preview) v.temp = v.temp.concat(q.preview(eff) || []); } catch (e) { console.warn(e); v.temp = []; }
         if (q.base && (!q.preview || q.type !== 'point')) v.rubber = [q.base, eff];
@@ -489,7 +501,7 @@
         const g = !this.cmd ? this.gripAt(sx, sy) : null; this.view.hoverGrip = g;
         const hc = this.view.hotCons = !this.cmd && !g && !this.win ? CAD.Cons.barAt(this.view, sx, sy) : null;
         if (hc) this.view.highlight = new Set(hc.r.map((r) => r[0]));
-        else if (!g && !this.win) { const e = this.pick(sx, sy, this.req && this.entFilter(this.req, ev.shiftKey), this.req && this.req.nest); this.view.highlight = new Set(e && !this.pickSub && this.opt.hover ? [e.id] : []); this.view.setSub(this.pickSub); } // lệnh đo: chỉ sáng đối tượng con sẽ đo
+        else if (!g && !this.win) { const q = this.req, e = this.pick(sx, sy, q && (q.hover ? this.pickFilter(q, ev.shiftKey) : this.entFilter(q, ev.shiftKey)), q && q.nest); this.hov = q && q.hover ? this.hoverAt(q, e, w, ev.shiftKey) : null; this.view.highlight = new Set(e && !this.hov && !this.pickSub && this.opt.hover ? [e.id] : []); this.view.setSub(this.pickSub); } // lệnh đo: chỉ sáng đối tượng con sẽ đo
       } else if (this.view.highlight.size && !(this.cmd && this.cmd.name === 'STRETCH')) this.view.highlight = new Set();
       this.refreshPreview();
       this.view.redraw();
@@ -503,7 +515,7 @@
       const q = this.req; const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
       if (q && this.wantsPoint()) { this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
       if (q && q.type === 'entity') {
-        const flt = this.entFilter(q, ev.shiftKey), e = this.pick(sx, sy, (x) => (q.any ? this.doc.isVisible(x) : this.doc.isEditable(x)) && (!flt || flt(x)), q.nest); const sub = this.pickSub; this.view.setSub(null); // any: cả đối tượng trên layer khoá (LAYULK)
+        const e = this.pick(sx, sy, this.pickFilter(q, ev.shiftKey), q.nest); const sub = this.pickSub; this.view.setSub(null);
         if (e) this.provide(Object.assign({ e, pt: w }, sub ? { sub } : null, q.swap && ev.shiftKey ? { shift: true } : null)); else if (q.blank) { this.blankAt = { sx, sy }; this.provide({ blank: w, shift: !!ev.shiftKey }); } else this.print('Không chọn được đối tượng phù hợp.', 'err');
         return;
       }
@@ -688,7 +700,7 @@
         if (ent) { this.selection.clear(); this.selection.add(ent.id); this.ui.toggleProps(true); this.onSelChange(); }
       });
       cv.addEventListener('mousedown', (e) => { if (e.button === 1) { const now = performance.now(); if (now - (this._mmT || 0) < 350) this.view.zoomExtents(); this._mmT = now; } });
-      cv.addEventListener('mouseleave', () => { this.view.cursor = null; this.mouse.cx = null; this.view.snapMark = null; $('#dynTip').classList.add('hidden'); this.view.redraw(); });
+      cv.addEventListener('mouseleave', () => { this.view.cursor = null; this.mouse.cx = null; this.view.snapMark = null; this.dropHover(); $('#dynTip').classList.add('hidden'); this.view.redraw(); });
       window.addEventListener('resize', () => this.view.resize());
       new ResizeObserver(() => this.view.resize()).observe($('#canvasWrap'));
       window.addEventListener('keydown', (e) => this.onKeyDown(e)); for (const n of ['keydown', 'keyup']) window.addEventListener(n, (e) => { if (e.key === 'Shift') this.onShift(n === 'keydown'); });
