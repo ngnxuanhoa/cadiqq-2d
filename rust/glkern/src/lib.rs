@@ -7,6 +7,7 @@
 //! Giao tiếp với JS qua bộ nhớ tuyến tính: JS xin vùng nhập (`glk_inp`), ghi số liệu, gọi hàm, đọc vùng xuất (`glk_out`).
 #![allow(static_mut_refs)]
 
+mod cons;
 mod crv;
 mod dynb;
 mod ext;
@@ -54,6 +55,9 @@ static mut OFF_SRC: Option<crv::Src> = None;
 pub extern "C" fn hat_run() -> i32 { unsafe { hat::run(&INP, &mut OUT); OUT.len() as i32 } }
 #[no_mangle]
 pub extern "C" fn dyn_run() -> i32 { unsafe { dynb::run(&INP, &mut OUT); OUT.len() as i32 } }
+/// Bộ giải ràng buộc (xem cons.rs)
+#[no_mangle]
+pub extern "C" fn cons_run() -> i32 { unsafe { cons::run(&INP, &mut OUT); OUT.len() as i32 } }
 static mut POLY: Vec<f64> = Vec::new();
 /// Các vòng (x y b) ở vùng nhập → chia cung, giữ lại cho hat_tris / hat_pats; trả về tổng số điểm
 #[no_mangle]

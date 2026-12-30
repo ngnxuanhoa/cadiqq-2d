@@ -105,246 +105,28 @@
     for (let d = 1; d <= 2; d++) { const q = p - d + 1; if (q < 1) { D.push([0, 0, 0]); continue; } const N = []; for (let i = 0; i + 1 < H.length; i++) { const h = K[i + q + 1] - K[i + 1], f = h > 0 ? q / h : 0; N.push([0, 1, 2].map((j) => f * (H[i + 1][j] - H[i][j]))); } H = N; K = K.slice(1, -1); D.push(at(H)); }
     const [A, B, Z] = D, o = [A[0] / A[2], A[1] / A[2]], d1 = [0, 1].map((j) => (B[j] - B[2] * o[j]) / A[2]), d2 = [0, 1].map((j) => (Z[j] - 2 * B[2] * d1[j] - Z[2] * o[j]) / A[2]); return [d1, d2];
   }
-  /** cons: ràng buộc của một nhóm liên thông; ents: id → đối tượng; o.ref: id → biến trước khi sửa (chọn phía tiếp xúc, vị trí cố định) */
-  function build(cons, ents, o = {}) {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; const at = new Map(), raw = []; const L = []; const grow = (x, y, r = 0) => { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); };
-    const ext = (e, v) => { if (e.type === 'circle' || e.type === 'arc') grow(v[0], v[1], v[2]); else if (e.type === 'ellipse') grow(v[0], v[1], Math.hypot(v[2], v[3])); else if (e.type === 'text') grow(v[0], v[1], textLen(e)); else for (let i = 0; i + 1 < v.length; i += 2) grow(v[i], v[i + 1]); };
-    const kids = new Map(); for (const c of cons) for (const [id, s] of c.r) { const q = cutN(s), k = q && id + '|' + q[0]; if (!q || kids.has(k)) continue; const w = real(ents.get(id), s)[0]; kids.set(k, [w, varsOf(w)]); ext(w, varsOf(w)); }
-    for (const id of idsOf(cons)) { const e = ents.get(id), v = varsOf(e); at.set(id, raw.length); L.push([id, e, v, layOf(e)]); raw.push(...v); if (e.type === 'insert') grow(v[0], v[1]); else ext(e, v); }
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, sc = Math.max(x1 - x0, y1 - y0) / 2 || 1;
-    const norm = (y, v) => v.map((q, i) => { switch (y[i]) { case 'x': return (q - cx) / sc; case 'y': return (q - cy) / sc; case 'u': case 'v': case 'l': return q / sc; } return q; });
-    const x = new Float64Array(raw.length), ref = new Float64Array(raw.length);
-    for (const [id, , v, y] of L) { x.set(norm(y, v), at.get(id)); const r = o.ref && o.ref.get(id); ref.set(norm(y, r && r.length === v.length ? r : v), at.get(id)); }
-    const eqs = []; const add = (vs, f) => eqs.push({ vs: [...new Set(vs)], f });
-    /** Nguồn của một phần: biến của chính đối tượng, hoặc hình cứng bên trong tham chiếu khối (theo vị trí và góc của tham chiếu) */
-    const src = ([id, s]) => {
-      const e = ents.get(id), b = at.get(id), q = cutN(s); if (!q) { const P = (k) => ({ vs: [b + k, b + k + 1], at: (X) => [X[b + k], X[b + k + 1]] }); return { e, s, P, V: P, S: (k) => ({ vs: [b + k], at: (X) => X[b + k] }), A: (k) => ({ vs: [b + k], at: (X) => X[b + k] }) }; }
-      const [w, v] = kids.get(id + '|' + q[0]), r0 = e.rot || 0, c0 = Math.cos(r0), s0 = Math.sin(r0), loc = (dx, dy) => [(dx * c0 + dy * s0) / sc, (dy * c0 - dx * s0) / sc], rot = ([l, m], X) => { const c = Math.cos(X[b + 2]), n = Math.sin(X[b + 2]); return [l * c - m * n, l * n + m * c]; };
-      return { e: w, s: q[1], P: (k) => { const l = loc(v[k] - e.p.x, v[k + 1] - e.p.y); return { vs: [b, b + 1, b + 2], at: (X) => { const z = rot(l, X); return [X[b] + z[0], X[b + 1] + z[1]]; } }; }, V: (k) => { const l = loc(v[k], v[k + 1]); return { vs: [b + 2], at: (X) => rot(l, X) }; }, S: (k) => ({ vs: [], at: () => v[k] / sc }), A: (k) => ({ vs: [b + 2], at: (X) => v[k] - r0 + X[b + 2] }), T: 1 };
+  // Dựng hệ, đạo hàm, khử và lặp Newton: rust/glkern/src/cons.rs. Ở đây chỉ gói dữ liệu của đối tượng thành số và nhận hình mới
+  const KIND = ['co', 'pc', 'col', 'conc', 'fix', 'par', 'per', 'hor', 'ver', 'tan', 'eq', 'sym', 'smo', 'dh', 'dv', 'da', 'dr', 'dd', 'an'];
+  /** Chạy một việc trên nhóm ràng buộc cons. o: { ref: id → biến trước khi sửa, locked(e), tail(ids): phần riêng của việc }.
+   *  Trả về { ids, R: số Rust trả về, read(i, out): đọc các đối tượng đổi từ R[i] vào out: id → biến mới } */
+  function solver(op, cons, ents, o = {}) {
+    const ids = [...idsOf(cons)], at = new Map(ids.map((id, i) => [id, i])), kid = new Map(), kids = [], L = [op, ids.length], len = [];
+    const ent = (e, r, lock) => {
+      const v = varsOf(e), S = e.type === 'spline', k = (S && e.knots) || [], w = (S && e.w) || []; L.push(TYPES.indexOf(e.type), v.length); for (const q of v) L.push(q); if (r) L.push(r.length, ...r); else L.push(0);
+      L.push(e.closed ? 1 : 0, e.type === 'ellipse' && eArc(e) ? 1 : 0, e.type === 'text' ? textLen(e) : 0, lock ? 1 : 0, S ? e.deg : 0, k.length, ...k, w.length, ...w); return v.length;
     };
-    const par = (g, k) => (g.T ? { vs: [], at: ((z) => () => z)(varsOf(g.e)[k]) } : g.S(k)); // tham số elip
-    /** Điểm: { vs: biến, at(X) → [x, y] } */
-    const pt = (r) => {
-      const g = src(r), { e, s, P } = g, i = parseInt(s.slice(1), 10);
-      const mid = (p, q) => ({ vs: [...p.vs, ...q.vs], at: (X) => { const A = p.at(X), B = q.at(X); return [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; } });
-      if (e.type === 'line') return s === 'a' ? P(0) : s === 'b' ? P(2) : mid(P(0), P(2));
-      if (e.type === 'pline') { const j = (i + 1) % e.pts.length; return s[0] === 'v' ? P(2 * i) : s[0] === 'e' ? P(2 * (s.endsWith('b') ? j : i)) : mid(P(2 * i), P(2 * j)); }
-      if (e.type === 'spline') return P(s === 'a' ? 0 : s === 'b' ? 2 * e.ctrl.length - 2 : 2 * i);
-      if (s === 'o' || s === 'i') return P(0);
-      if (e.type === 'ellipse') { const E = ell(r), t = par(g, s === 'a' ? 5 : 6); return { vs: [...E.vs, ...t.vs], at: (X) => { const q = E.at(X), a = t.at(X), c = Math.cos(a), n = Math.sin(a); return [q.x + q.ux * c + q.vx * n, q.y + q.uy * c + q.vy * n]; } }; }
-      const c = P(0), R = g.S(2), a = g.A(s === 'a' ? 3 : 4); return { vs: [...c.vs, ...R.vs, ...a.vs], at: (X) => { const C = c.at(X), z = a.at(X), q = R.at(X); return [C[0] + q * Math.cos(z), C[1] + q * Math.sin(z)]; } };
-    };
-    const line = (r) => {
-      const g = src(r), { e, s, P } = g; let p, q; if (e.type === 'line') { p = P(0); q = P(2); } else if (e.type === 'pline') { const i = +s.slice(1); p = P(2 * i); q = P(2 * ((i + 1) % e.pts.length)); }
-      else if (e.type === 'text') { p = P(0); const a = g.A(2), l = textLen(e) / sc; q = { vs: [...p.vs, ...a.vs], at: (X) => { const A = p.at(X), t = a.at(X); return [A[0] + l * Math.cos(t), A[1] + l * Math.sin(t)]; } }; }
-      else { const E = ell(r), m = s === 'q', f = (k) => ({ vs: E.vs, at: (X) => { const z = E.at(X); return m ? [z.x + k * z.vx, z.y + k * z.vy] : [z.x + k * z.ux, z.y + k * z.uy]; } }); p = f(-1); q = f(1); } // trục lớn, trục nhỏ của elip
-      return { p, q, vs: [...p.vs, ...q.vs] };
-    };
-    const circ = (r) => { const g = src(r), c = g.P(0), R = g.S(2); return { c, R, vs: [...c.vs, ...R.vs] }; };
-    /** Elip (hoặc đường tròn): tâm và hai nửa trục */
-    const ell = (r) => {
-      const g = src(r), c = g.P(0); if (g.e.type !== 'ellipse') { const R = g.S(2); return { vs: [...c.vs, ...R.vs], at: (X) => { const C = c.at(X), z = R.at(X); return { x: C[0], y: C[1], ux: z, uy: 0, vx: 0, vy: z }; } }; }
-      const U = g.V(2), b = g.S(4); return { vs: [...c.vs, ...U.vs, ...b.vs], at: (X) => { const C = c.at(X), u = U.at(X), l = Math.hypot(u[0], u[1]) || 1e-300, k = b.at(X) / l; return { x: C[0], y: C[1], ux: u[0], uy: u[1], vx: -u[1] * k, vy: u[0] * k }; } };
-    };
-    const spl = (r) => { const g = src(r), P = g.e.ctrl.map((_, i) => g.P(2 * i)); return { e: g.e, vs: P.flatMap((p) => p.vs), at: (X) => P.map((p) => p.at(X)) }; };
-    const dir = (l, X) => { const A = l.p.at(X), B = l.q.at(X); let u = B[0] - A[0], v = B[1] - A[1]; const n = Math.hypot(u, v) || 1e-300; return [u / n, v / n, n, A]; };
-    const off = (l, p, X) => { const d = dir(l, X), P = p.at(X); return d[0] * (P[1] - d[3][1]) - d[1] * (P[0] - d[3][0]); };
-    const kind = (r) => curveKind(ents.get(r[0]), r[1]), lin = (r) => kind(r) === 'line';
-    const same = (p, q) => { add([...p.vs, ...q.vs], (X) => p.at(X)[0] - q.at(X)[0]); add([...p.vs, ...q.vs], (X) => p.at(X)[1] - q.at(X)[1]); };
-    /** Điểm nằm chung trên hai nét (đầu cung trùng đầu đoạn thẳng…): tiếp tuyến tại đó phải viết theo phương bán kính, vì khoảng cách tâm–đường suy biến */
-    const shared = (A, B) => {
-      const up = new Map(), find = (k) => { while (up.has(k)) k = up.get(k); return k; }, key = (r) => r.join('|'), refs = new Map(), on = new Map();
-      for (const c of cons) { if (c.k === 'smo') { for (const r of c.r) refs.set(key(r), r); const a = find(key(c.r[0])), b = find(key(c.r[1])); if (a !== b) up.set(a, b); continue; } if (c.k !== 'co' && c.k !== 'pc') continue; for (const r of c.r) if (isPart(r[1])) refs.set(key(r), r); if (c.k === 'co') { const a = find(key(c.r[0])), b = find(key(c.r[1])); if (a !== b) up.set(a, b); } }
-      const mark = (k, cv) => { const q = find(k); if (!on.has(q)) on.set(q, new Set()); on.get(q).add(cv); };
-      for (const [k, [id, s0]] of refs) {
-        const z = cutN(s0), s = z ? z[1] : s0, e = z ? real(ents.get(id), s0)[0] : ents.get(id), pre = id + '|' + (z ? `n${z[0]}:` : '');
-        if (e.type === 'pline') { const i = parseInt(s.slice(1), 10), n = e.pts.length; if (s[0] === 'v') { mark(k, `${pre}s${i}`); mark(k, `${pre}s${(i + n - 1) % n}`); } else if (s[0] === 'e') mark(k, `${pre}s${i}`); } else if (/^[ab]$/.test(s)) mark(k, pre + 'c');
-      }
-      for (const c of cons) if (c.k === 'pc') mark(key(c.r[0]), key(c.r[1]));
-      for (const [k, r] of refs) { const o = on.get(find(k)); if (o && o.has(key(A)) && o.has(key(B))) return pt(r); } return null;
-    };
-    /** Pháp tuyến đơn vị của nét r tại điểm T nằm trên nó */
-    const nrm = (r, T) => {
-      const unit = (u, v) => { const n = Math.hypot(u, v) || 1e-300; return [u / n, v / n]; };
-      switch (kind(r)) {
-        case 'line': { const l = line(r); return { vs: l.vs, at: (X) => { const d = dir(l, X); return [-d[1], d[0]]; } }; }
-        case 'circ': { const c = circ(r).c; return { vs: [...c.vs, ...T.vs], at: (X) => { const p = T.at(X), C = c.at(X); return unit(p[0] - C[0], p[1] - C[1]); } }; }
-        case 'ell': { const E = ell(r); return { vs: [...E.vs, ...T.vs], at: (X) => { const q = E.at(X), p = T.at(X), dx = p[0] - q.x, dy = p[1] - q.y, a2 = q.ux * q.ux + q.uy * q.uy, b2 = q.vx * q.vx + q.vy * q.vy, u = (dx * q.ux + dy * q.uy) / (a2 * a2), v = (dx * q.vx + dy * q.vy) / (b2 * b2); return unit(u * q.ux + v * q.vx, u * q.uy + v * q.vy); } }; }
-        case 'spl': { const S = spl(r), C = S.at(ref), p = T.at(ref), z = C[C.length - 1], end = Math.hypot(p[0] - z[0], p[1] - z[1]) < Math.hypot(p[0] - C[0][0], p[1] - C[0][1]) ? 1 : 0; return { vs: S.vs, at: (X) => { const d = splineEnd(S.e, S.at(X), end)[0]; return unit(-d[1], d[0]); } }; }
-      }
-      return null;
-    };
-    /** Đầu nét: tiếp tuyến đơn vị hướng vào trong nét và độ cong theo chiều đó → [tx, ty, κ] */
-    const tip = (r) => {
-      const g = src(r), { e, s } = g, end = s === 'b' || s.endsWith('b') ? 1 : 0, sg = end ? -1 : 1;
-      if (e.type === 'line' || e.type === 'pline') { const l = e.type === 'line' ? { p: g.P(0), q: g.P(2) } : line([r[0], r[1].replace(/e(\d+)[ab]$/, 's$1')]); return { vs: [...l.p.vs, ...l.q.vs], at: (X) => { const d = dir(l, X); return [sg * d[0], sg * d[1], 0]; } }; }
-      if (e.type === 'arc') { const a = g.A(end ? 4 : 3), R = g.S(2); return { vs: [...a.vs, ...R.vs], at: (X) => { const z = a.at(X); return [-sg * Math.sin(z), sg * Math.cos(z), sg / R.at(X)]; } }; }
-      const cur = (d1, d2) => { const n = Math.hypot(d1[0], d1[1]) || 1e-300; return [sg * d1[0] / n, sg * d1[1] / n, sg * (d1[0] * d2[1] - d1[1] * d2[0]) / (n * n * n)]; };
-      if (e.type === 'ellipse') { const E = ell(r), t = par(g, end ? 6 : 5); return { vs: [...E.vs, ...t.vs], at: (X) => { const q = E.at(X), a = t.at(X), c = Math.cos(a), n = Math.sin(a); return cur([-q.ux * n + q.vx * c, -q.uy * n + q.vy * c], [-q.ux * c - q.vx * n, -q.uy * c - q.vy * n]); } }; }
-      const S = spl(r); return { vs: S.vs, at: (X) => cur(...splineEnd(S.e, S.at(X), end)) };
-    };
-    /** Khoảng cách có dấu từ điểm p tới spline (tại chân đường vuông góc gần nhất; ngoài hai đầu: tới tiếp tuyến ở đầu) */
-    const offSpl = (r, p) => {
-      const S = spl(r), CV = CAD.Curves; let u = null; const [ua, ub] = CV.sDom(S.e), h = (ub - ua) * 1e-4;
-      return { vs: [...S.vs, ...p.vs], f: (X) => {
-        const sp = { deg: S.e.deg, knots: S.e.knots, w: S.e.w, ctrl: S.at(X).map((q) => ({ x: q[0], y: q[1] })) }, P = p.at(X), Q = { x: P[0], y: P[1] }, at3 = (t) => { const c = Math.max(ua + h, Math.min(ub - h, t)), A = CV.sPt(sp, c - h), B = CV.sPt(sp, c), C = CV.sPt(sp, c + h); return [B, { x: (C.x - A.x) / (2 * h), y: (C.y - A.y) / (2 * h) }, { x: (C.x - 2 * B.x + A.x) / (h * h), y: (C.y - 2 * B.y + A.y) / (h * h) }]; };
-        if (u == null) u = CV.sParam(sp, Q); let t = u; for (let i = 0; i < 12; i++) { const [B, d, dd] = at3(t), w = { x: B.x - Q.x, y: B.y - Q.y }, g = w.x * d.x + w.y * d.y, q = d.x * d.x + d.y * d.y; let z = q + w.x * dd.x + w.y * dd.y; if (z < q * 0.2) z = q; const n = Math.max(ua, Math.min(ub, t - g / z)); if (Math.abs(n - t) < 1e-13 * (ub - ua)) { t = n; break; } t = n; }
-        u = t; const B = CV.sPt(sp, t), d = at3(t)[1], n = Math.hypot(d.x, d.y) || 1e-300; return (d.x * (Q.y - B.y) - d.y * (Q.x - B.x)) / n;
-      } };
-    };
-    /** Hai elip/đường tròn tiếp xúc: tìm cặp điểm có tiếp tuyến song song mà vectơ nối vuông góc với tiếp tuyến; độ hở đo theo pháp tuyến */
-    const tanEll = (r0, r1) => {
-      const A = ell(r0), B = ell(r1); let s = null, br = 0;
-      const ev = (P, Q, t, b) => { const c = Math.cos(t), n = Math.sin(t), tx = -P.ux * n + P.vx * c, ty = -P.uy * n + P.vy * c, l = Math.hypot(tx, ty) || 1e-300, w = Math.atan2(tx * Q.vy - ty * Q.vx, tx * Q.uy - ty * Q.ux) + (b ? Math.PI : 0), dx = P.x + P.ux * c + P.vx * n - Q.x - Q.ux * Math.cos(w) - Q.vx * Math.sin(w), dy = P.y + P.uy * c + P.vy * n - Q.y - Q.uy * Math.cos(w) - Q.vy * Math.sin(w); return [(dx * tx + dy * ty) / l, (dy * tx - dx * ty) / l]; };
-      const root = (P, Q, t, b) => { for (let i = 0; i < 30; i++) { const h = 1e-6, f = ev(P, Q, t, b)[0], g = (ev(P, Q, t + h, b)[0] - ev(P, Q, t - h, b)[0]) / (2 * h); if (!g) break; let d = f / g; if (Math.abs(d) > 0.3) d = 0.3 * Math.sign(d); t -= d; if (Math.abs(d) < 1e-15) break; } return t; };
-      { const P = A.at(ref), Q = B.at(ref), N = 180; let bd = Infinity; for (const b of [0, 1]) for (let i = 0; i < N; i++) { const t0 = TAU * i / N, t1 = TAU * (i + 1) / N, f0 = ev(P, Q, t0, b), f1 = ev(P, Q, t1, b); if (f0[0] * f1[0] > 0 || Math.abs(f0[0]) + Math.abs(f1[0]) > 1) continue; const t = root(P, Q, (t0 + t1) / 2, b), g = ev(P, Q, t, b); if (Math.abs(g[0]) < 1e-9 && Math.abs(g[1]) < bd) { bd = Math.abs(g[1]); s = t; br = b; } } }
-      if (s == null) s = 0; add([...A.vs, ...B.vs], (X) => { const P = A.at(X), Q = B.at(X); s = root(P, Q, s, br); return ev(P, Q, s, br)[1]; });
-    };
+    for (const id of ids) { const e = ents.get(id); len.push(ent(e, o.ref && o.ref.get(id), o.locked && o.locked(e))); }
+    for (const c of cons) for (const [id, s] of c.r) { const q = cutN(s), k = q && id + '|' + q[0]; if (q && !kid.has(k)) { kid.set(k, kids.length); kids.push(real(ents.get(id), s)[0]); } }
+    L.push(kids.length); for (const e of kids) ent(e); L.push(cons.length);
     for (const c of cons) {
-      const [r0, r1, r2] = c.r; const n0 = eqs.length;
-      switch (c.k) {
-        case 'co': same(pt(r0), pt(r1)); break;
-        case 'pc': {
-          const p = pt(r0), k = kind(r1); if (k === 'line') { const l = line(r1); add([...p.vs, ...l.vs], (X) => off(l, p, X)); }
-          else if (k === 'circ') { const q = circ(r1); add([...p.vs, ...q.vs], (X) => { const P = p.at(X), C = q.c.at(X); return Math.hypot(P[0] - C[0], P[1] - C[1]) - q.R.at(X); }); }
-          else if (k === 'ell') { const q = ell(r1); add([...p.vs, ...q.vs], (X) => { const E = q.at(X), P = p.at(X), dx = P[0] - E.x, dy = P[1] - E.y, a2 = E.ux * E.ux + E.uy * E.uy, b2 = E.vx * E.vx + E.vy * E.vy; return (Math.hypot((dx * E.ux + dy * E.uy) / a2, (dx * E.vx + dy * E.vy) / b2) - 1) * Math.sqrt(b2); }); }
-          else { const q = offSpl(r1, p); add(q.vs, q.f); }
-          break;
-        }
-        case 'col': { const a = line(r0), b = line(r1); for (const p of [b.p, b.q]) add([...a.vs, ...p.vs], (X) => off(a, p, X)); break; }
-        case 'conc': same(pt(cenOf(r0)), pt(cenOf(r1))); break;
-        case 'fix': {
-          const k = kind(r0); if (!k) { const p = pt(r0), P0 = p.at(ref); add(p.vs, (X) => p.at(X)[0] - P0[0]); add(p.vs, (X) => p.at(X)[1] - P0[1]); } // điểm: đứng yên
-          else if (k === 'line' && !(ents.get(r0[0]).type === 'text' && !cutN(r0[1]))) { const l = line(r0), d = dir(l, ref); for (const p of [l.p, l.q]) add(p.vs, (X) => { const P = p.at(X); return d[0] * (P[1] - d[3][1]) - d[1] * (P[0] - d[3][0]); }); } // đường: giữ phương và vị trí, hai đầu trượt được
-          else if (k === 'circ' && !cutN(r0[1])) { const b = at.get(r0[0]); for (let i = 0; i < 3; i++) { const v0 = ref[b + i]; add([b + i], (X) => X[b + i] - v0); } }
-          else { const b = at.get(r0[0]), n = layOf(ents.get(r0[0])).length; for (let i = 0; i < n; i++) { const v0 = ref[b + i]; add([b + i], (X) => X[b + i] - v0); } } // elip, spline, chữ, khối: cả hình
-          break;
-        }
-        case 'par': case 'per': { const a = line(r0), b = line(r1), P = c.k === 'par'; add([...a.vs, ...b.vs], (X) => { const u = dir(a, X), v = dir(b, X); return P ? u[0] * v[1] - u[1] * v[0] : u[0] * v[0] + u[1] * v[1]; }); break; }
-        case 'hor': case 'ver': {
-          const i = c.k === 'hor' ? 1 : 0, sa = Math.sin(c.a || 0), ca = Math.cos(c.a || 0); let p, q; if (r1) { p = pt(r0); q = pt(r1); } else { const l = line(r0); p = l.p; q = l.q; }
-          if (c.a) add([...p.vs, ...q.vs], (X) => { const A = p.at(X), D = q.at(X), u = A[0] - D[0], v = A[1] - D[1]; return i ? v * ca - u * sa : u * ca + v * sa; }); // hệ trục xoay (khối chèn xoay, UCS)
-          else add([...p.vs, ...q.vs], (X) => p.at(X)[i] - q.at(X)[i]); break;
-        }
-        case 'tan': {
-          const T = shared(r0, r1), k0 = kind(r0), k1 = kind(r1);
-          if (T || k0 === 'spl' || k1 === 'spl') { const Z = T || pt(k0 === 'spl' ? [r0[0], r0[1].replace(/c$/, 'a')] : [r1[0], r1[1].replace(/c$/, 'a')]), a = nrm(r0, Z), b = nrm(r1, Z); add([...a.vs, ...b.vs], (X) => { const u = a.at(X), v = b.at(X); return u[0] * v[1] - u[1] * v[0]; }); }
-          else if (k0 === 'line' || k1 === 'line') {
-            const l = line(k0 === 'line' ? r0 : r1), rr = k0 === 'line' ? r1 : r0; if (kind(rr) === 'ell') { const E = ell(rr), C = { vs: E.vs, at: (X) => { const q = E.at(X); return [q.x, q.y]; } }, sg = off(l, C, ref) < 0 ? -1 : 1; add([...l.vs, ...E.vs], (X) => { const d = dir(l, X), q = E.at(X); return sg * off(l, C, X) - Math.hypot(d[0] * q.uy - d[1] * q.ux, d[0] * q.vy - d[1] * q.vx); }); break; }
-            const k = circ(rr), sg = off(l, k.c, ref) < 0 ? -1 : 1; add([...l.vs, ...k.vs], (X) => sg * off(l, k.c, X) - k.R.at(X));
-          } else if (k0 === 'ell' || k1 === 'ell') tanEll(r0, r1);
-          else {
-            const a = circ(r0), b = circ(r1); const D = (X) => { const p = a.c.at(X), q = b.c.at(X); return Math.hypot(p[0] - q[0], p[1] - q[1]); }; const d = D(ref), ra = a.R.at(ref), rb = b.R.at(ref);
-            const out = Math.abs(d - ra - rb) <= Math.abs(d - Math.abs(ra - rb)), sg = ra >= rb ? 1 : -1; add([...a.vs, ...b.vs], (X) => D(X) - (out ? a.R.at(X) + b.R.at(X) : sg * (a.R.at(X) - b.R.at(X))));
-          }
-          break;
-        }
-        case 'smo': { // làm trơn: trùng đầu, tiếp tuyến liền mạch, cùng độ cong
-          same(pt(r0), pt(r1)); const a = tip(r0), b = tip(r1), vs = [...a.vs, ...b.vs]; add(vs, (X) => { const u = a.at(X), w = b.at(X); return Math.atan2(u[1] * w[0] - u[0] * w[1], -(u[0] * w[0] + u[1] * w[1])); }); add(vs, (X) => a.at(X)[2] + b.at(X)[2]); break;
-        }
-        case 'eq': {
-          if (lin(r0)) { const a = line(r0), b = line(r1); add([...a.vs, ...b.vs], (X) => dir(a, X)[2] - dir(b, X)[2]); }
-          else { const a = circ(r0).R, b = circ(r1).R; add([...a.vs, ...b.vs], (X) => a.at(X) - b.at(X)); }
-          break;
-        }
-        case 'dh': case 'dv': { // khoảng cách theo phương cho trước: giữ phía đang có
-          const t = (c.a || 0) + (c.k === 'dv' ? Math.PI / 2 : 0), u = Math.cos(t), w = Math.sin(t), p = pt(r0), q = pt(r1), f = (X) => { const A = p.at(X), Z = q.at(X); return (Z[0] - A[0]) * u + (Z[1] - A[1]) * w; }; const v = (f(ref) < -1e-12 ? -1 : 1) * c.v / sc; add([...p.vs, ...q.vs], (X) => f(X) - v); break;
-        }
-        case 'da': {
-          const v = c.v / sc; if (!isPart(r0[1]) || !isPart(r1[1])) { const l = line(isPart(r0[1]) ? r1 : r0), o = isPart(r0[1]) ? r0 : r1, p = isPart(o[1]) ? pt(o) : line(o).p; const g = off(l, p, ref) < 0 ? -1 : 1; add([...l.vs, ...p.vs], (X) => g * off(l, p, X) - v); break; } // điểm – đường, đường – đường
-          const p = pt(r0), q = pt(r1); add([...p.vs, ...q.vs], (X) => { const A = p.at(X), Z = q.at(X); return Math.hypot(A[0] - Z[0], A[1] - Z[1]) - v; }); break;
-        }
-        case 'dr': case 'dd': { const R = circ(r0).R, v = c.v / sc / (c.k === 'dd' ? 2 : 1); add(R.vs, (X) => R.at(X) - v); break; }
-        case 'an': { // chiều s (1: ngược kim đồng hồ), h: đo tới hướng ngược của nét thứ hai
-          const a = line(r0), b = line(r1), t = c.s * c.v * Math.PI / 180 - (c.h ? Math.PI : 0); add([...a.vs, ...b.vs], (X) => { const u = dir(a, X), w = dir(b, X); const z = Math.atan2(u[0] * w[1] - u[1] * w[0], u[0] * w[0] + u[1] * w[1]) - t; return z - 2 * Math.PI * Math.round(z / (2 * Math.PI)); }); break;
-        }
-        case 'sym': {
-          const l = line(r2); const refl = (p) => ({ vs: [...p.vs, ...l.vs], at: (X) => { const d = dir(l, X), P = p.at(X), h = d[0] * (P[1] - d[3][1]) - d[1] * (P[0] - d[3][0]); return [P[0] + 2 * h * d[1], P[1] - 2 * h * d[0]]; } });
-          if (isPart(r0[1])) same(refl(pt(r0)), pt(r1));
-          else if (lin(r0)) { const a = line(r0), b = line(r1); for (const p of [a.p, a.q]) { const m = refl(p); add([...m.vs, ...b.vs], (X) => off(b, m, X)); } } // hai đường vô hạn đối xứng nhau
-          else { const a = circ(r0), b = circ(r1); same(refl(a.c), b.c); add([...a.R.vs, ...b.R.vs], (X) => a.R.at(X) - b.R.at(X)); }
-        }
-      }
-      for (let i = n0; i < eqs.length; i++) eqs[i].c = c;
+      L.push(KIND.indexOf(c.k), c.r.length); for (const [id, s] of c.r) { const q = cutN(s), m = /^([a-z])(\d*)([ab]?)$/.exec(q ? q[1] : s); L.push(at.get(id), q ? kid.get(id + '|' + q[0]) : -1, m[1].charCodeAt(0), m[2] ? +m[2] : -1, m[3] ? m[3].charCodeAt(0) : 0); }
+      L.push(c.a || 0, c.v == null ? 0 : c.v, c.s || 0, c.h ? 1 : 0);
     }
-    /** Phương trình giữ hình dạng (độ dài, bán kính, góc quét; dirs: cả phương; noLen: chỉ phương và bán kính) của các đối tượng trong ids; null: tất cả */
-    const shape = (ids, dirs, noLen) => {
-      const S = []; const k0 = eqs.length; const hold = (i) => { const r = x[i]; add([i], (X) => X[i] - r); }, diff = (i, j) => { const s = x[j] - x[i]; add([i, j], (X) => X[j] - X[i] - s); };
-      for (const [id, e] of L) {
-        if (ids && !ids.has(id)) continue; const b = at.get(id);
-        if (e.type === 'circle' || e.type === 'arc') { hold(b + 2); if (e.type === 'arc') { diff(b + 3, b + 4); if (dirs) hold(b + 3); } continue; }
-        if (e.type === 'text' || e.type === 'insert') { if (dirs) hold(b + 2); continue; }
-        if (e.type === 'ellipse') { const l = Math.hypot(x[b + 2], x[b + 3]); if (dirs) { hold(b + 2); hold(b + 3); } else add([b + 2, b + 3], (X) => Math.hypot(X[b + 2], X[b + 3]) - l); hold(b + 4); if (eArc(e)) { hold(b + 5); hold(b + 6); } continue; }
-        const N = e.type === 'spline', n = e.type === 'line' ? 2 : N ? e.ctrl.length : e.pts.length, m = !e.closed || N || e.type === 'line' ? n - 1 : n;
-        const seg = (i, j) => { const l = { p: { vs: [b + 2 * i, b + 2 * i + 1], at: (X) => [X[b + 2 * i], X[b + 2 * i + 1]] }, q: { vs: [b + 2 * j, b + 2 * j + 1], at: (X) => [X[b + 2 * j], X[b + 2 * j + 1]] } }; const d = dir(l, x)[2]; if (N && d < 1e-12) return; if (!noLen || N) add([...l.p.vs, ...l.q.vs], (X) => dir(l, X)[2] - d); if (dirs) { const u = dir(l, x); add([...l.p.vs, ...l.q.vs], (X) => { const v = dir(l, X); return u[0] * v[1] - u[1] * v[0]; }); } };
-        for (let i = 0; i < m; i++) seg(i, (i + 1) % n); if (!noLen || N) for (let i = 0; i + 2 < n; i++) seg(i, i + 2);
-      }
-      S.push(...eqs.splice(k0)); return S;
-    };
-    return { x, ref, at, L, eqs, shape, sc, cx, cy, tip, enc: (m) => { const X = new Float64Array(x.length); for (const [id, , , y] of L) X.set(norm(y, varsOf(m.get(id))), at.get(id)); return X; } };
+    if (o.tail) for (const v of o.tail(ids, len)) L.push(v); const R = CAD.Curves.kern(L, 'cons_run'); if (!R.length) throw new Error('WebAssembly: glkern');
+    return { ids, R, read: (i, out) => { for (let n = R[i++]; n > 0; n--) { const k = R[i++]; out.set(ids[k], Array.from(R.subarray(i, (i += len[k])))); } return out; } };
   }
-  const residual = (eqs, X) => { let m = 0; for (const q of eqs) { const f = Math.abs(q.f(X)); if (!(f <= m)) m = f; } return m; };
-  /** Hàng Jacobi (sai phân giữa) */
-  const rowOf = (q, X) => q.vs.map((v) => { const h = 1e-6, o = X[v]; X[v] = o + h; const a = q.f(X); X[v] = o - h; const b = q.f(X); X[v] = o; return [v, (a - b) / (2 * h)]; });
-  /** J·P·Jᵀ rồi khử LDLᵀ; hàng phụ thuộc bị bỏ. Trả về nghiệm y (F) hoặc hạng */
-  function elim(rows, P, F, tol) {
-    const m = rows.length, A = new Array(m); const byV = new Map();
-    rows.forEach((r, i) => { A[i] = new Float64Array(i + 1); for (const [v, d] of r) { if (!d || !P[v]) continue; let l = byV.get(v); if (!l) byV.set(v, (l = [])); for (const [j, dj] of l) A[i][j] += d * dj * P[v]; A[i][i] += d * d * P[v]; l.push([i, d]); } });
-    const D = new Float64Array(m), y = F ? Float64Array.from(F) : null; let rank = 0; const live = new Uint8Array(m);
-    for (let i = 0; i < m; i++) {
-      const Ai = A[i], d0 = Ai[i];
-      for (let j = 0; j < i; j++) { if (!live[j]) { Ai[j] = 0; continue; } let s = Ai[j]; const Aj = A[j]; for (let k = 0; k < j; k++) if (Ai[k] !== 0) s -= Ai[k] * Aj[k]; Ai[j] = s; }
-      let d = d0; for (let j = 0; j < i; j++) if (live[j] && Ai[j] !== 0) { const l = Ai[j] / D[j]; d -= l * Ai[j]; Ai[j] = l; }
-      // (Ai[k] ở vòng trên là L·D; A[j][k] là L)
-      if (d > tol * d0 && d0 > 1e-30) { D[i] = d; live[i] = 1; rank++; }
-    }
-    if (!y) return rank;
-    for (let i = 0; i < m; i++) { if (!live[i]) { y[i] = 0; continue; } for (let j = 0; j < i; j++) if (live[j]) y[i] -= A[i][j] * y[j]; }
-    for (let i = m - 1; i >= 0; i--) { if (!live[i]) continue; y[i] /= D[i]; }
-    for (let i = m - 1; i >= 0; i--) if (live[i]) for (let j = 0; j < i; j++) if (live[j]) y[j] -= A[i][j] * y[i];
-    return y;
-  }
-  const EPS = 1e-10;
-  /** Newton với bước nhỏ nhất theo độ linh động P: đối tượng ít linh động gần như đứng yên */
-  function newton(eqs, X0, P) {
-    const A = newton1(eqs, X0, P); if (!A || !A.some((v, i) => Math.abs(v - X0[i]) > 1e-7)) return A;
-    // nghiệm gần hình cũ nhất: chiếu lại X0 lên mặt ràng buộc tuyến tính hoá tại nghiệm vừa tìm
-    let X = A; for (let it = 0; it < 12; it++) {
-      const rows = eqs.map((q) => rowOf(q, X)); const F = eqs.map((q, i) => { let f = q.f(X); for (const [v, d] of rows[i]) f += d * (X0[v] - X[v]); return f; }); const y = elim(rows, P, F, 1e-9);
-      const Y = Float64Array.from(X0); rows.forEach((r, i) => { if (y[i]) for (const [v, d] of r) Y[v] -= P[v] * d * y[i]; }); let mx = 0; for (let i = 0; i < Y.length; i++) mx = Math.max(mx, Math.abs(Y[i] - X[i])); if (!(mx < 1)) return A; X = Y; if (mx < 1e-11) break;
-    }
-    const Z = newton1(eqs, X, P); if (!Z) return A; const cost = (Q) => { let s = 0; for (let i = 0; i < Q.length; i++) if (P[i]) s += (Q[i] - X0[i]) ** 2 / P[i]; return s; }; return cost(Z) <= cost(A) + 1e-12 ? Z : A;
-  }
-  function newton1(eqs, X0, P) {
-    const X = Float64Array.from(X0); let best = residual(eqs, X), slow = 0, fine = 0, good = null, gr = Infinity; if (best < 1e-13) return X;
-    for (let it = 0; it < 60; it++) {
-      if (best < EPS) { if (best < gr) { good = Float64Array.from(X); gr = best; } if (gr < 1e-15 || ++fine > 3) return good; } // đã đạt: thêm vài bước cho chính xác tới giới hạn số thực
-      const F = eqs.map((q) => q.f(X)); const rows = eqs.map((q) => rowOf(q, X)); const y = elim(rows, P, F, 1e-11);
-      const dx = new Float64Array(X.length); rows.forEach((r, i) => { if (y[i]) for (const [v, d] of r) dx[v] -= P[v] * d * y[i]; });
-      let mx = 0; for (const v of dx) mx = Math.max(mx, Math.abs(v)); if (!isFinite(mx)) return null; const k = mx > 0.5 ? 0.5 / mx : 1;
-      for (let i = 0; i < X.length; i++) X[i] += k * dx[i];
-      const r = residual(eqs, X); if (!(r < best * 0.9)) { if (++slow > 12) break; } else slow = 0; if (r < best) best = r; else if (!(r < 1e3)) return good; if (r < gr && r < EPS) { good = Float64Array.from(X); gr = r; }
-      if (mx < 1e-16) break;
-    }
-    return good || (residual(eqs, X) < 1e-9 ? X : null);
-  }
-  /** Hình suy biến sau khi giải (đoạn co về 0, bán kính ≤ 0, cung quét sai) → coi như không giải được */
-  const sane = (S, X) => S.L.every(([id, e]) => {
-    const b = S.at.get(id); const R = S.ref;
-    if (e.type === 'text' || e.type === 'insert') return true;
-    if (e.type === 'ellipse') { const l = Math.hypot(X[b + 2], X[b + 3]), r = X[b + 4]; if (!(l > 1e-6 && l > Math.hypot(R[b + 2], R[b + 3]) * 1e-3 && r > R[b + 4] * 1e-3 && r <= l * (1 + 1e-9))) return false; const w = eArc(e) ? X[b + 6] - X[b + 5] : 1; return w > 1e-6 && w < TAU + 1e-9; }
-    if (e.type === 'circle' || e.type === 'arc') { if (!(X[b + 2] > 1e-6 && X[b + 2] > R[b + 2] * 1e-3)) return false; const s = X[b + 4] - X[b + 3]; return e.type === 'circle' || (s > 1e-6 && s < Math.PI * 2 + 1e-9); }
-    const n = layOf(e).length / 2; for (let i = 0; i + 1 < n; i++) { const d = (Z) => Math.hypot(Z[b + 2 * i] - Z[b + 2 * i + 2], Z[b + 2 * i + 1] - Z[b + 2 * i + 3]); if (d(R) > 1e-9 && d(X) < d(R) * 1e-3) return false; }
-    return true;
-  });
-  const mobility = (S, f) => { const P = new Float64Array(S.x.length).fill(1); for (const [id, e, v, y] of S.L) { const b = S.at.get(id); for (let i = 0; i < v.length; i++) P[b + i] = ('luvt'.includes(y[i]) ? 0.01 : 1) * f(id, i, e); } return P; };
-  const result = (S, X, out) => {
-    for (const [id, , v, y] of S.L) {
-      const b = S.at.get(id); const w = v.map((q, i) => { const z = X[b + i]; if (Math.abs(z - S.x[b + i]) < 1e-12) return q; switch (y[i]) { case 'x': return z * S.sc + S.cx; case 'y': return z * S.sc + S.cy; case 'a': case 't': return z; } return z * S.sc; });
-      if (w.some((q, i) => q !== v[i])) out.set(id, w);
-    }
-    return out;
-  };
+  /** Sai số lớn nhất (đơn vị chuẩn hoá), giá trị phương trình cuối, tỉ lệ */
+  const errOf = (cons, ents, ref) => solver(0, cons, ents, { ref }).R;
   /** Nhóm ràng buộc liên thông chứa các đối tượng ids */
   function groups(cons, ids) {
     const by = new Map(); for (const c of cons) for (const r of c.r) { let l = by.get(r[0]); if (!l) by.set(r[0], (l = [])); l.push(c); }
@@ -363,28 +145,10 @@
   function solveEdit(cons, ents, ref, locked, more) {
     const ch = new Map(); for (const [id, r] of ref) { const e = ents.get(id); if (!e) continue; const s = changedVars(e, varsOf(e), r); if (more && more.has(id)) varsOf(e).forEach((_, i) => s.add(i)); if (s.size) ch.set(id, s); }
     const out = new Map(), bad = [];
+    const whole = new Set([...ch].filter(([id, s]) => [...layOf(ents.get(id))].every((y, i) => !'xy'.includes(y) || s.has(i))).map((q) => q[0])), part = whole.size < ch.size; // whole: dời/xoay cả đối tượng, giữ hình dạng
     for (const cs of groups(cons, [...ch.keys()])) {
-      const S = build(cs, ents, { ref }); if (residual(S.eqs, S.x) < 1e-9) continue;
-      const mob = (w) => mobility(S, (id, i, e) => (locked && locked(e) ? 0 : ch.has(id) && ch.get(id).has(i) ? w : 1)); const P = mob(1e-6); // phần vừa kéo: đứng yên hẳn, không được thì gần như đứng yên
-      const whole = new Set([...ch].filter(([id, s]) => [...layOf(ents.get(id))].every((y, i) => !'xy'.includes(y) || s.has(i))).map((q) => q[0])); // dời/xoay cả đối tượng: giữ hình dạng
-      let X = null; const others = new Set(S.L.map((q) => q[0]).filter((id) => !ch.has(id))), dirs = S.shape(others, true, true), rigid = S.shape(others, true), lens = S.shape(others);
-      /** Mỗi nét bị đổi còn ít nhất một đỉnh đứng yên */
-      const anchored = (Z) => S.L.every(([id, e, v]) => { if (ch.has(id) || (e.type !== 'line' && e.type !== 'pline')) return true; const b = S.at.get(id); for (let i = 0; i < v.length; i += 2) if (Math.abs(Z[b + i] - S.x[b + i]) < 1e-8 && Math.abs(Z[b + i + 1] - S.x[b + i + 1]) < 1e-8) return true; return false; });
-      const start = (P0) => { for (const [id, e] of S.L) if (e.type === 'line' && !ch.has(id)) { const b = S.at.get(id); P0[b] = P0[b + 1] = 0; } return P0; };
-      const part = [...ch].some(([id, s]) => ents.has(id) && !whole.has(id)); const full = (P0) => { for (const [id, , v] of S.L) if (ch.has(id)) P0.fill(0, S.at.get(id), S.at.get(id) + v.length); return P0; };
-      const run = (E, P0, test) => { const Z = newton(E.length ? [...S.eqs, ...E] : S.eqs, S.x, P0); X = Z && sane(S, Z) && (!test || test(Z)) ? Z : null; return !!X; };
-      // Thứ tự như AutoCAD: nét khác giữ phương và một đầu (chỉ dài ra) → tịnh tiến → xoay, giữ độ dài → đổi độ dài, giữ bán kính → tự do
-      const solid = (P0) => { for (const [id, , v] of S.L) if (whole.has(id)) P0.fill(0, S.at.get(id), S.at.get(id) + v.length); return P0; };
-      for (const F of part ? [full, solid] : [solid]) {
-        if (run(dirs, F(start(mob(0)))) || run(dirs, F(mob(0)), anchored) || run(rigid, F(mob(0))) || run(lens, F(start(mob(0)))) || run(lens, F(mob(0)))) break;
-        const R0 = F(mob(0)); for (const [id, , , y] of S.L) for (let i = 0; i < y.length; i++) if ('luv'.includes(y[i])) R0[S.at.get(id) + i] = 0; if (run([], R0)) break;
-      }
-      if (!X) run([], mob(0)) || run([...lens, ...S.shape(whole)], P) || (whole.size && run(S.shape(whole), P)) || run([], P);
-      if (!X) { // kéo dần từ hình cũ (đã thoả ràng buộc) tới hình mới
-        X = Float64Array.from(S.ref); const N = 16;
-        for (let k = 1; k <= N && X; k++) { const Y = Float64Array.from(X); for (const [id, s] of ch) if (S.at.has(id)) for (const i of s) { const b = S.at.get(id) + i; Y[b] = S.ref[b] + (S.x[b] - S.ref[b]) * k / N; } const Z = newton(S.eqs, Y, P); if (!Z || !sane(S, Z)) { X = null; break; } X = Z; }
-      }
-      if (X) result(S, X, out); else bad.push(cs);
+      const S = solver(1, cs, ents, { ref, locked, tail: (ids, len) => [part ? 1 : 0, whole.size ? 1 : 0, ...ids.flatMap((id, k) => { const s = ch.get(id); return [s ? 1 : 0, whole.has(id) ? 1 : 0, ...Array.from({ length: len[k] }, (_, i) => (s && s.has(i) ? 1 : 0))]; })] });
+      if (S.R[0] === 1) S.read(1, out); else if (S.R[0] === 2) bad.push(cs);
     }
     return { out, bad };
   }
@@ -437,7 +201,7 @@
     if (!doc.cons || !doc.cons.length) return null; const R = { moved: 0, dropped: 0, failed: 0 }; const n0 = doc.cons.length;
     const ents = finder(doc, idsOf(doc.cons)); const sig = snap && snap.sig;
     let L = doc.cons.filter((c) => c.r.every(([id, s]) => { const e = ents.get(id); return e && hasPart(e, s) && !(sig && sig.has(id) && sig.get(id) !== shapeSig(e)); }));
-    if (snap && CUTS.has(label)) L = L.filter((c) => !c.r.some((r) => isPart(r[1]) && snap.snap.has(r[0]) && changedVars(ents.get(r[0]), varsOf(ents.get(r[0])), snap.snap.get(r[0])).size) || residual(build([c], ents, { ref: snap.snap }).eqs, build([c], ents).x) < 1e-9);
+    if (snap && CUTS.has(label)) L = L.filter((c) => !c.r.some((r) => isPart(r[1]) && snap.snap.has(r[0]) && changedVars(ents.get(r[0]), varsOf(ents.get(r[0])), snap.snap.get(r[0])).size) || errOf([c], ents, snap.snap)[0] < 1e-9);
     R.dropped = n0 - L.length; if (R.dropped) { if (L.length) doc.cons = L; else delete doc.cons; }
     if (!snap || !L.length) return R;
     const ref = new Map([...snap.snap].filter(([id]) => ents.has(id) && sig.get(id) === shapeSig(ents.get(id))));
@@ -459,11 +223,11 @@
   }
   const sameRef = (a, b) => a[0] === b[0] && a[1] === b[1];
   /** Hình khởi đầu cho làm trơn: nét mv (1: nét thứ hai, 0: spline) dời và xoay tới chỗ nối, đỉnh điều khiển thứ ba của spline dời ngang để cùng độ cong */
-  function smoothSeed(c, S, ents, mv) {
-    const [r0, r1] = c.r, a = S.tip(r0).at(S.x), b = S.tip(r1).at(S.x), M = CAD.M, m2 = new Map(ents), fix = mv ? r0 : r1, go = mv ? r1 : r0, J = partPos(ents.get(fix[0]), fix[1]), Q = partPos(ents.get(go[0]), go[1]), f = mv ? a : b, g = mv ? b : a;
+  function smoothSeed(c, T, ents, mv) { // T: hai đầu nét (hướng vào, độ cong), tỉ lệ
+    const [r0, r1] = c.r, a = T.subarray(0, 3), b = T.subarray(3, 6), sc = T[6], M = CAD.M, m2 = new Map(ents), fix = mv ? r0 : r1, go = mv ? r1 : r0, J = partPos(ents.get(fix[0]), fix[1]), Q = partPos(ents.get(go[0]), go[1]), f = mv ? a : b, g = mv ? b : a;
     m2.set(go[0], CAD.E.transform(CAD.E.clone(ents.get(go[0])), M.mul(M.translate(J.x, J.y), M.mul(M.rotate({ x: 0, y: 0 }, Math.atan2(-f[1], -f[0]) - Math.atan2(g[1], g[0])), M.translate(-Q.x, -Q.y)))));
-    const s = CAD.E.clone(m2.get(r0[0])), C = s.ctrl, n = C.length, end = r0[1] === 'b'; if (n < 3 || s.deg < 2) return S.enc(m2); const p = end ? C[n - 1] : C[0], q = end ? C[n - 2] : C[1], i = end ? n - 3 : 2, N = G.norm(G.perp(G.sub(q, p))), o = C[i], k = (h) => { C[i] = { x: o.x + N.x * h, y: o.y + N.y * h }; const [d1, d2] = splineEnd(s, C.map((w) => [w.x, w.y]), end ? 1 : 0); return (end ? -1 : 1) * (d1[0] * d2[1] - d1[1] * d2[0]) / Math.hypot(d1[0], d1[1]) ** 3; };
-    const h = S.sc, k0 = k(0), k1 = k(h); if (Math.abs(k1 - k0) < 1e-300) return S.enc(m2); k((-b[2] / S.sc - k0) / (k1 - k0) * h); delete s.fit; m2.set(r0[0], s); return S.enc(m2);
+    const s = CAD.E.clone(m2.get(r0[0])), C = s.ctrl, n = C.length, end = r0[1] === 'b'; if (n < 3 || s.deg < 2) return m2; const p = end ? C[n - 1] : C[0], q = end ? C[n - 2] : C[1], i = end ? n - 3 : 2, N = G.norm(G.perp(G.sub(q, p))), o = C[i], k = (h) => { C[i] = { x: o.x + N.x * h, y: o.y + N.y * h }; const [d1, d2] = splineEnd(s, C.map((w) => [w.x, w.y]), end ? 1 : 0); return (end ? -1 : 1) * (d1[0] * d2[1] - d1[1] * d2[0]) / Math.hypot(d1[0], d1[1]) ** 3; };
+    const h = sc, k0 = k(0), k1 = k(h); if (Math.abs(k1 - k0) < 1e-300) return m2; k((-b[2] / sc - k0) / (k1 - k0) * h); delete s.fit; m2.set(r0[0], s); return m2;
   }
   /** Thêm ràng buộc và giải. o.hold: số tham chiếu đầu được giữ yên (mặc định 1). Trả về null (được) hoặc chuỗi lỗi; hình chỉ đổi khi được */
   function add(doc, c, o = {}) {
@@ -471,24 +235,19 @@
     if (live(doc)) return onSide(doc, idsOf([c]), (s) => add(s, transformCons([c], s.inv)[0], o));
     const cons = [...(doc.cons || []), c]; const cs = groups(cons, [c.r[0][0]])[0]; const ents = finder(doc, idsOf(cs));
     if (c.r.some((r, i) => c.r.some((q, j) => j > i && sameRef(r, q))) || !c.r.every((r) => hasPart(ents.get(r[0]), r[1]))) return 'Hãy chọn các phần khác nhau của hình.';
-    const S = build(cs, ents); const lk = lockedFn(doc); const last = new Set([c.r[c.k === 'sym' ? 1 : c.r.length - 1][0]]); const hold = new Set((c.k === 'sym' ? [c.r[0], c.r[2]] : c.r.slice(0, c.r.length > 1 ? 1 : 0)).map((r) => r[0]));
+    const lk = lockedFn(doc), last = c.r[c.k === 'sym' ? 1 : c.r.length - 1][0], hold = new Set((c.k === 'sym' ? [c.r[0], c.r[2]] : c.r.slice(0, c.r.length > 1 ? 1 : 0)).map((r) => r[0]));
     const own = c.r.length === 1 && c.k !== 'fix' ? c.r[0] : null; // ngang/đứng một nét: xoay quanh điểm đầu
-    const mob = (w) => mobility(S, (id, i, e) => (lk(e) ? 0 : own && id === own[0] && (e.type === 'insert' ? i < 2 : i >> 1 === (e.type === 'pline' ? +own[1].slice(1) : 0)) ? w : hold.has(id) && !last.has(id) ? w : 1));
-    // thêm mà hạng không tăng: hoặc đã được bảo đảm, hoặc mâu thuẫn
-    const one = new Float64Array(S.x.length); for (const [id, e, v] of S.L) if (!lk(e)) one.fill(1, S.at.get(id), S.at.get(id) + v.length);
-    let X = null; const rest = new Set(S.L.map((q) => q[0]).filter((id) => !last.has(id)));
-    const shapes = [S.shape(null, true), S.shape(null), S.shape(rest), []]; // chỉ tịnh tiến → giữ hình dạng mọi đối tượng → chỉ đối tượng sau được đổi → tự do
-    if (c.k === 'smo') for (const mv of [1, 0]) { const Z = smoothSeed(c, S, ents, mv); for (const [w, sh] of [[0, S.shape(new Set(S.L.map((q) => q[0]).filter((id) => id !== c.r[0][0])))], [1e-4, []], [1, []]]) { X = newton([...S.eqs, ...sh], Z, mob(w)); if (X && sane(S, X)) break; X = null; } if (X) break; }
-    if (!X) for (const w of [0, 1e-4]) { const P = mob(w); for (const sh of shapes) { X = newton([...S.eqs, ...sh], S.x, P); if (X && sane(S, X)) break; X = null; } if (X) break; }
-    if (!X) return 'Không thêm được: ràng buộc mâu thuẫn với các ràng buộc đang có hoặc đối tượng bị khoá.';
-    const old = S.eqs.filter((q) => q.c !== c), rk = (E) => elim(E.map((q) => rowOf(q, X)), one, null, 1e-9); if (rk(S.eqs) <= rk(old)) return 'Không cần thêm: các ràng buộc đang có đã bảo đảm điều này.';
-    for (const [id, v] of result(S, X, new Map())) { const e = ents.get(id); doc.touch(e); apply(e, v); }
+    const cls = (id, i, e) => (lk(e) ? 0 : own && id === own[0] && (e.type === 'insert' ? i < 2 : i >> 1 === (e.type === 'pline' ? +own[1].slice(1) : 0)) ? 1 : hold.has(id) && id !== last ? 1 : 2); // 0 khoá, 1 giữ yên, 2 tự do
+    const seeds = []; if (c.k === 'smo') { const T = solver(7, cs, ents).R; for (const mv of [1, 0]) seeds.push(smoothSeed(c, T, ents, mv)); }
+    const S = solver(2, cs, ents, { locked: lk, tail: (ids, len) => [ids.indexOf(last), ...ids.flatMap((id, k) => Array.from({ length: len[k] }, (_, i) => cls(id, i, ents.get(id)))), seeds.length, ...seeds.flatMap((m) => ids.flatMap((id) => varsOf(m.get(id))))] });
+    if (S.R[0] === 1) return 'Không thêm được: ràng buộc mâu thuẫn với các ràng buộc đang có hoặc đối tượng bị khoá.'; if (S.R[0] === 2) return 'Không cần thêm: các ràng buộc đang có đã bảo đảm điều này.';
+    for (const [id, v] of S.read(1, new Map())) { const e = ents.get(id); doc.touch(e); apply(e, v); }
     doc.cons = cons; return null;
   }
   /** Số bậc tự do còn lại của nhóm chứa đối tượng id (null: không có ràng buộc) */
   function dof(doc, id) {
     { const s = sideOf(doc); if (s && s.index.has(id)) { const n = dof(s, id); use(doc); return n; } }
-    const cs = doc.cons && groups(doc.cons, [id])[0]; if (!cs) return null; const S = build(cs, finder(doc, idsOf(cs))); return S.x.length - elim(S.eqs.map((q) => rowOf(q, S.x)), new Float64Array(S.x.length).fill(1), null, 1e-9);
+    const cs = doc.cons && groups(doc.cons, [id])[0]; if (!cs) return null; const [n, k] = solver(3, cs, finder(doc, idsOf(cs))).R; return n - k;
   }
 
   /* ---------- Ràng buộc trong định nghĩa khối: blk.cons, tham chiếu bằng khoá bk của đối tượng ---------- */
@@ -512,7 +271,7 @@
   /** Đối tượng của khối kèm đường phụ ẩn (blk.cg: hình dựng chỉ để ràng buộc, không vẽ) */
   const allEnts = (blk, list) => (blk.cg && blk.cg.length ? (list || blk.ents).concat(blk.cg) : list || blk.ents);
   /** Chỉ giữ ràng buộc còn nghĩa (đối tượng và phần còn đó); fit: và đang được thoả */
-  const settle = (cons, ents, fit) => (cons || []).filter((c) => c.r.every((r) => hasPart(ents.get(r[0]), r[1])) && (!fit || residual(build([c], ents).eqs, build([c], ents).x) < 1e-6));
+  const settle = (cons, ents, fit) => (cons || []).filter((c) => c.r.every((r) => hasPart(ents.get(r[0]), r[1])) && (!fit || errOf([c], ents)[0] < 1e-6));
   /** Đặt danh sách ràng buộc của bản vẽ hoặc khối (rỗng: xoá) */
   const setCons = (o, L) => { if (L && L.length) o.cons = L; else delete o.cons; return o; };
 
@@ -547,16 +306,8 @@
   function solveDims(cons, ents, locked) {
     const out = new Map();
     for (const cs of groups(cons, idsOf(cons))) {
-      const S0 = build(cs, ents); if (residual(S0.eqs, S0.x) < 1e-9) continue; if (cs.some((c) => isDim(c) && !(c.k === 'an' || c.v > 0 || ((c.k === 'dh' || c.k === 'dv') && c.v === 0)))) return null;
-      const P = mobility(S0, (id, i, e) => (locked && locked(e) ? 0 : 1)); let X = null;
-      // giá trị hiện tại của từng kích thước, để đi dần tới giá trị mới khi đổi nhiều
-      const now = new Map(); for (const c of cs) if (isDim(c)) { const z = build([Object.assign({}, c, { v: 0 })], ents); const f = z.eqs[z.eqs.length - 1].f(z.x), w = c.s * f * 180 / Math.PI; now.set(c, c.k === 'an' ? w + 360 * Math.round((c.v - w) / 360) : Math.abs(f) * z.sc * (c.k === 'dd' ? 2 : 1)); }
-      // như AutoCAD: điểm đầu của các kích thước bị đổi đứng yên; không được thì chỉ giữ điểm đầu tiên, rồi thả tự do
-      const pins = []; for (const c of cs) if (now.has(c) && c.k !== 'an' && Math.abs(c.v - now.get(c)) > 1e-9 * Math.max(1, c.v)) { const r = isPart(c.r[0][1]) ? c.r[0] : /^d[rd]$/.test(c.k) ? cenOf(c.r[0]) : null; if (r && !pins.some((q) => q.r[0].join() === r.join())) pins.push({ k: 'fix', r: [r] }); }
-      for (const pn of pins.length > 1 ? [pins, pins.slice(0, 1), []] : pins.length ? [pins, []] : [[]]) for (const N of X ? [] : [1, 4, 16, 64]) {
-        if (X) break; X = S0.x; for (let k = 1; k <= N && X; k++) { const S = build([...cs, ...pn].map((c) => (now.has(c) ? Object.assign({}, c, { v: now.get(c) + (c.v - now.get(c)) * k / N }) : c)), ents); const Z = newton(S.eqs, X, P); X = Z && sane(S0, Z) ? Z : null; } if (X) break;
-      }
-      if (!X) return null; result(S0, X, out);
+      const bad = cs.some((c) => isDim(c) && !(c.k === 'an' || c.v > 0 || ((c.k === 'dh' || c.k === 'dv') && c.v === 0))), S = solver(6, cs, ents, { locked, tail: () => [bad ? 1 : 0] });
+      if (S.R[0] === 2) return null; if (S.R[0] === 1) S.read(1, out);
     }
     return out;
   }
@@ -588,7 +339,7 @@
   const nameOk = (s) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(s) && !Object.prototype.hasOwnProperty.call(FN, s.toLowerCase()) && !/^(pi|e)$/i.test(s);
   /** Giá trị đo trên hình của một kích thước */
   function measure(c, ents) {
-    const z = build([Object.assign({}, c, { v: 0 })], ents), f = z.eqs[z.eqs.length - 1].f(z.x); if (c.k !== 'an') return Math.abs(f) * z.sc * (c.k === 'dd' ? 2 : 1); const w = c.s * f * 180 / Math.PI; return ((w % 360) + 360) % 360;
+    const [, f, sc] = errOf([Object.assign({}, c, { v: 0 })], ents); if (c.k !== 'an') return Math.abs(f) * sc * (c.k === 'dd' ? 2 : 1); const w = c.s * f * 180 / Math.PI; return ((w % 360) + 360) % 360;
   }
   /** Đặt lại danh sách biến + ràng buộc đang sửa rồi giải. Trả về null hoặc chuỗi lỗi (khi lỗi: không đổi gì) */
   function applyVars(doc, vars, cons, table) {
@@ -603,8 +354,8 @@
     const cp = cpOf(doc); if (!cp) return NOCP; const ents = finder(doc, idsOf([c, ...(doc.cons || [])]));
     if (c.r.length > 1 && sameRef(c.r[0], c.r[1])) return 'Hãy chọn các phần khác nhau của hình.'; const m = measure(c, ents); if (!(m > 1e-9)) return 'Kích thước bằng 0: hãy chọn hai điểm khác nhau.';
     const n = o.n || freeName(doc, c.k); const all = allVars(Object.assign({}, dynOf(doc), { cp })).vars; if (!nameOk(n)) return 'Tên tham số phải bắt đầu bằng chữ cái, chỉ gồm chữ, số và dấu _.'; if (all.some((q) => q.n.toUpperCase() === n.toUpperCase())) return 'Tên tham số đã có.';
-    const cur = Object.assign({}, c, { n, v: m }), L = [...(doc.cons || []), cur], cs = groups(L, [c.r[0][0]])[0], S = build(cs, ents), one = new Float64Array(S.x.length).fill(1), rk = (E) => elim(E.map((q) => rowOf(q, S.x)), one, null, 1e-9);
-    if (rk(S.eqs) <= rk(S.eqs.filter((q) => q.c !== cur))) return 'Không cần thêm: các ràng buộc đang có đã xác định kích thước này.';
+    const cur = Object.assign({}, c, { n, v: m }), L = [...(doc.cons || []), cur], [, k, k0] = solver(3, groups(L, [c.r[0][0]])[0], ents).R; // hạng khi có và khi chưa có kích thước này
+    if (k <= k0) return 'Không cần thêm: các ràng buộc đang có đã xác định kích thước này.';
     const x = o.x == null || o.x === '' ? '' : String(o.x).trim(), num = x !== '' && isFinite(+x); const q = { n, x: num ? '' : x, v: num ? +x : m }; if (c.k === 'an') q.t = 'ang'; if (o.show !== false && doc.edit) { q.id = freeId(cp); q.g = 2; } return applyVars(doc, [...cp.vars, q], L);
   }
   /* ---------- Đổi qua lại: kích thước thường ↔ ràng buộc kích thước (DCCONVERT) ---------- */
@@ -787,13 +538,9 @@
     K.forEach(([r, k], i) => { for (let j = 0; j < i; j++) { const q = K[j][1], d = G.dist(q.c, k.c); if (d <= tolD) cc.push({ k: 'conc', r: [K[j][0], r] }); else if (q.type === 'ellipse' || k.type === 'ellipse') continue; else if (Math.abs(d - q.r - k.r) <= tolD) tn.push({ k: 'tan', r: [K[j][0], r] }); } });
     cand.push(...col, ...pr, ...pe, ...tn, ...cc, ...hv);
     // nhận lần lượt ràng buộc làm giảm bậc tự do (ngưỡng rộng vì hình mới gần đúng), rồi giải cả cụm
-    const all = [...(doc.cons || []), ...cand]; if (!cand.length) return { n: 0 }; const ents = finder(doc, idsOf(all)); const S = build(all, ents); const basis = new Map(), rows = new Map(); for (const q of S.eqs) { if (!rows.has(q.c)) rows.set(q.c, []); rows.get(q.c).push(q); }
-    const reduce = (r) => { const v = new Map(r); let n0 = 0; for (const d of v.values()) n0 = Math.max(n0, Math.abs(d)); for (;;) { let pv = -1, pm = 0; for (const [k, d] of v) if (Math.abs(d) > 0.05 * n0 && !basis.has(k) && Math.abs(d) > pm) { pm = Math.abs(d); pv = k; } let hit = -1; for (const [k, d] of v) if (basis.has(k) && Math.abs(d) > 1e-12 * n0) { hit = k; break; } if (hit < 0) return pv < 0 ? null : [pv, v]; const f = v.get(hit); for (const [k, d] of basis.get(hit)) { const z = (v.get(k) || 0) - f * d; if (k === hit) v.delete(k); else v.set(k, z); } } };
-    const push = ([pv, v]) => { const f = v.get(pv); const row = new Map(); for (const [k, d] of v) if (d) row.set(k, d / f); for (const b of basis.values()) if (b.has(pv)) { const g = b.get(pv); for (const [k, d] of row) b.set(k, (b.get(k) || 0) - g * d); b.delete(pv); } basis.set(pv, row); };
-    const take = (c) => { let n = 0; for (const q of rows.get(c) || []) { const r = reduce(rowOf(q, S.x)); if (r) { push(r); n++; } } return n; };
-    for (const c of doc.cons || []) take(c); const got = cand.filter((c) => take(c) > 0); if (!got.length) return { n: 0 };
+    const all = [...(doc.cons || []), ...cand]; if (!cand.length) return { n: 0 }; const ents = finder(doc, idsOf(all)); const n0 = all.length - cand.length, R = solver(4, all, ents, { tail: () => [n0] }).R, got = cand.filter((_, i) => R[i]); if (!got.length) return { n: 0 };
     const cons = [...(doc.cons || []), ...got], lk = lockedFn(doc), out = new Map();
-    for (const cs of groups(cons, idsOf(got))) { const T = build(cs, ents); const X = newton(T.eqs, T.x, mobility(T, (id, i, e) => (lk(e) ? 0 : 1))); if (!X || !sane(T, X)) return { n: 0, bad: true }; result(T, X, out); }
+    for (const cs of groups(cons, idsOf(got))) { const S = solver(5, cs, ents, { locked: lk }); if (!S.R[0]) return { n: 0, bad: true }; S.read(1, out); }
     for (const [id, v] of out) { const e = ents.get(id); doc.touch(e); apply(e, v); } doc.cons = cons; return { n: got.length };
   }
 
@@ -975,7 +722,7 @@
 
   CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
-    error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const S = build(cs, m); r = Math.max(r, residual(S.eqs, S.x) * S.sc); } return r; },
+    error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const R = errOf(cs, m); r = Math.max(r, R[0] * R[2]); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */
     removeFor(doc, ids) { const s = new Set(ids), n = (doc.cons || []).length; const L = (doc.cons || []).filter((c) => !c.r.some((r) => s.has(r[0]))); if (L.length) doc.cons = L; else delete doc.cons; let k = 0; const O = offCons(doc); if (O) { const bk = new Set(CAD.Blocks.refWorking(doc).filter((e) => s.has(e.id)).map((e) => e.bk)), F = doc.edit.off.filter((c) => !c.r.some((r) => bk.has(r[0]))); k = doc.edit.off.length - F.length; if (k) { if (F.length) doc.edit.off = F; else delete doc.edit.off; } } return n - L.length + k; },
     remove(doc, c) { const L = (doc.cons || []).filter((q) => q !== c); if (L.length) doc.cons = L; else delete doc.cons; } };
