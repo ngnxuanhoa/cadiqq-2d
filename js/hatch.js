@@ -294,7 +294,15 @@
   };
   /** Diện tích vùng theo quy tắc chẵn-lẻ (vòng lồng nhau xen kẽ cộng/trừ) */
   const areaOf = (h) => hat(1, [], effLoops(h).filter((l) => !isText(l)))[0] || 0; // không trừ khung chữ, như lệnh AREA của AutoCAD
-  const bboxOf = (h) => { const b = G.bboxEmpty(); for (const pts of polys(h)) for (const p of pts) G.bboxAdd(b, p); return b; };
+  /** Khung bao của các điểm chia vòng (loopPts), không dựng danh sách điểm */
+  const bboxOf = (h) => {
+    const b = G.bboxEmpty();
+    for (const l of rawLoops(h)) for (let i = 0, n = l.length; i < n; i++) {
+      const p = l[i]; G.bboxAdd(b, p); if (!(p.b && Math.abs(p.b) > 1e-9)) continue; const q = l[i + 1 === n ? 0 : i + 1]; if (G.eq(p, q, 1e-12)) continue;
+      const a = G.bulgeArc(p, q, p.b), sw = G.sweep(a.a1, a.a2), m = Math.max(8, Math.min(256, Math.ceil(sw / (G.TAU / 96)))); G.bboxArc(b, a.c.x, a.c.y, a.r, a.a1, sw, m, 1, m - 1);
+    }
+    return b;
+  };
 
   /* ---------- Vẽ lên canvas (không gian thế giới) ---------- */
   function draw(ctx, h, view, color, dashPx) {

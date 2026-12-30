@@ -746,10 +746,10 @@
       for (let i = 0; i < cnt; i++) {
         const p = P[i], q = P[(i + 1) % n]; if (G.eq(p, q, 1e-12)) continue;
         if (!(p.b && Math.abs(p.b) > 1e-9)) { if (!any) G.bboxAdd(b, p); any = true; G.bboxAdd(b, q); continue; }
-        const a = G.bulgeArc(p, q, p.b), sw = G.sweep(a.a1, a.a2), m = Math.max(8, Math.min(256, Math.ceil(sw / (G.TAU / 96)))), cx = a.c.x, cy = a.c.y, r = a.r;
+        const a = G.bulgeArc(p, q, p.b), sw = G.sweep(a.a1, a.a2), m = Math.max(8, Math.min(256, Math.ceil(sw / (G.TAU / 96))));
         // cung sau đoạn đầu: E.tess bỏ điểm nối (trùng cuối đoạn trước)
         const k0 = any && p.b > 0 ? 1 : 0, k1 = any && p.b < 0 ? m - 1 : m; any = true;
-        for (let k = k0; k <= k1; k++) { const t = a.a1 + sw * k / m, x = cx + Math.cos(t) * r, y = cy + Math.sin(t) * r; if (x < b.minx) b.minx = x; if (y < b.miny) b.miny = y; if (x > b.maxx) b.maxx = x; if (y > b.maxy) b.maxy = y; }
+        G.bboxArc(b, a.c.x, a.c.y, a.r, a.a1, sw, m, k0, k1);
       }
       if (any) return b;
     }

@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.92** (30/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.93** (30/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.92** | 30/12/2026 | Dựng hình cho card đồ họa nhanh hơn khoảng 9–13% ở bản vẽ lớn có nhiều đường tròn, cung và góc bo; hình vẽ giống hệt bản trước |
+| **1.6.93** | 30/12/2026 | Dựng hình cho card đồ họa nhanh hơn khoảng 15% ở bản vẽ có nhiều khối chứa góc bo và mặt cắt, khoảng 6% ở bản vẽ lớn khác; hình vẽ giống hệt bản trước |
+| 1.6.92 | 30/12/2026 | Dựng hình cho card đồ họa nhanh hơn khoảng 9–13% ở bản vẽ lớn có nhiều đường tròn, cung và góc bo; hình vẽ giống hệt bản trước |
 | 1.6.91 | 30/12/2026 | Mở tệp nhanh hơn: khoảng 30% ở bản vẽ có nhiều mặt cắt liên kết với khối, 6–15% ở các bản vẽ lớn khác; hình vẽ và liên kết giống hệt bản trước |
 | 1.6.90 | 30/12/2026 | FILLET và CHAMFER nhận cạnh cung của đa tuyến; bo đa tuyến với đoạn thẳng, cung, đa tuyến khác thì nối thành một đa tuyến như AutoCAD; bo lại được góc đã bo (tuỳ chọn Polyline, hoặc chọn hai cạnh cách nhau một cạnh) |
 | 1.6.89 | 30/12/2026 | Mở tệp nhanh hơn: hình của kích thước và đối tượng trên mặt phẳng nghiêng dựng bằng Rust, bản vẽ nhiều mặt cắt liên kết mở nhanh hơn tới 1,8 lần; sửa lỗi không mở được tệp có khối kích thước chứa chính nó |

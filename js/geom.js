@@ -122,6 +122,16 @@
 
   G.bboxEmpty = () => ({ minx: Infinity, miny: Infinity, maxx: -Infinity, maxy: -Infinity });
   G.bboxAdd = (b, p) => { if (p.x < b.minx) b.minx = p.x; if (p.y < b.miny) b.miny = p.y; if (p.x > b.maxx) b.maxx = p.x; if (p.y > b.maxy) b.maxy = p.y; return b; };
+  /** Nới khung b theo các điểm chia thứ k0…k1 của cung (tâm x y, bán kính r, góc a1 + sw·k/m): đúng kết quả như xét từng điểm.
+   *  Điểm xa nhất theo mỗi trục chỉ có thể là hai đầu hoặc hai điểm chia kề góc phần tư; cả đường tròn đã nằm trong khung thì khỏi xét */
+  G.bboxArc = (b, x, y, r, a1, sw, m, k0, k1) => {
+    if (x - r >= b.minx && x + r <= b.maxx && y - r >= b.miny && y + r <= b.maxy) return b;
+    const put = (k) => { const t = a1 + sw * k / m, u = x + Math.cos(t) * r, v = y + Math.sin(t) * r; if (u < b.minx) b.minx = u; if (v < b.miny) b.miny = v; if (u > b.maxx) b.maxx = u; if (v > b.maxy) b.maxy = v; };
+    if (!(sw / m > 1e-4 && r > 0) || k1 - k0 < 6) { for (let k = k0; k <= k1; k++) put(k); return b; } // bước quá nhỏ: sai số làm tròn của cos có thể đổi điểm xa nhất
+    put(k0); put(k1); const H = Math.PI / 2;
+    for (let q = Math.ceil(a1 / H); q * H < a1 + sw; q++) { const k = Math.floor((q * H - a1) / sw * m); if (k >= k0 && k <= k1) put(k); if (k + 1 >= k0 && k + 1 <= k1) put(k + 1); }
+    return b;
+  };
   G.bboxUnion = (a, b) => ({ minx: Math.min(a.minx, b.minx), miny: Math.min(a.miny, b.miny), maxx: Math.max(a.maxx, b.maxx), maxy: Math.max(a.maxy, b.maxy) });
   G.bboxValid = (b) => isFinite(b.minx) && isFinite(b.maxx);
 

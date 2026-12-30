@@ -5492,6 +5492,28 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const d = new CAD.Doc(); ctx.CAD.curDoc = d; const no = call.no; d.add({ type: 'circle', layer: '0', c: { x: 0, y: 0 }, r: Infinity }); d.add({ type: 'circle', layer: '0', c: { x: 0, y: 0 }, r: 5 }); GK.ex = EX; let err = ''; try { bake(d, 1, 0); } catch (e) { err = e.message; } ok(!err && call.no === no + 1, 'gpl: bán kính vô hạn ' + err + (call.no - no));
     } finally { GK.ex = X0; GK.use = true; }
   }
+  // 1.6.93: khung bao của cung (G.bboxArc) chỉ xét vài điểm chia, trùng từng bit với cách xét mọi điểm; khung bao mặt cắt không dựng danh sách điểm
+  {
+    console.log('— 1.6.93: khung bao của cung và mặt cắt');
+    let sd = +(process.env.CQ_SEED || 93); const N = +(process.env.CQ_N || 20000); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p;
+    const same = (a, b) => ['minx', 'miny', 'maxx', 'maxy'].every((k) => a[k] === b[k]), all = (b, P) => { for (const p of P) G.bboxAdd(b, p); return b; };
+    const pt = (far) => ({ x: far + (rnd() - 0.5) * 400, y: far / 3 + (rnd() - 0.5) * 400 }), rec = (far) => { const p = pt(far), q = pt(far); return all(G.bboxEmpty(), on(0.5) ? [p, q] : []); };
+    let bad = 0, why = '';
+    for (let t = 0; t < N; t++) {
+      const far = pick([0, 0, 1e4, 2.5e6]), c = pt(far), r = pick([1, 25, rnd() * 300, rnd() * 1e5, 1e-6, 0]), a1 = on(0.5) ? (ri(9) - 4) * Math.PI / 4 : (rnd() - 0.5) * 6.3, sw = pick([Math.PI / 2, Math.PI, G.TAU, rnd() * 6.28, rnd() * 1e-3, 1e-9]), m = pick([8, 24, 96, 8 + ri(249)]), k0 = ri(2), k1 = m - ri(2), b0 = rec(far), P = [];
+      for (let k = k0; k <= k1; k++) P.push(G.polar(c, a1 + sw * k / m, r));
+      const x = all(Object.assign({}, b0), P), y = G.bboxArc(Object.assign({}, b0), c.x, c.y, r, a1, sw, m, k0, k1); if (!same(x, y)) { bad++; why = why || JSON.stringify([c, r, a1, sw, m, k0, k1, x, y]); }
+    }
+    ok(!bad, `bboxArc: ${bad}/${N} khác ${why}`);
+    bad = 0; why = ''; let arcs = 0;
+    for (let t = 0; t < N / 10; t++) {
+      const far = pick([0, 1e4, 2.5e6]), ring = () => { const L = Array.from({ length: 2 + ri(8) }, () => pt(far)); L.forEach((p, i) => { if (on(0.5)) { p.b = pick([1, -1, Math.SQRT2 - 1, (rnd() - 0.5) * 6, 1e-10, 1e-6]); arcs++; } if (i && on(0.1)) { p.x = L[i - 1].x; p.y = L[i - 1].y; } }); return L; };
+      const h = { type: 'hatch', pat: 'SOLID', layer: '0', loops: Array.from({ length: 1 + ri(3) }, ring) }; if (on(0.3)) h.isl = 1 + ri(2);
+      const x = all(G.bboxEmpty(), CAD.Hatch._.polys(h).flat()), y = E.bbox(h); if (!same(x, y)) { bad++; why = why || JSON.stringify([h, x, y]); }
+      const e = { type: 'pline', layer: '0', pts: ring(), closed: on(0.5) }, u = all(G.bboxEmpty(), E.tess(e).flat()), v = E.bbox(e); if (!same(u, v)) { bad++; why = why || JSON.stringify([e, u, v]); }
+    }
+    ok(!bad && arcs > N / 10, `khung bao mặt cắt, đa tuyến: ${bad} khác ${why}`);
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

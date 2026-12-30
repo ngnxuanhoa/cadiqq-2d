@@ -48,6 +48,7 @@
     const n = nArc(r, sw, tol);
     for (let i = skipFirst ? 1 : 0; i <= n; i++) { const a = a0 + sw * i / n; out.push(c.x + r * Math.cos(a), c.y + r * Math.sin(a)); }
   }
+  const DOTC = [], DOTS = []; for (let i = 0; i <= 16; i++) { const t = 2 * Math.PI * i / 16; DOTC.push(Math.cos(t)); DOTS.push(Math.sin(t)); } // chấm tròn của mũi tên kích thước
   /** Rút gọn dãy điểm mẫu (Douglas–Peucker): bỏ điểm cách dây cung ≤ tol. Spline/ellipse lấy mẫu dày cố định (64 điểm / nhịp);
    *  xem xa thì vài đoạn là đủ — khối chứa nhiều spline chèn hàng trăm lần không còn sinh hàng chục triệu đỉnh. Trả về [x0,y0,x1,y1,...] */
   function simplify(p, tol) {
@@ -945,8 +946,9 @@
           }
           let A = s.cur; if (!A || A.n + 30 > A.f.length) { A = { f: new Float32Array(Math.min(1 << 21, Math.max(1 << 12, s.n * 5))), n: 0 }; s.chunks.push(A); s.cur = A; }
           const f = A.f; let k = A.n; ax -= ox; bx -= ox; cx -= ox; dx -= ox; ay -= oy; by -= oy; cy -= oy; dy -= oy;
-          const v = (x, y, u, w) => { f[k++] = x; f[k++] = y; f[k++] = u; f[k++] = w; f[k++] = Z; };
-          v(ax, ay, g.u0, g.v1); v(bx, by, g.u1, g.v1); v(cx, cy, g.u1, g.v0); v(ax, ay, g.u0, g.v1); v(cx, cy, g.u1, g.v0); v(dx, dy, g.u0, g.v0);
+          const u0 = g.u0, u1 = g.u1, v0 = g.v0, v1 = g.v1; // hai tam giác a b c, a c d
+          f[k++] = ax; f[k++] = ay; f[k++] = u0; f[k++] = v1; f[k++] = Z; f[k++] = bx; f[k++] = by; f[k++] = u1; f[k++] = v1; f[k++] = Z; f[k++] = cx; f[k++] = cy; f[k++] = u1; f[k++] = v0; f[k++] = Z;
+          f[k++] = ax; f[k++] = ay; f[k++] = u0; f[k++] = v1; f[k++] = Z; f[k++] = cx; f[k++] = cy; f[k++] = u1; f[k++] = v0; f[k++] = Z; f[k++] = dx; f[k++] = dy; f[k++] = u0; f[k++] = v0; f[k++] = Z;
           A.n = k; s.n += 6;
         }, AT.of(x, doc));
         if (!ok) return false;
@@ -1089,7 +1091,7 @@
           const f = kindStyle('a', color, x), st = f.n; // mũi tên
           const T = CP ? [] : null; const vtx = T ? (_s, x, y) => T.push(x, y) : vtx0;
           for (const a of g.arrows) {
-            if (a.dot) { const n = 16; for (let i = 0; i < n; i++) { const t0 = 2 * Math.PI * i / n, t1 = 2 * Math.PI * (i + 1) / n; vtx(f, a.c.x, a.c.y, 0); vtx(f, a.c.x + a.r * Math.cos(t0), a.c.y + a.r * Math.sin(t0), 0); vtx(f, a.c.x + a.r * Math.cos(t1), a.c.y + a.r * Math.sin(t1), 0); } }
+            if (a.dot) for (let i = 0; i < 16; i++) { vtx(f, a.c.x, a.c.y, 0); vtx(f, a.c.x + a.r * DOTC[i], a.c.y + a.r * DOTS[i], 0); vtx(f, a.c.x + a.r * DOTC[i + 1], a.c.y + a.r * DOTS[i + 1], 0); }
             else for (let i = 0; i < 3; i++) vtx(f, a.pts[i].x, a.pts[i].y, 0);
           }
           if (T) for (let i = 0, V = CAD.XClip.clipTris(CP, T, 2); i < V.length; i += 2) vtx0(f, V[i], V[i + 1], 0);
