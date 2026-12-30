@@ -223,17 +223,25 @@ impl Bands {
 
 struct Face { lp: Vec<LP>, pts: Vec<P>, src: Vec<f64>, area: f64 }
 
+/// Đồ thị mặt của một nhóm nét: chỉ phụ thuộc các nét, nên dò nhiều điểm trên cùng nhóm nét thì dựng một lần
+pub struct Graph { faces: Vec<Face>, ncode: usize }
+
+/// Dò một lần: dựng đồ thị rồi hỏi ngay
 pub fn find(inp: &[f64], out: &mut Vec<f64>) {
-    out.clear();
-    let p0 = pt(inp[0], inp[1]); let n = inp[2] as usize; let m = inp[3] as usize;
+    let (n, m) = (inp[2] as usize, inp[3] as usize);
+    match build(inp) { None => { out.clear(); out.push(-1.0); } Some(g) => ask(&g, inp[0], inp[1], &inp[4 + 8 * n..4 + 8 * n + m], out) }
+}
+
+/// Bước 2–6: cắt nét tại giao điểm, dựng đồ thị, lần theo các mặt. None: dữ liệu lạ
+pub fn build(inp: &[f64]) -> Option<Graph> {
+    let n = inp[2] as usize;
     let mut prims: Vec<Prim> = Vec::with_capacity(n);
     for i in 0..n {
         let d = &inp[4 + 8 * i..12 + 8 * i];
-        for v in &d[2..8] { if !v.is_finite() { out.push(-1.0); return; } }
+        for v in &d[2..8] { if !v.is_finite() { return None; } }
         if d[0] == 0.0 { prims.push(Prim { arc: false, src: d[1], a: pt(d[2], d[3]), b: pt(d[4], d[5]), c: pt(0.0, 0.0), r: 0.0, a1: 0.0, a2: 0.0, full: false }); }
         else { prims.push(Prim { arc: true, src: d[1], a: pt(0.0, 0.0), b: pt(0.0, 0.0), c: pt(d[2], d[3]), r: d[4], a1: d[5], a2: d[6], full: d[7] != 0.0 }); }
     }
-    let outer: Option<Vec<f64>> = if m > 0 { Some(inp[4 + 8 * n..4 + 8 * n + m].to_vec()) } else { None };
 
     // 2. cắt tại giao điểm
     let pb: Vec<[f64; 4]> = prims.iter().map(|p| if !p.arc { [p.a.x.min(p.b.x), p.a.x.max(p.b.x), p.a.y.min(p.b.y), p.a.y.max(p.b.y)] } else { [p.c.x - p.r, p.c.x + p.r, p.c.y - p.r, p.c.y + p.r] }).collect();
@@ -392,6 +400,13 @@ pub fn find(inp: &[f64], out: &mut Vec<f64>) {
         let area = loop_area(&lp);
         faces.push(Face { lp, pts, src, area });
     }
+    Some(Graph { faces, ncode })
+}
+
+/// Bước 7–8: vùng chứa điểm (px, py) và các đảo của nó. outer: mã các đối tượng bao ngoài bắt buộc (rỗng: không đòi)
+pub fn ask(g: &Graph, px: f64, py: f64, outer: &[f64], out: &mut Vec<f64>) {
+    out.clear(); let (faces, ncode, p0) = (&g.faces, g.ncode, pt(px, py));
+    let outer: Option<&[f64]> = if outer.is_empty() { None } else { Some(outer) };
     // 7. mặt nhỏ nhất chứa điểm
     let ok_face = |f: &Face| match &outer { None => true, Some(o) => o.iter().all(|id| f.src.contains(id)) };
     let mut best: Option<usize> = None;

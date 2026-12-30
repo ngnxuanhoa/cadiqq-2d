@@ -81,6 +81,20 @@ pub extern "C" fn hat_pats(max_lines: f64, limit: f64, dot: f64) -> i32 { unsafe
 /// Dò đường bao kín quanh điểm (xem hb.rs). Vùng nhập/xuất: glk_inp / glk_out
 #[no_mangle]
 pub extern "C" fn hb_find() -> i32 { unsafe { hb::find(&INP, &mut OUT); OUT.len() as i32 } }
+static mut GRAPHS: Vec<Option<hb::Graph>> = Vec::new();
+/// Dựng và giữ đồ thị của nhóm nét ở vùng nhập (cùng dạng hb_find, bỏ qua điểm và outer) → số thứ tự, -1: dữ liệu lạ
+#[no_mangle]
+pub extern "C" fn hb_build() -> i32 { unsafe { match hb::build(&INP) { None => -1, g => { GRAPHS.push(g); GRAPHS.len() as i32 - 1 } } } }
+/// Dò điểm trên đồ thị đang giữ; vùng nhập: các mã outer. Kết quả như hb_find
+#[no_mangle]
+pub extern "C" fn hb_ask(k: i32, px: f64, py: f64) -> i32 { unsafe { OUT.clear(); match GRAPHS.get(k as usize) { Some(Some(g)) => hb::ask(g, px, py, &INP, &mut OUT), _ => OUT.push(-1.0) } OUT.len() as i32 } }
+/// Bỏ một đồ thị đang giữ; -1: bỏ tất cả
+#[no_mangle]
+pub extern "C" fn hb_drop(k: i32) { unsafe { if k < 0 { GRAPHS = Vec::new(); } else if let Some(g) = GRAPHS.get_mut(k as usize) { *g = None; } } }
+
+/// Dấu FNV-1a của n byte đầu vùng nhập (hash ở js/hatch.js)
+#[no_mangle]
+pub extern "C" fn glk_fnv(n: usize) -> u32 { unsafe { let n = n.min(INP.len() * 8); core::slice::from_raw_parts(INP.as_ptr() as *const u8, n).iter().fold(0x811c9dc5u32, |h, &b| (h ^ b as u32).wrapping_mul(16777619)) } }
 
 static mut INP: Vec<f64> = Vec::new();
 static mut OUT: Vec<f64> = Vec::new();

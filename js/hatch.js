@@ -97,7 +97,9 @@
 
   /* ---------- Hình học đường bao ---------- */
   /** Chuỗi điểm (cung được chia nhỏ) của một vòng */
-  const loopPts = (loop) => {
+  let VC = null; // điểm chia của từng vòng, dùng chung trong một lượt sharing (không sửa mảng trả về)
+  const loopPts = (loop) => { if (!VC) return loopPtsOf(loop); let r = VC.get(loop); if (!r) VC.set(loop, r = loopPtsOf(loop)); return r; };
+  const loopPtsOf = (loop) => {
     const out = []; const n = loop.length;
     for (let i = 0; i < n; i++) {
       const p = loop[i], q = loop[(i + 1) % n];
@@ -350,8 +352,13 @@
   let PC = null; // nét của từng đối tượng, dùng chung cho mọi khung dò của một lần tìm (khối lớn: bung lại rất lâu)
   const primsOf = (e, doc) => { if (!PC) return E.prims(e, doc); let r = PC.get(e); if (!r) { r = E.prims(e, doc); PC.set(e, r); } return r; };
   let LC = null; // các nét nối khe đã tính (cùng danh sách đối tượng, cùng khe)
-  /** Nhiều lần dò liên tiếp mà đối tượng biên không đổi: tính nét và nét nối khe một lần */
-  function sharing(f) { if (PC) return f(); PC = new Map(); LC = []; try { return f(); } finally { PC = LC = null; } }
+  let BC = null; // đồ thị mặt đang giữ trong Rust (hb_build): [{ ents, doc, k, at, n }]
+  let KC = null; // dấu của các vòng (loopsKey): cùng mảng vòng thì cùng dấu
+  /** Nhiều lần dò liên tiếp mà đối tượng biên và các vòng không đổi: tính nét, nét nối khe, đồ thị mặt, dấu của vòng một lần */
+  function sharing(f) {
+    if (PC) return f(); PC = new Map(); LC = []; BC = []; KC = new Map(); VC = new Map();
+    try { return f(); } finally { if (BC.length) CAD.GL.GLK.ex.hb_drop(-1); PC = LC = BC = KC = VC = null; }
+  }
   function findBoundary(doc, pt, ents, opt) { return sharing(() => findGap(doc, pt, ents, opt)); }
   function findGap(doc, pt, ents, opt) {
     const tol = opt && opt.gap; if (!(tol > 0)) return findPlain(doc, pt, ents, opt);
@@ -431,22 +438,31 @@
       r *= 4;
     }
   }
-  /** Bước 2–8 của findBoundaryIn bằng Rust (rust/glkern/src/hb.rs, trùng từng bit). undefined: chưa nạp / dữ liệu lạ → JS làm */
-  function boundaryRS(pt, prims, ents, outer) {
-    if (!rsReady()) return undefined; const X = CAD.GL.GLK.ex;
+  /** Bước 2–8 của findBoundaryIn bằng Rust (rust/glkern/src/hb.rs, trùng từng bit). undefined: chưa nạp / dữ liệu lạ → JS làm.
+   *  Nhóm nét vừa phải: Rust giữ đồ thị mặt tới hết lượt sharing, điểm sau trên cùng nhóm đối tượng chỉ còn phải hỏi (at: prims rỗng) */
+  const KEEP = 200000, kept = (ents, doc) => (BC && BC.find((x) => x.doc === doc && x.ents.length === ents.length && x.ents.every((e, i) => e === ents[i]))) || null;
+  function boundaryRS(pt, prims, ents, outer, doc, had) {
+    if (!rsReady()) return undefined; const X = CAD.GL.GLK.ex; let m, code = had && had.code;
     // mã nguồn: chỉ số đối tượng đầu tiên có id đó (-1: không có id) — cùng phép so như Set các id của JS
-    const code = new Map(); ents.forEach((e, i) => { if (e.id != null && !code.has(e.id)) code.set(e.id, i); });
+    if (!code) { code = new Map(); ents.forEach((e, i) => { if (e.id != null && !code.has(e.id)) code.set(e.id, i); }); }
     const cs = (id) => (id == null ? -1 : code.has(id) ? code.get(id) : -1);
-    const oc = outer ? outer.map((id) => (code.has(id) ? code.get(id) : -2)) : [];
-    const n = prims.length, len = 4 + 8 * n + oc.length; const ptr = X.glk_inp(len); const D = new Float64Array(X.memory.buffer, ptr, len);
-    D[0] = pt.x; D[1] = pt.y; D[2] = n; D[3] = oc.length; let o = 4;
-    for (const P of prims) {
-      if (P.k === 'L') { D[o] = 0; D[o + 1] = cs(P.src); D[o + 2] = P.a.x; D[o + 3] = P.a.y; D[o + 4] = P.b.x; D[o + 5] = P.b.y; D[o + 6] = 0; D[o + 7] = 0; }
-      else { D[o] = 1; D[o + 1] = cs(P.src); D[o + 2] = P.c.x; D[o + 3] = P.c.y; D[o + 4] = P.r; D[o + 5] = P.a1; D[o + 6] = P.a2; D[o + 7] = P.full ? 1 : 0; }
-      o += 8;
+    const oc = outer ? outer.map((id) => (code.has(id) ? code.get(id) : -2)) : [], put = (h) => { const p = X.glk_inp(oc.length); new Float64Array(X.memory.buffer, p, oc.length).set(oc); return X.hb_ask(h.k, pt.x, pt.y); };
+    if (had) m = put(had);
+    else {
+      const n = prims.length, len = 4 + 8 * n + oc.length; const ptr = X.glk_inp(len); const D = new Float64Array(X.memory.buffer, ptr, len);
+      D[0] = pt.x; D[1] = pt.y; D[2] = n; D[3] = oc.length; let o = 4;
+      for (const P of prims) {
+        if (P.k === 'L') { D[o] = 0; D[o + 1] = cs(P.src); D[o + 2] = P.a.x; D[o + 3] = P.a.y; D[o + 4] = P.b.x; D[o + 5] = P.b.y; D[o + 6] = 0; D[o + 7] = 0; }
+        else { D[o] = 1; D[o + 1] = cs(P.src); D[o + 2] = P.c.x; D[o + 3] = P.c.y; D[o + 4] = P.r; D[o + 5] = P.a1; D[o + 6] = P.a2; D[o + 7] = P.full ? 1 : 0; }
+        o += 8;
+      }
+      for (const c of oc) D[o++] = c;
+      if (BC && n <= KEEP && X.hb_build) {
+        const k = X.hb_build(); if (k < 0) return undefined; const h = { ents: ents.slice(), doc, code, k, n }; BC.push(h);
+        while (BC.length > 1 && BC.reduce((t, x) => t + x.n, 0) > KEEP) X.hb_drop(BC.shift().k); m = put(h);
+      } else m = X.hb_find();
     }
-    for (const c of oc) D[o++] = c;
-    const m = X.hb_find(); const R = new Float64Array(X.memory.buffer, X.glk_out(), m);
+    const R = new Float64Array(X.memory.buffer, X.glk_out(), m);
     if (R[0] < 0) return undefined; if (R[0] === 0) return null;
     let k = 1; const nl = R[k++], loops = [];
     for (let i = 0; i < nl; i++) { const c = R[k++], L = []; for (let j = 0; j < c; j++) { L.push({ x: R[k], y: R[k + 1], b: R[k + 2] }); k += 3; } loops.push(L); }
@@ -462,6 +478,7 @@
   const rsReady = () => { const GLK = CAD.GL && CAD.GL.GLK, X = GLK && GLK.ex; return !!(findBoundary.rs !== false && X && GLK.use && X.hb_find); };
   function findIn(doc, pt, ents, opt) {
     const outer = opt && opt.outer && opt.outer.length ? opt.outer : null; // mặt cắt liên kết: vùng phải có đủ các đối tượng bao ngoài cũ
+    if (!(opt && opt.outline) && rsReady()) { const h = kept(ents, doc); if (h) return boundaryRS(pt, null, ents, outer, doc, h); }
     // 1. Thu thập nguyên thủy
     const prims = [];
     for (const e of ents) for (const P0 of primsOf(e, doc)) {
@@ -472,7 +489,7 @@
     }
     const lim = rsReady() ? findBoundary.MAXP_RS : findBoundary.MAXP;
     if (prims.length > lim) { findBoundary.tooBig = prims.length; return null; } // quá lớn: dừng (trước đây treo / hết bộ nhớ)
-    if (!(opt && opt.outline)) { const r = boundaryRS(pt, prims, ents, outer); if (r !== undefined) return r; }
+    if (!(opt && opt.outline)) { const r = boundaryRS(pt, prims, ents, outer, doc); if (r !== undefined) return r; }
     const pb = prims.map((P) => P.k === 'L' ? { minx: Math.min(P.a.x, P.b.x), maxx: Math.max(P.a.x, P.b.x), miny: Math.min(P.a.y, P.b.y), maxy: Math.max(P.a.y, P.b.y) } : { minx: P.c.x - P.r, maxx: P.c.x + P.r, miny: P.c.y - P.r, maxy: P.c.y + P.r });
     // 2. Cắt tại giao điểm
     const cuts = prims.map(() => []);
@@ -693,7 +710,9 @@
   E.TYPE_NAMES.hatch = 'Mặt cắt (Hatch)';
 
   /* ---------- Mặt cắt liên kết: tự dò lại đường bao khi đối tượng biên thay đổi ---------- */
-  const hash = (str) => { let h1 = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h1 ^= str.charCodeAt(i); h1 = Math.imul(h1, 16777619); } return (h1 >>> 0).toString(36) + ':' + str.length; };
+  const TE = typeof TextEncoder === 'undefined' ? null : new TextEncoder();
+  /** Dấu FNV-1a của chuỗi. Chuỗi dài toàn ký tự ASCII: tính bằng Rust (glk_fnv), kết quả như nhau */
+  const hash = (str) => { const n = str.length, g = n > 160 && TE && CAD.GL && CAD.GL.GLK, X = g && g.use && g.ex; if (X && X.glk_fnv) { const at = X.glk_inp((n + 7) >> 3), w = TE.encodeInto(str, new Uint8Array(X.memory.buffer, at, n)); if (w.read === n && w.written === n) return (X.glk_fnv(n) >>> 0).toString(36) + ':' + n; } let h1 = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h1 ^= str.charCodeAt(i); h1 = Math.imul(h1, 16777619); } return (h1 >>> 0).toString(36) + ':' + str.length; };
   const geomKey = (e) => { const o = Object.assign({}, e); delete o.id; delete o.bk; delete o.et; delete o.color; delete o.tr; delete o.lt; delete o.lw; delete o.layer; delete o.lts; return JSON.stringify(o); };
   /** Dấu nhận biết hình của định nghĩa khối (kể cả khối lồng); nhớ lại tới khi doc.blockVer đổi */
   const blkKeys = new WeakMap();
@@ -708,7 +727,7 @@
   const srcIds = (a) => [...new Set([...(a.src || []), ...(a.sel || [])])];
   /** Đối tượng biên bắt buộc và đối tượng chỉ góp đảo sâu, chữ (opt: mất đi thì bỏ qua, không mất liên kết) */
   const linkEnts = (a, byId) => [...srcIds(a).map((id) => byId.get(id)), ...(a.opt || []).map((id) => byId.get(id)).filter(Boolean)];
-  const loopsKey = (h) => hash(JSON.stringify(h.loops));
+  const loopsKey = (h) => { let k = KC && KC.get(h.loops); if (!k) { k = hash(JSON.stringify(h.loops)); if (KC) KC.set(h.loops, k); } return k; };
   /** Ghi dấu hiện trạng (biên + mặt cắt) sau khi tạo/cập nhật */
   function stampAssoc(h, byId, doc) {
     const a = h.assoc; if (!a) return h;
@@ -976,5 +995,5 @@
     return res;
   }
 
-  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, sharing, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

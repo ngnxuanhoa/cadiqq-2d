@@ -5429,6 +5429,38 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!off, `khối phóng lệch: cung chia nhỏ như bản JS cũ (${off}/${cnt})`);
   }
+  // 1.6.91: mở bản vẽ nhiều mặt cắt liên kết: dò nhiều điểm trên cùng nhóm nét dùng chung đồ thị (hb_build / hb_ask), dấu FNV bằng Rust, xếp thứ tự vẽ
+  {
+    console.log('— 1.6.91: dò nhiều điểm trên một đồ thị, dấu FNV, thứ tự vẽ');
+    const H = CAD.Hatch, K = CAD.GL.GLK, X = K.ex, P = (x, y) => ({ x, y }); let sd = +process.env.CQ_SEED || 91; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pt = () => P(rnd() * 100, rnd() * 100);
+    const NT = +process.env.CQ_N || 60, js = (r) => (r ? JSON.stringify([r.loops, r.src, r.outer, r.area, r.deep, r.all, r.opt, r.gap, r.ptsBox]) : 'null'); let bad = 0, hit = 0, n = 0, builds = 0, finds = 0;
+    const kx = K.ex; K.ex = Object.assign({}, kx, { hb_build: () => { builds++; return kx.hb_build(); }, hb_ask: (...a) => { finds++; return kx.hb_ask(...a); } });
+    try {
+      for (let t = 0; t < NT; t++) {
+        const d = new CAD.Doc(); CAD.curDoc = d; ctx.CAD.curDoc = d;
+        for (let i = 6 + ri(16); i--;) { const k = ri(4); d.add(k === 0 ? { type: 'circle', c: pt(), r: 2 + rnd() * 30, layer: '0' } : k === 1 ? { type: 'arc', c: pt(), r: 2 + rnd() * 30, a1: rnd() * 6, a2: rnd() * 6, layer: '0' } : k === 2 ? { type: 'line', p1: pt(), p2: pt(), layer: '0' } : { type: 'pline', closed: true, pts: Array.from({ length: 3 + ri(4) }, () => Object.assign(pt(), { b: rnd() < 0.3 ? rnd() - 0.5 : 0 })), layer: '0' }); }
+        const L = d.model.slice(), Q = Array.from({ length: 8 }, () => [pt(), Object.assign({}, rnd() < 0.3 ? { gap: 1 + rnd() * 3 } : {}, rnd() < 0.4 ? { outer: [L[ri(L.length)].id] } : {})]);
+        const one = Q.map(([p, o]) => js(H.findRegion(d, p, L, o))), b0 = builds, many = H.sharing(() => Q.map(([p, o]) => js(H.findRegion(d, p, L, o)))); n += Q.length;
+        if (builds - b0 > 1 + new Set(Q.map((q) => q[1].gap).filter(Boolean)).size) bad++; one.forEach((a, i) => { if (a !== 'null') hit++; if (a !== many[i]) bad++; });
+        if (t % 6 === 0) { H.findBoundary.rs = false; try { Q.forEach(([p, o], i) => { if (js(H.findRegion(d, p, L, o)) !== one[i]) bad++; }); } finally { delete H.findBoundary.rs; } }
+      }
+    } finally { K.ex = kx; }
+    X.glk_inp(0); X.hb_ask(0, 0, 0); const gone = new Float64Array(X.memory.buffer, X.glk_out(), 1)[0] === -1;
+    ok(!bad && hit > n / 4 && finds > builds && gone, `${n} điểm: dùng chung đồ thị trùng với dò riêng từng điểm và bản JS (${hit} điểm có vùng, ${builds} lần dựng / ${finds} lần hỏi)`, JSON.stringify([bad, hit, n, builds, finds, gone]));
+    let hb = 0; for (let t = 0; t < 40; t++) { // tên khối có dấu: chuỗi không thuần ASCII phải quay về JS
+      const d = new CAD.Doc(); CAD.curDoc = d; ctx.CAD.curDoc = d; const nm = t % 2 ? 'KHỐI É' + 'Ầ'.repeat(ri(90)) : 'K' + 'x'.repeat(ri(200)); d.blocks[nm.toUpperCase()] = { name: nm, base: P(0, 0), ents: [{ type: 'circle', c: P(0, 0), r: 5, layer: '0' }] }; const e = d.add({ type: 'insert', name: nm, p: pt(), rot: 0, sx: 1, sy: 1, layer: '0' });
+      const h = { type: 'hatch', pat: 'SOLID', loops: [Array.from({ length: 3 + ri(60) }, () => Object.assign(pt(), { b: 0 }))], assoc: { seeds: [], outer: [], src: [e.id], sel: [] } }, by = new Map([[e.id, e]]), go = (u) => { const w = K.use; K.use = u; try { H.stampAssoc(h, by, d); return h.assoc.sig + h.assoc.hs; } finally { K.use = w; } }; if (go(true) !== go(false)) hb++;
+    }
+    ok(!hb, 'dấu của biên và của vòng: Rust trùng JS, kể cả tên khối có dấu', hb);
+    let sb = 0, moved = 0; for (let t = 0; t < 12; t++) { // SORTENTSTABLE: so với cách xếp cũ (bảng khoá theo handle, xếp ổn định)
+      const d = new CAD.Doc(); CAD.curDoc = d; ctx.CAD.curDoc = d; const N = 20 + ri(200); for (let i = 0; i < N; i++) d.add({ type: 'line', p1: P(i, 0), p2: P(i, 1), layer: '0' });
+      const s = CAD.DXF.save2018(d).split(/\r?\n/), hs = []; for (let i = 0; i < s.length; i++) if (s[i] === 'LINE' && s[i - 1].trim() === '0') { let j = i + 1; while (s[j].trim() !== '5') j += 2; hs.push(s[j + 1].trim()); }
+      const key = hs.map((h) => parseInt(h, 16)), rec = ['  0', 'SORTENTSTABLE', '  5', 'FFFFF0', '100', 'AcDbSortentsTable']; for (let i = 0; i < N; i++) if (rnd() < 0.6) { const k = rnd() < 0.3 ? i : ri(N); key[i] = parseInt(hs[k], 16); rec.push('331', hs[i], '  5', hs[k]); }
+      const o = s.findIndex((x, i) => x === 'OBJECTS' && s[i - 1].trim() === '2'), end = s.findIndex((x, i) => i > o && x === 'ENDSEC'); s.splice(end - 1, 0, ...rec);
+      const want = key.map((k, i) => [k, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[1]).join(), q = new CAD.Doc(); CAD.DXF.load(q, s.join('\r\n')); const got = q.model.map((e) => Math.round(e.p1.x)).join(); if (got !== want) sb++; if (want !== key.map((_, i) => i).join()) moved++;
+    }
+    ok(!sb && moved === 12, 'thứ tự vẽ đọc từ SORTENTSTABLE đúng như cách xếp cũ (12 bản vẽ ngẫu nhiên)', JSON.stringify([sb, moved]));
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

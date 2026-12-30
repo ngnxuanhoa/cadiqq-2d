@@ -446,9 +446,20 @@
   /** Thứ tự vẽ (DRAWORDER của AutoCAD, SORTENTSTABLE): đối tượng vẽ theo "handle sắp xếp" tăng dần → xếp lại danh sách */
   function sortEnts(doc, r, hmap) {
     const T = (r.tblObjs || []).filter((o) => o.type === 'SORTENTSTABLE' && o.g.some((x) => x[0] === 331)); if (!T.length) return; const num = (v) => parseInt(String(v).trim(), 16), K = new Map();
-    for (const o of T) { let e = null; for (const [c, v] of o.g) { if (c === 331) e = String(v).trim().toUpperCase(); else if (c === 5 && e) { const k = num(v); if (k > 0 && k !== num(e)) K.set(e, k); e = null; } } } if (!K.size) return;
-    const key = new Map(); for (const [h, e] of hmap) key.set(e, K.get(h) || parseInt(h, 16));
-    for (const L of [doc.model, ...doc.layouts.map((l) => l.ents)]) { let last = -1, ch = false, pv = -1; const A = L.map((e, i) => { const k = key.has(e) ? (last = key.get(e)) : last; if (k < pv) ch = true; pv = k; return [k, i, e]; }); if (!ch) continue; A.sort((a, b) => a[0] - b[0] || a[1] - b[1]); A.forEach((x, i) => { L[i] = x[2]; }); }
+    for (const o of T) { let e = null; for (const [c, v] of o.g) { if (c === 331) e = String(v).trim().toUpperCase(); else if (c === 5 && e) { if (v !== e) { const k = num(v); if (k > 0 && k !== num(e)) K.set(e, k); } e = null; } } } if (!K.size) return;
+    // hmap được ghi theo đúng thứ tự thêm vào danh sách → đi song song, không cần bảng băm theo đối tượng; chỗ nào lệch thì mới lập bảng cho phần còn lại
+    const hs = [...hmap.keys()], es = [...hmap.values()], N = es.length, of = (h) => K.get(h) || parseInt(h, 16), left = []; let j = 0, key = null;
+    const Ls = [doc.model, ...doc.layouts.map((l) => l.ents)], Q = Ls.map((L) => {
+      const A = new Float64Array(L.length); for (let i = 0; i < L.length; i++) { const e = L[i]; let m = j; while (m < N && m < j + 8 && es[m] !== e) m++; if (m >= N || es[m] !== e) { A[i] = NaN; continue; } while (j < m) left.push(j++); A[i] = of(hs[j++]); } return A;
+    });
+    while (j < N) left.push(j++); if (left.length) { key = new Map(); for (const k of left) key.set(es[k], of(hs[k])); }
+    Ls.forEach((L, q) => {
+      const A = Q[q], n = L.length; let last = -1, ch = false, pv = -1, top = 0;
+      for (let i = 0; i < n; i++) { let k = A[i]; if (k !== k) { const v = key ? key.get(L[i]) : undefined; k = v === undefined ? last : v; } last = k; A[i] = k; if (k < pv) ch = true; pv = k; if (k > top) top = k; }
+      if (!ch) return; const O = L.slice(), W = n + 1;
+      if ((top + 2) * W < Number.MAX_SAFE_INTEGER) { for (let i = 0; i < n; i++) A[i] = (A[i] + 1) * W + i; A.sort(); for (let i = 0; i < n; i++) L[i] = O[A[i] % W]; return; } // khoá và vị trí gộp trong một số: xếp số thuần
+      const I = Array.from(A, (_, i) => i).sort((x, y) => A[x] - A[y] || x - y); for (let i = 0; i < n; i++) L[i] = O[I[i]];
+    });
   }
   /** Tra tên theo handle: kiểu MLEADER, kiểu chữ, khối, nhãn thuộc tính của khối */
   function handleNames(r) {
@@ -1341,8 +1352,10 @@
     const H = CAD.Hatch;
     const per = N.loopsH.map((hs) => hs.map(get));
     if (per.some((os, i) => !CAD.Hatch.isText(e.loops[i]) && os.some((o) => !o)) || !per.some((os) => os.length)) return; // thiếu đối tượng biên → mặt cắt thường
-    H.assocFrom(e, per.map((os) => os.filter(Boolean)), N.seeds, byId, doc, seen);
-    if (e.assoc && e.assoc.src.some((id) => /^(insert|region)$/.test((byId.get(id) || {}).type))) H.fillIslands(e, byId, doc); // đảo của khối đã được tô: thêm điểm chọn trong đảo
+    H.sharing(() => {
+      H.assocFrom(e, per.map((os) => os.filter(Boolean)), N.seeds, byId, doc, seen);
+      if (e.assoc && e.assoc.src.some((id) => /^(insert|region)$/.test((byId.get(id) || {}).type))) H.fillIslands(e, byId, doc); // đảo của khối đã được tô: thêm điểm chọn trong đảo
+    });
   }
   /** Nối mặt cắt vừa đọc với đối tượng biên. get: handle → đối tượng trong cùng danh sách; map(): id → đối tượng; seen: bảng nét các đối tượng biên, dùng chung cho cả danh sách */
   function linkHatch(e, get, map, doc, seen) {
