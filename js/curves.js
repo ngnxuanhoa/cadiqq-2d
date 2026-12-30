@@ -404,16 +404,6 @@
   function tailSpline(s, end, R) { const r = curSp(pack([6, end ? 1 : 0, R], s)); return r && Object.assign({ type: 'spline' }, r); }
   /** Spline kéo dài thêm h (tham số) ở một đầu */
   function growSpline(s, end, h) { const r = curSp(pack([7, end ? 1 : 0, h], s)); if (!r) return null; const c = dropFit(E.clone(s)); delete c.w; delete c.periodic; return Object.assign(c, r); }
-  /** Phần kéo dài ngầm của cạnh cắt e, đủ dài để đi hết vùng box: các đối tượng không có id */
-  function implied(e, box) {
-    const far = (p) => 1.01 * Math.hypot(Math.max(Math.abs(box.minx - p.x), Math.abs(box.maxx - p.x)), Math.max(Math.abs(box.miny - p.y), Math.abs(box.maxy - p.y))) + 1e-9;
-    const ray = (a, b) => { const l = G.dist(a, b); return l > 1e-12 ? [{ type: 'line', p1: { x: b.x, y: b.y }, p2: G.add(b, G.mul(G.sub(b, a), far(b) / l)) }] : []; }, rest = (c, r, a1, a2) => (TAU - G.sweep(a1, a2) > 1e-9 ? [{ type: 'arc', c, r, a1: a2, a2: a1 }] : []);
-    if (e.type === 'line') return [...ray(e.p1, e.p2), ...ray(e.p2, e.p1)]; if (e.type === 'arc') return rest(e.c, e.r, e.a1, e.a2);
-    if (e.type === 'ellipse') return eFull(e) ? [] : [Object.assign(E.clone(e), { id: undefined, t1: e.t2, t2: e.t1 })];
-    if (e.type === 'spline') return sClosedGeom(e) ? [] : [false, true].map((z) => tailSpline(e, z, far(sPt(e, sDom(e)[z ? 1 : 0])))).filter(Boolean);
-    if (e.type === 'pline' && !e.closed) { const Z = E.plineSegs(e); if (!Z.length) return []; const a = Z[0], b = Z[Z.length - 1]; return [...(a.k === 'L' ? ray(a.b, a.a) : rest(a.c, a.r, a.a1, a.a2)), ...(b.k === 'L' ? ray(b.a, b.b) : rest(b.c, b.r, b.a1, b.a2))]; }
-    return [];
-  }
   /** FILLET, CHAMFER giữa hai đường bất kỳ: a, b: { e, pt, p1?, p2? } (p1, p2: cạnh thẳng của đa tuyến) → vùng xuất */
   function corner(op, a, b, d1, d2) {
     const bx = [a, b].reduce((q, o) => { const c = o.p1 ? { minx: Math.min(o.p1.x, o.p2.x), miny: Math.min(o.p1.y, o.p2.y), maxx: Math.max(o.p1.x, o.p2.x), maxy: Math.max(o.p1.y, o.p2.y) } : E.bbox(o.e); return G.bboxUnion(q, c); }, G.bboxEmpty());
@@ -514,7 +504,7 @@
     const R = cur(N), out = []; let i = 1; for (let k = R[0] || 0; k--;) { const o = { i: R[i++], pts: [], closed: !!R[i++], from: [] }; for (let n = R[i++]; n--;) o.from.push(R[i++]); for (let n = R[i++]; n--; i += 5) o.pts.push(W.set({ x: R[i], y: R[i + 1], b: R[i + 2] }, R[i + 3], R[i + 4])); out.push(o); } return out;
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
-  Object.assign(CV, { uniteAll, exact, tailSpline, growSpline, implied, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
+  Object.assign(CV, { packItem: item, sizeOf, uniteAll, exact, tailSpline, growSpline, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
   Object.assign(CV, { nearSegs, kern: call, ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */

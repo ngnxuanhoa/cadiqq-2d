@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.102** (30/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.103** (30/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.102** | 30/12/2026 | TRIM, EXTEND xem trước khi rê chuột: phần sẽ bị cắt mờ đi, phần sẽ nối thêm hiện ngay, giữ Shift thì xem thao tác ngược lại; đối tượng dài trên bản vẽ lớn cắt nhanh hơn; sửa lỗi kéo dài cạnh cung của đa tuyến có khi làm mất cung |
+| **1.6.103** | 30/12/2026 | TRIM, EXTEND với Edge = Extend tính bằng Rust: bản vẽ 158.000 đối tượng bấm một lần còn 0,1–0,4 giây (trước 1,5–6,6 giây), hình xem trước hiện sau 0,15–0,8 giây |
+| 1.6.102 | 30/12/2026 | TRIM, EXTEND xem trước khi rê chuột: phần sẽ bị cắt mờ đi, phần sẽ nối thêm hiện ngay, giữ Shift thì xem thao tác ngược lại; đối tượng dài trên bản vẽ lớn cắt nhanh hơn; sửa lỗi kéo dài cạnh cung của đa tuyến có khi làm mất cung |
 | 1.6.101 | 30/12/2026 | Mẫu tô nạp từ tệp .pat lưu ra DWG, DXF là loại Custom như AutoCAD 2027; mẫu Custom trong tệp AutoCAD giữ đúng loại khi lưu |
 | 1.6.100 | 30/12/2026 | Màu nền của mẫu tô; tô và sửa mẫu do người dùng đặt bước nét (User defined, một hoặc hai chiều) trong HATCH, HATCHEDIT và bảng thuộc tính; lưu, đọc như AutoCAD 2027 |
 | 1.6.99 | 30/12/2026 | Kiểu chữ SHX viết dọc (Vertical) trong STYLE: TEXT, thuộc tính và MTEXT (mỗi dòng một cột) hiện như AutoCAD 2027; sửa lỗi kiểu chữ dọc trong DWG bị bỏ khi mở; chữ căn giữa, căn phải trong DWG do CADIQQ lưu hiện đúng chỗ trong AutoCAD |
@@ -164,7 +165,7 @@ Tiến trình chuyển sang Rust (các phần tính toán chính đã xong; còn
 ## 4. Hiệu năng
 
 - Bản vẽ được vẽ một lần vào ảnh đệm; di chuột chỉ vẽ lại con trỏ, nét bắt điểm và hình xem trước.
-- **Xem trước TRIM, EXTEND** dùng đúng phép tính của lúc bấm, tính từng lát tối đa khoảng 8 ms nên không giữ con trỏ lại: bản vẽ 158.000 đối tượng, 99% đối tượng có hình trong 36 ms. Edge = Extend phải xét phần kéo dài của mọi đối tượng nên trên bản vẽ lớn hình hiện sau 0,4 tới vài giây dừng chuột.
+- **Xem trước TRIM, EXTEND** dùng đúng phép tính của lúc bấm, tính từng lát tối đa khoảng 8 ms nên không giữ con trỏ lại: bản vẽ 158.000 đối tượng, 99% đối tượng có hình trong 36 ms. Edge = Extend phải xét phần kéo dài của mọi đối tượng: tính bằng Rust, trên bản vẽ đó hình hiện sau 0,15–0,8 giây.
 - Khi kéo (pan) hoặc lăn chuột (zoom), ảnh đệm được dịch/phóng ngay; dừng tay 0,15 giây thì vẽ lại sắc nét.
 - Nét mảnh cùng màu/kiểu được gộp thành một lần vẽ theo điểm ảnh màn hình; khối (block) lồng nhau được bung một lần và lưu sẵn khung bao.
 - Canvas chính dùng chế độ độ trễ thấp (desynchronized): hình đưa thẳng lên màn hình nên dấu cộng bám sát chuột hơn.

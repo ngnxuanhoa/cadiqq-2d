@@ -14,7 +14,8 @@ fn sweep(a: f64, b: f64) -> f64 { let s = norm_ang(b - a); if s < 1e-12 { TAU } 
 fn near_p(t: f64, sw: f64) -> f64 { if t <= sw { t } else if t - sw < TAU - t { sw } else { 0.0 } }
 
 /// Elip: tâm, trục đơn vị u, bán trục a, b, tham số đầu o, góc quét, đủ vòng
-struct El { c: P, u: P, a: f64, b: f64, o: f64, sw: f64, full: bool }
+#[derive(Clone)]
+pub struct El { pub c: P, pub u: P, pub a: f64, pub b: f64, pub o: f64, pub sw: f64, pub full: bool }
 impl El {
     fn v(&self) -> P { p(-self.u.y, self.u.x) }
     fn at(&self, t: f64) -> P { let (ca, sb, v) = (self.a * cos(t), self.b * sin(t), self.v()); p(self.c.x + self.u.x * ca + v.x * sb, self.c.y + self.u.y * ca + v.y * sb) }
@@ -30,16 +31,20 @@ impl El {
         if !full { for z in [t0, t0 + sw] { if dd(z) <= dd(t) { t = z; } } } norm_ang(t)
     }
 }
-enum Kd { L { a: P, b: P, d: P, l: f64 }, A { c: P, r: f64, o: f64, sw: f64, full: bool }, E(El), S { s: Rc<Sp>, u: (f64, f64), p: [P; 2], d: [P; 2], full: bool } }
+pub enum Kd { L { a: P, b: P, d: P, l: f64 }, A { c: P, r: f64, o: f64, sw: f64, full: bool }, E(El), S { s: Rc<Sp>, u: (f64, f64), p: [P; 2], d: [P; 2], full: bool } }
 /// Một đường: tham số t chạy trên cả phần kéo dài (đường thẳng, cả vòng tròn / elip, spline nối thêm đoạn thẳng theo tiếp tuyến)
-struct Item { k: Kd, lo: f64, hi: f64 }
+pub struct Item { k: Kd, lo: f64, hi: f64 }
 impl Item {
-    fn read(r: &mut Rd, cache: &mut Cache) -> Option<Item> {
+    pub fn line(a: P, b: P) -> Item { let l = dist(a, b); Item { k: Kd::L { a, b, d: mul(sub(b, a), 1.0 / l), l }, lo: 0.0, hi: l } }
+    pub fn circle(c: P, r: f64) -> Item { Item { k: Kd::A { c, r, o: 0.0, sw: TAU, full: true }, lo: 0.0, hi: TAU } }
+    pub fn ellipse(e: El) -> Item { Item { lo: 0.0, hi: e.sw, k: Kd::E(e) } }
+    pub fn spline(s: Rc<Sp>, c: bool) -> Item { let u = s.dom(); let q = [s.at(u.0), s.at(u.1)]; Item { k: Kd::S { u, p: q, d: [s.d1(u.0), s.d1(u.1)], full: c || eq(q[0], q[1], 1e-9), s }, lo: u.0, hi: u.1 } }
+    pub fn read(r: &mut Rd, cache: &mut Cache) -> Option<Item> {
         Some(match r.n()? as u8 {
-            0 => { let (a, b) = (r.p()?, r.p()?); let l = dist(a, b); Item { k: Kd::L { a, b, d: mul(sub(b, a), 1.0 / l), l }, lo: 0.0, hi: l } }
+            0 => Item::line(r.p()?, r.p()?),
             1 => { let (c, rr, o, sw, full) = (r.p()?, r.n()?, r.n()?, r.n()?, r.n()? != 0.0); Item { k: Kd::A { c, r: rr, o, sw, full }, lo: 0.0, hi: sw } }
             2 => { let e = El { c: r.p()?, u: r.p()?, a: r.n()?, b: r.n()?, o: r.n()?, sw: r.n()?, full: r.n()? != 0.0 }; Item { lo: 0.0, hi: e.sw, k: Kd::E(e) } }
-            3 => { let c = r.n()? != 0.0; let s = r.spc(cache)?; let u = s.dom(); let q = [s.at(u.0), s.at(u.1)]; Item { k: Kd::S { u, p: q, d: [s.d1(u.0), s.d1(u.1)], full: c || eq(q[0], q[1], 1e-9), s }, lo: u.0, hi: u.1 } }
+            3 => { let c = r.n()? != 0.0; Item::spline(r.spc(cache)?, c) }
             _ => return None,
         })
     }
@@ -67,7 +72,7 @@ impl Item {
     }
 }
 /// Giao điểm chính xác của đường a với b, xuất phát từ giao điểm dây cung q; không hội tụ gần q thì trả lại q. ent: b là đối tượng (không phải cạnh nguyên thuỷ)
-fn exact(i: &Item, j: &Item, q: P, sz: f64, ent: bool) -> P {
+pub fn exact(i: &Item, j: &Item, q: P, sz: f64, ent: bool) -> P {
     let mut t = i.near(q); let mut w = if let Kd::L { .. } = j.k { dot(sub(q, j.pt(0.0)), j.d(0.0)) } else { j.near(q) };
     for _ in 0..40 {
         let (a, b) = (i.pt(t), j.pt(w)); let r = sub(b, a); let (u, v) = (i.d(t), j.d(w)); let dt = u.x * v.y - u.y * v.x; if hypot(r.x, r.y) <= 1e-13 * sz || !(dt.abs() > 1e-14 * len(u) * len(v)) { break; }
@@ -76,7 +81,7 @@ fn exact(i: &Item, j: &Item, q: P, sz: f64, ent: bool) -> P {
     let a = i.pt(t); if dist(a, j.pt(w)) < 1e-9 * sz && dist(a, q) < sz * 2e-3 { a } else if ent { q } else { refine(i, j, q, sz) }
 }
 /// Tinh chỉnh giao điểm gần đúng bằng cách chiếu luân phiên
-fn refine(i: &Item, j: &Item, q: P, sz: f64) -> P {
+pub fn refine(i: &Item, j: &Item, q: P, sz: f64) -> P {
     let on = |x: P| match &j.k { Kd::L { a, b, .. } => { let e = sub(*b, *a); let l2 = dot(e, e); lerp(*a, *b, if l2 < 1e-9 { 0.0 } else { dot(sub(x, *a), e) / l2 }) } Kd::A { c, r, .. } => polar(*c, ang(*c, x), *r), _ => j.proj(x) };
     let mut x = q; for _ in 0..60 { let a = i.proj(x); let b = on(a); let m = p((a.x + b.x) / 2.0, (a.y + b.y) / 2.0); if dist(a, b) < 1e-12 || dist(m, x) < 1e-13 { x = a; break; } x = m; } if dist(x, q) < sz * 1e-3 { x } else { q }
 }
@@ -153,7 +158,7 @@ impl Tail {
     fn b(&self, a: f64, b: f64) -> P { let Tail(q, d, f) = self; p(q.x + d.x * (a + b) / 2.0 + f.x * a * b / 2.0, q.y + d.y * (a + b) / 2.0 + f.y * a * b / 2.0) }
 }
 /// Phần kéo dài của spline cho tới khi ra xa đầu mút hơn r (spline bậc 2, tham số h)
-fn tail(s: &Sp, end: bool, r: f64) -> Option<Sp> {
+pub fn tail(s: &Sp, end: bool, r: f64) -> Option<Sp> {
     let t = Tail::of(s, end)?; let mut h = r / len(t.1) / 64.0; let out = |x: f64| { let d = sub(t.b(x, x), t.0); hypot(d.x, d.y) >= r && d.x * (t.1.x + t.2.x * x) + d.y * (t.1.y + t.2.y * x) > 0.0 };
     for _ in 0..200 { if out(h) { break; } h *= 1.5; } let (mut k, mut c, mut a) = (vec![0.0; 3], vec![t.b(0.0, 0.0)], 0.0); for i in (0..8).rev() { let b = h / (1 << i) as f64; c.extend([t.b(a, b), t.b(b, b)]); k.extend([b, b]); a = b; } k.push(h); Some(Sp::new(2, k, c, None))
 }

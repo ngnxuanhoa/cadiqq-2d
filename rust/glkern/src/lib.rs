@@ -17,6 +17,7 @@ mod geo;
 mod fitc;
 mod gpl;
 mod hb;
+mod imp;
 mod off;
 mod plc;
 mod ovk;
@@ -24,6 +25,12 @@ mod cur;
 mod near;
 mod spl;
 
+/// Phần kéo dài ngầm của cạnh cắt, cạnh biên (xem imp.rs). imp_load: 1 = nhận được; imp_ask: độ dài vùng xuất
+#[no_mangle]
+pub extern "C" fn imp_load() -> i32 { unsafe { imp::load(&INP, IMP.get_or_insert_with(Default::default)) as i32 } }
+#[no_mangle]
+pub extern "C" fn imp_ask() -> i32 { unsafe { match &mut IMP { Some(s) => imp::ask(&INP, &mut OUT, s), None => OUT.clear() } OUT.len() as i32 } }
+static mut IMP: Option<imp::Store> = None;
 /// Thuật toán spline (xem spl.rs). Vùng nhập/xuất: glk_inp / glk_out
 #[no_mangle]
 pub extern "C" fn spl_run() -> i32 { unsafe { spl::run(&INP, &mut OUT, &mut SPL_LAST); OUT.len() as i32 } }

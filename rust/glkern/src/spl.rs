@@ -35,7 +35,7 @@ impl Sp {
             let mut us = Vec::with_capacity(kn.len() * per + 1); for w in kn.windows(2) { for j in 0..per { us.push(w[0] + (w[1] - w[0]) * j as f64 / per as f64); } } us.push(b); let ps = us.iter().map(|&u| self.at(u)).collect(); (us, ps)
         })
     }
-    fn bbox(&self) -> [f64; 4] { let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]; for q in &self.samples().1 { b = [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]; } b }
+    pub fn bbox(&self) -> [f64; 4] { let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]; for q in &self.samples().1 { b = [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]; } b }
     /// Tham số gần điểm q nhất: dò theo dây cung rồi tìm kiếm vàng
     pub fn param(&self, q: P) -> f64 {
         let (us, ps) = self.samples(); if us.len() < 2 { return us[0]; } let (mut bi, mut bd) = (0.0, f64::INFINITY); for i in 0..ps.len() - 1 { let t = seg_t(q, ps[i], ps[i + 1]); let d = dist(q, lerp(ps[i], ps[i + 1], t)); if d < bd { bd = d; bi = i as f64 + t; } }

@@ -5865,6 +5865,38 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const pl = D.add({ ...L0, type: 'pline', closed: false, pts: [{ x: 37, y: 9, b: 0 }, { x: 26, y: 24, b: 0.7 }, { x: 60, y: 40, b: 0 }] }); let bad2 = 0; for (let i = 0; i < 400; i++) { const e0 = { ...pl, id: undefined, pts: [{ ...pt(), b: 0 }, { ...pt(), b: R(-0.8, 0.8) }, { ...pt(), b: 0 }] }, q = new CAD.Doc(); CAD.curDoc = q; const e = q.add(e0), l = E.length(e); run(q, 'EXTEND', [{ e, pt: e.pts[2] }]); if (E.length(q.model[0]) < l - 1e-6) bad2++; } ok(!bad2, `kéo dài cạnh cung của đa tuyến không làm mất cung (${bad2})`);
     }
   }
+  // 1.6.103: Edge = Extend tính bằng Rust: kết quả phải như khi phần kéo dài là đối tượng thật
+  {
+    console.log('— 1.6.103: Edge = Extend bằng Rust');
+    const E = CAD.E, V = CAD.Curves, P = (x, y) => ({ x, y }), L0 = { layer: '0', color: 'BYLAYER' }, vars = CAD.Commands.vars, em0 = vars.edgeMode; let sd = +(process.env.CQ_SEED || 103); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, R = (a, b) => a + rnd() * (b - a), pt = () => P(R(0, 100), R(0, 100)), ang = () => R(0, Math.PI * 2);
+    const mk = { line: () => ({ ...L0, type: 'line', p1: pt(), p2: pt() }), arc: () => ({ ...L0, type: 'arc', c: pt(), r: R(10, 40), a1: ang(), a2: ang() }), earc: () => ({ ...L0, type: 'ellipse', c: pt(), maj: P(R(15, 40), R(-20, 20)), ratio: R(0.3, 0.9), t1: ang(), t2: ang() }), spline: () => ({ ...L0, type: 'spline', deg: 3, knots: [0, 0, 0, 0, 1, 2, 2, 2, 2], ctrl: [pt(), pt(), pt(), pt(), pt()] }),
+      pline: () => ({ ...L0, type: 'pline', closed: false, pts: [1, 2, 3, 4].map(() => ({ ...pt(), b: rnd() < 0.5 ? 0 : R(-0.8, 0.8) })) }), circle: () => ({ ...L0, type: 'circle', c: pt(), r: R(8, 35) }), pclosed: () => ({ ...mk.pline(), closed: true }), ellipse: () => ({ ...mk.earc(), t1: 0, t2: Math.PI * 2 }) }, KIND = Object.keys(mk);
+    const real = (e) => { // phần kéo dài ngầm dựng thành đối tượng thật, dài hơn hẳn vùng vẽ
+      const ray = (a, b) => ({ ...L0, type: 'line', p1: G.copy(b), p2: G.add(b, G.mul(G.norm(G.sub(b, a)), 1000)) }), arc = (a) => ({ ...L0, type: 'arc', c: a.c, r: a.r, a1: a.a2, a2: a.a1 });
+      if (e.type === 'line') return [ray(e.p1, e.p2), ray(e.p2, e.p1)]; if (e.type === 'arc') return [arc(e)]; if (e.type === 'ellipse') return V.eFull(e) ? [] : [{ ...E.clone(e), t1: e.t2, t2: e.t1 }]; if (e.type === 'spline') return [false, true].map((z) => ({ ...L0, ...V.tailSpline(e, z, 1000) }));
+      if (e.type !== 'pline' || e.closed) return []; const S = E.plineSegs(e), a = S[0], b = S[S.length - 1]; return [a.k === 'L' ? ray(a.b, a.a) : arc(a), b.k === 'L' ? ray(b.a, b.b) : arc(b)]; };
+    const go = (d, e, trim, p, only, edge) => { vars.edgeMode = edge; const nm = trim ? 'TRIM' : 'EXTEND', g = CAD.Commands.COMMANDS[nm].fn({ doc: d, print() {}, ui: null, view: {}, commit: (l, f) => { d.checkpoint(l); const r = f(); d.emit('change'); return r; }, undo() {} }); let q = g.next().value; if (only) { g.next(trim ? 'cuTting edges' : 'Boundary edges'); q = g.next(only).value; } let h = null; if ((trim ? true : q.filter(e))) { let k = 0; do h = q.hover({ e, pt: p, ms: 1e-6 }); while (h === undefined && ++k < 1e6); g.next({ e, pt: p }); } g.return(); return h; };
+    const nums = (L) => L.map((e) => { const o = E.clone(e); delete o.id; return o; }), diff = (a, b) => { if (typeof a === 'number' && typeof b === 'number') return Math.min(Math.abs(a - b), Math.abs(Math.abs(a - b) - G.TAU)); if (a && b && typeof a === 'object' && typeof b === 'object') return Math.max(0, ...[...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => diff(a[k], b[k]))); return a === b ? 0 : Infinity; };
+    const N = +(process.env.CQ_N || 640), cnt = {}, bad = [], prv = []; let far = 0;
+    for (let t = 0; t < N; t++) {
+      const kind = KIND[t % KIND.length], L = [mk[kind]()]; for (let i = 0; i < 3; i++) L.push(mk[KIND[Math.floor(rnd() * KIND.length)]]());
+      const trim = ['circle', 'pclosed', 'ellipse'].includes(kind) || rnd() < 0.5, sel = t % 4 === 0, a = new CAD.Doc(), b = new CAD.Doc(), c = new CAD.Doc(); for (const x of L) { a.add(E.clone(x)); b.add(E.clone(x)); c.add(E.clone(x)); }
+      const only = sel ? [2, 3].map((i) => a.model[i].id) : null, ob = only && only.slice(); L.slice(1).forEach((x, i) => { if (sel && i < 1) return; for (const y of real(x)) { const z = b.add(y); if (ob) ob.push(z.id); } });
+      const pr = E.prims(L[0], a), q = pr[Math.floor(rnd() * pr.length)], u = R(0.05, 0.95), p = q.k === 'L' ? G.lerp(q.a, q.b, u) : G.polar(q.c, q.k === 'C' ? u * 6 : q.a1 + u * G.sweep(q.a1, q.a2), q.r);
+      CAD.curDoc = a; const s0 = JSON.stringify(a.model); const h = go(a, a.model[0], trim, p, only, 1); CAD.curDoc = b; go(b, b.model[0], trim, p, ob, 0); CAD.curDoc = c; go(c, c.model[0], trim, p, only, 0);
+      const A = nums(a.model), first = diff(A[0] || 0, nums(b.model)[0] || 0); if (JSON.stringify(A) !== JSON.stringify(nums(c.model))) far++;
+      const k = (trim ? 'cắt ' : 'kéo ') + kind; cnt[k] = (cnt[k] || 0) + 1; const lim = (o) => (typeof o === 'number' ? Math.abs(o) < 150 : !o || typeof o !== 'object' || Object.values(o).every(lim)); // giao ở ngoài vùng bản vẽ: tia ngầm chỉ dài đủ đi hết vùng đó
+      if (!(first < 1e-5) && lim(nums(b.model)[0])) bad.push(`${t} ${k}${sel ? ' chọn cạnh' : ''} lệch ${first}`); if (!!h !== (JSON.stringify(a.model) !== s0)) prv.push(t);
+    }
+    if (process.env.CQ_WHY) console.log(JSON.stringify(cnt), far, bad.length, bad.slice(0, 12).join('\n')); ok(!bad.length && far > N / 4, `như phần kéo dài là đối tượng thật: lệch ${bad.length} / ${N}, ${far} ca khác hẳn khi tắt Edge — ${bad.slice(0, 3).join('; ')}`); ok(!prv.length, `xem trước từng lát khớp với lúc bấm (${prv.length})`);
+    { // dữ liệu Rust đang giữ phải theo đúng bản vẽ, đúng các cạnh đã chọn
+      const ln = (a, b, c, d) => ({ ...L0, type: 'line', p1: P(a, b), p2: P(c, d) }), D = [0, 1].map((k) => { const d = new CAD.Doc(); d.add(ln(0, 0, 10, 0)); d.add(ln(30 + 10 * k, 5, 30 + 10 * k, 9)); return d; }); vars.edgeMode = 1;
+      const st = D.map((d) => { CAD.curDoc = d; const g = CAD.Commands.COMMANDS.EXTEND.fn({ doc: d, print() {}, ui: null, view: {} }); return g.next().value; }), x = (k) => { CAD.curDoc = D[k]; const h = st[k].hover({ e: D[k].model[0], pt: P(9, 0) }); return h && h.add.p2.x; };
+      const is = (a, b) => Math.abs(a - b) < 1e-9; { const v = [x(0), x(1), x(0)]; ok(is(v[0], 30) && is(v[1], 40) && is(v[2], 30), 'hai bản vẽ xen kẽ ' + v); }; const m = D[0].model[1]; m.p1.x = m.p2.x = 25; D[0].touch(m); D[0].emit('change'); ok(is(x(1), 40) && is(x(0), 25), 'bản vẽ đổi thì gửi lại các cạnh'); D[0].layers.push({ ...D[0].layers[0], name: 'TAT', on: false }); m.layer = 'TAT'; D[0].touch(m); D[0].emit('change'); ok(x(0) == null, 'cạnh trên layer tắt không tính');
+      const d = new CAD.Doc(); CAD.curDoc = d; d.add(ln(0, 0, 10, 0)); for (let i = 0; i < 20000; i++) d.add(ln(50 + i * 0.01, 5, 50 + i * 0.01, 6)); const g = CAD.Commands.COMMANDS.EXTEND.fn({ doc: d, print() {}, ui: null, view: {} }), q = g.next().value; let k = 0, r; do { r = q.hover({ e: d.model[0], pt: P(9, 0), ms: 1e-6 }); k++; } while (r === undefined && k < 1e5); ok(r && r.add.p2.x === 50 && k > 20, `20.000 cạnh, tính từng lát (${k})`);
+    }
+    vars.edgeMode = em0;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
