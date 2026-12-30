@@ -1,5 +1,8 @@
 /* CADIQQ - Hình học 2D cơ bản (vector, giao điểm, cung, bulge) */
 (function (CAD) {
+  /** Giải mã windows-1252: Node 20 trả byte 80–9F nguyên giá trị (€ thành U+0080), trình duyệt thì đúng bảng; ở đây luôn đúng bảng */
+  const C1 = '€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ'; let d1252 = null;
+  CAD.dec1252 = (u8) => (d1252 || (d1252 = new TextDecoder('windows-1252'))).decode(u8).replace(/[\x80-\x9f]/g, (c) => C1[c.charCodeAt(0) - 128]);
   'use strict';
   const EPS = 1e-9;
   const TAU = Math.PI * 2;

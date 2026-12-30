@@ -16,7 +16,7 @@
       const m = /\$DWGCODEPAGE\s*\r?\n\s*3\s*\r?\n\s*(\S+)/.exec(txt);
       const cp = m ? m[1].toUpperCase() : 'ANSI_1252';
       const map = { ANSI_1258: 'windows-1258', ANSI_1252: 'windows-1252', ANSI_1250: 'windows-1250', ANSI_1251: 'windows-1251', ANSI_932: 'shift_jis', ANSI_936: 'gbk', ANSI_949: 'euc-kr', ANSI_950: 'big5' };
-      try { txt = new TextDecoder(map[cp] || 'windows-1252').decode(u8); } catch (e) { /* giữ utf-8 */ }
+      const nm = map[cp] || 'windows-1252'; try { txt = nm === 'windows-1252' ? CAD.dec1252(u8) : new TextDecoder(nm).decode(u8); } catch (e) { /* giữ utf-8 */ }
     }
     return txt;
   }

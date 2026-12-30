@@ -105,7 +105,8 @@
     let ascii = true; for (let k = 0; k < raw.length; k++) if (raw[k] > 0x7f) { ascii = false; break; }
     if (ascii) { let s = ''; for (let k = 0; k < raw.length; k++) s += String.fromCharCode(raw[k]); return uesc(s); }
     const nm = CPS[cp] || 'windows-1252';
-    try { return uesc((decs[nm] || (decs[nm] = new TextDecoder(nm))).decode(raw)); } catch (e) { return uesc((decs.l1 || (decs.l1 = new TextDecoder('windows-1252'))).decode(raw)); }
+    if (nm === 'windows-1252') return uesc(CAD.dec1252(raw));
+    try { return uesc((decs[nm] || (decs[nm] = new TextDecoder(nm))).decode(raw)); } catch (e) { return uesc(CAD.dec1252(raw)); }
   }
   const absH = (r, ref) => { switch (r.code) { case 6: return ref + 1; case 8: return ref - 1; case 10: return ref + r.v; case 12: return ref - r.v; default: return r.v; } };
 
