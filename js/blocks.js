@@ -456,9 +456,9 @@
     const sig = expSig(e, d, flatten), c = cache.get(e); return c && c.sig === sig ? c.ents : SL.drain(expandG(e, d, flatten, depth, sig, false));
   }
   /** Như expand (bung cả khối lồng) nhưng ngắt quãng được: yield khi hết hạn SL.until (dựng hình ngầm) */
-  function* expandS(e, doc) { return yield* expandG(e, docOf(doc), true, 0, '', true); }
+  function* expandS(e, doc, keep) { return yield* expandG(e, docOf(doc), true, 0, '', true, keep); } // keep(x): khối con x để nguyên, không bung (gl.js ghép từ đỉnh đã dựng của nó; e phải là đối tượng tạm)
   const expSig = (e, d, flatten) => `${flatten || 'x' + (d.mirrtext || 0) + (d.mirrhatch || 0)}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
-  function* expandG(e, doc, flatten, depth, sig, slow) {
+  function* expandG(e, doc, flatten, depth, sig, slow, keep) {
     const d = doc; const blk = blockOf(e, d); if (!blk || depth > 16) return [];
     if (!sig) sig = expSig(e, d, flatten); const c = cache.get(e); if (c && c.sig === sig) return c.ents;
     const m = insMatrix(e, blk), Q = splitFlip(e, blk, m), U = CAD.Curves.uneven(m), W = U || M.det(Q.m) < 0; let out = [], one = [null];
@@ -477,8 +477,9 @@
       if (x.lt === 'BYBLOCK') x.lt = e.lt;
       if (x.lw === -2) x.lw = e.lw;
       if (x.type === 'insert' && flatten) {
+        if (keep && !U && keep(x)) { out.push(x); continue; }
         let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => CAD.Curves.image(Object.assign({}, y), Q.m)); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
-        const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || (slow ? yield* expandG(x, d, true, depth + 1, '', true) : expand(x, d, true, depth + 1))) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
+        const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || (slow ? yield* expandG(x, d, true, depth + 1, '', true, keep) : expand(x, d, true, depth + 1))) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
       else out.push(x);
       }
     }

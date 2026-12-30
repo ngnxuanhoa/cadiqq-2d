@@ -277,10 +277,10 @@
   /** Mặt cắt làm trọn trong Rust: vòng biên → chia cung → tam giác, đường mẫu. null: chưa nạp / toạ độ hỏng → từng bước như cũ */
   function hatchRS(h) {
     const X = GLK.ex; if (!X || !GLK.use || !X.hat_loops) return null; const H = CAD.Hatch, L = H.rawLoops(h); let n = 1; for (const l of L) n += 1 + 3 * l.length;
-    const D = new Float64Array(X.memory.buffer, X.glk_inp(n), n); let o = 0; D[o++] = L.length; for (const l of L) { D[o++] = l.length; for (const p of l) { D[o++] = p.x; D[o++] = p.y; D[o++] = p.b || 0; } }
+    const at = X.glk_inp(n), D = new Float64Array(X.memory.buffer, at, n); let o = 0; D[o++] = L.length; /* glk_inp có thể nới bộ nhớ: gọi trước khi lấy memory.buffer */ for (const l of L) { D[o++] = l.length; for (const p of l) { D[o++] = p.x; D[o++] = p.y; D[o++] = p.b || 0; } }
     const np = X.hat_loops(); if (!np || np > 200000) return { np }; const m = X.hat_tris(); if (m < 0) return null; const copy = (k) => new Float64Array(X.memory.buffer, X.glk_out(), k).slice(), tri = copy(m);
     // gọi ngay sau đó: Rust còn giữ các vòng vừa chia
-    return { np, tri, segs: (maxLines = 20000, limit = 200000) => { const F = H.patOf(h).f; if (!F) return []; const s = h.scale || 1, a = H.famsOf(F, s, h.ang || 0, h.org || { x: 0, y: 0 }); new Float64Array(X.memory.buffer, X.glk_inp(a.length), a.length).set(a); const k = X.hat_pats(maxLines, limit, 1e-3 * s); return k < 0 ? null : copy(k); } };
+    return { np, tri, segs: (maxLines = 20000, limit = 200000) => { const F = H.patOf(h).f; if (!F) return []; const s = h.scale || 1, a = H.famsOf(F, s, h.ang || 0, h.org || { x: 0, y: 0 }); const at = X.glk_inp(a.length); new Float64Array(X.memory.buffer, at, a.length).set(a); const k = X.hat_pats(maxLines, limit, 1e-3 * s); return k < 0 ? null : copy(k); } };
   }
   function patSegs(h, pls, maxLines = 20000, limit = 200000) {
     const H = CAD.Hatch; const fams = H.patOf(h).f; if (!fams) return [];
@@ -1132,25 +1132,28 @@
       };
       /** Bậc thứ tự của dãy đối tượng vẽ lần lượt (con của khối, mẩu của đường dẫn): vùng tô chồng lên những gì đứng trước → lên một bậc.
        *  Cùng bậc: vùng tô dưới nét, nét dưới chữ */
-      const isArea = (x) => x.type === 'hatch' || (x.type === 'solid' && !NF) || covers(x) || (!NF && isWide(x));
+      const area = (x) => x.type === 'hatch' || (x.type === 'solid' && !NF) || covers(x) || (!NF && isWide(x));
       /** Khung bao các điểm điều khiển của spline: chứa trọn đường cong, khỏi lấy mẫu */
       const ctrlBox = (x) => { const b = G.bboxEmpty(); for (const q of x.ctrl) { if (q.x < b.minx) b.minx = q.x; if (q.x > b.maxx) b.maxx = q.x; if (q.y < b.miny) b.miny = q.y; if (q.y > b.maxy) b.maxy = q.y; } return b; };
       const levelsOf = (xs, boxed) => SL.drain(levelsG(xs, boxed));
-      const levelsG = function* (xs, boxed) {
+      const levelsG = function* (xs, boxed, nest) { // nest: khối con để nguyên → bản dựng của nó (chiếm lvn bậc liền nhau, khung bao chung)
+        const isArea = nest ? (x) => { const N = nest.get(x); return N ? N.lvn > 1 || N.hatches.length > 0 || N.wides.length > 0 : area(x); } : area;
         if (!xs.some(isArea)) return { lv: null, n: 1 }; const lv = new Uint32Array(xs.length); let k = 0, B = [], up = 0; // B: khung bao các đối tượng cùng bậc, chỉ tính tới up (khi có vùng tô cần so)
-        const boxOf = (x) => (!boxed ? null : x.type === 'spline' && !x.clipP ? ctrlBox(x) : CAD.Blocks.childBox(x, doc));
+        const boxOf = (x) => (!boxed ? null : nest && nest.has(x) ? nestBox(x, nest.get(x)) : x.type === 'spline' && !x.clipP ? ctrlBox(x) : CAD.Blocks.childBox(x, doc));
         for (let i = 0; i < xs.length; i++) {
           if (SL.due()) yield; const x = xs[i];
           if (i && isArea(x)) {
-            const b = boxOf(x); for (; b && up < i && B.length <= 1000; up++) { if (SL.due()) yield; const q = boxOf(xs[up]); if (q) B.push(q); }
-            if (!b || B.length > 1000 || B.some((q) => !(q.maxx < b.minx || q.minx > b.maxx || q.maxy < b.miny || q.miny > b.maxy))) { k++; B = []; up = i; }
+            // chạm nhau hoặc quá 1000 đối tượng thì lên bậc và xoá B: đủ biết là dừng, đối tượng đứng ngay trước dễ chạm nhất nên so từ đó lùi lại
+            const b = B.length + i - up > 1000 ? null : boxOf(x), hit = (q) => !(q.maxx < b.minx || q.minx > b.maxx || q.maxy < b.miny || q.miny > b.maxy);
+            let on = !b || B.some(hit); for (let j = i - 1, B1 = B; !on && j >= up; j--) { if (SL.due()) yield; const q = boxOf(xs[j]); B1.push(q); on = hit(q); }
+            up = i; if (on) { k++; B = []; }
           }
-          lv[i] = k;
+          lv[i] = k; const N = nest && nest.get(x); if (N && N.lvn > 1) { k += N.lvn - 1; B = []; up = i; } // những gì đứng trước đều thấp hơn bậc cuối của khối con
         }
         return { lv, n: k + 1 };
       };
       const partsOf = (e) => (CAD.Leader.split(e) ? CAD.Leader.parts(e, doc) : null);
-      const kidsOf = (e) => CAD.Leader.flat(CAD.Blocks.expand(e, doc), doc), kidsG = function* (e) { return CAD.Leader.flat(yield* CAD.Blocks.expandS(e, doc), doc); };
+      const kidsOf = (e) => CAD.Leader.flat(CAD.Blocks.expand(e, doc), doc), kidsG = function* (e, keep) { return CAD.Leader.flat(yield* CAD.Blocks.expandS(e, doc, keep), doc); };
       /** Số bậc thứ tự đối tượng cần (biết trước khi ghi đỉnh) */
       const levels = (e) => { const P = partsOf(e); if (P) return levelsOf(P, false).n; if (e.type !== 'insert' || !visible(e)) return 1; const B = doc.edit && doc.isDimmed(e) ? null : instOf(e); return B ? Math.max(B.lvn, levelsAlt(e, B)) : levelsOf(kidsOf(e), true).n; };
       const levelsAlt = (e, B) => (instOk(e, B) ? 1 : levelsOf(kidsOf(e), true).n);
@@ -1160,12 +1163,16 @@
       const BC = this.blockCache(doc, AT);
       const instOf = (e) => { const B = instHit(e); return B === undefined ? SL.drain(instNew()) : B; };
       let need = null; const instNew = function* () { const [name, lv, key] = need, B = yield* bakeBlock(name, Math.pow(2, lv)); BC.set(key, B); return B; }; // dựng định nghĩa vừa hỏi ở instHit (chia lát được)
+      /** Tham chiếu dùng được bản dựng chung của định nghĩa khối: phép đồng dạng (có thể lật), không thuộc tính, tham số, vùng cắt, mảng */
+      const plainIns = (e) => {
+        const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
+        const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.clip || e.xatts || e.attPos || e.attFit || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1)) return false;
+        const blk = doc.blocks && doc.blocks[String(e.name).toUpperCase()]; /* khối lưu theo tên HOA, như CAD.Blocks */ return !!blk && !CAD.Blocks.isDyn(blk);
+      };
       /** null: không dùng bản chung được; undefined: định nghĩa chưa dựng (gọi instNew) */
       const instHit = (e) => {
         if (!CAD.GL.INST || MK) return null;
-        const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
-        const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.clip || e.xatts || e.attPos || e.attFit || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1)) return null;
-        const blk = doc.blocks && doc.blocks[String(e.name).toUpperCase()]; /* khối lưu theo tên HOA, như CAD.Blocks */ if (!blk || CAD.Blocks.isDyn(blk)) return null;
+        if (!plainIns(e)) return null; const as = Math.abs(e.sx == null ? 1 : e.sx);
         const lv = Math.floor(Math.log2(tol / as)); // mức chi tiết trong toạ độ khối (lũy thừa 2, mịn hơn hoặc bằng yêu cầu)
         const key = e.name + '|' + lv + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc) + NFK;
         const B = BC.get(key); if (B === undefined) need = [e.name, lv, key];
@@ -1176,18 +1183,47 @@
       // đường cong chia nét lại theo từng mức. null: khối có đối tượng GPU không vẽ được → đường cũ
       const segsOf = (a, P) => { let d = P.length === 4 ? -Math.hypot(P[2] - P[0], P[3] - P[1]) : 0; for (let i = 0; i + 3 < P.length; i += 2) { const L = Math.hypot(P[i + 2] - P[i], P[i + 3] - P[i + 1]); a.room(6); const f = a.f; let k = a.n; f[k++] = P[i]; f[k++] = P[i + 1]; f[k++] = d; f[k++] = P[i + 2]; f[k++] = P[i + 3]; f[k++] = d + L; a.n = k; d += L; } }; // đoạn thẳng đơn: −L…0 (xem VSW)
       const straight = (x) => x.type === 'line' || (x.type === 'pline' && !(x.pts || []).some((q, i) => q.b && (i < x.pts.length - 1 || x.closed)));
+      /* Khối con trong định nghĩa: ghép thẳng từ đỉnh đã dựng của nó (nhân ma trận), không bung lại từng nét ở mỗi khối cha.
+         (vòng lặp ngắn trên mảng có sẵn trong JS, như XF: chép qua lại WASM tốn hơn) */
+      const insM = (e) => { const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy, r = e.rot || 0, co = Math.cos(r), si = Math.sin(r); return [sx * co, sx * si, -sy * si, sy * co, e.p.x, e.p.y]; };
+      const xfm = (a, src, n, st, m, s) => { // chép n số (st số một đỉnh) vào cuối a: x, y nhân ma trận; st = 3: số thứ ba (quãng đường) nhân tỉ lệ s; st = 4: toạ độ ô chữ giữ nguyên
+        a.room(n); const f = a.f, [m0, m1, m2, m3, tx, ty] = m; let k = a.n;
+        for (let i = 0; i < n; i += st) { const x = src[i], y = src[i + 1]; f[k++] = m0 * x + m2 * y + tx; f[k++] = m1 * x + m3 * y + ty; if (st === 3) f[k++] = src[i + 2] * s; else if (st === 4) { f[k++] = src[i + 2]; f[k++] = src[i + 3]; } }
+        a.n = k;
+      };
+      const xfmOf = (src, m) => { const a = new Buf(new Float64Array(src.length)); a.n = 0; xfm(a, src, src.length, 2, m, 1); return a.f; };
+      const boxOfBase = (S) => {
+        if (S.box) return S.box; const b = G.bboxEmpty(), add = (f, n, st) => { for (let i = 0; i < n; i += st) { const x = f[i], y = f[i + 1]; if (x < b.minx) b.minx = x; if (x > b.maxx) b.maxx = x; if (y < b.miny) b.miny = y; if (y > b.maxy) b.maxy = y; } };
+        for (const g of S.lines.values()) add(g.a.f, g.a.n, 3); for (const g of S.texts) add(g.f, g.f.length, 4); for (const g of [...S.hatches, ...S.wides]) add(g.tri, g.tri.length, 2);
+        for (const [x] of S.curves) { const q = x.type === 'spline' ? ctrlBox(x) : E.bbox(x, doc); add([q.minx, q.miny, q.maxx, q.maxy], 4, 2); } return (S.box = b);
+      };
+      const nestBox = (e, S) => { const q = boxOfBase(S), m = insM(e), b = G.bboxEmpty(); for (const x of [q.minx, q.maxx]) for (const y of [q.miny, q.maxy]) G.bboxAdd(b, { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] }); return b; };
+      const baseKey = (name) => 'b|' + name + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc) + NFK, making = new Set(); // making: định nghĩa đang dựng dở (khối tự chứa chính nó)
       const baseOf = function* (name) { // lines, texts...: nhóm theo thuộc tính và bậc thứ tự lv
-        const key = 'b|' + name + '|' + (doc.blockVer || 0) + '|' + CAD.Blocks.attMode(doc) + NFK;
+        const key = baseKey(name);
         let S = BC.get(key); if (S !== undefined) return S;
         const id = { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0', color: 'BYBLOCK', tr: 'BYBLOCK', lt: 'BYBLOCK', lw: -2 };
-        const xs = yield* kidsG(id), LV = yield* levelsG(xs, true); let lv = 0; S = null;
+        const nest = new Map(), okNest = (x) => !x.ole && !making.has(baseKey(x.name)) && plainIns(x); making.add(key);
+        for (const x of doc.blocks[String(name).toUpperCase()].ents) if (x.type === 'insert' && okNest(x) && (yield* baseOf(x.name)) === null && BC.has(baseKey(x.name) + '|bad')) { making.delete(key); BC.set(key + '|bad', 1); BC.set(key, null); return null; } // khối con có đối tượng GPU không vẽ được: khối cha cũng vậy
+        const xs = yield* kidsG(id, (x) => { const N = okNest(x) && BC.get(baseKey(x.name)); if (!N) return false; nest.set(x, N); return true; });
+        const LV = yield* levelsG(xs, true, nest.size ? nest : null); making.delete(key); let lv = 0; S = null;
         if (xs.length) {
           const lines = new Map(), texts = new Map(), hatches = [], curves = [], wides = []; let hs = 0, bad = false;
           let gm = null, gx = null, gl = 0, ga = null; // con liền nhau thường cùng thuộc tính: khỏi ghép khoá
           const grp = (m, x) => { if (m === gm && lv === gl && x.layer === gx.layer && x.color === gx.color && x.tr === gx.tr && x.lt === gx.lt && x.lw === gx.lw && (x.lts || 1) === (gx.lts || 1)) return ga; gm = m; gl = lv; gx = x; return (ga = grp0(m, x)); };
           const grp0 = (m, x) => { const k = lv + '\x01' + descKey(x); let g = m.get(k); if (!g) { g = { lv, x: { type: 'line', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: x.lts || 1, lw: x.lw }, a: new Buf() }; m.set(k, g); } return g.a; };
           for (let xi = 0; xi < xs.length; xi++) {
-            if (SL.due()) yield; const x = xs[xi]; lv = LV.lv ? LV.lv[xi] : 0; const xt = x.type; if (x.clipP) { bad = true; break; } // khối con có vùng cắt XCLIP: đường cũ
+            if (SL.due()) yield; const x = xs[xi]; lv = LV.lv ? LV.lv[xi] : 0; const xt = x.type;
+            if (xt === 'insert') {
+              const N = nest.get(x), m = insM(x), s0 = Math.abs(m[0] * m[3] - m[1] * m[2]) ** 0.5, l0 = lv;
+              for (const g of N.lines.values()) { lv = l0 + g.lv; xfm(grp(lines, resolve(g.x, x, 'line')), g.a.f, g.a.n, 3, m, s0); }
+              for (const g of N.texts) { lv = l0 + g.lv; xfm(grp(texts, resolve(g.x, x, 'text')), g.f, g.f.length, 4, m, 1); }
+              for (const h of N.hatches) hatches.push({ lv: l0 + h.lv, x: resolve(h.x, x, 'hatch'), tri: xfmOf(h.tri, m), segs: h.segs ? xfmOf(h.segs, m) : null, sp: h.sp * s0 }); hs += N.hs;
+              for (const g of N.wides) wides.push({ lv: l0 + g.lv, x: Object.assign(resolve(g.x, x, 'line'), { sld: g.x.sld }), tri: xfmOf(g.tri, m) });
+              const mir = m[0] * m[3] - m[1] * m[2] < 0; for (const [c, l] of N.curves) { const y = Object.assign({}, c, resolve(c, x, c.type)); for (const z of mir ? CAD.Curves.image(y, m) : [E.transform(y, m)]) curves.push([z, l0 + l]); }
+              continue;
+            }
+            if (x.clipP) { bad = true; break; } // khối con có vùng cắt XCLIP: đường cũ
             if (NF && xt === 'hatch' && !x.wipe) continue;
             if (NF && isWide(x)) { const a = grp(lines, Object.assign(thinOf(x), { lt: 'CONTINUOUS' })); for (const [p, q] of E.PW.outline(x)) segsOf(a, [p.x, p.y, q.x, q.y]); continue; }
             if (isWide(x)) { // bề rộng theo khối, dạng đường xét theo từng bản chèn (emitInst)
@@ -1213,7 +1249,7 @@
               hatches.push({ lv, x: { type: 'hatch', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: 1, lw: x.lw }, tri: f64(j.tri), segs: j.segs ? f64(j.segs) : null, sp: j.sp });
             } else { bad = true; break; } // kích thước, chữ nhiều dòng... trong khối: đường cũ
           }
-          if (!bad) S = { lvn: LV.n, lines, texts: [...texts.values()].map((g) => ({ lv: g.lv, x: g.x, f: g.a.done() })), hatches, curves, wides, hs };
+          if (bad) BC.set(key + '|bad', 1); else S = { lvn: LV.n, lines, texts: [...texts.values()].map((g) => ({ lv: g.lv, x: g.x, f: g.a.done() })), hatches, curves, wides, hs };
         }
         BC.set(key, S); return S;
       };
