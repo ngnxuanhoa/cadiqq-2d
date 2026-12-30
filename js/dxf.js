@@ -130,7 +130,7 @@
         if (e._attW && ctx.depth) delete e._attW;
         const c = ctx.clips && ctx.clips.get(rec.h); if (c) { const { atts, _attW, zr } = e; delete e.atts; delete e._attW; delete e.zr; e.clip = JSON.parse(JSON.stringify(c)); if (atts) e.atts = atts; if (_attW) e._attW = _attW; if (zr) e.zr = zr; }
       }
-      if (T === 'DIMENSION') { const z = e.zr; delete e.zr; attachDimBlock(rec.bn, e, ctx); if (rec.rd) radialAt(e, rec.rd.p, rec.rd.ll, rec.rd.tm, rec.rd.tu); if (z) e.zr = z; }
+      if (T === 'DIMENSION') { const z = e.zr; delete e.zr; if (rec.bg === undefined) attachDimBlock(rec.bn, e, ctx); else if (rec.bg) { const q = own ? rec.bg : deepE(rec.bg); dimGeomOn(e, q.g, rec.bg.ins); } if (rec.rd) radialAt(e, rec.rd.p, rec.rd.ll, rec.rd.tm, rec.rd.tu); if (z) e.zr = z; }
       if (T === 'LEADER' && e.ldr._ah) ctx.ldrs = true;
       if (ctx.annE && (T === 'TEXT' || T === 'MTEXT' || T === 'INSERT')) ctx.annE.set(rec.h, e); return [e];
     }
@@ -167,7 +167,7 @@
     const el = gn(rec, 38, 0), xs = gAll(rec, 10), ys = gAll(rec, 20), bs = []; let i = -1; for (const [c, v] of rec.g) { if (c === 10) { i++; bs[i] = 0; } else if (c === 42 && i >= 0) bs[i] = pf(v) || 0; } if (xs.length < 2) return null;
     const Q = xs.map((x, k) => ({ x: pf(x), y: pf(ys[k]), b: bs[k] })), cl = !!(pi(gv(rec, 70, '0')) & 1), S = []; // đoạn cung: chia nhỏ (hình chiếu không còn là cung tròn)
     for (let k = 0; k < Q.length; k++) { const a = Q[k], b = Q[(k + 1) % Q.length]; S.push(a); if (!a.b || (k === Q.length - 1 && !cl)) continue; const m = Math.max(4, Math.ceil(Math.abs(4 * Math.atan(a.b)) / (Math.PI / 48))), w = 4 * Math.atan(a.b), h = Math.hypot(b.x - a.x, b.y - a.y); if (!(h > 0)) continue; const r = h / (2 * Math.sin(w / 2)), am = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2 - w / 2, cx = a.x + r * Math.cos(am), cy = a.y + r * Math.sin(am); for (let j = 1; j < m; j++) { const t = am + Math.PI + (w * j) / m; S.push({ x: cx + r * Math.cos(t), y: cy + r * Math.sin(t) }); } }
-    const P = S.map((q) => W({ x: q.x, y: q.y, z: el })); Object.assign(o, { type: 'pline', closed: cl, pts: P.map((q) => ({ x: q.x, y: q.y, b: 0 })) }); const zv = P.map((q) => q.z); o.zr = [Math.min(...zv), Math.max(...zv)]; if (o.zr[1] - o.zr[0] > 1e-9) o.zv = zv; return o;
+    const P = S.map((q) => W({ x: q.x, y: q.y, z: el })); Object.assign(o, { type: 'pline', pts: P.map((q) => ({ x: q.x, y: q.y, b: 0 })), closed: cl }); const zv = P.map((q) => q.z); o.zr = [Math.min(...zv), Math.max(...zv)]; if (o.zr[1] - o.zr[0] > 1e-9) o.zv = zv; return o;
   }
   function convert0(rec, ctx) {
     const o = common(rec.type === 'MLINE' ? { g: entOnly(rec.g) } : rec); const flip = ocsFlip(rec); // MLINE: mã của kiểu (màu, nét từng đường) nối ở cuối bản ghi, không phải của đối tượng
@@ -549,7 +549,11 @@
     const raw = bn && ctx.blocks[bn.toUpperCase()]; if (!raw) return o;
     let g = null; try { g = dimBlockGeom(raw, o, ctx); } catch (err) { g = null; }
     if (!g) return o;
-    o.bg = g; o.bsig = E.dimSig(o); const ins = o._ins || []; delete o._ins;
+    const ins = o._ins || []; delete o._ins; return dimGeomOn(o, g, ins);
+  }
+  /** Gắn hình g (từ khối *D, thường do Rust dựng sẵn: rust/dwgread/src/dimg.rs) vào kích thước; ins: tên các khối mũi tên, ins.s: cỡ */
+  function dimGeomOn(o, g, ins) {
+    o.bg = g; o.bsig = E.dimSig(o);
     const th = g.texts.length ? g.texts[0].h : 0; const u0 = o.dt === 'linear' || o.dt === 'aligned' ? E.dimDir(o) : null; // không khối, không tam giác: gạch xiên (DIMTSZ) nếu có nét chéo so với đường kích thước
     const slant = !u0 || g.lines.some((l) => { const v = G.norm(G.sub(l[1], l[0])); const c = Math.abs(G.dot(v, u0)); return c > 0.6 && c < 0.8; });
     if (th > 0) o.ds = { dimscale: 1, dimtxt: th, dimasz: th, dimexo: th * 0.5, dimexe: th * 0.6, dimgap: th * 0.4, dimblk: ins.length ? ins[0] : g.arrows.length ? 'closed' : slant ? 'tick' : '_None' };
@@ -1333,19 +1337,19 @@
   }
   /** Liên kết gốc của AutoCAD (HATCH 71 = 1, mỗi vòng 97 + 330) → liên kết của CADIQQ.
    *  Vòng do đúng một đối tượng kín tạo nên → "chọn đối tượng"; còn lại → "chọn điểm" bên trong vùng (điểm chọn 98 nếu hợp lệ). */
-  function nativeAssoc(e, N, get, byId, doc) {
+  function nativeAssoc(e, N, get, byId, doc, seen) {
     const H = CAD.Hatch;
     const per = N.loopsH.map((hs) => hs.map(get));
     if (per.some((os, i) => !CAD.Hatch.isText(e.loops[i]) && os.some((o) => !o)) || !per.some((os) => os.length)) return; // thiếu đối tượng biên → mặt cắt thường
-    H.assocFrom(e, per.map((os) => os.filter(Boolean)), N.seeds, byId, doc);
+    H.assocFrom(e, per.map((os) => os.filter(Boolean)), N.seeds, byId, doc, seen);
     if (e.assoc && e.assoc.src.some((id) => /^(insert|region)$/.test((byId.get(id) || {}).type))) H.fillIslands(e, byId, doc); // đảo của khối đã được tô: thêm điểm chọn trong đảo
   }
-  /** Nối mặt cắt vừa đọc với đối tượng biên. get: handle → đối tượng trong cùng danh sách; map(): id → đối tượng */
-  function linkHatch(e, get, map, doc) {
+  /** Nối mặt cắt vừa đọc với đối tượng biên. get: handle → đối tượng trong cùng danh sách; map(): id → đối tượng; seen: bảng nét các đối tượng biên, dùng chung cho cả danh sách */
+  function linkHatch(e, get, map, doc, seen) {
     if (e._assocH && e._natAssoc) { // AutoCAD đã sửa biên sau khi CADIQQ ghi: điểm chọn cũ nằm ngoài vùng → theo liên kết gốc
       const pls = CAD.Hatch.polys(e); if ((e._assocH.seeds || []).every((p) => p.rm || CAD.Hatch.inside(pls, p))) delete e._natAssoc; else { delete e._assocH; delete e._assocF; }
     }
-    if (e._natAssoc) { const N = e._natAssoc; delete e._natAssoc; nativeAssoc(e, N, get, map(), doc); return; }
+    if (e._natAssoc) { const N = e._natAssoc; delete e._natAssoc; nativeAssoc(e, N, get, map(), doc, seen); return; }
     if (!e._assocH) return;
     const A = e._assocH, flag = e._assocF; delete e._assocH; delete e._assocF;
     const ids = (hs) => (hs || []).map((x) => get(String(x).toUpperCase())).filter(Boolean).map((o) => o.id);
@@ -1357,9 +1361,9 @@
   /** Mặt cắt liên kết trong định nghĩa khối: theo khoá bk */
   function linkBlockHatches(doc) {
     for (const b of Object.values(doc.blocks)) {
-      if (!b._h || !b.ents.some((e) => e.type === 'hatch' && (e._assocH || e._natAssoc))) continue; CAD.Blocks.ensureKeys(b.ents); const m = CAD.Hatch.byKey(b.ents);
+      if (!b._h || !b.ents.some((e) => e.type === 'hatch' && (e._assocH || e._natAssoc))) continue; CAD.Blocks.ensureKeys(b.ents); const m = CAD.Hatch.byKey(b.ents), seen = new Map();
       const get = (h) => { const L = b._h.get(h), x = L && L.length === 1 ? L[0] : null; return x ? m.get(x.bk) || null : null; };
-      for (const e of b.ents) if (e.type === 'hatch') linkHatch(e, get, () => m, doc);
+      for (const e of b.ents) if (e.type === 'hatch') linkHatch(e, get, () => m, doc, seen);
     }
   }
   /** HATCH (R2000+) → mặt cắt */
@@ -1454,10 +1458,10 @@
     return [h];
   }
   function expandBlock(blk, m, parent, ctx, depth) {
-    if (depth > 12) return [];
+    const act = ctx.act || (ctx.act = new Set()); if (depth > 12 || act.has(blk)) return []; // act: khối đang bung (tệp hỏng: khối *D chứa kích thước dùng chính nó)
     const out = [];
-    const saveDepth = ctx.depth; ctx.depth = depth + 1;
-    for (const r of blk.entities) {
+    const saveDepth = ctx.depth; ctx.depth = depth + 1; act.add(blk);
+    try { for (const r of blk.entities) {
       for (const e of convert(r, ctx)) {
         if (e.layer === '0') e.layer = parent.layer;
         if (e.color === 'BYBLOCK') e.color = parent.color; if (e.tr === 'BYBLOCK') e.tr = parent.tr;
@@ -1465,8 +1469,7 @@
         E.transform(e, m);
         out.push(e);
       }
-    }
-    ctx.depth = saveDepth;
+    } } finally { ctx.depth = saveDepth; act.delete(blk); }
     return out;
   }
 
@@ -1691,11 +1694,11 @@
     }
     // Mặt cắt liên kết: handle đối tượng biên → id
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents)]) {
-      let byId = null, inList = null;
+      let byId = null, inList = null; const seen = new Map();
       for (const e of list) {
         if (e.type !== 'hatch' || !(e._assocH || e._natAssoc)) continue;
         if (!inList) inList = new Set(list);
-        linkHatch(e, (h) => { const o = hmap.get(h); return o && inList.has(o) ? o : null; }, () => byId || (byId = new Map(list.map((x) => [x.id, x]))), doc);
+        linkHatch(e, (h) => { const o = hmap.get(h); return o && inList.has(o) ? o : null; }, () => byId || (byId = new Map(list.map((x) => [x.id, x]))), doc, seen);
       }
     }
     E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); linkLeaders(doc, ctx);

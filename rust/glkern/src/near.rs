@@ -5,6 +5,9 @@
 //!   kiểu 2: khoảng cách JS đã tính sẵn cho từng điểm
 //! Vùng xuất: chỉ số đối tượng gần nhất trong dung sai của từng điểm (bằng nhau: lấy đối tượng sau), -1 = không có.
 
+//!
+//! `gap`: khoảng cách lớn nhất từ các điểm của một vòng tới nhóm đối tượng biên của vòng đó (gapOf). Cùng dạng vùng nhập, cột thứ ba của điểm là hệ số nhân.
+
 use crate::geo::*;
 
 fn sweep(a: f64, b: f64) -> f64 { let s = norm_ang(b - a); if s < 1e-12 { TAU } else { s } }
@@ -18,6 +21,20 @@ fn stroke(s: &[f64], q: P, block: bool, lim: f64) -> f64 {
     if block { return if t <= sw { d } else { f64::INFINITY }; } // khối: chỉ tính phần cung đối diện điểm
     let at = |a: f64| dist(q, p(c.x + cos(a) * r, c.y + sin(a) * r));
     if t <= sw + 1e-9 || t >= TAU - 1e-9 { at(a) } else { at(a1).min(at(a2)) }
+}
+
+/// Math.min của JS (NaN thì ra NaN)
+fn jmin(a: f64, b: f64) -> f64 { if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) } }
+pub fn gap(inp: &[f64]) -> f64 {
+    if inp.len() < 2 { return 0.0; } let (np, ne) = (inp[0] as usize, inp[1] as usize); let Some(pts) = inp.get(2..2 + np * 3) else { return 0.0 };
+    let mut d = vec![f64::INFINITY; np]; let mut i = 2 + np * 3;
+    for _ in 0..ne {
+        let Some(h) = inp.get(i..i + 2) else { return 0.0 }; let (kind, n) = (h[0], h[1] as usize); i += 2;
+        let Some(data) = inp.get(i..i + if kind == 2.0 { n } else { n * 6 }) else { return 0.0 }; i += data.len();
+        if kind == 2.0 { for (d, &x) in d.iter_mut().zip(data) { *d = jmin(*d, x); } continue; }
+        for (d, q) in d.iter_mut().zip(pts.chunks_exact(3)) { for s in data.chunks_exact(6) { *d = jmin(*d, stroke(s, p(q[0], q[1]), kind == 0.0, f64::INFINITY)); } }
+    }
+    let mut g = 0.0f64; for (d, q) in d.iter().zip(pts.chunks_exact(3)) { let x = d * q[2]; if x.is_nan() { return f64::NAN; } g = g.max(x); } g
 }
 
 pub fn run(inp: &[f64], out: &mut Vec<f64>) {

@@ -1,6 +1,6 @@
 /* Dịch mã Rust ra WebAssembly và nhúng (base64): rust/dwgread → js/dwgrs-wasm.js, rust/glkern → js/glk-wasm.js.
    Cần bộ công cụ Rust + đích wasm32-unknown-unknown:  rustup target add wasm32-unknown-unknown
-   Chạy:  node tools/build-wasm.js
+   Chạy:  node tools/build-wasm.js [dwgread | glkern]   (không ghi tên: dựng cả hai)
    Các tệp js/*-wasm.js được commit sẵn nên người build ứng dụng không cần cài Rust. */
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -11,7 +11,7 @@ const cargoBin = path.join(os.homedir(), '.cargo', 'bin');
 if (fs.existsSync(cargoBin)) env.PATH = cargoBin + path.delimiter + (env.PATH || env.Path || '');
 const cargo = fs.existsSync(path.join(cargoBin, process.platform === 'win32' ? 'cargo.exe' : 'cargo')) ? path.join(cargoBin, process.platform === 'win32' ? 'cargo.exe' : 'cargo') : 'cargo';
 // mỗi crate → một tệp JS nhúng base64: bộ đọc DWG và nhân tính hình của lớp GPU
-for (const [name, file, key, what] of [['dwgread', 'dwgrs-wasm.js', 'DWGRS_WASM', 'bộ đọc DWG'], ['glkern', 'glk-wasm.js', 'GLK_WASM', 'nhân tính hình GPU']]) {
+for (const [name, file, key, what] of [['dwgread', 'dwgrs-wasm.js', 'DWGRS_WASM', 'bộ đọc DWG'], ['glkern', 'glk-wasm.js', 'GLK_WASM', 'nhân tính hình GPU']].filter((c) => process.argv.length < 3 || process.argv.includes(c[0]))) {
   const crate = path.join(root, 'rust', name);
   const r = spawnSync(cargo, ['build', '--release', '--target', 'wasm32-unknown-unknown'], { cwd: crate, env, stdio: 'inherit' });
   if (r.status !== 0) { console.error('cargo build lỗi:', name); process.exit(1); }

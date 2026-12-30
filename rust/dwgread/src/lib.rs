@@ -21,6 +21,7 @@ static ALLOC: alloc::Alloc = alloc::Alloc;
 mod asm;
 mod dxf;
 mod ent;
+mod dimg;
 mod dynblk;
 mod mlead;
 mod dxfw;

@@ -2,6 +2,7 @@
 //! { layers, blocks, entities, header, unsupported, ltypes, layoutObjs, blockRecords, blockReps, visParams, dwg }.
 //! Làm đúng từng bước như parse()/toRec()/hatchRec()/eedPairs()/readHeader() bên JS để kết quả giống hệt.
 
+use crate::dimg::Src;
 use crate::ent::{Builder, Cell, Sink};
 use crate::keys::K;
 use crate::{Bits, Obj, Out, Str, Val, R14, R2000, R2004, R2007, R2010, R2013};
@@ -668,18 +669,31 @@ struct DwgSink<'o> { out: &'o mut Out }
 impl<'a> Sink<'a> for DwgSink<'_> {
     fn out(&mut self) -> &mut Out { self.out }
     fn name(&mut self, c: Cell<'a>) { match c { Cell::U(w) => self.out.istr(w), Cell::A(s) => self.out.istr(&lit(s)), Cell::N(_) => {} } }
-    fn upper(&mut self, c: Cell<'a>) { if let Cell::U(w) = c { if w.iter().any(|c| (97..=122).contains(c)) { self.out.istr(&upper(w)); } else { self.out.istr(w); } } }
+    fn upper(&mut self, c: Cell<'a>) { if let Cell::U(w) = c { if w.iter().any(|c| !(32..97).contains(c)) { self.out.istr(&upper(w)); } else { self.out.istr(w); } } }
 }
 /// Đối tượng của mô hình / khối: loại Rust dựng được (ent.rs) thì ghi đối tượng hoàn chỉnh, còn lại ghi bản ghi
-fn w_ents<'a>(out: &mut Out, l: &'a [Rec], x: &X, b: &mut Option<Builder<'a>>) {
+fn w_ents<'a>(out: &mut Out, l: &'a [Rec], x: &X, b: &mut Option<Builder<'a>>, li: usize) {
     out.u8(3); out.u32(l.len() as u32);
-    for r in l {
+    for (i, r) in l.iter().enumerate() {
         if let Some(b) = b {
-            let it = |r: &'a Rec| r.g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }));
-            let ats: Vec<_> = r.attribs.iter().flatten().map(it).collect();
-            if r.sf.is_none() && b.emit(r.tys.as_deref().unwrap_or(r.ty), it(r), &ats, &mut DwgSink { out }) { continue; }
+            let it = |g: &'a G| g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }));
+            let ats: Vec<_> = r.attribs.iter().flatten().map(|a| &a.g).chain(r.vertices.iter().flatten()).map(it).collect(); b.at = (li, i);
+            if r.sf.is_none() && b.emit(r.tys.as_deref().unwrap_or(r.ty), it(&r.g), &ats, &mut DwgSink { out }) { continue; }
         }
         w_rec(out, r, x);
+    }
+}
+/// Khối và mô hình cho dimg.rs
+type Blk = (U16, (U16, (f64, f64), Vec<Rec>));
+struct DSrc<'a> { blks: &'a [Blk], ents: &'a [Rec] }
+impl<'a> DSrc<'a> { fn l(&self, l: usize) -> &'a [Rec] { self.blks.get(l).map_or(self.ents, |b| &b.1 .2) } }
+impl<'a> Src<'a> for DSrc<'a> {
+    fn lists(&self) -> usize { self.blks.len() + 1 }
+    fn len(&self, l: usize) -> usize { self.l(l).len() }
+    fn block(&self, l: usize) -> Option<(U16, U16, (f64, f64))> { self.blks.get(l).map(|b| (b.0.clone(), b.1 .0.clone(), b.1 .1)) }
+    fn ty(&self, l: usize, i: usize) -> &'a str { let r = &self.l(l)[i]; r.tys.as_deref().unwrap_or(r.ty) }
+    fn read(&self, l: usize, i: usize, g: &mut Vec<(i32, Cell<'a>)>) -> bool {
+        let r = &self.l(l)[i]; g.extend(r.g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }))); r.sf.is_none() && r.vertices.is_none() && r.attribs.as_ref().is_none_or(|a| a.is_empty())
     }
 }
 fn w_rec(out: &mut Out, r: &Rec, x: &X) {
@@ -1018,16 +1032,18 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             if gnum(o, K::obl) != 0.0 || i32of(gnum(o, K::fl)) & 6 != 0 { let n = upper(&name_of(o)); if let Cell::U(t) = Cell::U(&n).trim() { b.special.insert(t.to_vec()); } b.special.insert(n); }
         }
     }
+    if let Some(b) = bld.as_mut() { b.set_plan(&DSrc { blks: &blks.list, ents: &ents }); }
     out.key(K::blocks); out.u8(18); out.u32(blks.list.len() as u32);
-    for (key, (nm, base, es)) in &blks.list {
+    for (li, (key, (nm, base, es))) in blks.list.iter().enumerate() {
         out.istr(key);
         out.u8(1);
         out.key(K::name); out.istr(nm);
         out.key(K::base); out.u8(1); out.key(K::x); out.u8(6); out.f64(base.0); out.key(K::y); out.u8(6); out.f64(base.1); out.u8(255);
-        out.key(K::entities); w_ents(out, es, &xx, &mut bld);
+        let es = if bld.as_ref().is_some_and(|b| b.plan.skip(key)) { &es[..0] } else { &es[..] }; // khối *D: hình đã nằm trong kích thước
+        out.key(K::entities); w_ents(out, es, &xx, &mut bld, li);
         out.u8(255);
     }
-    out.key(K::entities); w_ents(out, &ents, &xx, &mut bld);
+    out.key(K::entities); w_ents(out, &ents, &xx, &mut bld, blks.list.len());
     // header
     out.key(K::header);
     let ok = |x: f64| x.is_finite();

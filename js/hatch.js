@@ -803,10 +803,17 @@
   }
   const loopSources = (loop, ents, doc) => sourcesOf([loop], ents, doc)[0];
   /** Khe hở lớn nhất giữa các vòng và đối tượng biên của từng vòng (0: khít): mặt cắt đọc từ tệp không ghi dung sai đã dùng */
-  function gapOf(h, per, doc) {
-    let g = 0; const B = bboxOf(h), T = 1e-3 * (B.maxx - B.minx + B.maxy - B.miny);
+  function gapOf(h, per, doc, seen = new Map()) {
+    let g = 0; const B = bboxOf(h), T = 1e-3 * (B.maxx - B.minx + B.maxy - B.miny), K = CAD.GL && CAD.GL.GLK, X = K && K.ex;
     h.loops.forEach((l, i) => {
-      const os = per[i]; if (isText(l) || !os.length || l.length * os.length > 5000) return; const far = (p) => { let d = Infinity; for (const o of os) d = Math.min(d, strokeDist(o, p, doc)); return d; };
+      const os = per[i]; if (isText(l) || !os.length || l.length * os.length > 5000) return;
+      if (X && X.near_gap) { // khoảng cách tính bằng Rust; loại lạ (elip, chữ…) thì JS đo sẵn từng điểm
+        const Q = []; l.forEach((p, k) => { Q.push(p.x, p.y, 1); if (!p.b) { const m = G.mid(p, l[(k + 1) % l.length]); Q.push(m.x, m.y, 2); } }); const np = Q.length / 3;
+        const S = os.map((e) => { let s = seen.get(e); if (s === undefined) seen.set(e, s = strokesOf(e, doc)); if (s) return s; s = new Float64Array(2 + np); s[0] = 2; s[1] = np; for (let k = 0; k < np; k++) s[k + 2] = strokeDist(e, { x: Q[k * 3], y: Q[k * 3 + 1] }, doc); return s; });
+        const n = S.reduce((a, s) => a + s.length, 2 + Q.length), at = X.glk_inp(n), V = new Float64Array(X.memory.buffer, at, n); V[0] = np; V[1] = S.length; V.set(Q, 2); let k = 2 + Q.length; for (const s of S) { V.set(s, k); k += s.length; }
+        g = Math.max(g, X.near_gap()); return;
+      }
+      const far = (p) => { let d = Infinity; for (const o of os) d = Math.min(d, strokeDist(o, p, doc)); return d; };
       l.forEach((p, k) => { const q = l[(k + 1) % l.length]; g = Math.max(g, far(p)); if (!p.b) g = Math.max(g, 2 * far(G.mid(p, q))); });
     });
     return g > T && isFinite(g) ? g * 1.001 : 0;
@@ -819,7 +826,7 @@
   function nesting(pls) { const R = hat(0, [], pls); let i = 0; return pls.map(() => { const n = R[i++] || 0; return Array.from(R.subarray ? R.subarray(i, (i += n)) : []); }); }
   /** Dựng liên kết từ đối tượng nguồn của từng vòng (per[i]). Vòng do đúng một đối tượng kín tạo nên → "chọn đối tượng";
    *  còn lại → "chọn điểm" bên trong vùng (điểm gợi ý sds nếu hợp lệ) */
-  function assocFrom(e, per, sds, byId, doc) {
+  function assocFrom(e, per, sds, byId, doc, seen) { // seen: bảng nét đã lấy, dùng chung khi nối nhiều mặt cắt
     const sel = [], src = [], seeds = [], outer = [], pls = allPolys(e), rest = [], isl = e.isl || 0, more = new Set(), R = isl ? roles(e.loops) : null;
     const lone = e.loops.map((l, i) => isText(l) || (per[i].length === 1 && !!loopFromEntity(per[i][0]))), mix = isl && lone.some((x) => !x), NA = mix ? nesting(pls) : null;
     const geo = (i) => !mix || lone.every((x, j) => x || (!NA[i].includes(j) && !NA[j].includes(i))); // Outer / Ignore: các vòng lồng nhau đều là đối tượng kín → theo đối tượng; không thì dò lại theo điểm chọn
@@ -834,7 +841,7 @@
         for (const j of [i, ...ils]) for (const o of per[j]) if (!src.includes(o.id)) src.push(o.id);
       }
     }
-    const op = [...more].filter((x) => !src.includes(x) && !sel.includes(x)), gp = gapOf(e, per, doc); e.assoc = Object.assign({ seeds, outer, src, sel }, op.length ? { opt: op } : {}, gp ? { gap: gp } : {}); stampAssoc(e, byId, doc); return true;
+    const op = [...more].filter((x) => !src.includes(x) && !sel.includes(x)), gp = gapOf(e, per, doc, seen); e.assoc = Object.assign({ seeds, outer, src, sel }, op.length ? { opt: op } : {}, gp ? { gap: gp } : {}); stampAssoc(e, byId, doc); return true;
   }
   /* Mặt cắt liên kết bên trong định nghĩa khối: assoc trỏ tới đối tượng cùng khối theo khoá bk (ngoài bản vẽ: theo id) */
   const byKey = (list, key = 'bk') => { const m = new Map(); for (const x of list) if (x[key] != null) m.set(x[key], key === 'id' ? x : Object.assign({}, x, { id: x[key] })); return m; };

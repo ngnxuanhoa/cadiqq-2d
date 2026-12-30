@@ -5334,6 +5334,62 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     if (process.env.CQ_WHY) console.log(n, 'cũ', t0.toFixed(0), 'mới', t1.toFixed(0), JSON.stringify(cnt), JSON.stringify(did), (Date.now() - t9) / 1000);
     ok(!bad && n > 1000 && Object.keys(cnt).length === 19, `Bộ giải ràng buộc Rust: ${n} lần thêm, sửa, đo, đổi kích thước, tự gắn trên hình ngẫu nhiên trùng bản JS cũ` + (bad ? ' ' + why : ''));
   }
+  // 1.6.89: hình khối *D của kích thước, POLYLINE cũ, đối tượng trên mặt phẳng nghiêng do Rust dựng, giống hệt bản JS
+  {
+    console.log('— 1.6.89: hình kích thước, POLYLINE, mặt phẳng nghiêng bằng Rust');
+    let sd = +(process.env.CQ_SEED || 89); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p, num = () => pick([() => (rnd() * 200 - 100).toFixed(5), () => String(ri(30) - 10), () => '0'])();
+    const AR = ['_Oblique', '_ARCHTICK', '_Dot', '_DotSmall', '_BoxFilled', '_DatumFilled', '_Open30', 'Mũi Tên', 'Lồng'], ND = 40;
+    const make = (n, odd) => { // odd: có cả trường hợp Rust để lại cho JS
+      const o = [], w = (...a) => { for (const x of a) o.push(String(x)); }; let h = 256;
+      w(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'STYLE'); for (const [nm, ob, g, k] of [['Standard', 0, 0, 1], ['Hẹp', 0, 0, 0.8], ['Nghiêng', 12, 0, 1], ['Guong', 0, 2, 1]].slice(0, odd ? 4 : 2)) w(0, 'STYLE', 2, nm, 40, 0, 41, k, 50, ob, 71, g); w(0, 'ENDTAB', 0, 'ENDSEC');
+      const tilt = () => pick([[0.5, 0.2, 0.84], [1, 0, 0], [0, -1, 0], [-0.3, 0.1, -0.9], [0.001, 0.002, 1], [-3.4e-6, -2.5e-7, 1], [1e-9, 0, 1], [0, 0, 0]]), ex = (p) => { if (on(p)) { const t = tilt(); w(210, t[0], 220, t[1], 230, t[2]); } else if (on(0.1)) w(210, 0, 220, 0, 230, -1); };
+      const head = (ty) => { w(0, ty, 5, (h++).toString(16).toUpperCase(), 8, pick(['0', 'A', 'Lớp'])); if (on(0.4)) w(62, pick([0, 0, 1, 3, 256])); if (on(0.05)) w(420, ri(1 << 24)); if (on(0.2)) w(6, pick(['hidden', 'Nét Đứt', 'ByBlock', 'ẨN'])); if (on(0.05)) w(370, 30); if (odd && on(0.02)) w(60, 1); };
+      const p = (c, z) => { w(c, num(), c + 10, num()); if (z) w(c + 20, num()); }, txt = () => w(7, pick(['Standard', 'Hẹp', 'HẸP', 'Lạ', ...(odd ? ['Nghiêng', 'guong'] : [])]));
+      const T = {
+        LINE: () => { p(10, on(0.2)); p(11); }, POINT: () => p(10), SOLID: () => { p(10); p(11); p(12); if (on(0.5)) w(13, o[o.length - 3], 23, o[o.length - 3]); else p(13); }, '3DFACE': () => { for (const c of [10, 11, 12, 13]) p(c); },
+        CIRCLE: (t) => { p(10, on(0.5)); w(40, pick([3, 7.5, on(0.1) ? 0 : 2])); ex(t); }, ARC: (t) => { p(10, on(0.5)); w(40, 4.25, 50, num(), 51, num()); ex(t); },
+        ELLIPSE: (t) => { p(10, on(0.5)); p(11, on(0.5)); w(40, pick([0.5, 1, 0.01, odd ? 1.5 : 0.3])); if (on(0.5)) w(41, rnd() * 6, 42, rnd() * 7); ex(t); },
+        LWPOLYLINE: (t) => { const m = 2 + ri(4), wd = on(0.2); w(90, m, 70, pick([0, 1, 128, 129])); if (on(0.3)) w(38, num()); if (on(0.1)) w(43, 0.5); for (let k = 0; k < m; k++) { p(10); if (wd) w(40, ri(3), 41, ri(3)); if (on(0.4)) w(42, pick([1, -0.5, 0.2, 0, -3])); if (t && on(0.9)) w(91, k); } ex(t); },
+        TEXT: () => { p(10); w(40, 2.5, 1, pick(['chữ', '12%%d', '', '%%c5'])); if (on(0.5)) w(50, num()); if (on(0.5)) txt(); if (on(0.3)) w(41, 0.7); if (on(0.4)) { w(72, ri(6), 73, ri(4)); p(11); } },
+        MTEXT: () => { p(10); w(40, 2.5, 71, 1 + ri(9), 1, pick(['20', '{\\W0.8;ab}', 'a\\Pb', ''])); if (on(0.5)) txt(); if (on(0.5)) p(11); if (odd && on(0.05)) w(230, -1); },
+        INSERT: () => { const s = pick([1, 2.5, 0.3]); w(2, pick([...AR, ...AR, 'Không Có', ...(odd ? ['Lệch', '*U7'] : [])])); p(10); w(41, pick([s, s, -s]), 42, odd && on(0.05) ? 4 : pick([s, s, -s])); if (on(0.7)) w(50, num()); },
+        LEADER: () => { p(10); p(10); p(10); },
+        POLYLINE: () => {
+          const f = pick([0, 1, 8, 9, 128, ...(odd ? [2, 4, 16, 64] : [])]), wd = on(0.3); w(66, 1, 10, 0, 20, 0); if (on(0.4)) w(30, num()); w(70, f); if (wd) w(40, 0.5, 41, ri(2)); if (!(f & 8)) ex(0.1);
+          for (let k = 1 + ri(5); k > 0; k--) { w(0, 'VERTEX', 5, (h++).toString(16), 8, '0'); p(10, on(0.7)); if (on(0.3)) w(42, pick([0.5, -1])); if (on(0.2)) w(40, ri(3), 41, ri(3)); w(70, f & 8 ? 32 : odd ? pick([0, 0, 0, 1, 2, 16]) : 0); if (on(0.1)) w(50, 30); } w(0, 'SEQEND', 5, (h++).toString(16));
+        },
+        DIMENSION: () => { const t = pick([0, 0, 1, 2, 3, 4, ...(odd ? [5, 6] : [])]); if (on(0.95)) w(2, pick(['*D', '*d']) + ri(ND + 2)); w(70, t | pick([0, 32, 160]), 1, odd && on(0.05) ? '<> H7' : pick(['', '<>', 'đo'])); for (const c of [10, 11, 13, 14, 15, 16]) if (on(0.95)) p(c); if (on(0.5)) w(50, pick([0, 90, 30])); },
+      };
+      const ent = (ty, t = 0) => { head(ty); T[ty](t); }, blk = (nm, L, x = 0) => { w(0, 'BLOCK', 2, nm, 10, x, 20, x); L(); w(0, 'ENDBLK'); };
+      const inD = ['LINE', 'LINE', 'LINE', 'SOLID', 'TEXT', 'MTEXT', 'INSERT', 'INSERT', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POINT', 'ELLIPSE', '3DFACE'], some = (m, L) => { for (let k = ri(m); k > 0; k--) ent(pick(L), odd ? 0.03 : 0); };
+      w(0, 'SECTION', 2, 'BLOCKS'); for (const a of AR.slice(0, 8)) blk(a, () => { some(4, ['LINE', 'SOLID', 'ARC', 'CIRCLE', 'LWPOLYLINE']); }, pick([0, 1.5]));
+      blk('Lồng', () => { some(4, ['INSERT', 'LINE', 'TEXT']); }); blk('Lệch', () => { some(4, ['LINE', 'ARC', 'DIMENSION', 'LEADER']); }); blk('*U7', () => some(3, ['LINE']));
+      for (let k = 0; k < ND; k++) blk((k % 9 ? '*D' : '*d') + k, () => { some(9, k % 6 || !odd ? inD : [...inD, 'POLYLINE', 'LEADER', 'DIMENSION']); }); blk('K1', () => { for (let k = 0; k < 20; k++) ent(pick(['DIMENSION', 'POLYLINE', 'CIRCLE']), 0.5); });
+      w(0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES'); for (let k = 0; k < n; k++) ent(pick(['DIMENSION', 'DIMENSION', 'DIMENSION', 'POLYLINE', 'CIRCLE', 'ARC', 'ELLIPSE', 'LWPOLYLINE', 'TEXT', 'LINE']), 0.5); if (odd) w(0, 'INSERT', 8, '0', 2, '*D3', 10, 0, 20, 0); w(0, 'ENDSEC', 0, 'EOF'); return o.join('\n') + '\n';
+    };
+    const dump = (d) => JSON.stringify([d.model, d.layouts, Object.fromEntries(Object.entries(d.blocks).map(([k, b]) => [k, b.ents]))], (k, v) => (typeof v === 'number' && !isFinite(v) ? String(v) : v));
+    const both = (u) => [false, true].map((r) => { CAD.DXF.ENT_RS = r; try { const q = new CAD.Doc(), st = CAD.DXF.load(q, u); return dump(q) + JSON.stringify(st); } finally { delete CAD.DXF.ENT_RS; } });
+    let bad = '', n = 0; const C = { bg: 0, js: 0, none: 0, old: 0, tz: 0, zv: 0, cl: 0, dot: 0, skip: 0, keep: 0 };
+    const cmp = (u, t) => { const [A, B] = both(u); n++; if (A !== B && !bad) { let i = 0; while (i < A.length && A[i] === B[i]) i++; bad = t + ' JS ' + A.slice(Math.max(0, i - 300), i + 90) + ' ## RS ' + B.slice(Math.max(0, i - 60), i + 90); } };
+    const count = (r) => { for (const [k, b] of [['', r], ...Object.entries(r.blocks)]) { if (/^\*D\d/.test(k)) C[b.entities.length ? 'keep' : 'skip']++; for (const x of b.entities) { if (!x.e) continue; if (x.type === 'DIMENSION') { C[x.bg ? 'bg' : x.bg === null ? 'none' : 'js']++; if (x.bg && x.bg.g.hasCl) C.cl++; if (x.bg && x.bg.g.arrows.some((a) => a.dot)) C.dot++; } if (x.type === 'POLYLINE') C.old++; if (x.e.tz) C.tz++; if (x.type === 'LWPOLYLINE' && x.e.zv) C.zv++; } } };
+    for (let t = 0; t < +(process.env.CQ_N || 24); t++) {
+      const u = make(120, t % 3 === 2); cmp(u, 'DXF ' + t); count(CAD.DXF.parse(u, null, { ents: true }));
+      if (t % 8 < 2) { const q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, u); for (const v of ['AC1015', 'AC1032']) cmp(CAD.DWG.write(q, { version: v }), 'DWG ' + v + ' ' + t); }
+    }
+    ok(!bad && n > 0, n + ' bản vẽ ngẫu nhiên: Rust dựng giống JS' + (bad ? ' — ' + bad : '')); ok(Object.values(C).every((x) => x > 0) && C.bg > C.js * 3, 'phủ đủ các trường hợp ' + JSON.stringify(C));
+    { // tệp hỏng: khối *D chứa kích thước tọa độ dùng chính nó
+      const u = [0, 'SECTION', 2, 'BLOCKS', 0, 'BLOCK', 2, '*D1', 10, 0, 20, 0, 0, 'LINE', 8, '0', 10, 0, 20, 0, 11, 5, 21, 0, 0, 'DIMENSION', 8, '0', 2, '*D1', 70, 6, 0, 'ENDBLK', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES', 0, 'DIMENSION', 8, '0', 2, '*D1', 70, 6, 0, 'ENDSEC', 0, 'EOF'].join('\n') + '\n';
+      const q = new CAD.Doc(); let er = ''; try { CAD.DXF.load(q, u); } catch (e) { er = e.message; } ok(!er && q.model.length === 1 && q.model[0].type === 'line', 'khối *D tự chứa chính nó: vẫn mở được ' + er); }
+    // khe hở của mặt cắt liên kết: Rust giống JS
+    { const X = CAD.GL.GLK.ex, H = CAD.Hatch, off = Object.assign({}, X, { near_gap: null }); let diff = 0, gaps = 0; const P = () => ({ x: rnd() * 100, y: rnd() * 100 });
+      for (let t = 0; t < 300; t++) {
+        const d = new CAD.Doc(); ctx.CAD.curDoc = d; const A = [P(), P(), P(), P()], q = pick([0, 1e-9, 0.5, 3]), j = (z) => ({ x: z.x + (rnd() - 0.5) * q, y: z.y + (rnd() - 0.5) * q }), per = []; d.blocks.KH = { name: 'KH', base: { x: 0, y: 0 }, ents: [{ type: 'arc', c: P(), r: 9, a1: 1, a2: 4, layer: '0' }, { type: 'line', p1: P(), p2: P(), layer: '0' }] };
+        A.forEach((a, i) => per.push(d.add(Object.assign({ layer: '0' }, on(0.7) ? { type: 'line', p1: j(a), p2: j(A[(i + 1) % 4]) } : pick([{ type: 'arc', c: P(), r: 20, a1: rnd() * 6, a2: rnd() * 6 }, { type: 'circle', c: P(), r: 15 }, { type: 'pline', closed: on(0.5), pts: [Object.assign(P(), { b: 0.4 }), Object.assign(P(), { b: 0 }), Object.assign(P(), { b: -1 })] }, { type: 'ellipse', c: P(), maj: { x: 9, y: 3 }, ratio: 0.5, t1: 0, t2: 6 }, { type: 'insert', name: 'KH', p: P(), sx: 1, sy: 1, rot: 1 }])))));
+        const run = (x) => { CAD.GL.GLK.ex = x; try { const h = { type: 'hatch', loops: [A.map((a, i) => ({ x: a.x, y: a.y, b: i === 1 && t % 5 === 0 ? 0.3 : 0 }))], pat: 'SOLID', scale: 1, ang: 0 }; H.assocFrom(h, [per], [], new Map(d.model.map((e) => [e.id, e])), d); return JSON.stringify(h.assoc || 0); } finally { CAD.GL.GLK.ex = X; } };
+        const a = run(X), b = run(off); if (a !== b) diff++; if (/"gap"/.test(a)) gaps++;
+      }
+      ok(!diff && gaps > 20, 'khe hở mặt cắt liên kết: Rust giống JS (' + gaps + ' mặt cắt hở)' + (diff ? ' — khác ' + diff : '')); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

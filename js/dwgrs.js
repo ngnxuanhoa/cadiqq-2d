@@ -25,7 +25,7 @@
         return n;
       },
       now: () => performance.now(),
-      js_atan2: Math.atan2, js_cos: Math.cos, js_sin: Math.sin, js_tan: Math.tan, js_hypot: (x, y) => Math.hypot(x, y),
+      js_atan2: Math.atan2, js_cos: Math.cos, js_sin: Math.sin, js_tan: Math.tan, js_hypot: (x, y) => Math.hypot(x, y), js_hypot3: (x, y, z) => Math.hypot(x, y, z), js_atan: Math.atan,
     } };
   }
   /** Tạo sẵn một phiên bản: đồng bộ nếu được (Node, worker), không thì bất đồng bộ (luồng chính của trình duyệt chặn biên dịch đồng bộ > 4 KB) */
@@ -92,6 +92,16 @@
       const b = buf[p++], g = { p: { x: f64(), y: f64() }, h: f64(), rot: f64(), ha: dv.getInt32(p, true), va: dv.getInt32(p + 4, true) }; p += 8;
       if (b & 4) g.wf = f64(); if (b & 8) g.ob = f64(); if (b & 16) g.style = val(); const s = val(), f = {}; if (b & 1) f.hidden = true; if (b & 2) f.constant = true; return [g, s, f];
     };
+    /** Hình khối *D của kích thước (Geo trong dimg.rs) → { g: hình, ins: tên các khối mũi tên (s: cỡ) } */
+    const geo = () => {
+      const b = buf[p++], P = () => ({ x: f64(), y: f64() }), col = () => { const c = buf[p++]; return c === 0 ? null : c === 1 ? 'BYLAYER' : c === 2 ? 'BYBLOCK' : c === 3 ? f64() : rgb(f64()); }, cl = b & 1 ? (o) => { const c = col(); if (c !== null) o.cl = c; return o; } : (o) => o;
+      const list = (f) => { const A = new Array(u32()); for (let k = 0; k < A.length; k++) A[k] = f(); return A; }; let lc = null;
+      const lines = list(() => [P(), P()]); if (b & 2) { lc = new Array(lines.length); for (let k = 0; k < lc.length; k++) lc[k] = col() ?? 0; }
+      const arcs = list(() => cl({ c: P(), r: f64(), a1: f64(), a2: f64() })), arrows = list(() => cl(buf[p++] ? { dot: true, c: P(), r: f64() } : { pts: [P(), P(), P()] }));
+      const texts = list(() => { const f = buf[p++], t = { p: P(), rot: f64(), s: '', h: f64(), ha: dv.getInt32(p, true), va: dv.getInt32(p + 4, true) }; p += 8; t.wf = f & 1 ? f64() : undefined; t.s = val(); t.style = f & 2 ? val() : undefined; return cl(t); });
+      const g = { lines, arcs, arrows, texts }; if (b & 4) g.lc = lc; if (b & 1) g.hasCl = true; if (lc && !(b & 4)) g.lc = lc;
+      const ins = list(val); ins.s = f64(); return { g, ins };
+    };
     const lay = (o, fl) => { // layer, màu, nét (Com trong ent.rs)
       o.layer = val(); o.color = 'BYLAYER'; if (fl & 2) { const c = buf[p++]; o.color = c === 1 ? 'BYBLOCK' : c === 2 ? f64() : rgb(f64()); }
       o.lt = fl & 4 ? val() : 'BYLAYER'; o.lw = fl & 8 ? f64() : -1; if (fl & 16) { const t = buf[p++]; o.tr = t === 255 ? 'BYBLOCK' : t; } if (fl & 32) o.lts = f64();
@@ -113,7 +123,8 @@
           const n = dv.getUint32(p, true); p += 4; const P = new Array(n); if (fl & 2048) o.ltgen = true;
           if (fl & 4096) for (let k = 0; k < n; k++) { const q = P[k] = { x: f64(), y: f64(), b: f64() }, s = f64(), w = f64(); if (s > 0) q.sw = s; if (w > 0) q.ew = w; }
           else for (let k = 0; k < n; k++) P[k] = { x: f64(), y: f64(), b: 0 };
-          o.type = 'pline'; o.pts = P; o.closed = !!(fl & 1024); if (fl & 512) { const V = R.vid = new Array(n); for (let k = 0; k < n; k++) V[k] = f64(); } break;
+          o.type = 'pline'; o.pts = P; o.closed = !!(fl & 1024); if (fl & 512) { const V = R.vid = new Array(n); for (let k = 0; k < n; k++) V[k] = f64(); }
+          if (fl & 8192) { zv = new Array(n); for (let k = 0; k < n; k++) zv[k] = f64(); } if (fl & 16384) R.type = 'POLYLINE'; break;
         }
         case 4: o.type = 'point'; o.p = { x: f64(), y: f64() }; break;
         case 5: o.type = 'solid'; o.pts = [{ x: f64(), y: f64() }, { x: f64(), y: f64() }, { x: f64(), y: f64() }, { x: f64(), y: f64() }]; o.closed = true; break;
@@ -121,7 +132,7 @@
           if (style !== undefined) o.style = style; const x = f64(), y = f64(), th = f64(), rot = f64(), wf = f64(); if (fl & 2048) o.ob = f64();
           const ha = dv.getInt32(p, true), va = dv.getInt32(p + 4, true); p += 8; o.type = 'text'; o.p = { x, y }; o.h = th; o.rot = rot; o.text = val(); o.ha = ha; o.va = va; o.wf = wf; break;
         }
-        case 7: o.type = 'ellipse'; o.c = { x: f64(), y: f64() }; o.maj = { x: f64(), y: f64() }; o.ratio = f64(); o.t1 = f64(); o.t2 = f64(); break;
+        case 7: o.type = 'ellipse'; o.c = { x: f64(), y: f64() }; o.maj = { x: f64(), y: f64() }; o.ratio = f64(); o.t1 = f64(); o.t2 = f64(); if (fl & 1024) o.tz = [f64(), f64(), f64()]; break; // tz: tròn, cung, elip trên mặt phẳng nghiêng
         case 8: o.type = 'pline'; o.pts = [{ x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }, { x: f64(), y: f64(), b: 0 }]; o.closed = true; break;
         case 9: {
           if (style !== undefined) o.style = style; const x = f64(), y = f64(), th = f64(), rot = f64(), w = f64(), wf = fl & 2048 ? f64() : 1;
@@ -166,6 +177,7 @@
           if (t < 2) { o.dt = t ? 'aligned' : 'linear'; o.p1 = { x: q[0], y: q[1] }; o.p2 = { x: q[2], y: q[3] }; o.p3 = { x: q[4], y: q[5] }; o.rot = q[6]; }
           else if (t === 2) { o.dt = 'angular'; o.c = { x: q[0], y: q[1] }; o.r = q[2]; o.a1 = q[3]; o.a2 = q[4]; o.q1 = { x: q[5], y: q[6] }; o.q2 = { x: q[7], y: q[8] }; }
           else { o.dt = t === 4 ? 'radius' : 'diameter'; o.c = { x: q[0], y: q[1] }; o.r = q[2]; o.tp = { x: q[3], y: q[4] }; if (fl & 4096) R.rd = { p: { x: q[5], y: q[6] }, ll: q[7], tm, tu: !!(fl & 2048) }; }
+          const g = buf[p++]; R.bg = g === 2 ? geo() : g ? undefined : null; // undefined: dxf.js tự lấy từ khối
           break;
         }
         case 14: {

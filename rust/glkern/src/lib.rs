@@ -31,6 +31,8 @@ pub extern "C" fn cur_run() -> i32 { unsafe { cur::run(&INP, &mut OUT, &mut SPL_
 /// Đối tượng nguồn của từng cạnh biên mặt cắt (xem near.rs)
 #[no_mangle]
 pub extern "C" fn near_run() -> i32 { unsafe { near::run(&INP, &mut OUT); OUT.len() as i32 } }
+#[no_mangle]
+pub extern "C" fn near_gap() -> f64 { unsafe { near::gap(&INP) } }
 
 /// Khung bao của cả bản vẽ (xem ext.rs)
 #[no_mangle]

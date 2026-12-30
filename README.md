@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.88** (30/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.89** (30/12/2026). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.88** | 30/12/2026 | Bộ giải ràng buộc hình học và kích thước tính bằng Rust: thêm ràng buộc, kéo hình, đổi tham số nhanh hơn khoảng 3 lần, kết quả không đổi |
+| **1.6.89** | 30/12/2026 | Mở tệp nhanh hơn: hình của kích thước và đối tượng trên mặt phẳng nghiêng dựng bằng Rust, bản vẽ nhiều mặt cắt liên kết mở nhanh hơn tới 1,8 lần; sửa lỗi không mở được tệp có khối kích thước chứa chính nó |
+| 1.6.88 | 30/12/2026 | Bộ giải ràng buộc hình học và kích thước tính bằng Rust: thêm ràng buộc, kéo hình, đổi tham số nhanh hơn khoảng 3 lần, kết quả không đổi |
 | 1.6.87 | 30/12/2026 | Mặt cắt, khối động và elip cho GPU tính bằng Rust: dựng hình lên GPU nhanh hơn khoảng 20% ở bản vẽ thật, in và bung mặt cắt nhanh hơn nhiều; hình vẽ giống hệt bản trước |
 | 1.6.86 | 30/12/2026 | Phần ghi tệp còn lại (đường dẫn, ghi chú MULTILEADER, ảnh, khung nhìn, bảng, layout, khối động, ràng buộc) viết theo khuôn bản ghi ở Rust; tệp lưu ra giống hệt bản trước |
 | 1.6.85 | 30/12/2026 | Sửa lỗi kích thước có dung sai bị chèn thêm chữ chồng lên nhau sau khi mở tệp rồi vẽ, lưu lại; lưu bản vẽ nhiều kích thước nhanh hơn (DXF khoảng 9–14%, DWG 6–10%): phần ghi kích thước chuyển sang Rust |
@@ -118,7 +119,7 @@ Bản mới nhất: **1.6.88** (30/12/2026). Ghi chú đầy đủ của từng 
 | 1.6.0 – 1.6.8 | 18/12/2026 | Ribbon kiểu AutoCAD, layout đủ chi tiết, REGION, mẫu khung tên riêng, bộ ghi DWG viết bằng Rust, đọc khối động AutoCAD |
 | 1.5.0 | 18/12/2026 | Chuyển phần tính toán nặng sang Rust (WebAssembly); OFFSET/TRIM/EXTEND/BREAK cho đa tuyến |
 
-Tiến trình chuyển sang Rust (các phần tính toán chính đã xong; còn vài loại đối tượng ở khâu đọc tệp và hình của khối phóng lệch) và tính năng còn thiếu: [docs/LO-TRINH-RUST.md](docs/LO-TRINH-RUST.md).
+Tiến trình chuyển sang Rust (các phần tính toán chính đã xong; còn hình của khối phóng lệch và vài trường hợp hiếm ở khâu đọc tệp) và tính năng còn thiếu: [docs/LO-TRINH-RUST.md](docs/LO-TRINH-RUST.md).
 
 ## 3. Giới hạn hiện tại & lộ trình
 

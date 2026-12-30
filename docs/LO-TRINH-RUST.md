@@ -48,6 +48,7 @@ Bộ đọc DWG, đọc DXF, ghi DWG và ghi DXF 2018 bản JS cũ nằm ở `ba
 | **Giai đoạn 11, phần 4** — các bản ghi còn lại (1.6.86) | `rust/dwgread/src/forms.rs` (khuôn), `entw.rs` (`form`); `js/dxf2018.js` | Khuôn của hơn 120 loại bản ghi (LEADER, MULTILEADER, IMAGE, khung nhìn, đa tuyến kiểu cũ, bảng, layout, từ điển, đồ thị khối động, mạng ràng buộc, đầu tệp) nằm ở Rust: mã nhóm và hằng số viết một chỗ, JS chỉ gửi giá trị. `js/dxf2018.js` 168 → 147 nghìn ký tự. Chọn đối tượng nào được ghi, cấp handle và dựng đồ thị khối động vẫn ở JS vì đọc thẳng mô hình bản vẽ. Thời gian lưu không đổi (các bản ghi này ít so với đối tượng vẽ). Trùng từng byte trên 100 bản vẽ thật và mẫu, 711 lượt ghi trong bộ thử, 1.532 bản vẽ ngẫu nhiên |
 | **Giai đoạn 10** — khối động, mặt cắt, dựng hình cho GPU (1.6.87) | `rust/glkern/src/hat.rs` (mặt cắt, elip), `dynb.rs` (đồ thị khối động); lớp nối `js/hatch.js`, `js/blocks.js` (`agRun`), `js/gl.js` | Trên 102 bản vẽ thật và mẫu: cắt đường mẫu theo vùng (in, bung mặt cắt) 6 757 → 199 ms, tìm điểm trong vùng 1 015 → 76 ms, elip theo sai số 2 963 → 185 ms, dựng dữ liệu GPU của 30 bản vẽ 23,6 → 18,6 s; dò vòng lồng nhau không nhanh hơn. Khối động: thứ tự hành động, giá trị, vị trí tham số và phép biến đổi ở Rust; JS chỉ áp phép biến đổi vào đối tượng vì phải sửa thẳng mô hình bản vẽ. Trùng từng bit với bản JS cũ (`backup/js/hatch-num.js`, `agrun.js`) trên các bản vẽ đó và 1 500 đồ thị ngẫu nhiên |
 | **Giai đoạn 11, phần 5** — bộ giải ràng buộc (1.6.88) | `rust/glkern/src/cons.rs`; lớp nối `solver` trong `js/constraint.js` (134 → 101 nghìn byte) | Dựng hệ phương trình 19 loại ràng buộc, đạo hàm, khử LDLᵀ, lặp Newton, các chiến lược giữ hình như AutoCAD, kiểm hạng, AUTOCONSTRAIN đều ở Rust; mỗi việc một lần gọi. Khử bỏ qua phần đầu toàn số 0 của mỗi hàng. JS giữ phần gắn với bản vẽ: gom nhóm, tra đối tượng trong khối, biểu thức, ký hiệu. 26 474 phép ngẫu nhiên 54,4 → 17,8 s, 17 bộ ràng buộc của bản vẽ thật và mẫu 1 616 → 525 ms. Trùng từng bit với bản JS cũ (`backup/js/constraint.js`) |
+| **Giai đoạn 8, phần 4** — hình của kích thước, POLYLINE cũ, mặt phẳng nghiêng (1.6.89) | `rust/dwgread/src/dimg.rs`, `ent.rs`; `rust/glkern/src/near.rs` (`gap`); lớp nối ở `js/dwgrs.js`, `js/dxf.js`, `js/hatch.js` | Hình khối *D của kích thước (kể cả khối mũi tên lồng nhau, màu riêng) dựng ngay khi đọc; khối *D nào không còn ai cần thì không chép sang JS nữa. Thêm POLYLINE kiểu cũ, tròn / cung / elip / đa tuyến trên mặt phẳng nghiêng, tên kiểu nét và kiểu chữ ngoài ASCII. Khe hở giữa mặt cắt liên kết và đối tượng biên đo bằng Rust, nét của mỗi đối tượng biên chỉ lấy một lần. Mở ba bản vẽ thật (node, trung vị 3 lần, xen kẽ với bản cũ): 3,02 → 2,69 s, 1,78 → 1,65 s, 1,74 → 0,97 s. Bản vẽ nạp xong giống hệt 1.6.88 trên 103 bản vẽ thật và mẫu; Rust giống JS trên hơn 1.400 bản vẽ ngẫu nhiên |
 
 Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 lặp lại sau 10.466 số (tích vượt 2^53), nên số mẫu thật sự khác nhau ít hơn con số ghi ở giai đoạn 8. Từ 1.6.80 bộ thử dùng `Math.imul` (không lặp sớm); các phép đối chiếu cũ chạy lại đều đạt.
 
@@ -62,7 +63,7 @@ Bộ sinh số ngẫu nhiên của các phép đối chiếu trước 1.6.80 l�
 | 5 | ~~Mặt cắt: dò biên~~ — xong (xem trên); vùng chẵn–lẻ và cắt mẫu cho GPU đã ở Rust từ trước, phần vẽ canvas giữ JS | | |
 | 6 | ~~Ghi DXF/DWG~~ — xong (xem trên); phần mã hoá bit DWG cũng đã chuyển sang Rust ở bản 1.6.7 | | |
 | 7 | ~~Lệnh nặng: OFFSET, TRIM, EXTEND, BREAK~~ — xong (xem trên), vẫn JS; FILLET cạnh cung của đa tuyến còn thiếu | | |
-| 8 | Dựng đối tượng từ tệp — phần 1, 2, 3 xong (xem trên). Còn lại: hình khối *D của kích thước, POLYLINE cũ, khối động, spline đi qua điểm, đối tượng nghiêng… | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
+| 8 | ~~Dựng đối tượng từ tệp~~ — xong 4 phần (xem trên). Giữ JS: tham chiếu khối động (tra đồ thị và định nghĩa khối trong mô hình), spline đi qua điểm (phần tính đã ở `spl.rs`, JS chỉ chọn cách dựng), đối tượng ẩn, đa tuyến đã làm cong | `js/dxf.js` (`convert`) | Mã mới ưu tiên Rust; bớt bản ghi trung gian chép sang JS |
 | 9 | Hình học — xong 4 phần (xem trên). Còn lại: hình của khối phóng lệch (việc nhỏ) | `js/curves.js` | Phần tính toán thuần, dễ đối chiếu |
 | 10, 11 | ~~Khối động, mặt cắt, GPU; bộ ghi DXF 2018; bộ giải ràng buộc~~ — xong (xem trên) | | |
 
@@ -195,12 +196,12 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 
 - Rust ghi thẳng đối tượng hoàn chỉnh lên băng (thẻ 22) thay cho bản ghi mã nhóm; `js/dwgrs.js` chỉ tạo đối tượng JS từ các số đó. DXF và DWG
   dùng chung một mã (`Builder::emit`), khác nhau ở cách lấy giá trị (chữ UTF-8 hoặc số).
-- Trường hợp đặc biệt vẫn để JS dựng từ bản ghi nguyên: đối tượng ẩn (mã 60), mặt phẳng nghiêng, dữ liệu riêng của CADIQQ (XDATA), chữ dùng kiểu
-  nghiêng / soi gương / lộn ngược, elip có tỉ số trục trên 1, giá trị hỏng. Rust quyết định trước khi ghi byte đầu tiên.
+- Trường hợp đặc biệt vẫn để JS dựng từ bản ghi nguyên: đối tượng ẩn (mã 60), dữ liệu riêng của CADIQQ (XDATA), chữ dùng kiểu
+  nghiêng / soi gương / lộn ngược, elip có tỉ số trục trên 1, giá trị hỏng. (Mặt phẳng nghiêng: Rust dựng từ 1.6.89.) Rust quyết định trước khi ghi byte đầu tiên.
 - Vẫn để JS ở phần 2: MTEXT có nền hoặc nhiều cột, INSERT có thuộc tính / từ điển mở rộng (khối động, XCLIP) / khối vô danh / nhiều hàng cột, spline đi qua điểm
   (dựng bằng `Curves.fitAcad`), HATCH gradient hoặc soi gương. Lượng giác gọi hàm của JS nên trùng từng bit; gốc mẫu tô tách ở JS (`Hatch.splitOrigin`, cần thư viện mẫu).
-- Vẫn để JS ở phần 3: kích thước tọa độ / góc 3 điểm, chữ kích thước bắt đầu bằng `<>` (nhận dạng dung sai), thuộc tính nhiều dòng hoặc soi gương; hình khối *D gắn vào kích thước
-  (`attachDimBlock`) vì cần các khối đã đọc.
+- Vẫn để JS ở phần 3: kích thước tọa độ / góc 3 điểm, chữ kích thước bắt đầu bằng `<>` (nhận dạng dung sai), thuộc tính nhiều dòng hoặc soi gương.
+- Hình khối *D (từ 1.6.89): `dimg::plan` chạy trước khi ghi băng. Khối có nội dung Rust không dựng (chữ kiểu nghiêng, khối phóng lệch, LEADER…) thì ghi đủ và JS gắn như cũ (`attachDimBlock`).
 - `CAD.DXF.parse` / `CAD.DWG.parse` vẫn trả bản ghi như cũ; chỉ `load` xin đối tượng dựng sẵn (`{ ents: true }`). `CAD.DXF.ENT_RS = false` để JS dựng tất cả
   (đối chiếu).
 - Đối tượng dựng sẵn chỉ được lấy thẳng một lần; khối nổ ra nhiều lần và phần xem trước tờ giấy nhận bản sao.

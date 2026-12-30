@@ -7,6 +7,7 @@
 //!
 //! Kết quả ghi ra cùng dạng "băng" với bộ đọc DWG (xem `Out` trong lib.rs); `js/dwgrs.js` dựng lại.
 
+use crate::dimg::Src;
 use crate::ent::{Builder, Cell, Sink};
 use crate::keys::K;
 use crate::Out;
@@ -406,16 +407,18 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
         }
         w.out.u8(255);
     }
+    if let Some(b) = bld.as_mut() { b.set_plan(&XSrc { blks: &blocks, ents: &entities, pairs: &pairs }); }
     w.out.key(K::blocks); w.out.u8(18); w.out.u32(blocks.len() as u32);
-    for (key, name, bx, by, es) in &blocks {
+    for (li, (key, name, bx, by, es)) in blocks.iter().enumerate() {
         w.s(key);
         w.out.u8(1);
         w.out.key(K::name); w.s(name);
         w.out.key(K::base); w.out.u8(1); w.out.key(K::x); w.n(*bx); w.out.key(K::y); w.n(*by); w.out.u8(255);
-        w.out.key(K::entities); w.ents(es, &mut bld);
+        let es = if bld.as_ref().is_some_and(|b| b.plan.skip(&key.encode_utf16().collect::<Vec<u16>>())) { &es[..0] } else { &es[..] }; // khối *D: hình đã nằm trong kích thước
+        w.out.key(K::entities); w.ents(es, &mut bld, li);
         w.out.u8(255);
     }
-    w.out.key(K::entities); w.ents(&entities, &mut bld);
+    w.out.key(K::entities); w.ents(&entities, &mut bld, blocks.len());
     for (i, (hn, h)) in var_h.iter().enumerate() { if var_h[i + 1..].iter().any(|x| x.0 == *hn) { continue; } if let Some((_, v)) = dvars.iter().find(|x| x.0 == *h) { header.push((*hn, vec![(1, *v)])); } } // biến lưu theo bản vẽ
     w.out.key(K::header); w.out.u8(18); w.out.u32(header.len() as u32 + wipe.is_some() as u32);
     for (v, fs) in &header {
@@ -508,22 +511,34 @@ impl<'o, 'a, 'p> W<'o, 'a, 'p> {
         self.out.u8(255);
     }
     /// Đối tượng của mô hình / khối: loại Rust dựng được thì ghi đối tượng hoàn chỉnh, còn lại ghi bản ghi
-    fn ents(&mut self, l: &[Rec<'a>], b: &mut Option<Builder<'a>>) {
+    fn ents(&mut self, l: &[Rec<'a>], b: &mut Option<Builder<'a>>, li: usize) {
         self.out.u8(3); self.out.u32(l.len() as u32); let pairs = self.pairs;
-        for r in l {
-            if let Some(b) = b { if r.extra.is_empty() && { let it = |r: &Rec<'a>| pairs[r.s..r.e].iter().map(|&(c, v)| (c, Cell::A(v))); let ats: Vec<_> = r.attribs.iter().flatten().map(it).collect(); b.emit(r.ty, it(r), &ats, self) } { continue; } }
+        for (i, r) in l.iter().enumerate() {
+            if let Some(b) = b { b.at = (li, i); if r.extra.is_empty() && { let it = |r: &Rec<'a>| pairs[r.s..r.e].iter().map(|&(c, v)| (c, Cell::A(v))); let ats: Vec<_> = r.attribs.iter().flatten().chain(r.vertices.iter().flatten()).map(it).collect(); b.emit(r.ty, it(r), &ats, self) } { continue; } }
             self.rec(r);
         }
     }
     fn list(&mut self, l: &[Rec<'a>]) { self.out.u8(3); self.out.u32(l.len() as u32); for r in l { self.rec(r); } }
+}
+/// Khối và mô hình cho dimg.rs
+struct XSrc<'a, 'p> { blks: &'p [(String, String, f64, f64, Vec<Rec<'a>>)], ents: &'p [Rec<'a>], pairs: &'p [Pair<'a>] }
+impl<'a, 'p> XSrc<'a, 'p> { fn l(&self, l: usize) -> &'p [Rec<'a>] { self.blks.get(l).map_or(self.ents, |b| &b.4) } }
+impl<'a> Src<'a> for XSrc<'a, '_> {
+    fn lists(&self) -> usize { self.blks.len() + 1 }
+    fn len(&self, l: usize) -> usize { self.l(l).len() }
+    fn block(&self, l: usize) -> Option<(Vec<u16>, Vec<u16>, (f64, f64))> { self.blks.get(l).map(|b| (b.0.encode_utf16().collect(), b.1.encode_utf16().collect(), (b.2, b.3))) }
+    fn ty(&self, l: usize, i: usize) -> &'a str { self.l(l)[i].ty }
+    fn read(&self, l: usize, i: usize, g: &mut Vec<(i32, Cell<'a>)>) -> bool {
+        let r = &self.l(l)[i]; g.extend(self.pairs[r.s..r.e].iter().map(|&(c, v)| (c, Cell::A(v)))); r.extra.is_empty() && r.vertices.is_none() && r.attribs.as_ref().is_none_or(|a| a.is_empty())
+    }
 }
 impl<'o, 'a, 'p> Sink<'a> for W<'o, 'a, 'p> {
     fn out(&mut self) -> &mut Out { self.out }
     fn name(&mut self, c: Cell<'a>) { if let Cell::A(s) = c { self.is(s); } }
     fn upper(&mut self, c: Cell<'a>) {
         let Cell::A(s) = c else { return };
-        if !s.bytes().any(|b| b.is_ascii_lowercase()) { self.is(s); return; }
+        if !s.bytes().any(|b| b.is_ascii_lowercase() || b >= 0x80) { self.is(s); return; }
         if let Some(&id) = self.ups.get(s) { self.out.u8(21); self.out.u32(id); return; }
-        let id = self.nstr; self.nstr += 1; self.ups.insert(s, id); self.out.u8(20); self.s(&s.to_ascii_uppercase());
+        let id = self.nstr; self.nstr += 1; self.ups.insert(s, id); self.out.u8(20); self.s(&s.to_uppercase());
     }
 }
