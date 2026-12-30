@@ -5514,6 +5514,38 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!bad && arcs > N / 10, `khung bao mặt cắt, đa tuyến: ${bad} khác ${why}`);
   }
+  // 1.6.94: bắt điểm khi chạm đối tượng, khối lớn qua cây R, spline qua khung bao từng nhóm, tâm cung vừa lướt qua
+  {
+    console.log('— 1.6.94: bắt điểm nhanh, bắt khi chạm đối tượng');
+    let sd = 94; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, S = CAD.Snap, B = CAD.Blocks, C0 = CAD.curDoc, P = (x, y) => ({ x, y });
+    const all = new Set(['end', 'mid', 'cen', 'qua', 'int', 'per', 'node', 'ins']), vw = (d, s = 1) => ({ scale: s, toWorld: (x, y) => P(x / s, y / s), bb: (e) => E.bbox(e, d) }), at = (d, x, y, o, m = all, b = null, s = 1) => S.findAll(vw(d, s), d, P(x * s, y * s), m, b, 14, o);
+    const is = (r, t, x, y, far) => !!r && r.type === t && Math.abs(r.pt.x - x) < 1e-6 && Math.abs(r.pt.y - y) < 1e-6 && !!r.far === !!far;
+    const d = new CAD.Doc(); CAD.curDoc = d; d.add({ type: 'line', p1: P(0, 0), p2: P(1000, 0), layer: '0' }); d.add({ type: 'arc', c: P(0, 500), r: 200, a1: 0.2, a2: 0.9, layer: '0' }); d.add({ type: 'circle', c: P(2000, 0), r: 200, layer: '0' });
+    ok(is(at(d, 300, 5, { far: true }), 'mid', 500, 0, true) && is(at(d, 200, 5, { far: true }), 'end', 0, 0, true) && !at(d, 200, 5) && !at(d, 200, 60, { far: true }), 'chạm đoạn thẳng ở xa đầu mút: bắt đầu mút / trung điểm gần nhất; không chạm thì thôi');
+    ok(is(at(d, 6, 5, { far: true }), 'end', 0, 0), 'điểm trong tầm vẫn được ưu tiên (con trỏ dính vào)');
+    ok(is(at(d, 200, 5, { far: true, see: (p) => p.x > 100 }), 'mid', 500, 0, true), 'điểm ngoài màn hình không được bắt');
+    ok(is(at(d, 300, 5, { far: true }, all, P(330, 400)), 'per', 330, 0, true), 'chân vuông góc của đường đang chạm');
+    const q = G.polar(P(2000, 0), 0.6, 203); ok(is(at(d, q.x, q.y, { far: true }), 'cen', 2000, 0, true), 'chạm đường tròn: bắt tâm');
+    const cens = [], a = G.polar(P(0, 500), 0.3, 201); at(d, a.x, a.y, { far: true, cens }); ok(cens.length === 1 && G.eq(cens[0], P(0, 500), 1e-9) && !at(d, 3, 503, { far: true }) && is(at(d, 3, 503, { far: true, memo: cens }), 'cen', 0, 500), 'tâm cung vừa lướt qua: rê tới tâm thì bắt được');
+    d.add({ type: 'pline', layer: '0', closed: false, pts: Array.from({ length: 900 }, (_, i) => ({ x: i * 40, y: 2000 + (i % 2) * 300, b: 0 })) }); d.add({ type: 'line', layer: '0', p1: P(4000, 2150), p2: P(4100, 2150) });
+    ok(is(at(d, 4021, 2152), 'int', 4020, 2150) , 'giao điểm với đa tuyến 900 đỉnh');
+    // khối lớn: so với duyệt hết từng đối tượng con
+    const d2 = new CAD.Doc(); CAD.curDoc = d2; const ents = []; for (let i = 0; i < 9000; i++) { const x = rnd() * 3000, y = rnd() * 3000, k = i % 4, o = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }; ents.push(Object.assign(o, k === 0 ? { type: 'line', p1: P(x, y), p2: P(x + rnd() * 90, y + rnd() * 90) } : k === 1 ? { type: 'circle', c: P(x, y), r: 1 + rnd() * 30 } : k === 2 ? { type: 'arc', c: P(x, y), r: 1 + rnd() * 30, a1: rnd() * 6, a2: rnd() * 6 } : { type: 'pline', closed: false, pts: [{ x, y, b: 0 }, { x: x + 40, y, b: rnd() }, { x: x + 40, y: y + 30, b: 0 }] })); }
+    for (let i = 0; i < 40; i++) { const x = rnd() * 3000, y = rnd() * 3000; const c = Array.from({ length: 30 }, (_, k) => P(x + k * 12, y + rnd() * 60)); ents.push({ type: 'spline', deg: 3, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ctrl: c, knots: [0, 0, 0, ...Array.from({ length: 28 }, (_, k) => k), 27, 27, 27] }); }
+    d2.blocks.TO = { name: 'TO', base: P(0, 0), ents }; const ins = d2.add({ type: 'insert', name: 'TO', p: P(50, 20), sx: 1.5, sy: 1.5, rot: 0.4, layer: '0' });
+    const o0 = { until: Date.now() - 1 }; const r0 = at(d2, 1000, 2000, o0); let n = 0; ok(!r0 && o0.wait, 'khối lớn chưa bung: không chờ, báo còn dở'); while (!B.kidsWork(3) && n < 5000) n++;
+    const o1 = { until: Date.now() - 1 }; at(d2, 1000, 2000, o1); ok(n > 0 && !o1.wait, `bung dần theo lát (${n + 1} lát), xong thì dùng ngay`);
+    const K = B.expand(ins, d2); let bad = 0, hits = 0, sb = 0;
+    for (let i = 0; i < 300; i++) {
+      const w = G.add(P(50, 20), G.rot(P(rnd() * 4500, rnd() * 4500), P(0, 0), 0.4)), t = 5 + rnd() * 40, bx = { minx: w.x - t, miny: w.y - t, maxx: w.x + t, maxy: w.y + t };
+      const x = B.kidsNear(ins, d2, bx), y = K.filter((k) => { const b = B.childBox(k, d2); return b.minx <= bx.maxx && b.maxx >= bx.minx && b.miny <= bx.maxy && b.maxy >= bx.miny; }); if (x.length !== y.length || x.some((k, j) => k !== y[j])) bad++; hits += x.length;
+      for (const k of y) if (k.type === 'spline') { const h = E.hitDist(k, w, d2), g = CAD.Curves.nearSegs(k, w, t, true); if ((h <= t * 0.99) !== (g.d <= t * 0.99) && Math.abs(h - t * 0.99) > 0.05) sb++; }
+    }
+    ok(bad === 0 && hits > 500, `đối tượng con quanh con trỏ: 300 ô, ${hits} đối tượng, trùng với duyệt hết`); ok(sb === 0, 'spline gần con trỏ: trùng với khoảng cách tính đủ');
+    ins.p = P(5000, 0); const m = B.kidsNear(ins, d2, { minx: -1e9, miny: -1e9, maxx: 1e9, maxy: 1e9 }); ok(m.length === ents.length && m[0].p1.x > 4000, 'dời khối: cây dựng lại theo vị trí mới');
+    const t0 = Date.now(); for (let i = 0; i < 400; i++) at(d2, 5000 + rnd() * 3000, rnd() * 3000, { far: true }); const ms = (Date.now() - t0) / 400; ok(ms < 5, `bắt điểm trong khối 9.040 nét: ${ms.toFixed(2)} ms/lần`);
+    CAD.curDoc = C0;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

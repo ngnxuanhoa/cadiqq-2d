@@ -1454,6 +1454,8 @@
     'Cỡ dấu': 'Marker size',
     'Tầm bắt điểm': 'Aperture',
     'Quanh con trỏ (điểm ảnh)': 'Around the cursor (pixels)',
+    'Bắt cả khi con trỏ chạm vào đối tượng, còn cách xa điểm bắt': 'Also snap when the cursor touches an object away from its snap points',
+    'SNAP: con trỏ nhảy theo từng bước lưới. Muốn bắt vào đầu mút, trung điểm, tâm… của đối tượng thì dùng OSNAP (F3).': 'SNAP: the cursor jumps in grid steps. To snap to endpoints, midpoints, centers… of objects, use OSNAP (F3).',
     'Lưới và góc': 'Grid and angles',
     'Chế độ bắt điểm': 'Object snap modes',
     'Thiết lập bắt điểm…': 'Object snap settings…',

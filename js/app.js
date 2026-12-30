@@ -409,13 +409,20 @@
       return null;
     }
     wantsPoint() { const q = this.req; return q && (q.type === 'point' || ((q.type === 'dist' || q.type === 'angle') && q.base)); }
-    computeEff(sx, sy, shift) {
+    /** move: đang di chuột (không khựng: khối chưa bung thì bung dần lúc rảnh; điểm bắt ở xa chỉ hiện dấu, con trỏ không nhảy theo). Khi bấm: lấy đúng điểm */
+    computeEff(sx, sy, shift, move) {
       const v = this.view; const w = v.toWorld(sx, sy); let eff = w; let snap = null; let polarAng = null;
       if (this.wantsPoint() || this.gripDrag) {
         const base = this.req && this.req.base;
-        if (this.tog.osnap !== !!shift && this.osnapModes.size && !(this.req && this.req.nosnap)) snap = CAD.Snap.findAll(v, this.doc, { x: sx, y: sy }, this.osnapModes, base, this.opt.aper);
+        if (this.tog.osnap !== !!shift && this.osnapModes.size && !(this.req && this.req.nosnap)) {
+          const key = [this.doc.rev, this.doc.space, this.doc.vpId].join('|'); if (this._cenKey !== key || this._cenDoc !== this.doc) { this._cenKey = key; this._cenDoc = this.doc; v.snapCens = []; }
+          const o = { far: this.opt.far && !(this.req && this.req.nofar), memo: v.snapCens || (v.snapCens = []), cens: [], until: move ? Date.now() + 5 : 0, see: (p) => { const s = v.toScreen(p); return s.x >= 0 && s.y >= 0 && s.x <= v.w && s.y <= v.h; } };
+          snap = CAD.Snap.findAll(v, this.doc, { x: sx, y: sy }, this.osnapModes, base, this.opt.aper, o);
+          for (const p of o.cens) { const L = v.snapCens, i = L.findIndex((q) => G.eq(q, p, 1e-9)); if (i >= 0) L.splice(i, 1); L.push(G.copy(p)); if (L.length > 8) L.shift(); }
+          if (o.wait) this.snapLater();
+        }
         this.mouse.lim = '';
-        if (snap) eff = snap.pt;
+        if (snap && !(move && snap.far)) eff = snap.pt;
         else {
           if (this.tog.snap) eff = { x: Math.round(w.x / this.snapSpacing) * this.snapSpacing, y: Math.round(w.y / this.snapSpacing) * this.snapSpacing };
           if (base) { const r = CAD.Snap.constrain(base, eff, this.tog.ortho, this.tog.polar, this.polarInc); if (r.pt) { eff = r.pt; polarAng = r.polarAng; } else eff = r; }
@@ -424,8 +431,19 @@
           this.mouse.lim = lim.length && G.dist(eff, w) * v.scale > 0.5 ? lim.join('+') : '';
         }
       }
+      else v.snapCens = null;
       v.snapMark = snap;
       return { w, eff, polarAng };
+    }
+    /** Khối lớn chưa bung xong: làm tiếp lúc rảnh, xong thì tìm lại điểm bắt ở chỗ con trỏ đang đứng */
+    snapLater() {
+      if (this._snapT) return; const ric = typeof requestIdleCallback === 'function' ? (f) => requestIdleCallback(f, { timeout: 60 }) : (f) => setTimeout(() => f({ timeRemaining: () => 8 }), 16);
+      const go = (dl) => {
+        this._snapT = null; if (!this.wantsPoint() && !this.gripDrag) return;
+        if (!CAD.Blocks.kidsWork(Math.max(5, Math.min(12, dl.timeRemaining() - 1)))) { this._snapT = ric(go); return; }
+        const m = this.mouse; if (m.cx != null) this.onMouseMove({ clientX: m.cx, clientY: m.cy, shiftKey: m.shift });
+      };
+      this._snapT = ric(go);
     }
     updateCursor() {
       const q = this.req; const v = this.view;
@@ -459,7 +477,7 @@
     onMouseMove(ev) {
       const r = this.view.canvas.getBoundingClientRect(); const sx = ev.clientX - r.left, sy = ev.clientY - r.top;
       if (this.panning) { this.view.pan(sx - this.panning.x, sy - this.panning.y); this.panning = { x: sx, y: sy }; }
-      const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
+      const { w, eff } = this.computeEff(sx, sy, ev.shiftKey, true);
       Object.assign(this.mouse, { sx, sy, w, eff, cx: ev.clientX, cy: ev.clientY, shift: !!ev.shiftKey });
       this.view.cursor = eff;
       $('#coords').textContent = `${G.fmt(eff.x, this.prec)}, ${G.fmt(eff.y, this.prec)}`;
@@ -626,7 +644,7 @@
       sug.classList.toggle('hidden', !items.length);
     }
 
-    toggle(k) { this.tog[k] = !this.tog[k]; if (k === 'ortho' && this.tog.ortho) this.tog.polar = false; if (k === 'polar' && this.tog.polar) this.tog.ortho = false; this.applyToggles(); this.print(`<${k.toUpperCase()} ${this.tog[k] ? 'bật' : 'tắt'}>`); this.saveSettings(); }
+    toggle(k) { this.tog[k] = !this.tog[k]; if (k === 'ortho' && this.tog.ortho) this.tog.polar = false; if (k === 'polar' && this.tog.polar) this.tog.ortho = false; this.applyToggles(); this.print(`<${k.toUpperCase()} ${this.tog[k] ? 'bật' : 'tắt'}>`); if (k === 'snap' && this.tog.snap) this.print(CAD.t('SNAP: con trỏ nhảy theo từng bước lưới. Muốn bắt vào đầu mút, trung điểm, tâm… của đối tượng thì dùng OSNAP (F3).')); this.saveSettings(); }
     applyToggles() {
       document.querySelectorAll('.tog').forEach((b) => b.classList.toggle('on', !!this.tog[b.dataset.tog]));
       this.view.showGrid = this.tog.grid; this.view.showLwt = this.tog.lwt; this.view.gridSpacing = this.snapSpacing; this.view.redraw();

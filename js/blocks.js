@@ -491,6 +491,35 @@
   /** Khung bao của một đối tượng con đã bung (đối tượng con không bị sửa nên lưu mãi) */
   const cbb = new WeakMap();
   function childBox(x, doc) { let b = cbb.get(x); if (!b) { b = E.bbox(x, doc); cbb.set(x, b); } return b; }
+  /* Đối tượng con quanh một khung box, qua cây R (khối lớn có hàng chục nghìn nét: không duyệt hết mỗi lần di chuột).
+     Bung khối, tính khung bao và dựng cây làm theo lát: until (Date.now) hết hạn mà chưa xong thì trả về null, phần còn lại do kidsWork làm lúc rảnh. */
+  const ktree = new WeakMap(), kpend = new Map(); // mảng đã bung → [cây R]; tham chiếu khối đang làm dở → { sig, d, g }
+  function* kidsG(e, d) {
+    const ents = yield* expandS(e, d); if (ktree.has(ents)) return;
+    const T = []; let it = []; const put = () => { if (it.length) T.push(new CAD.RTree(9).load(it)); it = []; };
+    for (let i = 0; i < ents.length; i++) {
+      const x = ents[i]; if (x.type !== 'insert' && x.type !== 'hatch') { const b = childBox(x, d); if (b.minx <= b.maxx && b.miny <= b.maxy) it.push({ minx: b.minx, miny: b.miny, maxx: b.maxx, maxy: b.maxy, x, i }); }
+      if (it.length >= 4096) put(); if (SL.due()) yield;
+    }
+    put(); ktree.set(ents, T);
+  }
+  const kidsStep = (e, j, until) => { const u = SL.until; SL.until = until; let ok = false; try { do ok = j.g.next().done; while (!ok && !until); return ok; } catch (z) { kpend.delete(e); throw z; } finally { SL.until = u; } };
+  function kidsNear(e, doc, box, until = 0) {
+    const d = docOf(doc); if (!blockOf(e, d)) return []; const sig = expSig(e, d, true); let c = cache.get(e);
+    if (!c || c.sig !== sig || !ktree.has(c.ents)) {
+      let j = kpend.get(e); if (!j || j.sig !== sig || j.d !== d) j = { sig, d, g: kidsG(e, d) };
+      if (!kidsStep(e, j, until)) { kpend.set(e, j); return null; }
+      kpend.delete(e); c = cache.get(e); if (!c || !ktree.has(c.ents)) return [];
+    }
+    const out = []; for (const t of ktree.get(c.ents)) t.search(box, out);
+    return out.sort((a, b) => a.i - b.i).map((q) => q.x);
+  }
+  /** Làm tiếp phần dở trong ms mili giây; true: hết việc */
+  function kidsWork(ms) {
+    const until = Date.now() + ms;
+    for (const [e, j] of kpend) { if (Date.now() >= until) return false; if (expSig(e, j.d, true) !== j.sig) { kpend.delete(e); continue; } if (!kidsStep(e, j, until)) return false; kpend.delete(e); }
+    return true;
+  }
   /** Đối tượng con (đã bung) gần điểm p nhất trong số ok(x, p), cách không quá tol: { x, d } | null */
   function nearChild(e, p, doc, ok, tol = Infinity) {
     let x = null, d = tol;
@@ -955,7 +984,7 @@
   /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
-  CAD.Blocks = { _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+  CAD.Blocks = { kidsNear, kidsWork, _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

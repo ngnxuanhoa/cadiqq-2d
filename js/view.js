@@ -366,6 +366,10 @@
         c.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
         c.strokeRect(Math.min(a.x, b.x) + 0.5, Math.min(a.y, b.y) + 0.5, Math.abs(b.x - a.x), Math.abs(b.y - a.y)); c.setLineDash([]);
       }
+      if (this.snapCens && this.snapCens.length) { // tâm của cung vừa lướt qua: dấu cộng nhỏ, rê tới thì bắt được
+        c.strokeStyle = this.ui0.snapCol; c.lineWidth = 1; c.setLineDash([]); c.beginPath();
+        for (const p of this.snapCens) { const s = this.toScreen(p); c.moveTo(s.x - 4, s.y); c.lineTo(s.x + 4, s.y); c.moveTo(s.x, s.y - 4); c.lineTo(s.x, s.y + 4); } c.stroke();
+      }
       if (this.snapMark) this.drawSnapMark(this.snapMark);
       if (this.cursor) this.drawCursor(this.cursor);
       this.drawUCS();

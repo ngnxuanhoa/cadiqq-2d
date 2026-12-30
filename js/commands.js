@@ -589,7 +589,7 @@
       return { type: 'dim', dt: 'linear', p1: G.copy(p1), p2: G.copy(p2), p3: G.copy(q), rot, txt };
     };
     for (;;) {
-      const q = yield P('Vị trí đường kích thước', { keywords: ['Text', 'Horizontal', 'Vertical', 'Rotated'], preview: (c) => [ghost(make(c))] });
+      const q = yield P('Vị trí đường kích thước', { nofar: true, keywords: ['Text', 'Horizontal', 'Vertical', 'Rotated'], preview: (c) => [ghost(make(c))] });
       if (q == null) return;
       if (q === 'Horizontal') { forced = 0; continue; }
       if (q === 'Vertical') { forced = Math.PI / 2; continue; }
@@ -602,7 +602,7 @@
     const p1 = yield P('Gốc đường gióng thứ nhất:'); if (!isPt(p1)) return;
     const p2 = yield P('Gốc đường gióng thứ hai:', { base: p1 }); if (!isPt(p2)) return;
     const make = (q) => ({ type: 'dim', dt: 'aligned', p1: G.copy(p1), p2: G.copy(p2), p3: G.copy(q) });
-    const q = yield P('Vị trí đường kích thước:', { preview: (c) => [ghost(make(c))] }); if (!isPt(q)) return;
+    const q = yield P('Vị trí đường kích thước:', { nofar: true, preview: (c) => [ghost(make(c))] }); if (!isPt(q)) return;
     const d = make(q); cad.commit('DIMALIGNED', () => cad.doc.add(d)); cad.print('Kích thước = ' + G.fmt(E.dimValue(d), cad.doc.dimStyle.dimdec));
   });
   /** Cung / đường tròn tại điểm chọn của một đối tượng đơn: cung, đường tròn, đoạn cung của đa tuyến, elip hay spline tròn → {c, r, a1?, a2?} */
@@ -620,7 +620,7 @@
     const ok = (x, p) => !!circOf(x, p); const r = yield ENT('Chọn cung hoặc đường tròn:', pickIn(ok)); if (!r) return;
     const x = picked(cad, r, ok), e = x && circOf(x, r.pt); if (!e) { cad.print('Đối tượng này không phải cung hay đường tròn.', 'err'); return; }
     const make = (q) => ({ type: 'dim', dt, c: G.copy(e.c), r: e.r, tp: G.copy(q) });
-    const q = yield P('Vị trí chữ kích thước:', { preview: (c) => [ghost(make(c))] }); if (!isPt(q)) return;
+    const q = yield P('Vị trí chữ kích thước:', { nofar: true, preview: (c) => [ghost(make(c))] }); if (!isPt(q)) return;
     const d = make(q); cad.commit('DIM', () => cad.doc.add(d)); cad.print('Kích thước = ' + E.dimText(d, E.dimSt(cad.doc, d)));
   }
   def('DIMRADIUS', ['DRA'], 'Kích thước bán kính', function* (cad) { yield* dimRD(cad, 'radius'); });
@@ -678,7 +678,7 @@
       const q1 = [f1, f2].find((p) => onRay(p, a1)) || null, q2 = [f1, f2].find((p) => p !== q1 && onRay(p, a2)) || null;
       return { type: 'dim', dt: 'angular', c: G.copy(c), r, a1: G.normAng(a1), a2: G.normAng(a2), q1: q1 && G.copy(q1), q2: q2 && G.copy(q2) };
     };
-    const q = yield P('Vị trí cung kích thước:', { preview: (p) => [ghost(make(p))] }); if (!isPt(q)) return;
+    const q = yield P('Vị trí cung kích thước:', { nofar: true, preview: (p) => [ghost(make(p))] }); if (!isPt(q)) return;
     const d = make(q); cad.commit('DIMANGULAR', () => cad.doc.add(d)); cad.print('Góc = ' + E.dimText(d, E.dimSt(cad.doc, d)));
   });
   def('DIMSTYLE', ['D', 'DST', 'DDIM'], 'Thiết lập kiểu kích thước', function* (cad) { cad.ui.dimStyleDialog(); });
@@ -726,7 +726,7 @@
   def('DIMTEDIT', ['DIMTED', 'DTED'], 'Dời chữ kích thước', function* (cad) {
     const r = yield ENT('Chọn kích thước:', { filter: (e) => e.type === 'dim' }); if (!r) return; const id = r.e.id, e0 = cad.doc.get(id); if (!e0 || !cad.doc.isEditable(e0)) return; const rad = e0.dt === 'radius' || e0.dt === 'diameter';
     const put = (x, q) => { delete x.bg; delete x.bsig; if (rad) x.tp = G.copy(q); else E.dimPlace(x, E.dimSt(cad.doc, x), q); return x; };
-    const q = yield P('Vị trí mới của chữ', { keywords: rad ? [] : ['Left', 'Right', 'Center', 'Home'], preview: (c) => [put(E.clone(e0), c)] }); if (q == null) return;
+    const q = yield P('Vị trí mới của chữ', { nofar: true, keywords: rad ? [] : ['Left', 'Right', 'Center', 'Home'], preview: (c) => [put(E.clone(e0), c)] }); if (q == null) return;
     cad.commit('DIMTEDIT', () => { const e = cad.doc.get(id); if (isPt(q)) { E.dimOwn(cad.doc, e); put(e, q); return; } dimHome(cad.doc, e); E.setDimVar(cad.doc, e, 'dimjust', q === 'Left' ? dimSide(e, true) : q === 'Right' ? dimSide(e, false) : q === 'Center' ? 0 : null); });
   });
 
@@ -2045,7 +2045,7 @@
     if (!rows.length) return;
     const h = (cad.doc.dimStyle.dimtxt || 2.5) * (cad.doc.dimStyle.dimscale || 1);
     const mk = (p) => ({ type: 'fcf', p: G.copy(p), rot: 0, h, rows: rows.map((r) => Object.assign({}, r, { datums: (r.datums || []).slice() })) });
-    const p = yield P('Chỉ định vị trí khung dung sai', { preview: (c) => [Object.assign(mk(c), { _c: '#9fc5ff' })] }); if (!isPt(p)) return;
+    const p = yield P('Chỉ định vị trí khung dung sai', { nofar: true, preview: (c) => [Object.assign(mk(c), { _c: '#9fc5ff' })] }); if (!isPt(p)) return;
     cad.commit('TOLERANCE', () => cad.doc.add(mk(p)));
     cad.print('Đã đặt khung: ' + rows.map((r) => `${CAD.Tol.GDT[r.sym].n} ${r.dia ? 'Ø' : ''}${r.tol}${r.mod ? ' (' + r.mod + ')' : ''}${r.datums.length ? ' | ' + r.datums.join('|') : ''}`).join(' / '));
   });

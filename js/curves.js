@@ -109,6 +109,19 @@
     const v = { us, pts: us.map((u) => sPt(s, u)) };
     tessCache.set(s, { key, v }); return v;
   }
+  /** Dây cung của spline cách p không quá r (loại nhanh theo khung bao từng nhóm 64 dây; fixed: đối tượng không bị sửa, khỏi so khoá; only: chỉ cần khoảng cách và dây gần nhất) → { d, segs } */
+  function nearSegs(e, p, r, fixed, only) {
+    const c = fixed && tessCache.get(e), v = c ? c.v : sSamples(e), P = v.pts, n = P.length - 1, K = 64;
+    if (!v.bx) { const B = v.bx = new Float64Array(4 * Math.ceil(n / K)); for (let i = 0, o = 0; i < n; i += K, o += 4) { const b = G.bboxEmpty(); for (let j = i; j <= Math.min(n, i + K); j++) G.bboxAdd(b, P[j]); B[o] = b.minx; B[o + 1] = b.miny; B[o + 2] = b.maxx; B[o + 3] = b.maxy; } }
+    let d = Infinity, m = -1; const segs = [], B = v.bx;
+    for (let i = 0, o = 0; i < n; i += K, o += 4) {
+      if (p.x < B[o] - r || p.x > B[o + 2] + r || p.y < B[o + 1] - r || p.y > B[o + 3] + r) continue;
+      if (only && Math.hypot(Math.max(B[o] - p.x, 0, p.x - B[o + 2]), Math.max(B[o + 1] - p.y, 0, p.y - B[o + 3])) >= d) continue;
+      for (let j = i; j < Math.min(n, i + K); j++) { const q = G.distToSeg(p, P[j], P[j + 1]); if (q <= r) { if (q < d) { d = q; m = j; } if (!only && !G.eq(P[j], P[j + 1], 1e-12)) segs.push({ k: 'L', a: P[j], b: P[j + 1] }); } }
+    }
+    if (only && m >= 0) segs.push({ k: 'L', a: P[m], b: P[m + 1] });
+    return { d, segs };
+  }
   /* ---- Thuật toán spline bằng Rust (rust/glkern/src/spl.rs) ---- */
   /** Gói spline vào L */
   function pack(L, s) { L.push(s.deg, s.knots.length); for (const x of s.knots) L.push(x); packPts(L, s.ctrl); const w = s.w || []; L.push(w.length); for (const x of w) L.push(x); return L; }
@@ -500,7 +513,7 @@
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
   Object.assign(CV, { uniteAll, exact, tailSpline, growSpline, implied, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
-  Object.assign(CV, { kern: call, ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
+  Object.assign(CV, { nearSegs, kern: call, ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */
   const uneven = (m) => { const a = Math.hypot(m[0], m[1]), b = Math.hypot(m[2], m[3]); return Math.abs(a - b) > 1e-9 * (a + b) || Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-9 * a * b; };

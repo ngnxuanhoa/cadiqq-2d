@@ -40,7 +40,7 @@
       if (this.cur !== t) this.stashTab();
       const v = this.view, d = t.doc; this.cur = t; this.doc = d; CAD.curDoc = d; v.setDoc(d);
       this.selection.clear(); this.win = null; this.lastPt = t.lastPt || null; this.spaceViews = t.spaceViews || {};
-      Object.assign(v, { temp: [], snapMark: null, rubber: null, selRect: null, hoverGrip: null }); v.highlight.clear();
+      Object.assign(v, { temp: [], snapMark: null, snapCens: null, rubber: null, selRect: null, hoverGrip: null }); v.highlight.clear();
       Object.assign(v, t.v || { scale: 2, ox: v.w / 2, oy: v.h / 2, rot: 0, paperFrame: null, history: [] });
       for (const id of t.sel || []) if (d.get(id)) this.selection.add(id);
       if (CAD.GL && CAD.GL.reset) CAD.GL.reset(); // hình GPU dựng theo bản vẽ trước
