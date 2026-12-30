@@ -341,10 +341,10 @@ console.log('— Lệnh vẽ & hiệu chỉnh');
     const d5 = new CAD.Doc(); const op = d5.add({ type: 'pline', pts: [{ x: 0, y: 50, b: 0 }, { x: 0, y: 0, b: 0 }, { x: 40, y: 0, b: 0 }], closed: false });
     const ln = d5.add({ type: 'line', p1: { x: 60, y: -10 }, p2: { x: 60, y: 40 } });
     run(d5, 'F', ['Radius', 0, { id: op.id, pt: { x: 20, y: 0 } }, { id: ln.id, pt: { x: 60, y: 30 } }]);
-    ok(G.eq(op.pts[2], { x: 60, y: 0 }, 1e-9) && (G.eq(ln.p1, { x: 60, y: 0 }, 1e-9) || G.eq(ln.p2, { x: 60, y: 0 }, 1e-9)), 'FILLET R0: cạnh cuối đa tuyến hở + đoạn thẳng gặp nhau');
-    // cạnh là cung: báo lỗi, không sửa
+    ok(d5.model.length === 1 && op.pts.length === 4 && G.eq(op.pts[2], { x: 60, y: 0 }, 1e-9) && G.eq(op.pts[3], ln.p2, 1e-9), 'FILLET R0: cạnh cuối đa tuyến hở + đoạn thẳng thành một đa tuyến (như AutoCAD 2027)');
+    // cạnh là cung nửa đường tròn nối trơn: báo lỗi, không sửa
     const d6 = new CAD.Doc(); const sl = d6.add({ type: 'pline', pts: [{ x: 0, y: 0, b: 0 }, { x: 10, y: 0, b: 1 }, { x: 10, y: 10, b: 0 }, { x: 0, y: 10, b: 1 }], closed: true });
-    const pr = run(d6, 'F', [{ id: sl.id, pt: { x: 15, y: 5 } }, null]); ok(sl.pts.length === 4 && pr.some((x) => /cung tròn/.test(x)), 'FILLET cạnh cung: báo lỗi');
+    const pr = run(d6, 'F', ['Radius', 2, { id: sl.id, pt: { x: 15, y: 5 } }, { id: sl.id, pt: { x: 5, y: 0 } }]); ok(sl.pts.length === 4 && pr.some((x) => /nối trơn/.test(x)), 'FILLET chỗ nối trơn: báo lỗi');
   }
   // TRIM đoạn thẳng
   const d3 = new CAD.Doc();
@@ -5389,6 +5389,45 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
         const a = run(X), b = run(off); if (a !== b) diff++; if (/"gap"/.test(a)) gaps++;
       }
       ok(!diff && gaps > 20, 'khe hở mặt cắt liên kết: Rust giống JS (' + gaps + ' mặt cắt hở)' + (diff ? ' — khác ' + diff : '')); }
+  }
+  // 1.6.90: FILLET / CHAMFER trên cạnh cung của đa tuyến (rust/glkern/src/plc.rs), số liệu đo từ AutoCAD 2027; khối phóng lệch chia cung bằng Rust (aff.rs)
+  {
+    console.log('— 1.6.90: bo góc cạnh cung của đa tuyến; khối phóng lệch bằng Rust');
+    const P = (x, y) => ({ x, y }), mkp = (L, closed = false) => ({ type: 'pline', closed, pts: L.map(([x, y, b, s, w]) => E.PW.set({ x, y, b: b || 0 }, s, w)) }), ln = (a, b, c, d) => ({ type: 'line', p1: P(a, b), p2: P(c, d) });
+    const go = (cmd, r, L, picks) => { const d = new CAD.Doc(); ctx.CAD.curDoc = d; const e = L.map((x) => d.add(x)), at = ([i, x, y]) => ({ id: e[i].id, pt: P(x, y) }); const m = run(d, cmd, cmd === 'F' ? ['Radius', r, ...(picks.length > 1 ? picks.map(at) : ['Polyline', at(picks[0])])] : ['Distance', r[0], r[1], ...picks.map(at)]); return { d, e, m, o: d.model.find((x) => x.type === 'pline') }; };
+    const is = (o, V, closed = false) => !!o && o.closed === closed && o.pts.length === V.length && V.every(([x, y, b], i) => Math.abs(o.pts[i].x - x) < 1e-6 && Math.abs(o.pts[i].y - y) < 1e-6 && (i === V.length - 1 && !closed || Math.abs((o.pts[i].b || 0) - (b || 0)) < 1e-6)), sh = (o) => JSON.stringify(o && o.pts);
+    const A = () => mkp([[0, 0], [40, 0, 0.5], [40, 40], [0, 60]]), C = () => mkp([[0, 0], [40, 0, 0.5], [40, 40], [0, 40, 0.4]], true), D = () => mkp([[0, 0], [40, 0], [50, 10, 0.5], [50, 50]]);
+    let r = go('F', 5, [A()], [[0, 20, 0], [0, 50, 20]]); ok(is(r.o, [[0, 0], [38.2287565553, 0, 0.1826758137], [41.5359456942, 1.25, 0.4754792935], [40, 40], [0, 60]]), 'bo thẳng–cung như AutoCAD ' + sh(r.o));
+    r = go('F', 5, [A()], [[0, 20, 50], [0, 50, 20]]); ok(is(r.o, [[0, 0], [40, 0, 0.4933623378], [40.4225035176, 39.6760358114, 0.0503300234], [39.5740707916, 40.2129646041], [0, 60]]), 'bo cung–thẳng, chọn ngược ' + sh(r.o));
+    r = go('F', 4, [mkp([[0, 0, 0.5], [40, 0, 0.6], [40, 40, -0.3], [0, 60]])], [[0, 20, -10], [0, 52, 20]]); ok(is(r.o, [[0, 0, 0.4905232237], [39.5341976463, -0.6017666409, -0.093662185], [40.6607188792, 0.3666580921, 0.5887210592], [40, 40, -0.3], [0, 60]]), 'bo cung–cung ' + sh(r.o));
+    r = go('F', 4, [C()], [[0, 0, 0]]); ok(is(r.o, [[1.7906272877, 0], [38.6014705087, 0, 0.1779812475], [41.1922267961, 0.9523809524, 0.4624080932], [41.1922267961, 39.0476190476, 0.1779812475], [38.6014705087, 40], [1.7906272877, 40, 0.2226478581], [-1.2828723463, 38.56, 0.3619142055], [-1.2828723463, 1.44, 0.2226478581]], true), 'Polyline kín có cung: bo cả 4 góc ' + sh(r.o));
+    const T = () => mkp([[0, 0], [40, 0, Math.SQRT2 - 1], [50, 10], [50, 50]]); for (const [R, V] of [[3, [[0, 0], [47, 0, Math.SQRT2 - 1], [50, 3], [50, 50]]], [0, [[0, 0], [50, 0], [50, 50]]]]) { r = go('F', R, [T()], [[0, 0, 0]]); ok(is(r.o, V), `Polyline: góc đã bo đổi sang R${R} ` + sh(r.o)); r = go('F', R, [T()], [[0, 20, 0], [0, 50, 30]]); ok(is(r.o, V), `hai cạnh cách một cung, R${R} ` + sh(r.o)); }
+    r = go('F', 3, [T()], [[0, 20, 0], [0, 47, 3]]); ok(r.o.pts.length === 4 && r.m.some((x) => /nối trơn/.test(x)), 'chỗ nối trơn: báo không có góc'); r = go('F', 100, [A()], [[0, 20, 0], [0, 50, 20]]); ok(r.o.pts.length === 4 && r.m.some((x) => /quá lớn/.test(x)), 'bán kính quá lớn: không đổi');
+    r = go('F', 3, [mkp([[0, 0, -0.2], [40, 0], [50, 10, 0.2], [50, 50]])], [[0, 20, 4], [0, 54, 30]]); ok(is(r.o, [[0, 0, -0.206313837], [41.1582070543, -0.4991550154, 0.3615148215], [44.8510487344, 0.5417647786, 0.2545562123], [50, 50]]), 'hai cung cách một cạnh: kéo dài cung ' + sh(r.o));
+    r = go('F', 5, [D(), ln(20, 40, 80, 40)], [[0, 60, 30], [1, 75, 40]]); const J = [[0, 0], [40, 0], [50, 10, 0.2807303461], [59.6503324296, 34.1666666667, -0.4641530867], [64.5803989155, 40], [80, 40]]; ok(r.d.model.length === 1 && is(r.o, J), 'cung cuối + đoạn thẳng: thành một đa tuyến ' + sh(r.o));
+    r = go('F', 5, [ln(20, 40, 80, 40), D()], [[0, 75, 40], [1, 60, 30]]); ok(r.d.model.length === 1 && r.o === r.e[1] && is(r.o, J), 'chọn đoạn thẳng trước: đa tuyến giữ nguyên chiều');
+    r = go('F', 5, [D(), { type: 'arc', c: P(60, 60), r: 15, a1: 3.2, a2: 6.2 }], [[0, 60, 30], [1, 72, 52]]); ok(is(r.o, [[0, 0], [40, 0], [50, 10, 0.3303388533], [58.4935862575, 38.5470114521, -0.4706011772], [62.3942276317, 45.1923103069, 0.3445681134], [74.9481314553, 58.7536589577]]), 'cung cuối + cung ' + sh(r.o));
+    r = go('F', 5, [mkp([[20, 40], [80, 40], [90, 60]]), D()], [[0, 50, 40], [1, 60, 30]]); ok(is(r.o, [[20, 40], [54.364916731, 40, -0.3419987131], [59.2061459138, 36.25, -0.303859522], [50, 10], [40, 0], [0, 0]]), 'hai đa tuyến: chiều của đa tuyến chọn trước ' + sh(r.o));
+    r = go('F', 5, [mkp([[0, 0], [40, 0], [40, 40], [0, 40]], true), ln(20, 20, 80, 20)], [[0, 40, 35], [1, 75, 20]]); ok(is(r.o, [[80, 20], [45, 20, 1 - Math.SQRT2], [40, 25], [40, 40], [0, 40], [0, 0]]), 'cạnh của đa tuyến kín + đoạn thẳng ' + sh(r.o)); r = go('F', 5, [C(), ln(30, 20, 80, 20)], [[0, 47, 5], [1, 75, 20]]); ok(is(r.o, [[0, 0], [40, 0, 0.1922802091], [49.6503324296, 15.8333333333, -0.3659773819], [54.5803989155, 20], [80, 20]]), 'cung của đa tuyến kín + đoạn thẳng ' + sh(r.o));
+    r = go('F', 2, [mkp([[0, 0], [40, 0], [50, 10], [80, 10]]), ln(60, 40, 60, 90)], [[0, 48, 8], [1, 60, 80]]); ok(is(r.o, [[0, 0], [40, 0], [50, 10], [58, 10, Math.SQRT2 - 1], [60, 12], [60, 90]]), 'đoạn thẳng cắt cạnh khác của đa tuyến ' + sh(r.o));
+    r = go('F', 3, [mkp([[0, 0, 0, 1, 2], [40, 0, 0, 3, 5], [40, 40]]), ln(10, 20, 90, 20)], [[0, 40, 5], [1, 80, 20]]); ok(is(r.o, [[0, 0], [40, 0], [40, 17, 1 - Math.SQRT2], [43, 20], [90, 20]]) && r.o.pts.slice(1, 4).map((p) => E.PW.of(p).map((v) => +v.toFixed(9)).join('/')).join(' ') === '3/3.85 3.85/3.85 3.85/3.85', 'bề rộng tại chỗ cắt ' + sh(r.o));
+    r = go('CHA', [3, 3], [mkp([[0, 0], [40, 0], [50, 10], [50, 50]])], [[0, 20, 0], [0, 50, 30]]); ok(is(r.o, [[0, 0], [47, 0], [50, 3], [50, 50]]), 'CHAMFER hai cạnh cách một cạnh'); r = go('CHA', [2, 5], [A()], [[0, 50, 20], [0, 20, 0]]); { const S = E.plineSegs(r.o), a = S.find((s) => s.k === 'A'); ok(r.o.pts.length === 5 && Math.abs(r.o.pts[1].x - 35) < 1e-9 && G.eq(a.c, P(25, 20), 1e-9) && Math.abs(a.r * G.sweep(a.a1, a.a2) - 100 * Math.atan(0.5) + 2) < 1e-9, 'CHAMFER cạnh cung: đo theo chiều dài cung, cung giữ nguyên hình'); }
+    r = go('F', 5, [D(), { type: 'circle', c: P(60, 60), r: 15 }], [[0, 60, 30], [1, 72, 52]]); { const a = r.d.model.find((x) => x.type === 'arc'), S = E.plineSegs(r.o), q = S[S.length - 1]; ok(a && Math.abs(a.r - 5) < 1e-9 && r.d.model.length === 3 && G.eq(q.c, P(35, 30), 1e-9) && Math.abs(G.dist(r.o.pts[3], a.c) - 5) < 1e-9, 'cung cuối + đường tròn: cung bo riêng'); }
+    let sd = +(process.env.CQ_SEED || 90); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], dir = (s, end) => { if (s.k === 'L') return G.norm(G.sub(s.b, s.a)); const q = end ? s.q : s.p, g = Math.sign(s.b); return P(-(q.y - s.c.y) / s.r * g, (q.x - s.c.x) / s.r * g); };
+    let bad = 0, n = 0, why = ''; const N = +(process.env.CQ_N || 1500), on = (S0, q) => S0.some((s) => (s.k === 'L' ? Math.abs(G.cross(G.norm(G.sub(s.b, s.a)), G.sub(q, s.a))) : Math.abs(G.dist(q, s.c) - s.r)) < 1e-6);
+    for (let t = 0; t < N; t++) { // bất kỳ: cung bo đúng bán kính, nối trơn hai phía, đỉnh mới nằm trên cạnh cũ
+      const m = 3 + ri(4), e = mkp(Array.from({ length: m }, () => [rnd() * 100, rnd() * 100, rnd() < 0.6 ? (rnd() - 0.5) * 2 : 0]), rnd() < 0.5), S0 = E.plineSegs(e), i = ri(S0.length), j = (i + 1) % S0.length, md = (s) => (s.k === 'L' ? G.mid(s.a, s.b) : G.polar(s.c, s.a1 + G.sweep(s.a1, s.a2) / 2, s.r)), R = 0.5 + rnd() * 6, old = new Set(e.pts.map((p) => p.x + ',' + p.y)), b = go('F', R, [e], [[0, ...Object.values(md(S0[i]))], [0, ...Object.values(md(S0[j]))]]);
+      if (b.o.pts.length !== m + 1) continue; n++; const S = E.plineSegs(b.o), k = S.findIndex((s) => s.k === 'A' && Math.abs(s.r - R) < 1e-7 && !old.has(s.p.x + ',' + s.p.y) && !old.has(s.q.x + ',' + s.q.y)), x = S[(k + S.length - 1) % S.length], z = S[(k + 1) % S.length];
+      if (k < 0 || !G.eq(dir(x, true), dir(S[k], false), 1e-5) || !G.eq(dir(S[k], true), dir(z, false), 1e-5) || !on(S0, S[k].p) || !on(S0, S[k].q)) { bad++; why = why || JSON.stringify([t, R, sh(b.o)]); }
+    }
+    ok(!bad && n > N / 5, `bo ngẫu nhiên: trơn, đúng bán kính (${n} góc) ` + why);
+    const box = { CAD: Object.assign({}, CAD, { E: Object.assign({}, CAD.E) }) }; new Function('globalThis', fs.readFileSync(path.join(__dirname, '../backup/js/curves.js'), 'utf8'))(box); const OLD = box.CAD.Curves; let off = 0, cnt = 0;
+    const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-9 * (1 + Math.abs(a)) : a && b && typeof a === 'object' ? Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => same(a[k], b[k])) : a === b);
+    for (let t = 0; t < 400; t++) { // phóng lệch: cùng số cung, cùng hình với bản JS cũ
+      const V = () => Array.from({ length: 2 + ri(6) }, () => [rnd() * 100, rnd() * 100, rnd() < 0.5 ? pick([1, -1, 0.3, (rnd() - 0.5) * 6]) : 0, ...(rnd() < 0.3 ? [rnd() * 3, rnd() * 3] : [])]), m = [(rnd() - 0.5) * 6, rnd() - 0.5, rnd() - 0.5, (rnd() - 0.5) * 6, rnd() * 50, rnd() * 50], e = rnd() < 0.6 ? mkp(V(), rnd() < 0.5) : { type: rnd() < 0.5 ? 'hatch' : 'region', loops: [mkp(V()).pts.map(({ x, y, b }) => ({ x, y, b, f: 1 })), mkp(V()).pts.map(({ x, y, b }) => ({ x, y, b }))], pat: 'SOLID', scale: 1, ang: 0 };
+      const f = (Q) => Q.image(E.clone(e), m); cnt++; if (!same(f(OLD), f(CAD.Curves))) { off++; if (off === 1) console.log(JSON.stringify([e, m, f(OLD), f(CAD.Curves)]).slice(0, 1500)); }
+    }
+    ok(!off, `khối phóng lệch: cung chia nhỏ như bản JS cũ (${off}/${cnt})`);
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

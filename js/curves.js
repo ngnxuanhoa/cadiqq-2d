@@ -520,21 +520,17 @@
   }
   /** Cung giữa hai đỉnh (độ khum b): tâm, bán kính, góc đầu, góc quét có dấu */
   const bow = (p, q, b) => { const h = (1 - b * b) / (4 * b), c = { x: (p.x + q.x) / 2 - (q.y - p.y) * h, y: (p.y + q.y) / 2 + (q.x - p.x) * h }; return { c, r: G.dist(c, p), a: G.ang(c, p), s: 4 * Math.atan(b) }; };
-  /** Vòng đỉnh có cung qua phép phóng lệch m: mỗi cung chia nhỏ thành các cung tròn đi qua đúng elip; k: hệ số bề rộng */
-  function bendLoop(P, closed, m, k) {
-    const M = CAD.M, out = [], n = P.length, wd = (o, a, b) => { if (a > 0) o.sw = a * k; if (b > 0) o.ew = b * k; return o; };
-    for (let i = 0; i < n; i++) {
-      const p = P[i], q = P[(i + 1) % n], w = M.apply(m, p), f = p.f != null ? { f: p.f } : null; if (!p.b || (i === n - 1 && !closed) || G.dist(p, q) < 1e-12) { out.push(wd({ x: w.x, y: w.y, b: 0, ...f }, p.sw, p.ew)); continue; }
-      const A = bow(p, q, p.b), N = Math.max(2, Math.ceil(Math.abs(A.s) / (TAU / 48))), at = (t) => M.apply(m, t === 0 ? p : t === 1 ? q : G.polar(A.c, A.a + A.s * t, A.r)), s0 = p.sw || 0, s1 = p.ew || 0;
-      for (let j = 0; j < N; j++) { const a = at(j / N), z = at((j + 1) / N), c = at((j + 0.5) / N), u = G.sub(a, c), v = G.sub(z, c), th = 2 * (Math.PI - Math.acos(Math.max(-1, Math.min(1, G.dot(u, v) / (G.len(u) * G.len(v)))))); out.push(wd({ x: a.x, y: a.y, b: Math.tan(th / 4) * (G.cross(G.sub(z, a), G.sub(c, a)) > 0 ? -1 : 1), ...f }, s0 + (s1 - s0) * j / N, s0 + (s1 - s0) * (j + 1) / N)); }
-    }
-    return out;
+  /** Các vòng đỉnh có cung ([đỉnh, kín?]…) qua phép phóng lệch m: mỗi cung chia nhỏ thành các cung tròn đi qua đúng elip (rust/glkern/src/aff.rs); k: hệ số bề rộng */
+  function bendLoops(S, m, k) {
+    const L = [...m.slice(0, 6), k], W = PW(); for (const [P, closed] of S) { L.push(closed ? 1 : 0, P.length); for (const p of P) L.push(p.x, p.y, p.b || 0, ...W.of(p)); }
+    const R = call(L, 'aff_run'); if (!R.length && S.length) throw new Error('WebAssembly: glkern'); let i = 0;
+    return S.map(([P]) => { const o = new Array(R[i++]); for (let j = 0; j < o.length; j++, i += 6) { const f = P[R[i]].f, q = { x: R[i + 1], y: R[i + 2], b: R[i + 3] }; if (f != null) q.f = f; o[j] = W.set(q, R[i + 4], R[i + 5]); } return o; });
   }
   /** Đối tượng có cạnh cong ghi bằng độ khum */
   const bowed = (e) => (e.type === 'pline' ? e.pts.some((p, i) => p.b && (e.closed || i < e.pts.length - 1)) : (e.type === 'hatch' || e.type === 'region') && !!e.loops && e.loops.some((l) => l.some((p) => p.b)));
   /** Phép phóng lệch m với đa tuyến, mặt cắt, vùng có cung: vẫn là một đối tượng, cung chia nhỏ (sửa tại chỗ) */
   function bend(e, m, put = E.transform) {
-    const k = Math.sqrt(Math.abs(CAD.M.det(m))), P = e.type === 'pline' ? bendLoop(e.pts, e.closed, m, k) : e.loops.map((l) => bendLoop(l, true, m, k)); if (e.type === 'pline') { delete e.crv; delete e.zv; } put(e, m); if (e.type === 'pline') e.pts = P; else e.loops = P; return e;
+    const k = Math.sqrt(Math.abs(CAD.M.det(m))), P = bendLoops(e.type === 'pline' ? [[e.pts, e.closed]] : e.loops.map((l) => [l, true]), m, k); if (e.type === 'pline') { delete e.crv; delete e.zv; } put(e, m); if (e.type === 'pline') e.pts = P[0]; else e.loops = P; return e;
   }
   /* Đang REFEDIT tham chiếu phóng lệch: e.af = phần tuyến tính của ma trận khối → bản vẽ. Các hàm dưới cho hình thật (cung elip) của đối tượng đó */
   const linOf = (e) => [...e.af, 0, 0], unlin = (e) => { const { af, ...o } = e; return E.transform(o, CAD.Blocks.minv(linOf(e))); };
@@ -560,7 +556,7 @@
     const mirD = (x, w) => E.mirror(x, w, CAD.curDoc); if (!U) return [parts ? mirD(e, m) : E.place(e, m)]; if (parts && e.type === 'dim') return [dimAt(e, m)]; const k = Math.sqrt(Math.abs(CAD.M.det(m)));
     if (parts && e.type === 'text') { affine(e, m, true); if (!e.sk) return [e]; if (!(e.mt && CAD.MText && CAD.MText.of(e)) && E.textLines(e).length < 2) return [E.unsk(e)]; return E.explode(e).map((x) => (e.zr ? Object.assign(x, { zr: e.zr }) : x)); }
     if (!bowed(e)) return [parts && e.type === 'hatch' ? mirD(e, m) : affine(e, m, true)]; if (e.type !== 'pline') return [bend(e, m, parts ? mirD : E.place)];
-    const { pts, closed, crv, zv, ...o } = e, n = pts.length; if (!parts && E.PW.has(e)) return [Object.assign(o, { pts: bendLoop(pts, closed, m, k), closed })];
+    const { pts, closed, crv, zv, ...o } = e, n = pts.length; if (!parts && E.PW.has(e)) return [Object.assign(o, { pts: bendLoops([[pts, closed]], m, k)[0], closed })];
     const out = []; let run = null; const flush = () => { if (run) out.push(parts || run.length > 2 ? { ...o, closed: false, pts: run } : { ...o, type: 'line', p1: { x: run[0].x, y: run[0].y }, p2: { x: run[1].x, y: run[1].y } }); run = null; };
     for (let i = 0; i < (closed ? n : n - 1); i++) {
       const p = pts[i], q = pts[(i + 1) % n]; if (G.dist(p, q) < 1e-12) continue; const a = CAD.M.apply(m, p), z = CAD.M.apply(m, q);

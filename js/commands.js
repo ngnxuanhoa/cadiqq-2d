@@ -1277,7 +1277,7 @@
     for (let i = 0; i < cnt; i++) {
       const a = e.pts[i], b = e.pts[(i + 1) % n]; if (G.eq(a, b, 1e-12)) continue;
       let d;
-      if (a.b && Math.abs(a.b) > 1e-9) { const A = G.bulgeArc(a, b, a.b); d = Math.abs(G.dist(A.c, pt) - A.r); } else d = G.distToSeg(pt, a, b);
+      if (a.b && Math.abs(a.b) > 1e-9) { const A = G.bulgeArc(a, b, a.b); d = G.dist(pt, E.primClosest({ k: 'A', c: A.c, r: A.r, a1: A.a1, a2: A.a2 }, pt)); } else d = G.distToSeg(pt, a, b);
       if (d < bd) { bd = d; best = i; }
     }
     return best;
@@ -1290,61 +1290,36 @@
     if (e.type !== 'pline') return null;
     const i = plSegAt(e, r.pt); if (i < 0) return null;
     const n = e.pts.length, a = e.pts[i], b = e.pts[(i + 1) % n];
-    if (a.b && Math.abs(a.b) > 1e-9) return { arcSeg: true };
+    if (a.b && Math.abs(a.b) > 1e-9) { const A = G.bulgeArc(a, b, a.b); return { e, seg: i, arc: { type: 'arc', c: A.c, r: A.r, a1: A.a1, a2: A.a2 }, b: a.b, pt: r.pt }; }
     return { e, seg: i, p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y }, pt: r.pt };
   }
   const edgeFilter = (e) => e.type === 'line' || (e.type === 'pline' && e.pts.length > 1);
   const CURVED = { arc: 1, circle: 1, ellipse: 1, spline: 1 }, filletFilter = (e) => edgeFilter(e) || !!CURVED[e.type];
-  /** Hai cạnh kề nhau của cùng một đa tuyến → chỉ số đỉnh chung (hoặc -1) */
-  function sharedVertex(e, i, j) {
-    const n = e.pts.length, cnt = e.closed ? n : n - 1;
-    if (j === (i + 1) % n && (e.closed || j < cnt)) return { v: j, firstIsPrev: true };
-    if (i === (j + 1) % n && (e.closed || i < cnt)) return { v: i, firstIsPrev: false };
-    return null;
-  }
-  /** Bo (R) hoặc vát (d1,d2) tại đỉnh v của đa tuyến. dPrev: khoảng trên cạnh trước, dNext: cạnh sau. Trả lỗi dạng chuỗi */
-  function plCorner(e, v, mode, R, dPrev, dNext) {
-    const n = e.pts.length;
-    if (!e.closed && (v <= 0 || v >= n - 1)) return 'Đỉnh ở đầu đa tuyến hở, không có góc.';
-    const A = e.pts[(v - 1 + n) % n], B = e.pts[v], C = e.pts[(v + 1) % n];
-    if ((A.b && Math.abs(A.b) > 1e-9) || (B.b && Math.abs(B.b) > 1e-9)) return 'Cạnh là cung tròn, chỉ bo/vát được cạnh thẳng.';
-    const la = G.dist(A, B), lc = G.dist(C, B); if (la < 1e-12 || lc < 1e-12) return 'Cạnh có độ dài bằng 0.';
-    const u1 = G.mul(G.sub(A, B), 1 / la), u2 = G.mul(G.sub(C, B), 1 / lc);
-    const cosA = Math.max(-1, Math.min(1, G.dot(u1, u2))); if (Math.abs(cosA) > 1 - 1e-12) return 'Hai cạnh thẳng hàng, không có góc.';
-    let t1, t2, bulge = 0;
-    if (mode === 'F') {
-      if (R <= 1e-12) return 'ZERO';
-      const half = Math.acos(cosA) / 2; t1 = t2 = R / Math.tan(half);
-      const turn = G.cross(G.sub(B, A), G.sub(C, B)); // > 0: rẽ trái (ngược chiều kim đồng hồ)
-      bulge = Math.tan((Math.PI - 2 * half) / 4) * (turn > 0 ? 1 : -1);
-    } else { t1 = dPrev; t2 = dNext; if (t1 <= 1e-12 && t2 <= 1e-12) return 'ZERO'; }
-    if (t1 > la + 1e-9 || t2 > lc + 1e-9) return mode === 'F' ? 'Bán kính quá lớn so với cạnh.' : 'Khoảng vát quá lớn so với cạnh.';
-    const T1 = G.add(B, G.mul(u1, t1)), T2 = G.add(B, G.mul(u2, t2));
-    const nv = []; const wa = E.PW.of(A)[1], [wb, wc] = E.PW.of(B); // góc bo / vát chuyển từ bề rộng cuối cạnh trước sang đầu cạnh sau
-    if (t1 < la - 1e-9) nv.push(E.PW.set({ x: T1.x, y: T1.y, b: bulge }, wa, wb)); else E.PW.set(e.pts[(v - 1 + n) % n], wa, wb).b = bulge; // trùng đỉnh trước: gán cung cho đỉnh đó
-    if (t2 < lc - 1e-9) nv.push(E.PW.set({ x: T2.x, y: T2.y, b: 0 }, wb, wc));
-    e.pts.splice(v, 1, ...nv);
-    if (!nv.length) return null;
-    return null;
-  }
-  /** Đầu cạnh phải sửa khi bo/vát cạnh của đa tuyến hở với một đối tượng khác: chỉ được ở cạnh đầu/cuối */
-  function setEdgeEnd(ed, far, T) {
-    if (ed.e.type === 'line') { ed.e.p1 = far; ed.e.p2 = T; return true; }
-    const e = ed.e, n = e.pts.length;
-    if (e.closed) return false;
-    if (ed.seg === 0 && G.eq(far, e.pts[1], 1e-9)) { Object.assign(e.pts[0], { x: T.x, y: T.y }); return true; }
-    if (ed.seg === n - 2 && G.eq(far, e.pts[n - 2], 1e-9)) { Object.assign(e.pts[n - 1], { x: T.x, y: T.y }); return true; }
-    return false;
-  }
-  /** Bo/vát mọi góc của một đa tuyến; trả số góc đã làm */
-  function plAll(e, mode, R, d1, d2) {
-    let k = 0; const n0 = e.pts.length;
-    for (let v = n0 - 1; v >= 0; v--) {
-      if (v >= e.pts.length) continue;
-      if (!e.closed && (v === 0 || v === e.pts.length - 1)) continue;
-      if (plCorner(e, v, mode, R, d1, d2) === null) k++;
+  /* Bo / vát trên đa tuyến, cạnh thẳng hoặc cong: tính bằng Rust (rust/glkern/src/plc.rs) */
+  const PLC_ERR = [null, 'Hãy chọn hai cạnh khác nhau.', 'Hai cạnh của đa tuyến không kề nhau.', 'Hai cạnh nối trơn, không có góc.', 'Bán kính quá lớn so với cạnh.', 'Khoảng vát quá lớn so với cạnh.', null, 'Đỉnh ở đầu đa tuyến hở, không có góc.', 'Cạnh có độ dài bằng 0.', 'Hai cạnh không gặp nhau, không bo/vát được.'];
+  const putPts = (L, P) => { L.push(P.length); for (const q of P) L.push(q.x, q.y, q.b || 0, ...E.PW.of(q)); return L; };
+  const plcHead = (k, mode) => [k, mode === 'F' ? 0 : 1, vars.filletR, vars.chamferD1, vars.chamferD2];
+  /** → { n, closed, first, pts } hoặc { err } (err null: bán kính, khoảng vát 0 nên góc đã nhọn sẵn) */
+  function plc(L, ea, eb) {
+    const R = CAD.Curves.kern(L, 'plc_run'); if (!R.length) throw new Error('WebAssembly: glkern'); if (!R[0]) return { err: PLC_ERR[R[1]] };
+    const e = R[3] ? ea : eb, P = e.pts, z = e.zv && e.zv.length === P.length ? e.zv : null, pts = [], zv = [];
+    for (let i = 4; i < R.length; i += 6) {
+      const at = R[i], old = at >= 0 && Number.isInteger(at) ? P[at % P.length] : null; pts.push(E.PW.set({ ...old, x: R[i + 1], y: R[i + 2], b: R[i + 3] }, R[i + 4], R[i + 5]));
+      if (z) { const k = Math.max(0, Math.floor(at)), a = z[k % z.length]; zv.push(at < 0 ? null : a + (z[(k + 1) % z.length] - a) * (at - k)); }
     }
-    return k;
+    if (z) zv.forEach((v, i) => { if (v == null) { let k = 1; while (zv[i - k] == null && zv[i + k] == null) k++; zv[i] = zv[i - k] != null ? zv[i - k] : zv[i + k]; } }); // phần nối thêm: cao độ của đầu nối
+    return { n: R[1], closed: !!R[2], first: !!R[3], pts, zv: z && zv };
+  }
+  function plPut(e, r) { delete e.crv; for (const p of r.pts) { delete p.ex; delete p.tn; } e.pts = r.pts; e.closed = r.closed; if (r.zv) e.zv = r.zv; }
+  /** Đường (đoạn thẳng, cung, đa tuyến) đã chọn dưới dạng chuỗi đỉnh cho phép nối */
+  function chain(L, ed) {
+    const e = ed.e; if (e.type === 'pline') { L.push(1, e.closed ? 1 : 0, ed.seg, ed.pt.x, ed.pt.y); return putPts(L, e.pts); }
+    L.push(0, 0, 0, ed.pt.x, ed.pt.y); if (e.type === 'line') return putPts(L, [e.p1, e.p2]); return putPts(L, [{ ...G.polar(e.c, e.a1, e.r), b: Math.tan(G.sweep(e.a1, e.a2) / 4) }, G.polar(e.c, e.a2, e.r)]);
+  }
+  /** Bo/vát cạnh đầu hoặc cạnh cuối của đa tuyến hở với đường tròn, elip, spline (không nối được thành đa tuyến): dời đầu cạnh tới T. far: đầu giữ lại */
+  function setEdgeEnd(ed, far, T, b) {
+    const e = ed.e, n = e.pts.length; if (e.closed) return false; const put = (i, k, v) => { delete e.crv; Object.assign(e.pts[i], { x: T.x, y: T.y }); if (b != null) e.pts[k].b = v; return true; };
+    if (ed.seg === 0 && G.eq(far, e.pts[1], 1e-9)) return put(0, 0, b); if (ed.seg === n - 2 && G.eq(far, e.pts[n - 2], 1e-9)) return put(n - 1, n - 2, b); return false;
   }
 
   function* cornerCmd(cad, mode) {
@@ -1361,33 +1336,28 @@
       if (r1 === 'Multiple') { multi = true; cad.print('Chế độ nhiều góc: bấm Enter để kết thúc.'); continue; }
       if (r1 === 'Polyline') {
         const rp = yield ENT('Chọn đa tuyến:', { filter: (e) => e.type === 'pline' }); if (!rp || !rp.e) return;
-        let k = 0; cad.commit(name, () => { k = plAll(rp.e, mode, vars.filletR, vars.chamferD1, vars.chamferD2); cad.doc.emit('change'); });
+        const o = plc(putPts([...plcHead(1, mode), rp.e.closed ? 1 : 0], rp.e.pts), rp.e), k = o.n || 0; if (k) cad.commit(name, () => { cad.doc.touch(rp.e); plPut(rp.e, o); cad.doc.emit('change'); });
         cad.print(F ? `Đã bo ${k} góc.` : `Đã vát ${k} góc.`); if (multi) continue; return;
       }
       if (!r1) return;
-      const a = pickEdge(r1); if (!a || a.arcSeg) { cad.print('Cạnh đã chọn là cung tròn, chỉ bo/vát được cạnh thẳng.', 'err'); continue; }
+      const a = pickEdge(r1); if (!a) continue;
       const r2 = yield ENT('Chọn đối tượng thứ hai:', { filter: filletFilter }); if (!r2) return;
-      const b = pickEdge(r2); if (!b || b.arcSeg) { cad.print('Cạnh đã chọn là cung tròn, chỉ bo/vát được cạnh thẳng.', 'err'); if (multi) continue; return; }
+      const b = pickEdge(r2); if (!b) { if (multi) continue; return; }
       let msg = null;
-      if (a.e === b.e && a.e.type === 'pline') { // hai cạnh của cùng một đa tuyến (vd. góc hình chữ nhật)
-        if (a.seg === b.seg) msg = 'Hãy chọn hai cạnh khác nhau.';
-        else {
-          const sv = sharedVertex(a.e, a.seg, b.seg);
-          if (!sv) msg = 'Hai cạnh của đa tuyến không kề nhau.';
-          else {
-            const dPrev = sv.firstIsPrev ? vars.chamferD1 : vars.chamferD2, dNext = sv.firstIsPrev ? vars.chamferD2 : vars.chamferD1;
-            const test = { pts: a.e.pts.map((q) => ({ ...q })), closed: a.e.closed };
-            msg = plCorner(test, sv.v, mode, vars.filletR, dPrev, dNext);
-            if (msg === 'ZERO') msg = null; // bán kính/khoảng vát 0: góc đã nhọn sẵn
-            else if (!msg) cad.commit(name, () => { plCorner(a.e, sv.v, mode, vars.filletR, dPrev, dNext); cad.doc.emit('change'); });
-          }
-        }
+      const pl = (o) => o.e.type === 'pline', path = (o) => pl(o) || o.e.type === 'line' || o.e.type === 'arc';
+      if (a.e === b.e && pl(a)) { // hai cạnh của cùng một đa tuyến (vd. góc hình chữ nhật)
+        const o = plc(putPts([...plcHead(2, mode), a.e.closed ? 1 : 0, a.seg, b.seg, a.pt.x, a.pt.y, b.pt.x, b.pt.y], a.e.pts), a.e);
+        if (o.pts) cad.commit(name, () => { cad.doc.touch(a.e); plPut(a.e, o); cad.doc.emit('change'); }); else msg = o.err;
       } else if (a.e === b.e) msg = 'Hãy chọn hai đối tượng khác nhau.';
+      else if ((pl(a) || pl(b)) && path(a) && path(b)) { // như AutoCAD: cả hai và cung bo thành một đa tuyến, phần bên kia chỗ bo bỏ đi
+        const o = plc(chain(chain(plcHead(3, mode), a), b), a.e, b.e), [e, x] = o.first ? [a.e, b.e] : [b.e, a.e];
+        if (o.pts) cad.commit(name, () => { cad.doc.touch(e); plPut(e, o); cad.doc.remove([x.id]); cad.doc.emit('change'); }); else msg = o.err;
+      }
       else if (a.curve || b.curve) { // có đường cong: tìm cung tiếp xúc với cả hai
-        const f = F ? CAD.Curves.filletCurves(a, b, vars.filletR) : CAD.Curves.chamferCurves(a, b, vars.chamferD1, vars.chamferD2), far = (ed, k) => (k.dir > 0 ? ed.p2 : ed.p1);
-        const put = (ed, k, T) => (ed.e.type === 'pline' ? setEdgeEnd(ed, G.copy(far(ed, k)), T) : CAD.Curves.applyKeep(ed.e, k, T));
+        const cv = (o) => (o.arc ? { e: o.arc, pt: o.pt } : o), f = F ? CAD.Curves.filletCurves(cv(a), cv(b), vars.filletR) : CAD.Curves.chamferCurves(cv(a), cv(b), vars.chamferD1, vars.chamferD2);
+        const far = (ed, k) => (ed.arc ? G.polar(ed.arc.c, k.dir > 0 ? ed.arc.a2 : ed.arc.a1, ed.arc.r) : k.dir > 0 ? ed.p2 : ed.p1), put = (ed, k, T) => (pl(ed) ? setEdgeEnd(ed, G.copy(far(ed, k)), T, ed.arc && Math.sign(ed.b) * Math.tan((k.b - k.a) / 4)) : CAD.Curves.applyKeep(ed.e, k, T));
         if (!f) msg = F ? 'Không bo được với bán kính này.' : 'Hai đường không cắt nhau, không có góc để vát.'; else if (f === 'LONG') msg = 'Khoảng vát quá lớn so với cạnh.';
-        else if (![[a, f.k1, f.T1], [b, f.k2, f.T2]].every(([ed, k, T]) => put({ ...ed, e: E.clone(ed.e) }, k, T))) msg = 'Với đa tuyến, chỉ bo/vát được cạnh đầu hoặc cạnh cuối của đa tuyến hở với đối tượng khác (hoặc hai cạnh kề nhau của cùng đa tuyến).';
+        else if (![[a, f.k1, f.T1], [b, f.k2, f.T2]].every(([ed, k, T]) => put({ ...ed, e: E.clone(ed.e) }, k, T))) msg = 'Với đa tuyến, chỉ bo/vát được cạnh đầu hoặc cạnh cuối của đa tuyến hở với đường tròn, elip, spline.';
         else cad.commit(name, () => { cad.doc.touch(a.e); cad.doc.touch(b.e); put(a, f.k1, f.T1); put(b, f.k2, f.T2); if (f.arc) cad.doc.add(Object.assign(mk.arc(f.arc.c, f.arc.r, f.arc.a1, f.arc.a2), { layer: a.e.layer }), true); if (!F && !G.eq(f.T1, f.T2)) cad.doc.add(Object.assign(mk.line(f.T1, f.T2), { layer: a.e.layer }), true); cad.doc.emit('change'); });
       }
       else {
@@ -1406,11 +1376,8 @@
               arc = Object.assign(mk.arc(C, R, a1, a2), { layer: a.e.layer });
             }
           } else { T1 = G.add(c.I, G.mul(c.k1.u, vars.chamferD1)); T2 = G.add(c.I, G.mul(c.k2.u, vars.chamferD2)); }
-          const snap = [a, b].map((ed) => E.clone(ed.e));
-          const ok1 = setEdgeEnd({ ...a, e: snap[0] }, c.k1.far, T1), ok2 = setEdgeEnd({ ...b, e: snap[1] }, c.k2.far, T2);
-          if (!ok1 || !ok2) msg = 'Với đa tuyến, chỉ bo/vát được cạnh đầu hoặc cạnh cuối của đa tuyến hở với đối tượng khác (hoặc hai cạnh kề nhau của cùng đa tuyến).';
-          else cad.commit(name, () => {
-            setEdgeEnd(a, c.k1.far, T1); setEdgeEnd(b, c.k2.far, T2);
+          cad.commit(name, () => {
+            for (const [ed, k, T] of [[a, c.k1, T1], [b, c.k2, T2]]) { ed.e.p1 = k.far; ed.e.p2 = T; }
             if (arc) cad.doc.add(arc, true);
             if (!F && !G.eq(T1, T2)) cad.doc.add(Object.assign(mk.line(T1, T2), { layer: a.e.layer }), true);
             cad.doc.emit('change');

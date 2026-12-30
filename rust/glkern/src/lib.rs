@@ -7,6 +7,7 @@
 //! Giao tiếp với JS qua bộ nhớ tuyến tính: JS xin vùng nhập (`glk_inp`), ghi số liệu, gọi hàm, đọc vùng xuất (`glk_out`).
 #![allow(static_mut_refs)]
 
+mod aff;
 mod cons;
 mod crv;
 mod dynb;
@@ -15,6 +16,7 @@ mod hat;
 mod geo;
 mod hb;
 mod off;
+mod plc;
 mod ovk;
 mod cur;
 mod near;
@@ -57,6 +59,12 @@ static mut OFF_SRC: Option<crv::Src> = None;
 pub extern "C" fn hat_run() -> i32 { unsafe { hat::run(&INP, &mut OUT); OUT.len() as i32 } }
 #[no_mangle]
 pub extern "C" fn dyn_run() -> i32 { unsafe { dynb::run(&INP, &mut OUT); OUT.len() as i32 } }
+/// FILLET / CHAMFER trên đa tuyến (xem plc.rs)
+#[no_mangle]
+pub extern "C" fn plc_run() -> i32 { unsafe { plc::run(&INP, &mut OUT); OUT.len() as i32 } }
+/// Hình của khối phóng lệch (xem aff.rs)
+#[no_mangle]
+pub extern "C" fn aff_run() -> i32 { unsafe { aff::run(&INP, &mut OUT); OUT.len() as i32 } }
 /// Bộ giải ràng buộc (xem cons.rs)
 #[no_mangle]
 pub extern "C" fn cons_run() -> i32 { unsafe { cons::run(&INP, &mut OUT); OUT.len() as i32 } }
