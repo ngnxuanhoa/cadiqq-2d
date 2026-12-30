@@ -8,6 +8,7 @@
 //! Kết quả trùng từng byte với bộ ghi JS cũ (backup/js/dxf2018.js).
 
 use crate::ent::m;
+use crate::forms::{self, T};
 use crate::fx::HashMap;
 use std::f64::consts::PI;
 const TAU: f64 = PI * 2.0;
@@ -44,14 +45,14 @@ fn tr_code(t: f64) -> f64 { 33554432.0 + (255.0 * (100.0 - t.min(90.0).max(0.0))
 const O_HEAD: i32 = 1; const O_LINE: i32 = 2; const O_CIRCLE: i32 = 3; const O_ARC: i32 = 4; const O_LWPOLY: i32 = 5; const O_POINT: i32 = 6; const O_ELLIPSE: i32 = 7;
 const O_SPLINE: i32 = 8; const O_SOLID: i32 = 9; const O_TEXT: i32 = 10; const O_MTEXT: i32 = 11; const O_LOOPS: i32 = 12; const O_PATTERN: i32 = 13; const O_INSERT: i32 = 14;
 const O_SEQEND: i32 = 15; const O_XDATA: i32 = 16; const O_ACI: i32 = 17; const O_PALETTE: i32 = 18; const O_LW: i32 = 19; const O_TR: i32 = 20; const O_MLTEXT: i32 = 21;
-const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24;
+const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24; const O_FORM: i32 = 25;
 
-struct Ex<'a, S: Sink> { v: &'a [f64], s16: &'a [u16], off: Vec<usize>, i: usize, o: &'a mut S, pal: Vec<i64>, near: HashMap<u32, u8> }
+struct Ex<'a, S: Sink> { k: &'a [u8], v: &'a [f64], s16: &'a [u16], off: Vec<usize>, i: usize, o: &'a mut S, pal: Vec<i64>, near: HashMap<u32, u8>, forms: HashMap<u32, std::rc::Rc<Vec<T>>> }
 
 /// Đi hết băng, đưa từng cặp mã vào `o`
 pub fn expand<S: Sink>(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32], o: &mut S) {
     let mut off = Vec::with_capacity(slen.len() + 1); let mut a = 0usize; for &l in slen { off.push(a.min(s16.len())); a += l as usize; } off.push(a.min(s16.len()));
-    let mut e = Ex { v, s16, off, i: 0, o, pal: Vec::new(), near: HashMap::default() };
+    let mut e = Ex { k, v, s16, off, i: 0, o, pal: Vec::new(), near: HashMap::default(), forms: HashMap::default() };
     let n = k.len().min(v.len()); let mut code: Option<i32> = None;
     while e.i < n {
         let (t, x) = (k[e.i], v[e.i]);
@@ -123,6 +124,10 @@ impl<'a, S: Sink> Ex<'a, S> {
             O_PALETTE => { let n = self.cnt(); self.pal = (0..n).map(|_| i32of(self.n())).collect(); }
             O_LW => { let c = self.n() as i32; let v = self.n(); self.w(c, lw_code(v)); }
             O_TR => { let c = self.n() as i32; let v = self.n(); self.w(c, tr_code(v)); }
+            O_FORM => {
+                let j = self.n() as u32; let f = match self.forms.get(&j) { Some(f) => f.clone(), None => { let f = std::rc::Rc::new(forms::parse(&String::from_utf16_lossy(self.text(j as usize)))); self.forms.insert(j, f.clone()); f } };
+                self.form(&f);
+            }
             O_DIM => self.dim(),
             O_DIMGEO => self.dim_geo(),
             O_DIMXD => self.dim_xd(),
@@ -148,13 +153,30 @@ impl<'a, S: Sink> Ex<'a, S> {
         if f & 2 != 0 { self.w(60, 1.0); }
     }
 
+    /// Một giá trị, số hay chữ theo loại đã gửi
+    fn val(&mut self, c: i32) { if self.k.get(self.i) == Some(&3) { let s = self.s(); self.o.g(c, P::W(s)); } else { let x = self.n(); self.r(c, x); } }
+    /// Điền các giá trị trên băng vào khuôn (forms.rs)
+    fn form(&mut self, f: &[T]) {
+        for t in f { match *t {
+            T::Lit(c, s) => self.a(c, s), T::Int(c, x) => self.w(c, x), T::Real(c, x) => self.r(c, x),
+            T::V(c) => self.val(c), T::I(c) => { let x = if self.k.get(self.i) == Some(&3) { self.i += 1; f64::NAN } else { self.n() }; self.w(c, x); }
+            T::Deg(c) => { let x = self.n(); self.r(c, deg(x)); }
+            T::P2(c) => { let (x, y) = (self.n(), self.n()); self.p3(c, x, y, 0.0); }
+            T::P3(c) => { let (x, y, z) = (self.n(), self.n(), self.n()); self.p3(c, x, y, z); }
+            T::D(c) => { let (x, y) = (self.n(), self.n()); self.r(c, x); self.r(c + 10, y); }
+            T::Own => { let s = self.s(); self.a(102, "{ACAD_REACTORS"); self.o.g(330, P::W(s)); self.a(102, "}"); self.o.g(330, P::W(s)); }
+            T::Pairs => for _ in 0..self.cnt() { let c = self.n() as i32; if self.k.get(self.i) == Some(&1) && forms::is_int(c) { let x = self.n(); self.w(c, x); } else { self.val(c); } },
+            T::Loop(ref l) => for _ in 0..self.cnt() { self.form(l); },
+        } }
+    }
+
     /// DIMENSION sau phần đầu chung. Dạng (0 thẳng, 1 nghiêng, 2 góc, 3 đường kính, 4 bán kính, khác: chỉ có tên khối), khối *D, z;
     /// rồi cờ cộng thêm của mã 70, trị đo, chữ thay thế, kiểu, tâm chữ, và số liệu riêng của từng dạng
     fn dim(&mut self) {
         let kind = self.n() as i32; let bn = self.s(); let z = self.n();
         self.sub("AcDbDimension"); self.w(280, 0.0); self.o.g(2, P::W(bn)); if !(0..=4).contains(&kind) { return; }
         let u = self.n(); let val = self.n(); let txt = self.s(); let sty = self.s(); let (tx, ty) = (self.n(), self.n());
-        let mut base = |e: &mut Self, x: f64, y: f64| {
+        let base = |e: &mut Self, x: f64, y: f64| {
             e.p3(10, x, y, z); e.p3(11, tx, ty, z); e.w(70, kind as f64 + 32.0 + u); e.w(71, 5.0); e.r(42, val); e.o.g(1, P::W(txt)); e.o.g(3, P::W(sty));
         };
         let polar = |c: (f64, f64), a: f64, r: f64| (c.0 + m::cos(a) * r, c.1 + m::sin(a) * r);

@@ -25,6 +25,7 @@ mod dynblk;
 mod mlead;
 mod dxfw;
 mod entw;
+mod forms;
 mod dwgw;
 mod keys;
 use keys::K;

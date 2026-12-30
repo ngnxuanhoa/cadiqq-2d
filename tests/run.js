@@ -5235,6 +5235,39 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!slow, 'khi lưu không còn bung kích thước thành đối tượng JS');
   }
+  // 1.6.86: các bản ghi còn lại (LEADER, MULTILEADER, IMAGE, khung nhìn, bảng, layout, khối động, ràng buộc) viết theo khuôn Rust
+  {
+    const OLD = oldDxf(), P = (x, y) => ({ x, y }); let sd = 86; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p, R = (a) => (rnd() - 0.5) * a, pt = () => P(R(500), R(500));
+    const seen = new Set(); let bad = 0, why = '', n = 0; const poly = (k, r) => { const c = pt(); return Array.from({ length: k }, (_, i) => P(c.x + r * Math.cos(i * 6.28 / k), c.y + r * Math.sin(i * 6.28 / k))); };
+    const cmp = (d, t) => {
+      let a, b; try { a = OLD.save2018(d, { noRS: true }); } catch (z) { a = 'LỖI ' + z.message; } try { b = CAD.DXF.save2018(d); } catch (z) { b = 'lỗi ' + z.message; } n++;
+      if (a !== b || a.startsWith('LỖI')) { bad++; let i = 0; while (i < a.length && a[i] === b[i]) i++; why = why || JSON.stringify([t, i, a.slice(Math.max(0, i - 80), i + 60), b.slice(Math.max(0, i - 10), i + 60)]); }
+      for (const m of b.matchAll(/\r\n {2}0\r\n([A-Z0-9_]+)(?=\r\n)/g)) seen.add(m[1]); return b;
+    };
+    const base = () => ({ layer: pick(['0', 'Lớp A']), color: pick(['BYLAYER', ri(256)]), lt: 'BYLAYER', lw: -1 });
+    const G1 = {
+      ml: (d) => CAD.MLeader.create(d, { pts: [pt(), pt()], s: pick(['ABC', 'Dòng 1\\PDòng 2']) }), leader: () => ({ type: 'pline', pts: Array.from({ length: 2 + ri(4) }, pt), closed: false, ldr: { path: 0, ann: 3, arr: ri(2), hk: ri(2), xd: P(1, 0), io: pt(), ep: P(0, 0), dst: 'Standard' } }),
+      image: () => ({ type: 'image', p: pt(), u: P(0.5, 0.2), v: P(-0.2, 0.5), px: P(200, 100), path: '.\\anh\\' + ri(3) + '.png', ps: [1, 1], un: ri(3), br: ri(100), ...(on(0.5) ? { clip: poly(3 + ri(4), 20), ct: 2, con: 1 } : {}) }),
+      fcf: () => ({ type: 'fcf', p: pt(), rot: R(3), h: 3, rows: [{ sym: 'position', dia: true, tol: '0.05', mod: 'M', datums: ['A', 'B'] }], ...(on(0.3) ? { bw: 1 } : {}) }), wipe: () => ({ type: 'hatch', wipe: true, pat: 'SOLID', scale: 1, ang: 0, loops: [poly(3 + ri(5), 30)] }),
+      hatch: () => ({ type: 'hatch', pat: 'SOLID', scale: 1, ang: R(3), loops: [poly(4, 20)], ...(on(0.6) ? { grad: { name: 'LINEAR', c1: '#ff0000', c2: '#0000ff', one: on(0.5) } } : {}) }),
+      fit: () => { const e = { type: 'pline', pts: Array.from({ length: 4 + ri(5) }, pt), closed: on(0.5) }; CAD.Curves.setCurve(e, pick(['fit', 'spl']), e.pts, { t: pick([5, 6]) }); return e; },
+      att: () => ({ type: 'attdef', p: pt(), h: 3, rot: R(3), tag: 'T' + ri(9), prompt: 'Hỏi', def: 'a\nb', ml: true }), clip: () => ({ type: 'insert', name: 'KK', p: pt(), sx: 1, sy: on(0.5) ? -1 : 2, rot: R(3), clip: { pts: poly(3 + ri(4), 30), inv: on(0.5), off: on(0.3), fb: on(0.5) ? [6, 3] : undefined } }),
+    };
+    for (let t = 0; t < 60; t++) {
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; d.ensureLayer('Lớp A'); d.blocks.KK = { name: 'KK', base: pt(), ents: [{ type: 'line', p1: pt(), p2: pt(), layer: '0' }, { type: 'text', p: pt(), h: 3, text: 'x', layer: '0' }, { type: 'pline', pts: [pt(), pt(), pt()], closed: on(0.5), zr: [0, 20], zv: [0, 10, 20], layer: '0' }] };
+      for (let i = 0; i < 30; i++) d.add(Object.assign(G1[pick(Object.keys(G1))](d), base()));
+      d.layouts.push({ name: 'Bản ' + t, w: 420, h: 297, ents: [{ type: 'vport', id: d.nextId++, p: P(100, 100), w: 100, h: 80, vc: pt(), scale: 0.5, locked: on(0.5), layer: '0', ...(on(0.4) ? { frz: ['LỚP A'] } : {}), ...(on(0.4) ? { twist: R(3) } : {}) }] });
+      const s = cmp(d, t); if (t % 6 === 0) { const q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, s); cmp(q, t + ' đọc lại'); }
+    }
+    // khối động: đủ loại tham số, hành động, bảng tra, biến người dùng, ràng buộc trong khối và trong mô hình
+    const fr = { minx: 90, maxx: 110, miny: -5, maxy: 60 }, sel = ['b'], two = () => [{ type: 'line', bk: 'a', p1: P(0, 0), p2: P(100, 0), layer: '0' }, { type: 'line', bk: 'b', p1: P(100, 0), p2: P(100, 50), layer: '0' }];
+    const DY = [{ stretch: { p1: P(0, 0), p2: P(100, 0), frame: fr, sel } }, { flip: { p1: P(0, 0), p2: P(0, 50) } }, { vis: { p: P(0, -10), states: [{ name: 'Đủ', hide: [] }, { name: 'Ẩn b', hide: sel }] } }, { user: [{ name: 'Rong', t: 'dist', v: 12.5 }, { name: 'Chữ', t: 'text', v: 'abc' }] }];
+    const D = new CAD.Doc(); ctx.CAD.curDoc = D; DY.forEach((dyn, i) => { const k = 'KD' + i; D.blocks[k] = { name: k, base: P(0, 0), ents: two(), dyn, ...(i === 0 ? { cons: [{ k: 'co', r: [['a', 'b'], ['b', 'a']] }, { k: 'ver', r: [['b', 'c']] }] } : {}) }; D.add({ type: 'insert', name: k, p: P(i * 200, 0), sx: 1, sy: 1, rot: 0, layer: '0', dyn: [{ dist: 150 }, { flip: true }, { vis: 'Ẩn b' }, {}][i] }); });
+    const a = D.add({ type: 'line', p1: P(0, 300), p2: P(100, 300), layer: '0' }), b = D.add({ type: 'line', p1: P(100, 300), p2: P(100, 350), layer: '0' }); D.cons = [{ k: 'co', r: [[a.id, 'b'], [b.id, 'a']] }, { k: 'hor', r: [[a.id, 'c']] }, { k: 'ver', r: [[b.id, 'c']] }];
+    { const s = cmp(D, 'khối động'), q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, s); cmp(q, 'khối động đọc lại'); }
+    const need = ['LEADER', 'MULTILEADER', 'MLEADERSTYLE', 'IMAGE', 'IMAGEDEF', 'IMAGEDEF_REACTOR', 'TOLERANCE', 'WIPEOUT', 'HATCH', 'POLYLINE', 'VERTEX', 'ATTDEF', 'VIEWPORT', 'LAYOUT', 'SPATIAL_FILTER', 'ACAD_EVALUATION_GRAPH', 'BLOCKLINEARPARAMETER', 'BLOCKSTRETCHACTION', 'BLOCKFLIPACTION', 'BLOCKVISIBILITYPARAMETER', 'BLOCKUSERPARAMETER', 'ACDBASSOCNETWORK', 'ACDBASSOCVARIABLE', 'ACDBASSOC2DCONSTRAINTGROUP', 'ACDBASSOCGEOMDEPENDENCY', 'ACDB_BLOCKREPRESENTATION_DATA'], miss = need.filter((k) => !seen.has(k));
+    ok(!bad && n === 72 && !miss.length, `${n} bản vẽ ngẫu nhiên có đủ ${need.length} loại bản ghi viết theo khuôn: DXF trùng từng byte với bản JS cũ` + (bad ? `, lệch ${bad} ${why}` : '') + (miss.length ? `, thiếu ${miss}` : ''));
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
