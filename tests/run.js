@@ -5192,6 +5192,49 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const d = new CAD.Doc(), X = GK.ex; ctx.CAD.curDoc = d; let c = 0; GK.ex = Object.assign({}, X, { ext_run: () => { c++; return X.ext_run(); } }); d.add({ type: 'line', p1: P(-9, -9), p2: P(9, 9), layer: '0' }); d.modelExtents(); GK.ex = X; ok(c === 1, 'khung bao đi qua lõi Rust');
     }
   }
+  // 1.6.85: DIMENSION, khối *D và biến ghi đè do Rust viết ra cặp mã (entw.rs), trùng từng byte với bản JS cũ (backup/js/dxf2018.js)
+  {
+    console.log('— 1.6.85: ghi kích thước bằng Rust');
+    const OLD = oldDxf(), P = (x, y) => ({ x, y }); let sd = 85; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p, R = (a) => (rnd() - 0.5) * a, pt = () => P(R(500), R(500));
+    const AR = ['closed', 'tick', 'dot', '_Dot', '_DotSmall', '_Open30', '_ArchTick', '_Origin2', '_None'], seen = {}, note = (k) => { seen[k] = (seen[k] || 0) + 1; };
+    const ov = () => { const o = {}; for (const [k, f] of [['dimscale', () => 1 + rnd() * 3], ['dimtxt', () => 1 + rnd() * 4], ['dimasz', () => rnd() * 5], ['dimdec', () => ri(5)], ['dimtad', () => ri(3)], ['dimclrd', () => ri(257)], ['dimclre', () => ri(257)], ['dimclrt', () => ri(257)], ['dimse1', () => 1], ['dimtih', () => 1], ['dimlfac', () => 2.5], ['dimpost', () => pick(['', ' mm'])], ['dimblk', () => pick(AR)]]) if (on(0.25)) o[k] = f(); if (o.dimblk && on(0.3)) { o.dimblk1 = pick(AR.slice(3)); o.dimblk2 = pick(AR.slice(3)); } return o; };
+    const dim = () => {
+      const dt = pick(['linear', 'aligned', 'angular', 'radius', 'diameter']), e = { type: 'dim', dt, layer: pick(['0', 'Lớp A']), color: pick(['BYLAYER', 'BYBLOCK', ri(256), '#' + ri(1 << 24).toString(16).padStart(6, '0')]), lt: pick(['BYLAYER', 'CENTER']), lw: pick([-1, -2, -3, 0.25, 0]), dst: pick([undefined, 'CHẤM', 'LẠ']) };
+      if (dt === 'linear' || dt === 'aligned') { Object.assign(e, { p1: pt(), p2: pt(), p3: pt(), rot: pick([0, Math.PI / 2, R(6)]) }); if (on(0.3)) e.tp = pt(); }
+      else if (dt === 'angular') { Object.assign(e, { c: pt(), r: 5 + rnd() * 90, a1: R(12), a2: R(12) }); if (on(0.4)) e.q1 = pt(); if (on(0.4)) e.q2 = pt(); if (on(0.3)) e.tp = pt(); }
+      else { e.c = pt(); e.r = 1 + rnd() * 90; e.tp = on(0.5) ? G.polar(e.c, R(6), e.r) : pt(); }
+      if (on(0.2)) e.tr = pick(['BYBLOCK', ri(90), 0]); if (on(0.2)) e.lts = 2; if (on(0.2)) e.txt = pick(['<> LỖ', 'abc\tx', 'dòng 1\ndòng 2']);
+      if (on(0.4)) { e.tol = { mode: pick(['none', 'sym', 'dev', 'limits', 'fit', 'basic']), up: rnd() / 10, lo: -rnd() / 10, fit: pick(['H7', 'H7/g6']), showDev: on(0.5) }; note('tol'); }
+      if (on(0.5)) { const o = ov(); if (Object.keys(o).length) { e.ov = o; note('ov'); } } if (on(0.2)) e.ovx = [[pick([49, 71, 170, 40]), 1070, ri(9)], [148, 1040, R(9)], [281, 1000, 'x']];
+      note(dt); return e;
+    };
+    let bad = 0, why = '', n = 0, dots = 0, cols = 0, bgs = 0; const EX = E.explode; let slow = 0;
+    const cmp = (d, t) => {
+      let a, b; try { a = OLD.save2018(d, { noRS: true }); } catch (z) { a = 'LỖI ' + z.message; }
+      E.explode = (e, x) => { if (e.type === 'dim') slow++; return EX(e, x); }; try { b = CAD.DXF.save2018(d); } catch (z) { b = 'lỗi ' + z.message; } finally { E.explode = EX; }
+      if (a !== b || a.startsWith('LỖI')) { bad++; let i = 0; while (i < a.length && a[i] === b[i]) i++; why = why || JSON.stringify([t, i, a.slice(Math.max(0, i - 80), i + 60), b.slice(Math.max(0, i - 10), i + 60)]); } return b;
+    };
+    for (let t = 0; t < 120; t++) {
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; d.ensureLayer('Lớp A'); if (on(0.4)) d.dimStyle = Object.assign({}, d.dimStyle, { dimblk: pick(AR), dimclrd: ri(3), dimclrt: ri(3) });
+      d.syms = d.syms || {}; d.syms.ds = [{ n: 'Standard', p: d.dimStyle, g: [] }, { n: 'CHẤM', p: Object.assign({}, CAD.DEFAULT_DIMSTYLE, { dimblk: 'dot', dimscale: 2, dimclre: 3 }), g: [] }];
+      for (const a of AR) if (E.Arrows.isBlk(a)) E.Arrows.define(d, a);
+      const L = Array.from({ length: 25 }, dim); d.blocks.KK = { name: 'KK', base: P(0, 0), ents: L.splice(0, 5) }; d.add({ type: 'insert', name: 'KK', p: pt(), rot: 0, sx: 1, sy: 1, layer: '0' }); for (const e of L) d.add(e); n += 25;
+      for (const e of L) { const g = E.dimGeom(e, E.dimSt(d, e)); if (g.arrows.some((a) => !a.pts)) dots++; if (E.dimGroups(e, g).length > 1) cols++; }
+      const s = cmp(d, t);
+      if (t % 6 === 0) { const q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, s); for (const e of q.model) if (e.type === 'dim' && e.bg && e.bsig === E.dimSig(e)) bgs++; cmp(q, t + ' đọc lại'); } // hình lấy từ khối *D của tệp
+    }
+    ok(!bad && n === 3000 && ['linear', 'aligned', 'angular', 'radius', 'diameter', 'tol', 'ov'].every((k) => seen[k] > 200) && dots > 100 && cols > 100 && bgs > 100, `3000 kích thước ngẫu nhiên (${dots} đầu chấm tròn, ${cols} nhiều màu, ${bgs} dùng hình của tệp): DXF trùng từng byte với bản JS cũ` + (bad ? `, lệch ${bad} ${why}` : ` ${JSON.stringify(seen)}`));
+    { // hình đọc từ tệp đã có chữ dung sai: vẽ, lưu nhiều lần không được chèn thêm chữ (trước 1.6.85 mỗi lần gọi lại thêm một bộ)
+      let g = 0; const M = [{ mode: 'sym', up: 0.05 }, { mode: 'dev', up: 0.05, lo: -0.02 }, { mode: 'limits', up: 0.05, lo: -0.02 }, { mode: 'basic' }];
+      for (const tol of M) {
+        const d = new CAD.Doc(); ctx.CAD.curDoc = d; d.add({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(100, 0), p3: P(0, 20), rot: 0, layer: '0', tol }); const w = E.dimGeom(d.model[0], d.dimStyle);
+        const q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, CAD.DXF.save2018(d)); const e = q.model[0]; let s; for (let i = 0; i < 3; i++) { s = CAD.DXF.save2018(q); E.dimGeom(e, q.dimStyle); }
+        if (e.bg && e.tol && e.bg.texts.length === w.texts.length && e.bg.lines.length === w.lines.length && s === CAD.DXF.save2018(q)) g++;
+      }
+      ok(g === M.length, `kích thước có dung sai đọc từ tệp: vẽ, lưu lại nhiều lần không thêm chữ (${g}/${M.length})`);
+    }
+    ok(!slow, 'khi lưu không còn bung kích thước thành đối tượng JS');
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

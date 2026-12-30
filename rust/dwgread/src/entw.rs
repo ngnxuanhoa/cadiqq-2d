@@ -44,6 +44,7 @@ fn tr_code(t: f64) -> f64 { 33554432.0 + (255.0 * (100.0 - t.min(90.0).max(0.0))
 const O_HEAD: i32 = 1; const O_LINE: i32 = 2; const O_CIRCLE: i32 = 3; const O_ARC: i32 = 4; const O_LWPOLY: i32 = 5; const O_POINT: i32 = 6; const O_ELLIPSE: i32 = 7;
 const O_SPLINE: i32 = 8; const O_SOLID: i32 = 9; const O_TEXT: i32 = 10; const O_MTEXT: i32 = 11; const O_LOOPS: i32 = 12; const O_PATTERN: i32 = 13; const O_INSERT: i32 = 14;
 const O_SEQEND: i32 = 15; const O_XDATA: i32 = 16; const O_ACI: i32 = 17; const O_PALETTE: i32 = 18; const O_LW: i32 = 19; const O_TR: i32 = 20; const O_MLTEXT: i32 = 21;
+const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24;
 
 struct Ex<'a, S: Sink> { v: &'a [f64], s16: &'a [u16], off: Vec<usize>, i: usize, o: &'a mut S, pal: Vec<i64>, near: HashMap<u32, u8> }
 
@@ -122,6 +123,9 @@ impl<'a, S: Sink> Ex<'a, S> {
             O_PALETTE => { let n = self.cnt(); self.pal = (0..n).map(|_| i32of(self.n())).collect(); }
             O_LW => { let c = self.n() as i32; let v = self.n(); self.w(c, lw_code(v)); }
             O_TR => { let c = self.n() as i32; let v = self.n(); self.w(c, tr_code(v)); }
+            O_DIM => self.dim(),
+            O_DIMGEO => self.dim_geo(),
+            O_DIMXD => self.dim_xd(),
             O_MLTEXT => { let t = self.s(); self.long_text(t, false); }
             _ => {}
         }
@@ -142,6 +146,75 @@ impl<'a, S: Sink> Ex<'a, S> {
         if f & 1024 != 0 { self.w(440, 16777216.0); } // theo khối
         if f & 512 != 0 { let s = self.n(); self.r(48, s); }
         if f & 2 != 0 { self.w(60, 1.0); }
+    }
+
+    /// DIMENSION sau phần đầu chung. Dạng (0 thẳng, 1 nghiêng, 2 góc, 3 đường kính, 4 bán kính, khác: chỉ có tên khối), khối *D, z;
+    /// rồi cờ cộng thêm của mã 70, trị đo, chữ thay thế, kiểu, tâm chữ, và số liệu riêng của từng dạng
+    fn dim(&mut self) {
+        let kind = self.n() as i32; let bn = self.s(); let z = self.n();
+        self.sub("AcDbDimension"); self.w(280, 0.0); self.o.g(2, P::W(bn)); if !(0..=4).contains(&kind) { return; }
+        let u = self.n(); let val = self.n(); let txt = self.s(); let sty = self.s(); let (tx, ty) = (self.n(), self.n());
+        let mut base = |e: &mut Self, x: f64, y: f64| {
+            e.p3(10, x, y, z); e.p3(11, tx, ty, z); e.w(70, kind as f64 + 32.0 + u); e.w(71, 5.0); e.r(42, val); e.o.g(1, P::W(txt)); e.o.g(3, P::W(sty));
+        };
+        let polar = |c: (f64, f64), a: f64, r: f64| (c.0 + m::cos(a) * r, c.1 + m::sin(a) * r);
+        match kind {
+            0 | 1 => { // điểm trên đường kích thước, hai chân đường gióng, góc xoay
+                let (dx, dy, ax, ay, bx, by, rot) = (self.n(), self.n(), self.n(), self.n(), self.n(), self.n(), self.n());
+                base(self, dx, dy); self.sub("AcDbAlignedDimension"); self.p3(13, ax, ay, z); self.p3(14, bx, by, z);
+                if kind == 0 { self.r(50, deg(rot)); self.sub("AcDbRotatedDimension"); }
+            }
+            2 => { // tâm, bán kính, góc đầu, góc cuối, có điểm riêng của từng cạnh không, hai điểm ấy
+                let c = (self.n(), self.n()); let (r, a1, a2) = (self.n(), self.n(), self.n()); let f = self.bits(); let (q1, q2) = ((self.n(), self.n()), (self.n(), self.n()));
+                let q1 = if f & 1 != 0 { q1 } else { polar(c, a1, r) }; let q2 = if f & 2 != 0 { q2 } else { polar(c, a2, r) }; let q = polar(c, a1 + sweep(a1, a2) / 2.0, r);
+                base(self, q2.0, q2.1); self.sub("AcDb2LineAngularDimension"); self.p3(13, c.0, c.1, z); self.p3(14, q1.0, q1.1, z); self.p3(15, c.0, c.1, z); self.p3(16, q.0, q.1, z);
+            }
+            _ => { // tâm, bán kính, điểm đặt chữ, độ dài đường dẫn
+                let c = (self.n(), self.n()); let r = self.n(); let (x, y, l) = (self.n(), self.n(), self.n()); let a = m::atan2(y - c.1, x - c.0); let p = polar(c, a, r);
+                if kind == 4 { base(self, c.0, c.1); self.sub("AcDbRadialDimension"); } else { let q = polar(c, a + PI, r); base(self, q.0, q.1); self.sub("AcDbDiametricDimension"); }
+                self.p3(15, p.0, p.1, z); self.r(40, l);
+            }
+        }
+    }
+
+    /// Nét của khối *D (một nhóm cùng màu): cờ như O_HEAD (chỉ 32, 64, 128, 256, 1024), handle đầu, chủ, layer, [màu số] [màu thật] [bề dày] [trong suốt];
+    /// số đoạn, số cung, số mũi tên; đoạn (x y x y), cung (x y r a1 a2), mũi tên (0 + ba đỉnh, hoặc 1 + tâm, bán kính của chấm tròn). Handle tăng dần theo từng đối tượng
+    fn dim_geo(&mut self) {
+        let f = self.bits(); let mut h = self.n(); let own = self.s(); let lay = self.s();
+        let ci = if f & 32 != 0 { Some(self.n()) } else { None };
+        let hex = if f & 64 != 0 { let c = self.n(); Some((self.aci(c), c)) } else { None };
+        let lw = if f & 128 != 0 { let l = self.n(); Some(if l == -2.0 { -2.0 } else { lw_code(l) }) } else { None };
+        let tr = if f & 256 != 0 { Some(tr_code(self.n())) } else { None };
+        let (nl, na, nh) = (self.cnt(), self.cnt(), self.cnt());
+        let mut head = |e: &mut Self, ty: &str, sub: &str| {
+            e.a(0, ty); e.o.g(5, P::H(h)); h += 1.0; e.o.g(330, P::W(own)); e.sub("AcDbEntity"); e.o.g(8, P::W(lay));
+            if let Some(c) = ci { e.w(62, c); } if let Some((b, c)) = hex { e.w(62, b); e.w(420, c); }
+            if let Some(l) = lw { e.w(370, l); } if let Some(t) = tr { e.w(440, t); } if f & 1024 != 0 { e.w(440, 16777216.0); }
+            e.sub(sub);
+        };
+        for _ in 0..nl { let (a, b, c, d) = (self.n(), self.n(), self.n(), self.n()); head(self, "LINE", "AcDbLine"); self.p3(10, a, b, 0.0); self.p3(11, c, d, 0.0); }
+        for _ in 0..na {
+            let (x, y, r, a, b) = (self.n(), self.n(), self.n(), self.n(), self.n()); head(self, "ARC", "AcDbCircle");
+            self.p3(10, x, y, 0.0); self.r(40, r); self.sub("AcDbArc"); self.r(50, deg(norm_ang(a))); self.r(51, deg(norm_ang(b)));
+        }
+        for _ in 0..nh {
+            if self.n() == 0.0 {
+                let p = [(self.n(), self.n()), (self.n(), self.n()), (self.n(), self.n())]; head(self, "SOLID", "AcDbTrace");
+                for (c, i) in [(10, 0), (11, 1), (12, 2), (13, 2)] { self.p3(c, p[i].0, p[i].1, 0.0); }
+            } else { // chấm tròn: đa giác 16 cạnh chia thành 7 hình bốn cạnh (dotSolids trong js/entities.js)
+                let (x, y, r) = (self.n(), self.n(), self.n()); let v: [(f64, f64); 16] = std::array::from_fn(|i| { let a = (i * 2) as f64 * PI / 16.0; (x + m::cos(a) * r, y + m::sin(a) * r) });
+                for i in 0..7 { head(self, "SOLID", "AcDbTrace"); for (c, j) in [(10, i), (11, i + 1), (12, 15 - i), (13, 14 - i)] { self.p3(c, v[j].0, v[j].1, 0.0); } }
+            }
+        }
+    }
+
+    /// Biến ghi đè riêng của kích thước (XDATA ACAD "DSTYLE"): số biến; mỗi biến: mã, mã XDATA, loại (0 số nguyên, 1 số thực, 2 chữ), giá trị. Ghi theo thứ tự mã
+    fn dim_xd(&mut self) {
+        let n = self.cnt(); let mut l: Vec<(f64, i32, i32, f64)> = (0..n).map(|_| (self.n(), self.n() as i32, self.n() as i32, self.n())).collect(); if l.is_empty() { return; }
+        l.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.a(1001, "ACAD"); self.a(1000, "DSTYLE"); self.a(1002, "{");
+        for (c, g, t, x) in l { self.w(1070, c); match t { 0 => self.w(g, x), 1 => self.r(g, x), _ => { let s = self.text(x as usize); self.o.g(g, P::W(s)); } } }
+        self.a(1002, "}");
     }
 
     /// Cờ (1 kín, 2 nét liền qua đỉnh, 4 có bề rộng, 8 có cung, 16 có mã đỉnh), cao độ, số đỉnh, từng đỉnh: x y [sw ew] [b] [mã]

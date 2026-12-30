@@ -338,14 +338,18 @@
   };
   /** Đặt (v khác null) hoặc bỏ biến ghi đè k của kích thước e; bằng giá trị của kiểu vẫn giữ là ghi đè, như AutoCAD */
   E.setDimVar = (doc, e, k, v) => { E.dimOwn(doc, e); const o = Object.assign({}, e.ov); if (k === 'dimblk') { delete o.dimblk1; delete o.dimblk2; } if (v == null) delete o[k]; else o[k] = v; if (Object.keys(o).length) e.ov = o; else delete e.ov; if (k === 'dimblk' && v) E.Arrows.define(doc, v); };
-  /** Ghi biến ghi đè riêng (XDATA ACAD "DSTYLE"). hOf: tên khối mũi tên → handle (null: tệp không có handle) */
-  E.dimXdata = (e, w, wi, hOf) => {
+  /** Biến ghi đè riêng để ghi ra tệp: [mã, mã XDATA, giá trị], chưa xếp thứ tự. hOf: tên khối mũi tên → handle (null: tệp không có handle) */
+  E.dimOvList = (e, hOf) => {
     const v = e.ov || {}, L = [], put = (c, gc, x) => L.push([c, gc, x]);
-    for (const [k, [c, t]] of Object.entries(E.DIMVARS)) if (v[k] != null) put(c, t === 2 ? 1000 : t ? 1070 : 1040, t === 2 ? (v[k] ? '<>' + v[k] : '') : v[k]);
+    for (const k in v) if (v[k] != null && E.DIMVARS[k]) { const [c, t] = E.DIMVARS[k]; put(c, t === 2 ? 1000 : t ? 1070 : 1040, t === 2 ? (v[k] ? '<>' + v[k] : '') : v[k]); }
     if (v.dimblk === 'tick') { const s = v.dimasz || (e.ds && e.ds.dimasz) || (E.dimSt(CAD.curDoc, e) || CAD.DEFAULT_DIMSTYLE).dimasz; put(142, 1040, s); }
     else if (v.dimblk) { put(142, 1040, 0); if (hOf) { const two = !!(v.dimblk1 || v.dimblk2); put(173, 1070, two ? 1 : 0); for (const [c, n] of two ? [[343, v.dimblk1], [344, v.dimblk2]] : [[342, v.dimblk]]) put(c, 1005, (E.Arrows.isBlk(n) && hOf(n)) || '0'); } }
     if (e.lb && hOf) put(341, 1005, (E.Arrows.isBlk(e.lb) && hOf(e.lb)) || '0'); // khối mũi tên của đường dẫn (DIMLDRBLK)
-    for (const x of e.ovx || []) if (!L.some((q) => q[0] === x[0])) L.push(x); if (!L.length) return; L.sort((a, b) => a[0] - b[0]);
+    for (const x of e.ovx || []) if (!L.some((q) => q[0] === x[0])) L.push(x); return L;
+  };
+  /** Ghi biến ghi đè riêng (XDATA ACAD "DSTYLE") */
+  E.dimXdata = (e, w, wi, hOf) => {
+    const L = E.dimOvList(e, hOf); if (!L.length) return; L.sort((a, b) => a[0] - b[0]);
     w(1001, 'ACAD'); w(1000, 'DSTYLE'); w(1002, '{'); for (const [c, gc, x] of L) { wi(1070, c); if (gc === 1070) wi(1070, x); else w(gc, x); } w(1002, '}');
   };
   /** Bỏ mọi biến ghi đè riêng: kích thước theo đúng kiểu của nó */
@@ -944,6 +948,8 @@
   /* ---------- Phá vỡ (EXPLODE) ---------- */
   /** Độ trong suốt riêng của đối tượng, để chép sang đối tượng tạo từ nó */
   E.trp = (e) => (e.tr != null ? { tr: e.tr } : null);
+  /** Chữ t trong hình của kích thước → TEXT mang thuộc tính pr */
+  E.dimTextEnt = (t, pr) => Object.assign({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, t.wf && t.wf !== 1 ? { wf: t.wf } : null, t.style ? { style: t.style } : null, pr);
   E.explode = (e, doc) => {
     const props = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...E.trp(e) };
     const mk = (o) => Object.assign(o, props);
@@ -957,7 +963,7 @@
         g.lines.forEach((l) => out.push(mk({ type: 'line', p1: l[0], p2: l[1] })));
         g.arcs.forEach((a) => out.push(mk({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 })));
         g.arrows.forEach((a) => { if (a.pts) out.push(mk({ type: 'solid', pts: [a.pts[0], a.pts[1], a.pts[2], a.pts[2]] })); else dotSolids(a.c, a.r).forEach((x) => out.push(mk(x))); });
-        g.texts.forEach((t) => out.push(mk(Object.assign({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, t.wf && t.wf !== 1 ? { wf: t.wf } : null, t.style ? { style: t.style } : null))));
+        g.texts.forEach((t) => out.push(mk(E.dimTextEnt(t))));
       }
       return out;
     }

@@ -43,7 +43,8 @@
     append(o) { this.grow(o.n); this.k.set(o.k.subarray(0, o.n), this.n); this.v.set(o.v.subarray(0, o.n), this.n); this.n += o.n; }
   }
   /** Số hiệu bản ghi gọn (hằng số O_* trong rust/dwgread/src/entw.rs) */
-  const O = { HEAD: 1, LINE: 2, CIRCLE: 3, ARC: 4, LWPOLY: 5, POINT: 6, ELLIPSE: 7, SPLINE: 8, SOLID: 9, TEXT: 10, MTEXT: 11, LOOPS: 12, PATTERN: 13, INSERT: 14, SEQEND: 15, XDATA: 16, ACI: 17, PALETTE: 18, LW: 19, TR: 20, MLTEXT: 21 };
+  const O = { HEAD: 1, LINE: 2, CIRCLE: 3, ARC: 4, LWPOLY: 5, POINT: 6, ELLIPSE: 7, SPLINE: 8, SOLID: 9, TEXT: 10, MTEXT: 11, LOOPS: 12, PATTERN: 13, INSERT: 14, SEQEND: 15, XDATA: 16, ACI: 17, PALETTE: 18, LW: 19, TR: 20, MLTEXT: 21, DIM: 22, DIMGEO: 23, DIMXD: 24 };
+  const DIMK = ['linear', 'aligned', 'angular', 'diameter', 'radius']; // dạng kích thước theo mã 70
   const memo = (f) => { const m = new Map(); return (k) => { let v = m.get(k); if (v === undefined) m.set(k, v = f(k)); return v; }; };
 
   /** opts.tape: trả về băng { K, V, n, strs, acds } cho bộ ghi DWG thay vì văn bản DXF */
@@ -832,6 +833,25 @@
       const L = lo.L; const c = { x: L.w / 2, y: L.h / 2 };
       vportRec(sheetOf(L), owner, 1, c, L.w * 1.05, L.h * 1.05, c, L.h * 1.05, false);
     };
+    /** Biến ghi đè riêng của kích thước, đường dẫn (XDATA ACAD "DSTYLE") */
+    const brH = (n) => { const b = n && brByName.get(U(n)); return b ? b.h : null; };
+    const dimXd = (e) => { const L = E.dimOvList(e, brH); if (!L.length) return; cur.op(O.DIMXD); cur.num(L.length); for (const [c, gc, x] of L) { cur.num(c); cur.num(gc); if (gc === 1070) { cur.num(0); cur.num(+x); } else if (typeof x === 'number') { cur.num(1); cur.num(x); } else { cur.num(2); cur.str(String(x)); } } };
+    /** Khối *D của kích thước e: nét, cung, mũi tên gửi cả nhóm cho Rust; chữ ghi như TEXT thường */
+    const writeDimBlk = (e, g0, owner) => {
+      for (const g of E.dimGroups(e, g0)) {
+        const pr = { layer: e.layer, color: g.col == null ? e.color : g.col, lt: 'BYLAYER', lw: e.lw, tr: e.tr }, nh = g.arrows.length;
+        if (g.lines.length + g.arcs.length + nh) {
+          noteLayer('0'); const c = pr.color, ci = c === 'BYBLOCK' ? 0 : typeof c === 'number' ? c : null, hex = typeof c === 'string' && c[0] === '#', lw = e.lw === -2 || (typeof e.lw === 'number' && e.lw >= 0), tb = e.tr === 'BYBLOCK', tr = !tb && e.tr != null;
+          cur.op(O.DIMGEO); cur.num((ci != null ? 32 : 0) | (hex ? 64 : 0) | (lw ? 128 : 0) | (tr ? 256 : 0) | (tb ? 1024 : 0)); cur.num(hs); cur.str(owner); cur.str(cln('0'));
+          if (ci != null) cur.num(ci); if (hex) cur.num(hexInt(c)); if (lw) cur.num(e.lw); if (tr) cur.num(e.tr);
+          cur.num(g.lines.length); cur.num(g.arcs.length); cur.num(nh); hs += g.lines.length + g.arcs.length;
+          for (const l of g.lines) { cur.p2(l[0]); cur.p2(l[1]); }
+          for (const a of g.arcs) { cur.p2(a.c); cur.num(a.r); cur.num(a.a1); cur.num(a.a2); }
+          for (const a of g.arrows) if (a.pts) { cur.num(0); cur.p2(a.pts[0]); cur.p2(a.pts[1]); cur.p2(a.pts[2]); hs++; } else { cur.num(1); cur.p2(a.c); cur.num(a.r); hs += 7; }
+        }
+        for (const t of g.texts) writeEnt(E.dimTextEnt(t, pr), owner, false, '0');
+      }
+    };
     const writeEnt = (e, owner, paper, lay) => {
       switch (e.type) {
         case 'line': common('LINE', e, owner, paper, lay); cur.op(O.LINE); cur.p3(e.p1, zOf(e)); cur.p3(e.p2, zOf(e, 1)); break;
@@ -843,7 +863,7 @@
             const t = ldrAnn.get(e) || null, v3 = (c, q) => { w(c, q.x); w(c + 10, q.y); w(c + 20, 0); };
             common('LEADER', e, owner, paper, lay); w(100, 'AcDbLeader'); w(3, dsNameOf(LD)); wi(71, LD.arr); wi(72, LD.path); wi(73, t ? (t.type === 'insert' ? 2 : t.type === 'fcf' ? 1 : 0) : 3); wi(74, LD.hk); wi(75, 0); w(40, LD.th || 0); w(41, LD.tw || 0); wi(76, e.pts.length);
             e.pts.forEach((q, i) => wp(10, q, zAt(e, i, e.pts.length))); if (t) w(340, refOf(t)); w(210, 0); w(220, 0); w(230, LD.nz || 1); v3(211, LD.xd); v3(212, LD.io); v3(213, LD.ep);
-            E.dimXdata(LD, w, wi, (n) => { const b = n && brByName.get(U(n)); return b ? b.h : null; }); break;
+            dimXd(LD); break;
           } }
           if (zOn && e.zv && e.zv.length === e.pts.length) { // nghiêng theo Z: đa tuyến 3D
             const ph = common('POLYLINE', e, owner, paper, lay); w(100, 'AcDb3dPolyline'); wi(66, 1); w(10, 0); w(20, 0); w(30, 0); wi(70, 8 | (e.closed ? 1 : 0)); const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...(e.tr != null ? { tr: e.tr } : {}) };
@@ -1026,23 +1046,16 @@
           break;
         }
         case 'dim': {
-          const bn = anonName('*D'); const br = addBR(bn); const zd = zOf(e); anonQueue.push({ br, ents: E.explode(e, doc).map((x) => Object.assign(x, { lt: 'BYLAYER' })), lay: '0' }); // khối *D luôn nằm ở Z = 0: AutoCAD cộng thêm cao độ của kích thước
-          const st0 = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)), dse = E.dimVars(e, st0); const g = E.dimGeom(e, st0); const rm = e.dt === 'radius' || e.dt === 'diameter' ? E.dimTm(e, st0) : e.tp ? { p: g.tm || e.tp, u: 128 } : null, tp = rm ? rm.p : g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
-          common('DIMENSION', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbDimension'); wi(280, 0); w(2, bn);
-          const base = (def, type) => { wp(10, def, zd); wp(11, tp, zd); wi(70, type | 32 | (rm ? rm.u : 0)); wi(71, 5); w(42, E.dimValue(e)); w(1, dimOverride(e, dse)); w(3, dsNameOf(e)); };
-          if (e.dt === 'linear' || e.dt === 'aligned') {
-            base(g.defPts ? g.defPts[1] : e.p3, e.dt === 'linear' ? 0 : 1);
-            w(100, 'AcDbAlignedDimension'); wp(13, e.p1, zd); wp(14, e.p2, zd);
-            if (e.dt === 'linear') { w(50, G.deg(e.rot || 0)); w(100, 'AcDbRotatedDimension'); }
-          } else if (e.dt === 'radius') {
-            base(e.c, 4); w(100, 'AcDbRadialDimension'); wp(15, G.polar(e.c, G.ang(e.c, e.tp), e.r), zd); w(40, rm.l);
-          } else if (e.dt === 'diameter') {
-            const a = G.ang(e.c, e.tp); base(G.polar(e.c, a + Math.PI, e.r), 3); w(100, 'AcDbDiametricDimension'); wp(15, G.polar(e.c, a, e.r), zd); w(40, rm.l);
-          } else if (e.dt === 'angular') {
-            const q1 = e.q1 || G.polar(e.c, e.a1, e.r), q2 = e.q2 || G.polar(e.c, e.a2, e.r);
-            base(q2, 2); w(100, 'AcDb2LineAngularDimension'); wp(13, e.c, zd); wp(14, q1, zd); wp(15, e.c, zd); wp(16, G.polar(e.c, e.a1 + G.sweep(e.a1, e.a2) / 2, e.r), zd);
+          const bn = anonName('*D'), br = addBR(bn), st0 = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)), g = E.dimGeom(e, st0); anonQueue.push({ br, dim: e, g }); // khối *D luôn nằm ở Z = 0: AutoCAD cộng thêm cao độ của kích thước
+          common('DIMENSION', e, owner, paper, lay, brkXd(e)); const kd = DIMK.indexOf(e.dt); cur.op(O.DIM); cur.num(kd); cur.str(bn); cur.num(zOf(e) || 0);
+          if (kd >= 0) {
+            const rad = kd > 2, pl = rad || e.tp, tp = pl ? g.tm || (rad ? E.dimTextMid(e, st0) : e.tp) : g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
+            cur.num(pl && (!rad || g.tu) ? 128 : 0); cur.num(E.dimValue(e)); cur.str(e.txt || e.tol ? dimOverride(e, E.dimVars(e, st0)) : ''); cur.str(dsNameOf(e)); cur.p2(tp);
+            if (kd < 2) { cur.p2(g.defPts ? g.defPts[1] : e.p3); cur.p2(e.p1); cur.p2(e.p2); cur.num(e.rot || 0); }
+            else if (rad) { cur.p2(e.c); cur.num(e.r); cur.p2(e.tp); cur.num(g.tl || 0); }
+            else { cur.p2(e.c); cur.num(e.r); cur.num(e.a1); cur.num(e.a2); cur.num((e.q1 ? 1 : 0) | (e.q2 ? 2 : 0)); cur.p2(e.q1 || e.c); cur.p2(e.q2 || e.c); }
           }
-          E.dimXdata(e, w, wi, (n) => { const b = n && brByName.get(U(n)); return b ? b.h : null; });
+          dimXd(e);
           if (e.tol && e.tol.mode && e.tol.mode !== 'none') xd({ t: 'tol', tol: e.tol, txt: e.txt || '' });
           break;
         }
@@ -1108,7 +1121,7 @@
         else { const n = Math.ceil(js.length / CH); for (let i = 0; i < n; i++) { const hh = common('POINT', { layer: '0' }, br.h, false); wi(60, 1); w(100, 'AcDbPoint'); wp(10, br.base); xd({ t: 'dyndefp', i, n, s: js.slice(i * CH, (i + 1) * CH) }); tagPt(hh); } }
       }
     }
-    zOn = false; while (anonQueue.length) { const q = anonQueue.shift(); cur = q.br.buf; for (const e of q.ents) writeEnt(e, q.br.h, false, q.lay); }
+    zOn = false; while (anonQueue.length) { const q = anonQueue.shift(); cur = q.br.buf; if (q.dim) writeDimBlk(q.dim, q.g, q.br.h); else for (const e of q.ents) writeEnt(e, q.br.h, false, q.lay); }
 
     /* ---------- BLOCKS ---------- */
     const blkBuf = buf(); cur = blkBuf;
