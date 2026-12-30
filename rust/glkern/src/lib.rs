@@ -14,6 +14,7 @@ mod dynb;
 mod ext;
 mod hat;
 mod geo;
+mod fitc;
 mod gpl;
 mod hb;
 mod off;

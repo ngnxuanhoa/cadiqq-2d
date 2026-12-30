@@ -118,7 +118,7 @@
     return T.rows.find((r) => Object.entries(r.v || {}).every(([k, v]) => {
       if (k === 'dist') return cur.dist != null && near(cur.dist, v); if (k === 'ang') return cur.ang != null && near(G.normAng(cur.ang), G.normAng(v));
       if (k === 'flip') return cur.flip === !!v; if (k === 'vis') return cur.vis === v;
-      if (k === 'gv') { if (!D.ag) return false; const R = agRun(blk, e, null, blk.ents); return Object.entries(v).every(([id, x]) => { const y = R.vals[id]; return typeof x === 'number' ? typeof y === 'number' && near(x, y) : typeof x === 'boolean' ? y === x : x && x.d != null ? !!y && near(x.d, y.d) && near(G.normAng(x.a), G.normAng(y.a)) : !!y && near(x.x, y.x) && near(x.y, y.y); }); }
+      if (k === 'gv') { if (!D.ag) return false; const R = agRun(blk, e, null, []); return Object.entries(v).every(([id, x]) => { const y = R.vals[id]; return typeof x === 'number' ? typeof y === 'number' && near(x, y) : typeof x === 'boolean' ? y === x : x && x.d != null ? !!y && near(x.d, y.d) && near(G.normAng(x.a), G.normAng(y.a)) : !!y && near(x.x, y.x) && near(x.y, y.y); }); }
       if (k === 'xy') return cur.xy && near(cur.xy.x, v.x) && near(cur.xy.y, v.y); if (k === 'polar') return cur.polar && near(cur.polar.d, v.d) && near(G.normAng(cur.polar.a), G.normAng(v.a));
       return true;
     })) || null;
@@ -143,7 +143,7 @@
   const agValid = (P, v) => (P.t === 'pol' ? !!v && v.d > 0 && isFinite(v.d) && isFinite(v.a) : P.t === 'lin' ? typeof v === 'number' && isFinite(v) : P.t === 'flip' ? typeof v === 'boolean' : P.t === 'rot' ? typeof v === 'number' && isFinite(v) : !!v && isFinite(v.x) && isFinite(v.y));
   /** Đánh giá: trả { list, pos: id → {p1, p2} (vị trí điểm tham số sau đánh giá), vals } — st: vị trí điểm đã lưu (đọc từ AutoCAD) để suy ra giá trị */
   const AGP = { lin: 0, pt: 1, xy: 2, rot: 3, flip: 4, pol: 5, al: 6, bp: 7 }, AGA = { stretch: 0, move: 1, scale: 2, rot: 3, flip: 4, pstretch: 5, array: 6 };
-  function agRun(blk, e, doc, list, st) { // giá trị, vị trí tham số và phép biến đổi của từng hành động tính bằng Rust (rust/glkern/src/dynb.rs); ở đây chỉ áp vào đối tượng
+  function agRun(blk, e, doc, list, st) { // giá trị, vị trí tham số và phép biến đổi của từng hành động tính bằng Rust (rust/glkern/src/dynb.rs); ở đây chỉ áp vào đối tượng của list ([]: chỉ cần giá trị, vị trí)
     const A = blk.dyn.ag, PR = A.params, AC = A.acts, gv = (e && e.dyn && e.dyn.gv) || {}, ix = new Map(); PR.forEach((P, i) => { if (!ix.has(P.id)) ix.set(P.id, i); });
     const at = (id) => (ix.has(id) ? ix.get(id) : -1), key = new Map(), kn = (k) => { if (!key.has(k)) key.set(k, key.size); return key.get(k); }, L = [PR.length, AC.length, st ? 1 : 0], pt = (p) => L.push(p ? p.x : 0, p ? p.y : 0);
     for (const P of PR) {
@@ -176,7 +176,7 @@
     return { list, pos, vals, sh, bases, loc: (P, q) => turn(P, q, true), glb: (P, q) => turn(P, q) };
   }
   /** Giá trị riêng của các tham số suy từ vị trí điểm đã lưu (AutoCAD) → e.dyn.gv */
-  const agFromStored = (blk, st, doc) => agRun(blk, { dyn: {} }, doc, blk.ents, st).vals;
+  const agFromStored = (blk, st, doc) => agRun(blk, { dyn: {} }, doc, [], st).vals;
   /** Phần giá trị khác mặc định của các tham số (từ vị trí điểm AutoCAD đã lưu) */
   const agDiff = (blk, st, doc) => { const v = agFromStored(blk, st, doc), o = {}; for (const P of blk.dyn.ag.params) { const a = v[P.id], b = agDefault(P); if (P.t === 'pol' ? Math.abs(a.d - b.d) > 1e-9 * Math.max(1, b.d) || Math.abs(Math.sin((a.a - b.a) / 2)) > 1e-10 : JSON.stringify(a) !== JSON.stringify(b)) o[P.id] = a; } return o; };
   /** Điểm gốc khai báo bằng tham số Base Point (toạ độ khối) hoặc null */
@@ -277,7 +277,7 @@
   const flipCell = (s) => { if (typeof s === 'boolean') return s; const t = String(s == null ? '' : s).trim().toLowerCase(); return /^(1|yes|y|true|có|co|lật|lat|flipped)$/.test(t) || t === CAD.t('Lật').toLowerCase() ? true : /^(0|no|n|false|không|khong|không lật|khong lat|not flipped)$/.test(t) || t === CAD.t('Không lật').toLowerCase() ? false : null; };
   /** Giá trị hiện tại của mọi tham số có hành động: id → giá trị; 't<id>' → nhãn dòng đang khớp của bảng tra; 'v' → trạng thái hiển thị */
   const dynVals = (blk, e) => { const v = agVals(blk, e), L = lookTables(blk.dyn).filter((T) => T.id != null); if (!L.length && !hasVis(blk.dyn)) return v; const o = Object.assign({}, v); if (hasVis(blk.dyn)) o.v = visState(blk, e).name; for (const T of L) { const r = lookupRow(blk, e || {}, T); o['t' + T.id] = r ? r.label : 'Custom'; } return o; };
-  const agVals = (blk, e) => { const D = blk.dyn; if (!D) return {}; if (D.ag) return agRun(blk, e, null, blk.ents).vals; const v = (e && e.dyn) || {}, o = {}; for (const P of colParams(D)) o[P.id] = P.t === 'lin' ? stretchLen(D, e) : P.t === 'flip' ? !!v.flip : P.t === 'xy' ? xyVal(D, e) : P.t === 'rot' ? (typeof v.ang === 'number' ? v.ang : D.rot.a0 || 0) : polarVal(D, e); return o; };
+  const agVals = (blk, e) => { const D = blk.dyn; if (!D) return {}; if (D.ag) return agRun(blk, e, null, []).vals; const v = (e && e.dyn) || {}, o = {}; for (const P of colParams(D)) o[P.id] = P.t === 'lin' ? stretchLen(D, e) : P.t === 'flip' ? !!v.flip : P.t === 'xy' ? xyVal(D, e) : P.t === 'rot' ? (typeof v.ang === 'number' ? v.ang : D.rot.a0 || 0) : polarVal(D, e); return o; };
   /** Chiều của trục X/Y ở định nghĩa: AutoCAD luôn hiện khoảng cách dương */
   const xySign = (P, ax) => (G.sub(P.p2, P.p1)[ax] < 0 ? -1 : 1);
   const agColVal = (blk, vals, n) => { if (n === VISCOL || isLookCol(n)) { const v = vals[String(n).slice(1)]; return v == null ? null : v; } const c = colRef(n), P = c && colParam(blk.dyn, c.id), v = P && vals[c.id]; if (v == null) return null; return P.t === 'xy' ? v[c.ax] * xySign(P, c.ax) : P.t === 'pol' ? (c.ax === 'a' ? degOf(v.a) : v.d) : P.t === 'rot' ? degOf(v) : v; };
@@ -628,7 +628,7 @@
     { const { R, L } = cpGrips(e, d); L.forEach((g, i) => out.push({ k: 'cp', i, g, p: M.apply(m, g.p), dir: M.vec(m, g.dir) })); const T = R && R.def.dyn.cp.table; if (T && T.gp) out.push({ k: 'cpt', p: M.apply(m, T.gp) }); }
     const D = blk.dyn; if (!D) return out;
     if (D.ag) { // tổng quát: một grip cho mỗi tham số (vị trí sau đánh giá)
-      const R = agRun(blk, e, d, blk.ents);
+      const R = agRun(blk, e, d, []);
       for (const P of D.ag.params) {
         const c = R.pos[P.id]; if (!c || P.nogrip) continue;
         if (P.t === 'lin') out.push({ k: 'ag', id: P.id, p: M.apply(m, c.p2), dir: M.vec(m, G.norm(G.sub(c.p2, c.p1))) });
@@ -674,7 +674,7 @@
     else if (g.k === 'xy') { const v = G.sub(q, D.xy.p1); setDyn(e, d, { xy: { x: v.x, y: v.y } }); }
     else if (g.k === 'pol') { const L = G.dist(D.polar.p1, q); if (L > 1e-9) setDyn(e, d, { polar: { d: L, a: G.normAng(G.ang(D.polar.p1, q)) } }); }
     else if (g.k === 'ag' || g.k === 'agf') {
-      const P = agParam(D, g.id); if (!P) return e; const R = agRun(blk, e, d, blk.ents); const c = R.pos[P.id]; let v;
+      const P = agParam(D, g.id); if (!P) return e; const R = agRun(blk, e, d, []); const c = R.pos[P.id]; let v;
       if (P.t === 'lin') { const u = G.norm(G.sub(c.p2, c.p1)); v = P.mid ? 2 * G.dot(G.sub(q, G.mid(c.p1, c.p2)), u) : G.dot(G.sub(q, c.p1), u); if (!(v > 1e-9)) return e; }
       else if (P.t === 'pt') v = G.sub(q, G.sub(c.p1, R.vals[P.id]));
       else if (P.t === 'xy') v = R.loc(P, G.sub(q, c.p1));

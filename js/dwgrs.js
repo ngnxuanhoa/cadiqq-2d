@@ -48,19 +48,6 @@
   let KEYS = null;
   function keysOf(ex) { if (!KEYS) KEYS = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.keys_ptr(), ex.keys_len())).split(','); return KEYS; }
 
-  /** Spline đi qua điểm: dựng nút/điểm điều khiển bằng Curves.fitTangents như bộ đọc JS, chèn vào chỗ đánh dấu (mã -1) */
-  function fixSpline(rec) {
-    const sf = rec.sf; delete rec.sf;
-    const g = rec.g; const at = g.findIndex((x) => x[0] === -1); if (at < 0) return;
-    const CV = CAD.Curves; let s2 = null;
-    try { s2 = CV && sf.deg === 3 ? CV.fitTangents(sf.fit, sf.t0, sf.t1, sf.kp | 0) : null; } catch (e) { s2 = null; }
-    const ins = [];
-    const f70 = g.find((x) => x[0] === 70); if (f70) f70[1] |= [32, 64, 128][sf.kp | 0] || 0; // cách chia tham số
-    for (const [c, t] of [[12, sf.t0], [13, sf.t1]]) if (t && Math.hypot(t.x, t.y) > 1e-9) ins.push([c, t.x], [c + 10, t.y]);
-    if (s2) { for (const k of s2.knots) ins.push([40, k]); for (const p of s2.ctrl) ins.push([10, p.x], [20, p.y]); }
-    g.splice(at, 1, ...ins);
-  }
-
   const ENT = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TEXT', 'ELLIPSE', '3DFACE', 'MTEXT', 'INSERT', 'SPLINE', 'HATCH', 'DIMENSION', 'LEADER', 'ATTDEF']; // loại bản ghi theo số trên băng (ent.rs)
   /** Dựng lại giá trị từ băng nhị phân (định dạng: xem Out trong rust/dwgread/src/lib.rs) */
   function decode(buf, keys, cp, ansi) {
@@ -151,7 +138,12 @@
           o.type = 'spline'; o.deg = u32(); const K = o.knots = new Array(u32()); for (let k = 0; k < K.length; k++) K[k] = f64();
           const C = o.ctrl = new Array(u32()); for (let k = 0; k < C.length; k++) C[k] = { x: f64(), y: f64() };
           if (fl & 1024) { const Q = o.w = new Array(C.length); for (let k = 0; k < Q.length; k++) Q[k] = f64(); }
-          if (fl & 2048) { zv = new Array(C.length); for (let k = 0; k < zv.length; k++) zv[k] = f64(); } break;
+          if (fl & 2048) { zv = new Array(C.length); for (let k = 0; k < zv.length; k++) zv[k] = f64(); }
+          if (fl & 4096) { // đi qua điểm
+            const b = buf[p++], kp = b & 4 ? buf[p++] : null, P = () => ({ x: f64(), y: f64() }), t0 = b & 8 ? P() : null, t1 = b & 16 ? P() : null, F = new Array(u32()); for (let k = 0; k < F.length; k++) F[k] = P();
+            if (b & 1) o.closed = true; if (F.length) o.fit = F; if (b & 2) o.periodic = true; if (kp !== null) o.kp = kp; if (t0) o.t0 = t0; if (t1) o.t1 = t1;
+          }
+          break;
         }
         case 12: {
           const pat = val(), scale = f64(), ang = f64(); if (fl & 1024) o.isl = buf[p++]; const loops = new Array(u32());
@@ -195,7 +187,7 @@
     function val() {
       const t = buf[p++];
       switch (t) {
-        case 1: { const o = {}; for (;;) { const k = buf[p++]; if (k === 255) break; o[keys[k]] = val(); } if (o.sf !== undefined) fixSpline(o); return o; }
+        case 1: { const o = {}; for (;;) { const k = buf[p++]; if (k === 255) break; o[keys[k]] = val(); } return o; }
         case 3: { const n = dv.getUint32(p, true); p += 4; const a = new Array(n); for (let k = 0; k < n; k++) a[k] = val(); return a; }
         case 6: { const x = dv.getFloat64(p, true); p += 8; return x; }
         case 8: return true;

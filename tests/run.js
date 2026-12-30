@@ -5687,6 +5687,37 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ctx.OffscreenCanvas = O0; CAD.curDoc = C0;
   }
+  // 1.6.98: SPLINE đi qua điểm do Rust dựng khi đọc tệp (rust/glkern/src/fitc.rs dùng chung), giống hệt bản JS; tham số khối động không biến đổi hình; tệp vừa đọc ở luồng nền
+  {
+    console.log('— 1.6.98: spline đi qua điểm khi đọc tệp bằng Rust');
+    let sd = +(process.env.CQ_SEED || 98); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p, num = () => (rnd() * 200 - 100).toFixed(4), CV = CAD.Curves, C = { rust: 0, js: 0, kp: 0, tan: 0, closed: 0, per: 0, own: 0, raw: 0, zv: 0, low: 0 };
+    const make = (n) => {
+      const o = ['0', 'SECTION', '2', 'ENTITIES'], w = (...a) => { for (const x of a) o.push(String(x)); };
+      for (let k = 0; k < n; k++) {
+        const deg = on(0.9) ? 3 : pick([0, 1, 2, 5]), m = pick([1, 2, 2, 3, 4, 5, 8, 20]), F = Array.from({ length: m }, () => [num(), num()]), kp = pick([0, 0, 64, 128, 192]), T = [on(0.3), on(0.3)], tv = () => pick([[num(), num()], ['1', '0'], ['0', '0'], ['1e-10', '0']]); let fl = kp | (on(0.3) ? 1 : 0) | (on(0.1) ? 4 : 0) | (on(0.1) ? 2 : 0);
+        if (on(0.3) && m > 1) F.push(F[0].slice()); if (on(0.15) && m > 1) F.splice(1, 0, F[0].slice()); if (on(0.02)) F[0][0] = 'abc';
+        const t0 = T[0] ? tv() : null, t1 = T[1] ? tv() : null, z = on(0.15) ? pick([1, 2]) : 0;
+        w(0, 'SPLINE', 5, (k + 256).toString(16).toUpperCase(), 8, pick(['0', 'Lớp']), 70, fl, 71, deg); if (t0) w(12, t0[0], 22, t0[1], 32, 0); if (t1) w(13, t1[0], 23, t1[1], 33, 0);
+        if (on(0.5)) { // tệp có sẵn đỉnh: đúng đường dựng từ điểm, hơi lệch, hoặc đường khác
+          const N = (q) => ({ x: +q[0] || 0, y: +q[1] || 0 }), cl = (fl & 1) && F.length > 3 && F[0].join() === F[F.length - 1].join(), v = (t) => { const q = t && N(t); return q && Math.hypot(q.x, q.y) > 1e-9 ? q : null; }; const s = CV.fitAcad((cl ? F.slice(0, -1) : F).map(N), { kp: fl & 128 ? 2 : fl & 64 ? 1 : 0, closed: cl, ...(cl && on(0.5) ? {} : { t0: v(t0), t1: v(t1) }) });
+          if (s) { const e = pick([0, 0, 1e-9, 1e-5, 3]); for (const x of on(0.05) ? s.knots.slice(1) : s.knots) w(40, x); if (fl & 4) for (const q of s.ctrl) w(41, 1 + (q.x > 0 ? 1 : 0)); s.ctrl.forEach((q, i) => { w(10, q.x + e * (i % 2), 20, q.y); if (z) w(30, z === 1 ? 7 : i); }); }
+        }
+        for (const q of F) { w(11, q[0], 21, q[1]); if (z) w(31, z === 1 ? 7 : ri(9)); }
+      }
+      w(0, 'ENDSEC', 0, 'EOF'); return o.join('\n') + '\n';
+    };
+    const dump = (d) => JSON.stringify([d.model, d.blocks], (k, v) => (typeof v === 'number' && !isFinite(v) ? String(v) : v)), both = (u) => [false, true].map((r) => { CAD.DXF.ENT_RS = r; try { const q = new CAD.Doc(), st = CAD.DXF.load(q, u); return dump(q) + JSON.stringify(st); } finally { delete CAD.DXF.ENT_RS; } });
+    let bad = '', n = 0; const cmp = (u, t) => { const [A, B] = both(u); n++; if (A !== B && !bad) { let i = 0; while (i < A.length && A[i] === B[i]) i++; bad = t + ' JS ' + A.slice(Math.max(0, i - 300), i + 90) + ' ## RS ' + B.slice(Math.max(0, i - 60), i + 90); } };
+    for (let t = 0; t < +(process.env.CQ_N || 16); t++) {
+      const u = make(150); cmp(u, 'DXF ' + t); for (const x of CAD.DXF.parse(u, null, { ents: true }).entities) { const e = x.e; if (!e) { C.js++; continue; } if (!e.fit) continue; C.rust++; if (e.kp != null) C.kp++; if (e.t0 || e.t1) C.tan++; if (e.closed) C.closed++; if (e.periodic) C.per++; if (e.w) C.own++; if (e.kp == null) C.raw++; if (e.zv) C.zv++; if (e.deg < 3) C.low++; }
+      if (t % 4 === 0) { const q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, u); for (const v of ['AC1015', 'AC1032']) cmp(CAD.DWG.write(q, { version: v }), 'DWG ' + v + ' ' + t); }
+    }
+    ok(!bad && n > 0, n + ' bản vẽ ngẫu nhiên: Rust dựng spline giống JS' + (bad ? ' — ' + bad : '')); ok(Object.values(C).every((x) => x > 0) && C.rust > 3 * C.js, 'phủ đủ các trường hợp ' + JSON.stringify(C));
+    { // giá trị tham số khối động: không sao chép, biến đổi hình của khối
+      const a = { layer: '0' }, blk = { name: 'KD', base: { x: 0, y: 0 }, ents: Array.from({ length: 500 }, (_, i) => ({ type: 'line', p1: { x: i, y: 0 }, p2: { x: i, y: 9 }, bk: 'k' + i, ...a })), dyn: { ag: { params: [{ id: 1, t: 'lin', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } }], acts: [{ t: 'move', pid: 1, keys: Array.from({ length: 500 }, (_, i) => 'k' + i), px: 'X', py: 'Y' }] } } };
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; d.blocks.KD = blk; const X = E.transform; let k = 0; E.transform = (e, m) => { k++; return X(e, m); }; let v, L; try { v = CAD.Blocks.agDiff(blk, { 1: { p1: { x: 0, y: 0 }, p2: { x: 130, y: 0 } } }, d); const k0 = k; L = CAD.Blocks.agRun(blk, { dyn: { gv: v } }, d, blk.ents).list; k = k0; } finally { E.transform = X; }
+      ok(!k && v[1] === 130 && L.length === 500 && L[7].p1.x === 37, 'đọc giá trị khối động không biến đổi đối tượng nào, hình vẫn dựng đúng khi cần'); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

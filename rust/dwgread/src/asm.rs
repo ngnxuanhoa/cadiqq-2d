@@ -202,7 +202,7 @@ fn gpt(o: &Obj, k: K) -> Option<(f64, f64)> { match gv(o, k) { Some(v @ (Val::P2
 #[derive(Clone)]
 pub enum GV { N(f64), S(U16), I(U16) }
 type G = Vec<(i32, GV)>;
-pub struct Rec { ty: &'static str, tys: Option<String>, g: G, attribs: Option<Vec<Rec>>, vertices: Option<Vec<G>>, sf: Option<usize> }
+pub struct Rec { ty: &'static str, tys: Option<String>, g: G, attribs: Option<Vec<Rec>>, vertices: Option<Vec<G>> }
 
 /// Khoá map của JS (SameValueZero): -0 = 0
 #[inline]
@@ -343,7 +343,7 @@ struct X<'a> {
 pub struct Unsup { pub list: Vec<(String, f64)> }
 impl Unsup { fn add(&mut self, k: String) { if let Some(e) = self.list.iter_mut().find(|e| e.0 == k) { e.1 += 1.0; } else { self.list.push((k, 1.0)); } } }
 
-fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec> {
+fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
     let o = &x.objs[oi].1;
     let otype = gtype(o);
     if truthy(gv(o, K::err)) { uns.add(format!("{} (lỗi đọc)", otype)); return None; }
@@ -385,7 +385,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
     macro_rules! ez { () => {{ if let Some(e) = gv(o, K::ex) { let z = ptz(e); if z < 0.0 { g.push((230, GV::N(z))); } } }}; }
     // mặt phẳng nghiêng: ghi đủ véc-tơ pháp tuyến
     macro_rules! ezt { () => {{ if let Some(Val::P3(a, b, c)) = gv(o, K::ex) { if a.abs() > 1e-9 || b.abs() > 1e-9 { g.push((210, GV::N(*a))); g.push((220, GV::N(*b))); g.push((230, GV::N(*c))); } else if *c < 0.0 { g.push((230, GV::N(*c))); } } }}; }
-    let mut rec = Rec { ty: "", tys: Some(otype.to_string()), g: Vec::new(), attribs: None, vertices: None, sf: None };
+    let mut rec = Rec { ty: "", tys: Some(otype.to_string()), g: Vec::new(), attribs: None, vertices: None };
     let txt = |k: K| -> U16 { match gstr(o, k) { Some(s) => s16(s, x.cp), None => Vec::new() } };
     let orz = |k: K, d: f64| -> f64 { match gn(o, k) { Some(v) if tn(v) => v, _ => d } };
     let pts = |k: K| -> Vec<(f64, f64)> { garr(o, k).map(|a| a.iter().map(pt).collect()).unwrap_or_default() };
@@ -430,14 +430,16 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             ezt!();
         }
         "SPLINE" => {
-            let mut fl = 8; if truthy(gv(o, K::closed)) { fl |= 1; } if truthy(gv(o, K::periodic)) { fl |= 2; } if truthy(gv(o, K::rational)) { fl |= 4; }
+            let mut fl = 8i32; if truthy(gv(o, K::closed)) { fl |= 1; } if truthy(gv(o, K::periodic)) { fl |= 2; } if truthy(gv(o, K::rational)) { fl |= 4; }
             g.push((70, GV::N(fl as f64))); g.push((71, GV::N(gnum(o, K::deg))));
             if let Some(fit) = garr(o, K::fit) {
-                // spline đi qua điểm: JS dựng nút/điểm điều khiển (Curves.fitTangents) rồi chèn vào chỗ đánh dấu
-                g.push((-1, GV::N(0.0)));
-                for p in fit { P!(11, pt(p)); }
-                rec.sf = Some(oi);
-                sfs.push(oi);
+                // chỉ lưu điểm đi qua: dựng nút, đỉnh điều khiển như AutoCAD (fitc.rs)
+                let kp = gn(o, K::kp).unwrap_or(0.0) as i32; if let Some((70, GV::N(v))) = g.iter_mut().find(|x| x.0 == 70) { *v = (fl | match kp { 0 => 32, 1 => 64, 2 => 128, _ => 0 }) as f64; } // cách chia tham số
+                let q = |p: (f64, f64)| crate::geo::p(p.0, p.1); let t = [gpt(o, K::t0).map(q), gpt(o, K::t1).map(q)];
+                for (c, t) in [12, 13].into_iter().zip(t) { if let Some(t) = t { if crate::fitc::len(t) > 1e-9 { P!(c, (t.x, t.y)); } } }
+                let l: Vec<_> = fit.iter().map(|p| q(pt(p))).collect();
+                if gnum(o, K::deg) == 3.0 { if let Some(((_, k, c), ..)) = crate::fitc::acad(&l, t[0], t[1], kp.clamp(0, 255) as u8, false) { for k in k { g.push((40, GV::N(k))); } for c in c { P!(10, (c.x, c.y)); } } }
+                for p in l { P!(11, (p.x, p.y)); }
             } else {
                 for v in garr(o, K::knots).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(k) = v { g.push((40, GV::N(*k))); } }
                 let rat = truthy(gv(o, K::rational));
@@ -501,7 +503,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup, sfs: &mut Vec<usize>) -> Option<Rec
             if !ats.is_empty() {
                 g.push((66, GV::N(1.0)));
                 let mut v = Vec::new();
-                for a in ats { if let Some(r) = to_rec(a, x, uns, sfs) { v.push(r); } }
+                for a in ats { if let Some(r) = to_rec(a, x, uns) { v.push(r); } }
                 rec.attribs = Some(v);
             }
         }
@@ -672,15 +674,15 @@ impl<'a> Sink<'a> for DwgSink<'_> {
     fn upper(&mut self, c: Cell<'a>) { if let Cell::U(w) = c { if w.iter().any(|c| !(32..97).contains(c)) { self.out.istr(&upper(w)); } else { self.out.istr(w); } } }
 }
 /// Đối tượng của mô hình / khối: loại Rust dựng được (ent.rs) thì ghi đối tượng hoàn chỉnh, còn lại ghi bản ghi
-fn w_ents<'a>(out: &mut Out, l: &'a [Rec], x: &X, b: &mut Option<Builder<'a>>, li: usize) {
+fn w_ents<'a>(out: &mut Out, l: &'a [Rec], b: &mut Option<Builder<'a>>, li: usize) {
     out.u8(3); out.u32(l.len() as u32);
     for (i, r) in l.iter().enumerate() {
         if let Some(b) = b {
             let it = |g: &'a G| g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }));
             let ats: Vec<_> = r.attribs.iter().flatten().map(|a| &a.g).chain(r.vertices.iter().flatten()).map(it).collect(); b.at = (li, i);
-            if r.sf.is_none() && b.emit(r.tys.as_deref().unwrap_or(r.ty), it(&r.g), &ats, &mut DwgSink { out }) { continue; }
+            if b.emit(r.tys.as_deref().unwrap_or(r.ty), it(&r.g), &ats, &mut DwgSink { out }) { continue; }
         }
-        w_rec(out, r, x);
+        w_rec(out, r);
     }
 }
 /// Khối và mô hình cho dimg.rs
@@ -693,25 +695,18 @@ impl<'a> Src<'a> for DSrc<'a> {
     fn block(&self, l: usize) -> Option<(U16, U16, (f64, f64))> { self.blks.get(l).map(|b| (b.0.clone(), b.1 .0.clone(), b.1 .1)) }
     fn ty(&self, l: usize, i: usize) -> &'a str { let r = &self.l(l)[i]; r.tys.as_deref().unwrap_or(r.ty) }
     fn read(&self, l: usize, i: usize, g: &mut Vec<(i32, Cell<'a>)>) -> bool {
-        let r = &self.l(l)[i]; g.extend(r.g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }))); r.sf.is_none() && r.vertices.is_none() && r.attribs.as_ref().is_none_or(|a| a.is_empty())
+        let r = &self.l(l)[i]; g.extend(r.g.iter().map(|(c, v)| (*c, match v { GV::N(x) => Cell::N(*x), GV::S(s) | GV::I(s) => Cell::U(s) }))); r.vertices.is_none() && r.attribs.as_ref().is_none_or(|a| a.is_empty())
     }
 }
-fn w_rec(out: &mut Out, r: &Rec, x: &X) {
+fn w_rec(out: &mut Out, r: &Rec) {
     out.u8(1);
     out.key(K::type_);
     match &r.tys { Some(s) => out.istr(&lit(s)), None => out.istr(&lit(r.ty)) }
     out.key(K::g); w_g(out, &r.g);
-    if let Some(a) = &r.attribs { out.key(K::attribs); out.u8(3); out.u32(a.len() as u32); for x2 in a { w_rec(out, x2, x); } }
+    if let Some(a) = &r.attribs { out.key(K::attribs); out.u8(3); out.u32(a.len() as u32); for x2 in a { w_rec(out, x2); } }
     if let Some(vs) = &r.vertices {
         out.key(K::vertices); out.u8(3); out.u32(vs.len() as u32);
         for v in vs { out.u8(1); out.key(K::type_); out.istr(&lit("VERTEX")); out.key(K::g); w_g(out, v); out.u8(255); }
-    }
-    if let Some(oi) = r.sf {
-        // dữ liệu để JS dựng spline đi qua điểm (Curves.fitTangents)
-        let o = &x.objs[oi].1;
-        out.key(K::sf); out.u8(1);
-        for k in [K::deg, K::kp, K::t0, K::t1, K::fit] { if let Some(v) = gv(o, k) { out.key(k); out.val(v); } }
-        out.u8(255);
     }
     out.u8(255);
 }
@@ -901,7 +896,6 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let msb = get(ms_h);
     let psb = get(ps_h);
     let mut uns = Unsup { list: Vec::new() };
-    let mut sfs: Vec<usize> = Vec::new();
     let mut dbc: HashMap<u64, f64> = HashMap::default();
     for (h, o) in misc.iter().copied() { if gtype(o) == "DBCOLOR" { if let Some(rgb) = gobj(o, K::cmc).and_then(|c| gn(c, K::rgb)) { dbc.insert(hk(*h), rgb); } } }
     // kiểu đường đôi → mã nhóm (như dwg.js toRec MLINE): dấu AcDbMlineStyle, tên, cờ, màu tô, số đường, từng đường: lệch, màu, nét
@@ -955,11 +949,11 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     let mut xx = X { vids: &vids, objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, st_name: &st_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, dynx: &dynx, ver, cp, paper: false };
     let ms_l = ordered(msb, kids.get(&ms_h.map(hk)).unwrap_or(&empty));
     let mut ents: Vec<Rec> = Vec::new();
-    for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns, &mut sfs) { ents.push(r); } }
+    for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns) { ents.push(r); } }
     xx.paper = true;
     let mut vpn = 0.0;
     for o in ordered(psb, kids.get(&ps_h.map(hk)).unwrap_or(&empty)) {
-        if let Some(mut r) = to_rec(o, &xx, &mut uns, &mut sfs) {
+        if let Some(mut r) = to_rec(o, &xx, &mut uns) {
             if r.ty == "VIEWPORT" || r.tys.as_deref() == Some("VIEWPORT") { vpn += 1.0; r.g.push((69, GV::N(vpn))); }
             ents.push(r);
         }
@@ -976,7 +970,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         for o in list {
             let t = gtype(&objs[o].1);
             if t == "BLOCK" || t == "ENDBLK" { continue; }
-            if let Some(mut r) = to_rec(o, &xx, &mut uns, &mut sfs) {
+            if let Some(mut r) = to_rec(o, &xx, &mut uns) {
                 if r.tys.as_deref() == Some("VIEWPORT") { vn += 1.0; r.g.push((69, GV::N(vn))); }
                 es.push(r);
             }
@@ -1040,10 +1034,10 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         out.key(K::name); out.istr(nm);
         out.key(K::base); out.u8(1); out.key(K::x); out.u8(6); out.f64(base.0); out.key(K::y); out.u8(6); out.f64(base.1); out.u8(255);
         let es = if bld.as_ref().is_some_and(|b| b.plan.skip(key)) { &es[..0] } else { &es[..] }; // khối *D: hình đã nằm trong kích thước
-        out.key(K::entities); w_ents(out, es, &xx, &mut bld, li);
+        out.key(K::entities); w_ents(out, es, &mut bld, li);
         out.u8(255);
     }
-    out.key(K::entities); w_ents(out, &ents, &xx, &mut bld, blks.list.len());
+    out.key(K::entities); w_ents(out, &ents, &mut bld, blks.list.len());
     // header
     out.key(K::header);
     let ok = |x: f64| x.is_finite();
@@ -1248,5 +1242,4 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     }
     out.u8(255);
     out.u8(255);
-    let _ = sfs;
 }

@@ -22,6 +22,12 @@ mod asm;
 mod dxf;
 mod ent;
 mod dimg;
+// dùng chung với glkern
+#[path = "../../glkern/src/geo.rs"]
+#[allow(dead_code, unused_imports)]
+mod geo;
+#[path = "../../glkern/src/fitc.rs"]
+mod fitc;
 mod dynblk;
 mod mlead;
 mod dxfw;
@@ -1077,7 +1083,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
                 if kp == 15 { sc = 1; }
             }
             set(o, K::deg, n(r.bl()));
-            if sc == 2 { // đi qua điểm: JS dựng lại nút/điểm điều khiển (Curves.fitTangents)
+            if sc == 2 { // đi qua điểm: nút, đỉnh điều khiển dựng ở asm.rs
                 r.bd(); set(o, K::t0, p3(r.bd3())); set(o, K::t1, p3(r.bd3()));
                 let cnt = r.need_bl(6, "SPLINE")?;
                 let mut fit = Vec::new();

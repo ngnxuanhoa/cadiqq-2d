@@ -7,6 +7,8 @@
 //! Băng (thẻ 22, js/dwgrs.js dựng lại): u8 loại, u16 cờ, rồi theo cờ: handle, layer, màu, kiểu đường, bề dày, trong suốt, tỉ lệ nét,
 //! cao độ, số trong khối động; cuối cùng là hình học của từng loại.
 
+use crate::geo::{self, P};
+use crate::fitc;
 use crate::dimg::{Geo, Item, Plan, Shape, Src};
 use crate::Out;
 use std::collections::{HashMap, HashSet};
@@ -205,6 +207,25 @@ fn lead_w(s: &[u16]) -> Option<f64> {
     let t: String = s[2..2 + n].iter().map(|&c| c as u8 as char).collect(); t.parse::<f64>().ok().filter(|x| *x > 0.0)
 }
 
+/// Spline đi qua điểm: điểm, kín, tuần hoàn, cách chia tham số (chỉ khi dựng như AutoCAD), hướng tiếp tuyến ở hai đầu
+struct Thru { fit: Vec<P>, closed: bool, per: bool, kp: Option<u8>, t0: Option<P>, t1: Option<P> }
+/// Điểm đi qua của SPLINE → cách dựng để sửa tiếp được; k, c: nút và đỉnh có trong tệp (rỗng: dựng từ điểm). None: để JS làm
+fn through(f: Vec<P>, fl: i32, deg: &mut usize, k: &mut Vec<f64>, c: &mut Vec<(f64, f64)>, rat: bool, t0: (f64, f64), t1: (f64, f64)) -> Option<Thru> {
+    let own = !c.is_empty(); let kp = if fl & 128 != 0 { 2 } else if fl & 64 != 0 { 1 } else { 0 }; let n = f.len(); if n < 2 && !own { return None; }
+    let tg = |t: (f64, f64)| (geo::hypot(t.0, t.1) > 1e-9).then(|| geo::p(t.0, t.1)); let (t0, t1) = (tg(t0), tg(t1)); let un = |t: Option<P>| t.map(|t| { let l = fitc::len(t); geo::p(t.x / l, t.y / l) });
+    if n >= 2 && *deg == 3 && n <= 600 && !rat {
+        let cl = fl & 1 != 0 && n > 3 && fitc::eq(f[0], f[n - 1], 1e-9); let pts = if cl { &f[..n - 1] } else { &f[..] };
+        for (a, b) in if cl { vec![(None, None), (t0, t1)] } else { vec![(t0, t1)] } {
+            let Some(((_, rk, rc), rf, closed)) = fitc::acad(pts, a, b, kp, cl) else { continue };
+            if own { let tol = (1e-6 * rk[rk.len() - 1].max(1e-9)).max(1e-5 * geo::dist(rf[0], rf[1])); if rc.len() != c.len() || !c.iter().zip(&rc).all(|(q, r)| geo::dist(geo::p(q.0, q.1), *r) < tol) { continue; } }
+            else { *k = rk; *c = rc.iter().map(|q| (q.x, q.y)).collect(); }
+            return Some(Thru { fit: rf, closed, per: false, kp: Some(kp), t0: un(a), t1: un(b) });
+        }
+    }
+    if own { return Some(Thru { fit: if n >= 2 { f } else { Vec::new() }, closed: false, per: false, kp: None, t0: None, t1: None }); }
+    let ((d, rk, rc), rf) = fitc::fit(&f, fl & 1 != 0)?; let closed = fl & 1 != 0 && rf.len() >= 3; *deg = d; *k = rk; *c = rc.iter().map(|q| (q.x, q.y)).collect();
+    Some(Thru { fit: rf, closed, per: closed, kp: None, t0: None, t1: None })
+}
 /// Đường cong B-spline chia đều tham số (bspline của js/dxf.js); None: dữ liệu bất thường
 fn bspline(c: &[(f64, f64)], k: &[f64], deg: i32) -> Option<Vec<(f64, f64)>> {
     let n = c.len(); if n < 2 { return Some(c.to_vec()); }
@@ -526,7 +547,6 @@ impl<'a> Builder<'a> {
             else if s != 0 { if self.seen[s] != self.gen { self.seen[s] = self.gen; self.v[s] = v; if c == 67 { paper = Some(v.num()); } else if c == 60 { hid = Some(v.num()); } } }
             else if c == 101 { if kind == MTEXT { emb = 1; } else if kind == ATTDEF { return false; } }
             else if kind == INSERT && c == 360 { return false; } // từ điển mở rộng: khối động, XCLIP
-            else if kind == SPLINE && c == -1 { return false; }
             else if c == 1001 {
                 if v.trim().is("CADIQQ") { return false; }
                 if et_at == usize::MAX && v.is("AcDbBlockRepETag") { et_at = i; }
@@ -576,7 +596,7 @@ impl<'a> Builder<'a> {
         let mut q = [0.0f64; 12]; let mut nq = 0; // các số ghi thẳng
         let mut put = |x: f64| { q[nq] = x; nq += 1; };
         let (mut raw, mut opts): (Vec<u16>, [(f64, bool); 4]) = (Vec::new(), [(0.0, false); 4]); // MTEXT: chuỗi gốc; rh, dir, ls, lsf
-        let (mut sdeg, mut sk, mut sc, mut sw): (usize, Vec<f64>, Vec<(f64, f64)>, Vec<f64>) = Default::default(); // SPLINE
+        let (mut sdeg, mut sk, mut sc, mut sw): (usize, Vec<f64>, Vec<(f64, f64)>, Vec<f64>) = Default::default(); let mut thr: Option<Thru> = None; // SPLINE
         let mut text: Vec<u16> = Vec::new(); let mut style: Option<Cell<'a>> = None; let (mut ha, mut va) = (0i32, 0i32);
         let mut al: Vec<Att> = Vec::new(); let mut over = Over::default(); let mut dst: Option<Vec<u16>> = None; let mut sub_ty = 0u8; // ATTRIB; biến ghi đè, tên kiểu, loại của kích thước
         match kind {
@@ -695,16 +715,20 @@ impl<'a> Builder<'a> {
                 if fl & F_Z != 0 && zr.0 != zr.1 && szv.len() == sc.len() && szv.iter().all(|z| z.is_finite()) { fl |= F_X2; }
             }
             SPLINE => {
-                if self.get(11).is_some() { return false; } // đi qua điểm: dựng lại bằng Curves
-                let (mut ys, mut ws) = (Vec::new(), Vec::new());
-                for (c, v) in g { match c { 10 => sc.push((v.num(), f64::NAN)), 20 => ys.push(v.num()), 40 => sk.push(v.num()), 41 => ws.push(v.num()), _ => {} } }
+                let (mut ys, mut ws, mut fx, mut fy) = (Vec::new(), Vec::new(), Vec::new(), Vec::new()); let t0 = (self.n(12, 0.0), self.n(22, 0.0)); let t1 = (self.n(13, 0.0), self.n(23, 0.0));
+                for (c, v) in g { match c { 10 => sc.push((v.num(), f64::NAN)), 20 => ys.push(v.num()), 40 => sk.push(v.num()), 41 => ws.push(v.num()), 11 => fx.push(v.num()), 21 => fy.push(v.num()), _ => {} } }
                 for (p, y) in sc.iter_mut().zip(&ys) { p.1 = *y; }
                 let (Some(d), Some(f)) = (small(self.n(71, 3.0)), small(self.n(70, 0.0))) else { return false };
                 let deg = if d == 0 { 3 } else { d.max(1) as usize }; let nc = sc.len();
-                if nc > deg && sk.len() == nc + deg + 1 { } else if nc >= 2 && nc >= deg && f & 2 != 0 && sk.len() == nc + 2 * deg + 1 { for k in 0..deg { let p = sc[k]; sc.push(p); } } else { return false; }
-                if f & 4 != 0 && ws.len() >= nc && ws.iter().any(|x| (x - 1.0).abs() > 1e-12) { sw = (0..sc.len()).map(|k| ws[k % nc]).collect(); fl |= F_X1; }
-                sdeg = deg; let n = sc.len();
-                if fl & F_Z != 0 && zr.0 != zr.1 { if szv.len() < n && szv.len() + deg == n { for k in 0..deg.min(szv.len()) { let z = szv[k]; szv.push(z); } } if szv.len() == n && szv.iter().all(|z| z.is_finite()) { fl |= F_X2; } }
+                if nc > deg && sk.len() == nc + deg + 1 { } else if nc >= 2 && nc >= deg && f & 2 != 0 && sk.len() == nc + 2 * deg + 1 { for k in 0..deg { let p = sc[k]; sc.push(p); } } else if fx.len() >= 2 && !(nc >= 2 && f & 2 != 0 && sk.len() == nc + 2 * deg + 1) { sc.clear(); sk.clear(); } else { return false; }
+                if f & 4 != 0 && ws.len() >= nc && ws.iter().any(|x| (x - 1.0).abs() > 1e-12) { sw = (0..sc.len()).map(|k| ws[k % nc]).collect(); if !sw.is_empty() { fl |= F_X1; } }
+                sdeg = deg;
+                if !fx.is_empty() { // đi qua điểm
+                    if fx.len() != fy.len() || !fx.iter().chain(&fy).chain(&sk).chain(sc.iter().flat_map(|q| [&q.0, &q.1])).chain([&t0.0, &t0.1, &t1.0, &t1.1]).all(|x| x.is_finite()) { return false; }
+                    let Some(t) = through(fx.iter().zip(&fy).map(|(&x, &y)| geo::p(x, y)).collect(), f, &mut sdeg, &mut sk, &mut sc, !sw.is_empty(), t0, t1) else { return false }; thr = Some(t); fl |= F_X3;
+                }
+                let n = sc.len();
+                if fl & F_Z != 0 && zr.0 != zr.1 { if thr.is_some() && szv.len() != n { return false; } if szv.len() < n && szv.len() + deg == n { for k in 0..deg.min(szv.len()) { let z = szv[k]; szv.push(z); } } if szv.len() == n && szv.iter().all(|z| z.is_finite()) { fl |= F_X2; } }
             }
             HATCH => {
                 if flip || self.hatch().is_none() { return false; }
@@ -765,6 +789,10 @@ impl<'a> Builder<'a> {
         if kind == SPLINE {
             o.u32(sdeg as u32); o.u32(sk.len() as u32); for x in &sk { o.f64(*x); } o.u32(sc.len() as u32); for p in &sc { o.f64(p.0); o.f64(p.1); }
             for x in &sw { o.f64(*x); } if fl & F_X2 != 0 { for x in &szv { o.f64(*x); } }
+            if let Some(t) = &thr {
+                o.u8(t.closed as u8 | (t.per as u8) << 1 | (t.kp.is_some() as u8) << 2 | (t.t0.is_some() as u8) << 3 | (t.t1.is_some() as u8) << 4); if let Some(k) = t.kp { o.u8(k); }
+                for q in t.t0.iter().chain(&t.t1) { o.f64(q.x); o.f64(q.y); } o.u32(t.fit.len() as u32); for q in &t.fit { o.f64(q.x); o.f64(q.y); }
+            }
         }
         if kind == HATCH {
             let h = &self.hat; o.str16(&h.pat); o.f64(h.scale); o.f64(h.ang); if h.isl != 0 { o.u8(h.isl as u8); }

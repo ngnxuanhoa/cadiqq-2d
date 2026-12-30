@@ -676,7 +676,7 @@
           }
           /** Tham số theo đồ thị AutoCAD của khối bk: tên do khối đặt (không dịch); ev: tham chiếu trỏ thẳng vào định nghĩa (để đọc giá trị) */
           const agProps = (bk, ev) => {
-            const val = (id) => B.agRun(bk, ev, d, bk.ents).vals[id];
+            const val = (id) => B.agRun(bk, ev, d, []).vals[id];
             const setGv = (id, v) => { B.linkRef(e, d); B.keepPlace(e, d, () => { e.dyn = Object.assign({}, e.dyn || {}, { gv: Object.assign({}, (e.dyn && e.dyn.gv) || {}, { [id]: v }) }); }); };
             const nm = (P, suf) => h('span', { 'data-noi18n': true }, (P.label || P.name || '#' + P.id) + (suf || ''));
             for (const P of bk.dyn.ag.params) {

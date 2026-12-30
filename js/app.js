@@ -760,7 +760,7 @@
       };
       if (this.loading) { this.print(CAD.t(`Đang mở "${this.loading.name}", chờ xong hoặc bấm Huỷ.`), 'err'); return Promise.resolve(null); }
       const t0 = performance.now(); this._peekView = null;
-      const bg = opts.worker != null ? opts.worker : u8.length >= App.WORKER_MIN && typeof Worker !== 'undefined';
+      const bg = opts.worker != null ? opts.worker : u8.length >= (own ? App.WORKER_DWG : App.WORKER_MIN) && typeof Worker !== 'undefined';
       const done = (st) => { this.afterLoad(st, name, path, fromDwg, t0); return st; };
       const sync = () => {
         const d = new CAD.Doc(), was = CAD.curDoc; CAD.curDoc = d; let st;
@@ -1147,7 +1147,7 @@
   }
 
   App._pid = 0;
-  App.WORKER_MIN = 2 * 1024 * 1024; // file từ 2 MB đọc ở luồng nền
+  App.WORKER_MIN = 1024 * 1024; App.WORKER_DWG = 512 * 1024; // DXF từ 1 MB, DWG từ 0,5 MB đọc ở luồng nền: có hình sơ bộ cho tới khi hình thật dựng xong, giao diện không đứng
   App.SAVE_WORKER_MIN = 3000; // bản vẽ từ 3.000 đối tượng (kể cả trong khối) lưu ở luồng nền
   CAD.App = App;
   window.addEventListener('DOMContentLoaded', () => { CAD.app = new App(); CAD.app.focusCanvas(); });

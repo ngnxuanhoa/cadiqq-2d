@@ -2995,7 +2995,7 @@
     if (!kws.length) { cad.print('Khối này không có tham số nào đổi được bằng lệnh (chỉ có grip căn hoặc điểm gốc).'); return; }
     const k = yield K('Tham số', kws, { def: kws[0] }); if (!k) return;
     if (k === 'Parameter') { // tham số theo đồ thị AutoCAD: gọi theo tên
-      const nm = (q) => q.label || q.name || '#' + q.id, V = B.agRun(DB, e1, cad.doc, DB.ents).vals, F = (v) => G.fmt(v, 6);
+      const nm = (q) => q.label || q.name || '#' + q.id, V = B.agRun(DB, e1, cad.doc, []).vals, F = (v) => G.fmt(v, 6);
       const tx = (q) => { const v = V[q.id]; return q.t === 'flip' ? CAD.t(v ? 'Có' : 'Không') : q.t === 'rot' ? F(G.deg(v)) + '°' : q.t === 'lin' ? F(v) : q.t === 'pol' ? F(v.d) + ' < ' + F(G.deg(v.a)) + '°' : q.t === 'xy' ? F(v.x * B.xySign(q, 'x')) + ',' + F(v.y * B.xySign(q, 'y')) : F(v.x) + ',' + F(v.y); }; cad.print(CAD.t('Tham số: ') + AP.map((q) => `${nm(q)} = ${tx(q)}`).join(', '));
       const n = AP.length === 1 ? nm(AP[0]) : yield T('Tên tham số:', { def: nm(AP[0]) }); if (typeof n !== 'string') return; const q = AP.find((x) => nm(x).toUpperCase() === n.trim().toUpperCase()); if (!q) { cad.print(CAD.t(`Không có tham số "${n}".`), 'err'); return; } let v = V[q.id];
       if (q.t === 'flip') v = !v; else if (q.t === 'lin') { v = yield D2('Khoảng cách', { def: v }); if (typeof v !== 'number' || !(v > 0)) return; } else if (q.t === 'rot') { v = yield A('Góc', { def: G.deg(v) }); if (typeof v !== 'number') return; v = G.normAng(G.rad(v)); }
