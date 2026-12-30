@@ -5461,6 +5461,37 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!sb && moved === 12, 'thứ tự vẽ đọc từ SORTENTSTABLE đúng như cách xếp cũ (12 bản vẽ ngẫu nhiên)', JSON.stringify([sb, moved]));
   }
+  // 1.6.92: đỉnh GPU của đường tròn, cung, đa tuyến có cung do Rust ghi (gpl.rs), trùng từng byte với bản JS (tess + push)
+  {
+    console.log('— 1.6.92: đỉnh GPU của cung bằng Rust');
+    const GK = CAD.GL.GLK, X0 = GK.ex; let sd = +(process.env.CQ_SEED || 92); const N = +(process.env.CQ_N || 60); const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p;
+    ok(!!X0.gpl_arc && !!X0.gpl_pline, 'gpl: nhân Rust có hàm dựng đỉnh');
+    const ang = () => (on(0.6) ? ri(9) * Math.PI / 4 : (rnd() - 0.5) * 14), rad = () => pick([1, 2.5, 25, 100, rnd() * 50, rnd() * 5e4, 1e-7, 0]), call = { a: 0, p: 0, no: 0 };
+    const mk = (far) => {
+      const pt = () => ({ x: far + (rnd() - 0.5) * 400, y: far / 3 + (rnd() - 0.5) * 400 }), b = { layer: pick(['0', 'A', 'B']), color: pick(['BYLAYER', 1, 3]), lt: pick(['BYLAYER', 'CENTER']) }, t = ri(4);
+      if (t === 0) return Object.assign(b, { type: 'circle', c: pt(), r: rad() });
+      if (t === 1) return Object.assign(b, { type: 'arc', c: pt(), r: rad(), a1: ang(), a2: ang() });
+      if (t === 2) return Object.assign(b, { type: 'line', p1: pt(), p2: pt() });
+      const pts = Array.from({ length: 1 + ri(9) }, pt); pts.forEach((p, i) => { if (on(0.5)) p.b = pick([1, -1, Math.SQRT2 - 1, 1 - Math.SQRT2, (rnd() - 0.5) * 6, 1e-10, 1e-6]); if (i && on(0.15)) { p.x = pts[i - 1].x + pick([0, 1e-13, 1e-10]); p.y = pts[i - 1].y; } });
+      const e = Object.assign(b, { type: 'pline', pts, closed: on(0.5) }); if (on(0.4)) e.ltgen = true; return e;
+    };
+    const bake = (d, scale, o) => { const g = CAD.Geo.layer({ cap: { fill: 1, img: 1, cross: 1, dashW: 1, txt: 0 }, nEnt: d.model.length }); return CAD.Geo.bake(g, d, d.model, { scale, ox: o, oy: o / 3, gap: 1 }); };
+    // đếm số lần dùng Rust: thay bảng hàm bằng bản có đếm
+    const EX = Object.assign({}, X0, { gpl_arc: (...a) => { const r = X0.gpl_arc(...a); if (r < 0) call.no++; else call.a++; return r; }, gpl_pline: (...a) => { const r = X0.gpl_pline(...a); if (r < 0) call.no++; else call.p++; return r; } });
+    let bad = 0, nf = 0, why = ''; const bytes = (r) => Buffer.from(r.F.buffer, r.F.byteOffset, r.F.byteLength);
+    try {
+      for (let t = 0; t < N; t++) {
+        const far = pick([0, 0, 1e4, 2.5e6]), d = new CAD.Doc(); ctx.CAD.curDoc = d; d.ensureLayer('A'); d.ensureLayer('B'); for (let i = 0; i < 60; i++) d.add(mk(far));
+        for (const sc of [0.01, 1, 40]) {
+          GK.ex = EX; const a = bake(d, sc, far); GK.use = false; const b = bake(d, sc, far); GK.use = true; nf += a.F.length;
+          if (!bytes(a).equals(bytes(b)) || a.rest.length !== b.rest.length) { bad++; if (!why) { let i = 0; while (i < a.F.length && Object.is(a.F[i], b.F[i])) i++; why = JSON.stringify([t, sc, i, a.F.length, b.F.length, a.F[i], b.F[i]]); } }
+        }
+      }
+      ok(!bad, `gpl: Rust ≠ JS ở ${bad} lượt ${why}`); ok(call.a > N * 60 && call.p > N * 25 && nf > 1e5, `gpl: dùng Rust quá ít ${JSON.stringify(call)} ${nf}`);
+      // số liệu hỏng: Rust từ chối, JS lo như trước
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; const no = call.no; d.add({ type: 'circle', layer: '0', c: { x: 0, y: 0 }, r: Infinity }); d.add({ type: 'circle', layer: '0', c: { x: 0, y: 0 }, r: 5 }); GK.ex = EX; let err = ''; try { bake(d, 1, 0); } catch (e) { err = e.message; } ok(!err && call.no === no + 1, 'gpl: bán kính vô hạn ' + err + (call.no - no));
+    } finally { GK.ex = X0; GK.use = true; }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

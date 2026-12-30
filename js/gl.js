@@ -236,12 +236,25 @@
     let bytes; try { bytes = typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(b64, 'base64')) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch (e) { GLK.failed = true; return; }
     const done = (inst) => { GLK.ex = inst.exports; };
     // cây R (rt_order), dò biên mặt cắt (hb_find) gọi đúng hàm Math của JS → trùng tới từng bit với bản JS
-    const imp = { env: { js_log: Math.log, js_exp: Math.exp, js_pow: Math.pow, js_atan2: Math.atan2, js_atan: Math.atan, js_cos: Math.cos, js_sin: Math.sin, js_tan: Math.tan, js_hypot: Math.hypot } };
+    const imp = { env: { js_log: Math.log, js_exp: Math.exp, js_pow: Math.pow, js_atan2: Math.atan2, js_atan: Math.atan, js_cos: Math.cos, js_sin: Math.sin, js_tan: Math.tan, js_acos: Math.acos, js_hypot: Math.hypot } };
     try {
       try { done(new WebAssembly.Instance(new WebAssembly.Module(bytes), imp)); } // đồng bộ: Node, luồng nền, Electron (Chromium mới cho dịch tới 8 MB trên luồng chính), sẵn sàng ngay khi mở phần mềm
       catch (e) { WebAssembly.instantiate(bytes, imp).then((r) => done(r.instance), () => { GLK.failed = true; }); }
     } catch (e) { GLK.failed = true; }
   })();
+  /** Đỉnh của đường tròn, cung, đa tuyến có cung bằng Rust (gpl.rs): trả về mảng nhìn thẳng vào bộ nhớ WASM (chỉ dùng tới lần gọi sau),
+   *  độ dài ở vertsRS.n; null: chưa nạp / số liệu lạ / đối tượng khác → tess + push */
+  let HB = null, H32 = null, H64 = null; const heap = (X) => { const b = X.memory.buffer; if (b !== HB) { HB = b; H32 = new Float32Array(b); H64 = new Float64Array(b); } };
+  function vertsRS(x, ox, oy, z, tol) {
+    const X = GLK.ex; if (!X || !GLK.use || !X.gpl_arc) return null; let n = -1; const t = x.type;
+    if (t === 'circle') n = X.gpl_arc(x.c.x, x.c.y, x.r, 0, -Math.PI * 2, ox, oy, z, tol, ARC_MAX);
+    else if (t === 'arc') n = X.gpl_arc(x.c.x, x.c.y, x.r, x.a1, G.sweep(x.a1, x.a2), ox, oy, z, tol, ARC_MAX);
+    else if (t === 'pline' && x.pts && x.pts.length) {
+      const P = x.pts; let o = X.glk_inp(3 * P.length) >> 3; heap(X); for (let i = 0; i < P.length; i++) { const p = P[i]; H64[o++] = p.x; H64[o++] = p.y; H64[o++] = p.b || 0; }
+      n = X.gpl_pline((x.closed ? 1 : 0) | (x.ltgen ? 2 : 0), ox, oy, z, tol, ARC_MAX);
+    }
+    if (n < 0) return null; heap(X); vertsRS.at = X.gpl_out() >> 2; vertsRS.n = n; return H32;
+  }
   /** patSegs bằng Rust: đóng gói họ đường (đã xoay, nhân tỉ lệ) + các vòng vào bộ nhớ WASM. undefined: không dùng được */
   function patSegsRS(fams, sc, A, org, pls, maxLines, limit) {
     const X = GLK.ex; if (!X || !GLK.use) return undefined;
@@ -956,6 +969,11 @@
         }
         addRec(owner, s, start, s.n - start); // [bộ đệm, đỉnh đầu, số đỉnh]
       };
+      /** Chép n số (đỉnh đã đủ x, y, quãng đường, thứ tự) từ V[o…] vào lô */
+      const pushRaw = (s, V, o, n, owner) => {
+        let A = s.cur; if (!A || A.n + n > A.f.length) { A = { f: new Float32Array(Math.max(n, Math.min(1 << 20, Math.max(1 << 12, s.n * 4)))), n: 0 }; s.chunks.push(A); s.cur = A; }
+        const f = A.f, k = A.n; if (n > 256) f.set(V.subarray(o, o + n), k); else for (let i = 0; i < n; i++) f[k + i] = V[o + i]; A.n = k + n; addRec(owner, s, s.n, n >> 2); s.n += n >> 2;
+      };
       /** push cho một đoạn thẳng: cùng giá trị, không tạo mảng trung gian */
       const pushLine = (s, a, b, owner) => {
         let A = s.cur; if (!A || A.n + 8 > A.f.length) { A = { f: new Float32Array(Math.min(1 << 20, Math.max(1 << 12, s.n * 4))), n: 0 }; s.chunks.push(A); s.cur = A; }
@@ -1103,6 +1121,7 @@
             const Q = x.pts, n = Q.length, m = x.closed ? n : n - 1; let i = 0; while (i < m && !(Math.abs(Q[i].b) > 1e-9)) i++;
             if (i === m) { const s = styleOf(x); let any = false; for (i = 0; i < m; i++) { const a = Q[i], b = Q[i + 1 === n ? 0 : i + 1]; if (!G.eq(a, b, 1e-12)) { pushLine(s, a, b, owner); any = true; } } if (any) return; }
           }
+          const V = CP ? null : vertsRS(x, ox, oy, Z, tol); if (V) { pushRaw(styleOf(x), V, vertsRS.at, vertsRS.n, owner); return; }
           push(styleOf(x), tess(x, tol), owner); return;
         }
         if (NF) { push(styleOf(Object.assign(thinOf(x), { lt: 'CONTINUOUS' })), E.PW.outline(x).map(([a, b]) => [a.x, a.y, b.x, b.y]), owner); return; }

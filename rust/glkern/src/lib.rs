@@ -14,6 +14,7 @@ mod dynb;
 mod ext;
 mod hat;
 mod geo;
+mod gpl;
 mod hb;
 mod off;
 mod plc;
@@ -91,6 +92,16 @@ pub extern "C" fn hb_ask(k: i32, px: f64, py: f64) -> i32 { unsafe { OUT.clear()
 /// Bỏ một đồ thị đang giữ; -1: bỏ tất cả
 #[no_mangle]
 pub extern "C" fn hb_drop(k: i32) { unsafe { if k < 0 { GRAPHS = Vec::new(); } else if let Some(g) = GRAPHS.get_mut(k as usize) { *g = None; } } }
+
+/// Đỉnh GPU của cung và đa tuyến có cung (xem gpl.rs): trả về số số thực 32 bit ở gpl_out; -1: JS tự tính
+#[no_mangle]
+pub extern "C" fn gpl_arc(cx: f64, cy: f64, r: f64, a0: f64, sw: f64, ox: f64, oy: f64, z: f64, tol: f64, max: f64) -> i32 { unsafe { GPL.one(geo::p(cx, cy), r, a0, sw, &gpl::Env { ox, oy, z, tol, max }) } }
+/// Vùng nhập: [x, y, độ khum] từng đỉnh; flags: 1 kín, 2 PLINEGEN
+#[no_mangle]
+pub extern "C" fn gpl_pline(flags: i32, ox: f64, oy: f64, z: f64, tol: f64, max: f64) -> i32 { unsafe { GPL.pline(&INP, flags & 1 != 0, flags & 2 != 0, &gpl::Env { ox, oy, z, tol, max }) } }
+#[no_mangle]
+pub extern "C" fn gpl_out() -> *const f32 { unsafe { GPL.out.as_ptr() } }
+static mut GPL: gpl::Baker = gpl::Baker::new();
 
 /// Dấu FNV-1a của n byte đầu vùng nhập (hash ở js/hatch.js)
 #[no_mangle]
