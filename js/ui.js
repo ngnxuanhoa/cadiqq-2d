@@ -517,14 +517,26 @@
     /* ---------- Bảng thuộc tính ---------- */
     toggleProps(show) { $('#side').classList.toggle('hidden', !show); this.app.view.resize(); }
     /** Nhiều mặt cắt đang chọn (kể cả lẫn với đối tượng khác): đổi mẫu, tỉ lệ, góc, gốc, kiểu đảo cùng lúc; ô để *Khác nhau* khi giá trị không giống nhau */
+    /** Ô chọn màu nền của mẫu tô. cur: số ACI | '#rrggbb' | null | '*VARIES*' */
+    bgSelect(cur, fn) {
+      const s = h('select'), v = cur == null ? '' : String(cur); s.append(h('option', { value: '' }, 'Không')); if (cur === '*VARIES*') s.append(h('option', { value: v }, '*Khác nhau*'));
+      for (let i = 1; i <= 9; i++) s.append(h('option', { value: i, style: `color:${CAD.ACI[i]}` }, `■ ${i} ${CAD.aciName[i]}`));
+      if (typeof cur === 'number' && cur > 9) s.append(h('option', { value: v, style: `color:${CAD.ACI[cur]}` }, `■ Màu ${cur}`)); if (v[0] === '#') s.append(h('option', { value: v, style: `color:${v}` }, `■ ${v}`));
+      s.append(h('option', { value: 'MORE' }, 'Chọn màu khác…'), h('option', { value: 'RGB' }, 'Màu RGB…')); s.value = v;
+      const rgb = h('input', { type: 'color', value: v[0] === '#' ? v : '#ffffff', style: 'position:absolute;width:0;height:0;opacity:0;pointer-events:none', tabindex: -1 }); rgb.addEventListener('change', () => fn(rgb.value.toLowerCase()));
+      s.addEventListener('change', () => { const x = s.value; if (x === '*VARIES*') return; if (x === 'MORE') { s.value = v; this.aciPicker(fn); } else if (x === 'RGB') { s.value = v; rgb.click(); } else fn(x === '' ? null : x[0] === '#' ? x : +x); });
+      return h('span', { style: 'display:contents' }, s, rgb);
+    }
     hatchProps(L, body, row) {
       if (L.length < 2) return; const app = this.app, d = app.doc, HT = CAD.Hatch, V = '*VARIES*', set = (o) => app.commit('PROPS', () => HT.setMany(L, o, d));
       const com = (f) => { const v = f(L[0]); return L.every((e) => { const w = f(e); return w === v || (typeof v === 'number' && Math.abs(w - v) <= 1e-9 * (1 + Math.abs(v))); }) ? v : V; };
       const pick = (lbl, cur, opts, fn) => { const s = h('select'); if (cur === V || !opts.some(([v]) => v === cur)) s.append(h('option', { value: String(cur) }, cur === V ? '*Khác nhau*' : String(cur))); for (const [v, t] of opts) s.append(h('option', { value: v }, t)); s.value = String(cur); s.addEventListener('change', () => { if (s.value !== V) fn(s.value); }); row(lbl, s); };
       const num = (lbl, cur, fn) => { const i = h('input', { type: 'number', step: 'any', value: cur === V ? '' : G.fmt(cur, app.prec), placeholder: cur === V ? CAD.t('*Khác nhau*') : '' }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v)) fn(v); }); row(lbl, i); };
       body.append(h('div', { class: 'cat' }, `Mặt cắt × ${L.length}`));
-      pick('Mẫu', com((e) => (e.grad ? 'GRADIENT ' + (e.grad.name || 'LINEAR') : String(e.pat || '').toUpperCase())), Object.entries(HT.PATTERNS).map(([k, v]) => [k, `${k} — ${v.d}${v.user ? ' (.pat)' : ''}`]), (v) => { if (HT.PATTERNS[v]) set({ pat: v }); });
-      num('Tỉ lệ mẫu', com((e) => e.scale || 1), (v) => { if (v > 0) set({ scale: v }); }); num('Góc mẫu', com((e) => +G.deg(G.normAng(e.ang || 0)).toFixed(9)), (v) => set({ ang: G.rad(v) }));
+      pick('Mẫu', com((e) => (e.grad ? 'GRADIENT ' + (e.grad.name || 'LINEAR') : HT.isUser(e.pat) ? HT.USER : String(e.pat || '').toUpperCase())), [[HT.USER, 'User defined (đặt bước nét)'], ...Object.entries(HT.PATTERNS).map(([k, v]) => [k, `${k} — ${v.d}${v.user ? ' (.pat)' : ''}`])], (v) => { if (HT.PATTERNS[v] || HT.isUser(v)) set({ pat: v }); });
+      const usr = L.every((e) => HT.isUser(e.pat)); if (usr) pick('Hai chiều', com((e) => (HT.isDbl(e) ? '1' : '0')), [['0', 'Không'], ['1', 'Có']], (v) => set({ dbl: v === '1' }));
+      if (!L.every(HT.isSolid)) row('Màu nền', this.bgSelect(com((e) => (e.bgc == null ? null : e.bgc)), (c) => set({ bgc: c })));
+      num(usr ? 'Bước nét' : 'Tỉ lệ mẫu', com((e) => e.scale || 1), (v) => { if (v > 0) set({ scale: v }); }); num('Góc mẫu', com((e) => +G.deg(G.normAng(e.ang || 0)).toFixed(9)), (v) => set({ ang: G.rad(v) }));
       num('Gốc mẫu X', com((e) => (e.org || { x: 0 }).x), (v) => set({ org: { x: v } })); num('Gốc mẫu Y', com((e) => (e.org || { y: 0 }).y), (v) => set({ org: { y: v } }));
       { const s = h('select', { title: 'Mỗi mặt cắt lấy góc khung bao của chính nó làm gốc mẫu' }); for (const [v, t] of [['', '—'], ['BL', 'Dưới trái'], ['BR', 'Dưới phải'], ['TR', 'Trên phải'], ['TL', 'Trên trái'], ['C', 'Tâm']]) s.append(h('option', { value: v }, t)); s.addEventListener('change', () => { if (s.value) set({ org: { c: s.value } }); }); row('Gốc theo khung biên', s); }
       pick('Kiểu đảo', com((e) => String(e.isl || 0)), [['0', 'Normal (tô xen kẽ)'], ['1', 'Outer (chỉ vùng ngoài)'], ['2', 'Ignore (tô cả đảo)']], (v) => set({ isl: +v }));
@@ -782,11 +794,16 @@
             const ce = h('select'); ce.append(h('option', { value: '1' }, 'Có'), h('option', { value: '0' }, 'Không')); ce.value = e.grad.shift ? '0' : '1';
             ce.addEventListener('change', () => app.commit('PROPS', () => { e.grad.shift = ce.value === '1' ? 0 : 0.25; })); row('Căn giữa', ce);
           } else {
-            const ps = h('select'); for (const [k, v] of Object.entries(HT.PATTERNS)) ps.append(h('option', { value: k }, `${k} — ${v.d}${v.user ? ' (.pat)' : ''}`));
-            const cur = String(e.pat || '').toUpperCase(); if (!HT.PATTERNS[cur]) ps.append(h('option', { value: cur }, `${cur}${e.pdef ? ' (kèm bản vẽ)' : ''}`)); ps.value = cur;
+            const usr = HT.isUser(e.pat), ps = h('select'); ps.append(h('option', { value: HT.USER }, 'User defined (đặt bước nét)')); for (const [k, v] of Object.entries(HT.PATTERNS)) ps.append(h('option', { value: k }, `${k} — ${v.d}${v.user ? ' (.pat)' : ''}`));
+            const cur = usr ? HT.USER : String(e.pat || '').toUpperCase(); if (!usr && !HT.PATTERNS[cur]) ps.append(h('option', { value: cur }, `${cur}${e.pdef ? ' (kèm bản vẽ)' : ''}`)); ps.value = cur;
             ps.addEventListener('change', () => app.commit('PROPS', () => { HT.setPattern(e, ps.value); })); row('Mẫu', ps);
             const lb = h('button', { class: 'btn' }, 'Nạp mẫu .pat…'); lb.addEventListener('click', () => app.pickPatFiles()); row('', lb);
-            num('Tỉ lệ mẫu', () => e.scale || 1, (v) => { if (v > 0) e.scale = v; });
+            if (usr) {
+              const db = h('select'); db.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); db.value = HT.isDbl(e) ? '1' : '0'; db.title = 'Thêm các nét vuông góc với nét chính';
+              db.addEventListener('change', () => app.commit('PROPS', () => { HT.setUser(e, { dbl: db.value === '1' }); })); row('Hai chiều', db);
+            }
+            if (!HT.isSolid(e)) row('Màu nền', this.bgSelect(e.bgc, (c) => app.commit('PROPS', () => { HT.setBg(e, c); })));
+            num(usr ? 'Bước nét' : 'Tỉ lệ mẫu', () => e.scale || 1, (v) => { if (v > 0) e.scale = v; });
             num('Góc mẫu', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
             num('Gốc mẫu X', () => (e.org || { x: 0 }).x, (v) => { e.org = { x: v, y: (e.org || { y: 0 }).y }; }); num('Gốc mẫu Y', () => (e.org || { y: 0 }).y, (v) => { e.org = { x: (e.org || { x: 0 }).x, y: v }; });
           }

@@ -67,14 +67,14 @@
     /** Mặt cắt: tô đặc → vùng tô; mẫu thưa → nét mẫu; mẫu dày, phức tạp hay đã hết thời gian → vùng tô mờ */
     hatch(e, seg, fill) {
       if (!Array.isArray(e.loops)) return; if (e.wipe) { const P = CAD.Hatch.polys(e); fill(P, 1, BG); if (this.doc.wipeFrame !== 0) for (const l of P) for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; seg(a.x, a.y, b.x, b.y); } return; } // vùng che: tô màu nền, kẻ khung
-      const Q = CAD.Hatch, op = 1 - (this.doc.trOf(e) || 0) / 100; if (Q.isSolid(e)) { fill(Q.polys(e), op); return; }
+      const Q = CAD.Hatch, op = 1 - (this.doc.trOf(e) || 0) / 100; if (Q.isSolid(e)) { fill(Q.polys(e), op); return; } if (Q.hasBg(e)) fill(Q.polys(e), op, this.rgb(e.bgc));
       if (this.hms < HMS) { const b = Q.bboxOf(e), n = Math.hypot(b.maxx - b.minx, b.maxy - b.miny) / Q.minSpacing(e); if (n <= 150) { const t = performance.now(), P = Q.polys(e), S = lines(Q.patternLines(e, b, 1000), P, 6000); this.hms += performance.now() - t; if (S && S.length) { for (let i = 0; i < S.length; i += 4) seg(S[i], S[i + 1], S[i + 2], S[i + 3]); return; } } }
       fill(Q.polys(e), 0.3 * op);
     }
     add(e) {
       if (this.total > CAP) return; const L = this.lay(e.layer); if (L < 0) return; if (this.vps) { const n = String(e.layer).toUpperCase(); this.av = this.vps.filter((v) => !v.frz.has(n)); if (!this.av.length) return; }
       const c = e.color === 'BYLAYER' || e.color == null || e.color === 'BYBLOCK' ? L : this.rgb(e.color);
-      if (e.type === 'insert') this.insert(e, c, L); else if (e.type === 'hatch') this.hatch(e, (a, b, x, y) => this.seg(a, b, x, y, c), (P, a, k) => this.fill(P, null, k || c, a)); else { shape(e, (a, b, x, y) => this.seg(a, b, x, y, c)); texts(e, (t, M) => this.text(t, M, c)); for (const P of solids(e)) this.fill([P], null, c, 1); }
+      if (e.type === 'insert') this.insert(e, c, L); else if (e.type === 'hatch') this.hatch(e, (a, b, x, y) => this.seg(a, b, x, y, c), (P, a, k) => this.fill(P, null, k == null ? c : k, a)); else { shape(e, (a, b, x, y) => this.seg(a, b, x, y, c)); texts(e, (t, M) => this.text(t, M, c)); for (const P of solids(e)) this.fill([P], null, c, 1); }
       if ((++this.k & 255) === 0 && Date.now() - this.t > 120) this.flush();
     }
     /** Đoạn của khối, toạ độ khối: [x0, y0, x1, y1, màu | -1: theo tham chiếu | -2: theo layer của tham chiếu]; r.T: chữ [e, ma trận, màu], r.H: vùng tô [các vòng, ma trận, màu, độ đục] */
@@ -85,7 +85,7 @@
       for (const x of L) {
         if (r.length >= this.mb * 5 && x.type !== 'text' && x.type !== 'hatch') continue; if (x.type === 'attdef') continue; const l0 = String(x.layer) === '0', lc = l0 ? -2 : this.lay(x.layer); if (lc === -1) continue; const c = x.color === 'BYBLOCK' ? -1 : x.color === 'BYLAYER' || x.color == null ? lc : this.rgb(x.color);
         if (x.type === 'insert') { if (depth > 6) continue; const S = this.block(x, depth + 1), b = d.blocks[String(x.name).toUpperCase()]; if (!S || !b) continue; const m = CAD.Blocks.insMatrix(x, b); for (let i = 0; i < S.length && r.length < this.mb * 5; i += 5) r.push(m[0] * S[i] + m[2] * S[i + 1] + m[4], m[1] * S[i] + m[3] * S[i + 1] + m[5], m[0] * S[i + 2] + m[2] * S[i + 3] + m[4], m[1] * S[i + 2] + m[3] * S[i + 3] + m[5], S[i + 4] === -1 ? c : S[i + 4] === -2 ? lc : S[i + 4]); const k = (q) => (q === -1 ? c : q === -2 ? lc : q); for (const t of S.T) if (r.T.length < this.mb) r.T.push([t[0], mul(m, t[1]), k(t[2])]); for (const t of S.H) if (r.H.length < this.mb) r.H.push([t[0], t[1] ? mul(m, t[1]) : m, k(t[2]), t[3]]); }
-        else if (x.type === 'hatch') { if (r.H.length < this.mb) this.hatch(x, (a, b, u, v) => { if (r.length < this.mb * 5) r.push(a, b, u, v, c); }, (P, a, k) => r.H.push([P, null, k || c, a])); }
+        else if (x.type === 'hatch') { if (r.H.length < this.mb) this.hatch(x, (a, b, u, v) => { if (r.length < this.mb * 5) r.push(a, b, u, v, c); }, (P, a, k) => r.H.push([P, null, k == null ? c : k, a])); }
         else { if (r.length < this.mb * 5) shape(x, (a, b, u, v) => { r.push(a, b, u, v, c); }); if (r.T.length < this.mb) texts(x, (t, M) => r.T.push([t, M, c])); if (r.H.length < this.mb) for (const P of solids(x)) r.H.push([[P], null, c, 1]); }
       }
       return r;

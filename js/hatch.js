@@ -21,12 +21,29 @@
     'AR-CONC': { d: 'Bê tông (đơn giản)', f: [[50, 0, 0, 4.12, -5.89, 0.76, -7.13], [355, 0, 0, -2.5, 6.15, 0.6, -5.85], [100.45, 0.75, -0.07, 5.26, 6.94, 0.64, -6.21], [46.2, 0, 2, 6.1, -6.4, 0.53, -6], [96.7, 0.3, 2.4, 4.5, 8.7, 0.45, -8.3]] },
   };
   const BUILTIN = new Set(Object.keys(PATTERNS));
+  /* Mẫu do người dùng đặt bước nét (User defined của AutoCAD: tên _USER, mã 76 = 0): scale = bước nét, một họ đường (hai chiều: thêm họ vuông góc) */
+  const USER = '_USER', isUser = (p) => /^_U(SER)?$/i.test(String(p || '')), userFams = (dbl) => (dbl ? [[0, 0, 0, 0, 1], [90, 0, 0, 0, 1]] : [[0, 0, 0, 0, 1]]);
+  const isDbl = (h) => isUser(h.pat) && !!h.pdef && h.pdef.length === 2;
+  /** Đổi sang mẫu User defined. o: { dbl, space, ang (rad) }, thiếu mục nào thì giữ như cũ */
+  const setUser = (h, o = {}) => {
+    const was = isUser(h.pat), dbl = o.dbl == null ? (was ? isDbl(h) : !!hv('hpDbl', false)) : !!o.dbl; if (!was) h.scale = hv('hpSpace', 1);
+    h.pat = USER; h.pdef = userFams(dbl); delete h.grad; if (o.space > 0) h.scale = o.space; if (typeof o.ang === 'number') h.ang = o.ang; return h;
+  };
+  const hv = (k, d) => { const V = CAD.Commands && CAD.Commands.vars; return V && V[k] != null ? V[k] : d; };
+  /* Màu nền của mẫu tô: h.bgc = số ACI 1–255 | '#rrggbb', không có: trong suốt. AutoCAD lưu ở XDATA HATCHBACKGROUNDCOLOR, mã 1071: 0xC3 + số ACI, 0xC2 + RGB */
+  const bgIn = (v) => { const u = v >>> 0, t = u >>> 24, n = u & 0xffffff; return t === 0xc2 ? '#' + n.toString(16).padStart(6, '0') : t === 0xc3 && n >= 1 && n <= 255 ? n : null; };
+  const bgRaw = (c) => (typeof c === 'string' ? 0xc2000000 | parseInt(c.slice(1, 7), 16) : 0xc3000000 | c) | 0;
+  const setBg = (h, c) => { if (c == null) delete h.bgc; else h.bgc = c; return h; };
+  /** Nền có hiện không (tô đặc, gradient, vùng che: không) */
+  const hasBg = (h) => h.bgc != null && !h.wipe && !isSolid(h);
+  /** Đối tượng thay thế mang màu nền, để tra màu vẽ, bút in, độ trong suốt như chính mặt cắt */
+  const bgEnt = (h) => ({ type: 'hatch', layer: h.layer, color: h.bgc, tr: h.tr, lt: h.lt, lts: 1, lw: h.lw, id: h.id });
   /** Mẫu của mặt cắt: định nghĩa đi kèm (pdef, đọc từ file như AutoCAD vẽ) → thư viện → ANSI31 */
-  const patOf = (h) => { const k = String(h.pat || 'ANSI31').toUpperCase(); return h.pdef && h.pdef.length ? { d: (PATTERNS[k] && PATTERNS[k].d) || k, f: h.pdef } : PATTERNS[k] || PATTERNS.ANSI31; };
+  const patOf = (h) => { const k = String(h.pat || 'ANSI31').toUpperCase(); if (isUser(k) && !(h.pdef && h.pdef.length)) return { d: k, f: userFams(false) }; return h.pdef && h.pdef.length ? { d: (PATTERNS[k] && PATTERNS[k].d) || k, f: h.pdef } : PATTERNS[k] || PATTERNS.ANSI31; };
   const isSolid = (h) => !!h.grad || String(h.pat || '').toUpperCase() === 'SOLID';
   /** Gán mẫu cho mặt cắt (kèm định nghĩa nếu là mẫu nạp từ .pat để bản vẽ mang theo được) */
   const setPattern = (h, name) => {
-    const k = String(name || 'ANSI31').toUpperCase(); h.pat = k; delete h.grad;
+    const k = String(name || 'ANSI31').toUpperCase(); if (isUser(k)) return setUser(h); if (isUser(h.pat)) h.scale = hv('hatchScale', 1); h.pat = k; // bước nét không phải là tỉ lệ delete h.grad;
     const P = PATTERNS[k]; if (P && P.user && P.f) h.pdef = P.f.map((x) => x.slice()); else if (P) delete h.pdef;
     return h;
   };
@@ -263,7 +280,7 @@
   const cornerOf = (loops, c) => { const b = bboxOf({ loops }); return c === 'C' ? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 } : { x: c[1] === 'L' ? b.minx : b.maxx, y: c[0] === 'B' ? b.miny : b.maxy }; };
   /** Tách gốc mẫu khỏi định nghĩa đọc từ file: các đường của mẫu có trong thư viện lệch chung một đoạn → { org, pdef } hoặc null */
   function splitOrigin(pat, pdef, scale, ang) {
-    const P = PATTERNS[String(pat || '').toUpperCase()]; if (!P || !P.f || P.f.length !== pdef.length) return null; let d0 = null, k = 1;
+    const P = isUser(pat) ? { f: userFams(pdef.length === 2) } : PATTERNS[String(pat || '').toUpperCase()]; if (!P || !P.f || P.f.length !== pdef.length) return null; let d0 = null, k = 1;
     for (let i = 0; i < pdef.length; i++) { // tỉ số cỡ mẫu (acad.pat hệ inch / acadiso.pat): theo bước giữa các đường
       const a = P.f[i], b = pdef[i]; if (Math.abs(Math.sin(G.rad(a[0] - b[0]))) > 1e-6 || a.length !== b.length || !(Math.abs(a[4]) > 1e-9)) return null;
       const r = Math.abs(b[4] / a[4]); if (!i) k = r; else if (Math.abs(r - k) > 1e-4 * k) return null;
@@ -305,7 +322,7 @@
   };
 
   /* ---------- Vẽ lên canvas (không gian thế giới) ---------- */
-  function draw(ctx, h, view, color, dashPx) {
+  function draw(ctx, h, view, color, dashPx, bg) { // bg: màu nền của mẫu
     const px = 1 / view.scale;
     ctx.save(); ctx.fillStyle = color; ctx.strokeStyle = color;
     pathOf(ctx, h); const al = /^#[0-9a-f]{8}$/i.test(color) ? parseInt(color.slice(7), 16) / 255 : 1; // độ đục (đối tượng trong suốt)
@@ -320,6 +337,7 @@
       ctx.fill('evenodd'); ctx.restore(); return;
     }
     if (isSolid(h)) { ctx.fill('evenodd'); ctx.restore(); return; }
+    if (bg) { ctx.fillStyle = bg; ctx.fill('evenodd'); ctx.fillStyle = color; }
     { const sp = minSpacing(h) * view.scale; if (sp < 2) { ctx.globalAlpha = Math.min(0.85, Math.max(0.6, 1.2 / Math.max(sp, 1e-3))); ctx.fill('evenodd'); ctx.restore(); return; } } // mẫu dày: đậm theo mật độ nét như AutoCAD
     ctx.clip('evenodd');
     const vb = view.viewBox(); const bb = bboxOf(h);
@@ -693,6 +711,7 @@
       return [r9(((G.deg(Math.atan2(w.y, w.x) - A) % 360) + 360) % 360), r9(b.x / k), r9(b.y / k), r9(G.dot(st, w) / k), r9(G.dot(st, q) / k), ...l.slice(5)];
     });
     e.org = M.apply(m, o0); e.scale = s; e.pdef = f;
+    if (isUser(e.pat) && f.length < 3 && f.every((l) => l.length === 5 && !l[1] && !l[2])) { e.ang = G.normAng(A + G.rad(f[0][0])); e.pdef = userFams(f.length === 2); return e; } // nét liền qua gốc: chỉ cần đổi góc
     const P = PATTERNS[String(e.pat || '').toUpperCase()]; // lật hai lần: lại đúng mẫu của thư viện
     if (P && !P.user && P.f && P.f.length === f.length && P.f.every((l, i) => l.length === f[i].length && l.every((v, j) => { const d = Math.abs(v - f[i][j]); return d < 1e-8 || (!j && Math.abs(d % 360) < 1e-8); }))) delete e.pdef;
     return e;
@@ -927,10 +946,10 @@
     }
     [a.seeds, a.outer, a.src] = JSON.parse(S0); return false;
   }
-  /** Đổi nhiều thuộc tính của các mặt cắt L cùng lúc. o: pat, scale, ang (rad), org ({x}, {y}, {x,y} hoặc {c: góc khung biên của từng mặt cắt}), isl, grad, assoc: false */
+  /** Đổi nhiều thuộc tính của các mặt cắt L cùng lúc. o: pat, dbl (hai chiều, mẫu User defined), bgc (màu nền, null: bỏ), scale, ang (rad), org ({x}, {y}, {x,y} hoặc {c: góc khung biên của từng mặt cắt}), isl, grad, assoc: false */
   function setMany(L, o, doc) {
     for (const e of L) {
-      if (e.type !== 'hatch') continue; if (o.pat) { delete e.grad; setPattern(e, o.pat); } if (o.grad) { e.grad = Object.assign({}, o.grad); e.pat = 'SOLID'; delete e.pdef; }
+      if (e.type !== 'hatch') continue; if (o.pat) { delete e.grad; setPattern(e, o.pat); } if (o.dbl != null && isUser(e.pat)) setUser(e, { dbl: o.dbl }); if (o.bgc !== undefined) setBg(e, o.bgc); if (o.grad) { e.grad = Object.assign({}, o.grad); e.pat = 'SOLID'; delete e.pdef; }
       if (o.scale > 0) e.scale = o.scale; if (typeof o.ang === 'number') e.ang = o.ang; if (o.org) { const g = e.org || { x: 0, y: 0 }; e.org = o.org.c ? cornerOf(e.loops, o.org.c) : { x: o.org.x == null ? g.x : o.org.x, y: o.org.y == null ? g.y : o.org.y }; }
       if (o.isl != null) setIsl(e, o.isl); if (o.assoc === false) delete e.assoc; if (doc && doc.touch) doc.touch(e);
     }
@@ -938,7 +957,7 @@
   /** Mẫu tô của mặt cắt nguồn cho các mặt cắt L: mẫu (kể cả mẫu kèm bản vẽ), gradient, tỉ lệ, góc; org: cả gốc mẫu */
   function matchTo(src, L, doc, org) {
     for (const e of L) {
-      if (e === src || e.type !== 'hatch') continue; e.pat = src.pat; for (const k of ['pdef', 'grad']) if (src[k]) e[k] = JSON.parse(JSON.stringify(src[k])); else delete e[k];
+      if (e === src || e.type !== 'hatch') continue; setBg(e, src.bgc); e.pat = src.pat; for (const k of ['pdef', 'grad']) if (src[k]) e[k] = JSON.parse(JSON.stringify(src[k])); else delete e[k];
       for (const k of ['scale', 'ang']) if (src[k] == null) delete e[k]; else e[k] = src[k]; if (org) e.org = Object.assign({ x: 0, y: 0 }, src.org); if (doc && doc.touch) doc.touch(e);
     }
   }
@@ -1003,5 +1022,5 @@
     return res;
   }
 
-  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, sharing, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, USER, isUser, isDbl, userFams, setUser, bgIn, bgRaw, setBg, hasBg, bgEnt, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, sharing, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

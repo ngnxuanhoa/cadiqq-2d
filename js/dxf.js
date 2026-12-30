@@ -1193,7 +1193,7 @@
   }
   function convertInsert(rec, o, ctx) {
     const xd = xdata(rec, 'CADIQQ'); let dynX = null, rawX = null, clip = (ctx.clips && ctx.clips.get(String(gv(rec, 5, '')).trim().toUpperCase())) || null;
-    if (xd) { try { const j = JSON.parse(xd); if (j.t === 'hatch') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'hatch', loops: j.loops, pat: j.pat, scale: j.scale, ang: j.ang, org: j.org }, j.pdef ? { pdef: j.pdef } : {}, j.grad ? { grad: j.grad } : {}, j.isl ? { isl: j.isl } : {})]; }
+    if (xd) { try { const j = JSON.parse(xd); if (j.t === 'hatch') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'hatch', loops: j.loops, pat: j.pat, scale: j.scale, ang: j.ang, org: j.org }, j.pdef ? { pdef: j.pdef } : {}, j.grad ? { grad: j.grad } : {}, j.isl ? { isl: j.isl } : {}, j.bgc != null ? { bgc: j.bgc } : {})]; }
       if (j.t === 'tblock') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'tblock', p: j.p, w: j.w, h: j.h, style: j.style, ml: j.ml, mo: j.mo, f: j.f || {} })]; }
       if (j.t === 'mleader' && j.e && CAD.MLeader) { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, j.e, { type: 'mleader' })]; }
       if (j.t === 'fcf') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows }, j.bw ? { bw: 1 } : null)]; }
@@ -1456,6 +1456,7 @@
         if (pdef.length) { h.pdef = pdef; const q = CAD.Hatch.splitOrigin(pat, pdef, scale, ang); if (q) { h.org = q.org; h.pdef = q.pdef; } }
       }
     }
+    { const k = g.findIndex((x) => x[0] === 1001 && String(x[1]).trim() === 'HATCHBACKGROUNDCOLOR'); if (k >= 0 && g[k + 1] && g[k + 1][0] === 1071) CAD.Hatch.setBg(h, CAD.Hatch.bgIn(+g[k + 1][1])); } // màu nền của mẫu
     // Tô chuyển màu (gradient)
     if (pi(gv(rec, 450, '0')) === 1) {
       const cols = g.filter((x) => x[0] === 421).map((x) => '#' + (pi(x[1]) >>> 0 & 0xffffff).toString(16).padStart(6, '0'));
@@ -1947,7 +1948,7 @@
           const parts = E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' }));
           dimBlocks.push({ name: bname, ents: parts, keepColor: true });
           w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
-          const js = JSON.stringify({ t: 'hatch', pat: e.pat, scale: e.scale, ang: e.ang || 0, org: e.org || { x: 0, y: 0 }, ...(e.pdef ? { pdef: e.pdef } : {}), ...(e.grad ? { grad: e.grad } : {}), ...(e.isl ? { isl: e.isl } : {}), loops: e.loops.map((l) => l.map((p) => ({ x: +p.x.toFixed(10), y: +p.y.toFixed(10), b: +(p.b || 0).toFixed(12), ...(p.f != null ? { f: p.f } : {}) }))) });
+          const js = JSON.stringify({ t: 'hatch', pat: e.pat, scale: e.scale, ang: e.ang || 0, org: e.org || { x: 0, y: 0 }, ...(e.pdef ? { pdef: e.pdef } : {}), ...(e.grad ? { grad: e.grad } : {}), ...(e.isl ? { isl: e.isl } : {}), ...(e.bgc != null ? { bgc: e.bgc } : {}), loops: e.loops.map((l) => l.map((p) => ({ x: +p.x.toFixed(10), y: +p.y.toFixed(10), b: +(p.b || 0).toFixed(12), ...(p.f != null ? { f: p.f } : {}) }))) });
           w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
           break;
         }

@@ -735,7 +735,7 @@
             c.save(); c.beginPath(); for (const L of e.loops) { L.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); }
             c.fillStyle = this.doc.curLayout() ? '#ffffff' : this.bg; c.fill(); if (this.doc.wipeFrame !== 0) c.stroke(); c.restore(); break;
           }
-          CAD.Hatch.draw(c, e, this, color, dashPx); break;
+          CAD.Hatch.draw(c, e, this, color, dashPx, !dashPx && CAD.Hatch.hasBg(e) && color0 === this.doc.paintOf(e) && !(this.doc.edit && this.doc.isDimmed(e)) ? this.strokeStyle(e, this.doc.paintOf(CAD.Hatch.bgEnt(e)), 'CONTINUOUS', 0).color : null); break; // vẽ bằng màu khác (rê chuột, làm mờ): không tô nền
         case 'insert': {
           const d = this.doc;
           for (const x of this.cached(e, 'blk', () => CAD.Blocks.expand(e, d))) {
@@ -961,6 +961,7 @@
             out.push(`<defs>${def}</defs><path fill-rule="evenodd" fill="url(#${id})" d="${dPath()}"/>`);
             return;
           }
+          if (CAD.Hatch.hasBg(e) && d.fillmode !== 0) out.push(fillPath(penOf(CAD.Hatch.bgEnt(e)), CAD.Hatch.polys(e).map(ptsPath).join(' '), true)); // màu nền của mẫu
           if ((e.pat || '').toUpperCase() === 'SOLID') out.push(fillPath(pn, CAD.Hatch.polys(e).map(ptsPath).join(' '), true));
           else out.push(`<path fill="none" stroke="${col}" stroke-width="${sw}" d="${CAD.Hatch.segments(e).map(([a, b]) => 'M' + tx(a) + ' L' + tx(b)).join(' ')}"/>`);
           return;

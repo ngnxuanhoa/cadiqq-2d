@@ -5753,6 +5753,48 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     d = doc(); run(d, '-STYLE', ['MOI', 'doc2.shx', 0, 1, 0, 'No', 'No', 'Yes']); const cur = () => CAD.Syms.curText(d); ok(cur().n === 'MOI' && cur().fl & 4, '-STYLE hỏi viết dọc'); run(d, '-STYLE', ['MOI', 'arial.ttf', 0, 1, 0, 'No', 'No']); ok(!(cur().fl & 4), '-STYLE: phông hệ thống thì không hỏi, bỏ cờ dọc');
   }
+  // 1.6.100: màu nền của mẫu tô, mẫu User defined (bước nét, hai chiều)
+  {
+    console.log('— 1.6.100: màu nền của mẫu tô, mẫu User defined');
+    const H = CAD.Hatch, V = CAD.Commands.vars, keep = Object.assign({}, V), P = (x, y) => ({ x, y }), nr = (a, b, t = 1e-9) => Math.abs(a - b) < t, sq = (x, y, s) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]].map(([a, b]) => ({ x: a, y: b, b: 0 }));
+    const doc = () => { const d = new CAD.Doc(); CAD.curDoc = d; ctx.CAD.curDoc = d; return d; }, hats = (d) => d.model.filter((e) => e.type === 'hatch'), mk = (d, x, o) => d.add(Object.assign({ type: 'hatch', layer: '0', loops: [sq(x, 0, 100)], pat: 'ANSI31', scale: 1, ang: 0, org: P(0, 0) }, o));
+    Object.assign(V, { hatchPat: 'ANSI31', hatchScale: 2, hatchAng: 0, hpIsl: 0, hatchAssoc: true, hpSpace: 1, hpDbl: false, hatchBg: null });
+    { // HATCH, HATCHEDIT
+      const d = doc(); for (let i = 0; i < 4; i++) d.add({ type: 'pline', closed: true, layer: '0', pts: sq(i * 200, 0, 100) });
+      run(d, 'HATCH', ['usEr defined', 0, 10, 'Yes', 'baCkground color', '3', P(50, 50)]); const a = hats(d)[0];
+      ok(a.pat === '_USER' && a.scale === 10 && a.pdef.length === 2 && a.bgc === 3 && !!a.assoc && nr(H.segments(a).reduce((s, [p, q]) => s + G.dist(p, q), 0), 2000, 210), 'HATCH User defined: bước nét, hai chiều, màu nền, vẫn liên kết');
+      run(d, 'HATCH', ['Pattern', 'u', 30, 5, 'No', 'baCkground color', '255,128,10', P(250, 50)]); const b = hats(d).find((h) => h !== a); ok(b.scale === 5 && b.pdef.length === 1 && nr(b.ang, Math.PI / 6) && b.bgc === '#ff800a', 'tên mẫu U, màu nền R,G,B');
+      run(d, 'HATCH', ['Pattern', 'ANSI31', 'baCkground color', '.', P(450, 50)]); const c = hats(d).find((h) => h !== a && h !== b); ok(c.pat === 'ANSI31' && c.scale === 2 && !c.pdef && c.bgc == null, 'mẫu có sẵn: dùng tỉ lệ riêng, bỏ màu nền');
+      run(d, 'HATCHEDIT', [[c.id], 'usEr defined', 45, 8, 'Yes']); ok(c.pat === '_USER' && c.scale === 8 && H.isDbl(c) && nr(c.ang, Math.PI / 4), 'HATCHEDIT: đổi sang User defined'); d.undo(); ok(hats(d).find((h) => h.id === c.id).pat === 'ANSI31', 'hoàn tác');
+      const L = hats(d).map((h) => h.id), at = (i) => d.get(L[i]); run(d, 'HATCHEDIT', [L, 'baCkground color', '#102030']); ok(L.every((i) => d.get(i).bgc === '#102030'), 'HATCHEDIT: màu nền cho nhiều mặt cắt'); run(d, 'HATCHEDIT', [[at(0).id], 'baCkground color', '.']); ok(at(0).bgc === undefined, 'dấu chấm: bỏ màu nền');
+      run(d, 'HATCHEDIT', [[at(0).id], 'Pattern', 'NET']); ok(at(0).pat === 'NET' && !at(0).pdef && at(0).scale === V.hatchScale, 'về mẫu có sẵn: bước nét không thành tỉ lệ');
+      const n = hats(d).length, s0 = at(1).scale; run(d, 'HATCHEDIT', [[at(1).id], 'usEr defined', 0, 0, 'Yes']); ok(at(1).scale === s0 && hats(d).length === n, 'bước nét 0: không nhận'); run(d, 'HATCHEDIT', [[at(1).id], 'baCkground color', '999']); ok(at(1).bgc === '#102030', 'màu sai: giữ nguyên');
+      H.matchTo(at(1), [at(0)], d); ok(at(0).pat === '_USER' && at(0).bgc === '#102030', 'chép thuộc tính: cả màu nền'); H.setMany([at(0)], { dbl: true }, d); ok(H.isDbl(at(0)) && at(0).scale === at(1).scale, 'bảng thuộc tính: hai chiều');
+    }
+    { // biến đổi hình
+      const m = CAD.M, h = H.setBg(H.setUser({ type: 'hatch', layer: '0', loops: [sq(0, 0, 100)], ang: 0.4, org: P(3, 7) }, { dbl: true, space: 6 }), 4), s = E.transform(E.clone(h), m.scale ? [2, 0, 0, 2, 0, 0] : [2, 0, 0, 2, 0, 0]); ok(nr(s.scale, 12) && s.bgc === 4, 'SCALE: bước nét theo tỉ lệ');
+      const key = (e) => H.segments(e).map(([p, q]) => [p, q].map((k) => `${Math.round(k.x * 1e4) / 1e4},${Math.round(k.y * 1e4) / 1e4}`).sort().join(' ')).sort(), mm = [-1, 0, 0, 1, 0, 0], w = H.segments(h).map(([p, q]) => [p, q].map((k) => ({ x: -k.x, y: k.y }))), r = E.mirrorHatch(E.clone(h), mm);
+      const len = (L) => L.reduce((a, [p, q]) => a + G.dist(p, q), 0), mid = (L) => L.map(([p, q]) => Math.round((p.x + q.x) * 50) + ',' + Math.round((p.y + q.y) * 50)).sort().join(' '); ok(JSON.stringify(r.pdef) === JSON.stringify(H.userFams(true)) && nr(len(H.segments(r)), len(w), 1e-6) && mid(H.segments(r)) === mid(w) && key(r).length === w.length, 'soi gương: đúng ảnh gương, vẫn là User defined chuẩn');
+    }
+    { // lưu, đọc lại
+      const d = doc(); mk(d, 0, H.setBg(H.setUser({ ang: 0.5, org: P(3, 7) }, { dbl: true, space: 7 }), 3)); mk(d, 200, H.setBg(H.setUser({ ang: 0 }, { space: 5 }), '#ff800a')); mk(d, 400, H.setUser({}, { space: 4 })); mk(d, 600, { bgc: 5 }); mk(d, 800, { pat: 'SOLID', bgc: 200 }); mk(d, 1000, { bgc: 255, isl: 1 });
+      d.model[1].ang = 0; const W = hats(d), same = (q) => { const R = hats(q); return R.length === 6 && R.every((h, i) => { const w = W[i], o = h.org || P(0, 0); return (h.bgc == null ? null : h.bgc) === (w.bgc == null ? null : w.bgc) && h.pat === w.pat && nr(h.scale, w.scale) && H.isDbl(h) === H.isDbl(w) && (w.pat === 'SOLID' || H.segments(h).length === H.segments(w).length) && (i || (nr(o.x, 3, 1e-6) && nr(o.y, 7, 1e-6))); }); };
+      const F = { R12: () => CAD.DXF.save(d, { version: 'R12' }), 2018: () => CAD.DXF.save2018(d) }; for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) F[v] = () => CAD.DWG.write(d, { version: v });
+      const bad = []; for (const [k, f] of Object.entries(F)) { ctx.CAD.curDoc = CAD.curDoc = d; const b = f(), q = doc(); CAD.DXF.load(q, b); if (!same(q)) bad.push(k); else { const q2 = doc(); CAD.curDoc = ctx.CAD.curDoc = q; const b2 = k === 'R12' ? CAD.DXF.save(q, { version: 'R12' }) : k === '2018' ? CAD.DXF.save2018(q) : CAD.DWG.write(q, { version: k }); CAD.DXF.load(q2, b2); if (!same(q2)) bad.push(k + ' lần 2'); } }
+      ok(!bad.length, 'lưu và đọc lại hai lần: DXF R12, 2018, DWG 2000–2018 ' + bad.join()); CAD.curDoc = ctx.CAD.curDoc = d; const s = CAD.DXF.save2018(d).replace(/\r/g, '').replace(/\n +/g, '\n');
+      ok(/\n1001\nHATCHBACKGROUNDCOLOR\n1071\n-1023410173\n1000\n\n1000\n\n/.test(s) && s.includes('\n1071\n-1023442934\n') && (s.match(/\n2\nHATCHBACKGROUNDCOLOR\n/g) || []).length === 1, 'XDATA đúng giá trị AutoCAD 2027 ghi, một APPID'); ok((s.match(/\n2\n_USER\n/g) || []).length === 3 && (s.match(/\n76\n0\n/g) || []).length >= 3 && /\n77\n1\n78\n2\n/.test(s), 'mã 76 = 0, 77 = 1 khi hai chiều');
+      const e = doc(); mk(e, 0, {}); ok(!CAD.DXF.save2018(e).includes('HATCHBACKGROUNDCOLOR'), 'không có màu nền: không ghi gì thêm');
+      ok(H.bgIn(-1023410173) === 3 && H.bgIn(-1023442934) === '#ff800a' && H.bgIn(-939524096) === null && H.bgIn(0) === null && [1, 255, '#000000', '#ffffff'].every((c) => H.bgIn(H.bgRaw(c)) === c), 'đổi màu nền ↔ mã 1071');
+    }
+    { // GPU: nền ngay dưới mẫu, cả trong khối dùng chung; in
+      const d = doc(), h = mk(d, 0, H.setBg(H.setUser({}, { space: 10 }), 3)); d.blocks.K = { name: 'K', base: P(0, 0), ents: [Object.assign(E.clone(h), { id: 9001 })] }; const i = d.add({ type: 'insert', name: 'K', layer: '0', p: P(200, 0), sx: 1, sy: 1, rot: 0 }), z = d.add({ type: 'hatch', layer: '0', pat: 'SOLID', bgc: 3, scale: 1, ang: 0, loops: [sq(400, 0, 10)] });
+      const g = new CAD.GL.GLLayer(); g.fill = {}; const see = (e, pen) => { const bk = g.baker(d, 0.1, 0, 0, () => 5, 0, pen); let r = bk.one(e); return r && [...bk.styles.values()].map((s) => ({ c: s.color, k: s.kind, z: s.chunks[0].f[3], pat: s.pat, n: s.n })); };
+      const good = (S) => { const b = S && S.filter((s) => s.c === CAD.ACI[3]), l = S && S.filter((s) => s.k === 'hl'); return !!b && b.length === 1 && b[0].k === 'f' && !b[0].pat && b[0].z < 5 && b[0].z > 4.7 && l.length === 1 && l[0].z === 5; };
+      ok(good(see(h)), 'GPU: nền dưới mẫu, trên đối tượng đứng trước'); ok(good(see(i)), 'GPU: khối dùng chung'); ok(!see(z).some((s) => s.c === CAD.ACI[3]) && !see(h, { color: '#123456' }).some((s) => s.c === CAD.ACI[3]), 'tô đặc, hình tô sáng: không có nền');
+      const log = [], cx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => { if (k === 'fill') log.push(t.fillStyle); }), set: (t, k, v) => { t[k] = v; return true; } }), vw = { scale: 1, viewBox: () => ({ minx: 0, miny: 0, maxx: 500, maxy: 500 }) }; H.draw(cx, h, vw, '#ffffff', null, '#00ff00'); ok(log.join() === '#00ff00', 'Canvas2D: tô nền rồi kẻ mẫu');
+    }
+    for (const k of Object.keys(V)) if (!(k in keep)) delete V[k]; Object.assign(V, keep);
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

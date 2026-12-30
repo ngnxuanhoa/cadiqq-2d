@@ -1007,10 +1007,12 @@
         const segs = q ? q.segs() : patSegs(h, pls); if (!segs || self.hsegs + segs.length / 4 > HSEG_MAX) return null;
         self.hsegs += segs.length / 4; return { tri, sp, segs };
       };
+      const BGZ = 0.2; // nền của mẫu nằm dưới mẫu, trên chữ (0,7) của đối tượng đứng ngay trước
       const putHatch = (h, job, owner) => {
         if (job.g) { putGrad(h, job, owner); return; }
         const color = paint(h);
         if (CP) job = { tri: CAD.XClip.clipTris(CP, job.tri, 2), sp: job.sp, segs: job.segs ? CAD.XClip.clipSegs(CP, job.segs) : null };
+        if (job.tri.length && !pen && H.hasBg(h) && !(doc.edit && doc.isDimmed(h))) { const z0 = Z, b = H.bgEnt(h), s = kindStyle('f', paint(b), b), st = s.n; Z = z0 - BGZ; vtxs(s, job.tri, 0); mark(s, st, owner); Z = z0; } // màu nền: ngay dưới mẫu
         if (job.tri.length) { const s = kindStyle('f', color, h, job.sp > 0), st = s.n; vtxs(s, job.tri, job.sp); mark(s, st, owner, job.sp); }
         if (job.segs && job.segs.length) { const s = kindStyle('hl', color, h), st = s.n; vtxs(s, job.segs, job.sp); mark(s, st, owner); }
       };
@@ -1275,6 +1277,7 @@
             } else if (xt === 'hatch') {
               const h0 = self.hsegs, j = prepHatch(x); if (!j || j.g) { self.hsegs = h0; lone(x); continue; }
               const ns = j.segs ? j.segs.length / 4 : 0; hs += ns; self.hsegs -= ns; // ngân sách tính theo từng bản chèn (emitInst)
+              if (H.hasBg(x)) hatches.push({ lv: lv - BGZ, x: H.bgEnt(x), tri: f64(j.tri), segs: null, sp: 0 });
               hatches.push({ lv, x: { type: 'hatch', layer: x.layer, color: x.color, tr: x.tr, lt: x.lt, lts: 1, lw: x.lw }, tri: f64(j.tri), segs: j.segs ? f64(j.segs) : null, sp: j.sp });
             } else lone(x); // kích thước, dung sai, điểm…
           }

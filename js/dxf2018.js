@@ -767,6 +767,7 @@
     let curRe = null, curVid = null; let curEntH = null, curHide = null; // đang ghi định nghĩa khối động: đối tượng → handle, đối tượng ẩn ở trạng thái hiển thị mặc định
     /* Khối động: mỗi đối tượng của định nghĩa mang một số (e.et), đối tượng tương ứng ở khối *U mang cùng số (EED AcDbBlockRepETag).
      * Thiếu dấu này thì AutoCAD đổi được giá trị tham số nhưng không đổi hình của tham chiếu */
+    let bgAny = false; // có mặt cắt mang màu nền → đăng ký APPID
     let tagE = null, tagW = null; const tagOut = () => { if (tagW) { fm('TAG', 'AcDbBlockRepETag'); wi(1071, tagW[0]); w(1005, tagW[1]); if (tagW[2]) { fm('TAG', 'AcDbBlockArrayActionTag'); arrAny = true; } tagW = null; dynAny = true; } }; // bản sao của hành động mảng phải có dấu riêng: thiếu thì AutoCAD báo giá trị không hợp lệ khi đổi
     let cstAny = false; const cstSet = new Set(); const cstTag = () => { cstAny = true; fm('TAG', 'ACAD_BCONSTRUCTION'); }; // hình dựng: chỉ hiện trong Block Editor của AutoCAD
     const writeTagged = (e, owner, on, lay) => { tagE = on && Number.isInteger(e.et) ? e : null; writeEnt(e, owner, false, lay); if (cstSet.has(e)) cstTag(); tagOut(); tagE = null; };
@@ -973,10 +974,10 @@
             cur.num(ext); cur.num(eg ? 1 : 0); cur.num(srcH.length); cur.num(l.length); for (const x of srcH) cur.str(x);
             for (const p of l) { cur.p2(p); cur.num(p.b || 0); }
           });
-          wi(75, e.isl || 0); wi(76, 1);
+          wi(75, e.isl || 0); wi(76, HT.isUser(e.pat) ? 0 : 1);
           if (!solid) {
             const s = e.scale || 1, A = e.ang || 0, org = e.org || { x: 0, y: 0 };
-            cur.op(O.PATTERN); cur.num(s); cur.num(A); cur.p2(org); cur.num(P.f.length); for (const f of P.f) { cur.num(f.length); for (const x of f) cur.num(x); }
+            cur.op(O.PATTERN); cur.num(s); cur.num(A); cur.p2(org); cur.num(HT.isDbl(e) ? 1 : 0); cur.num(P.f.length); for (const f of P.f) { cur.num(f.length); for (const x of f) cur.num(x); }
           }
           const sd0 = ((e.assoc && e.assoc.seeds) || []).filter((p) => !p.rm), seeds = sd0.length ? sd0 : [e.loops[0][0]];
           fm('HATCHEND', derived ? ON : OFF, seeds.length, seeds);
@@ -986,8 +987,9 @@
             w(470, String(g.name || 'LINEAR').toUpperCase());
           }
           const x = {};
-          if (P && !HT.PATTERNS[String(e.pat || '').toUpperCase()] || (P && P.user)) x.pdef = P.f;
+          if (P && !HT.isUser(e.pat) && (!HT.PATTERNS[String(e.pat || '').toUpperCase()] || P.user)) x.pdef = P.f;
           if (e.grad) x.grad = e.grad;
+          if (e.bgc != null) { w(1001, 'HATCHBACKGROUNDCOLOR'); wi(1071, HT.bgRaw(e.bgc)); w(1000, ''); w(1000, ''); bgAny = true; } // màu nền của mẫu, như AutoCAD ghi
           const byId = hatchIds.get(e);
           if (e.assoc && byId) {
             const hs = (ids) => (ids || []).map((id) => refH.get(byId.get(id))).filter(Boolean);
@@ -1127,7 +1129,7 @@
     fm('ENDTAB');
     table('VIEW', h.tView, 0); fm('ENDTAB');
     table('UCS', h.tUcs, 0); fm('ENDTAB');
-    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (dsList.some((d) => (d === curDs ? ds : d.p || {}).dimbreak != null)) dynApps.push('ACAD_DSTYLE_DIMBREAK'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
+    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (bgAny) dynApps.push('HATCHBACKGROUNDCOLOR'); if (dsList.some((d) => (d === curDs ? ds : d.p || {}).dimbreak != null)) dynApps.push('ACAD_DSTYLE_DIMBREAK'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
     if ([...(doc.pageSetups || []), ...doc.layouts.map((L) => L.plot), doc.msPlot && doc.msPlot.plot].some((S) => S && S.tr != null)) dynApps.push('PLOTTRANSPARENCY');
     table('APPID', h.tAppid, 2 + dynApps.length);
     rec('APPID', h.appAcad, h.tAppid, 'AcDbRegAppTableRecord', 'ACAD', 0); rec('APPID', h.appCad, h.tAppid, 'AcDbRegAppTableRecord', 'CADIQQ', 0);

@@ -541,6 +541,8 @@ impl<'a> Builder<'a> {
         let mut et: Option<f64> = None; let mut et_at = usize::MAX;
         let mut emb = 0u8; // MTEXT: 1 đã qua mã 101 (Embedded Object), 2 đã gặp mã 71 trong đó
         if kind == HATCH { self.hg.clear(); self.hg.extend(g.clone()); }
+        let mut bgc: Option<f64> = None; // HATCH: màu nền của mẫu (XDATA HATCHBACKGROUNDCOLOR, 1071 ngay sau 1001)
+        if kind == HATCH { if let Some(i) = self.hg.iter().position(|q| q.0 == 1001 && q.1.trim().is("HATCHBACKGROUNDCOLOR")) { if let Some(q) = self.hg.get(i + 1) { if q.0 == 1071 { let v = q.1.num(); if v.is_finite() { bgc = Some(v); } } } } }
         for (i, (c, v)) in g.clone().enumerate() {
             let s = slot(c);
             if emb > 0 && !common_code(c) && c < 1000 { if c == 71 && emb == 1 { emb = 2; let x = v.num().trunc(); if x != 0.0 && !x.is_nan() { return false; } } } // MTEXT nhiều cột: JS
@@ -732,7 +734,7 @@ impl<'a> Builder<'a> {
             }
             HATCH => {
                 if flip || self.hatch().is_none() { return false; }
-                if self.hat.isl != 0 { fl |= F_X1; } if self.hat.assoc { fl |= F_X2; } if !self.hat.pdef.is_empty() { fl |= F_X3; }
+                if self.hat.isl != 0 { fl |= F_X1; } if self.hat.assoc { fl |= F_X2; } if !self.hat.pdef.is_empty() { fl |= F_X3; } fl &= !F_ZV; if bgc.is_some() { fl |= F_ZV; }
             }
             _ => { // TEXT
                 if flip { return false; }
@@ -800,6 +802,7 @@ impl<'a> Builder<'a> {
             for l in &h.loops { o.u32((l.e - l.s) as u32); o.u8(l.bul as u8 | (l.f as u8) << 1); if l.f { o.u8(l.role as u8); } for p in &self.pts[l.s..l.e] { o.f64(p[0]); o.f64(p[1]); if l.bul { o.f64(p[2]); } } }
             if h.assoc { for l in &h.loops { o.u8(l.ext as u8); o.u32(l.src.len() as u32); for s in &l.src { o.str16(s); } } o.u32(h.seeds.len() as u32); for p in &h.seeds { o.f64(p.0); o.f64(p.1); } }
             if !h.pdef.is_empty() { o.u32(h.pdef.len() as u32); for l in &h.pdef { o.u32(l.len() as u32); for x in l { o.f64(*x); } } }
+            if let Some(v) = bgc { o.f64(v); }
         }
         if kind == TEXT { o.u32(ha as u32); o.u32(va as u32); o.str16(&text); }
         if kind == PLINE {

@@ -2132,6 +2132,21 @@
   /* ================= MẶT CẮT ================= */
   vars.hatchPat = 'ANSI31'; vars.hatchScale = 1; vars.hatchAng = 0; vars.hatchAssoc = true; vars.hpIsl = 1; // kiểu đảo: 0 Normal, 1 Outer, 2 Ignore (HPISLANDDETECTION)
   const ISL = ['Normal', 'Outer', 'Ignore'];
+  vars.hpSpace = 1; vars.hpDbl = false; vars.hatchBg = null; // mẫu User defined: bước nét (HPSPACE), hai chiều (HPDOUBLE); màu nền của mẫu (HPBACKGROUNDCOLOR), null: không
+  /** Hỏi góc, bước nét, hai chiều của mẫu User defined. cur: { ang (độ), space, dbl } → như cur | null */
+  function* askUser(cur) {
+    const ang = yield A('Góc của các nét', { def: cur.ang }); if (typeof ang !== 'number') return null;
+    const space = yield N('Bước nét (khoảng cách giữa các nét)', { def: cur.space }); if (typeof space !== 'number') return null;
+    if (!(space > 0)) return { bad: true };
+    const k = yield K('Tô hai chiều (thêm các nét vuông góc)?', ['Yes', 'No'], { def: cur.dbl ? 'Yes' : 'No' }); return k ? { ang, space, dbl: k === 'Yes' } : null;
+  }
+  const bgName = (c) => (c == null ? CAD.t('không') : String(c));
+  /** Hỏi màu nền của mẫu → số ACI | '#rrggbb' | null (không có) | undefined (bỏ qua, nhập sai) */
+  function* askBg(cad, cur) {
+    const t = String((yield T('Màu nền của mẫu (số ACI, R,G,B hoặc #rrggbb; dấu chấm = không có)', { def: cur == null ? '.' : String(cur) })) || '').trim(); if (!t) return undefined;
+    if (t === '.' || /^none$/i.test(t)) return null; if (/^\d{1,3}$/.test(t) && +t >= 1 && +t <= 255) return +t; const c = /^\d{1,3}$/.test(t) ? null : parseColor(t); if (c) return c; cad.print('Màu không hợp lệ.', 'err'); return undefined;
+  }
+  const isUserName = (u) => CAD.Hatch.isUser(u) || ((u === 'U' || u === 'USER') && !CAD.Hatch.PATTERNS[u]);
   /** Dung sai khe hở của đường bao (HPGAPTOL): tuỳ chọn của phần mềm, không lưu trong bản vẽ */
   const gapTol = (cad) => (cad.opt ? cad.opt.gapTol : vars.gapTol) || 0;
   function* askGap(cad) { const v = yield N('Dung sai khe hở của đường bao (0 = phải kín hẳn)', { def: gapTol(cad) }); if (typeof v !== 'number') return; if (v < 0 || v > 5000) { cad.print(CAD.t(`Phải nằm trong khoảng ${0}–${5000}.`), 'err'); return; } if (cad.opt) CAD.Options.set(cad, 'gapTol', v); else vars.gapTol = v; }
@@ -2160,7 +2175,7 @@
     const H = CAD.Hatch; let loops = []; const groups = []; let org = cad.doc.hpOrg || { x: 0, y: 0 };
     const mkH = () => {
       const h = { type: 'hatch', loops: loops.map((l) => l.map((p) => ({ ...p }))), scale: vars.hatchScale, ang: G.rad(grad ? vars.gradAng : vars.hatchAng), org: grad || !loops.length ? { x: 0, y: 0 } : orgOf(org, loops) }; if (vars.hpIsl) h.isl = vars.hpIsl;
-      if (grad) { h.pat = 'SOLID'; h.grad = Object.assign({}, vars.grad); } else H.setPattern(h, vars.hatchPat);
+      if (grad) { h.pat = 'SOLID'; h.grad = Object.assign({}, vars.grad); } else { if (H.isUser(vars.hatchPat)) H.setUser(h, { space: vars.hpSpace, dbl: vars.hpDbl }); else H.setPattern(h, vars.hatchPat); H.setBg(h, vars.hatchBg); }
       return h;
     };
     const candidates = () => {
@@ -2169,16 +2184,19 @@
     };
     const status = () => cad.print(grad
       ? `Gradient: ${vars.grad.name} (${H.GRADS[vars.grad.name] || ''}), ${vars.grad.one ? `một màu ${vars.grad.c1}, độ sáng ${G.fmt(vars.grad.tint == null ? 0.75 : vars.grad.tint, 2)}` : `màu ${vars.grad.c1} → ${vars.grad.c2}`}, góc ${vars.gradAng}°, ${vars.grad.shift ? 'lệch tâm' : 'căn giữa'}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}, kiểu đảo: ${ISL[vars.hpIsl]}.`
+      : H.isUser(vars.hatchPat) ? `Mẫu: User defined, bước nét: ${G.fmt(vars.hpSpace, 6)}, góc: ${vars.hatchAng}°, hai chiều: ${vars.hpDbl ? 'có' : 'không'}, màu nền: ${bgName(vars.hatchBg)}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}, kiểu đảo: ${ISL[vars.hpIsl]}.`
+      : vars.hatchBg != null ? `Mẫu: ${vars.hatchPat}, tỉ lệ: ${vars.hatchScale}, góc: ${vars.hatchAng}°, màu nền: ${bgName(vars.hatchBg)}, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}, kiểu đảo: ${ISL[vars.hpIsl]}.`
       : `Mẫu: ${vars.hatchPat}, tỉ lệ: ${vars.hatchScale}, góc: ${vars.hatchAng}°, liên kết: ${vars.hatchAssoc ? 'có' : 'không'}, kiểu đảo: ${ISL[vars.hpIsl]}.`);
     status();
     if (!grad) cad.print(`Mẫu có sẵn: ${Object.keys(H.PATTERNS).join(', ')}`);
-    const kws = grad ? ['Select', 'Type', 'Color', 'One', 'Angle', 'Centered', 'Associative', 'Islands', 'Gap', 'Undo'] : ['Select', 'Pattern', 'Scale', 'Angle', 'Origin', 'Associative', 'Islands', 'Gap', 'Undo'];
+    const kws = grad ? ['Select', 'Type', 'Color', 'One', 'Angle', 'Centered', 'Associative', 'Islands', 'Gap', 'Undo'] : ['Select', 'Pattern', 'usEr defined', 'Scale', 'Angle', 'Origin', 'baCkground color', 'Associative', 'Islands', 'Gap', 'Undo'];
+    const user = function* () { const o = yield* askUser({ ang: vars.hatchAng, space: vars.hpSpace, dbl: vars.hpDbl }); if (o && o.bad) cad.print('Phải lớn hơn 0.', 'err'); else if (o) { vars.hatchPat = H.USER; vars.hatchAng = o.ang; vars.hpSpace = o.space; vars.hpDbl = o.dbl; status(); } };
     for (;;) {
       const r = yield P('Chọn điểm bên trong vùng kín (Enter để kết thúc)', { keywords: kws, nosnap: true, preview: () => (loops.length ? [Object.assign(mkH(), grad ? {} : { _c: '#9fc5ff' })] : []) });
       if (r == null) break;
       if (r === 'Pattern') {
         const k = yield T(`Tên mẫu (${Object.keys(H.PATTERNS).length} mẫu, PATLOAD để nạp file .pat)`, { def: vars.hatchPat });
-        const u = String(k || '').trim().toUpperCase(); if (!u) continue;
+        const u = String(k || '').trim().toUpperCase(); if (!u) continue; if (isUserName(u)) { yield* user(); continue; }
         if (H.PATTERNS[u]) { vars.hatchPat = u; status(); } else cad.print(`Không có mẫu "${u}". Dùng PATLOAD để nạp file .pat.`, 'err');
         continue;
       }
@@ -2194,6 +2212,9 @@
       if (r === 'One') { vars.grad.one = !vars.grad.one; if (vars.grad.one && vars.grad.tint == null) vars.grad.tint = 0.75; status(); continue; }
       if (r === 'Centered') { vars.grad.shift = vars.grad.shift ? 0 : 0.25; status(); continue; }
       if (r === 'Associative') { vars.hatchAssoc = !vars.hatchAssoc; status(); continue; }
+      if (r === 'usEr defined') { yield* user(); continue; }
+      if (r === 'baCkground color') { const c = yield* askBg(cad, vars.hatchBg); if (c !== undefined) { vars.hatchBg = c; status(); } continue; }
+      if (r === 'Scale' && H.isUser(vars.hatchPat)) { const k = yield N('Bước nét (khoảng cách giữa các nét)', { def: vars.hpSpace }); if (typeof k === 'number' && k > 0) vars.hpSpace = k; continue; }
       if (r === 'Scale') { const k = yield N('Tỉ lệ mẫu', { def: vars.hatchScale }); if (typeof k === 'number' && k > 0) vars.hatchScale = k; continue; }
       if (r === 'Angle') { const k = yield A(grad ? 'Góc gradient' : 'Góc mẫu', { def: grad ? vars.gradAng : vars.hatchAng }); if (typeof k === 'number') { if (grad) vars.gradAng = k; else vars.hatchAng = k; } continue; }
       if (r === 'Gap') { yield* askGap(cad); continue; }
@@ -2223,7 +2244,7 @@
     // nằm ngay dưới đường bao của nó như AutoCAD (HPDRAWORDER = 3): không che nét biên, chữ trong vùng
     const near = new Set(groups.flatMap((g) => [...(g.src || []), ...(g.sel || []), ...(g.opt || [])]));
     cad.commit(grad ? 'GRADIENT' : 'HATCH', () => cad.doc.addAt(h, near.size ? cad.doc.entities.findIndex((e) => near.has(e.id)) : -1));
-    cad.print(`Đã tạo ${grad ? 'mặt tô gradient ' + h.grad.name : 'mặt cắt ' + h.pat}${h.assoc ? ' (liên kết)' : ''}, diện tích = ${G.fmt(E.area(h), cad.prec)}`);
+    cad.print(`Đã tạo ${grad ? 'mặt tô gradient ' + h.grad.name : 'mặt cắt ' + (H.isUser(h.pat) ? 'User defined' : h.pat)}${h.assoc ? ' (liên kết)' : ''}, diện tích = ${G.fmt(E.area(h), cad.prec)}`);
   }
   def('HATCH', ['H', 'BH', 'BHATCH'], 'Tô mặt cắt (chọn điểm trong vùng kín)', function* (cad) { yield* hatchCmd(cad, false); });
   /** Chọn đường bao mới cho mặt cắt h: điểm trong vùng kín hoặc đối tượng. → { loops, assoc } | null */
@@ -2249,9 +2270,10 @@
     const H = CAD.Hatch, doc = cad.doc; const ids = editableIds(cad, (yield S('Chọn mặt cắt cần sửa', { filter: (e) => e.type === 'hatch' })) || []).filter((id) => doc.get(id).type === 'hatch');
     if (!ids.length) { cad.print('Chưa chọn mặt cắt nào.', 'err'); return; }
     const hs = () => ids.map((id) => doc.get(id)).filter((e) => e && e.type === 'hatch'), byAll = () => new Map(doc.entities.map((e) => [e.id, e])); const lost = 'Mặt cắt không còn liên kết: các biên này không dò lại được đúng vùng đang tô.', sayN = (L) => { if (L.length > 1) cad.print(`Đã đổi ${L.length} mặt cắt.`); };
+    const user = function* (L, h) { const is = H.isUser(h.pat), o = yield* askUser({ ang: +G.deg(h.ang || 0).toFixed(6), space: is ? h.scale || 1 : vars.hpSpace, dbl: is ? H.isDbl(h) : vars.hpDbl }); if (o && o.bad) cad.print('Phải lớn hơn 0.', 'err'); else if (o) { cad.commit('HATCHEDIT', () => H.setMany(L, { pat: H.USER, dbl: o.dbl, scale: o.space, ang: G.rad(o.ang) }, doc)); sayN(L); } };
     for (;;) {
       const L = hs(); if (!L.length) return; const h = L[0], one = L.length === 1;
-      const k = yield K('Sửa mặt cắt', [...(one ? ['ADd', 'Remove', 'New boundary', 'recreate Boundary', 'ASsociate'] : []), 'DIsassociate', 'Pattern', 'Scale', 'ANgle', 'Origin', 'Islands', 'Match', 'separate Hatches'], { def: 'eXit' }); if (!k || k === 'eXit') return;
+      const k = yield K('Sửa mặt cắt', [...(one ? ['ADd', 'Remove', 'New boundary', 'recreate Boundary', 'ASsociate'] : []), 'DIsassociate', 'Pattern', 'usEr defined', 'Scale', 'ANgle', 'Origin', 'baCkground color', 'Islands', 'Match', 'separate Hatches'], { def: 'eXit' }); if (!k || k === 'eXit') return;
       if (k === 'DIsassociate') { const n = L.filter((e) => e.assoc).length; if (n) cad.commit('HATCHEDIT', () => { for (const e of L) delete e.assoc; }); cad.print(`Đã bỏ liên kết ${n} mặt cắt.`); continue; }
       if (k === 'separate Hatches') {
         const jobs = L.map((e) => [e, H.separate(e, doc)]).filter(([, x]) => x); if (!jobs.length) { cad.print('Mặt cắt chỉ có một vùng: không có gì để tách.'); continue; }
@@ -2262,15 +2284,17 @@
         } });
         cad.print(`Đã tách thành ${n} mặt cắt.`); continue;
       }
+      if (k === 'usEr defined') { yield* user(L, h); continue; }
+      if (k === 'baCkground color') { const c = yield* askBg(cad, h.bgc); if (c !== undefined) { cad.commit('HATCHEDIT', () => H.setMany(L, { bgc: c }, doc)); sayN(L); if (c != null && L.every(H.isSolid)) cad.print('Tô đặc và gradient không hiện màu nền.'); } continue; }
       if (k === 'Pattern') {
-        const u = String((yield T(`Tên mẫu (${Object.keys(H.PATTERNS).length} mẫu, PATLOAD để nạp file .pat)`, { def: h.pat })) || '').trim().toUpperCase(); if (!u) continue;
+        const u = String((yield T(`Tên mẫu (${Object.keys(H.PATTERNS).length} mẫu, PATLOAD để nạp file .pat)`, { def: h.pat })) || '').trim().toUpperCase(); if (!u) continue; if (isUserName(u)) { yield* user(L, h); continue; }
         if (!H.PATTERNS[u]) { cad.print(`Không có mẫu "${u}". Dùng PATLOAD để nạp file .pat.`, 'err'); continue; }
         cad.commit('HATCHEDIT', () => H.setMany(L, { pat: u }, doc)); sayN(L); continue;
       }
       if (k === 'Islands') { const v = yield* askIsl(h.isl); if (v != null) { cad.commit('HATCHEDIT', () => H.setMany(L, { isl: v }, doc)); cad.print(CAD.t(`Kiểu đảo: ${ISL[v]}, diện tích = ${G.fmt(L.reduce((s, e) => s + E.area(e), 0), cad.prec)}`)); sayN(L); } continue; }
       if (k === 'Origin') { const o = yield* askOrigin(h.org || { x: 0, y: 0 }); if (o) { cad.commit('HATCHEDIT', () => H.setMany(L, { org: o }, doc)); sayN(L); } continue; }
-      if (k === 'Match') { const r = yield ENT('Chọn mặt cắt nguồn (lấy mẫu, tỉ lệ, góc, gốc mẫu):', { filter: (e) => e.type === 'hatch' }); if (r) { cad.commit('HATCHEDIT', () => H.matchTo(r.e, L, doc, true)); sayN(L); } continue; }
-      if (k === 'Scale') { const v = yield N('Tỉ lệ mẫu', { def: h.scale || 1 }); if (typeof v === 'number' && v > 0) { cad.commit('HATCHEDIT', () => H.setMany(L, { scale: v }, doc)); sayN(L); } continue; }
+      if (k === 'Match') { const r = yield ENT('Chọn mặt cắt nguồn (lấy mẫu, tỉ lệ, góc, gốc mẫu, màu nền):', { filter: (e) => e.type === 'hatch' }); if (r) { cad.commit('HATCHEDIT', () => H.matchTo(r.e, L, doc, true)); sayN(L); } continue; }
+      if (k === 'Scale') { const v = yield N(H.isUser(h.pat) ? 'Bước nét (khoảng cách giữa các nét)' : 'Tỉ lệ mẫu', { def: h.scale || 1 }); if (typeof v === 'number' && v > 0) { cad.commit('HATCHEDIT', () => H.setMany(L, { scale: v }, doc)); sayN(L); } continue; }
       if (k === 'ANgle') { const v = yield A('Góc mẫu', { def: +G.deg(h.ang || 0).toFixed(6) }); if (typeof v === 'number') { cad.commit('HATCHEDIT', () => H.setMany(L, { ang: G.rad(v) }, doc)); sayN(L); } continue; }
       if (k === 'ADd') {
         const r = yield* hatchBounds(cad, h); if (!r) continue; const cur = H.polys(h), fresh = r.loops;
@@ -2313,6 +2337,9 @@
     const o = yield* askOrigin(L[0].org || { x: 0, y: 0 }); if (!o) return; cad.commit('HATCHSETORIGIN', () => CAD.Hatch.setMany(L, { org: o }, doc)); cad.print(`Đã đổi ${L.length} mặt cắt.`);
   });
   def('HPISLANDDETECTION', ['KIEUDAO'], 'Kiểu đảo của mặt cắt mới (Normal, Outer, Ignore)', function* (cad) { const v = yield* askIsl(vars.hpIsl); if (v != null) { vars.hpIsl = v; cad.print(CAD.t(`Kiểu đảo của mặt cắt mới: ${ISL[v]}.`)); } });
+  def('HPSPACE', ['BUOCNET'], 'Bước nét của mẫu tô User defined mới', function* (cad) { const v = yield N('Bước nét (khoảng cách giữa các nét)', { def: vars.hpSpace }); if (typeof v !== 'number') return; if (v > 0) vars.hpSpace = v; else cad.print('Phải lớn hơn 0.', 'err'); });
+  def('HPDOUBLE', ['HAICHIEU'], 'Mẫu tô User defined mới có tô hai chiều không', function* () { const k = yield K('Tô hai chiều (thêm các nét vuông góc)?', ['Yes', 'No'], { def: vars.hpDbl ? 'Yes' : 'No' }); if (k) vars.hpDbl = k === 'Yes'; });
+  def('HPBACKGROUNDCOLOR', ['MAUNENMAU'], 'Màu nền của mẫu tô mới', function* (cad) { const c = yield* askBg(cad, vars.hatchBg); if (c !== undefined) vars.hatchBg = c; });
   def('HPORIGIN', ['GOCMAU'], 'Gốc mẫu tô mặc định của bản vẽ', function* (cad) {
     const o = cad.doc.hpOrg || { x: 0, y: 0 }, r = yield P(CAD.t('Gốc mẫu tô hiện tại: ') + `${G.fmt(o.x, 4)}, ${G.fmt(o.y, 4)}`, { keywords: ['World zero'] });
     if (r === 'World zero' || isPt(r)) cad.commit('HPORIGIN', () => { if (isPt(r) && (r.x || r.y)) cad.doc.hpOrg = { x: r.x, y: r.y }; else delete cad.doc.hpOrg; });

@@ -349,10 +349,10 @@ impl<'a, S: Sink> Ex<'a, S> {
         }
     }
 
-    /// Họ đường của mẫu tô: tỉ lệ, góc, gốc x y, số họ; mỗi họ: số phần tử, góc (độ), gốc x y, bước dọc, bước ngang, các đoạn nét
+    /// Họ đường của mẫu tô: tỉ lệ, góc, gốc x y, hai chiều (User defined), số họ; mỗi họ: số phần tử, góc (độ), gốc x y, bước dọc, bước ngang, các đoạn nét
     fn pattern(&mut self) {
-        let (s, a, ox, oy) = (self.n(), self.n(), self.n(), self.n()); let nf = self.cnt();
-        self.r(52, deg(a)); self.r(41, s); self.w(77, 0.0); self.w(78, nf as f64); let (sa, ca) = (m::sin(a), m::cos(a));
+        let (s, a, ox, oy) = (self.n(), self.n(), self.n(), self.n()); let dbl = self.n(); let nf = self.cnt();
+        self.r(52, deg(a)); self.r(41, s); self.w(77, dbl); self.w(78, nf as f64); let (sa, ca) = (m::sin(a), m::cos(a));
         for _ in 0..nf {
             let l = self.cnt(); let end = self.i + l; let f: Vec<f64> = (0..l.max(5)).map(|i| if i < l { self.v.get(self.i + i).copied().unwrap_or(0.0) } else { f64::NAN }).collect(); self.i = end;
             let g = f[0] * PI / 180.0 + a; let (ux, uy) = (m::cos(g), m::sin(g)); let (nx, ny) = (-uy, ux); let (px, py) = (f[1] * s, f[2] * s);
