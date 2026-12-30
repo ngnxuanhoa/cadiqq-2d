@@ -500,7 +500,7 @@
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
   Object.assign(CV, { uniteAll, exact, tailSpline, growSpline, implied, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
-  Object.assign(CV, { ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
+  Object.assign(CV, { kern: call, ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */
   const uneven = (m) => { const a = Math.hypot(m[0], m[1]), b = Math.hypot(m[2], m[3]); return Math.abs(a - b) > 1e-9 * (a + b) || Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-9 * a * b; };

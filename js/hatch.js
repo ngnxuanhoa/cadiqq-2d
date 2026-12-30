@@ -146,21 +146,20 @@
   const pArea = (P) => Math.abs(G.polyArea(P)), ccw = (l) => { const P = l.map((p) => ({ x: p.x, y: p.y })); return G.polyArea(P) < 0 ? P.reverse() : P; };
   /** Khung chữ l nằm trong đa giác P bao nhiêu: 0 ngoài, 1 một phần, 2 trọn vẹn */
   const boxIn = (l, P) => { const C = ccw(l), A = pArea(C), a = pArea(clipTo(P, C)); return !(a > 1e-9 * A) ? 0 : a < A * (1 - 1e-9) ? 1 : 2; };
+  /* ---------- Phần tính bằng Rust (rust/glkern/src/hat.rs) ---------- */
+  /** Gọi việc op với các số a và các danh sách vòng; rỗng: WebAssembly chưa nạp */
+  function hat(op, a, ...lists) {
+    const g = CAD.GL && CAD.GL.GLK, X = g && g.ex; if (!X || !X.hat_run) return []; let n = 1 + a.length; for (const L of lists) { n++; for (const l of L) n += 1 + 3 * l.length; }
+    const at = X.glk_inp(n), D = new Float64Array(X.memory.buffer, at, n); D[0] = op; D.set(a, 1); let o = 1 + a.length; for (const L of lists) { D[o++] = L.length; for (const l of L) { D[o++] = l.length; for (const p of l) { D[o++] = p.x; D[o++] = p.y; D[o++] = p.b || 0; } } }
+    const m = X.hat_run(); return new Float64Array(X.memory.buffer, X.glk_out(), m).slice();
+  }
   /** Bỏ các khung chữ T khỏi vùng tô chẵn–lẻ B, lần lượt từng khung: vùng ⊕ (vùng ∩ khung). → { fill: các vòng, hit: khung có tác dụng } */
   function cutTexts(B, T) {
-    let R = B.map((l) => ({ l, P: null, b: null })); const hit = new Set();
-    for (const t of T) {
-      const C = ccw(t), A = pArea(C), cb = boxOf(C), add = []; let full = 0;
-      R = R.map((r) => {
-        if (!r.P) { r.P = loopPts(r.l); r.b = boxOf(r.P); } if (r.b.minx >= cb.maxx || r.b.maxx <= cb.minx || r.b.miny >= cb.maxy || r.b.maxy <= cb.miny) return r;
-        const c = clipTo(r.P, C), a = pArea(c); if (!(a > 1e-9 * A)) return r; if (a >= A * (1 - 1e-9)) { full ^= 1; return r; }
-        add.push({ l: c.map((p) => ({ x: p.x, y: p.y, b: 0 })) }); return r.l.some((p) => p.b) ? { l: r.P.map((p) => ({ x: p.x, y: p.y, b: 0 })), P: r.P, b: r.b } : r; // cung: tô theo cùng các đoạn đã cắt
-      });
-      if (!full && !add.length) continue; hit.add(t); if (full) R.push({ l: t }); for (const x of add) R.push(x);
-    }
-    return { fill: R.map((r) => r.l), hit };
+    const R = hat(2, [], B, T); if (!R.length) return { fill: B, hit: new Set() }; let i = 1 + R[0]; const hit = new Set(Array.from(R.subarray(1, i), (k) => T[k])), fill = [];
+    while (i < R.length) { const k = R[i++], n = R[i++]; if (k < 2) { fill.push((k ? T : B)[n]); continue; } const l = new Array(n); for (let j = 0; j < n; j++, i += 2) l[j] = { x: R[i], y: R[i + 1], b: 0 }; fill.push(l); }
+    return { fill, hit };
   }
-  const polys = (h) => { const L = fillLoops(h); return (h.af ? CAD.Curves.bentLoops(h, L) : L).map(loopPts); };
+  const rawLoops = (h) => { const L = fillLoops(h); return h.af ? CAD.Curves.bentLoops(h, L) : L; }, polys = (h) => rawLoops(h).map(loopPts);
   /** Hai vòng có cùng hình không (cung chia đoạn từ điểm đầu khác nhau: khung lệch chút ít) */
   const shape = (l) => { const b = G.bboxEmpty(); for (const p of loopPts(l)) G.bboxAdd(b, p); return { b, s: Math.abs(loopArea(l)) }; };
   const sameLoop = (x, y) => sameShape(shape(x), shape(y));
@@ -272,55 +271,16 @@
     return { org: G.rot({ x: d0.x * scale, y: d0.y * scale }, { x: 0, y: 0 }, ang), pdef: pdef.map((f) => [f[0], f[1] - d0.x, f[2] - d0.y, ...f.slice(3)]) };
   }
   /** Đoạn thẳng mẫu đã cắt theo vùng (dùng cho xuất DXF/SVG/EXPLODE) */
+  /** Các họ đường của mẫu, dạng số cho Rust: gốc, hướng, pháp tuyến, bước dọc, bước ngang, số nét, tổng dài, các nét */
+  function famsOf(fams, s, A, org) {
+    const o = [fams.length]; for (const f of fams) { const a = G.rad(f[0]) + A, ux = Math.cos(a), uy = Math.sin(a), q = G.add(org, G.rot({ x: f[1] * s, y: f[2] * s }, { x: 0, y: 0 }, A)), d = f.slice(5).map((v) => v * s); o.push(q.x, q.y, ux, uy, -uy, ux, f[3] * s, f[4] * s, d.length, d.reduce((t, v) => t + Math.abs(v), 0), ...d); } return o;
+  }
   function segments(h, limit = 200000) {
-    const pls = polys(h); const bb = bboxOf(h);
-    const lines = patternLines(h, bb); if (!lines) return [];
-    const edges = []; for (const pts of pls) for (let i = 0; i < pts.length; i++) edges.push([pts[i], pts[(i + 1) % pts.length]]);
-    const out = [];
-    for (const L of lines) {
-      const ts = [];
-      const p2 = G.add(L.base, L.u);
-      for (const [a, b] of edges) { const x = G.lineLine(L.base, p2, a, b); if (x && x.u >= 0 && x.u < 1) ts.push(x.t); }
-      ts.sort((a, b) => a - b);
-      for (let i = 0; i + 1 < ts.length; i += 2) {
-        const a = ts[i], b = ts[i + 1]; if (b - a < 1e-9) continue;
-        if (!L.dashes.length) { out.push([G.add(L.base, G.mul(L.u, a)), G.add(L.base, G.mul(L.u, b))]); }
-        else {
-          const tot = L.dashes.reduce((s, v) => s + Math.abs(v), 0); if (tot < 1e-9) continue;
-          let t = Math.floor(a / tot) * tot;
-          while (t < b && out.length < limit) {
-            for (const d of L.dashes) {
-              const len = Math.abs(d); const s0 = t, s1 = t + len; t = s1;
-              if (d >= 0 && s1 >= a && s0 <= b) {
-                const c0 = Math.max(s0, a), c1 = Math.min(d === 0 ? s0 + 1e-3 * (h.scale || 1) : s1, b);
-                if (c1 >= c0) out.push([G.add(L.base, G.mul(L.u, c0)), G.add(L.base, G.mul(L.u, c1))]);
-              }
-              if (t >= b) break;
-            }
-          }
-        }
-        if (out.length >= limit) return out;
-      }
-    }
-    return out;
+    const F = patOf(h).f; if (!F) return []; const s = h.scale || 1, R = hat(3, [30000, limit, 1e-3 * s, ...famsOf(F, s, h.ang || 0, h.org || { x: 0, y: 0 })], rawLoops(h)), out = [];
+    for (let i = 0; i < R.length; i += 4) out.push([{ x: R[i], y: R[i + 1] }, { x: R[i + 2], y: R[i + 3] }]); return out;
   }
   /** Chia vùng tô đặc thành hình thang (SOLID trong DXF R12) */
-  function trapezoids(h) {
-    const pls = polys(h); const edges = [];
-    for (const pts of pls) for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; if (Math.abs(a.y - b.y) > 1e-12) edges.push([a, b]); }
-    const ys = [...new Set(pls.flat().map((p) => p.y))].sort((a, b) => a - b);
-    const xAt = (e, y) => e[0].x + (e[1].x - e[0].x) * (y - e[0].y) / (e[1].y - e[0].y);
-    const out = [];
-    for (let i = 0; i + 1 < ys.length; i++) {
-      const y0 = ys[i], y1 = ys[i + 1]; if (y1 - y0 < 1e-12) continue; const ym = (y0 + y1) / 2;
-      const cr = edges.filter((e) => (e[0].y - ym) * (e[1].y - ym) < 0).map((e) => ({ e, xm: xAt(e, ym) })).sort((a, b) => a.xm - b.xm);
-      for (let k = 0; k + 1 < cr.length; k += 2) {
-        const A = cr[k].e, B = cr[k + 1].e; if (cr[k + 1].xm - cr[k].xm < 1e-12 * (1 + Math.abs(cr[k].xm))) continue; // hai cạnh trùng nhau
-        out.push([{ x: xAt(A, y0), y: y0 }, { x: xAt(B, y0), y: y0 }, { x: xAt(A, y1), y: y1 }, { x: xAt(B, y1), y: y1 }]);
-      }
-    }
-    return out;
-  }
+  function trapezoids(h) { const R = hat(4, [], rawLoops(h)), out = []; for (let i = 0; i < R.length; i += 6) { const [y0, y1, a, b, c, d] = R.subarray(i, i + 6); out.push([{ x: a, y: y0 }, { x: b, y: y0 }, { x: c, y: y1 }, { x: d, y: y1 }]); } return out; }
   /** Diện tích có dấu chính xác của một vòng (kể cả cung bulge) */
   const loopArea = (loop) => {
     let a = G.polyArea(loop); const n = loop.length;
@@ -331,10 +291,7 @@
     return a;
   };
   /** Diện tích vùng theo quy tắc chẵn-lẻ (vòng lồng nhau xen kẽ cộng/trừ) */
-  const areaOf = (h) => { // không trừ khung chữ, như lệnh AREA của AutoCAD
-    const L = effLoops(h).filter((l) => !isText(l)), pl = L.map(loopPts);
-    return L.reduce((s, l, i) => { const depth = pl.filter((q, j) => j !== i && inside([q], G.mid(pl[i][0], pl[i][1] || pl[i][0]))).length; return s + (depth % 2 ? -1 : 1) * Math.abs(loopArea(l)); }, 0);
-  };
+  const areaOf = (h) => hat(1, [], effLoops(h).filter((l) => !isText(l)))[0] || 0; // không trừ khung chữ, như lệnh AREA của AutoCAD
   const bboxOf = (h) => { const b = G.bboxEmpty(); for (const pts of polys(h)) for (const p of pts) G.bboxAdd(b, p); return b; };
 
   /* ---------- Vẽ lên canvas (không gian thế giới) ---------- */
@@ -855,31 +812,11 @@
     return g > T && isFinite(g) ? g * 1.001 : 0;
   }
   /** Một điểm nằm trong vùng (vòng ngoài trừ các đảo): giữa đoạn trong dài nhất trên vài đường quét ngang */
-  function interiorPoint(region) {
-    const P = region[0]; let y0 = Infinity, y1 = -Infinity; for (const p of P) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-    let best = null, bw = 0;
-    for (const f of [0.5, 0.3, 0.7, 0.15, 0.85, 0.42, 0.58]) {
-      const y = y0 + (y1 - y0) * f; const xs = [];
-      for (const pts of region) for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; if ((a.y > y) !== (b.y > y)) xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y)); }
-      xs.sort((a, b) => a - b);
-      for (let k = 0; k + 1 < xs.length; k += 2) { const w = xs[k + 1] - xs[k]; const q = { x: (xs[k] + xs[k + 1]) / 2, y }; if (w > bw && inside(region, q)) { bw = w; best = q; } }
-    }
-    return best;
-  }
+  const ptOf = (R) => (R.length ? { x: R[0], y: R[1] } : null), interiorPoint = (region) => ptOf(hat(5, [], region));
   /** Điểm trong vùng cách xa mọi cạnh nhất trong các đường quét ngang (điểm đánh dấu không được nằm sát cạnh) */
-  function clearPoint(region) {
-    const P = region[0]; let y0 = Infinity, y1 = -Infinity, best = null, bd = 0; for (const p of P) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-    for (const f of [0.5, 0.3, 0.7, 0.137, 0.863, 0.419, 0.581, 0.041, 0.959, 0.227, 0.773]) {
-      const y = y0 + (y1 - y0) * f, xs = []; for (const pts of region) for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; if ((a.y > y) !== (b.y > y)) xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y)); }
-      xs.sort((a, b) => a - b); for (let k = 0; k + 1 < xs.length; k += 2) { const q = { x: (xs[k] + xs[k + 1]) / 2, y }; let d = (xs[k + 1] - xs[k]) / 2; if (d <= bd) continue; for (const pts of region) for (let j = 0; j < pts.length && d > bd; j++) d = Math.min(d, G.distToSeg(q, pts[j], pts[(j + 1) % pts.length])); if (d > bd) { bd = d; best = q; } }
-    }
-    return best;
-  }
+  const clearPoint = (region) => ptOf(hat(6, [], region));
   /** Vòng nào nằm trong vòng nào: with[i] = các vòng bao quanh vòng i */
-  function nesting(pls) {
-    const ar = pls.map((p) => Math.abs(loopArea(p.map((q) => ({ x: q.x, y: q.y, b: 0 }))))), ip = pls.map((p) => interiorPoint([p]) || p[0]);
-    return pls.map((_, i) => pls.map((_, j) => j).filter((j) => j !== i && (ar[j] > ar[i] || (ar[j] === ar[i] && j < i)) && inside([pls[j]], ip[i])));
-  }
+  function nesting(pls) { const R = hat(0, [], pls); let i = 0; return pls.map(() => { const n = R[i++] || 0; return Array.from(R.subarray ? R.subarray(i, (i += n)) : []); }); }
   /** Dựng liên kết từ đối tượng nguồn của từng vòng (per[i]). Vòng do đúng một đối tượng kín tạo nên → "chọn đối tượng";
    *  còn lại → "chọn điểm" bên trong vùng (điểm gợi ý sds nếu hợp lệ) */
   function assocFrom(e, per, sds, byId, doc) {
@@ -923,7 +860,7 @@
   }
   const srcMap = (h, doc) => { const a = h.assoc, m = new Map(); if (a) for (const id of [...srcIds(a), ...(a.opt || [])]) { const e = doc.index.get(id); if (e) m.set(id, e); } return m; };
   /** Diện tích có dấu theo luật chẵn–lẻ: tổng các vòng, vòng nằm ở bậc lẻ trừ đi */
-  const netArea = (all) => { const loops = all.filter((l) => !isText(l)), pls = loops.map(loopPts), N = nesting(pls); return loops.reduce((s, l, i) => s + (N[i].length % 2 ? -1 : 1) * Math.abs(loopArea(l)), 0); };
+  const netArea = (all) => hat(8, [], all.filter((l) => !isText(l)))[0] || 0;
   /** Dò lại từ các biên có ra đúng vùng đang tô không */
   function linkOk(h, byId, doc) {
     const want = netArea(h.loops), L = rebuildLoops({ loops: h.loops, isl: h.isl, assoc: JSON.parse(JSON.stringify(h.assoc)) }, byId, doc);
@@ -1032,5 +969,5 @@
     return res;
   }
 
-  CAD.Hatch = { sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

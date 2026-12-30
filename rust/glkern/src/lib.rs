@@ -8,7 +8,9 @@
 #![allow(static_mut_refs)]
 
 mod crv;
+mod dynb;
 mod ext;
+mod hat;
 mod geo;
 mod hb;
 mod off;
@@ -46,6 +48,21 @@ pub extern "C" fn off_pline() -> i32 { unsafe { off::offset(&INP, &mut OUT); OUT
 #[no_mangle]
 pub extern "C" fn off_curve() -> i32 { unsafe { crv::offset(&INP, &mut OUT, &mut OFF_SRC); OUT.len() as i32 } }
 static mut OFF_SRC: Option<crv::Src> = None;
+
+/// Mặt cắt, elip (xem hat.rs); đồ thị khối động (xem dynb.rs)
+#[no_mangle]
+pub extern "C" fn hat_run() -> i32 { unsafe { hat::run(&INP, &mut OUT); OUT.len() as i32 } }
+#[no_mangle]
+pub extern "C" fn dyn_run() -> i32 { unsafe { dynb::run(&INP, &mut OUT); OUT.len() as i32 } }
+static mut POLY: Vec<f64> = Vec::new();
+/// Các vòng (x y b) ở vùng nhập → chia cung, giữ lại cho hat_tris / hat_pats; trả về tổng số điểm
+#[no_mangle]
+pub extern "C" fn hat_loops() -> i32 { unsafe { hat::flat(&INP, &mut POLY) as i32 } }
+#[no_mangle]
+pub extern "C" fn hat_tris() -> i32 { unsafe { OUT.clear(); fill_tris(&POLY, &mut OUT) } }
+/// Như glk_pat_segs, vùng nhập chỉ có các họ đường
+#[no_mangle]
+pub extern "C" fn hat_pats(max_lines: f64, limit: f64, dot: f64) -> i32 { unsafe { INP.extend_from_slice(&POLY); pat_segs(&INP, &mut OUT, &mut EDGES, &mut START, &mut US, max_lines, limit, dot) } }
 
 /// Dò đường bao kín quanh điểm (xem hb.rs). Vùng nhập/xuất: glk_inp / glk_out
 #[no_mangle]

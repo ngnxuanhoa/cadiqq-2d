@@ -107,6 +107,8 @@
     for (let i = 0; i < K.length; i++) D[o++] = K[i];
     const m = X.glk_spline(tol); return Array.from(new Float64Array(X.memory.buffer, X.glk_out(), m));
   }
+  /** Elip lấy mẫu rồi rút gọn theo sai số (Rust: hat.rs) */
+  const ellPts = (e, tol) => { const CV = CAD.Curves, A = CV.eAxes(e), R = CV.kern([7, e.c.x, e.c.y, A.u.x, A.u.y, A.a, A.b, e.t1 || 0, CV.eSweep(e), tol], 'hat_run'); return R.length ? R : simplify(CV.curvePts(e), tol); };
   /** Các đường gấp khúc [x0,y0,x1,y1,...] của đối tượng đơn giản, sai số dây cung ≤ tol (đơn vị thế giới) */
   function tess(e, tol) {
     switch (e.type) {
@@ -115,7 +117,7 @@
       case 'arc': { const o = []; arcPts(o, e.c, e.r, e.a1, G.sweep(e.a1, e.a2), tol); return [o]; }
       case 'spline': return [splinePts(e, tol)];
       case 'region': return E.regionPls(e).flatMap((q) => tess(q, tol)); // vùng: từng vòng như đa tuyến kín
-      case 'ellipse': { const a = Math.hypot(e.maj.x, e.maj.y); if (tol > 0 && 2.01 * Math.max(a, Math.abs(a * e.ratio)) < tol) { const [p, q] = CAD.Curves.eEnds(e); return [[p.x, p.y, q.x, q.y]]; } return [simplify(CAD.Curves.curvePts(e), tol)]; } // nhỏ hơn sai số: rút gọn kiểu gì cũng chỉ còn hai đầu
+      case 'ellipse': { const a = Math.hypot(e.maj.x, e.maj.y); if (tol > 0 && 2.01 * Math.max(a, Math.abs(a * e.ratio)) < tol) { const [p, q] = CAD.Curves.eEnds(e); return [[p.x, p.y, q.x, q.y]]; } return [ellPts(e, tol)]; } // nhỏ hơn sai số: rút gọn kiểu gì cũng chỉ còn hai đầu
       case 'pline': {
         const segs = E.plineSegs(e); const out = []; let cur = null, lx = NaN, ly = NaN;
         if (!segs.length && e.pts && e.pts.length) return [[e.pts[0].x, e.pts[0].y, e.pts[0].x, e.pts[0].y]];
@@ -257,6 +259,14 @@
     for (const P of pls) { D[o++] = P.length; for (const p of P) { D[o++] = p.x; D[o++] = p.y; } }
     const m = X.glk_pat_segs(maxLines, limit, 1e-3 * sc); if (m < 0) return null;
     return new Float64Array(X.memory.buffer, X.glk_out(), m).slice(); // chép ra (bộ nhớ WASM dùng lại ở lần gọi sau)
+  }
+  /** Mặt cắt làm trọn trong Rust: vòng biên → chia cung → tam giác, đường mẫu. null: chưa nạp / toạ độ hỏng → từng bước như cũ */
+  function hatchRS(h) {
+    const X = GLK.ex; if (!X || !GLK.use || !X.hat_loops) return null; const H = CAD.Hatch, L = H.rawLoops(h); let n = 1; for (const l of L) n += 1 + 3 * l.length;
+    const D = new Float64Array(X.memory.buffer, X.glk_inp(n), n); let o = 0; D[o++] = L.length; for (const l of L) { D[o++] = l.length; for (const p of l) { D[o++] = p.x; D[o++] = p.y; D[o++] = p.b || 0; } }
+    const np = X.hat_loops(); if (!np || np > 200000) return { np }; const m = X.hat_tris(); if (m < 0) return null; const copy = (k) => new Float64Array(X.memory.buffer, X.glk_out(), k).slice(), tri = copy(m);
+    // gọi ngay sau đó: Rust còn giữ các vòng vừa chia
+    return { np, tri, segs: (maxLines = 20000, limit = 200000) => { const F = H.patOf(h).f; if (!F) return []; const s = h.scale || 1, a = H.famsOf(F, s, h.ang || 0, h.org || { x: 0, y: 0 }); new Float64Array(X.memory.buffer, X.glk_inp(a.length), a.length).set(a); const k = X.hat_pats(maxLines, limit, 1e-3 * s); return k < 0 ? null : copy(k); } };
   }
   function patSegs(h, pls, maxLines = 20000, limit = 200000) {
     const H = CAD.Hatch; const fams = H.patOf(h).f; if (!fams) return [];
@@ -970,11 +980,11 @@
       const H = CAD.Hatch; const self = { hsegs: hsegs0 };
       const prepHatch = (h) => {
         if (!FILL || (h.grad && !this.img) || h.wipe || !h.loops || !h.loops.length) return null; // vùng che: Canvas2D vẽ màu nền
-        const pls = H.polys(h); let np = 0; for (const p of pls) np += p.length; if (!np || np > 200000) return null;
-        const tri = fillTris(pls); if (h.grad) { const g = H.gradSpec(h); if (g) return { tri, sp: 0, segs: null, g }; }
+        const q = hatchRS(h), pls = q ? null : H.polys(h); let np = q ? q.np : 0; if (!q) for (const p of pls) np += p.length; if (!np || np > 200000) return null;
+        const tri = q ? q.tri : fillTris(pls); if (h.grad) { const g = H.gradSpec(h); if (g) return { tri, sp: 0, segs: null, g }; }
         if (H.isSolid(h)) return { tri, sp: 0, segs: null };
         const sp = Math.min(H.minSpacing(h), 1e30); if (!(sp > 0)) return null;
-        const segs = patSegs(h, pls); if (!segs || self.hsegs + segs.length / 4 > HSEG_MAX) return null;
+        const segs = q ? q.segs() : patSegs(h, pls); if (!segs || self.hsegs + segs.length / 4 > HSEG_MAX) return null;
         self.hsegs += segs.length / 4; return { tri, sp, segs };
       };
       const putHatch = (h, job, owner) => {
