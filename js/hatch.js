@@ -21,13 +21,23 @@
     'AR-CONC': { d: 'Bê tông (đơn giản)', f: [[50, 0, 0, 4.12, -5.89, 0.76, -7.13], [355, 0, 0, -2.5, 6.15, 0.6, -5.85], [100.45, 0.75, -0.07, 5.26, 6.94, 0.64, -6.21], [46.2, 0, 2, 6.1, -6.4, 0.53, -6], [96.7, 0.3, 2.4, 4.5, 8.7, 0.45, -8.3]] },
   };
   const BUILTIN = new Set(Object.keys(PATTERNS));
+  /* Loại của mẫu tô (mã 76): 0 User defined, 1 có sẵn, 2 Custom. h.cst = true: Custom, tức mẫu của tệp .pat riêng.
+     STD: tên trong acad.pat, acadiso.pat của AutoCAD 2027; nạp qua PATLOAD thì vẫn là mẫu có sẵn, như AutoCAD ghi */
+  const ISO = '02 03 04 05 06 07 08 09 10 11 12 13 14 15'.split(' ').map((n) => `ACAD_ISO${n}W100`);
+  const STD = new Set([...BUILTIN, ...ISO, ...('ANGLE ANSI35 ANSI36 AR-B816 AR-B816C AR-B88 AR-BRELM AR-BRSTD AR-HBONE AR-PARQ1 AR-RROOF AR-RSHKE AR-SAND BOX BRASS BRSTONE CLAY CORK DASH DOLMIT ESCHER FLEX GOST_GLASS GOST_WOOD GOST_GROUND '
+    + 'GRASS GRATE GRAVEL HEX HONEY HOUND INSUL JIS_LC_20 JIS_LC_20A JIS_LC_8 JIS_LC_8A JIS_RC_10 JIS_RC_15 JIS_RC_18 JIS_RC_30 JIS_STN_1E JIS_STN_2.5 JIS_WOOD MUDST NET3 PLAST PLASTI SACNCR SQUARE STARS STEEL SWAMP TRANS TRIANG ZIGZAG').split(' ')]);
+  const setCst = (h, on) => { if (on) h.cst = true; else delete h.cst; return h; };
+  const patType = (h) => (isSolid(h) ? 1 : isUser(h.pat) ? 0 : h.cst ? 2 : 1);
+  /** Tệp do bản trước 1.6.101 ghi (dữ liệu riêng j không có cst): mẫu .pat bị ghi là mẫu có sẵn. Tên không phải của AutoCAD: Custom */
+  const cstTo = (h) => (h.cst ? { cst: 1 } : h.pdef && !isUser(h.pat) && !STD.has(String(h.pat || '').toUpperCase()) ? { cst: 0 } : {}); // dữ liệu riêng ghi vào tệp; mẫu của AutoCAD: khỏi ghi
+  const cstFrom = (h, j) => (j.cst == null && j.pdef && !isUser(h.pat) && !isSolid(h) && !STD.has(String(h.pat || '').toUpperCase()) ? setCst(h, true) : h);
   /* Mẫu do người dùng đặt bước nét (User defined của AutoCAD: tên _USER, mã 76 = 0): scale = bước nét, một họ đường (hai chiều: thêm họ vuông góc) */
   const USER = '_USER', isUser = (p) => /^_U(SER)?$/i.test(String(p || '')), userFams = (dbl) => (dbl ? [[0, 0, 0, 0, 1], [90, 0, 0, 0, 1]] : [[0, 0, 0, 0, 1]]);
   const isDbl = (h) => isUser(h.pat) && !!h.pdef && h.pdef.length === 2;
   /** Đổi sang mẫu User defined. o: { dbl, space, ang (rad) }, thiếu mục nào thì giữ như cũ */
   const setUser = (h, o = {}) => {
     const was = isUser(h.pat), dbl = o.dbl == null ? (was ? isDbl(h) : !!hv('hpDbl', false)) : !!o.dbl; if (!was) h.scale = hv('hpSpace', 1);
-    h.pat = USER; h.pdef = userFams(dbl); delete h.grad; if (o.space > 0) h.scale = o.space; if (typeof o.ang === 'number') h.ang = o.ang; return h;
+    h.pat = USER; h.pdef = userFams(dbl); delete h.grad; delete h.cst; if (o.space > 0) h.scale = o.space; if (typeof o.ang === 'number') h.ang = o.ang; return h;
   };
   const hv = (k, d) => { const V = CAD.Commands && CAD.Commands.vars; return V && V[k] != null ? V[k] : d; };
   /* Màu nền của mẫu tô: h.bgc = số ACI 1–255 | '#rrggbb', không có: trong suốt. AutoCAD lưu ở XDATA HATCHBACKGROUNDCOLOR, mã 1071: 0xC3 + số ACI, 0xC2 + RGB */
@@ -45,6 +55,7 @@
   const setPattern = (h, name) => {
     const k = String(name || 'ANSI31').toUpperCase(); if (isUser(k)) return setUser(h); if (isUser(h.pat)) h.scale = hv('hatchScale', 1); h.pat = k; // bước nét không phải là tỉ lệ delete h.grad;
     const P = PATTERNS[k]; if (P && P.user && P.f) h.pdef = P.f.map((x) => x.slice()); else if (P) delete h.pdef;
+    if (P) setCst(h, P.user && P.f && !STD.has(k));
     return h;
   };
 
@@ -949,7 +960,7 @@
   /** Đổi nhiều thuộc tính của các mặt cắt L cùng lúc. o: pat, dbl (hai chiều, mẫu User defined), bgc (màu nền, null: bỏ), scale, ang (rad), org ({x}, {y}, {x,y} hoặc {c: góc khung biên của từng mặt cắt}), isl, grad, assoc: false */
   function setMany(L, o, doc) {
     for (const e of L) {
-      if (e.type !== 'hatch') continue; if (o.pat) { delete e.grad; setPattern(e, o.pat); } if (o.dbl != null && isUser(e.pat)) setUser(e, { dbl: o.dbl }); if (o.bgc !== undefined) setBg(e, o.bgc); if (o.grad) { e.grad = Object.assign({}, o.grad); e.pat = 'SOLID'; delete e.pdef; }
+      if (e.type !== 'hatch') continue; if (o.pat) { delete e.grad; setPattern(e, o.pat); } if (o.dbl != null && isUser(e.pat)) setUser(e, { dbl: o.dbl }); if (o.bgc !== undefined) setBg(e, o.bgc); if (o.grad) { e.grad = Object.assign({}, o.grad); e.pat = 'SOLID'; delete e.pdef; delete e.cst; }
       if (o.scale > 0) e.scale = o.scale; if (typeof o.ang === 'number') e.ang = o.ang; if (o.org) { const g = e.org || { x: 0, y: 0 }; e.org = o.org.c ? cornerOf(e.loops, o.org.c) : { x: o.org.x == null ? g.x : o.org.x, y: o.org.y == null ? g.y : o.org.y }; }
       if (o.isl != null) setIsl(e, o.isl); if (o.assoc === false) delete e.assoc; if (doc && doc.touch) doc.touch(e);
     }
@@ -957,7 +968,7 @@
   /** Mẫu tô của mặt cắt nguồn cho các mặt cắt L: mẫu (kể cả mẫu kèm bản vẽ), gradient, tỉ lệ, góc; org: cả gốc mẫu */
   function matchTo(src, L, doc, org) {
     for (const e of L) {
-      if (e === src || e.type !== 'hatch') continue; setBg(e, src.bgc); e.pat = src.pat; for (const k of ['pdef', 'grad']) if (src[k]) e[k] = JSON.parse(JSON.stringify(src[k])); else delete e[k];
+      if (e === src || e.type !== 'hatch') continue; setBg(e, src.bgc); e.pat = src.pat; for (const k of ['pdef', 'grad', 'cst']) if (src[k]) e[k] = JSON.parse(JSON.stringify(src[k])); else delete e[k];
       for (const k of ['scale', 'ang']) if (src[k] == null) delete e[k]; else e[k] = src[k]; if (org) e.org = Object.assign({ x: 0, y: 0 }, src.org); if (doc && doc.touch) doc.touch(e);
     }
   }
@@ -1022,5 +1033,5 @@
     return res;
   }
 
-  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, USER, isUser, isDbl, userFams, setUser, bgIn, bgRaw, setBg, hasBg, bgEnt, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, sharing, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, USER, isUser, isDbl, userFams, setUser, setCst, patType, cstTo, cstFrom, bgIn, bgRaw, setBg, hasBg, bgEnt, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, sharing, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

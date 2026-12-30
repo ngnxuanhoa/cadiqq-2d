@@ -161,6 +161,7 @@
             const D = new Array(u32()); for (let i = 0; i < D.length; i++) { const l = D[i] = new Array(u32()); for (let k = 0; k < l.length; k++) l[k] = f64(); l[0] = +l[0].toFixed(8); }
             o.pdef = D; const q = CAD.Hatch.splitOrigin(pat, D, scale, ang); if (q) { o.org = q.org; o.pdef = q.pdef; } // gốc mẫu tách khỏi định nghĩa
           }
+          if (fl & 16384) CAD.Hatch.setCst(o, !CAD.Hatch.isUser(pat)); // mẫu Custom
           if (fl & 8192) CAD.Hatch.setBg(o, CAD.Hatch.bgIn(f64())); // màu nền
           break;
         }

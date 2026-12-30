@@ -92,7 +92,7 @@ const LINE: u8 = 0; const CIRCLE: u8 = 1; const ARC: u8 = 2; const PLINE: u8 = 3
 const F_H: u16 = 1; const F_COLOR: u16 = 2; const F_LT: u16 = 4; const F_LW: u16 = 8; const F_TR: u16 = 16; const F_LTS: u16 = 32; const F_Z: u16 = 64; const F_ET: u16 = 128; const F_PAPER: u16 = 256; const F_VID: u16 = 512;
 /// riêng của từng loại
 const F_X1: u16 = 1024; const F_X2: u16 = 2048; const F_X3: u16 = 4096;
-/// đa tuyến: có cao độ từng đỉnh; bản ghi gốc là POLYLINE
+/// đa tuyến: có cao độ từng đỉnh; bản ghi gốc là POLYLINE. HATCH: có màu nền (F_ZV), mẫu Custom (F_OLD)
 const F_ZV: u16 = 8192; const F_OLD: u16 = 16384;
 
 /// Các mã cần giá trị gặp đầu tiên → ô trong bảng
@@ -128,7 +128,7 @@ impl<'a> Sink<'a> for Nul { fn out(&mut self) -> &mut Out { &mut self.0 } fn nam
 /// Vòng của mặt cắt: [đầu, cuối) trong pts, vai trò, có đoạn cong
 struct Loop { s: usize, e: usize, role: i32, f: bool, bul: bool, ext: bool, src: Vec<Vec<u16>> }
 #[derive(Default)]
-struct Hat { loops: Vec<Loop>, pat: Vec<u16>, assoc: bool, scale: f64, ang: f64, isl: i32, seeds: Vec<(f64, f64)>, pdef: Vec<Vec<f64>> }
+struct Hat { loops: Vec<Loop>, pat: Vec<u16>, assoc: bool, scale: f64, ang: f64, isl: i32, cst: bool, seeds: Vec<(f64, f64)>, pdef: Vec<Vec<f64>> }
 
 /// Math.round của JS
 fn js_round(x: f64) -> f64 { let f = x.floor(); if x - f >= 0.5 { f + 1.0 } else { f } }
@@ -506,6 +506,7 @@ impl<'a> Builder<'a> {
         let st = match from(75) { Some(k) => small(g[k].1.num())?, None => 0 }; let isl = if st == 1 || st == 2 { st } else { 0 };
         let known = isl != 0 && loops.iter().any(|l| l.role == 1) && (st == 2 || loops.len() == 1 || loops.iter().any(|l| l.role == 16));
         for l in loops.iter_mut() { l.f = l.role & 8 != 0 || known; }
+        let cst = !solid && match from(76) { Some(k) => g[k].1.num().trunc() == 2.0, None => false }; // mẫu Custom (tệp .pat riêng)
         let mut seeds = Vec::new(); let assoc = assoc && loops.iter().any(|l| !l.src.is_empty());
         if assoc { if let Some(k) = from(98) { let ns = small(g[k].1.num())?; let mut q = k + 1; for _ in 0..ns { while q < g.len() && g[q].0 != 10 { q += 1; } if q + 1 >= g.len() { break; } seeds.push((g[q].1.num(), g[q + 1].1.num())); q += 2; } } }
         else { for l in loops.iter_mut() { l.src.clear(); } }
@@ -524,7 +525,7 @@ impl<'a> Builder<'a> {
                 pdef.push(l);
             }
         } }
-        self.hat = Hat { loops, pat: if solid { "SOLID".encode_utf16().collect() } else { up16(&pat.units()) }, assoc, scale, ang, isl, seeds, pdef };
+        self.hat = Hat { loops, pat: if solid { "SOLID".encode_utf16().collect() } else { up16(&pat.units()) }, assoc, scale, ang, isl, cst, seeds, pdef };
         Some(())
     }
 
@@ -734,7 +735,7 @@ impl<'a> Builder<'a> {
             }
             HATCH => {
                 if flip || self.hatch().is_none() { return false; }
-                if self.hat.isl != 0 { fl |= F_X1; } if self.hat.assoc { fl |= F_X2; } if !self.hat.pdef.is_empty() { fl |= F_X3; } fl &= !F_ZV; if bgc.is_some() { fl |= F_ZV; }
+                if self.hat.isl != 0 { fl |= F_X1; } if self.hat.assoc { fl |= F_X2; } if !self.hat.pdef.is_empty() { fl |= F_X3; } fl &= !F_ZV; if bgc.is_some() { fl |= F_ZV; } if self.hat.cst { fl |= F_OLD; }
             }
             _ => { // TEXT
                 if flip { return false; }

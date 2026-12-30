@@ -775,7 +775,7 @@
           const HT = CAD.Hatch;
           const kind = h('select'); kind.append(h('option', { value: 'pat' }, 'Mẫu mặt cắt'), h('option', { value: 'grad' }, 'Gradient (chuyển màu)')); kind.value = e.grad ? 'grad' : 'pat';
           kind.addEventListener('change', () => app.commit('PROPS', () => {
-            if (kind.value === 'grad') { e.grad = Object.assign({}, CAD.Commands.vars.grad); e.pat = 'SOLID'; delete e.pdef; } else HT.setPattern(e, CAD.Commands.vars.hatchPat || 'ANSI31');
+            if (kind.value === 'grad') { e.grad = Object.assign({}, CAD.Commands.vars.grad); e.pat = 'SOLID'; delete e.pdef; delete e.cst; } else HT.setPattern(e, CAD.Commands.vars.hatchPat || 'ANSI31');
           })); row('Kiểu tô', kind);
           if (e.grad) {
             const gs = h('select'); for (const [k, v] of Object.entries(HT.GRADS)) gs.append(h('option', { value: k }, `${k} — ${v}`)); gs.value = e.grad.name || 'LINEAR';

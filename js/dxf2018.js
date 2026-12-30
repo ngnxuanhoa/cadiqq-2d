@@ -974,7 +974,7 @@
             cur.num(ext); cur.num(eg ? 1 : 0); cur.num(srcH.length); cur.num(l.length); for (const x of srcH) cur.str(x);
             for (const p of l) { cur.p2(p); cur.num(p.b || 0); }
           });
-          wi(75, e.isl || 0); wi(76, HT.isUser(e.pat) ? 0 : 1);
+          wi(75, e.isl || 0); wi(76, HT.patType(e));
           if (!solid) {
             const s = e.scale || 1, A = e.ang || 0, org = e.org || { x: 0, y: 0 };
             cur.op(O.PATTERN); cur.num(s); cur.num(A); cur.p2(org); cur.num(HT.isDbl(e) ? 1 : 0); cur.num(P.f.length); for (const f of P.f) { cur.num(f.length); for (const x of f) cur.num(x); }
@@ -987,7 +987,7 @@
             w(470, String(g.name || 'LINEAR').toUpperCase());
           }
           const x = {};
-          if (P && !HT.isUser(e.pat) && (!HT.PATTERNS[String(e.pat || '').toUpperCase()] || P.user)) x.pdef = P.f;
+          if (P && !HT.isUser(e.pat) && (!HT.PATTERNS[String(e.pat || '').toUpperCase()] || P.user)) Object.assign(x, { pdef: P.f }, HT.cstTo(e));
           if (e.grad) x.grad = e.grad;
           if (e.bgc != null) { w(1001, 'HATCHBACKGROUNDCOLOR'); wi(1071, HT.bgRaw(e.bgc)); w(1000, ''); w(1000, ''); bgAny = true; } // màu nền của mẫu, như AutoCAD ghi
           const byId = hatchIds.get(e);

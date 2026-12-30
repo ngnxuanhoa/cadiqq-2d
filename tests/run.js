@@ -5795,6 +5795,30 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     for (const k of Object.keys(V)) if (!(k in keep)) delete V[k]; Object.assign(V, keep);
   }
+  // 1.6.101: mẫu tô từ tệp .pat là loại Custom (mã 76 = 2)
+  {
+    console.log('— 1.6.101: mẫu .pat ghi thành Custom');
+    const H = CAD.Hatch, sq = (x) => [[x, 0], [x + 100, 0], [x + 100, 100], [x, 100]].map(([a, b]) => ({ x: a, y: b, b: 0 })), use = (d) => { CAD.curDoc = ctx.CAD.curDoc = d; return d; }, doc = () => use(new CAD.Doc());
+    const names = H.addPatterns(H.parsePat('*ZZMAU, thu\n30, 0,0, 2,5, 6,-2\n120, 1,0, 0,8\n*AR-HBONE, co san\n45, 0,0, 4,4, 12,-4\n'), 'thu.pat', false); ok(names.length === 2, 'nạp tệp .pat');
+    const mk = (d, x, p, o) => d.add(Object.assign(H.setPattern({ type: 'hatch', layer: '0', loops: [sq(x)], scale: 2, ang: 0.3, org: { x: 3, y: 7 } }, p), o));
+    const d = doc(); mk(d, 0, 'ZZMAU'); mk(d, 200, 'AR-HBONE'); mk(d, 400, 'ANSI31'); mk(d, 600, '_USER'); mk(d, 800, 'SOLID'); mk(d, 1000, 'ZZMAU', { bgc: 3, isl: 1 }); const want = [2, 1, 1, 0, 1, 2], kinds = (q) => q.model.filter((e) => e.type === 'hatch').map(H.patType), same = (q) => kinds(q).join() === want.join(); ok(same(d), 'loại mẫu: Custom, có sẵn, User defined');
+    const { segments } = H, F = { R12: (q) => CAD.DXF.save(q, { version: 'R12' }), 2018: (q) => CAD.DXF.save2018(q) }; for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) F[v] = (q) => CAD.DWG.write(q, { version: v });
+    const bad = []; for (const [k, f] of Object.entries(F)) { let q = d; for (let i = 1; i < 3; i++) { use(q); const b = f(q); q = doc(); CAD.DXF.load(q, b); if (!same(q) || q.model.some((e, j) => !H.isSolid(e) && segments(e).length !== segments(d.model[j]).length)) bad.push(k + ' lần ' + i); } } ok(!bad.length, 'lưu và đọc lại hai lần giữ đúng loại, đúng nét ' + bad.join());
+    use(d); const s = CAD.DXF.save2018(d).replace(/\r/g, ''), codes = (t) => [...t.replace(/\n +/g, '\n').matchAll(/\nAcDbHatch\n[\s\S]*?\n75\n\d+\n76\n(\d)\n/g)].map((m) => +m[1]); ok(codes(s).join() === want.join(), 'mã 76 trong DXF ' + codes(s).join());
+    { // tệp của phần mềm khác: không có dữ liệu riêng của CADIQQ, cả hai đường đọc
+      const strip = (h) => { const L = h.split('\n'), o = []; for (let i = 0; i + 1 < L.length; i += 2) { if (L[i].trim() === '1001' && L[i + 1].trim() === 'CADIQQ') { while (i + 3 < L.length && +L[i + 2] >= 1000 && L[i + 2].trim() !== '1001') i += 2; continue; } o.push(L[i], L[i + 1]); } return o.join('\n') + '\n'; };
+      const t = strip(s); ok(!/\n1001\nCADIQQ\n/.test(t.replace(/\n +/g, '\n')), 'đã bỏ dữ liệu riêng'); const q = doc(); CAD.DXF.load(q, t); ok(same(q), 'DXF của phần mềm khác: đọc từ mã 76 ' + kinds(q).join());
+      const w = CAD.DWG.write(q, { version: 'AC1032' }), q2 = doc(); CAD.DXF.load(q2, w); ok(same(q2), 'ghi lại thành DWG');
+      const e = doc(); mk(e, 0, 'ANSI31', { cst: true }); const b = CAD.DWG.write(e, { version: 'AC1032' }), r = doc(); CAD.DXF.load(r, b); ok(r.model[0].cst === true && r.model[0].pat === 'ANSI31', 'bộ đọc Rust: Custom trùng tên mẫu có sẵn');
+    }
+    { // tệp của bản trước: mẫu .pat bị ghi 76 = 1, dữ liệu riêng không có cst
+      const h = (p, o) => H.cstFrom(Object.assign({ pat: p }, o), { pdef: [[0, 0, 0, 0, 1]] }); ok(h('ZZMAU').cst === true && !h('AR-HBONE').cst && !h('ANSI31').cst && !h('_USER').cst && !h('SOLID').cst, 'tệp bản trước: mẫu .pat thành Custom, mẫu AutoCAD giữ nguyên'); ok(!H.cstFrom({ pat: 'LA' }, { pdef: [[0, 0, 0, 0, 1]], cst: 0 }).cst && !H.cstFrom({ pat: 'LA' }, {}).cst, 'mẫu lạ ghi là có sẵn: giữ nguyên');
+    }
+    { // đổi mẫu, chép, lật
+      const e = doc(), a = mk(e, 0, 'ZZMAU'), b = mk(e, 200, 'ANSI31'); H.matchTo(a, [b], e); ok(b.cst === true, 'chép thuộc tính'); ok(E.mirrorHatch(E.clone(a), [-1, 0, 0, 1, 0, 0]).cst === true, 'soi gương vẫn là Custom'); H.setPattern(b, 'NET'); ok(!('cst' in b) && !b.pdef, 'về mẫu có sẵn'); H.setPattern(b, 'ZZMAU'); H.setUser(b); ok(!('cst' in b), 'sang User defined'); H.setPattern(b, 'ZZMAU'); H.setMany([b], { grad: { name: 'LINEAR' } }, e); ok(H.patType(b) === 1 && !('cst' in b), 'sang gradient');
+    }
+    for (const n of names) delete H.PATTERNS[n];
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
