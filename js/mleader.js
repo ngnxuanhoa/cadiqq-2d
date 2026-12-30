@@ -76,7 +76,7 @@
     if (F[45] > 0 && F[45] !== 1) o.mt.lsf = F[45]; if (F[170] === 2) o.mt.ls = 2; if (F[291]) { const c = colOf(F[91]); o.mt.bg = { f: F[292] ? 2 : 1, s: F[141] >= 1 ? F[141] : 1.5, c: typeof c === 'number' ? c : 256 }; if (typeof c === 'string' && c[0] === '#') o.mt.bg.tc = parseInt(c.slice(1), 16); } return o;
   }
   const insOf = (e) => { const b = e.bk; if (!b || !b.n) return null; const o = { type: 'insert', name: b.n, p: G.copy(b.p), sx: b.sc[0], sy: b.sc[1], rot: b.rot || 0 }; if (e.at) { o.atts = {}; for (const a of e.at) if (a.t) o.atts[a.t] = a.v; } return o; };
-  const extOf = (t, doc) => { const R = t.mt && CAD.MText ? CAD.MText.of(t, doc) : null; if (R) return R; const L = E.textLayout(t); return { x0: Math.min(...L.lines.map((l) => l.x)), x1: Math.max(...L.lines.map((l) => l.x + l.w)), top: L.top, bottom: L.bottom, n: L.lines.length }; };
+  const extOf = (t, doc) => { const R = t.mt && CAD.MText ? CAD.MText.of(t, doc) : null; if (R) return R; const L = E.textLayout(t); return { x0: Math.min(...L.lines.map((l) => (l.vb ? l.vb[0] : l.x))), x1: Math.max(...L.lines.map((l) => (l.vb ? l.vb[1] : l.x + l.w))), top: L.top, bottom: L.bottom, n: L.lines.length }; };
   /** Cắt đường P tại các chỗ ngắt br = [[đoạn, đầu, cuối]…]; đường bắt đầu ở s0 (chân mũi tên) trên đoạn đầu → các mảnh còn lại */
   function cut(P, br, s0) {
     const out = []; let R = [s0]; const end = () => { if (R.length > 1 && R.some((q) => !G.eq(q, R[0], 1e-9))) out.push(R); };

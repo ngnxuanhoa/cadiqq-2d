@@ -43,7 +43,7 @@
     append(o) { this.grow(o.n); this.k.set(o.k.subarray(0, o.n), this.n); this.v.set(o.v.subarray(0, o.n), this.n); this.n += o.n; }
   }
   /** Số hiệu bản ghi gọn (hằng số O_* trong rust/dwgread/src/entw.rs) */
-  const O = { HEAD: 1, LINE: 2, CIRCLE: 3, ARC: 4, LWPOLY: 5, POINT: 6, ELLIPSE: 7, SPLINE: 8, SOLID: 9, TEXT: 10, MTEXT: 11, LOOPS: 12, PATTERN: 13, INSERT: 14, SEQEND: 15, XDATA: 16, ACI: 17, PALETTE: 18, LW: 19, TR: 20, MLTEXT: 21, DIM: 22, DIMGEO: 23, DIMXD: 24, FORM: 25 };
+  const O = { HEAD: 1, LINE: 2, CIRCLE: 3, ARC: 4, LWPOLY: 5, POINT: 6, ELLIPSE: 7, SPLINE: 8, SOLID: 9, TEXT: 10, MTEXT: 11, LOOPS: 12, PATTERN: 13, INSERT: 14, SEQEND: 15, XDATA: 16, ACI: 17, PALETTE: 18, LW: 19, TR: 20, MLTEXT: 21, DIM: 22, DIMGEO: 23, DIMXD: 24, FORM: 25, TEXTAT: 26 };
   const ON = [[]], OFF = []; // phần có / không có trong khuôn bản ghi
   const DIMK = ['linear', 'aligned', 'angular', 'diameter', 'radius']; // dạng kích thước theo mã 70
   const memo = (f) => { const m = new Map(); return (k) => { let v = m.get(k); if (v === undefined) m.set(k, v = f(k)); return v; }; };
@@ -133,6 +133,7 @@
     const genS = memo((st) => CAD.Syms.genOf(doc, st)), stOf = memo((n) => { const x = tsByU.get(U(n)); return x ? cln(x.n) : 'Standard'; }), stName = (e) => (e && e.style ? stOf(e.style) : 'Standard');
     /** Phần chữ của TEXT (0), ATTDEF (1), ATTRIB (2) */
     const wText = (kind, e, z, h, sn, txt) => {
+      if (opts && opts.tape && (e.ha || e.va) && txt && !/\n/.test(txt)) { const q = E.textStart({ p: e.p, h, rot: e.rot, wf: e.wf, ob: e.ob, ha: e.ha, va: e.va, sk: e.sk, style: e.style, text: String(txt) }); if (isFinite(q.x) && isFinite(q.y)) { cur.op(O.TEXTAT); cur.p2(q); } } // DWG: AutoCAD không tự tính lại điểm chèn
       cur.op(O.TEXT); cur.num(kind); cur.p3(e.p, z); cur.num(h); cur.num(e.rot || 0); cur.num(e.wf); cur.num(e.ob); cur.num(e.ha || 0); cur.num(e.va || 0);
       cur.num((E.backward(e) ? 1 : 0) | (e.up ? 2 : 0) | (genS(sn) << 2)); cur.str(sn); cur.str(String(txt == null ? '' : txt)); // cờ soi gương, lộn ngược theo kiểu chữ sẽ ghi
     };

@@ -1337,9 +1337,9 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::dash, Val::A(dash));
             Spec::None
         }
-        "STYLE" => { // kiểu chữ: dọc, tệp hình, cao cố định, hệ số rộng, góc nghiêng, sinh chữ, cao cuối, phông, phông lớn
+        "STYLE" => { // kiểu chữ: tệp hình, dọc (thứ tự bit đối chiếu với AutoCAD 2027), cao cố định, hệ số rộng, góc nghiêng, sinh chữ, cao cuối, phông, phông lớn
             table_common(r, o);
-            let vert = r.b(); let shp = r.b(); set(o, K::flags, n((shp | (vert << 2)) as f64));
+            let shp = r.b(); let vert = r.b(); set(o, K::flags, n((shp | (vert << 2)) as f64));
             let h = r.bd(); set(o, K::ht, n(h)); let w = r.bd(); set(o, K::wf, n(w)); let ob = r.bd(); set(o, K::obl, n(ob));
             let gen = r.rc(); set(o, K::fl, n(gen as f64)); let lh = r.bd(); set(o, K::ph, n(lh)); let f = r.t(); set(o, K::src, Val::S(f)); let bf = r.t(); set(o, K::desc, Val::S(bf));
             Spec::None

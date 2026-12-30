@@ -223,7 +223,8 @@
   /* ---------- Chữ ---------- */
   E.textLines = (e) => String(e.text || '').split('\n');
   E.textLayout = (e) => {
-    const lines = E.textLines(e); const h = e.h; const ls = h * E.TEXT_LS; const n = lines.length;
+    const lines = E.textLines(e), V = CAD.SHX && e.h > 0 ? CAD.SHX.vertOf(e) : null; if (V) return CAD.SHX.layoutV(e, V, lines); // kiểu chữ viết dọc
+    const h = e.h; const ls = h * E.TEXT_LS; const n = lines.length;
     const ha = e.ha || 0, va = e.va || 0;
     let y0;
     if (va === 3) y0 = -h; else if (va === 2) y0 = ((n - 1) * ls + h) / 2 - h; else if (va === 1) y0 = (n - 1) * ls + 0.3 * h; else y0 = (n - 1) * ls;
@@ -267,7 +268,7 @@
   };
   /** Khung nét mực của chữ một dòng, hệ của chữ (gốc ở điểm đặt, chưa xoay, chưa nghiêng): [x0, x1, y0, y1] */
   E.textInk = (e) => {
-    const l = E.textLayout(e).lines[0], S = CAD.SHX && CAD.SHX.strokes({ type: 'text', p: { x: 0, y: 0 }, h: e.h, rot: 0, text: e.text, ha: e.ha, va: e.va, wf: e.wf, style: e.style, ob: 0 }); let R = [l.x, l.x + l.w, l.y, l.y + e.h];
+    const l = E.textLayout(e).lines[0], S = CAD.SHX && CAD.SHX.strokes({ type: 'text', p: { x: 0, y: 0 }, h: e.h, rot: 0, text: e.text, ha: e.ha, va: e.va, wf: e.wf, style: e.style, ob: 0 }); let R = l.vb ? [l.vb[0], l.vb[1], l.y + l.v.y0, l.y + l.v.y1] : [l.x, l.x + l.w, l.y, l.y + e.h];
     if (S) { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (const P of S) for (let i = 0; i + 1 < P.length; i += 2) { b[0] = Math.min(b[0], P[i]); b[1] = Math.max(b[1], P[i]); b[2] = Math.min(b[2], P[i + 1]); b[3] = Math.max(b[3], P[i + 1]); } if (b[1] >= b[0]) R = b; }
     else { const q = CAD.textInk && CAD.textInk(e, l.s, e.h); if (q) { const w = e.wf || 1; R = [l.x + q[0] * w, l.x + q[1] * w, l.y + q[2], l.y + q[3]]; } }
     return R;
@@ -275,11 +276,17 @@
   /** Góc nghiêng (độ) trong tệp: AutoCAD chỉ nhận 0…85 và 275…360 (AUDIT báo lỗi với số âm); trong CADIQQ: -85…85 */
   E.ob360 = (a) => (a < 0 ? a + 360 : a);
   E.ob180 = (a) => { a = Math.round((a % 360) * 1e9) / 1e9; return a > 180 ? Math.round((a - 360) * 1e9) / 1e9 : a < -180 ? a + 360 : a; };
+  /** Điểm chèn (mã 10) của chữ một dòng có căn lề. AutoCAD đặt chữ của tệp DWG theo điểm này (mở DXF thì tự tính lại từ điểm căn, mã 11) */
+  E.textStart = (e) => {
+    const X = CAD.SHX, s = String(e.text == null ? '' : e.text); if (!s || !(e.h > 0)) return e.p; const l = X && X.vertOf(e) ? E.textLayout(e).lines[0] : null; let o = l ? [l.x, l.y] : X ? X.startOf(e, s) : null;
+    if (!o) { const ha = e.ha || 0, va = e.va || 0, w = (CAD.textW ? CAD.textW(e, s, e.h) : CAD.measureText(s, e.h)) * (e.wf || 1); o = [ha === 1 || ha === 4 ? -w / 2 : ha === 2 ? -w : 0, va === 3 ? -e.h : va === 2 ? -e.h / 2 : va === 1 ? 0.3 * e.h : 0]; }
+    const q = E.skT(e)(o[0], o[1]); return G.add(e.p, G.rot(q, { x: 0, y: 0 }, e.rot || 0));
+  };
   E.textCorners = (e) => {
     const R = e.mt && CAD.MText ? CAD.MText.of(e) : null, K = E.skT(e); // MTEXT có định dạng: khung theo chữ đã xếp
     if (R) return [[R.x0, R.bottom], [R.x1, R.bottom], [R.x1, R.top], [R.x0, R.top]].map(([x, y]) => G.add(e.p, G.rot(K(x, y), { x: 0, y: 0 }, e.rot || 0)));
     const L = E.textLayout(e); let minx = Infinity, maxx = -Infinity;
-    L.lines.forEach((l) => { minx = Math.min(minx, l.x); maxx = Math.max(maxx, l.x + Math.max(l.w, e.h * 0.2)); });
+    L.lines.forEach((l) => { const x = l.vb ? l.vb[0] : l.x; minx = Math.min(minx, x); maxx = Math.max(maxx, x + Math.max(l.w, e.h * 0.2)); });
     const loc = [{ x: minx, y: L.bottom }, { x: maxx, y: L.bottom }, { x: maxx, y: L.top }, { x: minx, y: L.top }];
     const r = e.rot || 0;
     return loc.map((q) => G.add(e.p, G.rot(K(q.x, q.y), { x: 0, y: 0 }, r)));

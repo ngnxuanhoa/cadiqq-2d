@@ -960,7 +960,7 @@ impl<'a> Writer<'a> {
         }
         for ri in items(self, "STYLE") {
             let r = &self.recs[ri]; let mut d = self.table_start(tnum("STYLE"), r, None); let f = ti32(r.n(70, 0.0));
-            d.b((f & 4 != 0) as u32); d.b((f & 1 != 0) as u32); d.bd(r.n(40, 0.0)); d.bd(r.n(41, 1.0)); d.bd(r.n(50, 0.0) * D2R); d.rc(tu32(r.n(71, 0.0)));
+            d.b((f & 1 != 0) as u32); d.b((f & 4 != 0) as u32); d.bd(r.n(40, 0.0)); d.bd(r.n(41, 1.0)); d.bd(r.n(50, 0.0) * D2R); d.rc(tu32(r.n(71, 0.0)));
             let cur = vv >= 18 && self.hv.contains_key("$TEXTSIZE") && r.s(2, "").to_uppercase() == self.hv_s("$TEXTSTYLE", 7, "Standard").to_uppercase();
             d.bd(if cur { self.hv_n("$TEXTSIZE", 40, 2.5) } else { r.n(42, 2.5) }); d.t(&r.s(3, "")); d.t(&r.s(4, ""));
             let mut hw = self.obj_handles(Some(r), Some(self.ctl("STYLE"))); hw.h(5, self.xdep(r)); let h = r.h(); self.pack(h, d, hw);

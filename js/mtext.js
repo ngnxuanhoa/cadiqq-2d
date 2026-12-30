@@ -87,8 +87,8 @@
   function layout(e, doc) {
     const m = e.mt; if (!m || (m.dir && m.dir !== 1 && m.dir !== 5) || !(e.h > 0) || !e.text) return null;
     const bg = m.bg && (m.bg.f & 19) ? m.bg : null, col = m.col && (m.col.t === 1 || m.col.t === 2) && m.col.w > 0 ? m.col : null;
-    if (!bg && !col && !(m.w > 0) && e.va === 3 && !e.ha && m.ls == null && m.lsf == null && !/[\\{}^\t]/.test(m.s.replace(/\\[P~]/g, ''))) return null; // không có gì để định dạng
-    const N = CAD.Native && CAD.Native.mtext(e, doc); if (!N) return null; const S = (CAD.SHX && CAD.SHX.styleOf(e, doc)) || {}, H = e.h, fs = CAD.SHX && CAD.SHX.isShx(S.f) && CAD.SHX.fontOf({ style: e.style }, doc) ? String(S.f + (S.b ? ',' + S.b : '')).toLowerCase() : null;
+    const dirV = !!(CAD.SHX && CAD.SHX.vertOf(e, doc)); if (!dirV && !bg && !col && !(m.w > 0) && e.va === 3 && !e.ha && m.ls == null && m.lsf == null && !/[\\{}^\t]/.test(m.s.replace(/\\[P~]/g, ''))) return null; // không có gì để định dạng
+    const N = CAD.Native && CAD.Native.mtext(e, doc); if (!N) return null; if (dirV) return layoutV(e, doc, N, bg); const S = (CAD.SHX && CAD.SHX.styleOf(e, doc)) || {}, H = e.h, fs = CAD.SHX && CAD.SHX.isShx(S.f) && CAD.SHX.fontOf({ style: e.style }, doc) ? String(S.f + (S.b ? ',' + S.b : '')).toLowerCase() : null;
     const base = { h: H, wf: S.wf > 0 ? S.wf : 1, ob: +S.ob || 0, shx: fs }, R = parse(N.s, base), mw = meter(e), W = col ? col.w : m.w > 0 ? m.w : 0, lsf = m.lsf > 0 ? m.lsf : 1, ha = e.ha || 0, tol = (fs ? 1 : TTF_TOL) + 1e-6;
     const trail = (q) => (q && q.s !== undefined && CAD.SHX && CAD.SHX.trail ? CAD.SHX.trail(probe(e, q.st), q.s, q.st.h) * q.st.wf * q.st.nw : 0), ink = (s, st) => mw(s, st) - trail({ s, st }), shx = (st) => !!(CAD.SHX && CAD.SHX.fontOf(probe(e, st), doc));
     // từng đoạn → các dòng; mẩu: { x, w, s | tử/mẫu, st }
@@ -166,6 +166,46 @@
       for (const b of out.bg) { out.x0 = Math.min(out.x0, b[0]); out.bottom = Math.min(out.bottom, b[1]); out.x1 = Math.max(out.x1, b[2]); out.top = Math.max(out.top, b[3]); }
       if (bg.f & 16) out.fr = outline(out.bg);
     }
+    return out;
+  }
+  /** MTEXT có kiểu chữ viết dọc (đo từ AutoCAD 2027): mỗi dòng là một cột chạy xuống, cột xếp từ trái sang phải; bề rộng khung giới hạn chiều dài cột.
+     Nét mực của từng mẩu sát mép trái cột; căn trên, giữa, dưới tính theo từng cột; gạch chân, căn đoạn, thụt đầu dòng, cột chữ không có tác dụng */
+  function layoutV(e, doc, N, bg) {
+    const m = e.mt, X = CAD.SHX, S = X.styleOf(e, doc) || {}, H = e.h, R = parse(N.s, { h: H, wf: S.wf > 0 ? S.wf : 1, ob: +S.ob || 0, shx: String(S.f + (S.b ? ',' + S.b : '')).toLowerCase() }), W = m.w > 0 ? m.w * (1 + 1e-6) : Infinity, f0 = m.lsf > 0 ? m.lsf : 1, ha = e.ha || 0, va = e.va || 0;
+    const path = (s, st) => { // mẩu phông hệ thống: nằm ngang, chiếm một dòng cao
+      const q = probe(e, st), fo = X.vertOf(q, doc); if (fo) return X.pathV(fo, s, st.h, q.wf, Math.tan(G.rad(q.ob))); const w = (CAD.textW ? CAD.textW(q, s, st.h) : CAD.measureText(s, st.h)) * q.wf; return { x0: 0, x1: w, y0: -st.h, y1: 0, mx: w, dy: s.trim() ? -st.h : 0, flat: st.h };
+    };
+    const cols = []; for (const P of R.P) {
+      let c = null, word = [], ww = 0; const start = () => { c = { R: [], y: 0, p: P.p }; cols.push(c); }; start();
+      const add = (q) => { const a = c.R[c.R.length - 1]; if (a && a.s !== undefined && q.s !== undefined && a.st === q.st && !a.P.flat) { a.s += q.s; a.P = path(a.s, a.st); c.y = a.y + a.P.dy; } else { q.y = c.y; c.R.push(q); c.y += q.P.dy; } };
+      const flush = () => { if (!word.length) return; const l = word[word.length - 1]; if (c.R.some((q) => q.ink) && -(c.y + ww - l.P.dy + l.P.y0) > W) start(); for (const q of word) add(q); word = []; ww = 0; };
+      const push = (q) => { q.ink = true; word.push(q); ww += q.P.dy; };
+      for (const t of P.it) {
+        if (t.tab) { flush(); c.y = -(Math.floor(-c.y / (4 * H) + 1e-6) + 1) * 4 * H; c.R.push({ gap: true, y: c.y, P: { dy: 0 } }); continue; }
+        if (t.k !== undefined) { // phân số: tử trên, mẫu dưới, chiếm hai bước
+          const a = path(t.a || ' ', t.st), b = path(t.b || ' ', t.st), h = t.st.h, y2 = a.y0 - (t.b ? h / 3 : 0); push({ k: t.k, a: t.a, b: t.b, A: a, B: b, st: t.st, y2, P: { x0: 0, x1: Math.max(a.x1 - a.x0, b.x1 - b.x0), y0: t.b ? y2 + b.y0 : a.y0, y1: a.y1, mx: Math.max(a.mx, b.mx), dy: a.dy + (t.b ? b.dy : 0) } }); continue;
+        }
+        for (const z of t.s.match(/ +|[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]|[^ \u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/g) || []) {
+          if (z[0] === ' ') { flush(); add({ s: z, st: t.st, P: path(z, t.st) }); continue; } if (z >= '\u2E80') flush(); const s = z.replace(/\u00A0/g, ' '); push({ s, st: t.st, P: path(s, t.st) }); if (z >= '\u2E80') flush();
+        }
+      }
+      flush();
+    }
+    const inked = (c) => c.R.some((q) => q.ink || (q.s && q.s.trim())); while (cols.length > 1 && !inked(cols[cols.length - 1])) cols.pop();
+    let x = 0; for (const c of cols) { const sp = c.p.sp, ex = sp ? sp.k === 'e' : m.ls === 2; c.x = x; const w = Math.max(0, ...c.R.map((q) => q.P.mx || 0)); x += ex && sp ? (10 / 6) * sp.v : X.pitchV(w, H, sp ? sp.v : f0, ex); }
+    const TW = x - (2 / 3) * H, o0 = ha === 1 || ha === 4 ? -TW / 2 : ha === 2 ? -TW : 0, T = [], L = [], Q = { x0: Infinity, x1: -Infinity, top: -Infinity, bottom: Infinity };
+    for (const c of cols) {
+      const I = c.R.filter((q) => q.k !== undefined || (q.s && q.s.trim())); if (!I.length) continue; const box = { y0: Math.min(...I.map((q) => q.y + q.P.y0)), y1: Math.max(...I.map((q) => q.y + q.P.y1)) }, dy = X.alongV(box, va === 3 ? 0 : va === 2 ? 1 : 2), cx = o0 + c.x;
+      Q.top = Math.max(Q.top, box.y1 + dy); Q.bottom = Math.min(Q.bottom, box.y0 + dy);
+      for (const q of I) {
+        const st = q.st, put = (s, P, px, y) => { if (s && s.trim()) T.push(Object.assign({ x: px - P.x0, y: y - (P.flat || 0), text: s, col: st.col, bold: st.b && !st.rl }, probe(e, st))); }, y = q.y + dy, w = q.P.x1 - q.P.x0; Q.x0 = Math.min(Q.x0, cx); Q.x1 = Math.max(Q.x1, cx + w);
+        if (q.k === undefined) { put(q.s, q.P, cx, y); continue; }
+        put(q.a, q.A, cx + (w - q.A.x1 + q.A.x0) / 2, y); put(q.b, q.B, cx + (w - q.B.x1 + q.B.x0) / 2, y + q.y2); if (q.b && q.k !== '^') { const z = y + q.A.y0 - st.h / 6; L.push({ x1: cx, y1: z, x2: cx + w, y2: z, col: st.col }); }
+      }
+    }
+    if (!(Q.top > Q.bottom)) { Q.top = 0; Q.bottom = -H; } if (!(Q.x1 > Q.x0)) { if (!T.length) Q.x0 = o0; Q.x1 = Q.x0 + 0.2 * H; }
+    const out = { T, L, x0: Q.x0, x1: Q.x1, top: Q.top, bottom: Q.bottom, n: cols.length, cols: 1, v: true };
+    if (bg) { const g = Math.max(0, (bg.s > 0 ? bg.s : 1.5) - 1) * H; out.x0 -= g; out.x1 += g; out.top += g; out.bottom -= g; out.bg = [[out.x0, out.bottom, out.x1, out.top]]; if (bg.f & 16) out.fr = outline(out.bg); }
     return out;
   }
   /** Đường viền chung của các khung cột (cột chạm hoặc chồng nhau thì nhập làm một) → các đoạn [x1, y1, x2, y2] */

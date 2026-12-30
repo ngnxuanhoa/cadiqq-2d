@@ -83,14 +83,17 @@
       if (sv) { v.scale = sv.s; v.ox = sv.ox; v.oy = sv.oy; v.invalidate(); } else v.zoomExtents();
       this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
     }
+    /** Phần của các kiểu chữ quyết định hình chữ đã vẽ (phông, góc nghiêng, viết dọc): đổi thì phải dựng lại hình dù đối tượng không đổi */
+    textSig() { return ((this.doc.syms && this.doc.syms.ts) || []).map((t) => [t.n, t.f, t.b, t.ob, (t.fl || 0) & 4].join('|')).join('\n'); }
+    restyled(sig) { if (this.textSig() === sig) return; if (CAD.SHX) CAD.SHX.prefetch(this.doc); this.view.refreshGeometry(); }
     commit(label, fn) {
-      const cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer, lb = CAD.Leader ? CAD.Leader.before(this.doc) : null;
+      const ts = this.textSig(), cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer, lb = CAD.Leader ? CAD.Leader.before(this.doc) : null;
       this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); this.doc.touch(this.selection); if (lb) CAD.Leader.after(this.doc, lb); // đối tượng đang chọn: báo chỉ mục xét lại
       const q = CAD.Cons.after(this.doc, cs, label); if (this.doc.blockVer !== bv) { const n = CAD.Cons.refresh(this.doc); if (n) this.print(CAD.t(`${n} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`)); }
       if (q && q.failed) this.print('Không giải được ràng buộc hình học với thay đổi này: hình được trả về như trước.', 'err');
       if (q && q.dropped) this.print(CAD.t(`${q.dropped} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`));
       const a = CAD.Hatch.updateAssoc(this.doc); if (a.dropped) this.print(CAD.t(`${a.dropped} mặt cắt đã bỏ liên kết (không dò lại được đường bao).`));
-      this.doc.dirty = true; this.doc.emit('change'); return r;
+      this.restyled(ts); this.doc.dirty = true; this.doc.emit('change'); return r;
     }
     /** Nạp mẫu mặt cắt từ (các) file .pat */
     loadPatFiles(files) {
@@ -232,9 +235,9 @@
       while (h.childNodes.length > 500) h.removeChild(h.firstChild);
       h.scrollTop = h.scrollHeight;
     }
-    undo() { const l = this.doc.undo(); this.reordered(); this.selection.clear(); this.print(l ? `Hoàn tác: ${l}` : 'Không còn gì để hoàn tác.'); }
+    undo() { const ts = this.textSig(), l = this.doc.undo(); this.reordered(); this.restyled(ts); this.selection.clear(); this.print(l ? `Hoàn tác: ${l}` : 'Không còn gì để hoàn tác.'); }
     reordered() { if (this.doc._reord) { this.doc._reord = false; this.view.refreshGeometry(); } } // hoàn tác đổi thứ tự vẽ: dựng lại hình
-    redo() { const l = this.doc.redo(); this.reordered(); this.selection.clear(); this.print(l ? `Làm lại: ${l}` : 'Không còn gì để làm lại.'); }
+    redo() { const ts = this.textSig(), l = this.doc.redo(); this.reordered(); this.restyled(ts); this.selection.clear(); this.print(l ? `Làm lại: ${l}` : 'Không còn gì để làm lại.'); }
     setHighlight(ids) { this.view.highlight = new Set(ids); this.view.redraw(); }
     selectAll() { this.doc.entities.forEach((e) => { if (this.doc.isEditable(e)) this.selection.add(e.id); }); this.onSelChange(); }
     focusCanvas() { if (!this.ui.isModalOpen()) $('#cmdInput').focus(); }
@@ -953,7 +956,7 @@
         w.onmessage = (ev) => { const m = ev.data; done(); if (m.error) reject(new Error(m.error)); else resolve({ data: m.data, bad: m.bad || [], warnings: m.warnings }); };
         w.onerror = (ev) => { ev.preventDefault(); done(); console.warn('Luồng nền lưu file:', ev.message); try { resolve(sync()); } catch (e) { reject(e); } }; // không chạy được luồng nền: ghi trực tiếp
         this.print('Đang lưu…');
-        w.postMessage({ state: d.state(), lts: JSON.stringify(lts), dwgVer, ver });
+        w.postMessage({ state: d.state(), lts: JSON.stringify(lts), dwgVer, ver, fonts: CAD.SHX && dwgVer ? CAD.SHX.needed(d).map((n) => [n, CAD.SHX.raw.get(n)]).filter(([, u]) => u) : [] }); // phông nét: để tính điểm chèn của chữ có căn lề
       });
     }
     /** Ghi một file DXF phụ (WBLOCK): bản desktop mở hộp thoại lưu của hệ điều hành, bản web tải xuống */

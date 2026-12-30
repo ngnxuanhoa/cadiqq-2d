@@ -1692,6 +1692,7 @@
     'Chữ soi gương?': 'Display text backwards?',
     'Chữ lộn ngược?': 'Display text upside-down?',
     'Chữ lộn ngược': 'Upside-down text',
+    'Chữ viết dọc?': 'Display text vertically?', 'Chữ viết dọc': 'Vertical text', 'viết dọc': 'vertical', 'Phông này không viết dọc được: cần phông nét SHX có hướng dọc (vd txt, romans, simplex)': 'This font cannot be written vertically: an SHX font with dual orientation is required (e.g. txt, romans, simplex)', 'Chữ chạy từ trên xuống, ký tự vẫn đứng thẳng; áp dụng cho mọi chữ dùng kiểu này': 'Text runs top to bottom with upright characters; applies to all text using this style',
     'soi gương': 'backwards',
     'lộn ngược': 'upside-down',
     'Chọn đối tượng cần cắt, giữ Shift để kéo dài (Enter để thoát)': 'Select object to trim, or Shift-select to extend (Enter to exit)',

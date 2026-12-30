@@ -15,8 +15,9 @@ importScripts('i18n.js', 'lang-en.js', 'geom.js', 'entities.js', 'shx.js', 'font
   } catch (e) { /* không có OffscreenCanvas: dùng ước lượng sẵn có */ }
 })();
 self.onmessage = (ev) => {
-  const { state, lts, dwgVer, ver } = ev.data || {};
+  const { state, lts, dwgVer, ver, fonts } = ev.data || {};
   try {
+    for (const [n, u] of fonts || []) CAD.SHX.register(n, u);
     Object.assign(CAD.LINETYPES, JSON.parse(lts || '{}'));
     const d = new CAD.Doc(); CAD.curDoc = d; d.load(JSON.parse(state));
     if (dwgVer) {

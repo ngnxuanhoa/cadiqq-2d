@@ -735,13 +735,14 @@
   def('-STYLE', [], 'Tạo/sửa kiểu chữ (dòng lệnh)', function* (cad) {
     const Y = CAD.Syms; const L = Y.textList(cad.doc).map((t) => Object.assign({}, t));
     const s = yield T(`Tên kiểu chữ (hiện hành "${Y.curText(cad.doc).n}", ? liệt kê):`, { def: Y.curText(cad.doc).n }); if (s == null) return; const nm = String(s).trim(); if (!nm) return;
-    if (nm === '?') { cad.print(L.map((t) => `${t.n}: ${t.f || ''}  h=${t.h || 0}  wf=${t.wf || 1}  ${t.ob ? 'obl=' + t.ob : ''}${(t.gen || 0) & 2 ? '  ' + CAD.t('soi gương') : ''}${(t.gen || 0) & 4 ? '  ' + CAD.t('lộn ngược') : ''}`).join('\n')); return; }
+    if (nm === '?') { cad.print(L.map((t) => `${t.n}: ${t.f || ''}  h=${t.h || 0}  wf=${t.wf || 1}  ${t.ob ? 'obl=' + t.ob : ''}${(t.gen || 0) & 2 ? '  ' + CAD.t('soi gương') : ''}${(t.gen || 0) & 4 ? '  ' + CAD.t('lộn ngược') : ''}${(t.fl || 0) & 4 ? '  ' + CAD.t('viết dọc') : ''}`).join('\n')); return; }
     let t = L.find((x) => x.n.toUpperCase() === nm.toUpperCase()); const isNew = !t; if (!t) { t = { n: nm, f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }; L.push(t); }
     const f = yield T('Phông chữ (tên tệp .ttf/.shx):', { def: t.f || 'arial.ttf' }); if (f == null) return; if (String(f).trim()) t.f = String(f).trim();
     const hh = yield N('Chiều cao (0 = hỏi khi viết):', { def: +t.h || 0 }); if (typeof hh !== 'number' || hh < 0) return; t.h = hh;
     const wf = yield N('Hệ số rộng:', { def: +t.wf || 1 }); if (typeof wf !== 'number' || wf <= 0) return; t.wf = wf;
     const ob = yield N('Góc nghiêng (độ):', { def: +t.ob || 0 }); if (typeof ob !== 'number' || Math.abs(ob) >= 85) return; t.ob = ob;
     let g = t.gen || 0; for (const [b, q] of [[2, 'Chữ soi gương?'], [4, 'Chữ lộn ngược?']]) { const r = yield K(q, ['Yes', 'No'], { def: g & b ? 'Yes' : 'No' }); if (!r) return; g = r === 'Yes' ? g | b : g & ~b; } t.gen = g;
+    if (CAD.SHX && CAD.SHX.canVert(t) !== false) { const r = yield K('Chữ viết dọc?', ['Yes', 'No'], { def: (t.fl || 0) & 4 ? 'Yes' : 'No' }); if (!r) return; t.fl = r === 'Yes' ? (t.fl || 0) | 4 : (t.fl || 0) & ~4; } else t.fl = (t.fl || 0) & ~4; // phông không có hướng dọc: như AutoCAD, không hỏi
     cad.commit('STYLE', () => Y.setTexts(cad.doc, L, t.n)); cad.print((isNew ? CAD.t('Đã tạo kiểu chữ') : CAD.t('Đã sửa kiểu chữ')) + ` "${t.n}" — ` + CAD.t('đang hiện hành.'));
   });
   def('GROUP', ['G', 'GROUPS'], 'Nhóm đối tượng', function* (cad) {

@@ -10,6 +10,8 @@ const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg)
 let oldX = null; const oldDxf = () => { if (!oldX) { const box = { CAD: Object.assign(Object.create(CAD), { DXF: Object.assign({}, CAD.DXF) }) }; new Function('globalThis', fs.readFileSync(path.join(__dirname, '../backup/js/dxf2018.js'), 'utf8'))(box); oldX = box.CAD.DXF; } return oldX; };
 /** Ghi DWG hoàn toàn bằng bản JS cũ (dựng băng: backup/js/dxf2018.js, mã hoá: backup/js/dwgw-js.js) */
 const jsDwg = (d, v) => { const s = CAD.DXF.save2018; CAD.DXF.save2018 = oldDxf().save2018; try { return CAD.DWGJS.write(d, { version: v }); } finally { CAD.DXF.save2018 = s; } };
+/** Bộ ghi JS cũ đặt điểm chèn của chữ có căn lề trùng điểm căn (AutoCAD hiện lệch): khi so từng byte thì cho bộ ghi mới làm như cũ; điểm chèn đúng được thử ở khối 1.6.99 */
+const rsDwg = (d, v) => { const s = CAD.E.textStart; CAD.E.textStart = (e) => e.p; try { return CAD.DWG.write(d, { version: v }); } finally { CAD.E.textStart = s; } };
 const near = (a, b, msg, tol = 1e-6) => ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≠ ${b}`);
 
 /* Chạy lệnh bằng chuỗi đầu vào giả lập */
@@ -2352,9 +2354,9 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
     const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
     for (const f of ['sample.dxf', 'sample_r2000.dwg', 'sample_r2013.dwg', 'sample_r2018.dwg']) {
       const dd = load(fs.readFileSync(path.join(dir, f))).d; delete dd.mls; // bản ghi JS cũ không biết MLEADERSTYLE
-      for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { fix(); const a = jsDwg(dd, v); fix(); const b = CAD.DWG.write(dd, { version: v }); ok(eq(a, b), `DWG Rust = JS từng byte: ${f} ${v}`); }
+      for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { fix(); const a = jsDwg(dd, v); fix(); const b = rsDwg(dd, v); ok(eq(a, b), `DWG Rust = JS từng byte: ${f} ${v}`); }
     }
-    for (const v of ['AC1015', 'AC1024']) { fix(); const a = jsDwg(d1, v); fix(); ok(eq(a, CAD.DWG.write(d1, { version: v })), `DWG Rust = JS từng byte: chữ Unicode, màu thật ${v}`); }
+    for (const v of ['AC1015', 'AC1024']) { fix(); const a = jsDwg(d1, v); fix(); ok(eq(a, rsDwg(d1, v)), `DWG Rust = JS từng byte: chữ Unicode, màu thật ${v}`); }
     delete CAD.DWG.FIX_NOW; delete CAD.DWG.FIX_RAND;
   }
   // những điều AutoCAD đòi (ODA không đòi) — kiểm bằng AutoCAD 2027 AUDIT: thiếu là AutoCAD không mở được / báo lỗi
@@ -2955,7 +2957,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       const DL = Y.dimList(q).list; Y.setDims(q, [DL[0], { n: 'MO', p: st({ dimblk: '_Open30' }) }, { n: 'RI', p: st({ dimblk: 'Rieng' }) }], 'RI'); q.syms.ds.push({ n: 'HAI', p: st({ dimblk1: '_Dot', dimblk2: 'Rieng' }), g: [] }); E.Arrows.define(q, '_Dot');
       ok(q.blocks._OPEN30 && q.blocks._OPEN30.ents.length === 3 && CAD.Blocks.usedNames(q).has('RIENG'), 'chọn mũi tên chuẩn: thêm khối; khối đang làm mũi tên không bị PURGE');
       for (const n of ['MO', 'RI', 'HAI']) q.add(Object.assign(dim(50), { dst: n }));
-      for (const v of ['AC1015', 'AC1024', 'AC1032']) { const fx = () => { CAD.DWG.FIX_NOW = Date.UTC(2026, 0, 2); let sd = 7; CAD.DWG.FIX_RAND = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; }; }; fx(); const a = jsDwg(q, v); fx(); const b = CAD.DWG.write(q, { version: v }); delete CAD.DWG.FIX_NOW; delete CAD.DWG.FIX_RAND; ok(a.length === b.length && a.every((x, i) => x === b[i]), `DWG Rust = JS từng byte: mũi tên khối ${v}`); }
+      for (const v of ['AC1015', 'AC1024', 'AC1032']) { const fx = () => { CAD.DWG.FIX_NOW = Date.UTC(2026, 0, 2); let sd = 7; CAD.DWG.FIX_RAND = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; }; }; fx(); const a = jsDwg(q, v); fx(); const b = rsDwg(q, v); delete CAD.DWG.FIX_NOW; delete CAD.DWG.FIX_RAND; ok(a.length === b.length && a.every((x, i) => x === b[i]), `DWG Rust = JS từng byte: mũi tên khối ${v}`); }
       for (const [nm, r] of [['R2018', back(CAD.DXF.save(q, { version: 'R2018' }))], ['DWG', back(CAD.DWG.write(q, { version: 'AC1032' }))], ['DWG 2000', back(CAD.DWG.write(q, { version: 'AC1015' }))], ['R12', back(CAD.DXF.save(q, { version: 'R12' }))]]) {
         const S2 = (n) => r.syms.ds.find((x) => x.n.toUpperCase() === n).p, U = (x) => String(x).toUpperCase(); ok(U(S2('MO').dimblk) === '_OPEN30' && U(S2('RI').dimblk) === 'RIENG' && U(S2('HAI').dimblk1) === '_DOT' && U(S2('HAI').dimblk2) === 'RIENG' && U(r.dimStyle.dimblk) === 'RIENG', `${nm}: DIMBLK, DIMBLK1/2, mũi tên hiện hành đọc lại đúng`); }
       const x = E.explode(Object.assign(dim(50), { ds: st({ dimblk: '_Dot' }) }), q); ok(x.filter((e) => e.type === 'solid').length === 14 && !x.some((e) => e.type === 'circle'), 'EXPLODE: chấm đặc thành SOLID'); }
@@ -2968,7 +2970,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     const l1 = d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } }), l2 = d.add({ type: 'line', p1: { x: 0, y: 10 }, p2: { x: 100, y: 10 } }), c1 = d.add({ type: 'circle', c: { x: 50, y: 50 }, r: 10 });
     const dimA = d.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, p3: { x: 50, y: -20 }, rot: 0, txt: '' }); // kích thước cũ (chưa có kiểu)
     ok(!d.syms && E.dimSt(d, dimA) === d.dimStyle, 'bản vẽ mới: chưa có doc.syms, kích thước dùng kiểu hiện hành');
-    run(d, '-STYLE', ['RS', 'romans.shx', 2.5, 0.7, 0, 'No', 'No']); run(d, '-STYLE', ['VN', 'arial.ttf', 0, 0.8, 15, 'No', 'No']);
+    run(d, '-STYLE', ['RS', 'romans.shx', 2.5, 0.7, 0, 'No', 'No', 'No']); run(d, '-STYLE', ['VN', 'arial.ttf', 0, 0.8, 15, 'No', 'No']);
     ok(d.syms && d.syms.ts.map((t) => t.n).join() === 'Standard,RS,VN' && d.syms.cts === 'VN' && Y.curText(d).ob === 15, '-STYLE: tạo kiểu chữ, kiểu vừa tạo hiện hành');
     run(d, 'TEXT', [{ x: 0, y: 20 }, 5, 0, 'Xin chao', '']);
     run(d, 'TEXT', ['Style', 'rs', { x: 0, y: 30 }, 0, 'Romans', '']);
@@ -3010,7 +3012,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     plan.blocks.CUA = { name: 'CUA', base: { x: 0, y: 0 }, ents: [ln(0, 0, 5, 0, { layer: 'TUONG' })] };
     plan.blocks.SUB = { name: 'SUB', base: { x: 0, y: 0 }, ents: [], xref: { path: 'sub.dwg', ov: false } };
     plan.blocks.OV = { name: 'OV', base: { x: 0, y: 0 }, ents: [], xref: { path: 'ov.dwg', ov: true } };
-    run(plan, '-STYLE', ['RS', 'romans.shx', 0, 0.7, 0, 'No', 'No']);
+    run(plan, '-STYLE', ['RS', 'romans.shx', 0, 0.7, 0, 'No', 'No', 'No']);
     plan.add(ln(0, 0, 100, 0, { layer: 'TUONG' })); plan.add({ type: 'text', p: { x: 1, y: 1 }, h: 5, rot: 0, text: 'PHONG', style: 'RS', layer: '0' });
     plan.add({ type: 'insert', name: 'CUA', p: { x: 10, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' }); plan.add({ type: 'insert', name: 'SUB', p: { x: 0, y: 50 }, sx: 1, sy: 1, rot: 0, layer: '0' });
     plan.add({ type: 'insert', name: 'OV', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' });
@@ -3100,7 +3102,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
     // gắn → gỡ → nhập hẳn
     ok(X.relPath('D:\\A\\B\\c.dwg', 'd:\\a\\X\\y.dwg') === '..\\X\\y.dwg' && X.relPath('D:\\A\\c.dwg', 'D:\\A\\y.dwg') === '.\\y.dwg' && X.relPath('D:\\A\\c.dwg', 'E:\\y.dwg') === null && X.relPath('\\\\m1\\s\\a.dwg', '\\\\m2\\s\\b.dwg') === null && X.relPath('/u/a/c.dwg', '/u/b.dwg') === '../b.dwg', 'đường dẫn tương đối');
     const mkX = () => { const x = new CAD.Doc(); x.ensureLayer('TUONG'); x.ensureLayer('TRUC'); x.blocks.CUA = { name: 'CUA', base: { x: 0, y: 0 }, ents: [ln(0, 0, 5, 0, { layer: 'TUONG' })] }; x.blocks.MB = { name: 'MB', base: { x: 0, y: 0 }, ents: [ln(0, 0, 1, 0)] }; x.blocks.OV = { name: 'OV', base: { x: 0, y: 0 }, ents: [], xref: { path: 'ov.dwg', ov: true } };
-      run(x, '-STYLE', ['RS', 'romans.shx', 0, 0.7, 0, 'No', 'No']); x.add(ln(0, 0, 100, 0, { layer: 'TUONG' })); x.add({ type: 'text', p: { x: 1, y: 1 }, h: 5, rot: 0, text: 'A', style: 'RS', layer: 'TRUC' }); for (const n of ['CUA', 'MB', 'OV']) x.add({ type: 'insert', name: n, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' }); x.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, p3: { x: 50, y: -20 }, rot: 0, txt: '', layer: '0' }); return x; };
+      run(x, '-STYLE', ['RS', 'romans.shx', 0, 0.7, 0, 'No', 'No', 'No']); x.add(ln(0, 0, 100, 0, { layer: 'TUONG' })); x.add({ type: 'text', p: { x: 1, y: 1 }, h: 5, rot: 0, text: 'A', style: 'RS', layer: 'TRUC' }); for (const n of ['CUA', 'MB', 'OV']) x.add({ type: 'insert', name: n, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0' }); x.add({ type: 'dim', dt: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, p3: { x: 50, y: -20 }, rot: 0, txt: '', layer: '0' }); return x; };
     const attach = (doc) => { const sel = new Set(); const cad = { doc, print: () => {}, prec: 4, selection: sel, commit: (l, fn) => { doc.checkpoint(l); const r = fn(); doc.emit('change'); return r; }, xattach: { name: 'MB', path: '.\\MB.dwg', at: 'D:\\A\\MB.dwg', ov: false, xd: mkX() } }; const g = CAD.Commands.COMMANDS.XATTACH.fn(cad); g.next(); g.next({ x: 20, y: 0 }); };
     const host = () => { const h = new CAD.Doc(); CAD.curDoc = h; h.ensureLayer('TUONG'); h.layer('TUONG').color = 5; h.blocks.CUA = { name: 'CUA', base: { x: 0, y: 0 }, ents: [ln(0, 0, 9, 9), ln(0, 0, 9, 0)] }; h.add(ln(0, 0, 1, 1)); h.clearUndo(); h.primeUndo(); return h; };
     const clean = (h) => !/MB\|/i.test(h.state());
@@ -5717,6 +5719,39 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const a = { layer: '0' }, blk = { name: 'KD', base: { x: 0, y: 0 }, ents: Array.from({ length: 500 }, (_, i) => ({ type: 'line', p1: { x: i, y: 0 }, p2: { x: i, y: 9 }, bk: 'k' + i, ...a })), dyn: { ag: { params: [{ id: 1, t: 'lin', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } }], acts: [{ t: 'move', pid: 1, keys: Array.from({ length: 500 }, (_, i) => 'k' + i), px: 'X', py: 'Y' }] } } };
       const d = new CAD.Doc(); ctx.CAD.curDoc = d; d.blocks.KD = blk; const X = E.transform; let k = 0; E.transform = (e, m) => { k++; return X(e, m); }; let v, L; try { v = CAD.Blocks.agDiff(blk, { 1: { p1: { x: 0, y: 0 }, p2: { x: 130, y: 0 } } }, d); const k0 = k; L = CAD.Blocks.agRun(blk, { dyn: { gv: v } }, d, blk.ents).list; k = k0; } finally { E.transform = X; }
       ok(!k && v[1] === 130 && L.length === 500 && L[7].p1.x === 37, 'đọc giá trị khối động không biến đổi đối tượng nào, hình vẫn dựng đúng khi cần'); }
+  }
+  // 1.6.99: kiểu chữ SHX viết dọc
+  {
+    // phông thử: chiều cao 8; 'I' = nét đứng, 'L' = nét đứng + ngang; lệnh 14 chỉ chạy khi viết dọc (gốc ở đỉnh, giữa ký tự; bước xuống 10)
+    const hd = Array.from('AutoCAD-86 unifont 1.0\r\n\x1a', (c) => c.charCodeAt(0)), u16 = (v) => [v & 255, v >> 8], u32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24], s8 = (v) => v & 255, sh = (code, b) => [...u16(code), ...u16(b.length + 2), 65, 0, ...b];
+    const make = (modes) => new Uint8Array([...hd, ...u32(4), ...u16(8), 84, 0, 8, 2, modes, 0, 0, 0, ...sh(73, [2, 14, 8, 0, s8(-8), 1, 0x84, 2, 8, 6, s8(-8), 14, 8, s8(-6), s8(-2), 0]),
+      ...sh(76, [2, 14, 8, s8(-2), s8(-8), 1, 0x84, 2, 0x8c, 1, 0x40, 2, 0x20, 14, 8, s8(-4), s8(-2), 0]), ...sh(32, [2, 14, 8, 0, s8(-10), 14, 7, 0, 32, 0x40, 0])]);
+    CAD.SHX.register('doc2.shx', make(2)); CAD.SHX.register('doc0.shx', make(0)); const nr = (a, b) => Math.abs(a - b) < 1e-9, P = (x, y) => ({ x, y });
+    const doc = () => { const d = new CAD.Doc(); CAD.curDoc = d; ctx.CAD.curDoc = d; d.syms = { ts: [['Standard', 'arial.ttf', 0], ['DOC', 'doc2.shx', 4], ['NG', 'doc2.shx', 0], ['MOT', 'doc0.shx', 4], ['TTF', 'arial.ttf', 4]].map(([n, f, fl]) => ({ n, f, b: '', h: 0, wf: 1, ob: 0, fl, gen: 0 })), cts: 'Standard', ds: [], cds: 'Standard', gr: [] }; return d; };
+    const box = (S) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of S) for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); } return b; }, is = (b, w) => b.every((v, i) => nr(v, w[i])), shows = (e, d) => { const R = CAD.MText.parts(e, d); return R ? R.texts.flatMap((t) => CAD.SHX.strokes(t, d)) : CAD.SHX.strokes(e, d); };
+    const T = (o) => Object.assign({ type: 'text', layer: '0', p: P(0, 0), h: 8, rot: 0, text: 'IL', style: 'DOC' }, o); let d = doc();
+    ok(is(box(shows(T(), d)), [-2, -18, 2, 0]), 'viết dọc: chữ chạy xuống từ điểm đặt, ký tự đứng thẳng, giữa trục'); ok(is(box(shows(T({ style: 'NG' }), d)), [0, 0, 10, 8]), 'kiểu thường: vẫn viết ngang');
+    ok(is(box(shows(T({ ha: 1, va: 3 }), d)), [-2, -9, 2, 9]) && is(box(shows(T({ ha: 2 }), d)), [-2, 0, 2, 18]) && is(box(shows(T({ va: 2 }), d)), [-2, -18, 2, 0]), 'căn ngang thành căn dọc theo dòng, căn đứng bỏ qua (như AutoCAD)');
+    ok(is(box(shows(T({ rot: Math.PI / 2 }), d)), [0, -2, 18, 2]) && is(box(shows(T({ wf: 0.5 }), d)), [-1, -18, 1, 0]), 'góc xoay, hệ số rộng'); ok(nr(box(shows(T({ ob: 45 }), d))[0], -20), 'góc nghiêng');
+    { const c = E.textCorners(T()); ok(nr(c[0].x, -2) && nr(c[0].y, -18) && nr(c[2].x, 2) && nr(c[2].y, 0), 'khung chọn ôm chữ dọc'); }
+    ok(CAD.SHX.vertOf(T({ style: 'TTF' }), d) === null && is(box(shows(T({ style: 'MOT', text: 'I' }), d)), [0, 0, 0, 8]), 'phông không có hướng dọc: ký tự viết ngang');
+    ok(CAD.SHX.canVert({ f: 'doc2.shx' }) === true && CAD.SHX.canVert({ f: 'doc0.shx' }) === false && CAD.SHX.canVert({ f: 'arial.ttf' }) === false, 'biết phông nào viết dọc được');
+    const M = (s, o) => Object.assign(T({ text: CAD.DXF.mtextPlain(s), ha: 0, va: 3, mt: { s, h: 8, w: 0 } }), o);
+    { const S = shows(M('I\\PL'), d), a = box(S.slice(0, 1)), b = box(S.slice(1)); ok(is(a, [0, -8, 0, 0]) && nr(b[0], 6 + 16 / 3) && nr(b[3], 0), 'MTEXT: mỗi dòng một cột, từ trái sang phải, cách nhau 2/3 cao chữ'); }
+    { const e = M('LL LL', { mt: { s: 'LL LL', h: 8, w: 20 } }), R = CAD.MText.of(e, d); ok(R.n === 2 && nr(R.bottom, -18) && nr(R.x0, 0), 'MTEXT: bề rộng khung giới hạn chiều dài cột'); }
+    { const S = shows(M('L\\PLLL', { ha: 1, va: 2 }), d), y = box(S), a = box(S.slice(0, 2)); ok(nr(y[1], -y[3]) && nr(a[1], -a[3]), 'MTEXT căn giữa: từng cột căn giữa'); }
+    ok(E.explode(M('I\\PL'), d).length === 2, 'EXPLODE MTEXT dọc thành từng TEXT');
+    { const e = T({ p: P(5, 0) }); E.transform(e, CAD.M.mirror(P(0, 0), P(0, 1))); ok(is(box(shows(e, d)), [-7, -18, -3, 0]), 'lật qua trục đứng: chữ giữ chiều đọc'); const g = T({ p: P(5, 0) }); E.transform(g, CAD.M.mirror(P(0, 0), P(1, 0))); ok(is(box(shows(g, d)), [3, 0, 7, 18]), 'lật qua trục ngang: khung chữ đúng chỗ'); }
+    d.add(T()); d.add(M('I\\PL')); let good = 0; const forms = [() => CAD.DXF.save(d, { version: 'R12' }), () => CAD.DXF.save2018(d), ...['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032'].map((v) => () => CAD.DWG.write(d, { version: v }))];
+    for (const f of forms) { ctx.CAD.curDoc = d; const b = f(), q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, b); const s = q.syms.ts.find((x) => x.n === 'DOC'); if (s && s.fl & 4 && !((q.syms.ts.find((x) => x.n === 'NG') || {}).fl & 4)) good++; }
+    ok(good === forms.length, `cờ viết dọc ghi, đọc lại qua DXF R12, 2018 và 6 đời DWG (${good}/${forms.length})`);
+    { // điểm chèn (mã 10) của chữ có căn lề: AutoCAD đặt chữ của DWG theo điểm này
+      const at = (o) => { const q = E.textStart(T(o)); return [q.x, q.y]; }, eq = (a, b) => a.every((v, i) => nr(v, b[i]));
+      ok(eq(at({ ha: 1 }), [0, 9]) && eq(at({ ha: 2 }), [0, 18]) && eq(at({ va: 3 }), [0, 0]), 'điểm chèn của chữ dọc'); ok(eq(at({ style: 'NG', ha: 2, va: 3 }), [-10, -8]) && eq(at({ style: 'NG', ha: 1, va: 2, rot: Math.PI / 2 }), [4, -5]), 'điểm chèn của chữ ngang, phông nét');
+      ok(at({ style: 'TTF', ha: 2, va: 2 })[0] < -5 && nr(at({ style: 'TTF', ha: 2, va: 2 })[1], -4), 'điểm chèn của chữ phông hệ thống');
+      const q = doc(); q.add(T({ p: P(100, 50), ha: 1, style: 'NG' })); let g = 0; for (const v of ['AC1015', 'AC1032']) { const z = new CAD.Doc(), save = E.textStart; let n = 0; E.textStart = (e) => { n++; return save(e); }; const b = CAD.DWG.write(q, { version: v }); E.textStart = (e) => e.p; const b0 = CAD.DWG.write(q, { version: v }); E.textStart = save; CAD.DXF.load(z, b); const e = z.model[0]; if (n === 1 && b.join() !== b0.join() && e.p.x === 100 && e.p.y === 50 && e.ha === 1) g++; } ok(g === 2, 'DWG ghi điểm chèn riêng, đọc lại vẫn theo điểm căn'); CAD.curDoc = d; ctx.CAD.curDoc = d;
+    }
+    d = doc(); run(d, '-STYLE', ['MOI', 'doc2.shx', 0, 1, 0, 'No', 'No', 'Yes']); const cur = () => CAD.Syms.curText(d); ok(cur().n === 'MOI' && cur().fl & 4, '-STYLE hỏi viết dọc'); run(d, '-STYLE', ['MOI', 'arial.ttf', 0, 1, 0, 'No', 'No']); ok(!(cur().fl & 4), '-STYLE: phông hệ thống thì không hỏi, bỏ cờ dọc');
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

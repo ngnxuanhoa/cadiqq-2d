@@ -1721,10 +1721,16 @@
         grid.innerHTML = '';
         const num = (k, lbl, min) => { const i = h('input', { type: 'number', step: 'any', value: +st[k] || 0 }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v) && v >= min) st[k] = v; }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
         const gen = (b, lbl) => { const s = h('select', { title: CAD.t('Áp dụng cho chữ một dòng và thuộc tính tạo mới; chữ nhiều dòng luôn hiện thường') }, h('option', { value: 0 }, 'Không'), h('option', { value: 1 }, 'Có')); s.value = (st.gen || 0) & b ? '1' : '0'; s.addEventListener('change', () => { st.gen = s.value === '1' ? (st.gen || 0) | b : (st.gen || 0) & ~b; }); return h('div', { class: 'field' }, h('label', {}, lbl), s); };
-        const font = h('input', { type: 'text', value: st.f || '' }); font.addEventListener('change', () => { st.f = font.value.trim() || 'arial.ttf'; });
-        const big = h('input', { type: 'text', value: st.b || '' }); big.addEventListener('change', () => { st.b = big.value.trim(); });
+        let chg = false; const font = h('input', { type: 'text', value: st.f || '' }); font.addEventListener('change', () => { st.f = font.value.trim() || 'arial.ttf'; chg = true; dirOn(); });
+        const big = h('input', { type: 'text', value: st.b || '' }); big.addEventListener('change', () => { st.b = big.value.trim(); chg = true; dirOn(); });
+        const dir = h('select', {}, h('option', { value: 0 }, 'Không'), h('option', { value: 1 }, 'Có')); dir.addEventListener('change', () => { st.fl = dir.value === '1' ? (st.fl || 0) | 4 : (st.fl || 0) & ~4; });
+        const dirOn = (n) => { // chỉ phông nét có hướng dọc; phông đang nạp: xét lại sau
+          if (n && !dir.isConnected) return; const s = st, c = CAD.SHX ? CAD.SHX.canVert(s) : false; if (c === false && chg) s.fl = (s.fl || 0) & ~4; // chỉ bỏ cờ khi người dùng đổi phông
+          dir.disabled = c === false; dir.value = (s.fl || 0) & 4 ? '1' : '0';
+          dir.title = CAD.t(c === false ? 'Phông này không viết dọc được: cần phông nét SHX có hướng dọc (vd txt, romans, simplex)' : 'Chữ chạy từ trên xuống, ký tự vẫn đứng thẳng; áp dụng cho mọi chữ dùng kiểu này'); if (c === null && (n || 0) < 20) setTimeout(() => dirOn((n || 0) + 1), 150);
+        };
         grid.append(h('div', { class: 'field' }, h('label', {}, 'Phông chữ'), font), h('div', { class: 'field' }, h('label', {}, 'Phông lớn (SHX)'), big),
-          num('h', 'Chiều cao (0 = hỏi)', 0), num('wf', 'Hệ số rộng', 0.01), num('ob', 'Góc nghiêng (độ)', -85), gen(2, 'Chữ soi gương'), gen(4, 'Chữ lộn ngược'));
+          num('h', 'Chiều cao (0 = hỏi)', 0), num('wf', 'Hệ số rộng', 0.01), num('ob', 'Góc nghiêng (độ)', -85), gen(2, 'Chữ soi gương'), gen(4, 'Chữ lộn ngược'), h('div', { class: 'field' }, h('label', {}, 'Chữ viết dọc'), dir)); dirOn();
       };
       pick.addEventListener('change', () => { st = work.find((t) => t.n === pick.value) || st; build(); });
       const nn = h('input', { type: 'text', placeholder: CAD.t('Tên kiểu mới') });

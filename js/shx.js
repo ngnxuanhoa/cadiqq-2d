@@ -56,11 +56,19 @@
     const g = { polys: st.polys.filter((p) => p.length >= 4), adv: st.x };
     F.cache.set(code, g); return g;
   }
+  /** Phông có hướng dọc (byte chế độ = 2)? */
+  const dual = (F) => !!(F && F.modes & 2);
+  /** Ký tự khi viết dọc: { polys, pen: [x, y…] mọi điểm bút đi qua, dx, dy: bước bút }. Phông chỉ có hướng ngang: ký tự và bước bút như viết ngang (AutoCAD) */
+  function glyphV(F, code) {
+    const m = F.cacheV || (F.cacheV = new Map()), c0 = m.get(code); if (c0 !== undefined) return c0; const b = F.defs.get(code); if (!b) { m.set(code, null); return null; }
+    const st = { x: 0, y: 0, sc: 1, pen: true, stack: [], polys: [], cur: null, v: dual(F), path: [0, 0] }; run(F, b, st, 0);
+    const g = { polys: st.polys.filter((p) => p.length >= 4), pen: st.path, dx: st.x, dy: st.y }; m.set(code, g); return g;
+  }
   const s8 = (v) => (v > 127 ? v - 256 : v);
   function run(F, b, st, depth) {
     const lineTo = (x, y) => {
       if (st.pen) { if (!st.cur) { st.cur = [st.x, st.y]; st.polys.push(st.cur); } st.cur.push(x, y); } else st.cur = null;
-      st.x = x; st.y = y;
+      st.x = x; st.y = y; if (st.path) st.path.push(x, y);
     };
     const arcTo = (cx, cy, r, a0, sweep) => { // cung từ góc a0, quét sweep (rad, + ngược chiều kim đồng hồ)
       const n = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 16)));
@@ -96,7 +104,7 @@
           if (skip || depth > 8) return true;
           const sub = F.defs.get(code); if (!sub) return true;
           if (ext) { // bigfont mở rộng: đặt nét con vào ô (gốc x, y; rộng; cao), co riêng từng chiều theo ô chuẩn của phông; xong bút về chỗ cũ
-            const g = { x: 0, y: 0, sc: 1, pen: true, stack: [], polys: [], cur: null }; run(F, sub, g, depth + 1);
+            const g = { x: 0, y: 0, sc: 1, pen: true, stack: [], polys: [], cur: null, v: st.v }; run(F, sub, g, depth + 1);
             const kx = ((ext[2] || F.width) / F.width) * st.sc, ky = ((ext[3] || F.above) / (F.above || 1)) * st.sc, x0 = st.x + ext[0] * st.sc, y0 = st.y + ext[1] * st.sc;
             for (const P of g.polys) { const o = new Array(P.length); for (let q = 0; q < P.length; q += 2) { o[q] = x0 + P[q] * kx; o[q + 1] = y0 + P[q + 1] * ky; } st.polys.push(o); }
             st.cur = null;
@@ -118,7 +126,7 @@
         }
         case 12: { const dx = s8(b[i++]) * st.sc, dy = s8(b[i++]) * st.sc, bg = s8(b[i++]); if (!skip) bulge(dx, dy, bg); return true; }
         case 13: for (;;) { const dx = s8(b[i++]), dy = s8(b[i++]); if ((!dx && !dy) || i > n) break; const bg = s8(b[i++]); if (!skip) bulge(dx * st.sc, dy * st.sc, bg); } return true;
-        case 14: step(true); return true; // lệnh sau chỉ dùng cho chữ dọc: bỏ qua
+        case 14: step(skip || !st.v); return true; // lệnh sau chỉ dùng cho chữ dọc
         default: return true;
       }
     };
@@ -177,6 +185,7 @@
   function obliqueOf(e, doc) { if (e && e.ob != null) return +e.ob || 0; const t = styleOf(e, doc); return t ? +t.ob || 0 : 0; }
 
   /* ---------- ký tự → mã hình ---------- */
+  const glyphH = (F, c) => glyph(F, c);
   const SPECIAL = { '°': [127, 0xb0], '±': [128, 0xb1], 'Ø': [129, 0x2205], '⌀': [129, 0x2205] };
   const revCache = new Map();
   const revMap = (enc, two) => { // bảng ngược: ký tự → mã byte theo bảng mã
@@ -190,7 +199,7 @@
   };
   /** Bảng mã của bigfont theo tên tệp (gbcbig, chineset, whgtxt, extfont…); không đoán được: GBK */
   const bigEnc = (B) => { const n = B.file || ''; return /^(gb|hz)/i.test(n) ? 'gbk' : /big5|chineset|^ct/i.test(n) ? 'big5' : /^wh|kor|^ks/i.test(n) ? 'euc-kr' : /ext|jis|japan|^@|^bigfont/i.test(n) ? 'shift_jis' : 'gbk'; };
-  function glyphFor(fo, ch) {
+  function glyphFor(fo, ch, glyph = glyphH) {
     const { F, B } = fo; const u = ch.codePointAt(0);
     const sp = SPECIAL[ch];
     if (F.kind === 'unifont') {
@@ -203,7 +212,7 @@
       if (c != null) { const g = glyph(F, c); if (g) return [F, g]; }
     }
     if (B && u >= 128) { const c = revMap(bigEnc(B), true).get(ch); if (c != null) { const g = glyph(B, c); if (g) return [B, g]; } }
-    if (ch !== '?') return glyphFor(fo, '?');
+    if (ch !== '?') return glyphFor(fo, '?', glyph);
     return null;
   }
   /** Bố cục một dòng: [{ F, g, x }], độ rộng (đơn vị phông của F chính) */
@@ -226,6 +235,47 @@
     const fo = fontOf(e); if (!fo) return 0; const { gl, w } = lineGlyphs(fo, s), q = gl[gl.length - 1]; if (!q || / $/.test(s)) return 0;
     let hi = -Infinity; for (const P of q.g.polys) for (let i = 0; i < P.length; i += 2) if (P[i] > hi) hi = P[i]; return hi === -Infinity ? 0 : Math.max(0, w - q.x - hi * q.k) * (h / (fo.F.above || 1));
   }
+  /* ---------- Chữ viết dọc (STYLE → Vertical, cờ 4 của kiểu chữ) — quy tắc đo từ AutoCAD 2027 ----------
+     Gốc bút ở đỉnh, giữa ký tự đầu; dòng chữ chạy xuống theo trục y của chữ. Chỉ phông nét SHX; phông hệ thống vẫn viết ngang. */
+  /** Phông nét để viết dọc đối tượng chữ này, hoặc null (viết ngang) */
+  function vertOf(e, doc) { const s = styleOf(e, doc); if (!s || !(s.fl & 4) || !fontOf({ style: e.style }, doc)) return null; return fontOf(e, doc); }
+  /** Dòng chữ dọc s cao h, rộng wf, nghiêng t = tan(góc), gốc ở điểm bút đầu → { polys, x0, x1, y0, y1: khung nét, mx: bút ra xa nhất về bên phải (bề rộng cột MTEXT), dx, dy: điểm bút cuối } */
+  function pathV(fo, s, h, wf, t) {
+    const A = fo.F.above || 1, u = h / A, R = { polys: [], x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, mx: 0, dx: 0, dy: 0 }; let px = 0, py = 0;
+    for (const ch of s) {
+      const r = glyphFor(fo, ch === '\t' ? ' ' : ch, glyphV); if (!r) { py -= A; continue; } const g = r[1], k = A / (r[0].above || A), X = (x, y) => ((px + x * k) * wf + (py + y * k) * t) * u;
+      for (const P of g.polys) {
+        const o = new Array(P.length); for (let i = 0; i < P.length; i += 2) { const x = o[i] = X(P[i], P[i + 1]), y = o[i + 1] = (py + P[i + 1] * k) * u; if (x < R.x0) R.x0 = x; if (x > R.x1) R.x1 = x; if (y < R.y0) R.y0 = y; if (y > R.y1) R.y1 = y; } R.polys.push(o);
+      }
+      for (let i = 0; i < g.pen.length; i += 2) R.mx = Math.max(R.mx, X(g.pen[i], g.pen[i + 1])); px += g.dx * k; py += g.dy * k;
+    }
+    if (!R.polys.length) R.x0 = R.x1 = R.y0 = R.y1 = 0; R.dx = px * u * wf; R.dy = py * u; return R;
+  }
+  /** Dời dọc theo dòng để căn: a = 0 đỉnh (điểm bút đầu), 1 giữa khung nét, 2 đáy khung nét */
+  const alongV = (P, a) => (a === 1 ? -(P.y0 + P.y1) / 2 : a === 2 ? -P.y0 : 0);
+  /** Bước sang cột sau của MTEXT dọc: w bề rộng cột, h cỡ chữ của đối tượng, f giãn dòng, ex: giãn dòng cố định */
+  const pitchV = (w, h, f, ex) => (ex ? 2 * h * f : f * (w + (2 / 3) * h));
+  /** Bố cục của E.textLayout khi viết dọc. Một dòng: như TEXT (căn ngang của kiểu chữ thành căn dọc theo dòng, căn đứng bỏ qua); nhiều dòng: các cột từ trái sang như MTEXT. x, y của dòng: điểm bút đầu; vb: khung nét ngang */
+  function layoutV(e, fo, S) {
+    const h = e.h, wf = e.wf || 1, t = Math.tan((obliqueOf(e) * Math.PI) / 180), P = S.map((s) => pathV(fo, s, h, wf, t)), ha = e.ha || 0, va = e.va || 0, lines = []; let top = -Infinity, bottom = Infinity, x0 = Infinity, x1 = -Infinity;
+    const put = (i, x, y) => { const p = P[i]; lines.push({ s: S[i], x, y, w: p.x1 - p.x0, vb: [x + p.x0, x + p.x1], v: p }); top = Math.max(top, y + p.y1); bottom = Math.min(bottom, y + p.y0); x0 = Math.min(x0, x + p.x0); x1 = Math.max(x1, x + p.x1); };
+    if (S.length < 2) put(0, 0, alongV(P[0], ha === 1 || ha === 4 ? 1 : ha === 2 ? 2 : 0));
+    else {
+      let W = -(2 / 3) * h; for (const p of P) W += pitchV(p.mx, h, 1, false); let x = ha === 1 || ha === 4 ? -W / 2 : ha === 2 ? -W : 0;
+      P.forEach((p, i) => { put(i, x - p.x0, alongV(p, va === 3 ? 0 : va === 2 ? 1 : 2)); x += pitchV(p.mx, h, 1, false); });
+    }
+    if (!(top > bottom)) { top = 0; bottom = -h; } return { lines, w: x1 - x0, top, bottom, v: true };
+  }
+  /** Kiểu chữ dùng được viết dọc? true / false (phông chỉ có hướng ngang, phông hệ thống), null: phông chưa nạp nên chưa biết */
+  function canVert(t) {
+    if (!t || !isShx(t.f)) return false; const F = ready(t.f), B = t.b ? ready(t.b) : null; if (dual(F) || dual(B)) return true; return F && (!t.b || B || fonts.get(key(t.b)) === null) ? false : null;
+  }
+  /** Điểm chèn (mã 10) so với điểm căn của chữ một dòng viết ngang, phông nét, như AutoCAD tính: căn giữa, phải theo nét mực (dòng kết thúc bằng dấu cách: theo bước chữ) → [x, y] hoặc null */
+  function startOf(e, s) {
+    const fo = fontOf(e); if (!fo) return null; const A = fo.F.above || 1, k = e.h / A, wf = e.wf || 1, { gl, w } = lineGlyphs(fo, s), ha = e.ha || 0, va = e.va || 0; let lo = Infinity, hi = -Infinity;
+    for (const q of gl) for (const P of q.g.polys) for (let i = 0; i < P.length; i += 2) { const x = q.x + P[i] * q.k; if (x < lo) lo = x; if (x > hi) hi = x; } if (hi < lo || / $/.test(s)) { lo = 0; hi = w; }
+    return [(ha === 1 || ha === 4 ? -(lo + hi) / 2 : ha === 2 ? -hi : 0) * k * wf, va === 3 ? -e.h : va === 2 ? -e.h / 2 : va === 1 ? (fo.F.below || 0) * k : 0];
+  }
   /** Nét chữ theo toạ độ bản vẽ: [[x, y, x, y…]…] (đã căn lề, xoay, hệ số rộng, nghiêng) hoặc null */
   function strokes(e, doc) {
     const fo = fontOf(e, doc); if (!fo || !e.text || !(e.h > 0)) return null;
@@ -233,6 +283,7 @@
     const t = Math.tan((obliqueOf(e, doc) * Math.PI) / 180); const r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), px = e.p.x, py = e.p.y;
     const out = [];
     for (const l of L.lines) {
+      if (l.v) { for (const P of l.v.polys) { const o = new Array(P.length); for (let i = 0; i < P.length; i += 2) { const lx = l.x + P[i], ly = l.y + P[i + 1]; o[i] = px + co * lx - si * ly; o[i + 1] = py + si * lx + co * ly; } out.push(o); } continue; } // viết dọc
       const { gl } = lineGlyphs(fo, l.s);
       for (const q of gl) for (const P of q.g.polys) {
         const o = new Array(P.length);
@@ -257,6 +308,6 @@
   /** Tên các phông đã nạp (không kể phông đang chờ / không có) */
   const loaded = () => [...fonts].filter(([, v]) => v && v !== 'wait').map(([k]) => k);
 
-  CAD.SHX = { parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, pending, retry, loaded, isShx, fonts, raw, want,
+  CAD.SHX = { startOf, vertOf, pathV, alongV, pitchV, layoutV, canVert, parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, pending, retry, loaded, isShx, fonts, raw, want,
     setLoader(fn, done) { loader = fn; onLoaded = done; }, off: false };
 })();

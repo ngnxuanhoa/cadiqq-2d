@@ -45,14 +45,14 @@ fn tr_code(t: f64) -> f64 { 33554432.0 + (255.0 * (100.0 - t.min(90.0).max(0.0))
 const O_HEAD: i32 = 1; const O_LINE: i32 = 2; const O_CIRCLE: i32 = 3; const O_ARC: i32 = 4; const O_LWPOLY: i32 = 5; const O_POINT: i32 = 6; const O_ELLIPSE: i32 = 7;
 const O_SPLINE: i32 = 8; const O_SOLID: i32 = 9; const O_TEXT: i32 = 10; const O_MTEXT: i32 = 11; const O_LOOPS: i32 = 12; const O_PATTERN: i32 = 13; const O_INSERT: i32 = 14;
 const O_SEQEND: i32 = 15; const O_XDATA: i32 = 16; const O_ACI: i32 = 17; const O_PALETTE: i32 = 18; const O_LW: i32 = 19; const O_TR: i32 = 20; const O_MLTEXT: i32 = 21;
-const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24; const O_FORM: i32 = 25;
+const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24; const O_FORM: i32 = 25; const O_TEXTAT: i32 = 26;
 
-struct Ex<'a, S: Sink> { k: &'a [u8], v: &'a [f64], s16: &'a [u16], off: Vec<usize>, i: usize, o: &'a mut S, pal: Vec<i64>, near: HashMap<u32, u8>, forms: HashMap<u32, std::rc::Rc<Vec<T>>> }
+struct Ex<'a, S: Sink> { at: Option<(f64, f64)>, k: &'a [u8], v: &'a [f64], s16: &'a [u16], off: Vec<usize>, i: usize, o: &'a mut S, pal: Vec<i64>, near: HashMap<u32, u8>, forms: HashMap<u32, std::rc::Rc<Vec<T>>> }
 
 /// Đi hết băng, đưa từng cặp mã vào `o`
 pub fn expand<S: Sink>(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32], o: &mut S) {
     let mut off = Vec::with_capacity(slen.len() + 1); let mut a = 0usize; for &l in slen { off.push(a.min(s16.len())); a += l as usize; } off.push(a.min(s16.len()));
-    let mut e = Ex { k, v, s16, off, i: 0, o, pal: Vec::new(), near: HashMap::default(), forms: HashMap::default() };
+    let mut e = Ex { at: None, k, v, s16, off, i: 0, o, pal: Vec::new(), near: HashMap::default(), forms: HashMap::default() };
     let n = k.len().min(v.len()); let mut code: Option<i32> = None;
     while e.i < n {
         let (t, x) = (k[e.i], v[e.i]);
@@ -110,6 +110,7 @@ impl<'a, S: Sink> Ex<'a, S> {
             O_SPLINE => self.spline(),
             O_SOLID => { let z = self.n(); self.sub("AcDbTrace"); for c in 10..14 { let (x, y) = (self.n(), self.n()); self.p3(c, x, y, z); } }
             O_TEXT => self.line_text(),
+            O_TEXTAT => { let (x, y) = (self.n(), self.n()); self.at = Some((x, y)); } // điểm chèn của chữ có căn lề kế tiếp (DWG)
             O_MTEXT => self.mtext(),
             O_LOOPS => self.loops(),
             O_PATTERN => self.pattern(),
@@ -293,7 +294,7 @@ impl<'a, S: Sink> Ex<'a, S> {
         let (b, sg) = (gf & 1 != 0, gf >> 2); let of = |u: bool| if u { 4 } else { 0 } | if b != u { 2 } else { 0 };
         let mut u = gf & 2 != 0; if of(u) | sg != of(u) && of(!u) | sg == of(!u) { u = !u; }
         let rot = if u { norm_ang(rot + PI) } else { rot };
-        self.sub("AcDbText"); self.p3(10, x, y, z); self.r(40, h); self.o.g(1, P::C(txt));
+        let (ix, iy) = self.at.take().unwrap_or((x, y)); self.sub("AcDbText"); self.p3(10, ix, iy, z); self.r(40, h); self.o.g(1, P::C(txt));
         if on(rot) { self.r(50, deg(rot)); } if on(wf) && wf != 1.0 { self.r(41, wf); } if on(ob) { self.r(51, if ob < 0.0 { ob + 360.0 } else { ob }); }
         self.o.g(7, P::W(sty)); if of(u) != 0 { self.w(71, of(u) as f64); }
         if ha != 0.0 { self.w(72, ha); } if ha != 0.0 || va != 0.0 { self.p3(11, x, y, z); }
