@@ -610,14 +610,25 @@
     /* Ràng buộc hình học (doc.cons) → mạng ACDBASSOCNETWORK + ACDBASSOC2DCONSTRAINTGROUP của từng không gian, như AutoCAD */
     const consNets = [], consVid = new Map(), kidDeps = new Map(); // kidDeps: tham chiếu khối → phụ thuộc vào đối tượng bên trong nó
     /** Phụ thuộc p (handle dh) trỏ tới đối tượng nằm trong tham chiếu: chờ tới khi ghi INSERT mới biết bản ghi khối nào */
-    const noteKid = (p, dh) => { if (p.kid == null) return; if (!kidDeps.has(p.e)) kidDeps.set(p.e, []); kidDeps.get(p.e).push([p, dh]); };
+    const noteKid = (p, dh, e = p.e, i = 0) => { // i: tầng của đường dẫn mà e giữ
+      if (p.kid == null) return; if (!kidDeps.has(e)) kidDeps.set(e, []); kidDeps.get(e).push([p, dh, i]); if (i) return;
+      const ks = p.kid.split('/'); let x = p.e; for (let k = 1; k < ks.length && x; k++) { const b = doc.blocks[U(x.name)]; x = b && kidIn(b.ents, b, ks[k - 1]); const c = x && doc.blocks[U(x.name)]; if (c) c.ents.forEach(refOf); } // khối con có thể được ghi trước: cấp sẵn handle
+    };
+    const kidIn = (E1, blk, k) => { const i = k[0] === '#' ? +k.slice(1) : -1; return (i < 0 ? E1.find((q) => q.bk === k) : E1.includes(blk.ents[i]) ? blk.ents[i] : E1.length === blk.ents.length ? E1[i] : null) || null; };
     // Kiểu đường đôi (MLINESTYLE) dùng trong bản vẽ: trùng tên khác hình thì thêm số
     const mlSt = []; const mlStyle = (st) => {
       const key = JSON.stringify([st.f, st.c, st.tc, st.a1, st.a2, st.els]), n0 = clean(st.n || 'Standard'); let q = mlSt.find((x) => x.key === key && U(x.n0) === U(n0)); if (q) return q;
       let n = n0, k = 2; while (mlSt.some((x) => U(x.n) === U(n))) n = n0 + '_' + (k++); for (const e of st.els) noteLt(e.lt);
       q = { key, n0, n, st, h: U(n) === 'STANDARD' ? h.mlStd : H() }; mlSt.push(q); return q;
     };
-    const linkKids = (e, br, blk) => { const L = kidDeps.get(e); if (!L || !br || !br.user) return; for (const [p, dh] of L) { const E1 = br.user.ents, i = p.kid[0] === '#' ? +p.kid.slice(1) : -1; const x = i < 0 ? E1.find((q) => q.bk === p.kid) : E1.includes(blk.ents[i]) ? blk.ents[i] : E1.length === blk.ents.length ? E1[i] : null; if (!x) continue; p.kh = refOf(x); p.ke = x; if (x.type === 'pline' && !consVid.has(x)) consVid.set(x, x.pts.map((_, k) => k + 1)); let rs = reactors.get(x); if (!rs) reactors.set(x, (rs = [])); rs.push(dh); } };
+    const linkKids = (e, br, blk) => { const L = kidDeps.get(e); if (!L || !br || !br.user) return; for (const [p, dh, i0] of L) {
+      const ks = p.kid.split('/'), hs = (p.hs || []).slice(0, i0); let b = br, def = blk;
+      for (let i = i0; i < ks.length; i++) {
+        const x = b && b.user && kidIn(b.user.ents, def, ks[i]); if (!x) break; hs.push(refOf(x)); let rs = reactors.get(x); if (!rs) reactors.set(x, (rs = [])); if (!rs.includes(dh)) rs.push(dh);
+        if (i === ks.length - 1) { p.kh = hs; p.ke = x; if (x.type === 'pline' && !consVid.has(x)) consVid.set(x, x.pts.map((_, k) => k + 1)); break; }
+        def = doc.blocks[U(x.name)]; if (!def) break; if (CAD.Blocks.isDyn(def)) { p.hs = hs; noteKid(p, dh, x, i + 1); break; } b = brByName.get(U(def.name)); // khối động: chờ tới lúc ghi tham chiếu con mới biết khối *U của nó
+      }
+    } };
     const dimH = () => (doc.dimStyle.dimtxt || 2.5) * (doc.dimStyle.dimscale || 1); const cdims = new Map(); // kích thước ràng buộc của từng không gian (null: mô hình) → [{ c, h, d: phụ thuộc, pl }]
     if (CAD.Cons && ((doc.cons && doc.cons.length) || doc.cp)) {
       const all = CAD.Cons.finder(doc, CAD.Cons.idsOf(doc.cons || [])), CV = (doc.cp && doc.cp.vars) || [], taken = new Set(), word = (s) => (String(s || '').match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []).map((t) => t.toUpperCase());
@@ -737,7 +748,7 @@
       N.deps.forEach((p, i) => {
         const near = (s) => { for (let k = i + s; k >= 0 && k < N.deps.length; k += s) if (N.deps[k].e === p.e && N.deps[k].kid === p.kid) return q.dh[k]; return '0'; };
         const vq = p.seg && !p.sub ? consVid.get(p.ke || p.e) || [] : null; noteCls('ACDBASSOCGEOMDEPENDENCY');
-        fm('ASGDEP', q.dh[i], q.grp, refH.get(p.e), p.kh ? 1 : 0, p.kh ? [[refH.get(p.e), p.kh]] : OFF, near(-1), near(1), I ? I.dep[i] : i + 1, p.sub ? 'AcDbAssocSimplePersSubentId' : p.seg ? 'AcDbAssocEdgePersSubentId' : 'AcDbAssocSingleEdgePersSubentId', p.sub ? [[p.sub[0], p.sub[1]]] : OFF, vq ? [[vq[p.seg[0] - 1] || p.seg[0], vq[p.seg[1] - 1] || p.seg[1]]] : OFF);
+        fm('ASGDEP', q.dh[i], q.grp, refH.get(p.e), p.kh ? 1 : 0, p.kh ? [[p.kh.length + 1, [refH.get(p.e), ...p.kh]]] : OFF, near(-1), near(1), I ? I.dep[i] : i + 1, p.sub ? 'AcDbAssocSimplePersSubentId' : p.seg ? 'AcDbAssocEdgePersSubentId' : 'AcDbAssocSingleEdgePersSubentId', p.sub ? [[p.sub[0], p.sub[1]]] : OFF, vq ? [[vq[p.seg[0] - 1] || p.seg[0], vq[p.seg[1] - 1] || p.seg[1]]] : OFF);
       });
       let di = N.deps.length; let cx = null;
       for (const x of q.dims || []) { cx = x;

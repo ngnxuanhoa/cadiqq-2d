@@ -126,7 +126,7 @@ const FORMS: &[(&str, &str)] = &[
     ("ASGROUP", "0:ACDBASSOC2DCONSTRAINTGROUP;5v"),
     ("ASGROUPH", "90=2;70=0;10~0;20~0;30~0;10~1;20~0;30~0;10~0;20~1;30~0;360:0;90i;[;360v;];90i;90=0;90=0;290=0;90i;[;1v;90i;]"),
     ("ASGNODE", "90i;90i;[;90i;];70i;[;330v;]"),
-    ("ASGDEP", "0:ACDBASSOCGEOMDEPENDENCY;5v;330v;100:AcDbAssocDependency;90=2;90=0;290=1;290=1;290=1;290=1;90=-10000;330v;290i;[;1:AcDbImpBlockRefPathObjectId;90=0;91=2;281=0;280=1;332v;281=0;280=1;332v;];330v;330v;360:0;90i;100:AcDbAssocGeomDependency;90=0;290=1;1v;[;90=1;90i;90i;290=0;];[;90=0;90i;90i;];290=0"),
+    ("ASGDEP", "0:ACDBASSOCGEOMDEPENDENCY;5v;330v;100:AcDbAssocDependency;90=2;90=0;290=1;290=1;290=1;290=1;90=-10000;330v;290i;[;1:AcDbImpBlockRefPathObjectId;90=0;91i;[;281=0;280=1;332v;];];330v;330v;360:0;90i;100:AcDbAssocGeomDependency;90=0;290=1;1v;[;90=1;90i;90i;290=0;];[;90=0;90i;90i;];290=0"),
     // bảng
     ("BLOCK", "0:BLOCK;5v;330v;100:AcDbEntity;[;67=1;];8:0;100:AcDbBlockBegin;2v;70i;10p;3v;1v"),
     ("ENDBLK", "0:ENDBLK;5v;330v;100:AcDbEntity;[;67=1;];8:0;100:AcDbBlockEnd"),

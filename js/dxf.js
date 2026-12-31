@@ -1235,7 +1235,7 @@
   const consDep = (O, ent, vid, kid) => (h0) => {
     const H = (x) => String(x == null ? '' : x).trim().toUpperCase(); const q = O.get(H(h0)); if (!q || q.type !== 'ACDBASSOCGEOMDEPENDENCY') return null; let rx = false, n = 0, e = null, eh = '';
     for (const [c, v] of q.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx && ++n === 2) { e = ent(eh = H(v)); break; } } if (!e) return null; const R = { e, id: e.id == null ? e.bk : e.id }; let x0 = e;
-    { const L = q.g.filter((x) => x[0] === 332); if (L.length) { const k = L.length === 2 && kid && kid(e, H(L[1][1])); if (!k) return null; R.kid = k[0]; x0 = k[1]; eh = H(L[1][1]); } } // đường dẫn: tham chiếu → đối tượng bên trong
+    { const L = q.g.filter((x) => x[0] === 332); if (L.length) { const k = L.length > 1 && kid && kid(e, L.slice(1).map((x) => H(x[1]))); if (!k) return null; R.kid = k[0]; x0 = k[1]; eh = H(L[L.length - 1][1]); } } // đường dẫn: tham chiếu → (tham chiếu con →) đối tượng bên trong
     const i = q.g.findIndex((x) => x[0] === 1 && /PersSubentId$/.test(x[1])); if (i > 0 && /Simple/.test(q.g[i][1])) return Object.assign(R, { sub: [pi(q.g[i + 2][1]), pi(q.g[i + 3][1])] }); if (x0.type !== 'pline') return R; const a = pi(q.g[i + 2] && q.g[i + 2][1]), b = pi(q.g[i + 3] && q.g[i + 3][1]), V = vid(x0, eh); if (!V) return null; const k = V.indexOf(a), m = V.length; return k >= 0 && V[(k + 1) % m] === b ? Object.assign(R, { seg: k }) : null;
   };
   /** Đọc biến của mạng ràng buộc. O: handle → đối tượng */
@@ -1318,9 +1318,10 @@
     const H = (x) => String(x == null ? '' : x).trim().toUpperCase(); const O = new Map(); for (const o of r.dynObjs) { const h = gv(o, 5); if (h != null) O.set(H(h), o); }
     const own = (o) => { let rx = false; for (const [c, v] of o.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx) return H(v); } return ''; };
     const cons = []; let skip = 0; const T = netTools(O), nets = new Set(), vars = [], K = CAD.Cons, NM = new Map(); K.use(doc);
-    /** Đối tượng (handle) bên trong tham chiếu e → [khoá, đối tượng]: cùng khối thì theo khoá, khối *U của khối động thì so hình với định nghĩa */
-    const kidOf = (e, h) => {
-      const q = kids && kids.get(h); if (!q || e.type !== 'insert') return null; const N = K.nestOf(e); if (!N) return null; const [bn, x] = q; if (bn === String(e.name).toUpperCase() && N.list.includes(x)) return [N.keyOf(x), x];
+    /** Đối tượng bên trong tham chiếu e, hs: handle của các tham chiếu con rồi của nó → [khoá, đối tượng]: cùng khối thì theo khoá, khối *U của khối động thì so hình với định nghĩa */
+    const kidOf = (e, hs) => { let N = e.type === 'insert' ? K.nestOf(e) : null, r = null; const p = []; for (const h of hs) { if (r) N = N.sub(r[0]); r = N && kid1(N, h); if (!r) return null; p.push(r[0]); } return r && [p.join('/'), r[1]]; };
+    const kid1 = (N, h) => {
+      const q = kids && kids.get(h); if (!q) return null; const [bn, x] = q; if (bn === N.name && N.list.includes(x)) return [N.keyOf(x), x];
       const a = K.varsOf(x), near = (y) => { if (y.type !== x.type || y.layer !== x.layer) return false; const b = K.varsOf(y); return b.length === a.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6 * (1 + Math.abs(v))); }, y = N.list.find(near); return y ? [N.keyOf(y), x] : null;
     };
     let dimR = null; /** Chỗ chữ của DIMENSION gắn với kích thước */ const dimAt = (h) => {

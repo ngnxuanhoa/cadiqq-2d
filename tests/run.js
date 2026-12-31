@@ -6023,6 +6023,53 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     CAD.curDoc = null;
   }
+  // 1.6.107: ràng buộc bám được hình trong khối lồng nhiều tầng (khoá là đường dẫn 'khoá/khoá')
+  {
+    console.log('— 1.6.107: ràng buộc với hình trong khối lồng nhiều tầng');
+    const K = CAD.Cons, P = (x, y) => ({ x, y }), nr = (a, b, t) => Math.abs(a - b) < (t || 1e-6), ln = (a, b, c, e) => ({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), I = (n, x, y, r, sx, sy, o) => Object.assign({ type: 'insert', layer: '0', name: n, p: P(x, y), rot: r || 0, sx: sx || 1, sy: sy || sx || 1 }, o);
+    const mk = (o = {}) => { // A ⊃ B ⊃ C, C đứng hai lần trong B
+      const d = new CAD.Doc(); CAD.curDoc = d; d.blocks.C = { name: 'C', base: P(1, 2), ents: [ln(0, 0, 40, 0), { type: 'circle', layer: '0', c: P(20, 10), r: 6 }, { type: 'pline', layer: '0', closed: true, pts: [[50, 0], [60, 0], [60, 20], [50, 20]].map(([x, y]) => ({ x, y, b: 0 })) }] };
+      d.blocks.B = { name: 'B', base: P(0, 0), ents: [ln(-10, -10, -10, 60), I('C', 0, 40, o.r2, o.s2, o.t2), I('C', 0, 90)] }; d.blocks.A = { name: 'A', base: P(3, 0), ents: [I('B', 5, 0, o.r1, o.s1)] };
+      return { d, a: d.add(I('A', 400, 100, o.r0, o.s0)), l: d.add(ln(0, 0, 50, 0)), m: d.add(ln(300, 500, 340, 520)) };
+    };
+    const at = (d, r) => K.partPos(d.get(r[0]), r[1]);
+    for (const [t, o] of [['thẳng', {}], ['xoay, phóng', { r0: 0.4, r1: 1.1, s1: 2, r2: -0.3, s2: 0.5 }], ['lật', { r0: 2, s0: -1, r1: 0.7, r2: 0.2, s2: 1.5, t2: -1.5 }], ['phóng lệch', { r1: 0.5, s1: 1.3, r2: 0, s2: 2, t2: 0.7 }]]) {
+      const { d, a } = mk(o); K.use(d); const N = K.nestOf(a), L = N.keys(), kids = CAD.Blocks.expand(a, d), c = kids.filter((x) => x.type === 'circle' || x.type === 'ellipse').map((x) => x.c), ks = L.filter((k) => k.endsWith('#1') && k.split('/').length === 3);
+      ok(L.length === 7 && ks.length === 2 && ks.every((k, i) => nr(G.dist(N.get(k).c, c[i]), 0) && N.get(k).type === kids.filter((x) => x.type === 'circle' || x.type === 'ellipse')[i].type), `${t}: tâm trong khối lồng khớp hình bung (${L.length} hình)`);
+      const lines = kids.filter((x) => x.type === 'line'); ok(L.filter((k) => N.get(k).type === 'line').every((k) => { const w = N.get(k); return lines.some((z) => nr(G.dist(z.p1, w.p1), 0) && nr(G.dist(z.p2, w.p2), 0)); }), `${t}: đoạn thẳng khớp`);
+      const p = K.pointRef(a, P(c[1].x + 0.01, c[1].y)); ok(p[1] === `n${ks[1]}:o` && nr(G.dist(at(d, p), c[1]), 0), `${t}: bấm gần tâm chọn đúng: ${p}`); const q = K.curveRef(a, G.mid(lines[1].p1, lines[1].p2), 'line'); ok(q && q[1].split('/').length === 3, `${t}: chọn đúng cạnh: ${q}`);
+    }
+    const full = (d) => { const L = (d.cons || []).map((c) => c.k + (c.v == null ? '' : (+c.v).toFixed(4)) + ' ' + c.r.map((r) => { const e = K.finder(d, new Set([r[0]])).get(r[0]), p = K.isPart(r[1]) ? K.partPos(e, r[1]) : G.mid(...K.segOf(e, r[1])); return p.x.toFixed(3) + ',' + p.y.toFixed(3); }).join(' ')); return L.sort().join('|'); };
+    const build = (o) => {
+      const q = mk(o), { d, a, l, m } = q, N = (K.use(d), K.nestOf(a)), c = N.get('#0/#1/#1').c, s = N.get('#0/#2/#0'), v = N.get('#0/#1/#2').pts[2]; run(d, 'DCCONVERT', [], [d.add({ type: 'dim', layer: '0', txt: '', dt: 'aligned', p1: P(50, 0), p2: P(c.x, c.y), p3: P(200, 90) }).id, d.add({ type: 'dim', layer: '0', txt: '', dt: 'linear', p1: P(300, 500), p2: P(v.x, v.y), p3: P(200, 90), rot: 0 }).id]);
+      q.e = K.add(d, { k: 'par', r: [[a.id, 'n#0/#2/#0:c'], [m.id, 'c']] }); q.s = s; return q;
+    };
+    for (const o of [{}, { r0: 0.4, r1: 1.1, s1: 2, r2: -0.3, s2: 0.5 }]) {
+      const { d, a, l, m, e } = build(o); ok(!e && d.cons.length === 3 && d.cons.map((c) => c.k).join() === 'da,dh,par' && d.cons[0].r[1][1] === 'n#0/#1/#1:o' && d.cons[1].r[1][1] === 'n#0/#1/#2:v2', `đặt ba ràng buộc tới tầng thứ ba: ${e || ''}`); near(K.error(d), 0, 'hình thoả ràng buộc', 1e-6);
+      const w = K.segOf(a, 'n#0/#2/#0:c'), z = K.segOf(m, 'c'); ok(nr(Math.sin(G.ang(...w) - G.ang(...z)), 0), 'cạnh trong khối lồng song song với đoạn ngoài');
+      const R = d.cp.vars.map((q) => ({ o: q.n, n: q.n, x: String(q.v), x0: String(q.v) })); R[0].x = '500'; const r = K.setParams(d, R); ok(!r.err && nr(G.dist(at(d, [l.id, 'b']), at(d, [a.id, 'n#0/#1/#1:o'])), 500, 1e-5), `đổi giá trị: hình dời đúng ${r.err || ''}`);
+      const f0 = full(d); for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: v })); CAD.curDoc = q; K.use(q); ok(full(q) === f0, `${v}: đọc lại đủ, đúng chỗ`); if (full(q) !== f0) console.log(f0, '\n', full(q)); CAD.curDoc = d; } { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save2018(d)); CAD.curDoc = q; K.use(q); ok(full(q) === f0, 'DXF: đọc lại đủ, đúng chỗ'); CAD.curDoc = d; }
+    }
+    { // sửa khối trong cùng: tham chiếu giữ ràng buộc theo hình mới
+      const { d, a, l } = build({}); const n = d.cons.length; d.blocks.C.ents = d.blocks.C.ents.map((x) => (x.type === 'circle' ? Object.assign({}, x, { c: P(25, 15) }) : x)); d.blockVer = (d.blockVer || 0) + 1; const lost = K.refresh(d); near(K.error(d), 0, `sửa khối trong cùng: giải lại, bỏ ${lost}`, 1e-6); ok(d.cons.length === n - lost && lost === 0, 'không mất ràng buộc');
+    }
+    { // khối động nằm trong khối thường, có giá trị riêng
+      const { d, a, l } = mk(); d.blocks.D = { name: 'D', base: P(0, 0), ents: [Object.assign(ln(0, 0, 30, 0), { bk: 'k1' }), Object.assign({ type: 'circle', layer: '0', c: P(30, 0), r: 4 }, { bk: 'k2' })], dyn: { stretch: { p1: P(0, 0), p2: P(30, 0), frame: [P(20, -20), P(60, 20)] } } };
+      d.blocks.B.ents.push(I('D', 0, 150, 0, 1, 1, { dyn: { dist: 45 } })); d.blockVer = (d.blockVer || 0) + 1; K.use(d); const w = K.nestOf(a).get('#0/#3/k2'); ok(w && CAD.Blocks.expand(a, d).some((x) => x.type === 'circle' && nr(G.dist(x.c, w.c), 0) && nr(x.r, 4)), 'khối động lồng bên trong: đúng hình đang kéo giãn');
+      ok(!K.add(d, { k: 'co', r: [[a.id, 'n#0/#3/k2:o'], [l.id, 'b']] }), 'trùng điểm với tâm trong khối động lồng'); const f0 = full(d); for (const v of ['AC1018', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: v })); CAD.curDoc = q; K.use(q); ok(full(q) === f0, `${v}: khối động lồng: ${full(q)}`); CAD.curDoc = d; }
+    }
+    { // lệnh GCPARALLEL bấm thẳng lên nét của khối lồng
+      const { d, a, m } = mk(); run(d, 'GCPARALLEL', [{ e: a, pt: P(415, 189) }, { e: m, pt: P(320, 510) }]); const c = (d.cons || [])[0]; ok(c && c.k === 'par' && c.r[0][1] === 'n#0/#2/#0:c' && nr(d.get(m.id).p1.y, d.get(m.id).p2.y), `GCPARALLEL: ${c && c.r}`);
+    }
+    { // ma trận của tham chiếu ghi trong nhóm: AutoCAD dựng lại điểm chèn, tỉ lệ từ đó (đã đối chiếu AutoCAD 2027)
+      const { d, a, m } = mk({ r0: 0.4, s0: -1.5 }); d.blocks.A.base = P(3, 7); K.use(d); const N = K.toNative([{ k: 'par', r: [[a.id, 'n#0/#2/#0:c'], [m.id, 'c']] }], K.finder(d, new Set([a.id, m.id]))), g = N.nodes.find((q) => q && q.cl === 'AcConstrainedRigidSet').g.slice(4), M = CAD.Blocks.insMatrix(a, d.blocks.A), v = (i) => g[2 * i + 1];
+      ok([[0, 0], [1, 4], [2, 1], [3, 5], [4, 3], [5, 7]].every(([i, j]) => nr(M[i], v(j))), 'tập cứng: ma trận đủ điểm gốc, góc, tỉ lệ của khối');
+    }
+    { // quá nhiều hình: chỉ xét tầng ngoài, vẫn chạy nhanh
+      const { d, a } = mk(); d.blocks.C.ents = Array.from({ length: 6000 }, (_, i) => ln(i, 0, i, 5)); d.blocks.A.ents.push(ln(0, 0, 1, 1)); d.blockVer = 1; K.use(d); ok(K.nestOf(a).keys().join() === '#1', 'trên 5000 hình: chỉ tầng ngoài');
+    }
+    CAD.curDoc = null;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

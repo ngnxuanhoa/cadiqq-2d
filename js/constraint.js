@@ -4,7 +4,7 @@
    Kích thước : dh, dv (khoảng cách ngang, đứng), da (thẳng), dr, dd (bán kính, đường kính), an (góc, độ; s chiều, h đảo hướng) — n: tên biến, v: giá trị.
    Biến của khối: blk.dyn.cp, của bản vẽ: doc.cp = { vars: [{ n, x: biểu thức, v, id?, t?, r?, list?, rng? }], table? }; id: tham số hiện ở tham chiếu.
    Phần: 'a' 'b' đầu/cuối, 'm' điểm giữa, 'o' tâm, 'c' cả nét; đa tuyến: 'v3' đỉnh, 'm3' điểm giữa cạnh, 's3' cạnh thẳng thứ 3, 'e3a' 'e3b' hai đầu cạnh thứ 3;
-   elip: 'p' trục lớn, 'q' trục nhỏ; spline: 'k2' đỉnh điều khiển; chữ, tham chiếu khối: 'i' điểm chèn, 'c' phương chữ / cả tham chiếu; đối tượng trong tham chiếu khối: 'n<khoá>:<phần>'. */
+   elip: 'p' trục lớn, 'q' trục nhỏ; spline: 'k2' đỉnh điều khiển; chữ, tham chiếu khối: 'i' điểm chèn, 'c' phương chữ / cả tham chiếu; đối tượng trong tham chiếu khối: 'n<khoá>:<phần>', trong khối lồng: 'n<khoá>/<khoá>…:<phần>'. */
 (function (CAD) {
   'use strict';
   const G = CAD.G;
@@ -59,15 +59,26 @@
   /** Dấu của tham chiếu ngoài vị trí và góc: đổi thì hình bên trong đổi */
   const nestSig = (e) => { const d = ND || CAD.curDoc; return JSON.stringify([e.name, e.sx, e.sy, e.dyn || 0, (d && d.blockVer) || 0]); };
   function nestOf(e) {
-    const B = CAD.Blocks, d = ND || CAD.curDoc, blk = B && d && d.blocks && d.blocks[String(e.name).toUpperCase()]; if (!blk) return null; const key = nestSig(e) + [e.p.x, e.p.y, e.rot]; let q = nests.get(e); if (q && q.key === key && q.ents === blk.ents) return q;
-    const list = B.dynEnts(blk, e, d), m = B.insMatrix(e, blk), by = new Map(), w = new Map(); list.forEach((x) => { if (x.bk && !by.has(x.bk)) by.set(x.bk, x); });
-    q = { key, ents: blk.ents, list, keyOf: (x) => (x.bk && by.get(x.bk) === x ? x.bk : '#' + blk.ents.indexOf(x)), get: (k) => { if (w.has(k)) return w.get(k); let x = by.get(k); if (!x && k[0] === '#') { x = blk.ents[+k.slice(1)]; if (!list.includes(x)) x = null; } const y = x && SUB.has(x.type) ? CAD.Curves.affine(CAD.E.clone(x), m) : null; w.set(k, y); return y; } }; nests.set(e, q); return q;
+    const B = CAD.Blocks, d = ND || CAD.curDoc, blk = B && blkOf(d, e); if (!blk) return null; const key = nestSig(e) + [e.p.x, e.p.y, e.rot]; let q = nests.get(e); if (q && q.key === key && q.ents === blk.ents) return q;
+    q = Object.assign(level(d, blk, e, B.insMatrix(e, blk), 0), { key, ents: blk.ents }); nests.set(e, q); return q;
+  }
+  const blkOf = (d, e) => (d && d.blocks && d.blocks[String(e.name).toUpperCase()]) || null;
+  /** Một tầng: hình của khối blk qua tham chiếu e, m: toạ độ khối → bản vẽ. Khoá của hình ở tầng sâu hơn là đường dẫn 'khoá/khoá/…' (các tham chiếu con, rồi hình) */
+  function level(d, blk, e, m, dep) {
+    const B = CAD.Blocks, list = B.dynEnts(blk, e, d), by = new Map(), w = new Map(), subs = new Map(); list.forEach((x) => { if (x.bk && !by.has(x.bk) && !x.bk.includes('/')) by.set(x.bk, x); });
+    const own = (k) => { let x = by.get(k); if (!x && k[0] === '#') { x = blk.ents[+k.slice(1)]; if (!list.includes(x)) x = null; } return x || null; };
+    const N = { name: String(blk.name).toUpperCase(), list, keyOf: (x) => (x.bk && by.get(x.bk) === x ? x.bk : '#' + blk.ents.indexOf(x)),
+      /** Tầng bên trong tham chiếu con có khoá k */
+      sub: (k) => { if (subs.has(k)) return subs.get(k); const x = own(k), b = x && x.type === 'insert' && dep < 16 ? blkOf(d, x) : null, q = b ? level(d, b, x, CAD.M.mul(m, B.insMatrix(x, b)), dep + 1) : null; subs.set(k, q); return q; },
+      get: (k) => { if (w.has(k)) return w.get(k); const i = k.indexOf('/'); let y = null; if (i >= 0) { const q = N.sub(k.slice(0, i)); y = q && q.get(k.slice(i + 1)); } else { const x = own(k); y = x && SUB.has(x.type) ? CAD.Curves.affine(CAD.E.clone(x), m) : null; } w.set(k, y); return y; },
+      /** Khoá của mọi hình ràng buộc được, kể cả trong khối con; quá nhiều (5000) thì chỉ tầng này, hoặc không có */
+      keys: () => { if (N._keys) return N._keys; const L = [], T = []; if (list.length < 5000) { const walk = (q, p) => { for (const x of q.list) { if (L.length >= 5000) return; if (SUB.has(x.type)) L.push(p + q.keyOf(x)); else if (x.type === 'insert') { const k = q.keyOf(x), z = q.sub(k); if (z) walk(z, p + k + '/'); } } }; for (const x of list) if (SUB.has(x.type)) T.push(N.keyOf(x)); walk(N, ''); } return (N._keys = L.length >= 5000 ? T : L); } }; return N;
   }
   /** Mọi điểm (pts), cạnh thẳng (segs), cung tròn (arcs) bên trong tham chiếu e: [hình, phần 'n<khoá>:…']; tính một lần cho mỗi vị trí của tham chiếu */
   function nestParts(e) {
-    const N = nestOf(e); if (!N || N.list.length >= 5000) return { pts: [], segs: [], arcs: [] }; if (N.parts) return N.parts; const R = N.parts = { pts: [], segs: [], arcs: [] };
-    for (const x of N.list) {
-      if (!SUB.has(x.type) || x.type === 'text') continue; const k = N.keyOf(x), w = N.get(k), t = `n${k}:`; if (!w) continue; for (const [s, p] of parts(w)) R.pts.push([p, t + s]);
+    const N = nestOf(e); if (!N) return { pts: [], segs: [], arcs: [] }; if (N.parts) return N.parts; const R = N.parts = { pts: [], segs: [], arcs: [] };
+    for (const k of N.keys()) {
+      const w = N.get(k), t = `n${k}:`; if (!w || w.type === 'text') continue; for (const [s, p] of parts(w)) R.pts.push([p, t + s]);
       if (w.type === 'line') R.segs.push([[w.p1, w.p2], t + 'c']); else if (w.type === 'pline') w.pts.forEach((_, i) => { if (straight(w, i)) R.segs.push([segOf(w, 's' + i), t + 's' + i]); }); else if (w.type === 'circle' || w.type === 'arc') R.arcs.push([w, t + 'c']);
     }
     return R;
@@ -535,7 +546,7 @@
     if (c.k === 'da') { const l = L.find((q) => q.a), o = L.find((q) => q !== l); if (l && o) { const u = G.norm(G.sub(l.b, l.a)); return [o.p, G.add(l.a, G.mul(u, G.dot(G.sub(o.p, l.a), u)))]; } } return [L[0].p, L[1].p];
   };
   /** Đối tượng trong tham chiếu khối gần điểm p nhất thoả ok: [đối tượng thật, tiền tố phần] */
-  const kidAt = (e, p, ok) => { const N = nestOf(e); let b = null, bd = Infinity; if (N && N.list.length < 5000) for (const x of N.list) { if (!SUB.has(x.type) || (x.type === 'text' && !ok.text)) continue; const k = N.keyOf(x), w = N.get(k); if (!w || !ok(w)) continue; const d = CAD.E.hitDist(w, p, ND || CAD.curDoc); if (d < bd) { bd = d; b = [w, `n${k}:`, d]; } } return b; };
+  const kidAt = (e, p, ok) => { const N = nestOf(e); let b = null, bd = Infinity; if (N) for (const k of N.keys()) { const w = N.get(k); if (!w || (w.type === 'text' && !ok.text) || !ok(w)) continue; const d = CAD.E.hitDist(w, p, ND || CAD.curDoc); if (d < bd) { bd = d; b = [w, `n${k}:`, d]; } } return b; };
   const pointRef = (e, p) => { let b = null, bd = Infinity; if (e.type === 'insert') { const di = G.dist(p, e.p), k = kidAt(e, p, () => true), r = k && pointRef(k[0], p); if (r && G.dist(partPos(k[0], r[1]), p) < di) return [e.id, k[1] + r[1]]; return [e.id, 'i']; } for (const [s, q] of parts(e)) { const d = G.dist(p, q); if (d < bd) { bd = d; b = s; } } return b && [e.id, b]; };
   const curveRef = (e, p, want) => { // want: 'line' chỉ lấy đường thẳng (trục elip, phương chữ), 'whole' cả tham chiếu khối
     if (e.type === 'insert') { if (want === 'whole') return [e.id, 'c']; const k = kidAt(e, p, (w) => !want || lineable(w)), r = k && curveRef(k[0], p, want); return r && [e.id, k[1] + r[1]]; }
@@ -694,7 +705,8 @@
       else if (c.k === 'pc' && /ell|spl/.test(curveKind(ents.get(c.r[1][0]), c.r[1][1]))) { const [w] = real(ents.get(c.r[1][0]), c.r[1][1]), p = partPos(ents.get(c.r[0][0]), c.r[0][1]); help(link(CLS.pc, ids, false), ids[1], w.type === 'ellipse' ? CAD.Curves.eParam(w, p) : CAD.Curves.sParam(w, p)); }
       else link(c.k === 'eq' ? (isLine(ents.get(c.r[0][0]), c.r[0][1]) ? 'AcEqualLengthConstraint' : 'AcEqualRadiusConstraint') : CLS[c.k], ids, false);
     }
-    for (const [k, { m, e }] of sets) { const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0); nodes[k].g = [90, 0, 290, 0, ...[c, -s, 0, e.p.x, s, c, 0, e.p.y, 0, 0, 1, 0, 0, 0, 0, 1].flatMap((v) => [40, v]), 90, m.length, ...m.flatMap((i) => [90, { id: i }])]; }
+    for (const [k, { m, e }] of sets) { const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0), b = (blkOf(ND || CAD.curDoc, e) || {}).base || { x: 0, y: 0 }, x = e.sx == null ? 1 : e.sx, y = e.sy == null ? 1 : e.sy; // toạ độ khối → bản vẽ, đủ tỉ lệ và điểm gốc: AutoCAD dựng lại cả tham chiếu từ ma trận này
+      nodes[k].g = [90, 0, 290, 0, ...[c * x, -s * y, 0, e.p.x - c * x * b.x + s * y * b.y, s * x, c * y, 0, e.p.y - s * x * b.x - c * y * b.y, 0, 0, 1, 0, 0, 0, 0, 1].flatMap((v) => [40, v]), 90, m.length, ...m.flatMap((i) => [90, { id: i }])]; }
     return { deps, nodes, dims, skip };
   }
   /** Đọc nhóm ràng buộc. g: [[mã, giá trị]…] của ACDBASSOC2DCONSTRAINTGROUP; depOf(handle) → { e, seg: chỉ số cạnh } | null. Trả về { cons, skip } */
