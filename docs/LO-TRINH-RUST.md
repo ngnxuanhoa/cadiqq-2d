@@ -204,6 +204,8 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - OVERKILL spline cùng đường tròn, elip (từ 1.6.105): `conic` (`ovk.rs`) tìm đường tròn qua ba điểm hoặc elip qua năm điểm rồi kiểm mọi điểm mẫu,
   `conics` đưa các spline về cung để gộp; JS dựng lại thành spline. Từ 1.6.108 có cả spline thẳng (`straight`): đưa về đoạn thẳng để gộp.
 - OVERKILL theo chuỗi (từ 1.6.109): đường vừa được `guests` đưa về đoạn thẳng, cung lại nhận tiếp các spline, cung elip tròn chạm nó, nên một lần chạy là gộp hết.
+- OVERKILL spline rất thoải (từ 1.6.110): `shallow`, `shallows` (`ovk.rs`) tìm một cung chung cho cả nhóm spline chạm nhau, tính lại cung khi nhóm dài ra; `Flat` viết cung theo độ cong nên không mất chữ số khi bán kính lớn.
+  Bán kính trên 10^14 lần dung sai (100 triệu đơn vị với dung sai mặc định) thì để nguyên.
 - Edge = Extend (từ 1.6.103): phần kéo dài ngầm của mọi cạnh và giao điểm với chúng ở `rust/glkern/src/imp.rs`, trùng từng bit với bản JS cũ (`backup/js/implied.js`);
   loại nhanh spline, elip theo đa giác điều khiển trước khi chia dây cung.
 - BREAK đa tuyến: hở → bỏ phần giữa hai điểm (cùng điểm: tách đôi); kín → bỏ từ điểm 1 tới điểm 2 theo chiều đa tuyến.
