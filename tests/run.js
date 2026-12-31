@@ -6776,6 +6776,32 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
   });
   }
+  // 1.6.127: đối tượng có cao độ riêng trong khối nằm nghiêng; bắt điểm vào nét của PDF gắn ngoài
+  {
+  pendingAsync.push(async () => {
+    console.log('— 1.6.127: cao độ trong khối nghiêng, bắt điểm PDF');
+    const yes = (m, c) => ok(!!c, m), near = (a, b, t = 1e-6) => Math.abs(a - b) <= t, same = (p, q) => near(p.x, q.x) && near(p.y, q.y);
+    // hệ trục của pháp tuyến n theo quy tắc của DXF, tính riêng để đối chiếu
+    const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], un = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); };
+    const ocs = (n) => { n = un(n); const x = un(Math.abs(n[0]) < 1 / 64 && Math.abs(n[1]) < 1 / 64 ? cr([0, 1, 0], n) : cr([0, 0, 1], n)); return [x, un(cr(n, x)), n]; };
+    const put = (O, q) => [0, 1, 2].map((i) => O[0][i] * q[0] + O[1][i] * q[1] + O[2][i] * q[2]), ins = (n, p, rot, s) => { const O = ocs(n), c = Math.cos(rot * Math.PI / 180), z = Math.sin(rot * Math.PI / 180); return (q) => { const a = q.map((v) => v * s); return put(O, [p[0] + c * a[0] - z * a[1], p[1] + z * a[0] + c * a[1], p[2] + a[2]]); }; };
+    const I = (nm, n, p, rot, s) => `0\nINSERT\n8\n0\n2\n${nm}\n10\n${p[0]}\n20\n${p[1]}\n30\n${p[2]}\n41\n${s}\n42\n${s}\n43\n${s}\n50\n${rot}\n210\n${n[0]}\n220\n${n[1]}\n230\n${n[2]}\n`, blk = (nm, b) => `0\nBLOCK\n8\n0\n2\n${nm}\n70\n0\n10\n0\n20\n0\n30\n0\n${b}0\nENDBLK\n8\n0\n`;
+    const L = '0\nLINE\n8\n0\n10\n1\n20\n2\n30\n6\n11\n9\n21\n3\n31\n-4\n', C = '0\nCIRCLE\n8\n0\n10\n5\n20\n4\n30\n7\n40\n2\n', P = '0\nLWPOLYLINE\n8\n0\n90\n3\n70\n0\n38\n5\n10\n0\n20\n0\n10\n8\n20\n0\n10\n8\n20\n3\n';
+    const n1 = [0.5, 0.3, 0.7], n2 = [-0.4, 0.3, 0.8], n3 = [0, -0.6, 0.8]; const src = `0\nSECTION\n2\nBLOCKS\n${blk('A', L + C + P)}${blk('B', I('A', n2, [3, 2, 5], 30, 0.8))}${blk('F', I('A', [0, 0, 1], [3, 2, 5], 30, 0.8))}0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${I('A', n1, [10, 20, 3], 25, 1.5)}${I('B', n3, [50, 20, 1], 40, 1)}${I('F', n1, [90, 5, 0], 10, 2)}0\nENDSEC\n0\nEOF\n`;
+    const load = (x) => { const d = new CAD.Doc(); CAD.curDoc = d; CAD.DXF.load(d, x); return d; }, d = load(src), T = [ins(n1, [10, 20, 3], 25, 1.5), ((a, b) => (q) => a(b(q)))(ins(n3, [50, 20, 1], 40, 1), ins(n2, [3, 2, 5], 30, 0.8)), ((a, b) => (q) => a(b(q)))(ins(n1, [90, 5, 0], 10, 2), ins([0, 0, 1], [3, 2, 5], 30, 0.8))];
+    const chk = (z) => z.model.map((e, i) => { const K = CAD.Blocks.expand(e, z), w = (x, y, h) => { const q = T[i]([x, y, h]); return { x: q[0], y: q[1] }; }, l = K.find((y) => y.type === 'line'), c = K.find((y) => y.type === 'ellipse' || y.type === 'circle'), p = K.find((y) => y.type === 'pline'); return same(l.p1, w(1, 2, 6)) && same(l.p2, w(9, 3, -4)) && same(c.c, w(5, 4, 7)) && same(p.pts[2], w(8, 3, 5)); });
+    const r0 = chk(d); yes('Khối nằm nghiêng: nét 3D, đường tròn, đa tuyến có cao độ riêng nằm đúng chỗ', r0[0]); yes('Khối nghiêng trong khối nghiêng', r0[1]); yes('Khối phẳng có cao độ trong khối nghiêng', r0[2]);
+    for (const v of ['AC1032', 'AC1018']) yes(`Lưu DWG ${v} rồi đọc lại: hình không đổi`, chk(load(CAD.DWG.write(d, { version: v }))).every(Boolean)); yes('Lưu DXF 2018 rồi đọc lại: hình không đổi', chk(load(CAD.DXF.save2018(d))).every(Boolean));
+    yes('Khối thường, và khối nghiêng nội dung phẳng: vẫn dùng bản dựng chung', !CAD.Blocks.lifted({ type: 'insert', name: 'A' }, d) && CAD.Blocks.lifted(d.model[0], d));
+
+    // bắt điểm vào PDF: một nét thẳng (72,72)-(144,108), một nét cong không tính
+    const body = '72 72 m 144 108 l S 10 10 m 20 40 60 40 70 10 c S', o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 360 216]/Contents 4 0 R>>', `<</Length ${body.length}>>stream\n${body}\nendstream`], u = new Uint8Array(Buffer.from('%PDF-1.4\n' + o.map((s, i) => `${i + 1} 0 obj\n${s}\nendobj\n`).join('') + 'trailer<</Size 5/Root 1 0 R>>\n%%EOF', 'latin1'));
+    const g = new CAD.Doc(); CAD.curDoc = g; await CAD.Image.put('a.pdf', g, { data: u, name: 'a.pdf' }); const mk = (x) => Object.assign({ type: 'image', p: { x: 100, y: 50 }, u: { x: 0, y: 1 / 72 }, v: { x: -1 / 72, y: 0 }, px: { x: 360, y: 216 }, path: 'a.pdf', pg: '1', fl: 9, layer: '0' }, x); g.add(mk());
+    const view = { scale: 100, toWorld: (x, y) => ({ x, y }), bb: (e) => CAD.E.bbox(e, g) }, find = (x, y, m) => CAD.Snap.find(view, g, { x, y }, new Set(m), null, 14); find(99, 51, ['end']); await new Promise((q) => setTimeout(q, 5));
+    const s1 = find(99.03, 51.02, ['end', 'mid']), s2 = find(98.72, 51.53, ['end', 'mid']); yes('Bắt điểm cuối, trung điểm của nét trong PDF (trang xoay 90°)', s1 && s1.type === 'end' && same(s1.pt, { x: 99, y: 51 }) && s2 && s2.type === 'mid' && near(s2.pt.x, 98.75) && near(s2.pt.y, 51.5));
+    g.model[0].con = 1; g.model[0].clip = [{ x: 200, y: 10 }, { x: 300, y: 50 }]; yes('Nét nằm ngoài vùng cắt: không bắt', !find(99.03, 51.02, ['end', 'mid'])); g.model[0].con = 0; g.model[0].fl = 8; yes('PDF đang tắt hiện: không bắt', !find(99.03, 51.02, ['end', 'mid']));
+  });
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

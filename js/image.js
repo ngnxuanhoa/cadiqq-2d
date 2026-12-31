@@ -65,6 +65,18 @@
     }, 90); }
     return best ? [s.base, best] : [s.base];
   }
+  /** Nét thẳng của PDF cắt khung box (toạ độ bản vẽ) → [{ type: 'line', p1, p2 }], cho bắt điểm. Lần đầu nhờ luồng nền đọc nên chưa có gì */
+  function pdfNear(e, box, doc) {
+    if (e.pg == null || !(e.fl == null || e.fl & 1)) return []; const r = get(e, doc); if (r.st !== 'ok' || !r.pdf) return []; const k = pageOf(e, r); if (!r.sg) r.sg = new Map();
+    if (!r.sg.has(k)) { r.sg.set(k, null); CAD.Media.pdf.segs(r.key, r.bytes, k).then((s) => { if (s && s.gone) r.sg.delete(k); else r.sg.set(k, s || new Float32Array(0)); }); } const S = r.sg.get(k); if (!S) return [];
+    const D = e.u.x * e.v.y - e.u.y * e.v.x, X = [], Y = []; for (const x of [box.minx, box.maxx]) for (const y of [box.miny, box.maxy]) { const a = x - e.p.x, b = y - e.p.y; X.push((a * e.v.y - b * e.v.x) / D); Y.push((b * e.u.x - a * e.u.y) / D); }
+    const x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), out = [], cl = isClip(e) ? { P: outline(e), inv: !!e.inv } : null; if (cl && !CAD.XClip.keeps(cl, { x: (box.minx + box.maxx) / 2, y: (box.miny + box.maxy) / 2 })) return out;
+    for (let i = 0; i < S.length && out.length < 400; i += 4) {
+      const a = S[i], b = S[i + 1], c = S[i + 2], d = S[i + 3]; if ((a < x0 && c < x0) || (a > x1 && c > x1) || (b < y0 && d < y0) || (b > y1 && d > y1)) continue;
+      const dx = c - a, dy = d - b, s1 = dx * (y0 - b) - dy * (x0 - a), s2 = dx * (y0 - b) - dy * (x1 - a), s3 = dx * (y1 - b) - dy * (x0 - a), s4 = dx * (y1 - b) - dy * (x1 - a); if ((s1 > 0 && s2 > 0 && s3 > 0 && s4 > 0) || (s1 < 0 && s2 < 0 && s3 < 0 && s4 < 0)) continue; // cả khung nằm một phía
+      out.push({ type: 'line', layer: e.layer, p1: at(e, a, b), p2: at(e, c, d) });
+    } return out;
+  }
   /** Tương phản của PDF gắn ngoài (100: nguyên bản) → bộ lọc CSS */
   const pdfFilter = (e, bg) => { const k = e.ct == null ? 100 : Math.max(0, Math.min(100, e.ct)); void bg; return k < 100 ? `contrast(${k / 100})` : ''; };
   /** Nội dung SVG của trang để in (toạ độ điểm trên trang, y lên) */
@@ -189,5 +201,5 @@
 
   /** Có ảnh nào của bản vẽ đã nạp (hoặc biết là thiếu) từ trước không */
   const known = (doc) => list(doc).some((q) => { const r = store.get(keyOf(q.path, doc)); return r && r.st !== 'wait'; });
-  CAD.Image = { fromPdf, toPdf, fit, tiles, pdfFilter, pdfSvg, isPdf, pageOf, known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, pic, dye, solidBg, maskOf, sizeOf, fromRec, defOf, nameOf, list, dims, setLoader(f, done, redraw) { loader = f; onLoaded = done; again = redraw || null; } };
+  CAD.Image = { pdfNear, fromPdf, toPdf, fit, tiles, pdfFilter, pdfSvg, isPdf, pageOf, known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, pic, dye, solidBg, maskOf, sizeOf, fromRec, defOf, nameOf, list, dims, setLoader(f, done, redraw) { loader = f; onLoaded = done; again = redraw || null; } };
 })(globalThis.CAD = globalThis.CAD || {});

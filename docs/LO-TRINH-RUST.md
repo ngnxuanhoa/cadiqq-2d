@@ -218,7 +218,7 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
   loại nhanh spline, elip theo đa giác điều khiển trước khi chia dây cung.
 - PDF gắn ngoài (từ 1.6.126): Rust (`rust/media`: `pdf.rs` cấu trúc tệp và giải mã, `pfont.rs` hình chữ TrueType/CFF/Type 1, `pdraw.rs` nội dung trang) đổi trang thành danh sách lệnh vẽ;
   JS (`js/pdfdraw.js`) chỉ phát lệnh ra Canvas2D hoặc SVG, vì hai thứ đó chỉ gọi được từ JS. Luồng nền vẽ từng mảnh theo độ phóng. So với MuPDF trên 30 trang: lệch dưới 0,3 % (trừ trang dùng mặt nạ mờ).
-- Mặt phẳng nghiêng (từ 1.6.125): Rust đọc pháp tuyến từ DWG, dựng đa tuyến thẳng, và ghi (`O_OCS` trong `entw.rs`). Phần chiếu và dựng lại mặt phẳng của chữ, khối, đa tuyến có cung ở `CAD.Curves.tilt` (`js/curves.js`): chỉ vài phép nhân cho mỗi đối tượng hiếm gặp, làm thẳng trên đối tượng JS nên không chuyển sang WASM.
+- Mặt phẳng nghiêng (từ 1.6.125): Rust đọc pháp tuyến từ DWG, dựng đa tuyến thẳng, và ghi (`O_OCS` trong `entw.rs`). Phần chiếu và dựng lại mặt phẳng của chữ, khối, đa tuyến có cung ở `CAD.Curves.tilt` (`js/curves.js`; từ 1.6.127 có `rise`: dời nội dung có cao độ riêng theo pháp tuyến của khối): chỉ vài phép nhân cho mỗi đối tượng hiếm gặp, làm thẳng trên đối tượng JS nên không chuyển sang WASM.
 - Ảnh TIFF (từ 1.6.124): crate riêng `rust/media` (`js/media-wasm.js`), chỉ nạp khi có ảnh TIFF và chạy ở luồng nền (`js/media.js`). `ccitt.rs`, `jpeg.rs` (tuần tự và luỹ tiến), `unz.rs` (Deflate, LZW, PackBits), `tiff.rs`;
   so từng điểm với bộ giải mã của Windows trên 60 tệp. Bản JS cũ: `backup/js/tiff.js`.
 - BREAK đa tuyến: hở → bỏ phần giữa hai điểm (cùng điểm: tách đôi); kín → bỏ từ điểm 1 tới điểm 2 theo chiều đa tuyến.

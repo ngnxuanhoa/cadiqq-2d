@@ -23,7 +23,7 @@
     const list = [], ins = [];
     const out = (b) => w.x < b.minx - tol || w.x > b.maxx + tol || w.y < b.miny - tol || w.y > b.maxy + tol;
     const box = { minx: w.x - tol, miny: w.y - tol, maxx: w.x + tol, maxy: w.y + tol };
-    const test = (x, kid, b) => { if (x.type !== 'hatch') list.push({ x, kid, z: Math.max(b.maxx - b.minx, b.maxy - b.miny), l: Math.hypot(Math.max(b.minx - w.x, 0, w.x - b.maxx), Math.max(b.miny - w.y, 0, w.y - b.maxy)) }); }; // mặt cắt không có điểm bắt
+    const test = (x, kid, b) => { if (x.pg != null && x.type === 'image') for (const y of CAD.Image.pdfNear(x, box, doc)) test(y, true, E.bbox(y, doc)); if (x.type !== 'hatch') list.push({ x, kid, z: Math.max(b.maxx - b.minx, b.maxy - b.miny), l: Math.hypot(Math.max(b.minx - w.x, 0, w.x - b.maxx), Math.max(b.miny - w.y, 0, w.y - b.maxy)) }); }; // mặt cắt không có điểm bắt
     for (const e of CAD.Spatial.query(doc, doc.entities, { minx: w.x, miny: w.y, maxx: w.x, maxy: w.y }, tol)) {
       if (!doc.isVisible(e)) continue;
       if (out(view.bb(e))) continue;

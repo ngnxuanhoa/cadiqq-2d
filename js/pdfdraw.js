@@ -100,5 +100,16 @@
     };
     go(L); return out.join('');
   }
-  root.CAD = root.CAD || {}; root.CAD.PdfDraw = { parse, draw, svg, SvgPath, tone };
+  /** Bộ dựng đường chỉ giữ đoạn thẳng (cho bắt điểm); đường cong bỏ qua */
+  class SegPath {
+    constructor() { this.s = []; }
+    moveTo(x, y) { this.x = this.x0 = x; this.y = this.y0 = y; }
+    lineTo(x, y) { if (x !== this.x || y !== this.y) this.s.push(this.x, this.y, x, y); this.x = x; this.y = y; }
+    bezierCurveTo(a, b, c, d, x, y) { this.x = x; this.y = y; }
+    closePath() { this.lineTo(this.x0, this.y0); }
+    addPath() {}
+  }
+  /** Các đoạn thẳng của trang: [x1, y1, x2, y2…] (điểm, gốc dưới trái), nhiều nhất max đoạn. Chữ không tính */
+  function segs(f, max) { const seen = new Set(), L = []; let n = 0; for (const c of parse(f, 0, f.length, SegPath, [])) if ((c.k === 's' || c.k === 'f') && !seen.has(c.p)) { seen.add(c.p); n += c.p.s.length; L.push(c.p.s); if (n > max * 4) break; } const o = new Float32Array(Math.min(n, max * 4)); let k = 0; for (const s of L) for (let i = 0; i < s.length && k < o.length; i++) o[k++] = s[i]; return o; }
+  root.CAD = root.CAD || {}; root.CAD.PdfDraw = { parse, draw, svg, SvgPath, tone, segs };
 })(globalThis);

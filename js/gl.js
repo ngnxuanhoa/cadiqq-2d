@@ -1182,7 +1182,7 @@
       /** Tham chiếu dùng được bản dựng chung của định nghĩa khối: phép đồng dạng (có thể lật), không thuộc tính, tham số, vùng cắt, mảng */
       const plainIns = (e) => {
         const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
-        const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.clip || e.xatts || e.attPos || e.attFit || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1)) return false;
+        const as = Math.abs(sx); if (!(as > 0) || Math.abs(as - Math.abs(sy)) > 1e-9 * as || e.dyn || e.clip || e.xatts || e.attPos || e.attFit || (e.atts && Object.keys(e.atts).length) || (e.cols > 1) || (e.rows > 1) || (e.o3 && CAD.Blocks.lifted(e, doc))) return false;
         const blk = doc.blocks && doc.blocks[String(e.name).toUpperCase()]; /* khối lưu theo tên HOA, như CAD.Blocks */ return !!blk && !CAD.Blocks.isDyn(blk);
       };
       /** null: không dùng bản chung được; undefined: định nghĩa chưa dựng (gọi instNew) */

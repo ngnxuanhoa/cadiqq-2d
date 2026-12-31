@@ -270,7 +270,7 @@
   /** Tên (chữ hoa) các khối nằm trong tham chiếu có mặt cắt trước/sau: khi lưu giữ cao độ của nội dung, vì cao độ quyết định phần nào còn hiện */
   function depthBlocks(doc) {
     const S = new Set(), go = (n) => { const k = String(n).toUpperCase(), b = doc.blocks[k]; if (!b || S.has(k)) return; S.add(k); for (const x of b.ents) if (x.type === 'insert') go(x.name); };
-    const at = (L) => { for (const x of L || []) if (x.type === 'insert' && x.clip && x.clip.fb) go(x.name); };
+    const at = (L) => { for (const x of L || []) if (x.type === 'insert' && ((x.clip && x.clip.fb) || (x.o3 && CAD.Blocks.lifted(x, doc)))) go(x.name); }; // có mặt cắt Z, hoặc nằm nghiêng mà nội dung có cao độ riêng
     at(doc.model); for (const l of doc.layouts || []) at(l.ents); for (const k in doc.blocks) at(doc.blocks[k].ents); return S;
   }
   CAD.XClip = { depthBlocks, inDepth, depthCut, setDepth, active, frameOf, region, apply, clipBox, clipEnt, clipPts, keeps, keepsAll, boxRel, toCanvas, clipFlat, clipSegs, clipTris, keyhole, fromCorners };

@@ -628,14 +628,34 @@
     const O = plane(A, o); if (O.flat) return null; const Q = into(O, P[0], z), B = mul4(Q.m, A), p0 = CAD.M.apply(Q.m, P[0]), pts = []; for (let i = 0; i < o.P.length; i += 5) { const x = o.P[i] - a.x, y = o.P[i + 1] - a.y; pts.push(W.set({ x: p0.x + B[0] * x + B[2] * y, y: p0.y + B[1] * x + B[3] * y, b: o.P[i + 2] }, o.P[i + 3] * O.k0, o.P[i + 4] * O.k0)); }
     const y = Object.assign({}, e, { pts }); delete y.o3; delete y.zv; return { e: y, el: Q.el, n: O.n, O };
   }
-  /** Nội dung y (toạ độ bản vẽ) của tham chiếu khối nghiêng x: cao độ theo mặt phẳng của khối, cho mặt cắt trước/sau của XCLIP */
-  function depth3(y, f, doc) {
+  /** Cao độ của y dạng hàm bậc nhất [z, theo x, theo y] trên hình chiếu */
+  const pzOf = (y) => {
+    if (y.pz) return y.pz; if (y.type === 'ellipse' && y.tz) { const q = eAxes(y), [h, a, b] = y.tz, gx = a / q.a * q.u.x + b / q.b * q.v.x, gy = a / q.a * q.u.y + b / q.b * q.v.y; return [h - gx * y.c.x - gy * y.c.y, gx, gy]; }
+    const z = y.zr ? y.zr[0] : 0; if (y.type !== 'text' || !y.o3) return [z, 0, 0]; const f = zOn3(plane(linOf3(y), y.o3), y.p, z), c = f({ x: 0, y: 0 }); return [c, f({ x: 1, y: 0 }) - c, f({ x: 0, y: 1 }) - c];
+  };
+  /** Hàm cao độ P sau khi hình đi qua phép biến đổi có nghịch đảo I */
+  const pzMove = (P, I) => [P[0] + P[1] * I[4] + P[2] * I[5], P[1] * I[0] + P[2] * I[1], P[1] * I[2] + P[2] * I[3]];
+  /** Khối nằm nghiêng: hướng dời hình chiếu cho mỗi đơn vị cao độ trong khối (x, y), c: cao độ tăng thêm tại điểm đã dời so với mặt phẳng của khối */
+  function riseOf(e) { const L = lift(e, 0); if (!L) return null; const k = Math.abs(L.e.sx) || 1; return { x: L.n.x * k, y: L.n.y * k, c: k / L.n.z }; }
+  /** Đối tượng con y của khối nghiêng (hình chiếu như thể nằm ngay trên mặt phẳng khối) có cao độ riêng: dời theo pháp tuyến. Cao độ ghi trong y vẫn theo toạ độ khối */
+  function rise3(y, K) {
+    const at = (p, h) => Object.assign({}, p, { x: p.x + K.x * h, y: p.y + K.y * h }), o = Object.assign({}, y), z = y.zr || [0, 0], done = (q, h) => { if (y.clipP) q.clipP = y.clipP.map((R) => { const t = [1, 0, 0, 1, K.x * h, K.y * h]; return Object.assign({}, R, { P: R.P.map((p) => CAD.M.apply(t, p)) }); }); return q; };
+    if (y.type === 'line') { if (!z[0] && !z[1]) return y; o.p1 = at(y.p1, z[0]); o.p2 = at(y.p2, z[1]); return done(o, z[0]); }
+    if (y.type === 'pline' && y.zv && y.zv.length === y.pts.length) { delete o.crv; delete o.o3; o.pts = y.pts.map((p, i) => at(p, y.zv[i])); return done(o, y.zv[0]); }
+    if (y.type === 'spline' && y.zv && y.zv.length === y.ctrl.length) { for (const k of ['fit', 'kp', 't0', 't1']) delete o[k]; o.ctrl = y.ctrl.map((p, i) => at(p, y.zv[i])); return done(o, y.zv[0]); }
+    if (y.type === 'image' && y.z3) { const [h, a, b] = y.z3; o.p = at(y.p, h); o.u = at(y.u, a); o.v = at(y.v, b); return done(o, h); }
+    const P = pzOf(y); if (!P[0] && !P[1] && !P[2]) return y; const flat = !P[1] && !P[2], A = [1 + K.x * P[1], K.y * P[1], K.x * P[2], 1 + K.y * P[2], K.x * P[0], K.y * P[0]]; if (flat) return done(E.place(o, A), P[0]);
+    delete o.o3; const I = CAD.Blocks.minv(A), q = I && image(o, A)[0]; if (!q) return y; q.pz = pzMove(P, I); delete q.tz; return q;
+  }
+  /** Nội dung y (toạ độ bản vẽ) của tham chiếu khối nghiêng x: cao độ theo mặt phẳng của khối, cho mặt cắt trước/sau của XCLIP. c (riseOf): y đã dời theo cao độ riêng của nó */
+  function depth3(y, f, doc, c) {
+    if (c) { const o = depth3(y, f, doc), h = (i) => c * (y.zv ? y.zv[i] : y.zr ? y.zr[0] : 0); if (y.type === 'line') { if (y.zr) o.zr = [o.zr[0] + c * y.zr[0], o.zr[1] + c * y.zr[1]]; } else if (o.zv) { o.zv = o.zv.map((v, i) => v + h(i)); o.zr = [Math.min(...o.zv), Math.max(...o.zv)]; } else if (o.tz) { const P = pzOf(y), q = eAxes(y), t = [P[0] + P[1] * y.c.x + P[2] * y.c.y, q.a * (P[1] * q.u.x + P[2] * q.u.y), q.b * (P[1] * q.v.x + P[2] * q.v.y)]; o.tz = o.tz.map((v, i) => v + c * t[i]); o.zr = eZr(o); } else if (o.pz) { const p = pzOf(y), z0 = o.pz; o.pz = z0.map((v, i) => v + c * p[i]); const b = E.bbox(y, doc), Z = G.bboxValid(b) ? [[b.minx, b.miny], [b.maxx, b.miny], [b.minx, b.maxy], [b.maxx, b.maxy]].map(([X, Y]) => o.pz[0] + o.pz[1] * X + o.pz[2] * Y) : [o.pz[0]]; o.zr = [Math.min(...Z), Math.max(...Z)]; } return o; }
     const o = Object.assign({}, y), R = (P) => { const Z = P.map(f); o.zr = [Math.min(...Z), Math.max(...Z)]; return Z; }; delete o.zv; delete o.tz; delete o.z3; delete o.pz; // pz: cao độ = pz[0] + pz[1]·x + pz[2]·y (chữ, vùng tô, kích thước…)
     if (y.type === 'line') o.zr = [f(y.p1), f(y.p2)]; else if (y.type === 'pline') o.zv = R(y.pts); else if (y.type === 'spline') o.zv = R(y.ctrl);
     else if (y.type === 'ellipse') { const q = eAxes(y), z = f(y.c), at = (u, r) => f({ x: y.c.x + u.x * r, y: y.c.y + u.y * r }) - z; o.tz = [z, at(q.u, q.a), at(q.v, q.b)]; o.zr = eZr(o); }
     else { const b = E.bbox(y, doc); if (G.bboxValid(b)) R([{ x: b.minx, y: b.miny }, { x: b.maxx, y: b.miny }, { x: b.minx, y: b.maxy }, { x: b.maxx, y: b.maxy }]); const z = f({ x: 0, y: 0 }); o.pz = [z, f({ x: 1, y: 0 }) - z, f({ x: 0, y: 1 }) - z]; } return o;
   }
-  Object.assign(CV, { tilt: { frame: frame3, project, lift, plane, into, zOn: zOn3, linOf: linOf3, setLin, mul: mul4, depth: depth3 } });
+  Object.assign(CV, { tilt: { frame: frame3, project, lift, plane, into, zOn: zOn3, linOf: linOf3, setLin, mul: mul4, depth: depth3, rise: rise3, riseOf, pzOf, pzMove } });
   Object.assign(CV, { uneven, affine, affineRT, image, afParts, unaf, bentLoops, linOf, unlin });
   Object.assign(CV, { eZr, eFrom3, eTo3, eCutZ, ocs }); CV.asCircle = asCircle; CAD.Curves = CV;
 })(globalThis.CAD = globalThis.CAD || {});

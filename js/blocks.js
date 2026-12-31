@@ -460,10 +460,17 @@
   /** Bung riêng vài đối tượng ents (toạ độ khối) theo tham chiếu e, như thể khối của e chỉ có chúng; bộ nhớ của e không đổi */
   function* expandL(e, doc, ents, keep) { return yield* expandG(Object.assign({}, e), docOf(doc), true, 0, '', true, keep, { base: null, ents }); }
   const expSig = (e, d, flatten) => `${flatten || 'x' + (d.mirrtext || 0) + (d.mirrhatch || 0)}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.sh ? e.sh + '~' : ''}${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
+  /** Định nghĩa khối có đối tượng nằm cao, thấp hơn mặt phẳng của khối (kể cả trong khối con)? */
+  const hzc = new WeakMap(), hasZ = (blk, d, n = 0) => {
+    if (!blk || n > 16) return false; const c = hzc.get(blk), v = d.blockVer || 0; if (c && c.v === v && c.n === blk.ents.length) return c.r;
+    const r = blk.ents.some((x) => (x.zr && (x.zr[0] || x.zr[1])) || x.zv || x.tz || x.z3 || x.pz || (x.type === 'insert' && (x.o3 || hasZ(d.blocks[String(x.name).toUpperCase()], d, n + 1)))); hzc.set(blk, { v, n: blk.ents.length, r }); return !!r;
+  };
+  /** Tham chiếu nằm nghiêng mà nội dung có cao độ riêng: hình không còn là một phép biến đổi phẳng của định nghĩa */
+  const lifted = (e, doc) => { if (!e.o3) return false; const d = docOf(doc); return hasZ(blockOf(e, d), d); };
   function* expandG(e, doc, flatten, depth, sig, slow, keep, own) {
     const d = doc; const blk = own || blockOf(e, d); if (!blk || depth > 16) return [];
     if (!sig) sig = expSig(e, d, flatten); const c = cache.get(e); if (c && c.sig === sig) return c.ents;
-    const m = insMatrix(e, blk), Q = splitFlip(e, blk, m), U = CAD.Curves.uneven(m), W = U || M.det(Q.m) < 0; let out = [], one = [null];
+    const m = insMatrix(e, blk), Q = splitFlip(e, blk, m), up = lifted(e, d), K = up ? CAD.Curves.tilt.riseOf(e) : null, U = CAD.Curves.uneven(m), W = U || M.det(Q.m) < 0; let out = [], one = [null];
     const xa = xattDefs(e, blk); const srcs = xa.length ? dynEnts(blk, e, d).concat(xa) : dynEnts(blk, e, d);
     for (const s0 of srcs) {
       if (slow && SL.due()) yield;
@@ -473,21 +480,29 @@
       // mà nhanh hơn nhiều (bung khối lớn khi mở file); phần không biến đổi (chữ, nút spline…) dùng chung — đối tượng con chỉ để đọc
       if (Q.f) src = E.inBlk(Object.assign({}, src), Q.f);
       if (W) one = CAD.Curves.image(Object.assign({}, src), Q.m, !flatten); else one[0] = E.inBlk(Object.assign({}, src), Q.m);
+      if ((K || U) && src.tz && !src.pz) { const T = CAD.Curves.tilt, iv = minv(Q.m); if (iv) for (const x of one) { x.pz = T.pzMove(T.pzOf(src), iv); delete x.tz; } } // trục elip đổi theo hình chiếu: ghi cao độ theo mặt phẳng
       for (const x of one) { // phóng lệch: tròn, cung thành elip
       if (!x.layer || x.layer === '0') x.layer = e.layer;
       if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK' || (e.ole && x.tr == null && e.tr != null)) x.tr = e.tr; // OLE: độ trong suốt là của cả đối tượng
       if (x.lt === 'BYBLOCK') x.lt = e.lt;
       if (x.lw === -2) x.lw = e.lw;
       if (x.type === 'insert' && flatten) {
-        if (keep && !U && keep(x)) { out.push(x); continue; }
-        let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot, sh: src.sh }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => CAD.Curves.image(Object.assign({}, y, y.pz ? { pz: undefined } : null), Q.m)); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
-        if (src.o3) { const T = CAD.Curves.tilt, f = T.zOn(T.plane(T.linOf(src), src.o3), src.p, src.zr ? src.zr[0] : 0), inv = minv(Q.m); if (inv) { for (const y of kids || expand(x, d, true, depth + 1)) out.push(T.depth(y, (q) => f(M.apply(inv, q)), d)); continue; } } // khối con nằm nghiêng
+        if (keep && !U && !K && keep(x)) { out.push(x); continue; }
+        let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot, sh: src.sh }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => { const T = CAD.Curves.tilt, ks = y.tz && !y.pz ? Math.abs(src.sx) || 1 : 1, P = y.pz || y.tz ? T.pzOf(y).map((v) => v / ks) : null, iv = P && minv(Q.m), L = CAD.Curves.image(P ? Object.assign({}, y, { pz: undefined, tz: undefined }) : Object.assign({}, y), Q.m); if (iv) for (const q of L) q.pz = T.pzMove(P, iv); return L; }); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
+        if (src.o3) {
+          const T = CAD.Curves.tilt, f = T.zOn(T.plane(T.linOf(src), src.o3), src.p, src.zr ? src.zr[0] : 0), inv = minv(Q.m), Kx = inv && lifted(src, d) ? T.riseOf(src) : null, c = Kx ? Kx.c : 0;
+          if (Kx && (K || U) && !(x.clip && CAD.XClip.active(x.clip))) { // hai lần nghiêng: bung ở toạ độ khối ngoài rồi mới chiếu
+            for (const y of expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot, sh: src.sh, o3: src.o3 }), d, true, depth + 1)) { const z = T.depth(y, f, d, c), P = z.pz || z.tz ? T.pzOf(z) : null; delete z.pz; delete z.tz; for (const q of CAD.Curves.image(z, Q.m)) { if (P) q.pz = T.pzMove(P, inv); out.push(q); } } continue;
+          }
+          if (inv) { for (const y of kids || expand(x, d, true, depth + 1)) out.push(T.depth(y, (q) => f(M.apply(inv, q)), d, c)); continue; }
+        } // khối con nằm nghiêng
         const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || (slow ? yield* expandG(x, d, true, depth + 1, '', true, keep) : expand(x, d, true, depth + 1))) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}, y.pz ? { pz: [z0 + kz * y.pz[0], kz * y.pz[1], kz * y.pz[2]] } : {}) : y); } // cao độ theo toạ độ khối e
       else out.push(x);
       }
     }
     if (slow && e.clip) for (const x of out) { childBox(x, d); if (SL.due()) yield; } // khung bao tính trước theo lát
     if (flatten && e.clip && CAD.XClip.active(e.clip)) out = CAD.XClip.apply(out, e, m, d); // XCLIP: chỉ giữ phần trong đường cắt (phá vỡ khối thì trả về đủ như AutoCAD)
+    if (K) out = out.map((y) => (y.type === 'insert' && !y.zr ? y : CAD.Curves.tilt.rise(y, K))); // cao độ riêng: dời theo pháp tuyến của khối
     cache.set(e, { sig, ents: out });
     return out;
   }
@@ -998,7 +1013,7 @@
   /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
-  CAD.Blocks = { subIns, kidsNear, kidsWork, _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, expandL, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+  CAD.Blocks = { lifted, subIns, kidsNear, kidsWork, _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, expandL, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});
