@@ -104,7 +104,7 @@ impl Sp {
     /// Bản hở đầy đủ nút hai đầu
     fn plain(&self) -> Option<Sp> { let (k, p, n) = (&self.k, self.p, self.c.len()); if k[0] == k[p] && k[n] == k[n + p] { return Some(self.clone()); } let (a, b) = self.dom(); self.sub(a, b).map(|r| r.0) }
     /// Bỏ bớt nút u khi hình không đổi quá tol → spline và số lần lặp còn lại của u
-    fn drop_knot(&self, u: f64, tol: f64) -> (Sp, usize) {
+    pub fn drop_knot(&self, u: f64, tol: f64) -> (Sp, usize) {
         let p = self.p; let (mut k, mut h) = (self.k.clone(), self.h()); let mut m = k.iter().filter(|&&x| x == u).count();
         while m > 0 {
             let mut nk = k.clone(); nk.remove(nk.iter().rposition(|&x| x == u).unwrap()); let mut i = nk.len() - 1; while i > 0 && nk[i] > u { i -= 1; } if i < p || i + 1 > h.len() || h.len() < 2 { break; }
@@ -197,6 +197,7 @@ pub type Cache = Vec<(Vec<f64>, Rc<Sp>)>;
 /// 1 tham số gần nhất (x, y, spline) → u | 2 đoạn con (u0, u1, spline) | 3 chèn nút (u, spline) | 4 nâng bậc (spline) | 5 nối (a, b)
 /// | 6 qua điểm (kín, điểm…) | 7 qua điểm như AutoCAD (kp, kín, có t0, x, y, có t1, x, y, điểm…): 2–7 → spline, kín, số điểm đi qua, x y…
 /// | 8 OVERKILL (tol, chồng một phần, nối tiếp (2: chỉ ghép spline tự do nối tiếp, khác tham số), n, (khoá, giữ nguyên, spline)…) → số đã gộp, n, (chỉ số, 0 xoá | 1 thay bằng spline…)…
+/// | 9 dọn nút thừa, bậc thừa (tol, spline) → spline như 2–7, rỗng: không có gì để dọn
 pub fn run(inp: &[f64], out: &mut Vec<f64>, last: &mut Cache) { out.clear(); if go(inp, out, last).is_none() { out.clear(); } }
 fn go(inp: &[f64], out: &mut Vec<f64>, last: &mut Cache) -> Option<()> {
     let mut r = Rd(inp, 0); let op = r.n()? as u8;
@@ -212,6 +213,7 @@ fn go(inp: &[f64], out: &mut Vec<f64>, last: &mut Cache) -> Option<()> {
             let (tol, part, end, n) = (r.n()?, r.n()? != 0.0, r.n()?, r.n()? as usize); let mut l = Vec::new(); for _ in 0..n { let (key, fix, g) = (r.n()?, r.n()? != 0.0, r.sp()?); let b = g.bbox(); l.push(It { key, fix, g, b, md: false, dead: false }); }
             out.extend([over(&mut l, tol, part, end != 0.0, end == 2.0), 0.0]); for (i, s) in l.iter().enumerate() { if s.dead { out.extend([i as f64, 0.0]); } else if s.md { out.extend([i as f64, 1.0]); put(out, &s.g); } else { continue; } out[1] += 1.0; } return Some(());
         }
+        9 => { let t = r.n()?; (crate::tidy::run(&r.sp()?, t)?, Vec::new(), false) }
         _ => return None,
     };
     put(out, &s); out.push(c as u8 as f64); pts(out, &f); Some(())

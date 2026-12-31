@@ -1,4 +1,4 @@
-/* CADIQQ 2D - OVERKILL: xoá đối tượng trùng, gộp các đoạn thẳng, cung chồng nhau hoặc nối tiếp nhau, dọn đa tuyến. Phần tính bằng Rust (rust/glkern/src/ovk.rs);
+/* CADIQQ 2D - OVERKILL: xoá đối tượng trùng, gộp các đoạn thẳng, cung chồng nhau hoặc nối tiếp nhau, dọn đa tuyến, spline. Phần tính bằng Rust (rust/glkern/src/ovk.rs, tidy.rs);
    ở đây: khoá thuộc tính, gói và dựng lại đối tượng, so các loại không phải đường nét (chữ, khối…), ghép spline gọi CAD.Curves.uniteAll (spl.rs).
    Quy tắc đo từ AutoCAD 2027: đoạn nằm trọn trong đoạn khác thì bỏ; chồng một phần thì kéo dài đoạn bắt đầu trước (cạnh giữa của đa tuyến:
    tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn); spline cùng một đường ghép lại thành một.
@@ -88,6 +88,11 @@
       const now = new Map(src.map((e) => [e.id, e])); for (const [id, e] of res.set) now.set(id, Object.assign(e, { id })); const F = [...now.values()].filter((e) => e.type === 'spline' && !gone.has(e.id) && flatZ(e)); if (F.length < 2) break;
       const free = n % 2 === 0, r = CAD.Curves.uniteAll(F.map((e) => ({ s: e, key: num('spline|' + propKey(e, ign, SPG)), fix: pin.has(e.id) })), tol, !free && o.part, free ? 2 : 1), ch = new Set(r.set.map(([k]) => F[k].id)); if (!r.over) break;
       res.over += r.over; for (const k of r.del) gone.add(F[k].id); res.set = res.set.filter(([id]) => !gone.has(id) && !ch.has(id)); for (const [k, s] of r.set) { const g = E.clone(F[k]); for (const q of SPG) delete g[q]; res.set.push([g.id, Object.assign(g, s)]); }
+    }
+    /* Dọn nút thừa, bậc thừa, trọng số thừa của các spline còn lại (hình, tham số không đổi). Spline dựng từ điểm (fit) để nguyên */
+    if (o.pl) {
+      const at = new Map(res.set.map((x, i) => [x[0], i])), tidy = (e) => (e.type !== 'spline' || e.fit || e.periodic || !flatZ(e) ? null : CAD.Curves.tidy(e, tol));
+      for (const e of src) if (e.type === 'spline' && !gone.has(e.id) && !pin.has(e.id)) { const i = at.get(e.id), x = i === undefined ? e : res.set[i][1], g = tidy(x); if (!g) continue; res.over += x.ctrl.length - g.ctrl.length; const n = E.clone(x); delete n.w; Object.assign(n, g); if (i === undefined) res.set.push([e.id, n]); else res.set[i][1] = n; }
     }
     res.del = [...gone]; return res;
   }

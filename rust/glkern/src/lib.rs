@@ -26,6 +26,7 @@ mod cur;
 mod near;
 mod spl;
 mod same;
+mod tidy;
 
 /// Phần kéo dài ngầm của cạnh cắt, cạnh biên (xem imp.rs). imp_load: 1 = nhận được; imp_ask: độ dài vùng xuất
 #[no_mangle]

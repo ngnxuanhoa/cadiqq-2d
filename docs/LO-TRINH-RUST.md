@@ -212,6 +212,7 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
   chỉ nhận khi gom trọn từ hai nhóm trở lên. Kết quả là spline bậc hai đúng bằng đoạn conic (parabol: ba đỉnh, không trọng số).
 - OVERKILL spline tự do khác tham số (từ 1.6.113): `same.rs`, chạy sau cùng. Kéo dài nhịp cuối của đường này theo đúng công thức của nó; đi trùng lên đường kia thì ghép, độ lệch phải nhỏ hơn hẳn độ vồng của quãng trùng.
   Cả đường chỉ khác một phép phân tuyến tính thì nối liền, không để lại nút thừa. Chưa ghép: hai bên cùng đổi tham số bậc hai mạnh; hai đường khác nhịp chỉ nối trơn đúng tại nút.
+- OVERKILL dọn spline (từ 1.6.114): `tidy.rs`: hạ bậc (không dưới bậc ba), bỏ nút thừa, trọng số đều nhau; tham số giữ nguyên nên so từng điểm với đường gốc, lệch không quá 1e-6. Tắt cùng tuỳ chọn dọn đa tuyến.
 - Edge = Extend (từ 1.6.103): phần kéo dài ngầm của mọi cạnh và giao điểm với chúng ở `rust/glkern/src/imp.rs`, trùng từng bit với bản JS cũ (`backup/js/implied.js`);
   loại nhanh spline, elip theo đa giác điều khiển trước khi chia dây cung.
 - BREAK đa tuyến: hở → bỏ phần giữa hai điểm (cùng điểm: tách đôi); kín → bỏ từ điểm 1 tới điểm 2 theo chiều đa tuyến.

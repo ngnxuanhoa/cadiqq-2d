@@ -5087,7 +5087,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     for (let t = 0; t < 60; t++) {
       const d = new CAD.Doc(), base = OLD.cvSpline(Array.from({ length: 4 + ri(5) }, (_, i) => P(i * 9 + rnd() * 5, rnd() * 30)), pick([2, 3, 3, 5]), false); if (rnd() < 0.25) base.w = base.ctrl.map(() => pick([1, 1.5]));
       for (let i = 2 + ri(4); i--;) { let x = pick([0, 0.25, 0.5]), y = pick([0.6, 0.75, 1]); let s = OLD.subSpline(base, x, y); if (!s) continue; delete s.fit; if (rnd() < 0.4) OLD.reverseSpline(s); if (rnd() < 0.2) s = OLD.elevate(s) || s; d.add({ type: 'spline', layer: pick(['0', '0', 'A']), color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ...s }, true); }
-      const L = [...d.model], o = { tol: pick([1e-6, 1e-3]), part: rnd() < 0.85, end: rnd() < 0.85 }, r = CAD.Overkill.run(L, o, d); if (J(box.CAD.Overkill.run(L, o, d)) === J(r)) same++; del += r.del.length; set += r.set.length;
+      const L = [...d.model], o = { tol: pick([1e-6, 1e-3]), part: rnd() < 0.85, end: rnd() < 0.85, pl: false }, r = CAD.Overkill.run(L, o, d); if (J(box.CAD.Overkill.run(L, o, d)) === J(r)) same++; del += r.del.length; set += r.set.length;
     }
     ok(same === 60 && del > 40 && set > 5, `OVERKILL ghép spline giống bản cũ ${same}/60, xoá ${del}, ghép ${set}`);
     const nap = ['../index.html', '../js/dxfworker.js', '../js/saveworker.js'].filter((f) => { const s = fs.readFileSync(path.join(__dirname, f), 'utf8'), at = (m) => s.search(new RegExp('[\'"/]' + m + '\\.js')); return !(at('curves') > 0 && at('glk-wasm') > 0 && at('gl') > at('glk-wasm')); });
@@ -6317,6 +6317,29 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       if (M.length !== runs.length || !runs.every(([a, b]) => M.some((e) => is(e, g, at(a), at(b), 5e-6)))) { bad++; why = why || js([t, deg, sp, !!g.w, runs, M.length, M.map((e) => [e.deg, e.ctrl.length, V.sPt(e, V.sDom(e)[0]), V.sPt(e, V.sDom(e)[1])])]); }
     }
     ok(!bad, `${N} bộ spline tự do ngẫu nhiên, khác tham số: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
+  }
+  // 1.6.114: OVERKILL dọn nút thừa, bậc thừa, trọng số thừa của spline
+  {
+    console.log('— 1.6.114: OVERKILL dọn spline');
+    const { G, E } = CAD, V = CAD.Curves, K = CAD.Overkill, P = (x, y) => ({ x, y }), A = { layer: '0' }, js = JSON.stringify; let sd = +process.env.CQ_SEED || 114; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n);
+    const mk = (deg, n, rat, R = 100, c = P(0, 0)) => { const e = { type: 'spline', ...A, deg, knots: [...Array(deg).fill(0), ...Array.from({ length: n + 1 }, (_, i) => i), ...Array(deg).fill(n)], ctrl: Array.from({ length: n + deg }, (_, i) => P(c.x + i * R * 0.5, c.y + (rnd() - 0.5) * 2 * R)) }; if (rat) e.w = e.ctrl.map(() => 0.6 + rnd()); return e; };
+    const dress = (s) => { const o = { type: 'spline', ...A, deg: s.deg, knots: s.knots, ctrl: s.ctrl }; if (s.w) o.w = s.w; return o; }, up = (e, n = 1) => { while (n--) e = dress(V.elevate(e)); return e; }, ins = (e, ...U) => { for (const u of U) e = dress(V.insertKnot(e, u)); return e; };
+    const go = (L, o) => { const d = new CAD.Doc(); CAD.curDoc = d; L.forEach((e) => d.add(E.clone(e))); K.apply(d, K.run([...d.model], o, d)); return d.model; };
+    const far = (a, b) => { const [u, v] = V.sDom(a); let w = 0; for (let i = 0; i <= 200; i++) w = Math.max(w, G.dist(V.sPt(a, u + (v - u) * i / 200), V.sPt(b, u + (v - u) * i / 200))); return w; }, sm = (a, b, t = 1e-6) => a.deg === b.deg && a.ctrl.length === b.ctrl.length && !a.w === !b.w && far(a, b) <= t;
+    let m; const T = (n, e, want, o) => { m = go([e], o); ok(m.length === 1 && sm(m[0], want), n, js(m)); };
+    for (const [n, deg, sp, rat] of [['bậc ba', 3, 4, 0], ['bậc ba có trọng số', 3, 4, 1], ['bậc năm', 5, 3, 0], ['bậc bốn có trọng số', 4, 2, 1]]) {
+      const g = mk(deg, sp, rat); T(n + ': đã gọn, để nguyên', g, g); ok(js(m[0].ctrl) === js(g.ctrl), n + ': giữ đúng đỉnh'); T(n + ': nút thừa', ins(g, 0.3, 0.3, 1.5, 1.7), g); T(n + ': nút thừa trùng nút thật', ins(g, 1, 1), g); T(n + ': bậc thừa', up(g, 2), g); T(n + ': bậc thừa và nút thừa', ins(up(ins(g, 0.4), 2), 0.9, 1.2), g);
+      m = go([ins(g, 0.3)], { pl: false }); ok(m[0].ctrl.length === g.ctrl.length + 1, n + ': tắt dọn đa tuyến thì không dọn');
+    }
+    { const g = mk(3, 3), h = { ...g, w: g.ctrl.map(() => 2.5) }; T('trọng số đều nhau', h, g); }
+    { const g = mk(2, 1), h = up(g); m = go([h]); ok(m[0].deg === 3 && m[0].ctrl.length === 4, 'bậc ba nâng từ bậc hai: để nguyên bậc ba'); }
+    { const g = { type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2], ctrl: [P(0, 0), P(10, 30), P(20, 30), P(30, 0), P(40, 30), P(50, 30), P(60, 0)] }; T('góc gãy: giữ nút lặp', g, g); T('góc gãy, bậc thừa', up(g), g); }
+    { const e = { type: 'spline', ...A, ...V.fitSpline([P(0, 0), P(30, 40), P(70, 10), P(100, 60)]) }; const f = V.insertKnot(e, V.sDom(e)[1] * 0.3); if (f.fit) { m = go([{ ...f, type: 'spline', ...A }]); ok(m[0].ctrl.length === f.ctrl.length, 'spline dựng từ điểm: để nguyên'); } }
+    { const d = new CAD.Doc(); CAD.curDoc = d; const g = mk(3, 3), b = d.add(ins(g, 0.5)); d.add({ type: 'hatch', ...A, pat: 'SOLID', loops: [], assoc: { src: [b.id] } }); const r = K.run([b], {}, d); ok(!r.set.length, 'biên mặt cắt: giữ nguyên'); d.add(ins(g, 0.7)); }
+    { const d = new CAD.Doc(); CAD.curDoc = d; const g = mk(3, 3); d.add({ ...ins(g, 0.5, 1.5), color: 3 }); run(d, '-OVERKILL', [[1], 'Done']); ok(d.model[0].ctrl.length === g.ctrl.length && d.model[0].color === 3, 'lệnh -OVERKILL, giữ màu'); d.undo(); ok(d.model[0].ctrl.length === g.ctrl.length + 2, 'hoàn tác'); }
+    let bad = 0, why = '', a0 = 0, a1 = 0; const N = +process.env.CQ_N || 300;
+    for (let t = 0; t < N; t++) { const deg = 3 + ri(3), sp = 1 + ri(6), g = mk(deg, sp, rnd() < 0.5, 10 ** (rnd() * 3), P((rnd() - 0.5) * 2e4, (rnd() - 0.5) * 2e4)); let e = g; for (let i = ri(4); i--;) e = rnd() < 0.3 && e.deg < 8 ? up(e) : ins(e, ri(sp) + 0.1 + 0.2 * ri(4) + 0.1 * rnd()); const M = go([e]); a0 += e.ctrl.length; a1 += M[0].ctrl.length; if (M[0].deg > g.deg || M[0].ctrl.length > g.ctrl.length || far(M[0], g) > 1.1e-6) { bad++; why = why || js([t, g.deg, M[0].deg, g.ctrl.length, M[0].ctrl.length, far(M[0], g), e.knots]); } }
+    ok(!bad, `${N} spline ngẫu nhiên thêm nút, nâng bậc: về gọn như ban đầu, sai ${bad} (${a0} → ${a1} đỉnh)`, why);
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

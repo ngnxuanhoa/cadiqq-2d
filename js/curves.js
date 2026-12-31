@@ -167,6 +167,8 @@
   const joinSplines = (A, B) => spl(pack(pack([5], A), B));
   /** Nâng bậc thêm 1 (hình không đổi) */
   const elevate = (s) => spl(pack([4], s));
+  /** Bỏ nút thừa, bậc thừa, trọng số thừa (hình, tham số không đổi); null: không có gì để dọn */
+  const tidy = (s, tol) => spl(pack([9, tol], s));
   const sLen = (s) => { const { pts } = sSamples(s); let L = 0; for (let i = 1; i < pts.length; i++) L += G.dist(pts[i - 1], pts[i]); return L; };
   const sClosedGeom = (s) => { const [u0, u1] = sDom(s); return !!s.closed || G.eq(sPt(s, u0), sPt(s, u1), 1e-9); };
   /** Spline "Fit" dựng như AutoCAD: qua các điểm, tiếp tuyến đầu/cuối tuỳ chọn (o.t0, o.t1), o.kp cách chia tham số (0 dây cung, 1 căn dây cung, 2 đều), o.closed.
@@ -504,7 +506,7 @@
     const R = cur(N), out = []; let i = 1; for (let k = R[0] || 0; k--;) { const o = { i: R[i++], pts: [], closed: !!R[i++], from: [] }; for (let n = R[i++]; n--;) o.from.push(R[i++]); for (let n = R[i++]; n--; i += 5) o.pts.push(W.set({ x: R[i], y: R[i + 1], b: R[i + 2] }, R[i + 3], R[i + 4])); out.push(o); } return out;
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
-  Object.assign(CV, { packItem: item, sizeOf, uniteAll, exact, tailSpline, growSpline, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
+  Object.assign(CV, { packItem: item, sizeOf, uniteAll, tidy, exact, tailSpline, growSpline, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
   Object.assign(CV, { nearSegs, kern: call, ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */
