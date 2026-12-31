@@ -43,7 +43,7 @@
     append(o) { this.grow(o.n); this.k.set(o.k.subarray(0, o.n), this.n); this.v.set(o.v.subarray(0, o.n), this.n); this.n += o.n; }
   }
   /** Số hiệu bản ghi gọn (hằng số O_* trong rust/dwgread/src/entw.rs) */
-  const O = { HEAD: 1, LINE: 2, CIRCLE: 3, ARC: 4, LWPOLY: 5, POINT: 6, ELLIPSE: 7, SPLINE: 8, SOLID: 9, TEXT: 10, MTEXT: 11, LOOPS: 12, PATTERN: 13, INSERT: 14, SEQEND: 15, XDATA: 16, ACI: 17, PALETTE: 18, LW: 19, TR: 20, MLTEXT: 21, DIM: 22, DIMGEO: 23, DIMXD: 24, FORM: 25, TEXTAT: 26 };
+  const O = { HEAD: 1, LINE: 2, CIRCLE: 3, ARC: 4, LWPOLY: 5, POINT: 6, ELLIPSE: 7, SPLINE: 8, SOLID: 9, TEXT: 10, MTEXT: 11, LOOPS: 12, PATTERN: 13, INSERT: 14, SEQEND: 15, XDATA: 16, ACI: 17, PALETTE: 18, LW: 19, TR: 20, MLTEXT: 21, DIM: 22, DIMGEO: 23, DIMXD: 24, FORM: 25, TEXTAT: 26, OCS: 27 };
   const ON = [[]], OFF = []; // phần có / không có trong khuôn bản ghi
   const DIMK = ['linear', 'aligned', 'angular', 'diameter', 'radius']; // dạng kích thước theo mã 70
   const memo = (f) => { const m = new Map(); return (k) => { let v = m.get(k); if (v === undefined) m.set(k, v = f(k)); return v; }; };
@@ -102,6 +102,8 @@
     /** Các cặp (mã, giá trị) lấy từ dữ liệu; chữ bỏ ký tự điều khiển */
     const pairs = (L) => L.map(([c, v]) => [c, typeof v === 'string' ? clean(v) : v]);
     const zBlk = CAD.XClip ? CAD.XClip.depthBlocks(doc) : new Set(); let zOn = false; const zOf = (e, i) => (zOn && e.zr ? e.zr[i || 0] : 0), zAt = (e, i, n) => (zOn && e.zv && e.zv.length === n ? e.zv[i] : zOn && e.zr ? e.zr[0] + ((e.zr[1] - e.zr[0]) * i) / Math.max(1, n - 1) : 0); // cao độ: chỉ giữ cho nội dung khối có mặt cắt trước/sau
+    /** Đối tượng trên mặt phẳng nghiêng (e.o3, xem CAD.Curves.tilt) → hình trong hệ của mặt phẳng; ocs3 ghi pháp tuyến cho đối tượng kế tiếp */
+    const lift = (e, z) => (e.o3 || e.sh ? CAD.Curves.tilt.lift(e, z) : null), ocs3 = (L, r) => { const { n, ax, ay } = L.O, c = Math.cos(r || 0), s = Math.sin(r || 0); cur.op(O.OCS); for (const v of [n.x, n.y, n.z, ax.x * c + ay.x * s, ax.y * c + ay.y * s, ax.z * c + ay.z * s]) cur.num(v); };
     const imgD = new Map(); let imgHH = null; const preH0 = () => imgHH; // tệp ảnh (IMAGEDEF) → { handle, các cặp [IMAGEDEF_REACTOR, IMAGE] }
     let nWipe = 0; // số vùng che đã ghi (cần lớp WIPEOUT + WIPEOUTVARIABLES)
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
@@ -836,7 +838,8 @@
             fm('LEADER', dsNameOf(LD), LD.arr, LD.path, t ? (t.type === 'insert' ? 2 : t.type === 'fcf' ? 1 : 0) : 3, LD.hk, LD.th || 0, LD.tw || 0, e.pts.length, e.pts.map((q, i) => [q, zAt(e, i, e.pts.length) || 0]), t ? [refOf(t)] : OFF, LD.nz || 1, LD.xd, LD.io, LD.ep);
             dimXd(LD); break;
           } }
-          if (zOn && e.zv && e.zv.length === e.pts.length) { // nghiêng theo Z: đa tuyến 3D
+          const L3 = lift(e, zOn && e.zv ? e.zv[0] : zOf(e)); if (L3) e = L3.e;
+          if (!L3 && zOn && e.zv && e.zv.length === e.pts.length) { // nghiêng theo Z: đa tuyến 3D
             const ph = common('POLYLINE', e, owner, paper, lay); fm('PLINE3D', 8 | (e.closed ? 1 : 0)); const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...(e.tr != null ? { tr: e.tr } : {}) };
             e.pts.forEach((p, i) => { common('VERTEX', { ...o }, ph, paper, lay); fm('VERT3D', p, e.zv[i] || 0); });
             seqEnd(ph, paper, lay || e.layer || '0'); break;
@@ -855,8 +858,8 @@
             const xh = H(), out = [];
             const L = [ids.length + 1, ...ids].map((v) => [0, 8, 16, 24].map((s) => ((v >>> s) & 255).toString(16).padStart(2, '0')).join('')); for (let i = 0; i < L.length; i += 31) out.push(L.slice(i, i + 31).join('').toUpperCase()); fm('VERTIDS', vx, ph, xh, xh, vx, out);
           }); }
-          { const vid = vidOf(e), P = e.pts; let wd = false, bg = false; for (const p of P) { if (p.sw > 0 || p.ew > 0) wd = true; if (p.b) bg = true; } // mã đỉnh: cho ràng buộc hình học
-          cur.op(O.LWPOLY); cur.num((e.closed ? 1 : 0) | (e.ltgen ? 2 : 0) | (wd ? 4 : 0) | (bg ? 8 : 0) | (vid ? 16 : 0)); cur.num(zOf(e) || 0); cur.num(P.length);
+          { const vid = L3 ? null : vidOf(e), P = e.pts; let wd = false, bg = false; for (const p of P) { if (p.sw > 0 || p.ew > 0) wd = true; if (p.b) bg = true; } // mã đỉnh: cho ràng buộc hình học
+          if (L3) ocs3(L3); cur.op(O.LWPOLY); cur.num((e.closed ? 1 : 0) | (e.ltgen ? 2 : 0) | (wd ? 4 : 0) | (bg ? 8 : 0) | (vid ? 16 : 0)); cur.num(L3 ? L3.el : zOf(e) || 0); cur.num(P.length);
           for (let i = 0; i < P.length; i++) { const p = P[i]; cur.p2(p); if (wd) { cur.num(p.sw || 0); cur.num(p.ew || 0); } if (bg) cur.num(p.b || 0); if (vid) cur.num(vid[i]); } }
           break;
         case 'point': common('POINT', e, owner, paper, lay); cur.op(O.POINT); cur.p3(e.p, zOf(e)); break;
@@ -895,9 +898,9 @@
         }
         case 'solid': { common('SOLID', e, owner, paper, lay); const p = e.pts; cur.op(O.SOLID); cur.num(zOf(e)); cur.p2(p[0]); cur.p2(p[1]); cur.p2(p[2]); cur.p2(p[3] || p[2]); break; }
         case 'text': {
-          if (e.sk) e = E.unsk(Object.assign({}, e)); const N = CAD.Native.mtext(e, doc), ha = e.ha || 0, va = e.va || 0, r = e.rot || 0, bw = E.backward(e) ? -1 : 1; // soi gương: pháp tuyến ngược
+          const L3 = lift(e, zOf(e)), p3 = e.p; if (L3) e = L3.e; if (e.sk) e = E.unsk(Object.assign({}, e)); const N = CAD.Native.mtext(e, doc), ha = e.ha || 0, va = e.va || 0, r = e.rot || 0, bw = E.backward(e) ? -1 : 1; // soi gương: pháp tuyến ngược
           if (N || E.textLines(e).length > 1) {
-            common('MTEXT', e, owner, paper, lay); cur.op(O.MTEXT); cur.num((N ? 1 : 0) | (bw < 0 ? 2 : 0)); cur.p3(e.p, zOf(e)); cur.num(e.h); cur.num((N && N.w) || 0); cur.num((N && N.rh) || 0); cur.num(ha); cur.num(va); cur.num(r);
+            common('MTEXT', e, owner, paper, lay); if (L3) ocs3(L3, r); cur.op(O.MTEXT); cur.num((N ? 1 : 0) | (bw < 0 ? 2 : 0)); cur.p3(L3 ? p3 : e.p, zOf(e)); cur.num(e.h); cur.num((N && N.w) || 0); cur.num((N && N.rh) || 0); cur.num(ha); cur.num(va); cur.num(r);
             cur.num((N && N.dir) || 1); cur.num((N && N.ls) || 1); cur.num((N && N.lsf) || 1); cur.str(stName(e)); cur.str(N ? N.s : String(e.text)); if (!N) break;
             // đọc từ MTEXT: giữ định dạng, bề rộng khung, giãn dòng, nền che, cột
             const att = (va === 3 ? 0 : va === 2 ? 1 : 2) * 3 + Math.min(2, ha) + 1, xd0 = { x: bw * Math.cos(r), y: bw * Math.sin(r) };
@@ -905,7 +908,7 @@
             if (N.col) { const c = N.col; fm('MTCOL', att, xd0, e.p, N.w || 0, c.H || 0, c.t, c.n, c.w, c.g, c.a, c.f, c.h || []); }
             break;
           }
-          common('TEXT', e, owner, paper, lay); wText(0, e, zOf(e), e.h, stName(e), e.text);
+          common('TEXT', e, owner, paper, lay); if (L3) ocs3(L3); wText(0, e, L3 ? L3.el : zOf(e), e.h, stName(e), e.text);
           break;
         }
         case 'attdef': {
@@ -945,7 +948,8 @@
           const clp = e.clip && e.clip.pts && e.clip.pts.length >= 3, clOwn = clp && !xdh; if (clp) { if (!xdh) xdh = H(); xdOwn.set(xdh, H()); }
           const ih = common('INSERT', e, owner, paper, lay, xdh); if (clp) dynObjQ.push(() => emitClip(e, ih, xdh, clOwn));
           if (rawQ) dynObjQ.push(() => rawQ(ih)); else if (xdh && !clOwn) { const P = dp, defH = brByName.get(String(blk.name).toUpperCase()).h; dynObjQ.push(() => dynEmitIns(P, e, ih, xdh, defH)); } 
-          cur.op(O.INSERT); cur.num(ats.length ? 1 : 0); cur.str(bname); cur.p3(e.p, zOf(e)); cur.num(e.sx == null ? 1 : e.sx); cur.num(e.sy == null ? 1 : e.sy); cur.num(zOn || (e.clip && e.clip.fb) ? Math.abs(e.sx) || 1 : 1); cur.num(e.rot || 0);
+          const L3 = lift(e, zOf(e)), q3 = L3 ? L3.e : e; if (L3) ocs3(L3);
+          cur.op(O.INSERT); cur.num(ats.length ? 1 : 0); cur.str(bname); cur.p3(q3.p, L3 ? L3.el : zOf(e)); cur.num(q3.sx == null ? 1 : q3.sx); cur.num(q3.sy == null ? 1 : q3.sy); cur.num(L3 || zOn || (e.clip && e.clip.fb) ? Math.abs(q3.sx) || 1 : 1); cur.num(q3.rot || 0);
           if (dyn && !rOwn) xd({ t: 'dyn', name: blk.name, v: e.dyn || {} });
           if (ats.length) {
             for (const { a, t } of ats) {
@@ -953,7 +957,8 @@
                 common('ATTRIB', t, ih, paper, null); mlMain(t); fm('MLATT', clean(a.tag || 'TAG'), a.hidden ? 1 : 0);
                 mlEmb(t, t.text, false, a.mw ? a.mw * t.h / (a.h || 2.5) : 0); continue;
               }
-              common('ATTRIB', t, ih, paper, null); wText(2, t, 0, t.h, stName(t.style ? t : a), t.text); cur.str(String(a.tag || 'TAG')); cur.num(a.hidden ? 1 : 0);
+              common('ATTRIB', t, ih, paper, null); let u = t, z3 = 0; if (L3) { const T = CAD.Curves.tilt, F = T.into(L3.O, t.p, T.zOn(L3.O, e.p, zOf(e))(t.p)); u = E.unsk(E.place(Object.assign({}, t), F.m)); z3 = F.el; ocs3(L3); }
+              wText(2, u, z3, u.h, stName(t.style ? t : a), t.text); cur.str(String(a.tag || 'TAG')); cur.num(a.hidden ? 1 : 0);
               if (isML(a, t.text)) xd({ t: 'ml', v: String(t.text || '') });
             }
             seqEnd(ih, paper, lay || e.layer || '0');

@@ -135,7 +135,7 @@
       if (ctx.annE && (T === 'TEXT' || T === 'MTEXT' || T === 'INSERT')) ctx.annE.set(rec.h, e); return [e];
     }
     const r = convert0(rec, ctx);
-    const zz = r.length && !r[0].zr ? elevOf(rec) : null; if (zz) for (const e of r) { e.zr = zz; const zv = zz[0] !== zz[1] && slopeOf(rec, e); if (zv) e.zv = zv; } // zv: cao độ từng đỉnh (đa tuyến 3D, đường dẫn) hoặc từng đỉnh điều khiển (spline); cao độ [đầu, cuối]: hình vẫn vẽ phẳng, chỉ dùng cho mặt cắt trước/sau của XCLIP
+    const zz = r.length && !r[0].zr && !frameOf(rec) ? elevOf(rec) : null; if (zz) for (const e of r) { e.zr = zz; const zv = zz[0] !== zz[1] && slopeOf(rec, e); if (zv) e.zv = zv; } // zv: cao độ từng đỉnh (đa tuyến 3D, đường dẫn) hoặc từng đỉnh điều khiển (spline); cao độ [đầu, cuối]: hình vẫn vẽ phẳng, chỉ dùng cho mặt cắt trước/sau của XCLIP
     if (ctx.annE && r.length === 1 && /^(MTEXT|TEXT|INSERT|TOLERANCE)$/.test(rec.type)) ctx.annE.set(String(gv(rec, 5, '')).trim().toUpperCase(), r[0]); // đường dẫn (LEADER) trỏ tới chú thích theo handle
     return r;
   }
@@ -169,7 +169,28 @@
     for (let k = 0; k < Q.length; k++) { const a = Q[k], b = Q[(k + 1) % Q.length]; S.push(a); if (!a.b || (k === Q.length - 1 && !cl)) continue; const m = Math.max(4, Math.ceil(Math.abs(4 * Math.atan(a.b)) / (Math.PI / 48))), w = 4 * Math.atan(a.b), h = Math.hypot(b.x - a.x, b.y - a.y); if (!(h > 0)) continue; const r = h / (2 * Math.sin(w / 2)), am = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2 - w / 2, cx = a.x + r * Math.cos(am), cy = a.y + r * Math.sin(am); for (let j = 1; j < m; j++) { const t = am + Math.PI + (w * j) / m; S.push({ x: cx + r * Math.cos(t), y: cy + r * Math.sin(t) }); } }
     const P = S.map((q) => W({ x: q.x, y: q.y, z: el })); Object.assign(o, { type: 'pline', pts: P.map((q) => ({ x: q.x, y: q.y, b: 0 })), closed: cl }); const zv = P.map((q) => q.z); o.zr = [Math.min(...zv), Math.max(...zv)]; if (o.zr[1] - o.zr[0] > 1e-9) o.zv = zv; return o;
   }
+  /** Mặt phẳng nghiêng của chữ, khối, đa tuyến, mặt cắt, vùng tô đặc (đường tròn, cung, elip, đa tuyến thẳng: xem tilted); null: nằm ngang */
+  const TILT = new Set('LWPOLYLINE POLYLINE TEXT MTEXT INSERT ATTDEF ATTRIB HATCH SOLID TRACE'.split(' '));
+  const frameOf = (rec) => { if (!TILT.has(rec.type) || (rec.type === 'POLYLINE' && (pi(gv(rec, 70, '0')) || 0) & 88)) return null; let x = null, y = null, z = null; for (const [c, v] of rec.g) { if (c === 210 && x == null) x = pf(v); else if (c === 220 && y == null) y = pf(v); else if (c === 230 && z == null) z = pf(v); else if (c === 101) break; } return x || y ? CAD.Curves.tilt.frame({ x: x || 0, y: y || 0, z: z == null ? 1 : z }) : null; };
+  const flatRec = (rec) => { let k = 0; return Object.assign({}, rec, { g: rec.g.filter(([c]) => { if (c === 101) k = 1; return k || (c !== 210 && c !== 220 && c !== 230); }) }); };
+  /** Dựng như nằm ngang trong hệ của mặt phẳng rồi chiếu xuống mặt bằng */
+  function convertTilted(rec, O, ctx) {
+    const T = CAD.Curves.tilt; let el = gn(rec, 38, gn(rec, 30, 0)), q = flatRec(rec);
+    if (rec.type === 'MTEXT') { // điểm đặt, hướng của MTEXT theo WCS
+      const F = T.into(O, pt(rec, 10), gn(rec, 30, 0)), p = CAD.M.apply(F.m, pt(rec, 10)); el = F.el; let r = gn(rec, 50); if (gv(rec, 11) !== undefined) { const d = { x: gn(rec, 11, 0), y: gn(rec, 21, 0), z: gn(rec, 31, 0) }, dt = (a) => d.x * a.x + d.y * a.y + d.z * a.z; r = Math.atan2(dt(O.ay), dt(O.ax)) / D2R; }
+      let k = 0; q = Object.assign({}, q, { g: [...q.g.flatMap(([c, v]) => { if (c === 101) k = 1; if (k) return [[c, v]]; return c === 10 ? [[10, p.x]] : c === 20 ? [[20, p.y]] : c === 11 || c === 21 || c === 31 || c === 50 ? [] : [[c, v]]; })] }); const i = q.g.findIndex((x) => x[0] === 101); q.g.splice(i < 0 ? q.g.length : i, 0, [50, r]);
+    }
+    return convert0(q, ctx).map((e) => (rec.type === 'INSERT' && e.type !== 'insert' ? e : T.project(e, O, el)));
+  }
+  /** Vị trí ATTRIB trên bản vẽ (có thể lật hay nằm nghiêng) */
+  function attAt(a, ctx) {
+    const m = embSplit(a), O = frameOf(m ? Object.assign({ type: 'ATTRIB' }, { g: m.main.g }) : a), g = attGeom(a, ctx); if (!O) { if (ocsFlip(a)) flipAtt(g); return g; }
+    const T = CAD.Curves.tilt, t = { type: 'text', text: '', p: g.p, h: g.h, rot: g.rot || 0, ...(g.sk ? { sk: g.sk } : null), ...(g.wf ? { wf: g.wf } : null), ...(g.ob != null ? { ob: g.ob } : null), ...(g.style ? { style: g.style } : null) };
+    if (g.ml) { const F = T.into(O, g.p, gn(m ? m.mt : a, 30, 0)), dx = m && gv(m.mt, 11) !== undefined ? { x: gn(m.mt, 11), y: gn(m.mt, 21), z: gn(m.mt, 31) } : null; t.p = CAD.M.apply(F.m, g.p); if (dx) t.rot = Math.atan2(dx.x * O.ay.x + dx.y * O.ay.y + dx.z * O.ay.z, dx.x * O.ax.x + dx.y * O.ax.y + dx.z * O.ax.z); T.project(t, O, F.el); } else T.project(t, O, gn(a, 38, gn(a, 30, 0)));
+    CAD.E.unsk(t); g.p = t.p; g.h = t.h; g.rot = t.rot; for (const k of ['sk', 'wf', 'ob']) if (t[k] != null && !(k === 'wf' && t.wf === 1)) g[k] = t[k]; else delete g[k]; return g;
+  }
   function convert0(rec, ctx) {
+    const O3 = pi(gv(rec, 60, '0')) === 1 ? null : frameOf(rec); if (O3 && !(rec.type === 'LWPOLYLINE' && !rec.g.some(([c, v]) => (c === 42 || c === 43 || c === 40 || c === 41) && pf(v)))) return convertTilted(rec, O3, ctx);
     const o = common(rec.type === 'MLINE' ? { g: entOnly(rec.g) } : rec); const flip = ocsFlip(rec); // MLINE: mã của kiểu (màu, nét từng đường) nối ở cuối bản ghi, không phải của đối tượng
     const fx = (p) => flip ? { x: -p.x, y: p.y } : p;
     if (rec.type === 'LWPOLYLINE' && /"t":"vpclip"/.test(xdata(rec, 'CADIQQ') || '')) return []; // đường bao cắt của khung nhìn chữ L
@@ -1190,7 +1211,8 @@
       }
       const i40 = g.filter((q) => q[0] === 40).map((q) => pf(q[1])); const f1 = pi(gv({ g }, 72)) === 1, b1 = pi(gv({ g }, 73)) === 1; const m = i40.slice(-24); if (m.length !== 24 || m.some((v) => !isFinite(v))) continue;
       const mat = (a) => [a[0], a[4], a[1], a[5], a[3], a[7]]; const M2 = CAD.M; const c2 = CAD.Blocks.minv(mat(m.slice(12))); if (!c2) continue; const T = M2.mul(mat(m), c2); // đường cắt → thế giới (lúc tạo) → khối
-      P = CAD.XClip.fromCorners(P).map((p) => M2.apply(T, p)); if (P.some((p) => !isFinite(p.x) || !isFinite(p.y))) continue;
+      const B = m.slice(0, 12), tl = Math.abs(B[8]) + Math.abs(B[9]) > 1e-9 * Math.abs(B[10]) && Math.abs(B[10]) > 1e-12 * (Math.abs(B[8]) + Math.abs(B[9])); // khối nằm nghiêng: chiếu đường cắt theo trục Z của bản vẽ xuống mặt phẳng của khối
+      P = CAD.XClip.fromCorners(P).map((p) => { if (!tl) return M2.apply(T, p); const w = M2.apply(c2, p), z = -(B[8] * w.x + B[9] * w.y + B[11]) / B[10]; return { x: B[0] * w.x + B[1] * w.y + B[2] * z + B[3], y: B[4] * w.x + B[5] * w.y + B[6] * z + B[7] }; }); if (P.some((p) => !isFinite(p.x) || !isFinite(p.y))) continue;
       const cl = { pts: P }; if (inv) cl.inv = true; if (pi(gv({ g }, 71)) === 0) cl.off = true; if (f1 || b1) { // mặt cắt trước/sau: khoảng cách theo trục Z của bản vẽ → theo toạ độ khối
         const s10 = m[22] || 1, k = m[10] / s10, zb = (v) => (v - m[23]) * k + m[11], f = f1 ? zb(i40[0]) : null, bk = b1 ? zb(pf(gv({ g }, 41))) : null; cl.fb = k < 0 ? [bk, f] : [f, bk];
       }
@@ -1212,7 +1234,7 @@
     // ATTRIB → giá trị thuộc tính theo TAG
     let atts = null;
     let attW = null; // vị trí ATTRIB (thế giới) — so với ATTDEF sau khi đọc xong để giữ thuộc tính đã dời riêng
-    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = attText(a); if (ctx.depth === 0) { const g = attGeom(a, ctx); if (ocsFlip(a)) flipAtt(g); Object.assign(g, common(a), attFlags(a)); (attW || (attW = {}))[t] = g; } } } }
+    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = attText(a); if (ctx.depth === 0) { const g = attAt(a, ctx); Object.assign(g, common(a), attFlags(a)); (attW || (attW = {}))[t] = g; } } } }
     let ip = pt(rec, 10); let sx = gn(rec, 41, 1); const sy = gn(rec, 42, 1); let rot = gn(rec, 50) * D2R;
     const cols = Math.max(1, pi(gv(rec, 70, '1')) || 1), rows = Math.max(1, pi(gv(rec, 71, '1')) || 1);
     const cs = gn(rec, 44), rs = gn(rec, 45);
@@ -1937,14 +1959,16 @@
             bname = anonU(); dynBlocks.push({ name: bname, base: blk.base || { x: 0, y: 0 }, ents: B.resolvedEnts(e, doc) });
           }
           const ats = B.attribs(e, doc);
-          w(0, 'INSERT'); props(e, lay); if (ats.length) wi(66, 1); w(2, bname); wp(10, e.p);
-          w(41, e.sx == null ? 1 : e.sx); w(42, e.sy == null ? 1 : e.sy); w(43, 1); w(50, G.deg(e.rot || 0));
+          const T3 = CAD.Curves.tilt, L3 = e.o3 || e.sh ? T3.lift(e, 0) : null, q3 = L3 ? L3.e : e, n3 = () => { if (L3) { w(210, L3.n.x); w(220, L3.n.y); w(230, L3.n.z); } };
+          w(0, 'INSERT'); props(e, lay); if (ats.length) wi(66, 1); w(2, bname); if (L3) { w(10, q3.p.x); w(20, q3.p.y); w(30, L3.el); } else wp(10, e.p);
+          w(41, q3.sx == null ? 1 : q3.sx); w(42, q3.sy == null ? 1 : q3.sy); w(43, L3 ? Math.abs(q3.sx) : 1); w(50, G.deg(q3.rot || 0)); n3();
           if (B.isDyn(blk) || e.clip) { const js = JSON.stringify(Object.assign(B.isDyn(blk) ? { t: 'dyn', name: blk.name, v: e.dyn || {} } : { t: 'clip' }, e.clip ? { clip: e.clip } : {})); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240)); }
           if (ats.length) {
-            for (const { a, t } of ats) {
-              w(0, 'ATTRIB'); props(t, null); wp(10, t.p); w(40, t.h); w(1, esc(mlFlat(t.text))); w(2, esc(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0);
+            for (const { a, t: t0 } of ats) {
+              let t = t0, z = 0; if (L3) { const F = T3.into(L3.O, t0.p, T3.zOn(L3.O, e.p, 0)(t0.p)); t = CAD.E.unsk(CAD.E.place(Object.assign({}, t0), F.m)); z = F.el; } const wq = (c) => { if (L3) { w(c, t.p.x); w(c + 10, t.p.y); w(c + 20, z); } else wp(c, t.p); };
+              w(0, 'ATTRIB'); props(t, null); wq(10); w(40, t.h); w(1, esc(mlFlat(t.text))); w(2, esc(a.tag || 'TAG')); wi(70, a.hidden ? 1 : 0);
               const q = genW(t, t.style ? t : a); if (q.rot) w(50, G.deg(q.rot)); if (t.wf && t.wf !== 1) w(41, t.wf); if (t.ob) w(51, CAD.E.ob360(t.ob)); if (q.g) wi(71, q.g); if (r12st(t.style ? t : a)) w(7, r12st(t.style ? t : a));
-              if (t.ha || t.va) { wi(72, t.ha || 0); wp(11, t.p); wi(74, t.va || 0); }
+              if (t.ha || t.va) { wi(72, t.ha || 0); wq(11); wi(74, t.va || 0); } n3();
               mlXd(a, t.text);
             }
             w(0, 'SEQEND'); if (inPaper) wi(67, 1); w(8, lyr(lay || e.layer || '0'));

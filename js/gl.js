@@ -1200,7 +1200,7 @@
       const straight = (x) => x.type === 'line' || (x.type === 'pline' && !(x.pts || []).some((q, i) => q.b && (i < x.pts.length - 1 || x.closed)));
       /* Khối con trong định nghĩa: ghép thẳng từ đỉnh đã dựng của nó (nhân ma trận), không bung lại từng nét ở mỗi khối cha.
          (vòng lặp ngắn trên mảng có sẵn trong JS, như XF: chép qua lại WASM tốn hơn) */
-      const insM = (e) => { const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy, r = e.rot || 0, co = Math.cos(r), si = Math.sin(r); return [sx * co, sx * si, -sy * si, sy * co, e.p.x, e.p.y]; };
+      const insM = (e) => { const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy, r = e.rot || 0, co = Math.cos(r), si = Math.sin(r), h = e.sh || 0; return [sx * co, sx * si, sy * (h * co - si), sy * (h * si + co), e.p.x, e.p.y]; };
       const xfm = (a, src, n, st, m, s) => { // chép n số (st số một đỉnh) vào cuối a: x, y nhân ma trận; st = 3: số thứ ba (quãng đường) nhân tỉ lệ s; st = 4: toạ độ ô chữ giữ nguyên
         a.room(n); const f = a.f, [m0, m1, m2, m3, tx, ty] = m; let k = a.n;
         for (let i = 0; i < n; i += st) { const x = src[i], y = src[i + 1]; f[k++] = m0 * x + m2 * y + tx; f[k++] = m1 * x + m3 * y + ty; if (st === 3) f[k++] = src[i + 2] * s; else if (st === 4) { f[k++] = src[i + 2]; f[k++] = src[i + 3]; } }
@@ -1221,7 +1221,7 @@
       const cutOf = function* (x) { const ks = yield* kidsG(Object.assign({}, x)), V = yield* levelsG(ks, true); let bb = G.bboxEmpty(); for (const y of ks) { if (SL.due()) yield; const b = CAD.Blocks.childBox(y, doc); if (G.bboxValid(b)) bb = G.bboxUnion(bb, b); } return { cut: true, lvn: V.n, lvs: V.lv, area: ks.some(area2), bb, cnt: ks.length }; };
       const LC = this._lc || (this._lc = new WeakMap());
       const looseG = function* (e, B) { // đối tượng lẻ của bản chèn e, toạ độ thế giới: [[x, bậc]…]; null: phải bung cả khối
-        const sig = [e.p.x, e.p.y, e.sx, e.sy, e.rot, e.layer, e.color, e.tr, e.lt, e.lw, doc.xclipFrame].join('|'), c = LC.get(e); if (c && c.L === B.loose && c.sig === sig) return c.out;
+        const sig = [e.p.x, e.p.y, e.sx, e.sy, e.sh, e.rot, e.layer, e.color, e.tr, e.lt, e.lw, doc.xclipFrame].join('|'), c = LC.get(e); if (c && c.L === B.loose && c.sig === sig) return c.out;
         const at = new Map(), all = () => true, out = []; let bad = false; for (const l of B.loose) {
           let I = e; if (l.via) { I = at.get(l.via); if (!I) { I = e; for (const v of l.via) I = (yield* CAD.Blocks.expandL(I, doc, [v], all))[0]; at.set(l.via, I); } }
           const ks = CAD.Leader.flat(yield* CAD.Blocks.expandL(I, doc, [l.x]), doc); let V = l.lvs; // bậc tính ở toạ độ khối đúng với mọi góc xoay (khung bao lúc xoay chạm nhau nhiều hơn)
@@ -1311,7 +1311,7 @@
       const emitInst = (e, B) => {
         if (!instOk(e, B)) return false; const wds = widesOf(e, B); begin(e, B.lvn);
         const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy, r = e.rot || 0, co = Math.cos(r), si = Math.sin(r);
-        const m0 = sx * co, m1 = sx * si, m2 = -sy * si, m3 = sy * co, s0 = Math.abs(sx); const tx = e.p.x - ox, ty = e.p.y - oy; // xoay·co giãn (có thể lật)
+        const sh = e.sh || 0, m0 = sx * co, m1 = sx * si, m2 = sy * (sh * co - si), m3 = sy * (sh * si + co), s0 = Math.abs(sx); const tx = e.p.x - ox, ty = e.p.y - oy; // xoay·co giãn (có thể lật)
         const put = (s, src, stride, kind, sp) => { // ghi đỉnh đã biến đổi vào cuối lô s
           const nv = src.length / stride; const need = nv * (kind === 2 ? 4 : stride + 1);
           let A = s.cur; if (!A || A.n + need > A.f.length) { A = { f: new Float32Array(Math.min(1 << 21, Math.max(1 << 12, s.n * s.stride, need))), n: 0 }; if (A.f.length < need) A.f = new Float32Array(need); s.chunks.push(A); s.cur = A; }

@@ -45,14 +45,14 @@ fn tr_code(t: f64) -> f64 { 33554432.0 + (255.0 * (100.0 - t.min(90.0).max(0.0))
 const O_HEAD: i32 = 1; const O_LINE: i32 = 2; const O_CIRCLE: i32 = 3; const O_ARC: i32 = 4; const O_LWPOLY: i32 = 5; const O_POINT: i32 = 6; const O_ELLIPSE: i32 = 7;
 const O_SPLINE: i32 = 8; const O_SOLID: i32 = 9; const O_TEXT: i32 = 10; const O_MTEXT: i32 = 11; const O_LOOPS: i32 = 12; const O_PATTERN: i32 = 13; const O_INSERT: i32 = 14;
 const O_SEQEND: i32 = 15; const O_XDATA: i32 = 16; const O_ACI: i32 = 17; const O_PALETTE: i32 = 18; const O_LW: i32 = 19; const O_TR: i32 = 20; const O_MLTEXT: i32 = 21;
-const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24; const O_FORM: i32 = 25; const O_TEXTAT: i32 = 26;
+const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24; const O_FORM: i32 = 25; const O_TEXTAT: i32 = 26; const O_OCS: i32 = 27;
 
-struct Ex<'a, S: Sink> { at: Option<(f64, f64)>, k: &'a [u8], v: &'a [f64], s16: &'a [u16], off: Vec<usize>, i: usize, o: &'a mut S, pal: Vec<i64>, near: HashMap<u32, u8>, forms: HashMap<u32, std::rc::Rc<Vec<T>>> }
+struct Ex<'a, S: Sink> { at: Option<(f64, f64)>, ocs: Option<[f64; 6]>, k: &'a [u8], v: &'a [f64], s16: &'a [u16], off: Vec<usize>, i: usize, o: &'a mut S, pal: Vec<i64>, near: HashMap<u32, u8>, forms: HashMap<u32, std::rc::Rc<Vec<T>>> }
 
 /// Đi hết băng, đưa từng cặp mã vào `o`
 pub fn expand<S: Sink>(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32], o: &mut S) {
     let mut off = Vec::with_capacity(slen.len() + 1); let mut a = 0usize; for &l in slen { off.push(a.min(s16.len())); a += l as usize; } off.push(a.min(s16.len()));
-    let mut e = Ex { at: None, k, v, s16, off, i: 0, o, pal: Vec::new(), near: HashMap::default(), forms: HashMap::default() };
+    let mut e = Ex { at: None, ocs: None, k, v, s16, off, i: 0, o, pal: Vec::new(), near: HashMap::default(), forms: HashMap::default() };
     let n = k.len().min(v.len()); let mut code: Option<i32> = None;
     while e.i < n {
         let (t, x) = (k[e.i], v[e.i]);
@@ -86,6 +86,8 @@ impl<'a, S: Sink> Ex<'a, S> {
         for i in 1..self.pal.len().min(256) { let m = self.pal[i]; let d = d1(m, 16) + d1(m, 8) + d1(m, 0); if d < bd { bd = d; best = i; } }
         self.near.insert(n, best as u8); best as f64
     }
+    /// Pháp tuyến đang chờ (O_OCS)
+    fn nrm(&mut self) { if let Some(q) = self.ocs.take() { self.p3(210, q[0], q[1], q[2]); } }
     /// Phần 67 / 8 ở cuối SEQEND và phần đầu chung
     fn paper(&mut self, on: bool) { if on { self.w(67, 1.0); } }
 
@@ -111,13 +113,14 @@ impl<'a, S: Sink> Ex<'a, S> {
             O_SOLID => { let z = self.n(); self.sub("AcDbTrace"); for c in 10..14 { let (x, y) = (self.n(), self.n()); self.p3(c, x, y, z); } }
             O_TEXT => self.line_text(),
             O_TEXTAT => { let (x, y) = (self.n(), self.n()); self.at = Some((x, y)); } // điểm chèn của chữ có căn lề kế tiếp (DWG)
+            O_OCS => { let mut q = [0.0; 6]; for x in q.iter_mut() { *x = self.n(); } self.ocs = Some(q); } // pháp tuyến, hướng X (WCS) của chữ, đa tuyến, khối kế tiếp nằm trên mặt phẳng nghiêng
             O_MTEXT => self.mtext(),
             O_LOOPS => self.loops(),
             O_PATTERN => self.pattern(),
             O_INSERT => {
                 let atts = self.n() != 0.0; let name = self.s(); let (x, y, z, sx, sy, sz, rot) = (self.n(), self.n(), self.n(), self.n(), self.n(), self.n(), self.n());
                 self.sub("AcDbBlockReference"); if atts { self.w(66, 1.0); } self.o.g(2, P::W(name)); self.p3(10, x, y, z);
-                self.r(41, sx); self.r(42, sy); self.r(43, sz); self.r(50, deg(rot));
+                self.r(41, sx); self.r(42, sy); self.r(43, sz); self.r(50, deg(rot)); self.nrm();
             }
             O_SEQEND => { let h = self.n(); let own = self.s(); let pp = self.n() != 0.0; let lay = self.s(); self.a(0, "SEQEND"); self.o.g(5, P::H(h)); self.o.g(330, P::W(own)); self.sub("AcDbEntity"); self.paper(pp); self.o.g(8, P::W(lay)); }
             O_XDATA => { let s = self.s(); self.a(1001, "CADIQQ"); let mut i = 0; while i < s.len() { let e = cut(s, i, 80); self.o.g(1000, P::W(&s[i..e])); i = e; } }
@@ -262,6 +265,7 @@ impl<'a, S: Sink> Ex<'a, S> {
             if bg { let b = self.n(); if b != 0.0 && !b.is_nan() { self.r(42, b); } }
             if id { let q = self.n(); self.w(91, q); }
         }
+        self.nrm();
     }
 
     /// Cờ (1 nghiêng theo Z, 2 kín, 4 có trọng số, 8 có điểm đi qua, 16 tiếp tuyến đầu, 32 tiếp tuyến cuối, 64 có cao độ), bậc, kiểu tham số,
@@ -297,7 +301,7 @@ impl<'a, S: Sink> Ex<'a, S> {
         let (ix, iy) = self.at.take().unwrap_or((x, y)); self.sub("AcDbText"); self.p3(10, ix, iy, z); self.r(40, h); self.o.g(1, P::C(txt));
         if on(rot) { self.r(50, deg(rot)); } if on(wf) && wf != 1.0 { self.r(41, wf); } if on(ob) { self.r(51, if ob < 0.0 { ob + 360.0 } else { ob }); }
         self.o.g(7, P::W(sty)); if of(u) != 0 { self.w(71, of(u) as f64); }
-        if ha != 0.0 { self.w(72, ha); } if ha != 0.0 || va != 0.0 { self.p3(11, x, y, z); }
+        if ha != 0.0 { self.w(72, ha); } if ha != 0.0 || va != 0.0 { self.p3(11, x, y, z); } self.nrm();
         if kind == 0 { self.sub("AcDbText"); if va != 0.0 { self.w(73, va); } return; }
         self.sub(if kind == 1 { "AcDbAttributeDefinition" } else { "AcDbAttribute" }); self.w(280, 0.0);
         if kind == 1 { let s = self.s(); self.o.g(3, P::C(s)); }
@@ -317,6 +321,10 @@ impl<'a, S: Sink> Ex<'a, S> {
     fn mtext(&mut self) {
         let f = self.bits(); let (x, y, z, h, wd, rh) = (self.n(), self.n(), self.n(), self.n(), self.n(), self.n()); let (ha, va, rot) = (self.n(), self.n(), self.n());
         let (dir, ls, lsf) = (self.n(), self.n(), self.n()); let sty = self.s(); let txt = self.s(); let (nat, back) = (f & 1 != 0, f & 2 != 0);
+        if let Some(q) = self.ocs.take() {
+            let row = if va == 3.0 { 0.0 } else if va == 2.0 { 1.0 } else { 2.0 }; self.sub("AcDbMText"); self.p3(10, x, y, z); self.r(40, h); self.r(41, wd); if rh != 0.0 { self.r(46, rh); }
+            self.w(71, row * 3.0 + ha.min(2.0) + 1.0); self.w(72, dir); self.long_text(txt, nat); self.o.g(7, P::W(sty)); self.p3(210, q[0], q[1], q[2]); self.p3(11, q[3], q[4], q[5]); if nat { self.w(73, ls); self.r(44, lsf); } return;
+        }
         let row = if va == 3.0 { 0.0 } else if va == 2.0 { 1.0 } else { 2.0 }; let bw = if back { -1.0 } else { 1.0 }; let (dx, dy) = (bw * m::cos(rot), bw * m::sin(rot));
         self.sub("AcDbMText"); self.p3(10, x, y, z); self.r(40, h); self.r(41, wd); if rh != 0.0 { self.r(46, rh); }
         self.w(71, row * 3.0 + ha.min(2.0) + 1.0); self.w(72, dir);

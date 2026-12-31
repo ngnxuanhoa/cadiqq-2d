@@ -407,9 +407,9 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
             } else if hi >= lo && (lo.abs() > 1e-9 || hi.abs() > 1e-9) { g.push((30, GV::N(lo))); g.push((30, GV::N(hi))); }
         }
         t if t.starts_with("DIMENSION") => { if let Some(z) = zof(K::p10) { g.push((30, GV::N(z))); } }
-        "MTEXT" | "INSERT" | "MINSERT" | "TOLERANCE" => { if let Some(z) = zof(K::ip) { g.push((30, GV::N(z))); } }
+        "MTEXT" | "INSERT" | "MINSERT" | "TOLERANCE" => { if let Some(z) = zof(K::ip) { g.push((30, GV::N(z))); } if otype == "MTEXT" { if let Some(z) = zof(K::xdir) { g.push((31, GV::N(z))); } } }
         "POLYLINE_2D" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((30, GV::N(z))); } } }
-        "LWPOLYLINE" | "TEXT" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((38, GV::N(z))); } } }
+        "LWPOLYLINE" | "TEXT" | "ATTRIB" | "ATTDEF" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((38, GV::N(z))); } } }
         _ => {}
     }
     match otype {
@@ -417,7 +417,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
         "CIRCLE" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); ezt!(); }
         "ARC" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); g.push((50, GV::N(deg(gnum(o, K::a1))))); g.push((51, GV::N(deg(gnum(o, K::a2))))); ezt!(); }
         "POINT" => { P!(10, gpt(o, K::p).unwrap()); }
-        "SOLID" | "TRACE" => { for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } ez!(); }
+        "SOLID" | "TRACE" => { for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } ezt!(); }
         "3DFACE" => { for (i, p) in garr(o, K::pts).map(|a| a.as_slice()).unwrap_or(&[]).iter().enumerate() { let z = ptz(p); if z.is_finite() && z != 0.0 { g.push((30 + i as i32, GV::N(z))); } } for (i, p) in pts(K::pts).into_iter().enumerate() { P!(10 + i as i32, p); } }
         "ELLIPSE" => {
             P!(10, gpt(o, K::c).unwrap()); P!(11, gpt(o, K::maj).unwrap());
@@ -459,21 +459,21 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
             g.push((41, GV::N(gnum(o, K::wf)))); g.push((72, GV::N(gnum(o, K::ha))));
             if let Some(ob) = gn(o, K::obl).filter(|x| x.is_finite() && *x != 0.0) { g.push((51, GV::N(ob.to_degrees()))); }
             if let Some(ge) = gn(o, K::tgen).filter(|x| x.is_finite() && *x != 0.0) { g.push((71, GV::N(ge))); }
-            g.push((if otype == "TEXT" { 73 } else { 74 }, GV::N(gnum(o, K::va)))); ez!();
+            g.push((if otype == "TEXT" { 73 } else { 74 }, GV::N(gnum(o, K::va)))); ezt!();
             if let Some(s) = gn(o, K::styleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((7, GV::S(s.clone()))); }
             if otype != "TEXT" {
                 g.push((2, GV::S(txt(K::tag)))); g.push((70, GV::N(orz(K::aflags, 0.0))));
                 if otype == "ATTDEF" { g.push((3, GV::S(txt(K::prompt)))); }
                 if let Some(ip) = gpt(o, K::mtIp) { // thuộc tính nhiều dòng (DWG 2018+): MTEXT nhúng như DXF
                     g.push((71, GV::N(gnum(o, K::multi)))); g.push((101, GV::S("Embedded Object".encode_utf16().collect())));
-                    P!(10, ip); if let Some(xd) = gpt(o, K::xdir) { P!(11, xd); }
+                    P!(10, ip); if let Some(xd) = gpt(o, K::xdir) { P!(11, xd); } for (c, k) in [(30, K::mtIp), (31, K::xdir)] { if let Some(z) = zof(k) { g.push((c, GV::N(z))); } }
                     g.push((40, GV::N(gnum(o, K::mtHt)))); g.push((41, GV::N(gnum(o, K::width)))); g.push((71, GV::N(orz(K::attach, 1.0)))); g.push((1, GV::S(txt(K::mtText))));
                 }
             }
         }
         "MTEXT" => {
             P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap());
-            g.push((40, GV::N(gnum(o, K::ht)))); g.push((41, GV::N(gnum(o, K::width)))); g.push((71, GV::N(orz(K::attach, 1.0)))); g.push((1, GV::S(txt(K::text)))); ez!();
+            g.push((40, GV::N(gnum(o, K::ht)))); g.push((41, GV::N(gnum(o, K::width)))); g.push((71, GV::N(orz(K::attach, 1.0)))); g.push((1, GV::S(txt(K::text)))); ezt!();
             if let Some(s) = gn(o, K::styleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((7, GV::S(s.clone()))); }
             flat(o, &mut g);
         }
@@ -499,7 +499,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
             g.push((2, GV::I(bn))); P!(10, gpt(o, K::ip).unwrap());
             let sc = gv(o, K::sc).unwrap();
             let (sx, sy) = pt(sc);
-            g.push((41, GV::N(sx))); g.push((42, GV::N(sy))); g.push((50, GV::N(deg(gnum(o, K::rot))))); ez!();
+            g.push((41, GV::N(sx))); g.push((42, GV::N(sy))); g.push((50, GV::N(deg(gnum(o, K::rot))))); ezt!();
             if otype == "MINSERT" { g.push((70, GV::N(gnum(o, K::cols)))); g.push((71, GV::N(gnum(o, K::rows)))); g.push((44, GV::N(gnum(o, K::cs)))); g.push((45, GV::N(gnum(o, K::rs)))); }
             let ats: Vec<usize> = x.kids.get(&Some(hk(handle))).map(|l| l.iter().cloned().filter(|&k| gtype(&x.objs[k].1) == "ATTRIB").collect()).unwrap_or_default();
             if !ats.is_empty() {
@@ -511,7 +511,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
         }
         "POLYLINE_2D" | "POLYLINE_3D" | "POLYLINE_PFACE" | "POLYLINE_MESH" => {
             rec.tys = None; rec.ty = "POLYLINE";
-            g.push((66, GV::N(1.0))); g.push((70, GV::N(gnum(o, K::flags)))); if let Some(t) = gn(o, K::kp) { g.push((75, GV::N(t))); } ez!();
+            g.push((66, GV::N(1.0))); g.push((70, GV::N(gnum(o, K::flags)))); if let Some(t) = gn(o, K::kp) { g.push((75, GV::N(t))); } ezt!();
             let mut vs = Vec::new();
             if let Some(l) = x.kids.get(&Some(hk(handle))) {
                 for &k in l {
@@ -536,7 +536,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
             for v in garr(o, K::frz).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(h) = v { g.push((331, GV::S(hex(*h)))); } }
             if let Some(c) = gn(o, K::clip) { if tn(c) { g.push((340, GV::S(hex(c)))); } }
         }
-        "HATCH" => { hatch_rec(o, &mut g, deg, x.cp); ez!(); }
+        "HATCH" => { hatch_rec(o, &mut g, deg, x.cp); ezt!(); }
         "BLOCK" | "ENDBLK" | "SEQEND" | "VERTEX_2D" | "VERTEX_3D" | "VERTEX_MESH" | "VERTEX_PFACE" | "VERTEX_PFACE_FACE" => return None,
         _ => {
             if let Some(dt) = gn(o, K::dt) {

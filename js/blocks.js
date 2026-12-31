@@ -12,7 +12,7 @@
   const insMatrix = (e, blk) => {
     let m = M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0));
     const fm = flipMatrix(e, blk); if (fm) m = M.mul(m, fm);
-    m = M.mul([e.sx == null ? 1 : e.sx, 0, 0, e.sy == null ? 1 : e.sy, 0, 0], m);
+    m = M.mul([e.sx == null ? 1 : e.sx, 0, 0, e.sy == null ? 1 : e.sy, 0, 0], m); if (e.sh) m = M.mul([1, 0, e.sh, 1, 0, 0], m); // e.sh: khối trên mặt phẳng nghiêng (CAD.Curves.tilt)
     m = M.mul(M.rotate({ x: 0, y: 0 }, e.rot || 0), m);
     return M.mul(M.translate(e.p.x, e.p.y), m);
   };
@@ -459,7 +459,7 @@
   function* expandS(e, doc, keep) { return yield* expandG(e, docOf(doc), true, 0, '', true, keep); } // keep(x): khối con x để nguyên, không bung (gl.js ghép từ đỉnh đã dựng của nó; e phải là đối tượng tạm)
   /** Bung riêng vài đối tượng ents (toạ độ khối) theo tham chiếu e, như thể khối của e chỉ có chúng; bộ nhớ của e không đổi */
   function* expandL(e, doc, ents, keep) { return yield* expandG(Object.assign({}, e), docOf(doc), true, 0, '', true, keep, { base: null, ents }); }
-  const expSig = (e, d, flatten) => `${flatten || 'x' + (d.mirrtext || 0) + (d.mirrhatch || 0)}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
+  const expSig = (e, d, flatten) => `${flatten || 'x' + (d.mirrtext || 0) + (d.mirrhatch || 0)}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.sh ? e.sh + '~' : ''}${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
   function* expandG(e, doc, flatten, depth, sig, slow, keep, own) {
     const d = doc; const blk = own || blockOf(e, d); if (!blk || depth > 16) return [];
     if (!sig) sig = expSig(e, d, flatten); const c = cache.get(e); if (c && c.sig === sig) return c.ents;
@@ -480,8 +480,9 @@
       if (x.lw === -2) x.lw = e.lw;
       if (x.type === 'insert' && flatten) {
         if (keep && !U && keep(x)) { out.push(x); continue; }
-        let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => CAD.Curves.image(Object.assign({}, y), Q.m)); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
-        const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || (slow ? yield* expandG(x, d, true, depth + 1, '', true, keep) : expand(x, d, true, depth + 1))) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}) : y); } // cao độ theo toạ độ khối e
+        let kids = null; if (U && !(x.clip && CAD.XClip.active(x.clip))) { kids = expand(Object.assign({}, x, { p: src.p, sx: src.sx, sy: src.sy, rot: src.rot, sh: src.sh }), d, true, depth + 1); kids = kids.some((y) => y.clipP) ? null : kids.flatMap((y) => CAD.Curves.image(Object.assign({}, y, y.pz ? { pz: undefined } : null), Q.m)); } // khối con xoay trong khối phóng lệch: bung ở toạ độ khối rồi mới biến đổi
+        if (src.o3) { const T = CAD.Curves.tilt, f = T.zOn(T.plane(T.linOf(src), src.o3), src.p, src.zr ? src.zr[0] : 0), inv = minv(Q.m); if (inv) { for (const y of kids || expand(x, d, true, depth + 1)) out.push(T.depth(y, (q) => f(M.apply(inv, q)), d)); continue; } } // khối con nằm nghiêng
+        const z0 = src.zr ? src.zr[0] : 0, kz = Math.abs(src.sx) || 1; for (const y of kids || (slow ? yield* expandG(x, d, true, depth + 1, '', true, keep) : expand(x, d, true, depth + 1))) out.push(z0 || (y.zr && kz !== 1) ? Object.assign({}, y, { zr: y.zr ? y.zr.map((v) => z0 + kz * v) : [z0, z0] }, y.zv ? { zv: y.zv.map((v) => z0 + kz * v) } : {}, y.tz ? { tz: [z0 + y.tz[0], y.tz[1], y.tz[2]], zr: y.zr.map((v) => z0 + v) } : {}, y.z3 ? { z3: [z0 + kz * y.z3[0], kz * y.z3[1], kz * y.z3[2]] } : {}, y.pz ? { pz: [z0 + kz * y.pz[0], kz * y.pz[1], kz * y.pz[2]] } : {}) : y); } // cao độ theo toạ độ khối e
       else out.push(x);
       }
     }
@@ -582,9 +583,9 @@
   const ibox = new WeakMap(); // tham chiếu → khung bao đã tính (kèm các giá trị nó phụ thuộc)
   function insertBox(e, d, blk) {
     const h = blockHull(blk, d), c = ibox.get(e); const xa = xattDefs(e, blk);
-    if (c && c.h === h && c.px === e.p.x && c.py === e.p.y && c.sx === e.sx && c.sy === e.sy && c.rot === e.rot && c.blk === blk && c.atts === e.atts && c.attPos === e.attPos && c.attFit === e.attFit && c.xa === xa && c.aj === (h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts, e.attFit]) : '')) return c.b;
+    if (c && c.h === h && c.px === e.p.x && c.py === e.p.y && c.sx === e.sx && c.sy === e.sy && c.rot === e.rot && c.sh === e.sh && c.blk === blk && c.atts === e.atts && c.attPos === e.attPos && c.attFit === e.attFit && c.xa === xa && c.aj === (h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts, e.attFit]) : '')) return c.b;
     const b = insertBox0(e, d, blk, h, xa);
-    ibox.set(e, { h, blk, xa, px: e.p.x, py: e.p.y, sx: e.sx, sy: e.sy, rot: e.rot, atts: e.atts, attPos: e.attPos, attFit: e.attFit, aj: h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts, e.attFit]) : '', b });
+    ibox.set(e, { h, blk, xa, px: e.p.x, py: e.p.y, sx: e.sx, sy: e.sy, rot: e.rot, sh: e.sh, atts: e.atts, attPos: e.attPos, attFit: e.attFit, aj: h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts, e.attFit]) : '', b });
     return b;
   }
   function insertBox0(e, d, blk, h, xa) {
@@ -607,7 +608,7 @@
     const d = docOf(doc), blk = blockOf(e, d);
     // Tỉ lệ không đều: cung/tròn khi bung được xấp xỉ lại → đi đường bung để khung bao khớp hình vẽ
     const sx = Math.abs(e.sx == null ? 1 : e.sx), sy = Math.abs(e.sy == null ? 1 : e.sy);
-    if (blk && !isDyn(blk) && Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy)) { const b = insertBox(e, d, blk); return e.clip && CAD.XClip.active(e.clip) ? CAD.XClip.clipBox(b, e, insMatrix(e, blk), d) : b; }
+    if (blk && !e.sh && !isDyn(blk) && Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy)) { const b = insertBox(e, d, blk); return e.clip && CAD.XClip.active(e.clip) ? CAD.XClip.clipBox(b, e, insMatrix(e, blk), d) : b; }
     const ents = expand(e, doc); const c = cache.get(e); if (c && c.bb) return c.bb;
     let b = G.bboxEmpty(); for (const x of ents) { const xb = childBox(x, doc); if (G.bboxValid(xb)) b = G.bboxUnion(b, xb); }
     if (!G.bboxValid(b)) b = { minx: e.p.x, maxx: e.p.x, miny: e.p.y, maxy: e.p.y };
@@ -703,9 +704,8 @@
     const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
     const xv = M.vec(m, { x: Math.cos(e.rot || 0) * sx, y: Math.sin(e.rot || 0) * sx });
     const k = Math.sqrt(Math.abs(M.det(m))), D = M.det(m) < 0 && !E.exact() ? CAD.curDoc : null, bk = D && blockOf(e, D), AW = bk && (xattDefs(e, bk).length || attDefs(bk).some((a) => !a.constant)) ? attribs(e, D) : null;
-    e.p = M.apply(m, e.p); e.rot = G.normAng(Math.atan2(xv.y, xv.x)); e.sx = G.len(xv);
-    e.sy = sy * k * (M.det(m) < 0 ? -1 : 1);
-    if (sx < 0) { e.sx = -e.sx; e.rot = G.normAng(e.rot + Math.PI); }
+    const T3 = e.sh ? CAD.Curves.tilt : null; e.p = M.apply(m, e.p); if (T3) T3.setLin(e, T3.mul(m, T3.linOf(e))); else { e.rot = G.normAng(Math.atan2(xv.y, xv.x)); e.sx = G.len(xv); e.sy = sy * k * (M.det(m) < 0 ? -1 : 1); }
+    if (sx < 0 && !T3) { e.sx = -e.sx; e.rot = G.normAng(e.rot + Math.PI); }
     if (AW && AW.length) { // MIRROR: chữ trong khối soi gương theo khối, còn thuộc tính vẫn đọc được (như AutoCAD) → hướng riêng của tham chiếu
       attPut(e, bk, AW.map(({ a, t }) => ({ a, t: attJust(E.transform(t, m), a) })));
     }

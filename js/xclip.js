@@ -12,16 +12,27 @@
   /** Cao độ theo tham số của đối tượng nghiêng: [[điểm, cao độ]…] (đa tuyến, spline rời rạc hoá); null: không nghiêng / không biết */
   function slope(x, doc) {
     if (!x.zr || x.zr[0] === x.zr[1]) return null; if (x.type === 'line') return [[x.p1, x.zr[0]], [x.p2, x.zr[1]]]; const V = x.zv; if (!V) return null;
-    if (x.type === 'pline' && V.length === x.pts.length && !x.pts.some((p) => p.b)) { const L = x.pts.map((p, i) => [p, V[i]]); if (x.closed) L.push([x.pts[0], V[0]]); return L; }
+    if (x.type === 'pline' && V.length === x.pts.length && x.pts.some((p) => p.b)) { // cung trên mặt phẳng nghiêng: cao độ theo mặt phẳng qua ba đỉnh
+      const P = x.pts, n = P.length, a = P[0]; let i1 = 0, d1 = 0, i2 = 0, d2 = 0; P.forEach((p, i) => { const d = G.dist(a, p); if (d > d1) { d1 = d; i1 = i; } }); const u = G.sub(P[i1], a); P.forEach((p, i) => { const d = Math.abs(G.cross(u, G.sub(p, a))); if (d > d2) { d2 = d; i2 = i; } });
+      const v = G.sub(P[i2], a), D = G.cross(u, v), ok = d2 > 1e-9 * d1 * d1, f = (p) => { const w = G.sub(p, a); return V[0] + ((V[i1] - V[0]) * G.cross(w, v) + (V[i2] - V[0]) * G.cross(u, w)) / D; }, L = [];
+      for (let i = 0; i < n; i++) { const p = P[i], j = (i + 1) % n; L.push([p, V[i]]); if (p.b && (x.closed || i < n - 1)) { const h = (1 - p.b * p.b) / (4 * p.b), q = P[j], c = { x: (p.x + q.x) / 2 - (q.y - p.y) * h, y: (p.y + q.y) / 2 + (q.x - p.x) * h }, r = G.dist(c, p), a0 = Math.atan2(p.y - c.y, p.x - c.x), w = 4 * Math.atan(p.b); for (let t = 1; t < 4; t++) { const s = G.polar(c, a0 + w * t / 4, r); L.push([s, ok ? f(s) : V[i] + (V[j] - V[i]) * t / 4]); } } }
+      if (x.closed) L.push([a, V[0]]); return L;
+    }
+    if (x.type === 'pline' && V.length === x.pts.length) { const L = x.pts.map((p, i) => [p, V[i]]); if (x.closed) L.push([x.pts[0], V[0]]); return L; }
     if (x.type === 'spline' && V.length === x.ctrl.length) { const CV = CAD.Curves, s = Object.assign({}, x, { ctrl: V.map((z) => ({ x: z, y: 0 })) }), S = CV.sSamples(x); return S.us.map((u, i) => [S.pts[i], CV.sPt(s, u).x]); }
     return null;
   }
   /** Cắt đối tượng nghiêng theo Z đúng tại mặt cắt trước/sau, như AutoCAD (đo bằng lệnh in). Không nghiêng: giữ hoặc bỏ cả đối tượng */
   function depthCut(c, x, doc) {
+    if (c.fb && x.o3 && x.type === 'text') { const T = CAD.Curves.tilt; x = T.depth(x, T.zOn(T.plane(T.linOf(x), x.o3), x.p, x.zr ? x.zr[0] : 0), doc); } // chữ nằm nghiêng
     if (!inDepth(c, x.zr)) return []; const F = c.fb; if (!F || !x.zr) return [x]; const hi0 = F[0] == null ? Infinity : F[0], lo0 = F[1] == null ? -Infinity : F[1], a = Math.min(x.zr[0], x.zr[1]), b = Math.max(x.zr[0], x.zr[1]);
     if ((a >= lo0 && b <= hi0) || a === b) return [x]; if (x.ldr && CAD.Leader) return cutLeader(c, x, doc);
     if (x.tz && x.type === 'ellipse') { const T = CAD.Curves.eCutZ(x, lo0, hi0); return T ? T.map(([t1, t2]) => { const y = Object.assign({}, x, { t1, t2 }); y.zr = CAD.Curves.eZr(y); return y; }) : [x]; }
     if (x.z3 && x.type === 'image') { const y = CAD.Image.cutZ(x, lo0, hi0); return y ? [y] : []; }
+    if (x.pz) { // chữ, vùng tô… trên mặt phẳng nghiêng: phần giữa hai mặt cắt là một dải trên mặt bằng
+      const [z0, gx, gy] = x.pz, g2 = gx * gx + gy * gy, bb = E.bbox(x, doc); if (!(g2 > 1e-18) || !G.bboxValid(bb)) return [x]; const c0 = { x: (bb.minx + bb.maxx) / 2, y: (bb.miny + bb.maxy) / 2 }, zc = z0 + gx * c0.x + gy * c0.y, R = Math.hypot(bb.maxx - bb.minx, bb.maxy - bb.miny) + 1, l = Math.sqrt(g2), n = { x: gx / l, y: gy / l };
+      const t1 = Math.max(-R, (lo0 - zc) / l), t2 = Math.min(R, (hi0 - zc) / l); if (!(t2 > t1)) return []; const at = (t, s) => ({ x: c0.x + n.x * t - n.y * s, y: c0.y + n.y * t + n.x * s }); return [Object.assign({}, x, { clipP: [...(x.clipP || []), { P: [at(t1, -R), at(t2, -R), at(t2, R), at(t1, R)], inv: false }] })];
+    }
     const L = slope(x, doc); if (!L) return [x];
     const runs = [], eq = 1e-12 * (1 + Math.abs(a) + Math.abs(b)); let cur = null;
     for (let i = 0; i + 1 < L.length; i++) {

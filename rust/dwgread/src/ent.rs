@@ -432,17 +432,11 @@ impl<'a> Builder<'a> {
         if efull { z(f); z(f + PI); } else { z(e1); z(e2); for t in [f, f + PI] { if norm(norm(t) - e1) <= sw { z(t); } } }
         Some((q, tz, (lo, hi)))
     }
-    /// Đa tuyến trên mặt phẳng nghiêng: đoạn cung chia nhỏ rồi chiếu; trả cao độ từng đỉnh, self.pts thành các đỉnh đã chiếu
+    /// Đa tuyến thẳng trên mặt phẳng nghiêng (có cung, bề rộng: JS dựng, giữ được bản gốc): trả cao độ từng đỉnh, self.pts thành các đỉnh đã chiếu
     fn tilt_p(&mut self) -> Option<Vec<f64>> {
-        let (ax, ay, n) = ocs([self.n(80, 0.0), self.n(81, 0.0), self.n(82, 1.0)]); let el = self.n(38, 0.0); let cl = small(self.n(70, 0.0))? & 1 != 0;
-        let q = std::mem::take(&mut self.pts); if q.len() < 2 || q.iter().any(|p| !(p[0].is_finite() && p[1].is_finite())) || !el.is_finite() { return None; } let mut s: Vec<(f64, f64)> = Vec::with_capacity(q.len());
-        for k in 0..q.len() {
-            let (a, b) = (q[k], q[(k + 1) % q.len()]); s.push((a[0], a[1])); if a[2] == 0.0 || a[2].is_nan() || (k == q.len() - 1 && !cl) { continue; }
-            let w = 4.0 * m::atan(a[2]); let mm = (w.abs() / (PI / 48.0)).ceil().max(4.0); let h = m::hypot(b[0] - a[0], b[1] - a[1]); if !(h > 0.0) { continue; }
-            let r = h / (2.0 * m::sin(w / 2.0)); let am = m::atan2(b[1] - a[1], b[0] - a[0]) + PI / 2.0 - w / 2.0; let (cx, cy) = (a[0] + r * m::cos(am), a[1] + r * m::sin(am));
-            let mut j = 1.0; while j < mm { let t = am + PI + (w * j) / mm; s.push((cx + r * m::cos(t), cy + r * m::sin(t))); j += 1.0; }
-        }
-        let mut zv = Vec::with_capacity(s.len()); for p in s { let c = world(ax, ay, n, [p.0, p.1, el]); self.pts.push([c[0], c[1], 0.0, 0.0, 0.0]); zv.push(c[2]); } Some(zv)
+        let (ax, ay, n) = ocs([self.n(80, 0.0), self.n(81, 0.0), self.n(82, 1.0)]); let el = self.n(38, 0.0); small(self.n(70, 0.0))?;
+        if self.pts.len() < 2 || !el.is_finite() || self.pts.iter().any(|p| !(p[0].is_finite() && p[1].is_finite()) || p[2..5].iter().any(|&x| x != 0.0)) { return None; }
+        Some(self.pts.iter_mut().map(|p| { let c = world(ax, ay, n, [p[0], p[1], el]); *p = [c[0], c[1], 0.0, 0.0, 0.0]; c[2] }).collect())
     }
 
     /// Dựng các vòng, mẫu của HATCH vào self.hat / self.pts; None: để JS dựng (rỗng, gradient, dữ liệu bất thường)
@@ -559,9 +553,11 @@ impl<'a> Builder<'a> {
         if hid.is_some_and(|x| x.trunc() == 1.0) { return false; }
         let nz = self.n(82, 1.0); let flip = nz < 0.0;
         let mut tilt = false;
-        if !old && matches!(kind, PLINE | CIRCLE | ARC | ELLIPSE) { // mặt phẳng nghiêng
+        if matches!(kind, PLINE | CIRCLE | ARC | ELLIPSE | TEXT | MTEXT | INSERT | ATTDEF | HATCH | SOLID) { // mặt phẳng nghiêng
             let (x, y) = (self.n(80, 0.0), self.n(81, 0.0));
             if x != 0.0 || y != 0.0 { let h = x.hypot(y); let l = h.hypot(nz); tilt = l > 0.0 && !(h <= 1e-7 * l); }
+            if tilt && (old && small(self.n(70, 0.0)).is_none_or(|f| f & 8 == 0) || matches!(kind, TEXT | MTEXT | INSERT | ATTDEF | HATCH | SOLID)) { return false; } // JS chiếu (js/curves.js, tilt)
+            if old { tilt = false; }
         }
 
         // ---- thuộc tính chung (common) ----

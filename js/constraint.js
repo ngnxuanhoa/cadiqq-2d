@@ -79,7 +79,7 @@
   /** Đường tròn, cung x trong khối phóng lệch hiện thành elip y: nhớ loại gốc (rd) để ghi mạng ràng buộc cho AutoCAD */
   const round = (x, y) => { if (y && y.type === 'ellipse' && (x.type === 'circle' || x.type === 'arc')) y.rd = x.type; return y; };
   /** Tham chiếu con x nhìn từ bản vẽ: chỉ cần điểm chèn và góc */
-  const insAt = (x, m) => { const u = CAD.M.vec(m, G.polar({ x: 0, y: 0 }, x.rot || 0, 1)); return { type: 'insert', layer: x.layer, name: x.name, p: CAD.M.apply(m, x.p), rot: Math.atan2(u.y, u.x), sx: x.sx, sy: x.sy }; };
+  const insAt = (x, m) => { const u = CAD.M.vec(m, G.polar({ x: 0, y: 0 }, x.rot || 0, 1)); return { type: 'insert', layer: x.layer, name: x.name, p: CAD.M.apply(m, x.p), rot: Math.atan2(u.y, u.x), sx: x.sx, sy: x.sy, ...(x.sh ? { sh: x.sh } : null) }; };
   /** Mọi điểm (pts), cạnh thẳng (segs), cung tròn (arcs) bên trong tham chiếu e: [hình, phần 'n<khoá>:…'], điểm chèn của chữ và khối con xếp sau điểm của nét (số thứ ba); tính một lần cho mỗi vị trí của tham chiếu */
   function nestParts(e) {
     const N = nestOf(e); if (!N) return { pts: [], segs: [], arcs: [] }; if (N.parts) return N.parts; const R = N.parts = { pts: [], segs: [], arcs: [] };

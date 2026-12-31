@@ -6703,6 +6703,36 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     ok(I.solidBg({ fl: 7 }, { bi: true }) && !I.solidBg({ fl: 15 }, { bi: true }) && !I.solidBg({ fl: 7 }, {}), 'nền ảnh hai màu che hình bên dưới, trừ khi bật nền trong suốt');
   });
   }
+  // 1.6.125: đa tuyến có cung, chữ, khối trên mặt phẳng nghiêng
+  {
+    console.log('— 1.6.125: đối tượng trên mặt phẳng nghiêng');
+    const T = CAD.Curves.tilt, rd = (b) => { const x = new CAD.Doc(); ctx.CAD.curDoc = x; CAD.DXF.load(x, b); return x; }, D2 = Math.PI / 180;
+    const NS = [[0, -0.6, 0.8], [0.5, 0.3, 0.7], [-0.8, 0.2, 0.3], [0.4, 0.3, -0.8], [1, 0, 1], [1, 0, 0]]; let g = ''; const w = (...a) => { for (let i = 0; i < a.length; i += 2) g += a[i] + '\n' + a[i + 1] + '\n'; };
+    w(0, 'SECTION', 2, 'BLOCKS', 0, 'BLOCK', 8, 0, 2, 'KH', 70, 2, 10, 1, 20, 2, 30, 0, 3, 'KH', 0, 'LINE', 8, 0, 10, 0, 20, 0, 11, 10, 21, 0, 0, 'LINE', 8, 0, 10, 0, 20, 0, 11, 0, 21, 6, 0, 'CIRCLE', 8, 0, 10, 4, 20, 3, 40, 2, 0, 'ATTDEF', 8, 0, 10, 1, 20, -3, 40, 2, 1, 'x', 3, 'p', 2, 'TT', 70, 0, 0, 'ENDBLK', 8, 0, 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
+    const want = []; for (const n of NS) {
+      const O = T.frame({ x: n[0], y: n[1], z: n[2] }), W = (x, y, z) => ({ x: O.ax.x * x + O.ay.x * y + O.n.x * z, y: O.ax.y * x + O.ay.y * y + O.n.y * z, z: O.ax.z * x + O.ay.z * y + O.n.z * z }), N = [210, n[0], 220, n[1], 230, n[2]];
+      w(0, 'LWPOLYLINE', 8, 0, 90, 3, 70, 1, 38, 3, 10, 5, 20, 5, 42, 0.5, 40, 0.5, 41, 1, 10, 20, 20, 5, 10, 20, 20, 15, 42, -1, ...N); want.push(['pline', W(5, 5, 3)]);
+      w(0, 'TEXT', 8, 0, 10, 7, 20, 9, 30, 2, 40, 3, 1, 'Abc', 50, 25, ...N); want.push(['text', W(7, 9, 2)]);
+      { const X = W(1, 2, 0), p = W(4, 4, 1); w(0, 'MTEXT', 8, 0, 10, p.x, 20, p.y, 30, p.z, 40, 2.5, 41, 0, 71, 1, 1, 'Dong mot\\Phai', ...N, 11, X.x, 21, X.y, 31, X.z); want.push(['text', p]); }
+      w(0, 'INSERT', 8, 0, 66, 1, 2, 'KH', 10, 30, 20, 8, 30, -2, 41, 1.5, 42, -0.7, 43, 1, 50, 35, ...N); { const c = Math.cos(35 * D2), s = Math.sin(35 * D2), a = (x, y) => [30 + (x - 1) * 1.5 * c + (y - 2) * 0.7 * s, 8 + (x - 1) * 1.5 * s - (y - 2) * 0.7 * c]; const q = a(1, -3); w(0, 'ATTRIB', 8, 0, 10, q[0], 20, q[1], 30, -2, 40, 1.4, 1, 'V1', 2, 'TT', 70, 0, 50, 35, 41, 1.5 / 0.7, 71, 4, ...N, 0, 'SEQEND', 8, 0); want.push(['insert', W(30, 8, -2), W(...a(10, 0), -2), W(...a(0, 6), -2)]); }
+      w(0, 'HATCH', 8, 0, 10, 0, 20, 0, 30, 4, ...N, 2, 'SOLID', 70, 1, 71, 0, 91, 1, 92, 2, 72, 0, 73, 1, 93, 3, 10, 0, 20, 0, 10, 6, 20, 0, 10, 0, 20, 5, 97, 0, 75, 0, 76, 1, 98, 0); want.push(['hatch', W(0, 0, 4)]);
+    } w(0, 'ENDSEC', 0, 'EOF');
+    const d = rd(g), eq = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 1e-5, at = (e) => (e.type === 'pline' ? e.pts[0] : e.type === 'hatch' ? e.loops[0][0] : e.p);
+    ok(d.model.length === want.length && d.model.every((e, i) => e.type === want[i][0] && eq(at(e), want[i][1])), `${want.length} đối tượng nghiêng đặt đúng hình chiếu` + d.model.map((e, i) => (eq(at(e), want[i][1]) ? '' : ' ' + i + e.type)).join(''));
+    ok(d.model.every((e, i) => { if (e.type !== 'insert') return true; const L = CAD.Blocks.expand(e, d).filter((x) => x.type === 'line'); return eq(L[0].p2, want[i][2]) && eq(L[1].p2, want[i][3]); }), 'nét trong khối nghiêng, tỉ lệ X, Y khác nhau, soi gương: đúng chỗ');
+    const pts = (q) => q.model.map((e) => CAD.E.tess(e, q).flat().map((p) => (p.x != null ? [p.x, p.y] : [].concat(p))).flat()), far = (A, B) => { let m = 0; A.forEach((a, i) => { if (a.length !== B[i].length) m = 1e9; else a.forEach((v, j) => { m = Math.max(m, Math.abs(v - B[i][j])); }); }); return m; };
+    const A = pts(d), n3 = d.model.filter((e) => e.o3).length; ok(n3 === NS.length * 4, 'đa tuyến có cung, chữ, khối nhớ mặt phẳng: ' + n3);
+    for (const [k, f] of [['DXF 2018', () => CAD.DXF.save2018(d)], ['DXF R12', () => CAD.DXF.save(d, {})], ...['AC1032', 'AC1018', 'AC1015'].map((v) => ['DWG ' + v, () => CAD.DWG.write(d, { version: v })])]) {
+      ctx.CAD.curDoc = d; const r = rd(f()), m = far(A, pts(r)); ok(m < 2e-5 && r.model.filter((e) => e.o3).length === n3, `${k}: lưu rồi đọc lại đúng hình, vẫn nằm trên mặt phẳng nghiêng (lệch ${m.toExponential(1)})`);
+    }
+    { const s = CAD.DXF.save2018(d); ok((s.match(/\n210\r?\n(?!0\.0\r?\n|0\r?\n)/g) || []).length >= n3 - NS.length && /AcDbPolyline/.test(s), 'ghi pháp tuyến thật'); }
+    { ctx.CAD.curDoc = d; const r = rd(CAD.DWG.write(d, { version: 'AC1032' })), m = CAD.M.mul(CAD.M.translate(50, -20), CAD.M.mul([1.5, 0, 0, 1.5, 0, 0], CAD.M.mul(CAD.M.rotate({ x: 0, y: 0 }, 0.7), [1, 0, 0, -1, 0, 0]))); for (const e of r.model) CAD.E.place(e, m); const B = pts(r), r2 = rd(CAD.DWG.write(r, { version: 'AC1032' })); ok(far(B, pts(r2)) < 2e-5 && r2.model.filter((e) => e.o3).length === n3, 'dời, xoay, phóng, lật rồi lưu: mặt phẳng đi theo'); }
+    { ctx.CAD.curDoc = d; const r = rd(CAD.DXF.save2018(d)), e = r.model.find((x) => x.type === 'pline' && x.o3); e.pts = e.pts.map((p, i) => (i ? p : Object.assign({}, p, { x: p.x + 1 }))); const B = pts(r), r2 = rd(CAD.DXF.save2018(r)); ok(T.lift(e, 0) === null && far(B, pts(r2)) < 2e-5, 'sửa đỉnh: ghi hình đang thấy, không ghi bản gốc cũ'); }
+    { // mặt cắt trước/sau của XCLIP trong khối có khối con nằm nghiêng
+      const c = { pts: [{ x: -99, y: -99 }, { x: 99, y: -99 }, { x: 99, y: 99 }, { x: -99, y: 99 }], fb: [3, 1] }, q = rd('0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nA\n70\n0\n10\n0\n20\n0\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n0\n21\n10\n0\nTEXT\n8\n0\n10\n0\n20\n0\n40\n9\n1\nX\n0\nENDBLK\n8\n0\n0\nBLOCK\n8\n0\n2\nB\n70\n0\n10\n0\n20\n0\n0\nINSERT\n8\n0\n2\nA\n10\n0\n20\n0\n210\n0\n220\n-0.6\n230\n0.8\n0\nENDBLK\n8\n0\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\n0\n2\nB\n10\n0\n20\n0\n0\nENDSEC\n0\nEOF\n');
+      const e = q.model[0]; e.clip = c; const L = CAD.Blocks.expand(e, q), l = L.find((x) => x.type === 'line'), t = L.find((x) => x.type === 'text'); ok(l && Math.abs(l.p1.y - 4 / 3) < 1e-9 && Math.abs(l.p2.y - 4) < 1e-9, 'Clipdepth: nét trong khối nghiêng cắt đúng cao độ'); ok(t && t.clipP && t.clipP.some((R) => Math.abs(Math.min(...R.P.map((p) => p.y)) - 4 / 3) < 1e-6 && Math.abs(Math.max(...R.P.map((p) => p.y)) - 4) < 1e-6), 'Clipdepth: chữ nghiêng cắt theo dải giữa hai mặt cắt');
+    }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

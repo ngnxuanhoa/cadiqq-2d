@@ -563,7 +563,7 @@
     const mirD = (x, w) => E.mirror(x, w, CAD.curDoc); if (!U) return [parts ? mirD(e, m) : E.place(e, m)]; if (parts && e.type === 'dim') return [dimAt(e, m)]; const k = Math.sqrt(Math.abs(CAD.M.det(m)));
     if (parts && e.type === 'text') { affine(e, m, true); if (!e.sk) return [e]; if (!(e.mt && CAD.MText && CAD.MText.of(e)) && E.textLines(e).length < 2) return [E.unsk(e)]; return E.explode(e).map((x) => (e.zr ? Object.assign(x, { zr: e.zr }) : x)); }
     if (!bowed(e)) return [parts && e.type === 'hatch' ? mirD(e, m) : affine(e, m, true)]; if (e.type !== 'pline') return [bend(e, m, parts ? mirD : E.place)];
-    const { pts, closed, crv, zv, ...o } = e, n = pts.length; if (!parts && E.PW.has(e)) return [Object.assign(o, { pts: bendLoops([[pts, closed]], m, k)[0], closed })];
+    const { pts, closed, crv, zv, o3, ...o } = e, n = pts.length; if (!parts && E.PW.has(e)) return [Object.assign(o, { pts: bendLoops([[pts, closed]], m, k)[0], closed })];
     const out = []; let run = null; const flush = () => { if (run) out.push(parts || run.length > 2 ? { ...o, closed: false, pts: run } : { ...o, type: 'line', p1: { x: run[0].x, y: run[0].y }, p2: { x: run[1].x, y: run[1].y } }); run = null; };
     for (let i = 0; i < (closed ? n : n - 1); i++) {
       const p = pts[i], q = pts[(i + 1) % n]; if (G.dist(p, q) < 1e-12) continue; const a = CAD.M.apply(m, p), z = CAD.M.apply(m, q);
@@ -572,6 +572,70 @@
     }
     flush(); if (parts) for (const x of out) delete x.bk; return out;
   }
+  /* ---------- Chữ, khối, đa tuyến trên mặt phẳng nghiêng: bản vẽ giữ hình chiếu xuống mặt bằng; e.o3 đủ để dựng lại mặt phẳng khi ghi tệp ----------
+     Phần tuyến tính của hình chiếu là [X | Y]: hai trục vuông góc trong không gian, tỉ lệ độ dài 1 : k. Từ đó suy ra cao độ của X, Y (hai nghiệm đối xứng qua mặt bằng),
+     nên dời, xoay, phóng, lật đối tượng thì mặt phẳng đi theo mà không phải sửa e.o3. o3 = { s: dấu cao độ của X (X nằm ngang: của Y), k }.
+     Tham chiếu khối mang thêm e.sh: nghiêng trục Y theo trục X (hình chiếu không còn vuông góc), f: 1 khi tệp gốc ghi tỉ lệ soi gương (giữ cách ghi: AutoCAD in chữ trong khối soi gương khác chữ lật mặt). Đa tuyến: thêm P (đỉnh gốc: x, y, độ khum, hai bề rộng), L (đỉnh đang vẽ, hệ gốc), c: kín.
+     (Viết bằng JS: vài phép nhân cho mỗi đối tượng, gọi ngay trên đối tượng JS) */
+  const NZ = 1e-6; // mặt phẳng đứng: nghiêng đi một chút, hình chiếu gần như đoạn thẳng nhưng phép biến đổi vẫn nghịch đảo được
+  const mul4 = (m, a) => [m[0] * a[0] + m[2] * a[1], m[1] * a[0] + m[3] * a[1], m[0] * a[2] + m[2] * a[3], m[1] * a[2] + m[3] * a[3]], dot3 = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  /** Pháp tuyến nghiêng của bản ghi (mã 210) hay null; mặt phẳng đứng được nghiêng đi NZ */
+  function frame3(n) { const L = Math.hypot(n.x, n.y, n.z); if (!(L > 0) || !(Math.hypot(n.x, n.y) > 1e-7 * L)) return null; if (Math.abs(n.z) < NZ * L) n = { x: n.x, y: n.y, z: (n.z < 0 ? -NZ : NZ) * L }; const O = ocs(n); O.m = [O.ax.x, O.ax.y, O.ay.x, O.ay.y]; return O; }
+  /** Phần tuyến tính của tham chiếu khối, chữ: gốc → bản vẽ */
+  const linOf3 = (e) => { const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0); if (e.type === 'insert') { const x = e.sx == null ? 1 : e.sx, y = e.sy == null ? 1 : e.sy, h = e.sh || 0; return [x * c, x * s, y * (h * c - s), y * (h * s + c)]; } const [a, b] = e.sk || [1, 0]; return [a * c, a * s, b * c - s, b * s + c]; };
+  /** Đặt tỉ lệ, góc, độ nghiêng của tham chiếu khối theo phần tuyến tính A */
+  function setLin(e, A) {
+    const neg = e.sx < 0 ? -1 : 1, l = Math.hypot(A[0], A[1]) || 1e-12, c = neg * A[0] / l, s = neg * A[1] / l, y = A[3] * c - A[2] * s; e.sx = neg * l; e.rot = G.normAng(Math.atan2(s, c)); if (e.rot > TAU - 1e-12) e.rot = 0;
+    e.sy = y || 1e-12; const h = (A[2] * c + A[3] * s) / e.sy; if (Math.abs(h) > 1e-10) e.sh = h; else delete e.sh; return e;
+  }
+  /** Mặt phẳng chứa đối tượng, từ phần tuyến tính A của hình chiếu: hệ trục như ocs, thêm m và k0 (độ dài thật của X) */
+  function plane(A, o3) {
+    const k = (o3 && o3.k) || 1, sg = (o3 && o3.s) || 1, a = A[0] * A[0] + A[1] * A[1], b = A[2] * A[2] + A[3] * A[3], c = A[0] * A[2] + A[1] * A[3], k2 = k * k;
+    const t = (b + a * k2 + Math.hypot(b - a * k2, 2 * k * c)) / (2 * k2), e = 1e-12 * t; let x = Math.sqrt(Math.max(0, t - a)), y = Math.sqrt(Math.max(0, k2 * t - b)); if (t - a <= e) x = 0; if (k2 * t - b <= e * k2) y = 0;
+    if (x) { x *= sg; if (y) y = Math.abs(y) * (c * x > 0 ? -1 : 1); } else y *= sg;
+    const n = { x: A[1] * y - x * A[3], y: x * A[2] - A[0] * y, z: A[0] * A[3] - A[1] * A[2] }, O = frame3(n) || Object.assign(ocs({ x: 0, y: 0, z: n.z < 0 ? -1 : 1 }), { flat: true }); O.m = [O.ax.x, O.ax.y, O.ay.x, O.ay.y]; O.k0 = Math.sqrt(t); return O;
+  }
+  /** Phép đưa hình trên bản vẽ vào hệ của mặt phẳng O; điểm p (cao độ z) thuộc mặt phẳng. Trả { m, el } */
+  function into(O, p, z) { const I = CAD.Blocks.minv([...O.m, 0, 0]), w = { x: p.x, y: p.y, z: z || 0 }, x = dot3(w, O.ax), y = dot3(w, O.ay); return { m: [I[0], I[1], I[2], I[3], x - I[0] * p.x - I[2] * p.y, y - I[1] * p.x - I[3] * p.y], el: dot3(w, O.n) }; }
+  /** Cao độ của điểm trên mặt phẳng O đi qua p (cao độ z) */
+  const zOn3 = (O, p, z) => (q) => (z || 0) - (O.n.x * (q.x - p.x) + O.n.y * (q.y - p.y)) / O.n.z;
+  /** Dấu cho o3 của phần tuyến tính B (hệ của mặt phẳng O) */
+  const sign3 = (O, B) => { const x = O.ax.z * B[0] + O.ay.z * B[1], y = O.ax.z * B[2] + O.ay.z * B[3], l = Math.hypot(x, y); return (Math.abs(x) > 1e-7 * l ? x : y) < 0 ? -1 : 1; };
+  /** Đọc: đối tượng e vẽ trong hệ của mặt phẳng O ở cao độ el → hình chiếu (sửa tại chỗ hoặc đối tượng mới) */
+  function project(e, O, el) {
+    const M4 = [...O.m, O.n.x * el, O.n.y * el], z = (p) => O.ax.z * p.x + O.ay.z * p.y + O.n.z * el, T = (p) => CAD.M.apply(M4, p); let zv = null;
+    if (e.type === 'insert') { const B = linOf3(e), k = Math.hypot(B[2], B[3]) / (Math.hypot(B[0], B[1]) || 1), s = sign3(O, B), q = z(e.p); e.p = T(e.p); setLin(e, mul4(O.m, B)); e.o3 = { s }; if (B[0] * B[3] < B[1] * B[2]) e.o3.f = 1; if (Math.abs(k - 1) > 1e-9) e.o3.k = k; if (Math.abs(q) > 1e-9) e.zr = [q, q]; return e; }
+    if (e.type === 'text') { const s = sign3(O, linOf3(e)), q = z(e.p); E.place(e, M4); e.o3 = { s }; if (Math.abs(q) > 1e-9) e.zr = [q, q]; return e; }
+    if (e.type === 'attdef') { E.place(e, M4); return e; }
+    if (e.type === 'pline') {
+      const W = PW(), P0 = e.pts, wide = E.PW.has(e), k = Math.sqrt(Math.abs(CAD.M.det(M4))), D = bowed(e) ? bendLoops([[P0, e.closed]], [1, 0, 0, 1, 0, 0], 1)[0] : P0.map((p) => W.set({ x: p.x, y: p.y, b: 0 }, ...W.of(p))); const R = bendLoops([[P0, e.closed]], M4, k)[0], dn = O.n.z < 0 ? -1 : 1;
+      if (bowed(e) || wide) e.o3 = { s: sign3(O, [1, 0, 0, 1]), c: !!e.closed, P: P0.flatMap((p) => [p.x, p.y, p.b || 0, ...W.of(p)]), L: D.flatMap((p, i) => [p.x, p.y, (R[i].b || 0) * dn, ...W.of(p)]) };
+      delete e.crv; e.pts = R; zv = D.map(z); e.zr = [Math.min(...zv), Math.max(...zv)]; if (e.zr[1] - e.zr[0] > 1e-9) e.zv = zv; return e;
+    }
+    const y = image(e, M4)[0], P = e.type === 'solid' ? e.pts : e.loops ? e.loops.flat() : []; if (P.length) { let lo = Infinity, hi = -Infinity; for (const p of P) { const v = z(p); if (v < lo) lo = v; if (v > hi) hi = v; } y.zr = [lo, hi]; } return y;
+  }
+  /** Ghi: đối tượng có e.o3 → { e: hình trong hệ của mặt phẳng, el, n }; null: hình đã sửa khác bản gốc hoặc nằm ngang (ghi hình chiếu). z: cao độ điểm đặt */
+  function lift(e, z) {
+    if (e.type === 'pline') return liftPl(e, z); if (!e.o3 && !e.sh) return null; let O = plane(linOf3(e), e.o3); if (O.flat) return null; if (e.o3 && e.o3.f) O = frame3({ x: -O.n.x, y: -O.n.y, z: -O.n.z }); const Q = into(O, e.p, z), y = Object.assign({}, e); delete y.o3;
+    if (e.type === 'insert') { const B = mul4(Q.m, linOf3(e)); y.sx = e.sx < 0 && e.o3 && e.o3.f ? -1 : 1; setLin(y, B); delete y.sh; y.p = CAD.M.apply(Q.m, e.p); } else { E.place(y, Q.m); if (y.sk && Math.abs(y.sk[0] - 1) < 1e-6 && Math.abs(y.sk[1]) < 1e-6) delete y.sk; } return { e: y, el: Q.el, n: O.n, O };
+  }
+  function liftPl(e, z) {
+    const o = e.o3; if (!o || !o.L || !!e.closed !== o.c || e.crv) return null; const L = o.L, P = e.pts, n = P.length, W = PW(); if (L.length !== n * 5 || n < 2) return null; const at = (i) => ({ x: L[i * 5], y: L[i * 5 + 1] }), a = at(0);
+    let i1 = 0, d1 = 0, i2 = 0, d2 = 0; for (let i = 1; i < n; i++) { const d = G.dist(a, at(i)); if (d > d1) { d1 = d; i1 = i; } } const u = G.sub(at(i1), a); for (let i = 1; i < n; i++) { const d = Math.abs(G.cross(u, G.sub(at(i), a))); if (d > d2) { d2 = d; i2 = i; } } if (!(d2 > 1e-9 * d1 * d1)) return null;
+    const v = G.sub(at(i2), a), D = G.cross(u, v), U = G.sub(P[i1], P[0]), V = G.sub(P[i2], P[0]), A = [(U.x * v.y - V.x * u.y) / D, (U.y * v.y - V.y * u.y) / D, (V.x * u.x - U.x * v.x) / D, (V.y * u.x - U.y * v.x) / D];
+    const det = A[0] * A[3] - A[1] * A[2], k = Math.sqrt(Math.abs(det)), sg = det < 0 ? -1 : 1, tol = 1e-7 * Math.hypot(...A) * d1 + 1e-12 * (Math.abs(P[0].x) + Math.abs(P[0].y));
+    for (let i = 0; i < n; i++) { const x = L[i * 5] - a.x, y = L[i * 5 + 1] - a.y, p = P[i], w = W.of(p); if (Math.abs(P[0].x + A[0] * x + A[2] * y - p.x) > tol || Math.abs(P[0].y + A[1] * x + A[3] * y - p.y) > tol || Math.abs(L[i * 5 + 2] * sg - (p.b || 0)) > 1e-7 || Math.abs(L[i * 5 + 3] * k - w[0]) > 1e-7 * (1 + w[0]) || Math.abs(L[i * 5 + 4] * k - w[1]) > 1e-7 * (1 + w[1])) return null; }
+    const O = plane(A, o); if (O.flat) return null; const Q = into(O, P[0], z), B = mul4(Q.m, A), p0 = CAD.M.apply(Q.m, P[0]), pts = []; for (let i = 0; i < o.P.length; i += 5) { const x = o.P[i] - a.x, y = o.P[i + 1] - a.y; pts.push(W.set({ x: p0.x + B[0] * x + B[2] * y, y: p0.y + B[1] * x + B[3] * y, b: o.P[i + 2] }, o.P[i + 3] * O.k0, o.P[i + 4] * O.k0)); }
+    const y = Object.assign({}, e, { pts }); delete y.o3; delete y.zv; return { e: y, el: Q.el, n: O.n, O };
+  }
+  /** Nội dung y (toạ độ bản vẽ) của tham chiếu khối nghiêng x: cao độ theo mặt phẳng của khối, cho mặt cắt trước/sau của XCLIP */
+  function depth3(y, f, doc) {
+    const o = Object.assign({}, y), R = (P) => { const Z = P.map(f); o.zr = [Math.min(...Z), Math.max(...Z)]; return Z; }; delete o.zv; delete o.tz; delete o.z3; delete o.pz; // pz: cao độ = pz[0] + pz[1]·x + pz[2]·y (chữ, vùng tô, kích thước…)
+    if (y.type === 'line') o.zr = [f(y.p1), f(y.p2)]; else if (y.type === 'pline') o.zv = R(y.pts); else if (y.type === 'spline') o.zv = R(y.ctrl);
+    else if (y.type === 'ellipse') { const q = eAxes(y), z = f(y.c), at = (u, r) => f({ x: y.c.x + u.x * r, y: y.c.y + u.y * r }) - z; o.tz = [z, at(q.u, q.a), at(q.v, q.b)]; o.zr = eZr(o); }
+    else { const b = E.bbox(y, doc); if (G.bboxValid(b)) R([{ x: b.minx, y: b.miny }, { x: b.maxx, y: b.miny }, { x: b.minx, y: b.maxy }, { x: b.maxx, y: b.maxy }]); const z = f({ x: 0, y: 0 }); o.pz = [z, f({ x: 1, y: 0 }) - z, f({ x: 0, y: 1 }) - z]; } return o;
+  }
+  Object.assign(CV, { tilt: { frame: frame3, project, lift, plane, into, zOn: zOn3, linOf: linOf3, setLin, mul: mul4, depth: depth3 } });
   Object.assign(CV, { uneven, affine, affineRT, image, afParts, unaf, bentLoops, linOf, unlin });
   Object.assign(CV, { eZr, eFrom3, eTo3, eCutZ, ocs }); CV.asCircle = asCircle; CAD.Curves = CV;
 })(globalThis.CAD = globalThis.CAD || {});
