@@ -6654,6 +6654,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
   }
   // 1.6.124: ảnh TIFF đọc bằng Rust (rust/media): CCITT, JPEG, Deflate, ô vuông…; ảnh hai màu vẽ theo màu đối tượng
   {
+  pendingAsync.push(async () => {
     console.log('— 1.6.124: TIFF bằng Rust, ảnh hai màu');
     const zlib = require('zlib'); let sd = 124; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n);
     const TIF = (T, chunks, o = {}) => { // T: { thẻ: [kiểu 3 | 4 | 7, giá trị] }
@@ -6700,6 +6701,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     const m = I.maskOf(new Uint8ClampedArray([255, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255])); ok([...m].join() === '0,0,0,0,0,0,0,255,0,0,0,0', 'ảnh hai màu: màu sẫm thành nét, màu kia thành nền'); ok([...I.maskOf(new Uint8ClampedArray([255, 255, 255, 255]))][3] === 0 && [...I.maskOf(new Uint8ClampedArray([0, 0, 0, 255]))][3] === 255, 'ảnh chỉ một màu: trắng là nền, đen là nét');
     ok(I.solidBg({ fl: 7 }, { bi: true }) && !I.solidBg({ fl: 15 }, { bi: true }) && !I.solidBg({ fl: 7 }, {}), 'nền ảnh hai màu che hình bên dưới, trừ khi bật nền trong suốt');
+  });
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
