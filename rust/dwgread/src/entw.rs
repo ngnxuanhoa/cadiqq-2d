@@ -176,9 +176,9 @@ impl<'a, S: Sink> Ex<'a, S> {
     fn dim(&mut self) {
         let kind = self.n() as i32; let bn = self.s(); let z = self.n();
         self.sub("AcDbDimension"); self.w(280, 0.0); self.o.g(2, P::W(bn)); if !(0..=4).contains(&kind) { return; }
-        let u = self.n(); let val = self.n(); let txt = self.s(); let sty = self.s(); let (tx, ty) = (self.n(), self.n());
+        let u = self.n(); let val = self.n(); let txt = self.s(); let sty = self.s(); let ta = self.n(); let (tx, ty) = (self.n(), self.n());
         let base = |e: &mut Self, x: f64, y: f64| {
-            e.p3(10, x, y, z); e.p3(11, tx, ty, z); e.w(70, kind as f64 + 32.0 + u); e.w(71, 5.0); e.r(42, val); e.o.g(1, P::W(txt)); e.o.g(3, P::W(sty));
+            e.p3(10, x, y, z); e.p3(11, tx, ty, z); e.w(70, kind as f64 + 32.0 + u); e.w(71, 5.0); e.r(42, val); e.o.g(1, P::W(txt)); if ta != 0.0 { e.r(53, deg(ta)); } e.o.g(3, P::W(sty));
         };
         let polar = |c: (f64, f64), a: f64, r: f64| (c.0 + m::cos(a) * r, c.1 + m::sin(a) * r);
         match kind {

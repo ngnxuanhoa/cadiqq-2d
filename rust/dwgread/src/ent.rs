@@ -286,9 +286,10 @@ impl<'a> Att<'a> {
 pub(crate) fn up_full(w: &[u16]) -> Vec<u16> { if w.iter().all(|&c| c < 0x80) { up16(w) } else { String::from_utf16_lossy(w).to_uppercase().encode_utf16().collect() } }
 
 /// Biến kích thước CADIQQ dùng (E.DIMVARS của js/entities.js): tên, mã, số nguyên
-pub const DIMVARS: [(&str, i32, bool); 26] = [("dimscale", 40, false), ("dimasz", 41, false), ("dimexo", 42, false), ("dimexe", 44, false), ("dimtxt", 140, false), ("dimgap", 147, false), ("dimtfac", 146, false),
+pub const DIMVARS: [(&str, i32, bool); 30] = [("dimscale", 40, false), ("dimasz", 41, false), ("dimexo", 42, false), ("dimexe", 44, false), ("dimtxt", 140, false), ("dimgap", 147, false), ("dimtfac", 146, false),
     ("dimdec", 271, true), ("dimadec", 179, true), ("dimtdec", 272, true), ("dimtad", 77, true), ("dimjust", 280, true), ("dimatfit", 289, true), ("dimtix", 174, true), ("dimtmove", 279, true), ("dimtofl", 172, true),
-    ("dimsoxd", 175, true), ("dimtih", 73, true), ("dimtoh", 74, true), ("dimse1", 75, true), ("dimse2", 76, true), ("dimclrd", 176, true), ("dimclre", 177, true), ("dimclrt", 178, true), ("dimlfac", 144, false), ("dimrnd", 45, false)];
+    ("dimsoxd", 175, true), ("dimtih", 73, true), ("dimtoh", 74, true), ("dimse1", 75, true), ("dimse2", 76, true), ("dimclrd", 176, true), ("dimclre", 177, true), ("dimclrt", 178, true), ("dimlfac", 144, false), ("dimrnd", 45, false),
+    ("dimsd1", 281, true), ("dimsd2", 282, true), ("dimtfill", 69, true), ("dimtfillclr", 70, true)];
 enum Ox { N(f64), S(Vec<u16>) }
 /// Biến ghi đè riêng của kích thước, đường dẫn: XDATA ACAD "DSTYLE" (dimOverrides của js/dxf.js)
 #[derive(Default)]
@@ -705,6 +706,7 @@ impl<'a> Builder<'a> {
                     }
                 }
                 if has { fl |= F_X1; put(p11.0); put(p11.1); }
+                let a = self.n(53, 0.0) * D2R; fl &= !F_OLD; if a.abs() > 1e-9 { fl |= F_OLD; put(a); } // góc chữ riêng
             }
             LEADER => {
                 let mut ys = Vec::new(); for (c, v) in g.clone() { if c == 10 { sc.push((v.num(), f64::NAN)); } else if c == 20 { ys.push(v.num()); } }

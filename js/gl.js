@@ -1099,6 +1099,7 @@
           if (T) for (let i = 0, V = CAD.XClip.clipTris(CP, T, 2); i < V.length; i += 2) vtx0(f, V[i], V[i + 1], 0);
           mark(f, st, owner);
         }
+        if (g.fill && FILL && !NF && !pen) { const k = E.dimFillCol(g.fill); let T = fillTris([g.fill.pts]); if (CP) T = CAD.XClip.clipTris(CP, T, 2); if (T.length) { const s = kindStyle('f', k == null ? 'bg' : k === 'BYBLOCK' ? paint(x) : doc.paintOf({ type: 'dim', layer: x.layer, color: k, tr: x.tr, id: x.id }), null), st = s.n; vtxs(s, T, 0); mark(s, st, owner); } } // nền chữ (DIMTFILL)
         for (const q of g.texts) pushText({ p: q.p, rot: q.rot, text: q.s, h: q.h, ha: q.ha, va: q.va, wf: q.wf, style: q.style }, owner, color, false, x);
       };
       const DIMS = { dim: 1, fcf: 1 };
@@ -1134,7 +1135,7 @@
       };
       /** Bậc thứ tự của dãy đối tượng vẽ lần lượt (con của khối, mẩu của đường dẫn): vùng tô chồng lên những gì đứng trước → lên một bậc.
        *  Cùng bậc: vùng tô dưới nét, nét dưới chữ */
-      const area = (x) => x.type === 'hatch' || (x.type === 'solid' && !NF) || covers(x) || (!NF && isWide(x));
+      const area = (x) => x.type === 'hatch' || (x.type === 'solid' && !NF) || covers(x) || (!NF && isWide(x)) || E.dimFilled(doc, x);
       /** Khung bao các điểm điều khiển của spline: chứa trọn đường cong, khỏi lấy mẫu */
       const ctrlBox = (x) => { const b = G.bboxEmpty(); for (const q of x.ctrl) { if (q.x < b.minx) b.minx = q.x; if (q.x > b.maxx) b.maxx = q.x; if (q.y < b.miny) b.miny = q.y; if (q.y > b.maxy) b.maxy = q.y; } return b; };
       const area2 = (x) => area(x) || DIMS[x.type] === 1 || x.type === 'tblock'; // trong bản dựng chung: kích thước ở bản chèn lật tách thành mảnh tô, cần bậc riêng

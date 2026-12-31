@@ -272,11 +272,11 @@ const WIPE_APP: &str = "WipeOut|AutoCAD Express Tool|expresstools@autodesk.com";
 fn sent(h: &str) -> Vec<u8> { (0..h.len() / 2).map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).unwrap_or(0)).collect() }
 
 /* Mặc định kích thước (giống bản ODA ghi cho bản vẽ hệ mét): (tên, mã DXF, giá trị số; DIMPOST/DIMAPOST là chữ) */
-const DIMDEF: [(&str, i32, f64); 69] = [("DIMPOST", 3, 0.0), ("DIMAPOST", 4, 0.0), ("DIMSCALE", 40, 1.0), ("DIMASZ", 41, 2.5), ("DIMEXO", 42, 0.625), ("DIMDLI", 43, 3.75), ("DIMEXE", 44, 1.25), ("DIMRND", 45, 0.0), ("DIMDLE", 46, 0.0), ("DIMTP", 47, 0.0), ("DIMTM", 48, 0.0),
+const DIMDEF: [(&str, i32, f64); 71] = [("DIMPOST", 3, 0.0), ("DIMAPOST", 4, 0.0), ("DIMSCALE", 40, 1.0), ("DIMASZ", 41, 2.5), ("DIMEXO", 42, 0.625), ("DIMDLI", 43, 3.75), ("DIMEXE", 44, 1.25), ("DIMRND", 45, 0.0), ("DIMDLE", 46, 0.0), ("DIMTP", 47, 0.0), ("DIMTM", 48, 0.0),
     ("DIMTOL", 71, 0.0), ("DIMLIM", 72, 0.0), ("DIMTIH", 73, 0.0), ("DIMTOH", 74, 0.0), ("DIMSE1", 75, 0.0), ("DIMSE2", 76, 0.0), ("DIMTAD", 77, 1.0), ("DIMZIN", 78, 8.0), ("DIMAZIN", 79, 0.0), ("DIMTXT", 140, 2.5), ("DIMCEN", 141, 2.5), ("DIMTSZ", 142, 0.0), ("DIMALTF", 143, 25.4), ("DIMLFAC", 144, 1.0),
     ("DIMTVP", 145, 0.0), ("DIMTFAC", 146, 1.0), ("DIMGAP", 147, 0.625), ("DIMALTRND", 148, 0.0), ("DIMALT", 170, 0.0), ("DIMALTD", 171, 2.0), ("DIMTOFL", 172, 1.0), ("DIMSAH", 173, 0.0), ("DIMTIX", 174, 0.0), ("DIMSOXD", 175, 0.0), ("DIMCLRD", 176, 0.0), ("DIMCLRE", 177, 0.0), ("DIMCLRT", 178, 0.0),
     ("DIMADEC", 179, 0.0), ("DIMDEC", 271, 2.0), ("DIMTDEC", 272, 2.0), ("DIMALTU", 273, 2.0), ("DIMALTTD", 274, 2.0), ("DIMAUNIT", 275, 0.0), ("DIMFRAC", 276, 0.0), ("DIMLUNIT", 277, 2.0), ("DIMDSEP", 278, 44.0), ("DIMTMOVE", 279, 0.0), ("DIMJUST", 280, 0.0), ("DIMSD1", 281, 0.0), ("DIMSD2", 282, 0.0),
-    ("DIMTOLJ", 283, 1.0), ("DIMTZIN", 284, 8.0), ("DIMALTZ", 285, 0.0), ("DIMALTTZ", 286, 0.0), ("DIMUPT", 288, 0.0), ("DIMATFIT", 289, 3.0), ("DIMLWD", 371, -2.0), ("DIMLWE", 372, -2.0),
+    ("DIMTOLJ", 283, 1.0), ("DIMTZIN", 284, 8.0), ("DIMALTZ", 285, 0.0), ("DIMALTTZ", 286, 0.0), ("DIMUPT", 288, 0.0), ("DIMATFIT", 289, 3.0), ("DIMLWD", 371, -2.0), ("DIMLWE", 372, -2.0), ("DIMTFILL", 69, 0.0), ("DIMTFILLCLR", 70, 0.0),
     ("", 0, 0.0), ("", 0, 0.0), ("", 0, 0.0), ("", 0, 0.0), ("", 0, 0.0), ("", 0, 0.0), ("", 0, 0.0), ("", 0, 0.0), ("", 0, 0.0), ("", 0, 0.0)];
 /// Biến kích thước: số (giá trị JS sau pf) hoặc chữ (DIMPOST, DIMAPOST giữ nguyên giá trị)
 #[derive(Clone)]
@@ -292,7 +292,7 @@ fn dim_vars(w: &mut BW, v: &Dim) {
     let vv = ver();
     w.t(&vstr(&v.post)); w.t(&vstr(&v.apost));
     for k in ["DIMSCALE", "DIMASZ", "DIMEXO", "DIMDLI", "DIMEXE", "DIMRND", "DIMDLE", "DIMTP", "DIMTM"] { w.bd(or0(v.g(k))); }
-    if vv >= 21 { w.bd(1.0); w.bd(std::f64::consts::PI / 4.0); w.bs(0); w.cmc(0, None); }
+    if vv >= 21 { w.bd(1.0); w.bd(std::f64::consts::PI / 4.0); w.bsf(v.g("DIMTFILL")); w.cmc(ti32(v.g("DIMTFILLCLR")), None); }
     for k in ["DIMTOL", "DIMLIM", "DIMTIH", "DIMTOH", "DIMSE1", "DIMSE2"] { w.b(truthy(v.g(k))); }
     for k in ["DIMTAD", "DIMZIN", "DIMAZIN"] { w.bsf(v.g(k)); }
     if vv >= 21 { w.bs(0); }
@@ -934,7 +934,7 @@ impl<'a> Writer<'a> {
 
     fn dim_from(&self, r: Option<&Rec>) -> Dim {
         let mut v = Dim::def();
-        if let Some(r) = r { for (k, c, _) in DIMDEF.iter() { if k.is_empty() { continue; } if let Some(x) = r.fv(*c) { v.set(k, x); } } }
+        if let Some(r) = r { for (k, c, _) in DIMDEF.iter() { if k.is_empty() { continue; } let x = if *c == 70 { r.all(70).get(1).copied() } else { r.fv(*c) }; if let Some(x) = x { v.set(k, x); } } } // 70 lần đầu là cờ của bản ghi, lần hai là DIMTFILLCLR
         v
     }
 

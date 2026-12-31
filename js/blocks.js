@@ -471,8 +471,8 @@
       if (src.type === 'attdef') { const am = attMode(d); if (am === 'OFF' || (src.hidden && am !== 'ON')) continue; const v = attValue(e, src); if (v === '') continue; src = attAsText(attPlaced(e, src), v); }
       // sao chép nông: mọi E.transform đều thay trường hình học bằng đối tượng mới (không sửa tại chỗ), nên kết quả như sao chép sâu
       // mà nhanh hơn nhiều (bung khối lớn khi mở file); phần không biến đổi (chữ, nút spline…) dùng chung — đối tượng con chỉ để đọc
-      if (Q.f) src = E.transform(Object.assign({}, src), Q.f);
-      if (W) one = CAD.Curves.image(Object.assign({}, src), Q.m, !flatten); else one[0] = E.transform(Object.assign({}, src), Q.m);
+      if (Q.f) src = E.inBlk(Object.assign({}, src), Q.f);
+      if (W) one = CAD.Curves.image(Object.assign({}, src), Q.m, !flatten); else one[0] = E.inBlk(Object.assign({}, src), Q.m);
       for (const x of one) { // phóng lệch: tròn, cung thành elip
       if (!x.layer || x.layer === '0') x.layer = e.layer;
       if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK' || (e.ole && x.tr == null && e.tr != null)) x.tr = e.tr; // OLE: độ trong suốt là của cả đối tượng

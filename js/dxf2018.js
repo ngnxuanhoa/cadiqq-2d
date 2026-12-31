@@ -821,7 +821,7 @@
           for (const a of g.arcs) { cur.p2(a.c); cur.num(a.r); cur.num(a.a1); cur.num(a.a2); }
           for (const a of g.arrows) if (a.pts) { cur.num(0); cur.p2(a.pts[0]); cur.p2(a.pts[1]); cur.p2(a.pts[2]); hs++; } else { cur.num(1); cur.p2(a.c); cur.num(a.r); hs += 7; }
         }
-        for (const t of g.texts) writeEnt(E.dimTextEnt(t, pr), owner, false, '0');
+        for (const t of E.dimTexts(g, pr)) writeEnt(t, owner, false, '0');
       }
     };
     const writeEnt = (e, owner, paper, lay) => {
@@ -1014,7 +1014,7 @@
           common('DIMENSION', e, owner, paper, lay, brkXd(e)); const kd = DIMK.indexOf(e.dt); cur.op(O.DIM); cur.num(kd); cur.str(bn); cur.num(zOf(e) || 0);
           if (kd >= 0) {
             const rad = kd > 2, pl = rad || e.tp, tp = pl ? g.tm || (rad ? E.dimTextMid(e, st0) : e.tp) : g.texts[0] ? g.texts[0].p : (e.p3 || e.tp || e.c);
-            cur.num(pl && (!rad || g.tu) ? 128 : 0); cur.num(E.dimValue(e)); cur.str(e.txt || e.tol ? dimOverride(e, E.dimVars(e, st0)) : ''); cur.str(dsNameOf(e)); cur.p2(tp);
+            cur.num(pl && (!rad || g.tu) ? 128 : 0); cur.num(E.dimValue(e)); cur.str(e.txt || e.tol ? dimOverride(e, E.dimVars(e, st0)) : ''); cur.str(dsNameOf(e)); cur.num(e.ta || 0); cur.p2(tp);
             if (kd < 2) { cur.p2(g.defPts ? g.defPts[1] : e.p3); cur.p2(e.p1); cur.p2(e.p2); cur.num(e.rot || 0); }
             else if (rad) { cur.p2(e.c); cur.num(e.r); cur.p2(e.tp); cur.num(g.tl || 0); }
             else { cur.p2(e.c); cur.num(e.r); cur.num(e.a1); cur.num(e.a2); cur.num((e.q1 ? 1 : 0) | (e.q2 ? 2 : 0)); cur.p2(e.q1 || e.c); cur.p2(e.q2 || e.c); }
@@ -1152,6 +1152,7 @@
       const p = d === curDs ? ds : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
       const m = new Map([[43, 3.75], [141, 2.5], [146, 0.7], [77, 1], [73, 0], [74, 0], [272, 3]]); for (const [c, v] of d.g || []) m.set(c, v); if (!(d.g && d.g.length)) m.set(78, 8); /* DIMZIN 8: bỏ số 0 cuối như CADIQQ hiện; kiểu đọc từ tệp giữ như tệp */
       for (const [k, c] of [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimdec', 271], ['dimadec', 179], ['dimtfac', 146], ['dimtdec', 272], ['dimtad', 77], ['dimatfit', 289], ['dimtix', 174], ['dimtmove', 279], ['dimtofl', 172], ['dimsoxd', 175], ['dimtih', 73], ['dimtoh', 74], ['dimjust', 280], ['dimse1', 75], ['dimse2', 76], ['dimclrd', 176], ['dimclre', 177], ['dimclrt', 178], ['dimlfac', 144], ['dimrnd', 45]]) if (p[k] != null && isFinite(p[k])) m.set(c, p[k]);
+      for (const [k, c] of [['dimsd1', 281], ['dimsd2', 282], ['dimtfill', 69], ['dimtfillclr', 70]]) if (+p[k]) m.set(c, +p[k]); else m.delete(c); // 0 là mặc định gốc của AutoCAD: không ghi
       const post = String(m.get(3) || ''); if ((post.includes('<>') ? post.split('<>')[1] : post) !== (p.dimpost || '')) m.set(3, p.dimpost || '');
       m.set(142, p.dimblk === 'tick' ? (+m.get(142) > 0 ? +m.get(142) : p.dimasz) : 0);
       const aw = E.Arrows.codes(p, d.bk); if (aw.sah != null) { if (aw.sah) m.set(173, 1); else m.delete(173); }
@@ -1261,6 +1262,7 @@
     const PL = active;
     { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }, z = curDs && curDs.g && curDs.g.length ? curDs.g.find((x) => x[0] === 78) || [78, 0] : [78, 8];
       const dv = [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0], ['dimtih', 0], ['dimtoh', 0], ['dimjust', 0], ['dimse1', 0], ['dimse2', 0], ['dimclrd', 0], ['dimclre', 0], ['dimclrt', 0]].map(([k, v]) => ['$' + k.toUpperCase(), ds[k] != null ? +ds[k] : v]);
+      for (const k of ['dimsd1', 'dimsd2', 'dimtfill', 'dimtfillclr']) if (+ds[k]) dv.push(['$' + k.toUpperCase(), +ds[k]]);
       fm('HEADER', hasExt ? { x: ext.minx, y: ext.miny } : { x: 0, y: 0 }, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 }, PL ? PL.w : 420, PL ? PL.h : 297, doc.ltscale, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1, doc.fillmode === 0 ? 0 : 1, doc.splframe ? 1 : 0, doc.mirrtext ? 1 : 0, CAD.XClip.frameOf(doc),
         doc.textH, cln(curTs.n), cln(doc.curLayer), cln(curDs.n), ds.dimscale, ds.dimasz, ds.dimtxt, ds.dimexo, ds.dimexe, ds.dimgap, ds.dimblk === 'tick' ? ds.dimasz : 0, nb(342), aw.sah ? 1 : 0, nb(343), nb(344), dv, +ds.dimlfac || 1, +ds.dimrnd || 0, ds.dimdec, +z[1] || 0, CAD.Units.of(doc), doc.isPaper() ? 0 : 1, H()); }
 

@@ -293,7 +293,7 @@
   };
 
   /* ---------- Kích thước (dimension) ---------- */
-  CAD.DEFAULT_DIMSTYLE = { dimtxt: 2.5, dimasz: 2.5, dimexo: 0.625, dimexe: 1.25, dimgap: 0.625, dimdec: 2, dimadec: 0, dimscale: 1, dimblk: 'closed', dimpost: '', dimtad: 1, dimatfit: 3, dimtix: 0, dimtmove: 0, dimtofl: 1, dimsoxd: 0, dimtih: 0, dimtoh: 0, dimjust: 0, dimse1: 0, dimse2: 0, dimclrd: 0, dimclre: 0, dimclrt: 0, dimlfac: 1, dimrnd: 0 };
+  CAD.DEFAULT_DIMSTYLE = { dimtxt: 2.5, dimasz: 2.5, dimexo: 0.625, dimexe: 1.25, dimgap: 0.625, dimdec: 2, dimadec: 0, dimscale: 1, dimblk: 'closed', dimpost: '', dimtad: 1, dimatfit: 3, dimtix: 0, dimtmove: 0, dimtofl: 1, dimsoxd: 0, dimtih: 0, dimtoh: 0, dimjust: 0, dimse1: 0, dimse2: 0, dimsd1: 0, dimsd2: 0, dimclrd: 0, dimclre: 0, dimclrt: 0, dimlfac: 1, dimrnd: 0, dimtfill: 0, dimtfillclr: 0 };
   /** Kiểu kích thước của một kích thước: kiểu có tên trong bản vẽ (e.dst, doc.syms.ds) hoặc kiểu hiện hành (doc.dimStyle) */
   E.dimSt = (doc, e) => {
     if (!doc) return null; const S = doc.syms;
@@ -316,8 +316,15 @@
     if (e.dt === 'aligned') { const d = G.norm(G.sub(e.p2, e.p1)); return G.len(d) < 0.5 ? { x: 1, y: 0 } : d; }
     return { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) };
   };
-  /** Giá trị ghi trên kích thước: nhân DIMLFAC (số âm: chỉ dùng trên giấy, coi như 1), làm tròn theo DIMRND */
-  E.dimShown = (e, st) => { let v = E.dimValue(e); if (e.dt !== 'angular' && st) { if (+st.dimlfac > 0) v *= +st.dimlfac; if (+st.dimrnd > 0) v = Math.round(v / st.dimrnd) * st.dimrnd; } return v; };
+  /** Kích thước nằm trên giấy (layout) chứ không ở mô hình? Chưa có trong bản vẽ (đang vẽ thử): theo không gian đang mở */
+  const paperOf = new WeakMap();
+  E.inPaper = (e) => {
+    const d = CAD.curDoc; if (!d || !d.layouts) return false; let c = paperOf.get(d); const now = [d.model, ...d.layouts.map((l) => l.ents)];
+    if (!c || c.rev !== d.rev || c.L.length !== now.length || c.L.some((l, i) => l.l !== now[i] || l.n !== now[i].length)) { c = { rev: d.rev, L: now.map((l) => ({ l, n: l.length })), m: new Map() }; now.forEach((l, i) => { for (const x of l) if (x.type === 'dim') c.m.set(x, i > 0); }); paperOf.set(d, c); }
+    const q = c.m.get(e); return q === undefined ? !!(d.isPaper && d.isPaper() && !d.vpId) : q;
+  };
+  /** Giá trị ghi trên kích thước: nhân DIMLFAC (số âm: chỉ dùng trên giấy, lấy trị tuyệt đối; ở mô hình coi như 1), làm tròn theo DIMRND */
+  E.dimShown = (e, st) => { let v = E.dimValue(e); if (e.dt !== 'angular' && st) { const f = +st.dimlfac; if (f > 0) v *= f; else if (f < 0 && E.inPaper(e)) v *= -f; if (+st.dimrnd > 0) v = Math.round(v / st.dimrnd) * st.dimrnd; } return v; };
   E.dimText = (e, st) => {
     const v = E.dimShown(e, st);
     let s = e.dt === 'angular' ? G.fmt(v, st.dimadec) + '°' : G.fmt(v, st.dimdec);
@@ -328,7 +335,7 @@
     return s;
   };
   /** Biến kích thước ghi đè riêng được (DIMOVERRIDE): tên → [mã DXF, loại: 0 số thực, 1 số nguyên, 2 chữ] */
-  E.DIMVARS = { dimscale: [40, 0], dimasz: [41, 0], dimexo: [42, 0], dimexe: [44, 0], dimtxt: [140, 0], dimgap: [147, 0], dimtfac: [146, 0], dimdec: [271, 1], dimadec: [179, 1], dimtdec: [272, 1], dimtad: [77, 1], dimjust: [280, 1], dimatfit: [289, 1], dimtix: [174, 1], dimtmove: [279, 1], dimtofl: [172, 1], dimsoxd: [175, 1], dimtih: [73, 1], dimtoh: [74, 1], dimse1: [75, 1], dimse2: [76, 1], dimclrd: [176, 1], dimclre: [177, 1], dimclrt: [178, 1], dimlfac: [144, 0], dimrnd: [45, 0], dimpost: [3, 2] };
+  E.DIMVARS = { dimscale: [40, 0], dimasz: [41, 0], dimexo: [42, 0], dimexe: [44, 0], dimtxt: [140, 0], dimgap: [147, 0], dimtfac: [146, 0], dimdec: [271, 1], dimadec: [179, 1], dimtdec: [272, 1], dimtad: [77, 1], dimjust: [280, 1], dimatfit: [289, 1], dimtix: [174, 1], dimtmove: [279, 1], dimtofl: [172, 1], dimsoxd: [175, 1], dimtih: [73, 1], dimtoh: [74, 1], dimse1: [75, 1], dimse2: [76, 1], dimsd1: [281, 1], dimsd2: [282, 1], dimclrd: [176, 1], dimclre: [177, 1], dimclrt: [178, 1], dimlfac: [144, 0], dimrnd: [45, 0], dimtfill: [69, 1], dimtfillclr: [70, 1], dimpost: [3, 2] };
   const SIZES = ['dimtxt', 'dimasz', 'dimexo', 'dimexe', 'dimgap'];
   /** Biến có hiệu lực của một kích thước: kiểu st0, cỡ đo từ khối *D của tệp (e.ds, đã nhân tỉ lệ), rồi biến ghi đè riêng (e.ov, chưa nhân tỉ lệ) */
   E.dimVars = (e, st0) => {
@@ -359,11 +366,13 @@
     const L = E.dimOvList(e, hOf); if (!L.length) return; L.sort((a, b) => a[0] - b[0]);
     w(1001, 'ACAD'); w(1000, 'DSTYLE'); w(1002, '{'); for (const [c, gc, x] of L) { wi(1070, c); if (gc === 1070) wi(1070, x); else w(gc, x); } w(1002, '}');
   };
+  /** Đặt góc riêng của chữ kích thước (radian, góc tuyệt đối trên bản vẽ); 0: chữ về hướng thường, như AutoCAD */
+  E.setDimTa = (doc, e, a) => { E.dimOwn(doc, e); const r = G.normAng(+a || 0); if (r < 1e-9 || r > G.TAU - 1e-9) delete e.ta; else e.ta = r; return e; };
   /** Bỏ mọi biến ghi đè riêng: kích thước theo đúng kiểu của nó */
   E.clearDimVars = (e) => { const had = !!(e.ov || e.ovx); delete e.bg; delete e.bsig; delete e.ds; delete e.ov; delete e.ovx; return had; };
   /** Chữ ký hình học của kích thước: hình khối *D đọc từ file (e.bg) chỉ dùng khi kích thước chưa bị sửa */
   const r9 = (v) => (typeof v === 'number' ? +v.toPrecision(12) : v && typeof v === 'object' ? [+v.x.toPrecision(12), +v.y.toPrecision(12)] : v);
-  E.dimSig = (e) => JSON.stringify([e.dt, e.txt || '', e.tol || 0, ...['p1', 'p2', 'p3', 'c', 'r', 'tp', 'q1', 'q2', 'a1', 'a2', 'rot'].map((k) => r9(e[k])), ...(e.ov ? [e.ov] : [])]);
+  E.dimSig = (e) => JSON.stringify([e.dt, e.txt || '', e.tol || 0, ...['p1', 'p2', 'p3', 'c', 'r', 'tp', 'q1', 'q2', 'a1', 'a2', 'rot'].map((k) => r9(e[k])), ...(e.ov ? [e.ov] : []), ...(e.ta != null ? [r9(e.ta)] : [])]);
   /* ---------- Mũi tên kích thước ----------
      st.dimblk: 'closed' (tam giác đặc), 'tick' (gạch xiên DIMTSZ) hoặc tên khối mũi tên: khối chuẩn của AutoCAD (_Dot, _Open30…) hay khối riêng
      trong bản vẽ; st.dimblk1 / dimblk2: hai đầu khác nhau (DIMSAH). Hình khối theo đơn vị: điểm chạm ở gốc, thân về phía −X. */
@@ -458,25 +467,26 @@
    *  không theo con trỏ, chữ nằm giữa nếu vừa. g.tm, g.tu: mã 11 (chữ theo con trỏ: điểm trên đường kích thước, không phải tâm chữ) và cờ 128 (chữ do người dùng đặt). DIMTIX: chữ ở trong (cách vừa nhất: luôn ra ngoài, như AutoCAD). DIMTIH / DIMTOH: chữ ở trong / ở ngoài nằm ngang. */
   const radialGeom = (e, st, s, { g, asz, gap, th, tick, full, cut, arrow }) => {
     const r = e.r, dia = e.dt === 'diameter', v = G.sub(e.tp, e.c), d = G.len(v), u = d > 1e-9 ? G.mul(v, 1 / d) : { x: 1, y: 0 }, nu = G.mul(u, -1), at = (t) => G.add(e.c, G.mul(u, t));
-    const A = tick ? 2 * asz : asz, FU = full[1] && (!dia || full[0]), tad = +st.dimtad, tofl = +st.dimtofl, tix = +st.dimtix, tm = +st.dimtmove, fit = +st.dimatfit;
-    const w = E.dimTextWidth(e, st, s, th), W = w + 2 * gap, hz = Math.abs(u.y) < 1e-6, tih = +st.dimtih && !hz, toh = +st.dimtoh && !hz, hook = Math.abs(u.y) > Math.sin(PI / 12); // đường tâm nghiêng dưới 15°: không có đoạn ngang
+    const A = tick ? 2 * asz : asz, FU = full[1] && (!dia || full[0]), RT = e.ta != null, TA = RT ? e.ta : 0, tad = RT ? 0 : +st.dimtad, tofl = +st.dimtofl, tix = +st.dimtix, tm = +st.dimtmove, fit = +st.dimatfit;
+    const w = E.dimTextWidth(e, st, s, th), W = w + 2 * gap, hz = Math.abs(u.y) < 1e-6, tih = RT || (+st.dimtih && !hz), toh = RT || (+st.dimtoh && !hz), hook = Math.abs(u.y) > Math.sin(PI / 12); // đường tâm nghiêng dưới 15°: không có đoạn ngang
     const hd = { x: u.x > 1e-7 || (u.x > -1e-7 && u.y > 0) ? 1 : -1, y: 0 }, rr = readable(Math.atan2(u.y, u.x)), up = { x: -Math.sin(rr.r), y: Math.cos(rr.r) }, UP = { x: 0, y: 1 };
     const ln = (a, b) => { if (b - a > 1e-9) g.lines.push([at(a), at(b)]); }, seg = (a, b) => g.lines.push([a, b]), put = (p, rot, va) => g.texts.push({ p, rot, s, h: th, ha: 1, va });
     const lift = (p, n) => G.add(p, G.mul(n, tad === 4 ? -gap - th : gap)), lo = dia ? -r : 0, c1 = Math.min(cut[1], r), c0 = dia ? Math.min(cut[0], r) : 0;
     const along = (t) => { if (tad) put(lift(at(t), up), rr.r, 0); else put(at(t), rr.r, 2); }; // chữ dọc theo đường kích thước, tâm ở t
     const level = (t, dir, on) => { // chữ nằm ngang, nối từ điểm t: on: nằm trên đoạn ngang (2: đường tâm gần ngang thì không vẽ đoạn này); 0: đứng sau đoạn ngang dài bằng mũi tên
       const k = at(t); g.tm = hook ? G.add(k, G.mul(dir, W / 2 + (on ? 0 : A))) : k; if (on) { if (hook || on === 1) seg(k, G.add(k, G.mul(dir, w + gap))); put(lift(G.add(k, G.mul(dir, W / 2)), UP), 0, 0); return; }
-      const q = hook ? G.add(k, G.mul(dir, A)) : k; if (hook) seg(k, q); put(G.add(q, G.mul(dir, W / 2)), 0, 2);
+      if (RT && dir.near) { g.tm = G.add(k, G.mul(dir, dir.near / 2)); put(g.tm, TA, 2); return; } // chữ xoay, DIMATFIT 0–2: không có đoạn ngang
+      const q = hook ? G.add(k, G.mul(dir, A)) : k; if (hook) seg(k, q); put(G.add(q, G.mul(dir, W / 2)), TA, 2);
     };
     const inA = () => { arrow(at(r), u, 1); if (dia) arrow(at(-r), nu, 0); }, outA = () => arrow(at(r), nu, 1);
     const far = (z) => { if (dia) { arrow(at(-r), u, 0); ln(-z, -r - cut[0]); } }; // mũi tên phía bên kia, lật ra ngoài
     if (tm === 2) { // chữ để tự do, không đường dẫn
       const x0 = d - W / 2, x1 = d + W / 2, all = x0 <= lo && x1 >= r, on = (a, b) => x1 > a && x0 < b, out = !all && !FU && (on(dia ? r - A : r, r + gap) || on(dia ? lo - gap : lo, lo + A));
       if (out) { outA(); ln(r + cut[1], r + 2 * A); far(r + 2 * A); ln(lo, r); } else { inA(); if (all || x0 >= r) ln(lo + c0, r - c1); else { ln(lo + c0, x0); ln(x1, r - c1); } }
-      g.tm = e.tp; g.tu = true; put(e.tp, (d > r ? toh : tih) ? 0 : rr.r, 2); return;
+      g.tm = e.tp; g.tu = true; put(e.tp, (d > r ? toh : tih) ? TA : rr.r, 2); return;
     }
     if (fit === 3 || tm === 1) { // chữ theo con trỏ
-      const inn = d <= r && !tix, drop = u.y < 0 && tad ? 1.02 * th : 0; // hướng xuống: chữ ngang nằm trên đoạn ngang, lùi thêm để không đè mũi tên
+      const inn = d <= r && !tix, drop = u.y < 0 && +st.dimtad ? 1.02 * th : 0; // hướng xuống: chữ ngang nằm trên đoạn ngang, lùi thêm để không đè mũi tên
       if (inn) {
         g.tu = true; arrow(at(r), u, 1); if (tih) { const K = Math.min(d, r - 2 * A - drop); ln(K, r - cut[1]); level(K, G.mul(hd, -1), 0); return; }
         const t = Math.min(d, r - 2 * A - W / 2); ln(t + (tad ? -W : W) / 2, r - cut[1]); along(t); g.tm = at(t); return;
@@ -486,17 +496,17 @@
       const t = Math.max(d0, r + 2 * A + W / 2); ln(r + cut[1], t + (tad ? W : -W) / 2); along(t); if (!tix) { g.tm = at(t); g.tu = d0 > r + 2 * A + W / 2; } return;
     }
     // DIMATFIT 0, 1, 2
-    const L = r - lo, sep = tih || !tad, Wx = tih ? Math.min(W / Math.abs(u.x), (1.045 * th + 2 * gap) / Math.abs(u.y)) : W, ge = (x) => L >= x - 1e-9 * (1 + L); // Wx: phần đường kích thước bị chữ che
+    const L = r - lo, sep = tih || !tad, ca = Math.cos(TA), sa = Math.sin(TA), Wx = tih ? Math.min(W / Math.abs(u.x * ca + u.y * sa), (1.045 * th + 2 * gap) / Math.abs(u.y * ca - u.x * sa)) : W, ge = (x) => L >= x - 1e-9 * (1 + L); // Wx: phần đường kích thước bị chữ che
     const fa = FU || ge((dia ? 2 : 1) * A + 2 * gap), both = sep ? ge(Wx + (FU ? 0 : dia ? 2 * A + 2 * gap : 3 * A)) : ge(W) && fa, semi = !both && sep && !dia && !FU && ge(Wx + A + 2 * gap);
-    const tin = both || semi || !!tix || (fit === 1 && ge(tih && !FU ? Wx + A + 2 * gap : Wx)), ain = both || (!semi && (tin ? FU : fit === 2 && fa));
+    const tin = both || semi || !!tix || (fit === 1 && ge(tih && !FU && !RT ? Wx + A + 2 * gap : Wx)), ain = both || (!semi && (tin ? FU : fit === 2 && fa));
     if (tin) {
       const t = dia ? 0 : ((both && !FU) || semi ? r - A : r) / 2, a = lo + (ain ? c0 : 0), b = r - (ain ? c1 : 0);
       if (ain) inA(); else { outA(); ln(r + cut[1], r + 2 * A); far(r + 2 * A); }
       if (ain || tofl) { if (sep) { ln(a, Math.max(a, t - Wx / 2)); ln(Math.min(b, t + Wx / 2), b); } else ln(a, b); }
-      if (tih) put(at(t), 0, 2); else along(t); return;
+      if (tih) put(at(t), TA, 2); else along(t); return;
     }
     if (ain) { inA(); ln(lo + c0, r - c1); } else { outA(); if (tofl) { ln(lo, r); far(r + (FU ? A : 2 * A)); } }
-    const K = r + (ain ? A : 2 * A), k0 = r + (ain ? 0 : cut[1]); if (toh) { ln(k0, K); level(K, hd, tad ? 2 : 0); } else { ln(k0, K + (tad ? W : 0)); along(K + W / 2); }
+    const K = r + (ain ? A : 2 * A), k0 = r + (ain ? 0 : cut[1]); if (toh) { ln(k0, K); level(K, RT ? { x: hd.x, y: 0, near: Wx } : hd, tad ? 2 : 0); } else { ln(k0, K + (tad ? W : 0)); along(K + W / 2); }
     delete g.tm; // tâm chữ
   };
   /** Điểm đặt chữ (tp) của kích thước bán kính, đường kính đọc từ tệp: ở hướng tâm → pc sao cho chữ dựng lại nằm đúng tại q (mã 11) */
@@ -537,18 +547,18 @@
         g.lines.push([G.sub(tip, G.mul(t, asz / 2)), G.add(tip, G.mul(t, asz / 2))]);
       } else putArrow(g, q, asz, tip, dir);
     };
-    const s = E.dimText(e, st), tad = +st.dimtad;
+    const s = E.dimText(e, st), tad = +st.dimtad, RT = e.ta != null, TA = RT ? e.ta : 0, ct = Math.cos(TA), sat = Math.sin(TA); // e.ta: góc chữ riêng (mã 53, góc tuyệt đối): chữ nằm giữa đường kích thước, không theo DIMTAD
     // DIMTIH / DIMTOH (chữ ở trong / ở ngoài nằm ngang). flat: ô chữ nằm ngang (rộng W, cao HH) chiếm bao nhiêu trên đường hướng d; b: bề dài cần có để chữ vừa, x: phần đường bị chữ che
     const HH = 1.022 * th + 2 * gap, sgn = (x, y) => (x > 1e-7 || (x > -1e-7 && y > 0) ? 1 : -1);
-    const flat = (d, W) => { const c = Math.abs(d.x), q = Math.abs(d.y); return { b: W * c + HH * q, x: Math.min(c > 1e-9 ? W / c : Infinity, q > 1e-9 ? HH / q : Infinity) }; };
+    const flat = (d, W) => { const c = Math.abs(d.x * ct + d.y * sat), q = Math.abs(d.y * ct - d.x * sat); return { b: W * c + HH * q, x: Math.min(c > 1e-9 ? W / c : Infinity, q > 1e-9 ? HH / q : Infinity) }; };
     // chữ nối từ điểm k theo hướng d (up: phía trên chữ): DIMTAD khác 0: nằm trên đoạn dài hk + len (len 0: không vẽ), chữ cách k một đoạn hk; DIMTAD 0: đứng sau đoạn dài hk
     const land = (k, d, up, rot, W, hk, len) => {
-      const q = G.add(k, G.mul(d, hk)), c = G.add(q, G.mul(d, W / 2)); if (tad ? len : hk) g.lines.push([k, tad ? G.add(k, G.mul(d, hk + len)) : q]);
+      const q = G.add(k, G.mul(d, hk)), c = G.add(q, G.mul(d, W / 2)); if (RT) { if (hk) g.lines.push([k, q]); g.texts.push({ p: c, rot: TA, s, h: th, ha: 1, va: 2 }); return; } if (tad ? len : hk) g.lines.push([k, tad ? G.add(k, G.mul(d, hk + len)) : q]);
       g.texts.push(tad ? { p: G.add(c, G.mul(up, tad === 4 ? -gap - th : gap)), rot, s, h: th, ha: 1, va: 0 } : { p: c, rot, s, h: th, ha: 1, va: 2 });
     };
     // DIMJUST 3, 4: chữ dọc theo đường gióng (tới điểm d trên đường kích thước, hướng w), ở phía ngược chiều đọc ur của đường kích thước; đường gióng kéo dài hết chữ
     const J = e.tp ? 0 : +st.dimjust, sideText = (d, w, ur, W, x1) => {
-      const q = readable(Math.atan2(w.y, w.x)).r, U = { x: -Math.sin(q), y: Math.cos(q) }, c = G.add(d, G.mul(w, exe + W / 2)); if (!tad) { g.texts.push({ p: c, rot: q, s, h: th, ha: 1, va: 2 }); return; }
+      const q = readable(Math.atan2(w.y, w.x)).r, U = { x: -Math.sin(q), y: Math.cos(q) }, c = G.add(d, G.mul(w, exe + W / 2)); if (!tad || RT) { g.texts.push({ p: c, rot: RT ? TA : q, s, h: th, ha: 1, va: 2 }); return; }
       ext(G.add(d, G.mul(w, exe)), G.add(d, G.mul(w, x1))); const below = (G.dot(U, ur) > 0) !== (tad === 4); g.texts.push({ p: G.add(c, G.mul(U, below ? -gap - 1.02 * th : gap)), rot: q, s, h: th, ha: 1, va: 0 });
     };
     if (e.dt === 'linear' || e.dt === 'aligned') {
@@ -563,36 +573,48 @@
       const u1 = meas > 1e-9 ? G.norm(G.sub(d1, d2)) : G.mul(u, -1);
       const v = G.mul(u1, -1), at = (t) => G.add(d1, G.mul(v, t)); // at(t): điểm trên đường kích thước, t tính từ đường gióng thứ nhất
       const rr = readable(Math.atan2(u.y, u.x)); const up = { x: -Math.sin(rr.r), y: Math.cos(rr.r) };
-      const W = E.dimTextWidth(e, st, s, th) + 2 * gap, FU = full[0] && full[1], tm = +st.dimtmove, hz = Math.abs(v.y) < 1e-6, tih = +st.dimtih && !hz, toh = +st.dimtoh && !hz; // đường kích thước nằm ngang: chữ vốn đã ngang
+      const W = E.dimTextWidth(e, st, s, th) + 2 * gap, FU = full[0] && full[1], tm = +st.dimtmove, hz = Math.abs(v.y) < 1e-6, tih = RT || (+st.dimtih && !hz), toh = RT || (+st.dimtoh && !hz); // đường kích thước nằm ngang: chữ vốn đã ngang
       const fl = flat(v, W), Wx = tih ? fl.x : W, sep = tih || !tad, F = dimFit(st, meas, tih ? fl.b : W, asz, 2 * gap, FU, sep, Wx + 2 * gap);
-      const af = FU || meas >= 2 * asz + 2 * gap - 1e-9 * (1 + meas), J3 = J === 3 || J === 4, back = J === 1; if (J3) { F.t = true; F.a = af; }
+      const af = FU || meas >= 2 * asz + 2 * gap - 1e-9 * (1 + meas), J3 = J === 3 || J === 4, SD = J3 ? [0, 0] : [+st.dimsd1 ? 1 : 0, +st.dimsd2 ? 1 : 0], sd = SD[0] || SD[1], back = SD[1] ? J !== 1 : J === 1; if (J3) { F.t = true; F.a = af; }
       const off = F.a && !tick ? asz : 2 * asz; let tc = F.t || tm ? meas / 2 : back ? -off - W / 2 : meas + off + W / 2, brk = sep && F.t && !J3, lvl = F.t ? tih : toh; // lvl: chữ nằm ngang; tc: tâm chữ dọc đường kích thước
       let lo = 0, hi = meas; if (!F.t && !tm) { const x = off + (tad && !toh ? W : 0); if (back) lo = -x; else hi = meas + x; } // đường kích thước kéo ra ngoài tới hết chữ
-      if (F.t && (J === 1 || J === 2)) { const x = Math.min(meas / 2, (tick ? 2 * asz : asz) + gap + Wx / 2); tc = J === 1 ? x : meas - x; } // DIMJUST 1, 2: cạnh đường gióng thứ nhất, thứ hai
+      if (F.t && (J === 1 || J === 2)) { const x = Math.min(meas / 2, (tick ? 2 * asz : asz) + (sd && !sep ? 0 : gap) + Wx / 2); tc = J === 1 ? x : meas - x; } // DIMJUST 1, 2: cạnh đường gióng thứ nhất, thứ hai
+      let pos = F.t ? 0 : 3, open = sep; // pos: chữ đặt tay nằm trên đường kích thước (0), cùng hàng ở ngoài (1), nơi khác (2); 3: chữ tự ra ngoài. open: đường kích thước chừa chỗ chữ
       let place = null; // chữ đặt tay (e.tp: điểm người dùng chỉ, mã 11): vẽ chữ sau khi vẽ đường kích thước
+      const tilt = (k, X, hk) => { const w = (W - 2 * gap) / 2 * X.x; g.lines.push([k, G.add(k, G.mul(X, tad ? hk + W : hk))]); g.texts.push({ p: { x: k.x + X.x * (hk + gap) + w * ct, y: k.y + w * sat }, rot: TA, s, h: th, ha: 1, va: 2 }); }; // chữ xoay ở cuối đường dẫn: quay quanh mép chữ phía đường dẫn
       if (e.tp) { // như AutoCAD 2027. DIMTMOVE 0: đường kích thước đi theo chữ; 1: chữ rời đường kích thước thì có đường dẫn; 2: chữ để tự do
         const q = G.sub(e.tp, d1), y = G.dot(q, up); tc = G.dot(q, v); const inn = tc >= 0 && tc <= meas, over = !tad || tm === 2; F.t = true; F.a = af; lvl = inn ? tih : toh; brk = false; lo = 0; hi = meas;
-        const w2 = (lvl ? fl.x : W) / 2, on = tm === 2 ? Math.abs(y) < HH / 2 : !tm || Math.abs(y) <= asz + gap; g.tm = e.tp; g.tu = true;
-        const put = (p, l) => g.texts.push(tad && !l && tm !== 2 ? { p: G.add(p, G.mul(up, tad === 4 ? -gap - th : gap)), rot: rr.r, s, h: th, ha: 1, va: 0 } : { p, rot: l ? 0 : rr.r, s, h: th, ha: 1, va: 2 });
+        const w2 = (lvl ? fl.x : W) / 2, on = tm === 2 ? Math.abs(y) < HH / 2 : !tm || Math.abs(y) <= asz + gap; g.tm = e.tp; g.tu = true; pos = !on ? 2 : inn ? 0 : 1; open = (over || lvl) && (!tm || Math.abs(y) < HH / 2);
+        const put = (p, l) => g.texts.push(tad && !l && tm !== 2 ? { p: G.add(p, G.mul(up, tad === 4 ? -gap - th : gap)), rot: rr.r, s, h: th, ha: 1, va: 0 } : { p, rot: l ? TA : rr.r, s, h: th, ha: 1, va: 2 });
         if (inn && on) {
           if ((over || lvl) && (!tm || Math.abs(y) < HH / 2)) { if (!FU && (tc - w2 < asz - 1e-9 || tc + w2 > meas - asz + 1e-9)) F.a = false; brk = tc - w2 >= 0 && tc + w2 <= meas && (!tm || F.a); if (tick && !brk) { g.lines.push([at(0), at(-2 * asz)], [at(meas), at(meas + 2 * asz)]); } }
           const p = tm ? e.tp : at(tc); place = () => put(p, lvl);
         } else if (tm === 2) place = () => put(e.tp, lvl);
         else if (on) { // chữ ở ngoài, cùng hàng: đường kích thước kéo tới chữ; chữ không lấn vào mũi tên
           const sg = tc < 0 ? -1 : 1, t0 = sg < 0 ? 0 : meas; if (!FU && +st.dimatfit < 2) F.a = false;
-          const o2 = F.a && !tick ? asz : 2 * asz, hook = Math.abs(v.y) > Math.sin(Math.PI / 12), hk = tad || !hook ? 0 : asz, half = toh ? (hk + W / 2) * Math.abs(v.x) : W / 2, x = Math.max((tc - t0) * sg, o2 + half);
-          const K = t0 + sg * (toh ? x - half : x + (tad ? W : -W) / 2); if (sg < 0) lo = Math.min(0, K); else hi = Math.max(meas, K); tc = t0 + sg * x;
-          place = toh ? () => { land(at(K), { x: sgn(v.x * sg, v.y * sg), y: 0 }, { x: 0, y: 1 }, 0, W, hk, hook ? W - gap : 0); g.tm = G.add(at(K), { x: sgn(v.x * sg, v.y * sg) * (hk + W / 2), y: 0 }); } : () => { put(at(tc), false); g.tm = at(tc); };
+          const o2 = F.a && !tick ? asz : 2 * asz, hook = Math.abs(v.y) > Math.sin(Math.PI / 12), hk = tad || !hook ? 0 : asz, Xh = { x: sgn(v.x * sg, v.y * sg), y: 0 }, hr = RT && !tm && +st.dimtoh && hook ? asz : 0, fr = RT ? (tm ? W / 2 : (hr + (hr ? flat(Xh, W).x : fl.x) / 2) * Math.abs(v.x)) : 0, half = RT ? (tm ? fl.x / 2 : fr) : toh ? (hk + W / 2) * Math.abs(v.x) : W / 2, x = Math.max((tc - t0) * sg, o2 + half);
+          const K = t0 + sg * (RT ? x - fr : toh ? x - half : x + (tad ? W : -W) / 2); if (sg < 0) lo = Math.min(0, K); else hi = Math.max(meas, K); tc = t0 + sg * x;
+          place = RT ? () => { const k = at(K), q = G.add(k, G.mul(Xh, hr)); if (hr) g.lines.push([k, q]); g.tm = tm ? at(tc) : G.add(q, G.mul(Xh, (hr ? flat(Xh, W).x : fl.x) / 2)); put(g.tm, true); } : toh ? () => { land(at(K), { x: sgn(v.x * sg, v.y * sg), y: 0 }, { x: 0, y: 1 }, 0, W, hk, hook ? W - gap : 0); g.tm = G.add(at(K), { x: sgn(v.x * sg, v.y * sg) * (hk + W / 2), y: 0 }); } : () => { put(at(tc), false); g.tm = at(tc); };
         } else { // đường dẫn từ giữa đường kích thước tới chữ
-          const M = at(meas / 2), d = G.sub(e.tp, M), X = toh ? { x: d.x > -1e-9 ? 1 : -1, y: 0 } : G.mul({ x: Math.cos(rr.r), y: Math.sin(rr.r) }, d.x * Math.cos(rr.r) + d.y * Math.sin(rr.r) > -1e-9 ? 1 : -1), hk = tad ? 0 : 2 * gap, k0 = G.sub(e.tp, G.mul(X, gap + hk));
-          place = () => { g.lines.push([M, k0]); land(k0, X, toh ? { x: 0, y: 1 } : up, toh ? 0 : rr.r, W, hk, W); };
+          const M = at(meas / 2), d = G.sub(e.tp, M), X = toh || RT ? { x: d.x > -1e-9 ? 1 : -1, y: 0 } : G.mul({ x: Math.cos(rr.r), y: Math.sin(rr.r) }, d.x * Math.cos(rr.r) + d.y * Math.sin(rr.r) > -1e-9 ? 1 : -1), hk = tad ? 0 : 2 * gap, k0 = G.sub(e.tp, G.mul(X, gap + hk));
+          place = () => { g.lines.push([M, k0]); if (RT) tilt(k0, X, hk); else land(k0, X, toh ? { x: 0, y: 1 } : up, toh ? 0 : rr.r, W, hk, W); };
         }
       }
+      // DIMSD1, DIMSD2: chỉ còn nửa đường kích thước phía mũi tên kia, tới sát chữ (đo từ AutoCAD 2027). Tính như thể nửa còn lại ở cuối (t = meas), nửa kia thì đối xứng
+      const half1 = () => {
+        const R = !!SD[0], w2 = (lvl ? fl.x : W) / 2, c = cut[R ? 1 : 0], x0 = R ? tc - w2 : meas - tc - w2, x1 = x0 + 2 * w2, H = R ? hi : meas - lo, L = R ? lo : meas - hi, D = R ? d2 : d1, nd = R ? u1 : v; // nd: từ mũi tên vào giữa
+        const put = (a, b) => { if (b - a > 1e-9) g.lines.push(R ? [at(a), at(b)] : [at(meas - b), at(meas - a)]); }, own = x0 + w2 > meas;
+        let a = pos === 0 ? (open ? x1 : x0) : tm === 1 ? 0 : (pos === 1 || (pos === 3 && !tm)) && !own ? (tm ? meas : L) : pos === 3 ? (F.a ? meas / 2 : meas) : meas - 2 * asz; if (a !== L) a = Math.max(a, 0); // chữ ở ngoài phía bị ẩn: đường kéo tới chữ; có đường dẫn: vẽ cả đường
+        if (F.a) { put(a, meas - c); if (tick) g.lines.push([D, G.sub(D, G.mul(nd, exe))]); arrow(D, G.mul(nd, -1), R ? 1 : 0); }
+        else { if (!(+st.dimtix && +st.dimsoxd && !e.tp)) { put(meas + c, meas + 2 * asz); arrow(D, nd, R ? 1 : 0); } if (!(pos === 0 && open)) put(a, meas); }
+        if (H > meas) put(meas, H);
+      };
       const dl = (a, b, inner) => { // đoạn đường kích thước, chừa chỗ chữ khi chữ nằm trên đường; chữ che hết thì vẽ cả đoạn
         if (b - a < 1e-9) return; const w2 = (lvl ? fl.x : W) / 2, x0 = tc - w2, x1 = tc + w2; if (!brk || !inner || x1 <= a || x0 >= b || (x0 <= a && x1 >= b)) { g.lines.push([at(a), at(b)]); return; }
         if (x0 - a > 1e-9) g.lines.push([at(a), at(x0)]); if (b - x1 > 1e-9) g.lines.push([at(x1), at(b)]);
       };
-      if (F.a) {
+      if (sd) { if (!(SD[0] && SD[1])) half1(); }
+      else if (F.a) {
         dl(cut[0], meas - cut[1], true); if (hi > meas) dl(meas, hi); if (lo < 0) dl(lo, 0);
         if (tick) { g.lines.push([G.add(d1, G.mul(u1, exe)), d1], [d2, G.sub(d2, G.mul(u1, exe))]); }
         arrow(d1, u1, 0); arrow(d2, G.mul(u1, -1), 1);
@@ -601,19 +623,23 @@
         if (!bare0) { dl(Math.min(-2 * asz, lo), -cut[0]); dl(meas + cut[1], Math.max(meas + 2 * asz, hi)); arrow(d1, v, 0); arrow(d2, u1, 1); }
         if (+st.dimtofl || bare0) dl(0, meas, true); // DIMTOFL 0: giữa hai đường gióng để trống
       }
-      if (tick && sep && F.t && !e.tp && !J3 && !+st.dimsoxd && meas < Wx + 2 * gap) { dl(-2 * asz, 0); dl(meas, meas + 2 * asz); }
+      if (tick && sep && F.t && !e.tp && !J3 && !sd && !+st.dimsoxd && meas < Wx + 2 * gap) { dl(-2 * asz, 0); dl(meas, meas + 2 * asz); }
       if (place) place();
       else if (J3) { const d = J === 3 ? d1 : d2, w = G.sub(d, J === 3 ? e.p1 : e.p2); sideText(d, G.len(w) > 1e-9 ? G.norm(w) : up, { x: Math.cos(rr.r), y: Math.sin(rr.r) }, W, exe + W); }
       else if (!F.t && tm) { // DIMTMOVE 1: chữ có đường dẫn; 2: chữ nằm trên, không đường dẫn. Chữ ở phía con trỏ; phía dưới chữ thì lùi thêm một chiều cao chữ
-        const H = +st.dimtoh, side = G.dot(G.sub(e.p3, e.p1), up) < -1e-9 ? -1 : 1, D0 = (H ? exe + 0.5 * gap + 1.022 * th : exe + 1.5 * gap + 0.51 * th) + (side < 0 ? 1.022 * th : 0), D = Math.max(asz, D0);
-        const N = G.mul(up, side), M = at(meas / 2), m = G.add(M, G.mul(N, D)), rd = H ? { x: sgn(N.x, 1), y: 0 } : { x: Math.cos(rr.r), y: Math.sin(rr.r) }, U = H ? { x: 0, y: 1 } : up, rot = H ? 0 : rr.r;
+        const H = +st.dimtoh || RT, side = G.dot(G.sub(e.p3, e.p1), up) < -1e-9 ? -1 : 1, D0 = (H ? exe + 0.5 * gap + 1.022 * th : exe + 1.5 * gap + 0.51 * th) + (side < 0 ? 1.022 * th : 0), D = Math.max(asz, D0);
+        const N = G.mul(up, side), M = at(meas / 2), m = G.add(M, G.mul(N, D)), rd = H ? { x: sgn(N.x, 1), y: 0 } : { x: Math.cos(rr.r), y: Math.sin(rr.r) }, U = H ? { x: 0, y: 1 } : up, rot = H ? TA : rr.r;
         if (tm === 2) g.texts.push({ p: m, rot, s, h: th, ha: 1, va: 2 }); else {
-          const k0 = H ? m : G.add(m, G.mul(rd, 0.3 * D)), hk = tad ? 0 : 2 * gap; if (toh || D0 >= asz + gap) { g.lines.push([M, k0]); land(k0, rd, U, rot, W, hk, W); }
+          const k0 = H ? m : G.add(m, G.mul(rd, 0.3 * D)), hk = tad ? 0 : 2 * gap; if (RT) { g.lines.push([M, k0]); tilt(k0, rd, hk); } else if (toh || D0 >= asz + gap) { g.lines.push([M, k0]); land(k0, rd, U, rot, W, hk, W); }
           else { const t = G.add(k0, G.mul(rd, hk + gap)); g.texts.push(tad ? { p: G.add(t, G.mul(U, tad === 4 ? -gap - th : gap)), rot, s, h: th, ha: 1, va: 0 } : { p: t, rot, s, h: th, ha: 1, va: 2 }); } // mũi tên lớn: AutoCAD bỏ đường dẫn
         }
+      } else if (!F.t && RT) { // chữ xoay ở ngoài: luôn nối theo phương ngang; DIMTOH: thêm đoạn ngang khi đường kích thước nghiêng trên 15°
+        const h2 = +st.dimtoh && Math.abs(v.y) > Math.sin(Math.PI / 12), X = { x: back ? -sgn(v.x, v.y) : sgn(v.x, v.y), y: 0 }, k = at(back ? lo : hi), q = h2 ? G.add(k, G.mul(X, asz)) : k; if (h2) g.lines.push([k, q]);
+        g.texts.push({ p: G.add(q, G.mul(X, (h2 ? flat(X, W).x : fl.x) / 2)), rot: TA, s, h: th, ha: 1, va: 2 });
       } else if (!F.t && toh) { const hook = Math.abs(v.y) > Math.sin(Math.PI / 12); land(at(back ? lo : hi), { x: back ? -sgn(v.x, v.y) : sgn(v.x, v.y), y: 0 }, { x: 0, y: 1 }, 0, W, tad || !hook ? 0 : asz, hook ? W - gap : 0); } // nghiêng dưới 15°: không có đoạn ngang
       else if (tad && !lvl) g.texts.push({ p: G.add(at(tc), G.mul(up, tad === 4 ? -gap - th : gap)), rot: rr.r, s, h: th, ha: 1, va: 0 });
-      else g.texts.push({ p: at(tc), rot: lvl ? 0 : rr.r, s, h: th, ha: 1, va: 2 });
+      else g.texts.push({ p: at(tc), rot: lvl ? TA : rr.r, s, h: th, ha: 1, va: 2 });
+      if (SD[0] && SD[1]) g.lines.length = xl.length; // ẩn cả hai nửa: chỉ còn chữ và đường gióng
       g.defPts = [d1, d2];
     } else if (e.dt === 'radius' || e.dt === 'diameter') radialGeom(e, st, s, { g, asz, gap, th, tick, full, cut, arrow });
     else if (e.dt === 'angular') {
@@ -623,36 +649,42 @@
         if (r > dq + 1e-9 && !hide[i]) ext(G.polar(e.c, a, dq + exo), G.polar(e.c, a, r + exe));
       });
       const hf = SH.map((q, i) => (cut[i] && asz < r ? Math.asin(asz / 2 / r) : 0)); // khối mũi tên: đuôi nằm trên cung, cung cắt ngắn đúng dây cung cỡ mũi tên
-      const W = E.dimTextWidth(e, st, s, th) + 2 * gap, FU = full[0] && full[1], am = e.a1 + sw / 2, tih = +st.dimtih && Math.abs(Math.cos(am)) > 1e-6, sep = tih || !tad;
-      const Wt = sep ? (tih ? flat({ x: Math.sin(am), y: Math.cos(am) }, W).b : W) + 2 * gap : W, F = dimFit(st, r * sw, Wt, asz, 0, FU, true);
-      const J3 = J === 3 || J === 4, both = r * sw >= Wt + (FU ? 0 : 2 * asz) - 1e-9 * (1 + r * sw), hw = [0, 0]; let at = am; // hw: góc bị chữ che ở hai bên; mũi tên phải ra ngoài thì cung không ngắt; at: góc của tâm chữ
+      const W = E.dimTextWidth(e, st, s, th) + 2 * gap, FU = full[0] && full[1], am = e.a1 + sw / 2, tih = RT || (+st.dimtih && Math.abs(Math.cos(am)) > 1e-6), sep = tih || !tad;
+      const Wt = sep ? (tih ? flat({ x: -Math.sin(am), y: Math.cos(am) }, W).b : W) + 2 * gap : W, F = dimFit(st, r * sw, Wt, asz, 0, FU, true);
+      const J3 = J === 3 || J === 4, SD = J3 ? [0, 0] : [+st.dimsd1 ? 1 : 0, +st.dimsd2 ? 1 : 0], sd2 = +st.dimsd1 && +st.dimsd2, both = r * sw >= Wt + (FU ? 0 : 2 * asz) - 1e-9 * (1 + r * sw), hw = [0, 0]; let at = am; // hw: góc bị chữ che ở hai bên; mũi tên phải ra ngoài thì cung không ngắt; at: góc của tâm chữ
       const box = (P, l, rot) => { // khoảng góc của cung (tính từ am) nằm trong ô chữ tâm P; chữ dọc theo cung: chỉ xét bề rộng
         const q = G.rot(G.sub(e.c, P), { x: 0, y: 0 }, -rot), hh = l ? HH / 2 : r * 0.9, out = [], add = (t) => { const x = q.x + r * Math.cos(t), y = q.y + r * Math.sin(t); if (Math.abs(x) <= W / 2 + 1e-6 && Math.abs(y) <= hh + 1e-6) { const d = t + rot - am; out.push(Math.atan2(Math.sin(d), Math.cos(d))); } };
         for (const k of [-1, 1]) { const a = Math.acos((k * W / 2 - q.x) / r), b = Math.asin((k * hh - q.y) / r); if (a === a) { add(a); add(-a); } if (b === b) { add(b); add(Math.PI - b); } } return out.length > 1 ? [Math.min(...out), Math.max(...out)] : null;
       };
-      let place = null; const af = FU || r * sw >= 2 * asz + 2 * gap - 1e-9;
+      let place = null, away = 0, rt = r; const af = FU || r * sw >= 2 * asz + 2 * gap - 1e-9;
       const cover = (h, cutIt) => { const z = sw / 2, A0 = 2 * Math.asin(Math.min(1, asz / 2 / r)); if (!h || h[1] <= -z || h[0] >= z) return; if (!FU && (h[0] < A0 - z - 1e-9 || h[1] > z - A0 + 1e-9)) F.a = false; if (cutIt && F.a && h[0] >= -z && h[1] <= z) { hw[0] = -h[0]; hw[1] = h[1]; } }; // chữ đè lên mũi tên: mũi tên ra ngoài, cung không ngắt
       if (e.tp) { // chữ đặt tay. DIMTMOVE 0: cung đi qua chữ; 1: chữ nằm ngang, rời cung thì có đường dẫn; 2: chữ để tự do
-        const tm = +st.dimtmove, a = G.ang(e.c, e.tp), phi = Math.atan2(Math.sin(a - am), Math.cos(a - am)), inn = Math.abs(phi) <= sw / 2, rho = G.dist(e.c, e.tp), rr = readable(a - Math.PI / 2); g.tm = e.tp; g.tu = true; F.t = true; F.a = af;
-        if (!tm) { const l = inn ? +st.dimtih : +st.dimtoh, P = G.polar(e.c, a, r); if (inn) cover(box(P, l, l ? 0 : rr.r), l || !tad); place = () => g.texts.push(tad && !l ? { p: G.polar(e.c, a, r + (rr.flip ? -1 : 1) * (tad === 4 ? -gap - th : gap)), rot: rr.r, s, h: th, ha: 1, va: 0 } : { p: P, rot: l ? 0 : rr.r, s, h: th, ha: 1, va: 2 }); }
-        else if (tm === 2 || Math.abs(rho - r) <= asz + gap) { const l = tm === 1; if (l || Math.abs(rho - r) < HH / 2) cover(box(e.tp, l, l ? 0 : rr.r), true); place = () => g.texts.push({ p: e.tp, rot: l ? 0 : rr.r, s, h: th, ha: 1, va: 2 }); }
-        else place = () => { const M = G.polar(e.c, am, r), X = M.x >= e.tp.x ? 1 : -1, q = { x: e.tp.x + X * W / 2, y: e.tp.y }, k = { x: q.x + X * asz, y: q.y }; g.lines.push([M, k], [k, q]); g.texts.push({ p: e.tp, rot: 0, s, h: th, ha: 1, va: 2 }); };
+        const tm = +st.dimtmove, a = G.ang(e.c, e.tp), phi = Math.atan2(Math.sin(a - am), Math.cos(a - am)), inn = Math.abs(phi) <= sw / 2, rho = G.dist(e.c, e.tp), rr = readable(a - Math.PI / 2); g.tm = e.tp; g.tu = true; F.t = true; F.a = af; at = am + phi; if (!inn) away = 1; if (tm) rt = rho;
+        if (!tm) { const l = RT || (inn ? +st.dimtih : +st.dimtoh), P = G.polar(e.c, a, r); if (inn) cover(box(P, l, l ? TA : rr.r), l || !tad); place = () => g.texts.push(tad && !l ? { p: G.polar(e.c, a, r + (rr.flip ? -1 : 1) * (tad === 4 ? -gap - th : gap)), rot: rr.r, s, h: th, ha: 1, va: 0 } : { p: P, rot: l ? TA : rr.r, s, h: th, ha: 1, va: 2 }); }
+        else if (tm === 2 || Math.abs(rho - r) <= asz + gap) { const l = RT || tm === 1; if (l || Math.abs(rho - r) < HH / 2) cover(box(e.tp, l, l ? TA : rr.r), true); place = () => g.texts.push({ p: e.tp, rot: l ? TA : rr.r, s, h: th, ha: 1, va: 2 }); }
+        else { away = 2; place = () => { const M = G.polar(e.c, am, r), X = M.x >= e.tp.x ? 1 : -1, q = { x: e.tp.x + X * W / 2, y: e.tp.y }, k = { x: q.x + X * asz, y: q.y }; g.lines.push([M, k], [k, q]); g.texts.push({ p: e.tp, rot: TA, s, h: th, ha: 1, va: 2 }); }; }
       } else if (J3) { F.t = true; F.a = af; }
       else if (F.t && both && (J === 1 || J === 2)) { // DIMJUST 1, 2: cạnh đầu, cuối cung (AutoCAD tính từ đầu ngược chiều kim đồng hồ)
         const d = 2 * Math.asin(Math.min(1, (tick ? 0 : asz / 2) / r)) + (tih ? (Wt / 2 + gap) / r : 2 * Math.asin(Math.min(1, W / 4 / r)) + (sep ? 2 * gap / r : 0)), f = Math.max(0, sw / 2 - d) * (J === 1 ? 1 : -1); at = am + f;
-        if (sep) { const h = box(G.polar(e.c, at, r), tih, tih ? 0 : readable(at - Math.PI / 2).r); if (h) { hw[0] = -h[0]; hw[1] = h[1]; } }
+        if (sep) { const h = box(G.polar(e.c, at, r), tih, tih ? TA : readable(at - Math.PI / 2).r); if (h) { hw[0] = -h[0]; hw[1] = h[1]; } }
       } else if (sep && F.t && both) {
         if (!tih) hw[0] = hw[1] = W / 2 / r; else { // cung cắt bốn cạnh ô chữ nằm ngang
-          const o = G.polar({ x: 0, y: 0 }, am, r), hit = [Infinity, Infinity], add = (t) => { if (!(Math.abs(r * Math.cos(t) - o.x) <= W / 2 + 1e-6 && Math.abs(r * Math.sin(t) - o.y) <= HH / 2 + 1e-6)) return; const d = Math.atan2(Math.sin(t - am), Math.cos(t - am)), i = d < 0 ? 0 : 1; hit[i] = Math.min(hit[i], Math.abs(d)); };
+          const A0 = am - TA, o = G.polar({ x: 0, y: 0 }, A0, r), hit = [Infinity, Infinity], add = (t) => { if (!(Math.abs(r * Math.cos(t) - o.x) <= W / 2 + 1e-6 && Math.abs(r * Math.sin(t) - o.y) <= HH / 2 + 1e-6)) return; const d = Math.atan2(Math.sin(t - A0), Math.cos(t - A0)), i = d < 0 ? 0 : 1; hit[i] = Math.min(hit[i], Math.abs(d)); };
           for (const k of [-1, 1]) { const a = Math.acos((o.x + k * W / 2) / r), b = Math.asin((o.y + k * HH / 2) / r); add(a); add(-a); add(b); add(Math.PI - b); }
           if (hit[0] < sw / 2 && hit[1] < sw / 2) { hw[0] = hit[0]; hw[1] = hit[1]; }
         }
       }
+      if (sd2) F.t = true; const sd1 = (SD[0] || SD[1]) && F.t && F.a && away < 2; // DIMSD1, DIMSD2: AutoCAD chỉ ẩn một nửa cung khi chữ và mũi tên đều ở trong; ẩn cả hai thì chữ luôn ở trong
       const da = [2 * Math.asin(Math.min(1, asz / 2 / r)), 2 * Math.asin(Math.min(1, asz / r))]; // góc ứng với dây cung một, hai cỡ mũi tên
       const arc = (a, b) => { if (b - a > 1e-9) g.arcs.push({ c: e.c, r, a1: a, a2: b }); };
       const mid = (a, b) => { if (hw[0] || hw[1]) { arc(a, am - hw[0]); arc(am + hw[1], b); } else arc(a, b); }; // cung giữa hai đường gióng, chừa chỗ chữ
       const s1 = G.polar(e.c, e.a1, r), s2 = G.polar(e.c, e.a2, r), a2 = e.a1 + sw;
-      if (F.a) {
+      if (sd2) { /* không còn cung, mũi tên */ }
+      else if (sd1) {
+        const c = hw[0] || hw[1], w = Math.atan2(Math.sin(at - am), Math.cos(at - am)), h = c ? [hw[1], -hw[0]] : [w - W / 2 / rt, w + W / 2 / rt]; // chữ trên cung: nửa cung còn lại dài hết chữ; chữ ở ngoài: chỉ còn một đoạn sau mũi tên
+        if (SD[0]) { arc(away ? a2 - da[1] : Math.max(e.a1, am + h[0]), a2 - 2 * hf[1]); arrow(s2, { x: -Math.sin(e.a2 - hf[1]), y: Math.cos(e.a2 - hf[1]) }, 1); }
+        else { arc(e.a1 + 2 * hf[0], away ? e.a1 + da[1] : Math.min(a2, am + h[1])); arrow(s1, { x: Math.sin(e.a1 + hf[0]), y: -Math.cos(e.a1 + hf[0]) }, 0); }
+      } else if (F.a) {
         if (2 * (hf[0] + hf[1]) < sw) mid(e.a1 + 2 * hf[0], a2 - 2 * hf[1]); if (!F.t) { const z = da[tick ? 1 : 0]; if (J === 1) arc(a2, a2 + z); else arc(e.a1 - z, e.a1); }
         arrow(s1, { x: Math.sin(e.a1 + hf[0]), y: -Math.cos(e.a1 + hf[0]) }, 0);
         arrow(s2, { x: -Math.sin(e.a2 - hf[1]), y: Math.cos(e.a2 - hf[1]) }, 1);
@@ -661,14 +693,14 @@
         if (!bare0) { arc(e.a1 - da[1], e.a1 - da[0]); arc(a2 + da[0], a2 + da[1]); arrow(s1, G.sub(s1, G.polar(e.c, e.a1 - da[0], r)), 0); arrow(s2, G.sub(s2, G.polar(e.c, a2 + da[0], r)), 1); }
         if (+st.dimtofl || bare0) mid(e.a1, a2);
       }
-      if (place) place();
+      if (place) { const n = g.lines.length; place(); if (sd2) g.lines.length = n; }
       else if (J3) { const a = J === 3 ? e.a1 : a2, q = readable(am - Math.PI / 2).r; sideText(G.polar(e.c, a, r), G.polar({ x: 0, y: 0 }, a, 1), { x: Math.cos(q), y: Math.sin(q) }, W, gap + W); }
       else if (F.t) {
         const { flip } = readable(am - Math.PI / 2), rr = { r: G.normAng(at - Math.PI / 2 + (flip ? Math.PI : 0)), flip }; // chiều đọc theo giữa cung, như AutoCAD
-        g.texts.push(tad && !tih ? { p: G.polar(e.c, at, r + (rr.flip ? -gap : gap)), rot: rr.r, s, h: th, ha: 1, va: 0 } : { p: G.polar(e.c, at, r), rot: tih ? 0 : rr.r, s, h: th, ha: 1, va: 2 });
+        g.texts.push(tad && !tih ? { p: G.polar(e.c, at, r + (rr.flip ? -gap : gap)), rot: rr.r, s, h: th, ha: 1, va: 0 } : { p: G.polar(e.c, at, r), rot: tih ? TA : rr.r, s, h: th, ha: 1, va: 2 });
       } else { // chữ ra ngoài: đường thẳng tiếp tuyến với cung, phía đường gióng thứ nhất
         const J1 = J === 1, a0 = J1 ? a2 + da[F.a && !tick ? 0 : 1] : e.a1 - da[F.a && !tick ? 0 : 1], P0 = G.polar(e.c, a0, r), t = J1 ? { x: -Math.sin(a0), y: Math.cos(a0) } : { x: Math.sin(a0), y: -Math.cos(a0) }, low = Math.sin(am) <= 1e-9;
-        if (+st.dimtoh) { land(P0, { x: low !== J1 ? -1 : 1, y: 0 }, { x: 0, y: 1 }, 0, W, tick ? 2 * asz : asz, W); return g; } // chữ nằm ngang sau đoạn ngang dài bằng mũi tên
+        if (+st.dimtoh || RT) { land(P0, { x: low !== J1 ? -1 : 1, y: 0 }, { x: 0, y: 1 }, 0, W, tick ? 2 * asz : asz, W); return g; } // chữ nằm ngang sau đoạn ngang dài bằng mũi tên
         // chữ nằm phía ngoài cung; giữa cung ở nửa dưới thì AutoCAD quay chữ lại và đặt phía trong
         if (tad) g.lines.push([P0, G.add(P0, G.mul(t, W))]);
         g.texts.push({ p: G.add(G.add(P0, G.mul(t, W / 2)), G.polar({ x: 0, y: 0 }, a0, !tad ? 0 : low ? -gap : gap)), rot: G.normAng(Math.atan2(t.y, t.x) + (low !== J1 ? Math.PI : 0)), s, h: th, ha: 1, va: tad ? 0 : 2 });
@@ -681,10 +713,10 @@
    *  Màu riêng lấy từ DIMCLRD / DIMCLRE / DIMCLRT (g.cl) hoặc từ khối *D của tệp (g.lc: từng nét, .cl: từng cung, mũi tên, chữ) */
   const dimSplit = new WeakMap();
   E.dimGroups = (e, g, doc, own) => {
-    if (!g.cl && !g.hasCl) return [{ col: null, color: own, lines: g.lines, arcs: g.arcs, arrows: g.arrows, texts: g.texts }];
+    if (!g.cl && !g.hasCl) return [{ col: null, color: own, lines: g.lines, arcs: g.arcs, arrows: g.arrows, texts: g.texts, fill: g.fill }];
     let L = dimSplit.get(g); if (!L) {
       const m = new Map(), C = g.cl, of = (c) => { const k = c === 0 || c == null ? null : c === 256 ? 'BYLAYER' : c; let q = m.get(k); if (!q) { q = { col: k, lines: [], arcs: [], arrows: [], texts: [] }; m.set(k, q); } return q; }, X = C && new Set(C.xl);
-      g.lines.forEach((l, i) => of(C ? (X.has(i) ? C.e : C.d) : g.lc && g.lc[i]).lines.push(l)); for (const k of ['arcs', 'arrows', 'texts']) g[k].forEach((x) => of(C ? (k === 'texts' ? C.t : C.d) : x.cl)[k].push(x)); L = [...m.values()]; dimSplit.set(g, L);
+      g.lines.forEach((l, i) => of(C ? (X.has(i) ? C.e : C.d) : g.lc && g.lc[i]).lines.push(l)); for (const k of ['arcs', 'arrows', 'texts']) g[k].forEach((x) => of(C ? (k === 'texts' ? C.t : C.d) : x.cl)[k].push(x)); L = [...m.values()]; const T = L.find((q) => q.texts.length); if (T && g.fill) T.fill = g.fill; dimSplit.set(g, L);
     }
     const free = !doc || own === doc.paintOf(e); return L.map((q) => Object.assign({}, q, { color: q.col == null || !free || !doc ? own : doc.paintOf({ type: 'dim', layer: e.layer, color: q.col, tr: e.tr, id: e.id }) }));
   };
@@ -892,6 +924,8 @@
   let exact = false;
   E.place = (e, m) => { const o = exact; exact = true; try { return E.transform(e, m); } finally { exact = o; } };
   E.exact = () => exact;
+  /** Đối tượng nằm trong khối được chèn: như E.transform, riêng chữ kích thước có góc riêng quay theo khối */
+  let blk = false; E.inBlk = (e, m) => { if (e.ta == null) return E.transform(e, m); blk = true; try { return E.transform(e, m); } finally { blk = false; } };
   /** Loại đối tượng có chữ soi gương theo khi MIRRTEXT = 1 (đo với AutoCAD 2027; chữ kích thước luôn đọc được) */
   const MTX = new Set(['text', 'attdef', 'insert', 'mleader', 'fcf']);
   /** Phép biến đổi của lệnh MIRROR (và phá vỡ tham chiếu bị lật) theo biến MIRRTEXT, MIRRHATCH của bản vẽ */
@@ -933,7 +967,10 @@
       case 'point': e.p = T(e.p); break;
       case 'solid': e.pts = e.pts.map(T); break;
       case 'dim': {
-        const keep = e.bg && e.bsig === E.dimSig(e); // hình khối của file đi theo phép biến đổi (dời, xoay, co giãn, lật)
+        const same = e.bg && e.bsig === E.dimSig(e), turn = e.ta != null && (mir || Math.abs(Math.sin(angT(0))) > 1e-9 || Math.cos(angT(0)) < 0); // góc chữ riêng là góc tuyệt đối: AutoCAD xoay, lật kích thước thì chữ vẫn giữ góc
+        const own = exact || blk; if (turn && own) { const r = angT(e.ta); e.ta = G.normAng(mir && upright(r) !== upright(e.ta) ? r + Math.PI : r); } // trong khối: chữ quay theo khối
+        const keep = same && !(turn && !own); // hình khối của file đi theo phép biến đổi (dời, xoay, co giãn, lật)
+        if (same && !keep && e.ds && Math.abs(k - 1) > 1e-12) { e.ds = Object.assign({}, e.ds); for (const f of SIZES) if (e.ds[f]) e.ds[f] *= k; }
         if (keep) {
           const g = e.bg, P = (p) => T(p);
           const nt = (t) => { const x = E.transform({ type: 'text', p: t.p, h: t.h, rot: t.rot, text: t.s, ha: t.ha || 0, va: t.va || 0, wf: t.wf, style: t.style }, m); return Object.assign({}, t, { p: x.p, h: x.h, rot: x.rot, ha: x.ha, va: x.va }); };
@@ -956,7 +993,24 @@
   /** Độ trong suốt riêng của đối tượng, để chép sang đối tượng tạo từ nó */
   E.trp = (e) => (e.tr != null ? { tr: e.tr } : null);
   /** Chữ t trong hình của kích thước → TEXT mang thuộc tính pr */
-  E.dimTextEnt = (t, pr) => Object.assign({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, t.wf && t.wf !== 1 ? { wf: t.wf } : null, t.style ? { style: t.style } : null, pr);
+  /** Nền sau chữ kích thước (DIMTFILL 1: màu nền bản vẽ, 2: màu DIMTFILLCLR): khung chữ nới mỗi bên 1/4 cao chữ, như AutoCAD → g.fill = { pts: 4 góc, c: null | số màu } */
+  E.dimFill = (g, st) => {
+    const f = +st.dimtfill, M = CAD.MText, T = g.texts; if (!M || !T.length || !(f === 1 || f === 2)) { if (g.fill) delete g.fill; return g; }
+    const r = T[0].rot || 0, c = Math.cos(r), s = Math.sin(r), B = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const t of T) { const q = M.mask(E.dimTextEnt(t, null, { f: 1, c: 1, s: 1.25 }), CAD.curDoc); if (q) for (const P of q.polys) for (const p of P) { const x = c * p.x + s * p.y, y = c * p.y - s * p.x; B[0] = Math.min(B[0], x); B[1] = Math.min(B[1], y); B[2] = Math.max(B[2], x); B[3] = Math.max(B[3], y); } }
+    if (!(B[2] > B[0])) { delete g.fill; return g; } const at = (x, y) => ({ x: c * x - s * y, y: s * x + c * y });
+    g.fill = { pts: [at(B[0], B[1]), at(B[2], B[1]), at(B[2], B[3]), at(B[0], B[3])], c: f === 1 ? null : +st.dimtfillclr || 0 }; return g;
+  };
+  /** Kích thước có nền sau chữ (che đối tượng nằm dưới)? */
+  E.dimFilled = (doc, e) => { if (e.type !== 'dim') return false; const v = e.ov && e.ov.dimtfill; return +(v != null ? v : (E.dimSt(doc, e) || {}).dimtfill) > 0; };
+  /** Màu tô nền chữ kích thước: null = màu nền bản vẽ */
+  E.dimFillCol = (F) => (F.c == null ? null : F.c === 0 ? 'BYBLOCK' : F.c === 256 ? 'BYLAYER' : F.c);
+  /** Các chữ của một nhóm hình kích thước → TEXT; có nền: chữ đầu thành MTEXT mang nền che hết các chữ */
+  E.dimTexts = (g, pr) => g.texts.map((t, i) => {
+    if (!g.fill || i) return E.dimTextEnt(t, pr); const o = E.dimTextEnt(t, pr, g.fill.c == null ? { f: 3, c: 9, s: 1.25 } : { f: 1, c: g.fill.c, s: 1.25 });
+    if (g.texts.length > 1) o.mt.w = G.dist(g.fill.pts[0], g.fill.pts[1]) - 0.5 * t.h; return o;
+  });
+  E.dimTextEnt = (t, pr, bg) => Object.assign({ type: 'text', p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va }, t.wf && t.wf !== 1 ? { wf: t.wf } : null, t.style ? { style: t.style } : null, bg ? { mt: { s: String(t.s).replace(/[\\{}]/g, '\\$&'), w: 0, h: t.h, bg } } : null, pr);
   E.explode = (e, doc) => {
     const props = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...E.trp(e) };
     const mk = (o) => Object.assign(o, props);
@@ -970,7 +1024,7 @@
         g.lines.forEach((l) => out.push(mk({ type: 'line', p1: l[0], p2: l[1] })));
         g.arcs.forEach((a) => out.push(mk({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 })));
         g.arrows.forEach((a) => { if (a.pts) out.push(mk({ type: 'solid', pts: [a.pts[0], a.pts[1], a.pts[2], a.pts[2]] })); else dotSolids(a.c, a.r).forEach((x) => out.push(mk(x))); });
-        g.texts.forEach((t) => out.push(mk(E.dimTextEnt(t))));
+        E.dimTexts(g).forEach((t) => out.push(mk(t)));
       }
       return out;
     }

@@ -6564,6 +6564,56 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       }
     } finally { CAD.curDoc = null; }
   }
+  // 1.6.121: chữ kích thước xoay riêng (mã 53), ẩn nửa đường kích thước (DIMSD1, DIMSD2), nền chữ (DIMTFILL), DIMLFAC âm trên giấy; số đo từ AutoCAD 2027
+  {
+    console.log('— 1.6.121: xoay chữ kích thước, DIMSD1/2, DIMTFILL, DIMLFAC âm');
+    const P = (x, y) => ({ x, y }), nr = (a, b, e = 1e-3) => Math.abs(a - b) <= e, back = CAD.curDoc;
+    const mk = () => { const d = new CAD.Doc(); ctx.CAD.curDoc = d; return d; }, al = (o, L = 40, y = 0) => Object.assign({ type: 'dim', dt: 'aligned', p1: P(0, y), p2: P(L, y), p3: P(0, y + 10), layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, o);
+    const d = mk(), geo = (e) => E.dimGeom(d.add(e), d.dimStyle), len = (g) => g.lines.filter((l) => nr(l[0].y, 10) && nr(l[1].y, 10)).map((l) => [Math.min(l[0].x, l[1].x), Math.max(l[0].x, l[1].x)]).sort((a, b) => a[0] - b[0]);
+    { // góc tuyệt đối, chữ nằm giữa đường kích thước, đường chừa chỗ theo khung chữ đã xoay
+      const g = geo(al({ ta: Math.PI / 6 })), t = g.texts[0], L = len(g); ok(t.va === 2 && nr(t.p.x, 20) && nr(t.p.y, 10) && nr(t.rot, Math.PI / 6) && L.length === 2 && nr(L[0][1] + L[1][0], 40, 0.01) && L[1][0] - L[0][1] > 4, `chữ xoay 30°: nằm giữa đường, đường ngắt hai bên ${JSON.stringify(L)}`);
+      const q = geo(al({ ta: G.rad(200) })).texts[0]; ok(nr(G.normAng(q.rot), G.rad(200)), 'góc 200° giữ nguyên, không tự lật cho dễ đọc');
+      ok(geo(al({ ta: 1e-6 })).texts[0].va === 2 && geo(al({})).texts[0].va === 0, 'góc rất nhỏ khác 0 vẫn là chữ xoay; không có góc: chữ trên đường như cũ');
+    }
+    { // DIMSD1, DIMSD2
+      const a = geo(al({ ov: { dimsd1: 1 } })), b = geo(al({ ov: { dimsd2: 1 } })), c = geo(al({ ov: { dimsd1: 1, dimsd2: 1 } }));
+      ok(a.arrows.length === 1 && b.arrows.length === 1 && !c.arrows.length && !len(c).length && c.lines.length === 2 && c.texts.length === 1, 'DIMSD1 / DIMSD2 bỏ nửa đường và mũi tên bên đó; ẩn cả hai chỉ còn chữ và đường gióng');
+      ok(nr(len(a)[0][0], 17.538, 0.35) && nr(len(b)[0][1], 22.462, 0.35), `nửa còn lại kéo hết bề rộng chữ ${JSON.stringify([len(a), len(b)])}`);
+      const r = E.dimGeom({ type: 'dim', dt: 'radius', c: P(0, 0), r: 20, tp: P(30, 10), ov: { dimsd1: 1, dimsd2: 1 } }, d.dimStyle), r0 = E.dimGeom({ type: 'dim', dt: 'radius', c: P(0, 0), r: 20, tp: P(30, 10) }, d.dimStyle); ok(r.lines.length === r0.lines.length && r.arrows.length === r0.arrows.length, 'bán kính không bị DIMSD ảnh hưởng');
+    }
+    { // nền chữ
+      const g = geo(al({ ov: { dimtfill: 1, dimtad: 0 } })), F = g.fill, h = geo(al({ ta: 1, ov: { dimtfill: 2, dimtfillclr: 3 } })); ok(F && F.c == null && nr(F.pts[2].y - F.pts[0].y, 2.5 * 1.5, 0.15) && nr(F.pts[0].x + F.pts[2].x, 40, 0.05), 'DIMTFILL 1: khung chữ nới 1/4 cao chữ mỗi bên, màu nền bản vẽ');
+      ok(h.fill.c === 3 && nr(G.ang(h.fill.pts[0], h.fill.pts[1]), 1) && !geo(al({})).fill, 'DIMTFILL 2: màu DIMTFILLCLR, nền xoay theo chữ; 0: không nền');
+      const X = E.explode(d.add(al({ ov: { dimtfill: 2, dimtfillclr: 3 } })), d).find((x) => x.type === 'text'); ok(X.mt && X.mt.bg.f === 1 && X.mt.bg.c === 3 && X.mt.bg.s === 1.25 && CAD.MText.masked(X), 'EXPLODE: chữ thành MTEXT mang nền che');
+      const t = geo(al({ tol: { mode: 'dev', up: 0.1, lo: -0.2 }, ov: { dimtfill: 1 } })), w = (g) => G.dist(g.fill.pts[0], g.fill.pts[1]); ok(t.texts.length > 1 && w(t) > w(g) + 1, 'có dung sai: nền che cả cụm chữ');
+    }
+    { // DIMLFAC âm: trên giấy nhân trị tuyệt đối, trong mô hình coi như 1
+      const q = mk(); q.layouts = q.layouts && q.layouts.length ? q.layouts : [{ name: 'Layout1', w: 420, h: 297, ents: [] }]; const e = q.add(al({ ov: { dimlfac: -2.5 } })), z = Object.assign(al({ ov: { dimlfac: -2.5 } }), { id: 9001 }); q.layouts[0].ents.push(z); q.rebuildIndex(); q.emit('change');
+      const tx = (x) => E.dimText(x, E.dimVars(x, q.dimStyle)); ok(tx(e) === '40' && tx(z) === '100', `DIMLFAC -2.5: mô hình ${tx(e)}, giấy ${tx(z)}`);
+    }
+    { // ROTATE, MIRROR, SCALE: chữ giữ góc trên bản vẽ; trong khối xoay thì theo khối
+      const a = al({ ta: 0.5 }), r = E.transform(a, CAD.M.rotate(P(0, 0), 0.7)), m = E.transform(a, CAD.M.mirror(P(0, 0), P(0, 10))), s = E.transform(a, CAD.M.scale(P(0, 0), 2)); ok([r, m, s].every((x) => x.ta === 0.5), 'ROTATE, MIRROR, SCALE giữ góc chữ (đo từ AutoCAD)');
+      d.blocks.KX = { name: 'KX', base: P(0, 0), ents: [al({ ta: 0.5 })] }; const L = CAD.Blocks.expand ? CAD.Blocks.expand({ type: 'insert', name: 'KX', p: P(0, 0), rot: 0.7, sx: 1, sy: 1, layer: '0' }, d) : null; if (L) ok(L.some((x) => x.type === 'dim' && nr(x.ta, 1.2)), 'trong khối xoay: chữ quay theo khối');
+    }
+    { // đọc lại DXF, DWG, R12
+      const q = mk(); q.dimStyle = Object.assign({}, q.dimStyle, { dimsd2: 1, dimtfill: 2, dimtfillclr: 5 }); q.add(al({ ta: 0.5 })); q.add(al({ ov: { dimsd1: 1, dimsd2: 0, dimtfillclr: 0 } }, 40, 30)); q.add(al({ ta: 2, ov: { dimtfill: 1, dimlfac: -2 } }, 40, 60)); q.add({ type: 'dim', dt: 'radius', c: P(100, 0), r: 20, tp: P(130, 10), ta: 1, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 });
+      const f = (x) => { ctx.CAD.curDoc = x; return JSON.stringify([['dimsd1', 'dimsd2', 'dimtfill', 'dimtfillclr'].map((k) => +x.dimStyle[k] || 0), x.model.map((e) => { const g = E.dimGeom(e, E.dimSt(x, e)), o = e.ov || {}; return [e.ta == null ? null : +e.ta.toFixed(8), Object.keys(o).sort().map((k) => [k, o[k]]), g.fill && g.fill.c]; })]); }, w0 = f(q), s = CAD.DXF.save2018(q);
+      const rd = (b) => { const x = mk(); CAD.DXF.load(x, b); return x; }; ok(f(rd(s)) === w0, 'DXF 2018 giữ góc chữ, DIMSD, nền chữ (kiểu và ghi đè)' + (f(rd(s)) === w0 ? '' : f(rd(s)) + w0)); ctx.CAD.curDoc = q;
+      const b = rd(CAD.DWG.write(q, { version: 'AC1032' })); ok(f(b) === w0, 'DWG 2018 cũng vậy' + (f(b) === w0 ? '' : f(b) + w0)); const e = b.model[0]; ok(e.bg && e.bsig === E.dimSig(e), 'hình đọc từ khối *D dùng được ngay'); ctx.CAD.curDoc = q;
+      const r = rd(CAD.DXF.save(q)); ok(r.model[0].type === 'dim' && nr(r.model[0].ta, 0.5, 1e-6), 'R12 giữ góc chữ'); ok(/\n 69\r?\n\s*2\r?\n 70\r?\n\s*5\r?\n/.test(s) || /69\r?\n\s*2\r?\n\s*70\r?\n\s*5\r?\n/.test(s), 'DIMSTYLE: mã 70 thứ hai là DIMTFILLCLR, như AutoCAD ghi');
+      const v = CAD.DXF.save2018((() => { const x = mk(); x.add(al({})); return x; })()); ok(!/\$DIMTFILL|\$DIMSD1/.test(v), 'không dùng thì tệp không thêm mã');
+    }
+    { // lệnh
+      const run = (d, name, inp) => { ctx.CAD.curDoc = d; const out = [], cad = { doc: d, print: (m) => out.push(CAD.t(m)), prec: 4, selection: new Set(), noDialog: true, commit: (l, fn) => { d.checkpoint(l); const o = fn(); d.emit('change'); return o; } }; const g = CAD.Commands.COMMANDS[name].fn(cad); let r = g.next(), i = 0; while (!r.done && i < 40) r = g.next(inp[i++]); return out; };
+      const q = mk(), last = () => q.model[q.model.length - 1];
+      run(q, 'DIMALIGNED', [P(0, 0), P(40, 0), 'Angle', 30, 'Text', '<> A', P(20, 10)]); ok(nr(last().ta, Math.PI / 6) && last().txt === '<> A', 'DIMALIGNED: tuỳ chọn Angle, Text');
+      run(q, 'DIMLINEAR', [P(0, 0), P(40, 0), 'Angle', 90, P(20, 10)]); ok(nr(last().ta, Math.PI / 2), 'DIMLINEAR: Angle'); const id = last().id, at = { e: last(), pt: P(20, 10) };
+      run(q, 'DIMTEDIT', [at, 'Angle', 45]); ok(nr(q.get(id).ta, Math.PI / 4), 'DIMTEDIT Angle'); run(q, 'DIMTEDIT', [at, 'Home']); ok(q.get(id).ta == null, 'DIMTEDIT Home: bỏ góc riêng');
+      const ids = q.model.map((e) => e.id); run(q, 'DIMEDIT', ['Rotate', 60, ids]); ok(q.model.every((e) => nr(e.ta, Math.PI / 3)), 'DIMEDIT Rotate cho nhiều kích thước'); run(q, 'DIMEDIT', ['New', 'X<>', ids]); ok(q.model.every((e) => e.txt === 'X<>'), 'DIMEDIT New'); run(q, 'DIMEDIT', ['Home', ids]); ok(q.model.every((e) => e.ta == null), 'DIMEDIT Home');
+      const dv = (k, v) => { const r = CAD.dimVarOf(q, k, v); return r && r.v; }; ok(dv('dimsd1', '1') === 1 && dv('dimsd1', '2') == null && dv('dimtfill', '2') === 2 && dv('dimtfill', '3') == null && dv('dimtfillclr', 'BYLAYER') === 256 && dv('dimse1', '2') == null, 'DIMOVERRIDE kiểm giá trị các biến mới');
+    }
+    ctx.CAD.curDoc = back;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

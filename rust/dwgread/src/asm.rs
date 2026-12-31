@@ -1103,7 +1103,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                     (50, GV::N(num(o, K::obl).to_degrees())), (71, GV::N(num(o, K::fl))), (42, GV::N(num(o, K::ph))), (3, GV::S(st(o, K::src))), (4, GV::S(st(o, K::desc)))])),
                 "DIMSTYLE" => {
                     let mut g: G = vec![(105, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(0.0))];
-                    if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { match c { [Val::N(k), _] if matches!(*k as i32, 49 | 50 | 69 | 70 | 90 | 290 | 295) => {} [Val::N(k), Val::N(x)] => g.push((*k as i32, GV::N(*x))), [Val::N(k), Val::S(t)] => g.push((*k as i32, GV::S(s16(t, cp)))), _ => {} } } }
+                    if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { match c { [Val::N(k), _] if matches!(*k as i32, 49 | 50 | 90 | 290 | 295) => {} [Val::N(k), Val::N(x)] => g.push((*k as i32, GV::N(*x))), [Val::N(k), Val::S(t)] => g.push((*k as i32, GV::S(s16(t, cp)))), _ => {} } } }
                     if let Some(a) = garr(o, K::hs) { for (i, v) in a.iter().enumerate() { if let Val::N(x) = v { if *x != 0.0 && i < 8 { g.push((340 + i as i32, GV::S(hex(*x)))); } } } }
                     if let Some(eed) = garr(o, K::eed) { for e in eed { // biến không có mã riêng (cỡ khe DIMBREAK…) nằm ở dữ liệu mở rộng
                         let Val::O(e) = e else { continue }; let Some(an) = gn(e, K::app).and_then(|h| app_name.get(&hk(h))).cloned() else { continue }; if an != lit("ACAD_DSTYLE_DIMBREAK") { continue; }

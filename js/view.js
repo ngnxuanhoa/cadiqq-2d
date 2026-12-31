@@ -437,7 +437,7 @@
           }
           c.restore(); strokes.clear(); fills.clear(); sty.clear(); if (grid) grid.fill(0);
         };
-        const isArea = (x) => x.type === 'hatch' || x.type === 'solid' || covers(x) || (x.type === 'pline' && d.fillmode !== 0 && this.cached(x, 'wd', () => E.PW.has(x)));
+        const isArea = (x) => x.type === 'hatch' || x.type === 'solid' || covers(x) || E.dimFilled(d, x) || (x.type === 'pline' && d.fillmode !== 0 && this.cached(x, 'wd', () => E.PW.has(x)));
         const BATCH = { line: 1, circle: 1, arc: 1, pline: 1, ellipse: 1, spline: 1, region: 1, dim: 1, fcf: 1 };
         /** Gọi trước khi vẽ x: vùng tô đè lên nét đang chờ, hoặc chữ đè lên vùng tô đang chờ → vẽ những gì đang chờ ra trước */
         const before = (x, b) => { if (!order) return; const A = isArea(x), wait = BATCH[x.type] && !x.clipP; if (touch(b, A ? 3 : wait && !(x.type === 'dim' || x.type === 'fcf') ? 0 : 2)) flush(); if (wait) touch(b, A ? 3 : 1, true); };
@@ -473,7 +473,7 @@
             return;
           }
           const color = ov ? ov.color : d.paintOf(e), lt = ov ? 'CONTINUOUS' : d.ltOf(e), lw = ov ? 0 : d.lwOf(e);
-          if (fast && !ov && !e.clipP && (t === 'dim' || t === 'fcf')) {
+          if (fast && !ov && !e.clipP && (t === 'dim' || t === 'fcf') && !E.dimFilled(d, e)) {
             const g0 = this.cached(e, 'geom', () => (t === 'fcf' ? CAD.Tol.fcfGeom(e) : E.dimGeom(e, E.dimSt(d, e))));
             for (const g of E.dimGroups(e, g0, d, color)) {
             const st = this.strokeStyle(e, g.color, 'CONTINUOUS', lw); const path = bucket(st);
@@ -768,6 +768,7 @@
             else { c.moveTo(a.pts[0].x, a.pts[0].y); c.lineTo(a.pts[1].x, a.pts[1].y); c.lineTo(a.pts[2].x, a.pts[2].y); c.closePath(); }
             if (this.doc.fillmode === 0) c.stroke(); else c.fill();
           }
+          if (g.fill) { const F = g.fill, k = E.dimFillCol(F), own = color0 === this.doc.paintOf(e); c.fillStyle = k == null ? (this.doc.curLayout() ? '#ffffff' : this.bg) : this.strokeStyle(e, k === 'BYBLOCK' || !own ? color0 : this.doc.paintOf({ type: 'dim', layer: e.layer, color: k, tr: e.tr, id: e.id }), 'CONTINUOUS', 0).color; c.beginPath(); F.pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); c.fill(); c.fillStyle = color; } // nền chữ (DIMTFILL)
           for (const t of g.texts) this.drawText({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style }, color);
           }
           break;
@@ -996,6 +997,7 @@
           g.lines.forEach((l) => out.push(`<polyline points="${l.map(tx).join(' ')}" ${s2}/>`));
           g.arcs.forEach((a) => out.push(`<polyline points="${E.arcPts(a.c, a.r, a.a1, a.a2).map(tx).join(' ')}" ${s2}/>`));
           g.arrows.forEach((a) => out.push(`<polygon points="${(a.pts || E.arcPts(a.c, a.r, 0, 0, true)).map(tx).join(' ')}" ${thinFill}/>`));
+          if (g.fill) { const k = E.dimFillCol(g.fill); out.push(`<path fill="${k == null ? '#ffffff' : d.colorOf({ type: 'dim', layer: e.layer, id: e.id, color: k === 'BYBLOCK' ? e.color : k })}" d="M${g.fill.pts.map(tx).join(' L')} Z"/>`); }
           g.texts.forEach((t) => out.push(textSvg({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va, wf: t.wf, style: t.style, pw: lwMM(e) }, col))); } }
           return;
         }

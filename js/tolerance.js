@@ -160,8 +160,8 @@
   };
   E.dimGeom = (e, st0) => {
     const g = base.dimGeom(e, st0);
-    if (!e.tol || !e.tol.mode || e.tol.mode === 'none' || !g.texts.length || g === e.bg) return g; // hình đọc từ khối *D của tệp đã có sẵn chữ dung sai
     const st = E.dimVars(e, st0);
+    if (!e.tol || !e.tol.mode || e.tol.mode === 'none' || !g.texts.length || g === e.bg) return E.dimFill(g, st); // hình đọc từ khối *D của tệp đã có sẵn chữ dung sai
     const k = st.dimscale || 1, th = st.dimtxt * k, h2 = th * (st.dimtfac || 0.7), gap = st.dimgap * k;
     const t0 = g.texts[0]; const P = tolParts(e, st);
     const stack = P.up != null;
@@ -189,7 +189,7 @@
       for (let q = 0; q < 4; q++) g.lines.push([c[q], c[(q + 1) % 4]]);
     }
     g.texts.splice(0, 1, ...out);
-    return g;
+    return E.dimFill(g, st);
   };
 
   /* ================== Khung dung sai hình học (Feature Control Frame) ================== */
