@@ -506,6 +506,17 @@
     }
     put(); ktree.set(ents, T);
   }
+  /** Điểm chèn của các tham chiếu con đang hiện trong tham chiếu e (mọi tầng, toạ độ bản vẽ; tối đa 5000), để bắt điểm */
+  const subPts = new WeakMap(), subOf = new WeakMap(); // tham chiếu → { sig, L }; danh sách đối tượng của khối → các tham chiếu con trong đó
+  function subIns(e, doc) {
+    const d = docOf(doc), sig = expSig(e, d, true), c = subPts.get(e); if (c && c.sig === sig) return c.L;
+    const L = [], walk = (x, up, clips, lay, dep) => {
+      const blk = blockOf(x, d); if (!blk || dep > 16) return; const m0 = insMatrix(x, blk), m = up ? M.mul(up, m0) : m0, list = dynEnts(blk, x, d); if (x.clip && CAD.XClip.active(x.clip)) clips = [...clips, CAD.XClip.region(x.clip, m)];
+      let I = subOf.get(list); if (!I || I.n !== list.length || I.v !== d.blockVer) subOf.set(list, I = { n: list.length, v: d.blockVer, L: list.filter((y) => y.type === 'insert') });
+      for (const y of I.L) { if (L.length >= 5000) return; const l = !y.layer || y.layer === '0' ? lay : y.layer; if (!d.isVisible(Object.assign({}, y, { layer: l }))) continue; const p = M.apply(m, y.p); if (clips.length && !CAD.XClip.keepsAll(clips, p)) continue; L.push(p); walk(y, m, clips, l, dep + 1); }
+    };
+    walk(e, null, [], e.layer, 0); subPts.set(e, { sig, L }); return L;
+  }
   const kidsStep = (e, j, until) => { const u = SL.until; SL.until = until; let ok = false; try { do ok = j.g.next().done; while (!ok && !until); return ok; } catch (z) { kpend.delete(e); throw z; } finally { SL.until = u; } };
   function kidsNear(e, doc, box, until = 0) {
     const d = docOf(doc); if (!blockOf(e, d)) return []; const sig = expSig(e, d, true); let c = cache.get(e);
@@ -987,7 +998,7 @@
   /** Bảng → CSV (RFC 4180, có BOM UTF-8 để Excel đọc đúng tiếng Việt) */
   const toCSV = (t, sep = ',') => '\uFEFF' + [t.cols, ...t.rows].map((r) => r.map((v) => { const s = String(v == null ? '' : v); return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(sep)).join('\r\n') + '\r\n';
 
-  CAD.Blocks = { kidsNear, kidsWork, _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, expandL, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
+  CAD.Blocks = { subIns, kidsNear, kidsWork, _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, expandL, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
     lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

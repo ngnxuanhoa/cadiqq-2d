@@ -6431,6 +6431,49 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     } finally { run.infer = false; }
     CAD.curDoc = null;
   }
+  // 1.6.117: thiết lập ràng buộc (CONSTRAINTSETTINGS), FILLET bán kính 0, bắt điểm chèn khối con
+  {
+    console.log('— 1.6.117: thiết lập ràng buộc, FILLET bán kính 0, bắt điểm chèn khối con');
+    const K = CAD.Cons, V = CAD.Commands.vars, P = (x, y, k) => (k ? { x, y, k } : { x, y }), mk = () => { const d = new CAD.Doc(); CAD.curDoc = d; return d; }, ln = (d, a, b, c, e) => d.add({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), ci = (d, x, y, r) => d.add({ type: 'circle', layer: '0', c: P(x, y), r });
+    const ks = (d) => (d.cons || []).map((c) => c.k).sort().join(), all = (d) => JSON.stringify(d.cons || []), set = (o) => { CAD.vars.cset = K.cleanSet(o); }, old = [V.filletR, V.chamferD1, V.chamferD2];
+    try {
+      { // giá trị lạ
+        const o = K.cleanSet({ inf: ['co', 'xx', 'eq'], auto: 'a', ord: ['ver', 'ver', 'zz', 'co'], tolD: -1, tolA: 'x', perPt: 1 }); ok(o.inf.join() === 'co' && o.auto.join() === 'eq' && o.ord.join() === 'ver,co,col,par,per,tan,conc,hor,eq' && o.tolD === 0.05 && o.tolA === 1 && o.tanPt && !o.perPt, `lọc giá trị lạ: ${JSON.stringify(o)}`); ok(JSON.stringify(K.cleanSet(JSON.parse(JSON.stringify(o)))) === JSON.stringify(o), 'lưu rồi đọc lại như cũ'); K.cleanSet(null);
+      }
+      run.infer = true;
+      { // chọn loại suy ra
+        const go = (o) => { set(o); const d = mk(); run(d, 'LINE', [P(0, 0), P(100, 0), P(100, 60), null]); return ks(d); }; ok(go({}) === 'co,hor,ver' && go({ inf: ['hor'] }) === 'co,ver' && go({ inf: ['co'] }) === 'hor,ver' && go({ inf: K.INFER }) === '', 'tắt từng loại suy ra');
+        set({ inf: ['co'] }); const d = mk(); ln(d, 0, 0, 100, 50); run(d, 'LINE', [P(0, 100), P(40, 20, 'per'), null]); ok(ks(d) === 'per', `tắt trùng điểm thì bỏ cả điểm trên nét: ${all(d)}`); set({ inf: ['par', 'per'] }); const r = mk(); run(r, 'RECTANG', [P(0, 0), P(80, 50)]); ok(!r.cons, 'RECTANG khi tắt song song, vuông góc'); set({});
+      }
+      { // FILLET bán kính 0, CHAMFER 0
+        V.filletR = 0; const f = (d, a, pa, b, pb, c = 'FILLET') => { run(d, c, [{ id: a.id, pt: pa }, { id: b.id, pt: pb }]); near(K.error(d), 0, c + ': đúng hình', 1e-9); return ks(d); };
+        let d = mk(), a = ln(d, 0, 0, 90, 0), b = ln(d, 100, 10, 100, 80); ok(f(d, a, P(40, 0), b, P(100, 50)) === 'co' && G.dist(d.get(a.id).p2, d.get(b.id).p2) < 1e-9 && d.model.length === 2, `hai đoạn: ${all(d)}`); run(d, 'MOVE', [P(0, 0), P(0, 5)], [a.id]); near(G.dist(d.get(a.id).p2, d.get(b.id).p2), 0, 'dời một đoạn, góc vẫn liền', 1e-7);
+        d = mk(); a = ln(d, 0, 0, 90, 0); b = ln(d, 100, 10, 100, 80); V.chamferD1 = V.chamferD2 = 0; ok(f(d, a, P(40, 0), b, P(100, 50), 'CHAMFER') === 'co', `CHAMFER 0: ${all(d)}`);
+        d = mk(); a = ln(d, -60, 0, 5, 0); b = d.add({ type: 'arc', layer: '0', c: P(0, 30), r: 30 * Math.SQRT2, a1: -Math.PI / 4 * 3 + 0.3, a2: 1 }); const q = f(d, a, P(-50, 0), b, P(0, 30 - 30 * Math.SQRT2)); ok(q === 'co', `đoạn, cung: ${all(d)}`);
+        d = mk(); a = ln(d, 0, 0, 50, 0); const c = ci(d, 100, 0, 30); ok(f(d, a, P(10, 0), c, P(70, 1)) === 'pc' && d.cons[0].r[1].join() === c.id + ',c' && Math.abs(d.get(a.id).p2.x - 70) < 1e-9, `đoạn, đường tròn: ${all(d)}`);
+        d = mk(); a = ln(d, 0, 0, 50, 0); b = ln(d, 0, 20, 50, 20); run(d, 'FILLET', [{ id: a.id, pt: P(40, 0) }, { id: b.id, pt: P(40, 20) }]); run(d, 'LINE', [P(50, 0), P(50, 20), null]); ok(ks(d) === 'ver', 'song song không bo được: không để sót góc cho lệnh sau'); set({ inf: ['co'] }); d = mk(); a = ln(d, 0, 0, 90, 0); b = ln(d, 100, 10, 100, 80); ok(f(d, a, P(40, 0), b, P(100, 50)) === '', 'tắt trùng điểm: không gắn'); set({});
+        run.infer = false; d = mk(); a = ln(d, 0, 0, 90, 0); b = ln(d, 100, 10, 100, 80); ok(f(d, a, P(40, 0), b, P(100, 50)) === '', 'CONSTRAINTINFER 0: không gắn'); run.infer = true;
+      }
+      { // tự gắn: chọn loại, thứ tự, dung sai, điều kiện gặp nhau
+        const go = (o, mkd) => { set(o); const d = mk(); mkd(d); run(d, 'AUTOCONSTRAIN', [], d.model.map((e) => e.id)); near(K.error(d), 0, 'tự gắn: đúng hình', 1e-6); return d; }, rect = (d) => { ln(d, 0, 0, 100, 0); ln(d, 100, 0, 100, 60); ln(d, 100, 60, 0, 60); ln(d, 0, 60, 0, 0); };
+        const a = go({}, rect); ok(ks(a) === 'co,co,co,co,hor,par,par,per', `chữ nhật: ${ks(a)}`); const b = go({ ord: ['co', 'hor', 'ver'] }, rect); ok(ks(b) === 'co,co,co,co,hor,hor,ver,ver', `ưu tiên ngang, đứng: ${ks(b)}`); ok(ks(go({ auto: ['co', 'par', 'per', 'eq'] }, rect)) === 'hor,hor,ver,ver', 'chỉ ngang, đứng');
+        const two = (d) => { ln(d, 0, 0, 50, 0); ln(d, 200, 100, 200, 150); }, on = (...k) => ({ auto: K.AUTO.filter((q) => !k.includes(q)) }); ok(ks(go(on('per'), two)) === 'per' && !go({ ...on('per'), perPt: true }, two).cons, 'vuông góc phải gặp nhau'); ok(ks(go({ ...on('per'), perPt: true }, (d) => { ln(d, 0, 0, 50, 0); ln(d, 20, -10, 20, 30); })) === 'per', 'vuông góc cắt ngang nhau');
+        const tg = (d) => { ln(d, 100, 10, 150, 10); ci(d, 0, 0, 10); }; ok(!go(on('tan'), tg).cons && ks(go({ ...on('tan'), tanPt: false }, tg)) === 'tan', 'tiếp tuyến với phần kéo dài'); const ar = (d) => { d.add({ type: 'arc', layer: '0', c: P(0, 0), r: 10, a1: 2, a2: 4 }); ci(d, 25, 0, 15); }; ok(!go(on('tan'), ar).cons && ks(go({ ...on('tan'), tanPt: false }, ar)) === 'tan', 'cung không chứa tiếp điểm');
+        const eq = go(on('eq'), (d) => { ln(d, 0, 0, 50, 0); ln(d, 0, 20, 30, 60); ln(d, 0, 80, 70, 80); ci(d, 200, 0, 9); ci(d, 250, 7, 9.02); ci(d, 300, 7, 12); }); ok(ks(eq) === 'eq,eq' && Math.abs(eq.model[3].r - eq.model[4].r) < 1e-7, `bằng nhau: ${all(eq)}`);
+        const sl = (d) => ln(d, 0, 0, 100, 3); ok(!go(on('hor'), sl).cons && ks(go({ ...on('hor'), tolA: 2 }, sl)) === 'hor', 'dung sai góc'); const gp = (d) => { ln(d, 0, 0, 50, 0); ln(d, 50.3, 0, 90, 40); }; ok(!go(on('co'), gp).cons && ks(go({ ...on('co'), tolD: 0.5 }, gp)) === 'co', 'dung sai khoảng cách'); set({});
+      }
+      { // ẩn từng loại ký hiệu
+        const d = mk(); run(d, 'RECTANG', [P(0, 0), P(80, 50)]); run(d, 'LINE', [P(0, 0, 'end'), P(-50, 0), null]); const v = { doc: d, w: 1000, h: 800, toScreen: (p) => ({ x: 300 + 3 * p.x, y: 500 - 3 * p.y }) }, kk = () => [...new Set(K.layoutBars(v).map((b) => b.c.k))].sort().join(); ok(kk() === 'co,hor,par,per', kk()); set({ bar: ['par', 'co'] }); ok(kk() === 'hor,per', 'ẩn song song, trùng điểm'); set({});
+      }
+      { // điểm chèn khối con: bắt điểm rồi suy ra
+        const d = mk(); d.blocks.C = { name: 'C', base: P(0, 0), ents: [{ type: 'line', layer: '0', p1: P(5, 5), p2: P(9, 5) }] }; d.blocks.B = { name: 'B', base: P(0, 0), ents: [{ type: 'insert', layer: '0', name: 'C', p: P(3, 0), sx: 1, sy: 1, rot: 0 }] }; d.blocks.A = { name: 'A', base: P(0, 0), ents: [{ type: 'insert', layer: '0', name: 'B', p: P(20, 10), sx: 2, sy: 2, rot: Math.PI / 2 }, { type: 'circle', layer: '0', c: P(0, 0), r: 40 }] };
+        const e = d.add({ type: 'insert', layer: '0', name: 'A', p: P(100, 50), sx: 1, sy: 1, rot: 0 }), pts = CAD.Blocks.subIns(e, d).map((p) => [p.x, p.y].map((x) => +x.toFixed(9)).join()); ok(pts.join(';') === '120,60;120,66', `điểm chèn mọi tầng: ${pts.join(';')}`);
+        const v = { scale: 1, toWorld: (x, y) => P(x, y), bb: (x) => E.bbox(x, d) }, f = (x, y, m = ['ins']) => CAD.Snap.find(v, d, P(x, y), new Set(m), null, 2); let s = f(120.5, 66.4); ok(s && s.type === 'ins' && G.dist(s.pt, P(120, 66)) < 1e-9, `bắt điểm chèn khối con: ${JSON.stringify(s)}`); ok(!f(120.5, 66.4, ['end', 'cen']), 'tắt Insertion: không bắt');
+        run(d, 'LINE', [P(s.pt.x, s.pt.y, 'ins'), P(200, 90), null]); ok(ks(d) === 'co' && /^n.*:i$/.test(d.cons[0].r[0][1]), `suy ra trùng điểm: ${all(d)}`); run(d, 'MOVE', [P(0, 0), P(10, 5)], [e.id]); const l = d.model[1]; ok(G.dist(l.p1, P(130, 71)) < 1e-6, 'dời khối: đoạn đi theo'); ok(CAD.Blocks.subIns(d.get(e.id), d).some((p) => G.dist(p, P(130, 71)) < 1e-9), 'dời khối: điểm bắt theo vị trí mới');
+        const w = d.get(e.id); d.touch(w); w.clip = { pts: [P(-50, -50), P(50, -50), P(50, 13), P(-50, 13)] }; ok(CAD.Blocks.subIns(w, d).length === 1, 'XCLIP: điểm bị cắt thì không bắt');
+      }
+    } finally { run.infer = false; delete CAD.vars.cset; [V.filletR, V.chamferD1, V.chamferD2] = old; CAD.curDoc = null; }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

@@ -32,7 +32,7 @@
     MTEXT: '<path d="M4 6V4h9v2M8.5 4v9M6.5 13h4"/><path d="M15 6h6M15 10h6M4 17h17M4 21h12"/>', MLEADER: '<path d="M4 20L13 8h4"/><path d="M4 11L13 8"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M4 11l4-3 1 3z" fill="currentColor"/><path d="M18 5v6M18 5h4M18 8h3M18 11h4"/>', LEADER: '<path d="M4 20L13 8h4"/><path d="M4 20l1-5 3 2.5z" fill="currentColor"/><path d="M18 5v6M18 5h3M18 8h2"/>',
     POINT: '<path d="M12 7v10M7 12h10"/><circle cx="12" cy="12" r="1.5"/>',
     OPTIONS: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M18.7 5.3l-2.8 2.8M8.1 15.9l-2.8 2.8"/>', STYLESMANAGER: '<rect x="3" y="4" width="18" height="16"/><path d="M6 8h5M6 12h5M6 16h5"/><path d="M14 8h5" stroke-width="1"/><path d="M14 12h5" stroke-width="2.5"/><path d="M14 16h5" stroke-width="4"/>', PREVIEW: '<path d="M5 3h10l4 4v14H5z"/><circle cx="11" cy="12" r="3.5"/><path d="M13.7 14.7L17 18"/>',
-    GCSMOOTH: '<path d="M3 20h6c6 0 5-15 12-15"/><circle cx="9" cy="20" r="1.8"/>', GCCOINCIDENT: '<path d="M4 4l7 7M20 4l-7 7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 15v6"/>', GCCOLLINEAR: '<path d="M3 21l7-7M14 10l7-7"/>', GCCONCENTRIC: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', GCFIX: '<rect x="5" y="11" width="14" height="9"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', GCPARALLEL: '<path d="M5 20L13 4M11 20l8-16"/>', GCPERPENDICULAR: '<path d="M3 20h18M12 20V4"/>', GCHORIZONTAL: '<path d="M3 12h18M3 8v8M21 8v8"/>', GCVERTICAL: '<path d="M12 3v18M8 3h8M8 21h8"/>', GCTANGENT: '<path d="M3 20h18"/><circle cx="12" cy="13" r="7"/>', GCEQUAL: '<path d="M5 9h14M5 15h14"/>', GCSYMMETRIC: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', AUTOCONSTRAIN: '<path d="M4 20h10V8M4 20V8h10"/><path d="M19 3v6M16 6h6"/>', DELCONSTRAINT: '<path d="M5 8h14M5 14h8M15 15l6 6M21 15l-6 6"/>', CONSTRAINTBAR: '<rect x="3" y="8" width="8" height="8"/><rect x="13" y="8" width="8" height="8"/>',
+    GCSMOOTH: '<path d="M3 20h6c6 0 5-15 12-15"/><circle cx="9" cy="20" r="1.8"/>', GCCOINCIDENT: '<path d="M4 4l7 7M20 4l-7 7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 15v6"/>', GCCOLLINEAR: '<path d="M3 21l7-7M14 10l7-7"/>', GCCONCENTRIC: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', GCFIX: '<rect x="5" y="11" width="14" height="9"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', GCPARALLEL: '<path d="M5 20L13 4M11 20l8-16"/>', GCPERPENDICULAR: '<path d="M3 20h18M12 20V4"/>', GCHORIZONTAL: '<path d="M3 12h18M3 8v8M21 8v8"/>', GCVERTICAL: '<path d="M12 3v18M8 3h8M8 21h8"/>', GCTANGENT: '<path d="M3 20h18"/><circle cx="12" cy="13" r="7"/>', GCEQUAL: '<path d="M5 9h14M5 15h14"/>', GCSYMMETRIC: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', AUTOCONSTRAIN: '<path d="M4 20h10V8M4 20V8h10"/><path d="M19 3v6M16 6h6"/>', DELCONSTRAINT: '<path d="M5 8h14M5 14h8M15 15l6 6M21 15l-6 6"/>', CONSTRAINTSETTINGS: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', CONSTRAINTBAR: '<rect x="3" y="8" width="8" height="8"/><rect x="13" y="8" width="8" height="8"/>',
     MOVE: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
     COPY: '<rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/>',
     ROTATE: '<path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M17 2v4h4"/>',
@@ -197,7 +197,7 @@
     param: [
       { t: 'Ràng buộc hình học', big: [['AUTOCONSTRAIN', 'Tự gắn']], sm: [['GCCOINCIDENT', 'Trùng điểm'], ['GCCOLLINEAR', 'Thẳng hàng'], ['GCCONCENTRIC', 'Đồng tâm'], ['GCFIX', 'Cố định'], ['GCPARALLEL', 'Song song'], ['GCPERPENDICULAR', 'Vuông góc'], ['GCHORIZONTAL', 'Ngang'], ['GCVERTICAL', 'Đứng'], ['GCTANGENT', 'Tiếp tuyến'], ['GCSYMMETRIC', 'Đối xứng'], ['GCSMOOTH', 'Làm trơn'], ['GCEQUAL', 'Bằng nhau']] },
       { t: 'Ràng buộc kích thước', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['DCCONVERT', 'Đổi từ kích thước'], ['PARAMETERS', 'Tham số'], ['BTABLE', 'Bảng thuộc tính']] },
-      { t: 'Quản lý ràng buộc', big: [['DELCONSTRAINT', 'Xoá ràng buộc']], sm: [['CONSTRAINTBAR', 'Hiện/ẩn ký hiệu'], ['CONSTRAINTINFER', 'Tự suy ra']] },
+      { t: 'Quản lý ràng buộc', big: [['DELCONSTRAINT', 'Xoá ràng buộc']], sm: [['CONSTRAINTBAR', 'Hiện/ẩn ký hiệu'], ['CONSTRAINTINFER', 'Tự suy ra'], ['CONSTRAINTSETTINGS', 'Thiết lập']] },
     ],
     view: [
       { t: 'Thu phóng', big: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window']], sm: [['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },
@@ -1705,6 +1705,25 @@
       const body = h('div', {}, h('div', { class: 'cat', style: 'margin-bottom:6px;color:var(--accent2)' }, 'Chế độ bắt điểm đối tượng (F3)'), box,
         h('div', { style: 'margin-top:12px' }, h('div', { class: 'field' }, h('label', {}, 'Bước lưới/SNAP'), gs), h('div', { class: 'field' }, h('label', {}, 'Góc POLAR'), pa)));
       this.modal('Thiết lập bản vẽ (DSETTINGS)', body);
+    }
+
+    /** Thiết lập ràng buộc (CONSTRAINTSETTINGS): loại nào tự suy ra, tự gắn (kèm thứ tự ưu tiên), hiện ký hiệu; dung sai tự gắn */
+    consSetDialog() {
+      const app = this.app, C = CAD.Cons; let o = JSON.parse(JSON.stringify(C.cset())); const COL = [['inf', 'Tự suy ra', C.INFER], ['auto', 'Tự gắn', C.AUTO], ['bar', 'Hiện ký hiệu', C.BARS]], tb = h('table', { class: 'lt cset' });
+      const chk = (on, fn) => { const i = h('input', { type: 'checkbox' }); i.checked = on; i.addEventListener('change', () => fn(i.checked)); return i; }, num = (v) => h('input', { type: 'number', step: 'any', min: 0, value: v, style: 'width:90px' });
+      const draw = () => {
+        const set = (f, ks, on) => { o[f] = on ? o[f].filter((k) => !ks.includes(k)) : [...new Set([...o[f], ...ks])]; draw(); };
+        const move = (k, s) => { const i = o.ord.indexOf(k), j = i + s; if (j < 0 || j >= o.ord.length) return; [o.ord[i], o.ord[j]] = [o.ord[j], o.ord[i]]; draw(); };
+        tb.replaceChildren(h('tr', {}, h('th', {}, 'Loại ràng buộc'), ...COL.map(([f, t, all]) => h('th', {}, h('label', { class: 'chk' }, chk(o[f].length === 0, (v) => set(f, all, v)), t))), h('th', {}, 'Ưu tiên')),
+          ...[...o.ord, ...C.BARS.filter((k) => !o.ord.includes(k))].map((k) => h('tr', { 'data-k': k }, h('td', {}, C.NAMES[k]), ...COL.map(([f, , all]) => h('td', {}, all.includes(k) ? chk(!o[f].includes(k), (v) => set(f, [k], v)) : '')), h('td', {}, ...(o.ord.includes(k) ? [h('button', { class: 'btn mini', title: 'Lên', onclick: () => move(k, -1) }, '▲'), h('button', { class: 'btn mini', title: 'Xuống', onclick: () => move(k, 1) }, '▼')] : [])))));
+        if (CAD.I18N && CAD.I18N.apply) CAD.I18N.apply(tb);
+      };
+      const inf = chk(!!app.tog.infer, () => {}), tan = chk(o.tanPt, (v) => { o.tanPt = v; }), per = chk(o.perPt, (v) => { o.perPt = v; }), td = num(o.tolD), ta = num(o.tolA), line = (i, t) => h('label', { class: 'chk', style: 'margin:5px 0' }, i, h('span', {}, t)), cat = (t) => h('div', { class: 'cat', style: 'margin:10px 0 4px;color:var(--muted)' }, t);
+      const body = h('div', { style: 'min-width:460px' }, line(inf, 'Tự suy ra ràng buộc lúc vẽ (CONSTRAINTINFER)'), tb, cat('Khi tự gắn (AUTOCONSTRAIN)'), line(tan, 'Tiếp tuyến: hai đối tượng phải chạm nhau ở tiếp điểm'), line(per, 'Vuông góc: hai đối tượng phải gặp nhau'), h('div', { class: 'field' }, h('label', {}, 'Dung sai khoảng cách'), td), h('div', { class: 'field' }, h('label', {}, 'Dung sai góc (độ)'), ta)); draw();
+      this.modal('Thiết lập ràng buộc (CONSTRAINTSETTINGS)', body, [['Mặc định', () => { o = C.cleanSet(); tan.checked = o.tanPt; per.checked = o.perPt; td.value = o.tolD; ta.value = o.tolA; draw(); return false; }], ['Huỷ'], ['OK', () => {
+        const a = parseFloat(td.value), b = parseFloat(ta.value); if (!(a >= 0 && a <= 1e6)) { td.focus(); return false; } if (!(b >= 0 && b <= 45)) { ta.focus(); return false; }
+        o.tolD = a; o.tolA = b; CAD.vars.cset = C.cleanSet(o); if (inf.checked !== !!app.tog.infer) app.toggle('infer'); app.saveSettings(); app.view.redraw();
+      }, true]]);
     }
 
     /** Kiểu kích thước có tên: chọn kiểu để sửa, tạo kiểu mới từ kiểu đang sửa; Áp dụng = lưu và đặt kiểu đang chọn hiện hành */

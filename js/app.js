@@ -708,7 +708,7 @@
       $('#cmdInput').addEventListener('input', () => this.onInput());
       document.querySelectorAll('.tog').forEach((b) => {
         b.addEventListener('click', () => { this.toggle(b.dataset.tog); this.focusCanvas(); });
-        b.addEventListener('contextmenu', (e) => { e.preventDefault(); this.ui.osnapDialog(); });
+        b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (b.dataset.tog === 'infer') this.ui.consSetDialog(); else this.ui.osnapDialog(); });
       });
       $('#fileInput').addEventListener('change', (e) => { this.openFiles([...e.target.files]); e.target.value = ''; });
       window.addEventListener('beforeunload', (e) => { if (!native && this.tabs.some((t) => this.hasWork(t.doc))) { e.preventDefault(); e.returnValue = ''; } });
@@ -1153,11 +1153,11 @@
      *  bản web: localStorage (một chỗ). */
     /** Chọn theo nhóm (PICKSTYLE): thêm mọi đối tượng cùng nhóm chọn được */
     grpIds(ids) { return this.pickGroup === false || !ids.length ? ids : CAD.Syms.expand(this.doc, ids); }
-    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tbFit: C.vars.tbFit, tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, opt: this.opt, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
+    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tbFit: C.vars.tbFit, cset: C.vars.cset, tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, opt: this.opt, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
     loadSettings() {
       try {
         const s = JSON.parse(localStorage.getItem('cadiqq.settings') || 'null'); if (!s) return;
-        if (s.tbFit) C.vars.tbFit = s.tbFit; Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false; if (s.opt) this.opt = CAD.Options.clean(s.opt);
+        if (s.tbFit) C.vars.tbFit = s.tbFit; if (s.cset) C.vars.cset = CAD.Cons.cleanSet(s.cset); Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false; if (s.opt) this.opt = CAD.Options.clean(s.opt);
       } catch (e) { /* */ }
     }
   }

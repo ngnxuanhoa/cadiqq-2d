@@ -1457,7 +1457,7 @@
         const far = (ed, k) => (ed.arc ? G.polar(ed.arc.c, k.dir > 0 ? ed.arc.a2 : ed.arc.a1, ed.arc.r) : k.dir > 0 ? ed.p2 : ed.p1), put = (ed, k, T) => (pl(ed) ? setEdgeEnd(ed, G.copy(far(ed, k)), T, ed.arc && Math.sign(ed.b) * Math.tan((k.b - k.a) / 4)) : CAD.Curves.applyKeep(ed.e, k, T));
         if (!f) msg = F ? 'Không bo được với bán kính này.' : 'Hai đường không cắt nhau, không có góc để vát.'; else if (f === 'LONG') msg = 'Khoảng vát quá lớn so với cạnh.';
         else if (![[a, f.k1, f.T1], [b, f.k2, f.T2]].every(([ed, k, T]) => put({ ...ed, e: E.clone(ed.e) }, k, T))) msg = 'Với đa tuyến, chỉ bo/vát được cạnh đầu hoặc cạnh cuối của đa tuyến hở với đường tròn, elip, spline.';
-        else cad.commit(name, () => { cad.doc.touch(a.e); cad.doc.touch(b.e); put(a, f.k1, f.T1); put(b, f.k2, f.T2); if (f.arc) cad.doc.add(Object.assign(mk.arc(f.arc.c, f.arc.r, f.arc.a1, f.arc.a2), { layer: a.e.layer }), true); if (!F && !G.eq(f.T1, f.T2)) cad.doc.add(Object.assign(mk.line(f.T1, f.T2), { layer: a.e.layer }), true); cad.doc.emit('change'); });
+        else cad.commit(name, () => { cad.doc.touch(a.e); cad.doc.touch(b.e); put(a, f.k1, f.T1); put(b, f.k2, f.T2); if (f.arc) cad.doc.add(Object.assign(mk.arc(f.arc.c, f.arc.r, f.arc.a1, f.arc.a2), { layer: a.e.layer }), true); if (!F && !G.eq(f.T1, f.T2)) cad.doc.add(Object.assign(mk.line(f.T1, f.T2), { layer: a.e.layer }), true); if (F ? !f.arc : G.eq(f.T1, f.T2)) CAD.Infer.joint(a.e.id, b.e.id, f.T1); cad.doc.emit('change'); });
       }
       else {
         const c = corner(a, a.pt, b, b.pt);
@@ -1479,6 +1479,7 @@
             for (const [ed, k, T] of [[a, c.k1, T1], [b, c.k2, T2]]) { ed.e.p1 = k.far; ed.e.p2 = T; }
             if (arc) cad.doc.add(arc, true);
             if (!F && !G.eq(T1, T2)) cad.doc.add(Object.assign(mk.line(T1, T2), { layer: a.e.layer }), true);
+            if (!arc && G.eq(T1, T2)) CAD.Infer.joint(a.e.id, b.e.id, T1);
             cad.doc.emit('change');
           });
         }
@@ -3463,10 +3464,11 @@
   def('CONSTRAINTINFER', ['CINFER', 'INFER'], 'Tự suy ra ràng buộc hình học lúc vẽ, sửa: 0 tắt, 1 bật', function* (cad) {
     const v = yield N('CONSTRAINTINFER', { def: cad.tog.infer ? 1 : 0 }); if (v == null) return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v !== !!cad.tog.infer) cad.toggle('infer');
   });
+  def('CONSTRAINTSETTINGS', ['CSETTINGS', 'CSET'], 'Thiết lập ràng buộc: loại tự suy ra, tự gắn, ký hiệu, dung sai', function* (cad) { cad.ui.consSetDialog(); });
   def('AUTOCONSTRAIN', ['ACON'], 'Tự gắn ràng buộc hình học', function* (cad) {
     const ids = yield S('Chọn đối tượng cần tự gắn ràng buộc:'); const L = editableIds(cad, ids || []).map((id) => cad.doc.get(id)).filter(consType); if (!L.length) return;
     if (L.length > 300) { cad.print('Chọn tối đa 300 đối tượng mỗi lần.', 'err'); return; }
-    let r = null; cad.commit('AUTOCONSTRAIN', () => { r = CAD.Cons.auto(cad.doc, L); });
+    let r = null; cad.commit('AUTOCONSTRAIN', () => { const o = CAD.Cons.cset(); r = CAD.Cons.auto(cad.doc, L, o.tolD, G.rad(o.tolA), o); });
     if (r.bad) cad.print('Không giải được các ràng buộc tìm thấy: bản vẽ giữ nguyên.', 'err'); else cad.print(CAD.t(`Đã gắn ${r.n} ràng buộc cho ${L.length} đối tượng.`), r.n ? 'ok' : undefined);
   });
   /* ---------- Ràng buộc kích thước: trên bản vẽ và trong Block Editor ---------- */

@@ -576,18 +576,32 @@
   };
 
   /* ---------- Tự gắn ràng buộc (AUTOCONSTRAIN) ---------- */
-  function auto(doc, list, tolD = 0.05, tolA = Math.PI / 180) {
-    if (live(doc)) { const out = new Set(doc.edit.others), I = list.map((e) => e.id).filter((id) => !out.has(id)); return onSide(doc, new Set(I), (s) => auto(s, I.map((id) => s.index.get(id)), tolD, tolA)); }
+  /** Thiết lập ràng buộc (CONSTRAINTSETTINGS), lưu cùng thiết lập của ứng dụng: inf, auto, bar: các loại đang TẮT ở tự suy ra, tự gắn, ký hiệu; ord: thứ tự ưu tiên khi tự gắn;
+      tanPt, perPt: tiếp tuyến, vuông góc phải gặp nhau; tolD, tolA (độ): dung sai tự gắn. Loại 'co' gồm cả điểm trên nét */
+  const AUTO = ['co', 'col', 'par', 'per', 'tan', 'conc', 'hor', 'ver', 'eq'], INFER = ['co', 'per', 'par', 'tan', 'hor', 'ver'], BARS = [...AUTO, 'smo', 'sym', 'fix'];
+  function cleanSet(o) {
+    o = o && typeof o === 'object' ? o : {}; const pick = (v, all, d) => (Array.isArray(v) ? all.filter((k) => v.includes(k)) : d), num = (v, d, hi) => (typeof v === 'number' && v >= 0 && v <= hi ? v : d), ord = Array.isArray(o.ord) ? [...new Set(o.ord)].filter((k) => AUTO.includes(k)) : [];
+    return { inf: pick(o.inf, INFER, []), auto: pick(o.auto, AUTO, ['eq']), bar: pick(o.bar, BARS, []), ord: [...ord, ...AUTO.filter((k) => !ord.includes(k))], tanPt: o.tanPt !== false, perPt: o.perPt === true, tolD: num(o.tolD, 0.05, 1e6), tolA: num(o.tolA, 1, 45) };
+  }
+  const cset = () => CAD.vars.cset || (CAD.vars.cset = cleanSet()), kindKey = (k) => (k === 'pc' ? 'co' : k);
+  /** o: thiết lập (cleanSet); không có: mọi loại trừ bằng nhau, thứ tự có sẵn */
+  function auto(doc, list, tolD = 0.05, tolA = Math.PI / 180, o = null) {
+    if (live(doc)) { const out = new Set(doc.edit.others), I = list.map((e) => e.id).filter((id) => !out.has(id)); return onSide(doc, new Set(I), (s) => auto(s, I.map((id) => s.index.get(id)), tolD, tolA, o)); }
     const P = [], C = [], K = []; for (const e of list) { if (!TYPES.includes(e.type) || e.type === 'text' || e.type === 'insert') continue; for (const [s, p] of parts(e)) if (!/^[mo]/.test(s)) P.push([[e.id, s], p]); if (e.type === 'spline') continue; if (e.type === 'line') C.push([[e.id, 'c'], e]); else if (e.type === 'pline') e.pts.forEach((q, i) => { if (straight(e, i)) C.push([[e.id, 's' + i], e]); }); else K.push([[e.id, 'c'], e]); }
     const cand = []; const par = new Map(), root = (i) => { while (par.has(i)) i = par.get(i); return i; };
     P.forEach(([r, p], i) => { for (let j = 0; j < i; j++) if (P[j][0][0] !== r[0] && G.dist(P[j][1], p) <= tolD && root(i) !== root(j)) { cand.push({ k: 'co', r: [P[j][0], r] }); par.set(root(i), root(j)); } });
     const D = C.map(([r, e]) => { const [a, b] = segOf(e, r[1]); const l = G.dist(a, b) || 1; return { a, b, l, x: (b.x - a.x) / l, y: (b.y - a.y) / l }; }); const off = (d, p) => Math.abs(d.x * (p.y - d.a.y) - d.y * (p.x - d.a.x)); const sA = Math.sin(tolA);
-    const col = [], pr = [], pe = [], hv = [], tn = [], cc = [];
-    C.forEach(([r], i) => { const d = D[i]; for (let j = 0; j < i; j++) { const q = D[j]; const cr = Math.abs(d.x * q.y - d.y * q.x), dt = Math.abs(d.x * q.x + d.y * q.y); if (cr <= sA) { if (off(q, d.a) <= tolD && off(q, d.b) <= tolD) col.push({ k: 'col', r: [C[j][0], r] }); else pr.push({ k: 'par', r: [C[j][0], r] }); } else if (dt <= sA) pe.push({ k: 'per', r: [C[j][0], r] }); }
+    const col = [], pr = [], pe = [], hv = [], tn = [], cc = [], eq = [];
+    /** Hai đoạn gặp nhau (giao điểm nằm trên cả hai) */
+    const meet = (d, q) => { const z = d.x * q.y - d.y * q.x, t = ((q.a.x - d.a.x) * q.y - (q.a.y - d.a.y) * q.x) / z, u = ((q.a.x - d.a.x) * d.y - (q.a.y - d.a.y) * d.x) / z; return t >= -tolD && t <= d.l + tolD && u >= -tolD && u <= q.l + tolD; };
+    /** Tiếp điểm p nằm trên cung k */
+    const onArc = (k, p) => { if (k.type !== 'arc') return true; const s = G.sweep(k.a1, G.ang(k.c, p)); return s <= G.sweep(k.a1, k.a2) + 1e-3 || s >= Math.PI * 2 - 1e-3; };
+    C.forEach(([r], i) => { const d = D[i]; for (let j = 0; j < i; j++) { const q = D[j]; const cr = Math.abs(d.x * q.y - d.y * q.x), dt = Math.abs(d.x * q.x + d.y * q.y); if (cr <= sA) { if (off(q, d.a) <= tolD && off(q, d.b) <= tolD) col.push({ k: 'col', r: [C[j][0], r] }); else pr.push({ k: 'par', r: [C[j][0], r] }); } else if (dt <= sA && !(o && o.perPt && !meet(d, q))) pe.push({ k: 'per', r: [C[j][0], r] }); }
       if (Math.abs(d.y) <= sA) hv.push({ k: 'hor', r: [r] }); else if (Math.abs(d.x) <= sA) hv.push({ k: 'ver', r: [r] });
-      for (const [kr, k] of K) { if (k.type === 'ellipse') continue; if (Math.abs(off(d, k.c) - k.r) > tolD) continue; const t = (k.c.x - d.a.x) * d.x + (k.c.y - d.a.y) * d.y; if (t < -tolD || t > d.l + tolD) continue; if (k.type === 'arc') { const q = { x: d.a.x + d.x * t, y: d.a.y + d.y * t }; const s = G.sweep(k.a1, G.ang(k.c, q)); if (s > G.sweep(k.a1, k.a2) + 1e-3 && s < Math.PI * 2 - 1e-3) continue; } tn.push({ k: 'tan', r: [r, kr] }); } });
-    K.forEach(([r, k], i) => { for (let j = 0; j < i; j++) { const q = K[j][1], d = G.dist(q.c, k.c); if (d <= tolD) cc.push({ k: 'conc', r: [K[j][0], r] }); else if (q.type === 'ellipse' || k.type === 'ellipse') continue; else if (Math.abs(d - q.r - k.r) <= tolD) tn.push({ k: 'tan', r: [K[j][0], r] }); } });
-    cand.push(...col, ...pr, ...pe, ...tn, ...cc, ...hv);
+      for (const [kr, k] of K) { if (k.type === 'ellipse') continue; if (Math.abs(off(d, k.c) - k.r) > tolD) continue; const t = (k.c.x - d.a.x) * d.x + (k.c.y - d.a.y) * d.y; if (o && !o.tanPt) { tn.push({ k: 'tan', r: [r, kr] }); continue; } if (t < -tolD || t > d.l + tolD) continue; if (k.type === 'arc') { const q = { x: d.a.x + d.x * t, y: d.a.y + d.y * t }; const s = G.sweep(k.a1, G.ang(k.c, q)); if (s > G.sweep(k.a1, k.a2) + 1e-3 && s < Math.PI * 2 - 1e-3) continue; } tn.push({ k: 'tan', r: [r, kr] }); } });
+    K.forEach(([r, k], i) => { for (let j = 0; j < i; j++) { const q = K[j][1], d = G.dist(q.c, k.c); if (d <= tolD) cc.push({ k: 'conc', r: [K[j][0], r] }); else if (q.type === 'ellipse' || k.type === 'ellipse') continue; else if (Math.abs(d - q.r - k.r) <= tolD) { if (o && o.tanPt) { const p = G.polar(k.c, G.ang(k.c, q.c), k.r); if (!onArc(k, p) || !onArc(q, p)) continue; } tn.push({ k: 'tan', r: [K[j][0], r] }); } } });
+    if (o && !o.auto.includes('eq')) for (const [L, v] of [[C, (i) => D[i].l], [K.filter((q) => q[1].type !== 'ellipse'), (i, z) => z[i][1].r]]) { const H = []; L.forEach(([r], i) => { const w = v(i, L), h = H.find((q) => Math.abs(q[1] - w) <= tolD); if (h) eq.push({ k: 'eq', r: [h[0], r] }); else H.push([r, w]); }); }
+    cand.push(...col, ...pr, ...pe, ...tn, ...cc, ...hv, ...eq); if (o) { const at = new Map(o.ord.map((k, i) => [k, i])), L = cand.filter((c) => !o.auto.includes(c.k)).sort((a, b) => at.get(a.k) - at.get(b.k)); cand.length = 0; for (const c of L) cand.push(c); }
     // nhận lần lượt ràng buộc làm giảm bậc tự do (ngưỡng rộng vì hình mới gần đúng), rồi giải cả cụm
     const all = [...(doc.cons || []), ...cand]; if (!cand.length) return { n: 0 }; const ents = finder(doc, idsOf(all)); const n0 = all.length - cand.length, R = solver(4, all, ents, { tail: () => [n0] }).R, got = cand.filter((_, i) => R[i]); if (!got.length) return { n: 0 };
     const cons = [...(doc.cons || []), ...got], lk = lockedFn(doc), out = new Map();
@@ -627,7 +641,8 @@
   /** Ô ký hiệu theo màn hình: [{ c, x, y, w, h }]; điểm trùng: ô vuông nhỏ ngay tại điểm */
   function layoutBars(view) {
     const d = view.doc, L = []; use(d); if (CAD.vars.consBar === false) return L; const cnt = new Map(), seen = new Set(); const W = view.w, H = view.h;
-    const put = (cons, ents, scr, off) => { for (const c of cons) {
+    const hide = cset().bar, put = (cons, ents, scr, off) => { for (const c of cons) {
+      if (hide.length && hide.includes(kindKey(c.k))) continue;
       if (c.k === 'co' || c.k === 'smo') { const e = ents.get(c.r[0][0]); if (!e || !hasPart(e, c.r[0][1]) || !d.isVisible(e)) continue; const s = scr(partPos(e, c.r[0][1])); if (c.k === 'smo') { if (s.x > -20 && s.y > -20 && s.x < W + 20 && s.y < H + 20) L.push({ c, off, x: s.x - SZ / 2, y: s.y - 17 - SZ / 2, w: SZ, h: SZ }); continue; } if (s.x > -9 && s.y > -9 && s.x < W + 9 && s.y < H + 9) L.push({ c, off, x: s.x - 4, y: s.y - 4, w: 8, h: 8, dot: true }); continue; }
       if (isDim(c)) { // nhãn tên = giá trị ở giữa kích thước
         const ps = c.r.map((r) => { const e = ents.get(r[0]); if (!e || !hasPart(e, r[1]) || !d.isVisible(e)) return null; if (isPart(r[1])) return partPos(e, r[1]); if (isLine(e, r[1])) { const [a, b] = segOf(e, r[1]); return G.mid(a, b); } return rim(e, r[1])[0]; }); if (ps.some((q) => !q)) continue;
@@ -779,7 +794,7 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { addSure, parts, nestParts, fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, paramView, grpName, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
+  CAD.Cons = { AUTO, INFER, BARS, cset, cleanSet, kindKey, addSure, parts, nestParts, fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, paramView, grpName, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const R = errOf(cs, m); r = Math.max(r, R[0] * R[2]); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */

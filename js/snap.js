@@ -30,6 +30,7 @@
       if (e.type === 'insert' && CAD.Blocks) { // khối: chỉ xét các đối tượng con gần con trỏ (khối lớn có hàng chục nghìn nét)
         if (G.dist(e.p, w) <= tol) ins.push(e.p);
         const K = CAD.Blocks.kidsNear(e, doc, box, o.until || 0); if (!K) { o.wait = true; continue; }
+        if (modes.has('ins')) for (const p of CAD.Blocks.subIns(e, doc)) if (Math.abs(p.x - w.x) <= tol && Math.abs(p.y - w.y) <= tol) ins.push(p);
         for (const x of K) if (doc.isVisible(x) && !(x.clipP && !CAD.XClip.keepsAll(x.clipP, w))) test(x, true, CAD.Blocks.childBox(x, doc));
       } else test(e, false, view.bb(e));
     }
