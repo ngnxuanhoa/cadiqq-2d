@@ -165,7 +165,15 @@ impl Boxes {
     fn go(&self, l: usize, i0: usize, i1: usize, q: &[f64; 4], f: &mut impl FnMut(usize)) { for i in i0..i1.min(self.lv[l].len()) { let b = &self.lv[l][i]; if b[0] <= q[2] && b[2] >= q[0] && b[1] <= q[3] && b[3] >= q[1] { if l == 0 { f(self.ids[i] as usize) } else { self.go(l - 1, i * 16, i * 16 + 16, q, f) } } } }
 }
 
-struct Ctx { tol: f64, part: bool, keep: bool, s: Vec<Sg>, rec: Vec<Rec>, over: f64 }
+/// Đường có thể đưa về đoạn thẳng, cung mà nó nằm trên: cung elip gần tròn (at: vị trí trong danh sách đoạn, q: điểm mẫu) hoặc spline
+struct Guest { at: usize, e: usize, key: (u32, u64), fix: bool, b: [f64; 4], q: Vec<P>, sp: Option<Sp>, done: bool }
+impl Guest {
+    fn pts(&self) -> &[P] { self.sp.as_ref().map_or(&self.q, |s| &s.samples().1) }
+    /// Xét nhanh theo vài điểm, đủ loại gần hết
+    fn may(&self, h: &Sg, tol: f64) -> bool { let Some(sp) = &self.sp else { return h.k == 1 }; let (u, v) = sp.dom(); (h.k == 0 || sp.p > 1) && [0.0, 0.37, 0.71, 1.0].iter().all(|f| off_line(h, sp.at(u + (v - u) * f)).0 <= tol) }
+    fn put(&mut self, x: &mut Ctx, g: Sg) -> usize { self.done = true; if self.at == usize::MAX { self.at = x.s.len(); x.s.push(g); } else { x.s[self.at] = g; } self.at }
+}
+struct Ctx { tol: f64, part: bool, end: bool, keep: bool, s: Vec<Sg>, rec: Vec<Rec>, over: f64 }
 impl Ctx {
     fn lock(&self, i: usize) -> bool { let s = &self.s[i]; s.fix || (self.keep && s.rec.is_some()) }
     fn drop(&mut self, i: usize) { self.s[i].dead = true; if let Some(r) = self.s[i].rec { self.rec[r].cut = true; } self.over += 1.0; }
@@ -187,26 +195,40 @@ impl Ctx {
         let e = if g.k == 0 { self.tol } else { self.tol / h.r }; if g.k == 0 { return self.line_pair(g, h, false) || (end && !g.fix && [(h.fa, h.a), (h.fb, h.b)].iter().any(|&(f, q)| f && (near(q, g.a, self.tol) || near(q, g.b, self.tol)))); }
         self.arc_pair(g, h, false) || (end && !g.fix && g.fa && ((h.fb && ang_near(h.s + h.w, g.s, e)) || (h.fa && ang_near(g.s + g.w, h.s, e))))
     }
-    /// Cung elip gần tròn, spline chạy đúng theo một đoạn thẳng, cung (kể cả cạnh của đa tuyến) hoặc cung elip: đưa về cùng loại với đường đó để gộp chung
-    fn guests(&mut self, es: &[Ent], gone: &[bool], end: bool) {
-        let tol = self.tol; let round = |s: &Sg| s.k == 2 && s.r - s.q <= 2.0 * tol && s.q - s.r <= 2.0 * tol; let ells: Vec<usize> = (0..self.s.len()).filter(|&i| round(&self.s[i])).collect(); let spl: Vec<usize> = (0..es.len()).filter(|&i| es[i].ty == 5 && es[i].flat && !gone[i]).collect();
-        if ells.is_empty() && spl.is_empty() { return; } let host: Vec<usize> = (0..self.s.len()).filter(|&i| { let s = &self.s[i]; !s.off && s.key.1 == 0 && s.len() > 4.0 * tol }).collect(); if host.is_empty() { return; }
-        let bx = Boxes::new(&host.iter().map(|&i| seg_box(&self.s[i])).collect::<Vec<_>>()); let mut hit: Vec<usize> = Vec::new();
-        let find = |b: [f64; 4], key: (u32, u64), hit: &mut Vec<usize>, x: &Ctx, ok: &dyn Fn(&Sg) -> bool| { hit.clear(); bx.query([b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], &mut |j| { let s = &x.s[host[j]]; if s.key == key && ok(s) { hit.push(host[j]); } }); hit.sort_unstable(); };
-        let best = |x: &Ctx, hit: &[usize], q: &[P], fix: bool| { let mut r: Option<(f64, Sg)> = None; for &j in hit { let h = &x.s[j]; if fix && x.lock(j) { continue; } let Some((d, mut g)) = ride(h, q, tol) else { continue }; g.fix = fix; if r.as_ref().is_none_or(|r| d < r.0) && x.meets(&g, h, end && !x.lock(j)) { r = Some((d, g)); } } r.map(|r| r.1) };
-        let mut new: Vec<(usize, Sg)> = Vec::new();
-        for i in ells {
-            let s = &self.s[i]; find(seg_box(s), s.key, &mut hit, self, &|h| h.k == 1); if hit.is_empty() { continue; }
-            let f = s.q / s.r; let q: Vec<P> = (0..=64).map(|j| { let a = s.s + s.w * j as f64 / 64.0; let (u, v) = (cos(a), sin(a) * f); p(s.c.x + s.maj.x * u - s.maj.y * v, s.c.y + s.maj.y * u + s.maj.x * v) }).collect();
-            if let Some(g) = best(self, &hit, &q, s.fix) { new.push((i, Sg { e: s.e, key: s.key, ..g })); }
+    /// Thử đưa g về đường chứa của đoạn j: nằm hẳn trên đường đó và có chạm đoạn j
+    fn seat(&self, g: &Guest, j: usize) -> Option<(f64, Sg)> {
+        let h = &self.s[j]; let lk = self.lock(j); if h.key != g.key || (g.fix && lk) || !g.may(h, self.tol) { return None; }
+        let (d, q) = ride(h, g.pts(), self.tol)?; let q = Sg { e: g.e, key: g.key, fix: g.fix, ..q }; if self.meets(&q, h, !lk && self.end) { Some((d, q)) } else { None }
+    }
+    /// Cung elip gần tròn, spline chạy đúng theo một đoạn thẳng, cung (kể cả cạnh của đa tuyến) hoặc cung elip: đưa về cùng loại với đường đó để gộp chung.
+    /// Đường chỉ chạm qua một spline, cung elip khác cũng được: đường vừa đưa về lại nhận tiếp các đường chạm nó
+    fn guests(&mut self, es: &[Ent], gone: &[bool]) {
+        let tol = self.tol; let round = |s: &Sg| s.k == 2 && s.r - s.q <= 2.0 * tol && s.q - s.r <= 2.0 * tol; let mut l: Vec<Guest> = Vec::new();
+        for (i, s) in self.s.iter().enumerate() {
+            if !round(s) { continue; } let f = s.q / s.r; let q: Vec<P> = (0..=64).map(|j| { let a = s.s + s.w * j as f64 / 64.0; let (u, v) = (cos(a), sin(a) * f); p(s.c.x + s.maj.x * u - s.maj.y * v, s.c.y + s.maj.y * u + s.maj.x * v) }).collect();
+            l.push(Guest { at: i, e: s.e, key: s.key, fix: s.fix, b: seg_box(s), q, sp: None, done: false });
         }
-        for i in spl {
-            let e = &es[i]; let Some(sp) = Rd(e.g, 0).sp() else { continue }; let b = sp.c.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
-            find(b, (e.ks, 0), &mut hit, self, &|h| h.k == 0 || sp.p > 1); if hit.is_empty() { continue; } let (u, v) = sp.dom(); // vài điểm trước, đủ loại gần hết
-            let few = [0.0, 0.37, 0.71, 1.0].map(|f| sp.at(u + (v - u) * f)); hit.retain(|&j| few.iter().all(|&q| off_line(&self.s[j], q).0 <= tol)); if hit.is_empty() { continue; }
-            if let Some(g) = best(self, &hit, &sp.samples().1, e.pin) { new.push((usize::MAX, Sg { e: i, key: (e.ks, 0), ..g })); }
+        let ells = l.len(); for (i, e) in es.iter().enumerate() {
+            if e.ty != 5 || !e.flat || gone[i] { continue; } let Some(sp) = Rd(e.g, 0).sp() else { continue }; let b = sp.c.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+            l.push(Guest { at: usize::MAX, e: i, key: (e.ks, 0), fix: e.pin, b, q: Vec::new(), sp: Some(sp), done: false });
         }
-        for (i, g) in new { if i == usize::MAX { self.s.push(g); } else { self.s[i] = g; } }
+        if l.is_empty() { return; } let wide = |b: [f64; 4]| [b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol]; let gx = Boxes::new(&l.iter().map(|g| g.b).collect::<Vec<_>>()); let mut hit: Vec<usize> = Vec::new();
+        // Lượt đầu: đường gốc, trừ cung elip gần tròn (còn có thể về cung tròn); lượt sau: các cung elip gần tròn không về được cung nào
+        for late in [false, true] {
+            let host: Vec<usize> = if late { l[..ells].iter().filter(|g| !g.done).map(|g| g.at).collect() } else { (0..self.s.len()).filter(|&i| !round(&self.s[i])).collect() };
+            let host: Vec<usize> = host.into_iter().filter(|&i| { let s = &self.s[i]; !s.off && s.key.1 == 0 && s.len() > 4.0 * tol }).collect(); if host.is_empty() { continue; }
+            let bx = Boxes::new(&host.iter().map(|&i| seg_box(&self.s[i])).collect::<Vec<_>>()); let mut new: Vec<(usize, usize, Sg)> = Vec::new();
+            for (i, g) in l.iter().enumerate() {
+                if g.done { continue; } hit.clear(); bx.query(wide(g.b), &mut |j| hit.push(host[j])); hit.sort_unstable();
+                let mut r: Option<(f64, usize, Sg)> = None; for &j in &hit { if let Some((d, q)) = self.seat(g, j) { if r.as_ref().is_none_or(|r| d < r.0) { r = Some((d, j, q)); } } } if let Some((_, j, q)) = r { new.push((i, j, q)); }
+            }
+            // Đường gắn vào đoạn phải giữ nguyên thì không gộp được với đoạn đó: không kéo thêm đường khác theo
+            let mut todo: Vec<usize> = Vec::new(); for (i, j, q) in new { let go = !self.lock(j) && !q.fix; let at = l[i].put(self, q); if go { todo.push(at); } }
+            let mut n = 0; while n < todo.len() {
+                let j = todo[n]; n += 1; hit.clear(); gx.query(wide(seg_box(&self.s[j])), &mut |i| if !l[i].done { hit.push(i); }); hit.sort_unstable();
+                for &i in &hit { if let Some((_, q)) = self.seat(&l[i], j) { let go = !q.fix; let at = l[i].put(self, q); if go { todo.push(at); } } }
+            }
+        }
     }
     /// Các spline cùng nằm trên một đường thẳng, đường tròn hoặc elip (tham số khác nhau nên không ghép được thành một spline): đưa về đoạn thẳng, cung để gộp. Đường dài xét trước, đường sau theo đúng tâm, trục của đường nó chạm
     fn conics(&mut self, es: &[Ent], end: bool) {
@@ -335,7 +357,7 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
     }
     let dup = list.len();
     // 2. dọn từng đa tuyến, tách mọi thứ thành đoạn, cung
-    let mut x = Ctx { tol, part: fl & 2 != 0, keep: fl & 8 != 0, s: Vec::new(), rec: Vec::new(), over: 0.0 }; let mut uniq = 0u64;
+    let mut x = Ctx { tol, part: fl & 2 != 0, end: fl & 4 != 0, keep: fl & 8 != 0, s: Vec::new(), rec: Vec::new(), over: 0.0 }; let mut uniq = 0u64;
     for (i, e) in es.iter().enumerate() {
         if gone[i] || !e.flat { continue; } let g = e.g; let o = Sg { e: i, fix: e.pin, key: (e.ks, 0), fa: true, fb: true, ..Default::default() };
         match e.ty {
@@ -356,7 +378,7 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
             _ => {}
         }
     }
-    if fl & 16 != 0 { x.conics(&es, fl & 4 != 0); } else { x.guests(&es, &gone, fl & 4 != 0); }
+    if fl & 16 != 0 { x.conics(&es, fl & 4 != 0); } else { x.guests(&es, &gone); }
     // 3. gộp đoạn, cung chồng nhau rồi nối tiếp
     x.solve(false); if fl & 4 != 0 { x.solve(true); }
     // 4. kết quả
