@@ -40,6 +40,9 @@
         case 19: out.push({ k: 'b', v: f[i + 1] }); i += 2; break;
         case 20: { const n = f[i + 1], s = []; for (let j = 0; j < n; j++) s.push([f[i + 18 + j * 4], f[i + 19 + j * 4], f[i + 20 + j * 4], f[i + 21 + j * 4]]); out.push({ k: 'g', rad: f[i + 2] === 3, x: [f[i + 3], f[i + 4]], a: f[i + 5], q: Array.from(f.subarray(i + 6, i + 12)), m: Array.from(f.subarray(i + 12, i + 18)), s }); i += 18 + n * 4; break; }
         case 21: { const n = f[i + 1]; out.push({ k: 'r', i0: f[i + 2], i1: f[i + 3], j0: f[i + 4], j1: f[i + 5], v: Array.from(f.subarray(i + 6, i + 10)), L: parse(f, i + 10, i + 10 + n, P, glyphs) }); i += 10 + n; break; }
+        case 25: { const n = f[i + 2]; (glyphs.msk || (glyphs.msk = [])).push([f[i + 1], { id: f[i + 1], lum: f[i + 3] === 1, bc: f[i + 4], t: Array.from(f.subarray(i + 5, i + 22)), L: parse(f, i + 22, i + 22 + n, P, glyphs) }]); i += 22 + n; break; }
+        case 23: { const q = (glyphs.msk || []).find((z) => z[0] === f[i + 1]); out.push({ k: '[', m: q ? q[1] : null, b: Array.from(f.subarray(i + 2, i + 6)) }); i += 6; break; }
+        case 24: out.push({ k: ']' }); i++; break;
         default: return out; // luồng lỗi
       }
     }
@@ -52,7 +55,19 @@
 
   /** Vẽ lên c; phép biến đổi hiện hành đổi từ điểm của trang (gốc dưới trái, y lên) sang điểm ảnh, tỉ lệ sc */
   function draw(c, L, pics, sc, look) {
-    const T = tone(look), F = picFilter(look), st = { b: 0 };
+    const T = tone(look), F = picFilter(look), st = { b: 0 }, lay = [], memo = new Map();
+    /** Mặt nạ mờ thành ảnh chỉ có độ đục, khung w×h điểm ảnh, phép biến đổi t. Nhớ vài mặt nạ gần nhất */
+    const maskOf = (m, t, w, h) => {
+      const k = [m.id, t.a, t.b, t.c, t.d, t.e, t.f, w, h].join(); let v = memo.get(k); if (v) return v; v = new OffscreenCanvas(w, h); const x = v.getContext('2d', { willReadFrequently: true }); if (m.lum) { const g = Math.round(m.bc * 255); x.fillStyle = `rgb(${g},${g},${g})`; x.fillRect(0, 0, w, h); }
+      x.setTransform(t); draw(x, m.L, pics, sc, null); const D = x.getImageData(0, 0, w, h), q = D.data, lut = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const u = i / 255 * 16, j = Math.min(15, Math.floor(u)); lut[i] = Math.round((m.t[j] + (m.t[j + 1] - m.t[j]) * (u - j)) * 255); }
+      for (let i = 0; i < q.length; i += 4) q[i + 3] = lut[m.lum ? Math.round(q[i] * 0.3 + q[i + 1] * 0.59 + q[i + 2] * 0.11) : q[i + 3]]; x.putImageData(D, 0, 0); if (memo.size > 3) memo.delete(memo.keys().next().value); memo.set(k, v); return v;
+    };
+    const open = (o) => { // lớp vẽ riêng, chỉ rộng bằng phần nhìn thấy
+      const t = c.getTransform(), X = [], Y = []; for (const x of [o.b[0], o.b[2]]) for (const y of [o.b[1], o.b[3]]) { X.push(t.a * x + t.c * y + t.e); Y.push(t.b * x + t.d * y + t.f); }
+      const x0 = Math.max(0, Math.floor(Math.min(...X)) - 1), y0 = Math.max(0, Math.floor(Math.min(...Y)) - 1), w = Math.min(c.canvas.width, Math.ceil(Math.max(...X)) + 1) - x0, h = Math.min(c.canvas.height, Math.ceil(Math.max(...Y)) + 1) - y0, some = w > 0 && h > 0, n = new OffscreenCanvas(some ? w : 1, some ? h : 1).getContext('2d'), z = new DOMMatrix([t.a, t.b, t.c, t.d, some ? t.e - x0 : -1e6, some ? t.f - y0 : -1e6]);
+      n.setTransform(z); lay.push({ c, b: st.b, o, x0, y0, z, some }); c = n; st.b = 0;
+    };
+    const shut = () => { const q = lay.pop(); if (!q) return; const n = c; c = q.c; st.b = q.b; if (!q.some) return; if (q.o.m) { n.setTransform(1, 0, 0, 1, 0, 0); n.globalAlpha = 1; n.globalCompositeOperation = 'destination-in'; n.drawImage(maskOf(q.o.m, q.z, n.canvas.width, n.canvas.height), 0, 0); } c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.drawImage(n.canvas, q.x0, q.y0); c.restore(); };
     const go = (L) => {
       let dep = 0; for (const o of L) switch (o.k) {
         case 'f': c.globalAlpha = o.a; c.fillStyle = T(...o.c); c.fill(o.p, o.eo ? 'evenodd' : 'nonzero'); break;
@@ -60,6 +75,8 @@
         case 'c': c.clip(o.p, o.eo ? 'evenodd' : 'nonzero'); break;
         case '(': c.save(); dep++; break;
         case ')': if (dep > 0) { c.restore(); dep--; c.globalCompositeOperation = BL[st.b] || BL[0]; } break;
+        case '[': open(o); break;
+        case ']': shut(); break;
         case 'b': st.b = o.v; c.globalCompositeOperation = BL[o.v] || BL[0]; break;
         case 't': { const w = adv(c, o.cls, o.s); c.save(); c.transform(...o.m); c.scale(o.w > 0 && w > 0 && Math.abs(o.w / w - 1) > 0.02 ? o.w / w / 100 : 0.01, -0.01); c.globalAlpha = o.a; c.fillStyle = T(...o.c); c.font = fontOf(o.cls); c.fillText(o.s, 0, 0); c.restore(); break; }
         case 'i': { const p = pics[o.id]; if (!p) break; c.save(); c.globalAlpha = o.a; if (F) c.filter = F; c.imageSmoothingQuality = 'high'; const m = o.m; c.transform(m[0] / p.width, m[1] / p.width, -m[2] / p.height, -m[3] / p.height, m[4] + m[2], m[5] + m[3]); c.drawImage(p, 0, 0); c.restore(); break; }
@@ -67,7 +84,7 @@
         case 'r': for (let j = o.j0; j <= o.j1; j++) for (let i = o.i0; i <= o.i1; i++) { c.save(); c.transform(1, 0, 0, 1, i * o.v[0] + j * o.v[2], i * o.v[1] + j * o.v[3]); go(o.L); c.restore(); c.globalCompositeOperation = BL[st.b] || BL[0]; } break;
       } while (dep-- > 0) c.restore();
     };
-    c.save(); go(L); c.restore();
+    c.save(); go(L); while (lay.length) shut(); c.restore();
   }
 
   /** Đường dạng chuỗi SVG, cùng giao diện với Path2D */
@@ -82,7 +99,7 @@
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   /** Nội dung SVG của trang, toạ độ như Canvas (điểm, y lên). url(i): địa chỉ data: của ảnh i; id: tiền tố mã cho clipPath, gradient */
   function svg(L, pics, url, id, look) {
-    const T = tone(look), F = picFilter(look), out = []; let n = 0, bl = 0; const al = (a, k) => (a < 1 ? ` ${k}="${n5(a)}"` : ''), mb = () => (bl ? ` style="mix-blend-mode:${BL[bl] || 'normal'}"` : '');
+    let T = tone(look), F = picFilter(look), n = 0, bl = 0; const out = [], done = new Set(), T0 = tone(null), bs = []; const al = (a, k) => (a < 1 ? ` ${k}="${n5(a)}"` : ''), mb = () => (bl ? ` style="mix-blend-mode:${BL[bl] || 'normal'}"` : '');
     const go = (L) => {
       const st = [0]; for (const o of L) switch (o.k) {
         case 'f': out.push(`<path d="${o.p}" fill="${T(...o.c)}"${o.eo ? ' fill-rule="evenodd"' : ''}${al(o.a, 'fill-opacity')}${mb()}/>`); break;
@@ -90,6 +107,11 @@
         case 'c': { const k = id + 'c' + n++; out.push(`<clipPath id="${k}"><path d="${o.p}"${o.eo ? ' clip-rule="evenodd"' : ''}/></clipPath><g clip-path="url(#${k})">`); st[st.length - 1]++; break; }
         case '(': st.push(0); break;
         case ')': if (st.length > 1) out.push('</g>'.repeat(st.pop())); break;
+        case '[': { const m = o.m; if (m && !done.has(m.id)) { // mặt nạ mờ: độ sáng (hoặc độ đục) qua bảng chuyển thành độ đục
+            done.add(m.id); const k = id + 'm' + m.id, v = Math.round(m.bc * 255), old = [T, F, bl], same = m.t.every((q, i) => Math.abs(q - i / 16) < 1e-3); T = T0; F = ''; bl = 0; if (!same) out.push(`<filter id="${k}f" x="-1e5" y="-1e5" width="2e5" height="2e5" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">${m.lum ? '<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .3 .59 .11 0 0"/>' : ''}<feComponentTransfer><feFuncA type="table" tableValues="${m.t.map(n5).join(' ')}"/></feComponentTransfer></filter>`);
+            out.push(`<mask id="${k}" maskUnits="userSpaceOnUse" x="-1e5" y="-1e5" width="2e5" height="2e5" style="mask-type:${m.lum && same ? 'luminance' : 'alpha'}">${same ? '' : `<g filter="url(#${k}f)">`}${m.lum ? `<rect x="-1e5" y="-1e5" width="2e5" height="2e5" fill="rgb(${v},${v},${v})"/>` : ''}<g>`); go(m.L); out.push(`</g>${same ? '' : '</g>'}</mask>`); [T, F, bl] = old; }
+          out.push(`<g${m ? ` mask="url(#${id}m${m.id})"` : ''}${mb()}>`); st.push(0); bs.push(bl); bl = 0; break; }
+        case ']': if (st.length > 1) { out.push('</g>'.repeat(st.pop() + 1)); bl = bs.pop() || 0; } break;
         case 'b': bl = o.v; break;
         case 't': out.push(`<text transform="matrix(${o.m.map((v) => +v.toPrecision(7)).join(' ')}) scale(.01 -.01)" font-family='${FAM[o.cls & 3] || FAM[0]}' font-size="100"${o.cls & 4 ? ' font-style="italic"' : ''}${o.cls & 8 ? ' font-weight="bold"' : ''}${o.w > 0 ? ` textLength="${n5(o.w * 100)}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${T(...o.c)}"${al(o.a, 'fill-opacity')}>${esc(o.s)}</text>`); break;
         case 'i': { const p = pics[o.id], u = p && url(o.id); if (!u) break; const m = o.m; out.push(`<image href="${u}" width="${p.width}" height="${p.height}" preserveAspectRatio="none" transform="matrix(${[m[0] / p.width, m[1] / p.width, -m[2] / p.height, -m[3] / p.height, m[4] + m[2], m[5] + m[3]].map((v) => +v.toPrecision(7)).join(' ')})"${al(o.a, 'opacity')}${F ? ` style="filter:${F}"` : mb()}/>`); break; }
@@ -100,16 +122,5 @@
     };
     go(L); return out.join('');
   }
-  /** Bộ dựng đường chỉ giữ đoạn thẳng (cho bắt điểm); đường cong bỏ qua */
-  class SegPath {
-    constructor() { this.s = []; }
-    moveTo(x, y) { this.x = this.x0 = x; this.y = this.y0 = y; }
-    lineTo(x, y) { if (x !== this.x || y !== this.y) this.s.push(this.x, this.y, x, y); this.x = x; this.y = y; }
-    bezierCurveTo(a, b, c, d, x, y) { this.x = x; this.y = y; }
-    closePath() { this.lineTo(this.x0, this.y0); }
-    addPath() {}
-  }
-  /** Các đoạn thẳng của trang: [x1, y1, x2, y2…] (điểm, gốc dưới trái), nhiều nhất max đoạn. Chữ không tính */
-  function segs(f, max) { const seen = new Set(), L = []; let n = 0; for (const c of parse(f, 0, f.length, SegPath, [])) if ((c.k === 's' || c.k === 'f') && !seen.has(c.p)) { seen.add(c.p); n += c.p.s.length; L.push(c.p.s); if (n > max * 4) break; } const o = new Float32Array(Math.min(n, max * 4)); let k = 0; for (const s of L) for (let i = 0; i < s.length && k < o.length; i++) o[k++] = s[i]; return o; }
-  root.CAD = root.CAD || {}; root.CAD.PdfDraw = { parse, draw, svg, SvgPath, tone, segs };
+  root.CAD = root.CAD || {}; root.CAD.PdfDraw = { parse, draw, svg, SvgPath, tone };
 })(globalThis);

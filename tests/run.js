@@ -6802,6 +6802,42 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     g.model[0].con = 1; g.model[0].clip = [{ x: 200, y: 10 }, { x: 300, y: 50 }]; yes('Nét nằm ngoài vùng cắt: không bắt', !find(99.03, 51.02, ['end', 'mid'])); g.model[0].con = 0; g.model[0].fl = 8; yes('PDF đang tắt hiện: không bắt', !find(99.03, 51.02, ['end', 'mid']));
   });
   }
+  // 1.6.128: lớp trong PDF gắn ngoài (ULAYERS), mặt nạ mờ, bắt điểm vào cung và đường cong của PDF
+  {
+  pendingAsync.push(async () => {
+    console.log('— 1.6.128: lớp, mặt nạ mờ, nét cong của PDF');
+    const I = CAD.Image, near = (a, b, t = 1e-4) => Math.abs(a - b) <= t, u16 = (s) => 'FEFF' + [...s].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+    const st = (d, s) => `<<${d}/Length ${s.length}>>stream\n${s}\nendstream`, K = 0.5522847498 * 50;
+    const pdf = (c, more = [], res = '') => {
+      const ob = ['<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[5 0 R 6 0 R 7 0 R]/D<</OFF[7 0 R]>>>>>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', `<</Type/Page/Parent 2 0 R/MediaBox[0 0 360 216]/Contents 4 0 R/Resources<</Properties<</A 5 0 R/B 6 0 R/C 7 0 R>>${res}>>>>`, st('', c), `<</Type/OCG/Name<${u16('Tường')}>>>`, '<</Type/OCG/Name(Dim)>>', '<</Type/OCG/Name(Grid)>>', ...more];
+      let b = '%PDF-1.5\n'; const at = []; ob.forEach((q, i) => { at.push(b.length); b += `${i + 1} 0 obj\n${q}\nendobj\n`; }); const x = b.length; return new Uint8Array(Buffer.from(b + `xref\n0 ${ob.length + 1}\n0000000000 65535 f \n${at.map((v) => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${ob.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`, 'latin1'));
+    };
+    const cir = `150 100 m 150 ${100 + K} ${100 + K} 150 100 150 c ${100 - K} 150 50 ${100 + K} 50 100 c 50 ${100 - K} ${100 - K} 50 100 50 c ${100 + K} 50 150 ${100 - K} 150 100 c S`;
+    const u = pdf(`1 0 0 RG /OC /A BDC 10 10 m 200 10 l S EMC 0 0 1 RG /OC /B BDC ${cir} EMC 0 1 0 RG /OC /C BDC 300 20 40 40 re S EMC 0 G 220 100 m 240 180 300 60 340 150 c S`);
+    const inf = await CAD.Media.pdf.open('l', u); ok('Danh sách lớp: tên tiếng Việt, lớp tắt sẵn', JSON.stringify(inf.lay) === JSON.stringify([{ n: 'Tường', on: true }, { n: 'Dim', on: true }, { n: 'Grid', on: false }]));
+    const cols = (l) => { const s = CAD.Media.pdf.svg(u, 0, 'q', {}, l); return ['#ff0000', '#0000ff', '#00ff00', '#000000'].map((c) => (s.includes(c) ? 1 : 0)).join(''); };
+    ok('Vẽ theo lớp: mặc định, tắt một lớp, bật lớp tắt sẵn', cols('') === '1101' && cols('0Tường') === '0101' && cols('0Dim\n1Grid') === '1011' && cols('0dim') === '1101');
+    // chọn lớp trên đối tượng, ghi rồi đọc lại
+    const d = new CAD.Doc(); CAD.curDoc = d; const mk = (x, o) => Object.assign({ type: 'image', p: { x, y: 5 }, u: { x: 1 / 72, y: 0 }, v: { x: 0, y: 1 / 72 }, px: { x: 360, y: 216 }, path: 'lop.pdf', pg: '1', fl: 9, ct: 100, fd: 0, layer: '0' }, o); d.add(mk(0)); d.add(mk(10)); d.add(mk(20, { lo: ['Lớp lạ'] }));
+    await I.put('lop.pdf', d, { data: u, name: 'lop.pdf' }); const [e0, e1, e2] = d.model; I.setLayers(e1, d, new Set(['Dim', 'Grid'])); I.setLayers(e2, d, new Set(['Tường', 'Dim']));
+    ok('Chọn lớp: chỉ ghi phần khác mặc định, tên lạ giữ nguyên', !e0.lo && !e0.ln && e1.lo.join() === 'Tường' && e1.ln.join() === 'Grid' && e2.lo.join() === 'Lớp lạ' && !e2.ln && I.layers(e1, d).map((l) => +l.on).join('') === '011');
+    { const q = I.setLayers(Object.assign({}, e1), d, new Set(['Tường', 'Dim'])); ok('Trả về mặc định thì không còn gì ghi riêng', !('lo' in q) && !('ln' in q)); }
+    const sg = (z) => JSON.stringify(z.model.map((e) => [e.lo || 0, e.ln || 0])), want = sg(d), back = (x) => { const z = new CAD.Doc(); CAD.curDoc = z; CAD.DXF.load(z, x); return z; };
+    for (const v of ['AC1032', 'AC1024', 'AC1018', 'AC1015']) { const x = CAD.DWG.write(d, { version: v }); ok(`DWG ${v}: giữ lớp đang tắt, bật`, sg(back(x)) === want); CAD.curDoc = d; }
+    { const t = CAD.DXF.save2018(d); ok('DXF: ghi tên lớp tắt như AutoCAD', sg(back(t)) === want && /AdeskUnderlayLayerOverrideData\r?\n1000\r?\nT/.test(t)); CAD.curDoc = d; }
+    // bắt điểm
+    const s = await CAD.Media.pdf.segs('l', u, 0, ''); ok('Hình cho bắt điểm: đoạn thẳng, đường tròn ghép từ bốn cung, đường cong', s[0].length === 4 && s[1].length === 5 && near(s[1][0], 100, 0.02) && near(s[1][1], 100, 0.02) && near(s[1][2], 50, 0.02) && near(s[1][4], 2 * Math.PI) && s[2].length === 8);
+    const at = async (e, x, y, r = 0.05) => { const b = { minx: x - r, miny: y - r, maxx: x + r, maxy: y + r }; I.pdfNear(e, b, d); await new Promise((f) => setTimeout(f, 0)); return I.pdfNear(e, b, d); };
+    { const L = await at(e0, 150 / 72, 5 + 100 / 72); ok('Đường tròn trên bản vẽ: đúng tâm, bán kính', L.length === 1 && L[0].type === 'circle' && near(L[0].c.x, 100 / 72, 1e-3) && near(L[0].r, 50 / 72, 1e-3)); }
+    { const e = mk(40, { u: { x: 2 / 72, y: 0 } }); const L = await at(e, 40 + 300 / 72, 5 + 100 / 72); ok('Tỉ lệ X khác Y: thành elip', L.length === 1 && L[0].type === 'ellipse' && near(L[0].ratio, 0.5, 1e-3)); }
+    { const L = await at(e0, 220 / 72, 5 + 100 / 72); ok('Đường cong: hai đầu đúng chỗ', L.length === 1 && L[0].type === 'spline' && E.snapPts(L[0], d).end.some((p) => near(p.x, 220 / 72) && near(p.y, 5 + 100 / 72))); }
+    ok('Lớp đang tắt không bắt được điểm', !(await at(e1, 10 + 100 / 72, 5 + 10 / 72)).length && (await at(e0, 100 / 72, 5 + 10 / 72)).length === 1);
+    // mặt nạ mờ: hai mặt nạ dùng chung một khối con, một cái có bảng chuyển đảo
+    const g = '/Subtype/Form/BBox[0 0 360 216]/Group<</S/Transparency/CS/DeviceGray>>', m = pdf('q /L gs 1 0 0 rg 0 0 100 100 re f 0 1 0 rg 50 50 100 100 re f Q q /T gs 0 0 1 rg 0 0 50 50 re f Q 0 g 0 0 5 5 re f', [st(g, '.5 g 0 0 200 200 re f'), '<</SMask<</S/Luminosity/G 8 0 R>>>>', '<</SMask<</S/Luminosity/G 8 0 R/BC[1]/TR<</FunctionType 2/Domain[0 1]/C0[1]/C1[0]/N 1>>>>>>'], '/ExtGState<</L 9 0 R/T 10 0 R>>');
+    await CAD.Media.pdf.open('m', m); const v = CAD.Media.pdf.svg(m, 0, 'q', {}), n = (r) => (v.match(r) || []).length; ok('Mặt nạ mờ: hai mặt nạ, mỗi nét một lớp riêng, ngoài mặt nạ không dính', n(/<mask /g) === 2 && n(/<g mask=/g) === 3 && n(/<g[ >]/g) === n(/<\/g>/g) && /feFuncA type="table" tableValues="1 /.test(v) && v.lastIndexOf('#000000') > v.lastIndexOf('mask='));
+    ok('Lệnh ULAYERS có mặt', !!CAD.Commands.COMMANDS.ULAYERS);
+  });
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

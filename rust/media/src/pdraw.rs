@@ -4,6 +4,7 @@
 //!  11 luật r g b a: tô · 12 n r g b a rộng đầu góc nhọn pha n×nét: vẽ nét · 13 luật: cắt · 14 cất · 15 trả
 //!  16 glyph kiểu r g b a m6 rộng · 17 mã-chữ kiểu-phông r g b a m6 rộng-chữ (phông không nhúng) · 18 ảnh a m6 · 19 kiểu hoà màu
 //!  20 n loại nối0 nối1 a x0 y0 r0 x1 y1 r1 m6 n×(t r g b): chuyển màu · 21 độ-dài i0 i1 j0 j1 xx xy yx yy: lặp khối lệnh sau · 22 glyph n …: hình chữ
+//!  25 mã n loại nền t0…t16 lệnh…: định nghĩa mặt nạ mờ (loại 1 độ sáng, 2 độ đục; nền: độ sáng ngoài mặt nạ; t: bảng chuyển) · 23 mã x0 y0 x1 y1: mở lớp vẽ riêng · 24: đóng lớp, nhân với mặt nạ
 use crate::pdf::{op, key, Dict, Doc, Lex, Ob, Strm};
 use crate::pfont::{agl, app, mul, table, Face, M6};
 use crate::{ccitt, jpeg, pnames as N, tiff};
@@ -165,9 +166,9 @@ fn sym(c: usize) -> u32 {
 #[derive(Clone)]
 struct Paint { cs: Cs, v: Vec<f64>, rgb: Rgb, pat: Option<Ob> }
 #[derive(Clone)]
-struct Gs { m: M6, f: Paint, s: Paint, w: f64, cap: f32, join: f32, mit: f32, dash: Vec<f64>, ph: f64, font: Option<Rc<Font>>, fs: f64, tc: f64, tw: f64, th: f64, tl: f64, rise: f64, tr: i32, fa: f32, sa: f32, bl: f32, saved: bool, clip: [f64; 4] }
+struct Gs { m: M6, f: Paint, s: Paint, w: f64, cap: f32, join: f32, mit: f32, dash: Vec<f64>, ph: f64, font: Option<Rc<Font>>, fs: f64, tc: f64, tw: f64, th: f64, tl: f64, rise: f64, tr: i32, fa: f32, sa: f32, bl: f32, saved: bool, clip: [f64; 4], sm: Option<u32> }
 pub struct Out { pub ops: Vec<f32>, pub pics: Vec<tiff::Pic>, pub bad: u32, pub w: f64, pub h: f64 }
-struct In<'a> { d: &'a Doc, o: Out, path: Vec<f32>, cur: (f64, f64), start: (f64, f64), g: Gs, st: Vec<Gs>, fonts: HashMap<usize, Option<Rc<Font>>>, fkey: Vec<Ob>, gl: HashMap<(usize, usize), (u32, bool)>, pic: HashMap<(usize, u32), Option<u32>>, off: HashSet<u32>, dep: u32, bl: f32, last: usize, lstart: usize, budget: usize, mono: bool, pbase: Option<M6>, pres: Ob, ga: f32 }
+struct In<'a> { d: &'a Doc, o: Out, path: Vec<f32>, cur: (f64, f64), start: (f64, f64), g: Gs, st: Vec<Gs>, fonts: HashMap<usize, Option<Rc<Font>>>, fkey: Vec<Ob>, gl: HashMap<(usize, usize), (u32, bool)>, pic: HashMap<(usize, u32), Option<u32>>, off: HashSet<u32>, dep: u32, bl: f32, last: usize, lstart: usize, budget: usize, mono: bool, pbase: Option<M6>, pres: Ob, ga: f32, mo: Option<u32>, mbl: f32, parts: u32, masks: HashMap<(usize, [u64; 6]), Option<u32>> }
 
 pub const PIX: usize = 40_000_000;
 /// Khung trang (điểm) và góc xoay
@@ -175,26 +176,54 @@ pub fn size(d: &Doc, p: &Dict) -> ([f64; 4], i32) {
     let bx = |k: &str| { let v = d.numk(p, k); if v.len() == 4 { let b = [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])]; if b[2] - b[0] > 0.01 && b[3] - b[1] > 0.01 { return Some(b); } } None };
     let m = bx("MediaBox").unwrap_or([0.0, 0.0, 612.0, 792.0]); let b = bx("CropBox").map(|c| [c[0].max(m[0]), c[1].max(m[1]), c[2].min(m[2]), c[3].min(m[3])]).filter(|c| c[2] > c[0] && c[3] > c[1]).unwrap_or(m); (b, (d.get(p, "Rotate").num().unwrap_or(0.0) as i32).rem_euclid(360) / 90)
 }
-pub fn page(d: &Doc, p: &Dict) -> Out {
+pub fn page(d: &Doc, p: &Dict, lay: &HashMap<String, bool>) -> Out {
     let (b, r) = size(d, p); let u = d.get(p, "UserUnit").num().filter(|v| *v > 0.0).unwrap_or(1.0); let (w, h) = ((b[2] - b[0]) * u, (b[3] - b[1]) * u); let t = mul(&[1.0, 0.0, 0.0, 1.0, -b[0], -b[1]], &[u, 0.0, 0.0, u, 0.0, 0.0]);
     let (m, w, h) = match r { 1 => (mul(&t, &[0.0, -1.0, 1.0, 0.0, 0.0, w]), h, w), 2 => (mul(&t, &[-1.0, 0.0, 0.0, -1.0, w, h]), w, h), 3 => (mul(&t, &[0.0, 1.0, -1.0, 0.0, h, 0.0]), h, w), _ => (t, w, h) };
     let mut data = Vec::new(); match d.get(p, "Contents") { Ob::Stream(s) => data = d.stream(&s).d, Ob::Arr(a) => for s in a.iter() { if let Ob::Stream(s) = d.res(s) { data.extend(d.stream(&s).d); data.push(b'\n'); } }, _ => {} }
     let k = Paint { cs: Cs::Gray, v: vec![0.0], rgb: [0.0; 3], pat: None };
-    let g = Gs { m, f: k.clone(), s: k, w: 1.0, cap: 0.0, join: 0.0, mit: 10.0, dash: vec![], ph: 0.0, font: None, fs: 1.0, tc: 0.0, tw: 0.0, th: 1.0, tl: 0.0, rise: 0.0, tr: 0, fa: 1.0, sa: 1.0, bl: 0.0, saved: false, clip: [0.0, 0.0, w, h] };
-    let mut i = In { d, o: Out { ops: Vec::new(), pics: vec![], bad: 0, w, h }, path: vec![], cur: (0.0, 0.0), start: (0.0, 0.0), g, st: vec![], fonts: HashMap::new(), fkey: vec![], gl: HashMap::new(), pic: HashMap::new(), off: hidden(d), dep: 0, bl: 0.0, last: usize::MAX, lstart: 0, budget: 60_000_000, mono: false, pbase: Some(m), pres: Ob::Nil, ga: 1.0 };
-    let res = d.get(p, "Resources"); i.run(&data, &res); while let Some(g) = i.st.pop() { i.pop(g); } i.o
+    let g = Gs { m, f: k.clone(), s: k, w: 1.0, cap: 0.0, join: 0.0, mit: 10.0, dash: vec![], ph: 0.0, font: None, fs: 1.0, tc: 0.0, tw: 0.0, th: 1.0, tl: 0.0, rise: 0.0, tr: 0, fa: 1.0, sa: 1.0, bl: 0.0, saved: false, clip: [0.0, 0.0, w, h], sm: None };
+    let mut i = In { d, o: Out { ops: Vec::new(), pics: vec![], bad: 0, w, h }, path: vec![], cur: (0.0, 0.0), start: (0.0, 0.0), g, st: vec![], fonts: HashMap::new(), fkey: vec![], gl: HashMap::new(), pic: HashMap::new(), off: hidden(d, lay), dep: 0, bl: 0.0, last: usize::MAX, lstart: 0, budget: 60_000_000, mono: false, pbase: Some(m), pres: Ob::Nil, ga: 1.0, mo: None, mbl: 0.0, parts: 0, masks: HashMap::new() };
+    let res = d.get(p, "Resources"); i.run(&data, &res); while let Some(g) = i.st.pop() { i.pop(g); } i.shut(); i.o
 }
-/// Lớp (OCG) đang tắt theo cấu hình mặc định
-fn hidden(d: &Doc) -> HashSet<u32> {
-    let mut s = HashSet::new(); let r = d.get(&d.tr, "Root"); let Some(o) = d.dict(&r).map(|r| d.get(r, "OCProperties")) else { return s }; let Some(o) = d.dict(&o) else { return s }; let c = d.get(o, "D"); let Some(c) = d.dict(&c) else { return s };
-    let ids = |v: Ob| -> Vec<u32> { if let Ob::Arr(a) = v { a.iter().filter_map(|v| if let Ob::Ref(n) = v { Some(*n) } else { None }).collect() } else { vec![] } }; if d.get(c, "BaseState").name() == Some("OFF") { s.extend(ids(d.get(o, "OCGs"))); for n in ids(d.get(c, "ON")) { s.remove(&n); } } s.extend(ids(d.get(c, "OFF"))); s
+fn refs(v: &Ob) -> Vec<u32> { if let Ob::Arr(a) = v { a.iter().filter_map(|v| if let Ob::Ref(n) = v { Some(*n) } else { None }).collect() } else { vec![] } }
+/// Chuỗi chữ của PDF: UTF-16 hoặc UTF-8 có dấu mở đầu, không thì Latin-1
+pub fn text(s: &[u8]) -> String {
+    if s.starts_with(&[0xfe, 0xff]) || s.starts_with(&[0xff, 0xfe]) { let le = s[0] == 0xff; let w: Vec<u16> = s[2..].chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect(); String::from_utf16_lossy(&w) }
+    else if s.starts_with(&[0xef, 0xbb, 0xbf]) { String::from_utf8_lossy(&s[3..]).into_owned() } else { s.iter().map(|c| *c as char).collect() }
 }
+/// Các lớp (OCG) của tệp theo thứ tự khai báo: số đối tượng, tên, đang hiện theo cấu hình mặc định
+pub fn layers(d: &Doc) -> Vec<(u32, String, bool)> {
+    let r = d.get(&d.tr, "Root"); let Some(o) = d.dict(&r).map(|r| d.get(r, "OCProperties")) else { return vec![] }; let Some(o) = d.dict(&o) else { return vec![] }; let c = d.get(o, "D"); let ed = Dict::new(); let c = d.dict(&c).unwrap_or(&ed); let mut s = HashSet::new();
+    let all = refs(&d.get(o, "OCGs")); if d.get(c, "BaseState").name() == Some("OFF") { s.extend(all.iter().copied()); for n in refs(&d.get(c, "ON")) { s.remove(&n); } } s.extend(refs(&d.get(c, "OFF")));
+    all.iter().map(|n| { let g = d.obj(*n); let t = match d.dict(&g).map(|g| d.get(g, "Name")) { Some(Ob::Str(t)) => text(&t), _ => String::new() }; (*n, t.chars().filter(|c| *c >= ' ').collect(), !s.contains(n)) }).collect()
+}
+/// Lớp đang tắt: cấu hình mặc định, rồi tới lựa chọn riêng của đối tượng gắn ngoài (tên → hiện)
+fn hidden(d: &Doc, lay: &HashMap<String, bool>) -> HashSet<u32> { layers(d).into_iter().filter(|(_, t, on)| !lay.get(t).copied().unwrap_or(*on)).map(|q| q.0).collect() }
 fn ptr(o: &Ob) -> usize { match o { Ob::Dict(d) => Rc::as_ptr(d) as *const u8 as usize, Ob::Stream(s) => Rc::as_ptr(s) as *const u8 as usize, _ => 0 } }
 
 impl In<'_> {
     fn e(&mut self, v: &[f64]) { self.o.ops.extend(v.iter().map(|x| *x as f32)); }
-    fn pop(&mut self, g: Gs) { if self.g.saved { self.o.ops.push(15.0); self.last = usize::MAX; } self.g = g; }
-    fn sync(&mut self) { if self.bl != self.g.bl { self.bl = self.g.bl; self.o.ops.extend([19.0, self.bl]); } }
+    fn pop(&mut self, g: Gs) { if self.g.saved { self.shut(); self.o.ops.push(15.0); self.last = usize::MAX; } self.g = g; }
+    fn sync(&mut self) { if self.mo.is_some() && (self.mo != self.g.sm || self.mbl != self.g.bl) { self.shut(); } if self.mo.is_some() { return; } if self.bl != self.g.bl { self.bl = self.g.bl; self.o.ops.extend([19.0, self.bl]); } if self.g.sm.is_some() { self.open(); } }
+    /// Mở lớp vẽ riêng cho mặt nạ mờ đang dùng; trong lớp hoà màu bình thường, lúc đóng mới hoà cả lớp
+    fn open(&mut self) { if let Some(id) = self.g.sm { let c = self.g.clip; self.o.ops.extend([23.0, id as f32, c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32]); self.mo = Some(id); self.mbl = self.g.bl; self.bl = 0.0; self.last = usize::MAX; } }
+    /// Mỗi đối tượng nhân mặt nạ riêng (hai nét chồng nhau vẫn thấy nét dưới); trang có quá nhiều thì gộp chung lớp cho nhanh
+    fn part(&mut self) { if self.mo.is_some() && self.parts < 400 { self.parts += 1; self.shut(); } }
+    /// Đóng lớp đang mở. Phải gọi trước mọi lệnh cất, trả, cắt để các cặp lồng nhau đúng
+    fn shut(&mut self) { if self.mo.take().is_some() { self.o.ops.push(24.0); self.bl = self.mbl; self.last = usize::MAX; } }
+    /// Vẽ cả khối f trong một lớp có mặt nạ
+    fn wrap(&mut self, f: impl FnOnce(&mut Self)) { if self.g.sm.is_none() { f(self); return; } self.part(); self.sync(); let (sm, mo, mb, bl) = (self.g.sm.take(), self.mo.take(), self.mbl, self.g.bl); self.g.bl = 0.0; f(self); self.shut(); self.g.sm = sm; self.g.bl = bl; self.mo = mo; self.mbl = mb; self.shut(); }
+    /// Mặt nạ mờ của ExtGState → mã đã ghi ra luồng lệnh
+    fn mask(&mut self, o: &Ob) -> Option<u32> {
+        let d = self.d; let q = d.dict(o)?; let f = d.get(q, "G"); let Ob::Stream(s) = &f else { return None }; let k = (ptr(o), self.g.m.map(|v| v.to_bits())); if let Some(v) = self.masks.get(&k) { return *v; } if self.dep > 8 || self.masks.len() > 3000 { return None; }
+        let id = self.masks.len() as u32; self.masks.insert(k, Some(id)); self.fkey.push(o.clone()); let lum = d.get(q, "S").name() != Some("Alpha"); let gd = d.get(&s.d, "Group"); let cs = d.dict(&gd).and_then(|g| g.get("CS")).and_then(|c| Cs::load(d, c, &Ob::Nil, 0)); let bc = d.numk(q, "BC");
+        let back = if lum && !bc.is_empty() { let c = cs.unwrap_or(match bc.len() { 1 => Cs::Gray, 4 => Cs::Cmyk, _ => Cs::Rgb }).rgb(&bc); 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] } else { 0.0 }; let tr = q.get("TR").and_then(|t| Func::load(d, t, 0));
+        self.shut(); let ops = std::mem::take(&mut self.o.ops); let (mbl, bl, ga, pb) = (self.mbl, self.bl, self.ga, self.pbase); self.bl = 0.0; self.ga = 1.0; let z = Paint { cs: Cs::Gray, v: vec![0.0], rgb: [0.0; 3], pat: None }; let m = d.numk(&s.d, "Matrix");
+        let mut g = self.g.clone(); g.f = z.clone(); g.s = z; g.fa = 1.0; g.sa = 1.0; g.bl = 0.0; g.sm = None; g.saved = false; g.dash = vec![]; g.clip = [0.0, 0.0, self.o.w, self.o.h]; if m.len() == 6 { g.m = mul(&[m[0], m[1], m[2], m[3], m[4], m[5]], &g.m); } self.pbase = Some(g.m);
+        let b = d.numk(&s.d, "BBox"); let data = d.stream(s).d; let res = d.get(&s.d, "Resources"); let res = if res.is_nil() { self.pres.clone() } else { res }; self.nest(g, &data, &res, if b.len() == 4 { Some([b[0], b[1], b[2] - b[0], b[3] - b[1]]) } else { None }, false);
+        let t: Vec<f32> = (0..17).map(|i| { let x = i as f64 / 16.0; tr.as_ref().map_or(x, |f| f.run(&[x]).first().copied().unwrap_or(x).clamp(0.0, 1.0)) as f32 }).collect(); let body = std::mem::replace(&mut self.o.ops, ops); self.o.ops.extend([25.0, id as f32, body.len() as f32, if lum { 1.0 } else { 2.0 }, back]); self.o.ops.extend(&t); self.o.ops.extend(&body);
+        self.mbl = mbl; self.bl = bl; self.ga = ga; self.pbase = pb; self.last = usize::MAX; Some(id)
+    }
     fn hide(&self, o: Option<&Ob>) -> bool {
         let Some(o) = o else { return false }; if self.off.is_empty() { return false; } if let Ob::Ref(n) = o { if self.off.contains(n) { return true; } } let v = self.d.res(o); let Some(m) = self.d.dict(&v) else { return false }; if self.d.get(m, "Type").name() != Some("OCMD") { return false; }
         let l: Vec<Ob> = match m.get("OCGs") { Some(Ob::Ref(n)) => match self.d.obj(*n) { Ob::Arr(a) => a.to_vec(), _ => vec![Ob::Ref(*n)] }, Some(Ob::Arr(a)) => a.to_vec(), _ => vec![] }; if l.is_empty() { return false; } let off = l.iter().filter(|v| matches!(v, Ob::Ref(n) if self.off.contains(n))).count();
@@ -203,10 +232,11 @@ impl In<'_> {
     fn pt(&mut self, k: f32, x: f64, y: f64) { let q = app(&self.g.m, x, y); self.path.extend([k, q.0 as f32, q.1 as f32]); self.cur = (x, y); if k == 1.0 { self.start = (x, y); } }
     fn cv(&mut self, v: [f64; 6]) { let m = &self.g.m; let (a, b, c) = (app(m, v[0], v[1]), app(m, v[2], v[3]), app(m, v[4], v[5])); self.path.extend([3.0, a.0 as f32, a.1 as f32, b.0 as f32, b.1 as f32, c.0 as f32, c.1 as f32]); self.cur = (v[4], v[5]); }
     fn rect(&mut self, x: f64, y: f64, w: f64, h: f64) { self.pt(1.0, x, y); self.pt(2.0, x + w, y); self.pt(2.0, x + w, y + h); self.pt(2.0, x, y + h); self.path.push(4.0); self.cur = (x, y); }
-    fn save(&mut self) { if !self.g.saved { self.g.saved = true; self.o.ops.push(14.0); } }
+    fn save(&mut self) { self.shut(); if !self.g.saved { self.g.saved = true; self.o.ops.push(14.0); } }
     fn paint(&mut self, fill: i32, stroke: bool, clip: i32) {
-        if self.path.is_empty() { return; } self.sync(); let k = (self.g.m[0] * self.g.m[3] - self.g.m[1] * self.g.m[2]).abs().sqrt(); let path = std::mem::take(&mut self.path);
-        if fill > 0 { if let Some(p) = self.g.f.pat.clone() { self.pattern(&p, &path, fill); } }
+        if self.path.is_empty() { return; } if clip > 0 && self.g.sm.is_some() && (fill > 0 || stroke) { let p = self.path.clone(); self.paint(fill, stroke, 0); self.path = p; return self.paint(0, false, clip); } // lớp có mặt nạ không chứa lệnh cắt
+        if fill > 0 || stroke { self.part(); self.sync(); } let k = (self.g.m[0] * self.g.m[3] - self.g.m[1] * self.g.m[2]).abs().sqrt(); let path = std::mem::take(&mut self.path);
+        if fill > 0 { if let Some(p) = self.g.f.pat.clone() { self.wrap(|i| i.pattern(&p, &path, fill)); if stroke { self.sync(); } } }
         let f = fill > 0 && self.g.f.pat.is_none();
         if f || stroke || clip > 0 {
             // các nét liền nhau cùng kiểu, không trong suốt: gộp thành một đường
@@ -239,9 +269,9 @@ impl In<'_> {
     }
     /// Chạy một nội dung con (biểu mẫu, ô mẫu, chữ Type 3) với trạng thái g
     fn nest(&mut self, g: Gs, data: &[u8], res: &Ob, bbox: Option<[f64; 4]>, mono: bool) {
-        let path = std::mem::take(&mut self.path); let old = std::mem::replace(&mut self.g, g); let st = std::mem::take(&mut self.st); let (cur, start, mo) = (self.cur, self.start, self.mono); self.mono |= mono; self.dep += 1; self.last = usize::MAX;
+        let path = std::mem::take(&mut self.path); let old = std::mem::replace(&mut self.g, g); let st = std::mem::take(&mut self.st); let (cur, start, mo) = (self.cur, self.start, self.mono); self.mono |= mono; self.dep += 1; self.shut(); self.last = usize::MAX;
         if let Some(b) = bbox { self.rect(b[0], b[1], b[2], b[3]); self.paint(0, false, 1); }
-        self.run(data, res); while let Some(g) = self.st.pop() { self.pop(g); } self.pop(old); self.st = st; self.path = path; self.cur = cur; self.start = start; self.mono = mo; self.dep -= 1; self.last = usize::MAX;
+        self.run(data, res); while let Some(g) = self.st.pop() { self.pop(g); } self.shut(); self.pop(old); self.st = st; self.path = path; self.cur = cur; self.start = start; self.mono = mo; self.dep -= 1; self.last = usize::MAX;
     }
     fn shade(&mut self, s: &Ob, m: &M6, bb: [f64; 4]) {
         let d = self.d; let Some(q) = d.dict(s) else { return }; let ty = d.get(q, "ShadingType").num().unwrap_or(0.0) as i32; let Some(cs) = q.get("ColorSpace").and_then(|c| Cs::load(d, c, &Ob::Nil, 0)) else { return };
@@ -299,7 +329,7 @@ impl In<'_> {
     fn image(&mut self, s: &Rc<Strm>, res: &Ob, keep: bool) {
         let c = self.g.f.rgb; let d = self.d; let mask = matches!(d.get(&s.d, "ImageMask"), Ob::Bool(true)) || matches!(d.get(&s.d, "IM"), Ob::Bool(true)); let k = (Rc::as_ptr(s) as *const u8 as usize, if mask { (c[0] * 255.0) as u32 | ((c[1] * 255.0) as u32) << 8 | ((c[2] * 255.0) as u32) << 16 } else { 0 });
         let id = match self.pic.get(&k) { Some(v) if keep => *v, _ => { let p = picture(d, s, res, if mask { Some(c) } else { None }); let v = match p { Some(p) if self.o.pics.len() < 20000 => { self.o.pics.push(p); Some(self.o.pics.len() as u32 - 1) } _ => { self.o.bad += 1; None } }; if keep { self.pic.insert(k, v); } v } };
-        if let Some(id) = id { self.sync(); self.last = usize::MAX; let m = self.g.m; self.e(&[18.0, id as f64, self.g.fa as f64, m[0], m[1], m[2], m[3], m[4], m[5]]); }
+        if let Some(id) = id { self.part(); self.sync(); self.last = usize::MAX; let m = self.g.m; self.e(&[18.0, id as f64, self.g.fa as f64, m[0], m[1], m[2], m[3], m[4], m[5]]); }
     }
 
     fn run(&mut self, data: &[u8], res: &Ob) {
@@ -325,7 +355,7 @@ impl In<'_> {
                 W => clip = 1, WE => clip = 2,
                 LW => self.g.w = n(0).abs(), LJ => self.g.join = n(0) as f32, LC => self.g.cap = n(0) as f32, ML => self.g.mit = n(0) as f32,
                 DD => { let v: Vec<f64> = a.first().map_or(vec![], |v| d.nums(v)); self.dash(v, n(1)); }
-                GS => { let e = sub(d, res, "ExtGState", nm(0)); if let Some(e) = d.dict(&e) { let q = |k: &str| d.get(e, k); if let Some(v) = q("LW").num() { self.g.w = v.abs(); } if let Some(v) = q("LC").num() { self.g.cap = v as f32; } if let Some(v) = q("LJ").num() { self.g.join = v as f32; } if let Some(v) = q("ML").num() { self.g.mit = v as f32; } if let Some(v) = q("ca").num() { self.g.fa = v.clamp(0.0, 1.0) as f32 * self.ga; } if let Some(v) = q("CA").num() { self.g.sa = v.clamp(0.0, 1.0) as f32 * self.ga; }
+                GS => { let e = sub(d, res, "ExtGState", nm(0)); if let Some(e) = d.dict(&e) { let q = |k: &str| d.get(e, k); match q("SMask") { Ob::Nil => {} Ob::Name(_) => self.g.sm = None, v => self.g.sm = self.mask(&v) } if let Some(v) = q("LW").num() { self.g.w = v.abs(); } if let Some(v) = q("LC").num() { self.g.cap = v as f32; } if let Some(v) = q("LJ").num() { self.g.join = v as f32; } if let Some(v) = q("ML").num() { self.g.mit = v as f32; } if let Some(v) = q("ca").num() { self.g.fa = v.clamp(0.0, 1.0) as f32 * self.ga; } if let Some(v) = q("CA").num() { self.g.sa = v.clamp(0.0, 1.0) as f32 * self.ga; }
                     if let Ob::Arr(v) = q("D") { let v0 = v.first().map_or(vec![], |v| d.nums(v)); self.dash(v0, v.get(1).and_then(|v| v.num()).unwrap_or(0.0)); }
                     let b = match q("BM") { Ob::Arr(a) => a.first().map(|v| d.res(v)).unwrap_or(Ob::Nil), v => v }; if let Some(b) = b.name() { self.g.bl = ["Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn", "HardLight", "SoftLight", "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity"].iter().position(|n| *n == b).unwrap_or(0) as f32; }
                     if let Ob::Arr(f) = q("Font") { if let (Some(r), Some(z)) = (f.first(), f.get(1).and_then(|v| v.num())) { let o = d.res(r); let k = ptr(&o); if k != 0 { let id = self.fonts.len(); let r = match self.fonts.get(&k) { Some(r) => r.clone(), None => { let r = font(d, &o, id).map(Rc::new); self.fkey.push(o); self.fonts.insert(k, r.clone()); r } }; self.g.font = r; self.g.fs = z; } } } } }
@@ -338,7 +368,7 @@ impl In<'_> {
                 TJJ => if let (Some(Ob::Arr(v)), true) = (a.first(), show) { for e in v.iter() { match e { Ob::Str(s) => self.show(s, &mut tm), Ob::Num(k) => { let q = -k / 1000.0 * self.g.fs; let vert = self.g.font.as_ref().map_or(false, |f| f.vert); tm = mul(&if vert { [1.0, 0.0, 0.0, 1.0, 0.0, q] } else { [1.0, 0.0, 0.0, 1.0, q * self.g.th, 0.0] }, &tm); } _ => {} } } },
                 SH => if show { let s = sub(d, res, "Shading", nm(0)); let (m, c) = (self.g.m, self.g.clip); self.last = usize::MAX; self.shade(&s, &m, c); },
                 DO => if show { let x = sub(d, res, "XObject", nm(0)); if let Ob::Stream(s) = &x { if !self.hide(s.d.get("OC")) { match d.get(&s.d, "Subtype").name() { Some("Image") => self.image(s, res, true), Some("Form") if self.dep < 20 => {
-                    let m = d.numk(&s.d, "Matrix"); let mut g = self.g.clone(); g.saved = false; if m.len() == 6 { g.m = mul(&[m[0], m[1], m[2], m[3], m[4], m[5]], &g.m); } let b = d.numk(&s.d, "BBox"); let data = d.stream(s).d; let r = d.get(&s.d, "Resources"); let r = if r.is_nil() { res.clone() } else { r }; let (ga, pb) = (self.ga, self.pbase); if !d.get(&s.d, "Group").is_nil() { self.ga = g.fa; } self.pbase = Some(g.m); self.nest(g, &data, &r, if b.len() == 4 { Some([b[0], b[1], b[2] - b[0], b[3] - b[1]]) } else { None }, false); self.ga = ga; self.pbase = pb; } _ => {} } } } },
+                    let m = d.numk(&s.d, "Matrix"); let mut g = self.g.clone(); g.saved = false; if m.len() == 6 { g.m = mul(&[m[0], m[1], m[2], m[3], m[4], m[5]], &g.m); } let b = d.numk(&s.d, "BBox"); let data = d.stream(s).d; let r = d.get(&s.d, "Resources"); let r = if r.is_nil() { res.clone() } else { r }; let (ga, pb) = (self.ga, self.pbase); if !d.get(&s.d, "Group").is_nil() { self.ga = g.fa; } self.pbase = Some(g.m); if self.g.sm.is_some() { g.sm = None; g.bl = 0.0; } self.wrap(|i| i.nest(g, &data, &r, if b.len() == 4 { Some([b[0], b[1], b[2] - b[0], b[3] - b[1]]) } else { None }, false)); self.ga = ga; self.pbase = pb; } _ => {} } } } },
                 BI => { let mut m = Dict::new(); while let Some(k) = l.next(0, false) { match k { Ob::Name(k) => { let Some(v) = l.next(0, false) else { break }; let k = match &*k { "W" => "Width", "H" => "Height", "BPC" => "BitsPerComponent", "CS" => "ColorSpace", "D" => "Decode", "IM" => "ImageMask", "F" => "Filter", "DP" => "DecodeParms", k => k }; m.insert(k.to_string(), v); } _ => break } }
                     let s = (l.i + 1).min(data.len()); let plain = d.get(&m, "Filter").is_nil(); let mut e = s; if plain { let (w, h) = (d.get(&m, "Width").num().unwrap_or(0.0) as usize, d.get(&m, "Height").num().unwrap_or(0.0) as usize); let mask = matches!(m.get("ImageMask"), Some(Ob::Bool(true))); let bc = if mask { 1 } else { d.get(&m, "BitsPerComponent").num().unwrap_or(8.0) as usize * m.get("ColorSpace").and_then(|c| Cs::load(d, c, res, 0)).map_or(1, |c| c.n()) }; e = s.saturating_add(w.saturating_mul(bc).div_ceil(8).saturating_mul(h)).min(data.len()); }
                     let ws = |c: Option<&u8>| c.map_or(true, |c| matches!(c, 0 | 9 | 10 | 12 | 13 | 32)); while e + 1 < data.len() && !(data[e] == b'E' && data[e + 1] == b'I' && ws(data.get(e + 2)) && (e == s || ws(data.get(e - 1)) || plain)) { e += 1; } let body = data[s..e.min(data.len()).max(s)].to_vec(); l.i = (e + 2).min(data.len()); if show { let st = Rc::new(Doc::inline(m, body)); self.image(&st, res, false); } }

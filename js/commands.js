@@ -2752,6 +2752,9 @@
     const d = cad.doc, v = yield N('Khung ảnh (0 = ẩn, 1 = hiện và in, 2 = hiện, không in)', { def: CAD.Image.frameOf(d) }); if (typeof v !== 'number') return; if (![0, 1, 2].includes(v)) { cad.print('Chỉ nhận 0, 1 hoặc 2.', 'err'); return; }
     cad.commit('IMAGEFRAME', () => { if (v === 1) delete d.imageFrame; else d.imageFrame = v; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
   });
+  def('ULAYERS', [], 'Bật, tắt các lớp trong PDF gắn ngoài', function* (cad) {
+    const d = cad.doc, L = CAD.Image.list(d).filter((q) => q.es.some((e) => e.pg != null)); if (!L.length) { cad.print('Bản vẽ không có PDF gắn ngoài.', 'err'); return; } if (cad.ui) cad.ui.uLayersDialog();
+  });
   def('IMAGERELOAD', ['IRL'], 'Nạp lại ảnh gắn ngoài, chỉ tới tệp ảnh bị thiếu', function* (cad) {
     const d = cad.doc, I = CAD.Image, L = I.list(d); if (!L.length) { cad.print('Bản vẽ không có ảnh gắn ngoài.'); return; }
     for (const q of L) { const s = I.get(q.es[0], d).st; cad.print(`${q.path}: ${CAD.t(s === 'ok' ? 'đã nạp' : s === 'wait' ? 'đang nạp' : s === 'bad' ? 'không giải mã được' : 'không tìm thấy')} (${q.es.length})`); }

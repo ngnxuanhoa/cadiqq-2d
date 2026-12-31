@@ -7,15 +7,18 @@
   const LIM = 1e8; // nhiều điểm ảnh hơn thì thu nhỏ theo số nguyên lần
   let mod = null; const inst = () => { const b64 = root.CAD && root.CAD.MEDIA_WASM; if (!b64) return null; if (!mod) mod = new WebAssembly.Module(typeof Buffer !== 'undefined' ? Buffer.from(b64, 'base64') : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); return new WebAssembly.Instance(mod, {}).exports; };
   const feed = (X, u8) => { const p = X.md_inp(u8.length); new Uint8Array(X.memory.buffer).set(u8, p); };
-  /** Mở PDF → { n: số trang, sz: [[rộng, cao] điểm…] } | { err: 'pass' | 'bad' } */
-  function pdfInfo(u8) { try { const X = inst(); if (!X) return { err: 'bad' }; feed(X, u8); const n = X.pdf_open(); if (n < 1) return { err: n < 0 ? 'pass' : 'bad' }; const sz = []; for (let i = 0; i < n; i++) sz.push([X.pdf_size(i, 0), X.pdf_size(i, 1)]); return { n, sz }; } catch (e) { return { err: 'bad' }; } }
+  /** Mở PDF → { n: số trang, sz: [[rộng, cao] điểm…], lay: [{ n: tên lớp, on: hiện mặc định }] } | { err: 'pass' | 'bad' } */
+  const textOf = (X, n) => new TextDecoder().decode(new Uint8Array(X.memory.buffer, X.pdf_txt(), n).slice());
+  /** Mở tệp và dựng trang k. lay: lớp bật, tắt riêng, mỗi dòng '1' hoặc '0' + tên */
+  const openPage = (X, u8, k, lay) => { feed(X, u8); if (X.pdf_open() < 1) return false; if (lay) { feed(X, new TextEncoder().encode(lay)); X.pdf_show(); } return !!X.pdf_page(k); };
+  function pdfInfo(u8) { try { const X = inst(); if (!X) return { err: 'bad' }; feed(X, u8); const n = X.pdf_open(); if (n < 1) return { err: n < 0 ? 'pass' : 'bad' }; const sz = []; for (let i = 0; i < n; i++) sz.push([X.pdf_size(i, 0), X.pdf_size(i, 1)]); const lay = textOf(X, X.pdf_lays()).split('\n').filter((l) => l.length > 1).map((l) => ({ n: l.slice(1), on: l[0] === '1' })); return { n, sz, lay }; } catch (e) { return { err: 'bad' }; } }
   /** Danh sách lệnh vẽ và ảnh của trang k → { L, pics: [{ w, h, rgba }] } */
-  function pdfPage(u8, k, P) {
-    const X = inst(); feed(X, u8); if (X.pdf_open() < 1 || !X.pdf_page(k)) return null; const f = new Float32Array(X.memory.buffer, X.pdf_ops(), X.pdf_num(0)), L = root.CAD.PdfDraw.parse(f, 0, f.length, P, []), pics = [];
+  function pdfPage(u8, k, P, lay) {
+    const X = inst(); if (!openPage(X, u8, k, lay)) return null; const f = new Float32Array(X.memory.buffer, X.pdf_ops(), X.pdf_num(0)), L = root.CAD.PdfDraw.parse(f, 0, f.length, P, []), pics = [];
     for (let i = 0; i < X.pdf_num(1); i++) { const w = X.pdf_pic(i, 0), h = X.pdf_pic(i, 1); pics.push({ w, h, rgba: new Uint8ClampedArray(X.memory.buffer, X.pdf_pic(i, 2), w * h * 4).slice() }); } return { L, pics, bad: X.pdf_num(2) };
   }
-  /** Đoạn thẳng của trang k, cho bắt điểm */
-  function pdfSegs(u8, k) { const X = inst(); if (!X) return null; feed(X, u8); if (X.pdf_open() < 1 || !X.pdf_page(k)) return null; return root.CAD.PdfDraw.segs(new Float32Array(X.memory.buffer, X.pdf_ops(), X.pdf_num(0)), 1e6); }
+  /** Hình của trang k cho bắt điểm: [đoạn thẳng, cung, đường cong] (rust/media/src/psnap.rs) */
+  function pdfSegs(u8, k, lay) { const X = inst(); if (!X || !openPage(X, u8, k, lay)) return null; return [0, 1, 2].map((i) => { const n = X.pdf_snap(i); return new Float32Array(X.memory.buffer, X.pdf_geo(i), n).slice(); }); }
   function tiff(u8) {
     try {
       const X = inst(); if (!X) return null; feed(X, u8); if (X.tiff_run(LIM) !== 1) return null;
@@ -26,8 +29,8 @@
     importScripts('media-wasm.js', 'pdfdraw.js'); const docs = new Map(); // khoá tệp → { u8, pg: Map(trang → danh sách lệnh) }
     async function pdf(q) {
       if (q.op === 'close') { docs.delete(q.key); return null; } if (q.buf) docs.set(q.key, { u8: new Uint8Array(q.buf), pg: new Map() }); const d = docs.get(q.key); if (!d) return { gone: true };
-      if (q.op === 'open') return pdfInfo(d.u8); if (q.op === 'segs') return pdfSegs(d.u8, q.page);
-      let g = d.pg.get(q.page); if (!g) { g = pdfPage(d.u8, q.page, Path2D); if (!g) return null; g.pics = await Promise.all(g.pics.map((p) => createImageBitmap(new ImageData(p.rgba, p.w, p.h)))); if (d.pg.size > 8) d.pg.delete(d.pg.keys().next().value); d.pg.set(q.page, g); }
+      if (q.op === 'open') return pdfInfo(d.u8); if (q.op === 'segs') return pdfSegs(d.u8, q.page, q.lay);
+      const pk = q.page + '\x01' + (q.lay || ''); let g = d.pg.get(pk); if (!g) { g = pdfPage(d.u8, q.page, Path2D, q.lay); if (!g) return null; g.pics = await Promise.all(g.pics.map((p) => createImageBitmap(new ImageData(p.rgba, p.w, p.h)))); if (d.pg.size > 8) d.pg.delete(d.pg.keys().next().value); d.pg.set(pk, g); }
       const c = new OffscreenCanvas(q.w, q.h), x = c.getContext('2d'); x.setTransform(q.sc, 0, 0, -q.sc, -q.x0 * q.sc, q.y1 * q.sc); root.CAD.PdfDraw.draw(x, g.L, g.pics, q.sc, q.look); return { img: c.transferToImageBitmap(), bad: g.bad };
     }
     let turn = Promise.resolve();
@@ -47,11 +50,11 @@
     open: (key, u8) => (typeof Worker === 'undefined' ? Promise.resolve(pdfInfo(u8)) : Promise.all([ask(key, u8, { op: 'open' }), local()]).then((r) => r[0])),
     /** Vẽ vùng x0…x1, y0…y1 (điểm, gốc dưới trái) thành ảnh w×h, tỉ lệ sc */
     render: (key, u8, q) => ask(key, u8, Object.assign({ op: 'draw' }, q)),
-    /** Đoạn thẳng của trang: Float32Array [x1, y1, x2, y2…] | { gone } | null */
-    segs: (key, u8, page) => (typeof Worker === 'undefined' ? Promise.resolve(pdfSegs(u8, page)) : ask(key, u8, { op: 'segs', page })),
+    /** Hình của trang cho bắt điểm: [đoạn thẳng, cung, đường cong] | { gone } | null */
+    segs: (key, u8, page, lay) => (typeof Worker === 'undefined' ? Promise.resolve(pdfSegs(u8, page, lay)) : ask(key, u8, { op: 'segs', page, lay })),
     close(key) { if (pw && sent.delete(key)) pw.postMessage({ id: ++pseq, op: 'close', key }); },
     /** Nội dung SVG của trang, làm ngay (khi in); id: tiền tố mã */
-    svg(u8, k, id, look) { let g; try { g = pdfPage(u8, k, root.CAD.PdfDraw.SvgPath); } catch (e) { g = null; } if (!g) return null; const U = new Map(), url = (i) => { if (!U.has(i)) { const p = g.pics[i]; if (typeof document === 'undefined') return null; const c = document.createElement('canvas'); c.width = p.w; c.height = p.h; c.getContext('2d').putImageData(new ImageData(p.rgba, p.w, p.h), 0, 0); U.set(i, c.toDataURL('image/png')); } return U.get(i); }; return root.CAD.PdfDraw.svg(g.L, g.pics.map((p) => ({ width: p.w, height: p.h })), url, id, look); },
+    svg(u8, k, id, look, lay) { let g; try { g = pdfPage(u8, k, root.CAD.PdfDraw.SvgPath, lay); } catch (e) { g = null; } if (!g) return null; const U = new Map(), url = (i) => { if (!U.has(i)) { const p = g.pics[i]; if (typeof document === 'undefined') return null; const c = document.createElement('canvas'); c.width = p.w; c.height = p.h; c.getContext('2d').putImageData(new ImageData(p.rgba, p.w, p.h), 0, 0); U.set(i, c.toDataURL('image/png')); } return U.get(i); }; return root.CAD.PdfDraw.svg(g.L, g.pics.map((p) => ({ width: p.w, height: p.h })), url, id, look); },
   };
   let wk = null, seq = 0, idle = 0; const wait = new Map();
   const drop = () => { if (wk) wk.terminate(); wk = null; for (const f of wait.values()) f(null); wait.clear(); };

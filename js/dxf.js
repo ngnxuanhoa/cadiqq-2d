@@ -200,7 +200,7 @@
     }
     if (rec.type === 'LWPOLYLINE' || rec.type === 'CIRCLE' || rec.type === 'ARC' || rec.type === 'ELLIPSE') { const e = tilted(rec, o); if (e) return [e]; }
     switch (rec.type) {
-      case 'PDFREFERENCE': case 'PDFUNDERLAY': { const e = CAD.Image && CAD.Image.fromPdf(rec, ctx.pdfs && ctx.pdfs.get(String(gv(rec, 340, '')).trim().toUpperCase())); if (e) return [Object.assign(o, e)]; ctx.unsupported.PDFUNDERLAY = (ctx.unsupported.PDFUNDERLAY || 0) + 1; return []; }
+      case 'PDFREFERENCE': case 'PDFUNDERLAY': { const e = CAD.Image && CAD.Image.fromPdf(rec, ctx.pdfs && ctx.pdfs.get(String(gv(rec, 340, '')).trim().toUpperCase())); if (e) { try { const j = JSON.parse(xdata(rec, 'CADIQQ') || 'null'); if (j && j.t === 'pl' && Array.isArray(j.on)) e.ln = j.on.map(String); } catch (z) { /* bỏ qua */ } return [Object.assign(o, e)]; } ctx.unsupported.PDFUNDERLAY = (ctx.unsupported.PDFUNDERLAY || 0) + 1; return []; }
       case 'IMAGE': { const e = CAD.Image && CAD.Image.fromRec(rec, ctx.imgs && ctx.imgs.get(String(gv(rec, 340, '')).trim().toUpperCase())); if (e) return [Object.assign(o, e)]; ctx.unsupported.IMAGE = (ctx.unsupported.IMAGE || 0) + 1; return []; }
       case 'MULTILEADER': case 'MLEADER': { const e = CAD.MLeader && CAD.MLeader.fromRec(rec, ctx.hn || (ctx.hn = handleNames(ctx.r))); if (e) return [Object.assign(o, e)]; ctx.unsupported.MULTILEADER = (ctx.unsupported.MULTILEADER || 0) + 1; return []; }
       case 'LINE': return [Object.assign(o, { type: 'line', p1: pt(rec, 10), p2: pt(rec, 11) })];

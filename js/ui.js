@@ -110,6 +110,7 @@
     INSERT: '<rect x="9" y="3" width="12" height="12" stroke-dasharray="2 2"/><path d="M3 21l8-8M11 13H6M11 13v5"/>',
     BLOCKLIB: '<path d="M4 4h6v16H4zM10 4h5v16h-5zM15 5l4-1 3 15-4 1z"/>',
     DCCONVERT: '<path d="M3 4v7M13 4v7M3 7h10"/><rect x="11" y="15" width="10" height="6"/><path d="M4 14v4h4M6.5 16l2 2-2 2"/>',
+    ULAYERS: '<path d="M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
     IMAGEATTACH: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="9" r="1.5"/>', PDFATTACH: '<path d="M6 3h9l4 4v14H6zM15 3v4h4"/><path d="M9 17c3-1 5-5 4-8-2 0-1 6 4 6"/>', IMAGECLIP: '<path d="M7 3v14h14M3 7h14v14"/><circle cx="12" cy="12" r="2"/>',
     XATTACH: '<path d="M4 4h9l4 4v5M4 4v16h7M17 15v6M14 18h6"/>', XCLIP: '<path d="M7 3v14h14M3 7h14v14"/>', XBIND: '<path d="M4 5h10v14H4zM21 12h-9M15 9l-3 3 3 3"/>', XDETACH: '<path d="M4 4h9l4 4v5M4 4v16h7M14 18h6"/>',
     XREF: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
@@ -182,7 +183,7 @@
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
       { t: 'Định nghĩa khối', big: [['BEDIT', 'Block Editor']], sm: [['REFEDIT', 'Edit Reference'], ['BCLOSE', 'Close Editor'], ['PURGE', 'Purge'], ['XREF', 'Xref']] },
-      { t: 'Tham chiếu', big: [['XATTACH', 'Attach']], sm: [['XCLIP', 'Clip'], ['XBIND', 'Bind'], ['XDETACH', 'Detach'], ['IMAGEATTACH', 'Ảnh'], ['PDFATTACH', 'PDF'], ['IMAGECLIP', 'Cắt ảnh']] },
+      { t: 'Tham chiếu', big: [['XATTACH', 'Attach']], sm: [['XCLIP', 'Clip'], ['XBIND', 'Bind'], ['XDETACH', 'Detach'], ['IMAGEATTACH', 'Ảnh'], ['PDFATTACH', 'PDF'], ['ULAYERS', 'Lớp PDF'], ['IMAGECLIP', 'Cắt ảnh']] },
       { t: 'Thuộc tính khối', big: [['ATTDEF', 'Define Attributes']], sm: [['ATTEDIT', 'Edit Attributes'], ['BATTMAN', 'Manage'], ['ATTSYNC', 'Synchronize'], ['ATTDISP', 'Display'], ['ATTEXT', 'Extract']] },
       { t: 'Khối động', big: [['BPARAMETER', 'Parameter']], sm: [['BVSTATE', 'Visibility State'], ['BVHIDE', 'Hide'], ['BVSHOW', 'Show'], ['DYNPROP', 'Set Parameter']] },
       { t: 'Nhập', big: [['OPEN', 'Mở DXF/DWG']] },
@@ -938,7 +939,7 @@
             const r = I.get(e, d), n = r.pdf ? r.pdf.n : 1, s = h('select', {}, ...Array.from({ length: Math.min(n, 2000) }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1)))); s.value = String(I.pageOf(e, r) + 1); s.addEventListener('change', () => app.commit('PROPS', () => { e.pg = s.value; if (r.pdf) I.fit(e, r); })); row('Trang', s);
             num('Tỉ lệ', () => G.len(e.u) * 72, (v) => { if (v > 0) sc(v / (G.len(e.u) * 72)); }); pct('Tương phản', 'ct', 100); pct('Độ mờ', 'fd', 0);
             const yes = (t, f, g) => { const s = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); s.value = f() ? '1' : '0'; s.addEventListener('change', () => app.commit('PROPS', () => g(+s.value))); row(t, s); }; yes('Hiện', () => e.fl & 1, (v) => { e.fl = v ? 9 : 8; }); yes('Đơn sắc', () => e.mono, (v) => { if (v) e.mono = 1; else delete e.mono; }); yes('Đổi màu theo nền', () => e.adj, (v) => { if (v) e.adj = 1; else delete e.adj; });
-            if (e.clip) yes('Vùng cắt', () => e.con, (v) => { e.con = v; }); break;
+            if (e.clip) yes('Vùng cắt', () => e.con, (v) => { e.con = v; }); { const L = I.layers(e, d); if (L.length) row('Lớp trong PDF', h('button', { class: 'btn', onclick: () => this.uLayersDialog() }, `${L.filter((l) => l.on).length}/${L.length}…`)); } break;
           }
           row('Điểm ảnh', h('input', { readonly: true, value: `${e.px.x} × ${e.px.y}` })); pct('Độ sáng', 'br', 50); pct('Tương phản', 'cn', 50); pct('Độ mờ', 'fd', 0);
           { const s = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); s.value = e.fl & 8 ? '1' : '0'; s.addEventListener('change', () => app.commit('PROPS', () => { const f = e.fl == null ? 7 : e.fl; e.fl = +s.value ? f | 8 : f & ~8; })); row('Nền trong suốt', s); }
@@ -1718,6 +1719,21 @@
     }
 
     /** Thiết lập ràng buộc (CONSTRAINTSETTINGS): loại nào tự suy ra, tự gắn (kèm thứ tự ưu tiên), hiện ký hiệu; dung sai tự gắn */
+    /** Lớp trong PDF gắn ngoài (ULAYERS): đang chọn PDF nào thì sửa riêng các đối tượng đó, không thì sửa mọi lần gắn của cùng tệp, cùng trang */
+    uLayersDialog() {
+      const app = this.app, d = app.doc, I = CAD.Image, all = I.list(d).flatMap((q) => q.es).filter((e) => e.pg != null), sel = all.filter((e) => app.selection.has(e.id)), M = new Map(); for (const e of sel.length ? sel : all) { const k = `${I.nameOf(e.path)} - ${e.pg}`; if (!M.has(k)) M.set(k, []); M.get(k).push(e); }
+      const pend = new Map(), pick = h('select', { style: 'width:100%' }, ...[...M].map(([k, l]) => h('option', { value: k }, l.length > 1 ? `${k} (${l.length})` : k))), tb = h('table', { class: 'lt' }), of = (k) => { if (!pend.has(k)) pend.set(k, new Set(I.layers(M.get(k)[0], d).filter((l) => l.on).map((l) => l.n))); return pend.get(k); };
+      const draw = () => {
+        const k = pick.value, e = M.get(k)[0], L = I.layers(e, d), on = of(k), st = I.get(e, d).st, all = h('input', { type: 'checkbox' }); all.checked = L.every((l) => on.has(l.n)); all.addEventListener('change', () => { for (const l of L) if (all.checked) on.add(l.n); else on.delete(l.n); draw(); });
+        tb.replaceChildren(...(L.length ? [h('tr', {}, h('th', { style: 'width:60px' }, h('label', { class: 'chk' }, all, 'Hiện')), h('th', {}, 'Tên lớp')), ...L.map((l) => { const i = h('input', { type: 'checkbox' }); i.checked = on.has(l.n); i.addEventListener('change', () => { if (i.checked) on.add(l.n); else on.delete(l.n); all.checked = L.every((q) => on.has(q.n)); }); return h('tr', { 'data-k': l.n }, h('td', {}, i), h('td', {}, l.n)); })] : [h('tr', {}, h('td', {}, st === 'ok' ? 'Tệp PDF này không có lớp.' : st === 'wait' ? 'Đang đọc tệp PDF, mở lại sau giây lát.' : 'Không tìm thấy tệp PDF.'))]));
+        if (CAD.I18N && CAD.I18N.apply) CAD.I18N.apply(tb);
+      };
+      pick.addEventListener('change', draw); draw();
+      this.modal('Lớp trong PDF (ULAYERS)', h('div', { style: 'min-width:380px' }, h('div', { class: 'field' }, h('label', {}, 'PDF gắn ngoài'), pick), h('div', { style: 'max-height:50vh;overflow:auto' }, tb)), [['Huỷ'], ['OK', () => {
+        const ch = []; for (const [k, on] of pend) for (const e of M.get(k)) { const q = I.setLayers({ path: e.path, pg: e.pg, px: e.px, lo: e.lo, ln: e.ln }, d, on); if (I.layOf(q) !== I.layOf(e)) ch.push([e, q]); } if (!ch.length) return;
+        app.commit('ULAYERS', () => { for (const [e, q] of ch) for (const f of ['lo', 'ln']) if (q[f]) e[f] = q[f]; else delete e[f]; d.blockVer = (d.blockVer || 0) + 1; }); app.view.refreshGeometry();
+      }, true]]);
+    }
     consSetDialog() {
       const app = this.app, C = CAD.Cons; let o = JSON.parse(JSON.stringify(C.cset())); const COL = [['inf', 'Tự suy ra', C.INFER], ['auto', 'Tự gắn', C.AUTO], ['bar', 'Hiện ký hiệu', C.BARS]], tb = h('table', { class: 'lt cset' });
       const chk = (on, fn) => { const i = h('input', { type: 'checkbox' }); i.checked = on; i.addEventListener('change', () => fn(i.checked)); return i; }, num = (v) => h('input', { type: 'number', step: 'any', min: 0, value: v, style: 'width:90px' });

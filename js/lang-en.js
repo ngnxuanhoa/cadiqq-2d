@@ -1244,6 +1244,8 @@
     'Tệp PDF "{}" có mật khẩu, không đọc được.': 'The PDF file "{}" is password protected and cannot be read.', 'Không đọc được tệp PDF "{}".': 'Cannot read the PDF file "{}".',
     'Tệp PDF': 'PDF file', 'Chọn tệp PDF…': 'Choose PDF file…', 'Đơn sắc': 'Monochrome', 'Đổi màu theo nền': 'Adjust colors to background',
     'Hiện khung ảnh, PDF gắn ngoài: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in': 'Image frame: 0 hidden, 1 shown and plotted, 2 shown but not plotted',
+    'Bật, tắt các lớp trong PDF gắn ngoài': 'Turn the layers of a PDF underlay on or off', 'Bản vẽ không có PDF gắn ngoài.': 'The drawing has no PDF underlays.', 'Lớp trong PDF (ULAYERS)': 'Underlay layers (ULAYERS)', 'Lớp trong PDF': 'PDF layers', 'Lớp PDF': 'PDF layers', 'PDF gắn ngoài': 'PDF underlay', 'Tên lớp': 'Layer name',
+    'Tệp PDF này không có lớp.': 'This PDF has no layers.', 'Đang đọc tệp PDF, mở lại sau giây lát.': 'Still reading the PDF, reopen in a moment.', 'Không tìm thấy tệp PDF.': 'PDF file not found.',
     'Nạp lại ảnh gắn ngoài, chỉ tới tệp ảnh bị thiếu': 'Reload attached images, locate missing image files',
     'Đổi thứ tự vẽ: lên trên cùng, xuống dưới cùng, trên hoặc dưới đối tượng khác': 'Change draw order: to front, to back, above or under other objects',
     'Đang dựng hình {}%': 'Building display {}%',

@@ -104,7 +104,7 @@
     const zBlk = CAD.XClip ? CAD.XClip.depthBlocks(doc) : new Set(); let zOn = false; const zOf = (e, i) => (zOn && e.zr ? e.zr[i || 0] : 0), zAt = (e, i, n) => (zOn && e.zv && e.zv.length === n ? e.zv[i] : zOn && e.zr ? e.zr[0] + ((e.zr[1] - e.zr[0]) * i) / Math.max(1, n - 1) : 0); // cao độ: chỉ giữ cho nội dung khối có mặt cắt trước/sau
     /** Đối tượng trên mặt phẳng nghiêng (e.o3, xem CAD.Curves.tilt) → hình trong hệ của mặt phẳng; ocs3 ghi pháp tuyến cho đối tượng kế tiếp */
     const lift = (e, z) => (e.o3 || e.sh ? CAD.Curves.tilt.lift(e, z) : null), ocs3 = (L, r) => { const { n, ax, ay } = L.O, c = Math.cos(r || 0), s = Math.sin(r || 0); cur.op(O.OCS); for (const v of [n.x, n.y, n.z, ax.x * c + ay.x * s, ax.y * c + ay.y * s, ax.z * c + ay.z * s]) cur.num(v); };
-    const pdfD = new Map(); // trang PDF gắn ngoài → { handle, các PDFUNDERLAY }
+    let layAny = false; const pdfD = new Map(); // trang PDF gắn ngoài → { handle, các PDFUNDERLAY }
     const imgD = new Map(); let imgHH = null; const preH0 = () => imgHH; // tệp ảnh (IMAGEDEF) → { handle, các cặp [IMAGEDEF_REACTOR, IMAGE] }
     let nWipe = 0; // số vùng che đã ghi (cần lớp WIPEOUT + WIPEOUTVARIABLES)
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
@@ -872,7 +872,7 @@
         case 'mleader': { common('MULTILEADER', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbMLeader'); fm('PAIRS', pairs(CAD.MLeader.toRec(e, mlR))); w(1001, 'ACAD_MLEADERVER'); wi(1070, 2); break; }
         case 'image': {
           if (e.pg != null) { // PDF gắn ngoài
-            const k = e.path + '\x01' + e.pg; let D = pdfD.get(k); if (!D) { D = { h: H(), e, rs: [] }; pdfD.set(k, D); } const q = CAD.Image.toPdf(e); imgHH = null; common('PDFUNDERLAY', e, owner, paper, lay); D.rs.push(preH0()); fm('PDFREF', D.h, q.p, zOf(e), q.sx, q.sy, q.sz, q.rot, q.nz, q.fl, q.ct, q.fd, q.clip); break;
+            const k = e.path + '\x01' + e.pg; let D = pdfD.get(k); if (!D) { D = { h: H(), e, rs: [] }; pdfD.set(k, D); } const q = CAD.Image.toPdf(e); imgHH = null; common('PDFUNDERLAY', e, owner, paper, lay); D.rs.push(preH0()); fm('PDFREF', D.h, q.p, zOf(e), q.sx, q.sy, q.sz, q.rot, q.nz, q.fl, q.ct, q.fd, q.clip); if (e.lo && e.lo.length) { w(1001, CAD.Image.LAYAPP); for (const n of e.lo) w(1000, clean(n)); layAny = true; } if (e.ln && e.ln.length) xd({ t: 'pl', on: e.ln }); break;
           }
           const z3 = zOn && e.z3 ? e.z3 : [zOf(e), 0, 0], k = [e.path, e.px.x, e.px.y, e.ps, e.un].join('\x01'); let D = imgD.get(k); if (!D) { D = { h: H(), e, rs: [] }; imgD.set(k, D); } const rh = H(), full = !(e.clip && e.clip.length >= 2);
           const cl = full ? [{ x: -0.5, y: -0.5 }, { x: e.px.x - 0.5, y: e.px.y - 0.5 }] : e.clip, C = cl.length === 2 ? cl : [...cl, cl[0]]; imgHH = null; common('IMAGE', e, owner, paper, lay); D.rs.push([rh, preH0()]); fm('IMAGE', e.p, z3[0], e.u, z3[1], e.v, z3[2], e.px, D.h, e.fl == null ? 7 : e.fl, full ? 0 : e.con ? 1 : 0, e.br == null ? 50 : e.br, e.cn == null ? 50 : e.cn, e.fd || 0, e.inv ? 1 : 0, rh, C.length === 2 ? 1 : 2, C.length, C); break;
@@ -1149,7 +1149,7 @@
     fm('ENDTAB');
     table('VIEW', h.tView, 0); fm('ENDTAB');
     table('UCS', h.tUcs, 0); fm('ENDTAB');
-    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (bgAny) dynApps.push('HATCHBACKGROUNDCOLOR'); if (dsList.some((d) => (d === curDs ? ds : d.p || {}).dimbreak != null)) dynApps.push('ACAD_DSTYLE_DIMBREAK'); const dimFx = opts && opts.dimFx; if (dimFx && dsList.some((d) => +(d === curDs ? ds : d.p || {}).dimtfill)) dynApps.push('ACAD_DSTYLE_DIMTEXT_FILL'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
+    const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (bgAny) dynApps.push('HATCHBACKGROUNDCOLOR'); if (layAny) dynApps.push(CAD.Image.LAYAPP); if (dsList.some((d) => (d === curDs ? ds : d.p || {}).dimbreak != null)) dynApps.push('ACAD_DSTYLE_DIMBREAK'); const dimFx = opts && opts.dimFx; if (dimFx && dsList.some((d) => +(d === curDs ? ds : d.p || {}).dimtfill)) dynApps.push('ACAD_DSTYLE_DIMTEXT_FILL'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
     if ([...(doc.pageSetups || []), ...doc.layouts.map((L) => L.plot), doc.msPlot && doc.msPlot.plot].some((S) => S && S.tr != null)) dynApps.push('PLOTTRANSPARENCY');
     table('APPID', h.tAppid, 2 + dynApps.length);
     rec('APPID', h.appAcad, h.tAppid, 'AcDbRegAppTableRecord', 'ACAD', 0); rec('APPID', h.appCad, h.tAppid, 'AcDbRegAppTableRecord', 'CADIQQ', 0);
