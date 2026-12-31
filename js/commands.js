@@ -3411,7 +3411,7 @@
   const roundLike = inIns((e) => e.type === 'circle' || e.type === 'arc'), cenLike = inIns((e) => e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse'), curveLike = inIns((e) => /^(line|circle|arc|pline|ellipse)$/.test(e.type));
   /** Chọn một điểm (gần chỗ bấm nhất) hoặc một nét của đối tượng → tham chiếu [id, phần] */
   const pickPt = function* (msg, o = {}) { const r = yield ENT(msg, Object.assign({ filter: consType }, o)); if (r && r.e) CAD.Cons.use(CAD.curDoc); return r && r.e ? CAD.Cons.pointRef(r.e, r.pt) : r; };
-  const wantOf = (f) => (f === lineLike || f === segLike ? 'line' : undefined);
+  const wantOf = (f) => (f === lineLike ? 'line' : f === segLike ? 'seg' : f === consType ? 'any' : undefined);
   const pickCv = function* (msg, filter, o = {}) { const r = yield ENT(msg, Object.assign({ filter }, o)); if (r && r.e) CAD.Cons.use(CAD.curDoc); return r && r.e ? CAD.Cons.curveRef(r.e, r.pt, o.want || wantOf(filter)) : r; };
   const kindOf = (cad, r) => { const C = CAD.Cons, e = C.finder(cad.doc, new Set([r[0]])).get(r[0]); return e && C.curveKind(e, r[1]); };
   const addCons = (cad, k, refs) => {
@@ -3431,7 +3431,7 @@
     Symmetric: function* (cad) {
       let a = yield ENT('Chọn đối tượng thứ nhất', { filter: consType, keywords: ['2Points'] }); if (!a) return; let r;
       if (a === '2Points') { const p = yield* pickPt('Chọn điểm thứ nhất:'); if (!p) return; const q = yield* pickPt('Chọn điểm thứ hai:'); if (!q) return; r = [p, q]; }
-      else { const p = CAD.Cons.curveRef(a.e, a.pt), k = p && kindOf(cad, p); if (!p || !/^(line|circ)$/.test(k)) { cad.print('Đối tượng này chỉ đặt đối xứng được theo điểm (2Points).', 'err'); return; } const q = yield* pickCv('Chọn đối tượng thứ hai (cùng loại):', k === 'line' ? lineLike : roundLike); if (!q) return; r = [p, q]; }
+      else { const p = CAD.Cons.curveRef(a.e, a.pt, 'any'), k = p && kindOf(cad, p); if (!p || !/^(line|circ)$/.test(k)) { cad.print('Đối tượng này chỉ đặt đối xứng được theo điểm (2Points).', 'err'); return; } const q = yield* pickCv('Chọn đối tượng thứ hai (cùng loại):', k === 'line' ? lineLike : roundLike); if (!q) return; r = [p, q]; }
       const l = yield* pickCv('Chọn đường đối xứng:', lineLike); if (l) addCons(cad, 'sym', [...r, l]);
     },
     SMooth: function* (cad) {

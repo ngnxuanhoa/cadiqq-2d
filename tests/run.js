@@ -6341,6 +6341,46 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     for (let t = 0; t < N; t++) { const deg = 3 + ri(3), sp = 1 + ri(6), g = mk(deg, sp, rnd() < 0.5, 10 ** (rnd() * 3), P((rnd() - 0.5) * 2e4, (rnd() - 0.5) * 2e4)); let e = g; for (let i = ri(4); i--;) e = rnd() < 0.3 && e.deg < 8 ? up(e) : ins(e, ri(sp) + 0.1 + 0.2 * ri(4) + 0.1 * rnd()); const M = go([e]); a0 += e.ctrl.length; a1 += M[0].ctrl.length; if (M[0].deg > g.deg || M[0].ctrl.length > g.ctrl.length || far(M[0], g) > 1.1e-6) { bad++; why = why || js([t, g.deg, M[0].deg, g.ctrl.length, M[0].ctrl.length, far(M[0], g), e.knots]); } }
     ok(!bad, `${N} spline ngẫu nhiên thêm nút, nâng bậc: về gọn như ban đầu, sai ${bad} (${a0} → ${a1} đỉnh)`, why);
   }
+  // 1.6.115: ràng buộc bám được điểm chèn của khối con, điểm chèn và phương của chữ nằm trong khối
+  {
+    console.log('— 1.6.115: ràng buộc với điểm chèn khối con, chữ trong khối');
+    const K = CAD.Cons, P = (x, y) => ({ x, y }), nr = (a, b, t) => Math.abs(a - b) < (t || 1e-6), ln = (a, b, c, e) => ({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), I = (n, x, y, r, sx, sy, o) => Object.assign({ type: 'insert', layer: '0', name: n, p: P(x, y), rot: r || 0, sx: sx || 1, sy: sy || sx || 1 }, o), tx = (x, y, s, r, o) => Object.assign({ type: 'text', layer: '0', p: P(x, y), h: 5, text: s, rot: r || 0 }, o);
+    const mk = (o = {}) => { // A ⊃ B, chữ; B ⊃ C; C có hai chữ
+      const d = new CAD.Doc(); CAD.curDoc = d; d.blocks.C = { name: 'C', base: P(1, 2), ents: [ln(0, 0, 40, 0), tx(10, 8, 'CHU', 0.25), tx(10, 28, 'GIUA', 0, { ha: 1, va: 2 })] };
+      d.blocks.B = { name: 'B', base: P(0, 0), ents: [ln(-10, -10, -10, 60), I('C', 0, 40, o.r2, o.s2)] }; d.blocks.A = { name: 'A', base: P(3, 0), ents: [I('B', 5, 0, o.r1, o.s1), tx(-20, 8, 'NGOAI', 0.1)] };
+      const q = { d, a: d.add(I('A', 400, 100, o.r0, o.s0, o.t0)), l: d.add(ln(0, 0, 50, 0)), m: d.add(ln(300, 500, 340, 520)) }; K.use(d); return q;
+    };
+    const at = (d, r) => K.partPos(K.finder(d, new Set([r[0]])).get(r[0]), r[1]), full = (d) => { K.use(d); return (d.cons || []).map((c) => c.k + (c.v == null ? '' : (+c.v).toFixed(4)) + ' ' + c.r.map((r) => { const e = K.finder(d, new Set([r[0]])).get(r[0]), p = K.isPart(r[1]) ? K.partPos(e, r[1]) : G.mid(...K.segOf(e, r[1])); return p.x.toFixed(3) + ',' + p.y.toFixed(3); }).join(' ')).sort().join('|'); };
+    const back = (d, V, t) => { const f0 = full(d); for (const v of V) { const q = new CAD.Doc(); CAD.DXF.load(q, v === 'DXF' ? CAD.DXF.save2018(d) : CAD.DWG.write(d, { version: v })); CAD.curDoc = q; ok(full(q) === f0, `${t}, ${v}: đọc lại đủ, đúng chỗ`, full(q) + ' ≠ ' + f0); CAD.curDoc = d; K.use(d); } }, ALL = ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032', 'DXF'];
+    const J = '#0/#1', T1 = J + '/#1', T2 = J + '/#2';
+    for (const [t, o] of [['thẳng', {}], ['xoay, phóng', { r0: 0.4, r1: 1.1, s1: 2, r2: -0.3, s2: 0.5 }], ['lật', { r0: 0.3, s0: -1, t0: 1 }], ['phóng lệch', { r0: 0.2, s0: 2, t0: 1, r1: 0.6 }]]) {
+      const { d, a, l, m } = mk(o), N = K.nestOf(a), X = CAD.Blocks.expand(a, d).filter((e) => e.type === 'text'); ok(N.subs().join() === '#0,' + J, `${t}: khối con: ${N.subs()}`);
+      ok([T1, T2, '#1'].every((k, i) => nr(G.dist(N.get(k).p, X[i].p), 0) && nr(Math.sin(N.get(k).rot - X[i].rot), 0)), `${t}: chữ trong khối đúng chỗ, đúng góc`);
+      const M = CAD.M, B = CAD.Blocks, w = M.apply(M.mul(B.insMatrix(a, d.blocks.A), B.insMatrix(d.blocks.A.ents[0], d.blocks.B)), P(0, 40)); ok(nr(G.dist(at(d, [a.id, `n${J}:i`]), w), 0), `${t}: điểm chèn khối con`);
+      ok(K.pointRef(a, P(w.x + 0.01, w.y))[1] === `n${J}:i`, `${t}: bấm gần điểm chèn khối con: ${K.pointRef(a, P(w.x + 0.01, w.y))}`); const c = E.textCorners(N.get(T1)), z = G.mid(c[0], c[2]), pr = K.pointRef(a, z), cr = K.curveRef(a, z, 'line'); ok(pr[1] === `n${T1}:i` && cr[1] === `n${T1}:c`, `${t}: bấm vào chữ: ${pr} ${cr}`); const sg = K.curveRef(a, z, 'seg'); ok(!sg || !/#[12]:c$/.test(sg[1]) || !/^n#0\/#1\/#[12]:|^n#1:/.test(sg[1]), `${t}: Bằng nhau không lấy chữ: ${sg}`);
+      const er = [K.addDim(d, { k: 'da', r: [[l.id, 'b'], [a.id, `n${J}:i`]] }, { n: 'd1', x: '420' }), K.add(d, { k: 'co', r: [[a.id, `n${T2}:i`], [m.id, 'a']] }), K.add(d, { k: 'par', r: [[a.id, `n${T1}:c`], [m.id, 'c']] })]; ok(!er.some(Boolean) && d.cons.length === 3, `${t}: đặt ba ràng buộc ${er}`);
+      near(K.error(d), 0, `${t}: hình thoả ràng buộc`, 1e-6); ok(nr(G.dist(at(d, [l.id, 'b']), at(d, [a.id, `n${J}:i`])), 420, 1e-5) && nr(G.dist(at(d, [m.id, 'a']), at(d, [a.id, `n${T2}:i`])), 0, 1e-5), `${t}: khoảng cách, trùng điểm đúng`); const x = K.segOf(a, `n${T1}:c`), y = K.segOf(m, 'c'); ok(nr(Math.sin(G.ang(...x) - G.ang(...y)), 0), `${t}: đoạn song song với dòng chữ`); back(d, ALL, t);
+    }
+    { // cả tham chiếu con không phải là một nét; bấm lên nét có chữ gần đó vẫn lấy nét
+      const { d, a } = mk(); const e = d.get(a.id); ok(!K.hasPart(e, `n${J}:c`) && K.hasPart(e, `n${J}:i`), 'khối con: chỉ có điểm chèn'); const s = K.segOf(e, `n${J}/#0:c`), q = K.curveRef(e, G.mid(...s), 'line'); ok(q[1] === `n${J}/#0:c`, `bấm lên nét: ${q}`); d.blocks.C.ents.push(ln(10, 10, 25, 10)); d.blockVer = (d.blockVer || 0) + 1; K.use(d); const h = K.segOf(e, `n${J}/#3:c`), u = K.curveRef(e, G.mid(...h), 'line'), v = K.pointRef(e, h[1]); ok(u[1] === `n${J}/#3:c` && v[1] === `n${J}/#3:b`, `nét đi qua chữ: ${u} ${v}`);
+    }
+    { // lệnh bấm trực tiếp, DCCONVERT
+      const { d, a, m, l } = mk(), N = K.nestOf(a), c = E.textCorners(N.get('#1')), z = G.mid(c[0], c[2]); run(d, 'GCPARALLEL', [{ e: a, pt: z }, { e: m, pt: P(320, 510) }]); const q = (d.cons || [])[0]; ok(q && q.k === 'par' && q.r[0][1] === 'n#1:c' && nr(G.ang(d.get(m.id).p1, d.get(m.id).p2), 0.1), `GCPARALLEL với chữ: ${q && q.r}`);
+      const w = at(d, [a.id, `n${J}:i`]); run(d, 'GCCOINCIDENT', [{ e: a, pt: P(w.x + 0.02, w.y) }, { e: l, pt: P(1, 0) }]); const r = d.cons[1]; ok(r && r.k === 'co' && r.r[0][1] === `n${J}:i` && nr(G.dist(d.get(l.id).p1, w), 0), `GCCOINCIDENT với khối con: ${r && r.r}`);
+      const b = mk(), p = at(b.d, [b.a.id, `n${T2}:i`]), g = at(b.d, [b.a.id, `n${J}:i`]), D = (p2) => b.d.add({ type: 'dim', layer: '0', txt: '', dt: 'aligned', p1: P(50, 0), p2: P(p2.x, p2.y), p3: P(200, 90) }).id; run(b.d, 'DCCONVERT', [], [D(p), D(g)]); ok((b.d.cons || []).map((x) => x.r[1][1]).join() === `n${T2}:i,n${J}:i`, `DCCONVERT: ${JSON.stringify(b.d.cons)}`);
+    }
+    { // sửa khối: chữ, khối con dời thì hình ngoài theo
+      const { d, a, l, m } = mk(); K.add(d, { k: 'co', r: [[a.id, `n${T1}:i`], [l.id, 'a']] }); K.add(d, { k: 'co', r: [[a.id, `n${J}:i`], [m.id, 'a']] }); d.blocks.B.ents = d.blocks.B.ents.map((x) => (x.type === 'insert' ? Object.assign({}, x, { p: P(7, 55), rot: 0.5 }) : x)); d.blockVer = (d.blockVer || 0) + 1; const n = K.refresh(d); ok(n === 0 && d.cons.length === 2 && K.error(d) < 1e-6 && nr(G.dist(d.get(m.id).p1, P(409, 155)), 0), `sửa khối: ${JSON.stringify(d.get(m.id).p1)}`);
+    }
+    { // khối con là khối động
+      const { d, a, l } = mk(); d.blocks.D = { name: 'D', base: P(0, 0), ents: [Object.assign(ln(0, 0, 30, 0), { bk: 'k1' }), Object.assign(tx(30, 2, 'DONG'), { bk: 'k2' })], dyn: { stretch: { p1: P(0, 0), p2: P(30, 0), frame: [P(20, -20), P(90, 20)] } } }; d.blocks.B.ents.push(I('D', 0, 150, 0.2, 1, 1, { dyn: { dist: 45 } })); d.blockVer = (d.blockVer || 0) + 1; K.use(d);
+      const w = K.nestOf(a).get('#0/#2/k2'); ok(w && CAD.Blocks.expand(a, d).some((x) => x.text === 'DONG' && nr(G.dist(x.p, w.p), 0)), 'chữ trong khối động lồng'); ok(!K.add(d, { k: 'co', r: [[a.id, 'n#0/#2/k2:i'], [l.id, 'b']] }) && !K.add(d, { k: 'pc', r: [[a.id, 'n#0/#2:i'], [l.id, 'c']] }), 'ràng buộc với khối động con'); back(d, ['AC1018', 'AC1032', 'DXF'], 'khối động con');
+    }
+    { // quá nhiều khối con: chỉ tầng ngoài
+      const { d, a } = mk(); d.blocks.B.ents = Array.from({ length: 6000 }, (_, i) => I('C', i, 0)); d.blockVer = 1; K.use(d); const t0 = Date.now(), N = K.nestOf(a); ok(N.subs().join() === '#0' && N.keys().join() === '#1' && Date.now() - t0 < 3000, 'trên 5000 khối con: chỉ tầng ngoài');
+    }
+    CAD.curDoc = null;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

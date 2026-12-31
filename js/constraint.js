@@ -70,24 +70,28 @@
     const N = { name: String(blk.name).toUpperCase(), list, keyOf: (x) => (x.bk && by.get(x.bk) === x ? x.bk : '#' + blk.ents.indexOf(x)),
       /** Tầng bên trong tham chiếu con có khoá k */
       sub: (k) => { if (subs.has(k)) return subs.get(k); const x = own(k), b = x && x.type === 'insert' && dep < 16 ? blkOf(d, x) : null, q = b ? level(d, b, x, CAD.M.mul(m, B.insMatrix(x, b)), dep + 1) : null; subs.set(k, q); return q; },
-      get: (k) => { if (w.has(k)) return w.get(k); const i = k.indexOf('/'); let y = null; if (i >= 0) { const q = N.sub(k.slice(0, i)); y = q && q.get(k.slice(i + 1)); } else { const x = own(k); y = x && SUB.has(x.type) ? CAD.Curves.affine(CAD.E.clone(x), m) : null; } w.set(k, y); return y; },
+      get: (k) => { if (w.has(k)) return w.get(k); const i = k.indexOf('/'); let y = null; if (i >= 0) { const q = N.sub(k.slice(0, i)); y = q && q.get(k.slice(i + 1)); } else { const x = own(k); y = !x ? null : SUB.has(x.type) ? CAD.Curves.affine(CAD.E.clone(x), m, x.type === 'text') : x.type === 'insert' ? insAt(x, m) : null; } w.set(k, y); return y; },
+      /** Khoá của mọi tham chiếu con (chỉ điểm chèn ràng buộc được) */
+      subs: () => { N.keys(); return N._subs; },
       /** Khoá của mọi hình ràng buộc được, kể cả trong khối con; quá nhiều (5000) thì chỉ tầng này, hoặc không có */
-      keys: () => { if (N._keys) return N._keys; const L = [], T = []; if (list.length < 5000) { const walk = (q, p) => { for (const x of q.list) { if (L.length >= 5000) return; if (SUB.has(x.type)) L.push(p + q.keyOf(x)); else if (x.type === 'insert') { const k = q.keyOf(x), z = q.sub(k); if (z) walk(z, p + k + '/'); } } }; for (const x of list) if (SUB.has(x.type)) T.push(N.keyOf(x)); walk(N, ''); } return (N._keys = L.length >= 5000 ? T : L); } }; return N;
+      keys: () => { if (N._keys) return N._keys; const L = [], T = [], R = [], O = []; if (list.length < 5000) { const walk = (q, p) => { for (const x of q.list) { if (L.length >= 5000 || R.length >= 5000) return; if (SUB.has(x.type)) L.push(p + q.keyOf(x)); else if (x.type === 'insert') { const k = q.keyOf(x), z = q.sub(k); R.push(p + k); if (z) walk(z, p + k + '/'); } } }; for (const x of list) if (SUB.has(x.type)) T.push(N.keyOf(x)); else if (x.type === 'insert') O.push(N.keyOf(x)); walk(N, ''); } const over = L.length >= 5000 || R.length >= 5000; N._subs = over ? O : R; return (N._keys = over ? T : L); } }; return N;
   }
-  /** Mọi điểm (pts), cạnh thẳng (segs), cung tròn (arcs) bên trong tham chiếu e: [hình, phần 'n<khoá>:…']; tính một lần cho mỗi vị trí của tham chiếu */
+  /** Tham chiếu con x nhìn từ bản vẽ: chỉ cần điểm chèn và góc */
+  const insAt = (x, m) => { const u = CAD.M.vec(m, G.polar({ x: 0, y: 0 }, x.rot || 0, 1)); return { type: 'insert', layer: x.layer, name: x.name, p: CAD.M.apply(m, x.p), rot: Math.atan2(u.y, u.x), sx: x.sx, sy: x.sy }; };
+  /** Mọi điểm (pts), cạnh thẳng (segs), cung tròn (arcs) bên trong tham chiếu e: [hình, phần 'n<khoá>:…'], điểm chèn của chữ và khối con xếp sau điểm của nét (số thứ ba); tính một lần cho mỗi vị trí của tham chiếu */
   function nestParts(e) {
     const N = nestOf(e); if (!N) return { pts: [], segs: [], arcs: [] }; if (N.parts) return N.parts; const R = N.parts = { pts: [], segs: [], arcs: [] };
     for (const k of N.keys()) {
-      const w = N.get(k), t = `n${k}:`; if (!w || w.type === 'text') continue; for (const [s, p] of parts(w)) R.pts.push([p, t + s]);
+      const w = N.get(k), t = `n${k}:`; if (!w) continue; for (const [s, p] of parts(w)) R.pts.push([p, t + s, w.type === 'text' ? 3e-3 : 2e-3]);
       if (w.type === 'line') R.segs.push([[w.p1, w.p2], t + 'c']); else if (w.type === 'pline') w.pts.forEach((_, i) => { if (straight(w, i)) R.segs.push([segOf(w, 's' + i), t + 's' + i]); }); else if (w.type === 'circle' || w.type === 'arc') R.arcs.push([w, t + 'c']);
     }
-    return R;
+    for (const k of N.subs()) R.pts.push([N.get(k).p, `n${k}:i`, 3e-3]); return R;
   }
   /** Phần s của e → [đối tượng thật (toạ độ bản vẽ), phần của nó]; null: không còn */
   const real = (e, s) => { const q = cutN(s); if (!q) return [e, s]; if (!e || e.type !== 'insert') return null; const N = nestOf(e), x = N && N.get(q[0]); return x ? [x, q[1]] : null; };
   /** Phần s còn tồn tại trên đối tượng e */
   const hasPart = (e, s) => {
-    if (!e || !s) return false; if (s[0] === 'n') { const q = real(e, s); return !!q && q[0] !== e && hasPart(q[0], q[1]); } const i = parseInt(s.slice(1), 10);
+    if (!e || !s) return false; if (s[0] === 'n') { const q = real(e, s); return !!q && q[0] !== e && (q[0].type !== 'insert' || q[1] === 'i') && hasPart(q[0], q[1]); } const i = parseInt(s.slice(1), 10);
     switch (e.type) {
       case 'line': return /^[abmc]$/.test(s);
       case 'circle': return s === 'o' || s === 'c';
@@ -385,7 +389,7 @@
     const refs = L.filter((x) => x.type === 'insert');
     const near = (p) => { // trùng nhau thì ưu tiên hình ngoài khối, rồi điểm chèn, rồi hình trong khối
       const t = 1e-6 * Math.max(1, Math.abs(p.x), Math.abs(p.y)); let b = null, bd = t; const at = (q, r, w) => { const d = G.dist(p, q) + w * t; if (d < bd) { bd = d; b = r; } };
-      for (const x of L) { if (x.type === 'insert') { at(x.p, [x.id, 'i'], 1e-3); continue; } const r = pointRef(x, p), q = r && partPos(x, r[1]); if (q) at(q, r, x.type === 'text' ? 1e-3 : 0); } for (const x of refs) for (const [q, s] of nestParts(x).pts) at(q, [x.id, s], 2e-3); return b;
+      for (const x of L) { if (x.type === 'insert') { at(x.p, [x.id, 'i'], 1e-3); continue; } const r = pointRef(x, p), q = r && partPos(x, r[1]); if (q) at(q, r, x.type === 'text' ? 1e-3 : 0); } for (const x of refs) for (const [q, s, w] of nestParts(x).pts) at(q, [x.id, s], w); return b;
     };
     const val = CAD.E.dimValue(e), chk = (c) => { if (!c || c.r.some((r) => !r) || (c.r.length > 1 && sameRef(c.r[0], c.r[1]))) return null; const m = measure(c, finder(doc, idsOf([c]))); return Math.abs(m - val) <= 1e-6 * Math.max(1, val) ? c : null; };
     if (e.dt === 'linear' || e.dt === 'aligned') {
@@ -545,11 +549,20 @@
     if (c.k === 'dr') return [L[0].c, L[0].p]; if (c.k === 'dd') return [G.sub(G.add(L[0].c, L[0].c), L[0].p), L[0].p];
     if (c.k === 'da') { const l = L.find((q) => q.a), o = L.find((q) => q !== l); if (l && o) { const u = G.norm(G.sub(l.b, l.a)); return [o.p, G.add(l.a, G.mul(u, G.dot(G.sub(o.p, l.a), u)))]; } } return [L[0].p, L[1].p];
   };
-  /** Đối tượng trong tham chiếu khối gần điểm p nhất thoả ok: [đối tượng thật, tiền tố phần] */
-  const kidAt = (e, p, ok) => { const N = nestOf(e); let b = null, bd = Infinity; if (N) for (const k of N.keys()) { const w = N.get(k); if (!w || (w.type === 'text' && !ok.text) || !ok(w)) continue; const d = CAD.E.hitDist(w, p, ND || CAD.curDoc); if (d < bd) { bd = d; b = [w, `n${k}:`, d]; } } return b; };
-  const pointRef = (e, p) => { let b = null, bd = Infinity; if (e.type === 'insert') { const di = G.dist(p, e.p), k = kidAt(e, p, () => true), r = k && pointRef(k[0], p); if (r && G.dist(partPos(k[0], r[1]), p) < di) return [e.id, k[1] + r[1]]; return [e.id, 'i']; } for (const [s, q] of parts(e)) { const d = G.dist(p, q); if (d < bd) { bd = d; b = s; } } return b && [e.id, b]; };
-  const curveRef = (e, p, want) => { // want: 'line' chỉ lấy đường thẳng (trục elip, phương chữ), 'whole' cả tham chiếu khối
-    if (e.type === 'insert') { if (want === 'whole') return [e.id, 'c']; const k = kidAt(e, p, (w) => !want || lineable(w)), r = k && curveRef(k[0], p, want); return r && [e.id, k[1] + r[1]]; }
+  /** Đối tượng trong tham chiếu khối gần điểm p nhất thoả ok: [đối tượng thật, tiền tố phần, khoảng cách]. txt: kể cả chữ — chữ được chọn khi bấm vào nó mà không chạm nét nào */
+  const kidAt = (e, p, ok, txt) => {
+    const N = nestOf(e), d = ND || CAD.curDoc; let b = null, t = null; if (!N) return null;
+    for (const k of N.keys()) { const w = N.get(k); if (!w || (w.type === 'text' && !txt) || !ok(w)) continue; const r = CAD.E.hitDist(w, p, d), q = w.type === 'text' ? t : b; if (q && !(r < q[2])) continue; if (w.type === 'text') t = [w, `n${k}:`, r]; else b = [w, `n${k}:`, r]; }
+    return t && (!b || (t[2] < b[2] && b[2] > 0.15 * t[0].h)) ? t : b;
+  };
+  const pointRef = (e, p) => {
+    let b = null, bd = Infinity; if (e.type !== 'insert') { for (const [s, q] of parts(e)) { const d = G.dist(p, q); if (d < bd) { bd = d; b = s; } } return b && [e.id, b]; }
+    b = [e.id, 'i']; bd = G.dist(p, e.p); const k = kidAt(e, p, () => true, true), r = k && pointRef(k[0], p), d = r ? G.dist(partPos(k[0], r[1]), p) : Infinity; if (d < bd || (r && k[0].type === 'text' && k[2] < 0.15 * k[0].h && bd > k[0].h)) { bd = d; b = [e.id, k[1] + r[1]]; }
+    const N = nestOf(e), eps = 1e-9 * (1 + Math.abs(p.x) + Math.abs(p.y)); if (N) for (const s of N.subs()) { const q = G.dist(N.get(s).p, p); if (q < bd - eps) { bd = q; b = [e.id, `n${s}:i`]; } } return b; // điểm chèn khối con: chỉ khi gần hơn hẳn mọi điểm khác
+  };
+  const curveRef = (e, p, want) => { // want: 'line' chỉ lấy đường thẳng (trục elip, phương chữ), 'seg' như 'line' nhưng trong khối không lấy chữ, 'any' nét bất kỳ kể cả phương chữ trong khối, 'whole' cả tham chiếu khối
+    if (e.type === 'insert') { if (want === 'whole') return [e.id, 'c']; const k = kidAt(e, p, (w) => !want || want === 'any' || lineable(w), want === 'line' || want === 'any'), r = k && curveRef(k[0], p, want); return r && [e.id, k[1] + r[1]]; }
+    if (want === 'seg') want = 'line';
     if (e.type === 'ellipse' && want === 'line') { const d = (s) => { const [a, b] = segOf(e, s), q = G.closestOnSeg(p, a, b); return Math.min(G.dist(q.pt, p), G.dist(a, p), G.dist(b, p)); }; return [e.id, d('q') < d('p') ? 'q' : 'p']; }
     if (e.type !== 'pline') return TYPES.includes(e.type) ? [e.id, 'c'] : null; let b = -1, bd = Infinity;
     e.pts.forEach((a, i) => { if (!straight(e, i)) return; const c = e.pts[(i + 1) % e.pts.length], d = G.sub(c, a), l = d.x * d.x + d.y * d.y || 1; const t = Math.max(0, Math.min(1, ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / l)); const q = G.dist(p, { x: a.x + d.x * t, y: a.y + d.y * t }); if (q < bd) { bd = q; b = i; } });
