@@ -1,7 +1,7 @@
 //! OVERKILL (trước đây ở js/overkill.js): bỏ hình trùng, dọn đa tuyến, gộp đoạn thẳng, cung, cung elip chồng nhau hoặc nối tiếp.
 //! JS (js/overkill.js) đánh số khoá thuộc tính (chỉ đối tượng cùng khoá mới được so), gói hình, dựng lại đối tượng từ kết quả.
 //!
-//! Vùng nhập: dung sai, cờ (1 dọn đa tuyến, 2 chồng một phần, 4 nối tiếp, 8 giữ đa tuyến, 16 chỉ gồm spline: gộp các spline cùng nằm trên một đường tròn, elip), số đối tượng; mỗi đối tượng:
+//! Vùng nhập: dung sai, cờ (1 dọn đa tuyến, 2 chồng một phần, 4 nối tiếp, 8 giữ đa tuyến, 16 chỉ gồm spline: gộp các spline cùng nằm trên một đường thẳng, đường tròn, elip), số đối tượng; mỗi đối tượng:
 //!   loại, khoá so trùng, khoá gộp, cờ (1 đang được liên kết: giữ nguyên, 2 nằm phẳng, 4 đa tuyến đã làm cong), tâm hộp bao x, y (NaN: không có), rồi hình:
 //!   0 đoạn: x1 y1 x2 y2 | 1 cung: x y r a1 a2 | 2 tròn: x y r | 3 elip: x y, trục lớn x y, tỉ lệ, t1, t2 | 4 đa tuyến: kín, n, (x y độ khum, bề rộng đầu, cuối)…
 //!   | 5 spline: bậc, số nút, nút…, số đỉnh, x y…, số trọng số, w…
@@ -129,6 +129,10 @@ fn ride(h: &Sg, q: &[P], tol: f64) -> Option<(f64, Sg)> {
     if !(w.abs() > 4.0 * e) || w.abs() > TAU + e { return None; } let full = w.abs() >= TAU - e; let s = off_line(h, if w > 0.0 { a } else { b }).1;
     Some((dev, Sg { c: h.c, r: h.r, maj: h.maj, q: h.q, s: if full { 0.0 } else { norm_ang(s) }, w: if full { TAU } else { w.abs() }, fa: !full, fb: !full, ..g }))
 }
+/// Spline thẳng, chạy một chiều từ đầu tới cuối → đoạn thẳng nối hai đầu (None: không thẳng hoặc có chỗ quay lại)
+fn straight(sp: &Sp, tol: f64) -> Option<Sg> {
+    let (u, v) = sp.dom(); let h = Sg { a: sp.at(u), b: sp.at(v), ..Default::default() }; if !(h.len() > 4.0 * tol) || ![0.23, 0.5, 0.81].iter().all(|f| off_line(&h, sp.at(u + (v - u) * f)).0 <= tol) { return None; } ride(&h, &sp.samples().1, tol).map(|r| r.1)
+}
 /// Đường tròn hoặc elip chứa spline (None: không phải). Đường gần thẳng bỏ qua: không xác định chắc được tâm
 fn conic(sp: &Sp, tol: f64) -> Option<Sg> {
     if sp.p < 2 { return None; } let (u, v) = sp.dom(); let at = |f: f64| sp.at(u + (v - u) * f); let q = [0.0, 0.2, 0.4, 0.6, 0.8].map(at); let o = p(q.iter().map(|q| q.x).sum::<f64>() / 5.0, q.iter().map(|q| q.y).sum::<f64>() / 5.0);
@@ -204,13 +208,13 @@ impl Ctx {
         }
         for (i, g) in new { if i == usize::MAX { self.s.push(g); } else { self.s[i] = g; } }
     }
-    /// Các spline cùng nằm trên một đường tròn hoặc elip (tham số khác nhau nên không ghép được thành một spline): đưa về cung để gộp. Đường dài xét trước, đường sau theo đúng tâm, trục của đường nó chạm
+    /// Các spline cùng nằm trên một đường thẳng, đường tròn hoặc elip (tham số khác nhau nên không ghép được thành một spline): đưa về đoạn thẳng, cung để gộp. Đường dài xét trước, đường sau theo đúng tâm, trục của đường nó chạm
     fn conics(&mut self, es: &[Ent], end: bool) {
-        let tol = self.tol; let mut l: Vec<(Sg, Sp)> = Vec::new(); for (i, e) in es.iter().enumerate() { if e.ty != 5 || !e.flat { continue; } let Some(sp) = Rd(e.g, 0).sp() else { continue }; if let Some(g) = conic(&sp, tol) { l.push((Sg { e: i, fix: e.pin, key: (e.ks, 0), ..g }, sp)); } }
+        let tol = self.tol; let mut l: Vec<(Sg, Sp)> = Vec::new(); for (i, e) in es.iter().enumerate() { if e.ty != 5 || !e.flat { continue; } let Some(sp) = Rd(e.g, 0).sp() else { continue }; if let Some(g) = straight(&sp, tol).or_else(|| conic(&sp, tol)) { l.push((Sg { e: i, fix: e.pin, key: (e.ks, 0), ..g }, sp)); } }
         if l.len() < 2 { return; } l.sort_by(|a, b| cmp(b.0.len(), a.0.len())); let bb: Vec<[f64; 4]> = l.iter().map(|x| seg_box(&x.0)).collect(); let bx = Boxes::new(&bb); let s0 = self.s.len(); let mut hit = Vec::new();
         for (i, (g, sp)) in l.into_iter().enumerate() {
-            let b = bb[i]; hit.clear(); bx.query([b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], &mut |j| if j < i { hit.push(j); }); hit.sort_unstable(); let mut r: Option<(f64, Sg)> = None;
-            for &j in &hit { let h = &self.s[s0 + j]; if h.key != g.key || (h.fix && g.fix) { continue; } let Some((d, q)) = ride(h, &sp.samples().1, tol) else { continue }; let q = Sg { e: g.e, fix: g.fix, key: g.key, ..q }; if r.as_ref().is_none_or(|r| d < r.0) && self.meets(&q, h, end && !h.fix) { r = Some((d, q)); } }
+            if g.k == 0 { self.s.push(g); continue; } let b = bb[i]; hit.clear(); bx.query([b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], &mut |j| if j < i { hit.push(j); }); hit.sort_unstable(); let mut r: Option<(f64, Sg)> = None;
+            for &j in &hit { let h = &self.s[s0 + j]; if h.k == 0 || h.key != g.key || (h.fix && g.fix) { continue; } let Some((d, q)) = ride(h, &sp.samples().1, tol) else { continue }; let q = Sg { e: g.e, fix: g.fix, key: g.key, ..q }; if r.as_ref().is_none_or(|r| d < r.0) && self.meets(&q, h, end && !h.fix) { r = Some((d, q)); } }
             self.s.push(r.map_or(g, |r| r.1));
         }
     }

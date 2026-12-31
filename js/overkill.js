@@ -2,7 +2,7 @@
    ở đây: khoá thuộc tính, gói và dựng lại đối tượng, so các loại không phải đường nét (chữ, khối…), ghép spline gọi CAD.Curves.uniteAll (spl.rs).
    Quy tắc đo từ AutoCAD 2027: đoạn nằm trọn trong đoạn khác thì bỏ; chồng một phần thì kéo dài đoạn bắt đầu trước (cạnh giữa của đa tuyến:
    tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn); spline cùng một đường ghép lại thành một.
-   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó; các spline cùng nằm trên một đường tròn, elip mà không nối được theo đỉnh điều khiển thì gộp như cung rồi dựng lại thành spline (AutoCAD không gộp khác loại). */
+   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó; các spline cùng nằm trên một đường thẳng, đường tròn, elip mà không nối được theo đỉnh điều khiển thì gộp như đoạn thẳng, cung rồi dựng lại thành spline (AutoCAD không gộp khác loại). */
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E, TAU = G.TAU;
@@ -75,7 +75,7 @@
       const now = new Map(Q.map((e) => [e.id, e]));
       const r = CAD.Curves.uniteAll(Q.map((e) => ({ s: e, key: num('spline|' + propKey(e, ign, SPG)), fix: pin.has(e.id) })), tol, o.part, o.end); res.over += r.over; for (const k of r.del) { gone.add(Q[k].id); now.delete(Q[k].id); }
       for (const [k, s] of r.set) { const g = E.clone(Q[k]); for (const q of SPG) delete g[q]; res.set.push([g.id, Object.assign(g, s)]); now.set(g.id, g); }
-      /* Còn lại: các spline cùng nằm trên một đường tròn, elip nhưng khác tham số: gộp như cung rồi dựng lại thành một spline */
+      /* Còn lại: các spline cùng nằm trên một đường thẳng, đường tròn, elip nhưng khác tham số: gộp như đoạn thẳng, cung rồi dựng lại thành một spline */
       const W = [...now.values()]; if (W.length > 1 && (o.part || o.end)) {
         const L = [tol, (o.part ? 2 : 0) | (o.end ? 4 : 0) | 16, W.length]; for (const e of W) { L.push(5, 0, keys(e)[1], (pin.has(e.id) ? 1 : 0) | 2, NaN, NaN); packSp(L, e); }
         R = call('ovk_run', L); m = R.length; i = 3 + R[2]; res.over += R[1]; for (let k = 3; k < i; k++) gone.add(W[R[k]].id); build(W, true); const drop = (id) => gone.has(id) || turned.has(id); res.set = res.set.filter(([id]) => !drop(id));

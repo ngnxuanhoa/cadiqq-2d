@@ -6070,6 +6070,39 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     CAD.curDoc = null;
   }
+  // 1.6.108: OVERKILL ghép các spline thẳng cùng một đường nhưng khác tham số
+  {
+    console.log('— 1.6.108: OVERKILL spline thẳng, khác tham số');
+    const { G, E } = CAD, V = CAD.Curves, K = CAD.Overkill, P = (x, y) => ({ x, y }), A = { layer: '0' }, at = (p, q, t = 1e-5) => G.dist(p, q) < t;
+    const mk = (f, x) => (l, y) => ({ type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: l.map((v) => f(v)), ...x, ...y }), X = mk((v) => P(v, 0)), sf = (e) => { const [u, v] = V.sDom(e); return (k) => V.sPt(e, u + (v - u) * k); };
+    const go = (L, o) => { const d = new CAD.Doc(); CAD.curDoc = d; L.forEach((e) => d.add(E.clone(e))); const ids = new Set(d.model.map((e) => e.id)); K.apply(d, K.run([...d.model], o, d)); go.keep = d.model.every((e) => ids.has(e.id)); return d.model; };
+    const is = (e, a, b) => { if (e.type !== 'spline' || e.p1) return false; const f = sf(e), [p, q] = at(f(0), a) ? [a, b] : [b, a]; let t = -1; return at(f(0), p) && at(f(1), q) && Array.from({ length: 101 }, (_, i) => f(i / 100)).every((r) => { const s = G.dist(r, p), ok = Math.abs(G.dist(r, p) + G.dist(r, q) - G.dist(p, q)) < 1e-6 && s >= t; t = s; return ok; }); };
+    const U = [0, 0.5, 2, 3], W = [3, 3.4, 8, 9]; let m;
+    for (const [n, f] of [['ngang', (v) => P(v, 0)], ['đứng', (v) => P(-7, v)], ['xiên, toạ độ lớn', (v) => P(5e4 + v * 0.6, -8e4 + v * 0.8)]]) {
+      const S = mk(f), s = [f(0), f(9)];
+      m = go([S(U), S(W)]); ok(m.length === 1 && go.keep && is(m[0], ...s), n + ': nối tiếp', JSON.stringify(m)); m = go([S(U), S([...W].reverse())]); ok(m.length === 1 && is(m[0], ...s), n + ': ngược chiều'); m = go([S([0, 0.5, 4, 5]), S(W)]); ok(m.length === 1 && is(m[0], ...s), n + ': chồng một phần');
+      m = go([S(U), S([6, 6.1, 8.5, 9]), S([3, 3.9, 4, 6])]); ok(m.length === 1 && is(m[0], ...s), n + ': ba spline'); m = go([S([0, 5, 6, 9]), S([2, 2.1, 4, 5])]); ok(m.length === 1 && is(m[0], ...s), n + ': nằm trọn');
+    }
+    m = go([X(U), X(W)], { end: false }); ok(m.length === 2 && m.every((e) => e.type === 'spline'), 'tắt gộp nối tiếp: để nguyên'); m = go([X(U), X([3.5, 4, 8, 9])]); ok(m.length === 2, 'rời nhau: để nguyên'); m = go([X(U), X(W, { color: 1 })]); ok(m.length === 2, 'khác màu: để nguyên');
+    m = go([X(U, { color: 3, lw: 0.5 }), X(W, { color: 3, lw: 0.5 })]); ok(m.length === 1 && m[0].color === 3 && m[0].lw === 0.5, 'giữ màu, nét'); m = go([X(U), X(W, { w: [1, 2, 3, 1] })]); ok(m.length === 1 && is(m[0], P(0, 0), P(9, 0)), 'có trọng số'); m = go([X(U), X([3, 9], { deg: 1, knots: [0, 0, 5, 5] })]); ok(m.length === 1 && is(m[0], P(0, 0), P(9, 0)), 'khác bậc');
+    m = go([X(U), mk((v) => P(3 + (v - 3) * 0.999, (v - 3) * 0.04))(W)]); ok(m.length === 2, 'lệch hướng: để nguyên'); m = go([X(U), mk((v) => P(v, v > 3 && v < 9 ? 0.02 : 0))(W)]); ok(m.length === 2, 'spline hơi cong: để nguyên'); m = go([X(U), X([3, 14, 9, 9])]); ok(m.length === 2, 'spline có chỗ quay lại: để nguyên');
+    m = go([X(U), mk((v) => P(v, 0.004))(W)]); ok(m.length === 2, 'lệch 0,004: để nguyên'); m = go([X(U), mk((v) => P(v, 0.004))(W)], { tol: 0.01 }); ok(m.length === 1 && m[0].type === 'spline', 'lệch 0,004, dung sai 0,01');
+    { const T = V.toNurbs({ type: 'arc', c: P(9, 5), r: 5, a1: 1.5 * Math.PI, a2: 0 }), T2 = V.toNurbs({ type: 'arc', c: P(9, 5), r: 5, a1: 0, a2: 1 }); m = go([X(U), X(W), { type: 'spline', ...A, ...T }, { type: 'spline', ...A, ...T2 }]); ok(m.length === 2 && m.some((e) => is(e, P(0, 0), P(9, 0))), 'thẳng và tròn tiếp xúc: gộp riêng từng đường', JSON.stringify(m)); }
+    { const d = new CAD.Doc(); CAD.curDoc = d; const a = d.add(X(U)), b = d.add(X(W)), h = JSON.stringify(b); d.add({ type: 'hatch', ...A, pat: 'SOLID', loops: [], assoc: { src: [b.id] } }); const r = K.run(d.model.filter((e) => e.type === 'spline'), {}, d); ok(!r.del.length && !r.set.length && JSON.stringify(d.get(b.id)) === h && d.get(a.id), 'spline đang là biên mặt cắt: giữ nguyên', JSON.stringify(r)); }
+    { const d = new CAD.Doc(); CAD.curDoc = d; d.add(X(U)); d.add(X(W)); run(d, '-OVERKILL', [[1, 2], 'Done']); ok(d.model.length === 1 && is(d.model[0], P(0, 0), P(9, 0)), 'lệnh -OVERKILL'); d.undo(); ok(d.model.length === 2 && d.model.every((e) => e.type === 'spline' && e.ctrl.length === 4), 'hoàn tác'); }
+    // Ngẫu nhiên: các spline trên một đường thẳng bất kỳ, bậc, nút, trọng số, chiều khác nhau; kết quả sau một lần chạy đối chiếu với phép hợp các khoảng
+    let sd = +process.env.CQ_SEED || 108, bad = 0, why = '', n0 = 0, n1 = 0; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), N = +process.env.CQ_N || 400;
+    for (let t = 0; t < N; t++) {
+      const o = P((rnd() - 0.5) * 2e4, (rnd() - 0.5) * 2e4), z = rnd() * 6.3, R = 0.5 + rnd() * 40, on = Array(24).fill(false), L = [], n = 2 + ri(6);
+      for (let i = 0; i < n; i++) {
+        const a = ri(20), w = 1 + ri(4), deg = 1 + ri(4), c = deg + 1 + ri(4), l = Array.from({ length: c }, () => rnd()).sort((x, y) => x - y), kn = Array.from({ length: c - deg - 1 }, () => 0.05 + rnd() * 0.9).sort((x, y) => x - y); l[0] = 0; l[c - 1] = 1; if (rnd() < 0.5) l.reverse(); for (let k = a; k < a + w; k++) on[k] = true;
+        L.push({ type: 'spline', ...A, deg, knots: [...Array(deg + 1).fill(0), ...kn, ...Array(deg + 1).fill(1)], ctrl: l.map((v) => G.polar(o, z, (a + v * w) * R)), ...(rnd() < 0.3 ? { w: l.map(() => 0.5 + rnd() * 2) } : {}) });
+      }
+      const runs = on.map((x, i) => (x && !on[i - 1] ? [i, on.indexOf(false, i) < 0 ? 24 : on.indexOf(false, i)] : null)).filter(Boolean), M = go(L); n0 += n; n1 += M.length;
+      if (M.length !== runs.length || !runs.every(([a, b]) => M.some((e) => is(e, G.polar(o, z, a * R), G.polar(o, z, b * R))))) { bad++; why = why || JSON.stringify([t, runs, M.length, L]); }
+    }
+    ok(!bad, `${N} bộ spline thẳng ngẫu nhiên: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
