@@ -199,6 +199,8 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
   và cho cạnh cắt), đi lùi/tiến qua các đỉnh tới giao điểm gần nhất (như AutoCAD). Không có cạnh cắt: xoá cả đường.
 - EXTEND: đoạn thẳng tìm biên trong hộp dọc tia, nới gấp đôi tới khi gặp (không quét cả bản vẽ); cung tìm trong hộp của đường
   tròn. Đa tuyến hở kéo dài cạnh đầu/cuối (thẳng hoặc cung), biên gồm cả các cạnh khác của chính nó.
+- OVERKILL khác loại (từ 1.6.104): cung elip tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip được đưa về cùng loại rồi gộp
+  chung (`guests`, `ride` ở `rust/glkern/src/ovk.rs`); bản vẽ không có elip, spline cho kết quả trùng từng bit với 1.6.103.
 - Edge = Extend (từ 1.6.103): phần kéo dài ngầm của mọi cạnh và giao điểm với chúng ở `rust/glkern/src/imp.rs`, trùng từng bit với bản JS cũ (`backup/js/implied.js`);
   loại nhanh spline, elip theo đa giác điều khiển trước khi chia dây cung.
 - BREAK đa tuyến: hở → bỏ phần giữa hai điểm (cùng điểm: tách đôi); kín → bỏ từ điểm 1 tới điểm 2 theo chiều đa tuyến.

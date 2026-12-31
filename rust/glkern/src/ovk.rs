@@ -7,8 +7,10 @@
 //!   | 5 spline: bậc, số nút, nút…, số đỉnh, x y…, số trọng số, w…
 //! Vùng xuất: số trùng, số gộp, số bị xoá, chỉ số…, rồi các mục: việc (0 thay hình, 1 thêm đoạn/cung/tròn/elip, 2 thêm đa tuyến), chỉ số nguồn, loại, hình
 //!   (0 đoạn, 1 cung, 2 tròn, 3 elip như trên; 4 đa tuyến: kín, n, (đỉnh gốc hoặc -1, x, y, độ khum, bề rộng đầu, cuối, có đổi độ khum/bề rộng)…).
+//!   Loại có thể khác loại của đối tượng nguồn: spline hoặc cung elip gần tròn phải kéo dài theo đường mà nó nằm trên.
 use crate::geo::*;
 use crate::off::Uf;
+use crate::spl::Rd;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -93,7 +95,7 @@ fn clean(l: &mut Vec<V>, closed: bool, tol: f64) -> bool {
 
 /// Đoạn thẳng, cung hoặc cung elip đang xét; fa, fb: đầu tự do (kéo dài, nối tiếp được); e: chỉ số đối tượng gốc; rec: cạnh của đa tuyến nào
 #[derive(Clone, Default)]
-struct Sg { k: u8, a: P, b: P, c: P, r: f64, s: f64, w: f64, maj: P, q: f64, mf: bool, fa: bool, fb: bool, e: usize, fix: bool, key: (u32, u64), rec: Option<usize>, w0: f64, w1: f64, off: bool, rv: bool, dead: bool, md: bool, made: bool, circle: bool, t0: f64, t1: f64, fl: bool, fits: bool, via: Vec<P> }
+struct Sg { k: u8, a: P, b: P, c: P, r: f64, s: f64, w: f64, maj: P, q: f64, mf: bool, fa: bool, fb: bool, e: usize, fix: bool, key: (u32, u64), rec: Option<usize>, w0: f64, w1: f64, off: bool, rv: bool, guest: bool, dead: bool, md: bool, made: bool, circle: bool, t0: f64, t1: f64, fl: bool, fits: bool, via: Vec<P> }
 impl Sg {
     fn len(&self) -> f64 { if self.k == 0 { dist(self.a, self.b) } else { self.r * self.w } }
     fn ell_same(&self, t: &Sg, tol: f64) -> bool { near(self.c, t.c, tol) && near(self.maj, t.maj, tol) && (self.q - t.q).abs() <= tol }
@@ -101,6 +103,31 @@ impl Sg {
         let v = |p: P, b: f64| V { p, b, w0: 0.0, w1: 0.0, src: -1.0, ch: true }; if self.k == 0 { return [v(self.a, 0.0), v(self.b, 0.0)]; }
         let at = |a: f64| p(self.c.x + self.r * cos(a), self.c.y + self.r * sin(a)); let (q0, q1, b) = (at(self.s), at(self.s + self.w), tan(self.w / 4.0)); if self.rv { [v(q1, -b), v(q0, 0.0)] } else { [v(q0, b), v(q1, 0.0)] }
     }
+}
+/// Hộp bao của đoạn, cung (cung elip: cả elip)
+fn seg_box(s: &Sg) -> [f64; 4] {
+    if s.k == 0 { return [s.a.x.min(s.b.x), s.a.y.min(s.b.y), s.a.x.max(s.b.x), s.a.y.max(s.b.y)]; } let (c, r) = (s.c, s.r); if s.k == 2 || s.w >= TAU { return [c.x - r, c.y - r, c.x + r, c.y + r]; }
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]; let mut add = |u: f64, v: f64| { let q = p(c.x + r * u, c.y + r * v); b = [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]; };
+    for a in [s.s, s.s + s.w] { add(cos(a), sin(a)); } for (i, (u, v)) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)].into_iter().enumerate() { if norm_ang(i as f64 * PI / 2.0 - s.s) <= s.w { add(u, v); } } b
+}
+/// Điểm q so với đường chứa h (đường thẳng, đường tròn, elip) → (khoảng cách, vị trí dọc đường: độ dài hoặc góc)
+fn off_line(h: &Sg, q: P) -> (f64, f64) {
+    match h.k {
+        0 => { let (d, l, v) = (sub(h.b, h.a), h.len(), sub(q, h.a)); (cross(d, v).abs() / l, dot(d, v) / l) }
+        1 => ((dist(h.c, q) - h.r).abs(), atan2(q.y - h.c.y, q.x - h.c.x)),
+        _ => { let (v, m) = (sub(q, h.c), h.maj); let (x, y) = (dot(v, m) / h.r / h.r, cross(m, v) / h.r / h.q); let f = hypot(x, y); ((f - 1.0).abs() * f / hypot(x / h.r, y / h.q), atan2(y, x)) }
+    }
+}
+/// Đường cong đi qua các điểm q (spline, cung elip gần tròn) nằm hẳn trên đường chứa h, chạy một chiều → (độ lệch lớn nhất, đoạn cùng loại với h)
+fn ride(h: &Sg, q: &[P], tol: f64) -> Option<(f64, Sg)> {
+    let (mut dev, mut w, mut last, mut dir, e) = (0.0f64, 0.0, 0.0, 0.0, if h.k == 0 { tol } else { tol / h.r });
+    for (i, &v) in q.iter().enumerate() {
+        let (d, t) = off_line(h, v); if !(d <= tol) { return None; } dev = dev.max(d);
+        if i > 0 { let mut s = t - last; if h.k != 0 { if s > PI { s -= TAU; } else if s < -PI { s += TAU; } } if s.abs() > e * 1e-3 { if dir != 0.0 && s * dir < 0.0 { return None; } dir = sign(s); } w += s; } last = t;
+    }
+    let (a, b) = (*q.first()?, *q.last()?); let g = Sg { k: h.k, guest: true, fa: true, fb: true, ..Default::default() }; if h.k == 0 { return if w.abs() > 4.0 * tol { Some((dev, Sg { a, b, ..g })) } else { None }; }
+    if !(w.abs() > 4.0 * e) || w.abs() > TAU + e { return None; } let full = w.abs() >= TAU - e; let s = off_line(h, if w > 0.0 { a } else { b }).1;
+    Some((dev, Sg { c: h.c, r: h.r, maj: h.maj, q: h.q, s: if full { 0.0 } else { norm_ang(s) }, w: if full { TAU } else { w.abs() }, fa: !full, fb: !full, ..g }))
 }
 struct Rec { e: usize, pts: Vec<V>, changed: bool, closed: bool, segs: Vec<usize>, cut: bool }
 
@@ -134,6 +161,32 @@ impl Ctx {
     fn arc_pair(&self, s: &Sg, t: &Sg, chain: bool) -> bool {
         let e = self.tol / s.r; let (d, g) = (norm_ang(t.s - s.s), norm_ang(s.s - t.s)); let eq = d <= e || d >= TAU - e;
         if chain { ang_near(s.s + s.w, t.s, e) || ang_near(t.s + t.w, s.s, e) } else if !self.part { (s.w - t.w).abs() <= e && (eq || s.w > TAU - e) } else { eq || d < s.w - e || g < t.w - e }
+    }
+    /// Đoạn g (nằm trên đường chứa h) chồng lên h, hoặc nối vào một đầu tự do của h
+    fn meets(&self, g: &Sg, h: &Sg, end: bool) -> bool {
+        let e = if g.k == 0 { self.tol } else { self.tol / h.r }; if g.k == 0 { return self.line_pair(g, h, false) || (end && !g.fix && [(h.fa, h.a), (h.fb, h.b)].iter().any(|&(f, q)| f && (near(q, g.a, self.tol) || near(q, g.b, self.tol)))); }
+        self.arc_pair(g, h, false) || (end && !g.fix && g.fa && ((h.fb && ang_near(h.s + h.w, g.s, e)) || (h.fa && ang_near(g.s + g.w, h.s, e))))
+    }
+    /// Cung elip gần tròn, spline chạy đúng theo một đoạn thẳng, cung (kể cả cạnh của đa tuyến) hoặc cung elip: đưa về cùng loại với đường đó để gộp chung
+    fn guests(&mut self, es: &[Ent], gone: &[bool], end: bool) {
+        let tol = self.tol; let round = |s: &Sg| s.k == 2 && s.r - s.q <= 2.0 * tol && s.q - s.r <= 2.0 * tol; let ells: Vec<usize> = (0..self.s.len()).filter(|&i| round(&self.s[i])).collect(); let spl: Vec<usize> = (0..es.len()).filter(|&i| es[i].ty == 5 && es[i].flat && !gone[i]).collect();
+        if ells.is_empty() && spl.is_empty() { return; } let host: Vec<usize> = (0..self.s.len()).filter(|&i| { let s = &self.s[i]; !s.off && s.key.1 == 0 && s.len() > 4.0 * tol }).collect(); if host.is_empty() { return; }
+        let bx = Boxes::new(&host.iter().map(|&i| seg_box(&self.s[i])).collect::<Vec<_>>()); let mut hit: Vec<usize> = Vec::new();
+        let find = |b: [f64; 4], key: (u32, u64), hit: &mut Vec<usize>, x: &Ctx, ok: &dyn Fn(&Sg) -> bool| { hit.clear(); bx.query([b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], &mut |j| { let s = &x.s[host[j]]; if s.key == key && ok(s) { hit.push(host[j]); } }); hit.sort_unstable(); };
+        let best = |x: &Ctx, hit: &[usize], q: &[P], fix: bool| { let mut r: Option<(f64, Sg)> = None; for &j in hit { let h = &x.s[j]; if fix && x.lock(j) { continue; } let Some((d, mut g)) = ride(h, q, tol) else { continue }; g.fix = fix; if r.as_ref().is_none_or(|r| d < r.0) && x.meets(&g, h, end && !x.lock(j)) { r = Some((d, g)); } } r.map(|r| r.1) };
+        let mut new: Vec<(usize, Sg)> = Vec::new();
+        for i in ells {
+            let s = &self.s[i]; find(seg_box(s), s.key, &mut hit, self, &|h| h.k == 1); if hit.is_empty() { continue; }
+            let f = s.q / s.r; let q: Vec<P> = (0..=64).map(|j| { let a = s.s + s.w * j as f64 / 64.0; let (u, v) = (cos(a), sin(a) * f); p(s.c.x + s.maj.x * u - s.maj.y * v, s.c.y + s.maj.y * u + s.maj.x * v) }).collect();
+            if let Some(g) = best(self, &hit, &q, s.fix) { new.push((i, Sg { e: s.e, key: s.key, ..g })); }
+        }
+        for i in spl {
+            let e = &es[i]; let Some(sp) = Rd(e.g, 0).sp() else { continue }; let b = sp.c.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]);
+            find(b, (e.ks, 0), &mut hit, self, &|h| h.k == 0 || sp.p > 1); if hit.is_empty() { continue; } let (u, v) = sp.dom(); // vài điểm trước, đủ loại gần hết
+            let few = [0.0, 0.37, 0.71, 1.0].map(|f| sp.at(u + (v - u) * f)); hit.retain(|&j| few.iter().all(|&q| off_line(&self.s[j], q).0 <= tol)); if hit.is_empty() { continue; }
+            if let Some(g) = best(self, &hit, &sp.samples().1, e.pin) { new.push((usize::MAX, Sg { e: i, key: (e.ks, 0), ..g })); }
+        }
+        for (i, g) in new { if i == usize::MAX { self.s.push(g); } else { self.s[i] = g; } }
     }
     /// s nằm trọn trong t
     fn inside(&self, s: &Sg, t: &Sg) -> bool {
@@ -172,8 +225,8 @@ impl Ctx {
     }
     /// Người giữ trong nhóm: đoạn phủ trọn; không có thì đoạn kéo dài được, bắt đầu trước; không có nữa: None (tạo mới)
     fn keeper(&self, m: &[usize], cover: impl Fn(&Sg) -> bool) -> Option<usize> {
-        let s = &self.s; if let Some(&i) = m.iter().filter(|&&i| cover(&s[i])).min_by(|&&a, &&b| s[b].rec.is_some().cmp(&s[a].rec.is_some()).then(s[a].e.cmp(&s[b].e))) { return Some(i); }
-        m.iter().filter(|&&i| s[i].fits).min_by(|&&a, &&b| cmp(s[a].t0, s[b].t0).then(s[a].e.cmp(&s[b].e))).copied()
+        let s = &self.s; if let Some(&i) = m.iter().filter(|&&i| cover(&s[i])).min_by(|&&a, &&b| s[b].rec.is_some().cmp(&s[a].rec.is_some()).then(s[a].guest.cmp(&s[b].guest)).then(s[a].e.cmp(&s[b].e))) { return Some(i); }
+        m.iter().filter(|&&i| s[i].fits).min_by(|&&a, &&b| s[a].guest.cmp(&s[b].guest).then(cmp(s[a].t0, s[b].t0)).then(s[a].e.cmp(&s[b].e))).copied()
     }
     fn lines(&mut self, mut m: Vec<usize>) {
         let tol = self.tol; let mut rf = m[0]; for &i in &m { if self.s[i].len() > self.s[rf].len() { rf = i; } } let rs = &self.s[rf]; let (d, l, o) = (sub(rs.b, rs.a), rs.len(), rs.a); let sg = if d.x.abs() > tol { sign(d.x) } else { sign(d.y) }; let (ux, uy) = (d.x / l * sg, d.y / l * sg);
@@ -191,7 +244,7 @@ impl Ctx {
     /// Phủ liên tục bao xa kể từ góc a
     fn span(&self, m: &[usize], a: f64) -> f64 { let mut r = 0.0; loop { let mut g = r; for &i in m { let x = &self.s[i]; let (d, e) = (norm_ang(x.s - a), self.tol / x.r); let z = if d >= TAU - e { 0.0 } else { d }; if (d <= r + e || d >= TAU - e) && z + x.w > g { g = z + x.w; } } if !(g > r + 1e-12) { return r; } r = g; } }
     fn arcs(&mut self, m: Vec<usize>) {
-        let s = &self.s; let first = |s: &[Sg], l: &mut dyn Iterator<Item = usize>| l.min_by_key(|&i| s[i].e); let e = self.tol / s[m[0]].r; let full = first(s, &mut m.iter().copied().filter(|&i| s[i].w >= TAU - e)); let mut t0 = None;
+        let s = &self.s; let first = |s: &[Sg], l: &mut dyn Iterator<Item = usize>| l.min_by_key(|&i| (s[i].guest, s[i].e)); let e = self.tol / s[m[0]].r; let full = first(s, &mut m.iter().copied().filter(|&i| s[i].w >= TAU - e)); let mut t0 = None;
         if full.is_none() { for &i in &m { let a = s[i].s; if !m.iter().any(|&x| { let d = norm_ang(a - s[x].s); x != i && d > e && d < s[x].w - e }) && !(m.iter().any(|&x| x != i && ang_near(s[x].s + s[x].w, a, e)) && self.span(&m, a) >= TAU - e) { t0 = Some(a); break; } } }
         let Some(t0) = t0 else { // phủ kín vòng
             let k = full.unwrap_or_else(|| { let i = first(&self.s, &mut m.iter().copied()).unwrap(); let (c, r) = (self.s[i].c, self.s[i].r); self.make(i, |n| { n.c = c; n.r = r; n.w = TAU; n.circle = true; n.fa = false; n.fb = false; }) }); for i in m { if i != k { self.drop(i); } } return;
@@ -211,7 +264,7 @@ impl Ctx {
     fn chain1(&mut self, q: &[usize]) -> bool {
         let tol = self.tol;
         for &i in q { for &j in q {
-            let (s, t) = (&self.s[i], &self.s[j]); if i == j || !(t.fa && t.fb) || (s.fa && s.fb && t.rec.is_some() && s.rec.is_none()) { continue; }
+            let (s, t) = (&self.s[i], &self.s[j]); if i == j || !(t.fa && t.fb) || (s.fa && s.fb && t.rec.is_some() && s.rec.is_none()) || (s.guest && !t.guest) { continue; }
             if s.k == 0 {
                 for x in [false, true] { for y in [false, true] {
                     let (g, o) = if y { (t.b, t.a) } else { (t.a, t.b) }; if !(if x { s.fb } else { s.fa }) || !near(if x { s.b } else { s.a }, g, tol) || !self.line_pair(s, t, true) { continue; }
@@ -259,7 +312,7 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
             0 => x.s.push(Sg { a: p(g[0], g[1]), b: p(g[2], g[3]), ..o }),
             1 => x.s.push(Sg { k: 1, c: p(g[0], g[1]), r: g[2], s: g[3], w: sweep(g[3], g[4]), ..o }),
             2 => x.s.push(Sg { k: 1, c: p(g[0], g[1]), r: g[2], w: TAU, fa: false, fb: false, ..o }),
-            3 => { let q = Ell::new(g); let f = q.w < TAU - 1e-9; if q.r > 0.0 && q.q > 0.0 { x.s.push(Sg { k: 2, c: q.c, maj: q.maj, q: q.q, r: q.r, mf: q.mf, s: q.s, w: q.w, fa: f, fb: f, ..o }); } }
+            3 => { let mut q = Ell::new(g); if (q.r - q.q).abs() <= tol.min(1e-6) { q.s = if q.w >= TAU { 0.0 } else { norm_ang(q.s + atan2(q.maj.y, q.maj.x)) }; q.maj = p(q.r, 0.0); q.mf = false; } let f = q.w < TAU - 1e-9; if q.r > 0.0 && q.q > 0.0 { x.s.push(Sg { k: 2, c: q.c, maj: q.maj, q: q.q, r: q.r, mf: q.mf, s: q.s, w: q.w, fa: f, fb: f, ..o }); } }
             4 if fl & 1 != 0 && !e.crv && e.pl.len() > 1 => {
                 let mut pts = e.pl.clone(); let changed = !e.pin && clean(&mut pts, e.closed, tol); let n = pts.len(); let s0 = x.s.len(); let ri = x.rec.len();
                 for j in 0..if e.closed { n } else { n - 1 } {
@@ -273,6 +326,7 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
             _ => {}
         }
     }
+    x.guests(&es, &gone, fl & 4 != 0);
     // 3. gộp đoạn, cung chồng nhau rồi nối tiếp
     x.solve(false); if fl & 4 != 0 { x.solve(true); }
     // 4. kết quả

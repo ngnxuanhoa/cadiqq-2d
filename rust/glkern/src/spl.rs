@@ -29,7 +29,7 @@ impl Sp {
         P { x: d[p][0] / d[p][2], y: d[p][1] / d[p][2] }
     }
     /// Điểm rời: 64 điểm mỗi nhịp nút
-    fn samples(&self) -> &(Vec<f64>, Vec<P>) {
+    pub fn samples(&self) -> &(Vec<f64>, Vec<P>) {
         self.smp.get_or_init(|| {
             let (a, b) = self.dom(); let mut kn: Vec<f64> = self.k.iter().copied().filter(|&x| x >= a && x <= b).collect(); kn.sort_by(|a, b| cmp(*a, *b)); kn.dedup(); let per = if self.p <= 1 { 1 } else { 64 };
             let mut us = Vec::with_capacity(kn.len() * per + 1); for w in kn.windows(2) { for j in 0..per { us.push(w[0] + (w[1] - w[0]) * j as f64 / per as f64); } } us.push(b); let ps = us.iter().map(|&u| self.at(u)).collect(); (us, ps)
@@ -180,7 +180,7 @@ impl Rd<'_> {
         let s = Rc::new(Rd(self.0, a).sp()?); if cache.len() > 7 { cache.remove(0); } cache.push((key.to_vec(), s.clone())); Some(s)
     }
     fn opt(&mut self) -> Option<Option<P>> { let (h, x, y) = (self.n()?, self.n()?, self.n()?); Some(if h != 0.0 { Some(P { x, y }) } else { None }) }
-    fn sp(&mut self) -> Option<Sp> { let p = self.n()?; let k = self.l(1)?.to_vec(); let c = self.pts()?; let w = self.l(1)?.to_vec(); if !(1.0..=MAXDEG as f64).contains(&p) { return None; } let p = p as usize; if c.len() <= p || k.len() != c.len() + p + 1 || !(w.is_empty() || w.len() == c.len()) { return None; } Some(Sp::new(p, k, c, if w.is_empty() { None } else { Some(w) })) }
+    pub fn sp(&mut self) -> Option<Sp> { let p = self.n()?; let k = self.l(1)?.to_vec(); let c = self.pts()?; let w = self.l(1)?.to_vec(); if !(1.0..=MAXDEG as f64).contains(&p) { return None; } let p = p as usize; if c.len() <= p || k.len() != c.len() + p + 1 || !(w.is_empty() || w.len() == c.len()) { return None; } Some(Sp::new(p, k, c, if w.is_empty() { None } else { Some(w) })) }
 }
 pub fn put(o: &mut Vec<f64>, s: &Sp) { o.push(s.p as f64); o.push(s.k.len() as f64); o.extend(&s.k); pts(o, &s.c); let w = s.w.as_deref().unwrap_or(&[]); o.push(w.len() as f64); o.extend(w); }
 pub fn pts(o: &mut Vec<f64>, c: &[P]) { o.push(c.len() as f64); for q in c { o.extend([q.x, q.y]); } }

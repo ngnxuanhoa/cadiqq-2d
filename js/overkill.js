@@ -1,7 +1,8 @@
 /* CADIQQ 2D - OVERKILL: xoá đối tượng trùng, gộp các đoạn thẳng, cung chồng nhau hoặc nối tiếp nhau, dọn đa tuyến. Phần tính bằng Rust (rust/glkern/src/ovk.rs);
    ở đây: khoá thuộc tính, gói và dựng lại đối tượng, so các loại không phải đường nét (chữ, khối…), ghép spline gọi CAD.Curves.uniteAll (spl.rs).
    Quy tắc đo từ AutoCAD 2027: đoạn nằm trọn trong đoạn khác thì bỏ; chồng một phần thì kéo dài đoạn bắt đầu trước (cạnh giữa của đa tuyến:
-   tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn); spline cùng một đường ghép lại thành một. */
+   tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn); spline cùng một đường ghép lại thành một.
+   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó (AutoCAD không gộp khác loại). */
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E, TAU = G.TAU;
@@ -36,7 +37,7 @@
     /* Khoá thuộc tính → số. Nhiều đối tượng có thuộc tính giống hệt nhau: tra theo chuỗi thô trước, khỏi sắp xếp lại */
     const ids = new Map(), raw = new Map(), num = (k) => { let n = ids.get(k); if (n === undefined) ids.set(k, (n = ids.size)); return n; }, ign2 = new Set([...ign, 'ltgen']);
     const keys = (e) => {
-      const geo = GEO[e.type]; if (!geo) return [num(e.type + '|' + JSON.stringify(Object.values(PROPS).map(([p]) => (ign.has(p) ? '' : flat(e[p]))))), 0];
+      const geo = GEO[e.type]; if (!geo) return [num(e.type + '|' + JSON.stringify(Object.values(PROPS).map(([p]) => (ign.has(p) ? '' : flat(e[p]))))), e.type === 'spline' ? num(propKey(e, ign2, SPG)) : 0];
       let s = e.type; for (const k in e) { if (k === 'id' || k === 'bg' || k === 'bsig' || k === 'type' || geo.includes(k)) continue; const v = e[k]; s += '\u0001' + k + '\u0002' + (typeof v === 'object' ? JSON.stringify(v) : typeof v + v); }
       let r = raw.get(s); if (!r) raw.set(s, (r = [num(e.type + '|' + propKey(e, ign, geo)), num(propKey(e, ign2, geo))])); return r;
     };
@@ -54,24 +55,24 @@
         let hit = false; for (let u = grid(x.cx - tol); u <= grid(x.cx + tol); u++) for (let v = grid(x.cy - tol); v <= grid(x.cy + tol); v++) for (const f of M.get(x.kt + ',' + u + ',' + v) || []) if (!hit && same(f.d, x.d || (x.d = data(x.e)), tol)) hit = true;
         if (hit && !pin.has(x.e.id)) { gone.add(x.e.id); res.dup++; continue; } if (!x.d) x.d = data(x.e); const q = x.kt + ',' + grid(x.cx) + ',' + grid(x.cy); if (!M.has(q)) M.set(q, []); M.get(q).push(x);
       } }
-    const R = call('ovk_run', L), m = R.length; let i = 3 + R[2];
+    const R = call('ovk_run', L), m = R.length, turned = new Set(), set = []; let i = 3 + R[2];
     res.dup += R[0]; res.over += R[1]; for (let k = 3; k < i; k++) gone.add(src[R[k]].id);
-    /* Spline nằm trên cùng một đường: bỏ đường nằm trọn, ghép đường chồng một phần hoặc nối liền nhau. AutoCAD chỉ xoá spline trùng hẳn */
-    const Q = src.filter((e) => e.type === 'spline' && !gone.has(e.id) && flatZ(e));
-    if (Q.length > 1) {
-      const r = CAD.Curves.uniteAll(Q.map((e) => ({ s: e, key: num('spline|' + propKey(e, ign, SPG)), fix: pin.has(e.id) })), tol, o.part, o.end); res.over += r.over; for (const k of r.del) gone.add(Q[k].id);
-      for (const [k, s] of r.set) { const g = E.clone(Q[k]); for (const q of SPG) delete g[q]; res.set.push([g.id, Object.assign(g, s)]); }
-    }
     /* Dựng lại đối tượng từ kết quả của Rust */
-    const base = (e) => { const b = {}; for (const k in e) if (k !== 'id' && !(GEO[e.type] || []).includes(k) && k !== 'ltgen') b[k] = e[k]; return E.clone(b); };
+    const base = (e) => { const b = {}; for (const k in e) if (k !== 'id' && !(GEO[e.type] || SPG).includes(k) && k !== 'ltgen') b[k] = e[k]; return E.clone(b); };
     const xy = () => { const p = { x: R[i], y: R[i + 1] }; i += 2; return p; };
     while (i < m) {
       const op = R[i++], e = src[R[i++]], t = R[i++]; let g;
       if (t === 0) g = { type: 'line', p1: xy(), p2: xy() }; else if (t === 1) g = { type: 'arc', c: xy(), r: R[i++], a1: R[i++], a2: R[i++] }; else if (t === 2) g = { type: 'circle', c: xy(), r: R[i++] }; else if (t === 3) g = { type: 'ellipse', c: xy(), maj: xy(), ratio: R[i++], t1: R[i++], t2: R[i++] };
       else { const closed = !!R[i++], pts = readPts(R, i, e.pts); i += 1 + pts.length * 7; g = { type: 'pline', closed, pts }; }
-      const n = Object.assign(op === 1 ? base(e) : E.clone(e), g); if (op) { delete n.id; res.add.push(n); } else res.set.push([e.id, n]);
+      const n = Object.assign(op === 1 || g.type !== e.type ? base(e) : E.clone(e), g); if (op) { delete n.id; res.add.push(n); } else { if (g.type !== e.type) { n.id = e.id; turned.add(e.id); } set.push([e.id, n]); }
     }
-    res.del = [...gone]; return res;
+    /* Spline nằm trên cùng một đường: bỏ đường nằm trọn, ghép đường chồng một phần hoặc nối liền nhau. AutoCAD chỉ xoá spline trùng hẳn */
+    const Q = src.filter((e) => e.type === 'spline' && !gone.has(e.id) && !turned.has(e.id) && flatZ(e));
+    if (Q.length > 1) {
+      const r = CAD.Curves.uniteAll(Q.map((e) => ({ s: e, key: num('spline|' + propKey(e, ign, SPG)), fix: pin.has(e.id) })), tol, o.part, o.end); res.over += r.over; for (const k of r.del) gone.add(Q[k].id);
+      for (const [k, s] of r.set) { const g = E.clone(Q[k]); for (const q of SPG) delete g[q]; res.set.push([g.id, Object.assign(g, s)]); }
+    }
+    res.del = [...gone]; res.set.push(...set); return res;
   }
   /** Áp kết quả vào bản vẽ (gọi trong commit) */
   function apply(doc, r) { for (const [id, e] of r.set) { const x = doc.get(id); if (!x) continue; if (doc.touch) doc.touch(x); for (const k of Object.keys(x)) if (!(k in e)) delete x[k]; Object.assign(x, e, { id }); } if (r.del.length) doc.remove(r.del); for (const e of r.add) doc.add(e, true); doc.emit('change'); }
