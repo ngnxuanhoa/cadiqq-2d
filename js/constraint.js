@@ -587,30 +587,30 @@
   }
   const cset = () => CAD.vars.cset || (CAD.vars.cset = cleanSet()), kindKey = (k) => (k === 'pc' ? 'co' : k);
   /** Dò ràng buộc gần thoả giữa các đối tượng list (rust/glkern/src/auto.rs). Có o: kể cả chữ, khối (điểm chèn, hình bên trong) và, khi more, điểm nằm trên nét */
-  const AK = ['co', 'pc', 'pc', 'col', 'par', 'per', 'tan', 'tan', 'conc', 'hor', 'ver', 'eq', 'eq'], AT = ['PP', 'PC', 'PK', 'CC', 'CC', 'CC', 'CK', 'KK', 'KK', 'C', 'C', 'CC', 'KK'];
+  const AK = ['co', 'pc', 'pc', 'col', 'par', 'per', 'tan', 'tan', 'conc', 'hor', 'ver', 'eq', 'eq', 'pc'], AT = ['PP', 'PC', 'PK', 'CC', 'CC', 'CC', 'CK', 'KK', 'KK', 'C', 'C', 'CC', 'KK', 'PS'];
   function search(list, tolD, tolA, o, more) {
-    const T = { P: [], C: [], K: [] }, N = { P: [], C: [], K: [] }, put = (t, r, ...v) => { T[t].push(r); N[t].push(r[0], r[1][0] === 'n' ? 1 : 0, ...v); };
+    const T = { P: [], C: [], K: [], S: [] }, N = { P: [], C: [], K: [] }, S = [], put = (t, r, ...v) => { T[t].push(r); N[t].push(r[0], r[1][0] === 'n' ? 1 : 0, ...v); };
     const curve = (r, e) => (e.type === 'ellipse' ? put('K', r, 2, e.c.x, e.c.y, 0, e.t1 || 0, e.t2 == null ? TAU : e.t2, e.maj.x, e.maj.y, e.ratio) : put('K', r, e.type === 'arc' ? 1 : 0, e.c.x, e.c.y, e.r, e.a1 || 0, e.a2 || 0, 0, 0, 0)), edge = (r, [a, b]) => put('C', r, a.x, a.y, b.x, b.y);
     for (const e of list) {
       if (!TYPES.includes(e.type) || e.type === 'text' || e.type === 'insert') continue; for (const [s, p] of parts(e)) if (!/^[mo]/.test(s)) put('P', [e.id, s], p.x, p.y);
-      if (e.type === 'line') edge([e.id, 'c'], [e.p1, e.p2]); else if (e.type === 'pline') e.pts.forEach((q, i) => { if (straight(e, i)) edge([e.id, 's' + i], segOf(e, 's' + i)); }); else if (e.type !== 'spline') curve([e.id, 'c'], e);
+      if (e.type === 'line') edge([e.id, 'c'], [e.p1, e.p2]); else if (e.type === 'pline') e.pts.forEach((q, i) => { if (straight(e, i)) edge([e.id, 's' + i], segOf(e, 's' + i)); }); else if (e.type !== 'spline') curve([e.id, 'c'], e); else if (o && more && e.knots) { T.S.push([e.id, 'c']); const W = e.w && e.w.length === e.ctrl.length ? e.w : []; S.push(e.id, e.deg, e.knots.length); for (const v of e.knots) S.push(v); S.push(e.ctrl.length); for (const p of e.ctrl) S.push(p.x, p.y); S.push(W.length); for (const v of W) S.push(v); }
     }
     let room = 5000; if (o) for (const e of list) if (e.type === 'text' || e.type === 'insert') {
       put('P', [e.id, 'i'], e.p.x, e.p.y); if (e.type === 'text') continue; const Q = nestParts(e); if (Q.pts.length > 3000 || (room -= Q.pts.length) < 0) continue; // khối quá nhiều hình, hoặc chọn quá nhiều khối: chỉ điểm chèn
       for (const [p, s] of Q.pts) if (!/:[mo]\d*$/.test(s)) put('P', [e.id, s], p.x, p.y); if (more) { for (const [g, s] of Q.segs) edge([e.id, s], g); for (const [w, s] of Q.arcs) curve([e.id, s], w); }
     }
     const no = o ? o.auto : [], fl = (!o || o.tanPt ? 1 : 0) + (o && o.perPt ? 2 : 0) + (o && !no.includes('eq') ? 4 : 0) + (o && more && !no.includes('co') ? 8 : 0) + (no.includes('col') ? 0 : 16) + (o && o.tanPt ? 32 : 0);
-    const L = [tolD, Math.sin(tolA), fl]; for (const t of 'PCK') { L.push(T[t].length); for (const v of N[t]) L.push(v); } const R = CAD.Curves.kern(L, 'auto_run'), out = [];
+    const L = [tolD, Math.sin(tolA), fl]; for (const t of 'PCK') { L.push(T[t].length); for (const v of N[t]) L.push(v); } L.push(T.S.length); for (const v of S) L.push(v); const R = CAD.Curves.kern(L, 'auto_run'), out = [];
     for (let i = 0; i + 2 < R.length; i += 3) { const t = AT[R[i]]; out.push({ k: AK[R[i]], r: [T[t[0]][R[i + 1]], ...(t[1] ? [T[t[1]][R[i + 2]]] : [])] }); } return out;
   }
-  /** o: thiết lập (cleanSet); không có: mọi loại trừ bằng nhau, thứ tự có sẵn, không xét chữ, khối, điểm nằm trên nét. again: lần thử lại, bỏ điểm nằm trên nét */
+  /** o: thiết lập (cleanSet); không có: mọi loại trừ bằng nhau, thứ tự có sẵn, không xét chữ, khối, điểm nằm trên nét. again: lần thử lại, bỏ điểm nằm trên nét, cạnh trong khối */
   function auto(doc, list, tolD = 0.05, tolA = Math.PI / 180, o = null, again = false) {
     if (live(doc)) { const out = new Set(doc.edit.others), I = list.map((e) => e.id).filter((id) => !out.has(id)); return onSide(doc, new Set(I), (s) => auto(s, I.map((id) => s.index.get(id)), tolD, tolA, o)); }
     use(doc); const cand = search(list, tolD, tolA, o, !again); if (o) { const at = new Map(o.ord.map((k, i) => [k, i])), z = (c) => at.get(kindKey(c.k)), L = cand.filter((c) => !o.auto.includes(kindKey(c.k))).sort((p, q) => z(p) - z(q)); cand.length = 0; for (const c of L) cand.push(c); }
     // nhận lần lượt ràng buộc làm giảm bậc tự do (ngưỡng rộng vì hình mới gần đúng), rồi giải cả cụm
     const all = [...(doc.cons || []), ...cand]; if (!cand.length) return { n: 0 }; const ents = finder(doc, idsOf(all)); const n0 = all.length - cand.length, R = solver(4, all, ents, { tail: () => [n0] }).R, got = cand.filter((_, i) => R[i]); if (!got.length) return { n: 0 };
     const cons = [...(doc.cons || []), ...got], lk = lockedFn(doc), out = new Map();
-    for (const cs of groups(cons, idsOf(got))) { const S = solver(5, cs, ents, { locked: lk }); if (!S.R[0]) return o && !again && got.some((c) => c.k === 'pc') ? auto(doc, list, tolD, tolA, o, true) : { n: 0, bad: true }; S.read(1, out); }
+    for (const cs of groups(cons, idsOf(got))) { const S = solver(5, cs, ents, { locked: lk }); if (!S.R[0]) return o && !again && got.some((c) => c.k === 'pc' || c.r.some((r) => r[1][0] === 'n')) ? auto(doc, list, tolD, tolA, o, true) : { n: 0, bad: true }; S.read(1, out); }
     for (const [id, v] of out) { const e = ents.get(id); doc.touch(e); apply(e, v); } doc.cons = cons; return { n: got.length };
   }
 

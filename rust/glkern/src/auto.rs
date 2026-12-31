@@ -1,13 +1,14 @@
 //! AUTOCONSTRAIN: dò các ràng buộc mà hình đang gần thoả (js/constraint.js, `auto`). Bộ giải (cons.rs) nhận lần lượt rồi giải.
 //!
 //! Vào: dung sai khoảng cách, sin của dung sai góc, cờ (1 tiếp tuyến phải chạm, 2 vuông góc phải gặp nhau, 4 bằng nhau, 8 điểm trên nét, 16 xét thẳng hàng trước điểm trên nét, 32 xét tiếp điểm của hai cung);
-//! số điểm, (đối tượng, trong khối, x, y)…; số cạnh thẳng, (đối tượng, trong khối, x1, y1, x2, y2)…; số nét cong, (đối tượng, trong khối, loại 0 tròn / 1 cung / 2 elip, tâm, bán kính, góc đầu, cuối, trục lớn, tỉ số)….
-//! Nét trong khối chỉ để điểm khác nằm lên. Ra: (loại, i, j)… theo thứ tự dò: xem `CO`…`EQK`.
+//! số điểm, (đối tượng, trong khối, x, y)…; số cạnh thẳng, (đối tượng, trong khối, x1, y1, x2, y2)…; số nét cong, (đối tượng, trong khối, loại 0 tròn / 1 cung / 2 elip, tâm, bán kính, góc đầu, cuối, trục lớn, tỉ số)…; số spline, (đối tượng, bậc, nút, đỉnh, trọng số)….
+//! Nét trong khối: điểm khác nằm lên; khối là hình cứng nên mỗi cạnh ngoài khối, mỗi khối khác chỉ lấy một ràng buộc phương với nó. Ra: (loại, i, j)… theo thứ tự dò: xem `CO`…`EQK`.
 use crate::geo::*;
 use crate::hat::Rd;
+use crate::spl::Sp;
 use std::collections::HashMap;
 
-const CO: f64 = 0.0; const PCL: f64 = 1.0; const PCK: f64 = 2.0; const COL: f64 = 3.0; const PAR: f64 = 4.0; const PER: f64 = 5.0; const TLK: f64 = 6.0; const TKK: f64 = 7.0; const CONC: f64 = 8.0; const HOR: f64 = 9.0; const VER: f64 = 10.0; const EQL: f64 = 11.0; const EQK: f64 = 12.0;
+const CO: f64 = 0.0; const PCL: f64 = 1.0; const PCK: f64 = 2.0; const COL: f64 = 3.0; const PAR: f64 = 4.0; const PER: f64 = 5.0; const TLK: f64 = 6.0; const TKK: f64 = 7.0; const CONC: f64 = 8.0; const HOR: f64 = 9.0; const VER: f64 = 10.0; const EQL: f64 = 11.0; const EQK: f64 = 12.0; const PCS: f64 = 13.0;
 struct Pt { e: usize, kid: bool, q: P }
 struct Ln { e: usize, kid: bool, a: P, b: P, l: f64, d: P }
 struct Cv { e: usize, kid: bool, t: u8, c: P, r: f64, a1: f64, a2: f64, m: P, k: f64 }
@@ -41,6 +42,10 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
     let pts: Vec<Pt> = (0..r.u().min(cap)).map(|_| Pt { e: r.u(), kid: r.n() != 0.0, q: r.p() }).collect();
     let ln: Vec<Ln> = (0..r.u().min(cap)).map(|_| { let (e, kid, a, b) = (r.u(), r.n() != 0.0, r.p(), r.p()); let l = dist(a, b); let l = if l == 0.0 || l.is_nan() { 1.0 } else { l }; Ln { e, kid, a, b, l, d: p((b.x - a.x) / l, (b.y - a.y) / l) } }).collect();
     let cv: Vec<Cv> = (0..r.u().min(cap)).map(|_| Cv { e: r.u(), kid: r.n() != 0.0, t: r.u() as u8, c: r.p(), r: r.n(), a1: r.n(), a2: r.n(), m: r.p(), k: r.n() }).collect();
+    let sps: Vec<(usize, Sp, [f64; 4], [P; 2])> = (0..r.u().min(cap)).filter_map(|_| {
+        let (e, d) = (r.u(), r.u()); let k: Vec<f64> = (0..r.u().min(cap)).map(|_| r.n()).collect(); let c: Vec<P> = (0..r.u().min(cap)).map(|_| r.p()).collect(); let w: Vec<f64> = (0..r.u().min(cap)).map(|_| r.n()).collect();
+        if d == 0 || c.len() <= d || k.len() != c.len() + d + 1 { return None; } let w = if w.len() == c.len() { Some(w) } else { None }; let s = Sp::new(d, k, c, w); let (b, u) = (s.bbox(), s.dom()); let z = [s.at(u.0), s.at(u.1)]; Some((e, s, b, z))
+    }).collect();
     let mut put = |k: f64, i: usize, j: usize| out.extend([k, i as f64, j as f64]);
 
     // điểm trùng nhau: chia ô cỡ dung sai, mỗi điểm chỉ hỏi các điểm đứng trước ở 9 ô quanh nó
@@ -64,6 +69,14 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
         if d.d.y.abs() <= sa { hv.push((HOR, i, 0)); } else if d.d.x.abs() <= sa { hv.push((VER, i, 0)); }
         for &j in &crv { let k = &cv[j]; if k.t == 2 || (d.off(k.c) - k.r).abs() > tol { continue; } if on(1) { let t = d.along(k.c); if t < -tol || t > d.l + tol || !k.holds(p(d.a.x + d.d.x * t, d.a.y + d.d.y * t)) { continue; } } tn.push((TLK, i, j)); }
     }
+    // cạnh trong khối: các cạnh của một khối đứng liền nhau
+    let mut blk: Vec<(usize, Vec<usize>)> = vec![]; for (i, l) in ln.iter().enumerate() { if l.kid { match blk.last_mut() { Some(b) if b.0 == l.e => b.1.push(i), _ => blk.push((l.e, vec![i])) } } }
+    let mut turn = |d: &Ln, i: usize, b: &[usize], full: bool| {
+        if full { if let Some(&j) = b.iter().find(|&&j| flat(d, &ln[j])) { col.push((COL, j, i)); return; } }
+        for &j in b { let q = &ln[j]; if cross(d.d, q.d).abs() <= sa { par.push((PAR, j, i)); return; } if dot(d.d, q.d).abs() <= sa && !(on(2) && !d.meets(q, tol)) { per.push((PER, j, i)); return; } }
+    };
+    for &i in &own { for b in &blk { turn(&ln[i], i, &b.1, on(16)); } }
+    for (n, b) in blk.iter().enumerate() { let i = b.1[0]; for a in &blk[..n] { turn(&ln[i], i, &a.1, false); } }
     for (n, &i) in crv.iter().enumerate() { let k = &cv[i]; for &j in &crv[..n] {
         let (q, d) = (&cv[j], dist(cv[j].c, k.c)); if d <= tol { cc.push((CONC, j, i)); continue; } if q.t == 2 || k.t == 2 || (d - q.r - k.r).abs() > tol { continue; }
         if on(32) { let g = ang(k.c, q.c); let z = p(k.c.x + k.r * cos(g), k.c.y + k.r * sin(g)); if !k.holds(z) || !q.holds(z) { continue; } } tn.push((TKK, j, i));
@@ -79,6 +92,7 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
             if s.up[i] != i { continue; } let g = &s.own[i]; let has = |e: usize| g.iter().any(|&m| pts[m].e == e);
             let mut hit = |k: f64, e: usize, kid: bool, c: usize| { if kid && g.iter().all(|&m| pts[m].kid) && g.len() > 1 { return; } let n = cnt.entry((q.e, e)).or_default(); if *n < 3 { *n += 1; put(k, i, c); } };
             for (c, d) in ln.iter().enumerate() { let t = d.along(q.q); if !(d.off(q.q) <= tol && t > tol && t < d.l - tol) || has(d.e) { continue; } if on(16) && !d.kid && g.iter().any(|&m| !pts[m].kid && by.get(&pts[m].e).is_some_and(|l| l.iter().any(|&z| (dist(ln[z].a, pts[m].q) <= tol || dist(ln[z].b, pts[m].q) <= tol) && (flat(d, &ln[z]) || flat(&ln[z], d))))) { continue; } hit(PCL, d.e, d.kid, c); } // đã thẳng hàng
+            for (c, (e, k, b, z)) in sps.iter().enumerate() { if q.q.x < b[0] - tol || q.q.y < b[1] - tol || q.q.x > b[2] + tol || q.q.y > b[3] + tol || has(*e) || z.iter().any(|z| dist(*z, q.q) <= tol) || dist(k.at(k.param(q.q)), q.q) > tol { continue; } hit(PCS, *e, false, c); }
             for (c, k) in cv.iter().enumerate() { if k.inner(q.q, tol) && !has(k.e) { hit(PCK, k.e, k.kid, c); } }
         }
     }

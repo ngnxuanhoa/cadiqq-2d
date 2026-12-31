@@ -6514,6 +6514,30 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       }
     } finally { delete CAD.vars.cset; CAD.curDoc = null; }
   }
+  // 1.6.119: AUTOCONSTRAIN: điểm nằm trên spline, phương của cạnh trong khối
+  {
+    console.log('— 1.6.119: AUTOCONSTRAIN với spline, cạnh trong khối');
+    const K = CAD.Cons, P = (x, y) => ({ x, y }), mk = () => { const d = new CAD.Doc(); CAD.curDoc = d; return d; }, ln = (d, a, b, c, e) => d.add({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), on = (...k) => ({ auto: K.AUTO.filter((q) => !k.includes(q)) });
+    const ks = (d) => (d.cons || []).map((c) => c.k).sort().join(), all = (d) => JSON.stringify(d.cons || []), go = (o, f) => { CAD.vars.cset = K.cleanSet(o); const d = mk(); f(d); run(d, 'AUTOCONSTRAIN', [], d.model.map((e) => e.id)); near(K.error(d), 0, 'đúng hình', 1e-6); return d; };
+    const sp = (d, w) => d.add({ type: 'spline', layer: '0', deg: 3, knots: [0, 0, 0, 0, 1, 2, 2, 2, 2], ctrl: [P(0, 0), P(30, 60), P(60, -40), P(90, 50), P(120, 0)], ...(w ? { w } : {}) }), blk = (d) => { d.blocks.C = { name: 'C', base: P(0, 0), ents: [{ type: 'line', layer: '0', p1: P(0, 0), p2: P(20, 10) }] }; d.blocks.B = { name: 'B', base: P(0, 0), ents: [{ type: 'line', layer: '0', p1: P(0, 0), p2: P(30, 0) }, { type: 'line', layer: '0', p1: P(0, 0), p2: P(0, 20) }, { type: 'insert', layer: '0', name: 'C', p: P(5, 5), sx: 1, sy: 1, rot: 0 }] }; }, I = (d, x, y, r = 0, n = 'B') => d.add({ type: 'insert', layer: '0', name: n, p: P(x, y), sx: 1, sy: 1, rot: r });
+    try {
+      { // spline
+        for (const w of [null, [1, 2, 1, 3, 1]]) { const d = go(on('co'), (d) => { const s = sp(d, w), p = CAD.Curves.sPt(s, 0.7); ln(d, p.x, p.y + 0.02, p.x + 10, 90); ln(d, 0, 0, -30, 5); ln(d, 60, 70, 90, 90); }); ok(ks(d) === 'co,pc' && d.cons.some((c) => c.k === 'pc' && c.r[1].join() === d.model[0].id + ',c'), `điểm trên spline${w ? ' có trọng số' : ''}: ${all(d)}`); const l = d.model[1], s = d.model[0]; ok(CAD.E.hitDist(s, l.p1, d) < 1e-4, 'đầu nét nằm trên spline'); }
+        ok(!go(on('hor'), (d) => { const s = sp(d), p = CAD.Curves.sPt(s, 1.3); ln(d, p.x, p.y, 200, 90); }).cons, 'tắt trùng điểm: không gắn');
+      }
+      { // cạnh trong khối
+        let d = go(on('par', 'per'), (d) => { blk(d); I(d, 100, 50, 0.3); ln(d, 0, 0, 40 * Math.cos(0.3), 40 * Math.sin(0.3)); }); ok(ks(d) === 'par' && /^n/.test(d.cons[0].r[0][1]), `một ràng buộc phương cho mỗi khối: ${all(d)}`); const l = d.model[1]; run(d, 'ROTATE', [P(0, 0), 20], [l.id]); const a = d.model[0]; ok(Math.abs(Math.sin(a.rot - G.ang(d.model[1].p1, d.model[1].p2))) < 1e-6, `xoay nét: khối xoay theo: ${a.rot}`);
+        d = go(on('par', 'per'), (d) => { blk(d); I(d, 100, 50); const t = Math.atan2(10, 20); ln(d, 0, 0, 50 * Math.cos(t), 50 * Math.sin(t)); }); ok(ks(d) === 'par' && /\/.*:c$/.test(d.cons[0].r[0][1]), `cạnh trong khối con: ${all(d)}`); d = go(on('col', 'par'), (d) => { blk(d); I(d, 100, 50); ln(d, 0, 50, 60, 50.01); }); ok(ks(d) === 'col', `thẳng hàng với cạnh trong khối: ${all(d)}`);
+        d = go(on('par', 'per'), (d) => { blk(d); I(d, 0, 0); I(d, 100, 0); I(d, 200, 0, Math.PI / 2); I(d, 300, 0, 0.2); }); ok(d.cons && d.cons.length === 2 && d.cons.every((c) => c.r[0][0] !== c.r[1][0]), `khối với khối: ${all(d)}`); d = go({}, (d) => { blk(d); I(d, 0, 0); }); ok(!d.cons, 'một khối đứng riêng: không gắn gì');
+        ok(ks(go({ ...on('per'), perPt: true }, (d) => { blk(d); I(d, 100, 50); ln(d, 300, 0, 300, 40); })) === '', 'vuông góc phải gặp nhau');
+      }
+      { // ngẫu nhiên có khối, spline: không sai, không được thì giữ nguyên hình
+        let sd = +(process.env.CQ_SEED || 119), bad = 0, n = +(process.env.CQ_N || 120), got = 0, f2 = 0; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, J = () => Math.round(rnd() * 6) * 10 + (rnd() < 0.4 ? (rnd() - 0.5) * 0.05 : 0), T = () => Math.round(rnd() * 4) * Math.PI / 4 + (rnd() < 0.4 ? (rnd() - 0.5) * 0.02 : 0); CAD.vars.cset = K.cleanSet({ auto: [] }); const o = CAD.vars.cset;
+        for (let t = 0; t < n; t++) { const d = mk(); blk(d); for (let i = 2 + rnd() * 6; i > 0; i--) { const z = rnd(); if (z < 0.5) ln(d, J(), J(), J() + 0.01, J()); else if (z < 0.6) sp(d); else I(d, J(), J(), T()); } const g0 = JSON.stringify(d.model.map((e) => K.varsOf(e))), r = K.auto(d, d.model, o.tolD, G.rad(o.tolA), o); got += r.n; if (r.bad) { f2++; if (JSON.stringify(d.model.map((e) => K.varsOf(e))) !== g0 || d.cons) bad++; } else if (K.error(d) > 1e-6) { bad++; if (process.env.CQ_WHY) console.log('   lệch', t, K.error(d), all(d).slice(0, 600)); } }
+        ok(!bad && got > n && f2 <= n * 0.1, `ngẫu nhiên ${n} hình: ${got} ràng buộc, ${f2} không giải được, ${bad} sai`); if (process.env.CQ_WHY) console.log('   ', got, f2, bad);
+      }
+    } finally { delete CAD.vars.cset; CAD.curDoc = null; }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
