@@ -6179,6 +6179,49 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!bad, `${N} bộ spline thoải ngẫu nhiên: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
   }
+  // 1.6.111: OVERKILL ghép các spline rất thoải cùng nằm trên một elip lớn
+  {
+    console.log('— 1.6.111: OVERKILL spline rất thoải trên một elip lớn');
+    const { G, E } = CAD, V = CAD.Curves, K = CAD.Overkill, P = (x, y) => ({ x, y }), A = { layer: '0' }, near6 = (a, b, t) => G.dist(a, b) <= t;
+    const el = (c, r, z, q) => ({ c, maj: G.polar(P(0, 0), z, r), ratio: q }), at = (h, t) => V.ePt(h, t);
+    // Đoạn [a, b] (tham số) của elip h: spline bậc hai có trọng số, trọng số đổi theo từng spline nên không nối được theo đỉnh điều khiển
+    let cnt = 0; const sg = (h, a, b, x) => { const j = [1, 1.3, 0.8, 1.7][cnt++ % 4], w = Math.cos((b - a) / 2), m = at(h, (a + b) / 2); return { type: 'spline', ...A, deg: 2, knots: [0, 0, 0, 1, 1, 1], ctrl: [at(h, a), P(h.c.x + (m.x - h.c.x) / w, h.c.y + (m.y - h.c.y) / w), at(h, b)], w: [1, w * j, j * j], ...x }; };
+    const rv = (e) => { e.ctrl.reverse(); e.w = [e.w[2], e.w[1], e.w[0]]; return e; }, sf = (e) => { const [u, v] = V.sDom(e); return (x) => V.sPt(e, u + (v - u) * x); };
+    const go = (L, o) => { const d = new CAD.Doc(); CAD.curDoc = d; L.forEach((e) => d.add(E.clone(e))); K.apply(d, K.run([...d.model], o, d)); return d.model; };
+    const off = (h, p) => { const r = Math.hypot(h.maj.x, h.maj.y), x = p.x - h.c.x, y = p.y - h.c.y, u = (x * h.maj.x + y * h.maj.y) / r / r, v = (h.maj.x * y - h.maj.y * x) / r / r / h.ratio, f = Math.hypot(u, v); return Math.abs(f - 1) * f / Math.hypot(u / r, v / r / h.ratio); };
+    // e có đúng là đoạn [a, b] của elip không: hai đầu, chiều dài, mọi điểm nằm trên elip
+    const is = (e, h, a, b, t = 2e-6) => { if (e.type !== 'spline') return false; const f = sf(e), p = at(h, a), q = at(h, b), r = f(0), s = f(1); if (Math.min(Math.max(G.dist(r, p), G.dist(s, q)), Math.max(G.dist(r, q), G.dist(s, p))) > t) return false; let l = 0, l0 = 0, v = r, v0 = p; for (let i = 1; i <= 400; i++) { const w = f(i / 400), w0 = at(h, a + (b - a) * i / 400); if (off(h, w) > t) return false; l += G.dist(v, w); l0 += G.dist(v0, w0); v = w; v0 = w0; } return Math.abs(l / l0 - 1) < 1e-4; };
+    let m; const js = JSON.stringify;
+    for (const [n, h, t0, u] of [['elip 10.000 × 4.000', el(P(0, 0), 1e4, 0, 0.4), 0.3, 2e-4], ['elip 10.000 × 4.000, đầu trục lớn', el(P(0, 0), 1e4, 0, 0.4), -0.004, 4e-4], ['elip xoay, xa gốc', el(P(3e4, -5e4), 2e5, 2, 0.7), 4, 1e-4], ['elip rất dẹt', el(P(100, 200), 5e4, 1, 0.05), 1, 2e-4], ['elip 20 triệu', el(P(0, 0), 2e7, 0.5, 0.6), 2, 5e-5]]) {
+      const S = (a, b, x) => sg(h, t0 + a * u, t0 + b * u, x), one = (m, a, b) => m.length === 1 && is(m[0], h, t0 + a * u, t0 + b * u);
+      m = go([S(0, 10), S(10, 25)]); ok(one(m, 0, 25), n + ': nối tiếp', js(m)); m = go([S(0, 10), rv(S(6, 25))]); ok(one(m, 0, 25), n + ': chồng một phần, ngược chiều', js(m)); m = go([S(0, 30), S(5, 12)]); ok(one(m, 0, 30), n + ': nằm trọn', js(m));
+      m = go([S(0, 30), S(30, 34), S(34, 60), S(60, 61), S(61, 90)]); ok(one(m, 0, 90), n + ': đường ngắn xen giữa đường dài', js(m)); m = go(Array.from({ length: 60 }, (_, i) => S(i, i + 1))); ok(one(m, 0, 60), n + ': 60 mảnh nhỏ', m.length + js(m[0]));
+      m = go([S(0, 10), S(12, 25)]); ok(m.length === 2, n + ': rời nhau, để nguyên'); m = go([S(0, 10), S(10, 25, { color: 1 })]); ok(m.length === 2, n + ': khác màu'); m = go([S(0, 10), S(10, 25)], { end: false }); ok(m.length === 2, n + ': tắt gộp nối tiếp'); m = go([S(0, 10), S(6, 25)], { part: false }); ok(m.length === 2, n + ': tắt gộp chồng');
+      { const g = { ...h, ratio: h.ratio * 1.5 }, a = t0 + 10 * u, p = at(h, a), q = at(g, a); g.c = P(h.c.x + p.x - q.x, h.c.y + p.y - q.y); m = go([S(0, 10), sg(g, a, a + 15 * u)]); ok(m.length === 2, n + ': gặp elip khác: để nguyên', js(m)); }
+    }
+    const h = el(P(0, 0), 1e4, 0, 0.4), S = (a, b, x) => sg(h, a, b, x);
+    m = go([S(0.3, 0.302, { color: 3, lw: 0.5 }), S(0.302, 0.305, { color: 3, lw: 0.5 })]); ok(m.length === 1 && m[0].color === 3 && m[0].lw === 0.5, 'giữ màu, nét');
+    for (const n of [600, 2000]) { const w = 2 * Math.PI / n; m = go(Array.from({ length: n }, (_, i) => S(i * w, i * w + w))); const f = sf(m[0]); ok(m.length === 1 && near6(f(0), f(1), 1e-5) && Array.from({ length: 200 }, (_, i) => f(i / 200)).every((q) => off(h, q) < 1e-6), n + ' spline thoải nối kín vòng elip', m.length); }
+    { const L = (a, b) => ({ type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: [a, a + (b - a) * 0.2, a + (b - a) * 0.7, b].map((y) => P(1e4, y)) }); m = go([L(-9, -4), L(-4, 0), S(0, 0.003), S(0.003, 0.005)]); ok(m.length === 2 && m.some((e) => is(e, h, 0, 0.005)), 'đường thẳng tiếp tuyến với elip: gộp riêng từng đường', js(m)); }
+    { const w = (d) => ({ type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: [P(d, 0), P(d + 3, 0.004), P(d + 6, -0.004), P(d + 9, 0)] }); m = go([w(0), w(9), w(4)]); ok(m.length === 3, 'spline thoải uốn hai chiều: để nguyên'); }
+    { // spline bậc ba không trọng số, toạ độ làm tròn 0,001: ghép theo dung sai 0,01, kết quả không lệch quá dung sai
+      let sum = 0, worst = 0, end = 0; const r3 = (q) => P(Math.round(q.x * 1e3) / 1e3, Math.round(q.y * 1e3) / 1e3);
+      for (const [R, q] of [[2e4, 0.5], [1e5, 0.3], [2e5, 0.8]]) for (const z of [0, 1, 2.5]) { const h = el(P(500, -700), R, z, q), w = 200 / R, d = (t) => { const a = at(h, t + 1e-4), b = at(h, t - 1e-4); return P((a.x - b.x) / 2e-4 * w / 3, (a.y - b.y) / 2e-4 * w / 3); };
+        const L = Array.from({ length: 12 }, (_, i) => { const a = 0.7 + i * w, p = at(h, a), q = at(h, a + w), u = d(a), v = d(a + w); return { type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: [p, P(p.x + u.x, p.y + u.y), P(q.x - v.x, q.y - v.y), q].map(r3) }; }); const M = go(L, { tol: 0.01 }); sum += M.length; for (const e of M) { const f = sf(e); for (let i = 0; i <= 200; i++) worst = Math.max(worst, off(h, f(i / 200))); } if (M.length === 1) end = Math.max(end, Math.min(G.dist(sf(M[0])(0), at(h, 0.7)), G.dist(sf(M[0])(1), at(h, 0.7)))); }
+      ok(sum === 9 && worst < 0.011 && end < 0.011, 'toạ độ làm tròn, dung sai 0,01: mỗi bộ còn một spline', js([sum, worst, end]));
+    }
+    { const d = new CAD.Doc(); CAD.curDoc = d; d.add(S(0.3, 0.302)); const b = d.add(S(0.302, 0.305)); d.add({ type: 'hatch', ...A, pat: 'SOLID', loops: [], assoc: { src: [b.id] } }); const r = K.run(d.model.filter((e) => e.type === 'spline'), {}, d); ok(!r.del.length && !r.set.length && !r.add.length, 'spline đang là biên mặt cắt: giữ nguyên', js(r)); }
+    { const d = new CAD.Doc(); CAD.curDoc = d; d.add(S(0.3, 0.302)); d.add(S(0.302, 0.305)); run(d, '-OVERKILL', [[1, 2], 'Done']); ok(d.model.length === 1 && is(d.model[0], h, 0.3, 0.305), 'lệnh -OVERKILL'); d.undo(); ok(d.model.length === 2, 'hoàn tác'); }
+    // Ngẫu nhiên: các spline thoải trên elip bất kỳ; sau một lần chạy đối chiếu với phép hợp các khoảng
+    let sd = +process.env.CQ_SEED || 111, bad = 0, why = '', n0 = 0, n1 = 0; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), N = +process.env.CQ_N || 400;
+    for (let t = 0; t < N; t++) {
+      const R = 1e3 * Math.pow(10, rnd() * 3), h = el(P((rnd() - 0.5) * 2e4, (rnd() - 0.5) * 2e4), R, rnd() * 6.3, 0.15 + rnd() * 0.8), t0 = rnd() * 6.3, u = 1e-2 * Math.pow(10, -rnd() * 1.3) / 4, on = Array(24).fill(false), L = [], n = 2 + ri(8);
+      for (let i = 0; i < n; i++) { const a = ri(20), w = 1 + ri(4); for (let j = a; j < a + w; j++) on[j] = true; const s = sg(h, t0 + a * u, t0 + (a + w) * u); L.push(rnd() < 0.5 ? rv(s) : s); }
+      const runs = on.map((x, i) => (x && !on[i - 1] ? [i, on.indexOf(false, i) < 0 ? 24 : on.indexOf(false, i)] : null)).filter(Boolean), M = go(L); n0 += n; n1 += M.length;
+      if (M.length !== runs.length || !runs.every(([a, b]) => M.some((e) => is(e, h, t0 + a * u, t0 + b * u)))) { bad++; why = why || js([t, u, R, h.ratio, runs, M.length, M]); }
+    }
+    ok(!bad, `${N} bộ spline thoải ngẫu nhiên trên elip: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

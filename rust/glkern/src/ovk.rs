@@ -171,15 +171,47 @@ impl Flat {
         if t > a { Some((a, t)) } else { Some((t, a)) }
     }
 }
-/// Spline rất thoải (cung quay dưới 0,2 rad: tâm tính từ riêng nó không đủ chính xác để so với đường khác): q điểm mẫu, b hộp bao, bow độ lệch khỏi dây cung, len chiều dài, line: cũng là đoạn thẳng trong dung sai
-struct Shal { e: usize, key: (u32, u64), fix: bool, q: Vec<P>, b: [f64; 4], bow: f64, len: f64, f: Flat, line: Option<Sg>, done: bool }
+/// Bình phương tối thiểu: mỗi hàng là hệ số và vế phải (phép quay Givens, không lập ma trận chuẩn nên không mất nửa số chữ số)
+fn lsq<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64)>) -> Option<[f64; N]> {
+    let (mut r, mut z) = ([[0.0f64; N]; N], [0.0f64; N]);
+    for (mut a, mut b) in rows { for i in 0..N {
+        if a[i] == 0.0 { continue; } let h = hypot(r[i][i], a[i]); let (c, s) = (r[i][i] / h, a[i] / h);
+        for j in i..N { let (x, y) = (r[i][j], a[j]); r[i][j] = c * x + s * y; a[j] = c * y - s * x; } let x = z[i]; z[i] = c * x + s * b; b = c * b - s * x;
+    } }
+    let top = (0..N).map(|i| r[i][i].abs()).fold(0.0, f64::max); let mut x = [0.0; N];
+    for i in (0..N).rev() { if !(r[i][i].abs() > top * 1e-14) { return None; } x[i] = (z[i] - (i + 1..N).map(|j| r[i][j] * x[j]).sum::<f64>()) / r[i][i]; } Some(x)
+}
+/// Elip khớp nhất với các điểm (điểm, trọng số). Trục toạ độ quay theo dây cung và co giãn theo độ vồng: cung thoải mấy cũng thành một parabol cân đối, hệ số không bị lẫn vào nhau.
+/// free: đủ năm ẩn; không thì ép phần không đo được (hệ số y²) theo elip gần tròn nhất, dùng khi cung thoải tới mức sai số làm nó thành hyperbol
+fn oval(q: &[(P, f64)], free: bool) -> Option<Sg> {
+    let sw: f64 = q.iter().map(|q| q.1).sum(); let mean = |f: &dyn Fn(P) -> f64| q.iter().map(|q| f(q.0) * q.1).sum::<f64>() / sw; let o0 = q.first()?.0; let o = p(o0.x + mean(&|v| v.x - o0.x), o0.y + mean(&|v| v.y - o0.y));
+    let (xx, xy, yy) = (mean(&|v| (v.x - o.x) * (v.x - o.x)), mean(&|v| (v.x - o.x) * (v.y - o.y)), mean(&|v| (v.y - o.y) * (v.y - o.y))); let t0 = atan2(2.0 * xy, xx - yy) / 2.0; let (u, v) = (cos(t0), sin(t0));
+    let lx = |a: P| (a.x - o.x) * u + (a.y - o.y) * v; let ly = |a: P| (a.y - o.y) * u - (a.x - o.x) * v; let (sx, sy) = (mean(&|a| lx(a) * lx(a)).sqrt(), mean(&|a| ly(a) * ly(a)).sqrt()); if !(sx > 0.0 && sy > 0.0) { return None; }
+    let l: Vec<(f64, f64, f64)> = q.iter().map(|&(a, w)| (lx(a) / sx, ly(a) / sy, w.sqrt())).collect(); let iso = (sy / sx) * (sy / sx); let mut m: Option<[f64; 6]> = None;
+    // a x² + b xy + c y² + d x + e y + f = 0; các lượt sau chia cho độ dốc để sai số tính theo khoảng cách thật
+    for _ in 0..4 {
+        let g = |x: f64, y: f64, w: f64| m.map_or(w, |[a, b, c, d, e, _]| { let h = hypot((2.0 * a * x + b * y + d) / sx, (b * x + 2.0 * c * y + e) / sy); if h > 0.0 { w / (h * sy) } else { 0.0 } });
+        m = Some(if free { let [a, b, c, d, e] = lsq(l.iter().map(|&(x, y, w)| { let w = g(x, y, w); ([x * x * w, x * y * w, y * y * w, x * w, y * w], w) }))?; [a, b, c, d, e, -1.0] }
+        else { let c = m.map_or(0.0, |m| m[1] * m[1] / 4.0) + iso; let [b, d, e, f] = lsq(l.iter().map(|&(x, y, w)| { let w = g(x, y, w); ([x * y * w, x * w, y * w, w], -(x * x + c * y * y) * w) }))?; [1.0, b, c, d, e, f] });
+    }
+    let [a, b, c, d, e, f] = m?; let (a, b, c, d, e) = (a / sx / sx, b / sx / sy, c / sy / sy, d / sx, e / sy); let t = 4.0 * a * c - b * b; if !(t > 0.0) { return None; }
+    let z = p((b * e - 2.0 * c * d) / t, (b * d - 2.0 * a * e) / t); let k = -(f + (d * z.x + e * z.y) / 2.0); if !(k / a > 0.0) { return None; }
+    let n = (a + c).abs() / 2.0 + hypot(a - c, b) / 2.0; let (r, w) = ((k.abs() * 4.0 * n / t).sqrt(), (k.abs() / n).sqrt()); let th = atan2(-b / k, (c - a) / k) / 2.0 + t0; let mut j = p(cos(th) * r, sin(th) * r); if j.x * 0.7955 + j.y * 0.606 < 0.0 { j = p(-j.x, -j.y); }
+    if !(w > r * 1e-4 && r.is_finite()) { return None; } Some(Sg { k: 2, c: p(o.x + z.x * u - z.y * v, o.y + z.x * v + z.y * u), maj: j, r: hypot(j.x, j.y), q: w.min(r), ..Default::default() })
+}
+/// Spline rất thoải (cung quay dưới 0,2 rad: tâm tính từ riêng nó không đủ chính xác để so với đường khác): q điểm mẫu, b hộp bao, bow độ lệch khỏi dây cung, len chiều dài, f: cung tròn chứa nó (None: chỉ có thể nằm trên elip), line: cũng là đoạn thẳng trong dung sai
+struct Shal { e: usize, key: (u32, u64), fix: bool, q: Vec<P>, b: [f64; 4], bow: f64, len: f64, f: Option<Flat>, line: Option<Sg>, done: bool }
 fn box_of(q: &[P]) -> [f64; 4] { q.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]) }
+/// Độ vồng nhỏ nhất còn đo được của đường q dài l
+fn least(q: &[P], l: f64, tol: f64) -> f64 { (tol * 1e-3).max(64.0 * f64::EPSILON * (q[0].x.abs() + q[0].y.abs() + l)) }
+/// Hai đầu dây cung và độ vồng của đường q
+fn bow(q: &[P]) -> (f64, f64) { let h = Sg { a: q[0], b: q[q.len() - 1], ..Default::default() }; (h.len(), q.iter().map(|&q| off_line(&h, q).0).fold(0.0, f64::max)) }
 /// Spline cong rất ít (không đủ để tìm elip) nhưng đúng là một cung tròn trong dung sai
 fn shallow(sp: &Sp, tol: f64) -> Option<(Flat, f64)> {
     if sp.p < 2 { return None; } let (u, v) = sp.dom(); let at = |f: f64| sp.at(u + (v - u) * f); let (a, b) = (at(0.0), at(1.0)); let l = dist(a, b); if !(l > 4.0 * tol) { return None; }
     let h = Sg { a, b, ..Default::default() }; let quick = [0.2, 0.4, 0.6, 0.8].map(at); if !quick.iter().all(|&q| off_line(&h, q).0 <= l * 0.05) { return None; }
     let q = &sp.samples().1; let m = *q.iter().min_by(|&&x, &&y| cmp((dist(x, a) - dist(x, b)).abs(), (dist(y, a) - dist(y, b)).abs()))?; let f = Flat::new(a, m, b)?; f.dev(&quick, tol)?;
-    let bow = q.iter().map(|&q| off_line(&h, q).0).fold(0.0, f64::max); let noise = 64.0 * f64::EPSILON * (a.x.abs() + a.y.abs() + l); if !(bow > (tol * 1e-3).max(noise)) { return None; }
+    let bow = bow(q).1; if !(bow > least(q, l, tol)) { return None; }
     let d = f.dev(q, tol)?; f.way(q, tol)?; if bow <= tol && d > bow * 0.2 { return None; } Some((f, bow))
 }
 struct Rec { e: usize, pts: Vec<V>, changed: bool, closed: bool, segs: Vec<usize>, cut: bool }
@@ -268,7 +300,11 @@ impl Ctx {
         let tol = self.tol; let (mut l, mut sh): (Vec<(Sg, Sp)>, Vec<Shal>) = Default::default();
         for (i, e) in es.iter().enumerate() {
             if e.ty != 5 || !e.flat { continue; } let Some(sp) = Rd(e.g, 0).sp() else { continue }; let line = straight(&sp, tol); let g = if line.is_some() { None } else { conic(&sp, tol) }; let own = |g: Sg| Sg { e: i, fix: e.pin, key: (e.ks, 0), ..g };
-            if g.as_ref().is_none_or(|g| g.k == 1 && g.w < 0.2) { if let Some((f, bow)) = shallow(&sp, tol) { let q = sp.samples().1.clone(); sh.push(Shal { e: i, key: (e.ks, 0), fix: e.pin, b: box_of(&q), bow, len: dist(q[0], q[q.len() - 1]), f, line: line.map(own), done: false, q }); continue; } }
+            if g.as_ref().is_none_or(|g| g.k == 1 && g.w < 0.2) { if let Some((f, bow)) = shallow(&sp, tol) { let q = sp.samples().1.clone(); sh.push(Shal { e: i, key: (e.ks, 0), fix: e.pin, b: box_of(&q), bow, len: dist(q[0], q[q.len() - 1]), f: Some(f), line: line.map(own), done: false, q }); continue; } }
+            // Cong ít mà không phải cung tròn: mảnh của một elip lớn; elip tính từ riêng nó không đủ chính xác để so với đường khác
+            if line.is_none() && sp.p > 1 && g.as_ref().is_none_or(|g| g.k == 2) { let (a, b) = sp.dom(); let far = dist(sp.at(a), sp.at(b)) * 0.05; let h = Sg { a: sp.at(a), b: sp.at(b), ..Default::default() }; if h.len() > 4.0 * tol && [0.3, 0.5, 0.7].iter().all(|f| off_line(&h, sp.at(a + (b - a) * f)).0 <= far) {
+                let q = &sp.samples().1; let (len, bow) = bow(q); if bow <= far && bow > least(q, len, tol) { sh.push(Shal { e: i, key: (e.ks, 0), fix: e.pin, b: box_of(q), bow, len, f: None, line: None, done: false, q: q.clone() }); continue; }
+            } }
             if let Some(g) = line.or(g) { l.push((own(g), sp)); }
         }
         if l.len() + sh.len() < 2 { return; } l.sort_by(|a, b| cmp(b.0.len(), a.0.len())); let bb: Vec<[f64; 4]> = l.iter().map(|x| seg_box(&x.0)).collect(); let bx = Boxes::new(&bb); let s0 = self.s.len(); let mut hit = Vec::new();
@@ -278,6 +314,36 @@ impl Ctx {
             self.s.push(r.map_or(g, |r| r.1));
         }
         if !sh.is_empty() { self.shallows(sh, s0, end); }
+    }
+    /// Các spline thoải nối thành chuỗi từ spline i0 cùng nằm trên một elip → (chỉ số, đoạn trên elip đó). Elip tính lại từ mọi đường của nhóm khi nhóm dài ra hoặc khi đường kế tiếp lệch
+    fn family(&self, l: &[Shal], i0: usize, bx: &Boxes, seen: &mut [usize], end: bool) -> Option<Vec<(usize, Sg)>> {
+        let tol = self.tol; let sit = |h: &Sg, i: usize| -> Option<Sg> { let x = &l[i]; let (d, q) = ride(h, &x.q, tol)?; if d <= x.bow * 0.05 { Some(Sg { e: x.e, fix: x.fix, key: x.key, ..q }) } else { None } };
+        let fit = |m: &[usize]| -> Option<(Sg, Vec<Sg>)> {
+            let mut q: Vec<(P, f64)> = Vec::new(); for &i in m { let x = &l[i]; let n = x.q.len() - 1; for j in 0..=16 { q.push((x.q[n * j / 16], x.len)); } }
+            [true, false].iter().find_map(|&f| { let h = oval(&q, f)?; if !(h.r <= 1e14 * tol) { return None; } let g: Option<Vec<Sg>> = m.iter().map(|&i| sit(&h, i)).collect(); g.map(|g| (h, g)) })
+        };
+        let add = |a: [f64; 4], b: [f64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]; let diag = |b: [f64; 4]| hypot(b[2] - b[0], b[3] - b[1]); let stamp = i0 + 1; seen[i0] = stamp;
+        let mut m = vec![i0]; let (mut h, mut g) = fit(&m)?; let mut b = l[i0].b; let mut done = diag(b); let mut hit: Vec<usize> = Vec::new();
+        for _ in 0..4 {
+            let (n0, mut n, mut left) = (m.len(), 0, false);
+            while n < m.len() {
+                let j = m[n]; hit.clear(); let w = l[j].b; bx.query([w[0] - tol, w[1] - tol, w[2] + tol, w[3] + tol], &mut |i| if !l[i].done && seen[i] != stamp { hit.push(i); }); hit.sort_unstable();
+                for &i in &hit {
+                    let x = &l[i]; if x.key != l[j].key || (x.fix && l[j].fix) { continue; } let touch = |q: &Sg, y: &Sg| self.meets(q, y, end && !y.fix);
+                    let all = add(b, x.b); let mut r = sit(&h, i).filter(|q| touch(q, &g[n])); let far = diag(all);
+                    if far > done * if r.is_some() { 1.5 } else { 1.05 } && (r.is_some() || [0, x.q.len() - 1].iter().all(|&z| off_line(&h, x.q[z]).0 <= far * 0.02)) {
+                        m.push(i); if let Some((h1, mut g1)) = fit(&m) { let q = g1.pop().unwrap(); if touch(&q, &g1[n]) { h = h1; g = g1; r = Some(q); done = far; } } m.pop();
+                    }
+                    if let Some(q) = r { seen[i] = stamp; m.push(i); g.push(q); b = all; } else { left = true; }
+                }
+                n += 1;
+            }
+            // Lượt cuối: elip khớp với cả nhóm, rồi xét lại các đường còn lệch
+            if m.len() > n0 { if let Some((h1, g1)) = fit(&m) { h = h1; g = g1; done = diag(b); } } if !left || m.len() == n0 { break; }
+        }
+        // Cả nhóm vẫn thẳng trong dung sai: để gộp như đoạn thẳng
+        if m.len() < 2 { return None; } if m.iter().all(|&i| l[i].line.is_some()) { let ends = || m.iter().flat_map(|&i| [l[i].q[0], l[i].q[l[i].q.len() - 1]]); let o = l[i0].q[0]; let far = |o: P| ends().max_by(|&a, &b| cmp(dist(a, o), dist(b, o))).unwrap(); let a = far(o); let s = Sg { a, b: far(a), ..Default::default() }; if m.iter().all(|&i| l[i].q.iter().all(|&q| off_line(&s, q).0 <= tol)) { return None; } }
+        Some(m.into_iter().zip(g).collect())
     }
     /// Các spline rất thoải: về cung tròn, elip rõ ràng mà nó chạm trước; còn lại thì lan từ spline dài nhất, tìm một cung chung cho cả nhóm.
     /// Một mình spline thoải không cho bán kính chính xác, nên cung được tính lại qua hai đầu của cả nhóm khi nhóm dài gấp đôi hoặc khi đường kế tiếp lệch
@@ -292,8 +358,12 @@ impl Ctx {
                 if good(x, d) && self.meets(&q, h, end && !h.fix) { l[i].done = true; self.s.push(q); }
             }
         }
+        let mut seen = vec![0; l.len()];
         for i0 in 0..l.len() {
-            if l[i0].done { continue; } l[i0].done = true; let mut f = l[i0].f; let Some((a, b)) = f.way(&l[i0].q, tol) else { continue }; let mut m: Vec<(usize, f64, f64)> = vec![(i0, a, b)]; let (mut lo, mut hi, mut fit) = (a, b, b - a); let mut n = 0;
+            if l[i0].done { continue; } let Some((mut f, (a, b))) = l[i0].f.and_then(|f| Some((f, f.way(&l[i0].q, tol)?))) else {
+                if let Some(o) = self.family(&l, i0, &bx, &mut seen, end) { for (i, g) in o { l[i].done = true; self.s.push(g); } } l[i0].done = true; continue;
+            };
+            l[i0].done = true; let mut lone = false; let mut m: Vec<(usize, f64, f64)> = vec![(i0, a, b)]; let (mut lo, mut hi, mut fit) = (a, b, b - a); let mut n = 0;
             while n < m.len() {
                 let j = m[n].0; n += 1; hit.clear(); bx.query(wide(l[j].b), &mut |i| if !l[i].done { hit.push(i); }); hit.sort_unstable();
                 for &i in &hit {
@@ -321,8 +391,12 @@ impl Ctx {
                             fit = fit.max(long);
                         }
                     }
-                    if let Some((a, b)) = r { l[i].done = true; m.push((i, a, b)); lo = lo.min(a); hi = hi.max(b); }
+                    if let Some((a, b)) = r { l[i].done = true; m.push((i, a, b)); lo = lo.min(a); hi = hi.max(b); } else { lone = true; }
                 }
+            }
+            // Còn đường chạm nhóm mà không theo cung tròn: thử một elip chung, lấy nếu gom được nhiều đường hơn
+            if lone {
+                for z in &m { l[z.0].done = false; } let o = self.family(&l, i0, &bx, &mut seen, end).filter(|o| o.len() > m.len()); if let Some(o) = o { for (i, g) in o { l[i].done = true; self.s.push(g); } continue; } for z in &m { l[z.0].done = true; }
             }
             // Nhóm quá gần đường thẳng: gộp như đoạn thẳng. Bán kính quá lớn (tâm không còn đủ chữ số so với dung sai): để nguyên
             let (r, long) = (1.0 / f.k.abs(), hi - lo); let flat = long * long / (8.0 * r) <= tol; if m.len() < 2 || flat || !(r <= 1e14 * tol) { for z in &m { if let Some(g) = l[z.0].line.take() { self.s.push(g); } } continue; }
