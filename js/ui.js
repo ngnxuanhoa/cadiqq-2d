@@ -110,7 +110,7 @@
     INSERT: '<rect x="9" y="3" width="12" height="12" stroke-dasharray="2 2"/><path d="M3 21l8-8M11 13H6M11 13v5"/>',
     BLOCKLIB: '<path d="M4 4h6v16H4zM10 4h5v16h-5zM15 5l4-1 3 15-4 1z"/>',
     DCCONVERT: '<path d="M3 4v7M13 4v7M3 7h10"/><rect x="11" y="15" width="10" height="6"/><path d="M4 14v4h4M6.5 16l2 2-2 2"/>',
-    IMAGEATTACH: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="9" r="1.5"/>', IMAGECLIP: '<path d="M7 3v14h14M3 7h14v14"/><circle cx="12" cy="12" r="2"/>',
+    IMAGEATTACH: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="9" r="1.5"/>', PDFATTACH: '<path d="M6 3h9l4 4v14H6zM15 3v4h4"/><path d="M9 17c3-1 5-5 4-8-2 0-1 6 4 6"/>', IMAGECLIP: '<path d="M7 3v14h14M3 7h14v14"/><circle cx="12" cy="12" r="2"/>',
     XATTACH: '<path d="M4 4h9l4 4v5M4 4v16h7M17 15v6M14 18h6"/>', XCLIP: '<path d="M7 3v14h14M3 7h14v14"/>', XBIND: '<path d="M4 5h10v14H4zM21 12h-9M15 9l-3 3 3 3"/>', XDETACH: '<path d="M4 4h9l4 4v5M4 4v16h7M14 18h6"/>',
     XREF: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
     PURGE: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
@@ -182,7 +182,7 @@
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
       { t: 'Định nghĩa khối', big: [['BEDIT', 'Block Editor']], sm: [['REFEDIT', 'Edit Reference'], ['BCLOSE', 'Close Editor'], ['PURGE', 'Purge'], ['XREF', 'Xref']] },
-      { t: 'Tham chiếu', big: [['XATTACH', 'Attach']], sm: [['XCLIP', 'Clip'], ['XBIND', 'Bind'], ['XDETACH', 'Detach'], ['IMAGEATTACH', 'Ảnh'], ['IMAGECLIP', 'Cắt ảnh']] },
+      { t: 'Tham chiếu', big: [['XATTACH', 'Attach']], sm: [['XCLIP', 'Clip'], ['XBIND', 'Bind'], ['XDETACH', 'Detach'], ['IMAGEATTACH', 'Ảnh'], ['PDFATTACH', 'PDF'], ['IMAGECLIP', 'Cắt ảnh']] },
       { t: 'Thuộc tính khối', big: [['ATTDEF', 'Define Attributes']], sm: [['ATTEDIT', 'Edit Attributes'], ['BATTMAN', 'Manage'], ['ATTSYNC', 'Synchronize'], ['ATTDISP', 'Display'], ['ATTEXT', 'Extract']] },
       { t: 'Khối động', big: [['BPARAMETER', 'Parameter']], sm: [['BVSTATE', 'Visibility State'], ['BVHIDE', 'Hide'], ['BVSHOW', 'Show'], ['DYNPROP', 'Set Parameter']] },
       { t: 'Nhập', big: [['OPEN', 'Mở DXF/DWG']] },
@@ -930,10 +930,16 @@
         }
         case 'image': {
           const I = CAD.Image, pct = (n, k, df) => num(n, () => e[k] ?? df, (v) => { if (v >= 0 && v <= 100) e[k] = Math.round(v); }), Z = I.dims(e), st = I.get(e, d).st;
-          row('Tệp ảnh', h('input', { readonly: true, value: e.path, title: e.path })); if (st !== 'ok') row('', h('button', { class: 'btn', onclick: () => app.pickImages(false) }, 'Chọn tệp ảnh…'));
+          row(e.pg != null ? 'Tệp PDF' : 'Tệp ảnh', h('input', { readonly: true, value: e.path, title: e.path })); if (st !== 'ok') row('', h('button', { class: 'btn', onclick: () => app.pickImages(false) }, e.pg != null ? 'Chọn tệp PDF…' : 'Chọn tệp ảnh…'));
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
           const sc = (k) => CAD.E.transform(e, [k, 0, 0, k, e.p.x * (1 - k), e.p.y * (1 - k)]); num('Rộng', () => Z.w, (v) => { if (v > 0) sc(v / Z.w); }); num('Cao', () => Z.h, (v) => { if (v > 0) sc(v / Z.h); });
           num('Góc xoay', () => deg(Z.rot), (v) => { const a = G.rad(v) - Z.rot, p = e.p; e.u = G.rot(e.u, { x: 0, y: 0 }, a); e.v = G.rot(e.v, { x: 0, y: 0 }, a); e.p = p; });
+          if (e.pg != null) {
+            const r = I.get(e, d), n = r.pdf ? r.pdf.n : 1, s = h('select', {}, ...Array.from({ length: Math.min(n, 2000) }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1)))); s.value = String(I.pageOf(e, r) + 1); s.addEventListener('change', () => app.commit('PROPS', () => { e.pg = s.value; if (r.pdf) I.fit(e, r); })); row('Trang', s);
+            num('Tỉ lệ', () => G.len(e.u) * 72, (v) => { if (v > 0) sc(v / (G.len(e.u) * 72)); }); pct('Tương phản', 'ct', 100); pct('Độ mờ', 'fd', 0);
+            const yes = (t, f, g) => { const s = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); s.value = f() ? '1' : '0'; s.addEventListener('change', () => app.commit('PROPS', () => g(+s.value))); row(t, s); }; yes('Hiện', () => e.fl & 1, (v) => { e.fl = v ? 9 : 8; }); yes('Đơn sắc', () => e.mono, (v) => { if (v) e.mono = 1; else delete e.mono; }); yes('Đổi màu theo nền', () => e.adj, (v) => { if (v) e.adj = 1; else delete e.adj; });
+            if (e.clip) yes('Vùng cắt', () => e.con, (v) => { e.con = v; }); break;
+          }
           row('Điểm ảnh', h('input', { readonly: true, value: `${e.px.x} × ${e.px.y}` })); pct('Độ sáng', 'br', 50); pct('Tương phản', 'cn', 50); pct('Độ mờ', 'fd', 0);
           { const s = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); s.value = e.fl & 8 ? '1' : '0'; s.addEventListener('change', () => app.commit('PROPS', () => { const f = e.fl == null ? 7 : e.fl; e.fl = +s.value ? f | 8 : f & ~8; })); row('Nền trong suốt', s); }
           if (e.clip) { const s = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); s.value = e.con ? '1' : '0'; s.addEventListener('change', () => app.commit('IMAGECLIP', () => { e.con = +s.value; })); row('Vùng cắt', s); }

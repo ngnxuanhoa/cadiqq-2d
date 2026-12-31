@@ -2708,6 +2708,15 @@
     const diag = Math.hypot(W, H) * mm * uf, q = yield D('Hệ số tỉ lệ (gõ số, hoặc chỉ góc đối diện của ảnh)', { base: p, def: 1, preview: (c) => box(make(p, Math.max(1e-9, G.dist(p, c) / diag))) }); if (isPt(q)) sc = G.dist(p, q) / diag; else if (typeof q === 'number' && q > 0) sc = q;
     if (!(sc > 0)) { cad.print('Tỉ lệ phải lớn hơn 0.', 'err'); return; } cad.commit('IMAGEATTACH', () => { d.add(make(p)); }); cad.print(`Đã gắn ảnh "${I.nameOf(o.path)}".`, 'ok');
   });
+  def('PDFATTACH', ['-PDFATTACH'], 'Gắn một trang PDF ngoài làm nền bản vẽ', function* (cad) {
+    const o = cad.pdffile; cad.pdffile = null; const d = cad.doc, I = CAD.Image; if (!o) { if (cad.pickImages) cad.pickImages('pdf'); return; } let pg = 1, sc = 1, rot = 0;
+    if (o.pdf.n > 1) { const q = yield N(CAD.t(`Trang cần gắn (1…${o.pdf.n})`), { def: 1 }); if (typeof q !== 'number') return; pg = Math.round(q); if (!(pg >= 1 && pg <= o.pdf.n)) { cad.print('Không có trang này.', 'err'); return; } }
+    const [W, H] = o.pdf.sz[pg - 1], make = (p, s = sc, r = rot) => { const k = s / 72, a = G.rad(r); return { type: 'image', p: G.copy(p), u: { x: k * Math.cos(a), y: k * Math.sin(a) }, v: { x: -k * Math.sin(a), y: k * Math.cos(a) }, px: { x: W, y: H }, path: o.path, pg: String(pg), fl: 9, ct: 100, fd: 0, adj: 1 }; }, box = (e) => [ghost(mk.pline(I.full(e), true))], mm = CAD.Units.factor(4, CAD.Units.of(d)) * 25.4;
+    cad.print(`PDF ${I.nameOf(o.path)}, trang ${pg}: khổ ${G.fmt(W / 72 * 25.4, 1)} × ${G.fmt(H / 72 * 25.4, 1)} mm. Tỉ lệ 1: một inch trên trang là 1 đơn vị; đúng cỡ giấy: ${G.fmt(mm, 6)}.`); let p;
+    for (;;) { p = yield P('Chỉ định điểm chèn', { keywords: ['Rotate'], def: '0,0', preview: (c) => box(make(c, mm)) }); if (p === 'Rotate') { const k = yield A('Góc xoay', { def: rot }); if (typeof k === 'number') rot = k; continue; } break; }
+    if (p === undefined || p === null || !isPt(p)) p = { x: 0, y: 0 }; const diag = Math.hypot(W, H) / 72, q = yield D('Hệ số tỉ lệ (gõ số, hoặc chỉ góc đối diện của trang)', { base: p, def: +mm.toPrecision(9), preview: (c) => box(make(p, Math.max(1e-9, G.dist(p, c) / diag))) }); if (isPt(q)) sc = G.dist(p, q) / diag; else if (typeof q === 'number' && q > 0) sc = q;
+    if (!(sc > 0)) { cad.print('Tỉ lệ phải lớn hơn 0.', 'err'); return; } cad.commit('PDFATTACH', () => { d.add(make(p)); }); cad.print(CAD.t(`Đã gắn trang ${pg} của "${I.nameOf(o.path)}".`), 'ok');
+  });
   /** Xếp lại thứ tự vẽ của không gian đang mở theo danh sách O */
   const reorder = (cad, name, O) => { const d = cad.doc; cad.commit(name, () => { const L = d.entities; if (CAD.Spatial.drop) CAD.Spatial.drop(d, L); O.forEach((e, i) => { L[i] = e; }); }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry(); };
   def('HATCHTOBACK', ['HTB'], 'Đưa mọi mặt cắt xuống dưới cùng', function* (cad) {
@@ -2725,7 +2734,7 @@
     { const a = d.entities.filter((e) => ids.has(e.id)), b = d.entities.filter((e) => !ids.has(e.id)); reorder(cad, 'DRAWORDER', k === 'Front' ? [...b, ...a] : [...a, ...b]); }
     cad.print(k === 'Front' ? `Đã đưa ${ids.size} đối tượng lên trên cùng.` : `Đã đưa ${ids.size} đối tượng xuống dưới cùng.`, 'ok');
   });
-  def('IMAGECLIP', ['ICL'], 'Cắt vùng hiện của ảnh', function* (cad) {
+  def('IMAGECLIP', ['ICL', 'PDFCLIP'], 'Cắt vùng hiện của ảnh, PDF gắn ngoài', function* (cad) {
     const d = cad.doc, I = CAD.Image, r = yield ENT('Chọn ảnh cần cắt', { filter: (e) => e.type === 'image' }); if (!r) return; if (!d.isEditable(r.e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
     const id = r.e.id, k = (yield K('Vùng cắt của ảnh', ['ON', 'OFF', 'Delete', 'New'], { def: 'New' })) || 'New', e = () => d.get(id);
     if (k !== 'New') { if (!e().clip) { cad.print('Ảnh chưa có vùng cắt.', 'err'); return; } cad.commit('IMAGECLIP', () => { const x = e(); if (k === 'Delete') { delete x.clip; delete x.con; delete x.inv; } else x.con = k === 'ON' ? 1 : 0; }); return; }
@@ -2739,7 +2748,7 @@
     }
     cad.commit('IMAGECLIP', () => { const x = e(); x.clip = L; x.con = 1; if (inv) x.inv = 1; else delete x.inv; }); cad.print('Đã cắt ảnh.', 'ok');
   });
-  def('IMAGEFRAME', [], 'Hiện khung ảnh: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in', function* (cad) {
+  def('IMAGEFRAME', ['PDFFRAME'], 'Hiện khung ảnh, PDF gắn ngoài: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in', function* (cad) {
     const d = cad.doc, v = yield N('Khung ảnh (0 = ẩn, 1 = hiện và in, 2 = hiện, không in)', { def: CAD.Image.frameOf(d) }); if (typeof v !== 'number') return; if (![0, 1, 2].includes(v)) { cad.print('Chỉ nhận 0, 1 hoặc 2.', 'err'); return; }
     cad.commit('IMAGEFRAME', () => { if (v === 1) delete d.imageFrame; else d.imageFrame = v; }); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
   });

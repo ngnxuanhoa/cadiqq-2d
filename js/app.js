@@ -110,7 +110,7 @@
       if (!CAD.Image) return;
       CAD.Image.setLoader(async (p, doc) => (native && native.imageRead ? native.imageRead(p, doc.filePath || '') : null), (r, doc) => {
         clearTimeout(this._imgT); this._imgT = setTimeout(() => { if (this.doc === doc) this.view.refreshGeometry(); this.reportImages(doc); }, 30);
-      });
+      }, () => { if (!this._pdfT) this._pdfT = requestAnimationFrame(() => { this._pdfT = 0; if (this.view) { this.view.rev++; this.view.redraw(); } }); });
     }
     loadImages(d) { if (!CAD.Image) return; const L = CAD.Image.list(d); for (const q of L) CAD.Image.get(q.es[0], d); if (L.length) this.reportImages(d); }
     reportImages(d) {
@@ -120,11 +120,15 @@
     }
     /** Chọn tệp ảnh. each: gắn ảnh mới; không: bổ sung tệp thiếu (khớp theo tên) */
     pickImages(attach) {
-      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,.tif,.tiff,.bmp'; inp.multiple = !attach;
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = attach === 'pdf' ? '.pdf' : attach ? 'image/*,.tif,.tiff,.bmp' : 'image/*,.tif,.tiff,.bmp,.pdf'; inp.multiple = !attach;
       inp.addEventListener('change', () => { if (!inp.files.length) return; if (attach) this.attachImage(inp.files[0]); else this.relinkImages([...inp.files]); }); inp.click();
     }
     async attachImage(f) {
       const d = this.doc, I = CAD.Image, u8 = new Uint8Array(await f.arrayBuffer()), at = (native && native.pathOf && native.pathOf(f)) || '', info = I.sizeOf(u8);
+      if (I.isPdf(u8)) { // PDF gắn ngoài
+        const p = CAD.Xref.relPath(d.filePath, at) || at || f.name, r = await I.put(p, d, { data: u8, name: f.name, path: at }); if (this.doc !== d) return; if (r.st !== 'ok') { this.print(CAD.t(r.pass ? `Tệp PDF "${f.name}" có mật khẩu, không đọc được.` : `Không đọc được tệp PDF "${f.name}".`), 'err'); return; }
+        this.pdffile = { path: p, pdf: r.pdf }; this.runCommand('PDFATTACH'); this.focusCanvas(); return;
+      }
       if (!info || !(info.w > 0 && info.h > 0)) { this.print(`Không đọc được ảnh "${f.name}".`, 'err'); return; } const rel = CAD.Xref.relPath(d.filePath, at), path = rel || at || f.name; await I.put(path, d, { data: u8, name: f.name, path: at }); if (this.doc !== d) return;
       this.imgfile = { path, info }; this.runCommand('IMAGEATTACH'); this.focusCanvas();
     }

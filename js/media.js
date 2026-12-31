@@ -1,22 +1,54 @@
-/* CADIQQ 2D - Đọc ảnh TIFF (CCITT, JPEG, LZW, Deflate…) bằng Rust (rust/media, nhúng ở js/media-wasm.js).
+/* CADIQQ 2D - Đọc ảnh TIFF (CCITT, JPEG, LZW, Deflate…) và trang PDF bằng Rust (rust/media, nhúng ở js/media-wasm.js).
+   PDF: luồng nền giữ trang đã đọc, vẽ từng vùng theo độ phóng đang xem; khi in thì ghi thành SVG.
    Tệp này chạy hai nơi: ở trang chính là lớp gọi (CAD.Media); mở bằng new Worker thì là luồng nền, chỉ nạp WASM khi thật sự có ảnh cần đọc.
    Mỗi ảnh dùng một bộ nhớ WASM mới: bản quét khổ lớn cần hàng trăm MB, dùng xong phải trả lại. */
 (function (root) {
   'use strict';
   const LIM = 1e8; // nhiều điểm ảnh hơn thì thu nhỏ theo số nguyên lần
-  let mod = null;
+  let mod = null; const inst = () => { const b64 = root.CAD && root.CAD.MEDIA_WASM; if (!b64) return null; if (!mod) mod = new WebAssembly.Module(typeof Buffer !== 'undefined' ? Buffer.from(b64, 'base64') : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); return new WebAssembly.Instance(mod, {}).exports; };
+  const feed = (X, u8) => { const p = X.md_inp(u8.length); new Uint8Array(X.memory.buffer).set(u8, p); };
+  /** Mở PDF → { n: số trang, sz: [[rộng, cao] điểm…] } | { err: 'pass' | 'bad' } */
+  function pdfInfo(u8) { try { const X = inst(); if (!X) return { err: 'bad' }; feed(X, u8); const n = X.pdf_open(); if (n < 1) return { err: n < 0 ? 'pass' : 'bad' }; const sz = []; for (let i = 0; i < n; i++) sz.push([X.pdf_size(i, 0), X.pdf_size(i, 1)]); return { n, sz }; } catch (e) { return { err: 'bad' }; } }
+  /** Danh sách lệnh vẽ và ảnh của trang k → { L, pics: [{ w, h, rgba }] } */
+  function pdfPage(u8, k, P) {
+    const X = inst(); feed(X, u8); if (X.pdf_open() < 1 || !X.pdf_page(k)) return null; const f = new Float32Array(X.memory.buffer, X.pdf_ops(), X.pdf_num(0)), L = root.CAD.PdfDraw.parse(f, 0, f.length, P, []), pics = [];
+    for (let i = 0; i < X.pdf_num(1); i++) { const w = X.pdf_pic(i, 0), h = X.pdf_pic(i, 1); pics.push({ w, h, rgba: new Uint8ClampedArray(X.memory.buffer, X.pdf_pic(i, 2), w * h * 4).slice() }); } return { L, pics, bad: X.pdf_num(2) };
+  }
   function tiff(u8) {
-    const b64 = root.CAD && root.CAD.MEDIA_WASM; if (!b64) return null;
-    if (!mod) mod = new WebAssembly.Module(typeof Buffer !== 'undefined' ? Buffer.from(b64, 'base64') : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
     try {
-      const X = new WebAssembly.Instance(mod, {}).exports, p = X.md_inp(u8.length); new Uint8Array(X.memory.buffer).set(u8, p); if (X.tiff_run(LIM) !== 1) return null;
+      const X = inst(); if (!X) return null; feed(X, u8); if (X.tiff_run(LIM) !== 1) return null;
       const w = X.md_num(0), h = X.md_num(1); return { w, h, bi: X.md_num(2) === 1, rgba: new Uint8ClampedArray(X.memory.buffer, X.md_out(), w * h * 4).slice() };
     } catch (e) { return null; } // tệp hỏng nặng, hết bộ nhớ
   }
   if (typeof importScripts === 'function') { // luồng nền
-    importScripts('media-wasm.js'); root.onmessage = (ev) => { const { id, buf } = ev.data, r = tiff(new Uint8Array(buf)), no = () => root.postMessage({ id, r: null }); if (!r) { no(); return; }
+    importScripts('media-wasm.js', 'pdfdraw.js'); const docs = new Map(); // khoá tệp → { u8, pg: Map(trang → danh sách lệnh) }
+    async function pdf(q) {
+      if (q.op === 'close') { docs.delete(q.key); return null; } if (q.buf) docs.set(q.key, { u8: new Uint8Array(q.buf), pg: new Map() }); const d = docs.get(q.key); if (!d) return { gone: true };
+      if (q.op === 'open') return pdfInfo(d.u8);
+      let g = d.pg.get(q.page); if (!g) { g = pdfPage(d.u8, q.page, Path2D); if (!g) return null; g.pics = await Promise.all(g.pics.map((p) => createImageBitmap(new ImageData(p.rgba, p.w, p.h)))); if (d.pg.size > 8) d.pg.delete(d.pg.keys().next().value); d.pg.set(q.page, g); }
+      const c = new OffscreenCanvas(q.w, q.h), x = c.getContext('2d'); x.setTransform(q.sc, 0, 0, -q.sc, -q.x0 * q.sc, q.y1 * q.sc); root.CAD.PdfDraw.draw(x, g.L, g.pics, q.sc, q.look); return { img: c.transferToImageBitmap(), bad: g.bad };
+    }
+    let turn = Promise.resolve();
+    root.onmessage = (ev) => { if (ev.data.op) { const q = ev.data; turn = turn.then(() => pdf(q)).then((r) => root.postMessage({ id: q.id, r }, r && r.img ? [r.img] : []), () => root.postMessage({ id: q.id, r: null })); return; } const { id, buf } = ev.data, r = tiff(new Uint8Array(buf)), no = () => root.postMessage({ id, r: null }); if (!r) { no(); return; }
       createImageBitmap(new ImageData(r.rgba, r.w, r.h)).then((img) => root.postMessage({ id, r: { w: r.w, h: r.h, bi: r.bi, img } }, [img]), no); }; return;
   }
+  /* PDF dùng luồng riêng, giữ lại trang đã đọc; luồng hỏng (hết bộ nhớ) thì mở lại và gửi lại tệp */
+  let pw = null, pseq = 0; const pwait = new Map(), sent = new Set();
+  const pdrop = () => { if (pw) pw.terminate(); pw = null; sent.clear(); for (const f of pwait.values()) f(null); pwait.clear(); };
+  function ask(key, u8, q) {
+    if (!pw) { pw = new Worker('js/media.js'); pw.onerror = (e) => { e.preventDefault(); pdrop(); }; pw.onmessage = (ev) => { const f = pwait.get(ev.data.id); pwait.delete(ev.data.id); if (f) f(ev.data.r); }; }
+    const id = ++pseq, m = Object.assign({ id, key }, q), tr = []; if (!sent.has(key)) { sent.add(key); const c = u8.slice(); m.buf = c.buffer; tr.push(c.buffer); } return new Promise((res) => { pwait.set(id, res); pw.postMessage(m, tr); });
+  }
+  /* In phải có ngay nên trang chính cũng cần bộ đọc: nạp khi bản vẽ có PDF đầu tiên */
+  let lp = null; const local = () => lp || (lp = root.CAD.MEDIA_WASM ? Promise.resolve() : new Promise((ok) => { const s = document.createElement('script'); s.src = 'js/media-wasm.js'; s.onload = s.onerror = () => ok(); document.head.append(s); }));
+  const Pdf = {
+    open: (key, u8) => (typeof Worker === 'undefined' ? Promise.resolve(pdfInfo(u8)) : Promise.all([ask(key, u8, { op: 'open' }), local()]).then((r) => r[0])),
+    /** Vẽ vùng x0…x1, y0…y1 (điểm, gốc dưới trái) thành ảnh w×h, tỉ lệ sc */
+    render: (key, u8, q) => ask(key, u8, Object.assign({ op: 'draw' }, q)),
+    close(key) { if (pw && sent.delete(key)) pw.postMessage({ id: ++pseq, op: 'close', key }); },
+    /** Nội dung SVG của trang, làm ngay (khi in); id: tiền tố mã */
+    svg(u8, k, id, look) { let g; try { g = pdfPage(u8, k, root.CAD.PdfDraw.SvgPath); } catch (e) { g = null; } if (!g) return null; const U = new Map(), url = (i) => { if (!U.has(i)) { const p = g.pics[i]; if (typeof document === 'undefined') return null; const c = document.createElement('canvas'); c.width = p.w; c.height = p.h; c.getContext('2d').putImageData(new ImageData(p.rgba, p.w, p.h), 0, 0); U.set(i, c.toDataURL('image/png')); } return U.get(i); }; return root.CAD.PdfDraw.svg(g.L, g.pics.map((p) => ({ width: p.w, height: p.h })), url, id, look); },
+  };
   let wk = null, seq = 0, idle = 0; const wait = new Map();
   const drop = () => { if (wk) wk.terminate(); wk = null; for (const f of wait.values()) f(null); wait.clear(); };
   /** Đọc TIFF → { w, h, bi, img } | null. bi: ảnh hai màu 1 bit, điểm ảnh là mặt nạ như CAD.Image.maskOf. Không có luồng nền (Node): rgba thay cho img */
@@ -25,5 +57,5 @@
     clearTimeout(idle); if (!wk) { wk = new Worker('js/media.js'); wk.onerror = (e) => { e.preventDefault(); drop(); }; wk.onmessage = (ev) => { const f = wait.get(ev.data.id); wait.delete(ev.data.id); if (!wait.size) idle = setTimeout(drop, 3000); if (f) f(ev.data.r); }; }
     return new Promise((res) => { const id = ++seq, c = u8.slice(); wait.set(id, res); wk.postMessage({ id, buf: c.buffer }, [c.buffer]); });
   }
-  root.CAD.Media = { tiff: readTiff };
+  root.CAD.Media = { tiff: readTiff, pdf: Pdf };
 })(globalThis);

@@ -19,5 +19,5 @@ function xrefFind(given, base, ext = /\.(dwg|dxf)$/i, more = []) {
   return net ? { net: true } : null;
 }
 /** Tệp ảnh gắn ngoài: chỉ đọc các đuôi ảnh */
-const IMG = /\.(png|jpe?g|jfif|bmp|dib|gif|webp|tiff?)$/i;
+const IMG = /\.(png|jpe?g|jfif|bmp|dib|gif|webp|tiff?|pdf)$/i;
 module.exports = { xrefFind, IMG };

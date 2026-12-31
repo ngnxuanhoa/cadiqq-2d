@@ -1031,7 +1031,8 @@
         const dx = g.p1.x - g.p0.x, dy = g.p1.y - g.p0.y, L = dx * dx + dy * dy || 1; putTex(owner, job.tri, (x, y) => [((x - g.p0.x) * dx + (y - g.p0.y) * dy) / L, 0.5], src);
       };
       const I = CAD.Image;
-      const prepImg = (x) => { this.sawImg = true; const r = I.get(x, doc), on = r.st === 'ok' && (x.fl == null || !!(x.fl & 1)); return !this.img || (on && (r.w > IMG_MAX || r.h > IMG_MAX || typeof document === 'undefined')) ? null : { r, on }; };
+      const prepImg = (x) => { this.sawImg = true; if (x.pg != null) return null; // PDF: Canvas2D vẽ theo độ phóng đang xem
+        const r = I.get(x, doc), on = r.st === 'ok' && (x.fl == null || !!(x.fl & 1)); return !this.img || (on && (r.w > IMG_MAX || r.h > IMG_MAX || typeof document === 'undefined')) ? null : { r, on }; };
       const imgId = (o) => { const m = GLLayer.ids || (GLLayer.ids = new WeakMap()); if (!m.has(o)) m.set(o, (GLLayer.idn = (GLLayer.idn || 0) + 1)); return m.get(o); };
       const putImg = (x, j, owner) => {
         const { r, on } = j;

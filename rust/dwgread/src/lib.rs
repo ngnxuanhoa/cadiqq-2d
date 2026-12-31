@@ -864,7 +864,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "PLOTSETTINGS"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "PLOTSETTINGS"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1205,6 +1205,14 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             set(o, K::g, Val::A(g));
             Spec::Style
         }
+        "PDFUNDERLAY" => { // PDF gắn ngoài
+            let nz = r.bd3(); let ip = r.bd3(); let rot = r.bd(); let sc = r.bd3(); let fl = r.rc(); let ct = r.rc(); let fd = r.rc(); let mut g: Vec<Val> = Vec::new();
+            for (c, p) in [(210, nz), (10, ip)] { for k in 0..3 { g.push(n(c + 10 * k)); g.push(n(p[k as usize])); } }
+            for (c, x) in [(41, sc[0]), (42, sc[1]), (43, sc[2]), (50, rot.to_degrees()), (280, fl as f64), (281, ct as f64), (282, fd as f64)] { g.push(n(c)); g.push(n(x)); }
+            let k = r.need_bl(128, "PDFUNDERLAY")?; for _ in 0..k { let q = r.rd2(); g.push(n(11)); g.push(n(q[0])); g.push(n(21)); g.push(n(q[1])); }
+            set(o, K::g, Val::A(g)); Spec::Style
+        }
+        "PDFDEFINITION" => { let p = r.t(); let pg = r.t(); set(o, K::name, Val::S(p)); set(o, K::tag, Val::S(pg)); Spec::None }
         "IMAGEDEF" => {
             r.bl(); let sz = r.rd2(); let p = r.t(); let ld = r.b(); let un = r.rc(); let ps = r.rd2(); set(o, K::name, Val::S(p));
             let mut g: Vec<Val> = Vec::new(); for (c, x) in [(10, sz[0]), (20, sz[1]), (11, ps[0]), (21, ps[1]), (280, ld as f64), (281, un as f64)] { g.push(n(c)); g.push(n(x)); } set(o, K::g, Val::A(g));

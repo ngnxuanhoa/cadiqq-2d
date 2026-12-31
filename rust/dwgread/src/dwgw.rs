@@ -265,7 +265,7 @@ fn tnum(t: &str) -> u32 {
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
-fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "IMAGE" | "MULTILEADER" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
+fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "MULTILEADER" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
 
 struct Cls { dxf: &'static str, cpp: &'static str, app: Option<&'static str>, item: u32, pfl: u32, n: u32 }
 const WIPE_APP: &str = "WipeOut|AutoCAD Express Tool|expresstools@autodesk.com";
@@ -367,7 +367,7 @@ impl<'a> Writer<'a> {
     fn hv_s(&self, k: &str, c: i32, def: &str) -> String { match self.hv.get(k).and_then(|m| m.iter().rev().find(|x| x.0 == c)) { Some((_, v)) => vstr(v), None => def.into() } }
     fn ctl(&self, n: &str) -> u64 { self.tables.get(n).map(|t| self.recs[t.ctl].h()).unwrap_or(0) }
     fn new_h(&self) -> u64 { let h = self.next_h.get(); self.next_h.set(h + 1); h }
-    fn type_num(&self, t: &str) -> u32 { let n = tnum(t); if n != 0 { return n; } if matches!(t, "WIPEOUT" | "IMAGE" | "MULTILEADER") { return *self.class_num.get(t).unwrap_or(&0); } 0 }
+    fn type_num(&self, t: &str) -> u32 { let n = tnum(t); if n != 0 { return n; } if matches!(t, "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "MULTILEADER") { return *self.class_num.get(t).unwrap_or(&0); } 0 }
     fn node_item(&self, name: &str) -> u64 {
         let Some(nod) = self.nod else { return 0 }; let mut k: Option<String> = None;
         for (c, v) in &self.recs[nod].body { if *c == 3 { k = Some(vstr(v)); } else if (*c == 350 || *c == 360) && k.as_deref() == Some(name) { return hn(pint(v, 16)); } }
@@ -413,7 +413,7 @@ impl<'a> Writer<'a> {
         self.cls = vec![Cls { dxf: "ACDBDICTIONARYWDFLT", cpp: "AcDbDictionaryWithDefault", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "ACDBPLACEHOLDER", cpp: "AcDbPlaceHolder", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "LAYOUT", cpp: "AcDbLayout", app: None, item: 0x1f3, pfl: 0, n: 0 }];
         if n_wipe > 0 { self.cls.push(Cls { dxf: "WIPEOUT", cpp: "AcDbWipeout", app: Some(WIPE_APP), item: 0x1f2, pfl: 127, n: n_wipe }); self.cls.push(Cls { dxf: "WIPEOUTVARIABLES", cpp: "AcDbWipeoutVariables", app: Some(WIPE_APP), item: 0x1f3, pfl: 0, n: 1 }); }
         for (dxf, cpp, app, item, pfl) in [("IMAGEDEF", "AcDbRasterImageDef", "ISM", 0x1f3, 0), ("IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", "ISM", 0x1f3, 1), ("RASTERVARIABLES", "AcDbRasterVariables", "ISM", 0x1f3, 0), ("IMAGE", "AcDbRasterImage", "ISM", 0x1f2, 2175),
-            ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025)] {
+            ("PDFDEFINITION", "AcDbPdfDefinition", "ObjectDBX Classes", 0x1f3, 1153), ("PDFUNDERLAY", "AcDbPdfReference", "ObjectDBX Classes", 0x1f2, 4095), ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025)] {
             let n = self.all.values().filter(|&&i| self.recs[i].ty == dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: Some(app), item, pfl, n }); }
         }
         { let n = self.all.values().filter(|&&i| self.recs[i].ty == "PLOTSETTINGS").count() as u32; if n > 0 { self.cls.push(Cls { dxf: "PLOTSETTINGS", cpp: "AcDbPlotSettings", app: None, item: 0x1f3, pfl: 0, n }); } }
@@ -796,6 +796,11 @@ impl<'a> Writer<'a> {
                 if vv >= 27 { d.b(0); d.bl(0); d.bs(0); d.bs(0); for _ in 0..8 { d.rc(0); } d.bl(0); }
             }
             "MULTILEADER" => enc_mlead(d, hw, &r.body, vv),
+            "PDFUNDERLAY" => {
+                let nz = p3(r.n(210, 0.0), r.n(220, 0.0), r.n(230, 1.0)); d.bd3(nz); d.bd3(r.p(10, Z3)); d.bd(r.n(50, 0.0).to_radians()); d.bd3(p3(r.n(41, 1.0), r.n(42, 1.0), r.n(43, 1.0)));
+                d.rc(tu32(r.n(280, 2.0))); d.rc(tu32(r.n(281, 100.0))); d.rc(tu32(r.n(282, 0.0))); let (xs, ys) = (r.all(11), r.all(21)); d.bl(xs.len() as i32); for k in 0..xs.len() { d.rd2(p3(or0(pf(xs[k])), ys.get(k).map(|y| or0(pf(y))).unwrap_or(0.0), 0.0)); }
+                hw.h(5, r.hx(340));
+            }
             "WIPEOUT" | "IMAGE" => {
                 d.blf(r.n(90, 0.0)); d.bd3(r.p(10, Z3)); d.bd3(r.p(11, X3)); d.bd3(r.p(12, Y3)); d.rd2(r.p(13, p3(1.0, 1.0, 0.0)));
                 d.bsf(r.n(70, 7.0)); d.b(truthy(r.n(280, 1.0))); d.rc(tu32(r.n(281, 50.0))); d.rc(tu32(r.n(282, 50.0))); d.rc(tu32(r.n(283, 0.0))); if vv >= 24 { d.b(truthy(r.n(290, 0.0))); }
@@ -1042,6 +1047,8 @@ impl<'a> Writer<'a> {
                 self.pack(h, d, hw);
             } else if is_dyn_obj(ty) {
                 self.write_dyn(r, h);
+            } else if ty == "PDFDEFINITION" {
+                let mut d = self.obj_start(self.class_num["PDFDEFINITION"], Some(r), h); d.t(&r.s(1, "")); d.t(&r.s(2, "1")); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "IMAGEDEF" {
                 let mut d = self.obj_start(self.class_num["IMAGEDEF"], Some(r), h); d.blf(r.n(90, 0.0)); d.rd2(r.p(10, Z3)); d.t(&r.s(1, "")); d.b(truthy(r.n(280, 1.0))); d.rc(tu32(r.n(281, 0.0))); d.rd2(r.p(11, Z3)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "IMAGEDEF_REACTOR" {

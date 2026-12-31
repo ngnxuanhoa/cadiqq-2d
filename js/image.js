@@ -1,6 +1,7 @@
 /* CADIQQ — ảnh gắn ngoài (IMAGE): khung ảnh nằm trong bản vẽ, tệp ảnh nằm ngoài (nạp nền theo đường dẫn, giống bản vẽ tham chiếu).
  * Đối tượng: { type: 'image', p: góc dưới trái, u, v: véc-tơ một điểm ảnh theo ngang / đứng, px: { x, y } số điểm ảnh, path, clip: [điểm ảnh, gốc trên trái, tâm điểm ảnh = số nguyên],
  *   ct: 1 chữ nhật / 2 đa giác, con: đường cắt đang bật, inv: ẩn phía trong, fl: cờ hiện (mã 70), br, ct0, fd: sáng, tương phản, mờ; ps: cỡ một điểm ảnh (mm), un: đơn vị độ phân giải }.
+ * PDF gắn ngoài cùng kiểu đối tượng, thêm pg: tên trang; px: cỡ trang (điểm, 1/72 inch); ct: tương phản (100: nguyên bản), mono: đơn sắc, adj: đổi màu theo nền, sz: tỉ lệ theo Z.
  * Khung ảnh theo IMAGEFRAME (doc.imageFrame): 0 ẩn, 1 hiện và in (mặc định), 2 hiện nhưng không in. */
 (function (CAD) {
   'use strict';
@@ -22,13 +23,61 @@
   const store = new Map(); let loader = null, onLoaded = null;
   const keyOf = (path, doc) => ((doc && doc.filePath) || '') + '\x01' + String(path || '').toUpperCase();
   const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', bmp: 'image/bmp', dib: 'image/bmp', gif: 'image/gif', webp: 'image/webp' };
+  /* ---------- PDF ---------- */
+  let pdfN = 0, again = null; const isPdf = (d) => { const n = Math.min(1024, d.length - 4); for (let i = 0; i < n; i++) if (d[i] === 0x25 && d[i + 1] === 0x50 && d[i + 2] === 0x44 && d[i + 3] === 0x46) return true; return false; };
+  /** Số thứ tự (từ 0) của trang đối tượng dùng */
+  const pageOf = (e, r) => Math.max(0, Math.min((r.pdf ? r.pdf.n : 1) - 1, (parseInt(e.pg, 10) || 1) - 1));
+  /** Tệp bản vẽ không ghi cỡ trang: có tệp PDF rồi thì đặt lại cỡ khung, giữ nguyên đường cắt so với góc dưới trái */
+  function fit(e, r) { const s = r.pdf.sz[pageOf(e, r)], d = s[1] - e.px.y; if (s[0] === e.px.x && !d) return false; if (e.clip && d) e.clip = e.clip.map((q) => ({ x: q.x, y: q.y + d })); e.px = { x: s[0], y: s[1] }; return true; }
+  /** PDFUNDERLAY + PDFDEFINITION → đối tượng. Một đơn vị của PDF gắn ngoài là 1 inch trên trang */
+  function fromPdf(rec, def) {
+    if (!def || !def.path) return null; const one = (c, d) => { const q = rec.g.find((x) => x[0] === c), v = q ? parseFloat(q[1]) : NaN; return isFinite(v) ? v : d; };
+    const O = CAD.Curves.tilt.frame({ x: one(210, 0), y: one(220, 0), z: one(230, 1) }) || (one(230, 1) < 0 ? { ax: { x: -1, y: 0, z: 0 }, ay: { x: 0, y: 1, z: 0 }, n: { x: 0, y: 0, z: -1 } } : { ax: { x: 1, y: 0, z: 0 }, ay: { x: 0, y: 1, z: 0 }, n: { x: 0, y: 0, z: 1 } }), z = one(30, 0), a = G.rad(one(50, 0)), c = Math.cos(a), s = Math.sin(a), sx = one(41, 1) / 72, sy = one(42, 1) / 72, W = (x, y, z) => ({ x: O.ax.x * x + O.ay.x * y + O.n.x * z, y: O.ax.y * x + O.ay.y * y + O.n.y * z, z: O.ax.z * x + O.ay.z * y + O.n.z * z }), p = W(one(10, 0), one(20, 0), z), u = W(c * sx, s * sx, 0), v = W(-s * sy, c * sy, 0);
+    if (![p, u, v].every((q) => isFinite(q.x) && isFinite(q.y)) || Math.abs(u.x * v.y - u.y * v.x) < 1e-30) return null;
+    const xs = rec.g.filter((x) => x[0] === 11), ys = rec.g.filter((x) => x[0] === 21), L = xs.map((q, i) => ({ x: +q[1], y: ys[i] ? +ys[i][1] : 0 })); if (L.length > 3 && L[0].x === L[L.length - 1].x && L[0].y === L[L.length - 1].y) L.pop();
+    let H = 792, w = 612; for (const q of L) { H = Math.max(H, q.y * 72); w = Math.max(w, q.x * 72); } const f = one(280, 2) | 0, e = { type: 'image', p: { x: p.x, y: p.y }, u: { x: u.x, y: u.y }, v: { x: v.x, y: v.y }, px: { x: w, y: H }, path: def.path, pg: def.pg, fl: f & 2 ? 9 : 8, ct: one(281, 100), fd: one(282, 0) };
+    if (f & 4) e.mono = 1; if (f & 8) e.adj = 1; if (Math.abs(one(43, 1) - one(41, 1)) > 1e-9) e.sz = one(43, 1); if (Math.abs(u.z) + Math.abs(v.z) > 1e-12) e.z3 = [p.z, u.z, v.z]; else if (Math.abs(p.z) > 1e-9) e.zr = [p.z, p.z];
+    if (L.length >= 2) { let Q = L.map((q) => ({ x: q.x * 72 - 0.5, y: H - q.y * 72 - 0.5 })); if (Q.length === 2) Q = [{ x: Math.min(Q[0].x, Q[1].x), y: Math.min(Q[0].y, Q[1].y) }, { x: Math.max(Q[0].x, Q[1].x), y: Math.max(Q[0].y, Q[1].y) }]; e.clip = Q; e.con = f & 1; if (f & 16) e.inv = 1; } return e;
+  }
+  /** Đối tượng → các trị ghi vào PDFUNDERLAY (soi gương: pháp tuyến ngược) */
+  function toPdf(e) {
+    const D = e.u.x * e.v.y - e.u.y * e.v.x, m = D < 0, l = G.len(e.u), a = Math.atan2(e.u.y, e.u.x), sx = l * 72, sy = Math.abs(D) / l * 72; let c = e.clip ? e.clip.map((q) => ({ x: (q.x + 0.5) / 72, y: (e.px.y - q.y - 0.5) / 72 })) : []; if (c.length === 2) c = [{ x: c[0].x, y: c[1].y }, { x: c[1].x, y: c[0].y }];
+    return { p: m ? { x: -e.p.x, y: e.p.y } : e.p, nz: m ? -1 : 1, rot: G.normAng(m ? Math.PI - a : a), sx, sy, sz: e.sz || sx, fl: (e.con && c.length ? 1 : 0) | (e.fl == null || e.fl & 1 ? 2 : 0) | (e.mono ? 4 : 0) | (e.adj ? 8 : 0) | (e.inv && c.length ? 16 : 0), ct: Math.round(e.ct == null ? 100 : e.ct), fd: Math.round(e.fd || 0), clip: c };
+  }
+  const BASE = 2048, dark = (c) => { const m = /^#(..)(..)(..)/.exec(c || ''); return !!m && parseInt(m[1], 16) * 0.299 + parseInt(m[2], 16) * 0.587 + parseInt(m[3], 16) * 0.114 < 100; };
+  /** Các mảnh ảnh của trang PDF cho lần vẽ này: [{ img, x0, y0, x1, y1 }] (điểm trên trang, y lên), mảnh nét hơn đứng sau. c: phép biến đổi hiện hành là toạ độ bản vẽ; thiếu độ nét thì nhờ luồng nền vẽ thêm rồi gọi lại */
+  function tiles(e, r, c, bg) {
+    const pg = pageOf(e, r), look = { mono: !!e.mono, inv: !!(e.adj && dark(bg)) }, k = pg + (look.mono ? 'm' : '') + (look.inv ? 'i' : ''); let s = r.v.get(k); if (!s) r.v.set(k, s = { hi: [], wait: 0 });
+    const W = e.px.x, H = e.px.y, m = c.getTransform(), T = [m.a * e.u.x + m.c * e.u.y, m.b * e.u.x + m.d * e.u.y, m.a * e.v.x + m.c * e.v.y, m.b * e.v.x + m.d * e.v.y, m.a * e.p.x + m.c * e.p.y + m.e, m.b * e.p.x + m.d * e.p.y + m.f], D = T[0] * T[3] - T[1] * T[2], sc = Math.max(Math.hypot(T[0], T[1]), Math.hypot(T[2], T[3])), b0 = Math.min(BASE / Math.max(W, H), 8);
+    const go = (q, done) => { s.wait++; CAD.Media.pdf.render(r.key, r.bytes, Object.assign({ page: pg, look }, q)).then((v) => { s.wait--; if (v && v.gone) return; if (v && v.img) { if (v.bad) r.lost = v.bad; done(v.img); } else s.err = 1; if (again) again(); }); };
+    if (!s.base) { if (!s.wait && !s.err) go({ x0: 0, y1: H, w: Math.max(1, Math.ceil(W * b0)), h: Math.max(1, Math.ceil(H * b0)), sc: b0 }, (img) => { s.base = { img, x0: 0, y0: H - img.height / b0, x1: img.width / b0, y1: H }; s.mip = [s.base]; }); return []; }
+    if (sc < b0 / 2) { // thu nhỏ: dùng bản đã giảm dần một nửa cho nét mảnh khỏi đứt
+      let i = 0; while (sc < b0 / Math.pow(2, i + 1) && i < 7) { i++; if (!s.mip[i]) { const p = s.mip[i - 1], w = Math.ceil(p.img.width / 2), h = Math.ceil(p.img.height / 2); if (w < 8 || h < 8) { i--; break; } const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(p.img, 0, 0, p.img.width / 2, p.img.height / 2); const k = b0 / Math.pow(2, i); s.mip[i] = { img: cv, x0: 0, y0: H - h / k, x1: w / k, y1: H }; } } return [s.mip[i]];
+    }
+    if (sc <= b0 * 1.15 || !(Math.abs(D) > 0)) return [s.base];
+    const CW = c.canvas.width, CH = c.canvas.height, X = [], Y = []; for (const [x, y] of [[0, 0], [CW, 0], [CW, CH], [0, CH]]) { const a = x - T[4], b = y - T[5]; X.push((a * T[3] - b * T[2]) / D); Y.push((b * T[0] - a * T[1]) / D); }
+    let x0 = Math.max(0, Math.min(...X)), x1 = Math.min(W, Math.max(...X)), y0 = Math.max(0, Math.min(...Y)), y1 = Math.min(H, Math.max(...Y)); if (isClip(e) && !e.inv) { const q = cpts(e); x0 = Math.max(x0, Math.min(...q.map((p) => p.x)) + 0.5); x1 = Math.min(x1, Math.max(...q.map((p) => p.x)) + 0.5); y0 = Math.max(y0, H - 0.5 - Math.max(...q.map((p) => p.y))); y1 = Math.min(y1, H - 0.5 - Math.min(...q.map((p) => p.y))); }
+    if (!(x1 > x0 && y1 > y0)) return [s.base]; const inside = (t) => t.x0 <= x0 + 1e-6 && t.x1 >= x1 - 1e-6 && t.y0 <= y0 + 1e-6 && t.y1 >= y1 - 1e-6;
+    const best = s.hi.filter((t) => t.x0 < x1 && t.x1 > x0 && t.y0 < y1 && t.y1 > y0).sort((p, q) => (inside(q) - inside(p)) || q.sc - p.sc)[0], good = best && inside(best) && best.sc >= sc * 0.87;
+    if (!good) { clearTimeout(s.t); s.t = setTimeout(() => {
+      if (s.wait) { if (again) again(); return; } const mx = (x1 - x0) * 0.2, my = (y1 - y0) * 0.2; let a0 = Math.max(0, x0 - mx), a1 = Math.min(W, x1 + mx), c0 = Math.max(0, y0 - my), c1 = Math.min(H, y1 + my), k = sc; const lim = Math.sqrt(3e7 / ((a1 - a0) * (c1 - c0) * k * k)), lm = 8192 / (Math.max(a1 - a0, c1 - c0) * k); k *= Math.min(1, lim, lm); if (k <= b0 * 1.05 || s.hi.some((t) => inside(t) && t.sc >= k * 0.87)) return;
+      go({ x0: a0, y1: c1, w: Math.max(1, Math.ceil((a1 - a0) * k)), h: Math.max(1, Math.ceil((c1 - c0) * k)), sc: k }, (img) => { s.hi.unshift({ img, sc: k, x0: a0, x1: a0 + img.width / k, y1: c1, y0: c1 - img.height / k }); for (const t of s.hi.splice(3)) if (t.img.close) t.img.close(); });
+    }, 90); }
+    return best ? [s.base, best] : [s.base];
+  }
+  /** Tương phản của PDF gắn ngoài (100: nguyên bản) → bộ lọc CSS */
+  const pdfFilter = (e, bg) => { const k = e.ct == null ? 100 : Math.max(0, Math.min(100, e.ct)); void bg; return k < 100 ? `contrast(${k / 100})` : ''; };
+  /** Nội dung SVG của trang để in (toạ độ điểm trên trang, y lên) */
+  function pdfSvg(e, r, id) { const k = pageOf(e, r) + (e.mono ? 'm' : ''); if (!r.svg) r.svg = new Map(); if (!r.svg.has(k)) { if (r.svg.size > 3) r.svg.clear(); r.svg.set(k, CAD.Media.pdf.svg(r.bytes, pageOf(e, r), 'PDFID', { mono: !!e.mono }) || ''); } return r.svg.get(k).split('PDFID').join(id); }
+
   /** Ảnh của đối tượng: { st: 'wait' | 'ok' | 'miss' | 'bad', img, w, h, url() } */
   function get(e, doc) {
-    doc = doc || CAD.curDoc; const k = keyOf(e.path, doc); let r = store.get(k); if (r) return r; r = { st: loader ? 'wait' : 'miss', path: e.path }; store.set(k, r);
+    doc = doc || CAD.curDoc; const k = keyOf(e.path, doc); let r = store.get(k); if (r) { if (e.pg != null && r.pdf) fit(e, r); return r; } r = { st: loader ? 'wait' : 'miss', path: e.path }; store.set(k, r);
     if (loader) Promise.resolve(loader(e.path, doc)).then((q) => (q && q.data && q.data.length ? decode(r, q) : Object.assign(r, { st: 'miss' })), () => Object.assign(r, { st: 'miss' })).then(() => { if (onLoaded) onLoaded(r, doc); });
     return r;
   }
   async function decode(r, q) {
+    if (isPdf(q.data)) { const b = q.data instanceof Uint8Array ? q.data : new Uint8Array(q.data); r.at = q.path || ''; r.bytes = b; r.key = 'p' + ++pdfN; const d = await CAD.Media.pdf.open(r.key, b); if (!d || d.err) { r.st = 'bad'; r.pass = !!(d && d.err === 'pass'); return r; } r.pdf = d; r.w = d.sz[0][0]; r.h = d.sz[0][1]; r.v = new Map(); r.st = 'ok'; return r; }
     const u8 = q.data instanceof Uint8Array ? q.data : new Uint8Array(q.data), s = sizeOf(u8), mime = s ? s.mime : MIME[(/\.(\w+)$/.exec(q.name || q.path || r.path) || [])[1]] || 'image/png'; r.at = q.path || ''; r.bytes = u8; r.mime = mime; r.info = s;
     try {
       let img = null, D = null;
@@ -61,7 +110,7 @@
   }
   /** Đưa sẵn tệp người dùng chọn vào kho */
   async function put(path, doc, q) { const r = { st: 'wait', path }; await decode(r, q); store.set(keyOf(path, doc), r); return r; }
-  const forget = (doc, bad) => { const p = ((doc && doc.filePath) || '') + '\x01'; for (const [k, r] of [...store]) if (k.startsWith(p) && (!bad || (r.st !== 'ok' && r.st !== 'wait'))) store.delete(k); };
+  const forget = (doc, bad) => { const p = ((doc && doc.filePath) || '') + '\x01'; for (const [k, r] of [...store]) if (k.startsWith(p) && (!bad || (r.st !== 'ok' && r.st !== 'wait'))) { store.delete(k); if (r.key) CAD.Media.pdf.close(r.key); } };
 
   /** Cỡ ảnh, độ phân giải (điểm ảnh/inch; 0: không ghi) đọc từ đầu tệp */
   function sizeOf(u) {
@@ -122,7 +171,7 @@
   E.TYPE_NAMES.image = 'Ảnh gắn ngoài';
 
   /** Sáng, tương phản (0…100, 50: nguyên bản) → bộ lọc CSS (gần đúng như AutoCAD) */
-  const filterOf = (e) => { const a = [], b = e.br == null ? 50 : e.br, c = e.cn == null ? 50 : e.cn; if (b !== 50) a.push(`brightness(${+(b / 50).toFixed(3)})`); if (c !== 50) a.push(`contrast(${+(c / 50).toFixed(3)})`); return a.join(' '); };
+  const filterOf = (e) => { if (e.pg != null) return ''; const a = [], b = e.br == null ? 50 : e.br, c = e.cn == null ? 50 : e.cn; if (b !== 50) a.push(`brightness(${+(b / 50).toFixed(3)})`); if (c !== 50) a.push(`contrast(${+(c / 50).toFixed(3)})`); return a.join(' '); };
   const nameOf = (p) => String(p || '').split(/[\\/]/).pop();
   /** Mọi ảnh trong bản vẽ (kể cả trong khối), theo đường dẫn → { path, n, r } */
   function list(doc) { const m = new Map(); const go = (L) => { for (const e of L || []) if (is(e)) { const k = String(e.path).toUpperCase(), q = m.get(k); if (q) q.es.push(e); else m.set(k, { path: e.path, es: [e] }); } }; go(doc.model); for (const l of doc.layouts || []) go(l.ents); for (const b of Object.values(doc.blocks || {})) if (b && !b.xref) go(b.ents); return [...m.values()]; }
@@ -140,5 +189,5 @@
 
   /** Có ảnh nào của bản vẽ đã nạp (hoặc biết là thiếu) từ trước không */
   const known = (doc) => list(doc).some((q) => { const r = store.get(keyOf(q.path, doc)); return r && r.st !== 'wait'; });
-  CAD.Image = { known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, pic, dye, solidBg, maskOf, sizeOf, fromRec, defOf, nameOf, list, dims, setLoader(f, done) { loader = f; onLoaded = done; } };
+  CAD.Image = { fromPdf, toPdf, fit, tiles, pdfFilter, pdfSvg, isPdf, pageOf, known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, pic, dye, solidBg, maskOf, sizeOf, fromRec, defOf, nameOf, list, dims, setLoader(f, done, redraw) { loader = f; onLoaded = done; again = redraw || null; } };
 })(globalThis.CAD = globalThis.CAD || {});

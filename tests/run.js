@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'media', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -6732,6 +6732,49 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const c = { pts: [{ x: -99, y: -99 }, { x: 99, y: -99 }, { x: 99, y: 99 }, { x: -99, y: 99 }], fb: [3, 1] }, q = rd('0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nA\n70\n0\n10\n0\n20\n0\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n0\n21\n10\n0\nTEXT\n8\n0\n10\n0\n20\n0\n40\n9\n1\nX\n0\nENDBLK\n8\n0\n0\nBLOCK\n8\n0\n2\nB\n70\n0\n10\n0\n20\n0\n0\nINSERT\n8\n0\n2\nA\n10\n0\n20\n0\n210\n0\n220\n-0.6\n230\n0.8\n0\nENDBLK\n8\n0\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\n0\n2\nB\n10\n0\n20\n0\n0\nENDSEC\n0\nEOF\n');
       const e = q.model[0]; e.clip = c; const L = CAD.Blocks.expand(e, q), l = L.find((x) => x.type === 'line'), t = L.find((x) => x.type === 'text'); ok(l && Math.abs(l.p1.y - 4 / 3) < 1e-9 && Math.abs(l.p2.y - 4) < 1e-9, 'Clipdepth: nét trong khối nghiêng cắt đúng cao độ'); ok(t && t.clipP && t.clipP.some((R) => Math.abs(Math.min(...R.P.map((p) => p.y)) - 4 / 3) < 1e-6 && Math.abs(Math.max(...R.P.map((p) => p.y)) - 4) < 1e-6), 'Clipdepth: chữ nghiêng cắt theo dải giữa hai mặt cắt');
     }
+  }
+  // 1.6.126: PDF gắn ngoài (PDFATTACH): đọc trang bằng Rust (rust/media), vẽ, in, đọc/ghi PDFUNDERLAY
+  {
+  pendingAsync.push(async () => {
+    console.log('— 1.6.126: PDF gắn ngoài');
+    const zlib = require('zlib'), I = CAD.Image, yes = (m, c) => ok(!!c, m), near = (a, b, t = 1e-7) => Math.abs(a - b) <= t;
+    // tệp PDF nhỏ hai trang: nội dung nén Flate, chữ phông chuẩn, ảnh, khối con
+    const pdf = (o = {}) => {
+      const c1 = '1 0 0 RG 2 w 10 10 m 200 10 l 200 100 l s 0 0 1 rg 20 20 50 30 re f BT /F1 24 Tf 30 60 Td (Ab) Tj ET', c2 = 'q 40 0 0 20 100 50 cm /I Do Q q 1 0 0 1 5 5 cm /X Do Q';
+      const st = (d, s, z) => { const b = z ? zlib.deflateSync(Buffer.from(s, 'latin1')) : Buffer.from(s, 'latin1'); return Buffer.concat([Buffer.from(`<<${d}${z ? '/Filter/FlateDecode' : ''}/Length ${b.length}>>stream\n`), b, Buffer.from('\nendstream')]); };
+      const ob = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 2/Kids[3 0 R 4 0 R]/Resources<</Font<</F1 7 0 R>>/XObject<</I 8 0 R/X 9 0 R>>>>>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 360 216]/Contents 5 0 R>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Rotate 90/Contents 6 0 R>>', st('', c1, 1), st('', c2, 0), '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', st('/Subtype/Image/Width 2/Height 1/BitsPerComponent 8/ColorSpace/DeviceRGB', '\xff\x00\x00\x00\xff\x00', 1), st('/Subtype/Form/BBox[0 0 50 50]', '0 g 0 0 10 10 re f', 0)];
+      let b = Buffer.from('%PDF-1.4\n'); const at = []; ob.forEach((q, i) => { at.push(b.length); b = Buffer.concat([b, Buffer.from(`${i + 1} 0 obj\n`), Buffer.from(q), Buffer.from('\nendobj\n')]); }); const x = b.length;
+      return new Uint8Array(Buffer.concat([b, Buffer.from(o.noXref ? '' : `xref\n0 ${ob.length + 1}\n0000000000 65535 f \n${at.map((v) => String(v).padStart(10, '0') + ' 00000 n \n').join('')}`), Buffer.from(`trailer<</Size ${ob.length + 1}/Root 1 0 R>>\n${o.noXref ? '' : `startxref\n${x}\n`}%%EOF`)]));
+    };
+    const u = pdf(), inf = await CAD.Media.pdf.open('a', u); yes('Đọc PDF: số trang, cỡ trang (kể cả trang xoay)', inf && inf.n === 2 && inf.sz[0][0] === 360 && inf.sz[0][1] === 216 && inf.sz[1][0] === 100 && inf.sz[1][1] === 200);
+    const s1 = CAD.Media.pdf.svg(u, 0, 'q', {}), s2 = CAD.Media.pdf.svg(pdf({ noXref: 1 }), 0, 'q', {}); yes('Trang 1: nét đỏ, tô xanh, chữ; tệp mất bảng xref vẫn đọc được', /#f00|#ff0000|rgb\(255, ?0, ?0\)/i.test(s1) && /#00f|#0000ff|rgb\(0, ?0, ?255\)/i.test(s1) && (s1.match(/<text/g) || []).length === 2 && s1 === s2);
+    const m1 = CAD.Media.pdf.svg(u, 0, 'q', { mono: true }); yes('Đơn sắc: không còn màu', !/#ff0000|#0000ff|#f00\b|#00f\b/i.test(m1));
+    const e0 = await CAD.Media.pdf.open('b', new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52, 10, 1, 2, 3])); yes('Tệp PDF hỏng: báo lỗi, không văng', !e0 || !!e0.err);
+    yes('Nhận PDF theo nội dung', I.isPdf(u) && !I.isPdf(new Uint8Array(2000)));
+
+    // đối tượng: tạo, cắt, ghi rồi đọc lại ở mọi định dạng
+    const d = new CAD.Doc(); CAD.curDoc = d; const r = await I.put('nen.pdf', d, { data: u, name: 'nen.pdf' }); yes('Nạp PDF vào kho ảnh', r.st === 'ok' && r.pdf.n === 2);
+    const mk = (x, o) => Object.assign({ type: 'image', p: { x, y: 5 }, u: { x: 2 / 72, y: 0 }, v: { x: 0, y: 2 / 72 }, px: { x: 360, y: 216 }, path: 'nen.pdf', pg: '1', fl: 9, ct: 100, fd: 0, adj: 1, layer: '0' }, o), c30 = Math.cos(Math.PI / 6) / 72, s30 = 0.5 / 72;
+    d.add(mk(0)); d.add(mk(20, { u: { x: c30, y: s30 }, v: { x: -s30 * 3, y: c30 * 3 }, ct: 60, fd: 25, mono: 1, adj: 0 })); d.add(mk(40, { fl: 8, con: 1, clip: [{ x: 71.5, y: 71.5 }, { x: 215.5, y: 143.5 }] })); d.add(mk(60, { con: 1, inv: 1, clip: [{ x: 71.5, y: 143.5 }, { x: 215.5, y: 143.5 }, { x: 143.5, y: 35.5 }] })); d.add(mk(100, { u: { x: -2 / 72, y: 0 }, pg: '2', px: { x: 100, y: 200 } }));
+    const b0 = CAD.E.bbox(d.model[0]); yes('Cỡ trên bản vẽ: 5 inch × 3 inch, tỉ lệ 2', near(b0.maxx - b0.minx, 10) && near(b0.maxy - b0.miny, 6));
+    const q2 = I.toPdf(d.model[2]); yes('Vùng cắt ghi theo inch từ góc dưới trái', near(Math.min(...q2.clip.map((p) => p.x)), 1) && near(Math.max(...q2.clip.map((p) => p.y)), 2) && near(Math.min(...q2.clip.map((p) => p.y)), 1) && q2.fl === 9);
+    const q4 = I.toPdf(d.model[4]); yes('Soi gương: pháp tuyến ngược', q4.nz === -1 && near(q4.p.x, -100) && near(q4.rot % (2 * Math.PI), 0));
+    const sig = (z) => JSON.stringify(z.model.filter((e) => e.pg != null).map((e) => { const q = I.toPdf(e); return [e.path, e.pg, ...[q.p.x, q.p.y, q.nz, q.rot, q.sx, q.sy, q.fl, q.ct, q.fd, ...q.clip.flatMap((p) => [p.x, p.y])].map((v) => +v.toFixed(7) + 0)]; })), want = sig(d), back = (x) => { const z = new CAD.Doc(); CAD.DXF.load(z, x); return z; };
+    d.imageFrame = 2; for (const v of ['AC1032', 'AC1018', 'AC1015']) { const z = back(CAD.DWG.write(d, { version: v })); yes(`DWG ${v}: PDF gắn ngoài giữ nguyên`, sig(z) === want && z.imageFrame === 2); }
+    { const t = CAD.DXF.save2018(d), z = back(t); yes('DXF 2018: PDF gắn ngoài giữ nguyên, hai trang là hai định nghĩa', sig(z) === want && (t.match(/PDFDEFINITION\r?\n/g) || []).length >= 2); }
+    { const z = back(CAD.DWG.write(d, { version: 'AC1032' })), e = z.model[2], h0 = e.px.y; CAD.curDoc = z; await I.put('nen.pdf', z, { data: u, name: 'nen.pdf' }); I.get(e, z); yes('Có tệp rồi: khung theo đúng cỡ trang, vùng cắt đứng yên', h0 !== 216 && e.px.x === 360 && e.px.y === 216 && sig(z) === want); CAD.curDoc = d; }
+
+    { // in: hình vectơ của trang, đúng ma trận và vùng cắt
+      const V = Object.create(CAD.View.prototype); V.doc = d; V.bg = '#1e232b'; d.imageFrame = 0; const s = V.toSVG(null, null, {}), g = s.match(/<g clip-path="url\(#cqi\d+\)"[^>]*>/g) || [];
+      yes('In: PDF hiện ra dạng vectơ, tệp tắt hiện thì không in', g.length === 4 && (s.match(/<path/g) || []).length > 12); yes('In: độ mờ, tương phản', g.some((q) => q.includes('opacity="0.75"') && q.includes('contrast(0.6)')));
+      const t = /<g clip-path="url\(#cqi\d+\)"[^>]*><g transform="matrix\(([^)]*)\)"/.exec(s), m = t && t[1].split(' ').map(Number); yes('In: tỉ lệ trang đúng, không lệch', m && near(Math.abs(m[0] * 360) / Math.abs(m[3] * 216), 360 / 216, 1e-6) && near(m[1], 0) && near(m[2], 0));
+    }
+    { // lệnh PDFATTACH
+      const run = (name, inp, file) => { const out = [], cad = { doc: d, pdffile: file, print: (m) => out.push(String(m)), prec: 4, selection: new Set(), noDialog: true, commit: (l, fn) => fn() }, it = CAD.Commands.COMMANDS[name].fn(cad); let st = it.next(); for (const v of inp) { if (st.done) break; st = it.next(v); } return out; };
+      const n = d.model.length; run('PDFATTACH', [2, { x: 7, y: 8 }, 3], { path: 'nen.pdf', pdf: r.pdf }); const e = d.model[n]; yes('PDFATTACH: trang 2, điểm chèn, tỉ lệ', e && e.pg === '2' && e.p.x === 7 && near(I.toPdf(e).sx, 3) && e.px.x === 100 && e.px.y === 200);
+      const o = run('PDFATTACH', [9], { path: 'nen.pdf', pdf: r.pdf }); yes('PDFATTACH: trang không có thì báo, không gắn', d.model.length === n + 1 && o.length === 1);
+    }
+  });
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

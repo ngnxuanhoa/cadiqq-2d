@@ -482,7 +482,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
             if let Some(nm) = gn(o, K::dimstyleH).and_then(|h| x.st_name.get(&hk(h))) { g.push((3, GV::S(nm.clone()))); }
             if let Some(h) = gn(o, K::first).filter(|h| *h != 0.0) { g.push((340, GV::S(hex(h)))); }
         }
-        "IMAGE" => { flat(o, &mut g); if let Some(h) = gn(o, K::styleH) { g.push((340, GV::S(hex(h)))); } }
+        "IMAGE" | "PDFUNDERLAY" => { flat(o, &mut g); if let Some(h) = gn(o, K::styleH) { g.push((340, GV::S(hex(h)))); } }
         "MULTILEADER" => flat_s(o, &mut g, x.cp),
         "MLINE" | "WIPEOUT" => { // mã nhóm phẳng đã dựng sẵn lúc đọc (như dwg.js)
             flat(o, &mut g);
@@ -1075,7 +1075,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let Some(x) = n("DIMDEC") { if ok(x) && (0.0..=8.0).contains(&x) { hd.push(("$DIMDEC", vec![("70", GV::N(x))])); } }
     }
     if let Some(f) = misc.iter().copied().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }
-    for (nm0, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH")] { // biến lưu theo bản vẽ: AcDbVariableDictionary → DICTIONARYVAR
+    for (nm0, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH"), ("PDFFRAME", "$PDFFRAME")] { // biến lưu theo bản vẽ: AcDbVariableDictionary → DICTIONARYVAR
         if let Some(x) = misc.iter().copied().find_map(|(_, o)| {
             if gtype(o) != "DICTIONARY" { return None; } let (nm, it) = (garr(o, K::names)?, garr(o, K::items)?);
             nm.iter().zip(it.iter()).find_map(|(a, b)| match (a, b) { (Val::S(t), Val::N(x)) if is_name(t, nm0, cp) => Some(*x), _ => None })
@@ -1113,6 +1113,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                     } }
                     tbl.push(("DIMSTYLE", g));
                 }
+                "PDFDEFINITION" => { let pg = gstr(o, K::tag).map(|s| s16(s, cp)).unwrap_or_default(); tbl.push(("PDFDEFINITION", vec![(5, GV::S(hex(*h))), (1, GV::S(name_of(o))), (2, GV::S(pg))])); }
                 "IMAGEDEF" => { let mut g: G = vec![(5, GV::S(hex(*h))), (1, GV::S(name_of(o)))]; flat(o, &mut g); tbl.push(("IMAGEDEF", g)); }
                 "BREAKDATA" => { // khe ngắt (DIMBREAK) của kích thước, đường dẫn
                     let mut g: G = vec![(5, GV::S(hex(*h)))]; if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), v] = c { g.push((*k as i32, match v { Val::N(x) => GV::N(*x), Val::L(s) => GV::S(lit(s)), _ => GV::N(0.0) })); } } } tbl.push(("BREAKDATA", g)); }

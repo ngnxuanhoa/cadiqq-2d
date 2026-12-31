@@ -200,6 +200,7 @@
     }
     if (rec.type === 'LWPOLYLINE' || rec.type === 'CIRCLE' || rec.type === 'ARC' || rec.type === 'ELLIPSE') { const e = tilted(rec, o); if (e) return [e]; }
     switch (rec.type) {
+      case 'PDFREFERENCE': case 'PDFUNDERLAY': { const e = CAD.Image && CAD.Image.fromPdf(rec, ctx.pdfs && ctx.pdfs.get(String(gv(rec, 340, '')).trim().toUpperCase())); if (e) return [Object.assign(o, e)]; ctx.unsupported.PDFUNDERLAY = (ctx.unsupported.PDFUNDERLAY || 0) + 1; return []; }
       case 'IMAGE': { const e = CAD.Image && CAD.Image.fromRec(rec, ctx.imgs && ctx.imgs.get(String(gv(rec, 340, '')).trim().toUpperCase())); if (e) return [Object.assign(o, e)]; ctx.unsupported.IMAGE = (ctx.unsupported.IMAGE || 0) + 1; return []; }
       case 'MULTILEADER': case 'MLEADER': { const e = CAD.MLeader && CAD.MLeader.fromRec(rec, ctx.hn || (ctx.hn = handleNames(ctx.r))); if (e) return [Object.assign(o, e)]; ctx.unsupported.MULTILEADER = (ctx.unsupported.MULTILEADER || 0) + 1; return []; }
       case 'LINE': return [Object.assign(o, { type: 'line', p1: pt(rec, 10), p2: pt(rec, 11) })];
@@ -1551,6 +1552,7 @@
     const ctx = { r, visKeep: visKeep.size ? visKeep : null, visOff: new Set(), doc, blocks: r.blocks, unsupported: r.unsupported, styles: r.styles || {}, depth: 0, acisSrc, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
     for (const o of r.tblObjs || []) if (o.type === 'STYLE') { const g = (pi(gv(o, 71, '0')) || 0) & 6; if (g) (ctx.sgen = ctx.sgen || new Map()).set((gv(o, 2, '') || '').trim().toUpperCase(), g); } // kiểu chữ soi gương, lộn ngược
     { const dn = (r.tblObjs || []).filter((o) => o.type === 'DIMSTYLE').map((o) => (gv(o, 2, '') || '').trim()).filter(Boolean); if (dn.length > 1) ctx.dimNames = new Map(dn.map((n) => [n.toUpperCase(), n])); }
+    for (const q of r.tblObjs || []) if (q.type === 'PDFDEFINITION') (ctx.pdfs = ctx.pdfs || new Map()).set(String(gv(q, 5, '')).trim().toUpperCase(), { path: String(gv(q, 1, '')).trim(), pg: String(gv(q, 2, '1')).trim() || '1' });
     for (const q of r.tblObjs || []) if (q.type === 'IMAGEDEF' && CAD.Image) (ctx.imgs = ctx.imgs || new Map()).set(String(gv(q, 5, '')).trim().toUpperCase(), CAD.Image.defOf(q.g));
     if (r.entities.some((x) => x.type === 'LEADER') || Object.values(r.blocks).some((b) => b && b.entities && b.entities.some((x) => x.type === 'LEADER'))) ctx.annE = new Map();
     try { ctx.clips = readClips(r.dynObjs); } catch (err) { console.warn('XCLIP:', err); }
@@ -1568,7 +1570,7 @@
     { const u = h.$INSUNITS ? pi(h.$INSUNITS[70]) : 4; if (CAD.Units.valid(u) && u !== 4) doc.units = u; else delete doc.units; }
     if (h.$LTSCALE) doc.ltscale = pf(h.$LTSCALE[40]) || 1;
     doc.wipeFrame = h.$WIPEOUTFRAME ? pi(h.$WIPEOUTFRAME[70]) || 0 : 1; // khung vùng che: 0 ẩn, 1 hiện và in, 2 hiện nhưng không in
-    { const f = h.$IMAGEFRAME_ ? pi(h.$IMAGEFRAME_[70]) : 1; if (f === 0 || f === 2) doc.imageFrame = f; else delete doc.imageFrame; }
+    { const f = h.$IMAGEFRAME_ ? pi(h.$IMAGEFRAME_[70]) : h.$PDFFRAME ? pi(h.$PDFFRAME[1]) : 1; if (f === 0 || f === 2) doc.imageFrame = f; else delete doc.imageFrame; }
     { const xf = h.$XCLIPFRAME ? pi(h.$XCLIPFRAME[280] ?? h.$XCLIPFRAME[290]) : 2; if (xf === 0 || xf === 1) doc.xclipFrame = xf; else delete doc.xclipFrame; }
     if (h.$FILLMODE && pi(h.$FILLMODE[70]) === 0) doc.fillmode = 0; else delete doc.fillmode; if (h.$SPLFRAME && pi(h.$SPLFRAME[70]) === 1) doc.splframe = 1; else delete doc.splframe; if (h.$MIRRTEXT && pi(h.$MIRRTEXT[70]) === 1) doc.mirrtext = 1; else delete doc.mirrtext; if (h.$MIRRHATCH && pi(h.$MIRRHATCH[1]) === 1) doc.mirrhatch = 1; else delete doc.mirrhatch;
     { const m = /^\s*([-+.\deE]+)\s*;\s*([-+.\deE]+)/.exec(String((h.$HPORIGIN && h.$HPORIGIN[1]) || '')), x = m ? +m[1] : 0, y = m ? +m[2] : 0; if (isFinite(x) && isFinite(y) && (x || y)) doc.hpOrg = { x, y }; else delete doc.hpOrg; } // gốc mẫu tô mặc định của bản vẽ

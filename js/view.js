@@ -544,12 +544,15 @@
     drawImg(e, st, sel) {
       const c = this.ctx, I = CAD.Image, r = I.get(e, this.doc), P = I.polys(e); const path = (L) => { c.beginPath(); for (const p of L) { p.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); } };
       const ok = r.st === 'ok' && (e.fl == null || e.fl & 1);
-      if (ok && !sel) {
+      if (ok && !sel && e.pg != null) { // PDF gắn ngoài: ghép các mảnh đã vẽ sẵn, mảnh nét che mảnh thô
+        const bg = this.doc.curLayout() ? '#ffffff' : this.bg, L = I.tiles(e, r, c, bg); c.save(); path(P); c.clip('evenodd'); c.globalAlpha *= (1 - Math.min(100, e.fd || 0) / 100) * (1 - this.doc.trOf(e) / 100); const f = I.pdfFilter(e, bg); if (f) c.filter = f;
+        L.forEach((t, i) => { c.save(); const h = L[i + 1]; if (h) { const R = (q) => [[q.x0, q.y0], [q.x1, q.y0], [q.x1, q.y1], [q.x0, q.y1]].map(([x, y]) => I.at(e, x, y)); path([R(t), R(h)]); c.clip('evenodd'); } const k = (t.x1 - t.x0) / t.img.width, o = I.at(e, t.x0, t.y1); c.transform(e.u.x * k, e.u.y * k, -e.v.x * k, -e.v.y * k, o.x, o.y); c.imageSmoothingQuality = 'high'; c.drawImage(t.img, 0, 0); c.restore(); }); c.restore();
+      } else if (ok && !sel) {
         c.save(); path(P); if (I.solidBg(e, r) && !this.doc.trOf(e)) { c.fillStyle = this.doc.curLayout() ? '#ffffff' : this.bg; c.fill('evenodd'); } c.clip('evenodd'); if (e.fd > 0 && !r.bi) c.globalAlpha *= 1 - Math.min(100, e.fd) / 100; c.globalAlpha *= 1 - this.doc.trOf(e) / 100; const f = r.bi ? '' : I.filterOf(e); if (f) c.filter = f;
         c.transform(e.u.x, e.u.y, -e.v.x, -e.v.y, e.p.x + e.v.x * e.px.y, e.p.y + e.v.y * e.px.y); c.drawImage(I.pic(r, st.color), 0, 0, e.px.x, e.px.y); c.restore();
       }
       if (sel || !ok || I.frameOf(this.doc) !== 0) { path([I.outline(e)]); c.stroke(); }
-      if (!ok && !sel && r.st !== 'wait') { const D = I.dims(e), s = I.nameOf(e.path), h = Math.min(D.h * 0.2, D.w / Math.max(4, s.length * 0.9)); if (h > 0) this.drawText({ type: 'text', p: I.at(e, e.px.x / 2, e.px.y / 2), h, rot: D.rot, text: s, ha: 1, va: 2 }, st.color); }
+      if (!ok && !sel && r.st !== 'wait' && !(e.pg != null && r.st === 'ok')) { const D = I.dims(e), s = I.nameOf(e.path), h = Math.min(D.h * 0.2, D.w / Math.max(4, s.length * 0.9)); if (h > 0) this.drawText({ type: 'text', p: I.at(e, e.px.x / 2, e.px.y / 2), h, rot: D.rot, text: s, ha: 1, va: 2 }, st.color); }
     }
     /** Đối tượng OLE trong suốt: vẽ đục cả nhóm ra lớp riêng rồi pha một lần (nền và chữ của OLE không lộ qua nhau). b: khung bao */
     drawGroup(e, b) {
@@ -978,8 +981,11 @@
           return;
         }
         if (e.type === 'image') {
-          const I = CAD.Image, r = I.get(e, d), url = e.fl == null || e.fl & 1 ? I.urlOf(r, col) : null, fr = `<path fill="none" stroke="${col}" stroke-width="${sw}" d="M${I.outline(e).map(tx).join(' L')} Z"/>`;
-          if (url) {
+          const I = CAD.Image, r = I.get(e, d), on = e.fl == null || e.fl & 1, url = !on ? null : e.pg == null ? I.urlOf(r, col) : r.st === 'ok' && r.pdf, fr = `<path fill="none" stroke="${col}" stroke-width="${sw}" d="M${I.outline(e).map(tx).join(' L')} Z"/>`;
+          if (url && e.pg != null) {
+            const id = 'cqi' + (clipN++), q = (x, y) => tx(I.at(e, x, y)).split(',').map(Number), O = q(0, 0), A = q(e.px.x, 0), B = q(0, e.px.y), W1 = e.px.x, H1 = e.px.y, f = I.pdfFilter(e, '#ffffff'), op = (1 - (e.fd || 0) / 100) * (1 - d.trOf(e) / 100);
+            out.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${I.polys(e).map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/></clipPath><g clip-path="url(#${id})"${op < 1 ? ` opacity="${G.fmt(op, 3)}"` : ''}${f ? ` style="filter:${f}"` : ''}><g transform="matrix(${[(A[0] - O[0]) / W1, (A[1] - O[1]) / W1, (B[0] - O[0]) / H1, (B[1] - O[1]) / H1, O[0], O[1]].map((v) => +v.toPrecision(9)).join(' ')})">${I.pdfSvg(e, r, id)}</g></g>`);
+          } else if (url) {
             const id = 'cqi' + (clipN++), q = (x, y) => tx(I.at(e, x, y)).split(',').map(Number), W1 = e.px.x, H1 = e.px.y, A = q(0, H1), B = q(W1, H1), C = q(0, 0), f = r.bi ? '' : I.filterOf(e), n9 = (v) => +v.toPrecision(9);
             if (I.solidBg(e, r) && !d.trOf(e)) out.push(`<path fill="#ffffff" fill-rule="evenodd" d="${I.polys(e).map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/>`);
             out.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${I.polys(e).map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/></clipPath><g clip-path="url(#${id})"${e.fd > 0 && !r.bi ? ` opacity="${G.fmt(1 - e.fd / 100, 3)}"` : ''}><image href="${url}" width="${W1}" height="${H1}" preserveAspectRatio="none" transform="matrix(${[(B[0] - A[0]) / W1, (B[1] - A[1]) / W1, (C[0] - A[0]) / H1, (C[1] - A[1]) / H1, A[0], A[1]].map(n9).join(' ')})"${f ? ` style="filter:${f}"` : ''}/></g>`);

@@ -104,6 +104,7 @@
     const zBlk = CAD.XClip ? CAD.XClip.depthBlocks(doc) : new Set(); let zOn = false; const zOf = (e, i) => (zOn && e.zr ? e.zr[i || 0] : 0), zAt = (e, i, n) => (zOn && e.zv && e.zv.length === n ? e.zv[i] : zOn && e.zr ? e.zr[0] + ((e.zr[1] - e.zr[0]) * i) / Math.max(1, n - 1) : 0); // cao độ: chỉ giữ cho nội dung khối có mặt cắt trước/sau
     /** Đối tượng trên mặt phẳng nghiêng (e.o3, xem CAD.Curves.tilt) → hình trong hệ của mặt phẳng; ocs3 ghi pháp tuyến cho đối tượng kế tiếp */
     const lift = (e, z) => (e.o3 || e.sh ? CAD.Curves.tilt.lift(e, z) : null), ocs3 = (L, r) => { const { n, ax, ay } = L.O, c = Math.cos(r || 0), s = Math.sin(r || 0); cur.op(O.OCS); for (const v of [n.x, n.y, n.z, ax.x * c + ay.x * s, ax.y * c + ay.y * s, ax.z * c + ay.z * s]) cur.num(v); };
+    const pdfD = new Map(); // trang PDF gắn ngoài → { handle, các PDFUNDERLAY }
     const imgD = new Map(); let imgHH = null; const preH0 = () => imgHH; // tệp ảnh (IMAGEDEF) → { handle, các cặp [IMAGEDEF_REACTOR, IMAGE] }
     let nWipe = 0; // số vùng che đã ghi (cần lớp WIPEOUT + WIPEOUTVARIABLES)
     let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
@@ -870,6 +871,9 @@
         }
         case 'mleader': { common('MULTILEADER', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbMLeader'); fm('PAIRS', pairs(CAD.MLeader.toRec(e, mlR))); w(1001, 'ACAD_MLEADERVER'); wi(1070, 2); break; }
         case 'image': {
+          if (e.pg != null) { // PDF gắn ngoài
+            const k = e.path + '\x01' + e.pg; let D = pdfD.get(k); if (!D) { D = { h: H(), e, rs: [] }; pdfD.set(k, D); } const q = CAD.Image.toPdf(e); imgHH = null; common('PDFUNDERLAY', e, owner, paper, lay); D.rs.push(preH0()); fm('PDFREF', D.h, q.p, zOf(e), q.sx, q.sy, q.sz, q.rot, q.nz, q.fl, q.ct, q.fd, q.clip); break;
+          }
           const z3 = zOn && e.z3 ? e.z3 : [zOf(e), 0, 0], k = [e.path, e.px.x, e.px.y, e.ps, e.un].join('\x01'); let D = imgD.get(k); if (!D) { D = { h: H(), e, rs: [] }; imgD.set(k, D); } const rh = H(), full = !(e.clip && e.clip.length >= 2);
           const cl = full ? [{ x: -0.5, y: -0.5 }, { x: e.px.x - 0.5, y: e.px.y - 0.5 }] : e.clip, C = cl.length === 2 ? cl : [...cl, cl[0]]; imgHH = null; common('IMAGE', e, owner, paper, lay); D.rs.push([rh, preH0()]); fm('IMAGE', e.p, z3[0], e.u, z3[1], e.v, z3[2], e.px, D.h, e.fl == null ? 7 : e.fl, full ? 0 : e.con ? 1 : 0, e.br == null ? 50 : e.br, e.cn == null ? 50 : e.cn, e.fd || 0, e.inv ? 1 : 0, rh, C.length === 2 ? 1 : 2, C.length, C); break;
         }
@@ -1184,8 +1188,8 @@
     const dict = (hh, owner, entries, reactor = true) => fm(reactor && owner !== '0' ? 'DICT' : 'DICT0', hh, owner, entries.map((x) => [x[0], x[1]]));
     const pGr = ((doc.cp && doc.cp.vars) || []).filter((q) => q.grp); if (pGr.length) h.parGr = H(); // nhóm của tham số kích thước (AutoCAD không có chỗ tương ứng): XRECORD riêng
     const pgs = (doc.pageSetups || []).map((S) => ({ S, h: H() })); if (pgs.length) h.pgDict = H();
-    const mlsOut = nMl || MLS.length ? MLS : []; if (mlsOut.length) { h.mlsDict = H(); h.varMls = H(); } const dvars = []; if (mlsOut.length) dvars.push(['CMLEADERSTYLE', h.varMls, clean(CAD.MLeader.find(doc).n)]); if (doc.hpOrg) dvars.push(['HPORIGIN', H(), `${doc.hpOrg.x.toFixed(6)};${doc.hpOrg.y.toFixed(6)}`]); if (doc.mirrhatch) dvars.push(['MIRRHATCH', H(), '1']); if (dvars.length) h.varDict = H(); if (nWipe) h.wipeVars = H(); if (imgD.size) { h.imgDict = H(); h.imgVars = H(); }
-    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ...(pgs.length ? [['ACAD_PLOTSETTINGS', h.pgDict]] : []), ['ACAD_PLOTSTYLENAME', h.psn], ...(mlsOut.length ? [['ACAD_MLEADERSTYLE', h.mlsDict]] : []), ...(dvars.length ? [['AcDbVariableDictionary', h.varDict]] : []), ...(nWipe ? [['ACAD_WIPEOUT_VARS', h.wipeVars]] : []), ...(imgD.size ? [['ACAD_IMAGE_DICT', h.imgDict], ['ACAD_IMAGE_VARS', h.imgVars]] : []), ...(netD ? [['ACAD_ASSOCNETWORK', netD]] : []), ...(pGr.length ? [['CADIQQ_PARGROUPS', h.parGr]] : [])], false);
+    const mlsOut = nMl || MLS.length ? MLS : []; if (mlsOut.length) { h.mlsDict = H(); h.varMls = H(); } const dvars = []; if (mlsOut.length) dvars.push(['CMLEADERSTYLE', h.varMls, clean(CAD.MLeader.find(doc).n)]); if (doc.hpOrg) dvars.push(['HPORIGIN', H(), `${doc.hpOrg.x.toFixed(6)};${doc.hpOrg.y.toFixed(6)}`]); if (doc.mirrhatch) dvars.push(['MIRRHATCH', H(), '1']); if (pdfD.size && CAD.Image.frameOf(doc) !== 1) dvars.push(['PDFFRAME', H(), String(CAD.Image.frameOf(doc))]); if (pdfD.size) h.pdfDict = H(); if (dvars.length) h.varDict = H(); if (nWipe) h.wipeVars = H(); if (imgD.size) { h.imgDict = H(); h.imgVars = H(); }
+    dict(h.root, '0', [['ACAD_GROUP', h.group], ['ACAD_LAYOUT', h.layoutDict], ['ACAD_MLINESTYLE', h.mls], ...(pgs.length ? [['ACAD_PLOTSETTINGS', h.pgDict]] : []), ['ACAD_PLOTSTYLENAME', h.psn], ...(mlsOut.length ? [['ACAD_MLEADERSTYLE', h.mlsDict]] : []), ...(dvars.length ? [['AcDbVariableDictionary', h.varDict]] : []), ...(nWipe ? [['ACAD_WIPEOUT_VARS', h.wipeVars]] : []), ...(imgD.size ? [['ACAD_IMAGE_DICT', h.imgDict], ['ACAD_IMAGE_VARS', h.imgVars]] : []), ...(pdfD.size ? [['ACAD_PDFDEFINITIONS', h.pdfDict]] : []), ...(netD ? [['ACAD_ASSOCNETWORK', netD]] : []), ...(pGr.length ? [['CADIQQ_PARGROUPS', h.parGr]] : [])], false);
     if (pGr.length) { fm('XREC', h.parGr, h.root); w(102, 'CADIQQ_PARGROUPS'); for (const q of pGr) { w(1, clean(q.n)); w(2, clean(q.grp)); } }
     const grOut = grW.map((x) => Object.assign(x, { hs: x.ents.filter((o) => !preH.has(o)).map((o) => refH.get(o)) })).filter((x) => x.hs.length); // bỏ đối tượng không được ghi
     let gun = 0; const gNames = new Set();
@@ -1218,6 +1222,10 @@
         fm('IMAGEDEF', D.h, h.imgDict, D.rs.map((x) => x[0]), h.imgDict, clean(e.path), e.px, ps[0], ps[1], e.un || 0, D.rs.map(([r, o]) => [r, o, o]));
       }
       fm('RASTVAR', h.imgVars, h.root, CAD.Image.frameOf(doc));
+    }
+    if (pdfD.size) {
+      const nm = new Set(), L = [...pdfD.values()]; for (const D of L) { const b = clean(`${CAD.Image.nameOf(D.e.path).replace(/\.\w+$/, '') || 'pdf'} - ${D.e.pg}`); let n = b; for (let i = 1; nm.has(U(n)); i++) n = b + '_' + i; nm.add(U(n)); D.n = n; }
+      dict(h.pdfDict, h.root, L.map((D) => [D.n, D.h])); for (const D of L) fm('PDFDEF', D.h, h.pdfDict, D.rs, h.pdfDict, clean(D.e.path), clean(String(D.e.pg)));
     }
     if (dvars.length) { dict(h.varDict, h.root, dvars.map((x) => [x[0], x[1]])); for (const [, vh, v] of dvars) fm('DICTVAR', vh, h.varDict, v); } // biến lưu theo bản vẽ: kiểu đường dẫn hiện hành, gốc mẫu tô
     if (nWipe) { const f = doc.wipeFrame == null ? 1 : doc.wipeFrame; fm('WIPEVAR', h.wipeVars, h.root, f); }
@@ -1279,6 +1287,7 @@
     if (pgs.length) CL.push(['PLOTSETTINGS', 'AcDbPlotSettings', DBX, 0, pgs.length, 0]);
     for (const [n, cnt] of dynCls) CL.push([n, CPP[n].replace('LookUp', 'Lookup'), DBX, clsFlag(n), cnt, 0]);
     if (imgD.size) CL.push(['IMAGEDEF', 'AcDbRasterImageDef', 'ISM', 0, imgD.size, 0], ['IMAGEDEF_REACTOR', 'AcDbRasterImageDefReactor', 'ISM', 1, nImg, 0], ['RASTERVARIABLES', 'AcDbRasterVariables', 'ISM', 0, 1, 0], ['IMAGE', 'AcDbRasterImage', 'ISM', 2175, nImg, 1]);
+    if (pdfD.size) CL.push(['PDFDEFINITION', 'AcDbPdfDefinition', DBX, 1153, pdfD.size, 0], ['PDFUNDERLAY', 'AcDbPdfReference', DBX, 4095, [...pdfD.values()].reduce((a, D) => a + D.rs.length, 0), 1]);
     if (dvars.length) CL.push(['DICTIONARYVAR', 'AcDbDictionaryVar', DBX, 0, dvars.length, 0]);
     if (nMl) CL.push(['MULTILEADER', 'AcDbMLeader', 'ACDB_MLEADER_CLASS', 1025, nMl, 1]); if (mlsOut.length) CL.push(['MLEADERSTYLE', 'AcDbMLeaderStyle', 'ACDB_MLEADERSTYLE_CLASS', 4095, mlsOut.length, 0]);
     if (nWipe) CL.push(['WIPEOUT', 'AcDbWipeout', WP, 127, nWipe, 1], ['WIPEOUTVARIABLES', 'AcDbWipeoutVariables', WP, 0, 1, 0]);

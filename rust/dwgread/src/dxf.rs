@@ -282,7 +282,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "RASTERVARIABLES" { if let Some(f) = gv(p.g(&r), 70) { header.push(("$IMAGEFRAME_", vec![(70, f)])); } }
-                        if t == "GROUP" || t == "MLEADERSTYLE" || t == "IMAGEDEF" || t == "SORTENTSTABLE" || t == "BREAKDATA" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
+                        if t == "GROUP" || t == "MLEADERSTYLE" || t == "IMAGEDEF" || t == "PDFDEFINITION" || t == "SORTENTSTABLE" || t == "BREAKDATA" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         else if t == "DICTIONARY" && p.g(&r).iter().any(|x| x.0 == 350 || x.0 == 360) { grp_dicts.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     }
                     match r.ty {
@@ -305,7 +305,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                             if let Some(h) = gv(p.g(&r), 5) { if !h.is_empty() { ml_styles.insert(tr(h).to_uppercase(), p.g(&r).iter().filter(|x| !matches!(x.0, 5 | 102 | 330 | 100 | 360)).cloned().collect()); } }
                         }
                         "DICTIONARY" => {
-                            { let g = p.g(&r); for (nm, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH")] { if let Some(i) = g.iter().position(|x| x.0 == 3 && tr(x.1) == nm) { if let Some(h) = g[i + 1..].iter().take(1).find(|x| x.0 == 350 || x.0 == 360) { var_h.push((hn, tr(h.1).to_uppercase())); } } } }
+                            { let g = p.g(&r); for (nm, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH"), ("PDFFRAME", "$PDFFRAME")] { if let Some(i) = g.iter().position(|x| x.0 == 3 && tr(x.1) == nm) { if let Some(h) = g[i + 1..].iter().take(1).find(|x| x.0 == 350 || x.0 == 360) { var_h.push((hn, tr(h.1).to_uppercase())); } } } }
                             let g = p.g(&r);
                             if g.iter().any(|x| x.0 == 3 && tr(x.1).starts_with("ADSK_XREC_LAYER_")) {
                                 let mut items = Vec::new(); let mut k: Option<String> = None;
