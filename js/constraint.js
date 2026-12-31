@@ -70,12 +70,14 @@
     const N = { name: String(blk.name).toUpperCase(), list, keyOf: (x) => (x.bk && by.get(x.bk) === x ? x.bk : '#' + blk.ents.indexOf(x)),
       /** Tầng bên trong tham chiếu con có khoá k */
       sub: (k) => { if (subs.has(k)) return subs.get(k); const x = own(k), b = x && x.type === 'insert' && dep < 16 ? blkOf(d, x) : null, q = b ? level(d, b, x, CAD.M.mul(m, B.insMatrix(x, b)), dep + 1) : null; subs.set(k, q); return q; },
-      get: (k) => { if (w.has(k)) return w.get(k); const i = k.indexOf('/'); let y = null; if (i >= 0) { const q = N.sub(k.slice(0, i)); y = q && q.get(k.slice(i + 1)); } else { const x = own(k); y = !x ? null : SUB.has(x.type) ? CAD.Curves.affine(CAD.E.clone(x), m, x.type === 'text') : x.type === 'insert' ? insAt(x, m) : null; } w.set(k, y); return y; },
+      get: (k) => { if (w.has(k)) return w.get(k); const i = k.indexOf('/'); let y = null; if (i >= 0) { const q = N.sub(k.slice(0, i)); y = q && q.get(k.slice(i + 1)); } else { const x = own(k); y = !x ? null : SUB.has(x.type) ? round(x, CAD.Curves.affine(CAD.E.clone(x), m, x.type === 'text')) : x.type === 'insert' ? insAt(x, m) : null; } w.set(k, y); return y; },
       /** Khoá của mọi tham chiếu con (chỉ điểm chèn ràng buộc được) */
       subs: () => { N.keys(); return N._subs; },
       /** Khoá của mọi hình ràng buộc được, kể cả trong khối con; quá nhiều (5000) thì chỉ tầng này, hoặc không có */
       keys: () => { if (N._keys) return N._keys; const L = [], T = [], R = [], O = []; if (list.length < 5000) { const walk = (q, p) => { for (const x of q.list) { if (L.length >= 5000 || R.length >= 5000) return; if (SUB.has(x.type)) L.push(p + q.keyOf(x)); else if (x.type === 'insert') { const k = q.keyOf(x), z = q.sub(k); R.push(p + k); if (z) walk(z, p + k + '/'); } } }; for (const x of list) if (SUB.has(x.type)) T.push(N.keyOf(x)); else if (x.type === 'insert') O.push(N.keyOf(x)); walk(N, ''); } const over = L.length >= 5000 || R.length >= 5000; N._subs = over ? O : R; return (N._keys = over ? T : L); } }; return N;
   }
+  /** Đường tròn, cung x trong khối phóng lệch hiện thành elip y: nhớ loại gốc (rd) để ghi mạng ràng buộc cho AutoCAD */
+  const round = (x, y) => { if (y && y.type === 'ellipse' && (x.type === 'circle' || x.type === 'arc')) y.rd = x.type; return y; };
   /** Tham chiếu con x nhìn từ bản vẽ: chỉ cần điểm chèn và góc */
   const insAt = (x, m) => { const u = CAD.M.vec(m, G.polar({ x: 0, y: 0 }, x.rot || 0, 1)); return { type: 'insert', layer: x.layer, name: x.name, p: CAD.M.apply(m, x.p), rot: Math.atan2(u.y, u.x), sx: x.sx, sy: x.sy }; };
   /** Mọi điểm (pts), cạnh thẳng (segs), cung tròn (arcs) bên trong tham chiếu e: [hình, phần 'n<khoá>:…'], điểm chèn của chữ và khối con xếp sau điểm của nét (số thứ ba); tính một lần cho mỗi vị trí của tham chiếu */
@@ -584,28 +586,31 @@
     return { inf: pick(o.inf, INFER, []), auto: pick(o.auto, AUTO, ['eq']), bar: pick(o.bar, BARS, []), ord: [...ord, ...AUTO.filter((k) => !ord.includes(k))], tanPt: o.tanPt !== false, perPt: o.perPt === true, tolD: num(o.tolD, 0.05, 1e6), tolA: num(o.tolA, 1, 45) };
   }
   const cset = () => CAD.vars.cset || (CAD.vars.cset = cleanSet()), kindKey = (k) => (k === 'pc' ? 'co' : k);
-  /** o: thiết lập (cleanSet); không có: mọi loại trừ bằng nhau, thứ tự có sẵn */
-  function auto(doc, list, tolD = 0.05, tolA = Math.PI / 180, o = null) {
+  /** Dò ràng buộc gần thoả giữa các đối tượng list (rust/glkern/src/auto.rs). Có o: kể cả chữ, khối (điểm chèn, hình bên trong) và, khi more, điểm nằm trên nét */
+  const AK = ['co', 'pc', 'pc', 'col', 'par', 'per', 'tan', 'tan', 'conc', 'hor', 'ver', 'eq', 'eq'], AT = ['PP', 'PC', 'PK', 'CC', 'CC', 'CC', 'CK', 'KK', 'KK', 'C', 'C', 'CC', 'KK'];
+  function search(list, tolD, tolA, o, more) {
+    const T = { P: [], C: [], K: [] }, N = { P: [], C: [], K: [] }, put = (t, r, ...v) => { T[t].push(r); N[t].push(r[0], r[1][0] === 'n' ? 1 : 0, ...v); };
+    const curve = (r, e) => (e.type === 'ellipse' ? put('K', r, 2, e.c.x, e.c.y, 0, e.t1 || 0, e.t2 == null ? TAU : e.t2, e.maj.x, e.maj.y, e.ratio) : put('K', r, e.type === 'arc' ? 1 : 0, e.c.x, e.c.y, e.r, e.a1 || 0, e.a2 || 0, 0, 0, 0)), edge = (r, [a, b]) => put('C', r, a.x, a.y, b.x, b.y);
+    for (const e of list) {
+      if (!TYPES.includes(e.type) || e.type === 'text' || e.type === 'insert') continue; for (const [s, p] of parts(e)) if (!/^[mo]/.test(s)) put('P', [e.id, s], p.x, p.y);
+      if (e.type === 'line') edge([e.id, 'c'], [e.p1, e.p2]); else if (e.type === 'pline') e.pts.forEach((q, i) => { if (straight(e, i)) edge([e.id, 's' + i], segOf(e, 's' + i)); }); else if (e.type !== 'spline') curve([e.id, 'c'], e);
+    }
+    let room = 5000; if (o) for (const e of list) if (e.type === 'text' || e.type === 'insert') {
+      put('P', [e.id, 'i'], e.p.x, e.p.y); if (e.type === 'text') continue; const Q = nestParts(e); if (Q.pts.length > 3000 || (room -= Q.pts.length) < 0) continue; // khối quá nhiều hình, hoặc chọn quá nhiều khối: chỉ điểm chèn
+      for (const [p, s] of Q.pts) if (!/:[mo]\d*$/.test(s)) put('P', [e.id, s], p.x, p.y); if (more) { for (const [g, s] of Q.segs) edge([e.id, s], g); for (const [w, s] of Q.arcs) curve([e.id, s], w); }
+    }
+    const no = o ? o.auto : [], fl = (!o || o.tanPt ? 1 : 0) + (o && o.perPt ? 2 : 0) + (o && !no.includes('eq') ? 4 : 0) + (o && more && !no.includes('co') ? 8 : 0) + (no.includes('col') ? 0 : 16) + (o && o.tanPt ? 32 : 0);
+    const L = [tolD, Math.sin(tolA), fl]; for (const t of 'PCK') { L.push(T[t].length); for (const v of N[t]) L.push(v); } const R = CAD.Curves.kern(L, 'auto_run'), out = [];
+    for (let i = 0; i + 2 < R.length; i += 3) { const t = AT[R[i]]; out.push({ k: AK[R[i]], r: [T[t[0]][R[i + 1]], ...(t[1] ? [T[t[1]][R[i + 2]]] : [])] }); } return out;
+  }
+  /** o: thiết lập (cleanSet); không có: mọi loại trừ bằng nhau, thứ tự có sẵn, không xét chữ, khối, điểm nằm trên nét. again: lần thử lại, bỏ điểm nằm trên nét */
+  function auto(doc, list, tolD = 0.05, tolA = Math.PI / 180, o = null, again = false) {
     if (live(doc)) { const out = new Set(doc.edit.others), I = list.map((e) => e.id).filter((id) => !out.has(id)); return onSide(doc, new Set(I), (s) => auto(s, I.map((id) => s.index.get(id)), tolD, tolA, o)); }
-    const P = [], C = [], K = []; for (const e of list) { if (!TYPES.includes(e.type) || e.type === 'text' || e.type === 'insert') continue; for (const [s, p] of parts(e)) if (!/^[mo]/.test(s)) P.push([[e.id, s], p]); if (e.type === 'spline') continue; if (e.type === 'line') C.push([[e.id, 'c'], e]); else if (e.type === 'pline') e.pts.forEach((q, i) => { if (straight(e, i)) C.push([[e.id, 's' + i], e]); }); else K.push([[e.id, 'c'], e]); }
-    const cand = []; const par = new Map(), root = (i) => { while (par.has(i)) i = par.get(i); return i; };
-    P.forEach(([r, p], i) => { for (let j = 0; j < i; j++) if (P[j][0][0] !== r[0] && G.dist(P[j][1], p) <= tolD && root(i) !== root(j)) { cand.push({ k: 'co', r: [P[j][0], r] }); par.set(root(i), root(j)); } });
-    const D = C.map(([r, e]) => { const [a, b] = segOf(e, r[1]); const l = G.dist(a, b) || 1; return { a, b, l, x: (b.x - a.x) / l, y: (b.y - a.y) / l }; }); const off = (d, p) => Math.abs(d.x * (p.y - d.a.y) - d.y * (p.x - d.a.x)); const sA = Math.sin(tolA);
-    const col = [], pr = [], pe = [], hv = [], tn = [], cc = [], eq = [];
-    /** Hai đoạn gặp nhau (giao điểm nằm trên cả hai) */
-    const meet = (d, q) => { const z = d.x * q.y - d.y * q.x, t = ((q.a.x - d.a.x) * q.y - (q.a.y - d.a.y) * q.x) / z, u = ((q.a.x - d.a.x) * d.y - (q.a.y - d.a.y) * d.x) / z; return t >= -tolD && t <= d.l + tolD && u >= -tolD && u <= q.l + tolD; };
-    /** Tiếp điểm p nằm trên cung k */
-    const onArc = (k, p) => { if (k.type !== 'arc') return true; const s = G.sweep(k.a1, G.ang(k.c, p)); return s <= G.sweep(k.a1, k.a2) + 1e-3 || s >= Math.PI * 2 - 1e-3; };
-    C.forEach(([r], i) => { const d = D[i]; for (let j = 0; j < i; j++) { const q = D[j]; const cr = Math.abs(d.x * q.y - d.y * q.x), dt = Math.abs(d.x * q.x + d.y * q.y); if (cr <= sA) { if (off(q, d.a) <= tolD && off(q, d.b) <= tolD) col.push({ k: 'col', r: [C[j][0], r] }); else pr.push({ k: 'par', r: [C[j][0], r] }); } else if (dt <= sA && !(o && o.perPt && !meet(d, q))) pe.push({ k: 'per', r: [C[j][0], r] }); }
-      if (Math.abs(d.y) <= sA) hv.push({ k: 'hor', r: [r] }); else if (Math.abs(d.x) <= sA) hv.push({ k: 'ver', r: [r] });
-      for (const [kr, k] of K) { if (k.type === 'ellipse') continue; if (Math.abs(off(d, k.c) - k.r) > tolD) continue; const t = (k.c.x - d.a.x) * d.x + (k.c.y - d.a.y) * d.y; if (o && !o.tanPt) { tn.push({ k: 'tan', r: [r, kr] }); continue; } if (t < -tolD || t > d.l + tolD) continue; if (k.type === 'arc') { const q = { x: d.a.x + d.x * t, y: d.a.y + d.y * t }; const s = G.sweep(k.a1, G.ang(k.c, q)); if (s > G.sweep(k.a1, k.a2) + 1e-3 && s < Math.PI * 2 - 1e-3) continue; } tn.push({ k: 'tan', r: [r, kr] }); } });
-    K.forEach(([r, k], i) => { for (let j = 0; j < i; j++) { const q = K[j][1], d = G.dist(q.c, k.c); if (d <= tolD) cc.push({ k: 'conc', r: [K[j][0], r] }); else if (q.type === 'ellipse' || k.type === 'ellipse') continue; else if (Math.abs(d - q.r - k.r) <= tolD) { if (o && o.tanPt) { const p = G.polar(k.c, G.ang(k.c, q.c), k.r); if (!onArc(k, p) || !onArc(q, p)) continue; } tn.push({ k: 'tan', r: [K[j][0], r] }); } } });
-    if (o && !o.auto.includes('eq')) for (const [L, v] of [[C, (i) => D[i].l], [K.filter((q) => q[1].type !== 'ellipse'), (i, z) => z[i][1].r]]) { const H = []; L.forEach(([r], i) => { const w = v(i, L), h = H.find((q) => Math.abs(q[1] - w) <= tolD); if (h) eq.push({ k: 'eq', r: [h[0], r] }); else H.push([r, w]); }); }
-    cand.push(...col, ...pr, ...pe, ...tn, ...cc, ...hv, ...eq); if (o) { const at = new Map(o.ord.map((k, i) => [k, i])), L = cand.filter((c) => !o.auto.includes(c.k)).sort((a, b) => at.get(a.k) - at.get(b.k)); cand.length = 0; for (const c of L) cand.push(c); }
+    use(doc); const cand = search(list, tolD, tolA, o, !again); if (o) { const at = new Map(o.ord.map((k, i) => [k, i])), z = (c) => at.get(kindKey(c.k)), L = cand.filter((c) => !o.auto.includes(kindKey(c.k))).sort((p, q) => z(p) - z(q)); cand.length = 0; for (const c of L) cand.push(c); }
     // nhận lần lượt ràng buộc làm giảm bậc tự do (ngưỡng rộng vì hình mới gần đúng), rồi giải cả cụm
     const all = [...(doc.cons || []), ...cand]; if (!cand.length) return { n: 0 }; const ents = finder(doc, idsOf(all)); const n0 = all.length - cand.length, R = solver(4, all, ents, { tail: () => [n0] }).R, got = cand.filter((_, i) => R[i]); if (!got.length) return { n: 0 };
     const cons = [...(doc.cons || []), ...got], lk = lockedFn(doc), out = new Map();
-    for (const cs of groups(cons, idsOf(got))) { const S = solver(5, cs, ents, { locked: lk }); if (!S.R[0]) return { n: 0, bad: true }; S.read(1, out); }
+    for (const cs of groups(cons, idsOf(got))) { const S = solver(5, cs, ents, { locked: lk }); if (!S.R[0]) return o && !again && got.some((c) => c.k === 'pc') ? auto(doc, list, tolD, tolA, o, true) : { n: 0, bad: true }; S.read(1, out); }
     for (const [id, v] of out) { const e = ents.get(id); doc.touch(e); apply(e, v); } doc.cons = cons; return { n: got.length };
   }
 
@@ -686,6 +691,8 @@
     let rs = 0; const sets = new Map(), own = () => (rs ? { id: rs } : 0), member = (k) => { if (rs) sets.get(rs).m.push(k); return k; }; // rs: tập cứng (tham chiếu khối) đang ghi
     const point = (id, s, kind, owner, cl) => { const k = member(node('AcConstrainedImplicitPoint', 1, [90, own(), 280, kind, 90, -1, 90, owner], 0)); link(cl || 'AcPointCurveConstraint', [k, owner], true); pts.set(id + s, k); return k; };
     const seg = (id, a, b, dep, na, nb) => { const l = G.dist(a, b) || 1; const k = node('AcConstrainedBoundedLine', 1, [90, own(), ...P3(10, a), ...P3(10, { x: (b.x - a.x) / l, y: (b.y - a.y) / l }), 290, 0, ...P3(10, a), ...P3(11, b)], dep); member(k); return [k, point(id, na, 0, k), point(id, nb, 1, k)]; };
+    /** Phần nào của hình trong khối ('id:n<khoá>') được ràng buộc dùng tới: o tâm (kể cả đồng tâm), a, b đầu mút, c chính đường cong hoặc trục */
+    const used = new Map(); for (const c of cons) for (const [id, s] of c.r) { const z = cutN(s); if (!z) continue; const k = id + ':n' + z[0]; if (!used.has(k)) used.set(k, new Set()); used.get(k).add(c.k === 'conc' ? 'o' : isPart(z[1]) ? z[1] : 'c'); }
     /** Điểm p (đã có nút) nằm trên elip/spline: kèm nút tham số phụ */
     const help = (cs, cv, t) => { const h = node('AcHelpParameter', 4, [40, t, 290, 1]); nodes[h].con = [cv, cs]; nodes[cs].con.push(h); nodes[cv].con.push(h); };
     const addEnt = (key, e0, s0) => { // s0: phần cần tới
@@ -700,6 +707,13 @@
         if (cur.has(id + 'c')) return;
         const C = e.ctrl, n = C.length, W = e.w && e.w.length === n ? e.w : [], cap = (q) => (q ? Math.max(8, q) : 0), g = [90, own(), 70, W.length ? 1 : 0, 70, 0, 90, e.deg, 40, 1e-9, 90, e.knots.length, 90, Math.max(8, e.knots.length), 90, 8, ...e.knots.flatMap((u) => [40, u]), 90, W.length, 90, cap(W.length), 90, 8, ...W.flatMap((u) => [40, u]), 90, n, 90, cap(n), 90, 8, ...C.flatMap((p) => P3(10, p)), 90, n], k = member(node('AcConstrainedSpline', 1, g, dep(null)));
         C.forEach((_, i) => { const q = member(node('AcConstrainedImplicitPoint', 1, [90, own(), 280, 4, 90, i, 90, k], 0)); g.push(90, { id: q }); pts.set(id + 'k' + i, q); if (clamped(e)) { if (!i) pts.set(id + 'a', q); else if (i === n - 1) pts.set(id + 'b', q); } }); cur.set(id + 'c', k); return;
+      }
+      const rp = e.type === 'ellipse' && e.rd ? used.get(key + ':n' + z[0]) : null;
+      if (rp && !rp.has('c') && !(rp.has('o') && (rp.has('a') || rp.has('b')))) { // đường tròn, cung trong khối phóng lệch: ghi là elip thì AUDIT của AutoCAD xoá cả mạng ràng buộc
+        if (cur.has(id + 'c')) return; const V = CAD.Curves, arc = e.rd === 'arc'; let c = e.c, r = G.len(e.maj), p = arc && V.ePt(e, e.t1), q = arc && V.ePt(e, e.t2);
+        if (arc && rp.has('o')) { p = G.polar(c, G.ang(c, p), r); q = G.polar(c, G.ang(c, q), r); } else if (arc) { const m = G.mid(p, q), n = G.norm(G.perp(G.sub(q, p))); c = G.add(m, G.mul(n, G.dot(G.sub(c, m), n))); r = G.dist(c, p); } // dùng tâm: giữ tâm; dùng đầu mút: cung tròn đi qua hai đầu mút thật
+        const k = member(node(arc ? 'AcConstrainedArc' : 'AcConstrainedCircle', 1, [90, own(), ...P3(10, c), 10, 0, 20, 0, 30, 1, 10, 1, 20, 0, 30, 0, 40, r, 40, 0, 40, TAU, 40, 0, ...(arc ? [...P3(10, p), ...P3(11, q)] : [])], dep(null)));
+        cur.set(id + 'c', k); if (arc) { point(id, 'a', 0, k); point(id, 'b', 1, k); } point(id, 'o', 3, k, 'AcCenterPointConstraint'); return;
       }
       if (e.type === 'ellipse') {
         const arc = eArc(e), CV = CAD.Curves; let k = cur.get(id + 'c'); if (!k) { k = member(node(arc ? 'AcConstrainedBoundedEllipse' : 'AcConstrainedEllipse', 1, [90, own(), ...P3(10, e.c), ...P3(11, e.maj), 40, e.ratio, ...(arc ? [...P3(10, CV.ePt(e, e.t1)), ...P3(11, CV.ePt(e, e.t2))] : [])], dep(null))); cur.set(id + 'c', k); if (arc) { point(id, 'a', 0, k); point(id, 'b', 1, k); } point(id, 'o', 3, k, 'AcCenterPointConstraint'); }

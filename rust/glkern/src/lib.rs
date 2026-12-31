@@ -8,6 +8,7 @@
 #![allow(static_mut_refs)]
 
 mod aff;
+mod auto;
 mod cone;
 mod cons;
 mod crv;
@@ -41,6 +42,10 @@ static mut SPL_LAST: spl::Cache = Vec::new();
 /// Tính toán trên đường bất kỳ (xem cur.rs)
 #[no_mangle]
 pub extern "C" fn cur_run() -> i32 { unsafe { cur::run(&INP, &mut OUT, &mut SPL_LAST); OUT.len() as i32 } }
+
+/// Dò ràng buộc cho AUTOCONSTRAIN (xem auto.rs)
+#[no_mangle]
+pub extern "C" fn auto_run() -> i32 { unsafe { auto::run(&INP, &mut OUT); OUT.len() as i32 } }
 
 /// Đối tượng nguồn của từng cạnh biên mặt cắt (xem near.rs)
 #[no_mangle]

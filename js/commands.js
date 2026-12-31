@@ -3467,7 +3467,7 @@
   def('CONSTRAINTSETTINGS', ['CSETTINGS', 'CSET'], 'Thiết lập ràng buộc: loại tự suy ra, tự gắn, ký hiệu, dung sai', function* (cad) { cad.ui.consSetDialog(); });
   def('AUTOCONSTRAIN', ['ACON'], 'Tự gắn ràng buộc hình học', function* (cad) {
     const ids = yield S('Chọn đối tượng cần tự gắn ràng buộc:'); const L = editableIds(cad, ids || []).map((id) => cad.doc.get(id)).filter(consType); if (!L.length) return;
-    if (L.length > 300) { cad.print('Chọn tối đa 300 đối tượng mỗi lần.', 'err'); return; }
+    if (L.length > 300) { cad.print('Chọn tối đa 300 đối tượng mỗi lần.', 'err'); return; } if (L.reduce((n, e) => n + (e.type === 'pline' ? e.pts.length : 1), 0) > 5000) { cad.print('Các đa tuyến đã chọn có quá nhiều cạnh (tối đa 5000 mỗi lần).', 'err'); return; }
     let r = null; cad.commit('AUTOCONSTRAIN', () => { const o = CAD.Cons.cset(); r = CAD.Cons.auto(cad.doc, L, o.tolD, G.rad(o.tolA), o); });
     if (r.bad) cad.print('Không giải được các ràng buộc tìm thấy: bản vẽ giữ nguyên.', 'err'); else cad.print(CAD.t(`Đã gắn ${r.n} ràng buộc cho ${L.length} đối tượng.`), r.n ? 'ok' : undefined);
   });
