@@ -2,7 +2,7 @@
    ở đây: khoá thuộc tính, gói và dựng lại đối tượng, so các loại không phải đường nét (chữ, khối…), ghép spline gọi CAD.Curves.uniteAll (spl.rs).
    Quy tắc đo từ AutoCAD 2027: đoạn nằm trọn trong đoạn khác thì bỏ; chồng một phần thì kéo dài đoạn bắt đầu trước (cạnh giữa của đa tuyến:
    tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn); spline cùng một đường ghép lại thành một.
-   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó; các spline cùng nằm trên một đường thẳng, đường tròn, elip mà không nối được theo đỉnh điều khiển (kể cả mảnh rất thoải của một cung, một elip lớn) thì gộp như đoạn thẳng, cung rồi dựng lại thành spline (AutoCAD không gộp khác loại). */
+   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó; các spline cùng nằm trên một đường thẳng, đường tròn, elip mà không nối được theo đỉnh điều khiển (kể cả mảnh rất thoải của một cung, một elip lớn), parabol, hyperbol thì gộp như đoạn thẳng, cung rồi dựng lại thành spline (AutoCAD không gộp khác loại). */
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E, TAU = G.TAU;
@@ -64,8 +64,9 @@
     const build = (src, sp) => { while (i < m) {
       const op = R[i++], e = src[R[i++]], t = R[i++]; let g;
       if (t === 0) g = { type: 'line', p1: xy(), p2: xy() }; else if (t === 1) g = { type: 'arc', c: xy(), r: R[i++], a1: R[i++], a2: R[i++] }; else if (t === 2) g = { type: 'circle', c: xy(), r: R[i++] }; else if (t === 3) g = { type: 'ellipse', c: xy(), maj: xy(), ratio: R[i++], t1: R[i++], t2: R[i++] };
+      else if (t === 5) { const list = () => { const n = R[i++], l = Array.from(R.subarray(i, i + n)); i += n; return l; }; g = { type: 'spline', deg: R[i++], knots: list(), ctrl: Array.from({ length: R[i++] }, xy) }; const w = list(); if (w.length) g.w = w; }
       else { const closed = !!R[i++], pts = readPts(R, i, e.pts); i += 1 + pts.length * 7; g = { type: 'pline', closed, pts }; }
-      if (sp) g = Object.assign({ type: 'spline' }, CAD.Curves.toNurbs(g.type === 'circle' ? { type: 'ellipse', c: g.c, maj: { x: g.r, y: 0 }, ratio: 1, t1: 0, t2: TAU } : g)); // các spline ghép lại vẫn là spline
+      if (sp && t !== 5) g = Object.assign({ type: 'spline' }, CAD.Curves.toNurbs(g.type === 'circle' ? { type: 'ellipse', c: g.c, maj: { x: g.r, y: 0 }, ratio: 1, t1: 0, t2: TAU } : g)); // các spline ghép lại vẫn là spline
       const n = Object.assign(sp || op === 1 || g.type !== e.type ? base(e) : E.clone(e), g); if (op) { delete n.id; res.add.push(n); } else { if (sp || g.type !== e.type) { n.id = e.id; turned.add(e.id); } set.push([e.id, n]); }
     } };
     build(src);
@@ -75,7 +76,7 @@
       const now = new Map(Q.map((e) => [e.id, e]));
       const r = CAD.Curves.uniteAll(Q.map((e) => ({ s: e, key: num('spline|' + propKey(e, ign, SPG)), fix: pin.has(e.id) })), tol, o.part, o.end); res.over += r.over; for (const k of r.del) { gone.add(Q[k].id); now.delete(Q[k].id); }
       for (const [k, s] of r.set) { const g = E.clone(Q[k]); for (const q of SPG) delete g[q]; res.set.push([g.id, Object.assign(g, s)]); now.set(g.id, g); }
-      /* Còn lại: các spline cùng nằm trên một đường thẳng, đường tròn, elip nhưng khác tham số: gộp như đoạn thẳng, cung rồi dựng lại thành một spline */
+      /* Còn lại: các spline cùng nằm trên một đường thẳng, đường tròn, elip (hoặc parabol, hyperbol) nhưng khác tham số: gộp như đoạn thẳng, cung rồi dựng lại thành một spline */
       const W = [...now.values()]; if (W.length > 1 && (o.part || o.end)) {
         const L = [tol, (o.part ? 2 : 0) | (o.end ? 4 : 0) | 16, W.length]; for (const e of W) { L.push(5, 0, keys(e)[1], (pin.has(e.id) ? 1 : 0) | 2, NaN, NaN); packSp(L, e); }
         R = call('ovk_run', L); m = R.length; i = 3 + R[2]; res.over += R[1]; for (let k = 3; k < i; k++) gone.add(W[R[k]].id); build(W, true); const drop = (id) => gone.has(id) || turned.has(id); res.set = res.set.filter(([id]) => !drop(id));

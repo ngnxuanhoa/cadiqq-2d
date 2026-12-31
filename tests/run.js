@@ -6222,6 +6222,53 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!bad, `${N} bộ spline thoải ngẫu nhiên trên elip: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
   }
+  // 1.6.112: OVERKILL ghép các spline cùng nằm trên một parabol, hyperbol khi khác tham số
+  {
+    console.log('— 1.6.112: OVERKILL spline trên một parabol, hyperbol');
+    const { G, E } = CAD, V = CAD.Curves, K = CAD.Overkill, P = (x, y) => ({ x, y }), A = { layer: '0' }, js = JSON.stringify;
+    // Đường: hy = false: parabol (2ft, ft²); true: hyperbol (B sinh t, A cosh t); xoay z, dời về c
+    const cv = (hy, f, g, c, z) => ({ hy, f, g, c, z }), put = (h, x, y) => P(h.c.x + x * Math.cos(h.z) - y * Math.sin(h.z), h.c.y + x * Math.sin(h.z) + y * Math.cos(h.z)), loc = (h, q) => { const x = q.x - h.c.x, y = q.y - h.c.y; return [x * Math.cos(h.z) + y * Math.sin(h.z), y * Math.cos(h.z) - x * Math.sin(h.z)]; };
+    const at = (h, t) => (h.hy ? put(h, h.g * Math.sinh(t), h.f * Math.cosh(t)) : put(h, 2 * h.f * t, h.f * t * t));
+    const off = (h, q) => { const [x, y] = loc(h, q); if (h.hy) { const F = y * y / h.f / h.f - x * x / h.g / h.g - 1; return y > 0 ? Math.abs(F) / 2 / Math.hypot(y / h.f / h.f, x / h.g / h.g) : Infinity; } return Math.abs(y - x * x / 4 / h.f) / Math.hypot(1, x / 2 / h.f); };
+    // Đoạn [a, b] thành spline bậc hai; trọng số đổi theo từng spline nên không nối được theo đỉnh điều khiển
+    let cnt = 0; const sg = (h, a, b, x) => { const j = [1, 1.3, 0.8, 1.7][cnt++ % 4], w = h.hy ? Math.cosh((b - a) / 2) : 1, m = (a + b) / 2, q = h.hy ? put(h, h.g * Math.sinh(m) / w, h.f * Math.cosh(m) / w) : put(h, 2 * h.f * m, h.f * a * b); return { type: 'spline', ...A, deg: 2, knots: [0, 0, 0, 1, 1, 1], ctrl: [at(h, a), q, at(h, b)], w: [1, w * j, j * j], ...x }; };
+    const rv = (e) => { e.ctrl.reverse(); e.w = [e.w[2], e.w[1], e.w[0]]; return e; }, sf = (e) => { const [u, v] = V.sDom(e); return (x) => V.sPt(e, u + (v - u) * x); };
+    const go = (L, o) => { const d = new CAD.Doc(); CAD.curDoc = d; L.forEach((e) => d.add(E.clone(e))); K.apply(d, K.run([...d.model], o, d)); return d.model; };
+    // e có đúng là đoạn [a, b] không: hai đầu, chạy một chiều, mọi điểm nằm trên đường
+    const is = (e, h, a, b, t = 2e-6, te = t) => { if (e.type !== 'spline') return false; const f = sf(e), p = at(h, a), q = at(h, b), r = f(0), s = f(1); if (Math.min(Math.max(G.dist(r, p), G.dist(s, q)), Math.max(G.dist(r, q), G.dist(s, p))) > te) return false; const up = Math.sign(loc(h, s)[0] - loc(h, r)[0]); let l = loc(h, r)[0]; for (let i = 1; i <= 400; i++) { const w = f(i / 400), x = loc(h, w)[0]; if (off(h, w) > t || (x - l) * up < 0) return false; l = x; } return true; };
+    let m; const T = [['parabol', cv(false, 50, 0, P(0, 0), 0), -1.2, 0.1], ['parabol xoay, xa gốc', cv(false, 200, 0, P(3e4, -5e4), 2), 0.3, 0.05], ['parabol rất dài', cv(false, 2, 0, P(10, 20), 1), -30, 2], ['parabol thoải', cv(false, 1e4, 0, P(5, 5), 0.4), 0.2, 3e-4], ['hyperbol', cv(true, 40, 60, P(0, 0), 0), -1.3, 0.1], ['hyperbol xoay, xa gốc', cv(true, 300, 100, P(-2e4, 4e4), 4), -0.4, 0.05], ['hyperbol nhọn', cv(true, 100, 8, P(10, 20), 1), -2, 0.13], ['hyperbol thoải', cv(true, 2e4, 3e4, P(5, 5), 5), 0.3, 3e-4]];
+    for (const [n, h, t0, u] of T) {
+      const S = (a, b, x) => sg(h, t0 + a * u, t0 + b * u, x), one = (m, a, b) => m.length === 1 && is(m[0], h, t0 + a * u, t0 + b * u);
+      m = go([S(0, 10), S(10, 25)]); ok(one(m, 0, 25), n + ': nối tiếp', js(m)); m = go([S(0, 10), rv(S(6, 25))]); ok(one(m, 0, 25), n + ': chồng một phần, ngược chiều', js(m)); m = go([S(0, 30), S(5, 12)]); ok(one(m, 0, 30), n + ': nằm trọn', js(m));
+      m = go([S(0, 9), S(9, 13), S(13, 18), S(18, 19), S(19, 30)]); ok(one(m, 0, 30), n + ': đường ngắn xen giữa đường dài', js(m)); m = go(Array.from({ length: 30 }, (_, i) => S(i, i + 1))); ok(one(m, 0, 30), n + ': 30 mảnh nhỏ', m.length + js(m[0]));
+      { const M = go(m); ok(js(M.map((e) => e.ctrl)) === js(m.map((e) => e.ctrl)), n + ': chạy lại không đổi'); }
+      m = go([S(0, 10), S(12, 25)]); ok(m.length === 2, n + ': rời nhau, để nguyên'); m = go([S(0, 10), S(10, 25, { color: 1 })]); ok(m.length === 2, n + ': khác màu'); m = go([S(0, 10), S(10, 25)], { end: false }); ok(m.length === 2, n + ': tắt gộp nối tiếp'); m = go([S(0, 10), S(6, 25)], { part: false }); ok(m.length === 2, n + ': tắt gộp chồng');
+      { const g = { ...h, f: h.f * 1.5 }, a = t0 + 10 * u, p = at(h, a), q = at(g, a); g.c = P(h.c.x + p.x - q.x, h.c.y + p.y - q.y); m = go([S(0, 10), sg(g, a, a + 15 * u)]); ok(m.length === 2, n + ': gặp đường khác: để nguyên', js(m)); }
+    }
+    const h = T[0][1], S = (a, b, x) => sg(h, a, b, x);
+    m = go([S(-1, 0.2), S(0.2, 1.4)]); ok(m.length === 1 && m[0].deg === 2 && !m[0].w && m[0].ctrl.length === 3, 'parabol: spline bậc hai không trọng số, ba đỉnh', js(m));
+    m = go([S(0, 0.5, { color: 3, lw: 0.5 }), S(0.5, 1, { color: 3, lw: 0.5 })]); ok(m.length === 1 && m[0].color === 3 && m[0].lw === 0.5, 'giữ màu, nét');
+    { const g = T[4][1], o = sg(g, 0.2, 1); o.ctrl = o.ctrl.map((q) => P(q.x, -q.y)); m = go([sg(g, -1, 0.3), sg(g, 0.3, 1), o]); ok(m.length === 2 && m.some((e) => is(e, g, -1, 1)), 'nhánh kia của hyperbol: để nguyên', js(m)); }
+    { const L = (a, b) => ({ type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: [a, a + (b - a) * 0.2, a + (b - a) * 0.7, b].map((x) => P(x, 0)) }); m = go([L(-90, -40), L(-40, 0), S(0, 0.3), S(0.3, 0.9)]); ok(m.length === 2 && m.some((e) => is(e, h, 0, 0.9)), 'đường thẳng tiếp tuyến với parabol: gộp riêng từng đường', js(m)); }
+    { // cung tròn (R = 2f) tiếp tuyến với parabol ở đỉnh: mỗi đường gộp riêng
+      const R = 100, C = (a, b, j) => { const w = Math.cos((b - a) / 2), q = (t, r) => P(r * Math.sin(t), R - r * Math.cos(t)); return { type: 'spline', ...A, deg: 2, knots: [0, 0, 0, 1, 1, 1], ctrl: [q(a, R), q((a + b) / 2, R / w), q(b, R)], w: [1, w * j, j * j] }; };
+      m = go([C(-1.2, -0.7, 1), C(-0.7, 0, 1.4), S(0, 0.4), S(0.4, 1)]); ok(m.length === 2 && m.some((e) => is(e, h, 0, 1)) && m.some((e) => { const f = sf(e); return [0, 0.2, 0.5, 0.9, 1].every((x) => Math.abs(G.dist(f(x), P(0, R)) - R) < 1e-6); }), 'cung tròn tiếp tuyến với parabol: gộp riêng từng đường', js(m)); }
+    { // spline bậc ba, toạ độ làm tròn 0,001: ghép theo dung sai 0,01
+      let sum = 0, worst = 0; const r3 = (q) => P(Math.round(q.x * 1e3) / 1e3, Math.round(q.y * 1e3) / 1e3);
+      for (const h of [cv(false, 50, 0, P(500, -700), 1), cv(false, 300, 0, P(0, 0), 3), cv(true, 80, 50, P(100, 9), 2)]) { const w = 0.05, L = Array.from({ length: 24 }, (_, i) => { const a = -0.6 + i * w, d = (t) => { const p = at(h, t + 1e-4), q = at(h, t - 1e-4); return P((p.x - q.x) / 2e-4 * w / 3, (p.y - q.y) / 2e-4 * w / 3); }, p = at(h, a), q = at(h, a + w), u = d(a), v = d(a + w); return { type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: [p, P(p.x + u.x, p.y + u.y), P(q.x - v.x, q.y - v.y), q].map(r3) }; }); const M = go(L, { tol: 0.01 }); sum += M.length; for (const e of M) { const f = sf(e); for (let i = 0; i <= 200; i++) worst = Math.max(worst, off(h, f(i / 200))); } }
+      ok(sum === 3 && worst < 0.011, 'toạ độ làm tròn, dung sai 0,01: mỗi bộ còn một spline', js([sum, worst])); }
+    { const d = new CAD.Doc(); CAD.curDoc = d; d.add(S(0, 0.5)); const b = d.add(S(0.5, 1)); d.add({ type: 'hatch', ...A, pat: 'SOLID', loops: [], assoc: { src: [b.id] } }); const r = K.run(d.model.filter((e) => e.type === 'spline'), {}, d); ok(!r.del.length && !r.set.length && !r.add.length, 'spline đang là biên mặt cắt: giữ nguyên', js(r)); }
+    { const d = new CAD.Doc(); CAD.curDoc = d; d.add(S(0, 0.5)); d.add(S(0.5, 1)); run(d, '-OVERKILL', [[1, 2], 'Done']); ok(d.model.length === 1 && is(d.model[0], h, 0, 1), 'lệnh -OVERKILL'); d.undo(); ok(d.model.length === 2, 'hoàn tác'); }
+    // Ngẫu nhiên: đối chiếu với phép hợp các khoảng. Mảnh thoải có thể gộp thành cung tròn trong dung sai, đầu cung khi đó xê dịch dọc đường vài phần triệu
+    let sd = +process.env.CQ_SEED || 112, bad = 0, why = '', n0 = 0, n1 = 0; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), N = +process.env.CQ_N || 400;
+    for (let t = 0; t < N; t++) {
+      const R = 10 * Math.pow(10, rnd() * 3), h = cv(rnd() < 0.5, R, R * (0.2 + rnd() * 2), P((rnd() - 0.5) * 2e4, (rnd() - 0.5) * 2e4), rnd() * 6.3), u = 0.12 * Math.pow(10, -rnd() * 1.5), t0 = (rnd() - 0.6) * 2, on = Array(24).fill(false), L = [], n = 2 + ri(8);
+      for (let i = 0; i < n; i++) { const a = ri(20), w = 1 + ri(4); for (let j = a; j < a + w; j++) on[j] = true; const s = sg(h, t0 + a * u, t0 + (a + w) * u); L.push(rnd() < 0.5 ? rv(s) : s); }
+      const runs = on.map((x, i) => (x && !on[i - 1] ? [i, on.indexOf(false, i) < 0 ? 24 : on.indexOf(false, i)] : null)).filter(Boolean), M = go(L); n0 += n; n1 += M.length;
+      if (M.length !== runs.length || !runs.every(([a, b]) => M.some((e) => is(e, h, t0 + a * u, t0 + b * u, 2e-6, 1e-5)))) { bad++; why = why || js([t, u, h, runs, M.length, M]); }
+    }
+    ok(!bad, `${N} bộ spline ngẫu nhiên trên parabol, hyperbol: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

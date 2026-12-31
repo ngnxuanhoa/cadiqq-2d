@@ -1,16 +1,19 @@
 //! OVERKILL (trước đây ở js/overkill.js): bỏ hình trùng, dọn đa tuyến, gộp đoạn thẳng, cung, cung elip chồng nhau hoặc nối tiếp.
 //! JS (js/overkill.js) đánh số khoá thuộc tính (chỉ đối tượng cùng khoá mới được so), gói hình, dựng lại đối tượng từ kết quả.
 //!
-//! Vùng nhập: dung sai, cờ (1 dọn đa tuyến, 2 chồng một phần, 4 nối tiếp, 8 giữ đa tuyến, 16 chỉ gồm spline: gộp các spline cùng nằm trên một đường thẳng, đường tròn, elip), số đối tượng; mỗi đối tượng:
+//! Vùng nhập: dung sai, cờ (1 dọn đa tuyến, 2 chồng một phần, 4 nối tiếp, 8 giữ đa tuyến, 16 chỉ gồm spline: gộp các spline cùng nằm trên một đường thẳng, đường tròn, elip, parabol, hyperbol), số đối tượng; mỗi đối tượng:
 //!   loại, khoá so trùng, khoá gộp, cờ (1 đang được liên kết: giữ nguyên, 2 nằm phẳng, 4 đa tuyến đã làm cong), tâm hộp bao x, y (NaN: không có), rồi hình:
 //!   0 đoạn: x1 y1 x2 y2 | 1 cung: x y r a1 a2 | 2 tròn: x y r | 3 elip: x y, trục lớn x y, tỉ lệ, t1, t2 | 4 đa tuyến: kín, n, (x y độ khum, bề rộng đầu, cuối)…
 //!   | 5 spline: bậc, số nút, nút…, số đỉnh, x y…, số trọng số, w…
 //! Vùng xuất: số trùng, số gộp, số bị xoá, chỉ số…, rồi các mục: việc (0 thay hình, 1 thêm đoạn/cung/tròn/elip, 2 thêm đa tuyến), chỉ số nguồn, loại, hình
 //!   (0 đoạn, 1 cung, 2 tròn, 3 elip như trên; 4 đa tuyến: kín, n, (đỉnh gốc hoặc -1, x, y, độ khum, bề rộng đầu, cuối, có đổi độ khum/bề rộng)…).
+//!   5 spline: như vùng nhập (đoạn parabol, hyperbol).
 //!   Loại có thể khác loại của đối tượng nguồn: spline hoặc cung elip gần tròn phải kéo dài theo đường mà nó nằm trên.
+use crate::cone::{Cone, Ends};
 use crate::geo::*;
 use crate::off::Uf;
-use crate::spl::{Rd, Sp};
+use crate::spl::{put, Rd, Sp};
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -172,7 +175,7 @@ impl Flat {
     }
 }
 /// Bình phương tối thiểu: mỗi hàng là hệ số và vế phải (phép quay Givens, không lập ma trận chuẩn nên không mất nửa số chữ số)
-fn lsq<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64)>) -> Option<[f64; N]> {
+pub fn lsq<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64)>) -> Option<[f64; N]> {
     let (mut r, mut z) = ([[0.0f64; N]; N], [0.0f64; N]);
     for (mut a, mut b) in rows { for i in 0..N {
         if a[i] == 0.0 { continue; } let h = hypot(r[i][i], a[i]); let (c, s) = (r[i][i] / h, a[i] / h);
@@ -181,13 +184,17 @@ fn lsq<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64)>) -> Option<[f
     let top = (0..N).map(|i| r[i][i].abs()).fold(0.0, f64::max); let mut x = [0.0; N];
     for i in (0..N).rev() { if !(r[i][i].abs() > top * 1e-14) { return None; } x[i] = (z[i] - (i + 1..N).map(|j| r[i][j] * x[j]).sum::<f64>()) / r[i][i]; } Some(x)
 }
-/// Elip khớp nhất với các điểm (điểm, trọng số). Trục toạ độ quay theo dây cung và co giãn theo độ vồng: cung thoải mấy cũng thành một parabol cân đối, hệ số không bị lẫn vào nhau.
-/// free: đủ năm ẩn; không thì ép phần không đo được (hệ số y²) theo elip gần tròn nhất, dùng khi cung thoải tới mức sai số làm nó thành hyperbol
-fn oval(q: &[(P, f64)], free: bool) -> Option<Sg> {
+/// Hệ trục theo dây cung của các điểm (điểm, trọng số), co giãn theo chiều dài và độ vồng → gốc, góc quay, hai tỉ lệ, các điểm (x, y, căn trọng số)
+pub fn frame(q: &[(P, f64)]) -> Option<(P, f64, f64, f64, Vec<(f64, f64, f64)>)> {
     let sw: f64 = q.iter().map(|q| q.1).sum(); let mean = |f: &dyn Fn(P) -> f64| q.iter().map(|q| f(q.0) * q.1).sum::<f64>() / sw; let o0 = q.first()?.0; let o = p(o0.x + mean(&|v| v.x - o0.x), o0.y + mean(&|v| v.y - o0.y));
     let (xx, xy, yy) = (mean(&|v| (v.x - o.x) * (v.x - o.x)), mean(&|v| (v.x - o.x) * (v.y - o.y)), mean(&|v| (v.y - o.y) * (v.y - o.y))); let t0 = atan2(2.0 * xy, xx - yy) / 2.0; let (u, v) = (cos(t0), sin(t0));
     let lx = |a: P| (a.x - o.x) * u + (a.y - o.y) * v; let ly = |a: P| (a.y - o.y) * u - (a.x - o.x) * v; let (sx, sy) = (mean(&|a| lx(a) * lx(a)).sqrt(), mean(&|a| ly(a) * ly(a)).sqrt()); if !(sx > 0.0 && sy > 0.0) { return None; }
-    let l: Vec<(f64, f64, f64)> = q.iter().map(|&(a, w)| (lx(a) / sx, ly(a) / sy, w.sqrt())).collect(); let iso = (sy / sx) * (sy / sx); let mut m: Option<[f64; 6]> = None;
+    let l: Vec<(f64, f64, f64)> = q.iter().map(|&(a, w)| (lx(a) / sx, ly(a) / sy, w.sqrt())).collect(); Some((o, t0, sx, sy, l))
+}
+/// Elip khớp nhất với các điểm (điểm, trọng số). Trục toạ độ quay theo dây cung và co giãn theo độ vồng: cung thoải mấy cũng thành một parabol cân đối, hệ số không bị lẫn vào nhau.
+/// free: đủ năm ẩn; không thì ép phần không đo được (hệ số y²) theo elip gần tròn nhất, dùng khi cung thoải tới mức sai số làm nó thành hyperbol
+fn oval(q: &[(P, f64)], free: bool) -> Option<Sg> {
+    let (o, t0, sx, sy, l) = frame(q)?; let (u, v) = (cos(t0), sin(t0)); let iso = (sy / sx) * (sy / sx); let mut m: Option<[f64; 6]> = None;
     // a x² + b xy + c y² + d x + e y + f = 0; các lượt sau chia cho độ dốc để sai số tính theo khoảng cách thật
     for _ in 0..4 {
         let g = |x: f64, y: f64, w: f64| m.map_or(w, |[a, b, c, d, e, _]| { let h = hypot((2.0 * a * x + b * y + d) / sx, (b * x + 2.0 * c * y + e) / sy); if h > 0.0 { w / (h * sy) } else { 0.0 } });
@@ -214,6 +221,10 @@ fn shallow(sp: &Sp, tol: f64) -> Option<(Flat, f64)> {
     let bow = bow(q).1; if !(bow > least(q, l, tol)) { return None; }
     let d = f.dev(q, tol)?; f.way(q, tol)?; if bow <= tol && d > bow * 0.2 { return None; } Some((f, bow))
 }
+/// Spline để tìm parabol, hyperbol chung: b hộp bao, a, z hai đầu, len dây cung, bow độ vồng (0: thẳng, kín hoặc không đo được), q điểm mẫu (chỉ tính khi cần)
+struct Open { e: usize, key: (u32, u64), fix: bool, b: [f64; 4], a: P, z: P, len: f64, bow: f64, q: OnceCell<Vec<P>>, done: bool }
+/// Parabol, hyperbol đã tìm được: các đầu đoạn xếp dọc đường (vị trí: cộng dồn khoảng cách, điểm)
+struct Curve { c: Cone, at: Vec<(f64, P)> }
 struct Rec { e: usize, pts: Vec<V>, changed: bool, closed: bool, segs: Vec<usize>, cut: bool }
 
 /// Hộp bao xếp theo dải (STR), mỗi nút 16 con: hỏi các hộp chạm q
@@ -238,7 +249,7 @@ impl Guest {
     fn may(&self, h: &Sg, tol: f64) -> bool { let Some(sp) = &self.sp else { return h.k == 1 }; let (u, v) = sp.dom(); (h.k == 0 || sp.p > 1) && [0.0, 0.37, 0.71, 1.0].iter().all(|f| off_line(h, sp.at(u + (v - u) * f)).0 <= tol) }
     fn put(&mut self, x: &mut Ctx, g: Sg) -> usize { self.done = true; if self.at == usize::MAX { self.at = x.s.len(); x.s.push(g); } else { x.s[self.at] = g; } self.at }
 }
-struct Ctx { tol: f64, part: bool, end: bool, keep: bool, s: Vec<Sg>, rec: Vec<Rec>, over: f64 }
+struct Ctx { tol: f64, part: bool, end: bool, keep: bool, s: Vec<Sg>, rec: Vec<Rec>, cur: Vec<Curve>, over: f64 }
 impl Ctx {
     fn lock(&self, i: usize) -> bool { let s = &self.s[i]; s.fix || (self.keep && s.rec.is_some()) }
     fn drop(&mut self, i: usize) { self.s[i].dead = true; if let Some(r) = self.s[i].rec { self.rec[r].cut = true; } self.over += 1.0; }
@@ -295,11 +306,12 @@ impl Ctx {
             }
         }
     }
-    /// Các spline cùng nằm trên một đường thẳng, đường tròn hoặc elip (tham số khác nhau nên không ghép được thành một spline): đưa về đoạn thẳng, cung để gộp. Đường dài xét trước, đường sau theo đúng tâm, trục của đường nó chạm
+    /// Các spline cùng nằm trên một đường thẳng, đường tròn, elip, parabol, hyperbol (tham số khác nhau nên không ghép được thành một spline): đưa về đoạn thẳng, cung để gộp. Đường dài xét trước, đường sau theo đúng tâm, trục của đường nó chạm
     fn conics(&mut self, es: &[Ent], end: bool) {
-        let tol = self.tol; let (mut l, mut sh): (Vec<(Sg, Sp)>, Vec<Shal>) = Default::default();
+        let tol = self.tol; let (mut l, mut sh, mut op): (Vec<(Sg, Sp)>, Vec<Shal>, Vec<Open>) = Default::default(); let s0 = self.s.len();
         for (i, e) in es.iter().enumerate() {
-            if e.ty != 5 || !e.flat { continue; } let Some(sp) = Rd(e.g, 0).sp() else { continue }; let line = straight(&sp, tol); let g = if line.is_some() { None } else { conic(&sp, tol) }; let own = |g: Sg| Sg { e: i, fix: e.pin, key: (e.ks, 0), ..g };
+            if e.ty != 5 || !e.flat { continue; } let Some(sp) = Rd(e.g, 0).sp() else { continue }; { let q = &sp.samples().1; let (a, z) = (q[0], q[q.len() - 1]); let (len, mut h) = if dist(a, z) > 4.0 * tol { bow(q) } else { (0.0, 0.0) }; if sp.p < 2 || !(h > least(q, len, tol)) { h = 0.0; } op.push(Open { e: i, key: (e.ks, 0), fix: e.pin, b: box_of(q), a, z, len, bow: h, q: OnceCell::new(), done: false }); }
+            let line = straight(&sp, tol); let g = if line.is_some() { None } else { conic(&sp, tol) }; let own = |g: Sg| Sg { e: i, fix: e.pin, key: (e.ks, 0), ..g };
             if g.as_ref().is_none_or(|g| g.k == 1 && g.w < 0.2) { if let Some((f, bow)) = shallow(&sp, tol) { let q = sp.samples().1.clone(); sh.push(Shal { e: i, key: (e.ks, 0), fix: e.pin, b: box_of(&q), bow, len: dist(q[0], q[q.len() - 1]), f: Some(f), line: line.map(own), done: false, q }); continue; } }
             // Cong ít mà không phải cung tròn: mảnh của một elip lớn; elip tính từ riêng nó không đủ chính xác để so với đường khác
             if line.is_none() && sp.p > 1 && g.as_ref().is_none_or(|g| g.k == 2) { let (a, b) = sp.dom(); let far = dist(sp.at(a), sp.at(b)) * 0.05; let h = Sg { a: sp.at(a), b: sp.at(b), ..Default::default() }; if h.len() > 4.0 * tol && [0.3, 0.5, 0.7].iter().all(|f| off_line(&h, sp.at(a + (b - a) * f)).0 <= far) {
@@ -307,13 +319,76 @@ impl Ctx {
             } }
             if let Some(g) = line.or(g) { l.push((own(g), sp)); }
         }
-        if l.len() + sh.len() < 2 { return; } l.sort_by(|a, b| cmp(b.0.len(), a.0.len())); let bb: Vec<[f64; 4]> = l.iter().map(|x| seg_box(&x.0)).collect(); let bx = Boxes::new(&bb); let s0 = self.s.len(); let mut hit = Vec::new();
+        if op.len() < 2 { return; } l.sort_by(|a, b| cmp(b.0.len(), a.0.len())); let bb: Vec<[f64; 4]> = l.iter().map(|x| seg_box(&x.0)).collect(); let bx = Boxes::new(&bb); let mut hit = Vec::new();
         for (i, (g, sp)) in l.into_iter().enumerate() {
             if g.k == 0 { self.s.push(g); continue; } let b = bb[i]; hit.clear(); bx.query([b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], &mut |j| if j < i { hit.push(j); }); hit.sort_unstable(); let mut r: Option<(f64, Sg)> = None;
             for &j in &hit { let h = &self.s[s0 + j]; if h.k == 0 || h.key != g.key || (h.fix && g.fix) { continue; } let Some((d, q)) = ride(h, &sp.samples().1, tol) else { continue }; let q = Sg { e: g.e, fix: g.fix, key: g.key, ..q }; if r.as_ref().is_none_or(|r| d < r.0) && self.meets(&q, h, end && !h.fix) { r = Some((d, q)); } }
             self.s.push(r.map_or(g, |r| r.1));
         }
-        if !sh.is_empty() { self.shallows(sh, s0, end); }
+        if !sh.is_empty() { self.shallows(sh, s0, end); } self.opens(op, es, s0, end);
+    }
+    /// Hai spline đã được xếp vào cùng một đường thẳng, đường tròn, elip và chạm nhau
+    fn joined(&self, a: usize, b: usize, end: bool) -> bool {
+        if a == usize::MAX || b == usize::MAX { return false; } let (s, t, tol) = (&self.s[a], &self.s[b], self.tol); if s.k != t.k || s.key != t.key { return false; }
+        if s.k == 0 { return self.line_pair(s, t, false) || (end && self.line_pair(s, t, true)); } near(s.c, t.c, tol) && (s.r - t.r).abs() <= tol && (s.k == 1 || s.ell_same(t, tol)) && (self.arc_pair(s, t, false) || (end && self.arc_pair(s, t, true)))
+    }
+    /// Các spline cùng nằm trên một parabol, hyperbol: lan từ chỗ hai spline chạm nhau mà chưa về chung đường nào, tính lại đường qua cả nhóm khi nhóm dài ra (như family).
+    /// Chỉ nhận khi gom trọn từ hai nhóm cũ trở lên. Trong solve, mỗi đường mới là một trục số (đoạn thẳng, khoá riêng), vị trí là khoảng cách cộng dồn qua các đầu đoạn
+    fn opens(&mut self, mut l: Vec<Open>, es: &[Ent], s0: usize, end: bool) {
+        let tol = self.tol; l.sort_by(|a, b| cmp(b.len, a.len)); let bx = Boxes::new(&l.iter().map(|x| x.b).collect::<Vec<_>>()); let wide = |b: [f64; 4]| [b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol]; let mut hit: Vec<usize> = Vec::new();
+        let mut own = vec![usize::MAX; es.len()]; for i in s0..self.s.len() { own[self.s[i].e] = i; } let own: Vec<usize> = l.iter().map(|x| own[x.e]).collect();
+        fn pts<'a>(x: &'a Open, es: &[Ent]) -> &'a [P] { x.q.get_or_init(|| Rd(es[x.e].g, 0).sp().map_or(Vec::new(), |s| s.samples().1.clone())) }
+        let mut uf = Uf((0..l.len()).collect()); let mut seed = vec![false; l.len()];
+        for i in 0..l.len() {
+            hit.clear(); bx.query(wide(l[i].b), &mut |j| if j > i { hit.push(j); });
+            for &j in &hit {
+                let (x, y) = (&l[i], &l[j]); if x.key != y.key { continue; } if self.joined(own[i], own[j], end) { uf.join(i, j); continue; } if !(x.bow > 0.0 && y.bow > 0.0) || (x.fix && y.fix) || (seed[i] && seed[j]) { continue; }
+                // chạm đầu, hoặc một đầu của đường này nằm gần đường kia
+                let on = |q: P, y: &Open| { let b = wide(y.b); if q.x < b[0] || q.x > b[2] || q.y < b[1] || q.y > b[3] { return false; } pts(y, es).windows(2).any(|w| dist(q, lerp(w[0], w[1], seg_t(q, w[0], w[1]))) <= tol + 0.002 * y.len) };
+                if [x.a, x.z].iter().any(|&q| near(q, y.a, tol) || near(q, y.z, tol)) || on(y.a, x) || on(y.z, x) || on(x.a, y) || on(x.z, y) { seed[i] = true; seed[j] = true; }
+            }
+        }
+        if !seed.contains(&true) { return; } let mut size = vec![0usize; l.len()]; let root: Vec<usize> = (0..l.len()).map(|i| uf.find(i)).collect(); for &r in &root { size[r] += 1; } let mut seen = vec![0usize; l.len()];
+        for i0 in 0..l.len() {
+            if l[i0].done || !seed[i0] { continue; } let r = self.open_group(&l, es, i0, &bx, &mut seen, end); l[i0].done = true; let Some((m, r)) = r else { continue }; let Some((c, g)) = r else { for i in m { l[i].done = true; } continue };
+            // Chỉ lấy các nhóm cũ nằm trọn trong nhóm mới: không xé nhóm đã gộp được
+            let mut n: Map<usize, usize> = Default::default(); for &i in &m { *n.entry(root[i]).or_insert(0) += 1; } n.retain(|&r, k| *k == size[r]); if n.len() < 2 { continue; }
+            let m: Vec<(usize, Ends)> = m.into_iter().zip(g).filter(|x| n.contains_key(&root[x.0])).collect(); let mut at: Vec<(f64, P, usize)> = m.iter().enumerate().flat_map(|(k, x)| [(x.1.t0, x.1.p0, k * 2), (x.1.t1, x.1.p1, k * 2 + 1)]).collect(); at.sort_by(|a, b| cmp(a.0, b.0));
+            if c.spline(at[0].1, at[at.len() - 1].1, tol).is_none() { continue; } let mut pos = vec![0.0; at.len()]; let (mut w, mut last) = (0.0, at[0].1); for a in &mut at { w += dist(last, a.1); last = a.1; a.0 = w; pos[a.2] = w; }
+            self.cur.push(Curve { c, at: at.into_iter().map(|a| (a.0, a.1)).collect() }); let id = self.cur.len() as u64;
+            for (k, (i, _)) in m.into_iter().enumerate() { let x = &mut l[i]; x.done = true; if own[i] != usize::MAX { self.s[own[i]].off = true; } self.s.push(Sg { a: p(pos[k * 2], 0.0), b: p(pos[k * 2 + 1], 0.0), guest: true, fa: true, fb: true, e: x.e, fix: x.fix, key: (x.key.0, id), ..Default::default() }); }
+        }
+    }
+    /// Nhóm spline nối thành chuỗi từ i0 cùng nằm trên một conic → (các chỉ số, đường và hai đầu từng spline; None: rõ ràng là elip, để cho conics)
+    #[allow(clippy::type_complexity)]
+    fn open_group(&self, l: &[Open], es: &[Ent], i0: usize, bx: &Boxes, seen: &mut [usize], end: bool) -> Option<(Vec<usize>, Option<(Cone, Vec<Ends>)>)> {
+        let tol = self.tol; let part = self.part; let pts = |i: usize| -> &[P] { l[i].q.get_or_init(|| Rd(es[l[i].e].g, 0).sp().map_or(Vec::new(), |s| s.samples().1.clone())) }; let sit = |c: &Cone, i: usize| c.way(pts(i), tol.min(l[i].bow * 0.05));
+        let fit = |m: &[usize]| -> Option<(Cone, Vec<Ends>)> {
+            let mut q: Vec<(P, f64)> = Vec::new(); for &i in m { let x = pts(i); let n = x.len() - 1; for j in 0..=16 { q.push((x[n * j / 16], l[i].len)); } }
+            Cone::fit(&q).into_iter().flatten().find_map(|c| { let g: Option<Vec<Ends>> = m.iter().map(|&i| sit(&c, i)).collect(); g.map(|g| (c, g)) })
+        };
+        // Chồng nhau hoặc chạm đầu, xét theo vị trí dọc đường
+        let touch = |a: &Ends, b: &Ends, free: bool| { if !part && near(a.p0, b.p0, tol) && near(a.p1, b.p1, tol) { return true; } let (u, v) = (if a.t0 > b.t0 { (a.t0, a.p0) } else { (b.t0, b.p0) }, if a.t1 < b.t1 { (a.t1, a.p1) } else { (b.t1, b.p1) }); if dist(u.1, v.1) <= tol { end && free } else { part && v.0 > u.0 } };
+        let round = |c: &Cone, g: &[Ends]| { if !c.ell { return false; } let a = g.iter().min_by(|a, b| cmp(a.t0, b.t0)).unwrap().p0; let b = g.iter().max_by(|a, b| cmp(a.t1, b.t1)).unwrap().p1; c.arc(a, b).is_none_or(|r| r.1 < 0.6) };
+        let add = |a: [f64; 4], b: [f64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]; let diag = |b: [f64; 4]| hypot(b[2] - b[0], b[3] - b[1]); let stamp = i0 + 1; seen[i0] = stamp;
+        let mut m = vec![i0]; let (mut c, mut g) = fit(&m)?; if round(&c, &g) { return None; } let mut b = l[i0].b; let mut done = diag(b); let mut hit: Vec<usize> = Vec::new();
+        for _ in 0..4 {
+            let (n0, mut n, mut left) = (m.len(), 0, false);
+            while n < m.len() {
+                let j = m[n]; hit.clear(); let w = l[j].b; bx.query([w[0] - tol, w[1] - tol, w[2] + tol, w[3] + tol], &mut |i| if !l[i].done && l[i].bow > 0.0 && seen[i] != stamp { hit.push(i); }); hit.sort_unstable();
+                for &i in &hit {
+                    let x = &l[i]; if x.key != l[j].key || (x.fix && l[j].fix) { continue; } let free = !x.fix && !l[j].fix; let all = add(b, x.b); let mut r = sit(&c, i).filter(|q| touch(q, &g[n], free)); let far = diag(all);
+                    if far > done * if r.is_some() { 1.5 } else { 1.05 } && (r.is_some() || [x.a, x.z].iter().all(|&q| c.at(q).0 <= far * 0.02)) {
+                        m.push(i); if let Some((c1, mut g1)) = fit(&m) { let q = g1.pop().unwrap(); if touch(&q, &g1[n], free) { c = c1; g = g1; r = Some(q); done = far; } } m.pop();
+                        if r.is_some() && round(&c, &g) { return Some((m, None)); }
+                    }
+                    if let Some(q) = r { seen[i] = stamp; m.push(i); g.push(q); b = all; } else { left = true; }
+                }
+                n += 1;
+            }
+            if m.len() > n0 { if let Some((c1, g1)) = fit(&m) { c = c1; g = g1; done = diag(b); if round(&c, &g) { return Some((m, None)); } } } if !left || m.len() == n0 { break; }
+        }
+        if m.len() < 2 { None } else { Some((m, Some((c, g)))) }
     }
     /// Các spline thoải nối thành chuỗi từ spline i0 cùng nằm trên một elip → (chỉ số, đoạn trên elip đó). Elip tính lại từ mọi đường của nhóm khi nhóm dài ra hoặc khi đường kế tiếp lệch
     fn family(&self, l: &[Shal], i0: usize, bx: &Boxes, seen: &mut [usize], end: bool) -> Option<Vec<(usize, Sg)>> {
@@ -521,7 +596,7 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
     }
     let dup = list.len();
     // 2. dọn từng đa tuyến, tách mọi thứ thành đoạn, cung
-    let mut x = Ctx { tol, part: fl & 2 != 0, end: fl & 4 != 0, keep: fl & 8 != 0, s: Vec::new(), rec: Vec::new(), over: 0.0 }; let mut uniq = 0u64;
+    let mut x = Ctx { tol, part: fl & 2 != 0, end: fl & 4 != 0, keep: fl & 8 != 0, s: Vec::new(), rec: Vec::new(), cur: Vec::new(), over: 0.0 }; let mut uniq = 0u64;
     for (i, e) in es.iter().enumerate() {
         if gone[i] || !e.flat { continue; } let g = e.g; let o = Sg { e: i, fix: e.pin, key: (e.ks, 0), fa: true, fb: true, ..Default::default() };
         match e.ty {
@@ -551,6 +626,9 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
         if s.rec.is_some() { continue; } if s.dead { if !s.made { list.push(s.e); } continue; } if !s.made && !s.md { continue; }
         if s.made && s.w0 > 0.0 && s.w0 == s.w1 { // có bề rộng: giữ là đa tuyến
             let at = |a: f64| V { p: p(s.c.x + s.r * cos(a), s.c.y + s.r * sin(a)), b: 1.0, w0: 0.0, w1: 0.0, src: -1.0, ch: true }; let mut l = if s.circle { [at(0.0), at(PI)] } else { s.vtx() }; for v in &mut l { v.w0 = s.w0; v.w1 = s.w0; } put_pl(&mut it, 1.0, s.e, s.circle, &l); continue;
+        }
+        if s.k == 0 && fl & 16 != 0 && s.key.1 > 0 { // đoạn parabol, hyperbol
+            let c = &x.cur[s.key.1 as usize - 1]; let q = |v: f64| c.at[c.at.partition_point(|a| a.0 < v).min(c.at.len() - 1)].1; if let Some(sp) = c.c.spline(q(s.a.x.min(s.b.x)), q(s.a.x.max(s.b.x)), tol) { it.extend([s.made as u8 as f64, s.e as f64, 5.0]); put(&mut it, &sp); } continue;
         }
         it.extend([s.made as u8 as f64, s.e as f64]); let sh = if s.mf { PI } else { 0.0 };
         match s.k { 0 => it.extend([0.0, s.a.x, s.a.y, s.b.x, s.b.y]), 2 => { let k = if s.mf { -1.0 } else { 1.0 }; it.extend([3.0, s.c.x, s.c.y, s.maj.x * k, s.maj.y * k, s.q / s.r]); it.extend(if s.w >= TAU - 1e-9 { [0.0, TAU] } else { [norm_ang(s.s - sh), norm_ang(s.s + s.w - sh)] }); } _ if s.circle => it.extend([2.0, s.c.x, s.c.y, s.r]), _ => it.extend([1.0, s.c.x, s.c.y, s.r, norm_ang(s.s), norm_ang(s.s + s.w)]) }
