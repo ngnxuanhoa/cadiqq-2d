@@ -2,7 +2,7 @@
    ở đây: khoá thuộc tính, gói và dựng lại đối tượng, so các loại không phải đường nét (chữ, khối…), ghép spline gọi CAD.Curves.uniteAll (spl.rs).
    Quy tắc đo từ AutoCAD 2027: đoạn nằm trọn trong đoạn khác thì bỏ; chồng một phần thì kéo dài đoạn bắt đầu trước (cạnh giữa của đa tuyến:
    tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn); spline cùng một đường ghép lại thành một.
-   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó; các spline cùng nằm trên một đường thẳng, đường tròn, elip mà không nối được theo đỉnh điều khiển (kể cả mảnh rất thoải của một cung, một elip lớn), parabol, hyperbol thì gộp như đoạn thẳng, cung rồi dựng lại thành spline (AutoCAD không gộp khác loại). */
+   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó; các spline cùng nằm trên một đường thẳng, đường tròn, elip mà không nối được theo đỉnh điều khiển (kể cả mảnh rất thoải của một cung, một elip lớn), parabol, hyperbol thì gộp như đoạn thẳng, cung rồi dựng lại thành spline; spline tự do nối tiếp nhau trên cùng một đường nhưng khác tham số thì kéo dài đường này phủ lên đường kia (AutoCAD không gộp khác loại). */
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E, TAU = G.TAU;
@@ -82,7 +82,14 @@
         R = call('ovk_run', L); m = R.length; i = 3 + R[2]; res.over += R[1]; for (let k = 3; k < i; k++) gone.add(W[R[k]].id); build(W, true); const drop = (id) => gone.has(id) || turned.has(id); res.set = res.set.filter(([id]) => !drop(id));
       }
     }
-    res.del = [...gone]; res.set.push(...set); return res;
+    res.set.push(...set);
+    /* Sau cùng: các spline tự do nối tiếp nhau trên cùng một đường nhưng khác tham số. Đường vừa dài ra có thể chồng lên đường khác nên xét lại cả hai cách */
+    if (o.end) for (let n = 0; n < 6; n++) {
+      const now = new Map(src.map((e) => [e.id, e])); for (const [id, e] of res.set) now.set(id, Object.assign(e, { id })); const F = [...now.values()].filter((e) => e.type === 'spline' && !gone.has(e.id) && flatZ(e)); if (F.length < 2) break;
+      const free = n % 2 === 0, r = CAD.Curves.uniteAll(F.map((e) => ({ s: e, key: num('spline|' + propKey(e, ign, SPG)), fix: pin.has(e.id) })), tol, !free && o.part, free ? 2 : 1), ch = new Set(r.set.map(([k]) => F[k].id)); if (!r.over) break;
+      res.over += r.over; for (const k of r.del) gone.add(F[k].id); res.set = res.set.filter(([id]) => !gone.has(id) && !ch.has(id)); for (const [k, s] of r.set) { const g = E.clone(F[k]); for (const q of SPG) delete g[q]; res.set.push([g.id, Object.assign(g, s)]); }
+    }
+    res.del = [...gone]; return res;
   }
   /** Áp kết quả vào bản vẽ (gọi trong commit) */
   function apply(doc, r) { for (const [id, e] of r.set) { const x = doc.get(id); if (!x) continue; if (doc.touch) doc.touch(x); for (const k of Object.keys(x)) if (!(k in e)) delete x[k]; Object.assign(x, e, { id }); } if (r.del.length) doc.remove(r.del); for (const e of r.add) doc.add(e, true); doc.emit('change'); }

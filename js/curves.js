@@ -425,9 +425,9 @@
     dropFit(e); delete e.w; delete e.closed; delete e.periodic; e.deg = r.deg; e.knots = r.knots; e.ctrl = r.ctrl; if (r.w) e.w = r.w; return true;
   }
   /* ================= JOIN thành spline, BLEND ================= */
-  /** OVERKILL: các spline nằm trên cùng một đường. L: [{ s, key: số, fix }]; → { over, del: [chỉ số], set: [[chỉ số, spline mới]] } */
+  /** OVERKILL: các spline nằm trên cùng một đường. L: [{ s, key: số, fix }]; end = 2: chỉ ghép các spline tự do nối tiếp nhau khác tham số → { over, del: [chỉ số], set: [[chỉ số, spline mới]] } */
   function uniteAll(L, tol, part, end) {
-    const N = [8, tol, part ? 1 : 0, end ? 1 : 0, L.length]; for (const x of L) { N.push(x.key, x.fix ? 1 : 0); pack(N, x.s); } const R = call(N), out = { over: R[0] || 0, del: [], set: [] }; let i = 2;
+    const N = [8, tol, part ? 1 : 0, +end, L.length]; for (const x of L) { N.push(x.key, x.fix ? 1 : 0); pack(N, x.s); } const R = call(N), out = { over: R[0] || 0, del: [], set: [] }; let i = 2;
     for (let k = R[1] || 0; k--;) { const j = R[i++]; if (!R[i++]) { out.del.push(j); continue; } const u = unpack(R, i); i = u.i; out.set.push([j, u.s]); } return out;
   }
   /** Gói đường hở e thành các mảnh nối tiếp để dựng NURBS; false: không phải đường hở */

@@ -6269,6 +6269,55 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!bad, `${N} bộ spline ngẫu nhiên trên parabol, hyperbol: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
   }
+  // 1.6.113: OVERKILL ghép các spline tự do nối tiếp nhau trên cùng một đường khi khác tham số
+  {
+    console.log('— 1.6.113: OVERKILL spline tự do khác tham số');
+    const { G, E } = CAD, V = CAD.Curves, K = CAD.Overkill, P = (x, y) => ({ x, y }), A = { layer: '0' }, js = JSON.stringify;
+    let sd = +process.env.CQ_SEED || 113; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n);
+    // Đường mẹ: spline tự do n nhịp, tham số 0…n; rat: có trọng số
+    const mother = (deg, n, rat, R = 100, c = P(0, 0)) => { const knots = [...Array(deg).fill(0), ...Array.from({ length: n + 1 }, (_, i) => i), ...Array(deg).fill(n)], m = n + deg, ctrl = Array.from({ length: m }, (_, i) => P(c.x + i * R * 0.5, c.y + (rnd() - 0.5) * 2 * R)), e = { type: 'spline', ...A, deg, knots, ctrl }; if (rat) e.w = ctrl.map(() => 0.6 + rnd()); return e; };
+    const sub = (e, a, b) => { const [u, v] = V.sDom(e); return a <= u && b >= v ? E.clone(e) : Object.assign({ type: 'spline', ...A }, V.subSpline(e, a, b)); }, dress = (e, s) => { const o = { type: 'spline', ...A, deg: s.deg, knots: s.knots, ctrl: s.ctrl }; if (s.w) o.w = s.w; return o; };
+    // Đổi tham số, hình giữ nguyên: 1 phân tuyến tính (hệ số k), 2 nâng bậc, 3 bậc hai (một nhịp, bậc tăng gấp đôi), 4 chia tỉ lệ tham số
+    const mob = (e, k) => { const [u, v] = V.sDom(e), s = e.knots.map((x) => { const t = (x - u) / (v - u); return k * t / (1 + (k - 1) * t); }), w = e.ctrl.map((_, i) => { let m = e.w ? e.w[i] : 1; for (let j = 1; j <= e.deg; j++) m *= k - (k - 1) * s[i + j]; return m; }); return dress(e, { deg: e.deg, knots: s, ctrl: e.ctrl, w }); };
+    const quad = (e, c) => { // t = s + c·s(1 − s): đỉnh Bézier bậc 2p giải từ 2p + 1 điểm (dạng thuần nhất)
+      const [u, v] = V.sDom(e), p = e.deg * 2, B = (n, i, s) => { let b = 1; for (let j = 1; j <= i; j++) b = b * (n - j + 1) / j; return b * s ** i * (1 - s) ** (n - i); }, M = Array.from({ length: p + 1 }, (_, r) => { const s = (1 - Math.cos(Math.PI * r / p)) / 2, t = s + c * s * (1 - s), w = e.ctrl.reduce((m, _, i) => m + B(e.deg, i, t) * (e.w ? e.w[i] : 1), 0), q = V.sPt(e, u + (v - u) * t); return [...Array.from({ length: p + 1 }, (_, i) => B(p, i, s)), q.x * w, q.y * w, w]; });
+      for (let i = 0; i <= p; i++) { let k = i; for (let r = i; r <= p; r++) if (Math.abs(M[r][i]) > Math.abs(M[k][i])) k = r; [M[i], M[k]] = [M[k], M[i]]; for (let r = 0; r <= p; r++) if (r !== i) { const f = M[r][i] / M[i][i]; for (let z = i; z < p + 4; z++) M[r][z] -= f * M[i][z]; } }
+      const h = M.map((r, i) => [r[p + 1] / r[i], r[p + 2] / r[i], r[p + 3] / r[i]]), o = { deg: p, knots: [...Array(p + 1).fill(0), ...Array(p + 1).fill(1)], ctrl: h.map((q) => P(q[0] / q[2], q[1] / q[2])) }; if (e.w) o.w = h.map((q) => q[2]); return dress(e, o); };
+    const one = (e) => e.ctrl.length === e.deg + 1, re = (e, kind, z = rnd()) => (kind === 1 ? mob(e, 0.4 + z * 2) : kind === 2 ? dress(e, V.elevate(e)) : kind === 3 ? (one(e) ? quad(e, z * 1.4 - 0.7) : mob(e, 0.4 + z * 2)) : kind === 4 ? dress(e, { ...e, knots: e.knots.map((x) => x * (1 + z * 5) - 3) }) : e), rv = (e) => dress(e, V.reverseSpline(e));
+    const go = (L, o) => { const d = new CAD.Doc(); CAD.curDoc = d; L.forEach((e) => d.add(E.clone(e))); K.apply(d, K.run([...d.model], o, d)); return d.model; };
+    // e có đúng là đoạn [a, b] của đường mẹ g: hai đầu, mọi điểm nằm trên đường, chạy hết đường
+    const dev = (g, q) => G.dist(q, V.sPt(g, V.sParam(g, q))), is = (e, g, a, b, t = 2e-6) => { if (e.type !== 'spline') return false; const [u, v] = V.sDom(e), f = (x) => V.sPt(e, u + (v - u) * x), p = V.sPt(g, a), q = V.sPt(g, b), r = f(0), s = f(1); if (Math.min(Math.max(G.dist(r, p), G.dist(s, q)), Math.max(G.dist(r, q), G.dist(s, p))) > t) return false; for (let i = 0; i <= 60; i++) if (dev(g, f(i / 60)) > t || dev(e, V.sPt(g, a + (b - a) * i / 60)) > t) return false; return true; };
+    let m;
+    for (const [n, deg, sp, rat] of [['bậc ba một nhịp', 3, 1, 0], ['bậc ba nhiều nhịp', 3, 6, 0], ['bậc ba có trọng số', 3, 5, 1], ['bậc bốn', 4, 3, 0], ['bậc năm có trọng số', 5, 3, 1], ['bậc hai có trọng số, nhiều nhịp', 2, 5, 1]]) {
+      const g = mother(deg, sp, rat), at = (f) => f * sp, S = (a, b, k, z) => re(sub(g, at(a), at(b)), k, z), ck = (L, a, b, what) => { m = go(L); ok(m.length === 1 && is(m[0], g, at(a), at(b)), n + ': ' + what, js(m)); return m; };
+      ck([S(0.05, 0.47, 0), S(0.47, 0.96, 1)], 0.05, 0.96, 'đổi tham số phân tuyến tính'); ok(m[0].ctrl.length <= sp + deg, n + ': không để lại nút thừa', m[0].ctrl.length);
+      ck([S(0.05, 0.47, 1, 0.1), rv(S(0.47, 0.96, 1, 0.9))], 0.05, 0.96, 'cả hai đổi tham số, ngược chiều'); ck([S(0.05, 0.47, 2), S(0.47, 0.96, 1)], 0.05, 0.96, 'khác bậc, khác tham số'); ck([S(0.05, 0.47, 1), S(0.3, 0.96, 0)], 0.05, 0.96, 'chồng một phần');
+      if (sp === 1) { ck([S(0.05, 0.47, 0), S(0.47, 0.96, 3)], 0.05, 0.96, 'đổi tham số bậc hai'); ok(m[0].deg === deg && m[0].ctrl.length === deg + 1, n + ': về lại một nhịp, bậc thấp', js(m)); ck([S(0, 0.2, 3, 0.1), S(0.2, 0.5, 3, 0.9), S(0.5, 0.6, 1), S(0.6, 1, 3, 0.7)], 0, 1, 'chuỗi bốn mảnh'); }
+      else { const L = (x) => re(sub(g, x, Math.ceil(x)), 3, 0.2); m = go([sub(g, 0, 1.4), L(1.4)]); ok(m.length === 1 && is(m[0], g, 0, 2), n + ': mảnh cuối đổi tham số bậc hai', js(m)); }
+      { const M = go(m); ok(js(M.map((e) => e.ctrl)) === js(m.map((e) => e.ctrl)), n + ': chạy lại không đổi'); }
+      m = go([S(0.05, 0.47, 0), { ...S(0.47, 0.96, 1), color: 1 }]); ok(m.length === 2, n + ': khác màu'); m = go([S(0.05, 0.47, 0), S(0.47, 0.96, 1)], { end: false }); ok(m.length === 2, n + ': tắt gộp nối tiếp'); m = go([S(0.05, 0.4, 0), S(0.47, 0.96, 1)]); ok(m.length === 2, n + ': rời nhau');
+    }
+    { // hai đường khác nhau nối trơn: cùng tiếp tuyến, có khi cùng độ cong; góc gãy
+      const B = (c) => ({ type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: c }), a = B([P(0, 0), P(10, 25), P(30, 30), P(50, 20)]), nx = (f, k, e) => B([P(50, 20), P(50 + 20 * f, 20 - 10 * f), P(50 + 40 * f + k * e.x, 20 - 20 * f + k * e.y), P(120, -30)]);
+      m = go([a, nx(1, 1, P(0, 7))]); ok(m.length === 2, 'nối trơn cùng tiếp tuyến, khác độ cong: để nguyên', js(m)); m = go([a, B([P(50, 20), P(60, 50), P(80, 60), P(120, 0)])]); ok(m.length === 2, 'góc gãy: để nguyên');
+      // cùng độ cong ở chỗ nối (đạo hàm bậc hai khớp sau khi đổi tham số) nhưng là đường khác: đỉnh thứ ba lệch dọc tiếp tuyến
+      const d1 = P(20, -10), d2 = P(a.ctrl[3].x - 2 * a.ctrl[2].x + a.ctrl[1].x, a.ctrl[3].y - 2 * a.ctrl[2].y + a.ctrl[1].y), z = B([P(50, 20), P(50 + d1.x, 20 + d1.y), P(50 + 2 * d1.x + d2.x + 0.5 * d1.x, 20 + 2 * d1.y + d2.y + 0.5 * d1.y), P(130, -60)]); m = go([a, z]); ok(m.length === 2, 'nối trơn cùng độ cong nhưng khác đường: để nguyên', js(m));
+      const L = (x, y) => B([0, 0.2, 0.7, 1].map((t) => P(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t))); m = go([L(P(10, 40), P(50, 20)), B([P(50, 20), P(70, 10), P(90, 0), P(120, 15)])]); ok(m.length === 2, 'đoạn thẳng rồi tới đường cong: để nguyên', js(m)); }
+    { const g = mother(3, 1), a = sub(g, 0, 0.4), b = mob(sub(g, 0.4, 1), 1.8); m = go([{ ...a, color: 3, lw: 0.5 }, { ...b, color: 3, lw: 0.5 }]); ok(m.length === 1 && m[0].color === 3 && m[0].lw === 0.5, 'giữ màu, nét');
+      let d = new CAD.Doc(); CAD.curDoc = d; d.add(E.clone(a)); const x = d.add(E.clone(b)); d.add({ type: 'hatch', ...A, pat: 'SOLID', loops: [], assoc: { src: [x.id] } }); const r = K.run(d.model.filter((e) => e.type === 'spline'), {}, d); ok(!r.del.length && !r.set.length && !r.add.length, 'spline đang là biên mặt cắt: giữ nguyên', js(r));
+      d = new CAD.Doc(); CAD.curDoc = d; d.add(E.clone(a)); d.add(E.clone(b)); run(d, '-OVERKILL', [[1, 2], 'Done']); ok(d.model.length === 1 && is(d.model[0], g, 0, 1), 'lệnh -OVERKILL'); d.undo(); ok(d.model.length === 2, 'hoàn tác'); }
+    { // toạ độ làm tròn 0,00001, dung sai 0,001
+      let sum = 0, worst = 0; const r3 = (q) => P(Math.round(q.x * 1e5) / 1e5, Math.round(q.y * 1e5) / 1e5); for (let t = 0; t < 10; t++) { const g = mother(3, 1), L = [mob(sub(g, 0, 0.35), 1.6), sub(g, 0.35, 0.7), mob(sub(g, 0.7, 1), 0.6)].map((e) => ({ ...e, ctrl: e.ctrl.map(r3) })), M = go(L, { tol: 0.001 }); sum += M.length; for (const e of M) { const [u, v] = V.sDom(e); for (let i = 0; i <= 60; i++) worst = Math.max(worst, dev(g, V.sPt(e, u + (v - u) * i / 60))); } } ok(sum === 10 && worst < 0.002, 'toạ độ làm tròn, dung sai 0,001: mỗi bộ còn một spline', js([sum, worst])); }
+    // Ngẫu nhiên: các khoảng trên một đường mẹ, mỗi mảnh đổi tham số một kiểu; đối chiếu với phép hợp các khoảng
+    let bad = 0, why = '', n0 = 0, n1 = 0; const N = +process.env.CQ_N || 150;
+    for (let t = 0; t < N; t++) {
+      const deg = 3 + ri(3), sp = 1 + ri(4), g = mother(deg, sp, rnd() < 0.5, 5 * 10 ** (rnd() * 2), P((rnd() - 0.5) * 2e4, (rnd() - 0.5) * 2e4)), M0 = 12, at = (i) => Math.min(sp, Math.max(0, (i + (i % M0 ? 0.137 : 0)) * sp / M0)), on = Array(M0).fill(false), L = [], n = 2 + ri(5);
+      for (let i = 0; i < n; i++) { const a = ri(M0 - 1), b = Math.min(M0, a + 1 + ri(5)); for (let j = a; j < b; j++) on[j] = true; const s = re(sub(g, at(a), at(b)), ri(5), 0.25 + rnd() / 2); L.push(rnd() < 0.5 ? rv(s) : s); }
+      const runs = on.map((x, i) => (x && !on[i - 1] ? [i, on.indexOf(false, i) < 0 ? M0 : on.indexOf(false, i)] : null)).filter(Boolean), M = go(L); n0 += n; n1 += M.length;
+      if (M.length !== runs.length || !runs.every(([a, b]) => M.some((e) => is(e, g, at(a), at(b), 5e-6)))) { bad++; why = why || js([t, deg, sp, !!g.w, runs, M.length, M.map((e) => [e.deg, e.ctrl.length, V.sPt(e, V.sDom(e)[0]), V.sPt(e, V.sDom(e)[1])])]); }
+    }
+    ok(!bad, `${N} bộ spline tự do ngẫu nhiên, khác tham số: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

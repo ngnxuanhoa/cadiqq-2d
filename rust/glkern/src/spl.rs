@@ -6,19 +6,20 @@ use crate::fitc::{self, Raw};
 pub use crate::fitc::{eq, len};
 use crate::geo::*;
 use crate::ovk::Boxes;
+use crate::same::carry;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
 const MAXDEG: usize = 63;
 #[derive(Clone, Default)]
 pub struct Sp { pub p: usize, pub k: Vec<f64>, pub c: Vec<P>, pub w: Option<Vec<f64>>, smp: OnceCell<(Vec<f64>, Vec<P>)>, hd: OnceCell<Box<Sp>> }
-type H3 = [f64; 3];
+pub type H3 = [f64; 3];
 fn uniq(k: &[f64], ok: impl Fn(f64) -> bool) -> Vec<f64> { let mut o: Vec<f64> = Vec::new(); for &x in k { if ok(x) && o.last() != Some(&x) && !o.contains(&x) { o.push(x); } } o }
 
 impl Sp {
     pub fn new(p: usize, k: Vec<f64>, c: Vec<P>, w: Option<Vec<f64>>) -> Sp { Sp { p, k, c, w, ..Default::default() } }
-    fn from_h(p: usize, k: Vec<f64>, h: &[H3], w: bool) -> Sp { Sp::new(p, k, h.iter().map(|h| P { x: h[0] / h[2], y: h[1] / h[2] }).collect(), if w { Some(h.iter().map(|h| h[2]).collect()) } else { None }) }
-    fn h(&self) -> Vec<H3> { self.c.iter().enumerate().map(|(i, q)| { let w = self.wt(i); [q.x * w, q.y * w, w] }).collect() }
+    pub fn from_h(p: usize, k: Vec<f64>, h: &[H3], w: bool) -> Sp { Sp::new(p, k, h.iter().map(|h| P { x: h[0] / h[2], y: h[1] / h[2] }).collect(), if w { Some(h.iter().map(|h| h[2]).collect()) } else { None }) }
+    pub fn h(&self) -> Vec<H3> { self.c.iter().enumerate().map(|(i, q)| { let w = self.wt(i); [q.x * w, q.y * w, w] }).collect() }
     fn wt(&self, i: usize) -> f64 { self.w.as_ref().map_or(1.0, |w| w[i]) }
     pub fn dom(&self) -> (f64, f64) { (self.k[self.p], self.k[self.c.len()]) }
     fn span(&self, u: f64) -> usize { let (n, p, k) = (self.c.len(), self.p, &self.k); if u >= k[n] { let mut i = n - 1; while i > p && k[i] >= k[n] { i -= 1; } return i; } (p + k[p + 1..n].partition_point(|&x| u >= x)).min(n - 1) }
@@ -120,6 +121,12 @@ fn sp3(q: Raw) -> Sp { Sp::new(q.0, q.1, q.2, None) }
 fn fit(f: &[P], closed: bool) -> Option<(Sp, Vec<P>)> { let (s, f) = fitc::fit(f, closed)?; Some((sp3(s), f)) }
 fn acad(f: &[P], t0: Option<P>, t1: Option<P>, kp: u8, closed: bool) -> Option<(Sp, Vec<P>, bool)> { let (s, f, c) = fitc::acad(f, t0, t1, kp, closed)?; Some((sp3(s), f, c)) }
 
+/// Nối y vào cuối x, tốc độ tham số khớp nhau tại chỗ nối, rồi bỏ nút thừa → spline, số lần lặp còn lại của nút ở chỗ nối
+pub fn fuse(x: &Sp, y: &Sp, tol: f64) -> Option<(Sp, usize)> {
+    let (u, v) = (x.dom().1, y.dom().0); let f = len(y.d1(v)) / len(x.d1(u)); if !(f > 1e-9) || !f.is_finite() { return None; } let mut c = y.c.clone(); c[0] = x.c[x.c.len() - 1];
+    let w = if y.w.is_some() || x.w.is_some() { let r = x.wt(x.c.len() - 1) / y.wt(0); Some((0..c.len()).map(|i| y.wt(i) * r).collect()) } else { None }; let z = Sp::new(y.p, y.k.iter().map(|k| u + (k - v) * f).collect(), c, w);
+    let (mut s, m) = Sp::join(x, &z)?.drop_knot(u, tol.min(1e-3)); if s.w.as_ref().is_some_and(|w| w.iter().all(|q| (q / w[0] - 1.0).abs() < 1e-12)) { s.w = None; } Some((s, m))
+}
 enum Un { A, B, Ab, New(Sp) }
 /// Hai spline có nằm trên cùng một đường: a (b) nằm trọn trên b (a), trùng nhau, hoặc một spline phủ cả hai
 fn unite(a: &Sp, b: &Sp, tol: f64, part: bool, end: bool) -> Option<Un> {
@@ -127,29 +134,29 @@ fn unite(a: &Sp, b: &Sp, tol: f64, part: bool, end: bool) -> Option<Un> {
     let cover = |s: &Sp, u: f64, v: f64, t: &Sp| { let mut l = vec![u]; l.extend(uniq(&s.k, |z| z > u && z < v)); l.push(v); [0.5, 0.21, 0.79, 0.07, 0.35, 0.65, 0.93, 0.0].iter().all(|f| l.windows(2).all(|w| !(t.on(s.at(w[0] + (w[1] - w[0]) * f)).1 > tol))) && t.on(s.at(v)).1 <= tol }; // mọi điểm của s trong [u, v] nằm trên t
     let whole = |s: &Sp, t: &Sp| { let (u, v) = s.dom(); [u, v].iter().all(|&u| t.on(s.at(u)).1 <= tol) && cover(s, u, v, t) }; match (whole(&a, &b), whole(&b, &a)) { (true, true) => return Some(Un::Ab), (true, _) => return Some(Un::A), (_, true) => return Some(Un::B), _ => {} }
     if a.closed() || b.closed() { return None; } while a.p < b.p { a = a.elevate()?; } while b.p < a.p { b = b.elevate()?; }
-    let join = |x: &Sp, y: &Sp| { // nối y vào cuối x, tốc độ tham số khớp nhau tại chỗ nối, rồi bỏ nút thừa
-        let (u, v) = (x.dom().1, y.dom().0); let f = len(y.d1(v)) / len(x.d1(u)); if !(f > 1e-9) || !f.is_finite() { return None; } let mut c = y.c.clone(); c[0] = x.c[x.c.len() - 1];
-        let w = if y.w.is_some() || x.w.is_some() { let r = x.wt(x.c.len() - 1) / y.wt(0); Some((0..c.len()).map(|i| y.wt(i) * r).collect()) } else { None }; let z = Sp::new(y.p, y.k.iter().map(|k| u + (k - v) * f).collect(), c, w);
-        let (mut s, m) = Sp::join(x, &z)?.drop_knot(u, tol.min(1e-3)); if s.w.as_ref().is_some_and(|w| w.iter().all(|q| (q / w[0] - 1.0).abs() < 1e-12)) { s.w = None; } Some((s, m))
-    };
     let chord = |s: &Sp, u: f64, v: f64| { let (mut l, mut p) = (0.0, s.at(u)); for i in 1..=64 { let q = s.at(u + (v - u) * i as f64 / 64.0); l += dist(p, q); p = q; } l }; let r = b.rev();
     for (x, y) in [(&a, &b), (&a, &r), (&b, &a), (&r, &a)] {
-        let ((x0, x1), (y0, y1)) = (x.dom(), y.dom()); let (e1, s0) = (x.at(x1), y.at(y0)); if dist(e1, s0) <= tol { if !end { continue; } if let Some((s, m)) = join(x, y) { if m <= (x.p > 2) as usize { return Some(Un::New(s)); } } continue; }
+        let ((x0, x1), (y0, y1)) = (x.dom(), y.dom()); let (e1, s0) = (x.at(x1), y.at(y0)); if dist(e1, s0) <= tol { if !end { continue; } if let Some((s, m)) = fuse(x, y, tol) { if m <= (x.p > 2) as usize { return Some(Un::New(s)); } } continue; }
         if !part { continue; } let q = y.on(e1); if q.1 > tol || q.0 <= y0 { continue; } let r = x.on(s0); if r.1 > tol || r.0 >= x1 || !cover(y, y0, q.0, x) { continue; } let (l1, l2) = (chord(y, y0, q.0), chord(x, r.0, x1)); if !(l1 > 2.0 * tol) || (l1 - l2).abs() > 2.0 * tol + 2e-3 * l1 { continue; }
         let mut z = y1; { let c = y.on(x.at(x0)); if c.1 <= tol && c.0 > q.0 && c.0 < y1 && cover(y, c.0, y1, x) { z = c.0; } } // chồng ở cả hai đầu: khép kín
-        let Some((t, _)) = y.sub(q.0, z) else { continue }; let Some((mut s, _)) = join(x, &t) else { continue }; if z < y1 { let n = s.c.len(); s.c[n - 1] = s.c[0]; } return Some(Un::New(s));
+        let Some((t, _)) = y.sub(q.0, z) else { continue }; let Some((mut s, _)) = fuse(x, &t, tol) else { continue }; if z < y1 { let n = s.c.len(); s.c[n - 1] = s.c[0]; } return Some(Un::New(s));
     }
     None
 }
 
+/// Hai spline tự do nối tiếp nhau, khác tham số (same.rs)
+fn extend(a: &Sp, b: &Sp, tol: f64) -> Option<Un> { if a.closed() || b.closed() { return None; } carry(&a.plain()?, &b.plain()?, tol).map(Un::New) }
+
 struct It { key: f64, fix: bool, g: Sp, b: [f64; 4], md: bool, dead: bool }
 /// OVERKILL: bỏ spline nằm trọn trên spline khác, ghép các spline chồng một phần hoặc nối liền. Chỉ xét các spline cùng khoá
-fn over(l: &mut [It], tol: f64, part: bool, end: bool) -> f64 {
+/// free: chỉ ghép các spline tự do nối tiếp nhau mà khác tham số (same.rs), chạy sau khi đã ghép theo đỉnh điều khiển và theo đường conic
+fn over(l: &mut [It], tol: f64, part: bool, end: bool, free: bool) -> f64 {
     let mut n = 0.0; let touch = |a: &[f64; 4], b: &[f64; 4]| b[0] - tol <= a[2] && b[2] + tol >= a[0] && b[1] - tol <= a[3] && b[3] + tol >= a[1]; let mut ord: Vec<usize> = (0..l.len()).collect(); ord.sort_by(|&a, &b| cmp(l[a].key, l[b].key));
-    let may = |s: &It, t: &It| { // chung đường thì ít nhất hai đầu mút nằm trên đường kia (xét thô theo dây cung)
-        let on = |q: P, s: &It| { let b = &s.b; if q.x < b[0] - tol || q.x > b[2] + tol || q.y < b[1] - tol || q.y > b[3] + tol { return false; } let m = tol + 0.005 * hypot(b[2] - b[0], b[3] - b[1]); s.g.samples().1.windows(2).any(|w| dist(q, lerp(w[0], w[1], seg_t(q, w[0], w[1]))) <= m) };
+    let may = |s: &It, t: &It| { // chung đường thì ít nhất hai đầu mút nằm trên đường kia (xét thô theo dây cung; khung lấy từ điểm mẫu nên hụt một chút ở đỉnh đường cong)
+        let on = |q: P, s: &It| { let b = &s.b; let m = tol + 0.005 * hypot(b[2] - b[0], b[3] - b[1]); if q.x < b[0] - m || q.x > b[2] + m || q.y < b[1] - m || q.y > b[3] + m { return false; } s.g.samples().1.windows(2).any(|w| dist(q, lerp(w[0], w[1], seg_t(q, w[0], w[1]))) <= m) };
         let ends = |s: &It| { let p = &s.g.samples().1; [p[0], p[p.len() - 1]] }; ends(s).iter().filter(|&&q| on(q, t)).count() + ends(t).iter().filter(|&&q| on(q, s)).count() > 1
     };
+    let abut = |s: &It, t: &It| { let ends = |s: &It| { let p = &s.g.samples().1; [p[0], p[p.len() - 1]] }; ends(s).iter().any(|&a| ends(t).iter().any(|&b| dist(a, b) <= tol)) };
     let ks: Vec<f64> = l.iter().map(|s| s.key).collect();
     for q in ord.chunk_by(|&a, &b| ks[a] == ks[b]) {
         if q.len() < 2 { continue; } let bx = Boxes::new(&q.iter().map(|&i| l[i].b).collect::<Vec<_>>()); let mut grown: Vec<usize> = Vec::new(); // hộp đã lớn thêm sau khi ghép
@@ -157,7 +164,7 @@ fn over(l: &mut [It], tol: f64, part: bool, end: bool) -> f64 {
             'again: while !l[i].dead {
                 let b = l[i].b; let mut c: Vec<usize> = grown.iter().copied().filter(|&j| touch(&l[j].b, &b)).collect(); bx.query([b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], &mut |j| c.push(q[j])); c.sort_unstable(); c.dedup();
                 for j in c {
-                    if j == i || l[j].dead || l[i].dead { continue; } let (s, t) = (&l[i], &l[j]); if (s.fix && t.fix) || !may(s, t) { continue; } let free = !s.fix && !t.fix; let Some(r) = unite(&s.g, &t.g, tol, part && free, end && free) else { continue };
+                    if j == i || l[j].dead || l[i].dead { continue; } let (s, t) = (&l[i], &l[j]); if (s.fix && t.fix) || !(if free { abut(s, t) } else { may(s, t) }) { continue; } let both = !s.fix && !t.fix; let Some(r) = (if free { if both { extend(&s.g, &t.g, tol) } else { None } } else { unite(&s.g, &t.g, tol, part && both, end && both) }) else { continue };
                     let x = match r { Un::A | Un::B if !part => continue, Un::A => i, Un::B => j, Un::Ab => if s.fix { j } else if t.fix { i } else { i.max(j) }, Un::New(g) => { let (k, x) = (i.min(j), i.max(j)); l[x].dead = true; n += 1.0; let s = &mut l[k]; s.b = g.bbox(); s.g = g; s.md = true; if !grown.contains(&k) { grown.push(k); } continue 'again; } };
                     if l[x].fix { continue; } l[x].dead = true; n += 1.0; // đường i không đổi: các cặp đã xét vẫn không ghép được, xét tiếp cặp sau
                 }
@@ -189,7 +196,7 @@ pub type Cache = Vec<(Vec<f64>, Rc<Sp>)>;
 
 /// 1 tham số gần nhất (x, y, spline) → u | 2 đoạn con (u0, u1, spline) | 3 chèn nút (u, spline) | 4 nâng bậc (spline) | 5 nối (a, b)
 /// | 6 qua điểm (kín, điểm…) | 7 qua điểm như AutoCAD (kp, kín, có t0, x, y, có t1, x, y, điểm…): 2–7 → spline, kín, số điểm đi qua, x y…
-/// | 8 OVERKILL (tol, chồng một phần, nối tiếp, n, (khoá, giữ nguyên, spline)…) → số đã gộp, n, (chỉ số, 0 xoá | 1 thay bằng spline…)…
+/// | 8 OVERKILL (tol, chồng một phần, nối tiếp (2: chỉ ghép spline tự do nối tiếp, khác tham số), n, (khoá, giữ nguyên, spline)…) → số đã gộp, n, (chỉ số, 0 xoá | 1 thay bằng spline…)…
 pub fn run(inp: &[f64], out: &mut Vec<f64>, last: &mut Cache) { out.clear(); if go(inp, out, last).is_none() { out.clear(); } }
 fn go(inp: &[f64], out: &mut Vec<f64>, last: &mut Cache) -> Option<()> {
     let mut r = Rd(inp, 0); let op = r.n()? as u8;
@@ -202,8 +209,8 @@ fn go(inp: &[f64], out: &mut Vec<f64>, last: &mut Cache) -> Option<()> {
         6 => { let c = r.n()? != 0.0; let (s, f) = fit(&r.pts()?, c)?; let c = c && f.len() >= 3; (s, f, c) }
         7 => { let (kp, c, a, b) = (r.n()? as u8, r.n()? != 0.0, r.opt()?, r.opt()?); acad(&r.pts()?, a, b, kp, c)? }
         8 => {
-            let (tol, part, end, n) = (r.n()?, r.n()? != 0.0, r.n()? != 0.0, r.n()? as usize); let mut l = Vec::new(); for _ in 0..n { let (key, fix, g) = (r.n()?, r.n()? != 0.0, r.sp()?); let b = g.bbox(); l.push(It { key, fix, g, b, md: false, dead: false }); }
-            out.extend([over(&mut l, tol, part, end), 0.0]); for (i, s) in l.iter().enumerate() { if s.dead { out.extend([i as f64, 0.0]); } else if s.md { out.extend([i as f64, 1.0]); put(out, &s.g); } else { continue; } out[1] += 1.0; } return Some(());
+            let (tol, part, end, n) = (r.n()?, r.n()? != 0.0, r.n()?, r.n()? as usize); let mut l = Vec::new(); for _ in 0..n { let (key, fix, g) = (r.n()?, r.n()? != 0.0, r.sp()?); let b = g.bbox(); l.push(It { key, fix, g, b, md: false, dead: false }); }
+            out.extend([over(&mut l, tol, part, end != 0.0, end == 2.0), 0.0]); for (i, s) in l.iter().enumerate() { if s.dead { out.extend([i as f64, 0.0]); } else if s.md { out.extend([i as f64, 1.0]); put(out, &s.g); } else { continue; } out[1] += 1.0; } return Some(());
         }
         _ => return None,
     };
