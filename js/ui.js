@@ -1251,25 +1251,46 @@
       }, true]]);
     }
     /** BTABLE: bảng thuộc tính của khối đang sửa (cột: tham số, dòng: một bộ giá trị); dán được từ bảng tính */
-    /** Trình quản lý tham số: bảng tên, biểu thức, giá trị; thêm tham số người dùng, xoá; kiểm ngay khi gõ */
+    /** Trình quản lý tham số: bảng tên, biểu thức, giá trị, nhóm; lọc, chia theo nhóm hoặc loại; thêm tham số người dùng, xoá; kiểm ngay khi gõ */
     paramDialog() {
       const app = this.app, d = app.doc, C = CAD.Cons, cp = C.cpOf(d); if (!cp) return; const fm = (v) => (typeof v === 'number' ? G.fmt(v, 6) : String(v == null ? '' : v)), ed = !!d.edit;
-      const O = C.offCons(d), kind = (q) => { const c = (d.cons || []).concat(O ? O.cons : []).find((x) => C.isDim(x) && x.n === q.n); return c ? C.NAMES[c.k] : q.t === 'text' ? 'Chữ' : 'Người dùng'; };
-      const rows = cp.vars.map((q) => { const x = q.x || fm(q.v); return Object.assign({ o: q.n, n: q.n, x, x0: x, k: kind(q), t: q.t, u: q.u }, ed ? { on: q.id != null } : {}); });
-      const box = h('div', { style: 'max-height:50vh;overflow:auto;min-width:min(600px,86vw)' }), msg = h('div', { class: 'muted', style: 'margin-top:8px;min-height:18px' }); let cells = [];
-      const check = () => { const r = C.setParams(d, rows, true); msg.textContent = r.err ? CAD.t(r.err) : ''; rows.forEach((w, i) => { const v = r.vals && r.vals.get(String(w.n).trim().toUpperCase()); cells[i].textContent = v == null ? '—' : fm(v) + (w.t === 'ang' ? '°' : ''); }); return !r.err; };
-      const draw = () => {
-        cells = []; const t = h('table', { class: 'lt' }, h('tr', {}, h('th', {}, 'Tên'), h('th', {}, 'Biểu thức'), h('th', {}, 'Giá trị'), h('th', {}, 'Loại'), ...(ed ? [h('th', {}, 'Hiện')] : []), h('th', {}, '')));
-        rows.forEach((w, i) => {
-          const inp = (f) => { const x = h('input', { type: 'text', 'data-noi18n': true }); x.value = w[f]; x.addEventListener('input', () => { w[f] = x.value; check(); }); return x; }; const val = h('td', { 'data-noi18n': true }); cells.push(val);
+      const V = this.parView || (this.parView = { q: '', f: '', by: '', shut: new Set() }); if (!cp.vars.length) V.q = V.f = ''; if (V.f === 'on' && !ed) V.f = ''; // cách xem giữ tới khi đóng phần mềm
+      const O = C.offCons(d), dims = new Map((d.cons || []).concat(O ? O.cons : []).filter(C.isDim).map((c) => [c.n, c])), kind = (q) => { const c = dims.get(q.n); return c ? C.NAMES[c.k] : q.t === 'text' ? 'Chữ' : 'Người dùng'; };
+      const rows = cp.vars.map((q) => { const x = q.x || fm(q.v); return Object.assign({ o: q.n, n: q.n, x, x0: x, k: kind(q), user: !dims.has(q.n), t: q.t, u: q.u, grp: q.grp || '' }, ed ? { on: q.id != null } : {}); });
+      const box = h('div', { style: 'max-height:50vh;overflow:auto;min-width:min(760px,86vw)' }), msg = h('div', { class: 'muted', style: 'margin-top:8px;min-height:18px' }), cnt = h('span', { class: 'muted' }), names = h('datalist', { id: 'parGroups', 'data-noi18n': true }); let cells = new Map(), later = 0;
+      const check = () => { const r = C.setParams(d, rows, true); msg.textContent = r.err ? CAD.t(r.err) + (r.at && r.at.n ? ` (${r.at.n})` : '') : ''; for (const [w, c] of cells) { const v = r.vals && r.vals.get(String(w.n).trim().toUpperCase()); c.textContent = v == null ? '—' : fm(v) + (w.t === 'ang' ? '°' : ''); } return r; };
+      const groups = () => [...new Map(rows.map((w) => C.grpName(w.grp)).filter(Boolean).map((g) => [g.toUpperCase(), g])).values()].sort((x, y) => x.localeCompare(y, 'vi', { numeric: true }));
+      const view = () => C.paramView(rows, { q: V.q, f: V.f, by: V.by, kind: (w) => CAD.t(w.k) });
+      const draw = (to) => { // to: [dòng, cột] cần đặt con trỏ
+        clearTimeout(later); later = 0; const act = document.activeElement; if (!to && act && act._par && box.contains(act)) to = [...act._par, act.selectionStart, act.selectionEnd];
+        cells = new Map(); const nc = ed ? 7 : 6, t = h('table', { class: 'lt par' }, h('tr', {}, h('th', {}, 'Tên'), h('th', {}, 'Biểu thức'), h('th', {}, 'Giá trị'), h('th', {}, 'Loại'), h('th', {}, 'Nhóm'), ...(ed ? [h('th', {}, 'Hiện')] : []), h('th', {}, ''))); let n = 0, foc = null;
+        const line = (w) => {
+          const inp = (f, o) => { const x = h('input', Object.assign({ type: 'text', 'data-noi18n': true }, o)); x.value = w[f]; x._par = [w, f]; if (to && to[0] === w && to[1] === f) foc = x; x.addEventListener('input', () => { w[f] = x.value; check(); }); return x; }; const val = h('td', { 'data-noi18n': true }); cells.set(w, val);
           const on = h('input', { type: 'checkbox' }); on.checked = !!w.on; on.addEventListener('change', () => { w.on = on.checked; });
-          t.append(h('tr', {}, h('td', {}, inp('n')), h('td', {}, inp('x')), val, h('td', {}, w.k), ...(ed ? [h('td', {}, on)] : []), h('td', {}, h('button', { class: 'btn', title: w.u || w.o == null ? 'Xoá tham số' : 'Xoá tham số và ràng buộc kích thước của nó', onclick: () => { rows.splice(i, 1); draw(); } }, '×'))));
-        });
-        const add = h('button', { class: 'btn', style: 'margin-top:6px', onclick: () => { let i = 1; while (rows.some((w) => String(w.n).toUpperCase() === 'USER' + i)) i++; rows.push(Object.assign({ o: null, n: 'user' + i, x: '1', k: 'Người dùng', u: 1 }, ed ? { on: true } : {})); draw(); const L = box.querySelectorAll('tr'), q = L[L.length - 1].querySelector('input'); if (q) { q.focus(); q.select(); } } }, '+ Tham số người dùng');
-        box.replaceChildren(...(rows.length ? [t] : [h('p', { class: 'muted' }, 'Chưa có tham số. Đặt ràng buộc kích thước (DIMCONSTRAINT), đổi kích thước có sẵn (DCCONVERT) hoặc thêm tham số người dùng.')]), add); if (CAD.I18N && CAD.I18N.apply) CAD.I18N.apply(box); check();
+          const g = inp('grp', { list: 'parGroups', class: 'pgrp' }); g.addEventListener('change', () => { clearTimeout(later); later = setTimeout(() => { if (box.isConnected) draw(); }, 250); }); // chờ xong cú bấm chuột đã làm ô mất tiêu điểm rồi mới xếp lại
+          t.append(h('tr', {}, h('td', {}, inp('n')), h('td', {}, inp('x')), val, h('td', {}, w.k), h('td', {}, g), ...(ed ? [h('td', {}, on)] : []), h('td', {}, h('button', { class: 'btn', title: w.u || w.o == null ? 'Xoá tham số' : 'Xoá tham số và ràng buộc kích thước của nó', onclick: () => { rows.splice(rows.indexOf(w), 1); draw(); } }, '×'))));
+        };
+        for (const g of view()) {
+          n += g.rows.length; if (g.g != null) { const key = V.by + ':' + g.g.toUpperCase(); if (to && g.rows.includes(to[0])) V.shut.delete(key); const shut = V.shut.has(key); t.append(h('tr', { class: 'pgrp', onclick: () => { if (shut) V.shut.delete(key); else V.shut.add(key); draw(); } }, h('td', { colspan: nc }, h('span', { 'data-noi18n': true }, (shut ? '▸ ' : '▾ ') + (g.g || CAD.t('Chưa có nhóm')) + ` (${g.rows.length})`)))); if (shut) continue; }
+          g.rows.forEach(line);
+        }
+        names.replaceChildren(...groups().map((g) => h('option', { value: g }))); cnt.textContent = n < rows.length ? CAD.t(`Hiện ${n} / ${rows.length} tham số`) : ''; setG.disabled = !n;
+        box.replaceChildren(rows.length ? (n ? t : h('p', { class: 'muted' }, 'Không có tham số nào khớp bộ lọc.')) : h('p', { class: 'muted' }, 'Chưa có tham số. Đặt ràng buộc kích thước (DIMCONSTRAINT), đổi kích thước có sẵn (DCCONVERT) hoặc thêm tham số người dùng.')); if (CAD.I18N && CAD.I18N.apply) CAD.I18N.apply(box); check();
+        if (foc) { foc.focus(); if (to.length > 2) foc.setSelectionRange(to[2], to[3]); else foc.select(); }
       };
-      const body = h('div', {}, box, h('div', { class: 'muted', style: 'margin-top:8px' }, 'Biểu thức dùng được tên tham số khác, + - * / ^ và các hàm như sin, sqrt. Ví dụ: Rong/2 + 5'), msg);
-      const go = () => { if (app.doc !== d) return true; if (!check()) return false; let r = null; app.commit('PARAMETERS', () => { r = C.setParams(d, rows); }); if (r.err) { msg.textContent = CAD.t(r.err); return false; } return true; };
+      const find = h('input', { type: 'text', placeholder: 'Tìm tên, biểu thức, nhóm…', style: 'flex:1;min-width:140px' }); find.value = V.q; find.addEventListener('input', () => { V.q = find.value; refilter(); });
+      const pick = (f, L) => { const s = h('select', {}, ...L.map(([v, l]) => h('option', { value: v }, l))); s.value = V[f]; s.addEventListener('change', () => { V[f] = s.value; refilter(); }); return s; };
+      const fsel = pick('f', [['', 'Tất cả tham số'], ['dim', 'Tham số kích thước'], ['user', 'Tham số người dùng'], ['expr', 'Có biểu thức'], ['used', 'Được biểu thức khác dùng'], ...(ed ? [['on', 'Hiện ở tham chiếu']] : [])]), bsel = pick('by', [['', 'Không chia'], ['grp', 'Chia theo nhóm'], ['kind', 'Chia theo loại']]);
+      const refilter = () => { for (const w of rows) delete w.fresh; draw(); };
+      const setG = h('button', { class: 'btn', title: 'Đặt tên nhóm ở ô bên cạnh cho mọi dòng đang hiện (để trống: bỏ nhóm)', onclick: () => { const g = C.grpName(gin.value); for (const q of view()) if (q.g == null || !V.shut.has(V.by + ':' + q.g.toUpperCase())) for (const w of q.rows) w.grp = g; gin.value = ''; draw(); } }, 'Đặt nhóm cho các dòng đang hiện'), gin = h('input', { type: 'text', list: 'parGroups', placeholder: 'Tên nhóm', 'data-noi18n': true, style: 'width:130px' }); gin.placeholder = CAD.t('Tên nhóm');
+      const add = h('button', { class: 'btn', onclick: () => { let i = 1; while (rows.some((w) => String(w.n).toUpperCase() === 'USER' + i)) i++; const w = Object.assign({ o: null, n: 'user' + i, x: '1', k: 'Người dùng', user: true, u: 1, grp: '', fresh: true }, ed ? { on: true } : {}); rows.push(w); draw([w, 'n']); } }, '+ Tham số người dùng');
+      const row = (...L) => h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0' }, ...L);
+      const body = h('div', {}, row(find, fsel, bsel), box, names, row(add, h('span', { style: 'flex:1' }), cnt, gin, setG), h('div', { class: 'muted', style: 'margin-top:8px' }, 'Biểu thức dùng được tên tham số khác, + - * / ^ và các hàm như sin, sqrt. Ví dụ: Rong/2 + 5'), msg);
+      const go = () => {
+        if (app.doc !== d) return true; let r = check();
+        if (r.err) { if (r.at && !cells.has(r.at)) { r.at.fresh = true; draw([r.at, 'x']); } return false; } // dòng sai đang bị lọc: đưa ra cho thấy
+        app.commit('PARAMETERS', () => { r = C.setParams(d, rows); }); if (r.err) { msg.textContent = CAD.t(r.err); return false; } return true;
+      };
       draw(); this.modal('Trình quản lý tham số', body, [['Huỷ'], ['Áp dụng', () => { if (go()) setTimeout(() => this.paramDialog(), 0); else return false; }], ['OK', go, true]]);
     }
     btableDialog(T0) {

@@ -1344,7 +1344,7 @@
         c.n = z.n; if (c.k === 'an') z.t = 'ang'; if (at) { const pl = K.dimPlace(c, K.finder(doc, K.idsOf([c])), doc.dimStyle.dimtxt * (doc.dimStyle.dimscale || 1)); if (pl) { const d = G.sub(at, pl.m); if (G.dist(d, pl.d) > 1e-6 * (1 + G.len(at))) c.tp = [d.x, d.y]; } } cons.push(c);
       }
     }
-    if (vars.length) { const used = new Set(cons.filter(K.isDim).map((c) => c.n)); for (const z of vars) if (!used.has(z.n)) z.u = 1; if (K.varValues({ vars })) doc.cp = { vars }; else { skip += used.size; for (let i = cons.length; i--;) if (K.isDim(cons[i])) cons.splice(i, 1); } }
+    if (vars.length) { const used = new Set(cons.filter(K.isDim).map((c) => c.n)); for (const z of vars) if (!used.has(z.n)) z.u = 1; const gr = r.dynObjs.find((o) => o.type === 'XRECORD' && o.g.some((q) => q[0] === 102 && q[1] === 'CADIQQ_PARGROUPS')); /* nhóm tham số của CADIQQ */ if (gr) { let n = ''; for (const [c, v] of gr.g) { if (c === 1) n = String(v).toUpperCase(); else if (c === 2) { const z = vars.find((q) => q.n.toUpperCase() === n), g = K.grpName(v); if (z && g) z.grp = g; } } } if (K.varValues({ vars })) doc.cp = { vars }; else { skip += used.size; for (let i = cons.length; i--;) if (K.isDim(cons[i])) cons.splice(i, 1); } }
     if (cons.length) doc.cons = cons; if (skip) r.unsupported['Ràng buộc'] = (r.unsupported['Ràng buộc'] || 0) + skip;
   }
   /** Liên kết gốc của AutoCAD (HATCH 71 = 1, mỗi vòng 97 + 330) → liên kết của CADIQQ.

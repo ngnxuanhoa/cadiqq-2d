@@ -5976,6 +5976,53 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!bad, `${N} bộ spline ngẫu nhiên trên đường tròn, elip: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
   }
+  // 1.6.106: bảng tham số lọc, chia nhóm (lưu trong tệp); DCCONVERT nhận kích thước đo tới hình bên trong khối
+  {
+    console.log('— 1.6.106: lọc, nhóm tham số; đổi kích thước đo trong khối');
+    const K = CAD.Cons, P = (x, y) => ({ x, y }), nr = (a, b, t) => Math.abs(a - b) < (t || 1e-6), ln = (a, b, c, e) => ({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), D = (d, v) => d.add(Object.assign({ type: 'dim', layer: '0', txt: '' }, v));
+    const mk = () => {
+      const d = new CAD.Doc(); CAD.curDoc = d; d.blocks.B = { name: 'B', base: P(0, 0), ents: [ln(0, 0, 40, 0), ln(20, 0, 20, 30), { type: 'circle', layer: '0', c: P(20, 10), r: 6 }, { type: 'arc', layer: '0', c: P(40, 10), r: 5, a1: 0, a2: 2 }, { type: 'pline', layer: '0', closed: true, pts: [[0, 0], [10, 0], [10, 20], [0, 20]].map(([x, y]) => ({ x, y, b: 0 })) }] };
+      const ins = (x, y) => d.add({ type: 'insert', layer: '0', name: 'B', p: P(x, y), rot: 0, sx: 1, sy: 1 }); return { d, a: ins(100, 100), b: ins(200, 130), l: d.add(ln(0, 0, 50, 0)), m: d.add(ln(300, 300, 340, 320)) };
+    };
+    { // kích thước giữa hình trong khối và hình ngoài, giữa hai khối, góc với cạnh trong khối
+      const { d, a, b, l, m } = mk(), O = P(-100, 100), th = Math.atan2(20, 40);
+      const z = [D(d, { dt: 'linear', p1: P(50, 0), p2: P(120, 110), p3: P(80, 80), rot: Math.PI / 2 }), D(d, { dt: 'aligned', p1: P(120, 110), p2: P(220, 140), p3: P(180, 80) }), D(d, { dt: 'angular', c: O, r: 50, a1: 0, a2: th, q1: P(140, 100), q2: P(340, 320) })], v = z.map((e) => E.dimValue(e));
+      const in1 = D(d, { dt: 'radius', c: P(120, 110), r: 6, tp: P(126, 110) }), in2 = D(d, { dt: 'linear', p1: P(100, 100), p2: P(140, 100), p3: P(120, 80), rot: 0 }); d.clearUndo(); d.primeUndo();
+      const t = run(d, 'DCCONVERT', [], [...z, in1, in2].map((e) => e.id)).join(' ');
+      ok(/đổi 3 .*2 không/.test(t) && /bên trong một khối/.test(t) && d.cons.map((c) => c.k).join() === 'dv,da,an' && d.cons.every((c, i) => nr(c.v, v[i])), `DCCONVERT: hình trong khối: ${t}`);
+      ok(d.cons[0].r[1][1] === 'n#2:o' && d.cons[1].r.map((r) => r[0]).join() === [a.id, b.id].join() && d.cons[2].r[0][1] === 'n#0:c', 'bám đúng tâm đường tròn, cạnh trong khối'); near(K.error(d), 0, 'hình vẫn thoả', 1e-6);
+      ok(d.model.filter((e) => e.type === 'dim').length === 2, 'kích thước nằm trọn trong một khối giữ nguyên');
+      const R = d.cp.vars.map((q) => ({ o: q.n, n: q.n, x: String(q.v), x0: String(q.v) })); R[0].x = '130'; const r = K.setParams(d, R); ok(!r.err && nr(K.partPos(d.get(a.id), 'n#2:o').y - K.partPos(d.get(l.id), 'b').y, 130, 1e-5) && nr(K.error(d), 0, 1e-5), `đổi giá trị: khối và hình ngoài dời theo ${r.err || ''}`);
+      const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: 'AC1032' })); ok(q.cons && q.cons.length === 3 && nr(K.error(q), 0, 1e-5), 'DWG: đọc lại đủ ba ràng buộc'); CAD.curDoc = d;
+      run(d, 'DCCONVERT', ['Dimension', '*']); ok(!(d.cons || []).length && d.model.filter((e) => e.type === 'dim').length === 5, 'đổi ngược thành kích thước thường');
+    }
+    { // trùng chỗ thì lấy hình ngoài khối; khối xoay, phóng đều
+      const { d, l } = mk(); const e = d.add({ type: 'insert', layer: '0', name: 'B', p: P(50, 0), rot: Math.PI / 2, sx: 2, sy: 2 }), z = D(d, { dt: 'aligned', p1: P(50, 0), p2: P(200, 130), p3: P(0, 50) }), c = K.fromDim(d, z); ok(c && c.r[0].join() === [l.id, 'b'].join(), 'trùng chỗ: ưu tiên hình ngoài khối');
+      const w = D(d, { dt: 'radius', c: P(30, 40), r: 12, tp: P(42, 40) }), g = K.fromDim(d, w); ok(g && g.k === 'dr' && g.r[0][0] === e.id && nr(K.measure(g, K.finder(d, new Set([e.id]))), 12), 'bán kính trong khối xoay, phóng 2 lần');
+    }
+    { // lọc, chia nhóm
+      const R = [{ n: 'Rong', x: '100', k: 'Kích thước ngang', grp: 'Khung' }, { n: 'Cao', x: 'rong/2', k: 'Kích thước đứng', grp: 'khung' }, { n: 'He', x: '1e3', k: 'Người dùng', user: true }, { n: 'Nhan', x: 'Rong', k: 'Chữ', t: 'text', user: true, grp: 'A2' }, { n: 'Dày', x: '3*4', k: 'Kích thước thẳng', grp: 'A10', on: true }];
+      const f = (o) => K.paramView(R, o).map((g) => (g.g == null ? '' : g.g + ':') + g.rows.map((w) => w.n).join()).join('|');
+      ok(f() === 'Rong,Cao,He,Nhan,Dày' && f({ by: 'grp' }) === 'A2:Nhan|A10:Dày|Khung:Rong,Cao|:He', `chia nhóm: ${f({ by: 'grp' })}`); ok(f({ q: 'day' }) === 'Dày' && f({ q: 'KHUNG rong' }) === 'Rong,Cao' && f({ q: 'dung' }) === 'Cao,He' && f({ q: 'zz' }) === '', 'tìm không phân biệt dấu, hoa thường');
+      ok(f({ f: 'dim' }) === 'Rong,Cao,Dày' && f({ f: 'user' }) === 'He,Nhan' && f({ f: 'expr' }) === 'Cao,Dày' && f({ f: 'used' }) === 'Rong' && f({ f: 'on' }) === 'Dày', 'các bộ lọc'); R[2].fresh = true; ok(f({ f: 'dim', q: 'zz' }) === 'He', 'dòng vừa thêm luôn hiện'); ok(f({ by: 'kind', f: 'dim', q: 'cao' }) === 'Kích thước đứng:Cao|Người dùng:He', 'chia theo loại');
+    }
+    { // nhóm lưu trong tệp, đi theo đổi tên, chép, dòng lệnh
+      const { d } = mk(), x = d.add(ln(0, 500, 100, 500)), y = d.add(ln(0, 600, 0, 650)); K.addDim(d, { k: 'dh', r: [[x.id, 'a'], [x.id, 'b']] }, { n: 'Rộng' }); K.addDim(d, { k: 'dv', r: [[y.id, 'a'], [y.id, 'b']] }, { n: 'Cao' }); d.clearUndo(); d.primeUndo();
+      const rows = () => d.cp.vars.map((q) => ({ o: q.n, n: q.n, x: String(q.v), x0: String(q.v) })), g = (q) => (q.cp ? q.cp.vars.map((v) => v.n + '=' + (v.grp || '')).join() : ''); const R = rows(); R[0].grp = '  Khung chính ế '; R[1].grp = ''; ok(!K.setParams(d, R).err && g(d) === 'Rộng=Khung chính ế,Cao=', `đặt nhóm: ${g(d)}`);
+      const S = rows(); S[0].n = 'Dài'; ok(!K.setParams(d, S).err && g(d) === 'Dài=Khung chính ế,Cao=', 'đổi tên giữ nhóm'); run(d, '-PARAMETERS', ['Cao', 'grOup', 'Phụ']); ok(g(d) === 'Dài=Khung chính ế,Cao=Phụ', `-PARAMETERS grOup: ${g(d)}`);
+      for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: v })); ok(g(q) === g(d), `${v}: giữ nhóm: ${g(q)}`); }
+      { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DXF.save2018(d)); ok(g(q) === g(d), `DXF: giữ nhóm: ${g(q)}`); } CAD.curDoc = d;
+      run(d, 'COPY', [P(0, 0), P(0, 50), null], [x.id]); ok(d.cp.vars.length === 3 && d.cp.vars[2].grp === 'Khung chính ế', 'chép hình: tham số mới cùng nhóm'); run(d, '-PARAMETERS', ['Cao', 'grOup', '.']); ok(!d.cp.vars.some((v) => 'grp' in v && v.n === 'Cao'), 'dấu chấm: bỏ nhóm');
+      ok(!CAD.DXF.save2018(mk().d).includes('CADIQQ_PARGROUPS'), 'không có nhóm thì không ghi thêm gì');
+    }
+    { // tham số của khối
+      const { d } = mk(); run(d, 'BEDIT', ['B']); if (!d.edit) ok(false, 'mở BEDIT'); else {
+        const e = d.model[0]; K.addDim(d, { k: 'da', r: [[e.id, 'a'], [e.id, 'b']] }, { n: 'L1' }); const R = [{ o: 'L1', n: 'L1', x: '40', x0: '40', on: true, grp: 'Thân' }]; ok(!K.setParams(d, R).err, 'BEDIT: đặt nhóm'); run(d, 'BCLOSE', ['Save']); const v = (q) => { const b = q.blocks.B; return b.dyn && b.dyn.cp && b.dyn.cp.vars[0].grp; };
+        ok(v(d) === 'Thân', `khối giữ nhóm: ${v(d)}`); for (const w of ['AC1015', 'AC1032']) { const q = new CAD.Doc(); CAD.DXF.load(q, CAD.DWG.write(d, { version: w })); ok(v(q) === 'Thân', `${w}: nhóm của tham số khối: ${v(q)}`); }
+      }
+    }
+    CAD.curDoc = null;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

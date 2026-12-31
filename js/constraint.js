@@ -63,6 +63,15 @@
     const list = B.dynEnts(blk, e, d), m = B.insMatrix(e, blk), by = new Map(), w = new Map(); list.forEach((x) => { if (x.bk && !by.has(x.bk)) by.set(x.bk, x); });
     q = { key, ents: blk.ents, list, keyOf: (x) => (x.bk && by.get(x.bk) === x ? x.bk : '#' + blk.ents.indexOf(x)), get: (k) => { if (w.has(k)) return w.get(k); let x = by.get(k); if (!x && k[0] === '#') { x = blk.ents[+k.slice(1)]; if (!list.includes(x)) x = null; } const y = x && SUB.has(x.type) ? CAD.Curves.affine(CAD.E.clone(x), m) : null; w.set(k, y); return y; } }; nests.set(e, q); return q;
   }
+  /** Mọi điểm (pts), cạnh thẳng (segs), cung tròn (arcs) bên trong tham chiếu e: [hình, phần 'n<khoá>:…']; tính một lần cho mỗi vị trí của tham chiếu */
+  function nestParts(e) {
+    const N = nestOf(e); if (!N || N.list.length >= 5000) return { pts: [], segs: [], arcs: [] }; if (N.parts) return N.parts; const R = N.parts = { pts: [], segs: [], arcs: [] };
+    for (const x of N.list) {
+      if (!SUB.has(x.type) || x.type === 'text') continue; const k = N.keyOf(x), w = N.get(k), t = `n${k}:`; if (!w) continue; for (const [s, p] of parts(w)) R.pts.push([p, t + s]);
+      if (w.type === 'line') R.segs.push([[w.p1, w.p2], t + 'c']); else if (w.type === 'pline') w.pts.forEach((_, i) => { if (straight(w, i)) R.segs.push([segOf(w, 's' + i), t + 's' + i]); }); else if (w.type === 'circle' || w.type === 'arc') R.arcs.push([w, t + 'c']);
+    }
+    return R;
+  }
   /** Phần s của e → [đối tượng thật (toạ độ bản vẽ), phần của nó]; null: không còn */
   const real = (e, s) => { const q = cutN(s); if (!q) return [e, s]; if (!e || e.type !== 'insert') return null; const N = nestOf(e), x = N && N.get(q[0]); return x ? [x, q[1]] : null; };
   /** Phần s còn tồn tại trên đối tượng e */
@@ -362,16 +371,21 @@
   /** Kích thước thường e → ràng buộc { k, r, … } nối đúng vào hình nó đang đo; null: không bám vào đối tượng nào ràng buộc được */
   function fromDim(doc, e) {
     const L = doc.entities.filter((x) => x !== e && TYPES.includes(x.type) && x.type !== 'dim' && doc.isEditable(x)); use(doc);
-    const near = (p) => { let b = null, bd = 1e-6 * Math.max(1, Math.abs(p.x), Math.abs(p.y)); for (const x of L) { const r = pointRef(x, p); if (!r) continue; const q = partPos(x, r[1]); if (!q) continue; const d = G.dist(p, q) + (x.type === 'insert' || x.type === 'text' ? bd * 1e-3 : 0); if (d < bd) { bd = d; b = r; } } return b; };
+    const refs = L.filter((x) => x.type === 'insert');
+    const near = (p) => { // trùng nhau thì ưu tiên hình ngoài khối, rồi điểm chèn, rồi hình trong khối
+      const t = 1e-6 * Math.max(1, Math.abs(p.x), Math.abs(p.y)); let b = null, bd = t; const at = (q, r, w) => { const d = G.dist(p, q) + w * t; if (d < bd) { bd = d; b = r; } };
+      for (const x of L) { if (x.type === 'insert') { at(x.p, [x.id, 'i'], 1e-3); continue; } const r = pointRef(x, p), q = r && partPos(x, r[1]); if (q) at(q, r, x.type === 'text' ? 1e-3 : 0); } for (const x of refs) for (const [q, s] of nestParts(x).pts) at(q, [x.id, s], 2e-3); return b;
+    };
     const val = CAD.E.dimValue(e), chk = (c) => { if (!c || c.r.some((r) => !r) || (c.r.length > 1 && sameRef(c.r[0], c.r[1]))) return null; const m = measure(c, finder(doc, idsOf([c]))); return Math.abs(m - val) <= 1e-6 * Math.max(1, val) ? c : null; };
     if (e.dt === 'linear' || e.dt === 'aligned') {
       const r = [near(e.p1), near(e.p2)]; if (e.dt === 'aligned') return chk({ k: 'da', r }); let a = e.rot || 0; a -= Math.PI * Math.round(a / Math.PI); const v = Math.abs(a) > Math.PI / 4 + 1e-9; if (v) a -= Math.sign(a) * Math.PI / 2; return chk(Object.assign({ k: v ? 'dv' : 'dh', r }, Math.abs(a) > 1e-9 ? { a } : {}));
     }
-    if (e.dt === 'radius' || e.dt === 'diameter') { const t = 1e-6 * Math.max(1, e.r, Math.abs(e.c.x), Math.abs(e.c.y)), x = L.find((q) => (q.type === 'circle' || q.type === 'arc') && Math.abs(q.r - e.r) <= t && G.dist(q.c, e.c) <= t); return x ? chk({ k: e.dt === 'radius' ? 'dr' : 'dd', r: [[x.id, 'c']] }) : null; }
+    if (e.dt === 'radius' || e.dt === 'diameter') { const t = 1e-6 * Math.max(1, e.r, Math.abs(e.c.x), Math.abs(e.c.y)), same = (q) => Math.abs(q.r - e.r) <= t && G.dist(q.c, e.c) <= t, x = L.find((q) => (q.type === 'circle' || q.type === 'arc') && same(q)); let r = x && [x.id, 'c']; if (!r) for (const z of refs) { const q = nestParts(z).arcs.find(([w]) => same(w)); if (q) { r = [z.id, q[1]]; break; } } return r ? chk({ k: e.dt === 'radius' ? 'dr' : 'dd', r: [r] }) : null; }
     if (e.dt === 'angular') { // hai cạnh thẳng đi qua đỉnh, đúng phương của hai cạnh góc
-      const t = 1e-6 * Math.max(1, e.r, Math.abs(e.c.x), Math.abs(e.c.y)), ray = (a, q) => {
+      const t = 1e-6 * Math.max(1, e.r, Math.abs(e.c.x), Math.abs(e.c.y)), S = []; for (const x of L) if (x.type === 'line') S.push([[x.p1, x.p2], [x.id, 'c']]); else if (x.type === 'pline') x.pts.forEach((_, i) => { if (straight(x, i)) S.push([segOf(x, 's' + i), [x.id, 's' + i]]); }); for (const x of refs) for (const [g, s] of nestParts(x).segs) S.push([g, [x.id, s]]); // hình trong khối xếp sau: trùng nhau thì lấy hình ngoài
+      const ray = (a, q) => {
         const p = q || G.polar(e.c, a, e.r); let b = null, bd = Infinity;
-        for (const x of L) for (const s of x.type === 'line' ? ['c'] : x.type === 'pline' ? x.pts.map((_, i) => 's' + i).filter((_, i) => straight(x, i)) : []) { const [A, B] = segOf(x, s), l = G.dist(A, B); if (!(l > 1e-9)) continue; const u = G.mul(G.sub(B, A), 1 / l), w = G.sub(e.c, A); if (Math.abs(u.x * w.y - u.y * w.x) > t || Math.abs(Math.sin(G.ang(A, B) - a)) > 1e-6) continue; const d = G.dist(G.closestOnSeg(p, A, B).pt, p); if (d < bd) { bd = d; b = { r: [x.id, s], u }; } }
+        for (const [[A, B], r] of S) { const l = G.dist(A, B); if (!(l > 1e-9)) continue; const u = G.mul(G.sub(B, A), 1 / l), w = G.sub(e.c, A); if (Math.abs(u.x * w.y - u.y * w.x) > t || Math.abs(Math.sin(G.ang(A, B) - a)) > 1e-6) continue; const d = G.dist(G.closestOnSeg(p, A, B).pt, p); if (d < bd - t * 1e-3) { bd = d; b = { r, u }; } }
         return b && Object.assign(b, { f: G.dot(b.u, G.polar({ x: 0, y: 0 }, a, 1)) < 0 }); };
       const A = ray(e.a1, e.q1), B = ray(e.a2, e.q2); if (!A || !B) return null; const cr = A.u.x * B.u.y - A.u.y * B.u.x, opp = A.f !== B.f, th = Math.atan2(cr, G.dot(A.u, B.u)); return chk(Object.assign({ k: 'an', r: [A.r, B.r], s: (th > 0) !== opp ? 1 : -1 }, opp ? { h: 1 } : {}));
     }
@@ -383,7 +397,7 @@
     for (const id of ids) {
       const e = doc.get(id); if (!e || e.type !== 'dim') continue; const c = fromDim(doc, e); if (!c) { bad++; why = why || 'Kích thước không bám vào điểm, cạnh của đối tượng nào.'; continue; }
       const ents = finder(doc, idsOf([c])), hs = (doc.dimStyle.dimtxt || 2.5) * (doc.dimStyle.dimscale || 1), pl = dimPlace(c, ents, hs); if (pl) { const st = CAD.E.dimSt(doc, e), p = e.dt === 'linear' || e.dt === 'aligned' ? CAD.E.dimTextMid(e, st) && e.p3 && G.add(e.p3, G.mul(pl.u, G.dot(G.sub(CAD.E.dimTextMid(e, st), e.p3), pl.u))) : CAD.E.dimTextMid(e, st); if (p) { const o = G.sub(p, pl.m); c.tp = [o.x, o.y]; } }
-      const er = addDim(doc, c, {}); if (er) { bad++; why = why || er; continue; } doc.remove([id]); ok++;
+      const er = addDim(doc, c, {}); if (er) { bad++; why = why || (c.r.every((r) => r[0] === c.r[0][0]) && c.r.some((r) => r[1][0] === 'n') ? 'Kích thước chỉ đo hình bên trong một khối: hãy đổi khi đang sửa khối (BEDIT).' : er); continue; } doc.remove([id]); ok++;
     }
     return { ok, bad, why };
   }
@@ -402,8 +416,21 @@
     let n = 0; for (const c of list) { const d = toDim(doc, c); if (!d) continue; doc.add(d); setCons(doc, (doc.cons || []).filter((x) => x !== c)); n++; }
     if (n) { const D = Object.assign({}, dynOf(doc)); pruneVars(D, doc.cons, true); if (doc.edit) doc.edit.dyn = D; else if (D.cp) doc.cp = D.cp; else delete doc.cp; } return n;
   }
+  /* ---------- Lọc, nhóm trong bảng tham số ---------- */
+  const words = (x) => (String(x == null ? '' : x).match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []).map((s) => s.toUpperCase());
+  const grpName = (s) => String(s == null ? '' : s).replace(/[\x00-\x1F]/g, ' ').trim().slice(0, 100);
+  const fold = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toUpperCase(); // tìm không phân biệt hoa thường, dấu
+  /** Các dòng cần hiện của bảng tham số. o.q: chữ cần tìm (mọi từ phải có trong tên, biểu thức, loại hoặc nhóm); o.f: 'dim' kích thước, 'user' người dùng, 'expr' có biểu thức, 'used' được biểu thức khác dùng, 'on' hiện ở tham chiếu;
+   *  o.by: 'grp' theo nhóm, 'kind' theo loại. Dòng có fresh (vừa thêm) luôn hiện. Trả về [{ g: tên nhóm ('' = chưa có nhóm, null = không chia), rows }] */
+  function paramView(rows, o = {}) {
+    const q = fold(o.q).split(/\s+/).filter(Boolean), kind = o.kind || ((w) => w.k), used = new Set(); if (o.f === 'used') for (const w of rows) if (w.t !== 'text') for (const s of words(w.x)) if (s !== String(w.n).trim().toUpperCase()) used.add(s);
+    const is = { dim: (w) => !w.user && w.t !== 'text', user: (w) => !!w.user || w.t === 'text', expr: (w) => w.t !== 'text' && !isFinite(+String(w.x).trim().replace(',', '.')), used: (w) => used.has(String(w.n).trim().toUpperCase()), on: (w) => !!w.on }[o.f];
+    const L = rows.filter((w) => w.fresh || ((!is || is(w)) && (!q.length || ((s) => q.every((t) => s.includes(t)))(fold([w.n, w.x, kind(w), w.grp].join(' ')))))); if (!o.by) return L.length ? [{ g: null, rows: L }] : [];
+    const m = new Map(); for (const w of L) { const g = o.by === 'kind' ? kind(w) : grpName(w.grp), k = g.toUpperCase(); if (!m.has(k)) m.set(k, { g, rows: [] }); m.get(k).rows.push(w); }
+    return [...m.values()].sort((a, b) => (a.g ? 0 : 1) - (b.g ? 0 : 1) || a.g.localeCompare(b.g, 'vi', { numeric: true }));
+  }
   /** Đặt cả danh sách tham số (bảng tham số): rows = [{ o: tên cũ hoặc null (tham số người dùng mới), n: tên, x: giá trị hoặc biểu thức, on: hiện ở tham chiếu }].
-   *  Tham số không còn trong rows bị xoá cùng ràng buộc kích thước của nó. dry: chỉ kiểm. Trả về { err } hoặc { vals: Map(TÊN → giá trị) } */
+   *  grp: tên nhóm (trống = bỏ nhóm, undefined = giữ nguyên). Tham số không còn trong rows bị xoá cùng ràng buộc kích thước của nó. dry: chỉ kiểm. Trả về { err } hoặc { vals: Map(TÊN → giá trị) } */
   function setParams(doc, rows, dry) {
     const cp = cpOf(doc); if (!cp) return { err: NOCP }; const UP = (s) => String(s).toUpperCase(), old = new Map(cp.vars.map((q) => [UP(q.n), q])), seen = new Set((dynOf(doc).user || []).map((u) => UP(u.name)).filter((n) => !old.has(n))), ren = new Map();
     for (const w of rows) { const n = String(w.n || '').trim(); if (!nameOk(n)) return { err: 'Tên tham số phải bắt đầu bằng chữ cái, chỉ gồm chữ, số và dấu _.', at: w }; if (seen.has(UP(n))) return { err: 'Tên tham số đã có.', at: w }; seen.add(UP(n)); if (w.o != null && w.o !== n) ren.set(UP(w.o), n); }
@@ -411,7 +438,7 @@
     const vars = []; for (const w of rows) {
       const q = w.o != null ? old.get(UP(w.o)) : null, z = q ? Object.assign({}, q) : { u: 1, x: '', v: 0 }, x = String(w.x == null ? '' : w.x).trim(); z.n = String(w.n).trim(); if (w.t === 'text' && !q) z.t = 'text';
       if (z.t === 'text') z.v = x; else { if (!x) return { err: 'Hãy nhập giá trị hoặc biểu thức.', at: w }; const keep = q && w.x0 === w.x; if (keep) z.x = q.x ? sub(q.x) : q.x; else if (num(x.replace(',', '.'))) { z.x = ''; z.v = +x.replace(',', '.'); } else z.x = q && w.x0 !== undefined ? sub(x) : x; }
-      if (w.on !== undefined) { if (!w.on) delete z.id; else if (z.id == null) { z.id = id++; if (!z.u) z.g = 2; } } vars.push(z);
+      if (w.on !== undefined) { if (!w.on) delete z.id; else if (z.id == null) { z.id = id++; if (!z.u) z.g = 2; } } if (w.grp !== undefined) { const g = grpName(w.grp); if (g) z.grp = g; else delete z.grp; } vars.push(z);
     }
     const vals = varValues(allVars(Object.assign({}, dynOf(doc), { cp: { vars } }))); if (!vals) return { err: 'Biểu thức sai, thiếu biến hoặc các biến gọi vòng lẫn nhau.' };
     const cons = (doc.cons || []).filter((c) => !isDim(c) || rows.some((w) => w.o != null && UP(w.o) === UP(c.n))).map((c) => (isDim(c) && ren.has(UP(c.n)) ? Object.assign({}, c, { n: ren.get(UP(c.n)) }) : c));
@@ -426,7 +453,7 @@
     const cp = cpOf(doc); if (!cp) L = L.filter((c) => !isDim(c)); if (!L.length) return 0; const D = dynOf(doc), used = new Set(cp ? allVars(Object.assign({}, D, { cp })).vars.map((q) => q.n.toUpperCase()) : []), vars = cp ? cp.vars.slice() : []; let id = cp ? freeId(cp) : 0;
     L = L.map((c) => {
       if (!isDim(c)) return c; const old = String(c.n || ''), src = cp.vars.find((q) => q.n.toUpperCase() === old.toUpperCase()); let n = old; if (!keep || !nameOk(old) || used.has(old.toUpperCase())) { const b = nameOk(old) ? old.replace(/\d+$/, '') : { an: 'ang', dr: 'rad', dd: 'dia' }[c.k] || 'd'; let i = 1; do n = b + i++; while (used.has(n.toUpperCase()) || !nameOk(n)); }
-      used.add(n.toUpperCase()); const q = { n, x: '', v: c.v }; if (c.k === 'an') q.t = 'ang'; if (doc.edit && src && src.id != null) { q.id = id++; q.g = 2; } vars.push(q); return Object.assign({}, c, { n });
+      used.add(n.toUpperCase()); const q = { n, x: '', v: c.v }; if (c.k === 'an') q.t = 'ang'; if (src && src.grp) q.grp = src.grp; if (doc.edit && src && src.id != null) { q.id = id++; q.g = 2; } vars.push(q); return Object.assign({}, c, { n });
     });
     if (vars.length) setDyn(doc, Object.assign({}, D, { cp: Object.assign({}, cp, { vars }) })); doc.cons = [...(doc.cons || []), ...L]; return L.length;
   }
@@ -720,7 +747,7 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
+  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, paramView, grpName, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const R = errOf(cs, m); r = Math.max(r, R[0] * R[2]); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */

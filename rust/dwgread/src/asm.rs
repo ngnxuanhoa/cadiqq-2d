@@ -1165,7 +1165,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             } else if t == "XRECORD" {
                 let Some(Val::Bytes(bb)) = gv(o, K::data) else { continue };
                 let xg = xrec_g(bb, ver, cp);
-                if !(xg.iter().any(|q| q.0 == 1071) && xg.iter().filter(|q| q.0 == 70).count() >= 2) && !xg.iter().any(|q| q.0 == 1070) && !xg.iter().any(|q| q.0 == 102 && matches!(&q.1, GV::S(s) if *s == lit("ACAD_INVERTEDCLIP_ROUNDTRIP"))) { continue; }
+                if !(xg.iter().any(|q| q.0 == 1071) && xg.iter().filter(|q| q.0 == 70).count() >= 2) && !xg.iter().any(|q| q.0 == 1070) && !xg.iter().any(|q| q.0 == 102 && matches!(&q.1, GV::S(s) if *s == lit("ACAD_INVERTEDCLIP_ROUNDTRIP") || *s == lit("CADIQQ_PARGROUPS"))) { continue; }
                 let mut g: G = Vec::new(); head(&mut g); g.push((100, GV::S(lit("AcDbXrecord")))); g.extend(xg);
                 recs.push((lit("XRECORD"), g));
             }

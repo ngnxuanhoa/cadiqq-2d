@@ -122,6 +122,8 @@ table.lt th { text-align: left; color: var(--muted); font-weight: 500; padding: 
 table.lt td { padding: 3px 6px; border-bottom: 1px solid #2b323c; }
 table.lt tr.cur td { background: #1f3b66; }
 table.lt input[type=text] { width: 130px; }
+table.lt.par input.pgrp { width: 110px; }
+table.lt tr.pgrp td { background: #232a34; cursor: pointer; font-weight: 600; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
 .chk { display: flex; align-items: center; gap: 6px; }
 .helpList { columns: 2; column-gap: 24px; font-size: 12px; }
