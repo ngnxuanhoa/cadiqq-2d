@@ -5,7 +5,7 @@
     /* ---------- index.html / khung chính ---------- */
     'Trang chủ': 'Home', 'Chú thích': 'Annotate', 'Hiển thị': 'View', 'Tệp': 'File',
     'Thuộc tính': 'Properties', 'Ẩn': 'Hide', 'Quản lý layer (LA)': 'Layer manager (LA)', 'Lệnh:': 'Command:',
-    'Lưới (F7)': 'Grid (F7)', 'Bắt lưới (F9)': 'Snap to grid (F9)', 'Trực giao (F8)': 'Ortho (F8)', 'Theo dõi cực (F10)': 'Polar tracking (F10)',
+    'Lưới (F7)': 'Grid (F7)', 'Bắt lưới (F9)': 'Snap to grid (F9)', 'Trực giao (F8)': 'Ortho (F8)', 'Theo dõi cực (F10)': 'Polar tracking (F10)', 'Tự suy ra ràng buộc lúc vẽ (CONSTRAINTINFER)': 'Infer constraints while drawing (CONSTRAINTINFER)', 'Tự suy ra ràng buộc hình học lúc vẽ, sửa: 0 tắt, 1 bật': 'Infer geometric constraints while drawing and editing: 0 off, 1 on', 'Đã tự gắn {} ràng buộc.': 'Applied {} inferred constraints.', 'Tự suy ra': 'Infer',
     'Bắt điểm đối tượng (F3) — nhấp phải để thiết lập': 'Object snap (F3) — right-click for settings', 'Hiện bề dày nét': 'Show lineweights',
     'Nhập động tại con trỏ (F12)': 'Dynamic input at cursor (F12)', 'Đơn vị: mm': 'Units: mm',
     'Ngôn ngữ / Language': 'Language / Ngôn ngữ', 'Đã chuyển sang tiếng Việt.': 'Switched to Vietnamese.',

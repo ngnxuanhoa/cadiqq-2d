@@ -197,7 +197,7 @@
     param: [
       { t: 'Ràng buộc hình học', big: [['AUTOCONSTRAIN', 'Tự gắn']], sm: [['GCCOINCIDENT', 'Trùng điểm'], ['GCCOLLINEAR', 'Thẳng hàng'], ['GCCONCENTRIC', 'Đồng tâm'], ['GCFIX', 'Cố định'], ['GCPARALLEL', 'Song song'], ['GCPERPENDICULAR', 'Vuông góc'], ['GCHORIZONTAL', 'Ngang'], ['GCVERTICAL', 'Đứng'], ['GCTANGENT', 'Tiếp tuyến'], ['GCSYMMETRIC', 'Đối xứng'], ['GCSMOOTH', 'Làm trơn'], ['GCEQUAL', 'Bằng nhau']] },
       { t: 'Ràng buộc kích thước', big: [['DCLINEAR', 'Thẳng góc']], sm: [['DCALIGNED', 'Hai điểm'], ['DCANGULAR', 'Góc'], ['DCRADIUS', 'Bán kính'], ['DCDIAMETER', 'Đường kính'], ['DCCONVERT', 'Đổi từ kích thước'], ['PARAMETERS', 'Tham số'], ['BTABLE', 'Bảng thuộc tính']] },
-      { t: 'Quản lý ràng buộc', big: [['DELCONSTRAINT', 'Xoá ràng buộc']], sm: [['CONSTRAINTBAR', 'Hiện/ẩn ký hiệu']] },
+      { t: 'Quản lý ràng buộc', big: [['DELCONSTRAINT', 'Xoá ràng buộc']], sm: [['CONSTRAINTBAR', 'Hiện/ẩn ký hiệu'], ['CONSTRAINTINFER', 'Tự suy ra']] },
     ],
     view: [
       { t: 'Thu phóng', big: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window']], sm: [['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },

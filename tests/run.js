@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -17,14 +17,14 @@ const near = (a, b, msg, tol = 1e-6) => ok(Math.abs(a - b) <= tol, `${msg}: ${a}
 /* Chạy lệnh bằng chuỗi đầu vào giả lập */
 function run(doc, name, inputs, preSel) {
   const sel = new Set(preSel || []); const printed = [];
-  const cad = { doc, print: (m) => printed.push(m), prec: 4, commit: (l, fn) => { const cs = CAD.Cons.before(doc); doc.checkpoint(l); const r = fn(); CAD.Cons.after(doc, cs, l); CAD.Hatch.updateAssoc(doc); doc.emit('change'); return r; }, undo: () => doc.undo(), setHighlight() {}, ui: {}, view: {} };
-  const gen = CAD.Commands.COMMANDS[CAD.Commands.ALIASES[name]].fn(cad);
+  const cad = { doc, print: (m) => printed.push(m), prec: 4, tog: {}, commit: (l, fn) => { const cs = CAD.Cons.before(doc), inf = CAD.Infer.before(doc, l, run.infer); doc.checkpoint(l); const r = fn(); CAD.Cons.after(doc, cs, l); if (inf) CAD.Infer.after(doc, inf, l); CAD.Hatch.updateAssoc(doc); doc.emit('change'); return r; }, undo: () => doc.undo(), setHighlight() {}, ui: {}, view: {} };
+  const gen = CAD.Commands.COMMANDS[CAD.Commands.ALIASES[name]].fn(cad); CAD.Infer.begin(); // run.infer: CONSTRAINTINFER; đầu vào có k: loại điểm bắt đã dùng
   let r = gen.next(); let i = 0; let usedPre = false;
   while (!r.done) {
     const q = r.value; let v;
     if (q.type === 'select' && !usedPre && sel.size) { v = [...sel]; usedPre = true; }
     else { v = inputs[i++]; if (v === undefined) v = null; if (q.type === 'entity' && v && v.id) v = { e: doc.get(v.id), pt: v.pt }; }
-    r = gen.next(v);
+    if (v && v.k && typeof v.x === 'number') { const m = v.k; v = { x: v.x, y: v.y }; CAD.Infer.note(v, { pt: v, type: m }); } r = gen.next(v);
   }
   return printed;
 }
@@ -6379,6 +6379,56 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { // quá nhiều khối con: chỉ tầng ngoài
       const { d, a } = mk(); d.blocks.B.ents = Array.from({ length: 6000 }, (_, i) => I('C', i, 0)); d.blockVer = 1; K.use(d); const t0 = Date.now(), N = K.nestOf(a); ok(N.subs().join() === '#0' && N.keys().join() === '#1' && Date.now() - t0 < 3000, 'trên 5000 khối con: chỉ tầng ngoài');
     }
+    CAD.curDoc = null;
+  }
+  // 1.6.116: tự suy ra ràng buộc lúc vẽ, sửa (CONSTRAINTINFER)
+  {
+    console.log('— 1.6.116: tự suy ra ràng buộc lúc vẽ (CONSTRAINTINFER)');
+    const K = CAD.Cons, P = (x, y, k) => (k ? { x, y, k } : { x, y }), nr = (a, b, t) => Math.abs(a - b) < (t || 1e-7), mk = () => { const d = new CAD.Doc(); CAD.curDoc = d; return d; }, ln = (d, a, b, c, e) => d.add({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), ci = (d, x, y, r) => d.add({ type: 'circle', layer: '0', c: P(x, y), r });
+    const ks = (d) => (d.cons || []).map((c) => c.k).sort().join(), all = (d) => JSON.stringify(d.cons || []), geo = (d) => JSON.stringify(d.model.map((e) => K.varsOf(e))); run.infer = true;
+    try {
+      { // LINE nối tiếp, gõ toạ độ, khép kín
+        const d = mk(); run(d, 'LINE', [P(0, 0), P(100, 0), P(130, 40), P(130, 90), 'Close']); ok(d.model.length === 4 && ks(d) === 'co,co,co,co,hor,ver', `LINE khép kín: ${all(d)}`); near(K.error(d), 0, 'đúng hình', 1e-9);
+        const u = mk(); run(u, 'LINE', [P(0, 0), P(100, 0), P(130, 40), 'Undo', P(100, 50), null]); ok(u.model.length === 2 && ks(u) === 'co,hor,ver', `LINE, Undo một đoạn: ${all(u)}`);
+        const z = mk(); run(z, 'LINE', [P(0, 0), P(50, 0.001), null]); ok(!z.cons, 'gần ngang: không gắn'); run(z, 'LINE', [P(0, 0), P(0, 30), null]); ok(ks(z) === 'ver', `điểm gõ trùng chỗ mà không bắt điểm: không nối: ${all(z)}`);
+        const m = mk(); m.checkpoint('x'); run(m, 'LINE', [P(0, 0), P(100, 0), null]); m.undo(); ok(!m.cons || !m.cons.length, 'hoàn tác bỏ cả ràng buộc');
+      }
+      { // từng loại điểm bắt
+        const d = mk(), a = ln(d, 0, 0, 100, 0), c = ci(d, 50, 80, 20); run(d, 'LINE', [P(100, 0, 'end'), P(50, 80, 'cen'), null]); const l = d.model[2]; ok(JSON.stringify(d.cons) === JSON.stringify([{ k: 'co', r: [[a.id, 'b'], [l.id, 'a']] }, { k: 'co', r: [[c.id, 'o'], [l.id, 'b']] }]), `cuối, tâm: ${all(d)}`);
+        const e = mk(), a2 = ln(e, 0, 0, 100, 0); run(e, 'LINE', [P(50, 0, 'mid'), P(30, 70), null]); ok(ks(e) === 'co' && e.cons[0].r[0][1] === 'm', `trung điểm: ${all(e)}`); run(e, 'LINE', [P(20, 0, 'nea'), P(10, 70), null]); ok(e.cons.length === 2 && e.cons[1].k === 'pc' && e.cons[1].r[1].join() === a2.id + ',c', `gần nhất: ${all(e)}`);
+        const f = mk(), a3 = ln(f, 0, 0, 100, 50); run(f, 'LINE', [P(0, 100), P(40, 20, 'per'), null]); ok(ks(f) === 'pc,per' && nr(K.error(f), 0), `vuông góc: ${all(f)}`); K.apply(f.get(a3.id), [0, 0, 100, 80]);
+        const g = mk(), c3 = ci(g, 0, 0, 30); run(g, 'LINE', [P(50, 0), P(18, 24, 'tan'), null]); ok(ks(g) === 'pc,tan' && nr(K.error(g), 0), `tiếp tuyến: ${all(g)}`);
+        const h = mk(); ln(h, 0, 0, 100, 0); ln(h, 50, -50, 50, 50); run(h, 'LINE', [P(50, 0, 'int'), P(10, 30), null]); ok(!h.cons, 'giao điểm: AutoCAD không suy ra');
+        const i = mk(); ln(i, 0, 0, 100, 0); run(i, 'CIRCLE', [P(100, 0, 'end'), 15]); ok(ks(i) === 'co' && i.cons[0].r[1][1] === 'o', `CIRCLE: ${all(i)}`);
+        const s = mk(); ln(s, 0, 0, 100, 0); run.infer = false; run(s, 'LINE', [P(100, 0, 'end'), P(100, 50), null]); run.infer = true; ok(!s.cons, 'tắt thì không gắn');
+      }
+      { // PLINE, RECTANG
+        const d = mk(); ln(d, 0, 0, 30, 40); run(d, 'PLINE', [P(30, 40, 'end'), P(80, 40), P(80, 90), P(20, 120), null]); const e = d.model[1]; ok(e && ks(d) === 'co,hor,ver' && d.cons.every((c) => c.k === 'co' || /^s[01]$/.test(c.r[0][1])), `PLINE: ${all(d)}`);
+        const q = mk(); run(q, 'RECTANG', [P(0, 0), P(80, 50)]); ok(ks(q) === 'par,par,per', `RECTANG: ${all(q)}`); const r = q.model[0], g0 = geo(q); K.add(q, { k: 'hor', r: [[r.id, 's0']] }); ok(geo(q) === g0, 'hình chữ nhật giữ nguyên');
+        CAD.Commands.vars.rectFillet = 5; const w = mk(); run(w, 'RECTANG', [P(0, 0), P(80, 50)]); CAD.Commands.vars.rectFillet = 0; ok(ks(w) === 'par,par,per' && nr(K.error(w), 0), `RECTANG bo góc: ${all(w)}`);
+      }
+      { // FILLET, CHAMFER
+        const d = mk(), a = ln(d, 0, 0, 100, 0), b = ln(d, 100, 0, 100, 80), o = CAD.Commands.vars.filletR; CAD.Commands.vars.filletR = 10; run(d, 'FILLET', [{ id: a.id, pt: P(40, 0) }, { id: b.id, pt: P(100, 50) }]); CAD.Commands.vars.filletR = o; ok(d.model.length === 3 && ks(d) === 'co,co,tan,tan' && nr(K.error(d), 0), `FILLET: ${all(d)}`);
+        const e = mk(), a1 = ln(e, 0, 0, 100, 0), b1 = ln(e, 100, 0, 100, 80), v = CAD.Commands.vars; v.chamferD1 = v.chamferD2 = 12; run(e, 'CHAMFER', [{ id: a1.id, pt: P(40, 0) }, { id: b1.id, pt: P(100, 50) }]); v.chamferD1 = v.chamferD2 = 0; ok(e.model.length === 3 && ks(e) === 'co,co' && nr(K.error(e), 0), `CHAMFER: ${all(e)}`);
+      }
+      { // MOVE, COPY: điểm bắt ở đích
+        const d = mk(), a = ln(d, 0, 0, 100, 0), b = ln(d, 200, 200, 260, 230), c = ln(d, 200, 200, 210, 300); run(d, 'MOVE', [P(200, 200, 'end'), P(100, 0, 'end')], [b.id]); ok(JSON.stringify(d.cons) === JSON.stringify([{ k: 'co', r: [[a.id, 'b'], [b.id, 'a']] }]) && c.p1.x === 200, `MOVE: ${all(d)}`);
+        run(d, 'COPY', [P(200, 200, 'end'), P(0, 0, 'end'), null], [c.id]); ok(d.cons.length === 2 && d.cons[1].r[0].join() === a.id + ',a' && d.cons[1].r[1][0] === d.model[3].id, `COPY: ${all(d)}`); const x = d.get(b.id); run(d, 'MOVE', [P(0, 0), P(0, 25)], [a.id]); ok(nr(G.dist(x.p1, d.get(a.id).p2), 0), 'dời đoạn gốc: đoạn đã nối theo cùng');
+        const t = mk(), t0 = ln(t, 0, 0, 100, 0), t1 = ln(t, 200, 50, 260, 80); run(t, 'STRETCH', [P(210, 60), P(190, 40), P(200, 50, 'end'), P(100, 0, 'end')]); ok(ks(t) === 'co' && nr(t.get(t1.id).p1.x, 100) && nr(t.get(t1.id).p2.x, 260), `STRETCH: ${all(t)}`);
+        const s = mk(), s1 = ln(s, 0, 0, 10, 10); run(s, 'SCALE', [P(0, 0, 'end'), 2], [s1.id]); ok(!s.cons, 'SCALE không suy ra');
+      }
+      { // bắt vào hình trong khối, điểm chèn khối con
+        const d = mk(); d.blocks.C = { name: 'C', base: P(0, 0), ents: [{ type: 'line', layer: '0', p1: P(-5, 0), p2: P(40, 0) }] }; d.blocks.A = { name: 'A', base: P(0, 0), ents: [{ type: 'insert', layer: '0', name: 'C', p: P(20, 10), rot: 0, sx: 1, sy: 1 }] }; const a = d.add({ type: 'insert', layer: '0', name: 'A', p: P(100, 20), rot: 0, sx: 1, sy: 1 });
+        run(d, 'LINE', [P(160, 30, 'end'), P(170, 80), null]); run(d, 'LINE', [P(120, 30, 'ins'), P(70, 85), null]); ok(d.cons.length === 2 && d.cons[0].r[0].join() === a.id + ',n#0/#0:b' && d.cons[1].r[0].join() === a.id + ',n#0:i', `hình trong khối: ${all(d)}`);
+      }
+      { // không gắn thừa: ràng buộc đang có đã bảo đảm
+        const d = mk(), a = ln(d, 0, 0, 100, 0), b = ln(d, 100, 0, 100, 50); K.add(d, { k: 'co', r: [[a.id, 'b'], [b.id, 'a']] }); const n = K.addSure(d, [{ k: 'co', r: [[a.id, 'b'], [b.id, 'a']] }, { k: 'hor', r: [[a.id, 'c']] }, { k: 'per', r: [[a.id, 'c'], [b.id, 'c']] }, { k: 'ver', r: [[b.id, 'c']] }]); ok(n === 2 && ks(d) === 'co,hor,per', `bỏ cái thừa: ${all(d)}`);
+      }
+      { // chuỗi dài và bản vẽ lớn vẫn nhanh
+        const d = mk(), T = Date.now(); run(d, 'LINE', [...Array.from({ length: 121 }, (_, i) => P(i * 10, (i % 2) * 7)), null]); const t = Date.now() - T; ok(d.cons.length === 119 && t < 6000, `120 đoạn nối tiếp: ${d.cons.length}, ${t} ms`); if (process.env.CQ_WHY) console.log('120 đoạn', t, 'ms');
+        const e = mk(); for (let i = 0; i < 20000; i++) ln(e, i, 1000, i + 0.5, 1010); const s = Date.now(); run(e, 'LINE', [P(5, 1000, 'end'), P(0, 0), P(9, 0), null]); ok(ks(e) === 'co,co,hor' && Date.now() - s < 3000, `20.000 đối tượng: ${all(e)} ${Date.now() - s} ms`); if (process.env.CQ_WHY) console.log('20.000 đối tượng', Date.now() - s, 'ms');
+      }
+    } finally { run.infer = false; }
     CAD.curDoc = null;
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');

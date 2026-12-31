@@ -19,7 +19,7 @@
       this.view.onVportView = () => { this.updateTitle(); clearTimeout(this._vpT); this._vpT = setTimeout(() => this.ui.refreshProps(), 120); };
       this.cmd = null; this.req = null; this.lastCmd = null; this.lastPt = null;
       this.prec = 4; this.snapSpacing = 10; this.polarInc = 15;
-      this.tog = { grid: true, snap: false, ortho: false, polar: true, osnap: true, lwt: false, dyn: true };
+      this.tog = { grid: true, snap: false, ortho: false, polar: true, osnap: true, lwt: false, dyn: true, infer: false };
       this.osnapModes = new Set(['end', 'mid', 'cen', 'qua', 'int', 'per', 'node', 'ins']);
       this.cmdHist = []; this.histIdx = -1;
       this.clip = null;
@@ -87,11 +87,12 @@
     textSig() { return ((this.doc.syms && this.doc.syms.ts) || []).map((t) => [t.n, t.f, t.b, t.ob, (t.fl || 0) & 4].join('|')).join('\n'); }
     restyled(sig) { if (this.textSig() === sig) return; if (CAD.SHX) CAD.SHX.prefetch(this.doc); this.view.refreshGeometry(); }
     commit(label, fn) {
-      const ts = this.textSig(), cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer, lb = CAD.Leader ? CAD.Leader.before(this.doc) : null;
+      const ts = this.textSig(), cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer, lb = CAD.Leader ? CAD.Leader.before(this.doc) : null, inf = CAD.Infer.before(this.doc, label, this.tog.infer);
       this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); this.doc.touch(this.selection); if (lb) CAD.Leader.after(this.doc, lb); // đối tượng đang chọn: báo chỉ mục xét lại
       const q = CAD.Cons.after(this.doc, cs, label); if (this.doc.blockVer !== bv) { const n = CAD.Cons.refresh(this.doc); if (n) this.print(CAD.t(`${n} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`)); }
       if (q && q.failed) this.print('Không giải được ràng buộc hình học với thay đổi này: hình được trả về như trước.', 'err');
       if (q && q.dropped) this.print(CAD.t(`${q.dropped} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`));
+      if (inf) { const n = CAD.Infer.after(this.doc, inf, label); if (n && CAD.vars.consBar === false) this.print(CAD.t(`Đã tự gắn ${n} ràng buộc.`)); }
       const a = CAD.Hatch.updateAssoc(this.doc); if (a.dropped) this.print(CAD.t(`${a.dropped} mặt cắt đã bỏ liên kết (không dò lại được đường bao).`));
       this.restyled(ts); this.doc.dirty = true; this.doc.emit('change'); return r;
     }
@@ -273,7 +274,7 @@
       this.startGen(real, def.fn(this));
     }
     startGen(name, gen) {
-      this.cmd = { name, gen, preUsed: false };
+      this.cmd = { name, gen, preUsed: false }; CAD.Infer.begin();
       this.step(undefined);
     }
     step(val) {
@@ -513,7 +514,7 @@
       if (ev.button === 2) { ev.preventDefault(); if (this.opt.rclick === 'cancel') { if (this.cmd) this.cancel(); return; } this.submit($('#cmdInput').value); $('#cmdInput').value = ''; return; }
       if (ev.button !== 0) return;
       const q = this.req; const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
-      if (q && this.wantsPoint()) { this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
+      if (q && this.wantsPoint()) { if (this.tog.infer) CAD.Infer.note(eff, this.view.snapMark); this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
       if (q && q.type === 'entity') {
         const e = this.pick(sx, sy, this.pickFilter(q, ev.shiftKey), q.nest); const sub = this.pickSub; this.view.setSub(null);
         if (e) this.provide(Object.assign({ e, pt: w }, sub ? { sub } : null, q.swap && ev.shiftKey ? { shift: true } : null)); else if (q.blank) { this.blankAt = { sx, sy }; this.provide({ blank: w, shift: !!ev.shiftKey }); } else this.print('Không chọn được đối tượng phù hợp.', 'err');

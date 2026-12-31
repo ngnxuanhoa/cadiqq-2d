@@ -595,6 +595,13 @@
     for (const [id, v] of out) { const e = ents.get(id); doc.touch(e); apply(e, v); } doc.cons = cons; return { n: got.length };
   }
 
+  /** Nhận các ràng buộc mà hình đang thoả sẵn (cand) nếu chưa có gì bảo đảm chúng; hình không đổi. Trả về số đã nhận */
+  function addSure(doc, cand) {
+    const seen = new Set((doc.cons || []).map((c) => c.k + JSON.stringify(c.r))), m = finder(doc, idsOf(cand)); cand = cand.map((c) => (doc.toBlock ? transformCons([c], doc.toBlock)[0] : c)).filter((c) => { const k = c.k + JSON.stringify(c.r); return !seen.has(k) && seen.add(k) && c.r.every((r) => hasPart(m.get(r[0]), r[1])) && errOf([c], m)[0] < 1e-6; }); if (!cand.length) return 0;
+    const mine = new Set(cand), got = new Set(); for (const cs of groups([...(doc.cons || []), ...cand], idsOf(cand))) { const L = cs.filter((c) => mine.has(c)), n = cs.length - L.length, R = solver(4, cs, finder(doc, idsOf(cs)), { tail: () => [n] }).R; L.forEach((c, i) => { if (R[i]) got.add(c); }); }
+    if (got.size) doc.cons = [...(doc.cons || []), ...cand.filter((c) => got.has(c))]; return got.size;
+  }
+
   /* ---------- Ký hiệu trên màn hình ---------- */
   const SZ = 16; const GL = { // nét trong ô 12×12
     par: [[2, 11, 6, 1], [6, 11, 10, 1]], per: [[1, 11, 11, 11], [6, 11, 6, 1]], hor: [[1, 6, 11, 6], [1, 3, 1, 9], [11, 3, 11, 9]], ver: [[6, 1, 6, 11], [3, 1, 9, 1], [3, 11, 9, 11]], col: [[1, 11, 5, 7], [7, 5, 11, 1]], eq: [[2, 4, 10, 4], [2, 8, 10, 8]],
@@ -772,7 +779,7 @@
     return { cons, skip };
   }
 
-  CAD.Cons = { fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, paramView, grpName, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
+  CAD.Cons = { addSure, parts, nestParts, fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, paramView, grpName, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const R = errOf(cs, m); r = Math.max(r, R[0] * R[2]); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */

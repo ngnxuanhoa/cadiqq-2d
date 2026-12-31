@@ -50,7 +50,7 @@
       const kw = made.length >= 2 ? ['Close', 'Undo'] : ['Undo'];
       const p2 = yield P('Chỉ định điểm tiếp theo', { base: p1, keywords: kw, preview: (c) => [ghost(mk.line(p1, c))] });
       if (p2 == null) return;
-      if (p2 === 'Undo') { const m = made.pop(); if (m) { cad.doc.remove([m.id]); p1 = m.from; } continue; }
+      if (p2 === 'Undo') { const m = made.pop(); if (m) { if (cad.doc.cons) CAD.Cons.removeFor(cad.doc, [m.id]); cad.doc.remove([m.id]); p1 = m.from; } continue; }
       if (p2 === 'Close') { cad.commit('LINE', () => cad.doc.add(mk.line(p1, first))); return; }
       if (G.eq(p1, p2)) continue;
       const e = cad.commit('LINE', () => cad.doc.add(mk.line(p1, p2)));
@@ -3459,6 +3459,9 @@
   def('GEOMCONSTRAINT', ['GCON'], 'Ràng buộc hình học', function* (cad) {
     const k = yield K('Loại ràng buộc', ['Horizontal', 'Vertical', 'Perpendicular', 'PArallel', 'Tangent', 'COincident', 'CONcentric', 'COLlinear', 'SMooth', 'Symmetric', 'Equal', 'Fix'], { def: vars.gcLast || 'COincident' }); if (!k) return; vars.gcLast = k;
     yield* GC[Object.keys(GC).find((q) => q.toUpperCase() === String(k).toUpperCase())](cad);
+  });
+  def('CONSTRAINTINFER', ['CINFER', 'INFER'], 'Tự suy ra ràng buộc hình học lúc vẽ, sửa: 0 tắt, 1 bật', function* (cad) {
+    const v = yield N('CONSTRAINTINFER', { def: cad.tog.infer ? 1 : 0 }); if (v == null) return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v !== !!cad.tog.infer) cad.toggle('infer');
   });
   def('AUTOCONSTRAIN', ['ACON'], 'Tự gắn ràng buộc hình học', function* (cad) {
     const ids = yield S('Chọn đối tượng cần tự gắn ràng buộc:'); const L = editableIds(cad, ids || []).map((id) => cad.doc.get(id)).filter(consType); if (!L.length) return;
