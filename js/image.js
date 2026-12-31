@@ -30,12 +30,32 @@
   }
   async function decode(r, q) {
     const u8 = q.data instanceof Uint8Array ? q.data : new Uint8Array(q.data), s = sizeOf(u8), mime = s ? s.mime : MIME[(/\.(\w+)$/.exec(q.name || q.path || r.path) || [])[1]] || 'image/png'; r.at = q.path || ''; r.bytes = u8; r.mime = mime; r.info = s;
-    try { let img = null; if (s && s.mime === 'image/tiff') { const t = tiff(u8); if (t) { r.tif = t; img = await createImageBitmap(new ImageData(t.rgba, t.w, t.h)); } } else img = await createImageBitmap(new Blob([u8], { type: mime })); if (!img) { r.st = 'bad'; return r; } r.img = img; r.w = img.width; r.h = img.height; r.st = 'ok'; } catch (err) { r.st = 'bad'; }
+    try {
+      let img = null, D = null;
+      if (s && s.mime === 'image/tiff') { const t = await CAD.Media.tiff(u8); if (t) { r.tif = true; r.bytes = null; r.bi = t.bi; img = t.img; } }
+      else { img = await createImageBitmap(new Blob([u8], { type: mime })); if (s && s.bi) { r.bi = true; const c = new OffscreenCanvas(img.width, img.height).getContext('2d'); c.drawImage(img, 0, 0); D = c.getImageData(0, 0, img.width, img.height); } }
+      if (D) { maskOf(D.data); img = await createImageBitmap(D); }
+      if (!img) { r.st = 'bad'; return r; } r.img = img; r.w = img.width; r.h = img.height; r.st = 'ok';
+    } catch (err) { r.st = 'bad'; }
     return r;
   }
-  /** Địa chỉ data: để nhúng vào SVG khi in / xuất */
-  function urlOf(r) {
-    if (r.st !== 'ok') return null; if (r.url) return r.url;
+  /** Ảnh hai màu 1 bit (bản quét): AutoCAD vẽ màu sẫm hơn bằng màu của đối tượng, màu kia là nền. Đổi điểm ảnh thành mặt nạ: đen, độ đục = phần màu sẫm */
+  function maskOf(a) {
+    const L = (i) => (a[i + 3] ? a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114 : 255); let lo = 255, hi = 0; for (let i = 0; i < a.length; i += 4) { const v = L(i); if (v < lo) lo = v; if (v > hi) hi = v; } const one = hi - lo < 1 ? (lo < 128 ? 255 : 0) : -1; // ảnh chỉ có một màu
+    for (let i = 0; i < a.length; i += 4) { const v = L(i); a[i + 3] = one >= 0 ? one : Math.round(((hi - v) / (hi - lo)) * 255); a[i] = a[i + 1] = a[i + 2] = 0; } return a;
+  }
+  /** Tô màu col lên mặt nạ đang có trong c */
+  const dye = (c, col) => { c.globalCompositeOperation = 'source-in'; c.fillStyle = col; c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.globalCompositeOperation = 'source-over'; };
+  /** Hình để vẽ bằng Canvas2D: ảnh hai màu thì tô theo màu đối tượng (nhớ vài màu gần nhất) */
+  function pic(r, col) {
+    if (!r.bi) return r.img; const m = r.dyed || (r.dyed = new Map()); let c = m.get(col); if (c) return c; c = document.createElement('canvas'); c.width = r.w; c.height = r.h; const x = c.getContext('2d'); x.drawImage(r.img, 0, 0); dye(x, col);
+    if (m.size >= (r.w * r.h > 1.6e7 ? 1 : 6)) m.delete(m.keys().next().value); m.set(col, c); return c;
+  }
+  /** Ảnh hai màu không bật nền trong suốt: phần nền che hình bên dưới */
+  const solidBg = (e, r) => !!(r.bi && !(e.fl & 8));
+  /** Địa chỉ data: để nhúng vào SVG khi in / xuất. col: màu của ảnh hai màu */
+  function urlOf(r, col) {
+    if (r.st !== 'ok') return null; if (r.bi) { if (r.urlc !== col) { r.urlc = col; r.url = pic(r, col).toDataURL('image/png'); } return r.url; } if (r.url) return r.url;
     if (r.tif) { const c = document.createElement('canvas'); c.width = r.w; c.height = r.h; c.getContext('2d').drawImage(r.img, 0, 0); return (r.url = c.toDataURL('image/png')); }
     let s = ''; const u = r.bytes; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return (r.url = `data:${r.mime};base64,${btoa(s)}`);
   }
@@ -47,42 +67,22 @@
   function sizeOf(u) {
     const be = (i, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + (u[i + k] || 0); return v; }, le = (i, n) => { let v = 0; for (let k = n - 1; k >= 0; k--) v = v * 256 + (u[i + k] || 0); return v; };
     if (u.length < 24) return null;
-    if (u[0] === 0x89 && u[1] === 0x50) { let dpi = 0; for (let i = 8; i + 12 < u.length;) { const n = be(i, 4), t = String.fromCharCode(u[i + 4], u[i + 5], u[i + 6], u[i + 7]); if (t === 'pHYs' && u[i + 16] === 1) dpi = be(i + 8, 4) * 0.0254; if (t === 'IDAT') break; i += 12 + n; } return { w: be(16, 4), h: be(20, 4), dpi, mime: 'image/png' }; }
+    if (u[0] === 0x89 && u[1] === 0x50) { let dpi = 0; for (let i = 8; i + 12 < u.length;) { const n = be(i, 4), t = String.fromCharCode(u[i + 4], u[i + 5], u[i + 6], u[i + 7]); if (t === 'pHYs' && u[i + 16] === 1) dpi = be(i + 8, 4) * 0.0254; if (t === 'IDAT') break; i += 12 + n; } return { w: be(16, 4), h: be(20, 4), dpi, mime: 'image/png', bi: u[24] === 1, al: u[25] === 4 || u[25] === 6 }; }
     if (u[0] === 0xff && u[1] === 0xd8) {
       let dpi = 0; for (let i = 2; i + 9 < u.length;) { if (u[i] !== 0xff) { i++; continue; } const m = u[i + 1]; if (m === 0xff || (m >= 0xd0 && m <= 0xd8) || m === 1) { i += m === 0xff ? 1 : 2; continue; } const n = be(i + 2, 2); if (m === 0xe0 && u[i + 4] === 0x4a) { const x = be(i + 12, 2); dpi = u[i + 11] === 1 ? x : u[i + 11] === 2 ? x * 2.54 : 0; } if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: be(i + 7, 2), h: be(i + 5, 2), dpi, mime: 'image/jpeg' }; i += 2 + n; } return null;
     }
-    if (u[0] === 0x42 && u[1] === 0x4d) { const h = le(22, 4) | 0; return { w: le(18, 4), h: Math.abs(h), dpi: le(38, 4) * 0.0254, mime: 'image/bmp' }; }
+    if (u[0] === 0x42 && u[1] === 0x4d) { const h = le(22, 4) | 0; return { w: le(18, 4), h: Math.abs(h), dpi: le(38, 4) * 0.0254, mime: 'image/bmp', bi: le(28, 2) === 1 }; }
     if (u[0] === 0x47 && u[1] === 0x49 && u[2] === 0x46) return { w: le(6, 2), h: le(8, 2), dpi: 0, mime: 'image/gif' };
     if (u[0] === 0x52 && u[8] === 0x57 && u[9] === 0x45) { const t = String.fromCharCode(u[12], u[13], u[14], u[15]); if (t === 'VP8X') return { w: le(24, 3) + 1, h: le(27, 3) + 1, dpi: 0, mime: 'image/webp' }; if (t === 'VP8 ') return { w: le(26, 2) & 16383, h: le(28, 2) & 16383, dpi: 0, mime: 'image/webp' }; const b = le(21, 4); return { w: (b & 16383) + 1, h: ((b >>> 14) & 16383) + 1, dpi: 0, mime: 'image/webp' }; }
-    if ((u[0] === 0x49 && u[1] === 0x49 && u[2] === 42) || (u[0] === 0x4d && u[1] === 0x4d && u[3] === 42)) { const t = tags(u); return t ? { w: t.n(256), h: t.n(257), dpi: t.n(282) * (t.n(296, 2) === 3 ? 2.54 : 1) || 0, mime: 'image/tiff' } : null; }
+    if ((u[0] === 0x49 && u[1] === 0x49 && u[2] === 42) || (u[0] === 0x4d && u[1] === 0x4d && u[3] === 42)) { const t = tags(u); return t ? { w: t.n(256), h: t.n(257), dpi: t.n(282) * (t.n(296, 2) === 3 ? 2.54 : 1) || 0, mime: 'image/tiff', al: t.n(277, 1) > 3 && t.n(338) > 0 } : null; }
     return null;
   }
-  /* TIFF: không nén, PackBits, LZW; 1/8 bit xám, bảng màu, RGB(A) 8 bit, theo dải. Loại khác (CCITT, JPEG, ô vuông): chỉ hiện khung và tên tệp */
+  /* TIFF: ở đây chỉ đọc các thẻ (cỡ, độ phân giải); giải mã điểm ảnh ở Rust (js/media.js) */
   function tags(u) {
     const L = u[0] === 0x49, r = (i, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + (u[L ? i + n - 1 - k : i + k] || 0); return v; }, o = r(4, 4), c = r(o, 2), T = new Map(); if (!(o > 7) || o + 2 + c * 12 > u.length) return null;
     const SZ = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
     for (let i = 0; i < c; i++) { const a = o + 2 + i * 12, t = r(a + 2, 2), n = r(a + 4, 4), z = SZ[t] || 1, b = z * n <= 4 ? a + 8 : r(a + 8, 4); if (n > 1e6 || b + z * n > u.length) continue; const v = []; for (let k = 0; k < n; k++) v.push(t === 5 ? r(b + k * 8, 4) / (r(b + k * 8 + 4, 4) || 1) : r(b + k * z, z)); T.set(r(a, 2), v); }
     return { all: (k) => T.get(k) || [], n: (k, d = 0) => (T.has(k) ? T.get(k)[0] : d) };
-  }
-  function unlzw(s, need) {
-    const out = new Uint8Array(need); let n = 0, bits = 9, acc = 0, nb = 0, prev = null, next = 258; const tb = new Array(4096); for (let i = 0; i < 256; i++) tb[i] = [i];
-    for (let i = 0; ;) { while (nb < bits) { if (i >= s.length) return out; acc = ((acc << 8) | s[i++]) >>> 0; nb += 8; } const c = (acc >>> (nb - bits)) & ((1 << bits) - 1); nb -= bits; acc &= (1 << nb) - 1; if (c === 257) return out; if (c === 256) { bits = 9; next = 258; prev = null; continue; } const w = c < next && (c < 256 || c >= 258) ? tb[c] : prev && prev.concat(prev[0]); if (!w) return out; for (const b of w) if (n < need) out[n++] = b; if (prev && next < 4096) tb[next++] = prev.concat(w[0]); prev = w; if (next >= 2047) bits = 12; else if (next >= 1023) bits = 11; else if (next >= 511) bits = 10; else bits = 9; }
-  }
-  function tiff(u) {
-    const t = tags(u); if (!t) return null; const w = t.n(256), h = t.n(257), bps = t.n(258, 1), spp = t.n(277, 1), cmp = t.n(259, 1), ph = t.n(262, 1), rps = Math.min(t.n(278, h), h), O = t.all(273), C = t.all(279), cm = t.all(320), pred = t.n(317, 1);
-    if (!(w > 0 && h > 0 && w * h <= 1e8) || !O.length || t.n(284, 1) !== 1 || !(cmp === 1 || cmp === 5 || cmp === 32773) || !(bps === 8 || (bps === 1 && spp === 1)) || ph > 3) return null;
-    const row = Math.ceil((w * spp * bps) / 8), rgba = new Uint8ClampedArray(w * h * 4);
-    for (let s = 0; s < O.length; s++) {
-      const y0 = s * rps, rows = Math.min(rps, h - y0); if (rows <= 0) break; const raw = u.subarray(O[s], O[s] + (C[s] || u.length)), need = row * rows; let d = raw;
-      if (cmp === 5) d = unlzw(raw, need); else if (cmp === 32773) { d = new Uint8Array(need); let n = 0; for (let i = 0; i < raw.length && n < need;) { const c = raw[i++]; if (c < 128) { for (let k = 0; k <= c && n < need; k++) d[n++] = raw[i++]; } else if (c > 128) { const v = raw[i++]; for (let k = 0; k < 257 - c && n < need; k++) d[n++] = v; } } }
-      if (pred === 2 && bps === 8) for (let y = 0; y < rows; y++) for (let x = spp; x < row; x++) d[y * row + x] = (d[y * row + x] + d[y * row + x - spp]) & 255;
-      for (let y = 0; y < rows; y++) for (let x = 0; x < w; x++) {
-        const o = ((y0 + y) * w + x) * 4; let r, g, b, a = 255; if (bps === 1) { const v = (d[y * row + (x >> 3)] >> (7 - (x & 7))) & 1; r = g = b = (ph === 0 ? !v : v) ? 255 : 0; if (ph === 3) { r = cm[v] >> 8; g = cm[2 + v] >> 8; b = cm[4 + v] >> 8; } }
-        else { const i = y * row + x * spp, v = d[i]; if (ph === 2) { r = v; g = d[i + 1]; b = d[i + 2]; if (spp > 3) a = d[i + 3]; } else if (ph === 3) { r = cm[v] >> 8; g = cm[256 + v] >> 8; b = cm[512 + v] >> 8; } else r = g = b = ph === 0 ? 255 - v : v; }
-        rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = a;
-      }
-    }
-    return { w, h, rgba };
   }
 
   /* ---------- đọc bản ghi IMAGE + IMAGEDEF ---------- */
@@ -140,5 +140,5 @@
 
   /** Có ảnh nào của bản vẽ đã nạp (hoặc biết là thiếu) từ trước không */
   const known = (doc) => list(doc).some((q) => { const r = store.get(keyOf(q.path, doc)); return r && r.st !== 'wait'; });
-  CAD.Image = { known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, sizeOf, tiff, fromRec, defOf, nameOf, list, dims, setLoader(f, done) { loader = f; onLoaded = done; } };
+  CAD.Image = { known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, pic, dye, solidBg, maskOf, sizeOf, fromRec, defOf, nameOf, list, dims, setLoader(f, done) { loader = f; onLoaded = done; } };
 })(globalThis.CAD = globalThis.CAD || {});

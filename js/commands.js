@@ -2698,7 +2698,7 @@
   def('IMAGEATTACH', ['IAT', 'IMAGE', 'IM'], 'Gắn ảnh ngoài (PNG, JPG, BMP, GIF, TIFF…) vào bản vẽ', function* (cad) {
     const o = cad.imgfile; cad.imgfile = null; const d = cad.doc, I = CAD.Image; if (!o) { if (cad.pickImages) cad.pickImages(true); return; }
     const mm = I.mmPx(o.info), W = o.info.w, H = o.info.h, uf = CAD.Units.factor(4, CAD.Units.of(d)); let sc = 1, rot = 0; // cỡ gốc: theo độ phân giải của ảnh, đổi từ mm sang đơn vị bản vẽ
-    const make = (p, s = sc, r = rot) => { const k = mm * uf * s, a = G.rad(r); return { type: 'image', p: G.copy(p), u: { x: k * Math.cos(a), y: k * Math.sin(a) }, v: { x: -k * Math.sin(a), y: k * Math.cos(a) }, px: { x: W, y: H }, path: o.path, fl: 7, br: 50, cn: 50, fd: 0, ps: [mm, mm], un: 2 }; };
+    const make = (p, s = sc, r = rot) => { const k = mm * uf * s, a = G.rad(r); return { type: 'image', p: G.copy(p), u: { x: k * Math.cos(a), y: k * Math.sin(a) }, v: { x: -k * Math.sin(a), y: k * Math.cos(a) }, px: { x: W, y: H }, path: o.path, fl: o.info.al ? 15 : 7, br: 50, cn: 50, fd: 0, ps: [mm, mm], un: 2 }; };
     const box = (e) => [ghost(mk.pline(I.full(e), true))];
     cad.print(`Ảnh ${I.nameOf(o.path)}: ${W} × ${H} điểm ảnh, cỡ gốc ${G.fmt(W * mm * uf, 3)} × ${G.fmt(H * mm * uf, 3)}.`); let p;
     for (;;) {

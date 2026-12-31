@@ -545,8 +545,8 @@
       const c = this.ctx, I = CAD.Image, r = I.get(e, this.doc), P = I.polys(e); const path = (L) => { c.beginPath(); for (const p of L) { p.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath(); } };
       const ok = r.st === 'ok' && (e.fl == null || e.fl & 1);
       if (ok && !sel) {
-        c.save(); path(P); c.clip('evenodd'); if (e.fd > 0) c.globalAlpha *= 1 - Math.min(100, e.fd) / 100; c.globalAlpha *= 1 - this.doc.trOf(e) / 100; const f = I.filterOf(e); if (f) c.filter = f;
-        c.transform(e.u.x, e.u.y, -e.v.x, -e.v.y, e.p.x + e.v.x * e.px.y, e.p.y + e.v.y * e.px.y); c.drawImage(r.img, 0, 0, e.px.x, e.px.y); c.restore();
+        c.save(); path(P); if (I.solidBg(e, r) && !this.doc.trOf(e)) { c.fillStyle = this.doc.curLayout() ? '#ffffff' : this.bg; c.fill('evenodd'); } c.clip('evenodd'); if (e.fd > 0 && !r.bi) c.globalAlpha *= 1 - Math.min(100, e.fd) / 100; c.globalAlpha *= 1 - this.doc.trOf(e) / 100; const f = r.bi ? '' : I.filterOf(e); if (f) c.filter = f;
+        c.transform(e.u.x, e.u.y, -e.v.x, -e.v.y, e.p.x + e.v.x * e.px.y, e.p.y + e.v.y * e.px.y); c.drawImage(I.pic(r, st.color), 0, 0, e.px.x, e.px.y); c.restore();
       }
       if (sel || !ok || I.frameOf(this.doc) !== 0) { path([I.outline(e)]); c.stroke(); }
       if (!ok && !sel && r.st !== 'wait') { const D = I.dims(e), s = I.nameOf(e.path), h = Math.min(D.h * 0.2, D.w / Math.max(4, s.length * 0.9)); if (h > 0) this.drawText({ type: 'text', p: I.at(e, e.px.x / 2, e.px.y / 2), h, rot: D.rot, text: s, ha: 1, va: 2 }, st.color); }
@@ -978,10 +978,11 @@
           return;
         }
         if (e.type === 'image') {
-          const I = CAD.Image, r = I.get(e, d), url = e.fl == null || e.fl & 1 ? I.urlOf(r) : null, fr = `<path fill="none" stroke="${col}" stroke-width="${sw}" d="M${I.outline(e).map(tx).join(' L')} Z"/>`;
+          const I = CAD.Image, r = I.get(e, d), url = e.fl == null || e.fl & 1 ? I.urlOf(r, col) : null, fr = `<path fill="none" stroke="${col}" stroke-width="${sw}" d="M${I.outline(e).map(tx).join(' L')} Z"/>`;
           if (url) {
-            const id = 'cqi' + (clipN++), q = (x, y) => tx(I.at(e, x, y)).split(',').map(Number), W1 = e.px.x, H1 = e.px.y, A = q(0, H1), B = q(W1, H1), C = q(0, 0), f = I.filterOf(e), n9 = (v) => +v.toPrecision(9);
-            out.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${I.polys(e).map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/></clipPath><g clip-path="url(#${id})"${e.fd > 0 ? ` opacity="${G.fmt(1 - e.fd / 100, 3)}"` : ''}><image href="${url}" width="${W1}" height="${H1}" preserveAspectRatio="none" transform="matrix(${[(B[0] - A[0]) / W1, (B[1] - A[1]) / W1, (C[0] - A[0]) / H1, (C[1] - A[1]) / H1, A[0], A[1]].map(n9).join(' ')})"${f ? ` style="filter:${f}"` : ''}/></g>`);
+            const id = 'cqi' + (clipN++), q = (x, y) => tx(I.at(e, x, y)).split(',').map(Number), W1 = e.px.x, H1 = e.px.y, A = q(0, H1), B = q(W1, H1), C = q(0, 0), f = r.bi ? '' : I.filterOf(e), n9 = (v) => +v.toPrecision(9);
+            if (I.solidBg(e, r) && !d.trOf(e)) out.push(`<path fill="#ffffff" fill-rule="evenodd" d="${I.polys(e).map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/>`);
+            out.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${I.polys(e).map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/></clipPath><g clip-path="url(#${id})"${e.fd > 0 && !r.bi ? ` opacity="${G.fmt(1 - e.fd / 100, 3)}"` : ''}><image href="${url}" width="${W1}" height="${H1}" preserveAspectRatio="none" transform="matrix(${[(B[0] - A[0]) / W1, (B[1] - A[1]) / W1, (C[0] - A[0]) / H1, (C[1] - A[1]) / H1, A[0], A[1]].map(n9).join(' ')})"${f ? ` style="filter:${f}"` : ''}/></g>`);
           }
           if (!url || I.frameOf(d) === 1) out.push(fr); return;
         }

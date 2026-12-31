@@ -935,6 +935,7 @@
           const sc = (k) => CAD.E.transform(e, [k, 0, 0, k, e.p.x * (1 - k), e.p.y * (1 - k)]); num('Rộng', () => Z.w, (v) => { if (v > 0) sc(v / Z.w); }); num('Cao', () => Z.h, (v) => { if (v > 0) sc(v / Z.h); });
           num('Góc xoay', () => deg(Z.rot), (v) => { const a = G.rad(v) - Z.rot, p = e.p; e.u = G.rot(e.u, { x: 0, y: 0 }, a); e.v = G.rot(e.v, { x: 0, y: 0 }, a); e.p = p; });
           row('Điểm ảnh', h('input', { readonly: true, value: `${e.px.x} × ${e.px.y}` })); pct('Độ sáng', 'br', 50); pct('Tương phản', 'cn', 50); pct('Độ mờ', 'fd', 0);
+          { const s = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); s.value = e.fl & 8 ? '1' : '0'; s.addEventListener('change', () => app.commit('PROPS', () => { const f = e.fl == null ? 7 : e.fl; e.fl = +s.value ? f | 8 : f & ~8; })); row('Nền trong suốt', s); }
           if (e.clip) { const s = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); s.value = e.con ? '1' : '0'; s.addEventListener('change', () => app.commit('IMAGECLIP', () => { e.con = +s.value; })); row('Vùng cắt', s); }
           break;
         }

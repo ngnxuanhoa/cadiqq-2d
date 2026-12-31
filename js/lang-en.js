@@ -1270,7 +1270,7 @@
     'Cắt ảnh': 'Clip image',
     'Tệp ảnh': 'Image file',
     'Chọn tệp ảnh…': 'Choose image file…',
-    'Điểm ảnh': 'Pixels',
+    'Điểm ảnh': 'Pixels', 'Nền trong suốt': 'Transparent background',
     'Tương phản': 'Contrast',
     'Độ mờ': 'Fade',
     'Đường dẫn nhiều nhánh (Mleader)': 'Multileader',

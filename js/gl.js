@@ -1036,8 +1036,9 @@
       const putImg = (x, j, owner) => {
         const { r, on } = j;
         if (on) {
-          const f = I.filterOf(x), po = (v) => Math.min(IMG_MAX, Math.pow(2, Math.ceil(Math.log2(Math.max(1, v))))), a0 = 1 - Math.min(100, x.fd > 0 ? x.fd : 0) / 100, a = a0 * (1 - doc.trOf(x) / 100), D = x.u.x * x.v.y - x.u.y * x.v.x;
-          const src = { key: 'i' + imgId(r.img) + '|' + f, a, a0, x0: { type: 'line', layer: x.layer, tr: x.tr }, rad: false, op: a >= 1 && /jpe?g|bmp/.test(r.mime || ''), make: () => { const cv = document.createElement('canvas'); cv.width = po(r.w); cv.height = po(r.h); const c = cv.getContext('2d'); if (f) c.filter = f; c.imageSmoothingQuality = 'high'; c.drawImage(r.img, 0, 0, cv.width, cv.height); return cv; } };
+          const bi = r.bi ? paint(x) : null; if (bi && I.solidBg(x, r) && !doc.trOf(x)) { let T = fillTris(I.polys(x)); if (CP) T = CAD.XClip.clipTris(CP, T, 2); if (T.length) { const z0 = Z, s = kindStyle('f', 'bg', null), st = s.n; Z = z0 - BGZ; vtxs(s, T, 0); mark(s, st, owner); Z = z0; } } // ảnh hai màu: nền che hình bên dưới
+          const f = bi ? '' : I.filterOf(x), po = (v) => Math.min(IMG_MAX, Math.pow(2, Math.ceil(Math.log2(Math.max(1, v))))), a0 = bi ? 1 : 1 - Math.min(100, x.fd > 0 ? x.fd : 0) / 100, a = a0 * (1 - doc.trOf(x) / 100), D = x.u.x * x.v.y - x.u.y * x.v.x;
+          const src = { key: 'i' + imgId(r.img) + '|' + f + (bi || ''), a, a0, x0: { type: 'line', layer: x.layer, tr: x.tr }, rad: false, op: !bi && a >= 1 && /jpe?g|bmp/.test(r.mime || ''), make: () => { const cv = document.createElement('canvas'); cv.width = po(r.w); cv.height = po(r.h); const c = cv.getContext('2d'); if (f) c.filter = f; c.imageSmoothingQuality = 'high'; c.drawImage(r.img, 0, 0, cv.width, cv.height); if (bi) I.dye(c, bi); return cv; } };
           putTex(owner, fillTris(I.polys(x)), (X, Y) => { const qx = X - x.p.x, qy = Y - x.p.y; return [(qx * x.v.y - qy * x.v.x) / D / x.px.x, 1 - (x.u.x * qy - x.u.y * qx) / D / x.px.y]; }, src);
         }
         if (!on || I.frameOf(doc) !== 0) { const o = I.outline(x), P = []; for (const q of [...o, o[0]]) P.push(q.x, q.y); push(styleOf(x), [P], owner); }
@@ -1064,7 +1065,17 @@
       const markable = (x) => x.type === 'solid' || x.type === 'image' || x.type === 'hatch' || isWide(x);
       // SOLID, điểm, khung nhìn, khung tên
       const putTris = (x, T, owner) => { if (CP) T = CAD.XClip.clipTris(CP, T, 2); if (T.length) { const s = kindStyle('f', paint(x), x), st = s.n; vtxs(s, T, 0); mark(s, st, owner); } };
-      const solidTris = (x) => { const p = E.solidPts(x), T = []; for (let i = 2; i < p.length; i++) T.push(p[0].x, p[0].y, p[i - 1].x, p[i - 1].y, p[i].x, p[i].y); return T; };
+      const solidTris = (x) => {
+        const p = E.solidPts(x), T = [], tri = (a, b, c) => T.push(a.x, a.y, b.x, b.y, c.x, c.y);
+        if (p.length === 4) { // hình lõm: chia từ đỉnh lõm; hai cạnh cắt nhau (hình nơ): hai tam giác, như Canvas2D
+          const c = p.map((q, i) => { const r = p[(i + 1) % 4], o = p[(i + 3) % 4]; return Math.sign((q.x - o.x) * (r.y - q.y) - (q.y - o.y) * (r.x - q.x)); }), a = c.filter((v) => v > 0).length, b = c.filter((v) => v < 0).length;
+          if (a && b) {
+            if (a !== b) { const r = c.indexOf(a < b ? 1 : -1); tri(p[r], p[(r + 1) % 4], p[(r + 2) % 4]); tri(p[r], p[(r + 2) % 4], p[(r + 3) % 4]); return T; }
+            for (const [i, j, k, l] of [[0, 1, 2, 3], [1, 2, 3, 0]]) { const A = p[i], B = p[j], C = p[k], D = p[l], d = (B.x - A.x) * (D.y - C.y) - (B.y - A.y) * (D.x - C.x), t = ((C.x - A.x) * (D.y - C.y) - (C.y - A.y) * (D.x - C.x)) / d; if (t > 0 && t < 1) { const X = { x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t }; tri(X, B, C); tri(X, D, A); return T; } }
+          }
+        }
+        for (let i = 2; i < p.length; i++) tri(p[0], p[i - 1], p[i]); return T;
+      };
       const ringOf = (P) => { const o = []; for (const q of [...P, P[0]]) o.push(q.x, q.y); return o; };
       const MISC = { solid: 1, point: 1, vport: 1, tblock: 1 };
       const prepMisc = (x) => { if (x.type === 'solid') return FILL ? 1 : null; if (x.type === 'point') return this.cross ? 1 : null; if (x.type === 'vport') return 1; if (!FILL || !AT) return null; const g = CAD.Layout.tblockGeom(x, doc); return g.texts.every((t) => !t.s || AT.of({ style: t.style }, doc).glyphsOk(t.s)) ? g : null; };

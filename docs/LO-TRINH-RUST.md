@@ -216,6 +216,8 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - OVERKILL dọn spline (từ 1.6.114): `tidy.rs`: hạ bậc (không dưới bậc ba), bỏ nút thừa, trọng số đều nhau; tham số giữ nguyên nên so từng điểm với đường gốc, lệch không quá 1e-6. Tắt cùng tuỳ chọn dọn đa tuyến.
 - Edge = Extend (từ 1.6.103): phần kéo dài ngầm của mọi cạnh và giao điểm với chúng ở `rust/glkern/src/imp.rs`, trùng từng bit với bản JS cũ (`backup/js/implied.js`);
   loại nhanh spline, elip theo đa giác điều khiển trước khi chia dây cung.
+- Ảnh TIFF (từ 1.6.124): crate riêng `rust/media` (`js/media-wasm.js`), chỉ nạp khi có ảnh TIFF và chạy ở luồng nền (`js/media.js`). `ccitt.rs`, `jpeg.rs` (tuần tự và luỹ tiến), `unz.rs` (Deflate, LZW, PackBits), `tiff.rs`;
+  so từng điểm với bộ giải mã của Windows trên 60 tệp. Bản JS cũ: `backup/js/tiff.js`.
 - BREAK đa tuyến: hở → bỏ phần giữa hai điểm (cùng điểm: tách đôi); kín → bỏ từ điểm 1 tới điểm 2 theo chiều đa tuyến.
 
 ## Ghi chú giai đoạn 8
