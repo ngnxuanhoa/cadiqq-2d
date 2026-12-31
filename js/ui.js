@@ -1730,6 +1730,21 @@
     }
 
     /** Kiểu kích thước có tên: chọn kiểu để sửa, tạo kiểu mới từ kiểu đang sửa; Áp dụng = lưu và đặt kiểu đang chọn hiện hành */
+    /** Hình mẫu trong hộp kiểu: make(q) thêm đối tượng vào bản vẽ tạm q (dùng chung khối, bảng kiểu của bản vẽ); vẽ như bản in, trên nền trắng */
+    sampleSvg(make) {
+      const d = this.app.doc, back = CAD.curDoc, q = new CAD.Doc();
+      try {
+        q.blocks = Object.assign({}, d.blocks); if (d.syms) q.syms = JSON.parse(JSON.stringify(d.syms)); q.dimStyle = Object.assign({}, d.dimStyle); CAD.curDoc = q; make(q); q.rebuildIndex();
+        const b = q.extents(); if (!G.bboxValid(b)) return ''; const W = Math.max(b.maxx - b.minx, (b.maxy - b.miny) * 4) || 1;
+        return Object.create(this.app.view, { doc: { value: q } }).toSVG(null, null, { unit: W / 110, pad: W * 0.045, noLw: true });
+      } catch (err) { return ''; } finally { CAD.curDoc = back; }
+    }
+    /** Khung hình mẫu: vẽ lại khi đổi ô nào trong grid; phông nạp chậm thì vẽ lại sau một lát */
+    sampleBox(grid, make, H) {
+      const el = h('div', { class: 'stylePrev', style: `height:${H}px` }); let n = 0;
+      const draw = () => { const s = this.sampleSvg(make); el.innerHTML = s.replace(/^<svg /, '<svg preserveAspectRatio="xMidYMid meet" ').replace(/ width="[^"]*mm" height="[^"]*mm"/, ' width="100%" height="100%"'); };
+      const upd = () => { const k = ++n; draw(); for (const t of [250, 1000]) setTimeout(() => { if (k === n && el.isConnected) draw(); }, t); }; grid.addEventListener('change', upd); return { el, upd };
+    }
     dimStyleDialog() {
       const app = this.app, Y = CAD.Syms, { list, cur } = Y.dimList(app.doc);
       const work = list.map((x) => ({ n: x.n, p: Object.assign({}, x.p) })); let st = work.find((x) => x.n === cur) || work[0];
@@ -1767,8 +1782,16 @@
         const n = nn.value.trim(); if (!n) return; if (work.some((x) => x.n.toUpperCase() === n.toUpperCase())) { app.print(CAD.t('Đã có kiểu kích thước') + ` "${n}".`, 'err'); return; }
         st = { n, p: Object.assign({}, st.p) }; work.push(st); nn.value = ''; fill(); build();
       } }, 'Tạo mới');
-      fill(); build();
-      const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add),
+      const pv = this.sampleBox(grid, (q) => {
+        const p = Object.assign({}, st.p); for (const b of [p.dimblk, p.dimblk1, p.dimblk2]) if (b) E.Arrows.define(q, b); q.dimStyle = p; delete q.syms;
+        const u = (+p.dimtxt > 0 ? +p.dimtxt : 2.5) * (+p.dimscale > 0 ? +p.dimscale : 1), P = (x, y) => ({ x: x * u, y: y * u }), at = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, L = (a, b) => q.add({ type: 'line', p1: a, p2: b, ...at }), D = (o) => q.add({ type: 'dim', ...at, ...o });
+        const V = [P(0, 0), P(22, 0), P(22, 5), P(14, 11), P(0, 11)]; V.forEach((a, i) => L(a, V[(i + 1) % V.length]));
+        D({ dt: 'linear', p1: V[0], p2: V[1], p3: P(11, -4), rot: 0 }); D({ dt: 'linear', p1: V[4], p2: V[0], p3: P(-4, 5), rot: Math.PI / 2 }); D({ dt: 'aligned', p1: V[2], p2: V[3], p3: P(20.4, 11.2) });
+        q.add({ type: 'circle', c: P(7, 5.5), r: 3 * u, ...at }); D({ dt: 'radius', c: P(7, 5.5), r: 3 * u, tp: P(12.5, 8) });
+        const c = P(29, 0); L(c, P(40, 0)); L(c, G.add(c, P(6.5, 9.5))); D({ dt: 'angular', c, r: 8.5 * u, a1: 0, a2: Math.atan2(9.5, 6.5) });
+      }, 170);
+      pick.addEventListener('change', pv.upd); fill(); build(); pv.upd();
+      const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add), pv.el,
         h('div', { class: 'cat', style: 'margin:6px 0;color:var(--muted)' }, CAD.t('Áp dụng: lưu các kiểu và đặt kiểu đang chọn làm hiện hành (★).')), grid);
       this.modal('Kiểu kích thước (DIMSTYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('DIMSTYLE', () => Y.setDims(app.doc, work, st.n)); }, true]]);
     }
@@ -1800,8 +1823,9 @@
         const n = nn.value.trim(); if (!n) return; if (work.some((t) => t.n.toUpperCase() === n.toUpperCase())) { app.print(CAD.t('Đã có kiểu chữ') + ` "${n}".`, 'err'); return; }
         st = Object.assign({}, st, { n }); work.push(st); nn.value = ''; fill(); build();
       } }, 'Tạo mới');
-      fill(); build();
-      const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add),
+      const pv = this.sampleBox(grid, (q) => { Y.setTexts(q, work.map((t) => Object.assign({}, t)), st.n); q.add(Y.applyText(q, { type: 'text', p: { x: 0, y: 0 }, h: 10, rot: 0, text: (st.fl || 0) & 4 ? 'Ab12' : 'AaBbGgYy Ăâđơư 0123 Ø±°', layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, true)); }, 84);
+      pick.addEventListener('change', pv.upd); fill(); build(); pv.upd();
+      const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add), pv.el,
         h('div', { class: 'cat', style: 'margin:6px 0;color:var(--muted)' }, CAD.t('Áp dụng: lưu các kiểu và đặt kiểu đang chọn làm hiện hành (★). Chữ mới dùng kiểu hiện hành.')), grid);
       this.modal('Kiểu chữ (STYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('STYLE', () => Y.setTexts(app.doc, work, st.n)); }, true]]);
     }

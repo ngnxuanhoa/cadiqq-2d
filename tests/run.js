@@ -6645,6 +6645,13 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ctx.CAD.curDoc = back;
   }
+  // 1.6.123: hộp STYLE sửa kiểu Standard của bản vẽ mới
+  { console.log('— 1.6.123: sửa kiểu chữ Standard trong bản vẽ mới'); const back = ctx.CAD.curDoc, Y = CAD.Syms, d = new CAD.Doc(); ctx.CAD.curDoc = d; const T = () => Y.textList(d).map((t) => Object.assign({}, t));
+    Y.setTexts(d, T(), 'Standard'); ok(!d.syms, 'không đổi gì: bản vẽ không thêm bảng kiểu'); const L = T(); Object.assign(L[0], { f: 'times.ttf', wf: 0.7, ob: 15 }); Y.setTexts(d, L, 'Standard'); const c = Y.curText(d); ok(c.f === 'times.ttf' && c.wf === 0.7 && c.ob === 15, 'đổi phông, hệ số rộng, góc nghiêng của Standard thì giữ lại');
+    const e = Y.applyText(d, { type: 'text', p: { x: 0, y: 0 }, h: 5, rot: 0, text: 'Ab', layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, true); d.add(e); ok(e.wf === 0.7 && e.ob === 15, 'chữ mới theo Standard đã sửa');
+    for (const [n, b] of [['DXF', CAD.DXF.save2018(d)], ['DWG', CAD.DWG.write(d, { version: 'AC1032' })]]) { const x = new CAD.Doc(); ctx.CAD.curDoc = x; CAD.DXF.load(x, b); const s = Y.curText(x); ok(s.f === 'times.ttf' && Math.abs(s.wf - 0.7) < 1e-9 && Math.abs(s.ob - 15) < 1e-6 && x.syms && !(x.syms.ds || []).some((q) => !q.p), n + ' giữ kiểu Standard đã sửa'); ctx.CAD.curDoc = d; }
+    ctx.CAD.curDoc = back;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

@@ -138,6 +138,7 @@ table.lt tr.pgrp td { background: #232a34; cursor: pointer; font-weight: 600; }
 
 @media (max-width: 760px) { #side { display: none; } #cmdHistory { height: 60px; } }
 .blkCard { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-align: center; }
+.stylePrev { background: #fff; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; margin: 6px 0; } .stylePrev svg { display: block; }
 .blkCard:hover { border-color: var(--accent); background: var(--panel2); }
 .blkCard b { font-size: 11px; word-break: break-all; } .blkCard small { color: var(--muted); font-size: 10.5px; }
 .blkGroup { grid-column: 1 / -1; color: var(--accent2); font-size: 11px; text-transform: uppercase; border-bottom: 1px solid var(--line); padding: 4px 0 2px; }

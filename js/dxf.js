@@ -520,8 +520,8 @@
     }
     const h = r.header || {};
     const cts = h.$TEXTSTYLE ? nm(h.$TEXTSTYLE[7]) : 'Standard', cds = h.$DIMSTYLE ? nm(h.$DIMSTYLE[2]) : 'Standard';
-    const std = (x) => !x || x.toUpperCase() === 'STANDARD';
-    if (ts.length <= 1 && ds.length <= 1 && !gr.length && std(cts) && std(cds) && !ds.some((d) => d.bk)) { if (ds.length && ds[0].p.dimbreak != null) doc.dimStyle.dimbreak = ds[0].p.dimbreak; if (ds.length) for (const k of DFIT) if (!h['$' + k.toUpperCase()] && ds[0].p[k] != null) doc.dimStyle[k] = ds[0].p[k]; if (ds.length) for (const k of DSTY) if (ds[0].p[k]) doc.dimStyle[k] = ds[0].p[k]; const a = hdrArrows(r.header || {}, doc); if (!a || a.dimblk === 'closed' && !a.dimblk1) return; if (!ds.length) { if (!(doc.dimStyle.dimblk === 'tick')) { Object.assign(doc.dimStyle, a); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k]; } return; } }
+    const std = (x) => !x || x.toUpperCase() === 'STANDARD', plain = (t) => /^(arial\.ttf|txt(\.shx)?)?$/i.test(t.f) && !t.b && !t.h && t.wf === 1 && !t.ob && !(t.fl & 4) && !t.gen; // kiểu Standard còn như ban đầu
+    if (ts.length <= 1 && ts.every(plain) && ds.length <= 1 && !gr.length && std(cts) && std(cds) && !ds.some((d) => d.bk)) { if (ds.length && ds[0].p.dimbreak != null) doc.dimStyle.dimbreak = ds[0].p.dimbreak; if (ds.length) for (const k of DFIT) if (!h['$' + k.toUpperCase()] && ds[0].p[k] != null) doc.dimStyle[k] = ds[0].p[k]; if (ds.length) for (const k of DSTY) if (ds[0].p[k]) doc.dimStyle[k] = ds[0].p[k]; const a = hdrArrows(r.header || {}, doc); if (!a || a.dimblk === 'closed' && !a.dimblk1) return; if (!ds.length) { if (!(doc.dimStyle.dimblk === 'tick')) { Object.assign(doc.dimStyle, a); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k]; } return; } }
     doc.syms = { ts, cts: cts || 'Standard', ds, cds: cds || 'Standard', gr };
     const cur = ds.find((d) => d.n.toUpperCase() === doc.syms.cds.toUpperCase());
     if (cur) { // kiểu hiện hành: biến của kiểu + biến header (ghi đè hiện hành)

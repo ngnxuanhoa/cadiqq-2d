@@ -550,7 +550,7 @@
     setTexts(d, list, cur) {
       const add = new Map(); for (const t of list) { const g = (t.gen || 0) & ~Syms.genOf(d, t.n); if (g) add.set(UP(t.n), g); } // kiểu được thêm soi gương, lộn ngược: chữ một dòng đang dùng kiểu đổi theo; bỏ cờ thì chữ đã viết giữ nguyên (AutoCAD)
       if (add.size) { let blk = false; const go = (L, inB) => { for (const e of L || []) { if ((e.type !== 'text' && e.type !== 'attdef') || e.mt || e.ml || /\n/.test(e.text || '')) continue; const g = add.get(UP(e.style || 'Standard')); if (!g) continue; if (!inB) d.touch(e); CAD.E.setGen(e, CAD.E.genOf(e) | g); blk = blk || inB; } }; go(d.model); for (const L of d.layouts) go(L.ents); for (const b of Object.values(d.blocks)) go(b.ents, true); if (blk) d.blockVer = (d.blockVer || 0) + 1; }
-      if (!d.syms && list.length === 1 && UP(list[0].n) === 'STANDARD' && UP(cur) === 'STANDARD') return;
+      if (!d.syms && list.length === 1 && UP(list[0].n) === 'STANDARD' && UP(cur) === 'STANDARD') { const a = Syms.textList(d)[0], b = list[0]; if (Object.keys(a).every((k) => k === 'n' || b[k] === undefined || b[k] === a[k])) return; } // chưa đổi gì
       const S = Syms.ensure(d); S.ts = list.map((t) => Object.assign({ f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }, t));
       S.cts = (S.ts.find((t) => UP(t.n) === UP(cur)) || S.ts[0]).n;
     },
