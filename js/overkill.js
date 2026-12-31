@@ -2,7 +2,7 @@
    ở đây: khoá thuộc tính, gói và dựng lại đối tượng, so các loại không phải đường nét (chữ, khối…), ghép spline gọi CAD.Curves.uniteAll (spl.rs).
    Quy tắc đo từ AutoCAD 2027: đoạn nằm trọn trong đoạn khác thì bỏ; chồng một phần thì kéo dài đoạn bắt đầu trước (cạnh giữa của đa tuyến:
    tách đa tuyến, thêm đoạn mới); các cung phủ kín vòng thành đường tròn. Cung elip cùng elip cũng gộp theo quy tắc của cung (AutoCAD chỉ xoá cung elip trùng hẳn); spline cùng một đường ghép lại thành một.
-   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó (AutoCAD không gộp khác loại). */
+   Cung elip gần tròn, spline chạy đúng theo đoạn thẳng, cung, cạnh đa tuyến, cung elip thì gộp với đường đó; các spline cùng nằm trên một đường tròn, elip mà không nối được theo đỉnh điều khiển thì gộp như cung rồi dựng lại thành spline (AutoCAD không gộp khác loại). */
 (function (CAD) {
   'use strict';
   const G = CAD.G, E = CAD.E, TAU = G.TAU;
@@ -24,6 +24,7 @@
   /** Gửi các số L cho hàm fn của Rust → bản chép vùng xuất */
   function call(fn, L) { const X = CAD.GL.GLK.ex, at = X.glk_inp(L.length); new Float64Array(X.memory.buffer, at, L.length).set(L); const m = X[fn](); return new Float64Array(X.memory.buffer, X.glk_out(), m).slice(); }
   const packPts = (L, P) => { L.push(P.length); for (const q of P) L.push(q.x, q.y, q.b || 0, q.sw > 0 ? q.sw : 0, q.ew > 0 ? q.ew : 0); };
+  const packSp = (L, e) => { L.push(e.deg, e.knots.length); for (const x of e.knots) L.push(x); L.push(e.ctrl.length); for (const q of e.ctrl) L.push(q.x, q.y); const w = e.w || []; L.push(w.length); for (const x of w) L.push(x); };
   /** Đọc các đỉnh từ R[i] (số đỉnh, đỉnh…); đỉnh không đổi giữ thuộc tính của đỉnh gốc trong P */
   function readPts(R, i, P) { const pts = new Array(R[i++]); for (let k = 0; k < pts.length; k++, i += 7) { const s = R[i], p = s < 0 ? {} : { ...P[s] }; p.x = R[i + 1]; p.y = R[i + 2]; if (R[i + 6]) { p.b = R[i + 3]; E.PW.set(p, R[i + 4], R[i + 5]); } pts[k] = p; } return pts; }
   /** Dọn một đa tuyến: bỏ đỉnh trùng, đỉnh thẳng hàng, cung liền trên cùng đường tròn; không có gì để dọn thì trả chính e */
@@ -41,12 +42,12 @@
       let s = e.type; for (const k in e) { if (k === 'id' || k === 'bg' || k === 'bsig' || k === 'type' || geo.includes(k)) continue; const v = e[k]; s += '\u0001' + k + '\u0002' + (typeof v === 'object' ? JSON.stringify(v) : typeof v + v); }
       let r = raw.get(s); if (!r) raw.set(s, (r = [num(e.type + '|' + propKey(e, ign, geo)), num(propKey(e, ign2, geo))])); return r;
     };
-    const L = [tol, (o.pl ? 1 : 0) | (o.part ? 2 : 0) | (o.end ? 4 : 0) | (o.keep ? 8 : 0), 0], src = [], other = [], arr = (a) => { L.push(a.length); for (const x of a) L.push(x); };
+    const L = [tol, (o.pl ? 1 : 0) | (o.part ? 2 : 0) | (o.end ? 4 : 0) | (o.keep ? 8 : 0), 0], src = [], other = [];
     for (const e of ents) {
       const b = E.bbox(e, doc), box = b && isFinite(b.minx), cx = box ? (b.minx + b.maxx) / 2 : NaN, cy = box ? (b.miny + b.maxy) / 2 : NaN, [kt, ks] = keys(e), t = TY[e.type]; if (t === undefined) { if (box) other.push({ e, kt, cx, cy }); continue; }
       src.push(e); L.push(t, kt, ks, (pin.has(e.id) ? 1 : 0) | (flatZ(e) ? 2 : 0) | (e.crv ? 4 : 0), cx, cy);
       if (t === 0) L.push(e.p1.x, e.p1.y, e.p2.x, e.p2.y); else if (t === 1) L.push(e.c.x, e.c.y, e.r, e.a1, e.a2); else if (t === 2) L.push(e.c.x, e.c.y, e.r); else if (t === 3) L.push(e.c.x, e.c.y, e.maj.x, e.maj.y, e.ratio, e.t1 || 0, e.t2 == null ? TAU : e.t2);
-      else if (t === 4) { L.push(e.closed ? 1 : 0); packPts(L, e.pts); } else { L.push(e.deg); arr(e.knots); L.push(e.ctrl.length); for (const q of e.ctrl) L.push(q.x, q.y); arr(e.w || []); }
+      else if (t === 4) { L.push(e.closed ? 1 : 0); packPts(L, e.pts); } else packSp(L, e);
     }
     L[2] = src.length;
     /* Chữ, khối, kích thước…: chỉ xoá đối tượng trùng hẳn */
@@ -55,22 +56,30 @@
         let hit = false; for (let u = grid(x.cx - tol); u <= grid(x.cx + tol); u++) for (let v = grid(x.cy - tol); v <= grid(x.cy + tol); v++) for (const f of M.get(x.kt + ',' + u + ',' + v) || []) if (!hit && same(f.d, x.d || (x.d = data(x.e)), tol)) hit = true;
         if (hit && !pin.has(x.e.id)) { gone.add(x.e.id); res.dup++; continue; } if (!x.d) x.d = data(x.e); const q = x.kt + ',' + grid(x.cx) + ',' + grid(x.cy); if (!M.has(q)) M.set(q, []); M.get(q).push(x);
       } }
-    const R = call('ovk_run', L), m = R.length, turned = new Set(), set = []; let i = 3 + R[2];
+    let R = call('ovk_run', L), m = R.length, i = 3 + R[2]; const turned = new Set(), set = [];
     res.dup += R[0]; res.over += R[1]; for (let k = 3; k < i; k++) gone.add(src[R[k]].id);
     /* Dựng lại đối tượng từ kết quả của Rust */
     const base = (e) => { const b = {}; for (const k in e) if (k !== 'id' && !(GEO[e.type] || SPG).includes(k) && k !== 'ltgen') b[k] = e[k]; return E.clone(b); };
     const xy = () => { const p = { x: R[i], y: R[i + 1] }; i += 2; return p; };
-    while (i < m) {
+    const build = (src, sp) => { while (i < m) {
       const op = R[i++], e = src[R[i++]], t = R[i++]; let g;
       if (t === 0) g = { type: 'line', p1: xy(), p2: xy() }; else if (t === 1) g = { type: 'arc', c: xy(), r: R[i++], a1: R[i++], a2: R[i++] }; else if (t === 2) g = { type: 'circle', c: xy(), r: R[i++] }; else if (t === 3) g = { type: 'ellipse', c: xy(), maj: xy(), ratio: R[i++], t1: R[i++], t2: R[i++] };
       else { const closed = !!R[i++], pts = readPts(R, i, e.pts); i += 1 + pts.length * 7; g = { type: 'pline', closed, pts }; }
-      const n = Object.assign(op === 1 || g.type !== e.type ? base(e) : E.clone(e), g); if (op) { delete n.id; res.add.push(n); } else { if (g.type !== e.type) { n.id = e.id; turned.add(e.id); } set.push([e.id, n]); }
-    }
+      if (sp) g = Object.assign({ type: 'spline' }, CAD.Curves.toNurbs(g.type === 'circle' ? { type: 'ellipse', c: g.c, maj: { x: g.r, y: 0 }, ratio: 1, t1: 0, t2: TAU } : g)); // các spline ghép lại vẫn là spline
+      const n = Object.assign(sp || op === 1 || g.type !== e.type ? base(e) : E.clone(e), g); if (op) { delete n.id; res.add.push(n); } else { if (sp || g.type !== e.type) { n.id = e.id; turned.add(e.id); } set.push([e.id, n]); }
+    } };
+    build(src);
     /* Spline nằm trên cùng một đường: bỏ đường nằm trọn, ghép đường chồng một phần hoặc nối liền nhau. AutoCAD chỉ xoá spline trùng hẳn */
     const Q = src.filter((e) => e.type === 'spline' && !gone.has(e.id) && !turned.has(e.id) && flatZ(e));
     if (Q.length > 1) {
-      const r = CAD.Curves.uniteAll(Q.map((e) => ({ s: e, key: num('spline|' + propKey(e, ign, SPG)), fix: pin.has(e.id) })), tol, o.part, o.end); res.over += r.over; for (const k of r.del) gone.add(Q[k].id);
-      for (const [k, s] of r.set) { const g = E.clone(Q[k]); for (const q of SPG) delete g[q]; res.set.push([g.id, Object.assign(g, s)]); }
+      const now = new Map(Q.map((e) => [e.id, e]));
+      const r = CAD.Curves.uniteAll(Q.map((e) => ({ s: e, key: num('spline|' + propKey(e, ign, SPG)), fix: pin.has(e.id) })), tol, o.part, o.end); res.over += r.over; for (const k of r.del) { gone.add(Q[k].id); now.delete(Q[k].id); }
+      for (const [k, s] of r.set) { const g = E.clone(Q[k]); for (const q of SPG) delete g[q]; res.set.push([g.id, Object.assign(g, s)]); now.set(g.id, g); }
+      /* Còn lại: các spline cùng nằm trên một đường tròn, elip nhưng khác tham số: gộp như cung rồi dựng lại thành một spline */
+      const W = [...now.values()]; if (W.length > 1 && (o.part || o.end)) {
+        const L = [tol, (o.part ? 2 : 0) | (o.end ? 4 : 0) | 16, W.length]; for (const e of W) { L.push(5, 0, keys(e)[1], (pin.has(e.id) ? 1 : 0) | 2, NaN, NaN); packSp(L, e); }
+        R = call('ovk_run', L); m = R.length; i = 3 + R[2]; res.over += R[1]; for (let k = 3; k < i; k++) gone.add(W[R[k]].id); build(W, true); const drop = (id) => gone.has(id) || turned.has(id); res.set = res.set.filter(([id]) => !drop(id));
+      }
     }
     res.del = [...gone]; res.set.push(...set); return res;
   }

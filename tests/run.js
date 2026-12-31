@@ -5943,6 +5943,39 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ok(!lost && !extra && !left && n1 < n0 * 0.75, `OVERKILL ${N} bản vẽ ngẫu nhiên cung, cung elip, spline, đa tuyến: mất nét ${lost}, thừa nét ${extra}, còn chồng ${left}, cặp chỉ gồm spline ${pair} (${n0} → ${n1} đối tượng)`, why);
   }
+  // 1.6.105: OVERKILL gộp các spline cùng nằm trên một đường tròn, elip nhưng khác tham số
+  {
+    console.log('— 1.6.105: OVERKILL spline cùng đường tròn, elip, khác tham số');
+    const { G, E } = CAD, V = CAD.Curves, K = CAD.Overkill, P = (x, y) => ({ x, y }), D2 = Math.PI / 180, A = { layer: '0' }, at = (p, q, t = 1e-5) => G.dist(p, q) < t;
+    const cv = (q, a, b, c = P(0, 0), R = 10, z = 0) => ({ type: 'ellipse', ...A, c, maj: P(R * Math.cos(z), R * Math.sin(z)), ratio: q, t1: a * D2, t2: b * D2 }), ar = (a, b, c = P(0, 0), R = 10) => ({ type: 'arc', ...A, c, r: R, a1: a * D2, a2: b * D2 });
+    const rv = (s) => { const z = s.knots[0] + s.knots[s.knots.length - 1]; s.ctrl.reverse(); if (s.w) s.w.reverse(); s.knots = s.knots.map((x) => z - x).reverse(); return s; }, S = (e, x) => Object.assign({ type: 'spline', ...A }, V.toNurbs(e), x);
+    const go = (L, o) => { const d = new CAD.Doc(); CAD.curDoc = d; L.forEach((e) => d.add(E.clone(e))); const ids = new Set(d.model.map((e) => e.id)); const r = K.run([...d.model], o, d); K.apply(d, r); go.keep = d.model.every((e) => ids.has(e.id)); return d.model; };
+    const len = (f) => { let l = 0, p = f(0); for (let i = 1; i <= 2000; i++) { const r = f(i / 2000); l += G.dist(p, r); p = r; } return l; }, sf = (e) => { const [u, v] = V.sDom(e); return (k) => V.sPt(e, u + (v - u) * k); };
+    const cov = (e, q, a, b, c, R, z) => { if (e.type !== 'spline' || e.maj || e.c) return false; const w = cv(q, a, b, c, R, z), g = (k) => V.ePt(w, w.t1 + (w.t2 - w.t1) * k), f = sf(e), l = len(g); return [[0, 1], [1, 0]].some(([i, j]) => at(f(i), g(0)) && at(f(j), g(1))) && Math.abs(len(f) / l - 1) < 1e-5; };
+    let m;
+    for (const [n, q, f] of [['cung tròn', 1, ar], ['elip', 0.45, (a, b) => cv(0.45, a, b)], ['elip lệch tâm, xoay', 0.7, (a, b) => cv(0.7, a, b, P(5e3, -8e3), 250, 0.6)]]) {
+      const X = n.length > 9 ? [P(5e3, -8e3), 250, 0.6] : [];
+      m = go([S(f(0, 100)), S(f(60, 170))]); ok(m.length === 1 && go.keep && cov(m[0], q, 0, 170, ...X), n + ': chồng một phần', JSON.stringify(m)); m = go([S(f(0, 100)), rv(S(f(60, 170)))]); ok(m.length === 1 && cov(m[0], q, 0, 170, ...X), n + ': ngược chiều');
+      m = go([S(f(0, 70)), S(f(70, 170))]); ok(m.length === 1 && cov(m[0], q, 0, 170, ...X), n + ': nối tiếp'); m = go([S(f(0, 70)), S(f(70, 170))], { end: false }); ok(m.length === 2 && m.every((e) => e.type === 'spline'), n + ': tắt gộp nối tiếp'); m = go([S(f(0, 100)), S(f(60, 170))], { part: false }); ok(m.length === 2, n + ': tắt gộp chồng');
+      m = go([S(f(0, 100)), S(f(60, 170)), S(f(150, 260)), S(f(20, 40))]); ok(m.length === 1 && cov(m[0], q, 0, 260, ...X), n + ': bốn spline'); m = go([S(f(0, 200)), S(f(150, 390))]); ok(m.length === 1 && m[0].type === 'spline' && at(sf(m[0])(0), sf(m[0])(1)), n + ': phủ kín vòng, chồng hai đầu'); m = go([S(f(0, 200)), S(f(200, 360))]); ok(m.length === 1 && cov(m[0], q, 0, 360, ...X), n + ': nối kín vòng');
+      m = go([S(f(0, 70)), S(f(90, 170))]); ok(m.length === 2 && m.every((e) => e.type === 'spline'), n + ': rời nhau, để nguyên'); m = go([S(f(0, 100)), S(f(60, 170), { color: 1 })]); ok(m.length === 2, n + ': khác màu'); m = go([S(f(0, 100), { color: 3, lw: 0.5 }), S(f(60, 170), { color: 3, lw: 0.5 })]); ok(m.length === 1 && m[0].color === 3 && m[0].lw === 0.5, n + ': giữ màu, nét');
+    }
+    m = go([S(ar(0, 100)), S(cv(0.9, 0, 100))]); ok(m.length === 2, 'tròn và elip khác nhau: để nguyên'); m = go([S(ar(0, 100)), S(ar(60, 170, P(0.001, 0)))]); ok(m.length === 2, 'lệch 0,001: để nguyên'); m = go([S(ar(0, 100)), S(ar(60, 170, P(0.001, 0)))], { tol: 0.01 }); ok(m.length === 1 && m[0].type === 'spline', 'lệch 0,001, dung sai 0,01', JSON.stringify(m));
+    { const s = S(ar(0, 150)), [u, v] = V.sDom(s), h = (a, b) => ({ type: 'spline', ...A, ...V.subSpline(s, u + (v - u) * a, u + (v - u) * b) }); m = go([h(0, 0.7), h(0.4, 1)]); ok(m.length === 1 && m[0].type === 'spline', 'cắt từ một spline: vẫn ghép thành spline'); }
+    { const w = (d) => ({ type: 'spline', ...A, deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: [P(d, 0), P(d + 3, 8), P(d + 6, -8), P(d + 9, 0)] }); m = go([w(0), w(9), w(4)]); ok(m.length === 3 && m.every((e) => e.type === 'spline'), 'spline tự do: để nguyên'); }
+    { const d = new CAD.Doc(); CAD.curDoc = d; for (const e of [S(cv(0.5, 0, 90)), S(cv(0.5, 90, 200))]) d.add(e); run(d, '-OVERKILL', [[1, 2], 'Done']); ok(d.model.length === 1 && cov(d.model[0], 0.5, 0, 200), 'lệnh -OVERKILL'); d.undo(); ok(d.model.length === 2 && d.model.every((e) => e.type === 'spline' && e.ctrl.length > 2), 'hoàn tác'); }
+    // Ngẫu nhiên: các spline khoảng 15° trên một đường tròn, elip bất kỳ; kết quả đối chiếu với phép hợp các khoảng
+    let sd = +process.env.CQ_SEED || 105, bad = 0, why = '', n0 = 0, n1 = 0; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), N = +process.env.CQ_N || 300;
+    for (let t = 0; t < N; t++) {
+      const q = rnd() < 0.4 ? 1 : 0.2 + rnd() * 0.75, c = P((rnd() - 0.5) * 2e4, (rnd() - 0.5) * 2e4), R = 2 + rnd() * 300, z = rnd() * 6, L = [], I = [], n = 2 + ri(5); for (let i = 0; i < n; i++) { const a = ri(24), w = 2 + ri(9); I.push([a, w]); const s = S(cv(q, a * 15, (a + w) * 15, c, R, z)); L.push(rnd() < 0.5 ? rv(s) : s); }
+      const d = new CAD.Doc(); CAD.curDoc = d; L.forEach((e) => d.add(e)); for (let k = 0; k < 4; k++) { const r = K.run([...d.model], {}, d); if (!r.del.length && !r.set.length && !r.add.length) break; K.apply(d, r); }
+      const on = Array(24).fill(false); for (const [a, w] of I) for (let k = 0; k < w; k++) on[(a + k) % 24] = true; const runs = on.every(Boolean) ? 1 : on.filter((x, i) => x && !on[(i + 23) % 24]).length; n0 += n; n1 += d.model.length;
+      const F = cv(q, 0, 0, c, R, z), pts = d.model.flatMap((e) => { const f = e.type === 'spline' ? (() => { const [u, v] = V.sDom(e); return (k) => V.sPt(e, u + (v - u) * k); })() : e.type === 'circle' ? (k) => G.polar(e.c, k * 2 * Math.PI, e.r) : e.type === 'arc' ? (k) => G.polar(e.c, e.a1 + G.normAng(e.a2 - e.a1) * k, e.r) : (k) => V.ePt(e, e.t1 + V.eSweep(e) * k); return Array.from({ length: 400 }, (_, k) => f((k + 0.5) / 400)); });
+      const hit = Array(24).fill(false); let off = 0; for (const p of pts) { const x = p.x - c.x, y = p.y - c.y, a = (x * Math.cos(z) + y * Math.sin(z)) / R, b = (y * Math.cos(z) - x * Math.sin(z)) / R / q; off = Math.max(off, Math.abs(Math.hypot(a, b) - 1) * R); hit[Math.floor(G.normAng(Math.atan2(b, a)) / D2 / 15) % 24] = true; }
+      if (d.model.length !== runs || off > 1e-5 || hit.some((x, i) => x !== on[i])) { bad++; why = why || JSON.stringify([t, q, R, I, d.model.length, runs, off]); }
+    }
+    ok(!bad, `${N} bộ spline ngẫu nhiên trên đường tròn, elip: sai ${bad} (${n0} → ${n1} đối tượng)`, why);
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

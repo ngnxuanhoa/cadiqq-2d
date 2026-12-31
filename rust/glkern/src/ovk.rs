@@ -1,7 +1,7 @@
 //! OVERKILL (trước đây ở js/overkill.js): bỏ hình trùng, dọn đa tuyến, gộp đoạn thẳng, cung, cung elip chồng nhau hoặc nối tiếp.
 //! JS (js/overkill.js) đánh số khoá thuộc tính (chỉ đối tượng cùng khoá mới được so), gói hình, dựng lại đối tượng từ kết quả.
 //!
-//! Vùng nhập: dung sai, cờ (1 dọn đa tuyến, 2 chồng một phần, 4 nối tiếp, 8 giữ đa tuyến), số đối tượng; mỗi đối tượng:
+//! Vùng nhập: dung sai, cờ (1 dọn đa tuyến, 2 chồng một phần, 4 nối tiếp, 8 giữ đa tuyến, 16 chỉ gồm spline: gộp các spline cùng nằm trên một đường tròn, elip), số đối tượng; mỗi đối tượng:
 //!   loại, khoá so trùng, khoá gộp, cờ (1 đang được liên kết: giữ nguyên, 2 nằm phẳng, 4 đa tuyến đã làm cong), tâm hộp bao x, y (NaN: không có), rồi hình:
 //!   0 đoạn: x1 y1 x2 y2 | 1 cung: x y r a1 a2 | 2 tròn: x y r | 3 elip: x y, trục lớn x y, tỉ lệ, t1, t2 | 4 đa tuyến: kín, n, (x y độ khum, bề rộng đầu, cuối)…
 //!   | 5 spline: bậc, số nút, nút…, số đỉnh, x y…, số trọng số, w…
@@ -10,7 +10,7 @@
 //!   Loại có thể khác loại của đối tượng nguồn: spline hoặc cung elip gần tròn phải kéo dài theo đường mà nó nằm trên.
 use crate::geo::*;
 use crate::off::Uf;
-use crate::spl::Rd;
+use crate::spl::{Rd, Sp};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -129,6 +129,22 @@ fn ride(h: &Sg, q: &[P], tol: f64) -> Option<(f64, Sg)> {
     if !(w.abs() > 4.0 * e) || w.abs() > TAU + e { return None; } let full = w.abs() >= TAU - e; let s = off_line(h, if w > 0.0 { a } else { b }).1;
     Some((dev, Sg { c: h.c, r: h.r, maj: h.maj, q: h.q, s: if full { 0.0 } else { norm_ang(s) }, w: if full { TAU } else { w.abs() }, fa: !full, fb: !full, ..g }))
 }
+/// Đường tròn hoặc elip chứa spline (None: không phải). Đường gần thẳng bỏ qua: không xác định chắc được tâm
+fn conic(sp: &Sp, tol: f64) -> Option<Sg> {
+    if sp.p < 2 { return None; } let (u, v) = sp.dom(); let at = |f: f64| sp.at(u + (v - u) * f); let q = [0.0, 0.2, 0.4, 0.6, 0.8].map(at); let o = p(q.iter().map(|q| q.x).sum::<f64>() / 5.0, q.iter().map(|q| q.y).sum::<f64>() / 5.0);
+    let k = q.iter().map(|&a| dist(a, o)).fold(0.0, f64::max); if !(k > 0.0) || !k.is_finite() { return None; } let w = q.map(|a| p((a.x - o.x) / k, (a.y - o.y) / k));
+    let bow = (0..5).flat_map(|i| (0..i).map(move |j| (i, j))).map(|(i, j)| { let d = sub(w[i], w[j]); let l = hypot(d.x, d.y); if l > 0.0 { w.iter().map(|&a| cross(d, sub(a, w[j])).abs() / l).fold(0.0, f64::max) } else { 0.0 } }).fold(0.0, f64::max); if !(bow > 1e-3f64.max(20.0 * tol / k)) { return None; }
+    let more = [0.1, 0.3, 0.5, 0.7, 0.93, 1.0].map(at); let ok = |h: Sg| if h.r > 0.0 && h.r.is_finite() && q.iter().chain(&more).all(|&a| off_line(&h, a).0 <= tol) { ride(&h, &sp.samples().1, tol).map(|r| r.1) } else { None };
+    let (a, b) = (sub(w[2], w[0]), sub(w[4], w[0])); let d = 2.0 * cross(a, b); if d.abs() > 1e-12 { // đường tròn qua ba điểm
+        let (m, n) = (dot(a, a), dot(b, b)); let c = p((b.y * m - a.y * n) / d, (a.x * n - b.x * m) / d); if let Some(g) = ok(Sg { k: 1, c: p(o.x + (w[0].x + c.x) * k, o.y + (w[0].y + c.y) * k), r: hypot(c.x, c.y) * k, ..Default::default() }) { return Some(g); }
+    }
+    // elip qua năm điểm: A x² + B xy + C y² + D x + E y = 1
+    let mut m = w.map(|a| [a.x * a.x, a.x * a.y, a.y * a.y, a.x, a.y, 1.0]);
+    for i in 0..5 { let j = (i..5).max_by(|&a, &b| cmp(m[a][i].abs(), m[b][i].abs()))?; m.swap(i, j); let r = m[i]; if !(r[i].abs() > 1e-13) { return None; } for (j, x) in m.iter_mut().enumerate() { if j != i { let f = x[i] / r[i]; for z in i..6 { x[z] -= f * r[z]; } } } }
+    let [a, b, c, d, e] = std::array::from_fn(|i| m[i][5] / m[i][i]); let t = 4.0 * a * c - b * b; if !(t > 0.0) { return None; } let z = p((b * e - 2.0 * c * d) / t, (b * d - 2.0 * a * e) / t); let f = 1.0 - (d * z.x + e * z.y) / 2.0; if !(f / a > 0.0) { return None; }
+    let (h, g) = ((a + c) / 2.0 / f, hypot(a - c, b) / 2.0 / f.abs()); if !(h - g > 0.0) { return None; } let (r, q) = (1.0 / (h - g).sqrt(), 1.0 / (h + g).sqrt()); let th = atan2(-b / f, (c - a) / f) / 2.0; let mut j = p(cos(th) * r * k, sin(th) * r * k); if j.x * 0.7955 + j.y * 0.606 < 0.0 { j = p(-j.x, -j.y); }
+    ok(Sg { k: 2, c: p(o.x + z.x * k, o.y + z.y * k), maj: j, r: hypot(j.x, j.y), q: q * k, ..Default::default() })
+}
 struct Rec { e: usize, pts: Vec<V>, changed: bool, closed: bool, segs: Vec<usize>, cut: bool }
 
 /// Hộp bao xếp theo dải (STR), mỗi nút 16 con: hỏi các hộp chạm q
@@ -187,6 +203,16 @@ impl Ctx {
             if let Some(g) = best(self, &hit, &sp.samples().1, e.pin) { new.push((usize::MAX, Sg { e: i, key: (e.ks, 0), ..g })); }
         }
         for (i, g) in new { if i == usize::MAX { self.s.push(g); } else { self.s[i] = g; } }
+    }
+    /// Các spline cùng nằm trên một đường tròn hoặc elip (tham số khác nhau nên không ghép được thành một spline): đưa về cung để gộp. Đường dài xét trước, đường sau theo đúng tâm, trục của đường nó chạm
+    fn conics(&mut self, es: &[Ent], end: bool) {
+        let tol = self.tol; let mut l: Vec<(Sg, Sp)> = Vec::new(); for (i, e) in es.iter().enumerate() { if e.ty != 5 || !e.flat { continue; } let Some(sp) = Rd(e.g, 0).sp() else { continue }; if let Some(g) = conic(&sp, tol) { l.push((Sg { e: i, fix: e.pin, key: (e.ks, 0), ..g }, sp)); } }
+        if l.len() < 2 { return; } l.sort_by(|a, b| cmp(b.0.len(), a.0.len())); let bb: Vec<[f64; 4]> = l.iter().map(|x| seg_box(&x.0)).collect(); let bx = Boxes::new(&bb); let s0 = self.s.len(); let mut hit = Vec::new();
+        for (i, (g, sp)) in l.into_iter().enumerate() {
+            let b = bb[i]; hit.clear(); bx.query([b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], &mut |j| if j < i { hit.push(j); }); hit.sort_unstable(); let mut r: Option<(f64, Sg)> = None;
+            for &j in &hit { let h = &self.s[s0 + j]; if h.key != g.key || (h.fix && g.fix) { continue; } let Some((d, q)) = ride(h, &sp.samples().1, tol) else { continue }; let q = Sg { e: g.e, fix: g.fix, key: g.key, ..q }; if r.as_ref().is_none_or(|r| d < r.0) && self.meets(&q, h, end && !h.fix) { r = Some((d, q)); } }
+            self.s.push(r.map_or(g, |r| r.1));
+        }
     }
     /// s nằm trọn trong t
     fn inside(&self, s: &Sg, t: &Sg) -> bool {
@@ -326,7 +352,7 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
             _ => {}
         }
     }
-    x.guests(&es, &gone, fl & 4 != 0);
+    if fl & 16 != 0 { x.conics(&es, fl & 4 != 0); } else { x.guests(&es, &gone, fl & 4 != 0); }
     // 3. gộp đoạn, cung chồng nhau rồi nối tiếp
     x.solve(false); if fl & 4 != 0 { x.solve(true); }
     // 4. kết quả
