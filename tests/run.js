@@ -6500,11 +6500,11 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       { // nhiều cạnh: mỗi cạnh chỉ xét vài cạnh song song, vuông góc đứng trước; quá 5000 cạnh thì báo
         const st = (d, n, q) => { for (let i = 0; i < q; i++) d.add({ type: 'pline', layer: '0', pts: Array.from({ length: n + 1 }, (_, j) => P(((j + 1) >> 1) * 7 + i * 1000, (j >> 1) * 5 + i * 3)) }); }, d = go({}, (d) => st(d, 100, 7)); ok(d.cons.length === 700 && K.error(d) < 1e-6, `700 cạnh bậc thang: ${d.cons.length} ràng buộc`); const b = mk(); st(b, 3000, 2); ok(/5000/.test(run(b, 'AUTOCONSTRAIN', [], b.model.map((e) => e.id)).join()) && !b.cons, 'quá nhiều cạnh: báo');
       }
-      { // đường tròn, cung trong khối phóng lệch: mạng gốc ghi nút tròn, cung khớp nhau (AUDIT của AutoCAD 2027: 0 lỗi); ràng buộc vào chính đường cong thì vẫn là elip
+      { // đường tròn, cung trong khối phóng lệch: mạng gốc ghi nút tròn, cung khớp nhau (AUDIT của AutoCAD 2027: 0 lỗi); ràng buộc vào chính đường cong: thêm elip phụ (1.6.120)
         const go2 = (ent, q, k = 'co') => { const d = mk(); d.blocks.B = { name: 'B', base: P(0, 0), ents: [ent] }; const e = d.add({ type: 'insert', layer: '0', name: 'B', p: P(100, 50), sx: 2, sy: 1, rot: 0.4 }); K.use(d); const w = K.real(e, 'n#0:c')[0], p = k === 'conc' || q === 'o' ? w.c : q === 'c' ? CAD.Curves.ePt(w, 1) : CAD.Curves.ePt(w, q === 'a' ? w.t1 : w.t2), z = k === 'conc' ? ci(d, p.x, p.y, 5) : ln(d, p.x, p.y, p.x + 40, p.y + 90); const er = K.add(d, { k, r: [[z.id, k === 'conc' ? 'c' : 'a'], [e.id, 'n#0:' + q]] }); ok(!er, `đặt ràng buộc ${q}: ${er}`);
           const n = K.toNative(d.cons, d.index).nodes.find((x) => x && /AcConstrained(Arc|Circle|\w*Ellipse)$/.test(x.cl) && x.g[1] && x.g[1].id), r = new CAD.Doc(); CAD.DXF.load(r, CAD.DWG.write(d, { version: 'AC1032' })); ok(all(r) === all(d), `đọc lại: ${all(d)} → ${all(r)}`); return { n, p, g: n.g }; };
         const C = { type: 'circle', layer: '0', c: P(10, 5), r: 8 }, A = { type: 'arc', layer: '0', c: P(10, 5), r: 8, a1: 0.2, a2: 2 }, ar = (g) => { const c = P(g[3], g[5]), R = g[21], L = [P(g[29], g[31]), P(g[35], g[37])]; return { c, L, bad: Math.max(...L.map((q) => Math.abs(G.dist(c, q) - R))) }; };
-        ok(go2(C, 'o').n.cl === 'AcConstrainedCircle' && go2(C, 'c', 'conc').n.cl === 'AcConstrainedCircle' && /Ellipse/.test(go2(C, 'c', 'pc').n.cl), 'loại nút'); for (const q of ['o', 'a', 'b']) { const x = go2(A, q), y = ar(x.g); ok(x.n.cl === 'AcConstrainedArc' && y.bad < 1e-9 && G.dist(q === 'o' ? y.c : y.L[q === 'a' ? 0 : 1], x.p) < 1e-9, `cung, ${q}: ${JSON.stringify(x.g)}`); }
+        ok(go2(C, 'o').n.cl === 'AcConstrainedCircle' && go2(C, 'c', 'conc').n.cl === 'AcConstrainedCircle' && go2(C, 'c', 'pc').n.cl === 'AcConstrainedCircle', 'loại nút'); for (const q of ['o', 'a', 'b']) { const x = go2(A, q), y = ar(x.g); ok(x.n.cl === 'AcConstrainedArc' && y.bad < 1e-9 && G.dist(q === 'o' ? y.c : y.L[q === 'a' ? 0 : 1], x.p) < 1e-9, `cung, ${q}: ${JSON.stringify(x.g)}`); }
       }
       { // ngẫu nhiên: hình sau khi gắn thoả mọi ràng buộc, không có ràng buộc thừa, không được thì giữ nguyên hình
         let sd = +(process.env.CQ_SEED || 118), bad = 0, n = +(process.env.CQ_N || 150), got = 0, fail2 = 0; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, J = () => Math.round(rnd() * 6) * 10 + (rnd() < 0.4 ? (rnd() - 0.5) * 0.05 : 0); CAD.vars.cset = K.cleanSet({ auto: [] });
@@ -6537,6 +6537,32 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
         ok(!bad && got > n && f2 <= n * 0.1, `ngẫu nhiên ${n} hình: ${got} ràng buộc, ${f2} không giải được, ${bad} sai`); if (process.env.CQ_WHY) console.log('   ', got, f2, bad);
       }
     } finally { delete CAD.vars.cset; CAD.curDoc = null; }
+  }
+  // 1.6.120: mạng ràng buộc gốc của đường cong trong khối phóng lệch, trục của cung elip (cách ghi đã kiểm bằng AUDIT của AutoCAD 2027)
+  {
+    console.log('— 1.6.120: ràng buộc vào đường cong trong khối phóng lệch, trục cung elip');
+    const K = CAD.Cons, V = CAD.Curves, P = (x, y) => ({ x, y }), ln = (d, a, b, c, e) => d.add({ type: 'line', layer: '0', p1: P(a, b), p2: P(c, e) }), sig = (d) => JSON.stringify((d.cons || []).map((c) => c.k + c.r.map((r) => r.join())));
+    const back = (d, t) => { let skip = 0; const F = K.fromNative; K.fromNative = (...z) => { const r = F(...z); skip += r ? r.skip : 99; return r; }; try { for (const [n, x] of [['DWG', CAD.DWG.write(d, { version: 'AC1032' })], ['DXF', CAD.DXF.save(d, { version: 'R2018' })]]) { const q = new CAD.Doc(); CAD.DXF.load(q, x); ok(sig(q) === sig(d) && !skip, `${t}: đọc lại ${n} ${sig(q)} ${skip}`); } } finally { K.fromNative = F; } CAD.curDoc = d; };
+    try {
+      for (const [g, E0] of [['tròn', { type: 'circle', layer: '0', c: P(10, 5), r: 8 }], ['cung', { type: 'arc', layer: '0', c: P(10, 5), r: 8, a1: 0.2, a2: 2 }]]) for (const deep of [0, 1]) {
+        const d = new CAD.Doc(); CAD.curDoc = d; d.blocks.B = { name: 'B', base: P(3, 1), ents: [E0] }; d.blocks.D = { name: 'D', base: P(0, 0), ents: [{ type: 'insert', layer: '0', name: 'B', p: P(5, 5), sx: 1.5, sy: 1.5, rot: 0 }] };
+        const a = d.add({ type: 'insert', layer: '0', name: deep ? 'D' : 'B', p: P(100, 50), sx: 2, sy: 1, rot: 0.4 }), h = deep ? 'n#0/#0:' : 'n#0:'; K.use(d); const w = K.real(a, h + 'c')[0], p = V.ePt(w, (w.t1 || 0) + 0.6), m = ln(d, p.x, p.y, p.x + 30, p.y + 90), [u, v] = K.segOf(a, h + 'q'), z = ln(d, 0, 200, v.x - u.x, 200 + v.y - u.y), o = d.add({ type: 'circle', layer: '0', c: P(w.c.x, w.c.y), r: 3 });
+        for (const c of [{ k: 'pc', r: [[m.id, 'a'], [a.id, h + 'c']] }, { k: 'par', r: [[z.id, 'c'], [a.id, h + 'q']] }, { k: 'co', r: [[o.id, 'o'], [a.id, h + 'o']] }]) ok(!K.add(d, c), `${g}: thêm ${c.k}`);
+        if (g === 'cung') { const q = V.ePt(w, w.t1), y = ln(d, q.x, q.y, q.x + 9, q.y - 20); ok(!K.add(d, { k: 'co', r: [[y.id, 'a'], [a.id, h + 'a']] }), 'cung: thêm đầu mút'); }
+        const N = K.toNative(d.cons, d.index).nodes, rs = N.findIndex((n) => n && n.cl === 'AcConstrainedRigidSet'), ei = N.findIndex((n) => n && /Ellipse$/.test(n.cl)), el = N[ei], tips = N.map((n, i) => [n, i]).filter(([n]) => n && n.cl === 'AcConstrainedImplicitPoint' && n.g[7] === ei), mem = N[rs].g.filter((x) => x && x.id).map((x) => x.id);
+        ok(N.some((n) => n && n.dep && /^AcConstrained(Circle|Arc)$/.test(n.cl) && n.g[1].id === rs) && !el.dep && el.g[1].id === rs && mem.includes(ei), `${g}: hình tròn gắn đối tượng, elip phụ trong tập cứng`);
+        ok(tips.length === (g === 'cung' ? 3 : 1) && tips.every(([n, i]) => !n.g[1] && !mem.includes(i)), `${g}: điểm của elip phụ nằm ngoài tập cứng`);
+        const c0 = tips.find(([n]) => n.g[3] === 3)[1]; ok(N.some((n) => n && n.cl === 'AcPointCoincidenceConstraint' && n.con.includes(c0) && n.g[3] === 0 && n.con.some((x) => x !== c0 && N[N[x].g[7]] && /(Circle|Arc)$/.test(N[N[x].g[7]].cl) && N[x].g[1].id === rs)), `${g}: hai tâm trùng nhau, tường minh`);
+        back(d, `${g} ${deep ? 'lồng' : ''}`);
+      }
+      for (const s of ['p', 'q']) { // trục của cung elip: đầu ngoài cung ghi tường minh, đầu trên cung ghi ngầm
+        const d = new CAD.Doc(); CAD.curDoc = d; const a = d.add({ type: 'ellipse', layer: '0', c: P(10, 5), maj: P(8, 1), ratio: 0.5, t1: 0.3, t2: 2 }), [u, v] = K.segOf(a, s), z = ln(d, 0, 200, v.x - u.x, 200 + v.y - u.y); ok(!K.add(d, { k: 'par', r: [[z.id, 'c'], [a.id, s]] }), 'cung elip: thêm ' + s);
+        const N = K.toNative(d.cons, d.index).nodes, H = N.filter((n) => n && n.cl === 'AcHelpParameter').map((n) => [n.g[1], N[n.con[1]].g[3]]); ok(H.length === 2 && H.every(([t, imp]) => imp === (t > 0.3 && t < 2 ? 1 : 0)), `cung elip ${s}: ${JSON.stringify(H)}`); back(d, 'cung elip ' + s);
+      }
+      { // cả elip: hai đầu trục đều ngầm như cũ
+        const d = new CAD.Doc(); CAD.curDoc = d; const a = d.add({ type: 'ellipse', layer: '0', c: P(10, 5), maj: P(8, 1), ratio: 0.5 }); ok(!K.add(d, { k: 'hor', r: [[a.id, 'p']] }), 'elip: ngang'); const N = K.toNative(d.cons, d.index).nodes; ok(N.filter((n) => n && n.cl === 'AcHelpParameter').every((n) => N[n.con[1]].g[3] === 1), 'elip: ghi ngầm'); back(d, 'elip');
+      }
+    } finally { CAD.curDoc = null; }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
