@@ -212,7 +212,9 @@ const R2D: f64 = 180.0 / std::f64::consts::PI;
 fn lw_of(i: i32) -> i32 { crate::lw_of(i) }
 
 /* ---------- EED → cặp mã (1000…1071) ---------- */
-fn eed_pairs(data: &[u8], ver: u32, cp: u32) -> G {
+fn eed_pairs(data: &[u8], ver: u32, cp: u32) -> G { eed_all(data, ver, cp, false) }
+/// bin: lấy cả dữ liệu nhị phân (1004) thành chữ số hệ 16
+fn eed_all(data: &[u8], ver: u32, cp: u32, bin: bool) -> G {
     let mut r = Bits::new(data, 0, ver);
     let mut out: G = Vec::new();
     while ((r.pos >> 3) as usize) < data.len() {
@@ -228,7 +230,7 @@ fn eed_pairs(data: &[u8], ver: u32, cp: u32) -> G {
             let t = h.trim_start_matches('0');
             let t = if t.is_empty() { "0" } else { t };
             out.push((1000 + c as i32, GV::S(lit(&t.to_uppercase()))));
-        } else if c == 4 { let n = r.rc(); r.bytes(n as usize); }
+        } else if c == 4 { let n = r.rc(); let b = r.bytes(n as usize); if bin { let h: String = b.iter().map(|q| format!("{:02X}", q)).collect(); out.push((1004, GV::S(lit(&h)))); } }
         else if (10..=13).contains(&c) {
             let x = r.rd(); let y = r.rd(); let z = r.rd();
             out.push((1000 + c as i32, GV::N(x))); out.push((1020 + c as i32, GV::N(y))); out.push((1030 + c as i32, GV::N(z)));
@@ -545,7 +547,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
                 for (k, kk) in [(10, K::p10), (11, K::tm), (12, K::p12), (13, K::p13), (14, K::p14), (15, K::p15), (16, K::p16)] {
                     if let Some(p) = gpt(o, kk) { P!(k, p); }
                 }
-                g.push((50, GV::N(deg(orz(K::rot, 0.0))))); g.push((53, GV::N(deg(orz(K::trot, 0.0)))));
+                g.push((50, GV::N(deg(orz(K::rot, 0.0))))); g.push((53, GV::N(deg(orz(K::trot, 0.0))))); let ob = orz(K::obl, 0.0); if ob != 0.0 { g.push((52, GV::N(deg(ob)))); }
                 if let Some(m) = gn(o, K::meas) { g.push((42, GV::N(m))); }
                 if let Some(l) = gn(o, K::ll) { g.push((40, GV::N(l))); }
                 ez!();
@@ -1106,8 +1108,8 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                     if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { match c { [Val::N(k), _] if matches!(*k as i32, 49 | 50 | 90 | 290 | 295) => {} [Val::N(k), Val::N(x)] => g.push((*k as i32, GV::N(*x))), [Val::N(k), Val::S(t)] => g.push((*k as i32, GV::S(s16(t, cp)))), _ => {} } } }
                     if let Some(a) = garr(o, K::hs) { for (i, v) in a.iter().enumerate() { if let Val::N(x) = v { if *x != 0.0 && i < 8 { g.push((340 + i as i32, GV::S(hex(*x)))); } } } }
                     if let Some(eed) = garr(o, K::eed) { for e in eed { // biến không có mã riêng (cỡ khe DIMBREAK…) nằm ở dữ liệu mở rộng
-                        let Val::O(e) = e else { continue }; let Some(an) = gn(e, K::app).and_then(|h| app_name.get(&hk(h))).cloned() else { continue }; if an != lit("ACAD_DSTYLE_DIMBREAK") { continue; }
-                        if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(an))); g.extend(eed_pairs(b, ver, cp)); }
+                        let Val::O(e) = e else { continue }; let Some(an) = gn(e, K::app).and_then(|h| app_name.get(&hk(h))).cloned() else { continue }; if an != lit("ACAD_DSTYLE_DIMBREAK") && an != lit("ACAD_DSTYLE_DIMTEXT_FILL") { continue; }
+                        if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(an))); g.extend(eed_all(b, ver, cp, true)); }
                     } }
                     tbl.push(("DIMSTYLE", g));
                 }

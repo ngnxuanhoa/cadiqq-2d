@@ -183,8 +183,8 @@ impl<'a, S: Sink> Ex<'a, S> {
         let polar = |c: (f64, f64), a: f64, r: f64| (c.0 + m::cos(a) * r, c.1 + m::sin(a) * r);
         match kind {
             0 | 1 => { // điểm trên đường kích thước, hai chân đường gióng, góc xoay
-                let (dx, dy, ax, ay, bx, by, rot) = (self.n(), self.n(), self.n(), self.n(), self.n(), self.n(), self.n());
-                base(self, dx, dy); self.sub("AcDbAlignedDimension"); self.p3(13, ax, ay, z); self.p3(14, bx, by, z);
+                let (dx, dy, ax, ay, bx, by, rot, ob) = (self.n(), self.n(), self.n(), self.n(), self.n(), self.n(), self.n(), self.n());
+                base(self, dx, dy); self.sub("AcDbAlignedDimension"); self.p3(13, ax, ay, z); self.p3(14, bx, by, z); if ob != 0.0 { self.r(52, deg(ob)); }
                 if kind == 0 { self.r(50, deg(rot)); self.sub("AcDbRotatedDimension"); }
             }
             2 => { // tâm, bán kính, góc đầu, góc cuối, có điểm riêng của từng cạnh không, hai điểm ấy

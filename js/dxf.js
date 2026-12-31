@@ -411,8 +411,8 @@
      ts: kiểu chữ (tên, phông, phông lớn, cao cố định, hệ số rộng, góc nghiêng độ, cờ 70, cờ sinh 71); ds: kiểu kích thước
      (p: các biến CADIQQ dùng để vẽ, g: mọi mã DXF khác để ghi lại nguyên vẹn, tsn: kiểu chữ); gr: nhóm (id đối tượng).
      Chỉ tạo khi bản vẽ có hơn kiểu mặc định hoặc có nhóm. */
-  const DSP = [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimtfac', 146], ['dimdec', 271, 1], ['dimadec', 179, 1], ['dimtdec', 272, 1], ['dimtad', 77, 1], ['dimatfit', 289, 1], ['dimtix', 174, 1], ['dimtmove', 279, 1], ['dimtofl', 172, 1], ['dimsoxd', 175, 1], ['dimtih', 73, 1], ['dimtoh', 74, 1], ['dimjust', 280, 1], ['dimse1', 75, 1], ['dimse2', 76, 1], ['dimclrd', 176, 1], ['dimclre', 177, 1], ['dimclrt', 178, 1], ['dimlfac', 144], ['dimrnd', 45], ['dimsd1', 281, 1], ['dimsd2', 282, 1], ['dimtfill', 69, 1], ['dimtfillclr', 'tfc', 1]]; // 'tfc': mã 70 lần thứ hai (lần đầu là cờ của bản ghi)
-  const DFIT = ['dimtad', 'dimatfit', 'dimtix', 'dimtmove', 'dimtofl', 'dimsoxd', 'dimtih', 'dimtoh', 'dimjust', 'dimse1', 'dimse2', 'dimclrd', 'dimclre', 'dimclrt', 'dimlfac', 'dimrnd']; const DSTY = ['dimsd1', 'dimsd2', 'dimtfill', 'dimtfillclr']; /* lấy theo bản ghi kiểu, như khi đọc DWG: biến ghi đè hiện hành ở đầu tệp không phải của kiểu */ const DREAL = { dimlfac: 1, dimrnd: 1 }; // cách xếp chữ và mũi tên khi chật
+  const DSP = [['dimscale', 40], ['dimasz', 41], ['dimexo', 42], ['dimexe', 44], ['dimtxt', 140], ['dimgap', 147], ['dimtfac', 146], ['dimdec', 271, 1], ['dimadec', 179, 1], ['dimtdec', 272, 1], ['dimtad', 77, 1], ['dimatfit', 289, 1], ['dimtix', 174, 1], ['dimtmove', 279, 1], ['dimtofl', 172, 1], ['dimsoxd', 175, 1], ['dimtih', 73, 1], ['dimtoh', 74, 1], ['dimjust', 280, 1], ['dimse1', 75, 1], ['dimse2', 76, 1], ['dimclrd', 176, 1], ['dimclre', 177, 1], ['dimclrt', 178, 1], ['dimlfac', 144], ['dimrnd', 45], ['dimdle', 46], ['dimsd1', 281, 1], ['dimsd2', 282, 1], ['dimtfill', 69, 1], ['dimtfillclr', 'tfc', 1]]; // 'tfc': mã 70 lần thứ hai (lần đầu là cờ của bản ghi)
+  const DFIT = ['dimtad', 'dimatfit', 'dimtix', 'dimtmove', 'dimtofl', 'dimsoxd', 'dimtih', 'dimtoh', 'dimjust', 'dimse1', 'dimse2', 'dimclrd', 'dimclre', 'dimclrt', 'dimlfac', 'dimrnd']; const DSTY = ['dimdle', 'dimsd1', 'dimsd2', 'dimtfill', 'dimtfillclr']; /* lấy theo bản ghi kiểu, như khi đọc DWG: biến ghi đè hiện hành ở đầu tệp không phải của kiểu */ const DREAL = { dimlfac: 1, dimrnd: 1 }; // cách xếp chữ và mũi tên khi chật
   const AC0 = [[40, 'dimscale', 1], [41, 'dimasz', 0.18], [42, 'dimexo', 0.0625], [44, 'dimexe', 0.18], [140, 'dimtxt', 0.18], [147, 'dimgap', 0.09], [146, 'dimtfac', 1], [271, 'dimdec', 4], [272, 'dimtdec', 4]];
   /** Biến vẽ kích thước từ mã DXF của một DIMSTYLE (m: mã → giá trị) */
   function dsProps(m) {
@@ -421,7 +421,7 @@
     if (m.has(100) || m.has(105)) { if (!m.has(77)) p.dimtad = 0; if (!m.has(172)) p.dimtofl = 0; if (!m.has(73)) p.dimtih = 1; if (!m.has(74)) p.dimtoh = 1; } // R13+: AutoCAD bỏ qua mã bằng mặc định gốc của nó (77, 172: 0; 73, 74: 1). R12 luôn ghi đủ; thiếu là bản CADIQQ cũ ghi
     if (m.has(105) && AC0.some(([c]) => c < 145 && !m.has(c))) for (const [c, k, v] of AC0) if (!m.has(c)) p[k] = v; // tệp do AutoCAD ghi: mã thiếu là mặc định gốc (hệ inch), không phải mặc định của CADIQQ
     const post = String(m.get(3) || ''); if (post) p.dimpost = post.includes('<>') ? post.split('<>')[1] : post;
-    if (pf(m.get(142)) > 0) p.dimblk = 'tick';
+    if (pf(m.get(142)) > 0) { p.dimblk = 'tick'; p.dimtsz = pf(m.get(142)); }
     return p;
   }
   /** Mã DXF của DIMSTYLE không giữ trong g: tên, handle, lớp con, handle kiểu chữ / mũi tên / kiểu đường, dữ liệu mở rộng */
@@ -494,6 +494,9 @@
       if (o.type !== 'DIMSTYLE') continue; const m = M(o); const n = nm(m.get(2)); if (!n) continue;
       { const i = o.g.findIndex((x) => x[0] === 1001 && String(x[1]).trim() === 'ACAD_DSTYLE_DIMBREAK'), v = i < 0 ? null : (o.g.slice(i + 1, i + 5).find((x) => x[0] === 1040) || [])[1]; if (v != null && pf(v) >= 0) m.set('brk', pf(v)); else if (r.header && r.header.$MEASUREMENT && pi(r.header.$MEASUREMENT[70]) === 0) m.set('brk', 0.125); } // cỡ khe DIMBREAK; bản vẽ hệ inch mặc định 0.125
       { const q = o.g.filter((x) => x[0] === 70); if (q.length > 1) m.set('tfc', q[1][1]); }
+      { const i = o.g.findIndex((x) => x[0] === 1001 && String(x[1]).trim() === 'ACAD_DSTYLE_DIMTEXT_FILL'); if (i >= 0) { // nền chữ trong tệp 2000, 2004
+        const q = o.g.slice(i + 1, i + 5), c = String((q.find((x) => x[0] === 1004) || [])[1] || '').trim(), k = parseInt(c.slice(22, 24), 16); if (q[0] && pi(q[0][1]) === 376 && q[1]) m.set(69, q[1][1]); if (k === 0xC3 || k === 0xC1 || k === 0xC0) m.set('tfc', k === 0xC3 ? parseInt(c.slice(16, 18), 16) : k === 0xC0 ? 256 : 0);
+      } }
       const d = { n, p: Object.assign(dsProps(m), m.has('brk') ? { dimbreak: m.get('brk') } : null), g: o.g.filter(([c]) => !dsSkip(c)) }; const tsn = stByH.get(hx(m.get(340))); if (tsn && tsn.toUpperCase() !== 'STANDARD') d.tsn = tsn;
       // khối mũi tên riêng: 341 DIMLDRBLK, 342 DIMBLK, 343 DIMBLK1, 344 DIMBLK2 (handle BLOCK_RECORD → tên khối)
       for (const c of [341, 342, 343, 344]) { const k = (r.blockRecords || {})[hx(m.get(c))]; if (k && doc.blocks[k]) (d.bk = d.bk || {})[c] = doc.blocks[k].name || k; }
@@ -523,7 +526,7 @@
     const cur = ds.find((d) => d.n.toUpperCase() === doc.syms.cds.toUpperCase());
     if (cur) { // kiểu hiện hành: biến của kiểu + biến header (ghi đè hiện hành)
       const D = doc.dimStyle, ov = {}; for (const [k, v] of [['dimscale', '$DIMSCALE'], ['dimtxt', '$DIMTXT'], ['dimasz', '$DIMASZ'], ['dimdec', '$DIMDEC'], ...DFIT.map((k) => [k, '$' + k.toUpperCase()])]) if (h[v]) ov[k] = D[k];
-      if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) ov.dimblk = 'tick'; else if (h.$DIMBLK || h.$DIMTSZ) Object.assign(ov, hdrArrows(h, doc) || {});
+      if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) { ov.dimblk = 'tick'; ov.dimtsz = pf(h.$DIMTSZ[40]); } else if (h.$DIMBLK || h.$DIMTSZ) Object.assign(ov, hdrArrows(h, doc) || {});
       if (h.$DIMTSZ && ov.dimblk !== 'tick' && !h.$DIMBLK && cur.p.dimblk === 'tick') ov.dimblk = 'tick';
       doc.dimStyle = Object.assign({}, cur.p, ov); for (const k of ['dimblk1', 'dimblk2']) if (!doc.dimStyle[k]) delete doc.dimStyle[k];
       doc.dimStyle = Object.assign({}, doc.dimStyle); cur.p = Object.assign({}, doc.dimStyle);
@@ -537,7 +540,7 @@
       if (rec.g[k][0] === 1001 || (rec.g[k][0] === 1002 && String(rec.g[k][1]).trim() === '}')) break; if (rec.g[k][0] !== 1070) continue;
       const c = pi(rec.g[k][1]), [gc, v] = rec.g[++k], d = V1.find(([, q]) => q[0] === c);
       if (gc === 1005) { if (c >= 341 && c <= 344) h[c] = String(v).trim().toUpperCase(); continue; }
-      if (c === 142) { if (pf(v) > 0) ov.dimblk = 'tick'; } else if (c === 173) sah = pi(v) || 0; else if (c === 3) { const t = String(v); ov.dimpost = t.includes('<>') ? t.split('<>')[1] : t; }
+      if (c === 142) { if (pf(v) > 0) { ov.dimblk = 'tick'; ov.dimtsz = pf(v); } } else if (c === 173) sah = pi(v) || 0; else if (c === 3) { const t = String(v); ov.dimpost = t.includes('<>') ? t.split('<>')[1] : t; }
       else if (d) { const x = d[1][1] ? pi(v) : pf(v); if (isFinite(x)) ov[d[0]] = x; } else ox.push([c, gc, gc === 1000 ? String(v) : pf(v)]);
     }
     if (Object.keys(ov).length) o.ov = ov; if (ox.length) o.ovx = ox; if (h[341] != null || h[342] != null || (sah && (h[343] != null || h[344] != null))) o._ova = { h, sah };
@@ -554,7 +557,7 @@
     const size = (e) => {
       if (!e.ds) return; const p0 = E.dimSt(doc, e), p = p0 && e.ov ? Object.assign({}, p0, e.ov) : p0, k = (p && p.dimscale) || 1, q = e.ds; if (!p || !(p.dimtxt > 0) || Math.abs(p.dimtxt * k - q.dimtxt) > 1e-6 * q.dimtxt) return;
       const blk = E.Arrows.isBlk(q.dimblk); if (blk && Math.abs(p.dimasz * k - q.dimasz) > 1e-6 * q.dimasz) return;
-      q.dimasz = p.dimasz * k; for (const f of ['dimexo', 'dimexe', 'dimgap']) if (Number.isFinite(p[f])) q[f] = p[f] * k;
+      q.dimasz = p.dimasz * k; if (q.dimblk === 'tick' && p.dimblk === 'tick') q.dimtsz = (p.dimtsz || p.dimasz) * k; for (const f of ['dimexo', 'dimexe', 'dimgap', 'dimdle']) if (Number.isFinite(p[f])) q[f] = p[f] * k;
     };
     (doc.allEntities ? doc.allEntities() : doc.entities).forEach(fix); for (const b of Object.values(doc.blocks)) if (b && b.ents) b.ents.forEach(fix);
   }
@@ -568,8 +571,11 @@
   function dimGeomOn(o, g, ins) {
     o.bg = g; o.bsig = E.dimSig(o);
     const th = g.texts.length ? g.texts[0].h : 0; const u0 = o.dt === 'linear' || o.dt === 'aligned' ? E.dimDir(o) : null; // không khối, không tam giác: gạch xiên (DIMTSZ) nếu có nét chéo so với đường kích thước
-    const slant = !u0 || g.lines.some((l) => { const v = G.norm(G.sub(l[1], l[0])); const c = Math.abs(G.dot(v, u0)); return c > 0.6 && c < 0.8; });
-    if (th > 0) o.ds = { dimscale: 1, dimtxt: th, dimasz: th, dimexo: th * 0.5, dimexe: th * 0.6, dimgap: th * 0.4, dimblk: ins.length ? ins[0] : g.arrows.length ? 'closed' : slant ? 'tick' : '_None' };
+    if (u0 && !o.ob) { // DXF không có góc đường gióng nghiêng (AutoCAD cũng không ghi): suy từ điểm trên đường kích thước (mã 10) khi khối *D có đường gióng đúng hướng ấy
+      const n = G.perp(u0), v = G.sub(o.p3, o.p2), h = G.dot(v, n), s = G.dot(v, u0); if (Math.abs(s) > 1e-6 * Math.abs(h) && Math.abs(h) > 1e-9) { const w = G.norm(v), L = G.len(v); if (g.lines.some((l) => [[o.p1], [o.p2]].some(([p]) => l.every((q) => { const d = G.sub(q, p); return Math.abs(d.x * w.y - d.y * w.x) < 1e-6 * L; })) && G.dist(l[0], l[1]) > 1e-3 * L)) { o.ob = E.normOb(Math.atan2(w.y, w.x)); o.bsig = E.dimSig(o); } }
+    }
+    let tl = 0; const slant = !u0 || g.lines.some((l) => { const v = G.norm(G.sub(l[1], l[0])); const c = Math.abs(G.dot(v, u0)); if (!(c > 0.6 && c < 0.8)) return false; tl = G.dist(l[0], l[1]); return true; });
+    if (th > 0) o.ds = { dimscale: 1, dimtxt: th, dimasz: th, dimexo: th * 0.5, dimexe: th * 0.6, dimgap: th * 0.4, dimtsz: 0, dimdle: 0, dimblk: ins.length ? ins[0] : g.arrows.length ? 'closed' : slant ? 'tick' : '_None' }; if (o.ds && o.ds.dimblk === 'tick' && tl > 0) o.ds.dimtsz = +(tl / 2 / Math.SQRT2).toPrecision(9);
     if (o.ds && ins.length > 1 && ins[0].toUpperCase() !== ins[1].toUpperCase()) { o.ds.dimblk1 = ins[0]; o.ds.dimblk2 = ins[1]; }
     if (o.ds && ins.s > 0) o.ds.dimasz = ins.s;
     return o;
@@ -595,7 +601,7 @@
     }
     if (pi(gv(rec, 70, '0')) & 128 && t <= 2 && rec.g.some((x) => x[0] === 11)) o.tp = p11; // chữ do người dùng đặt
     if (t === 0 || t === 1) {
-      Object.assign(o, { dt: t === 0 ? 'linear' : 'aligned', p1: p13, p2: p14, p3: p10, rot: gn(rec, 50) * D2R });
+      Object.assign(o, { dt: t === 0 ? 'linear' : 'aligned', p1: p13, p2: p14, p3: p10, rot: gn(rec, 50) * D2R }); { E.obIn(o, gn(rec, 52) * D2R); } // góc đường gióng (DWG, R12)
       return [attachDimBlock(bn, o, ctx)];
     }
     if (t === 4 || t === 3) {
@@ -1551,7 +1557,7 @@
     for (const k of ['dimexo', 'dimexe', 'dimgap']) { const v = h['$' + k.toUpperCase()]; if (v && isFinite(pf(v[40]))) doc.dimStyle[k] = pf(v[40]); }
     if (h.$DIMDEC) doc.dimStyle.dimdec = pi(h.$DIMDEC[70]);
     for (const k of DFIT) { const v = h['$' + k.toUpperCase()]; if (v && DREAL[k]) { if (isFinite(pf(v[40]))) doc.dimStyle[k] = pf(v[40]); } else if (v && isFinite(pi(v[70]))) doc.dimStyle[k] = pi(v[70]); }
-    if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) doc.dimStyle.dimblk = 'tick';
+    if (h.$DIMTSZ && pf(h.$DIMTSZ[40]) > 0) { doc.dimStyle.dimblk = 'tick'; doc.dimStyle.dimtsz = pf(h.$DIMTSZ[40]); }
     if (h.$TEXTSIZE) doc.textH = pf(h.$TEXTSIZE[40]) || 2.5;
     // Định nghĩa khối (bỏ qua không gian mô hình/giấy và khối kích thước *D)
     for (const [k, b] of Object.entries(r.blocks)) {
@@ -1785,7 +1791,7 @@
     w(9, '$DIMEXE'); w(40, doc.dimStyle.dimexe);
     w(9, '$DIMGAP'); w(40, doc.dimStyle.dimgap);
     for (const k of ['dimtad', 'dimtofl', 'dimtix', 'dimsoxd', 'dimtih', 'dimtoh', 'dimse1', 'dimse2', 'dimclrd', 'dimclre', 'dimclrt']) { w(9, '$' + k.toUpperCase()); wi(70, +doc.dimStyle[k] || 0); } w(9, '$DIMLFAC'); w(40, +doc.dimStyle.dimlfac || 1); w(9, '$DIMRND'); w(40, +doc.dimStyle.dimrnd || 0);
-    w(9, '$DIMTSZ'); w(40, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimasz : 0);
+    w(9, '$DIMTSZ'); w(40, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimtsz || doc.dimStyle.dimasz : 0);
     { const aw = E.Arrows.codes(doc.dimStyle, null), nb = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(r12Arrow(n)) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); }
     w(9, '$MEASUREMENT'); wi(70, 1);
     w(0, 'ENDSEC');
@@ -1842,7 +1848,7 @@
       // R12 bắt buộc đủ bộ mã theo thứ tự: lấy của kiểu (mã DXF gốc rồi biến CADIQQ), còn lại mặc định ISO
       const m = new Map([[43, 3.75], [141, 2.5], [143, 25.4], [144, 1], [146, 1], [77, 1], [78, 8], [171, 2], [172, 1]]); for (const [c, v] of d.g || []) m.set(c, v);
       if (aw.sah != null) m.set(173, aw.sah ? 1 : 0);
-      Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimasz : 0, 77: p.dimtad, 172: p.dimtofl, 174: p.dimtix, 175: p.dimsoxd, 73: p.dimtih, 74: p.dimtoh, 75: p.dimse1, 76: p.dimse2, 176: p.dimclrd, 177: p.dimclre, 178: p.dimclrt, 144: p.dimlfac || 1, 45: p.dimrnd }).forEach(([c, v]) => m.set(+c, v));
+      Object.entries({ 40: p.dimscale, 41: p.dimasz, 42: p.dimexo, 44: p.dimexe, 140: p.dimtxt, 147: p.dimgap, 142: p.dimblk === 'tick' ? p.dimtsz || p.dimasz : 0, 46: p.dimdle || 0, 77: p.dimtad, 172: p.dimtofl, 174: p.dimtix, 175: p.dimsoxd, 73: p.dimtih, 74: p.dimtoh, 75: p.dimse1, 76: p.dimse2, 176: p.dimclrd, 177: p.dimclre, 178: p.dimclrt, 144: p.dimlfac || 1, 45: p.dimrnd }).forEach(([c, v]) => m.set(+c, v));
       for (const c of [40, 41, 42, 43, 44, 45, 46, 47, 48, 140, 141, 142, 143, 144, 145, 146, 147]) w(c, +m.get(c) || 0);
       for (const c of [71, 72, 73, 74, 75, 76, 77, 78, 170, 171, 172, 173, 174, 175, 176, 177, 178]) wi(c, Math.round(+m.get(c) || 0));
     }

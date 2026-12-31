@@ -1143,7 +1143,7 @@
       const t = CAD.LAYER_TEMPLATES[k]; if (!t) return;
       this.commit('TEMPLATE', () => {
         for (const l of t.layers) { const ex = this.doc.layer(l.name); if (ex) Object.assign(ex, l); else this.doc.ensureLayer(l.name, l); }
-        if (k === 'ARCH') this.doc.dimStyle.dimblk = 'tick'; else this.doc.dimStyle.dimblk = 'closed';
+        if (k === 'ARCH') { this.doc.dimStyle.dimblk = 'tick'; this.doc.dimStyle.dimtsz = +(this.doc.dimStyle.dimasz / 2).toPrecision(9); } else this.doc.dimStyle.dimblk = 'closed';
       });
       this.print(`Đã nạp bộ layer: ${t.name} (${t.layers.length} layer).`, 'ok');
     }

@@ -827,15 +827,16 @@
           } }
           txt('Ghi đè chữ', () => e.txt || '', (v) => { e.txt = v; });
           num('Góc chữ', () => +G.deg(e.ta || 0).toFixed(6), (v) => { E.setDimTa(d, e, G.rad(v)); });
+          if (e.dt === 'linear' || e.dt === 'aligned') num('Góc đường gióng', () => +G.deg(e.ob || 0).toFixed(6), (v) => { const u = E.dimDir(e), a = G.rad(v); if (!a || Math.abs(u.x * Math.sin(a) - u.y * Math.cos(a)) > 0.01) E.setDimOb(d, e, a); });
           { // biến ghi đè riêng (DIMOVERRIDE): giá trị đang dùng; ô có ghi đè đánh dấu •
             const st = E.dimSt(d, e), k0 = (e.ov && e.ov.dimscale) || (st && st.dimscale) || 1, V = Object.assign({}, CAD.DEFAULT_DIMSTYLE, st, e.ov), ov = e.ov || {}, rad = e.dt === 'radius' || e.dt === 'diameter';
             if (e.ds) for (const f of ['dimtxt', 'dimasz']) if (ov[f] == null) V[f] = +(e.ds[f] / k0).toPrecision(6); if (e.ds && !ov.dimblk) V.dimblk = e.ds.dimblk;
-            const set = (k, v) => app.commit('DIMOVERRIDE', () => E.setDimVar(d, e, k, v)), mark = (k, l) => CAD.t(l) + (ov[k] != null ? ' •' : '');
-            const vn = (k, l) => { const i = h('input', { type: 'text', value: String(V[k]), title: k.toUpperCase() }); i.addEventListener('change', () => { const q = CAD.dimVarOf(d, k, i.value); if (!q) { i.value = String(V[k]); app.print(CAD.t('Giá trị không hợp lệ.'), 'err'); return; } set(k, q.v); }); i.addEventListener('keydown', (ev) => ev.stopPropagation()); row(mark(k, l), i); };
+            if (V.dimblk === 'tick') V.dimtsz = (e.ds && ov.dimtsz == null && e.ds.dimtsz ? +(e.ds.dimtsz / k0).toPrecision(6) : 0) || V.dimtsz || V.dimasz; const set = (k, v, t) => app.commit('DIMOVERRIDE', () => { E.setDimVar(d, e, k, v); if (t) E.setDimVar(d, e, 'dimtsz', t); }), mark = (k, l) => CAD.t(l) + (ov[k] != null ? ' •' : '');
+            const vn = (k, l) => { const i = h('input', { type: 'text', value: String(V[k]), title: k.toUpperCase() }); i.addEventListener('change', () => { const q = CAD.dimVarOf(d, k, i.value); if (!q) { i.value = String(V[k]); app.print(CAD.t('Giá trị không hợp lệ.'), 'err'); return; } set(k, q.v, q.tsz); }); i.addEventListener('keydown', (ev) => ev.stopPropagation()); row(mark(k, l), i); };
             const vs = (k, l, L) => { const i = h('select', { title: k.toUpperCase() }); for (const [v, t] of L) i.append(h('option', { value: v }, CAD.t(t))); const c = String(V[k]); if (!L.some(([v]) => String(v) === c)) i.append(h('option', { value: c }, c)); i.value = c; i.addEventListener('change', () => set(k, k === 'dimblk' ? i.value : +i.value)); row(mark(k, l), i); };
             body.append(h('div', { class: 'cat' }, 'Ghi đè kiểu (•)'));
             vn('dimscale', 'Tỉ lệ tổng'); vn('dimtxt', 'Cao chữ'); vn('dimasz', 'Cỡ mũi tên'); vs('dimblk', 'Ký hiệu đầu', [['closed', 'Mũi tên đặc (Cơ khí)'], ['tick', 'Gạch chéo (Kiến trúc)'], ...E.Arrows.list]);
-            if (e.dt === 'angular') vn('dimadec', 'TP góc'); else vn('dimdec', 'Số thập phân'); vn('dimgap', 'Khe chữ'); if (!rad) { vn('dimexo', 'Hở đường gióng'); vn('dimexe', 'Vượt đường gióng'); }
+            if (e.dt === 'angular') vn('dimadec', 'TP góc'); else vn('dimdec', 'Số thập phân'); vn('dimgap', 'Khe chữ'); if (!rad) { vn('dimexo', 'Hở đường gióng'); vn('dimexe', 'Vượt đường gióng'); } if (V.dimblk === 'tick') { vn('dimtsz', 'Cỡ gạch chéo'); if (!rad && e.dt !== 'angular') vn('dimdle', 'Vượt đường KT'); }
             vs('dimtad', 'Chữ so với đường KT', [[1, 'Trên đường kích thước'], [0, 'Giữa đường kích thước'], [4, 'Dưới đường kích thước']]); if (!rad) vs('dimjust', 'Chữ dọc đường KT', [[0, 'Giữa hai đường gióng'], [1, 'Cạnh đường gióng thứ nhất'], [2, 'Cạnh đường gióng thứ hai'], [3, 'Dọc đường gióng thứ nhất'], [4, 'Dọc đường gióng thứ hai']]);
             if (!rad) { vs('dimse1', 'Đường gióng 1', [[0, 'Hiện'], [1, 'Ẩn']]); vs('dimse2', 'Đường gióng 2', [[0, 'Hiện'], [1, 'Ẩn']]); vs('dimsd1', 'Nửa đường KT 1', [[0, 'Hiện'], [1, 'Ẩn']]); vs('dimsd2', 'Nửa đường KT 2', [[0, 'Hiện'], [1, 'Ẩn']]); }
             vs('dimclrd', 'Màu đường KT', dimCols()); if (!rad) vs('dimclre', 'Màu đường gióng', dimCols()); vs('dimclrt', 'Màu chữ', dimCols()); vs('dimtfill', 'Nền chữ', FILLS); if (V.dimtfill === 2) vs('dimtfillclr', 'Màu nền chữ', dimCols()); if (e.dt !== 'angular') { vn('dimlfac', 'Hệ số đo'); vn('dimrnd', 'Làm tròn'); }
@@ -1757,7 +1758,7 @@
           sel('dimclrd', 'Màu đường kích thước, mũi tên (DIMCLRD)', dimCols()), sel('dimclre', 'Màu đường gióng (DIMCLRE)', dimCols()), sel('dimclrt', 'Màu chữ kích thước (DIMCLRT)', dimCols()),
           sel('dimse1', 'Đường gióng thứ nhất (DIMSE1)', [[0, 'Hiện'], [1, 'Ẩn']]), sel('dimse2', 'Đường gióng thứ hai (DIMSE2)', [[0, 'Hiện'], [1, 'Ẩn']]),
           sel('dimsd1', 'Nửa đường kích thước thứ nhất (DIMSD1)', [[0, 'Hiện'], [1, 'Ẩn']]), sel('dimsd2', 'Nửa đường kích thước thứ hai (DIMSD2)', [[0, 'Hiện'], [1, 'Ẩn']]),
-          sel('dimtfill', 'Nền chữ (DIMTFILL)', FILLS), sel('dimtfillclr', 'Màu nền chữ (DIMTFILLCLR)', dimCols()), f('dimlfac', 'Hệ số đo (DIMLFAC)'), f('dimrnd', 'Làm tròn số đo (DIMRND)'),
+          sel('dimtfill', 'Nền chữ (DIMTFILL)', FILLS), sel('dimtfillclr', 'Màu nền chữ (DIMTFILLCLR)', dimCols()), f('dimlfac', 'Hệ số đo (DIMLFAC)'), f('dimrnd', 'Làm tròn số đo (DIMRND)'), f('dimtsz', 'Cỡ gạch chéo (DIMTSZ), 0: bằng cỡ mũi tên'), f('dimdle', 'Đường kích thước vượt gạch chéo (DIMDLE)'),
           h('div', { class: 'field' }, h('label', {}, 'Ký hiệu đầu'), blk), h('div', { class: 'field' }, h('label', {}, 'Hậu tố'), post));
       };
       pick.addEventListener('change', () => { st = work.find((x) => x.n === pick.value) || st; build(); });

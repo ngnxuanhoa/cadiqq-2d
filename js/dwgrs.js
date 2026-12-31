@@ -166,9 +166,9 @@
           break;
         }
         case 13: { // R.bn: khối hình *D; R.rd: đường kính, bán kính — điểm trên đường tròn, chỗ chữ (dxf.js gắn tiếp)
-          const b = buf[p++], t = b & 7, q = new Array(t < 2 ? 7 : t === 2 ? 9 : 8); for (let k = 0; k < q.length; k++) q[k] = f64(); const tm = fl & 1024 ? { x: f64(), y: f64() } : null, ta = fl & 16384 ? f64() : 0;
+          const b = buf[p++], t = b & 7, q = new Array(t === 2 ? 9 : 8); for (let k = 0; k < q.length; k++) q[k] = f64(); const tm = fl & 1024 ? { x: f64(), y: f64() } : null, ta = fl & 16384 ? f64() : 0;
           o.type = 'dim'; o.txt = val(); if (b & 32) o.dst = val(); over(o); if (fl & 2048 && tm && t <= 2) o.tp = tm; if (ta) o.ta = ta; R.bn = style;
-          if (t < 2) { o.dt = t ? 'aligned' : 'linear'; o.p1 = { x: q[0], y: q[1] }; o.p2 = { x: q[2], y: q[3] }; o.p3 = { x: q[4], y: q[5] }; o.rot = q[6]; }
+          if (t < 2) { o.dt = t ? 'aligned' : 'linear'; o.p1 = { x: q[0], y: q[1] }; o.p2 = { x: q[2], y: q[3] }; o.p3 = { x: q[4], y: q[5] }; o.rot = q[6]; CAD.E.obIn(o, q[7]); }
           else if (t === 2) { o.dt = 'angular'; o.c = { x: q[0], y: q[1] }; o.r = q[2]; o.a1 = q[3]; o.a2 = q[4]; o.q1 = { x: q[5], y: q[6] }; o.q2 = { x: q[7], y: q[8] }; }
           else { o.dt = t === 4 ? 'radius' : 'diameter'; o.c = { x: q[0], y: q[1] }; o.r = q[2]; o.tp = { x: q[3], y: q[4] }; if (fl & 4096) R.rd = { p: { x: q[5], y: q[6] }, ll: q[7], tm, tu: !!(fl & 2048) }; }
           const g = buf[p++]; R.bg = g === 2 ? geo() : g ? undefined : null; // undefined: dxf.js tự lấy từ khối

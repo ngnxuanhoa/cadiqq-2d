@@ -293,7 +293,7 @@
   };
 
   /* ---------- Kích thước (dimension) ---------- */
-  CAD.DEFAULT_DIMSTYLE = { dimtxt: 2.5, dimasz: 2.5, dimexo: 0.625, dimexe: 1.25, dimgap: 0.625, dimdec: 2, dimadec: 0, dimscale: 1, dimblk: 'closed', dimpost: '', dimtad: 1, dimatfit: 3, dimtix: 0, dimtmove: 0, dimtofl: 1, dimsoxd: 0, dimtih: 0, dimtoh: 0, dimjust: 0, dimse1: 0, dimse2: 0, dimsd1: 0, dimsd2: 0, dimclrd: 0, dimclre: 0, dimclrt: 0, dimlfac: 1, dimrnd: 0, dimtfill: 0, dimtfillclr: 0 };
+  CAD.DEFAULT_DIMSTYLE = { dimtxt: 2.5, dimasz: 2.5, dimexo: 0.625, dimexe: 1.25, dimgap: 0.625, dimdec: 2, dimadec: 0, dimscale: 1, dimblk: 'closed', dimpost: '', dimtad: 1, dimatfit: 3, dimtix: 0, dimtmove: 0, dimtofl: 1, dimsoxd: 0, dimtih: 0, dimtoh: 0, dimjust: 0, dimse1: 0, dimse2: 0, dimsd1: 0, dimsd2: 0, dimclrd: 0, dimclre: 0, dimclrt: 0, dimlfac: 1, dimrnd: 0, dimtsz: 0, dimdle: 0, dimtfill: 0, dimtfillclr: 0 };
   /** Kiểu kích thước của một kích thước: kiểu có tên trong bản vẽ (e.dst, doc.syms.ds) hoặc kiểu hiện hành (doc.dimStyle) */
   E.dimSt = (doc, e) => {
     if (!doc) return null; const S = doc.syms;
@@ -312,6 +312,15 @@
     }
     return 0;
   };
+  /** Góc đường gióng riêng (e.ob, radian, góc tuyệt đối 0…π, DIMEDIT Oblique): véc-tơ dọc đường gióng có thành phần vuông góc với đường kích thước (hướng u) bằng 1; không nghiêng: pháp tuyến */
+  E.dimObl = (e, u) => { const n = G.perp(u); if (!e.ob) return n; const v = { x: Math.cos(e.ob), y: Math.sin(e.ob) }, c = G.dot(v, n); return Math.abs(c) < 1e-3 ? n : G.mul(v, 1 / c); };
+  /** Góc đường gióng đưa về (0, π] (0 nghĩa là không nghiêng) */
+  E.normOb = (a) => { const r = G.normAng(+a) % Math.PI; return r < 1e-9 || r > Math.PI - 1e-9 ? Math.PI : r; };
+  /** Mã 52 (DWG): góc đường gióng tính từ hướng đường kích thước. obIn: mã → e.ob (góc tuyệt đối); obOut: ngược lại */
+  E.obIn = (e, a) => { if (Math.abs(a) > 1e-9) { const u = E.dimDir(e); e.ob = E.normOb(a + Math.atan2(u.y, u.x)); } return e; };
+  E.obOut = (e) => { if (!e.ob) return 0; const u = E.dimDir(e); return E.normOb(e.ob - Math.atan2(u.y, u.x)); };
+  /** Đặt góc đường gióng (radian); 0 hoặc null: vuông góc với đường kích thước như thường */
+  E.setDimOb = (doc, e, a) => { E.dimOwn(doc, e); if (!a) { delete e.ob; return e; } e.ob = E.normOb(a); return e; };
   E.dimDir = (e) => {
     if (e.dt === 'aligned') { const d = G.norm(G.sub(e.p2, e.p1)); return G.len(d) < 0.5 ? { x: 1, y: 0 } : d; }
     return { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) };
@@ -335,8 +344,8 @@
     return s;
   };
   /** Biến kích thước ghi đè riêng được (DIMOVERRIDE): tên → [mã DXF, loại: 0 số thực, 1 số nguyên, 2 chữ] */
-  E.DIMVARS = { dimscale: [40, 0], dimasz: [41, 0], dimexo: [42, 0], dimexe: [44, 0], dimtxt: [140, 0], dimgap: [147, 0], dimtfac: [146, 0], dimdec: [271, 1], dimadec: [179, 1], dimtdec: [272, 1], dimtad: [77, 1], dimjust: [280, 1], dimatfit: [289, 1], dimtix: [174, 1], dimtmove: [279, 1], dimtofl: [172, 1], dimsoxd: [175, 1], dimtih: [73, 1], dimtoh: [74, 1], dimse1: [75, 1], dimse2: [76, 1], dimsd1: [281, 1], dimsd2: [282, 1], dimclrd: [176, 1], dimclre: [177, 1], dimclrt: [178, 1], dimlfac: [144, 0], dimrnd: [45, 0], dimtfill: [69, 1], dimtfillclr: [70, 1], dimpost: [3, 2] };
-  const SIZES = ['dimtxt', 'dimasz', 'dimexo', 'dimexe', 'dimgap'];
+  E.DIMVARS = { dimscale: [40, 0], dimasz: [41, 0], dimexo: [42, 0], dimexe: [44, 0], dimtxt: [140, 0], dimgap: [147, 0], dimtfac: [146, 0], dimdec: [271, 1], dimadec: [179, 1], dimtdec: [272, 1], dimtad: [77, 1], dimjust: [280, 1], dimatfit: [289, 1], dimtix: [174, 1], dimtmove: [279, 1], dimtofl: [172, 1], dimsoxd: [175, 1], dimtih: [73, 1], dimtoh: [74, 1], dimse1: [75, 1], dimse2: [76, 1], dimsd1: [281, 1], dimsd2: [282, 1], dimclrd: [176, 1], dimclre: [177, 1], dimclrt: [178, 1], dimlfac: [144, 0], dimrnd: [45, 0], dimdle: [46, 0], dimtfill: [69, 1], dimtfillclr: [70, 1], dimpost: [3, 2] };
+  const SIZES = ['dimtxt', 'dimasz', 'dimexo', 'dimexe', 'dimgap', 'dimtsz', 'dimdle'];
   /** Biến có hiệu lực của một kích thước: kiểu st0, cỡ đo từ khối *D của tệp (e.ds, đã nhân tỉ lệ), rồi biến ghi đè riêng (e.ov, chưa nhân tỉ lệ) */
   E.dimVars = (e, st0) => {
     const st = Object.assign({}, CAD.DEFAULT_DIMSTYLE, st0 || {}, e.ds || {}), v = e.ov; if (!v) return st;
@@ -347,16 +356,17 @@
   E.dimOwn = (doc, e) => {
     delete e.bg; delete e.bsig; const q = e.ds; if (!q) return e; delete e.ds; const p = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)), v = Object.assign({}, e.ov), k = v.dimscale || p.dimscale || 1;
     for (const f of ['dimtxt', 'dimasz']) if (v[f] == null && Math.abs(q[f] / k - p[f]) > 1e-6 * p[f]) v[f] = +(q[f] / k).toPrecision(9);
+    if (q.dimblk === 'tick' && q.dimtsz > 0 && v.dimtsz == null) { const t = p.dimblk === 'tick' ? p.dimtsz || p.dimasz : 0; if (Math.abs(q.dimtsz / k - t) > 1e-6 * t) v.dimtsz = +(q.dimtsz / k).toPrecision(9); }
     const U = (n) => String(n || '').toUpperCase(); if (!v.dimblk && (U(q.dimblk) !== U(p.dimblk) || U(q.dimblk1) !== U(p.dimblk1) || U(q.dimblk2) !== U(p.dimblk2))) { v.dimblk = q.dimblk; if (q.dimblk1) { v.dimblk1 = q.dimblk1; v.dimblk2 = q.dimblk2; } }
     if (Object.keys(v).length) e.ov = v; return e;
   };
   /** Đặt (v khác null) hoặc bỏ biến ghi đè k của kích thước e; bằng giá trị của kiểu vẫn giữ là ghi đè, như AutoCAD */
-  E.setDimVar = (doc, e, k, v) => { E.dimOwn(doc, e); const o = Object.assign({}, e.ov); if (k === 'dimblk') { delete o.dimblk1; delete o.dimblk2; } if (v == null) delete o[k]; else o[k] = v; if (Object.keys(o).length) e.ov = o; else delete e.ov; if (k === 'dimblk' && v) E.Arrows.define(doc, v); };
+  E.setDimVar = (doc, e, k, v) => { E.dimOwn(doc, e); const o = Object.assign({}, e.ov); if (k === 'dimblk') { delete o.dimblk1; delete o.dimblk2; delete o.dimtsz; } if (v == null) delete o[k]; else o[k] = v; if (Object.keys(o).length) e.ov = o; else delete e.ov; if (k === 'dimblk' && v) E.Arrows.define(doc, v); };
   /** Biến ghi đè riêng để ghi ra tệp: [mã, mã XDATA, giá trị], chưa xếp thứ tự. hOf: tên khối mũi tên → handle (null: tệp không có handle) */
   E.dimOvList = (e, hOf) => {
     const v = e.ov || {}, L = [], put = (c, gc, x) => L.push([c, gc, x]);
     for (const k in v) if (v[k] != null && E.DIMVARS[k]) { const [c, t] = E.DIMVARS[k]; put(c, t === 2 ? 1000 : t ? 1070 : 1040, t === 2 ? (v[k] ? '<>' + v[k] : '') : v[k]); }
-    if (v.dimblk === 'tick') { const s = v.dimasz || (e.ds && e.ds.dimasz) || (E.dimSt(CAD.curDoc, e) || CAD.DEFAULT_DIMSTYLE).dimasz; put(142, 1040, s); }
+    if (v.dimblk === 'tick' || (v.dimtsz > 0 && !v.dimblk)) { const p = E.dimSt(CAD.curDoc, e) || CAD.DEFAULT_DIMSTYLE; put(142, 1040, v.dimtsz || p.dimtsz || v.dimasz || p.dimasz); }
     else if (v.dimblk) { put(142, 1040, 0); if (hOf) { const two = !!(v.dimblk1 || v.dimblk2); put(173, 1070, two ? 1 : 0); for (const [c, n] of two ? [[343, v.dimblk1], [344, v.dimblk2]] : [[342, v.dimblk]]) put(c, 1005, (E.Arrows.isBlk(n) && hOf(n)) || '0'); } }
     if (e.lb && hOf) put(341, 1005, (E.Arrows.isBlk(e.lb) && hOf(e.lb)) || '0'); // khối mũi tên của đường dẫn (DIMLDRBLK)
     for (const x of e.ovx || []) if (!L.some((q) => q[0] === x[0])) L.push(x); return L;
@@ -372,7 +382,7 @@
   E.clearDimVars = (e) => { const had = !!(e.ov || e.ovx); delete e.bg; delete e.bsig; delete e.ds; delete e.ov; delete e.ovx; return had; };
   /** Chữ ký hình học của kích thước: hình khối *D đọc từ file (e.bg) chỉ dùng khi kích thước chưa bị sửa */
   const r9 = (v) => (typeof v === 'number' ? +v.toPrecision(12) : v && typeof v === 'object' ? [+v.x.toPrecision(12), +v.y.toPrecision(12)] : v);
-  E.dimSig = (e) => JSON.stringify([e.dt, e.txt || '', e.tol || 0, ...['p1', 'p2', 'p3', 'c', 'r', 'tp', 'q1', 'q2', 'a1', 'a2', 'rot'].map((k) => r9(e[k])), ...(e.ov ? [e.ov] : []), ...(e.ta != null ? [r9(e.ta)] : [])]);
+  E.dimSig = (e) => JSON.stringify([e.dt, e.txt || '', e.tol || 0, ...['p1', 'p2', 'p3', 'c', 'r', 'tp', 'q1', 'q2', 'a1', 'a2', 'rot'].map((k) => r9(e[k])), ...(e.ov ? [e.ov] : []), ...(e.ta != null ? [r9(e.ta)] : []), ...(e.ob ? ['o', r9(e.ob)] : [])]);
   /* ---------- Mũi tên kích thước ----------
      st.dimblk: 'closed' (tam giác đặc), 'tick' (gạch xiên DIMTSZ) hoặc tên khối mũi tên: khối chuẩn của AutoCAD (_Dot, _Open30…) hay khối riêng
      trong bản vẽ; st.dimblk1 / dimblk2: hai đầu khác nhau (DIMSAH). Hình khối theo đơn vị: điểm chạm ở gốc, thân về phía −X. */
@@ -534,7 +544,7 @@
     if (e.bg && e.bsig === E.dimSig(e)) return e.bg; // đúng hình AutoCAD đã dựng (kiểu kích thước, mũi tên, chữ của file)
     const st = E.dimVars(e, st0);
     const k = st.dimscale || 1;
-    const asz = st.dimasz * k, exo = st.dimexo * k, exe = st.dimexe * k, gap = st.dimgap * k, th = st.dimtxt * k;
+    const asz = ((st.dimblk === 'tick' && st.dimtsz) || st.dimasz) * k, dle = (+st.dimdle || 0) * k, exo = st.dimexo * k, exe = st.dimexe * k, gap = st.dimgap * k, th = st.dimtxt * k;
     const g = { lines: [], arcs: [], arrows: [], texts: [] }, xl = [], ext = (a, b) => { xl.push(g.lines.length); g.lines.push([a, b]); }, hide = [+st.dimse1, +st.dimse2]; // xl: các nét là đường gióng (màu DIMCLRE; DIMSE1, DIMSE2: ẩn)
     if (+st.dimclrd || +st.dimclre || +st.dimclrt) g.cl = { d: +st.dimclrd || 0, e: +st.dimclre || 0, t: +st.dimclrt || 0, xl };
     const tick = st.dimblk === 'tick', two = !tick && (st.dimblk1 || st.dimblk2), N = [two ? st.dimblk1 || 'closed' : st.dimblk, two ? st.dimblk2 || 'closed' : st.dimblk];
@@ -542,9 +552,10 @@
     const full = N.map((n, i) => tick || (!!SH[i] && FULL.has(n === 'dot' ? '_DOTSMALL' : bare(n)))), cut = full.map((f, i) => (f || !SH[i] ? 0 : asz)); // phần đường kích thước nằm dưới mũi tên
     const arrow = (tip, dir, end = 0) => {
       dir = G.norm(dir); const q = SH[end];
-      if (tick) {
+      if (tick && e.dt === 'angular') putArrow(g, null, 2 * asz, tip, dir); // kích thước góc không có gạch chéo: AutoCAD vẽ mũi tên đặc dài gấp đôi DIMTSZ
+      else if (tick) {
         const t = G.norm(G.rot(dir, { x: 0, y: 0 }, Math.PI / 4));
-        g.lines.push([G.sub(tip, G.mul(t, asz / 2)), G.add(tip, G.mul(t, asz / 2))]);
+        const q2 = G.mul(t, asz * Math.SQRT2); g.lines.push([G.sub(tip, q2), G.add(tip, q2)]); // như AutoCAD: mỗi phía DIMTSZ theo cả hai chiều
       } else putArrow(g, q, asz, tip, dir);
     };
     const s = E.dimText(e, st), tad = +st.dimtad, RT = e.ta != null, TA = RT ? e.ta : 0, ct = Math.cos(TA), sat = Math.sin(TA); // e.ta: góc chữ riêng (mã 53, góc tuyệt đối): chữ nằm giữa đường kích thước, không theo DIMTAD
@@ -557,17 +568,17 @@
       g.texts.push(tad ? { p: G.add(c, G.mul(up, tad === 4 ? -gap - th : gap)), rot, s, h: th, ha: 1, va: 0 } : { p: c, rot, s, h: th, ha: 1, va: 2 });
     };
     // DIMJUST 3, 4: chữ dọc theo đường gióng (tới điểm d trên đường kích thước, hướng w), ở phía ngược chiều đọc ur của đường kích thước; đường gióng kéo dài hết chữ
-    const J = e.tp ? 0 : +st.dimjust, sideText = (d, w, ur, W, x1) => {
+    const J = e.tp ? 0 : +st.dimjust, sideText = (d, w, ur, W, x1, ex = exe) => {
       const q = readable(Math.atan2(w.y, w.x)).r, U = { x: -Math.sin(q), y: Math.cos(q) }, c = G.add(d, G.mul(w, exe + W / 2)); if (!tad || RT) { g.texts.push({ p: c, rot: RT ? TA : q, s, h: th, ha: 1, va: 2 }); return; }
-      ext(G.add(d, G.mul(w, exe)), G.add(d, G.mul(w, x1))); const below = (G.dot(U, ur) > 0) !== (tad === 4); g.texts.push({ p: G.add(c, G.mul(U, below ? -gap - 1.02 * th : gap)), rot: q, s, h: th, ha: 1, va: 0 });
+      ext(G.add(d, G.mul(w, ex)), G.add(d, G.mul(w, x1))); const below = (G.dot(U, ur) > 0) !== (tad === 4); if (ex !== exe) { g.texts.push({ p: G.add(c, G.mul(ur, (tad === 4 ? 1 : -1) * (gap + 0.51 * th))), rot: q, s, h: th, ha: 1, va: 2 }); return; } /* đường gióng nghiêng: chữ lùi theo phương đường kích thước */ g.texts.push({ p: G.add(c, G.mul(U, below ? -gap - 1.02 * th : gap)), rot: q, s, h: th, ha: 1, va: 0 });
     };
     if (e.dt === 'linear' || e.dt === 'aligned') {
-      const u = E.dimDir(e); const n = G.perp(u);
-      const d1 = G.add(e.p1, G.mul(n, G.dot(G.sub(e.p3, e.p1), n)));
-      const d2 = G.add(e.p2, G.mul(n, G.dot(G.sub(e.p3, e.p2), n)));
+      const u = E.dimDir(e); const n = G.perp(u), w = E.dimObl(e, u), wk = G.len(w);
+      const d1 = G.add(e.p1, G.mul(w, G.dot(G.sub(e.p3, e.p1), n)));
+      const d2 = G.add(e.p2, G.mul(w, G.dot(G.sub(e.p3, e.p2), n)));
       [[e.p1, d1], [e.p2, d2]].forEach(([p, d], i) => {
         const v = G.sub(d, p); const L = G.len(v); if (L < 1e-9 || hide[i]) return;
-        const vn = G.mul(v, 1 / L); ext(G.add(p, G.mul(vn, Math.min(exo, L))), G.add(d, G.mul(vn, exe)));
+        const vn = G.mul(v, 1 / L); ext(G.add(p, G.mul(vn, Math.min(exo * wk, L))), G.add(d, G.mul(vn, exe * wk)));
       });
       const meas = G.dist(d1, d2);
       const u1 = meas > 1e-9 ? G.norm(G.sub(d1, d2)) : G.mul(u, -1);
@@ -605,7 +616,7 @@
         const R = !!SD[0], w2 = (lvl ? fl.x : W) / 2, c = cut[R ? 1 : 0], x0 = R ? tc - w2 : meas - tc - w2, x1 = x0 + 2 * w2, H = R ? hi : meas - lo, L = R ? lo : meas - hi, D = R ? d2 : d1, nd = R ? u1 : v; // nd: từ mũi tên vào giữa
         const put = (a, b) => { if (b - a > 1e-9) g.lines.push(R ? [at(a), at(b)] : [at(meas - b), at(meas - a)]); }, own = x0 + w2 > meas;
         let a = pos === 0 ? (open ? x1 : x0) : tm === 1 ? 0 : (pos === 1 || (pos === 3 && !tm)) && !own ? (tm ? meas : L) : pos === 3 ? (F.a ? meas / 2 : meas) : meas - 2 * asz; if (a !== L) a = Math.max(a, 0); // chữ ở ngoài phía bị ẩn: đường kéo tới chữ; có đường dẫn: vẽ cả đường
-        if (F.a) { put(a, meas - c); if (tick) g.lines.push([D, G.sub(D, G.mul(nd, exe))]); arrow(D, G.mul(nd, -1), R ? 1 : 0); }
+        if (F.a) { put(a, meas - c); if (tick && dle) g.lines.push([D, G.sub(D, G.mul(nd, dle))]); arrow(D, G.mul(nd, -1), R ? 1 : 0); }
         else { if (!(+st.dimtix && +st.dimsoxd && !e.tp)) { put(meas + c, meas + 2 * asz); arrow(D, nd, R ? 1 : 0); } if (!(pos === 0 && open)) put(a, meas); }
         if (H > meas) put(meas, H);
       };
@@ -616,7 +627,7 @@
       if (sd) { if (!(SD[0] && SD[1])) half1(); }
       else if (F.a) {
         dl(cut[0], meas - cut[1], true); if (hi > meas) dl(meas, hi); if (lo < 0) dl(lo, 0);
-        if (tick) { g.lines.push([G.add(d1, G.mul(u1, exe)), d1], [d2, G.sub(d2, G.mul(u1, exe))]); }
+        if (tick && dle) g.lines.push([G.add(d1, G.mul(u1, dle)), d1], [d2, G.sub(d2, G.mul(u1, dle))]);
         arrow(d1, u1, 0); arrow(d2, G.mul(u1, -1), 1);
       } else {
         const bare0 = +st.dimtix && +st.dimsoxd && !e.tp; // DIMSOXD: bỏ mũi tên không đủ chỗ
@@ -625,7 +636,7 @@
       }
       if (tick && sep && F.t && !e.tp && !J3 && !sd && !+st.dimsoxd && meas < Wx + 2 * gap) { dl(-2 * asz, 0); dl(meas, meas + 2 * asz); }
       if (place) place();
-      else if (J3) { const d = J === 3 ? d1 : d2, w = G.sub(d, J === 3 ? e.p1 : e.p2); sideText(d, G.len(w) > 1e-9 ? G.norm(w) : up, { x: Math.cos(rr.r), y: Math.sin(rr.r) }, W, exe + W); }
+      else if (J3) { const d = J === 3 ? d1 : d2, w = G.sub(d, J === 3 ? e.p1 : e.p2); sideText(d, G.len(w) > 1e-9 ? G.norm(w) : up, { x: Math.cos(rr.r), y: Math.sin(rr.r) }, W, exe * wk + W, exe * wk); }
       else if (!F.t && tm) { // DIMTMOVE 1: chữ có đường dẫn; 2: chữ nằm trên, không đường dẫn. Chữ ở phía con trỏ; phía dưới chữ thì lùi thêm một chiều cao chữ
         const H = +st.dimtoh || RT, side = G.dot(G.sub(e.p3, e.p1), up) < -1e-9 ? -1 : 1, D0 = (H ? exe + 0.5 * gap + 1.022 * th : exe + 1.5 * gap + 0.51 * th) + (side < 0 ? 1.022 * th : 0), D = Math.max(asz, D0);
         const N = G.mul(up, side), M = at(meas / 2), m = G.add(M, G.mul(N, D)), rd = H ? { x: sgn(N.x, 1), y: 0 } : { x: Math.cos(rr.r), y: Math.sin(rr.r) }, U = H ? { x: 0, y: 1 } : up, rot = H ? TA : rr.r;
@@ -980,7 +991,7 @@
         } else if (e.bg) { delete e.bg; delete e.bsig; }
         ['p1', 'p2', 'p3', 'c', 'tp', 'q1', 'q2'].forEach((f) => { if (e[f]) e[f] = T(e[f]); });
         if (e.r) e.r *= k;
-        if (e.dt === 'linear') e.rot = angT(e.rot || 0);
+        if (e.dt === 'linear') e.rot = angT(e.rot || 0); if (e.ob) e.ob = E.normOb(angT(e.ob));
         if (e.dt === 'angular') { const a1 = angT(e.a1), a2 = angT(e.a2); if (mir) { e.a1 = a2; e.a2 = a1; const q = e.q1; e.q1 = e.q2; e.q2 = q; } else { e.a1 = a1; e.a2 = a2; } }
         if (keep) e.bsig = E.dimSig(e);
         break;

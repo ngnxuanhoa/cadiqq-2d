@@ -6614,6 +6614,37 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     }
     ctx.CAD.curDoc = back;
   }
+  // 1.6.122: đường gióng nghiêng, DIMTSZ, DIMDLE
+  { console.log('— 1.6.122: đường gióng nghiêng, cỡ gạch chéo DIMTSZ, DIMDLE, nền chữ của kiểu trong DWG 2000/2004'); const G = CAD.G, E = CAD.E, back = ctx.CAD.curDoc, P = (x, y) => ({ x, y }), nr = (a, b, t = 1e-6) => Math.abs(a - b) < t, D = Math.PI / 180;
+    const mk = () => { const d = new CAD.Doc(); ctx.CAD.curDoc = d; return d; }, d = mk(), li = (o, L = 40, h = 10) => Object.assign({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(L, 0), p3: P(L / 2, h), rot: 0, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, o), geo = (e) => E.dimGeom(e, d.dimStyle);
+    const has = (g, a, b, x, y, t = 2e-3) => g.lines.some(([p, q]) => [[p, q], [q, p]].some(([p, q]) => nr(p.x, a, t) && nr(p.y, b, t) && nr(q.x, x, t) && nr(q.y, y, t)));
+    { // số đo từ AutoCAD 2027
+      const g = geo(li({ ob: 60 * D })); ok(has(g, 0.360844, 0.625, 6.495191, 11.25) && has(g, 40.360844, 0.625, 46.495191, 11.25), 'đường gióng nghiêng 60°: hở, vượt đo theo phương vuông góc'); ok(nr(g.defPts[1].x, 45.773503) && nr(g.defPts[1].y, 10) && nr(g.texts[0].p.x, 25.773503), 'đường kích thước và chữ dời theo');
+      ok(E.dimText(li({ ob: 60 * D }), d.dimStyle) === '40', 'số đo không đổi'); const v = geo({ type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(40, 15), p3: P(55, 5), rot: Math.PI / 2, ob: 20 * D }); ok(nr(v.defPts[1].y, 20.459554, 1e-5), 'kích thước đứng, gióng 20°');
+      const j = geo(li({ ob: 60 * D, ov: { dimjust: 3 } })); ok(has(j, 5.773503, 10, 5.773503, 10) || j.texts[0].va === 2, 'DIMJUST 3 với gióng nghiêng'); ok(nr(E.dimObl(li({ ob: Math.PI }), P(1, 0)).y, 1), 'góc trùng hướng đường kích thước: vẽ như thường');
+      const r = E.transform(li({ ob: 60 * D }), CAD.M.rotate(P(0, 0), 30 * D)), m = E.transform(li({ ob: 60 * D }), CAD.M.mirror(P(0, 0), P(0, 10))); ok(nr(r.ob, 90 * D) && nr(m.ob, 120 * D), 'ROTATE, MIRROR: góc gióng đi theo');
+    }
+    { // gạch chéo
+      const S = { dimblk: 'tick', dimtsz: 1 }, g = geo(li({ ov: S })), z = geo(li({ ov: { ...S, dimtsz: 2.5, dimdle: 1 } })); ok(has(g, 39, 9, 41, 11) && has(g, -1, -1 + 10, 1, 11), 'gạch chéo dài DIMTSZ mỗi phía theo cả hai chiều, như AutoCAD'); ok(!g.lines.some((l) => l.some((p) => p.x > 41.001)), 'DIMDLE 0: đường kích thước không vượt'); ok(has(z, 37.5, 7.5, 42.5, 12.5) && has(z, 40, 10, 41, 10), 'DIMDLE 1: vượt 1');
+      const a = geo({ type: 'dim', dt: 'angular', c: P(0, 0), r: 30, a1: 0, a2: 70 * D, ov: S }); ok(a.arrows.length === 2 && a.arrows.every((q) => q.pts && nr(G.dist(q.pts[0], G.mid(q.pts[1], q.pts[2])), 2)), 'kích thước góc: mũi tên đặc dài gấp đôi DIMTSZ');
+      ok(CAD.dimVarOf(d, 'dimtsz', '1,5').tsz === 1.5, 'DIMOVERRIDE DIMTSZ giữ cỡ');
+    }
+    { // đọc lại
+      const q = mk(); q.dimStyle = Object.assign({}, q.dimStyle, { dimblk: 'tick', dimtsz: 1.5, dimdle: 0.75, dimtfill: 2, dimtfillclr: 3 });
+      q.add(li({ ob: 60 * D })); q.add(li({ ob: 100 * D, rot: 30 * D, p2: P(40, 20) })); q.add(li({ dt: 'aligned', p2: P(30, 20), ob: 110 * D })); q.add(li({ ov: { dimblk: 'tick', dimtsz: 4, dimdle: 2 } }, 40, 60)); q.add(li({}, 40, 80));
+      const f = (x) => { ctx.CAD.curDoc = x; const v = (s) => [s.dimblk, +s.dimtsz, +s.dimdle, +s.dimtfill, +s.dimtfillclr]; return JSON.stringify([v(x.dimStyle), x.model.map((e) => [e.ob == null ? null : +(e.ob / D).toFixed(5), v(E.dimVars(E.dimOwn(x, E.clone(e)), E.dimSt(x, e)))])]); }, w0 = f(q), rd = (b) => { const x = mk(); CAD.DXF.load(x, b); return x; };
+      const s = CAD.DXF.save2018(q); ok(!/\n 52\r?\n/.test(s.slice(s.indexOf('ENTITIES'), s.lastIndexOf('OBJECTS'))), 'DXF không ghi mã 52 (AutoCAD không nhận)');
+      for (const [n, b] of [['DXF 2018', s], ...['AC1032', 'AC1018', 'AC1015'].map((v) => ['DWG ' + v, CAD.DWG.write((ctx.CAD.curDoc = q, q), { version: v })])]) { const w = f(rd(b)); ok(w === w0, `${n} giữ góc gióng, DIMTSZ, DIMDLE, nền chữ của kiểu` + (w === w0 ? '' : ' ' + w + w0)); }
+      ctx.CAD.curDoc = q; const r = rd(CAD.DXF.save(q)); ok(nr(r.model[0].ob, 60 * D) && nr(r.model[1].ob, 100 * D) && nr(r.model[2].ob, 110 * D) && r.model[4].ob == null, 'R12 giữ góc gióng'); ok(nr(r.dimStyle.dimtsz, 1.5), 'R12 giữ DIMTSZ');
+    }
+    { // lệnh
+      const run = (d, name, inp) => { ctx.CAD.curDoc = d; const out = [], cad = { doc: d, print: (m) => out.push(CAD.t(m)), prec: 4, selection: new Set(), noDialog: true, commit: (l, fn) => { d.checkpoint(l); const o = fn(); d.emit('change'); return o; } }; const g = CAD.Commands.COMMANDS[name].fn(cad); let r = g.next(), i = 0; while (!r.done && i < 40) r = g.next(inp[i++]); return out; };
+      const q = mk(); q.add(li({})); q.add(li({ rot: 90 * D, p2: P(40, 30) })); q.add({ type: 'dim', dt: 'radius', c: P(0, 0), r: 20, tp: P(30, 10), layer: '0' }); const ids = q.model.map((e) => e.id); run(q, 'DIMEDIT', ['Oblique', 90, ids]); ok(nr(q.model[0].ob, 90 * D) && q.model[1].ob == null && q.model[2].ob == null, 'DIMEDIT Oblique bỏ qua kích thước không nghiêng được');
+      run(q, 'DIMEDIT', ['Oblique', 45, ids]); ok(nr(q.model[0].ob, 45 * D) && nr(q.model[1].ob, 45 * D), 'DIMEDIT Oblique 45°'); run(q, 'DIMEDIT', ['Oblique', 0, ids]); ok(q.model.every((e) => e.ob == null), 'DIMEDIT Oblique 0: trở lại vuông góc');
+      run(q, 'DIMOVERRIDE', ['DIMTSZ', '3', '', ids]); ok(q.model[0].ov && q.model[0].ov.dimblk === 'tick' && q.model[0].ov.dimtsz === 3, 'DIMOVERRIDE DIMTSZ 3');
+    }
+    ctx.CAD.curDoc = back;
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

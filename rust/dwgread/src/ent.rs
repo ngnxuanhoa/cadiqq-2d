@@ -286,9 +286,9 @@ impl<'a> Att<'a> {
 pub(crate) fn up_full(w: &[u16]) -> Vec<u16> { if w.iter().all(|&c| c < 0x80) { up16(w) } else { String::from_utf16_lossy(w).to_uppercase().encode_utf16().collect() } }
 
 /// Biến kích thước CADIQQ dùng (E.DIMVARS của js/entities.js): tên, mã, số nguyên
-pub const DIMVARS: [(&str, i32, bool); 30] = [("dimscale", 40, false), ("dimasz", 41, false), ("dimexo", 42, false), ("dimexe", 44, false), ("dimtxt", 140, false), ("dimgap", 147, false), ("dimtfac", 146, false),
+pub const DIMVARS: [(&str, i32, bool); 31] = [("dimscale", 40, false), ("dimasz", 41, false), ("dimexo", 42, false), ("dimexe", 44, false), ("dimtxt", 140, false), ("dimgap", 147, false), ("dimtfac", 146, false),
     ("dimdec", 271, true), ("dimadec", 179, true), ("dimtdec", 272, true), ("dimtad", 77, true), ("dimjust", 280, true), ("dimatfit", 289, true), ("dimtix", 174, true), ("dimtmove", 279, true), ("dimtofl", 172, true),
-    ("dimsoxd", 175, true), ("dimtih", 73, true), ("dimtoh", 74, true), ("dimse1", 75, true), ("dimse2", 76, true), ("dimclrd", 176, true), ("dimclre", 177, true), ("dimclrt", 178, true), ("dimlfac", 144, false), ("dimrnd", 45, false),
+    ("dimsoxd", 175, true), ("dimtih", 73, true), ("dimtoh", 74, true), ("dimse1", 75, true), ("dimse2", 76, true), ("dimclrd", 176, true), ("dimclre", 177, true), ("dimclrt", 178, true), ("dimlfac", 144, false), ("dimrnd", 45, false), ("dimdle", 46, false),
     ("dimsd1", 281, true), ("dimsd2", 282, true), ("dimtfill", 69, true), ("dimtfillclr", 70, true)];
 enum Ox { N(f64), S(Vec<u16>) }
 /// Biến ghi đè riêng của kích thước, đường dẫn: XDATA ACAD "DSTYLE" (dimOverrides của js/dxf.js)
@@ -304,7 +304,7 @@ impl Over {
             let c = small(num(l[k].1))?; let (gc, v) = l[k + 1]; k += 2;
             if gc == 1005 { if (341..=344).contains(&c) { let v = v.trim(); if !v.ascii() { return None; } let u = up16(&v.units()); if let Some(q) = r.h.iter_mut().find(|q| q.0 == c) { q.1 = u; } else { r.h.push((c, u)); } } continue; }
             let mut set = |n: &'static str, x: Ox| if let Some(q) = r.ov.iter_mut().find(|q| q.0 == n) { q.1 = x; } else { r.ov.push((n, x)); };
-            if c == 142 { if num(v) > 0.0 { set("dimblk", Ox::S("tick".encode_utf16().collect())); } }
+            if c == 142 { if num(v) > 0.0 { set("dimblk", Ox::S("tick".encode_utf16().collect())); set("dimtsz", Ox::N(num(v))); } }
             else if c == 173 { r.sah = small(num(v)).unwrap_or(0); }
             else if c == 3 {
                 if matches!(v, Cell::N(_)) { return None; } let t = v.units(); let sep = |t: &[u16]| t.windows(2).position(|q| q == [60, 62]);
@@ -697,7 +697,7 @@ impl<'a> Builder<'a> {
                 let Some(v) = Over::read(g) else { return false }; over = v; sub_ty = t as u8;
                 let (p10, p11, p15) = (self.p(10), self.p(11), self.p(15)); let has = self.get(11).is_some(); if f & 128 != 0 { fl |= F_X2; }
                 match t {
-                    0 | 1 => { let (a, b) = (self.p(13), self.p(14)); for x in [a.0, a.1, b.0, b.1, p10.0, p10.1, self.n(50, 0.0) * D2R] { put(x); } }
+                    0 | 1 => { let (a, b) = (self.p(13), self.p(14)); for x in [a.0, a.1, b.0, b.1, p10.0, p10.1, self.n(50, 0.0) * D2R, self.n(52, 0.0) * D2R] { put(x); } } // 52: góc đường gióng
                     2 => { let Some(q) = dim_ang(self.p(13), self.p(14), p15, p10, self.p(16)) else { return false }; for x in q { put(x); } }
                     _ => {
                         let c = if t == 4 { p10 } else { ((p10.0 + p15.0) / 2.0, (p10.1 + p15.1) / 2.0) }; let r = dist(c, p15); let at = has && dist(c, p11) > 1e-9; let ll = self.n(40, 0.0);

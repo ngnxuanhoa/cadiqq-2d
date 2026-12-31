@@ -139,6 +139,7 @@ const FORMS: &[(&str, &str)] = &[
     ("STYLE", "40v;41v;50v;71i;42v;3v;4v"),
     ("DIMTAB", "100:AcDbDimStyleTable;71i;[;340v;]"),
     ("DIMBRK", "1001:ACAD_DSTYLE_DIMBREAK;1070=391;1040v"),
+    ("DIMTFX", "1001:ACAD_DSTYLE_DIMTEXT_FILL;1070=376;1070i;1070=377;1004v"), // nền chữ của kiểu, DWG 2000 / 2004
     ("BLKREC", "340v;70i;280=1;281=0;[;1001:AcDbBlockRepETag;1070=1;1071i;1001:AcDbDynamicBlockGUID;1000v;];[;1001:AcDbBlockRepBTag;1070=1;1005v;]"),
     // OBJECTS
     ("GROUP", "0:GROUP;5v;O;100:AcDbGroup;300v;70i;71i;[;340v;]"),

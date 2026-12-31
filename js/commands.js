@@ -710,7 +710,7 @@
   /* Biến kích thước ghi đè riêng, chữ kích thước đặt tay */
   /** Đọc giá trị gõ vào của biến kích thước → { k, v } hoặc null */
   const dimVarOf = (doc, name, s) => {
-    let k = String(name).trim().toLowerCase(); const t = String(s == null ? '' : s).trim(); if (!k.startsWith('dim')) k = 'dim' + k; if (k === 'dimtsz') return parseFloat(t) > 0 ? { k: 'dimblk', v: 'tick' } : { k: 'dimblk', v: 'closed' };
+    let k = String(name).trim().toLowerCase(); const t = String(s == null ? '' : s).trim(); if (!k.startsWith('dim')) k = 'dim' + k; if (k === 'dimtsz') return parseFloat(t.replace(',', '.')) > 0 ? { k: 'dimblk', v: 'tick', tsz: parseFloat(t.replace(',', '.')) } : { k: 'dimblk', v: 'closed' };
     if (k === 'dimblk') { const u = t.toUpperCase().replace(/^_/, ''); if (!u || u === '.' || u === 'CLOSED' || u === 'CLOSEDFILLED') return { k, v: 'closed' }; if (u === 'TICK' || u === 'OBLIQUE') return { k, v: 'tick' }; const a = E.Arrows.list.find((x) => x[0].toUpperCase() === '_' + u), b = doc.blocks[t.toUpperCase()]; return a ? { k, v: a[0] } : b ? { k, v: b.name || t } : null; }
     const d = E.DIMVARS[k]; if (!d) return null; if (d[1] === 2) return { k, v: t === '.' ? '' : t.includes('<>') ? t.split('<>')[1] : t }; if (/^(on|off)$/i.test(t) && d[1] === 1) return { k, v: /^on$/i.test(t) ? 1 : 0 };
     if (/^dim(tfill)?clr/.test(k)) { const u = t.toUpperCase(), c = u === 'BYBLOCK' ? 0 : u === 'BYLAYER' ? 256 : /^\d+$/.test(u) ? +u : CAD.parseColor ? CAD.parseColor(t) : null; return typeof c === 'number' && c >= 0 && c <= 256 ? { k, v: c } : null; }
@@ -721,14 +721,14 @@
     const L = []; let clear = false;
     for (;;) {
       const s = yield T(L.length ? 'Biến kích thước tiếp theo (Enter = xong):' : 'Tên biến kích thước cần ghi đè, hoặc C = bỏ mọi ghi đè (? liệt kê):'); if (s == null || !String(s).trim()) break; const n = String(s).trim();
-      if (n === '?') { cad.print(['dimblk', ...Object.keys(E.DIMVARS)].map((k) => k.toUpperCase()).sort().join(', ')); continue; }
+      if (n === '?') { cad.print(['dimblk', 'dimtsz', ...Object.keys(E.DIMVARS)].map((k) => k.toUpperCase()).sort().join(', ')); continue; }
       if (/^c(lear)?$/i.test(n) && !L.length) { clear = true; break; }
       const k = n.toLowerCase().replace(/^dim/, ''); if (k !== 'blk' && k !== 'tsz' && !E.DIMVARS['dim' + k]) { cad.print(CAD.t(`Không có biến kích thước "${n}".`), 'err'); continue; }
       const cur = E.dimVars({}, cad.doc.dimStyle)['dim' + k]; const v = yield T(CAD.t(`Giá trị mới cho DIM${k.toUpperCase()}`) + (cur != null && cur !== '' ? ` <${cur}>:` : ':')); if (v == null) continue;
       const q = dimVarOf(cad.doc, n, v); if (!q) { cad.print(CAD.t('Giá trị không hợp lệ.'), 'err'); continue; } L.push(q);
     }
     if (!L.length && !clear) return; const ids = editableIds(cad, (yield S('Chọn kích thước')) || []).filter((id) => cad.doc.get(id).type === 'dim'); if (!ids.length) { cad.print('Không có kích thước nào được chọn.', 'err'); return; }
-    cad.commit('DIMOVERRIDE', () => { for (const id of ids) { const e = cad.doc.get(id); if (clear) E.clearDimVars(e); else for (const { k, v } of L) E.setDimVar(cad.doc, e, k, v); } });
+    cad.commit('DIMOVERRIDE', () => { for (const id of ids) { const e = cad.doc.get(id); if (clear) E.clearDimVars(e); else for (const { k, v, tsz } of L) { E.setDimVar(cad.doc, e, k, v); if (tsz) E.setDimVar(cad.doc, e, 'dimtsz', tsz); } } });
     cad.print(CAD.t(clear ? `Đã bỏ biến ghi đè của ${ids.length} kích thước.` : `Đã ghi đè ${L.length} biến cho ${ids.length} kích thước.`));
   });
   /** Chữ về bên trái / phải khi nhìn theo chiều đọc: DIMJUST 1 hoặc 2 */
@@ -744,10 +744,15 @@
     cad.commit('DIMTEDIT', () => { const e = cad.doc.get(id); if (isPt(q)) { E.dimOwn(cad.doc, e); put(e, q); return; } dimHome(cad.doc, e); if (q === 'Home') delete e.ta; if (!rad) E.setDimVar(cad.doc, e, 'dimjust', q === 'Left' ? dimSide(e, true) : q === 'Right' ? dimSide(e, false) : q === 'Center' ? 0 : null); });
   });
 
-  def('DIMEDIT', ['DED', 'DIMED'], 'Sửa chữ của nhiều kích thước', function* (cad) {
-    const k = yield K('Sửa chữ kích thước', ['Home', 'New', 'Rotate'], { def: 'Home' }); if (!k) return; let s = null, a = 0;
-    if (k === 'New') { s = yield T('Nội dung (<> = giá trị đo):', { def: '<>' }); if (s == null) return; } else if (k === 'Rotate') a = yield* askTa(0);
-    const ids = editableIds(cad, (yield S('Chọn kích thước')) || []).filter((id) => cad.doc.get(id).type === 'dim'); if (!ids.length) { cad.print('Không có kích thước nào được chọn.', 'err'); return; }
+  def('DIMEDIT', ['DED', 'DIMED'], 'Sửa chữ, làm nghiêng đường gióng của nhiều kích thước', function* (cad) {
+    const k = yield K('Sửa kích thước', ['Home', 'New', 'Rotate', 'Oblique'], { def: 'Home' }); if (!k) return; let s = null, a = 0;
+    if (k === 'New') { s = yield T('Nội dung (<> = giá trị đo):', { def: '<>' }); if (s == null) return; } else if (k === 'Rotate') a = yield* askTa(0); else if (k === 'Oblique') { a = yield N('Góc của đường gióng so với phương ngang, độ (0 = vuông góc như thường)', { def: 0 }); if (typeof a !== 'number') return; a = G.rad(a); }
+    let ids = editableIds(cad, (yield S('Chọn kích thước')) || []).filter((id) => cad.doc.get(id).type === 'dim'); if (!ids.length) { cad.print('Không có kích thước nào được chọn.', 'err'); return; }
+    if (k === 'Oblique') { // chỉ kích thước thẳng; góc trùng hướng đường kích thước thì không vẽ được
+      const n0 = ids.length; ids = ids.filter((id) => { const e = cad.doc.get(id); if (e.dt !== 'linear' && e.dt !== 'aligned') return false; const u = E.dimDir(e); return !a || Math.abs(u.x * Math.sin(a) - u.y * Math.cos(a)) > 0.01; });
+      if (ids.length < n0) cad.print(CAD.t(`Bỏ qua ${n0 - ids.length} kích thước không làm nghiêng được theo góc này.`), 'err'); if (!ids.length) return;
+      cad.commit('DIMEDIT', () => { for (const id of ids) E.setDimOb(cad.doc, cad.doc.get(id), a); }); cad.print(CAD.t(`Đã làm nghiêng đường gióng của ${ids.length} kích thước.`)); return;
+    }
     cad.commit('DIMEDIT', () => { for (const id of ids) { const e = cad.doc.get(id); if (k === 'Rotate') E.setDimTa(cad.doc, e, a); else if (k === 'Home') { dimHome(cad.doc, e); delete e.ta; } else { E.dimOwn(cad.doc, e); const t = String(s).trim(); e.txt = t === '<>' ? '' : t; } } });
     cad.print(CAD.t(`Đã sửa chữ của ${ids.length} kích thước.`));
   });

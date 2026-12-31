@@ -43,7 +43,7 @@
     if (e.bg && (own || has(e))) e = E.dimOwn(doc, Object.assign({}, e)); // hình khối *D của tệp có thể đã cắt sẵn
     const st = E.dimSt(doc, e), g = base.dimGeom(e, st), R = [], rad = e.dt === 'radius' || e.dt === 'diameter', add = (k, P) => R.push({ k, P, a: 0, l: R.length, n: 0 });
     const on = (p, o, u) => { const d = G.sub(p, o); return Math.abs(u.x * d.y - u.y * d.x) <= 1e-6 * Math.max(1, Math.abs(d.x) + Math.abs(d.y), Math.abs(o.x), Math.abs(o.y)); };
-    let L; if (rad) L = [[3, e.c, G.norm(G.sub(e.tp, e.c))]]; else if (e.dt === 'angular') L = [[0, e.c, G.polar(G.P0 || { x: 0, y: 0 }, e.a1, 1)], [1, e.c, G.polar({ x: 0, y: 0 }, e.a2, 1)]]; else if (e.dt === 'linear' || e.dt === 'aligned') { const u = E.dimDir(e), n = G.perp(u); L = [[3, e.p3, u], [0, e.p1, n], [1, e.p2, n]]; } else return R;
+    let L; if (rad) L = [[3, e.c, G.norm(G.sub(e.tp, e.c))]]; else if (e.dt === 'angular') L = [[0, e.c, G.polar(G.P0 || { x: 0, y: 0 }, e.a1, 1)], [1, e.c, G.polar({ x: 0, y: 0 }, e.a2, 1)]]; else if (e.dt === 'linear' || e.dt === 'aligned') { const u = E.dimDir(e), n = G.norm(E.dimObl(e, u)); L = [[3, e.p3, u], [0, e.p1, n], [1, e.p2, n]]; } else return R;
     const heads = g.arrows.map((a) => (a.pts ? { v: a.pts } : { c: a.c, r: a.r }));
     for (const l of g.lines) {
       const c = L.find(([, o, u]) => on(l[0], o, u) && on(l[1], o, u)); if (!c) continue; const n = G.dist(l[0], l[1]); if (n < 1e-9) continue; if (c[0] !== 3) { add(c[0], [l[0], l[1]]); continue; }

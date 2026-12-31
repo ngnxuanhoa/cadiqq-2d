@@ -491,6 +491,7 @@ impl<'a> Writer<'a> {
                     while !s.is_empty() { let mut n = s.len(); while enc_ansi16(&s[..n]).len() > 255 { n = (n >> 1).max(1); } let a = enc_ansi16(&s[..n]); w.rc(0); w.rc(a.len() as u32); w.rc(0); w.rc(30); w.bytes(&a); s = &s[n..]; }
                     if all.is_empty() { w.rc(0); w.rc(0); w.rc(0); w.rc(30); }
                 } else if c == 1002 { w.rc(2); w.rc(if vstr(v).trim() == "}" { 1 } else { 0 }); }
+                else if c == 1004 { let t = vstr(v); let b: Vec<u8> = t.trim().as_bytes().chunks(2).filter_map(|q| std::str::from_utf8(q).ok().and_then(|q| u8::from_str_radix(q, 16).ok())).take(255).collect(); w.rc(4); w.rc(b.len() as u32); w.bytes(&b); }
                 else if c == 1005 { w.rc(5); let t = vstr(v); let t = t.trim(); let hv: String = if t.len() < 16 { "0".repeat(16 - t.len()) + t } else { t.to_string() }; let hb: Vec<char> = hv.chars().collect(); for k in 0..8 { let ss: String = hb.iter().skip(k * 2).take(2).collect(); w.rc(tu32(parse_int(&ss, 16))); } }
                 else if (1010..=1013).contains(&c) { w.rc((c - 1000) as u32); w.rd(or0(pf(v))); }
                 else if (1020..=1023).contains(&c) || (1030..=1033).contains(&c) { w.rd(or0(pf(v))); }
