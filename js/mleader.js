@@ -131,12 +131,13 @@
   E.prims = (e, doc) => (is(e) ? parts(e, doc).flatMap((x) => (x.type === 'text' || x.type === 'dim' ? [] : E.prims(x, doc))) : b0.prims(e, doc));
   const verts = (e) => e.L.flatMap((l) => l.ln.flatMap((n) => n.pts));
   E.snapPts = (e, doc) => { if (!is(e)) return b0.snapPts(e, doc); const s = { end: [], mid: [], cen: [], qua: [], node: [], ins: [G.copy(e.tx ? e.tx.p : e.bk ? e.bk.p : e.p)] }; for (const l of e.L) { s.end.push(G.copy(l.p), G.add(l.p, G.mul(l.d, l.k))); for (const n of l.ln) { const P = [...n.pts, l.p]; P.forEach((q, i) => { if (i < P.length - 1) { s.end.push(G.copy(q)); s.mid.push(G.mid(q, P[i + 1])); } }); } } return s; };
-  // điểm nắm: các đỉnh đường dẫn, điểm nối của từng cụm, chỗ nội dung
-  E.grips = (e, doc) => (is(e) ? [...verts(e).map(G.copy), ...e.L.map((l) => G.copy(l.p)), G.copy(e.tx ? e.tx.p : e.bk ? e.bk.p : e.p)] : b0.grips(e, doc));
+  // điểm nắm: các đỉnh đường dẫn, điểm nối của từng cụm, chỗ nội dung, cuối đoạn ngang (kéo dài, rút ngắn)
+  E.grips = (e, doc) => (is(e) ? [...verts(e).map(G.copy), ...e.L.map((l) => G.copy(l.p)), G.copy(e.tx ? e.tx.p : e.bk ? e.bk.p : e.p), ...lands(e).map((i) => G.add(e.L[i].p, G.mul(e.L[i].d, e.L[i].k)))] : b0.grips(e, doc));
   /** Dời nội dung cùng các điểm nối, đầu mũi tên đứng yên */
   const shift = (e, d) => { const f = (q) => ({ x: q.x + d.x, y: q.y + d.y }); e.p = f(e.p); if (e.tx) e.tx = Object.assign({}, e.tx, { p: f(e.tx.p) }); if (e.bk) e.bk = Object.assign({}, e.bk, { p: f(e.bk.p) }); e.L = e.L.map((l) => Object.assign({}, l, { p: f(l.p), ln: l.ln.map((n) => (n.br ? Object.assign({}, n, { br: undefined }) : n)) }, l.br ? { br: undefined } : {})); return e; };
   E.moveGrip = (e, i, p, doc) => {
     if (!is(e)) return b0.moveGrip(e, i, p, doc); const V = verts(e); if (i < V.length) { let k = i; e.L = e.L.map((l) => Object.assign({}, l, { ln: l.ln.map((n) => { const q = n.pts, a = k; k -= q.length; return a >= 0 && a < q.length ? Object.assign({}, n, { pts: q.map((z, j) => (j === a ? { x: p.x, y: p.y } : z)), br: undefined }) : n; }) })); if (i === 0) e.o = { x: p.x, y: p.y }; return e; }
+    const z = i - V.length - e.L.length - 1; if (z >= 0) { const c = lands(e)[z]; return c == null ? e : stretch(e, c, Math.max(1e-6, G.dot(G.sub(p, e.L[c].p), e.L[c].d))); }
     return shift(e, G.sub(p, E.grips(e, doc)[i]));
   };
   E.transform = (e, m) => {
@@ -168,11 +169,11 @@
     } else if (e.bk) { e.bk = Object.assign({}, e.bk, { p: G.copy(en) }); const i = insOf(e), b = doc && doc.blocks[U(i.name)] ? E.bbox(i, doc) : null; if (b && G.bboxValid(b) && e.F[176] !== 1) { const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2, w = b.maxx - b.minx; e.bk.p = { x: 2 * en.x - cx + sg * w / 2, y: 2 * en.y - cy }; e.p = { x: right ? en.x : en.x - w, y: en.y }; } else e.p = G.copy(en); }
     return e;
   }
-  /** o: { pts: từ đầu mũi tên tới điểm nối, style, s: chuỗi MTEXT | blk, atts, typ } */
+  /** o: { pts: từ đầu mũi tên tới điểm nối, style, s: chuỗi MTEXT | blk, atts, typ, dog: dài đoạn ngang riêng (0: không có) } */
   function create(doc, o) {
-    const S = find(doc, o.style), F = Object.assign({}, DEF, S.F), k = F[142] > 0 ? F[142] : 1, n = o.pts.length, q = o.pts[n - 1], pr = o.pts[n - 2] || q, right = q.x >= pr.x, typ = o.typ == null ? F[173] : o.typ, dog = F[291] && typ !== 2 ? 1 : 0, L = CAD.Syms ? CAD.Syms.curText(doc) : null, ts = S.ts || (L && L.n);
-    const e = { type: 'mleader', sn: S.n, C: { 40: k, 41: F[45] * k, 140: F[44] * k, 145: F[42] * k, 174: F[174], 175: F[178], 176: 0, 177: 0, 297: 0, 272: 9, 273: 9 }, F: { 90: typ === F[173] ? 0 : 1, 170: typ, 91: F[91], 171: F[92], 290: F[290], 291: dog, 41: F[43], 42: F[44], 172: 0, 173: F[174], 95: F[178], 174: F[175], 175: 0, 92: F[93], 292: F[292], 93: F[94], 43: 0, 176: F[177], 293: 0, 294: 0, 178: 0, 179: 1, 45: k, 271: 0, 272: 9, 273: 9, 295: 0 }, p: G.copy(q), o: G.copy(o.pts[0]), sc: [1, 1, 1],
-      L: [{ p: { x: q.x, y: q.y }, d: { x: right ? 1 : -1, y: 0 }, k: F[43] * k, F: { 290: 1, 291: dog, 90: 0, 271: 0 }, ln: [{ pts: o.pts.slice(0, -1).map((z) => ({ x: z.x, y: z.y })), F: { 91: 0 } }] }] };
+    const S = find(doc, o.style), F = Object.assign({}, DEF, S.F), k = F[142] > 0 ? F[142] : 1, n = o.pts.length, q = o.pts[n - 1], pr = o.pts[n - 2] || q, right = q.x >= pr.x, typ = o.typ == null ? F[173] : o.typ, dl = o.dog == null ? F[43] * k : o.dog, dog = (o.dog == null ? F[291] : o.dog > 0) && typ !== 2 ? 1 : 0, L = CAD.Syms ? CAD.Syms.curText(doc) : null, ts = S.ts || (L && L.n);
+    const e = { type: 'mleader', sn: S.n, C: { 40: k, 41: F[45] * k, 140: F[44] * k, 145: F[42] * k, 174: F[174], 175: F[178], 176: 0, 177: 0, 297: 0, 272: 9, 273: 9 }, F: { 90: (typ === F[173] ? 0 : 1) | (o.dog == null ? 0 : o.dog > 0 ? 192 : 64), 170: typ, 91: F[91], 171: F[92], 290: F[290], 291: dog, 41: dl / k, 42: F[44], 172: 0, 173: F[174], 95: F[178], 174: F[175], 175: 0, 92: F[93], 292: F[292], 93: F[94], 43: 0, 176: F[177], 293: 0, 294: 0, 178: 0, 179: 1, 45: k, 271: 0, 272: 9, 273: 9, 295: 0 }, p: G.copy(q), o: G.copy(o.pts[0]), sc: [1, 1, 1],
+      L: [{ p: { x: q.x, y: q.y }, d: { x: right ? 1 : -1, y: 0 }, k: dl, F: { 290: 1, 291: dog, 90: 0, 271: 0 }, ln: [{ pts: o.pts.slice(0, -1).map((z) => ({ x: z.x, y: z.y })), F: { 91: 0 } }] }] };
     if (S.ah) e.ah = S.ah; if (S.ltn) e.ltn = S.ltn; if (okTs(ts)) e.ts = ts;
     if (o.blk) { e.F[172] = 1; e.bk = { n: o.blk, p: G.copy(q), sc: [F[47] * k, F[49] * k, F[140] * k], rot: 0, c: BYL }; e.cb = o.blk; e.sc = [F[47], F[49], F[140]]; if (o.atts) e.at = Object.entries(o.atts).map(([t, v], i) => ({ t, v: String(v), i: i + 1, w: 0 })); }
     else if (o.s) { e.F[172] = 2; e.tx = { s: String(o.s).replace(/^\\pxq[lcr];/, ''), p: G.copy(q), d: { x: 1, y: 0 }, F: { 42: 0, 43: o.w > 0 ? o.w : 0, 44: 0, 45: 1, 170: 1, 90: F[93], 171: 1, 172: 5, 91: BYL, 141: 0, 92: 0, 291: 0, 292: 0, 173: 0, 293: 0, 142: 0, 143: 0, 294: 0, 295: 0 } }; if (okTs(ts)) e.tx.st = ts; }
@@ -194,6 +195,24 @@
     let best = null; e.L.forEach((l, i) => l.ln.forEach((n, j) => { const P = [...n.pts, l.p]; for (let k = 1; k < P.length; k++) { const d = G.distToSeg(p, P[k - 1], P[k]); if (!best || d < best.d - 1e-12) best = { d, i, j }; } })); if (!best || e.L.reduce((a, l) => a + l.ln.length, 0) < 2) return false;
     e.L = e.L.map((l, i) => (i === best.i ? Object.assign({}, l, { ln: l.ln.filter((_, j) => j !== best.j) }) : l)).filter((l) => l.ln.length); return true;
   }
+  /** Đường dẫn có nội dung đặt ở c (góc trên trái); đầu mũi tên giữ chỗ, nối vào mép gần nó */
+  function putAt(e, c, doc) { for (let i = 0; i < 2; i++) { const b = contentBox(e, doc); shift(e, { x: c.x - b.minx, y: c.y - b.maxy }); if (!i) CAD.MLeader.reside(e, doc); } return e; }
+  /** Ràng buộc góc: điểm p quanh a theo bội số của góc w (radian; 0: tự do), giữ hình chiếu lên hướng gần nhất */
+  function snapAng(a, p, w) { if (!(w > 0)) return p; const t = Math.round(G.ang(a, p) / w) * w, u = { x: Math.cos(t), y: Math.sin(t) }, k = G.dot(G.sub(p, a), u); return { x: a.x + u.x * k, y: a.y + u.y * k }; }
+  /** Nhánh gần p nhất: { i: cụm, j: nhánh, k: đoạn, d: khoảng cách, v: đỉnh gần nhất (-1: đầu mũi tên hoặc điểm nối) } */
+  function nearLine(e, p) { let b = null; e.L.forEach((l, i) => l.ln.forEach((n, j) => { const P = [...n.pts, l.p]; for (let k = 0; k + 1 < P.length; k++) { const d = G.distToSeg(p, P[k], P[k + 1]); if (!b || d < b.d - 1e-12) b = { i, j, k, d }; } })); if (b) { const P = e.L[b.i].ln[b.j].pts; b.v = -1; let m = Infinity; for (let k = 1; k < P.length; k++) { const d = G.dist(p, P[k]); if (d < m) { m = d; b.v = k; } } } return b; }
+  const mapLine = (e, i, j, fn) => { e.L = e.L.map((l, a) => (a === i ? Object.assign({}, l, { ln: l.ln.map((n, c) => (c === j ? fn(n) : n)) }) : l)); return e; }, withBr = (n, B) => { const o = Object.assign({}, n); if (B.length) o.br = B; else delete o.br; return o; };
+  /** Thêm đỉnh q vào đoạn k của nhánh j, cụm i; bỏ đỉnh v. Khe ở các đoạn khác giữ nguyên */
+  const addVertex = (e, i, j, k, q) => mapLine(e, i, j, (n) => withBr(Object.assign({}, n, { pts: [...n.pts.slice(0, k + 1), { x: q.x, y: q.y }, ...n.pts.slice(k + 1)] }), (n.br || []).filter((b) => b[0] !== k).map((b) => (b[0] > k ? [b[0] + 1, b[1], b[2]] : b))));
+  const dropVertex = (e, i, j, v) => mapLine(e, i, j, (n) => withBr(Object.assign({}, n, { pts: n.pts.filter((_, a) => a !== v) }), (n.br || []).filter((b) => b[0] !== v && b[0] !== v - 1).map((b) => (b[0] > v ? [b[0] - 1, b[1], b[2]] : b))));
+  const LBIT = { typ: [1, 170], col: [2, 92], ltn: [4], lw: [8, 171], asz: [16, 40], ah: [32] };
+  /** Thuộc tính riêng của một nhánh (typ loại, col màu, asz cỡ mũi tên, ah ký hiệu đầu); v undefined: theo cả đường dẫn */
+  function setLine(e, i, j, key, v, doc) { if (key === 'ah' && v && doc) E.Arrows.define(doc, v); /* lưu tệp cần khối mũi tên */ const [bit, c] = LBIT[key]; return mapLine(e, i, j, (n) => { const F = Object.assign({}, n.F), o = Object.assign({}, n, { F }), on = v !== undefined; F[93] = on ? (F[93] || 0) | bit : (F[93] || 0) & ~bit; if (c) { if (on) F[c] = key === 'col' ? rawOf(v) : v; else delete F[c]; } else if (on) o[key] = v; else delete o[key]; if (key === 'typ' && v !== undefined && v !== 1) delete o.br; return o; }); }
+  /** Thuộc tính đang áp dụng cho nhánh: { own: có đặt riêng, v } */
+  function lineProp(e, i, j, key) { const n = e.L[i].ln[j], own = !!((n.F[93] || 0) & LBIT[key][0]), c = LBIT[key][1]; return { own, v: own ? (key === 'col' ? colOf(n.F[c]) : c ? n.F[c] : n[key] || (key === 'ah' ? 'closed' : undefined)) : key === 'col' ? colOf(e.F[91]) : key === 'typ' ? e.F[170] : key === 'asz' ? e.C[140] : key === 'ah' ? e.ah || 'closed' : undefined }; }
+  /** Kéo dài đoạn ngang của cụm i tới độ dài v: điểm nối đứng yên, nội dung và các cụm khác dời theo */
+  function stretch(e, i, v) { const l = e.L[i], p = l.p; shift(e, G.mul(l.d, v - l.k)); e.L = e.L.map((x, a) => (a === i ? Object.assign({}, x, { p: G.copy(p), k: v }) : x)); if (e.L.length === 1) e.F = Object.assign({}, e.F, { 41: v / (e.F[45] || 1), 90: (e.F[90] || 0) | 128 }); return e; }
+  const lands = (e) => (e.F[291] !== 0 && (e.F[170] == null || e.F[170] === 1) ? e.L.map((l, i) => i).filter((i) => e.L[i].F[291] !== 0 && e.L[i].k > 0) : []);
   /** Sửa nội dung chữ từ đối tượng chữ t (hộp soạn): giữ mép phía đường dẫn */
   function setText(e, t) { const s = t.mt ? t.mt.s : String(t.text).replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P'); e.tx = Object.assign({}, e.tx, { s: s.replace(/^\\pxq[lcr];/, ''), F: Object.assign({}, e.tx.F, { 43: t.mt && t.mt.w > 0 ? t.mt.w : 0 }) }); return e; }
   /** Đổi độ dài đoạn ngang: điểm nối dời, nội dung đứng yên */
@@ -209,5 +228,5 @@
     const old = new Map(list(doc).map((s) => [U(s.n), JSON.stringify([Object.assign({}, DEF, s.F), s.ts, s.ah, s.cb, s.ltn])])), ch = new Set(L.filter((s) => old.has(U(s.n)) && old.get(U(s.n)) !== JSON.stringify([Object.assign({}, DEF, s.F), s.ts, s.ah, s.cb, s.ltn])).map((s) => U(s.n)));
     for (const s of L) if (s.ah) E.Arrows.define(doc, s.ah); doc.mls = L; doc.cmls = cur; if (ch.size) for (const e of [...doc.model, ...doc.layouts.flatMap((l) => l.ents)]) if (is(e) && ch.has(U(e.sn))) { if (doc.touch) doc.touch(e); restyle(e, e.sn, doc); }
   }
-  CAD.MLeader = { is, setBack, setDogleg, restyle, setStyles, fromRec, toRec, styleFrom, styleRec, DEF, list, find, pieces, parts, textOf, insOf, descOf, contentBox, cut, create, place, addLine, dropLine, setText, shift, colOf, rawOf, BYL, BYB };
+  CAD.MLeader = { is, setBack, setDogleg, restyle, setStyles, fromRec, toRec, styleFrom, styleRec, DEF, list, find, pieces, parts, textOf, insOf, descOf, contentBox, cut, create, place, addLine, dropLine, setText, putAt, snapAng, nearLine, addVertex, dropVertex, setLine, lineProp, stretch, shift, colOf, rawOf, BYL, BYB };
 })(globalThis.CAD = globalThis.CAD || {});

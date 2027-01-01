@@ -495,34 +495,55 @@
     const r = yield mlPick(msg); if (!r) return null; const e = r.e && r.e.type === 'mleader' ? cad.doc.get(r.e.id) || r.e : null; if (!e) { cad.print('Không chọn được đối tượng phù hợp.', 'err'); return null; }
     if (cad.doc.isEditable && !cad.doc.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return null; } return Object.assign({ e }, { pt: r.pt });
   }
+  const mlOpt = { first: 'arrow', dog: null }; // thứ tự đặt, dài đoạn ngang riêng: nhớ cho lần vẽ sau
+  /** Ràng buộc góc trong kiểu: bội số 15° (1–12) hoặc radian */
+  const mlAng = (v) => (v > 0 ? (Number.isInteger(v) && v <= 12 ? v * Math.PI / 12 : v <= Math.PI + 1e-9 ? v : 0) : 0);
   def('MLEADER', ['MLD'], 'Đường dẫn nhiều nhánh', function* (cad) {
-    const d = cad.doc, ML = CAD.MLeader; let S = ML.find(d), F = Object.assign({}, ML.DEF, S.F), kind = F[170], typ = F[173], blk = S.cb || null, pts = [];
+    const d = cad.doc, ML = CAD.MLeader; let S = ML.find(d), F = Object.assign({}, ML.DEF, S.F), kind = F[170], typ = F[173], blk = S.cb || null, pts = [], dog = mlOpt.dog, max = 0, a1 = 0, a2 = 0; const sty = () => { F = Object.assign({}, ML.DEF, S.F); kind = F[170]; typ = F[173]; blk = S.cb || null; max = F[90]; a1 = mlAng(F[40]); a2 = mlAng(F[41]); }; sty(); const ORD = { arrow: 'Điểm đầu mũi tên', land: 'Điểm nối của đường dẫn', content: 'Góc trên trái của nội dung' };
     for (;;) {
-      const p = yield P('Điểm đầu mũi tên', { keywords: ['Style', 'Content', 'Leader'] }); if (isPt(p)) { pts = [G.copy(p)]; break; }
-      if (p === 'Style') { const n = yield T('Tên kiểu đường dẫn:', { def: S.n }); const q = ML.list(d).find((x) => x.n.toUpperCase() === String(n || '').trim().toUpperCase()); if (!q) { if (n != null) cad.print(CAD.t(`Không có kiểu đường dẫn "${n}".`), 'err'); continue; } S = q; F = Object.assign({}, ML.DEF, S.F); kind = F[170]; typ = F[173]; blk = S.cb || null; cad.commit('CMLEADERSTYLE', () => { d.cmls = S.n; }); continue; }
+      const p = yield P(ORD[mlOpt.first], { keywords: ['Style', 'Content', 'Leader', 'First', 'Options'] }); if (isPt(p)) { pts = [G.copy(p)]; break; }
+      if (p === 'Style') { const n = yield T('Tên kiểu đường dẫn:', { def: S.n }); const q = ML.list(d).find((x) => x.n.toUpperCase() === String(n || '').trim().toUpperCase()); if (!q) { if (n != null) cad.print(CAD.t(`Không có kiểu đường dẫn "${n}".`), 'err'); continue; } S = q; sty(); cad.commit('CMLEADERSTYLE', () => { d.cmls = S.n; }); continue; }
       if (p === 'Content') { const k = yield K('Loại nội dung', ['Mtext', 'Block', 'None'], { def: 'Mtext' }); if (!k) continue; if (k === 'Block') { const nm = yield T('Tên khối:'), b = nm && d.blocks[String(nm).trim().toUpperCase()]; if (!b || /^\*/.test(b.name || '')) { if (nm) cad.print(CAD.t(`Không có khối "${nm}".`), 'err'); continue; } blk = b.name; kind = 1; } else kind = k === 'None' ? 0 : 2; continue; }
       if (p === 'Leader') { const k = yield K('Loại đường dẫn', ['STraight', 'SPline'], { def: 'STraight' }); if (k) typ = k === 'SPline' ? 2 : 1; continue; }
+      if (p === 'First') { const k = yield K('Đặt trước', ['Arrowhead', 'Landing', 'Content'], { def: 'Arrowhead' }); if (k) mlOpt.first = { Arrowhead: 'arrow', Landing: 'land', Content: 'content' }[k]; continue; }
+      if (p === 'Options') {
+        for (;;) {
+          const k = yield K('Tuỳ chọn', ['Dogleg', 'Maxpoints', 'First', 'Second', 'eXit'], { def: 'eXit' }); if (!k || k === 'eXit') break;
+          if (k === 'Dogleg') { const v = yield N('Dài đoạn ngang (0: không có)', { def: dog == null ? (F[291] ? F[43] * (F[142] || 1) : 0) : dog, keywords: ['Style'] }); if (v === 'Style') mlOpt.dog = dog = null; else if (typeof v === 'number' && v >= 0) mlOpt.dog = dog = v; continue; }
+          if (k === 'Maxpoints') { const v = yield N('Số điểm tối đa (0: không giới hạn)', { def: max }); if (typeof v === 'number' && v >= 0) max = v === 1 ? 2 : Math.round(v); continue; }
+          const v = yield N(k === 'First' ? 'Góc của đoạn đầu là bội số của (độ, 0: tự do)' : 'Góc của đoạn thứ hai là bội số của (độ, 0: tự do)', { def: +G.deg(k === 'First' ? a1 : a2).toFixed(4) }); if (typeof v === 'number' && v >= 0 && v <= 180) { if (k === 'First') a1 = G.rad(v); else a2 = G.rad(v); }
+        }
+        continue;
+      }
       return;
     }
-    const bl = kind === 1 && blk ? d.blocks[String(blk).toUpperCase()] : null, mk = (Q, o) => ML.create(d, Object.assign({ pts: Q, style: S.n, typ }, bl ? { blk: bl.name } : {}, o)), max = F[90] > 1 ? F[90] : Infinity;
-    while (pts.length < max) {
-      const many = pts.length > 1, p = yield P(many ? 'Điểm tiếp theo (Enter: ghi chú thích)' : 'Điểm nối của đường dẫn', { base: pts[pts.length - 1], keywords: many ? ['Undo'] : [], preview: (c) => (G.eq(c, pts[pts.length - 1]) ? [] : ML.pieces(mk([...pts, c]), d).map((x) => ghost(x))) });
-      if (isPt(p)) { if (!G.eq(p, pts[pts.length - 1])) pts.push(G.copy(p)); continue; } if (p === 'Undo') { pts.pop(); continue; } if (!many) return; break;
+    const bl = kind === 1 && blk ? d.blocks[String(blk).toUpperCase()] : null, mk = (Q, o) => ML.create(d, Object.assign({ pts: Q, style: S.n, typ }, dog == null ? {} : { dog }, bl ? { blk: bl.name } : {}, o)), lim = max > 1 ? max : Infinity, ord = mlOpt.first, c0 = pts[0], fix = (e) => (ord === 'content' && (e.tx || e.bk) ? ML.putAt(e, c0, d) : e), ang = (c, n) => ML.snapAng(pts[n - 1], c, n === 1 ? a1 : n === 2 ? a2 : 0);
+    if (ord !== 'arrow') { // điểm nối hoặc nội dung đã có: chỉ còn đầu mũi tên
+      const tip = (c) => (a1 && ord === 'land' ? ML.snapAng(c0, c, a1) : c), box = kind === 2 ? { s: CAD.t('Chữ') } : {}, p = yield P('Điểm đầu mũi tên', { base: c0, preview: (c) => (G.eq(c, c0) ? [] : ML.pieces(fix(mk([tip(c), c0], box)), d).filter((x) => x.type !== 'text').map((x) => ghost(x))) }); if (!isPt(p) || G.eq(tip(p), c0)) return; pts = [G.copy(tip(p)), c0];
     }
-    const add = (o) => cad.commit('MLEADER', () => { const e = mk(pts, o); e.layer = d.curLayer; e.color = d.curColor || 'BYLAYER'; d.add(e); });
+    while (ord === 'arrow' && pts.length < lim) {
+      const many = pts.length > 1, p = yield P(many ? 'Điểm tiếp theo (Enter: ghi chú thích)' : 'Điểm nối của đường dẫn', { base: pts[pts.length - 1], keywords: many ? ['Undo'] : [], preview: (c) => (G.eq(c, pts[pts.length - 1]) ? [] : ML.pieces(mk([...pts, ang(c, pts.length)]), d).map((x) => ghost(x))) });
+      if (isPt(p)) { const q = ang(p, pts.length); if (!G.eq(q, pts[pts.length - 1])) pts.push(G.copy(q)); continue; } if (p === 'Undo') { pts.pop(); continue; } if (!many) return; break;
+    }
+    const add = (o) => cad.commit('MLEADER', () => { const e = fix(mk(pts, o)); e.layer = d.curLayer; e.color = d.curColor || 'BYLAYER'; d.add(e); });
     if (bl) { const at = {}; for (const a of CAD.Blocks.attDefs(bl)) { if (a.constant) { at[a.tag] = a.def || ''; continue; } const v = yield T(`${a.prompt || a.tag}:`, { def: a.def || '' }); if (v == null) return; at[a.tag] = v; } add(Object.keys(at).length ? { atts: at } : {}); return; }
     if (kind !== 2) { add({}); return; }
-    if (canEdit(cad)) { const t = ML.textOf(mk(pts, { s: ' .' }), d); t.text = ''; t.mt.s = ''; t.layer = d.curLayer; t.color = d.curColor || 'BYLAYER'; cad.ui.mtextDialog({ e: t, isNew: true, done: () => add({ s: t.mt.s, w: t.mt.w }), cancel: () => add({}) }); return; }
+    if (canEdit(cad)) { const t = ML.textOf(fix(mk(pts, { s: ' .' })), d); t.text = ''; t.mt.s = ''; t.layer = d.curLayer; t.color = d.curColor || 'BYLAYER'; cad.ui.mtextDialog({ e: t, isNew: true, done: () => add({ s: t.mt.s, w: t.mt.w }), cancel: () => add({}) }); return; }
     const L = yield* askLines(); add(L.length ? { s: L.join('\n').replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P') } : {});
   });
-  def('MLEADEREDIT', ['MLE', 'AIMLEADEREDITADD'], 'Thêm, bỏ nhánh của đường dẫn', function* (cad) {
-    const d = cad.doc, r = yield* mlGet(cad, 'Chọn đường dẫn nhiều nhánh:'); if (!r) return; const id = r.e.id; let mode = 'Add';
+  def('AIMLEADEREDITREMOVE', [], 'Bỏ nhánh của đường dẫn', function* (cad) { yield* mlEdit(cad, 'Remove'); });
+  def('MLEADEREDIT', ['MLE', 'AIMLEADEREDITADD'], 'Thêm, bỏ nhánh, đỉnh của đường dẫn', function* (cad) { yield* mlEdit(cad, 'Add'); });
+  function* mlEdit(cad, mode) {
+    const d = cad.doc, r = yield* mlGet(cad, 'Chọn đường dẫn nhiều nhánh:'); if (!r) return; const id = r.e.id, ML = CAD.MLeader, MSG = { Add: 'Điểm đầu mũi tên của nhánh mới', Remove: 'Chọn nhánh cần bỏ', Vertex: 'Chọn đoạn cần thêm đỉnh', Delete: 'Chọn đỉnh cần bỏ' };
     for (;;) {
-      const p = yield P(mode === 'Add' ? 'Điểm đầu mũi tên của nhánh mới' : 'Chọn nhánh cần bỏ', { keywords: mode === 'Add' ? ['Remove'] : ['Add'], preview: mode === 'Add' ? (c) => { const x = E.clone(d.get(id)); delete x.id; return CAD.MLeader.pieces(CAD.MLeader.addLine(x, c, d), d).map((y) => ghost(y)); } : undefined });
-      if (p === 'Add' || p === 'Remove') { mode = p; continue; } if (!isPt(p)) return;
-      const e = d.get(id); if (!e) return; if (mode === 'Add') cad.commit('MLEADEREDIT', () => { d.touch(e); CAD.MLeader.addLine(e, p, d); }); else if (e.L.reduce((a, l) => a + l.ln.length, 0) < 2) cad.print('Đường dẫn chỉ còn một nhánh.', 'err'); else cad.commit('MLEADEREDIT', () => { d.touch(e); CAD.MLeader.dropLine(e, p); });
+      const p = yield P(MSG[mode], { keywords: Object.keys(MSG).filter((k) => k !== mode), preview: mode === 'Add' ? (c) => { const x = E.clone(d.get(id)); delete x.id; return CAD.MLeader.pieces(CAD.MLeader.addLine(x, c, d), d).map((y) => ghost(y)); } : undefined });
+      if (MSG[p]) { mode = p; continue; } if (!isPt(p)) return;
+      const e = d.get(id); if (!e) return;
+      if (mode === 'Vertex') { const n = ML.nearLine(e, p); if (!n) return; const q = yield P('Vị trí đỉnh mới', { base: p, preview: (c) => { const x = E.clone(e); delete x.id; return ML.pieces(ML.addVertex(x, n.i, n.j, n.k, c), d).map((y) => ghost(y)); } }); if (isPt(q)) cad.commit('MLEADEREDIT', () => { const s = d.get(id); d.touch(s); ML.addVertex(s, n.i, n.j, n.k, q); }); continue; }
+      if (mode === 'Delete') { const n = ML.nearLine(e, p); if (!n || n.v < 0) cad.print('Nhánh này không có đỉnh giữa để bỏ.', 'err'); else cad.commit('MLEADEREDIT', () => { d.touch(e); ML.dropVertex(e, n.i, n.j, n.v); }); continue; }
+      if (mode === 'Add') cad.commit('MLEADEREDIT', () => { d.touch(e); CAD.MLeader.addLine(e, p, d); }); else if (e.L.reduce((a, l) => a + l.ln.length, 0) < 2) cad.print('Đường dẫn chỉ còn một nhánh.', 'err'); else cad.commit('MLEADEREDIT', () => { d.touch(e); CAD.MLeader.dropLine(e, p); });
     }
-  });
+  }
   /** Chọn các đường dẫn nhiều nhánh sửa được, theo thứ tự chọn */
   function* mlSel(cad, ok) { const d = cad.doc, s = yield S('Chọn các đường dẫn nhiều nhánh'); if (!Array.isArray(s)) return []; const A = editableIds(cad, s).map((i) => d.get(i)).filter((e) => e && e.type === 'mleader'), L = ok ? A.filter(ok) : A; if (ok && L.length < A.length) cad.print(CAD.t(`Bỏ qua ${A.length - L.length} đường dẫn không có nội dung là khối.`), 'warn'); return L; }
   const mlGhost = (d, L, fn) => { const C = new Map(L.map((e) => { const x = E.clone(e); delete x.id; return [e, x]; })); fn((e) => C.get(e) || e, [...C.values()]); return [...C.values()].flatMap((x) => CAD.MLeader.pieces(x, d)).map((y) => ghost(y)); };

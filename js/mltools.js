@@ -4,7 +4,7 @@
    - cách đều: khoảng trống giữa các khung nội dung đo dọc theo đường canh; song song: đoạn đầu quay theo mẫu, giữ nguyên độ dài;
    - gom: các khối xếp sát nhau từ góc trên trái theo thứ tự chọn, chỉ đường dẫn chọn sau cùng còn lại;
    - ngắt: khe (mã 143 của kiểu × tỉ lệ) ở giữa chỗ cắt, không tràn sang đoạn khác, bỏ chỗ cắt nằm trong mũi tên; khe tự đi theo khi sửa đối tượng.
-   e.brw = [id…]: đối tượng còn liên kết nhưng đang không cắt qua (tạm dời ra ngoài); cắt lại thì khe hiện lại. Dùng chung cho kích thước (dimbreak.js). */
+   e.brw = [id…]: đối tượng còn liên kết nhưng đang không cắt qua (tạm dời ra ngoài) hoặc nằm lọt trong khe đặt tay; cắt lại thì khe hiện lại. Dùng chung cho kích thước (dimbreak.js). */
 (function (CAD) {
   'use strict';
   const { G, E } = CAD, ML = CAD.MLeader, U = (s) => String(s || '').toUpperCase(), P = (x, y) => ({ x, y });
@@ -92,7 +92,7 @@
   function breakManual(e, doc, a, b) {
     const T = tracks(e), J = (t, p) => { let best = null, s = 0; for (let k = 1; k < t.P.length; k++) { const A = t.P[k - 1], n = G.dist(A, t.P[k]); if (n < 1e-12) continue; const u = G.mul(G.sub(t.P[k], A), 1 / n), v = Math.max(0, Math.min(n, G.dot(G.sub(p, A), u))), d = G.dist(p, G.add(A, G.mul(u, v))); if (!best || d < best.d - 1e-12) best = { d, s: s + v }; s += n; } return best; };
     let bi = -1, bd = Infinity; T.forEach((t, i) => { const x = J(t, a), y = J(t, b); if (x && y && x.d + y.d < bd - 1e-9) { bd = x.d + y.d; bi = i; } }); if (bi < 0) return 0; const t = T[bi], [s0, s1] = [J(t, a).s, J(t, b).s].sort((x, y) => x - y), N = []; let s = 0; for (let k = 1; k < t.P.length; k++) { const n = G.dist(t.P[k - 1], t.P[k]), p = Math.max(0, s0 - s), q = Math.min(n, s1 - s); if (q - p > 1e-9) N.push([bi, k - 1, p, q]); s += n; }
-    if (N.length) { setWait(e, []); setGaps(e, T, merge([...stored(e, T), ...N])); } return N.length;
+    if (N.length) setGaps(e, T, merge([...stored(e, T), ...N])); return N.length;
   }
   const clear = (e) => { const h = hasBr(e); if (h) setGaps(e, tracks(e), []); const w = !!e.brw; setWait(e, []); return h || w; };
   /** Đối tượng liên kết đang không cắt qua: còn trong bản vẽ; ghi danh sách mới (trống: bỏ) */
@@ -100,23 +100,27 @@
   /** Tính lại khe từ các đối tượng liên kết: { N: khe đã gộp, W: id đang không cắt qua } */
   function regap(T, ids, doc, g, fn = gapsOf) { const N = [], W = []; for (const i of ids) { const x = doc.get(i); if (!x) continue; const q = fn(T, x, doc, g); if (q.length) N.push(...q); else W.push(i); } return { N: merge(N), W }; }
   const sameW = (e, W) => { const A = e.brw || []; return A.length === W.length && A.every((i, k) => i === W[k]); };
-  /** Mọi đối tượng liên kết: đang cắt qua và đang chờ; null: khe đặt tay hoặc không còn khớp */
-  const linked = (e, doc, list) => { const L = hasBr(e) ? link(e, doc, list) : []; return L && [...new Set([...L, ...(e.brw || [])])]; };
-  /** Các đối tượng đang gây ra đúng những khe của e; null: khe đặt tay hoặc không còn khớp, để yên */
-  function link(e, doc, list) { const T = tracks(e), S = stored(e, T), g = gapOf(e, doc), ids = [], N = []; if (!S.length || !(g > 0)) return null; const inS = (r) => S.some((s) => s[0] === r[0] && s[1] === r[1] && s[2] <= r[2] + 1e-6 * Math.max(1, r[3]) && s[3] >= r[3] - 1e-6 * Math.max(1, r[3])); for (const x of near(e, doc, g, list)) { const q = gapsOf(T, x, doc, g); if (q.length && q.every(inS)) { ids.push(x.id); N.push(...q); } } return ids.length && same(merge(N), S) ? ids : null; }
+  /** Như link, ids thêm các đối tượng đang chờ */
+  const linked = (e, doc, list) => { const L = link(e, doc, list); L.ids = [...new Set([...L.ids, ...(e.brw || [])])]; return L; };
+  /** Chia khe của e: { ids: đối tượng gây ra đúng trọn khe, auto: các khe đó, hand: khe đặt tay hoặc không còn khớp (để yên) } */
+  function link(e, doc, list, T = tracks(e)) { const S = stored(e, T), g = gapOf(e, doc); let C = []; if (!S.length || !(g > 0)) return { ids: [], auto: [], hand: S }; const inS = (r) => S.some((s) => s[0] === r[0] && s[1] === r[1] && s[2] <= r[2] + 1e-6 * Math.max(1, r[3]) && s[3] >= r[3] - 1e-6 * Math.max(1, r[3])); for (const x of near(e, doc, g, list)) { const q = gapsOf(T, x, doc, g); if (q.length && q.every(inS)) C.push([x.id, q]); }
+    for (;;) { const N = merge(C.flatMap((c) => c[1])), full = S.filter((s) => N.some((r) => same([r], [s]))), K = C.filter((c) => c[1].every((r) => full.some((s) => s[0] === r[0] && s[1] === r[1] && s[2] <= r[2] + 1e-6 * Math.max(1, r[3]) && s[3] >= r[3] - 1e-6 * Math.max(1, r[3])))); if (K.length === C.length) return { ids: C.map((c) => c[0]), auto: full, hand: S.filter((s) => !full.includes(s)) }; C = K; } }
+  const lens = (T) => T.map((t) => t.P.slice(1).map((p, i) => G.dist(t.P[i], p)));
+  /** Khe đặt tay sau khi sửa: cùng số nhánh, số đỉnh thì theo tỉ lệ trên đoạn của nó (kéo đỉnh, đổi độ dài); khác thì lấy khe còn trong đối tượng */
+  function handNow(e, T, q) { const B = lens(T); if (B.length === q.n.length && B.every((b, i) => b.length === q.n[i].length)) return q.hand.map(([i, k, a, b]) => { const f = B[i][k] / (q.n[i][k] || 1); return [i, k, a * f, b * f]; }).filter((r) => r[3] - r[2] > 1e-9); return stored(e, T).filter((r) => !q.auto.some((a) => same([[r[0], r[1], r[2], r[3]]], [[r[0], a[1], a[2], a[3]]]))); }
 
   /* ---------- Khe đi theo đối tượng khi sửa ---------- */
   const B0 = CAD.Leader.before, A0 = CAD.Leader.after, hold = new Set();
-  CAD.Leader.before = (doc) => { const R = B0(doc); R.k = []; hold.clear(); for (const e of doc.entities) if (e.type === 'mleader' && (e.brw || hasBr(e))) { const ids = linked(e, doc); if (ids) R.k.push([e.id, ids]); } return R; };
+  CAD.Leader.before = (doc) => { const R = B0(doc); R.k = []; hold.clear(); for (const e of doc.entities) if (e.type === 'mleader' && (e.brw || hasBr(e))) { const q = linked(e, doc); q.n = lens(tracks(e)); R.k.push([e.id, q]); } return R; };
   CAD.Leader.after = (doc, R) => {
     let n = A0(doc, R); if (!R.k || R.L !== doc.entities) { hold.clear(); return n; } const ch = [];
-    for (const [id, ids] of R.k) { const e = doc.get(id); if (!e || !ML.is(e) || hold.has(id)) continue; const T = tracks(e), { N, W } = regap(T, ids, doc, gapOf(e, doc)), eq = same(N, stored(e, T)); if (eq && sameW(e, W)) continue; setWait(e, W); if (!eq) { setGaps(e, T, N); ch.push(id); } }
+    for (const [id, q] of R.k) { const e = doc.get(id); if (!e || !ML.is(e) || hold.has(id)) continue; const T = tracks(e), r = regap(T, q.ids, doc, gapOf(e, doc)), H = q.hand.length ? handNow(e, T, q) : [], N = H.length ? merge([...r.N, ...H]) : r.N, W = H.length ? q.ids.filter((i) => { const x = doc.get(i); return x && gapsOf(T, x, doc, gapOf(e, doc)).every((z) => H.some((s) => s[0] === z[0] && s[1] === z[1] && s[2] <= z[2] + 1e-9 && s[3] >= z[3] - 1e-9)); }) : r.W, eq = same(N, stored(e, T)); if (eq && sameW(e, W)) continue; setWait(e, W); if (!eq) { setGaps(e, T, N); ch.push(id); } }
     for (let i = doc.entities.length - 1; i >= 0; i--) { const e = doc.entities[i]; if (!(e.id >= R.id)) break; if (e.brw && ML.is(e) && !hold.has(e.id)) delete e.brw; } // bản chép không kèm liên kết đang chờ
     hold.clear(); if (ch.length) doc.touch(ch); return n + ch.length;
   };
   Object.assign(ML, { align, collect, frame, reside, breakAt, breakManual, clearBreaks: clear, hasBr, hold: (e) => hold.add(e.id), link, linked, solids, gapsOf, regap, waits, setWait, sameW,
     /** Đọc từ tệp (BREAKDATA): khe đã có sẵn trong đối tượng, chỉ cần nhớ các đối tượng liên kết đang không cắt qua */
-    loadWait(e, doc, objs) { const g = gapOf(e, doc), T = tracks(e), W = g > 0 ? objs.filter((x) => !gapsOf(T, x, doc, g).length).map((x) => x.id) : []; if (W.length && (!hasBr(e) || link(e, doc))) setWait(e, W); },
-    /** Khe đặt tay để ghi tệp: [[đầu, cuối]…]; null: nhiều nhánh hoặc khe ở đoạn ngang (chưa rõ cách AutoCAD đánh số) */
-    handGaps: (e) => (e.L.length === 1 && e.L[0].ln.length === 1 && !(e.L[0].br || []).length ? (e.L[0].ln[0].br || []).map((q) => q.slice(1)) : null), mergeGaps: merge });
+    loadWait(e, doc, objs) { const A = link(e, doc).ids; setWait(e, gapOf(e, doc) > 0 ? objs.map((x) => x.id).filter((i) => !A.includes(i)) : []); },
+    /** Khe đặt tay hand (của link) để ghi tệp: [[đầu, cuối]…]; null: nhiều nhánh hoặc khe ở đoạn ngang (chưa rõ cách AutoCAD đánh số) */
+    handGaps(e, hand) { if (!hand.length) return []; if (e.L.length !== 1 || e.L[0].ln.length !== 1) return null; const T = tracks(e); return hand.some((r) => T[r[0]].n < 0) ? null : hand.map(([i, k, a, b]) => { const A = T[i].P[k], u = G.norm(G.sub(T[i].P[k + 1], A)); return [G.add(A, G.mul(u, a)), G.add(A, G.mul(u, b))]; }); }, mergeGaps: merge });
 })(globalThis.CAD = globalThis.CAD || {});

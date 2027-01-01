@@ -117,7 +117,7 @@
   }
   /** Dữ liệu BREAKDATA để ghi tệp: { ids: đối tượng gây khe, m: khe đặt tay [{ k, p, q }] }; null: không ngắt hoặc chưa biểu diễn được */
   function data(e, doc, list) {
-    if (ML.is(e)) { if (!ML.hasBr(e) && !e.brw) return null; const ids = ML.linked(e, doc, list), h = ids ? [] : ML.handGaps(e); return h && { ids: ids || [], m: h.map(([p, q]) => ({ k: 0, p, q })) }; }
+    if (ML.is(e)) { if (!ML.hasBr(e) && !e.brw) return null; const q = ML.linked(e, doc, list), h = ML.handGaps(e, q.hand); return h && { ids: q.ids, m: h.map(([p, q]) => ({ k: 0, p, q })) }; }
     if (!has(e) && !e.brw) return null; const ids = linked(e, doc, list); return { ids: ids || [], m: (ids ? hands(e) : e.brk || []).map((b) => ({ k: b.k, p: b.p, q: b.q })) };
   }
   CAD.DimBreak = { load, data, is: (e) => !!e && e.type === 'dim' && ['linear', 'aligned', 'angular', 'radius', 'diameter'].includes(e.dt), has, tracks, gapOf, breakAt, breakManual, clear, link, hold: (e) => hold.add(e.id), autos, hands };
