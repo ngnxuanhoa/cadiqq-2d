@@ -7,6 +7,7 @@ const os = require('os');
 const { mergePdf } = require('./pdfmerge');
 const oda = require('./oda');
 const { safeWrite } = require('./safewrite');
+const { printSized } = require('./paper');
 
 const isMac = process.platform === 'darwin';
 const OWN_BAR = !isMac; // Windows / Linux: tự vẽ thanh tiêu đề + menu (nút Ủng hộ, Cập nhật bên phải); macOS giữ menu hệ thống
@@ -455,7 +456,7 @@ ipcMain.handle('print-html', async (_e, o) => {
     const opts = { silent: !o.dialog, printBackground: true, color: o.color !== false, copies: Math.max(1, Math.min(99, o.copies | 0 || 1)), margins: { marginType: 'none' } };
     if (o.deviceName) opts.deviceName = o.deviceName;
     if (pg) { opts.landscape = pg.w > pg.h; opts.pageSize = { width: Math.round(Math.min(pg.w, pg.h) * 1000), height: Math.round(Math.max(pg.w, pg.h) * 1000) }; }
-    return await new Promise((res) => pw.webContents.print(opts, (ok, reason) => res({ ok: !!ok, reason: ok ? '' : String(reason || '') })));
+    return await new Promise((res) => printSized(pw.webContents, opts, pg, (ok, reason) => res({ ok: !!ok, reason: ok ? '' : String(reason || '') })));
   } catch (err) { return { ok: false, reason: String(err.message || err) }; }
   finally { pw.destroy(); try { fs.unlinkSync(tmp); } catch (e) { /* bỏ qua */ } }
 });

@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.132** (01/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.133** (01/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.132** | 01/01/2027 | Gỡ tạm, nạp lại bản vẽ tham chiếu (XUNLOAD, XRELOAD) |
+| **1.6.133** | 01/01/2027 | Sửa lỗi in A3, A2 ra máy in bị thành khổ mặc định (A4) |
+| 1.6.132 | 01/01/2027 | Gỡ tạm, nạp lại bản vẽ tham chiếu (XUNLOAD, XRELOAD) |
 | 1.6.131 | 01/01/2027 | Gỡ tạm, nạp lại ảnh và PDF gắn ngoài (IMAGEUNLOAD); sửa bắt điểm vào PDF phóng lệch |
 | 1.6.130 | 01/01/2027 | PDF gắn ngoài: mở PDF có mật khẩu, PDF mã hoá AES-256 |
 | 1.6.129 | 01/01/2027 | PDF gắn ngoài: hiện ảnh quét JBIG2 và ảnh JPEG 2000 |

@@ -6910,6 +6910,14 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const z = host('k', '.\\kc\\k.dwg', false, 0); z.blocks.K.xref.ul = 1; z.blocks.K.xref.st = 'off'; z.filePath = 'D:\\a\\b.dwg'; X.rebase(z, 'D:\\c\\b.dwg'); ok(z.blocks.K.xref.path === '..\\a\\kc\\k.dwg', 'lưu sang thư mục khác: đường dẫn tương đối của tham chiếu gỡ tạm vẫn đúng — ' + z.blocks.K.xref.path); }
     ok(CAD.Commands.COMMANDS.XUNLOAD && CAD.Commands.COMMANDS.XRELOAD, 'có lệnh XUNLOAD, XRELOAD'); CAD.curDoc = null;
   });
+  // 1.6.133: in ra máy in đúng khổ giấy: gửi kèm mã khổ của Windows
+  {
+    console.log('— 1.6.133: khổ giấy khi in'); const { paperId, printSized } = require('../electron/paper');
+    ok(paperId(420, 297) === 8 && paperId(297, 420) === 8 && paperId(210, 297) === 9 && paperId(594, 420) === 66 && paperId(841, 594) === 0 && paperId(300, 500) === 0, 'mã khổ giấy theo kích thước trang');
+    let got = null; class W { _print(o, f) { got = o; if (f) f(true, ''); } print(o, f) { o.mediaSize = { width_microns: o.pageSize.width, height_microns: o.pageSize.height }; this._print(o, f); } }
+    const w = new W(); let done = 0; const go = (a, b) => printSized(w, { pageSize: { width: Math.min(a, b) * 1000, height: Math.max(a, b) * 1000 } }, { w: a, h: b }, (r) => { if (r) done++; }), win = process.platform === 'win32';
+    go(420, 297); ok(got.mediaSize.vendor_id === (win ? '8' : undefined) && got.mediaSize.width_microns === 297000, 'A3: gửi mã 8 cùng kích thước'); go(841, 594); ok(got.mediaSize.vendor_id === undefined && done === 2, 'A1: không có mã chuẩn, gửi kích thước; lần in trước không để lại gì');
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

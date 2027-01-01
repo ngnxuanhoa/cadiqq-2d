@@ -1138,6 +1138,7 @@
       }
       if (native && native.printHtml) {
         this.print(CAD.t(`Đang gửi bản in tới ${cfg.dialog ? 'hộp thoại in' : cfg.printer || 'máy in mặc định'}…`));
+        if (cfg.dialog) this.print(`Hộp thoại in của Windows mở theo khổ giấy mặc định của máy in: hãy chọn khổ ${CAD.PageSetup.paperKey(pg.w, pg.h) || `${G.fmt(pg.w, 0)}×${G.fmt(pg.h, 0)} mm`} trong Preferences.`);
         const r = await native.printHtml({ html: pg.html, page: { w: pg.w, h: pg.h }, deviceName: cfg.printer || '', copies: cfg.copies, dialog: !!cfg.dialog, color: !cfg.mono });
         if (r && r.ok) this.print(CAD.t(`Đã gửi bản in (${G.fmt(pg.w, 0)}×${G.fmt(pg.h, 0)} mm, ${cfg.copies > 1 ? cfg.copies + ' bản' : '1 bản'}).`), 'ok');
         else if (r && /cancel/i.test(r.reason)) this.print('Đã huỷ in.');
