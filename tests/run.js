@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'tbl', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (typeof c === 'string' && typeof msg !== 'string') [c, msg] = [msg, c]; /* viết ngược thứ tự thì vẫn kiểm điều kiện */ if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -2403,7 +2403,7 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
     ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
     if (b) { // phần chỉ bộ đọc Rust có: bảng kiểu/nhóm thô, tên kiểu hiện hành, tên kiểu của kích thước
       delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.header.$CMLEADERSTYLE; delete b.header.$MEASUREMENT; delete b.dwg.hv.INSBASE; delete b.dwg.hv.PSTYLEMODE; delete b.dwg.hv.CEPSNTYPE; delete b.xrefs;
-      delete b.fxd; // XDATA của phần mềm khác: chỉ bản Rust đọc (kiểm ở khối 1.6.147)
+      delete b.tbj; delete b.fxd; // XDATA của phần mềm khác: chỉ bản Rust đọc (kiểm ở khối 1.6.147)
       for (const k of [...Object.keys(CAD.Keep.HV), 'LIMMIN', 'LIMMAX', 'PROJECTNAME', 'HYPERLINKBASE']) { delete b.header['$' + k]; delete b.dwg.hv[k]; } for (const [, k] of CAD.Keep.INFO) delete b.header[k]; for (const k of ['$LASTSAVEDBY', '$CUSTOMPROPERTYTAG', '$CUSTOMPROPERTY']) delete b.header[k];
       for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION' || r.type === 'LEADER') r.g = r.g.filter((x) => x[0] !== 3); else if (r.type === 'VIEWPORT') r.g = r.g.filter((x) => x[0] !== 348);
     }
@@ -2441,7 +2441,7 @@ console.log('— BỘ ĐỌC DXF VIẾT BẰNG RUST: kết quả phải giống 
   const both = (u, name) => {
     const a = CAD.DXF.parse(u, null, { engine: 'js' }); let b = null, err = '';
     try { b = CAD.DXF.parse(u, null, { engine: 'rs' }); } catch (e) { err = e.message; }
-    if (b) { delete b.tblObjs; delete b.header.$CMLEADERSTYLE; } // bảng kiểu/nhóm thô, kiểu đường dẫn hiện hành: chỉ bộ đọc Rust có
+    if (b) { delete b.tbj; delete b.tblObjs; delete b.header.$CMLEADERSTYLE; } // bảng kiểu/nhóm thô, kiểu đường dẫn hiện hành: chỉ bộ đọc Rust có
     a.entities.forEach(norm); for (const k in a.blocks) a.blocks[k].entities.forEach(norm);
     ok(b && canon(a) === canon(b), 'DXF ' + name + ': bản ghi Rust = JS' + (err ? ' (' + err + ')' : ''));
     ok(docOf(u, 'js') === docOf(u, 'rs'), 'DXF ' + name + ': bản vẽ sau khi nạp giống nhau');
@@ -7362,6 +7362,43 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const e = { type: 'line', p1: P(0, 0), p2: P(1, 0), xd: X('AB') }, a = E.transform(E.clone(e), CAD.M.mul(CAD.M.translate(10, 0), [0, 2, -2, 0, 0, 0])), q = (k) => { const L = a.xd[0][1], i = L.indexOf(k); return [L[i + 1], L[i + 3]].map((x) => (typeof x === 'number' ? +x.toFixed(9) + 0 : x)); };
       ok(S(q(1010)) === '[1,2]' && S(q(1011)) === '[-2,10]' && S(q(1012)) === '[0,2]' && S(q(1013)) === '[-1,0]' && q(1041)[0] === 5 && q(1042)[0] === 6 && S(e.xd) === S(X('AB')), 'dời, xoay, phóng: 1011, 1012, 1013, 1041, 1042 đổi theo, 1010 giữ nguyên, bản gốc không đổi ' + S([1010, 1011, 1012, 1013].map(q))); ok(K.xfree(X('AB'))[0][1].slice(-1)[0] === '0', 'dán sang bản vẽ khác: bỏ liên kết'); }
     { const u = CAD.Pack ? CAD.Pack : null; if (u && u.encoder) { const o = u.decoder()(u.encoder()([d.model[0]]))[0]; ok(S(o.xd) === S(d.model[0].xd), 'chuyển giữa luồng nền và luồng chính'); } }
+  }
+  // 1.6.148: giữ FIELD và bảng ACAD_TABLE, TABLESTYLE. Đã đối chiếu AutoCAD 2026: 8 bản vẽ × 12 định dạng, AUDIT không thêm lỗi, xuất lại DXF đủ bảng, đủ trường
+  {
+    console.log('— 1.6.148: trường (FIELD) và bảng (ACAD_TABLE)');
+    const P = (x, y) => ({ x, y }), enc = (s) => new TextEncoder().encode(s), load = (b) => { const q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, b); return q; }, S = JSON.stringify, B0 = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 };
+    const val = (t) => (t ? [301, 'CELL_VALUE', 93, 6, 90, 4, 1, t, 94, 0, 300, '', 302, t, 304, 'ACVALUE_END'] : [301, 'CELL_VALUE', 93, 7, 90, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END']);
+    const cell = (t, w, h, m) => [171, 1, 172, 0, 173, m ? 1 : 0, 174, 0, 175, w, 176, h, 91, 0, 178, 0, 145, 0, 92, 0, ...val(t)];
+    const LONG = 'Chữ dài tiếng Việt '.repeat(40).trim(), TX = ['Bảng kê', '', 'Tên', 'Số', LONG, '12.5'];
+    const row = (h) => [7, 's:Standard', 140, h, 170, 5, 62, 1, 63, 7, 283, 0, 90, 512, 91, 0, 1, '', ...[0, 1, 2, 3, 4, 5].flatMap((i) => [274 + i, -2, 284 + i, 1, 64 + i, 0])];
+    const fld = (code, v, ref) => ({ g: [100, 'AcDbField', 1, '_text', 2, '%<\\_FldIdx 0>%', 90, 1, 97, 0, 91, 63, 92, 0, 94, 9, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END', 301, '', 98, 0, 93, 0],
+      k: [{ g: [100, 'AcDbField', 1, ref ? 'AcObjProp' : 'AcVar', 2, code, 90, 0, ...(ref ? [97, 1, 331, ref] : [97, 0]), 91, 63, 92, 0, 94, 59, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 4, 90, 4, 1, v, 94, 0, 300, '', 302, v, 304, 'ACVALUE_END', 301, v, 98, v.length, 93, 0] }] });
+    const make = () => {
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; const c = d.add({ type: 'circle', c: P(5, 5), r: 3, ...B0 }), txt = (t, x, y) => ({ type: 'text', p: P(x, y), h: 2.5, text: t, ha: 0, va: 0, rot: 0, wf: 1, ...B0 });
+      d.blocks['*T1'] = { name: '*T1', base: P(0, 0), ents: [{ type: 'line', p1: P(0, 0), p2: P(80, 0), ...B0 }, { type: 'line', p1: P(0, -30), p2: P(80, -30), ...B0 }, txt('Bảng kê', 20, -8)] };
+      d.blocks.K = { name: 'K', base: P(0, 0), ents: [{ type: 'line', p1: P(0, 0), p2: P(1, 1), ...B0 }, { type: 'attdef', tag: 'NGAY', text: 'x', def: 'x', p: P(0, 2), h: 1, ha: 0, va: 0, rot: 0, wf: 1, ...B0 }] };
+      const o = [90, 22, 91, 3, 92, 2, 93, 0, 94, 0, 95, 0, 96, 0, 141, 10, 141, 10, 141, 10, 142, 50, 142, 30, ...cell(TX[0], 2, 1), ...cell('', 1, 1, 1), ...[2, 3, 4, 5].flatMap((i) => cell(TX[i], 1, 1))];
+      const t = d.add({ type: 'insert', name: '*T1', p: P(100, 100), rot: 0, sx: 1, sy: 1, ...B0, tb: { s: 't:KIỂU A', o, sg: CAD.Blocks.geomSig(d.blocks['*T1']) } });
+      const a = d.add(txt('Tên tệp: abc', 0, 50)); a.fld = { t: CAD.Tbl.textOf(a), f: fld('\\AcVar Filename', 'abc') }; const b = d.add(txt('28.27', 0, 60)); b.fld = { t: '28.27', f: fld('\\AcObjProp Object(%<\\_ObjIdx 0>%).Area', '28.27', 'e:AB') };
+      const k = d.add({ type: 'insert', name: 'K', p: P(50, 0), rot: 0, sx: 1, sy: 1, ...B0, attrs: { NGAY: '01/01/2027' } }); const z = CAD.Blocks.attribs(k, d)[0]; if (z) k.af = { NGAY: { t: CAD.Tbl.textOf(z.t), f: fld('\\AcVar Date', '01/01/2027') } };
+      d.keep = Object.assign({}, d.keep, { xh: { AB: ['e', c.id] }, tbs: [{ n: 'KIỂU A', o: [3, 'KIỂU A', 70, 0, 71, 0, 40, 1.5, 41, 2, 280, 0, 281, 0, ...row(4.5), ...row(6), ...row(5)] }] }); return { d, c, t, a, b, k };
+    };
+    const get = (o, c) => { const L = []; for (let i = 0; i < o.length; i += 2) if (o[i] === c) L.push(o[i + 1]); return L; }, cells = (o) => { const L = []; let s = -1; for (let i = 0; i <= o.length; i += 2) if (i === o.length || o[i] === 171) { if (s >= 0) L.push(get(o.slice(s, i), 1)[0] || ''); s = i; } return L; };
+    const chk = (q, n, old) => {
+      const t = q.model.find((e) => e.tb), F = q.model.filter((e) => e.fld), k = q.model.find((e) => e.af), st = q.keep && (q.keep.tbs || []).find((s) => s.n === 'KIỂU A'), o = t ? t.tb.o : [];
+      ok(t && t.tb.s === 't:KIỂU A' && S(cells(o)) === S(TX) && S(get(o, 141)) === '[10,10,10]' && S(get(o, 142)) === '[50,30]' && S(get(o, 175)) === '[2,1,1,1,1,1]' && CAD.Tbl.intact(t, q), `${n}: bảng đủ ô, chữ dài, ô gộp, cỡ hàng cột ` + S([t && t.tb.s, cells(o).map((x) => x.slice(0, 9)), get(o, 175)]));
+      ok(st && S(get(st.o, 140)) === '[4.5,6,5]' && S(get(st.o, 40)) === '[1.5]' && S(get(st.o, 41)) === '[2]', `${n}: kiểu bảng ` + S(st && get(st.o, 140)));
+      const r = F.length === 2 && F[1].fld.f.k[0].g, h = r && String(r[r.indexOf(331) + 1]).slice(2), g = q.keep && q.keep.xh && q.keep.xh[h], c = g && q.get(g[1]);
+      ok(F.length === 2 && F[0].fld.f.k[0].g[5] === '\\AcVar Filename' && c && c.type === 'circle' && k && k.af.NGAY.f.k[0].g[5] === '\\AcVar Date', `${n}: trường trong chữ, thuộc tính; trường trỏ đúng đối tượng (${F.length})`);
+    };
+    const A = make(), D = A.d; for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) chk(load(CAD.DWG.write(D, { version: v })), 'DWG ' + v); for (const v of ['R2000', 'R2004', 'R2007', 'R2010', 'R2013', 'R2018']) chk(load(enc(CAD.DXF.save(D, { version: v }))), 'DXF ' + v);
+    { let q = D; for (const v of ['AC1032', 'AC1015', 'AC1024', 'AC1021', 'AC1032']) q = load(CAD.DWG.write(q, { version: v })); chk(q, 'lưu nối tiếp qua năm đời DWG'); }
+    { const M = make(); M.t.rot = 0.5; M.t.p = P(0, 0); M.d.add(Object.assign(CAD.E ? CAD.E.clone(M.t) : JSON.parse(S(M.t)), { id: undefined, p: P(300, 0) })); const q = load(CAD.DWG.write(M.d, {})), L = q.model.filter((e) => e.tb); ok(L.length === 2 && L.every((e) => Math.abs(e.rot - 0.5) < 1e-9) && L[0].name !== L[1].name, `bảng xoay, chép: hai bảng, mỗi bảng một khối riêng (${L.map((e) => e.name)})`); }
+    { const M = make(); M.a.text = 'khác'; M.t.sx = M.t.sy = 2; M.d.remove([M.c.id]); const q = load(CAD.DWG.write(M.d, {})); ok(!q.model.some((e) => e.tb) && q.model.some((e) => e.type === 'insert' && e.name === '*T1' && e.sx === 2) && !q.model.some((e) => e.fld), 'bảng phóng to thành khối thường; chữ đã sửa, hoặc trường trỏ tới đối tượng đã xoá: giữ chữ, bỏ trường ' + S(q.model.map((e) => [e.type, e.name, e.sx, !!e.tb, !!e.fld]))); }
+    { const M = make(); M.d.blocks['*T1'].ents[2].text = 'Sửa'; const q = load(CAD.DWG.write(M.d, {})), b = q.blocks['*T1']; ok(!q.model.some((e) => e.tb) && b && b.ents.some((e) => e.text === 'Sửa'), 'khối của bảng đã sửa: giữ hình mới, không ghi bảng cũ'); }
+    { const r = CAD.DXF.ENT_RS; CAD.DXF.ENT_RS = false; try { chk(load(CAD.DWG.write(D, {})), 'đối tượng dựng bằng JS'); } finally { CAD.DXF.ENT_RS = r; } }
+    { const s = CAD.DXF.save(D, { version: 'R12' }); ok(!/ACAD_TABLE|FIELD/.test(s) && load(enc(s)).model.length === D.model.length, 'DXF R12: bảng thành khối'); }
+    { const u = CAD.Pack; if (u && u.encoder) { const o = u.decoder()(u.encoder()([A.t, A.a, A.k])); ok(S(o[0].tb) === S(A.t.tb) && S(o[1].fld) === S(A.a.fld) && S(o[2].af) === S(A.k.af), 'chuyển giữa luồng nền và luồng chính'); } }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

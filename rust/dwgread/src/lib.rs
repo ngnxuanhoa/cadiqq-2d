@@ -30,6 +30,8 @@ mod geo;
 mod fitc;
 mod dynblk;
 mod mlead;
+mod tbl; // FIELD, bảng
+mod tbc; // bảng: dạng cũ ↔ dạng nội dung
 mod mat; // vật liệu, kiểu hiển thị, thuộc tính tệp
 mod dxfw;
 mod dxfv; // DXF 2000–2013
@@ -115,8 +117,12 @@ pub struct Bits<'a> {
     ss: Option<Box<Bits<'a>>>,
     /// cuối phần dữ liệu của đối tượng (bit), để kiểm tra số lượng
     pub lim: i64,
+    /// luồng chữ: chỗ bắt đầu (bit)
+    start: i64,
 }
 impl<'a> Bits<'a> {
+    /// Chỗ phần dữ liệu phải kết thúc (bit): đầu luồng chữ, hoặc cuối đối tượng
+    pub(crate) fn data_end(&self) -> i64 { self.ss.as_ref().map_or(self.lim, |s| s.start) }
     /// Số lượng phải vừa phần dữ liệu còn lại (mỗi phần tử ít nhất bits bit): đọc lệch → số rác khổng lồ → báo lỗi thay vì ngốn bộ nhớ (như JS Bits.need)
     pub fn need(&self, n: i64, bits: i64, what: &str) -> Result<i64, String> {
         if n > 0 && self.lim != i64::MAX && (n as i128) * (bits as i128) > (self.lim - self.pos) as i128 { return Err(format!("{}: số lượng không hợp lệ ({})", what, n)); }
@@ -125,7 +131,7 @@ impl<'a> Bits<'a> {
     /// Đọc số lượng (BL / BS) rồi kiểm tra như need
     pub fn need_bl(&mut self, bits: i64, what: &str) -> Result<i64, String> { let n = self.bl() as i64; self.need(n, bits, what) }
     pub fn need_bs(&mut self, bits: i64, what: &str) -> Result<i64, String> { let n = self.bs() as i64; self.need(n, bits, what) }
-    pub fn new(u: &'a [u8], byte: i64, ver: u32) -> Self { Bits { u, pos: byte * 8, ver, ss: None, lim: i64::MAX } }
+    pub fn new(u: &'a [u8], byte: i64, ver: u32) -> Self { Bits { u, pos: byte * 8, ver, ss: None, lim: i64::MAX, start: 0 } }
     #[inline(always)]
     pub(crate) fn b(&mut self) -> u32 {
         let p = self.pos;
@@ -360,7 +366,7 @@ fn string_stream<'a>(u: &'a [u8], end_bit: i64, ver: u32) -> Option<Box<Bits<'a>
     }
     p -= nn as i64;
     let mut s = Bits::new(u, 0, ver);
-    s.pos = p;
+    s.pos = p; s.start = p;
     Some(Box::new(s))
 }
 
@@ -869,7 +875,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "VIEW", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "MATERIAL", "VISUALSTYLE", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT"];
+const KEEP: &[&str] = &["APPID", "VIEW", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "MATERIAL", "VISUALSTYLE", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT", "FIELD", "TABLECONTENT", "TABLESTYLE", "CELLSTYLEMAP"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -998,7 +1004,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         "ATTRIB" => { att_common(r, o, v); Spec::Style }
         "ATTDEF" => { att_common(r, o, v); if v >= R2010 { r.rc(); } let t = r.t(); set(o, K::prompt, Val::S(t)); Spec::Style }
         "BLOCK" => { let t = r.t(); set(o, K::name, Val::S(t)); Spec::None }
-        "INSERT" | "MINSERT" => {
+        "INSERT" | "MINSERT" | "ACAD_TABLE" => {
             let multi = ty == "MINSERT";
             set(o, K::ip, p3(r.bd3()));
             if v <= R14 { set(o, K::sc, p3(r.bd3())); } else {
@@ -1671,7 +1677,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
     if ent {
         if mode == 0 { set(&mut o, K::owner, n(hr.h())); }
         let mut k = 0; while k < nreact && k < 10_000 { hr.h(); k += 1; }
-        if no_xdic == 0 { let x = hr.h(); if *ty == "INSERT" || *ty == "MINSERT" || *ty == "LWPOLYLINE" { set(&mut o, K::xdic, n(x)); } } // khối động: giá trị tham số theo tham chiếu nằm ở từ điển mở rộng
+        if no_xdic == 0 { let x = hr.h(); if *ty == "INSERT" || *ty == "MINSERT" || *ty == "ACAD_TABLE" || *ty == "LWPOLYLINE" { set(&mut o, K::xdic, n(x)); } } // khối động: giá trị tham số theo tham chiếu nằm ở từ điển mở rộng
         if ver <= R14 { set(&mut o, K::layerH, n(hr.h())); if bylt == 0 { set(&mut o, K::ltH, n(hr.h())); } }
         if ver <= R2000 && nolinks == 0 { hr.h(); hr.h(); }
         if ver >= R2004 && color_fl & 0x40 != 0 { set(&mut o, K::colorH, n(hr.h())); }
@@ -1688,6 +1694,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
     }
     if dynobj { if let Some(g) = dynblk::decode(&mut r, &mut || hr.h(), ty) { set(&mut o, K::g, Val::A(g)); } }
     if *ty == "MULTILEADER" || *ty == "MLEADERSTYLE" { match mlead::decode(&mut r, &mut || hr.h(), ty, ver) { Some(g) => set(&mut o, K::g, Val::A(g)), None => if ent { set(&mut o, K::err, Val::S(Str::U("MULTILEADER".encode_utf16().collect()))); } } }
+    if tbl::wanted(ty) { if let Some(g) = tbl::decode(&mut r, &mut || hr.h(), ty, ver) { set(&mut o, K::g, Val::A(g)); } }
     if *ty == "MATERIAL" || *ty == "VISUALSTYLE" { if let Some(g) = mat::decode(&mut r, ty, ver) { set(&mut o, K::g, Val::A(g)); } }
     match spec {
         None | Some(Spec::None) => {}
@@ -1731,6 +1738,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
             for (pp, nsrc) in paths.iter_mut() { let a = hr.list(*nsrc, 1_000_000); pp.push((K::src, a)); }
         }
     }
+    if *ty == "ACAD_TABLE" { if let Some(g) = tbl::decode(&mut r, &mut || hr.h(), ty, ver) { set(&mut o, K::g, Val::A(g)); } }
     if *ty == "HATCH" {
         let list: Vec<Val> = paths.into_iter().map(|(pp, _)| Val::O(pp)).collect();
         set(&mut o, K::paths, Val::A(list));

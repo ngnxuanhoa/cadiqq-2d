@@ -61,8 +61,8 @@ pub fn js_number(v: &V) -> f64 {
         // Number() đòi cả chuỗi là số
         let ok = t.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'e' | b'E' | b'+' | b'-')); if ok { t.parse::<f64>().unwrap_or_else(|_| x) } else { f64::NAN } } } }
 }
-#[inline] fn pf(v: &V) -> f64 { match v { V::N(x) => *x, V::S(s) => parse_float(s) } }
-fn vstr(v: &V) -> String { match v { V::N(x) => js_str(*x), V::S(s) => s.clone() } }
+#[inline] pub(crate) fn pf(v: &V) -> f64 { match v { V::N(x) => *x, V::S(s) => parse_float(s) } }
+pub(crate) fn vstr(v: &V) -> String { match v { V::N(x) => js_str(*x), V::S(s) => s.clone() } }
 fn pint(v: &V, radix: u32) -> f64 { match v { V::S(s) => parse_int(s, radix), V::N(x) => parse_int(&js_str(*x), radix) } }
 /// ToInt32 của JS (x | 0)
 #[inline]
@@ -93,10 +93,10 @@ pub struct BW { u: Vec<u8>, pos: usize, ss: Option<Box<BW>>, at: usize }
 impl BW {
     pub fn new() -> BW { BW { u: Vec::with_capacity(64), pos: 0, ss: None, at: 0 } }
     #[inline] fn need(&mut self, bits: usize) { let n = (self.pos + bits + 7) >> 3; if n > self.u.len() { let c = n.max(self.u.len() * 2); self.u.resize(c, 0); } }
-    #[inline] fn b(&mut self, v: u32) { self.need(1); if v != 0 { self.u[self.pos >> 3] |= 0x80 >> (self.pos & 7); } self.pos += 1; }
+    #[inline] pub(crate) fn b(&mut self, v: u32) { self.need(1); if v != 0 { self.u[self.pos >> 3] |= 0x80 >> (self.pos & 7); } self.pos += 1; }
     fn bits(&mut self, v: u32, n: u32) { for k in (0..n).rev() { self.b((v >> k) & 1); } }
     #[inline] fn bb(&mut self, v: u32) { self.bits(v & 3, 2); }
-    #[inline] fn rc(&mut self, v: u32) {
+    #[inline] pub(crate) fn rc(&mut self, v: u32) {
         let v = (v & 0xff) as u8; self.need(8); let i = self.pos >> 3; let s = self.pos & 7;
         if s == 0 { self.u[i] |= v; } else { self.u[i] |= v >> s; self.u[i + 1] |= v << (8 - s); }
         self.pos += 8;
@@ -104,16 +104,16 @@ impl BW {
     #[inline] fn rs(&mut self, v: u32) { self.rc(v); self.rc(v >> 8); }
     #[inline] fn rl(&mut self, v: u32) { self.rs(v & 0xffff); self.rs(v >> 16); }
     fn rd(&mut self, v: f64) { let v = or0(v); for x in v.to_le_bytes() { self.rc(x as u32); } }
-    fn bytes(&mut self, a: &[u8]) {
+    pub(crate) fn bytes(&mut self, a: &[u8]) {
         if a.is_empty() { return; }
         if self.pos & 7 == 0 { self.need(a.len() * 8); let i = self.pos >> 3; self.u[i..i + a.len()].copy_from_slice(a); self.pos += a.len() * 8; return; }
         for &x in a { self.rc(x as u32); }
     }
-    fn bs(&mut self, v: i32) { if v == 0 { self.bb(2); } else if v == 256 { self.bb(3); } else if v > 0 && v < 256 { self.bb(1); self.rc(v as u32); } else { self.bb(0); self.rs((v as u32) & 0xffff); } }
+    pub(crate) fn bs(&mut self, v: i32) { if v == 0 { self.bb(2); } else if v == 256 { self.bb(3); } else if v > 0 && v < 256 { self.bb(1); self.rc(v as u32); } else { self.bb(0); self.rs((v as u32) & 0xffff); } }
     #[inline] fn bsf(&mut self, v: f64) { self.bs(ti32(v)); }
-    fn bl(&mut self, v: i32) { if v == 0 { self.bb(2); } else if v > 0 && v < 256 { self.bb(1); self.rc(v as u32); } else { self.bb(0); self.rl(v as u32); } }
+    pub(crate) fn bl(&mut self, v: i32) { if v == 0 { self.bb(2); } else if v > 0 && v < 256 { self.bb(1); self.rc(v as u32); } else { self.bb(0); self.rl(v as u32); } }
     #[inline] fn blf(&mut self, v: f64) { self.bl(ti32(v)); }
-    fn bd(&mut self, v: f64) { let v = or0(v); if v == 0.0 { self.bb(2); } else if v == 1.0 { self.bb(1); } else { self.bb(0); self.rd(v); } }
+    pub(crate) fn bd(&mut self, v: f64) { let v = or0(v); if v == 0.0 { self.bb(2); } else if v == 1.0 { self.bb(1); } else { self.bb(0); self.rd(v); } }
     fn dd(&mut self, v: f64, def: f64) {
         let v = or0(v); if v == def { self.bb(0); return; }
         let d = def.to_le_bytes(); let a = v.to_le_bytes();
@@ -128,7 +128,7 @@ impl BW {
     fn be(&mut self, e: P3) { if e.x == 0.0 && e.y == 0.0 && e.z == 1.0 { self.b(1); } else { self.b(0); self.bd3(e); } }
     fn mc(&mut self, v: i64) { let neg = v < 0; let mut a = v.unsigned_abs(); loop { if a < 0x40 { self.rc((a as u32) | if neg { 0x40 } else { 0 }); break; } self.rc(0x80 | (a & 0x7f) as u32); a /= 128; } }
     fn umc(&mut self, v: u64) { let mut a = v; loop { let c = (a & 0x7f) as u32; a /= 128; if a != 0 { self.rc(c | 0x80); } else { self.rc(c); break; } } }
-    fn h(&mut self, code: u32, v: u64) {
+    pub(crate) fn h(&mut self, code: u32, v: u64) {
         let mut hb = [0u8; 8]; let mut n = 0; let mut x = v; while x > 0 { hb[n] = (x & 0xff) as u8; n += 1; x >>= 8; }
         self.rc((code << 4) | n as u32); while n > 0 { n -= 1; self.rc(hb[n] as u32); }
     }
@@ -140,7 +140,7 @@ impl BW {
             if len(d) <= len(v) { self.h(if pos { 10 } else { 12 }, d); } else { self.h(4, v); } }
     }
     /// Chữ: R2007+ ghi UTF-16 vào luồng chữ riêng (ss) nếu có; trước đó ANSI
-    fn t(&mut self, s: &str) {
+    pub(crate) fn t(&mut self, s: &str) {
         if ver() >= 21 {
             fn put(o: &mut BW, s: &str) { let u: Vec<u16> = s.encode_utf16().collect(); if u.is_empty() { o.bs(0); return; } o.bs(u.len() as i32); for c in u { o.rs(c as u32); } }
             match self.ss.as_mut() { Some(b) => put(b, s), None => put(self, s) } return;
@@ -209,7 +209,7 @@ fn enc_ansi16(u: &[u16]) -> Vec<u8> {
     }
     out
 }
-fn enc_ansi(s: &str) -> Vec<u8> { let u: Vec<u16> = s.encode_utf16().collect(); enc_ansi16(&u) }
+pub(crate) fn enc_ansi(s: &str) -> Vec<u8> { let u: Vec<u16> = s.encode_utf16().collect(); enc_ansi16(&u) }
 
 /* ================== Bản ghi DXF ================== */
 #[derive(Clone, Default)]
@@ -235,6 +235,7 @@ impl Rec {
         }
         // "Embedded Object" (MTEXT nhúng của thuộc tính nhiều dòng): tách riêng, phần chính chỉ đọc trước mã 101
         if let Some(k) = body.iter().position(|x| x.0 == 101) { self.emb = body.split_off(k + 1); body.pop(); }
+        if self.ty == "ACAD_TABLE" { if let Some(k) = body.iter().position(|x| x.0 == 100 && vstr(&x.1) == "AcDbTable") { self.emb = body.split_off(k + 1); } } // phần bảng: mã trùng với phần INSERT
         self.g = g; self.body = body;
     }
     fn hh(&self) -> Option<u64> { match self.h { Some(x) if x.is_finite() => Some(if x > 0.0 { x.floor() as u64 } else { 0 }), _ => None } }
@@ -265,7 +266,7 @@ fn tnum(t: &str) -> u32 {
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
-fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "MULTILEADER" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
+fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "MULTILEADER" | "ACAD_TABLE" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
 
 struct Cls { dxf: &'static str, cpp: &'static str, app: Option<&'static str>, item: u32, pfl: u32, n: u32 }
 const WIPE_APP: &str = "WipeOut|AutoCAD Express Tool|expresstools@autodesk.com";
@@ -367,7 +368,7 @@ impl<'a> Writer<'a> {
     fn hv_s(&self, k: &str, c: i32, def: &str) -> String { match self.hv.get(k).and_then(|m| m.iter().rev().find(|x| x.0 == c)) { Some((_, v)) => vstr(v), None => def.into() } }
     fn ctl(&self, n: &str) -> u64 { self.tables.get(n).map(|t| self.recs[t.ctl].h()).unwrap_or(0) }
     fn new_h(&self) -> u64 { let h = self.next_h.get(); self.next_h.set(h + 1); h }
-    fn type_num(&self, t: &str) -> u32 { let n = tnum(t); if n != 0 { return n; } if matches!(t, "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "MULTILEADER") { return *self.class_num.get(t).unwrap_or(&0); } 0 }
+    fn type_num(&self, t: &str) -> u32 { let n = tnum(t); if n != 0 { return n; } if matches!(t, "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "MULTILEADER" | "ACAD_TABLE") { return *self.class_num.get(t).unwrap_or(&0); } 0 }
     fn node_item(&self, name: &str) -> u64 {
         let Some(nod) = self.nod else { return 0 }; let mut k: Option<String> = None;
         for (c, v) in &self.recs[nod].body { if *c == 3 { k = Some(vstr(v)); } else if (*c == 350 || *c == 360) && k.as_deref() == Some(name) { return hn(pint(v, 16)); } }
@@ -413,7 +414,7 @@ impl<'a> Writer<'a> {
         self.cls = vec![Cls { dxf: "ACDBDICTIONARYWDFLT", cpp: "AcDbDictionaryWithDefault", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "ACDBPLACEHOLDER", cpp: "AcDbPlaceHolder", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "LAYOUT", cpp: "AcDbLayout", app: None, item: 0x1f3, pfl: 0, n: 0 }];
         if n_wipe > 0 { self.cls.push(Cls { dxf: "WIPEOUT", cpp: "AcDbWipeout", app: Some(WIPE_APP), item: 0x1f2, pfl: 127, n: n_wipe }); self.cls.push(Cls { dxf: "WIPEOUTVARIABLES", cpp: "AcDbWipeoutVariables", app: Some(WIPE_APP), item: 0x1f3, pfl: 0, n: 1 }); }
         for (dxf, cpp, app, item, pfl) in [("IMAGEDEF", "AcDbRasterImageDef", "ISM", 0x1f3, 0), ("IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", "ISM", 0x1f3, 1), ("RASTERVARIABLES", "AcDbRasterVariables", "ISM", 0x1f3, 0), ("IMAGE", "AcDbRasterImage", "ISM", 0x1f2, 2175),
-            ("PDFDEFINITION", "AcDbPdfDefinition", "ObjectDBX Classes", 0x1f3, 1153), ("PDFUNDERLAY", "AcDbPdfReference", "ObjectDBX Classes", 0x1f2, 4095), ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025), ("MATERIAL", "AcDbMaterial", "ObjectDBX Classes", 0x1f3, 1153), ("VISUALSTYLE", "AcDbVisualStyle", "ObjectDBX Classes", 0x1f3, 4095)] {
+            ("PDFDEFINITION", "AcDbPdfDefinition", "ObjectDBX Classes", 0x1f3, 1153), ("TABLESTYLE", "AcDbTableStyle", "ObjectDBX Classes", 0x1f3, 4095), ("CELLSTYLEMAP", "AcDbCellStyleMap", "ObjectDBX Classes", 0x1f3, 1152), ("TABLECONTENT", "AcDbTableContent", "ObjectDBX Classes", 0x1f3, 1152), ("FIELD", "AcDbField", "ObjectDBX Classes", 0x1f3, 1152), ("FIELDLIST", "AcDbFieldList", "ObjectDBX Classes", 0x1f3, 1152), ("ACAD_TABLE", "AcDbTable", "ObjectDBX Classes", 0x1f2, 1025), ("PDFUNDERLAY", "AcDbPdfReference", "ObjectDBX Classes", 0x1f2, 4095), ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025), ("MATERIAL", "AcDbMaterial", "ObjectDBX Classes", 0x1f3, 1153), ("VISUALSTYLE", "AcDbVisualStyle", "ObjectDBX Classes", 0x1f3, 4095)] {
             let n = self.all.values().filter(|&&i| self.recs[i].ty == dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: Some(app), item, pfl, n }); }
         }
         { let n = self.all.values().filter(|&&i| self.recs[i].ty == "PLOTSETTINGS").count() as u32; if n > 0 { self.cls.push(Cls { dxf: "PLOTSETTINGS", cpp: "AcDbPlotSettings", app: None, item: 0x1f3, pfl: 0, n }); } }
@@ -447,7 +448,7 @@ impl<'a> Writer<'a> {
         for (bh, list) in bes { self.absorb(&list, |_| bh); }
         let ents = self.ents.clone(); let ms = self.ms_h;
         self.absorb(&ents, |r: &Rec| match r.owner { Some(x) if x != 0 => Some(x), _ => ms });
-        for k in self.lists.keys.clone() { for &i in &self.lists.map[&k] { let r = &self.recs[i]; if r.ty == "INSERT" { if let Some(&b) = self.br_h.get(&r.s(2, "").to_uppercase()) { self.inserts_of.entry(b).or_default().push(r.h()); } } } }
+        for k in self.lists.keys.clone() { for &i in &self.lists.map[&k] { let r = &self.recs[i]; if matches!(r.ty.as_str(), "INSERT" | "ACAD_TABLE") { if let Some(&b) = self.br_h.get(&r.s(2, "").to_uppercase()) { self.inserts_of.entry(b).or_default().push(r.h()); } } } }
 
         /* --- khối: BLOCK_HEADER + BLOCK + đối tượng + ENDBLK --- */
         let br_items = self.tables.get("BLOCK_RECORD").map(|t| t.items.clone()).unwrap_or_default();
@@ -728,7 +729,7 @@ impl<'a> Writer<'a> {
                     d.bl(if vv >= 27 { 1 } else { 2 }); if vv >= 27 { d.bl(9); /* điểm đi qua (1) + dùng cách chia tham số (8), như AutoCAD ghi */ d.bl(kpb.max(0)); } d.blf(deg); d.bd(r.n(44, 1e-10)); d.bd3(r.p(12, Z3)); d.bd3(r.p(13, Z3)); d.bl(fit.len() as i32); for p in &fit { d.bd3(*p); }
                 }
             }
-            "INSERT" => {
+            "INSERT" | "ACAD_TABLE" => {
                 let ip = r.p(10, Z3); let sx = r.n(41, 1.0); let sy = r.n(42, 1.0); let sz = r.n(43, 1.0);
                 d.bd3(ip);
                 if sx == 1.0 && sy == 1.0 && sz == 1.0 { d.bb(3); }
@@ -739,7 +740,7 @@ impl<'a> Writer<'a> {
                 let att = self.sub_of.get(&r.h()).filter(|s| !s.sub.is_empty());
                 d.b(att.is_some() as u32); if vv >= 18 { if let Some(a) = att { d.bl(a.sub.len() as i32); } }
                 if minsert { d.bsf(r.n(70, 1.0)); d.bsf(r.n(71, 1.0)); d.bd(r.n(44, 0.0)); d.bd(r.n(45, 0.0)); }
-                hw.h(5, self.br_h.get(&r.s(2, "").to_uppercase()).copied().unwrap_or(0));
+                hw.h(5, self.br_h.get(&r.s(2, "").to_uppercase()).copied().unwrap_or(0)); if kind == "ACAD_TABLE" { self.enc_table(d, r, hw); }
                 if let Some(a) = att { if vv >= 18 { for &x in &a.sub { hw.h(3, self.recs[x].h()); } } else { hw.h(4, self.recs[a.sub[0]].h()); hw.h(4, self.recs[*a.sub.last().unwrap()].h()); } hw.h(3, a.seq.map(|x| self.recs[x].h()).unwrap_or(0)); }
             }
             "DIMENSION" => {
@@ -868,6 +869,14 @@ impl<'a> Writer<'a> {
         let k98 = at(i, 98); i = match k98 { None => g.len(), Some(k) => k + 1 }; let ns = match k98 { None => 0, Some(k) => ti32(or0(pint(&g[k].1, 10))) }; d.bl(ns);
         for _ in 0..ns.max(0) { let p = pt2(&mut i, 10); d.rd2(p); }
         for s in &srcs { for h in s { hw.h(4, if self.all.contains_key(h) { *h } else { 0 }); } }
+    }
+
+    /// Phần bảng của ACAD_TABLE (sau phần INSERT); đời từ 2010 ghi dạng nội dung
+    fn enc_table(&self, d: &mut BW, r: &Rec, hw: &mut BW) {
+        let (o, c) = match r.emb.iter().position(|x| x.0 == 100 && vstr(&x.1) == "AcDbLinkedData") { Some(k) => (&r.emb[..k], Some(&r.emb[k..])), None => (&r.emb[..], None) };
+        let sh = o.iter().find(|x| x.0 == 342).map_or(0, |x| hn(pint(&x.1, 16))); let st = self.all.get(&sh).map(|&i| { let q = &self.recs[i]; crate::tbc::Sty { up: q.n(70, 0.0) != 0.0, title: q.n(280, 0.0) != 0.0, head: q.n(281, 0.0) != 0.0 } }).unwrap_or_default();
+        let Some(t) = crate::tbc::from_old(o, &st) else { return }; let c = c.filter(|c| self.vv >= 24 && crate::tbl::encode("TABLECONTENT", c, self.vv, &mut BW::new(), &mut BW::new())); // nội dung sai cấu trúc: tạo lại từ dạng cũ
+        let _ok = if self.vv >= 24 { t.embed(c, &st, self.vv, d, hw) } else { t.bits(self.vv, d, hw) }; debug_assert!(_ok);
     }
 
     /// Ghi một đối tượng hình (và con của nó)
@@ -1061,6 +1070,12 @@ impl<'a> Writer<'a> {
                 self.pack(h, d, hw);
             } else if is_dyn_obj(ty) {
                 self.write_dyn(r, h);
+            } else if matches!(ty, "FIELD" | "TABLECONTENT" | "CELLSTYLEMAP" | "TABLESTYLE") {
+                let mut d = self.obj_start(self.class_num[ty], Some(r), h); let mut hw = self.obj_handles(Some(r), None);
+                let _ok = if ty == "TABLESTYLE" { let (o, m) = match r.body.iter().position(|x| x.0 == 100 && vstr(&x.1) == "AcDbCellStyleMap") { Some(k) => (&r.body[..k], Some(&r.body[k..])), None => (&r.body[..], None) }; crate::tbc::style_bits(o, m, vv, &mut d, &mut hw) } else { crate::tbl::encode(ty, &r.body, vv, &mut d, &mut hw) };
+                debug_assert!(_ok); self.pack(h, d, hw);
+            } else if ty == "FIELDLIST" {
+                let l = r.all(330); let mut d = self.obj_start(self.class_num["FIELDLIST"], Some(r), h); d.bl(l.len() as i32); d.b(0); let mut hw = self.obj_handles(Some(r), None); for x in l { hw.h(4, hn(pint(x, 16))); } self.pack(h, d, hw);
             } else if ty == "PDFDEFINITION" {
                 let mut d = self.obj_start(self.class_num["PDFDEFINITION"], Some(r), h); d.t(&r.s(1, "")); d.t(&r.s(2, "1")); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "IMAGEDEF" {

@@ -413,7 +413,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
             } else if hi >= lo && (lo.abs() > 1e-9 || hi.abs() > 1e-9) { g.push((30, GV::N(lo))); g.push((30, GV::N(hi))); }
         }
         t if t.starts_with("DIMENSION") => { if let Some(z) = zof(K::p10) { g.push((30, GV::N(z))); } }
-        "MTEXT" | "INSERT" | "MINSERT" | "TOLERANCE" => { if let Some(z) = zof(K::ip) { g.push((30, GV::N(z))); } if otype == "MTEXT" { if let Some(z) = zof(K::xdir) { g.push((31, GV::N(z))); } } }
+        "MTEXT" | "INSERT" | "MINSERT" | "ACAD_TABLE" | "TOLERANCE" => { if let Some(z) = zof(K::ip) { g.push((30, GV::N(z))); } if otype == "MTEXT" { if let Some(z) = zof(K::xdir) { g.push((31, GV::N(z))); } } }
         "POLYLINE_2D" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((30, GV::N(z))); } } }
         "LWPOLYLINE" | "TEXT" | "ATTRIB" | "ATTDEF" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((38, GV::N(z))); } } }
         _ => {}
@@ -499,7 +499,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
             if let Some(Val::Bytes(b)) = gv(o, K::data) { const HX: &[u8; 16] = b"0123456789ABCDEF"; let mut s: U16 = Vec::with_capacity(b.len() * 2); for &c in b { s.push(HX[(c >> 4) as usize] as u16); s.push(HX[(c & 15) as usize] as u16); } g.push((310, GV::S(s))); }
         }
         "TOLERANCE" => { P!(10, gpt(o, K::ip).unwrap()); P!(11, gpt(o, K::xdir).unwrap()); g.push((1, GV::S(txt(K::text)))); ez!(); }
-        "INSERT" | "MINSERT" => {
+        "INSERT" | "MINSERT" | "ACAD_TABLE" => {
             rec.tys = None; rec.ty = "INSERT";
             let bn = gn(o, K::blockH).and_then(|h| x.blk_name.get(&hk(h))).cloned().unwrap_or_default();
             g.push((2, GV::I(bn))); P!(10, gpt(o, K::ip).unwrap());
@@ -1192,6 +1192,22 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
             out.key(K::tblObjs); out.u8(3); out.u32(tbl.len() as u32);
             for (ty, g) in &tbl { out.u8(1); out.key(K::type_); out.istr(&lit(ty)); out.key(K::g); w_g(out, g); out.u8(255); }
         }
+    }
+    // trường tự động, bảng: JSON (xem tbc.rs)
+    if objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_TABLE" | "FIELD" | "TABLESTYLE")) {
+        use crate::{dwgw::V, tbc::{Ob, Tb, P}}; let st = |s: &U16| String::from_utf16_lossy(s);
+        let pairs = |g: G| -> P { g.into_iter().map(|(c, v)| (c, match v { GV::N(x) => V::N(x), GV::S(s) | GV::I(s) => V::S(st(&s)) })).collect() };
+        let mut obs: Vec<Ob> = Vec::new(); let mut seen: crate::fx::HashSet<u64> = Default::default(); let mut up: Vec<f64> = Vec::new();
+        let mut add = |h: f64, o: &Obj, up: &mut Vec<f64>| { if !seen.insert(hk(h)) { return; } let t = gtype(o); let ow = gnum(o, K::owner); up.push(ow); let mut g: G = Vec::new(); if crate::tbl::wanted(t) { flat_s(o, &mut g, cp); }
+            let names = if t == "DICTIONARY" { match (garr(o, K::names), garr(o, K::items)) { (Some(a), Some(b)) => a.iter().zip(b).filter_map(|(a, b)| match (a, b) { (Val::S(t), Val::N(x)) => Some((st(&s16(t, cp)), *x as u64)), _ => None }).collect(), _ => vec![] } } else { vec![] };
+            let mut xd: G = Vec::new(); if t == "FIELD" { for e in garr(o, K::eed).map(|a| a.as_slice()).unwrap_or(&[]) { let Val::O(e) = e else { continue }; let Some(an) = gn(e, K::app).and_then(|h| app_name.get(&hk(h))) else { continue }; if let Some(Val::Bytes(b)) = gv(e, K::data) { xd.push((1001, GV::S(an.clone()))); xd.extend(eed_all(b, ver, cp, true)); } } }
+            obs.push(Ob { ty: t.to_string(), h: h as u64, owner: ow as u64, g: pairs(g), names, xd: pairs(xd) }); };
+        for (h, o) in misc.iter().copied() { if crate::tbl::wanted(gtype(o)) { add(*h, o, &mut up); } }
+        for _ in 0..3 { for h in std::mem::take(&mut up) { if let Some(i) = get(Some(h)) { if matches!(gtype(&objs[i].1), "DICTIONARY" | "XRECORD") { add(objs[i].0, &objs[i].1, &mut up); } } } }
+        let tabs: Vec<Tb> = objs.iter().filter(|(_, o)| gtype(o) == "ACAD_TABLE" && garr(o, K::g).is_some()).map(|(h, o)| { let mut g: G = Vec::new(); flat_s(o, &mut g, cp); Tb { h: *h as u64, g: pairs(g), new: ver >= 24 } }).collect();
+        let sym = |k: char, h: u64| -> Option<String> { let h = h as f64; match k { 's' => st_name.get(&hk(h)).map(&st), 'l' => lt_name.get(&hk(h)).map(&st), 'b' => blk_name.get(&hk(h)).map(&st),
+            'a' | 'i' => { let o = &objs[get(Some(h))?].1; let t = gtype(o); if t != if k == 'a' { "ATTDEF" } else { "ATTRIB" } { return None; } let t = st(&s16(gstr(o, K::tag)?, cp)); Some(if k == 'a' { t } else { format!("{:X}/{}", gnum(o, K::owner) as u64, t) }) } _ => None } };
+        let s = crate::tbc::finish(obs, tabs, &sym); if s.len() > 24 { out.key(K::tbj); out.str16(&lit(&s)); }
     }
     // XDATA của phần mềm khác trên đối tượng, layer, khối: (5, handle) rồi 1001 và các giá trị
     if app_name.values().any(|n| crate::mat::foreign(&String::from_utf16_lossy(n))) {

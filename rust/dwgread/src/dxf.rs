@@ -16,6 +16,7 @@ use std::collections::HashMap;
 type Pair<'a> = (i32, &'a str);
 
 /// Bản ghi: mã nhóm là đoạn [s, e) của mảng cặp chung (không chép), cộng phần thêm (kiểu MLINE)
+#[derive(Clone)]
 struct Rec<'a> {
     ty: &'a str,
     s: usize,
@@ -117,6 +118,25 @@ fn xd_of<'a>(pairs: &[Pair<'a>], r: &Rec<'a>, l: &mut Vec<Rec<'a>>) {
     if x.len() > 1 { l.push(Rec { ty: "XD", s: 0, e: 0, extra: x, vertices: None, attribs: None }); }
 }
 
+/// Trường tự động, bảng → JSON (xem tbc.rs)
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn table_json(pairs: &[Pair], tabs: &[(String, usize, usize)], obs: &[Rec], dic: &[Rec], blocks: &[(String, String, f64, f64, Vec<Rec>)], ents: &[Rec], tbl: &[Rec], lt_h: &HashMap<String, String>, brs: &[(String, String)]) -> String {
+    use crate::{dwgw::V, tbc::{Ob, Tb, P}}; let hx = |s: &str| u64::from_str_radix(tr(s), 16).unwrap_or(0);
+    let cv = |g: &[Pair]| -> P { g.iter().map(|&(c, v)| (c, if numeric(c) { V::N(parse_float(v)) } else { V::S(v.to_string()) })).collect() };
+    let head = |g: &[Pair]| { let (mut h, mut o, mut sk) = (0, 0, false); for &(c, v) in g { if c == 102 { sk = tr(v).starts_with('{'); } else if sk { continue; } else if c == 5 && h == 0 { h = hx(v); } else if c == 330 { o = hx(v); break; } else if c == 100 { break; } } (h, o) };
+    let (mut out, mut need, mut seen) = (Vec::new(), Vec::new(), std::collections::HashSet::new());
+    for r in obs { let g = &pairs[r.s..r.e]; let (h, o) = head(g); need.push(o); let a = g.iter().position(|x| x.0 == 100).unwrap_or(0); let x = g.iter().position(|x| x.0 == 1001).unwrap_or(g.len()).max(a); let q = cv(&g[a..x]); let q = if r.ty == "TABLESTYLE" { q } else { match crate::tbl::norm(r.ty, &q) { Some(q) => q, None => continue } };
+        out.push(Ob { ty: r.ty.into(), h, owner: o, g: q, names: vec![], xd: cv(&g[x..]) }); }
+    let dh: HashMap<u64, (u64, &Rec)> = dic.iter().map(|r| { let (h, o) = head(&pairs[r.s..r.e]); (h, (o, r)) }).collect();
+    for _ in 0..3 { for h in std::mem::take(&mut need) { if let Some((o, r)) = dh.get(&h) { if !seen.insert(h) { continue; } need.push(*o); let mut names = Vec::new(); let mut n = None; if r.ty == "DICTIONARY" { for &(c, v) in &pairs[r.s..r.e] { if c == 3 { n = Some(v); } else if c == 350 || c == 360 { if let Some(n) = n.take() { names.push((n.to_string(), hx(v))); } } } } out.push(Ob { ty: r.ty.into(), h, owner: *o, g: vec![], names, xd: vec![] }); } } }
+    let all = || blocks.iter().flat_map(|b| b.4.iter()).chain(ents.iter()); let mut at: HashMap<(char, u64), String> = HashMap::new();
+    for r in all() { if r.ty == "ATTDEF" { let g = &pairs[r.s..r.e]; if let (Some(h), Some(t)) = (gv(g, 5), gv(g, 2)) { at.insert(('a', hx(h)), tr(t).to_string()); } }
+        for a in r.attribs.iter().flatten() { let g = &pairs[a.s..a.e]; if let (Some(h), Some(t), Some(i)) = (gv(g, 5), gv(g, 2), gv(&pairs[r.s..r.e], 5)) { at.insert(('i', hx(h)), format!("{:X}/{}", hx(i), tr(t))); } } }
+    let sh: HashMap<u64, &str> = tbl.iter().filter(|r| r.ty == "STYLE").filter_map(|r| { let g = &pairs[r.s..r.e]; Some((hx(gv(g, 5)?), tr(gv(g, 2)?))) }).collect(); let lh: HashMap<u64, &String> = lt_h.iter().map(|(h, n)| (hx(h), n)).collect(); let tn: HashMap<&String, &String> = blocks.iter().map(|b| (&b.0, &b.1)).collect(); let bh: HashMap<u64, &String> = brs.iter().map(|(h, n)| (hx(h), *tn.get(n).unwrap_or(&n))).collect();
+    let sym = |k: char, h: u64| -> Option<String> { match k { 's' => sh.get(&h).map(|s| s.to_string()), 'l' => lh.get(&h).map(|s| s.to_string()), 'b' => bh.get(&h).map(|s| s.to_string()), _ => at.get(&(k, h)).cloned() } };
+    let t = tabs.iter().map(|(h, s, e)| { let g = &pairs[*s..*e]; let x = g.iter().position(|x| x.0 == 1001).unwrap_or(g.len()); Tb { h: hx(h), g: cv(&g[..x]), new: false } }).collect(); crate::tbc::finish(out, t, &sym)
+}
+
 /// Đối tượng LAYOUT (như readObjects của JS)
 struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23], ctb: String, ss: [String; 4], ns: [f64; 8] }
 struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64>, ps: Option<String>, mat: Option<String> }
@@ -197,11 +217,13 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     let mut mvs: Vec<Rec> = Vec::new(); let mut inf = Vec::new(); // vật liệu, kiểu hiển thị; thuộc tính tệp đời 2000
     let mut tbl_recs: Vec<Rec> = Vec::new(); let mut grp_dicts: Vec<Rec> = Vec::new(); let mut grp_h: std::collections::HashSet<String> = std::collections::HashSet::new(); // STYLE, DIMSTYLE, GROUP + từ điển nhóm
 
-    fn read_entities<'a>(p: &mut P<'a>, end: &str) -> Vec<Rec<'a>> {
+    let mut tabs: Vec<(String, usize, usize)> = Vec::new(); let mut tobs: Vec<Rec> = Vec::new(); let mut tdic: Vec<Rec> = Vec::new(); // bảng trên bản vẽ; trường, kiểu bảng, nội dung bảng; từ điển, XRECORD có thể dẫn tới chúng
+    fn read_entities<'a>(p: &mut P<'a>, end: &str, tabs: &mut Vec<(String, usize, usize)>) -> Vec<Rec<'a>> {
         let mut list = Vec::new();
         while p.more() {
             if !p.peek0() { p.i += 1; continue; }
             let mut r = p.record();
+            if r.ty == "ACAD_TABLE" { if let Some(k) = p.g(&r).iter().position(|x| x.0 == 100 && tr(x.1) == "AcDbTable") { tabs.push((gv(p.g(&r), 5).unwrap_or("0").to_string(), r.s + k + 1, r.e)); r.ty = "INSERT"; r.e = r.s + k; } } // bảng: vẽ như khối, phần bảng giữ riêng
             if r.ty == end || r.ty == "ENDSEC" { return list; }
             if r.ty == "POLYLINE" {
                 let mut vs = Vec::new();
@@ -303,12 +325,12 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                         let (mut name, mut bx, mut by) = (String::new(), 0.0, 0.0); let (mut fl, mut xp, mut off) = (0i64, String::new(), false);
                         for &(c, v) in p.g(&r) { if c == 2 { name = tr(v).to_string(); } else if c == 10 { bx = js_number(v); } else if c == 20 { by = js_number(v); } else if c == 70 { fl = parse_int(tr(v)).unwrap_or(0); } else if c == 71 { off = tr(v) == "1"; } else if c == 1 { xp = tr(v).to_string(); } }
                         if fl & 12 != 0 { xrefs.push((name.to_uppercase(), format!("{}|{}", match (fl & 8 != 0, off) { (true, false) => "O", (true, true) => "o", (false, false) => "A", _ => "a" }, xp))); }
-                        let es = read_entities(&mut p, "ENDBLK");
+                        let es = read_entities(&mut p, "ENDBLK", &mut tabs);
                         blocks.push((name.to_uppercase(), name, bx, by, es));
                     }
                 }
             }
-            "ENTITIES" => { entities = read_entities(&mut p, "ENDSEC"); }
+            "ENTITIES" => { entities = read_entities(&mut p, "ENDSEC", &mut tabs); }
             "OBJECTS" => {
                 while p.more() {
                     if !p.peek0() { p.i += 1; continue; }
@@ -323,6 +345,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "RASTERVARIABLES" { if let Some(f) = gv(p.g(&r), 70) { header.push(("$IMAGEFRAME_", vec![(70, f)])); } }
+                        if crate::tbl::wanted(t) { tobs.push(r.clone()); } else if matches!(t, "DICTIONARY" | "XRECORD") { tdic.push(r.clone()); }
                         if t == "MATERIAL" || t == "VISUALSTYLE" { mvs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "GROUP" || t == "MLEADERSTYLE" || t == "IMAGEDEF" || t == "PDFDEFINITION" || t == "SORTENTSTABLE" || t == "BREAKDATA" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         else if t == "DICTIONARY" && p.g(&r).iter().any(|x| x.0 == 350 || x.0 == 360) { grp_dicts.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
@@ -508,6 +531,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     if !grp_h.is_empty() { for d in grp_dicts { if pairs[d.s..d.e].iter().any(|x| (x.0 == 350 || x.0 == 360) && grp_h.contains(&tr(x.1).to_uppercase())) { tbl_recs.push(d); } } }
     for r in mvs { tbl_recs.push(r); }
     if !tbl_recs.is_empty() { w.out.key(K::tblObjs); w.list(&tbl_recs); }
+    if !tabs.is_empty() || !tobs.is_empty() { let s = table_json(&pairs, &tabs, &tobs, &tdic, &blocks, &entities, &tbl_recs, &lt_h, &block_records); if s.len() > 24 { w.out.key(K::tbj); w.out.str16(&s.encode_utf16().collect::<Vec<u16>>()); } }
     if apps { // XDATA của phần mềm khác: (5, handle) rồi 1001 và các giá trị
         let mut l = Vec::new(); for r in xd_tab.iter().chain(blocks.iter().flat_map(|b| b.4.iter())).chain(entities.iter()) { xd_of(&pairs, r, &mut l); }
         if !l.is_empty() { w.out.key(K::fxd); w.list(&l); }

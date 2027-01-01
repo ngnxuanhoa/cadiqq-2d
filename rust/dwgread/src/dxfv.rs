@@ -57,6 +57,18 @@ impl Old<'_> {
         let (rec, s, v) = (std::mem::take(&mut self.rec), std::mem::take(&mut self.s), self.v);
         let t = |k: usize| &s[rec[k].1..rec[k].2]; let n = rec.len(); let ty = t(0);
         let (mut sub, mut xd, mut nest) = ("", false, false); let mut text = String::new(); // MTEXT: nối các dòng 3 … 1 rồi chia lại
+        if v < 24 { if let Some(cls) = match ty { "TABLESTYLE" => Some("AcDbTableStyle"), "ACAD_TABLE" => Some("AcDbTable"), "FIELD" => Some("AcDbField"), "TABLECONTENT" => Some("AcDbLinkedData"), _ => None } {
+            if let Some(a) = (0..n).find(|&k| rec[k].0 == 100 && t(k) == cls) {
+                for k in 0..a { let c = rec[k].0; if v >= Self::since(ty, "AcDbEntity", c) { self.put(c, t(k)); } }
+                let e = (a..n).find(|&k| rec[k].0 == 1001).unwrap_or(n); let p: Vec<(i32, crate::dwgw::V)> = (a..e).map(|k| (rec[k].0, crate::dwgw::V::S(t(k).to_string()))).collect();
+                self.put(100, t(a)); for (c, x) in crate::tbc::old_dxf(ty, &p, v) {
+                    let x = match x { crate::dwgw::V::S(s) => s, crate::dwgw::V::N(x) => { let mut s = String::new(); if matches!(c, 10..=59 | 110..=149 | 210..=239) { num(x, &mut s) } else { int_str(x, &mut s) } s } };
+                    let m = match (ty, c) { (_, 302) => 303, ("FIELD", 2) => 3, ("ACAD_TABLE", 1) => 3, (_, 1) => 2, _ => 0 };
+                    if m == 0 || v >= 21 { self.put(c, &x); } else { let s = esc(&x); let p = cut(&s); let z = p.len() - 1; for (i, q) in p.iter().enumerate() { self.line(if i < z { m } else { c }, q); } }
+                }
+                for k in e..n { self.put(rec[k].0, t(k)); } return;
+            }
+        } }
         let last295 = if ty == "MULTILEADER" && v < 27 { rec.iter().rposition(|r| r.0 == 295) } else { None };
         let mut k = 0;
         while k < n {

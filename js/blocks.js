@@ -417,7 +417,7 @@
   }
   /** Dấu vết hình học + tham số của định nghĩa (bỏ màu, layer, nét): khác lúc đọc = định nghĩa đã sửa, đồ thị AutoCAD giữ nguyên (blk.xg) không còn khớp */
   const geomSig = (blk) => {
-    const s = JSON.stringify([blk.base, blk.ents, blk.dyn || null, blk.cons || null, ...(blk.cg ? [blk.cg] : [])], (k, v) => (['id', 'bk', 'assoc', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr', 'et'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
+    const s = JSON.stringify([blk.base, blk.ents, blk.dyn || null, blk.cons || null, ...(blk.cg ? [blk.cg] : [])], (k, v) => (['id', 'bk', 'assoc', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr', 'et', 'tb', 'fld', 'af'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
     let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul((b << 5 | b >>> 27) ^ c, 2246822519) >>> 0; }
     return s.length + ':' + a.toString(36) + b.toString(36);
   };
@@ -779,6 +779,7 @@
     visit(doc.allEntities ? doc.allEntities() : doc.entities);
     const S = doc.syms, names = []; for (const p of [doc.dimStyle, ...((S && S.ds) || []).map((d) => d.p)]) if (p) names.push(p.dimblk, p.dimblk1, p.dimblk2); for (const d of (S && S.ds) || []) names.push(...Object.values(d.bk || {})); // khối mũi tên của kiểu kích thước
     for (const l of [doc.allEntities ? doc.allEntities() : doc.entities, ...Object.values(doc.blocks).map((b) => (b && b.ents) || [])]) for (const e of l) if (e.type === 'mleader') { if (e.bk) names.push(e.bk.n); names.push(e.ah, ...e.L.flatMap((q) => q.ln.map((z) => z.ah))); } else if (e.ov && e.type === 'dim') names.push(e.ov.dimblk, e.ov.dimblk1, e.ov.dimblk2); // … và của biến ghi đè riêng
+    for (const l of [doc.allEntities ? doc.allEntities() : doc.entities, ...Object.values(doc.blocks).map((b) => (b && b.ents) || [])]) for (const e of l) if (e.tb) names.push(...CAD.Tbl.blocks(e)); // khối trong ô của bảng
     for (const s of doc.mls || []) names.push(s.ah, s.cb); // kiểu MLEADER: mũi tên, khối nội dung
     for (const n of names) { const k = String(n || '').toUpperCase(); if ( doc.blocks[k] && !used.has(k)) { used.add(k); visit(doc.blocks[k].ents || []); } }
     return used;

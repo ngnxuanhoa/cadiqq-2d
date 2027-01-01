@@ -1606,7 +1606,7 @@
     doc.layers = []; KP = CAD.Keep.load(doc, r); // biến, thuộc tính tệp, vật liệu, kiểu hiển thị: giữ nguyên để ghi lại
     const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }
     const vpOv = []; for (const l of r.layers) if (l.vpov) { vpOv.push({ name: l.name, ov: l.vpov }); delete l.vpov; } // ghi đè theo khung nhìn: gắn vào khung nhìn sau khi đọc layout
-    ctx.layerByH = layerByH; const FX = CAD.Keep.xread(r), fx = (hh, e) => { const x = FX && FX.of(hh); if (x && e) e.xd = x; }; // XDATA của phần mềm khác
+    ctx.layerByH = layerByH; const TB = CAD.Tbl.read(r); let FX = CAD.Keep.xread(r); if (TB) { if (!FX) FX = { of: () => null, refs: new Set() }; for (const q of TB.refs) FX.refs.add(q); } const fx = (hh, e) => { const x = FX && FX.of(hh); if (x && e) e.xd = x; if (TB) CAD.Tbl.attach(TB, hh, e); }; // XDATA của phần mềm khác
     if (FX) { const by = new Map(r.layers.map((l) => [l.name, l])); for (const [hh, n] of layerByH) fx(hh, by.get(n)); }
     for (const l of r.layers) { if (l.ps) { if (named) l.pst = l.ps; delete l.ps; } if (l.mat) { const n = KP.mat.get(String(l.mat).trim().toUpperCase()); if (n) l.mat = n; else delete l.mat; } if (!doc.layer(l.name)) doc.layers.push(l); }
     if (!doc.layer('0')) doc.layers.unshift({ name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true });
@@ -1801,7 +1801,7 @@
     if (r12N) r12Restore(doc, r12N);
     E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); joinCols(doc, ctx); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
-    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh)) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, hmap, layerByH, r.blockRecords); }
+    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh)) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, hmap, layerByH, r.blockRecords); } if (TB) CAD.Tbl.done(TB, doc);
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
     const used = CAD.Blocks.keepNames(doc);
     for (const k of Object.keys(doc.blocks)) if (k.startsWith('*') && !used.has(k)) delete doc.blocks[k];

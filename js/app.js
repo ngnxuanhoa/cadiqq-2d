@@ -755,7 +755,7 @@
       const gen = (function* () {
         const p = yield C.P('Chỉ định điểm chèn', { preview: (c) => clip.ents.slice(0, 300).map((e) => Object.assign(E.transform(E.clone(e), at(c)), { _c: '#9fc5ff' })) });
         if (!C.isPt(p)) return;
-        app.commit('PASTE', () => { const to = new Map(); let n = 0; app.selection.clear(); for (const e of app.clipEnts(clip)) { const i = clip.ents.indexOf(e), x = E.transform(E.clone(e), at(p)); delete x.id; if (x.xd && clip.from !== app.doc) x.xd = CAD.Keep.xfree(x.xd); app.doc.add(x, true); app.selection.add(x.id); to.set(clip.ids[i < 0 ? n : i], x.id); n++; } CAD.Cons.copy(app.doc, to, at(p), clip.cons || []); });
+        app.commit('PASTE', () => { const to = new Map(); let n = 0; app.selection.clear(); for (const e of app.clipEnts(clip)) { const i = clip.ents.indexOf(e), x = E.transform(E.clone(e), at(p)); delete x.id; if (x.xd && clip.from !== app.doc) x.xd = CAD.Keep.xfree(x.xd); if (clip.from !== app.doc) CAD.Tbl.free(x); app.doc.add(x, true); app.selection.add(x.id); to.set(clip.ids[i < 0 ? n : i], x.id); n++; } CAD.Cons.copy(app.doc, to, at(p), clip.cons || []); });
       })();
       this.startGen('PASTECLIP', gen);
     }
