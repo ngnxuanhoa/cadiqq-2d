@@ -217,7 +217,7 @@
       { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
     ],
     manage: [
-      { t: 'Dọn dẹp', big: [['PURGE', 'Purge'], ['RECOVER', 'Recover']] },
+      { t: 'Dọn dẹp', big: [['PURGE', 'Purge'], ['RECOVER', 'Recover']], sm: [['DWGPROPS', 'Thuộc tính tệp']] },
       { t: 'Bản vẽ', big: [['UNITS', 'Units'], ['DWGSETUP', 'Thiết lập']], sm: [['LTSCALE', 'Tỉ lệ đường'], ['PATLOAD', 'Nạp mẫu tô'], ['OSNAP', 'Osnap']] },
       { t: 'Ứng dụng', big: [['OPTIONS', 'Tuỳ chọn']], sm: [['LANGUAGE', 'Ngôn ngữ'], ['FILEASSOC', 'Gắn tệp'], ['HELP', 'Lệnh']] },
     ],

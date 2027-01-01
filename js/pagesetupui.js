@@ -31,6 +31,16 @@
       const body = h('div', { class: 'psMgr' }, h('div', { class: 'psCols' }, list, h('div', { class: 'optBtns' }, bGo, B('Lưu màn hình hiện tại', () => { const n = fresh(); app.commit('VIEW', () => V.save(d, n, app.view.viewBox(), ps)); again(n); }), B('Theo cửa sổ <', () => { const n = fresh(); if (close) close(); app.runCommand('-VIEW'); app.submit('Window'); app.submit(n); }), h('hr', { class: 'psHr' }), nm, bRen, bDel)), box('Chi tiết khung nhìn đang chọn', det));
       close = this.modal('Khung nhìn đặt tên (VIEW)', body, [['Đóng', null, true]]); setTimeout(() => list.focus(), 0); return close;
     },
+    /** Thuộc tính tệp (DWGPROPS) */
+    docProps() {
+      const app = this.app, d = app.doc, K = CAD.Keep, I = (d.keep && d.keep.info) || {}, LB = { title: 'Tiêu đề', subject: 'Chủ đề', author: 'Tác giả', keywords: 'Từ khoá', comments: 'Ghi chú', rev: 'Số lần sửa đổi', link: 'Liên kết gốc' }, IN = {}, rows = [];
+      const grid = h('div', { class: 'docProps' }); for (const [k] of K.INFO) { IN[k] = k === 'comments' ? h('textarea', { rows: 3, 'data-noi18n': true }) : h('input', { type: 'text', 'data-noi18n': true }); IN[k].value = (I[k] || '').replace(/\r\n?/g, '\n'); IN[k].setAttribute('aria-label', t(LB[k])); grid.append(h('label', {}, LB[k]), IN[k]); }
+      const tb = h('div', { class: 'docCust' }), add = (n, v) => { const a = h('input', { type: 'text', 'data-noi18n': true, 'aria-label': t('Tên') }), b = h('input', { type: 'text', 'data-noi18n': true, 'aria-label': t('Giá trị') }), r = [a, b], x = h('button', { class: 'btn', type: 'button', onclick: () => { rows.splice(rows.indexOf(r), 1); for (const q of [a, b, x]) q.remove(); } }, 'Xoá'); a.value = n; b.value = v; rows.push(r); tb.append(a, b, x); return a; };
+      for (const [n, v] of I.cust || []) add(n, v);
+      const hv = (k) => { const q = ((d.keep && d.keep.hv) || []).find((x) => x[0] === k); return q ? q[2] : 0; }, cr = hv('TDUCREATE'), ed = hv('TDINDWG'), det = [...(cr ? [`${t('Tạo lúc')}: ${new Date((cr - 2440587.5) * 864e5).toLocaleString()}`] : []), ...(ed ? [`${t('Tổng thời gian sửa')}: ${Math.floor(ed * 24)}:${String(Math.floor((ed * 1440) % 60)).padStart(2, '0')}`] : [])];
+      const body = h('div', {}, grid, box('Thuộc tính riêng', h('div', {}, tb, h('button', { class: 'btn', type: 'button', onclick: () => add('', '').focus() }, 'Thêm'))), ...(det.length ? [h('p', { class: 'muted', 'data-noi18n': true }, det.join(' · '))] : []));
+      const close = this.modal('Thuộc tính tệp (DWGPROPS)', body, [['Huỷ', null], ['OK', () => { const o = { cust: rows.map(([a, b]) => [a.value, b.value]) }; for (const k in IN) o[k] = IN[k].value.replace(/\r?\n/g, '\r\n'); app.commit('DWGPROPS', () => K.setInfo(d, o)); }, true]]); setTimeout(() => IN.title.focus(), 0); return close;
+    },
     /** Page Setup Manager. o.fresh: vừa tạo layout */
     pageSetupManager(o = {}) {
       const app = this.app, d = app.doc, L = d.curLayout(), model = !L, vb = app.view.viewBox(), cur = PS.of(d, L), curName = L ? L.name : 'Model'; let close = null, sel = o.sel || (cur.n && PS.find(d, cur.n, model) ? 'S:' + cur.n : 'L:' + curName);

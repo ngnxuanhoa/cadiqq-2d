@@ -42,6 +42,76 @@
     win(doc, ps, n) { const v = ps && ps[8] === 3 && Views.find(doc, n); if (!v) return ps; const f = Views.world(Views.frame(v)), q = ps.slice(); q[8] = 4; q[9] = f.minx; q[10] = f.miny; q[11] = f.maxx; q[12] = f.maxy; return q; }
   };
   CAD.Views = Views;
+
+  /* ---------- Những thứ của tệp mà CADIQQ không dùng tới nhưng phải giữ khi lưu lại (bằng JS: chỉ chép giữa bản vẽ và bảng đọc / ghi, không có tính toán) ----------
+     doc.keep = { hv: [[biến, mã DXF, giá trị] | [LIMMIN / LIMMAX, 10, x, y]], info: { title, subject, author, keywords, comments, rev, link, cust: [[tên, giá trị]] }, mat: [{ n, g }], vst: [{ n, g }] }
+     Vật liệu của layer, đối tượng: l.mat, e.mat (tên); kiểu hiển thị của khung nhìn: e.vs (tên). */
+  const HV = {}; // biến → [mã, giá trị mặc định khi ghi]
+  for (const [c, s] of [[70, 'LUNITS 2 LUPREC 4 AUNITS 0 AUPREC 0 ANGDIR 0 LIMCHECK 0 PSLTSCALE 1 PLINEGEN 0 VISRETAIN 1 MEASUREMENT 1 ORTHOMODE 0 QTEXTMODE 0 REGENMODE 1 DISPSILH 0 SKPOLY 0 PDMODE 0 SPLINETYPE 6 SPLINESEGS 8 SURFTAB1 6 SURFTAB2 6 SURFTYPE 6 SURFU 6 SURFV 6 CMLJUST 0 ISOLINES 4 MAXACTVP 64 UNITMODE 0 USERI1 0 USERI2 0 USERI3 0 USERI4 0 USERI5 0 SHADEDIF 70 SHADEDGE 3'],
+    [40, 'PDSIZE 0 CMLSCALE 1 USERR1 0 USERR2 0 USERR3 0 USERR4 0 USERR5 0 CELTSCALE 1 TRACEWID 0.05 SKETCHINC 0.1 FILLETRAD 0 PLINEWID 0 CHAMFERA 0 CHAMFERB 0 CHAMFERC 0 CHAMFERD 0 FACETRES 0.5 THICKNESS 0 ELEVATION 0 TDUCREATE -1 TDINDWG 0'], [50, 'ANGBASE 0'], [370, 'CELWEIGHT -1'], [290, 'LWDISPLAY 0'], [280, 'ENDCAPS 0 JOINSTYLE 0 SORTENTS 127 HIDETEXT 1 DIMASSOC 2']]) { const a = s.split(' '); for (let i = 0; i < a.length; i += 2) HV[a[i]] = [c, +a[i + 1]]; }
+  const INFO = [['title', '$TITLE', 2], ['subject', '$SUBJECT', 3], ['author', '$AUTHOR', 4], ['keywords', '$KEYWORDS', 7], ['comments', '$COMMENTS', 6], ['rev', '$REVISIONNUMBER', 9], ['link', '$HYPERLINKBASE', 1]]; // tên, biến DXF, mã trong XRECORD DWGPROPS (đời 2000)
+  const LIM = { LIMMIN: [0, 0], LIMMAX: [420, 297] }, MATC = new Set([1, 2, 70, 40, 90, 71, 41, 91, 42, 73, 74, 75, 43, 72, 3, 76, 45, 92, 46, 78, 79, 170, 47, 77, 4, 44, 48, 172, 173, 174, 49, 171, 6, 140, 141, 176, 177, 178, 142, 175, 7, 143, 270, 271, 272, 144, 179, 8, 145, 146, 274, 275, 276, 147, 273, 9, 148, 468, 93, 94]);
+  const U = (s) => String(s == null ? '' : s).trim().toUpperCase(), MAT0 = ['ByBlock', 'ByLayer', 'Global'];
+  const zone = (jd) => -new Date((jd - 2440587.5) * 864e5).getTimezoneOffset() / 1440; // giờ địa phương − giờ quốc tế, tính bằng ngày
+  const raw = (s) => String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ' '); // thuộc tính tệp: giữ xuống dòng
+  const Keep = {
+    HV, INFO, zone,
+    /** Đọc từ kết quả của bộ đọc (r.header, r.tblObjs). Trả về { mat, vs }: handle → tên */
+    load(doc, r) {
+      const h = r.header || {}, K = {}, hv = [], m = { mat: new Map(), vs: new Map() };
+      for (const k of Object.keys(HV)) { const q = h['$' + k]; if (!q) continue; const [c, d] = HV[k], v = +(q[c] !== undefined ? q[c] : Object.values(q)[0]); if (isFinite(v) && v !== d && !(k.startsWith('TD') && !(v > 0))) hv.push([k, c, v]); }
+      for (const k of ['LIMMIN', 'LIMMAX']) { const q = h['$' + k], x = q && +q[10], y = q && +q[20]; if (q && isFinite(x) && isFinite(y) && (x !== LIM[k][0] || y !== LIM[k][1])) hv.push([k, 10, x, y]); }
+      { const s = h.$PROJECTNAME && String(h.$PROJECTNAME[1] || '').trim(); if (s) hv.push(['PROJECTNAME', 1, s]); }
+      if (!h.$TDUCREATE && h.$TDCREATE && +h.$TDCREATE[40] > 0) hv.push(['TDUCREATE', 40, +h.$TDCREATE[40] - zone(+h.$TDCREATE[40])]); // DXF cũ chỉ có giờ địa phương
+      if (hv.length) K.hv = hv;
+      const I = {}; for (const [k, v] of INFO) { const s = h[v] && h[v][1]; if (s != null && String(s) !== '') I[k] = String(s); }
+      { const a = Object.values(h.$CUSTOMPROPERTYTAG || {}), b = Object.values(h.$CUSTOMPROPERTY || {}), L = a.map((n, i) => [String(n), String(b[i] == null ? '' : b[i])]).filter((x) => x[0]); if (L.length) I.cust = L; }
+      if (Object.keys(I).length) K.info = I;
+      for (const o of r.tblObjs || []) {
+        const mt = o.type === 'MATERIAL'; if (!mt && o.type !== 'VISUALSTYLE') continue;
+        let hh = '', on = false, skip = false; const g = [];
+        for (const [c0, v] of o.g) {
+          const c = +c0; if (c >= 1000) break; if (c === 5) { hh = U(v); continue; } if (c === 102) { skip = String(v).trim()[0] === '{'; continue; } if (skip || c === 330 || c === 360 || c === 100) continue;
+          if (!on) { if (c !== (mt ? 1 : 2)) continue; on = true; } if (mt && !MATC.has(c)) continue;
+          if (c < 10) g.push([c, String(v)]); else { const x = +v; if (isFinite(x)) g.push([c, x]); }
+        }
+        const n = g.length ? g[0][1].trim() : ''; if (!n) continue; const L = mt ? K.mat || (K.mat = []) : K.vst || (K.vst = []); if (!L.some((q) => U(q.n) === U(n))) L.push({ n, g }); if (hh) (mt ? m.mat : m.vs).set(hh, n);
+      }
+      if (Object.keys(K).length) doc.keep = K; else delete doc.keep; return m;
+    },
+    /** Biến đầu tệp và thuộc tính tệp → 7 nhóm cặp mã chèn vào khuôn HEADER (5 nhóm đầu: biến luôn ghi, đúng chỗ của nó; nhóm cuối: thuộc tính, AutoCAD chỉ nhận khi đứng ngay sau DWGCODEPAGE); `cl`: làm sạch chữ; `dxf`: bỏ hai biến DXF không có */
+    head(doc, cl, dxf) {
+      const K = doc.keep || {}, out = [], got = new Map((K.hv || []).filter((x) => HV[x[0]] || LIM[x[0]] || x[0] === 'PROJECTNAME').map((x) => [x[0], x]));
+      const A = [['LIMMIN', 'LIMMAX'], ['PSLTSCALE'], ['CELWEIGHT'], ['LUNITS', 'LUPREC', 'MEASUREMENT'], ['LWDISPLAY']].map((L) => L.flatMap((k) => { const q = got.get(k); got.delete(k); if (LIM[k]) return [[9, '$' + k], [10, q ? q[2] : LIM[k][0]], [20, q ? q[3] : LIM[k][1]]]; return [[9, '$' + k], [HV[k][0], q ? q[2] : HV[k][1]]]; }));
+      if (dxf) { got.delete('ISOLINES'); got.delete('FACETRES'); }
+      if (got.has('TDUCREATE')) { const x = got.get('TDUCREATE')[2]; out.push([9, '$TDCREATE'], [40, x + zone(x)]); }
+      for (const q of got.values()) out.push([9, '$' + q[0]], [q[1], typeof q[2] === 'string' ? cl(q[2]) : q[2]]);
+      const inf = [], I = K.info || {}; for (const [k, v] of INFO) if (I[k]) (k === 'link' ? out : inf).push([9, v], [1, raw(I[k])]);
+      for (const [n, v] of I.cust || []) inf.push([9, '$CUSTOMPROPERTYTAG'], [1, raw(n)], [9, '$CUSTOMPROPERTY'], [1, raw(v)]);
+      return [...A, out, inf];
+    },
+    /** Thuộc tính tệp đời 2000: XRECORD "DWGPROPS" (tối đa 10 thuộc tính riêng); null = không có */
+    props(doc) {
+      const I = doc.keep && doc.keep.info; if (!I) return null; const td = (k) => { const q = (doc.keep.hv || []).find((x) => x[0] === k); return q ? q[2] : 0; }, now = Date.now() / 864e5 + 2440587.5;
+      const s = (c) => raw(I[INFO.find((x) => x[2] === c)[0]] || ''), out = [[1, 'DWGPROPS COOKIE']]; for (const c of [2, 3, 4, 6, 7]) out.push([c, s(c)]); out.push([8, ''], [9, s(9)]);
+      for (let i = 0; i < 10; i++) { const q = (I.cust || [])[i]; out.push([300 + i, q ? raw(q[0].replace(/=/g, '-') + '=' + q[1]) : '=']); }
+      return [...out, [40, td('TDINDWG')], [41, td('TDUCREATE') || now], [42, now], [1, s(1)], [90, 0]];
+    },
+    /** Vật liệu (kèm ba vật liệu bản vẽ nào cũng có) và kiểu hiển thị cần ghi cho đời `ver` (15…32) */
+    defs(doc, ver, cl) {
+      const K = doc.keep || {}, G = (o) => o.g.map(([c, v]) => [c, typeof v === 'string' ? cl(v) : v]), mat = (K.mat || []).map((o) => { let g = G(o); if (ver < 21) { const i = g.findIndex((x) => x[0] === 148 || x[0] === 468 || x[0] === 93 || x[0] === 94); if (i >= 0) g = g.slice(0, i); } return { n: o.n, g }; });
+      if (mat.length) for (const n of MAT0) if (!mat.some((o) => U(o.n) === U(n))) mat.push({ n, g: [[1, n], [2, '']] });
+      return { mat, vst: ver >= 27 ? (K.vst || []).map((o) => ({ n: o.n, g: G(o) })) : [] }; // đời trước 2013 có bộ thuộc tính khác: AutoCAD dùng kiểu mặc định
+    },
+    /** Đặt lại thuộc tính tệp (hộp DWGPROPS) */
+    setInfo(doc, I) {
+      const o = {}; for (const [k] of INFO) { const s = String(I[k] == null ? '' : I[k]).trim(); if (s) o[k] = s; }
+      const C = (I.cust || []).map(([n, v]) => [String(n || '').trim(), String(v == null ? '' : v).trim()]).filter((x, i, a) => x[0] && a.findIndex((y) => U(y[0]) === U(x[0])) === i); if (C.length) o.cust = C;
+      const K = Object.assign({}, doc.keep); if (Object.keys(o).length) K.info = o; else delete K.info; if (Object.keys(K).length) doc.keep = K; else delete doc.keep;
+    },
+  };
+  CAD.Keep = Keep;
+
   const papers = () => Object.assign({}, LY.PAPERS, EXTRA);
   /** Số tỉ lệ chuẩn của AutoCAD (mã 75) → giấy : bản vẽ */
   const STD = { 16: [1, 1], 17: [1, 2], 18: [1, 4], 19: [1, 8], 20: [1, 10], 21: [1, 16], 22: [1, 20], 23: [1, 30], 24: [1, 40], 25: [1, 50], 26: [1, 100], 27: [2, 1], 28: [4, 1], 29: [8, 1], 30: [10, 1], 31: [100, 1], 32: [1000, 1] };

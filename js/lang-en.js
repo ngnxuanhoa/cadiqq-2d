@@ -1752,6 +1752,8 @@
     'Thiết lập in không đổi.': 'Plot settings unchanged.',
     'Khung nhìn (View)': 'View',
     'Khung nhìn đặt tên': 'Named view',
+    'Thêm': 'Add', 'Thuộc tính tệp': 'Drawing properties', 'Thuộc tính tệp (DWGPROPS)': 'Drawing Properties (DWGPROPS)', 'Thuộc tính tệp: tiêu đề, tác giả, từ khoá, ghi chú, thuộc tính riêng': 'Drawing properties: title, author, keywords, comments, custom properties',
+    'Tiêu đề': 'Title', 'Chủ đề': 'Subject', 'Tác giả': 'Author', 'Từ khoá': 'Keywords', 'Số lần sửa đổi': 'Revision number', 'Liên kết gốc': 'Hyperlink base', 'Thuộc tính riêng': 'Custom properties', 'Tạo lúc': 'Created', 'Tổng thời gian sửa': 'Total editing time',
     'Xem': 'Show',
     'Tên mới': 'New name',
     'Cửa sổ quá nhỏ.': 'The window is too small.',

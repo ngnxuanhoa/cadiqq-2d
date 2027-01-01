@@ -111,7 +111,7 @@ fn gv<'a>(g: &[Pair<'a>], c: i32) -> Option<&'a str> { g.iter().find(|x| x.0 == 
 
 /// Đối tượng LAYOUT (như readObjects của JS)
 struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23], ctb: String, ss: [String; 4], ns: [f64; 8] }
-struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64>, ps: Option<String> }
+struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64>, ps: Option<String>, mat: Option<String> }
 struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> }
 
 const PS_IX: [(i32, usize); 22] = [(40, 1), (41, 2), (42, 3), (43, 4), (46, 5), (47, 6), (72, 7), (74, 8), (48, 9), (49, 10), (140, 11), (141, 12), (142, 13), (143, 14), (10, 15), (20, 16), (11, 17), (21, 18), (14, 19), (24, 20), (15, 21), (25, 22)];
@@ -135,6 +135,15 @@ fn unescape(t: &str) -> std::borrow::Cow<'_, str> {
 /// Đọc văn bản DXF (UTF-8) → băng kết quả như `CAD.DXF.parse`; conv: dựng luôn đối tượng vẽ (ent.rs)
 pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     let text = unescape(text); let text: &str = &text;
+    // ^I, ^J, ^M (ký tự điều khiển), "^ " (dấu ^): đổi riêng từng dòng có chúng, giữ chỗ theo vị trí đầu dòng
+    let mut ctl: HashMap<usize, String> = HashMap::new();
+    for (i, _) in text.match_indices('^') {
+        if !matches!(text.as_bytes().get(i + 1), Some(b'I' | b'J' | b'M' | b' ')) { continue; }
+        let st = text[..i].rfind(['\r', '\n']).map_or(0, |k| k + 1); if ctl.contains_key(&st) { continue; }
+        let l = &text[st..text[i..].find(['\r', '\n']).map_or(text.len(), |k| i + k)]; let mut o = String::with_capacity(l.len()); let mut it = l.chars().peekable();
+        while let Some(c) = it.next() { let r = if c == '^' { match it.peek() { Some('I') => Some('\t'), Some('J') => Some('\n'), Some('M') => Some('\r'), Some(' ') => Some('^'), _ => None } } else { None }; if let Some(r) = r { it.next(); o.push(r); } else { o.push(c); } }
+        ctl.insert(st, o);
+    }
     // tách dòng như text.split(/\r\n|\r|\n/)
     let t0 = crate::prof::start();
     let b = text.as_bytes();
@@ -143,9 +152,10 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     let mut line = || -> Option<&str> {
         if done { return None; }
         let st = pos; let k = eol(b, pos);
-        if k >= b.len() { done = true; pos = k; return Some(&text[st..k]); }
+        let v = match if ctl.is_empty() { None } else { ctl.get(&st) } { Some(s) => s.as_str(), None => &text[st..k] };
+        if k >= b.len() { done = true; pos = k; return Some(v); }
         pos = if b[k] == b'\r' && k + 1 < b.len() && b[k + 1] == b'\n' { k + 2 } else { k + 1 };
-        Some(&text[st..k])
+        Some(v)
     };
     let mut pairs: Vec<Pair> = Vec::with_capacity(b.len() / 20 + 16);
     let mut cur = line();
@@ -176,6 +186,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     let mut xrecs: HashMap<String, Vec<(i32, String)>> = HashMap::new();
     // khối động AutoCAD: đồ thị đánh giá, tham số / hành động, từ điển và XRECORD giá trị theo tham chiếu (đưa nguyên cho JS ánh xạ)
     let mut dyn_recs: Vec<Rec> = Vec::new(); let mut has_graph = false;
+    let mut mvs: Vec<Rec> = Vec::new(); let mut inf = Vec::new(); // vật liệu, kiểu hiển thị; thuộc tính tệp đời 2000
     let mut tbl_recs: Vec<Rec> = Vec::new(); let mut grp_dicts: Vec<Rec> = Vec::new(); let mut grp_h: std::collections::HashSet<String> = std::collections::HashSet::new(); // STYLE, DIMSTYLE, GROUP + từ điển nhóm
 
     fn read_entities<'a>(p: &mut P<'a>, end: &str) -> Vec<Rec<'a>> {
@@ -213,9 +224,9 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                     if q.0 == 9 {
                         let v = tr(q.1);
                         // gán lại biến đã có: giữ chỗ cũ, xoá giá trị (như res.header[v] = {})
-                        let k = if let Some(k) = header.iter().position(|h| h.0 == v) { header[k].1.clear(); k } else { header.push((v, Vec::new())); header.len() - 1 };
+                        let k = if let Some(k) = header.iter().position(|h| h.0 == v) { if !v.starts_with("$CUSTOMPROPERTY") { header[k].1.clear(); } k } else { header.push((v, Vec::new())); header.len() - 1 };
                         cur = if v.is_empty() { None } else { Some(k) }; // tên rỗng: JS bỏ các giá trị theo sau
-                    } else if let Some(k) = cur { header[k].1.push((q.0, tr(q.1))); }
+                    } else if let Some(k) = cur { let c = if header[k].0.starts_with("$CUSTOMPROPERTY") { header[k].1.len() as i32 } else { q.0 }; header[k].1.push((c, tr(q.1))); } // thuộc tính riêng của tệp lặp lại cùng tên: đánh số 0, 1, 2…
                 }
             }
             "TABLES" => {
@@ -238,7 +249,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                         if !rep.is_empty() { block_reps.push((nm2.to_uppercase(), rep)); }
                     }
                     if r.ty == "LAYER" {
-                        let mut l = Layer { name: "0".into(), color: Ok(7.0), lt: "CONTINUOUS".into(), lw: -3.0, on: true, frozen: false, locked: false, plot: true, h: None, xd: None, tr: None, ps: None };
+                        let mut l = Layer { name: "0".into(), color: Ok(7.0), lt: "CONTINUOUS".into(), lw: -3.0, on: true, frozen: false, locked: false, plot: true, h: None, xd: None, tr: None, ps: None, mat: None };
                         let mut inx = false; let mut intr = false; // XDATA AcCmTransparency: độ trong suốt của layer
                         for &(c, v) in p.g(&r) {
                             match c {
@@ -248,6 +259,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                                 360 if inx => l.xd = Some(tr(v).to_uppercase()),
                                 5 => l.h = Some(tr(v).to_uppercase()),
                                 390 => l.ps = Some(tr(v).to_uppercase()),
+                                347 => l.mat = Some(tr(v).to_uppercase()),
                                 2 => l.name = tr(v).to_string(),
                                 62 => { let n = parse_int(v); l.color = Ok(match n { Some(n) if n != 0 => (n.abs()) as f64, _ => 7.0 }); l.on = matches!(n, Some(n) if n >= 0); }
                                 6 => l.lt = tr(v).to_uppercase(),
@@ -300,6 +312,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "RASTERVARIABLES" { if let Some(f) = gv(p.g(&r), 70) { header.push(("$IMAGEFRAME_", vec![(70, f)])); } }
+                        if t == "MATERIAL" || t == "VISUALSTYLE" { mvs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "GROUP" || t == "MLEADERSTYLE" || t == "IMAGEDEF" || t == "PDFDEFINITION" || t == "SORTENTSTABLE" || t == "BREAKDATA" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         else if t == "DICTIONARY" && p.g(&r).iter().any(|x| x.0 == 350 || x.0 == 360) { grp_dicts.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     }
@@ -337,6 +350,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                         }
                         "XRECORD" => {
                             let g = p.g(&r);
+                            if let Some(i) = g.iter().position(|x| x.0 == 1 && tr(x.1) == "DWGPROPS COOKIE") { inf = crate::mat::props(&g[i..].iter().map(|&(c, v)| (c, tr(v).encode_utf16().collect())).collect::<Vec<_>>()); }
                             if g.iter().any(|x| x.0 == 335) { if let Some(h) = gv(g, 5) { xrecs.insert(tr(h).to_uppercase(), g.iter().skip_while(|x| x.0 != 100).map(|&(c, v)| (c, tr(v).to_string())).collect()); } }
                         }
                         "DICTIONARYVAR" => { let g = p.g(&r); if let (Some(h), Some(v)) = (gv(g, 5), gv(g, 1)) { dvars.push((tr(h).to_uppercase(), v)); } }
@@ -393,6 +407,9 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     }
     w.out.u8(1);
     w.out.key(K::layers); w.out.u8(3); w.out.u32(layers.len() as u32);
+    // vật liệu, kiểu hiển thị: chỉ giữ cái của riêng bản vẽ (và kiểu hiển thị mà khung nhìn đang dùng)
+    let used: std::collections::HashSet<String> = if mvs.is_empty() { Default::default() } else { entities.iter().chain(blocks.iter().flat_map(|b| b.4.iter())).filter(|r| r.ty == "VIEWPORT").filter_map(|r| gv(&pairs[r.s..r.e], 348)).map(|h| tr(h).to_uppercase()).collect() };
+    mvs.retain(|r| { let g = &pairs[r.s..r.e]; (r.ty == "MATERIAL" || crate::mat::vs_ok(g.iter().map(|x| x.0))) && crate::mat::keep(r.ty, tr(gv(g, if r.ty == "MATERIAL" { 1 } else { 2 }).unwrap_or("")), gv(g, 5).is_some_and(|h| used.contains(&tr(h).to_uppercase())), &|c| gv(g, c).filter(|v| !tr(v).is_empty()).map(|v| if (3..10).contains(&c) { 1.0 } else { parse_float(v) })) });
     for l in &layers {
         w.out.u8(1);
         w.out.key(K::name); w.s(&l.name);
@@ -403,6 +420,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
         if let Some(h) = &l.h { w.out.key(K::_h); w.s(h); }
         if let Some(t) = l.tr { w.out.key(K::tr); w.n(t); }
         if let Some((_, nm)) = l.ps.as_ref().and_then(|h| ps_names.iter().find(|x| x.0 == *h)) { if !nm.eq_ignore_ascii_case("Normal") { w.out.key(K::ps); w.s(nm); } }
+        if let Some(m) = l.mat.as_ref().filter(|m| mvs.iter().any(|r| r.ty == "MATERIAL" && gv(&pairs[r.s..r.e], 5).is_some_and(|h| tr(h).eq_ignore_ascii_case(m)))) { w.out.key(K::mat); w.s(m); }
         // ghi đè theo khung nhìn: [loại, handle khung nhìn, giá trị]… (như bộ đọc DWG)
         let mut ov: Vec<(f64, String, Result<f64, String>)> = Vec::new();
         if let Some(items) = l.xd.as_ref().and_then(|x| dicts.get(x)) {
@@ -443,7 +461,8 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     }
     w.out.key(K::entities); w.ents(&entities, &mut bld, blocks.len());
     for (i, (hn, h)) in var_h.iter().enumerate() { if var_h[i + 1..].iter().any(|x| x.0 == *hn) { continue; } if let Some((_, v)) = dvars.iter().find(|x| x.0 == *h) { header.push((*hn, vec![(1, *v)])); } } // biến lưu theo bản vẽ
-    w.out.key(K::header); w.out.u8(18); w.out.u32(header.len() as u32 + wipe.is_some() as u32);
+    w.out.key(K::header); w.out.u8(18); w.out.u32(header.len() as u32 + wipe.is_some() as u32 + inf.len() as u32);
+    for (k, l) in &inf { w.s(k); w.out.u8(18); w.out.u32(l.len() as u32); for (c, s) in l { w.s(c); w.out.str16(s); } }
     for (v, fs) in &header {
         w.s(v);
         w.out.u8(18); w.out.u32(fs.len() as u32);
@@ -476,6 +495,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     if !bunits.is_empty() { w.out.key(K::bunits); w.out.u8(18); w.out.u32(bunits.len() as u32); for (k, v) in &bunits { w.s(k); w.s(v); } }
     if !xrefs.is_empty() { w.out.key(K::xrefs); w.out.u8(18); w.out.u32(xrefs.len() as u32); for (k, v) in &xrefs { w.s(k); w.s(v); } }
     if !grp_h.is_empty() { for d in grp_dicts { if pairs[d.s..d.e].iter().any(|x| (x.0 == 350 || x.0 == 360) && grp_h.contains(&tr(x.1).to_uppercase())) { tbl_recs.push(d); } } }
+    for r in mvs { tbl_recs.push(r); }
     if !tbl_recs.is_empty() { w.out.key(K::tblObjs); w.list(&tbl_recs); }
     w.out.key(K::visParams); w.out.u8(3); w.out.u32(vis.len() as u32);
     for o in &vis {

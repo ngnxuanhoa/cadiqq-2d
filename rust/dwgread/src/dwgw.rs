@@ -387,7 +387,7 @@ impl<'a> Writer<'a> {
             if let Some(sn) = &sec { if let Some(k) = SECS.iter().find(|k| **k == sn.as_str()) { s.entry(k).or_default().push(i); } }
         }
         // biến Header
-        for r in &self.recs { if r.ty == "SECTION" && r.g.first().map(|x| vstr(&x.1) == "HEADER").unwrap_or(false) { let mut cur: Option<String> = None; for (c, v) in r.g.iter().skip(1) { if *c == 9 { let n = vstr(v); self.hv.insert(n.clone(), vec![]); cur = Some(n); } else if let Some(n) = &cur { self.hv.get_mut(n).unwrap().push((*c, v.clone())); } } } }
+        for r in &self.recs { if r.ty == "SECTION" && r.g.first().map(|x| vstr(&x.1) == "HEADER").unwrap_or(false) { let mut cur: Option<String> = None; for (c, v) in r.g.iter().skip(1) { if *c == 9 { let n = vstr(v); if !n.starts_with("$CUSTOMPROPERTY") || !self.hv.contains_key(&n) { self.hv.insert(n.clone(), vec![]); } cur = Some(n); } else if let Some(n) = &cur { self.hv.get_mut(n).unwrap().push((*c, v.clone())); } } } }
         let take = |s: &mut HashMap<&'static str, Vec<usize>>, k: &str| s.remove(k).unwrap_or_default();
         /* --- tập đối tượng theo handle --- */
         let mut maxh = 0u64;
@@ -413,7 +413,7 @@ impl<'a> Writer<'a> {
         self.cls = vec![Cls { dxf: "ACDBDICTIONARYWDFLT", cpp: "AcDbDictionaryWithDefault", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "ACDBPLACEHOLDER", cpp: "AcDbPlaceHolder", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "LAYOUT", cpp: "AcDbLayout", app: None, item: 0x1f3, pfl: 0, n: 0 }];
         if n_wipe > 0 { self.cls.push(Cls { dxf: "WIPEOUT", cpp: "AcDbWipeout", app: Some(WIPE_APP), item: 0x1f2, pfl: 127, n: n_wipe }); self.cls.push(Cls { dxf: "WIPEOUTVARIABLES", cpp: "AcDbWipeoutVariables", app: Some(WIPE_APP), item: 0x1f3, pfl: 0, n: 1 }); }
         for (dxf, cpp, app, item, pfl) in [("IMAGEDEF", "AcDbRasterImageDef", "ISM", 0x1f3, 0), ("IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", "ISM", 0x1f3, 1), ("RASTERVARIABLES", "AcDbRasterVariables", "ISM", 0x1f3, 0), ("IMAGE", "AcDbRasterImage", "ISM", 0x1f2, 2175),
-            ("PDFDEFINITION", "AcDbPdfDefinition", "ObjectDBX Classes", 0x1f3, 1153), ("PDFUNDERLAY", "AcDbPdfReference", "ObjectDBX Classes", 0x1f2, 4095), ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025)] {
+            ("PDFDEFINITION", "AcDbPdfDefinition", "ObjectDBX Classes", 0x1f3, 1153), ("PDFUNDERLAY", "AcDbPdfReference", "ObjectDBX Classes", 0x1f2, 4095), ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025), ("MATERIAL", "AcDbMaterial", "ObjectDBX Classes", 0x1f3, 1153), ("VISUALSTYLE", "AcDbVisualStyle", "ObjectDBX Classes", 0x1f3, 4095)] {
             let n = self.all.values().filter(|&&i| self.recs[i].ty == dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: Some(app), item, pfl, n }); }
         }
         { let n = self.all.values().filter(|&&i| self.recs[i].ty == "PLOTSETTINGS").count() as u32; if n > 0 { self.cls.push(Cls { dxf: "PLOTSETTINGS", cpp: "AcDbPlotSettings", app: None, item: 0x1f3, pfl: 0, n }); } }
@@ -564,7 +564,8 @@ impl<'a> Writer<'a> {
         d.bd(r.n(48, 1.0));
         let lt = r.s(6, "BYLAYER").to_uppercase(); let lf = if lt == "BYLAYER" { 0 } else if lt == "BYBLOCK" { 1 } else if lt == "CONTINUOUS" { 2 } else if self.ltype_h.get(&lt).copied().unwrap_or(0) != 0 { 3 } else { 0 };
         let ph = r.hx(390); let pf = if ph != 0 { 3 } else if r.n(380, 0.0) == 1.0 { 2 } else if r.n(380, 0.0) == 2.0 { 1 } else { 0 }; // kiểu nét in theo tên
-        d.bb(lf); if vv >= 21 { d.bb(0); d.rc(0); } d.bb(pf);
+        let mh = if vv >= 21 { r.hx(347) } else { 0 };
+        d.bb(lf); if vv >= 21 { d.bb(if mh != 0 { 3 } else { 0 }); d.rc(0); } d.bb(pf);
         if vv >= 24 { d.b(0); d.b(0); d.b(0); }
         d.bsf(r.n(60, 0.0)); d.rc(lw_idx(if r.has(370) { r.n(370, 0.0) } else { -1.0 }));
         let mut hw = BW::new();
@@ -573,7 +574,7 @@ impl<'a> Writer<'a> {
         if vv < 18 || r.xdict != 0 { hw.h(3, r.xdict); }
         if !nolinks { hw.rel(rh, ctx.prev); hw.rel(rh, ctx.next); }
         hw.h(5, self.layer_h.get(&r.s(8, "0").to_uppercase()).copied().filter(|&x| x != 0).or_else(|| self.layer_h.get("0").copied()).unwrap_or(0));
-        if lf == 3 { hw.h(5, self.ltype_h[&lt]); } if pf == 3 { hw.h(5, ph); }
+        if lf == 3 { hw.h(5, self.ltype_h[&lt]); } if mh != 0 { hw.h(5, mh); } if pf == 3 { hw.h(5, ph); }
         (d, hw)
     }
     fn table_start(&self, ty: u32, r: &Rec, name: Option<String>) -> BW {
@@ -777,7 +778,7 @@ impl<'a> Writer<'a> {
                 for h in &frz { hw.h(5, *h); }
                 let clip = r.hx(340); hw.h(5, if self.all.contains_key(&clip) { clip } else { 0 });
                 if vv < 18 { hw.h(5, 0); } hw.h(5, 0); hw.h(5, 0);
-                if vv >= 21 { hw.h(4, 0); hw.h(5, 0); hw.h(4, 0); hw.h(3, 0); }
+                if vv >= 21 { hw.h(4, 0); hw.h(5, r.hx(348)); hw.h(4, 0); hw.h(3, 0); }
             }
             "HATCH" => self.hatch(d, r, hw),
             "REGION" => {
@@ -952,7 +953,7 @@ impl<'a> Writer<'a> {
             let plot = if r.fv(290).is_none() { 1.0 } else { r.n(290, 0.0) };
             d.bs(((f70 & 1 != 0) as i32) | (if off { 2 } else { 0 }) | (if f70 & 2 != 0 { 4 } else { 0 }) | (if f70 & 4 != 0 { 8 } else { 0 }) | (if truthy(plot) != 0 { 16 } else { 0 }) | ((lw_idx(if r.has(370) { r.n(370, 0.0) } else { -3.0 }) as i32) << 5));
             d.cmc(ti32(col), r.fv(420).map(|v| ti32(pint(v, 10)) & 0xffffff));
-            let mut hw = self.obj_handles(Some(r), Some(self.ctl("LAYER"))); hw.h(5, self.xdep(r)); hw.h(5, r.hx(390)); if vv >= 21 { hw.h(5, 0); }
+            let mut hw = self.obj_handles(Some(r), Some(self.ctl("LAYER"))); hw.h(5, self.xdep(r)); hw.h(5, r.hx(390)); if vv >= 21 { hw.h(5, r.hx(347)); }
             hw.h(5, self.ltype_h.get(&r.s(6, "Continuous").to_uppercase()).copied().filter(|&x| x != 0).or(self.lt_cont).unwrap_or(0)); if vv >= 27 { hw.h(5, 0); }
             let h = r.h(); self.pack(h, d, hw);
         }
@@ -1069,6 +1070,8 @@ impl<'a> Writer<'a> {
                 let mut d = self.obj_start(self.class_num["RASTERVARIABLES"], Some(r), h); d.blf(r.n(90, 0.0)); d.bsf(r.n(70, 1.0)); d.bsf(r.n(71, 1.0)); d.bsf(r.n(72, 5.0)); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "MLEADERSTYLE" {
                 let mut d = self.obj_start(self.class_num["MLEADERSTYLE"], Some(r), h); let mut hw = self.obj_handles(Some(r), None); enc_mlstyle(&mut d, &mut hw, r, vv); self.pack(h, d, hw);
+            } else if ty == "MATERIAL" || ty == "VISUALSTYLE" {
+                let mut d = self.obj_start(self.class_num[if ty == "MATERIAL" { "MATERIAL" } else { "VISUALSTYLE" }], Some(r), h); if ty == "MATERIAL" { enc_material(&mut d, r, vv); } else { enc_vstyle(&mut d, r); } let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "DICTIONARYVAR" {
                 let mut d = self.obj_start(self.class_num["DICTIONARYVAR"], Some(r), h); d.rc(tu32(r.n(280, 0.0))); d.t(&r.s(1, "")); let hw = self.obj_handles(Some(r), None); self.pack(h, d, hw);
             } else if ty == "WIPEOUTVARIABLES" {
@@ -1129,19 +1132,20 @@ impl<'a> Writer<'a> {
         hw.bd(412148564080.0); hw.bd(1.0); hw.bd(1.0); hw.bd(1.0); hw.t("m"); hw.t(""); hw.t(""); hw.t(""); hw.bl(0); hw.bl(0);
         if vv < 18 { H!(5, 0); }
         let tile = self.hv_n("$TILEMODE", 70, 1.0);
-        let mut fl: Vec<u32> = vec![1, 1, 0, 0, 1, truthy(self.hv_n("$FILLMODE", 70, 1.0)), 0, truthy(self.hv_n("$PSLTSCALE", 70, 1.0)), 0]; if vv >= 18 { fl.push(0); } fl.extend_from_slice(&[1, 0, 0, if self.hv_n("$SPLFRAME", 70, 0.0) != 0.0 { 1 } else { 0 }, if self.hv_n("$MIRRTEXT", 70, 0.0) != 0.0 { 1 } else { 0 }, 1]);
+        let b70 = |k: &str, v: f64| truthy(self.hv_n(k, 70, v));
+        let mut fl: Vec<u32> = vec![1, 1, b70("$PLINEGEN", 0.0), b70("$ORTHOMODE", 0.0), b70("$REGENMODE", 1.0), b70("$FILLMODE", 1.0), b70("$QTEXTMODE", 0.0), b70("$PSLTSCALE", 1.0), b70("$LIMCHECK", 0.0)]; if vv >= 18 { fl.push(0); } fl.extend_from_slice(&[1, b70("$SKPOLY", 0.0), b70("$ANGDIR", 0.0), if self.hv_n("$SPLFRAME", 70, 0.0) != 0.0 { 1 } else { 0 }, if self.hv_n("$MIRRTEXT", 70, 0.0) != 0.0 { 1 } else { 0 }, 1]);
         // PSLTSCALE: JS ghi hw.b(x) với x là số → b() chỉ xét khác 0
         for x in fl { hw.b(x); }
-        hw.b(truthy(tile)); hw.b(0); hw.b(1); hw.b(0); hw.b(0);
-        hw.bs(1); hw.bs(3020); hw.bsf(self.hv_n("$LUNITS", 70, 2.0)); hw.bsf(self.hv_n("$LUPREC", 70, 4.0)); hw.bs(0); hw.bs(0); hw.bsf(self.hv_n("$ATTMODE", 70, 1.0)); hw.bs(0);
+        hw.b(truthy(tile)); hw.b(0); hw.b(b70("$VISRETAIN", 1.0)); hw.b(b70("$DISPSILH", 0.0)); hw.b(0);
+        hw.bs(1); hw.bs(3020); hw.bsf(self.hv_n("$LUNITS", 70, 2.0)); hw.bsf(self.hv_n("$LUPREC", 70, 4.0)); hw.bsf(self.hv_n("$AUNITS", 70, 0.0)); hw.bsf(self.hv_n("$AUPREC", 70, 0.0)); hw.bsf(self.hv_n("$ATTMODE", 70, 1.0)); hw.bsf(self.hv_n("$PDMODE", 70, 0.0));
         if vv >= 18 { hw.bl(0); hw.bl(0); hw.bl(0); }
-        for _ in 0..5 { hw.bs(0); }
-        for x in [8, 6, 6, 6, 6, 6, 6, 3, 70, 0, 64, 4, 0, 50] { hw.bs(x); }
-        hw.bd(self.hv_n("$LTSCALE", 40, 1.0)); hw.bd(self.hv_n("$TEXTSIZE", 40, 2.5)); hw.bd(0.05); hw.bd(0.1); for _ in 0..5 { hw.bd(0.0); }
-        for _ in 0..5 { hw.bd(0.0); }
-        hw.bd(0.0); hw.bd(0.0); hw.bd(0.0); hw.bd(0.0); hw.bd(0.5); hw.bd(1.0); hw.bd(1.0); hw.t(".");
+        for (k, v) in [("$USERI1", 0), ("$USERI2", 0), ("$USERI3", 0), ("$USERI4", 0), ("$USERI5", 0), ("$SPLINESEGS", 8), ("$SURFU", 6), ("$SURFV", 6), ("$SURFTYPE", 6), ("$SURFTAB1", 6), ("$SURFTAB2", 6), ("$SPLINETYPE", 6), ("$SHADEDGE", 3), ("$SHADEDIF", 70), ("$UNITMODE", 0), ("$MAXACTVP", 64), ("$ISOLINES", 4), ("$CMLJUST", 0)] { hw.bsf(self.hv_n(k, 70, v as f64)); }
+        hw.bs(50);
+        hw.bd(self.hv_n("$LTSCALE", 40, 1.0)); hw.bd(self.hv_n("$TEXTSIZE", 40, 2.5)); for (k, v) in [("$TRACEWID", 0.05), ("$SKETCHINC", 0.1), ("$FILLETRAD", 0.0), ("$THICKNESS", 0.0)] { hw.bd(self.hv_n(k, 40, v)); } hw.bd(self.hv_n("$ANGBASE", 50, 0.0) * D2R);
+        for (k, v) in [("$PDSIZE", 0.0), ("$PLINEWID", 0.0), ("$USERR1", 0.0), ("$USERR2", 0.0), ("$USERR3", 0.0), ("$USERR4", 0.0), ("$USERR5", 0.0), ("$CHAMFERA", 0.0), ("$CHAMFERB", 0.0), ("$CHAMFERC", 0.0), ("$CHAMFERD", 0.0), ("$FACETRES", 0.5), ("$CMLSCALE", 1.0), ("$CELTSCALE", 1.0)] { hw.bd(self.hv_n(k, 40, v)); } hw.t(".");
         let (jd, jm) = (self.o.jday as i32, self.o.jms as i32);
-        hw.bl(jd); hw.bl(jm); hw.bl(jd); hw.bl(jm); if vv >= 18 { hw.bl(0); hw.bl(0); hw.bl(0); } hw.bl(0); hw.bl(0); hw.bl(0); hw.bl(0);
+        let (cd, cm) = self.days("$TDUCREATE").unwrap_or((jd, jm)); let (td, tm) = self.days("$TDINDWG").unwrap_or((0, 0));
+        hw.bl(cd); hw.bl(cm); hw.bl(jd); hw.bl(jm); if vv >= 18 { hw.bl(0); hw.bl(0); hw.bl(0); } hw.bl(td); hw.bl(tm); hw.bl(0); hw.bl(0);
         hw.cmc(ti32(self.hv_n("$CECOLOR", 62, 256.0)), None);
         let seed_at = hw.pos; hw.h(0, 0xffffff);
         let clayer = self.hv_s("$CLAYER", 8, "0").to_uppercase(); let tst = self.hv_s("$TEXTSTYLE", 7, "Standard").to_uppercase(); let cel = self.hv_s("$CELTYPE", 6, "ByLayer").to_uppercase();
@@ -1161,7 +1165,7 @@ impl<'a> Writer<'a> {
         hw.bd3(Z3); hw.bd3(X3); hw.bd3(Y3); H!(5, 0); H!(5, 0); hw.bs(0); H!(5, 0); for _ in 0..6 { hw.bd3(Z3); }
         // không gian mô hình
         let ib = p3h(self, "$INSBASE", Z3); let emin = p3h(self, "$EXTMIN", Z3); let emax = p3h(self, "$EXTMAX", Z3); let lmin = p3h(self, "$LIMMIN", Z3); let lmax = p3h(self, "$LIMMAX", a3);
-        hw.bd3(ib); hw.bd3(emin); hw.bd3(emax); hw.rd2(lmin); hw.rd2(lmax); hw.bd(0.0);
+        hw.bd3(ib); hw.bd3(emin); hw.bd3(emax); hw.rd2(lmin); hw.rd2(lmax); hw.bd(self.hv_n("$ELEVATION", 40, 0.0));
         hw.bd3(Z3); hw.bd3(X3); hw.bd3(Y3); H!(5, 0); H!(5, 0); hw.bs(0); H!(5, 0); for _ in 0..6 { hw.bd3(Z3); }
         dim_vars(&mut hw, &dim_cur);
         H!(5, self.style_h.get("STANDARD").copied().unwrap_or(0)); H!(5, dcur_r.map(|i| self.recs[i].hx(341)).unwrap_or(0));
@@ -1169,13 +1173,13 @@ impl<'a> Writer<'a> {
         if vv >= 21 { H!(5, 0); H!(5, 0); H!(5, 0); } hw.bsf(dim_cur.g("DIMLWD")); hw.bsf(dim_cur.g("DIMLWE"));
         for t in ["BLOCK_RECORD", "LAYER", "STYLE", "LTYPE", "VIEW", "UCS", "VPORT", "APPID", "DIMSTYLE"] { let c = self.ctl(t); H!(3, c); } if vv < 18 { H!(3, self.vx_ctl); }
         H!(5, self.node_item("ACAD_GROUP")); H!(5, self.node_item("ACAD_MLINESTYLE")); H!(3, self.nod.map(|i| self.recs[i].h()).unwrap_or(0));
-        hw.bs(1); hw.bs(70); hw.t(""); hw.t("");
+        hw.bs(1); hw.bs(70); let hl = self.hv_s("$HYPERLINKBASE", 1, ""); hw.t(&hl); hw.t("");
         H!(5, self.node_item("ACAD_LAYOUT")); H!(5, self.node_item("ACAD_PLOTSETTINGS")); H!(5, self.node_item("ACAD_PLOTSTYLENAME"));
         if vv >= 18 { H!(5, self.node_item("ACAD_MATERIAL")); H!(5, self.node_item("ACAD_COLOR")); }
         if vv >= 21 { H!(5, self.node_item("ACAD_VISUALSTYLE")); } if vv >= 27 { H!(5, 0); }
         let cps = hn(parse_int(&self.hv_s("$CEPSNID", 390, "0"), 16)); let cpt = match self.hv_n("$CEPSNTYPE", 380, 0.0) as i32 { 3 if cps != 0 => 3, 1 => 1, 2 => 2, _ => 0 };
-        hw.bl(if self.hv_n("$PSTYLEMODE", 290, 1.0) == 0.0 { 0x0a1d } else { 0x2a1d }); hw.bsf(self.hv_n("$INSUNITS", 70, 4.0)); hw.bs(cpt); if cpt == 3 { H!(5, cps); } let (g1, g2) = (self.o.guid1.clone(), self.o.guid2.clone()); hw.t(&g1); hw.t(&g2);
-        if vv >= 18 { hw.rc(127); hw.rc(0); hw.rc(1); hw.rc(self.hv_n("$XCLIPFRAME", 280, 0.0) as u32); hw.rc(2); hw.rc(0); hw.bs(257); hw.bs(257); hw.rc(0); hw.rc(0); hw.t(""); }
+        hw.bl(0x0800 | lw_idx(self.hv_n("$CELWEIGHT", 370, -1.0)) as i32 & 31 | (ti32(self.hv_n("$ENDCAPS", 280, 0.0)) & 3) << 5 | (ti32(self.hv_n("$JOINSTYLE", 280, 0.0)) & 3) << 7 | if self.hv_n("$LWDISPLAY", 290, 0.0) == 0.0 { 0x200 } else { 0 } | if self.hv_n("$PSTYLEMODE", 290, 1.0) == 0.0 { 0 } else { 0x2000 }); hw.bsf(self.hv_n("$INSUNITS", 70, 4.0)); hw.bs(cpt); if cpt == 3 { H!(5, cps); } let (g1, g2) = (self.o.guid1.clone(), self.o.guid2.clone()); hw.t(&g1); hw.t(&g2);
+        if vv >= 18 { hw.rc(self.hv_n("$SORTENTS", 280, 127.0) as u32); hw.rc(0); hw.rc(self.hv_n("$HIDETEXT", 280, 1.0) as u32); hw.rc(self.hv_n("$XCLIPFRAME", 280, 0.0) as u32); hw.rc(self.hv_n("$DIMASSOC", 280, 2.0) as u32); hw.rc(0); hw.bs(257); hw.bs(257); hw.rc(0); hw.rc(0); let pn = self.hv_s("$PROJECTNAME", 1, ""); hw.t(&pn); }
         H!(5, self.ps_h.unwrap_or(0)); H!(5, self.ms_h.unwrap_or(0)); H!(5, self.lt_bylayer.unwrap_or(0)); H!(5, self.lt_byblock.unwrap_or(0)); H!(5, self.lt_cont.unwrap_or(0));
         if vv >= 21 {
                 hw.b(0); hw.bl(0); hw.bl(10); hw.bd(1.0); hw.bd(2.0); hw.bd(6.0); hw.bd(2.0); hw.bd(50.0); hw.bd(0.0); hw.rc(0); hw.rc(1); hw.bd(0.25); hw.bd(4.0); hw.bd(std::f64::consts::PI / 2.0); hw.bd(std::f64::consts::PI / 2.0); hw.bd(0.0); hw.bd(0.0);
@@ -1194,7 +1198,20 @@ impl<'a> Writer<'a> {
         if vv >= 24 { let n = data.len() as u32 - 8; u32w(&mut data, 0, n); u32w(&mut data, 4, 0); } else { let n = data.len() as u32 - 4; u32w(&mut data, 0, n); }
         (data, seed)
     }
+    /// Biến ngày giờ (số ngày) → ngày, mili giây
+    fn days(&self, k: &str) -> Option<(i32, i32)> { let x = self.hv_n(k, 40, -1.0); if !(0.0..1e7).contains(&x) { return None; } let (mut d, mut m) = (x.floor(), ((x - x.floor()) * 864e5).round()); if m >= 864e5 { d += 1.0; m = 0.0; } Some((d as i32, m as i32)) }
     fn hv_n2(&self, k: &str, c: i32) -> f64 { match self.hv.get(k).and_then(|m| m.iter().rev().find(|x| x.0 == c)) { Some((_, v)) => pf(v), None => f64::NAN } }
+
+    /// Phần SummaryInfo: thuộc tính tệp
+    fn info(&self, jday: u32, jms: u32) -> Vec<u8> {
+        let mut w = BW::new(); let r7 = self.vv >= 21;
+        let tu = |w: &mut BW, s: &str| { if r7 { let u: Vec<u16> = s.encode_utf16().collect(); w.rs(u.len() as u32 + 1); for c in u { w.rs(c as u32); } w.rs(0); } else { let a = enc_ansi(s); w.rs(a.len() as u32 + 1); w.bytes(&a); w.rc(0); } };
+        for k in crate::mat::INFO { tu(&mut w, &self.hv_s(k, 1, "")); }
+        let (td, tm) = self.days("$TDINDWG").unwrap_or((0, 0)); let (cd, cm) = self.days("$TDUCREATE").unwrap_or((jday as i32, jms as i32));
+        w.rl(td as u32); w.rl(tm as u32); w.rl(cd as u32); w.rl(cm as u32); w.rl(jday); w.rl(jms);
+        let l = |k: &str| -> Vec<String> { self.hv.get(k).map(|v| v.iter().map(|x| vstr(&x.1)).collect()).unwrap_or_default() }; let (a, b) = (l("$CUSTOMPROPERTYTAG"), l("$CUSTOMPROPERTY")); let n = a.len().min(b.len());
+        w.rs(n as u32); for k in 0..n { tu(&mut w, &a[k]); tu(&mut w, &b[k]); } w.rl(0); w.rl(0); w.done()
+    }
 
     /* ================== Ghép file ================== */
     fn finish(self, hdr: Vec<u8>, seed: u64) -> Vec<u8> {
@@ -1212,7 +1229,7 @@ impl<'a> Writer<'a> {
             let mut acds: Vec<(u64, &Vec<u8>)> = if vv >= 27 { self.o.regions.iter().filter(|(h, _)| self.all.get(h).map(|&i| self.recs[i].ty == "REGION").unwrap_or(false)).map(|(h, r)| (*h, &r.sab)).collect() } else { vec![] };
             acds.sort_by_key(|x| x.0);
             let objs: Vec<(u64, &Vec<u8>)> = keys.iter().map(|k| (*k, &out[k])).collect();
-            return file18(vv, &acds, &objs, &frame(&s_hdr[0], &hdr, &s_hdr[1]), &classes, seed, jday, jms, measurement);
+            return file18(vv, &acds, &objs, &frame(&s_hdr[0], &hdr, &s_hdr[1]), &classes, seed, jday, jms, measurement, &self.info(jday, jms));
         }
         // DWG 2000
         let mut f = BW::new(); let at = |f: &BW| f.pos >> 3;
@@ -1251,7 +1268,7 @@ impl<'a> Writer<'a> {
             let mut o = s_hdr2[0].clone(); o.extend_from_slice(&body); o.push((c2 & 0xff) as u8); o.push((c2 >> 8) as u8); o.extend_from_slice(&[0u8; 8]); o.extend_from_slice(&s_hdr2[1]);
             o
         };
-        let h2len = h2(0).len(); let tpl_at = h2_at + h2len;
+        let tpl_at = h2_at + h2(h2_at + h2(0).len()).len(); // địa chỉ khác 0 dài hơn 4 byte
         f.bytes(&h2(tpl_at));
         f.rs(0); f.rs(measurement);
         let mut u = f.done();
@@ -1365,7 +1382,7 @@ fn acds_section(list: &[(u64, &Vec<u8>)]) -> Vec<u8> {
 struct Sec { name: &'static str, data: Vec<u8>, comp: u32, max: usize, id: u32, empty: bool, pages: Vec<(u32, u32, usize)> }
 /// Ghép các phần thành file 2004+: trang dữ liệu (đầu 32 byte mã hoá), bản đồ phần, bản đồ trang, đầu file mã hoá
 #[allow(clippy::too_many_arguments)]
-fn file18(vv: u32, acds: &[(u64, &Vec<u8>)], objs: &[(u64, &Vec<u8>)], header: &[u8], classes: &[u8], seed: u64, jday: u32, jms: u32, measurement: u32) -> Vec<u8> {
+fn file18(vv: u32, acds: &[(u64, &Vec<u8>)], objs: &[(u64, &Vec<u8>)], header: &[u8], classes: &[u8], seed: u64, jday: u32, jms: u32, measurement: u32, info: &[u8]) -> Vec<u8> {
     let v32 = vv >= 32; let r7 = vv >= 21;
     let r10 = vv >= 24; // phần ObjFreeSpace đổi dạng từ 2010
     let vs = match vv { 24 => "AC1024", 27 => "AC1027", 32 => "AC1032", _ => "AC1018" };
@@ -1373,7 +1390,7 @@ fn file18(vv: u32, acds: &[(u64, &Vec<u8>)], objs: &[(u64, &Vec<u8>)], header: &
     let tu = |w: &mut BW, s: &str| { if r7 { let u: Vec<u16> = s.encode_utf16().collect(); w.rs(u.len() as u32 + 1); for c in u { w.rs(c as u32); } w.rs(0); } else { let a = enc_ansi(s); w.rs(a.len() as u32 + 1); w.bytes(&a); w.rc(0); } };
     let mut ss: Vec<Sec> = Vec::new();
     let sec = |ss: &mut Vec<Sec>, name: &'static str, data: Vec<u8>, comp: u32| ss.push(Sec { name, data, comp, max: 0x7400, id: 0, empty: false, pages: vec![] });
-    { let mut w = BW::new(); for _ in 0..8 { tu(&mut w, ""); } w.rl(0); w.rl(0); w.rl(jday); w.rl(jms); w.rl(jday); w.rl(jms); w.rs(0); w.rl(0); w.rl(0); sec(&mut ss, "AcDb:SummaryInfo", w.done(), 1); }
+    sec(&mut ss, "AcDb:SummaryInfo", info.to_vec(), 1);
     { let mut w = BW::new(); w.bytes(&sent("1f256d07d43628289d57ca3f9d44102b")); w.rl(1); w.rc(0); w.bytes(&sent("e0da92f82bc9d7d762a835c062bbefd4")); sec(&mut ss, "AcDb:Preview", w.done(), 1); }
     { let mut w = BW::new(); let xml = "<ProductInformation name =\"CADIQQ 2D\" build_version=\"1.0\" registry_version=\"1.0\" install_id_string=\"CADIQQ\" registry_localeID=\"1033\"/>";
       if r7 { w.rl(2); tu(&mut w, "AppInfoDataList"); w.rl(3); for _ in 0..16 { w.rc(0); } tu(&mut w, "CADIQQ 2D"); for _ in 0..16 { w.rc(0); } tu(&mut w, "This file was last saved by CADIQQ 2D."); for _ in 0..16 { w.rc(0); } tu(&mut w, xml); }
@@ -1511,6 +1528,29 @@ const DYN_CLS: [(&str, &str); 47] = [("BREAKDATA", "AcDbBreakData"), ("SPATIAL_F
 /// cờ proxy của lớp (như AutoCAD ghi)
 /// Màu dạng số nguyên 32 bit (MULTILEADER) → CMC
 fn cmc_raw(d: &mut BW, v: f64) { let u = v as i64 as u32; if ver() >= 18 { d.bs(0); d.bl(u as i32); d.rc(0); } else { d.bs(match u >> 24 { 0xc0 => 256, 0xc1 => 0, _ => (u & 0xff) as i32 }); } }
+/// Vật liệu: thứ tự trường ở mat.rs; mã thiếu lấy giá trị mặc định của AutoCAD
+fn enc_material(d: &mut BW, r: &Rec, vv: u32) {
+    use crate::mat::{F, MAT};
+    for f in MAT { match *f {
+        F::T(c) => d.t(&r.s(c, "")),
+        F::C([a, b, c]) => { let m = tu32(r.n(a, 0.0)); d.rc(m); d.bd(r.n(b, 1.0)); if m == 1 { d.bl(r.n(c, 0.0) as i64 as i32); } }
+        F::M([b, pj, tl, at, mx, src, file]) => {
+            d.bd(r.n(b, 1.0)); for c in [pj, tl, at] { d.rc(tu32(r.n(c, 1.0))); } let m = r.all(mx); for k in 0..16 { d.bd(if m.len() == 16 { js_number(m[k]) } else if k % 5 == 0 { 1.0 } else { 0.0 }); }
+            let s = tu32(r.n(src, if src == 273 { 0.0 } else { 1.0 })).min(1); d.rc(s); if s == 1 { d.t(&r.s(file, "")); }
+        }
+        F::D(c, v) => d.bd(if c > 0 { r.n(c, v) } else { let at = r.body.iter().position(|x| x.0 == 148).unwrap_or(r.body.len()); r.body[at..].iter().find(|x| x.0 == -c).map(|x| or0(js_number(&x.1))).unwrap_or(v) }), // mã 90 thứ hai: tự phát sáng
+        F::L(c, v) => d.blf(if c > 0 { r.n(c, v) } else { v }),
+        F::New => if vv < 21 { return; }
+    } }
+}
+/// Kiểu hiển thị (từ 2013): đi theo thứ tự các cặp mã
+fn enc_vstyle(d: &mut BW, r: &Rec) {
+    let mut n70 = 0; for (i, (c, v)) in r.body.iter().enumerate() { let x = || or0(js_number(v)); match *c {
+        1 | 2 => d.t(&vstr(v)), 70 => { n70 += 1; if n70 == 1 { d.blf(x()); } } 177 => d.bs(2), 176 => d.bsf(x()), 290 | 291 => d.b(truthy(x())), 90 => d.bl(x() as i64 as i32), 40 => d.bd(x()),
+        62 => { let t = r.body.get(i + 1).filter(|q| q.0 == 420).map(|q| js_number(&q.1) as i64 as u32 & 0xffffff); let n = ti32(x()); cmc_raw(d, match (t, n) { (Some(t), _) => 0xc2000000u32 | t, (_, 256) => 0xc0000000, (_, 0) => 0xc1000000, (_, 257) => 0xc8000000, _ => 0xc3000000 | (n as u32 & 0xff) } as f64); }
+        _ => {}
+    } }
+}
 const CBYB: f64 = -1056964608.0;
 /// Kiểu đường dẫn nhiều nhánh: thứ tự trường như bộ đọc ở mlead.rs
 fn enc_mlstyle(d: &mut BW, hw: &mut BW, r: &Rec, vv: u32) {

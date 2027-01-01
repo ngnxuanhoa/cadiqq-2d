@@ -22,7 +22,7 @@ fn cut(t: &str) -> Vec<&str> {
     let (b, mut out, mut a) = (t.as_bytes(), Vec::new(), 0);
     while b.len() - a > MAXL {
         let (mut i, mut e) = (a, a);
-        while i < b.len() { let n = if b[i] == b'\\' { if b[i + 1..].starts_with(b"U+") { 7 } else { 2 } } else { 1 }; if i + n - a > MAXL { break; } i += n; if i >= b.len() || b[i] < 0x80 || b[i] >= 0xc0 { e = i.min(b.len()); } }
+        while i < b.len() { let n = if b[i] == b'\\' { if b[i + 1..].starts_with(b"U+") { 7 } else { 2 } } else if b[i] == b'^' && i + 1 < b.len() && b[i + 1].is_ascii() { 2 } else { 1 }; if i + n - a > MAXL { break; } i += n; if i >= b.len() || b[i] < 0x80 || b[i] >= 0xc0 { e = i.min(b.len()); } }
         if e <= a || !t.is_char_boundary(e) { e = a + MAXL; while !t.is_char_boundary(e) { e -= 1; } }
         out.push(&t[a..e]); a = e;
     }
@@ -37,7 +37,7 @@ impl Old<'_> {
         match (ty, sub, c) {
             (_, "AcDbEntity", 420 | 430 | 440) | ("LAYER" | "MLINESTYLE", _, 420 | 430 | 440) => 18,
             ("LAYER", _, 347) => 21, ("LAYER", _, 348) => 32,
-            ("CLASS", _, 91) => 18,
+            ("CLASS", _, 91) => 18, ("MATERIAL", _, 93 | 94 | 148 | 468) => 21,
             (_, "AcDbPlotSettings", 76..=78) => 18,
             ("BLOCK_RECORD", "AcDbBlockTableRecord", 70 | 280 | 281) => 21,
             ("DIMENSION", "AcDbDimension", 280) => 24, ("DIMENSION", "AcDbDimension", 73..=75) => 21,
@@ -66,7 +66,7 @@ impl Old<'_> {
                 match x {
                     "$ACADVER" => { self.line(9, x); self.line(1, match v { 15 => "AC1015", 18 => "AC1018", 21 => "AC1021", 24 => "AC1024", _ => "AC1027" }); }
                     "$ACADMAINTVER" => { self.line(9, x); self.line(70, match v { 15 => "6", 18 => "0", 21 => "25", 24 => "6", _ => "105" }); }
-                    "$XCLIPFRAME" if v < 18 => {}
+                    "$XCLIPFRAME" | "$SORTENTS" | "$HIDETEXT" | "$DIMASSOC" | "$PROJECTNAME" | "$TITLE" | "$SUBJECT" | "$AUTHOR" | "$KEYWORDS" | "$COMMENTS" | "$REVISIONNUMBER" | "$HYPERLINKBASE" | "$CUSTOMPROPERTYTAG" | "$CUSTOMPROPERTY" if v < 18 => {}
                     "$XCLIPFRAME" if v < 24 => { self.line(9, x); self.line(290, if k + 1 < e && t(k + 1).trim() != "0" { "1" } else { "0" }); }
                     _ => for q in k..e { self.put(rec[q].0, t(q)); }
                 }
@@ -102,7 +102,7 @@ impl Sink for Old<'_> {
         match v {
             P::R(x) => num(x, s),
             P::I(x) => if x.is_finite() && x.abs() < 1e21 { int_str(x, s) } else { s.push_str(&crate::dwgw::js_str(x)) },
-            P::W(w) => for c in char::decode_utf16(w.iter().copied()) { s.push(c.unwrap_or('\u{FFFD}')); },
+            P::W(w) => crate::dxfw::caret(w, s),
             P::C(w) => for c in char::decode_utf16(w.iter().copied()) { let c = c.unwrap_or('\u{FFFD}'); s.push(if (c as u32) < 32 { ' ' } else { c }); },
             P::A(w) => s.push_str(w),
             P::H(h) => { let _ = write!(s, "{:X}", h as u64); }

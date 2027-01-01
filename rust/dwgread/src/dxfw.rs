@@ -46,6 +46,12 @@ pub fn num(v: f64, o: &mut String) {
     if o.ends_with('.') { o.push('0'); }
 }
 
+/// Chữ ra DXF: ký tự điều khiển thành ^I, ^J, ^M… như AutoCAD (xuống dòng thật trong MTEXT, XDATA sẽ làm hỏng tệp); dấu ^ đứng trước chữ hoa, dấu cách hay cuối dòng thì thêm dấu cách
+pub(crate) fn caret(s: &[u16], o: &mut String) {
+    let mut it = char::decode_utf16(s.iter().copied()).map(|c| c.unwrap_or('\u{FFFD}')).peekable();
+    while let Some(c) = it.next() { if (c as u32) < 32 { o.push('^'); o.push((c as u8 + 64) as char); } else { o.push(c); if c == '^' && it.peek().map_or(true, |n| matches!(*n, '@'..='_' | ' ')) { o.push(' '); } } }
+}
+
 struct Out<'a> { o: &'a mut Vec<u8>, l: String }
 impl Out<'_> { fn end(&mut self) { self.o.extend_from_slice(self.l.as_bytes()); self.o.extend_from_slice(b"\r\n"); self.l.clear(); } }
 impl Sink for Out<'_> {
@@ -54,7 +60,7 @@ impl Sink for Out<'_> {
         match v {
             P::R(x) => num(x, &mut self.l),
             P::I(x) => if x.is_finite() && x.abs() < 1e21 { int_str(x, &mut self.l) } else { self.l.push_str(&crate::dwgw::js_str(x)) },
-            P::W(s) => for c in char::decode_utf16(s.iter().copied()) { self.l.push(c.unwrap_or('\u{FFFD}')); },
+            P::W(s) => caret(s, &mut self.l),
             P::C(s) => for c in char::decode_utf16(s.iter().copied()) { let c = c.unwrap_or('\u{FFFD}'); self.l.push(if (c as u32) < 32 { ' ' } else { c }); },
             P::A(s) => self.l.push_str(s),
             P::H(h) => { let _ = write!(self.l, "{:X}", h as u64); }

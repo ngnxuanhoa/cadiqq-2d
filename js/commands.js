@@ -3378,7 +3378,7 @@
   def('MATCHPROP', ['MA'], 'Sao chép thuộc tính', function* (cad) {
     const r = yield ENT('Chọn đối tượng nguồn:'); if (!r) return; const src = r.e;
     const ids = editableIds(cad, (yield S('Chọn đối tượng đích', { noPre: true })) || []); if (!ids.length) return;
-    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (src.tr != null) e.tr = src.tr; else delete e.tr; if (src.pst) e.pst = src.pst; else delete e.pst; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (src.type === 'hatch') CAD.Hatch.matchTo(src, [e], cad.doc); if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
+    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (src.tr != null) e.tr = src.tr; else delete e.tr; if (src.pst) e.pst = src.pst; else delete e.pst; if (src.mat) e.mat = src.mat; else delete e.mat; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (src.type === 'hatch') CAD.Hatch.matchTo(src, [e], cad.doc); if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
   });
 
   /* ================= TRUY VẤN ================= */
@@ -3455,6 +3455,7 @@
     cad.view.zoomBox(V.world(V.frame(v)), 0); if (v.tw) cad.print(CAD.t(`Khung nhìn "${v.n}" xoay ${G.fmt(G.deg(v.tw), 2)}°: trên màn hình hiện không xoay, khi in thì xoay đúng.`)); return true;
   };
   def('VIEW', ['V', 'NAMEDVIEWS', 'KHUNGNHIN'], 'Khung nhìn đặt tên: lưu, mở lại, đổi tên, xoá; dùng làm vùng in', function* (cad) { if (cad.ui && cad.ui.viewManager) cad.ui.viewManager(); });
+  def('DWGPROPS', ['PROPS', 'THUOCTINHTEP'], 'Thuộc tính tệp: tiêu đề, tác giả, từ khoá, ghi chú, thuộc tính riêng', function* (cad) { if (cad.ui && cad.ui.docProps) cad.ui.docProps(); });
   def('-VIEW', ['-V'], 'Khung nhìn đặt tên bằng dòng lệnh', function* (cad) {
     const d = cad.doc, V = CAD.Views, ps = () => !!d.curLayout() && !d.vpId, k = yield K('Khung nhìn', ['?', 'Delete', 'Rename', 'Restore', 'Save', 'Window'], { def: 'Save' }); if (!k) return;
     if (k === '?') { const L = [...V.list(d, false), ...V.list(d, true)]; cad.print(L.length ? L.map((v) => `   "${v.n}"  ${v.ps ? CAD.t('tờ giấy') : 'Model'}  ${G.fmt(v.w, cad.prec)} × ${G.fmt(v.h, cad.prec)}`).join('\n') : 'Bản vẽ chưa có khung nhìn đặt tên.'); return; }

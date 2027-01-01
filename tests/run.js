@@ -2353,7 +2353,7 @@ console.log('— CHUỖI KÍCH THƯỚC (STACK-UP)');
     const fix = () => { CAD.DWG.FIX_NOW = Date.UTC(2026, 0, 2, 3, 4, 5); let sd = 7; CAD.DWG.FIX_RAND = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; }; };
     const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
     for (const f of ['sample.dxf', 'sample_r2000.dwg', 'sample_r2013.dwg', 'sample_r2018.dwg']) {
-      const dd = load(fs.readFileSync(path.join(dir, f))).d; delete dd.mls; // bản ghi JS cũ không biết MLEADERSTYLE
+      const dd = load(fs.readFileSync(path.join(dir, f))).d; delete dd.mls; delete dd.keep; // bộ ghi JS cũ không biết MLEADERSTYLE, biến và thuộc tính tệp giữ nguyên
       for (const v of ['AC1015', 'AC1018', 'AC1024', 'AC1027', 'AC1032']) { fix(); const a = jsDwg(dd, v); fix(); const b = rsDwg(dd, v); ok(eq(a, b), `DWG Rust = JS từng byte: ${f} ${v}`); }
     }
     for (const v of ['AC1015', 'AC1024']) { fix(); const a = jsDwg(d1, v); fix(); ok(eq(a, rsDwg(d1, v)), `DWG Rust = JS từng byte: chữ Unicode, màu thật ${v}`); }
@@ -2403,7 +2403,8 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
     ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
     if (b) { // phần chỉ bộ đọc Rust có: bảng kiểu/nhóm thô, tên kiểu hiện hành, tên kiểu của kích thước
       delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.header.$CMLEADERSTYLE; delete b.header.$MEASUREMENT; delete b.dwg.hv.INSBASE; delete b.dwg.hv.PSTYLEMODE; delete b.dwg.hv.CEPSNTYPE; delete b.xrefs;
-      for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION' || r.type === 'LEADER') r.g = r.g.filter((x) => x[0] !== 3);
+      for (const k of [...Object.keys(CAD.Keep.HV), 'LIMMIN', 'LIMMAX', 'PROJECTNAME', 'HYPERLINKBASE']) { delete b.header['$' + k]; delete b.dwg.hv[k]; } for (const [, k] of CAD.Keep.INFO) delete b.header[k]; for (const k of ['$LASTSAVEDBY', '$CUSTOMPROPERTYTAG', '$CUSTOMPROPERTY']) delete b.header[k];
+      for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION' || r.type === 'LEADER') r.g = r.g.filter((x) => x[0] !== 3); else if (r.type === 'VIEWPORT') r.g = r.g.filter((x) => x[0] !== 348);
     }
     ok(b && canon(a) === canon(b), name + ': Rust và JS cho kết quả giống hệt');
   };
@@ -7303,6 +7304,41 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const r = E.regionEnt([ell.pts]), g = E.grips(r); ok(g.length === 1 && Math.abs(g[0].x - 3.875) < 1e-9, 'nắm của vùng ở trọng tâm'); const m = E.clone(r), q = E.moveGrip(m, 0, P(13.875, 3.875)) || m; ok(Math.abs(E.bbox(q).minx - 10) < 1e-9, 'kéo nắm: dời vùng theo trọng tâm'); }
     { const d = new CAD.Doc(); d.add({ ...B0, ...ell }); const v = { scale: 10, bb: (e) => E.bbox(e, d), toWorld: (x, y) => P(x / 10, y / 10) }, o = { cens: [], memo: [] }, M = new Set(['gce', 'end']); CAD.Snap.find(v, d, P(70, 0), M, null, 8, o); ok(o.cens.length === 1 && o.cens[0].gce, 'rê qua đường bao: nhớ tâm hình học'); const s = CAD.Snap.find(v, d, P(36, 36), M, null, 8, { memo: o.cens }); ok(s && s.type === 'gce' && near2(s.pt.x, 3.875, 1e-9), 'bắt được tâm hình học ở giữa hình'); ok(!CAD.Snap.find(v, d, P(36, 36), new Set(['cen']), null, 8, { memo: o.cens }), 'tắt chế độ tâm hình học thì không bắt'); }
     { const d = new CAD.Doc(); const ad = (e) => d.add({ ...B0, ...E.clone(e) }); ad(ell); ad({ type: 'circle', c: P(50, 50), r: 2 }); ad({ type: 'pline', closed: false, pts: [P(120, 0), P(130, 0), P(130, 10)] }); const pk = (i, x, y) => ({ e: d.model[i], pt: P(x, y) }), T = run(d, 'AREA', ['Add', 'Object', pk(0, 5, 0), pk(2, 125, 0), null, 'Subtract', 'Object', pk(1, 52, 50), null, P(0, 0), P(10, 0), P(3, 3), 'Undo', P(10, 10), null, null]); ok(near2(parseFloat(String(T[T.length - 1]).split('=')[1]), 64 - 4 * pi, 1e-4), `AREA cộng, trừ dồn (${T[T.length - 1]})`); ok(Math.abs(E.areaClosed(d.model[2]) - 50) < 1e-9 && Math.abs(E.areaClosed(cs) - 114.3) < 1e-9, 'AREA: đường hở tính như khép lại; spline kín trùng AutoCAD 2026 (114,3)'); }
+  }
+  // 1.6.146: giữ thiết lập, thuộc tính tệp, vật liệu, kiểu hiển thị khi lưu; ký tự điều khiển trong DXF; tên trong DXF R12
+  {
+    console.log('— 1.6.146: giữ thiết lập, thuộc tính tệp, vật liệu, kiểu hiển thị');
+    const K = CAD.Keep, P = (x, y) => ({ x, y }), d = new CAD.Doc(), load = (b) => { const q = new CAD.Doc(); CAD.DXF.load(q, b); return q; }, enc = (s) => new TextEncoder().encode(s);
+    const id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1].map((x) => [43, x]);
+    const go = [[1, 'Gỗ sồi'], [2, 'mô tả'], [70, 1], [40, 0.5], [90, -1023410167], [71, 0], [41, 1], [42, 0.25], [73, 2], [74, 2], [75, 2], ...id, [72, 1], [3, 'go.jpg'], [44, 0.75], [140, 0.5], [145, 1.5], [148, 0.25], [90, 2], [468, 0.5], [93, 1], [94, 63]];
+    const codes = '90 90 90 90 40 40 62 90 90 62 62 90 90 40 90 62 40 90 90 90 62 90 90 90 290 90 40 90 290 290 290 290 290 290 290 290 290 90 40 40 90 62 90 90 62 290 90 90 90 290 90 62 40 90 1 290 40 40'.split(' ').map(Number);
+    d.add({ type: 'line', p1: P(0, 0), p2: P(50, 50), mat: 'Gỗ sồi' }); d.add({ type: 'circle', c: P(5, 5), r: 3, mat: 'KHÔNG CÓ' }); d.layers.push({ name: 'Tường (1)', color: 1, lt: 'CONTINUOUS', lw: -3, on: true, plot: true, mat: 'Gỗ sồi' });
+    const hv = [['LUNITS', 70, 4], ['LUPREC', 70, 3], ['MEASUREMENT', 70, 0], ['LIMMAX', 10, 12, 9], ['FILLETRAD', 40, 7.5], ['PDMODE', 70, 35], ['USERR3', 40, 1.25], ['ANGBASE', 50, 90], ['CELWEIGHT', 370, 50], ['LWDISPLAY', 290, 1], ['ENDCAPS', 280, 1], ['JOINSTYLE', 280, 2], ['DIMASSOC', 280, 1], ['PROJECTNAME', 1, 'Dự án'], ['TDUCREATE', 40, 2461000.25], ['TDINDWG', 40, 1.5]];
+    d.keep = { hv, mat: [{ n: 'Gỗ sồi', g: go }] }; K.setInfo(d, { title: 'Mặt bằng', author: ' A ', comments: 'dòng 1\r\ndòng 2', link: 'http://x', rev: '', cust: [['Mã', '07'], ['', 'bỏ'], ['mã', 'trùng'], ['Khách', 'B']] });
+    ok(d.keep.info.author === 'A' && !('rev' in d.keep.info) && d.keep.info.cust.length === 2, 'DWGPROPS: bỏ mục trống, tên trùng');
+    const key = (q) => JSON.stringify((q.keep.hv || []).map((x) => x.map((y) => (typeof y === 'number' ? +y.toFixed(6) : y))).sort()), want = (v) => key({ keep: { hv: hv.filter((x) => v !== 15 || !['DIMASSOC', 'PROJECTNAME'].includes(x[0])) } });
+    const inf = (q) => JSON.stringify(Object.entries(q.keep.info || {}).sort()), chk = (q, v, n) => {
+      ok(key(q) === (v === 15 && q.keep.hv.some((x) => x[0] === 'DIMASSOC') ? key({ keep: { hv } }) : want(v)), `${n}: giữ ${hv.length} thiết lập ${key(q) === want(v) ? '' : key(q)}`); ok(inf(q) === inf(d), `${n}: giữ thuộc tính tệp ${inf(q) === inf(d) ? '' : inf(q)}`);
+      const M = (q.keep.mat || [])[0], g = M && Object.fromEntries(M.g.filter((x) => x[0] !== 90 && x[0] !== 43)); ok(q.keep.mat && q.keep.mat.length === 1 && M.n === 'Gỗ sồi' && g[40] === 0.5 && g[42] === 0.25 && g[3] === 'go.jpg' && g[44] === 0.75 && g[145] === 1.5 && M.g.find((x) => x[0] === 90)[1] === -1023410167 && (v < 21 || (g[148] === 0.25 && g[468] === 0.5 && M.g.filter((x) => x[0] === 90)[1][1] === 2)), `${n}: giữ vật liệu`);
+      if (v >= 21) ok(q.model[0].mat === 'Gỗ sồi' && !q.model[1].mat && q.layer('Tường (1)').mat === 'Gỗ sồi' && !q.layer('0').mat, `${n}: vật liệu của đối tượng, layer`);
+    };
+    for (const [v, n] of [['AC1015', 15], ['AC1018', 18], ['AC1021', 21], ['AC1024', 24], ['AC1027', 27], ['AC1032', 32]]) { chk(load(CAD.DWG.write(d, { version: v })), n, 'DWG ' + v); const r = { 15: 'R2000', 18: 'R2004', 21: 'R2007', 24: 'R2010', 27: 'R2013', 32: 'R2018' }[n]; chk(load(enc(CAD.DXF.save(d, { version: r }))), n, 'DXF ' + r); }
+    { // kiểu hiển thị: 58 thuộc tính, từ 2013; khung nhìn trỏ tới
+      const g = [[2, 'Tối'], [70, 4], [177, 3], [291, 0], [70, 58]]; codes.forEach((c, i) => { g.push([c, c === 1 ? 'nét' : c === 62 ? 7 : c === 290 ? i % 2 : c === 90 ? i : i / 4]); if (c === 62 && i % 2) g.push([420, 1000 + i]); g.push([176, 1]); });
+      const q = new CAD.Doc(); q.keep = { vst: [{ n: 'Tối', g }] }; q.layouts.push({ name: 'L1', paper: 'A3', orient: 'L', w: 420, h: 297, ents: [] }); q.space = 'L1'; q.add({ type: 'vport', p: P(100, 100), w: 100, h: 80, vc: P(0, 0), scale: 1, vs: 'Tối', layer: '0' }); q.space = 'MODEL';
+      for (const [n, b] of [['DWG 2013', CAD.DWG.write(q, { version: 'AC1027' })], ['DWG 2018', CAD.DWG.write(q, { version: 'AC1032' })], ['DXF 2013', enc(CAD.DXF.save(q, { version: 'R2013' }))], ['DXF 2018', enc(CAD.DXF.save(q))]]) { const r = load(b), V = r.keep && r.keep.vst; ok(V && V.length === 1 && JSON.stringify(V[0].g) === JSON.stringify(g) && r.layouts[0].ents[0].vs === 'Tối', `${n}: giữ kiểu hiển thị, khung nhìn trỏ đúng`); }
+      const o = load(CAD.DWG.write(q, { version: 'AC1024' })); ok(!(o.keep && o.keep.vst) && !o.layouts[0].ents[0].vs, 'DWG 2010: không ghi kiểu hiển thị (bộ thuộc tính khác)');
+    }
+    { // ký tự điều khiển, dấu ^ : DXF không vỡ dòng
+      const q = new CAD.Doc(), S0 = 'x\ny\tz ^Jo ^ 2 \\S1^ 2;'; q.add({ type: 'text', p: P(0, 0), h: 2, text: CAD.DXF.mtextPlain(S0), ha: 0, va: 3, rot: 0, mt: { s: S0, h: 2, w: 50 } }); q.add({ type: 'text', p: P(0, 9), h: 2, text: 'H^A ^' });
+      for (const v of ['R2000', 'R2007', 'R2018']) { const t = CAD.DXF.save(q, { version: v }), b = load(enc(t)); ok(t.includes('x^Jy^Iz ^ Jo ^  2') && b.model[0].mt.s === q.model[0].mt.s && b.model[1].text === 'H^A ^', `DXF ${v}: xuống dòng, tab và dấu ^ trong chữ: ${JSON.stringify(b.model[0].mt && b.model[0].mt.s)}`); }
+    }
+    { // DXF R12: tên đúng luật của R12, đọc lại ra tên thật; khối vô danh không trùng
+      const q = new CAD.Doc(); for (const n of ['Tường (1)', 'TUONG__1_', 'Lớp dài hơn ba mươi mốt chữ cái 1', 'Lớp dài hơn ba mươi mốt chữ cái 2']) q.layers.push({ name: n, color: 3, lt: 'CONTINUOUS', lw: -3, on: true, plot: true });
+      q.blocks['CỬA SỔ'] = { name: 'Cửa sổ', base: P(0, 0), ents: [{ type: 'line', p1: P(0, 0), p2: P(1, 0), layer: 'Tường (1)', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }] }; q.add({ type: 'insert', name: 'Cửa sổ', p: P(1, 1), sx: 1, sy: 1, rot: 0, layer: 'Lớp dài hơn ba mươi mốt chữ cái 2' }); q.curLayer = 'Tường (1)';
+      const t = CAD.DXF.save(q, { version: 'R12' }), L = t.split('\r\n'), nm = []; for (let i = 0; i + 1 < L.length; i += 2) if ([8, 6].includes(+L[i]) || (+L[i] === 2 && /LAYER|BLOCK|INSERT/.test(L[i - 1]))) nm.push(L[i + 1]); const b = load(enc(t));
+      ok(nm.length > 6 && L.includes('CUA_SO') && nm.every((n) => !n || /^[\w$*-]{1,31}$/.test(n)), 'R12: mọi tên đúng luật ' + nm.filter((n) => !/^[\w$*-]{1,31}$/.test(n)).join()); ok(q.layers.every((l) => b.layer(l.name) && b.layer(l.name).name === l.name) && b.layers.length === q.layers.length && b.curLayer === 'Tường (1)' && b.blocks['CỬA SỔ'] && b.blocks['CỬA SỔ'].ents[0].layer === 'Tường (1)' && b.model[0].name.toUpperCase() === 'CỬA SỔ' && b.model[0].layer === 'Lớp dài hơn ba mươi mốt chữ cái 2', 'R12: CADIQQ đọc lại ra tên layer, khối thật');
+    }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

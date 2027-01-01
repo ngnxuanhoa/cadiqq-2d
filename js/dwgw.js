@@ -66,7 +66,7 @@
   function write(doc, opts = {}) {
     const ver = VERS[opts.version] || 15;
     if (!CAD.DWGRS || !CAD.DWGRS.dwgWrite) throw new Error('Thiếu bộ ghi DWG (WebAssembly)');
-    let t; if (opts.dxf) { const L = opts.dxf.split(/\r?\n/); t = tapeOf(L); t.acds = acdsOf(L); } else t = CAD.DXF.save2018(doc, { tape: true, mlFlat: ver < 32, vidRt: ver < 24, fitKp: ver >= 27, dimFx: ver < 21 });
+    let t; if (opts.dxf) { const L = opts.dxf.split(/\r?\n/); t = tapeOf(L); t.acds = acdsOf(L); } else t = CAD.DXF.save2018(doc, { tape: true, era: ver, mlFlat: ver < 32, vidRt: ver < 24, fitKp: ver >= 27, dimFx: ver < 21 });
     const u = CAD.DWGRS.dwgWrite(t.K, t.V, t.n, t.strs, optsBytes(ver, regionsOf(t.acds, ver)));
     if (!u) throw new Error('Bộ ghi DWG (WebAssembly) chưa sẵn sàng' + (CAD.DWGRS.failed ? ': ' + CAD.DWGRS.failed : ''));
     return u;

@@ -244,8 +244,9 @@ fn eed_all(data: &[u8], ver: u32, cp: u32, bin: bool) -> G {
 }
 
 /* ---------- biến hệ thống (phần Header) ---------- */
-pub enum HVal { N(f64), P(f64, f64) }
+pub enum HVal { N(f64), P(f64, f64), S(Str) }
 fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
+    let days = |d: i32, ms: i32| d as f64 + ms as f64 / 864e5;
     let mut v: Vec<(&'static str, HVal)> = Vec::new();
     let mut r = Bits::new(sec, 16, ver);
     let mut hr_own: Option<Bits> = None;
@@ -260,6 +261,7 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
         h.pos = end;
         hr_own = Some(h);
     } else { r.rl(); }
+    macro_rules! KN { ($m:ident $($k:literal)+) => {{ $( v.push(($k, HVal::N($m!() as f64))); )+ }}; } // đọc và giữ nguyên các biến theo thứ tự
     macro_rules! H { () => {{ match hr_own.as_mut() { Some(h) => h.h().1, None => r.h().1 } }}; }
     macro_rules! B { () => { r.b() }; }
     macro_rules! BS { () => { r.bs() }; }
@@ -270,31 +272,31 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     BD!(); BD!(); BD!(); BD!(); T!(); T!(); T!(); T!(); BL!(); BL!();
     if ver <= R14 { BS!(); }
     if ver < R2004 { H!(); }
-    B!(); B!(); if ver <= R14 { B!(); } B!(); B!(); B!(); v.push(("FILLMODE", HVal::N(B!() as f64))); B!(); B!(); B!(); if ver <= R14 { B!(); } if ver >= R2004 { B!(); }
-    B!(); B!(); B!(); v.push(("SPLFRAME", HVal::N(B!() as f64))); if ver <= R14 { B!(); B!(); }
+    B!(); B!(); if ver <= R14 { B!(); } KN!(B "PLINEGEN" "ORTHOMODE" "REGENMODE" "FILLMODE" "QTEXTMODE" "PSLTSCALE" "LIMCHECK"); if ver <= R14 { B!(); } if ver >= R2004 { B!(); }
+    B!(); KN!(B "SKPOLY" "ANGDIR"); v.push(("SPLFRAME", HVal::N(B!() as f64))); if ver <= R14 { B!(); B!(); }
     v.push(("MIRRTEXT", HVal::N(B!() as f64))); B!(); if ver <= R14 { B!(); }
-    v.push(("TILEMODE", HVal::N(B!() as f64))); B!(); B!(); if ver <= R14 { B!(); }
-    B!(); B!(); BS!(); if ver <= R14 { BS!(); }
-    BS!(); BS!(); BS!(); BS!(); BS!(); if ver <= R14 { BS!(); }
+    v.push(("TILEMODE", HVal::N(B!() as f64))); B!(); KN!(B "VISRETAIN"); if ver <= R14 { B!(); }
+    KN!(B "DISPSILH"); B!(); BS!(); if ver <= R14 { BS!(); }
+    BS!(); KN!(BS "LUNITS" "LUPREC" "AUNITS" "AUPREC"); if ver <= R14 { BS!(); }
     v.push(("ATTMODE", HVal::N(BS!() as f64))); if ver <= R14 { BS!(); }
-    BS!(); if ver <= R14 { BS!(); }
+    KN!(BS "PDMODE"); if ver <= R14 { BS!(); }
     if ver >= R2004 { BL!(); BL!(); BL!(); }
-    for _ in 0..5 { BS!(); }
-    for _ in 0..14 { BS!(); }
+    KN!(BS "USERI1" "USERI2" "USERI3" "USERI4" "USERI5");
+    KN!(BS "SPLINESEGS" "SURFU" "SURFV" "SURFTYPE" "SURFTAB1" "SURFTAB2" "SPLINETYPE" "SHADEDGE" "SHADEDIF" "UNITMODE" "MAXACTVP" "ISOLINES" "CMLJUST"); BS!();
     v.push(("LTSCALE", HVal::N(BD!()))); v.push(("TEXTSIZE", HVal::N(BD!())));
-    for _ in 0..7 { BD!(); }
-    for _ in 0..5 { BD!(); }
-    for _ in 0..7 { BD!(); }
+    KN!(BD "TRACEWID" "SKETCHINC" "FILLETRAD" "THICKNESS"); v.push(("ANGBASE", HVal::N(BD!().to_degrees()))); KN!(BD "PDSIZE" "PLINEWID");
+    KN!(BD "USERR1" "USERR2" "USERR3" "USERR4" "USERR5");
+    KN!(BD "CHAMFERA" "CHAMFERB" "CHAMFERC" "CHAMFERD" "FACETRES" "CMLSCALE" "CELTSCALE");
     T!();
-    BL!(); BL!(); BL!(); BL!(); if ver >= R2004 { BL!(); BL!(); BL!(); }
-    BL!(); BL!(); BL!(); BL!();
+    let (d, ms) = (BL!(), BL!()); v.push(("TDUCREATE", HVal::N(days(d, ms)))); BL!(); BL!(); if ver >= R2004 { BL!(); BL!(); BL!(); }
+    let (d, ms) = (BL!(), BL!()); v.push(("TDINDWG", HVal::N(days(d, ms)))); BL!(); BL!();
     r.cmc();
     r.h();
     v.push(("CLAYER", HVal::N(H!()))); v.push(("TEXTSTYLE", HVal::N(H!()))); v.push(("CELTYPE", HVal::N(H!()))); if ver >= R2007 { H!(); } v.push(("DIMSTYLE", HVal::N(H!()))); H!();
     if ver >= R2000 { BD!(); }
     r.bd3(); r.bd3(); r.bd3(); r.rd2(); let pm = r.rd2(); v.push(("PLIMMAX", HVal::P(pm[0], pm[1]))); BD!(); r.bd3(); r.bd3(); r.bd3(); H!();
     if ver >= R2000 { H!(); BS!(); H!(); for _ in 0..6 { r.bd3(); } }
-    let ib = r.bd3(); v.push(("INSBASE", HVal::P(ib[0], ib[1]))); r.bd3(); r.bd3(); r.rd2(); r.rd2(); BD!(); r.bd3(); r.bd3(); r.bd3(); H!();
+    let ib = r.bd3(); v.push(("INSBASE", HVal::P(ib[0], ib[1]))); r.bd3(); r.bd3(); for k in ["LIMMIN", "LIMMAX"] { let q = r.rd2(); v.push((k, HVal::P(q[0], q[1]))); } KN!(BD "ELEVATION"); r.bd3(); r.bd3(); r.bd3(); H!();
     if ver >= R2000 { H!(); BS!(); H!(); for _ in 0..6 { r.bd3(); } T!(); T!(); }
     if ver <= R14 {
         for _ in 0..11 { B!(); }
@@ -315,9 +317,9 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
         if ver >= R2007 { B!(); } if ver >= R2010 { B!(); BD!(); T!(); BD!(); T!(); }
         H!(); H!(); for k in ["DIMBLK", "DIMBLK1", "DIMBLK2"] { v.push((k, HVal::N(H!()))); } // khối mũi tên hiện hành
         if ver >= R2004 { // tới XCLIPFRAME
-            if ver >= R2007 { H!(); H!(); H!(); } BS!(); BS!(); for _ in 0..12 { H!(); } BS!(); BS!(); T!(); T!(); for _ in 0..5 { H!(); } if ver >= R2007 { H!(); } if ver >= R2013 { H!(); }
-            let fl = BL!(); v.push(("PSTYLEMODE", HVal::N(if fl & 0x2000 != 0 { 1.0 } else { 0.0 }))); v.push(("INSUNITS", HVal::N(BS!() as f64))); let pt = BS!(); v.push(("CEPSNTYPE", HVal::N(pt as f64))); if pt == 3 { v.push(("CEPSNID", HVal::N(H!()))); } T!(); T!(); r.rc(); r.rc(); r.rc(); v.push(("XCLIPFRAME", HVal::N(r.rc() as f64)));
-        } else { BS!(); BS!(); for _ in 0..13 { H!(); } BS!(); BS!(); T!(); T!(); for _ in 0..3 { H!(); } let fl = BL!(); v.push(("PSTYLEMODE", HVal::N(if fl & 0x2000 != 0 { 1.0 } else { 0.0 }))); v.push(("INSUNITS", HVal::N(BS!() as f64))); let pt = BS!(); v.push(("CEPSNTYPE", HVal::N(pt as f64))); if pt == 3 { v.push(("CEPSNID", HVal::N(H!()))); } }
+            if ver >= R2007 { H!(); H!(); H!(); } BS!(); BS!(); for _ in 0..12 { H!(); } BS!(); BS!(); v.push(("HYPERLINKBASE", HVal::S(r.t()))); T!(); for _ in 0..5 { H!(); } if ver >= R2007 { H!(); } if ver >= R2013 { H!(); }
+            let fl = BL!(); v.push(("PSTYLEMODE", HVal::N(if fl & 0x2000 != 0 { 1.0 } else { 0.0 }))); v.push(("CELWEIGHT", HVal::N(crate::lw_of(fl & 31) as f64))); v.push(("ENDCAPS", HVal::N((fl >> 5 & 3) as f64))); v.push(("JOINSTYLE", HVal::N((fl >> 7 & 3) as f64))); v.push(("LWDISPLAY", HVal::N(if fl & 0x200 != 0 { 0.0 } else { 1.0 }))); v.push(("INSUNITS", HVal::N(BS!() as f64))); let pt = BS!(); v.push(("CEPSNTYPE", HVal::N(pt as f64))); if pt == 3 { v.push(("CEPSNID", HVal::N(H!()))); } T!(); T!(); v.push(("SORTENTS", HVal::N(r.rc() as f64))); r.rc(); v.push(("HIDETEXT", HVal::N(r.rc() as f64))); v.push(("XCLIPFRAME", HVal::N(r.rc() as f64))); v.push(("DIMASSOC", HVal::N(r.rc() as f64))); r.rc(); BS!(); BS!(); r.rc(); r.rc(); v.push(("PROJECTNAME", HVal::S(r.t())));
+        } else { BS!(); BS!(); for _ in 0..13 { H!(); } BS!(); BS!(); v.push(("HYPERLINKBASE", HVal::S(r.t()))); T!(); for _ in 0..3 { H!(); } let fl = BL!(); v.push(("PSTYLEMODE", HVal::N(if fl & 0x2000 != 0 { 1.0 } else { 0.0 }))); v.push(("CELWEIGHT", HVal::N(crate::lw_of(fl & 31) as f64))); v.push(("ENDCAPS", HVal::N((fl >> 5 & 3) as f64))); v.push(("JOINSTYLE", HVal::N((fl >> 7 & 3) as f64))); v.push(("LWDISPLAY", HVal::N(if fl & 0x200 != 0 { 0.0 } else { 1.0 }))); v.push(("INSUNITS", HVal::N(BS!() as f64))); let pt = BS!(); v.push(("CEPSNTYPE", HVal::N(pt as f64))); if pt == 3 { v.push(("CEPSNID", HVal::N(H!()))); } }
     }
     v
 }
@@ -337,6 +339,8 @@ struct X<'a> {
     mls: &'a HashMap<u64, G>,
     /// INSERT của khối động (handle → từ điển mở rộng): ghi 102 {ACAD_XDICTIONARY / 360 như DXF
     dynx: &'a HashMap<u64, f64>,
+    /// vật liệu không phải mặc định
+    mats: &'a crate::fx::HashSet<u64>,
     ver: u32,
     cp: u32,
     paper: bool,
@@ -381,6 +385,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
         else if ltf == Some(3.0) { g.push((6, GV::I(lt_of(gn(o, K::ltH))))); }
     }
     if let Some(lw) = gn(o, K::lw) { let w = lw_of(lw as i32); if w >= 0 { g.push((370, GV::N(w as f64))); } }
+    if let Some(h) = gn(o, K::matH) { if x.mats.contains(&hk(h)) { g.push((347, GV::S(hex(h)))); } } // vật liệu riêng
     match gn(o, K::psf) { Some(f) if f == 1.0 || f == 2.0 => g.push((380, GV::N(3.0 - f))), Some(f) if f == 3.0 => if let Some(h) = gn(o, K::psH) { g.push((390, GV::S(hex(h)))); }, _ => {} } // kiểu nét in theo tên
     if let Some(lts) = gn(o, K::lts) { if (lts - 1.0).abs() > 1e-12 { g.push((48, GV::N(lts))); } }
     if i32of(gnum(o, K::invis)) & 1 != 0 { g.push((60, GV::N(1.0))); }
@@ -535,7 +540,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
                 P!(12, vc); if let Some(t) = gpt(o, K::tgt) { if t.0 != 0.0 || t.1 != 0.0 { P!(17, t); } } g.push((45, GV::N(gnum(o, K::vh)))); g.push((51, GV::N(deg(orz(K::twist, 0.0))))); g.push((90, GV::N(i32of(gnum(o, K::status)) as f64)));
             }
             for v in garr(o, K::frz).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(h) = v { g.push((331, GV::S(hex(*h)))); } }
-            if let Some(c) = gn(o, K::clip) { if tn(c) { g.push((340, GV::S(hex(c)))); } }
+            if let Some(c) = gn(o, K::clip) { if tn(c) { g.push((340, GV::S(hex(c)))); } } if let Some(c) = gn(o, K::vsH) { if tn(c) { g.push((348, GV::S(hex(c)))); } }
         }
         "HATCH" => { hatch_rec(o, &mut g, deg, x.cp); ezt!(); }
         "BLOCK" | "ENDBLK" | "SEQEND" | "VERTEX_2D" | "VERTEX_3D" | "VERTEX_MESH" | "VERTEX_PFACE" | "VERTEX_PFACE_FACE" => return None,
@@ -715,7 +720,11 @@ fn w_rec(out: &mut Out, r: &Rec) {
 }
 
 /// Ghép toàn bộ và ghi kết quả ra băng
-pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32, vs: &[u8], meas: Option<usize>, conv: bool, out: &mut Out) {
+/// Tên vật liệu (cặp đầu tiên của bản ghi)
+fn gmat(o: &Obj, cp: u32) -> U16 { match garr(o, K::g).and_then(|a| a.get(1)) { Some(Val::S(s)) => s16(s, cp), _ => U16::new() } }
+fn hname(k: &'static str) -> &'static str { crate::mat::DNAMES.with(|d| *d.borrow_mut().entry(k).or_insert_with(|| Box::leak(format!("${k}").into_boxed_str()))) }
+fn ccode(c: i32) -> &'static str { match c { 70 => "70", 40 => "40", 50 => "50", 280 => "280", 290 => "290", 370 => "370", _ => "1" } }
+pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]>, ver: u32, cp: u32, vs: &[u8], meas: Option<usize>, conv: bool, out: &mut Out) {
     let objs = std::mem::ManuallyDrop::new(objs); // phiên bản WebAssembly bị bỏ sau mỗi lần đọc: khỏi giải phóng từng giá trị
     let misc: Vec<&(f64, Obj)> = objs.iter().filter(|(_, o)| !matches!(gv(o, K::ent), Some(Val::B(true)))).collect(); // bảng, từ điển, khối động…: phần lớn các vòng quét chỉ cần những đối tượng này
     let mut idx: HashMap<u64, usize> = HashMap::with_capacity_and_hasher(objs.len(), Default::default());
@@ -764,7 +773,8 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         if let (Some(nm), Some(it)) = (garr(o, K::names), garr(o, K::items)) { for q in nm.iter().zip(it.iter()) { if let (Val::S(t), Val::N(x)) = q { ps_names.push((*x, s16(t, cp))); } } }
     }
     // lớp
-    struct Layer { name: U16, color: Result<f64, U16>, lt: U16, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: U16, ov: Vec<(f64, U16, Result<f64, U16>)>, tr: Option<f64>, ps: U16 }
+    let mats: crate::fx::HashSet<u64> = misc.iter().copied().filter(|(_, o)| gtype(o) == "MATERIAL" && !crate::mat::MAT0.iter().any(|n| eq_ascii_ci(&gmat(o, cp), n))).map(|(h, _)| hk(*h)).collect();
+    struct Layer { mat: f64, name: U16, color: Result<f64, U16>, lt: U16, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: U16, ov: Vec<(f64, U16, Result<f64, U16>)>, tr: Option<f64>, ps: U16 }
     let mut layers: Vec<Layer> = Vec::new();
     for (h, o) in misc.iter().copied() {
         if gtype(o) != "LAYER" { continue; }
@@ -812,7 +822,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("AcCmTransparency")) != Some(true) { continue; }
             if let Some(Val::Bytes(b)) = gv(e, K::data) { if let Some((_, GV::N(v))) = eed_pairs(b, ver, cp).into_iter().find(|q| q.0 == 1071) { let u = i32of(v) as u32; if u >> 24 == 2 { let t = ((1.0 - (u & 0xff) as f64 / 255.0) * 100.0).round().min(90.0); if t > 0.0 { ltr = Some(t); } } } }
         }
-        layers.push(Layer {
+        layers.push(Layer { mat: gn(o, K::matH).filter(|h| mats.contains(&hk(*h))).unwrap_or(0.0),
             name: if n.is_empty() { lit("0") } else { n }, color, lt, lw, on,
             frozen: truthy(gv(o, K::frozen)), locked: truthy(gv(o, K::locked)), plot: !matches!(gv(o, K::plot), Some(Val::B(false))), h: hex(*h), ov, tr: ltr,
             ps: gn(o, K::psH).and_then(|h| ps_names.iter().find(|q| hk(q.0) == hk(h))).map(|q| q.1.clone()).unwrap_or_default(),
@@ -956,7 +966,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             }
         }
     }
-    let mut xx = X { vids: &vids, objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, st_name: &st_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, dynx: &dynx, ver, cp, paper: false };
+    let mut xx = X { vids: &vids, objs: &objs, kids: &kids, layer_name: &layer_name, dbc: &dbc, lt_name: &lt_name, st_name: &st_name, blk_name: &blk_name, app_name: &app_name, mls: &mls, dynx: &dynx, mats: &mats, ver, cp, paper: false };
     let ms_l = ordered(msb, kids.get(&ms_h.map(hk)).unwrap_or(&empty));
     let mut ents: Vec<Rec> = Vec::new();
     for o in ms_l { if let Some(r) = to_rec(o, &xx, &mut uns) { ents.push(r); } }
@@ -1024,6 +1034,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         out.key(K::plot); out.u8(if l.plot { 8 } else { 9 });
         out.key(K::_h); out.str16(&l.h);
         if let Some(t) = l.tr { out.key(K::tr); out.u8(6); out.f64(t); }
+        if l.mat != 0.0 { out.key(K::mat); out.str16(&hex(l.mat)); }
         if !l.ps.is_empty() && !eq_ascii_ci(&l.ps, "Normal") { out.key(K::ps); out.str16(&l.ps); }
         if !l.ov.is_empty() { // [loại, handle khung nhìn, giá trị]…  loại: 1 màu, 2 kiểu đường, 3 độ dày, 4 độ trong suốt
             out.key(K::vpov); out.u8(3); out.u32(l.ov.len() as u32 * 3);
@@ -1054,6 +1065,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     // header
     out.key(K::header);
     let ok = |x: f64| x.is_finite();
+    let mut hlb: Option<U16> = None;
     let mut hd: Vec<(&str, Vec<(&str, GV)>)> = vec![("$ACADVER", vec![("1", GV::S(vs.iter().map(|&c| c as u16).collect()))])];
     if let Some(v) = &hv {
         let n = |k: &str| v.iter().rev().find(|e| e.0 == k).and_then(|e| if let HVal::N(x) = e.1 { Some(x) } else { None });
@@ -1074,6 +1086,10 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             hd.push(("$PSTYLEMODE", vec![("290", GV::N(0.0))]));
             if let Some(t) = n("CEPSNTYPE") { if t > 0.0 && t <= 3.0 { hd.push(("$CEPSNTYPE", vec![("380", GV::N(t))])); if let Some(h) = n("CEPSNID") { hd.push(("$CEPSNID", vec![("390", GV::S(hex(h)))])); } } }
         }
+        for (k, c, d) in crate::mat::VARS { if let Some(x) = n(k) { if ok(x) && x != d { hd.push((hname(k), vec![(ccode(c), GV::N(x))])); } } } // thiết lập giữ nguyên khi lưu lại
+        for (k, hk2, d) in [("LIMMIN", "$LIMMIN", (0.0, 0.0)), ("LIMMAX", "$LIMMAX", (420.0, 297.0))] { if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == k) { if ok(*x) && ok(*y) && (*x, *y) != d { hd.push((hk2, vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } } }
+        hlb = v.iter().find(|e| e.0 == "HYPERLINKBASE").and_then(|e| if let HVal::S(s) = &e.1 { Some(s16(s, cp)) } else { None }).filter(|s| !s.is_empty()); // liên kết gốc nằm ở biến bản vẽ
+        if let Some((_, HVal::S(s))) = v.iter().find(|e| e.0 == "PROJECTNAME") { let s = s16(s, cp); if !s.is_empty() { hd.push(("$PROJECTNAME", vec![("1", GV::S(s))])); } }
         if let Some(x) = n("XCLIPFRAME") { if x == 0.0 || x == 1.0 { hd.push(("$XCLIPFRAME", vec![("280", GV::N(x))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "PLIMMAX") { if ok(*x) { hd.push(("$PLIMMAX", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
         if let Some((_, HVal::P(x, y))) = v.iter().find(|e| e.0 == "INSBASE") { if ok(*x) && ok(*y) && (*x != 0.0 || *y != 0.0) { hd.push(("$INSBASE", vec![("10", GV::N(*x)), ("20", GV::N(*y))])); } }
@@ -1089,6 +1105,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }
         if let Some(x) = n("DIMDEC") { if ok(x) && (0.0..=8.0).contains(&x) { hd.push(("$DIMDEC", vec![("70", GV::N(x))])); } }
     }
+    let mut inf = info.map(|b| crate::mat::summary(b, ver, &|s| decode_ansi(s, cp))).unwrap_or_default(); // thuộc tính tệp
+    if inf.is_empty() && ver <= R2004 { if let Some(g) = misc.iter().copied().find_map(|(_, o)| { if gtype(o) != "XRECORD" { return None; } let Some(Val::Bytes(b)) = gv(o, K::data) else { return None }; if b.len() < 20 || !b[..b.len().min(24)].windows(8).any(|w| w == b"DWGPROPS") { return None; } Some(xrec_g(b, ver, cp)) }) {
+        let g: Vec<(i32, U16)> = g.into_iter().filter_map(|(c, v)| if let GV::S(s) = v { Some((c, s)) } else { None }).collect(); inf = crate::mat::props(&g); } }
     if let Some(f) = misc.iter().copied().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }
     for (nm0, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH"), ("PDFFRAME", "$PDFFRAME")] { // biến lưu theo bản vẽ: AcDbVariableDictionary → DICTIONARYVAR
         if let Some(x) = misc.iter().copied().find_map(|(_, o)| {
@@ -1097,7 +1116,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         }) { if let Some(i) = get(Some(x)).filter(|&i| gtype(&objs[i].1) == "DICTIONARYVAR") { hd.push((hn, vec![("1", GV::S(name_of(&objs[i].1)))])); } }
     }
     if let Some(f) = misc.iter().copied().find_map(|(_, o)| if gtype(o) == "RASTERVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$IMAGEFRAME_", vec![("70", GV::N(f))])); }
-    out.u8(18); out.u32(hd.len() as u32);
+    if !inf.iter().any(|x| x.0 == "$HYPERLINKBASE") { if let Some(s) = hlb { inf.push(("$HYPERLINKBASE", vec![("1".into(), s)])); } }
+    out.u8(18); out.u32((hd.len() + inf.len()) as u32);
+    for (k, l) in &inf { out.str16(&lit(k)); out.u8(18); out.u32(l.len() as u32); for (c, s) in l { out.str16(&lit(c)); out.str16(s); } }
     for (k, fields) in &hd {
         out.str16(&lit(k));
         out.u8(18); out.u32(fields.len() as u32);
@@ -1114,6 +1135,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
     {
         let num = |o: &Obj, k: K| -> f64 { gn(o, k).filter(|x| x.is_finite()).unwrap_or(0.0) };
         let st = |o: &Obj, k: K| -> U16 { gstr(o, k).map(|s| s16(s, cp)).unwrap_or_default() };
+        let vp_vs: crate::fx::HashSet<u64> = objs.iter().filter(|q| gtype(&q.1) == "VIEWPORT").filter_map(|q| gn(&q.1, K::vsH)).filter(|h| *h != 0.0).map(hk).collect(); // kiểu hiển thị mà khung nhìn đang dùng
         let mut tbl: Vec<(&'static str, G)> = Vec::new(); let mut grp: crate::fx::HashSet<u64> = crate::fx::HashSet::default();
         for (h, o) in misc.iter().copied() {
             match gtype(o) {
@@ -1145,6 +1167,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                     let mut g: G = vec![(5, GV::S(hex(*h)))]; if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), v] = c { g.push((*k as i32, match v { Val::N(x) => GV::N(*x), Val::L(s) => GV::S(lit(s)), _ => GV::N(0.0) })); } } } tbl.push(("BREAKDATA", g)); }
                 "SORTENTSTABLE" => { if let (Some(a), Some(b)) = (garr(o, K::items), garr(o, K::hs)) { // items: khối chủ, rồi các đối tượng
                     let mut g: G = vec![(5, GV::S(hex(*h)))]; for (e, s) in a.iter().skip(1).zip(b.iter()) { if let (Val::N(e), Val::N(s)) = (e, s) { g.push((331, GV::S(hex(*e)))); g.push((5, GV::S(hex(*s)))); } } tbl.push(("SORTENTSTABLE", g)); } }
+                "MATERIAL" | "VISUALSTYLE" => { let mut g: G = vec![(5, GV::S(hex(*h)))]; flat_s(o, &mut g, cp); if g.len() > 2 && crate::mat::keep(gtype(o), &g.iter().find(|q| q.0 == if gtype(o) == "MATERIAL" { 1 } else { 2 }).map(|q| if let GV::S(s) = &q.1 { String::from_utf16_lossy(s) } else { String::new() }).unwrap_or_default(), vp_vs.contains(&hk(*h)), &|c| g.iter().find(|q| q.0 == c).and_then(|q| match &q.1 { GV::N(x) => Some(*x), GV::S(s) if !s.is_empty() => Some(1.0), _ => None })) { tbl.push((if gtype(o) == "MATERIAL" { "MATERIAL" } else { "VISUALSTYLE" }, g)); } }
                 "MLEADERSTYLE" => { grp.insert(hk(*h)); let mut g: G = vec![(5, GV::S(hex(*h)))]; flat_s(o, &mut g, cp); tbl.push(("MLEADERSTYLE", g)); }
                 "GROUP" => {
                     grp.insert(hk(*h));
@@ -1266,6 +1289,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             match &v.iter().rev().find(|e| e.0 == k).unwrap().1 {
                 HVal::N(x) => { out.u8(6); out.f64(*x); }
                 HVal::P(x, y) => { out.u8(14); out.f64(*x); out.f64(*y); }
+                HVal::S(s) => out.str16(&s16(s, cp)),
             }
         }
     }

@@ -315,6 +315,11 @@ body.ownTitle .tbCtl { width: calc(100vw - env(titlebar-area-width, calc(100vw -
 body.pvOpen #titlebar button { pointer-events: none; opacity: .45; }
 @media (max-width: 860px) { .pvBar .pvBtn:not(.pri) .pvIc + span { display: none; } }
 
+/* Thuộc tính tệp (DWGPROPS) */
+.docProps { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; align-items: center; width: 480px; max-width: 86vw; }
+.docProps input, .docProps textarea, .docCust input { width: 100%; box-sizing: border-box; min-width: 0; }
+.docProps textarea { resize: vertical; }
+.docCust { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; margin-bottom: 6px; }
 /* Thiết lập trang (Page Setup) */
 .psMgr { width: 600px; max-width: 86vw; }
 .psCols { display: flex; gap: 10px; }

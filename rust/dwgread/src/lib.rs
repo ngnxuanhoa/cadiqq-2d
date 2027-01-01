@@ -30,6 +30,7 @@ mod geo;
 mod fitc;
 mod dynblk;
 mod mlead;
+mod mat; // vật liệu, kiểu hiển thị, thuộc tính tệp
 mod dxfw;
 mod dxfv; // DXF 2000–2013
 mod entw;
@@ -475,6 +476,8 @@ pub fn decompress(src: &[u8], s0: i64, clen: i64, dlen: usize) -> Result<Vec<u8>
 
 /* ================== Vỏ file ================== */
 pub struct Container {
+    /// thuộc tính tệp (tên, tác giả…), từ 2004
+    pub info: Option<Vec<u8>>,
     pub header: Option<Vec<u8>>,
     pub classes: Option<Vec<u8>>,
     pub handles: Option<Vec<u8>>,
@@ -496,7 +499,7 @@ fn container15(u: &[u8]) -> Container {
         k += 1;
     }
     let sec = |k: u32| loc.get(&k).map(|&(at, size)| sub(u, at, at + size).to_vec());
-    Container { header: sec(0), classes: sec(1), handles: sec(2), tmpl: sec(4), objects: None }
+    Container { info: None, header: sec(0), classes: sec(1), handles: sec(2), tmpl: sec(4), objects: None }
 }
 
 /// R2004+: đầu file mã hoá → bản đồ trang → bản đồ phần → ghép và giải nén từng phần theo tên
@@ -584,7 +587,7 @@ fn container18(u: &[u8]) -> Result<Container, String> {
         out.truncate(sz);
         Ok(Some(out))
     };
-    Ok(Container { header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, tmpl: if secs.get("AcDb:Template").map_or(false, |s| s.pages.is_empty()) { Some(vec![0; 4]) } else { read("AcDb:Template").ok().flatten() }, /* phần toàn số 0 (hệ inch): R2004 bỏ trang */ objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
+    Ok(Container { info: read("AcDb:SummaryInfo").ok().flatten(), header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, tmpl: if secs.get("AcDb:Template").map_or(false, |s| s.pages.is_empty()) { Some(vec![0; 4]) } else { read("AcDb:Template").ok().flatten() }, /* phần toàn số 0 (hệ inch): R2004 bỏ trang */ objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
 }
 
 /* ================== Vỏ file R2007 (AC1021) ================== */
@@ -773,7 +776,7 @@ fn container21(u: &[u8]) -> Result<Container, String> {
         out.truncate((s.size as usize).min(out.len()));
         Ok(Some(out))
     };
-    Ok(Container { header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, tmpl: if secs.get("AcDb:Template").map_or(false, |s| s.pages.is_empty()) { Some(vec![0; 4]) } else { read("AcDb:Template").ok().flatten() }, /* phần toàn số 0 (hệ inch): R2004 bỏ trang */ objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
+    Ok(Container { info: read("AcDb:SummaryInfo").ok().flatten(), header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, tmpl: if secs.get("AcDb:Template").map_or(false, |s| s.pages.is_empty()) { Some(vec![0; 4]) } else { read("AcDb:Template").ok().flatten() }, /* phần toàn số 0 (hệ inch): R2004 bỏ trang */ objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
 }
 
 /* ================== Lớp (số kiểu ≥ 500) ================== */
@@ -866,7 +869,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "VIEW", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT"];
+const KEEP: &[&str] = &["APPID", "VIEW", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "MATERIAL", "VISUALSTYLE", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1673,7 +1676,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
         if ver <= R2000 && nolinks == 0 { hr.h(); hr.h(); }
         if ver >= R2004 && color_fl & 0x40 != 0 { set(&mut o, K::colorH, n(hr.h())); }
         if ver >= R2000 { set(&mut o, K::layerH, n(hr.h())); if ltf == 3 { set(&mut o, K::ltH, n(hr.h())); } }
-        if ver >= R2007 && matf == 3 { hr.h(); }
+        if ver >= R2007 && matf == 3 { set(&mut o, K::matH, n(hr.h())); }
         if ver >= R2000 && psf == 3 { set(&mut o, K::psH, n(hr.h())); }
         if ver >= R2010 { for f in vs { if f != 0 { hr.h(); } } }
     } else {
@@ -1685,6 +1688,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
     }
     if dynobj { if let Some(g) = dynblk::decode(&mut r, &mut || hr.h(), ty) { set(&mut o, K::g, Val::A(g)); } }
     if *ty == "MULTILEADER" || *ty == "MLEADERSTYLE" { match mlead::decode(&mut r, &mut || hr.h(), ty, ver) { Some(g) => set(&mut o, K::g, Val::A(g)), None => if ent { set(&mut o, K::err, Val::S(Str::U("MULTILEADER".encode_utf16().collect()))); } } }
+    if *ty == "MATERIAL" || *ty == "VISUALSTYLE" { if let Some(g) = mat::decode(&mut r, ty, ver) { set(&mut o, K::g, Val::A(g)); } }
     match spec {
         None | Some(Spec::None) => {}
         Some(Spec::Style) => { let h = hr.h(); set(&mut o, K::styleH, n(h)); }
@@ -1693,7 +1697,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
             else { let f = hr.h(); set(&mut o, K::first, n(f)); let l = hr.h(); set(&mut o, K::last, n(l)); }
             let s = hr.h(); set(&mut o, K::seqend, n(s));
         }
-        Some(Spec::Viewport(nf)) => { let a = hr.list(nf, 10_000); set(&mut o, K::frz, a); let c = hr.h(); set(&mut o, K::clip, n(c)); }
+        Some(Spec::Viewport(nf)) => { let a = hr.list(nf, 10_000); set(&mut o, K::frz, a); let c = hr.h(); set(&mut o, K::clip, n(c)); if ver >= R2007 { hr.h(); hr.h(); hr.h(); set(&mut o, K::vsH, n(hr.h())); } }
         Some(Spec::BlockHeader { n_owned, xref, overlaid, n_ins }) => {
             hr.h();
             let b = hr.h(); set(&mut o, K::blockEnt, n(b));
@@ -1702,7 +1706,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
             let e = hr.h(); set(&mut o, K::endblk, n(e));
             if ver >= R2000 { for _ in 0..n_ins { hr.h(); } let l = hr.h(); set(&mut o, K::layout, n(l)); }
         }
-        Some(Spec::Layer) => { hr.h(); if ver >= R2000 { set(&mut o, K::psH, n(hr.h())); } if ver >= R2007 { hr.h(); } let l = hr.h(); set(&mut o, K::ltH, n(l)); }
+        Some(Spec::Layer) => { hr.h(); if ver >= R2000 { set(&mut o, K::psH, n(hr.h())); } if ver >= R2007 { set(&mut o, K::matH, n(hr.h())); } let l = hr.h(); set(&mut o, K::ltH, n(l)); }
         Some(Spec::BlockControl(cnt)) => {
             let a = hr.list(cnt, 1_000_000); set(&mut o, K::items, a);
             let m = hr.h(); set(&mut o, K::ms, n(m)); let p = hr.h(); set(&mut o, K::ps, n(p));
@@ -1819,8 +1823,8 @@ pub fn parse_to(u: &[u8], ver: u32, cp: u32, conv: bool) -> Result<Vec<u8>, Stri
     }
     let t = prof::mark(2, t);
     let mut out = Out::new(objects.len() / 8 + 1024);
-    let meas = c.tmpl.as_deref().and_then(|t| { let w = |i: usize| t.get(i + 1).map(|&h| t[i] as usize | (h as usize) << 8); if ver <= R2000 { w(0) } else { let k = w(0)?; w(2 + k) } });
-    asm::assemble(objs, c.header.as_deref(), ver, cp, &u[0..6.min(u.len())], meas, conv, &mut out);
+    let meas = c.tmpl.as_deref().and_then(|t| { let w = |i: usize| t.get(i + 1).map(|&h| t[i] as usize | (h as usize) << 8); if t.len() < 4 { w(0) } else { let k = w(0)?; w(2 + k) } });
+    asm::assemble(objs, c.header.as_deref(), c.info.as_deref(), ver, cp, &u[0..6.min(u.len())], meas, conv, &mut out);
     prof::mark(3, t);
     Ok(out.buf)
 }

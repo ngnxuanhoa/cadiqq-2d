@@ -155,6 +155,7 @@ impl<'a, S: Sink> Ex<'a, S> {
         if f & 1024 != 0 { self.w(440, 16777216.0); } // theo khối
         if f & 512 != 0 { let s = self.n(); self.r(48, s); }
         if f & 2048 != 0 { self.w(380, 1.0); } if f & 4096 != 0 { let s = self.s(); self.o.g(390, P::W(s)); } // kiểu nét in theo tên: theo khối, riêng
+        if f & 8192 != 0 { let s = self.s(); self.o.g(347, P::W(s)); } // vật liệu
         if f & 2 != 0 { self.w(60, 1.0); }
     }
 
@@ -211,12 +212,12 @@ impl<'a, S: Sink> Ex<'a, S> {
         let ci = if f & 32 != 0 { Some(self.n()) } else { None };
         let hex = if f & 64 != 0 { let c = self.n(); Some((self.aci(c), c)) } else { None };
         let lw = if f & 128 != 0 { let l = self.n(); Some(if l == -2.0 { -2.0 } else { lw_code(l) }) } else { None };
-        let tr = if f & 256 != 0 { Some(tr_code(self.n())) } else { None }; let ps = if f & 4096 != 0 { Some(self.s()) } else { None };
+        let tr = if f & 256 != 0 { Some(tr_code(self.n())) } else { None }; let ps = if f & 4096 != 0 { Some(self.s()) } else { None }; let mt = if f & 8192 != 0 { Some(self.s()) } else { None };
         let (nl, na, nh) = (self.cnt(), self.cnt(), self.cnt());
         let mut head = |e: &mut Self, ty: &str, sub: &str| {
             e.a(0, ty); e.o.g(5, P::H(h)); h += 1.0; e.o.g(330, P::W(own)); e.sub("AcDbEntity"); e.o.g(8, P::W(lay));
             if let Some(c) = ci { e.w(62, c); } if let Some((b, c)) = hex { e.w(62, b); e.w(420, c); }
-            if let Some(l) = lw { e.w(370, l); } if let Some(t) = tr { e.w(440, t); } if f & 1024 != 0 { e.w(440, 16777216.0); } if f & 2048 != 0 { e.w(380, 1.0); } if let Some(s) = ps { e.o.g(390, P::W(s)); }
+            if let Some(l) = lw { e.w(370, l); } if let Some(t) = tr { e.w(440, t); } if f & 1024 != 0 { e.w(440, 16777216.0); } if f & 2048 != 0 { e.w(380, 1.0); } if let Some(s) = ps { e.o.g(390, P::W(s)); } if let Some(s) = mt { e.o.g(347, P::W(s)); }
             e.sub(sub);
         };
         for _ in 0..nl { let (a, b, c, d) = (self.n(), self.n(), self.n(), self.n()); head(self, "LINE", "AcDbLine"); self.p3(10, a, b, 0.0); self.p3(11, c, d, 0.0); }

@@ -76,10 +76,11 @@
   }
   const pt = (rec, cx) => ({ x: gn(rec, cx), y: gn(rec, cx + 10) });
 
+  let KP = null; // vật liệu, kiểu hiển thị của tệp đang đọc: handle → tên
   let PSN = null; // handle → tên kiểu nét in của tệp đang đọc (null: bản vẽ dùng kiểu theo màu)
   function common(rec) {
-    let l8, c, tc, lt, lw, ta, l48, pt, ph; const g = rec.g; // lần gặp đầu tiên của từng mã, một lượt
-    for (let i = 0; i < g.length; i++) switch (g[i][0]) { case 8: if (l8 === undefined) l8 = g[i][1]; break; case 62: if (c === undefined) c = g[i][1]; break; case 420: if (tc === undefined) tc = g[i][1]; break; case 6: if (lt === undefined) lt = g[i][1]; break; case 370: if (lw === undefined) lw = g[i][1]; break; case 440: if (ta === undefined) ta = g[i][1]; break; case 48: if (l48 === undefined) l48 = g[i][1]; break; case 380: if (pt === undefined) pt = g[i][1]; break; case 390: if (ph === undefined) ph = g[i][1]; break; default: }
+    let l8, c, tc, lt, lw, ta, l48, pt, ph, mh; const g = rec.g; // lần gặp đầu tiên của từng mã, một lượt
+    for (let i = 0; i < g.length; i++) switch (g[i][0]) { case 8: if (l8 === undefined) l8 = g[i][1]; break; case 62: if (c === undefined) c = g[i][1]; break; case 420: if (tc === undefined) tc = g[i][1]; break; case 6: if (lt === undefined) lt = g[i][1]; break; case 370: if (lw === undefined) lw = g[i][1]; break; case 440: if (ta === undefined) ta = g[i][1]; break; case 48: if (l48 === undefined) l48 = g[i][1]; break; case 380: if (pt === undefined) pt = g[i][1]; break; case 390: if (ph === undefined) ph = g[i][1]; break; case 347: if (mh === undefined) mh = g[i][1]; break; default: }
     const o = { layer: (l8 || '0').trim() };
     o.color = c === undefined ? 'BYLAYER' : (pi(c) === 256 ? 'BYLAYER' : (pi(c) === 0 ? 'BYBLOCK' : Math.abs(pi(c))));
     if (tc !== undefined) o.color = '#' + pi(tc).toString(16).padStart(6, '0');
@@ -88,6 +89,7 @@
     if (ta !== undefined) { const u = pi(ta) >>> 0, k = u >>> 24; if (k === 1) o.tr = 'BYBLOCK'; else if (k === 2 || k === 3) o.tr = Math.min(90, Math.round((1 - (u & 255) / 255) * 100)); } // độ trong suốt
     const lts = l48 === undefined ? 1 : pf(l48); if (lts > 0 && Math.abs(lts - 1) > 1e-12) o.lts = lts; // tỉ lệ nét riêng của đối tượng
     if (PSN && (pt !== undefined || ph !== undefined)) { const n = ph !== undefined ? PSN[String(ph).trim().toUpperCase()] : pi(pt) === 1 ? 'BYBLOCK' : pi(pt) === 2 ? 'Normal' : null; if (n) o.pst = n; } // kiểu nét in theo tên
+    if (mh !== undefined && KP) { const n = KP.mat.get(String(mh).trim().toUpperCase()); if (n) o.mat = n; } // vật liệu
     return o;
   }
   /** Xử lý trục pháp tuyến (OCS) khi extrusion Z = -1 (phổ biến với đối tượng đối xứng gương) */
@@ -323,7 +325,7 @@
         const id = pi(gv(rec, 69, '0')); const c = pt(rec, 10); const wd = gn(rec, 40), ht = gn(rec, 41);
         const xd = xdata(rec, 'CADIQQ'); let j = null; if (xd) { try { j = JSON.parse(xd); } catch (err) { j = null; } }
         if (id === 1 || (j && j.t === 'layout')) { ctx.paperVp = { w: wd, h: ht, j }; return []; }
-        if (!(wd > 0 && ht > 0)) return [];
+        if (!(wd > 0 && ht > 0)) return []; if (KP && KP.vs.size) { const n = KP.vs.get(String(gv(rec, 348, '')).trim().toUpperCase()); if (n) o.vs = n; }
         if (j && j.t === 'vport') { return [Object.assign(o, { type: 'vport', p: c, w: wd, h: ht, vc: j.vc, scale: j.scale, locked: false }, j.cut && j.cut.w > 0 ? { cut: { w: +j.cut.w, h: +j.cut.h } } : {},
           Array.isArray(j.clip) && j.clip.length >= 3 ? { clip: j.clip.map((q) => ({ x: +q.x, y: +q.y })) } : {}, j.twist ? { twist: +j.twist } : {}, Array.isArray(j.frz) && j.frz.length ? { frz: j.frz.map(String) } : {}, j.lov && typeof j.lov === 'object' && !Array.isArray(j.lov) ? { lov: j.lov } : {})]; }
         let vh = gn(rec, 45, 0), vc = pt(rec, 12);
@@ -1563,11 +1565,24 @@
     const fix = (L) => { for (const rec of L || []) if (rec.e) { const n = rec.type === 'INSERT' && ren.get(rec.e.name.toUpperCase()); if (n) rec.e.name = n; } else if (rec.type === 'INSERT') for (const q of rec.g) if (q[0] === 2) { const n = ren.get(String(q[1]).trim().toUpperCase()); if (n) q[1] = n; break; } };
     fix(r.entities); for (const b of Object.values(r.blocks)) fix(b.entities);
   }
+  /** Tên thật của layer, khối, kiểu đường trong DXF R12 do CADIQQ ghi (chú thích 999 đầu tệp) */
+  function r12Names(s) {
+    if (!/^\s*999\r?\n\|CADIQQ_NAMES /.test(s.slice(0, 40))) return null; let t = ''; const re = /\s*999\r?\n\|([^\r\n]*)\|\r?\n/y; for (let m; (m = re.exec(s));) t += m[1];
+    try { const N = JSON.parse(t.slice(13)), o = {}; for (const k of 'LBT') if (Array.isArray(N[k])) o[k] = N[k].filter((x) => Array.isArray(x) && x.length === 2).map((x) => x.map(String)); return o; } catch (e) { return null; }
+  }
+  function r12Restore(doc, N) {
+    const M = (k) => new Map((N[k] || []).map(([n, s]) => [s.toUpperCase(), n])), L = M('L'), B = M('B'), T = M('T'), g = (m, n) => m.get(String(n).toUpperCase()) || n;
+    for (const l of doc.layers) { l.name = g(L, l.name); l.lt = g(T, l.lt); } doc.curLayer = g(L, doc.curLayer);
+    const ent = (e) => { if (e.layer) e.layer = g(L, e.layer); if (e.lt) e.lt = g(T, e.lt); if (e.type === 'insert' && e.name) e.name = g(B, e.name); for (const q of ['frz']) if (Array.isArray(e[q])) e[q] = e[q].map((n) => g(L, n)); };
+    for (const list of [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.values(doc.blocks).map((b) => b.ents)]) for (const e of list) ent(e);
+    for (const [s, n] of B) { const b = doc.blocks[s], u = n.toUpperCase(); if (b && !doc.blocks[u]) { delete doc.blocks[s]; b.name = n; doc.blocks[u] = b; } }
+  }
   function load(doc, input, opts) {
     const prog = opts && opts.progress, ents = CAD.DXF.ENT_RS !== false; // ENT_RS = false: JS dựng mọi đối tượng (kiểm thử, đối chiếu)
     const u8 = typeof input === 'string' ? null : (input instanceof Uint8Array ? input : new Uint8Array(input));
     const dwg = !!(u8 && CAD.DWG && CAD.DWG.isDwg(u8)); // DWG: đọc bằng bộ đọc riêng, cùng cấu trúc bản ghi với DXF
     const r = dwg ? CAD.DWG.parse(u8, prog, { ents }) : parse(input, prog, { ents });
+    const r12N = dwg ? null : r12Names(u8 ? new TextDecoder('latin1').decode(u8.subarray(0, 1 << 20)) : input); if (r12N && r12N.T) for (const [n, s] of r12N.T) if (r.ltypes[s] && !r.ltypes[n]) { r.ltypes[n] = r.ltypes[s]; delete r.ltypes[s]; }
     trueNames(r); const named = !!(r.header && r.header.$PSTYLEMODE && pi(r.header.$PSTYLEMODE[290]) === 0); PSN = named ? r.psNames || {} : null;
     if (prog) prog(0.35, 'convert');
     const acisSrc = () => { // kho ACIS (chỉ dựng khi gặp REGION)
@@ -1588,11 +1603,11 @@
     if (r.entities.some(isCols) || Object.values(r.blocks).some((b) => b && b.entities && b.entities.some(isCols))) { ctx.annE = ctx.annE || new Map(); ctx.mcols = true; }
     try { ctx.clips = readClips(r.dynObjs); } catch (err) { console.warn('XCLIP:', err); }
     doc.reset();
-    doc.layers = [];
+    doc.layers = []; KP = CAD.Keep.load(doc, r); // biến, thuộc tính tệp, vật liệu, kiểu hiển thị: giữ nguyên để ghi lại
     const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }
     const vpOv = []; for (const l of r.layers) if (l.vpov) { vpOv.push({ name: l.name, ov: l.vpov }); delete l.vpov; } // ghi đè theo khung nhìn: gắn vào khung nhìn sau khi đọc layout
     ctx.layerByH = layerByH;
-    for (const l of r.layers) { if (l.ps) { if (named) l.pst = l.ps; delete l.ps; } if (!doc.layer(l.name)) doc.layers.push(l); }
+    for (const l of r.layers) { if (l.ps) { if (named) l.pst = l.ps; delete l.ps; } if (l.mat) { const n = KP.mat.get(String(l.mat).trim().toUpperCase()); if (n) l.mat = n; else delete l.mat; } if (!doc.layer(l.name)) doc.layers.push(l); }
     if (!doc.layer('0')) doc.layers.unshift({ name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true });
     for (const name of Object.keys(r.ltypes)) if (!CAD.LINETYPES[name] && r.ltypes[name].length) CAD.LINETYPES[name] = { desc: name, pat: r.ltypes[name] };
     const h = r.header;
@@ -1782,6 +1797,7 @@
         linkHatch(e, (h) => { const o = hmap.get(h); return o && inList.has(o) ? o : null; }, () => byId || (byId = new Map(list.map((x) => [x.id, x]))), doc, seen);
       }
     }
+    if (r12N) r12Restore(doc, r12N);
     E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); joinCols(doc, ctx); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
     doc.rebuildIndex();
@@ -1817,7 +1833,9 @@
   function save(doc, opts) {
     const ver = (opts && opts.version) || doc.dxfVersion || 'R2018';
     if (ver !== 'R12' && CAD.DXF.save2018) { const v = VER[ver] || 32; return v === 32 ? CAD.DXF.save2018(doc) : CAD.DXF.save2018(doc, { ver: v, mlFlat: true, vidRt: v < 24, fitKp: v >= 27, dimFx: v < 21, sat: v < 27 }); }
-    const XR = CAD.Xref; if (XR) doc = XR.forSave(doc); const lyr = (n) => esc(XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0), ltn = (n) => (XR ? XR.outName(doc, n) : n).toUpperCase();
+    const XR = CAD.Xref; if (XR) doc = XR.forSave(doc); const nmx = { L: new Map(), B: new Map(), T: new Map() }; // R12 chỉ nhận tên A–Z 0–9 _ $ -, tối đa 31 chữ: đổi tên, tên thật ghi ở chú thích đầu tệp để CADIQQ đọc lại
+    const nm = (k, n) => { n = String(n); if (/^[\w$|-]{1,31}$/.test(n) || /^\*/.test(n)) return n; const M = nmx[k], u = n.toUpperCase(); let q = M.get(u); if (q) return q[1]; const b = n.split('|').map(r12n).join('|').toUpperCase().slice(0, 31), used = new Set([...M.values()].map((x) => x[1])); for (const o of k === 'L' ? doc.layers.map((l) => l.name) : k === 'B' ? Object.keys(doc.blocks) : Object.keys(CAD.LINETYPES)) used.add(String(o).toUpperCase()); let s = b, i = 2; while (used.has(s)) { const x = '_' + i++; s = b.slice(0, 31 - x.length) + x; } M.set(u, q = [n, s]); return s; };
+    const lyr = (n) => nm('L', XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0), ltn = (n) => nm('T', (XR ? XR.outName(doc, n) : n).toUpperCase()), bkn = (n) => nm('B', n);
     const out = [];
     const w = (code, val) => { out.push(String(code).padStart(3, ' ')); out.push(typeof val === 'number' ? num(val) : String(val)); };
     const wi = (code, v) => { out.push(String(code).padStart(3, ' ')); out.push(String(Math.round(v)).padStart(6, ' ')); };
@@ -1851,8 +1869,9 @@
     w(9, '$DIMGAP'); w(40, doc.dimStyle.dimgap);
     for (const k of ['dimtad', 'dimtofl', 'dimtix', 'dimsoxd', 'dimtih', 'dimtoh', 'dimse1', 'dimse2', 'dimclrd', 'dimclre', 'dimclrt']) { w(9, '$' + k.toUpperCase()); wi(70, +doc.dimStyle[k] || 0); } w(9, '$DIMLFAC'); w(40, +doc.dimStyle.dimlfac || 1); w(9, '$DIMRND'); w(40, +doc.dimStyle.dimrnd || 0);
     w(9, '$DIMTSZ'); w(40, doc.dimStyle.dimblk === 'tick' ? doc.dimStyle.dimtsz || doc.dimStyle.dimasz : 0);
-    { const aw = E.Arrows.codes(doc.dimStyle, null), nb = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(r12Arrow(n)) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); }
-    w(9, '$MEASUREMENT'); wi(70, 1);
+    { const aw = E.Arrows.codes(doc.dimStyle, null), nb = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? bkn(r12Arrow(n)) : ''; }; w(9, '$DIMBLK'); w(1, nb(342)); w(9, '$DIMSAH'); wi(70, aw.sah ? 1 : 0); w(9, '$DIMBLK1'); w(1, nb(343)); w(9, '$DIMBLK2'); w(1, nb(344)); }
+    { const kv = ((doc.keep && doc.keep.hv) || []).filter((x) => x[1] !== 1 && !/^(CMLSCALE|CMLJUST|CELTSCALE|DISPSILH|ISOLINES|PLINEWID|CHAMFERC|CHAMFERD|FACETRES|CELWEIGHT|LWDISPLAY|ENDCAPS|JOINSTYLE|SORTENTS|HIDETEXT|DIMASSOC|MEASUREMENT)$/.test(x[0])); for (const x of kv) { if (x[0] === 'TDUCREATE') { w(9, '$TDCREATE'); w(40, x[2] + CAD.Keep.zone(x[2])); continue; } w(9, '$' + x[0]); if (x.length > 3) { w(10, x[2]); w(20, x[3]); } else if (x[1] >= 60) wi(x[1], x[2]); else w(x[1], x[2]); } // thiết lập giữ nguyên (chỉ các biến R12 có)
+      const ms = ((doc.keep && doc.keep.hv) || []).find((x) => x[0] === 'MEASUREMENT'); w(9, '$MEASUREMENT'); wi(70, ms ? ms[2] : 1); }
     w(0, 'ENDSEC');
 
     // TABLES
@@ -1902,7 +1921,7 @@
     w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, r12ds.length);
     for (const d of r12ds) {
       const p = d.cur ? doc.dimStyle : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
-      const aw = E.Arrows.codes(p, d.bk); const ab = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? esc(r12Arrow(n)) : ''; }; // khối mũi tên riêng (R12: tên)
+      const aw = E.Arrows.codes(p, d.bk); const ab = (c) => { const n = aw.o[c]; return n && doc.blocks[String(n).toUpperCase()] ? bkn(r12Arrow(n)) : ''; }; // khối mũi tên riêng (R12: tên)
       w(0, 'DIMSTYLE'); w(2, d.std ? 'STANDARD' : r12n(d.n)); wi(70, 0); w(3, esc(p.dimpost || '')); w(4, ''); w(5, ab(342)); w(6, ab(343)); w(7, ab(344));
       // R12 bắt buộc đủ bộ mã theo thứ tự: lấy của kiểu (mã DXF gốc rồi biến CADIQQ), còn lại mặc định ISO
       const m = new Map([[43, 3.75], [141, 2.5], [143, 25.4], [144, 1], [146, 1], [77, 1], [78, 8], [171, 2], [172, 1]]); for (const [c, v] of d.g || []) m.set(c, v);
@@ -1928,7 +1947,7 @@
       w(0, 'POINT'); w(8, '0'); wi(60, 1); wp(10, b.base || { x: 0, y: 0 });
       const js = JSON.stringify(Object.assign({ t: 'dyndef', dyn: b.dyn, map }, b.cons && b.dyn.cp ? Object.assign({ cons: b.cons }, b.cg ? { cg: b.cg } : {}) : {})); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
     };
-    let dn = 1, r12img = 0;
+    let dn = 1, r12img = 0; const anonX = (p) => { let n; do n = p + (dn++); while (doc.blocks[n]); return n; }; // không trùng khối vô danh sẵn có
     const props = (e, lay) => {
       if (inPaper) wi(67, 1);
       w(8, lyr(lay || e.layer || '0'));
@@ -1991,7 +2010,7 @@
         }
         case 'insert': {
           const B = CAD.Blocks; const blk = doc.blocks[String(e.name).toUpperCase()];
-          let bname = esc(e.name);
+          let bname = bkn(e.name);
           if (B.isDyn(blk)) { // khối động: hình thể hiện ghi vào khối vô danh *U, tham số giữ trong XDATA
             bname = anonU(); dynBlocks.push({ name: bname, base: blk.base || { x: 0, y: 0 }, ents: B.resolvedEnts(e, doc) });
           }
@@ -2014,7 +2033,7 @@
         }
         case 'hatch': {
           if (e.wipe) break; // vùng che: bỏ (R12 không có WIPEOUT)
-          const bname = '*X' + (dn++);
+          const bname = anonX('*X');
           const parts = E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' }));
           dimBlocks.push({ name: bname, ents: parts, keepColor: true });
           w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
@@ -2024,7 +2043,7 @@
         }
         case 'vport': { const clip = CAD.Layout.vportClip(e); writeVport(e, ++vpId, e.p, e.w, e.h, e.vc, e.h / e.scale, Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, CAD.Layout.vportCut(e) && !clip ? { cut: e.cut } : {}, clip ? { clip } : {}, e.twist ? { twist: e.twist } : {}, e.frz && e.frz.length ? { frz: e.frz } : {}, e.lov && Object.keys(e.lov).length ? { lov: e.lov } : {})); break; }
         case 'tblock': {
-          const bname = '*X' + (dn++);
+          const bname = anonX('*X');
           dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), keepColor: true });
           w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
           const js = JSON.stringify({ t: 'tblock', p: e.p, w: e.w, h: e.h, style: e.style, ml: e.ml, mo: e.mo, f: e.f });
@@ -2032,12 +2051,12 @@
           break;
         }
         case 'mleader': { // R12 không có MULTILEADER: khối vô danh + XDATA để CADIQQ đọc lại
-          const bname = '*X' + (dn++); dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0' })), keepColor: true }); w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
+          const bname = anonX('*X'); dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0' })), keepColor: true }); w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
           const g = {}; for (const k of ['C', 'F', 'p', 'tx', 'bk', 'at', 'L', 'o', 'ox', 'oy', 'sn', 'ts', 'cb', 'ah', 'sc']) if (e[k] !== undefined) g[k] = e[k]; const js = JSON.stringify({ t: 'mleader', e: g }); if (js.length < 14000) { w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240)); } break;
         }
         case 'image': r12img++; break; // R12 không có ảnh
         case 'fcf': {
-          const bname = '*X' + (dn++);
+          const bname = anonX('*X');
           dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), keepColor: true });
           w(0, 'INSERT'); props(e, lay); w(2, bname); wp(10, { x: 0, y: 0 });
           const js = JSON.stringify({ t: 'fcf', p: e.p, rot: e.rot || 0, h: e.h, rows: e.rows, ...(e.bw ? { bw: 1 } : null) });
@@ -2045,7 +2064,7 @@
           break;
         }
         case 'dim': {
-          const bname = '*D' + (dn++);
+          const bname = anonX('*D');
           dimBlocks.push({ name: bname, ents: E.explode(e, doc) });
           const g = E.dimGeom(e, E.dimSt(doc, e));
           const tu = e.tp && g.tm && !(e.bg && e.bsig === E.dimSig(e)) || (e.tp && e.dt !== 'radius' && e.dt !== 'diameter') ? 128 : 0, tp = tu ? g.tm || e.tp : g.texts[0] ? g.texts[0].p : (e.p3 || e.c);
@@ -2089,7 +2108,7 @@
     const used = CAD.Blocks.keepNames(doc);
     for (const [k, b] of Object.entries(doc.blocks)) {
       if (!used.has(k)) continue;
-      w(0, 'BLOCK'); w(8, '0'); w(2, esc(b.name)); wi(70, (k.startsWith('*') ? 1 : 0) | (b.ents.some((x) => x.type === 'attdef') ? 2 : 0) | (b.xref ? (b.xref.ov ? 12 : 4) : 0)); wp(10, b.base || { x: 0, y: 0 }); w(3, esc(b.name)); if (b.xref) w(1, esc(b.xref.path));
+      w(0, 'BLOCK'); w(8, '0'); w(2, bkn(b.name)); wi(70, (k.startsWith('*') ? 1 : 0) | (b.ents.some((x) => x.type === 'attdef') ? 2 : 0) | (b.xref ? (b.xref.ov ? 12 : 4) : 0)); wp(10, b.base || { x: 0, y: 0 }); w(3, bkn(b.name)); if (b.xref) w(1, esc(b.xref.path));
       for (const e of b.ents) writeEnt(e);
       writeDynDef(b);
       w(0, 'ENDBLK'); w(8, '0');
@@ -2110,6 +2129,7 @@
     const anonPart = out.splice(0);
     w(0, 'SECTION'); w(2, 'BLOCKS'); for (const x of userPart) out.push(x); for (const x of anonPart) out.push(x); w(0, 'ENDSEC');
     const blkPart = out.splice(0);
+    { const N = {}; for (const k in nmx) if (nmx[k].size) N[k] = [...nmx[k].values()]; if (Object.keys(N).length) { const s = 'CADIQQ_NAMES ' + JSON.stringify(N).replace(/[^\x20-\x7e]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')); const L = []; for (let i = 0; i < s.length; i += 200) L.push('999', '|' + s.slice(i, i + 200) + '|'); save0.unshift(...L); } }
     const all = save0.concat(blkPart, entPart);
     all.push('  0', 'EOF');
     return all.join('\r\n') + '\r\n';

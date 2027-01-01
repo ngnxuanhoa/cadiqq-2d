@@ -889,7 +889,7 @@
       const o = new Uint8Array(16 + body.length + 2 + 8 + 16); o.set(S_HDR2[0]); o.set(body, 16); o[16 + body.length] = c2 & 0xff; o[17 + body.length] = c2 >> 8; o.set(S_HDR2[1], o.length - 16); void c;
       return o;
     };
-    const h2len = h2(0).length; const tplAt = h2At + h2len;
+    const tplAt = h2At + h2(h2At + h2(0).length).length; // địa chỉ khác 0 dài hơn 4 byte
     put(h2(tplAt));
     // Template: mô tả rỗng + MEASUREMENT
     F.rs(0); F.rs(hvN('$MEASUREMENT', 70, 1));
