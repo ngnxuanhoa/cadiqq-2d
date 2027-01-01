@@ -866,7 +866,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT"];
+const KEEP: &[&str] = &["APPID", "VIEW", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -899,6 +899,7 @@ enum Spec {
     Layer,
     BlockControl(i64),
     Layout,
+    PlotSet,
     Dict(usize),
     Insert { has_att: bool, n_owned: i64 },
     Dim,
@@ -1355,6 +1356,14 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             Spec::None
         }
         "APPID" => { table_common(r, o); Spec::None }
+        "VIEW" => { // khung nhìn đặt tên: K::dv = [mã DXF, giá trị, …] (thứ tự đo trên tệp của AutoCAD 2026)
+            table_common(r, o); if v < R2000 { return Ok(Spec::None); }
+            let (h, w) = (r.bd(), r.bd()); let c = r.rd2(); let t = r.bd3(); let d = r.bd3(); let tw = r.bd(); let (l, f, b) = (r.bd(), r.bd(), r.bd());
+            let m = r.b() | r.b() << 1 | r.b() << 2 | if r.b() == 0 { 16 } else { 0 }; let rm = r.rc();
+            if v >= R2007 { r.b(); r.rc(); r.bd(); r.bd(); r.cmc(); } let ps = r.b();
+            let dv = [(70, ps as f64), (40, h), (10, c[0]), (20, c[1]), (41, w), (11, d[0]), (21, d[1]), (31, d[2]), (12, t[0]), (22, t[1]), (32, t[2]), (42, l), (43, f), (44, b), (50, tw.to_degrees()), (71, m as f64), (281, rm as f64)];
+            set(o, K::dv, Val::A(dv.iter().flat_map(|&(c, x)| [n(c as f64), n(if x.is_finite() { x } else { 0.0 })]).collect())); Spec::None
+        }
         "DIMSTYLE" => { // biến kích thước (R2000+, thứ tự như bộ ghi dwgw::dim_vars): K::dv = [mã DXF, giá trị, …]
             table_common(r, o);
             if v < R2000 { return Ok(Spec::None); }
@@ -1400,7 +1409,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             // tên thiết lập, máy in, khổ giấy, khung nhìn đặt tên; tỉ lệ chuẩn, hệ số, gốc hình, tô bóng (3 số)
             let mut pl = vec![Val::S(sn), Val::S(dev), Val::S(med)]; pl.push(match vw { Some(t) => Val::S(t), None => Val::Null });
             pl.extend([sc as f64, sf, io[0], io[1], sh[0] as f64, sh[1] as f64, sh[2] as f64].iter().map(|&x| n(if x.is_finite() { x } else { 0.0 }))); set(o, K::plt, Val::A(pl));
-            if ty == "PLOTSETTINGS" { set(o, K::pset, Val::A(ps.iter().map(|&x| n(if x.is_finite() { x } else { 0.0 })).collect())); return Ok(Spec::None); }
+            if ty == "PLOTSETTINGS" { set(o, K::pset, Val::A(ps.iter().map(|&x| n(if x.is_finite() { x } else { 0.0 })).collect())); return Ok(if v >= R2004 { Spec::PlotSet } else { Spec::None }); }
             let t = r.t(); set(o, K::name, Val::S(t));
             set(o, K::tab, n(r.bs()));
             r.bs(); r.bd3(); let a = r.rd2(); let b = r.rd2(); ps[15] = a[0]; ps[16] = a[1]; ps[17] = b[0]; ps[18] = b[1];
@@ -1698,6 +1707,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
             let a = hr.list(cnt, 1_000_000); set(&mut o, K::items, a);
             let m = hr.h(); set(&mut o, K::ms, n(m)); let p = hr.h(); set(&mut o, K::ps, n(p));
         }
+        Some(Spec::PlotSet) => { let a = hr.list(1, 1); set(&mut o, K::hs, a); } // khung nhìn đặt tên của vùng in
         Some(Spec::Layout) => { let a = hr.list(4, 4); set(&mut o, K::hs, a); }
         Some(Spec::Dict(m)) => { let a = hr.list(m as i64, i64::MAX); set(&mut o, K::items, a); }
         Some(Spec::Insert { has_att, n_owned }) => {

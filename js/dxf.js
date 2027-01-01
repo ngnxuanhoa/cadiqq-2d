@@ -1689,6 +1689,7 @@
     }
     // Không gian giấy → layout
     { const ms = r.layoutObjs.find((x) => x.tab !== -1 && /^MODEL$/i.test(x.name)), S = PS.from(ms); let q = plotOf(ms); if (!PS.blank(S) && S.w > 0 && S.h > 0 && !(S.dev === PS.NONE && S.t === 0 && !S.n)) q = Object.assign(q || {}, { plot: PS.strip(S) }); if (q) doc.msPlot = q; else delete doc.msPlot; }
+    CAD.Views.load(doc, r.tblObjs); // khung nhìn đặt tên
     { const N = r.layoutObjs.filter((x) => x.tab === -1).map((x) => PS.from(x)).filter((S) => S && S.n); if (N.length) doc.pageSetups = N; else delete doc.pageSetups; } // thiết lập trang có tên
     const makeLayout = (recs, name, size, lo) => {
       const ents = [];
@@ -1706,7 +1707,7 @@
       if (own) L.plot = PS.strip(plS);
       if (lo && lo.ps) { // giấy đặt theo thiết lập in (in theo cửa sổ / phạm vi...) như AutoCAD hiện
         let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc));
-        const s = LY.sheetFromPlot(lo.ps, W, H, lo.rot || 0, G.bboxValid(b) ? b : null); if (s) Object.assign(L, s);
+        const s = LY.sheetFromPlot(CAD.Views.win(doc, lo.ps, lo.plt && lo.plt[3]), W, H, lo.rot || 0, G.bboxValid(b) ? b : null); if (s) Object.assign(L, s);
       }
       doc.space = nm; for (const e of ents) { doc.add(e, true); count++; } doc.space = 'MODEL';
     };
@@ -1895,7 +1896,7 @@
     w(0, 'TABLE'); w(2, 'STYLE'); wi(70, r12ts.length);
     for (const t of r12ts) { w(0, 'STYLE'); w(2, t.std ? 'STANDARD' : r12n(t.n)); wi(70, (t.fl || 0) & 4); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, CAD.E.ob360(+t.ob || 0)); wi(71, t.gen || 0); w(42, +t.h || 2.5); w(3, t.std ? 'txt' : esc(t.f || 'txt')); w(4, esc(t.b || '')); }
     w(0, 'ENDTAB');
-    w(0, 'TABLE'); w(2, 'VIEW'); wi(70, 0); w(0, 'ENDTAB');
+    { const V = (doc.views || []).filter((v) => v.n); w(0, 'TABLE'); w(2, 'VIEW'); wi(70, V.length); for (const v of V) { w(0, 'VIEW'); w(2, r12n(v.n)); wi(70, v.ps ? 1 : 0); for (const [c, x] of CAD.Views.codes(v)) if (c === 71) wi(c, x); else if (c < 72) w(c, x); } w(0, 'ENDTAB'); }
     w(0, 'TABLE'); w(2, 'UCS'); wi(70, 0); w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'APPID'); wi(70, 2); w(0, 'APPID'); w(2, 'ACAD'); wi(70, 0); w(0, 'APPID'); w(2, 'CADIQQ'); wi(70, 0); w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, r12ds.length);

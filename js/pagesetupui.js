@@ -18,6 +18,19 @@
   }
 
   Object.assign(CAD.UI.prototype, {
+    /** Quản lý khung nhìn đặt tên (VIEW) */
+    viewManager(sel0) {
+      const app = this.app, d = app.doc, V = CAD.Views, L = d.curLayout(), ps = !!L && !d.vpId; let close = null; const again = (s) => { if (close) close(); this.viewManager(s); };
+      const list = h('select', { size: 11, class: 'psList', 'data-noi18n': true, 'aria-label': t('Khung nhìn đặt tên') }), all = [...V.list(d, false), ...V.list(d, true)]; for (const v of all) list.append(h('option', { value: v.n }, `${v.n}  (${v.ps ? t('tờ giấy') : 'Model'})`)); list.value = sel0 || (all[0] || {}).n || '';
+      const det = h('div', { class: 'psDet', 'data-noi18n': true }), nm = h('input', { type: 'text', maxlength: 255, 'data-noi18n': true, 'aria-label': t('Tên') }), cur = () => V.find(d, list.value), B = (l, fn) => h('button', { class: 'btn', type: 'button', onclick: fn }, l), f = (x) => CAD.G.fmt(x, app.prec);
+      const fresh = () => { let i = 1; while (V.find(d, 'View' + i)) i++; const n = nm.value.trim(); return n && !V.find(d, n) ? n : 'View' + i; };
+      const bad = (n, v) => { if (!V.okName(n)) { app.print('Tên khung nhìn không hợp lệ.', 'err'); return true; } const o = V.find(d, n); if (o && o !== v) { app.print(CAD.t(`Đã có khung nhìn "${n}".`), 'err'); return true; } return false; };
+      const bGo = B('Xem', () => { const v = cur(); if (v) { if (close) close(); CAD.Commands.viewGo(app, v); } }), bRen = B('Đổi tên', () => { const v = cur(), n = nm.value.trim(); if (!v || n === v.n || bad(n, v)) return; app.commit('VIEW', () => V.rename(d, v.n, n)); app._plotSync(); again(n); }), bDel = B('Xoá', () => { const v = cur(); if (!v || !confirm(CAD.t(`Xoá khung nhìn "${v.n}"?`))) return; app.commit('VIEW', () => V.remove(d, v.n)); app._plotSync(); again(); });
+      const show = () => { const v = cur(); for (const b of [bGo, bRen, bDel]) b.disabled = !v; det.innerHTML = ''; nm.value = v ? v.n : ''; if (!v) return; for (const [a, b] of [['Tâm', `${f(v.c.x)}, ${f(v.c.y)}`], ['Rộng × cao', `${f(v.w)} × ${f(v.h)}`], ...(v.tw ? [['Góc xoay', CAD.G.fmt(CAD.G.deg(v.tw), 4) + '°']] : []), ...(V.flat(v) ? [] : [['Hướng nhìn', '3D']])]) det.append(h('div', {}, h('span', { class: 'muted' }, t(a) + ':'), h('span', {}, b))); };
+      list.addEventListener('change', show); list.addEventListener('dblclick', () => bGo.click()); show();
+      const body = h('div', { class: 'psMgr' }, h('div', { class: 'psCols' }, list, h('div', { class: 'optBtns' }, bGo, B('Lưu màn hình hiện tại', () => { const n = fresh(); app.commit('VIEW', () => V.save(d, n, app.view.viewBox(), ps)); again(n); }), B('Theo cửa sổ <', () => { const n = fresh(); if (close) close(); app.runCommand('-VIEW'); app.submit('Window'); app.submit(n); }), h('hr', { class: 'psHr' }), nm, bRen, bDel)), box('Chi tiết khung nhìn đang chọn', det));
+      close = this.modal('Khung nhìn đặt tên (VIEW)', body, [['Đóng', null, true]]); setTimeout(() => list.focus(), 0); return close;
+    },
     /** Page Setup Manager. o.fresh: vừa tạo layout */
     pageSetupManager(o = {}) {
       const app = this.app, d = app.doc, L = d.curLayout(), model = !L, vb = app.view.viewBox(), cur = PS.of(d, L), curName = L ? L.name : 'Model'; let close = null, sel = o.sel || (cur.n && PS.find(d, cur.n, model) ? 'S:' + cur.n : 'L:' + curName);
@@ -89,8 +102,9 @@
       const cust = () => { const a = parseFloat(cw.value), b = parseFloat(ch.value); if (a >= 10 && b >= 10 && a <= 20000 && b <= 20000) { const f = S.rot > 1; PS.setPaper(S, 'CUSTOM', a, b); PS.setOrient(S, a >= b ? 'L' : 'P', f); } };
       let isCust = !PS.paperKey(S.w, S.h); for (const [k, [a, b]] of Object.entries(PS.papers())) pap.append(h('option', { value: k }, `${k} (${mm(a)} × ${mm(b)} mm)`)); pap.append(h('option', { value: 'CUSTOM' }, t('Khổ riêng…'))); pap.addEventListener('change', () => { isCust = pap.value === 'CUSTOM'; if (!isCust) PS.setPaper(S, pap.value); sync(); });
       // vùng in
-      const types = L ? [5, 0, 1, 4] : [0, 1, 4]; if (!types.includes(S.t)) types.push(S.t); if (o.win) { S.t = 4; S.win = o.win; }
-      const what = pickSel(types.map((k) => [k, AREAS[k]]), S.t, (v) => { S.t = +v; if (S.t === 4 && !S.win) win(); });
+      const vws = CAD.Views.list(d, L).filter(CAD.Views.flat), types = L ? [5, 0, 1, 4] : [0, 1, 4]; if (vws.length) types.push(3); if (!types.includes(S.t)) types.push(S.t); if (o.win) { S.t = 4; S.win = o.win; }
+      const what = pickSel(types.map((k) => [k, AREAS[k]]), S.t, (v) => { S.t = +v; if (S.t === 3 && !CAD.Views.find(d, S.vw)) S.vw = vws[0].n; if (S.t === 4 && !S.win) win(); });
+      const vwS = pickSel([...vws.map((v) => [v.n, v.n]), ...(S.vw && !vws.some((v) => v.n.toUpperCase() === S.vw.toUpperCase()) ? [[S.vw, `${S.vw} (${t('không có trong bản vẽ')})`]] : [])], S.vw || (vws[0] || {}).n || '', (v) => { S.vw = v; }, true);
       const win = () => { if (close) close(); app._psWin = (w) => { if (w) { S.win = [w.minx, w.miny, w.maxx, w.maxy]; S.t = 4; } else if (S.t === 4 && !S.win) S.t = L ? 5 : 0; reopen(); }; if (L ? d.space !== L.name : d.isPaper()) app.setSpace(L ? L.name : 'MODEL'); app.runCommand('PSETUPWINDOW'); };
       const bWin = h('button', { class: 'btn', type: 'button', onclick: win }, 'Cửa sổ <');
       // gốc in
@@ -121,7 +135,7 @@
         if (cen.c.checked && B0) { const D = PS.dims(S), M = PS.margins(S), s = PS.ratio(S); PS.setOffset(S, (D.w - M[0] - M[2] - (B0.maxx - B0.minx) * s) / 2, (D.h - M[1] - M[3] - (B0.maxy - B0.miny) * s) / 2); }
         const q = PS.offset(S); ox.disabled = oy.disabled = cen.c.checked; if (from !== ox) ox.value = +q.x.toFixed(4); if (from !== oy) oy.value = +q.y.toFixed(4);
         const f = PS.isFit(S); scs.disabled = f; const lb = `${+(+S.num).toFixed(6)}:${+(+S.den).toFixed(6)}`; scs.value = [...scs.options].some((x) => x.value === lb) ? lb : ''; nu.disabled = de.disabled = f; if (from !== nu) nu.value = +S.num.toFixed(6); if (from !== de) de.value = +S.den.toFixed(6);
-        what.value = String(S.t); bWin.style.display = S.t === 4 ? '' : 'none'; pap.value = isCust ? 'CUSTOM' : PS.paperKey(S.w, S.h); cBox.style.display = isCust ? '' : 'none'; if (from !== cw && from !== ch) { const D = PS.dims(S); cw.value = +D.w.toFixed(2); ch.value = +D.h.toFixed(2); }
+        what.value = String(S.t); bWin.style.display = S.t === 4 ? '' : 'none'; vwS.style.display = S.t === 3 ? '' : 'none'; pap.value = isCust ? 'CUSTOM' : PS.paperKey(S.w, S.h); cBox.style.display = isCust ? '' : 'none'; if (from !== cw && from !== ch) { const D = PS.dims(S); cw.value = +D.w.toFixed(2); ch.value = +D.h.toFixed(2); }
         dv.innerHTML = ''; const pi = info.find((p) => p.name === S.dev); for (const [a, b] of [['Loại', S.dev === PS.NONE ? t('Chưa gắn máy in: khi in dùng máy in mặc định') : /\.pc3$/i.test(S.dev) ? t('Tệp') : pi || !info.length ? t('Máy in của Windows') : t('không có trên máy')], ['Tên khổ', S.med || '—'], ['Lề máy in', PS.margins(S).map((v) => mm(v)).join(' / ') + ' mm']]) dv.append(h('div', {}, h('span', { class: 'muted' }, t(a) + ':'), h('span', {}, b)));
         th.innerHTML = ''; th.append(thumb(S, B0)); const D = PS.dims(S), r = PS.ratio(S); note.textContent = B0 && G.bboxValid(B0) ? CAD.t(`Khổ ${mm(D.w, 0)}×${mm(D.h, 0)} mm; hình in ${mm((B0.maxx - B0.minx) * r, 0)}×${mm((B0.maxy - B0.miny) * r, 0)} mm, tỉ lệ ${LY.scaleLabel(r)}.`) : L ? CAD.t(`Khổ ${mm(D.w, 0)}×${mm(D.h, 0)} mm, tỉ lệ ${LY.scaleLabel(r)}.`) : CAD.t('Không có gì để in.');
       };
@@ -131,7 +145,7 @@
         h('div', { class: 'psTop' }, h('span', { class: 'muted' }, t('Thiết lập trang') + ':'), h('b', { 'data-noi18n': true }, S0.n || `<${t('Không')}>`)),
         h('div', { class: 'psGrid' },
           h('div', {}, box('Máy in', h('div', { class: 'psPr' }, h('div', { style: 'flex:1;min-width:0' }, row('Tên', pr), dv), th)),
-            h('div', { class: 'psTwo' }, box('Khổ giấy', h('div', { class: 'psCtl' }, pap), cBox), box('Vùng in', row('In phần', what, bWin))),
+            h('div', { class: 'psTwo' }, box('Khổ giấy', h('div', { class: 'psCtl' }, pap), cBox), box('Vùng in', row('In phần', what, vwS, bWin))),
             h('div', { class: 'psTwo' }, box('Gốc in (từ góc vùng in được)', row('X', ox, 'mm'), row('Y', oy, 'mm'), cen), box('Tỉ lệ in', fit, row('Tỉ lệ', scs), h('div', { class: 'psCtl' }, nu, un, '=', de, h('span', { class: 'psNw' }, 'đơn vị')), slw))),
           h('div', {}, box('Bảng kiểu nét in (CTB)', h('div', { class: 'psCtl' }, st, edSt), shp), box('Khung nhìn tô bóng', row('Kiểu in', sha), row('Chất lượng', qu), row('DPI', dpi)), box('Cách in', oLw, oTr, oSt, oLast, oHide), box('Hướng giấy', h('div', { class: 'psCtl' }, rP, rL), flip))), note);
       sync(); close = this.modal(CAD.t('Thiết lập trang') + ' — ' + o.title, body, [['Xem trước…', () => { preview(); return false; }], ['Huỷ', () => { setTimeout(() => o.back(null), 0); }], ['OK', () => { if (S.t === 4 && !S.win) { app.print('Chưa chọn cửa sổ in.', 'err'); return false; } setTimeout(() => o.back(S), 0); }, true]], () => { setTimeout(() => o.back(null), 0); });

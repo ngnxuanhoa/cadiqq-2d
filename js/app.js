@@ -1074,7 +1074,7 @@
       if (this._plotPrinter != null) this._plot[key].printer = this._plotPrinter;
       const c = this._plot[key], id = sp(); // bảng nét, cờ in: theo từng bản vẽ, từng layout
       if (c.sp !== id) { // bản vẽ, layout khác: lấy thiết lập trang của nó
-        const q = L || this.doc.msPlot || {}, had = c.own; c.sp = id; for (const k of ['m', 'pw', 'ph', 'lim', 'n', 'own', 'win']) delete c[k]; if (had || L) Object.assign(c, L ? { area: 'layout', paper: 'layout', orient: L.w >= L.h ? 'L' : 'P', scale: '1:1', ox: 0, oy: 0, flip: false } : { area: 'display', paper: o.paper, orient: 'L', scale: 'fit', ox: 0, oy: 0, center: true, flip: false }); if (had) c.printer = o.printer;
+        const q = L || this.doc.msPlot || {}, had = c.own; c.sp = id; for (const k of ['m', 'pw', 'ph', 'lim', 'n', 'own', 'win', 'view']) delete c[k]; if (had || L) Object.assign(c, L ? { area: 'layout', paper: 'layout', orient: L.w >= L.h ? 'L' : 'P', scale: '1:1', ox: 0, oy: 0, flip: false } : { area: 'display', paper: o.paper, orient: 'L', scale: 'fit', ox: 0, oy: 0, center: true, flip: false }); if (had) c.printer = o.printer;
         c.ctb = q.ctb || ''; c.pf = q.pf == null ? 160 : q.pf; if (q.plot) this.plotUse(c, CAD.PageSetup.of(this.doc, L));
       }
       return c;
@@ -1113,7 +1113,7 @@
     /** Ghi bảng nét, cờ in vào layout / mô hình (lưu cùng bản vẽ) */
     plotApply(cfg) {
       const d = this.doc, L = d.curLayout(), q = L || d.msPlot || {}, pf = cfg.pf & 226, PS = CAD.PageSetup, vb = this.view && this.view.viewBox ? this.view.viewBox() : null;
-      { const S0 = PS.of(d, L), S = PS.fromCfg(d, L, cfg, vb), key = (s) => JSON.stringify([s.n, s.dev, s.med, s.w, s.h, s.rot, s.t, s.t === 4 ? s.win : 0, s.ox, s.oy, s.num, s.den, s.std, s.fl, s.ctb, s.tr == null ? 1 : s.tr]); if (q.plot && key(S0) === key(S)) return false; if (q.plot || key(S0) !== key(Object.assign({}, S, { ctb: S0.ctb, fl: (S.fl & ~226) | (S0.fl & 226) }))) { this.commit('PAGESETUP', () => PS.put(d, L, S, vb)); return true; } }
+      { const S0 = PS.of(d, L), S = PS.fromCfg(d, L, cfg, vb), key = (s) => JSON.stringify([s.n, s.dev, s.med, s.w, s.h, s.rot, s.t, s.t === 4 ? s.win : s.t === 3 ? s.vw : 0, s.ox, s.oy, s.num, s.den, s.std, s.fl, s.ctb, s.tr == null ? 1 : s.tr]); if (q.plot && key(S0) === key(S)) return false; if (q.plot || key(S0) !== key(Object.assign({}, S, { ctb: S0.ctb, fl: (S.fl & ~226) | (S0.fl & 226) }))) { this.commit('PAGESETUP', () => PS.put(d, L, S, vb)); return true; } }
       if ((q.ctb || '') === (cfg.ctb || '') && (q.pf == null ? 160 : q.pf) === pf) return false;
       this.commit('PAGESETUP', () => { const o = L || Object.assign({}, d.msPlot); if (cfg.ctb) o.ctb = cfg.ctb; else delete o.ctb; if (pf !== 160) o.pf = pf; else delete o.pf; if (!L) { if (Object.keys(o).length) d.msPlot = o; else delete d.msPlot; } });
       return true;
@@ -1128,7 +1128,7 @@
         po.lwk = (cfg.pf == null ? 160 : cfg.pf) & 64 ? 1 / (L.pk > 0 ? L.pk : 1) : 1 / s; // bề dày nét giữ đúng mm trên giấy, trừ khi chọn co theo tỉ lệ
         svg = this.view.toSVG(null, L.name, po);
       } else {
-        const SH = L && cfg.area === 'layout' ? cfg.sheet : null, box = SH || (cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' || !this.view.viewBox ? CAD.PageSetup.area(d, L, { t: 1 }) : this.view.viewBox());
+        const SH = L && cfg.area === 'layout' ? cfg.sheet : null, box = SH || (cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'view' ? CAD.PageSetup.area(d, L, { t: 3, vw: cfg.view }) : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' || !this.view.viewBox ? CAD.PageSetup.area(d, L, { t: 1 }) : this.view.viewBox());
         if (!box || !G.bboxValid(box)) return null;
         const [a, c] = L && cfg.paper === 'layout' ? [cfg.pw || L.w, cfg.ph || L.h] : cfg.paper === 'setup' && cfg.pw > 0 ? [cfg.pw, cfg.ph] : LY.PAPERS[cfg.paper] || LY.PAPERS.A3; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
         const bw = Math.max(box.maxx - box.minx, 1e-9), bh = Math.max(box.maxy - box.miny, 1e-9), m = SH ? [0, 0, 0, 0] : cfg.m || [5, 5, 5, 5]; // lề in: của thiết lập trang, không có thì 5 mm

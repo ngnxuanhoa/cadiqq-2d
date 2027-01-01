@@ -3433,6 +3433,27 @@
     const b = yield P('Góc đối diện:', { rect: a }); if (!isPt(b)) return;
     const S = E.selWindow(a, b, cad.view.rot, cad.doc), m = G.mid(a, b); cad.view.zoomBox({ minx: m.x - S.w / 2, maxx: m.x + S.w / 2, miny: m.y - S.h / 2, maxy: m.y + S.h / 2 }, 0.02);
   });
+  /** Mở khung nhìn đặt tên v: chuyển sang đúng không gian rồi thu phóng */
+  const viewGo = (cad, v) => {
+    const d = cad.doc, V = CAD.Views; if (!V.flat(v)) { cad.print(CAD.t(`Khung nhìn "${v.n}" nhìn theo hướng 3D: bản vẽ 2D không mở được.`), 'err'); return false; }
+    if (v.ps) { if (!d.layouts.length) { cad.print('Khung nhìn của tờ giấy: bản vẽ chưa có layout.', 'err'); return false; } if (!d.curLayout()) cad.setSpace(d.layouts[0].name); else if (d.vpId && cad.exitVport) cad.exitVport(); } else if (d.curLayout() && !d.vpId) cad.setSpace('MODEL');
+    cad.view.zoomBox(V.world(V.frame(v)), 0); if (v.tw) cad.print(CAD.t(`Khung nhìn "${v.n}" xoay ${G.fmt(G.deg(v.tw), 2)}°: trên màn hình hiện không xoay, khi in thì xoay đúng.`)); return true;
+  };
+  def('VIEW', ['V', 'NAMEDVIEWS', 'KHUNGNHIN'], 'Khung nhìn đặt tên: lưu, mở lại, đổi tên, xoá; dùng làm vùng in', function* (cad) { if (cad.ui && cad.ui.viewManager) cad.ui.viewManager(); });
+  def('-VIEW', ['-V'], 'Khung nhìn đặt tên bằng dòng lệnh', function* (cad) {
+    const d = cad.doc, V = CAD.Views, ps = () => !!d.curLayout() && !d.vpId, k = yield K('Khung nhìn', ['?', 'Delete', 'Rename', 'Restore', 'Save', 'Window'], { def: 'Save' }); if (!k) return;
+    if (k === '?') { const L = [...V.list(d, false), ...V.list(d, true)]; cad.print(L.length ? L.map((v) => `   "${v.n}"  ${v.ps ? CAD.t('tờ giấy') : 'Model'}  ${G.fmt(v.w, cad.prec)} × ${G.fmt(v.h, cad.prec)}`).join('\n') : 'Bản vẽ chưa có khung nhìn đặt tên.'); return; }
+    const n = String((yield T('Tên khung nhìn')) || '').trim(); if (!n) return;
+    if (k === 'Save' || k === 'Window') {
+      if (!V.okName(n)) { cad.print('Tên khung nhìn không hợp lệ.', 'err'); return; } let b = cad.view.viewBox();
+      if (k === 'Window') { const p = yield P('Góc thứ nhất:'); if (!isPt(p)) return; const q = yield P('Góc đối diện:', { rect: p }); if (!isPt(q)) return; b = { minx: Math.min(p.x, q.x), miny: Math.min(p.y, q.y), maxx: Math.max(p.x, q.x), maxy: Math.max(p.y, q.y) }; if (!(b.maxx - b.minx > 1e-9 && b.maxy - b.miny > 1e-9)) { cad.print('Cửa sổ quá nhỏ.', 'err'); return; } }
+      cad.commit('VIEW', () => V.save(d, n, b, ps())); cad.print(CAD.t(`Đã lưu khung nhìn "${n}".`), 'ok'); return;
+    }
+    const v = V.find(d, n); if (!v) { cad.print(CAD.t(`Không có khung nhìn "${n}".`), 'err'); return; }
+    if (k === 'Restore') viewGo(cad, v); else if (k === 'Delete') { cad.commit('VIEW', () => V.remove(d, n)); cad.print(CAD.t(`Đã xoá khung nhìn "${v.n}".`), 'ok'); }
+    else { const to = String((yield T('Tên mới')) || '').trim(); if (!to) return; if (!V.okName(to)) { cad.print('Tên khung nhìn không hợp lệ.', 'err'); return; } if (V.find(d, to) && V.find(d, to) !== v) { cad.print(CAD.t(`Đã có khung nhìn "${to}".`), 'err'); return; } cad.commit('VIEW', () => V.rename(d, n, to)); cad.print(CAD.t(`Đã đổi tên khung nhìn "${v.n}" thành "${to}".`), 'ok'); }
+    if (cad._plotSync) cad._plotSync();
+  });
   def('PAN', ['P'], 'Kéo màn hình', function* (cad) {
     const a = yield P('Điểm gốc:'); if (!isPt(a)) return;
     const b = yield P('Điểm đích:', { base: a }); if (!isPt(b)) return;
@@ -3784,5 +3805,5 @@
   });
   def('PROPERTIES', ['PR', 'CH', 'MO'], 'Bảng thuộc tính', function* (cad) { cad.ui.toggleProps(true); });
 
-  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars, setTr, setPst };
+  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars, setTr, setPst, viewGo };
 })(globalThis.CAD = globalThis.CAD || {});

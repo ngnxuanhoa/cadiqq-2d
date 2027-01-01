@@ -998,7 +998,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
             let mut tr = -1.0; if let Some(eed) = garr(o, K::eed) { for e in eed {
                 let Val::O(e) = e else { continue }; if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("PLOTTRANSPARENCY")) != Some(true) { continue; }
                 if let Some(Val::Bytes(b)) = gv(e, K::data) { if let Some(GV::N(x)) = eed_pairs(b, ver, cp).into_iter().find(|q| q.0 == 1071).map(|q| q.1) { tr = x; } }
-            } } ns.push(tr); (ss, ns) });
+            } } ns.push(tr);
+            let mut ss = ss; if let (true, Some(Val::N(h))) = (ss[3].is_empty(), garr(o, K::hs).and_then(|a| a.first())) { if let Some(i) = get(Some(*h)) { if gtype(&objs[i].1) == "VIEW" { ss[3] = name_of(&objs[i].1); } } } // từ 2004: khung nhìn là handle
+            (ss, ns) });
         if named && plt.as_ref().map(|p| p.0[0].is_empty()).unwrap_or(true) { continue; } // bản nháp không tên của AutoCAD
         let br = garr(o, K::hs).and_then(|a| a.iter().find_map(|v| if let Val::N(h) = v { get(Some(*h)).filter(|&i| gtype(&objs[i].1) == "BLOCK_HEADER").map(|_| *h) } else { None }));
         let or0 = |k: K| match gn(o, k) { Some(v) if tn(v) => v, _ => 0.0 };
@@ -1119,6 +1121,10 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                     (50, GV::N(num(o, K::obl).to_degrees())), (71, GV::N(num(o, K::fl))), (42, GV::N(num(o, K::ph))), (3, GV::S(st(o, K::src))), (4, GV::S(st(o, K::desc)))];
                     for e in garr(o, K::eed).map(|a| a.as_slice()).unwrap_or(&[]) { let Val::O(e) = e else { continue }; if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("ACAD")) != Some(true) { continue; } if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(lit("ACAD")))); g.extend(eed_all(b, ver, cp, true)); } } // tên họ phông, đậm, nghiêng
                     tbl.push(("STYLE", g)); }
+                "VIEW" => {
+                    let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } }
+                    if g.len() > 1 { tbl.push(("VIEW", g)); }
+                }
                 "DIMSTYLE" => {
                     let mut g: G = vec![(105, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(0.0))];
                     if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { match c { [Val::N(k), _] if matches!(*k as i32, 49 | 50 | 90 | 290 | 295) => {} [Val::N(k), Val::N(x)] => g.push((*k as i32, GV::N(*x))), [Val::N(k), Val::S(t)] => g.push((*k as i32, GV::S(s16(t, cp)))), _ => {} } } }

@@ -68,6 +68,7 @@
     ISOFIT: '<rect x="3" y="4" width="7" height="16"/><rect x="13" y="7" width="7" height="10"/><path d="M1 12h22" stroke-dasharray="2 2"/>',
     NEWLAYOUT: '<rect x="3" y="5" width="18" height="14"/><path d="M14 14h7M14 14v5M17 9v-4" /><path d="M9 2v6M6 5h6" stroke-width="1.6"/>',
     TBSETUP: '<rect x="3" y="4" width="18" height="16"/><path d="M12 14h9M12 14v6M15 17h6"/>',
+    VIEW: '<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><circle cx="12" cy="12" r="3"/>',
     PAGESETUP: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
     MVIEW: '<rect x="3" y="4" width="18" height="16"/><rect x="6" y="7" width="12" height="9" stroke-dasharray="2 1.5"/><circle cx="12" cy="11.5" r="2.5"/>',
     VPSCALE: '<rect x="3" y="4" width="18" height="16"/><path d="M7 15l3-6 3 6M15 10h3M15 14h3"/>',
@@ -221,7 +222,7 @@
       { t: 'Ứng dụng', big: [['OPTIONS', 'Tuỳ chọn']], sm: [['LANGUAGE', 'Ngôn ngữ'], ['FILEASSOC', 'Gắn tệp'], ['HELP', 'Lệnh']] },
     ],
     output: [
-      { t: 'In', big: [['PLOT', 'Plot'], ['PUBLISH', 'In loạt PDF']], sm: [['PREVIEW', 'Xem trước'], ['STYLESMANAGER', 'Bảng nét in'], ['PAGESETUP', 'Thiết lập trang']] },
+      { t: 'In', big: [['PLOT', 'Plot'], ['PUBLISH', 'In loạt PDF']], sm: [['PREVIEW', 'Xem trước'], ['VIEW', 'Khung nhìn đặt tên'], ['STYLESMANAGER', 'Bảng nét in'], ['PAGESETUP', 'Thiết lập trang']] },
       { t: 'Xuất', big: [['EXPORT', 'SVG'], ['PNGOUT', 'PNG']], sm: [['SAVEAS', 'Lưu thành']] },
     ],
   };
@@ -413,8 +414,8 @@
       if (cfg.paper === 'setup' && cfg.pw > 0) papers.push(['setup', `${G.fmt(cfg.pw, 0)}×${G.fmt(cfg.ph, 0)} mm`]);
       const paper = sel(L ? [['layout', cfg.pw > 0 && cfg.n ? `Theo thiết lập (${G.fmt(cfg.pw, 0)}×${G.fmt(cfg.ph, 0)} mm)` : `Theo layout (${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm)`], ...papers] : papers, cfg.paper, (v) => { cfg.paper = v; });
       const orient = sel([['L', 'Ngang'], ['P', 'Đứng']], cfg.orient, (v) => { cfg.orient = v; });
-      const areas = [...(L ? [['layout', 'Layout (cả tờ giấy)']] : []), ['display', 'Màn hình hiện tại'], ['extents', 'Toàn bộ bản vẽ'], ['window', cfg.win ? 'Cửa sổ (đã chọn)' : 'Cửa sổ (chọn trong bản vẽ)'], ...(cfg.area === 'limits' ? [['limits', 'Giới hạn (Limits)']] : []), ...(cfg.area === 'view' ? [['view', 'Khung nhìn (View)']] : [])];
-      const area = sel(areas, cfg.area, (v) => { cfg.area = v; if (v === 'window' && !cfg.win) { pickWin(); return; } const f = v !== 'layout'; scF.style.visibility = f ? '' : 'hidden'; offB.style.display = f ? '' : 'none'; });
+      const areas = [...(L ? [['layout', 'Layout (cả tờ giấy)']] : []), ['display', 'Màn hình hiện tại'], ['extents', 'Toàn bộ bản vẽ'], ['window', cfg.win ? 'Cửa sổ (đã chọn)' : 'Cửa sổ (chọn trong bản vẽ)'], ...(cfg.area === 'limits' ? [['limits', 'Giới hạn (Limits)']] : []), ...CAD.Views.list(app.doc, L).map((v) => ['view:' + v.n, CAD.t('Khung nhìn đặt tên') + ': ' + v.n])];
+      const area = sel(areas, cfg.area === 'view' ? 'view:' + ((CAD.Views.find(app.doc, cfg.view) || {}).n || '') : cfg.area, (v) => { if (v.startsWith('view:')) { cfg.view = v.slice(5); v = 'view'; } cfg.area = v; if (v === 'window' && !cfg.win) { pickWin(); return; } const f = v !== 'layout'; scF.style.visibility = f ? '' : 'hidden'; offB.style.display = f ? '' : 'none'; });
       const scs = [['fit', 'Vừa khổ giấy'], ...LY.SCALES.map((s) => [LY.scaleLabel(s), LY.scaleLabel(s)])];
       if (cfg.scale !== 'fit' && !scs.some(([k]) => k === cfg.scale)) scs.push([cfg.scale, cfg.scale]);
       const scale = sel(scs, cfg.scale, (v) => { cfg.scale = v; });
@@ -442,7 +443,7 @@
       winBtn.addEventListener('click', pickWin);
       const info = () => {
         if (L && cfg.area === 'layout') { note.textContent = cfg.paper === 'layout' ? CAD.t(`In đúng khổ layout ${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm, tỉ lệ 1:1.`) : CAD.t('Layout được thu/phóng cho vừa khổ giấy đã chọn.'); return; }
-        const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' ? PS.area(d, L, { t: 1 }) : app.view.viewBox();
+        const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'view' ? PS.area(d, L, { t: 3, vw: cfg.view }) : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' ? PS.area(d, L, { t: 1 }) : app.view.viewBox();
         const [a, c] = L && cfg.paper === 'layout' ? [cfg.pw || L.w, cfg.ph || L.h] : cfg.paper === 'setup' ? [cfg.pw, cfg.ph] : LY.PAPERS[cfg.paper] || LY.PAPERS.A3; const pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c), ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
         if (!G.bboxValid(box)) { note.textContent = CAD.t('Không có gì để in.'); return; }
         const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const M = cfg.m || [5, 5, 5, 5], fit = Math.min((pw - M[0] - M[2]) / bw, (ph - M[1] - M[3]) / bh);

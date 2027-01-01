@@ -3935,6 +3935,20 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
         const { xrefFind } = require('../electron/xreffind'); fs.writeFileSync(path.join(u0, 'nen.dwg'), 'x'); ok((xrefFind('C:\\khong\\nen.dwg', path.join(t, 'chu.dwg'), undefined, [u0]) || {}).path === path.join(u0, 'nen.dwg') && !xrefFind('C:\\khong\\nen.dwg', path.join(t, 'chu.dwg')), 'Tham chiếu: tìm trong thư mục thêm');
       } finally { fs.rmSync(t, { recursive: true, force: true }); }
     });
+    { // khung nhìn đặt tên, vùng in theo khung nhìn
+      const W = CAD.Views, PG = CAD.PageSetup, d = new CAD.Doc(); ln(d, 0); ln(d, 50, { color: 2 }); ln(d, 500, { color: 3 }); CAD.Layout.newLayout(d, 'A', { paper: 'A3' });
+      W.save(d, 'Chi tiết 1', { minx: 10, miny: -5, maxx: 60, maxy: 25 }, false); W.save(d, 'Giay', { minx: 0, miny: 0, maxx: 100, maxy: 50 }, true); d.views.push({ n: 'Xoay', c: { x: 50, y: 50 }, w: 100, h: 80, tw: 0.5, tg: { x: 3, y: 4 } }, { n: '3D', c: { x: 0, y: 0 }, w: 10, h: 10, x: [[11, 1], [21, 1], [31, 1], [32, 0], [42, 50], [43, 0], [44, 0], [71, 1], [281, 0]] });
+      const S = PG.of(d, null); S.t = 3; S.vw = 'Chi tiết 1'; PG.put(d, null, S); const Q = PG.of(d, null); Q.n = 'Theo view'; Q.vw = 'Xoay'; PG.save(d, Q); const A = d.layouts[0], SA = PG.of(d, A); SA.t = 3; SA.vw = 'Giay'; PG.put(d, A, SA);
+      const r6 = (k, v) => (typeof v === 'number' ? +v.toFixed(6) : v), sg = (z) => JSON.stringify([(z.views || []).slice().sort((a, b) => (a.n < b.n ? -1 : 1)).map((v) => [v.n, v.ps || 0, v.c.x, v.c.y, v.w, v.h, v.tw || 0, v.tg || 0, v.x || 0]), z.msPlot.plot.t, z.msPlot.plot.vw, z.pageSetups.map((q) => [q.n, q.t, q.vw]), z.layouts[0].plot.t, z.layouts[0].plot.vw], r6), S0 = sg(d), load = (u) => { const z = new CAD.Doc(); CAD.DXF.load(z, u); return z; };
+      for (const v of ['R2000', 'R2004', 'R2007', 'R2010', 'R2013', 'R2018']) { const g = sg(load(CAD.DXF.save(d, { version: v }))); ok(g === S0, `DXF ${v}: giữ khung nhìn đặt tên và vùng in ${g === S0 ? '' : g}`); }
+      for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) { const g = sg(load(CAD.DWG.write(d, { version: v }))); ok(g === S0, `DWG ${v}: giữ khung nhìn đặt tên và vùng in ${g === S0 ? '' : g}`); }
+      ok((load(CAD.DXF.save(d, { version: 'R12' })).views || []).length === 4, 'DXF R12: giữ khung nhìn đặt tên');
+      { const z = new CAD.Doc(); z.load(JSON.parse(d.state())); ok(sg(z) === S0, 'Tự lưu: giữ khung nhìn đặt tên'); d.checkpoint('x'); ok(W.rename(d, 'chi tiết 1', 'Moi') && d.msPlot.plot.vw === 'Moi' && !W.rename(d, 'Moi', 'GIAY') && W.remove(d, 'Xoay') && !W.remove(d, 'Xoay'), 'Khung nhìn: đổi tên kéo theo thiết lập trang, không trùng tên, xoá'); d.undo(); ok(sg(d) === S0, 'Hoàn tác: trả lại khung nhìn đặt tên'); }
+      const a = PG.area(d, null, { t: 3, vw: 'Chi tiết 1' }), x = PG.area(d, null, { t: 3, vw: 'Xoay' }); ok(a.minx === 10 && a.maxy === 25 && !a.tw && x.tw === 0.5 && PG.toCfg(d, null, PG.of(d, null)).area === 'view', 'Vùng in theo khung nhìn');
+      { const e = PG.area(d, null, { t: 3, vw: '3D' }), f = PG.area(d, null, { t: 3, vw: 'Giay' }); ok(e.maxy >= 500 && f.maxy >= 500 && PG.toCfg(d, null, Object.assign(PG.of(d, null), { vw: 'mat' })).area === 'extents', 'Khung nhìn 3D, khác không gian, đã mất: in toàn bộ bản vẽ'); }
+      const s = tag(svgOf(d, { unit: 1, pad: 0 }, x)), P2 = s[0].match(/points="([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+)"/).slice(1).map(Number), c5 = Math.cos(0.5), s5 = Math.sin(0.5); ok(s.length === 2 && Math.abs(P2[0] - (c5 * -3 + s5 * 4)) < 1e-3 && Math.abs(P2[1] - (90 - (s5 * -3 - c5 * 4))) < 1e-3, 'In khung nhìn xoay: nét xoay đúng góc, bỏ đối tượng ngoài vùng ' + P2);
+      const pgA = PG.sheet(d, A, PG.of(d, A)); ok(Math.abs((pgA.minx + pgA.maxx) / 2 - 50) < 210 && isFinite(pgA.k), 'Layout in theo khung nhìn: dựng được tờ giấy');
+    }
     { // kiểu nét in theo tên (.stb)
       const mkN = () => PS.makeNamed('Thu.stb', [['Do dam', { col: '#0000ff', lw: 14 }], ['Mo 50%', { scr: 50 }], ['Net dut', { lt: 1, end: 0, join: 0 }], ['Trang', { col: '#ffffff' }]]), N = mkN();
       const mk = () => {

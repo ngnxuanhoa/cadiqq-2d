@@ -260,7 +260,7 @@ fn tnum(t: &str) -> u32 {
     match t { "REGION" => 37, "TEXT" => 1, "ATTRIB" => 2, "ATTDEF" => 3, "BLOCK" => 4, "ENDBLK" => 5, "SEQEND" => 6, "INSERT" => 7, "MINSERT" => 8, "VERTEX_2D" | "VERTEX" => 10, "POLYLINE_2D" | "POLYLINE" => 15, "ARC" => 17, "CIRCLE" => 18, "LINE" => 19,
         "DIMENSION_ORDINATE" => 20, "DIMENSION_LINEAR" => 21, "DIMENSION_ALIGNED" => 22, "DIMENSION_ANG3PT" => 23, "DIMENSION_ANG2LN" => 24, "DIMENSION_RADIUS" => 25, "DIMENSION_DIAMETER" => 26,
         "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46, "MLINE" => 47, "OLE2FRAME" => 74,
-        "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "UCS_CONTROL" => 62,
+        "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "VIEW" => 61, "UCS_CONTROL" => 62,
         "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "GROUP" => 72, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, "XRECORD" => 79, _ => 0 }
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
@@ -995,7 +995,19 @@ impl<'a> Writer<'a> {
             hw.h(5, 0); hw.h(5, 0);
             let h = r.h(); self.pack(h, d, hw);
         }
+        for ri in items(self, "VIEW") { // khung nhìn đặt tên
+            let r = &self.recs[ri]; let mut d = self.table_start(tnum("VIEW"), r, None);
+            d.bd(r.n(40, 1.0)); d.bd(r.n(41, 1.0)); d.rd2(r.p(10, Z3)); d.bd3(r.p(12, Z3)); d.bd3(r.p(11, EZ)); d.bd(r.n(50, 0.0) * D2R); d.bd(r.n(42, 50.0)); d.bd(r.n(43, 0.0)); d.bd(r.n(44, 0.0));
+            { let vm = ti32(r.n(71, 0.0)); d.b((vm & 1 != 0) as u32); d.b((vm & 2 != 0) as u32); d.b((vm & 4 != 0) as u32); d.b(if vm & 16 != 0 { 0 } else { 1 }); } d.rc(tu32(r.n(281, 0.0)));
+            if vv >= 21 { d.b(1); d.rc(1); d.bd(0.0); d.bd(0.0); d.cmc(256, None); }
+            d.b((ti32(r.n(70, 0.0)) & 1) as u32); d.b(0); if vv >= 21 { d.b(0); } // không gắn UCS, không vẽ máy quay
+            let mut hw = self.obj_handles(Some(r), Some(self.ctl("VIEW"))); hw.h(5, 0);
+            if vv >= 21 { hw.h(4, 0); hw.h(5, 0); hw.h(3, 0); hw.h(4, 0); }
+            let h = r.h(); self.pack(h, d, hw);
+        }
     }
+    /// Khung nhìn đặt tên của vùng in (mã 6 của thiết lập trang): handle, 0 khi không có
+    fn view_h(&self, ps: &Rec) -> u64 { let n = ps.s(6, "").to_uppercase(); if n.is_empty() { return 0; } self.tables.get("VIEW").and_then(|t| t.items.iter().find(|&&i| self.recs[i].s(2, "").to_uppercase() == n).map(|&i| self.recs[i].h())).unwrap_or(0) }
 
     fn write_objects(&self) {
         let vv = self.vv;
@@ -1086,13 +1098,13 @@ impl<'a> Writer<'a> {
                 d.t(&ps.s(4, "")); d.bd2(ps.n(46, 0.0), ps.n(47, 0.0)); d.bsf(ps.n(72, 1.0)); d.bsf(ps.n(73, 0.0)); d.bsf(ps.n(74, 0.0)); d.bd2(ps.n(48, 0.0), ps.n(49, 0.0)); d.bd2(ps.n(140, 0.0), ps.n(141, 0.0));
                 if vv < 18 { d.t(&ps.s(6, "")); } d.bd(ps.n(142, 1.0)); d.bd(ps.n(143, 1.0)); d.t(&ps.s(7, "")); d.bsf(ps.n(75, 0.0)); d.bd(ps.n(147, 1.0)); d.bd2(ps.n(148, 0.0), ps.n(149, 0.0));
                 if vv >= 18 { d.bsf(ps.n(76, 0.0)); d.bsf(ps.n(77, 2.0)); d.bsf(ps.n(78, 300.0)); }
-                if ty == "PLOTSETTINGS" { let mut hw = self.obj_handles(Some(r), None); if vv >= 18 { hw.h(5, 0); } if vv >= 21 { hw.h(4, 0); } self.pack(h, d, hw); continue; }
+                if ty == "PLOTSETTINGS" { let mut hw = self.obj_handles(Some(r), None); if vv >= 18 { hw.h(5, self.view_h(&ps)); } if vv >= 21 { hw.h(4, 0); } self.pack(h, d, hw); continue; }
                 d.t(&lo.s(1, "")); d.bsf(lo.n(71, 0.0)); d.bsf(lo.n(70, 0.0)); d.bd3(lo.p(13, Z3)); d.rd2(lo.p(10, Z3)); d.rd2(lo.p(11, p3(420.0, 297.0, 0.0))); d.bd3(lo.p(12, Z3));
                 d.bd3(lo.p(16, X3)); d.bd3(lo.p(17, Y3)); d.bd(lo.n(146, 0.0)); d.bsf(lo.n(76, 0.0)); d.bd3(lo.p(14, Z3)); d.bd3(lo.p(15, Z3));
                 let lo_br = lo.hx(330);
                 let vps: Vec<u64> = if vv >= 18 { self.lists.get(&Some(lo_br)).map(|l| l.iter().filter(|&&x| self.recs[x].ty == "VIEWPORT").map(|&x| self.recs[x].h()).collect()).unwrap_or_default() } else { vec![] };
                 if vv >= 18 { d.bl(vps.len() as i32); }
-                let mut hw = self.obj_handles(Some(r), None); if vv >= 18 { hw.h(5, 0); } if vv >= 21 { hw.h(4, 0); } hw.h(4, lo_br);
+                let mut hw = self.obj_handles(Some(r), None); if vv >= 18 { hw.h(5, self.view_h(&ps)); } if vv >= 21 { hw.h(4, 0); } hw.h(4, lo_br);
                 let cv = lo.hx(331); hw.h(4, if cv != 0 { cv } else if vv >= 18 && !vps.is_empty() { vps[0] } else { 0 }); hw.h(5, 0); hw.h(5, 0);
                 for x in &vps { hw.h(4, *x); }
                 self.pack(h, d, hw);

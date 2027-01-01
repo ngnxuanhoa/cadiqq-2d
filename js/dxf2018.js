@@ -1163,7 +1163,7 @@
     table('STYLE', h.tStyle, tsList.length);
     for (const t of tsList) { rec('STYLE', t.hh, h.tStyle, 'AcDbTextStyleTableRecord', cln(t.n), (t.fl || 0) & 4 | xfl(t.n)); fm('STYLE', +t.h || 0, +t.wf || 1, CAD.E.ob360(+t.ob || 0), t.gen || 0, +t.h || 2.5, clean(t.f || 'arial.ttf'), clean(t.b || '')); if (t.fam && t.fam.n && !CAD.SHX.isShx(t.f)) { w(1001, 'ACAD'); w(1000, clean(t.fam.n)); wi(1071, CAD.Fonts.flagsOf(t.fam)); } } // tên họ phông như AutoCAD ghi
     fm('ENDTAB');
-    table('VIEW', h.tView, 0); fm('ENDTAB');
+    { const V = (doc.views || []).filter((v) => v.n); table('VIEW', h.tView, V.length); for (const v of V) { rec('VIEW', H(), h.tView, 'AcDbViewTableRecord', cln(v.n), v.ps ? 1 : 0); for (const [c, x] of CAD.Views.codes(v)) if (c === 71 || c === 281 || c === 72) wi(c, x); else w(c, x); } } fm('ENDTAB'); // khung nhìn đặt tên
     table('UCS', h.tUcs, 0); fm('ENDTAB');
     const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (bgAny) dynApps.push('HATCHBACKGROUNDCOLOR'); if (layAny) dynApps.push(CAD.Image.LAYAPP); if (dsList.some((d) => (d === curDs ? ds : d.p || {}).dimbreak != null)) dynApps.push('ACAD_DSTYLE_DIMBREAK'); const dimFx = opts && opts.dimFx; if (dimFx && dsList.some((d) => +(d === curDs ? ds : d.p || {}).dimtfill)) dynApps.push('ACAD_DSTYLE_DIMTEXT_FILL'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
     if ([...(doc.pageSetups || []), ...doc.layouts.map((L) => L.plot), doc.msPlot && doc.msPlot.plot].some((S) => S && S.tr != null)) dynApps.push('PLOTTRANSPARENCY');

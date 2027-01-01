@@ -899,7 +899,8 @@
       if (!G.bboxValid(b)) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
       const pad = LO ? 0 : opts.pad != null ? opts.pad : Math.max(b.maxx - b.minx, b.maxy - b.miny) * 0.02 + 1;
       let gradN = 0, clipN = 0;
-      let T = null, K = 1, TW = 0; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn (TW: góc xoay khung nhìn)
+      const RV = !LO && onlyBox && onlyBox.tw ? onlyBox : null, rc = RV ? Math.cos(RV.tw) : 1, rs = RV ? Math.sin(RV.tw) : 0; // in khung nhìn đặt tên có góc xoay
+      let T = RV ? (p) => { const x = p.x - RV.tg.x, y = p.y - RV.tg.y; return { x: rc * x - rs * y, y: rs * x + rc * y }; } : null, K = 1, TW = RV ? RV.tw : 0; // biến đổi mô hình → giấy khi xuất nội dung khung nhìn (TW: góc xoay khung nhìn)
       const W = b.maxx - b.minx + 2 * pad, H = b.maxy - b.miny + 2 * pad;
       const tx = (p0) => { const p = T ? T(p0) : p0; return `${G.fmt(p.x - b.minx + pad, 4)},${G.fmt(b.maxy + pad - p.y, 4)}`; };
       const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(LO ? LO.w : W, 3)}mm" height="${G.fmt(LO ? LO.h : H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
@@ -1042,7 +1043,7 @@
       }
       let list = d.entities;
       if (!LO && onlyBox) { // in một vùng mô hình: bỏ đối tượng ngoài vùng (bản vẽ lớn: SVG cả trăm MB), cắt phần thò ra
-        list = list.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < b.minx || bb.minx > b.maxx || bb.maxy < b.miny || bb.miny > b.maxy); });
+        const wb = CAD.Views.world(b); list = list.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < wb.minx || bb.minx > wb.maxx || bb.maxy < wb.miny || bb.miny > wb.maxy); });
         out.push(`<clipPath id="cqbox"><rect x="${G.fmt(pad, 4)}" y="${G.fmt(pad, 4)}" width="${G.fmt(b.maxx - b.minx, 4)}" height="${G.fmt(b.maxy - b.miny, 4)}"/></clipPath><g clip-path="url(#cqbox)">`);
       }
       list.forEach(emit);

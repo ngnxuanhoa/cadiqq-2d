@@ -11,6 +11,37 @@
   const KEEP = 226; // cờ nằm ở pf của layout: hiện kiểu in, in theo bảng nét, co bề dày, in bề dày
   /** Khổ giấy ngoài dãy A (mm, đặt ngang): [rộng, cao, chữ của tên khổ ANSI] */
   const EXTRA = { Letter: [279.4, 215.9, 'A'], Tabloid: [431.8, 279.4, 'B'], 'ANSI C': [558.8, 431.8, 'C'], 'ANSI D': [863.6, 558.8, 'D'], 'ANSI E': [1117.6, 863.6, 'E'], Legal: [355.6, 215.9], B4: [364, 257], B5: [257, 182] };
+  /* ---------- Khung nhìn đặt tên ----------
+     doc.views = [{ n tên, ps (1: của tờ giấy), c tâm, w, h rộng, cao (trong hệ của màn hình đã xoay), tw góc xoay (rad), tg điểm ngắm, x mã khác của bản ghi VIEW }] */
+  const num0 = (v) => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
+  const Views = {
+    find: (doc, n) => (doc.views || []).find((v) => v.n.toUpperCase() === String(n || '').trim().toUpperCase()) || null,
+    list: (doc, ps) => (doc.views || []).filter((v) => !!v.ps === !!ps).sort((a, b) => a.n.localeCompare(b.n)),
+    okName: (n) => !!n && n.length <= 255 && !/[<>\/\\":;?*|,=`]/.test(n),
+    /** Nhìn thẳng từ trên xuống: mới in, mở lại được trong bản vẽ 2D */
+    flat: (v) => { const a = (v.x || []).filter((q) => q[0] === 11 || q[0] === 21 || q[0] === 31), g = (c, d) => { const q = a.find((y) => y[0] === c); return q ? q[1] : d; }; return Math.abs(g(11, 0)) < 1e-9 && Math.abs(g(21, 0)) < 1e-9 && g(31, 1) > 0; },
+    /** Khung in: hộp trong hệ đã xoay, tw và tg để đổi toạ độ bản vẽ sang hệ đó */
+    frame: (v) => { const b = { minx: v.c.x - v.w / 2, miny: v.c.y - v.h / 2, maxx: v.c.x + v.w / 2, maxy: v.c.y + v.h / 2 }, t = v.tg || { x: 0, y: 0 }; if (!v.tw) return { minx: b.minx + t.x, miny: b.miny + t.y, maxx: b.maxx + t.x, maxy: b.maxy + t.y }; b.tw = v.tw; b.tg = t; return b; },
+    /** Hộp thẳng trong bản vẽ chứa hết khung f */
+    world: (f) => { if (!f.tw) return f; const c = Math.cos(f.tw), s = Math.sin(f.tw); let b = G.bboxEmpty(); for (const [x, y] of [[f.minx, f.miny], [f.maxx, f.miny], [f.maxx, f.maxy], [f.minx, f.maxy]]) { const X = c * x + s * y + f.tg.x, Y = -s * x + c * y + f.tg.y; b = G.bboxUnion(b, { minx: X, miny: Y, maxx: X, maxy: Y }); } return b; },
+    save(doc, n, b, ps) { const v = { n, c: { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }, w: b.maxx - b.minx, h: b.maxy - b.miny }; if (ps) v.ps = 1; doc.views = (doc.views || []).filter((q) => q.n.toUpperCase() !== n.toUpperCase()).concat(v); return v; },
+    remove(doc, n) { const v = Views.find(doc, n); if (!v) return false; doc.views = doc.views.filter((q) => q !== v); if (!doc.views.length) delete doc.views; return true; },
+    /** Đổi tên, kèm các thiết lập trang đang trỏ tới */
+    rename(doc, n, to) { const v = Views.find(doc, n), o = Views.find(doc, to); if (!v || (o && o !== v)) return false; doc.views = doc.views.map((q) => (q === v ? Object.assign({}, v, { n: to }) : q)); for (const S of [...doc.layouts.map((L) => L.plot), doc.msPlot && doc.msPlot.plot, ...(doc.pageSetups || [])]) if (S && S.vw && S.vw.toUpperCase() === v.n.toUpperCase()) S.vw = to; return true; },
+    load(doc, recs) {
+      const L = []; for (const r of recs || []) {
+        if (r.type !== 'VIEW') continue; const g = (c, d = 0) => { const q = r.g.find((y) => +y[0] === c); return q ? num0(q[1]) : d; }, nm = (r.g.find((y) => +y[0] === 2) || [])[1], n = String(nm == null ? '' : nm).trim(); if (!n || n.includes('|') || !(g(40) > 0 && g(41) > 0)) continue;
+        const v = { n, c: { x: g(10), y: g(20) }, w: g(41), h: g(40) }; if (g(70) & 1) v.ps = 1; const tw = (g(50) * Math.PI) / 180; if (Math.abs(tw) > 1e-9) v.tw = tw; if (g(12) || g(22)) v.tg = { x: g(12), y: g(22) };
+        const x = [[11, 0], [21, 0], [31, 1], [32, 0], [42, 50], [43, 0], [44, 0], [71, 0], [281, 0]].map(([c, d]) => [c, g(c, d), d]); if (x.some((q) => q[1] !== q[2])) v.x = x.map((q) => [q[0], q[1]]); L.push(v);
+      }
+      if (L.length) doc.views = L; else delete doc.views;
+    },
+    /** Cặp mã DXF của bản ghi VIEW (sau tên và cờ) */
+    codes(v) { const x = (c, d) => { const q = (v.x || []).find((y) => y[0] === c); return q ? q[1] : d; }, t = v.tg || { x: 0, y: 0 }; return [[40, v.h], [10, v.c.x], [20, v.c.y], [41, v.w], [11, x(11, 0)], [21, x(21, 0)], [31, x(31, 1)], [12, t.x], [22, t.y], [32, x(32, 0)], [42, x(42, 50)], [43, x(43, 0)], [44, x(44, 0)], [50, ((v.tw || 0) * 180) / Math.PI], [71, x(71, 0)], [281, x(281, 0)], [72, 0]]; },
+    /** 23 số của sheetFromPlot: vùng in theo khung nhìn n đổi thành cửa sổ cùng chỗ */
+    win(doc, ps, n) { const v = ps && ps[8] === 3 && Views.find(doc, n); if (!v) return ps; const f = Views.world(Views.frame(v)), q = ps.slice(); q[8] = 4; q[9] = f.minx; q[10] = f.miny; q[11] = f.maxx; q[12] = f.maxy; return q; }
+  };
+  CAD.Views = Views;
   const papers = () => Object.assign({}, LY.PAPERS, EXTRA);
   /** Số tỉ lệ chuẩn của AutoCAD (mã 75) → giấy : bản vẽ */
   const STD = { 16: [1, 1], 17: [1, 2], 18: [1, 4], 19: [1, 8], 20: [1, 10], 21: [1, 16], 22: [1, 20], 23: [1, 30], 24: [1, 40], 25: [1, 50], 26: [1, 100], 27: [2, 1], 28: [4, 1], 29: [8, 1], 30: [10, 1], 31: [100, 1], 32: [1000, 1] };
@@ -86,6 +117,7 @@
   }
   /** Vùng in (đơn vị bản vẽ); null: cả tờ giấy của layout. vb: vùng đang thấy trên màn hình */
   function area(doc, L, S, vb) {
+    if (S.t === 3) { const v = Views.find(doc, S.vw); if (v && !v.ps === !L && Views.flat(v)) return Views.frame(v); }
     const B = (a) => ({ minx: Math.min(a[0], a[2]), miny: Math.min(a[1], a[3]), maxx: Math.max(a[0], a[2]), maxy: Math.max(a[1], a[3]) });
     if (S.t === 4 && S.win) return B(S.win); if (S.t === 2 && S.lim && S.lim[2] > S.lim[0]) return B(S.lim); if (S.t === 5 && L) return null;
     if (S.t === 0 && vb && G.bboxValid(vb)) return vb; return extents(doc, L);
@@ -96,7 +128,7 @@
     if (s > 0 && isFinite(s)) { S.num = 1; S.den = (S.u === 0 ? 25.4 : 1) / s; S.sf = 1 / S.den; }
   }
   /** Tờ giấy của layout theo S: { minx, miny, maxx, maxy, k } trong toạ độ layout */
-  function sheet(doc, L, S) { const d = dims(S), r = LY.sheetFromPlot(ps23(S, extents(doc, L)), d.w, d.h, S.rot, null) || {}; return Object.assign(LY.sheet({ w: d.w, h: d.h, sx: r.sx, sy: r.sy, pk: r.pk }), { at: r }); }
+  function sheet(doc, L, S) { const d = dims(S), r = LY.sheetFromPlot(Views.win(doc, ps23(S, extents(doc, L)), S.vw), d.w, d.h, S.rot, null) || {}; return Object.assign(LY.sheet({ w: d.w, h: d.h, sx: r.sx, sy: r.sy, pk: r.pk }), { at: r }); }
 
   /** Ghi S vào layout (L) hoặc mô hình (null). Khung tên của CADIQQ co theo khổ mới */
   function put(doc, L, S0, vb) {
@@ -138,7 +170,7 @@
   /** S → cfg của App.plotPage */
   function toCfg(doc, L, S) {
     const d = dims(S), o = offset(S), c = { printer: printerOf(S.dev), n: S.n || '', area: AREA[S.t] || 'extents', pw: d.w, ph: d.h, paper: L ? 'layout' : LY.PAPERS[paperKey(d.w, d.h)] ? paperKey(d.w, d.h) : 'setup', orient: orient(S), flip: S.rot > 1, m: margins(S), ox: o.x, oy: o.y, center: !!(S.fl & F.center), scale: isFit(S) ? 'fit' : String(ratio(S)), ctb: S.ctb || '', pf: S.fl & KEEP, noTr: S.tr === 0 };
-    if (S.t === 4 && S.win) c.win = area(doc, L, S); if (S.t === 2) c.lim = area(doc, L, S); if (c.area === 'layout' && !L) c.area = 'extents'; if (c.area === 'window' && !c.win) c.area = L ? 'layout' : 'extents';
+    if (S.t === 4 && S.win) c.win = area(doc, L, S); if (S.t === 3) { if (Views.find(doc, S.vw)) c.view = S.vw; else c.area = L ? 'layout' : 'extents'; } if (S.t === 2) c.lim = area(doc, L, S); if (c.area === 'layout' && !L) c.area = 'extents'; if (c.area === 'window' && !c.win) c.area = L ? 'layout' : 'extents';
     if (!isFit(S)) { const q = LY.SCALES.find((s) => Math.abs(s / ratio(S) - 1) < 1e-9); if (q) c.scale = LY.scaleLabel(q); }
     return c;
   }
@@ -146,7 +178,7 @@
   function fromCfg(doc, L, c, vb) {
     const S = of(doc, L); S.n = c.n || ''; setDevice(S, deviceOf(c.printer));
     if (!(L && c.paper === 'layout') && c.paper !== 'setup' && LY.PAPERS[c.paper]) { const d = dims(S), p = LY.PAPERS[c.paper]; if (Math.abs(Math.max(d.w, d.h) - p[0]) > 2 || Math.abs(Math.min(d.w, d.h) - p[1]) > 2) setPaper(S, c.paper); }
-    setOrient(S, L && c.paper === 'layout' ? orient(S) : c.orient, c.flip); S.t = Math.max(0, AREA.indexOf(c.area)); if (c.win) S.win = [c.win.minx, c.win.miny, c.win.maxx, c.win.maxy]; if (!L || S.t !== 5) { S.fl = c.center !== false ? S.fl | F.center : S.fl & ~F.center; setOffset(S, nz(+c.ox), nz(+c.oy)); }
+    setOrient(S, L && c.paper === 'layout' ? orient(S) : c.orient, c.flip); S.t = Math.max(0, AREA.indexOf(c.area)); if (S.t === 3) S.vw = c.view || ''; else delete S.vw; if (c.win) S.win = [c.win.minx, c.win.miny, c.win.maxx, c.win.maxy]; if (!L || S.t !== 5) { S.fl = c.center !== false ? S.fl | F.center : S.fl & ~F.center; setOffset(S, nz(+c.ox), nz(+c.oy)); }
     if (c.scale === 'fit' || !LY.parseScale(c.scale)) { S.std = 0; S.fl |= F.std; } else { const r = LY.parseScale(c.scale); if (Math.abs(r / ratio(S) - 1) > 1e-9 || isFit(S)) { S.u = 1; if (r >= 1) setScale(S, r, 1); else setScale(S, 1, 1 / r); } }
     S.ctb = c.ctb || ''; S.fl = (S.fl & ~KEEP) | (c.pf & KEEP); if (c.noTr) S.tr = 0; else if (S.tr === 0) S.tr = 1; refit(S, area(doc, L, S, vb)); return S;
   }
