@@ -114,9 +114,16 @@
     }
     loadImages(d) { if (!CAD.Image) return; const L = CAD.Image.list(d); for (const q of L) CAD.Image.get(q.es[0], d); if (L.length) this.reportImages(d); }
     reportImages(d) {
-      const L = CAD.Image.list(d).map((q) => [q, CAD.Image.get(q.es[0], d)]); if (L.some(([, r]) => r.st === 'wait')) return; const key = L.map(([q, r]) => q.path + r.st).join('|'); if (d._imgRep === key) return; Object.defineProperty(d, '_imgRep', { value: key, writable: true, configurable: true, enumerable: false });
-      const miss = L.filter(([, r]) => r.st === 'miss').map(([q]) => CAD.Image.nameOf(q.path)), bad = L.filter(([, r]) => r.st === 'bad').map(([q]) => CAD.Image.nameOf(q.path));
+      const L = CAD.Image.list(d).map((q) => [q, CAD.Image.get(q.es[0], d)]); if (L.some(([, r]) => r.st === 'wait')) return; const key = L.map(([q, r]) => q.path + r.st + (r.pass && !r.skip ? '?' : '')).join('|'); if (d._imgRep === key) return; Object.defineProperty(d, '_imgRep', { value: key, writable: true, configurable: true, enumerable: false });
+      const miss = L.filter(([, r]) => r.st === 'miss').map(([q]) => CAD.Image.nameOf(q.path)), lock = L.filter(([, r]) => r.pass && !r.skip), bad = L.filter(([, r]) => r.st === 'bad' && !r.pass).map(([q]) => CAD.Image.nameOf(q.path));
       if (miss.length) this.print(`Không tìm thấy tệp ảnh: ${miss.join(', ')}. Chép ảnh vào cùng thư mục với bản vẽ, hoặc dùng lệnh IMAGERELOAD để chỉ tới tệp.`, 'err'); if (bad.length) this.print(`Không giải mã được ảnh: ${bad.join(', ')} (chỉ hiện khung).`, 'err');
+      if (lock.length) this.unlockPdfs(lock.map(([q, r]) => [CAD.Image.nameOf(q.path), r]), d).then((l) => { if (l.length) this.print(`PDF có mật khẩu, chưa mở: ${l.join(', ')}. Dùng lệnh IMAGERELOAD để nhập lại mật khẩu.`, 'err'); });
+    }
+    /** Hỏi mật khẩu từng PDF đang khoá; mật khẩu đúng được thử luôn cho các tệp còn lại → tên các tệp chưa mở */
+    async unlockPdfs(L, d) {
+      const I = CAD.Image, left = []; let n = 0; if (this._askPass) { this._askMore = true; return left; } this._askPass = true; // tệp nạp xong trong lúc đang hỏi: hỏi tiếp sau
+      try { for (const [name, r] of L) { if (await I.unlock(r)) { n++; continue; } let bad = false, pw; while (this.doc === d && (pw = await this.ui.pdfPassDialog(name, bad))) { if (await I.unlock(r, pw)) { n++; break; } bad = true; } if (r.pass) { r.skip = true; left.push(name); } } } finally { this._askPass = false; if (this._askMore) { this._askMore = false; d._imgRep = null; setTimeout(() => this.reportImages(this.doc), 0); } }
+      if (this.doc !== d) d._imgRep = null; else if (n) { for (const q of I.list(d)) I.get(q.es[0], d); this.view.refreshGeometry(); } return left;
     }
     /** Chọn tệp ảnh. each: gắn ảnh mới; không: bổ sung tệp thiếu (khớp theo tên) */
     pickImages(attach) {
@@ -126,7 +133,7 @@
     async attachImage(f) {
       const d = this.doc, I = CAD.Image, u8 = new Uint8Array(await f.arrayBuffer()), at = (native && native.pathOf && native.pathOf(f)) || '', info = I.sizeOf(u8);
       if (I.isPdf(u8)) { // PDF gắn ngoài
-        const p = CAD.Xref.relPath(d.filePath, at) || at || f.name, r = await I.put(p, d, { data: u8, name: f.name, path: at }); if (this.doc !== d) return; if (r.st !== 'ok') { this.print(CAD.t(r.pass ? `Tệp PDF "${f.name}" có mật khẩu, không đọc được.` : `Không đọc được tệp PDF "${f.name}".`), 'err'); return; }
+        const p = CAD.Xref.relPath(d.filePath, at) || at || f.name, r = await I.put(p, d, { data: u8, name: f.name, path: at }); if (this.doc !== d) return; if (r.pass) { await this.unlockPdfs([[f.name, r]], d); if (this.doc !== d) return; if (r.pass) { this.print(`Tệp PDF "${f.name}" có mật khẩu, chưa gắn.`, 'err'); return; } } if (r.st !== 'ok') { this.print(`Không đọc được tệp PDF "${f.name}".`, 'err'); return; }
         this.pdffile = { path: p, pdf: r.pdf }; this.runCommand('PDFATTACH'); this.focusCanvas(); return;
       }
       if (!info || !(info.w > 0 && info.h > 0)) { this.print(`Không đọc được ảnh "${f.name}".`, 'err'); return; } const rel = CAD.Xref.relPath(d.filePath, at), path = rel || at || f.name; await I.put(path, d, { data: u8, name: f.name, path: at }); if (this.doc !== d) return;
@@ -138,8 +145,8 @@
         let t = L.filter((q) => U(q.path) === U(f.name)); if (!t.length && files.length === 1 && need.length === 1) t = need; const u8 = new Uint8Array(await f.arrayBuffer()), at = (native && native.pathOf && native.pathOf(f)) || '';
         for (const q of t) { const p = at ? CAD.Xref.relPath(d.filePath, at) || at : q.path; await I.put(p, d, { data: u8, name: f.name, path: at }); if (p !== q.path) ch.push([q, p]); n++; }
       }
-      if (this.doc !== d) return; if (ch.length) this.commit('IMAGERELOAD', () => { for (const [q, p] of ch) for (const e of q.es) e.path = p; d.blockVer = (d.blockVer || 0) + 1; }); this.view.refreshGeometry();
-      if (n) this.print(`Đã nạp ${n} ảnh.`, 'ok'); else this.print(`Tệp đã chọn không khớp tên ảnh nào: ${L.map((q) => I.nameOf(q.path)).join(', ')}.`, 'err');
+      if (this.doc !== d) return; d._imgRep = null; if (ch.length) this.commit('IMAGERELOAD', () => { for (const [q, p] of ch) for (const e of q.es) e.path = p; d.blockVer = (d.blockVer || 0) + 1; }); this.view.refreshGeometry();
+      if (n) this.print(`Đã nạp ${n} ảnh.`, 'ok'); else this.print(`Tệp đã chọn không khớp tên ảnh nào: ${L.map((q) => I.nameOf(q.path)).join(', ')}.`, 'err'); this.reportImages(d);
     }
     /** Phông nét SHX: nạp tệp theo tên khi cần vẽ (bản cài đặt: tìm ở thư mục bản vẽ, thư mục phông CADIQQ, AutoCAD); xong thì dựng lại hình chữ */
     setupShx() {

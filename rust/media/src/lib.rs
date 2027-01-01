@@ -2,6 +2,7 @@
 //! JS: xin vùng nhập (`md_inp`), chép tệp vào, gọi `tiff_run`, đọc kết quả RGBA ở `md_out`.
 #![allow(static_mut_refs)]
 pub mod ccitt;
+pub mod crypt;
 pub mod jbig2;
 pub mod jpeg;
 pub mod jpx;
@@ -30,13 +31,17 @@ pub extern "C" fn md_num(k: i32) -> i32 { unsafe { PIC.as_ref().map_or(0, |p| ma
 
 /* PDF: mở tệp ở `md_inp`, hỏi số trang, cỡ trang, rồi dựng danh sách lệnh vẽ của một trang (xem pdraw.rs). */
 static mut PDF: Option<(pdf::Doc, Vec<pdf::Dict>)> = None;
+static mut PASS: String = String::new();
 static mut OUT: Option<pdraw::Out> = None;
 static mut LAY: Vec<(String, bool)> = Vec::new();
 static mut TXT: Vec<u8> = Vec::new();
 static mut SNAP: [Vec<f32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-/// Số trang; 0: không đọc được, -1: tệp có mật khẩu
+/// Mật khẩu (UTF-8, ở `md_inp`) dùng cho lần `pdf_open` sau
 #[no_mangle]
-pub extern "C" fn pdf_open() -> i32 { unsafe { OUT = None; PDF = None; LAY.clear(); match pdf::Doc::open(std::mem::take(&mut INP)) { Ok(d) => { let p = d.pages(); let n = p.len() as i32; PDF = Some((d, p)); n } Err(true) => -1, Err(false) => 0 } } }
+pub extern "C" fn pdf_pass() { unsafe { PASS = String::from_utf8_lossy(&std::mem::take(&mut INP)).into_owned(); } }
+/// Số trang; 0: không đọc được, -1: cần mật khẩu, hoặc mật khẩu sai
+#[no_mangle]
+pub extern "C" fn pdf_open() -> i32 { unsafe { OUT = None; PDF = None; LAY.clear(); match pdf::Doc::open(std::mem::take(&mut INP), &PASS) { Ok(d) => { let p = d.pages(); let n = p.len() as i32; PDF = Some((d, p)); n } Err(true) => -1, Err(false) => 0 } } }
 /// Cỡ trang k (điểm, đã xoay): 0 rộng, 1 cao
 #[no_mangle]
 pub extern "C" fn pdf_size(k: usize, w: i32) -> f64 { unsafe { PDF.as_ref().and_then(|(d, p)| p.get(k).map(|p| { let (b, r) = pdraw::size(d, p); let u = d.get(p, "UserUnit").num().filter(|v| *v > 0.0).unwrap_or(1.0); (if (w == 0) == (r % 2 == 0) { b[2] - b[0] } else { b[3] - b[1] }) * u })).unwrap_or(0.0) } }

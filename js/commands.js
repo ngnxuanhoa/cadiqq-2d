@@ -2757,7 +2757,7 @@
   });
   def('IMAGERELOAD', ['IRL'], 'Nạp lại ảnh gắn ngoài, chỉ tới tệp ảnh bị thiếu', function* (cad) {
     const d = cad.doc, I = CAD.Image, L = I.list(d); if (!L.length) { cad.print('Bản vẽ không có ảnh gắn ngoài.'); return; }
-    for (const q of L) { const s = I.get(q.es[0], d).st; cad.print(`${q.path}: ${CAD.t(s === 'ok' ? 'đã nạp' : s === 'wait' ? 'đang nạp' : s === 'bad' ? 'không giải mã được' : 'không tìm thấy')} (${q.es.length})`); }
+    for (const q of L) { const s = I.get(q.es[0], d).st; cad.print(`${q.path}: ${CAD.t(s === 'ok' ? 'đã nạp' : s === 'wait' ? 'đang nạp' : I.get(q.es[0], d).pass ? 'có mật khẩu' : s === 'bad' ? 'không giải mã được' : 'không tìm thấy')} (${q.es.length})`); }
     const k = yield K('Nạp ảnh', ['Reload', 'Browse'], { def: 'Reload' }); if (k === 'Browse') { if (cad.pickImages) cad.pickImages(false); return; } I.forget(d); d._imgRep = null; if (cad.loadImages) cad.loadImages(d); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
   });
 

@@ -6860,6 +6860,30 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     } finally { [globalThis.document, globalThis.ImageData] = keep; if (keep[0] === undefined) delete globalThis.document; if (keep[1] === undefined) delete globalThis.ImageData; }
   });
   }
+  // 1.6.130: PDF mã hoá AES-256, PDF có mật khẩu mở (mẫu do MuPDF ghi, riêng bản 5 tự dựng bằng mật mã của Node)
+  {
+  pendingAsync.push(async () => {
+    console.log('— 1.6.130: PDF có mật khẩu');
+    const F = JSON.parse(fs.readFileSync(path.join(__dirname, 'pdf-khoa.json'), 'utf8')), P = CAD.Media.pdf, I = CAD.Image, u8 = (k) => new Uint8Array(Buffer.from(F[k], 'base64')), red = (u, pw) => /#ff0000/.test(P.svg(u, 0, 'q', {}, '', pw) || '');
+    for (const [k, nm, us, ow] of [['r40_10', 'RC4 40 bit', 'mo khoa', 'chu tep'], ['r128_10', 'RC4 128 bit', 'mo khoa', 'chu tep'], ['a128_11', 'AES-128, đối tượng gói', 'mo khoa', 'chu tep'], ['a256_11', 'AES-256, mật khẩu tiếng Việt', 'mở khoá', 'chủ tệp']]) {
+      const u = u8(k), e = async (pw) => { const q = await P.open('k', u, pw); return q.err || q.n; }; ok(`${nm}: không có hoặc sai mật khẩu thì báo cần mật khẩu`, await e() === 'pass' && await e('sai') === 'pass' && P.svg(u, 0, 'q', {}) === null);
+      ok(`${nm}: mở bằng mật khẩu người dùng, mật khẩu chủ tệp`, await e(us) === 1 && await e(ow) === 1 && red(u, us) && red(u, ow)); }
+    ok('AES-256 chỉ khoá quyền sửa: mở không cần mật khẩu', (await P.open('k', u8('a256_01'))).n === 1 && red(u8('a256_01')));
+    { // bản 5 (Acrobat 9): khoá tệp bọc trong UE, OE bằng SHA-256
+      const C = require('crypto'), sha = (...a) => C.createHash('sha256').update(Buffer.concat(a)).digest(), key = Buffer.alloc(32, 7), iv0 = Buffer.alloc(16), wrap = (k) => { const c = C.createCipheriv('aes-256-cbc', k, iv0); c.setAutoPadding(false); return Buffer.concat([c.update(key), c.final()]); }, vs = Buffer.from('12345678'), ks = Buffer.from('abcdefgh'), pu = Buffer.from('mo'), po = Buffer.from('chu');
+      const U = Buffer.concat([sha(pu, vs), vs, ks]), UE = wrap(sha(pu, ks)), O = Buffer.concat([sha(po, vs, U), vs, ks]), OE = wrap(sha(po, ks, U)), iv = Buffer.alloc(16, 3), ci = C.createCipheriv('aes-256-cbc', key, iv), body = Buffer.concat([iv, ci.update('1 0 0 RG 10 10 m 90 90 l S'), ci.final()]), hx = (b) => `<${b.toString('hex')}>`;
+      const ob = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R>>', `<</Length ${body.length}>>stream\n${body.toString('latin1')}\nendstream`, `<</Filter/Standard/V 5/R 5/Length 256/P -4/O${hx(O)}/U${hx(U)}/OE${hx(OE)}/UE${hx(UE)}/Perms${hx(iv0)}/CF<</StdCF<</CFM/AESV3/AuthEvent/DocOpen/Length 32>>>>/StmF/StdCF/StrF/StdCF>>`];
+      let b = '%PDF-1.7\n'; const at = []; ob.forEach((q, i) => { at.push(b.length); b += `${i + 1} 0 obj\n${q}\nendobj\n`; }); const x = b.length, u = new Uint8Array(Buffer.from(b + `xref\n0 6\n0000000000 65535 f \n${at.map((v) => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size 6/Root 1 0 R/Encrypt 5 0 R>>\nstartxref\n${x}\n%%EOF`, 'latin1'));
+      ok('AES-256 bản 5: hai mật khẩu đều mở được, sai thì không', red(u, 'mo') && red(u, 'chu') && !red(u, 'x') && (await P.open('k', u)).err === 'pass');
+    }
+    // trên bản vẽ: khoá, mở bằng mật khẩu, tệp sau cùng mật khẩu tự mở; không ghi mật khẩu vào bản vẽ
+    const d = new CAD.Doc(); CAD.curDoc = d; const mk = (p, x) => d.add({ type: 'image', p: { x, y: 0 }, u: { x: 1 / 72, y: 0 }, v: { x: 0, y: 1 / 72 }, px: { x: 200, y: 100 }, path: p, pg: '1', fl: 9, ct: 100, fd: 0, layer: '0' }); mk('k1.pdf', 0); mk('k2.pdf', 5);
+    const r = await I.put('k1.pdf', d, { data: u8('a256_11'), name: 'k1.pdf' }); ok('Bản vẽ có PDF khoá: báo cần mật khẩu, sai thì vẫn khoá', r.st === 'bad' && r.pass && !(await I.unlock(r, 'sai')) && r.pass);
+    ok('Gõ đúng mật khẩu: mở, đúng cỡ trang, in được', await I.unlock(r, 'mở khoá') && r.st === 'ok' && !r.pass && r.w === 200 && r.h === 100 && /#ff0000/.test(I.pdfSvg(d.model[0], r, 'z')));
+    const q = await I.put('k2.pdf', d, { data: u8('a256_11'), name: 'k2.pdf' }); ok('Tệp khác cùng mật khẩu: tự mở', q.st === 'ok'); const seg = await P.segs(r.key, r.bytes, 0, ''); ok('PDF khoá đã mở: bắt điểm được', seg && seg[0].length === 4);
+    { const t = CAD.DXF.save2018(d), w = Buffer.from(CAD.DWG.write(d, { version: 'AC1032' })); ok('Mật khẩu không nằm trong tệp lưu', !t.includes('mở khoá') && !w.includes(Buffer.from('mở khoá', 'utf16le')) && !w.includes(Buffer.from('mở khoá')) && !JSON.stringify(d.model).includes('mở khoá')); }
+  });
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

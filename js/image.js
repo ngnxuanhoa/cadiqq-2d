@@ -98,7 +98,7 @@
   /** Tương phản của PDF gắn ngoài (100: nguyên bản) → bộ lọc CSS */
   const pdfFilter = (e, bg) => { const k = e.ct == null ? 100 : Math.max(0, Math.min(100, e.ct)); void bg; return k < 100 ? `contrast(${k / 100})` : ''; };
   /** Nội dung SVG của trang để in (toạ độ điểm trên trang, y lên) */
-  function pdfSvg(e, r, id) { const lay = layOf(e), k = pageOf(e, r) + (e.mono ? 'm' : '') + '\x01' + lay; if (!r.svg) r.svg = new Map(); if (!r.svg.has(k)) { if (r.svg.size > 3) r.svg.clear(); r.svg.set(k, CAD.Media.pdf.svg(r.bytes, pageOf(e, r), 'PDFID', { mono: !!e.mono }, lay) || ''); } return r.svg.get(k).split('PDFID').join(id); }
+  function pdfSvg(e, r, id) { const lay = layOf(e), k = pageOf(e, r) + (e.mono ? 'm' : '') + '\x01' + lay; if (!r.svg) r.svg = new Map(); if (!r.svg.has(k)) { if (r.svg.size > 3) r.svg.clear(); r.svg.set(k, CAD.Media.pdf.svg(r.bytes, pageOf(e, r), 'PDFID', { mono: !!e.mono }, lay, r.pw) || ''); } return r.svg.get(k).split('PDFID').join(id); }
 
   /** Ảnh của đối tượng: { st: 'wait' | 'ok' | 'miss' | 'bad', img, w, h, url() } */
   function get(e, doc) {
@@ -106,8 +106,13 @@
     if (loader) Promise.resolve(loader(e.path, doc)).then((q) => (q && q.data && q.data.length ? decode(r, q) : Object.assign(r, { st: 'miss' })), () => Object.assign(r, { st: 'miss' })).then(() => { if (onLoaded) onLoaded(r, doc); });
     return r;
   }
+  /* PDF có mật khẩu: các mật khẩu đã gõ chỉ nhớ trong phiên làm việc, không ghi vào bản vẽ hay ổ đĩa */
+  const passes = new Set();
+  async function tryPdf(r, pw) { const d = await CAD.Media.pdf.open(r.key, r.bytes, pw); if (!d || d.err) { r.st = 'bad'; r.pass = !!(d && d.err === 'pass'); return false; } r.pw = pw; r.pass = false; r.pdf = d; r.w = d.sz[0][0]; r.h = d.sz[0][1]; r.v = new Map(); r.st = 'ok'; return true; }
+  /** Mở PDF đang khoá bằng mật khẩu vừa gõ; không có pw: thử các mật khẩu đã gõ trong phiên → mở được không */
+  async function unlock(r, pw) { for (const p of pw ? [pw] : [...passes]) if (r.bytes && r.pass && await tryPdf(r, p)) { passes.add(p); break; } return r.st === 'ok'; }
   async function decode(r, q) {
-    if (isPdf(q.data)) { const b = q.data instanceof Uint8Array ? q.data : new Uint8Array(q.data); r.at = q.path || ''; r.bytes = b; r.key = 'p' + ++pdfN; const d = await CAD.Media.pdf.open(r.key, b); if (!d || d.err) { r.st = 'bad'; r.pass = !!(d && d.err === 'pass'); return r; } r.pdf = d; r.w = d.sz[0][0]; r.h = d.sz[0][1]; r.v = new Map(); r.st = 'ok'; return r; }
+    if (isPdf(q.data)) { const b = q.data instanceof Uint8Array ? q.data : new Uint8Array(q.data); r.at = q.path || ''; r.bytes = b; r.key = 'p' + ++pdfN; for (const pw of ['', ...passes]) if (await tryPdf(r, pw) || !r.pass) break; return r; }
     const u8 = q.data instanceof Uint8Array ? q.data : new Uint8Array(q.data), s = sizeOf(u8), mime = s ? s.mime : MIME[(/\.(\w+)$/.exec(q.name || q.path || r.path) || [])[1]] || 'image/png'; r.at = q.path || ''; r.bytes = u8; r.mime = mime; r.info = s;
     try {
       let img = null, D = null;
@@ -219,5 +224,5 @@
 
   /** Có ảnh nào của bản vẽ đã nạp (hoặc biết là thiếu) từ trước không */
   const known = (doc) => list(doc).some((q) => { const r = store.get(keyOf(q.path, doc)); return r && r.st !== 'wait'; });
-  CAD.Image = { LAYAPP, layOf, layers, setLayers, pdfNear, fromPdf, toPdf, fit, tiles, pdfFilter, pdfSvg, isPdf, pageOf, known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, urlOf, pic, dye, solidBg, maskOf, sizeOf, fromRec, defOf, nameOf, list, dims, setLoader(f, done, redraw) { loader = f; onLoaded = done; again = redraw || null; } };
+  CAD.Image = { LAYAPP, layOf, layers, setLayers, pdfNear, fromPdf, toPdf, fit, tiles, pdfFilter, pdfSvg, isPdf, pageOf, known, rebase, moved, mmPx, EXT, filterOf, cutZ, at, outline, polys, full, isClip, toPx, frameOf, get, put, forget, unlock, urlOf, pic, dye, solidBg, maskOf, sizeOf, fromRec, defOf, nameOf, list, dims, setLoader(f, done, redraw) { loader = f; onLoaded = done; again = redraw || null; } };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -1,5 +1,6 @@
 //! Đọc cấu trúc tệp PDF: đối tượng, bảng tham chiếu (cả dạng nén), bộ lọc luồng, mã hoá RC4/AES-128 với mật khẩu rỗng.
 //! Tệp hỏng bảng tham chiếu thì dò lại từ đầu tệp. Không bao giờ dừng chương trình vì dữ liệu sai.
+use crate::crypt::{aes_cbc, aes_dec, Sha};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -111,16 +112,16 @@ fn rfind(d: &[u8], w: &[u8]) -> Option<usize> { d.windows(w.len()).rposition(|q|
 pub struct Raw { pub d: Vec<u8>, pub img: Option<(String, Dict)> }
 
 impl Doc {
-    /// Err(true): tệp có mật khẩu
-    pub fn open(d: Vec<u8>) -> Result<Doc, bool> {
+    /// pw: mật khẩu (UTF-8), của người dùng hay của chủ tệp đều được. Err(true): thiếu hoặc sai mật khẩu
+    pub fn open(d: Vec<u8>, pw: &str) -> Result<Doc, bool> {
         let h = find(&d[..d.len().min(4096)], b"%PDF-", 0).ok_or(false)?; let d = if h > 0 { d[h..].to_vec() } else { d };
         let mut s = Doc { d, x: HashMap::new(), tr: Dict::new(), memo: Default::default(), packs: Default::default(), busy: Default::default(), cr: None };
-        let ok = rfind(&s.d, b"startxref").and_then(|p| Lex::new(&s.d, p + 9).next(0, false)).and_then(|v| v.num()).map_or(false, |p| s.chain(p as usize)) && s.pages_ok();
-        if !ok { s.rebuild(); }
-        s.crypt()?; s.memo.borrow_mut().clear(); s.packs.borrow_mut().clear();
+        let ok = rfind(&s.d, b"startxref").and_then(|p| Lex::new(&s.d, p + 9).next(0, false)).and_then(|v| v.num()).map_or(false, |p| s.chain(p as usize));
+        if ok { s.crypt(pw)?; s.wipe(); } if !ok || !s.pages_ok() { s.rebuild(); if s.cr.is_none() { s.crypt(pw)?; } s.wipe(); }
         if !s.pages_ok() { s.rebuild(); if !s.pages_ok() { return Err(false); } }
         Ok(s)
     }
+    fn wipe(&self) { self.memo.borrow_mut().clear(); self.packs.borrow_mut().clear(); }
     fn pages_ok(&self) -> bool { let r = self.get(&self.tr, "Root"); let p = self.dict(&r).map(|r| self.get(r, "Pages")); p.map_or(false, |p| self.dict(&p).map_or(false, |p| !self.get(p, "Kids").is_nil())) }
     fn chain(&mut self, start: usize) -> bool {
         let mut todo = vec![start]; let mut seen = Vec::new();
@@ -230,19 +231,32 @@ impl Doc {
         let Some(c) = &self.cr else { return o }; if c.off { return o; }
         match o { Ob::Str(s) => Ob::Str(Rc::new(c.run(&s, id))), Ob::Arr(a) => Ob::Arr(Rc::new(a.iter().map(|v| self.dec(v.clone(), id)).collect())), Ob::Dict(d) => Ob::Dict(Rc::new(d.iter().map(|(k, v)| (k.clone(), self.dec(v.clone(), id))).collect())), v => v }
     }
-    fn crypt(&mut self) -> Result<(), bool> {
+    fn crypt(&mut self, pw: &str) -> Result<(), bool> {
         let e = self.get(&self.tr, "Encrypt"); let Some(e) = self.dict(&e) else { return Ok(()) };
-        let n = |k: &str, z: f64| self.get(e, k).num().unwrap_or(z); let (v, r) = (n("V", 0.0) as i32, n("R", 2.0) as i32); if !(1..=4).contains(&v) || self.get(e, "Filter").name() != Some("Standard") { return Err(true); }
+        let n = |k: &str, z: f64| self.get(e, k).num().unwrap_or(z); let (v, r) = (n("V", 0.0) as i32, n("R", 2.0) as i32); if !(1..=5).contains(&v) || self.get(e, "Filter").name() != Some("Standard") { return Err(true); }
         let s = |k: &str| if let Ob::Str(s) = self.get(e, k) { s.to_vec() } else { vec![] }; let (o, u) = (s("O"), s("U")); if o.len() < 32 || u.len() < 16 { return Err(true); }
+        let meta = !matches!(self.get(e, "EncryptMetadata"), Ob::Bool(false));
+        // PDF 2.0 (và bản 5 của Adobe): khoá 256 bit nằm trong UE, OE
+        if v == 5 {
+            let (ue, oe) = (s("UE"), s("OE")); if o.len() < 48 || u.len() < 48 || ue.len() < 32 || oe.len() < 32 { return Err(false); } let h = Sha::new(); let pb = &pw.as_bytes()[..pw.len().min(127)]; let uk = &u[..48];
+            let (k, x) = if h.pdf(r, pb, &u[32..40], &[]) == u[..32] { (h.pdf(r, pb, &u[40..48], &[]), ue) } else if h.pdf(r, pb, &o[32..40], uk) == o[..32] { (h.pdf(r, pb, &o[40..48], uk), oe) } else { return Err(true) };
+            let nm = self.get(e, "StmF"); let off = match self.get(e, "CF") { Ob::Dict(c) => self.dict(&self.get(&c, nm.name().unwrap_or("Identity"))).map_or(true, |c| self.get(c, "CFM").name() != Some("AESV3")), _ => true };
+            self.cr = Some(Crypt { key: aes_dec(&k, &[0; 16], &x[..32]), aes: true, off, meta }); return Ok(());
+        }
         let id = match self.get(&self.tr, "ID") { Ob::Arr(a) => match a.first().map(|v| self.res(v)) { Some(Ob::Str(s)) => s.to_vec(), _ => vec![] }, _ => vec![] };
         let (mut aes, mut off, mut len) = (false, false, if v == 1 { 5 } else { (n("Length", 40.0) as usize / 8).clamp(5, 16) });
         if v == 4 { len = 16; let cf = self.get(e, "CF"); let nm = self.get(e, "StmF"); let nm = nm.name().unwrap_or("Identity").to_string(); if nm == "Identity" { off = true; } else if let Some(c) = self.dict(&cf).map(|c| self.get(c, &nm)) { if let Some(c) = self.dict(&c) { match self.get(c, "CFM").name() { Some("AESV2") => aes = true, Some("V2") => {} _ => off = true } } } }
-        let meta = !matches!(self.get(e, "EncryptMetadata"), Ob::Bool(false));
         const PAD: [u8; 32] = [0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08, 0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A];
-        let mut m = PAD.to_vec(); m.extend_from_slice(&o[..32]); m.extend_from_slice(&(n("P", 0.0) as i64 as i32).to_le_bytes()); m.extend_from_slice(&id); if r >= 4 && !meta { m.extend_from_slice(&[255; 4]); }
-        let mut k = md5(&m).to_vec(); if r >= 3 { for _ in 0..50 { k = md5(&k[..len]).to_vec(); } } k.truncate(len);
-        let ok = if r == 2 { rc4(&k, &PAD) == u[..32.min(u.len())] } else { let mut m = PAD.to_vec(); m.extend_from_slice(&id); let mut x = md5(&m).to_vec(); for i in 0..20u8 { let q: Vec<u8> = k.iter().map(|b| b ^ i).collect(); x = rc4(&q, &x); } x[..16] == u[..16] };
-        if !ok { return Err(true); } self.cr = Some(Crypt { key: k, aes, off, meta }); Ok(())
+        let pad = |p: &[u8]| -> Vec<u8> { p.iter().chain(&PAD).take(32).copied().collect() }; let pv = (n("P", 0.0) as i64 as i32).to_le_bytes();
+        let user = |p: &[u8]| -> Option<Vec<u8>> {
+            let mut m = p.to_vec(); m.extend_from_slice(&o[..32]); m.extend_from_slice(&pv); m.extend_from_slice(&id); if r >= 4 && !meta { m.extend_from_slice(&[255; 4]); }
+            let mut k = md5(&m).to_vec(); if r >= 3 { for _ in 0..50 { k = md5(&k[..len]).to_vec(); } } k.truncate(len);
+            let ok = if r == 2 { rc4(&k, &PAD) == u[..32.min(u.len())] } else { let mut m = PAD.to_vec(); m.extend_from_slice(&id); let mut x = md5(&m).to_vec(); for i in 0..20u8 { let q: Vec<u8> = k.iter().map(|b| b ^ i).collect(); x = rc4(&q, &x); } x[..16] == u[..16] }; if ok { Some(k) } else { None }
+        };
+        // mật khẩu chủ tệp mở ra mật khẩu người dùng cất trong O
+        let owner = |p: &[u8]| -> Option<Vec<u8>> { let mut k = md5(p).to_vec(); if r >= 3 { for _ in 0..50 { k = md5(&k[..len]).to_vec(); } } k.truncate(len); let mut x = o[..32].to_vec(); for i in (0..if r == 2 { 1 } else { 20u8 }).rev() { let q: Vec<u8> = k.iter().map(|b| b ^ i).collect(); x = rc4(&q, &x); } user(&x) };
+        let lat: Vec<u8> = pw.chars().map(|c| if (c as u32) < 256 { c as u8 } else { b'?' }).collect(); let k = [&lat[..], pw.as_bytes()].iter().find_map(|p| { let p = pad(p); user(&p).or_else(|| owner(&p)) }); let Some(k) = k else { return Err(true) };
+        self.cr = Some(Crypt { key: k, aes, off, meta }); Ok(())
     }
 
     /* ---------- trang ---------- */
@@ -282,7 +296,7 @@ fn predict(mut d: Vec<u8>, p: u32, colors: usize, bpc: usize, cols: usize) -> Ve
 
 impl Crypt {
     fn run(&self, d: &[u8], id: (u32, u32)) -> Vec<u8> {
-        let mut k = self.key.clone(); k.extend_from_slice(&id.0.to_le_bytes()[..3]); k.extend_from_slice(&id.1.to_le_bytes()[..2]); if self.aes { k.extend_from_slice(b"sAlT"); }
+        if self.key.len() == 32 { return aes_cbc(&self.key, d); } let mut k = self.key.clone(); k.extend_from_slice(&id.0.to_le_bytes()[..3]); k.extend_from_slice(&id.1.to_le_bytes()[..2]); if self.aes { k.extend_from_slice(b"sAlT"); }
         let n = (self.key.len() + 5).min(16); let h = md5(&k); if self.aes { aes_cbc(&h[..n], d) } else { rc4(&h[..n], d) }
     }
 }
@@ -300,20 +314,4 @@ fn md5(d: &[u8]) -> [u8; 16] {
         h = [h[0].wrapping_add(a), h[1].wrapping_add(b), h[2].wrapping_add(e), h[3].wrapping_add(f)];
     }
     let mut o = [0; 16]; for i in 0..4 { o[i * 4..i * 4 + 4].copy_from_slice(&h[i].to_le_bytes()); } o
-}
-fn aes_cbc(k: &[u8], d: &[u8]) -> Vec<u8> {
-    if k.len() != 16 || d.len() < 32 { return Vec::new(); } let x2 = |b: u8| (b << 1) ^ if b & 128 != 0 { 27 } else { 0 }; let mul = |mut a: u8, mut b: u8| { let mut r = 0; while b > 0 { if b & 1 != 0 { r ^= a; } a = x2(a); b >>= 1; } r };
-    let mut sb = [0u8; 256]; let mut inv = [0u8; 256]; { let (mut p, mut q) = (1u8, 1u8); loop { p = p ^ x2(p); q ^= q << 1; q ^= q << 2; q ^= q << 4; if q & 128 != 0 { q ^= 9; } sb[p as usize] = q ^ q.rotate_left(1) ^ q.rotate_left(2) ^ q.rotate_left(3) ^ q.rotate_left(4) ^ 0x63; if p == 1 { break; } } sb[0] = 0x63; for i in 0..256 { inv[sb[i] as usize] = i as u8; } }
-    let mut w = [[0u8; 4]; 44]; for i in 0..4 { w[i].copy_from_slice(&k[i * 4..i * 4 + 4]); } let mut rc = 1u8; for i in 4..44 { let mut t = w[i - 1]; if i % 4 == 0 { t = [sb[t[1] as usize] ^ rc, sb[t[2] as usize], sb[t[3] as usize], sb[t[0] as usize]]; rc = x2(rc); } for j in 0..4 { w[i][j] = w[i - 4][j] ^ t[j]; } }
-    let mt: [[u8; 256]; 4] = { let f = |k: u8| std::array::from_fn(|i| mul(i as u8, k)); [f(14), f(11), f(13), f(9)] };
-    let mut o = Vec::with_capacity(d.len()); let n = d.len() / 16;
-    for b in 1..n {
-        let c = &d[b * 16..b * 16 + 16]; let mut s = [0u8; 16]; for i in 0..16 { s[i] = c[i] ^ w[40 + i / 4][i % 4]; }
-        for r in (0..10).rev() {
-            let t = s; for i in 0..4 { for j in 0..4 { s[(j + i) % 4 * 4 + i] = inv[t[j * 4 + i] as usize]; } } for i in 0..16 { s[i] ^= w[r * 4 + i / 4][i % 4]; }
-            if r > 0 { for j in 0..4 { let q = [s[j * 4], s[j * 4 + 1], s[j * 4 + 2], s[j * 4 + 3]]; for i in 0..4 { s[j * 4 + i] = mt[0][q[i] as usize] ^ mt[1][q[(i + 1) % 4] as usize] ^ mt[2][q[(i + 2) % 4] as usize] ^ mt[3][q[(i + 3) % 4] as usize]; } } }
-        }
-        for i in 0..16 { o.push(s[i] ^ d[(b - 1) * 16 + i]); }
-    }
-    let p = *o.last().unwrap_or(&0) as usize; if (1..=16).contains(&p) && p <= o.len() { o.truncate(o.len() - p); } o
 }

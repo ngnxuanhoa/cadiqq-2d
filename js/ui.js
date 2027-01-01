@@ -1720,6 +1720,14 @@
 
     /** Thiết lập ràng buộc (CONSTRAINTSETTINGS): loại nào tự suy ra, tự gắn (kèm thứ tự ưu tiên), hiện ký hiệu; dung sai tự gắn */
     /** Lớp trong PDF gắn ngoài (ULAYERS): đang chọn PDF nào thì sửa riêng các đối tượng đó, không thì sửa mọi lần gắn của cùng tệp, cùng trang */
+    /** Hỏi mật khẩu mở PDF → chuỗi, hoặc null nếu bỏ qua */
+    pdfPassDialog(name, bad) {
+      return new Promise((done) => {
+        const i = h('input', { type: 'password', autocomplete: 'off', style: 'width:100%' }), ok = () => { if (!i.value) return false; done(i.value); };
+        const close = this.modal('PDF có mật khẩu', h('div', { style: 'min-width:360px' }, h('div', { class: 'field' }, h('label', {}, 'Tệp'), h('span', { 'data-noi18n': true }, name)), h('div', { class: 'field' }, h('label', {}, 'Mật khẩu'), i), h('div', { style: 'opacity:.75;margin-top:6px' }, bad ? 'Mật khẩu chưa đúng, gõ lại.' : 'Mật khẩu chỉ nhớ tới khi đóng chương trình, không ghi vào bản vẽ.')), [['Bỏ qua', () => done(null)], ['Mở', ok, true]], () => done(null));
+        i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ok() !== false) close(); });
+      });
+    }
     uLayersDialog() {
       const app = this.app, d = app.doc, I = CAD.Image, all = I.list(d).flatMap((q) => q.es).filter((e) => e.pg != null), sel = all.filter((e) => app.selection.has(e.id)), M = new Map(); for (const e of sel.length ? sel : all) { const k = `${I.nameOf(e.path)} - ${e.pg}`; if (!M.has(k)) M.set(k, []); M.get(k).push(e); }
       const pend = new Map(), pick = h('select', { style: 'width:100%' }, ...[...M].map(([k, l]) => h('option', { value: k }, l.length > 1 ? `${k} (${l.length})` : k))), tb = h('table', { class: 'lt' }), of = (k) => { if (!pend.has(k)) pend.set(k, new Set(I.layers(M.get(k)[0], d).filter((l) => l.on).map((l) => l.n))); return pend.get(k); };
