@@ -76,9 +76,10 @@
   }
   const pt = (rec, cx) => ({ x: gn(rec, cx), y: gn(rec, cx + 10) });
 
+  let PSN = null; // handle → tên kiểu nét in của tệp đang đọc (null: bản vẽ dùng kiểu theo màu)
   function common(rec) {
-    let l8, c, tc, lt, lw, ta, l48; const g = rec.g; // lần gặp đầu tiên của từng mã, một lượt
-    for (let i = 0; i < g.length; i++) switch (g[i][0]) { case 8: if (l8 === undefined) l8 = g[i][1]; break; case 62: if (c === undefined) c = g[i][1]; break; case 420: if (tc === undefined) tc = g[i][1]; break; case 6: if (lt === undefined) lt = g[i][1]; break; case 370: if (lw === undefined) lw = g[i][1]; break; case 440: if (ta === undefined) ta = g[i][1]; break; case 48: if (l48 === undefined) l48 = g[i][1]; break; default: }
+    let l8, c, tc, lt, lw, ta, l48, pt, ph; const g = rec.g; // lần gặp đầu tiên của từng mã, một lượt
+    for (let i = 0; i < g.length; i++) switch (g[i][0]) { case 8: if (l8 === undefined) l8 = g[i][1]; break; case 62: if (c === undefined) c = g[i][1]; break; case 420: if (tc === undefined) tc = g[i][1]; break; case 6: if (lt === undefined) lt = g[i][1]; break; case 370: if (lw === undefined) lw = g[i][1]; break; case 440: if (ta === undefined) ta = g[i][1]; break; case 48: if (l48 === undefined) l48 = g[i][1]; break; case 380: if (pt === undefined) pt = g[i][1]; break; case 390: if (ph === undefined) ph = g[i][1]; break; default: }
     const o = { layer: (l8 || '0').trim() };
     o.color = c === undefined ? 'BYLAYER' : (pi(c) === 256 ? 'BYLAYER' : (pi(c) === 0 ? 'BYBLOCK' : Math.abs(pi(c))));
     if (tc !== undefined) o.color = '#' + pi(tc).toString(16).padStart(6, '0');
@@ -86,6 +87,7 @@
     o.lw = lw === undefined ? -1 : (pi(lw) >= 0 ? pi(lw) / 100 : -1);
     if (ta !== undefined) { const u = pi(ta) >>> 0, k = u >>> 24; if (k === 1) o.tr = 'BYBLOCK'; else if (k === 2 || k === 3) o.tr = Math.min(90, Math.round((1 - (u & 255) / 255) * 100)); } // độ trong suốt
     const lts = l48 === undefined ? 1 : pf(l48); if (lts > 0 && Math.abs(lts - 1) > 1e-12) o.lts = lts; // tỉ lệ nét riêng của đối tượng
+    if (PSN && (pt !== undefined || ph !== undefined)) { const n = ph !== undefined ? PSN[String(ph).trim().toUpperCase()] : pi(pt) === 1 ? 'BYBLOCK' : pi(pt) === 2 ? 'Normal' : null; if (n) o.pst = n; } // kiểu nét in theo tên
     return o;
   }
   /** Xử lý trục pháp tuyến (OCS) khi extrusion Z = -1 (phổ biến với đối tượng đối xứng gương) */
@@ -1539,7 +1541,7 @@
     try { for (const r of blk.entities) {
       for (const e of convert(r, ctx)) {
         if (e.layer === '0') e.layer = parent.layer;
-        if (e.color === 'BYBLOCK') e.color = parent.color; if (e.tr === 'BYBLOCK') e.tr = parent.tr;
+        if (e.color === 'BYBLOCK') e.color = parent.color; if (e.tr === 'BYBLOCK') e.tr = parent.tr; if (e.pst === 'BYBLOCK') { if (parent.pst) e.pst = parent.pst; else delete e.pst; }
         if (e.lt === 'BYLAYER' && parent.lt !== 'BYLAYER' && e.layer === parent.layer) e.lt = parent.lt;
         E.transform(e, m);
         out.push(e);
@@ -1566,7 +1568,7 @@
     const u8 = typeof input === 'string' ? null : (input instanceof Uint8Array ? input : new Uint8Array(input));
     const dwg = !!(u8 && CAD.DWG && CAD.DWG.isDwg(u8)); // DWG: đọc bằng bộ đọc riêng, cùng cấu trúc bản ghi với DXF
     const r = dwg ? CAD.DWG.parse(u8, prog, { ents }) : parse(input, prog, { ents });
-    trueNames(r);
+    trueNames(r); const named = !!(r.header && r.header.$PSTYLEMODE && pi(r.header.$PSTYLEMODE[290]) === 0); PSN = named ? r.psNames || {} : null;
     if (prog) prog(0.35, 'convert');
     const acisSrc = () => { // kho ACIS (chỉ dựng khi gặp REGION)
       if (!CAD.ACIS) return new Map();
@@ -1590,10 +1592,11 @@
     const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }
     const vpOv = []; for (const l of r.layers) if (l.vpov) { vpOv.push({ name: l.name, ov: l.vpov }); delete l.vpov; } // ghi đè theo khung nhìn: gắn vào khung nhìn sau khi đọc layout
     ctx.layerByH = layerByH;
-    for (const l of r.layers) if (!doc.layer(l.name)) doc.layers.push(l);
+    for (const l of r.layers) { if (l.ps) { if (named) l.pst = l.ps; delete l.ps; } if (!doc.layer(l.name)) doc.layers.push(l); }
     if (!doc.layer('0')) doc.layers.unshift({ name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true });
     for (const name of Object.keys(r.ltypes)) if (!CAD.LINETYPES[name] && r.ltypes[name].length) CAD.LINETYPES[name] = { desc: name, pat: r.ltypes[name] };
     const h = r.header;
+    if (named) { const t = h.$CEPSNTYPE ? pi(h.$CEPSNTYPE[380]) : 0, n = t === 1 ? 'BYBLOCK' : t === 2 ? 'Normal' : t === 3 && h.$CEPSNID ? PSN[String(h.$CEPSNID[390]).trim().toUpperCase()] : null; doc.pst = n ? { cur: n } : {}; } else delete doc.pst; // bản vẽ dùng kiểu nét in theo tên (PSTYLEMODE = 0)
     if (h.$CLAYER && doc.layer(h.$CLAYER[8])) doc.curLayer = doc.layer(h.$CLAYER[8]).name;
     if (h.$INSBASE && (pf(h.$INSBASE[10]) || pf(h.$INSBASE[20]))) doc.insBase = { x: pf(h.$INSBASE[10]) || 0, y: pf(h.$INSBASE[20]) || 0 }; else delete doc.insBase; // gốc chèn khi làm tham chiếu ngoài
     { const u = h.$INSUNITS ? pi(h.$INSUNITS[70]) : 4; if (CAD.Units.valid(u) && u !== 4) doc.units = u; else delete doc.units; }

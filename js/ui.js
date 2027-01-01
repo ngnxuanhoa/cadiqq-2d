@@ -329,6 +329,12 @@
       const L = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90]; if (typeof cur === 'number' && !L.includes(cur)) { L.push(cur); L.sort((a, b) => a - b); } for (const v of L) sel.append(h('option', { value: String(v) }, v + ' %'));
       if (cur === '*VARIES*') sel.append(h('option', { value: '*VARIES*' }, '*Khác nhau*')); sel.value = cur == null ? (byLayer ? 'BYLAYER' : '0') : String(cur);
     }
+    /** Danh sách kiểu nét in theo tên: cur = tên | 'BYBLOCK' | undefined (đối tượng: theo layer; layer: Normal) | '*VARIES*' */
+    pstOptions(sel, cur, byLayer = true) {
+      sel.innerHTML = ''; sel.setAttribute('data-noi18n', 'true'); if (byLayer) sel.append(h('option', { value: '' }, 'ByLayer'), h('option', { value: 'BYBLOCK' }, 'ByBlock'));
+      const L = this.app.pstNames(), at = cur && cur !== 'BYBLOCK' && cur !== '*VARIES*' ? L.find((n) => CAD.PStyle.same(n, cur)) : null; if (cur && cur !== 'BYBLOCK' && cur !== '*VARIES*' && !at) L.push(cur);
+      for (const n of L) sel.append(h('option', { value: n }, n)); if (cur === '*VARIES*') sel.append(h('option', { value: '*VARIES*' }, CAD.t('*Khác nhau*'))); sel.value = cur ? at || cur : byLayer ? '' : 'Normal';
+    }
     lwOptions(sel, cur, withByLayer = true) {
       sel.innerHTML = '';
       if (withByLayer) sel.append(h('option', { value: -1 }, 'ByLayer'));
@@ -418,8 +424,8 @@
       // bảng kiểu nét in (.ctb)
       const st = h('select'), again = (n) => { if (n) cfg.ctb = n; this.plotDialog(); };
       const fillCtb = (names) => { st.innerHTML = ''; st.append(h('option', { value: '' }, 'Không dùng')); const L0 = names.slice(); if (cfg.ctb && !L0.some((n) => n.toUpperCase() === cfg.ctb.toUpperCase())) L0.push(cfg.ctb); for (const n of L0) st.append(h('option', { value: n, 'data-noi18n': true }, names.includes(n) || !names.length ? n : `${n} (${CAD.t('không có trên máy')})`)); st.append(h('option', { value: '#new' }, 'Tạo mới…')); st.value = L0.find((n) => n.toUpperCase() === (cfg.ctb || '').toUpperCase()) || ''; };
-      fillCtb([]); CAD.PStyle.forget(); CAD.PStyle.list().then((l) => fillCtb(l.map((x) => x.name)));
-      const editCtb = async (nw) => { let T = null; try { T = await CAD.PStyle.load((!nw || cfg.ctb) && cfg.ctb || 'acad.ctb'); } catch (e) { /* báo dưới */ } if (!T) { app.print(CAD.t(`Không đọc được bảng nét "${cfg.ctb}"`), 'err'); return; } if (nw) { T = CAD.PStyle.clone(T, 'MyStyle.ctb'); T.fresh = true; } if (close) close(); this.ctbEditor(T, again); };
+      fillCtb([]); CAD.PStyle.forget(); CAD.PStyle.list(app.doc).then((l) => fillCtb(l.map((x) => x.name)));
+      const editCtb = async (nw) => { let T = null; try { T = await CAD.PStyle.load((!nw || cfg.ctb) && cfg.ctb || (app.doc.pst ? 'acad.stb' : 'acad.ctb')); } catch (e) { /* báo dưới */ } if (!T) { app.print(CAD.t(`Không đọc được bảng nét "${cfg.ctb}"`), 'err'); return; } if (nw) { T = CAD.PStyle.clone(T, T.named ? 'MyStyle.stb' : 'MyStyle.ctb'); T.fresh = true; } if (close) close(); this.ctbEditor(T, again); };
       st.addEventListener('change', () => { if (st.value === '#new') { st.value = cfg.ctb || ''; editCtb(true); } else cfg.ctb = st.value; });
       const edB = h('button', { class: 'btn', title: 'Sửa bảng kiểu nét in', onclick: () => { if (cfg.ctb) editCtb(false); else app.print('Hãy chọn một bảng nét trước.', 'err'); } }, 'Sửa…');
       const flag = (b, l, on) => { const c = h('input', { type: 'checkbox' }); c.checked = !!(cfg.pf & b); c.addEventListener('change', () => { cfg.pf = c.checked ? cfg.pf | b : cfg.pf & ~b; if (on) on(); }); return [c, h('label', { class: 'chk' }, c, l)]; };
@@ -575,6 +581,7 @@
       const row = (lbl, el) => body.append(h('div', { class: 'field' }, h('label', {}, lbl), el));
       const sR = h('select'); this.trOptions(sR, this.common('tr')); sR.addEventListener('change', () => { if (sR.value !== '*VARIES*') setAll((e) => CAD.Commands.setTr(e, sR.value)); });
       row('Layer', sL); row('Màu', sC); row('Kiểu đường', sT); row('Bề dày', sW); row('Trong suốt', sR);
+      if (d.pst) { const sP = h('select'), fillP = () => this.pstOptions(sP, this.common('pst')); fillP(); app.pstReady(fillP); sP.addEventListener('change', () => { if (sP.value !== '*VARIES*') setAll((e) => CAD.Commands.setPst(e, sP.value)); }); row('Kiểu nét in', sP); }
       const ltsI = h('input', { type: 'number', step: 'any', value: this.common('lts') === '*VARIES*' ? '' : (this.common('lts') || 1) });
       ltsI.addEventListener('change', () => { const v = parseFloat(ltsI.value); if (v > 0) setAll((e) => { e.lts = v; }); }); row('Tỉ lệ đường', ltsI);
       if (ids.length !== 1) { this.hatchProps(ids.map((id) => d.get(id)).filter((e) => e.type === 'hatch' && d.isEditable(e)), body, row); return; }
@@ -1685,7 +1692,7 @@
       const app = this.app, d = app.doc;
       const tbl = h('table', { class: 'lt' });
       const render = () => {
-        tbl.innerHTML = '<tr><th>Hiện hành</th><th>Tên</th><th>Bật</th><th>Đóng băng</th><th>Khoá</th><th>In</th><th>Màu</th><th>Kiểu đường</th><th>Bề dày</th><th>Trong suốt</th><th>Đối tượng</th><th></th></tr>';
+        tbl.innerHTML = '<tr><th>Hiện hành</th><th>Tên</th><th>Bật</th><th>Đóng băng</th><th>Khoá</th><th>In</th><th>Màu</th><th>Kiểu đường</th><th>Bề dày</th><th>Trong suốt</th>' + (d.pst ? '<th>Kiểu nét in</th>' : '') + '<th>Đối tượng</th><th></th></tr>';
         for (const l of d.layers) {
           const cnt = d.entities.filter((e) => e.layer.toUpperCase() === l.name.toUpperCase()).length;
           const tr = h('tr', { class: l.name === d.curLayer ? 'cur' : '' });
@@ -1702,16 +1709,17 @@
           const lt = h('select'); this.ltOptions(lt, (l.lt || 'CONTINUOUS').toUpperCase(), false); lt.addEventListener('change', () => app.commit('LAYER', () => { l.lt = lt.value; }));
           const lw = h('select'); this.lwOptions(lw, l.lw == null ? -3 : l.lw, false); lw.addEventListener('change', () => app.commit('LAYER', () => { l.lw = +lw.value; }));
           const tr0 = h('select'); this.trOptions(tr0, l.tr || 0, false); tr0.addEventListener('change', () => app.commit('LAYER', () => { if (+tr0.value) l.tr = +tr0.value; else delete l.tr; }));
+          const pst = h('select'); if (d.pst) { this.pstOptions(pst, l.pst, false); pst.addEventListener('change', () => app.commit('LAYER', () => CAD.Commands.setPst(l, pst.value, true))); }
           const del = h('button', { class: 'btn', title: 'Xoá layer (chỉ khi rỗng)' }, 'Xoá');
           del.addEventListener('click', () => {
             if (l.name === '0' || l.name === d.curLayer || cnt > 0) { app.print('Chỉ xoá được layer rỗng, không phải layer 0 hoặc layer hiện hành.', 'err'); return; }
             app.commit('LAYER', () => { d.layers = d.layers.filter((x) => x !== l); }); render();
           });
-          tr.append(h('td', {}, cur), h('td', {}, nm), h('td', {}, cb('on')), h('td', {}, cb('frozen')), h('td', {}, cb('locked')), h('td', {}, cb('plot')), h('td', {}, h('span', { class: 'swatch', style: `background:${typeof l.color === 'number' ? CAD.ACI[l.color] : l.color};margin-right:4px` }), col), h('td', {}, lt), h('td', {}, lw), h('td', {}, tr0), h('td', {}, String(cnt)), h('td', {}, del));
+          tr.append(h('td', {}, cur), h('td', {}, nm), h('td', {}, cb('on')), h('td', {}, cb('frozen')), h('td', {}, cb('locked')), h('td', {}, cb('plot')), h('td', {}, h('span', { class: 'swatch', style: `background:${typeof l.color === 'number' ? CAD.ACI[l.color] : l.color};margin-right:4px` }), col), h('td', {}, lt), h('td', {}, lw), h('td', {}, tr0), ...(d.pst ? [h('td', {}, pst)] : []), h('td', {}, String(cnt)), h('td', {}, del));
           tbl.append(tr);
         }
       };
-      render();
+      render(); if (d.pst) app.pstReady(render);
       const add = h('button', { class: 'btn', onclick: () => { let i = 1; while (d.layer('Layer' + i)) i++; app.commit('LAYER', () => d.ensureLayer('Layer' + i, { lw: -3 })); render(); } }, '+ Layer mới');
       const tplSel = h('select'); tplSel.append(h('option', { value: '' }, 'Nạp bộ layer mẫu…')); for (const [k, v] of Object.entries(CAD.LAYER_TEMPLATES)) tplSel.append(h('option', { value: k }, v.name));
       tplSel.addEventListener('change', () => { if (tplSel.value) { app.applyTemplate(tplSel.value); render(); } tplSel.value = ''; });

@@ -30,7 +30,7 @@ self.onmessage = (ev) => {
     self.postMessage({ t: 'progress', p: 0.92, s: 'send' });
     const lts = {}; for (const k of Object.keys(CAD.LINETYPES)) if (!lt0.has(k)) lts[k] = CAD.LINETYPES[k];
     const meta = JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, nextId: d.nextId, textH: d.textH,
-      attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, wipeFrame: d.wipeFrame, imageFrame: d.imageFrame, mls: d.mls, cmls: d.cmls, msPlot: d.msPlot, pageSetups: d.pageSetups, fillmode: d.fillmode, splframe: d.splframe, hpOrg: d.hpOrg, mirrtext: d.mirrtext, mirrhatch: d.mirrhatch, syms: d.syms, cons: d.cons, cp: d.cp, units: d.units, space: d.space, layouts: d.layouts, dxfVersion: d.dxfVersion, lts, st, nModel: d.model.length, blockNames: Object.keys(d.blocks) });
+      attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, wipeFrame: d.wipeFrame, imageFrame: d.imageFrame, mls: d.mls, cmls: d.cmls, msPlot: d.msPlot, pageSetups: d.pageSetups, fillmode: d.fillmode, splframe: d.splframe, hpOrg: d.hpOrg, pst: d.pst, mirrtext: d.mirrtext, mirrhatch: d.mirrhatch, syms: d.syms, cons: d.cons, cp: d.cp, units: d.units, space: d.space, layouts: d.layouts, dxfVersion: d.dxfVersion, lts, st, nModel: d.model.length, blockNames: Object.keys(d.blocks) });
     self.postMessage({ t: 'meta', json: meta });
     { const N = Object.keys(d.blocks); if (N.length) post('blocks', N.map((n) => d.blocks[n]), { names: N }); }
     const { ord, rest: M } = sd ? sd.end(d.model) : { ord: null, rest: d.model }; for (let i = 0; i < M.length; i += CHUNK) post('ents', M.slice(i, i + CHUNK));

@@ -3378,7 +3378,7 @@
   def('MATCHPROP', ['MA'], 'Sao chép thuộc tính', function* (cad) {
     const r = yield ENT('Chọn đối tượng nguồn:'); if (!r) return; const src = r.e;
     const ids = editableIds(cad, (yield S('Chọn đối tượng đích', { noPre: true })) || []); if (!ids.length) return;
-    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (src.tr != null) e.tr = src.tr; else delete e.tr; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (src.type === 'hatch') CAD.Hatch.matchTo(src, [e], cad.doc); if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
+    cad.commit('MATCHPROP', () => { for (const id of ids) { const e = cad.doc.get(id); e.layer = src.layer; e.color = src.color; e.lt = src.lt; e.lw = src.lw; if (src.tr != null) e.tr = src.tr; else delete e.tr; if (src.pst) e.pst = src.pst; else delete e.pst; if (e.type === 'text' && src.type === 'text') e.h = src.h; if (src.type === 'hatch') CAD.Hatch.matchTo(src, [e], cad.doc); if (e.type === 'pline' && src.type === 'pline') { const g = E.PW.global(src); if (g != null) e.pts.forEach((p) => E.PW.set(p, g, g)); } } cad.doc.emit('change'); });
   });
 
   /* ================= TRUY VẤN ================= */
@@ -3692,7 +3692,40 @@
     if (!cad.ui || !cad.ui.plotPreview) return; const cfg = cad.plotCfg();
     (cfg.ctb && cfg.pf & 32 ? cad.plotTable(cfg.ctb) : Promise.resolve(null)).then((T) => { const pg = cad.plotPage(cfg, T); if (!pg) { cad.print('Không có gì để in.', 'err'); return; } cad.ui.plotPreview(pg, { cfg, back: (w) => { if (w === 'plot') cad.plotRun(cfg); else if (w === 'setup') cad.ui.plotDialog(); } }); });
   });
-  def('STYLESMANAGER', ['PLOTSTYLE', 'CTB', 'BANGNETIN'], 'Quản lý bảng kiểu nét in (.ctb): tạo, sửa, nhập, xuất', function* (cad) { if (cad.ui && cad.ui.ctbManager) cad.ui.ctbManager(); });
+  def('STYLESMANAGER', ['CTB', 'STB', 'BANGNETIN'], 'Quản lý bảng kiểu nét in (.ctb, .stb): tạo, sửa, nhập, xuất', function* (cad) { if (cad.ui && cad.ui.ctbManager) cad.ui.ctbManager(); });
+  /** Đặt kiểu nét in theo tên cho đối tượng (hoặc layer): tên, 'BYBLOCK', '' | 'BYLAYER' */
+  const setPst = (e, v, layer) => { const s = String(v || '').trim(), u = s.toUpperCase(); if (layer) { if (!s || u === 'NORMAL') delete e.pst; else e.pst = s; } else if (!s || u === 'BYLAYER') delete e.pst; else e.pst = u === 'BYBLOCK' ? u : s; };
+  def('PLOTSTYLE', ['KIEUNETIN'], 'Kiểu nét in theo tên của đối tượng, layer, hoặc kiểu hiện hành', function* (cad) {
+    const d = cad.doc; if (!d.pst) { cad.print('Bản vẽ dùng kiểu nét in theo màu: màu quyết định cách in. Lệnh CONVERTPSTYLES đổi sang kiểu theo tên.'); if (cad.ui && cad.ui.ctbManager) cad.ui.ctbManager(); return; }
+    const s = yield S('Chọn đối tượng [Layer/Current]', { keywords: ['Layer', 'Current'] }); let ls = null, ids = [];
+    if (s === 'Layer') { const n = yield T('Tên layer', { def: d.curLayer }); ls = n && d.layer(String(n).trim()); if (!ls) { cad.print('Không có layer này.', 'err'); return; } } else if (s !== 'Current') { ids = editableIds(cad, s || []); if (!ids.length) return; }
+    const N = cad.pstNames(), L = ls ? N : ['ByLayer', 'ByBlock', ...N]; cad.print(CAD.t('Kiểu nét in: ') + L.join(', '));
+    const first = ids.length ? d.get(ids[0]).pst : ls ? ls.pst || 'Normal' : d.pst.cur, v = yield T('Tên kiểu nét in', { def: first === 'BYBLOCK' ? 'ByBlock' : first || 'ByLayer' }); if (v == null || v === '') return;
+    const n = L.find((x) => CAD.PStyle.same(x, v)); if (!n) { cad.print(CAD.t(`Không có kiểu nét in "${v}" trong bảng của bản vẽ.`), 'err'); return; }
+    cad.commit('PLOTSTYLE', () => { if (ls) setPst(ls, n, true); else if (s === 'Current') { const o = {}; setPst(o, n); d.pst = o.pst ? { cur: o.pst } : {}; } else for (const id of ids) setPst(d.get(id), n); d.emit('change'); });
+  });
+  /** Mọi đối tượng của bản vẽ, kể cả trong khối */
+  const everyEnt = (d, fn) => { for (const e of d.model) fn(e); for (const L of d.layouts) for (const e of L.ents) fn(e); for (const b of Object.values(d.blocks)) for (const e of b.ents) fn(e); };
+  def('CONVERTPSTYLES', ['DOIKIEUNETIN'], 'Đổi bản vẽ giữa kiểu nét in theo màu (.ctb) và theo tên (.stb)', function* (cad) {
+    const d = cad.doc, P = CAD.PStyle, spaces = () => [...d.layouts, ...(d.msPlot ? [d.msPlot] : [])], done = () => { d.blockVer = (d.blockVer || 0) + 1; d.emit('change'); }, after = () => { if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry(); if (cad.ui) cad.ui.refreshAll(); };
+    if (d.pst) {
+      if ((yield K('Đổi sang kiểu theo màu? Tên kiểu đã gán cho layer và đối tượng sẽ bị bỏ.', ['Yes', 'No'], { def: 'Yes' })) !== 'Yes') return;
+      cad.commit('CONVERTPSTYLES', () => { everyEnt(d, (e) => { delete e.pst; }); for (const l of d.layers) delete l.pst; for (const q of spaces()) if (!P.fits({}, q.ctb)) delete q.ctb; delete d.pst; done(); }); after();
+      cad.print('Bản vẽ nay dùng kiểu nét in theo màu. Hãy chọn bảng .ctb khi in.', 'ok'); return;
+    }
+    const cl = d.curLayout(), from = (cl && cl.ctb) || (spaces().find((q) => q.ctb) || {}).ctb || 'acad.ctb';
+    if ((yield K(CAD.t(`Đổi sang kiểu theo tên, dựa vào bảng ${from}?`), ['Yes', 'No'], { def: 'Yes' })) !== 'Yes') return;
+    (async () => {
+      const T = await P.load(from).catch(() => null); if (!T) { cad.print(CAD.t(`Không đọc được bảng nét "${from}"`), 'err'); return; }
+      const have = new Set((await P.list()).map((o) => o.name.toUpperCase())), base = from.replace(/\.ctb$/i, ''); let name = base + '.stb'; for (let i = 2; have.has(name.toUpperCase()); i++) name = `${base}-${i}.stb`;
+      const N = P.toNamed(T, name); if (!(await P.save(N.T))) { cad.print(CAD.t(`Không lưu được bảng nét "${name}".`), 'err'); return; } if (cad.doc !== d) return;
+      const nm = (c) => (typeof c === 'number' ? N.of(c) : 'Normal');
+      cad.commit('CONVERTPSTYLES', () => {
+        d.pst = {}; for (const l of d.layers) setPst(l, nm(l.color), true); everyEnt(d, (e) => { if (e.color == null || e.color === 'BYLAYER') delete e.pst; else e.pst = e.color === 'BYBLOCK' ? 'BYBLOCK' : nm(e.color); });
+        for (const q of spaces()) if (q.ctb) q.ctb = name; done();
+      }); after(); cad.print(CAD.t(`Bản vẽ nay dùng kiểu nét in theo tên, bảng "${name}" (${N.T.st.length} kiểu).`), 'ok');
+    })();
+  });
   def('OPTIONS', ['OP', 'PREFERENCES', 'TUYCHON'], 'Tuỳ chọn chương trình: tệp, hiển thị, lưu, in, thao tác, bắt điểm, chọn, hồ sơ', function* (cad) { if (cad.ui && cad.ui.optionsDialog) cad.ui.optionsDialog(); });
   // biến hệ thống tương ứng với tuỳ chọn trong OPTIONS
   if (CAD.Options) {
@@ -3751,5 +3784,5 @@
   });
   def('PROPERTIES', ['PR', 'CH', 'MO'], 'Bảng thuộc tính', function* (cad) { cad.ui.toggleProps(true); });
 
-  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars, setTr };
+  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars, setTr, setPst };
 })(globalThis.CAD = globalThis.CAD || {});

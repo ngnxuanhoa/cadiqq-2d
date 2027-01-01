@@ -1004,7 +1004,7 @@
 
   /* ---------- Phá vỡ (EXPLODE) ---------- */
   /** Độ trong suốt riêng của đối tượng, để chép sang đối tượng tạo từ nó */
-  E.trp = (e) => (e.tr != null ? { tr: e.tr } : null);
+  E.trp = (e) => (e.tr != null || e.pst ? { ...(e.tr != null ? { tr: e.tr } : null), ...(e.pst ? { pst: e.pst } : null) } : null); // thuộc tính chung ít gặp: độ trong suốt, kiểu nét in theo tên
   /** Chữ t trong hình của kích thước → TEXT mang thuộc tính pr */
   /** Nền sau chữ kích thước (DIMTFILL 1: màu nền bản vẽ, 2: màu DIMTFILLCLR): khung chữ nới mỗi bên 1/4 cao chữ, như AutoCAD → g.fill = { pts: 4 góc, c: null | số màu } */
   E.dimFill = (g, st) => {

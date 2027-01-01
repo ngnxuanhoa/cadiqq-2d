@@ -563,8 +563,8 @@ impl<'a> Writer<'a> {
         if let Some(t) = ta { d.bl(t as i32); }
         d.bd(r.n(48, 1.0));
         let lt = r.s(6, "BYLAYER").to_uppercase(); let lf = if lt == "BYLAYER" { 0 } else if lt == "BYBLOCK" { 1 } else if lt == "CONTINUOUS" { 2 } else if self.ltype_h.get(&lt).copied().unwrap_or(0) != 0 { 3 } else { 0 };
-        d.bb(lf); d.bb(0);
-        if vv >= 21 { d.bb(0); d.rc(0); }
+        let ph = r.hx(390); let pf = if ph != 0 { 3 } else if r.n(380, 0.0) == 1.0 { 2 } else if r.n(380, 0.0) == 2.0 { 1 } else { 0 }; // kiểu nét in theo tên
+        d.bb(lf); if vv >= 21 { d.bb(0); d.rc(0); } d.bb(pf);
         if vv >= 24 { d.b(0); d.b(0); d.b(0); }
         d.bsf(r.n(60, 0.0)); d.rc(lw_idx(if r.has(370) { r.n(370, 0.0) } else { -1.0 }));
         let mut hw = BW::new();
@@ -573,7 +573,7 @@ impl<'a> Writer<'a> {
         if vv < 18 || r.xdict != 0 { hw.h(3, r.xdict); }
         if !nolinks { hw.rel(rh, ctx.prev); hw.rel(rh, ctx.next); }
         hw.h(5, self.layer_h.get(&r.s(8, "0").to_uppercase()).copied().filter(|&x| x != 0).or_else(|| self.layer_h.get("0").copied()).unwrap_or(0));
-        if lf == 3 { hw.h(5, self.ltype_h[&lt]); }
+        if lf == 3 { hw.h(5, self.ltype_h[&lt]); } if pf == 3 { hw.h(5, ph); }
         (d, hw)
     }
     fn table_start(&self, ty: u32, r: &Rec, name: Option<String>) -> BW {
@@ -1161,7 +1161,8 @@ impl<'a> Writer<'a> {
         H!(5, self.node_item("ACAD_LAYOUT")); H!(5, self.node_item("ACAD_PLOTSETTINGS")); H!(5, self.node_item("ACAD_PLOTSTYLENAME"));
         if vv >= 18 { H!(5, self.node_item("ACAD_MATERIAL")); H!(5, self.node_item("ACAD_COLOR")); }
         if vv >= 21 { H!(5, self.node_item("ACAD_VISUALSTYLE")); } if vv >= 27 { H!(5, 0); }
-        hw.bl(0x2a1d); hw.bsf(self.hv_n("$INSUNITS", 70, 4.0)); hw.bs(0); let (g1, g2) = (self.o.guid1.clone(), self.o.guid2.clone()); hw.t(&g1); hw.t(&g2);
+        let cps = hn(parse_int(&self.hv_s("$CEPSNID", 390, "0"), 16)); let cpt = match self.hv_n("$CEPSNTYPE", 380, 0.0) as i32 { 3 if cps != 0 => 3, 1 => 1, 2 => 2, _ => 0 };
+        hw.bl(if self.hv_n("$PSTYLEMODE", 290, 1.0) == 0.0 { 0x0a1d } else { 0x2a1d }); hw.bsf(self.hv_n("$INSUNITS", 70, 4.0)); hw.bs(cpt); if cpt == 3 { H!(5, cps); } let (g1, g2) = (self.o.guid1.clone(), self.o.guid2.clone()); hw.t(&g1); hw.t(&g2);
         if vv >= 18 { hw.rc(127); hw.rc(0); hw.rc(1); hw.rc(self.hv_n("$XCLIPFRAME", 280, 0.0) as u32); hw.rc(2); hw.rc(0); hw.bs(257); hw.bs(257); hw.rc(0); hw.rc(0); hw.t(""); }
         H!(5, self.ps_h.unwrap_or(0)); H!(5, self.ms_h.unwrap_or(0)); H!(5, self.lt_bylayer.unwrap_or(0)); H!(5, self.lt_byblock.unwrap_or(0)); H!(5, self.lt_cont.unwrap_or(0));
         if vv >= 21 {

@@ -549,6 +549,7 @@
     const usedLt = new Set(['CONTINUOUS']); const layerNames = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
     const noteLt = (lt) => { if (lt && !/^(BYLAYER|BYBLOCK)$/i.test(lt)) usedLt.add(String(lt).toUpperCase()); };
     doc.layers.forEach((l) => noteLt(l.lt || 'CONTINUOUS'));
+    const psH = new Map(), psOf = (n) => { const k = U(n); if (!doc.pst || k === 'NORMAL') return h.ph; let q = psH.get(k); if (!q) psH.set(k, (q = { n: String(n), h: H() })); return q.h; }; // tên kiểu nét in → handle
     const extraLayers = new Set();
     const noteLayer = (n) => { if (!layerNames.has(String(n).toUpperCase())) extraLayers.add(String(n)); };
 
@@ -793,11 +794,11 @@
       if (curEntH && !curEntH.has(e)) curEntH.set(e, hh); if (tagE === e) { tagW = [e.et, hh, /#\d+$/.test(e.bk || '')]; tagE = null; }
       const rs = curRe && curRe.has(e) ? [...(reactors.get(e) || []), ...curRe.get(e)] : reactors.get(e); // mặt cắt liên kết với đối tượng này
       const ln = lay || e.layer || '0'; noteLayer(ln); const lt = e.lt && e.lt !== 'BYLAYER' ? e.lt : null; if (lt) noteLt(lt);
-      const c = e.color, ci = c === 'BYBLOCK' ? 0 : typeof c === 'number' ? c : null, hex = typeof c === 'string' && c[0] === '#', lw = e.lw === -2 || (typeof e.lw === 'number' && e.lw >= 0), tb = e.tr === 'BYBLOCK', tr = !tb && e.tr != null, ls = e.lts > 0 && e.lts !== 1;
+      const c = e.color, ci = c === 'BYBLOCK' ? 0 : typeof c === 'number' ? c : null, hex = typeof c === 'string' && c[0] === '#', lw = e.lw === -2 || (typeof e.lw === 'number' && e.lw >= 0), tb = e.tr === 'BYBLOCK', tr = !tb && e.tr != null, ls = e.lts > 0 && e.lts !== 1, sb = !!doc.pst && e.pst === 'BYBLOCK', sn = !!doc.pst && !sb && !!e.pst;
       const hd = curHide && curHide.has(e); // ẩn ở trạng thái hiển thị mặc định của khối động
-      cur.op(O.HEAD); cur.num((paper ? 1 : 0) | (hd ? 2 : 0) | (rs ? 4 : 0) | (xdh ? 8 : 0) | (lt ? 16 : 0) | (ci != null ? 32 : 0) | (hex ? 64 : 0) | (lw ? 128 : 0) | (tr ? 256 : 0) | (ls ? 512 : 0) | (tb ? 1024 : 0));
+      cur.op(O.HEAD); cur.num((paper ? 1 : 0) | (hd ? 2 : 0) | (rs ? 4 : 0) | (xdh ? 8 : 0) | (lt ? 16 : 0) | (ci != null ? 32 : 0) | (hex ? 64 : 0) | (lw ? 128 : 0) | (tr ? 256 : 0) | (ls ? 512 : 0) | (tb ? 1024 : 0) | (sb ? 2048 : 0) | (sn ? 4096 : 0));
       cur.str(type); cur.num(hn); if (rs) { cur.num(rs.length); for (const r of rs) cur.str(r); } if (xdh) cur.str(xdh);
-      cur.str(owner); cur.str(cln(ln)); if (lt) cur.str(LT_NAME(lt)); if (ci != null) cur.num(ci); if (hex) cur.num(hexInt(c)); if (lw) cur.num(e.lw); if (tr) cur.num(e.tr); if (ls) cur.num(e.lts);
+      cur.str(owner); cur.str(cln(ln)); if (lt) cur.str(LT_NAME(lt)); if (ci != null) cur.num(ci); if (hex) cur.num(hexInt(c)); if (lw) cur.num(e.lw); if (tr) cur.num(e.tr); if (ls) cur.num(e.lts); if (sn) cur.str(psOf(e.pst));
       return hh;
     };
     const colW = (c, cs) => { const n = Math.max(c.n || 0, cs.length, 1); return n * c.w + (n - 1) * (c.g || 0); }; // mã 41: bề rộng cả các cột (như ODA ghi)
@@ -826,11 +827,11 @@
     /** Khối *D của kích thước e: nét, cung, mũi tên gửi cả nhóm cho Rust; chữ ghi như TEXT thường */
     const writeDimBlk = (e, g0, owner) => {
       for (const g of E.dimGroups(e, g0)) {
-        const pr = { layer: e.layer, color: g.col == null ? e.color : g.col, lt: 'BYLAYER', lw: e.lw, tr: e.tr }, nh = g.arrows.length;
+        const pr = { layer: e.layer, color: g.col == null ? e.color : g.col, lt: 'BYLAYER', lw: e.lw, tr: e.tr, pst: e.pst }, nh = g.arrows.length;
         if (g.lines.length + g.arcs.length + nh) {
-          noteLayer('0'); const c = pr.color, ci = c === 'BYBLOCK' ? 0 : typeof c === 'number' ? c : null, hex = typeof c === 'string' && c[0] === '#', lw = e.lw === -2 || (typeof e.lw === 'number' && e.lw >= 0), tb = e.tr === 'BYBLOCK', tr = !tb && e.tr != null;
-          cur.op(O.DIMGEO); cur.num((ci != null ? 32 : 0) | (hex ? 64 : 0) | (lw ? 128 : 0) | (tr ? 256 : 0) | (tb ? 1024 : 0)); cur.num(hs); cur.str(owner); cur.str(cln('0'));
-          if (ci != null) cur.num(ci); if (hex) cur.num(hexInt(c)); if (lw) cur.num(e.lw); if (tr) cur.num(e.tr);
+          noteLayer('0'); const c = pr.color, ci = c === 'BYBLOCK' ? 0 : typeof c === 'number' ? c : null, hex = typeof c === 'string' && c[0] === '#', lw = e.lw === -2 || (typeof e.lw === 'number' && e.lw >= 0), tb = e.tr === 'BYBLOCK', tr = !tb && e.tr != null, sb = !!doc.pst && e.pst === 'BYBLOCK', sn = !!doc.pst && !sb && !!e.pst;
+          cur.op(O.DIMGEO); cur.num((ci != null ? 32 : 0) | (hex ? 64 : 0) | (lw ? 128 : 0) | (tr ? 256 : 0) | (tb ? 1024 : 0) | (sb ? 2048 : 0) | (sn ? 4096 : 0)); cur.num(hs); cur.str(owner); cur.str(cln('0'));
+          if (ci != null) cur.num(ci); if (hex) cur.num(hexInt(c)); if (lw) cur.num(e.lw); if (tr) cur.num(e.tr); if (sn) cur.str(psOf(e.pst));
           cur.num(g.lines.length); cur.num(g.arcs.length); cur.num(nh); hs += g.lines.length + g.arcs.length;
           for (const l of g.lines) { cur.p2(l[0]); cur.p2(l[1]); }
           for (const a of g.arcs) { cur.p2(a.c); cur.num(a.r); cur.num(a.a1); cur.num(a.a2); }
@@ -853,7 +854,7 @@
           } }
           const L3 = lift(e, zOn && e.zv ? e.zv[0] : zOf(e)); if (L3) e = L3.e;
           if (!L3 && zOn && e.zv && e.zv.length === e.pts.length) { // nghiêng theo Z: đa tuyến 3D
-            const ph = common('POLYLINE', e, owner, paper, lay); fm('PLINE3D', 8 | (e.closed ? 1 : 0)); const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...(e.tr != null ? { tr: e.tr } : {}) };
+            const ph = common('POLYLINE', e, owner, paper, lay); fm('PLINE3D', 8 | (e.closed ? 1 : 0)); const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...CAD.E.trp(e) };
             e.pts.forEach((p, i) => { common('VERTEX', { ...o }, ph, paper, lay); fm('VERT3D', p, e.zv[i] || 0); });
             seqEnd(ph, paper, lay || e.layer || '0'); break;
           }
@@ -861,7 +862,7 @@
           if (cv) { // đã làm cong bằng PEDIT Fit / Spline: đa tuyến kiểu cũ như AutoCAD
             const ph = common('POLYLINE', e, owner, paper, lay); const V = CAD.Curves.heavyVerts(e, cv), p0 = cv.pts[0];
             fm('PLINE2D', zOf(e), (e.closed ? 1 : 0) | (cv.k === 'fit' ? 2 : 4) | (e.ltgen ? 128 : 0), p0.sw > 0 || p0.ew > 0 ? [[p0.sw || 0, p0.ew || 0]] : OFF, cv.k === 'spl' ? [cv.t] : OFF);
-            const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...(e.tr != null ? { tr: e.tr } : {}) };
+            const o = { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, lts: e.lts, ...CAD.E.trp(e) };
             for (const [p, f] of V) { common('VERTEX', { ...o }, ph, paper, lay); fm('VERT2D', p, zOf(e), p.sw > 0 ? p.sw : 0, p.ew > 0 ? p.ew : 0, p.b ? [p.b] : OFF, f ? [f] : OFF, f & 2 ? [p.tn] : OFF); }
             seqEnd(ph, paper, lay || e.layer || '0');
             break;
@@ -1154,7 +1155,7 @@
       rec('LAYER', layerH.get(String(l.name).toUpperCase()) || H(), h.tLayer, 'AcDbLayerTableRecord', cln(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0) | xfl(l.name), lovXd.get(String(l.name).toUpperCase()));
       const hex = typeof l.color === 'string' && l.color[0] === '#'; const aci = Math.abs(l.color) || 7;
       if (hex) { wa(62, l.color, l.on === false ? -1 : 1); wi(420, hexInt(l.color)); } else wi(62, l.on === false ? -aci : aci);
-      w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false ? 0 : 1); if (l.lw == null || l.lw < 0) wi(370, -3); else wlw(370, l.lw); w(390, h.ph);
+      w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false ? 0 : 1); if (l.lw == null || l.lw < 0) wi(370, -3); else wlw(370, l.lw); w(390, l.pst ? psOf(l.pst) : h.ph);
       if (l.tr > 0) { w(1001, 'AcCmTransparency'); wtr(1071, l.tr); }
     }
     fm('ENDTAB');
@@ -1220,7 +1221,7 @@
     }
     const mlOut = mlSt.slice(); if (!mlOut.some((q) => q.h === h.mlStd)) mlOut.unshift({ n: 'Standard', h: h.mlStd, st: { f: 0, c: 256, els: [{ o: 0.5, c: 256, lt: 'BYLAYER' }, { o: -0.5, c: 256, lt: 'BYLAYER' }] } });
     dict(h.mls, h.root, mlOut.map((q) => [q.n, q.h]));
-    fm('PSNAME', h.psn, h.root, h.ph, h.ph, h.ph, h.psn);
+    { const L = [['Normal', h.ph], ...[...psH.values()].map((q) => [cln(q.n), q.h])].sort((a, b) => (a[0] < b[0] ? -1 : 1)); fm('PSNAME', h.psn, h.root, L, h.ph, L.map((q) => [q[1], h.psn])); } // kiểu nét in theo tên
     for (const { n, h: mh, st } of mlOut) {
       fm('MLSTYLE', mh, h.mls, n, st.f || 0, clean(st.ds || ''));
       const c62 = (c, tc) => { if (tc != null) wa(62, '#' + tc.toString(16)); else wi(62, c == null ? 256 : c); }; c62(st.c, st.tc); if (st.tc != null) wi(420, st.tc); w(51, st.a1 == null ? 90 : st.a1); w(52, st.a2 == null ? 90 : st.a2); wi(71, st.els.length);
@@ -1288,17 +1289,17 @@
       w(0, 'ENDSEC');
     }
     const hdr = buf(); cur = hdr; cur.op(O.PALETTE); cur.num(256); for (let i = 0; i < 256; i++) cur.num(hexInt(CAD.ACI[i] || '#0')); // bảng màu để tìm số màu gần nhất
-    const PL = active;
+    const PL = active, cpt = !doc.pst || !doc.pst.cur ? 0 : doc.pst.cur === 'BYBLOCK' ? 1 : 3; // kiểu nét in hiện hành
     { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }, z = curDs && curDs.g && curDs.g.length ? curDs.g.find((x) => x[0] === 78) || [78, 0] : [78, 8];
       const dv = [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0], ['dimtih', 0], ['dimtoh', 0], ['dimjust', 0], ['dimse1', 0], ['dimse2', 0], ['dimclrd', 0], ['dimclre', 0], ['dimclrt', 0]].map(([k, v]) => ['$' + k.toUpperCase(), ds[k] != null ? +ds[k] : v]);
       for (const k of ['dimsd1', 'dimsd2', 'dimtfill', 'dimtfillclr']) if (+ds[k]) dv.push(['$' + k.toUpperCase(), +ds[k]]);
       fm('HEADER', hasExt ? { x: ext.minx, y: ext.miny } : { x: 0, y: 0 }, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 }, PL ? PL.w : 420, PL ? PL.h : 297, doc.ltscale, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1, doc.fillmode === 0 ? 0 : 1, doc.splframe ? 1 : 0, doc.mirrtext ? 1 : 0, CAD.XClip.frameOf(doc),
-        doc.textH, cln(curTs.n), cln(doc.curLayer), cln(curDs.n), ds.dimscale, ds.dimasz, ds.dimtxt, ds.dimexo, ds.dimexe, ds.dimgap, ds.dimblk === 'tick' ? ds.dimtsz || ds.dimasz : 0, nb(342), aw.sah ? 1 : 0, nb(343), nb(344), dv, +ds.dimlfac || 1, +ds.dimrnd || 0, ds.dimdec, +z[1] || 0, CAD.Units.of(doc), doc.isPaper() ? 0 : 1, H()); }
+        doc.textH, cln(curTs.n), cln(doc.curLayer), cln(curDs.n), ds.dimscale, ds.dimasz, ds.dimtxt, ds.dimexo, ds.dimexe, ds.dimgap, ds.dimblk === 'tick' ? ds.dimtsz || ds.dimasz : 0, nb(342), aw.sah ? 1 : 0, nb(343), nb(344), dv, +ds.dimlfac || 1, +ds.dimrnd || 0, ds.dimdec, +z[1] || 0, CAD.Units.of(doc), doc.isPaper() ? 0 : 1, cpt ? [cpt] : OFF, cpt === 3 ? [psOf(doc.pst.cur)] : OFF, doc.pst ? [0] : OFF, H()); }
 
     const cls = buf(); cur = cls;
     w(0, 'SECTION'); w(2, 'CLASSES');
     const DBX = 'ObjectDBX Classes', nImg = [...imgD.values()].reduce((a, D) => a + D.rs.length, 0), WP = 'WipeOut|AutoCAD Express Tool|expresstools@autodesk.com';
-    const CL = [['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault', DBX, 0, 1, 0], ['ACDBPLACEHOLDER', 'AcDbPlaceHolder', DBX, 0, 1, 0], ['LAYOUT', 'AcDbLayout', DBX, 0, layouts.length, 0]]; // tên, lớp C++, ứng dụng, cờ, số bản ghi, là đối tượng vẽ
+    const CL = [['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault', DBX, 0, 1, 0], ['ACDBPLACEHOLDER', 'AcDbPlaceHolder', DBX, 0, 1 + psH.size, 0], ['LAYOUT', 'AcDbLayout', DBX, 0, layouts.length, 0]]; // tên, lớp C++, ứng dụng, cờ, số bản ghi, là đối tượng vẽ
     if (pgs.length) CL.push(['PLOTSETTINGS', 'AcDbPlotSettings', DBX, 0, pgs.length, 0]);
     for (const [n, cnt] of dynCls) CL.push([n, CPP[n].replace('LookUp', 'Lookup'), DBX, clsFlag(n), cnt, 0]);
     if (imgD.size) CL.push(['IMAGEDEF', 'AcDbRasterImageDef', 'ISM', 0, imgD.size, 0], ['IMAGEDEF_REACTOR', 'AcDbRasterImageDefReactor', 'ISM', 1, nImg, 0], ['RASTERVARIABLES', 'AcDbRasterVariables', 'ISM', 0, 1, 0], ['IMAGE', 'AcDbRasterImage', 'ISM', 2175, nImg, 1]);

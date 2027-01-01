@@ -102,7 +102,7 @@
       const slw = bit(F.scaleLw, 'Co bề dày nét theo tỉ lệ in', !L);
       // bảng nét
       const st = h('select', { 'data-noi18n': true, style: 'flex:1;min-width:0' }); const fillSt = (N) => { st.innerHTML = ''; st.append(h('option', { value: '' }, t('Không dùng'))); const A = N.slice(); if (S.ctb && !A.some((n) => n.toUpperCase() === S.ctb.toUpperCase())) A.push(S.ctb); for (const n of A) st.append(h('option', { value: n }, N.includes(n) || !N.length ? n : `${n} (${t('không có trên máy')})`)); st.value = A.find((n) => n.toUpperCase() === (S.ctb || '').toUpperCase()) || ''; };
-      fillSt([]); CAD.PStyle.forget(); CAD.PStyle.list().then((l) => fillSt(l.map((x) => x.name))); st.addEventListener('change', () => { S.ctb = st.value; });
+      fillSt([]); CAD.PStyle.forget(); CAD.PStyle.list(d).then((l) => fillSt(l.map((x) => x.name))); st.addEventListener('change', () => { S.ctb = st.value; });
       const edSt = h('button', { class: 'btn', type: 'button', title: 'Sửa bảng kiểu nét in', onclick: async () => { if (!S.ctb) { app.print('Hãy chọn một bảng nét trước.', 'err'); return; } let T = null; try { T = await CAD.PStyle.load(S.ctb); } catch (e) { /* báo dưới */ } if (!T) { app.print(CAD.t(`Không đọc được bảng nét "${S.ctb}"`), 'err'); return; } if (close) close(); this.ctbEditor(T, (n) => { if (n) S.ctb = n; reopen(); }); } }, 'Sửa…');
       const shp = bit(F.styles, 'Hiện kiểu in trên màn hình');
       // tô bóng: chỉ có nghĩa với khung nhìn 3D của AutoCAD, giữ để ghi lại vào tệp

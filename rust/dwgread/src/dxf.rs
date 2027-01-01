@@ -111,7 +111,7 @@ fn gv<'a>(g: &[Pair<'a>], c: i32) -> Option<&'a str> { g.iter().find(|x| x.0 == 
 
 /// Đối tượng LAYOUT (như readObjects của JS)
 struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23], ctb: String, ss: [String; 4], ns: [f64; 8] }
-struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64> }
+struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64>, ps: Option<String> }
 struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> }
 
 const PS_IX: [(i32, usize); 22] = [(40, 1), (41, 2), (42, 3), (43, 4), (46, 5), (47, 6), (72, 7), (74, 8), (48, 9), (49, 10), (140, 11), (141, 12), (142, 13), (143, 14), (10, 15), (20, 16), (11, 17), (21, 18), (14, 19), (24, 20), (15, 21), (25, 22)];
@@ -170,7 +170,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     let mut layouts: Vec<Lo> = Vec::new();
     let mut vis: Vec<Vis> = Vec::new();
     let mut ml_styles: HashMap<String, Vec<Pair>> = HashMap::new();
-    let mut wipe: Option<String> = None; let mut var_h: Vec<(&'static str, String)> = Vec::new(); let mut dvars: Vec<(String, &str)> = Vec::new();
+    let mut ps_names: Vec<(String, String)> = Vec::new(); let mut wipe: Option<String> = None; let mut var_h: Vec<(&'static str, String)> = Vec::new(); let mut dvars: Vec<(String, &str)> = Vec::new();
     let mut lt_h: HashMap<String, String> = HashMap::new(); // handle kiểu đường → tên
     let mut dicts: HashMap<String, Vec<(String, String)>> = HashMap::new(); // từ điển (chỉ của layer có ghi đè theo khung nhìn cần)
     let mut xrecs: HashMap<String, Vec<(i32, String)>> = HashMap::new();
@@ -238,7 +238,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                         if !rep.is_empty() { block_reps.push((nm2.to_uppercase(), rep)); }
                     }
                     if r.ty == "LAYER" {
-                        let mut l = Layer { name: "0".into(), color: Ok(7.0), lt: "CONTINUOUS".into(), lw: -3.0, on: true, frozen: false, locked: false, plot: true, h: None, xd: None, tr: None };
+                        let mut l = Layer { name: "0".into(), color: Ok(7.0), lt: "CONTINUOUS".into(), lw: -3.0, on: true, frozen: false, locked: false, plot: true, h: None, xd: None, tr: None, ps: None };
                         let mut inx = false; let mut intr = false; // XDATA AcCmTransparency: độ trong suốt của layer
                         for &(c, v) in p.g(&r) {
                             match c {
@@ -247,6 +247,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                                 1071 if intr => l.tr = parse_int(v).and_then(|n| { let u = n as i64 as u32; if u >> 24 == 2 { Some(((1.0 - (u & 0xff) as f64 / 255.0) * 100.0).round().min(90.0)) } else { None } }).filter(|t| *t > 0.0),
                                 360 if inx => l.xd = Some(tr(v).to_uppercase()),
                                 5 => l.h = Some(tr(v).to_uppercase()),
+                                390 => l.ps = Some(tr(v).to_uppercase()),
                                 2 => l.name = tr(v).to_string(),
                                 62 => { let n = parse_int(v); l.color = Ok(match n { Some(n) if n != 0 => (n.abs()) as f64, _ => 7.0 }); l.on = matches!(n, Some(n) if n >= 0); }
                                 6 => l.lt = tr(v).to_uppercase(),
@@ -330,6 +331,10 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                                 if let Some(h) = gv(g, 5) { dicts.insert(tr(h).to_uppercase(), items); }
                             }
                         }
+                        "ACDBDICTIONARYWDFLT" => { // tên kiểu nét in
+                            let mut k: Option<String> = None;
+                            for &(c, v) in p.g(&r) { if c == 3 { k = Some(tr(v).to_string()); } else if c == 350 || c == 360 { if let Some(k) = k.take() { ps_names.push((tr(v).to_uppercase(), k)); } } }
+                        }
                         "XRECORD" => {
                             let g = p.g(&r);
                             if g.iter().any(|x| x.0 == 335) { if let Some(h) = gv(g, 5) { xrecs.insert(tr(h).to_uppercase(), g.iter().skip_while(|x| x.0 != 100).map(|&(c, v)| (c, tr(v).to_string())).collect()); } }
@@ -397,6 +402,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
         w.out.key(K::on); w.b(l.on); w.out.key(K::frozen); w.b(l.frozen); w.out.key(K::locked); w.b(l.locked); w.out.key(K::plot); w.b(l.plot);
         if let Some(h) = &l.h { w.out.key(K::_h); w.s(h); }
         if let Some(t) = l.tr { w.out.key(K::tr); w.n(t); }
+        if let Some((_, nm)) = l.ps.as_ref().and_then(|h| ps_names.iter().find(|x| x.0 == *h)) { if !nm.eq_ignore_ascii_case("Normal") { w.out.key(K::ps); w.s(nm); } }
         // ghi đè theo khung nhìn: [loại, handle khung nhìn, giá trị]… (như bộ đọc DWG)
         let mut ov: Vec<(f64, String, Result<f64, String>)> = Vec::new();
         if let Some(items) = l.xd.as_ref().and_then(|x| dicts.get(x)) {
@@ -444,6 +450,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
         for &(c, x) in fs { w.s(&c.to_string()); w.s(x); }
     }
     if let Some(wf) = &wipe { w.s("$WIPEOUTFRAME"); w.out.u8(18); w.out.u32(1); w.s("70"); w.s(wf); }
+    if ps_names.len() > 1 { w.out.key(K::psNames); w.out.u8(18); w.out.u32(ps_names.len() as u32); for (h, nm) in &ps_names { w.s(h); w.s(nm); } }
     w.out.key(K::unsupported); w.out.u8(18); w.out.u32(0);
     w.out.key(K::ltypes); w.out.u8(18); w.out.u32(ltypes.len() as u32);
     for (k, pat) in &ltypes { w.s(k); w.out.u8(3); w.out.u32(pat.len() as u32); for x in pat { w.n(*x); } }

@@ -1,8 +1,8 @@
-/* CADIQQ 2D - Tìm bảng kiểu nét in (.ctb) trên máy: thư mục của CADIQQ, thư mục thêm trong OPTIONS, thư mục Plot Styles của AutoCAD (chỉ đọc). */
+/* CADIQQ 2D - Tìm bảng kiểu nét in (.ctb, .stb) trên máy: thư mục của CADIQQ, thư mục thêm trong OPTIONS, thư mục Plot Styles của AutoCAD (chỉ đọc). */
 'use strict';
 const fs = require('fs'), path = require('path');
-/** Tên tệp .ctb hợp lệ (không kèm đường dẫn) | null */
-const okName = (n) => { n = String(n || ''); return /^[^\\/:*?"<>|\0]{1,120}\.ctb$/i.test(n) && !/^\.+ctb$/i.test(n) ? n : null; };
+/** Tên tệp .ctb, .stb hợp lệ (không kèm đường dẫn) | null */
+const okName = (n) => { n = String(n || ''); return /^[^\\/:*?"<>|\0]{1,120}\.[cs]tb$/i.test(n) && !/^\.+[cs]tb$/i.test(n) ? n : null; };
 /** Danh sách thư mục lấy từ thiết lập: chỉ đường dẫn tuyệt đối */
 const dirs = (a) => (Array.isArray(a) ? a.filter((p) => typeof p === 'string' && p.length < 1000 && !p.includes('\0') && path.isAbsolute(p)).slice(0, 20) : []);
 const subs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => x.name); } catch (e) { return []; } };

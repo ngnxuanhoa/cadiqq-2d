@@ -866,7 +866,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "PLOTSETTINGS"];
+const KEEP: &[&str] = &["APPID", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1412,7 +1412,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             let nb = r.bl(); if nb > 0 && (nb as i64) * 8 <= r.lim - r.pos { let b = r.bytes(nb as usize); set(o, K::data, Val::Bytes(b)); }
             Spec::None
         }
-        "DICTIONARY" => {
+        "DICTIONARY" | "ACDBDICTIONARYWDFLT" => { // có mục mặc định: bảng tên kiểu nét in
             let cnt = r.bl() as i64;
             if v == R14 { r.rc(); }
             if v >= R2000 { r.bs(); r.rc(); }
@@ -1631,8 +1631,8 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
         if ver <= R2000 { nolinks = r.b(); set(&mut o, K::nolinks, n(nolinks)); }
         let (c, fl) = r.enc(); color_fl = fl; set(&mut o, K::color, Val::O(c));
         set(&mut o, K::lts, n(r.bd()));
-        if ver >= R2000 { ltf = r.bb(); psf = r.bb(); set(&mut o, K::ltf, n(ltf)); set(&mut o, K::psf, n(psf)); }
-        if ver >= R2007 { matf = r.bb(); set(&mut o, K::matf, n(matf)); r.rc(); }
+        // kiểu nét in theo tên: 0 theo layer, 1 mặc định, 2 theo khối, 3 riêng; từ 2007 đứng sau vật liệu và bóng đổ (đo trên tệp của AutoCAD 2026)
+        if ver >= R2000 { ltf = r.bb(); set(&mut o, K::ltf, n(ltf)); if ver >= R2007 { matf = r.bb(); set(&mut o, K::matf, n(matf)); r.rc(); } psf = r.bb(); set(&mut o, K::psf, n(psf)); }
         if ver >= R2010 {
             let a = r.b(); let b = r.b(); let c = r.b();
             vs = [a, b, c];
@@ -1665,7 +1665,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
         if ver >= R2004 && color_fl & 0x40 != 0 { set(&mut o, K::colorH, n(hr.h())); }
         if ver >= R2000 { set(&mut o, K::layerH, n(hr.h())); if ltf == 3 { set(&mut o, K::ltH, n(hr.h())); } }
         if ver >= R2007 && matf == 3 { hr.h(); }
-        if ver >= R2000 && psf == 3 { hr.h(); }
+        if ver >= R2000 && psf == 3 { set(&mut o, K::psH, n(hr.h())); }
         if ver >= R2010 { for f in vs { if f != 0 { hr.h(); } } }
     } else {
         set(&mut o, K::owner, n(hr.h()));
@@ -1693,7 +1693,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
             let e = hr.h(); set(&mut o, K::endblk, n(e));
             if ver >= R2000 { for _ in 0..n_ins { hr.h(); } let l = hr.h(); set(&mut o, K::layout, n(l)); }
         }
-        Some(Spec::Layer) => { hr.h(); if ver >= R2000 { hr.h(); } if ver >= R2007 { hr.h(); } let l = hr.h(); set(&mut o, K::ltH, n(l)); }
+        Some(Spec::Layer) => { hr.h(); if ver >= R2000 { set(&mut o, K::psH, n(hr.h())); } if ver >= R2007 { hr.h(); } let l = hr.h(); set(&mut o, K::ltH, n(l)); }
         Some(Spec::BlockControl(cnt)) => {
             let a = hr.list(cnt, 1_000_000); set(&mut o, K::items, a);
             let m = hr.h(); set(&mut o, K::ms, n(m)); let p = hr.h(); set(&mut o, K::ps, n(p));

@@ -405,7 +405,7 @@ impl<'a> Builder<'a> {
     /// Quét một ATTRIB của INSERT
     fn sub_att<I: Iterator<Item = (i32, Cell<'a>)>>(&mut self, g: I) -> Option<Att<'a>> {
         self.gen += 1;
-        for (c, v) in g { let s = slot(c); if s != 0 { if self.seen[s] != self.gen { self.seen[s] = self.gen; self.v[s] = v; } } else if c == 101 || (c == 1001 && v.trim().is("CADIQQ")) { return None; } }
+        for (c, v) in g { let s = slot(c); if s != 0 { if self.seen[s] != self.gen { self.seen[s] = self.gen; self.v[s] = v; } } else if c == 101 || c == 380 || c == 390 || (c == 1001 && v.trim().is("CADIQQ")) { return None; } }
         self.att()
     }
 
@@ -543,6 +543,7 @@ impl<'a> Builder<'a> {
             let s = slot(c);
             if emb > 0 && !common_code(c) && c < 1000 { if c == 71 && emb == 1 { emb = 2; let x = v.num().trunc(); if x != 0.0 && !x.is_nan() { return false; } } } // MTEXT nhiều cột: JS
             else if s != 0 { if self.seen[s] != self.gen { self.seen[s] = self.gen; self.v[s] = v; if c == 67 { paper = Some(v.num()); } else if c == 60 { hid = Some(v.num()); } } }
+            else if c == 380 || c == 390 { return false; } // kiểu nét in riêng (hiếm): JS
             else if c == 101 { if kind == MTEXT { emb = 1; } else if kind == ATTDEF { return false; } }
             else if kind == INSERT && c == 360 { return false; } // từ điển mở rộng: khối động, XCLIP
             else if c == 1001 {

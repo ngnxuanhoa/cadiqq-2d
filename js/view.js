@@ -241,6 +241,7 @@
         let pb = G.bboxEmpty(); for (const q of [{ x: vb.minx, y: vb.miny }, { x: vb.maxx, y: vb.miny }, { x: vb.maxx, y: vb.maxy }, { x: vb.minx, y: vb.maxy }]) { const m = CAD.Layout.modelToPaper(AV, q); pb = G.bboxUnion(pb, { minx: m.x, miny: m.y, maxx: m.x, maxy: m.y }); }
         vb = pb; this.scale = S0 / s; this._vb = vb;
       }
+      this._psv = L ? this.plotShow(L) : null;
       try {
         if (L) { // tờ giấy + nội dung các khung nhìn
           const sh = Math.max(1.5, 4 / this.scale); const P = CAD.Layout.sheet(L), pw = P.maxx - P.minx, ph = P.maxy - P.miny; // giấy đặt theo thiết lập in
@@ -251,7 +252,7 @@
         }
         this._glUse = L ? this.sheetGL(L, vb) : this.useGL(vb) ? CAD.GL.layer() : null; this.glActive = !!this._glUse;
         try { if (this._glUse || this._wait == null || (L && L.ents.length < 5000)) this.drawList(L ? L.ents : d.entities, vb); } finally { this._glUse = null; }
-      } finally { if (AV) { this.scale = S0; this._vb = null; c.restore(); } }
+      } finally { this._psv = null; if (AV) { this.scale = S0; this._vb = null; c.restore(); } }
       if (this.selection.size) { // đối tượng đang chọn: nét đứt xanh
         if (AV) { c.save(); c.beginPath(); CAD.Layout.vportModelPath(c, AV); c.clip(); }
         const sel = []; for (const id of this.selection) { const e = d.get(id); if (e) sel.push(e); }
@@ -384,6 +385,14 @@
       const c = this.ctx, bg = paper || /^#f{6}$/i.test(this.bg) ? 'white' : this.bg; // 'white': mã #ffffff bị đổi thành đen trên nền sáng
       c.save(); c.globalAlpha *= 0.78; this.drawList([e], vb, { color: bg, real: true, extra: 1.5, temp: true }); c.restore();
     }
+    /** Bộ đệm GPU dựng theo thuộc tính gốc: bỏ bảng nét in trong lúc dựng */
+    glFine(d, list, k, vb) { const q = d._ps; d._ps = null; try { return this._glUse.fine(d, list, k, vb); } finally { d._ps = q; } }
+    /** Bảng nét in đang hiện trên tờ giấy L (cờ "Hiện kiểu in trên màn hình"); chưa nạp thì nạp rồi vẽ lại */
+    plotShow(L) {
+      const d = this.doc, PS = CAD.PStyle; if (!L || !PS || !((L.pf || 0) & 2) || !L.ctb || !PS.fits(d, L.ctb)) return null;
+      const T = PS.peek(L.ctb); if (T === undefined) { if (this._psWait !== L.ctb) { this._psWait = L.ctb; PS.load(L.ctb).catch(() => null).then((t) => { this._psWait = t ? null : L.ctb; if (t) this.redraw(); }); } return null; }
+      if (!T) return null; const S = CAD.Layout.sheet(L); return PS.live(d, T, (S && S.k) || 1);
+    }
     /** Vẽ nội dung mô hình qua khung nhìn v (trên giấy) */
     drawVport(v, vb, gv) {
       const c = this.ctx, d = this.doc; const LY = CAD.Layout;
@@ -405,14 +414,15 @@
      *  Nét đơn giản (đoạn, tròn, cung, đa tuyến, đường kích thước) cùng kiểu được gộp thành một Path2D
      *  theo toạ độ điểm ảnh màn hình rồi vẽ một lần: nhanh hơn hàng chục lần so với vẽ từng nét trong
      *  hệ toạ độ thế giới. Đúng thứ tự vẽ (DRAWORDER): vùng tô, ảnh, vùng che đè lên nét đang chờ thì vẽ các nét đó ra trước. */
-    drawList(list, vb, ov) {
+    drawList(list, vb, ov) { const d = this.doc, q = d._ps; d._ps = ov ? null : this._psv || null; try { return this.drawList0(list, vb, ov); } finally { d._ps = q || null; } } // _psv: hiện kiểu nét in
+    drawList0(list, vb, ov) {
       const c = this.ctx, d = this.doc; const m = c.getTransform ? c.getTransform() : null;
       const k = m ? Math.hypot(m.a, m.b) : 0, tx = m ? m.e : 0, ty = m ? m.f : 0;
       const fast = typeof Path2D !== 'undefined' && m && Math.abs(m.b) < 1e-12 && Math.abs(m.c) < 1e-12 && m.a > 0 && Math.abs(m.d + k) < 1e-9 * k;
       const tiny = 0.8 / (k || 1);
       const vis = new Map(); // layer → hiện?
       const LO = d.curLayout();
-      const glL = this._glUse && !ov && this._glUse.built.list === list && this._glUse.fine(d, list, k / (this.dpr || 1), vb) ? this._glUse : null; // nét đơn giản đã nằm trên GPU
+      const glL = this._glUse && !ov && this._glUse.built.list === list && this.glFine(d, list, k / (this.dpr || 1), vb) ? this._glUse : null; // nét đơn giản đã nằm trên GPU
       const full = list;
       if (glL) { // GPU vẽ gần hết; vài đối tượng GPU không vẽ được: Canvas2D vẽ ra ảnh riêng rồi GPU dán vào đúng bậc thứ tự
         const left = this.leftovers(glL, list, vb, m), t0 = performance.now(), dp = this.dpr || 1; // phép chiếu thật của canvas (khung nhìn trên giấy: co giãn + dời)
@@ -450,7 +460,7 @@
           const t = e.type; if (!q) before(e, b); if (CAD.Leader.split(e)) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) { before(x, b); proc(x, b, 1); } return; } } // đường dẫn: mũi tên, đường cong
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {
             const wd = t === 'pline' && this.cached(e, 'wd', () => E.PW.has(e)), nf = wd && (!ov || ov.real) && d.fillmode === 0; // có bề rộng: tim vẽ nét mảnh (không theo bề dày nét), phần tô gộp theo màu
-            const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
+            const sk = (wd ? 'W' : '') + (ov ? '' : e.layer + '\x01' + e.color + '\x01' + e.tr + '\x01' + e.lt + '\x01' + e.lw + '\x01' + (e.lts || 1) + (e.pst ? '\x03' + e.pst : '') + (d.edit && d.isDimmed(e) ? '\x01D' : ''));
             let S = sty.get(sk);
             if (!S) {
               const st = ov ? this.strokeStyle(e, ov.color, 'CONTINUOUS', ov.real && !wd ? d.lwOf(e) : 0, ov.dash, ov.extra || 0) : this.strokeStyle(e, d.paintOf(e), d.ltOf(e), wd ? 0 : d.lwOf(e));
@@ -498,7 +508,7 @@
           const b = this.bb(e);
           if (b.maxx < vb.minx || b.minx > vb.maxx || b.maxy < vb.miny || b.miny > vb.maxy) continue;
           if (fast && e.type === 'insert' && (ov || !e.ole || !d.trOf(e)) && !(d.edit && d.isDimmed(e))) { // khối: đưa từng đối tượng con vào đường vẽ gộp (khối bị làm mờ khi sửa khối: vẽ một màu)
-            if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, tr: e.tr, lt: 'CONTINUOUS', lw: e.lw }, b); continue; }
+            if (b.maxx - b.minx < 2 * tiny && b.maxy - b.miny < 2 * tiny) { proc({ type: 'line', p1: { x: b.minx, y: b.miny }, p2: { x: b.maxx, y: b.maxy }, layer: e.layer, color: e.color, tr: e.tr, lt: 'CONTINUOUS', lw: e.lw, pst: e.pst }, b); continue; }
             for (const x of part || CAD.Blocks.expand(e, d)) {
               if (!visible(x)) continue;
               const xb = CAD.Blocks.childBox(x, d);
@@ -620,7 +630,7 @@
       let dash = [];
       if (dashPx) dash = dashPx.map((v) => v * px);
       else {
-        const L = CAD.LINETYPES[lt]; const k = (this.doc.ltscale || 1) * (e.lts || 1) * (this._ltk || 1);
+        const L = CAD.LINETYPES[lt]; const k = L && L.mm && this.doc._ps ? this.doc._ps.u * (this._ltk || 1) : (this.doc.ltscale || 1) * (e.lts || 1) * (this._ltk || 1);
         if (L && L.pat.length && (L.pat.reduce((s, v) => s + Math.abs(v), 0) * k * this.scale > 6)) dash = L.pat.map((v) => Math.max(Math.abs(v) * k, 0.5 * px));
       }
       return { color, width: (wpx + extraPx) * px, dash };
@@ -895,10 +905,8 @@
       const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${G.fmt(LO ? LO.w : W, 3)}mm" height="${G.fmt(LO ? LO.h : H, 3)}mm" viewBox="0 0 ${G.fmt(W, 4)} ${G.fmt(H, 4)}"><rect width="100%" height="100%" fill="white"/>`];
       // bề dày nét tính bằng mm trên giấy: U = số đơn vị hình cho 1 mm giấy (mô hình: 1/tỉ lệ in; layout: đơn vị layout mỗi mm)
       const U = LO ? (b.k || 1) * (opts.lwk > 0 ? opts.lwk : 1) : opts.unit > 0 ? opts.unit : 1, PS = CAD.PStyle, T0 = opts.ctb || null, um = (v) => G.fmt(v * U, 5);
-      const pens = new Map(), penOf = (e) => { // màu RGB không theo bảng nét in (như AutoCAD); số màu ACI: màu in + bề dày, kiểu nét, đầu nét của bảng
-        const a = d.aciOf(e); let P;
-        if (typeof a === 'string' && a[0] === '#') P = { col: a.toLowerCase(), lw: null, dash: null, cap: null, join: null, fill: 0 };
-        else { const k = Math.abs(a) || 7; P = pens.get(k); if (!P) pens.set(k, (P = PS ? PS.penOf(T0, k) : { col: CAD.ACI[k] })); }
+      const pens = PS.pens(d, T0), penOf = (e) => { // màu in + bề dày, kiểu nét, đầu nét theo bảng .ctb / .stb
+        const P = pens(e);
         return opts.mono && P.col !== '#000000' ? Object.assign({}, P, { col: '#000000' }) : P;
       };
       const plotColor = (e) => penOf(e).col;

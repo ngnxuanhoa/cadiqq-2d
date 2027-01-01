@@ -459,7 +459,7 @@
   function* expandS(e, doc, keep) { return yield* expandG(e, docOf(doc), true, 0, '', true, keep); } // keep(x): khối con x để nguyên, không bung (gl.js ghép từ đỉnh đã dựng của nó; e phải là đối tượng tạm)
   /** Bung riêng vài đối tượng ents (toạ độ khối) theo tham chiếu e, như thể khối của e chỉ có chúng; bộ nhớ của e không đổi */
   function* expandL(e, doc, ents, keep) { return yield* expandG(Object.assign({}, e), docOf(doc), true, 0, '', true, keep, { base: null, ents }); }
-  const expSig = (e, d, flatten) => `${flatten || 'x' + (d.mirrtext || 0) + (d.mirrhatch || 0)}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.sh ? e.sh + '~' : ''}${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
+  const expSig = (e, d, flatten) => `${flatten || 'x' + (d.mirrtext || 0) + (d.mirrhatch || 0)}|${e.name}|${e.p.x}|${e.p.y}|${e.sx}|${e.sy}|${e.sh ? e.sh + '~' : ''}${e.rot}|${e.layer}|${e.color}|${e.tr}|${e.lt}|${e.lw}|${e.pst || ''}|${d.blockVer || 0}|${attMode(d)}|${e.atts ? JSON.stringify(e.atts) : ''}|${e.attPos ? JSON.stringify(e.attPos) : ''}|${e.attFit ? JSON.stringify(e.attFit) : ''}|${e.dyn ? JSON.stringify(e.dyn) : ''}|${e.xatts ? JSON.stringify(e.xatts) : ''}|${e.clip ? JSON.stringify(e.clip) + (d.xclipFrame == null ? 2 : d.xclipFrame) : ''}`;
   /** Định nghĩa khối có đối tượng nằm cao, thấp hơn mặt phẳng của khối (kể cả trong khối con)? */
   const hzc = new WeakMap(), hasZ = (blk, d, n = 0) => {
     if (!blk || n > 16) return false; const c = hzc.get(blk), v = d.blockVer || 0; if (c && c.v === v && c.n === blk.ents.length) return c.r;
@@ -484,7 +484,7 @@
       for (const x of one) { // phóng lệch: tròn, cung thành elip
       if (!x.layer || x.layer === '0') x.layer = e.layer;
       if (x.color === 'BYBLOCK') x.color = e.color; if (x.tr === 'BYBLOCK' || (e.ole && x.tr == null && e.tr != null)) x.tr = e.tr; // OLE: độ trong suốt là của cả đối tượng
-      if (x.lt === 'BYBLOCK') x.lt = e.lt;
+      if (x.lt === 'BYBLOCK') x.lt = e.lt; if (x.pst === 'BYBLOCK') { if (e.pst) x.pst = e.pst; else delete x.pst; }
       if (x.lw === -2) x.lw = e.lw;
       if (x.type === 'insert' && flatten) {
         if (keep && !U && !K && keep(x)) { out.push(x); continue; }
@@ -952,7 +952,7 @@
     for (const a of dynEnts(blk, e, doc).concat(xattDefs(e, blk))) if (a.type === 'attdef' && !a.constant) {
       const t = E.unsk(placed(E.clone(attAsText(attPlaced(e, a), attValue(e, a))), Q));
       if (!t.layer || t.layer === '0') t.layer = e.layer;
-      if (t.color === 'BYBLOCK') t.color = e.color; if (t.tr === 'BYBLOCK') t.tr = e.tr;
+      if (t.color === 'BYBLOCK') t.color = e.color; if (t.tr === 'BYBLOCK') t.tr = e.tr; if (t.pst === 'BYBLOCK') { if (e.pst) t.pst = e.pst; else delete t.pst; }
       out.push({ a, t });
     }
     return out;

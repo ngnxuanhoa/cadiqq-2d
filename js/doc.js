@@ -57,7 +57,7 @@
 
     reset() {
       this.model = []; this.layouts = []; this.space = 'MODEL'; this.vpId = null;
-      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms; delete this.cons; delete this.cp; delete this.units; delete this.xclipFrame; delete this.wipeFrame; delete this.imageFrame; delete this.mls; delete this.msPlot; delete this.pageSetups; delete this.cmls; delete this.fillmode; delete this.splframe; delete this.hpOrg; delete this.mirrtext; delete this.mirrhatch;
+      this.blocks = {}; this.blockVer = 0; this.edit = null; delete this.attMode; delete this.syms; delete this.cons; delete this.pst; delete this.cp; delete this.units; delete this.xclipFrame; delete this.wipeFrame; delete this.imageFrame; delete this.mls; delete this.msPlot; delete this.pageSetups; delete this.cmls; delete this.fillmode; delete this.splframe; delete this.hpOrg; delete this.mirrtext; delete this.mirrhatch;
       this.dropped = null; // đối tượng của file gốc bị bỏ qua khi mở (chưa hỗ trợ): lưu đè sẽ mất
       this.asId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // khoá tự lưu của bản vẽ chưa có tên file
       this.layers = [{ name: '0', color: 7, lt: 'CONTINUOUS', lw: 0.25, on: true, frozen: false, locked: false, plot: true }];
@@ -135,7 +135,7 @@
       const st = CAD.Blocks && CAD.Blocks.editVis(this); return !!(st && e.bk && st.hide && st.hide.includes(e.bk));
     }
     colorOf(e) {
-      if (this.edit && this.isDimmed(e)) return '#4b525c';
+      if (this.edit && this.isDimmed(e)) return '#4b525c'; if (this._ps) return this._ps.col(e);
       let c = e.color;
       if (c === 'BYLAYER' || c == null) { const l = this.layerOf(e); const o = this._vpOv && this._vpOv[l.name]; c = o && o.color != null ? o.color : l.color; }
       if (typeof c === 'string' && c[0] === '#') return c;
@@ -145,11 +145,13 @@
     trOf(e) { if (this._noTr) return 0; let t = e.tr; if (t == null) { const l = this.layerOf(e), o = this._vpOv && this._vpOv[l.name]; t = o && o.tr != null ? o.tr : l.tr; } return t > 0 ? Math.min(90, t) : 0; }
     /** Màu để vẽ: #rrggbb, kèm độ đục (#rrggbbaa) khi đối tượng trong suốt */
     paintOf(e) { const c = this.colorOf(e), t = this.trOf(e); return t && c.length === 7 && !(this.edit && this.isDimmed(e)) ? c + Math.round(255 * (1 - t / 100)).toString(16).padStart(2, '0') : c; }
+    /** Tên kiểu nét in của đối tượng (bản vẽ dùng kiểu theo tên): riêng, không thì theo layer */
+    pstOf(e) { let n = e.pst; if (n === 'BYBLOCK') return 'Normal'; if (!n) n = this.layerOf(e).pst; return n || 'Normal'; }
     /** Ghi đè thuộc tính layer của khung nhìn đang vẽ (vport.lov[LAYER] = { color, lt, lw, tr }) — như AutoCAD VP Color/Linetype/Lineweight */
     vpOvOf(l) { const o = this._vpOv; return o ? o[l.name] || null : null; }
     aciOf(e) { const c = e.color; if (c !== 'BYLAYER' && c != null) return c; const l = this.layerOf(e); const o = this.vpOvOf(l); return Math.abs(o && o.color != null ? o.color : l.color); }
-    ltOf(e) { let t = e.lt; if (!t || t === 'BYLAYER') { const l = this.layerOf(e); const o = this.vpOvOf(l); t = o && o.lt ? o.lt : l.lt; } return (t || 'CONTINUOUS').toUpperCase(); }
-    lwOf(e) { let w = e.lw; if (w == null || w === -1) { const l = this.layerOf(e); const o = this.vpOvOf(l); w = o && o.lw != null ? o.lw : l.lw; } if (w == null || w < 0) w = 0.25; return w; }
+    ltOf(e) { if (this._ps) { const q = this._ps.lt(e); if (q) return q; } let t = e.lt; if (!t || t === 'BYLAYER') { const l = this.layerOf(e); const o = this.vpOvOf(l); t = o && o.lt ? o.lt : l.lt; } return (t || 'CONTINUOUS').toUpperCase(); }
+    lwOf(e) { if (this._ps) { const q = this._ps.lw(e); if (q != null) return q; } let w = e.lw; if (w == null || w === -1) { const l = this.layerOf(e); const o = this.vpOvOf(l); w = o && o.lw != null ? o.lw : l.lw; } if (w == null || w < 0) w = 0.25; return w; }
 
     /* ----- Đối tượng ----- */
     get(id) { return this.index.get(id); }
@@ -157,7 +159,7 @@
       if (!e.id) e.id = this.nextId++;
       if (e.type === 'dim' && !e.dst && this.syms) { const dn = Syms.newDimName(this); if (dn) e.dst = dn; } // kiểu kích thước hiện hành
       if (!e.layer) e.layer = this.curLayer;
-      if (e.color === undefined) e.color = this.curColor;
+      if (e.color === undefined) { e.color = this.curColor; if (this.pst && this.pst.cur && !e.pst) e.pst = this.pst.cur; }
       if (e.lt === undefined) e.lt = this.curLt;
       if (e.lw === undefined) e.lw = this.curLw;
       this.ensureLayer(e.layer);
@@ -191,14 +193,14 @@
 
     /* ----- Hoàn tác ----- */
     state() {
-      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, xclipFrame: this.xclipFrame, wipeFrame: this.wipeFrame, imageFrame: this.imageFrame, mls: this.mls, cmls: this.cmls, msPlot: this.msPlot, pageSetups: this.pageSetups, fillmode: this.fillmode, splframe: this.splframe, hpOrg: this.hpOrg, mirrtext: this.mirrtext, mirrhatch: this.mirrhatch, syms: this.syms, cons: this.cons, cp: this.cp, units: this.units });
+      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, xclipFrame: this.xclipFrame, wipeFrame: this.wipeFrame, imageFrame: this.imageFrame, mls: this.mls, cmls: this.cmls, msPlot: this.msPlot, pageSetups: this.pageSetups, fillmode: this.fillmode, splframe: this.splframe, hpOrg: this.hpOrg, pst: this.pst, mirrtext: this.mirrtext, mirrhatch: this.mirrhatch, syms: this.syms, cons: this.cons, cp: this.cp, units: this.units });
     }
     load(json) {
       const s = typeof json === 'string' ? JSON.parse(json) : json;
       this.model = s.model || s.entities || []; this.layouts = s.layouts || []; this.space = s.space && this.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL'; this.layers = s.layers; this.blocks = s.blocks || {}; this.blockVer = (this.blockVer || 0) + 1; this.curLayer = s.curLayer;
       this.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); this.ltscale = s.ltscale || 1;
       this.nextId = s.nextId || (this.allEntities().reduce((m, e) => Math.max(m, e.id || 0), 0) + 1);
-      this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode; if (s.xclipFrame != null) this.xclipFrame = s.xclipFrame; else delete this.xclipFrame; for (const k of ['wipeFrame', 'imageFrame', 'mls', 'cmls', 'msPlot', 'pageSetups', 'hpOrg', 'mirrtext', 'mirrhatch']) if (s[k] != null) this[k] = s[k]; else delete this[k]; if (s.fillmode === 0) this.fillmode = 0; else delete this.fillmode; if (s.splframe) this.splframe = 1; else delete this.splframe;
+      this.textH = s.textH || 2.5; this.edit = s.edit || null; if (s.attMode) this.attMode = s.attMode; else delete this.attMode; if (s.xclipFrame != null) this.xclipFrame = s.xclipFrame; else delete this.xclipFrame; for (const k of ['wipeFrame', 'imageFrame', 'mls', 'cmls', 'msPlot', 'pageSetups', 'hpOrg', 'pst', 'mirrtext', 'mirrhatch']) if (s[k] != null) this[k] = s[k]; else delete this[k]; if (s.fillmode === 0) this.fillmode = 0; else delete this.fillmode; if (s.splframe) this.splframe = 1; else delete this.splframe;
       if (s.syms) this.syms = s.syms; else delete this.syms; // kiểu chữ, kiểu kích thước có tên, nhóm
       if (s.cons && s.cons.length) this.cons = s.cons; else delete this.cons; // ràng buộc hình học (constraint.js)
       if (s.cp && s.cp.vars && s.cp.vars.length) this.cp = s.cp; else delete this.cp; if (typeof s.units === 'number') this.units = s.units; else delete this.units; // tham số kích thước, đơn vị
@@ -254,7 +256,7 @@
      Danh sách mô hình lớn dùng nhật ký của chỉ mục không gian (CAD.Spatial) để khỏi băm lại toàn bộ. */
   const SIG = (o) => CAD.Spatial.sigOf(o);
   const MAX_STEPS = 200, MAX_BYTES = 192 * 1024 * 1024;
-  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, wipeFrame: d.wipeFrame, imageFrame: d.imageFrame, mls: d.mls, cmls: d.cmls, msPlot: d.msPlot, pageSetups: d.pageSetups, fillmode: d.fillmode, splframe: d.splframe, hpOrg: d.hpOrg, mirrtext: d.mirrtext, mirrhatch: d.mirrhatch, space: d.space, syms: d.syms || null, cons: d.cons || null, cp: d.cp || null, units: d.units == null ? null : d.units });
+  const metaOf = (d) => JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, textH: d.textH, edit: d.edit, attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, wipeFrame: d.wipeFrame, imageFrame: d.imageFrame, mls: d.mls, cmls: d.cmls, msPlot: d.msPlot, pageSetups: d.pageSetups, fillmode: d.fillmode, splframe: d.splframe, hpOrg: d.hpOrg, pst: d.pst, mirrtext: d.mirrtext, mirrhatch: d.mirrhatch, space: d.space, syms: d.syms || null, cons: d.cons || null, cp: d.cp || null, units: d.units == null ? null : d.units });
   class UndoLog {
     constructor(doc) { this.doc = doc; this.stack = []; this.redo = []; this.cur = null; this.base = null; this.bytes = 0; this.primeAt = 0; }
     /** Bản nền: m = id → {o, s, j} (đối tượng, chữ ký, JSON); ids = thứ tự mô hình */
@@ -444,7 +446,7 @@
       if (r.meta) {
         const s = JSON.parse(r.meta[k]); b.meta = r.meta[k];
         d.layers = s.layers; d.curLayer = s.curLayer; d.dimStyle = Object.assign({}, CAD.DEFAULT_DIMSTYLE, s.dimStyle || {}); d.ltscale = s.ltscale || 1;
-        d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode; if (s.splframe) d.splframe = 1; else delete d.splframe; if ((s.xclipFrame == null ? 2 : s.xclipFrame) !== (d.xclipFrame == null ? 2 : d.xclipFrame)) d.blockVer = (d.blockVer || 0) + 1; if (s.xclipFrame != null) d.xclipFrame = s.xclipFrame; else delete d.xclipFrame; for (const k of ['wipeFrame', 'imageFrame', 'mls', 'cmls', 'msPlot', 'pageSetups', 'hpOrg', 'mirrtext', 'mirrhatch']) if (s[k] != null) d[k] = s[k]; else delete d[k]; if ((s.fillmode === 0) !== (d.fillmode === 0)) { d.blockVer = (d.blockVer || 0) + 1; if (s.fillmode === 0) d.fillmode = 0; else delete d.fillmode; }
+        d.textH = s.textH || 2.5; d.edit = s.edit || null; if (s.attMode != null) d.attMode = s.attMode; else delete d.attMode; if (s.splframe) d.splframe = 1; else delete d.splframe; if ((s.xclipFrame == null ? 2 : s.xclipFrame) !== (d.xclipFrame == null ? 2 : d.xclipFrame)) d.blockVer = (d.blockVer || 0) + 1; if (s.xclipFrame != null) d.xclipFrame = s.xclipFrame; else delete d.xclipFrame; for (const k of ['wipeFrame', 'imageFrame', 'mls', 'cmls', 'msPlot', 'pageSetups', 'hpOrg', 'pst', 'mirrtext', 'mirrhatch']) if (s[k] != null) d[k] = s[k]; else delete d[k]; if ((s.fillmode === 0) !== (d.fillmode === 0)) { d.blockVer = (d.blockVer || 0) + 1; if (s.fillmode === 0) d.fillmode = 0; else delete d.fillmode; }
         if (s.syms) d.syms = s.syms; else delete d.syms; if (s.cons) d.cons = s.cons; else delete d.cons; if (s.cp) d.cp = s.cp; else delete d.cp; if (s.units != null) d.units = s.units; else delete d.units;
         d.space = s.space && d.layouts.some((l) => l.name === s.space) ? s.space : 'MODEL';
         b.meta = metaOf(d);

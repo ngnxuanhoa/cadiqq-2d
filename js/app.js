@@ -1099,9 +1099,17 @@
     async plotTable(name) {
       if (!name) return null; let T = null, why = '';
       try { T = await CAD.PStyle.load(name); } catch (e) { why = CAD.t(String(e.message || e)); }
-      if (!T) this.print(/\.stb$/i.test(name) ? CAD.t(`Bảng nét "${name}" là loại theo tên (.stb), CADIQQ chưa hỗ trợ: in theo màu đối tượng.`) : CAD.t(`Không có bảng nét in "${name}"${why ? ` (${why})` : ''}: in theo màu đối tượng.`), 'err');
+      if (T && !CAD.PStyle.fits(this.doc, name)) { this.print(CAD.t(this.doc.pst ? `Bảng nét "${name}" theo màu, bản vẽ dùng kiểu theo tên: in theo màu đối tượng. Lệnh CONVERTPSTYLES đổi cách dùng kiểu của bản vẽ.` : `Bảng nét "${name}" theo tên, bản vẽ dùng kiểu theo màu: in theo màu đối tượng. Lệnh CONVERTPSTYLES đổi cách dùng kiểu của bản vẽ.`), 'err'); return null; }
+      if (!T) this.print(CAD.t(`Không có bảng nét in "${name}"${why ? ` (${why})` : ''}: in theo màu đối tượng.`), 'err');
       return T;
     }
+    /** Tên các kiểu nét in dùng được: trong bảng của các layout, mô hình và tên đang có trong bản vẽ */
+    pstNames() {
+      const d = this.doc, P = CAD.PStyle, m = new Map([['NORMAL', 'Normal']]), add = (n) => { const k = String(n || '').replace(/_/g, ' ').toUpperCase(); if (n && k !== 'BYBLOCK' && !m.has(k)) m.set(k, n); };
+      for (const q of [...d.layouts, d.msPlot]) { const T = q && q.ctb && P.fits(d, q.ctb) ? P.peek(q.ctb) : null; if (T) for (const s of T.st) add(s.name); } for (const l of d.layers) add(l.pst); if (d.pst) add(d.pst.cur); return [...m.values()];
+    }
+    /** Nạp bảng của các layout rồi gọi lại fn (danh sách tên kiểu đủ hơn) */
+    pstReady(fn) { const d = this.doc, P = CAD.PStyle, L = [...new Set([...d.layouts, d.msPlot].map((q) => q && q.ctb).filter((n) => n && P.fits(d, n) && P.peek(n) === undefined))]; if (L.length) Promise.all(L.map((n) => P.load(n).catch(() => null))).then((r) => { if (this.doc === d && r.some(Boolean)) fn(); }); }
     /** Ghi bảng nét, cờ in vào layout / mô hình (lưu cùng bản vẽ) */
     plotApply(cfg) {
       const d = this.doc, L = d.curLayout(), q = L || d.msPlot || {}, pf = cfg.pf & 226, PS = CAD.PageSetup, vb = this.view && this.view.viewBox ? this.view.viewBox() : null;

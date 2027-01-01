@@ -26,7 +26,7 @@
       const st = { grid: app.tog.grid, lwt: app.tog.lwt, osnap: app.tog.osnap, grp: app.pickGroup !== false, prec: +app.prec, step: app.snapSpacing, polar: String(app.polarInc), gl: app.view.glMode, lang: CAD.I18N ? CAD.I18N.lang : 'vi' };
       // hồ sơ = tuỳ chọn + các thiết lập ngoài app.opt (lưới, bắt điểm, ngôn ngữ…)
       const pack = () => Object.assign(O.clean(o), { st: Object.assign({}, st) }), unpack = (p) => { o = O.clean(p); for (const k of Object.keys(st)) if (p && p.st && typeof p.st[k] === typeof st[k]) st[k] = p.st[k]; };
-      const paths = nat && nat.appPaths ? await nat.appPaths() : null, printers = nat && nat.printers ? await nat.printers() : [], ctbs = await CAD.PStyle.list();
+      const paths = nat && nat.appPaths ? await nat.appPaths() : null, printers = nat && nat.printers ? await nat.printers() : [], ctbs = await CAD.PStyle.list({});
       let cur = tab || this._optTab || 'files'; const bar = h('div', { class: 'optTabs', role: 'tablist' }), pane = h('div', { class: 'optPane' });
       const commit = () => {
         o = O.clean(o); app.opt = JSON.parse(JSON.stringify(o)); app.pickGroup = st.grp; st.prec = +st.prec; if (st.prec >= 0) app.prec = Math.max(0, Math.min(8, Math.round(st.prec))); if (st.step > 0) app.snapSpacing = st.step; if (+st.polar > 0) app.polarInc = +st.polar;
@@ -44,7 +44,7 @@
       const place = (which, title) => h('details', { class: 'optTree', open: true }, h('summary', {}, title), h('div', { class: 'optDir' }, h('span', { 'data-noi18n': true }, paths[which]), h('button', { class: 'btn', onclick: () => nat.openDir(which) }, 'Mở thư mục')));
       const own = (k, l) => { const c = h('input', { type: 'checkbox' }); c.checked = !!st[k]; c.addEventListener('change', () => { st[k] = c.checked; }); return h('label', { class: 'chk' }, c, l); };
       const TABS = {
-        files: ['Tệp', (I) => (paths ? h('div', { class: 'optFiles' }, dirList('dirCtb', 'Thư mục bảng nét in (.ctb)', paths.acadCtb), place('ctb', 'Bảng nét in lưu từ CADIQQ'), dirList('dirFont', 'Thư mục phông nét SHX', paths.acadFonts), place('fonts', 'Phông SHX đã nạp vào CADIQQ'), dirList('dirSup', 'Thư mục tìm bản vẽ tham chiếu và ảnh'), place('autosave', 'Thư mục tự lưu'), place('data', 'Thư mục dữ liệu của CADIQQ'))
+        files: ['Tệp', (I) => (paths ? h('div', { class: 'optFiles' }, dirList('dirCtb', 'Thư mục bảng nét in (.ctb, .stb)', paths.acadCtb), place('ctb', 'Bảng nét in lưu từ CADIQQ'), dirList('dirFont', 'Thư mục phông nét SHX', paths.acadFonts), place('fonts', 'Phông SHX đã nạp vào CADIQQ'), dirList('dirSup', 'Thư mục tìm bản vẽ tham chiếu và ảnh'), place('autosave', 'Thư mục tự lưu'), place('data', 'Thư mục dữ liệu của CADIQQ'))
           : h('p', { class: 'muted' }, 'Bản web không truy cập thư mục trên máy. Bảng nét in và phông nạp vào được giữ trong trình duyệt.'))],
         display: ['Hiển thị', (I) => h('div', { class: 'optGrid' }, I.box('Màu', I.row('Nền mô hình', I.col('bg', [['#1e232b', 'Mặc định'], ['#000000', 'Đen'], ['#ffffff', 'Trắng']])), I.row('Nền quanh tờ giấy', I.col('bgPaper', [['#3b4048', 'Mặc định']])), I.row('Con trỏ', I.col('crossCol', [['', 'Tự động']]))),
           I.box('Con trỏ', I.row('Cỡ dấu cộng (% màn hình)', I.rng('cross'))), I.box('Vùng vẽ', own('grid', 'Hiện lưới (F7)'), own('lwt', 'Hiện bề dày nét'), inputs(st).row('Số chữ số thập phân', inputs(st).sel('prec', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => [i, String(i), 1])))),
