@@ -6974,6 +6974,53 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       { const lb = CAD.Leader.before(d), x = d.get(id); E.moveGrip(x, 0, P(-100, 0), d); CAD.Leader.after(d, lb); ok(is(br(), [[20, 60]]), 'kéo đỉnh: khe đặt tay giữ tỉ lệ trên đoạn'); } run(d, 'ERASE', [[c]]); ok(br().length === 1, 'xoá vật cản: còn khe đặt tay'); run(d, 'DIMBREAK', [{ e: d.get(id) }, 'Remove']); ok(!br().length, 'bỏ hết');
       const D = doc(), t = three(D), l = D.add({ type: 'line', layer: '0', p1: P(20, -5), p2: P(20, 5) }).id, R = () => D.get(t).L[0].ln.map((n) => (n.br || []).length).join(); run(D, 'DIMBREAK', [{ e: D.get(t) }, 'Auto']); run(D, 'DIMBREAK', [{ e: D.get(t) }, 'Manual', P(30, 71), P(40, 68)]); ok(R() === '1,1', 'khe trên hai nhánh'); run(D, 'MLEADEREDIT', [{ e: D.get(t) }, P(0, 120), null]); ok(R() === '1,1,0', 'thêm nhánh: khe giữ nguyên'); run(D, 'AIMLEADEREDITREMOVE', [{ e: D.get(t) }, P(1, 0), null]); ok(R() === '1,0', 'bỏ nhánh: khe đặt tay của nhánh kia còn'); D.undo(); run(D, 'MLEADEREDIT', [{ e: D.get(t) }, 'Vertex', P(75, 25), P(75, 10), null]); ok(R() === '1,1,0', 'thêm đỉnh: khe ở đoạn khác còn'); run(D, 'MOVE', [[l], P(0, 0), P(5, 0)]); ok(nr(D.get(t).L[0].ln[0].br[0][1].x, 23.125, 1e-4), 'khe tự động vẫn đi theo'); }
   }
+  // 1.6.136: ghi DWG 2007 (AC1021): vỏ tệp riêng (nén, Reed-Solomon, CRC 64 bit) kiểm bằng bộ tính độc lập ở đây, nội dung trùng với DWG 2010
+  {
+    console.log('— 1.6.136: ghi DWG 2007');
+    const M = (1n << 64n) - 1n, T1 = [], T2 = []; for (let i = 0; i < 256; i++) { let c = BigInt(i) << 56n; for (let k = 0; k < 8; k++) c = c >> 63n ? ((c << 1n) & M) ^ 0x42f0e1eba9ea3693n : (c << 1n) & M; T1[i] = c; c = BigInt(i); for (let k = 0; k < 8; k++) c = c & 1n ? (c >> 1n) ^ 0x95ac9329ac4bc9b5n : c >> 1n; T2[i] = c; }
+    const ORD = [[], [0], [0, 1], [0, 1, 2], [2, 3, 0, 1], [2, 3, 0, 1, 4], [2, 3, 0, 1, 4, 5], [2, 3, 0, 1, 4, 5, 6], [6, 7, 4, 5, 2, 3, 0, 1]];
+    const ord = function* (n) { let p = 0; for (; n - p >= 8; p += 8) for (const o of ORD[8]) yield p + o; for (const o of ORD[n - p]) yield p + o; };
+    const crc = (a, s, mir) => { let c = s; for (const i of ord(a.length)) { const b = BigInt(a[i]); c = mir ? T2[Number((c ^ b) & 255n)] ^ (c >> 8n) : T1[Number((b ^ (c >> 56n)) & 255n)] ^ ((c << 8n) & M); } return mir ? c : ~c & M; };
+    const s1 = (n) => { const s = BigInt(n) * 0x343fdn + 0x269ec3n; return ~(s | (s * (0x343fdn << 32n) + (0x269ec3n << 32n))) & M; }, s2 = (n) => { const s = BigInt(n) * 0x343fdn + 0x269ec3n; return ~(s * ((1n << 32n) + 0x343fdn) + BigInt(n) + 0x269ec3n) & M; };
+    const sum = (a) => { const sd = BigInt(a.length) * 0x343fdn + 0x269ec3n; let x = Number(sd & 0xffffn), y = Number((sd >> 16n) & 0xffffn); for (let p = 0; p < a.length; p += 0x15b0) { const c = a.subarray(p, p + 0x15b0); for (const i of ord(c.length)) { x += c[i]; y += x; } x %= 0xfff1; y %= 0xfff1; } return y * 65536 + x; };
+    const gf = (pp) => { const a = [1], l = []; for (let i = 1; i < 255; i++) { let x = a[i - 1] << 1; if (x & 256) x ^= pp; a[i] = x; } a.forEach((x, i) => { l[x] = i; }); return (x, i) => (x ? a[(l[x] + i) % 255] : 0); }, GS = gf(0x169), GD = gf(0x11d);
+    const clean = (w, mul, np) => { for (let r = 1; r <= np; r++) { let s = 0; for (let j = 254; j >= 0; j--) s = mul(s, r) ^ w[j]; if (s) return false; } return true; };
+    const D = CAD.DWG, q = (a, p) => new DataView(a.buffer, a.byteOffset).getBigUint64(p, true), N = (a, p) => Number(q(a, p));
+    /** Soi vỏ một tệp 2007: '' nếu mọi khối RS, CRC, checksum, kích thước đều đúng */
+    const probe = (u) => {
+      const bad = [], chk = (c, t) => { if (!c) bad.push(t); };
+      const de = (at, n, k, mul, t) => { const o = new Uint8Array(n * k), w = new Uint8Array(255); for (let i = 0; i < n; i++) { for (let j = 0; j < 255; j++) w[j] = u[at + i + j * n]; chk(clean(w, mul, 255 - k), t + ' khối RS ' + i); o.set(w.subarray(0, k), i * k); } return o; };
+      const hd = de(0x80, 3, 239, GS, 'đầu tệp'), cl = new DataView(hd.buffer).getInt32(24, true), cp = hd.slice(32, 32 + Math.abs(cl)), fh = cl > 0 ? Uint8Array.from(D.decompress21(hd, 32, cl, 0x110)) : cp, f = (i) => N(fh, i * 8), z = fh.slice(); z.fill(0, 0x108);
+      const ky = q(hd, 8), by = ky & 31n, sq = new Uint8Array(16); new DataView(sq.buffer).setBigUint64(0, ky, true); new DataView(sq.buffer).setBigUint64(8, by ? ((ky << by) | (ky >> (64n - by))) & M : ky, true); chk(crc(sq, s1(16), 0) === q(hd, 0), 'mã kiểm'); chk(crc(cp, s2(cp.length), 0) === q(hd, 16), 'CRC đầu tệp nén'); chk(crc(z, s2(0x110), 0) === q(fh, 0x108), 'CRC đầu tệp'); chk(f(1) === u.length, 'độ dài tệp');
+      const h2 = 0x480 + f(9); chk(h2 + 0x400 === u.length && Buffer.compare(Buffer.from(u.subarray(0x80, 0x480)), Buffer.from(u.subarray(h2))) === 0, 'đầu tệp thứ hai');
+      const sys = (at, sc, su, rep, cc, cu, t) => { const d = de(at, Math.ceil((((sc + 7) & ~7) * rep) / 239), 239, GS, t), c = d.slice(0, sc), x = sc < su ? D.decompress21(d, 0, sc, su) : d.slice(0, su); chk(rep >= 2, t + ' lặp'); chk(crc(c, s1(sc), 1) === cc && crc(x, s1(su), 1) === cu, t + ' CRC'); return x; };
+      const pm = sys(0x480, f(10), f(11), f(3), q(fh, 16), q(fh, 128), 'bản đồ trang'), at = new Map(); let a = 0x480; for (let p = 0; p < pm.length; p += 16) { at.set(N(pm, p + 8), a); a += N(pm, p); } chk(a === h2, 'tổng cỡ trang'); chk(at.size === f(12) && Math.max(...at.keys()) === f(13) && at.get(f(6)) === 0x480 + f(5), 'số trang');
+      const sm = sys(at.get(f(24)), f(22), f(25), f(27), q(fh, 208), q(fh, 168), 'bản đồ phần'); let ns = 0, many = 0;
+      for (let p = 0; p < sm.length;) {
+        const np = N(sm, p + 56), nl = N(sm, p + 32), rs = N(sm, p + 48) === 4; p += 64 + nl; ns++; if (np > many) many = np;
+        for (let i = 0; i < np; i++, p += 56) {
+          const g = at.get(N(sm, p + 16)), us = N(sm, p + 24), cs = N(sm, p + 32), d = rs ? de(g, Math.ceil(((cs + 7) & ~7) / 251), 251, GD, 'trang ' + N(sm, p + 16)) : u.slice(g, g + cs), x = cs < us ? D.decompress21(d, 0, cs, us) : d.slice(0, us);
+          chk(g % 32 === 0 && BigInt(sum(x)) === q(sm, p + 40) && crc(d.slice(0, cs), s1(cs), 1) === q(sm, p + 48), 'trang ' + N(sm, p + 16) + ' CRC');
+        }
+      }
+      chk(ns === f(20), 'số phần'); return { bad: bad.slice(0, 4).join('; '), many };
+    };
+    let sd = +process.env.CQ_SEED || 136; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, P = (x, y) => ({ x, y }), R = (a) => (rnd() - 0.5) * a;
+    const make = (n) => {
+      const d = new CAD.Doc(); CAD.curDoc = d; const put = (o) => d.add({ layer: '0', color: 'BYLAYER', ...o });
+      for (let i = 0; i < n; i++) { const k = i % 5; if (k === 0) put({ type: 'line', p1: P(R(900), R(900)), p2: P(R(900), R(900)) }); else if (k === 1) put({ type: 'circle', c: P(R(900), R(900)), r: 1 + rnd() * 50 }); else if (k === 2) put({ type: 'text', p: P(R(900), R(900)), h: 2.5, rot: R(3), text: 'Lỗ Ø' + Math.floor(rnd() * 99) + ' 中文 đặt' }); else if (k === 3) put({ type: 'arc', c: P(R(900), R(900)), r: 5, a1: rnd() * 3, a2: 3 + rnd() * 3 }); else put({ type: 'dim', dt: 'linear', txt: '', p1: P(0, i), p2: P(100, i), p3: P(50, i + 30), rot: 0 }); }
+      return d;
+    };
+    const load = (u) => { const z = new CAD.Doc(); CAD.DXF.load(z, u); return z; }, key = (z) => JSON.stringify(z.model, (k, v) => (k === 'id' ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
+    for (const n of [0, 7, 60, 2600]) {
+      const d = make(n), u = D.write(d, { version: 'AC1021' }), r = probe(u); ok(String.fromCharCode(...u.subarray(0, 6)) === 'AC1021' && r.bad === '', `vỏ tệp 2007, ${n} đối tượng: ${r.bad || 'RS, CRC, checksum đúng'}`);
+      if (n === 2600) ok(r.many > 1, 'phần đối tượng chia nhiều trang (' + r.many + ')');
+      ok(D.verify(d, u).length === 0 && key(load(u)) === key(load(D.write(d, { version: 'AC1024' }))), `${n} đối tượng: nội dung 2007 trùng 2010`);
+    }
+    { const d = make(7); d.measurement = 0; ok(probe(D.write(d, { version: 'AC1021' })).bad === '', 'bản vẽ hệ inch'); }
+    const u0 = new Uint8Array(fs.readFileSync(path.join(__dirname, 'dwg', 'sample_r2007.dwg'))); ok(probe(u0).bad === '', 'bộ soi đúng với tệp 2007 mẫu (không do CADIQQ ghi)'); { const w = u0.slice(); w[0x1200] ^= 1; ok(probe(w).bad !== '', 'bộ soi thấy tệp hỏng một bit'); }
+    { const d = load(u0), u = D.write(d, { version: 'AC1021' }); ok(probe(u).bad === '' && D.verify(d, u).length === 0, 'mở tệp 2007 rồi lưu lại 2007'); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

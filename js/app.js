@@ -5,9 +5,9 @@
   const $ = (s) => document.querySelector(s);
   const native = window.cadNative || null; // cầu nối Electron (preload.js)
   /** Đời DWG mã riêng ghi được → mã phiên bản truyền cho CAD.DWG.write */
-  const DWG_OWN = { ACAD2000: 'AC1015', ACAD2004: 'AC1018', ACAD2010: 'AC1024', ACAD2013: 'AC1027', ACAD2018: 'AC1032' };
-  /** Mở DWG đời nào thì lưu lại đời nào (R13/R14 → 2000, 2007 → 2004: đời gần nhất mà mã riêng ghi được) */
-  const DWG_SAVE = { AC1012: 'ACAD2000', AC1014: 'ACAD2000', AC1015: 'ACAD2000', AC1018: 'ACAD2004', AC1021: 'ACAD2004', AC1024: 'ACAD2010', AC1027: 'ACAD2013', AC1032: 'ACAD2018' };
+  const DWG_OWN = { ACAD2000: 'AC1015', ACAD2004: 'AC1018', ACAD2007: 'AC1021', ACAD2010: 'AC1024', ACAD2013: 'AC1027', ACAD2018: 'AC1032' };
+  /** Mở DWG đời nào thì lưu lại đời nào (R13/R14 → 2000: đời gần nhất mà mã riêng ghi được) */
+  const DWG_SAVE = { AC1012: 'ACAD2000', AC1014: 'ACAD2000', AC1015: 'ACAD2000', AC1018: 'ACAD2004', AC1021: 'ACAD2007', AC1024: 'ACAD2010', AC1027: 'ACAD2013', AC1032: 'ACAD2018' };
 
   class App {
     constructor() {
@@ -905,7 +905,7 @@
       const step = () => { if (this.doc !== d || this.loading) return; if (this.view.glBusy()) { this._primeT = setTimeout(step, 200); return; } /* đang dựng hình GPU lần đầu: nhường */ if (!d.primeUndo(12)) this._primeT = setTimeout(step, 30); };
       this._primeT = setTimeout(step, 400);
     }
-    /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2000/2004/2010/2013/2018 (mã riêng) */
+    /** Định dạng lưu hiện tại: R2018 | R12 | DWG:ACAD2000/2004/2007/2010/2013/2018 (mã riêng) */
     saveFormat() { const d = this.doc; if (d.fileFormat !== 'DWG') return d.dxfVersion || 'R2018'; return 'DWG:' + (d.dwgVer && (native || DWG_OWN[d.dwgVer]) ? d.dwgVer : 'ACAD2000'); }
     async fileSave(as, format, opts = {}) {
       if (this.cmd) this.cancel(true);
@@ -916,7 +916,7 @@
       if (format) { if (format.startsWith('DWG:')) { d.fileFormat = 'DWG'; d.dwgVer = format.slice(4); } else { d.fileFormat = 'DXF'; d.dxfVersion = format; } }
       const dwg = d.fileFormat === 'DWG';
       if (dwg && (!d.dwgVer || (!native && !DWG_OWN[d.dwgVer]))) d.dwgVer = 'ACAD2000';
-      const own = dwg && !!DWG_OWN[d.dwgVer]; // DWG 2000/2004/2010/2013/2018: ghi bằng mã riêng (Rust); đời khác (nếu có) qua ODA
+      const own = dwg && !!DWG_OWN[d.dwgVer]; // DWG 2000/2004/2007/2010/2013/2018: ghi bằng mã riêng (Rust); đời khác (nếu có) qua ODA
       const ver = dwg ? 'R2018' : (d.dxfVersion || 'R2018');
       if (dwg && !own) {
         const st = native.odaStatus ? await native.odaStatus() : { found: false };
@@ -965,7 +965,7 @@
       } finally { this.saving = false; if (xOld) { for (const [X, p] of xOld) X.path = p; d.blockVer = (d.blockVer || 0) + 1; if (d.undo_) d.undo_.close(); } }
     }
     /** Ghi bản vẽ thành nội dung file: { data, bad (chỗ lệch khi đọc lại DWG), warnings }.
-     *  dwgVer: 'AC1015' | 'AC1018' | 'AC1024' | 'AC1027' | 'AC1032' (mã riêng) hoặc null (DXF phiên bản ver). Bản vẽ lớn: luồng nền. */
+     *  dwgVer: 'AC1015' | 'AC1018' | 'AC1021' | 'AC1024' | 'AC1027' | 'AC1032' (mã riêng) hoặc null (DXF phiên bản ver). Bản vẽ lớn: luồng nền. */
     writeDrawing(d, dwgVer, ver) {
       const sync = () => {
         if (dwgVer) { const data = CAD.DWG.write(d, { version: dwgVer }); return { data, bad: CAD.DWG.verify(d, data) }; }

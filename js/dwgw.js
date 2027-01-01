@@ -1,11 +1,11 @@
-/* CADIQQ 2D - Ghi file DWG 2000 (AC1015), 2004 (AC1018), 2010 (AC1024), 2013 (AC1027) và 2018 (AC1032) bằng mã riêng viết bằng Rust
+/* CADIQQ 2D - Ghi file DWG 2000 (AC1015), 2004 (AC1018), 2007 (AC1021), 2010 (AC1024), 2013 (AC1027) và 2018 (AC1032) bằng mã riêng viết bằng Rust
    (rust/dwgread/src/dwgw.rs, chạy dạng WebAssembly qua js/dwgrs.js) — không cần ODA File Converter.
    Cách làm: bản vẽ → băng ghi của bộ ghi DXF R2018 (js/dxf2018.js) → Rust mã hoá từng bản ghi thành đối tượng DWG và ghép vỏ file.
    Phần ở đây: chuẩn bị băng dòng, hình ACIS của REGION (bộ ACIS bằng JS), ngày giờ / GUID; kiểm tra đọc lại sau khi ghi.
    Bản JS cũ (cùng kết quả từng byte) ở backup/js/dwgw-js.js, chỉ dùng cho phép thử. */
 (function (CAD) {
   'use strict';
-  const VERS = { AC1015: 15, AC1018: 18, AC1024: 24, AC1027: 27, AC1032: 32 };
+  const VERS = { AC1015: 15, AC1018: 18, AC1021: 21, AC1024: 24, AC1027: 27, AC1032: 32 };
 
   /** Nội dung DXF có sẵn (opts.dxf, phép thử) → băng: loại (0 mã, 1 số thực, 3 chữ) + giá trị (số, hoặc chỉ số trong bảng chữ) */
   function tapeOf(L) {
@@ -62,7 +62,7 @@
   }
 
   /* ================== Ghi ================== */
-  /** Bản vẽ → DWG (Uint8Array). opts.version: 'AC1015' (mặc định) | 'AC1018' | 'AC1024' | 'AC1027' | 'AC1032'; opts.dxf: dùng sẵn nội dung DXF R2018 (để thử) */
+  /** Bản vẽ → DWG (Uint8Array). opts.version: 'AC1015' (mặc định) | 'AC1018' | 'AC1021' | 'AC1024' | 'AC1027' | 'AC1032'; opts.dxf: dùng sẵn nội dung DXF R2018 (để thử) */
   function write(doc, opts = {}) {
     const ver = VERS[opts.version] || 15;
     if (!CAD.DWGRS || !CAD.DWGRS.dwgWrite) throw new Error('Thiếu bộ ghi DWG (WebAssembly)');

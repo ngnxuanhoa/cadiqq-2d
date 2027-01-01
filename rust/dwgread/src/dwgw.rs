@@ -330,7 +330,7 @@ impl<K: std::hash::Hash + Eq + Clone, T> OMap<K, T> {
 /* ================== Ghi ================== */
 /// Băng dòng DXF (mã, giá trị) → DWG
 pub fn write(lines: Vec<(i32, V)>, o: &Opts) -> Vec<u8> {
-    let vv = match o.ver { 18 | 24 | 27 | 32 => o.ver, _ => 15 };
+    let vv = match o.ver { 18 | 21 | 24 | 27 | 32 => o.ver, _ => 15 };
     VERC.with(|c| c.set(vv));
     let w = Writer::new(lines, o, vv);
     w.run()
@@ -1112,7 +1112,7 @@ impl<'a> Writer<'a> {
         let mut hw = BW::new(); let mut hh: Option<BW> = None;
         macro_rules! H { ($c:expr, $v:expr) => {{ let v: u64 = $v; match hh.as_mut() { Some(x) => x.h($c, v), None => hw.h($c, v) } }} }
         if vv >= 21 { hw.ss = Some(Box::new(BW::new())); hh = Some(BW::new()); }
-        hw.rl(0); if vv >= 24 { hw.rl(0); hw.rl(0); }
+        hw.rl(0); if vv >= 24 { hw.rl(0); } if vv >= 21 { hw.rl(0); }
         if vv >= 27 { hw.b(0); hw.b(0); hw.b(0); }
         hw.bd(412148564080.0); hw.bd(1.0); hw.bd(1.0); hw.bd(1.0); hw.t("m"); hw.t(""); hw.t(""); hw.t(""); hw.bl(0); hw.bl(0);
         if vv < 18 { H!(5, 0); }
@@ -1176,7 +1176,7 @@ impl<'a> Writer<'a> {
         for k in 0..seed_at { head.b(hw.bit(k)); }
         head.h(0, seed);
         for k in (seed_at + 32)..hw.pos { head.b(hw.bit(k)); }
-        if vv >= 21 { head.ss = hw.ss.take(); ss_close(&mut head); let p = head.pos as u32 - 64; head.need(96); u32w(&mut head.u, 8, p); if let Some(h2) = hh.as_ref() { head.cat(h2); } }
+        if vv >= 21 { head.ss = hw.ss.take(); ss_close(&mut head); let at = if vv >= 24 { 8 } else { 4 }; let p = (head.pos - at * 8) as u32; head.need(96); u32w(&mut head.u, at, p); if let Some(h2) = hh.as_ref() { head.cat(h2); } }
         let mut data = head.done();
         if vv >= 24 { let n = data.len() as u32 - 8; u32w(&mut data, 0, n); u32w(&mut data, 4, 0); } else { let n = data.len() as u32 - 4; u32w(&mut data, 0, n); }
         (data, seed)
@@ -1191,9 +1191,9 @@ impl<'a> Writer<'a> {
         let out = self.out.borrow(); let mut keys: Vec<u64> = out.keys().copied().collect(); keys.sort_unstable();
         if vv >= 18 {
             let frame = |s0: &[u8], data: &[u8], s1: &[u8]| -> Vec<u8> { let mut o = s0.to_vec(); o.extend_from_slice(data); let c = crc16(0xc0c1, data); o.push((c & 0xff) as u8); o.push((c >> 8) as u8); o.extend_from_slice(s1); o };
-            let mut cw = BW::new(); cw.rl(0); if vv >= 24 { cw.rl(0); cw.rl(0); cw.ss = Some(Box::new(BW::new())); } cw.bs(499 + self.cls.len() as i32); cw.rc(0); cw.rc(0); cw.b(1);
+            let mut cw = BW::new(); cw.rl(0); if vv >= 24 { cw.rl(0); } if vv >= 21 { cw.rl(0); cw.ss = Some(Box::new(BW::new())); } cw.bs(499 + self.cls.len() as i32); cw.rc(0); cw.rc(0); cw.b(1);
             for (i, c) in self.cls.iter().enumerate() { cw.bs(500 + i as i32); cw.bs(c.pfl as i32); cw.t(c.app.unwrap_or("ObjectDBX Classes")); cw.t(c.cpp); cw.t(c.dxf); cw.b(0); cw.bs(c.item as i32); cw.bl(c.n as i32); cw.bl(22); cw.bl(42); cw.bl(0); cw.bl(0); }
-            if vv >= 24 { ss_close(&mut cw); let p = cw.pos as u32 - 64; cw.need(96); u32w(&mut cw.u, 8, p); }
+            if vv >= 21 { ss_close(&mut cw); let at = if vv >= 24 { 8 } else { 4 }; let p = (cw.pos - at * 8) as u32; cw.need(96); u32w(&mut cw.u, at, p); }
             let mut cd = cw.done(); if vv >= 24 { let n = cd.len() as u32 - 8; u32w(&mut cd, 0, n); u32w(&mut cd, 4, 0); } else { let n = cd.len() as u32 - 4; u32w(&mut cd, 0, n); }
             let mut classes = frame(&s_cls[0], &cd, &s_cls[1]); classes.extend_from_slice(&[0u8; 8]);
             let mut acds: Vec<(u64, &Vec<u8>)> = if vv >= 27 { self.o.regions.iter().filter(|(h, _)| self.all.get(h).map(|&i| self.recs[i].ty == "REGION").unwrap_or(false)).map(|(h, r)| (*h, &r.sab)).collect() } else { vec![] };
@@ -1264,6 +1264,20 @@ fn handle_map(offs: &[(u64, usize)]) -> Vec<u8> {
 }
 
 /// Nén theo định dạng R2004 (LZ77 biến thể): tìm đoạn lặp bằng bảng băm 3 byte
+/// Các phần của tệp 2007 theo thứ tự ghi, cùng cỡ trang và cách mã hoá của từng phần
+fn file21(mut ss: Vec<Sec>, seed: u64, jday: u32, jms: u32) -> Vec<u8> {
+    ss.push(Sec { name: "AcDb:FileDepList", data: vec![0, 0, 0, 0, 0, 0, 0, 0], comp: 1, max: 0x100, id: 0, empty: false, pages: vec![] });
+    let mut parts = Vec::new();
+    for (nm, max) in [("AcDb:SummaryInfo", 0x80), ("AcDb:Preview", 0x40), ("AcDb:AppInfo", 0x300), ("AcDb:FileDepList", 0x100), ("AcDb:RevHistory", 0x1000), ("AcDb:AcDbObjects", 0xf800), ("AcDb:ObjFreeSpace", 0xf800), ("AcDb:Template", 0x400), ("AcDb:Handles", 0xf800), ("AcDb:Classes", 0xf800), ("AcDb:AuxHeader", 0x800), ("AcDb:Header", 0x800)] {
+        if let Some(k) = ss.iter().position(|x| x.name == nm) { let x = ss.swap_remove(k); let max = if x.comp == 1 { max.max((x.data.len() + 0x1f) & !0x1f) } else { max }; parts.push(crate::f21::Part { name: x.name, data: x.data, max, rs: x.comp != 1 }); }
+    }
+    let rnd = ((jday as u64) << 32 | jms as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ seed;
+    crate::f21::build(parts, rnd, |at| {
+        let mut u = vec![0u8; 0x80]; u[..6].copy_from_slice(b"AC1021"); u[0x0b] = 0x19; u[0x0c] = 3; u32w(&mut u, 0x0d, at("AcDb:Preview") as u32); u[0x11] = 0x21; u[0x12] = 0x37; u[0x13] = 30;
+        u32w(&mut u, 0x20, at("AcDb:SummaryInfo") as u32); u32w(&mut u, 0x28, 0x80); u32w(&mut u, 0x2c, at("AcDb:AppInfo") as u32); u
+    })
+}
+
 pub fn compress18(src: &[u8]) -> Vec<u8> {
     let n = src.len(); let mut out: Vec<u8> = Vec::with_capacity(n / 2 + 16); let mut ht = vec![-1i64; 1 << 15];
     let hash = |p: usize| -> usize { (((src[p] as usize) << 7) ^ ((src[p + 1] as usize) << 4) ^ src[p + 2] as usize) & 0x7fff };
@@ -1340,8 +1354,9 @@ struct Sec { name: &'static str, data: Vec<u8>, comp: u32, max: usize, id: u32, 
 #[allow(clippy::too_many_arguments)]
 fn file18(vv: u32, acds: &[(u64, &Vec<u8>)], objs: &[(u64, &Vec<u8>)], header: &[u8], classes: &[u8], seed: u64, jday: u32, jms: u32, measurement: u32) -> Vec<u8> {
     let v32 = vv >= 32; let r7 = vv >= 21;
+    let r10 = vv >= 24; // phần ObjFreeSpace đổi dạng từ 2010
     let vs = match vv { 24 => "AC1024", 27 => "AC1027", 32 => "AC1032", _ => "AC1018" };
-    let dv = match vv { 24 => 0x1d, 27 => 0x1f, 32 => 0x21, _ => 0x19 }; let mv: u32 = match vv { 24 => 6, 27 => 0x69, 32 => 0x37, _ => 0 };
+    let dv = match vv { 21 => 0x1b, 24 => 0x1d, 27 => 0x1f, 32 => 0x21, _ => 0x19 }; let mv: u32 = match vv { 21 => 0x19, 24 => 6, 27 => 0x69, 32 => 0x37, _ => 0 };
     let tu = |w: &mut BW, s: &str| { if r7 { let u: Vec<u16> = s.encode_utf16().collect(); w.rs(u.len() as u32 + 1); for c in u { w.rs(c as u32); } w.rs(0); } else { let a = enc_ansi(s); w.rs(a.len() as u32 + 1); w.bytes(&a); w.rc(0); } };
     let mut ss: Vec<Sec> = Vec::new();
     let sec = |ss: &mut Vec<Sec>, name: &'static str, data: Vec<u8>, comp: u32| ss.push(Sec { name, data, comp, max: 0x7400, id: 0, empty: false, pages: vec![] });
@@ -1355,8 +1370,8 @@ fn file18(vv: u32, acds: &[(u64, &Vec<u8>)], objs: &[(u64, &Vec<u8>)], header: &
     let mut offs: Vec<(u64, usize)> = Vec::new(); let total: usize = 4 + objs.iter().map(|x| x.1.len()).sum::<usize>();
     let mut ob = Vec::with_capacity(total); ob.extend_from_slice(&0x0dcau32.to_le_bytes()); for (h, d) in objs { offs.push((*h, ob.len())); ob.extend_from_slice(d); }
     sec(&mut ss, "AcDb:AcDbObjects", ob, 2);
-    { let mut w = BW::new(); if r7 { w.rl(0); w.rl(0); w.rl(objs.len() as u32); w.rl(0); } else { w.rl(0); w.rl(objs.len() as u32); } w.rl(jday); w.rl(jms); if !r7 { w.rl(0); } w.rc(4);
-      for v in [0x32u32, 0x64, 0x200, 0xffffffff] { w.rl(v); if r7 { w.rl(0); } w.rl(0); if r7 { w.rl(0); } } sec(&mut ss, "AcDb:ObjFreeSpace", w.done(), 2); }
+    { let mut w = BW::new(); if r10 { w.rl(0); w.rl(0); w.rl(objs.len() as u32); w.rl(0); } else { w.rl(0); w.rl(objs.len() as u32); } w.rl(jday); w.rl(jms); if !r10 { w.rl(0); } w.rc(4);
+      for v in [0x32u32, 0x64, 0x200, 0xffffffff] { w.rl(v); if r10 { w.rl(0); } w.rl(0); if r10 { w.rl(0); } } sec(&mut ss, "AcDb:ObjFreeSpace", w.done(), 2); }
     { let mut w = BW::new(); w.rs(0); w.rs(measurement); sec(&mut ss, "AcDb:Template", w.done(), 2); }
     sec(&mut ss, "AcDb:Handles", handle_map(&offs), 2);
     sec(&mut ss, "AcDb:Classes", classes.to_vec(), 2);
@@ -1366,6 +1381,7 @@ fn file18(vv: u32, acds: &[(u64, &Vec<u8>)], objs: &[(u64, &Vec<u8>)], header: &
       sec(&mut ss, "AcDb:AuxHeader", w.done(), 2); }
     sec(&mut ss, "AcDb:Header", header.to_vec(), 2);
     if vv >= 27 && !acds.is_empty() { sec(&mut ss, "AcDb:AcDsPrototype_1b", acds_section(acds), 2); }
+    if vv == 21 { return file21(ss, seed, jday, jms); }
     for x in ss.iter_mut() { x.id = match x.name { "AcDb:Header" => 1, "AcDb:AuxHeader" => 2, "AcDb:Classes" => 3, "AcDb:Handles" => 4, "AcDb:Template" => 5, "AcDb:ObjFreeSpace" => 6, "AcDb:AcDbObjects" => 7, "AcDb:RevHistory" => 8, "AcDb:SummaryInfo" => 9, "AcDb:Preview" => 10, "AcDb:AppInfo" => 11, "AcDb:AcDsPrototype_1b" => 12, _ => 0 }; }
     // trang dữ liệu
     let mut fpages: Vec<Vec<u8>> = Vec::new(); let mut addr: usize = 0x100; let mut pages: Vec<(u32, usize)> = Vec::new(); let mut pid = 0u32; let (mut summary_at, mut preview_at, mut app_at) = (0usize, 0usize, 0usize);

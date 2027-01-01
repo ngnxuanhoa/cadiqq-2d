@@ -1077,6 +1077,7 @@
         opt('DWG:ACAD2018', 'AutoCAD 2018 DWG (AC1032)', 'Định dạng gốc của AutoCAD 2018 trở lên, ghi trực tiếp (không cần phần mềm ngoài).'),
         opt('DWG:ACAD2013', 'AutoCAD 2013 DWG (AC1027)', 'Ghi trực tiếp. Cho AutoCAD 2013–2017 trở lên.'),
         opt('DWG:ACAD2010', 'AutoCAD 2010 DWG (AC1024)', 'Ghi trực tiếp. Cho AutoCAD 2010–2012 trở lên.'),
+        opt('DWG:ACAD2007', 'AutoCAD 2007 DWG (AC1021)', 'Ghi trực tiếp. Cho AutoCAD 2007–2009 trở lên.'),
         opt('DWG:ACAD2004', 'AutoCAD 2004 DWG (AC1018)', 'Ghi trực tiếp. Mở được bằng mọi AutoCAD từ 2004 trở lên, BricsCAD, ZWCAD, DraftSight…'),
         opt('DWG:ACAD2000', 'AutoCAD 2000 DWG (AC1015)', 'Ghi trực tiếp. Cho AutoCAD 2000–2002 và phần mềm chỉ đọc DWG đời cũ.'));
       void dwgOk; // (trước đây: 2010/2013 cần ODA File Converter)
