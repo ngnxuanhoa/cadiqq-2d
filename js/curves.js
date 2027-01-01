@@ -537,6 +537,7 @@
   const bowed = (e) => (e.type === 'pline' ? e.pts.some((p, i) => p.b && (e.closed || i < e.pts.length - 1)) : (e.type === 'hatch' || e.type === 'region') && !!e.loops && e.loops.some((l) => l.some((p) => p.b)));
   /** Phép phóng lệch m với đa tuyến, mặt cắt, vùng có cung: vẫn là một đối tượng, cung chia nhỏ (sửa tại chỗ) */
   function bend(e, m, put = E.transform) {
+    if (e.type === 'region' && !e.bare) { const r = E.regionAffine(E.clone(e), m); put(e, m); delete e.cu; e.loops = r.loops; if (r.cu) e.cu = r.cu; return e; } // vùng: cung tròn thành cung elip thật
     const k = Math.sqrt(Math.abs(CAD.M.det(m))), P = bendLoops(e.type === 'pline' ? [[e.pts, e.closed]] : e.loops.map((l) => [l, true]), m, k); if (e.type === 'pline') { delete e.crv; delete e.zv; } put(e, m); if (e.type === 'pline') e.pts = P[0]; else e.loops = P; return e;
   }
   /* Đang REFEDIT tham chiếu phóng lệch: e.af = phần tuyến tính của ma trận khối → bản vẽ. Các hàm dưới cho hình thật (cung elip) của đối tượng đó */
@@ -544,7 +545,7 @@
   const afParts = (e, parts) => image(unlin(e), linOf(e), parts);
   /** Bỏ e.af: cung chia nhỏ thành hình thật (đưa đối tượng ra khỏi phiên sửa) */
   const unaf = (e) => (e.af ? bend(unlin(e), linOf(e)) : e);
-  const bentMemo = new WeakMap(), bentLoops = (e, L) => { if (!e.af || !L) return L; const c = bentMemo.get(L), key = e.af.join(); if (c && c.key === key) return c.v; const m = linOf(e), v = L.map((l) => (l.some((p) => p.b) ? unaf({ type: 'region', loops: [l], af: e.af }).loops[0] : l)); bentMemo.set(L, { key, v }); return v; };
+  const bentMemo = new WeakMap(), bentLoops = (e, L) => { if (!e.af || !L) return L; const c = bentMemo.get(L), key = e.af.join(); if (c && c.key === key) return c.v; const m = linOf(e), v = L.map((l) => (l.some((p) => p.b) ? unaf({ type: 'region', bare: 1, loops: [l], af: e.af }).loops[0] : l)); bentMemo.set(L, { key, v }); return v; };
   /* Đối tượng dựng ra từ nét, mũi tên, chữ: trong tham chiếu phóng lệch hoặc lật, AutoCAD hiện đúng ảnh của hình đã dựng (chữ giãn, nghiêng, soi gương theo) */
   const MADE = new Set(['dim', 'mleader', 'fcf', 'tblock']);
   function made(e) {

@@ -209,7 +209,7 @@
       case 'REGION': { // vùng: hình ACIS → đối tượng region (các vòng bao); giữ SAB gốc để ghi lại chính xác
         const R = regionLoops(rec, ctx);
         if (!R) { ctx.unsupported.REGION = (ctx.unsupported.REGION || 0) + 1; return []; }
-        const r = Object.assign(o, { type: 'region', loops: R.L.map((l) => l.pts.map((q) => (flip ? { x: -q.x, y: q.y, b: -q.b } : { x: q.x, y: q.y, b: q.b || 0 }))) });
+        const r = Object.assign(o, CAD.E.regionEnt(R.L.map((l) => l.pts))); if (flip) CAD.E.transform(r, [-1, 0, 0, 1, 0, 0]);
         if (R.sab && !flip) r.acis = { sab: R.sab };
         return [r];
       }

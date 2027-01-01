@@ -87,7 +87,7 @@
     const STRS = { s: [], ix: new Map() }, buf = () => new Tape(STRS); // mọi phần dùng chung một bảng chữ
     let cur = buf();
     /** DXF trước 2013: hình ACIS dạng chữ (SAT) mã hoá, mỗi dòng SAT một mã 1, phần dài quá thì mã 3 */
-    const satOf = (e) => { const A = CAD.ACIS; w(100, 'AcDbModelerGeometry'); wi(70, 1); for (const l of A.fromLoops(e.loops, 'sat').split(/\r?\n/)) { if (!l) continue; const t = A.encodeSat(l).replace(/\^/g, '^ '); let i = 0; do { let j = Math.min(t.length, i + 250); if (t[j - 1] === '^' && j < t.length) j--; w(i ? 3 : 1, t.slice(i, j)); i = j; } while (i < t.length); } };
+    const satOf = (e) => { const A = CAD.ACIS; w(100, 'AcDbModelerGeometry'); wi(70, 1); for (const l of A.fromLoops(CAD.E.regionFull(e), 'sat').split(/\r?\n/)) { if (!l) continue; const t = A.encodeSat(l).replace(/\^/g, '^ '); let i = 0; do { let j = Math.min(t.length, i + 250); if (t[j - 1] === '^' && j < t.length) j--; w(i ? 3 : 1, t.slice(i, j)); i = j; } while (i < t.length); } };
     const acds = []; // REGION: [handle, SAB] → section ACDSDATA (DXF 2013+ không nhận SAT trong mã 1/3)
     const w = (c, v) => { cur.put(0, c); if (typeof v === 'number') cur.put(1, v); else cur.str(String(v)); };
     const wi = (c, v) => { cur.put(0, c); cur.put(2, Math.round(v)); };

@@ -1,11 +1,13 @@
-//! Hợp, trừ, giao các vùng (UNION, SUBTRACT, INTERSECT) và đặc trưng hình học (MASSPROP). Cạnh là đoạn thẳng hoặc cung tròn, cung giữ nguyên là cung.
+//! Hợp, trừ, giao các vùng (UNION, SUBTRACT, INTERSECT). Cạnh là đoạn thẳng hoặc cung tròn, cung giữ nguyên là cung.
 //! Cách làm: cắt mọi cạnh tại chỗ gặp nhau, gộp cạnh trùng, xét hai bên của từng cạnh thuộc những vùng nào, giữ cạnh có một bên trong một bên ngoài rồi nối thành vòng.
-//! Nhập: [phép: 0 hợp, 1 giao, 2 trừ; số vùng của nhóm đầu (phép trừ); số vùng; từng vùng: số vòng, từng vòng: n, n × (x y b)]. Vật liệu nằm bên trái chiều đi của mỗi vòng.
-//! Xuất: [1, số vòng, từng vòng: n, n × (x y b)] hoặc [0] nếu không dựng được.
+//! Cạnh elip, spline vào đây dưới dạng chuỗi cung tròn ngắn có nhãn; rcv.rs chia, đọc ghi và trả lại đường cong thật.
 use crate::geo::*;
 use crate::reg::{leave, V};
 
 type E2 = [V; 2];
+/// Nhãn của một cạnh xấp xỉ: đường cong thật mang nó (0: không có), tham số ở hai đầu cạnh
+#[derive(Clone, Copy, Default)]
+pub struct Tag { pub id: usize, pub a: f64, pub b: f64 }
 const FLAT: f64 = 1e-12;
 fn arc(s: &E2) -> Option<(P, f64)> { if s[0].1.abs() > FLAT { Some(bulge_arc(s[0].0, s[1].0, s[0].1)) } else { None } }
 fn ang(c: P, q: P) -> f64 { atan2(q.y - c.y, q.x - c.x) }
@@ -64,14 +66,14 @@ fn nodes(pt: &[P], tol: f64) -> (Vec<usize>, Vec<P>) {
     for i in 0..o.len() { for j in i + 1..o.len() { let (a, b) = (pt[o[i]], pt[o[j]]); if b.x - a.x > tol { break; } if (a.y - b.y).abs() <= tol { let (x, y) = (root(&mut u, o[i]), root(&mut u, o[j])); let (x, y) = (x.min(y), x.max(y)); u[y] = x; } } }
     let id = (0..pt.len()).map(|i| root(&mut u, i)).collect(); (id, pt.to_vec())
 }
-struct Piece { a: usize, b: usize, e: E2, own: Vec<(usize, bool)> }
+struct Piece { a: usize, b: usize, e: E2, t: Tag, own: Vec<(usize, bool)> }
 
 /// Vùng: các vòng có hướng. op: 0 hợp, 1 giao, 2 trừ (`first` vùng đầu trừ các vùng sau)
-fn solve(rg: &[Vec<Vec<V>>], op: usize, first: usize, tol: f64) -> Option<Vec<Vec<V>>> {
-    let mut e: Vec<(E2, usize, [f64; 4])> = vec![]; let mut shape = vec![];
+pub fn solve(rg: &[Vec<Vec<(V, Tag)>>], op: usize, first: usize, tol: f64) -> Option<Vec<Vec<(V, Tag)>>> {
+    let mut e: Vec<(E2, usize, [f64; 4], Tag)> = vec![]; let mut shape = vec![];
     for (r, ls) in rg.iter().enumerate() {
-        let s: Vec<E2> = ls.iter().flat_map(|l| (0..l.len()).map(move |i| [l[i], l[(i + 1) % l.len()]])).filter(|s| dist(s[0].0, s[1].0) > 0.0).collect(); shape.push(Shape::new(&s));
-        for s in s { let b = Shape::new(&[s]).box4; e.push((s, r, [b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol])); }
+        let s: Vec<(E2, Tag)> = ls.iter().flat_map(|l| (0..l.len()).map(move |i| ([l[i].0, l[(i + 1) % l.len()].0], l[i].1))).filter(|(s, _)| dist(s[0].0, s[1].0) > 0.0).collect(); shape.push(Shape::new(&s.iter().map(|s| s.0).collect::<Vec<_>>()));
+        for (s, t) in s { let b = Shape::new(&[s]).box4; e.push((s, r, [b[0] - tol, b[1] - tol, b[2] + tol, b[3] + tol], t)); }
     }
     // điểm cắt của từng cạnh
     let mut o: Vec<usize> = (0..e.len()).collect(); o.sort_by(|&a, &b| cmp(e[a].2[0], e[b].2[0])); let mut cut: Vec<Vec<(f64, P)>> = vec![vec![]; e.len()];
@@ -84,24 +86,24 @@ fn solve(rg: &[Vec<Vec<V>>], op: usize, first: usize, tol: f64) -> Option<Vec<Ve
         }
     } }
     // chia cạnh, gom đầu mút thành nút
-    let mut raw: Vec<(E2, usize)> = vec![];
-    for (i, (s, r, _)) in e.iter().enumerate() {
+    let mut raw: Vec<(E2, usize, Tag)> = vec![];
+    for (i, (s, r, _, g)) in e.iter().enumerate() {
         let c = &mut cut[i]; c.sort_by(|a, b| cmp(a.0, b.0)); let w = 4.0 * atan(s[0].1.abs()); let ca = arc(s); let (mut t, mut q) = (0.0, s[0].0);
-        for (u, z) in c.iter().copied().chain([(1.0, s[1].0)]) { let z = match ca { Some((c, r)) if u < 1.0 => on_circle(c, r, z), _ => z }; if dist(q, z) <= tol && (u - t) * w < 3.0 { continue; } raw.push(([(q, if ca.is_some() { sign(s[0].1) * tan((u - t) * w / 4.0) } else { 0.0 }), (z, 0.0)], *r)); t = u; q = z; }
+        for (u, z) in c.iter().copied().chain([(1.0, s[1].0)]) { let z = match ca { Some((c, r)) if u < 1.0 => on_circle(c, r, z), _ => z }; if dist(q, z) <= tol && (u - t) * w < 3.0 { continue; } raw.push(([(q, if ca.is_some() { sign(s[0].1) * tan((u - t) * w / 4.0) } else { 0.0 }), (z, 0.0)], *r, Tag { id: g.id, a: g.a + (g.b - g.a) * t, b: if u < 1.0 { g.a + (g.b - g.a) * u } else { g.b } })); t = u; q = z; }
     }
     let pt: Vec<P> = e.iter().map(|x| x.0[0].0).chain(raw.iter().flat_map(|x| [x.0[0].0, x.0[1].0])).collect(); let (id, xy) = nodes(&pt, tol * 2.0); let n0 = e.len();
     // gộp cạnh trùng
     let mut at: Vec<Vec<usize>> = vec![vec![]; pt.len()]; let mut pc: Vec<Piece> = vec![];
-    for (i, (s, r)) in raw.iter().enumerate() {
-        let (a, b) = (id[n0 + 2 * i], id[n0 + 2 * i + 1]); if a == b { continue; } let fw = a < b; let (a, b, k) = if fw { (a, b, s[0].1) } else { (b, a, -s[0].1) }; let x: E2 = [(xy[a], k), (xy[b], 0.0)]; let m = mid(&x);
-        if let Some(&j) = at[a].iter().find(|&&j| pc[j].b == b && dist(mid(&pc[j].e), m) <= tol * 8.0) { pc[j].own.push((*r, fw)); } else { at[a].push(pc.len()); pc.push(Piece { a, b, e: x, own: vec![(*r, fw)] }); }
+    for (i, (s, r, g)) in raw.iter().enumerate() {
+        let (a, b) = (id[n0 + 2 * i], id[n0 + 2 * i + 1]); if a == b { continue; } let fw = a < b; let (a, b, k) = if fw { (a, b, s[0].1) } else { (b, a, -s[0].1) }; let x: E2 = [(xy[a], k), (xy[b], 0.0)]; let t = if fw { *g } else { Tag { id: g.id, a: g.b, b: g.a } }; let m = mid(&x);
+        if let Some(&j) = at[a].iter().find(|&&j| pc[j].b == b && dist(mid(&pc[j].e), m) <= tol * 8.0) { pc[j].own.push((*r, fw)); if pc[j].t.id == 0 { pc[j].t = t; } } else { at[a].push(pc.len()); pc.push(Piece { a, b, e: x, t, own: vec![(*r, fw)] }); }
     }
     // hai bên của từng cạnh
     let test = |m: &[bool]| match op { 0 => m.iter().any(|&x| x), 1 => m.iter().all(|&x| x), _ => m[..first].iter().any(|&x| x) && !m[first..].iter().any(|&x| x) };
-    let mut go: Vec<(usize, usize, E2)> = vec![]; let (mut lm, mut rm) = (vec![false; rg.len()], vec![false; rg.len()]);
+    let mut go: Vec<(usize, usize, E2, Tag)> = vec![]; let (mut lm, mut rm) = (vec![false; rg.len()], vec![false; rg.len()]);
     for x in &pc {
         let m = mid(&x.e); for r in 0..rg.len() { let (mut l, mut g, mut any) = (false, false, false); for &(k, fw) in &x.own { if k == r { any = true; if fw { l = true; } else { g = true; } } } if !any { l = shape[r].has(m); g = l; } lm[r] = l; rm[r] = g; }
-        match (test(&lm), test(&rm)) { (true, false) => go.push((x.a, x.b, x.e)), (false, true) => go.push((x.b, x.a, [(x.e[1].0, -x.e[0].1), (x.e[0].0, 0.0)])), _ => {} }
+        match (test(&lm), test(&rm)) { (true, false) => go.push((x.a, x.b, x.e, x.t)), (false, true) => go.push((x.b, x.a, [(x.e[1].0, -x.e[0].1), (x.e[0].0, 0.0)], Tag { id: x.t.id, a: x.t.b, b: x.t.a })), _ => {} }
     }
     // nối thành vòng: tại mỗi nút rẽ trái gắt nhất; đi qua một nút hai lần thì tách vòng
     let mut out: Vec<Vec<usize>> = vec![vec![]; pt.len()]; let mut deg = vec![0i64; pt.len()]; for (i, g) in go.iter().enumerate() { out[g.0].push(i); deg[g.0] += 1; deg[g.1] -= 1; } if deg.iter().any(|&d| d != 0) { return None; }
@@ -118,43 +120,16 @@ fn solve(rg: &[Vec<Vec<V>>], op: usize, first: usize, tol: f64) -> Option<Vec<Ve
             i = out[v].iter().copied().filter(|&k| !used[k]).min_by(|&a, &b| cmp(key(a), key(b)))?;
         }
     }
-    Some(res.iter().map(|c| tidy(c.iter().map(|&k| go[k].2[0]).collect(), tol)).filter(|l| l.len() > 1 && { let (a, s) = crate::reg::area(l); a.abs() > tol * s }).collect())
+    Some(res.iter().map(|c| tidy(c.iter().map(|&k| (go[k].2[0], go[k].3)).collect(), tol)).filter(|l| l.len() > 1 && { let (a, s) = crate::reg::area(&l.iter().map(|v| v.0).collect::<Vec<_>>()); a.abs() > tol * s }).collect())
 }
 /// Bỏ đỉnh thừa giữa hai đoạn thẳng hàng, hai cung liền của cùng một đường tròn (mỗi cung không quá nửa vòng)
-fn tidy(mut l: Vec<V>, tol: f64) -> Vec<V> {
+fn tidy(mut l: Vec<(V, Tag)>, tol: f64) -> Vec<(V, Tag)> {
     let t = tol * 0.1; let mut i = 0; let mut left = l.len();
     while left > 0 && l.len() > 2 {
-        let n = l.len(); let (h, k) = ((i + n - 1) % n, (i + 1) % n); let (a, q, b) = (l[h], l[i], l[k]); let d = sub(b.0, a.0); let c = hypot(d.x, d.y);
-        let join = if c <= tol { None } else if a.1.abs() <= FLAT && q.1.abs() <= FLAT { if cross(d, sub(q.0, a.0)).abs() <= t * c && dot(sub(q.0, a.0), d) > 0.0 && dot(sub(b.0, q.0), d) > 0.0 { Some(0.0) } else { None } }
+        let n = l.len(); let (h, k) = ((i + n - 1) % n, (i + 1) % n); let (a, q, b) = (l[h].0, l[i].0, l[k].0); let d = sub(b.0, a.0); let c = hypot(d.x, d.y);
+        let join = if c <= tol || l[h].1.id + l[i].1.id > 0 { None } else if a.1.abs() <= FLAT && q.1.abs() <= FLAT { if cross(d, sub(q.0, a.0)).abs() <= t * c && dot(sub(q.0, a.0), d) > 0.0 && dot(sub(b.0, q.0), d) > 0.0 { Some(0.0) } else { None } }
             else if a.1 * q.1 > 0.0 && a.1.abs() > FLAT && q.1.abs() > FLAT { let w = atan(a.1) + atan(q.1); let b2 = tan(w); if w.abs() > TAU / 8.0 + 1e-9 { None } else { let (o, r) = bulge_arc(a.0, b.0, b2); let (r1, r2) = (bulge_arc(a.0, q.0, a.1).1, bulge_arc(q.0, b.0, q.1).1); if (dist(o, q.0) - r).abs() <= t && (r1 - r).abs() <= 1e-5 * r && (r2 - r).abs() <= 1e-5 * r { Some(b2) } else { None } } } else { None };
-        if let Some(b) = join { l[h].1 = b; l.remove(i); i = if i == 0 { 0 } else { i - 1 }; left = l.len().min(left + 1); } else { i = k; left -= 1; } if i >= l.len() { i = 0; }
+        if let Some(b) = join { l[h].0 .1 = b; l.remove(i); i = if i == 0 { 0 } else { i - 1 }; left = l.len().min(left + 1); } else { i = k; left -= 1; } if i >= l.len() { i = 0; }
     }
     l
-}
-fn read(inp: &[f64], i: &mut usize) -> Vec<Vec<V>> { let m = inp[*i] as usize; *i += 1; (0..m).map(|_| { let n = inp[*i] as usize; *i += 1; let l = (0..n).map(|k| { let q = &inp[*i + 3 * k..]; (p(q[0], q[1]), q[2]) }).collect(); *i += 3 * n; l }).collect() }
-
-pub fn run(inp: &[f64], out: &mut Vec<f64>) {
-    out.clear(); let (op, first, n) = (inp[0] as usize, inp[1] as usize, inp[2] as usize); let mut i = 3; let rg: Vec<Vec<Vec<V>>> = (0..n).map(|_| read(inp, &mut i)).collect();
-    let all = || rg.iter().flatten().flatten(); if all().any(|v| !(v.0.x.is_finite() && v.0.y.is_finite() && v.1.is_finite())) { out.push(0.0); return; }
-    let big = all().fold(1.0f64, |m, v| m.max(v.0.x.abs()).max(v.0.y.abs())); let tol = (big * 1e-12).max(1e-7);
-    for k in [1.0, 10.0, 0.1, 100.0] { if let Some(r) = solve(&rg, op, first, tol * k) { out.extend([1.0, r.len() as f64]); for l in r { out.push(l.len() as f64); for v in l { out.extend([v.0.x, v.0.y, v.1]); } } return; } }
-    out.push(0.0);
-}
-
-/// Đặc trưng hình học. Nhập: [số vòng, từng vòng: n, n × (x y b)] (vật liệu bên trái).
-/// Xuất: [diện tích, chu vi, minx, miny, maxx, maxy, trọng tâm x y, Ix, Iy, Ixy quanh gốc toạ độ, Ix, Iy, Ixy quanh trọng tâm]
-pub fn mass(inp: &[f64], out: &mut Vec<f64>) {
-    // Gauss–Legendre 8 điểm trên từng cung không quá 45°: sai số cỡ làm tròn
-    const G: [(f64, f64); 4] = [(0.1834346424956498, 0.3626837833783620), (0.5255324099163290, 0.3137066458778873), (0.7966664774136267, 0.2223810344533745), (0.9602898564975363, 0.1012285362903763)];
-    out.clear(); let mut i = 0; let ls = read(inp, &mut i); let e: Vec<E2> = ls.iter().flat_map(|l| (0..l.len()).map(move |i| [l[i], l[(i + 1) % l.len()]])).filter(|s| dist(s[0].0, s[1].0) > 0.0).collect(); if e.is_empty() { return; }
-    let (mut b, mut len) = ([f64::MAX, f64::MAX, f64::MIN, f64::MIN], 0.0);
-    for s in &e { for r in Shape::new(&[*s]).runs { for q in [r.0, r.1] { b = [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]; } } if let Some((c, r)) = arc(s) { for (t, x) in [(0.0, c.x + r), (TAU / 2.0, c.x - r)] { let g = t - ang(c, s[0].0); if norm_ang(if s[0].1 > 0.0 { g } else { -g }) < 4.0 * atan(s[0].1.abs()) { b[0] = b[0].min(x); b[2] = b[2].max(x); } } } }
-    let o = p((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0); let mut m = [0.0; 6]; // diện tích, ∫x, ∫y, ∫y², ∫x², ∫xy quanh giữa khung
-    let mut add = |x: f64, y: f64, dx: f64, dy: f64| { m[0] += (x * dy - y * dx) / 2.0; m[1] += x * x * dy / 2.0; m[2] -= y * y * dx / 2.0; m[3] -= y * y * y * dx / 3.0; m[4] += x * x * x * dy / 3.0; m[5] += (x * x * y * dy - x * y * y * dx) / 4.0; };
-    for s in &e { let (q, z) = (sub(s[0].0, o), sub(s[1].0, o)); match arc(s) {
-        None => { len += dist(q, z); for (t, w) in G { for t in [-t, t] { let u = (1.0 + t) / 2.0; add(q.x + (z.x - q.x) * u, q.y + (z.y - q.y) * u, (z.x - q.x) * w / 2.0, (z.y - q.y) * w / 2.0); } } }
-        Some((c, r)) => { let w = 4.0 * atan(s[0].1); len += r * w.abs(); let c = sub(c, o); let a0 = ang(c, q); let n = (w.abs() / (TAU / 8.0)).ceil().max(1.0); let h = w / n; for k in 0..n as usize { for (t, g) in G { for t in [-t, t] { let a = a0 + h * (k as f64 + (1.0 + t) / 2.0); let (sn, cs) = (sin(a), cos(a)); add(c.x + r * cs, c.y + r * sn, -r * sn * g * h / 2.0, r * cs * g * h / 2.0); } } } }
-    } }
-    let a = m[0]; let (gx, gy) = (m[1] / a, m[2] / a); let (ix, iy, xy) = (m[3] - a * gy * gy, m[4] - a * gx * gx, m[5] - a * gx * gy); let (cx, cy) = (gx + o.x, gy + o.y);
-    out.extend([a, len, b[0], b[1], b[2], b[3], cx, cy, ix + a * cy * cy, iy + a * cx * cx, xy + a * cx * cy, ix, iy, xy]);
 }

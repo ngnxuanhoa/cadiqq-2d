@@ -23,6 +23,7 @@ mod imp;
 mod off;
 mod plc;
 mod rbool;
+mod rcv;
 mod reg;
 mod ovk;
 mod cur;
@@ -87,11 +88,14 @@ pub extern "C" fn aff_run() -> i32 { unsafe { aff::run(&INP, &mut OUT); OUT.len(
 /// Ghép đường hở thành vòng kín cho REGION (xem reg.rs)
 #[no_mangle]
 pub extern "C" fn reg_run() -> i32 { unsafe { reg::run(&INP, &mut OUT); OUT.len() as i32 } }
-/// Hợp, trừ, giao vùng; đặc trưng hình học (xem rbool.rs)
+/// Hợp, trừ, giao vùng; đặc trưng hình học (xem rbool.rs, rcv.rs)
 #[no_mangle]
-pub extern "C" fn rbool_run() -> i32 { unsafe { rbool::run(&INP, &mut OUT); OUT.len() as i32 } }
+pub extern "C" fn rbool_run() -> i32 { unsafe { rcv::boolean(&INP, &mut OUT); OUT.len() as i32 } }
 #[no_mangle]
-pub extern "C" fn rbool_mass() -> i32 { unsafe { rbool::mass(&INP, &mut OUT); OUT.len() as i32 } }
+pub extern "C" fn rbool_mass() -> i32 { unsafe { rcv::mass(&INP, &mut OUT); OUT.len() as i32 } }
+/// Cạnh cong thật của vùng (xem rcv.rs)
+#[no_mangle]
+pub extern "C" fn rcv_run() -> i32 { unsafe { rcv::run(&INP, &mut OUT); OUT.len() as i32 } }
 /// Bộ giải ràng buộc (xem cons.rs)
 #[no_mangle]
 pub extern "C" fn cons_run() -> i32 { unsafe { cons::run(&INP, &mut OUT); OUT.len() as i32 } }
