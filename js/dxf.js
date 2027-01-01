@@ -459,7 +459,7 @@
     for (const o of T) {
       const i0 = o.g.findIndex((x) => x[0] === 100 && String(x[1]).trim() === 'AcDbBreakData'); let e = null, q = null; const on = [], M = [];
       for (const [c, v] of o.g.slice(i0 + 1)) { if (c === 330 && !e) e = hmap.get(hx(v)); else if (c === 100) q = null; else if (c === 71) { q = { t: pi(v), k: 0, p: { x: 0, y: 0 }, q: { x: 0, y: 0 } }; if (q.t === 2) M.push(q); } else if (!q) continue; else if (c === 91) q.k = pi(v); else if (c === 10) q.p.x = pf(v); else if (c === 20) q.p.y = pf(v); else if (c === 11) q.q.x = pf(v); else if (c === 21) q.q.y = pf(v); else if (c === 331 && q.t === 0) { const x = hmap.get(hx(v)); if (x) on.push(x); } }
-      if (!e || !CAD.DimBreak.is(e)) continue; const L = lists.find((l) => l.includes(e)); try { CAD.DimBreak.load(e, doc, on.filter((x) => x !== e && L && L.includes(x)), M); } catch (err) { console.warn('khe ngắt:', err); }
+      if (!e || (!CAD.DimBreak.is(e) && e.type !== 'mleader')) continue; const L = lists.find((l) => l.includes(e)); try { CAD.DimBreak.load(e, doc, on.filter((x) => x !== e && L && L.includes(x)), M); } catch (err) { console.warn('khe ngắt:', err); }
     }
     CAD.curDoc = cur;
   }
