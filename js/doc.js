@@ -545,6 +545,24 @@
     /* ----- kiểu chữ ----- */
     textList(d) { return d.syms && d.syms.ts && d.syms.ts.length ? d.syms.ts : [{ n: 'Standard', f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }]; },
     curText(d) { const L = Syms.textList(d), c = UP(d.syms && d.syms.cts); return L.find((t) => UP(t.n) === c) || L[0]; },
+    /** Duyệt mọi chỗ ghi tên kiểu chữ: f(tên) → tên mới (giữ nguyên thì trả lại chính nó). hit(e, trong khối): đối tượng vừa đổi */
+    eachTextName(d, f, hit) {
+      const one = (o, k) => { const v = o && o[k]; if (!v) return false; const w = f(v); if (w === v) return false; if (UP(w) === 'STANDARD') delete o[k]; else o[k] = w; return true; };
+      const go = (L, inB) => { for (const e of L || []) {
+        const same = e.type === 'dim' && e.bg && e.bsig === CAD.E.dimSig(e); let c = one(e, 'style'); for (const x of e.xatts || []) c = one(x, 'style') || c;
+        if (e.type === 'dim') { if (e.bg) for (const t of e.bg.texts || []) c = one(t, 'style') || c; if (c && same) e.bsig = CAD.E.dimSig(e); } else if (e.type === 'mleader') { c = one(e, 'ts') || c; c = one(e.tx, 'st') || c; }
+        if (c && hit) hit(e, inB);
+      } };
+      go(d.model, false); for (const L of d.layouts) go(L.ents, false); for (const b of Object.values(d.blocks)) go(b.ents, true);
+      for (const s of (d.syms && d.syms.ds) || []) one(s, 'tsn'); for (const s of d.mls || []) one(s, 'ts');
+    },
+    /** Tên (chữ hoa) các kiểu chữ đang được dùng */
+    usedTexts(d) { const S = new Set(['STANDARD', UP(Syms.curText(d).n)]); Syms.eachTextName(d, (n) => { S.add(UP(n)); return n; }); return S; },
+    /** Đổi tên kiểu chữ: M = Map(tên cũ viết hoa → tên mới), đổi cùng lúc ở mọi đối tượng, kiểu kích thước, kiểu đường dẫn */
+    renameTexts(d, M) {
+      if (!M.size) return; let blk = false; const f = (n) => (M.has(UP(n)) ? M.get(UP(n)) : n); Syms.eachTextName(d, f, (e, inB) => { if (inB) blk = true; else d.touch(e); }); if (blk) d.blockVer = (d.blockVer || 0) + 1;
+      const S = d.syms; if (S) { S.ts = (S.ts || []).map((t) => (M.has(UP(t.n)) ? Object.assign({}, t, { n: f(t.n) }) : t)); if (S.cts) S.cts = f(S.cts); }
+    },
     /** Cờ sinh chữ (71) của kiểu tên n */
     genOf(d, n) { const t = d && d.syms && d.syms.ts && d.syms.ts.find((x) => UP(x.n) === UP(n || 'Standard')); return (t && t.gen) || 0; },
     setTexts(d, list, cur) {

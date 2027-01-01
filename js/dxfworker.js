@@ -19,7 +19,7 @@ const CHUNK = 8192;
 let serve = null; // sau khi đọc: dựng hình bao, đỉnh GPU cùng luồng chính (geo.js)
 self.onmessage = (ev) => {
   if (ev.data && ev.data.t) { try { if (serve) serve(ev.data, (m, tr) => self.postMessage(m, tr || [])); } catch (err) { self.postMessage({ t: 'gerr', msg: String((err && err.stack) || err) }); } return; }
-  const { buf } = ev.data || {};
+  const { buf, tt } = ev.data || {}; if (tt) CAD.Fonts.setTable(tt); // phông có trên máy
   try {
     const d = new CAD.Doc(); CAD.curDoc = d;
     const lt0 = new Set(Object.keys(CAD.LINETYPES));

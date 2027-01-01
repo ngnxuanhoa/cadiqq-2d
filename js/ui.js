@@ -992,7 +992,7 @@
       if (!o.isNew && !d.isEditable(e)) { app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
       const M0 = ME.read(e, d), el = h('div', { 'data-noi18n': true }), hold = (b) => { b.addEventListener('mousedown', (ev) => ev.preventDefault()); return b; };
       const btn = (t, title, fn, css) => hold(h('button', { class: 'btn mtB', type: 'button', title, style: css || '', onclick: () => { fn(); } }, t));
-      const fonts = ['Arial', 'Arial Narrow', 'Calibri', 'Courier New', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Verdana']; for (const P of M0) for (const q of P.ch) { const n = q.st.raw && q.st.raw.split('|')[0]; if (n && !fonts.includes(n)) fonts.push(n); }
+      const fonts = CAD.Fonts.families().map((x) => x.n); if (!fonts.length) fonts.push('Arial', 'Courier New', 'Tahoma', 'Times New Roman'); for (const P of M0) for (const q of P.ch) { const n = q.st.raw && q.st.raw.split('|')[0]; if (n && !fonts.includes(n)) fonts.push(n); }
       const fs = h('select', { title: 'Phông', 'data-noi18n': true, style: 'width:130px' }, h('option', { value: '' }, CAD.t('Theo kiểu chữ')), ...fonts.map((f) => h('option', { value: f }, f))), hh = h('input', { type: 'number', step: 'any', min: 0, title: 'Chiều cao chữ', style: 'width:72px' });
       const cs = h('select', { title: 'Màu', style: 'width:120px' }, h('option', { value: '' }, 'Theo đối tượng'), h('option', { value: 'BYLAYER' }, 'ByLayer'), ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => h('option', { value: i, style: `color:${CAD.ACI[i]}` }, `■ ${i} ${CAD.aciName[i]}`)), h('option', { value: '#' }, 'Màu RGB')), cp = h('input', { type: 'color', title: 'Màu RGB', value: '#ff0000', style: 'width:34px;padding:1px' });
       let ed = null; const B = {}, sync = () => {
@@ -1836,38 +1836,72 @@
       this.modal('Kiểu kích thước (DIMSTYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('DIMSTYLE', () => Y.setDims(app.doc, work, st.n)); }, true]]);
     }
 
-    /** Kiểu chữ (STYLE): tên, phông, chiều cao cố định, hệ số rộng, góc nghiêng; Áp dụng = lưu và đặt kiểu đang chọn hiện hành */
+    /** Ô chọn phông: gõ để lọc hoặc mở danh sách, mỗi họ phông hiện bằng chính phông đó. list() → [{ v: giá trị, t: chữ hiện, css: họ phông, tag }]; ok(v, gõ tay?) gọi khi chọn */
+    fontBox(value, list, ok) {
+      const inp = h('input', { type: 'text', value: value || '', 'data-noi18n': true, spellcheck: 'false', autocomplete: 'off' }), btn = h('button', { class: 'btn', type: 'button', title: CAD.t('Danh sách phông'), tabindex: '-1' }, '▾'), el = h('div', { class: 'fontBox' }, inp, btn); let pop = null, L = [], at = -1, last = inp.value;
+      const low = (x) => String(x).toLowerCase(), shut = () => { if (pop) pop.remove(); pop = null; window.removeEventListener('mousedown', out, true); }, out = (ev) => { if (!el.contains(ev.target) && !(pop && pop.contains(ev.target))) { shut(); typed(); } };
+      const take = (v, hand) => { shut(); last = inp.value = v; ok(v, !!hand); }, typed = () => { const v = inp.value.trim(); if (v === last) return; const q = list().find((x) => low(x.t) === low(v) || low(x.v) === low(v)); take(q ? q.v : v, !q); };
+      const mark = (i) => { const C = pop ? pop.children : []; if (C[at]) C[at].classList.remove('on'); at = L.length ? Math.max(0, Math.min(L.length - 1, i)) : -1; if (C[at]) { C[at].classList.add('on'); C[at].scrollIntoView({ block: 'nearest' }); } };
+      const show = (all) => {
+        const s = low(inp.value.trim()), A = list(); L = all || !s ? A : A.filter((x) => low(x.t).includes(s)).sort((a, b) => !low(a.t).startsWith(s) - !low(b.t).startsWith(s)); if (!pop) { pop = h('div', { class: 'fontPop', 'data-noi18n': true }); ($('#modalBox') || document.body).append(pop); window.addEventListener('mousedown', out, true); }
+        pop.innerHTML = ''; L.forEach((x) => { const t = h('span', {}, x.t); if (x.css) t.style.fontFamily = `"${x.css.replace(/["\\]/g, '')}", sans-serif`; const r = h('div', {}, t, x.tag ? h('small', {}, x.tag) : ''); r.addEventListener('mousedown', (ev) => { ev.preventDefault(); take(x.v); }); pop.append(r); }); if (!L.length) pop.append(h('div', { class: 'none' }, CAD.t('Không có phông khớp')));
+        const b = el.getBoundingClientRect(), H = Math.min(300, pop.scrollHeight + 2), dn = window.innerHeight - b.bottom - 8, up = dn < H && b.top > dn; const W = Math.max(b.width, 320); pop.style.left = Math.max(4, Math.min(b.left, window.innerWidth - W - 4)) + 'px'; pop.style.width = W + 'px'; pop.style.maxHeight = Math.min(300, up ? b.top - 8 : dn) + 'px'; if (up) { pop.style.top = ''; pop.style.bottom = window.innerHeight - b.top + 2 + 'px'; } else { pop.style.bottom = ''; pop.style.top = b.bottom + 2 + 'px'; }
+        at = -1; mark(all ? Math.max(0, L.findIndex((x) => low(x.v) === low(last))) : 0);
+      };
+      btn.addEventListener('mousedown', (ev) => { ev.preventDefault(); if (btn.disabled) return; inp.focus(); inp.select(); if (pop) shut(); else show(true); }); inp.addEventListener('input', (ev) => { ev.stopPropagation(); show(false); }); inp.addEventListener('change', (ev) => { ev.stopPropagation(); if (!pop) typed(); }); inp.addEventListener('blur', () => { if (pop) shut(); if (el.isConnected) typed(); });
+      inp.addEventListener('keydown', (ev) => {
+        const k = ev.key; if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'PageDown' || k === 'PageUp') { ev.preventDefault(); if (!pop) show(true); else mark(at + { ArrowDown: 1, ArrowUp: -1, PageDown: 9, PageUp: -9 }[k]); }
+        else if (k === 'Enter') { ev.preventDefault(); if (pop && L[at] && low(inp.value.trim()) !== low(last)) take(L[at].v); else if (pop && L[at]) take(L[at].v); else typed(); } else if (k === 'Escape' && pop) { ev.stopPropagation(); shut(); inp.value = last; }
+      });
+      return { el, inp, set(v) { last = inp.value = v; }, lock(f) { inp.disabled = btn.disabled = f; } };
+    }
+    /** Kiểu chữ (STYLE): tên, phông, dáng chữ, chiều cao cố định, hệ số rộng, góc nghiêng; đổi tên, xoá kiểu; Áp dụng = lưu và đặt kiểu đang chọn hiện hành */
     textStyleDialog() {
-      const app = this.app, Y = CAD.Syms; const cur = Y.curText(app.doc).n;
-      const work = Y.textList(app.doc).map((t) => Object.assign({}, t)); let st = work.find((t) => t.n === cur) || work[0];
+      const app = this.app, Y = CAD.Syms, Fo = CAD.Fonts; const cur = Y.curText(app.doc).n, used = Y.usedTexts(app.doc), from = new Map(); // from: kiểu đang sửa → tên trong bản vẽ
+      const work = Y.textList(app.doc).map((t) => { const q = Object.assign({}, t); from.set(q, t.n); return q; }); let st = work.find((t) => t.n === cur) || work[0];
       const pick = h('select'); const grid = h('div', { class: 'grid2' });
-      const fill = () => { pick.innerHTML = ''; for (const t of work) pick.append(h('option', { value: t.n }, t.n + (t.n === cur ? ' ★' : ''))); pick.value = st.n; };
+      const fill = () => { pick.innerHTML = ''; for (const t of work) pick.append(h('option', { value: t.n }, t.n + (from.get(t) === cur ? ' ★' : ''))); pick.value = st.n; };
       const build = () => {
         grid.innerHTML = '';
         const num = (k, lbl, min) => { const i = h('input', { type: 'number', step: 'any', value: +st[k] || 0 }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v) && v >= min) st[k] = v; }); return h('div', { class: 'field' }, h('label', {}, lbl), i); };
         const gen = (b, lbl) => { const s = h('select', { title: CAD.t('Áp dụng cho chữ một dòng và thuộc tính tạo mới; chữ nhiều dòng luôn hiện thường') }, h('option', { value: 0 }, 'Không'), h('option', { value: 1 }, 'Có')); s.value = (st.gen || 0) & b ? '1' : '0'; s.addEventListener('change', () => { st.gen = s.value === '1' ? (st.gen || 0) | b : (st.gen || 0) & ~b; }); return h('div', { class: 'field' }, h('label', {}, lbl), s); };
-        let chg = false; const font = h('input', { type: 'text', value: st.f || '' }); font.addEventListener('change', () => { st.f = font.value.trim() || 'arial.ttf'; chg = true; dirOn(); });
-        const big = h('input', { type: 'text', value: st.b || '' }); big.addEventListener('change', () => { st.b = big.value.trim(); chg = true; dirOn(); });
+        let chg = false; const moved = () => { chg = true; face(); dirOn(); grid.dispatchEvent(new Event('change')); }, famRow = (q) => Fo.families().find((x) => x.n.toLowerCase() === q.n.toLowerCase()), label = () => { const q = Fo.famOf(st); return q ? q.n : st.f || ''; };
+        const shx = (big) => Fo.shxList().filter((x) => (x.t === 'bigfont') === big).map((x) => ({ v: x.f, t: x.f, tag: 'SHX' })).sort((a, b) => a.t.localeCompare(b.t));
+        const font = this.fontBox(label(), () => [...Fo.families().map((x) => ({ v: x.n, t: x.n, css: x.st[0].k >> 8 === 2 ? '' : x.n, tag: 'TrueType' })), ...shx(false)], (v) => { const q = Fo.famOf(st); if (!v) { font.set(label()); return; } const [qb, qi] = q ? Fo.shape(q, famRow(q)) : [false, false]; if (!Fo.pick(st, v, qb, qi)) Fo.setFont(st, v); else if (!famRow(st.fam).st.some((x) => x.b === qb && x.i === qi)) Fo.pick(st, v, false, false); /* họ mới không có dáng đang chọn */ font.set(label()); moved(); });
+        const big = this.fontBox(st.b || '', () => [{ v: '', t: '—' }, ...shx(true)], (v) => { st.b = v && !/\.\w{2,4}$/.test(v) ? v + '.shx' : v; big.set(st.b); moved(); });
+        const sty = h('select'), note = h('div', { class: 'cat fontNote' }); sty.addEventListener('change', () => { const q = Fo.famOf(st), k = +sty.value; if (q) { if (!Fo.pick(st, q.n, k & 1, k & 2)) st.fam = Object.assign({}, q, { b: !!(k & 1), i: !!(k & 2) }); chg = true; } });
+        const face = () => { // dáng chữ của họ phông; phông nét không có dáng, phông TrueType không có phông lớn
+          const q = Fo.famOf(st), F = q && famRow(q), S = q ? Fo.shape(q, F) : [], K = new Set(F ? F.st.map((x) => x.b + 2 * x.i) : []), k = +!!S[0] + 2 * !!S[1]; K.add(k); sty.innerHTML = '';
+          for (const [v, t] of [[0, 'Thường'], [1, 'Đậm'], [2, 'Nghiêng'], [3, 'Đậm nghiêng']]) if (K.has(v)) sty.append(h('option', { value: v }, CAD.t(t))); sty.value = String(k); sty.disabled = !q; big.lock(!!q || !st.f); big.set(st.b || '');
+          const miss = [q ? !F && !Fo.face(q.n, q.b, q.i) && q.n : !Fo.hasShx(st.f) && st.f, st.b && !Fo.hasShx(st.b) && st.b].filter(Boolean); note.textContent = miss.length && Fo.table() ? CAD.t('Máy không có phông này, chữ vẽ bằng phông thay thế') + ': ' + miss.join(', ') : q && Fo.noAcad(st.f) ? CAD.t('AutoCAD không cho dùng phông này làm kiểu chữ: bản vẽ mở ở AutoCAD có thể hiện phông khác') : '';
+        };
         const dir = h('select', {}, h('option', { value: 0 }, 'Không'), h('option', { value: 1 }, 'Có')); dir.addEventListener('change', () => { st.fl = dir.value === '1' ? (st.fl || 0) | 4 : (st.fl || 0) & ~4; });
         const dirOn = (n) => { // chỉ phông nét có hướng dọc; phông đang nạp: xét lại sau
           if (n && !dir.isConnected) return; const s = st, c = CAD.SHX ? CAD.SHX.canVert(s) : false; if (c === false && chg) s.fl = (s.fl || 0) & ~4; // chỉ bỏ cờ khi người dùng đổi phông
           dir.disabled = c === false; dir.value = (s.fl || 0) & 4 ? '1' : '0';
           dir.title = CAD.t(c === false ? 'Phông này không viết dọc được: cần phông nét SHX có hướng dọc (vd txt, romans, simplex)' : 'Chữ chạy từ trên xuống, ký tự vẫn đứng thẳng; áp dụng cho mọi chữ dùng kiểu này'); if (c === null && (n || 0) < 20) setTimeout(() => dirOn((n || 0) + 1), 150);
         };
-        grid.append(h('div', { class: 'field' }, h('label', {}, 'Phông chữ'), font), h('div', { class: 'field' }, h('label', {}, 'Phông lớn (SHX)'), big),
-          num('h', 'Chiều cao (0 = hỏi)', 0), num('wf', 'Hệ số rộng', 0.01), num('ob', 'Góc nghiêng (độ)', -85), gen(2, 'Chữ soi gương'), gen(4, 'Chữ lộn ngược'), h('div', { class: 'field' }, h('label', {}, 'Chữ viết dọc'), dir)); dirOn();
+        grid.append(h('div', { class: 'field' }, h('label', {}, 'Phông chữ'), font.el), h('div', { class: 'field' }, h('label', {}, 'Dáng chữ'), sty), h('div', { class: 'field' }, h('label', {}, 'Phông lớn (SHX)'), big.el),
+          num('h', 'Chiều cao (0 = hỏi)', 0), num('wf', 'Hệ số rộng', 0.01), num('ob', 'Góc nghiêng (độ)', -85), gen(2, 'Chữ soi gương'), gen(4, 'Chữ lộn ngược'), h('div', { class: 'field' }, h('label', {}, 'Chữ viết dọc'), dir), note); face(); dirOn();
+        const fix = /^standard$/i.test(st.n) || st.n.includes('|') || !!app.doc.edit, o = from.get(st); ren.disabled = fix; del.disabled = fix || st.n === cur || o === cur || (!!o && used.has(o.toUpperCase())); del.title = CAD.t(del.disabled ? 'Không xoá được: kiểu Standard, kiểu hiện hành, kiểu của tham chiếu ngoài hoặc kiểu đang có đối tượng dùng' : 'Xoá kiểu đang chọn');
       };
       pick.addEventListener('change', () => { st = work.find((t) => t.n === pick.value) || st; build(); });
       const nn = h('input', { type: 'text', placeholder: CAD.t('Tên kiểu mới') });
       const add = h('button', { class: 'btn', style: 'white-space:nowrap;flex:none', onclick: () => {
-        const n = nn.value.trim(); if (!n) return; if (work.some((t) => t.n.toUpperCase() === n.toUpperCase())) { app.print(CAD.t('Đã có kiểu chữ') + ` "${n}".`, 'err'); return; }
+        const n = newName(); if (!n) return;
         st = Object.assign({}, st, { n }); work.push(st); nn.value = ''; fill(); build();
       } }, 'Tạo mới');
+      const newName = (self) => { // tên mới hợp lệ, chưa có
+        const n = nn.value.trim(), no = !n ? 'Nhập tên kiểu vào ô bên trái' : !/^[^<>/\\":;?*|,=`]{1,255}$/.test(n) ? 'Tên kiểu không hợp lệ' : work.some((t) => t !== self && t.n.toUpperCase() === n.toUpperCase()) ? 'Đã có kiểu chữ này' : ''; nn.setCustomValidity(CAD.t(no)); if (no) { nn.reportValidity(); return null; } return n;
+      }; nn.addEventListener('input', () => nn.setCustomValidity(''));
+      const ren = h('button', { class: 'btn', style: 'white-space:nowrap;flex:none', title: CAD.t('Đổi tên kiểu đang chọn thành tên ở ô bên trái; chữ đang dùng kiểu đổi theo'), onclick: () => { const n = newName(st); if (!n) return; st.n = n; nn.value = ''; fill(); build(); } }, 'Đổi tên');
+      const del = h('button', { class: 'btn', style: 'white-space:nowrap;flex:none', onclick: () => { const i = work.indexOf(st); if (i < 0 || del.disabled) return; work.splice(i, 1); st = work[Math.max(0, i - 1)]; fill(); build(); pv.upd(); } }, 'Xoá');
       const pv = this.sampleBox(grid, (q) => { Y.setTexts(q, work.map((t) => Object.assign({}, t)), st.n); q.add(Y.applyText(q, { type: 'text', p: { x: 0, y: 0 }, h: 10, rot: 0, text: (st.fl || 0) & 4 ? 'Ab12' : 'AaBbGgYy Ăâđơư 0123 Ø±°', layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, true)); }, 84);
       pick.addEventListener('change', pv.upd); fill(); build(); pv.upd();
-      const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add), pv.el,
+      const body = h('div', {}, h('div', { class: 'field' }, h('label', {}, 'Tên kiểu'), pick), h('div', { class: 'field', style: 'display:flex;gap:6px' }, nn, add, ren, del), pv.el,
         h('div', { class: 'cat', style: 'margin:6px 0;color:var(--muted)' }, CAD.t('Áp dụng: lưu các kiểu và đặt kiểu đang chọn làm hiện hành (★). Chữ mới dùng kiểu hiện hành.')), grid);
-      this.modal('Kiểu chữ (STYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('STYLE', () => Y.setTexts(app.doc, work, st.n)); }, true]]);
+      this.modal('Kiểu chữ (STYLE)', body, [['Huỷ'], ['Áp dụng', () => { app.commit('STYLE', () => { const M = new Map(); for (const t of work) { const o = from.get(t); if (o && o !== t.n) M.set(o.toUpperCase(), t.n); } Y.renameTexts(app.doc, M); Y.setTexts(app.doc, work, st.n); }); }, true]]);
+      if (app.scanFonts) app.scanFonts().then((r) => { if (r && grid.isConnected && !grid.contains(document.activeElement)) { build(); pv.upd(); } }); // phông vừa cài thêm
     }
 
     /** Thiết lập OVERKILL; o: thiết lập đang dùng (sửa khi bấm OK), run(): chạy */

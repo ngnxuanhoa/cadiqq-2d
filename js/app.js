@@ -14,7 +14,7 @@
   class App {
     constructor() {
       this.doc = new CAD.Doc(); CAD.curDoc = this.doc;
-      this.view = new CAD.View($('#canvas'), this.doc); this.setupShx(); this.setupImages();
+      this.view = new CAD.View($('#canvas'), this.doc); this.setupShx(); this.fontsReady = this.scanFonts(); this.setupImages();
       this.selection = this.view.selection;
       CAD.Spatial.onLate = (ix) => { if (ix.doc === this.doc) this.view.invalidate(); }; // rà soát nền tìm thấy thay đổi chưa được báo: vẽ lại
       this.ui = new CAD.UI(this);
@@ -86,7 +86,7 @@
       this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
     }
     /** Phần của các kiểu chữ quyết định hình chữ đã vẽ (phông, góc nghiêng, viết dọc): đổi thì phải dựng lại hình dù đối tượng không đổi */
-    textSig() { return ((this.doc.syms && this.doc.syms.ts) || []).map((t) => [t.n, t.f, t.b, t.ob, (t.fl || 0) & 4].join('|')).join('\n'); }
+    textSig() { return ((this.doc.syms && this.doc.syms.ts) || []).map((t) => [t.n, t.f, t.b, t.ob, (t.fl || 0) & 4, t.fam ? [t.fam.n, +!!t.fam.b, +!!t.fam.i].join(':') : ''].join('|')).join('\n'); }
     restyled(sig) { if (this.textSig() === sig) return; if (CAD.SHX) CAD.SHX.prefetch(this.doc); this.view.refreshGeometry(); }
     commit(label, fn) {
       const ts = this.textSig(), cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer, lb = CAD.Leader ? CAD.Leader.before(this.doc) : null, inf = CAD.Infer.before(this.doc, label, this.tog.infer);
@@ -157,6 +157,13 @@
         if (!native || !native.shxRead) return null;
         const r = await native.shxRead(file, (this.loading ? this.loading.path : this.doc.filePath) || ''); return r ? new Uint8Array(r) : null;
       }, (any) => { if (any) { this._shxGen++; if (this.loading && this.loading.old === this.doc) { this.loading.shx = true; return; } /* phông cho bản vẽ đang mở: bản vẽ cũ dựng lại khi quay về */ if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } this.reportShx(); });
+    }
+    /** Lập danh sách phông có trên máy (bản cài đặt). Kiểu chữ của bản vẽ nhờ đó tìm ra phông thì dựng lại hình chữ */
+    async scanFonts() {
+      if (!CAD.Fonts || !native || !native.fontList) return false; let r = null; try { r = await native.fontList((this.doc && this.doc.filePath) || ''); } catch (e) { /* không đọc được: dùng bảng viết sẵn */ } if (!r) return false;
+      const sig = JSON.stringify([r.tt, r.shx]); if (sig === this._fontSig) return true; this._fontSig = sig;
+      const key = () => CAD.Syms.textList(this.doc).map((t) => { const F = CAD.Fonts.of({ style: t.n }, this.doc); return F ? F.key : ''; }).join('\n'), old = key(); CAD.Fonts.setTable(r.tt, r.shx);
+      if (key() !== old) { this._shxGen++; if (this.loading && this.loading.old === this.doc) this.loading.shx = true; else { if (this.cur) this.cur.shxGen = this._shxGen; this.view.refreshGeometry(); } } return true;
     }
     /** Báo một lần cho mỗi bản vẽ: phông nét đã dùng / không tìm thấy */
     reportShx() {
@@ -873,7 +880,7 @@
           } catch (err) { finish(); reject({ parse: true, message: err.message }); }
         };
         w.onerror = (ev) => { ev.preventDefault(); finish(); reject(started ? { parse: true, message: ev.message || 'Worker' } : new Error(ev.message || 'Worker')); };
-        w.postMessage({ buf: u8, peek: !this.noPeek, ahead: !!ah }); // sao chép (không chuyển quyền): còn dữ liệu để đọc trực tiếp nếu luồng nền hỏng
+        w.postMessage({ buf: u8, peek: !this.noPeek, ahead: !!ah, tt: CAD.Fonts.table() }); // sao chép (không chuyển quyền): còn dữ liệu để đọc trực tiếp nếu luồng nền hỏng
       });
     }
     /** Nạp kết quả từ luồng nền vào bản vẽ (giống phần cuối của CAD.DXF.load) */
@@ -982,7 +989,7 @@
         w.onmessage = (ev) => { const m = ev.data; done(); if (m.error) reject(new Error(m.error)); else resolve({ data: m.data, bad: m.bad || [], warnings: m.warnings }); };
         w.onerror = (ev) => { ev.preventDefault(); done(); console.warn('Luồng nền lưu file:', ev.message); try { resolve(sync()); } catch (e) { reject(e); } }; // không chạy được luồng nền: ghi trực tiếp
         this.print('Đang lưu…');
-        w.postMessage({ state: d.state(), lts: JSON.stringify(lts), dwgVer, ver, fonts: CAD.SHX && (dwgVer || ver !== 'R2018') ? CAD.SHX.needed(d).map((n) => [n, CAD.SHX.raw.get(n)]).filter(([, u]) => u) : [] }); // phông nét: để tính điểm chèn của chữ có căn lề
+        w.postMessage({ state: d.state(), lts: JSON.stringify(lts), dwgVer, ver, tt: CAD.Fonts.table(), fonts: CAD.SHX && (dwgVer || ver !== 'R2018') ? CAD.SHX.needed(d).map((n) => [n, CAD.SHX.raw.get(n)]).filter(([, u]) => u) : [] }); // phông nét: để tính điểm chèn của chữ có căn lề
       });
     }
     /** Ghi một file DXF phụ (WBLOCK): bản desktop mở hộp thoại lưu của hệ điều hành, bản web tải xuống */

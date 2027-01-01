@@ -928,7 +928,7 @@
           return (M ? `<path fill="${M.col == null ? '#ffffff' : d.colorOf({ type: 'text', layer: t.layer, id: t.id, color: M.col === 'BYBLOCK' ? t.color : M.col })}"${M.al < 1 ? ` fill-opacity="${G.fmt(M.al, 3)}"` : ''} d="${M.polys.map((p) => 'M' + p.map(tx).join(' L') + ' Z').join(' ')}"/>` : '') + R.texts.map((q) => textSvg(Object.assign({ layer: t.layer, lw: t.lw, pw: lwT }, q), pc(q))).join('') + R.lines.map((l) => `<polyline points="${tx(l.a)} ${tx(l.b)}" fill="none" stroke="${pc(l)}" stroke-width="${um(lwT)}"/>`).join(''); }
         const SX = CAD.SHX && CAD.SHX.strokes(t, d);
         if (SX) return SX.length ? `<path fill="none" stroke="${col}" stroke-width="${um(lwT)}" stroke-linecap="round" stroke-linejoin="round" d="${SX.map((P) => { let s = 'M' + tx({ x: P[0], y: P[1] }); for (let i = 2; i < P.length; i += 2) s += ' L' + tx({ x: P[i], y: P[i + 1] }); return s; }).join(' ')}"/>` : ''; // phông nét SHX
-        const L = E.textLayout(t); const p = t.p; const ob = CAD.SHX ? CAD.SHX.obliqueOf(t, d) : 0, FA = CAD.Fonts.of(t, d), FS = FA ? `font-family="'${FA.n.replace(/[&<>'"]/g, '')}', Arial"${FA.b ? ' font-weight="bold"' : ''}${FA.i ? ' font-style="italic"' : ''}` : 'font-family="Arial"';
+        const L = E.textLayout(t); const p = t.p; const ob = CAD.SHX ? CAD.SHX.obliqueOf(t, d) : 0, FA = CAD.Fonts.of(t, d), FS = FA ? `font-family="'${FA.cn.replace(/[&<>'"]/g, '')}', Arial"${FA.wt === 700 ? ' font-weight="bold"' : FA.wt === 400 ? '' : ` font-weight="${FA.wt}"`}${FA.i ? ' font-style="italic"' : ''}` : 'font-family="Arial"';
         const s = L.lines.map((l) => {
           const q = G.add(p, G.rot({ x: l.x, y: l.y }, { x: 0, y: 0 }, t.rot || 0));
           const esc = l.s.replace(/&/g, '&amp;').replace(/</g, '&lt;');

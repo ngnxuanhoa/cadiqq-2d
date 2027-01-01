@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('cadNative', {
   openDir: (which) => ipcRenderer.invoke('open-dir', which),
   pickDir: () => ipcRenderer.invoke('pick-dir'),
   shxRead: (name, docPath) => ipcRenderer.invoke('shx-read', name, docPath || ''),
+  fontList: (docPath) => ipcRenderer.invoke('font-list', docPath || ''),
   shxSave: (name, bytes) => ipcRenderer.invoke('shx-save', name, bytes),
   pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch (e) { return null; } },
   onMenu: (fn) => ipcRenderer.on('menu', (_e, c) => fn(c)),

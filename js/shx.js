@@ -308,6 +308,6 @@
   /** Tên các phông đã nạp (không kể phông đang chờ / không có) */
   const loaded = () => [...fonts].filter(([, v]) => v && v !== 'wait').map(([k]) => k);
 
-  CAD.SHX = { startOf, vertOf, pathV, alongV, pitchV, layoutV, canVert, parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, pending, retry, loaded, isShx, fonts, raw, want,
+  CAD.SHX = { startOf, vertOf, pathV, alongV, pitchV, layoutV, canVert, parse, glyph, register, fontOf, styleOf, obliqueOf, measure, trail, ver: () => verN, strokes, needed, status, prefetch, pending, retry, loaded, isShx, fonts, raw, want, bump: () => { verN++; },
     setLoader(fn, done) { loader = fn; onLoaded = done; }, off: false };
 })();

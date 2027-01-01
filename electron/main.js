@@ -312,11 +312,11 @@ function shxSysDirs() {
 function shxFind(dir, name) { // tìm không phân biệt hoa thường
   try { const low = name.toLowerCase(); const f = fs.readdirSync(dir).find((x) => x.toLowerCase() === low); return f ? path.join(dir, f) : null; } catch (e) { return null; }
 }
+const shxDirs = (docPath) => { const d = docPath ? path.dirname(String(docPath)) : ''; return [...(d ? [d, path.join(d, 'Fonts')] : []), shxUserDir(), ...optDirs.font, ...shxSysDirs()]; };
+ipcMain.handle('font-list', async (_e, docPath) => { try { return await require('./fontlist').list(shxDirs(docPath)); } catch (e) { return null; } }); // phông có trên máy, cho hộp STYLE
 ipcMain.handle('shx-read', async (_e, name, docPath) => {
   const n = shxName(name); if (!n) return null;
-  const dirs = []; if (docPath) { const d = path.dirname(String(docPath)); dirs.push(d, path.join(d, 'Fonts')); }
-  dirs.push(shxUserDir(), ...optDirs.font, ...shxSysDirs());
-  for (const d of dirs) { const p = shxFind(d, n); if (!p) continue; try { const st = fs.statSync(p); if (st.size > 0 && st.size < 64 * 1048576) return fs.readFileSync(p); } catch (e) { /* bỏ qua */ } }
+  for (const d of shxDirs(docPath)) { const p = shxFind(d, n); if (!p) continue; try { const st = fs.statSync(p); if (st.size > 0 && st.size < 64 * 1048576) return fs.readFileSync(p); } catch (e) { /* bỏ qua */ } }
   return null;
 });
 /* ---------- Bản vẽ tham chiếu ngoài (xref) ---------- */

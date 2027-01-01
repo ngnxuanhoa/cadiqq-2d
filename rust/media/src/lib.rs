@@ -3,6 +3,7 @@
 #![allow(static_mut_refs)]
 pub mod ccitt;
 pub mod crypt;
+pub mod flist;
 pub mod jbig2;
 pub mod jpeg;
 pub mod jpx;
@@ -68,3 +69,6 @@ pub extern "C" fn pdf_show() { unsafe { LAY = String::from_utf8_lossy(&std::mem:
 pub extern "C" fn pdf_snap(k: usize) -> usize { unsafe { if k == 0 { SNAP = OUT.as_ref().map_or(Default::default(), |o| psnap::run(&o.ops)); } SNAP[k.min(2)].len() } }
 #[no_mangle]
 pub extern "C" fn pdf_geo(k: usize) -> *const f32 { unsafe { SNAP[k.min(2)].as_ptr() } }
+/// Nhận diện tệp phông từ các đoạn ở `md_inp` (xem flist.rs). Trả về số byte, đọc ở `pdf_txt`
+#[no_mangle]
+pub extern "C" fn font_run() -> usize { unsafe { TXT = flist::run(&std::mem::take(&mut INP)).into_bytes(); TXT.len() } }

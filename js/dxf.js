@@ -501,7 +501,7 @@
       if (!n || fl & 1) continue; // kiểu hình (shape) không tên
       stByH.set(hx(m.get(5)), n);
       const t = { n, f: nm(m.get(3)), b: nm(m.get(4)), h: pf(m.get(40)) || 0, wf: pf(m.get(41)) || 1, ob: CAD.E.ob180(pf(m.get(50)) || 0), fl, gen: pi(m.get(71)) || 0 };
-      { const fam = nm(m.get(1000)); if (fam && CAD.Fonts && t.f && !/\.shx$/i.test(t.f) && !CAD.Fonts.fileOf(t.f)) { const k = pi(m.get(1071)) || 0; t.fam = { n: fam, b: !!(k & 0x2000000), i: !!(k & 0x1000000) }; } } // tên họ phông AutoCAD ghi kèm
+      { const fam = nm(m.get(1000)); if (fam && t.f && !/\.shx$/i.test(t.f)) { const k = pi(m.get(1071)) || 0; t.fam = { n: fam, b: !!(k & 0x2000000), i: !!(k & 0x1000000), k: k & 0xffffff }; } } // tên họ phông AutoCAD ghi kèm
       ts.push(t);
     }
     return { ts, stByH };

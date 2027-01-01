@@ -781,9 +781,14 @@
   def('-STYLE', [], 'Tạo/sửa kiểu chữ (dòng lệnh)', function* (cad) {
     const Y = CAD.Syms; const L = Y.textList(cad.doc).map((t) => Object.assign({}, t));
     const s = yield T(`Tên kiểu chữ (hiện hành "${Y.curText(cad.doc).n}", ? liệt kê):`, { def: Y.curText(cad.doc).n }); if (s == null) return; const nm = String(s).trim(); if (!nm) return;
-    if (nm === '?') { cad.print(L.map((t) => `${t.n}: ${t.f || ''}  h=${t.h || 0}  wf=${t.wf || 1}  ${t.ob ? 'obl=' + t.ob : ''}${(t.gen || 0) & 2 ? '  ' + CAD.t('soi gương') : ''}${(t.gen || 0) & 4 ? '  ' + CAD.t('lộn ngược') : ''}${(t.fl || 0) & 4 ? '  ' + CAD.t('viết dọc') : ''}`).join('\n')); return; }
+    if (nm === '?') { cad.print(L.map((t) => `${t.n}: ${t.fam ? t.fam.n + ' ' : ''}${t.f || ''}${t.b ? ',' + t.b : ''}  h=${t.h || 0}  wf=${t.wf || 1}  ${t.ob ? 'obl=' + t.ob : ''}${(t.gen || 0) & 2 ? '  ' + CAD.t('soi gương') : ''}${(t.gen || 0) & 4 ? '  ' + CAD.t('lộn ngược') : ''}${(t.fl || 0) & 4 ? '  ' + CAD.t('viết dọc') : ''}`).join('\n')); return; }
     let t = L.find((x) => x.n.toUpperCase() === nm.toUpperCase()); const isNew = !t; if (!t) { t = { n: nm, f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }; L.push(t); }
-    const f = yield T('Phông chữ (tên tệp .ttf/.shx):', { def: t.f || 'arial.ttf' }); if (f == null) return; if (String(f).trim()) t.f = String(f).trim();
+    const Fo = CAD.Fonts, was = (Fo.famOf(t) && t.fam && !t.fam.b && !t.fam.i ? t.fam.n : t.f || 'arial.ttf') + (t.b ? ',' + t.b : '');
+    for (;;) {
+      const f = yield T('Tên phông hoặc tệp phông (.ttf, .shx; thêm phông lớn sau dấu phẩy; ? liệt kê):', { def: was }); if (f == null) return; const s = String(f).trim(); if (!s || s === was) break;
+      if (s === '?') { cad.print(CAD.t('Phông TrueType') + ': ' + Fo.families().map((x) => x.n).join(', ')); if (Fo.shxList().length) cad.print(CAD.t('Phông nét SHX') + ': ' + Fo.shxList().map((x) => x.f).join(', ')); continue; }
+      if (!Fo.setFont(t, s)) cad.print(CAD.t('Máy không có phông này, chữ vẽ bằng phông thay thế') + `: ${s}`, 'err'); break;
+    }
     const hh = yield N('Chiều cao (0 = hỏi khi viết):', { def: +t.h || 0 }); if (typeof hh !== 'number' || hh < 0) return; t.h = hh;
     const wf = yield N('Hệ số rộng:', { def: +t.wf || 1 }); if (typeof wf !== 'number' || wf <= 0) return; t.wf = wf;
     const ob = yield N('Góc nghiêng (độ):', { def: +t.ob || 0 }); if (typeof ob !== 'number' || Math.abs(ob) >= 85) return; t.ob = ob;

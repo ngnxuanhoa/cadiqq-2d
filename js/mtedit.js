@@ -82,7 +82,7 @@
 
   /** Ghi mô hình vào đối tượng chữ. o: { w: bề rộng khung, ha, va, bg, col } (thiếu: giữ như cũ; bg / col = null: bỏ). Không có định dạng và không có khung: vẫn là chữ thường */
   function put(doc, e, M, o = {}) {
-    const b = baseOf(e, doc), S = styleOf(e, doc), f0 = S.f && !/\.shx$/i.test(S.f) ? (S.fam || String(S.f).replace(/\.\w+$/, '')) : 'Arial', s = toS(M, b, /^(arial|txt)?$/i.test(f0) ? 'Arial' : f0), text = CAD.DXF.mtextPlain(s), w = o.w !== undefined ? Math.max(0, +o.w || 0) : (e.mt && e.mt.w) || 0;
+    const b = baseOf(e, doc), S = styleOf(e, doc), f0 = S.f && !/\.shx$/i.test(S.f) ? ((CAD.Fonts.famOf(S) || {}).n || String(S.f).replace(/\.\w+$/, '')) : 'Arial', s = toS(M, b, /^(arial|txt)?$/i.test(f0) ? 'Arial' : f0), text = CAD.DXF.mtextPlain(s), w = o.w !== undefined ? Math.max(0, +o.w || 0) : (e.mt && e.mt.w) || 0;
     if (!e.mt && !(w > 0) && !o.bg && !o.col && !o.force) { const k0 = keyOf(state0({ h: e.h, wf: e.wf > 0 ? e.wf : 1, ob: e.ob != null ? +e.ob || 0 : b.ob })); if (M.every((P) => !P.cb && !P.p.q && !P.p.i && !P.p.l && !P.p.r && !P.p.sp && P.ch.every((q) => q.c !== undefined && q.c !== '\t' && keyOf(q.st) === k0))) { e.text = M.map((P) => P.ch.map((q) => q.c).join('')).join('\n'); if (o.ha !== undefined) e.ha = o.ha; if (o.va !== undefined && o.va !== (e.va || 0)) e.va = o.va; return e; } }
     if (!e.mt || !(e.va >= 1)) { const L = E.textLayout(e); e.p = G.add(e.p, G.rot({ x: 0, y: L.top }, { x: 0, y: 0 }, e.rot || 0)); e.va = 3; e.ha = e.ha === 4 ? 1 : (e.ha || 0) % 3; } // TEXT thành MTEXT: giữ chỗ đỉnh chữ
     const m = Object.assign({}, e.mt || {}, { s, h: e.h, w }); if (o.bg !== undefined) { if (o.bg) m.bg = o.bg; else delete m.bg; }

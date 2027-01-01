@@ -139,6 +139,10 @@ table.lt tr.pgrp td { background: #232a34; cursor: pointer; font-weight: 600; }
 @media (max-width: 760px) { #side { display: none; } #cmdHistory { height: 60px; } }
 .blkCard { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; text-align: center; }
 .stylePrev { background: #fff; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; margin: 6px 0; } .stylePrev svg { display: block; }
+.fontBox { display: flex; gap: 2px; min-width: 0; } .fontBox input { flex: 1; min-width: 0; } .fontBox .btn { flex: none; padding: 0 7px; }
+.fontPop { position: fixed; z-index: 50; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+.fontPop div { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 26px; padding: 0 8px; cursor: pointer; content-visibility: auto; contain-intrinsic-height: 26px; } .fontPop span { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .fontPop small { color: var(--muted); font-size: 10px; flex: none; }
+.fontPop div:hover, .fontPop .on { background: var(--panel2); } .fontPop .none { color: var(--muted); cursor: default; } .fontNote { grid-column: 1 / -1; color: #e0a030; } .fontNote:empty { display: none; }
 .blkCard:hover { border-color: var(--accent); background: var(--panel2); }
 .blkCard b { font-size: 11px; word-break: break-all; } .blkCard small { color: var(--muted); font-size: 10.5px; }
 .blkGroup { grid-column: 1 / -1; color: var(--accent2); font-size: 11px; text-transform: uppercase; border-bottom: 1px solid var(--line); padding: 4px 0 2px; }

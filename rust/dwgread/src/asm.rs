@@ -1101,8 +1101,10 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         let mut tbl: Vec<(&'static str, G)> = Vec::new(); let mut grp: crate::fx::HashSet<u64> = crate::fx::HashSet::default();
         for (h, o) in misc.iter().copied() {
             match gtype(o) {
-                "STYLE" => tbl.push(("STYLE", vec![(5, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(num(o, K::flags))), (40, GV::N(num(o, K::ht))), (41, GV::N(num(o, K::wf))),
-                    (50, GV::N(num(o, K::obl).to_degrees())), (71, GV::N(num(o, K::fl))), (42, GV::N(num(o, K::ph))), (3, GV::S(st(o, K::src))), (4, GV::S(st(o, K::desc)))])),
+                "STYLE" => { let mut g: G = vec![(5, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(num(o, K::flags))), (40, GV::N(num(o, K::ht))), (41, GV::N(num(o, K::wf))),
+                    (50, GV::N(num(o, K::obl).to_degrees())), (71, GV::N(num(o, K::fl))), (42, GV::N(num(o, K::ph))), (3, GV::S(st(o, K::src))), (4, GV::S(st(o, K::desc)))];
+                    for e in garr(o, K::eed).map(|a| a.as_slice()).unwrap_or(&[]) { let Val::O(e) = e else { continue }; if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("ACAD")) != Some(true) { continue; } if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(lit("ACAD")))); g.extend(eed_all(b, ver, cp, true)); } } // tên họ phông, đậm, nghiêng
+                    tbl.push(("STYLE", g)); }
                 "DIMSTYLE" => {
                     let mut g: G = vec![(105, GV::S(hex(*h))), (2, GV::S(name_of(o))), (70, GV::N(0.0))];
                     if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { match c { [Val::N(k), _] if matches!(*k as i32, 49 | 50 | 90 | 290 | 295) => {} [Val::N(k), Val::N(x)] => g.push((*k as i32, GV::N(*x))), [Val::N(k), Val::S(t)] => g.push((*k as i32, GV::S(s16(t, cp)))), _ => {} } } }

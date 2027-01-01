@@ -1778,6 +1778,13 @@
     'Gộp các đoạn nối tiếp nhau': 'Combine objects aligned end to end',
     'Giữ đối tượng đang được mặt cắt, ràng buộc liên kết': 'Maintain objects used by associative hatches and constraints',
     'Đã chọn {} đối tượng: {} trùng, {} đoạn chồng hoặc nối tiếp.': '{} objects selected: {} duplicate, {} overlapping or end-to-end.',
+    'Danh sách phông': 'Font list', 'Không có phông khớp': 'No matching font', 'Dáng chữ': 'Font style', 'Đậm': 'Bold', 'Nghiêng': 'Italic', 'Đậm nghiêng': 'Bold Italic', 'Phông TrueType': 'TrueType fonts', 'Phông nét SHX': 'SHX fonts',
+    'Máy không có phông này, chữ vẽ bằng phông thay thế': 'This font is not installed, a substitute font is used',
+    'Tên phông hoặc tệp phông (.ttf, .shx; thêm phông lớn sau dấu phẩy; ? liệt kê):': 'Font name or font file (.ttf, .shx; add a big font after a comma; ? to list):',
+    'AutoCAD không cho dùng phông này làm kiểu chữ: bản vẽ mở ở AutoCAD có thể hiện phông khác': 'AutoCAD does not accept this font for a text style: the drawing may show another font there',
+    'Nhập tên kiểu vào ô bên trái': 'Type a style name in the box on the left', 'Tên kiểu không hợp lệ': 'Invalid style name', 'Đã có kiểu chữ này': 'This text style already exists',
+    'Đổi tên kiểu đang chọn thành tên ở ô bên trái; chữ đang dùng kiểu đổi theo': 'Rename the selected style to the name on the left; text using it follows', 'Xoá kiểu đang chọn': 'Delete the selected style',
+    'Không xoá được: kiểu Standard, kiểu hiện hành, kiểu của tham chiếu ngoài hoặc kiểu đang có đối tượng dùng': 'Cannot be deleted: the Standard style, the current style, a style from an external reference or a style in use',
     'Áp dụng cho chữ một dòng và thuộc tính tạo mới; chữ nhiều dòng luôn hiện thường': 'Applies to new single-line text and attributes; multiline text is always shown normally',
   };
 })(globalThis.CAD = globalThis.CAD || {});
