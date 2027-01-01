@@ -129,7 +129,7 @@ const FORMS: &[(&str, &str)] = &[
     ("ASGNODE", "90i;90i;[;90i;];70i;[;330v;]"),
     ("ASGDEP", "0:ACDBASSOCGEOMDEPENDENCY;5v;330v;100:AcDbAssocDependency;90=2;90=0;290=1;290=1;290=1;290=1;90=-10000;330v;290i;[;1:AcDbImpBlockRefPathObjectId;90=0;91i;[;281=0;280=1;332v;];];330v;330v;360:0;90i;100:AcDbAssocGeomDependency;90=0;290=1;1v;[;90=1;90i;90i;290=0;];[;90=0;90i;90i;];290=0"),
     // bảng
-    ("BLOCK", "0:BLOCK;5v;330v;100:AcDbEntity;[;67=1;];8:0;100:AcDbBlockBegin;2v;70i;10p;3v;1v"),
+    ("BLOCK", "0:BLOCK;5v;330v;100:AcDbEntity;[;67=1;];8:0;100:AcDbBlockBegin;2v;70i;[;71=1;];10p;3v;1v"),
     ("ENDBLK", "0:ENDBLK;5v;330v;100:AcDbEntity;[;67=1;];8:0;100:AcDbBlockEnd"),
     ("TABLE", "0:TABLE;2v;5v;330~0;100:AcDbSymbolTable;70i"),
     ("ENDTAB", "0:ENDTAB"),

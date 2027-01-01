@@ -2630,6 +2630,14 @@
     if (cad.selection) cad.selection.clear(); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
     cad.print(`Đã gỡ tham chiếu ${L.map((b) => b.name).join(', ')}: bỏ ${n} chỗ chèn. Tệp gốc không bị ảnh hưởng.`, 'ok');
   });
+  def('XUNLOAD', [], 'Gỡ tạm bản vẽ tham chiếu: không hiện, vẫn giữ liên kết', function* (cad) {
+    const L = yield* askXref(cad, 'Tên tham chiếu cần gỡ tạm (? = liệt kê, * = tất cả):'); if (!L) return; let n = 0; if (L.every((b) => b.xref.ul)) { cad.print('Tham chiếu này đang gỡ tạm rồi.'); return; }
+    cad.commit('XUNLOAD', () => { n = CAD.Xref.unload(cad.doc, L); }); if (cad.selection) cad.selection.clear(); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+    cad.print(`Đã gỡ tạm ${n} tham chiếu. Dùng XRELOAD để hiện lại.`, 'ok');
+  });
+  def('XRELOAD', [], 'Nạp lại bản vẽ tham chiếu', function* (cad) {
+    const L = yield* askXref(cad, 'Tên tham chiếu cần nạp lại (? = liệt kê, * = tất cả):'); if (!L || !cad.loadXrefs) return; cad.loadXrefs(null, false, L.map((b) => b.name));
+  });
   def('XBIND', ['BINDXREF'], 'Nhập hẳn bản vẽ tham chiếu vào bản vẽ (BIND)', function* (cad) {
     const L0 = yield* askXref(cad, 'Tên tham chiếu cần nhập hẳn (? = liệt kê, * = tất cả):'); if (!L0) return;
     const L = L0.filter((b) => b.xref.st === 'ok'), bad = L0.filter((b) => b.xref.st !== 'ok');
@@ -2789,11 +2797,11 @@
     const L = CAD.Xref.names(cad.doc); if (!L.length) cad.print('Bản vẽ không có tham chiếu ngoài.');
     const used = CAD.Blocks.usedNames(cad.doc);
     for (const b of L) {
-      const ok = b.xref.st === 'ok', s = !used.has(b.name.toUpperCase()) ? 'chưa chèn' : ok ? 'đã nạp' : 'chưa nạp được';
-      cad.print(`${b.name} (${CAD.t ? CAD.t(s) : s}): ${b.xref.path}`, ok ? undefined : 'err');
+      const ok = b.xref.st === 'ok', s = !used.has(b.name.toUpperCase()) ? 'chưa chèn' : b.xref.ul ? 'đang gỡ tạm' : ok ? 'đã nạp' : 'chưa nạp được';
+      cad.print(`${b.name} (${CAD.t ? CAD.t(s) : s}): ${b.xref.path}`, ok || b.xref.ul ? undefined : 'err');
     }
-    const k = yield K('Tham chiếu ngoài', L.length ? ['Attach', 'Detach', 'Bind', 'Reload', 'Path'] : ['Attach'], { def: L.length ? 'Reload' : 'Attach' }); if (!k) return;
-    if (k === 'Attach' || k === 'Detach' || k === 'Bind') { yield* COMMANDS['X' + k.toUpperCase()].fn(cad); return; }
+    const k = yield K('Tham chiếu ngoài', L.length ? ['Attach', 'Detach', 'Bind', 'Unload', 'Reload', 'Path'] : ['Attach'], { def: L.length ? 'Reload' : 'Attach' }); if (!k) return;
+    if (k === 'Attach' || k === 'Detach' || k === 'Bind' || k === 'Unload' || (k === 'Reload' && L.some((b) => b.xref.ul))) { yield* COMMANDS['X' + k.toUpperCase()].fn(cad); return; }
     if (!cad.loadXrefs) return; if (k === 'Path') cad.pickXrefFiles(); else cad.loadXrefs();
   });
 

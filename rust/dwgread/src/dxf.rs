@@ -259,9 +259,9 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                     let r = p.record();
                     if r.ty == "ENDSEC" { break; }
                     if r.ty == "BLOCK" {
-                        let (mut name, mut bx, mut by) = (String::new(), 0.0, 0.0); let (mut fl, mut xp) = (0i64, String::new());
-                        for &(c, v) in p.g(&r) { if c == 2 { name = tr(v).to_string(); } else if c == 10 { bx = js_number(v); } else if c == 20 { by = js_number(v); } else if c == 70 { fl = parse_int(tr(v)).unwrap_or(0); } else if c == 1 { xp = tr(v).to_string(); } }
-                        if fl & 12 != 0 { xrefs.push((name.to_uppercase(), format!("{}|{}", if fl & 8 != 0 { "O" } else { "A" }, xp))); }
+                        let (mut name, mut bx, mut by) = (String::new(), 0.0, 0.0); let (mut fl, mut xp, mut off) = (0i64, String::new(), false);
+                        for &(c, v) in p.g(&r) { if c == 2 { name = tr(v).to_string(); } else if c == 10 { bx = js_number(v); } else if c == 20 { by = js_number(v); } else if c == 70 { fl = parse_int(tr(v)).unwrap_or(0); } else if c == 71 { off = tr(v) == "1"; } else if c == 1 { xp = tr(v).to_string(); } }
+                        if fl & 12 != 0 { xrefs.push((name.to_uppercase(), format!("{}|{}", match (fl & 8 != 0, off) { (true, false) => "O", (true, true) => "o", (false, false) => "A", _ => "a" }, xp))); }
                         let es = read_entities(&mut p, "ENDBLK");
                         blocks.push((name.to_uppercase(), name, bx, by, es));
                     }

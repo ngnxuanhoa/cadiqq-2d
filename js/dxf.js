@@ -1595,7 +1595,7 @@
         if (rec.e) { if (got.length === 1 && rec.et >= 0) got[0].et = rec.et; } else if (got.length === 1) { const i = rec.g.findIndex((q) => q[0] === 1001 && q[1] === 'AcDbBlockRepETag'), q = i < 0 ? null : rec.g.slice(i + 1, i + 4).find((x) => x[0] === 1071); if (q && pi(q[1]) >= 0) got[0].et = pi(q[1]); } // số của đối tượng trong khối động
         byRec.push(got); const H = handleOf(rec); if (H) { byHandle.set(H, got); if (!got.length && !rec.e && (pi(gv(rec, 60, '0')) === 1 || isCdim(rec))) hidden.set(H, rec); if (rec.type === 'LWPOLYLINE' && got.length === 1) { const q = vidsOf(rec, got[0]); if (q) vids.set(H, q); } }
       }
-      const blk = doc.blocks[k] = { name: b.name, base: b.base, ents }; { const x = r.xrefs && r.xrefs[k]; if (x) blk.xref = { path: x.slice(2), ov: x[0] === 'O' }; } // tham chiếu ngoài
+      const blk = doc.blocks[k] = { name: b.name, base: b.base, ents }; { const x = r.xrefs && r.xrefs[k]; if (x) { blk.xref = { path: x.slice(2), ov: /o/i.test(x[0]) }; if (/[ao]/.test(x[0])) Object.assign(blk.xref, { ul: 1, st: 'off' }); } } // tham chiếu ngoài
       { const u = pi((r.bunits || {})[k]); if (u > 0 && CAD.Units.valid(u)) CAD.Units.stamp(doc, blk, u); } // đơn vị riêng của khối
       if (hidden.size) blk._hid = hidden; if (vids.size) blk._vid = vids;
       if (dynDef && dynDef.dyn) { // khoá đối tượng theo thứ tự bản ghi

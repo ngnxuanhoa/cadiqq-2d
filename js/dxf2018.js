@@ -1098,7 +1098,7 @@
     /* ---------- BLOCKS ---------- */
     const blkBuf = buf(); cur = blkBuf;
     for (const br of brs) {
-      const u = br.user, nm = clean(br.name); fm('BLOCK', br.bh, br.h, br.paper ? ON : OFF, nm, (br.anon ? 1 : 0) | (u && u.ents.some((x) => x.type === 'attdef') ? 2 : 0) | (u && u.xref ? (u.xref.ov ? 12 : 4) : 0), br.base, nm, u && u.xref ? clean(u.xref.path) : '');
+      const u = br.user, nm = clean(br.name); fm('BLOCK', br.bh, br.h, br.paper ? ON : OFF, nm, (br.anon ? 1 : 0) | (u && u.ents.some((x) => x.type === 'attdef') ? 2 : 0) | (u && u.xref ? (u.xref.ov ? 12 : 4) : 0), u && u.xref && u.xref.ul ? ON : OFF, br.base, nm, u && u.xref ? clean(u.xref.path) : '');
       cur.append(br.buf);
       fm('ENDBLK', br.eh, br.h, br.paper ? ON : OFF);
     }

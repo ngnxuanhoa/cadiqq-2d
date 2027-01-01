@@ -182,16 +182,16 @@
       inp.click();
     }
     /** Nạp bản vẽ tham chiếu ngoài (xref). files: tệp người dùng chọn (khớp theo tên tệp); first: vừa mở bản vẽ */
-    async loadXrefs(files, first) {
+    async loadXrefs(files, first, names) {
       const d = this.doc, X = CAD.Xref; const pick = new Map((files || []).map((f) => [X.fileOf(f.name).toUpperCase(), f])); const same = () => !!this.tabOf(d);
       const read = async (p, base) => {
         const f = pick.get(X.fileOf(p).toUpperCase());
         if (f) return { name: f.name, path: (native && native.pathOf && native.pathOf(f)) || '', data: new Uint8Array(await f.arrayBuffer()), picked: true };
         return native && native.xrefRead ? native.xrefRead(p, base || '') : null;
       };
-      let only = null;
+      let only = names ? new Set(names.map((n) => n.toUpperCase())) : null;
       if (files) { // một tệp cho một tham chiếu thiếu: nhận cả khi khác tên
-        only = new Set(); const L = X.names(d); const need = L.filter((b) => b.xref.st !== 'ok');
+        only = new Set(); const L = X.names(d); const need = L.filter((b) => b.xref.st !== 'ok' && !b.xref.ul);
         for (const b of L) if (pick.has(X.fileOf(b.xref.path).toUpperCase())) only.add(b.name.toUpperCase());
         if (!only.size && files.length === 1 && need.length === 1) { pick.set(X.fileOf(need[0].xref.path).toUpperCase(), files[0]); only.add(need[0].name.toUpperCase()); }
         if (!only.size) { this.print(`Tệp đã chọn không khớp tên tham chiếu nào: ${L.map((b) => X.fileOf(b.xref.path)).join(', ')}.`, 'err'); return []; }

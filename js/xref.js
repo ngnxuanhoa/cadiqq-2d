@@ -1,5 +1,5 @@
 /* CADIQQ 2D - Bản vẽ tham chiếu ngoài (xref)
-   Khối tham chiếu mang blk.xref = { path, ov (chồng – overlay), st: 'ok' | 'miss' | 'err' | 'net' | 'cyc', at (tệp đã nạp), msg }.
+   Khối tham chiếu mang blk.xref = { path, ov (chồng – overlay), st: 'ok' | 'miss' | 'err' | 'net' | 'cyc' | 'off', ul (gỡ tạm – Unload), at (tệp đã nạp), msg }.
    Nội dung tệp được nạp vào định nghĩa khối để vẽ; layer, khối, kiểu chữ, kiểu kích thước của tệp mang tên "Xref|TÊN" như AutoCAD.
    Khi lưu chỉ ghi liên kết (đường dẫn), không ghi nội dung nạp từ tệp ngoài — xem forSave. */
 (function (CAD) {
@@ -83,6 +83,7 @@
     const used = CAD.Blocks.usedNames(doc);
     for (const b of names(doc)) {
       const k = U(b.name); if (!used.has(k) || (only && !only.has(k)) || (nested && b.xref.ov)) continue; // tham chiếu chồng trong tệp khác: không hiện (như AutoCAD)
+      if (b.xref.ul && !only) { b.xref.st = 'off'; continue; } // đang gỡ tạm: chỉ nạp khi người dùng chọn đúng nó, kể cả khi nằm trong tệp khác (như AutoCAD)
       const X = b.xref; const row = { name: b.name, path: X.path, st: 'miss', n: 0 };
       let r = null; try { r = await read(X.path, base); } catch (e) { row.msg = String(e.message || e); }
       if (doc.blocks[k] !== b) return res; // đã mở bản vẽ khác trong lúc chờ
@@ -99,7 +100,7 @@
           doc.blockVer = (doc.blockVer || 0) + 1; if (save) save.close(); // không phải thao tác của người dùng: nhập vào bản nền hoàn tác
         } catch (e) { row.st = 'err'; row.msg = String(e.message || e); }
       }
-      if (row.st === 'ok' || X.st !== 'ok') { X.st = row.st; if (row.at) X.at = row.at; else delete X.at; } // nạp lại hỏng: giữ nội dung đang có
+      if (row.st === 'ok' || X.st !== 'ok') { X.st = row.st; if (row.at) X.at = row.at; else delete X.at; } if (X.ul) { delete X.ul; X.st = row.st; doc.dirty = true; } // nạp lại hỏng: giữ nội dung đang có
       res.push(row);
     }
     return res;
@@ -146,9 +147,12 @@
   }
   /** Bản vẽ chuyển sang thư mục khác: tính lại đường dẫn tương đối theo tệp đã nạp. Trả về số tham chiếu đã đổi */
   function rebase(doc, to) {
-    let n = 0; for (const b of names(doc)) { const X = b.xref; if (!isRel(X.path) || X.st !== 'ok' || !X.at) continue; const r = relPath(to, X.at) || X.at; if (U(r) !== U(X.path)) { X.path = r; n++; } }
+    let n = 0; for (const b of names(doc)) { const X = b.xref; if (!isRel(X.path)) continue; let at = X.at; if (X.ul && !at && doc.filePath) { const a = String(doc.filePath).split(/[\\/]/); a.pop(); for (const q of X.path.split(/[\\/]/)) if (q === '..') a.pop(); else if (q !== '.') a.push(q); at = a.join(sepOf(doc.filePath)); } if ((X.st !== 'ok' && !X.ul) || !at) continue; const r = relPath(to, at) || at; if (U(r) !== U(X.path)) { X.path = r; n++; } }
     if (n) doc.blockVer = (doc.blockVer || 0) + 1; return n;
   }
+
+  /* ---------- Gỡ tạm (Unload): bỏ nội dung đã nạp, giữ liên kết, chỗ chèn và layer ---------- */
+  function unload(doc, L) { let n = 0; for (const b of L) { if (!isX(b) || b.xref.ul) continue; clear(doc, b); doc.blocks[U(b.name)] = Object.assign({}, b, { ents: [], xref: Object.assign({}, b.xref, { ul: 1, st: 'off' }) }); n++; } if (n) done(doc); return n; }
 
   /* ---------- Gỡ ---------- */
   /** Gỡ tham chiếu: bỏ mọi chỗ chèn, định nghĩa, layer và kiểu của nó. Trả về số chỗ chèn đã bỏ */
@@ -205,5 +209,5 @@
   /** Tên tệp (không kể thư mục) của một đường dẫn Windows hoặc Unix */
   const fileOf = (p) => String(p || '').split(/[\\/]/).pop();
 
-  CAD.Xref = { isX, names, ownerOf, isDep, isLocked, outName, flag, forSave, merge, clear, resolve, fileOf, relPath, isRel, freeName, sameFile, attach, importBlock, rebase, detach, bind };
+  CAD.Xref = { unload, isX, names, ownerOf, isDep, isLocked, outName, flag, forSave, merge, clear, resolve, fileOf, relPath, isRel, freeName, sameFile, attach, importBlock, rebase, detach, bind };
 })(typeof globalThis !== 'undefined' ? (globalThis.CAD = globalThis.CAD || {}) : (self.CAD = self.CAD || {}));

@@ -907,7 +907,7 @@ impl<'a> Writer<'a> {
         let nm = if anon { name.trim_end_matches(|c: char| c.is_ascii_digit()).to_string() } else { name.clone() };
         let br = &self.recs[bri];
         let mut d = self.table_start(tnum("BLOCK_HEADER"), br, if anon { Some(nm) } else { None });
-        d.b((anon || bfl & 1 != 0) as u32); d.b((bfl & 2 != 0) as u32); let (xr, ov) = (bfl & 12 != 0, bfl & 8 != 0); d.b(xr as u32); d.b(ov as u32); d.b(0);
+        d.b((anon || bfl & 1 != 0) as u32); d.b((bfl & 2 != 0) as u32); let (xr, ov) = (bfl & 12 != 0, bfl & 8 != 0); d.b(xr as u32); d.b(ov as u32); d.b((xr && be.blk.map(|i| self.recs[i].n(71, 0.0)).unwrap_or(0.0) == 1.0) as u32);
         if vv >= 18 && !xr { d.bl(list.len() as i32); }
         d.bd3(be.blk.map(|i| self.recs[i].p(10, Z3)).unwrap_or(Z3)); d.t(&if xr { be.blk.map(|i| self.recs[i].s(1, "")).unwrap_or_default() } else { String::new() });
         let ins = self.inserts_of.get(&brh).cloned().unwrap_or_default(); for _ in 0..ins.len() { d.rc(1); } d.rc(0);

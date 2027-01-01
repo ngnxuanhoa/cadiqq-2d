@@ -6895,6 +6895,21 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const t = CAD.DXF.save2018(d); yes('DXF: ghi như AutoCAD', sg(back(t)) === '11010' && /AcDbUnderlayDefinition\r?\n[^]{0,80}?1001\r?\nACAD\r?\n1000\r?\nNOLOAD/.test(t) && (t.match(/NOLOAD/g) || []).length === 2); /* a.pdf và A.PDF: hai định nghĩa */ }
     yes('Nạp lại: không còn dấu', I.setUnload(d, d.model[1], false) === 2 && I.setUnload(d, d.model[3], false) === 1 && sg(d) === '00000' && !CAD.DXF.save2018(d).includes('NOLOAD') && !('ul' in d.model[0])); yes('Lệnh IMAGEUNLOAD có mặt', !!CAD.Commands.COMMANDS.IMAGEUNLOAD);
   }
+  // 1.6.132: gỡ tạm (Unload) bản vẽ tham chiếu: bit sau overlaid của BLOCK_HEADER, mã 71 của BLOCK
+  pendingAsync.push(async () => {
+    console.log('— 1.6.132: gỡ tạm bản vẽ tham chiếu');
+    const X = CAD.Xref, ln = (d, x) => d.add({ type: 'line', p1: { x, y: 0 }, p2: { x: x + 10, y: 5 }, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }), host = (n, path, ov, x) => { const d = new CAD.Doc(); CAD.curDoc = d; ln(d, x); d.blocks[n.toUpperCase()] = { name: n, base: { x: 0, y: 0 }, ents: [], xref: { path, ov } }; d.add({ type: 'insert', name: n, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }); return d; };
+    const c = new CAD.Doc(); CAD.curDoc = c; ln(c, 0); const F = { 'con.dwg': CAD.DWG.write(c, { version: 'AC1032' }) }; let asked = []; const read = async (q) => { asked.push(q); return F[q] ? { path: q, name: q, data: F[q] } : null; };
+    const d = host('con', 'con.dwg', false, 50), B = () => d.blocks.CON; const back = (x) => { const z = new CAD.Doc(); CAD.curDoc = z; CAD.DXF.load(z, x); CAD.curDoc = d; return z; };
+    await X.resolve(d, read, ''); ok(B().xref.st === 'ok' && B().ents.length === 1, 'nạp như thường'); d.undo_ && d.undo_.close && d.undo_.close();
+    d.pushUndo && d.pushUndo('XUNLOAD'); ok(X.unload(d, [B()]) === 1 && !B().ents.length && B().xref.ul === 1 && B().xref.st === 'off' && d.model.length === 2, 'gỡ tạm: bỏ nội dung, giữ chỗ chèn và liên kết'); ok(X.unload(d, [B()]) === 0, 'gỡ tạm lần nữa: không đổi gì');
+    for (const ov of [false, true]) { B().xref.ov = ov; for (const v of ['AC1032', 'AC1027', 'AC1024', 'AC1021', 'AC1018', 'AC1015']) { const q = back(CAD.DWG.write(d, { version: v })).blocks.CON; ok(q.xref && q.xref.ul === 1 && q.xref.st === 'off' && q.xref.ov === ov && q.xref.path === 'con.dwg', `DWG ${v}${ov ? ', chồng' : ''}: giữ trạng thái gỡ tạm`); } const t = CAD.DXF.save2018(d), q = back(t).blocks.CON; ok(q.xref && q.xref.ul === 1 && q.xref.ov === ov && /\n *70\r?\n *(4|12)\r?\n *71\r?\n *1\r?\n/.test(t), `DXF${ov ? ', chồng' : ''}: mã 71 như AutoCAD`); } B().xref.ov = false;
+    asked = []; const r0 = await X.resolve(d, read, ''); ok(!asked.length && !r0.length && !B().ents.length, 'mở bản vẽ: không đọc tệp, không báo thiếu');
+    F['giua.dwg'] = CAD.DWG.write(d, { version: 'AC1032' }); const m = host('giua', 'giua.dwg', false, 100); asked = []; await X.resolve(m, read, ''); ok(asked.join() === 'giua.dwg' && m.blocks.GIUA.ents.length === 2 && !(m.blocks['GIUA|CON'].ents || []).length, 'tham chiếu lồng đang gỡ tạm: cũng không nạp');
+    CAD.curDoc = d; await X.resolve(d, read, '', new Set(['CON'])); ok(B().ents.length === 1 && B().xref.st === 'ok' && !B().xref.ul, 'nạp lại'); { const q = back(CAD.DWG.write(d, { version: 'AC1032' })).blocks.CON.xref, t = CAD.DXF.save2018(d); ok(!q.ul && !/\n *70\r?\n *4\r?\n *71\r?\n/.test(t), 'nạp lại rồi lưu: không còn dấu'); }
+    { const z = host('k', '.\\kc\\k.dwg', false, 0); z.blocks.K.xref.ul = 1; z.blocks.K.xref.st = 'off'; z.filePath = 'D:\\a\\b.dwg'; X.rebase(z, 'D:\\c\\b.dwg'); ok(z.blocks.K.xref.path === '..\\a\\kc\\k.dwg', 'lưu sang thư mục khác: đường dẫn tương đối của tham chiếu gỡ tạm vẫn đúng — ' + z.blocks.K.xref.path); }
+    ok(CAD.Commands.COMMANDS.XUNLOAD && CAD.Commands.COMMANDS.XRELOAD, 'có lệnh XUNLOAD, XRELOAD'); CAD.curDoc = null;
+  });
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

@@ -851,7 +851,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
         let nmu = upper(&bname[&b]);
         let key = hex(objs[b].0);
         block_records.set(key, nmu.clone()); if let Some(x) = gn(&objs[b].1, K::bunits) { if x > 0.0 && x <= 24.0 { bunits.set(nmu.clone(), lit(&format!("{}", x as u32))); } }
-        if let Some(Val::S(p)) = gv(&objs[b].1, K::xpath) { let mut v = lit(if truthy(gv(&objs[b].1, K::overlaid)) { "O|" } else { "A|" }); v.extend_from_slice(&s16(p, cp)); xrefs.set(nmu.clone(), v); }
+        if let Some(Val::S(p)) = gv(&objs[b].1, K::xpath) { let off = truthy(gv(&objs[b].1, K::flags)); let mut v = lit(match (truthy(gv(&objs[b].1, K::overlaid)), off) { (true, false) => "O|", (true, true) => "o|", (false, false) => "A|", _ => "a|" }); /* chữ thường: đang gỡ tạm */ v.extend_from_slice(&s16(p, cp)); xrefs.set(nmu.clone(), v); }
         if let Some(eed) = garr(&objs[b].1, K::eed) {
             for e in eed {
                 let e = match e { Val::O(e) => e, _ => continue };
