@@ -86,6 +86,8 @@
     const MLSPLIT = !!(opts && opts.mlFlat); // DWG trước 2018: không có thuộc tính nhiều dòng → một dòng (nối bằng dấu cách), chữ đủ giữ trong XDATA
     const STRS = { s: [], ix: new Map() }, buf = () => new Tape(STRS); // mọi phần dùng chung một bảng chữ
     let cur = buf();
+    /** DXF trước 2013: hình ACIS dạng chữ (SAT) mã hoá, mỗi dòng SAT một mã 1, phần dài quá thì mã 3 */
+    const satOf = (e) => { const A = CAD.ACIS; w(100, 'AcDbModelerGeometry'); wi(70, 1); for (const l of A.fromLoops(e.loops, 'sat').split(/\r?\n/)) { if (!l) continue; const t = A.encodeSat(l).replace(/\^/g, '^ '); let i = 0; do { let j = Math.min(t.length, i + 250); if (t[j - 1] === '^' && j < t.length) j--; w(i ? 3 : 1, t.slice(i, j)); i = j; } while (i < t.length); } };
     const acds = []; // REGION: [handle, SAB] → section ACDSDATA (DXF 2013+ không nhận SAT trong mã 1/3)
     const w = (c, v) => { cur.put(0, c); if (typeof v === 'number') cur.put(1, v); else cur.str(String(v)); };
     const wi = (c, v) => { cur.put(0, c); cur.put(2, Math.round(v)); };
@@ -798,6 +800,16 @@
       cur.str(owner); cur.str(cln(ln)); if (lt) cur.str(LT_NAME(lt)); if (ci != null) cur.num(ci); if (hex) cur.num(hexInt(c)); if (lw) cur.num(e.lw); if (tr) cur.num(e.tr); if (ls) cur.num(e.lts);
       return hh;
     };
+    const colW = (c, cs) => { const n = Math.max(c.n || 0, cs.length, 1); return n * c.w + (n - 1) * (c.g || 0); }; // mã 41: bề rộng cả các cột (như ODA ghi)
+    const colAt = (e, dx, r, bw) => ({ x: e.p.x + bw * dx * Math.cos(r), y: e.p.y + bw * dx * Math.sin(r) });
+    /** Phần còn lại của MTEXT nhiều cột ở đời trước 2018: thông tin cột (XDATA của cột đầu) rồi các cột sau */
+    const colsOld = (cs, N, src, e, owner, paper, lay, r, bw) => {
+      const c = N.col, L = cs.slice(1).map((q) => { const o = Object.assign({}, src, { p: colAt(e, q.dx, r, bw), text: CAD.DXF.mtextPlain(q.s), mt: Object.assign({}, src.mt, { s: q.s, h: src.h, w: N.cw, rh: N.rh }) }); delete o.id; delete o.mt.col; preH.set(o, H()); return o; });
+      const S = (t, f) => { w(1000, 'ACAD_MTEXT_' + t + '_BEGIN'); f(); w(1000, 'ACAD_MTEXT_' + t + '_END'); }, I = (...a) => a.forEach((x) => wi(1070, x)), man = c.t === 2 && !c.a && (c.h || []).length;
+      w(1001, 'ACAD'); S('COLUMN_INFO', () => { I(75, c.t, 79, c.a ? 1 : 0, 76, Math.max(c.n || 0, cs.length, 1), 78, c.f ? 1 : 0, 48); w(1040, c.w || 0); I(49); w(1040, c.g || 0); if (man) { I(50, c.h.length); for (const h of c.h) w(1040, h); } });
+      if (L.length) S('COLUMNS', () => { I(47, L.length + 1); for (const o of L) w(1005, preH.get(o)); }); if (c.H > 0 && !man) S('DEFINED_HEIGHT', () => { I(46); w(1040, c.H); });
+      if (curHide && curHide.has(src)) { curHide = new Set(curHide); for (const o of L) curHide.add(o); } for (const o of L) writeEnt(o, owner, paper, lay);
+    };
     const vportRec = (e, owner, id, c, wd, ht, vc, vh, locked, clipH) => {
       // góc xoay (VIEWTWIST, mã 51): tâm nhìn 12/22 tính trong hệ toạ độ hiển thị (DCS) = WCS quay theo góc xoay
       const tw = e.twist || 0; const dc = tw ? { x: Math.cos(tw) * vc.x - Math.sin(tw) * vc.y, y: Math.sin(tw) * vc.x + Math.cos(tw) * vc.y } : vc;
@@ -866,7 +878,7 @@
         case 'point': common('POINT', e, owner, paper, lay); cur.op(O.POINT); cur.p3(e.p, zOf(e)); break;
         case 'region': { // vùng: hình ACIS (SAB) nằm ở section ACDSDATA theo handle
           if (!CAD.ACIS || !e.loops || !e.loops.length) break;
-          const hh = common('REGION', e, owner, paper, lay); fm('REGION');
+          const hh = common('REGION', e, owner, paper, lay); if (opts && opts.sat) { satOf(e); break; } fm('REGION');
           acds.push([hh, CAD.ACIS.sabOf(e)]); break;
         }
         case 'mleader': { common('MULTILEADER', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbMLeader'); fm('PAIRS', pairs(CAD.MLeader.toRec(e, mlR))); w(1001, 'ACAD_MLEADERVER'); wi(1070, 2); break; }
@@ -902,13 +914,16 @@
         }
         case 'solid': { common('SOLID', e, owner, paper, lay); const p = e.pts; cur.op(O.SOLID); cur.num(zOf(e)); cur.p2(p[0]); cur.p2(p[1]); cur.p2(p[2]); cur.p2(p[3] || p[2]); break; }
         case 'text': {
-          const L3 = lift(e, zOf(e)), p3 = e.p; if (L3) e = L3.e; if (e.sk) e = E.unsk(Object.assign({}, e)); const N = CAD.Native.mtext(e, doc), ha = e.ha || 0, va = e.va || 0, r = e.rot || 0, bw = E.backward(e) ? -1 : 1; // soi gương: pháp tuyến ngược
+          const src = e, L3 = lift(e, zOf(e)), p3 = e.p; if (L3) e = L3.e; if (e.sk) e = E.unsk(Object.assign({}, e)); const N = CAD.Native.mtext(e, doc), ha = e.ha || 0, va = e.va || 0, r = e.rot || 0, bw = E.backward(e) ? -1 : 1; // soi gương: pháp tuyến ngược
           if (N || E.textLines(e).length > 1) {
-            common('MTEXT', e, owner, paper, lay); if (L3) ocs3(L3, r); cur.op(O.MTEXT); cur.num((N ? 1 : 0) | (bw < 0 ? 2 : 0)); cur.p3(L3 ? p3 : e.p, zOf(e)); cur.num(e.h); cur.num((N && N.w) || 0); cur.num((N && N.rh) || 0); cur.num(ha); cur.num(va); cur.num(r);
+            const cs = N && N.col && opts && opts.mlFlat ? (!L3 && CAD.MEdit && CAD.MEdit.split(e, doc)) || [] : null; // đời trước 2018: mỗi cột là một MTEXT, nối với nhau bằng XDATA
+            if (cs && cs.length) { N.s = cs[0].s; N.w = N.cw = colW(N.col, cs); } if (cs) N.rh = N.col.t === 2 && !N.col.a && (N.col.h || []).length ? 0 : N.col.H || 0; // mã 46 (2007 trở đi) cũng là chiều cao cột
+            common('MTEXT', e, owner, paper, lay); if (L3) ocs3(L3, r); cur.op(O.MTEXT); cur.num((N ? 1 : 0) | (bw < 0 ? 2 : 0)); cur.p3(L3 ? p3 : cs && cs.length ? colAt(e, cs[0].dx, r, bw) : e.p, zOf(e)); cur.num(e.h); cur.num((N && N.w) || 0); cur.num((N && N.rh) || 0); cur.num(ha); cur.num(va); cur.num(r);
             cur.num((N && N.dir) || 1); cur.num((N && N.ls) || 1); cur.num((N && N.lsf) || 1); cur.str(stName(e)); cur.str(N ? N.s : String(e.text)); if (!N) break;
             // đọc từ MTEXT: giữ định dạng, bề rộng khung, giãn dòng, nền che, cột
             const att = (va === 3 ? 0 : va === 2 ? 1 : 2) * 3 + Math.min(2, ha) + 1, xd0 = { x: bw * Math.cos(r), y: bw * Math.sin(r) };
             if (N.bg) { wi(90, N.bg.f); if (N.bg.tc != null) { wa(63, '#' + N.bg.tc.toString(16)); wi(421, N.bg.tc); } else wi(63, N.bg.c == null ? 256 : N.bg.c); w(45, N.bg.s || 1.5); if (N.bg.tr) wi(441, N.bg.tr); }
+            if (cs) { colsOld(cs, N, src, e, owner, paper, lay, r, bw); break; }
             if (N.col) { const c = N.col; fm('MTCOL', att, xd0, e.p, N.w || 0, c.H || 0, c.t, c.n, c.w, c.g, c.a, c.f, c.h || []); }
             break;
           }
@@ -1298,7 +1313,7 @@
     for (const [n, B] of [['TABLES', tblBuf], ['BLOCKS', blkBuf], ['ENTITIES', entBuf], ['OBJECTS', objBuf]]) { w(0, 'SECTION'); w(2, n); out.append(B); w(0, 'ENDSEC'); }
     out.append(acdsBuf); w(0, 'EOF');
     const t = { K: out.k, V: out.v, n: out.n, strs: STRS.s, acds }; if (opts && opts.tape) return t;
-    const txt = CAD.DWGRS && CAD.DWGRS.dxfText ? CAD.DWGRS.dxfText(t.K, t.V, t.n, t.strs) : null;
+    const txt = CAD.DWGRS && CAD.DWGRS.dxfText ? CAD.DWGRS.dxfText(t.K, t.V, t.n, t.strs, (opts && opts.ver) || 32) : null;
     if (txt == null) throw new Error('Bộ ghi DXF (WebAssembly) chưa sẵn sàng' + (CAD.DWGRS && CAD.DWGRS.failed ? ': ' + CAD.DWGRS.failed : ''));
     return txt;
   }

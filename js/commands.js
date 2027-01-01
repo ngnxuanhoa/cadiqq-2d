@@ -2984,7 +2984,7 @@
     const n = out ? out.model.length : d.model.length, nb = Object.keys((out || d).blocks).filter((x) => !x.startsWith('*')).length;
     vars.lastWblock = { name: fname, txt, n };
     cad.print(`WBLOCK: ${n} đối tượng, ${nb} khối → ${fname} (DXF ${ver})`);
-    if (cad.saveText) cad.saveText(fname, txt, ver);
+    if (cad.saveText) cad.saveText(fname, txt, ver, ver === 'R2018' ? null : () => CAD.DXF.save(out || d, { version: 'R2018' }));
   });
 
   /* ---------- Khối động (cơ bản) ---------- */

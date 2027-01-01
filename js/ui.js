@@ -1073,6 +1073,7 @@
       const nL = this.app.doc.layouts.length;
       const body = h('div', { class: 'verDlg' },
         opt('R2018', 'AutoCAD 2018 DXF (AC1032) — khuyên dùng', 'Giữ bề dày nét, màu RGB, tất cả layout, HATCH/LWPOLYLINE/MTEXT/TOLERANCE gốc, chữ Unicode. Mở được bằng AutoCAD 2018+, BricsCAD, LibreCAD, DraftSight…'),
+        ...[['R2013', '2013', 'AC1027', 'Cho AutoCAD 2013–2017 trở lên.'], ['R2010', '2010', 'AC1024', 'Cho AutoCAD 2010–2012 trở lên.'], ['R2007', '2007', 'AC1021', 'Cho AutoCAD 2007–2009 trở lên.'], ['R2004', '2004', 'AC1018', 'Cho AutoCAD 2004–2006 trở lên.'], ['R2000', '2000', 'AC1015', 'Cho AutoCAD 2000–2002 trở lên và phần mềm chỉ đọc DXF đời cũ. Màu RGB đổi sang màu gần nhất, không lưu độ trong suốt, gradient.']].map(([v2, y, ac, r]) => opt(v2, `AutoCAD ${y} DXF (${ac})`, r)),
         opt('R12', 'AutoCAD R12 DXF (AC1009) — tương thích cũ', 'Cho phần mềm/máy CNC cũ. Không lưu bề dày nét, màu RGB' + (nL > 1 ? `; chỉ lưu 1 trong ${nL} layout.` : '.')),
         opt('DWG:ACAD2018', 'AutoCAD 2018 DWG (AC1032)', 'Định dạng gốc của AutoCAD 2018 trở lên, ghi trực tiếp (không cần phần mềm ngoài).'),
         opt('DWG:ACAD2013', 'AutoCAD 2013 DWG (AC1027)', 'Ghi trực tiếp. Cho AutoCAD 2013–2017 trở lên.'),

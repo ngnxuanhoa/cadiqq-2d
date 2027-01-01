@@ -31,6 +31,7 @@ mod fitc;
 mod dynblk;
 mod mlead;
 mod dxfw;
+mod dxfv; // DXF 2000–2013
 mod entw;
 mod forms;
 mod dwgw;
@@ -1889,10 +1890,10 @@ pub unsafe extern "C" fn parse_dxf(p: *const u8, n: usize, force: u32, conv: u32
 /// # Safety
 /// Con trỏ và độ dài phải đúng vùng đã cấp, căn lề theo kiểu.
 #[no_mangle]
-pub unsafe extern "C" fn dxf_text(kp: *const u8, vp: *const f64, n: usize, sp: *const u16, sn: usize, lp: *const u32, ln: usize) -> usize {
+pub unsafe extern "C" fn dxf_text(kp: *const u8, vp: *const f64, n: usize, sp: *const u16, sn: usize, lp: *const u32, ln: usize, ver: u32) -> usize {
     let k = std::slice::from_raw_parts(kp, n); let v = std::slice::from_raw_parts(vp, n);
     let s16 = if sn > 0 { std::slice::from_raw_parts(sp, sn) } else { &[] }; let sl = if ln > 0 { std::slice::from_raw_parts(lp, ln) } else { &[] };
-    let mut o = Vec::new(); dxfw::text(k, v, s16, sl, &mut o);
+    let mut o = Vec::new(); if (15..32).contains(&ver) { dxfv::text(k, v, s16, sl, ver, &mut o) } else { dxfw::text(k, v, s16, sl, &mut o) }
     *std::ptr::addr_of_mut!(OUT) = o; (*std::ptr::addr_of!(OUT)).len()
 }
 /// Ghi DWG (xem dwgw.rs) từ băng ghi DXF (k, v, bảng chữ UTF-16 s16/slen; xem entw.rs) và khối tuỳ chọn o.

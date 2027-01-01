@@ -249,7 +249,7 @@
 
   /** Ghép văn bản DXF 2018 bằng Rust (rust/dwgread/src/dxfw.rs) từ băng dòng: K loại (Uint8Array), V giá trị (Float64Array),
    *  n số dòng, strs bảng chữ. Trả về chuỗi như all.join('\r\n') + '\r\n' của bản JS; null khi chưa sẵn sàng. */
-  function dxfText(K, V, n, strs) {
+  function dxfText(K, V, n, strs, ver = 32) { // ver: 15 (2000) | 18 | 21 | 24 | 27 | 32 (2018)
     prepare();
     const inst = spare; if (!inst) return null;
     spare = null;
@@ -262,7 +262,7 @@
       new Uint8Array(mem, kp, n).set(K.subarray(0, n)); new Float64Array(mem, vp, n).set(V.subarray(0, n));
       const S = new Uint16Array(mem, sp, sn), L = new Uint32Array(mem, lp, strs.length); let o = 0;
       for (let i = 0; i < strs.length; i++) { const s = strs[i]; L[i] = s.length; for (let j = 0; j < s.length; j++) S[o++] = s.charCodeAt(j); }
-      const m = ex.dxf_text(kp, vp, n, sp, sn, lp, strs.length);
+      const m = ex.dxf_text(kp, vp, n, sp, sn, lp, strs.length, ver);
       const s = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.out_ptr(), m)); ex.out_free(); return s;
     } finally { prepare(); if (!spare) spare = inst; }
   }

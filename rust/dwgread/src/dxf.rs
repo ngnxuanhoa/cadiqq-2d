@@ -116,8 +116,25 @@ struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> 
 
 const PS_IX: [(i32, usize); 22] = [(40, 1), (41, 2), (42, 3), (43, 4), (46, 5), (47, 6), (72, 7), (74, 8), (48, 9), (49, 10), (140, 11), (141, 12), (142, 13), (143, 14), (10, 15), (20, 16), (11, 17), (21, 18), (14, 19), (24, 20), (15, 21), (25, 22)];
 
+/// DXF trước 2007 ghi ký tự ngoài bảng mã thành \U+XXXX ở mọi chữ, cả tên layer, khối: đổi về ký tự thật trước khi tách mã.
+/// Giữ nguyên ký tự điều khiển, ASCII (đổi thì hỏng dòng), nửa cặp UTF-16 lẻ và chỗ có dấu \ đứng trước.
+fn unescape(t: &str) -> std::borrow::Cow<'_, str> {
+    let old = t.find("$ACADVER").and_then(|i| t[i..].find("AC1").and_then(|j| t.get(i + j + 2..i + j + 6))).and_then(|v| v.parse::<u32>().ok()).map_or(true, |v| v < 1021);
+    if !old || !t.contains("\\U+") { return t.into(); }
+    let hex = |i: usize| t.get(i..i + 7).filter(|q| q.starts_with("\\U+") && q[3..].bytes().all(|c| c.is_ascii_hexdigit())).and_then(|q| u16::from_str_radix(&q[3..], 16).ok());
+    let mut o = String::with_capacity(t.len()); let mut a = 0;
+    for (i, _) in t.match_indices("\\U+") {
+        if i < a || (i > 0 && t.as_bytes()[i - 1] == b'\\') { continue; }
+        let Some(u) = hex(i) else { continue }; if u < 0xa0 { continue; }
+        let (c, n) = match char::from_u32(u as u32) { Some(c) => (c, 7), None => match hex(i + 7).map(|w| char::decode_utf16([u, w]).next()) { Some(Some(Ok(c))) => (c, 14), _ => continue } };
+        o.push_str(&t[a..i]); o.push(c); a = i + n;
+    }
+    o.push_str(&t[a..]); o.into()
+}
+
 /// Đọc văn bản DXF (UTF-8) → băng kết quả như `CAD.DXF.parse`; conv: dựng luôn đối tượng vẽ (ent.rs)
 pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
+    let text = unescape(text); let text: &str = &text;
     // tách dòng như text.split(/\r\n|\r|\n/)
     let t0 = crate::prof::start();
     let b = text.as_bytes();

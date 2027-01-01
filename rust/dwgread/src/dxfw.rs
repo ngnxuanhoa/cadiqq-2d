@@ -8,7 +8,7 @@ use crate::entw::{Sink, P};
 use std::fmt::Write;
 
 /// String(x) của JS cho số nguyên hữu hạn |x| < 1e21 (Display của Rust: chữ số ngắn nhất, không dùng số mũ — như JS)
-fn int_str(x: f64, o: &mut String) {
+pub fn int_str(x: f64, o: &mut String) {
     if x == 0.0 { o.push('0'); return; } // cả -0
     let _ = write!(o, "{}", x);
 }

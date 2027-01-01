@@ -548,6 +548,7 @@ impl<'a> Builder<'a> {
             else if c == 1001 {
                 if v.trim().is("CADIQQ") { return false; }
                 if et_at == usize::MAX && v.is("AcDbBlockRepETag") { et_at = i; }
+            } else if c == 1000 && kind == MTEXT && v.trim().is("ACAD_MTEXT_COLUMN_INFO_BEGIN") { return false; // nhiều cột (trước 2018): JS gộp
             } else if c == 1071 && et.is_none() && et_at != usize::MAX && i <= et_at + 3 { et = Some(v.num().trunc()); }
         }
         if hid.is_some_and(|x| x.trunc() == 1.0) { return false; }

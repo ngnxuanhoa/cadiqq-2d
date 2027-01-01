@@ -3692,7 +3692,7 @@ console.log('— Nền che, cột, ô soạn của MTEXT; lệnh LEADER; cắt �
     let M = ME.fromPlain('mot hai\nba', ME.state0(b)); M = ME.format(M, 4, 9, { col: 1 }); M = ME.format(M, 0, 3, { b: true, h: 8 }); ok(ME.toS(M, b) === '{\\fArial|b1|i0|c0|p34;\\H8;mot} {\\C1;hai}\\P{\\C1;b}a', 'đổi định dạng đoạn chọn qua hai dòng: ' + ME.toS(M, b));
     M = ME.stack(ME.fromPlain('x 3/4', ME.state0(b)), 2, 5); ok(M && ME.toS(M, b) === 'x \\S3/4;' && ME.toS(ME.stack(M, 2, 3), b) === 'x 3/4', 'phân số và bỏ phân số'); ok(ME.toS(ME.colBreak(ME.fromPlain('abcd', ME.state0(b)), 2), b) === 'ab\\Ncd', 'ngắt cột');
     const t = d.add(Object.assign({ type: 'text', p: { x: 10, y: 10 }, h: 5, rot: 0, text: 'chu' }, std)) || d.model[0], e = d.model[0]; ME.put(d, e, ME.fromPlain('chu moi', ME.state0(b))); ok(!e.mt && e.text === 'chu moi', 'chữ một dòng không định dạng: vẫn là TEXT'); ME.put(d, e, ME.format(ME.read(e, d), 0, 3, { u: true })); ok(e.mt && e.va === 3 && nr(e.p.y, 15) && e.mt.s === '{\\Lchu} moi', 'TEXT có định dạng thành MTEXT, đỉnh chữ giữ chỗ');
-    ME.put(d, e, ME.read(e, d), { bg: { f: 1, s: 1.5, c: 2 }, col: { t: 1, n: 2, H: 20, w: 30, g: 5, a: 0, f: 0, h: [] } }); for (const v of ['R2000', 'R2018']) { const r = new CAD.Doc(); CAD.DXF.load(r, CAD.DXF.save(d, { version: v })); const q = r.model[0]; ok(q && q.mt && q.mt.s === e.mt.s && q.mt.bg && q.mt.bg.c === 2 && (v === 'R2000' || (q.mt.col && q.mt.col.n === 2 && nr(q.mt.w, 65))), v + ': MTEXT soạn trong CADIQQ lưu rồi mở lại'); }
+    ME.put(d, e, ME.read(e, d), { bg: { f: 1, s: 1.5, c: 2 }, col: { t: 1, n: 2, H: 20, w: 30, g: 5, a: 0, f: 0, h: [] } }); for (const v of ['R2000', 'R2018']) { const r = new CAD.Doc(); CAD.DXF.load(r, CAD.DXF.save(d, { version: v })); const q = r.model[0]; ok(q && q.mt && q.mt.s === e.mt.s && (v === 'R2000' ? !q.mt.bg : q.mt.bg && q.mt.bg.c === 2) && q.mt.col && q.mt.col.n === 2 && nr(q.mt.w, 65), v + ': MTEXT soạn trong CADIQQ lưu rồi mở lại'); }
   }
   { // lệnh
     const d = new CAD.Doc(); CAD.curDoc = d; d.dimStyle = Object.assign({}, d.dimStyle || CAD.DEFAULT_DIMSTYLE, { dimasz: 4, dimtxt: 5, dimgap: 1, dimtad: 0, dimscale: 1 });
@@ -7020,6 +7020,51 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const d = make(7); d.measurement = 0; ok(probe(D.write(d, { version: 'AC1021' })).bad === '', 'bản vẽ hệ inch'); }
     const u0 = new Uint8Array(fs.readFileSync(path.join(__dirname, 'dwg', 'sample_r2007.dwg'))); ok(probe(u0).bad === '', 'bộ soi đúng với tệp 2007 mẫu (không do CADIQQ ghi)'); { const w = u0.slice(); w[0x1200] ^= 1; ok(probe(w).bad !== '', 'bộ soi thấy tệp hỏng một bit'); }
     { const d = load(u0), u = D.write(d, { version: 'AC1021' }); ok(probe(u).bad === '' && D.verify(d, u).length === 0, 'mở tệp 2007 rồi lưu lại 2007'); }
+  }
+  // 1.6.137: ghi DXF 2000, 2004, 2007, 2010, 2013: mỗi đời chỉ có mã mà đời đó biết, đọc lại đủ nội dung; tên có ký tự \U+XXXX đọc đúng
+  {
+    console.log('— 1.6.137: ghi DXF 2000–2013');
+    const P = (x, y) => ({ x, y }), V = { R2000: ['AC1015', 15], R2004: ['AC1018', 18], R2007: ['AC1021', 21], R2010: ['AC1024', 24], R2013: ['AC1027', 27], R2018: ['AC1032', 32] }, D = CAD.DWG;
+    const enc = (t) => new TextEncoder().encode(t), load = (t) => { const z = new CAD.Doc(); CAD.DXF.load(z, enc(t)); return z; };
+    const recs = (t) => { const L = t.split(/\r?\n/), o = []; for (let i = 0; i + 1 < L.length; i += 2) { const c = +L[i]; if (c === 0) o.push([]); if (o.length) o[o.length - 1].push([c, L[i + 1]]); } return o; };
+    const has = (R, ty, c) => R.some((e) => e[0][1] === ty && e.some((x) => x[0] === c));
+    const d = new CAD.Doc(); CAD.curDoc = d; const put = (o) => d.add({ layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ...o });
+    const LN = 'Trục 画層 😀', BN = 'Khối せつび'; d.layers.push({ ...d.layers[0], name: LN });
+    put({ type: 'line', p1: P(0, 0), p2: P(9, 5), color: '#12ab80', tr: 40, layer: LN }); put({ type: 'circle', c: P(0, 0), r: 5 });
+    put({ type: 'text', p: P(0, 20), h: 2.5, rot: 0.3, text: 'Tiếng Việt Ø 中文 😀' }); const long = 'x'.repeat(600) + 'ệ'.repeat(300) + '\nhai'; put({ type: 'text', p: P(0, 40), h: 3, rot: 0, text: long });
+    put({ type: 'region', loops: [[P(0, 0), P(50, 0), { x: 50, y: 40, b: 0.3 }, P(0, 40)], [P(10, 10), P(20, 10), P(20, 20)]] });
+    put({ type: 'hatch', pat: 'SOLID', scale: 1, ang: 0, grad: { name: 'LINEAR', c1: '#12ff33', c2: '#ab0020', ang: 0, shift: 0 }, loops: [[P(50, 30), P(60, 30), P(60, 40), P(50, 40)]] });
+    put({ type: 'dim', dt: 'linear', txt: '', p1: P(0, 0), p2: P(100, 0), p3: P(50, 30), rot: 0 }); const ml = CAD.MLeader.create(d, { pts: [P(0, 200), P(100, 200)], s: 'Ghi chú' }); ml.layer = '0'; ml.color = 'BYLAYER'; d.add(ml);
+    d.blocks[BN.toUpperCase()] = { name: BN, base: P(0, 0), ents: [{ id: 900001, type: 'line', layer: '0', color: 'BYBLOCK', p1: P(0, 0), p2: P(5, 5) }] }; put({ type: 'insert', name: BN, p: P(70, 70), sx: 1, sy: 1, rot: 0 });
+    const area = (e) => e.loops.reduce((s, l) => s + Math.abs(l.reduce((a, p, i) => { const q = l[(i + 1) % l.length], c = Math.hypot(q.x - p.x, q.y - p.y), t = 4 * Math.atan(p.b || 0); return a + (p.x * q.y - q.x * p.y) / 2 + (p.b ? ((c / 2 / Math.sin(t / 2)) ** 2 * (t - Math.sin(t))) / 2 : 0); }, 0)), 0);
+    for (const [v, [ac, n]] of Object.entries(V)) {
+      CAD.curDoc = d; const t = CAD.DXF.save(d, { version: v }), R = recs(t), z = load(t), bad = D.verify(d, enc(t));
+      ok(new RegExp('\\$ACADVER\\r?\\n *1\\r?\\n' + ac + '\\r?\\n').test(t) && bad.length === 0, `${v}: ghi ${ac}, đọc lại đủ ${bad.join('; ')}`);
+      ok(z.dxfVersion === v, `${v}: mở lại giữ đúng đời để lưu tiếp`);
+      ok(/^[\x00-\x7f]*$/.test(t) === (n < 21), `${v}: ${n < 21 ? 'chỉ có ASCII' : 'chữ Unicode UTF-8'}`);
+      ok(z.layers.some((l) => l.name === LN) && z.blocks[BN.toUpperCase()] && z.model.some((e) => e.type === 'line' && e.layer === LN) && z.model.some((e) => e.type === 'insert' && e.name === BN), `${v}: tên layer, khối ngoài bảng chữ La-tinh còn nguyên`);
+      ok(z.model.some((e) => e.type === 'text' && e.text === 'Tiếng Việt Ø 中文 😀') && z.model.some((e) => e.text === long), `${v}: chữ ngắn, chữ dài còn nguyên`);
+      ok(has(R, 'LINE', 420) === n >= 18 && has(R, 'LINE', 440) === n >= 18 && has(R, 'LINE', 62) && has(R, 'HATCH', 450) === n >= 18, `${v}: màu RGB, độ trong suốt, gradient chỉ từ 2004, luôn kèm số màu gần nhất`);
+      const r0 = d.model.find((e) => e.type === 'region'), r1 = z.model.find((e) => e.type === 'region'); ok(has(R, 'REGION', 1) === n < 27 && r1 && r1.loops.length === 2 && Math.abs(area(r1) - area(r0)) < 1e-6, `${v}: vùng ghi dạng ${n < 27 ? 'chữ SAT' : 'nhị phân SAB'}, hình đúng`);
+      ok((n >= 32 || !has(R, 'MTEXT', 101)) && has(R, 'BLOCK_RECORD', 70) === n >= 21 && has(R, 'MULTILEADER', 273) === n >= 24, `${v}: không lẫn mã của đời sau`);
+      if (n < 21) ok(R.every((e) => !/^(TEXT|MTEXT)$/.test(e[0][1]) || e.every((x) => x[0] !== 3 || x[1].length <= 250)), `${v}: dòng chữ ≤ 250 ký tự`);
+      CAD.curDoc = z; const t2 = CAD.DXF.save(z, { version: v }), z2 = load(t2); CAD.curDoc = z2; ok(D.verify(d, enc(t2)).length === 0 && CAD.DXF.save(z2, { version: v }).split(/\r?\n/).length === t2.split(/\r?\n/).length, `${v}: mở rồi lưu lại nhiều lần vẫn đủ`);
+    }
+    // tên \U+XXXX do phần mềm khác ghi: giữ ký tự điều khiển, nửa cặp lẻ, dấu \ kép
+    const T = (s, ac = 'AC1015') => load(`0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\n${ac}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n${s}\n10\n0\n20\n0\n11\n5\n21\n5\n0\nENDSEC\n0\nEOF\n`).model[0];
+    ok(T('\\U+305B\\U+3064').layer === 'せつ' && T('\\U+D83D\\U+DE00x').layer === '😀x', 'layer \\U+XXXX → ký tự, cả cặp UTF-16');
+    ok(T('a\\U+000Ab') && T('a\\U+000Ab').p2.x === 5 && T('a\\U+D83Db').type === 'line' && T('\\U+12').type === 'line', '\\U+000A, nửa cặp lẻ, mã cụt không làm hỏng tệp');
+    // cột MTEXT ở đời trước 2018: mỗi cột một MTEXT nối bằng XDATA, mở lại gộp thành một
+    const ME = CAD.MEdit, c0 = new CAD.Doc(); CAD.curDoc = c0; const bs = { h: 5, wf: 1, ob: 0, shx: null }; let y0 = 0;
+    const mk = (s, col, o, e) => { c0.add({ type: 'text', layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, p: P(0, (y0 -= 100)), h: 5, rot: 0, text: 'x', ...e }); ME.put(c0, c0.model[c0.model.length - 1], ME.fromS(s, bs), { col: { t: 1, n: 2, H: 13.5, w: 30, g: 5, a: 0, f: 0, h: [], ...col }, ...o }); };
+    const S4 = 'a\\Pb\\Pc\\Pd'; mk(S4); mk(S4, { f: 1 }); mk(S4, {}, { ha: 1 }); mk(S4, {}, { ha: 2, va: 1 }, { rot: 0.5 }); mk('a\\Nb\\Pc', { H: 50 }); mk('{\\C1;mot hai ba bon nam sau bay tam chin muoi} hello \\S1/2; x', { n: 3 });
+    mk('\\pi5,l3;mot hai ba bon nam sau bay tam chin muoi\\Pdoan hai cung the nay\\P\\pi0,l0;het', { n: 3 }); mk('a\\Pb\\Pc\\Pd\\Pe\\Pf', { t: 2, n: 3, H: 0, h: [13.5, 5.1, 0] }); mk('a\\Pb\\Pc\\Pd\\Pe\\Pf', { t: 2, a: 1 }); mk('a', { n: 3 }); mk('中文中文中文中文中文中文\\U+0111', {}); mk(S4, {}, { bg: { f: 1, s: 1.5, c: 2 } });
+    c0.blocks.KC = { name: 'KC', base: P(0, 0), ents: [{ ...JSON.parse(JSON.stringify(c0.model[0])), id: 900009 }] }; c0.add({ type: 'insert', name: 'KC', p: P(300, 0), sx: 1, sy: 1, rot: 0, layer: '0', color: 'BYLAYER' });
+    const see = (e, z) => { CAD.curDoc = z; return CAD.MText.parts(e, z).texts.map((t) => [t.text, t.p.x.toFixed(6), t.p.y.toFixed(6), t.h, t.col].join()).join('|') + JSON.stringify(e.mt.col); }, T0 = c0.model.filter((e) => e.type === 'text'), sig0 = T0.map((e) => see(e, c0));
+    const back = (u, v) => { const z = new CAD.Doc(); CAD.DXF.load(z, u); const L = z.model.filter((e) => e.type === 'text'), miss = L.length !== T0.length ? 'số MTEXT ' + L.length : T0.map((e, i) => (see(L[i], z) === sig0[i] ? '' : i)).filter((x) => x !== '').join(); ok(!miss && z.blocks.KC.ents.length === 1 && see(z.blocks.KC.ents[0], z) === see(c0.blocks.KC.ents[0], c0), `${v}: cột MTEXT còn nguyên ${miss}`); CAD.curDoc = c0; };
+    for (const [v, [ac, n]] of Object.entries(V)) { CAD.curDoc = c0; const t = CAD.DXF.save(c0, { version: v }); if (n < 32) ok(recs(t).filter((e) => e[0][1] === 'MTEXT').length > T0.length + 8 && t.includes('ACAD_MTEXT_COLUMNS_BEGIN'), `${v}: mỗi cột là một MTEXT`); back(enc(t), 'DXF ' + v); CAD.curDoc = c0; back(D.write(c0, { version: ac }), 'DWG ' + ac); }
+    { CAD.curDoc = c0; const t = CAD.DXF.save(c0, { version: 'R2004' }).replace(/1000\r\nACAD_MTEXT_DEFINED_HEIGHT_BEGIN[\s\S]*?DEFINED_HEIGHT_END\r\n/g, ''), z = load(t); ok(CAD.MText.of(z.model[0], z).cols === 2 && see(z.model[0], z).split('{')[0] === sig0[0].split('{')[0], 'tệp không ghi chiều cao cột (ODA): suy ra từ các cột'); }
+    { CAD.curDoc = c0; const t = CAD.DXF.save(c0, { version: 'R2010' }), z = load(t.replace(/(ACAD_MTEXT_COLUMNS_BEGIN\r\n1070\r\n47\r\n1070\r\n\d+\r\n1005\r\n)\w+/, '$1FFFF')); ok(z.blocks.KC.ents.length === 2 && z.model.filter((e) => e.type === 'text').length === T0.length && ![...z.blocks.KC.ents, ...z.model].some((e) => e.mt && e.mt._cols), 'thiếu một cột: để nguyên từng MTEXT, không mất chữ'); }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

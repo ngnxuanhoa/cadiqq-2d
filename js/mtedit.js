@@ -39,6 +39,16 @@
     });
     return out;
   }
+  /** Chia chữ nhiều cột thành từng cột như AutoCAD trước 2018 lưu: [{ s: chuỗi, dx: điểm đặt của cột, tính theo hướng chữ }]; nối các chuỗi lại thì được chữ ban đầu. null: không chia được */
+  function split(e, doc) {
+    const R = CAD.MText.of(e, doc); if (!R || !R.brk) return null; const c = e.mt.col, ha = e.ha || 0, sh = ha === 1 ? c.w / 2 : ha === 2 ? c.w : 0, M = read(e, doc), b = baseOf(e, doc), d0 = JSON.stringify(P0), B = R.brk.filter((q, i) => q.at || !i), out = []; let last = d0;
+    for (let i = 0; i < B.length; i++) {
+      const [p, o] = B[i].at || [0, 0], n = B[i + 1], [p2, o2] = n ? n.at : [M.length, 0], L = M.slice(p, o2 ? p2 + 1 : p2).map((P) => Object.assign({}, P)); if (!L.length) return null;
+      if (o2) L[L.length - 1].ch = L[L.length - 1].ch.slice(0, o2); if (o) { L[0].ch = L[0].ch.slice(o); if (L[0].p.i) L[0].p = Object.assign({}, L[0].p, { i: 0 }); } // dòng nối tiếp của đoạn: không thụt đầu dòng
+      const own = JSON.stringify(L[0].p) === d0 && last !== d0 ? paraS(P0) : ''; last = JSON.stringify(L[L.length - 1].p); out.push({ s: own + toS(L, b, 'Arial') + (n && !o2 ? (M[p2].cb ? '\\N' : '\\P') : ''), dx: B[i].x + sh });
+    }
+    return out;
+  }
   const isPlain = (M, base) => { const kz = keyOf(state0(base)), p0 = JSON.stringify(P0); return M.every((P) => !P.cb && JSON.stringify(P.p) === p0 && P.ch.every((q) => q.c !== undefined && q.c !== '\t' && q.c !== '\u00A0' && keyOf(q.st) === kz)); };
   /** Mô hình của một đối tượng chữ (TEXT hoặc MTEXT) */
   function read(e, doc) {
@@ -155,5 +165,5 @@
     stack() { let a = this.a, b = this.b; const M = this.model(); if (a === b) { const [i, n] = locate(M, a), L = M[i].ch; let s = n, t = n; if (n && L[n - 1].c === undefined) s = n - 1; else { while (s > 0 && L[s - 1].c !== undefined && !/\s/.test(L[s - 1].c)) s--; while (t < L.length && L[t].c !== undefined && !/\s/.test(L[t].c)) t++; } a += s - n; b += t - n; } const R = stack(M, a, b); if (!R) return false; this.set(R, a, a + (size(R) - size(M)) + (b - a)); return true; }
     colBreak() { const M = this.model(), a = this.a; this.set(colBreak(M, a), a + 1); }
   }
-  CAD.MEdit = { fromS, fromPlain, toS, read, put, format, para, splice, stack, colBreak, stateAt, size, isPlain, baseOf, state0, Editor };
+  CAD.MEdit = { split, fromS, fromPlain, toS, read, put, format, para, splice, stack, colBreak, stateAt, size, isPlain, baseOf, state0, Editor };
 })(globalThis.CAD = globalThis.CAD || {});

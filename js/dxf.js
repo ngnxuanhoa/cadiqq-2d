@@ -769,11 +769,39 @@
   /* ----- Giữ đối tượng gốc của AutoCAD (MTEXT, LEADER, MLINE, OLE2FRAME) để lưu lại đúng loại -----
    * CADIQQ vẽ chúng bằng chữ, đa tuyến, khối ẩn danh; dữ liệu gốc đi kèm đối tượng (e.mt, e.ldr, e.mln, e.ole).
    * Khi ghi: đối tượng vẫn còn diễn tả được bằng loại gốc thì ghi loại gốc (theo vị trí, cỡ, góc hiện tại), không thì ghi như đối tượng CADIQQ. */
+  const isCols = (rec) => !rec.e && rec.type === 'MTEXT' && rec.g.some((x) => x[0] === 1000 && String(x[1]).trim() === 'ACAD_MTEXT_COLUMN_INFO_BEGIN');
+  /** Cột chữ ở tệp trước 2018: thông tin nằm trong XDATA của cột đầu, các cột sau là MTEXT riêng (hs: handle) */
+  function oldCols(rec) {
+    if (!isCols(rec)) return null; const c = { t: 0, n: 0, H: 0, w: 0, g: 0, a: 0, f: 0, h: [] }, hs = [], K = { 75: 't', 79: 'a', 76: 'n', 78: 'f', 48: 'w', 49: 'g', 46: 'H' }; let on = '', k = null, nh = 0;
+    for (const [cd, v] of rec.g) {
+      if (cd === 1000) { const q = /^ACAD_MTEXT_(COLUMN_INFO|COLUMNS|DEFINED_HEIGHT)_(BEGIN|END)$/.exec(String(v).trim()); if (q) { on = q[2] === 'BEGIN' ? q[1] : ''; k = null; nh = 0; } continue; }
+      if (!on || cd < 1000) continue; if (on === 'COLUMNS') { if (cd === 1005) hs.push(String(v).trim().toUpperCase().replace(/^0+(?=.)/, '')); continue; }
+      if (nh > 0 && cd === 1040) { c.h.push(pf(v)); nh--; continue; } if (k === null) { k = pi(v); continue; } if (k === 50) nh = pi(v) || 0; else if (K[k]) c[K[k]] = pf(v) || 0; k = null;
+    }
+    return (c.t === 1 || c.t === 2) && c.w > 0 ? { c, hs } : null;
+  }
+  /** Gộp các cột chữ của tệp trước 2018 thành một MTEXT nhiều cột; thiếu cột nào thì để nguyên từng MTEXT */
+  function joinCols(doc, ctx) {
+    if (!ctx.mcols) return;
+    for (const list of [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.values(doc.blocks).map((b) => b && b.ents)]) {
+      if (!list) continue; const del = new Set(); let ix = null;
+      for (const e of list) {
+        const q = e.mt && e.mt._cols; if (!q) continue; delete e.mt._cols; if (!ix) ix = new Set(list); const L = q.hs.map((h) => ctx.annE.get(h)), c = q.c; if (L.some((o) => !o || !o.mt || o === e || !ix.has(o) || del.has(o))) continue;
+        const ha = e.ha || 0, sh = ha === 1 ? c.w / 2 : ha === 2 ? c.w : 0, bw = E.backward(e) ? -1 : 1, r = e.rot || 0, n = Math.max(1, c.n, L.length + 1), W = n * c.w + (n - 1) * c.g, dx = (ha === 1 ? -W / 2 : ha === 2 ? -W : 0) + (c.f && !(L[0] && bw * ((L[0].p.x - e.p.x) * Math.cos(r) + (L[0].p.y - e.p.y) * Math.sin(r)) > 0) ? n - 1 : 0) * (c.w + c.g) + sh; // chạy ngược: ODA vẫn để cột đầu ở bên trái
+        if (!(c.H > 0) && !c.h.length && L.length) for (const o of [e, ...L.slice(0, -1)]) { // tệp không ghi chiều cao cột: lấy đủ để chứa phần chữ của từng cột, trừ cột cuối
+          const q1 = Object.assign({}, o, { va: 3, ha: 0, mt: Object.assign({}, o.mt, { w: c.w, bg: null, s: o.mt.s.replace(/\\[PN]$/, '') }) }); q1.text = mtextPlain(q1.mt.s); const R = CAD.MText && CAD.MText.of(q1, doc), h = R ? -R.bottom - 0.25 * o.h : o.h * (1 + (q1.text.split('\n').length - 1) * 5 / 3); c.H = Math.max(c.H, h + 0.1 * o.h);
+        }
+        c.n = n; e.mt.s = [e, ...L].map((o) => o.mt.s).join(''); e.text = mtextPlain(e.mt.s); e.mt.w = W; e.mt.col = c; delete e.mt.rh; if (dx) e.p = Object.assign({}, e.p, { x: e.p.x - bw * dx * Math.cos(r), y: e.p.y - bw * dx * Math.sin(r) }); for (const o of L) del.add(o);
+      }
+      if (!del.size) continue; let k = 0; for (const e of list) if (!del.has(e)) list[k++] = e; list.length = k; if (list === doc.model) for (const o of del) doc.index.delete(o.id);
+    }
+  }
   function mtextKeep(rec, s, h, emb) {
     const m = { s, w: gn(rec, 41, 0), h }, set = (k, c, d) => { const x = gn(rec, c, d); if (Math.abs(x - d) > 1e-12) m[k] = x; };
     set('rh', 46, 0); set('dir', 72, 1); set('ls', 73, 1); set('lsf', 44, 1);
     const bg = pi(gv(rec, 90, '0')) || 0; if (bg) { m.bg = { f: bg, s: gn(rec, 45, 1.5), c: pi(gv(rec, 63, '256')) }; const tc = gv(rec, 421), tr = gv(rec, 441); if (tc !== undefined) m.bg.tc = pi(tc) & 0xffffff; if (tr !== undefined && pi(tr)) m.bg.tr = pi(tr); }
     if (emb && pi(gv(emb, 71, '0'))) m.col = { t: pi(gv(emb, 71)), n: pi(gv(emb, 72, '0')) || 0, H: gn(emb, 41, 0), w: gn(emb, 44, 0), g: gn(emb, 45, 0), a: pi(gv(emb, 73, '0')) || 0, f: pi(gv(emb, 74, '0')) || 0, h: gAll(emb, 46).map(pf) };
+    if (!m.col) { const c = oldCols(rec); if (c) { if (!(c.c.H > 0) && !c.c.h.length && m.rh > 0) c.c.H = m.rh; m._cols = c; } }
     return m;
   }
   function leaderKeep(rec, ctx) {
@@ -1555,6 +1583,7 @@
     for (const q of r.tblObjs || []) if (q.type === 'PDFDEFINITION') (ctx.pdfs = ctx.pdfs || new Map()).set(String(gv(q, 5, '')).trim().toUpperCase(), { path: String(gv(q, 1, '')).trim(), pg: String(gv(q, 2, '1')).trim() || '1', ul: q.g.some((x) => x[0] === 1000 && String(x[1]).trim().toUpperCase() === 'NOLOAD') });
     for (const q of r.tblObjs || []) if (q.type === 'IMAGEDEF' && CAD.Image) (ctx.imgs = ctx.imgs || new Map()).set(String(gv(q, 5, '')).trim().toUpperCase(), CAD.Image.defOf(q.g));
     if (r.entities.some((x) => x.type === 'LEADER') || Object.values(r.blocks).some((b) => b && b.entities && b.entities.some((x) => x.type === 'LEADER'))) ctx.annE = new Map();
+    if (r.entities.some(isCols) || Object.values(r.blocks).some((b) => b && b.entities && b.entities.some(isCols))) { ctx.annE = ctx.annE || new Map(); ctx.mcols = true; }
     try { ctx.clips = readClips(r.dynObjs); } catch (err) { console.warn('XCLIP:', err); }
     doc.reset();
     doc.layers = [];
@@ -1749,7 +1778,7 @@
         linkHatch(e, (h) => { const o = hmap.get(h); return o && inList.has(o) ? o : null; }, () => byId || (byId = new Map(list.map((x) => [x.id, x]))), doc, seen);
       }
     }
-    E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); linkLeaders(doc, ctx);
+    E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); joinCols(doc, ctx); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
     doc.rebuildIndex();
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
@@ -1758,7 +1787,7 @@
     doc.blockVer++;
     doc.dirty = false; doc.clearUndo();
     doc.emit('change'); doc.emit('layers');
-    const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = !dwg && /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : 'R2018';
+    const av = h.$ACADVER ? String(h.$ACADVER[1]).trim() : '?'; doc.dxfVersion = !dwg && /^AC10(0\d|1[0-4])$/.test(av) ? 'R12' : (!dwg && AC[av]) || 'R2018'; // lưu lại đúng đời đã mở
     return { count, unsupported: r.unsupported, version: av, dwg, engine: dwg && r.dwg ? r.dwg.engine : '' };
   }
 
@@ -1778,10 +1807,12 @@
   const r12n = (n) => String(n).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31) || '_';
   const num = (v) => { if (!isFinite(v)) return '0.0'; if (Math.abs(v) >= 1e21) return String(v); /* dạng mũ: giữ nguyên */ const s = (Math.abs(v) < 1e-12 ? 0 : v).toFixed(10).replace(/0+$/, ''); return s.endsWith('.') ? s + '0' : s; };
 
-  /** Ghi DXF: mặc định R2018 (AC1032); { version: 'R12' } → AC1009 */
+  /** Các đời DXF ghi được (ngoài R12) → số đời dùng trong bộ ghi Rust */
+  const VER = { R2000: 15, R2004: 18, R2007: 21, R2010: 24, R2013: 27, R2018: 32 }, AC = { AC1015: 'R2000', AC1018: 'R2004', AC1021: 'R2007', AC1024: 'R2010', AC1027: 'R2013' };
+  /** Ghi DXF: version 'R2018' (AC1032, mặc định) | 'R2013' | 'R2010' | 'R2007' | 'R2004' | 'R2000' | 'R12' (AC1009) */
   function save(doc, opts) {
     const ver = (opts && opts.version) || doc.dxfVersion || 'R2018';
-    if (ver !== 'R12' && CAD.DXF.save2018) return CAD.DXF.save2018(doc);
+    if (ver !== 'R12' && CAD.DXF.save2018) { const v = VER[ver] || 32; return v === 32 ? CAD.DXF.save2018(doc) : CAD.DXF.save2018(doc, { ver: v, mlFlat: true, vidRt: v < 24, fitKp: v >= 27, dimFx: v < 21, sat: v < 27 }); }
     const XR = CAD.Xref; if (XR) doc = XR.forSave(doc); const lyr = (n) => esc(XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0), ltn = (n) => (XR ? XR.outName(doc, n) : n).toUpperCase();
     const out = [];
     const w = (code, val) => { out.push(String(code).padStart(3, ' ')); out.push(typeof val === 'number' ? num(val) : String(val)); };

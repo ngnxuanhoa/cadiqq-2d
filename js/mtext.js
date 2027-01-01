@@ -92,11 +92,12 @@
     const base = { h: H, wf: S.wf > 0 ? S.wf : 1, ob: +S.ob || 0, shx: fs }, R = parse(N.s, base), mw = meter(e), W = col ? col.w : m.w > 0 ? m.w : 0, lsf = m.lsf > 0 ? m.lsf : 1, ha = e.ha || 0, tol = (fs ? 1 : TTF_TOL) + 1e-6;
     const trail = (q) => (q && q.s !== undefined && CAD.SHX && CAD.SHX.trail ? CAD.SHX.trail(probe(e, q.st), q.s, q.st.h) * q.st.wf * q.st.nw : 0), ink = (s, st) => mw(s, st) - trail({ s, st }), shx = (st) => !!(CAD.SHX && CAD.SHX.fontOf(probe(e, st), doc));
     // từng đoạn → các dòng; mẩu: { x, w, s | tử/mẫu, st }
-    const lines = []; let wrapped = false;
+    const lines = []; let wrapped = false, pi = -1;
     for (const P of R.P) {
+      pi++; let pos = 0, w0 = 0; // pos: số ký tự (theo mô hình của js/mtedit.js) đã qua, w0: đầu từ đang gom
       const n0 = lines.length, p = P.p, un = p.x ? H : 1, left = W ? p.l * un : 0, first = W ? left + p.i * un : 0, lim = W ? Math.max(W - p.r * un, 0) : Infinity;
       const stops = p.t.map((t) => ({ k: t.k, x: t.x * un })).sort((a, b) => a.x - b.x); if (p.i < 0 && left > 0 && !stops.some((t) => Math.abs(t.x - left) < 1e-9)) { stops.push({ k: 'l', x: left }); stops.sort((a, b) => a.x - b.x); }
-      let x = first, ln = null, sp = 0, pendT = null; const start = () => { ln = { it: [], p, x0: x, w: 0, st: P.st }; lines.push(ln); }; start();
+      let x = first, ln = null, sp = 0, pendT = null; const start = () => { ln = { it: [], p, x0: x, w: 0, st: P.st, at: [pi, w0] }; lines.push(ln); }; start();
       const settle = () => { if (!pendT) return; const d = x - pendT.from, k = pendT.k === 'c' ? d / 2 : d, sh = Math.max(pendT.x - k, pendT.min) - pendT.from; for (const q of ln.it.slice(pendT.n)) q.x += sh; x += sh; pendT = null; };
       const word = []; let ww = 0;
       const place = () => { // đặt một từ (có thể gồm nhiều mẩu khác định dạng)
@@ -105,11 +106,11 @@
         word.length = 0; ww = 0; ln.end = x;
       };
       for (const t of P.it) {
-        if (t.tab) { place(); settle(); const T = stops.find((q) => q.x > x + 1e-6), T0 = T || { k: 'l', x: (Math.floor(x / (4 * H) + 1e-6) + 1) * 4 * H }; if (T0.k === 'l') { x = T0.x; ln.sp = 0; ln.it.push({ gap: true, x, w: 0, st: t.st }); } else { pendT = { k: T0.k, x: T0.x, from: x, min: x, n: ln.it.length }; ln.sp = 0; } continue; }
-        if (t.k !== undefined) { const q = { a: t.a, b: t.b, k: t.k, st: t.st, wa: ink(t.a, t.st), wb: ink(t.b, t.st) }, gp = shx(t.st) ? 2 / 7 * t.st.h * t.st.wf : 0; q.gp = gp; q.xb = t.k === '#' ? q.wa + gp + (gp ? 0.05 * t.st.h : 0) : 0; q.w = (t.k === '#' ? q.xb + q.wb : Math.max(q.wa, q.wb)) + gp; word.push(q); ww += q.w; continue; }
+        if (t.tab) { place(); w0 = ++pos; settle(); const T = stops.find((q) => q.x > x + 1e-6), T0 = T || { k: 'l', x: (Math.floor(x / (4 * H) + 1e-6) + 1) * 4 * H }; if (T0.k === 'l') { x = T0.x; ln.sp = 0; ln.it.push({ gap: true, x, w: 0, st: t.st }); } else { pendT = { k: T0.k, x: T0.x, from: x, min: x, n: ln.it.length }; ln.sp = 0; } continue; }
+        if (t.k !== undefined) { if (!word.length) w0 = pos; pos++; const q = { a: t.a, b: t.b, k: t.k, st: t.st, wa: ink(t.a, t.st), wb: ink(t.b, t.st) }, gp = shx(t.st) ? 2 / 7 * t.st.h * t.st.wf : 0; q.gp = gp; q.xb = t.k === '#' ? q.wa + gp + (gp ? 0.05 * t.st.h : 0) : 0; q.w = (t.k === '#' ? q.xb + q.wb : Math.max(q.wa, q.wb)) + gp; word.push(q); ww += q.w; continue; }
         for (const z of t.s.match(/ +|[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]|[^ \u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/g) || []) {
-          if (z[0] === ' ') { place(); const a = ln.it[ln.it.length - 1]; if (a && a.s !== undefined && a.st === t.st) { ln.sp = (ln.sp || 0) + z.length; x += mw(z, t.st); } else { ln.sp = 0; ln.it.push({ s: z, sps: true, st: t.st, x, w: mw(z, t.st) }); x += mw(z, t.st); } continue; }
-          if (z >= '\u2E80') place(); const l = word[word.length - 1], v = z.replace(/\u00A0/g, ' '); if (l && l.s !== undefined && l.st === t.st) { ww -= l.w; l.s += v; l.w = mw(l.s, l.st); ww += l.w; } else { const q = { s: v, st: t.st, w: mw(v, t.st) }; word.push(q); ww += q.w; } if (z >= '\u2E80') place();
+          if (z[0] === ' ') { place(); w0 = pos += z.length; const a = ln.it[ln.it.length - 1]; if (a && a.s !== undefined && a.st === t.st) { ln.sp = (ln.sp || 0) + z.length; x += mw(z, t.st); } else { ln.sp = 0; ln.it.push({ s: z, sps: true, st: t.st, x, w: mw(z, t.st) }); x += mw(z, t.st); } continue; }
+          if (z >= '\u2E80') place(); if (!word.length) w0 = pos; if (col) pos += [...z].length; const l = word[word.length - 1], v = z.replace(/\u00A0/g, ' '); if (l && l.s !== undefined && l.st === t.st) { ww -= l.w; l.s += v; l.w = mw(l.s, l.st); ww += l.w; } else { const q = { s: v, st: t.st, w: mw(v, t.st) }; word.push(q); ww += q.w; } if (z >= '\u2E80') place();
         }
       }
       place(); settle(); if (P.cb) lines[n0].cb = true;
@@ -159,7 +160,7 @@
     }
     if (!(Q.x1 > Q.x0)) { Q.x0 = o0; Q.x1 = o0 + 0.2 * H; }
     for (const C of cols) if (C.last) { Q.top = Math.max(Q.top, C.dy); Q.bottom = Math.min(Q.bottom, C.last.y + C.dy - 0.25 * C.last.st.h); }
-    const out = { T, L, x0: Q.x0, x1: Q.x1, top: Q.top, bottom: Q.bottom, n: lines.length, cols: cols.length };
+    const out = { T, L, x0: Q.x0, x1: Q.x1, top: Q.top, bottom: Q.bottom, n: lines.length, cols: cols.length }; if (col) out.brk = cols.map((C) => ({ x: C.ox, at: C.L[0] ? C.L[0].at : null })); // chỗ bắt đầu từng cột trong chuỗi
     if (bg) { // nền che: khung chữ của từng cột nới ra mỗi bên (hệ số - 1) x cỡ chữ
       const g = Math.max(0, (bg.s > 0 ? bg.s : 1.5) - 1) * H, w = Math.max(W, W ? 0 : BW); out.bg = [];
       for (const C of cols) { const t = e.va === 3 ? 0 : e.va === 2 ? C.box / 2 : C.box, x1 = Math.max(C.ox + w, ...C.L.map((l) => C.ox + l.x1)); out.bg.push([C.ox - g, t - C.box - g, x1 + g, t + g]); }
