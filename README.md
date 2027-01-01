@@ -31,11 +31,11 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.149** (01/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.149** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.149** | 01/01/2027 | Lưu DWG, DXF không làm mất đối tượng đang ẩn (HIDEOBJECTS của AutoCAD) trong mô hình, layout, khối; đổi tên layer áp dụng cho cả layout và khối; không xoá được layer còn đối tượng trong layout, khối |
+| **1.6.149** | 02/01/2027 | Lưu DWG, DXF không làm mất đối tượng đang ẩn (HIDEOBJECTS của AutoCAD) trong mô hình, layout, khối; đổi tên layer áp dụng cho cả layout và khối; không xoá được layer còn đối tượng trong layout, khối |
 | 1.6.148 | 01/01/2027 | Lưu DWG, DXF giữ bảng của AutoCAD (ACAD_TABLE, kiểu bảng) là bảng thật, sửa tiếp được từng ô trong AutoCAD; giữ trường tự động (FIELD) trong chữ, thuộc tính khối và ô của bảng; đổi qua lại mọi đời 2000–2018 |
 | 1.6.147 | 01/01/2027 | Lưu DWG, DXF giữ nguyên dữ liệu mà phần mềm khác gắn vào đối tượng, layer, khối (XDATA, gồm cả siêu liên kết của AutoCAD); dời, xoay, phóng thì dữ liệu vị trí, khoảng cách đổi theo |
 | 1.6.146 | 01/01/2027 | Lưu DWG, DXF không làm mất thiết lập bản vẽ, thuộc tính tệp, vật liệu, kiểu hiển thị của AutoCAD; lệnh DWGPROPS xem và sửa thuộc tính tệp; sửa lỗi DXF hỏng khi chữ có ký tự xuống dòng và DXF R12 bị AutoCAD từ chối vì tên |
