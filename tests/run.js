@@ -7079,6 +7079,28 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     const A = Math.PI / 12; ok([0, 1, 2, 3, 4, 5, 6, 12].every((n) => ML.angNo(n * A) === n) && ML.angNo(+(A * 4).toFixed(6)) === 4 && ML.angNo(1) === 3 && !ML.angNo(6) && !ML.angNo(undefined), 'mã góc như AutoCAD');
     d.mls = [{ n: 'Standard', F: Object.assign({}, ML.DEF, { 40: 3 * A, 41: 12 * A }) }]; for (const v of V) { const z = new CAD.Doc(); CAD.DXF.load(z, /^AC/.test(v) ? CAD.DWG.write(d, { version: v }) : CAD.DXF.save(d, { version: v })); ok(ML.angNo(z.mls[0].F[40]) === 3 && ML.angNo(z.mls[0].F[41]) === 12, `góc của kiểu giữ qua ${v}`); } CAD.curDoc = d;
   }
+  // 1.6.139: hình ACIS của REGION ở DWG 2007, DXF 2000–2013 trùng từng byte với các đời đã kiểm bằng AutoCAD 2027 (DWG 2000, 2004, 2010, 2013, 2018, DXF 2018)
+  {
+    console.log('— REGION: hình ACIS giống nhau giữa các đời tệp');
+    const A = CAD.ACIS, P = (x, y, b) => (b ? { x, y, b } : { x, y }), d = new CAD.Doc(); CAD.curDoc = d;
+    const S = [[[P(0, 0), P(50, 0), P(50, 40, 0.3), P(0, 40)], [P(10, 10), P(20, 10), P(20, 20)]], [[P(100, 0, 1), P(120, 0, 1)], [P(105, 0, 1), P(115, 0, 1)]], [[P(200.123456789, -7.5), P(260, 3, -0.4), P(255, 60), P(190, 44.4)]], [[P(1e6, 2e6), P(1e6 + 10, 2e6), P(1e6 + 5, 2e6 + 8)]]];
+    for (const loops of S) d.add({ type: 'region', layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, loops });
+    const day = (t) => t.replace(/\w{3} \w{3} \d\d [\d:]{8} \d{4}/g, 'NGAY'), txt = (s) => day(s.split(/\r?\n/).map((x) => x.trimEnd()).filter(Boolean).join('\n')), bin = (u) => day(Buffer.from(u).toString('latin1'));
+    const regs = (u) => { const z = new CAD.Doc(); CAD.DXF.load(z, u); return z.model.filter((e) => e.type === 'region'); }, area = (L) => L.map((e) => E.area(e)), a0 = area(d.model);
+    const same = (L) => L.length === a0.length && area(L).every((a, i) => Math.abs(a - a0[i]) < 1e-6 * Math.max(1, a0[i]));
+    // DWG: SAB nằm trong đối tượng (2004–2010) hoặc ở kho AcDs (2013 trở đi)
+    const sab = {}; for (const v of ['AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) { const R = regs(CAD.DWG.write(d, { version: v })); ok(same(R), `REGION ${v}: đủ vùng, đúng diện tích`); sab[v] = R.map((e) => bin(A.hexBytes(e.acis.sab))).join('|'); }
+    ok(sab.AC1021.startsWith('ACIS BinaryFile') && sab.AC1021 === sab.AC1018 && sab.AC1021 === sab.AC1024, 'REGION DWG 2007: SAB trùng DWG 2004, 2010');
+    ok(sab.AC1027.startsWith('ASM BinaryFile4') && sab.AC1027 === sab.AC1032, 'REGION DWG 2013: SAB trùng DWG 2018');
+    // DXF: SAT mã hoá ở mã 1, 3 (trước 2013), SAB ở ACDSDATA (2013 trở đi)
+    const body = (t, name, codes) => { const L = t.split(/\r?\n/), out = []; let c = null; for (let i = 0; i + 1 < L.length; i += 2) { const k = +L[i]; if (k === 0) { if (c) out.push(c.join('\n')); c = L[i + 1] === name ? [] : null; } else if (c && k === codes[0]) c.push(L[i + 1]); else if (c && k === codes[1]) c[c.length - 1] += L[i + 1]; } return out; };
+    const sat = S.map((l) => txt(A.fromLoops(l, 'sat')));
+    for (const v of ['R2000', 'R2004', 'R2007', 'R2010']) { const t = CAD.DXF.save(d, { version: v }), B = body(t, 'REGION', [1, 3]); ok(B.length === S.length && B.every((b, i) => txt(A.decodeSat(b.split('\n'))) === sat[i]), `REGION DXF ${v}: SAT trùng dạng ghi trong DWG 2000`); ok(same(regs(t)), `REGION DXF ${v}: đọc lại đúng diện tích`); }
+    const hex = (v) => body(CAD.DXF.save(d, { version: v }), 'ACDSRECORD', [310]).map((b) => bin(A.hexBytes(b.replace(/\n/g, '')))).join('|'), h13 = hex('R2013');
+    ok(h13.startsWith('ASM BinaryFile4') && h13 === hex('R2018'), 'REGION DXF 2013: SAB trùng DXF 2018');
+    // lưu nhiều lần: hình không đổi, số đỉnh không tăng dần
+    for (const v of ['AC1015', 'AC1021', 'R2000', 'R2010']) { let z = d; const n = []; for (let k = 0; k < 4; k++) { const u = v[0] === 'A' ? CAD.DWG.write(z, { version: v }) : CAD.DXF.save(z, { version: v }); z = new CAD.Doc(); CAD.DXF.load(z, u); n.push(z.model.map((e) => e.loops.map((l) => l.length)).join('/')); } ok(n.every((x) => x === n[0]) && same(z.model), `REGION ${v}: lưu bốn lần, hình giữ nguyên`); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
