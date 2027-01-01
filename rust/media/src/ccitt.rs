@@ -57,7 +57,9 @@ impl Bits<'_> {
 pub struct Opt { pub k: i32, pub w: usize, pub h: usize, pub align: bool }
 
 /// Trả về (dữ liệu, số hàng đọc được). h = 0: đọc tới hết
-pub fn decode(d: &[u8], o: &Opt) -> (Vec<u8>, usize) {
+pub fn decode(d: &[u8], o: &Opt) -> (Vec<u8>, usize) { let r = decode_at(d, o); (r.0, r.1) }
+/// Như decode, kèm số byte đã đọc (tính cả EOFB của nhóm 4)
+pub fn decode_at(d: &[u8], o: &Opt) -> (Vec<u8>, usize, usize) {
     let (tw, tb) = (Tab::new(&TW, &MW), Tab::new(&TB, &MB));
     let row = (o.w + 7) / 8;
     let mut out: Vec<u8> = Vec::with_capacity(row * o.h.min(1 << 16));
@@ -139,7 +141,8 @@ pub fn decode(d: &[u8], o: &Opt) -> (Vec<u8>, usize) {
             while !b.end() && b.peek(12) != 1 { b.p += 1; } // nhóm 3: tìm EOL kế tiếp
         }
     }
-    (out, rows)
+    if o.k < 0 && b.peek(24) == 0x001001 { b.p += 24; }
+    (out, rows, ((b.p + 7) / 8).min(d.len()))
 }
 
 fn fill(r: &mut [u8], a: usize, b: usize) {

@@ -6838,6 +6838,28 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     ok('Lệnh ULAYERS có mặt', !!CAD.Commands.COMMANDS.ULAYERS);
   });
   }
+  // 1.6.129: ảnh JBIG2, JPEG 2000 trong PDF (mẫu tự tạo, đáp án do MuPDF đọc hoặc là ảnh gốc)
+  {
+  pendingAsync.push(async () => {
+    console.log('— 1.6.129: ảnh JBIG2, JPEG 2000 trong PDF');
+    const F = JSON.parse(fs.readFileSync(path.join(__dirname, 'pdf-anh.json'), 'utf8')), zl = require('zlib'), b64 = (s) => Buffer.from(s, 'base64');
+    const pdf = (data, dict, more = []) => {
+      const c = 'q 100 0 0 100 0 0 cm /I Do Q', st = (d, x) => `<<${d}/Length ${x.length}>>stream\n${x.toString('latin1')}\nendstream`, ob = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R/Resources<</XObject<</I 5 0 R>>>>>>', st('', Buffer.from(c)), st('/Type/XObject/Subtype/Image' + dict, data), ...more.map((m) => st('', m))];
+      let b = '%PDF-1.5\n'; const at = []; ob.forEach((q, i) => { at.push(b.length); b += `${i + 1} 0 obj\n${q}\nendobj\n`; }); const x = b.length; return new Uint8Array(Buffer.from(b + `xref\n0 ${ob.length + 1}\n0000000000 65535 f \n${at.map((v) => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${ob.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`, 'latin1'));
+    };
+    const keep = [globalThis.document, globalThis.ImageData]; let got = []; globalThis.ImageData = class { constructor(d, w, h) { this.data = d; this.width = w; this.height = h; } }; globalThis.document = { createElement: () => ({ getContext: () => ({ putImageData: (d) => got.push(d) }), toDataURL: () => 'data:,' }) };
+    const read = (u) => { got = []; const v = CAD.Media.pdf.svg(u, 0, 'q', {}); return v ? got[0] || 'trống' : null; }, diff = (p, w, h, n, d) => { if (!p || p.width !== w || p.height !== h) return 999; let m = 0; for (let i = 0; i < w * h; i++) for (let k = 0; k < (n === 1 ? 3 : n); k++) m = Math.max(m, Math.abs(p.data[i * 4 + k] - d[i * n + (n === 1 ? 0 : k)])); return m; };
+    try {
+      for (const [k, [nm, d, w, h, n, z]] of Object.entries(F.jpx)) ok('JPEG 2000: ' + nm, diff(read(pdf(b64(d), `/Filter/JPXDecode/Width ${w}/Height ${h}${k === 'e' ? '/SMaskInData 1' : ''}`)), w, h, n, zl.inflateSync(b64(z))) <= (k === 'b' ? 1 : 0));
+      const jb = (d, g, w, h, x = '') => pdf(b64(d), `/Filter/JBIG2Decode/BitsPerComponent 1${x || '/ColorSpace/DeviceGray'}/Width ${w}/Height ${h}${g ? '/DecodeParms<</JBIG2Globals 6 0 R>>' : ''}`, g ? [b64(g)] : []);
+      const bits = (z, w, h) => { const q = zl.inflateSync(b64(z)), st = (w + 7) >> 3, o = Buffer.alloc(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) o[y * w + x] = q[y * st + (x >> 3)] >> (7 - (x & 7)) & 1 ? 255 : 0; return o; };
+      for (const [nm, d, g, w, h, z] of Object.values(F.jbig2)) ok('JBIG2: ' + nm, diff(read(jb(d, g, w, h)), w, h, 1, bits(z, w, h)) === 0);
+      { const [, d, g, w, h, z] = F.jbig2.tr0, p = read(jb(d, g, w, h, '/ImageMask true')), q = bits(z, w, h); ok('JBIG2 làm khuôn tô: chỉ điểm đen được tô', p && q.every((v, i) => (v ? 0 : 255) === p.data[i * 4 + 3])); }
+      { let bad = 0, sd = 7; const rnd = (n) => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) % n, all = [...Object.values(F.jpx).map((q) => [b64(q[1]), null, q[2], q[3]]), ...Object.values(F.jbig2).map((q) => [b64(q[1]), q[2], q[3], q[4]])];
+        for (let i = 0; i < 300; i++) { const [d0, g, w, h] = all[i % all.length], d = Buffer.from(d0); for (let k = 0; k < 3; k++) d[rnd(d.length)] = rnd(256); const u = g === null ? pdf(d, `/Filter/JPXDecode/Width ${w}/Height ${h}`) : jb(d.toString('base64'), g, w, h); if (read(u) === null) bad++; } ok('Ảnh hỏng (300 lần sửa ngẫu nhiên): không văng, trang vẫn đọc được', bad === 0); }
+    } finally { [globalThis.document, globalThis.ImageData] = keep; if (keep[0] === undefined) delete globalThis.document; if (keep[1] === undefined) delete globalThis.ImageData; }
+  });
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

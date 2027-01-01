@@ -7,7 +7,7 @@
 //!  25 mã n loại nền t0…t16 lệnh…: định nghĩa mặt nạ mờ (loại 1 độ sáng, 2 độ đục; nền: độ sáng ngoài mặt nạ; t: bảng chuyển) · 23 mã x0 y0 x1 y1: mở lớp vẽ riêng · 24: đóng lớp, nhân với mặt nạ
 use crate::pdf::{op, key, Dict, Doc, Lex, Ob, Strm};
 use crate::pfont::{agl, app, mul, table, Face, M6};
-use crate::{ccitt, jpeg, pnames as N, tiff};
+use crate::{ccitt, jbig2, jpx, jpeg, pnames as N, tiff};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -386,8 +386,8 @@ fn bounds(p: &[f32]) -> [f64; 4] { let mut b = [f64::MAX, f64::MAX, f64::MIN, f6
 
 /// Giải mã ảnh thành RGBA; ảnh lớn thu nhỏ theo số nguyên lần. col: màu của ảnh khuôn (ImageMask)
 fn picture(d: &Doc, s: &Rc<Strm>, res: &Ob, col: Option<Rgb>) -> Option<tiff::Pic> {
-    let p = plane(d, s, res, col.is_some())?; let k = ((p.w * p.h) as f64 / PIX as f64).sqrt().ceil().max(1.0) as usize; let (w, h) = (p.w.div_ceil(k), p.h.div_ceil(k)); let mut o = vec![0u8; w * h * 4];
-    let alpha = if col.is_some() { None } else { match d.get(&s.d, "SMask") { Ob::Stream(m) => plane(d, &m, res, false).map(|p| (p, false)), _ => match d.get(&s.d, "Mask") { Ob::Stream(m) => plane(d, &m, res, true).map(|p| (p, true)), _ => None } } };
+    let mut p = plane(d, s, res, col.is_some())?; let own = p.al.take(); let k = ((p.w * p.h) as f64 / PIX as f64).sqrt().ceil().max(1.0) as usize; let (w, h) = (p.w.div_ceil(k), p.h.div_ceil(k)); let mut o = vec![0u8; w * h * 4];
+    let alpha = if col.is_some() { None } else { match d.get(&s.d, "SMask") { Ob::Stream(m) => plane(d, &m, res, false).map(|p| (p, false)), _ => match d.get(&s.d, "Mask") { Ob::Stream(m) => plane(d, &m, res, true).map(|p| (p, true)), _ => own.map(|p| (*p, false)) } } };
     let key = if col.is_none() { d.numk(&s.d, "Mask") } else { vec![] }; let nc = p.cs.n().max(1); let mx = ((1u32 << p.bits.min(16)) - 1) as f64; let dc = d.numk(&s.d, "Decode"); let ix = matches!(p.cs, Cs::Idx(..)); let c8 = col.map(|c| c.map(|v| (v * 255.0 + 0.5) as u8));
     let mut acc = vec![[0u32; 4]; w]; let mut px = vec![0u32; p.w * nc]; let std = dc.is_empty() || (0..nc).all(|i| dc.get(i * 2) == Some(&0.0) && dc.get(i * 2 + 1) == Some(&if ix { mx } else { 1.0 }));
     let dv = |i: usize, v: u32| -> f64 { let t = v as f64; if dc.len() >= nc * 2 && !std { let r = dc[i * 2] + t / mx * (dc[i * 2 + 1] - dc[i * 2]); r } else if ix { t } else { p.cs.scale(i, t / mx) } };
@@ -407,14 +407,24 @@ fn picture(d: &Doc, s: &Rc<Strm>, res: &Ob, col: Option<Rgb>) -> Option<tiff::Pi
     Some(tiff::Pic { w, h, rgba: o, bi: false })
 }
 /// Điểm ảnh thô: thành phần xen kẽ, bits mỗi trị
-struct Plane { w: usize, h: usize, bits: usize, cs: Cs, d: Vec<u8>, dec: Option<Vec<f64>> }
+struct Plane { w: usize, h: usize, bits: usize, cs: Cs, d: Vec<u8>, dec: Option<Vec<f64>>, al: Option<Box<Plane>> }
 impl Plane { fn row(&self, y: usize, nc: usize, o: &mut [u32]) { let st = (self.w * nc * self.bits + 7) / 8; let r = self.d.get(y * st..).unwrap_or(&[]); let g = |i: usize| *r.get(i).unwrap_or(&0) as u32; match self.bits { 8 => for (i, v) in o.iter_mut().enumerate() { *v = g(i); }, 16 => for (i, v) in o.iter_mut().enumerate() { *v = g(i * 2) << 8 | g(i * 2 + 1); }, b => { let m = (1u32 << b) - 1; for (i, v) in o.iter_mut().enumerate() { let p = i * b; *v = g(p / 8) >> (8 - b - p % 8) & m; } } } } }
 fn plane(d: &Doc, s: &Rc<Strm>, res: &Ob, mask: bool) -> Option<Plane> {
     let n = |k: &str| d.get(&s.d, k).num().unwrap_or(0.0) as usize; let (mut w, mut h) = (n("Width"), n("Height")); let mut bits = if mask { 1 } else { match n("BitsPerComponent") { b @ (1 | 2 | 4 | 8 | 16) => b, _ => 8 } }; let dec = Some(d.numk(&s.d, "Decode")).filter(|v| !v.is_empty());
     let mut cs = if mask { Some(Cs::Gray) } else { s.d.get("ColorSpace").and_then(|c| Cs::load(d, c, res, 0)) }; let r = d.stream(s); if w == 0 || h == 0 || w.checked_mul(h)? > 1 << 30 { return None; }
-    let data = match r.img { None => r.d, Some((k, p)) => { let pn = |k: &str, z: f64| d.get(&p, k).num().unwrap_or(z); let pb = |k: &str| matches!(d.get(&p, k), Ob::Bool(true)); match &k[..] {
+    let mut al = None; let data = match r.img { None => r.d, Some((k, p)) => { let pn = |k: &str, z: f64| d.get(&p, k).num().unwrap_or(z); let pb = |k: &str| matches!(d.get(&p, k), Ob::Bool(true)); match &k[..] {
         "CCITTFaxDecode" | "CCF" => { let cw = pn("Columns", 1728.0) as usize; if cw == 0 || cw > 1 << 17 { return None; } let mut v = ccitt::decode(&r.d, &ccitt::Opt { k: pn("K", 0.0) as i32, w: cw, h, align: pb("EncodedByteAlign") }).0; if !pb("BlackIs1") { for b in v.iter_mut() { *b = !*b; } } let st = (cw + 7) / 8; v.resize(st * h, if pb("BlackIs1") { 0 } else { 255 }); bits = 1; if cw != w { let t = (w + 7) / 8; let mut q = vec![255u8; t * h]; for y in 0..h { let c = t.min(st); q[y * t..y * t + c].copy_from_slice(&v[y * st..y * st + c]); } v = q; } v }
         "DCTDecode" | "DCT" => { let mut j = jpeg::decode(&r.d, &mut jpeg::Tables::default())?; w = j.w; h = j.h; bits = 8; let ct = d.get(&p, "ColorTransform").num(); let yc = match (j.n, j.adobe) { (3, Some(0)) => false, (3, Some(_)) => true, (3, None) => ct != Some(0.0) && (j.jfif || j.ids[..3] != *b"RGB"), (4, Some(2)) => true, (4, None) => ct == Some(1.0), _ => false }; if yc { for q in j.px.chunks_exact_mut(j.n) { let c = tiff::ycc(q[0], q[1], q[2]); if j.n == 3 { q[0] = c.0; q[1] = c.1; q[2] = c.2; } else { q[0] = 255 - c.0; q[1] = 255 - c.1; q[2] = 255 - c.2; } } } if cs.as_ref().map_or(true, |c| c.n() != j.n) { cs = Some(match j.n { 1 => Cs::Gray, 3 => Cs::Rgb, _ => Cs::Cmyk }); } j.px }
+        "JBIG2Decode" => { let g = match d.get(&p, "JBIG2Globals") { Ob::Stream(g) => Some(d.stream(&g).d), _ => None }; let (v, a, b) = jbig2::decode(&r.d, g.as_deref(), w, h)?; w = a; h = b; bits = 1; v }
+        "JPXDecode" => {
+            let j = jpx::decode(&r.d, PIX, w * h * 4 + (1 << 22))?; w = j.w; h = j.h; bits = 8; if mask { cs = Some(Cs::Gray); } let ind = matches!(cs, Some(Cs::Idx(..))); let sm = n("SMaskInData"); let (mut nc, mut px) = (j.n, Vec::with_capacity(w * h * j.n));
+            match &j.pal { Some(t) if !ind && cs.as_ref().map_or(true, |c| c.n() == t.col) => { nc = t.col; for q in j.px.chunks_exact(j.n) { let k = q[0] as usize * nc; px.extend_from_slice(t.v.get(k..k + nc).unwrap_or(&[0; 256][..nc])); } }
+                _ => { let m: Vec<u32> = j.prec.iter().map(|b| (1 << b) - 1).collect(); for q in j.px.chunks_exact(j.n) { for (v, m) in q.iter().zip(&m) { px.push(if ind || *m == 255 { *v as u8 } else { ((*v as u32 * 255 + m / 2) / m) as u8 }); } } } }
+            let want = cs.as_ref().map(|c| c.n()); let ai = if j.pal.is_some() { None } else { j.alpha.or(if sm > 0 && (want.map_or(nc == 2 || nc == 4 && j.cs != 12, |w| nc > w)) { Some(nc - 1) } else { None }) };
+            if want.map_or(true, |w| w > nc) { cs = Some(match nc - ai.is_some() as usize { 1 | 2 => Cs::Gray, 4 if j.cs != 16 => Cs::Cmyk, _ => Cs::Rgb }); } let k = cs.as_ref()?.n();
+            if let (true, Some(a)) = (sm > 0, ai) { let v: Vec<u8> = px.chunks_exact(nc).map(|q| q[a]).collect(); if sm == 2 { for (q, a) in px.chunks_exact_mut(nc).zip(&v) { if *a > 0 { for c in &mut q[..k.min(nc)] { *c = (*c as u32 * 255 / *a as u32).min(255) as u8; } } } } al = Some(Box::new(Plane { w, h, bits: 8, cs: Cs::Gray, d: v, dec: None, al: None })); }
+            if k < nc { px = px.chunks_exact(nc).flat_map(|q| q[..k].iter().copied()).collect(); } px }
         _ => return None } } };
-    Some(Plane { w, h, bits, cs: cs?, d: data, dec })
+    if w == 0 || h == 0 || w > 1 << 24 { return None; }
+    Some(Plane { w, h, bits, cs: cs?, d: data, dec, al })
 }

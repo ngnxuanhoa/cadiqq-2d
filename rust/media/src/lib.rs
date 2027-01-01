@@ -2,7 +2,10 @@
 //! JS: xin vùng nhập (`md_inp`), chép tệp vào, gọi `tiff_run`, đọc kết quả RGBA ở `md_out`.
 #![allow(static_mut_refs)]
 pub mod ccitt;
+pub mod jbig2;
 pub mod jpeg;
+pub mod jpx;
+pub mod mq;
 pub mod pdf;
 pub mod pdraw;
 pub mod pfont;
