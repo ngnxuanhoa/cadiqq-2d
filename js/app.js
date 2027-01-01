@@ -443,7 +443,7 @@
           const key = [this.doc.rev, this.doc.space, this.doc.vpId].join('|'); if (this._cenKey !== key || this._cenDoc !== this.doc) { this._cenKey = key; this._cenDoc = this.doc; v.snapCens = []; }
           const o = { far: this.opt.far && !(this.req && this.req.nofar), memo: v.snapCens || (v.snapCens = []), cens: [], until: move ? Date.now() + 5 : 0, see: (p) => { const s = v.toScreen(p); return s.x >= 0 && s.y >= 0 && s.x <= v.w && s.y <= v.h; } };
           snap = CAD.Snap.findAll(v, this.doc, { x: sx, y: sy }, this.osnapModes, base, this.opt.aper, o);
-          for (const p of o.cens) { const L = v.snapCens, i = L.findIndex((q) => G.eq(q, p, 1e-9)); if (i >= 0) L.splice(i, 1); L.push(G.copy(p)); if (L.length > 8) L.shift(); }
+          for (const p of o.cens) { const L = v.snapCens, i = L.findIndex((q) => G.eq(q, p, 1e-9)); if (i >= 0) L.splice(i, 1); L.push({ x: p.x, y: p.y, ...(p.gce ? { gce: true } : {}) }); if (L.length > 8) L.shift(); }
           if (o.wait) this.snapLater();
         }
         this.mouse.lim = '';

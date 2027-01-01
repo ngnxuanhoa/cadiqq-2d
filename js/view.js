@@ -857,6 +857,7 @@
         case 'end': c.rect(s.x - r, s.y - r, 2 * r, 2 * r); break;
         case 'mid': c.moveTo(s.x, s.y - r); c.lineTo(s.x + r, s.y + r * 0.8); c.lineTo(s.x - r, s.y + r * 0.8); c.closePath(); break;
         case 'cen': c.arc(s.x, s.y, r, 0, Math.PI * 2); break;
+        case 'gce': for (let k = 0; k < 24; k++) { const t = k * Math.PI / 12, q = k % 4 < 3 ? r : r * 0.55; if (k) c.lineTo(s.x + q * Math.cos(t), s.y + q * Math.sin(t)); else c.moveTo(s.x + q, s.y); } c.closePath(); break; // hoa thị như AutoCAD
         case 'qua': c.moveTo(s.x, s.y - r); c.lineTo(s.x + r, s.y); c.lineTo(s.x, s.y + r); c.lineTo(s.x - r, s.y); c.closePath(); break;
         case 'int': c.moveTo(s.x - r, s.y - r); c.lineTo(s.x + r, s.y + r); c.moveTo(s.x + r, s.y - r); c.lineTo(s.x - r, s.y + r); break;
         case 'per': c.moveTo(s.x - r, s.y - r); c.lineTo(s.x - r, s.y + r); c.lineTo(s.x + r, s.y + r); c.moveTo(s.x - r, s.y); c.lineTo(s.x, s.y); c.lineTo(s.x, s.y + r); break;
@@ -867,7 +868,7 @@
         default: c.rect(s.x - r, s.y - r, 2 * r, 2 * r);
       }
       c.stroke(); if (!this.ui0.tip) return;
-      const names = { end: 'Điểm cuối', mid: 'Trung điểm', cen: 'Tâm', qua: 'Góc phần tư', int: 'Giao điểm', per: 'Vuông góc', tan: 'Tiếp tuyến', nea: 'Gần nhất', node: 'Nút', ins: 'Điểm chèn', ext: 'Kéo dài' };
+      const names = { end: 'Điểm cuối', mid: 'Trung điểm', cen: 'Tâm', gce: 'Tâm hình học', qua: 'Góc phần tư', int: 'Giao điểm', per: 'Vuông góc', tan: 'Tiếp tuyến', nea: 'Gần nhất', node: 'Nút', ins: 'Điểm chèn', ext: 'Kéo dài' };
       const label = CAD.t(names[m.type] || m.type);
       c.font = '11px ' + FONT; const tw = c.measureText(label).width;
       c.fillStyle = 'rgba(30,30,30,0.85)'; c.fillRect(s.x + 12, s.y + 10, tw + 8, 16);

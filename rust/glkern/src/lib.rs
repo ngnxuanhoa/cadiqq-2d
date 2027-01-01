@@ -8,6 +8,7 @@
 #![allow(static_mut_refs)]
 
 mod aff;
+mod arr;
 mod auto;
 mod cone;
 mod cons;

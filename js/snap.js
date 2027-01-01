@@ -4,11 +4,11 @@
   const G = CAD.G, E = CAD.E;
 
   CAD.OSNAP_MODES = [
-    ['end', 'Điểm cuối (Endpoint)'], ['mid', 'Trung điểm (Midpoint)'], ['cen', 'Tâm (Center)'], ['qua', 'Góc phần tư (Quadrant)'],
+    ['end', 'Điểm cuối (Endpoint)'], ['mid', 'Trung điểm (Midpoint)'], ['cen', 'Tâm (Center)'], ['gce', 'Tâm hình học (Geometric Center)'], ['qua', 'Góc phần tư (Quadrant)'],
     ['int', 'Giao điểm (Intersection)'], ['per', 'Vuông góc (Perpendicular)'], ['tan', 'Tiếp tuyến (Tangent)'], ['nea', 'Gần nhất (Nearest)'],
     ['node', 'Nút (Node)'], ['ins', 'Điểm chèn (Insertion)'],
   ];
-  const PRIORITY = { end: 0, int: 0, cen: 1, mid: 1, qua: 1, node: 0, ins: 1, per: 2, tan: 2, nea: 5 };
+  const PRIORITY = { end: 0, int: 0, cen: 1, gce: 1, mid: 1, qua: 1, node: 0, ins: 1, per: 2, tan: 2, nea: 5 };
 
   /**
    * Tìm điểm bắt dính gần con trỏ.
@@ -53,7 +53,7 @@
       if (!best || score < best.score) best = { pt: { x: pt.x, y: pt.y }, type, score };
     };
     if (modes.has('ins')) for (const p of ins) consider(p, 'ins');
-    if (modes.has('cen') && o.memo) for (const p of o.memo) consider(p, 'cen');
+    if (o.memo) for (const p of o.memo) { const k = p.gce ? 'gce' : 'cen'; if (modes.has(k)) consider(p, k); }
     for (const e of near) {
       const s = E.snapPts(e, doc);
       for (const k of ['end', 'mid', 'cen', 'qua', 'node', 'ins']) if (modes.has(k)) for (const p of s[k]) consider(p, k);
@@ -69,6 +69,8 @@
       }
     }
     if (o.cens && modes.has('cen')) for (const { e, P } of hit) if (P.k !== 'L') o.cens.push(P.c); else if (e.type === 'ellipse') o.cens.push(e.c);
+    // tâm hình học của đường kín đang chạm: nhớ lại để bắt khi con trỏ rời vào trong
+    const gc = []; if (modes.has('gce')) for (const e of new Set(hit.map((h) => h.e))) { const p = E.geoCenter(e); if (p) { gc.push(p); consider(p, 'gce'); if (o.cens) o.cens.push({ x: p.x, y: p.y, gce: true }); } }
     if (modes.has('int')) {
       let I = []; for (const P of primsNear) { if (off(P)) continue; const l = G.dist(E.primClosest(P, w), w); if (l <= (P.cv ? r2 : tol * 1.0001)) I.push([l, P]); } // giao điểm trong tầm thì cả hai nét đều trong tầm
       if (I.length > 120) I = I.sort((a, b) => a[0] - b[0]).slice(0, 120); I = I.map((q) => q[1]);
@@ -97,14 +99,15 @@
       }
     }
     if (!best && modes.has('nea')) for (const P of primsNear) consider(P.cv ? CAD.Curves.project(P.cv, E.primClosest(P, w)) : E.primClosest(P, w), 'nea');
-    if (!best && o.far) best = farPt(hit, w, modes, base, doc, o.see, tol);
+    if (!best && o.far) best = farPt(hit, w, modes, base, doc, o.see, tol, gc);
     return best;
   }
 
   /** Con trỏ chạm đối tượng ở xa các điểm bắt: điểm gần nhất của phần đang chạm (cạnh của đa tuyến, cung…). Góc phần tư, điểm chèn, nút: phải tới gần */
-  function farPt(hit, w, modes, base, doc, see, tol) {
+  function farPt(hit, w, modes, base, doc, see, tol, gc = []) {
     let best = null;
     const add = (pt, type) => { if (!modes.has(type)) return; const d = G.dist(pt, w); if ((!best || d < best.d) && (!see || see(pt))) best = { pt: { x: pt.x, y: pt.y }, type, d }; };
+    for (const p of gc) add(p, 'gce');
     for (const { e, P } of hit) {
       const one = e.type === 'line' || e.type === 'arc' || e.type === 'circle' || (e.type === 'pline' && !e.ldr && !e.af);
       if (!one) { const s = E.snapPts(e, doc); for (const k of ['end', 'mid', 'cen']) for (const p of s[k]) add(p, k); }
@@ -146,9 +149,9 @@
       if (!LY.inVport(v, pw)) continue;
       const mv = { scale: view.scale * v.scale, bb: (e) => view.bb(e), toWorld: (sx, sy) => LY.paperToModel(v, view.toWorld(sx, sy)) };
       const md = Object.create(doc, { entities: { value: doc.model }, _vpFrz: { value: v.frz && v.frz.length ? v.frz : null } });
-      const q = { far: o.far, until: o.until, cens: o.cens && [], memo: o.memo && o.memo.map((p) => LY.paperToModel(v, p)), see: (p) => { const z = LY.modelToPaper(v, p); return LY.inVport(v, z, -1e-6) && (!o.see || o.see(z)); } };
+      const q = { far: o.far, until: o.until, cens: o.cens && [], memo: o.memo && o.memo.map((p) => ({ ...LY.paperToModel(v, p), ...(p.gce ? { gce: true } : {}) })), see: (p) => { const z = LY.modelToPaper(v, p); return LY.inVport(v, z, -1e-6) && (!o.see || o.see(z)); } };
       const r = find(mv, md, sp, modes, base ? LY.paperToModel(v, base) : base, aperture, q);
-      if (q.wait) o.wait = true; if (q.cens) for (const p of q.cens) o.cens.push(LY.modelToPaper(v, p));
+      if (q.wait) o.wait = true; if (q.cens) for (const p of q.cens) o.cens.push({ ...LY.modelToPaper(v, p), ...(p.gce ? { gce: true } : {}) });
       if (!r) continue;
       const pt = LY.modelToPaper(v, r.pt);
       if (!LY.inVport(v, pt, -1e-6)) continue; // ngoài khung nhìn (kể cả khung đa giác)

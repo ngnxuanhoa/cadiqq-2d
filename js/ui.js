@@ -773,6 +773,7 @@
         case 'region': {
           num('Số đường bao', () => e.loops.length, null, true);
           num('Diện tích', () => E.area(e), null, true); num('Chu vi', () => E.length(e), null, true);
+          num('Trọng tâm X', () => E.geoCenter(e).x, null, true); num('Trọng tâm Y', () => E.geoCenter(e).y, null, true);
           break;
         }
         case 'attdef': {

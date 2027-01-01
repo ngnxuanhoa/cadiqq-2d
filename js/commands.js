@@ -3390,10 +3390,25 @@
   });
   def('ID', [], 'Toạ độ một điểm', function* (cad) { const a = yield P('Chỉ định điểm:'); if (isPt(a)) cad.print(`X = ${G.fmt(a.x, cad.prec)}   Y = ${G.fmt(a.y, cad.prec)}`); });
   def('AREA', ['AA'], 'Đo diện tích & chu vi', function* (cad) {
-    const first = yield P('Điểm góc thứ nhất', { keywords: ['Object'] }); if (first == null) return;
+    let first = yield P('Điểm góc thứ nhất', { keywords: ['Object', 'Add', 'Subtract'] }); if (first == null) return;
+    if (first === 'Add' || first === 'Subtract') { // như AutoCAD: cộng, trừ dồn nhiều diện tích; đường hở tính như khép bằng đoạn thẳng
+      let sum = 0, sg = first === 'Add' ? 1 : -1; const f = (v) => G.fmt(v, cad.prec), total = (a, l) => { sum += sg * a; cad.print(`Diện tích = ${f(a)}, Chu vi/Chiều dài = ${f(l)}`); cad.print(`Tổng diện tích = ${f(sum)}`, 'ok'); };
+      for (;;) {
+        const p = yield P(sg > 0 ? '(CỘNG) Điểm góc thứ nhất (Enter: xong)' : '(TRỪ) Điểm góc thứ nhất (Enter: xong)', { keywords: ['Object', sg > 0 ? 'Subtract' : 'Add'] }); if (p == null) break;
+        if (p === 'Add' || p === 'Subtract') { sg = -sg; continue; }
+        if (p === 'Object') {
+          for (;;) { const r = yield ENT(sg > 0 ? '(CỘNG) Chọn đối tượng (Enter: xong):' : '(TRỪ) Chọn đối tượng (Enter: xong):', { filter: (e) => ['circle', 'pline', 'ellipse', 'spline', 'hatch', 'region'].includes(e.type) }); if (!r) break; const a = E.areaClosed(r.e); if (a == null) cad.print('Đối tượng này không có diện tích.', 'err'); else total(a, E.length(r.e)); }
+          continue;
+        }
+        if (!isPt(p)) continue; const L = [p];
+        for (;;) { const q = yield P('Điểm góc tiếp theo (Enter để tính):', { base: L[L.length - 1], keywords: ['Undo'], preview: (c) => [ghost(mk.pline([...L, c], true))] }); if (q === 'Undo') { if (L.length > 1) L.pop(); continue; } if (!isPt(q)) break; L.push(q); }
+        if (L.length > 2) { const q = mk.pline(L, true); total(E.area(q), E.length(q)); }
+      }
+      cad.print(`Tổng diện tích = ${f(sum)}`, 'ok'); return;
+    }
     if (first === 'Object') {
       const r = yield ENT('Chọn đối tượng kín:', { filter: (e) => ['circle', 'pline', 'ellipse', 'spline', 'hatch', 'region'].includes(e.type) }); if (!r) return;
-      const ar = E.area(r.e); cad.print(`Diện tích = ${ar == null ? '(đối tượng hở)' : G.fmt(ar, cad.prec)}, Chu vi/Chiều dài = ${G.fmt(E.length(r.e), cad.prec)}`); return;
+      const ar = E.areaClosed(r.e); cad.print(`Diện tích = ${ar == null ? '(đối tượng hở)' : G.fmt(ar, cad.prec)}, Chu vi/Chiều dài = ${G.fmt(E.length(r.e), cad.prec)}`); return;
     }
     const pts = [first];
     for (;;) {

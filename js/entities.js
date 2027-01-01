@@ -1059,7 +1059,7 @@
   E.area = (e) => {
     if (e.type === 'circle') return Math.PI * e.r * e.r;
     if (e.type === 'pline' && e.closed) {
-      let a = G.polyArea(e.pts);
+      const o = e.pts[0]; let a = o ? G.polyArea(e.pts.map((p) => ({ x: p.x - o.x, y: p.y - o.y }))) : 0; // quanh đỉnh đầu: toạ độ bản đồ không mất chữ số
       for (const P of E.plineSegs(e)) if (P.k === 'A') { const th = G.sweep(P.a1, P.a2); const seg = P.r * P.r * (th - Math.sin(th)) / 2; a += (P.b > 0 ? 1 : -1) * seg; }
       return Math.abs(a);
     }

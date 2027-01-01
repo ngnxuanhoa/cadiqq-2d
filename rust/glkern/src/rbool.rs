@@ -1,6 +1,6 @@
 //! Hợp, trừ, giao các vùng (UNION, SUBTRACT, INTERSECT). Cạnh là đoạn thẳng hoặc cung tròn, cung giữ nguyên là cung.
 //! Cách làm: cắt mọi cạnh tại chỗ gặp nhau, gộp cạnh trùng, xét hai bên của từng cạnh thuộc những vùng nào, giữ cạnh có một bên trong một bên ngoài rồi nối thành vòng.
-//! Cạnh elip, spline vào đây dưới dạng chuỗi cung tròn ngắn có nhãn; rcv.rs chia, đọc ghi và trả lại đường cong thật.
+//! Vùng có cạnh elip, spline: arr.rs (dùng chung phần gom nút, nối vòng, bỏ đỉnh thừa ở đây).
 use crate::geo::*;
 use crate::reg::{leave, V};
 
@@ -14,7 +14,7 @@ fn ang(c: P, q: P) -> f64 { atan2(q.y - c.y, q.x - c.x) }
 fn on_circle(c: P, r: f64, q: P) -> P { let l = dist(c, q); if l == 0.0 { q } else { p(c.x + (q.x - c.x) * r / l, c.y + (q.y - c.y) * r / l) } }
 fn mid(s: &E2) -> P { let (a, b) = (s[0].0, s[1].0); let k = s[0].1 / 2.0; p((a.x + b.x) / 2.0 + (b.y - a.y) * k, (a.y + b.y) / 2.0 - (b.x - a.x) * k) }
 /// Vị trí của q dọc theo cạnh (0…1) nếu q nằm trên cạnh, không tính hai đầu
-fn place(s: &E2, q: P, tol: f64) -> Option<f64> {
+pub fn place(s: &E2, q: P, tol: f64) -> Option<f64> {
     let (a, b) = (s[0].0, s[1].0); if dist(a, q) <= tol || dist(b, q) <= tol { return None; }
     let t = match arc(s) {
         None => { let d = sub(b, a); let l2 = dot(d, d); if cross(d, sub(q, a)).abs() > tol * l2.sqrt() { return None; } dot(sub(q, a), d) / l2 }
@@ -23,7 +23,7 @@ fn place(s: &E2, q: P, tol: f64) -> Option<f64> {
     if t > 0.0 && t < 1.0 { Some(t) } else { None }
 }
 /// Giao điểm và tiếp điểm của hai đường thẳng / đường tròn mang hai cạnh
-fn meets(a: &E2, b: &E2, tol: f64) -> Vec<P> {
+pub fn meets(a: &E2, b: &E2, tol: f64) -> Vec<P> {
     let lc = |s: &E2, (c, r): (P, f64)| { let d = sub(s[1].0, s[0].0); let l = hypot(d.x, d.y); let u = p(d.x / l, d.y / l); let w = sub(c, s[0].0); let (h, m) = (cross(u, w).abs(), dot(u, w)); if h > r + tol { return vec![]; } let k = if h > r - tol { 0.0 } else { ((r - h) * (r + h)).sqrt() };
         let at = |t: f64| p(s[0].0.x + u.x * t, s[0].0.y + u.y * t); if k == 0.0 { vec![at(m)] } else { vec![at(m - k), at(m + k)] } };
     match (arc(a), arc(b)) {
@@ -61,11 +61,13 @@ impl Shape {
 }
 fn root(u: &mut [usize], mut a: usize) -> usize { while u[a] != a { u[a] = u[u[a]]; a = u[a]; } a }
 /// Gom các điểm cách nhau trong dung sai → số nút của từng điểm, toạ độ nút (điểm có trước)
-fn nodes(pt: &[P], tol: f64) -> (Vec<usize>, Vec<P>) {
+pub fn nodes(pt: &[P], tol: f64) -> (Vec<usize>, Vec<P>) {
     let mut o: Vec<usize> = (0..pt.len()).collect(); o.sort_by(|&a, &b| cmp(pt[a].x, pt[b].x)); let mut u: Vec<usize> = (0..pt.len()).collect();
     for i in 0..o.len() { for j in i + 1..o.len() { let (a, b) = (pt[o[i]], pt[o[j]]); if b.x - a.x > tol { break; } if (a.y - b.y).abs() <= tol { let (x, y) = (root(&mut u, o[i]), root(&mut u, o[j])); let (x, y) = (x.min(y), x.max(y)); u[y] = x; } } }
     let id = (0..pt.len()).map(|i| root(&mut u, i)).collect(); (id, pt.to_vec())
 }
+/// Một bên của cạnh có thuộc vùng kết quả không (m: bên đó nằm trong từng vùng)
+pub fn test(op: usize, first: usize, m: &[bool]) -> bool { match op { 0 => m.iter().any(|&x| x), 1 => m.iter().all(|&x| x), _ => m[..first].iter().any(|&x| x) && !m[first..].iter().any(|&x| x) } }
 struct Piece { a: usize, b: usize, e: E2, t: Tag, own: Vec<(usize, bool)> }
 
 /// Vùng: các vòng có hướng. op: 0 hợp, 1 giao, 2 trừ (`first` vùng đầu trừ các vùng sau)
@@ -99,16 +101,19 @@ pub fn solve(rg: &[Vec<Vec<(V, Tag)>>], op: usize, first: usize, tol: f64) -> Op
         if let Some(&j) = at[a].iter().find(|&&j| pc[j].b == b && dist(mid(&pc[j].e), m) <= tol * 8.0) { pc[j].own.push((*r, fw)); if pc[j].t.id == 0 { pc[j].t = t; } } else { at[a].push(pc.len()); pc.push(Piece { a, b, e: x, t, own: vec![(*r, fw)] }); }
     }
     // hai bên của từng cạnh
-    let test = |m: &[bool]| match op { 0 => m.iter().any(|&x| x), 1 => m.iter().all(|&x| x), _ => m[..first].iter().any(|&x| x) && !m[first..].iter().any(|&x| x) };
+    let test = |m: &[bool]| test(op, first, m);
     let mut go: Vec<(usize, usize, E2, Tag)> = vec![]; let (mut lm, mut rm) = (vec![false; rg.len()], vec![false; rg.len()]);
     for x in &pc {
         let m = mid(&x.e); for r in 0..rg.len() { let (mut l, mut g, mut any) = (false, false, false); for &(k, fw) in &x.own { if k == r { any = true; if fw { l = true; } else { g = true; } } } if !any { l = shape[r].has(m); g = l; } lm[r] = l; rm[r] = g; }
         match (test(&lm), test(&rm)) { (true, false) => go.push((x.a, x.b, x.e, x.t)), (false, true) => go.push((x.b, x.a, [(x.e[1].0, -x.e[0].1), (x.e[0].0, 0.0)], Tag { id: x.t.id, a: x.t.b, b: x.t.a })), _ => {} }
     }
-    // nối thành vòng: tại mỗi nút rẽ trái gắt nhất; đi qua một nút hai lần thì tách vòng
-    let mut out: Vec<Vec<usize>> = vec![vec![]; pt.len()]; let mut deg = vec![0i64; pt.len()]; for (i, g) in go.iter().enumerate() { out[g.0].push(i); deg[g.0] += 1; deg[g.1] -= 1; } if deg.iter().any(|&d| d != 0) { return None; }
-    let back: Vec<(f64, f64)> = go.iter().map(|g| leave((g.2[1].0, -g.2[0].1), g.2[0].0)).collect(); let dir: Vec<(f64, f64)> = go.iter().map(|g| leave(g.2[0], g.2[1].0)).collect();
-    let mut used = vec![false; go.len()]; let mut res = vec![]; let mut pos = vec![usize::MAX; pt.len()];
+    let back: Vec<(f64, f64)> = go.iter().map(|g| leave((g.2[1].0, -g.2[0].1), g.2[0].0)).collect(); let dir: Vec<(f64, f64)> = go.iter().map(|g| leave(g.2[0], g.2[1].0)).collect(); let end: Vec<(usize, usize)> = go.iter().map(|g| (g.0, g.1)).collect(); let res = trace(pt.len(), &end, &back, &dir, 1e-6)?;
+    Some(res.iter().map(|c| tidy(c.iter().map(|&k| (go[k].2[0], go[k].3)).collect(), tol)).filter(|l| l.len() > 1 && { let (a, s) = crate::reg::area(&l.iter().map(|v| v.0).collect::<Vec<_>>()); a.abs() > tol * s }).collect())
+}
+/// Nối các cạnh có hướng (nút đầu, nút cuối) thành vòng: tại mỗi nút rẽ trái gắt nhất; đi qua một nút hai lần thì tách vòng. back, dir: (góc, độ cong) lúc đi ngược từ nút cuối, lúc rời nút đầu; góc lệch dưới eps thì xét độ cong
+pub fn trace(nodes: usize, go: &[(usize, usize)], back: &[(f64, f64)], dir: &[(f64, f64)], eps: f64) -> Option<Vec<Vec<usize>>> {
+    let mut out: Vec<Vec<usize>> = vec![vec![]; nodes]; let mut deg = vec![0i64; nodes]; for (i, g) in go.iter().enumerate() { out[g.0].push(i); deg[g.0] += 1; deg[g.1] -= 1; } if deg.iter().any(|&d| d != 0) { return None; }
+    let mut used = vec![false; go.len()]; let mut res = vec![]; let mut pos = vec![usize::MAX; nodes];
     for s in 0..go.len() {
         if used[s] { continue; } let mut path: Vec<usize> = vec![]; let mut i = s;
         loop {
@@ -116,14 +121,14 @@ pub fn solve(rg: &[Vec<Vec<(V, Tag)>>], op: usize, first: usize, tol: f64) -> Op
             if pos[v] != usize::MAX { let c = path.split_off(pos[v]); for &k in &c { pos[go[k].0] = usize::MAX; } res.push(c); }
             if path.is_empty() { break; }
             // nhánh kế tiếp theo chiều kim đồng hồ tính từ nhánh vừa đi tới
-            let t = back[i]; let key = |k: usize| { let mut a = norm_ang(t.0 - dir[k].0); if a < 1e-6 || a > TAU - 1e-6 { a = if dir[k].1 < t.1 { 0.0 } else { TAU }; } a };
+            let t = back[i]; let key = |k: usize| { let mut a = norm_ang(t.0 - dir[k].0); if a < eps || a > TAU - eps { a = if dir[k].1 < t.1 { 0.0 } else { TAU }; } a };
             i = out[v].iter().copied().filter(|&k| !used[k]).min_by(|&a, &b| cmp(key(a), key(b)))?;
         }
     }
-    Some(res.iter().map(|c| tidy(c.iter().map(|&k| (go[k].2[0], go[k].3)).collect(), tol)).filter(|l| l.len() > 1 && { let (a, s) = crate::reg::area(&l.iter().map(|v| v.0).collect::<Vec<_>>()); a.abs() > tol * s }).collect())
+    Some(res)
 }
 /// Bỏ đỉnh thừa giữa hai đoạn thẳng hàng, hai cung liền của cùng một đường tròn (mỗi cung không quá nửa vòng)
-fn tidy(mut l: Vec<(V, Tag)>, tol: f64) -> Vec<(V, Tag)> {
+pub fn tidy(mut l: Vec<(V, Tag)>, tol: f64) -> Vec<(V, Tag)> {
     let t = tol * 0.1; let mut i = 0; let mut left = l.len();
     while left > 0 && l.len() > 2 {
         let n = l.len(); let (h, k) = ((i + n - 1) % n, (i + 1) % n); let (a, q, b) = (l[h].0, l[i].0, l[k].0); let d = sub(b.0, a.0); let c = hypot(d.x, d.y);

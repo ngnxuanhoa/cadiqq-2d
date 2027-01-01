@@ -70,9 +70,9 @@
 
   /** Diện tích có dấu của một vòng (dương: ngược chiều kim đồng hồ), tính cả các cung */
   const loopArea = (L) => {
-    let a = 0; const n = L.length;
+    let a = 0; const n = L.length, { x, y } = L[0] || { x: 0, y: 0 }; // tính quanh đỉnh đầu: toạ độ lớn không làm mất chữ số
     for (let i = 0; i < n; i++) {
-      const p = L[i], q = L[(i + 1) % n]; a += (p.x * q.y - q.x * p.y) / 2;
+      const p = L[i], q = L[(i + 1) % n]; a += ((p.x - x) * (q.y - y) - (q.x - x) * (p.y - y)) / 2;
       const b = p.b || 0; if (Math.abs(b) > 1e-12) { const th = 4 * Math.atan(Math.abs(b)); const c = Math.hypot(q.x - p.x, q.y - p.y); const r = c / (2 * Math.sin(th / 2)); a += Math.sign(b) * r * r * (th - Math.sin(th)) / 2; }
     }
     return a;
@@ -129,8 +129,12 @@
   E.hitDist = (e, p, doc) => isR(e) ? Math.min(Infinity, ...pls(e).map((q) => base.hitDist(q, p, doc))) : base.hitDist(e, p, doc);
   E.crossRect = (e, r, doc) => isR(e) ? pls(e).some((q) => base.crossRect(q, r, doc)) : base.crossRect(e, r, doc);
   E.snapPts = (e, doc) => isR(e) && (e.cu || e.af) ? merge(E.explode(e, doc).map((q) => E.snapPts(q, doc))) : isR(e) ? merge(pls(e).map((q) => base.snapPts(q, doc))) : base.snapPts(e, doc);
-  // một nắm ở tâm khung bao (AutoCAD: một nắm ở trọng tâm); kéo nắm = dời cả vùng
-  const center = (e) => { const b = E.bbox(e); return { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }; };
+  // một nắm ở trọng tâm như AutoCAD; kéo nắm = dời cả vùng
+  const ctr = new WeakMap(), center = (e) => {
+    const k = e.af ? e.af.join() : '', c = ctr.get(e.loops); if (c && c.cu === e.cu && c.k === k) return { x: c.p.x, y: c.p.y };
+    let m = null; try { m = E.regionMass([e]); } catch (z) { /* chưa nạp WebAssembly: tâm khung bao */ } const b = m && Number.isFinite(m.cx) && Number.isFinite(m.cy) ? null : E.bbox(e);
+    const p = b ? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 } : { x: m.cx, y: m.cy }; if (!b) ctr.set(e.loops, { cu: e.cu, k, p }); return { x: p.x, y: p.y };
+  };
   E.grips = (e, doc) => isR(e) ? [center(e)] : base.grips(e, doc);
   E.moveGrip = (e, i, p, doc) => { if (!isR(e)) return base.moveGrip(e, i, p, doc); const c = center(e); return E.transform(e, CAD.M.translate(p.x - c.x, p.y - c.y)); };
   E.transform = (e, m) => {
@@ -147,7 +151,7 @@
     const o = []; let run = null; for (let i = 0, k = 0; i < L.length;) { const c = L.cu[k]; if (c && c[0] === i) { if (run) { run.push({ x: L[i].x, y: L[i].y, b: 0 }); run = null; } const q = toEnt(c[2]); delete q.cw; o.push(Object.assign(q, A)); i += c[1]; k++; continue; } if (!run) o.push({ type: 'pline', closed: false, pts: run = [], ...A }); run.push(L[i]); i++; if (i === L.length) run.push({ x: L[0].x, y: L[0].y, b: 0 }); } return o;
   });
   E.explode = (e, doc) => isR(e) ? parts(e).flatMap((p) => p.type !== 'pline' ? [JSON.parse(JSON.stringify(p))] : base.explode(Object.assign(p, { lt: e.lt, lw: e.lw }), doc) || []) : base.explode(e, doc);
-  E.area = (e) => isR(e) ? areaOf(e) : base.area(e);
+  E.area = (e) => { if (isR(e)) return areaOf(e); if (e.type === 'spline' && CAD.Curves.sClosedGeom(e)) { try { const r = E.regionAs(e); if (r) return areaOf(r); } catch (z) { /* chưa nạp WebAssembly: tính theo đa giác */ } } return base.area(e); };
   E.length = (e) => isR(e) && (e.cu || e.af) ? full(e).reduce((s, L) => s + (L.cu ? exact(L)[1] : base.length({ type: 'pline', closed: true, pts: L })), 0) : isR(e) ? pls(e).reduce((s, p) => s + base.length(p), 0) : base.length(e);
   E.TYPE_NAMES.region = 'Vùng (Region)';
 
@@ -170,6 +174,25 @@
     const t = r <= 1e-9 * Math.abs(m) ? 0 : Math.atan2(-s.jxy, Math.abs(d)) / 2 * (d < 0 ? -1 : 1), k = d < 0 ? -1 : 1;
     return Object.assign(s, { ixy: -s.ixy, kx: Math.sqrt(s.ix / s.area), ky: Math.sqrt(s.iy / s.area), i1: m + k * r, i2: m - k * r, ang: t });
   };
+
+  /** Hình giới hạn bởi một đa tuyến, spline, elip, đường tròn hoặc vùng → đối tượng vùng (đường cong thật); đường hở được khép bằng đoạn thẳng nối hai đầu. null nếu không có diện tích */
+  E.regionAs = (e) => {
+    if (isR(e)) return e; if (e.af) return null; let l;
+    if (e.type === 'circle') l = E.regionLoopOf(e);
+    else if (e.type === 'pline') { l = e.pts.map((p) => ({ x: p.x, y: p.y, b: p.b || 0 })); if (!e.closed && l.length) l[l.length - 1].b = 0; l = l.filter((p, i) => !G.eq(p, l[(i + 1) % l.length], 1e-12)); }
+    else if (e.type === 'spline' || (e.type === 'ellipse' && CAD.Curves.eFull(e) && !e.tz)) {
+      const k = ofEnt(e); if (e.type === 'ellipse') { const R = build([[{ ...CAD.Curves.ePt(e, k.t0), b: 0, cv: k }]]); return R && R.length ? E.regionEnt(R) : null; }
+      const D = CAD.Curves.sDom(e), a = CAD.Curves.sPt(e, D[0]), z = CAD.Curves.sPt(e, D[1]), R = build([[{ x: a.x, y: a.y, b: 0, cv: k }, ...(G.eq(a, z, 1e-9) ? [] : [{ x: z.x, y: z.y, b: 0 }])]]); return R && R.length ? E.regionEnt(R) : null;
+    }
+    return l && l.length > 1 ? E.regionEnt([l]) : null;
+  };
+  /** Tâm hình học (trọng tâm phần bên trong) của đa tuyến kín, spline kín, vùng; null nếu hở, tự cắt (như AutoCAD) hoặc không có diện tích */
+  E.geoCenter = (e) => {
+    if (isR(e)) return center(e); const open = e.type === 'pline' ? !(e.closed || (e.pts.length > 2 && G.eq(e.pts[0], e.pts[e.pts.length - 1], 1e-9))) : e.type !== 'spline' || !CAD.Curves.sClosedGeom(e); if (open || e.ldr) return null;
+    try { if ((e.pts || e.ctrl).length <= 5000 && E.regionLoops([e]).cross) return null; const r = E.regionAs(e), m = r && E.regionMass([r]); return m && Number.isFinite(m.cx) && Number.isFinite(m.cy) ? { x: m.cx, y: m.cy } : null; } catch (z) { return null; }
+  };
+  /** Diện tích như lệnh AREA của AutoCAD: đường hở tính như khép bằng đoạn thẳng. null nếu đối tượng không có diện tích */
+  E.areaClosed = (e) => { if (e.type === 'pline' && !e.closed) return e.pts.length > 2 || e.pts.some((p) => p.b) ? E.area({ ...e, closed: true, pts: e.pts.map((p, i) => (i === e.pts.length - 1 ? { ...p, b: 0 } : p)) }) : 0; if (e.type === 'spline') { const r = E.regionAs(e); return r ? E.area(r) : null; } return E.area(e); };
 
   /** Đối tượng kín → vòng [{x, y, b}] (đa tuyến kín, tròn, elip đủ, spline kín); null nếu không kín */
   E.regionLoopOf = (e) => {

@@ -1,9 +1,10 @@
 //! Cạnh cong thật (elip, spline) của vùng: REGION, UNION, SUBTRACT, INTERSECT, BOUNDARY, MASSPROP.
 //! Vùng có hai lớp: các vòng đỉnh + độ khum (xấp xỉ bằng cung tròn, dùng để vẽ, chọn và xét quan hệ trong / ngoài), và các đường cong thật đi kèm.
-//! Phép hợp, trừ, giao làm trên lớp xấp xỉ, mỗi mảnh nhớ nó thuộc đường cong nào, từ tham số nào; sau đó đầu mút được tính lại đúng trên đường cong thật.
+//! Phép hợp, trừ, giao tính trên đường cong thật (arr.rs; vùng chỉ có đoạn thẳng, cung tròn: rbool.rs), mỗi mảnh nhớ nó thuộc đường cong nào, từ tham số nào; `finish` ghép các mảnh liền nhau và chỉnh đầu mút.
 //!
 //! Dạng vùng (vào và ra): [số vòng, từng vòng: n, n × (x y b), m, m × (đỉnh đầu, số cạnh, đường cong)]; đường cong đi theo chiều của vòng.
 //! Đường cong: [0, cx cy, ux uy, vx vy, t0, t1] = c + u·cos t + v·sin t (t0 < t1); [1, spline như spl.rs].
+use crate::arr;
 use crate::geo::*;
 use crate::rbool::{solve, Tag};
 use crate::reg::V;
@@ -16,9 +17,9 @@ const G: [(f64, f64); 4] = [(0.1834346424956498, 0.3626837833783620), (0.5255324
 impl Cv {
     fn read(r: &mut Rd) -> Option<Cv> { if r.n()? == 0.0 { Some(Cv::E { c: r.p()?, u: r.p()?, v: r.p()?, t0: r.n()?, t1: r.n()? }) } else { Some(Cv::S(r.sp()?.plain2()?)) } }
     fn put(&self, o: &mut Vec<f64>) { match self { Cv::E { c, u, v, t0, t1 } => o.extend([0.0, c.x, c.y, u.x, u.y, v.x, v.y, *t0, *t1]), Cv::S(s) => { o.push(1.0); spl::put(o, s); } } }
-    fn dom(&self) -> (f64, f64) { match self { Cv::E { t0, t1, .. } => (*t0, *t1), Cv::S(s) => s.dom() } }
-    fn at(&self, t: f64) -> P { match self { Cv::E { c, u, v, .. } => { let (a, b) = (cos(t), sin(t)); p(c.x + u.x * a + v.x * b, c.y + u.y * a + v.y * b) } Cv::S(s) => s.at(t) } }
-    fn d(&self, t: f64) -> P { match self { Cv::E { u, v, .. } => { let (a, b) = (cos(t), sin(t)); p(v.x * a - u.x * b, v.y * a - u.y * b) } Cv::S(s) => if s.w.is_none() { s.d1(t) } else { s.d012(t).1 } } }
+    pub fn dom(&self) -> (f64, f64) { match self { Cv::E { t0, t1, .. } => (*t0, *t1), Cv::S(s) => s.dom() } }
+    pub fn at(&self, t: f64) -> P { match self { Cv::E { c, u, v, .. } => { let (a, b) = (cos(t), sin(t)); p(c.x + u.x * a + v.x * b, c.y + u.y * a + v.y * b) } Cv::S(s) => s.at(t) } }
+    pub fn d(&self, t: f64) -> P { match self { Cv::E { u, v, .. } => { let (a, b) = (cos(t), sin(t)); p(v.x * a - u.x * b, v.y * a - u.y * b) } Cv::S(s) => if s.w.is_none() { s.d1(t) } else { s.d012(t).1 } } }
     fn rev(&self) -> Cv { match self { Cv::E { c, u, v, t0, t1 } => Cv::E { c: *c, u: *u, v: p(-v.x, -v.y), t0: -t1, t1: -t0 }, Cv::S(s) => Cv::S(s.rev()) } }
     fn sub(&self, a: f64, b: f64) -> Option<Cv> { match self { Cv::E { c, u, v, .. } => Some(Cv::E { c: *c, u: *u, v: *v, t0: a, t1: b }), Cv::S(s) => { let (x, y) = s.dom(); let e = (y - x) * 1e-10; if a <= x + e && b >= y - e { return Some(self.clone()); } Some(Cv::S(s.sub(a.max(x), b.min(y))?.0)) } } }
     fn closed(&self) -> bool { let (a, b) = self.dom(); match self { Cv::E { .. } => b - a >= TAU - 1e-9, _ => { let (s, e) = (self.at(a), self.at(b)); dist(s, e) <= 1e-9 * (1.0 + s.x.abs() + s.y.abs()) } } }
@@ -35,7 +36,7 @@ impl Cv {
         }
     }
     /// Các tham số chia đường (kể cả hai đầu)
-    fn grid(&self) -> Vec<f64> {
+    pub fn grid(&self) -> Vec<f64> {
         let (a, b) = self.dom(); let mut g = vec![a]; match self {
             Cv::E { u, v, .. } => { let h = TAU / 128.0; let f = 0.5 * atan2(2.0 * dot(*u, *v), dot(*u, *u) - dot(*v, *v)); let mut k = ((a - f) / h).ceil(); loop { let t = f + k * h; if t > b - h * 1e-3 { break; } if t > a + h * 1e-3 { g.push(t); } k += 1.0; } }
             Cv::S(s) => { let k = s.knots_in(a, b); let n = if s.p < 2 { 1 } else if k.len() > 64 { 6 } else { 16 }; for w in k.windows(2) { for j in 1..=n { g.push(w[0] + (w[1] - w[0]) * j as f64 / n as f64); } } g.pop(); }
@@ -43,15 +44,15 @@ impl Cv {
     }
     /// Độ khum của cung tròn qua ba điểm của đường tại a, giữa, b
     fn bulge(&self, a: f64, b: f64, q: P, z: P) -> f64 { let m = self.at((a + b) / 2.0); let (d, e) = (sub(m, q), sub(z, m)); let k = tan(atan2(cross(d, e), dot(d, e)) / 2.0); if k.abs() < 1e-10 { 0.0 } else { k } }
-    fn boxed(&self) -> [f64; 4] { let mut b = NOBOX; for t in self.grid() { grow(&mut b, self.at(t)); } let m = (b[2] - b[0]).max(b[3] - b[1]) * 0.02 + 1e-9; [b[0] - m, b[1] - m, b[2] + m, b[3] + m] }
+    pub fn boxed(&self) -> [f64; 4] { let mut b = NOBOX; for t in self.grid() { grow(&mut b, self.at(t)); } let m = (b[2] - b[0]).max(b[3] - b[1]) * 0.02 + 1e-9; [b[0] - m, b[1] - m, b[2] + m, b[3] + m] }
 }
-const NOBOX: [f64; 4] = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-fn grow(b: &mut [f64; 4], q: P) { *b = [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]; }
-fn has(b: &[f64; 4], q: P) -> bool { q.x >= b[0] && q.x <= b[2] && q.y >= b[1] && q.y <= b[3] }
+pub const NOBOX: [f64; 4] = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+pub fn grow(b: &mut [f64; 4], q: P) { *b = [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)]; }
+pub fn has(b: &[f64; 4], q: P) -> bool { q.x >= b[0] && q.x <= b[2] && q.y >= b[1] && q.y <= b[3] }
 
 /// Một cạnh: điểm đầu, độ khum (đoạn thẳng, cung tròn) hoặc đường cong thật
 #[derive(Clone)]
-pub struct Ed { p: P, b: f64, cv: Option<Cv> }
+pub struct Ed { pub p: P, pub b: f64, pub cv: Option<Cv> }
 type Reg = Vec<Vec<Ed>>;
 fn read(r: &mut Rd) -> Option<Reg> {
     let m = r.n()? as usize; let mut o = vec![];
@@ -99,54 +100,6 @@ pub fn mass(inp: &[f64], out: &mut Vec<f64>) {
     out.clear(); let Some(g) = read(&mut Rd(inp, 0)) else { return }; let Some(q) = g.iter().flatten().next().map(|e| e.p) else { return }; let b = sums(&g, q).2; let o = p((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0); let (m, len, b) = sums(&g, o);
     let a = m[0]; let (gx, gy) = (m[1] / a, m[2] / a); let (ix, iy, xy) = (m[3] - a * gy * gy, m[4] - a * gx * gx, m[5] - a * gx * gy); let (cx, cy) = (gx + o.x, gy + o.y);
     out.extend([a, len, b[0], b[1], b[2], b[3], cx, cy, ix + a * cy * cy, iy + a * cx * cx, xy + a * cx * cy, ix, iy, xy]);
-}
-
-/// Dãy điểm chia của một đường cong để dựng lớp xấp xỉ: (tham số, điểm, độ khum tới điểm sau)
-type Pts = Vec<(f64, P, f64)>;
-/// Mỗi đường được chia thêm tại đỉnh của các cạnh khác nằm trên nó; khúc trùng với đường trước dùng đúng các điểm của đường trước
-fn layout(cv: &[Cv], verts: &[P], tol: f64) -> Vec<Pts> {
-    let bx: Vec<[f64; 4]> = cv.iter().map(|c| c.boxed()).collect(); let on = |i: usize, q: P| -> Option<f64> { if !has(&bx[i], q) { return None; } let t = cv[i].param(q); if dist(cv[i].at(t), q) <= tol { Some(t) } else { None } };
-    let mut done: Vec<Pts> = vec![];
-    for (i, c) in cv.iter().enumerate() {
-        let (a, b) = c.dom(); let e = (b - a) * 1e-9; let mut k: Vec<(f64, P)> = verts.iter().filter_map(|&q| on(i, q).filter(|&t| t > a + e && t < b - e && dist(q, c.at(a)) > tol && dist(q, c.at(b)) > tol).map(|t| (t, q))).collect(); k.sort_by(|x, y| cmp(x.0, y.0)); k.dedup_by(|x, y| dist(x.1, y.1) <= tol && x.0 - y.0 < (b - a) * 0.01);
-        k.insert(0, (a, c.at(a))); k.push((b, c.at(b))); let g = c.grid(); let mut o: Pts = vec![];
-        for w in k.windows(2) {
-            let ((s, x), (t, y)) = (w[0], w[1]); let u = |f: f64| c.at(s + (t - s) * f);
-            let twin = (0..i).find_map(|j| { let d = &done[j]; let r: Vec<f64> = [0.25, 0.5, 0.75].iter().map_while(|&f| on(j, u(f))).collect(); if r.len() < 3 || on(j, x).is_none() || on(j, y).is_none() { return None; }
-                let near = |q: P, r: f64| (0..d.len()).filter(|&z| dist(d[z].1, q) <= tol * 4.0).min_by(|&m, &n| cmp((d[m].0 - r).abs(), (d[n].0 - r).abs())); let (m, n) = (near(x, r[0])?, near(y, r[2])?); let fw = r[0] < r[2]; if m == n || (m < n) != fw || (r[1] - r[0]) * (r[2] - r[1]) <= 0.0 { return None; } Some((j, m, n)) });
-            if let Some((j, m, n)) = twin {
-                let d = &done[j]; let ix: Vec<usize> = if m < n { (m..=n).collect() } else { (n..=m).rev().collect() }; for (z, &q) in ix[..ix.len() - 1].iter().enumerate() { let pt = d[q].1; let tt = if z == 0 { s } else { c.param(pt) }; o.push((tt, pt, if m < n { d[q].2 } else { -d[q - 1].2 })); }
-            } else {
-                let h = (t - s) * 1e-3; let mut f: Vec<f64> = g.iter().copied().filter(|&r| r > s + h && r < t - h).collect();
-                // gần đỉnh chia nhỏ dần: cạnh khác tiếp tuyến tại đỉnh thì lớp xấp xỉ không lấn qua nó
-                let (l, r) = (f.first().map_or(t, |x| *x) - s, t - f.last().map_or(s, |x| *x)); for k in [4.0, 16.0, 64.0] { f.extend([s + l / k, t - r / k]); } f.sort_by(|a, b| cmp(*a, *b));
-                let mut v = vec![(s, x)]; v.extend(f.iter().map(|&r| (r, c.at(r)))); v.push((t, y)); for w in v.windows(2) { o.push((w[0].0, w[0].1, c.bulge(w[0].0, w[1].0, w[0].1, w[1].1))); }
-            }
-        }
-        o.push((b, c.at(b), 0.0)); done.push(o);
-    } done
-}
-
-/// Chỗ mỗi đường cong tiếp xúc với cạnh khác (đoạn, cung, đường cong) mà không cắt qua: cần là điểm chia, nếu không hai lớp xấp xỉ cắt nhau thành mảnh vụn
-fn touches(all: &[(P, P, f64, Option<usize>)], cv: &[Cv], tol: f64) -> Vec<P> {
-    let mut o = vec![]; let bx: Vec<[f64; 4]> = cv.iter().map(|c| c.boxed()).collect();
-    for (i, c) in cv.iter().enumerate() {
-        let g = c.grid(); let pt: Vec<P> = g.iter().map(|&t| c.at(t)).collect(); let wide = pt.windows(2).map(|w| dist(w[0], w[1])).fold(0.0, f64::max);
-        for (a, b, k, j) in all {
-            if matches!(j, Some(j) if *j <= i) { continue; } let arc = if j.is_none() && k.abs() > 1e-12 { Some(bulge_arc(*a, *b, *k).0) } else { None };
-            // điểm gần nhất trên đường kia và hướng của nó ở đó
-            let foot = |q: P| -> Option<(P, P)> { Some(match (j, arc) { (Some(j), _) => { let u = cv[*j].param(q); (cv[*j].at(u), cv[*j].d(u)) } (_, Some(z)) => { let (d, r) = (sub(q, z), dist(*a, z)); let l = hypot(d.x, d.y); if l == 0.0 { return None; } (p(z.x + d.x * r / l, z.y + d.y * r / l), p(-d.y, d.x)) } _ => { let d = sub(*b, *a); (lerp(*a, *b, dot(sub(q, *a), d) / dot(d, d).max(1e-300)), d) } }) };
-            let mut w = NOBOX; if let Some(j) = j { w = bx[*j]; } else { grow(&mut w, *a); grow(&mut w, *b); if k.abs() > 1e-12 { let h = dist(*a, *b) * (1.0 + k.abs()); w = [w[0] - h, w[1] - h, w[2] + h, w[3] + h]; } } w = [w[0] - wide, w[1] - wide, w[2] + wide, w[3] + wide];
-            let f = |t: f64, q: P| -> Option<(f64, f64)> { if !has(&w, q) { return None; } let (z, d) = foot(q)?; let h = dist(z, q); if h > wide { return None; } Some((cross(c.d(t), d), h)) }; let mut last: Option<(f64, f64)> = None;
-            for n in 0..g.len() {
-                let now = f(g[n], pt[n]); if let (Some((u, h0)), Some((v, h1))) = (last, now) { if (u > 0.0) != (v > 0.0) {
-                    // khúc trùng hẳn nhau: hướng luôn song song, dấu chỉ là sai số làm tròn
-                    if h0 <= tol && h1 <= tol { let m = (g[n - 1] + g[n]) / 2.0; if f(m, c.at(m)).is_some_and(|v| v.1 <= tol) { last = now; continue; } }
-                    let (mut s, mut t) = (g[n - 1], g[n]); for _ in 0..60 { let m = (s + t) / 2.0; match f(m, c.at(m)) { Some((x, _)) if (x > 0.0) == (u > 0.0) => s = m, Some(_) => t = m, None => break } } let q = c.at((s + t) / 2.0); if f(s, q).is_some_and(|v| v.1 <= tol) { o.push(q); }
-                } } last = now;
-            }
-        }
-    } o
 }
 
 /// Mảnh của một vòng sau khi gom: đường mang nó, tham số hai đầu (theo chiều đi; r: ngược chiều đường cong)
@@ -199,10 +152,8 @@ fn worth(l: &[Ed], tol: f64) -> bool { if l.is_empty() { return false; } let (m,
 pub fn boolean(inp: &[f64], out: &mut Vec<f64>) { out.clear(); match bool0(inp) { Some(g) => { out.push(1.0); put(out, &g); } None => out.push(0.0) } }
 fn bool0(inp: &[f64]) -> Option<Reg> {
     let mut r = Rd(inp, 0); let (op, first, n) = (r.n()? as usize, r.n()? as usize, r.n()? as usize); let rg: Vec<Reg> = (0..n).map(|_| read(&mut r)).collect::<Option<_>>()?; let tol = (size(&rg)? * 1e-12).max(1e-7);
-    let cv: Vec<Cv> = rg.iter().flatten().flatten().filter_map(|e| e.cv.clone()).collect(); let mut verts: Vec<P> = vec![];
-    if !cv.is_empty() { let mut n = 0; let all: Vec<(P, P, f64, Option<usize>)> = rg.iter().flatten().flat_map(|l| (0..l.len()).map(move |i| (&l[i], l[(i + 1) % l.len()].p))).map(|(e, z)| (e.p, z, e.b, e.cv.as_ref().map(|_| { n += 1; n - 1 }))).collect(); verts.extend(all.iter().map(|e| e.0)); verts.extend(touches(&all, &cv, tol * 10.0)); } let lay = layout(&cv, &verts, tol * 10.0); let mut id = 0;
-    let flat: Vec<Vec<Vec<(V, Tag)>>> = rg.iter().map(|g| g.iter().map(|l| { let mut o = vec![]; for e in l { if e.cv.is_none() { o.push(((e.p, e.b), Tag::default())); continue; } let d = &lay[id]; id += 1; for (i, w) in d.windows(2).enumerate() { o.push(((if i == 0 { e.p } else { w[0].1 }, w[0].2), Tag { id, a: w[0].0, b: w[1].0 })); } } o }).collect()).collect();
-    for k in [1.0, 10.0, 0.1, 100.0] { let t = tol * k; if let Some(r) = solve(&flat, op, first, t) { if let Some(g) = r.iter().map(|l| finish(l, &cv, t)).collect::<Option<Reg>>() { return Some(g.into_iter().filter(|l| worth(l, t)).collect()); } } } None
+    let cv: Vec<Cv> = rg.iter().flatten().flatten().filter_map(|e| e.cv.clone()).collect(); let flat: Vec<Vec<Vec<(V, Tag)>>> = if cv.is_empty() { rg.iter().map(|g| g.iter().map(|l| l.iter().map(|e| ((e.p, e.b), Tag::default())).collect()).collect()).collect() } else { vec![] };
+    for k in [1.0, 10.0, 0.1, 100.0] { let t = tol * k; let r = if cv.is_empty() { solve(&flat, op, first, t) } else { arr::solve(&rg, &cv, op, first, t) }; if let Some(g) = r.and_then(|r| r.iter().map(|l| finish(l, &cv, t)).collect::<Option<Reg>>()) { return Some(g.into_iter().filter(|l| worth(l, t)).collect()); } } None
 }
 /// Vòng xấp xỉ (chia điểm trên các đường cong đã biết) → vòng cạnh thật. Nhập: [số đường cong, từng đường, vùng, từng vòng: n × (1: cạnh không nằm trên nét nào khác)].
 /// Giao điểm dò được nằm trên dây cung chứ không đúng trên đường cong, nên cạnh không thuộc nét khác được nhận với dung sai rộng; đầu mút tính lại sau

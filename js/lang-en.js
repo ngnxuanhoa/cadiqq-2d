@@ -1834,6 +1834,9 @@
     'Nhập tên kiểu vào ô bên trái': 'Type a style name in the box on the left', 'Tên kiểu không hợp lệ': 'Invalid style name', 'Đã có kiểu chữ này': 'This text style already exists',
     'Đổi tên kiểu đang chọn thành tên ở ô bên trái; chữ đang dùng kiểu đổi theo': 'Rename the selected style to the name on the left; text using it follows', 'Xoá kiểu đang chọn': 'Delete the selected style',
     'Không xoá được: kiểu Standard, kiểu hiện hành, kiểu của tham chiếu ngoài hoặc kiểu đang có đối tượng dùng': 'Cannot be deleted: the Standard style, the current style, a style from an external reference or a style in use',
+    'Tâm hình học (Geometric Center)': 'Geometric Center', 'Tâm hình học': 'Geometric center', 'Trọng tâm X': 'Centroid X', 'Trọng tâm Y': 'Centroid Y',
+    '(CỘNG) Điểm góc thứ nhất (Enter: xong)': '(ADD) First corner point (Enter: done)', '(TRỪ) Điểm góc thứ nhất (Enter: xong)': '(SUBTRACT) First corner point (Enter: done)', '(CỘNG) Chọn đối tượng (Enter: xong):': '(ADD) Select an object (Enter: done):', '(TRỪ) Chọn đối tượng (Enter: xong):': '(SUBTRACT) Select an object (Enter: done):',
+    'Tổng diện tích = {}': 'Total area = {}', 'Đối tượng này không có diện tích.': 'This object has no area.',
     'Áp dụng cho chữ một dòng và thuộc tính tạo mới; chữ nhiều dòng luôn hiện thường': 'Applies to new single-line text and attributes; multiline text is always shown normally',
   };
 })(globalThis.CAD = globalThis.CAD || {});
