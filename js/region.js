@@ -101,9 +101,9 @@
       s = { area: a, len: s.len + q.len, minx: Math.min(s.minx, q.minx), miny: Math.min(s.miny, q.miny), maxx: Math.max(s.maxx, q.maxx), maxy: Math.max(s.maxy, q.maxy), sx: s.sx + q.sx, sy: s.sy + q.sy, ix: s.ix + q.ix, iy: s.iy + q.iy, ixy: s.ixy + q.ixy, cx, cy, jx: f[0] + g[0], jy: f[1] + g[1], jxy: f[2] + g[2] };
     }
     if (!s) return null; const d = (s.jx - s.jy) / 2, r = Math.hypot(d, s.jxy), m = (s.jx + s.jy) / 2;
-    // trục chính: I ứng với hướng gần trục X hơn như AutoCAD
+    // mô men tích: −∫xy dA như AutoCAD in ra. Trục chính: I ứng với hướng gần trục X hơn như AutoCAD
     const t = r <= 1e-9 * Math.abs(m) ? 0 : Math.atan2(-s.jxy, Math.abs(d)) / 2 * (d < 0 ? -1 : 1), k = d < 0 ? -1 : 1;
-    return Object.assign(s, { kx: Math.sqrt(s.ix / s.area), ky: Math.sqrt(s.iy / s.area), i1: m + k * r, i2: m - k * r, ang: t });
+    return Object.assign(s, { ixy: -s.ixy, kx: Math.sqrt(s.ix / s.area), ky: Math.sqrt(s.iy / s.area), i1: m + k * r, i2: m - k * r, ang: t });
   };
 
   /** Đối tượng kín → vòng [{x, y, b}] (đa tuyến kín, tròn, elip đủ, spline kín); null nếu không kín */

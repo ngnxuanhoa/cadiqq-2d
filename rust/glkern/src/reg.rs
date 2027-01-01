@@ -1,7 +1,7 @@
 //! REGION: ghép các đường hở chạm đầu nhau (đoạn, cung, đa tuyến, cung elip, spline đã chia điểm) thành vòng kín, như AutoCAD.
 //! Nhập: [dung sai, số đường, rồi từng đường: n, n × (x y b)]. Đường tự khép kín có điểm cuối trùng điểm đầu.
 //! Xuất: [số vòng, rồi từng vòng: số đường, các đường, n, n × (x y b)]; n = 0: vòng tự cắt, không dùng được.
-//! Các đường tạo thành đồ thị phẳng, mỗi mặt kín nhỏ nhất là một vòng. Đường cụt và đường nối hai cụm bị bỏ qua. Nét cắt nhau ở giữa không được tách.
+//! Các đường tạo thành đồ thị phẳng, mỗi mặt kín nhỏ nhất là một vòng, thêm đường bao ngoài của cụm nếu cụm có nhiều mặt (đối chiếu AutoCAD 2026). Nét trùng nhau chỉ dùng một. Đường cụt và đường nối hai cụm bị bỏ qua. Nét cắt nhau ở giữa không được tách.
 use crate::geo::*;
 
 pub type V = (P, f64);
@@ -61,7 +61,11 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
     // nửa cạnh h rời nút của nó; h ^ 1 là chiều ngược lại
     let half: Vec<Vec<V>> = (0..2 * m).map(|h| if h % 2 == 0 { e[h / 2].clone() } else { rev(&e[h / 2]) }).collect();
     let dir: Vec<(f64, f64)> = half.iter().map(|l| if l.len() > 1 { leave(l[0], l[1].0) } else { (0.0, 0.0) }).collect();
-    let mut at: Vec<Vec<usize>> = vec![vec![]; 2 * m]; for &h in &o { let r = root(&mut up, h); at[r].push(h); }
+    let node: Vec<usize> = (0..2 * m).map(|h| root(&mut up, h)).collect(); let mut at: Vec<Vec<usize>> = vec![vec![]; 2 * m];
+    for k in 0..m { // nét trùng hẳn một nét trước nó: bỏ
+        if !live[k] { continue; } let (a, b) = (node[2 * k], node[2 * k + 1]); let same = |h: usize| { let (x, y) = (&half[h], &half[2 * k]); node[h ^ 1] == b && x.len() == y.len() && (0..x.len()).all(|i| dist(x[i].0, y[i].0) <= 2.0 * tol && (i + 1 == x.len() || (x[i].1 - y[i].1).abs() * dist(y[i].0, y[i + 1].0) <= 4.0 * tol)) };
+        if at[a].iter().any(|&h| same(h)) { live[k] = false; } else { at[a].push(2 * k); at[b].push(2 * k + 1); }
+    }
     for l in at.iter_mut() { // ngược chiều kim đồng hồ; cùng hướng (tiếp tuyến nhau) thì theo độ cong
         l.sort_by(|&a, &b| cmp(dir[a].0, dir[b].0)); let mut s = 0; for k in 1..=l.len() { if k == l.len() || dir[l[k]].0 - dir[l[k - 1]].0 > 1e-6 { l[s..k].sort_by(|&a, &b| cmp(dir[a].1, dir[b].1)); s = k; } }
     }
@@ -72,10 +76,17 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
         let mut cut = false; for k in 0..m { if live[k] && of[2 * k] == of[2 * k + 1] { live[k] = false; cut = true; } } // hai bên cùng một mặt: đường cụt hoặc cầu nối
         if !cut { break f; }
     };
+    // mỗi mặt, kể cả mặt ngoài của cụm, tách thành vòng đơn tại nút đi qua hai lần; vòng trùng nhau chỉ lấy một
+    let mut seen = std::collections::HashSet::new(); let mut pos = vec![usize::MAX; 2 * m]; let mut loops: Vec<Vec<usize>> = vec![];
     for f in faces {
+        let mut path: Vec<usize> = vec![];
+        for h in f { pos[node[h]] = path.len(); path.push(h); let v = node[h ^ 1]; if pos[v] != usize::MAX { let c = path.split_off(pos[v]); for &k in &c { pos[node[k]] = usize::MAX; } loops.push(c); } }
+    }
+    for f in loops {
+        let mut id: Vec<usize> = f.iter().map(|h| h / 2).collect(); id.sort(); if !seen.insert(id.clone()) { continue; }
         let l: Vec<V> = f.iter().flat_map(|&h| half[h][..half[h].len() - 1].iter().copied()).collect(); if l.len() < 2 { continue; }
-        let bad = crosses(&l, tol); let (a, s) = area(&l); if a <= tol * s && !(bad && a.abs() <= tol * s) { continue; } // âm: mặt ngoài của cụm
-        out[0] += 1.0; out.push(f.len() as f64); let mut id: Vec<usize> = f.iter().map(|h| h / 2).collect(); id.sort(); out.extend(id.iter().map(|&k| k as f64));
+        let bad = crosses(&l, tol); let (a, s) = area(&l); if a.abs() <= tol * s && !bad { continue; } let l = if a < 0.0 { let n = l.len(); let mut c = l.clone(); c.push((l[0].0, 0.0)); let mut r = rev(&c); r.truncate(n); r } else { l };
+        out[0] += 1.0; out.push(id.len() as f64); out.extend(id.iter().map(|&k| k as f64));
         if bad { out.push(0.0); } else { out.push(l.len() as f64); for v in l { out.extend([v.0.x, v.0.y, v.1]); } }
     }
 }
