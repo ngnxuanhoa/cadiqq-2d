@@ -1552,7 +1552,7 @@
     const ctx = { r, visKeep: visKeep.size ? visKeep : null, visOff: new Set(), doc, blocks: r.blocks, unsupported: r.unsupported, styles: r.styles || {}, depth: 0, acisSrc, usedByHatch: new Set(), dimtxt: r.header && r.header.$DIMTXT ? pf(r.header.$DIMTXT[40]) || 2.5 : 2.5 };
     for (const o of r.tblObjs || []) if (o.type === 'STYLE') { const g = (pi(gv(o, 71, '0')) || 0) & 6; if (g) (ctx.sgen = ctx.sgen || new Map()).set((gv(o, 2, '') || '').trim().toUpperCase(), g); } // kiểu chữ soi gương, lộn ngược
     { const dn = (r.tblObjs || []).filter((o) => o.type === 'DIMSTYLE').map((o) => (gv(o, 2, '') || '').trim()).filter(Boolean); if (dn.length > 1) ctx.dimNames = new Map(dn.map((n) => [n.toUpperCase(), n])); }
-    for (const q of r.tblObjs || []) if (q.type === 'PDFDEFINITION') (ctx.pdfs = ctx.pdfs || new Map()).set(String(gv(q, 5, '')).trim().toUpperCase(), { path: String(gv(q, 1, '')).trim(), pg: String(gv(q, 2, '1')).trim() || '1' });
+    for (const q of r.tblObjs || []) if (q.type === 'PDFDEFINITION') (ctx.pdfs = ctx.pdfs || new Map()).set(String(gv(q, 5, '')).trim().toUpperCase(), { path: String(gv(q, 1, '')).trim(), pg: String(gv(q, 2, '1')).trim() || '1', ul: q.g.some((x) => x[0] === 1000 && String(x[1]).trim().toUpperCase() === 'NOLOAD') });
     for (const q of r.tblObjs || []) if (q.type === 'IMAGEDEF' && CAD.Image) (ctx.imgs = ctx.imgs || new Map()).set(String(gv(q, 5, '')).trim().toUpperCase(), CAD.Image.defOf(q.g));
     if (r.entities.some((x) => x.type === 'LEADER') || Object.values(r.blocks).some((b) => b && b.entities && b.entities.some((x) => x.type === 'LEADER'))) ctx.annE = new Map();
     try { ctx.clips = readClips(r.dynObjs); } catch (err) { console.warn('XCLIP:', err); }

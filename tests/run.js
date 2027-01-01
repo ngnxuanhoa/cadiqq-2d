@@ -5,7 +5,7 @@ const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performanc
 for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
-const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  ✗', msg); } };
+const ok = (c, msg) => { if (typeof c === 'string' && typeof msg !== 'string') [c, msg] = [msg, c]; /* viết ngược thứ tự thì vẫn kiểm điều kiện */ if (c) pass++; else { fail++; console.log('  ✗', msg); } };
 /** Bộ ghi DXF 2018 bản JS cũ (backup/js/dxf2018.js), chỉ để đối chiếu */
 let oldX = null; const oldDxf = () => { if (!oldX) { const box = { CAD: Object.assign(Object.create(CAD), { DXF: Object.assign({}, CAD.DXF) }) }; new Function('globalThis', fs.readFileSync(path.join(__dirname, '../backup/js/dxf2018.js'), 'utf8'))(box); oldX = box.CAD.DXF; } return oldX; };
 /** Ghi DWG hoàn toàn bằng bản JS cũ (dựng băng: backup/js/dxf2018.js, mã hoá: backup/js/dwgw-js.js) */
@@ -4307,8 +4307,8 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     let rt = 0; const MT = T({ text: 'AB\nCD', p: { x: 1, y: 2 }, rot: 0.7, va: 3, style: 'S1', mt: { s: '\\W0.9;AB\\PCD', w: 30, h: 2 }, wf: 0.9 });
     for (const s of [...d.blocks.KT.ents, MT]) for (const [a, b, r] of [[3, 1, 0.3], [0.5, 2, 1.2], [-2, 0.6, 0.1]]) { const m = B.insMatrix(I(a, b, r), d.blocks.KT), w = CAD.Curves.affineRT(E.clone(s), m), q = CAD.Curves.affineRT(E.clone(w), B.minv(m), true); if (!w.sk && s.rot) rt++; if (q.sk || Math.abs(q.h - s.h) > 1e-9 || q.wf !== s.wf || q.ob !== s.ob || G.dist(q.p, s.p) > 1e-9 || (s.mt && Math.abs(q.mt.w - 30) > 1e-9) || Math.abs(Math.sin((q.rot - s.rot) * (a * b > 0 ? 0.5 : 1))) > 1e-9) rt++; }
     ok('chữ phóng lệch: REFEDIT đi và về giữ nguyên chữ', rt === 0, rt);
-    { const m = B.insMatrix(I(3, 1, 0), d.blocks.KT), n = CAD.Curves.affineRT(T({ text: 'moi', p: { x: 5, y: 5 }, rot: 0.5 }), B.minv(m), true), w = E.transform(E.clone(n), m), c = E.textCorners(w), c0 = E.textCorners(T({ text: 'moi', p: { x: 5, y: 5 }, rot: 0.5 }));
-      ok('chữ mới viết khi REFEDIT phóng lệch: lưu vào khối rồi hiện lại đúng hình', !n.sk && n.ob && c.every((q, i) => G.dist(q, c0[i]) < 1e-6 || i > 1) && Math.abs(CAD.MText.parts(w, d) ? CAD.MText.parts(w, d).texts[0].ob : 0) < 1e-6); }
+    { const m = B.insMatrix(I(3, 1, 0), d.blocks.KT), n = CAD.Curves.affineRT(T({ text: 'moi', p: { x: 5, y: 5 }, rot: 0.5 }), B.minv(m), true), w = E.transform(E.clone(n), m), c = E.textBox(w), c0 = E.textCorners(T({ text: 'moi', p: { x: 5, y: 5 }, rot: 0.5 }));
+      ok('chữ mới viết khi REFEDIT phóng lệch: lưu vào khối rồi hiện lại đúng hình', !n.sk && n.ob && c.every((q, i) => G.dist(q, c0[i]) < 1e-6) && Math.abs(CAD.MText.parts(w, d) ? CAD.MText.parts(w, d).texts[0].ob : 0) < 1e-6); }
     // thuộc tính: ATTRIB như AutoCAD, đọc lại không sinh cỡ chữ riêng
     d.blocks.KA = { name: 'KA', base: { x: 0, y: 0 }, ents: [['TA', 0, 0, 1, 0, 0, 0], ['TB', 10, 0.5, 1, 0, 0, 0], ['TC', 20, 0.5, 0.8, 0.2, 1, 3]].map(([tag, X, rot, wf, ob, ha, va]) => ({ type: 'attdef', tag, prompt: tag, def: tag, p: { x: X, y: 0 }, h: 2, rot, wf, ob: G.deg(ob), ha, va, layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 })) };
     const ia = Object.assign(I(3, 1, 0), { name: 'KA', atts: { TA: 'TA', TB: 'TB', TC: 'TC' } }), A = B.attribs(ia, d).map((q) => q.t);
@@ -6805,7 +6805,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
   // 1.6.128: lớp trong PDF gắn ngoài (ULAYERS), mặt nạ mờ, bắt điểm vào cung và đường cong của PDF
   {
   pendingAsync.push(async () => {
-    console.log('— 1.6.128: lớp, mặt nạ mờ, nét cong của PDF');
+    console.log('— 1.6.128: lớp, mặt nạ mờ, nét cong của PDF'); const yes = (m, c) => ok(c, m);
     const I = CAD.Image, near = (a, b, t = 1e-4) => Math.abs(a - b) <= t, u16 = (s) => 'FEFF' + [...s].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
     const st = (d, s) => `<<${d}/Length ${s.length}>>stream\n${s}\nendstream`, K = 0.5522847498 * 50;
     const pdf = (c, more = [], res = '') => {
@@ -6814,75 +6814,86 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     };
     const cir = `150 100 m 150 ${100 + K} ${100 + K} 150 100 150 c ${100 - K} 150 50 ${100 + K} 50 100 c 50 ${100 - K} ${100 - K} 50 100 50 c ${100 + K} 50 150 ${100 - K} 150 100 c S`;
     const u = pdf(`1 0 0 RG /OC /A BDC 10 10 m 200 10 l S EMC 0 0 1 RG /OC /B BDC ${cir} EMC 0 1 0 RG /OC /C BDC 300 20 40 40 re S EMC 0 G 220 100 m 240 180 300 60 340 150 c S`);
-    const inf = await CAD.Media.pdf.open('l', u); ok('Danh sách lớp: tên tiếng Việt, lớp tắt sẵn', JSON.stringify(inf.lay) === JSON.stringify([{ n: 'Tường', on: true }, { n: 'Dim', on: true }, { n: 'Grid', on: false }]));
+    const inf = await CAD.Media.pdf.open('l', u); yes('Danh sách lớp: tên tiếng Việt, lớp tắt sẵn', JSON.stringify(inf.lay) === JSON.stringify([{ n: 'Tường', on: true }, { n: 'Dim', on: true }, { n: 'Grid', on: false }]));
     const cols = (l) => { const s = CAD.Media.pdf.svg(u, 0, 'q', {}, l); return ['#ff0000', '#0000ff', '#00ff00', '#000000'].map((c) => (s.includes(c) ? 1 : 0)).join(''); };
-    ok('Vẽ theo lớp: mặc định, tắt một lớp, bật lớp tắt sẵn', cols('') === '1101' && cols('0Tường') === '0101' && cols('0Dim\n1Grid') === '1011' && cols('0dim') === '1101');
+    yes('Vẽ theo lớp: mặc định, tắt một lớp, bật lớp tắt sẵn', cols('') === '1101' && cols('0Tường') === '0101' && cols('0Dim\n1Grid') === '1011' && cols('0dim') === '1101');
     // chọn lớp trên đối tượng, ghi rồi đọc lại
     const d = new CAD.Doc(); CAD.curDoc = d; const mk = (x, o) => Object.assign({ type: 'image', p: { x, y: 5 }, u: { x: 1 / 72, y: 0 }, v: { x: 0, y: 1 / 72 }, px: { x: 360, y: 216 }, path: 'lop.pdf', pg: '1', fl: 9, ct: 100, fd: 0, layer: '0' }, o); d.add(mk(0)); d.add(mk(10)); d.add(mk(20, { lo: ['Lớp lạ'] }));
     await I.put('lop.pdf', d, { data: u, name: 'lop.pdf' }); const [e0, e1, e2] = d.model; I.setLayers(e1, d, new Set(['Dim', 'Grid'])); I.setLayers(e2, d, new Set(['Tường', 'Dim']));
-    ok('Chọn lớp: chỉ ghi phần khác mặc định, tên lạ giữ nguyên', !e0.lo && !e0.ln && e1.lo.join() === 'Tường' && e1.ln.join() === 'Grid' && e2.lo.join() === 'Lớp lạ' && !e2.ln && I.layers(e1, d).map((l) => +l.on).join('') === '011');
-    { const q = I.setLayers(Object.assign({}, e1), d, new Set(['Tường', 'Dim'])); ok('Trả về mặc định thì không còn gì ghi riêng', !('lo' in q) && !('ln' in q)); }
+    yes('Chọn lớp: chỉ ghi phần khác mặc định, tên lạ giữ nguyên', !e0.lo && !e0.ln && e1.lo.join() === 'Tường' && e1.ln.join() === 'Grid' && e2.lo.join() === 'Lớp lạ' && !e2.ln && I.layers(e1, d).map((l) => +l.on).join('') === '011');
+    { const q = I.setLayers(Object.assign({}, e1), d, new Set(['Tường', 'Dim'])); yes('Trả về mặc định thì không còn gì ghi riêng', !('lo' in q) && !('ln' in q)); }
     const sg = (z) => JSON.stringify(z.model.map((e) => [e.lo || 0, e.ln || 0])), want = sg(d), back = (x) => { const z = new CAD.Doc(); CAD.curDoc = z; CAD.DXF.load(z, x); return z; };
-    for (const v of ['AC1032', 'AC1024', 'AC1018', 'AC1015']) { const x = CAD.DWG.write(d, { version: v }); ok(`DWG ${v}: giữ lớp đang tắt, bật`, sg(back(x)) === want); CAD.curDoc = d; }
-    { const t = CAD.DXF.save2018(d); ok('DXF: ghi tên lớp tắt như AutoCAD', sg(back(t)) === want && /AdeskUnderlayLayerOverrideData\r?\n1000\r?\nT/.test(t)); CAD.curDoc = d; }
+    for (const v of ['AC1032', 'AC1024', 'AC1018', 'AC1015']) { const x = CAD.DWG.write(d, { version: v }); yes(`DWG ${v}: giữ lớp đang tắt, bật`, sg(back(x)) === want); CAD.curDoc = d; }
+    { const t = CAD.DXF.save2018(d); yes('DXF: ghi tên lớp tắt như AutoCAD', sg(back(t)) === want && /AdeskUnderlayLayerOverrideData\r?\n1000\r?\nT/.test(t)); CAD.curDoc = d; }
     // bắt điểm
-    const s = await CAD.Media.pdf.segs('l', u, 0, ''); ok('Hình cho bắt điểm: đoạn thẳng, đường tròn ghép từ bốn cung, đường cong', s[0].length === 4 && s[1].length === 5 && near(s[1][0], 100, 0.02) && near(s[1][1], 100, 0.02) && near(s[1][2], 50, 0.02) && near(s[1][4], 2 * Math.PI) && s[2].length === 8);
+    const s = await CAD.Media.pdf.segs('l', u, 0, ''); yes('Hình cho bắt điểm: đoạn thẳng, đường tròn ghép từ bốn cung, đường cong', s[0].length === 4 && s[1].length === 5 && near(s[1][0], 100, 0.02) && near(s[1][1], 100, 0.02) && near(s[1][2], 50, 0.02) && near(s[1][4], 2 * Math.PI) && s[2].length === 8);
     const at = async (e, x, y, r = 0.05) => { const b = { minx: x - r, miny: y - r, maxx: x + r, maxy: y + r }; I.pdfNear(e, b, d); await new Promise((f) => setTimeout(f, 0)); return I.pdfNear(e, b, d); };
-    { const L = await at(e0, 150 / 72, 5 + 100 / 72); ok('Đường tròn trên bản vẽ: đúng tâm, bán kính', L.length === 1 && L[0].type === 'circle' && near(L[0].c.x, 100 / 72, 1e-3) && near(L[0].r, 50 / 72, 1e-3)); }
-    { const e = mk(40, { u: { x: 2 / 72, y: 0 } }); const L = await at(e, 40 + 300 / 72, 5 + 100 / 72); ok('Tỉ lệ X khác Y: thành elip', L.length === 1 && L[0].type === 'ellipse' && near(L[0].ratio, 0.5, 1e-3)); }
-    { const L = await at(e0, 220 / 72, 5 + 100 / 72); ok('Đường cong: hai đầu đúng chỗ', L.length === 1 && L[0].type === 'spline' && E.snapPts(L[0], d).end.some((p) => near(p.x, 220 / 72) && near(p.y, 5 + 100 / 72))); }
-    ok('Lớp đang tắt không bắt được điểm', !(await at(e1, 10 + 100 / 72, 5 + 10 / 72)).length && (await at(e0, 100 / 72, 5 + 10 / 72)).length === 1);
+    { const L = await at(e0, 150 / 72, 5 + 100 / 72); yes('Đường tròn trên bản vẽ: đúng tâm, bán kính', L.length === 1 && L[0].type === 'circle' && near(L[0].c.x, 100 / 72, 1e-3) && near(L[0].r, 50 / 72, 1e-3)); }
+    { const e = mk(40, { u: { x: 2 / 72, y: 0 } }); const L = await at(e, 40 + 300 / 72, 5 + 100 / 72); yes('Tỉ lệ X khác Y: thành elip', L.length === 1 && L[0].type === 'ellipse' && near(L[0].ratio, 0.5, 1e-3)); }
+    { const L = await at(e0, 220 / 72, 5 + 100 / 72); yes('Đường cong: hai đầu đúng chỗ', L.length === 1 && L[0].type === 'spline' && E.snapPts(L[0], d).end.some((p) => near(p.x, 220 / 72) && near(p.y, 5 + 100 / 72))); }
+    yes('Lớp đang tắt không bắt được điểm', !(await at(e1, 10 + 100 / 72, 5 + 10 / 72)).length && (await at(e0, 100 / 72, 5 + 10 / 72)).length === 1);
     // mặt nạ mờ: hai mặt nạ dùng chung một khối con, một cái có bảng chuyển đảo
     const g = '/Subtype/Form/BBox[0 0 360 216]/Group<</S/Transparency/CS/DeviceGray>>', m = pdf('q /L gs 1 0 0 rg 0 0 100 100 re f 0 1 0 rg 50 50 100 100 re f Q q /T gs 0 0 1 rg 0 0 50 50 re f Q 0 g 0 0 5 5 re f', [st(g, '.5 g 0 0 200 200 re f'), '<</SMask<</S/Luminosity/G 8 0 R>>>>', '<</SMask<</S/Luminosity/G 8 0 R/BC[1]/TR<</FunctionType 2/Domain[0 1]/C0[1]/C1[0]/N 1>>>>>>'], '/ExtGState<</L 9 0 R/T 10 0 R>>');
-    await CAD.Media.pdf.open('m', m); const v = CAD.Media.pdf.svg(m, 0, 'q', {}), n = (r) => (v.match(r) || []).length; ok('Mặt nạ mờ: hai mặt nạ, mỗi nét một lớp riêng, ngoài mặt nạ không dính', n(/<mask /g) === 2 && n(/<g mask=/g) === 3 && n(/<g[ >]/g) === n(/<\/g>/g) && /feFuncA type="table" tableValues="1 /.test(v) && v.lastIndexOf('#000000') > v.lastIndexOf('mask='));
-    ok('Lệnh ULAYERS có mặt', !!CAD.Commands.COMMANDS.ULAYERS);
+    await CAD.Media.pdf.open('m', m); const v = CAD.Media.pdf.svg(m, 0, 'q', {}), n = (r) => (v.match(r) || []).length; yes('Mặt nạ mờ: hai mặt nạ, mỗi nét một lớp riêng, ngoài mặt nạ không dính', n(/<mask /g) === 2 && n(/<g mask=/g) === 3 && n(/<g[ >]/g) === n(/<\/g>/g) && /feFuncA type="table" tableValues="1 /.test(v) && v.lastIndexOf('#000000') > v.lastIndexOf('mask='));
+    yes('Lệnh ULAYERS có mặt', !!CAD.Commands.COMMANDS.ULAYERS);
   });
   }
   // 1.6.129: ảnh JBIG2, JPEG 2000 trong PDF (mẫu tự tạo, đáp án do MuPDF đọc hoặc là ảnh gốc)
   {
   pendingAsync.push(async () => {
-    console.log('— 1.6.129: ảnh JBIG2, JPEG 2000 trong PDF');
+    console.log('— 1.6.129: ảnh JBIG2, JPEG 2000 trong PDF'); const yes = (m, c) => ok(c, m);
     const F = JSON.parse(fs.readFileSync(path.join(__dirname, 'pdf-anh.json'), 'utf8')), zl = require('zlib'), b64 = (s) => Buffer.from(s, 'base64');
     const pdf = (data, dict, more = []) => {
       const c = 'q 100 0 0 100 0 0 cm /I Do Q', st = (d, x) => `<<${d}/Length ${x.length}>>stream\n${x.toString('latin1')}\nendstream`, ob = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R/Resources<</XObject<</I 5 0 R>>>>>>', st('', Buffer.from(c)), st('/Type/XObject/Subtype/Image' + dict, data), ...more.map((m) => st('', m))];
       let b = '%PDF-1.5\n'; const at = []; ob.forEach((q, i) => { at.push(b.length); b += `${i + 1} 0 obj\n${q}\nendobj\n`; }); const x = b.length; return new Uint8Array(Buffer.from(b + `xref\n0 ${ob.length + 1}\n0000000000 65535 f \n${at.map((v) => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${ob.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`, 'latin1'));
     };
-    const keep = [globalThis.document, globalThis.ImageData]; let got = []; globalThis.ImageData = class { constructor(d, w, h) { this.data = d; this.width = w; this.height = h; } }; globalThis.document = { createElement: () => ({ getContext: () => ({ putImageData: (d) => got.push(d) }), toDataURL: () => 'data:,' }) };
-    const read = (u) => { got = []; const v = CAD.Media.pdf.svg(u, 0, 'q', {}); return v ? got[0] || 'trống' : null; }, diff = (p, w, h, n, d) => { if (!p || p.width !== w || p.height !== h) return 999; let m = 0; for (let i = 0; i < w * h; i++) for (let k = 0; k < (n === 1 ? 3 : n); k++) m = Math.max(m, Math.abs(p.data[i * 4 + k] - d[i * n + (n === 1 ? 0 : k)])); return m; };
+    const keep = [ctx.document, ctx.ImageData]; let got = []; ctx.ImageData = class { constructor(d, w, h) { this.data = d; this.width = w; this.height = h; } }; ctx.document = { createElement: () => ({ getContext: () => ({ putImageData: (d) => got.push(d) }), toDataURL: () => 'data:,' }) };
+    const read = (u) => { got = []; const v = CAD.Media.pdf.svg(u, 0, 'q', {}); return v ? got[0] || 'trống' : v === '' ? 'trống' : null; }, diff = (p, w, h, n, d) => { if (!p || p.width !== w || p.height !== h) return 999; let m = 0; for (let i = 0; i < w * h; i++) for (let k = 0; k < (n === 1 ? 3 : n); k++) m = Math.max(m, Math.abs(p.data[i * 4 + k] - d[i * n + (n === 1 ? 0 : k)])); return m; };
     try {
-      for (const [k, [nm, d, w, h, n, z]] of Object.entries(F.jpx)) ok('JPEG 2000: ' + nm, diff(read(pdf(b64(d), `/Filter/JPXDecode/Width ${w}/Height ${h}${k === 'e' ? '/SMaskInData 1' : ''}`)), w, h, n, zl.inflateSync(b64(z))) <= (k === 'b' ? 1 : 0));
+      for (const [k, [nm, d, w, h, n, z]] of Object.entries(F.jpx)) yes('JPEG 2000: ' + nm, diff(read(pdf(b64(d), `/Filter/JPXDecode/Width ${w}/Height ${h}${k === 'e' ? '/SMaskInData 1' : ''}`)), w, h, n, zl.inflateSync(b64(z))) <= (k === 'b' ? 1 : 0));
       const jb = (d, g, w, h, x = '') => pdf(b64(d), `/Filter/JBIG2Decode/BitsPerComponent 1${x || '/ColorSpace/DeviceGray'}/Width ${w}/Height ${h}${g ? '/DecodeParms<</JBIG2Globals 6 0 R>>' : ''}`, g ? [b64(g)] : []);
       const bits = (z, w, h) => { const q = zl.inflateSync(b64(z)), st = (w + 7) >> 3, o = Buffer.alloc(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) o[y * w + x] = q[y * st + (x >> 3)] >> (7 - (x & 7)) & 1 ? 255 : 0; return o; };
-      for (const [nm, d, g, w, h, z] of Object.values(F.jbig2)) ok('JBIG2: ' + nm, diff(read(jb(d, g, w, h)), w, h, 1, bits(z, w, h)) === 0);
-      { const [, d, g, w, h, z] = F.jbig2.tr0, p = read(jb(d, g, w, h, '/ImageMask true')), q = bits(z, w, h); ok('JBIG2 làm khuôn tô: chỉ điểm đen được tô', p && q.every((v, i) => (v ? 0 : 255) === p.data[i * 4 + 3])); }
+      for (const [nm, d, g, w, h, z] of Object.values(F.jbig2)) yes('JBIG2: ' + nm, diff(read(jb(d, g, w, h)), w, h, 1, bits(z, w, h)) === 0);
+      { const [, d, g, w, h, z] = F.jbig2.tr0, p = read(jb(d, g, w, h, '/ImageMask true')), q = bits(z, w, h); yes('JBIG2 làm khuôn tô: chỉ điểm đen được tô', p && q.every((v, i) => (v ? 0 : 255) === p.data[i * 4 + 3])); }
       { let bad = 0, sd = 7; const rnd = (n) => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) % n, all = [...Object.values(F.jpx).map((q) => [b64(q[1]), null, q[2], q[3]]), ...Object.values(F.jbig2).map((q) => [b64(q[1]), q[2], q[3], q[4]])];
-        for (let i = 0; i < 300; i++) { const [d0, g, w, h] = all[i % all.length], d = Buffer.from(d0); for (let k = 0; k < 3; k++) d[rnd(d.length)] = rnd(256); const u = g === null ? pdf(d, `/Filter/JPXDecode/Width ${w}/Height ${h}`) : jb(d.toString('base64'), g, w, h); if (read(u) === null) bad++; } ok('Ảnh hỏng (300 lần sửa ngẫu nhiên): không văng, trang vẫn đọc được', bad === 0); }
-    } finally { [globalThis.document, globalThis.ImageData] = keep; if (keep[0] === undefined) delete globalThis.document; if (keep[1] === undefined) delete globalThis.ImageData; }
+        for (let i = 0; i < 300; i++) { const [d0, g, w, h] = all[i % all.length], d = Buffer.from(d0); for (let k = 0; k < 3; k++) d[rnd(d.length)] = rnd(256); const u = g === null ? pdf(d, `/Filter/JPXDecode/Width ${w}/Height ${h}`) : jb(d.toString('base64'), g, w, h); if (read(u) === null) bad++; } yes('Ảnh hỏng (300 lần sửa ngẫu nhiên): không văng, trang vẫn đọc được', bad === 0); }
+    } finally { [ctx.document, ctx.ImageData] = keep; if (keep[0] === undefined) delete ctx.document; if (keep[1] === undefined) delete ctx.ImageData; }
   });
   }
   // 1.6.130: PDF mã hoá AES-256, PDF có mật khẩu mở (mẫu do MuPDF ghi, riêng bản 5 tự dựng bằng mật mã của Node)
   {
   pendingAsync.push(async () => {
-    console.log('— 1.6.130: PDF có mật khẩu');
+    console.log('— 1.6.130: PDF có mật khẩu'); const yes = (m, c) => ok(c, m);
     const F = JSON.parse(fs.readFileSync(path.join(__dirname, 'pdf-khoa.json'), 'utf8')), P = CAD.Media.pdf, I = CAD.Image, u8 = (k) => new Uint8Array(Buffer.from(F[k], 'base64')), red = (u, pw) => /#ff0000/.test(P.svg(u, 0, 'q', {}, '', pw) || '');
     for (const [k, nm, us, ow] of [['r40_10', 'RC4 40 bit', 'mo khoa', 'chu tep'], ['r128_10', 'RC4 128 bit', 'mo khoa', 'chu tep'], ['a128_11', 'AES-128, đối tượng gói', 'mo khoa', 'chu tep'], ['a256_11', 'AES-256, mật khẩu tiếng Việt', 'mở khoá', 'chủ tệp']]) {
-      const u = u8(k), e = async (pw) => { const q = await P.open('k', u, pw); return q.err || q.n; }; ok(`${nm}: không có hoặc sai mật khẩu thì báo cần mật khẩu`, await e() === 'pass' && await e('sai') === 'pass' && P.svg(u, 0, 'q', {}) === null);
-      ok(`${nm}: mở bằng mật khẩu người dùng, mật khẩu chủ tệp`, await e(us) === 1 && await e(ow) === 1 && red(u, us) && red(u, ow)); }
-    ok('AES-256 chỉ khoá quyền sửa: mở không cần mật khẩu', (await P.open('k', u8('a256_01'))).n === 1 && red(u8('a256_01')));
+      const u = u8(k), e = async (pw) => { const q = await P.open('k', u, pw); return q.err || q.n; }; yes(`${nm}: không có hoặc sai mật khẩu thì báo cần mật khẩu`, await e() === 'pass' && await e('sai') === 'pass' && P.svg(u, 0, 'q', {}) === null);
+      yes(`${nm}: mở bằng mật khẩu người dùng, mật khẩu chủ tệp`, await e(us) === 1 && await e(ow) === 1 && red(u, us) && red(u, ow)); }
+    yes('AES-256 chỉ khoá quyền sửa: mở không cần mật khẩu', (await P.open('k', u8('a256_01'))).n === 1 && red(u8('a256_01')));
     { // bản 5 (Acrobat 9): khoá tệp bọc trong UE, OE bằng SHA-256
       const C = require('crypto'), sha = (...a) => C.createHash('sha256').update(Buffer.concat(a)).digest(), key = Buffer.alloc(32, 7), iv0 = Buffer.alloc(16), wrap = (k) => { const c = C.createCipheriv('aes-256-cbc', k, iv0); c.setAutoPadding(false); return Buffer.concat([c.update(key), c.final()]); }, vs = Buffer.from('12345678'), ks = Buffer.from('abcdefgh'), pu = Buffer.from('mo'), po = Buffer.from('chu');
       const U = Buffer.concat([sha(pu, vs), vs, ks]), UE = wrap(sha(pu, ks)), O = Buffer.concat([sha(po, vs, U), vs, ks]), OE = wrap(sha(po, ks, U)), iv = Buffer.alloc(16, 3), ci = C.createCipheriv('aes-256-cbc', key, iv), body = Buffer.concat([iv, ci.update('1 0 0 RG 10 10 m 90 90 l S'), ci.final()]), hx = (b) => `<${b.toString('hex')}>`;
       const ob = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R>>', `<</Length ${body.length}>>stream\n${body.toString('latin1')}\nendstream`, `<</Filter/Standard/V 5/R 5/Length 256/P -4/O${hx(O)}/U${hx(U)}/OE${hx(OE)}/UE${hx(UE)}/Perms${hx(iv0)}/CF<</StdCF<</CFM/AESV3/AuthEvent/DocOpen/Length 32>>>>/StmF/StdCF/StrF/StdCF>>`];
       let b = '%PDF-1.7\n'; const at = []; ob.forEach((q, i) => { at.push(b.length); b += `${i + 1} 0 obj\n${q}\nendobj\n`; }); const x = b.length, u = new Uint8Array(Buffer.from(b + `xref\n0 6\n0000000000 65535 f \n${at.map((v) => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size 6/Root 1 0 R/Encrypt 5 0 R>>\nstartxref\n${x}\n%%EOF`, 'latin1'));
-      ok('AES-256 bản 5: hai mật khẩu đều mở được, sai thì không', red(u, 'mo') && red(u, 'chu') && !red(u, 'x') && (await P.open('k', u)).err === 'pass');
+      yes('AES-256 bản 5: hai mật khẩu đều mở được, sai thì không', red(u, 'mo') && red(u, 'chu') && !red(u, 'x') && (await P.open('k', u)).err === 'pass');
     }
     // trên bản vẽ: khoá, mở bằng mật khẩu, tệp sau cùng mật khẩu tự mở; không ghi mật khẩu vào bản vẽ
     const d = new CAD.Doc(); CAD.curDoc = d; const mk = (p, x) => d.add({ type: 'image', p: { x, y: 0 }, u: { x: 1 / 72, y: 0 }, v: { x: 0, y: 1 / 72 }, px: { x: 200, y: 100 }, path: p, pg: '1', fl: 9, ct: 100, fd: 0, layer: '0' }); mk('k1.pdf', 0); mk('k2.pdf', 5);
-    const r = await I.put('k1.pdf', d, { data: u8('a256_11'), name: 'k1.pdf' }); ok('Bản vẽ có PDF khoá: báo cần mật khẩu, sai thì vẫn khoá', r.st === 'bad' && r.pass && !(await I.unlock(r, 'sai')) && r.pass);
-    ok('Gõ đúng mật khẩu: mở, đúng cỡ trang, in được', await I.unlock(r, 'mở khoá') && r.st === 'ok' && !r.pass && r.w === 200 && r.h === 100 && /#ff0000/.test(I.pdfSvg(d.model[0], r, 'z')));
-    const q = await I.put('k2.pdf', d, { data: u8('a256_11'), name: 'k2.pdf' }); ok('Tệp khác cùng mật khẩu: tự mở', q.st === 'ok'); const seg = await P.segs(r.key, r.bytes, 0, ''); ok('PDF khoá đã mở: bắt điểm được', seg && seg[0].length === 4);
-    { const t = CAD.DXF.save2018(d), w = Buffer.from(CAD.DWG.write(d, { version: 'AC1032' })); ok('Mật khẩu không nằm trong tệp lưu', !t.includes('mở khoá') && !w.includes(Buffer.from('mở khoá', 'utf16le')) && !w.includes(Buffer.from('mở khoá')) && !JSON.stringify(d.model).includes('mở khoá')); }
+    const r = await I.put('k1.pdf', d, { data: u8('a256_11'), name: 'k1.pdf' }); yes('Bản vẽ có PDF khoá: báo cần mật khẩu, sai thì vẫn khoá', r.st === 'bad' && r.pass && !(await I.unlock(r, 'sai')) && r.pass);
+    yes('Gõ đúng mật khẩu: mở, đúng cỡ trang, in được', await I.unlock(r, 'mở khoá') && r.st === 'ok' && !r.pass && r.w === 200 && r.h === 100 && /#ff0000/.test(I.pdfSvg(d.model[0], r, 'z')));
+    const q = await I.put('k2.pdf', d, { data: u8('a256_11'), name: 'k2.pdf' }); yes('Tệp khác cùng mật khẩu: tự mở', q.st === 'ok'); const seg = await P.segs(r.key, r.bytes, 0, ''); yes('PDF khoá đã mở: bắt điểm được', seg && seg[0].length === 4);
+    { const t = CAD.DXF.save2018(d), w = Buffer.from(CAD.DWG.write(d, { version: 'AC1032' })); yes('Mật khẩu không nằm trong tệp lưu', !t.includes('mở khoá') && !w.includes(Buffer.from('mở khoá', 'utf16le')) && !w.includes(Buffer.from('mở khoá')) && !JSON.stringify(d.model).includes('mở khoá')); }
   });
+  }
+  // 1.6.131: gỡ tạm (Unload) ảnh, PDF gắn ngoài: XDATA ACAD / NOLOAD trên PDFDEFINITION, cờ 280 của IMAGEDEF
+  {
+    console.log('— 1.6.131: gỡ tạm ảnh, PDF gắn ngoài'); const yes = (m, c) => ok(c, m);
+    const I = CAD.Image, d = new CAD.Doc(); CAD.curDoc = d; const mk = (path, pg, x) => d.add(Object.assign({ type: 'image', p: { x, y: 0 }, u: { x: 1 / 72, y: 0 }, v: { x: 0, y: 1 / 72 }, px: { x: 200, y: 100 }, path, fl: pg ? 9 : 7, layer: '0' }, pg ? { pg, ct: 100, fd: 0 } : { br: 50, cn: 50, fd: 0 }));
+    mk('a.pdf', '1', 0); mk('A.PDF', '1', 5); mk('a.pdf', '2', 10); mk('b.png', '', 15); mk('c.png', '', 20); const sg = (z) => z.model.map((e) => (e.ul ? 1 : 0)).join(''), back = (x) => { const z = new CAD.Doc(); CAD.curDoc = z; CAD.DXF.load(z, x); CAD.curDoc = d; return z; };
+    yes('Gỡ tạm: áp cho mọi lần gắn cùng tệp, cùng trang', I.setUnload(d, d.model[0], true) === 2 && I.setUnload(d, d.model[3], true) === 1 && sg(d) === '11010' && I.get(d.model[0], d).st === 'off' && I.get(d.model[2], d).st !== 'off');
+    yes('Danh sách tệp: đối tượng còn nạp đứng trước', I.list(d).find((q) => /a\.pdf/i.test(q.path)).es[0].pg === '2');
+    for (const v of ['AC1032', 'AC1027', 'AC1024', 'AC1018', 'AC1015']) yes(`DWG ${v}: giữ trạng thái gỡ tạm`, sg(back(CAD.DWG.write(d, { version: v }))) === '11010');
+    { const t = CAD.DXF.save2018(d); yes('DXF: ghi như AutoCAD', sg(back(t)) === '11010' && /AcDbUnderlayDefinition\r?\n[^]{0,80}?1001\r?\nACAD\r?\n1000\r?\nNOLOAD/.test(t) && (t.match(/NOLOAD/g) || []).length === 2); /* a.pdf và A.PDF: hai định nghĩa */ }
+    yes('Nạp lại: không còn dấu', I.setUnload(d, d.model[1], false) === 2 && I.setUnload(d, d.model[3], false) === 1 && sg(d) === '00000' && !CAD.DXF.save2018(d).includes('NOLOAD') && !('ul' in d.model[0])); yes('Lệnh IMAGEUNLOAD có mặt', !!CAD.Commands.COMMANDS.IMAGEUNLOAD);
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

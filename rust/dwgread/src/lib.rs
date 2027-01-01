@@ -1598,7 +1598,7 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
     if ver >= R2000 && ver < R2010 { bitsize = r.rl() as i64; }
     let handle = r.h().1;
     // EED (chỉ đối tượng hình, BLOCK_HEADER và LAYER cần tới)
-    let want_eed = ent || *ty == "BLOCK_HEADER" || *ty == "LAYER" || *ty == "DIMSTYLE" || *ty == "LAYOUT" || *ty == "PLOTSETTINGS";
+    let want_eed = ent || *ty == "PDFDEFINITION" || *ty == "BLOCK_HEADER" || *ty == "LAYER" || *ty == "DIMSTYLE" || *ty == "LAYOUT" || *ty == "PLOTSETTINGS";
     let mut eed = Vec::new();
     for _ in 0..4096 {
         let cnt = r.bs();

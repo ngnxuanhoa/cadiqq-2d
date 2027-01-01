@@ -38,7 +38,7 @@
         case 'circle': room(4); A[n++] = 4; A[n++] = e.c.x; A[n++] = e.c.y; A[n++] = e.r; return;
         case 'arc': room(6); A[n++] = 3; A[n++] = e.c.x; A[n++] = e.c.y; A[n++] = e.r; A[n++] = e.a1; A[n++] = e.a2; return;
         case 'pline': if (!e.pts || E.PW.has(e)) break; room(3 + 3 * e.pts.length); A[n++] = 2; A[n++] = e.pts.length; A[n++] = e.closed ? 1 : 0; verts(e.pts); return;
-        case 'text': pts(E.textCorners(e)); return;
+        case 'text': pts(E.textBox(e)); return;
         case 'hatch': for (const L of CAD.Hatch.fillLoops(e)) { room(2 + 3 * L.length); A[n++] = 6; A[n++] = L.length; verts(L); } return;
         case 'dim': { // như E.tess
           const q = E.dimGeom(e, E.dimSt(doc, e)); for (const l of q.lines) pts(l); for (const a of q.arcs) arc(a); for (const a of q.arrows) if (a.pts) pts(a.pts); else arc(a, true);

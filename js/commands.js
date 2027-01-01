@@ -2755,9 +2755,14 @@
   def('ULAYERS', [], 'Bật, tắt các lớp trong PDF gắn ngoài', function* (cad) {
     const d = cad.doc, L = CAD.Image.list(d).filter((q) => q.es.some((e) => e.pg != null)); if (!L.length) { cad.print('Bản vẽ không có PDF gắn ngoài.', 'err'); return; } if (cad.ui) cad.ui.uLayersDialog();
   });
+  def('IMAGEUNLOAD', ['PDFUNLOAD'], 'Gỡ tạm hoặc nạp lại ảnh, PDF gắn ngoài mà vẫn giữ liên kết', function* (cad) {
+    const d = cad.doc, I = CAD.Image, ids = editableIds(cad, (yield S('Chọn ảnh, PDF gắn ngoài')) || []); if (!ids.length) return; const L = ids.map((i) => d.get(i)).filter((e) => e && e.type === 'image'); if (!L.length) { cad.print('Chưa chọn ảnh hay PDF gắn ngoài nào.', 'err'); return; }
+    const k = yield K('Gỡ tạm hay nạp lại', ['Unload', 'Reload'], { def: L.some((e) => !e.ul) ? 'Unload' : 'Reload' }); if (!k) return; let n = 0; cad.commit('IMAGEUNLOAD', () => { for (const e of L) n += I.setUnload(d, e, k === 'Unload'); }); d._imgRep = null; if (cad.loadImages) cad.loadImages(d); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
+    cad.print(k === 'Unload' ? `Đã gỡ tạm ${n} đối tượng, chỉ hiện khung.` : `Đã nạp lại ${n} đối tượng.`, 'ok');
+  });
   def('IMAGERELOAD', ['IRL'], 'Nạp lại ảnh gắn ngoài, chỉ tới tệp ảnh bị thiếu', function* (cad) {
     const d = cad.doc, I = CAD.Image, L = I.list(d); if (!L.length) { cad.print('Bản vẽ không có ảnh gắn ngoài.'); return; }
-    for (const q of L) { const s = I.get(q.es[0], d).st; cad.print(`${q.path}: ${CAD.t(s === 'ok' ? 'đã nạp' : s === 'wait' ? 'đang nạp' : I.get(q.es[0], d).pass ? 'có mật khẩu' : s === 'bad' ? 'không giải mã được' : 'không tìm thấy')} (${q.es.length})`); }
+    for (const q of L) { const s = I.get(q.es[0], d).st; cad.print(`${q.path}: ${CAD.t(s === 'ok' ? 'đã nạp' : s === 'wait' ? 'đang nạp' : s === 'off' ? 'đang gỡ tạm' : I.get(q.es[0], d).pass ? 'có mật khẩu' : s === 'bad' ? 'không giải mã được' : 'không tìm thấy')} (${q.es.length})`); }
     const k = yield K('Nạp ảnh', ['Reload', 'Browse'], { def: 'Reload' }); if (k === 'Browse') { if (cad.pickImages) cad.pickImages(false); return; } I.forget(d); d._imgRep = null; if (cad.loadImages) cad.loadImages(d); if (cad.view && cad.view.refreshGeometry) cad.view.refreshGeometry();
   });
 

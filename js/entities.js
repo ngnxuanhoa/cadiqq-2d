@@ -291,6 +291,8 @@
     const r = e.rot || 0;
     return loc.map((q) => G.add(e.p, G.rot(K(q.x, q.y), { x: 0, y: 0 }, r)));
   };
+  /** Khung để chọn, đo: chữ một dòng bị khối phóng lệch kéo nghiêng thì tính cả góc nghiêng sẵn có (hai độ nghiêng có thể bù nhau) */
+  E.textBox = (e) => E.textCorners(e.sk && e.ob && !(e.mt && CAD.MText && CAD.MText.of(e)) && E.textLines(e).length < 2 ? E.unsk(Object.assign({}, e)) : e);
 
   /* ---------- Kích thước (dimension) ---------- */
   CAD.DEFAULT_DIMSTYLE = { dimtxt: 2.5, dimasz: 2.5, dimexo: 0.625, dimexe: 1.25, dimgap: 0.625, dimdec: 2, dimadec: 0, dimscale: 1, dimblk: 'closed', dimpost: '', dimtad: 1, dimatfit: 3, dimtix: 0, dimtmove: 0, dimtofl: 1, dimsoxd: 0, dimtih: 0, dimtoh: 0, dimjust: 0, dimse1: 0, dimse2: 0, dimsd1: 0, dimsd2: 0, dimclrd: 0, dimclre: 0, dimclrt: 0, dimlfac: 1, dimrnd: 0, dimtsz: 0, dimdle: 0, dimtfill: 0, dimtfillclr: 0 };
@@ -753,7 +755,7 @@
         });
         return [pts];
       }
-      case 'text': { const c = E.textCorners(e); return [[...c, c[0]]]; }
+      case 'text': { const c = E.textBox(e); return [[...c, c[0]]]; }
       case 'point': return [[e.p, e.p]];
       case 'solid': { const p = E.solidPts(e); return [[...p, p[0]]]; }
       case 'dim': {
@@ -819,7 +821,7 @@
       }
       case 'point': return G.dist(p, e.p);
       case 'text': {
-        const c = E.textCorners(e); if (e.sk) { const s = c.map((q, i) => G.cross(G.sub(c[(i + 1) % 4], q), G.sub(p, q))); return s.every((v) => v >= 0) || s.every((v) => v <= 0) ? 0 : Math.min(...c.map((q, i) => G.distToSeg(p, q, c[(i + 1) % 4]))); }
+        const c = E.textBox(e); if (e.sk) { const s = c.map((q, i) => G.cross(G.sub(c[(i + 1) % 4], q), G.sub(p, q))); return s.every((v) => v >= 0) || s.every((v) => v <= 0) ? 0 : Math.min(...c.map((q, i) => G.distToSeg(p, q, c[(i + 1) % 4]))); }
         const loc = G.rot(G.sub(p, e.p), { x: 0, y: 0 }, -(e.rot || 0));
         const lc = c.map((q) => G.rot(G.sub(q, e.p), { x: 0, y: 0 }, -(e.rot || 0)));
         const minx = Math.min(...lc.map((q) => q.x)), maxx = Math.max(...lc.map((q) => q.x)), miny = Math.min(...lc.map((q) => q.y)), maxy = Math.max(...lc.map((q) => q.y));

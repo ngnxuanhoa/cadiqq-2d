@@ -1113,7 +1113,11 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, ver: u32, cp: u32,
                     } }
                     tbl.push(("DIMSTYLE", g));
                 }
-                "PDFDEFINITION" => { let pg = gstr(o, K::tag).map(|s| s16(s, cp)).unwrap_or_default(); tbl.push(("PDFDEFINITION", vec![(5, GV::S(hex(*h))), (1, GV::S(name_of(o))), (2, GV::S(pg))])); }
+                "PDFDEFINITION" => {
+                    let pg = gstr(o, K::tag).map(|s| s16(s, cp)).unwrap_or_default(); let mut g: G = vec![(5, GV::S(hex(*h))), (1, GV::S(name_of(o))), (2, GV::S(pg))];
+                    for e in garr(o, K::eed).map(|a| a.as_slice()).unwrap_or(&[]) { let Val::O(e) = e else { continue }; if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("ACAD")) != Some(true) { continue; } if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(lit("ACAD")))); g.extend(eed_pairs(b, ver, cp)); } } // NOLOAD: đang gỡ tạm
+                    tbl.push(("PDFDEFINITION", g));
+                }
                 "IMAGEDEF" => { let mut g: G = vec![(5, GV::S(hex(*h))), (1, GV::S(name_of(o)))]; flat(o, &mut g); tbl.push(("IMAGEDEF", g)); }
                 "BREAKDATA" => { // khe ngắt (DIMBREAK) của kích thước, đường dẫn
                     let mut g: G = vec![(5, GV::S(hex(*h)))]; if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), v] = c { g.push((*k as i32, match v { Val::N(x) => GV::N(*x), Val::L(s) => GV::S(lit(s)), _ => GV::N(0.0) })); } } } tbl.push(("BREAKDATA", g)); }

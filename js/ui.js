@@ -931,7 +931,7 @@
         }
         case 'image': {
           const I = CAD.Image, pct = (n, k, df) => num(n, () => e[k] ?? df, (v) => { if (v >= 0 && v <= 100) e[k] = Math.round(v); }), Z = I.dims(e), st = I.get(e, d).st;
-          row(e.pg != null ? 'Tệp PDF' : 'Tệp ảnh', h('input', { readonly: true, value: e.path, title: e.path })); if (st !== 'ok') row('', h('button', { class: 'btn', onclick: () => app.pickImages(false) }, e.pg != null ? 'Chọn tệp PDF…' : 'Chọn tệp ảnh…'));
+          row(e.pg != null ? 'Tệp PDF' : 'Tệp ảnh', h('input', { readonly: true, value: e.path, title: e.path })); row('Nạp tệp', h('button', { class: 'btn', onclick: () => { app.commit('PROPS', () => I.setUnload(d, e, !e.ul)); d._imgRep = null; app.loadImages(d); app.view.refreshGeometry(); this.refreshProps && this.refreshProps(); } }, e.ul ? 'Nạp lại' : 'Gỡ tạm')); if (st !== 'ok' && st !== 'off') row('', h('button', { class: 'btn', onclick: () => app.pickImages(false) }, e.pg != null ? 'Chọn tệp PDF…' : 'Chọn tệp ảnh…'));
           num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
           const sc = (k) => CAD.E.transform(e, [k, 0, 0, k, e.p.x * (1 - k), e.p.y * (1 - k)]); num('Rộng', () => Z.w, (v) => { if (v > 0) sc(v / Z.w); }); num('Cao', () => Z.h, (v) => { if (v > 0) sc(v / Z.h); });
           num('Góc xoay', () => deg(Z.rot), (v) => { const a = G.rad(v) - Z.rot, p = e.p; e.u = G.rot(e.u, { x: 0, y: 0 }, a); e.v = G.rot(e.v, { x: 0, y: 0 }, a); e.p = p; });

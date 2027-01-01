@@ -872,9 +872,9 @@
         case 'mleader': { common('MULTILEADER', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbMLeader'); fm('PAIRS', pairs(CAD.MLeader.toRec(e, mlR))); w(1001, 'ACAD_MLEADERVER'); wi(1070, 2); break; }
         case 'image': {
           if (e.pg != null) { // PDF gắn ngoài
-            const k = e.path + '\x01' + e.pg; let D = pdfD.get(k); if (!D) { D = { h: H(), e, rs: [] }; pdfD.set(k, D); } const q = CAD.Image.toPdf(e); imgHH = null; common('PDFUNDERLAY', e, owner, paper, lay); D.rs.push(preH0()); fm('PDFREF', D.h, q.p, zOf(e), q.sx, q.sy, q.sz, q.rot, q.nz, q.fl, q.ct, q.fd, q.clip); if (e.lo && e.lo.length) { w(1001, CAD.Image.LAYAPP); for (const n of e.lo) w(1000, clean(n)); layAny = true; } if (e.ln && e.ln.length) xd({ t: 'pl', on: e.ln }); break;
+            const k = e.path + '\x01' + e.pg + (e.ul ? '\x01' : ''); let D = pdfD.get(k); if (!D) { D = { h: H(), e, rs: [] }; pdfD.set(k, D); } const q = CAD.Image.toPdf(e); imgHH = null; common('PDFUNDERLAY', e, owner, paper, lay); D.rs.push(preH0()); fm('PDFREF', D.h, q.p, zOf(e), q.sx, q.sy, q.sz, q.rot, q.nz, q.fl, q.ct, q.fd, q.clip); if (e.lo && e.lo.length) { w(1001, CAD.Image.LAYAPP); for (const n of e.lo) w(1000, clean(n)); layAny = true; } if (e.ln && e.ln.length) xd({ t: 'pl', on: e.ln }); break;
           }
-          const z3 = zOn && e.z3 ? e.z3 : [zOf(e), 0, 0], k = [e.path, e.px.x, e.px.y, e.ps, e.un].join('\x01'); let D = imgD.get(k); if (!D) { D = { h: H(), e, rs: [] }; imgD.set(k, D); } const rh = H(), full = !(e.clip && e.clip.length >= 2);
+          const z3 = zOn && e.z3 ? e.z3 : [zOf(e), 0, 0], k = [e.path, e.px.x, e.px.y, e.ps, e.un, e.ul].join('\x01'); let D = imgD.get(k); if (!D) { D = { h: H(), e, rs: [] }; imgD.set(k, D); } const rh = H(), full = !(e.clip && e.clip.length >= 2);
           const cl = full ? [{ x: -0.5, y: -0.5 }, { x: e.px.x - 0.5, y: e.px.y - 0.5 }] : e.clip, C = cl.length === 2 ? cl : [...cl, cl[0]]; imgHH = null; common('IMAGE', e, owner, paper, lay); D.rs.push([rh, preH0()]); fm('IMAGE', e.p, z3[0], e.u, z3[1], e.v, z3[2], e.px, D.h, e.fl == null ? 7 : e.fl, full ? 0 : e.con ? 1 : 0, e.br == null ? 50 : e.br, e.cn == null ? 50 : e.cn, e.fd || 0, e.inv ? 1 : 0, rh, C.length === 2 ? 1 : 2, C.length, C); break;
         }
         case 'ellipse': {
@@ -1219,13 +1219,13 @@
       dict(h.imgDict, h.root, L.map((D) => [D.n, D.h]));
       for (const D of L) {
         const e = D.e, ps = e.ps || [25.4 / 96, 25.4 / 96]; 
-        fm('IMAGEDEF', D.h, h.imgDict, D.rs.map((x) => x[0]), h.imgDict, clean(e.path), e.px, ps[0], ps[1], e.un || 0, D.rs.map(([r, o]) => [r, o, o]));
+        fm('IMAGEDEF', D.h, h.imgDict, D.rs.map((x) => x[0]), h.imgDict, clean(e.path), e.px, ps[0], ps[1], e.ul ? 0 : 1, e.un || 0, D.rs.map(([r, o]) => [r, o, o]));
       }
       fm('RASTVAR', h.imgVars, h.root, CAD.Image.frameOf(doc));
     }
     if (pdfD.size) {
       const nm = new Set(), L = [...pdfD.values()]; for (const D of L) { const b = clean(`${CAD.Image.nameOf(D.e.path).replace(/\.\w+$/, '') || 'pdf'} - ${D.e.pg}`); let n = b; for (let i = 1; nm.has(U(n)); i++) n = b + '_' + i; nm.add(U(n)); D.n = n; }
-      dict(h.pdfDict, h.root, L.map((D) => [D.n, D.h])); for (const D of L) fm('PDFDEF', D.h, h.pdfDict, D.rs, h.pdfDict, clean(D.e.path), clean(String(D.e.pg)));
+      dict(h.pdfDict, h.root, L.map((D) => [D.n, D.h])); for (const D of L) fm('PDFDEF', D.h, h.pdfDict, D.rs, h.pdfDict, clean(D.e.path), clean(String(D.e.pg)), D.e.ul ? ['NOLOAD'] : []);
     }
     if (dvars.length) { dict(h.varDict, h.root, dvars.map((x) => [x[0], x[1]])); for (const [, vh, v] of dvars) fm('DICTVAR', vh, h.varDict, v); } // biến lưu theo bản vẽ: kiểu đường dẫn hiện hành, gốc mẫu tô
     if (nWipe) { const f = doc.wipeFrame == null ? 1 : doc.wipeFrame; fm('WIPEVAR', h.wipeVars, h.root, f); }
