@@ -2727,7 +2727,7 @@ console.log('— LƯU AN TOÀN (kiểm tra DWG, ghi file tạm + .bak)');
       }
       // lệnh REGION: đường tròn và đa tuyến kín thành vùng, đoạn thẳng giữ nguyên
       const dc = new CAD.Doc(); const c1 = dc.add({ type: 'circle', layer: '0', c: { x: 0, y: 0 }, r: 2 });
-      const p1 = dc.add({ type: 'pline', layer: '0', closed: true, pts: [{ x: 10, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 5 }] }); const l1 = dc.add({ type: 'line', layer: '0', a: { x: 0, y: 9 }, b: { x: 5, y: 9 } });
+      const p1 = dc.add({ type: 'pline', layer: '0', closed: true, pts: [{ x: 10, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 5 }] }); const l1 = dc.add({ type: 'line', layer: '0', p1: { x: 0, y: 9 }, p2: { x: 5, y: 9 } });
       run(dc, 'REGION', [[c1.id, p1.id, l1.id]]); const made = dc.model.filter((e) => e.type === 'region');
       ok(made.length === 2 && dc.model.length === 3 && dc.model.some((e) => e.type === 'line') && Math.abs(made.reduce((t, e) => t + E.area(e), 0) - (4 * Math.PI + 25)) < 1e-9, 'Lệnh REGION: đối tượng kín thành vùng, bỏ qua đoạn hở');
       // HATCH có vòng chỉ một đoạn thẳng (diện tích 0): giữ lại, không tô (như AutoCAD)
@@ -7135,6 +7135,82 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       ok(d.syms.ts.map((t) => t.n).join() === 'Standard,B,A moi,C' && d.syms.cts === 'B' && d.blockVer > bv, 'bảng kiểu, kiểu hiện hành'); d.undo(); ok(d.get(a.id).style === 'a' && d.syms.cts === 'A' && d.blocks.K.ents[0].style === 'B', 'hoàn tác đổi tên');
       { const q = new CAD.Doc(); ctx.CAD.curDoc = q; Y.setTexts(q, [{ n: 'Standard', f: 'arial.ttf' }, { n: 'L', f: 'la.ttf', fam: { n: 'Ho La', b: false, i: false, k: 34 } }], 'L'); const e = q.add(tx('L')), M = CAD.MEdit.read(e, q); M[0].ch[0].st = Object.assign({}, M[0].ch[0].st, { b: true }); CAD.MEdit.put(q, e, M, { force: true }); ok(!/object/.test(e.mt.s) && /Ho La/.test(e.mt.s), 'MTEXT đậm: dùng đúng tên họ phông của kiểu ' + e.mt.s); }
     });
+  }
+  // 1.6.141: REGION ghép các nét rời chạm đầu nhau thành vòng kín (rust/glkern/src/reg.rs)
+  {
+    console.log('— 1.6.141: REGION từ các nét rời');
+    const P = (x, y) => ({ x, y }), A = (e) => E.area(e), ln = (a, b, c, d) => ({ type: 'line', p1: P(a, b), p2: P(c, d) });
+    const go = (L) => { const d = new CAD.Doc(), ids = L.map((e) => d.add({ layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ...JSON.parse(JSON.stringify(e)) }).id); CAD.curDoc = d; run(d, 'REGION', [ids]); const R = d.model.filter((e) => e.type === 'region'); return { d, R, rest: d.model.length - R.length, s: R.map(A).sort((a, b) => a - b) }; };
+    const is = (g, areas, rest, name) => ok(g.R.length === areas.length && g.s.every((v, i) => Math.abs(v - areas[i]) < 1e-6 * Math.max(1, areas[i])) && g.rest === rest, name + ' ' + JSON.stringify([g.s, g.rest]));
+    const sq = (x, y, s) => [ln(x, y, x + s, y), ln(x + s, y + s, x + s, y), ln(x + s, y + s, x, y + s), ln(x, y, x, y + s)];
+    is(go(sq(0, 0, 10)), [100], 0, 'bốn đoạn thẳng, lẫn chiều');
+    is(go([ln(0, 0, 40, 0), ln(0, 20, 40, 20), { type: 'arc', c: P(40, 10), r: 10, a1: -Math.PI / 2, a2: Math.PI / 2 }, { type: 'arc', c: P(0, 10), r: 10, a1: Math.PI / 2, a2: 1.5 * Math.PI }]), [800 + 100 * Math.PI], 0, 'rãnh: hai đoạn, hai cung tiếp tuyến');
+    is(go([{ type: 'arc', c: P(0, 0), r: 5, a1: 0, a2: Math.PI }, { type: 'arc', c: P(0, 0), r: 5, a1: Math.PI, a2: 0 }]), [25 * Math.PI], 0, 'hai nửa đường tròn');
+    is(go([{ type: 'pline', closed: false, pts: [P(0, 0), P(10, 0), P(10, 10)] }, ln(0, 0, 10, 10)]), [50], 0, 'đa tuyến hở và đoạn thẳng');
+    is(go([...sq(0, 0, 10), ...sq(3, 3, 2), ...sq(50, 0, 4)]), [4, 16, 100], 0, 'nhiều vòng rời, vòng trong vòng');
+    is(go([...sq(0, 0, 10), ln(10, 0, 20, 0), ln(20, 0, 20, 10), ln(20, 10, 10, 10)]), [100, 100], 0, 'hai ô chung cạnh');
+    is(go([...sq(0, 0, 10), ln(10, 10, 15, 15), ln(15, 15, 20, 12)]), [100], 2, 'đường cụt nối vào góc bị bỏ qua');
+    is(go([...sq(0, 0, 10), ln(10, 10, 20, 20), ...sq(20, 20, 5)]), [25, 100], 1, 'cầu nối hai vòng bị bỏ qua');
+    is(go([ln(0, 0, 10, 0), ln(10, 0, 10, 10), ln(10, 10, 0, 10), ln(0, 10, 0, 0.01)]), [], 4, 'còn khe hở 0,01: không tạo');
+    is(go([ln(-1, 0, 11, 0), ln(10, -1, 10, 11), ln(11, 10, -1, 10), ln(0, 11, 0, -1)]), [], 4, 'các nét cắt qua nhau: không tạo');
+    is(go([ln(0, 0, 10, 10), ln(10, 10, 10, 0), ln(10, 0, 0, 10), ln(0, 10, 0, 0)]), [], 4, 'vòng nét rời tự cắt: không tạo');
+    is(go([{ type: 'pline', closed: true, pts: [P(0, 0), P(10, 10), P(10, 0), P(0, 12)] }]), [], 1, 'đa tuyến kín tự cắt: không tạo');
+    is(go([{ type: 'circle', c: P(5, 5), r: 2 }, ...sq(0, 0, 10), { type: 'text', p: P(0, 0), h: 1, text: 'a', rot: 0 }]), [4 * Math.PI, 100], 1, 'đường tròn, nét rời và chữ');
+    is(go(sq(2e6, 1e6, 10)), [100], 0, 'toạ độ lớn');
+    { const el = { type: 'ellipse', c: P(0, 0), maj: P(10, 0), ratio: 0.5, t1: 0, t2: Math.PI }, g = go([el, ln(-10, 0, 10, 0)]); ok(g.R.length === 1 && Math.abs(g.s[0] - 25 * Math.PI) < 0.05 && !g.rest, 'nửa elip và đoạn thẳng ' + g.s); }
+    { const g = go(sq(0, 0, 10)); g.d.undo(); ok(g.d.model.length === 4 && g.d.model.every((e) => e.type === 'line'), 'hoàn tác trả lại bốn đoạn'); }
+    { // đa giác hình sao ngẫu nhiên có cạnh cung, tách nét, xáo thứ tự, đổi chiều
+      let sd = 141; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff; let bad = 0;
+      for (let t = 0; t < 300; t++) {
+        const n = 3 + Math.floor(rnd() * 12), R = Array.from({ length: n }, (_, i) => G.polar(P(t * 7, -t), (i + rnd() * 0.3) * 2 * Math.PI / n, 20 + rnd() * 3)), pts = R.map((p) => ({ ...p, b: rnd() < 0.5 ? rnd() * 0.3 : 0 })), L = [];
+        pts.forEach((p, i) => { const q = pts[(i + 1) % n]; if (!p.b) L.push(rnd() < 0.5 ? ln(p.x, p.y, q.x, q.y) : ln(q.x, q.y, p.x, p.y)); else { const a = G.bulgeArc(p, q, p.b); L.push({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 }); } });
+        L.sort(() => rnd() - 0.5); const g = go(L), w = Math.abs(E.area({ type: 'pline', closed: true, pts })); if (g.R.length !== 1 || g.rest || Math.abs(g.s[0] - w) > 1e-6 * w) bad++;
+      }
+      ok(!bad, '300 hình ngẫu nhiên từ đoạn và cung: sai ' + bad);
+    }
+    { const g = go(sq(0, 0, 10)), d = g.d, out = []; const cad = { doc: d, print: (m) => out.push(m), prec: 4, selection: new Set() }; const r = CAD.Commands.COMMANDS.LIST.fn(cad); r.next(); r.next([g.R[0].id]); ok(/Diện tích = 100, Chu vi = 40/.test(out.join()), 'LIST in diện tích, chu vi vùng ' + out); }
+    for (const v of ['AC1015', 'AC1032']) { const g = go([ln(0, 0, 40, 0), ln(0, 20, 40, 20), ln(0, 0, 0, 20), { type: 'arc', c: P(40, 10), r: 10, a1: -Math.PI / 2, a2: Math.PI / 2 }]), z = new CAD.Doc(); CAD.DXF.load(z, CAD.DWG.write(g.d, { version: v })); ok(z.model.length === 1 && z.model[0].type === 'region' && Math.abs(A(z.model[0]) - 800 - 50 * Math.PI) < 1e-6, `vùng từ nét rời lưu và đọc lại DWG ${v}`); }
+  }
+  // 1.6.141.2: UNION, SUBTRACT, INTERSECT, BOUNDARY, MASSPROP (rust/glkern/src/rbool.rs)
+  {
+    console.log('— 1.6.141.2: hợp, trừ, giao vùng; BOUNDARY; MASSPROP');
+    const P = (x, y, b) => ({ x, y, b: b || 0 }), A = (e) => E.area(e), rg = (...loops) => ({ type: 'region', loops }), C = (x, y, r) => [P(x + r, y, 1), P(x - r, y, 1)], B = (x, y, w, h) => [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)];
+    const bo = (op, a, b) => { const l = E.regionBool(op, a, b); return l && rg(...l); }, near = (v, w, n) => ok(Math.abs(v - w) < 1e-7 * Math.max(1, Math.abs(w)), n + ' ' + v + ' / ' + w), pi = Math.PI;
+    const sq = rg(B(0, 0, 10, 10)), lens = 2 * 25 * Math.acos(3 / 5) - 0.5 * 6 * Math.sqrt(100 - 36);
+    near(A(bo('union', [sq, rg(B(5, 5, 10, 10))])), 175, 'hợp hai ô'); near(A(bo('intersect', [sq, rg(B(5, 5, 10, 10))])), 25, 'giao hai ô'); near(A(bo('subtract', [sq], [rg(B(5, 5, 10, 10))])), 75, 'trừ hai ô');
+    near(A(bo('intersect', [rg(C(0, 0, 5)), rg(C(6, 0, 5))])), lens, 'giao hai tròn'); near(A(bo('union', [rg(C(0, 0, 5)), rg(C(6, 0, 5))])), 50 * pi - lens, 'hợp hai tròn');
+    { const r = bo('union', [sq, rg(B(10, 0, 5, 10))]); ok(r.loops.length === 1 && r.loops[0].length === 4 && Math.abs(A(r) - 150) < 1e-9, 'hai ô chung cạnh thành một hình chữ nhật 4 đỉnh'); }
+    { const r = bo('subtract', [sq], [rg(C(5, 5, 2)), rg(C(2, 2, 1))]); ok(r.loops.length === 3 && Math.abs(A(r) - 100 + 5 * pi) < 1e-9 && r.loops.filter((l) => l.every((p) => p.b)).length === 2, 'khoét hai lỗ tròn, lỗ vẫn là cung'); const q = bo('union', [r, rg(C(5, 5, 2))]); ok(q.loops.length === 2 && Math.abs(A(q) - 100 + pi) < 1e-9, 'lấp lại đúng một lỗ'); }
+    { const r = bo('union', [sq, rg(B(20, 0, 3, 3))]); ok(r.loops.length === 2 && Math.abs(A(r) - 109) < 1e-9, 'hai vùng rời thành một vùng hai vòng'); ok(bo('intersect', [sq, rg(B(20, 0, 3, 3))]).loops.length === 0 && bo('subtract', [sq], [sq]).loops.length === 0 && bo('intersect', [sq, rg(B(10, 0, 5, 5))]).loops.length === 0, 'kết quả rỗng'); }
+    { const r = bo('union', [rg(C(0, 0, 5)), rg(C(0, 0, 5))]); ok(r.loops.length === 1 && Math.abs(A(r) - 25 * pi) < 1e-9, 'hai tròn trùng nhau'); near(A(bo('union', [rg(C(0, 0, 5)), rg(C(10, 0, 5))])), 50 * pi, 'hai tròn tiếp xúc ngoài'); near(A(bo('subtract', [rg(C(0, 0, 5))], [rg(C(2, 0, 3))])), 16 * pi, 'tròn tiếp xúc trong'); near(A(bo('union', [rg(C(0, 0, 5)), rg(B(-5, -5, 10, 5))])), 50 + 12.5 * pi, 'nửa tròn trên ô, cạnh tiếp tuyến'); near(A(bo('union', [sq, rg(B(10, 10, 5, 5))])), 125, 'hai ô chạm góc'); }
+    near(A(bo('union', [rg(B(2e6, 1e6, 10, 10)), rg(C(2e6 + 10, 1e6 + 5, 5))])), 100 + 12.5 * pi, 'toạ độ lớn');
+    { // ngẫu nhiên, nhiều ca trùng cạnh, trùng đỉnh, tiếp xúc (toạ độ nguyên): từng điểm thử phải thuộc kết quả đúng theo phép
+      let sd = 7; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n); let bad = 0, nul = 0, wide = 0;
+      const has = (r, q) => { let o = false; for (const l of r.loops) { let n = 0; for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; if (Math.abs(a.b) < 1e-12) { n += Math.atan2((a.x - q.x) * (b.y - q.y) - (a.y - q.y) * (b.x - q.x), (a.x - q.x) * (b.x - q.x) + (a.y - q.y) * (b.y - q.y)); continue; } const g = G.bulgeArc(a, b, a.b), w = 4 * Math.atan(a.b), t0 = Math.atan2(a.y - g.c.y, a.x - g.c.x); let u = a; for (let k = 1; k <= 64; k++) { const v = k === 64 ? b : G.polar(g.c, t0 + w * k / 64, g.r); n += Math.atan2((u.x - q.x) * (v.y - q.y) - (u.y - q.y) * (v.x - q.x), (u.x - q.x) * (v.x - q.x) + (u.y - q.y) * (v.y - q.y)); u = v; } } if (Math.round(n / 2 / pi) % 2) o = !o; } return o; };
+      const edge = (r, q) => E.hitDist(r, q), shape = (gr) => { const u = gr ? (n) => ri(n) : (n) => rnd() * n, k = ri(4), x = u(12), y = u(12); if (k === 0) return rg(C(x, y, 1 + u(5))); if (k === 1) return rg(B(x, y, 1 + u(8), 1 + u(8))); if (k === 2) { const w = 1 + u(8), h = 1 + u(5); return rg([P(x, y), P(x + w, y, 1), P(x + w, y + h), P(x, y + h, 1)]); } const n = 3 + ri(5), c = G.polar(P(x, y), 0, 0); return rg(Array.from({ length: n }, (_, i) => { const q = G.polar(c, i * 2 * pi / n, 2 + u(5)); return P(gr ? Math.round(q.x) : q.x, gr ? Math.round(q.y) : q.y, i % 2 ? 0.2 : 0); }).filter((p, i, L) => !i || !G.eq(p, L[i - 1]))); };
+      for (let t = 0; t < 1500; t++) {
+        const S = Array.from({ length: 2 + ri(4) }, () => shape(t % 3)).filter((s) => s.loops[0].length > 1 && A(s) > 0.3); if (S.length < 2) continue; const c = 1 + ri(S.length - 1);
+        const R = { u: bo('union', S), i: bo('intersect', S), s: bo('subtract', S.slice(0, c), S.slice(c)) }; if (!R.u || !R.i || !R.s) { nul++; continue; } const two = S.length === 2; if (two && Math.abs(A(R.u) - A(S[0]) - A(S[1]) + A(R.i)) > 1e-5) { wide++; if (process.env.CQ_WHY) console.log('DT', t, JSON.stringify(S)); }
+        for (let k = 0; k < 25; k++) { const q = P(rnd() * 24 - 5, rnd() * 24 - 5); if (S.some((s) => edge(s, q) < 0.02)) continue; const h = S.map((s) => has(s, q)); if (has(R.u, q) !== h.some((v) => v) || has(R.i, q) !== h.every((v) => v) || has(R.s, q) !== (h.slice(0, c).some((v) => v) && !h.slice(c).some((v) => v))) { bad++; if (process.env.CQ_WHY) console.log('DIEM', t, JSON.stringify(S)); break; } }
+      }
+      ok(!bad && !nul && !wide, `1500 bộ vùng ngẫu nhiên: điểm sai ${bad}, không dựng được ${nul}, lệch diện tích ${wide}`);
+    }
+    const mk = (L) => { const d = new CAD.Doc(); for (const e of L) d.add({ layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, ...JSON.parse(JSON.stringify(e)) }); CAD.curDoc = d; return d; };
+    { const d = mk([sq, rg(C(5, 5, 2)), { type: 'circle', c: P(50, 0), r: 1 }]), id = d.model.map((e) => e.id); d.model[0].color = 3; run(d, 'SUBTRACT', [[id[0]], [id[1], id[2]]]); ok(d.model.length === 2 && d.model.some((e) => e.type === 'circle') && d.model[1].color === 3 && Math.abs(A(d.model[1]) - 100 + 4 * pi) < 1e-9, 'lệnh SUBTRACT: bỏ qua đường tròn, giữ màu'); d.undo(); ok(d.model.length === 3, 'hoàn tác SUBTRACT');
+      run(d, 'UNION', [[id[0], id[2]]]); ok(d.model.length === 3, 'UNION cần ít nhất hai vùng'); run(d, 'INTERSECT', [[id[0], id[1]]]); ok(d.model.length === 2 && Math.abs(A(d.model[1]) - 4 * pi) < 1e-9, 'lệnh INTERSECT'); }
+    for (const v of ['AC1015', 'AC1032']) { const d = mk([bo('subtract', [bo('union', [sq, rg(C(10, 5, 5))])], [rg(C(10, 5, 2))])]), z = new CAD.Doc(), w = 100 + 12.5 * pi - 4 * pi; CAD.DXF.load(z, CAD.DWG.write(d, { version: v })); near(A(z.model[0]), w, `kết quả lưu, đọc lại DWG ${v}`); }
+    { // BOUNDARY: các đường cắt nhau, có đảo
+      const L = [[-5, 0, 25, 0], [20, -5, 20, 15], [25, 10, -5, 10], [0, 15, 0, -5]].map((q) => ({ type: 'line', p1: P(q[0], q[1]), p2: P(q[2], q[3]) })), d = mk([...L, { type: 'circle', c: P(10, 5), r: 2 }]);
+      run(d, 'BOUNDARY', [P(2, 2), null]); const pl = d.model.filter((e) => e.type === 'pline'); ok(d.model.length === 7 && pl.length === 2 && pl.every((e) => e.closed) && Math.abs(pl.reduce((s, e) => s + Math.abs(A(e)), 0) - 200 - 4 * pi) < 1e-6, 'BOUNDARY: hai đa tuyến, giữ đối tượng gốc'); d.undo();
+      run(d, 'BOUNDARY', ['Type', 'Region', P(2, 2), null]); const r = d.model.filter((e) => e.type === 'region'); ok(r.length === 1 && Math.abs(A(r[0]) - 200 + 4 * pi) < 1e-6, 'BOUNDARY kiểu Region: đảo thành lỗ'); d.undo(); run(d, 'BOUNDARY', ['Type', 'Polyline', 'Islands', P(2, 2), P(100, 100), null]); ok(d.model.length === 6, 'BOUNDARY: không dò đảo, điểm ngoài không tạo gì'); CAD.Commands.vars && (CAD.Commands.vars.boundIsl = true); }
+    { // MASSPROP: so với công thức
+      const m = E.regionMass([rg(B(10, 20, 4, 6))]); near(m.cx, 12, 'trọng tâm x'); near(m.cy, 23, 'trọng tâm y'); near(m.ix, 4 * 216 / 12 + 24 * 529, 'Ix'); near(m.iy, 6 * 64 / 12 + 24 * 144, 'Iy'); near(m.ixy, 24 * 12 * 23, 'Ixy'); near(m.i1, 72, 'I chính'); near(m.i2, 32, 'J chính'); near(m.kx, Math.sqrt(m.ix / 24), 'bán kính quán tính');
+      const c = E.regionMass([bo('subtract', [rg(C(3, 4, 5))], [rg(C(3, 4, 2))])]); near(c.area, 21 * pi, 'vành khăn'); near(c.len, 14 * pi, 'chu vi vành khăn'); near(c.ix, pi * (625 - 16) / 4 + 21 * pi * 16, 'Ix vành khăn'); near(c.minx, -2, 'khung x'); near(c.maxy, 9, 'khung y'); near(c.ang, 0, 'đối xứng: trục trùng X');
+      const s = rg([P(5, 0, 1), P(-5, 0)]), h = E.regionMass([s]); near(h.cy, 20 / 3 / pi, 'nửa tròn: trọng tâm'); near(h.ix, pi * 625 / 8, 'nửa tròn: Ix');
+      const t = 0.3, rot = (p) => P(p.x * Math.cos(t) - p.y * Math.sin(t), p.x * Math.sin(t) + p.y * Math.cos(t)), k = E.regionMass([rg(B(0, 0, 8, 2).map(rot))]); near(k.ang, t, 'hướng trục chính hình nghiêng'); near(k.i1, 8 * 8 / 12, 'I nhỏ quanh trục dài'); near(k.i2, 2 * 512 / 12, 'J lớn');
+      const two = E.regionMass([rg(B(0, 0, 2, 2)), rg(B(2, 0, 2, 2))]), one = E.regionMass([rg(B(0, 0, 4, 2))]); for (const q of ['area', 'cx', 'cy', 'ix', 'iy', 'ixy', 'i1', 'i2']) near(two[q], one[q], 'cộng hai vùng ' + q);
+      const d = mk([sq]), out = [], cad = { doc: d, print: (x) => out.push(x), prec: 4, selection: new Set() }, g = CAD.Commands.COMMANDS.MASSPROP.fn(cad); g.next(); g.next([d.model[0].id]); g.next('Yes'); ok(out.length >= 13 && /100/.test(out[1]) && /X: 5$/.test(out[5]) && CAD.Commands.vars.lastMpr.txt.includes('3333.3333'), 'MASSPROP in và xuất tệp');
+    }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

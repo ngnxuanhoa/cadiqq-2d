@@ -135,6 +135,11 @@
   Object.assign(IC, { // biểu tượng thêm cho ribbon kiểu AutoCAD
     INSERTVIEW: '<rect x="2" y="3" width="9" height="8"/><rect x="11" y="11" width="11" height="10"/><path d="M7 11v5h4M9 14l2 2-2 2"/>',
     VPLOCK: '<rect x="3" y="3" width="18" height="18"/><rect x="8" y="11" width="8" height="6"/><path d="M10 11V9a2 2 0 0 1 4 0v2"/>',
+    UNION: '<path d="M14.9 7.1A6 6 0 1 0 9.1 16.9 6 6 0 1 0 14.9 7.1z" fill="currentColor" fill-opacity=".25"/>',
+    SUBTRACT: '<path d="M14.9 7.1A6 6 0 1 0 9.1 16.9 6 6 0 0 1 14.9 7.1z" fill="currentColor" fill-opacity=".25"/><circle cx="15" cy="15" r="6" stroke-dasharray="2 2"/>',
+    INTERSECT: '<circle cx="9" cy="9" r="6" stroke-dasharray="2 2"/><circle cx="15" cy="15" r="6" stroke-dasharray="2 2"/><path d="M14.9 9.1A6 6 0 0 0 9.1 14.9 6 6 0 0 0 14.9 9.1z" fill="currentColor" fill-opacity=".35"/>',
+    BOUNDARY: '<path d="M3 7h18M3 18h18M6 3v18M18 3v18" stroke-opacity=".45"/><path d="M6 7h12v11H6z" fill="currentColor" fill-opacity=".2"/><path d="M12 10v5M9.500 12.500h5"/>',
+    MASSPROP: '<path d="M4 5h13l3 14H4z" fill="currentColor" fill-opacity=".15"/><circle cx="11" cy="12" r="3"/><path d="M11 7v10M6 12h10"/>',
     REGION: '<path d="M4 6l7-3 9 4-2 11-10 3-5-7z" fill="currentColor" fill-opacity=".2"/><circle cx="11" cy="11" r="3"/>',
     LAYOFF: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/><path d="M4 4l16 16"/>',
     LAYON: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/>',
@@ -169,13 +174,14 @@
   /* Ribbon theo bố cục AutoCAD: mỗi nhóm có nút lớn (big) rồi lưới nút nhỏ 3 hàng (sm); 'custom' là nhóm tự dựng (layer, thuộc tính) */
   const RIBBON = {
     home: [
-      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['DIVIDE', 'Divide'], ['MEASURE', 'Measure Points'], ['REGION', 'Region']] },
+      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['DIVIDE', 'Divide'], ['MEASURE', 'Measure Points'], ['REGION', 'Region'], ['BOUNDARY', 'Boundary']] },
+      { t: 'Vùng', sm: [['UNION', 'Union'], ['SUBTRACT', 'Subtract'], ['INTERSECT', 'Intersect']] },
       { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['LENGTHEN', 'Lengthen'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['OVERKILL', 'Overkill'], ['BLEND', 'Blend'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['PLOUTLINE', 'Polyline Outline'], ['SPLINEDIT', 'Edit Spline']] },
       { t: 'Chú thích', big: [['MTEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['TEXT', 'Single Line'], ['MLEADER', 'Multileader'], ['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
       { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
       { t: 'Thuộc tính', big: [['MATCHPROP', 'Match Properties']], custom: 'props' },
-      { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point']] },
+      { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point'], ['MASSPROP', 'Mass Properties']] },
       { t: 'Nhóm', sm: [['GROUP', 'Group'], ['UNGROUP', 'Ungroup']] },
       { t: 'Bộ nhớ tạm', big: [['PASTECLIP', 'Paste']], sm: [['COPYCLIP', 'Copy Clip'], ['SELECTALL', 'Select All']] },
       { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous']] },

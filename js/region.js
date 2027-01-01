@@ -36,10 +36,11 @@
   /** Độ sâu lồng nhau của từng vòng (0: vòng ngoài, 1: lỗ, 2: đảo trong lỗ…) và vòng chứa trực tiếp */
   function nesting(loops) {
     const A = loops.map(approx); const ar = loops.map((L) => Math.abs(loopArea(L)));
-    const probe = (L) => { const p = L[0], q = L[1 % L.length]; return { x: (p.x + q.x) / 2 + (q.y - p.y) * 1e-9, y: (p.y + q.y) / 2 - (q.x - p.x) * 1e-9 }; };
+    // vài cạnh, lấy theo số đông: hai vòng có thể chạm nhau đúng giữa một cạnh
+    const probe = (L, k) => { const p = L[k], q = L[(k + 1) % L.length]; return { x: (p.x + q.x) / 2 + (q.y - p.y) * 1e-9, y: (p.y + q.y) / 2 - (q.x - p.x) * 1e-9 }; };
     return loops.map((L, i) => {
-      const pt = probe(L); let depth = 0, parent = -1;
-      for (let j = 0; j < loops.length; j++) if (j !== i && ar[j] > ar[i] && inPoly(A[j], pt)) { depth++; if (parent < 0 || ar[j] < ar[parent]) parent = j; }
+      const a = A[i], n = a.length, pt = [0, Math.floor(n / 3), Math.floor(2 * n / 3)].map((k) => probe(a, k)), isIn = (P) => { const u = inPoly(P, pt[0]); return inPoly(P, pt[1]) === u ? u : inPoly(P, pt[2]); }; let depth = 0, parent = -1;
+      for (let j = 0; j < loops.length; j++) if (j !== i && ar[j] > ar[i] && isIn(A[j])) { depth++; if (parent < 0 || ar[j] < ar[parent]) parent = j; }
       return { depth, parent };
     });
   }
@@ -85,6 +86,26 @@
   E.length = (e) => isR(e) ? pls(e).reduce((s, p) => s + base.length(p), 0) : base.length(e);
   E.TYPE_NAMES.region = 'Vùng (Region)';
 
+  const packLoops = (L, e) => { const F = faces(CAD.Curves.bentLoops(e, e.loops) || []).flatMap((f) => [f.outer, ...f.holes]); L.push(F.length); for (const l of F) { L.push(l.length); for (const p of l) L.push(p.x, p.y, p.b || 0); } return L; };
+  /** Hợp ('union'), giao ('intersect'), trừ ('subtract': nhóm A trừ nhóm B) các vùng → các vòng ([] nếu không còn gì); null nếu không dựng được. rust/glkern/src/rbool.rs */
+  E.regionBool = (op, A, B = []) => {
+    const all = [...A, ...B], L = [{ union: 0, intersect: 1, subtract: 2 }[op], A.length, all.length]; for (const e of all) packLoops(L, e);
+    const R = CAD.Curves.kern(L, 'rbool_run'); if (!R.length) throw new Error('WebAssembly: glkern'); if (!R[0]) return null;
+    const out = []; for (let i = 2, k = 0; k < R[1]; k++) { const n = R[i++], l = []; for (let j = 0; j < n; j++, i += 3) l.push({ x: R[i], y: R[i + 1], b: R[i + 2] }); out.push(l); } return out;
+  };
+  /** Đặc trưng hình học của một vùng, hoặc của nhiều vùng cộng lại (MASSPROP) */
+  E.regionMass = (ents) => {
+    let s = null; for (const e of ents) {
+      const R = CAD.Curves.kern(packLoops([], e), 'rbool_mass'); if (R.length < 14) continue; const q = { area: R[0], len: R[1], minx: R[2], miny: R[3], maxx: R[4], maxy: R[5], sx: R[0] * R[6], sy: R[0] * R[7], ix: R[8], iy: R[9], ixy: R[10], cx: R[6], cy: R[7], jx: R[11], jy: R[12], jxy: R[13] };
+      if (!s) { s = q; continue; } const a = s.area + q.area, cx = (s.sx + q.sx) / a, cy = (s.sy + q.sy) / a, far = (u) => [u.jx + u.area * (u.cy - cy) ** 2, u.jy + u.area * (u.cx - cx) ** 2, u.jxy + u.area * (u.cx - cx) * (u.cy - cy)], [f, g] = [far(s), far(q)];
+      s = { area: a, len: s.len + q.len, minx: Math.min(s.minx, q.minx), miny: Math.min(s.miny, q.miny), maxx: Math.max(s.maxx, q.maxx), maxy: Math.max(s.maxy, q.maxy), sx: s.sx + q.sx, sy: s.sy + q.sy, ix: s.ix + q.ix, iy: s.iy + q.iy, ixy: s.ixy + q.ixy, cx, cy, jx: f[0] + g[0], jy: f[1] + g[1], jxy: f[2] + g[2] };
+    }
+    if (!s) return null; const d = (s.jx - s.jy) / 2, r = Math.hypot(d, s.jxy), m = (s.jx + s.jy) / 2;
+    // trục chính: I ứng với hướng gần trục X hơn như AutoCAD
+    const t = r <= 1e-9 * Math.abs(m) ? 0 : Math.atan2(-s.jxy, Math.abs(d)) / 2 * (d < 0 ? -1 : 1), k = d < 0 ? -1 : 1;
+    return Object.assign(s, { kx: Math.sqrt(s.ix / s.area), ky: Math.sqrt(s.iy / s.area), i1: m + k * r, i2: m - k * r, ang: t });
+  };
+
   /** Đối tượng kín → vòng [{x, y, b}] (đa tuyến kín, tròn, elip đủ, spline kín); null nếu không kín */
   E.regionLoopOf = (e) => {
     if (e.type === 'pline' && (e.closed || (e.pts.length > 2 && G.eq(e.pts[0], e.pts[e.pts.length - 1], 1e-9)))) {
@@ -97,5 +118,32 @@
       const P = CAD.Curves.curvePts(e).map((p) => ({ x: p.x, y: p.y, b: 0 })); P.pop(); return P.length >= 3 ? P : null;
     }
     return null;
+  };
+  /** Đường hở → các điểm [{x, y, b}]; null nếu loại đối tượng không tạo được vùng */
+  const openPts = (e) => {
+    if (e.type === 'line') return [{ x: e.p1.x, y: e.p1.y, b: 0 }, { x: e.p2.x, y: e.p2.y, b: 0 }];
+    if (e.type === 'arc') return [{ ...G.polar(e.c, e.a1, e.r), b: Math.tan(G.sweep(e.a1, e.a2) / 4) }, { ...G.polar(e.c, e.a2, e.r), b: 0 }];
+    if (e.type === 'pline') return e.pts.map((p) => ({ x: p.x, y: p.y, b: p.b || 0 }));
+    return CAD.Curves.isCurve(e) ? CAD.Curves.curvePts(e).map((p) => ({ x: p.x, y: p.y, b: 0 })) : null;
+  };
+  /** Các đối tượng đã chọn → các vòng của vùng: đối tượng kín cho một vòng, đường hở chạm đầu nhau ghép thành vòng (rust/glkern/src/reg.rs).
+   *  → { made: [{ loop, src: [đối tượng] }], used: Set đối tượng, cross: số vòng tự cắt } */
+  E.regionLoops = (ents) => {
+    const L = [0, 0], of = [], own = new Map(), made = [], used = new Set(); let cross = 0, big = 1;
+    for (const e of ents) {
+      const c = E.regionLoopOf(e), P = c ? [...c, { ...c[0], b: 0 }] : openPts(e); if (!P || P.length < 2) continue;
+      if (c) own.set(of.length, c); of.push(e); L.push(P.length); for (const p of P) { L.push(p.x, p.y, p.b); big = Math.max(big, Math.abs(p.x), Math.abs(p.y)); }
+    }
+    // hai lượt: đối tượng kín đứng riêng (không ghép với nét chạm vào nó), rồi các đường hở
+    const ask = (want) => {
+      const M = [Math.max(1e-6, big * 1e-11), 0], id = []; for (let i = 2, k = 0; i < L.length; k++) { const n = 1 + 3 * L[i]; if (want(k)) { for (let j = 0; j < n; j++) M.push(L[i + j]); id.push(k); } i += n; }
+      if (!id.length) return; M[1] = id.length; const R = CAD.Curves.kern(M, 'reg_run'); if (!R.length) throw new Error('WebAssembly: glkern');
+      for (let i = 1, f = 0; f < R[0]; f++) {
+        const ks = Array.from(R.subarray(i + 1, i + 1 + R[i]), (k) => id[k]); i += 1 + R[i]; const n = R[i++], loop = []; for (let j = 0; j < n; j++, i += 3) loop.push({ x: R[i], y: R[i + 1], b: R[i + 2] });
+        if (!n) { cross++; continue; } made.push({ loop: own.get(ks[0]) || loop, src: ks.map((k) => of[k]) }); for (const k of ks) used.add(of[k]);
+      }
+    };
+    for (const k of own.keys()) ask((i) => i === k);
+    ask((i) => !own.has(i)); return { made, used, cross };
   };
 })(globalThis.CAD = globalThis.CAD || {});

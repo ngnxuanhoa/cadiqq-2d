@@ -22,6 +22,8 @@ mod hb;
 mod imp;
 mod off;
 mod plc;
+mod rbool;
+mod reg;
 mod ovk;
 mod cur;
 mod near;
@@ -82,6 +84,14 @@ pub extern "C" fn plc_run() -> i32 { unsafe { plc::run(&INP, &mut OUT); OUT.len(
 /// Hình của khối phóng lệch (xem aff.rs)
 #[no_mangle]
 pub extern "C" fn aff_run() -> i32 { unsafe { aff::run(&INP, &mut OUT); OUT.len() as i32 } }
+/// Ghép đường hở thành vòng kín cho REGION (xem reg.rs)
+#[no_mangle]
+pub extern "C" fn reg_run() -> i32 { unsafe { reg::run(&INP, &mut OUT); OUT.len() as i32 } }
+/// Hợp, trừ, giao vùng; đặc trưng hình học (xem rbool.rs)
+#[no_mangle]
+pub extern "C" fn rbool_run() -> i32 { unsafe { rbool::run(&INP, &mut OUT); OUT.len() as i32 } }
+#[no_mangle]
+pub extern "C" fn rbool_mass() -> i32 { unsafe { rbool::mass(&INP, &mut OUT); OUT.len() as i32 } }
 /// Bộ giải ràng buộc (xem cons.rs)
 #[no_mangle]
 pub extern "C" fn cons_run() -> i32 { unsafe { cons::run(&INP, &mut OUT); OUT.len() as i32 } }

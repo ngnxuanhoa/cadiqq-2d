@@ -1639,16 +1639,49 @@
     cad.print(`Đã phá vỡ ${n} đối tượng.`);
   });
 
-  // REGION: mỗi đối tượng kín (đa tuyến kín, đường tròn, elip đủ vòng, spline kín) thành một vùng; xoá đối tượng gốc như DELOBJ = 1
-  def('REGION', ['REG'], 'Chuyển đối tượng kín thành vùng (Region)', function* (cad) {
+  // REGION: mỗi đối tượng kín, mỗi vòng kín ghép từ các nét rời chạm đầu nhau thành một vùng; xoá đối tượng gốc như DELOBJ = 1
+  def('REGION', ['REG'], 'Chuyển đối tượng kín, các nét khép kín thành vùng (Region)', function* (cad) {
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
-    const made = [];
-    for (const id of ids) {
-      const e = cad.doc.get(id); const loop = e && E.regionLoopOf(e); if (!loop) continue;
-      made.push([id, { type: 'region', loops: [loop], layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...E.trp(e) }]);
-    }
-    if (made.length) cad.commit('REGION', () => { cad.doc.remove(made.map(([id]) => id)); for (const [, r] of made) cad.doc.add(r, true); cad.doc.emit('change'); });
-    cad.print(`Đã tạo ${made.length} vùng${ids.length > made.length ? `, bỏ qua ${ids.length - made.length} đối tượng không kín` : ''}.`);
+    const r = E.regionLoops(ids.map((id) => cad.doc.get(id)).filter(Boolean)), left = ids.length - r.used.size, skip = left ? CAD.t(`, bỏ qua ${left} đối tượng không kín`) : '';
+    if (r.made.length) cad.commit('REGION', () => { cad.doc.remove([...r.used].map((e) => e.id)); for (const { loop, src: [e] } of r.made) cad.doc.add({ type: 'region', loops: [loop], layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...E.trp(e) }, true); cad.doc.emit('change'); });
+    cad.print(`Đã tạo ${r.made.length} vùng${skip}.`, r.made.length ? 'ok' : 'err');
+    if (r.cross) cad.print(`${r.cross} đường bao tự cắt nên không tạo được vùng.`, 'err');
+    if (left && !r.made.length && !r.cross) cad.print('Các nét phải chạm đúng đầu mút nhau thành vòng kín. Nét cắt qua nhau thì dùng TRIM, còn khe hở thì dùng FILLET bán kính 0 hoặc EXTEND.');
+  });
+
+  /* UNION, SUBTRACT, INTERSECT: vùng mới mang thuộc tính của vùng chọn đầu tiên; bỏ các vùng gốc như AutoCAD */
+  const regionsOf = (cad, ids) => editableIds(cad, ids || []).map((id) => cad.doc.get(id)).filter((e) => e.type === 'region');
+  const pickRegions = function* (cad, msg, min, o) {
+    const ids = (yield S(msg, o)) || []; if (!ids.length) return null; const L = regionsOf(cad, ids), n = ids.length - L.length; if (n) cad.print(`Bỏ qua ${n} đối tượng không phải vùng (dùng REGION để chuyển thành vùng trước).`);
+    if (L.length < min) { cad.print(`Cần chọn ít nhất ${min} vùng.`, 'err'); return null; } return L;
+  };
+  const regionOp = (cad, name, op, A, B = []) => {
+    const loops = E.regionBool(op, A, B), all = [...A, ...B], e = A[0]; if (!loops) { cad.print('Không dựng được vùng kết quả, các vùng được giữ nguyên.', 'err'); return; }
+    cad.commit(name, () => { cad.doc.remove(all.map((x) => x.id)); if (loops.length) cad.doc.add({ type: 'region', loops, layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...(e.lts ? { lts: e.lts } : {}), ...E.trp(e) }, true); cad.doc.emit('change'); });
+    if (!loops.length) cad.print('Kết quả là vùng rỗng nên các vùng đã chọn bị xoá (UNDO để lấy lại).', 'err');
+    else cad.print(`Đã tạo một vùng từ ${all.length} vùng, diện tích = ${G.fmt(E.area({ type: 'region', loops }), cad.prec)}.`, 'ok');
+  };
+  def('UNION', ['UNI', 'HOPVUNG'], 'Hợp các vùng (Region) thành một vùng', function* (cad) { const A = yield* pickRegions(cad, 'Chọn các vùng cần hợp', 2); if (A) regionOp(cad, 'UNION', 'union', A); });
+  def('INTERSECT', ['IN', 'GIAOVUNG'], 'Lấy phần chung của các vùng (Region)', function* (cad) { const A = yield* pickRegions(cad, 'Chọn các vùng cần lấy phần chung', 2); if (A) regionOp(cad, 'INTERSECT', 'intersect', A); });
+  def('SUBTRACT', ['SU', 'TRUVUNG'], 'Trừ vùng (Region) này cho vùng khác, khoét lỗ', function* (cad) {
+    const A = yield* pickRegions(cad, 'Chọn vùng được giữ lại (vùng bị trừ)', 1); if (!A) return; const has = new Set(A.map((e) => e.id));
+    const B = yield* pickRegions(cad, 'Chọn vùng cần trừ đi', 1, { noPre: true }); if (!B) return; const C = B.filter((e) => !has.has(e.id)); if (!C.length) { cad.print('Vùng cần trừ đi phải khác vùng được giữ lại.', 'err'); return; }
+    regionOp(cad, 'SUBTRACT', 'subtract', A, C);
+  });
+
+  /** Kết quả MASSPROP thành các dòng chữ, thứ tự như AutoCAD */
+  const massText = (m, prec) => {
+    const f = (v) => G.fmt(Math.abs(v) < 5e-10 ? 0 : v, prec), t = CAD.t, tiny = (v, k) => (Math.abs(v) <= 1e-12 * k ? 0 : v), I = m.ix + m.iy, c = Math.cos(m.ang), s = Math.sin(m.ang), row = (a, b) => `${(t(a) + ':').padEnd(30)}${b}`, v = (x, y) => `[${G.fmt(tiny(x, 1), 4)} ${G.fmt(tiny(y, 1), 4)}]`;
+    return ['----------------   ' + t('VÙNG') + '   ----------------', row('Diện tích', f(m.area)), row('Chu vi', f(m.len)), row('Khung bao', `X: ${f(m.minx)}  --  ${f(m.maxx)}`), ''.padEnd(30) + `Y: ${f(m.miny)}  --  ${f(m.maxy)}`,
+      row('Trọng tâm', `X: ${f(m.cx)}`), ''.padEnd(30) + `Y: ${f(m.cy)}`, row('Mô men quán tính', `X: ${f(m.ix)}`), ''.padEnd(30) + `Y: ${f(m.iy)}`, row('Mô men tích quán tính', `XY: ${f(tiny(m.ixy, I))}`),
+      row('Bán kính quán tính', `X: ${f(m.kx)}`), ''.padEnd(30) + `Y: ${f(m.ky)}`, t('Mô men chính và hướng trục quanh trọng tâm') + ':', ''.padEnd(30) + `I: ${f(m.i1)} ${v(c, s)}`, ''.padEnd(30) + `J: ${f(m.i2)} ${v(-s, c)}`];
+  };
+  def('MASSPROP', ['DACTRUNGVUNG'], 'Diện tích, trọng tâm, mô men quán tính của vùng (Region)', function* (cad) {
+    const ids = (yield S('Chọn vùng')) || []; if (!ids.length) return; const L = ids.map((id) => cad.doc.get(id)).filter((e) => e && e.type === 'region'); // chỉ đọc nên nhận cả vùng trên layer khoá
+    if (!L.length) { cad.print('Không có vùng nào được chọn (dùng REGION để chuyển đối tượng kín thành vùng).', 'err'); return; }
+    const m = E.regionMass(L); if (!m) { cad.print('Không tính được đặc trưng của vùng này.', 'err'); return; } const T = massText(m, cad.prec); for (const l of T) cad.print(l);
+    if ((yield K('Ghi kết quả ra tệp?', ['Yes', 'No'], { def: 'No' })) !== 'Yes') return;
+    const fn = (cad.doc.fileName || 'Drawing1').replace(/\.\w+$/, '') + '.mpr', txt = T.join('\r\n') + '\r\n'; vars.lastMpr = { name: fn, txt }; if (cad.saveCsv) cad.saveCsv(fn, txt, [{ name: 'MASSPROP', extensions: ['mpr', 'txt'] }]);
   });
 
   def('JOIN', ['J'], 'Nối các đường liền nhau (đoạn, cung, đa tuyến, cung elip, spline) thành một đối tượng', function* (cad) {
@@ -2397,6 +2430,28 @@
     cad.print(`Đã tạo ${grad ? 'mặt tô gradient ' + h.grad.name : 'mặt cắt ' + (H.isUser(h.pat) ? 'User defined' : h.pat)}${h.assoc ? ' (liên kết)' : ''}, diện tích = ${G.fmt(E.area(h), cad.prec)}`);
   }
   def('HATCH', ['H', 'BH', 'BHATCH'], 'Tô mặt cắt (chọn điểm trong vùng kín)', function* (cad) { yield* hatchCmd(cad, false); });
+  /* BOUNDARY: bấm vào trong vùng kín → đa tuyến kín hoặc vùng; đối tượng gốc giữ nguyên */
+  vars.boundType = 'Polyline'; vars.boundIsl = true;
+  def('BOUNDARY', ['BO', 'BPOLY', '-BOUNDARY'], 'Tạo đa tuyến kín hoặc vùng từ đường bao quanh điểm chọn', function* (cad) {
+    const H = CAD.Hatch, found = []; const say = () => cad.print(`Kiểu đối tượng: ${vars.boundType === 'Region' ? 'Region' : 'Polyline'}, dò đảo: ${vars.boundIsl ? 'có' : 'không'}.`); say();
+    const near = () => { const vb = cad.view && cad.view.viewBox ? cad.view.viewBox() : null; return (vb ? CAD.Spatial.query(cad.doc, cad.doc.entities, vb) : cad.doc.entities).filter((e) => cad.doc.isVisible(e) && !['hatch', 'text', 'dim'].includes(e.type)); };
+    for (;;) {
+      const r = yield P('Chọn điểm bên trong vùng kín (Enter để kết thúc)', { keywords: ['Type', 'Islands', 'Gap', 'Undo'], nosnap: true, preview: () => found.flat().map((l) => Object.assign(mk.pline(l, true), { _c: '#9fc5ff' })) });
+      if (r == null) break;
+      if (r === 'Type') { const k = yield K('Kiểu đối tượng tạo ra', ['Polyline', 'Region'], { def: vars.boundType }); if (k) vars.boundType = k; say(); continue; }
+      if (r === 'Islands') { vars.boundIsl = !vars.boundIsl; say(); continue; }
+      if (r === 'Gap') { yield* askGap(cad); continue; }
+      if (r === 'Undo') { found.pop(); continue; }
+      if (!isPt(r)) continue;
+      if (found.some((L) => H.inside(H.polys({ loops: L }), r))) { cad.print('Vùng này đã được chọn.'); continue; }
+      const q = H.findRegion(cad.doc, r, near(), { gap: gapTol(cad) });
+      if (!q && H.findBoundary.tooBig) { cad.print(`Vùng quanh điểm này có quá nhiều nét (${H.findBoundary.tooBig} đoạn, kể cả nét trong khối) — hãy phóng to vào vùng cần tô rồi chọn lại.`, 'err'); continue; }
+      if (!q) { noRegion(cad); continue; } sayGap(cad, q);
+      found.push((vars.boundIsl ? q.loops : q.loops.slice(0, 1)).map((l) => l.map((p) => ({ x: p.x, y: p.y, b: p.b || 0 })))); cad.print(`Đã tìm thấy vùng: diện tích ${G.fmt(E.area({ type: 'region', loops: found[found.length - 1] }), cad.prec)}${q.loops.length > 1 ? `, ${q.loops.length - 1} đảo` : ''}.`);
+    }
+    if (!found.length) return; const reg = vars.boundType === 'Region', L = reg ? found.map((loops) => ({ type: 'region', loops })) : found.flat().map((l) => mk.pline(l, true));
+    cad.commit('BOUNDARY', () => { for (const e of L) cad.doc.add(e, true); cad.doc.emit('change'); }); cad.print(reg ? `BOUNDARY đã tạo ${L.length} vùng.` : `BOUNDARY đã tạo ${L.length} đa tuyến.`, 'ok');
+  });
   /** Chọn đường bao mới cho mặt cắt h: điểm trong vùng kín hoặc đối tượng. → { loops, assoc } | null */
   function* hatchBounds(cad, h) {
     const H = CAD.Hatch, doc = cad.doc, isl = h.isl || 0, a = { seeds: [], outer: [], src: [], sel: [], opt: [] }; let loops = []; const uni = (L, x) => { for (const i of x) if (!L.includes(i)) L.push(i); };
@@ -3337,7 +3392,7 @@
   def('AREA', ['AA'], 'Đo diện tích & chu vi', function* (cad) {
     const first = yield P('Điểm góc thứ nhất', { keywords: ['Object'] }); if (first == null) return;
     if (first === 'Object') {
-      const r = yield ENT('Chọn đối tượng kín:', { filter: (e) => ['circle', 'pline', 'ellipse', 'spline', 'hatch'].includes(e.type) }); if (!r) return;
+      const r = yield ENT('Chọn đối tượng kín:', { filter: (e) => ['circle', 'pline', 'ellipse', 'spline', 'hatch', 'region'].includes(e.type) }); if (!r) return;
       const ar = E.area(r.e); cad.print(`Diện tích = ${ar == null ? '(đối tượng hở)' : G.fmt(ar, cad.prec)}, Chu vi/Chiều dài = ${G.fmt(E.length(r.e), cad.prec)}`); return;
     }
     const pts = [first];
@@ -3360,6 +3415,7 @@
       if (e.type === 'pline') s += `\n   ${e.pts.length} đỉnh, ${e.closed ? 'kín' : 'hở'}${E.PW.has(e) ? `  Bề rộng = ${E.PW.global(e) != null ? f(E.PW.global(e)) : 'thay đổi'}` : ''}  Dài = ${f(E.length(e))}${e.closed ? '  Diện tích = ' + f(E.area(e)) : ''}`;
       if (e.type === 'ellipse') { const A = CAD.Curves.eAxes(e); s += `\n   Tâm ${pp(e.c)}  Bán trục lớn = ${f(A.a)}  Bán trục nhỏ = ${f(A.b)}  Góc trục = ${G.fmt(G.deg(G.normAng(Math.atan2(e.maj.y, e.maj.x))), 4)}°  Dài = ${f(E.length(e))}${CAD.Curves.eFull(e) ? '  Diện tích = ' + f(E.area(e)) : `  Tham số ${G.fmt(G.deg(e.t1), 4)}° → ${G.fmt(G.deg(e.t2), 4)}°`}`; }
       if (e.type === 'spline') s += `\n   Bậc ${e.deg}, ${e.ctrl.length} đỉnh điều khiển${e.fit ? `, ${e.fit.length} điểm đi qua` : ''}, ${CAD.Curves.sClosedGeom(e) ? 'kín' : 'hở'}  Dài = ${f(E.length(e))}${CAD.Curves.sClosedGeom(e) ? '  Diện tích = ' + f(E.area(e)) : ''}`;
+      if (e.type === 'region') s += `\n   Diện tích = ${f(E.area(e))}, Chu vi = ${f(E.length(e))}`;
       if (e.type === 'text') s += `\n   "${e.text}"  Cao = ${f(e.h)}  Vị trí ${pp(e.p)}`;
       if (e.type === 'dim') s += `\n   Giá trị = ${E.dimText(e, E.dimVars(e, E.dimSt(cad.doc, e)))}${e.ov ? '\n   ' + CAD.t('Biến ghi đè') + ': ' + Object.entries(e.ov).map(([k, v]) => k.toUpperCase() + '=' + v).join(', ') : ''}`;
       cad.print(s);

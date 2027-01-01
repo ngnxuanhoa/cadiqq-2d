@@ -1006,15 +1006,15 @@
       }
       this.download(txt, name, 'application/dxf'); this.print('Đã tải xuống ' + name, 'ok'); return { name };
     }
-    /** Ghi file CSV (trích xuất thuộc tính) */
-    async saveCsv(name, txt) {
+    /** Ghi file chữ: CSV (trích xuất thuộc tính), kết quả MASSPROP */
+    async saveCsv(name, txt, filters) {
       if (native) {
-        const r = await native.saveFile({ name, data: txt, filters: [{ name: 'CSV (Excel)', extensions: ['csv'] }] });
+        const r = await native.saveFile({ name, data: txt, filters: filters || [{ name: 'CSV (Excel)', extensions: ['csv'] }] });
         if (!r) { this.print('Đã huỷ ghi file.'); return null; }
         if (r.error) { this.print('Không ghi được file: ' + r.error, 'err'); return null; }
         this.print('Đã ghi ' + r.path, 'ok'); return r;
       }
-      this.download(txt, name, 'text/csv;charset=utf-8'); this.print('Đã tải xuống ' + name, 'ok'); return { name };
+      this.download(txt, name, (filters ? 'text/plain' : 'text/csv') + ';charset=utf-8'); this.print('Đã tải xuống ' + name, 'ok'); return { name };
     }
     download(data, name, mime) {
       const a = document.createElement('a'); const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: mime }));
