@@ -134,6 +134,25 @@
       const K = Object.assign({}, doc.keep); if (Object.keys(o).length) K.info = o; else delete K.info; if (Object.keys(K).length) doc.keep = K; else delete doc.keep;
     },
   };
+  /* Đối tượng ẩn của tệp (mã 60 = 1, lệnh HIDEOBJECTS của AutoCAD): không hiện, không chọn được, chỉ giữ để ghi lại.
+     Chuỗi JSON của danh sách đối tượng ở doc.keep.inv (mô hình), layout.inv, khối.inv: để nguyên chuỗi cho nhẹ bước hoàn tác và luồng nền. */
+  const hosts = (doc) => [doc.keep, ...(doc.layouts || []), ...Object.values(doc.blocks || {})].filter((o) => o && o.inv);
+  Keep.Inv = {
+    put(doc, o, L) { if (!L.length) return; const s = JSON.stringify(L, (k, v) => (k[0] === '_' ? undefined : v)); if (o === doc) doc.keep = Object.assign({}, doc.keep, { inv: s }); else o.inv = s; },
+    count: (doc) => hosts(doc).reduce((n, o) => n + JSON.parse(o.inv).length, 0),
+    /** Sửa tại chỗ từng danh sách (đổi tên layer, kiểu…): f(danh sách) */
+    edit(doc, f) { for (const o of hosts(doc)) { const L = JSON.parse(o.inv); f(L); const s = JSON.stringify(L); if (s === o.inv) continue; if (o === doc.keep) doc.keep = Object.assign({}, o, { inv: s }); else o.inv = s; } },
+    /** Bản vẽ kèm cả đối tượng ẩn (dùng lúc ghi, lúc tìm khối đang dùng); _inv: tập đối tượng ẩn. Không có thì trả lại chính nó */
+    full(doc) {
+      if (!doc || doc._inv || !hosts(doc).length) return doc;
+      const o = Object.create(doc), S = new Set(), add = (L, s) => { const X = JSON.parse(s); for (const e of X) S.add(e); return (L || []).concat(X); };
+      o._inv = S; o.blockVer = (doc.blockVer || 0) + 0.25; o.modelExtents = (v) => doc.modelExtents(v);
+      if (doc.keep && doc.keep.inv) o.model = add(doc.model, doc.keep.inv);
+      o.layouts = doc.layouts.map((l) => (l.inv ? Object.assign({}, l, { ents: add(l.ents, l.inv) }) : l));
+      o.blocks = {}; for (const [k, b] of Object.entries(doc.blocks)) o.blocks[k] = b && b.inv ? Object.assign({}, b, { ents: add(b.ents, b.inv), _inv: S }) : b;
+      return o;
+    },
+  };
   CAD.Keep = Keep;
 
   const papers = () => Object.assign({}, LY.PAPERS, EXTRA);

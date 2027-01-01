@@ -126,6 +126,11 @@
   /** Mã đỉnh của LWPOLYLINE (mã 91); null: không đủ cho mọi đỉnh */
   const vidsOf = (rec, e) => { if (rec.e) return rec.vid; const q = rec.g.filter((x) => x[0] === 91).map((x) => pi(x[1])); return q.length && q.length === e.pts.length ? q : null; };
   /** own: lấy luôn đối tượng dựng sẵn (mỗi bản ghi một lần: mô hình, định nghĩa khối, tờ giấy); không thì trả bản sao */
+  /** Đối tượng ẩn (mã 60 = 1) mà convert bỏ qua: dựng riêng để giữ lại khi lưu (CAD.Keep.Inv) */
+  function hiddenOf(rec, ctx) {
+    if (rec.e || isCdim(rec) || pi(gv(rec, 60, '0')) !== 1) return [];
+    const q = Object.assign({}, rec, { g: rec.g.filter(([c]) => c !== 60) }); return convert(q, ctx, true).filter((e) => !(e.type === 'pline' && e.pts.length < 2));
+  }
   function convert(rec, ctx, own) {
     if (rec.e) { // Rust đã dựng
       const T = rec.type; if (T === 'INSERT' && !ctx.blocks[rec.e.name.toUpperCase()]) return [];
@@ -1634,18 +1639,19 @@
     // Định nghĩa khối (bỏ qua không gian mô hình/giấy và khối kích thước *D)
     for (const [k, b] of Object.entries(r.blocks)) {
       if (/^\*(MODEL|PAPER)_SPACE/i.test(k) || /^\*D\d/i.test(k)) continue;
-      const ents = []; const byRec = []; const byHandle = new Map(), hidden = new Map(), vids = new Map(); let dynDef = null, dynParts = null;
+      const ents = [], inv = []; const byRec = []; const byHandle = new Map(), hidden = new Map(), vids = new Map(); let dynDef = null, dynParts = null;
       for (const rec of b.entities) {
         const xs = rec.type === 'POINT' && !rec.e ? xdata(rec, 'CADIQQ') : null;
         if (xs && /"t":"dyndef"/.test(xs)) { try { dynDef = JSON.parse(xs); } catch (e) { dynDef = null; } continue; } // định nghĩa khối động của CADIQQ
         if (xs && /"t":"dyndefp"/.test(xs)) { try { const q = JSON.parse(xs); (dynParts = dynParts || [])[q.i] = q.s; if (dynParts.filter((x) => x != null).length === q.n) dynDef = JSON.parse(dynParts.join('')); } catch (e) { /* bỏ qua */ } continue; } // (chia nhiều phần)
         const got = []; for (const e of convert(rec, ctx, true)) { if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); got.push(e); }
+        if (!got.length) for (const e of hiddenOf(rec, ctx)) { if (FX) fx(handleOf(rec), e); inv.push(e); }
         if (rec.e) { if (got.length === 1 && rec.et >= 0) got[0].et = rec.et; } else if (got.length === 1) { const i = rec.g.findIndex((q) => q[0] === 1001 && q[1] === 'AcDbBlockRepETag'), q = i < 0 ? null : rec.g.slice(i + 1, i + 4).find((x) => x[0] === 1071); if (q && pi(q[1]) >= 0) got[0].et = pi(q[1]); } // số của đối tượng trong khối động
         byRec.push(got); const H = handleOf(rec); if (H) { if (FX) fx(H, got[0]); byHandle.set(H, got); if (!got.length && !rec.e && (pi(gv(rec, 60, '0')) === 1 || isCdim(rec))) hidden.set(H, rec); if (rec.type === 'LWPOLYLINE' && got.length === 1) { const q = vidsOf(rec, got[0]); if (q) vids.set(H, q); } }
       }
       const blk = doc.blocks[k] = { name: b.name, base: b.base, ents }; { const x = r.xrefs && r.xrefs[k]; if (x) { blk.xref = { path: x.slice(2), ov: /o/i.test(x[0]) }; if (/[ao]/.test(x[0])) Object.assign(blk.xref, { ul: 1, st: 'off' }); } } // tham chiếu ngoài
       { const u = pi((r.bunits || {})[k]); if (u > 0 && CAD.Units.valid(u)) CAD.Units.stamp(doc, blk, u); } // đơn vị riêng của khối
-      if (hidden.size) blk._hid = hidden; if (vids.size) blk._vid = vids;
+      if (inv.length) blk._ivl = inv; if (hidden.size) blk._hid = hidden; if (vids.size) blk._vid = vids;
       if (dynDef && dynDef.dyn) { // khoá đối tượng theo thứ tự bản ghi
         for (const [key, start, cnt] of dynDef.map || []) for (let q = start; q < start + (cnt || 1); q++) for (const e of byRec[q] || []) e.bk = key;
         blk.dyn = dynDef.dyn; if (Array.isArray(dynDef.cons) && dynDef.cons.length) blk.cons = dynDef.cons; if (blk.cons && Array.isArray(dynDef.cg) && dynDef.cg.length) blk.cg = dynDef.cg; blk._own = true; (ctx.ownNm || (ctx.ownNm = new Map())).set(k, dynDef.nm || null); // định nghĩa của CADIQQ: bỏ qua đồ thị AutoCAD ghi kèm
@@ -1668,7 +1674,7 @@
     if ((r.dynObjs || []).some((o) => o.type === 'ACDBASSOC2DCONSTRAINTGROUP' || o.type === 'BLOCKPROPERTIESTABLE')) try { loadBlockCons(doc, r); } catch (err) { console.warn('ràng buộc trong khối:', err); }
     const consKid = new Map(), consKidV = new Map(); if ((r.dynObjs || []).some((o) => o.type === 'ACDBASSOCGEOMDEPENDENCY' && o.g.some((q) => q[0] === 332))) for (const [k, b] of Object.entries(doc.blocks)) { for (const [h, L] of b._h || []) if (L.length === 1) consKid.set(h, [k, L[0]]); for (const [h, v] of b._vid || []) consKidV.set(h, v); } // đối tượng trong khối mà ràng buộc ngoài khối trỏ tới
     linkBlockHatches(doc);
-    for (const b of Object.values(doc.blocks)) { if (b._cn && b.dyn && !(b.dyn.cp)) { delete b.dyn.ag; delete b.dyn.lookup; delete b.dyn.lookups; if (!Object.keys(b.dyn).length) delete b.dyn; } delete b._cn; delete b._h; delete b._own; delete b._hid; delete b._vid; if (b.xg) b.xg.sig = CAD.Blocks.geomSig(b); }
+    for (const b of Object.values(doc.blocks)) { if (b._ivl && (b.dyn || b.xg || b.cons || b.xref)) delete b._ivl; /* khối động: đối tượng ẩn đi theo đồ thị của khối */ if (b._cn && b.dyn && !(b.dyn.cp)) { delete b.dyn.ag; delete b.dyn.lookup; delete b.dyn.lookups; if (!Object.keys(b.dyn).length) delete b.dyn; } delete b._cn; delete b._h; delete b._own; delete b._hid; delete b._vid; if (b.xg) b.xg.sig = CAD.Blocks.geomSig(b); }
     if (ctx.ownNm) ctx.ownDyn = ownDynBuild(r, doc, ctx.ownNm);
     // Khối vô danh là hình thể hiện của khối động AutoCAD (*U…): ghi tên khối gốc
     for (const [k, hh] of Object.entries(r.blockReps)) { const src = r.blockRecords[hh]; if (src && doc.blocks[k] && src !== k) doc.blocks[k].dynOf = (r.blocks[src] && r.blocks[src].name) || src; }
@@ -1691,6 +1697,7 @@
     const ahead = (opts && opts.ahead) || null; // gửi dần đối tượng đã chuyển xong cho luồng chính
     if ((peek && peek.styles) || ahead) { const { ts } = textStyles(r.tblObjs || []); if (peek && peek.styles) peek.styles(ts); if (ahead) ahead.styles(ts); }
     if (peek && h.$TILEMODE && pi(h.$TILEMODE[70]) === 0) try { if (!peekPaper()) peek = null; } catch (err) { peek = null; }
+    const invM = [], ihm = new Map(), hide = (rec, L) => { const hh = handleOf(rec); let n = 0; for (const e of hiddenOf(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; e.id = doc.nextId++; if (hh && !n++) { ihm.set(hh, e); fx(hh, e); } L.push(e); } }; // đối tượng ẩn
     for (const rec of r.entities) {
       if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');
       if (onPaper(rec)) { paperRecs.push(rec); continue; }
@@ -1702,15 +1709,16 @@
         if (first && hh) { hmap.set(hh, e); first = false; if (FX) fx(hh, e); if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
         if (ahead) ahead.add(e);
       }
+      if (first) hide(rec, invM);
     }
     // Không gian giấy → layout
     { const ms = r.layoutObjs.find((x) => x.tab !== -1 && /^MODEL$/i.test(x.name)), S = PS.from(ms); let q = plotOf(ms); if (!PS.blank(S) && S.w > 0 && S.h > 0 && !(S.dev === PS.NONE && S.t === 0 && !S.n)) q = Object.assign(q || {}, { plot: PS.strip(S) }); if (q) doc.msPlot = q; else delete doc.msPlot; }
     CAD.Views.load(doc, r.tblObjs); // khung nhìn đặt tên
     { const N = r.layoutObjs.filter((x) => x.tab === -1).map((x) => PS.from(x)).filter((S) => S && S.n); if (N.length) doc.pageSetups = N; else delete doc.pageSetups; } // thiết lập trang có tên
     const makeLayout = (recs, name, size, lo) => {
-      const ents = [];
-      for (const rec of recs) { let first = true; const hh = handleOf(rec); for (const e of convert(rec, ctx, true)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(hh, e); first = false; if (FX) fx(hh, e); if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } }
-      if (!ents.length) return;
+      const ents = [], inv = [];
+      for (const rec of recs) { let first = true; const hh = handleOf(rec); for (const e of convert(rec, ctx, true)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(hh, e); first = false; if (FX) fx(hh, e); if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } if (first) hide(rec, inv); }
+      if (!ents.length && !inv.length) return;
       let W = size && size.w, H = size && size.h;
       if (!(W > 0 && H > 0)) { let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); W = G.bboxValid(b) ? b.maxx : 420; H = G.bboxValid(b) ? b.maxy : 297; }
       let paper = 'CUSTOM', orient = W >= H ? 'L' : 'P';
@@ -1718,7 +1726,7 @@
       const plS = PS.from(lo), own = !PS.blank(plS) && plS.w > 0 && plS.h > 0; // có thiết lập in thật: giữ đúng khổ giấy của tệp
       if (paper === 'CUSTOM' && own) paper = PS.paperKey(W, H) || 'CUSTOM'; else if (paper === 'CUSTOM') { const fit = Object.entries(LY.PAPERS).reverse().find(([, [pw, ph]]) => pw >= Math.max(W, H) - 1 && ph >= Math.min(W, H) - 1); if (fit) { paper = fit[0]; [W, H] = orient === 'L' ? fit[1] : [fit[1][1], fit[1][0]]; } }
       let nm = name; let k = 2; while (doc.layoutByName(nm)) nm = name + ' (' + (k++) + ')';
-      const L = { name: nm, paper, orient, w: W, h: H, ents: [] }; doc.layouts.push(L);
+      const L = { name: nm, paper, orient, w: W, h: H, ents: [] }; doc.layouts.push(L); if (inv.length) L._ivl = inv;
       const pp = plotOf(lo); if (pp) { if (pp.ctb) L.ctb = pp.ctb; if (pp.pf != null) L.pf = pp.pf; }
       if (own) L.plot = PS.strip(plS);
       if (lo && lo.ps) { // giấy đặt theo thiết lập in (in theo cửa sổ / phạm vi...) như AutoCAD hiện
@@ -1749,15 +1757,15 @@
     // Khung nhìn của AutoCAD: layer đóng băng (331/341 → tên layer), đường cắt đa giác (340 → đối tượng kín, đối tượng đó thành viền khung nhìn)
     for (const L of doc.layouts) {
       const drop = new Set();
-      for (const v of L.ents) {
+      for (const v of L._ivl ? [...L.ents, ...L._ivl] : L.ents) {
         if (v.type !== 'vport') continue;
         if (v._frzH) { const names = v._frzH.map((x) => ctx.layerByH.get(x)).filter(Boolean); delete v._frzH; if (names.length && !v.frz) v.frz = [...new Set(names)]; }
         if (v._clipH) {
-          const ce = hmap.get(v._clipH); delete v._clipH;
-          if (ce && L.ents.includes(ce) && !v.clip && !v.cut) { const pts = LY.clipFromEntity(ce, doc); if (pts) { v.clip = pts; drop.add(ce); } }
+          const ce = hmap.get(v._clipH) || ihm.get(v._clipH); delete v._clipH;
+          if (ce && (L.ents.includes(ce) || (L._ivl && L._ivl.includes(ce))) && !v.clip && !v.cut) { const pts = LY.clipFromEntity(ce, doc); if (pts) { v.clip = pts; drop.add(ce); } }
         }
       }
-      if (drop.size) L.ents = L.ents.filter((x) => !drop.has(x));
+      if (drop.size) { L.ents = L.ents.filter((x) => !drop.has(x)); if (L._ivl) L._ivl = L._ivl.filter((x) => !drop.has(x)); }
     }
     // Ghi đè thuộc tính layer theo khung nhìn (AutoCAD VP Color / Linetype / Lineweight / Transparency) → vport.lov[LAYER]
     for (const l of vpOv) for (let i = 0; i + 2 < l.ov.length; i += 3) {
@@ -1801,7 +1809,8 @@
     if (r12N) r12Restore(doc, r12N);
     E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); joinCols(doc, ctx); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
-    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh)) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, hmap, layerByH, r.blockRecords); } if (TB) CAD.Tbl.done(TB, doc);
+    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh)) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, ihm.size ? { get: (h) => hmap.get(h) || ihm.get(h) } : hmap, layerByH, r.blockRecords); } if (TB) CAD.Tbl.done(TB, doc);
+    CAD.Keep.Inv.put(doc, doc, invM); for (const o of [...doc.layouts, ...Object.values(doc.blocks)]) if (o._ivl) { const L = o._ivl; delete o._ivl; CAD.Keep.Inv.put(doc, o, L); }
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
     const used = CAD.Blocks.keepNames(doc);
     for (const k of Object.keys(doc.blocks)) if (k.startsWith('*') && !used.has(k)) delete doc.blocks[k];
@@ -1834,7 +1843,7 @@
   function save(doc, opts) {
     const ver = (opts && opts.version) || doc.dxfVersion || 'R2018';
     if (ver !== 'R12' && CAD.DXF.save2018) { const v = VER[ver] || 32; return v === 32 ? CAD.DXF.save2018(doc) : CAD.DXF.save2018(doc, { ver: v, mlFlat: true, vidRt: v < 24, fitKp: v >= 27, dimFx: v < 21, sat: v < 27 }); }
-    const XR = CAD.Xref; if (XR) doc = XR.forSave(doc); const nmx = { L: new Map(), B: new Map(), T: new Map() }; // R12 chỉ nhận tên A–Z 0–9 _ $ -, tối đa 31 chữ: đổi tên, tên thật ghi ở chú thích đầu tệp để CADIQQ đọc lại
+    const XR = CAD.Xref; if (XR) doc = XR.forSave(doc); doc = CAD.Keep.Inv.full(doc); const HID = doc._inv || null; let hidNow = false; const nmx = { L: new Map(), B: new Map(), T: new Map() }; // R12 chỉ nhận tên A–Z 0–9 _ $ -, tối đa 31 chữ: đổi tên, tên thật ghi ở chú thích đầu tệp để CADIQQ đọc lại
     const nm = (k, n) => { n = String(n); if (/^[\w$|-]{1,31}$/.test(n) || /^\*/.test(n)) return n; const M = nmx[k], u = n.toUpperCase(); let q = M.get(u); if (q) return q[1]; const b = n.split('|').map(r12n).join('|').toUpperCase().slice(0, 31), used = new Set([...M.values()].map((x) => x[1])); for (const o of k === 'L' ? doc.layers.map((l) => l.name) : k === 'B' ? Object.keys(doc.blocks) : Object.keys(CAD.LINETYPES)) used.add(String(o).toUpperCase()); let s = b, i = 2; while (used.has(s)) { const x = '_' + i++; s = b.slice(0, 31 - x.length) + x; } M.set(u, q = [n, s]); return s; };
     const lyr = (n) => nm('L', XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0), ltn = (n) => nm('T', (XR ? XR.outName(doc, n) : n).toUpperCase()), bkn = (n) => nm('B', n);
     const out = []; let hold = null; const xapp = new Set(); // XDATA của phần mềm khác: ghi ở cuối bản ghi, trước mã 0 kế tiếp (bảng layer, khối của R12 không có chỗ cho XDATA)
@@ -1952,7 +1961,7 @@
     };
     let dn = 1, r12img = 0; const anonX = (p) => { let n; do n = p + (dn++); while (doc.blocks[n]); return n; }; // không trùng khối vô danh sẵn có
     const props = (e, lay) => {
-      if (inPaper) wi(67, 1);
+      if (inPaper) wi(67, 1); if (hidNow) wi(60, 1);
       w(8, lyr(lay || e.layer || '0'));
       if (e.lt && e.lt !== 'BYLAYER') w(6, ltn(e.lt));
       if (e.color !== 'BYLAYER' && e.color != null) { const c = e.color === 'BYBLOCK' ? 0 : typeof e.color === 'number' ? e.color : 7; wi(62, c); }
@@ -1971,6 +1980,7 @@
       const js = JSON.stringify(xd); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
     };
     const writeEnt = (e, lay) => {
+      if (HID && !hidNow && HID.has(e)) { hidNow = true; try { writeEnt(e, lay); } finally { hidNow = false; } return; }
       if (e.type === 'region') { for (const p of E.regionPls(e)) writeEnt(p, lay); return; } // R12 không có REGION: ghi đường bao (đa tuyến kín)
       switch (e.type) {
         case 'line': w(0, 'LINE'); props(e, lay); wp(10, e.p1); wp(11, e.p2); break;

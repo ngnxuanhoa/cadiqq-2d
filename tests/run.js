@@ -7400,6 +7400,33 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const s = CAD.DXF.save(D, { version: 'R12' }); ok(!/ACAD_TABLE|FIELD/.test(s) && load(enc(s)).model.length === D.model.length, 'DXF R12: bảng thành khối'); }
     { const u = CAD.Pack; if (u && u.encoder) { const o = u.decoder()(u.encoder()([A.t, A.a, A.k])); ok(S(o[0].tb) === S(A.t.tb) && S(o[1].fld) === S(A.a.fld) && S(o[2].af) === S(A.k.af), 'chuyển giữa luồng nền và luồng chính'); } }
   }
+  // 1.6.149: giữ đối tượng ẩn (mã 60 = 1, lệnh HIDEOBJECTS của AutoCAD) khi lưu; đổi tên layer áp dụng cho layout, khối
+  {
+    console.log('— 1.6.149: đối tượng ẩn');
+    const P = (x, y) => ({ x, y }), enc = (s) => new TextEncoder().encode(s), load = (b) => { const q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, b); return q; }, S = JSON.stringify, B0 = { layer: 'Ẩn', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, INV = CAD.Keep.Inv;
+    const kinds = () => [{ type: 'line', p1: P(0, 0), p2: P(9, 9) }, { type: 'circle', c: P(5, 5), r: 3 }, { type: 'arc', c: P(0, 0), r: 5, a1: 0, a2: 1 }, { type: 'pline', pts: [P(0, 0), P(5, 0), P(5, 5)], closed: true }, { type: 'text', p: P(0, 20), h: 2, text: 'chữ ẩn', ha: 0, va: 0, rot: 0, wf: 1 }, { type: 'text', p: P(0, 30), h: 2, text: 'm1\nm2', ha: 0, va: 3, rot: 0, mt: { s: 'm1\\Pm2', h: 2, w: 30 } },
+      { type: 'ellipse', c: P(50, 50), maj: P(9, 0), ratio: 0.5, t1: 0, t2: 2 * Math.PI }, { type: 'spline', deg: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], ctrl: [P(0, 0), P(1, 5), P(5, 5), P(8, 0)] }, { type: 'hatch', pat: 'ANSI31', scale: 1, ang: 0, loops: [[P(60, 0), P(70, 0), P(70, 9)]] }, { type: 'dim', dt: 'linear', p1: P(0, 0), p2: P(50, 0), p3: P(20, -10), rot: 0 }, { type: 'insert', name: 'CHI_AN', p: P(80, 0), sx: 1, sy: 1, rot: 0, atts: { T: 'giá trị' } }, { type: 'point', p: P(3, 3) }].map((e) => Object.assign(e, B0));
+    const make = () => {
+      const d = new CAD.Doc(); ctx.CAD.curDoc = d; d.ensureLayer('Ẩn'); d.ensureLayer('Hiện'); const ln = (x) => ({ type: 'line', p1: P(x, 0), p2: P(x, 5), ...B0, layer: 'Hiện' });
+      d.blocks.K = { name: 'K', base: P(0, 0), ents: [ln(1)] }; INV.put(d, d.blocks.K, [Object.assign({ type: 'circle', c: P(1, 1), r: 7 }, B0)]);
+      d.blocks.CHI_AN = { name: 'CHI_AN', base: P(0, 0), ents: [ln(2), { type: 'attdef', tag: 'T', text: 'x', def: 'x', p: P(0, 2), h: 1, ha: 0, va: 0, rot: 0, wf: 1, ...B0 }] };
+      d.add(ln(3)); d.add({ type: 'insert', name: 'K', p: P(0, 0), sx: 1, sy: 1, rot: 0, ...B0, layer: 'Hiện' }); d.layouts.push({ name: 'Giấy', paper: 'A4', orient: 'L', w: 297, h: 210, ents: [Object.assign(ln(4), { id: d.nextId++ })] });
+      INV.put(d, d, kinds()); INV.put(d, d.layouts[0], [Object.assign({ type: 'circle', c: P(9, 9), r: 4 }, B0)]); return d;
+    };
+    const L = (o) => (o && o.inv ? JSON.parse(o.inv) : []), want = kinds().map((e) => e.type).sort();
+    const chk = (q, n) => {
+      const M = L(q.keep), t = M.map((e) => e.type).sort(), G0 = q.layouts.find((l) => l.name === 'Giấy'), i = M.find((e) => e.type === 'insert'), v = i && CAD.Blocks.attribs(i, q)[0], c = L(q.blocks.K)[0], g = L(G0)[0];
+      ok(S(t) === S(want) && q.model.length === 2 && M.every((e) => e.layer === 'Ẩn'), `${n}: đủ ${M.length} đối tượng ẩn của mô hình, không hiện ra (${q.model.length} đối tượng thường)`); ok(v && (v.t.text === 'giá trị') && q.blocks.CHI_AN, `${n}: khối chỉ đối tượng ẩn dùng, thuộc tính ` + S(v && v.t.text));
+      ok(c && c.type === 'circle' && c.r === 7 && q.blocks.K.ents.length === 1 && g && g.r === 4 && G0.ents.filter((e) => e.type === 'line').length === 1 && !G0.ents.some((e) => e.type === 'circle'), `${n}: đối tượng ẩn trong khối, layout`);
+    };
+    const D = make(); for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) chk(load(CAD.DWG.write(D, { version: v })), 'DWG ' + v); for (const v of ['R2000', 'R2004', 'R2007', 'R2010', 'R2013', 'R2018']) chk(load(enc(CAD.DXF.save(D, { version: v }))), 'DXF ' + v);
+    { const r = CAD.DXF.ENT_RS; CAD.DXF.ENT_RS = false; try { chk(load(CAD.DWG.write(D, {})), 'đối tượng dựng bằng JS'); } finally { CAD.DXF.ENT_RS = r; } }
+    { const q = load(enc(CAD.DXF.save(D, { version: 'R12' }))); ok(INV.count(q) >= 12 && q.model.length === 2, `DXF R12: còn ${INV.count(q)} đối tượng ẩn ` + S(q.model.map((e) => e.type)) + S(L(q.keep).map((e) => e.type))); }
+    { const q = new CAD.Doc(); q.load(JSON.parse(JSON.stringify(D.state ? D.state() : 0))); ok(INV.count(q) === 14, 'bản chụp cho luồng nền giữ đối tượng ẩn'); ok(CAD.DXF.save(q, {}) === CAD.DXF.save(D, {}), 'lưu từ bản chụp trùng từng byte'); }
+    { const q = make(), s0 = CAD.DXF.save(q, {}); ok(!('_inv' in q) && q.model.length === 2 && q.blocks.K.ents.length === 1 && s0 === CAD.DXF.save(q, {}), 'lưu không làm đổi bản vẽ'); const u = CAD.Blocks.usedNames(q); ok(u.has('CHI_AN'), 'PURGE không xoá khối mà đối tượng ẩn đang dùng');
+      ok(CAD.Syms.layerUsed(q, 'Ẩn') && !CAD.Syms.layerUsed(q, 'khác'), 'layer chỉ có đối tượng ẩn vẫn là đang dùng'); q.layouts[0].ents.push({ type: 'vport', frz: ['Ẩn'], id: 99, layer: '0' }); CAD.Syms.renameLayer(q, q.layer('Hiện'), 'Mới'); CAD.Syms.renameLayer(q, q.layer('Ẩn'), 'Ẩn 2');
+      ok(q.model.every((e) => e.layer === 'Mới') && q.blocks.K.ents[0].layer === 'Mới' && q.layouts[0].ents[0].layer === 'Mới' && L(q.keep).every((e) => e.layer === 'Ẩn 2') && L(q.blocks.K)[0].layer === 'Ẩn 2' && q.layouts[0].ents[1].frz[0] === 'Ẩn 2', 'đổi tên layer: mô hình, layout, khối, đối tượng ẩn, khung nhìn'); }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

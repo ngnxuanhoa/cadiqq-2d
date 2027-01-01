@@ -417,7 +417,7 @@
   }
   /** Dấu vết hình học + tham số của định nghĩa (bỏ màu, layer, nét): khác lúc đọc = định nghĩa đã sửa, đồ thị AutoCAD giữ nguyên (blk.xg) không còn khớp */
   const geomSig = (blk) => {
-    const s = JSON.stringify([blk.base, blk.ents, blk.dyn || null, blk.cons || null, ...(blk.cg ? [blk.cg] : [])], (k, v) => (['id', 'bk', 'assoc', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr', 'et', 'tb', 'fld', 'af'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
+    const s = JSON.stringify([blk.base, blk._inv ? blk.ents.filter((e) => !blk._inv.has(e)) : blk.ents, blk.dyn || null, blk.cons || null, ...(blk.cg ? [blk.cg] : [])], (k, v) => (['id', 'bk', 'assoc', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr', 'et', 'tb', 'fld', 'af'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
     let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul((b << 5 | b >>> 27) ^ c, 2246822519) >>> 0; }
     return s.length + ':' + a.toString(36) + b.toString(36);
   };
@@ -775,6 +775,7 @@
   }
   /** Các khối đang được dùng (kể cả lồng nhau) */
   function usedNames(doc) {
+    if (CAD.Keep) doc = CAD.Keep.Inv.full(doc); // cả khối mà đối tượng ẩn dùng
     const used = new Set(); const visit = (list) => { for (const e of list) if (e.type === 'insert') { const k = String(e.name).toUpperCase(); if (!used.has(k)) { used.add(k); const b = doc.blocks[k]; if (b) visit(b.ents); } } };
     visit(doc.allEntities ? doc.allEntities() : doc.entities);
     const S = doc.syms, names = []; for (const p of [doc.dimStyle, ...((S && S.ds) || []).map((d) => d.p)]) if (p) names.push(p.dimblk, p.dimblk1, p.dimblk2); for (const d of (S && S.ds) || []) names.push(...Object.values(d.bk || {})); // khối mũi tên của kiểu kích thước

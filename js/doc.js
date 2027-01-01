@@ -543,6 +543,15 @@
     },
     /** Kiểu kích thước cho kích thước mới: tên kiểu hiện hành khi bản vẽ có kiểu có tên */
     newDimName(d) { return d.syms && d.syms.ds && d.syms.ds.length > 1 ? d.syms.cds || 'Standard' : null; },
+    /** Đổi tên layer ở mọi nơi: mô hình, layout, khối, đối tượng ẩn */
+    renameLayer(d, l, to) {
+      const k = UP(l.name); let blk = false; const go = (L, inB) => { for (const e of L || []) if (UP(e.layer) === k) { if (!inB) d.touch(e); else blk = true; e.layer = to; } };
+      go(d.model); for (const L of d.layouts) go(L.ents); for (const b of Object.values(d.blocks)) go(b.ents, true); CAD.Keep.Inv.edit(d, (L) => go(L, true)); if (blk) d.blockVer = (d.blockVer || 0) + 1;
+      for (const L of d.layouts) for (const v of L.ents) { if (v.frz) v.frz = v.frz.map((n) => (UP(n) === k ? to : n)); if (v.lov) for (const n of Object.keys(v.lov)) if (UP(n) === k && n !== to) { v.lov[to] = v.lov[n]; delete v.lov[n]; } }
+      if (d.curLayer === l.name) d.curLayer = to; l.name = to;
+    },
+    /** Layer còn đối tượng nào dùng không, kể cả trong layout, khối, đối tượng ẩn */
+    layerUsed(d, name) { const k = UP(name); let u = Syms.allEnts(d).some((e) => UP(e.layer) === k); if (!u) CAD.Keep.Inv.edit(d, (L) => { u = u || L.some((e) => UP(e.layer) === k); }); return u; },
     allEnts(d) { const out = [...d.model]; for (const L of d.layouts) out.push(...L.ents); for (const b of Object.values(d.blocks)) if (b.ents) out.push(...b.ents); return out; },
     /* ----- kiểu chữ ----- */
     textList(d) { return d.syms && d.syms.ts && d.syms.ts.length ? d.syms.ts : [{ n: 'Standard', f: 'arial.ttf', b: '', h: 0, wf: 1, ob: 0, fl: 0, gen: 0 }]; },
@@ -555,7 +564,7 @@
         if (e.type === 'dim') { if (e.bg) for (const t of e.bg.texts || []) c = one(t, 'style') || c; if (c && same) e.bsig = CAD.E.dimSig(e); } else if (e.type === 'mleader') { c = one(e, 'ts') || c; c = one(e.tx, 'st') || c; }
         if (c && hit) hit(e, inB);
       } };
-      go(d.model, false); for (const L of d.layouts) go(L.ents, false); for (const b of Object.values(d.blocks)) go(b.ents, true);
+      go(d.model, false); for (const L of d.layouts) go(L.ents, false); for (const b of Object.values(d.blocks)) go(b.ents, true); if (CAD.Keep) CAD.Keep.Inv.edit(d, (L) => go(L, true));
       for (const s of (d.syms && d.syms.ds) || []) one(s, 'tsn'); for (const s of d.mls || []) one(s, 'ts');
     },
     /** Tên (chữ hoa) các kiểu chữ đang được dùng */

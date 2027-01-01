@@ -80,7 +80,7 @@
     return { params, acts, gv, gm };
   };
   function save2018(doc, opts) {
-    const XR = CAD.Xref; if (XR) doc = XR.forSave(doc);
+    const XR = CAD.Xref; if (XR) doc = XR.forSave(doc); doc = CAD.Keep.Inv.full(doc); const HID = doc._inv || null; let hidNow = false; // đối tượng ẩn (mã 60 = 1)
     const xn = (n) => (XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0); // tên và cờ của bản ghi thuộc tham chiếu ngoài
     const cln = memo((n) => clean(xn(n))), LT_NAME = memo((n) => LT_CASE(xn(n)));
     const MLSPLIT = !!(opts && opts.mlFlat); // DWG trước 2018: không có thuộc tính nhiều dòng → một dòng (nối bằng dấu cách), chữ đủ giữ trong XDATA
@@ -812,7 +812,7 @@
       const rs = curRe && curRe.has(e) ? [...(reactors.get(e) || []), ...curRe.get(e)] : reactors.get(e); // mặt cắt liên kết với đối tượng này
       const ln = lay || e.layer || '0'; noteLayer(ln); const lt = e.lt && e.lt !== 'BYLAYER' ? e.lt : null; if (lt) noteLt(lt);
       const c = e.color, ci = c === 'BYBLOCK' ? 0 : typeof c === 'number' ? c : null, hex = typeof c === 'string' && c[0] === '#', lw = e.lw === -2 || (typeof e.lw === 'number' && e.lw >= 0), tb = e.tr === 'BYBLOCK', tr = !tb && e.tr != null, ls = e.lts > 0 && e.lts !== 1, sb = !!doc.pst && e.pst === 'BYBLOCK', sn = !!doc.pst && !sb && !!e.pst;
-      const mt = e.mat ? matOf(e) : null, hd = curHide && curHide.has(e); // ẩn ở trạng thái hiển thị mặc định của khối động
+      const mt = e.mat ? matOf(e) : null, hd = (curHide && curHide.has(e)) || (hidNow && type !== 'ATTRIB'); // ẩn ở trạng thái hiển thị mặc định của khối động
       cur.op(O.HEAD); cur.num((paper ? 1 : 0) | (hd ? 2 : 0) | (rs ? 4 : 0) | (xdh ? 8 : 0) | (lt ? 16 : 0) | (ci != null ? 32 : 0) | (hex ? 64 : 0) | (lw ? 128 : 0) | (tr ? 256 : 0) | (ls ? 512 : 0) | (tb ? 1024 : 0) | (sb ? 2048 : 0) | (sn ? 4096 : 0) | (mt ? 8192 : 0));
       cur.str(type); cur.num(hn); if (rs) { cur.num(rs.length); for (const r of rs) cur.str(r); } if (xdh) cur.str(xdh);
       cur.str(owner); cur.str(cln(ln)); if (lt) cur.str(LT_NAME(lt)); if (ci != null) cur.num(ci); if (hex) cur.num(hexInt(c)); if (lw) cur.num(e.lw); if (tr) cur.num(e.tr); if (ls) cur.num(e.lts); if (sn) cur.str(psOf(e.pst)); if (mt) cur.str(mt); if (e.xd) xhold(e.xd);
@@ -858,6 +858,7 @@
       }
     };
     const writeEnt = (e, owner, paper, lay) => {
+      if (HID && !hidNow && HID.has(e)) { hidNow = true; try { return writeEnt(e, owner, paper, lay); } finally { hidNow = false; } }
       switch (e.type) {
         case 'line': common('LINE', e, owner, paper, lay); cur.op(O.LINE); cur.p3(e.p1, zOf(e)); cur.p3(e.p2, zOf(e, 1)); break;
         case 'circle': common('CIRCLE', e, owner, paper, lay); cur.op(O.CIRCLE); cur.p3(e.c, zOf(e)); cur.num(e.r); break;

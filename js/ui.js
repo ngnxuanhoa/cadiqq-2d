@@ -1702,7 +1702,7 @@
           const nm = h('input', { type: 'text', value: l.name, disabled: l.name === '0' });
           nm.addEventListener('change', () => {
             const nn = nm.value.trim(); if (!nn || (d.layer(nn) && d.layer(nn) !== l)) { nm.value = l.name; app.print('Tên layer không hợp lệ hoặc đã tồn tại.', 'err'); return; }
-            app.commit('RENAME', () => { for (const e of d.entities) if (e.layer.toUpperCase() === l.name.toUpperCase()) e.layer = nn; if (d.curLayer === l.name) d.curLayer = nn; l.name = nn; });
+            app.commit('RENAME', () => { CAD.Syms.renameLayer(d, l, nn); });
             render();
           });
           const cb = (f) => { const c = h('input', { type: 'checkbox' }); c.checked = !!l[f]; c.addEventListener('change', () => { if (f === 'frozen' && l.name === d.curLayer) { c.checked = false; return; } app.commit('LAYER', () => { l[f] = c.checked; }); }); return c; };
@@ -1714,7 +1714,7 @@
           const pst = h('select'); if (d.pst) { this.pstOptions(pst, l.pst, false); pst.addEventListener('change', () => app.commit('LAYER', () => CAD.Commands.setPst(l, pst.value, true))); }
           const del = h('button', { class: 'btn', title: 'Xoá layer (chỉ khi rỗng)' }, 'Xoá');
           del.addEventListener('click', () => {
-            if (l.name === '0' || l.name === d.curLayer || cnt > 0) { app.print('Chỉ xoá được layer rỗng, không phải layer 0 hoặc layer hiện hành.', 'err'); return; }
+            if (l.name === '0' || l.name === d.curLayer || cnt > 0 || CAD.Syms.layerUsed(d, l.name)) { app.print('Chỉ xoá được layer rỗng, không phải layer 0 hoặc layer hiện hành.', 'err'); return; }
             app.commit('LAYER', () => { d.layers = d.layers.filter((x) => x !== l); }); render();
           });
           tr.append(h('td', {}, cur), h('td', {}, nm), h('td', {}, cb('on')), h('td', {}, cb('frozen')), h('td', {}, cb('locked')), h('td', {}, cb('plot')), h('td', {}, h('span', { class: 'swatch', style: `background:${typeof l.color === 'number' ? CAD.ACI[l.color] : l.color};margin-right:4px` }), col), h('td', {}, lt), h('td', {}, lw), h('td', {}, tr0), ...(d.pst ? [h('td', {}, pst)] : []), h('td', {}, String(cnt)), h('td', {}, del));
