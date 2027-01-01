@@ -1342,7 +1342,7 @@
     'Chữ nhiều dòng': 'Mtext',
     'Nối bên trái chữ': 'Left attachment',
     'Nối bên phải chữ': 'Right attachment',
-    'Số điểm tối đa (0: không giới hạn)': 'Maximum points (0: no limit)',
+    'Số điểm tối đa (0: không giới hạn)': 'Maximum points (0: no limit)', 'Góc đoạn đầu': 'First segment angle', 'Góc đoạn thứ hai': 'Second segment angle', 'Góc bất kỳ': 'Any angle',
     'Đã có kiểu đường dẫn': 'Leader style already exists:',
     'Áp dụng: lưu các kiểu và đặt kiểu đang chọn làm hiện hành (★). Đường dẫn dùng kiểu đã sửa được cập nhật theo.': 'Apply: saves the styles and makes the selected one current (★). Leaders using an edited style are updated.',
     'DXF R12 không có ảnh: {} ảnh không được lưu vào file.': 'DXF R12 has no images: {} image(s) were not saved to the file.',

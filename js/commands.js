@@ -496,10 +496,8 @@
     if (cad.doc.isEditable && !cad.doc.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return null; } return Object.assign({ e }, { pt: r.pt });
   }
   const mlOpt = { first: 'arrow', dog: null }; // thứ tự đặt, dài đoạn ngang riêng: nhớ cho lần vẽ sau
-  /** Ràng buộc góc trong kiểu: bội số 15° (1–12) hoặc radian */
-  const mlAng = (v) => (v > 0 ? (Number.isInteger(v) && v <= 12 ? v * Math.PI / 12 : v <= Math.PI + 1e-9 ? v : 0) : 0);
   def('MLEADER', ['MLD'], 'Đường dẫn nhiều nhánh', function* (cad) {
-    const d = cad.doc, ML = CAD.MLeader; let S = ML.find(d), F = Object.assign({}, ML.DEF, S.F), kind = F[170], typ = F[173], blk = S.cb || null, pts = [], dog = mlOpt.dog, max = 0, a1 = 0, a2 = 0; const sty = () => { F = Object.assign({}, ML.DEF, S.F); kind = F[170]; typ = F[173]; blk = S.cb || null; max = F[90]; a1 = mlAng(F[40]); a2 = mlAng(F[41]); }; sty(); const ORD = { arrow: 'Điểm đầu mũi tên', land: 'Điểm nối của đường dẫn', content: 'Góc trên trái của nội dung' };
+    const d = cad.doc, ML = CAD.MLeader; let S = ML.find(d), F = Object.assign({}, ML.DEF, S.F), kind = F[170], typ = F[173], blk = S.cb || null, pts = [], dog = mlOpt.dog, max = 0, a1 = 0, a2 = 0; const sty = () => { F = Object.assign({}, ML.DEF, S.F); kind = F[170]; typ = F[173]; blk = S.cb || null; max = F[90]; a1 = ML.angNo(F[40]) * Math.PI / 12; a2 = ML.angNo(F[41]) * Math.PI / 12; }; sty(); const ORD = { arrow: 'Điểm đầu mũi tên', land: 'Điểm nối của đường dẫn', content: 'Góc trên trái của nội dung' };
     for (;;) {
       const p = yield P(ORD[mlOpt.first], { keywords: ['Style', 'Content', 'Leader', 'First', 'Options'] }); if (isPt(p)) { pts = [G.copy(p)]; break; }
       if (p === 'Style') { const n = yield T('Tên kiểu đường dẫn:', { def: S.n }); const q = ML.list(d).find((x) => x.n.toUpperCase() === String(n || '').trim().toUpperCase()); if (!q) { if (n != null) cad.print(CAD.t(`Không có kiểu đường dẫn "${n}".`), 'err'); continue; } S = q; sty(); cad.commit('CMLEADERSTYLE', () => { d.cmls = S.n; }); continue; }

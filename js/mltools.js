@@ -121,6 +121,6 @@
   Object.assign(ML, { align, collect, frame, reside, breakAt, breakManual, clearBreaks: clear, hasBr, hold: (e) => hold.add(e.id), link, linked, solids, gapsOf, regap, waits, setWait, sameW,
     /** Đọc từ tệp (BREAKDATA): khe đã có sẵn trong đối tượng, chỉ cần nhớ các đối tượng liên kết đang không cắt qua */
     loadWait(e, doc, objs) { const A = link(e, doc).ids; setWait(e, gapOf(e, doc) > 0 ? objs.map((x) => x.id).filter((i) => !A.includes(i)) : []); },
-    /** Khe đặt tay hand (của link) để ghi tệp: [[đầu, cuối]…]; null: nhiều nhánh hoặc khe ở đoạn ngang (chưa rõ cách AutoCAD đánh số) */
-    handGaps(e, hand) { if (!hand.length) return []; if (e.L.length !== 1 || e.L[0].ln.length !== 1) return null; const T = tracks(e); return hand.some((r) => T[r[0]].n < 0) ? null : hand.map(([i, k, a, b]) => { const A = T[i].P[k], u = G.norm(G.sub(T[i].P[k + 1], A)); return [G.add(A, G.mul(u, a)), G.add(A, G.mul(u, b))]; }); }, mergeGaps: merge });
+    /** Khe đặt tay hand (của link) để ghi tệp: [[số của nhánh, đầu, cuối]…]. Như AutoCAD 2026: số ghi ở nhánh (mã 91), khe ở đoạn ngang mang số nhỏ nhất trong cụm */
+    handGaps(e, hand) { if (!hand.length) return []; const T = tracks(e), no = (l, j) => (l.ln[j].F[91] == null ? j : l.ln[j].F[91]); return hand.map(([i, k, a, b]) => { const t = T[i], l = e.L[t.l], A = t.P[k], u = G.norm(G.sub(t.P[k + 1], A)); return [t.n < 0 ? (l.ln.length ? Math.min(...l.ln.map((_, j) => no(l, j))) : 0) : no(l, t.n), G.add(A, G.mul(u, a)), G.add(A, G.mul(u, b))]; }); }, mergeGaps: merge });
 })(globalThis.CAD = globalThis.CAD || {});

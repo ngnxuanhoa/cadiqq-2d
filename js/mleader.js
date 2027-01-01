@@ -179,9 +179,13 @@
     else if (o.s) { e.F[172] = 2; e.tx = { s: String(o.s).replace(/^\\pxq[lcr];/, ''), p: G.copy(q), d: { x: 1, y: 0 }, F: { 42: 0, 43: o.w > 0 ? o.w : 0, 44: 0, 45: 1, 170: 1, 90: F[93], 171: 1, 172: 5, 91: BYL, 141: 0, 92: 0, 291: 0, 292: 0, 173: 0, 293: 0, 142: 0, 143: 0, 294: 0, 295: 0 } }; if (okTs(ts)) e.tx.st = ts; }
     return place(e, doc);
   }
+  /** Số trống nhỏ nhất cho nhánh mới, như AutoCAD (bỏ nhánh thì số của nó để trống) */
+  const freeNo = (e) => { const S = new Set(e.L.flatMap((q) => q.ln.map((z) => z.F[91] || 0))); let k = 0; while (S.has(k)) k++; return k; };
+  /** Ràng buộc góc của kiểu (mã 40, 41: radian) → số lần 15° như AutoCAD: 1–6, 12 (nằm ngang); 0: góc bất kỳ */
+  const angNo = (v) => { const n = Math.floor(v / (Math.PI / 12) + 1e-6); return (n >= 1 && n <= 6) || n === 12 ? n : 0; };
   /** Thêm một nhánh có đầu mũi tên ở p: cùng phía với cụm sẵn có thì nối vào đó, khác phía thì mở cụm ở mép bên kia */
   function addLine(e, p, doc) {
-    const b = contentBox(e, doc), c = (b.minx + b.maxx) / 2, d = p.x < c ? 1 : -1; let l = e.L.find((q) => (q.d.x >= 0 ? 1 : -1) === d); const n = { pts: [{ x: p.x, y: p.y }], F: { 91: Math.max(-1, ...e.L.flatMap((q) => q.ln.map((z) => z.F[91] || 0))) + 1 } };
+    const b = contentBox(e, doc), c = (b.minx + b.maxx) / 2, d = p.x < c ? 1 : -1; let l = e.L.find((q) => (q.d.x >= 0 ? 1 : -1) === d); const n = { pts: [{ x: p.x, y: p.y }], F: { 91: freeNo(e) } };
     if (l) { e.L = e.L.map((q) => (q === l ? Object.assign({}, q, { ln: [...q.ln, n] }) : q)); return e; } const l0 = e.L[0], k = l0 ? l0.k : (e.F[41] || 0) * (e.F[45] || 1), g = e.C[145] || 0, y = l0 ? l0.p.y : (b.miny + b.maxy) / 2, on = e.F[291] ? k : 0; l = { p: { x: d > 0 ? b.minx - (e.tx ? g : 0) - on : b.maxx + (e.tx ? g : 0) + on, y }, d: { x: d, y: 0 }, k, F: { 290: 1, 291: e.F[291] ? 1 : 0, 90: e.L.length, 271: 0 }, ln: [n] }; e.L = [...e.L, l]; return e;
   }
   /** Bật, tắt chữ soi gương, khung chữ đứng yên */
@@ -228,5 +232,5 @@
     const old = new Map(list(doc).map((s) => [U(s.n), JSON.stringify([Object.assign({}, DEF, s.F), s.ts, s.ah, s.cb, s.ltn])])), ch = new Set(L.filter((s) => old.has(U(s.n)) && old.get(U(s.n)) !== JSON.stringify([Object.assign({}, DEF, s.F), s.ts, s.ah, s.cb, s.ltn])).map((s) => U(s.n)));
     for (const s of L) if (s.ah) E.Arrows.define(doc, s.ah); doc.mls = L; doc.cmls = cur; if (ch.size) for (const e of [...doc.model, ...doc.layouts.flatMap((l) => l.ents)]) if (is(e) && ch.has(U(e.sn))) { if (doc.touch) doc.touch(e); restyle(e, e.sn, doc); }
   }
-  CAD.MLeader = { is, setBack, setDogleg, restyle, setStyles, fromRec, toRec, styleFrom, styleRec, DEF, list, find, pieces, parts, textOf, insOf, descOf, contentBox, cut, create, place, addLine, dropLine, setText, putAt, snapAng, nearLine, addVertex, dropVertex, setLine, lineProp, stretch, shift, colOf, rawOf, BYL, BYB };
+  CAD.MLeader = { is, setBack, setDogleg, restyle, setStyles, fromRec, toRec, styleFrom, styleRec, DEF, list, find, pieces, parts, textOf, insOf, descOf, contentBox, cut, create, place, addLine, dropLine, setText, putAt, snapAng, angNo, nearLine, addVertex, dropVertex, setLine, lineProp, stretch, shift, colOf, rawOf, BYL, BYB };
 })(globalThis.CAD = globalThis.CAD || {});

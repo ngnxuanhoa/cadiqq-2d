@@ -115,9 +115,9 @@
     for (const m of M) for (const t of T) if (t.k === m.k) { const f = (b) => (t.A ? onArc(t.A, b) : onLine(t.P[0], t.P[1], b)); if (f(m)) { H.push({ k: m.k, p: m.p, q: m.q, m: 1 }); break; } if (t.A && f({ p: m.q, q: m.p }) && turn(G.ang(t.A.c, m.q) - G.ang(t.A.c, m.p)) > Math.PI) { H.push({ k: m.k, p: m.q, q: m.p, m: 1 }); break; } }
     const B = [...toBrk(T, N), ...H]; if (B.length) e.brk = B; return B.length;
   }
-  /** Dữ liệu BREAKDATA để ghi tệp: { ids: đối tượng gây khe, m: khe đặt tay [{ k, p, q }] }; null: không ngắt hoặc chưa biểu diễn được */
+  /** Dữ liệu BREAKDATA để ghi tệp: { ids: đối tượng gây khe, m: khe đặt tay [{ k, p, q }] }; null: không ngắt */
   function data(e, doc, list) {
-    if (ML.is(e)) { if (!ML.hasBr(e) && !e.brw) return null; const q = ML.linked(e, doc, list), h = ML.handGaps(e, q.hand); return h && { ids: q.ids, m: h.map(([p, q]) => ({ k: 0, p, q })) }; }
+    if (ML.is(e)) { if (!ML.hasBr(e) && !e.brw) return null; const q = ML.linked(e, doc, list), h = ML.handGaps(e, q.hand); return { ids: q.ids, m: h.map(([k, p, q]) => ({ k, p, q })) }; }
     if (!has(e) && !e.brw) return null; const ids = linked(e, doc, list); return { ids: ids || [], m: (ids ? hands(e) : e.brk || []).map((b) => ({ k: b.k, p: b.p, q: b.q })) };
   }
   CAD.DimBreak = { load, data, is: (e) => !!e && e.type === 'dim' && ['linear', 'aligned', 'angular', 'radius', 'diameter'].includes(e.dt), has, tracks, gapOf, breakAt, breakManual, clear, link, hold: (e) => hold.add(e.id), autos, hands };
