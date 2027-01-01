@@ -27,7 +27,7 @@ pub enum P<'a> {
     /// Handle (thập lục phân, chữ hoa)
     H(f64),
 }
-pub trait Sink { fn g(&mut self, c: i32, v: P); }
+pub trait Sink { fn g(&mut self, c: i32, v: P); fn hold(&mut self, _c: i32, _n: f64, _s: Option<&[u16]>) {} }
 
 /// Math.round của JS
 fn round(x: f64) -> f64 { let f = x.floor(); if x - f >= 0.5 { f + 1.0 } else { f } }
@@ -45,12 +45,23 @@ fn tr_code(t: f64) -> f64 { 33554432.0 + (255.0 * (100.0 - t.min(90.0).max(0.0))
 const O_HEAD: i32 = 1; const O_LINE: i32 = 2; const O_CIRCLE: i32 = 3; const O_ARC: i32 = 4; const O_LWPOLY: i32 = 5; const O_POINT: i32 = 6; const O_ELLIPSE: i32 = 7;
 const O_SPLINE: i32 = 8; const O_SOLID: i32 = 9; const O_TEXT: i32 = 10; const O_MTEXT: i32 = 11; const O_LOOPS: i32 = 12; const O_PATTERN: i32 = 13; const O_INSERT: i32 = 14;
 const O_SEQEND: i32 = 15; const O_XDATA: i32 = 16; const O_ACI: i32 = 17; const O_PALETTE: i32 = 18; const O_LW: i32 = 19; const O_TR: i32 = 20; const O_MLTEXT: i32 = 21;
-const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24; const O_FORM: i32 = 25; const O_TEXTAT: i32 = 26; const O_OCS: i32 = 27;
+const O_DIM: i32 = 22; const O_DIMGEO: i32 = 23; const O_DIMXD: i32 = 24; const O_FORM: i32 = 25; const O_TEXTAT: i32 = 26; const O_OCS: i32 = 27; const O_HOLD: i32 = 28;
 
 struct Ex<'a, S: Sink> { at: Option<(f64, f64)>, ocs: Option<[f64; 6]>, k: &'a [u8], v: &'a [f64], s16: &'a [u16], off: Vec<usize>, i: usize, o: &'a mut S, pal: Vec<i64>, near: HashMap<u32, u8>, forms: HashMap<u32, std::rc::Rc<Vec<T>>> }
 
 /// Đi hết băng, đưa từng cặp mã vào `o`
 pub fn expand<S: Sink>(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32], o: &mut S) {
+    let mut h = Hold { o, x: Vec::new() }; expand0(k, v, s16, slen, &mut h); h.flush();
+}
+/// XDATA của phần mềm khác: chờ đến cuối bản ghi (trước mã 0 kế tiếp) mới ghi
+struct Hold<'s, S: Sink> { o: &'s mut S, x: Vec<(i32, Hv)> }
+enum Hv { N(f64), S(Vec<u16>) }
+impl<S: Sink> Hold<'_, S> { fn flush(&mut self) { for (c, v) in std::mem::take(&mut self.x) { match v { Hv::N(x) => self.o.g(c, if forms::is_int(c) { P::I(x) } else { P::R(x) }), Hv::S(s) => self.o.g(c, P::W(&s)) } } } }
+impl<S: Sink> Sink for Hold<'_, S> {
+    #[inline] fn g(&mut self, c: i32, v: P) { if c == 0 && !self.x.is_empty() { self.flush(); } self.o.g(c, v); }
+    fn hold(&mut self, c: i32, n: f64, s: Option<&[u16]>) { self.x.push((c, match s { Some(s) => Hv::S(s.to_vec()), None => Hv::N(n) })); }
+}
+fn expand0<S: Sink>(k: &[u8], v: &[f64], s16: &[u16], slen: &[u32], o: &mut S) {
     let mut off = Vec::with_capacity(slen.len() + 1); let mut a = 0usize; for &l in slen { off.push(a.min(s16.len())); a += l as usize; } off.push(a.min(s16.len()));
     let mut e = Ex { at: None, ocs: None, k, v, s16, off, i: 0, o, pal: Vec::new(), near: HashMap::default(), forms: HashMap::default() };
     let n = k.len().min(v.len()); let mut code: Option<i32> = None;
@@ -124,6 +135,7 @@ impl<'a, S: Sink> Ex<'a, S> {
             }
             O_SEQEND => { let h = self.n(); let own = self.s(); let pp = self.n() != 0.0; let lay = self.s(); self.a(0, "SEQEND"); self.o.g(5, P::H(h)); self.o.g(330, P::W(own)); self.sub("AcDbEntity"); self.paper(pp); self.o.g(8, P::W(lay)); }
             O_XDATA => { let s = self.s(); self.a(1001, "CADIQQ"); let mut i = 0; while i < s.len() { let e = cut(s, i, 80); self.o.g(1000, P::W(&s[i..e])); i = e; } }
+            O_HOLD => { for _ in 0..self.cnt() { let c = self.n() as i32; if self.k.get(self.i) == Some(&3) { let s = self.s(); self.o.hold(c, 0.0, Some(s)); } else { let x = self.n(); self.o.hold(c, x, None); } } }
             O_ACI => { let c = self.n() as i32; let sg = self.n(); let rgb = self.n(); let b = self.aci(rgb); self.w(c, sg * b); }
             O_PALETTE => { let n = self.cnt(); self.pal = (0..n).map(|_| i32of(self.n())).collect(); }
             O_LW => { let c = self.n() as i32; let v = self.n(); self.w(c, lw_code(v)); }

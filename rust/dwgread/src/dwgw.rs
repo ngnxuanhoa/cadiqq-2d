@@ -485,8 +485,9 @@ impl<'a> Writer<'a> {
             let mut w = BW::new();
             for (c, v) in &x.g {
                 let c = *c;
-                if (c == 1000 || c == 1003) && vv >= 21 { let t: Vec<u16> = vstr(v).encode_utf16().collect(); w.rc((c - 1000) as u32); w.rs(t.len() as u32); for u in t { w.rs(u as u32); } }
-                else if c == 1000 || c == 1003 {
+                if c == 1003 { let n = vstr(v).trim().to_uppercase(); let h = self.layer_h.get(&n).or_else(|| self.layer_h.get("0")).copied().unwrap_or(0); w.rc(3); w.bytes(&h.to_be_bytes()); }
+                else if c == 1000 && vv >= 21 { let t: Vec<u16> = vstr(v).encode_utf16().collect(); w.rc((c - 1000) as u32); w.rs(t.len() as u32); for u in t { w.rs(u as u32); } }
+                else if c == 1000 {
                     let all: Vec<u16> = vstr(v).encode_utf16().collect(); let mut s: &[u16] = &all;
                     while !s.is_empty() { let mut n = s.len(); while enc_ansi16(&s[..n]).len() > 255 { n = (n >> 1).max(1); } let a = enc_ansi16(&s[..n]); w.rc(0); w.rc(a.len() as u32); w.rc(0); w.rc(30); w.bytes(&a); s = &s[n..]; }
                     if all.is_empty() { w.rc(0); w.rc(0); w.rc(0); w.rc(30); }

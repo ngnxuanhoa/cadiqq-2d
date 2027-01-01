@@ -81,7 +81,7 @@
         else if (c === 2) out.push([1002, r.rc() ? '}' : '{']);
         else if (c === 3 || c === 5) { const b = r.bytes(8); let h = ''; for (const x of b) h += x.toString(16).padStart(2, '0'); out.push([1000 + c, h.replace(/^0+(?=.)/, '').toUpperCase()]); }
         else if (c === 4) { const n = r.rc(); r.bytes(n); }
-        else if (c >= 10 && c <= 13) { const p = r.rd3(); out.push([1000 + c, p.x], [1020 + c, p.y], [1030 + c, p.z]); }
+        else if (c >= 10 && c <= 13) { const p = r.rd3(); out.push([1000 + c, p.x], [1010 + c, p.y], [1020 + c, p.z]); }
         else if (c >= 40 && c <= 42) out.push([1000 + c, r.rd()]);
         else if (c === 70) out.push([1070, r.rsS()]);
         else if (c === 71) out.push([1071, r.rlS()]);

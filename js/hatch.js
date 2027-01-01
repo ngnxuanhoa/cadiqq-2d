@@ -729,7 +729,7 @@
   }
   E.transform = (e, m) => {
     if (e.type !== 'hatch') return base.transform(e, m);
-    const M = CAD.M; const det = M.det(m); const mir = det < 0;
+    if (e.xd) e.xd = CAD.Keep.xmove(e.xd, m); const M = CAD.M; const det = M.det(m); const mir = det < 0;
     if (mir && (mirPat || E.exact())) mirrorPattern(e, m, E.exact()); else if (!mir) e.org = M.apply(m, e.org || { x: 0, y: 0 });
     e.loops = e.loops.map((l) => l.map((p) => { const q = M.apply(m, p), r = { x: q.x, y: q.y, b: mir ? -(p.b || 0) : (p.b || 0) }; if (p.f != null) r.f = p.f; return r; }));
     if (e.assoc && e.assoc.seeds) e.assoc = Object.assign({}, e.assoc, { seeds: e.assoc.seeds.map((p) => Object.assign({}, p, M.apply(m, p))) }); // không ghi đè: bản sao nông (bung khối) dùng chung assoc với định nghĩa

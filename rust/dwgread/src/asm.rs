@@ -233,7 +233,7 @@ fn eed_all(data: &[u8], ver: u32, cp: u32, bin: bool) -> G {
         } else if c == 4 { let n = r.rc(); let b = r.bytes(n as usize); if bin { let h: String = b.iter().map(|q| format!("{:02X}", q)).collect(); out.push((1004, GV::S(lit(&h)))); } }
         else if (10..=13).contains(&c) {
             let x = r.rd(); let y = r.rd(); let z = r.rd();
-            out.push((1000 + c as i32, GV::N(x))); out.push((1020 + c as i32, GV::N(y))); out.push((1030 + c as i32, GV::N(z)));
+            out.push((1000 + c as i32, GV::N(x))); out.push((1010 + c as i32, GV::N(y))); out.push((1020 + c as i32, GV::N(z)));
         } else if (40..=42).contains(&c) { out.push((1000 + c as i32, GV::N(r.rd()))); }
         else if c == 70 { out.push((1070, GV::N(r.rs_s() as f64))); }
         else if c == 71 { out.push((1071, GV::N(r.rl_s() as f64))); }
@@ -1192,6 +1192,22 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
             out.key(K::tblObjs); out.u8(3); out.u32(tbl.len() as u32);
             for (ty, g) in &tbl { out.u8(1); out.key(K::type_); out.istr(&lit(ty)); out.key(K::g); w_g(out, g); out.u8(255); }
         }
+    }
+    // XDATA của phần mềm khác trên đối tượng, layer, khối: (5, handle) rồi 1001 và các giá trị
+    if app_name.values().any(|n| crate::mat::foreign(&String::from_utf16_lossy(n))) {
+        let mut recs: Vec<G> = Vec::new();
+        for (h, o) in objs.iter() {
+            let Some(eed) = garr(o, K::eed) else { continue }; let t = gtype(o);
+            if !(matches!(t, "LAYER" | "BLOCK_HEADER") || matches!(gv(o, K::ent), Some(Val::B(true))) && !t.starts_with("VERTEX") && !matches!(t, "ATTRIB" | "SEQEND" | "BLOCK" | "ENDBLK")) { continue; }
+            let mut g: G = vec![(5, GV::S(hex(*h)))];
+            for e in eed {
+                let Val::O(e) = e else { continue }; let Some(an) = gn(e, K::app).and_then(|h| app_name.get(&hk(h))) else { continue }; if !crate::mat::foreign(&String::from_utf16_lossy(an)) { continue; }
+                let Some(Val::Bytes(b)) = gv(e, K::data) else { continue }; g.push((1001, GV::I(an.clone())));
+                for (c, v) in eed_all(b, ver, cp, true) { g.push((c, if c == 1003 { match &v { GV::S(s) => GV::S(u64::from_str_radix(&String::from_utf16_lossy(s), 16).ok().and_then(|h| layer_name.get(&hk(h as f64))).cloned().unwrap_or_else(|| lit("0"))), _ => v } } else { v })); }
+            }
+            if g.len() > 1 { recs.push(g); }
+        }
+        if !recs.is_empty() { out.key(K::fxd); out.u8(3); out.u32(recs.len() as u32); for g in &recs { out.u8(1); out.key(K::type_); out.istr(&lit("XD")); out.key(K::g); w_g(out, g); out.u8(255); } }
     }
     // Khối động: đồ thị + tham số + hành động (cặp mã như DXF), từ điển có tên, XRECORD giá trị tham số theo tham chiếu (1071, 70 = 25, 70 = phiên bản)
     if has_graph {

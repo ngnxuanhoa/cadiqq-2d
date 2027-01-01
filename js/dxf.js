@@ -1606,7 +1606,8 @@
     doc.layers = []; KP = CAD.Keep.load(doc, r); // biến, thuộc tính tệp, vật liệu, kiểu hiển thị: giữ nguyên để ghi lại
     const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }
     const vpOv = []; for (const l of r.layers) if (l.vpov) { vpOv.push({ name: l.name, ov: l.vpov }); delete l.vpov; } // ghi đè theo khung nhìn: gắn vào khung nhìn sau khi đọc layout
-    ctx.layerByH = layerByH;
+    ctx.layerByH = layerByH; const FX = CAD.Keep.xread(r), fx = (hh, e) => { const x = FX && FX.of(hh); if (x && e) e.xd = x; }; // XDATA của phần mềm khác
+    if (FX) { const by = new Map(r.layers.map((l) => [l.name, l])); for (const [hh, n] of layerByH) fx(hh, by.get(n)); }
     for (const l of r.layers) { if (l.ps) { if (named) l.pst = l.ps; delete l.ps; } if (l.mat) { const n = KP.mat.get(String(l.mat).trim().toUpperCase()); if (n) l.mat = n; else delete l.mat; } if (!doc.layer(l.name)) doc.layers.push(l); }
     if (!doc.layer('0')) doc.layers.unshift({ name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true });
     for (const name of Object.keys(r.ltypes)) if (!CAD.LINETYPES[name] && r.ltypes[name].length) CAD.LINETYPES[name] = { desc: name, pat: r.ltypes[name] };
@@ -1640,7 +1641,7 @@
         if (xs && /"t":"dyndefp"/.test(xs)) { try { const q = JSON.parse(xs); (dynParts = dynParts || [])[q.i] = q.s; if (dynParts.filter((x) => x != null).length === q.n) dynDef = JSON.parse(dynParts.join('')); } catch (e) { /* bỏ qua */ } continue; } // (chia nhiều phần)
         const got = []; for (const e of convert(rec, ctx, true)) { if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); got.push(e); }
         if (rec.e) { if (got.length === 1 && rec.et >= 0) got[0].et = rec.et; } else if (got.length === 1) { const i = rec.g.findIndex((q) => q[0] === 1001 && q[1] === 'AcDbBlockRepETag'), q = i < 0 ? null : rec.g.slice(i + 1, i + 4).find((x) => x[0] === 1071); if (q && pi(q[1]) >= 0) got[0].et = pi(q[1]); } // số của đối tượng trong khối động
-        byRec.push(got); const H = handleOf(rec); if (H) { byHandle.set(H, got); if (!got.length && !rec.e && (pi(gv(rec, 60, '0')) === 1 || isCdim(rec))) hidden.set(H, rec); if (rec.type === 'LWPOLYLINE' && got.length === 1) { const q = vidsOf(rec, got[0]); if (q) vids.set(H, q); } }
+        byRec.push(got); const H = handleOf(rec); if (H) { if (FX) fx(H, got[0]); byHandle.set(H, got); if (!got.length && !rec.e && (pi(gv(rec, 60, '0')) === 1 || isCdim(rec))) hidden.set(H, rec); if (rec.type === 'LWPOLYLINE' && got.length === 1) { const q = vidsOf(rec, got[0]); if (q) vids.set(H, q); } }
       }
       const blk = doc.blocks[k] = { name: b.name, base: b.base, ents }; { const x = r.xrefs && r.xrefs[k]; if (x) { blk.xref = { path: x.slice(2), ov: /o/i.test(x[0]) }; if (/[ao]/.test(x[0])) Object.assign(blk.xref, { ul: 1, st: 'off' }); } } // tham chiếu ngoài
       { const u = pi((r.bunits || {})[k]); if (u > 0 && CAD.Units.valid(u)) CAD.Units.stamp(doc, blk, u); } // đơn vị riêng của khối
@@ -1698,7 +1699,7 @@
         if (e.color === 'BYBLOCK') e.color = 7;
         if (e.type === 'pline' && e.pts.length < 2) continue;
         doc.add(e, true); count++; if (peek) peek.add(e);
-        if (first && hh) { hmap.set(hh, e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
+        if (first && hh) { hmap.set(hh, e); first = false; if (FX) fx(hh, e); if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
         if (ahead) ahead.add(e);
       }
     }
@@ -1708,7 +1709,7 @@
     { const N = r.layoutObjs.filter((x) => x.tab === -1).map((x) => PS.from(x)).filter((S) => S && S.n); if (N.length) doc.pageSetups = N; else delete doc.pageSetups; } // thiết lập trang có tên
     const makeLayout = (recs, name, size, lo) => {
       const ents = [];
-      for (const rec of recs) { let first = true; const hh = handleOf(rec); for (const e of convert(rec, ctx, true)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(hh, e); first = false; if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } }
+      for (const rec of recs) { let first = true; const hh = handleOf(rec); for (const e of convert(rec, ctx, true)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(hh, e); first = false; if (FX) fx(hh, e); if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } }
       if (!ents.length) return;
       let W = size && size.w, H = size && size.h;
       if (!(W > 0 && H > 0)) { let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); W = G.bboxValid(b) ? b.maxx : 420; H = G.bboxValid(b) ? b.maxy : 297; }
@@ -1800,7 +1801,7 @@
     if (r12N) r12Restore(doc, r12N);
     E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); joinCols(doc, ctx); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
-    doc.rebuildIndex();
+    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh)) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, hmap, layerByH, r.blockRecords); }
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
     const used = CAD.Blocks.keepNames(doc);
     for (const k of Object.keys(doc.blocks)) if (k.startsWith('*') && !used.has(k)) delete doc.blocks[k];
@@ -1836,8 +1837,9 @@
     const XR = CAD.Xref; if (XR) doc = XR.forSave(doc); const nmx = { L: new Map(), B: new Map(), T: new Map() }; // R12 chỉ nhận tên A–Z 0–9 _ $ -, tối đa 31 chữ: đổi tên, tên thật ghi ở chú thích đầu tệp để CADIQQ đọc lại
     const nm = (k, n) => { n = String(n); if (/^[\w$|-]{1,31}$/.test(n) || /^\*/.test(n)) return n; const M = nmx[k], u = n.toUpperCase(); let q = M.get(u); if (q) return q[1]; const b = n.split('|').map(r12n).join('|').toUpperCase().slice(0, 31), used = new Set([...M.values()].map((x) => x[1])); for (const o of k === 'L' ? doc.layers.map((l) => l.name) : k === 'B' ? Object.keys(doc.blocks) : Object.keys(CAD.LINETYPES)) used.add(String(o).toUpperCase()); let s = b, i = 2; while (used.has(s)) { const x = '_' + i++; s = b.slice(0, 31 - x.length) + x; } M.set(u, q = [n, s]); return s; };
     const lyr = (n) => nm('L', XR ? XR.outName(doc, n) : n), xfl = (n) => (XR ? XR.flag(doc, n) : 0), ltn = (n) => nm('T', (XR ? XR.outName(doc, n) : n).toUpperCase()), bkn = (n) => nm('B', n);
-    const out = [];
-    const w = (code, val) => { out.push(String(code).padStart(3, ' ')); out.push(typeof val === 'number' ? num(val) : String(val)); };
+    const out = []; let hold = null; const xapp = new Set(); // XDATA của phần mềm khác: ghi ở cuối bản ghi, trước mã 0 kế tiếp (bảng layer, khối của R12 không có chỗ cho XDATA)
+    const putX = () => { const L = hold; hold = null; for (const [n, a] of L) { w(1001, r12n(n)); for (let i = 0; i < a.length; i += 2) { const c = a[i], v = a[i + 1]; if (c === 1070 || c === 1071) wi(c, v); else w(c, c === 1003 ? (doc.layer(v) ? lyr(v) : '0') : c === 1005 ? '0' : c === 1000 ? esc(v) : v); } } };
+    const w = (code, val) => { if (code === 0 && hold) putX(); out.push(String(code).padStart(3, ' ')); out.push(typeof val === 'number' ? num(val) : String(val)); };
     const wi = (code, v) => { out.push(String(code).padStart(3, ' ')); out.push(String(Math.round(v)).padStart(6, ' ')); };
     const wp = (c, p) => { w(c, p.x); w(c + 10, p.y); w(c + 20, 0); };
     const ext = doc.modelExtents();
@@ -1917,7 +1919,8 @@
     w(0, 'ENDTAB');
     { const V = (doc.views || []).filter((v) => v.n); w(0, 'TABLE'); w(2, 'VIEW'); wi(70, V.length); for (const v of V) { w(0, 'VIEW'); w(2, r12n(v.n)); wi(70, v.ps ? 1 : 0); for (const [c, x] of CAD.Views.codes(v)) if (c === 71) wi(c, x); else if (c < 72) w(c, x); } w(0, 'ENDTAB'); }
     w(0, 'TABLE'); w(2, 'UCS'); wi(70, 0); w(0, 'ENDTAB');
-    w(0, 'TABLE'); w(2, 'APPID'); wi(70, 2); w(0, 'APPID'); w(2, 'ACAD'); wi(70, 0); w(0, 'APPID'); w(2, 'CADIQQ'); wi(70, 0); w(0, 'ENDTAB');
+    for (const L of [doc.model, ...(PL ? [PL.ents] : []), ...Object.values(doc.blocks).map((b) => b.ents || [])]) for (const e of L) if (e.xd) for (const [n] of e.xd) xapp.add(r12n(n).toUpperCase());
+    w(0, 'TABLE'); w(2, 'APPID'); wi(70, 2 + xapp.size); for (const n of ['ACAD', 'CADIQQ', ...xapp]) { w(0, 'APPID'); w(2, n); wi(70, 0); } w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, r12ds.length);
     for (const d of r12ds) {
       const p = d.cur ? doc.dimStyle : Object.assign({}, CAD.DEFAULT_DIMSTYLE, d.p);
@@ -1953,6 +1956,7 @@
       w(8, lyr(lay || e.layer || '0'));
       if (e.lt && e.lt !== 'BYLAYER') w(6, ltn(e.lt));
       if (e.color !== 'BYLAYER' && e.color != null) { const c = e.color === 'BYBLOCK' ? 0 : typeof e.color === 'number' ? e.color : 7; wi(62, c); }
+      if (e.xd) hold = e.xd;
     };
     let vpId = 1;
     /** VIEWPORT R12: kích thước giấy + XDATA ACAD "MVIEW" (tâm & chiều cao khung nhìn mô hình) */

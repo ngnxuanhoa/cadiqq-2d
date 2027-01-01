@@ -96,3 +96,9 @@ pub(crate) fn own(ty: &str, name: &str, f: &dyn Fn(i32) -> Option<f64>) -> bool 
     if ty == "VISUALSTYLE" { return !name.is_empty() && !VST0.iter().any(|n| n.eq_ignore_ascii_case(name)); }
     !name.is_empty() && (!MAT0.iter().any(|n| n.eq_ignore_ascii_case(name)) || [70, 71, 76].iter().any(|&c| f(c) == Some(1.0)) || [3, 4, 6, 7, 8, 9].iter().any(|&c| f(c).is_some()) || f(140).is_some_and(|x| x != 1.0))
 }
+
+/// Dữ liệu mở rộng (XDATA) của phần mềm khác: CADIQQ không dùng, chỉ giữ để ghi lại. Tên của AutoCAD, CADIQQ thì đã có chỗ đọc, ghi riêng
+pub(crate) fn foreign(app: &str) -> bool {
+    let a = app.trim().as_bytes(); let on = |p: &str| a.len() >= p.len() && a[..p.len()].eq_ignore_ascii_case(p.as_bytes());
+    !a.is_empty() && !["ACAD", "ACDB", "ACCM", "ADESK", "CADIQQ", "HATCHBACKGROUNDCOLOR", "GRADIENTCOLOR", "PLOTTRANSPARENCY"].iter().any(|p| on(p))
+}

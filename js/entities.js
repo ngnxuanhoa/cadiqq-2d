@@ -946,6 +946,7 @@
   /** Chữ đọc xuôi: góc trong (-90°, 90°] */
   const upright = (r) => { r = G.normAng(r); return r <= Math.PI / 2 + 1e-6 || r > Math.PI * 1.5 + 1e-6; };
   E.transform = (e, m) => {
+    if (e.xd) e.xd = CAD.Keep.xmove(e.xd, m); // dữ liệu của phần mềm khác
     const D = CAD.curDoc; if (D && D._ixs) D.touch(e); // báo chỉ mục không gian: đối tượng này sắp đổi
     const T = (p) => M.apply(m, p);
     const det = M.det(m); const k = Math.sqrt(Math.abs(det)); const mir = det < 0;

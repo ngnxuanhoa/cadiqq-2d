@@ -56,6 +56,30 @@
   const raw = (s) => String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ' '); // thuộc tính tệp: giữ xuống dòng
   const Keep = {
     HV, INFO, zone,
+    /* XDATA của phần mềm khác: đối tượng, layer, khối giữ ở .xd = [[tên phần mềm, [mã, giá trị, mã, giá trị…]]…].
+       Mã 1005 giữ handle của tệp gốc; doc.keep.xh: handle đó → ['e', id] đối tượng, ['l', tên] layer, ['b', tên] khối */
+    /** Kết quả của bộ đọc → handle → xd (null khi không có) */
+    xread(r) {
+      const L = r.fxd; if (!L || !L.length) return null; const m = new Map(), refs = new Set();
+      for (const o of L) {
+        let h = '', a = null; const xd = [];
+        for (const [c0, v] of o.g) { const c = +c0; if (c === 5 && !a) h = U(v); else if (c === 1001) xd.push([String(v).trim(), (a = [])]); else if (a) { a.push(c, c >= 1010 ? +v || 0 : c === 1005 ? U(v) : String(v)); if (c === 1005 && !/^0*$/.test(U(v))) refs.add(U(v)); } }
+        if (h && xd.length) m.set(h, xd);
+      }
+      return m.size ? { of: (x) => m.get(x), refs } : null;
+    },
+    /** Đích của các mã 1005, sau khi đối tượng đã có id */
+    xrefs(doc, X, hmap, layerByH, brs) {
+      const o = {}; for (const h of X.refs) { const e = hmap.get(h), l = layerByH.get(h), b = brs && brs[h]; if (e && e.id != null) o[h] = ['e', e.id]; else if (l) o[h] = ['l', l]; else if (b) o[h] = ['b', b]; }
+      if (Object.keys(o).length) doc.keep = Object.assign({}, doc.keep, { xh: o });
+    },
+    /** Bỏ liên kết 1005 (dán sang bản vẽ khác) */
+    xfree: (xd) => xd.map(([n, a]) => [n, a.map((v, i) => (i % 2 && a[i - 1] === 1005 ? '0' : v))]),
+    /** Dời, xoay, phóng: 1011 vị trí, 1012 độ dời, 1013 hướng, 1041 khoảng cách, 1042 hệ số; các mã khác giữ nguyên. Trả mảng mới */
+    xmove(xd, m) {
+      const M = CAD.M, k = Math.sqrt(Math.abs(M.det(m))); if (!xd.some(([, a]) => a.some((c, i) => i % 2 === 0 && (c === 1041 || c === 1042 || (c >= 1011 && c <= 1013))))) return xd;
+      return xd.map(([n, a]) => { const b = a.slice(); for (let i = 0; i < a.length; i += 2) { const c = a[i]; if (c === 1041 || c === 1042) b[i + 1] = a[i + 1] * k; else if (c >= 1011 && c <= 1013 && a[i + 2] === c + 10) { const p = { x: a[i + 1], y: a[i + 3] }, q = c === 1011 ? M.apply(m, p) : M.vec(m, p), s = c === 1013 && k > 0 ? Math.hypot(p.x, p.y) / (Math.hypot(q.x, q.y) || 1) : 1; b[i + 1] = q.x * s; b[i + 3] = q.y * s; } } return [n, b]; });
+    },
     /** Đọc từ kết quả của bộ đọc (r.header, r.tblObjs). Trả về { mat, vs }: handle → tên */
     load(doc, r) {
       const h = r.header || {}, K = {}, hv = [], m = { mat: new Map(), vs: new Map() };

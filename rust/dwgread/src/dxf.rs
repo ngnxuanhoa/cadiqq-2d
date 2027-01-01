@@ -109,6 +109,14 @@ impl<'a> P<'a> {
 }
 fn gv<'a>(g: &[Pair<'a>], c: i32) -> Option<&'a str> { g.iter().find(|x| x.0 == c).map(|x| x.1) }
 
+/// XDATA của phần mềm khác trên một bản ghi
+fn xd_of<'a>(pairs: &[Pair<'a>], r: &Rec<'a>, l: &mut Vec<Rec<'a>>) {
+    let g = &pairs[r.s..r.e]; let Some(i) = g.iter().position(|q| q.0 == 1001) else { return }; if matches!(r.ty, "VERTEX" | "ATTRIB" | "SEQEND") { return; }
+    let Some(h) = gv(&g[..i], 5) else { return }; let (mut x, mut on) = (vec![(5, h)], false);
+    for &(c, v) in &g[i..] { if c == 1001 { on = crate::mat::foreign(v); } if on && c >= 1000 { x.push((c, v)); } }
+    if x.len() > 1 { l.push(Rec { ty: "XD", s: 0, e: 0, extra: x, vertices: None, attribs: None }); }
+}
+
 /// Đối tượng LAYOUT (như readObjects của JS)
 struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23], ctb: String, ss: [String; 4], ns: [f64; 8] }
 struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64>, ps: Option<String>, mat: Option<String> }
@@ -210,6 +218,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
         list
     }
 
+    let mut apps = false; let mut xd_tab: Vec<Rec> = Vec::new(); // có phần mềm khác đăng ký XDATA; layer, khối có XDATA
     while p.more() {
         let q = p.pairs[p.i]; p.i += 1;
         if !(q.0 == 0 && tr(q.1) == "SECTION") { continue; }
@@ -234,6 +243,8 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                     if !p.peek0() { p.i += 1; continue; }
                     let r = p.record();
                     if r.ty == "ENDSEC" { break; }
+                    if r.ty == "APPID" { apps = apps || gv(p.g(&r), 2).is_some_and(crate::mat::foreign); }
+                    if (r.ty == "LAYER" || r.ty == "BLOCK_RECORD") && p.g(&r).iter().any(|x| x.0 == 1001) { xd_tab.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     if r.ty == "STYLE" || r.ty == "DIMSTYLE" || r.ty == "VIEW" { tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     if r.ty == "BLOCK_RECORD" {
                         let (mut hh, mut nm2, mut app, mut rep, mut tn) = (String::new(), String::new(), String::new(), String::new(), String::new());
@@ -497,6 +508,10 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     if !grp_h.is_empty() { for d in grp_dicts { if pairs[d.s..d.e].iter().any(|x| (x.0 == 350 || x.0 == 360) && grp_h.contains(&tr(x.1).to_uppercase())) { tbl_recs.push(d); } } }
     for r in mvs { tbl_recs.push(r); }
     if !tbl_recs.is_empty() { w.out.key(K::tblObjs); w.list(&tbl_recs); }
+    if apps { // XDATA của phần mềm khác: (5, handle) rồi 1001 và các giá trị
+        let mut l = Vec::new(); for r in xd_tab.iter().chain(blocks.iter().flat_map(|b| b.4.iter())).chain(entities.iter()) { xd_of(&pairs, r, &mut l); }
+        if !l.is_empty() { w.out.key(K::fxd); w.list(&l); }
+    }
     w.out.key(K::visParams); w.out.u8(3); w.out.u32(vis.len() as u32);
     for o in &vis {
         w.out.u8(18); w.out.u32(3);
