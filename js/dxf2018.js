@@ -1207,7 +1207,7 @@
       rec('LAYER', lh, h.tLayer, 'AcDbLayerTableRecord', cln(l.name), (l.frozen ? 1 : 0) | (l.locked ? 4 : 0) | xfl(l.name), lx);
       const hex = typeof l.color === 'string' && l.color[0] === '#'; const aci = Math.abs(l.color) || 7;
       if (hex) { wa(62, l.color, l.on === false ? -1 : 1); wi(420, hexInt(l.color)); } else wi(62, l.on === false ? -aci : aci);
-      w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false ? 0 : 1); if (l.lw == null || l.lw < 0) wi(370, -3); else wlw(370, l.lw); w(390, l.pst ? psOf(l.pst) : h.ph); if (l.mat && matOf(l)) w(347, matOf(l));
+      w(6, LT_NAME(l.lt || 'CONTINUOUS')); wi(290, l.plot === false || U(l.name) === 'DEFPOINTS' ? 0 : 1); /* AutoCAD không mở tệp có DEFPOINTS in được */ if (l.lw == null || l.lw < 0) wi(370, -3); else wlw(370, l.lw); w(390, l.pst ? psOf(l.pst) : h.ph); if (l.mat && matOf(l)) w(347, matOf(l));
       if (l.tr > 0) { w(1001, 'AcCmTransparency'); wtr(1071, l.tr); } if (l.xd) xhold(l.xd);
     }
     fm('ENDTAB');
@@ -1354,12 +1354,12 @@
     const hdr = buf(); cur = hdr; cur.op(O.PALETTE); cur.num(256); for (let i = 0; i < 256; i++) cur.num(hexInt(CAD.ACI[i] || '#0')); // bảng màu để tìm số màu gần nhất
     const cHex = typeof doc.curColor === 'string' && doc.curColor[0] === '#', cNum = doc.curColor === 'BYBLOCK' ? 0 : cHex ? CAD.Keep.aciNear(doc.curColor) : Number.isInteger(doc.curColor) ? doc.curColor : 256; // màu hiện hành
     const PL = active, cpt = !doc.pst || !doc.pst.cur ? 0 : doc.pst.cur === 'BYBLOCK' ? 1 : 3; // kiểu nét in hiện hành
-    { const aw = E.Arrows.codes(ds, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }, z = curDs && curDs.g && curDs.g.length ? curDs.g.find((x) => x[0] === 78) || [78, 0] : [78, 8];
-      const dv = [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0], ['dimtih', 0], ['dimtoh', 0], ['dimjust', 0], ['dimse1', 0], ['dimse2', 0], ['dimclrd', 0], ['dimclre', 0], ['dimclrt', 0]].map(([k, v]) => ['$' + k.toUpperCase(), ds[k] != null ? +ds[k] : v]);
-      for (const k of ['dimsd1', 'dimsd2', 'dimtfill', 'dimtfillclr']) if (+ds[k]) dv.push(['$' + k.toUpperCase(), +ds[k]]);
-      const KH = CAD.Keep.head(doc, clean, !(opts && opts.tape)); // thiết lập giữ nguyên
+    { const hd = doc.dimOv ? E.dimNow(doc) : ds, hv = doc.dimOv || {}, aw = E.Arrows.codes(hd, curDs && curDs.bk), nb = (c) => { const n = aw.o[c]; return n && brByName.get(U(n)) ? cln(n) : ''; }, z = curDs && curDs.g && curDs.g.length ? curDs.g.find((x) => x[0] === 78) || [78, 0] : [78, 8];
+      const dv = [['dimtad', 1], ['dimtofl', 1], ['dimtix', 0], ['dimsoxd', 0], ['dimatfit', 3], ['dimtmove', 0], ['dimtih', 0], ['dimtoh', 0], ['dimjust', 0], ['dimse1', 0], ['dimse2', 0], ['dimclrd', 0], ['dimclre', 0], ['dimclrt', 0]].map(([k, v]) => ['$' + k.toUpperCase(), hd[k] != null ? +hd[k] : v]);
+      for (const k of ['dimsd1', 'dimsd2', 'dimtfill', 'dimtfillclr']) if (+hd[k] || hv[k] != null) dv.push(['$' + k.toUpperCase(), +hd[k] || 0]);
+      const KH = CAD.Keep.head(doc, clean, !(opts && opts.tape)); for (const k of ['dimadec', 'dimtdec', 'dimtfac', 'dimdle', 'dimpost']) if (hv[k] != null) KH[3].push([9, '$' + k.toUpperCase()], k === 'dimpost' ? [1, clean(hv[k] ? '<>' + hv[k] : '')] : [E.DIMVARS[k][1] ? 70 : 40, +hv[k]]); // thiết lập giữ nguyên; biến kích thước hiện hành khác kiểu
       fm('HEADER', KH[6], hasExt ? { x: ext.minx, y: ext.miny } : { x: 0, y: 0 }, hasExt ? { x: ext.maxx, y: ext.maxy } : { x: 100, y: 100 }, KH[0], PL ? PL.w : 420, PL ? PL.h : 297, doc.ltscale, KH[1], doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1, doc.fillmode === 0 ? 0 : 1, doc.splframe ? 1 : 0, doc.mirrtext ? 1 : 0, CAD.XClip.frameOf(doc),
-        doc.textH, cln(curTs.n), cln(doc.curLayer), ltH.has(U(doc.curLt)) ? LT_NAME(U(doc.curLt)) : 'ByLayer', cNum, cHex && opts && opts.tape ? [hexInt(doc.curColor)] : OFF, KH[2], cln(curDs.n), ds.dimscale, ds.dimasz, ds.dimtxt, ds.dimexo, ds.dimexe, ds.dimgap, ds.dimblk === 'tick' ? ds.dimtsz || ds.dimasz : 0, nb(342), aw.sah ? 1 : 0, nb(343), nb(344), dv, +ds.dimlfac || 1, +ds.dimrnd || 0, ds.dimdec, +z[1] || 0, KH[3], CAD.Units.of(doc), KH[4], doc.isPaper() ? 0 : 1, cpt ? [cpt] : OFF, cpt === 3 ? [psOf(doc.pst.cur)] : OFF, doc.pst ? [0] : OFF, KH[5], H()); }
+        doc.textH, cln(curTs.n), cln(doc.curLayer), ltH.has(U(doc.curLt)) ? LT_NAME(U(doc.curLt)) : 'ByLayer', cNum, cHex && opts && opts.tape ? [hexInt(doc.curColor)] : OFF, KH[2], cln(curDs.n), hd.dimscale, hd.dimasz, hd.dimtxt, hd.dimexo, hd.dimexe, hd.dimgap, hd.dimblk === 'tick' ? hd.dimtsz || hd.dimasz : 0, nb(342), aw.sah ? 1 : 0, nb(343), nb(344), dv, +hd.dimlfac || 1, +hd.dimrnd || 0, hd.dimdec, +z[1] || 0, KH[3], CAD.Units.of(doc), KH[4], doc.isPaper() ? 0 : 1, cpt ? [cpt] : OFF, cpt === 3 ? [psOf(doc.pst.cur)] : OFF, doc.pst ? [0] : OFF, KH[5], H()); }
 
     const cls = buf(); cur = cls;
     w(0, 'SECTION'); w(2, 'CLASSES');

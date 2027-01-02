@@ -793,7 +793,7 @@
     if (CAD.Keep) doc = CAD.Keep.Inv.full(doc); // cả khối mà đối tượng ẩn dùng
     const used = new Set(); const visit = (list) => { for (const e of list) if (e.type === 'insert') { const k = String(e.name).toUpperCase(); if (!used.has(k)) { used.add(k); const b = doc.blocks[k]; if (b) visit(b.ents); } } };
     visit(doc.allEntities ? doc.allEntities() : doc.entities);
-    const S = doc.syms, names = []; for (const p of [doc.dimStyle, ...((S && S.ds) || []).map((d) => d.p)]) if (p) names.push(p.dimblk, p.dimblk1, p.dimblk2); for (const d of (S && S.ds) || []) names.push(...Object.values(d.bk || {})); // khối mũi tên của kiểu kích thước
+    const S = doc.syms, names = []; for (const p of [doc.dimStyle, doc.dimOv, ...((S && S.ds) || []).map((d) => d.p)]) if (p) names.push(p.dimblk, p.dimblk1, p.dimblk2); for (const d of (S && S.ds) || []) names.push(...Object.values(d.bk || {})); // khối mũi tên của kiểu kích thước
     for (const l of [doc.allEntities ? doc.allEntities() : doc.entities, ...Object.values(doc.blocks).map((b) => (b && b.ents) || [])]) for (const e of l) if (e.type === 'mleader') { if (e.bk) names.push(e.bk.n); names.push(e.ah, ...e.L.flatMap((q) => q.ln.map((z) => z.ah))); } else if (e.ov && e.type === 'dim') names.push(e.ov.dimblk, e.ov.dimblk1, e.ov.dimblk2); // … và của biến ghi đè riêng
     for (const l of [doc.allEntities ? doc.allEntities() : doc.entities, ...Object.values(doc.blocks).map((b) => (b && b.ents) || [])]) for (const e of l) if (e.tb) names.push(...CAD.Tbl.blocks(e)); // khối trong ô của bảng
     for (const s of doc.mls || []) names.push(s.ah, s.cb); // kiểu MLEADER: mũi tên, khối nội dung
@@ -940,7 +940,7 @@
 
   /* ---------- WBLOCK: bản vẽ mới chỉ chứa một khối / các đối tượng chọn ---------- */
   function wblockDoc(doc, src) {
-    const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); if (doc.syms) out.syms = E.clone(doc.syms); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion; out.units = CAD.Units.of(doc);
+    const out = new CAD.Doc(); out.layers = E.clone(doc.layers); out.dimStyle = Object.assign({}, doc.dimStyle); if (doc.dimOv) out.dimOv = Object.assign({}, doc.dimOv); if (doc.syms) out.syms = E.clone(doc.syms); out.ltscale = doc.ltscale; out.textH = doc.textH; out.dxfVersion = doc.dxfVersion; out.units = CAD.Units.of(doc);
     let ents, cons = null; const bp = src.base || { x: 0, y: 0 }, C = CAD.Cons;
     if (src.block) { const blk = doc.blocks[String(src.block).toUpperCase()]; if (!blk) return null; out.units = CAD.Units.ofBlock(doc, blk); ents = stripIds(blk.ents).map((x) => E.transform(x, M.translate(-(blk.base ? blk.base.x : 0), -(blk.base ? blk.base.y : 0)))); if (blk.cons) { const km = C.keyMap(ents); cons = [blk.cons, km, blk.dyn && blk.dyn.cp]; } }
     else { ents = stripIds(src.ents || []).map((x) => E.transform(CAD.Curves.unaf(x), M.translate(-bp.x, -bp.y))); if (doc.cons) cons = [doc.cons, new Map((src.ents || []).map((x, i) => [x.id, ents[i]])), C.cpOf(doc)]; }

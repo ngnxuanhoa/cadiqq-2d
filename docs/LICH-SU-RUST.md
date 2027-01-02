@@ -1,4 +1,4 @@
-# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.173)
+# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.174)
 
 Tệp này ghi phần **đã làm**: số đo, cách đối chiếu, ghi chú kỹ thuật. Việc còn lại và mục tiêu hiện nay: [LO-TRINH-RUST.md](LO-TRINH-RUST.md). Chữ "xong" dưới đây là xong phần nóng của giai đoạn đó, không phải đã hết mã tính toán JavaScript.
 
@@ -276,3 +276,4 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - UCS gắn với khung nhìn (1.6.171): `ucs_dv` (`lib.rs`) đọc UCS của VIEWPORT, VIEW; `dwgw.rs`, `forms.rs` ghi; thứ tự liên kết (VIEW: UCS có tên rồi UCS gốc) đo trên tệp của AutoCAD 2026. Lề máy in ở `electron/printcaps.js` viết bằng JS vì WebAssembly không gọi được Windows.
 - Bảng VX của DWG 2000 (1.6.172): `write_vx` (`dwgw.rs`) ghi một bản ghi trống, rồi khung tổng (tên "1") và các khung nhìn của `*Paper_Space` nối tiếp nhau; VIEWPORT trỏ về bản ghi của mình. Layout khác không có bản ghi, đúng như AutoCAD 2026 ghi.
 - Chỗ rộng nhất cho chữ trong ô khung tên (1.6.173): `glkern/src/cel.rs`. Dò vùng kín bằng các cột đứng nối nhau qua khoảng trống ngang, chia đôi tìm cỡ chữ lớn nhất ở từng độ cao, rồi chọn chỗ gần vị trí cũ nhất. JS (`TBT.widest`) chỉ gom cạnh và khung chữ.
+- Đường dẫn chữ của góc nhỏ (1.6.174): `radial_out` (`glkern/src/dims.rs`). Luật đo trên AutoCAD 2026: 409/422 hình đối chiếu trùng. Bộ đọc DWG (`asm.rs`) lấy thêm các biến kích thước hiện hành ở đầu tệp; `hdrDims` (`js/dxf.js`) tách phần khác kiểu sang `doc.dimOv`, ở JS vì chỉ so vài chục biến một lần khi mở tệp, trên đối tượng JS.

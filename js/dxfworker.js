@@ -29,7 +29,7 @@ self.onmessage = (ev) => {
     if (pk) pk.flush();
     self.postMessage({ t: 'progress', p: 0.92, s: 'send' });
     const lts = {}; for (const k of Object.keys(CAD.LINETYPES)) if (!lt0.has(k)) lts[k] = CAD.LINETYPES[k];
-    const meta = JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, ltscale: d.ltscale, nextId: d.nextId, textH: d.textH,
+    const meta = JSON.stringify({ layers: d.layers, curLayer: d.curLayer, dimStyle: d.dimStyle, dimOv: d.dimOv, ltscale: d.ltscale, nextId: d.nextId, textH: d.textH,
       attMode: d.attMode == null ? null : d.attMode, xclipFrame: d.xclipFrame, wipeFrame: d.wipeFrame, imageFrame: d.imageFrame, mls: d.mls, cmls: d.cmls, msPlot: d.msPlot, pageSetups: d.pageSetups, views: d.views, fillmode: d.fillmode, splframe: d.splframe, hpOrg: d.hpOrg, pst: d.pst, keep: d.keep, mirrtext: d.mirrtext, mirrhatch: d.mirrhatch, syms: d.syms, cons: d.cons, cp: d.cp, units: d.units, cur: [d.curColor, d.curLt, d.curLw], space: d.space, layouts: d.layouts, dxfVersion: d.dxfVersion, lts, st, nModel: d.model.length, blockNames: Object.keys(d.blocks) });
     self.postMessage({ t: 'meta', json: meta });
     { const N = Object.keys(d.blocks); if (N.length) post('blocks', N.map((n) => d.blocks[n]), { names: N }); }

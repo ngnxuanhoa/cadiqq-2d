@@ -520,7 +520,7 @@
     return rows;
   }
   def('LEADER', ['LEAD', 'LE', 'QLEADER'], 'Đường dẫn chú thích', function* (cad) {
-    const d = cad.doc, dst = CAD.Syms.newDimName ? CAD.Syms.newDimName(d) : null, st = E.dimSt(d, dst ? { dst } : {}) || CAD.DEFAULT_DIMSTYLE, k = st.dimscale || 1, asz = st.dimasz * k, gap = Math.abs(st.dimgap) * k, hh = st.dimtxt * k;
+    const d = cad.doc, dst = CAD.Syms.newDimName ? CAD.Syms.newDimName(d) : null, st = E.dimNow(d) || CAD.DEFAULT_DIMSTYLE, k = st.dimscale || 1, asz = st.dimasz * k, gap = Math.abs(st.dimgap) * k, hh = st.dimtxt * k;
     const pts = []; let path = 0, arr = 1, p = yield P('Điểm bắt đầu đường dẫn:'); if (!isPt(p)) return; pts.push(G.copy(p));
     const ent = (Q, o) => Object.assign({ type: 'pline', pts: Q.map((q) => ({ x: q.x, y: q.y, b: 0 })), closed: false, ldr: Object.assign({ path, ann: 3, arr, hk: 0, xd: { x: 1, y: 0 }, io: { x: 0, y: 0 }, ep: { x: 0, y: 0 } }, dst ? { dst } : {}, o) });
     for (;;) {
@@ -653,7 +653,7 @@
 
   /* ================= KÍCH THƯỚC ================= */
   /** Góc riêng của chữ kích thước (tuỳ chọn Angle, đo từ AutoCAD: góc tuyệt đối trên bản vẽ, 0 = không xoay) */
-  const withTa = (e, a) => { if (a) e.ta = a; return e; };
+  const withTa = (e, a) => { if (a) e.ta = a; return E.dimNew(CAD.curDoc, e); };
   function* askTa(cur) { const a = yield A('Góc của chữ kích thước (0 = không xoay):', { abs: true }); if (typeof a !== 'number') return cur; const r = G.normAng(G.rad(a)); return r < 1e-9 || r > G.TAU - 1e-9 ? 0 : r; }
   const dimOpt = (e, O) => { if (O.txt) e.txt = O.txt; return withTa(e, O.ta); };
   /** Hỏi chỗ đặt kích thước, kèm chữ riêng và góc chữ (ghi vào O) */
@@ -783,11 +783,11 @@
   def('-DIMSTYLE', [], 'Kiểu kích thước có tên (dòng lệnh)', function* (cad) {
     const Y = CAD.Syms; const { list, cur } = Y.dimList(cad.doc);
     const k = yield K(`Kiểu hiện hành: "${cur}". Tuỳ chọn`, ['Save', 'Restore', '?'], { def: 'Restore' }); if (!k) return;
-    if (k === '?') { cad.print(list.map((x) => (x.n === cur ? '* ' : '  ') + x.n + `  (DIMSCALE ${x.p.dimscale}, DIMTXT ${x.p.dimtxt})`).join('\n')); return; }
+    if (k === '?') { cad.print(list.map((x) => (x.n === cur ? '* ' : '  ') + x.n + `  (DIMSCALE ${x.p.dimscale}, DIMTXT ${x.p.dimtxt})` + (x.n === cur && cad.doc.dimOv ? '  + ' + Object.entries(cad.doc.dimOv).map(([a, b]) => `${a.toUpperCase()}=${b}`).join(', ') : '')).join('\n')); return; }
     const s = yield T(k === 'Save' ? 'Tên kiểu mới (lưu biến hiện hành):' : 'Tên kiểu đặt hiện hành:'); if (!s || !String(s).trim()) return; const nm = String(s).trim();
     const ex = list.find((x) => x.n.toUpperCase() === nm.toUpperCase());
     if (k === 'Restore') { if (!ex) { cad.print(CAD.t('Không có kiểu kích thước') + ` "${nm}".`); return; } cad.commit('DIMSTYLE', () => Y.setDims(cad.doc, list, ex.n)); cad.print(CAD.t('Kiểu kích thước hiện hành') + `: ${ex.n}`); return; }
-    const L2 = list.map((x) => (ex && x === ex ? { n: x.n, p: Object.assign({}, cad.doc.dimStyle) } : x)); if (!ex) L2.push({ n: nm, p: Object.assign({}, cad.doc.dimStyle) });
+    const L2 = list.map((x) => (ex && x === ex ? { n: x.n, p: Object.assign({}, E.dimNow(cad.doc)) } : x)); if (!ex) L2.push({ n: nm, p: Object.assign({}, E.dimNow(cad.doc)) });
     const cn = list.find((x) => x.n === cur); if (cn && (!ex || ex !== cn)) { const o0 = (cad.doc.syms && cad.doc.syms.ds || []).find((x) => x.n === cur); if (o0) L2[L2.indexOf(cn)] = { n: cn.n, p: Object.assign({}, CAD.DEFAULT_DIMSTYLE, o0.p) }; } // kiểu cũ giữ biến đã lưu
     cad.commit('DIMSTYLE', () => Y.setDims(cad.doc, L2, ex ? ex.n : nm)); cad.print(CAD.t('Đã lưu kiểu kích thước') + ` ${ex ? ex.n : nm}.`);
   });
@@ -809,7 +809,7 @@
       if (n === '?') { cad.print(['dimblk', 'dimtsz', ...Object.keys(E.DIMVARS)].map((k) => k.toUpperCase()).sort().join(', ')); continue; }
       if (/^c(lear)?$/i.test(n) && !L.length) { clear = true; break; }
       const k = n.toLowerCase().replace(/^dim/, ''); if (k !== 'blk' && k !== 'tsz' && !E.DIMVARS['dim' + k]) { cad.print(CAD.t(`Không có biến kích thước "${n}".`), 'err'); continue; }
-      const cur = E.dimVars({}, cad.doc.dimStyle)['dim' + k]; const v = yield T(CAD.t(`Giá trị mới cho DIM${k.toUpperCase()}`) + (cur != null && cur !== '' ? ` <${cur}>:` : ':')); if (v == null) continue;
+      const cur = E.dimVars({}, E.dimNow(cad.doc))['dim' + k]; const v = yield T(CAD.t(`Giá trị mới cho DIM${k.toUpperCase()}`) + (cur != null && cur !== '' ? ` <${cur}>:` : ':')); if (v == null) continue;
       const q = dimVarOf(cad.doc, n, v); if (!q) { cad.print(CAD.t('Giá trị không hợp lệ.'), 'err'); continue; } L.push(q);
     }
     if (!L.length && !clear) return; const ids = editableIds(cad, (yield S('Chọn kích thước')) || []).filter((id) => cad.doc.get(id).type === 'dim'); if (!ids.length) { cad.print('Không có kích thước nào được chọn.', 'err'); return; }

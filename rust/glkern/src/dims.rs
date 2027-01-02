@@ -234,17 +234,28 @@ impl Cx<'_> {
             let w = wrap(at - am); let h = if cu { [hw[1], -hw[0]] } else { [w - wt / 2.0 / rho, w + wt / 2.0 / rho] }; // chữ trên cung: nửa cung còn lại dài hết chữ; chữ ở ngoài: chỉ còn một đoạn sau mũi tên
             if sd[0] { arc(self, if away != 0 { a2 - da[1] } else { ea.max(am + h[0]) }, a2 - 2.0 * hf[1]); self.arrow(s2, v2, 1); } else { arc(self, ea + 2.0 * hf[0], if away != 0 { ea + da[1] } else { a2.min(am + h[1]) }); self.arrow(s1, v1, 0); }
         } else if fa {
-            if 2.0 * (hf[0] + hf[1]) < sw { mid(self, ea + 2.0 * hf[0], a2 - 2.0 * hf[1]); } if !ft { let z = da[tick as usize]; if j == 1 { arc(self, a2, a2 + z); } else { arc(self, ea - z, ea); } } self.arrow(s1, v1, 0); self.arrow(s2, v2, 1);
-        } else { let bare = d.tix && d.soxd; if !bare { arc(self, ea - da[1], ea - da[0]); arc(self, a2 + da[0], a2 + da[1]); self.arrow(s1, sub(s1, polar(c, ea - da[0], r)), 0); self.arrow(s2, sub(s2, polar(c, a2 + da[0], r)), 1); } if d.tofl || bare { mid(self, ea, a2); } }
+            if 2.0 * (hf[0] + hf[1]) < sw { mid(self, ea + 2.0 * hf[0], a2 - 2.0 * hf[1]); } if !ft && d.tm == 0 { let z = da[tick as usize]; if j == 1 { arc(self, a2, a2 + z); } else { arc(self, ea - z, ea); } } self.arrow(s1, v1, 0); self.arrow(s2, v2, 1);
+        } else { let bare = d.tix && d.soxd; if !bare { arc(self, ea - da[1], ea - da[0]); arc(self, a2 + da[0], a2 + da[1]); self.arrow(s1, sub(s1, polar(c, ea - da[0], r)), 0); self.arrow(s2, sub(s2, polar(c, a2 + da[0], r)), 1); } if d.tofl || bare || (!ft && d.tm != 0) { mid(self, ea, a2); } }
         if let Some((q, ro, va)) = place { if let (Some([m, k, q]), false) = (lead, sd2) { self.line(m, k); self.line(k, q); } self.text(q, ro, va); }
         else if j3 { let a = if j == 3 { ea } else { a2 }; let q = readable(am - PI / 2.0).0; self.side(polar(c, a, r), polar(O, a, 1.0), p(cos(q), sin(q)), wt, gap + wt, d.exe); }
         else if ft { let flip = readable(am - PI / 2.0).1; let ro = norm_ang(at - PI / 2.0 + if flip { PI } else { 0.0 }); if tad && !tih { self.text(polar(c, at, r + if flip { -gap } else { gap }), ro, 0.0); } else { self.text(polar(c, at, r), if tih { ta } else { ro }, 2.0); } } // chiều đọc theo giữa cung, như AutoCAD
+        else if d.tm != 0 { self.radial_out(am, sw); }
         else { // chữ ra ngoài: đường thẳng tiếp tuyến với cung, phía đường gióng thứ nhất
             let j1 = j == 1; let z = da[!(fa && !tick) as usize]; let a0 = if j1 { a2 + z } else { ea - z }; let p0 = polar(c, a0, r); let t = if j1 { p(-sin(a0), cos(a0)) } else { p(sin(a0), -cos(a0)) }; let low = sin(am) <= 1e-9;
             if d.toh || rt { self.land(p0, p(if low != j1 { -1.0 } else { 1.0 }, 0.0), EY, 0.0, wt, if tick { 2.0 * asz } else { asz }, wt); return; } // chữ nằm ngang sau đoạn ngang dài bằng mũi tên
             if tad { self.line(p0, add(p0, mul(t, wt))); } // chữ nằm phía ngoài cung; giữa cung ở nửa dưới thì AutoCAD quay chữ lại và đặt phía trong
             self.g.t.push(Tx { p: add(add(p0, mul(t, wt / 2.0)), polar(O, a0, if !tad { 0.0 } else if low { -gap } else { gap })), rot: norm_ang(atan2(t.y, t.x) + if low != j1 { PI } else { 0.0 }), h: th, ha: 1.0, va: if tad { 0.0 } else { 2.0 }, s: 0.0 });
         }
+    }
+    /// Chữ của kích thước góc không vừa trong cung, DIMTMOVE 1, 2 (đo theo AutoCAD 2026): chữ nằm ngoài cung, trên đường bán kính qua giữa cung (góc am, cung rộng sw).
+    /// DIMTMOVE 1: đường dẫn từ giữa cung, dài hai cỡ mũi tên (DIMTAD khác 0 mà chữ ở nửa dưới: thêm một chiều cao chữ); DIMTOH: đường dẫn ngả về phương ngang một phần tư góc, rồi tới đoạn ngang mang chữ.
+    /// DIMTMOVE 2: không đường dẫn, tâm chữ cách cung hai cỡ mũi tên, xa hơn nếu cần để ô chữ cách cung một đoạn DIMEXE
+    fn radial_out(&mut self, am: f64, sw: f64) {
+        let d = self.d; let asz = if d.tick { 2.0 * d.asz } else { d.asz }; let tad = d.tad != 0.0; let level = d.toh; let ro = if d.rt { d.ta } else if level { 0.0 } else { readable(am - PI / 2.0).0 }; let wt = d.w + 2.0 * d.gap;
+        if d.tm == 2 { let t = am - ro; let l = (2.0 * asz).max((cos(t).abs() * wt + sin(t).abs() * self.hh) / 2.0 + d.exe); self.text(polar(d.c, am, d.r + l), ro, 2.0); return; }
+        let m = polar(d.c, am, d.r); let l = 2.0 * asz + if tad && sin(am) < -1e-9 { d.th } else { 0.0 }; if !level { self.line(m, polar(d.c, am, d.r + l)); self.text(polar(d.c, am, d.r + l + self.hh / 2.0), ro, 2.0); return; }
+        let q = { let q = (norm_ang(am) / (PI / 2.0) - 1e-9).ceil(); if q < 1.0 { 4 } else { q as u8 } }; let k = polar(m, am + if q % 2 == 1 { -sw / 4.0 } else { sw / 4.0 }, l); // q: góc phần tư, tính cả cạnh cuối
+        self.line(m, k); self.land(k, p(if q == 1 || q == 4 { 1.0 } else { -1.0 }, 0.0), EY, 0.0, wt, if tad && !d.rt { 0.0 } else { asz }, if tad { wt - d.gap } else { 0.0 }); // chữ xoay riêng: đứng sau đoạn ngang như DIMTAD 0
     }
     /// Chữ có dung sai: w bề rộng [chữ chính, dấu ngoặc, sai lệch trên, dưới], h2 cỡ chữ sai lệch. Chữ số: 0 chính, 1 mở ngoặc, 2 trên, 3 dưới, 4 đóng ngoặc
     fn tol(&mut self, w: [f64; 4], h2: f64, main: bool, stack: bool, paren: bool, boxed: bool) {

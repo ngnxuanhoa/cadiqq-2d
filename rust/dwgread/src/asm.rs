@@ -300,24 +300,24 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     if ver >= R2000 { H!(); ov = BS!(); H!(); for _ in 0..6 { r.bd3(); } }
     v.push(("PUCS", HVal::U(Box::new(Ucs { p, name: nm, v: ov }))));
     let ib = r.bd3(); v.push(("INSBASE", HVal::P(ib[0], ib[1]))); r.bd3(); r.bd3(); for k in ["LIMMIN", "LIMMAX"] { let q = r.rd2(); v.push((k, HVal::P(q[0], q[1]))); } KN!(BD "ELEVATION"); let p = [r.bd3(), r.bd3(), r.bd3()]; let nm = H!(); let mut ov = 0;
-    if ver >= R2000 { H!(); ov = BS!(); H!(); for _ in 0..6 { r.bd3(); } T!(); T!(); }
+    if ver >= R2000 { H!(); ov = BS!(); H!(); for _ in 0..6 { r.bd3(); } v.push(("DIMPOST", HVal::S(r.t()))); T!(); }
     v.push(("UCS", HVal::U(Box::new(Ucs { p, name: nm, v: ov }))));
     if ver <= R14 {
         for _ in 0..11 { B!(); }
         r.rc(); r.rc(); B!(); B!(); r.rc(); r.rc(); r.rc(); B!(); r.rc(); r.rc(); r.rc(); r.rc(); BS!(); BS!();
         v.push(("DIMDEC", HVal::N(BS!() as f64))); BS!(); BS!(); BS!(); H!();
     }
-    v.push(("DIMSCALE", HVal::N(BD!()))); v.push(("DIMASZ", HVal::N(BD!()))); for _ in 0..7 { BD!(); }
-    if ver >= R2007 { BD!(); BD!(); BS!(); r.cmc(); }
-    if ver >= R2000 { for _ in 0..6 { B!(); } BS!(); BS!(); BS!(); }
+    v.push(("DIMSCALE", HVal::N(BD!()))); v.push(("DIMASZ", HVal::N(BD!()))); KN!(BD "DIMEXO"); BD!(); KN!(BD "DIMEXE" "DIMRND" "DIMDLE"); BD!(); BD!();
+    macro_rules! KC { ($($k:literal)*) => { $( { let c = r.cmc(); v.push(($k, HVal::N(crate::gnum_obj(&c)))); } )* } } macro_rules! KB { ($($k:literal)*) => { $( v.push(($k, HVal::N(B!() as f64))); )* } }
+    if ver >= R2007 { BD!(); BD!(); KN!(BS "DIMTFILL"); KC!("DIMTFILLCLR"); }
+    if ver >= R2000 { B!(); B!(); KB!("DIMTIH" "DIMTOH" "DIMSE1" "DIMSE2"); KN!(BS "DIMTAD"); BS!(); BS!(); }
     if ver >= R2007 { BS!(); }
-    v.push(("DIMTXT", HVal::N(BD!()))); BD!(); v.push(("DIMTSZ", HVal::N(BD!()))); for _ in 0..5 { BD!(); }
+    v.push(("DIMTXT", HVal::N(BD!()))); BD!(); v.push(("DIMTSZ", HVal::N(BD!()))); BD!(); KN!(BD "DIMLFAC"); BD!(); KN!(BD "DIMTFAC" "DIMGAP");
     if ver <= R14 { T!(); T!(); T!(); T!(); T!(); }
-    if ver >= R2000 { BD!(); B!(); BS!(); B!(); v.push(("DIMSAH", HVal::N(B!() as f64))); B!(); B!(); }
-    r.cmc(); r.cmc(); r.cmc();
+    if ver >= R2000 { BD!(); B!(); BS!(); KB!("DIMTOFL" "DIMSAH" "DIMTIX" "DIMSOXD"); }
+    KC!("DIMCLRD" "DIMCLRE" "DIMCLRT");
     if ver >= R2000 {
-        BS!(); v.push(("DIMDEC", HVal::N(BS!() as f64)));
-        for _ in 0..9 { BS!(); } B!(); B!(); for _ in 0..4 { BS!(); } B!(); BS!();
+        KN!(BS "DIMADEC" "DIMDEC" "DIMTDEC"); for _ in 0..6 { BS!(); } KN!(BS "DIMTMOVE" "DIMJUST"); KB!("DIMSD1" "DIMSD2"); for _ in 0..4 { BS!(); } B!(); KN!(BS "DIMATFIT");
         if ver >= R2007 { B!(); } if ver >= R2010 { B!(); BD!(); T!(); BD!(); T!(); }
         H!(); H!(); for k in ["DIMBLK", "DIMBLK1", "DIMBLK2"] { v.push((k, HVal::N(H!()))); } // khối mũi tên hiện hành
         if ver >= R2004 { // tới XCLIPFRAME
@@ -1115,6 +1115,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
         if let Some(x) = n("DIMASZ") { if ok(x) && x > 0.0 { hd.push(("$DIMASZ", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("DIMTXT") { if ok(x) && x > 0.0 { hd.push(("$DIMTXT", vec![("40", GV::N(x))])); } }
         if let Some(x) = n("DIMTSZ") { if ok(x) && x >= 0.0 { hd.push(("$DIMTSZ", vec![("40", GV::N(x))])); } }
+        if let Some((_, HVal::S(s))) = v.iter().find(|e| e.0 == "DIMPOST") { hd.push(("$DIMPOST", vec![("1", GV::S(s16(s, cp)))])); }
+        for (k, lo, hi) in [("DIMEXO", 0.0, 1e99), ("DIMEXE", 0.0, 1e99), ("DIMGAP", -1e99, 1e99), ("DIMRND", 0.0, 1e99), ("DIMDLE", 0.0, 1e99), ("DIMLFAC", -1e99, 1e99), ("DIMTFAC", 1e-9, 1e99)] { if let Some(x) = n(k) { if ok(x) && x >= lo && x <= hi { hd.push((hname(k), vec![("40", GV::N(x))])); } } }
+        for (k, hi) in [("DIMTAD", 4.0), ("DIMTIH", 1.0), ("DIMTOH", 1.0), ("DIMSE1", 1.0), ("DIMSE2", 1.0), ("DIMTOFL", 1.0), ("DIMTIX", 1.0), ("DIMSOXD", 1.0), ("DIMSD1", 1.0), ("DIMSD2", 1.0), ("DIMTMOVE", 2.0), ("DIMJUST", 4.0), ("DIMATFIT", 3.0), ("DIMADEC", 8.0), ("DIMTDEC", 8.0), ("DIMCLRD", 256.0), ("DIMCLRE", 256.0), ("DIMCLRT", 256.0), ("DIMTFILL", 2.0), ("DIMTFILLCLR", 256.0)] { if let Some(x) = n(k) { if x >= 0.0 && x <= hi { hd.push((hname(k), vec![("70", GV::N(x))])); } } }
         if n("DIMBLK").is_some() {
             for (k, hk2) in [("DIMBLK", "$DIMBLK"), ("DIMBLK1", "$DIMBLK1"), ("DIMBLK2", "$DIMBLK2")] {
                 let nm = get(n(k)).filter(|&i| gtype(&objs[i].1) == "BLOCK_HEADER").map(|i| name_of(&objs[i].1)).unwrap_or_default(); hd.push((hk2, vec![("1", GV::S(nm))]));

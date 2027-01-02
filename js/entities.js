@@ -317,6 +317,10 @@
     if (v.dimblk) { delete st.dimblk1; delete st.dimblk2; } if (!e.ds) return Object.assign(st, v);
     const k = v.dimscale || (st0 && st0.dimscale) || 1; for (const f of Object.keys(v)) if (f !== 'dimscale') st[f] = SIZES.includes(f) ? v[f] * k : v[f]; return st;
   };
+  /** Biến kích thước hiện hành: kiểu hiện hành + biến hiện hành khác kiểu (doc.dimOv, từ đầu tệp) */
+  E.dimNow = (doc) => (doc.dimOv ? E.dimVars({ ov: doc.dimOv }, doc.dimStyle) : doc.dimStyle);
+  /** Kích thước vẽ mới mang các biến hiện hành khác kiểu dưới dạng ghi đè riêng, như AutoCAD */
+  E.dimNew = (doc, e) => { if (doc && doc.dimOv && !e.ov) e.ov = Object.assign({}, doc.dimOv); return e; };
   /** Sắp sửa biến riêng của kích thước đọc từ tệp: đổi cỡ đo được (e.ds) thành biến ghi đè, bỏ hình khối *D */
   E.dimOwn = (doc, e) => {
     delete e.bg; delete e.bsig; const q = e.ds; if (!q) return e; delete e.ds; const p = Object.assign({}, CAD.DEFAULT_DIMSTYLE, E.dimSt(doc, e)), v = Object.assign({}, e.ov), k = v.dimscale || p.dimscale || 1;
