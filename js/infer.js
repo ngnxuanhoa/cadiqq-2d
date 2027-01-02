@@ -13,7 +13,7 @@
   /** Người dùng vừa bấm điểm p; mark: điểm bắt đang dùng (null: không bắt) */
   const note = (p, mark) => { if (mark && TOUCH.has(mark.type) && G.dist(mark.pt, p) <= 1e-9 * (1 + Math.abs(p.x) + Math.abs(p.y))) { log.push({ p: { x: p.x, y: p.y }, k: mark.type }); if (log.length > 64) log.shift(); } };
   const tolAt = (p) => 1e-8 * (1 + Math.abs(p.x) + Math.abs(p.y));
-  const near = (doc, p) => { const t = tolAt(p); return CAD.Spatial.query(doc, doc.entities, { minx: p.x, miny: p.y, maxx: p.x, maxy: p.y }, t).filter((e) => CAD.Cons.TYPES.includes(e.type) && doc.isVisible(e)); };
+  const near = (doc, p) => { const t = tolAt(p); return CAD.Spatial.query(doc, doc.entities, { minx: p.x, miny: p.y, maxx: p.x, maxy: p.y }, t).filter((e) => !e.inf && CAD.Cons.TYPES.includes(e.type) && doc.isVisible(e)); };
   const WANT = { end: /^[abvk]/, mid: /^m/, cen: /^o/, ins: /^i/ };
   /** Các đối tượng có điểm ràng buộc được nằm đúng tại p: Map(id → phần). k: loại điểm bắt, để chọn phần khi một đối tượng có nhiều điểm trùng nhau */
   function pointsAt(doc, p, k) {
@@ -36,7 +36,7 @@
   }
   /** Sau khi lệnh sửa bản vẽ: thêm các ràng buộc suy ra. Trả về số đã thêm */
   function after(doc, s, label) {
-    if (!s) return 0; const C = CAD.Cons, cand = [], fresh = []; for (let id = s.nid; id < doc.nextId && fresh.length < 200; id++) { const e = doc.get(id); if (e && C.TYPES.includes(e.type)) fresh.push(e); }
+    if (!s) return 0; const C = CAD.Cons, cand = [], fresh = []; for (let id = s.nid; id < doc.nextId && fresh.length < 200; id++) { const e = doc.get(id); if (e && !e.inf && C.TYPES.includes(e.type)) fresh.push(e); }
     const isNew = (id) => id >= s.nid, out = doc.edit && doc.edit.kind === 'REFEDIT' ? new Set(doc.edit.others) : null, put = (k, ...r) => { if (r.every((q) => q && !(out && out.has(q[0]))) && !(r[1] && r[0][0] === r[1][0] && k !== 'par' && k !== 'per')) cand.push({ k, r }); };
     /** Cạnh thẳng của e có đầu ở phần s */
     const edge = (e, w) => { if (e.type === 'line') return [e.id, 'c']; if (e.type !== 'pline' || w[0] !== 'v') return null; const i = +w.slice(1), n = e.pts.length; for (const j of [i - 1, i]) { const z = (j + n) % n; if (C.hasPart(e, 's' + z)) return [e.id, 's' + z]; } return null; };

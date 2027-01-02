@@ -217,6 +217,7 @@
       case 'PDFREFERENCE': case 'PDFUNDERLAY': { const e = CAD.Image && CAD.Image.fromPdf(rec, ctx.pdfs && ctx.pdfs.get(String(gv(rec, 340, '')).trim().toUpperCase())); if (e) { try { const j = JSON.parse(xdata(rec, 'CADIQQ') || 'null'); if (j && j.t === 'pl' && Array.isArray(j.on)) e.ln = j.on.map(String); } catch (z) { /* bỏ qua */ } return [Object.assign(o, e)]; } ctx.unsupported.PDFUNDERLAY = (ctx.unsupported.PDFUNDERLAY || 0) + 1; return []; }
       case 'IMAGE': { const e = CAD.Image && CAD.Image.fromRec(rec, ctx.imgs && ctx.imgs.get(String(gv(rec, 340, '')).trim().toUpperCase())); if (e) return [Object.assign(o, e)]; ctx.unsupported.IMAGE = (ctx.unsupported.IMAGE || 0) + 1; return []; }
       case 'MULTILEADER': case 'MLEADER': { const e = CAD.MLeader && CAD.MLeader.fromRec(rec, ctx.hn || (ctx.hn = handleNames(ctx.r))); if (e) return [Object.assign(o, e)]; ctx.unsupported.MULTILEADER = (ctx.unsupported.MULTILEADER || 0) + 1; return []; }
+      case 'XLINE': case 'RAY': { const u = pt(rec, 11); return Math.hypot(u.x, u.y) > 1e-9 ? [Object.assign(o, CAD.Xline.make(pt(rec, 10), u, rec.type === 'RAY'))] : []; } // hướng song song với Z: không có hình trên mặt bằng
       case 'LINE': return [Object.assign(o, { type: 'line', p1: pt(rec, 10), p2: pt(rec, 11) })];
       case 'OLE2FRAME': return convertOle(rec, o, ctx);
       case 'MLINE': return convertMline(rec, o, ctx);
@@ -1967,7 +1968,8 @@
       if (HID && !hidNow && HID.has(e)) { hidNow = true; try { writeEnt(e, lay); } finally { hidNow = false; } return; }
       if (e.type === 'region') { for (const p of E.regionPls(e)) writeEnt(p, lay); return; } // R12 không có REGION: ghi đường bao (đa tuyến kín)
       switch (e.type) {
-        case 'line': w(0, 'LINE'); props(e, lay); wp(10, e.p1); wp(11, e.p2); break;
+        case 'line': if (e.inf) { const b = doc.extents(), q = CAD.Xline.seg(e, G.bboxValid(b) ? b : { minx: e.o.x - 1e3, miny: e.o.y - 1e3, maxx: e.o.x + 1e3, maxy: e.o.y + 1e3 }); if (q) writeEnt(q, lay); break; } // R12 chưa có XLINE, RAY: ghi đoạn thẳng trùm bản vẽ
+          w(0, 'LINE'); props(e, lay); wp(10, e.p1); wp(11, e.p2); break;
         case 'circle': w(0, 'CIRCLE'); props(e, lay); wp(10, e.c); w(40, e.r); break;
         case 'arc': w(0, 'ARC'); props(e, lay); wp(10, e.c); w(40, e.r); w(50, G.deg(G.normAng(e.a1))); w(51, G.deg(G.normAng(e.a2))); break;
         case 'pline':

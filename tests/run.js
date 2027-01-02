@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', '../backup/js/gl-num', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'tbl', 'plotstyle', 'keys', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'tabledit', 'datalink', 'field', '../backup/js/dwg-container', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'ucs', 'finder', 'commands', 'cmds', '../backup/js/trim-js', '../backup/js/text-js', '../backup/js/dim-js', '../backup/js/gen-js', '../backup/js/hatch-js', '../backup/js/cons-js', '../backup/js/ole-js', '../backup/js/acis-js', '../backup/js/dxg-js', '../backup/js/clip-js', '../backup/js/wop-js', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'xline', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', '../backup/js/gl-num', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'tbl', 'plotstyle', 'keys', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'tabledit', 'datalink', 'field', '../backup/js/dwg-container', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'ucs', 'finder', 'commands', 'cmds', '../backup/js/trim-js', '../backup/js/text-js', '../backup/js/dim-js', '../backup/js/gen-js', '../backup/js/hatch-js', '../backup/js/cons-js', '../backup/js/ole-js', '../backup/js/acis-js', '../backup/js/dxg-js', '../backup/js/clip-js', '../backup/js/wop-js', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (typeof c === 'string' && typeof msg !== 'string') [c, msg] = [msg, c]; /* viết ngược thứ tự thì vẫn kiểm điều kiện */ if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -17,7 +17,7 @@ const near = (a, b, msg, tol = 1e-6) => ok(Math.abs(a - b) <= tol, `${msg}: ${a}
 /* Chạy lệnh bằng chuỗi đầu vào giả lập */
 function run(doc, name, inputs, preSel) {
   const sel = new Set(preSel || []); const printed = [];
-  const cad = { doc, print: (m) => printed.push(m), prec: 4, tog: {}, commit: (l, fn) => { const cs = CAD.Cons.before(doc), inf = CAD.Infer.before(doc, l, run.infer); doc.checkpoint(l); const r = fn(); CAD.Cons.after(doc, cs, l); if (inf) CAD.Infer.after(doc, inf, l); CAD.Hatch.updateAssoc(doc); doc.emit('change'); return r; }, undo: () => doc.undo(), setHighlight() {}, ui: {}, view: {} };
+  const cad = { doc, print: (m) => printed.push(m), prec: 4, tog: {}, commit: (l, fn) => { const cs = CAD.Cons.before(doc), inf = CAD.Infer.before(doc, l, run.infer); doc.checkpoint(l); const r = fn(); CAD.Xline.tidy(doc); CAD.Cons.after(doc, cs, l); if (inf) CAD.Infer.after(doc, inf, l); CAD.Hatch.updateAssoc(doc); doc.emit('change'); return r; }, undo: () => doc.undo(), setHighlight() {}, ui: {}, view: {} };
   const gen = CAD.Commands.COMMANDS[CAD.Commands.ALIASES[name]].fn(cad); CAD.Infer.begin(); // run.infer: CONSTRAINTINFER; đầu vào có k: loại điểm bắt đã dùng
   let r = gen.next(); let i = 0; let usedPre = false;
   while (!r.done) {
@@ -8184,6 +8184,42 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       CAD.Blocks.define(d, 'BU', P(0, 0), [{ type: 'attdef', tag: 'SO', prompt: '', def: 'x', p: P(0, 0), h: 2, rot: 0 }]); const b = d.add({ type: 'insert', name: 'BU', p: P(0, 0), sx: 1, sy: 1, rot: 0, layer: '0', atts: { SO: 'P-77' } }); d.add({ type: 'insert', name: 'BU', p: P(9, 0), sx: 1, sy: 1, rot: 0, layer: '0' }); run(d, 'FIND', ['P-77', 'Yes', 'P-78']); ok(b.atts.SO === 'P-78', 'FIND trong thuộc tính khối'); ok(run(d, 'COUNT', [null, 'No']).join().includes('BU: 2'), 'COUNT đếm khối');
     }
     { const d = nw(); run(d, 'COLOR', ['5']); run(d, 'LT', ['center']); run(d, 'LW', [0.26]); ok(d.curColor === 5 && d.curLt === 'CENTER' && d.curLw === 0.25, 'COLOR, LINETYPE, LWEIGHT'); const e = d.add(ln(0, 0, 1, 1, { color: 2, lt: 'BYLAYER', lw: -1 })); run(d, 'ADDSELECTED', [{ id: e.id, pt: P(0, 0) }, P(0, 0), P(5, 0), null]); ok(last(d).type === 'line' && last(d).color === 2 && d.curColor === 5, 'ADDSELECTED: vẽ cùng loại, trả lại màu hiện hành'); }
+  }
+  // 1.6.177: đường thẳng vô hạn XLINE, RAY (js/xline.js)
+  {
+    console.log('— 1.6.177: XLINE, RAY');
+    const P = (x, y) => ({ x, y }), nw = () => { const d = new CAD.Doc(); CAD.curDoc = ctx.CAD.curDoc = d; return d; }, eq = (a, b, t = 1e-6) => Math.abs(a - b) <= t, at = (p, x, y, t) => !!p && eq(p.x, x, t) && eq(p.y, y, t), last = (d) => d.entities[d.entities.length - 1], X = CAD.Xline;
+    const ln = (a, b, c, e, o) => Object.assign({ type: 'line', p1: P(a, b), p2: P(c, e), layer: '0' }, o), ang = (e) => { const a = CAD.G.ang(e.p1, e.p2) % Math.PI; return CAD.G.deg(a < 0 ? a + Math.PI : a); }, boxIs = (b, a, c, e, f) => eq(b.minx, a) && eq(b.miny, c) && eq(b.maxx, e) && eq(b.maxy, f);
+    { // vẽ
+      const d = nw(); run(d, 'RAY', [P(5, 5), P(10, 10), P(5, 9), null]); const L = d.entities; ok(L.length === 2 && L.every((e) => e.inf === 'r' && at(e.o, 5, 5) && at(e.p1, 5, 5)) && eq(ang(L[0]), 45) && eq(ang(L[1]), 90), 'RAY: nhiều tia cùng gốc');
+      run(d, 'XLINE', [P(0, 0), P(30, 40), null]); ok(last(d).inf === 'x' && eq(ang(last(d)), 53.13010235, 1e-6) && at(CAD.G.mid(last(d).p1, last(d).p2), 0, 0), 'XLINE qua hai điểm');
+      run(d, 'XL', ['Hor', P(3, 7), P(3, 9), null]); ok(d.entities.length === 5 && eq(ang(last(d)), 0) && at(last(d).o, 3, 9), 'XLINE Hor'); run(d, 'XL', ['Ver', P(3, 7), null]); ok(eq(ang(last(d)), 90), 'XLINE Ver'); run(d, 'XL', ['Ang', 30, P(1, 1), null]); ok(eq(ang(last(d)), 30), 'XLINE Ang');
+      const l = d.add(ln(0, 0, 100, 0)); run(d, 'XL', ['Ang', 'Reference', { id: l.id, pt: P(50, 0) }, 60, P(1, 1), null]); ok(eq(ang(last(d)), 60), 'XLINE Ang Reference'); run(d, 'XL', ['Bisect', P(0, 0), P(10, 0), P(0, 10), null]); ok(eq(ang(last(d)), 45) && at(last(d).o, 0, 0), 'XLINE Bisect');
+      run(d, 'XL', ['Offset', 12, { id: l.id, pt: P(50, 0) }, P(40, -3), null]); ok(eq(last(d).o.y, -12) && eq(ang(last(d)), 0), 'XLINE Offset theo khoảng cách'); run(d, 'XL', ['Offset', 'Through', { id: l.id, pt: P(50, 0) }, P(40, 33), null]); ok(eq(last(d).o.y, 33), 'XLINE Offset qua điểm');
+    }
+    { // khung bao bản vẽ bỏ qua, khối có đường vô hạn cũng vậy
+      const d = nw(); d.add(ln(0, 0, 100, 50)); ok(boxIs(d.extents(), 0, 0, 100, 50), 'khung bao trước khi có đường vô hạn'); const x = d.add(Object.assign(X.make(P(900, 900), P(1, 0)), { layer: '0' })); d.add(Object.assign(X.make(P(-500, 7), P(1, 2), true), { layer: '0' }));
+      ok(boxIs(d.extents(), 0, 0, 100, 50) && boxIs(d.extents(false), 0, 0, 100, 50) && boxIs(d.modelExtents(), 0, 0, 100, 50), 'khung bao bản vẽ không tính XLINE, RAY');
+      CAD.Blocks.define(d, 'B', P(0, 0), [ln(0, 0, 1, 1), X.make(P(0, 0), P(1, 1))]); d.add({ type: 'insert', name: 'B', p: P(10, 10), sx: 1, sy: 1, rot: 0, layer: '0' }); const b = d.extents(); ok(b.maxx < 1e3 && b.minx > -1e3, 'khung bao: khối có đường vô hạn'); d.rot = 0;
+      const e = nw(); e.add(Object.assign(X.make(P(0, 0), P(1, 0)), { layer: '0' })); ok(!CAD.G.bboxValid(e.extents()), 'chỉ có XLINE: không có khung bao'); ok(x.inf === 'x', 'giữ loại');
+    }
+    { // sửa
+      const d = nw(), x = d.add(Object.assign(X.make(P(10, 0), P(0, 1)), { layer: '0', color: 3 })), h = d.add(ln(-50, 0, 50, 0)), h2 = d.add(ln(-50, 20, 50, 20)); run(d, 'MOVE', [[x.id], P(0, 0), P(5, 5)]); ok(at(x.o, 15, 5) && x.inf === 'x' && at(CAD.G.mid(x.p1, x.p2), 15, 5), 'MOVE XLINE');
+      run(d, 'ROTATE', [[x.id], P(15, 5), 90]); ok(eq(ang(x), 0) && at(x.o, 15, 5), 'ROTATE XLINE'); run(d, 'SCALE', [[x.id], P(0, 0), 2]); ok(at(x.o, 30, 10) && eq(CAD.G.dist(x.o, x.p2), X.INF, 1e-3), 'SCALE XLINE: gốc đổi, độ dài vẫn vô hạn'); run(d, 'ROTATE', [[x.id], P(30, 10), 90]);
+      run(d, 'TRIM', [{ id: x.id, pt: P(30, 300) }, null]); const r = d.entities.find((e) => e.color === 3); ok(r.inf === 'r' && at(r.o, 30, 20) && at(r.p1, 30, 20) && r.p2.y < -1e6, 'TRIM một phía XLINE → RAY'); run(d, 'TRIM', [{ id: r.id, pt: P(30, -300) }, null]); const s = d.entities.find((e) => e.color === 3); ok(!s.inf && !s.o && eq(E.length(s), 20), 'TRIM cả hai phía → LINE');
+      const y = d.add(Object.assign(X.make(P(0, 0), P(0, 1)), { layer: '0' })); run(d, 'OFFSET', [7, { id: y.id, pt: P(0, 3) }, P(20, 3), null]); ok(last(d).inf === 'x' && eq(last(d).o.x, 7) && eq(last(d).p1.x, 7), 'OFFSET XLINE'); d.undo(); ok(!d.entities.some((e) => e.inf && eq(e.o.x, 7)), 'UNDO');
+      const g = E.grips(y, d); ok(g.length === 1, 'grip ở gốc'); E.moveGrip(y, 0, P(3, 4), d); ok(at(y.o, 3, 4) && eq(ang(y), 90), 'kéo grip: dời cả đường'); const sn = E.snapPts(y, d); ok(sn.mid.length === 1 && !sn.end.length, 'bắt điểm: XLINE chỉ có trung điểm là gốc');
+    }
+    { // vẽ: chia đoạn, cắt theo vùng nhìn
+      const x = X.make(P(1000, 2000), P(3, 4)), b = { minx: 900, miny: 1900, maxx: 1100, maxy: 2100 }, s = X.seg(x, b, 0.7); ok(!s.inf && CAD.G.dist(s.p1, s.p2) < 2000 && CAD.G.dist(s.p1, x.o) > 300 && Math.abs(Math.round(CAD.G.dist(s.p1, x.o) / 0.7) - CAD.G.dist(s.p1, x.o) / 0.7) < 1e-6, 'đoạn nhìn thấy: phủ vùng nhìn, đúng chu kỳ nét đứt');
+      ok(X.seg(X.make(P(0, 0), P(-1, 0), true), { minx: 1e4, miny: -5, maxx: 1e4 + 10, maxy: 5 }) === null, 'RAY quay lưng với vùng nhìn: không vẽ'); const c = X.cut(x); ok(c.length === 2 && c.every((L) => L[0] === 1000 && L[1] === 2000 && L.length > 12 && L.every((v, i) => i % 2 || Math.abs((v - 1000) * 4 - (L[i + 1] - 2000) * 3) < 1e-5 * Math.max(1, Math.abs(v - 1000)))), 'điểm chia cho GPU thẳng hàng, đi từ gốc ra');
+    }
+    { // đọc, ghi
+      const d = nw(); d.add(ln(0, 0, 100, 50)); d.add(Object.assign(X.make(P(12.5, -7.25), P(3, 4)), { layer: '0', color: 1 })); d.add(Object.assign(X.make(P(-3, 8), P(-1, 1), true), { layer: '0', color: 2 })); CAD.Blocks.define(d, 'B', P(0, 0), [ln(0, 0, 1, 1), X.make(P(2, 0), P(1, 0))]); d.add({ type: 'insert', name: 'B', p: P(10, 10), sx: 1, sy: 1, rot: 0, layer: '0' });
+      const same = (q, n) => { const L = q.model, x = L.find((e) => e.inf === 'x'), r = L.find((e) => e.inf === 'r'), b = CAD.Blocks.get ? CAD.Blocks.get(q, 'B') : q.blocks.B; ok(L.length === 4 && x && r && at(x.o, 12.5, -7.25) && eq(ang(x), 53.13010235, 1e-6) && x.color === 1 && at(r.o, -3, 8) && at(CAD.G.norm(CAD.G.sub(r.p2, r.p1)), -Math.SQRT1_2, Math.SQRT1_2) && r.color === 2 && (!b || (b.ents || b.entities || []).some((e) => e.inf === 'x')), n); ok(q.extents().maxx < 1e3, `${n}: khung bao`); };
+      { const s = CAD.DXF.save2018(d); const q = nw(); CAD.DXF.load(q, s); same(q, 'DXF 2018 XLINE, RAY'); }
+      for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) { CAD.curDoc = ctx.CAD.curDoc = d; const f = CAD.DWG.write(d, { version: v }), q = nw(); CAD.DXF.load(q, f); same(q, `DWG ${v} XLINE, RAY`); }
+    }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

@@ -359,7 +359,7 @@
   // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   function follow(blk, list, from) {
     const base = keyMap(allEnts(blk, from)), now = keyMap(allEnts(blk, list)), ref = new Map(), moved = new Set(); if (!blk.cons || list === from) return list;
-    for (const [k, e] of now) { const o = base.get(k); if (!o || !TYPES.includes(e.type) || shapeSig(o) !== shapeSig(e)) continue; const a = varsOf(o); ref.set(k, a); if (varsOf(e).some((v, i) => Math.abs(v - a[i]) > 1e-9 * Math.max(1, Math.abs(a[i])))) moved.add(k); }
+    for (const [k, e] of now) { const o = base.get(k); if (!o || e.inf || !TYPES.includes(e.type) || shapeSig(o) !== shapeSig(e)) continue; const a = varsOf(o); ref.set(k, a); if (varsOf(e).some((v, i) => Math.abs(v - a[i]) > 1e-9 * Math.max(1, Math.abs(a[i])))) moved.add(k); }
     if (!moved.size) return list; const cons = settle(blk.cons, now).filter((c) => !isDim(c) && c.r.every((r) => ref.has(r[0])) && c.r.some((r) => !moved.has(r[0]))); if (!cons.length) return list; // cả hai cùng bị hành động đổi: hành động quyết định
     const out = cached(blk.cons, 'F' + [...moved].join() + '|' + varKey(base, cons) + '|' + varKey(now, cons), () => solveEdit(cons, now, ref, (e) => moved.has(e.bk)).out); return out.size ? put(list, now, out) : list;
   }
@@ -394,7 +394,7 @@
   /** Kích thước thường e → ràng buộc { k, r, … } nối đúng vào hình nó đang đo; null: không bám vào đối tượng nào ràng buộc được */
   // giữ JS: đổi lẻ từng kích thước, từng đầu spline: vài phép tính trên đối tượng JS
   function fromDim(doc, e) {
-    const L = doc.entities.filter((x) => x !== e && TYPES.includes(x.type) && x.type !== 'dim' && doc.isEditable(x)); use(doc);
+    const L = doc.entities.filter((x) => x !== e && !x.inf && TYPES.includes(x.type) && x.type !== 'dim' && doc.isEditable(x)); use(doc);
     const refs = L.filter((x) => x.type === 'insert');
     const near = (p) => { // trùng nhau thì ưu tiên hình ngoài khối, rồi điểm chèn, rồi hình trong khối
       const t = 1e-6 * Math.max(1, Math.abs(p.x), Math.abs(p.y)); let b = null, bd = t; const at = (q, r, w) => { const d = G.dist(p, q) + w * t; if (d < bd) { bd = d; b = r; } };
@@ -533,7 +533,7 @@
   /* ---------- Phần gần điểm chọn ---------- */
   // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   const parts = (e) => {
-    const P = []; const ad = (s, p) => P.push([s, p]);
+    const P = []; if (e.inf) return P; const ad = (s, p) => P.push([s, p]);
     if (e.type === 'ellipse') { ad('o', e.c); if (eArc(e)) { ad('a', CAD.Curves.ePt(e, e.t1)); ad('b', CAD.Curves.ePt(e, e.t2)); } } else if (e.type === 'spline') { if (clamped(e)) { ad('a', e.ctrl[0]); ad('b', e.ctrl[e.ctrl.length - 1]); } } else if (e.type === 'text' || e.type === 'insert') ad('i', e.p);
     else if (e.type === 'line') { ad('a', e.p1); ad('b', e.p2); ad('m', G.mid(e.p1, e.p2)); } else if (e.type === 'circle') ad('o', e.c); else if (e.type === 'arc') { ad('a', G.polar(e.c, e.a1, e.r)); ad('b', G.polar(e.c, e.a2, e.r)); ad('o', e.c); }
     else if (e.type === 'pline') { e.pts.forEach((p, i) => ad('v' + i, { x: p.x, y: p.y })); e.pts.forEach((p, i) => { if (straight(e, i)) ad('m' + i, G.mid(p, e.pts[(i + 1) % e.pts.length])); }); }
@@ -579,7 +579,7 @@
     if (e.type === 'insert') { if (want === 'whole') return [e.id, 'c']; const k = kidAt(e, p, (w) => !want || want === 'any' || lineable(w), want === 'line' || want === 'any'), r = k && curveRef(k[0], p, want); return r && [e.id, k[1] + r[1]]; }
     if (want === 'seg') want = 'line';
     if (e.type === 'ellipse' && want === 'line') { const d = (s) => { const [a, b] = segOf(e, s), q = G.closestOnSeg(p, a, b); return Math.min(G.dist(q.pt, p), G.dist(a, p), G.dist(b, p)); }; return [e.id, d('q') < d('p') ? 'q' : 'p']; }
-    if (e.type !== 'pline') return TYPES.includes(e.type) ? [e.id, 'c'] : null; let b = -1, bd = Infinity;
+    if (e.type !== 'pline') return TYPES.includes(e.type) && !e.inf ? [e.id, 'c'] : null; let b = -1, bd = Infinity;
     e.pts.forEach((a, i) => { if (!straight(e, i)) return; const c = e.pts[(i + 1) % e.pts.length], d = G.sub(c, a), l = d.x * d.x + d.y * d.y || 1; const t = Math.max(0, Math.min(1, ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / l)); const q = G.dist(p, { x: a.x + d.x * t, y: a.y + d.y * t }); if (q < bd) { bd = q; b = i; } });
     return b < 0 ? null : [e.id, 's' + b];
   };
@@ -605,7 +605,7 @@
     const T = { P: [], C: [], K: [], S: [] }, N = { P: [], C: [], K: [] }, S = [], put = (t, r, ...v) => { T[t].push(r); N[t].push(r[0], r[1][0] === 'n' ? 1 : 0, ...v); };
     const curve = (r, e) => (e.type === 'ellipse' ? put('K', r, 2, e.c.x, e.c.y, 0, e.t1 || 0, e.t2 == null ? TAU : e.t2, e.maj.x, e.maj.y, e.ratio) : put('K', r, e.type === 'arc' ? 1 : 0, e.c.x, e.c.y, e.r, e.a1 || 0, e.a2 || 0, 0, 0, 0)), edge = (r, [a, b]) => put('C', r, a.x, a.y, b.x, b.y);
     for (const e of list) {
-      if (!TYPES.includes(e.type) || e.type === 'text' || e.type === 'insert') continue; for (const [s, p] of parts(e)) if (!/^[mo]/.test(s)) put('P', [e.id, s], p.x, p.y);
+      if (e.inf || !TYPES.includes(e.type) || e.type === 'text' || e.type === 'insert') continue; for (const [s, p] of parts(e)) if (!/^[mo]/.test(s)) put('P', [e.id, s], p.x, p.y);
       if (e.type === 'line') edge([e.id, 'c'], [e.p1, e.p2]); else if (e.type === 'pline') e.pts.forEach((q, i) => { if (straight(e, i)) edge([e.id, 's' + i], segOf(e, 's' + i)); }); else if (e.type !== 'spline') curve([e.id, 'c'], e); else if (o && more && e.knots) { T.S.push([e.id, 'c']); const W = e.w && e.w.length === e.ctrl.length ? e.w : []; S.push(e.id, e.deg, e.knots.length); for (const v of e.knots) S.push(v); S.push(e.ctrl.length); for (const p of e.ctrl) S.push(p.x, p.y); S.push(W.length); for (const v of W) S.push(v); }
     }
     let room = 5000; if (o) for (const e of list) if (e.type === 'text' || e.type === 'insert') {

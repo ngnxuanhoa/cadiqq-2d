@@ -59,6 +59,7 @@
     MATCHPROP: '<path d="M4 20l7-7M13 3l8 8-6 2-4-4z"/>',
     DIMLINEAR: '<path d="M4 4v12M20 4v12M4 12h16M4 12l3-2M4 12l3 2M20 12l-3-2M20 12l-3 2"/>',
     DIMALIGNED: '<path d="M4 16L16 4M7 19L19 7M5 17l3-1M5 17l1-3M18 8l-3 1M18 8l-1 3"/>',
+    XLINE: '<path d="M3 21L21 3" stroke-dasharray="5 2"/><circle cx="12" cy="12" r="1.6"/>', RAY: '<path d="M5 19L21 3"/><circle cx="5" cy="19" r="1.6"/>',
     MLINE: '<path d="M4 20V9h16M8 20v-7h12"/>', DONUT: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/>', REVCLOUD: '<path d="M6 17a3 3 0 0 1-1-5.500a3.200 3.200 0 0 1 4-4.500a3.500 3.500 0 0 1 6 0a3.200 3.200 0 0 1 4 4.500a3 3 0 0 1-1 5.500a3.500 3.500 0 0 1-6 .8a3.500 3.500 0 0 1-6-.8z"/>', WIPEOUT: '<path d="M4 7l12-3 4 9-9 7z" stroke-dasharray="3 2"/>', SOLID: '<path d="M4 19L9 5l11 3-3 11z" fill="currentColor"/>',
     ALIGN: '<path d="M4 20h16"/><path d="M6 16l8-10 4 3-6 7z"/>', ARRAYPATH: '<path d="M3 18C8 6 15 20 21 7"/><rect x="2" y="13" width="4" height="4"/><rect x="10" y="10" width="4" height="4"/><rect x="18" y="5" width="4" height="4"/>', REVERSE: '<path d="M4 9h15l-4-4M20 15H5l4 4"/>', NCOPY: '<rect x="3" y="3" width="12" height="12"/><circle cx="9" cy="9" r="3"/><circle cx="18" cy="18" r="3"/>',
     QSELECT: '<path d="M4 4h16l-6 8v7l-4-2v-5z"/>', FIND: '<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6M8 12l2-5 2 5"/>', SELECTSIMILAR: '<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M6 15l12 0M12 14v7"/>', COUNT: '<path d="M5 6h3v12M12 7h8M12 12h8M12 17h8"/>', CUTCLIP: '<circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="18" r="2.500"/><path d="M8 16L17 4M16 16L7 4"/>', COPYBASE: '<rect x="8" y="3" width="12" height="13"/><path d="M4 21v-6M1 18h6"/>', PASTEBLOCK: '<rect x="4" y="4" width="16" height="16"/><path d="M8 8h8v8H8z"/>', PASTEORIG: '<rect x="5" y="5" width="14" height="15"/><path d="M12 9v7M8.500 12.500h7"/>',
@@ -192,7 +193,7 @@
   /* Ribbon theo bố cục AutoCAD: mỗi nhóm có nút lớn (big) rồi lưới nút nhỏ 3 hàng (sm); 'custom' là nhóm tự dựng (layer, thuộc tính) */
   const RIBBON = {
     home: [
-      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['DIVIDE', 'Divide'], ['MEASURE', 'Measure Points'], ['REGION', 'Region'], ['BOUNDARY', 'Boundary'], ['MLINE', 'Multiline'], ['DONUT', 'Donut'], ['REVCLOUD', 'Revision Cloud'], ['WIPEOUT', 'Wipeout']] },
+      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['DIVIDE', 'Divide'], ['MEASURE', 'Measure Points'], ['REGION', 'Region'], ['BOUNDARY', 'Boundary'], ['MLINE', 'Multiline'], ['XLINE', 'XLine'], ['REVCLOUD', 'Revision Cloud'], ['WIPEOUT', 'Wipeout']] },
       { t: 'Vùng', sm: [['UNION', 'Union'], ['SUBTRACT', 'Subtract'], ['INTERSECT', 'Intersect']] },
       { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['LENGTHEN', 'Lengthen'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['OVERKILL', 'Overkill'], ['BLEND', 'Blend'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['PLOUTLINE', 'Polyline Outline'], ['SPLINEDIT', 'Edit Spline'], ['ALIGN', 'Align']] },
       { t: 'Chú thích', big: [['MTEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['TEXT', 'Single Line'], ['TABLE', 'Table'], ['MLEADER', 'Multileader'], ['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
@@ -599,7 +600,7 @@
         return;
       }
       const types = new Set(ids.map((id) => d.get(id).type));
-      body.append(h('div', { class: 'cat' }, types.size === 1 ? `${E.TYPE_NAMES[[...types][0]]}${ids.length > 1 ? ' × ' + ids.length : ''}` : `Nhiều loại (${ids.length})`));
+      body.append(h('div', { class: 'cat' }, types.size === 1 ? `${ids.length === 1 ? E.typeName(d.get(ids[0])) : E.TYPE_NAMES[[...types][0]]}${ids.length > 1 ? ' × ' + ids.length : ''}` : `Nhiều loại (${ids.length})`));
       const setAll = (fn, label = 'PROPS') => app.commit(label, () => { for (const id of ids) { const e = d.get(id); if (e && d.isEditable(e)) fn(e); } });
       // Chung
       const sL = h('select'); this.layerOptions(sL, this.common('layer')); sL.addEventListener('change', () => setAll((e) => { e.layer = sL.value; }));
@@ -630,6 +631,7 @@
       const back = (lbl, on, set) => { const s = h('select', { title: 'Chữ hiện ngược như nhìn qua gương. MIRROR tạo chữ như vậy khi MIRRTEXT = 1' }, h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); s.value = on ? '1' : '0'; s.addEventListener('change', () => app.commit('PROPS', () => set(s.value === '1'))); row(lbl, s); };
       switch (e.type) {
         case 'line':
+          if (e.inf) { const X = CAD.Xline, org = () => UC.toL(uc, e.o); num('Gốc X', () => org().x, (v) => X.set(e, UC.toW(uc, { x: v, y: org().y }), X.dir(e))); num('Gốc Y', () => org().y, (v) => X.set(e, UC.toW(uc, { x: org().x, y: v }), X.dir(e))); num('Góc', () => G.deg(G.normAng(G.ang(e.p1, e.p2) - uc.a)), (v) => X.set(e, e.o, G.polar({ x: 0, y: 0 }, G.rad(v) + uc.a, 1))); break; }
           xy('Đầu X', 'Đầu Y', () => e.p1);
           xy('Cuối X', 'Cuối Y', () => e.p2);
           num('Chiều dài', () => G.dist(e.p1, e.p2), (v) => { e.p2 = G.polar(e.p1, G.ang(e.p1, e.p2), v); });

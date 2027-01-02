@@ -33,6 +33,7 @@
     const verts = (P) => { for (const p of P) { A[n++] = p.x; A[n++] = p.y; A[n++] = p.b || 0; } };
     const arc = (a, full) => { room(7); A[n++] = 5; A[n++] = a.c.x; A[n++] = a.c.y; A[n++] = a.r; A[n++] = full ? 0 : a.a1; A[n++] = full ? 0 : a.a2; A[n++] = full ? 1 : 0; };
     const one = (e) => {
+      if (e.inf) { CAD.Xline.seen = true; return; } // đường vô hạn: không tính vào khung bản vẽ
       if (!e.af && !e.ldr) switch (e.type) { // e.af, e.ldr: mô-đun khác vẽ khác đi
         case 'line': room(6); A[n++] = 1; A[n++] = 2; A[n++] = e.p1.x; A[n++] = e.p1.y; A[n++] = e.p2.x; A[n++] = e.p2.y; return;
         case 'circle': room(4); A[n++] = 4; A[n++] = e.c.x; A[n++] = e.c.y; A[n++] = e.r; return;
@@ -45,7 +46,7 @@
           for (const t of q.texts) pts(E.textCorners({ p: t.p, rot: t.rot, text: t.s, h: t.h, ha: t.ha, va: t.va })); return;
         }
       }
-      const b = E.bbox(e, doc); if (!G.bboxValid(b)) return; if (rot) { pts([{ x: b.minx, y: b.miny }, { x: b.maxx, y: b.miny }, { x: b.maxx, y: b.maxy }, { x: b.minx, y: b.maxy }]); return; } room(6); A[n++] = 1; A[n++] = 2; A[n++] = b.minx; A[n++] = b.miny; A[n++] = b.maxx; A[n++] = b.maxy;
+      const b = E.bbox(e, doc); if (!G.bboxValid(b) || CAD.Xline.big(b)) return; if (rot) { pts([{ x: b.minx, y: b.miny }, { x: b.maxx, y: b.miny }, { x: b.maxx, y: b.maxy }, { x: b.minx, y: b.maxy }]); return; } room(6); A[n++] = 1; A[n++] = 2; A[n++] = b.minx; A[n++] = b.miny; A[n++] = b.maxx; A[n++] = b.maxy;
     };
     return { one, num(x) { room(1); A[n++] = x; }, rec(k, tag, len) { room(3); A[n++] = k; A[n++] = tag; A[n++] = len; }, set(i, x) { A[i] = x; }, get n() { return n; }, set n(v) { n = v; },
       send(X) { const at = X.glk_inp(n); new Float64Array(X.memory.buffer, at, n).set(A.subarray(0, n)); n = 0; } };
@@ -140,7 +141,7 @@
     modelExtents(onlyVisible = true) {
       const r = extentsRS(this, onlyVisible); if (r) return r; // chưa nạp được WebAssembly: hợp khung từng đối tượng
       let b = G.bboxEmpty();
-      for (const e of this.model) { if (onlyVisible && !this.isVisible(e)) continue; const eb = E.bbox(e, this); if (G.bboxValid(eb)) b = G.bboxUnion(b, eb); }
+      for (const e of this.model) { if (onlyVisible && !this.isVisible(e)) continue; const eb = E.bbox(e, this); if (G.bboxValid(eb) && !CAD.Xline.big(eb)) b = G.bboxUnion(b, eb); }
       return b;
     }
 
@@ -276,18 +277,18 @@
       // bản vẽ lớn: dùng khung bao đã lưu trong chỉ mục không gian thay vì tính lại từng đối tượng — mọi layer đang hiện thì
       // lấy luôn khung gốc của cây, có layer tắt thì gộp khung đã lưu của đối tượng đang hiện
       // (đồng bộ theo đối tượng thay đổi: rẻ; chưa có chỉ mục — đang mở file — thì không dựng ở đây)
-      const S = CAD.Spatial, all = !onlyVisible || (this.layers.every((l) => l.on !== false && !l.frozen) && !this.anyHid());
+      const S = CAD.Spatial, all = !CAD.Xline.seen && (!onlyVisible || (this.layers.every((l) => l.on !== false && !l.frozen) && !this.anyHid()));
       const ix0 = S && this.entities.length >= S.MIN && this._spatial && this._spatial.get(this.entities);
       const ix = ix0 && ix0.tree.size ? ix0.sync() : null;
       if (ix && ix.tree.size) {
         if (all) { const r = ix.tree.data; return G.bboxUnion(b, { minx: r.minx, miny: r.miny, maxx: r.maxx, maxy: r.maxy }); }
         for (const en of ix.map.values()) {
-          if (!en.ok || !isFinite(en.maxx) || !this.isVisible(en.e)) continue;
+          if (!en.ok || !isFinite(en.maxx) || CAD.Xline.big(en) || (onlyVisible && !this.isVisible(en.e))) continue;
           b.minx = Math.min(b.minx, en.minx); b.miny = Math.min(b.miny, en.miny); b.maxx = Math.max(b.maxx, en.maxx); b.maxy = Math.max(b.maxy, en.maxy);
         }
         return b;
       }
-      for (const e of this.entities) { if (onlyVisible && !this.isVisible(e)) continue; const eb = E.bbox(e, this); if (G.bboxValid(eb)) b = G.bboxUnion(b, eb); }
+      for (const e of this.entities) { if (onlyVisible && !this.isVisible(e)) continue; const eb = E.bbox(e, this); if (G.bboxValid(eb) && !CAD.Xline.big(eb)) b = G.bboxUnion(b, eb); }
       return b;
     }
   }

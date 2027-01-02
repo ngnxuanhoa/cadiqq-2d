@@ -406,6 +406,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
     match otype {
         "LINE" => { if let Some(z) = zof(K::p1) { g.push((30, GV::N(z))); } if let Some(z) = zof(K::p2) { g.push((31, GV::N(z))); } }
         "CIRCLE" | "ARC" | "ELLIPSE" => { if let Some(z) = zof(K::c) { g.push((30, GV::N(z))); } }
+        "XLINE" | "RAY" => { if let Some(z) = zof(K::p1) { g.push((30, GV::N(z))); } }
         "POINT" => { if let Some(z) = zof(K::p) { g.push((30, GV::N(z))); } }
         "HATCH" | "SOLID" | "TRACE" => { if let Some(z) = gn(o, K::elev) { if z.is_finite() && z.abs() > 1e-9 { g.push((30, GV::N(z))); } } }
         "SPLINE" | "LEADER" => { // thấp nhất, cao nhất của các điểm
@@ -423,7 +424,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
         _ => {}
     }
     match otype {
-        "LINE" => { P!(10, gpt(o, K::p1).unwrap_or((f64::NAN, f64::NAN))); P!(11, gpt(o, K::p2).unwrap_or((f64::NAN, f64::NAN))); }
+        "XLINE" | "RAY" | "LINE" => { P!(10, gpt(o, K::p1).unwrap_or((f64::NAN, f64::NAN))); P!(11, gpt(o, K::p2).unwrap_or((f64::NAN, f64::NAN))); }
         "CIRCLE" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); ezt!(); }
         "ARC" => { P!(10, gpt(o, K::c).unwrap()); g.push((40, GV::N(gnum(o, K::r)))); g.push((50, GV::N(deg(gnum(o, K::a1))))); g.push((51, GV::N(deg(gnum(o, K::a2))))); ezt!(); }
         "POINT" => { P!(10, gpt(o, K::p).unwrap()); }

@@ -70,7 +70,7 @@
   });
   const MAKE = { line: 'LINE', circle: 'CIRCLE', arc: 'ARC', pline: 'PLINE', ellipse: 'ELLIPSE', spline: 'SPLINE', point: 'POINT', text: 'TEXT', hatch: 'HATCH', insert: 'INSERT', mleader: 'MLEADER', solid: 'SOLID', region: 'REGION' }, DK = { linear: 'DIMLINEAR', aligned: 'DIMALIGNED', angular: 'DIMANGULAR', radius: 'DIMRADIUS', diameter: 'DIMDIAMETER' };
   def('ADDSELECTED', [], 'Vẽ đối tượng mới cùng loại, cùng thuộc tính với đối tượng mẫu', function* (cad) {
-    const r = yield ENT('Chọn đối tượng mẫu:'); if (!r) return; const e = r.e, d = cad.doc, n = e.type === 'dim' ? DK[e.dt] : e.mln ? 'MLINE' : e.type === 'text' && e.mt ? 'MTEXT' : e.wipe ? 'WIPEOUT' : MAKE[e.type]; if (!n) { cad.print('Không có lệnh vẽ cho loại đối tượng này.', 'err'); return; }
+    const r = yield ENT('Chọn đối tượng mẫu:'); if (!r) return; const e = r.e, d = cad.doc, n = e.inf ? (e.inf === 'r' ? 'RAY' : 'XLINE') : e.type === 'dim' ? DK[e.dt] : e.mln ? 'MLINE' : e.type === 'text' && e.mt ? 'MTEXT' : e.wipe ? 'WIPEOUT' : MAKE[e.type]; if (!n) { cad.print('Không có lệnh vẽ cho loại đối tượng này.', 'err'); return; }
     const k0 = [d.curLayer, d.curColor, d.curLt, d.curLw]; if (d.layer(e.layer)) d.curLayer = e.layer; d.curColor = e.color == null ? 'BYLAYER' : e.color; d.curLt = e.lt || 'BYLAYER'; d.curLw = e.lw == null ? -1 : e.lw; if (e.type === 'insert' && !e.mln) vars.lastBlock = e.name;
     try { say(cad, `Lệnh: ${n}`, 'cmd'); yield* COMMANDS[n].fn(cad); } finally { [d.curLayer, d.curColor, d.curLt, d.curLw] = k0; }
   });
@@ -110,6 +110,24 @@
     if (a === 'Frames') { const k = yield K('Khung của vùng che', ['ON', 'OFF', 'Display'], { def: d.wipeFrame === 0 ? 'OFF' : d.wipeFrame === 2 ? 'Display' : 'ON' }); if (!k) return; cad.commit('WIPEOUT', () => { d.wipeFrame = k === 'OFF' ? 0 : k === 'ON' ? 1 : 2; d.blockVer = (d.blockVer || 0) + 1; }); if (cad.view.refreshGeometry) cad.view.refreshGeometry(); return; }
     if (a === 'Polyline') { const r = yield ENT('Chọn đa tuyến kín gồm các cạnh thẳng:', { filter: (e) => e.type === 'pline' && e.closed && e.pts.length > 2 && !e.pts.some((p) => p.b) }); if (!r) return; const k = yield K('Xoá đa tuyến?', YN, { def: 'No' }); if (k) put(r.e.pts, k === 'Yes' ? r.e.id : 0); return; }
     const L = [a]; for (;;) { const b = yield P('Điểm tiếp theo (Enter: xong)', { base: L[L.length - 1], keywords: L.length > 1 ? ['Undo'] : [], preview: (c) => [ghost(mk.pline([...L, c], true))] }); if (b === 'Undo') { L.pop(); continue; } if (!isPt(b)) break; if (!G.eq(b, L[L.length - 1])) L.push(b); } if (L.length > 2) put(L);
+  });
+
+  /* ---------- XLINE, RAY ---------- */
+  const INF = (o, q, ray) => CAD.Xline.make(o, G.sub(q, o), ray), addInf = (cad, n, e) => cad.commit(n, () => cad.doc.add(e));
+  def('RAY', ['TIA'], 'Vẽ tia: đường thẳng vô hạn một phía', function* (cad) { const o = yield P('Điểm gốc của tia:'); if (!isPt(o)) return; for (;;) { const q = yield P('Điểm đi qua (Enter để thoát):', { base: o, preview: (c) => (G.eq(c, o) ? [] : [ghost(INF(o, c, true))]) }); if (!isPt(q)) return; if (!G.eq(q, o)) addInf(cad, 'RAY', INF(o, q, true)); } });
+  def('XLINE', ['XL', 'DUONGDUNG'], 'Vẽ đường dựng: đường thẳng vô hạn hai phía', function* (cad) {
+    const u0 = UC.cur(cad.doc).a, edge = (x, p) => { const g = angEdge(x, p); return !!g && !!g.seg; }, pick = function* (msg) { const r = yield ENT(msg, pickIn(edge)), x = r && picked(cad, r, edge), g = x && angEdge(x, r.pt); return g && g.seg; };
+    const o = yield P('Điểm trên đường dựng', { keywords: ['Hor', 'Ver', 'Ang', 'Bisect', 'Offset'] }); if (o == null) return;
+    const along = function* (a) { const at = (c) => CAD.Xline.make(c, G.polar({ x: 0, y: 0 }, a, 1)); for (;;) { const q = yield P('Điểm đi qua (Enter để thoát):', { preview: (c) => [ghost(at(c))] }); if (!isPt(q)) return; addInf(cad, 'XLINE', at(q)); } };
+    if (isPt(o)) { for (;;) { const q = yield P('Điểm đi qua (Enter để thoát):', { base: o, preview: (c) => (G.eq(c, o) ? [] : [ghost(INF(o, c))]) }); if (!isPt(q)) return; if (!G.eq(q, o)) addInf(cad, 'XLINE', INF(o, q)); } }
+    if (o === 'Hor') { yield* along(u0); return; } if (o === 'Ver') { yield* along(u0 + Math.PI / 2); return; }
+    if (o === 'Ang') { const a = yield A('Góc của đường dựng', { keywords: ['Reference'], def: 0 }); if (a === 'Reference') { const s = yield* pick('Chọn cạnh tham chiếu:'); if (!s) return; const b = yield A('Góc so với cạnh tham chiếu', { def: 0 }); if (typeof b === 'number') yield* along(G.ang(s[0], s[1]) + G.rad(b)); } else if (typeof a === 'number') yield* along(G.rad(a)); return; }
+    if (o === 'Bisect') {
+      const v = yield P('Đỉnh của góc:'); if (!isPt(v)) return; const a = yield P('Điểm trên cạnh thứ nhất của góc:', { base: v }); if (!isPt(a) || G.eq(a, v)) return; const mk2 = (q) => { const x = G.ang(v, a); return CAD.Xline.make(v, G.polar({ x: 0, y: 0 }, x + G.normAng(G.ang(v, q) - x) / 2, 1)); };
+      for (;;) { const q = yield P('Điểm trên cạnh thứ hai (Enter để thoát):', { base: v, preview: (c) => (G.eq(c, v) ? [] : [ghost(mk2(c))]) }); if (!isPt(q)) return; if (!G.eq(q, v)) addInf(cad, 'XLINE', mk2(q)); }
+    }
+    const d = yield D('Khoảng cách offset', { keywords: ['Through'], def: vars.xlOff || 'Through' }); if (d == null) return; if (typeof d === 'number') { if (!(d > 0)) return; vars.xlOff = d; }
+    for (;;) { const s = yield* pick('Chọn cạnh thẳng (Enter để thoát):'); if (!s) return; const u = G.norm(G.sub(s[1], s[0])), n = G.perp(u), at = (q) => { const h = G.dot(G.sub(q, s[0]), n); return CAD.Xline.make(G.add(s[0], G.mul(n, typeof d === 'number' ? (h < 0 ? -d : d) : h)), u); }, q = yield P(typeof d === 'number' ? 'Phía cần offset:' : 'Cho đường đi qua điểm:', { preview: (c) => [ghost(at(c))] }); if (!isPt(q)) return; addInf(cad, 'XLINE', at(q)); }
   });
 
   /* ---------- MLINE ---------- */

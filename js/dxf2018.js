@@ -884,7 +884,8 @@
     const writeEnt = (e, owner, paper, lay) => {
       if (HID && !hidNow && HID.has(e)) { hidNow = true; try { return writeEnt(e, owner, paper, lay); } finally { hidNow = false; } }
       switch (e.type) {
-        case 'line': common('LINE', e, owner, paper, lay); cur.op(O.LINE); cur.p3(e.p1, zOf(e)); cur.p3(e.p2, zOf(e, 1)); break;
+        case 'line': if (e.inf) { const t = e.inf === 'r' ? 'RAY' : 'XLINE'; common(t, e, owner, paper, lay); fm(t, e.o, zOf(e) || 0, CAD.Xline.dir(e)); break; }
+          common('LINE', e, owner, paper, lay); cur.op(O.LINE); cur.p3(e.p1, zOf(e)); cur.p3(e.p2, zOf(e, 1)); break;
         case 'circle': common('CIRCLE', e, owner, paper, lay); cur.op(O.CIRCLE); cur.p3(e.c, zOf(e)); cur.num(e.r); break;
         case 'arc': common('ARC', e, owner, paper, lay); cur.op(O.ARC); cur.p3(e.c, zOf(e)); cur.num(e.r); cur.num(e.a1); cur.num(e.a2); break;
         case 'pline':

@@ -90,7 +90,7 @@
     restyled(sig) { if (this.textSig() === sig) return; if (CAD.SHX) CAD.SHX.prefetch(this.doc); this.view.refreshGeometry(); }
     commit(label, fn) {
       const ts = this.textSig(), cs = CAD.Cons.before(this.doc), bv = this.doc.blockVer, lb = CAD.Leader ? CAD.Leader.before(this.doc) : null, inf = CAD.Infer.before(this.doc, label, this.tog.infer);
-      this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); this.doc.touch(this.selection); if (lb) CAD.Leader.after(this.doc, lb); // đối tượng đang chọn: báo chỉ mục xét lại
+      this.doc.checkpoint(label); this.doc.touch(this.selection); const r = fn(); CAD.Xline.tidy(this.doc); this.doc.touch(this.selection); if (lb) CAD.Leader.after(this.doc, lb); // đối tượng đang chọn: báo chỉ mục xét lại
       const q = CAD.Cons.after(this.doc, cs, label); if (this.doc.blockVer !== bv) { const n = CAD.Cons.refresh(this.doc); if (n) this.print(CAD.t(`${n} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`)); }
       if (q && q.failed) this.print('Không giải được ràng buộc hình học với thay đổi này: hình được trả về như trước.', 'err');
       if (q && q.dropped) this.print(CAD.t(`${q.dropped} ràng buộc hình học đã bỏ (đối tượng bị xoá hoặc đổi cấu trúc).`));

@@ -621,6 +621,7 @@
     /** Nét đứt như AutoCAD (PLINEGEN tắt): mỗi đoạn thẳng / cạnh đa tuyến bắt đầu lại chu kỳ mẫu (đường con mới),
      *  đoạn ngắn hơn một chu kỳ (tot, đơn vị bản vẽ) vẽ liền vào solid */
     devPathLT(p, solid, tot, e, k, tx, ty) {
+      if (e.inf && !(e = CAD.Xline.seg(e, this.viewBox(), tot))) return;
       if (e.type === 'line') { const q = Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) < tot ? solid : p; q.moveTo(k * e.p1.x + tx, ty - k * e.p1.y); q.lineTo(k * e.p2.x + tx, ty - k * e.p2.y); return; }
       const segs = this.cached(e, 'segs', () => E.plineSegs(e));
       if (!segs.length) { this.devPath(p, e, k, tx, ty); return; }
@@ -632,6 +633,7 @@
       }
     }
     devPath(p, e, k, tx, ty) {
+      if (e.inf && !(e = CAD.Xline.seg(e, this.viewBox()))) return;
       if (e.type === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) this.devPath(p, q, k, tx, ty); return; }
       switch (e.type) {
         case 'ellipse': case 'spline': {
@@ -676,6 +678,7 @@
     }
     /** Thêm hình của đoạn/tròn/cung/đa tuyến vào đường vẽ p (ctx hoặc Path2D) */
     pathEntity(p, e) {
+      if (e.inf && !(e = CAD.Xline.seg(e, this.viewBox(), this.ctx.getLineDash().reduce((a, v) => a + v, 0)))) return;
       if (e.type === 'region') { for (const q of this.cached(e, 'rpl', () => E.regionPls(e))) this.pathEntity(p, q); return; }
       switch (e.type) {
         case 'ellipse': case 'spline': {
@@ -993,7 +996,9 @@
         return s.join('');
       };
       let inTr = false; // đang trong nhóm có độ trong suốt
+      let infB = onlyBox && !LO ? CAD.Views.world(b) : b; // vùng cần in, hệ toạ độ của đối tượng: cắt đường vô hạn
       const emit = (e) => {
+        if (e.inf) { const q = CAD.Xline.plot(e, infB, d); if (q) emit(q); return; }
         if (CAD.Leader.split(e)) { const P = CAD.Leader.parts(e, d); if (P) { P.forEach(emit); return; } }
         if (!d.isVisible(e) || d.layerOf(e).plot === false) return;
         if (e.clipFr && CAD.XClip.frameOf(d) !== 1) return; // khung XCLIP: chỉ in khi XCLIPFRAME = 1
@@ -1083,7 +1088,7 @@
           const fz0 = d._vpFrz, ov0 = d._vpOv; d._vpFrz = v.frz && v.frz.length ? v.frz : null; d._vpOv = v.lov || null;
           try {
             const ins = d.model.filter((e) => { const bb = E.bbox(e, d); return G.bboxValid(bb) && !(bb.maxx < win.minx || bb.minx > win.maxx || bb.maxy < win.miny || bb.miny > win.maxy); });
-            ins.forEach(emit); // theo đúng thứ tự vẽ
+            infB = win; ins.forEach(emit); infB = b; // theo đúng thứ tự vẽ
           } finally { d._vpFrz = fz0; d._vpOv = ov0; }
           T = null; K = 1; TW = 0; out.push('</g>');
         }

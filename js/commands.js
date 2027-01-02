@@ -1737,7 +1737,7 @@
     const apply = (list, d) => list.map((e0) => {
       const e = e0; const m = M.translate(d.x, d.y);
       if (all.has(e.id)) return E.transform(e, m);
-      if (e.type === 'line') { if (inR(e.p1)) e.p1 = G.add(e.p1, d); if (inR(e.p2)) e.p2 = G.add(e.p2, d); }
+      if (e.inf) { if (inR(e.o)) E.transform(e, m); } else if (e.type === 'line') { if (inR(e.p1)) e.p1 = G.add(e.p1, d); if (inR(e.p2)) e.p2 = G.add(e.p2, d); }
       else if (e.type === 'pline') e.pts.forEach((p) => { if (inR(p)) { p.x += d.x; p.y += d.y; } });
       else if (CAD.Curves.isCurve(e)) E.stretchCurve(e, inR, d);
       else if (e.type === 'dim' && e.p1) { ['p1', 'p2', 'p3', 'tp'].forEach((k) => { if (e[k] && inR(e[k])) e[k] = G.add(e[k], d); }); }
@@ -3411,8 +3411,8 @@
     const ids = (yield S()) || [];
     for (const id of ids.slice(0, 50)) {
       const e = cad.doc.get(id); const f = (v) => G.fmt(v, cad.prec); const uc = UC.cur(cad.doc), pp = (p0) => { const p = UC.toL(uc, p0); return `(${f(p.x)}, ${f(p.y)})`; };
-      let s = `${E.TYPE_NAMES[e.type]}  Layer: ${e.layer}  Màu: ${e.color}  Kiểu đường: ${e.lt}`;
-      if (e.type === 'line') s += `\n   Từ ${pp(e.p1)} đến ${pp(e.p2)}  Dài = ${f(G.dist(e.p1, e.p2))}  Góc = ${G.fmt(G.deg(G.normAng(G.ang(e.p1, e.p2) - uc.a)), 4)}°`;
+      let s = `${E.typeName(e)}  Layer: ${e.layer}  Màu: ${e.color}  Kiểu đường: ${e.lt}`;
+      if (e.inf) s += `\n   ${e.inf === 'r' ? 'RAY' : 'XLINE'} ${CAD.t('qua')} ${pp(e.o)}  ${CAD.t('Góc')} = ${G.fmt(G.deg(G.normAng(G.ang(e.p1, e.p2) - uc.a)), 4)}°`; else if (e.type === 'line') s += `\n   Từ ${pp(e.p1)} đến ${pp(e.p2)}  Dài = ${f(G.dist(e.p1, e.p2))}  Góc = ${G.fmt(G.deg(G.normAng(G.ang(e.p1, e.p2) - uc.a)), 4)}°`;
       if (e.type === 'circle') s += `\n   Tâm ${pp(e.c)}  R = ${f(e.r)}  Chu vi = ${f(G.TAU * e.r)}  Diện tích = ${f(Math.PI * e.r * e.r)}`;
       if (e.type === 'arc') s += `\n   Tâm ${pp(e.c)}  R = ${f(e.r)}  Góc đầu = ${G.fmt(G.deg(uc.w ? e.a1 : G.normAng(e.a1 - uc.a)), 4)}°  Góc cuối = ${G.fmt(G.deg(uc.w ? e.a2 : G.normAng(e.a2 - uc.a)), 4)}°  Dài = ${f(E.length(e))}`;
       if (e.type === 'pline') s += `\n   ${e.pts.length} đỉnh, ${e.closed ? 'kín' : 'hở'}${E.PW.has(e) ? `  Bề rộng = ${E.PW.global(e) != null ? f(E.PW.global(e)) : 'thay đổi'}` : ''}  Dài = ${f(E.length(e))}${e.closed ? '  Diện tích = ' + f(E.area(e)) : ''}`;

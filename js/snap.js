@@ -50,7 +50,7 @@
     for (const p of ins) L.push(p.x, p.y); const M = o.memo || []; L.push(M.length); for (const p of M) L.push(p.x, p.y, p.gce ? 1 : 0); L.push(cand.length);
     for (const { x: e, h, z, segs } of cand) {
       const g = gce && h <= tol ? E.geoCenter(e) : null; L.push(h, g ? 1 : 0, g ? g.x : 0, g ? g.y : 0, z);
-      if (e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'ellipse' || (e.type === 'pline' && !e.ldr && !e.af)) { CAD.Curves.packObj(L, e); continue; }
+      if ((e.type === 'line' && !e.inf) || e.type === 'arc' || e.type === 'circle' || e.type === 'ellipse' || (e.type === 'pline' && !e.ldr && !e.af)) { CAD.Curves.packObj(L, e); continue; }
       if (e.type === 'spline') { CAD.Curves.packObj(L, e); L.push(segs.length); for (const q of segs) L.push(q.a.x, q.a.y, q.b.x, q.b.y); const F = e.fit || []; L.push(F.length); for (const q of F) L.push(q.x, q.y); continue; }
       const s = E.snapPts(e, doc), at = L.push(9, 0) - 1; for (const k of ['end', 'mid', 'cen', 'qua', 'node', 'ins']) { const i = MODES.indexOf(k); for (const p of s[k]) { L.push(i, p.x, p.y); L[at]++; } }
       const Q = E.prims(e, doc); L.push(Q.length); for (const P of Q) if (P.k === 'L') L.push(0, P.a.x, P.a.y, P.b.x, P.b.y, 0); else L.push(P.k === 'C' ? 1 : 2, P.c.x, P.c.y, P.r, P.k === 'C' ? 0 : P.a1, P.k === 'C' ? 0 : P.a2);

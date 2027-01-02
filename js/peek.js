@@ -134,7 +134,7 @@
     const poly = (P, closed) => { const n = P.length; if (n < 2) return; const st = Math.max(1, Math.ceil(n / (e.type === 'pline' ? 200 : 40))); let a = P[0]; for (let i = st; i < n + st - 1; i += st) { const b = P[Math.min(i, n - 1)]; out(a.x, a.y, b.x, b.y); a = b; } if (closed) out(a.x, a.y, P[0].x, P[0].y); };
     const arc = (c, r, a1, a2, n) => { const d = (a2 - a1) / n, k = Math.cos(d), s = Math.sin(d); let p = r * Math.cos(a1), q = r * Math.sin(a1); for (let i = 0; i < n; i++) { const u = p * k - q * s, v = p * s + q * k; out(c.x + p, c.y + q, c.x + u, c.y + v); p = u; q = v; } };
     switch (e.type) {
-      case 'line': out(e.p1.x, e.p1.y, e.p2.x, e.p2.y); break;
+      case 'line': if (e.inf) break; out(e.p1.x, e.p1.y, e.p2.x, e.p2.y); break;
       case 'circle': arc(e.c, e.r, 0, Math.PI * 2, 12); break;
       case 'arc': arc(e.c, e.r, e.a1, e.a2 > e.a1 ? e.a2 : e.a2 + Math.PI * 2, 6); break;
       case 'ellipse': { const t1 = e.t1 || 0; let t2 = e.t2 == null ? Math.PI * 2 : e.t2; if (t2 <= t1) t2 += Math.PI * 2; const P = []; for (let i = 0; i <= 12; i++) { const t = t1 + (t2 - t1) * i / 12, c = Math.cos(t), s = Math.sin(t) * e.ratio; P.push({ x: e.c.x + e.maj.x * c - e.maj.y * s, y: e.c.y + e.maj.y * c + e.maj.x * s }); } poly(P); break; }

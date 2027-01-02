@@ -14,8 +14,8 @@
   /** Hình bao các đối tượng i0…i1 của M (NaN: không có); vis: hình bao chung của các đối tượng đang hiện. Ngắt quãng được (CAD.Slice). had(i): đã tính sẵn (Ahead) → bỏ qua */
   function* boxesG(doc, M, i0, i1, had) {
     const bb = new Float64Array((i1 - i0) * 4), vis = none(), SL = CAD.Slice;
-    for (let i = i0, o = 0; i < i1; i++, o += 4) { if (had && had(i)) { bb[o] = NaN; continue; } const e = M[i], b = E.bbox(e, doc); if (!okBox(b)) bb.fill(NaN, o, o + 4); else { bb[o] = b.minx; bb[o + 1] = b.miny; bb[o + 2] = b.maxx; bb[o + 3] = b.maxy; if (isFinite(b.maxx) && doc.isVisible(e)) grow(vis, b.minx, b.miny, b.maxx, b.maxy); } if (SL.due()) yield; }
-    return { bb, vis };
+    for (let i = i0, o = 0; i < i1; i++, o += 4) { if (had && had(i)) { bb[o] = NaN; continue; } const e = M[i], b = E.bbox(e, doc); if (!okBox(b)) bb.fill(NaN, o, o + 4); else { bb[o] = b.minx; bb[o + 1] = b.miny; bb[o + 2] = b.maxx; bb[o + 3] = b.maxy; if (isFinite(b.maxx) && !CAD.Xline.big(b) && doc.isVisible(e)) grow(vis, b.minx, b.miny, b.maxx, b.maxy); } if (SL.due()) yield; }
+    return { bb, vis, inf: CAD.Xline.seen };
   }
   /** Lớp GPU không có ngữ cảnh: chỉ để dùng bộ chia nét. o.cap: khả năng của lớp thật */
   function layer(o) { const g = new CAD.GL.GLLayer(null, true), c = o.cap; for (const k of ['fill', 'img', 'cross', 'dashW', 'txt']) g[k] = c[k] ? {} : null; g.atlas = c.txt ? new CAD.GL.VAtlas() : null; g.nEnt = o.nEnt; return g; }
@@ -148,8 +148,9 @@
     // giữ JS: chép mảng và tra bảng đối tượng để gửi giữa hai luồng
     boxed() {
       const X = CAD.SHX, a = this.whole = none(), v = this.vis = none(), bb = this.bb = new Float64Array(this.n * 4); let p = 0; const more = new Set([...X.fonts].filter(([, q]) => q === 'wait').map(([k]) => k));
-      for (const b of this.R) { grow(v, ...b.vis); const q = b.bb; bb.set(q, p); p += q.length; for (let i = 0; i < q.length; i += 4) if (q[i] === q[i]) grow(a, q[i], q[i + 1], q[i + 2], q[i + 3]); for (const n of b.wants || []) if (!this.names.includes(n)) more.add(n); }
-      const H = this.isHad(); if (H) { const B = this.ahead.bb, o = this.ord, d = this.d, M = d.model; for (let i = 0; i < this.n; i++) if (H(i)) { const q = o[i] * 4, x0 = B[q], y0 = B[q + 1], x1 = B[q + 2], y1 = B[q + 3], j = i * 4; bb[j] = x0; bb[j + 1] = y0; bb[j + 2] = x1; bb[j + 3] = y1; if (x0 === x0) { grow(a, x0, y0, x1, y1); if (isFinite(x1) && d.isVisible(M[i])) grow(v, x0, y0, x1, y1); } } }
+      const big = (x0, y0, x1, y1) => CAD.Xline.big({ minx: x0, miny: y0, maxx: x1, maxy: y1 }); if (this.R.some((b) => b.inf)) CAD.Xline.seen = true;
+      for (const b of this.R) { grow(v, ...b.vis); const q = b.bb; bb.set(q, p); p += q.length; for (let i = 0; i < q.length; i += 4) if (q[i] === q[i] && !big(q[i], q[i + 1], q[i + 2], q[i + 3])) grow(a, q[i], q[i + 1], q[i + 2], q[i + 3]); for (const n of b.wants || []) if (!this.names.includes(n)) more.add(n); }
+      const H = this.isHad(); if (H) { const B = this.ahead.bb, o = this.ord, d = this.d, M = d.model; for (let i = 0; i < this.n; i++) if (H(i)) { const q = o[i] * 4, x0 = B[q], y0 = B[q + 1], x1 = B[q + 2], y1 = B[q + 3], j = i * 4; bb[j] = x0; bb[j + 1] = y0; bb[j + 2] = x1; bb[j + 3] = y1; if (x0 === x0 && !big(x0, y0, x1, y1)) { grow(a, x0, y0, x1, y1); if (isFinite(x1) && d.isVisible(M[i])) grow(v, x0, y0, x1, y1); } } }
       this.st = 'boxed'; if (!more.size || this.gen > 3) return; this.st = 'fonts'; for (const n of more) { X.want(n); if (!this.names.includes(n)) this.names.push(n); } this.fonts(Date.now()); // MTEXT gọi phông riêng: đọc rồi tính lại
     }
     extents(d) { if (d.curLayout()) return d.extents(); const v = this.vis; return { minx: v[0], miny: v[1], maxx: v[2], maxy: v[3] }; }

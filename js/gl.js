@@ -921,6 +921,7 @@
       const wideTris = (x) => CAD.Curves.kern(E.PW.pack([6], x), 'wid_run');
       const thinOf = (x) => ({ type: 'line', layer: x.layer, color: doc.edit && doc.isDimmed(x) ? doc.colorOf(x) : x.color, tr: x.tr, lt: x.lt, lts: x.lts, lw: 0, pst: x.pst });
       const putLine = (x, owner) => {
+        if (x.inf) { push(styleOf(x), CAD.Xline.cut(x), owner); return; }
         if (x.type === 'line' && !CP) { pushLine(styleOf(x), x.p1, x.p2, owner); return; }
         if (!isWide(x)) {
           const V = CP ? null : vertsRS(x, ox, oy, Z, tol); if (V) { pushRaw(styleOf(x), V, vertsRS.at, vertsRS.n, owner); return; }
@@ -983,7 +984,7 @@
       // phần không phụ thuộc mức chi tiết (đoạn thẳng, đa tuyến không cung, chữ, mặt cắt) tính MỘT lần cho mỗi định nghĩa;
       // đường cong chia nét lại theo từng mức. null: khối có đối tượng GPU không vẽ được → đường cũ
       const segsOf = (a, P) => { let d = P.length === 4 ? -Math.hypot(P[2] - P[0], P[3] - P[1]) : 0; for (let i = 0; i + 3 < P.length; i += 2) { const L = Math.hypot(P[i + 2] - P[i], P[i + 3] - P[i + 1]); a.room(6); const f = a.f; let k = a.n; f[k++] = P[i]; f[k++] = P[i + 1]; f[k++] = d; f[k++] = P[i + 2]; f[k++] = P[i + 3]; f[k++] = d + L; a.n = k; d += L; } }; // đoạn thẳng đơn: −L…0 (xem VSW)
-      const lineOf = (a, x) => { if (x.type === 'line') { segsOf(a, [x.p1.x, x.p1.y, x.p2.x, x.p2.y]); return; } const L = head(2, 1); L.push(1); packC(L, x, 1); const n = gplRun(L); if (n > 1) a.add(gpl64(n).subarray(1)); };
+      const lineOf = (a, x) => { if (x.inf) { for (const P of CAD.Xline.cut(x)) segsOf(a, P); return; } if (x.type === 'line') { segsOf(a, [x.p1.x, x.p1.y, x.p2.x, x.p2.y]); return; } const L = head(2, 1); L.push(1); packC(L, x, 1); const n = gplRun(L); if (n > 1) a.add(gpl64(n).subarray(1)); };
       const straight = (x) => x.type === 'line' || (x.type === 'pline' && !(x.pts || []).some((q, i) => q.b && (i < x.pts.length - 1 || x.closed)));
       /* Khối con trong định nghĩa: ghép thẳng từ đỉnh đã dựng của nó (nhân ma trận), không bung lại từng nét ở mỗi khối cha.
          (vòng lặp ngắn trên mảng có sẵn trong JS, như XF: chép qua lại WASM tốn hơn) */

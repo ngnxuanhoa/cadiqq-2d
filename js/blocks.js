@@ -80,6 +80,7 @@
       if (e.type === 'hatch') { if (e.loops.some((l) => l.some(inR))) e.loops.forEach((l) => l.forEach(sv)); return e; }
     }
     if (E.inRect(e, R, doc)) return E.transform(e, m);
+    if (e.inf) return inR(e.o) ? E.transform(e, m) : e;
     if (e.type === 'line') { if (inR(e.p1)) e.p1 = mv(e.p1); if (inR(e.p2)) e.p2 = mv(e.p2); }
     else if (e.type === 'pline') e.pts.forEach((p) => { if (inR(p)) set(p); });
     else if (tr && E.stretchCurve && E.stretchCurve(e, inR, { x: m[4], y: m[5] })) { /* elip / spline */ }

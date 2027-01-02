@@ -12,7 +12,7 @@
 
   /** Đường đi: { L, closed, a, b: tham số hai đầu của elip, spline, at(s) → { p, a: góc tiếp tuyến }, back(pt): MEASURE bắt đầu từ cuối } — null: không phải đường */
   function path(e) {
-    if (!e || !TYPES.includes(e.type)) return null; const R = ask(1, e, 0); if (!R.length) return null;
+    if (!e || e.inf || !TYPES.includes(e.type)) return null; const R = ask(1, e, 0); if (!R.length) return null;
     return { L: R[0], closed: !!R[1], a: R[2], b: R[3], at: (s) => pts(ask(1, e, 1, s), 4)[0], back: (q) => !!ask(4, e, q.x, q.y)[0] };
   }
   const pts = (R, i) => { const o = []; for (; i < R.length; i += 3) o.push({ p: { x: R[i], y: R[i + 1] }, a: R[i + 2] }); return o; };

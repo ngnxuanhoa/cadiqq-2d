@@ -258,7 +258,7 @@ fn lw_idx(v: f64) -> u32 { if v == -1.0 { return 29; } if v == -2.0 { return 30;
 
 /* Số kiểu đối tượng cố định */
 fn tnum(t: &str) -> u32 {
-    match t { "REGION" => 37, "TEXT" => 1, "ATTRIB" => 2, "ATTDEF" => 3, "BLOCK" => 4, "ENDBLK" => 5, "SEQEND" => 6, "INSERT" => 7, "MINSERT" => 8, "VERTEX_2D" | "VERTEX" => 10, "POLYLINE_2D" | "POLYLINE" => 15, "ARC" => 17, "CIRCLE" => 18, "LINE" => 19,
+    match t { "REGION" => 37, "TEXT" => 1, "ATTRIB" => 2, "ATTDEF" => 3, "BLOCK" => 4, "ENDBLK" => 5, "SEQEND" => 6, "INSERT" => 7, "MINSERT" => 8, "VERTEX_2D" | "VERTEX" => 10, "POLYLINE_2D" | "POLYLINE" => 15, "ARC" => 17, "CIRCLE" => 18, "LINE" => 19, "RAY" => 40, "XLINE" => 41,
         "DIMENSION_ORDINATE" => 20, "DIMENSION_LINEAR" => 21, "DIMENSION_ALIGNED" => 22, "DIMENSION_ANG3PT" => 23, "DIMENSION_ANG2LN" => 24, "DIMENSION_RADIUS" => 25, "DIMENSION_DIAMETER" => 26,
         "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46, "MLINE" => 47, "OLE2FRAME" => 74,
         "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "VIEW" => 61, "UCS_CONTROL" => 62, "UCS" => 63,
@@ -266,7 +266,7 @@ fn tnum(t: &str) -> u32 {
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
-fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "MULTILEADER" | "ACAD_TABLE" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
+fn has_enc(t: &str) -> bool { matches!(t, "LINE" | "RAY" | "XLINE" | "CIRCLE" | "ARC" | "POINT" | "ELLIPSE" | "SOLID" | "TEXT" | "ATTRIB" | "ATTDEF" | "MTEXT" | "LEADER" | "MLINE" | "OLE2FRAME" | "LWPOLYLINE" | "SPLINE" | "INSERT" | "DIMENSION" | "TOLERANCE" | "VIEWPORT" | "HATCH" | "REGION" | "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "MULTILEADER" | "ACAD_TABLE" | "BLOCK" | "ENDBLK" | "SEQEND" | "POLYLINE" | "VERTEX") }
 
 struct Cls { dxf: &'static str, cpp: &'static str, app: Option<&'static str>, item: u32, pfl: u32, n: u32 }
 const WIPE_APP: &str = "WipeOut|AutoCAD Express Tool|expresstools@autodesk.com";
@@ -639,6 +639,7 @@ impl<'a> Writer<'a> {
         match kind {
             "LINE" => { let a = r.p(10, Z3); let b = r.p(11, Z3); let zz = a.z == 0.0 && b.z == 0.0;
                 d.b(if zz { 1 } else { 0 }); d.rd(a.x); d.dd(b.x, a.x); d.rd(a.y); d.dd(b.y, a.y); if !zz { d.rd(a.z); d.dd(b.z, a.z); } d.bt(r.n(39, 0.0)); d.be(r.ext()); }
+            "RAY" | "XLINE" => { d.bd3(r.p(10, Z3)); d.bd3(r.p(11, Z3)); }
             "CIRCLE" => { d.bd3(r.p(10, Z3)); d.bd(r.n(40, 0.0)); d.bt(r.n(39, 0.0)); d.be(r.ext()); }
             "ARC" => { d.bd3(r.p(10, Z3)); d.bd(r.n(40, 0.0)); d.bt(r.n(39, 0.0)); d.be(r.ext()); d.bd(r.n(50, 0.0) * D2R); d.bd(r.n(51, 0.0) * D2R); }
             "POINT" => { let p = r.p(10, Z3); d.bd(p.x); d.bd(p.y); d.bd(p.z); d.bt(r.n(39, 0.0)); d.be(r.ext()); d.bd(r.n(50, 0.0) * D2R); }

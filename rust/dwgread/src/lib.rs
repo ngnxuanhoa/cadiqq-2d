@@ -1063,6 +1063,7 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             Spec::None
         }
         "CIRCLE" => { set(o, K::c, p3(r.bd3())); set(o, K::r, n(r.bd())); r.bt(); set(o, K::ex, p3(r.be())); Spec::None }
+        "RAY" | "XLINE" => { set(o, K::p1, p3(r.bd3())); set(o, K::p2, p3(r.bd3())); Spec::None }
         "LINE" => {
             if v <= R14 { set(o, K::p1, p3(r.bd3())); set(o, K::p2, p3(r.bd3())); } else {
                 let zz = r.b();
