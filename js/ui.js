@@ -251,6 +251,9 @@
   /** Các màu của biến DIMCLRD, DIMCLRE, DIMCLRT */
   const FILLS = [[0, 'Không'], [1, 'Màu nền bản vẽ'], [2, 'Màu riêng']];
   const dimCols = () => [[0, 'ByBlock'], [256, 'ByLayer'], ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => [i, `■ Màu ${i}`])];
+  /** Chữ trắng trong ô soạn: bảng màu sáng thì hiện đen (như trên giấy) */
+  const uiInk = (c) => (/^#f{6}$/i.test(c) && CAD.app && CAD.Options.themeOf(CAD.app.opt) === 'light' ? '#000000' : c);
+  CAD.uiInk = uiInk;
   class UI {
     constructor(app) { this.app = app; this.tab = 'home'; }
 
@@ -683,7 +686,7 @@
           break;
         }
         case 'text': {
-          const ta = h('textarea', { style: 'width:100%;height:48px;background:#1c2129;color:inherit;border:1px solid var(--line);font:inherit' }); ta.value = e.text;
+          const ta = h('textarea', { style: 'width:100%;height:48px;background:var(--field);color:inherit;border:1px solid var(--line);font:inherit' }); ta.value = e.text;
           ta.addEventListener('change', () => app.commit('PROPS', () => { e.text = ta.value; })); row('Nội dung', ta); if (CAD.MEdit) row('', h('button', { class: 'btn', onclick: () => this.mtextDialog({ e }) }, 'Soạn chữ…'));
           { const TL = CAD.Syms.textList(d); const ss = h('select'); for (const t of TL) ss.append(h('option', { value: t.n }, t.n)); const cu = TL.find((t) => t.n.toUpperCase() === String(e.style || 'Standard').toUpperCase());
             if (!cu && e.style) ss.append(h('option', { value: e.style }, e.style)); ss.value = cu ? cu.n : (e.style || TL[0].n);
@@ -1028,7 +1031,7 @@
     }
     /** Ô soạn chữ nhiều dòng, định dạng từng đoạn. o: { e: đối tượng, isNew: chưa có trong bản vẽ, done(e) } */
     mtextDialog(o) {
-      const app = this.app, d = app.doc, ME = CAD.MEdit, e = o.e, m = e.mt || {}, F4 = (x) => String(+(+x || 0).toFixed(6)), colorOf = (c) => (c === 'BYLAYER' || c === 'BYBLOCK' ? d.colorOf(Object.assign({}, e, { color: c === 'BYLAYER' ? 'BYLAYER' : e.color })) : typeof c === 'number' ? CAD.ACI[c] : c);
+      const app = this.app, d = app.doc, ME = CAD.MEdit, e = o.e, m = e.mt || {}, F4 = (x) => String(+(+x || 0).toFixed(6)), colorOf = (c) => uiInk((c === 'BYLAYER' || c === 'BYBLOCK' ? d.colorOf(Object.assign({}, e, { color: c === 'BYLAYER' ? 'BYLAYER' : e.color })) : typeof c === 'number' ? CAD.ACI[c] : c));
       if (!o.isNew && !d.isEditable(e)) { app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
       const M0 = ME.read(e, d, true), el = h('div', { 'data-noi18n': true }), hold = (b) => { b.addEventListener('mousedown', (ev) => ev.preventDefault()); return b; };
       const btn = (t, title, fn, css) => hold(h('button', { class: 'btn mtB', type: 'button', title, style: css || '', onclick: () => { fn(); } }, t));
@@ -1475,7 +1478,7 @@
     refreshEditBar() {
       const app = this.app, d = app.doc, ed = d.edit; let bar = $('#editBar');
       if (!ed) { if (bar) bar.remove(); return; }
-      if (!bar) { bar = h('div', { id: 'editBar', style: 'position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:5;display:flex;gap:8px;align-items:center;padding:6px 10px;background:rgba(40,64,96,.92);border:1px solid #4d79b3;border-radius:6px;font-size:12px;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.4)' }); $('#canvasWrap').append(bar); }
+      if (!bar) { bar = h('div', { id: 'editBar', style: 'position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:5;display:flex;gap:8px;align-items:center;padding:6px 10px;background:var(--sel);border:1px solid var(--accent);border-radius:6px;font-size:12px;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.4)' }); $('#canvasWrap').append(bar); }
       const D = CAD.Blocks.editDyn(d), tb = !!(D && D.cp && D.cp.table), vs = D && D.vis && D.vis.states && D.vis.states.length ? D.vis.states : null;
       const sig = JSON.stringify([ed.kind, ed.name, ed.vis, tb, vs && vs.map((s) => s.name), CAD.I18N ? CAD.I18N.lang : '']);
       if (bar.dataset.sig === sig) return; bar.dataset.sig = sig; bar.innerHTML = '';
@@ -1501,7 +1504,7 @@
         if (!G.bboxValid(b)) return '';
         const W = Math.max(b.maxx - b.minx, b.maxy - b.miny) || 1; const pad = W * 0.08;
         const pts = (pl) => pl.map((p) => `${G.fmt(p.x - b.minx + pad, 3)},${G.fmt(b.maxy - p.y + pad, 3)}`).join(' ');
-        return `<svg viewBox="0 0 ${G.fmt(b.maxx - b.minx + 2 * pad, 3)} ${G.fmt(b.maxy - b.miny + 2 * pad, 3)}" width="64" height="64" style="background:#1c2129;border-radius:4px">${pls.map((pl) => `<polyline points="${pts(pl)}" fill="none" stroke="#d6dde6" stroke-width="${G.fmt(W / 60, 4)}"/>`).join('')}</svg>`;
+        return `<svg viewBox="0 0 ${G.fmt(b.maxx - b.minx + 2 * pad, 3)} ${G.fmt(b.maxy - b.miny + 2 * pad, 3)}" width="64" height="64" style="background:var(--field);border-radius:4px">${pls.map((pl) => `<polyline points="${pts(pl)}" fill="none" style="stroke:var(--text)" stroke-width="${G.fmt(W / 60, 4)}"/>`).join('')}</svg>`;
       };
       const grid = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;max-height:62vh;overflow:auto;min-width:640px' });
       const T = (s) => (CAD.I18N ? CAD.I18N.t(s) : s);
@@ -1550,7 +1553,7 @@
       g.arcs.forEach((a) => parts.push(`<polyline fill="none" points="${E.arcPts(a.c, a.r, a.a1, a.a2).map((p) => X(p) + ',' + Y(p)).join(' ')}"/>`));
       g.arrows.forEach((a) => { if (a.dot) parts.push(`<circle fill="currentColor" cx="${X(a.c)}" cy="${Y(a.c)}" r="${G.fmt(a.r, 4)}"/>`); else parts.push(`<polygon fill="currentColor" points="${a.pts.map((p) => X(p) + ',' + Y(p)).join(' ')}"/>`); });
       g.texts.forEach((t) => parts.push(`<text x="${X(t.p)}" y="${Y(t.p)}" font-size="${G.fmt(t.h * 1.35, 3)}" font-family="Arial" fill="currentColor" stroke="none" text-anchor="${['start', 'middle', 'end'][t.ha || 0]}" dominant-baseline="${t.va === 2 ? 'central' : 'alphabetic'}">${esc(t.s)}</text>`));
-      return `<svg viewBox="0 0 ${G.fmt(W + 2 * pad, 3)} ${G.fmt(H + 2 * pad, 3)}" width="${w}" height="${hgt}" preserveAspectRatio="xMinYMid meet" style="color:#e8edf3;stroke:#e8edf3;stroke-width:${sw}">${parts.join('')}</svg>`;
+      return `<svg viewBox="0 0 ${G.fmt(W + 2 * pad, 3)} ${G.fmt(H + 2 * pad, 3)}" width="${w}" height="${hgt}" preserveAspectRatio="xMinYMid meet" style="color:var(--ink);stroke:var(--ink);stroke-width:${sw}">${parts.join('')}</svg>`;
     }
 
     /** Hộp thoại khung dung sai hình học (GD&T) — tạo mới hoặc sửa đối tượng fcf */
@@ -1613,7 +1616,7 @@
         const vals = [f.hole.up, f.hole.lo, f.shaft.up, f.shaft.lo, 0]; const mx = Math.max(...vals), mn = Math.min(...vals); const span = Math.max(mx - mn, 1);
         const Y = (v) => 20 + (mx - v) / span * 150;
         const box = (x, d, col, lbl) => `<rect x="${x}" y="${Y(d.up)}" width="90" height="${Math.max(Y(d.lo) - Y(d.up), 1)}" fill="${col}" fill-opacity=".35" stroke="${col}"/><text x="${x + 45}" y="${Y(d.up) - 5}" text-anchor="middle">${lbl}</text><text x="${x + 96}" y="${Y(d.up) + 4}">${um(d.up)}</text><text x="${x + 96}" y="${Y(d.lo) + 4}">${um(d.lo)}</text>`;
-        dia.innerHTML = `<svg width="420" height="190" style="font:11px Arial;fill:#d6dde6"><line x1="10" x2="410" y1="${Y(0)}" y2="${Y(0)}" stroke="#ffd34d" stroke-dasharray="5 3"/><text x="12" y="${Y(0) - 4}" fill="#ffd34d">0 (Ø${st.D})</text>${box(90, f.hole, '#4da3ff', 'Lỗ ' + st.hole)}${box(250, f.shaft, '#ff7b5a', 'Trục ' + st.shaft)}</svg>`;
+        dia.innerHTML = `<svg width="420" height="190" style="font:11px Arial;fill:var(--text)"><line x1="10" x2="410" y1="${Y(0)}" y2="${Y(0)}" style="stroke:var(--yel)" stroke-dasharray="5 3"/><text x="12" y="${Y(0) - 4}" style="fill:var(--yel)">0 (Ø${st.D})</text>${box(90, f.hole, '#4da3ff', 'Lỗ ' + st.hole)}${box(250, f.shaft, '#ff7b5a', 'Trục ' + st.shaft)}</svg>`;
       };
       [Din, hs, ss].forEach((x) => x.addEventListener('input', upd));
       common.addEventListener('change', () => { if (!common.value) return; const [a, b] = common.value.split('/'); hs.value = a; ss.value = b; upd(); });
@@ -1768,7 +1771,7 @@
       const gs = h('input', { type: 'number', step: 'any', value: app.snapSpacing }); gs.addEventListener('change', () => { const v = parseFloat(gs.value); if (v > 0) { app.snapSpacing = v; app.view.gridSpacing = v; app.view.redraw(); app.saveSettings(); } });
       const pa = h('select'); [5, 10, 15, 18, 22.5, 30, 45, 90].forEach((a) => pa.append(h('option', { value: a }, a + '°'))); pa.value = String(app.polarInc);
       pa.addEventListener('change', () => { app.polarInc = +pa.value; app.saveSettings(); });
-      const body = h('div', {}, h('div', { class: 'cat', style: 'margin-bottom:6px;color:var(--accent2)' }, 'Chế độ bắt điểm đối tượng (F3)'), box,
+      const body = h('div', {}, h('div', { class: 'cat', style: 'margin-bottom:6px;color:var(--accent2)' }, CAD.Keys.tip(this.app.opt.keys, 'Chế độ bắt điểm đối tượng (F3)')), box,
         h('div', { style: 'margin-top:12px' }, h('div', { class: 'field' }, h('label', {}, 'Bước lưới/SNAP'), gs), h('div', { class: 'field' }, h('label', {}, 'Góc POLAR'), pa)));
       this.modal('Thiết lập bản vẽ (DSETTINGS)', body);
     }
@@ -1995,7 +1998,8 @@
       }
       const tips = h('div', { style: 'margin-top:10px;color:var(--muted);font-size:12px;line-height:1.6', html:
         '<b>Nhập toạ độ:</b> <code>x,y</code> tuyệt đối · <code>@dx,dy</code> tương đối · <code>@d&lt;góc</code> cực tương đối · <code>d&lt;góc</code> cực tuyệt đối · gõ một số = khoảng cách theo hướng con trỏ.<br>' +
-        '<b>Phím:</b> Enter/Space = xác nhận / lặp lệnh · Esc = huỷ · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · F12 DYN · Ctrl+Z/Y · Ctrl+C/V · Ctrl+A · Delete.<br>' +
+        '<b>Phím:</b> Enter/Space = xác nhận / lặp lệnh · Esc = huỷ · Delete = xoá.<br>' +
+        `<b>Phím tắt:</b> ${CAD.Keys.all(this.app.opt.keys).map(([c, a]) => `<span data-noi18n>${esc(CAD.Keys.show(c))} ${esc(CAD.t(CAD.Keys.ACTS[a] || a.replace('!', '')))}</span>`).join(' · ')}. <span>Đổi bằng lệnh SHORTCUTS.</span><br>` +
         '<b>Chuột:</b> lăn = thu phóng · giữ nút giữa = kéo · nhấp đúp nút giữa = Zoom Extents · kéo trái→phải = cửa sổ chọn, phải→trái = chọn cắt ngang · nhấp phải = Enter.' });
       this.modal('Danh sách lệnh', h('div', {}, list, tips));
     }

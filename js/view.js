@@ -22,10 +22,12 @@
 
   /** Cho dựng bộ đệm GPU ở nền (CAD.GL.sync = true: dựng xong ngay, để đo và thử) */
   const bgBuild = () => typeof document !== 'undefined' && !CAD.GL.sync;
+  const bright = (c) => { const n = parseInt(String(c).slice(1), 16) || 0; return 0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255) > 128; };
+  const PREV = { '#9fc5ff': '#2f6fd0', '#e8e8e8': '#555555' }; // màu xem trước của lệnh → màu thấy được trên nền sáng
   class View {
     /** Nền mô hình sáng: nét trắng vẽ đen (như AutoCAD) */
-    get lightBg() { if (this._lb !== this.bg) { this._lb = this.bg; const n = parseInt(String(this.bg).slice(1), 16) || 0; this._lbv = 0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255) > 128; } return this._lbv; }
-    get ink() { return this.lightBg && !this.doc.curLayout() ? '#20252d' : '#e6edf3'; }
+    get lightBg() { if (this._lb !== this.bg) { this._lb = this.bg; this._lbv = bright(this.bg); } return this._lbv; }
+    get ink() { return (this.doc.curLayout() ? bright(this.bgPaper) : this.lightBg) ? '#20252d' : '#e6edf3'; }
     constructor(canvas, doc) {
       this.canvas = canvas; this.doc = doc;
       // Canvas độ trễ thấp: hình đưa thẳng lên màn hình, bỏ qua bộ ghép hình → dấu cộng bám sát chuột hơn.
@@ -372,7 +374,7 @@
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.hl, 0, 0); c.restore();
       }
       if (this.temp.length) { // hình xem trước của lệnh
-        const by = new Map(); for (const e of this.temp) { if (e._look) { this.drawLook(e, ovb, !!(L || AV)); continue; } const color = e._c || (AV || (!L && this.lightBg) ? '#555555' : '#e8e8e8'), k = color + (e._dash ? '|-' : ''); let g = by.get(k); if (!g) by.set(k, g = { ents: [], color, dash: e._dash ? [6, 4] : null, w: 1, mark: !!e._dash, all: 1 }); g.ents.push(e); }
+        const by = new Map(); for (const e of this.temp) { if (e._look) { this.drawLook(e, ovb, !!(L || AV)); continue; } const lt = AV || this.ink === '#20252d', color = (lt && PREV[e._c]) || e._c || (lt ? '#555555' : '#e8e8e8'), k = color + (e._dash ? '|-' : ''); let g = by.get(k); if (!g) by.set(k, g = { ents: [], color, dash: e._dash ? [6, 4] : null, w: 1, mark: !!e._dash, all: 1 }); g.ents.push(e); }
         for (const [q, L2] of this.glOver(c, null, '', [...by.values()])) this.drawList(L2, ovb, { color: q.color, dash: q.dash, temp: true });
       }
       if (AV) c.restore();

@@ -4,7 +4,7 @@
   if (!CAD.UI) return;
   const h = CAD.h, t = (s) => CAD.t(s), TE = CAD.TblEdit, T = CAD.Tbl, F4 = (x) => String(+(+x || 0).toFixed(4));
   const num = (v, w, o = {}) => h('input', Object.assign({ type: 'number', step: 'any', value: F4(v), style: `width:${w}px` }, o));
-  const css = (c, bk) => { const a = Array.isArray(c) ? c : [c]; return a.length > 1 ? '#' + (a[1] & 0xffffff).toString(16).padStart(6, '0') : a[0] >= 1 && a[0] <= 255 ? CAD.ACI[a[0]] : bk || '#dfe5ee'; };
+  const css = (c, bk) => { const a = Array.isArray(c) ? c : [c]; return a.length > 1 ? '#' + (a[1] & 0xffffff).toString(16).padStart(6, '0') : a[0] >= 1 && a[0] <= 255 ? CAD.ACI[a[0]] : bk || 'var(--text)'; };
   /** Ô chọn màu ngay trong hộp thoại. first: [[giá trị, chữ]…] đứng đầu; giá trị: chữ, số màu, hoặc [số màu, màu thật] */
   const colSel = (first, v0, fn) => {
     const s = h('select', { style: 'max-width:130px' }), no = h('input', { type: 'number', min: 1, max: 255, step: 1, style: 'width:64px;display:none', title: 'Số màu 1-255' }), rgb = h('input', { type: 'color', value: '#ff0000', style: 'width:34px;padding:1px;display:none', title: 'Màu RGB' }), el = h('span', { style: 'display:inline-flex;gap:4px' }, s, no, rgb); let v = v0;
@@ -21,7 +21,7 @@
     return [how, lw, col, b('Kẻ viền', 'Kẻ các cạnh đã chọn với nét đậm và màu này', () => act(how.value, lw.value, 0, col.get())), b('Ẩn viền', 'Không hiện các cạnh đã chọn', () => act(how.value, '', 1, '')), ...(back ? [b('Viền theo kiểu bảng', 'Bỏ nét riêng của các cạnh đã chọn', () => act(how.value, 'x', '', ''))] : [])];
   };
   const SIDES = [['all', 'Mọi cạnh'], ['out', 'Khung ngoài'], ['in', 'Các cạnh trong'], ['t', 'Trên'], ['b', 'Dưới'], ['l', 'Trái'], ['r', 'Phải']];
-  const line = (b) => (!b ? '1px dotted #465061' : `${b[0] >= 70 ? 3 : b[0] >= 35 ? 2 : 1}px solid ${css(b[1])}`);
+  const line = (b) => (!b ? '1px dotted var(--cell)' : `${b[0] >= 70 ? 3 : b[0] >= 35 ? 2 : 1}px solid ${CAD.uiInk(css(b[1]))}`);
   Object.assign(CAD.UI.prototype, {
     /** TABLE: kiểu, số hàng, số cột…; done(o) khi bấm OK */
     tableAsk(o0, done) {
@@ -55,7 +55,7 @@
       const draw = () => {
         const name = (i) => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; }, sum = J.cols.reduce((a, b) => a + b, 0), top = wrap.scrollTop, left = wrap.scrollLeft, tbl = h('table', { class: 'tbGrid', 'data-noi18n': true });
         tbl.append(h('tr', {}, h('th', {}), ...J.cols.map((w, i) => h('th', { style: `min-width:${Math.max(50, Math.round(560 * w / sum))}px` }, name(i))))); const R = J.rows.map((_, r) => h('tr', {}, h('th', {}, String(r + 1))));
-        for (const q of J.cells) { const td = h('td', { 'data-k': `${q.r},${q.c}`, colspan: q.w, rowspan: q.h, class: 'k' + J.k[q.r], style: `text-align:${['left', 'center', 'right'][(q.al - 1) % 3]};vertical-align:${['top', 'middle', 'bottom'][Math.floor((q.al - 1) / 3)]}${q.bd ? ['top', 'right', 'bottom', 'left'].map((k, i) => `;border-${k}:${line(q.bd[i])}`).join('') : ''}${q.bg != null ? `;background-color:${css(q.bg)}` : ''}${Array.isArray(q.tc) || (q.tc > 0 && q.tc < 256) ? `;color:${css(q.tc)}` : q.bg != null ? ';color:#000;text-shadow:0 0 2px #fff' : ''}` }, plain(q)); if (q.f) td.classList.add('fld'); R[q.r].append(td); }
+        for (const q of J.cells) { const td = h('td', { 'data-k': `${q.r},${q.c}`, colspan: q.w, rowspan: q.h, class: 'k' + J.k[q.r], style: `text-align:${['left', 'center', 'right'][(q.al - 1) % 3]};vertical-align:${['top', 'middle', 'bottom'][Math.floor((q.al - 1) / 3)]}${q.bd ? ['top', 'right', 'bottom', 'left'].map((k, i) => `;border-${k}:${line(q.bd[i])}`).join('') : ''}${q.bg != null ? `;background-color:${css(q.bg)}` : ''}${Array.isArray(q.tc) || (q.tc > 0 && q.tc < 256) ? `;color:${q.bg != null ? css(q.tc) : CAD.uiInk(css(q.tc))}` : q.bg != null ? ';color:#000;text-shadow:0 0 2px #fff' : ''}` }, plain(q)); if (q.f) td.classList.add('fld'); R[q.r].append(td); }
         tbl.append(...R); wrap.innerHTML = ''; wrap.append(tbl); wrap.scrollTop = top; wrap.scrollLeft = left; const n = [J.rows.length, J.cols.length]; sel.r0 = Math.min(sel.r0, n[0] - 1); sel.r1 = Math.min(sel.r1, n[0] - 1); sel.c0 = Math.min(sel.c0, n[1] - 1); sel.c1 = Math.min(sel.c1, n[1] - 1); mark();
       };
       let drag = false; const hit = (ev) => { const td = ev.target.closest && ev.target.closest('td[data-k]'); return td ? td.dataset.k.split(',').map(Number) : null; };
@@ -106,7 +106,7 @@
       };
       const show = () => { // xem trước: tiêu đề, đầu cột, ba hàng dữ liệu
         const R = [[1, ['Tiêu đề']], [2, ['Đầu cột', 'Đầu cột', 'Đầu cột']], [0, ['Dữ liệu', 'Dữ liệu', 'Dữ liệu']], [0, ['Dữ liệu', 'Dữ liệu', 'Dữ liệu']], [0, ['Dữ liệu', 'Dữ liệu', 'Dữ liệu']]], tb = h('table', { class: 'tbGrid' }), mx = Math.max(...S.k.map((k) => k.ht)) || 1, seen = { 0: 0, 1: 0, 2: 0 }, cnt = { 0: 3, 1: 1, 2: 1 }, rows = [];
-        for (const [i, C] of R) { if ((i === 1 && S.ti) || (i === 2 && S.he)) continue; const k = S.k[i], r = seen[i]++, bd = (j) => { const x = k.e[j]; return x[1] ? line([x[0], x[2]]) : '0'; }; rows.push(h('tr', {}, ...C.map((c, j) => h('td', { colspan: i === 1 ? 3 : 1, style: `font-weight:400;height:auto;font-size:${Math.max(8, 17 * k.ht / mx)}px;text-align:${['left', 'center', 'right'][(k.al - 1) % 3]};vertical-align:${['top', 'middle', 'bottom'][Math.floor((k.al - 1) / 3)]};border-top:${bd(r ? 1 : 0)};border-bottom:${bd(r === cnt[i] - 1 ? 2 : 1)};border-left:${bd(j ? 4 : 3)};border-right:${bd(j === C.length - 1 ? 5 : 4)};color:${css(k.c, k.bg != null ? '#000' : '#dfe5ee')}${k.bg != null ? `;background:${css(k.bg)}` : ''}` }, t(c))))); }
+        for (const [i, C] of R) { if ((i === 1 && S.ti) || (i === 2 && S.he)) continue; const k = S.k[i], r = seen[i]++, bd = (j) => { const x = k.e[j]; return x[1] ? line([x[0], x[2]]) : '0'; }; rows.push(h('tr', {}, ...C.map((c, j) => h('td', { colspan: i === 1 ? 3 : 1, style: `font-weight:400;height:auto;font-size:${Math.max(8, 17 * k.ht / mx)}px;text-align:${['left', 'center', 'right'][(k.al - 1) % 3]};vertical-align:${['top', 'middle', 'bottom'][Math.floor((k.al - 1) / 3)]};border-top:${bd(r ? 1 : 0)};border-bottom:${bd(r === cnt[i] - 1 ? 2 : 1)};border-left:${bd(j ? 4 : 3)};border-right:${bd(j === C.length - 1 ? 5 : 4)};color:${k.bg != null ? css(k.c, '#000') : CAD.uiInk(css(k.c))}${k.bg != null ? `;background:${css(k.bg)}` : ''}` }, t(c))))); }
         if (S.up) rows.reverse(); tb.append(...rows); view.innerHTML = ''; view.append(tb);
       };
       const nn = h('input', { type: 'text', placeholder: t('Tên kiểu mới'), 'data-noi18n': true }), name = () => { const n = nn.value.trim(); if (!n) { say('Nhập tên kiểu trước.'); return null; } if (!CAD.Commands.BNAME.test(n)) { say('Tên không hợp lệ.'); return null; } return n; }, B = (l, title, fn) => h('button', { class: 'btn', type: 'button', title, style: 'white-space:nowrap', onclick: fn }, l);

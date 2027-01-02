@@ -370,7 +370,7 @@
     'Kiểu kích thước (DIMSTYLE)': 'Dimension style (DIMSTYLE)',
     'Nhập toạ độ:': 'Coordinate input:', 'tuyệt đối ·': 'absolute ·', 'tương đối ·': 'relative ·', 'cực tương đối ·': 'relative polar ·',
     'cực tuyệt đối · gõ một số = khoảng cách theo hướng con trỏ.': 'absolute polar · typing a number = distance in the cursor direction.',
-    'Phím:': 'Keys:', 'Enter/Space = xác nhận / lặp lệnh · Esc = huỷ · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · F12 DYN · Ctrl+Z/Y · Ctrl+C/V · Ctrl+A · Delete.': 'Enter/Space = confirm / repeat command · Esc = cancel · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · F12 DYN · Ctrl+Z/Y · Ctrl+C/V · Ctrl+A · Delete.',
+    'Phím:': 'Keys:', 'Enter/Space = xác nhận / lặp lệnh · Esc = huỷ · Delete = xoá.': 'Enter/Space = confirm / repeat command · Esc = cancel · Delete = erase.', 'Phím tắt:': 'Shortcuts:', 'Đổi bằng lệnh SHORTCUTS.': 'Change them with the SHORTCUTS command.',
     'Chuột:': 'Mouse:', 'lăn = thu phóng · giữ nút giữa = kéo · nhấp đúp nút giữa = Zoom Extents · kéo trái→phải = cửa sổ chọn, phải→trái = chọn cắt ngang · nhấp phải = Enter.': 'wheel = zoom · hold middle button = pan · double-click middle button = Zoom Extents · drag left→right = window selection, right→left = crossing selection · right-click = Enter.',
 
     /* ---------- DWG / ODA File Converter ---------- */
@@ -1900,5 +1900,14 @@
     'máy in không có khổ này': 'not supported by the printer', 'đọc từ máy in': 'read from printer', 'Máy in không có khổ giấy này: bản in có thể bị cắt hoặc ra khổ khác.': 'The printer does not support this paper size: the plot may be clipped or come out on another size.',
     'Lề máy in (trái, dưới, phải, trên): {} mm; phần hình nằm trong lề không in ra.': 'Printer margins (left, bottom, right, top): {} mm; anything inside the margins is not printed.',
     'Xoay màn hình cho trục X của UCS nằm ngang; World: về như ban đầu': 'Rotate the view so the UCS X axis is horizontal; World: reset the view', 'PLAN dùng trong mô hình hoặc khi đang sửa trong khung nhìn.': 'PLAN works in model space or while editing inside a viewport.', 'Nhìn thẳng theo': 'Plan view of', 'UCS nghiêng trong không gian: không xoay màn hình theo được.': 'The UCS is tilted in space: the view cannot be rotated to it.', 'Màn hình xoay {}°.': 'View rotated {}°.', 'Trường tự động: nhấp đúp để sửa': 'Field: double-click to edit', 'Sửa trường (FIELD)': 'Edit field (FIELD)', 'Trường…': 'Field…', 'Hình học (theo UCS)': 'Geometry (UCS)', 'Chèn trường tự động vào chỗ con trỏ; đang chọn một trường thì sửa trường đó': 'Insert a field at the cursor; if a field is selected, edit it', 'Trường này chỉ giữ nguyên hoặc xoá được, chưa sửa được trong CADIQQ.': 'This field can only be kept or deleted; CADIQQ cannot edit it yet.',
+    'Bảng màu giao diện': 'Color theme', 'Mở bản vẽ': 'Open drawing', 'Tối': 'Dark', 'Sáng': 'Light', 'Theo hệ điều hành': 'Match system',
+    'Theo bảng màu': 'From theme', 'Bảng màu giao diện: tối, sáng, theo hệ điều hành': 'Interface color theme: dark, light, match system', 'Xem, đặt phím tắt cho lệnh': 'View and set keyboard shortcuts for commands', 'Phím tắt': 'Shortcuts',
+    'Bấm phím…': 'Press keys…', 'Bấm tổ hợp phím muốn dùng, Esc để thôi.': 'Press the key combination you want, or Esc to cancel.', 'Phím {} trước đó dùng cho "{}", nay chuyển sang "{}".': '{} was used for "{}" and now runs "{}".', 'Bấm để đổi phím': 'Click to change the keys',
+    'Bỏ phím này': 'Remove this shortcut', 'Thêm một phím tắt': 'Add a shortcut', 'Đặt phím': 'Set keys', 'Lệnh muốn gắn phím, ví dụ LINE hoặc ZOOM W': 'Command to assign keys to, for example LINE or ZOOM W',
+    'Không có lệnh này.': 'No such command.', 'Thêm phím cho lệnh': 'Add keys for command', 'Đã lấy lại bảng phím gốc. Bấm OK hoặc Áp dụng để dùng.': 'Default shortcuts restored. Click OK or Apply to use them.', 'Phím này không dùng làm phím tắt được.': 'This key cannot be used as a shortcut.',
+    'Hệ điều hành giữ phím này.': 'The operating system reserves these keys.', 'Phím đơn dùng để gõ lệnh: hãy kèm Ctrl hoặc Alt, hoặc dùng F1–F12.': 'Single keys are used for typing commands: add Ctrl or Alt, or use F1–F12.', 'Thẻ bản vẽ kế tiếp': 'Next drawing tab', 'Thẻ bản vẽ trước': 'Previous drawing tab',
+    'Thu phóng vừa bản vẽ': 'Zoom extents', 'Mở rộng / thu gọn vùng lịch sử lệnh': 'Expand / collapse command history', 'Dán': 'Paste', 'Bật / tắt OSNAP': 'Toggle OSNAP',
+    'Bật / tắt GRID': 'Toggle GRID', 'Bật / tắt ORTHO': 'Toggle ORTHO', 'Bật / tắt SNAP': 'Toggle SNAP', 'Bật / tắt POLAR': 'Toggle POLAR',
+    'Bật / tắt DYN': 'Toggle DYN', 'Bật / tắt LWT': 'Toggle LWT', 'Bật / tắt INFER': 'Toggle INFER',
   };
 })(globalThis.CAD = globalThis.CAD || {});

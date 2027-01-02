@@ -3772,6 +3772,11 @@
     })();
   });
   def('OPTIONS', ['OP', 'PREFERENCES', 'TUYCHON'], 'Tuỳ chọn chương trình: tệp, hiển thị, lưu, in, thao tác, bắt điểm, chọn, hồ sơ', function* (cad) { if (cad.ui && cad.ui.optionsDialog) cad.ui.optionsDialog(); });
+  def('SHORTCUTS', ['CUI', 'PHIMTAT'], 'Xem, đặt phím tắt cho lệnh', function* (cad) { if (cad.ui && cad.ui.optionsDialog) cad.ui.optionsDialog('keys'); });
+  def('COLORTHEME', ['THEME', 'BANGMAU'], 'Bảng màu giao diện: tối, sáng, theo hệ điều hành', function* (cad) {
+    if (!cad.opt) return; const L = { Dark: 'dark', Light: 'light', System: 'auto' }, cur = Object.keys(L).find((k) => L[k] === cad.opt.theme);
+    const r = yield K('Bảng màu giao diện', Object.keys(L), { def: cur }); if (L[r]) CAD.Options.set(cad, 'theme', L[r]);
+  });
   // biến hệ thống tương ứng với tuỳ chọn trong OPTIONS
   if (CAD.Options) {
     for (const [v, [k, desc]] of Object.entries(CAD.Options.VARS)) def(v, [], desc, function* (cad) {

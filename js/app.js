@@ -43,7 +43,7 @@
       const I = CAD.I18N; if (!I) return;
       const btn = $('#langBtn'); const mark = () => { if (btn) btn.dataset.lang = I.lang; };
       if (btn) btn.addEventListener('click', () => { this.setLang(I.lang === 'en' ? 'vi' : 'en'); this.focusCanvas(); });
-      I.onChange(() => { mark(); if (native && native.setLang) native.setLang(I.lang); this.ui.refreshAll(); this.setPrompt(); this.view.render(); });
+      I.onChange(() => { mark(); this.syncKeys(); if (native && native.setLang) native.setLang(I.lang); this.ui.refreshAll(); this.setPrompt(); this.view.render(); });
       mark(); if (native && native.setLang) native.setLang(I.lang);
       this.firstRunOda();
     }
@@ -520,7 +520,7 @@
         if (q.base) { const d = G.sub(eff, q.base); t = `${G.fmt(G.len(d), this.prec)} < ${G.fmt(+G.deg(G.normAng(Math.atan2(d.y, d.x) - CAD.UCS.cur(this.doc).a)).toFixed(2) % 360, 2)}°`; }
         else t = this.xy(eff);
         const inp = $('#cmdInput').value; if (inp) t += `  ▸ ${inp}`;
-        if (this.mouse.lim) t += '   ' + CAD.t(`[đang bật ${this.mouse.lim} — F9/F8 để tắt]`);
+        if (this.mouse.lim) t += '   ' + CAD.Keys.tip(this.opt.keys, `[đang bật ${this.mouse.lim} — F9/F8 để tắt]`);
         tip.textContent = t; tip.style.left = (this.mouse.sx + 22) + 'px'; tip.style.top = (this.mouse.sy + 22) + 'px'; tip.classList.remove('hidden');
       } else if (q && q.swap && this.mouse.shift) { tip.textContent = q.swap.tip; tip.style.left = (this.mouse.sx + 22) + 'px'; tip.style.top = (this.mouse.sy + 22) + 'px'; tip.classList.remove('hidden'); } else tip.classList.add('hidden');
     }
@@ -647,20 +647,9 @@
       const inp = $('#cmdInput'); const t = ev.target;
       const inOther = (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') && t !== inp;
       const k = ev.key; const ctrl = ev.ctrlKey || ev.metaKey;
-      if (k === 'F1' && !(ev.ctrlKey || ev.metaKey || ev.altKey)) { ev.preventDefault(); this.runCommand('HELP'); return; }
-      const fkeys = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'snap', F10: 'polar', F12: 'dyn' };
-      if (fkeys[k]) { ev.preventDefault(); this.toggle(fkeys[k]); return; }
-      if (k === 'F2') { ev.preventDefault(); const h = $('#cmdHistory'); h.style.height = h.style.height === '260px' ? '' : '260px'; return; }
-      if (inOther) return;
-      if (ctrl) {
-        const kk = k.toLowerCase();
-        if (k === 'Tab' || k === 'F6') { ev.preventDefault(); this.stepTab(ev.shiftKey ? -1 : 1); return; }
-        if (k === 'F4' || kk === 'w') { ev.preventDefault(); this.closeTab(); return; }
-        const map = { z: () => this.undo(), y: () => this.redo(), s: () => this.fileSave(ev.shiftKey), o: () => this.fileOpen(), n: () => this.runCommand('NEW'), a: () => this.selectAll(), c: () => this.copyClip(), v: () => this.pasteClip(), p: () => this.plot(), h: () => this.runCommand('HATCH') };
-        if (kk === 'e' && ev.shiftKey) { ev.preventDefault(); if (this.cmd) this.cancel(true); this.runScript('ZOOM E'); return; }
-        if (map[kk]) { ev.preventDefault(); if (this.cmd && kk !== 'c') this.cancel(true); map[kk](); }
-        return;
-      }
+      const combo = CAD.Keys.of(ev), act = combo && CAD.Keys.get(this.opt.keys, combo);
+      if (act && (!inOther || /^(Shift\+)?F\d/.test(combo))) { ev.preventDefault(); if (!ev.repeat || /^(UNDO|REDO|PASTECLIP|@tab.)$/.test(act)) this.runKey(act); return; }
+      if (inOther || ctrl) return;
       if (k === 'Escape') { ev.preventDefault(); inp.value = ''; $('#cmdSuggest').classList.add('hidden'); this.win = null; this.view.selRect = null; if (this.cmd) this.cancel(); else { this.selection.clear(); this.onSelChange(); } return; }
       const sug = $('#cmdSuggest');
       if (!sug.classList.contains('hidden') && (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Tab')) {
@@ -682,6 +671,18 @@
       if (k === 'Delete' && !this.cmd && this.selection.size && !inp.value) { ev.preventDefault(); this.runCommand('ERASE'); return; }
       if (t !== inp && k.length === 1) inp.focus();
     }
+    /** Làm việc gắn với phím tắt (bảng phím: keys.js) */
+    runKey(a) {
+      if (a === '@hist') { const h = $('#cmdHistory'); h.style.height = h.style.height === '260px' ? '' : '260px'; return; }
+      if (a === '@tab+' || a === '@tab-') { this.stepTab(a === '@tab+' ? 1 : -1); return; }
+      if (a[0] === '@') { this.toggle(a.slice(1)); return; }
+      if (a === 'CLOSE') { this.closeTab(); return; } if (a === 'COPYCLIP') { this.copyClip(); return; }
+      if (this.cmd) this.cancel(true); $('#cmdInput').value = ''; $('#cmdSuggest').classList.add('hidden');
+      const own = { UNDO: () => this.undo(), REDO: () => this.redo(), SAVE: () => this.fileSave(false), SAVEAS: () => this.fileSave(true), OPEN: () => this.fileOpen(), SELECTALL: () => this.selectAll(), PASTECLIP: () => this.pasteClip(), PLOT: () => this.plot() }[a];
+      if (own) own(); else if (a[0] === '!') this.runScript(a.slice(1)); else this.ui.run(a);
+    }
+    /** Lời nhắc của các nút trạng thái ghi đúng phím đang dùng */
+    syncKeys() { document.querySelectorAll('.tog').forEach((b) => { if (!b.dataset.tip) { b.dataset.tip = b.title; b.setAttribute('data-noi18n', ''); } b.title = CAD.Keys.tip(this.opt.keys, b.dataset.tip); }); }
     onInput() {
       const inp = $('#cmdInput'); const s = inp.value.trim().toUpperCase(); const sug = $('#cmdSuggest');
       this.refreshPreview(); this.view.redraw();
@@ -699,7 +700,7 @@
       sug.classList.toggle('hidden', !items.length);
     }
 
-    toggle(k) { this.tog[k] = !this.tog[k]; if (k === 'ortho' && this.tog.ortho) this.tog.polar = false; if (k === 'polar' && this.tog.polar) this.tog.ortho = false; this.applyToggles(); this.print(`<${k.toUpperCase()} ${this.tog[k] ? 'bật' : 'tắt'}>`); if (k === 'snap' && this.tog.snap) this.print(CAD.t('SNAP: con trỏ nhảy theo từng bước lưới. Muốn bắt vào đầu mút, trung điểm, tâm… của đối tượng thì dùng OSNAP (F3).')); this.saveSettings(); }
+    toggle(k) { this.tog[k] = !this.tog[k]; if (k === 'ortho' && this.tog.ortho) this.tog.polar = false; if (k === 'polar' && this.tog.polar) this.tog.ortho = false; this.applyToggles(); this.print(`<${k.toUpperCase()} ${this.tog[k] ? 'bật' : 'tắt'}>`); if (k === 'snap' && this.tog.snap) this.print(CAD.Keys.tip(this.opt.keys, 'SNAP: con trỏ nhảy theo từng bước lưới. Muốn bắt vào đầu mút, trung điểm, tâm… của đối tượng thì dùng OSNAP (F3).')); this.saveSettings(); }
     applyToggles() {
       document.querySelectorAll('.tog').forEach((b) => b.classList.toggle('on', !!this.tog[b.dataset.tog]));
       this.view.showGrid = this.tog.grid; this.view.showLwt = this.tog.lwt; this.view.gridSpacing = this.snapSpacing; this.view.redraw();

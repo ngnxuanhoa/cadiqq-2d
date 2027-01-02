@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('cadNative', {
   autosaveLatest: () => ipcRenderer.invoke('autosave-latest'),
   setDirty: (d) => ipcRenderer.send('set-dirty', d),
   crumb: (s) => ipcRenderer.send('crumb', s),
+  setTheme: (src, now) => ipcRenderer.send('set-theme', src, now),
+  setKeys: (o) => ipcRenderer.send('set-keys', o),
   setLang: (l) => ipcRenderer.send('set-lang', l),
   printers: () => ipcRenderer.invoke('printers'),
   printerCaps: (name, w, h) => ipcRenderer.invoke('printer-caps', name, w, h),

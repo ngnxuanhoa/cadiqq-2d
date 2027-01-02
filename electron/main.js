@@ -1,6 +1,6 @@
 /* CADIQQ 2D - Tiến trình chính Electron (Windows / macOS / Linux) */
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, net, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -12,6 +12,9 @@ const { printSized } = require('./paper');
 const isMac = process.platform === 'darwin';
 const OWN_BAR = !isMac; // Windows / Linux: tự vẽ thanh tiêu đề + menu (nút Ủng hộ, Cập nhật bên phải); macOS giữ menu hệ thống
 const BAR_H = 32;
+/* Bảng màu: màu nền cửa sổ và ba nút góc phải phải trùng --bg, --bar, --barTx trong css/style.css */
+const LOOK = { dark: { back: '#1b1f26', bar: { color: '#20252d', symbolColor: '#c9d1da', height: BAR_H } }, light: { back: '#e9ecf0', bar: { color: '#dfe3e9', symbolColor: '#2b333e', height: BAR_H } } };
+let look = 'dark';
 const RELEASES = 'https://github.com/ngnxuanhoa/cadiqq-2d/releases/latest';
 const REL_TAG = (v) => 'https://github.com/ngnxuanhoa/cadiqq-2d/releases/tag/v' + v;
 let win = null;
@@ -51,8 +54,8 @@ function showWin() { if (win && !win.isDestroyed() && !win.isVisible()) { win.ma
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600,
-    backgroundColor: '#1b1f26', title: 'CADIQQ 2D', show: false,
-    ...(OWN_BAR ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#20252d', symbolColor: '#c9d1da', height: BAR_H } } : {}),
+    backgroundColor: LOOK[look].back, title: 'CADIQQ 2D', show: false,
+    ...(OWN_BAR ? { titleBarStyle: 'hidden', titleBarOverlay: LOOK[look].bar } : {}),
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
@@ -224,6 +227,7 @@ const EN = {
   'Tỉ lệ khung nhìn': 'Viewport scale', 'Mở rộng khung nhìn ra vùng vẽ': 'Expand viewport to drawing area', 'Chèn khung tên': 'Insert title block', 'Dung sai': 'Tolerance', 'Dung sai kích thước': 'Dimension tolerance',
   'Dung sai hình học (GD&T)…': 'Geometric tolerance (GD&T)…', 'Tra lắp ghép ISO 286…': 'ISO 286 fits table…', 'Chuỗi kích thước (stack-up)…': 'Tolerance stack-up…', 'Công cụ': 'Tools', 'Quản lý Layer…': 'Layer manager…',
   'Thiết lập bắt điểm…': 'Object snap settings…', 'Bộ layer Cơ khí': 'Mechanical layer set', 'Bộ layer Xây dựng': 'Building layer set', 'Bộ layer Điện': 'Electrical layer set',
+  'Phím tắt…': 'Keyboard shortcuts…', 'Bảng màu': 'Color theme', 'Tối': 'Dark', 'Sáng': 'Light', 'Theo hệ điều hành': 'Match system',
   'Bảng kiểu nét in…': 'Plot style tables…', 'Tuỳ chọn… (OPTIONS)': 'Options…', 'Xem trước bản in': 'Plot preview', 'Chọn thư mục': 'Choose a folder',
   'Đo khoảng cách': 'Measure distance', 'Đo diện tích': 'Measure area', 'Liệt kê': 'List', 'Hiển thị': 'View', 'Toàn màn hình': 'Full screen',
   'Công cụ nhà phát triển': 'Developer tools', 'Trợ giúp': 'Help', 'Danh sách lệnh': 'Command list', 'Giới thiệu': 'About', 'Ủng hộ tác giả ♥': 'Support the author ♥', 'Ngôn ngữ / Language': 'Language / Ngôn ngữ',
@@ -239,24 +243,38 @@ const L = (s) => (lang === 'en' && EN[s]) || s;
 const localize = (items) => items.map((it) => { const o = Object.assign({}, it); if (o.label) o.label = L(o.label); if (Array.isArray(o.submenu)) o.submenu = localize(o.submenu); return o; });
 ipcMain.on('set-lang', (_e, l) => { const n = l === 'en' ? 'en' : 'vi'; if (n !== lang) { lang = n; buildMenu(); } });
 
+ipcMain.on('set-theme', (_e, src, now) => {
+  look = now === 'light' ? 'light' : 'dark'; const s = src === 'auto' ? 'system' : src === 'light' ? 'light' : 'dark';
+  if (nativeTheme.themeSource !== s) nativeTheme.themeSource = s; // menu gốc, hộp thoại của hệ điều hành
+  if (!win || win.isDestroyed()) return; win.setBackgroundColor(LOOK[look].back);
+  if (OWN_BAR && win.setTitleBarOverlay) try { win.setTitleBarOverlay(LOOK[look].bar); } catch (e) { /* hệ thống không hỗ trợ */ }
+});
+/* Phím hiện trong menu: { lệnh: phím }, giao diện gửi sang khi nạp xong và mỗi khi đổi (js/keys.js) */
+let accel = { NEW: 'CmdOrCtrl+N', OPEN: 'CmdOrCtrl+O', SAVE: 'CmdOrCtrl+S', SAVEAS: 'CmdOrCtrl+Shift+S', PLOT: 'CmdOrCtrl+P', CLOSE: 'CmdOrCtrl+W', HATCH: 'CmdOrCtrl+H', '!ZOOM E': 'CmdOrCtrl+Shift+E', HELP: 'F1' };
+const ACCEL = /^(CmdOrCtrl\+)?(Alt\+)?(Shift\+)?([A-Z0-9]|F\d{1,2}|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Tab|[,./\\;'[\]\-=`])$/;
+ipcMain.on('set-keys', (_e, o) => {
+  const r = {}; for (const [c, k] of Object.entries(o || {})) if (typeof k === 'string' && ACCEL.test(k) && !(isMac && ['UNDO', 'REDO', 'SELECTALL', 'ERASE'].includes(c))) r[c] = k; // macOS: menu giành phím trước ô nhập, để các phím sửa chữ cho ô nhập
+  if (JSON.stringify(r) !== JSON.stringify(accel)) { accel = r; buildMenu(); }
+});
+
 /* ---------- Menu gốc ---------- */
 function buildMenu() {
   // Thanh menu tự vẽ: phím tắt do giao diện tự xử lý (app.js onKeyDown), menu chỉ hiển thị phím để tránh chạy lệnh hai lần
-  const cmd = (label, c, accelerator) => ({ label, accelerator, registerAccelerator: !OWN_BAR, click: () => win && win.webContents.send('menu', c) });
+  const cmd = (label, c) => ({ label, accelerator: Object.prototype.hasOwnProperty.call(accel, c) ? accel[c] : undefined, registerAccelerator: !OWN_BAR, click: () => win && win.webContents.send('menu', c) });
   const tpl = [
     ...(isMac ? [{ role: 'appMenu' }] : []),
     { label: 'Tệp', submenu: [
-      cmd('Bản vẽ mới', 'NEW', 'CmdOrCtrl+N'), cmd('Mở bản vẽ (DWG/DXF)…', 'OPEN', 'CmdOrCtrl+O'), { role: 'recentDocuments', submenu: [{ role: 'clearRecentDocuments' }] }, { type: 'separator' },
-      cmd('Lưu', 'SAVE', 'CmdOrCtrl+S'), cmd('Lưu thành…', 'SAVEAS', 'CmdOrCtrl+Shift+S'), { type: 'separator' },
-      cmd('Xuất SVG…', 'EXPORT'), cmd('Xuất PNG…', 'PNGOUT'), cmd('In / PDF…', 'PLOT', 'CmdOrCtrl+P'), cmd('Xem trước bản in', 'PREVIEW'), cmd('In hàng loạt ra PDF…', 'PUBLISH'), { type: 'separator' },
-      cmd('Đóng bản vẽ', 'CLOSE', 'CmdOrCtrl+W'), cmd('Đóng mọi bản vẽ', 'CLOSEALL'), ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Thoát' }]),
+      cmd('Bản vẽ mới', 'NEW'), cmd('Mở bản vẽ (DWG/DXF)…', 'OPEN'), { role: 'recentDocuments', submenu: [{ role: 'clearRecentDocuments' }] }, { type: 'separator' },
+      cmd('Lưu', 'SAVE'), cmd('Lưu thành…', 'SAVEAS'), { type: 'separator' },
+      cmd('Xuất SVG…', 'EXPORT'), cmd('Xuất PNG…', 'PNGOUT'), cmd('In / PDF…', 'PLOT'), cmd('Xem trước bản in', 'PREVIEW'), cmd('In hàng loạt ra PDF…', 'PUBLISH'), { type: 'separator' },
+      cmd('Đóng bản vẽ', 'CLOSE'), cmd('Đóng mọi bản vẽ', 'CLOSEALL'), ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Thoát' }]),
     ] },
     { label: 'Chỉnh sửa', submenu: [
       cmd('Hoàn tác', 'UNDO'), cmd('Làm lại', 'REDO'), { type: 'separator' },
       { role: 'cut', label: 'Cắt' }, { role: 'copy', label: 'Chép' }, { role: 'paste', label: 'Dán' }, { type: 'separator' },
       cmd('Chọn tất cả', 'SELECTALL'), cmd('Xoá', 'ERASE'), cmd('Thuộc tính', 'PROPERTIES'),
     ] },
-    { label: 'Vẽ', submenu: [cmd('Đoạn thẳng', 'LINE'), cmd('Đa tuyến', 'PLINE'), cmd('Đường tròn', 'CIRCLE'), cmd('Cung tròn', 'ARC'), cmd('Hình chữ nhật', 'RECTANG'), cmd('Đa giác', 'POLYGON'), cmd('Elip', 'ELLIPSE'), cmd('Đường cong trơn (Spline)', 'SPLINE'), cmd('Điểm', 'POINT'), cmd('Chia đều (DIVIDE)', 'DIVIDE'), cmd('Chia theo độ dài (MEASURE)', 'MEASURE'), cmd('Chữ', 'TEXT'), { type: 'separator' }, cmd('Mặt cắt (Hatch)', 'HATCH', 'CmdOrCtrl+H'), cmd('Tô chuyển màu (Gradient)', 'GRADIENT'), cmd('Nạp mẫu mặt cắt (.pat)…', 'PATLOAD')] },
+    { label: 'Vẽ', submenu: [cmd('Đoạn thẳng', 'LINE'), cmd('Đa tuyến', 'PLINE'), cmd('Đường tròn', 'CIRCLE'), cmd('Cung tròn', 'ARC'), cmd('Hình chữ nhật', 'RECTANG'), cmd('Đa giác', 'POLYGON'), cmd('Elip', 'ELLIPSE'), cmd('Đường cong trơn (Spline)', 'SPLINE'), cmd('Điểm', 'POINT'), cmd('Chia đều (DIVIDE)', 'DIVIDE'), cmd('Chia theo độ dài (MEASURE)', 'MEASURE'), cmd('Chữ', 'TEXT'), { type: 'separator' }, cmd('Mặt cắt (Hatch)', 'HATCH'), cmd('Tô chuyển màu (Gradient)', 'GRADIENT'), cmd('Nạp mẫu mặt cắt (.pat)…', 'PATLOAD')] },
     { label: 'Khối', submenu: [cmd('Tạo khối…', 'BLOCK'), cmd('Chèn khối…', 'INSERT'), cmd('Thư viện ký hiệu…', 'BLOCKLIB'), cmd('Ghi khối ra file DXF/DWG (WBLOCK)…', 'WBLOCK'), { type: 'separator' },
       cmd('Sửa khối (Block Editor)…', 'BEDIT'), cmd('Sửa khối tại chỗ (REFEDIT)', 'REFEDIT'), cmd('Đóng sửa khối (lưu / huỷ)', 'BCLOSE'), { type: 'separator' },
       cmd('Định nghĩa thuộc tính (ATTDEF)…', 'ATTDEF'), cmd('Sửa giá trị thuộc tính (ATTEDIT)…', 'ATTEDIT'), cmd('Hiện / ẩn thuộc tính (ATTDISP)…', 'ATTDISP'), cmd('Trích xuất thuộc tính ra bảng / CSV…', 'ATTEXT'), { type: 'separator' },
@@ -269,9 +287,9 @@ function buildMenu() {
     { label: 'Dung sai', submenu: [cmd('Dung sai kích thước', 'DIMTOL'), cmd('Dung sai hình học (GD&T)…', 'TOLERANCE'), cmd('Tra lắp ghép ISO 286…', 'ISOFIT'), cmd('Chuỗi kích thước (stack-up)…', 'STACKUP')] },
     { label: 'Công cụ', submenu: [cmd('Quản lý Layer…', 'LAYER'), cmd('Nhóm đối tượng', 'GROUP'), cmd('Rã nhóm', 'UNGROUP'), cmd('Thiết lập bắt điểm…', 'OSNAP'), cmd('Hỗ trợ DWG (ODA File Converter)…', 'DWGSETUP'), cmd('Mở file DXF/DWG bằng CADIQQ…', 'FILEASSOC'), { type: 'separator' },
       cmd('Bộ layer Cơ khí', '!TEMPLATE M'), cmd('Bộ layer Xây dựng', '!TEMPLATE A'), cmd('Bộ layer Điện', '!TEMPLATE E'), { type: 'separator' },
-      cmd('Đo khoảng cách', 'DIST'), cmd('Đo diện tích', 'AREA'), cmd('Liệt kê', 'LIST'), { type: 'separator' }, cmd('Bảng kiểu nét in…', 'STYLESMANAGER'), cmd('Tuỳ chọn… (OPTIONS)', 'OPTIONS')] },
-    { label: 'Hiển thị', submenu: [cmd('Zoom Extents', '!ZOOM E', 'CmdOrCtrl+Shift+E'), cmd('Zoom Window', '!ZOOM W'), cmd('Zoom Previous', '!ZOOM P'), cmd('Regen', 'REGEN'), { type: 'separator' }, { role: 'togglefullscreen', label: 'Toàn màn hình' }, { role: 'toggleDevTools', label: 'Công cụ nhà phát triển' }] },
-    { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP', 'F1'), cmd('Ủng hộ tác giả ♥', 'DONATE'), cmd('Có gì mới…', 'WHATSNEW'), { label: 'Kiểm tra cập nhật…', click: () => { upd.manual = true; if (updater) updater.checkForUpdates().catch(() => {}); else shell.openExternal(RELEASES); } }, { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
+      cmd('Đo khoảng cách', 'DIST'), cmd('Đo diện tích', 'AREA'), cmd('Liệt kê', 'LIST'), { type: 'separator' }, cmd('Bảng kiểu nét in…', 'STYLESMANAGER'), cmd('Phím tắt…', 'SHORTCUTS'), cmd('Tuỳ chọn… (OPTIONS)', 'OPTIONS')] },
+    { label: 'Hiển thị', submenu: [{ label: 'Bảng màu', submenu: [['Tối', 'Dark'], ['Sáng', 'Light'], ['Theo hệ điều hành', 'System']].map(([l, k]) => cmd(l, '!COLORTHEME ' + k)) }, { type: 'separator' }, cmd('Zoom Extents', '!ZOOM E'), cmd('Zoom Window', '!ZOOM W'), cmd('Zoom Previous', '!ZOOM P'), cmd('Regen', 'REGEN'), { type: 'separator' }, { role: 'togglefullscreen', label: 'Toàn màn hình' }, { role: 'toggleDevTools', label: 'Công cụ nhà phát triển' }] },
+    { label: 'Trợ giúp', submenu: [cmd('Danh sách lệnh', 'HELP'), cmd('Ủng hộ tác giả ♥', 'DONATE'), cmd('Có gì mới…', 'WHATSNEW'), { label: 'Kiểm tra cập nhật…', click: () => { upd.manual = true; if (updater) updater.checkForUpdates().catch(() => {}); else shell.openExternal(RELEASES); } }, { label: 'Giới thiệu', click: () => dialog.showMessageBox(win, { title: 'CADIQQ 2D', message: `CADIQQ 2D v${app.getVersion()}`, detail: L('Phần mềm CAD 2D cho cơ khí, xây dựng, điện.\nĐịnh dạng: DXF (R12 → R2018).') }) },
       { type: 'separator' }, { label: 'Ngôn ngữ / Language', submenu: [
         { label: 'Tiếng Việt', type: 'radio', checked: lang === 'vi', click: () => win && win.webContents.send('menu', '!LANGUAGE VI') },
         { label: 'English', type: 'radio', checked: lang === 'en', click: () => win && win.webContents.send('menu', '!LANGUAGE EN') }] }] },
