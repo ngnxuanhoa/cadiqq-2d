@@ -105,6 +105,7 @@
     return Math.tan(phi / 2);
   };
   /** Cung qua 3 điểm */
+  // giữ JS: một cung mỗi lần gọi, trả về đối tượng JS; gọi sang WASM tốn hơn phép tính
   G.arc3P = (p1, p2, p3) => {
     const ax = p1.x, ay = p1.y, bx = p2.x, by = p2.y, cx = p3.x, cy = p3.y;
     const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
@@ -127,6 +128,7 @@
   G.bboxAdd = (b, p) => { if (p.x < b.minx) b.minx = p.x; if (p.y < b.miny) b.miny = p.y; if (p.x > b.maxx) b.maxx = p.x; if (p.y > b.maxy) b.maxy = p.y; return b; };
   /** Nới khung b theo các điểm chia thứ k0…k1 của cung (tâm x y, bán kính r, góc a1 + sw·k/m): đúng kết quả như xét từng điểm.
    *  Điểm xa nhất theo mỗi trục chỉ có thể là hai đầu hoặc hai điểm chia kề góc phần tư; cả đường tròn đã nằm trong khung thì khỏi xét */
+  // giữ JS: một cung mỗi lần gọi, trả về đối tượng JS; gọi sang WASM tốn hơn phép tính
   G.bboxArc = (b, x, y, r, a1, sw, m, k0, k1) => {
     if (x - r >= b.minx && x + r <= b.maxx && y - r >= b.miny && y + r <= b.maxy) return b;
     const put = (k) => { const t = a1 + sw * k / m, u = x + Math.cos(t) * r, v = y + Math.sin(t) * r; if (u < b.minx) b.minx = u; if (v < b.miny) b.miny = v; if (u > b.maxx) b.maxx = u; if (v > b.maxy) b.maxy = v; };

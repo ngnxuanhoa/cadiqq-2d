@@ -144,8 +144,14 @@ fn traps(l: &[Vec<P>], out: &mut Vec<f64>) {
     }
 }
 
+/// Elip chia đều rồi rút gọn theo sai số
+#[allow(clippy::too_many_arguments)]
+pub fn ellipse(c: P, u: P, a: f64, b: f64, t1: f64, sw: f64, tol: f64, out: &mut Vec<f64>) {
+    let v = p(-u.y, u.x); let n = (720.0 * sw / TAU).ceil().max(16.0) as usize;
+    let l: Vec<P> = (0..=n).map(|i| { let t = t1 + sw * i as f64 / n as f64; let (ca, sb) = (a * cos(t), b * sin(t)); p(c.x + u.x * ca + v.x * sb, c.y + u.y * ca + v.y * sb) }).collect(); simplify(&l, tol, out);
+}
 /// Rút gọn dãy điểm (Douglas–Peucker): bỏ điểm cách dây cung ≤ tol
-fn simplify(l: &[P], tol: f64, out: &mut Vec<f64>) {
+pub fn simplify(l: &[P], tol: f64, out: &mut Vec<f64>) {
     let n = l.len(); if n < 3 || !(tol > 0.0) { for q in l { out.extend([q.x, q.y]); } return; }
     let mut keep = vec![false; n]; keep[0] = true; keep[n - 1] = true; let mut st = vec![(0, n - 1)]; let t2 = tol * tol;
     while let Some((a, b)) = st.pop() {
@@ -183,10 +189,7 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
         3 => segs(&mut rd, out),
         4 => traps(&pts(&mut rd), out),
         5 | 6 => { let r = pts(&mut rd); if let Some(q) = if op == 5 { interior(&r) } else { clear(&r) } { out.extend([q.x, q.y]); } }
-        7 => { // elip: tâm, trục đơn vị u, hai bán trục, t1, góc quét, sai số → x y…
-            let (c, u, a, b, t1, sw, tol) = (rd.p(), rd.p(), rd.n(), rd.n(), rd.n(), rd.n(), rd.n()); let v = p(-u.y, u.x); let n = (720.0 * sw / TAU).ceil().max(16.0) as usize;
-            let l: Vec<P> = (0..=n).map(|i| { let t = t1 + sw * i as f64 / n as f64; let (ca, sb) = (a * cos(t), b * sin(t)); p(c.x + u.x * ca + v.x * sb, c.y + u.y * ca + v.y * sb) }).collect(); simplify(&l, tol, out);
-        }
+        7 => { let (c, u, a, b, t1, sw, tol) = (rd.p(), rd.p(), rd.n(), rd.n(), rd.n(), rd.n(), rd.n()); ellipse(c, u, a, b, t1, sw, tol, out); } // elip: tâm, trục đơn vị u, hai bán trục, t1, góc quét, sai số → x y…
         8 => { let l = rd.loops(); let n = nest(&l.iter().map(|l| loop_pts(l)).collect::<Vec<_>>()); out.push((0..l.len()).fold(0.0, |s, i| s + (if n[i].len() % 2 == 1 { -1.0 } else { 1.0 }) * loop_area(&l[i]).abs())); } // như 1, bậc theo nest
         9 => { // mẫu thư viện, mẫu của mặt cắt → góc xoay thêm, tỉ số cỡ, đoạn lệch; trống: không phải mẫu đó
             let (a, b) = (fams(&mut rd), fams(&mut rd)); if a.is_empty() || a.len() != b.len() || a[0].is_empty() || b[0].is_empty() { return; } let t = (b[0][0] - a[0][0]).rem_euclid(360.0); let t = if 360.0 - t < 1e-7 { 0.0 } else { t };

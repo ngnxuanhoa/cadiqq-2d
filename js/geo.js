@@ -20,6 +20,7 @@
   /** Lớp GPU không có ngữ cảnh: chỉ để dùng bộ chia nét. o.cap: khả năng của lớp thật */
   function layer(o) { const g = new CAD.GL.GLLayer(null, true), c = o.cap; for (const k of ['fill', 'img', 'cross', 'dashW', 'txt']) g[k] = c[k] ? {} : null; g.atlas = c.txt ? new CAD.GL.VAtlas() : null; g.nEnt = o.nEnt; return g; }
   /** Chia nét một khúc → dữ liệu phẳng, gửi được giữa các luồng. Số thứ tự vẽ tính từ 0. Ngắt quãng được */
+  // giữ JS: chép mảng và tra bảng đối tượng để gửi giữa hai luồng
   function* bakeG(g, doc, ents, o) {
     // thứ tự vẽ ghi thẳng vào mảng theo vị trí (stepBuild đang làm đối tượng job.i), không qua bảng tra
     const ZN = new Int32Array(ents.length * 2).fill(-1), setZ = (i, z, n) => { ZN[i * 2] = z; ZN[i * 2 + 1] = n; }; let am = null; const at = { get: (e) => { const i = job.i; if (ents[i] === e) return i; if (i && ents[i - 1] === e) return i - 1; if (!am) am = new Map(ents.map((x, j) => [x, j])); return am.get(e); } };
@@ -38,6 +39,7 @@
   }
   const drain = (it) => CAD.Slice.drain(it), boxes = (doc, L) => drain(boxesG(doc, L, 0, L.length)), bake = (g, doc, L, o) => drain(bakeG(g, doc, L, o));
   /** Sửa đỉnh: cộng số thứ tự đầu của khúc, đổi ô ký tự tạm (4·số + 0…1) thành toạ độ trong atlas (uv: [u0, v0, u1, v1] từng ký tự; không có: toạ độ đã đúng) */
+  // giữ JS: một phép cộng cho mỗi đỉnh, sửa tại chỗ trong mảng sắp chuyển quyền cho luồng chính; qua WASM phải chép hai lượt
   function fix(b, base, uv) {
     const F = b.F; for (const s of b.styles) {
       const st = s.stride, end = s.at + s.n * st; if (s.kind === 'tex') { s.z = Math.min(ZTOP, s.z + base); continue; } // ảnh vân: thứ tự nằm ở lô
@@ -55,6 +57,7 @@
     return uv;
   }
   /** Ghép các khúc (đúng thứ tự) thành một lần dựng của lớp g, chia lát theo CAD.Slice; sau đó gọi g.endBuild(job) */
+  // giữ JS: chép mảng và tra bảng đối tượng để gửi giữa hai luồng
   function* merge(g, job, outs) {
     const styles = new Map(), tstyles = new Map(), rec = new Map(), part = new Map(), cnt = {}, SL = CAD.Slice, M = job.arr; let hsegs = 0, k = 0, i0 = 0;
     for (const b of outs) {
@@ -142,6 +145,7 @@
     /** Bản vẽ đã nhận đủ: d; ord: thứ tự các đối tượng gửi trước */
     join(d, ord) { this.d = d; this.ord = ord; }
     isHad() { const h = this.had, o = this.ord; return h && o ? (i) => o[i] >= 0 && h[o[i]] === 1 : null; }
+    // giữ JS: chép mảng và tra bảng đối tượng để gửi giữa hai luồng
     boxed() {
       const X = CAD.SHX, a = this.whole = none(), v = this.vis = none(), bb = this.bb = new Float64Array(this.n * 4); let p = 0; const more = new Set([...X.fonts].filter(([, q]) => q === 'wait').map(([k]) => k));
       for (const b of this.R) { grow(v, ...b.vis); const q = b.bb; bb.set(q, p); p += q.length; for (let i = 0; i < q.length; i += 4) if (q[i] === q[i]) grow(a, q[i], q[i + 1], q[i + 2], q[i + 3]); for (const n of b.wants || []) if (!this.names.includes(n)) more.add(n); }

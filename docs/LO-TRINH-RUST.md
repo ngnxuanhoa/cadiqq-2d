@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.168), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.169), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.168)
+## 2. Hiện trạng (sau 1.6.169)
 
-JavaScript 2786,7 KB, Rust 1855,8 KB (Rust 40,0 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 256 hàm, **398,0 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2779,1 KB, Rust 1865,3 KB (Rust 40,2 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 249 hàm, **389,6 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 
@@ -69,7 +69,7 @@ Dung lượng là tổng các hàm ước lượng ở mục 2, tính bằng KB.
 | 8 | ~~Ràng buộc đổi dạng AutoCAD~~: **xong** ở 1.6.163 | – | – | – |
 | 9 | ~~Đọc, ghi tệp: phần còn lại~~: **xong** ở 1.6.166 | – | – | – |
 | 10 | ~~Vùng cắt, đường dẫn, bề dày, layout~~: **xong** ở 1.6.168 | – | – | – |
-| 11 | **Dựng hình cho GPU** | 38 | `gl.js`: `tess`, `orderZ`, `putDim1`, `textQuadsAT`, `putDashW`; `geo.js`: `bakeG` | 1, 4, 5 |
+| 11 | ~~Dựng hình cho GPU~~: **xong** ở 1.6.169 | – | – | – |
 
 Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 
@@ -92,7 +92,9 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 **7–10.** Mỗi việc chia theo tệp; mỗi tệp một bản phát hành. Việc 8, 9 phải kiểm AUDIT bằng AutoCAD.
 - `mlineEnts`, `mlineKeep` (`dxf.js`): **đọc** MLINE đã chuyển sang `mln.rs` (1.6.155). Bản JS còn lại vì lúc lưu (`Native.mline`) dùng nó để biết đường đôi có bị sửa không, và để dựng bản ghi mà Rust từ chối (đối tượng ẩn, giá trị hỏng); bỏ được khi hai chỗ này gọi Rust.
 
-**11. GPU.** Làm sau cùng vì cần kho hình học, chữ và kích thước đã ở Rust; khi đó Rust ghi thẳng đỉnh, không phải chép đối tượng. Lời gọi WebGL giữ JavaScript.
+**11. GPU.** Xong ở 1.6.169 (`gpl.rs`, hàm `run`). Rust chia nét và ghi thẳng đỉnh 32 bit cho spline, elip, vùng, chữ, kích thước, mũi tên, đa tuyến rộng nét đứt, SOLID; đường cong trong khối gộp 256 cái một lần gọi. Bỏ hẳn các bản JavaScript chạy song song (`nArc`, `arcPts`, `simplify`, `splinePts`, `tess`, `textQuads`, `layoutFast`). Giữ JavaScript, có ghi lý do ngay trên hàm: nhân ma trận cho đỉnh của bản chèn khối (chưa tới 3 % thời gian dựng, mảng đã nằm sẵn trong JS), đánh thứ tự vẽ và tra bảng theo đối tượng, lời gọi WebGL, chép mảng giữa hai luồng (`geo.js`).
+
+**Sau việc 11.** Bảng đã hết. Các hàm JavaScript mà `tools/rust-ratio.js` còn liệt kê là phần giữ lại có chủ ý: xem lý do `giữ JS` trên từng hàm và mục 6. Phần tốn thời gian nhất còn lại lúc dựng hình là tra kiểu kích thước (`E.dimVars`), bung và biến đổi khối (`expandG`, `E.transform`): đều làm trên đối tượng JS, chỉ nhanh hơn được nếu đối tượng nằm hẳn ở Rust.
 
 **7. Mặt cắt.** Xong ở 1.6.162 (`gap.rs`, thêm vào `hb.rs`, `hat.rs`). Nối khe hở, đường bao ngoài của các nét rời, đường mẫu, khoảng chuyển màu chuyển sang Rust; bỏ nhánh JavaScript dự phòng của phép dò biên và đo khe. Giữ JavaScript: chọn đối tượng, gói số liệu, sửa thuộc tính (`fillIslandsIn`, `sourcesOf`, `mirrorPattern`).
 

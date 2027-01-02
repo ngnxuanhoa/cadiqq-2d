@@ -228,6 +228,9 @@ pub extern "C" fn gpl_arc(cx: f64, cy: f64, r: f64, a0: f64, sw: f64, ox: f64, o
 /// Vùng nhập: [x, y, độ khum] từng đỉnh; flags: 1 kín, 2 PLINEGEN
 #[no_mangle]
 pub extern "C" fn gpl_pline(flags: i32, ox: f64, oy: f64, z: f64, tol: f64, max: f64) -> i32 { unsafe { GPL.pline(&INP, flags & 1 != 0, flags & 2 != 0, &gpl::Env { ox, oy, z, tol, max }) } }
+/// Các việc gộp (xem gpl.rs, `run`)
+#[no_mangle]
+pub extern "C" fn gpl_run() -> i32 { unsafe { GPL.run(&INP, &mut OUT) } }
 #[no_mangle]
 pub extern "C" fn gpl_out() -> *const f32 { unsafe { GPL.out.as_ptr() } }
 static mut GPL: gpl::Baker = gpl::Baker::new();
