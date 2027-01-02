@@ -160,7 +160,7 @@
     let bytes; try { bytes = typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(b64, 'base64')) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch (e) { GLK.failed = true; return; }
     const done = (inst) => { GLK.ex = inst.exports; };
     // cây R (rt_order), dò biên mặt cắt (hb_find) gọi đúng hàm Math của JS → trùng tới từng bit với bản JS
-    const imp = { env: { js_log: Math.log, js_exp: Math.exp, js_pow: Math.pow, js_atan2: Math.atan2, js_atan: Math.atan, js_cos: Math.cos, js_sin: Math.sin, js_tan: Math.tan, js_acos: Math.acos, js_hypot: Math.hypot, js_tw: (p, n, f, h) => CAD.MText.tw(String.fromCharCode(...new Uint16Array(GLK.ex.memory.buffer, p, n)), f, h) } };
+    const imp = { env: { js_log: Math.log, js_exp: Math.exp, js_pow: Math.pow, js_atan2: Math.atan2, js_atan: Math.atan, js_cos: Math.cos, js_sin: Math.sin, js_tan: Math.tan, js_acos: Math.acos, js_asin: Math.asin, js_hypot: Math.hypot, js_tw: (p, n, f, h) => CAD.MText.tw(String.fromCharCode(...new Uint16Array(GLK.ex.memory.buffer, p, n)), f, h) } };
     try {
       try { done(new WebAssembly.Instance(new WebAssembly.Module(bytes), imp)); } // đồng bộ: Node, luồng nền, Electron (Chromium mới cho dịch tới 8 MB trên luồng chính), sẵn sàng ngay khi mở phần mềm
       catch (e) { WebAssembly.instantiate(bytes, imp).then((r) => done(r.instance), () => { GLK.failed = true; }); }

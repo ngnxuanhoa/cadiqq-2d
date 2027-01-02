@@ -6,64 +6,32 @@
    Hình kích thước (E.dimGeom) được cắt khi vẽ; khe do đối tượng khác gây ra tự tính lại sau mỗi lệnh. */
 (function (CAD) {
   'use strict';
-  const { G, E } = CAD, ML = CAD.MLeader, base = Object.assign({}, E), has = (e) => e.type === 'dim' && !!e.brk && e.brk.length > 0, tolOf = (n) => 1e-7 * Math.max(1, n);
-  const turn = (a) => { const x = G.normAng(a); return x > 2 * Math.PI - 1e-9 ? 0 : x; };
-
-  /* ---------- Cắt hình ---------- */
-  /** Khe b nằm trên đoạn a–c → [từ, tới] theo chiều dài; null: không nằm trên đường này */
-  function onLine(a, c, b) {
-    const n = G.dist(a, c); if (n < 1e-9) return null; const u = G.mul(G.sub(c, a), 1 / n), w = Math.max(n, Math.abs(a.x), Math.abs(a.y)), t = [b.p, b.q].map((p) => { const d = G.sub(p, a); return Math.abs(u.x * d.y - u.y * d.x) > tolOf(w) * 10 ? NaN : G.dot(d, u); }); if (t[0] !== t[0] || t[1] !== t[1]) return null;
-    const s = [Math.max(0, Math.min(t[0], t[1])), Math.min(n, Math.max(t[0], t[1]))]; return s[1] - s[0] > tolOf(n) ? s : null;
-  }
-  /** Khe b nằm trên cung A → [từ, tới] theo góc tính từ đầu cung */
-  function onArc(A, b) {
-    const w = tolOf(Math.max(A.r, Math.abs(A.c.x), Math.abs(A.c.y))) * 10; if (Math.abs(G.dist(A.c, b.p) - A.r) > w || Math.abs(G.dist(A.c, b.q) - A.r) > w) return null;
-    const sw = G.sweep(A.a1, A.a2), L = turn(G.ang(A.c, b.q) - G.ang(A.c, b.p)); let s = turn(G.ang(A.c, b.p) - A.a1); if (s + L > 2 * Math.PI + 1e-9 || s > sw) s -= 2 * Math.PI; const q = [Math.max(0, s), Math.min(sw, s + L)]; return q[1] - q[0] > 1e-9 ? q : null;
-  }
-  /** Phần còn lại của 0…n sau khi bỏ các khoảng R */
-  const rest = (n, R) => { const o = []; let t = 0; for (const [a, b] of R.sort((x, y) => x[0] - y[0])) { if (a - t > tolOf(n)) o.push([t, a]); t = Math.max(t, b); } if (n - t > tolOf(n)) o.push([t, n]); return o; };
-  function cut(g, B) {
-    const o = Object.assign({}, g, { lines: [], arcs: [] }), X = g.cl && new Set(g.cl.xl), xl = [], lc = g.lc && [];
-    g.lines.forEach((l, i) => {
-      const R = B.map((b) => onLine(l[0], l[1], b)).filter(Boolean), n = G.dist(l[0], l[1]), u = G.norm(G.sub(l[1], l[0])), at = (t) => G.add(l[0], G.mul(u, t));
-      for (const q of R.length ? rest(n, R).map(([a, b]) => [a ? at(a) : l[0], b === n ? l[1] : at(b)]) : [l]) { if (X && X.has(i)) xl.push(o.lines.length); if (lc) lc.push(g.lc[i]); o.lines.push(q); }
-    });
-    for (const A of g.arcs) { const R = B.map((b) => onArc(A, b)).filter(Boolean); if (!R.length) o.arcs.push(A); else for (const [a, b] of rest(G.sweep(A.a1, A.a2), R)) o.arcs.push(Object.assign({}, A, { a1: G.normAng(A.a1 + a), a2: G.normAng(A.a1 + b) })); }
-    if (g.cl) o.cl = Object.assign({}, g.cl, { xl }); if (lc) o.lc = lc; return o;
-  }
-  E.dimGeom = (e, st) => { const g = base.dimGeom(e, st); return has(e) ? cut(g, e.brk) : g; };
+  const { G, E } = CAD, ML = CAD.MLeader, base = Object.assign({}, E), has = (e) => e.type === 'dim' && !!e.brk && e.brk.length > 0;
+  const turn = (a) => { const x = G.normAng(a); return x > 2 * Math.PI - 1e-9 ? 0 : x; }, K = E.dimKern;
   E.transform = (e, m) => {
     if (!has(e)) return base.transform(e, m); const T = (p) => CAD.M.apply(m, p), mir = CAD.M.det(m) < 0, ang = e.dt === 'angular', B = e.brk;
     base.transform(e, m); e.brk = B.map((b) => { const sw = mir && ang, o = Object.assign({}, b, { p: T(sw ? b.q : b.p), q: T(sw ? b.p : b.q) }); if (sw && b.k < 2) o.k = 1 - b.k; return o; }); return e; // lật kích thước góc: hai cạnh đổi chỗ, chiều cung đảo lại
   };
 
   /* ---------- Các nét ngắt được ---------- */
+  const unitAt = (a) => G.polar({ x: 0, y: 0 }, a, 1);
   /** Nét ngắt được của kích thước (hình chưa cắt): { k, P: [đầu, cuối], a: 0 } hoặc { k, A: cung }; phần nằm dưới mũi tên đã bỏ */
   function tracks(e, doc, own) {
     if (e.bg && (own || e.brw || has(e))) e = E.dimOwn(doc, Object.assign({}, e)); // hình khối *D của tệp có thể đã cắt sẵn
-    const st = E.dimSt(doc, e), g = base.dimGeom(e, st), R = [], rad = e.dt === 'radius' || e.dt === 'diameter', add = (k, P) => R.push({ k, P, a: 0, l: R.length, n: 0 });
-    const on = (p, o, u) => { const d = G.sub(p, o); return Math.abs(u.x * d.y - u.y * d.x) <= 1e-6 * Math.max(1, Math.abs(d.x) + Math.abs(d.y), Math.abs(o.x), Math.abs(o.y)); };
-    let L; if (rad) L = [[3, e.c, G.norm(G.sub(e.tp, e.c))]]; else if (e.dt === 'angular') L = [[0, e.c, G.polar(G.P0 || { x: 0, y: 0 }, e.a1, 1)], [1, e.c, G.polar({ x: 0, y: 0 }, e.a2, 1)]]; else if (e.dt === 'linear' || e.dt === 'aligned') { const u = E.dimDir(e), n = G.norm(E.dimObl(e, u)); L = [[3, e.p3, u], [0, e.p1, n], [1, e.p2, n]]; } else return R;
-    const heads = g.arrows.map((a) => (a.pts ? { v: a.pts } : { c: a.c, r: a.r }));
-    for (const l of g.lines) {
-      const c = L.find(([, o, u]) => on(l[0], o, u) && on(l[1], o, u)); if (!c) continue; const n = G.dist(l[0], l[1]); if (n < 1e-9) continue; if (c[0] !== 3) { add(c[0], [l[0], l[1]]); continue; }
-      const u = G.mul(G.sub(l[1], l[0]), 1 / n), H = []; for (const h of heads) { const q = h.v ? h.v.map((p) => G.dot(G.sub(p, l[0]), u)) : [G.dot(G.sub(h.c, l[0]), u) - h.r, G.dot(G.sub(h.c, l[0]), u) + h.r], w = h.v || [h.c]; if (!w.some((p) => on(p, l[0], u))) continue; const a = Math.max(0, Math.min(...q)), b = Math.min(n, Math.max(...q)); if (b > a) H.push([a, b]); }
-      for (const [a, b] of rest(n, H)) add(3, [G.add(l[0], G.mul(u, a)), G.add(l[0], G.mul(u, b))]);
-    }
-    for (const A of g.arcs) if (Math.abs(A.r - e.r) < 1e-6 * e.r && G.dist(A.c, e.c) < 1e-6 * Math.max(1, e.r) && e.dt === 'angular') {
-      const sw = G.sweep(A.a1, A.a2), H = []; for (const h of heads) { const q = (h.v || [G.polar(h.c, A.a1, h.r), G.polar(h.c, A.a1 + Math.PI / 2, h.r)]).map((p) => { const t = turn(G.ang(A.c, p) - A.a1); return t > sw / 2 + Math.PI ? t - 2 * Math.PI : t; }), a = Math.max(0, Math.min(...q)), b = Math.min(sw, Math.max(...q)); if (b > a) H.push([a, b]); }
-      for (const [a, b] of rest(sw, H)) R.push({ k: 3, A: { c: A.c, r: A.r, a1: G.normAng(A.a1 + a), a2: G.normAng(A.a1 + b) }, n: b - a });
-    }
-    return R;
+    const g = E.dimGeom(e, E.dimSt(doc, e), true), T = []; let X;
+    if (e.dt === 'radius' || e.dt === 'diameter') X = [[3, e.c, G.norm(G.sub(e.tp, e.c))]]; else if (e.dt === 'angular') X = [[0, e.c, unitAt(e.a1)], [1, e.c, unitAt(e.a2)]]; else if (e.dt === 'linear' || e.dt === 'aligned') { const u = E.dimDir(e), n = G.norm(E.dimObl(e, u)); X = [[3, e.p3, u], [0, e.p1, n], [1, e.p2, n]]; } else return T;
+    const R = K.run([4, e.dt === 'angular' ? 1 : 0, e.c ? e.c.x : 0, e.c ? e.c.y : 0, e.r || 0, X.length, ...X.flatMap(([k, o, u]) => [k, o.x, o.y, u.x, u.y]), ...K.pack(g), g.arrows.length, ...g.arrows.flatMap((a) => (a.pts ? [0, ...a.pts.flatMap((p) => [p.x, p.y])] : [1, a.c.x, a.c.y, a.r, 0, 0, 0]))]);
+    for (let i = 1; i < R.length;) if (R[i]) { T.push({ k: R[i + 1], A: { c: { x: R[i + 2], y: R[i + 3] }, r: R[i + 4], a1: R[i + 5], a2: R[i + 6] }, n: R[i + 7] }); i += 8; } else { T.push({ k: R[i + 1], P: [{ x: R[i + 2], y: R[i + 3] }, { x: R[i + 4], y: R[i + 5] }], a: 0, l: T.length, n: 0 }); i += 6; }
+    return T;
+  }
+  /** Khe b nào nằm trên nét nào → các [số khe, số nét, từ, tới] (cung: góc tính từ đầu cung) */
+  function lies(T, B) {
+    const R = K.run([5, T.length, ...T.flatMap((t) => (t.A ? [1, t.k, t.A.c.x, t.A.c.y, t.A.r, t.A.a1, t.A.a2] : [0, t.k, t.P[0].x, t.P[0].y, t.P[1].x, t.P[1].y, 0])), B.length, ...B.flatMap((b) => [b.k, b.p.x, b.p.y, b.q.x, b.q.y])]), o = []; for (let i = 1; i < R.length; i += 4) o.push([R[i], R[i + 1], R[i + 2], R[i + 3]]); return o;
   }
   const at = (t, s) => (t.A ? G.polar(t.A.c, t.A.a1 + s / t.A.r, t.A.r) : G.add(t.P[0], G.mul(G.norm(G.sub(t.P[1], t.P[0])), s)));
   const gapOf = (e, doc) => { const v = E.dimVars(e, E.dimSt(doc, e)), k = e.ds ? ((E.dimSt(doc, e) || {}).dimscale || 1) : v.dimscale || 1; return (+v.dimbreak >= 0 ? +v.dimbreak : 3.75) * k; };
   /** Khoảng của cung nằm trong khung chữ q */
-  function arcBox(A, q) {
-    const c = G.rot(A.c, q.o, -q.r), a0 = A.a1 - q.r, sw = G.sweep(A.a1, A.a2), T = [0, sw], add = (t) => { const x = turn(t - a0); if (x < sw) T.push(x); }, { minx, maxx, miny, maxy } = q.b;
-    for (const x of [minx, maxx]) { const a = Math.acos((x - c.x) / A.r); if (a === a) { add(a); add(-a); } } for (const y of [miny, maxy]) { const a = Math.asin((y - c.y) / A.r); if (a === a) { add(a); add(Math.PI - a); } }
-    T.sort((x, y) => x - y); const R = []; for (let i = 1; i < T.length; i++) { const m = a0 + (T[i - 1] + T[i]) / 2, x = c.x + A.r * Math.cos(m), y = c.y + A.r * Math.sin(m); if (T[i] - T[i - 1] > 1e-12 && x >= minx && x <= maxx && y >= miny && y <= maxy) { const z = R[R.length - 1]; if (z && z[1] === T[i - 1]) z[1] = T[i]; else R.push([T[i - 1], T[i]]); } } return R;
-  }
+  function arcBox(A, q) { const R = K.run([6, A.c.x, A.c.y, A.r, A.a1, A.a2, q.b.minx, q.b.miny, q.b.maxx, q.b.maxy, q.o.x, q.o.y, q.r]), o = []; for (let i = 1; i < R.length; i += 2) o.push([R[i], R[i + 1]]); return o; }
   /** Khe do đối tượng x gây ra: [thứ tự nét, 0, từ, tới] theo chiều dài */
   function gapsOf(T, x, doc, g) {
     const S = ML.solids(x, doc), R = []; if (!S.k.length && !S.t.length) return R; const Q = T.map((t) => (t.A ? { P: [], a: 0 } : t)); R.push(...ML.gapsOf(Q, S, doc, g));
@@ -71,7 +39,7 @@
   }
   const toBrk = (T, R, m) => R.map((r) => Object.assign({ k: T[r[0]].k, p: at(T[r[0]], r[2]), q: at(T[r[0]], r[3]) }, m ? { m: 1 } : null));
   /** Khe đang lưu → cùng dạng với gapsOf */
-  const back = (T, B) => { const R = []; for (const b of B) T.forEach((t, i) => { if (t.k !== b.k) return; const s = t.A ? onArc(t.A, b) : onLine(t.P[0], t.P[1], b); if (s) R.push([i, 0, ...(t.A ? s.map((x) => x * t.A.r) : s)]); }); return ML.mergeGaps(R); };
+  const back = (T, B) => ML.mergeGaps(lies(T, B).map(([, i, a, b]) => { const A = T[i].A; return [i, 0, A ? a * A.r : a, A ? b * A.r : b]; }));
   const autos = (e) => (e.brk || []).filter((b) => !b.m), hands = (e) => (e.brk || []).filter((b) => b.m);
   /** Ghi khe; hình khối *D của tệp có thể đã cắt sẵn theo khe cũ → dựng lại theo kiểu kích thước */
   function set(e, doc, B) { if (has(e) && e.bg) E.dimOwn(doc, e); if (B.length) e.brk = B; else delete e.brk; if (doc.touch) doc.touch(e); return e; }
@@ -93,7 +61,7 @@
   /** Mọi đối tượng liên kết, kể cả đang không cắt qua; null: không có hoặc không còn khớp */
   const linked = (e, doc, list) => { const L = autos(e).length ? link(e, doc, list) : e.brw ? [] : null; return L && [...new Set([...L, ...(e.brw || [])])]; };
   /** Khe đặt tay đi theo nét của nó khi kích thước đổi hình */
-  function follow(e, T) { let ch = false; const B = (e.brk || []).map((b) => { if (!b.m) return b; const L = T.filter((t) => t.k === b.k); if (!L.length || L.some((t) => (t.A ? onArc(t.A, b) : onLine(t.P[0], t.P[1], b)))) return b; ch = true; const t = L[0], pr = (p) => { if (t.A) return G.polar(t.A.c, G.ang(t.A.c, p), t.A.r); const u = G.norm(G.sub(t.P[1], t.P[0])); return G.add(t.P[0], G.mul(u, G.dot(G.sub(p, t.P[0]), u))); }; return Object.assign({}, b, { p: pr(b.p), q: pr(b.q) }); }); return ch ? B : null; }
+  function follow(e, T) { let ch = false; const Q = e.brk || [], held = Q.some((b) => b.m) ? new Set(lies(T, Q).map((q) => q[0])) : null, B = Q.map((b, i) => { if (!b.m) return b; const L = T.filter((t) => t.k === b.k); if (!L.length || held.has(i)) return b; ch = true; const t = L[0], pr = (p) => { if (t.A) return G.polar(t.A.c, G.ang(t.A.c, p), t.A.r); const u = G.norm(G.sub(t.P[1], t.P[0])); return G.add(t.P[0], G.mul(u, G.dot(G.sub(p, t.P[0]), u))); }; return Object.assign({}, b, { p: pr(b.p), q: pr(b.q) }); }); return ch ? B : null; }
 
   /* ---------- Khe đi theo khi sửa ---------- */
   const B0 = CAD.Leader.before, A0 = CAD.Leader.after, hold = new Set();
@@ -112,7 +80,7 @@
   function load(e, doc, objs, M) {
     if (ML.is(e)) { ML.loadWait(e, doc, objs); return 0; }
     const T = tracks(e, doc, true), g = gapOf(e, doc), W = [], N = g > 0 ? ML.mergeGaps(objs.flatMap((x) => { const q = gapsOf(T, x, doc, g); if (!q.length) W.push(x.id); return q; })) : [], H = []; ML.setWait(e, W);
-    for (const m of M) for (const t of T) if (t.k === m.k) { const f = (b) => (t.A ? onArc(t.A, b) : onLine(t.P[0], t.P[1], b)); if (f(m)) { H.push({ k: m.k, p: m.p, q: m.q, m: 1 }); break; } if (t.A && f({ p: m.q, q: m.p }) && turn(G.ang(t.A.c, m.q) - G.ang(t.A.c, m.p)) > Math.PI) { H.push({ k: m.k, p: m.q, q: m.p, m: 1 }); break; } }
+    for (const m of M) for (const t of T) if (t.k === m.k) { const f = (b) => lies([t], [Object.assign({ k: t.k }, b)]).length > 0; if (f(m)) { H.push({ k: m.k, p: m.p, q: m.q, m: 1 }); break; } if (t.A && f({ p: m.q, q: m.p }) && turn(G.ang(t.A.c, m.q) - G.ang(t.A.c, m.p)) > Math.PI) { H.push({ k: m.k, p: m.q, q: m.p, m: 1 }); break; } }
     const B = [...toBrk(T, N), ...H]; if (B.length) e.brk = B; return B.length;
   }
   /** Dữ liệu BREAKDATA để ghi tệp: { ids: đối tượng gây khe, m: khe đặt tay [{ k, p, q }] }; null: không ngắt */

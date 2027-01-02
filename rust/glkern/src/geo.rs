@@ -6,7 +6,7 @@ pub const TAU: f64 = PI * 2.0;
 
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
-extern "C" { fn js_atan2(y: f64, x: f64) -> f64; fn js_atan(x: f64) -> f64; fn js_cos(x: f64) -> f64; fn js_sin(x: f64) -> f64; fn js_tan(x: f64) -> f64; }
+extern "C" { fn js_atan2(y: f64, x: f64) -> f64; fn js_atan(x: f64) -> f64; fn js_cos(x: f64) -> f64; fn js_sin(x: f64) -> f64; fn js_tan(x: f64) -> f64; fn js_asin(x: f64) -> f64; fn js_acos(x: f64) -> f64; }
 #[cfg(target_arch = "wasm32")]
 mod m {
     #[inline] pub fn atan2(y: f64, x: f64) -> f64 { unsafe { super::js_atan2(y, x) } }
@@ -14,6 +14,8 @@ mod m {
     #[inline] pub fn cos(x: f64) -> f64 { unsafe { super::js_cos(x) } }
     #[inline] pub fn sin(x: f64) -> f64 { unsafe { super::js_sin(x) } }
     #[inline] pub fn tan(x: f64) -> f64 { unsafe { super::js_tan(x) } }
+    #[inline] pub fn asin(x: f64) -> f64 { unsafe { super::js_asin(x) } }
+    #[inline] pub fn acos(x: f64) -> f64 { unsafe { super::js_acos(x) } }
 }
 #[cfg(not(target_arch = "wasm32"))]
 mod m {
@@ -22,6 +24,8 @@ mod m {
     pub fn cos(x: f64) -> f64 { x.cos() }
     pub fn sin(x: f64) -> f64 { x.sin() }
     pub fn tan(x: f64) -> f64 { x.tan() }
+    pub fn asin(x: f64) -> f64 { x.asin() }
+    pub fn acos(x: f64) -> f64 { x.acos() }
 }
 pub use m::*;
 

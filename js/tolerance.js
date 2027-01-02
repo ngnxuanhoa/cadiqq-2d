@@ -158,38 +158,9 @@
     const P = tolParts(e, st), h2 = th * (st.dimtfac || 0.7), gap = st.dimgap * (st.dimscale || 1); const w = P.main ? mtw(P.main, th) : 0;
     return w + (P.up != null ? gap * 0.6 + (P.paren ? 2 * mtw('(', th) : 0) + Math.max(mtw(P.up, h2), mtw(P.lo, h2)) : 0) + (P.box ? 2 * gap : 0);
   };
-  E.dimGeom = (e, st0) => {
-    const g = base.dimGeom(e, st0);
-    const st = E.dimVars(e, st0);
-    if (!e.tol || !e.tol.mode || e.tol.mode === 'none' || !g.texts.length || g === e.bg) return E.dimFill(g, st); // hình đọc từ khối *D của tệp đã có sẵn chữ dung sai
-    const k = st.dimscale || 1, th = st.dimtxt * k, h2 = th * (st.dimtfac || 0.7), gap = st.dimgap * k;
-    const t0 = g.texts[0]; const P = tolParts(e, st);
-    const stack = P.up != null;
-    const wMain = P.main ? mtw(P.main, th) : 0;
-    const op = P.paren ? '(' : '', cp = P.paren ? ')' : '';
-    const wOp = op ? mtw(op, th) : 0;
-    const wS = stack ? Math.max(mtw(P.up, h2), mtw(P.lo, h2)) : 0;
-    const total = wMain + (stack ? gap * 0.6 + wOp * 2 + wS : 0);
-    const x0 = t0.ha === 1 ? -total / 2 : t0.ha === 2 ? -total : 0;
-    let yb = t0.va === 2 ? -th / 2 : 0;
-    if (stack && t0.va !== 2) yb += th * 0.32;
-    const L = (x, y) => G.add(t0.p, G.rot({ x, y }, { x: 0, y: 0 }, t0.rot || 0));
-    const out = [];
-    if (P.main) out.push({ p: L(x0, yb), rot: t0.rot, s: P.main, h: th, ha: 0, va: 0 });
-    if (stack) {
-      let x = x0 + wMain + gap * 0.6;
-      if (op) { out.push({ p: L(x, yb), rot: t0.rot, s: op, h: th, ha: 0, va: 0 }); x += wOp; }
-      out.push({ p: L(x, yb + th * 0.58), rot: t0.rot, s: P.up, h: h2, ha: 0, va: 0 });
-      out.push({ p: L(x, yb - th * 0.32), rot: t0.rot, s: P.lo, h: h2, ha: 0, va: 0 });
-      if (cp) out.push({ p: L(x + wS, yb), rot: t0.rot, s: cp, h: th, ha: 0, va: 0 });
-    }
-    if (P.box) {
-      const a = x0 - gap, b = x0 + wMain + gap, lo = yb - gap - th * 0.15, hi = yb + th + gap;
-      const c = [L(a, lo), L(b, lo), L(b, hi), L(a, hi)];
-      for (let q = 0; q < 4; q++) g.lines.push([c[q], c[(q + 1) % 4]]);
-    }
-    g.texts.splice(0, 1, ...out);
-    return E.dimFill(g, st);
+  /** Phần dung sai gửi sang Rust khi dựng hình: L: có, bề rộng (chữ chính, ngoặc, trên, dưới), cỡ chữ sai lệch, các cờ; S: các chữ */
+  E.dimTolWidths = (e, st, th) => {
+    const P = tolParts(e, st), h2 = th * (st.dimtfac || 0.7), up = P.up != null; return { S: [P.main, '(', P.up, P.lo, ')'], L: [1, P.main ? mtw(P.main, th) : 0, P.paren ? mtw('(', th) : 0, up ? mtw(P.up, h2) : 0, up ? mtw(P.lo, h2) : 0, h2, P.main ? 1 : 0, up ? 1 : 0, P.paren ? 1 : 0, P.box ? 1 : 0] };
   };
 
   /* ================== Khung dung sai hình học (Feature Control Frame) ================== */
@@ -212,62 +183,12 @@
   const BY_CH = Object.fromEntries(Object.entries(GDT).map(([k, v]) => [v.ch, k]));
   const MODS = { '': 'Không', M: 'Ⓜ Vật liệu cực đại (MMC)', L: 'Ⓛ Vật liệu cực tiểu (LMC)', P: 'Ⓟ Miền dung sai chiếu', F: 'Ⓕ Trạng thái tự do', E: 'Ⓔ Yêu cầu bao' };
 
-  /** Vẽ ký hiệu trong ô (toạ độ cục bộ) */
-  function glyph(g, sym, cx, cy, s) {
-    const P = (x, y) => ({ x: cx + x * s, y: cy + y * s });
-    const ln = (x1, y1, x2, y2) => g.lines.push([P(x1, y1), P(x2, y2)]);
-    const circ = (r, x = 0, y = 0) => g.arcs.push({ c: P(x, y), r: r * s, a1: 0, a2: G.TAU });
-    const arrow = (x1, y1, x2, y2) => {
-      ln(x1, y1, x2, y2); const tip = P(x2, y2); const d = G.norm(G.sub(tip, P(x1, y1))); const b = G.sub(tip, G.mul(d, s * 0.28)); const n = G.mul(G.perp(d), s * 0.1);
-      g.arrows.push({ pts: [tip, G.add(b, n), G.sub(b, n)] });
-    };
-    switch (sym) {
-      case 'straightness': ln(-0.5, 0, 0.5, 0); break;
-      case 'flatness': ln(-0.5, -0.25, 0.25, -0.25); ln(0.25, -0.25, 0.5, 0.25); ln(0.5, 0.25, -0.25, 0.25); ln(-0.25, 0.25, -0.5, -0.25); break;
-      case 'circularity': circ(0.42); break;
-      case 'cylindricity': circ(0.3); ln(-0.55, -0.5, -0.15, 0.5); ln(0.15, -0.5, 0.55, 0.5); break;
-      case 'profileLine': g.arcs.push({ c: P(0, -0.2), r: 0.45 * s, a1: 0, a2: Math.PI }); break;
-      case 'profileSurface': g.arcs.push({ c: P(0, -0.2), r: 0.45 * s, a1: 0, a2: Math.PI }); ln(-0.45, -0.2, 0.45, -0.2); break;
-      case 'parallelism': ln(-0.45, -0.45, -0.05, 0.45); ln(0.05, -0.45, 0.45, 0.45); break;
-      case 'perpendicularity': ln(-0.5, -0.45, 0.5, -0.45); ln(0, -0.45, 0, 0.45); break;
-      case 'angularity': ln(-0.5, -0.45, 0.5, -0.45); ln(-0.5, -0.45, 0.45, 0.35); break;
-      case 'position': circ(0.32); ln(-0.5, 0, 0.5, 0); ln(0, -0.5, 0, 0.5); break;
-      case 'concentricity': circ(0.45); circ(0.22); break;
-      case 'symmetry': ln(-0.3, 0.3, 0.3, 0.3); ln(-0.5, 0, 0.5, 0); ln(-0.3, -0.3, 0.3, -0.3); break;
-      case 'circularRunout': arrow(-0.35, -0.45, 0.35, 0.45); break;
-      case 'totalRunout': arrow(-0.5, -0.4, 0.05, 0.45); arrow(-0.05, -0.4, 0.5, 0.45); ln(-0.5, -0.4, -0.05, -0.4); break;
-    }
-  }
-  /** Hình học khung dung sai: e = {p (giữa cạnh trái hàng 1), rot, h, rows:[{sym, dia, tol, mod, datums:[]}]} */
+  const SYM = Object.keys(GDT);
+  /** Hình học khung dung sai (rust/glkern/src/dims.rs): e = {p (giữa cạnh trái hàng 1), rot, h, rows:[{sym, dia, tol, mod, datums:[]}]} */
   function fcfGeom(e) {
-    const g = { lines: [], arcs: [], arrows: [], texts: [] };
-    const h = e.h || 2.5, H = h * 2, pad = h * 0.5;
-    (e.rows || []).forEach((r, i) => {
-      const yc = -i * H, top = yc + H / 2, bot = yc - H / 2;
-      const xs = [0]; let x = 0;
-      // Ô ký hiệu
-      glyph(g, r.sym, H / 2, yc, h * 1.05); x += H; xs.push(x);
-      // Ô dung sai
-      const s = (r.dia ? 'Ø' : '') + (r.tol || '');
-      const w = mtw(s || ' ', h) + 2 * pad + (r.mod ? h * 1.4 : 0);
-      g.texts.push({ p: { x: x + pad, y: yc }, rot: 0, s, h, ha: 0, va: 2 });
-      if (r.mod) {
-        const mc = { x: x + w - pad - h * 0.6, y: yc }; g.arcs.push({ c: mc, r: h * 0.62, a1: 0, a2: G.TAU });
-        g.texts.push({ p: mc, rot: 0, s: r.mod, h: h * 0.78, ha: 1, va: 2 });
-      }
-      x += w; xs.push(x);
-      // Ô chuẩn
-      for (const dt of (r.datums || []).filter(Boolean)) { const wd = Math.max(H, mtw(dt, h) + 2 * pad); g.texts.push({ p: { x: x + wd / 2, y: yc }, rot: 0, s: dt, h, ha: 1, va: 2 }); x += wd; xs.push(x); }
-      g.lines.push([{ x: 0, y: top }, { x, y: top }], [{ x: 0, y: bot }, { x, y: bot }]);
-      for (const xx of xs) g.lines.push([{ x: xx, y: top }, { x: xx, y: bot }]);
-    });
-    // Sang toạ độ thế giới
-    const rot = e.rot || 0; const T = (q) => G.add(e.p, G.rot(q, { x: 0, y: 0 }, rot));
-    g.lines = g.lines.map(([a, b]) => [T(a), T(b)]);
-    g.arcs = g.arcs.map((a) => ({ c: T(a.c), r: a.r, a1: a.a2 - a.a1 >= G.TAU - 1e-9 ? 0 : a.a1 + rot, a2: a.a2 - a.a1 >= G.TAU - 1e-9 ? G.TAU : a.a2 + rot }));
-    g.arrows = g.arrows.map((a) => ({ pts: a.pts.map(T) }));
-    g.texts = g.texts.map((t) => Object.assign(t, { p: T(t.p), rot }));
-    return g;
+    const h = e.h || 2.5, S = [], rows = e.rows || [], L = [7, e.p.x, e.p.y, e.rot || 0, h, rows.length];
+    for (const r of rows) { const s = (r.dia ? 'Ø' : '') + (r.tol || ''), D = (r.datums || []).filter(Boolean); S.push(s); if (r.mod) S.push(r.mod); S.push(...D); const k = SYM.indexOf(r.sym); L.push(k < 0 ? 99 : k, r.mod ? 1 : 0, mtw(s || ' ', h), D.length, ...D.map((d) => mtw(d, h))); }
+    return E.dimKern.geomOf(E.dimKern.run(L), S)[0];
   }
   /** Chuỗi TOLERANCE của AutoCAD ↔ hàng khung */
   function parseAcadTol(s) {
@@ -371,5 +292,5 @@
     return { name: pre + G.fmt(v, 3) + (code ? ' ' + code : ''), nom: v, up: dv.up, lo: dv.lo, dir, id: e.id, hasTol: !!dimDeviation(e) };
   }
 
-  CAD.Tol = { setBack, stack, linkFromDim, Phi, TOL_MODES, tolParts, dimDeviation, fmtDev, GDT, MODS, fcfGeom, parseAcadTol, toAcadTol, glyph };
+  CAD.Tol = { setBack, stack, linkFromDim, Phi, TOL_MODES, tolParts, dimDeviation, fmtDev, GDT, MODS, fcfGeom, parseAcadTol, toAcadTol };
 })(globalThis.CAD = globalThis.CAD || {});
