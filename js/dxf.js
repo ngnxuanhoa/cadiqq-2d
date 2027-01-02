@@ -115,6 +115,8 @@
     const L = sat.length ? CAD.ACIS.regionLoops(CAD.ACIS.decodeSat(sat)) : null; return L ? { L } : null;
   }
   const entOnly = (g) => { const k = g.findIndex((x) => x[0] === 100 && x[1] === 'AcDbMlineStyle'); return k < 0 ? g : g.slice(0, k); };
+  /** Khối ẩn danh mới chứa các nét ents → tên */
+  const anonBlk = (ctx, ents) => { const B = ctx.doc.blocks; let n = ctx.nU || 1; while (B['*U' + n] || ctx.blocks['*U' + n]) n++; ctx.nU = n + 1; const name = '*U' + n; B[name] = { name, base: { x: 0, y: 0 }, ents }; return name; };
   const isCdim = (rec) => !rec.e && rec.type === 'DIMENSION' && String(gv(rec, 8, '')).toUpperCase() === '*ADSK_CONSTRAINTS';
   /** Cờ soi gương (2), lộn ngược (4) khi hiện: của chữ (71) hoặc của kiểu chữ, như AutoCAD */
   const genR = (rec, ctx) => (((pi(gv(rec, 71, '0')) || 0) & 6) | ((ctx && ctx.sgen && ctx.sgen.get((gv(rec, 7, '') || 'STANDARD').trim().toUpperCase())) || 0));
@@ -135,6 +137,7 @@
     if (rec.e) { // Rust đã dựng
       const T = rec.type; if (T === 'INSERT' && !ctx.blocks[rec.e.name.toUpperCase()]) return [];
       const e = own ? rec.e : copyE(rec.e); if (T === 'HATCH' && ctx.depth) delete e._natAssoc;
+      if (T === 'MLINE') { if (!ctx.doc) return []; e.name = anonBlk(ctx, own ? rec.ml : deepE(rec.ml)); return [e]; } // khối ẩn danh của đường đôi
       if (T === 'INSERT') {
         if (e._attW && ctx.depth) delete e._attW;
         const c = ctx.clips && ctx.clips.get(rec.h); if (c) { const { atts, _attW, zr } = e; delete e.atts; delete e._attW; delete e.zr; e.clip = JSON.parse(JSON.stringify(c)); if (atts) e.atts = atts; if (_attW) e._attW = _attW; if (zr) e.zr = zr; }
@@ -679,8 +682,7 @@
     const M = mlineKeep(rec); if (!M) { ctx.unsupported['MLINE (rỗng)'] = (ctx.unsupported['MLINE (rỗng)'] || 0) + 1; return []; }
     const ents = mlineEnts(M);
     if (!ents.length || !ctx.doc) return [];
-    const doc = ctx.doc; let n = 1; while (doc.blocks['*U' + n] || ctx.blocks['*U' + n]) n++; const name = '*U' + n;
-    doc.blocks[name] = { name, base: { x: 0, y: 0 }, ents };
+    const name = anonBlk(ctx, ents);
     return [Object.assign(o, { type: 'insert', name, p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 }, M.flip ? {} : { mln: M })];
   }
   /** Bản ghi MLINE → dữ liệu gốc: { sc tỉ lệ, just căn, oc cờ, v: [{ p, d, m, e: [tham số từng đường] }], st: kiểu { n, ds, f, c, tc, a1, a2, els: [{ o, c, tc, lt }] } } */
@@ -768,8 +770,7 @@
     const s = hx.join(''); if (!s || !CAD.OLE || !ctx.doc) return miss('OLE2FRAME');
     const u8 = CAD.ACIS.hexBytes(s);
     const r = CAD.OLE.toEnts(u8, { layer: '0' }); if (!r || !r.ents.length) return miss('OLE2FRAME (không có ảnh)');
-    const doc = ctx.doc; let k = 1; while (doc.blocks['*U' + k] || ctx.blocks['*U' + k]) k++; const name = '*U' + k;
-    doc.blocks[name] = { name, base: { x: 0, y: 0 }, ents: r.ents };
+    const name = anonBlk(ctx, r.ents);
     const O = { hex: s, f: pi(gv(rec, 70, '2')) || 0, m: pi(gv(rec, 71, '0')) || 0, n: r.ents.length }; const xi = rec.g.findIndex((x) => x[0] === 1001 && String(x[1]).trim() === 'ACAD');
     if (xi >= 0) { O.x = []; for (let i = xi + 1; i < rec.g.length && rec.g[i][0] !== 1001; i++) O.x.push([rec.g[i][0], rec.g[i][1]]); }
     { const z = new DataView(u8.buffer).getFloat64(18, true), zz = range([z]); if (zz) o.zr = zz; } // cao độ nằm trong dữ liệu (góc thứ nhất)
@@ -778,7 +779,7 @@
   /* ----- Giữ đối tượng gốc của AutoCAD (MTEXT, LEADER, MLINE, OLE2FRAME) để lưu lại đúng loại -----
    * CADIQQ vẽ chúng bằng chữ, đa tuyến, khối ẩn danh; dữ liệu gốc đi kèm đối tượng (e.mt, e.ldr, e.mln, e.ole).
    * Khi ghi: đối tượng vẫn còn diễn tả được bằng loại gốc thì ghi loại gốc (theo vị trí, cỡ, góc hiện tại), không thì ghi như đối tượng CADIQQ. */
-  const isCols = (rec) => !rec.e && rec.type === 'MTEXT' && rec.g.some((x) => x[0] === 1000 && String(x[1]).trim() === 'ACAD_MTEXT_COLUMN_INFO_BEGIN');
+  const isCols = (rec) => (rec.e ? !!rec.cols : rec.type === 'MTEXT' && rec.g.some((x) => x[0] === 1000 && String(x[1]).trim() === 'ACAD_MTEXT_COLUMN_INFO_BEGIN'));
   /** Cột chữ ở tệp trước 2018: thông tin nằm trong XDATA của cột đầu, các cột sau là MTEXT riêng (hs: handle) */
   function oldCols(rec) {
     if (!isCols(rec)) return null; const c = { t: 0, n: 0, H: 0, w: 0, g: 0, a: 0, f: 0, h: [] }, hs = [], K = { 75: 't', 79: 'a', 76: 'n', 78: 'f', 48: 'w', 49: 'g', 46: 'H' }; let on = '', k = null, nh = 0;
@@ -1691,7 +1692,7 @@
       for (const q of recs) for (const e of convert(q, ctx)) { if (e._frzH && !e.frz) e.frz = e._frzH.map((z) => ctx.layerByH.get(z)).filter(Boolean); L.push(e); }
       let b = G.bboxEmpty(); for (const e of L) if (e.type !== 'insert' && e.type !== 'dim') b = G.bboxUnion(b, E.bbox(e, doc));
       const S = { w: sz.w, h: sz.h }; if (lo.ps) Object.assign(S, LY.sheetFromPlot(lo.ps, sz.w, sz.h, lo.rot || 0, G.bboxValid(b) ? b : null)); peek.paper(LY.sheet(S), L); return true;
-      } finally { for (const k of Object.keys(ctx.unsupported)) if (k in un) ctx.unsupported[k] = un[k]; else delete ctx.unsupported[k]; for (const k of Object.keys(doc.blocks)) if (!had.has(k)) delete doc.blocks[k]; } // chuyển thử không để lại gì (khối ẩn *U, số đếm)
+      } finally { for (const k of Object.keys(ctx.unsupported)) if (k in un) ctx.unsupported[k] = un[k]; else delete ctx.unsupported[k]; for (const k of Object.keys(doc.blocks)) if (!had.has(k)) delete doc.blocks[k]; ctx.nU = 0; } // chuyển thử không để lại gì (khối ẩn *U, số đếm)
     };
     let count = 0; const paperRecs = []; const hmap = new Map(); let ri = 0; const nrec = r.entities.length; let peek = (opts && opts.peek) || null; // hiện dần trong lúc đọc
     const ahead = (opts && opts.ahead) || null; // gửi dần đối tượng đã chuyển xong cho luồng chính

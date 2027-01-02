@@ -686,6 +686,34 @@
       };
       soon(slice); return false;
     }
+    /** Hình sơ bộ của lần dựng mới còn dở (đổi layout, đổi thẻ): phần đỉnh đã có được đưa dần lên GPU, vẽ bằng chính draw().
+     *  Trả về lớp vẽ tạm (tmp) dùng chung ngữ cảnh với lớp này; null: chưa có gì, hoặc không phải lần dựng của danh sách này.
+     *  Khác bản hoàn chỉnh: phần trong suốt vẽ theo lô, đối tượng Canvas2D phải vẽ thì chờ dựng xong.
+     *  giữ JS: chỉ chép đỉnh đã dựng lên GPU bằng lời gọi WebGL, không tính hình. */
+    partial(doc, list) {
+      const J = this._job, run = J && J.first && J.doc === doc && J.list === list ? J.run : null, gl = this.gl; if (!run || !gl || !this.ok) return null;
+      let Q = run.tmp; if (Q && Date.now() - Q.t < 200) return Q.P; // kéo, lăn chuột trong lúc chờ: dùng lại phần đã đưa lên
+      if (!Q) {
+        const P = Object.create(this); Q = run.tmp = { P, t: 0, M: new Map() };
+        Object.assign(P, { tmp: true, stats: {}, part: new Map(), others: () => [], has: () => false, built: { doc, list, scale: run.scale, ver: run.ver, ox: run.ox, oy: run.oy, zn: 1, ek: J.ek } });
+        P.fine = (d, l, scale, vb) => Math.max(Math.abs(vb.minx - run.ox), Math.abs(vb.maxx - run.ox), Math.abs(vb.miny - run.oy), Math.abs(vb.maxy - run.oy)) * scale <= 4e6;
+        P.runs = (dyn) => (dyn ? [...dyn] : [...P.batches, ...P.tbatches].filter((b) => b.run)).map((b) => ({ z: b.kind === 'f' || b.kind === 'hl' || b.kind === 'tex' ? 0 : 1, b, sp: 0 })); // cả lô một lần: vùng tô trước, nét và chữ sau
+      }
+      const up = (L) => {
+        const out = []; for (const s of L) {
+          if (!s.n) continue; let b = Q.M.get(s); if (!b) { b = Object.assign(Object.create(s), { segs: [], n: 0, dead: 0, rgba: rgb(s.color), ci: 0, cn: 0 }); Q.M.set(s, b); }
+          if (s.chunks) for (;;) { // phần thêm từ lần trước của từng khúc
+            const ch = s.chunks[b.ci]; if (!ch) break; if (ch.n > b.cn) { const buf = gl.createBuffer(), n = (ch.n - b.cn) / s.stride; gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, ch.f.subarray(b.cn, ch.n), gl.STATIC_DRAW); b.segs.push({ buf, n, stride: s.stride }); b.n += n; b.cn = ch.n; }
+            if (b.ci + 1 >= s.chunks.length) break; b.ci++; b.cn = 0;
+          } else if (!b.own) { b.own = true; for (const sg of b.segs) gl.deleteBuffer(sg.buf); b.segs = s.segs; b.n = s.n; } // bước cuối: lô này đã lên GPU đủ
+          if (b.n) out.push(b);
+        } return out;
+      };
+      Q.P.batches = up(run.bk.styles.values()); Q.P.tbatches = up(run.bk.tstyles.values()); if (Q.P.tbatches.length) this.uploadAtlas();
+      if (!Q.P.batches.length && !Q.P.tbatches.length) return null; Q.P.built.zn = Math.max(1, run.hz); Q.t = Date.now(); return Q.P;
+    }
+    /** Bỏ bộ đệm của hình sơ bộ */
+    dropTmp(run) { const Q = run && run.tmp; if (!Q) return; run.tmp = null; if (this.gl) for (const b of Q.M.values()) if (!b.own) for (const sg of b.segs) this.gl.deleteBuffer(sg.buf); }
     /** Dấu nhận biết trạng thái sửa khối (REFEDIT, BEDIT): đổi thì màu mờ của đối tượng đổi → dựng lại */
     editKey(doc) { const e = doc.edit; if (!e) return 0; const c = this._ek; if (c && c.e === e && c.rev === doc.rev) return c.k; const k = CAD.Spatial.sigOf(e) || 1; this._ek = { e, rev: doc.rev, k }; return k; }
     /** Bộ đệm số thực 32 bit còn đủ chính xác ở khung nhìn vb, tỉ lệ scale không; thiếu và dựng nhanh được thì dựng lại quanh khung nhìn. false: khung này để Canvas2D vẽ */
@@ -1418,9 +1446,9 @@
       }
     }
     /** Bỏ bộ đệm đã nạp của lần dựng dở */
-    dropJob(run) { if (run && run.up && this.gl) for (let i = 0; i < run.nu; i++) for (const sg of run.up[i].segs || []) this.gl.deleteBuffer(sg.buf); }
+    dropJob(run) { this.dropTmp(run); if (run && run.up && this.gl) for (let i = 0; i < run.nu; i++) for (const sg of run.up[i].segs || []) this.gl.deleteBuffer(sg.buf); }
     endBuild(job) {
-      const t0 = Date.now() - job.ms; this.release();
+      const t0 = Date.now() - job.ms; this.dropTmp(job); this.release();
       const gl = this.gl; const { doc, list, scale, ox, oy, bk, rest } = job; const hz = job.hz;
       // mỗi kiểu nét một lô, ban đầu một khúc bộ đệm vừa khít (thêm khúc khi cập nhật từng phần)
       const mk = (s) => { this.bmap.set(s.key, s); return s; }; this.runOf = job.runOf;

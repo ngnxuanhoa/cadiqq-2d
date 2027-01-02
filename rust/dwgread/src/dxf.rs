@@ -626,10 +626,10 @@ impl<'o, 'a, 'p> W<'o, 'a, 'p> {
         self.out.u8(255);
     }
     /// Đối tượng của mô hình / khối: loại Rust dựng được thì ghi đối tượng hoàn chỉnh, còn lại ghi bản ghi
-    fn ents(&mut self, l: &[Rec<'a>], b: &mut Option<Builder<'a>>, li: usize) {
+    fn ents(&mut self, l: &'a [Rec<'a>], b: &mut Option<Builder<'a>>, li: usize) {
         self.out.u8(3); self.out.u32(l.len() as u32); let pairs = self.pairs;
         for (i, r) in l.iter().enumerate() {
-            if let Some(b) = b { b.at = (li, i); if r.extra.is_empty() && { let it = |r: &Rec<'a>| pairs[r.s..r.e].iter().map(|&(c, v)| (c, Cell::A(v))); let ats: Vec<_> = r.attribs.iter().flatten().chain(r.vertices.iter().flatten()).map(it).collect(); b.emit(r.ty, it(r), &ats, self) } { continue; } }
+            if let Some(b) = b { b.at = (li, i); if { let it = |r: &'a Rec<'a>| pairs[r.s..r.e].iter().chain(r.extra.iter()).map(|&(c, v)| (c, Cell::A(v))); let ats: Vec<_> = r.attribs.iter().flatten().chain(r.vertices.iter().flatten()).map(it).collect(); b.emit(r.ty, it(r), &ats, self) } { continue; } }
             self.rec(r);
         }
     }

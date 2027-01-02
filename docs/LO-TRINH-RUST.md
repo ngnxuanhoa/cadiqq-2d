@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.154), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.155), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -80,6 +80,7 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 **6. Hình học chung.** `E.transform`, `E.bbox`, `E.snapPts`, `E.moveGrip`, `E.hitDist` bị nhiều tệp bọc thêm (`grep -n 'E.transform = ' js/*.js`). Chuyển theo loại đối tượng, không theo hàm. Phép tính vài số cho một đối tượng mà gọi riêng sang Rust có thể chậm hơn: gọi theo lô, hoặc ghi lý do giữ.
 
 **7–10.** Mỗi việc chia theo tệp; mỗi tệp một bản phát hành. Việc 8, 9 phải kiểm AUDIT bằng AutoCAD.
+- `mlineEnts`, `mlineKeep` (`dxf.js`): **đọc** MLINE đã chuyển sang `mln.rs` (1.6.155). Bản JS còn lại vì lúc lưu (`Native.mline`) dùng nó để biết đường đôi có bị sửa không, và để dựng bản ghi mà Rust từ chối (đối tượng ẩn, giá trị hỏng); bỏ được khi hai chỗ này gọi Rust.
 
 **11. GPU.** Làm sau cùng vì cần kho hình học, chữ và kích thước đã ở Rust; khi đó Rust ghi thẳng đỉnh, không phải chép đối tượng. Lời gọi WebGL giữ JavaScript.
 

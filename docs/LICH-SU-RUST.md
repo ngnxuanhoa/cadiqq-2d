@@ -1,4 +1,4 @@
-# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.154)
+# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.155)
 
 Tệp này ghi phần **đã làm**: số đo, cách đối chiếu, ghi chú kỹ thuật. Việc còn lại và mục tiêu hiện nay: [LO-TRINH-RUST.md](LO-TRINH-RUST.md). Chữ "xong" dưới đây là xong phần nóng của giai đoạn đó, không phải đã hết mã tính toán JavaScript.
 
@@ -243,7 +243,7 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
   dùng chung một mã (`Builder::emit`), khác nhau ở cách lấy giá trị (chữ UTF-8 hoặc số).
 - Trường hợp đặc biệt vẫn để JS dựng từ bản ghi nguyên: đối tượng ẩn (mã 60), dữ liệu riêng của CADIQQ (XDATA), chữ dùng kiểu
   nghiêng / soi gương / lộn ngược, elip có tỉ số trục trên 1, giá trị hỏng. (Mặt phẳng nghiêng: Rust dựng từ 1.6.89.) Rust quyết định trước khi ghi byte đầu tiên.
-- Vẫn để JS ở phần 2: MTEXT có nền hoặc nhiều cột, INSERT có thuộc tính / từ điển mở rộng (khối động, XCLIP) / khối vô danh / nhiều hàng cột, HATCH gradient hoặc soi gương. Lượng giác gọi hàm của JS nên trùng từng bit; gốc mẫu tô tách ở JS (`Hatch.splitOrigin`, cần thư viện mẫu).
+- Vẫn để JS ở phần 2: MTEXT có nền hoặc nhiều cột (Rust dựng từ 1.6.155), INSERT có thuộc tính / từ điển mở rộng (khối động, XCLIP) / khối vô danh / nhiều hàng cột, HATCH gradient hoặc soi gương. Lượng giác gọi hàm của JS nên trùng từng bit; gốc mẫu tô tách ở JS (`Hatch.splitOrigin`, cần thư viện mẫu).
 - Vẫn để JS ở phần 3: kích thước tọa độ / góc 3 điểm, chữ kích thước bắt đầu bằng `<>` (nhận dạng dung sai), thuộc tính nhiều dòng hoặc soi gương.
 - Hình khối *D (từ 1.6.89): `dimg::plan` chạy trước khi ghi băng. Khối có nội dung Rust không dựng (chữ kiểu nghiêng, khối phóng lệch, LEADER…) thì ghi đủ và JS gắn như cũ (`attachDimBlock`).
 - `CAD.DXF.parse` / `CAD.DWG.parse` vẫn trả bản ghi như cũ; chỉ `load` xin đối tượng dựng sẵn (`{ ents: true }`). `CAD.DXF.ENT_RS = false` để JS dựng tất cả
@@ -255,3 +255,4 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - Kiểu bảng, nét riêng của ô, Excel (từ 1.6.152): Rust `tbs.rs` (đọc, sửa kiểu bảng), `tbe.rs` (nét của ô, ô nối Excel) và `xlsx.rs` trong `rust/media` (đọc trang tính, định dạng số). JavaScript `js/datalink.js`, `js/ucs.js` giữ phần gắn vào bản vẽ, hộp thoại và phép xoay toạ độ vài số một lần, gọi sang WASM không có lợi.
 - Trường trong ô soạn chữ, PLAN (từ 1.6.153): Rust `forms.rs`, `dxf.rs` ghi, đọc góc xoay màn hình; `ext.rs` (`rust/glkern`) tính khung bao của bản vẽ theo màn hình đã xoay; giá trị trường vẫn tính bằng `fle.rs`. Phần thêm bằng JavaScript (`js/mtedit.js`, `js/view.js`, `js/ui.js`) là ô soạn trên trang, hộp thoại và phép xoay vài điểm mỗi lần, gọi sang WASM không có lợi.
 - Trường trong MLEADER, góc mẫu tô theo UCS, kiểu bảng bỏ hàng (từ 1.6.154): Rust `hat.rs` (`rust/glkern`) so mẫu của mặt cắt với thư viện (góc đã xoay thêm, tỉ số cỡ, gốc lệch) và xoay mẫu, thay hàm `splitOrigin` bằng JavaScript; `tbs.rs` sửa kiểu bảng. JavaScript chỉ gắn trường vào đường dẫn và thêm ô chọn.
+- MTEXT nhiều cột, có nền và MLINE (từ 1.6.155): `ent.rs` đọc cột (dạng nhúng của 2018 và dạng XDATA cũ), nền; `mln.rs` dựng các nét, vùng tô, cung bịt đầu của đường đôi. Trùng bản JavaScript trên 135 bản vẽ thật (113 chữ nhiều cột, 130 chữ có nền, 310 MLINE) và trên đối tượng ngẫu nhiên ở DXF, DWG 2000–2018. Loại này ít trong bản vẽ nên thời gian mở không đổi (2,30 → 2,31 s, 1,02 → 1,04 s). Hình sơ bộ khi đổi layout, thẻ (`partial` trong `js/gl.js`) là JavaScript vì chỉ gồm lời gọi WebGL chép đỉnh đã dựng lên GPU.

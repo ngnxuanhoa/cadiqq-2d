@@ -22,6 +22,7 @@ mod asm;
 mod dxf;
 mod ent;
 mod dimg;
+mod mln; // MLINE
 // dùng chung với glkern
 #[path = "../../glkern/src/geo.rs"]
 #[allow(dead_code, unused_imports)]

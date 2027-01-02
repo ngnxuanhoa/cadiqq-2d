@@ -48,7 +48,7 @@
   let KEYS = null;
   function keysOf(ex) { if (!KEYS) KEYS = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.keys_ptr(), ex.keys_len())).split(','); return KEYS; }
 
-  const ENT = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TEXT', 'ELLIPSE', '3DFACE', 'MTEXT', 'INSERT', 'SPLINE', 'HATCH', 'DIMENSION', 'LEADER', 'ATTDEF']; // loại bản ghi theo số trên băng (ent.rs)
+  const ENT = ['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POINT', 'SOLID', 'TEXT', 'ELLIPSE', '3DFACE', 'MTEXT', 'INSERT', 'SPLINE', 'HATCH', 'DIMENSION', 'LEADER', 'ATTDEF', 'MLINE']; // loại bản ghi theo số trên băng (ent.rs)
   /** Dựng lại giá trị từ băng nhị phân (định dạng: xem Out trong rust/dwgread/src/lib.rs) */
   function decode(buf, keys, cp, ansi) {
     const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength); let p = 0;
@@ -126,6 +126,9 @@
           const ha = dv.getInt32(p, true), va = dv.getInt32(p + 4, true); p += 8; const b = buf[p++], m = { s: '', w, h: th };
           if (b & 1) m.rh = f64(); if (b & 2) m.dir = f64(); if (b & 4) m.ls = f64(); if (b & 8) m.lsf = f64();
           const s = val(), raw = val(); m.s = raw === null ? s : raw;
+          if (b & 64) { const k = buf[p++]; m.bg = { f: f64(), s: f64(), c: f64() }; if (k & 1) m.bg.tc = f64(); if (k & 2) m.bg.tr = f64(); } // nền che
+          const cols = () => { const c = { t: f64(), n: f64(), H: f64(), w: f64(), g: f64(), a: f64(), f: f64(), h: new Array(u32()) }; for (let k = 0; k < c.h.length; k++) c.h[k] = f64(); return c; };
+          if (b & 16) m.col = cols(); if (b & 32) { const c = cols(), hs = new Array(u32()); for (let k = 0; k < hs.length; k++) hs[k] = val(); m._cols = { c, hs }; R.cols = true; } // tệp trước 2018: dxf.js gộp các cột (joinCols)
           o.type = 'text'; o.p = { x, y }; o.h = th; o.rot = rot; o.text = s; o.ha = ha; o.va = va; if (fl & 2048) o.wf = wf; o.mt = m; if (fl & 4096) o.sk = [-1, 0]; break;
         }
         case 10: o.type = 'insert'; o.name = style; o.p = { x: f64(), y: f64() }; o.sx = f64(); o.sy = f64(); o.rot = f64();
@@ -181,6 +184,17 @@
           const d = val(); if (d !== null) L.dst = d; over(L); if (fl & 4096) L._ah = val(); o.type = 'pline'; o.pts = P; o.closed = false; o.ldr = L; break;
         }
         case 15: { const tag = val(), prompt = val(), [g, s, f] = att(); Object.assign(o, g, { type: 'attdef', tag, prompt, def: s }, f); break; }
+        case 16: { // R.ml: các nét của khối ẩn danh (dxf.js đặt tên khối); rust/dwgread/src/mln.rs
+          const P = () => ({ x: f64(), y: f64() }), M = { sc: f64(), just: f64(), oc: f64(), v: null }, S = { n: val() }, b = buf[p++]; if (b & 1) M.flip = true; if (b & 2) S.ds = val(); S.f = f64(); S.c = f64(); if (b & 4) S.tc = f64(); if (b & 8) S.a1 = f64(); if (b & 16) S.a2 = f64();
+          S.els = new Array(u32()); for (let k = 0; k < S.els.length; k++) { const q = S.els[k] = { o: f64(), c: f64(), lt: val() }; if (buf[p++]) q.tc = f64(); }
+          M.v = new Array(u32()); for (let k = 0; k < M.v.length; k++) { const q = M.v[k] = { p: P(), d: P(), m: P(), e: new Array(u32()) }; for (let i = 0; i < q.e.length; i++) { const l = q.e[i] = new Array(u32()); for (let j = 0; j < l.length; j++) l[j] = f64(); } } M.st = S;
+          const E = R.ml = new Array(u32()), L = () => { const l = new Array(u32()); for (let k = 0; k < l.length; k++) l[k] = { x: f64(), y: f64(), b: 0 }; return l; };
+          for (let k = 0; k < E.length; k++) {
+            const c = buf[p++], q = { layer: '0', color: c === 0 ? 'BYBLOCK' : c === 1 ? f64() : rgb(f64()), lt: val(), lw: -2 }, t = buf[p++]; E[k] = q;
+            if (t < 2) { q.type = 'pline'; q.closed = t === 1; q.pts = L(); } else if (t === 2) { q.type = 'line'; q.p1 = P(); q.p2 = P(); } else if (t === 3) { q.type = 'arc'; q.c = P(); q.r = f64(); q.a1 = f64(); q.a2 = f64(); } else { q.type = 'hatch'; q.loops = [L()]; q.pat = 'SOLID'; q.scale = 1; q.ang = 0; }
+          }
+          Object.assign(o, { type: 'insert', name: '', p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 }, M.flip ? null : { mln: M }); break;
+        }
         default: throw new Error('DWGRS: loại đối tượng lạ (' + kind + ')');
       }
       if (zr) { o.zr = zr; if (kind === 8 && fl & 1024) o.zv = [f64(), f64(), f64(), f64()]; else if (zv) o.zv = zv; }
