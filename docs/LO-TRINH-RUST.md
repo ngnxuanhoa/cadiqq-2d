@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.166), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.167), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.166)
+## 2. Hiện trạng (sau 1.6.167)
 
-JavaScript 2802,4 KB, Rust 1822,8 KB (Rust 39,4 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 269 hàm, **416,6 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2795,0 KB, Rust 1840,2 KB (Rust 39,7 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 261 hàm, **406,9 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 
@@ -99,6 +99,8 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 **8. Ràng buộc đổi dạng AutoCAD.** Xong ở 1.6.163 (`acn.rs`): `toNative`, `fromNative`. Tốc độ ngang bản JavaScript (mỗi bản vẽ gọi vài lần, phần lớn thời gian là gói đối tượng), được cái mọi phép đọc, ghi nút nằm chung một chỗ và chịu được nhóm bị cụt. Giữ JavaScript: `fromDim`, `toDim` (đổi lẻ từng kích thước), ký hiệu trên màn hình (`layoutBars`, `draw`).
 
 **9. Đọc, ghi tệp: phần còn lại.** Xong ở 1.6.166, ba bản: `ole.js` ở 1.6.164 (`ole.rs`), `acis.js` ở 1.6.165 (`acis.rs`), `dxf.js` và `dxf2018.js` ở 1.6.166 (`dxg.rs`: hình đường đôi, đa tuyến nghiêng, cao độ đỉnh điều khiển của spline "Fit", chia điểm spline, ghép nút hai mạng ràng buộc). Giữ JavaScript (có ghi lý do ngay trên hàm): các hàm dò bản ghi theo handle, gom mã nhóm của một đối tượng, phát mã nhóm DXF (`mkRef`, `readClips`, `cvEmitIns`, `consGroup`…); chúng không có phần tính đáng kể, chuyển đi chỉ thêm việc gói dữ liệu.
+
+**10. Vùng cắt, đường dẫn, bề dày, layout.** Đang làm. Phần XCLIP (`xclip.js`) xong ở 1.6.167: `clp.rs`. Hỏi từng điểm khi rê chuột (`keeps`, `inPoly`) giữ JavaScript vì mỗi lần chỉ vài đỉnh.
 
 ## 5. Khi nào một mục được ghi là xong
 
