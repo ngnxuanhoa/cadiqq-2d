@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.170), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.171), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.170)
+## 2. Hiện trạng (sau 1.6.171)
 
-JavaScript 2784,2 KB, Rust 1865,3 KB (Rust 40,1 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 250 hàm, **391,0 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2795,2 KB, Rust 1867,2 KB (Rust 40,0 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 251 hàm, **391,6 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 

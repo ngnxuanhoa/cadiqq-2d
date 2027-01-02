@@ -1879,7 +1879,7 @@
     const w = (b.maxx - b.minx) * s, h = (b.maxy - b.miny) * s; const vc = { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 };
     const box = (c) => mk.pline([{ x: c.x - w / 2, y: c.y - h / 2 }, { x: c.x + w / 2, y: c.y - h / 2 }, { x: c.x + w / 2, y: c.y + h / 2 }, { x: c.x - w / 2, y: c.y + h / 2 }], true);
     const c = yield P('Điểm đặt (tâm khung nhìn) trên layout', { preview: (q) => [ghost(box(q))] }); if (!isPt(c)) return;
-    const v = { type: 'vport', p: G.copy(c), w, h, vc, scale: s, locked: false };
+    const v = { type: 'vport', p: G.copy(c), w, h, vc, scale: s, locked: false, ...UC.forVport(d) };
     cad.commit('INSERTVIEW', () => d.add(v));
     cad.print(`Đã đặt khung nhìn ${G.fmt(w, 1)}×${G.fmt(h, 1)} mm, tỉ lệ ${LY.scaleLabel(s)}.`);
   });
@@ -3364,6 +3364,11 @@
     else { cad.commit('PLAN', () => UC.setTwist(d, a)); if (cad.view && cad.view.zoomExtents) cad.view.zoomExtents(); }
     cad.print(CAD.t(`Màn hình xoay ${G.fmt(G.deg(a), 4)}°.`), 'ok');
   });
+  def('UCSVP', [], 'Khung nhìn của layout: 1 giữ UCS riêng, 0 theo UCS của mô hình', function* (cad) {
+    const d = cad.doc, L = d.curLayout(), v = L && (d.activeVp() || [...(cad.selection || [])].map((id) => d.get(id)).find((e) => e && e.type === 'vport')); if (!v) { cad.print('Hãy vào trong khung nhìn hoặc chọn một khung nhìn trước.', 'err'); return; }
+    const k = yield N('UCS của khung nhìn (1 = riêng, 0 = theo mô hình)', { def: v.uv0 ? 0 : 1 }); if (typeof k !== 'number') return; if (k !== 0 && k !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!k === !v.uv0) return;
+    cad.commit('UCSVP', () => UC.setOwn(d, v, !!k)); if (d.vpId) ucsSay(cad, 'ok');
+  });
   def('UCSMAN', ['UC', 'DDUCS'], 'UCS có tên: dùng lại, lưu, xoá, liệt kê', function* (cad) { yield* ucsNamed(cad); });
   def('DIST', ['DI'], 'Đo khoảng cách', function* (cad) {
     const a = yield P('Điểm thứ nhất:'); if (!isPt(a)) return;
@@ -3435,8 +3440,9 @@
   const viewGo = (cad, v) => {
     const d = cad.doc, V = CAD.Views; if (!V.flat(v)) { cad.print(CAD.t(`Khung nhìn "${v.n}" nhìn theo hướng 3D: bản vẽ 2D không mở được.`), 'err'); return false; }
     if (v.ps) { if (!d.layouts.length) { cad.print('Khung nhìn của tờ giấy: bản vẽ chưa có layout.', 'err'); return false; } if (!d.curLayout()) cad.setSpace(d.layouts[0].name); else if (d.vpId && cad.exitVport) cad.exitVport(); } else if (d.curLayout() && !d.vpId) cad.setSpace('MODEL');
-    if (v.ps || d.vpId || d.edit) { cad.view.zoomBox(V.world(V.frame(v)), 0); return true; }
-    if (Math.abs(Math.sin(((v.tw || 0) - UC.twist(d)) / 2)) > 1e-9) cad.commit('VIEW', () => UC.setTwist(d, v.tw || 0)); // khung nhìn xoay: xoay màn hình như lúc lưu
+    const uc = v.uc && !(d.edit && d.edit.kind === 'BEDIT') && !UC.is(d, v.uc) ? v.uc : null, useU = () => { if (uc) UC.set(d, uc.c.slice(), UC.find(d, uc.n) ? uc.n : ''); }; // UCS lưu kèm khung nhìn
+    if (v.ps || d.vpId || d.edit) { if (uc) cad.commit('VIEW', useU); cad.view.zoomBox(V.world(V.frame(v)), 0); return true; }
+    if (uc || Math.abs(Math.sin(((v.tw || 0) - UC.twist(d)) / 2)) > 1e-9) cad.commit('VIEW', () => { UC.setTwist(d, v.tw || 0); useU(); }); // khung nhìn xoay: xoay màn hình như lúc lưu
     const t = v.tg || { x: 0, y: 0 }, q = G.rot(t, { x: 0, y: 0 }, v.tw || 0), x = v.c.x + q.x, y = v.c.y + q.y; cad.view.zoomBox({ minx: x - v.w / 2, maxx: x + v.w / 2, miny: y - v.h / 2, maxy: y + v.h / 2 }, 0, true); return true;
   };
   def('VIEW', ['V', 'NAMEDVIEWS', 'KHUNGNHIN'], 'Khung nhìn đặt tên: lưu, mở lại, đổi tên, xoá; dùng làm vùng in', function* (cad) { if (cad.ui && cad.ui.viewManager) cad.ui.viewManager(); });
@@ -3729,7 +3735,7 @@
   def('PLOT', ['PRINT'], 'In bản vẽ', function* (cad) { cad.plot(); });
   def('PREVIEW', ['PRE'], 'Xem trước bản in', function* (cad) {
     if (!cad.ui || !cad.ui.plotPreview) return; const cfg = cad.plotCfg();
-    (cfg.ctb && cfg.pf & 32 ? cad.plotTable(cfg.ctb) : Promise.resolve(null)).then((T) => { const pg = cad.plotPage(cfg, T); if (!pg) { cad.print('Không có gì để in.', 'err'); return; } cad.ui.plotPreview(pg, { cfg, back: (w) => { if (w === 'plot') cad.plotRun(cfg); else if (w === 'setup') cad.ui.plotDialog(); } }); });
+    Promise.all([cfg.ctb && cfg.pf & 32 ? cad.plotTable(cfg.ctb) : null, cad.plotReal(cfg)]).then(([T]) => { const pg = cad.plotPage(cfg, T); if (!pg) { cad.print('Không có gì để in.', 'err'); return; } cad.ui.plotPreview(pg, { cfg, back: (w) => { if (w === 'plot') cad.plotRun(cfg); else if (w === 'setup') cad.ui.plotDialog(); } }); });
   });
   def('STYLESMANAGER', ['CTB', 'STB', 'BANGNETIN'], 'Quản lý bảng kiểu nét in (.ctb, .stb): tạo, sửa, nhập, xuất', function* (cad) { if (cad.ui && cad.ui.ctbManager) cad.ui.ctbManager(); });
   /** Đặt kiểu nét in theo tên cho đối tượng (hoặc layer): tên, 'BYBLOCK', '' | 'BYLAYER' */

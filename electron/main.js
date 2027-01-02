@@ -451,6 +451,11 @@ ipcMain.handle('printers', async (e) => {
   try { const list = await e.sender.getPrintersAsync(); return list.map((p) => ({ name: p.name, label: p.displayName || p.name, isDefault: !!p.isDefault })); }
   catch (err) { return []; }
 });
+/** Lề thật của máy in cho một khổ giấy (electron/printcaps.js); máy mặc định: tìm tên trước để nhớ đúng máy */
+ipcMain.handle('printer-caps', async (e, name, w, h) => {
+  let n = String(name || ''); if (!n) { try { n = ((await e.sender.getPrintersAsync()).find((p) => p.isDefault) || {}).name || ''; } catch (err) { /* hỏi máy mặc định của Windows */ } }
+  return require('./printcaps').query(n, w, h);
+});
 ipcMain.handle('print-html', async (_e, o) => {
   const tmp = path.join(os.tmpdir(), `cadiqq-print-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.html`);
   const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });

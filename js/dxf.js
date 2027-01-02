@@ -336,6 +336,8 @@
         const xd = xdata(rec, 'CADIQQ'); let j = null; if (xd) { try { j = JSON.parse(xd); } catch (err) { j = null; } }
         if (id === 1 || (j && j.t === 'layout')) { ctx.paperVp = { w: wd, h: ht, j }; return []; }
         if (!(wd > 0 && ht > 0)) return []; if (KP && KP.vs.size) { const n = KP.vs.get(String(gv(rec, 348, '')).trim().toUpperCase()); if (n) o.vs = n; }
+        { const own = gv(rec, 110) != null, q = own ? CAD.Keep.ucsOf((c) => gv(rec, c), KP && KP.uc) : j && j.uc && Array.isArray(j.uc.c) && j.uc.c.length === 11 && j.uc.c.every(Number.isFinite) ? { n: String(j.uc.n || ''), c: j.uc.c } : null; // UCS riêng của khung nhìn; R12: ở dữ liệu của CADIQQ
+          if (q && (q.n || CAD.Keep.ucs9(q.c).some((x, i) => +x !== (i === 3 || i === 7 ? 1 : 0)))) o.uc = q; if (own ? pi(gv(rec, 71, '1')) === 0 : j && j.uv0) o.uv0 = 1; }
         if (j && j.t === 'vport') { return [Object.assign(o, { type: 'vport', p: c, w: wd, h: ht, vc: j.vc, scale: j.scale, locked: false }, j.cut && j.cut.w > 0 ? { cut: { w: +j.cut.w, h: +j.cut.h } } : {},
           Array.isArray(j.clip) && j.clip.length >= 3 ? { clip: j.clip.map((q) => ({ x: +q.x, y: +q.y })) } : {}, j.twist ? { twist: +j.twist } : {}, Array.isArray(j.frz) && j.frz.length ? { frz: j.frz.map(String) } : {}, j.lov && typeof j.lov === 'object' && !Array.isArray(j.lov) ? { lov: j.lov } : {})]; }
         let vh = gn(rec, 45, 0), vc = pt(rec, 12);
@@ -1674,7 +1676,7 @@
     }
     // Không gian giấy → layout
     { const ms = r.layoutObjs.find((x) => x.tab !== -1 && /^MODEL$/i.test(x.name)), S = PS.from(ms); let q = plotOf(ms); if (!PS.blank(S) && S.w > 0 && S.h > 0 && !(S.dev === PS.NONE && S.t === 0 && !S.n)) q = Object.assign(q || {}, { plot: PS.strip(S) }); if (q) doc.msPlot = q; else delete doc.msPlot; }
-    CAD.Views.load(doc, r.tblObjs); // khung nhìn đặt tên
+    CAD.Views.load(doc, r.tblObjs, KP.uc); // khung nhìn đặt tên
     { const N = r.layoutObjs.filter((x) => x.tab === -1).map((x) => PS.from(x)).filter((S) => S && S.n); if (N.length) doc.pageSetups = N; else delete doc.pageSetups; } // thiết lập trang có tên
     const makeLayout = (recs, name, size, lo) => {
       const ents = [], inv = [];
@@ -2021,7 +2023,7 @@
           w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240));
           break;
         }
-        case 'vport': { const clip = CAD.Layout.vportClip(e); writeVport(e, ++vpId, e.p, e.w, e.h, e.vc, e.h / e.scale, Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, CAD.Layout.vportCut(e) && !clip ? { cut: e.cut } : {}, clip ? { clip } : {}, e.twist ? { twist: e.twist } : {}, e.frz && e.frz.length ? { frz: e.frz } : {}, e.lov && Object.keys(e.lov).length ? { lov: e.lov } : {})); break; }
+        case 'vport': { const clip = CAD.Layout.vportClip(e); writeVport(e, ++vpId, e.p, e.w, e.h, e.vc, e.h / e.scale, Object.assign({ t: 'vport', vc: e.vc, scale: e.scale }, CAD.Layout.vportCut(e) && !clip ? { cut: e.cut } : {}, clip ? { clip } : {}, e.twist ? { twist: e.twist } : {}, e.uc ? { uc: e.uc } : {}, e.uv0 ? { uv0: 1 } : {}, e.frz && e.frz.length ? { frz: e.frz } : {}, e.lov && Object.keys(e.lov).length ? { lov: e.lov } : {})); break; }
         case 'tblock': {
           const bname = anonX('*X');
           dimBlocks.push({ name: bname, ents: E.explode(e, doc).map((x) => Object.assign(x, { layer: '0', color: 'BYBLOCK' })), keepColor: true });

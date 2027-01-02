@@ -414,7 +414,7 @@
       const papers = Object.entries(LY.PAPERS).map(([k, [w, hh]]) => [k, `${k} (${w}×${hh} mm)`]);
       // máy in: danh sách lấy từ Windows (bất đồng bộ)
       const pr = h('select'); pr.append(h('option', { value: '' }, 'Máy in mặc định của Windows'), h('option', { value: '#PDF' }, 'Lưu ra file PDF'));
-      pr.value = cfg.printer || ''; pr.addEventListener('change', () => { cfg.printer = pr.value; });
+      pr.value = cfg.printer || ''; pr.addEventListener('change', () => { cfg.printer = pr.value; info(); });
       if (nat && nat.printers) nat.printers().then((list) => {
         for (const p of list) pr.append(h('option', { value: p.name, 'data-noi18n': true }, p.label + (p.isDefault ? ' ✓' : '')));
         if (cfg.printer) { if (![...pr.options].some((o) => o.value === cfg.printer)) pr.append(h('option', { value: cfg.printer, 'data-noi18n': true }, `${cfg.printer} (${CAD.t('không có trên máy')})`)); pr.value = cfg.printer; }
@@ -451,18 +451,21 @@
       const cen = h('input', { type: 'checkbox' }); cen.checked = cfg.center !== false; const flip = h('input', { type: 'checkbox' }); flip.checked = !!cfg.flip; flip.addEventListener('change', () => { cfg.flip = flip.checked; });
       const off = ['ox', 'oy'].map((k) => { const x = h('input', { type: 'number', step: 'any', value: cfg[k] || 0, style: 'width:70px' }); x.addEventListener('input', () => { const v = parseFloat(x.value); cfg[k] = isFinite(v) ? v : 0; }); return x; });
       const syncC = () => { cfg.center = cen.checked; off.forEach((x) => { x.disabled = cen.checked; }); }; cen.addEventListener('change', syncC); syncC(); const scF = fld('Tỉ lệ in (1 đơn vị = 1 mm)', scale), offB = h('div', {}, h('label', { class: 'chk' }, cen, 'Canh giữa trang'), h('div', { class: 'optRow' }, h('label', {}, 'Dời gốc in X, Y (mm)'), ...off)); if (cfg.area === 'layout') { scF.style.visibility = 'hidden'; offB.style.display = 'none'; }
-      const preview = async () => { const T = cfg.ctb && cfg.pf & 32 ? await app.plotTable(cfg.ctb) : null, pg = app.plotPage(cfg, T); if (!pg) { app.print('Không có gì để in.', 'err'); return; } if (close) close(); this.plotPreview(pg, { cfg, back: (w) => { if (w === 'plot') app.plotRun(cfg); else this.plotDialog(); } }); };
+      const preview = async () => { await app.plotReal(cfg); const T = cfg.ctb && cfg.pf & 32 ? await app.plotTable(cfg.ctb) : null, pg = app.plotPage(cfg, T); if (!pg) { app.print('Không có gì để in.', 'err'); return; } if (close) close(); this.plotPreview(pg, { cfg, back: (w) => { if (w === 'plot') app.plotRun(cfg); else this.plotDialog(); } }); };
       const winBtn = h('button', { class: 'btn' }, 'Chọn cửa sổ <');
-      const note = h('p', { class: 'muted', style: 'font-size:11px;margin:6px 0 0' });
-      let close = null;
+      const note = h('p', { class: 'muted', style: 'font-size:11px;margin:6px 0 0' }), note2 = h('p', { class: 'muted', style: 'font-size:11px;margin:2px 0 0;min-height:15px' });
+      let close = null, asked = '';
+      // lề thật của máy in: hỏi khi đổi máy, khổ giấy
+      const real = () => { const k = [cfg.printer || '', ...app.plotSize(cfg, L)].join('|'); if (k === asked) return; asked = k; delete cfg.rc; note2.textContent = ''; app.plotReal(cfg, L).then((C) => { if (k !== asked || !C) return; const [w, hh] = app.plotSize(cfg, L);
+        note2.textContent = C.miss ? CAD.t('Máy in không có khổ giấy này: bản in có thể bị cắt hoặc ra khổ khác.') : CAD.t(`Lề máy in (trái, dưới, phải, trên): ${PS.realM(C, w > hh, false).map((v) => G.fmt(v, 1)).join(' / ')} mm; phần hình nằm trong lề không in ra.`); info(); }); };
       const pickWin = () => { if (close) close(); app._plotPrinter = cfg.printer; app.runCommand('PLOTWINDOW'); };
       winBtn.addEventListener('click', pickWin);
-      const info = () => {
+      const info = () => { real();
         if (L && cfg.area === 'layout') { note.textContent = cfg.paper === 'layout' ? CAD.t(`In đúng khổ layout ${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm, tỉ lệ 1:1.`) : CAD.t('Layout được thu/phóng cho vừa khổ giấy đã chọn.'); return; }
         const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'view' ? PS.area(d, L, { t: 3, vw: cfg.view }) : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' ? PS.area(d, L, { t: 1 }) : app.view.frameBox();
-        const [a, c] = L && cfg.paper === 'layout' ? [cfg.pw || L.w, cfg.ph || L.h] : cfg.paper === 'setup' ? [cfg.pw, cfg.ph] : LY.PAPERS[cfg.paper] || LY.PAPERS.A3; const pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c), ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
+        const [pw, ph] = app.plotSize(cfg, L);
         if (!G.bboxValid(box)) { note.textContent = CAD.t('Không có gì để in.'); return; }
-        const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const M = cfg.m || [5, 5, 5, 5], fit = Math.min((pw - M[0] - M[2]) / bw, (ph - M[1] - M[3]) / bh);
+        const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const M = cfg.rc && cfg.rc.m ? PS.realM(cfg.rc, pw > ph, cfg.flip) : cfg.m || [5, 5, 5, 5], fit = Math.min((pw - M[0] - M[2]) / bw, (ph - M[1] - M[3]) / bh);
         const s = cfg.scale === 'fit' ? fit : LY.parseScale(cfg.scale) || fit;
         note.textContent = CAD.t(`Khổ ${G.fmt(pw, 0)}×${G.fmt(ph, 0)} mm; hình in ${G.fmt(bw * s, 0)}×${G.fmt(bh * s, 0)} mm, tỉ lệ ${LY.scaleLabel(s)}${bw * s > pw + 0.5 || bh * s > ph + 0.5 ? ' — lớn hơn khổ giấy, phần thừa bị cắt' : ''}.`);
       };
@@ -475,7 +478,7 @@
           scF, fld('Bảng kiểu nét in (CTB)', h('span', { style: 'display:flex;gap:5px' }, st, edB))),
         h('div', { class: 'grid2', style: 'margin-top:6px' }, h('div', {}, lSt, lLw, L ? lSc : null, h('label', { class: 'chk' }, mono, 'In đen trắng'), h('label', { class: 'chk' }, trc, 'In độ trong suốt')),
           h('div', {}, offB, h('label', { class: 'chk' }, flip, 'In lộn ngược'))),
-        note);
+        note, note2);
       info();
       close = this.modal(L ? `In — ${L.name}` : 'In — Model', body, [
         ['Huỷ'],
@@ -920,6 +923,8 @@
           const clp = LY.vportClip(e);
           num('Rộng (mm)', () => e.w, (v) => { if (v > 0) e.w = v; }, !!clp); num('Cao (mm)', () => e.h, (v) => { if (v > 0) e.h = v; }, !!clp);
           num('Góc xoay hình (°)', () => +G.deg(LY.twistOf(e)).toFixed(6), (v) => { const c = LY.paperToModel(e, e.p); const t = G.normAng(G.rad(v)); if (Math.abs(t) < 1e-12 || Math.abs(t - G.TAU) < 1e-12) delete e.twist; else e.twist = t; e.vc = c; });
+          { const UC = CAD.UCS, s = h('select', { title: 'UCS dùng khi sửa bên trong khung nhìn này' }, h('option', { value: '' }, 'Theo mô hình'), ...UC.opts(d, e.uc).map(([k, l]) => h('option', { value: k, 'data-noi18n': true }, l))); s.value = e.uv0 ? '' : UC.keyOf(d, e.uc);
+            s.addEventListener('change', () => { if (s.value === 'S' && !e.uv0) return; app.commit('UCSVP', () => { if (!s.value) { e.uv0 = 1; return; } delete e.uv0; if (s.value === 'S') return; const q = UC.ofKey(d, s.value); if (UC.isWorld(q) && !q.n) delete e.uc; else e.uc = q; }); }); row('UCS', s); }
           if (clp) row('Đường cắt', h('div', { style: 'display:flex;gap:4px;align-items:center' }, h('span', {}, CAD.t(`Đa giác ${clp.length} đỉnh`)),
             h('button', { class: 'btn', onclick: () => { app.selection.clear(); app.selection.add(e.id); app.runScript('VPCLIP\nDelete\n'); } }, 'Bỏ cắt')));
           { // layer đóng băng riêng trong khung nhìn này (VPLAYER)

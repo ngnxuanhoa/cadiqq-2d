@@ -218,7 +218,7 @@
     const w = r.maxx - r.minx, h = r.maxy - r.miny; const mb = doc.modelExtents();
     const s = scale || fitScale(mb, w, h);
     const vc = G.bboxValid(mb) ? { x: (mb.minx + mb.maxx) / 2, y: (mb.miny + mb.maxy) / 2 } : { x: w / 2 / s, y: h / 2 / s };
-    return { type: 'vport', p: { x: (r.minx + r.maxx) / 2, y: (r.miny + r.maxy) / 2 }, w, h, vc, scale: s, locked: false };
+    return { type: 'vport', p: { x: (r.minx + r.maxx) / 2, y: (r.miny + r.maxy) / 2 }, w, h, vc, scale: s, locked: false, ...(CAD.UCS ? CAD.UCS.forVport(doc) : {}) };
   }
 
   /** Tạo layout mới (khổ giấy + khung tên + 1 khung nhìn) */

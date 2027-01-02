@@ -5287,7 +5287,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     const OLD = oldDxf(), P = (x, y) => ({ x, y }); let sd = 86; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), pick = (L) => L[ri(L.length)], on = (p) => rnd() < p, R = (a) => (rnd() - 0.5) * a, pt = () => P(R(500), R(500));
     const seen = new Set(); let bad = 0, why = '', n = 0; const poly = (k, r) => { const c = pt(); return Array.from({ length: k }, (_, i) => P(c.x + r * Math.cos(i * 6.28 / k), c.y + r * Math.sin(i * 6.28 / k))); };
     const cmp = (d, t) => {
-      let a, b; try { a = OLD.save2018(d, { noRS: true }); } catch (z) { a = 'LỖI ' + z.message; } try { b = CAD.DXF.save2018(d); } catch (z) { b = 'lỗi ' + z.message; } n++;
+      let a, b; try { a = OLD.save2018(d, { noRS: true }).replace(/(\r\n112\r\n0\.0\r\n122\r\n)0\.0(\r\n132\r\n0\.0\r\n 79\r\n)/g, '$11.0$2'); /* trước 1.6.171 trục Y của UCS trong VIEWPORT ghi sai là (0, 0, 0) */ } catch (z) { a = 'LỖI ' + z.message; } try { b = CAD.DXF.save2018(d); } catch (z) { b = 'lỗi ' + z.message; } n++;
       if (a !== b || a.startsWith('LỖI')) { bad++; let i = 0; while (i < a.length && a[i] === b[i]) i++; why = why || JSON.stringify([t, i, a.slice(Math.max(0, i - 80), i + 60), b.slice(Math.max(0, i - 10), i + 60)]); }
       for (const m of b.matchAll(/\r\n {2}0\r\n([A-Z0-9_]+)(?=\r\n)/g)) seen.add(m[1]); return b;
     };
@@ -7990,6 +7990,44 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const e = d.model.find((x) => x.type === 'circle' && g.fineOf.get(x)); d.touch(e); e.r = 7; d.emit('change'); g.sync(d, d.model, 40, true); const back = !g.fineOf.has(e); g.refine(d, d.model, 40, vb); ok(back && J(at(e)) === J(want(e, 120)), 'sửa đối tượng rồi: chia lại theo hình mới'); }
     { const keep = J(d.model.map((e) => g.zOf.get(e))), pt = g.patch, T0 = ctx.setTimeout, T1 = ctx.clearTimeout; ctx.setTimeout = () => 1; ctx.clearTimeout = () => {}; g.patch = function (D, X, C) { for (const e of C) this.zOf.delete(e); return false; }; g.refine(d, d.model, 900, { minx: 400, miny: 400, maxx: 500, maxy: 500 }); g.patch = pt; ok(J(d.model.map((e) => g.zOf.get(e))) === keep && !!g._job, 'không chia lại được: giữ nguyên sổ, hẹn dựng lại ngầm'); g.cancelJob(); ctx.setTimeout = T0; ctx.clearTimeout = T1; if (!T0) delete ctx.setTimeout; if (!T1) delete ctx.clearTimeout; }
     g.release(); ok(g.fineOf.size === 0 && g.fineAt.size === 0, 'bỏ bộ đệm: bỏ luôn sổ chia lại'); CAD.curDoc = D0;
+  }
+  // 1.6.171: UCS gắn với khung nhìn, lề thật của máy in
+  {
+    console.log('— 1.6.171: UCS theo khung nhìn, lề thật của máy in');
+    const UC = CAD.UCS, V = CAD.Views, PS = CAD.PageSetup, near = (a, b, e = 1e-9) => Math.abs(a - b) < e, enc8 = (x) => (typeof x === 'string' ? new TextEncoder().encode(x) : x), mk = (x, y, a) => UC.make({ x, y }, a, 0);
+    { // mỗi khung nhìn của layout một UCS, như AutoCAD 2026 (UCSVP = 1)
+      const d = new CAD.Doc(); CAD.curDoc = d; ctx.CAD.curDoc = d; d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 60 }, layer: '0' }); UC.set(d, mk(10, 20, 0.5), ''); UC.save(d, 'U1');
+      d.layouts.push({ name: 'L1', paper: 'A3', orient: 'L', w: 420, h: 297, ents: [] }); d.setSpace('L1');
+      const box = (x, o) => Object.assign({ type: 'vport', layer: '0', p: { x, y: 100 }, w: 80, h: 80, vc: { x: 50, y: 30 }, scale: 1, locked: false }, o), a = d.add(box(60, UC.forVport(d))), b = d.add(box(160)), c = d.add(box(260, { uv0: 1 })), id = (e) => (typeof e === 'object' ? e.id : e), E3 = () => d.curLayout().ents.filter((e) => e.type === 'vport');
+      ok(E3()[0].uc.n === 'U1' && UC.cur(d).w, 'khung nhìn mới nhận UCS của mô hình, tờ giấy giữ hệ riêng');
+      const at = (i) => { d.setVport(E3()[i].id); return UC.cur(d); };
+      ok(near(at(0).a, 0.5) && at(1).w && near(at(2).a, 0.5), 'vào khung nhìn: dùng UCS của nó; UCSVP = 0 theo mô hình');
+      at(1); UC.set(d, mk(1, 2, 1.25), ''); ok(near(UC.cur(d).a, 1.25) && near(at(0).a, 0.5) && near(at(2).a, 0.5), 'đổi UCS trong một khung nhìn: khung nhìn khác và mô hình giữ nguyên');
+      at(1); ok(UC.hasPrev(d) && UC.prev(d) && UC.cur(d).w, 'UCS trước đó tính riêng từng khung nhìn'); UC.set(d, mk(1, 2, 1.25), ''); at(0); ok(!UC.hasPrev(d), 'khung nhìn khác không có UCS trước đó');
+      UC.setOwn(d, E3()[2], true); ok(!E3()[2].uv0 && E3()[2].uc.n === 'U1' && near(at(2).a, 0.5), 'bật UCSVP: giữ UCS đang dùng'); UC.setOwn(d, E3()[2], false); delete E3()[2].uc;
+      d.setSpace('MODEL'); ok(near(UC.cur(d).a, 0.5), 'về mô hình: UCS của mô hình');
+      // khung nhìn đặt tên
+      V.save(d, 'V1', { minx: 0, miny: 0, maxx: 100, maxy: 60 }, false); UC.world(d); V.save(d, 'VW', { minx: 0, miny: 0, maxx: 50, maxy: 30 }, false); V.save(d, 'V0', { minx: 0, miny: 0, maxx: 50, maxy: 30 }, false); V.setUcs(d, 'V0', null);
+      const cad = { doc: d, commit: (n, f) => f(), print() {}, view: { zoomBox() {} } }, go = (n) => { CAD.Commands.viewGo(cad, V.find(d, n)); return UC.raw(d); };
+      ok(go('V1').n === 'U1' && near(UC.cur(d).a, 0.5), 'mở khung nhìn đặt tên: dùng lại UCS lưu kèm'); ok(go('V0').n === 'U1', 'khung nhìn không gắn UCS: giữ UCS đang dùng'); ok(go('VW') && UC.cur(d).w, 'khung nhìn lưu ở hệ gốc: về World'); go('V1');
+      const S = (q) => JSON.stringify([q.layouts[0].ents.filter((e) => e.type === 'vport').map((e) => [e.uc, e.uv0]), (q.views || []).map((v) => [v.n, v.uc])], (k, x) => (typeof x === 'number' ? +x.toFixed(9) : x)), w = S(d); let bad = '';
+      for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032', 'R2000', 'R2004', 'R2007', 'R2010', 'R2013', 'R2018']) { const q = new CAD.Doc(); CAD.DXF.load(q, v[0] === 'A' ? new Uint8Array(CAD.DWG.write(d, { version: v })) : enc8(CAD.DXF.save(d, { version: v }))); if (S(q) !== w) bad += v + ' ' + S(q).slice(0, 200); }
+      ok(!bad, 'UCS của khung nhìn, khung nhìn đặt tên: ghi rồi đọc lại đủ ở 12 đời DWG, DXF ' + bad);
+      const r = new CAD.Doc(); CAD.DXF.load(r, enc8(CAD.DXF.save(d, { version: 'R12' }))); ok(JSON.parse(S(r))[0].join('|') === JSON.parse(w)[0].join('|'), 'DXF R12: giữ UCS của khung nhìn layout'); CAD.curDoc = d;
+      UC.drop(d, 'u1'); ok(V.find(d, 'V1').uc.n === '' && d.layouts[0].ents.find((e) => e.uc).uc.n === '' && near(UC.cur(d).a, 0.5), 'xoá tên UCS: khung nhìn giữ toạ độ, bỏ tên');
+      ok(/VIEWPORT[\s\S]*?\r\n112\r\n0\.0\r\n122\r\n1\.0\r\n/.test(CAD.DXF.save(d, { version: 'R2018' })), 'VIEWPORT ghi trục Y của UCS là (0, 1, 0)');
+    }
+    { // lề thật của máy in
+      const C0 = require('../electron/printcaps'), B = (s) => Buffer.from(s, 'utf8').toString('base64'), A4 = C0.parse(JSON.stringify({ a: [[16.66667, 16.66667, 793.3333, 1135.667], [16.66667, 16.66667, 1135.667, 793.3333]], n: B('A4') }), 210, 297);
+      ok(A4.n === 'A4' && A4.m.join() === '4.23,4.31,4.26,4.23' && A4.ml.join() === '4.23,4.26,4.31,4.23', 'câu trả lời của trình điều khiển → lề trái, dưới, phải, trên (mm)');
+      const X = C0.parse(JSON.stringify({ a: [[10, 20, 700, 1000], [30, 40, 1000, 700]], n: '' }), 210, 297); ok(X.m.join() === '2.54,37.92,29.66,5.08' && X.ml.join() === '7.62,22.04,35.38,10.16', 'lề lệch nhau: đúng cạnh khi giấy đứng, ngang');
+      ok(C0.parse('{"miss":1}', 841, 1189).miss && C0.parse('{"err":1}', 210, 297) === null && C0.parse('rác', 210, 297) === null && C0.parse('{"a":[[0,0,0,0],[0,0,0,0]]}', 210, 297) === null, 'máy không có khổ đó, trả lời hỏng: không đoán lề');
+      ok(PS.realM(X, false, false).join() === X.m.join() && PS.realM(X, true, true).join() === '35.38,10.16,7.62,22.04', 'in lộn ngược: lề đổi bên');
+      const d = new CAD.Doc(); CAD.curDoc = d; d.layouts.push({ name: 'L1', paper: 'A4', orient: 'L', w: 297, h: 210, ents: [] }); const L = d.layouts[0], S = PS.of(d, L); PS.setDevice(S, 'May in'); ok(PS.useCaps(S, X) && !PS.useCaps(S, X), 'nhận lề thật một lần, lề không đổi thì thôi');
+      PS.put(d, L, S); ok(S.m.join() === X.m.join() && !L.sx && !L.sy && L.w === 297 && L.h === 210, 'in theo layout: nhận lề thật mà tờ giấy đứng yên'); ok(PS.toCfg(d, L, PS.of(d, L)).ox === 0, 'đổi sang in cửa sổ: gốc in tính từ góc vùng in được');
+      PS.setOrient(S, 'P', false); PS.put(d, L, S); ok(!L.sx && !L.sy && L.w === 210, 'đổi hướng giấy: tờ giấy vẫn ở gốc toạ độ'); PS.setDevice(S, PS.PDF); PS.put(d, L, S); ok(S.m.every((v) => v === 0) && PS.offset(S).x === 0 && !L.sx, 'chuyển sang PDF: bỏ lề của máy in');
+      const A3 = PS.of(d, null); PS.setDevice(A3, 'May in'); ok(!PS.useCaps(A3, X) && PS.useCaps(A3, Object.assign({}, X, { w: 297, h: 420 })), 'lề của khổ giấy khác không dùng');
+    }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

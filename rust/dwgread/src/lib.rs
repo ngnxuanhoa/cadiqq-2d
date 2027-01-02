@@ -912,7 +912,7 @@ enum Spec {
     None,
     Style,
     Owned(i64),
-    Viewport(i64),
+    Viewport(i64), View(bool),
     BlockHeader { n_owned: i64, xref: bool, overlaid: bool, n_ins: i64 },
     Layer,
     BlockControl(i64),
@@ -995,6 +995,11 @@ fn bg_color(c: &Obj, g: &mut Vec<Val>) {
 }
 /// Chỉ số màu ACI của một CMC (K::idx)
 fn gnum_obj(c: &Obj) -> f64 { for (k, v) in c { if *k == K::idx { if let Val::N(x) = v { return *x; } } } 0.0 }
+/// UCS gắn với khung nhìn: gốc, trục X, trục Y, cao độ, hướng chuẩn → (mã DXF, giá trị)
+fn ucs_dv(r: &mut Bits) -> Vec<(f64, f64)> {
+    let mut u = Vec::with_capacity(11); for i in 0..3 { for (k, x) in r.bd3().iter().enumerate() { u.push(((110 + i + 10 * k) as f64, *x)); } }
+    let e = r.bd(); let t = r.bs(); u.push((146.0, e)); u.push((79.0, t as f64)); for q in u.iter_mut() { if !q.1.is_finite() { q.1 = 0.0; } } u
+}
 fn table_common(r: &mut Bits, o: &mut Obj) {
     let t = r.t(); set(o, K::name, Val::S(t));
     if r.ver >= R2007 { r.b(); r.b(); } else { r.b(); r.bs(); r.b(); }
@@ -1285,6 +1290,8 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             if v >= R2007 { r.bs(); }
             let nfrz = r.bl(); set(o, K::nfrz, n(nfrz));
             set(o, K::status, n(r.bl()));
+            r.t(); r.rc(); r.b(); let own = r.b(); let u = ucs_dv(r); // UCS riêng của khung nhìn
+            if own == 0 || u[..9].iter().zip([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]).any(|(a, b)| a.1 != b) { let mut dv = vec![n(71.0), n(own as f64)]; dv.extend(u.iter().flat_map(|&(c, x)| [n(c), n(x)])); set(o, K::dv, Val::A(dv)); }
             Spec::Viewport(nfrz as i64)
         }
         "LWPOLYLINE" => {
@@ -1383,9 +1390,10 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             table_common(r, o); if v < R2000 { return Ok(Spec::None); }
             let (h, w) = (r.bd(), r.bd()); let c = r.rd2(); let t = r.bd3(); let d = r.bd3(); let tw = r.bd(); let (l, f, b) = (r.bd(), r.bd(), r.bd());
             let m = r.b() | r.b() << 1 | r.b() << 2 | if r.b() == 0 { 16 } else { 0 }; let rm = r.rc();
-            if v >= R2007 { r.b(); r.rc(); r.bd(); r.bd(); r.cmc(); } let ps = r.b();
+            if v >= R2007 { r.b(); r.rc(); r.bd(); r.bd(); r.cmc(); } let ps = r.b(); let uc = if r.b() != 0 { ucs_dv(r) } else { Vec::new() }; let has = !uc.is_empty();
             let dv = [(70, ps as f64), (40, h), (10, c[0]), (20, c[1]), (41, w), (11, d[0]), (21, d[1]), (31, d[2]), (12, t[0]), (22, t[1]), (32, t[2]), (42, l), (43, f), (44, b), (50, tw.to_degrees()), (71, m as f64), (281, rm as f64)];
-            set(o, K::dv, Val::A(dv.iter().flat_map(|&(c, x)| [n(c as f64), n(if x.is_finite() { x } else { 0.0 })]).collect())); Spec::None
+            let mut dv: Vec<Val> = dv.iter().flat_map(|&(c, x)| [n(c as f64), n(if x.is_finite() { x } else { 0.0 })]).collect(); if has { dv.extend([n(72.0), n(1.0)]); dv.extend(uc.iter().flat_map(|&(c, x)| [n(c), n(x)])); }
+            set(o, K::dv, Val::A(dv)); Spec::View(has)
         }
         "VPORT" => { // màn hình mô hình: hướng nhìn và góc xoay (lệnh PLAN); thứ tự như bộ ghi dwgw
             table_common(r, o); if v < R2000 { return Ok(Spec::None); }
@@ -1725,7 +1733,8 @@ fn read_object(u: &[u8], ver: u32, classes: &HashMap<i32, String>, kinds: &[Opti
             else { let f = hr.h(); set(&mut o, K::first, n(f)); let l = hr.h(); set(&mut o, K::last, n(l)); }
             let s = hr.h(); set(&mut o, K::seqend, n(s));
         }
-        Some(Spec::Viewport(nf)) => { let a = hr.list(nf, 10_000); set(&mut o, K::frz, a); let c = hr.h(); set(&mut o, K::clip, n(c)); if ver >= R2007 { hr.h(); hr.h(); hr.h(); set(&mut o, K::vsH, n(hr.h())); } }
+        Some(Spec::Viewport(nf)) => { let a = hr.list(nf, 10_000); set(&mut o, K::frz, a); let c = hr.h(); set(&mut o, K::clip, n(c)); if ver < R2004 { hr.h(); } let u = hr.h(); if o.iter().any(|q| q.0 == K::dv) { set(&mut o, K::hs, Val::A(vec![n(u)])); } hr.h(); if ver >= R2007 { hr.h(); set(&mut o, K::vsH, n(hr.h())); } }
+        Some(Spec::View(has)) => { hr.h(); if ver >= R2007 { hr.h(); hr.h(); hr.h(); } if has { let u = hr.h(); set(&mut o, K::hs, Val::A(vec![n(u)])); } } // khung nhìn đặt tên: UCS có tên rồi UCS gốc (đo trên tệp của AutoCAD 2026)
         Some(Spec::BlockHeader { n_owned, xref, overlaid, n_ins }) => {
             hr.h();
             let b = hr.h(); set(&mut o, K::blockEnt, n(b));

@@ -545,6 +545,7 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
             }
             for v in garr(o, K::frz).map(|a| a.as_slice()).unwrap_or(&[]) { if let Val::N(h) = v { g.push((331, GV::S(hex(*h)))); } }
             if let Some(c) = gn(o, K::clip) { if tn(c) { g.push((340, GV::S(hex(c)))); } } if let Some(c) = gn(o, K::vsH) { if tn(c) { g.push((348, GV::S(hex(c)))); } }
+            ucs_codes(o, &mut g);
         }
         "HATCH" => { hatch_rec(o, &mut g, deg, x.cp); ezt!(); }
         "BLOCK" | "ENDBLK" | "SEQEND" | "VERTEX_2D" | "VERTEX_3D" | "VERTEX_MESH" | "VERTEX_PFACE" | "VERTEX_PFACE_FACE" => return None,
@@ -600,6 +601,11 @@ fn to_rec(oi: usize, x: &X, uns: &mut Unsup) -> Option<Rec> {
 fn flat_s(o: &Obj, g: &mut G, cp: u32) { if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), v] = c { g.push((*k as i32, match v { Val::N(x) => GV::N(*x), Val::S(s) => GV::S(s16(s, cp)), Val::L(s) => GV::S(lit(s)), _ => GV::N(0.0) })); } } } }
 fn flat(o: &Obj, g: &mut G) { if let Some(a) = garr(o, K::g) { for c in a.chunks(2) { if let [Val::N(k), Val::N(v)] = c { if *k == 101.0 { g.push((101, GV::I(lit("Embedded Object")))); } else { g.push((*k as i32, GV::N(*v))); } } } } }
 
+/// Các cặp [mã, giá trị] ở K::dv và handle UCS có tên (345): khung nhìn, khung nhìn đặt tên
+fn ucs_codes(o: &Obj, g: &mut G) {
+    if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } }
+    if let Some(Val::N(h)) = garr(o, K::hs).and_then(|a| a.first()) { if *h != 0.0 && h.is_finite() { g.push((345, GV::S(hex(*h)))); } }
+}
 fn hatch_rec(o: &Obj, g: &mut G, deg: impl Fn(f64) -> f64, cp: u32) {
     macro_rules! P { ($c:expr, $p:expr) => {{ let (px, py) = $p; g.push(($c, GV::N(px))); g.push(($c + 10, GV::N(py))); }}; }
     let solid = truthy(gv(o, K::solid));
@@ -1156,9 +1162,9 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
                     for e in garr(o, K::eed).map(|a| a.as_slice()).unwrap_or(&[]) { let Val::O(e) = e else { continue }; if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("ACAD")) != Some(true) { continue; } if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(lit("ACAD")))); g.extend(eed_all(b, ver, cp, true)); } } // tên họ phông, đậm, nghiêng
                     tbl.push(("STYLE", g)); }
                 "VPORT" => { let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } } if g.len() > 1 { tbl.push(("VPORT", g)); } }
-                "UCS" => { let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } } if g.len() > 1 { tbl.push(("UCS", g)); } }
+                "UCS" => { let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } } if g.len() > 1 { g.push((5, GV::S(hex(*h)))); tbl.push(("UCS", g)); } }
                 "VIEW" => {
-                    let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } }
+                    let mut g: G = vec![(2, GV::S(name_of(o)))]; ucs_codes(o, &mut g);
                     if g.len() > 1 { tbl.push(("VIEW", g)); }
                 }
                 "DIMSTYLE" => {

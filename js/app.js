@@ -1138,20 +1138,29 @@
       this.commit('PAGESETUP', () => { const o = L || Object.assign({}, d.msPlot); if (cfg.ctb) o.ctb = cfg.ctb; else delete o.ctb; if (pf !== 160) o.pf = pf; else delete o.pf; if (!L) { if (Object.keys(o).length) d.msPlot = o; else delete d.msPlot; } });
       return true;
     }
+    /** Khổ trang in [rộng, cao] mm theo thiết lập */
+    plotSize(cfg, L = this.doc.curLayout()) {
+      const P = CAD.Layout.PAPERS, turn = ([a, c]) => (cfg.orient === 'P' ? [Math.min(a, c), Math.max(a, c)] : [Math.max(a, c), Math.min(a, c)]);
+      if (L && cfg.area === 'layout' && !cfg.sheet) return cfg.paper && cfg.paper !== 'layout' && P[cfg.paper] ? turn(P[cfg.paper]) : [L.w, L.h];
+      return turn(L && cfg.paper === 'layout' ? [cfg.pw || L.w, cfg.ph || L.h] : cfg.paper === 'setup' && cfg.pw > 0 ? [cfg.pw, cfg.ph] : P[cfg.paper] || P.A3);
+    }
+    /** Lề thật của máy in pr cho giấy w × h mm: { m, ml, n }, { miss } khi máy không có khổ đó, null khi không hỏi được */
+    async printerCaps(pr, w, h) { if (!native || !native.printerCaps || pr === '#PDF') return null; try { return await native.printerCaps(pr || '', w, h); } catch (e) { return null; } }
+    /** Hỏi lề thật rồi ghi vào cfg.rc cho plotPage; gọi trước khi dựng trang in */
+    async plotReal(cfg, L = this.doc.curLayout()) { const [w, h] = this.plotSize(cfg, L), pr = cfg.printer, C = await this.printerCaps(pr, w, h), q = this.plotSize(cfg, L); if (cfg.printer !== pr || q[0] !== w || q[1] !== h) return cfg.rc; if (C) cfg.rc = C; else delete cfg.rc; return C; }
     /** Trang in: { html, w, h, s } — HTML một trang đúng khổ giấy (mm), hình căn giữa */
     plotPage(cfg, T = null, L = this.doc.curLayout()) {
       const d = this.doc, LY = CAD.Layout;
-      let pw, ph, svg, sw, sh, s = 1, x = null, y = 0; const po = Object.assign(this.plotOpts(cfg, T), { mono: cfg.mono, noTr: cfg.noTr });
+      const [pw, ph] = this.plotSize(cfg, L); let svg, sw, sh, s = 1, x = null, y = 0; const po = Object.assign(this.plotOpts(cfg, T), { mono: cfg.mono, noTr: cfg.noTr });
       if (L && cfg.area === 'layout' && !cfg.sheet) {
-        pw = L.w; ph = L.h; sw = L.w; sh = L.h;
-        if (cfg.paper && cfg.paper !== 'layout' && LY.PAPERS[cfg.paper]) { const [a, c] = LY.PAPERS[cfg.paper]; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c); s = Math.min(pw / L.w, ph / L.h); sw = L.w * s; sh = L.h * s; }
+        sw = L.w; sh = L.h;
+        if (cfg.paper && cfg.paper !== 'layout' && LY.PAPERS[cfg.paper]) { s = Math.min(pw / L.w, ph / L.h); sw = L.w * s; sh = L.h * s; }
         po.lwk = (cfg.pf == null ? 160 : cfg.pf) & 64 ? 1 / (L.pk > 0 ? L.pk : 1) : 1 / s; // bề dày nét giữ đúng mm trên giấy, trừ khi chọn co theo tỉ lệ
         svg = this.view.toSVG(null, L.name, po);
       } else {
         const SH = L && cfg.area === 'layout' ? cfg.sheet : null, box = SH || (cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'view' ? CAD.PageSetup.area(d, L, { t: 3, vw: cfg.view }) : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' || !this.view.viewBox ? CAD.PageSetup.area(d, L, { t: 1 }) : this.view.frameBox ? this.view.frameBox() : this.view.viewBox());
         if (!box || !G.bboxValid(box)) return null;
-        const [a, c] = L && cfg.paper === 'layout' ? [cfg.pw || L.w, cfg.ph || L.h] : cfg.paper === 'setup' && cfg.pw > 0 ? [cfg.pw, cfg.ph] : LY.PAPERS[cfg.paper] || LY.PAPERS.A3; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
-        const bw = Math.max(box.maxx - box.minx, 1e-9), bh = Math.max(box.maxy - box.miny, 1e-9), m = SH ? [0, 0, 0, 0] : cfg.m || [5, 5, 5, 5]; // lề in: của thiết lập trang, không có thì 5 mm
+        const bw = Math.max(box.maxx - box.minx, 1e-9), bh = Math.max(box.maxy - box.miny, 1e-9), m = SH ? [0, 0, 0, 0] : cfg.rc && cfg.rc.m ? CAD.PageSetup.realM(cfg.rc, pw > ph, cfg.flip) : cfg.m || [5, 5, 5, 5]; // lề in: của máy in, không hỏi được thì của thiết lập trang, không có nữa thì 5 mm
         s = SH ? 1 / SH.k : cfg.scale === 'fit' || !LY.parseScale(cfg.scale) ? Math.min((pw - m[0] - m[2]) / bw, (ph - m[1] - m[3]) / bh) : LY.parseScale(cfg.scale); if (!(s > 0)) return null;
         sw = bw * s; sh = bh * s; if (L && cfg.pf & 64) po.lwk = s; svg = this.view.toSVG(box, L ? L.name : '', Object.assign(po, { pad: 0, unit: 1 / s, at: 1 / s }));
         if (cfg.center === false || SH) { x = m[0] + (SH ? 0 : +cfg.ox || 0); y = m[1] + (SH ? 0 : +cfg.oy || 0); } else if (m[0] !== m[2] || m[1] !== m[3]) { x = m[0] + (pw - m[0] - m[2] - sw) / 2; y = m[1] + (ph - m[1] - m[3] - sh) / 2; } // canh giữa vùng in được
@@ -1165,6 +1174,7 @@
     pageSvg(pg, flip) { const f = (v) => G.fmt(v, 4), one = pg.svg.replace(/^<svg([^>]*?) width="[^"]+" height="[^"]+"/, `<svg$1 x="${f(pg.x)}" y="${f(pg.h - pg.y - pg.sh)}" width="${f(pg.sw)}" height="${f(pg.sh)}"`); return `<svg xmlns="http://www.w3.org/2000/svg" width="${f(pg.w)}mm" height="${f(pg.h)}mm" viewBox="0 0 ${f(pg.w)} ${f(pg.h)}">${flip ? `<g transform="rotate(180 ${f(pg.w / 2)} ${f(pg.h / 2)})">` : ''}${one}${flip ? '</g>' : ''}</svg>`; }
     /** In theo thiết lập: máy in (silent), '#PDF' (ghi file PDF), hoặc cfg.dialog (hộp thoại in của Windows) */
     async plotRun(cfg, ready) {
+      if (!ready) await this.plotReal(cfg);
       const pg = ready || this.plotPage(cfg, cfg.ctb && (cfg.pf == null || cfg.pf & 32) ? await this.plotTable(cfg.ctb) : null); if (!pg) { this.print('Không có gì để in.', 'err'); return null; }
       const name = (this.doc.fileName || 'Drawing1').replace(/\.\w+$/, '');
       if (native && cfg.printer === '#PDF' && native.printPdf) {

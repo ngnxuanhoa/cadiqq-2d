@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('cadNative', {
   crumb: (s) => ipcRenderer.send('crumb', s),
   setLang: (l) => ipcRenderer.send('set-lang', l),
   printers: () => ipcRenderer.invoke('printers'),
+  printerCaps: (name, w, h) => ipcRenderer.invoke('printer-caps', name, w, h),
   printHtml: (o) => ipcRenderer.invoke('print-html', o),
   printPdf: (o) => ipcRenderer.invoke('print-pdf', o),
   setDirs: (o) => ipcRenderer.send('set-dirs', o),

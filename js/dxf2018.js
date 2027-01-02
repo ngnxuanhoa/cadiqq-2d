@@ -856,7 +856,7 @@
       // góc xoay (VIEWTWIST, mã 51): tâm nhìn 12/22 tính trong hệ toạ độ hiển thị (DCS) = WCS quay theo góc xoay
       const tw = e.twist || 0; const dc = tw ? { x: Math.cos(tw) * vc.x - Math.sin(tw) * vc.y, y: Math.sin(tw) * vc.x + Math.cos(tw) * vc.y } : vc;
       common('VIEWPORT', e, owner, true); // 331: layer đóng băng trong khung nhìn
-      fm('VIEWPORT', c, wd, ht, id, id, dc, vh, tw, (e.frz || []).map((n) => layerH.get(String(n).toUpperCase())).filter(Boolean), (locked ? 16384 : 0) | (clipH ? 65536 : 0), clipH ? [clipH] : OFF, e.vs && vstH.get(U(e.vs)) ? [vstH.get(U(e.vs))] : OFF);
+      fm('VIEWPORT', c, wd, ht, id, id, dc, vh, tw, (e.frz || []).map((n) => layerH.get(String(n).toUpperCase())).filter(Boolean), (locked ? 16384 : 0) | (clipH ? 65536 : 0), clipH ? [clipH] : OFF, e.uv0 ? 0 : 1, ...CAD.Keep.ucs9(e.uc ? e.uc.c : [0, 0, 0, 1, 0, 0, 0, 1, 0]), e.uc && ucsH.has(U(e.uc.n)) ? [ucsH.get(U(e.uc.n))] : OFF, e.uc ? e.uc.c[10] || 0 : 0, e.uc ? e.uc.c[9] || 0 : 0, e.vs && vstH.get(U(e.vs)) ? [vstH.get(U(e.vs))] : OFF);
     };
     const writeOverallVp = (lo, owner) => {
       const L = lo.L; const c = { x: L.w / 2, y: L.h / 2 };
@@ -1118,6 +1118,7 @@
     };
     let vpCounter = 1;
     const layerH = new Map(doc.layers.map((l) => [String(l.name).toUpperCase(), H()])); // handle layer đặt trước (VIEWPORT 331 trỏ tới)
+    const ucsH = new Map(((doc.keep && doc.keep.ucs && doc.keep.ucs.l) || []).map((q) => [U(q.n), H()])); // UCS có tên (VIEWPORT, VIEW, VPORT 345 trỏ tới)
     // Ghi đè thuộc tính layer theo khung nhìn (vport.lov): ghi nhận handle khung nhìn khi ghi (common), bảng LAYER / OBJECTS ghi sau
 
     /* ---------- ENTITIES ---------- */
@@ -1173,7 +1174,7 @@
     const table = (name, th, n) => fm('TABLE', name, th, n);
     const rec = (type, hh, th, sub, name, flags, xdh) => fm('REC', type, hh, xdh ? [xdh] : OFF, th, sub, name, flags != null ? [flags] : OFF);
     const ext = doc.modelExtents(); const hasExt = G.bboxValid(ext);
-    const KU = (doc.keep && doc.keep.ucs) || {}, UL = KU.l || [], ucsH = new Map(UL.map((q) => [U(q.n), H()])), UC = KU.c || { n: '', c: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] }; // hệ toạ độ người dùng
+    const KU = (doc.keep && doc.keep.ucs) || {}, UL = KU.l || [], UC = KU.c || { n: '', c: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] }; // hệ toạ độ người dùng
     // VPORT
     table('VPORT', h.tVport, 1);
     rec('VPORT', h.vpActive, h.tVport, 'AcDbViewportTableRecord', '*Active', 0);
@@ -1214,7 +1215,7 @@
     table('STYLE', h.tStyle, tsList.length);
     for (const t of tsList) { rec('STYLE', t.hh, h.tStyle, 'AcDbTextStyleTableRecord', cln(t.n), (t.fl || 0) & 4 | xfl(t.n)); fm('STYLE', +t.h || 0, +t.wf || 1, CAD.E.ob360(+t.ob || 0), t.gen || 0, +t.h || 2.5, clean(t.f || 'arial.ttf'), clean(t.b || '')); if (t.fam && t.fam.n && !CAD.SHX.isShx(t.f)) { w(1001, 'ACAD'); w(1000, clean(t.fam.n)); wi(1071, CAD.Fonts.flagsOf(t.fam)); } } // tên họ phông như AutoCAD ghi
     fm('ENDTAB');
-    { const V = (doc.views || []).filter((v) => v.n); table('VIEW', h.tView, V.length); for (const v of V) { rec('VIEW', H(), h.tView, 'AcDbViewTableRecord', cln(v.n), v.ps ? 1 : 0); for (const [c, x] of CAD.Views.codes(v)) if (c === 71 || c === 281 || c === 72) wi(c, x); else w(c, x); } } fm('ENDTAB'); // khung nhìn đặt tên
+    { const V = (doc.views || []).filter((v) => v.n); table('VIEW', h.tView, V.length); for (const v of V) { rec('VIEW', H(), h.tView, 'AcDbViewTableRecord', cln(v.n), v.ps ? 1 : 0); for (const [c, x] of CAD.Views.codes(v, ucsH)) if (c === 71 || c === 281 || c === 72 || c === 79) wi(c, x); else w(c, x); } } fm('ENDTAB'); // khung nhìn đặt tên
     table('UCS', h.tUcs, UL.length); for (const q of UL) { rec('UCS', ucsH.get(U(q.n)), h.tUcs, 'AcDbUCSTableRecord', cln(q.n), 0); fm('UCS', ...CAD.Keep.ucs9(q.c), q.c[10], q.c[9]); } fm('ENDTAB');
     const dynApps = dynAny ? ['AcDbBlockRepETag', 'AcDbBlockRepBTag', 'AcDbDynamicBlockGUID'] : []; if (arrAny) dynApps.push('AcDbBlockArrayActionTag'); if (cstAny) dynApps.push('ACAD_BCONSTRUCTION'); if (bgAny) dynApps.push('HATCHBACKGROUNDCOLOR'); if (layAny) dynApps.push(CAD.Image.LAYAPP); if (dsList.some((d) => (d === curDs ? ds : d.p || {}).dimbreak != null)) dynApps.push('ACAD_DSTYLE_DIMBREAK'); const dimFx = opts && opts.dimFx; if (dimFx && dsList.some((d) => +(d === curDs ? ds : d.p || {}).dimtfill)) dynApps.push('ACAD_DSTYLE_DIMTEXT_FILL'); if (allLayers.some((l) => l.tr > 0)) dynApps.push('AcCmTransparency'); if (nMl) dynApps.push('ACAD_MLEADERVER');
     if ([...(doc.pageSetups || []), ...doc.layouts.map((L) => L.plot), doc.msPlot && doc.msPlot.plot].some((S) => S && S.tr != null)) dynApps.push('PLOTTRANSPARENCY');

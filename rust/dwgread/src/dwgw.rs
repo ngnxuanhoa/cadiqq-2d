@@ -773,13 +773,13 @@ impl<'a> Writer<'a> {
                 d.rd2(r.p(12, Z3)); d.rd2(r.p(13, Z3)); d.rd2(r.p(14, d10)); d.rd2(r.p(15, d10)); d.bsf(r.n(72, 1000.0));
                 if vv >= 21 { d.bsf(r.n(61, 5.0)); }
                 let frz: Vec<u64> = r.all(331).iter().map(|v| pint(v, 16)).filter(|x| x.is_finite()).map(hn).filter(|h| self.all.contains_key(h)).collect();
-                d.bl(frz.len() as i32); d.blf(r.n(90, 0.0)); d.t(&r.s(1, "")); d.rc(tu32(r.n(281, 0.0))); d.b(truthy(r.n(74, 0.0))); d.b(1);
+                d.bl(frz.len() as i32); d.blf(r.n(90, 0.0)); d.t(&r.s(1, "")); d.rc(tu32(r.n(281, 0.0))); d.b(truthy(r.n(74, 0.0))); d.b(truthy(r.n(71, 1.0)));
                 d.bd3(r.p(110, Z3)); d.bd3(r.axis(111, X3)); d.bd3(r.axis(112, Y3)); d.bd(r.n(146, 0.0)); d.bsf(r.n(79, 0.0));
                 if vv >= 18 { d.bsf(r.n(170, 0.0)); }
                 if vv >= 21 { d.b(truthy(r.n(292, 1.0))); d.rc(tu32(r.n(282, 1.0))); d.bd(r.n(141, 0.0)); d.bd(r.n(142, 0.0)); d.cmc(if r.fv(63).is_some() { ti32(r.n(63, 0.0)) } else { 256 }, None); }
                 for h in &frz { hw.h(5, *h); }
                 let clip = r.hx(340); hw.h(5, if self.all.contains_key(&clip) { clip } else { 0 });
-                if vv < 18 { hw.h(5, 0); } hw.h(5, 0); hw.h(5, 0);
+                if vv < 18 { hw.h(5, 0); } hw.h(5, r.hx(345)); hw.h(5, 0);
                 if vv >= 21 { hw.h(4, 0); hw.h(5, r.hx(348)); hw.h(4, 0); hw.h(3, 0); }
             }
             "HATCH" => self.hatch(d, r, hw),
@@ -1015,9 +1015,9 @@ impl<'a> Writer<'a> {
             d.bd(r.n(40, 1.0)); d.bd(r.n(41, 1.0)); d.rd2(r.p(10, Z3)); d.bd3(r.p(12, Z3)); d.bd3(r.p(11, EZ)); d.bd(r.n(50, 0.0) * D2R); d.bd(r.n(42, 50.0)); d.bd(r.n(43, 0.0)); d.bd(r.n(44, 0.0));
             { let vm = ti32(r.n(71, 0.0)); d.b((vm & 1 != 0) as u32); d.b((vm & 2 != 0) as u32); d.b((vm & 4 != 0) as u32); d.b(if vm & 16 != 0 { 0 } else { 1 }); } d.rc(tu32(r.n(281, 0.0)));
             if vv >= 21 { d.b(1); d.rc(1); d.bd(0.0); d.bd(0.0); d.cmc(256, None); }
-            d.b((ti32(r.n(70, 0.0)) & 1) as u32); d.b(0); if vv >= 21 { d.b(0); } // không gắn UCS, không vẽ máy quay
+            let uc = r.n(72, 0.0) == 1.0; d.b((ti32(r.n(70, 0.0)) & 1) as u32); d.b(uc as u32); if uc { d.bd3(r.p(110, Z3)); d.bd3(r.axis(111, X3)); d.bd3(r.axis(112, Y3)); d.bd(r.n(146, 0.0)); d.bsf(r.n(79, 0.0)); } if vv >= 21 { d.b(0); } // không vẽ máy quay
             let mut hw = self.obj_handles(Some(r), Some(self.ctl("VIEW"))); hw.h(5, 0);
-            if vv >= 21 { hw.h(4, 0); hw.h(5, 0); hw.h(3, 0); hw.h(4, 0); }
+            if vv >= 21 { hw.h(4, 0); hw.h(5, 0); hw.h(3, 0); } if uc { hw.h(5, r.hx(345)); hw.h(5, 0); } if vv >= 21 { hw.h(4, 0); }
             let h = r.h(); self.pack(h, d, hw);
         }
     }
