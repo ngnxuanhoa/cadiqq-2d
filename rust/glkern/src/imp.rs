@@ -16,42 +16,44 @@ use crate::spl::{eq, Cache, Rd, Sp};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-type Bx = [f64; 4];
-const EMPTY: Bx = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-fn grow(b: &mut Bx, q: P) { if q.x < b[0] { b[0] = q.x; } if q.y < b[1] { b[1] = q.y; } if q.x > b[2] { b[2] = q.x; } if q.y > b[3] { b[3] = q.y; } }
-fn join(a: &mut Bx, b: &Bx) { a[0] = a[0].min(b[0]); a[1] = a[1].min(b[1]); a[2] = a[2].max(b[2]); a[3] = a[3].max(b[3]); }
-fn hit(a: &Bx, b: &Bx) -> bool { a[0] <= b[2] + 1e-6 && a[2] >= b[0] - 1e-6 && a[1] <= b[3] + 1e-6 && a[3] >= b[1] - 1e-6 }
-fn hull(c: &[P]) -> Bx { let mut b = EMPTY; for &q in c { grow(&mut b, q); } b }
+pub type Bx = [f64; 4];
+pub const EMPTY: Bx = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+pub fn grow(b: &mut Bx, q: P) { if q.x < b[0] { b[0] = q.x; } if q.y < b[1] { b[1] = q.y; } if q.x > b[2] { b[2] = q.x; } if q.y > b[3] { b[3] = q.y; } }
+pub fn join(a: &mut Bx, b: &Bx) { a[0] = a[0].min(b[0]); a[1] = a[1].min(b[1]); a[2] = a[2].max(b[2]); a[3] = a[3].max(b[3]); }
+pub fn hit(a: &Bx, b: &Bx) -> bool { a[0] <= b[2] + 1e-6 && a[2] >= b[0] - 1e-6 && a[1] <= b[3] + 1e-6 && a[3] >= b[1] - 1e-6 }
+pub fn hull(c: &[P]) -> Bx { let mut b = EMPTY; for &q in c { grow(&mut b, q); } b }
 /// Lề của phép loại nhanh: rộng hơn hẳn sai số làm tròn và dung sai 1e-9 của phép giao
-fn slack(b: &Bx) -> f64 { 1e-6 * (1.0 + b[2] - b[0] + b[3] - b[1]) + 1e-12 * b.iter().fold(0.0f64, |m, v| m.max(v.abs())) }
+pub fn slack(b: &Bx) -> f64 { 1e-6 * (1.0 + b[2] - b[0] + b[3] - b[1]) + 1e-12 * b.iter().fold(0.0f64, |m, v| m.max(v.abs())) }
 fn add(a: P, b: P) -> P { p(a.x + b.x, a.y + b.y) }
 fn mul(a: P, s: f64) -> P { p(a.x * s, a.y * s) }
 fn ang(a: P, b: P) -> f64 { atan2(b.y - a.y, b.x - a.x) }
-fn sweep(a: f64, b: f64) -> f64 { let s = norm_ang(b - a); if s < 1e-12 { TAU } else { s } }
+pub fn sweep(a: f64, b: f64) -> f64 { let s = norm_ang(b - a); if s < 1e-12 { TAU } else { s } }
 fn on_arc(a: f64, a1: f64, a2: f64) -> bool { let t = norm_ang(a - a1); t <= sweep(a1, a2) + 1e-9 || t >= TAU - 1e-9 }
 
 /// Nét: đoạn thẳng, tròn, cung
 #[derive(Clone, Copy)]
-enum S { L(P, P), C(P, f64), A(P, f64, f64, f64) }
+pub enum S { L(P, P), C(P, f64), A(P, f64, f64, f64) }
 impl S {
     fn on(&self, q: P) -> bool { if let S::A(c, _, a1, a2) = *self { on_arc(ang(c, q), a1, a2) } else { true } }
-    fn bbox(&self) -> Bx {
+    pub fn bbox(&self) -> Bx {
         match *self { S::L(a, b) => hull(&[a, b]), S::C(c, r) => [c.x - r, c.y - r, c.x + r, c.y + r],
             S::A(c, r, a1, a2) => { let mut b = EMPTY; let sw = sweep(a1, a2); for a in [a1, a2] { grow(&mut b, p(c.x + cos(a) * r, c.y + sin(a) * r)); } for k in 0..4 { let a = k as f64 * std::f64::consts::PI / 2.0; let t = norm_ang(a - a1); if t <= sw + 1e-9 || t >= TAU - 1e-9 { grow(&mut b, p(c.x + cos(a) * r, c.y + sin(a) * r)); } } b } }
     }
     /// Có thể chạm hộp b không (false: chắc chắn không)
-    fn near(&self, b: &Bx, m: f64) -> bool {
+    pub fn near(&self, b: &Bx, m: f64) -> bool {
         match *self {
             S::L(u, v) => { if u.x.max(v.x) < b[0] - m || u.x.min(v.x) > b[2] + m || u.y.max(v.y) < b[1] - m || u.y.min(v.y) > b[3] + m { return false; } straddle(u, v, b, m) }
             S::C(c, r) | S::A(c, r, ..) => ring(c, r, b, m),
         }
     }
-    fn item(&self) -> Item { match *self { S::L(a, b) => Item::line(a, b), S::C(c, r) | S::A(c, r, ..) => Item::circle(c, r) } }
+    pub fn item(&self) -> Item { match *self { S::L(a, b) => Item::line(a, b), S::C(c, r) | S::A(c, r, ..) => Item::circle(c, r) } }
 }
+/// Nét của cạnh đa tuyến a → b có độ khum v (G.bulgeArc)
+pub fn line_bulge(a: P, b: P, v: f64) -> S { if !(v.abs() > 1e-9) { return S::L(a, b); } let (c, r) = bulge_arc(a, b, v); let (x, y) = (ang(c, a), ang(c, b)); if v < 0.0 { S::A(c, r, y, x) } else { S::A(c, r, x, y) } }
 /// Đường thẳng vô hạn uv có thể đi qua hộp b
-fn straddle(u: P, v: P, b: &Bx, m: f64) -> bool { let d = sub(v, u); !((d.x * ((b[1] + b[3]) / 2.0 - u.y) - d.y * ((b[0] + b[2]) / 2.0 - u.x)).abs() > (d.x.abs() * (b[3] - b[1]) + d.y.abs() * (b[2] - b[0])) / 2.0 + m * (d.x.abs() + d.y.abs())) }
+pub fn straddle(u: P, v: P, b: &Bx, m: f64) -> bool { let d = sub(v, u); !((d.x * ((b[1] + b[3]) / 2.0 - u.y) - d.y * ((b[0] + b[2]) / 2.0 - u.x)).abs() > (d.x.abs() * (b[3] - b[1]) + d.y.abs() * (b[2] - b[0])) / 2.0 + m * (d.x.abs() + d.y.abs())) }
 /// Vòng tròn có thể đi qua hộp b
-fn ring(c: P, r: f64, b: &Bx, m: f64) -> bool {
+pub fn ring(c: P, r: f64, b: &Bx, m: f64) -> bool {
     let m = m + 1e-6 * r; let (x, y) = ((b[0] - c.x).max(c.x - b[2]).max(0.0), (b[1] - c.y).max(c.y - b[3]).max(0.0)); if hypot(x, y) > r + m { return false; }
     !(hypot((c.x - b[0]).max(b[2] - c.x), (c.y - b[1]).max(b[3] - c.y)) < r - m)
 }
@@ -67,7 +69,7 @@ fn circle_circle(c1: P, r1: f64, c2: P, r2: f64, mut f: impl FnMut(P)) {
 }
 fn inside(t: f64) -> bool { t > -1e-9 && t < 1.0 + 1e-9 }
 /// E.primInt: giao của hai nét
-fn cross_in(x: &S, y: &S, f: &mut impl FnMut(P)) {
+pub fn cross_in(x: &S, y: &S, f: &mut impl FnMut(P)) {
     match (*x, *y) {
         (S::L(a, b), S::L(c, d)) => if let Some((t, u)) = line_line(a, b, c, d) { if inside(t) && inside(u) { f(lerp(a, b, t)); } },
         (S::L(..), _) => cross_in(y, x, f),
@@ -76,7 +78,7 @@ fn cross_in(x: &S, y: &S, f: &mut impl FnMut(P)) {
     }
 }
 /// E.primIntExt: x kéo dài vô hạn (cả đường thẳng, cả vòng tròn) với y
-fn cross_ext(x: &S, y: &S, f: &mut impl FnMut(P)) {
+pub fn cross_ext(x: &S, y: &S, f: &mut impl FnMut(P)) {
     match (*x, *y) {
         (S::L(a, b), S::L(c, d)) => if let Some((t, u)) = line_line(a, b, c, d) { if inside(u) { f(lerp(a, b, t)); } },
         (S::L(a, b), S::C(c, r) | S::A(c, r, ..)) => line_circle(a, b, c, r, |q, _| if y.on(q) { f(q) }),
@@ -86,14 +88,14 @@ fn cross_ext(x: &S, y: &S, f: &mut impl FnMut(P)) {
 }
 
 /// Hạn mức còn lại của lát đang chạy (một đơn vị cỡ vài chục ns)
-struct Left(Cell<f64>);
-impl Left { fn take(&self, v: f64) { self.0.set(self.0.get() - v); } }
+pub struct Left(Cell<f64>);
+impl Left { pub fn all() -> Left { Left(Cell::new(f64::INFINITY)) } fn take(&self, v: f64) { self.0.set(self.0.get() - v); } }
 /// Đường cong kéo dài đã dựng cho một hộp
-enum Cv { E { e: El, t: [f64; 2] }, S(Rc<Sp>) }
-struct Crv { v: Cv, sz: OnceCell<f64>, it: OnceCell<Item> }
+pub enum Cv { E { e: El, t: [f64; 2] }, S(Rc<Sp>) }
+pub struct Crv { pub v: Cv, sz: OnceCell<f64>, it: OnceCell<Item> }
 impl Crv {
-    fn new(v: Cv) -> Crv { Crv { v, sz: OnceCell::new(), it: OnceCell::new() } }
-    fn item(&self) -> &Item { self.it.get_or_init(|| match &self.v { Cv::E { e, .. } => Item::ellipse(e.clone()), Cv::S(s) => Item::spline(s.clone(), false) }) }
+    pub fn new(v: Cv) -> Crv { Crv { v, sz: OnceCell::new(), it: OnceCell::new() } }
+    pub fn item(&self) -> &Item { self.it.get_or_init(|| match &self.v { Cv::E { e, .. } => Item::ellipse(e.clone()), Cv::S(s) => Item::spline(s.clone(), false) }) }
     fn bbox(&self) -> Bx {
         match &self.v { Cv::S(s) => s.bbox(), Cv::E { e, t } => {
             let v = p(-e.u.y, e.u.x); let at = |t: f64| { let (ca, sb) = (e.a * cos(t), e.b * sin(t)); p(e.c.x + e.u.x * ca + v.x * sb, e.c.y + e.u.y * ca + v.y * sb) }; let mut b = EMPTY;
@@ -104,9 +106,9 @@ impl Crv {
     /// Khung rộng hơn hoặc bằng khung thật, không phải chia điểm
     fn rough(&self) -> Bx { match &self.v { Cv::S(s) => hull(&s.c), Cv::E { e, .. } => { let r = e.a.abs().max(e.b.abs()); [e.c.x - r, e.c.y - r, e.c.x + r, e.c.y + r] } } }
     /// sizeOf
-    fn size(&self) -> f64 { *self.sz.get_or_init(|| { let b = self.bbox(); (b[2] - b[0]).max(b[3] - b[1]).max(1e-9) }) }
+    pub fn size(&self) -> f64 { *self.sz.get_or_init(|| { let b = self.bbox(); (b[2] - b[0]).max(b[3] - b[1]).max(1e-9) }) }
     /// Các dây cung (E.prims); ok nhận khung của từng nhịp, false thì bỏ cả nhịp
-    fn chords(&self, left: &Left, mut ok: impl FnMut(&Bx) -> bool, mut f: impl FnMut(P, P)) {
+    pub fn chords(&self, left: &Left, mut ok: impl FnMut(&Bx) -> bool, mut f: impl FnMut(P, P)) {
         let mut step = |a: P, b: P| if !eq(a, b, 1e-12) { f(a, b) };
         match &self.v {
             Cv::E { e, t } => {

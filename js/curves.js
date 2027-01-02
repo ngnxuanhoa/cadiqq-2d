@@ -140,7 +140,8 @@
   }
   const cur = (L) => call(L, 'cur_run'), curSp = (L) => { const R = cur(L); return R.length ? unpack(R, 0).s : null; };
   /** Kết quả dạng một spline, kèm closed và các điểm đi qua nếu có; null: không làm được */
-  function spl(L) { const R = call(L); if (!R.length) return null; const { s, i } = unpack(R, 0); if (R[i]) s.closed = true; const f = pts2(R, i + 1).p; if (f.length) s.fit = f; return s; }
+  function unpackSpl(R, at) { const { s, i } = unpack(R, at); if (R[i]) s.closed = true; const f = pts2(R, i + 1); if (f.p.length) s.fit = f.p; return { s, i: f.i }; }
+  function spl(L) { const R = call(L); return R.length ? unpackSpl(R, 0).s : null; }
   /** Tham số gần điểm p nhất */
   const sParam = (s, p) => { const R = call(pack([1, p.x, p.y], s)); return R.length ? R[0] : sDom(s)[0]; };
   /** Spline bậc ≤ 3 đi qua các điểm (nội suy toàn cục, tham số theo căn dây cung). closed → spline tuần hoàn kín */
@@ -314,47 +315,6 @@
   /** Tinh chỉnh giao điểm gần đúng p giữa đường cong e và nguyên thủy Q (chiếu luân phiên) */
   CV.refineInt = (e, Q, p) => { const R = cur(item(item([3, p.x, p.y, sizeOf(e)], e), ofPrim(Q))); return R.length ? { x: R[0], y: R[1] } : p; };
 
-  /* ---------- Cắt xén (OFFSET: crvoffset.js) ---------- */
-  /** TRIM: các mảnh còn lại sau khi bỏ đoạn chứa điểm chọn (null = không cắt được) */
-  CV.trim = (e, cuts, pick) => { const f = CV.trimmer(e, cuts), c = f && f(pick); return c && c.rest(); };
-  /** Chia đường cong tại các điểm cắt một lần; hàm trả về nhận điểm chọn → { key: đoạn đang chỉ, rest(): các mảnh còn lại, cut(): phần bị bỏ } | null */
-  CV.trimmer = (e, cuts) => {
-    const clean = (o) => { delete o.id; return o; }, whole = { key: 'all', rest: () => [], cut: () => clean(E.clone(e)) };
-    if (e.type === 'ellipse') {
-      const sw = eSweep(e); const full = eFull(e);
-      const ts = [...new Set(cuts.map((p) => eRel(e, eParam(e, p))).filter((t) => full || (t > 1e-9 && t < sw - 1e-9)).map((t) => t.toFixed(12)))].map(Number).sort((a, b) => a - b);
-      const part = (o) => clean(Object.assign(E.clone(e), o)), at = (t) => G.normAng(e.t1 + t);
-      return (pick) => {
-        const tp = eRel(e, eClosest(e, pick).t);
-        if (full) {
-          if (ts.length < 2) return ts.length === 0 ? whole : null;
-          let i = ts.findIndex((t) => t > tp); if (i < 0) i = 0; const nx = ts[i], pv = ts[(i - 1 + ts.length) % ts.length];
-          return { key: 'c' + i, rest: () => [part({ t1: at(nx), t2: at(pv) })], cut: () => part({ t1: at(pv), t2: at(nx) }) };
-        }
-        let lo = 0, hi = sw; for (const t of ts) { if (t < tp) lo = t; else { hi = t; break; } }
-        return { key: lo + '|' + hi, rest: () => [...(lo > 0 ? [part({ t2: at(lo) })] : []), ...(hi < sw ? [part({ t1: at(hi) })] : [])], cut: () => part({ t1: lo > 0 ? at(lo) : e.t1, t2: hi < sw ? at(hi) : e.t2 }) };
-      };
-    }
-    if (e.type === 'spline') {
-      const [u0, u1] = sDom(e); const closed = sClosedGeom(e); const eps = (u1 - u0) * 1e-9;
-      const us = [...new Set(cuts.map((p) => sParam(e, p)).filter((u) => closed || (u > u0 + eps && u < u1 - eps)).map((u) => u.toFixed(12)))].map(Number).sort((a, b) => a - b);
-      const props = (o) => clean(Object.assign({ type: 'spline', layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, ...CAD.E.trp(e) }, e.lts ? { lts: e.lts } : {}, o));
-      const from = (a, b) => { if (a < b) return props(subCurve(e, a, b)); const A = subCurve(e, a, u1), B = subCurve(e, u0, b); return props((A && B && joinSplines(A, B)) || A || B); }; // đường kín: từ a tới b, có thể đi qua chỗ nối
-      return (pick) => {
-        const up = sParam(e, pick);
-        if (closed) {
-          if (us.length < 2) return us.length === 0 ? whole : null;
-          let i = us.findIndex((u) => u > up); if (i < 0) i = 0; const a = us[i], b = us[(i - 1 + us.length) % us.length];
-          return { key: 'c' + i, rest: () => [from(a, b)], cut: () => from(b, a) };
-        }
-        let lo = u0, hi = u1; for (const u of us) { if (u < up) lo = u; else { hi = u; break; } }
-        const L = lo > u0 + eps, H = hi < u1 - eps;
-        return { key: lo + '|' + hi, rest: () => [...(L ? [props(subCurve(e, u0, lo))] : []), ...(H ? [props(subCurve(e, hi, u1))] : [])], cut: () => (L || H ? props(subCurve(e, lo, hi)) : whole.cut()) };
-      };
-    }
-    return null;
-  };
-
   /* ================= ĐA TUYẾN LÀM CONG (PEDIT Fit / Spline) =================
      e.crv = { k: 'fit' | 'spl', t: 5 | 6 (bậc 2 / 3), n: số đoạn mỗi nhịp, pts: khung gốc }: pts của đa tuyến là hình đã dựng từ khung.
      Hình bị sửa bằng lệnh khác thì khung không còn khớp và bị bỏ qua (frameOf trả null). */
@@ -506,7 +466,7 @@
     const R = cur(N), out = []; let i = 1; for (let k = R[0] || 0; k--;) { const o = { i: R[i++], pts: [], closed: !!R[i++], from: [] }; for (let n = R[i++]; n--;) o.from.push(R[i++]); for (let n = R[i++]; n--; i += 5) o.pts.push(W.set({ x: R[i], y: R[i + 1], b: R[i + 2] }, R[i + 3], R[i + 4])); out.push(o); } return out;
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
-  Object.assign(CV, { packItem: item, sizeOf, uniteAll, tidy, exact, tailSpline, growSpline, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
+  Object.assign(CV, { unpackSpl, packItem: item, sizeOf, uniteAll, tidy, exact, tailSpline, growSpline, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
   Object.assign(CV, { nearSegs, kern: call, ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */

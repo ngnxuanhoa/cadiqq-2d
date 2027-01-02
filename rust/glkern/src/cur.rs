@@ -20,7 +20,7 @@ impl El {
     fn v(&self) -> P { p(-self.u.y, self.u.x) }
     fn at(&self, t: f64) -> P { let (ca, sb, v) = (self.a * cos(t), self.b * sin(t), self.v()); p(self.c.x + self.u.x * ca + v.x * sb, self.c.y + self.u.y * ca + v.y * sb) }
     /// Tham số gần q nhất: dò thô rồi Newton có chặn hai đầu
-    fn near(&self, q: P) -> f64 {
+    pub fn near(&self, q: P) -> f64 {
         let (a, b, t0, sw, full) = (self.a, self.b, self.o, self.sw, self.full); let d = sub(q, self.c); let (x, y) = (dot(d, self.u), dot(d, self.v())); let n = (24.0 * sw / TAU).ceil().max(4.0); let dd = |t: f64| hypot(a * cos(t) - x, b * sin(t) - y); let at = |i: f64| t0 + sw * i / n;
         let (mut bi, mut bd) = (0.0, f64::INFINITY); for i in 0..=n as usize { let v = dd(at(i as f64)); if v < bd { bd = v; bi = i as f64; } }
         let (mut lo, mut hi, mut t) = (at(if full { bi - 1.0 } else { (bi - 1.0).max(0.0) }), at(if full { bi + 1.0 } else { (bi + 1.0).min(n) }), at(bi));

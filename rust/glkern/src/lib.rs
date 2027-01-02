@@ -33,6 +33,7 @@ mod spl;
 mod sto;
 mod same;
 mod tidy;
+mod trm;
 
 /// Phần kéo dài ngầm của cạnh cắt, cạnh biên (xem imp.rs). imp_load: 1 = nhận được; imp_ask: độ dài vùng xuất
 #[no_mangle]
@@ -40,6 +41,10 @@ pub extern "C" fn imp_load() -> i32 { unsafe { imp::load(&INP, IMP.get_or_insert
 #[no_mangle]
 pub extern "C" fn imp_ask() -> i32 { unsafe { match &mut IMP { Some(s) => imp::ask(&INP, &mut OUT, s), None => OUT.clear() } OUT.len() as i32 } }
 static mut IMP: Option<imp::Store> = None;
+/// TRIM, EXTEND, BREAK (xem trm.rs)
+#[no_mangle]
+pub extern "C" fn trm_run() -> i32 { unsafe { trm::run(&INP, &mut OUT, TRM.get_or_insert_with(Default::default), &mut IMP); OUT.len() as i32 } }
+static mut TRM: Option<trm::Ses> = None;
 /// Thuật toán spline (xem spl.rs). Vùng nhập/xuất: glk_inp / glk_out
 #[no_mangle]
 pub extern "C" fn spl_run() -> i32 { unsafe { spl::run(&INP, &mut OUT, &mut SPL_LAST); OUT.len() as i32 } }

@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.157), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.158), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.157)
+## 2. Hiện trạng (sau 1.6.158)
 
-JavaScript 2952,4 KB, Rust 1551,4 KB (Rust 34,4 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 315 hàm, **593 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2941,3 KB, Rust 1574,2 KB (Rust 34,9 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 309 hàm, **579,1 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 
@@ -61,7 +61,7 @@ Dung lượng là tổng các hàm ước lượng ở mục 2, tính bằng KB.
 |---|---|---|---|---|
 | 1 | ~~Kho hình học (bản thử)~~: **đạt**, xem mục 3 | – | `GeoStore` (`doc.js`), `sto.rs` | – |
 | 2 | ~~Bỏ bản JS trùng với Rust~~: **xong** ở 1.6.157 | – | – | – |
-| 3 | **TRIM, EXTEND** | 23 | `commands.js`: `cutPoints`, `plineCutterG`, `extendTo`, `extendPlan`, `extendCurve`, `trimmer`, `impPack`; `curves.js`: `CV.trimmer`; `entities.js`: `E.primInt`, `E.primIntExt` | 1 |
+| 3 | ~~TRIM, EXTEND~~: **xong** ở 1.6.158 | – | – | – |
 | 4 | **Dàn chữ** | 33 | `mtext.js`: `layout`, `layoutV`; `shx.js`: `run`, `parse`; `entities.js`: `E.textLayout` | không |
 | 5 | **Hình của kích thước** | 46 | `entities.js`: `E.dimGeom`, `radialGeom`; `tolerance.js`: `E.dimGeom`, `fcfGeom`; `dimbreak.js`: `tracks` | 4 |
 | 6 | **Hình học chung của đối tượng** | 85 | `entities.js`, `curves.js`, `blocks.js`: `E.transform`, `E.bbox`, `E.hitDist`, `E.snapPts`, `E.moveGrip`; `snap.js`: `find`; `along.js` | 1, 5 |
@@ -81,7 +81,7 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 - Không có WebAssembly: lớp GPU không dựng (`CAD.GL.layer` trả `null`), cây R chèn từng phần tử. Không thêm bản JS thay thế nữa.
 - `findIn` của mặt cắt giữ lại (thuộc việc 7): ngoài vai trò dự phòng nó còn được gọi để lấy đường bao khi chọn đối tượng.
 
-**3. TRIM, EXTEND.** Chuyển cả cụm một lần: các hàm gọi lẫn nhau và chung với hình xem trước khi rê chuột. Chuyển lẻ từng hàm thì mỗi bước lại chép số liệu qua lại. Giữ được việc tính từng lát để con trỏ không giật.
+**3. TRIM, EXTEND.** Xong ở 1.6.158 (`trm.rs`). JavaScript gom hình các cạnh quanh đối tượng cần cắt (bung khối, hỏi chỉ mục), Rust giữ phiên cắt và trả các mảnh. Không dùng kho hình học: mỗi lần chỉ cần vài chục đến vài trăm cạnh, gom lại rẻ hơn nạp hình đầy đủ của cả bản vẽ. `E.primInt`, `E.primIntExt` còn dùng ở bắt điểm và mặt cắt, chuyển cùng việc 6, 7.
 
 **4. Dàn chữ.** Bề rộng ký tự TrueType do trình duyệt đo, nên JavaScript gửi bảng bề rộng, Rust tính vị trí. Nét SHX tính trọn trong Rust. Làm trước việc 5 vì hình kích thước cần cỡ của chữ.
 
