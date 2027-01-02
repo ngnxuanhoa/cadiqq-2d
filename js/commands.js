@@ -897,7 +897,7 @@
   /* ================= HIỆU CHỈNH ================= */
   def('ERASE', ['E', 'DEL'], 'Xoá đối tượng', function* (cad) {
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
-    cad.commit('ERASE', () => cad.doc.remove(ids)); cad.print(`Đã xoá ${ids.length} đối tượng.`);
+    cad.doc._oops = { sp: cad.doc.entities, L: ids.map((id) => E.clone(cad.doc.get(id))) }; cad.commit('ERASE', () => cad.doc.remove(ids)); cad.print(`Đã xoá ${ids.length} đối tượng.`);
   });
 
   /** Chép các đối tượng ids theo phép biến hình m, kèm ràng buộc giữa chúng (như AutoCAD) */
@@ -1755,8 +1755,8 @@
 
   def('ARRAYRECT', ['AR', 'ARRAY'], 'Mảng chữ nhật', function* (cad) {
     const ids = editableIds(cad, (yield S()) || []); if (!ids.length) return;
-    const typ = yield K('Loại mảng', ['Rectangular', 'Polar'], { def: 'Rectangular' }); if (!typ) return;
-    if (typ === 'Polar') { yield* polarArray(cad, ids); return; }
+    const typ = yield K('Loại mảng', ['Rectangular', 'PAth', 'POlar'], { def: 'Rectangular' }); if (!typ) return; if (typ === 'PAth') { yield* CAD.Commands.pathArray(cad, ids); return; }
+    if (/^polar$/i.test(typ)) { yield* polarArray(cad, ids); return; }
     const rows = yield N('Số hàng', { def: vars.arrRows }); if (typeof rows !== 'number' || rows < 1) return; vars.arrRows = Math.round(rows);
     const cols = yield N('Số cột', { def: vars.arrCols }); if (typeof cols !== 'number' || cols < 1) return; vars.arrCols = Math.round(cols);
     const dr = vars.arrRows > 1 ? yield D('Khoảng cách giữa các hàng (âm = xuống)', { def: vars.arrDr }) : 0; if (typeof dr !== 'number') return; vars.arrDr = dr || vars.arrDr;
@@ -3834,5 +3834,5 @@
   });
   def('PROPERTIES', ['PR', 'CH', 'MO'], 'Bảng thuộc tính', function* (cad) { cad.ui.toggleProps(true); });
 
-  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars, setTr, setPst, viewGo };
+  CAD.Commands = { BNAME, COMMANDS, ALIASES, P, D, A, N, K, S, ENT, T, isPt, vars, setTr, setPst, viewGo, _: { def, ghost, mk, editableIds, copyEnts, circOf, picked, pickIn, angEdge, dimOpt, dimSpot, askTa, gridTable, canEdit } }; // _: dùng chung với cmds.js
 })(globalThis.CAD = globalThis.CAD || {});

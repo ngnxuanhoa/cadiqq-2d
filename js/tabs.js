@@ -204,11 +204,12 @@
     },
 
     /* ---------- Sao chép giữa các bản vẽ ---------- */
-    copyClip() {
+    /** at: điểm gốc (COPYBASE); không có thì góc dưới trái của khung bao */
+    copyClip(at) {
       const ids = [...this.selection]; if (!ids.length) return; const d = this.doc;
       const ents = ids.map((id) => CAD.Curves.unaf(E.clone(d.get(id))));
       let b = G.bboxEmpty(); ents.forEach((e) => { b = G.bboxUnion(b, E.bbox(e, d)); });
-      const sel = new Set(ids); this.clip = { ents, ids, cons: CAD.Cons.worldCons(d).filter((c) => c.r.every((r) => sel.has(r[0]))), base: { x: b.minx, y: b.miny }, from: d, u: CAD.Units.here(d), defs: clipDefs(d, ents) };
+      const sel = new Set(ids); this.clip = { ents, ids, cons: CAD.Cons.worldCons(d).filter((c) => c.r.every((r) => sel.has(r[0]))), base: at ? G.copy(at) : { x: b.minx, y: b.miny }, from: d, u: CAD.Units.here(d), defs: clipDefs(d, ents) };
       this.print(`Đã sao chép ${ents.length} đối tượng vào bộ nhớ tạm.`);
     },
     /** Đối tượng để dán vào bản vẽ hiện hành; dán sang bản vẽ khác: thêm khối, layer, kiểu còn thiếu (bản đích giữ định nghĩa trùng tên) */

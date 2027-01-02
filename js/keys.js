@@ -7,13 +7,13 @@
   const DEF = {
     F1: 'HELP', F2: '@hist', F3: '@osnap', F7: '@grid', F8: '@ortho', F9: '@snap', F10: '@polar', F12: '@dyn',
     'Ctrl+N': 'NEW', 'Ctrl+O': 'OPEN', 'Ctrl+S': 'SAVE', 'Ctrl+Shift+S': 'SAVEAS', 'Ctrl+P': 'PLOT', 'Ctrl+W': 'CLOSE', 'Ctrl+F4': 'CLOSE',
-    'Ctrl+Z': 'UNDO', 'Ctrl+Y': 'REDO', 'Ctrl+C': 'COPYCLIP', 'Ctrl+V': 'PASTECLIP', 'Ctrl+A': 'SELECTALL', 'Ctrl+H': 'HATCH', 'Ctrl+Shift+E': '!ZOOM E',
+    'Ctrl+Z': 'UNDO', 'Ctrl+Y': 'REDO', 'Ctrl+C': 'COPYCLIP', 'Ctrl+X': 'CUTCLIP', 'Ctrl+Shift+C': 'COPYBASE', 'Ctrl+V': 'PASTECLIP', 'Ctrl+Shift+V': 'PASTEBLOCK', 'Ctrl+A': 'SELECTALL', 'Ctrl+H': 'HATCH', 'Ctrl+Shift+E': '!ZOOM E',
     'Ctrl+Tab': '@tab+', 'Ctrl+F6': '@tab+', 'Ctrl+Shift+Tab': '@tab-', 'Ctrl+Shift+F6': '@tab-',
   };
   /** Việc luôn có dòng trong hộp thoại, kể cả khi chưa gắn phím */
   const ACTS = {
     NEW: 'Bản vẽ mới', OPEN: 'Mở bản vẽ', SAVE: 'Lưu', SAVEAS: 'Lưu thành', PLOT: 'In', CLOSE: 'Đóng bản vẽ', '@tab+': 'Thẻ bản vẽ kế tiếp', '@tab-': 'Thẻ bản vẽ trước',
-    UNDO: 'Hoàn tác', REDO: 'Làm lại', COPYCLIP: 'Chép', PASTECLIP: 'Dán', SELECTALL: 'Chọn tất cả', HATCH: 'Mặt cắt', '!ZOOM E': 'Thu phóng vừa bản vẽ',
+    UNDO: 'Hoàn tác', REDO: 'Làm lại', COPYCLIP: 'Chép', CUTCLIP: 'Cắt vào bộ nhớ tạm', COPYBASE: 'Chép kèm điểm gốc', PASTECLIP: 'Dán', PASTEBLOCK: 'Dán thành khối', SELECTALL: 'Chọn tất cả', HATCH: 'Mặt cắt', '!ZOOM E': 'Thu phóng vừa bản vẽ',
     '@osnap': 'Bật / tắt OSNAP', '@grid': 'Bật / tắt GRID', '@ortho': 'Bật / tắt ORTHO', '@snap': 'Bật / tắt SNAP', '@polar': 'Bật / tắt POLAR', '@dyn': 'Bật / tắt DYN', '@lwt': 'Bật / tắt LWT', '@infer': 'Bật / tắt INFER',
     '@hist': 'Mở rộng / thu gọn vùng lịch sử lệnh', HELP: 'Danh sách lệnh',
   };

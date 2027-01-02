@@ -59,6 +59,10 @@
     MATCHPROP: '<path d="M4 20l7-7M13 3l8 8-6 2-4-4z"/>',
     DIMLINEAR: '<path d="M4 4v12M20 4v12M4 12h16M4 12l3-2M4 12l3 2M20 12l-3-2M20 12l-3 2"/>',
     DIMALIGNED: '<path d="M4 16L16 4M7 19L19 7M5 17l3-1M5 17l1-3M18 8l-3 1M18 8l-1 3"/>',
+    MLINE: '<path d="M4 20V9h16M8 20v-7h12"/>', DONUT: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/>', REVCLOUD: '<path d="M6 17a3 3 0 0 1-1-5.500a3.200 3.200 0 0 1 4-4.500a3.500 3.500 0 0 1 6 0a3.200 3.200 0 0 1 4 4.500a3 3 0 0 1-1 5.500a3.500 3.500 0 0 1-6 .8a3.500 3.500 0 0 1-6-.8z"/>', WIPEOUT: '<path d="M4 7l12-3 4 9-9 7z" stroke-dasharray="3 2"/>', SOLID: '<path d="M4 19L9 5l11 3-3 11z" fill="currentColor"/>',
+    ALIGN: '<path d="M4 20h16"/><path d="M6 16l8-10 4 3-6 7z"/>', ARRAYPATH: '<path d="M3 18C8 6 15 20 21 7"/><rect x="2" y="13" width="4" height="4"/><rect x="10" y="10" width="4" height="4"/><rect x="18" y="5" width="4" height="4"/>', REVERSE: '<path d="M4 9h15l-4-4M20 15H5l4 4"/>', NCOPY: '<rect x="3" y="3" width="12" height="12"/><circle cx="9" cy="9" r="3"/><circle cx="18" cy="18" r="3"/>',
+    QSELECT: '<path d="M4 4h16l-6 8v7l-4-2v-5z"/>', FIND: '<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6M8 12l2-5 2 5"/>', SELECTSIMILAR: '<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M6 15l12 0M12 14v7"/>', COUNT: '<path d="M5 6h3v12M12 7h8M12 12h8M12 17h8"/>', CUTCLIP: '<circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="18" r="2.500"/><path d="M8 16L17 4M16 16L7 4"/>', COPYBASE: '<rect x="8" y="3" width="12" height="13"/><path d="M4 21v-6M1 18h6"/>', PASTEBLOCK: '<rect x="4" y="4" width="16" height="16"/><path d="M8 8h8v8H8z"/>', PASTEORIG: '<rect x="5" y="5" width="14" height="15"/><path d="M12 9v7M8.500 12.500h7"/>',
+    DIMCONTINUE: '<path d="M3 6v12M12 6v12M21 6v12M3 10h18"/>', DIMBASELINE: '<path d="M4 4v16M12 12v8M20 4v16M4 8h16M4 15h8"/>', QDIM: '<path d="M3 5v9M9 5v9M15 5v9M21 5v9M3 8h18M6 19h12"/>', DIM: '<path d="M4 8v11M20 8v11M4 12h16M12 3v5M9.500 5.500h5"/>', DIMSPACE: '<path d="M4 5h16M4 12h16M4 19h16M12 6v5M12 13v5"/>', CENTERMARK: '<circle cx="12" cy="12" r="7"/><path d="M2 12h5M17 12h5M12 2v5M12 17v5M10 12h4M12 10v4"/>', CENTERLINE: '<path d="M5 4v16M19 4v16"/><path d="M12 2v7M12 11v2M12 15v7"/>',
     DIMRADIUS: '<circle cx="12" cy="12" r="8"/><path d="M12 12l6-5"/><path d="M18 7l-3 0M18 7l-1 3"/>',
     DIMDIAMETER: '<circle cx="12" cy="12" r="8"/><path d="M6 17L18 7"/>',
     DIMANGULAR: '<path d="M4 20L20 20M4 20L16 6"/><path d="M14 20a10 10 0 0 0-2-8"/>',
@@ -188,16 +192,16 @@
   /* Ribbon theo bố cục AutoCAD: mỗi nhóm có nút lớn (big) rồi lưới nút nhỏ 3 hàng (sm); 'custom' là nhóm tự dựng (layer, thuộc tính) */
   const RIBBON = {
     home: [
-      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['DIVIDE', 'Divide'], ['MEASURE', 'Measure Points'], ['REGION', 'Region'], ['BOUNDARY', 'Boundary']] },
+      { t: 'Vẽ', big: [['LINE', 'Line'], ['PLINE', 'Polyline'], ['CIRCLE', 'Circle'], ['ARC', 'Arc']], sm: [['RECTANG', 'Rectangle'], ['POLYGON', 'Polygon'], ['ELLIPSE', 'Ellipse'], ['HATCH', 'Hatch'], ['GRADIENT', 'Gradient'], ['SPLINE', 'Spline'], ['POINT', 'Point'], ['DIVIDE', 'Divide'], ['MEASURE', 'Measure Points'], ['REGION', 'Region'], ['BOUNDARY', 'Boundary'], ['MLINE', 'Multiline'], ['DONUT', 'Donut'], ['REVCLOUD', 'Revision Cloud'], ['WIPEOUT', 'Wipeout']] },
       { t: 'Vùng', sm: [['UNION', 'Union'], ['SUBTRACT', 'Subtract'], ['INTERSECT', 'Intersect']] },
-      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['LENGTHEN', 'Lengthen'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['OVERKILL', 'Overkill'], ['BLEND', 'Blend'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['PLOUTLINE', 'Polyline Outline'], ['SPLINEDIT', 'Edit Spline']] },
+      { t: 'Hiệu chỉnh', sm: [['MOVE', 'Move'], ['COPY', 'Copy'], ['STRETCH', 'Stretch'], ['ROTATE', 'Rotate'], ['MIRROR', 'Mirror'], ['SCALE', 'Scale'], ['TRIM', 'Trim'], ['EXTEND', 'Extend'], ['LENGTHEN', 'Lengthen'], ['OFFSET', 'Offset'], ['FILLET', 'Fillet'], ['CHAMFER', 'Chamfer'], ['ARRAYRECT', 'Array'], ['ERASE', 'Erase'], ['EXPLODE', 'Explode'], ['ARRAYPOLAR', 'Polar Array'], ['JOIN', 'Join'], ['OVERKILL', 'Overkill'], ['BLEND', 'Blend'], ['BREAK', 'Break'], ['PEDIT', 'Edit Polyline'], ['PLOUTLINE', 'Polyline Outline'], ['SPLINEDIT', 'Edit Spline'], ['ALIGN', 'Align']] },
       { t: 'Chú thích', big: [['MTEXT', 'Text'], ['DIMLINEAR', 'Dimension']], sm: [['TEXT', 'Single Line'], ['TABLE', 'Table'], ['MLEADER', 'Multileader'], ['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMSTYLE', 'Dim Style'], ['STYLE', 'Text Style']] },
       { t: 'Layer', big: [['LAYER', 'Layer Properties']], custom: 'layers' },
       { t: 'Khối', big: [['INSERT', 'Insert']], sm: [['BLOCK', 'Create'], ['BEDIT', 'Edit'], ['ATTEDIT', 'Edit Attributes']] },
       { t: 'Thuộc tính', big: [['MATCHPROP', 'Match Properties']], custom: 'props' },
-      { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point'], ['MASSPROP', 'Mass Properties']] },
+      { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point'], ['MASSPROP', 'Mass Properties'], ['QSELECT', 'Quick Select'], ['FIND', 'Find Text']] },
       { t: 'Nhóm', sm: [['GROUP', 'Group'], ['UNGROUP', 'Ungroup']] },
-      { t: 'Bộ nhớ tạm', big: [['PASTECLIP', 'Paste']], sm: [['COPYCLIP', 'Copy Clip'], ['SELECTALL', 'Select All']] },
+      { t: 'Bộ nhớ tạm', big: [['PASTECLIP', 'Paste']], sm: [['CUTCLIP', 'Cut'], ['COPYCLIP', 'Copy Clip'], ['SELECTALL', 'Select All']] },
       { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous'], ['UCS', 'UCS'], ['PLAN', 'Plan'], ['ISOLATEOBJECTS', 'Isolate'], ['HIDEOBJECTS', 'Hide Objects'], ['UNISOLATEOBJECTS', 'End Isolation']] },
     ],
     insert: [
@@ -212,7 +216,8 @@
       { t: 'Chữ', big: [['MTEXT', 'Multiline Text']], sm: [['TEXT', 'Single Line'], ['TEXTEDIT', 'Edit'], ['STYLE', 'Text Style']] },
       { t: 'Bảng', big: [['TABLE', 'Table']], sm: [['TABLEDIT', 'Edit Table'], ['TABLESTYLE', 'Table Style'], ['FIELD', 'Field'], ['UPDATEFIELD', 'Update Fields'], ['DATALINK', 'Data Link'], ['DATALINKUPDATE', 'Update Link']] },
       { t: 'Đường dẫn', big: [['MLEADER', 'Multileader']], sm: [['LEADER', 'Leader'], ['MLEADEREDIT', 'Edit Leaders'], ['MLEADERALIGN', 'Align'], ['MLEADERCOLLECT', 'Collect'], ['DIMBREAK', 'Break'], ['MLEADERSTYLE', 'Leader Style']] },
-      { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMSTYLE', 'Dim Style'], ['DIMTEDIT', 'Text Edit'], ['DIMBREAK', 'Break'], ['DIMOVERRIDE', 'Override']] },
+      { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMCONTINUE', 'Continue'], ['DIMBASELINE', 'Baseline'], ['QDIM', 'Quick Dim'], ['DIM', 'Dim'], ['DIMSPACE', 'Adjust Space'], ['DIMSTYLE', 'Dim Style'], ['DIMTEDIT', 'Text Edit'], ['DIMBREAK', 'Break'], ['DIMOVERRIDE', 'Override']] },
+      { t: 'Đường tâm', big: [['CENTERMARK', 'Center Mark']], sm: [['CENTERLINE', 'Centerline']] },
       { t: 'Dung sai', big: [['TOLERANCE', 'GD&T']], sm: [['DIMTOL', 'Dung sai KT'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
       { t: 'Mẫu chuyên ngành', big: [['TPL_MECH', 'Cơ khí', 'TEMPLATE'], ['TPL_ARCH', 'Xây dựng', 'TEMPLATE'], ['TPL_ELEC', 'Điện', 'TEMPLATE']] },
     ],
@@ -1270,6 +1275,29 @@
     }
     isModalOpen() { return !$('#modal').classList.contains('hidden'); }
 
+    /** QSELECT: pre = các đối tượng đang chọn (chọn trong số đó) | null */
+    qselectDialog(pre) {
+      const app = this.app, d = app.doc, Q = CAD.QSel, src = () => (sc.value === 'sel' ? pre : d.entities), sel = (...L) => h('select', { style: 'width:100%' }, ...L), lab = (t, el) => h('div', { class: 'field' }, h('label', {}, t), el);
+      const sc = sel(h('option', { value: 'all' }, 'Toàn bộ bản vẽ'), ...(pre ? [h('option', { value: 'sel', selected: true }, 'Đối tượng đang chọn')] : [])), ty = sel(), pr = sel(), op = sel(...Object.entries(Q.OPS).map(([k, v]) => h('option', { value: k }, `${k}  ${CAD.t(v)}`))), val = h('input', { list: 'qsVals', 'data-noi18n': true }), dl = h('datalist', { id: 'qsVals', 'data-noi18n': true });
+      const how = sel(h('option', { value: 'new' }, 'Tạo tập chọn mới'), h('option', { value: 'add' }, 'Thêm vào tập đang chọn')), info = h('div', { style: 'margin-top:8px;color:var(--muted)' }), ask = () => Q.run(d, src(), { type: ty.value, prop: pr.value, op: op.value, val: val.value });
+      const count = () => { val.disabled = op.value === '*'; const L = ask(); info.textContent = L ? CAD.t(`Khớp ${L.length} đối tượng`) : CAD.t('Nhập giá trị cần so sánh.'); };
+      const vals = () => { dl.replaceChildren(...Q.values(d, src(), ty.value, pr.value).map((v) => h('option', { value: v }))); count(); }, props = () => { const k = pr.value; pr.replaceChildren(...Object.entries(Q.props(ty.value)).map(([n, p]) => h('option', { value: n }, p[0]))); if ([...pr.options].some((o) => o.value === k)) pr.value = k; vals(); };
+      const types = () => { const k = ty.value; ty.replaceChildren(h('option', { value: '' }, 'Nhiều loại'), ...Q.types(src()).map(([t, n]) => h('option', { value: t }, `${CAD.t(E.TYPE_NAMES[t] || t)} — ${n}`))); if ([...ty.options].some((o) => o.value === k)) ty.value = k; props(); };
+      sc.addEventListener('change', types); ty.addEventListener('change', props); pr.addEventListener('change', () => { val.value = ''; vals(); }); op.addEventListener('change', count); val.addEventListener('input', count);
+      this.modal('Chọn nhanh', h('div', { style: 'width:380px' }, lab('Áp dụng cho', sc), lab('Loại đối tượng', ty), lab('Thuộc tính', pr), lab('Phép so sánh', op), lab('Giá trị', val), dl, lab('Kết quả', how), info), [['Chọn', () => {
+        const L = ask(); if (!L) return false; if (how.value === 'new') app.selection.clear(); for (const e of L) app.selection.add(e.id); app.onSelChange(); app.print(CAD.t(`Đã chọn ${L.length} đối tượng.`), 'ok'); return true;
+      }, true], ['Huỷ', null]]); types();
+    }
+    /** FIND: tìm, thay chữ trong không gian đang mở */
+    findDialog() {
+      const app = this.app, d = app.doc, F = CAD.Find, V = CAD.Commands.vars, O = V.findO || (V.findO = {}), lab = (t, el) => h('div', { class: 'field' }, h('label', {}, t), el), inp = h('input', { value: V.findS || '', 'data-noi18n': true }), to = h('input', { value: V.findT || '', 'data-noi18n': true }), list = h('select', { size: 10, style: 'width:100%;height:190px;padding:3px', 'data-noi18n': true }), info = h('div', { style: 'margin:6px 0;color:var(--muted)' }); let H = [];
+      const chk = (k, t) => { const c = h('input', { type: 'checkbox' }); c.checked = !!O[k]; c.addEventListener('change', () => { O[k] = c.checked; look(); }); return h('label', { class: 'chk' }, c, t); }, opt = () => Object.assign({}, O, { s: inp.value, to: to.value });
+      const look = (at = 0) => { V.findS = inp.value; V.findT = to.value; H = F.all(d, d.entities, opt()); list.replaceChildren(...H.slice(0, 2000).map((x, i) => h('option', { value: String(i) }, x.text.replace(/\n/g, ' ⏎ ').slice(0, 120)))); info.textContent = inp.value ? CAD.t(`Tìm thấy ${H.reduce((a, x) => a + x.n, 0)} chỗ trong ${H.length} chữ.`) : ''; if (H.length) { list.selectedIndex = Math.min(at, list.options.length - 1); } };
+      const show = () => { const x = H[list.selectedIndex]; if (!x) return; const b = E.bbox(x.e, d), m = Math.max(b.maxx - b.minx, b.maxy - b.miny) * 2; app.view.zoomBox({ minx: b.minx - m, miny: b.miny - m, maxx: b.maxx + m, maxy: b.maxy + m }); app.selection.clear(); app.selection.add(x.e.id); app.onSelChange(); };
+      const put = (L) => { let n = 0; if (L.length) app.commit('FIND', () => { for (const x of L) n += F.put(d, x, opt()); }); app.print(n ? CAD.t(`Đã thay ${n} chỗ.`) : CAD.t('Không thay được: chữ nằm trên layer bị khoá hoặc không còn khớp.'), n ? 'ok' : 'err'); look(Math.max(0, list.selectedIndex)); return false; };
+      let t = 0; inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(look, 120); }); list.addEventListener('change', show); list.addEventListener('dblclick', show);
+      this.modal('Tìm và thay chữ', h('div', { style: 'width:460px' }, lab('Tìm', inp), lab('Thay bằng', to), h('div', { style: 'display:flex;gap:14px;flex-wrap:wrap;margin-top:6px' }, chk('cs', 'Phân biệt hoa thường'), chk('word', 'Cả từ'), chk('wild', 'Dùng * và ?')), info, list), [['Tới chỗ này', () => { show(); return false; }], ['Thay', () => put(H[list.selectedIndex] ? [H[list.selectedIndex]] : [])], ['Thay tất cả', () => put(H)], ['Đóng', null, true]]); look(); inp.select();
+    }
     aciPicker(cb) {
       const grid = h('div', { class: 'aciGrid' });
       for (let i = 1; i < 256; i++) grid.append(h('span', { title: `ACI ${i}`, style: `background:${CAD.ACI[i]}`, onclick: () => { close(); cb(i); } }));

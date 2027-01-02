@@ -768,17 +768,19 @@
     }
 
     /* ================= Clipboard ================= */
-    pasteClip() {
+    /** how: 'orig' dán đúng toạ độ cũ, 'block' dán thành một khối, không ghi: hỏi điểm chèn */
+    pasteClip(how, inner) {
       if (!this.clip) return; const clip = this.clip; const app = this;
-      this.print('Lệnh: PASTECLIP', 'cmd');
+      this.print(`Lệnh: ${how === 'orig' ? 'PASTEORIG' : how === 'block' ? 'PASTEBLOCK' : 'PASTECLIP'}`, 'cmd');
       const f = clip.from === this.doc ? 1 : CAD.Units.factor(clip.u, CAD.Units.here(this.doc)), at = (c) => M.mul(M.translate(c.x, c.y), M.mul([f, 0, 0, f, 0, 0], M.translate(-clip.base.x, -clip.base.y))); // dán sang bản vẽ khác đơn vị: đổi tỉ lệ
       if (f !== 1) this.print(CAD.t(`Đổi đơn vị ${CAD.t(CAD.Units.name(clip.u))} → ${CAD.t(CAD.Units.name(CAD.Units.here(this.doc)))}: nhân tỉ lệ ${G.fmt(f, 6)}.`));
       const gen = (function* () {
-        const p = yield C.P('Chỉ định điểm chèn', { preview: (c) => clip.ents.slice(0, 300).map((e) => Object.assign(E.transform(E.clone(e), at(c)), { _c: '#9fc5ff' })) });
+        const p = how === 'orig' ? { x: clip.base.x * f, y: clip.base.y * f } : yield C.P('Chỉ định điểm chèn', { preview: (c) => clip.ents.slice(0, 300).map((e) => Object.assign(E.transform(E.clone(e), at(c)), { _c: '#9fc5ff' })) });
         if (!C.isPt(p)) return;
+        if (how === 'block') { app.commit('PASTE', () => { const I = { x: 0, y: 0 }, L = app.clipEnts(clip).map((e) => { const x = E.transform(E.clone(e), at(I)); for (const k of ['id', 'assoc', 'xd', 'xk']) delete x[k]; CAD.Tbl.free(x); return x; }), n = CAD.Commands.freeBlock(app.doc); CAD.Blocks.define(app.doc, n, I, L); app.doc.add({ type: 'insert', name: n, p: G.copy(p), sx: 1, sy: 1, rot: 0 }); }); return; }
         app.commit('PASTE', () => { const to = new Map(); let n = 0; app.selection.clear(); for (const e of app.clipEnts(clip)) { const i = clip.ents.indexOf(e), x = E.transform(E.clone(e), at(p)); delete x.id; if (x.xd && clip.from !== app.doc) x.xd = CAD.Keep.xfree(x.xd); if (x.xk && clip.from !== app.doc) x.xk = CAD.Keep.xkfree(x.xk); if (clip.from !== app.doc) CAD.Tbl.free(x); app.doc.add(x, true); app.selection.add(x.id); to.set(clip.ids[i < 0 ? n : i], x.id); n++; } CAD.Cons.copy(app.doc, to, at(p), clip.cons || []); });
       })();
-      this.startGen('PASTECLIP', gen);
+      if (inner) return gen; this.startGen('PASTECLIP', gen);
     }
 
     /* ================= Tệp tin ================= */

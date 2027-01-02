@@ -48,8 +48,8 @@
     o.pts.push(Object.assign(k === 1 ? { ...b0 } : {}, { x: R[2], y: R[3], b: 0 })); return o;
   }
   /** Đảo chiều đa tuyến (cung, bề rộng) */
-  function rev(o) { const n = o.pts.length, P = o.pts; o.pts = P.map((_, i) => { const q = P[n - 1 - i], s = P[n - 2 - i], r = { x: q.x, y: q.y, b: s && s.b ? -s.b : 0 }; if (s && (s.sw || s.ew)) E.PW.set(r, s.ew || 0, s.sw || 0); return r; }); return o; }
+  function rev(o) { const n = o.pts.length, P = o.pts; o.pts = P.map((_, i) => { const q = P[n - 1 - i], s = P[n - 2 - i] || (o.closed ? P[n - 1] : null), r = { x: q.x, y: q.y, b: s && s.b ? -s.b : 0 }; if (s && (s.sw || s.ew)) E.PW.set(r, s.ew || 0, s.sw || 0); return r; }); return o; }
   /** LENGTHEN DYnamic: độ dài mới khi kéo đầu end tới gần điểm q (đầu mút chạy trên chính đường hoặc phần kéo dài) */
   const dynLength = (e, end, q) => { const R = ask(5, e, end ? 1 : 0, q.x, q.y); return R.length ? R[0] : null; };
-  CAD.Along = { TYPES, path, divide, measure, open, ends, atEnd, angleOf, withAngle, toLength, dynLength, MAX };
+  CAD.Along = { TYPES, path, divide, measure, open, ends, atEnd, angleOf, withAngle, toLength, dynLength, rev, MAX };
 })(globalThis.CAD = globalThis.CAD || {});
