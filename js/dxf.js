@@ -1593,7 +1593,7 @@
     if (prog) prog(0.35, 'convert');
     const acisSrc = () => { // kho ACIS (chỉ dựng khi gặp REGION)
       if (!CAD.ACIS) return new Map();
-      if (dwg) return CAD.ACIS.fromDwg(u8);
+      if (dwg) return CAD.ACIS.fromAcDs(r.acds); // kho của DWG 2013+: bộ đọc Rust trả kèm
       if (typeof input === 'string') return CAD.ACIS.fromDxfText(input);
       const n = u8.length; let at = -1; // tìm "ACDSDATA" trong byte, giải mã từ đó (dữ liệu hex ASCII)
       for (let i = 0; i + 8 <= n && at < 0; i++) if (u8[i] === 0x41 && u8[i + 1] === 0x43 && u8[i + 2] === 0x44 && u8[i + 3] === 0x53 && u8[i + 4] === 0x44 && u8[i + 5] === 0x41 && u8[i + 6] === 0x54 && u8[i + 7] === 0x41) at = i;

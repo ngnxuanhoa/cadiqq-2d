@@ -241,6 +241,7 @@
       const tape = new Uint8Array(ex.memory.buffer, ex.out_ptr(), ex.out_len()).slice();
       const top = decode(tape, keysOf(ex), cp, ansi);
       if (code !== 0) return { err: top.err || 'lỗi' };
+      const an = ex.acds_len(); if (an) Object.defineProperty(top, 'acds', { value: new Uint8Array(ex.memory.buffer, ex.acds_ptr(), an).slice(), configurable: true }); // kho ACIS của REGION (DWG 2013+)
       return top;
     } finally { ansiFn = null; prepare(); }
   }

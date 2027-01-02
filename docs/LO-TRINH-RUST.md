@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.156), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.157), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.153)
+## 2. Hiện trạng (sau 1.6.157)
 
-JavaScript 2966,1 KB, Rust 1530,7 KB (Rust 34,0 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 324 hàm, **606 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2952,4 KB, Rust 1551,4 KB (Rust 34,4 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 315 hàm, **593 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 
@@ -60,7 +60,7 @@ Dung lượng là tổng các hàm ước lượng ở mục 2, tính bằng KB.
 | # | Việc | KB JS | Hàm chính | Phụ thuộc |
 |---|---|---|---|---|
 | 1 | ~~Kho hình học (bản thử)~~: **đạt**, xem mục 3 | – | `GeoStore` (`doc.js`), `sto.rs` | – |
-| 2 | **Bỏ bản JS trùng với Rust** | 14 | `gl.js`: nhánh dự phòng trong `patSegs`, `splinePts`, hàm `fillTrisJS`; `rtree.js`: `quickselect`; `dwg.js`: bộ mở vỏ DWG | không |
+| 2 | ~~Bỏ bản JS trùng với Rust~~: **xong** ở 1.6.157 | – | – | – |
 | 3 | **TRIM, EXTEND** | 23 | `commands.js`: `cutPoints`, `plineCutterG`, `extendTo`, `extendPlan`, `extendCurve`, `trimmer`, `impPack`; `curves.js`: `CV.trimmer`; `entities.js`: `E.primInt`, `E.primIntExt` | 1 |
 | 4 | **Dàn chữ** | 33 | `mtext.js`: `layout`, `layoutV`; `shx.js`: `run`, `parse`; `entities.js`: `E.textLayout` | không |
 | 5 | **Hình của kích thước** | 46 | `entities.js`: `E.dimGeom`, `radialGeom`; `tolerance.js`: `E.dimGeom`, `fcfGeom`; `dimbreak.js`: `tracks` | 4 |
@@ -77,9 +77,9 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 
 **1. Kho hình học.** Xong bản thử ở 1.6.156, giữ thứ tự các việc phụ thuộc nó. Ba kho riêng `imp_load` (TRIM, EXTEND), `hb_build` (dò biên) và kho này sẽ gộp dần khi làm việc 3 và 7.
 
-**2. Bản JS trùng.** Mở và lưu tệp đã bắt buộc có WebAssembly, nên bản dự phòng chỉ có ích trong lúc WASM chưa nạp xong khi khởi động. Kiểm đúng lúc đó trước khi bỏ. Bản cũ chuyển vào `backup/js/`, phép đối chiếu trong `tests/run.js` nạp từ đó.
-- `findIn` của mặt cắt **không** thuộc nhóm này: ngoài vai trò dự phòng nó còn được gọi để lấy đường bao khi chọn đối tượng.
-- `dwg.js`: `container18` còn được `ACIS.fromDwg` dùng để lấy kho ACIS của vùng; phải cho `dwgread` trả phần này trước. `container15` còn được một phép thử dùng.
+**2. Bản JS trùng.** Xong ở 1.6.157. Node, luồng nền và Electron dịch WebAssembly đồng bộ khi nạp trang (đo trong ứng dụng: 1–2 ms) nên các nhánh dự phòng không bao giờ chạy. Bản cũ ở `backup/js/gl-num.js`, `backup/js/dwg-container.js`.
+- Không có WebAssembly: lớp GPU không dựng (`CAD.GL.layer` trả `null`), cây R chèn từng phần tử. Không thêm bản JS thay thế nữa.
+- `findIn` của mặt cắt giữ lại (thuộc việc 7): ngoài vai trò dự phòng nó còn được gọi để lấy đường bao khi chọn đối tượng.
 
 **3. TRIM, EXTEND.** Chuyển cả cụm một lần: các hàm gọi lẫn nhau và chung với hình xem trước khi rê chuột. Chuyển lẻ từng hàm thì mỗi bước lại chép số liệu qua lại. Giữ được việc tính từng lát để con trỏ không giật.
 

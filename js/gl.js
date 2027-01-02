@@ -77,26 +77,9 @@
     const [u0, u1] = CV.sDom(s); const kn = [];
     for (const k of s.knots) if (k >= u0 && k <= u1 && (!kn.length || k > kn[kn.length - 1])) kn.push(k);
     if (kn.length < 2) return simplify(CV.curvePts(s), tol);
-    const r = splineRS(s, tol); if (r) return r;
-    const o = []; let P = CV.sPt(s, kn[0]); o.push(P.x, P.y);
-    if (s.deg <= 1) { for (let i = 1; i < kn.length; i++) { P = CV.sPt(s, kn[i]); o.push(P.x, P.y); } return o; }
-    const t2 = tol * tol;
-    const seg = (ua, A, ub, B, lv) => { // ghi các điểm sau A đến hết B
-      if (lv < 4) {
-        const um = (ua + ub) / 2, Q = CV.sPt(s, um);
-        const dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy; let ex = Q.x - A.x, ey = Q.y - A.y;
-        if (L > 0) { const t = Math.max(0, Math.min(1, (ex * dx + ey * dy) / L)); ex -= t * dx; ey -= t * dy; }
-        if (ex * ex + ey * ey > t2) { seg(ua, A, um, Q, lv + 1); seg(um, Q, ub, B, lv + 1); return; }
-      }
-      o.push(B.x, B.y);
-    };
-    for (let i = 0; i + 1 < kn.length; i++) {
-      const a = kn[i], b = kn[i + 1];
-      for (let j = 0; j < 4; j++) { const ua = a + (b - a) * j / 4, ub = j === 3 ? b : a + (b - a) * (j + 1) / 4; const B = CV.sPt(s, ub); seg(ua, P, ub, B, 0); P = B; }
-    }
-    return o;
+    return splineRS(s, tol) || simplify(CV.curvePts(s), tol);
   }
-  /** splinePts bằng Rust (rust/glkern, trùng từng bit); null: chưa nạp được / dữ liệu lạ */
+  /** Chia nét spline bằng Rust (rust/glkern); null: chưa nạp được */
   function splineRS(s, tol) {
     const X = GLK.ex; if (!X || !GLK.use || !X.glk_spline) return null;
     const C = s.ctrl, nc = C.length, K = s.knots, W = s.w ? s.w : null; // như sPt: có s.w là dùng trọng số (thiếu phần tử → NaN)
@@ -136,45 +119,12 @@
     return [];
   }
 
-  /* ---------- Atlas ký tự dạng trường khoảng cách (SDF) ----------
-     Biến đổi khoảng cách Euclid chính xác (Felzenszwalb–Huttenlocher), hai bước 1 chiều theo cột rồi theo hàng. */
-  const INF = 1e20;
-  function edt1d(g, off, stride, n, f, v, z) {
-    v[0] = 0; z[0] = -INF; z[1] = INF; f[0] = g[off];
-    for (let q = 1, k = 0, s = 0; q < n; q++) {
-      f[q] = g[off + q * stride]; const q2 = q * q;
-      do { const r = v[k]; s = (f[q] - f[r] + q2 - r * r) / (q - r) / 2; } while (s <= z[k] && --k > -1);
-      k++; v[k] = q; z[k] = s; z[k + 1] = INF;
-    }
-    for (let q = 0, k = 0; q < n; q++) { while (z[k + 1] < q) k++; const r = v[k], d = q - r; g[off + q * stride] = f[r] + d * d; }
-  }
-  function edt(g, w, h) {
-    const n = Math.max(w, h); const f = new Float64Array(n), v = new Uint16Array(n), z = new Float64Array(n + 1);
-    for (let x = 0; x < w; x++) edt1d(g, x, w, h, f, v, z);
-    for (let y = 0; y < h; y++) edt1d(g, y * w, 1, w, f, v, z);
-  }
-  /** Độ phủ alpha (0..1, w×h) → SDF 0..255: biên chữ ở mức 255·(1 − CUT), đổi RAD điểm ảnh = toàn dải */
+  /** SDF: biên chữ ở mức 255·(1 − CUT), đổi RAD điểm ảnh = toàn dải (cùng hằng số trong rust/glkern) */
   const SDF_CUT = 0.25, SDF_RAD = 8;
-  function sdf(alpha, w, h) {
-    const n = w * h, out = new Uint8ClampedArray(n), go = new Float64Array(n), gi = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const a = alpha[i];
-      go[i] = a >= 1 ? 0 : a <= 0 ? INF : Math.max(0, 0.5 - a) ** 2;
-      gi[i] = a >= 1 ? INF : a <= 0 ? 0 : Math.max(0, a - 0.5) ** 2;
-    }
-    edt(go, w, h); edt(gi, w, h);
-    for (let i = 0; i < n; i++) { const d = Math.sqrt(go[i]) - Math.sqrt(gi[i]); out[i] = Math.round(255 - 255 * (d / SDF_RAD + SDF_CUT)); }
-    return out;
-  }
-  /** SDF từ ảnh RGBA (kênh alpha): Rust (rust/glkern, trùng từng byte) nếu đã nạp, không thì JS */
+  /** SDF từ ảnh RGBA (kênh alpha), bằng Rust (rust/glkern). Chưa nạp được WebAssembly thì không có lớp GPU (CAD.GL.layer) nên không gọi tới đây */
   function sdfRGBA(img, w, h) {
-    const X = GLK.ex;
-    if (X && GLK.use && X.glk_sdf) {
-      const ip = X.glk_inp8(img.length); new Uint8Array(X.memory.buffer, ip, img.length).set(img); // lấy buffer SAU khi cấp (bộ nhớ có thể lớn lên → buffer cũ bị tách)
-      const p = X.glk_sdf(w, h); return new Uint8ClampedArray(X.memory.buffer.slice(p, p + w * h));
-    }
-    const a = new Float64Array(w * h); for (let i = 0; i < a.length; i++) a[i] = img[i * 4 + 3] / 255;
-    return sdf(a, w, h);
+    const X = GLK.ex, ip = X.glk_inp8(img.length); new Uint8Array(X.memory.buffer, ip, img.length).set(img); // lấy buffer SAU khi cấp (bộ nhớ có thể lớn lên → buffer cũ bị tách)
+    const p = X.glk_sdf(w, h); return new Uint8ClampedArray(X.memory.buffer.slice(p, p + w * h));
   }
   const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif', FONT_K = 1.4;
   const SZ = 48, PAD = 8, ML = Math.ceil(SZ * 0.12), BASE = PAD + Math.ceil(SZ * 1.15), CELLH = PAD * 2 + Math.ceil(SZ * 1.45), ATLAS = 2048; let ATLASH = 2048; // chiều cao: tới 8192 khi card đồ hoạ cho phép (nhiều phông, chữ Hán)
@@ -194,43 +144,16 @@
     }) };
   }
   /* ---------- Mặt cắt: chia vùng & cắt đường mẫu bằng quét (nhanh, dùng cho GPU) ---------- */
-  /** Tam giác [x,y,...] phủ vùng chẵn–lẻ của các vòng (mảng điểm {x,y}): quét theo dải y, cạnh hoạt động */
-  function fillTris(pls) { const r = fillTrisRS(pls); return r || fillTrisJS(pls); }
-  /** fillTris bằng Rust (rust/glkern, trùng từng bit): Float64Array; null nếu chưa nạp / có số không hữu hạn */
-  function fillTrisRS(pls) {
-    const X = GLK.ex; if (!X || !GLK.use || !X.glk_fill_tris) return null;
+  /** Tam giác [x,y,...] phủ vùng chẵn–lẻ của các vòng (mảng điểm {x,y}), bằng Rust (rust/glkern): quét theo dải y. Vòng có toạ độ không hữu hạn bị bỏ */
+  function fillTris(pls) {
+    const X = GLK.ex; if (!X) return new Float64Array(0);
     let n = 1; for (const P of pls) n += 1 + 2 * P.length;
     const ptr = X.glk_inp(n); const D = new Float64Array(X.memory.buffer, ptr, n); let o = 0;
     D[o++] = pls.length; for (const P of pls) { D[o++] = P.length; for (const p of P) { D[o++] = p.x; D[o++] = p.y; } }
-    const m = X.glk_fill_tris(); if (m < 0) return null;
-    return new Float64Array(X.memory.buffer, X.glk_out(), m).slice();
+    const m = X.glk_fill_tris(); return new Float64Array(X.memory.buffer, X.glk_out(), m).slice(); // gọi trước: bộ nhớ có thể nới
   }
-  function fillTrisJS(pls) {
-    const E2 = []; const ys = [];
-    for (const P of pls) for (let i = 0, n = P.length; i < n; i++) {
-      const a = P[i], b = P[(i + 1) % n]; ys.push(a.y);
-      if (a.y === b.y) continue;
-      E2.push(a.y < b.y ? { y0: a.y, y1: b.y, x0: a.x, k: (b.x - a.x) / (b.y - a.y) } : { y0: b.y, y1: a.y, x0: b.x, k: (a.x - b.x) / (a.y - b.y) });
-    }
-    ys.sort((p, q) => p - q); E2.sort((p, q) => p.y0 - q.y0);
-    const out = []; let act = []; let ei = 0;
-    for (let i = 0; i + 1 < ys.length; i++) {
-      const y0 = ys[i], y1 = ys[i + 1]; if (y1 - y0 < 1e-12) continue; const ym = (y0 + y1) / 2;
-      while (ei < E2.length && E2[ei].y0 < ym) act.push(E2[ei++]);
-      act = act.filter((e) => e.y1 > ym);
-      const cr = act.map((e) => ({ e, xm: e.x0 + e.k * (ym - e.y0) })).sort((p, q) => p.xm - q.xm);
-      for (let j = 0; j + 1 < cr.length; j += 2) {
-        const A = cr[j].e, B = cr[j + 1].e;
-        const ax0 = A.x0 + A.k * (y0 - A.y0), ax1 = A.x0 + A.k * (y1 - A.y0), bx0 = B.x0 + B.k * (y0 - B.y0), bx1 = B.x0 + B.k * (y1 - B.y0);
-        out.push(ax0, y0, bx0, y0, bx1, y1, ax0, y0, bx1, y1, ax1, y1);
-      }
-    }
-    return out;
-  }
-  /** Đoạn mẫu [x0,y0,x1,y1,...] cắt theo vùng — cùng kết quả CAD.Hatch.segments nhưng mỗi cạnh chỉ xét các đường mẫu nó cắt.
-   *  null nếu quá maxLines đường / quá limit đoạn */
-  /* Nhân Rust/WebAssembly (rust/glkern, nhúng ở js/glk-wasm.js): nạp không đồng bộ (trình duyệt cấm dịch đồng bộ
-     module > 4 KB trên luồng chính), trong lúc chờ hoặc khi không nạp được thì dùng bản JS cùng thuật toán. */
+  /* Nhân Rust/WebAssembly (rust/glkern, nhúng ở js/glk-wasm.js): Node, luồng nền và Electron nạp đồng bộ, sẵn sàng trước lần vẽ đầu.
+     Trình duyệt cấm dịch đồng bộ thì nạp sau; trong lúc chờ hoặc khi không nạp được: vẽ bằng Canvas2D (layer() trả null), không có bản JS thay. */
   const GLK = { ex: null, failed: false, use: true };
   (() => {
     const b64 = CAD.GLK_WASM; if (!b64 || typeof WebAssembly === 'undefined') { GLK.failed = true; return; }
@@ -256,9 +179,9 @@
     }
     if (n < 0) return null; heap(X); vertsRS.at = X.gpl_out() >> 2; vertsRS.n = n; return H32;
   }
-  /** patSegs bằng Rust: đóng gói họ đường (đã xoay, nhân tỉ lệ) + các vòng vào bộ nhớ WASM. undefined: không dùng được */
+  /** Cắt đường mẫu theo vùng bằng Rust: đóng gói họ đường (đã xoay, nhân tỉ lệ) + các vòng vào bộ nhớ WASM. null: quá maxLines đường, quá limit đoạn */
   function patSegsRS(fams, sc, A, org, pls, maxLines, limit) {
-    const X = GLK.ex; if (!X || !GLK.use) return undefined;
+    const X = GLK.ex; if (!X) return new Float64Array(0);
     let n = 2; for (const f of fams) n += 10 + Math.max(0, f.length - 5); for (const P of pls) n += 1 + 2 * P.length;
     const ptr = X.glk_inp(n); const D = new Float64Array(X.memory.buffer, ptr, n); let o = 0;
     D[o++] = fams.length;
@@ -282,55 +205,10 @@
     // gọi ngay sau đó: Rust còn giữ các vòng vừa chia
     return { np, tri, segs: (maxLines = 20000, limit = 200000) => { const F = H.patOf(h).f; if (!F) return []; const s = h.scale || 1, a = H.famsOf(F, s, h.ang || 0, h.org || { x: 0, y: 0 }); const at = X.glk_inp(a.length); new Float64Array(X.memory.buffer, at, a.length).set(a); const k = X.hat_pats(maxLines, limit, 1e-3 * s); return k < 0 ? null : copy(k); } };
   }
+  /** Đoạn mẫu [x0,y0,x1,y1,...] cắt theo vùng, cùng kết quả CAD.Hatch.segments nhưng mỗi cạnh chỉ xét các đường mẫu nó cắt */
   function patSegs(h, pls, maxLines = 20000, limit = 200000) {
     const H = CAD.Hatch; const fams = H.patOf(h).f; if (!fams) return [];
-    { const r = patSegsRS(fams, h.scale || 1, h.ang || 0, h.org || { x: 0, y: 0 }, pls, maxLines, limit); if (r !== undefined) return r; }
-    const sc = h.scale || 1, A = h.ang || 0, org = h.org || { x: 0, y: 0 }; const out = []; let nLines = 0;
-    for (const f of fams) {
-      const a = G.rad(f[0]) + A; const ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
-      const o = G.add(org, G.rot({ x: f[1] * sc, y: f[2] * sc }, { x: 0, y: 0 }, A));
-      const dx = f[3] * sc, dy = f[4] * sc; if (Math.abs(dy) < 1e-9) continue;
-      const dashes = f.slice(5).map((v) => v * sc); const tot = dashes.reduce((q, v) => q + Math.abs(v), 0);
-      let kmin = Infinity, kmax = -Infinity; const edges = [];
-      for (const P of pls) for (let i = 0, n = P.length; i < n; i++) {
-        const p = P[i], q = P[(i + 1) % n];
-        const pu = (p.x - o.x) * ux + (p.y - o.y) * uy, pn = ((p.x - o.x) * nx + (p.y - o.y) * ny) / dy;
-        const qu = (q.x - o.x) * ux + (q.y - o.y) * uy, qn = ((q.x - o.x) * nx + (q.y - o.y) * ny) / dy;
-        if (pn === qn) continue; edges.push(pu, pn, qu, qn);
-        kmin = Math.min(kmin, Math.ceil(Math.min(pn, qn))); kmax = Math.max(kmax, Math.floor(Math.max(pn, qn)));
-      }
-      if (!edges.length || kmax < kmin) continue;
-      nLines += kmax - kmin + 1; if (nLines > maxLines) return null;
-      const bk = new Array(kmax - kmin + 1); // giao điểm (theo u) của từng đường mẫu
-      for (let i = 0; i < edges.length; i += 4) {
-        const pu = edges[i], pn = edges[i + 1], qu = edges[i + 2], qn = edges[i + 3]; const lo = Math.min(pn, qn), hi = Math.max(pn, qn);
-        for (let k = Math.ceil(lo); k < hi; k++) { // nửa mở [lo, hi): đỉnh chung hai cạnh chỉ tính một lần
-          const t = (k - pn) / (qn - pn); const U = pu + (qu - pu) * t; const j = k - kmin; (bk[j] || (bk[j] = [])).push(U);
-        }
-      }
-      for (let j = 0; j < bk.length; j++) {
-        const ts = bk[j]; if (!ts || ts.length < 2) continue; ts.sort((p, q) => p - q);
-        const k = j + kmin; const bx = o.x + nx * dy * k, by = o.y + ny * dy * k, sh = dx * k; // gốc đường k (dịch theo u: k·dx)
-        const P = (U) => { out.push(bx + ux * U, by + uy * U); };
-        for (let i = 0; i + 1 < ts.length; i += 2) {
-          const a0 = ts[i], b0 = ts[i + 1]; if (b0 - a0 < 1e-9) continue;
-          if (!dashes.length) { P(a0); P(b0); }
-          else if (tot > 1e-9) {
-            const a1 = a0 - sh, b1 = b0 - sh; let t = Math.floor(a1 / tot) * tot;
-            while (t < b1) {
-              for (const dd of dashes) {
-                const len = Math.abs(dd); const s0 = t, s1 = t + len; t = s1;
-                if (dd >= 0 && s1 >= a1 && s0 <= b1) { const c0 = Math.max(s0, a1), c1 = Math.min(dd === 0 ? s0 + 1e-3 * sc : s1, b1); if (c1 >= c0) { P(c0 + sh); P(c1 + sh); } }
-                if (t >= b1) break;
-              }
-              if (out.length > limit * 4) return null;
-            }
-          }
-          if (out.length > limit * 4) return null;
-        }
-      }
-    }
-    return out;
+    return patSegsRS(fams, h.scale || 1, h.ang || 0, h.org || { x: 0, y: 0 }, pls, maxLines, limit);
   }
   /** tan góc nghiêng của chữ (0: thẳng) */
   const obl = (e) => { const d = CAD.SHX ? CAD.SHX.obliqueOf(e) : 0; return d ? Math.tan(d * Math.PI / 180) : 0; };
@@ -1638,9 +1516,9 @@
 
   let shared = null, paper = null;
   CAD.GL = {
-    GLLayer, VAtlas, gradMake, gapOf, HSEG_MAX, tess, SIMPLE, sdf, sdfRGBA, edt, textQuads, fillTris, fillTrisJS, fillTrisRS, patSegs, GLK, SDF_CUT, SDF_RAD, ATLAS_SZ: SZ,
+    GLLayer, VAtlas, gradMake, gapOf, HSEG_MAX, tess, SIMPLE, sdfRGBA, textQuads, fillTris, patSegs, GLK, SDF_CUT, SDF_RAD, ATLAS_SZ: SZ,
     /** Lớp GPU dùng chung (null nếu máy không hỗ trợ WebGL). sheet: lớp riêng cho đối tượng nằm trên tờ giấy */
-    layer(sheet) { if (sheet) { if (paper === null) { paper = new GLLayer(); if (!paper.ok) paper = paper.gl ? paper : false; } return paper || null; } if (shared === null) { shared = new GLLayer(); if (!shared.ok) shared = shared.gl ? shared : false; } return shared || null; },
+    layer(sheet) { if (!GLK.ex) return null; /* chưa nạp WebAssembly */ if (sheet) { if (paper === null) { paper = new GLLayer(); if (!paper.ok) paper = paper.gl ? paper : false; } return paper || null; } if (shared === null) { shared = new GLLayer(); if (!shared.ok) shared = shared.gl ? shared : false; } return shared || null; },
     /** Bỏ bộ đệm đã dựng (vd vừa nạp phông nét SHX: chữ đổi hình mà đối tượng không đổi) → lần vẽ sau dựng lại */
     reset() { for (const g of [shared, paper]) if (g) { g.cancelJob(); g.built = null; g._bc = null; } },
     INST: true, // chèn khối theo bản chia nét chung của định nghĩa khối (tắt: mỗi bản chèn chia nét riêng — để so sánh)

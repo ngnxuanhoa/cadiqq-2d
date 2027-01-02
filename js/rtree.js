@@ -18,38 +18,13 @@
   const node = (children) => ({ children, height: 1, leaf: true, minx: Infinity, miny: Infinity, maxx: -Infinity, maxy: -Infinity });
   const calc = (n, k = 0, p = n.children.length, dest = n) => { dest.minx = dest.miny = Infinity; dest.maxx = dest.maxy = -Infinity; for (let i = k; i < p; i++) bbExt(dest, n.children[i]); return dest; };
   const byX = (a, b) => a.minx - b.minx, byY = (a, b) => a.miny - b.miny;
-  /** Sắp xếp một phần mảng sao cho các nhóm cỡ n được phân tách (quickselect) */
-  function multiSelect(arr, left, right, n, cmp) {
-    const stack = [left, right];
-    while (stack.length) {
-      right = stack.pop(); left = stack.pop(); if (right - left <= n) continue;
-      const mid = left + Math.ceil((right - left) / n / 2) * n;
-      quickselect(arr, mid, left, right, cmp); stack.push(left, mid, mid, right);
-    }
-  }
-  function quickselect(arr, k, left, right, cmp) {
-    while (right > left) {
-      if (right - left > 600) {
-        const n = right - left + 1, m = k - left + 1, z = Math.log(n), s = 0.5 * Math.exp(2 * z / 3), sd = 0.5 * Math.sqrt(z * s * (n - s) / n) * (m - n / 2 < 0 ? -1 : 1);
-        quickselect(arr, k, Math.max(left, Math.floor(k - m * s / n + sd)), Math.min(right, Math.floor(k + (n - m) * s / n + sd)), cmp);
-      }
-      const t = arr[k]; let i = left, j = right;
-      swap(arr, left, k); if (cmp(arr[right], t) > 0) swap(arr, left, right);
-      while (i < j) { swap(arr, i, j); i++; j--; while (cmp(arr[i], t) < 0) i++; while (cmp(arr[j], t) > 0) j--; }
-      if (cmp(arr[left], t) === 0) swap(arr, left, j); else { j++; swap(arr, j, right); }
-      if (j <= k) left = j + 1; if (k <= j) right = j - 1;
-    }
-  }
-  const swap = (a, i, j) => { const t = a[i]; a[i] = a[j]; a[j] = t; };
-
-  /* Thứ tự nạp hàng loạt bằng Rust (rust/glkern, rt_order): cùng multiSelect/quickselect, trùng từng phần tử với bản JS
-     (phép thử trong tests/run.js). Trả về mảng phần tử đã sắp, null nếu nhân Rust chưa nạp (dùng bản JS). */
-  const RS_MIN = 2000; const RT = { use: true };
+  /* Thứ tự nạp hàng loạt bằng Rust (rust/glkern, rt_order): chia nhóm theo minx rồi miny bằng quickselect.
+     Trả về mảng phần tử đã sắp, null nếu nhân Rust chưa nạp (khi đó chèn từng phần tử). */
   function orderRS(items, M) {
-    const GLK = CAD.GL && CAD.GL.GLK, X = GLK && GLK.ex; if (!RT.use || !X || !GLK.use || !X.rt_order) return null;
+    const GLK = CAD.GL && CAD.GL.GLK, X = GLK && GLK.ex; if (!X) return null;
     const n = items.length; const ptr = X.glk_inp(2 * n); const D = new Float64Array(X.memory.buffer, ptr, 2 * n);
     for (let i = 0, o = 0; i < n; i++) { const it = items[i]; D[o++] = it.minx; D[o++] = it.miny; }
-    if (X.rt_order(n, M) !== 0) return null;
+    X.rt_order(n, M);
     const I = new Uint32Array(X.memory.buffer, X.rt_out(), n); const out = new Array(n);
     for (let i = 0; i < n; i++) out[i] = items[I[i]];
     return out;
@@ -81,28 +56,15 @@
     load(items) {
       if (!items.length) return this;
       if (items.length < this.m) { for (const it of items) this.insert(it); return this; }
-      const ord = items.length >= RS_MIN ? orderRS(items, this.M) : null;
-      let n = ord ? this.buildSorted(ord, 0, ord.length - 1, 0) : this.build(items.slice(), 0, items.length - 1, 0);
+      const ord = orderRS(items, this.M); if (!ord) { for (const it of items) this.insert(it); return this; }
+      let n = this.buildSorted(ord, 0, ord.length - 1, 0);
       if (!this.data.children.length) this.data = n;
       else if (this.data.height === n.height) this.splitRoot(this.data, n);
       else { if (this.data.height < n.height) { const t = this.data; this.data = n; n = t; } this.insertNode(n, this.data.height - n.height - 1, true); }
       this.size += items.length;
       return this;
     }
-    build(items, left, right, height) {
-      const N = right - left + 1; let M = this.M, nd;
-      if (N <= M) { nd = node(items.slice(left, right + 1)); calc(nd); return nd; }
-      if (!height) { height = Math.ceil(Math.log(N) / Math.log(M)); M = Math.ceil(N / Math.pow(M, height - 1)); }
-      nd = node([]); nd.leaf = false; nd.height = height;
-      const N2 = Math.ceil(N / M), N1 = N2 * Math.ceil(Math.sqrt(M));
-      multiSelect(items, left, right, N1, byX);
-      for (let i = left; i <= right; i += N1) {
-        const r2 = Math.min(i + N1 - 1, right); multiSelect(items, i, r2, N2, byY);
-        for (let j = i; j <= r2; j += N2) nd.children.push(this.build(items, j, Math.min(j + N2 - 1, r2), height - 1));
-      }
-      calc(nd); return nd;
-    }
-    /** Như build nhưng mảng đã được Rust sắp sẵn (orderRS): chỉ dựng nút, cùng cách chia nhóm */
+    /** Dựng nút từ mảng đã được Rust sắp sẵn (orderRS) */
     buildSorted(items, left, right, height) {
       const N = right - left + 1; let M = this.M, nd;
       if (N <= M) { nd = node(items.slice(left, right + 1)); calc(nd); return nd; }
@@ -458,7 +420,7 @@
     for (const e of list) { const b = E.bbox(e, doc); if (b && b.minx <= q.maxx && b.maxx >= q.minx && b.miny <= q.maxy && b.maxy >= q.miny) out.push(e); }
     return out;
   }
-  CAD.RTree = RTree; RTree.RS = RT; // RTree.RS.use = false: nạp hàng loạt bằng JS (đối chiếu)
+  CAD.RTree = RTree;
   /** Chỉ mục của danh sách (tạo nếu chưa có) nhưng chưa đồng bộ — dùng với prime() */
   function lazyIndex(doc, list) {
     let m = doc._spatial; if (!m) { m = new WeakMap(); Object.defineProperty(doc, '_spatial', { value: m, writable: true, enumerable: false }); }

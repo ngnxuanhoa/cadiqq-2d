@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'tbl', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'tabledit', 'datalink', 'field', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'ucs', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', '../backup/js/gl-num', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'tbl', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'tabledit', 'datalink', 'field', '../backup/js/dwg-container', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'ucs', 'commands', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (typeof c === 'string' && typeof msg !== 'string') [c, msg] = [msg, c]; /* viết ngược thứ tự thì vẫn kiểm điều kiện */ if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -1869,12 +1869,12 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
   { // nạp hàng loạt bằng Rust (rt_order) dựng cây giống hệt bản JS: ngẫu nhiên, trùng toạ độ, lưới, miny NaN, nhiều cỡ
     const shape = (t) => { const o = []; const w = (n) => { if (n.leaf) { o.push('[' + n.children.map((c) => c.i).join(',') + ']'); return; } o.push('('); n.children.forEach(w); o.push(')'); }; w(t.data); return o.join(''); };
     const sets = [];
-    for (const n of [2000, 2001, 9 * 9 * 9 * 9, 20000, 70000]) { const a = []; for (let i = 0; i < n; i++) { const x = R() * 1000, y = R() * 1000; a.push({ minx: x, miny: y, maxx: x + 1, maxy: y + 1, i }); } sets.push(a); }
+    for (const n of [4, 9, 10, 82, 400, 1999, 2000, 2001, 9 * 9 * 9 * 9, 20000, 70000]) { const a = []; for (let i = 0; i < n; i++) { const x = R() * 1000, y = R() * 1000; a.push({ minx: x, miny: y, maxx: x + 1, maxy: y + 1, i }); } sets.push(a); }
     { const a = []; for (let i = 0; i < 30000; i++) { const x = Math.floor(R() * 40), y = Math.floor(R() * 25); a.push({ minx: x, miny: y, maxx: x + 1, maxy: y + 1, i }); } sets.push(a); } // nhiều phần tử bằng nhau
     { const a = []; for (let i = 0; i < 12000; i++) a.push({ minx: i % 100, miny: i % 7 === 0 ? NaN : Math.floor(i / 100), maxx: i % 100 + 1, maxy: 5, i }); sets.push(a); }
     let same = 0; const why = [];
     for (const a of sets) {
-      CAD.RTree.RS.use = false; const tj = new CAD.RTree(9).load(a); CAD.RTree.RS.use = true; const tr = new CAD.RTree(9).load(a);
+      const tj = new CAD.GLJS.Tree(9).load(a), tr = new CAD.RTree(9).load(a);
       if (shape(tj) === shape(tr) && tj.data.height === tr.data.height) same++; else why.push(a.length);
     }
     ok(CAD.GL.GLK.ex && CAD.GL.GLK.ex.rt_order && same === sets.length, 'R-tree: nạp hàng loạt bằng Rust dựng cây giống hệt bản JS (' + same + '/' + sets.length + ' bộ' + (why.length ? ', khác: ' + why.join(' ') : '') + ')');
@@ -2053,7 +2053,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
       mk(40, 30, () => 0); mk(17, 23, () => 255); mk(64, 85, () => Math.floor(rnd() * 256));
       mk(70, 86, (x, y) => Math.max(0, Math.min(255, Math.round(255 * (14 - Math.hypot(x - 35, y - 43)))))); mk(33, 86, (x, y) => (x === 16 ? 200 : x === 17 ? 90 : 0)); mk(1400, 700, (x, y) => ((x * 7 + y * 13) % 255)); // ảnh lớn: bộ nhớ WASM phải lớn lên giữa chừng
       let bad = 0;
-      for (const [img, w, h] of imgs) { GL.GLK.use = true; const r = GL.sdfRGBA(img, w, h); GL.GLK.use = false; const j = GL.sdfRGBA(img, w, h); GL.GLK.use = true; if (r.length !== j.length || r.some((v, i) => v !== j[i])) bad++; }
+      for (const [img, w, h] of imgs) { const r = GL.sdfRGBA(img, w, h), j = CAD.GLJS.sdfRGBA(img, w, h); if (r.length !== j.length || r.some((v, i) => v !== j[i])) bad++; }
       ok(!bad, 'GPU chữ: SDF bằng Rust trùng từng byte với JS (6 ảnh, có ảnh làm bộ nhớ WASM lớn lên)');
     }
     { // chia nét spline: Rust trùng từng bit với JS (bậc 1–3, có/không trọng số, nút lặp, nhiều mức sai số, spline trong file mẫu)
@@ -2066,7 +2066,7 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
       }
       for (const f of ['sample_r2018.ref.dxf', 'sample.dxf']) { const d0 = new CAD.Doc(); CAD.DXF.load(d0, fs.readFileSync(path.join(__dirname, 'dwg', f), 'latin1')); for (const e of d0.model) if (e.type === 'spline') sps.push(e); }
       let bad = 0, cnt = 0;
-      for (const sp of sps) for (const tol of [5, 0.5, 0.01, 1e-5]) { GL.GLK.use = true; const r = JSON.stringify(GL.tess(sp, tol)); GL.GLK.use = false; const j = JSON.stringify(GL.tess(sp, tol)); GL.GLK.use = true; cnt++; if (r !== j) bad++; }
+      for (const sp of sps) for (const tol of [5, 0.5, 0.01, 1e-5]) { const r = JSON.stringify(GL.tess(sp, tol)), j = JSON.stringify([CAD.GLJS.splinePts(sp, tol)]); cnt++; if (r !== j) bad++; }
       ok(!bad && cnt >= 240, 'GPU spline: chia nét bằng Rust trùng từng bit với JS (' + cnt + ' trường hợp' + (bad ? ', ' + bad + ' khác' : '') + ')');
     }
     { // tam giác hoá vùng tô: Rust trùng từng bit với JS (đa giác ngẫu nhiên, nhiều đỉnh cùng tung độ, lỗ, mặt cắt trong file mẫu)
@@ -2080,12 +2080,12 @@ console.log('— CHỈ MỤC KHÔNG GIAN (R-TREE)');
       cases.push([outer, hole, tri].map((L) => Hh.polys({ type: 'hatch', loops: [L] })[0]).filter(Boolean));
       for (const f of ['sample_r2018.ref.dxf', 'sample.dxf']) { const d0 = new CAD.Doc(); CAD.DXF.load(d0, fs.readFileSync(path.join(__dirname, 'dwg', f), 'latin1')); for (const e of d0.model) if (e.type === 'hatch' && e.loops) cases.push(Hh.polys(e)); }
       let bad = 0, nt = 0;
-      for (const pls of cases) { const r = GL.fillTrisRS(pls), j = GL.fillTrisJS(pls); nt += j.length; if (!r || r.length !== j.length || j.some((v, i) => !Object.is(v, r[i]))) bad++; }
-      const nan = GL.fillTrisRS([[{ x: 0, y: 0 }, { x: NaN, y: 1 }, { x: 1, y: 1 }]]);
-      ok(!bad && cases.length >= 81 && nt > 1000 && nan === null, 'GPU vùng tô: tam giác hoá bằng Rust trùng từng bit với JS (' + cases.length + ' vùng' + (bad ? ', ' + bad + ' khác' : '') + '; số không hữu hạn → JS)');
+      for (const pls of cases) { const r = GL.fillTris(pls), j = CAD.GLJS.fillTris(pls); nt += j.length; if (!r || r.length !== j.length || j.some((v, i) => !Object.is(v, r[i]))) bad++; }
+      const good = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 2, y: 3 }], hurt = [{ x: 0, y: 0 }, { x: NaN, y: 1 }, { x: 1, y: 1 }], nan = GL.fillTris([hurt]), mix = GL.fillTris([hurt, good]);
+      ok(!bad && cases.length >= 81 && nt > 1000 && nan.length === 0 && mix.length > 0 && JSON.stringify([...mix]) === JSON.stringify([...GL.fillTris([good])]), 'GPU vùng tô: tam giác hoá bằng Rust trùng từng bit với JS (' + cases.length + ' vùng' + (bad ? ', ' + bad + ' khác' : '') + '; vòng có số không hữu hạn: bỏ riêng vòng đó)');
     }
     let same = true, nCmp = 0, why = '';
-    const both = (h, pls, ml, lim) => { GL.GLK.use = true; const r = GL.patSegs(h, pls, ml, lim); GL.GLK.use = false; const j = GL.patSegs(h, pls, ml, lim); GL.GLK.use = true; return [r, j]; };
+    const both = (h, pls, ml, lim) => { return [GL.patSegs(h, pls, ml, lim), CAD.GLJS.patSegs(h, pls, ml, lim)]; };
     const cmp = (lbl, r, j) => {
       nCmp++;
       if ((r === null) !== (j === null)) { same = false; why += ` ${lbl}:null`; return; } if (r === null) return;
@@ -7711,6 +7711,20 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const d2 = make(600); CAD.extentsRS(d2, true, 1, d2.model); const T2 = S.indexOf(d2, d2.model).geo; CAD.curDoc = d; ok(T2.h !== T.h && same(key(CAD.extentsRS(d, true, 1, d.model)), plain(d, true, 1, d.model)), 'hai bản vẽ: hai kho riêng'); const h = T2.h; T2.drop(); ok(GK.ex.sto_new() === h && GK.ex.sto_bytes(h) === 0, 'bỏ kho: trả bộ nhớ, dùng lại số hiệu'); GK.ex.sto_free(h);
       const d3 = make(500); d3._spatial = null; const c0 = key(d3.modelExtents()); ok(c0 && !d3._spatial, 'chưa có chỉ mục (luồng nền, đang mở tệp): không dựng kho');
     }
+  }
+  // 1.6.157: bỏ bản JS trùng với Rust; kho ACIS của DWG do bộ đọc Rust trả kèm; chưa nạp WebAssembly vẫn chọn, tìm được đối tượng
+  {
+    console.log('— 1.6.157: bỏ bản JS trùng với Rust');
+    const src = fs.readFileSync(path.join(__dirname, '../js/gl.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '../js/rtree.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '../js/dwg.js'), 'utf8'); ok(!/fillTrisJS|quickselect\(|function decompress|container18|edt1d/.test(src), 'mã JS trùng không còn trong js/');
+    // kho ACIS: cùng nội dung với bản mở vỏ bằng JS; DWG đời cũ không có; đọc tệp khác thì không lẫn kho của tệp trước
+    const P = (x, y) => ({ x, y }), d = new CAD.Doc(); CAD.curDoc = d; d.add({ type: 'region', layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1, loops: [[P(0, 0), P(40, 0), P(40, 25), P(0, 25)].map((p) => ({ ...p, b: 0 }))] });
+    for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']) {
+      const u = new Uint8Array(CAD.DWG.write(d, { version: v })), q = CAD.DWG.parse(u).acds; if (v < 'AC1027') { ok(!q, 'không có kho ACIS: ' + v); } else { const C = CAD.DWG.container18(u), j = C.read('AcDb:AcDsPrototype_1b'); ok(q && j && Buffer.compare(Buffer.from(q), Buffer.from(j)) === 0 && CAD.ACIS.fromAcDs(q).size === 1, 'kho ACIS Rust = JS: ' + v); }
+      const e = new CAD.Doc(); CAD.curDoc = e; CAD.DXF.load(e, u); const g = e.model.find((x) => x.type === 'region'); ok(g && Math.abs(CAD.E.bbox(g, e).maxx - 40) < 1e-6, 'vùng đọc lại đủ hình: ' + v);
+    }
+    // chưa nạp WebAssembly: cây R vẫn đúng, lớp GPU không dựng, mặt cắt không làm lỗi
+    const GK = CAD.GL.GLK, X = GK.ex; let sd = 7; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, L = Array.from({ length: 3000 }, (_, i) => { const x = rnd() * 900, y = rnd() * 900; return { minx: x, miny: y, maxx: x + rnd() * 20, maxy: y + rnd() * 20, i }; }), q = { minx: 200, miny: 300, maxx: 420, maxy: 510 }, ids = (T) => T.search(q).map((e) => e.i).sort((a, b) => a - b).join(), A = ids(new CAD.RTree(9).load(L));
+    GK.ex = null; try { const T = new CAD.RTree(9).load(L); ok(T.size === 3000 && ids(T) === A && A.length > 100, 'chưa nạp WebAssembly: cây R tìm đúng'); ok(CAD.GL.layer() === null && CAD.GL.fillTris([[P(0, 0), P(1, 0), P(0, 1)]]).length === 0, 'chưa nạp WebAssembly: không dùng lớp GPU'); } finally { GK.ex = X; }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

@@ -1,4 +1,4 @@
-# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.156)
+# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.157)
 
 Tệp này ghi phần **đã làm**: số đo, cách đối chiếu, ghi chú kỹ thuật. Việc còn lại và mục tiêu hiện nay: [LO-TRINH-RUST.md](LO-TRINH-RUST.md). Chữ "xong" dưới đây là xong phần nóng của giai đoạn đó, không phải đã hết mã tính toán JavaScript.
 
@@ -8,7 +8,7 @@ trình duyệt chỉ điều khiển được giao diện qua JS, đưa sang Rus
 
 Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
 1. Crate Rust trong `rust/<tên>`, dựng bằng `node tools/build-wasm.js` → `js/<tên>-wasm.js` (nhúng sẵn, chạy cả trong worker).
-2. Lớp nối JS giữ nguyên giao diện hàm cũ. Phần tính hình (`rust/glkern`) vẫn có bản JS chạy thay khi WebAssembly lỗi, trừ thuật toán đường cong, OVERKILL và OFFSET đa tuyến, elip, spline (chỉ còn bản Rust, lỗi thì lệnh báo rõ); phần đọc DWG/DXF và ghi DWG (`rust/dwgread`) thì không (xem [Khi WebAssembly không chạy được](#khi-webassembly-không-chạy-được)).
+2. Lớp nối JS giữ nguyên giao diện hàm cũ. Phần tính hình (`rust/glkern`) từ 1.6.157 hầu hết chỉ còn bản Rust (lỗi thì lệnh báo rõ, hoặc vẽ bằng Canvas2D); phần đọc DWG/DXF và ghi DWG (`rust/dwgread`) thì không (xem [Khi WebAssembly không chạy được](#khi-webassembly-không-chạy-được)).
 3. Bộ đối chiếu JS ↔ Rust trên file mẫu + phép thử trong `tests/run.js`; chỉ bật Rust mặc định khi "GIỐNG".
 4. Đo thời gian trước/sau, ghi vào bảng dưới.
 
@@ -19,7 +19,9 @@ Cách làm mỗi phần (như đã làm với `rust/dwgread` và `rust/glkern`):
 | Đọc DWG, đọc DXF | Báo lỗi, không mở được tệp |
 | Ghi DWG | Báo lỗi, không ghi tệp |
 | Ghi DXF 2018 | Báo lỗi, không ghi tệp (DXF R12 vẫn lưu được) |
-| Ký tự và chia nét cho GPU, chỉ mục không gian, dò biên mặt cắt | Tự chuyển sang bản JS (chậm hơn; dò biên có giới hạn số nét thấp hơn) |
+| Lớp GPU (ký tự, chia nét, vùng tô, mẫu tô) | Không dựng lớp GPU, vẽ bằng Canvas2D (từ 1.6.157) |
+| Chỉ mục không gian | Chèn từng đối tượng, chậm hơn, kết quả đúng |
+| Dò biên mặt cắt | Tự chuyển sang bản JS, giới hạn số nét thấp hơn |
 
 Bộ đọc DWG, đọc DXF, ghi DWG và ghi DXF 2018 bản JS cũ nằm ở `backup/js/`, không đóng gói vào phần mềm, chỉ dùng để đối chiếu trong `tests/run.js`.
 
@@ -257,3 +259,4 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - Trường trong MLEADER, góc mẫu tô theo UCS, kiểu bảng bỏ hàng (từ 1.6.154): Rust `hat.rs` (`rust/glkern`) so mẫu của mặt cắt với thư viện (góc đã xoay thêm, tỉ số cỡ, gốc lệch) và xoay mẫu, thay hàm `splitOrigin` bằng JavaScript; `tbs.rs` sửa kiểu bảng. JavaScript chỉ gắn trường vào đường dẫn và thêm ô chọn.
 - MTEXT nhiều cột, có nền và MLINE (từ 1.6.155): `ent.rs` đọc cột (dạng nhúng của 2018 và dạng XDATA cũ), nền; `mln.rs` dựng các nét, vùng tô, cung bịt đầu của đường đôi. Trùng bản JavaScript trên 135 bản vẽ thật (113 chữ nhiều cột, 130 chữ có nền, 310 MLINE) và trên đối tượng ngẫu nhiên ở DXF, DWG 2000–2018. Loại này ít trong bản vẽ nên thời gian mở không đổi (2,30 → 2,31 s, 1,02 → 1,04 s). Hình sơ bộ khi đổi layout, thẻ (`partial` trong `js/gl.js`) là JavaScript vì chỉ gồm lời gọi WebGL chép đỉnh đã dựng lên GPU.
 - Kho hình học (từ 1.6.156): `sto.rs` (`rust/glkern`) giữ hình của cả danh sách giữa các lần gọi, `ext.rs` tách phần gom khung (`Acc`) dùng chung. Khung bao trùng từng bit với cách chép cả bản vẽ trên bản vẽ ngẫu nhiên (13 kiểu sửa, kể cả hoàn tác) và 7 tệp thật. JavaScript (`GeoStore`) chỉ gom số liệu của đối tượng đổi. Số đo: mục 3 của LO-TRINH-RUST.md.
+- Bỏ bản JavaScript trùng (1.6.157): SDF chữ, chia nét spline, tam giác hoá, cắt mẫu tô, nạp cây R, mở vỏ và giải nén DWG. Kho ACIS của REGION (DWG 2013+) do `dwgread` trả kèm lúc đọc (`acds_ptr`, `acds_len`), không phải mở vỏ tệp lần hai. Đối tượng đọc được và dữ liệu GPU trùng với 1.6.156 trên 8 bản vẽ thật và 97 tệp mẫu. Cây R nhỏ (400–1.900 phần tử) dựng nhanh gấp đôi vì nay cũng sắp bằng Rust; thời gian mở tệp không đổi. Khác bản cũ một chỗ: vòng tô có toạ độ không hữu hạn bị bỏ riêng vòng đó, trước đây kết quả tuỳ thứ tự sắp xếp của JavaScript.

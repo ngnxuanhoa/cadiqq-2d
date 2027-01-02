@@ -494,6 +494,12 @@ pub struct Container {
     /// None = dùng cả file (R13–R2000)
     pub objects: Option<Vec<u8>>,
 }
+/// Phần AcDb:AcDsPrototype_1b (kho ACIS của REGION, DWG 2013+) của tệp vừa đọc; js/dwgrs.js chép ra
+static mut ACDS: Vec<u8> = Vec::new();
+#[no_mangle]
+pub extern "C" fn acds_ptr() -> *const u8 { unsafe { (*std::ptr::addr_of!(ACDS)).as_ptr() } }
+#[no_mangle]
+pub extern "C" fn acds_len() -> usize { unsafe { (*std::ptr::addr_of!(ACDS)).len() } }
 
 /// R13–R2000: bảng định vị phần ở đầu file
 fn container15(u: &[u8]) -> Container {
@@ -595,6 +601,7 @@ fn container18(u: &[u8]) -> Result<Container, String> {
         out.truncate(sz);
         Ok(Some(out))
     };
+    unsafe { *std::ptr::addr_of_mut!(ACDS) = read("AcDb:AcDsPrototype_1b").ok().flatten().unwrap_or_default(); }
     Ok(Container { info: read("AcDb:SummaryInfo").ok().flatten(), header: read("AcDb:Header")?, classes: read("AcDb:Classes")?, handles: read("AcDb:Handles")?, tmpl: if secs.get("AcDb:Template").map_or(false, |s| s.pages.is_empty()) { Some(vec![0; 4]) } else { read("AcDb:Template").ok().flatten() }, /* phần toàn số 0 (hệ inch): R2004 bỏ trang */ objects: Some(read("AcDb:AcDbObjects")?.ok_or("DWG: thiếu phần dữ liệu đối tượng.")?) })
 }
 
@@ -1889,7 +1896,7 @@ pub unsafe extern "C" fn dealloc(p: *mut u8, n: usize) { drop(Vec::from_raw_part
 /// p, n phải là vùng do `alloc(n)` trả về.
 #[no_mangle]
 pub unsafe extern "C" fn parse(p: *const u8, n: usize, ver: u32, cp: u32, conv: u32) -> u32 {
-    let u = std::slice::from_raw_parts(p, n);
+    let u = std::slice::from_raw_parts(p, n); *std::ptr::addr_of_mut!(ACDS) = Vec::new();
     // Xin trước bộ nhớ một lần rồi trả lại cho bộ cấp phát: tránh hàng nghìn lần mở rộng bộ nhớ WebAssembly
     // (mỗi lần mở rộng tốn kém; bản vẽ lớn cần gấp ~25 lần kích thước file)
     {

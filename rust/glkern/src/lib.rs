@@ -555,13 +555,13 @@ fn fill_tris(inp: &[f64], out: &mut Vec<f64>) -> i32 {
     let mut ys: Vec<f64> = Vec::new(); let mut e2: Vec<FEdge> = Vec::new();
     for _ in 0..nl {
         let n = inp[o] as usize; o += 1; let p = &inp[o..o + 2 * n]; o += 2 * n;
+        if !p.iter().all(|v| v.is_finite()) { continue; } // vòng hỏng: bỏ
         for i in 0..n {
             let (ax, ay) = (p[2 * i], p[2 * i + 1]); let j = (i + 1) % n; let (bx, by) = (p[2 * j], p[2 * j + 1]);
-            if !(ax.is_finite() && ay.is_finite()) { return -1; }
             ys.push(ay);
             if ay == by { continue; }
             let e = if ay < by { FEdge { y0: ay, y1: by, x0: ax, k: (bx - ax) / (by - ay) } } else { FEdge { y0: by, y1: ay, x0: bx, k: (ax - bx) / (ay - by) } };
-            if !e.k.is_finite() { return -1; }
+            if !e.k.is_finite() { continue; } // gần như nằm ngang
             e2.push(e);
         }
     }

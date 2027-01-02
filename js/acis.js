@@ -36,16 +36,6 @@
     return out;
   }
 
-  /** File DWG (bytes) → Map(handle → SAB); chỉ DWG 2013+ mới có kho AcDs */
-  function fromDwg(u8) {
-    try {
-      const W = CAD.DWG; if (!W || !W.container18) return new Map();
-      const v = String.fromCharCode(...u8.subarray(0, 6)); if (v < 'AC1027') return new Map();
-      const C = W.container18(u8); const ds = C && C.read ? C.read('AcDb:AcDsPrototype_1b') : null;
-      return fromAcDs(ds);
-    } catch (e) { return new Map(); }
-  }
-
   /** Văn bản DXF → Map(handle → SAB) từ section ACDSDATA */
   function fromDxfText(txt) {
     const out = new Map(); if (typeof txt !== 'string') return out;
@@ -384,5 +374,5 @@
   const revCv = (k) => { if (!k.ctrl) return { c: k.c, u: k.u, v: { x: -k.v.x, y: -k.v.y }, t0: -k.t1, t1: -k.t0 }; return cutS(k, k.knots[k.ctrl.length], k.knots[k.deg]); };
   const sabOf = (e) => { if (e.acis && e.acis.sab) { const u = hexBytes(e.acis.sab); if (isSab(u, 0)) return u; } return fromLoops(CAD.E.regionFull ? CAD.E.regionFull(e) : e.loops || [], 'asm'); };
 
-  CAD.ACIS = { fromAcDs, fromDwg, fromDxfText, decodeSat, parseSab, parseSat, regionLoops, isSab, build, fromLoops, encodeSat, sabOf, hexBytes };
+  CAD.ACIS = { fromAcDs, fromDxfText, decodeSat, parseSab, parseSat, regionLoops, isSab, build, fromLoops, encodeSat, sabOf, hexBytes };
 })(globalThis.CAD = globalThis.CAD || {});
