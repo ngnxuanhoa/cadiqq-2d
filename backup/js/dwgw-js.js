@@ -298,6 +298,7 @@
     // INSERT tham chiếu từng khối (để ghi danh sách chèn của BLOCK_HEADER)
     const insertsOf = new Map();
     for (const l of lists.values()) for (const r of l) if (r.type === 'INSERT') { const b = brH.get(fs_(r, 2).toUpperCase()); if (b) { let a = insertsOf.get(b); if (!a) insertsOf.set(b, a = []); a.push(r.h); } }
+    const vx = []; if (VER < 18) { const vps = (lists.get(psH) || []).filter((r) => r.type === 'VIEWPORT'); if (vps.length) for (const v of [0, ...vps.map((r) => r.h)]) vx.push([v, newH()]); } // 1.6.172: bảng VX (DWG 2000), như write_vx ở dwgw.rs
 
     /* ================== Mã hoá đối tượng ================== */
     const out = new Map(); // h → Uint8Array (MS + dữ liệu + CRC)
@@ -510,7 +511,7 @@
         if (VER >= 21) { d.b(fn(r, 292, 1) ? 1 : 0); d.rc(fn(r, 282, 1)); d.bd(fn(r, 141)); d.bd(fn(r, 142)); d.cmc(fv(r, 63) != null ? fn(r, 63) : 256); } // ánh sáng mặc định
         for (const h of frz) X.hw.h(5, h);
         const clip = parseInt(fs_(r, 340, '0'), 16) || 0; X.hw.h(5, all.has(clip) ? clip : 0);
-        if (VER < 18) X.hw.h(5, 0); X.hw.h(5, 0); X.hw.h(5, 0); // (2000: VIEWPORT ENT HEADER), UCS có tên, UCS gốc
+        if (VER < 18) X.hw.h(5, (vx.find((x) => x[0] === r.h) || [0, 0])[1]); X.hw.h(5, 0); X.hw.h(5, 0); // (2000: VIEWPORT ENT HEADER), UCS có tên, UCS gốc
         if (VER >= 21) { X.hw.h(4, 0); X.hw.h(5, 0); X.hw.h(4, 0); X.hw.h(3, 0); } // nền, kiểu hiển thị, in bóng, mặt trời
       },
       HATCH(d, r, X) {
@@ -662,7 +663,8 @@
     control('LAYER', T.LAYER_CONTROL); control('STYLE', T.STYLE_CONTROL); control('VIEW', T.VIEW_CONTROL); control('UCS', T.UCS_CONTROL);
     control('APPID', T.APPID_CONTROL); control('DIMSTYLE', T.DIMSTYLE_CONTROL);
     control('BLOCK_RECORD', T.BLOCK_CONTROL, (it) => ({ items: it.filter((h) => h !== msH && h !== psH), tail: [msH, psH] }));
-    { const d = objStart(T.VX_CONTROL, null, vxCtl); d.bl(0); pack(vxCtl, d, objHandles(null, 0)); }
+    { const d = objStart(T.VX_CONTROL, null, vxCtl); d.bl(vx.length); const hw = objHandles(null, 0); for (const x of vx) hw.h(2, x[1]); pack(vxCtl, d, hw); }
+    vx.forEach(([vp, h], i) => { const d = objStart(71, null, h); d.t(i === 1 ? '1' : ''); d.b(1); d.bs(0); d.b(0); d.b(1); const hw = objHandles(null, vxCtl); hw.h(5, 0); hw.h(4, vp); hw.h(5, i && vx[i + 1] ? vx[i + 1][1] : 0); pack(h, d, hw); });
 
     const tabOwner = (n) => ctl(n);
     for (const r of (tables.LAYER || { items: [] }).items) {

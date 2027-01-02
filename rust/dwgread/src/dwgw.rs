@@ -262,7 +262,7 @@ fn tnum(t: &str) -> u32 {
         "DIMENSION_ORDINATE" => 20, "DIMENSION_LINEAR" => 21, "DIMENSION_ALIGNED" => 22, "DIMENSION_ANG3PT" => 23, "DIMENSION_ANG2LN" => 24, "DIMENSION_RADIUS" => 25, "DIMENSION_DIAMETER" => 26,
         "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46, "MLINE" => 47, "OLE2FRAME" => 74,
         "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "VIEW" => 61, "UCS_CONTROL" => 62, "UCS" => 63,
-        "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "GROUP" => 72, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, "XRECORD" => 79, _ => 0 }
+        "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "VX" => 71, "GROUP" => 72, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, "XRECORD" => 79, _ => 0 }
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
 /// Bộ mã hoá có cho loại này (như ENT[type] của JS)
@@ -350,7 +350,7 @@ struct Writer<'a> {
     layer_h: HashMap<String, u64>, ltype_h: HashMap<String, u64>, style_h: HashMap<String, u64>, app_h: HashMap<String, u64>, dim_h: HashMap<String, u64>, br_h: HashMap<String, u64>,
     ms_h: Option<u64>, ps_h: Option<u64>,
     lt_bylayer: Option<u64>, lt_byblock: Option<u64>, lt_cont: Option<u64>,
-    vx_ctl: u64, nod: Option<usize>,
+    vx_ctl: u64, vx: Vec<(u64, u64)>, nod: Option<usize>, // vx: (khung nhìn, bản ghi VX), DWG 2000
     lists: OMap<Option<u64>, Vec<usize>>, sub_of: HashMap<u64, Sub>, inserts_of: HashMap<u64, Vec<u64>>,
     out: RefCell<HashMap<u64, Vec<u8>>>,
 }
@@ -362,7 +362,7 @@ impl<'a> Writer<'a> {
         for (c, v) in lines { if c == 0 { recs.push(Rec::new(vstr(&v).trim(), vec![])); } else if let Some(r) = recs.last_mut() { r.g.push((c, v)); } }
         Writer { o, vv, recs, hv: HashMap::new(), all: HashMap::new(), tables: HashMap::new(), block_ents: OMap::new(), ents: vec![], objs: vec![], next_h: Cell::new(0), cls: vec![], class_num: HashMap::new(),
             layer_h: HashMap::new(), ltype_h: HashMap::new(), style_h: HashMap::new(), app_h: HashMap::new(), dim_h: HashMap::new(), br_h: HashMap::new(), ms_h: None, ps_h: None,
-            lt_bylayer: None, lt_byblock: None, lt_cont: None, vx_ctl: 0, nod: None, lists: OMap::new(), sub_of: HashMap::new(), inserts_of: HashMap::new(), out: RefCell::new(HashMap::new()) }
+            lt_bylayer: None, lt_byblock: None, lt_cont: None, vx_ctl: 0, vx: vec![], nod: None, lists: OMap::new(), sub_of: HashMap::new(), inserts_of: HashMap::new(), out: RefCell::new(HashMap::new()) }
     }
     fn hv_n(&self, k: &str, c: i32, def: f64) -> f64 { match self.hv.get(k).and_then(|m| m.iter().rev().find(|x| x.0 == c)) { Some((_, v)) => { let x = pf(v); if x.is_finite() { x } else { def } } None => def } }
     fn hv_s(&self, k: &str, c: i32, def: &str) -> String { match self.hv.get(k).and_then(|m| m.iter().rev().find(|x| x.0 == c)) { Some((_, v)) => vstr(v), None => def.into() } }
@@ -450,6 +450,12 @@ impl<'a> Writer<'a> {
         self.absorb(&ents, |r: &Rec| match r.owner { Some(x) if x != 0 => Some(x), _ => ms });
         for k in self.lists.keys.clone() { for &i in &self.lists.map[&k] { let r = &self.recs[i]; if matches!(r.ty.as_str(), "INSERT" | "ACAD_TABLE") { if let Some(&b) = self.br_h.get(&r.s(2, "").to_uppercase()) { self.inserts_of.entry(b).or_default().push(r.h()); } } } }
 
+        // DWG 2000: khung nhìn của *Paper_Space phải có bản ghi VX, thiếu thì AutoCAD coi là đang tắt và thêm một khung tổng; layout khác không cần (đo AutoCAD 2026)
+        if vv < 18 { if let Some(l) = self.lists.get(&self.ps_h) {
+            let vps: Vec<u64> = l.iter().filter(|&&x| self.recs[x].ty == "VIEWPORT").map(|&x| self.recs[x].h()).collect();
+            if !vps.is_empty() { self.vx = std::iter::once(0).chain(vps).map(|v| (v, self.new_h())).collect(); }
+        } }
+
         /* --- khối: BLOCK_HEADER + BLOCK + đối tượng + ENDBLK --- */
         let br_items = self.tables.get("BLOCK_RECORD").map(|t| t.items.clone()).unwrap_or_default();
         for bri in br_items { self.write_block(bri); }
@@ -459,7 +465,7 @@ impl<'a> Writer<'a> {
         self.control("LAYER", tnum("LAYER_CONTROL"), false); self.control("STYLE", tnum("STYLE_CONTROL"), false); self.control("VIEW", tnum("VIEW_CONTROL"), false); self.control("UCS", tnum("UCS_CONTROL"), false);
         self.control("APPID", tnum("APPID_CONTROL"), false); self.control("DIMSTYLE", tnum("DIMSTYLE_CONTROL"), false);
         self.control("BLOCK_RECORD", tnum("BLOCK_CONTROL"), false);
-        { let vx = self.vx_ctl; let mut d = self.obj_start(tnum("VX_CONTROL"), None, vx); d.bl(0); let hw = self.obj_handles(None, Some(0)); self.pack(vx, d, hw); }
+        self.write_vx();
         self.write_tables();
         self.write_objects();
         let (hdr, seed) = self.header();
@@ -779,7 +785,7 @@ impl<'a> Writer<'a> {
                 if vv >= 21 { d.b(truthy(r.n(292, 1.0))); d.rc(tu32(r.n(282, 1.0))); d.bd(r.n(141, 0.0)); d.bd(r.n(142, 0.0)); d.cmc(if r.fv(63).is_some() { ti32(r.n(63, 0.0)) } else { 256 }, None); }
                 for h in &frz { hw.h(5, *h); }
                 let clip = r.hx(340); hw.h(5, if self.all.contains_key(&clip) { clip } else { 0 });
-                if vv < 18 { hw.h(5, 0); } hw.h(5, r.hx(345)); hw.h(5, 0);
+                if vv < 18 { hw.h(5, self.vx.iter().find(|x| x.0 == r.h()).map_or(0, |x| x.1)); } hw.h(5, r.hx(345)); hw.h(5, 0);
                 if vv >= 21 { hw.h(4, 0); hw.h(5, r.hx(348)); hw.h(4, 0); hw.h(3, 0); }
             }
             "HATCH" => self.hatch(d, r, hw),
@@ -933,6 +939,15 @@ impl<'a> Writer<'a> {
         self.pack(brh, d, hw);
     }
 
+    /// Bảng VX: bản ghi đầu trống, rồi khung tổng (tên "1") và các khung nhìn nối tiếp nhau
+    fn write_vx(&self) {
+        let c = self.vx_ctl; let mut d = self.obj_start(tnum("VX_CONTROL"), None, c); d.bl(self.vx.len() as i32);
+        let mut hw = self.obj_handles(None, Some(0)); for x in &self.vx { hw.h(2, x.1); } self.pack(c, d, hw);
+        for (i, &(vp, h)) in self.vx.iter().enumerate() {
+            let mut d = self.obj_start(tnum("VX"), None, h); d.t(if i == 1 { "1" } else { "" }); d.b(1); d.bs(0); d.b(0); d.b(1);
+            let mut hw = self.obj_handles(None, Some(c)); hw.h(5, 0); hw.h(4, vp); hw.h(5, if i == 0 { 0 } else { self.vx.get(i + 1).map_or(0, |x| x.1) }); self.pack(h, d, hw);
+        }
+    }
     fn control(&self, tname: &str, ty: u32, _x: bool) -> u64 {
         let t = self.tables.get(tname); let ri = t.map(|t| t.ctl);
         let h = match ri { Some(i) => self.recs[i].h(), None => self.new_h() };

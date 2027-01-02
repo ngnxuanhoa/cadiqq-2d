@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.171** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.172** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.171** | 02/01/2027 | Đọc lề thật của máy in trên Windows cho hộp thoại in, xem trước và thiết lập trang, báo khi máy không có khổ giấy đã chọn; mỗi khung nhìn của layout giữ UCS riêng (UCSVP), khung nhìn đặt tên nhớ UCS kèm theo như AutoCAD; đọc, ghi trong DWG và DXF 2000–2018 |
+| **1.6.172** | 02/01/2027 | Sửa lỗi: DWG 2000 do CADIQQ lưu, AutoCAD mở layout thì các khung nhìn bị tắt và không vào được bên trong |
+| 1.6.171 | 02/01/2027 | Đọc lề thật của máy in trên Windows cho hộp thoại in, xem trước và thiết lập trang, báo khi máy không có khổ giấy đã chọn; mỗi khung nhìn của layout giữ UCS riêng (UCSVP), khung nhìn đặt tên nhớ UCS kèm theo như AutoCAD; đọc, ghi trong DWG và DXF 2000–2018 |
 | 1.6.170 | 02/01/2027 | Phóng to thì đường tròn, cung, elip, spline và cung trong khối mịn ngay ở khung hình đầu, không còn thấy cạnh rồi mới mịn dần |
 | 1.6.169 | 02/01/2027 | Chia nét và ghi đỉnh cho card đồ hoạ (spline, elip, chữ, kích thước, đa tuyến có bề rộng) làm bằng Rust: bản vẽ nhiều spline, đa tuyến rộng nét đứt dựng nhanh hơn 2–3 lần; bản vẽ thông thường gần như không đổi |
 | 1.6.168 | 02/01/2027 | Đường bao của đa tuyến có bề rộng (PLOUTLINE), diện tích và các lỗ lồng nhau của vùng tính bằng Rust, nhanh hơn khoảng mười lần |

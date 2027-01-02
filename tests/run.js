@@ -8029,6 +8029,26 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const A3 = PS.of(d, null); PS.setDevice(A3, 'May in'); ok(!PS.useCaps(A3, X) && PS.useCaps(A3, Object.assign({}, X, { w: 297, h: 420 })), 'lề của khổ giấy khác không dùng');
     }
   }
+  // 1.6.172: bảng VX của DWG 2000, thiếu thì AutoCAD mở layout thấy khung nhìn đang tắt
+  {
+    console.log('— 1.6.172: khung nhìn trong DWG 2000 (bảng VX)');
+    const mk = (L, sp) => { const d = new CAD.Doc(); CAD.curDoc = ctx.CAD.curDoc = d; d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 9, y: 6 }, layer: '0' }); L.forEach((k, j) => { d.layouts.push({ name: 'L' + j, paper: 'A3', orient: 'L', w: 420, h: 297, ents: [] }); d.setSpace('L' + j); for (let i = 0; i < k; i++) d.add({ type: 'vport', layer: '0', p: { x: 60 + 90 * i, y: 100 }, w: 80, h: 80, vc: { x: 5, y: 3 }, scale: 1, locked: false }); }); d.setSpace(sp); return d; };
+    const scan = (u) => { // [bảng, bản ghi, khung nhìn] đọc thẳng từng bit, không qua bộ đọc của CADIQQ
+      const C = CAD.DWG.container15(u), D = C.objects, ctl = [], vx = [], vp = [];
+      for (const [me, off] of CAD.DWG.readHandles(C.handles)) {
+        let p = off * 8; const b = () => (D[p >> 3] >> (7 - (p++ & 7))) & 1, n = (k) => { let v = 0; while (k--) v = v * 2 + b(); return v; }, le = (k) => { let v = 0; for (let i = 0; i < k; i++) v += n(8) * 256 ** i; return v; }, bs = () => [() => le(2), () => n(8), () => 0, () => 256][n(2)](), bl = () => [() => le(4), () => n(8), () => 0][n(2)](), h = () => { const c = n(4), l = n(4), v = n(8 * l); return c === 6 ? me + 1 : c === 8 ? me - 1 : c === 10 ? me + v : c === 12 ? me - v : v; };
+        const sz = le(2); if (sz & 0x8000) p += 16; const st = p, ty = bs(), end = st + le(4); if (ty !== 70 && ty !== 71 && ty !== 34) continue; h(); for (let k; (k = bs()); ) { h(); p += 8 * k; }
+        if (ty === 34) { p = end; const H = []; while (p + 8 <= st + sz * 8) H.push(h()); vp.push([me, H[H.length - 3]]); continue; } // ... cắt, VX, UCS, UCS gốc
+        bl(); if (ty === 70) { const k = bl(); p = end; h(); h(); ctl.push([me, Array.from({ length: k }, h)]); continue; }
+        const nm = String.fromCharCode(...Array.from({ length: bs() }, () => n(8))), fl = [b(), bs(), b(), b()].join(), ok1 = p === end; vx.push([me, nm, fl, ok1, h(), h(), h(), h(), h()]);
+      } return [ctl, vx, vp]; };
+    for (const [L, sp, want] of [[[3, 2, 0], 'MODEL', 5], [[1, 2], 'L1', 0], [[], 'MODEL', 0], [[2], 'L0', 4]]) {
+      const [ctl, vx, vp] = scan(CAD.DWG.write(mk(L, sp), { version: 'AC1015' })), c = ctl[0], on = vp.filter((v) => v[1]); vx.sort((a, b) => c[1].indexOf(a[0]) - c[1].indexOf(b[0]));
+      const n = want || vx.length, tail = vx.slice(1); let bad = ctl.length !== 1 || vx.length !== n || (L.length ? vx.length < 3 : vx.length) || c[1].join() !== vx.map((v) => v[0]).join() || on.length !== tail.length;
+      vx.forEach((v, i) => { if (v[1] !== (i === 1 ? '1' : '') || v[2] !== '1,0,0,1' || !v[3] || v[4] !== c[0] || v[5] || v[6] || v[8] !== (i && vx[i + 1] ? vx[i + 1][0] : 0) || (i ? !on.some((q) => q[0] === v[7] && q[1] === v[0]) : v[7])) bad = true; });
+      ok(!bad, `DWG 2000, layout ${L.join('/') || 'không có'} khung nhìn, đang ở ${sp}: ${vx.length} bản ghi VX nối đúng khung nhìn của *Paper_Space`);
+    }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
