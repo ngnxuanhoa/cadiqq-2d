@@ -31,11 +31,13 @@
     return null;
   };
   /** Điểm qua của spline theo các đỉnh điều khiển: chỉ giữ khi cả đường dời/xoay/phóng đều */
+  // giữ JS: đổi lẻ từng kích thước, từng đầu spline: vài phép tính trên đối tượng JS
   const moveFit = (e, v) => {
     const O = e.ctrl, n = O.length; let j = 1; for (let i = 2; i < n; i++) if (G.dist(O[i], O[0]) > G.dist(O[j], O[0])) j = i; const d = G.sub(O[j], O[0]), l = d.x * d.x + d.y * d.y; if (!l) return null;
     const w = { x: v[2 * j] - v[0], y: v[2 * j + 1] - v[1] }, a = (w.x * d.x + w.y * d.y) / l, b = (w.y * d.x - w.x * d.y) / l, f = (p) => { const x = p.x - O[0].x, y = p.y - O[0].y; return { x: v[0] + a * x - b * y, y: v[1] + b * x + a * y }; };
     const tol = 1e-9 * (1 + Math.sqrt(l)); return O.every((p, i) => { const q = f(p); return Math.hypot(q.x - v[2 * i], q.y - v[2 * i + 1]) <= tol; }) ? e.fit.map((p) => Object.assign({}, p, f(p))) : null;
   };
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   const apply = (e, v) => {
     switch (e.type) {
       case 'line': e.p1 = Object.assign({}, e.p1, { x: v[0], y: v[1] }); e.p2 = Object.assign({}, e.p2, { x: v[2], y: v[3] }); break;
@@ -126,6 +128,7 @@
 
   /* ---------- Hệ phương trình ---------- */
   /** Đạo hàm bậc nhất, bậc hai của spline kẹp tại đầu (end 0) hoặc cuối (1); C: đỉnh [[x, y]…] */
+  // giữ JS: đổi lẻ từng kích thước, từng đầu spline: vài phép tính trên đối tượng JS
   function splineEnd(sp, C, end) {
     const p = sp.deg, n = C.length, k = sp.knots, w = sp.w || null; let H = C.map((q, i) => { const z = w ? w[i] : 1; return [q[0] * z, q[1] * z, z]; }), K = k; const at = (L) => L[end ? L.length - 1 : 0], D = [at(H)];
     for (let d = 1; d <= 2; d++) { const q = p - d + 1; if (q < 1) { D.push([0, 0, 0]); continue; } const N = []; for (let i = 0; i + 1 < H.length; i++) { const h = K[i + q + 1] - K[i + 1], f = h > 0 ? q / h : 0; N.push([0, 1, 2].map((j) => f * (H[i + 1][j] - H[i][j]))); } H = N; K = K.slice(1, -1); D.push(at(H)); }
@@ -249,6 +252,7 @@
   }
   const sameRef = (a, b) => a[0] === b[0] && a[1] === b[1];
   /** Hình khởi đầu cho làm trơn: nét mv (1: nét thứ hai, 0: spline) dời và xoay tới chỗ nối, đỉnh điều khiển thứ ba của spline dời ngang để cùng độ cong */
+  // giữ JS: đổi lẻ từng kích thước, từng đầu spline: vài phép tính trên đối tượng JS
   function smoothSeed(c, T, ents, mv) { // T: hai đầu nét (hướng vào, độ cong), tỉ lệ
     const [r0, r1] = c.r, a = T.subarray(0, 3), b = T.subarray(3, 6), sc = T[6], M = CAD.M, m2 = new Map(ents), fix = mv ? r0 : r1, go = mv ? r1 : r0, J = partPos(ents.get(fix[0]), fix[1]), Q = partPos(ents.get(go[0]), go[1]), f = mv ? a : b, g = mv ? b : a;
     m2.set(go[0], CAD.E.transform(CAD.E.clone(ents.get(go[0])), M.mul(M.translate(J.x, J.y), M.mul(M.rotate({ x: 0, y: 0 }, Math.atan2(-f[1], -f[0]) - Math.atan2(g[1], g[0])), M.translate(-Q.x, -Q.y)))));
@@ -283,6 +287,7 @@
     if (Math.abs(a) > 1e-9) n.a = a; return n;
   };
   /** Ràng buộc sau phép biến hình m của mọi đối tượng (chỉ ngang/đứng mang phương riêng) */
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   const transformCons = (cons, m) => cons.map((c) => {
     if (isDim(c)) {
       const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); if (c.k === 'an') return m[0] * m[3] - m[1] * m[2] < 0 ? Object.assign({}, c, { s: -c.s }) : c; const n = Object.assign({}, c, { v: c.v * k }); if (c.tp) n.tp = [m[0] * c.tp[0] + m[2] * c.tp[1], m[1] * c.tp[0] + m[3] * c.tp[1]]; if (c.k !== 'dh' && c.k !== 'dv') return n;
@@ -351,6 +356,7 @@
   /** Đường phụ ẩn của khối ở tham chiếu có các giá trị set */
   const cgOf = (blk, set) => { if (!blk.cg || !blk.cg.length) return []; const L = solveBlock(blk, set, true); return L ? L.slice(blk.ents.length) : blk.cg; };
   /** Khối động có ràng buộc hình học: đối tượng bị hành động đổi (list so với base) kéo các đối tượng còn lại theo. Trả về list mới */
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   function follow(blk, list, from) {
     const base = keyMap(allEnts(blk, from)), now = keyMap(allEnts(blk, list)), ref = new Map(), moved = new Set(); if (!blk.cons || list === from) return list;
     for (const [k, e] of now) { const o = base.get(k); if (!o || !TYPES.includes(e.type) || shapeSig(o) !== shapeSig(e)) continue; const a = varsOf(o); ref.set(k, a); if (varsOf(e).some((v, i) => Math.abs(v - a[i]) > 1e-9 * Math.max(1, Math.abs(a[i])))) moved.add(k); }
@@ -386,6 +392,7 @@
   }
   /* ---------- Đổi qua lại: kích thước thường ↔ ràng buộc kích thước (DCCONVERT) ---------- */
   /** Kích thước thường e → ràng buộc { k, r, … } nối đúng vào hình nó đang đo; null: không bám vào đối tượng nào ràng buộc được */
+  // giữ JS: đổi lẻ từng kích thước, từng đầu spline: vài phép tính trên đối tượng JS
   function fromDim(doc, e) {
     const L = doc.entities.filter((x) => x !== e && TYPES.includes(x.type) && x.type !== 'dim' && doc.isEditable(x)); use(doc);
     const refs = L.filter((x) => x.type === 'insert');
@@ -419,6 +426,7 @@
     return { ok, bad, why };
   }
   /** Ràng buộc kích thước c → kích thước thường { type: 'dim', … }; null: hình không còn hợp lệ */
+  // giữ JS: đổi lẻ từng kích thước, từng đầu spline: vài phép tính trên đối tượng JS
   function toDim(doc, c) {
     const ents = finder(doc, idsOf([c])), pl = dimPlace(c, ents, (doc.dimStyle.dimtxt || 2.5) * (doc.dimStyle.dimscale || 1)); if (!pl) return null; const [a, b, vx] = pl.ps, P = (p) => ({ x: p.x, y: p.y });
     if (c.k === 'dh' || c.k === 'dv') return { type: 'dim', dt: 'linear', p1: P(a), p2: P(b), p3: P(pl.l), rot: (c.a || 0) + (c.k === 'dv' ? Math.PI / 2 : 0) }; if (c.k === 'da') return { type: 'dim', dt: 'aligned', p1: P(a), p2: P(b), p3: P(pl.l) };
@@ -523,6 +531,7 @@
   }
 
   /* ---------- Phần gần điểm chọn ---------- */
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   const parts = (e) => {
     const P = []; const ad = (s, p) => P.push([s, p]);
     if (e.type === 'ellipse') { ad('o', e.c); if (eArc(e)) { ad('a', CAD.Curves.ePt(e, e.t1)); ad('b', CAD.Curves.ePt(e, e.t2)); } } else if (e.type === 'spline') { if (clamped(e)) { ad('a', e.ctrl[0]); ad('b', e.ctrl[e.ctrl.length - 1]); } } else if (e.type === 'text' || e.type === 'insert') ad('i', e.p);
@@ -536,6 +545,7 @@
     const d = c.k === 'dr' || c.k === 'dd' ? { x: 0, y: 0 } : c.k === 'an' ? angAt(c, ents, ps[2], m) : G.mul(G.perp(u), 4 * (h || 2.5)), o = c.tp ? { x: c.tp[0], y: c.tp[1] } : d; return { ps, u, t: G.add(m, o), l: G.add(m, o), m, d };
   }
   /** Chỗ chữ mặc định của kích thước góc (so với m): trên phân giác của góc đang đo. p: điểm muốn đặt — còn trong góc đó hoặc góc đối đỉnh thì giữ nguyên */
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   function angAt(c, ents, vx, m, p) {
     const [A, B] = c.r.map((r) => segOf(ents.get(r[0]), r[1])), a = G.norm(G.sub(A[1], A[0])), b = G.norm(G.sub(B[1], B[0])), v = Math.min(c.v, 360 - c.v) * Math.PI / 180, t = Math.acos(Math.max(-1, Math.min(1, G.dot(a, b)))), q = Math.abs(t - v) <= Math.abs(Math.PI - t - v) ? G.norm(G.add(a, b)) : G.norm(G.sub(b, a));
     if (p) { const w = G.sub(p, vx), l = G.len(w); if (l > 1e-9 && Math.acos(Math.min(1, Math.abs(G.dot(w, q)) / l)) < v / 2 - 1e-6) return G.sub(p, m); }
@@ -545,6 +555,7 @@
   const dimLines = (c, pl) => { const [a, b] = pl.ps; if (c.k === 'an') return []; if (c.k === 'dr' || c.k === 'dd') return [[a, b], [b, pl.t]]; const n = G.perp(pl.u), at = (p) => G.add(p, G.mul(n, G.dot(G.sub(pl.l, p), n))), A = at(a), B = at(b); return [[a, A], [A, B], [B, b]]; };
   const partPos = (e, s) => { const w = real(e, s); if (!w) return null; [e, s] = w; if (e.type === 'spline' && s[0] === 'k') return e.ctrl[+s.slice(1)] || null; if (e.type === 'pline' && s[0] === 'e') { const i = parseInt(s.slice(1), 10); return e.pts[s.endsWith('b') ? (i + 1) % e.pts.length : i]; } const q = parts(e).find((x) => x[0] === s); return q ? q[1] : null; };
   /** Hai điểm định nghĩa của kích thước trên hình (ents: khoá → đối tượng) */
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   const dimPts = (c, ents) => {
     const L = c.r.map((r) => { const e = ents.get(r[0]); if (!e) return null; if (isPart(r[1])) return { p: partPos(e, r[1]) }; if (isLine(e, r[1])) { const [a, b] = segOf(e, r[1]); return { p: G.mid(a, b), a, b }; } const w = real(e, r[1])[0], t = w.type === 'arc' ? w.a1 + G.sweep(w.a1, w.a2) / 2 : Math.PI / 4; return { c: w.c, p: G.polar(w.c, c.o && c.o[0] === 'a' ? c.o[1] : t, w.r) }; }); if (L.some((q) => !q || !q.p)) return null;
     if (c.k === 'an') { const [l, o] = L, u = G.sub(l.b, l.a), v = G.sub(o.b, o.a), cr = u.x * v.y - u.y * v.x; if (!cr) return null; const t = ((o.a.x - l.a.x) * v.y - (o.a.y - l.a.y) * v.x) / cr; return [l.p, o.p, { x: l.a.x + u.x * t, y: l.a.y + u.y * t }]; }
@@ -557,11 +568,13 @@
     for (const k of N.keys()) { const w = N.get(k); if (!w || (w.type === 'text' && !txt) || !ok(w)) continue; const r = CAD.E.hitDist(w, p, d), q = w.type === 'text' ? t : b; if (q && !(r < q[2])) continue; if (w.type === 'text') t = [w, `n${k}:`, r]; else b = [w, `n${k}:`, r]; }
     return t && (!b || (t[2] < b[2] && b[2] > 0.15 * t[0].h)) ? t : b;
   };
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   const pointRef = (e, p) => {
     let b = null, bd = Infinity; if (e.type !== 'insert') { for (const [s, q] of parts(e)) { const d = G.dist(p, q); if (d < bd) { bd = d; b = s; } } return b && [e.id, b]; }
     b = [e.id, 'i']; bd = G.dist(p, e.p); const k = kidAt(e, p, () => true, true), r = k && pointRef(k[0], p), d = r ? G.dist(partPos(k[0], r[1]), p) : Infinity; if (d < bd || (r && k[0].type === 'text' && k[2] < 0.15 * k[0].h && bd > k[0].h)) { bd = d; b = [e.id, k[1] + r[1]]; }
     const N = nestOf(e), eps = 1e-9 * (1 + Math.abs(p.x) + Math.abs(p.y)); if (N) for (const s of N.subs()) { const q = G.dist(N.get(s).p, p); if (q < bd - eps) { bd = q; b = [e.id, `n${s}:i`]; } } return b; // điểm chèn khối con: chỉ khi gần hơn hẳn mọi điểm khác
   };
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   const curveRef = (e, p, want) => { // want: 'line' chỉ lấy đường thẳng (trục elip, phương chữ), 'seg' như 'line' nhưng trong khối không lấy chữ, 'any' nét bất kỳ kể cả phương chữ trong khối, 'whole' cả tham chiếu khối
     if (e.type === 'insert') { if (want === 'whole') return [e.id, 'c']; const k = kidAt(e, p, (w) => !want || want === 'any' || lineable(w), want === 'line' || want === 'any'), r = k && curveRef(k[0], p, want); return r && [e.id, k[1] + r[1]]; }
     if (want === 'seg') want = 'line';
@@ -644,6 +657,7 @@
   /** Giá trị hiện ở nhãn: khi REFEDIT tham chiếu đang phóng thì theo đơn vị của khối, như trong bảng tham số */
   const shownVal = (d, c) => { if (c.k === 'an' || isOff(d, c) || !inRef(d, c)) return c.v; const m = d.edit.m, k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); return k > 0 ? c.v / k : c.v; };
   /** Ô ký hiệu theo màn hình: [{ c, x, y, w, h }]; điểm trùng: ô vuông nhỏ ngay tại điểm */
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   function layoutBars(view) {
     const d = view.doc, L = []; use(d); if (CAD.vars.consBar === false) return L; const cnt = new Map(), seen = new Set(); const W = view.w, H = view.h;
     const hide = cset().bar, put = (cons, ents, scr, off) => { for (const c of cons) {
@@ -666,6 +680,7 @@
     put(d.cons || [], d.index, (p) => view.toScreen(p), false); const O = offCons(d); if (O) put(O.cons, O.ents, (p) => view.toScreen(CAD.M.apply(O.m, p)), !live(d));
     return L;
   }
+  // giữ JS: phần tính mạng ràng buộc ở rust/glkern/src/acn.rs, bộ giải ở rust; ở đây chọn đối tượng, đổi khoá, gói số liệu
   function draw(view) {
     const L = view._bars = layoutBars(view); if (!L.length) return; const c = view.ctx, hot = view.hotCons; c.save(); c.setLineDash([]);
     c.strokeStyle = '#c79a3a'; c.lineWidth = 1; c.beginPath(); for (const b of L) for (const [p, q] of b.g || []) { c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); } c.stroke();
@@ -681,94 +696,29 @@
   const barAt = (view, sx, sy) => { const L = view._bars; if (!L) return null; for (let i = L.length - 1; i >= 0; i--) { const b = L[i]; if (sx >= b.x && sy >= b.y && sx <= b.x + b.w && sy <= b.y + b.h) return b.c; } return null; };
 
   /* ---------- Mạng ràng buộc của AutoCAD (ACDBASSOC2DCONSTRAINTGROUP) ---------- */
-  const CLS = { co: 'AcPointCoincidenceConstraint', pc: 'AcPointCurveConstraint', col: 'AcColinearConstraint', conc: 'AcConcentricConstraint', fix: 'AcFixedConstraint', par: 'AcParallelConstraint', per: 'AcPerpendicularConstraint', hor: 'AcHorizontalConstraint', ver: 'AcVerticalConstraint', tan: 'AcTangentConstraint', sym: 'AcSymmetricConstraint' };
+  // lớp nút và loại ràng buộc: cùng thứ tự với rust/glkern/src/acn.rs (0–10: lớp nút của loại cùng số)
+  const C0 = 'AcConstrained', NC = ['AcPointCoincidenceConstraint', 'AcPointCurveConstraint', 'AcColinearConstraint', 'AcConcentricConstraint', 'AcFixedConstraint', 'AcParallelConstraint', 'AcPerpendicularConstraint', 'AcHorizontalConstraint', 'AcVerticalConstraint', 'AcTangentConstraint', 'AcSymmetricConstraint', 'AcEqualLengthConstraint', 'AcEqualRadiusConstraint', 'AcCenterPointConstraint', 'AcMidPointConstraint', 'AcEqualCurvatureConstraint', 'AcG2SmoothConstraint', 'AcDistanceConstraint', 'AcRadiusDiameterConstraint', 'AcAngleConstraint', 'AcHelpParameter', ...['ImplicitPoint', 'Point', 'Line', 'DatumLine', 'BoundedLine', 'Circle', 'Arc', 'Ellipse', 'BoundedEllipse', 'Spline', 'RigidSet'].map((x) => C0 + x)], NCI = new Map(NC.map((x, i) => [x, i])), KN = ['co', 'pc', 'col', 'conc', 'fix', 'par', 'per', 'hor', 'ver', 'tan', 'sym', 'eq', 'smo', 'da', 'dh', 'dv', 'dr', 'dd', 'an'];
+  const clsNo = (c) => (NCI.has(c) ? NCI.get(c) : c.startsWith(C0) ? 33 : 32), ALT = { ta: 84, tb: 85 };
+  /** Phần của đối tượng ↔ [chữ cái, số] (-1: không có số; E: cuối của cạnh) */
+  const partNo = (s) => { const m = /^([a-z])(\d+)?([ab])?$/.exec(s); return ALT[s] ? [ALT[s], -1] : m ? [m[3] === 'b' ? 69 : m[1].charCodeAt(0), m[2] == null ? -1 : +m[2]] : [63, -1]; }, partOf = (t, n) => (t === 69 ? `e${n}b` : t === 101 ? `e${n}a` : String.fromCharCode(t) + (n < 0 ? '' : n));
   /** Kế hoạch ghi các ràng buộc của một không gian: deps = [{ e, seg: cạnh đa tuyến | sub: [loại, số] điểm chèn/trục, kid: khoá đối tượng trong tham chiếu khối }],
    *  nodes = [{ cl, con: [chỉ số nút], st, dep, g: [mã, giá trị…] }] (chỉ số nút từ 1; trong g, { id } là chỉ số nút) */
-  function toNative(cons, ents) {
-    const deps = [], nodes = [null]; const node = (cl, st, g, dep) => { nodes.push({ cl, st, g: g || [], con: [], dep }); return nodes.length - 1; };
-    const link = (cl, ids, imp, extra) => { const k = node(cl, 0, [90, 0, 290, imp ? 1 : 0, 290, 1, ...(extra || [])]); nodes[k].con = ids; for (const i of ids) nodes[i].con.push(k); return k; };
-    const P3 = (c, p) => [c, p.x, c + 10, p.y, c + 20, 0]; const cur = new Map(), pts = new Map();
-    let rs = 0, free = false; const sets = new Map(), own = () => (rs ? { id: rs } : 0), member = (k) => { if (rs) sets.get(rs).m.push(k); return k; }; // rs: tập cứng (tham chiếu khối) đang ghi
-    const point = (id, s, kind, owner, cl) => { const g = [90, free ? 0 : own(), 280, kind, 90, -1, 90, owner], k = node('AcConstrainedImplicitPoint', 1, g, 0); if (!free) member(k); /* free: điểm của hình phụ, phải nằm ngoài tập cứng, không thì AutoCAD không tính lại */ link(cl || 'AcPointCurveConstraint', [k, owner], true); pts.set(id + s, k); return k; };
-    const seg = (id, a, b, dep, na, nb) => { const l = G.dist(a, b) || 1; const k = node('AcConstrainedBoundedLine', 1, [90, own(), ...P3(10, a), ...P3(10, { x: (b.x - a.x) / l, y: (b.y - a.y) / l }), 290, 0, ...P3(10, a), ...P3(11, b)], dep); member(k); return [k, point(id, na, 0, k), point(id, nb, 1, k)]; };
-    /** Phần nào của hình trong khối ('id:n<khoá>') được ràng buộc dùng tới: o tâm (kể cả đồng tâm), a, b đầu mút, c chính đường cong hoặc trục */
-    const used = new Map(); for (const c of cons) for (const [id, s] of c.r) { const z = cutN(s); if (!z) continue; const k = id + ':n' + z[0]; if (!used.has(k)) used.set(k, new Set()); used.get(k).add(c.k === 'conc' ? 'o' : isPart(z[1]) ? z[1] : 'c'); }
-    /** Điểm p (đã có nút) nằm trên elip/spline: kèm nút tham số phụ */
-    const help = (cs, cv, t) => { const h = node('AcHelpParameter', 4, [40, t, 290, 1]); nodes[h].con = [cv, cs]; nodes[cs].con.push(h); nodes[cv].con.push(h); };
-    const roundBody = (c, r, tips) => [90, own(), ...P3(10, c), 10, 0, 20, 0, 30, 1, 10, 1, 20, 0, 30, 0, 40, r, 40, 0, 40, TAU, 40, 0, ...(tips ? [...P3(10, tips[0]), ...P3(11, tips[1])] : [])];
-    /** Nút của elip, cung elip e, kèm đầu mút và tâm; dep 0: không gắn đối tượng */
-    const ellNode = (id, e, dep) => { const arc = eArc(e), V = CAD.Curves, k = member(node(arc ? 'AcConstrainedBoundedEllipse' : 'AcConstrainedEllipse', 1, [90, own(), ...P3(10, e.c), ...P3(11, e.maj), 40, e.ratio, ...(arc ? [...P3(10, V.ePt(e, e.t1)), ...P3(11, V.ePt(e, e.t2))] : [])], dep)); if (arc) { point(id, 'a', 0, k); point(id, 'b', 1, k); } point(id, 'o', 3, k, 'AcCenterPointConstraint'); return k; };
-    /** Trục s (p lớn, q nhỏ) của elip đã ghi */
-    const axis = (id, e, s, dep) => { if (cur.has(id + s)) return; const k = cur.get(id + 'c'), on = (t) => !eArc(e) || G.sweep(e.t1, t) <= G.sweep(e.t1, e.t2) + 1e-9; const [a, b] = segOf(e, s), [l, p, q] = seg(id, a, b, dep, s + 'a', s + 'b'); cur.set(id + s, l); for (const [x, t] of [[q, s === 'p' ? 0 : Math.PI / 2], [p, s === 'p' ? Math.PI : Math.PI * 1.5]]) help(link('AcPointCurveConstraint', [x, k], on(t)), k, t); }; // đầu trục ngoài cung: ghi tường minh, ghi ngầm thì AUDIT báo lỗi
-    const addEnt = (key, e0, s0) => { // s0: phần cần tới
-      const z = cutN(s0), e = z ? real(e0, s0)[0] : e0, s = z ? z[1] : s0, id = key + ':' + (z ? `n${z[0]}:` : ''); if (e0.type === 'insert' && !cur.has(key + ':')) { const k = node('AcConstrainedRigidSet', 1, [], 0); cur.set(key + ':', 1); cur.set(key + ':c', k); sets.set(k, { m: [], e: e0 }); }
-      const push = (o) => deps.push(Object.assign({ e: e0 }, z ? { kid: z[0] } : {}, o)), dep = (sg) => push({ seg: sg }); rs = e0.type === 'insert' ? cur.get(key + ':c') : 0;
-      if (e.type === 'text' || e.type === 'insert') {
-        if ((s === 'i' || e.type === 'insert') && !pts.has(id + 'i')) { pts.set(id + 'i', member(node('AcConstrainedPoint', 1, [90, own(), ...P3(10, e.p)], push({ sub: [3, -1] })))); }
-        else if (s === 'c' && e.type === 'text' && !cur.has(id + 'c')) cur.set(id + 'c', seg(id, ...segOf(e, 'c'), push({ sub: [6, -90] }), 'ta', 'tb')[0]); else return;
-        if (pts.has(id + 'i') && cur.has(id + 'c') && pts.has(id + 'ta')) link(CLS.co, [pts.get(id + 'ta'), pts.get(id + 'i')], true); return;
-      }
-      if (e.type === 'spline') {
-        if (cur.has(id + 'c')) return;
-        const C = e.ctrl, n = C.length, W = e.w && e.w.length === n ? e.w : [], cap = (q) => (q ? Math.max(8, q) : 0), g = [90, own(), 70, W.length ? 1 : 0, 70, 0, 90, e.deg, 40, 1e-9, 90, e.knots.length, 90, Math.max(8, e.knots.length), 90, 8, ...e.knots.flatMap((u) => [40, u]), 90, W.length, 90, cap(W.length), 90, 8, ...W.flatMap((u) => [40, u]), 90, n, 90, cap(n), 90, 8, ...C.flatMap((p) => P3(10, p)), 90, n], k = member(node('AcConstrainedSpline', 1, g, dep(null)));
-        C.forEach((_, i) => { const q = member(node('AcConstrainedImplicitPoint', 1, [90, own(), 280, 4, 90, i, 90, k], 0)); g.push(90, { id: q }); pts.set(id + 'k' + i, q); if (clamped(e)) { if (!i) pts.set(id + 'a', q); else if (i === n - 1) pts.set(id + 'b', q); } }); cur.set(id + 'c', k); return;
-      }
-      const rp = e.type === 'ellipse' && e.rd ? used.get(key + ':n' + z[0]) : null;
-      if (rp && (rp.has('c') || (rp.has('o') && (rp.has('a') || rp.has('b'))))) { // cần đúng đường elip: nút tròn, cung gắn với đối tượng, kèm elip phụ không gắn đối tượng, cùng tập cứng, trùng tâm (đọc lại: hostOf)
-        if (!cur.has(id + 'c')) {
-          const V = CAD.Curves, arc = e.rd === 'arc', r = G.len(e.maj), on = (t) => G.polar(e.c, G.ang(e.c, V.ePt(e, t)), r), k = member(node(arc ? 'AcConstrainedArc' : 'AcConstrainedCircle', 1, roundBody(e.c, r, arc && [on(e.t1), on(e.t2)]), dep(null)));
-          if (arc) { point(id, 'a', 0, k); point(id, 'b', 1, k); } const o = point(id, 'o', 3, k, 'AcCenterPointConstraint'), h = (free = true, ellNode(id, e, 0)); cur.set(id + 'c', h); link(CLS.co, [pts.get(id + 'o'), o], false); // phải là ràng buộc tường minh: ghi ngầm thì AutoCAD bỏ cả mạng khi mở
-        }
-        free = true; if (s === 'p' || s === 'q') axis(id, e, s, 0); free = false; return;
-      }
-      if (rp) { // đường tròn, cung trong khối phóng lệch: ghi là elip thì AUDIT của AutoCAD xoá cả mạng ràng buộc
-        if (cur.has(id + 'c')) return; const V = CAD.Curves, arc = e.rd === 'arc'; let c = e.c, r = G.len(e.maj), p = arc && V.ePt(e, e.t1), q = arc && V.ePt(e, e.t2);
-        if (arc && rp.has('o')) { p = G.polar(c, G.ang(c, p), r); q = G.polar(c, G.ang(c, q), r); } else if (arc) { const m = G.mid(p, q), n = G.norm(G.perp(G.sub(q, p))); c = G.add(m, G.mul(n, G.dot(G.sub(c, m), n))); r = G.dist(c, p); } // dùng tâm: giữ tâm; dùng đầu mút: cung tròn đi qua hai đầu mút thật
-        const k = member(node(arc ? 'AcConstrainedArc' : 'AcConstrainedCircle', 1, roundBody(c, r, arc && [p, q]), dep(null)));
-        cur.set(id + 'c', k); if (arc) { point(id, 'a', 0, k); point(id, 'b', 1, k); } point(id, 'o', 3, k, 'AcCenterPointConstraint'); return;
-      }
-      if (e.type === 'ellipse') {
-        if (!cur.has(id + 'c')) cur.set(id + 'c', ellNode(id, e, dep(null))); if ((s === 'p' || s === 'q') && !cur.has(id + s)) axis(id, e, s, push({ sub: [6, s === 'p' ? -90 : -91] })); return;
-      }
-      if (cur.has(id)) return; cur.set(id, 1);
-      if (e.type === 'line') { cur.set(id + 'c', seg(id, e.p1, e.p2, dep(null), 'a', 'b')[0]); return; }
-      if (e.type === 'pline') { // mọi cạnh thẳng; đỉnh chung của hai cạnh kề là một điểm
-        const n = e.pts.length; e.pts.forEach((p, i) => { if (!straight(e, i)) return; const j = (i + 1) % n; const [k, a, b] = seg(id, p, e.pts[j], dep([i + 1, j + 1]), `e${i}a`, `e${i}b`); cur.set(id + 's' + i, k); for (const [v, q] of [[i, a], [j, b]]) { const o = pts.get(id + 'v' + v); if (o) link(CLS.co, [o, q], true); else pts.set(id + 'v' + v, q); } });
-        return;
-      }
-      const arc = e.type === 'arc'; const k = node(arc ? 'AcConstrainedArc' : 'AcConstrainedCircle', 1, [90, own(), ...P3(10, e.c), 10, 0, 20, 0, 30, 1, 10, 1, 20, 0, 30, 0, 40, e.r, 40, 0, 40, Math.PI * 2, 40, 0, ...(arc ? [...P3(10, G.polar(e.c, e.a1, e.r)), ...P3(11, G.polar(e.c, e.a2, e.r))] : [])], dep(null));
-      member(k); cur.set(id + 'c', k); if (arc) { point(id, 'a', 0, k); point(id, 'b', 1, k); } point(id, 'o', 3, k, 'AcCenterPointConstraint');
+  function toNative(cons, ents) { // rust/glkern/src/acn.rs
+    const ins = [], gi = new Map(), objs = [], oi = new Map(), L = [], lines = new Map(), D = ND || CAD.curDoc;
+    const group = (id, e) => { let g = gi.get(id); if (g === undefined) { const t = e.type === 'insert', b = (t && (blkOf(D, e) || {}).base) || { x: 0, y: 0 }; gi.set(id, (g = gi.size)); ins.push(t ? 1 : 0, ...(t ? [e.rot || 0, e.sx == null ? 1 : e.sx, e.sy == null ? 1 : e.sy, e.p.x, e.p.y, b.x, b.y] : [0, 0, 0, 0, 0, 0, 0])); } return g; };
+    const obj = ([id, s0]) => { // → [đối tượng, chữ cái, số]; -1: không còn
+      const e0 = ents.get(id), z = cutN(s0), w = e0 && real(e0, s0), key = JSON.stringify([id, z && z[0]]); if (!w) return [-1, 63, -1]; let o = oi.get(key);
+      if (o === undefined) { const e = w[0]; oi.set(key, (o = objs.push({ e: e0, kid: z ? z[0] : null }) - 1)); L.push(group(id, e0), z ? 1 : 0, e.type === 'ellipse' && e.rd ? (e.rd === 'arc' ? 2 : 1) : 0); if (e.type === 'text') { const [a, b] = segOf(e, 'c'); L.push(6, a.x, a.y, b.x, b.y); } else if (e.type === 'insert') L.push(7, e.p.x, e.p.y); else if (TYPES.includes(e.type)) CAD.Curves.packObj(L, e); else L.push(8); }
+      return [o, ...partNo(w[1])];
     };
-    /** Ngang/đứng qua hai điểm: đường phụ (không gắn đối tượng) có hai đầu trùng hai điểm đó */
-    const helper = (p, q, a, b) => {
-      const l = G.dist(p, q) || 1, u = { x: (q.x - p.x) / l, y: (q.y - p.y) / l }; const k = node('AcConstrainedBoundedLine', 1, [90, 0, ...P3(10, p), ...P3(10, u), 290, 0, ...P3(10, p), ...P3(11, q)], 0);
-      for (const [kind, o] of [[0, a], [1, b]]) { const h = node('AcConstrainedImplicitPoint', 1, [90, 0, 280, kind, 90, -1, 90, k], 0); link('AcPointCurveConstraint', [h, k], true); link(CLS.co, [o, h], false); } return k;
-    };
-    const get = ([id, s0]) => {
-      const e0 = ents.get(id); addEnt(id, e0, s0); const z = cutN(s0), e = z ? real(e0, s0)[0] : e0, s = z ? z[1] : s0, key = id + ':' + (z ? `n${z[0]}:` : ''); if (!isPart(s)) return cur.get(key + s);
-      if (s[0] === 'm' && !pts.has(key + s)) { const k = cur.get(key + (e.type === 'line' ? 'c' : 's' + s.slice(1))); const q = point(key, s, 2, k); link('AcMidPointConstraint', [q, k], true); }
-      return pts.get(key + s);
-    };
-    const datum = {}, dims = []; let skip = 0;
-    for (const c of cons) {
-      const ids = c.r.map(get); if (ids.some((q) => !q)) { skip++; continue; }
-      if (isDim(c)) { // 340 thứ nhất: phụ thuộc giá trị (V), thứ hai: phụ thuộc vào tham số/kích thước (D)
-        const i = dims.push(c) - 1, an = c.k === 'an', t = an ? (c.h ? (c.s > 0 ? 3 : 1) : c.s > 0 ? 0 : 2) : c.k === 'dd' || c.k === 'dh' || c.k === 'dv' ? 1 : 0, z = (c.a || 0) + (c.k === 'dv' ? Math.PI / 2 : 0);
-        const k = node(an ? 'AcAngleConstraint' : c.k === 'dr' || c.k === 'dd' ? 'AcRadiusDiameterConstraint' : 'AcDistanceConstraint', 0, [90, 0, 290, 0, 290, 1, 340, 'V' + i, 340, 'D' + i, 280, t, ...(an || c.k === 'dr' || c.k === 'dd' ? [] : t ? [10, c.a ? Math.cos(z) : c.k === 'dh' ? 1 : 0, 20, c.a ? Math.sin(z) : c.k === 'dv' ? 1 : 0, 30, 0] : [])]); nodes[k].con = ids; for (const q of ids) nodes[q].con.push(k); continue;
-      }
-      if (c.k === 'smo') { // nhóm làm trơn: trùng đầu, tiếp tuyến, cùng độ cong
-        const cv = c.r.map((q) => get([q[0], q[1].replace(/[ab]$/, 'c').replace(/^e(\d+)c$/, 's$1')])), g = [90, 0, 290, 0, 290, 1, 90, 3], k = node('AcG2SmoothConstraint', 0, g), kid = (cl, L, imp) => { const n = node(cl, 0, [90, { id: k }, 290, imp, 290, 1]); nodes[n].con = L.slice(); for (const i of L) nodes[i].con.push(n); g.push(90, { id: n }); return n; };
-        kid(CLS.co, ids, 1); const two = [kid(CLS.tan, cv, 0), kid('AcEqualCurvatureConstraint', cv, 0)]; for (const n of two) c.r.forEach((q, i) => { const e = ents.get(q[0]); if (e.type === 'spline') help(n, cv[i], CAD.Curves.sDom(e)[q[1] === 'b' ? 1 : 0]); }); continue;
-      }
-      if (c.k === 'hor' || c.k === 'ver') { const v = c.k === 'ver' ? 1 : 0, dk = c.k + (c.a ? c.a.toFixed(9) : ''); if (!datum[dk]) datum[dk] = node('AcConstrainedDatumLine', 0, [90, 0, 10, 0, 20, 0, 30, 0, 10, c.a ? Math.cos(c.a + v * Math.PI / 2) : 1 - v, 20, c.a ? Math.sin(c.a + v * Math.PI / 2) : v, 30, 0], 0); const L = ids.length < 2 ? ids[0] : helper(...c.r.map((q) => partPos(ents.get(q[0]), q[1])), ...ids); link(CLS[c.k], [L], false, [90, datum[dk]]); }
-      else if (c.k === 'pc' && /ell|spl/.test(curveKind(ents.get(c.r[1][0]), c.r[1][1]))) { const [w] = real(ents.get(c.r[1][0]), c.r[1][1]), p = partPos(ents.get(c.r[0][0]), c.r[0][1]); help(link(CLS.pc, ids, false), ids[1], w.type === 'ellipse' ? CAD.Curves.eParam(w, p) : CAD.Curves.sParam(w, p)); }
-      else link(c.k === 'eq' ? (isLine(ents.get(c.r[0][0]), c.r[0][1]) ? 'AcEqualLengthConstraint' : 'AcEqualRadiusConstraint') : CLS[c.k], ids, false);
-    }
-    for (const [k, { m, e }] of sets) { const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0), b = (blkOf(ND || CAD.curDoc, e) || {}).base || { x: 0, y: 0 }, x = e.sx == null ? 1 : e.sx, y = e.sy == null ? 1 : e.sy; // toạ độ khối → bản vẽ, đủ tỉ lệ và điểm gốc: AutoCAD dựng lại cả tham chiếu từ ma trận này
-      nodes[k].g = [90, 0, 290, 0, ...[c * x, -s * y, 0, e.p.x - c * x * b.x + s * y * b.y, s * x, c * y, 0, e.p.y - s * x * b.x - c * y * b.y, 0, 0, 1, 0, 0, 0, 0, 1].flatMap((v) => [40, v]), 90, m.length, ...m.flatMap((i) => [90, { id: i }])]; }
+    const C = []; for (const c of cons) { const k = KN.indexOf(c.k), r = c.r.flatMap(obj), a = c.a || 0; let d = 0; if (k === 7 || k === 8) { const t = c.k + (a ? a.toFixed(9) : ''); if (!lines.has(t)) lines.set(t, lines.size); d = lines.get(t); } C.push(k, a, c.h ? 1 : 0, c.s || 0, d, c.r.length, ...r); }
+    const R = CAD.Curves.kern([0, gi.size, ...ins, objs.length, ...L, cons.length, ...C], 'acn_run'); if (!R.length) return { deps: [], nodes: [null], dims: [], skip: cons.length };
+    let i = 0; const skip = R[i++], dims = [], deps = [], nodes = [null], V = [(v) => v, (v) => ({ id: v }), (v) => 'V' + v, (v) => 'D' + v];
+    for (let n = R[i++]; n--;) dims.push(cons[R[i++]]);
+    for (let n = R[i++]; n--; i += 4) { const o = objs[R[i]], t = R[i + 1], q = [R[i + 2], R[i + 3]]; deps.push(Object.assign({ e: o.e }, o.kid != null ? { kid: o.kid } : {}, t === 2 ? { sub: q } : { seg: t ? q : null })); }
+    for (let n = R[i++]; n--;) { const q = { cl: NC[R[i]], st: R[i + 1], g: [], con: [], dep: R[i + 2] < 0 ? undefined : R[i + 2] }; i += 3; for (let m = R[i++]; m--;) q.con.push(R[i++]); for (let m = R[i++]; m--; i += 3) q.g.push(R[i], V[R[i + 1]](R[i + 2])); nodes.push(q); }
     return { deps, nodes, dims, skip };
   }
-  /** Đọc nhóm ràng buộc. g: [[mã, giá trị]…] của ACDBASSOC2DCONSTRAINTGROUP; depOf(handle) → { e, seg: chỉ số cạnh } | null. Trả về { cons, skip } */
   const BODY = { ImplicitPoint: 5, Point: 5, Line: 8, DatumLine: 8, BoundedLine: 15, Circle: 15, Arc: 21, Ellipse: 9, BoundedEllipse: 15 };
   const TAIL = { AcHorizontalConstraint: 1, AcVerticalConstraint: 1, AcDistanceConstraint: 6, AcRadiusDiameterConstraint: 3, AcAngleConstraint: 3 };
   /** Số cặp mã trong thân nút lớp c; at(i): giá trị thứ i kể từ đầu thân. 0: lớp chưa biết */
@@ -776,58 +726,26 @@
     if (c === 'AcHelpParameter') return 2; if (c === 'AcG2SmoothConstraint') return 4 + +at(3); if (c === 'AcDistanceConstraint' && +at(5) === 0) return 6; if (!c.startsWith('AcConstrained')) return 3 + (TAIL[c] || 0); /* khoảng cách thẳng hai điểm: không có hướng */ const t = c.slice(13);
     if (t === 'RigidSet') return 20 + +at(19); if (t !== 'Spline') return BODY[t] || 0; let p = 6; for (const w of [1, 1, 3]) p += 3 + w * +at(p); return p + 1 + +at(p);
   }
-  function fromNative(g, depOf, varOf, dimAt) {
-    const cl = []; for (let i = 0; i + 1 < g.length; i++) if (g[i][0] === 1) cl.push([String(g[i][1]), +g[i + 1][1], i]); if (!cl.length) return { cons: [], skip: 0 };
-    let p = cl[cl.length - 1][2] + 2; const N = new Map(); let skip = 0;
-    for (const [c, id] of cl) {
-      if (!g[p] || +g[p][1] !== id) return null; const n = +g[p + 1][1]; const con = g.slice(p + 2, p + 2 + n).map((q) => +q[1]); p += 3 + n; const len = bodyLen(c, (i) => (g[p + i] || [])[1]); if (!(len > 0)) return null;
-      N.set(id, { c, con, b: g.slice(p, p + len) }); p += len;
-    }
-    const ref = (id) => {
-      const n = N.get(id); if (!n || !n.c.startsWith('AcConstrained')) return null; // → [id, phần, đối tượng của bản vẽ]
-      if (n.c === 'AcConstrainedRigidSet') { for (const q of n.b.slice(20)) { const m = N.get(+q[1]), o = m && m.c !== 'AcConstrainedImplicitPoint' && ref(+q[1]); if (o) return [o[0], 'c', o[2]]; } return null; }
-      if (n.c === 'AcConstrainedImplicitPoint') { const k = +n.b[2][1], o = ref(+n.b[4][1]); if (!o) return null; const z = cutN(o[1]); if (z) { const w = real(o[2], o[1]); if (!w) return null; const s = tipOf(w[0], z[1], k, +n.b[3][1]); return s && [o[0], `n${z[0]}:${s}`, o[2]]; } if (o[2].type === 'ellipse' || o[2].type === 'spline' || o[2].type === 'text') { const s = tipOf(o[2], o[1], k, +n.b[3][1]); return s && [o[0], s, o[2]]; } const e = o[1][0] === 's'; const s = k === 3 ? 'o' : k === 2 ? (e ? 'm' + o[1].slice(1) : 'm') : e ? 'v' + (+o[1].slice(1) + k) % o[2].pts.length : k ? 'b' : 'a'; return [o[0], s, o[2]]; }
-      if (/^0*$/.test(String(n.b[0][1]))) return hostOf(id, n);
-      const d = depOf(String(n.b[0][1])); if (!d) return null; const w = d.kid ? real(d.e, `n${d.kid}:c`) : [d.e]; if (!w) return null; const t = w[0].type, s = (d.kid ? `n${d.kid}:` : '') + (d.sub ? (d.sub[0] === 3 ? 'i' : t === 'ellipse' ? (d.sub[1] === -91 ? 'q' : 'p') : 'c') : t === 'pline' ? 's' + d.seg : 'c'); return hasPart(d.e, s) ? [d.id == null ? d.e.id : d.id, s, d.e] : null;
+  /** Đọc nhóm ràng buộc. g: [[mã, giá trị]…] của ACDBASSOC2DCONSTRAINTGROUP; depOf(handle) → { e, seg: chỉ số cạnh } | null. Trả về { cons, skip }, null: không hiểu được */
+  function fromNative(g, depOf, varOf, dimAt) { // rust/glkern/src/acn.rs
+    let end = -1; for (let i = 0; i + 1 < g.length; i++) if (g[i][0] === 1) end = i; if (end < 0) return { cons: [], skip: 0 };
+    const L = [1, g.length], deps = [], di = new Map(), ids = new Map(), kids = new Map([[null, 0]]), D = [], strs = [], no = (m, k) => { if (!m.has(k)) m.set(k, m.size); return m.get(k); };
+    const dep = (h) => { // phụ thuộc → số + 1; -1: không gắn đối tượng; 0: không đọc được
+      if (/^0*$/.test(h)) return -1; if (di.has(h)) return di.get(h); let q = 0; const d = depOf(h), w = d && (d.kid ? real(d.e, `n${d.kid}:c`) : [d.e]);
+      if (w) { const e = w[0], t = ['line', 'circle', 'arc', 'pline', 'ellipse', 'spline', 'text', 'insert'].indexOf(e.type), pl = t === 3; q = deps.push(d); D.push(no(ids, d.id == null ? d.e.id : d.id), no(kids, d.kid || null), t < 0 ? 8 : t, pl ? e.pts.length : t === 5 ? e.ctrl.length : 0, (t === 4 ? eArc(e) : t === 5 && clamped(e)) ? 1 : 0, d.sub ? 1 : 0, d.sub ? d.sub[0] : 0, d.sub ? d.sub[1] : 0, d.seg == null ? -1 : d.seg, ...(pl ? [e.pts.length, ...e.pts.map((_, i) => (straight(e, i) ? 1 : 0))] : [0])); }
+      di.set(h, q); return q;
     };
-    const mates = (id, cls) => N.get(id).con.map((x) => N.get(x)).filter((q) => q && q.c === cls).map((q) => [q, q.con.find((x) => x !== id && (N.get(x) || {}).c !== 'AcHelpParameter')]).filter((q) => N.has(q[1])), tipsOf = (id) => N.get(id).con.flatMap((x) => (N.get(x) || { con: [] }).con).filter((x, i, L) => L.indexOf(x) === i && (N.get(x) || {}).c === 'AcConstrainedImplicitPoint' && +N.get(x).b[4][1] === id);
-    /** Elip phụ (không gắn đối tượng) đứng thay đường tròn, cung trong khối phóng lệch, hoặc trục của nó → [id, phần, đối tượng] */
-    const hostOf = (id, n) => {
-      if (/Ellipse$/.test(n.c)) { for (const t of tipsOf(id)) if (+N.get(t).b[2][1] === 3) for (const [, m] of mates(t, CLS.co)) { const w = N.get(m); if (w.c !== 'AcConstrainedImplicitPoint' || +w.b[2][1] !== 3) continue; const h = N.get(+w.b[4][1]); if (h && +h.b[1][1] === +n.b[1][1] && /^AcConstrained(Circle|Arc)$/.test(h.c)) return ref(+w.b[4][1]); } return null; }
-      if (n.c === 'AcConstrainedBoundedLine') for (const t of tipsOf(id)) for (const [q, m] of mates(t, CLS.pc)) { const h = m !== id && /Ellipse$/.test(N.get(m).c) && q.con.map((x) => N.get(x)).find((x) => x && x.c === 'AcHelpParameter'), o = h && ref(m); if (o) return [o[0], o[1].replace(/c$/, Math.abs(Math.sin(+h.b[0][1])) > 0.5 ? 'q' : 'p'), o[2]]; }
-      return null;
-    };
-    /** Phần của điểm ngầm loại k (0 đầu, 1 cuối, 2 giữa, 3 tâm, 4 đỉnh điều khiển thứ i) trên nét s của e */
-    const tipOf = (e, s, k, i) => { if (k === 3) return 'o'; if (e.type === 'spline') return k === 4 ? (clamped(e) && !i ? 'a' : clamped(e) && i === e.ctrl.length - 1 ? 'b' : 'k' + i) : null; if (e.type === 'text') return k ? null : 'i'; if (e.type === 'ellipse') return s === 'c' && k < 2 ? 'ab'[k] : null; if (e.type === 'pline') return k === 2 ? 'm' + s.slice(1) : 'v' + (+s.slice(1) + k) % e.pts.length; return 'abm'[k] || null; };
-    // hệ trục của nhóm (UCS lúc tạo, hoặc khối chèn xoay bị phá vỡ): phương ngang/đứng tính theo hệ này
-    const ax = [], ay = []; for (const [c, v] of g) { if (c === 10 && ax.length < 3) ax.push(+v); else if (c === 20 && ay.length < 3) ay.push(+v); else if (c === 1) break; } const flat = ax.length < 3 || Math.hypot(ax[1], ay[1]) < 1e-9 || Math.hypot(ax[2], ay[2]) < 1e-9;
-    const angleOf = (k, b) => { const D = N.get(+(b[3] || [])[1]), q = k === 'ver' ? Math.PI / 2 : 0; let x = 1 - (q ? 1 : 0), y = q ? 1 : 0; if (D && D.c === 'AcConstrainedDatumLine') { const u = D.b.filter((z) => z[0] === 10)[1], v = D.b.filter((z) => z[0] === 20)[1]; if (u && v && Math.hypot(+u[1], +v[1]) > 1e-9) { x = +u[1]; y = +v[1]; } } if (!flat) [x, y] = [ax[1] * x + ax[2] * y, ay[1] * x + ay[2] * y]; return Math.atan2(y, x) - q; };
-    const aux = (id) => { const p = N.get(id), l = p && p.c === 'AcConstrainedImplicitPoint' && N.get(+p.b[4][1]); return !!l && /^0*$/.test(String(l.b[0][1])) && !hostOf(+p.b[4][1], l); };
-    /** Đường phụ không gắn đối tượng → hai điểm thật trùng với hai đầu của nó */
-    const ends = (id) => {
-      const out = [null, null]; const n = N.get(id); if (!n) return [null];
-      for (const c1 of n.con) { const q = N.get(c1); if (!q || q.c !== CLS.pc) continue; const h = q.con.find((x) => x !== id), p = N.get(h); if (!p || p.c !== 'AcConstrainedImplicitPoint' || +p.b[4][1] !== id) continue; const kd = +p.b[2][1]; if (kd > 1) continue; for (const c2 of p.con) { const z = N.get(c2); if (z && z.c === CLS.co) { const o = ref(z.con.find((x) => x !== h)); if (o) out[kd] = o; } } }
-      return out;
-    };
-    const dimOf = (c, b) => { // kích thước: 340 thứ nhất = phụ thuộc giá trị → biến
-      const t = +(b[5] || [])[1]; if (!varOf) return null; const vr = varOf(String((b[3] || [])[1])); if (!vr || typeof vr.v !== 'number') return null; const o = { n: vr.n, v: vr.v };
-      if (c === 'AcAngleConstraint') return t >= 0 && t < 4 ? Object.assign(o, { k: 'an', s: t === 0 || t === 3 ? 1 : -1 }, t === 1 || t === 3 ? { h: 1 } : {}) : null; if (c === 'AcRadiusDiameterConstraint') return Object.assign(o, { k: t === 1 ? 'dd' : 'dr' });
-      if (t === 0) return Object.assign(o, { k: 'da' }); if (t !== 1) return null; let x = +b[6][1], y = +b[7][1]; if (!flat) [x, y] = [ax[1] * x + ax[2] * y, ay[1] * x + ay[2] * y]; let a = Math.atan2(y, x); a -= Math.PI * Math.round(a / Math.PI); const dv = Math.abs(a) > Math.PI / 4 + 1e-9; if (dv) a -= Math.sign(a) * Math.PI / 2; return Object.assign(o, { k: dv ? 'dv' : 'dh' }, Math.abs(a) > 1e-9 ? { a } : {});
-    };
-    const K = Object.fromEntries(Object.entries(CLS).map(([k, c]) => [c, k])); K.AcEqualLengthConstraint = K.AcEqualRadiusConstraint = 'eq'; const cons = [];
-    for (const { c, con: con0, b } of N.values()) {
-      if (c.startsWith('AcConstrained') || c === 'AcCenterPointConstraint' || c === 'AcHelpParameter' || c === 'AcEqualCurvatureConstraint' || +b[1][1] === 1 || (+b[0][1] > 0 && (N.get(+b[0][1]) || {}).c === 'AcG2SmoothConstraint')) continue; const con = con0.filter((x) => (N.get(x) || {}).c !== 'AcHelpParameter');
-      if (c === 'AcG2SmoothConstraint') { const q = b.slice(4).map((x) => N.get(+x[1])).find((x) => x && x.c === CLS.co), L = q && q.con.map((x) => { const o = ref(x), P = N.get(x); if (!o || cutN(o[1])) return null; if (o[2].type === 'pline') { const w = P.c === 'AcConstrainedImplicitPoint' && ref(+P.b[4][1]); return w && [o[0], 'e' + w[1].slice(1) + (+P.b[2][1] ? 'b' : 'a'), o[2]]; } return o; }); if (!L || L.length !== 2 || L.some((x) => !x)) { skip++; continue; } if (L[0][2].type !== 'spline') L.reverse(); if (L[0][2].type !== 'spline') { skip++; continue; } cons.push({ k: 'smo', r: L.map((x) => [x[0], x[1]]) }); continue; } // (290 đầu = 1: ràng buộc ngầm của hình)
-      const dm = TAIL[c] >= 3 ? dimOf(c, b) : null; if (dm && dimAt) { const w = dimAt(String((b[4] || [])[1])); if (w) dm._at = w; } const k = dm ? dm.k : K[c]; let r = k && con.map(ref); if ((k === 'hor' || k === 'ver') && con.length === 1 && !r[0]) r = ends(con[0]); if (k === 'co' && con.some(aux)) continue; // đầu đường phụ của ngang/đứng qua hai điểm
-      if (k === 'pc' && con.length === 2 && con.some((x, i) => { const P = N.get(x), w = P && P.c === 'AcConstrainedImplicitPoint' && !r[i] && r[1 - i] && ref(+P.b[4][1]); return w && w[0] === r[1 - i][0] && /^(.*:)?[pq]$/.test(w[1]) && w[1].replace(/[pq]$/, 'c') === r[1 - i][1]; })) continue; // đầu trục nằm trên chính elip của nó
-      if (!k || !r.length || r.some((q) => !q) || r.some((q) => !hasPart(q[2], q[1]))) { skip++; continue; }
-      let L = r.map((q) => [q[0], q[1]]); if (k === 'co' && L.length === 2 && L[0].join() === L[1].join()) continue; /* tâm của elip phụ */ if (k === 'pc' && !isPart(L[0][1])) L.reverse(); if (k === 'sym' && L.length !== 3) { skip++; continue; }
-      cons.push(dm ? Object.assign(dm, { r: L }) : k === 'hor' || k === 'ver' ? withAngle({ k, r: L }, angleOf(k, b)) : { k, r: L });
+    g.forEach(([c, v], i) => { const n = +v; L.push(c, n, c === 1 ? clsNo(String(v)) : c === 340 ? strs.push(String(v)) - 1 : c === 330 ? (i > end ? dep(String(v)) : 0) : n === 0 ? -1 : 0); });
+    const R = CAD.Curves.kern(L.concat(deps.length, D), 'acn_run'); if (!R.length) return null; let skip = R[0], i = 2; const cons = [];
+    for (let n = R[1]; n--;) {
+      const [k0, a, s, h, v, at, m] = R.subarray(i, i + 7), k = KN[k0], r = []; i += 7; for (let j = 0; j < m; j++, i += 4) { const d = deps[R[i]]; r.push([d.id == null ? d.e.id : d.id, (d.kid && !R[i + 1] ? `n${d.kid}:` : '') + partOf(R[i + 2], R[i + 3])]); }
+      if (k0 < 13) { cons.push(k === 'hor' || k === 'ver' ? withAngle({ k, r }, a) : { k, r }); continue; }
+      const x = varOf && varOf(strs[v]); if (!x || typeof x.v !== 'number') { skip++; continue; } const o = Object.assign({ n: x.n, v: x.v, k }, k === 'an' ? { s, ...(h ? { h: 1 } : {}) } : a ? { a } : {}), w = dimAt && dimAt(strs[at]); if (w) o._at = w; cons.push(Object.assign(o, { r })); // kích thước: biến của phụ thuộc giá trị
     }
     return { cons, skip };
   }
 
-  CAD.Cons = { AUTO, INFER, BARS, cset, cleanSet, kindKey, addSure, parts, nestParts, fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, paramView, grpName, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
+  CAD.Cons = { AUTO, INFER, BARS, cset, cleanSet, kindKey, addSure, parts, nestParts, fromDim, convertDims, toDim, dimsOut, inRef, offCons, isOff, uneven, live, sideOf, onSide, worldCons, shownVal, setParams, paramView, grpName, drives, allEnts, cgOf, dimPlace, angAt, bodyLen, withAngle, cutN, nestOf, NAMES, TYPES, varsOf, apply, use, real, lineable, curveKind, clamped, before, after, preview, add, auto, dof, pointRef, curveRef, partPos, isPart, isLine, idsOf, finder, draw, barAt, layoutBars, segOf, toNative, fromNative, hooks: { eArc, blkOf, docOf: () => ND || CAD.curDoc }, hasPart, groups, transformCons, remap, keyMap, settle, setCons, isDim, evalExpr, varValues, withValues, solveDims, solveBlock, follow, allVars, cpOf, nameOk, measure, applyVars, addDim, freeName, freeId, pruneVars, dimPts, adopt, copy, refresh, cpFor, addText, setTable, checkTable,
     /** Sai số lớn nhất của mọi ràng buộc (đơn vị bản vẽ) — dùng để kiểm */
     error(doc) { if (!doc.cons) return 0; const m = finder(doc, idsOf(doc.cons)); let r = 0; for (const cs of groups(doc.cons, idsOf(doc.cons))) { const R = errOf(cs, m); r = Math.max(r, R[0] * R[2]); } return r; },
     /** Bỏ ràng buộc của các đối tượng ids; trả về số đã bỏ */

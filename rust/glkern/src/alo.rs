@@ -26,7 +26,7 @@ impl Ell {
     pub fn at(&self, t: f64) -> P { let (u, v, a, b) = self.axes(); let (ca, sb) = (a * cos(t), b * sin(t)); p(self.c.x + u.x * ca + v.x * sb, self.c.y + u.y * ca + v.y * sb) }
     /// u·a·m + v·b·n
     fn lin(&self, m: f64, n: f64) -> P { let (u, v, a, b) = self.axes(); p(u.x * a * m + v.x * b * n, u.y * a * m + v.y * b * n) }
-    fn param(&self, q: P) -> f64 { let (u, v, a, b) = self.axes(); let d = sub(q, self.c); let z = |x: f64| if x == 0.0 || x.is_nan() { 1e-12 } else { x }; norm_ang(atan2(dot(d, v) / z(b), dot(d, u) / z(a))) }
+    pub fn param(&self, q: P) -> f64 { let (u, v, a, b) = self.axes(); let d = sub(q, self.c); let z = |x: f64| if x == 0.0 || x.is_nan() { 1e-12 } else { x }; norm_ang(atan2(dot(d, v) / z(b), dot(d, u) / z(a))) }
 }
 /// Đỉnh đa tuyến
 #[derive(Clone, Copy)]
