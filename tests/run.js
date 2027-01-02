@@ -7581,6 +7581,11 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032', 'R2000', 'R2007', 'R2018']) { const q = rt(d, v); ok(near(UC.twist(q), UC.twist(d), 1e-8) && near(UC.cur(q).a, a, 1e-8), 'góc xoay màn hình giữ qua ' + v); }
       run(['World']); ok(UC.twist(d) === 0 && near(UC.cur(d).a, a), 'World: màn hình thẳng lại, UCS giữ nguyên'); d.undo(); ok(near(UC.twist(d), 5.32325421858), 'hoàn tác PLAN'); d.redo(); ok(UC.twist(d) === 0, 'làm lại PLAN');
     }
+    { // khung bao theo màn hình đã xoay (Rust): bằng khung của chính hình đó sau khi xoay thẳng
+      const a = 0.7, c = Math.cos(a), s = Math.sin(a), L = [{ type: 'line', p1: { x: 3, y: -40 }, p2: { x: 90, y: 20 } }, { type: 'circle', c: { x: 60, y: 90 }, r: 25 }, { type: 'arc', c: { x: -50, y: 30 }, r: 60, a1: 1, a2: 4.5 }, { type: 'pline', closed: true, pts: [{ x: 100, y: -60, b: 0.8 }, { x: 160, y: -60, b: 0 }, { x: 150, y: -20, b: -0.4 }] }, { type: 'text', p: { x: 20, y: 120 }, h: 9, rot: 0.3, text: 'ABC', ha: 0, va: 0 }, { type: 'ellipse', c: { x: 0, y: 0 }, maj: { x: 9, y: 0 }, ratio: 0.5, t1: 0, t2: 6.283185307179586 }];
+      for (const e of L) { const d = new CAD.Doc(); CAD.curDoc = d; d.add(e); const A = CAD.extentsRS(d, true, a, d.entities), o = d.model[0]; CAD.E.transform(o, [c, s, -s, c, 0, 0]); const B = CAD.extentsRS(d, true), k = (b) => [b.minx, b.miny, b.maxx, b.maxy]; ok(A && k(A).every((x, i) => (e.type === 'ellipse' ? Math.abs(x - k(B)[i]) < 6 : near(x, k(B)[i], 1e-6))), 'khung bao khi màn hình xoay: ' + e.type); }
+      const d = new CAD.Doc(); CAD.curDoc = d; d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } }); const z = CAD.extentsRS(d, true, Math.PI / 2, d.entities); ok(near(z.maxy, 10) && near(z.maxx, 0), 'khung bao xoay 90°');
+    }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

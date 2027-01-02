@@ -95,12 +95,10 @@
       if (!this.rot || this._vb) return this.viewBox(); const x = -this.ox / this.scale, y = (this.oy - this.h) / this.scale;
       return { minx: x, miny: y, maxx: x + this.w / this.scale, maxy: y + this.h / this.scale, tw: this.rot, tg: { x: 0, y: 0 } };
     }
-    /** Khung bao trong hệ của màn hình đã xoay, bao sát từng đối tượng */
+    /** Khung bao trong hệ của màn hình đã xoay: của khung b0, hoặc bao sát mọi đối tượng đang hiện (Rust: rust/glkern/src/ext.rs) */
     rotExtents(b0) {
-      const c = Math.cos(this.rot), s = Math.sin(this.rot), put = (b, x, y) => { const X = c * x - s * y, Y = s * x + c * y; if (X < b.minx) b.minx = X; if (X > b.maxx) b.maxx = X; if (Y < b.miny) b.miny = Y; if (Y > b.maxy) b.maxy = Y; }, d = this.doc, b = G.bboxEmpty();
-      if (b0) { for (const x of [b0.minx, b0.maxx]) for (const y of [b0.miny, b0.maxy]) put(b, x, y); return b; }
-      for (const e of d.entities) { if (!d.isVisible(e)) continue; if (e.type === 'line') { put(b, e.p1.x, e.p1.y); put(b, e.p2.x, e.p2.y); continue; } if (e.type === 'circle') { const x = c * e.c.x - s * e.c.y, y = s * e.c.x + c * e.c.y; b.minx = Math.min(b.minx, x - e.r); b.maxx = Math.max(b.maxx, x + e.r); b.miny = Math.min(b.miny, y - e.r); b.maxy = Math.max(b.maxy, y + e.r); continue; } if (e.type === 'pline' && !e.pts.some((p) => p.b || p.sw || p.ew)) { for (const p of e.pts) put(b, p.x, p.y); continue; } const q = this.bb(e); if (G.bboxValid(q)) for (const x of [q.minx, q.maxx]) for (const y of [q.miny, q.maxy]) put(b, x, y); }
-      return b;
+      const d = this.doc; if (!b0) { const r = CAD.extentsRS(d, true, this.rot, d.entities); if (r) return r; b0 = d.extents(); }
+      const c = Math.cos(this.rot), s = Math.sin(this.rot), b = G.bboxEmpty(); for (const x of [b0.minx, b0.maxx]) for (const y of [b0.miny, b0.maxy]) G.bboxAdd(b, { x: c * x - s * y, y: s * x + c * y }); return b;
     }
     zoomAt(sx, sy, f) {
       const w = this.toWorld(sx, sy);
