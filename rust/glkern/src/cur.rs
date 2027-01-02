@@ -63,7 +63,7 @@ impl Item {
         match &self.k { Kd::L { a, d, l, .. } => { let v = dot(sub(q, *a), *d); if v.is_nan() { v } else { v.min(*l).max(0.0) } } Kd::A { c, o, sw, .. } => near_p(norm_ang(ang(*c, q) - o), *sw), Kd::E(e) => near_p(norm_ang(e.near(q) - e.o), e.sw), Kd::S { s, .. } => s.param(q) }
     }
     /// Điểm gần nhất
-    fn proj(&self, q: P) -> P { match &self.k { Kd::E(e) => e.at(e.near(q)), Kd::S { s, .. } => s.at(s.param(q)), _ => self.pt(self.near(q)) } }
+    pub fn proj(&self, q: P) -> P { match &self.k { Kd::E(e) => e.at(e.near(q)), Kd::S { s, .. } => s.at(s.param(q)), _ => self.pt(self.near(q)) } }
     /// Các tham số chia đường thành dây cung, kể cả phần kéo dài far
     fn us(&self, far: f64) -> Vec<f64> {
         let ring = |n: usize| (0..=n).map(|i| TAU * i as f64 / n as f64).collect();

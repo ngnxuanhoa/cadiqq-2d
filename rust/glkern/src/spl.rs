@@ -77,7 +77,7 @@ impl Sp {
     }
     pub fn rev(&self) -> Sp { let s = self.k[0] + self.k[self.k.len() - 1]; Sp::new(self.p, self.k.iter().rev().map(|x| s - x).collect(), self.c.iter().rev().copied().collect(), self.w.as_ref().map(|w| w.iter().rev().copied().collect())) }
     /// Đường đạo hàm (không trọng số)
-    fn hodo(&self) -> Sp { let (p, k) = (self.p, &self.k); Sp::new(p - 1, k[1..k.len() - 1].to_vec(), (1..self.c.len()).map(|i| { let h = k[i + p] - k[i]; let f = if h > 0.0 { p as f64 / h } else { 0.0 }; P { x: (self.c[i].x - self.c[i - 1].x) * f, y: (self.c[i].y - self.c[i - 1].y) * f } }).collect(), None) }
+    pub fn hodo(&self) -> Sp { let (p, k) = (self.p, &self.k); Sp::new(p - 1, k[1..k.len() - 1].to_vec(), (1..self.c.len()).map(|i| { let h = k[i + p] - k[i]; let f = if h > 0.0 { p as f64 / h } else { 0.0 }; P { x: (self.c[i].x - self.c[i - 1].x) * f, y: (self.c[i].y - self.c[i - 1].y) * f } }).collect(), None) }
     /// Điểm, đạo hàm bậc 1, bậc 2 (kể cả có trọng số)
     pub fn d012(&self, u: f64) -> (P, P, P) {
         let of = |c: Vec<P>| Sp::new(self.p, self.k.clone(), c, None); let h = of(self.c.iter().enumerate().map(|(i, q)| { let w = self.wt(i); P { x: q.x * w, y: q.y * w } }).collect()); let v = of((0..self.c.len()).map(|i| P { x: self.wt(i), y: 0.0 }).collect()); let (q, w, h1, v1) = (self.at(u), v.at(u).x, h.hodo(), v.hodo());

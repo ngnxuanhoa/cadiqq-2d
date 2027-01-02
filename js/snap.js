@@ -8,7 +8,7 @@
     ['int', 'Giao điểm (Intersection)'], ['per', 'Vuông góc (Perpendicular)'], ['tan', 'Tiếp tuyến (Tangent)'], ['nea', 'Gần nhất (Nearest)'],
     ['node', 'Nút (Node)'], ['ins', 'Điểm chèn (Insertion)'],
   ];
-  const PRIORITY = { end: 0, int: 0, cen: 1, gce: 1, mid: 1, qua: 1, node: 0, ins: 1, per: 2, tan: 2, nea: 5 };
+  const MODES = ['end', 'mid', 'cen', 'gce', 'qua', 'int', 'per', 'tan', 'nea', 'node', 'ins']; // đúng thứ tự trong snp.rs
 
   /**
    * Tìm điểm bắt dính gần con trỏ.
@@ -18,6 +18,7 @@
    * o.until: hạn (Date.now) cho việc bung khối; hết hạn thì bỏ qua khối đó và đặt o.wait = true.
    * o.cens: nhận thêm tâm của các cung đang chạm; o.memo: các tâm đã lướt qua (bắt được dù cung ở xa).
    */
+  // giữ JS: phần tính ở rust/glkern/src/snp.rs, ở đây chọn đối tượng gần con trỏ và gói số liệu
   function find(view, doc, sp, modes, base, aperture = 14, o = {}) {
     const w = view.toWorld(sp.x, sp.y); const tol = aperture / view.scale;
     const list = [], ins = [];
@@ -43,84 +44,22 @@
       if (!many) { cand.push(q); continue; }
       let i = cand.length; while (i > 0 && cand[i - 1].h > q.h) i--; if (i < 60) { cand.splice(i, 0, q); if (cand.length > 60) cand.pop(); }
     }
-    // elip, spline nhỏ hơn ô bắt điểm: một dây cung gần nhất là đủ (bắt điểm cuối, tâm vẫn có)
-    for (const q of cand) if (q.x.type === 'ellipse' && q.z < tol) q.segs = E.prims(q.x, doc).map((P) => [G.dist(E.primClosest(P, w), w), P]).sort((a, b) => a[0] - b[0]).slice(0, 1).map((r) => r[1]); else if (q.x.type === 'spline' && q.z >= tol) q.segs = CAD.Curves.nearSegs(q.x, w, tol * 2, q.kid).segs;
-    const near = cand.map((c) => c.x);
-    let best = null;
-    const consider = (pt, type) => {
-      const d = G.dist(pt, w); if (d > tol) return;
-      const score = d / tol + (PRIORITY[type] || 0) * 0.15;
-      if (!best || score < best.score) best = { pt: { x: pt.x, y: pt.y }, type, score };
-    };
-    if (modes.has('ins')) for (const p of ins) consider(p, 'ins');
-    if (o.memo) for (const p of o.memo) { const k = p.gce ? 'gce' : 'cen'; if (modes.has(k)) consider(p, k); }
-    for (const e of near) {
-      const s = E.snapPts(e, doc);
-      for (const k of ['end', 'mid', 'cen', 'qua', 'node', 'ins']) if (modes.has(k)) for (const p of s[k]) consider(p, k);
+    for (const q of cand) if (q.x.type === 'spline' && q.z >= tol) q.segs = CAD.Curves.nearSegs(q.x, w, tol * 2, q.kid).segs; // spline nhỏ hơn ô bắt điểm: một dây cung gần nhất là đủ
+    // phần tính: rust/glkern/src/snp.rs
+    const L = [w.x, w.y, tol, MODES.reduce((m, k, i) => (modes.has(k) ? m | 1 << i : m), 0), o.far ? 1 : 0, o.cens ? 1 : 0, base ? 1 : 0, base ? base.x : 0, base ? base.y : 0, ins.length], gce = modes.has('gce');
+    for (const p of ins) L.push(p.x, p.y); const M = o.memo || []; L.push(M.length); for (const p of M) L.push(p.x, p.y, p.gce ? 1 : 0); L.push(cand.length);
+    for (const { x: e, h, z, segs } of cand) {
+      const g = gce && h <= tol ? E.geoCenter(e) : null; L.push(h, g ? 1 : 0, g ? g.x : 0, g ? g.y : 0, z);
+      if (e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'ellipse' || (e.type === 'pline' && !e.ldr && !e.af)) { CAD.Curves.packObj(L, e); continue; }
+      if (e.type === 'spline') { CAD.Curves.packObj(L, e); L.push(segs.length); for (const q of segs) L.push(q.a.x, q.a.y, q.b.x, q.b.y); const F = e.fit || []; L.push(F.length); for (const q of F) L.push(q.x, q.y); continue; }
+      const s = E.snapPts(e, doc), at = L.push(9, 0) - 1; for (const k of ['end', 'mid', 'cen', 'qua', 'node', 'ins']) { const i = MODES.indexOf(k); for (const p of s[k]) { L.push(i, p.x, p.y); L[at]++; } }
+      const Q = E.prims(e, doc); L.push(Q.length); for (const P of Q) if (P.k === 'L') L.push(0, P.a.x, P.a.y, P.b.x, P.b.y, 0); else L.push(P.k === 'C' ? 1 : 2, P.c.x, P.c.y, P.r, P.k === 'C' ? 0 : P.a1, P.k === 'C' ? 0 : P.a2);
     }
-    const primsNear = [], hit = []; // hit: phần đang chạm con trỏ { e, P }
-    const r2 = tol * 2, off = (P) => P.k === 'L' && (Math.max(P.a.x, P.b.x) < w.x - r2 || Math.min(P.a.x, P.b.x) > w.x + r2 || Math.max(P.a.y, P.b.y) < w.y - r2 || Math.min(P.a.y, P.b.y) > w.y + r2);
-    for (const { x: e, h, segs } of cand) {
-      const cv = e.type === 'ellipse' || e.type === 'spline'; let got = false;
-      for (const P of segs || E.prims(e, doc)) {
-        if (cv && off(P)) continue; // elip/spline có hàng trăm dây cung: chỉ lấy dây cung gần con trỏ
-        const Q = cv ? Object.assign({}, P, { cv: e }) : P; primsNear.push(Q);
-        if (h <= tol && !(cv && got) && G.dist(E.primClosest(P, w), w) <= tol) { got = true; hit.push({ e, P: Q }); }
-      }
-    }
-    if (o.cens && modes.has('cen')) for (const { e, P } of hit) if (P.k !== 'L') o.cens.push(P.c); else if (e.type === 'ellipse') o.cens.push(e.c);
-    // tâm hình học của đường kín đang chạm: nhớ lại để bắt khi con trỏ rời vào trong
-    const gc = []; if (modes.has('gce')) for (const e of new Set(hit.map((h) => h.e))) { const p = E.geoCenter(e); if (p) { gc.push(p); consider(p, 'gce'); if (o.cens) o.cens.push({ x: p.x, y: p.y, gce: true }); } }
-    if (modes.has('int')) {
-      let I = []; for (const P of primsNear) { if (off(P)) continue; const l = G.dist(E.primClosest(P, w), w); if (l <= (P.cv ? r2 : tol * 1.0001)) I.push([l, P]); } // giao điểm trong tầm thì cả hai nét đều trong tầm
-      if (I.length > 120) I = I.sort((a, b) => a[0] - b[0]).slice(0, 120); I = I.map((q) => q[1]);
-      for (let i = 0; i < I.length; i++) for (let j = i + 1; j < I.length; j++)
-        if (I[i].cv && I[i].cv === I[j].cv) continue; // dây cung của cùng một elip/spline
-        else for (const p of E.primInt(I[i], I[j])) {
-          if (G.dist(p, w) > r2) continue;
-          const A = I[i], B = I[j]; // giao với elip/spline: tinh chỉnh lên đường cong thật
-          consider(A.cv && !B.cv ? CAD.Curves.refineInt(A.cv, B, p) : B.cv && !A.cv ? CAD.Curves.refineInt(B.cv, A, p) : p, 'int');
-        }
-    }
-    if (base && modes.has('per')) {
-      for (const P of primsNear) {
-        let f;
-        if (P.k === 'L') f = G.closestOnSeg(base, P.a, P.b, true).pt;
-        else { f = G.polar(P.c, G.ang(P.c, base), P.r); }
-        consider(f, 'per');
-      }
-    }
-    if (base && modes.has('tan')) {
-      for (const P of primsNear) {
-        if (P.k === 'L') continue;
-        const d = G.dist(base, P.c); if (d <= P.r) continue;
-        const a = G.ang(P.c, base), da = Math.acos(P.r / d);
-        for (const t of [a + da, a - da]) { if (P.k === 'A' && !G.angOnArc(G.normAng(t), P.a1, P.a2)) continue; consider(G.polar(P.c, t, P.r), 'tan'); }
-      }
-    }
-    if (!best && modes.has('nea')) for (const P of primsNear) consider(P.cv ? CAD.Curves.project(P.cv, E.primClosest(P, w)) : E.primClosest(P, w), 'nea');
-    if (!best && o.far) best = farPt(hit, w, modes, base, doc, o.see, tol, gc);
+    const R = CAD.Curves.peek(L, 'snp_run'); if (!R.length) return null; let i = 6, n = R[5];
+    let best = R[0] ? { pt: { x: R[1], y: R[2] }, type: MODES[R[3]], score: R[4] } : null; const F = []; for (; n--; i += 4) F.push([R[i], R[i + 1], R[i + 2], R[i + 3]]);
+    if (o.cens) for (n = R[i++]; n--; i += 3) o.cens.push(R[i + 2] ? { x: R[i], y: R[i + 1], gce: true } : { x: R[i], y: R[i + 1] });
+    for (const [k, x, y, d] of F) { const pt = { x, y }; if (o.see && !o.see(pt)) continue; best = { pt, type: MODES[k], score: 100 + d / tol, far: true }; break; } // điểm xa: gần trước
     return best;
-  }
-
-  /** Con trỏ chạm đối tượng ở xa các điểm bắt: điểm gần nhất của phần đang chạm (cạnh của đa tuyến, cung…). Góc phần tư, điểm chèn, nút: phải tới gần */
-  function farPt(hit, w, modes, base, doc, see, tol, gc = []) {
-    let best = null;
-    const add = (pt, type) => { if (!modes.has(type)) return; const d = G.dist(pt, w); if ((!best || d < best.d) && (!see || see(pt))) best = { pt: { x: pt.x, y: pt.y }, type, d }; };
-    for (const p of gc) add(p, 'gce');
-    for (const { e, P } of hit) {
-      const one = e.type === 'line' || e.type === 'arc' || e.type === 'circle' || (e.type === 'pline' && !e.ldr && !e.af);
-      if (!one) { const s = E.snapPts(e, doc); for (const k of ['end', 'mid', 'cen']) for (const p of s[k]) add(p, k); }
-      else if (P.k === 'L') { add(P.a, 'end'); add(P.b, 'end'); add(G.mid(P.a, P.b), 'mid'); }
-      else {
-        add(P.c, 'cen');
-        if (P.k === 'A') { add(G.polar(P.c, P.a1, P.r), 'end'); add(G.polar(P.c, P.a2, P.r), 'end'); add(G.polar(P.c, P.a1 + G.sweep(P.a1, P.a2) / 2, P.r), 'mid'); }
-      }
-      if (!base || P.cv || !modes.has('per')) continue;
-      const f = P.k === 'L' ? G.closestOnSeg(base, P.a, P.b, true).pt : G.polar(P.c, G.ang(P.c, base), P.r);
-      if (G.dist(f, base) > tol && G.dist(E.primClosest(P, f), f) <= 1e-6 * tol) add(f, 'per'); // chân vuông góc nằm trên chính đối tượng
-    }
-    return best && { pt: best.pt, type: best.type, score: 100 + best.d / tol, far: true };
   }
 
   /** Ràng buộc trực giao / cực */

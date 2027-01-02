@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.160), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.161), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.160)
+## 2. Hiện trạng (sau 1.6.161)
 
-JavaScript 2878,9 KB, Rust 1676,8 KB (Rust 36,8 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 294 hàm, **518,1 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2867,4 KB, Rust 1722,5 KB (Rust 37,5 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 285 hàm, **498,5 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 
@@ -64,7 +64,7 @@ Dung lượng là tổng các hàm ước lượng ở mục 2, tính bằng KB.
 | 3 | ~~TRIM, EXTEND~~: **xong** ở 1.6.158 | – | – | – |
 | 4 | ~~Dàn chữ~~: **xong** ở 1.6.159 | – | – | – |
 | 5 | ~~Hình của kích thước~~: **xong** ở 1.6.160 | – | – | – |
-| 6 | **Hình học chung của đối tượng** | 85 | `entities.js`, `curves.js`, `blocks.js`: `E.transform`, `E.bbox`, `E.hitDist`, `E.snapPts`, `E.moveGrip`; `snap.js`: `find`; `along.js` | 1, 5 |
+| 6 | ~~Hình học chung~~: **xong** ở 1.6.161 | – | – | – |
 | 7 | **Mặt cắt: phần còn lại** | 32 | `hatch.js`: `findIn`, `gapLinksOf`, `fillIslandsIn`, `sourcesOf` | 1 |
 | 8 | **Ràng buộc: đổi qua lại dạng AutoCAD** | 37 | `constraint.js`: `toNative`, `fromNative`, `fromDim` | không |
 | 9 | **Đọc, ghi tệp: phần còn lại** | 91 | `acis.js`: `build`, `loopsOf`; `dxf2018.js`: `cvEmitIns`, `nativeIds`; `dxf.js`: `mkRef`, `mlineEnts`, `readClips`; `ole.js`: `wmfToEnts`, `cfbStreams` | 8 |
@@ -87,7 +87,7 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 
 **5. Kích thước.** Xong ở 1.6.160 (`dims.rs`). Một lần gọi làm cả chuỗi: hình gốc, phần dung sai, khe DIMBREAK; không còn chuỗi bọc `E.dimGeom` ở `tolerance.js`, `dimbreak.js`. JavaScript giữ: tra kiểu và biến ghi đè, chuỗi chữ, bề rộng chữ, bảng hình khối mũi tên (dữ liệu), nền chữ DIMTFILL (gọi dàn chữ MTEXT ở Rust). `dimg.rs` là hình lấy từ khối *D của tệp, không phải phép dựng này.
 
-**6. Hình học chung.** `E.transform`, `E.bbox`, `E.snapPts`, `E.moveGrip`, `E.hitDist` bị nhiều tệp bọc thêm (`grep -n 'E.transform = ' js/*.js`). Chuyển theo loại đối tượng, không theo hàm. Phép tính vài số cho một đối tượng mà gọi riêng sang Rust có thể chậm hơn: gọi theo lô, hoặc ghi lý do giữ.
+**6. Hình học chung.** Xong ở 1.6.161 (`snp.rs`, `alo.rs`, `wid.rs`). Chuyển theo phép tính nặng: bắt điểm (gửi cả 60 ứng viên trong một lần gọi), đi dọc đường, bề rộng đa tuyến, BLEND, gộp đường, nhận ra đường tròn. Giữ JavaScript, có ghi lý do trong mã: `E.transform`, `E.bbox`, `E.hitDist`, `E.moveGrip`, `E.snapPts`, `E.grips` và các phép cùng cỡ. Đo được: dời một đoạn thẳng 0,5 µs, khung bao 0,9 µs, còn một lần gọi Rust với 8 số đã mất 0,9 µs.
 
 **7–10.** Mỗi việc chia theo tệp; mỗi tệp một bản phát hành. Việc 8, 9 phải kiểm AUDIT bằng AutoCAD.
 - `mlineEnts`, `mlineKeep` (`dxf.js`): **đọc** MLINE đã chuyển sang `mln.rs` (1.6.155). Bản JS còn lại vì lúc lưu (`Native.mline`) dùng nó để biết đường đôi có bị sửa không, và để dựng bản ghi mà Rust từ chối (đối tượng ẩn, giá trị hỏng); bỏ được khi hai chỗ này gọi Rust.

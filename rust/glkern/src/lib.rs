@@ -35,7 +35,10 @@ mod same;
 mod tidy;
 mod trm;
 mod shx;
+mod alo;
 mod dims;
+mod snp;
+mod wid;
 mod mtx;
 
 /// Phần kéo dài ngầm của cạnh cắt, cạnh biên (xem imp.rs). imp_load: 1 = nhận được; imp_ask: độ dài vùng xuất
@@ -62,6 +65,16 @@ pub extern "C" fn mtx_dump() -> i32 { unsafe { OUT.clear(); if let Some(d) = &MT
 #[no_mangle]
 pub extern "C" fn mtx_layout() -> i32 { unsafe { OUT.clear(); if let Some(d) = &MTX { if mtx::layout(&mut spl::Rd(&INP, 0), d, SHX.get_or_insert_with(Default::default), &mut OUT).is_none() { OUT.clear(); } } OUT.len() as i32 } }
 static mut MTX: Option<mtx::Doc> = None;
+/// Đi dọc theo đường, BLEND, gộp đường (xem alo.rs)
+#[no_mangle]
+pub extern "C" fn alo_run() -> i32 { unsafe { alo::run(&INP, &mut OUT, ALO.get_or_insert_with(Default::default)); OUT.len() as i32 } }
+/// Bắt điểm (xem snp.rs)
+#[no_mangle]
+pub extern "C" fn snp_run() -> i32 { unsafe { snp::run(&INP, &mut OUT, ALO.get_or_insert_with(Default::default)); OUT.len() as i32 } }
+static mut ALO: Option<alo::Cache> = None;
+/// Đa tuyến có bề rộng (xem wid.rs)
+#[no_mangle]
+pub extern "C" fn wid_run() -> i32 { unsafe { wid::run(&INP, &mut OUT); OUT.len() as i32 } }
 /// Hình kích thước, khung dung sai (xem dims.rs)
 #[no_mangle]
 pub extern "C" fn dims_run() -> i32 { unsafe { dims::run(&INP, &mut OUT); OUT.len() as i32 } }

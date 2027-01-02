@@ -66,6 +66,7 @@
     if (e.type === 'text' || e.type === 'attdef' || e.type === 'insert' || e.type === 'point') return inR(o.p) ? E.transform(e, m) : e;
     return null;
   }
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function stretchEnt(e, R, d, doc, rm) {
     const inR = (p) => p.x >= R.minx - 1e-9 && p.x <= R.maxx + 1e-9 && p.y >= R.miny - 1e-9 && p.y <= R.maxy + 1e-9;
     const m = Array.isArray(d) ? d : M.translate(d.x, d.y); const tr = !Array.isArray(d) || (Math.abs(m[0] - 1) < 1e-12 && Math.abs(m[1]) < 1e-12 && Math.abs(m[2]) < 1e-12 && Math.abs(m[3] - 1) < 1e-12);
@@ -110,6 +111,7 @@
   const setLookTables = (D, L) => { delete D.lookup; delete D.lookups; if (L.length) D.lookup = L[0]; if (L.length > 1) D.lookups = L.slice(1); lookIds(D); };
   const lookName = (T, i) => T.name || (i ? 'Lookup' + (i + 1) : 'Lookup');
   /** Dòng bảng tra khớp giá trị hiện tại của tham chiếu (hoặc null: "tuỳ chỉnh"); không nêu bảng: bảng đầu */
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function lookupRow(blk, e, T0) {
     const D = blk.dyn, T = T0 || (D && D.lookup); if (!T || !T.rows || !T.rows.length) return null;
     const near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -194,6 +196,7 @@
   const alignList = (blk, e, doc) => { const D = blk && blk.dyn; if (!D) return []; if (!D.ag) return D.al || []; const L = D.ag.params.filter((P) => P.t === 'al'); if (!L.length) return []; const R = agRun(blk, e, doc, []); return L.map((P) => ({ p1: R.pos[P.id].p1, p2: R.pos[P.id].p2, tan: P.tan })); };
   const ALIGNABLE = /^(line|pline|arc|circle|ellipse|spline|ray|xline|mline|region|insert)$/;
   /** Điểm gần p nhất trên đối tượng trong khoảng tol và hướng tiếp tuyến ở đó: { q, t } hoặc null */
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function nearCurve(doc, p, tol, skip) {
     let b = null, bd = tol; const box = { minx: p.x, miny: p.y, maxx: p.x, maxy: p.y };
     const test = (x) => { for (const P of E.prims(x, doc)) { const q = E.primClosest(P, p), d = G.dist(q, p); if (d < bd || (!b && d <= bd)) { bd = d; b = { q, P, x }; } } };
@@ -208,6 +211,7 @@
   /** Khoảng bắt đối tượng khi căn (đơn vị bản vẽ); giao diện đặt theo độ phóng */
   let alignTol = null; const setAlignTol = (f) => { alignTol = f; };
   /** Đặt điểm căn của tham chiếu e tại p và xoay theo đối tượng gần đó. al: tham số căn (toạ độ khối, đã đánh giá). Trả về true nếu có căn */
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function alignRef(e, al, p, doc, skip) {
     const d = docOf(doc), m = insMatrix(e, blockOf(e, d)), w = M.apply(m, al.p1), u = M.vec(m, G.sub(al.p2, al.p1)), nv = M.vec(m, G.rot(G.sub(al.p2, al.p1), { x: 0, y: 0 }, -Math.PI / 2));
     const N = nearCurve(d, p, alignTol ? alignTol() : 1e-6 * (1 + Math.abs(p.x) + Math.abs(p.y)), [e.id, ...(skip || [])]), to = N ? N.q : p;
@@ -227,6 +231,7 @@
   const cvSet = (D, e) => { const u = (e.dyn && e.dyn.user) || {}, s = {}; for (const P of D.user || []) if (u[P.name] != null) s[P.name] = P.t === 'ang' ? G.deg(u[P.name]) : u[P.name]; return Object.assign(s, e.dyn && e.dyn.cv); };
   const cpLive = new WeakMap();
   /** L xếp lại theo thứ tự của A khi từng đối tượng trùng hình (khối *U có mảng: AutoCAD ghi các bản sao theo thứ tự khác), null: khác hình */
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   const matchGeom = (A, L, doc) => {
     A = A.filter((x) => x.type !== 'attdef'); L = L.filter((x) => x.type !== 'attdef'); if (A.length !== L.length) return null; const bx = (Q) => Q.reduce((b, x) => G.bboxUnion(b, E.bbox(x, doc)), G.bboxEmpty()); const b = bx(L); if (!G.bboxValid(b)) return L.length ? null : L; const tol = 1e-6 * Math.max(1, b.maxx - b.minx, b.maxy - b.miny, Math.abs(b.maxx), Math.abs(b.maxy));
     const eq = (x, y) => { if (x.type !== y.type) return false; const V = /^(line|circle|arc|pline)$/.test(x.type), p = V && CAD.Cons.varsOf(x), q = V && CAD.Cons.varsOf(y); if (p && q) return p.length === q.length && p.every((v, j) => Math.abs(v - q[j]) <= tol); const m = E.bbox(x, doc), n = E.bbox(y, doc); return ['minx', 'miny', 'maxx', 'maxy'].every((k) => Math.abs(m[k] - n[k]) <= tol * 100); };
@@ -330,6 +335,7 @@
   /** Đổi phần giá trị (o) của tham chiếu khối động mô hình đơn; bảng thuộc tính không còn khớp dòng nào thì nhãn dòng thành "Custom" */
   const setDyn = (e, doc, o) => keepPlace(e, doc, () => { e.dyn = Object.assign({}, e.dyn || {}, o); });
   /** Giá trị nhận được gần v nhất của tham số n (danh sách, khoảng, dòng của bảng) → { tên: giá trị } cho setCp */
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function cpFit(R, e, n, v) {
     const cp = R.def.dyn.cp, q = cp.vars.find((x) => x.n === n), T = cp.table; if (T && !T.free && T.cols.includes(n)) {
       const V = colVals(R, e), c = T.cols.indexOf(n); let b = null, bd = null; for (const r of T.rows) { let o = 0; r.forEach((x, i) => { if (i === c) return; const y = V && V[i]; o += typeof x === 'number' ? Math.abs(x - y) / (1 + Math.abs(y)) : x === y ? 0 : 1e-3; }); const d = [Math.abs(r[c] - v), o]; if (!b || d[0] < bd[0] - 1e-9 || (d[0] < bd[0] + 1e-9 && d[1] < bd[1])) { b = r; bd = d; } }
@@ -339,6 +345,7 @@
     return { [n]: v };
   }
   /** Grip của tham số kích thước ở tham chiếu (toạ độ khối): { q, c, ps, end, p, dir } */
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function cpGrips(e, doc) {
     const R = cpRef(e, doc); if (!R || R.def.dyn.cp.lock) return { R: null, L: [] }; const cp = R.def.dyn.cp, L = []; if (!cp.vars.some((q) => q.id != null && q.g)) return { R, L }; 
     const eR = R.u ? { type: 'insert', dyn: dynOfU(R) } : e, km = CAD.Cons.keyMap(dynEnts(R.def, eR, doc).concat(CAD.Cons.cgOf(R.def, cvSet(R.def.dyn, eR)))), cs = CAD.Cons.settle(R.def.cons || [], km);
@@ -350,6 +357,7 @@
     return { R, L };
   }
   /** Kéo grip tham số kích thước tới điểm q (toạ độ khối) */
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function cpDrag(e, doc, g, q) {
     const R = cpRef(e, doc); if (!R) return; const { c, ps, end } = g, k = c.k, blk = blockOf(e, doc), v0 = cpVals(R, e).get(g.q.n.toUpperCase()); let v; if (end && g.q.gp) q = G.sub(q, { x: g.q.gp[0], y: g.q.gp[1] });
     if (k === 'an') { const w = G.ang(ps[2], q) - G.ang(ps[2], ps[1]); v = v0 + (c.s < 0 ? -1 : 1) * G.deg(Math.atan2(Math.sin(w), Math.cos(w))); v = ((v % 360) + 360) % 360; }
@@ -603,6 +611,7 @@
     ibox.set(e, { h, blk, xa, px: e.p.x, py: e.p.y, sx: e.sx, sy: e.sy, rot: e.rot, sh: e.sh, atts: e.atts, attPos: e.attPos, attFit: e.attFit, aj: h.atts.length || xa.length ? JSON.stringify([e.atts, e.attPos, e.xatts, e.attFit]) : '', b });
     return b;
   }
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function insertBox0(e, d, blk, h, xa) {
     const m = insMatrix(e, blk), Q = splitFlip(e, blk, m);
     let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
@@ -617,6 +626,7 @@
     }
     return G.bboxValid(b) ? b : { minx: e.p.x, maxx: e.p.x, miny: e.p.y, maxy: e.p.y };
   }
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   E.bbox = (e, doc) => {
     if (e.type === 'attdef') return base.bbox(AT(e), doc);
     if (e.type !== 'insert') return base.bbox(e, doc);
@@ -647,6 +657,7 @@
     return s;
   };
   /** Grip của tham chiếu khối: điểm chèn, từng thuộc tính, và grip động (kéo giãn ▶, lật ⇄, hiển thị ▼, xoay ●) */
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   function gripInfo(e, doc) {
     const out = [{ k: 'ins', p: e.p }]; const d = docOf(doc); const blk = blockOf(e, d); if (!blk) return out;
     if (blk.dynOf && !blk.dyn) { const R = cpRef(e, d); if (R && R.u) return gripInfo(linkRef(E.clone(e), d), d); } // khối *U: grip như khi trỏ thẳng vào định nghĩa
@@ -684,6 +695,7 @@
   E.grips = (e, doc) => e.type === 'insert' ? gripInfo(e, doc).map((g) => g.p) : e.type === 'attdef' ? [e.p] : base.grips(e, doc);
   /** Grip bấm là xong (lật, trạng thái hiển thị) — không cần chỉ điểm */
   E.gripClick = (e, i, doc) => { if (e.type !== 'insert') return base.gripClick ? base.gripClick(e, i, doc) : null; const g = gripInfo(e, doc)[i]; return g && (g.k === 'flip' || g.k === 'vis' || g.k === 'look' || g.k === 'agf' || g.k === 'cpt') ? g.k : null; };
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   E.moveGrip = (e, i, p, doc) => {
     if (e.type === 'attdef') { e.p = G.copy(p); return e; }
     if (e.type !== 'insert') return base.moveGrip(e, i, p, doc);
@@ -713,6 +725,7 @@
     else if (g.k === 'look') { const R = g.T.rows; const cur = lookupRow(blk, e, g.T); keepPlace(e, d, () => applyLookup(e, R[(R.indexOf(cur) + 1) % R.length])); }
     return e;
   };
+  // giữ JS: đọc và sửa tham số khối động, danh sách đối tượng; phép tính hình chỉ vài số
   E.transform = (e, m) => {
     if (e.type === 'attdef') { const t = base.transform(AT(e), m); e.p = t.p; e.h = t.h; e.rot = t.rot; if (t.ha !== (e.ha || 0)) e.ha = t.ha; if (t.va !== (e.va || 0)) e.va = t.va; if (t.sk) e.sk = t.sk; else delete e.sk; return e; }
     if (e.type !== 'insert') return base.transform(e, m);

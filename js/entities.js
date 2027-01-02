@@ -93,65 +93,25 @@
   const hasWidth = (e) => { if (e.type !== 'pline' || !e.pts) return false; const P = e.pts, n = e.closed ? P.length : P.length - 1; for (let i = 0; i < n; i++) if (P[i].sw > 0 || P[i].ew > 0) return true; return false; };
   /** Bề rộng chung của cả đa tuyến; null: các cạnh khác nhau */
   const globalW = (e) => { const n = e.closed ? e.pts.length : e.pts.length - 1; let g = null; for (let i = 0; i < n; i++) { const [a, b] = wOf(e.pts[i]); if (a !== b || (g != null && a !== g)) return null; g = a; } return g || 0; };
-  const COS_MITER = -Math.cos(28 * Math.PI / 180); // góc giữa hai cạnh ≤ 28°: AutoCAD không vát góc nối
+  /* Phần tính ở rust/glkern/src/wid.rs */
+  const packW = (L, e) => { const P = e.pts; L.push(e.closed ? 1 : 0, P.length); for (const p of P) L.push(p.x, p.y, p.b || 0, p.sw || 0, p.ew || 0); return L; }, widK = (L) => CAD.Curves.peek(L, 'wid_run');
   /** Các đa giác lồi (cùng chiều ngược kim đồng hồ) phủ phần tô của đa tuyến có bề rộng. dash: mẫu nét đứt [nét, hở, …] theo đơn vị bản vẽ
    *  (mỗi cạnh bắt đầu lại mẫu, cạnh ngắn hơn một chu kỳ vẽ liền; PLINEGEN: mẫu chạy liền qua các đỉnh). Nối như AutoCAD: hai cạnh thẳng kề nhau
-   *  cắt mép tại góc, chỗ có cung hoặc nét đứt để đầu vuông */
-  const widePolys = (e, dash, arcs) => { // arcs: mảng nhận riêng các cạnh cung { s, h0, h1 } thay vì đa giác
-    const S = E.plineSegs(e), n = S.length, out = []; if (!n) return out;
-    const add = (P) => { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j].x - P[0].x) * (P[i].y - P[0].y) - (P[i].x - P[0].x) * (P[j].y - P[0].y); if (Math.abs(a) > 0) out.push(a < 0 ? P.reverse() : P); };
-    const tot = dash && dash.length ? dash.reduce((a, v) => a + v, 0) : 0; let phase = 0;
-    const R = S.map((s) => {
-      const [w0, w1] = wOf(e.pts[s.i]); const r = { s, h0: w0 / 2, h1: w1 / 2 }; if (s.k !== 'L') { r.len = s.r * G.sweep(s.a1, s.a2); return r; }
-      r.len = G.dist(s.a, s.b); r.d = G.mul(G.sub(s.b, s.a), 1 / r.len); const m = G.perp(r.d);
-      r.L0 = G.add(s.a, G.mul(m, r.h0)); r.R0 = G.sub(s.a, G.mul(m, r.h0)); r.L1 = G.add(s.b, G.mul(m, r.h1)); r.R1 = G.sub(s.b, G.mul(m, r.h1)); return r;
-    });
-    if (!tot) for (let i = 0; i < n; i++) { // góc nối
-      if (i === n - 1 && (!e.closed || n < 3)) break; const a = R[i], b = R[(i + 1) % n]; if (!a.d || !b.d || !(a.h1 > 0) || !(b.h0 > 0) || !G.eq(a.s.b, b.s.a, 1e-9)) continue;
-      if (Math.abs(G.cross(a.d, b.d)) < 1e-9 || G.dot(a.d, b.d) < COS_MITER + 1e-9) continue;
-      const l = G.lineLine(a.L0, a.L1, b.L0, b.L1), r = G.lineLine(a.R0, a.R1, b.R0, b.R1); if (!l || !r) continue; a.jl = l.pt; a.jr = r.pt; b.kl = l.pt; b.kr = r.pt;
-    }
-    const quad = (L0, R0, R1, L1) => {
-      const x = G.lineLine(L0, R0, L1, R1); // cạnh rất ngắn ở góc: hai đầu cắt nhau → hai tam giác
-      if (x && x.t > 1e-9 && x.t < 1 - 1e-9 && x.u > 1e-9 && x.u < 1 - 1e-9) { add([x.pt, L0, L1]); add([x.pt, R0, R1]); return; }
-      const Q = [R0, R1, L1, L0], C = Q.map((p, i) => G.cross(G.sub(p, Q[(i + 3) % 4]), G.sub(Q[(i + 1) % 4], p))), sg = Math.sign(C.reduce((s, v) => s + v, 0)), k = C.findIndex((v) => v * sg < 0); // góc nối rất nhọn: tứ giác lõm → tách tại đỉnh lõm
-      if (k < 0) add(Q); else { const [a, b, c, d] = [0, 1, 2, 3].map((i) => Q[(k + i) % 4]); add([a, b, c]); add([a, c, d]); }
-    };
-    for (const r of R) {
-      const s = r.s, W = r.h0 > 0 || r.h1 > 0; let parts = [[0, 1]];
-      if (tot && (e.ltgen || r.len >= tot) && r.len / tot < 20000) {
-        parts = []; let at = e.ltgen ? -phase : 0;
-        while (at < r.len) { for (let k = 0; k < dash.length; k++) { const a = Math.max(0, at), b = Math.min(r.len, at + dash[k]); if (!(k & 1) && b > a) parts.push([a / r.len, b / r.len]); at += dash[k]; if (at >= r.len) break; } }
-      }
-      if (tot) phase = (phase + r.len) % tot; if (!W) continue;
-      if (arcs && s.k !== 'L') { arcs.push(r); continue; } const h = (t) => r.h0 + (r.h1 - r.h0) * t;
-      if (s.k === 'L') {
-        if (!tot) { quad(r.kl || r.L0, r.kr || r.R0, r.jr || r.R1, r.jl || r.L1); continue; }
-        for (const [a, b] of parts) quad(G.lerp(r.L0, r.L1, a), G.lerp(r.R0, r.R1, a), G.lerp(r.R0, r.R1, b), G.lerp(r.L0, r.L1, b)); continue;
-      }
-      const sg = s.b > 0 ? 1 : -1, sw = G.sweep(s.a1, s.a2) * sg, a0 = s.b > 0 ? s.a1 : s.a2;
-      for (const [a, b] of parts) {
-        const m = Math.max(1, Math.min(512, Math.ceil(Math.abs(sw) * (b - a) / (G.TAU / 192)))); let p = null;
-        for (let k = 0; k <= m; k++) { const t = a + (b - a) * k / m, an = a0 + sw * t, q = [G.polar(s.c, an, Math.max(0, s.r - h(t))), G.polar(s.c, an, s.r + h(t))]; if (p) add([p[0], p[1], q[1], q[0]]); p = q; }
-      }
-    }
-    return out;
+   *  cắt mép tại góc, chỗ có cung hoặc nét đứt để đầu vuông. arcs: mảng nhận riêng các cạnh cung { s, h0, h1 } thay vì đa giác */
+  const widePolys = (e, dash, arcs) => {
+    const D = dash || [], R = widK(packW([1, arcs ? 1 : 0, e.ltgen ? 1 : 0, D.length, ...D], e)), out = new Array(R[0] || 0); let i = 1;
+    for (let k = 0; k < out.length; k++) { const P = new Array(R[i++]); for (let j = 0; j < P.length; j++, i += 2) P[j] = { x: R[i], y: R[i + 1] }; out[k] = P; }
+    if (arcs && i < R.length) { const S = new Map(E.plineSegs(e).map((s) => [s.i, s])); for (; i < R.length; i += 3) arcs.push({ s: S.get(R[i]), h0: R[i + 1], h1: R[i + 2] }); } return out;
   };
   /** Viền phần tô: các đoạn [a, b], bỏ cạnh chung của hai đa giác kề nhau */
-  const wideOutline = (e) => {
-    const m = new Map(), key = (p) => p.x.toPrecision(10) + ',' + p.y.toPrecision(10);
-    for (const P of widePolys(e)) P.forEach((a, i) => { const b = P[(i + 1) % P.length], u = key(a), v = key(b); if (u === v) return; if (m.has(v + '|' + u)) m.delete(v + '|' + u); else m.set(u + '|' + v, [a, b]); }); return [...m.values()];
-  };
+  const wideOutline = (e) => { const R = widK(packW([2], e)), o = []; for (let i = 0; i < R.length; i += 4) o.push([{ x: R[i], y: R[i + 1] }, { x: R[i + 2], y: R[i + 3] }]); return o; };
   /** Điểm nằm trong phần tô? */
   const inWide = (P, p) => P.every((a, i) => { const b = P[(i + 1) % P.length]; return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-12; });
   /** Đa tuyến o sinh ra từ các đa tuyến src (offset…): mỗi cạnh lấy bề rộng ở chỗ gần nhất của cạnh gốc gần nhất */
   const carryW = (src, o) => {
     const L = (Array.isArray(src) ? src : [src]).filter(hasWidth); if (!L.length) return o;
     if (L.length === 1) { const g = globalW(L[0]); if (g != null) { for (const p of o.pts) setW(p, g, g); return o; } }
-    const S = L.flatMap((x) => E.plineSegs(x).map((s) => ({ s, w: wOf(x.pts[s.i]) })));
-    const near = (p) => { let b = null, d = Infinity; for (const x of S) { const q = G.dist(p, E.primClosest(x.s, p)); if (q < d) { d = q; b = x; } } return b; };
-    const at = (x, p) => { const s = x.s; let t; if (s.k === 'L') { const v = G.sub(s.b, s.a); t = G.dot(G.sub(p, s.a), v) / G.dot(v, v); } else { const q = E.primClosest(s, p), w = G.sweep(s.a1, s.a2); t = Math.min(w, G.normAng(G.ang(s.c, q) - s.a1 + 1e-12)) / w; if (s.b < 0) t = 1 - t; } t = Math.max(0, Math.min(1, t)); const v = x.w[0] + (x.w[1] - x.w[0]) * t; return v < 1e-12 ? 0 : v; };
-    for (const s of E.plineSegs(o)) { const m = s.k === 'L' ? G.mid(s.a, s.b) : G.polar(s.c, s.a1 + G.sweep(s.a1, s.a2) / 2, s.r); const x = near(m); setW(o.pts[s.i], at(x, s.k === 'L' ? s.a : s.p), at(x, s.k === 'L' ? s.b : s.q)); }
+    const N = [4, L.length]; for (const x of L) packW(N, x); const R = widK(packW(N, o)); for (let i = 0; i < R.length; i += 3) setW(o.pts[R[i]], R[i + 1], R[i + 2]);
     return o;
   };
   E.PW = { of: wOf, set: setW, has: hasWidth, global: globalW, polys: widePolys, outline: wideOutline, inside: inWide, carry: carryW };
@@ -168,6 +128,7 @@
   E.solidPts = (e) => { const p = e.pts; return (p.length === 4 && !G.eq(p[2], p[3])) ? [p[0], p[1], p[3], p[2]] : p.slice(0, 3); };
 
   /** Giao điểm giữa 2 nguyên thủy (giới hạn trong đoạn/cung) */
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.primInt = (P, Q) => {
     if (P.k === 'L' && Q.k !== 'L') return E.primInt(Q, P);
     const onArc = (pr, pt) => pr.k === 'C' || G.angOnArc(G.ang(pr.c, pt), pr.a1, pr.a2, 1e-9);
@@ -183,6 +144,7 @@
     return out;
   };
   /** Giao của nguyên thủy P kéo dài vô hạn (đường thẳng / đường tròn đầy đủ) với Q giới hạn */
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.primIntExt = (P, Q) => {
     const full = P.k === 'L' ? P : { k: 'C', c: P.c, r: P.r };
     const out = [];
@@ -207,6 +169,7 @@
   E.primLen = (P) => P.k === 'L' ? G.dist(P.a, P.b) : P.k === 'C' ? G.TAU * P.r : P.r * G.sweep(P.a1, P.a2);
 
   /** Cửa sổ chọn a → b theo trục màn hình xoay góc rot (khung nhìn xoay). Trả về { box: khung bao mô hình, corners, inside(e), cross(e), has(p) } */
+  // giữ JS: phần tính đã ở Rust, ở đây chỉ gán thuộc tính, chọn đối tượng
   E.selWindow = (a, b, rot, doc) => {
     const r = rot || 0, m = r ? M.rotate({ x: 0, y: 0 }, r) : null, p = r ? M.apply(m, a) : a, q = r ? M.apply(m, b) : b, R = { minx: Math.min(p.x, q.x), maxx: Math.max(p.x, q.x), miny: Math.min(p.y, q.y), maxy: Math.max(p.y, q.y) };
     if (!r) return { box: R, w: R.maxx - R.minx, h: R.maxy - R.miny, left: b.x < a.x, inside: (e) => E.inRect(e, R, doc), cross: (e) => E.crossRect(e, R, doc), has: (z) => z.x >= R.minx && z.x <= R.maxx && z.y >= R.miny && z.y <= R.maxy };
@@ -554,6 +517,7 @@
 
   const hasTess = (e) => !!e.af || !!e.ldr; // đa tuyến mà mô-đun khác vẽ khác đi (REFEDIT phóng lệch, đường dẫn)
   const QA = [0, 1, 2, 3].map((k) => k * Math.PI / 2), QC = QA.map(Math.cos), QS = QA.map(Math.sin); // bốn góc phần tư
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.bbox = (e, doc) => {
     const b = G.bboxEmpty();
     if (e.type === 'circle') return { minx: e.c.x - e.r, miny: e.c.y - e.r, maxx: e.c.x + e.r, maxy: e.c.y + e.r };
@@ -565,7 +529,7 @@
     }
     // đoạn thẳng, đa tuyến không cung: cùng các điểm E.tess trả về (đỉnh đầu đoạn đầu + đỉnh cuối mỗi đoạn khác 0), không tạo mảng
     if (e.type === 'line') { G.bboxAdd(b, e.p1); G.bboxAdd(b, e.p2); return b; }
-    if (hasWidth(e)) for (const p of widePolys(e)) for (const q of p) G.bboxAdd(b, q); // phần tô của đa tuyến có bề rộng
+    if (hasWidth(e)) { const R = widK(packW([3], e)); [b.minx, b.miny, b.maxx, b.maxy] = R; } // phần tô của đa tuyến có bề rộng
     if (e.type === 'pline' && e.pts) {
       const P = e.pts, n = P.length, cnt = e.closed ? n : n - 1; let arc = false;
       for (let i = 0; i < cnt; i++) { const p = P[i]; if (p.b && Math.abs(p.b) > 1e-9) { arc = true; break; } }
@@ -593,6 +557,7 @@
   };
 
   /** Khoảng cách từ p đến đối tượng */
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.hitDist = (e, p, doc) => {
     switch (e.type) {
       case 'line': return G.distToSeg(p, e.p1, e.p2);
@@ -628,6 +593,7 @@
     }
   };
   E.inRect = (e, r, doc) => { const b = E.bbox(e, doc); return b.minx >= r.minx && b.maxx <= r.maxx && b.miny >= r.miny && b.maxy <= r.maxy; };
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.crossRect = (e, r, doc) => {
     const b = E.bbox(e, doc);
     if (b.maxx < r.minx || b.minx > r.maxx || b.maxy < r.miny || b.miny > r.maxy) return false;
@@ -639,6 +605,7 @@
   };
 
   /* ---------- Điểm bắt dính (OSNAP) ---------- */
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.snapPts = (e, doc) => {
     const s = { end: [], mid: [], cen: [], qua: [], node: [], ins: [] };
     switch (e.type) {
@@ -671,6 +638,7 @@
   };
 
   /* ---------- Grip ---------- */
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.grips = (e, doc) => {
     switch (e.type) {
       case 'line': return [e.p1, G.mid(e.p1, e.p2), e.p2];
@@ -688,6 +656,7 @@
     return [];
   };
   /** Kéo grip i tới p (sửa trực tiếp e) */
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.moveGrip = (e, i, p, doc) => {
     const P = G.copy(p);
     switch (e.type) {
@@ -728,6 +697,7 @@
   E.mirror = (e, m, doc) => (e.type === 'hatch' && E.mirrorHatch ? (doc && doc.mirrhatch && M.det(m) < 0 ? E.mirrorHatch : E.transform) : doc && doc.mirrtext && M.det(m) < 0 && MTX.has(e.type) ? E.place : E.transform)(e, m);
   /** Chữ đọc xuôi: góc trong (-90°, 90°] */
   const upright = (r) => { r = G.normAng(r); return r <= Math.PI / 2 + 1e-6 || r > Math.PI * 1.5 + 1e-6; };
+  // giữ JS: vài phép tính cho từng đối tượng, gọi lẻ trên đối tượng JS; một lần gọi sang Rust (chép số vào, đọc ra) lâu hơn chính phép tính
   E.transform = (e, m) => {
     if (e.xd) e.xd = CAD.Keep.xmove(e.xd, m); // dữ liệu của phần mềm khác
     const D = CAD.curDoc; if (D && D._ixs) D.touch(e); // báo chỉ mục không gian: đối tượng này sắp đổi

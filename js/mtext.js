@@ -22,6 +22,7 @@
   /** Bảng định dạng từ vị trí i của R → [các định dạng, vị trí sau bảng] */
   function stOf(R, i, F) { const S = new Array(R[i++]); for (let k = 0; k < S.length; k++, i += 11) S[k] = Object.assign({ h: R[i], col: COLS[R[i + 1]](R[i + 2]), u: !!R[i + 3], o: !!R[i + 4], k: !!R[i + 5], wf: R[i + 6], ob: R[i + 7], tr: R[i + 8], al: R[i + 9] }, F[R[i + 10]] || NOF); return [S, i]; }
   /** Chuỗi định dạng → các đoạn { p: thuộc tính đoạn, it: [{ s, st } | { tab, st } | { a, b, k, st }], st } (cho bộ soạn chữ). base: { h, wf, ob, shx } */
+  // giữ JS: phần đọc chuỗi ở rust/glkern/src/mtx.rs, ở đây dựng lại đối tượng
   function parse(src, base) {
     const F = open(src, base), R = kern([], 'mtx_dump'), ps = new Map(), P = []; let [S, i] = stOf(R, 0, F); const str = () => { const s = strAt(R, i); i += R[i] + 1; return s; };
     for (let n = R[i++]; n > 0; n--) {
