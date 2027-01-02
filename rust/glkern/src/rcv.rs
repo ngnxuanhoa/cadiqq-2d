@@ -20,7 +20,7 @@ impl Cv {
     pub fn dom(&self) -> (f64, f64) { match self { Cv::E { t0, t1, .. } => (*t0, *t1), Cv::S(s) => s.dom() } }
     pub fn at(&self, t: f64) -> P { match self { Cv::E { c, u, v, .. } => { let (a, b) = (cos(t), sin(t)); p(c.x + u.x * a + v.x * b, c.y + u.y * a + v.y * b) } Cv::S(s) => s.at(t) } }
     pub fn d(&self, t: f64) -> P { match self { Cv::E { u, v, .. } => { let (a, b) = (cos(t), sin(t)); p(v.x * a - u.x * b, v.y * a - u.y * b) } Cv::S(s) => if s.w.is_none() { s.d1(t) } else { s.d012(t).1 } } }
-    fn rev(&self) -> Cv { match self { Cv::E { c, u, v, t0, t1 } => Cv::E { c: *c, u: *u, v: p(-v.x, -v.y), t0: -t1, t1: -t0 }, Cv::S(s) => Cv::S(s.rev()) } }
+    pub fn rev(&self) -> Cv { match self { Cv::E { c, u, v, t0, t1 } => Cv::E { c: *c, u: *u, v: p(-v.x, -v.y), t0: -t1, t1: -t0 }, Cv::S(s) => Cv::S(s.rev()) } }
     fn sub(&self, a: f64, b: f64) -> Option<Cv> { match self { Cv::E { c, u, v, .. } => Some(Cv::E { c: *c, u: *u, v: *v, t0: a, t1: b }), Cv::S(s) => { let (x, y) = s.dom(); let e = (y - x) * 1e-10; if a <= x + e && b >= y - e { return Some(self.clone()); } Some(Cv::S(s.sub(a.max(x), b.min(y))?.0)) } } }
     fn closed(&self) -> bool { let (a, b) = self.dom(); match self { Cv::E { .. } => b - a >= TAU - 1e-9, _ => { let (s, e) = (self.at(a), self.at(b)); dist(s, e) <= 1e-9 * (1.0 + s.x.abs() + s.y.abs()) } } }
     /// Góc của q trên elip (không xét khoảng t0…t1), đã kéo về điểm gần nhất
@@ -38,7 +38,7 @@ impl Cv {
     /// Các tham số chia đường (kể cả hai đầu)
     pub fn grid(&self) -> Vec<f64> {
         let (a, b) = self.dom(); let mut g = vec![a]; match self {
-            Cv::E { u, v, .. } => { let h = TAU / 128.0; let f = 0.5 * atan2(2.0 * dot(*u, *v), dot(*u, *u) - dot(*v, *v)); let mut k = ((a - f) / h).ceil(); loop { let t = f + k * h; if t > b - h * 1e-3 { break; } if t > a + h * 1e-3 { g.push(t); } k += 1.0; } }
+            Cv::E { u, v, .. } => { let h = TAU / 128.0; let f = 0.5 * atan2(2.0 * dot(*u, *v), dot(*u, *u) - dot(*v, *v)); let mut k = ((a - f) / h).ceil(); for _ in 0..1 << 14 { let t = f + k * h; if !(t <= b - h * 1e-3) { break; } if t > a + h * 1e-3 { g.push(t); } k += 1.0; } }
             Cv::S(s) => { let k = s.knots_in(a, b); let n = if s.p < 2 { 1 } else if k.len() > 64 { 6 } else { 16 }; for w in k.windows(2) { for j in 1..=n { g.push(w[0] + (w[1] - w[0]) * j as f64 / n as f64); } } g.pop(); }
         } g.push(b); g
     }
@@ -53,8 +53,8 @@ pub fn has(b: &[f64; 4], q: P) -> bool { q.x >= b[0] && q.x <= b[2] && q.y >= b[
 /// Một cạnh: điểm đầu, độ khum (đoạn thẳng, cung tròn) hoặc đường cong thật
 #[derive(Clone)]
 pub struct Ed { pub p: P, pub b: f64, pub cv: Option<Cv> }
-type Reg = Vec<Vec<Ed>>;
-fn read(r: &mut Rd) -> Option<Reg> {
+pub type Reg = Vec<Vec<Ed>>;
+pub fn read(r: &mut Rd) -> Option<Reg> {
     let m = r.n()? as usize; let mut o = vec![];
     for _ in 0..m {
         let v: Vec<Ed> = r.l(3)?.chunks_exact(3).map(|q| Ed { p: p(q[0], q[1]), b: q[2], cv: None }).collect(); let k = r.n()? as usize; let mut at: Vec<Option<(usize, Cv)>> = vec![None; v.len()];
@@ -63,7 +63,7 @@ fn read(r: &mut Rd) -> Option<Reg> {
     } Some(o)
 }
 /// Ghi vùng: chia lại từng đường cong thành các cung tròn ngắn
-fn put(o: &mut Vec<f64>, g: &Reg) {
+pub fn put(o: &mut Vec<f64>, g: &Reg) {
     o.push(g.len() as f64);
     for l in g {
         let (mut v, mut c, mut m): (Vec<f64>, Vec<f64>, usize) = (vec![], vec![], 0);

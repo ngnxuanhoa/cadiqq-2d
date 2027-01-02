@@ -30,6 +30,7 @@
       if (c.length) l.cu = c; out.push(l);
     } return out;
   }
+  E.regionRead = readReg; E.regionPack = packReg;
   const rcv = (L) => CAD.Curves.kern(L, 'rcv_run');
   /** Các vòng mà mỗi cạnh là { x, y, b, cv? } → các vòng có đường cong đã chia điểm; null nếu dữ liệu hỏng */
   const build = (S) => { const R = rcv(packReg([0], S.map((l) => { const o = l.map((p) => ({ x: p.x, y: p.y, b: p.b || 0 })), c = []; l.forEach((p, i) => { if (p.cv) c.push([i, 1, p.cv]); }); if (c.length) o.cu = c; return o; }))); return R.length ? readReg(R, 0) : null; };
