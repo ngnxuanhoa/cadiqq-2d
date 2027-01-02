@@ -20,6 +20,7 @@ mod geo;
 mod fitc;
 mod gpl;
 mod hb;
+mod gap;
 mod imp;
 mod off;
 mod plc;
@@ -181,6 +182,13 @@ pub extern "C" fn hb_ask(k: i32, px: f64, py: f64) -> i32 { unsafe { OUT.clear()
 /// Bỏ một đồ thị đang giữ; -1: bỏ tất cả
 #[no_mangle]
 pub extern "C" fn hb_drop(k: i32) { unsafe { if k < 0 { GRAPHS = Vec::new(); } else if let Some(g) = GRAPHS.get_mut(k as usize) { *g = None; } } }
+
+/// Đường bao ngoài của từng cụm nét; vùng nhập như hb_find
+#[no_mangle]
+pub extern "C" fn hb_outline() -> i32 { unsafe { hb::outline(&INP, &mut OUT); OUT.len() as i32 } }
+/// Nối khe hở của đường bao (xem gap.rs)
+#[no_mangle]
+pub extern "C" fn gap_run() -> i32 { unsafe { gap::run(&INP, &mut OUT); OUT.len() as i32 } }
 
 /// Đỉnh GPU của cung và đa tuyến có cung (xem gpl.rs): trả về số số thực 32 bit ở gpl_out; -1: JS tự tính
 #[no_mangle]

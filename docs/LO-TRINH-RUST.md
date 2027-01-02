@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.161), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.162), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.161)
+## 2. Hiện trạng (sau 1.6.162)
 
-JavaScript 2867,4 KB, Rust 1722,5 KB (Rust 37,5 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 285 hàm, **498,5 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2853,6 KB, Rust 1734,0 KB (Rust 37,8 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 282 hàm, **478,9 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 
@@ -65,7 +65,7 @@ Dung lượng là tổng các hàm ước lượng ở mục 2, tính bằng KB.
 | 4 | ~~Dàn chữ~~: **xong** ở 1.6.159 | – | – | – |
 | 5 | ~~Hình của kích thước~~: **xong** ở 1.6.160 | – | – | – |
 | 6 | ~~Hình học chung~~: **xong** ở 1.6.161 | – | – | – |
-| 7 | **Mặt cắt: phần còn lại** | 32 | `hatch.js`: `findIn`, `gapLinksOf`, `fillIslandsIn`, `sourcesOf` | 1 |
+| 7 | ~~Mặt cắt~~: **xong** ở 1.6.162 | – | – | – |
 | 8 | **Ràng buộc: đổi qua lại dạng AutoCAD** | 37 | `constraint.js`: `toNative`, `fromNative`, `fromDim` | không |
 | 9 | **Đọc, ghi tệp: phần còn lại** | 91 | `acis.js`: `build`, `loopsOf`; `dxf2018.js`: `cvEmitIns`, `nativeIds`; `dxf.js`: `mkRef`, `mlineEnts`, `readClips`; `ole.js`: `wmfToEnts`, `cfbStreams` | 8 |
 | 10 | **Vùng cắt, đường dẫn, bề dày nét, layout** | 72 | `xclip.js`: `depthCut`; `mleader.js`: `pieces`; `widepath.js`: `outline`; `layout.js`: `fit`, `room`, `spot`; `region.js`: `E.regionLoops` | 1, 4 |
@@ -93,6 +93,8 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 - `mlineEnts`, `mlineKeep` (`dxf.js`): **đọc** MLINE đã chuyển sang `mln.rs` (1.6.155). Bản JS còn lại vì lúc lưu (`Native.mline`) dùng nó để biết đường đôi có bị sửa không, và để dựng bản ghi mà Rust từ chối (đối tượng ẩn, giá trị hỏng); bỏ được khi hai chỗ này gọi Rust.
 
 **11. GPU.** Làm sau cùng vì cần kho hình học, chữ và kích thước đã ở Rust; khi đó Rust ghi thẳng đỉnh, không phải chép đối tượng. Lời gọi WebGL giữ JavaScript.
+
+**7. Mặt cắt.** Xong ở 1.6.162 (`gap.rs`, thêm vào `hb.rs`, `hat.rs`). Nối khe hở, đường bao ngoài của các nét rời, đường mẫu, khoảng chuyển màu chuyển sang Rust; bỏ nhánh JavaScript dự phòng của phép dò biên và đo khe. Giữ JavaScript: chọn đối tượng, gói số liệu, sửa thuộc tính (`fillIslandsIn`, `sourcesOf`, `mirrorPattern`).
 
 ## 5. Khi nào một mục được ghi là xong
 

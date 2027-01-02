@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.161** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.162** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.161** | 02/01/2027 | Bắt điểm, đo và chia đường (DIVIDE, MEASURE, LENGTHEN), đa tuyến có bề rộng, BLEND, JOIN gộp đường tính bằng Rust; trên bản vẽ thật bắt điểm nhanh hơn 1,2–8 lần ở phần lớn bản vẽ |
+| **1.6.162** | 02/01/2027 | Mặt cắt: nối khe hở, đường bao từ đối tượng chọn, đường mẫu, khoảng chuyển màu tính bằng Rust; trên bản vẽ thật nối khe nhanh hơn khoảng 5 lần, chọn đối tượng khoảng 8 lần |
+| 1.6.161 | 02/01/2027 | Bắt điểm, đo và chia đường (DIVIDE, MEASURE, LENGTHEN), đa tuyến có bề rộng, BLEND, JOIN gộp đường tính bằng Rust; trên bản vẽ thật bắt điểm nhanh hơn 1,2–8 lần ở phần lớn bản vẽ |
 | 1.6.160 | 02/01/2027 | Hình kích thước (chữ, mũi tên, đường gióng, dung sai, khe DIMBREAK) và khung dung sai hình học dựng bằng Rust; kết quả trùng bản cũ, nhanh hơn khoảng 20 % |
 | 1.6.159 | 02/01/2027 | Phông nét SHX (đọc tệp, dựng nét, viết dọc) và dàn chữ MTEXT (xuống dòng, cột dừng, phân số, cột, nền che) chạy bằng Rust; kết quả trùng bản cũ |
 | 1.6.158 | 02/01/2027 | TRIM, EXTEND và BREAK đa tuyến tính bằng lõi Rust: bản vẽ lớn cắt nhanh hơn tới 3 lần, kết quả không đổi |

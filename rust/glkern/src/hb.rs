@@ -18,45 +18,45 @@ extern "C" {
     fn js_hypot(x: f64, y: f64) -> f64;
 }
 
-const EPS: f64 = 1e-9;
-const TAU: f64 = core::f64::consts::PI * 2.0;
-const PI: f64 = core::f64::consts::PI;
+pub(crate) const EPS: f64 = 1e-9;
+pub(crate) const TAU: f64 = core::f64::consts::PI * 2.0;
+pub(crate) const PI: f64 = core::f64::consts::PI;
 
-#[inline] fn atan2(y: f64, x: f64) -> f64 { unsafe { js_atan2(y, x) } }
-#[inline] fn cos(x: f64) -> f64 { unsafe { js_cos(x) } }
-#[inline] fn sin(x: f64) -> f64 { unsafe { js_sin(x) } }
-#[inline] fn tan(x: f64) -> f64 { unsafe { js_tan(x) } }
-#[inline] fn hypot(x: f64, y: f64) -> f64 { unsafe { js_hypot(x, y) } }
+#[inline] pub(crate) fn atan2(y: f64, x: f64) -> f64 { unsafe { js_atan2(y, x) } }
+#[inline] pub(crate) fn cos(x: f64) -> f64 { unsafe { js_cos(x) } }
+#[inline] pub(crate) fn sin(x: f64) -> f64 { unsafe { js_sin(x) } }
+#[inline] pub(crate) fn tan(x: f64) -> f64 { unsafe { js_tan(x) } }
+#[inline] pub(crate) fn hypot(x: f64, y: f64) -> f64 { unsafe { js_hypot(x, y) } }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct P { x: f64, y: f64 }
-#[inline] fn pt(x: f64, y: f64) -> P { P { x, y } }
-#[inline] fn sub(a: P, b: P) -> P { pt(a.x - b.x, a.y - b.y) }
-#[inline] fn dot(a: P, b: P) -> f64 { a.x * b.x + a.y * b.y }
-#[inline] fn cross(a: P, b: P) -> f64 { a.x * b.y - a.y * b.x }
-#[inline] fn len(a: P) -> f64 { hypot(a.x, a.y) }
-#[inline] fn dist(a: P, b: P) -> f64 { hypot(b.x - a.x, b.y - a.y) }
-#[inline] fn lerp(a: P, b: P, t: f64) -> P { pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t) }
-#[inline] fn ang(a: P, b: P) -> f64 { atan2(b.y - a.y, b.x - a.x) }
-#[inline] fn polar(p: P, a: f64, d: f64) -> P { pt(p.x + cos(a) * d, p.y + sin(a) * d) }
-#[inline] fn norm(a: P) -> P { let l = len(a); if l < EPS { pt(0.0, 0.0) } else { pt(a.x / l, a.y / l) } }
-#[inline] fn eq(a: P, b: P, tol: f64) -> bool { (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol }
-#[inline] fn norm_ang(a: f64) -> f64 { let a = a % TAU; if a < 0.0 { a + TAU } else { a } }
-#[inline] fn sweep(a1: f64, a2: f64) -> f64 { let s = norm_ang(a2 - a1); if s < 1e-12 { TAU } else { s } }
-#[inline] fn ang_on_arc(a: f64, a1: f64, a2: f64, tol: f64) -> bool { norm_ang(a - a1) <= sweep(a1, a2) + tol || norm_ang(a - a1) >= TAU - tol }
+pub(crate) struct P { pub x: f64, pub y: f64 }
+#[inline] pub(crate) fn pt(x: f64, y: f64) -> P { P { x, y } }
+#[inline] pub(crate) fn sub(a: P, b: P) -> P { pt(a.x - b.x, a.y - b.y) }
+#[inline] pub(crate) fn dot(a: P, b: P) -> f64 { a.x * b.x + a.y * b.y }
+#[inline] pub(crate) fn cross(a: P, b: P) -> f64 { a.x * b.y - a.y * b.x }
+#[inline] pub(crate) fn len(a: P) -> f64 { hypot(a.x, a.y) }
+#[inline] pub(crate) fn dist(a: P, b: P) -> f64 { hypot(b.x - a.x, b.y - a.y) }
+#[inline] pub(crate) fn lerp(a: P, b: P, t: f64) -> P { pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t) }
+#[inline] pub(crate) fn ang(a: P, b: P) -> f64 { atan2(b.y - a.y, b.x - a.x) }
+#[inline] pub(crate) fn polar(p: P, a: f64, d: f64) -> P { pt(p.x + cos(a) * d, p.y + sin(a) * d) }
+#[inline] pub(crate) fn norm(a: P) -> P { let l = len(a); if l < EPS { pt(0.0, 0.0) } else { pt(a.x / l, a.y / l) } }
+#[inline] pub(crate) fn eq(a: P, b: P, tol: f64) -> bool { (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol }
+#[inline] pub(crate) fn norm_ang(a: f64) -> f64 { let a = a % TAU; if a < 0.0 { a + TAU } else { a } }
+#[inline] pub(crate) fn sweep(a1: f64, a2: f64) -> f64 { let s = norm_ang(a2 - a1); if s < 1e-12 { TAU } else { s } }
+#[inline] pub(crate) fn ang_on_arc(a: f64, a1: f64, a2: f64, tol: f64) -> bool { norm_ang(a - a1) <= sweep(a1, a2) + tol || norm_ang(a - a1) >= TAU - tol }
 /// Math.max(0, x) của JS (NaN đi qua)
-#[inline] fn max0(x: f64) -> f64 { if x.is_nan() { x } else if x > 0.0 { x } else { 0.0 } }
-#[inline] fn js_cmp(a: f64, b: f64) -> core::cmp::Ordering {
+#[inline] pub(crate) fn max0(x: f64) -> f64 { if x.is_nan() { x } else if x > 0.0 { x } else { 0.0 } }
+#[inline] pub(crate) fn js_cmp(a: f64, b: f64) -> core::cmp::Ordering {
     let d = a - b;
     if d < 0.0 { core::cmp::Ordering::Less } else if d > 0.0 { core::cmp::Ordering::Greater } else { core::cmp::Ordering::Equal }
 }
-#[inline] fn js_round(x: f64) -> f64 { let f = x.floor(); if x - f >= 0.5 { f + 1.0 } else { f } }
+#[inline] pub(crate) fn js_round(x: f64) -> f64 { let f = x.floor(); if x - f >= 0.5 { f + 1.0 } else { f } }
 
 /// Nguyên thủy: đoạn (a, b) | cung (c, r, a1, a2, đủ vòng)
 #[derive(Clone, Copy)]
-struct Prim { arc: bool, src: f64, a: P, b: P, c: P, r: f64, a1: f64, a2: f64, full: bool }
+pub(crate) struct Prim { pub arc: bool, pub src: f64, pub a: P, pub b: P, pub c: P, pub r: f64, pub a1: f64, pub a2: f64, pub full: bool }
 
-fn line_line(a1: P, a2: P, b1: P, b2: P) -> Option<(P, f64, f64)> {
+pub(crate) fn line_line(a1: P, a2: P, b1: P, b2: P) -> Option<(P, f64, f64)> {
     let r = sub(a2, a1); let s = sub(b2, b1);
     let den = cross(r, s);
     // Phép thử song song cần |r|·|s| (Math.hypot của JS). Ước lượng bằng sqrt(r·r · s·s) (sai số tương đối < 1e-12): chỉ khi
@@ -69,7 +69,7 @@ fn line_line(a1: P, a2: P, b1: P, b2: P) -> Option<(P, f64, f64)> {
     let t = cross(q, s) / den; let u = cross(q, r) / den;
     Some((lerp(a1, a2, t), t, u))
 }
-fn line_circle(a: P, b: P, c: P, r: f64, out: &mut Vec<(P, f64)>) {
+pub(crate) fn line_circle(a: P, b: P, c: P, r: f64, out: &mut Vec<(P, f64)>) {
     out.clear();
     let d = sub(b, a); let f = sub(a, c);
     let aa = dot(d, d); let bb = 2.0 * dot(f, d); let cc = dot(f, f) - r * r;
@@ -82,7 +82,7 @@ fn line_circle(a: P, b: P, c: P, r: f64, out: &mut Vec<(P, f64)>) {
     out.push((lerp(a, b, t1), t1));
     if sq > 1e-12 { out.push((lerp(a, b, t2), t2)); }
 }
-fn circle_circle(c1: P, r1: f64, c2: P, r2: f64, out: &mut Vec<P>) {
+pub(crate) fn circle_circle(c1: P, r1: f64, c2: P, r2: f64, out: &mut Vec<P>) {
     out.clear();
     let d = dist(c1, c2);
     if d < EPS || d > r1 + r2 + 1e-9 || d < (r1 - r2).abs() - 1e-9 { return; }
@@ -94,10 +94,10 @@ fn circle_circle(c1: P, r1: f64, c2: P, r2: f64, out: &mut Vec<P>) {
     out.push(pt(m.x + n.x * h, m.y + n.y * h)); out.push(pt(m.x - n.x * h, m.y - n.y * h));
 }
 /// cung đủ vòng được truyền như 'C' (nằm trên cung luôn đúng)
-#[inline] fn on_arc(p: &Prim, q: P) -> bool { p.full || ang_on_arc(ang(p.c, q), p.a1, p.a2, 1e-9) }
+#[inline] pub(crate) fn on_arc(p: &Prim, q: P) -> bool { p.full || ang_on_arc(ang(p.c, q), p.a1, p.a2, 1e-9) }
 
 /// E.primInt(Pi, Pj) (Pi đứng trước trong danh sách)
-fn prim_int(pi: &Prim, pj: &Prim, out: &mut Vec<P>, lc: &mut Vec<(P, f64)>, cc: &mut Vec<P>) {
+pub(crate) fn prim_int(pi: &Prim, pj: &Prim, out: &mut Vec<P>, lc: &mut Vec<(P, f64)>, cc: &mut Vec<P>) {
     let (p, q) = if !pi.arc && pj.arc { (pj, pi) } else { (pi, pj) };
     if !p.arc && !q.arc {
         if let Some((x, t, u)) = line_line(p.a, p.b, q.a, q.b) {
@@ -114,7 +114,7 @@ fn prim_int(pi: &Prim, pj: &Prim, out: &mut Vec<P>, lc: &mut Vec<(P, f64)>, cc: 
 
 /// Băm FxHash (không cần nguồn ngẫu nhiên)
 #[derive(Default)]
-struct Fx(u64);
+pub(crate) struct Fx(u64);
 impl core::hash::Hasher for Fx {
     fn finish(&self) -> u64 { let mut z = self.0; z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9); z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb); z ^ (z >> 31) }
     fn write(&mut self, b: &[u8]) { for &x in b { self.write_u64(x as u64); } }
@@ -238,11 +238,12 @@ pub fn build(inp: &[f64]) -> Option<Graph> {
     let mut prims: Vec<Prim> = Vec::with_capacity(n);
     for i in 0..n {
         let d = &inp[4 + 8 * i..12 + 8 * i];
-        for v in &d[2..8] { if !v.is_finite() { return None; } }
+        if d[2..8].iter().any(|v| !v.is_finite()) { continue; } // nét có số lạ (không phải số, vô hạn): bỏ
         if d[0] == 0.0 { prims.push(Prim { arc: false, src: d[1], a: pt(d[2], d[3]), b: pt(d[4], d[5]), c: pt(0.0, 0.0), r: 0.0, a1: 0.0, a2: 0.0, full: false }); }
         else { prims.push(Prim { arc: true, src: d[1], a: pt(0.0, 0.0), b: pt(0.0, 0.0), c: pt(d[2], d[3]), r: d[4], a1: d[5], a2: d[6], full: d[7] != 0.0 }); }
     }
 
+    let n = prims.len();
     // 2. cắt tại giao điểm
     let pb: Vec<[f64; 4]> = prims.iter().map(|p| if !p.arc { [p.a.x.min(p.b.x), p.a.x.max(p.b.x), p.a.y.min(p.b.y), p.a.y.max(p.b.y)] } else { [p.c.x - p.r, p.c.x + p.r, p.c.y - p.r, p.c.y + p.r] }).collect();
     let tol = 1e-7;
@@ -461,4 +462,11 @@ pub fn ask(g: &Graph, px: f64, py: f64, outer: &[f64], out: &mut Vec<f64>) {
         let mut ds: Vec<f64> = Vec::new(); for &fi in deep.iter() { for &s in faces[fi].src.iter() { if !mark[s as usize] { mark[s as usize] = true; ds.push(s); } } }
         out.push(ds.len() as f64); out.extend_from_slice(&ds);
     }
+}
+/// Đường bao ngoài của từng cụm nét (mặt có diện tích âm) → số vòng, mỗi vòng: số đỉnh, x y b…; số mã nguồn của mọi mặt, các mã. Trống: không có
+pub fn outline(inp: &[f64], out: &mut Vec<f64>) {
+    out.clear(); let Some(g) = build(inp) else { return }; let fs: Vec<&Face> = g.faces.iter().filter(|f| f.area < -1e-12).collect(); if fs.is_empty() { return; }
+    out.push(fs.len() as f64); for f in fs { out.push(f.lp.len() as f64); for l in f.lp.iter() { out.extend([l.x, l.y, l.b]); } }
+    let mut mark = vec![false; g.ncode]; let mut ids = Vec::new(); for f in g.faces.iter() { for &s in f.src.iter() { if !mark[s as usize] { mark[s as usize] = true; ids.push(s); } } }
+    out.push(ids.len() as f64); out.extend(ids);
 }

@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, TextDecoder, TextEncoder, WebAssembly, Buffer, performance, globalThis: null }; ctx.globalThis = ctx; vm.createContext(ctx);
-for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', '../backup/js/gl-num', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'tbl', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'tabledit', 'datalink', 'field', '../backup/js/dwg-container', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'ucs', 'commands', '../backup/js/trim-js', '../backup/js/text-js', '../backup/js/dim-js', '../backup/js/gen-js', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['i18n', 'lang-en', 'geom', 'entities', 'shx', 'fonts', 'mtext', 'curves', 'rtree', 'ole', 'glk-wasm', 'gl', '../backup/js/gl-num', 'hatch', 'pack', 'geo', 'peek', 'blocks', 'xclip', 'symbols', 'tolerance', 'media-wasm', 'pdfdraw', 'media', 'image', 'layout', 'pagesetup', 'tbl', 'plotstyle', 'options', 'doc', 'constraint', 'infer', 'xref', 'acis', 'region', 'mtedit', 'leader', 'mleader', 'mltools', 'dimbreak', 'dxf', 'dxf2018', 'dwg', 'dwgw', 'dwgrs-wasm', 'dwgrs', 'tabledit', 'datalink', 'field', '../backup/js/dwg-container', '../backup/js/dwg-reader-js', '../backup/js/dxf-reader-js', '../backup/js/dwgw-js', 'view', 'snap', '../backup/js/ploffset', '../backup/js/crvoffset', 'offset', 'along', 'overkill', 'widepath', 'ucs', 'commands', '../backup/js/trim-js', '../backup/js/text-js', '../backup/js/dim-js', '../backup/js/gen-js', '../backup/js/hatch-js', 'inplace']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const CAD = ctx.CAD, G = CAD.G, E = CAD.E;
 let pass = 0, fail = 0; const pendingAsync = [];
 const ok = (c, msg) => { if (typeof c === 'string' && typeof msg !== 'string') [c, msg] = [msg, c]; /* viết ngược thứ tự thì vẫn kiểm điều kiện */ if (c) pass++; else { fail++; console.log('  ✗', msg); } };
@@ -474,10 +474,10 @@ console.log('— HATCH');
     let same = 0, found = 0, win = 0; const N = 60;
     for (let i = 0; i < N; i++) {
       const p = { x: rnd() * 600, y: rnd() * 600 };
-      HB.noWindow = true; HB.rs = false; const a = HB(dr, p, dr.entities);
-      HB.rs = true; const b = HB(dr, p, dr.entities); HB.noWindow = false; const c = HB(dr, p, dr.entities);
+      HB.noWindow = true; HB.js = CAD.HatchJS.findIn; const a = HB(dr, p, dr.entities);
+      HB.js = null; const b = HB(dr, p, dr.entities); HB.noWindow = false; const c = HB(dr, p, dr.entities);
       if (key(a) === key(b)) same++; if (key(a) === key(c)) win++; if (a) found++;
-      if (a && i < 6) { const o = HB(dr, p, dr.entities, { outer: a.outer }); HB.rs = false; const o2 = HB(dr, p, dr.entities, { outer: a.outer }); HB.rs = true; ok(key(o) === key(o2), 'dò biên Rust có đối tượng bao ngoài cũ: như JS'); }
+      if (a && i < 6) { const o = HB(dr, p, dr.entities, { outer: a.outer }); HB.js = CAD.HatchJS.findIn; const o2 = HB(dr, p, dr.entities, { outer: a.outer }); HB.js = null; ok(key(o) === key(o2), 'dò biên Rust có đối tượng bao ngoài cũ: như JS'); }
     }
     ok(same === N && found > 30, `dò biên Rust trùng JS từng bit: ${same}/${N} (có vùng: ${found})`);
     ok(win === N, `dò theo khung quanh điểm = dò cả bản vẽ: ${win}/${N}`);
@@ -5428,12 +5428,11 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const u = [0, 'SECTION', 2, 'BLOCKS', 0, 'BLOCK', 2, '*D1', 10, 0, 20, 0, 0, 'LINE', 8, '0', 10, 0, 20, 0, 11, 5, 21, 0, 0, 'DIMENSION', 8, '0', 2, '*D1', 70, 6, 0, 'ENDBLK', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES', 0, 'DIMENSION', 8, '0', 2, '*D1', 70, 6, 0, 'ENDSEC', 0, 'EOF'].join('\n') + '\n';
       const q = new CAD.Doc(); let er = ''; try { CAD.DXF.load(q, u); } catch (e) { er = e.message; } ok(!er && q.model.length === 1 && q.model[0].type === 'line', 'khối *D tự chứa chính nó: vẫn mở được ' + er); }
     // khe hở của mặt cắt liên kết: Rust giống JS
-    { const X = CAD.GL.GLK.ex, H = CAD.Hatch, off = Object.assign({}, X, { near_gap: null }); let diff = 0, gaps = 0; const P = () => ({ x: rnd() * 100, y: rnd() * 100 });
+    { const H = CAD.Hatch; let diff = 0, gaps = 0; const P = () => ({ x: rnd() * 100, y: rnd() * 100 });
       for (let t = 0; t < 300; t++) {
         const d = new CAD.Doc(); ctx.CAD.curDoc = d; const A = [P(), P(), P(), P()], q = pick([0, 1e-9, 0.5, 3]), j = (z) => ({ x: z.x + (rnd() - 0.5) * q, y: z.y + (rnd() - 0.5) * q }), per = []; d.blocks.KH = { name: 'KH', base: { x: 0, y: 0 }, ents: [{ type: 'arc', c: P(), r: 9, a1: 1, a2: 4, layer: '0' }, { type: 'line', p1: P(), p2: P(), layer: '0' }] };
         A.forEach((a, i) => per.push(d.add(Object.assign({ layer: '0' }, on(0.7) ? { type: 'line', p1: j(a), p2: j(A[(i + 1) % 4]) } : pick([{ type: 'arc', c: P(), r: 20, a1: rnd() * 6, a2: rnd() * 6 }, { type: 'circle', c: P(), r: 15 }, { type: 'pline', closed: on(0.5), pts: [Object.assign(P(), { b: 0.4 }), Object.assign(P(), { b: 0 }), Object.assign(P(), { b: -1 })] }, { type: 'ellipse', c: P(), maj: { x: 9, y: 3 }, ratio: 0.5, t1: 0, t2: 6 }, { type: 'insert', name: 'KH', p: P(), sx: 1, sy: 1, rot: 1 }])))));
-        const run = (x) => { CAD.GL.GLK.ex = x; try { const h = { type: 'hatch', loops: [A.map((a, i) => ({ x: a.x, y: a.y, b: i === 1 && t % 5 === 0 ? 0.3 : 0 }))], pat: 'SOLID', scale: 1, ang: 0 }; H.assocFrom(h, [per], [], new Map(d.model.map((e) => [e.id, e])), d); return JSON.stringify(h.assoc || 0); } finally { CAD.GL.GLK.ex = X; } };
-        const a = run(X), b = run(off); if (a !== b) diff++; if (/"gap"/.test(a)) gaps++;
+        const h = { type: 'hatch', loops: [A.map((a, i) => ({ x: a.x, y: a.y, b: i === 1 && t % 5 === 0 ? 0.3 : 0 }))], pat: 'SOLID', scale: 1, ang: 0 }; H.assocFrom(h, [per], [], new Map(d.model.map((e) => [e.id, e])), d); if (h.assoc && (h.assoc.gap || 0) !== CAD.HatchJS.gapOf(h, [per], d)) diff++; if (h.assoc && h.assoc.gap) gaps++;
       }
       ok(!diff && gaps > 20, 'khe hở mặt cắt liên kết: Rust giống JS (' + gaps + ' mặt cắt hở)' + (diff ? ' — khác ' + diff : '')); }
   }
@@ -5489,7 +5488,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
         const L = d.model.slice(), Q = Array.from({ length: 8 }, () => [pt(), Object.assign({}, rnd() < 0.3 ? { gap: 1 + rnd() * 3 } : {}, rnd() < 0.4 ? { outer: [L[ri(L.length)].id] } : {})]);
         const one = Q.map(([p, o]) => js(H.findRegion(d, p, L, o))), b0 = builds, many = H.sharing(() => Q.map(([p, o]) => js(H.findRegion(d, p, L, o)))); n += Q.length;
         if (builds - b0 > 1 + new Set(Q.map((q) => q[1].gap).filter(Boolean)).size) bad++; one.forEach((a, i) => { if (a !== 'null') hit++; if (a !== many[i]) bad++; });
-        if (t % 6 === 0) { H.findBoundary.rs = false; try { Q.forEach(([p, o], i) => { if (js(H.findRegion(d, p, L, o)) !== one[i]) bad++; }); } finally { delete H.findBoundary.rs; } }
+        if (t % 6 === 0) { H.findBoundary.js = CAD.HatchJS.findIn; try { Q.forEach(([p, o], i) => { if (js(H.findRegion(d, p, L, o)) !== one[i]) bad++; }); } finally { delete H.findBoundary.js; } }
       }
     } finally { K.ex = kx; }
     X.glk_inp(0); X.hb_ask(0, 0, 0); const gone = new Float64Array(X.memory.buffer, X.glk_out(), 1)[0] === -1;
@@ -7810,6 +7809,22 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const cand = X.map((x) => { const B = E.bbox(x, d); return { x, kid: false, z: Math.max(B.maxx - B.minx, B.maxy - B.miny), B }; }).filter(({ B }) => !(c.x < B.minx - tol || c.x > B.maxx + tol || c.y < B.miny - tol || c.y > B.maxy + tol)).map((u) => { if (u.x.type === 'spline') { const s = CV.nearSegs(u.x, c, tol * 2, false, true); u.h = s.d; u.segs = s.segs; } else u.h = E.hitDist(u.x, c, d); return u; }).filter((u) => u.h <= tol * 1.5 || ['circle', 'arc', 'ellipse'].includes(u.x.type));
       if (b(0.5)) for (const x of X) if (!x.pts || x.type === 'pline') delete x.id; eq('bắt điểm', () => [CAD.Snap.find(view, d, P(0, 0), m, base, 14, o1), o1.cens], () => [J.snap(cand, c, tol, m, base, d, o2, []), o2.cens], { X, m: [...m], c, tol, base }); }
     ok(n > 5 * N && !bad, `đi dọc đường, bắt điểm, bề rộng bằng Rust trùng bản JS: ${n} phép so, ${bad} khác${why}`); if (process.env.CQ_WHY) for (const t in T) console.log(t, T[t][0], 'Rust', T[t][1].toFixed(1), 'JS', T[t][2].toFixed(1)); CAD.curDoc = keep;
+  }
+  // 1.6.162: nối khe hở, đường bao ngoài, đường mẫu, khoảng chuyển màu của mặt cắt bằng Rust trùng từng bit với bản JS cũ
+  { const d = new CAD.Doc(), keep = CAD.curDoc; CAD.curDoc = d; const H = CAD.Hatch, J = CAD.HatchJS, TAU = G.TAU; let sd = +process.env.CQ_SEED || 162, n = 0, bad = 0, why = '', links = 0, outs = 0; const T = {}, rnd = () => { sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff; return sd / 0x7fffffff; }, r0 = (k) => Math.floor(rnd() * k), pick = (a) => a[r0(a.length)], b = (p) => rnd() < p, N = +process.env.CQ_N || 400, P = (x, y) => ({ x, y }), q = (s = 100) => P(rnd() * s, rnd() * s);
+    const js = (v) => JSON.stringify(v, (k, x) => (x instanceof Set ? [...x] : typeof x === 'number' && !Number.isFinite(x) ? String(x) : x)), eq = (t, f, g, x) => { n++; const c = T[t] = T[t] || [0, 0, 0], s = performance.now(), u = f(), m = performance.now(), v = g(); c[0]++; c[1] += m - s; c[2] += performance.now() - m; const A = js(u) || '', B = js(v) || ''; if (A !== B) { bad++; if (process.env.CQ_WHY && bad < 5) { let i = 0; while (A[i] === B[i]) i++; why += `\n${t} ${js(x).slice(0, 700)}\n  ${A.slice(Math.max(0, i - 100), i + 80)}\n  ${B.slice(Math.max(0, i - 100), i + 80)}`; } } return u; };
+    let id = 0; const L = () => { // nét có khe hở, mẩu thừa, đầu chạm nhau
+      const out = [], W = pick([20, 60, 100]), g = pick([0.5, 1, 3]), jit = (p) => (b(0.35) ? { ...p } : P(p.x + (rnd() - 0.5) * 2 * g, p.y + (rnd() - 0.5) * 2 * g)), add = (e) => out.push(Object.assign(e, { id: b(0.02) ? null : ++id, layer: '0' }));
+      for (let k = 1 + r0(4); k--;) { const m = 3 + r0(5), V = Array.from({ length: m }, () => q(W)), z = b(0.3); for (let i = 0; i < m; i++) { const u = V[i], v = V[(i + 1) % m], w = b(0.5) ? P(u.x, v.y) : null, go = (s, t) => { if (b(0.2)) { const a = G.bulgeArc(s, t, pick([1, 0.4, -0.3, rnd() * 2 + 0.01])); add({ type: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 }); } else add({ type: 'line', p1: jit(s), p2: jit(t) }); }; if (z && w) { go(u, w); go(w, v); } else go(u, v); } }
+      for (let k = r0(4); k--;) add(b(0.5) ? { type: 'circle', c: q(W), r: 1 + rnd() * W / 4 } : b(0.5) ? { type: 'pline', closed: b(0.6), pts: Array.from({ length: 2 + r0(5) }, () => Object.assign(q(W), { b: b(0.3) ? rnd() * 2 - 1 : 0 })) } : { type: 'line', p1: q(W), p2: q(W) }); return [out, g]; };
+    for (let k = 0; k < N; k++) {
+      const [E0, g] = L(), t = g * pick([0.5, 1, 2, 3]); links += eq('khe', () => H.gapLinksOf(E0, t, d), () => J.gapLinksOf(E0, t, d), [t, E0]).length; const o = eq('ngoài', () => H.findIn(d, P(0, 0), E0, { outline: true }), () => J.findIn(d, P(0, 0), E0, { outline: true }), E0); if (o) outs += o.loops.length;
+      const pt = q(60); eq('vùng', () => H.findIn(d, pt, E0, {}), () => J.findIn(d, pt, E0, {}), [pt, E0]);
+      const h = { type: 'hatch', pat: pick(['ANSI31', 'ANSI37', 'AR-CONC', 'EARTH', 'DOTS', 'NET3', 'SOLID']), scale: 0.2 + rnd() * 4, ang: b(0.4) ? 0 : rnd() * 6, org: b(0.5) ? q(9) : undefined, loops: Array.from({ length: 1 + r0(3) }, () => Array.from({ length: 2 + r0(8) }, () => Object.assign(q(), { b: b(0.3) ? rnd() * 3 - 1.5 : 0 }))) }, c = q(300), bb = { minx: c.x, miny: c.y, maxx: c.x + rnd() * 90, maxy: c.y + rnd() * 90 }, mx = pick([8000, 200, 20]);
+      eq('đường mẫu', () => H.patternLines(h, bb, mx), () => J.patternLines(h, bb, mx), h); eq('chuyển màu', () => Array.from(H.gradBox(h)), () => J.gradBox(h), h);
+    }
+    const nan = [{ type: 'line', id: 1, p1: P(NaN, 0), p2: P(5, 5) }, { type: 'arc', id: 2, c: P(0, 0), r: Infinity, a1: 0, a2: 1 }, { type: 'pline', id: 3, closed: true, pts: [P(0, 0), P(9, 0), P(9, 9)] }], nr = H.findIn(d, P(8, 1), nan, {}), ng = H.gapLinksOf(nan, 1, d).length;
+    CAD.curDoc = keep; if (process.env.CQ_WHY) console.log(why, Object.entries(T).map(([k, c]) => `${k} ${c[0]}: Rust ${c[1].toFixed(0)} JS ${c[2].toFixed(0)}`).join(' | ')); ok(!bad && links > N / 3 && outs > N / 3 && nr && nr.src.length === 1 && !ng, `mặt cắt: nối khe, đường bao ngoài, đường mẫu bằng Rust như bản JS cũ (${n} phép, ${links} nét nối, ${outs} vòng ngoài, khác ${bad})`);
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

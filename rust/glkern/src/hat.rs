@@ -195,6 +195,19 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
         10 => { // xoay mẫu quanh gốc: góc (độ), các họ → các họ, mỗi họ: số giá trị, các giá trị
             let t = rd.n(); let (c, s) = (cos(t.to_radians()), sin(t.to_radians())); for f in fams(&mut rd) { out.push(f.len() as f64); if f.len() < 3 { out.extend(f); continue; } let g = ((f[0] + t).rem_euclid(360.0) * 1e9).round() / 1e9; out.extend([if g >= 360.0 { 0.0 } else { g }, f[1] * c - f[2] * s, f[1] * s + f[2] * c]); out.extend(&f[3..]); }
         }
+        11 => { // đường mẫu vô hạn cắt theo khung: số đường tối đa, khung, các họ (famsOf) → mỗi đường: gốc, hướng, t0, t1, số họ. Quá nhiều: một số -1
+            let max = rd.n(); let b = [rd.n(), rd.n(), rd.n(), rd.n()]; let co = [p(b[0], b[1]), p(b[2], b[1]), p(b[2], b[3]), p(b[0], b[3])]; let mut cnt = 0.0;
+            for i in 0..rd.u() {
+                let (o, u, n, dx, dy) = (rd.p(), rd.p(), rd.p(), rd.n(), rd.n()); let k = rd.u(); rd.i += k + 1; if dy.abs() < 1e-9 { continue; }
+                let st = p(u.x * dx + n.x * dy, u.y * dx + n.y * dy); let (mut a, mut z) = (f64::INFINITY, f64::NEG_INFINITY); for c in co { let t = ((c.x - o.x) * n.x + (c.y - o.y) * n.y) / dy; a = a.min(t); z = z.max(t); }
+                let (k0, k1) = (a.floor(), z.ceil()); if !(k1 - k0 <= max) { out.clear(); out.push(-1.0); return; } let mut k = k0;
+                while k <= k1 { let q = p(o.x + st.x * k, o.y + st.y * k); let (mut a, mut z) = (f64::INFINITY, f64::NEG_INFINITY); for c in co { let t = (c.x - q.x) * u.x + (c.y - q.y) * u.y; a = a.min(t); z = z.max(t); } out.extend([q.x, q.y, u.x, u.y, a, z, i as f64]); cnt += 1.0; k += 1.0; }
+                if cnt > max { out.clear(); out.push(-1.0); return; }
+            }
+        }
+        12 => { // khoảng chiếu của các vòng lên hướng u và pháp tuyến: t0 t1 s0 s1
+            let u = rd.p(); let mut b = [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY]; for q in pts(&mut rd).iter().flatten() { let (t, s) = (q.x * u.x + q.y * u.y, q.x * -u.y + q.y * u.x); b = [b[0].min(t), b[1].max(t), b[2].min(s), b[3].max(s)]; } out.extend(b);
+        }
         _ => {}
     }
 }
