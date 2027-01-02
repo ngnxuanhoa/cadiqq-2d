@@ -39,6 +39,7 @@
 
   /* ---------- Chia nhỏ hình thành các đường gấp khúc (thuần JS, kiểm thử được trong node) ---------- */
   let ARC_MAX = 512; // bản vẽ nhỏ: 4096 (phóng rất to vẫn tròn)
+  const ARC_FINE = 16384, REF_MS = 20, REF_BIG = 600000; // refine: số đoạn tối đa của một cung, thời gian một khung hình, số đỉnh của đối tượng quá lớn để chia lại ngay
   /* Chia nét và ghi đỉnh do Rust làm (rust/glkern/src/gpl.rs, hàm run); ở đây chỉ đóng gói đối tượng và chép kết quả vào lô */
   /** Đóng gói đường cong của đối tượng đơn giản vào L → số đường cong. tol: sai số dây cung */
   // giữ JS: chỉ xếp số của đối tượng vào vùng nhập của Rust (gpl.rs), phép tính do Rust làm
@@ -331,7 +332,7 @@
   const soon = (f) => { if (typeof MessageChannel === 'undefined' || typeof document === 'undefined') { setTimeout(f, 0); return; } if (!soonC) { soonC = new MessageChannel(); soonC.port1.onmessage = () => { const g = soonQ.shift(); if (g) g(); }; } soonQ.push(f); soonC.port2.postMessage(0); };
   class GLLayer {
     constructor(gl0, bare) { // bare: chỉ dùng bộ chia nét (luồng nền)
-      this.ok = false; this.built = null; this.baked = new Map(); this.batches = []; this.tbatches = []; this.bmap = new Map(); this.zOf = new Map(); this.zGone = new Map(); this.hz = 0; this.dead = 0; this.killed = 0; this.stats = {}; this.rest = []; this.loose = new Set(); this.part = new Map(); this.texs = new Map(); this.ovs = new Map(); this.runOf = new Set(); this._runs = null; this.stampK = 0;
+      this.ok = false; this.built = null; this.fineOf = new Map(); this.fineAt = new Map(); this.arcMax = 0; this.baked = new Map(); this.batches = []; this.tbatches = []; this.bmap = new Map(); this.zOf = new Map(); this.zGone = new Map(); this.hz = 0; this.dead = 0; this.killed = 0; this.stats = {}; this.rest = []; this.loose = new Set(); this.part = new Map(); this.texs = new Map(); this.ovs = new Map(); this.runOf = new Set(); this._runs = null; this.stampK = 0;
       if (gl0) { this.gl = gl0; this.init(); return; } // kiểm thử: ngữ cảnh WebGL giả
       if (bare || typeof document === 'undefined') return;
       this.canvas = document.createElement('canvas');
@@ -396,7 +397,7 @@
     has(e) { return this.baked.has(e); }
     release() {
       const gl = this.gl; if (gl) for (const b of [...this.batches, ...(this.tbatches || [])]) for (const sg of b.segs || []) gl.deleteBuffer(sg.buf);
-      this.batches = []; this.tbatches = []; this.bmap = new Map(); this.baked = new Map(); this.built = null; this.killed = 0; this.dead = 0; this.rest = []; this.loose = new Set(); this.part = new Map(); this._others = null; this._runs = null; this.runOf = new Set();
+      this.batches = []; this.tbatches = []; this.bmap = new Map(); this.baked = new Map(); this.built = null; this.killed = 0; this.dead = 0; this.rest = []; this.loose = new Set(); this.part = new Map(); this._others = null; this._runs = null; this.runOf = new Set(); this.fineOf = new Map(); this.fineAt = new Map();
       this.zOf = new Map(); this.zGone = new Map(); this.hz = 0; this.cancelJob();
     }
     /** Đối tượng Canvas2D phải vẽ (không nằm trên GPU), theo thứ tự bản vẽ */
@@ -415,7 +416,7 @@
     sync(doc, list, scale, lazy) {
       const t0 = Date.now(), ix = CAD.Spatial.indexOf(doc, list); const B = this.built;
       const cheap = B && this.stats.build < 12; // bản vẽ nhỏ: dựng lại ngay, cung tròn luôn mịn
-      const lodOk = B && scale <= B.scale * (cheap ? 1.5 : 4) && scale >= B.scale / (cheap ? 64 : 16); if (cheap && !lodOk) lazy = false;
+      const lodOk = B && scale <= B.scale * (cheap ? 1.5 : lazy ? Infinity : 4) /* khung nhìn bản vẽ lớn: refine chia lại cung đang thấy */ && scale >= B.scale / (cheap ? 64 : 16); if (cheap && !lodOk) lazy = false;
       const ek = this.editKey(doc); if (B && B.ek !== ek) { this.release(); return this.sync(doc, list, scale, lazy); }
       // lazy (khung nhìn): ra ngoài mức chi tiết thì vẫn vẽ bộ đệm cũ, dựng lại ngầm theo từng lát sau khi ngừng thu phóng
       if (B && B.list === list && B.doc === doc && (lodOk || lazy)) {
@@ -480,6 +481,35 @@
       const B = this.built, bad = () => Math.max(Math.abs(vb.minx - this.built.ox), Math.abs(vb.maxx - this.built.ox), Math.abs(vb.miny - this.built.oy), Math.abs(vb.maxy - this.built.oy)) * scale > 4e6;
       if (!bad()) return true; if (this.stats.build > 60) return false;
       this.org = { x: (vb.minx + vb.maxx) / 2, y: (vb.miny + vb.maxy) / 2 }; try { this.lastWhy = 'org'; this.build(doc, list, Math.max(scale, 1e-300), CAD.Spatial.indexOf(doc, list)); this.lastWhy = ''; } finally { this.org = null; } return !!B && !bad();
+    }
+    /** Phóng to: chia lại ngay cung của những đối tượng đang thấy trong vb (kèm lề), không chờ dựng lại cả bản vẽ. Mỗi đối tượng chia dư 3 lần tỉ lệ nên chỉ làm lại
+     *  sau vài nấc phóng. Hết REF_MS thì khung hình sau làm tiếp (to trước, nhỏ sau); đối tượng quá lớn, đỉnh đã tắt quá nhiều: hẹn dựng lại ngầm. id: khung nhìn.
+     *  giữ JS: chọn đối tượng theo bảng của JS; phần chia cung ở Rust (gpl.rs) */
+    refine(doc, list, scale, vb, id = 0) {
+      const B = this.built; if (!B || B.doc !== doc || B.list !== list || this.tmp || !(scale > B.scale * 1.5)) return; const ix = CAD.Spatial.indexOf(doc, list); if (B.ver !== ix.ver) return;
+      const A = this.fineAt.get(id); if (A && A.ver === ix.ver && scale <= A.scale * 1.5 && vb.minx >= A.minx && vb.miny >= A.miny && vb.maxx <= A.maxx && vb.maxy <= A.maxy) return;
+      const t0 = performance.now(), px = (vb.maxx - vb.minx) * 0.25, py = (vb.maxy - vb.miny) * 0.25, box = { minx: vb.minx - px, miny: vb.miny - py, maxx: vb.maxx + px, maxy: vb.maxy + py, scale, ver: ix.ver };
+      const L = [], need = scale / 1.5, small = 6 / scale; let far = false; // hình dưới 6 điểm ảnh: 8 đoạn một vòng đã đủ tròn
+      for (const en of ix.tree.search(box)) {
+        const e = en.e, w = Math.max(en.maxx - en.minx, en.maxy - en.miny); if (w < small || (this.fineOf.get(e) || B.scale) >= need || !this.curvy(doc, e)) continue;
+        const r = this.baked.get(e); if (!r) continue; let n = 0; for (const x of r) n += x[2]; if (n > REF_BIG) { far = true; continue; } L.push({ e, w, n });
+      }
+      L.sort((p, q) => q.w - p.w); const live = this.totalVerts() - this.dead, lim = Math.max(65536, live * (live < 2e6 ? 2 : 1)); let i = 0, step = 32;
+      while (i < L.length) {
+        const C = [], Z = [], t1 = performance.now(); let k = 0; while (i + C.length < L.length && C.length < step && k < 2e5) { const q = L[i + C.length]; C.push(q.e); k += q.n; }
+        if (this.dead + k > lim) { far = true; break; } for (const e of C) Z.push([e, this.zOf.get(e), this.part.get(e)]);
+        if (!this.patch(doc, ix, C, scale * 3)) { for (const [e, z, p] of Z) { if (z) this.zOf.set(e, z); if (p) this.part.set(e, p); } far = true; break; }
+        for (const e of C) this.fineOf.set(e, scale * 3); i += C.length; if (performance.now() - t1 < 4) step *= 2;
+        if (i < L.length && this.bg && performance.now() - t0 > REF_MS) { soon(() => { if (this.onBuilt) this.onBuilt(); }); this.stats.refine = performance.now() - t0; return; }
+      }
+      this.stats.refine = performance.now() - t0; if (far && scale > B.scale * 4) this.schedule(doc, list, scale); else if (!far || i >= L.length) this.fineAt.set(id, box);
+    }
+    /** Đối tượng có cung, đường cong (bản chèn: cả khối lồng) */
+    curvy(doc, e) {
+      const t = e.type; if (t === 'line' || t === 'text' || t === 'hatch') return false; if (t === 'circle' || t === 'arc' || t === 'ellipse' || t === 'spline' || t === 'region') return true; if (t === 'pline') return e.pts.some((p) => p.b);
+      if (t === 'dim') return /ang|arc/.test(e.dt || ''); if (t !== 'insert') return CAD.Leader.split(e);
+      let M = this._cv; if (!M || M.doc !== doc || M.ver !== doc.blockVer) M = this._cv = { doc, ver: doc.blockVer, m: new Map() }; const k = String(e.name).toUpperCase(); let r = M.m.get(k); if (r !== undefined) return r;
+      M.m.set(k, false); const b = doc.blocks && doc.blocks[k]; r = !!b && (b.ents || []).some((x) => this.curvy(doc, x)); M.m.set(k, r); return r;
     }
     /** Đối tượng phải cập nhật: tự đổi + thuộc layer đổi (bản chèn: cả khi khối, kể cả khối lồng, có nét thuộc layer đó) */
     withLayers(doc, ix, q) {
@@ -548,8 +578,8 @@
     }
     /** Cập nhật từng phần: bản mới cùng lô, cùng số đỉnh với bản cũ → ghi đè tại chỗ; không thì tắt bản cũ, ghi bản mới vào cuối bộ đệm cùng kiểu nét (thiếu chỗ thì thêm khúc bộ đệm mới).
      *  Trả về false nếu nên dựng lại toàn bộ (đỉnh đã tắt quá nhiều, thứ tự chồng mặt cắt không giữ được) */
-    patch(doc, ix, ch) {
-      const B = this.built; const t0 = Date.now();
+    patch(doc, ix, ch, sc) { // sc: chia cung theo tỉ lệ này thay cho tỉ lệ của bộ đệm (refine)
+      const B = this.built; const t0 = Date.now(); if (sc) this.arcMax = ARC_FINE; else for (const e of ch) this.fineOf.delete(e);
       // thứ tự vẽ giữ số cũ theo id (hoàn tác / làm lại thay đối tượng mới cùng id; đối tượng bị xoá: nhớ để trả lại đúng chỗ)
       const byId = new Map(); let hs = this.stats.hsegs || 0; // byId: bản cũ của đối tượng bị thay (hoàn tác) hoặc xoá
       const cur = [], olds = []; // cur: đối tượng còn trong bản vẽ { en, r: dãy khoảng cũ }; olds: mọi dãy khoảng cũ (mỗi bảng chỉ tra một lần: hàng vạn đối tượng)
@@ -562,7 +592,7 @@
       }
       { let asc = true; for (let i = 1; asc && i < cur.length; i++) asc = cur[i].ord >= cur[i - 1].ord; if (!asc) cur.sort((p, q) => p.ord - q.ord); }
       const zFor = (owner) => this.zOf.get(owner)[0];
-      const bk = this.baker(doc, 0.25 / B.scale, B.ox, B.oy, zFor, Math.max(0, hs));
+      const bk = this.baker(doc, 0.25 / (sc || B.scale), B.ox, B.oy, zFor, Math.max(0, hs)); this.arcMax = 0;
       if (!this.orderZ(B.list, ix, cur, bk)) { this.stats.why = 'order'; return false; }
       this._runs = null; if (this.part.size) for (const e of ch) this.part.delete(e);
       for (const c of cur) { const e = c.en.e; if (this.loose.size) this.loose.delete(e); if (!bk.one(e)) this.loose.add(e); }
@@ -676,7 +706,7 @@
      *  rec: chủ → [[kiểu, đỉnh đầu, số đỉnh], ...] (các khoảng liền nhau của cùng kiểu đã gộp); zFor(chủ, số bậc): số thứ tự vẽ đầu tiên của chủ.
      *  pen { color, mark, all }: hình tạm (xem trước, tô sáng): ép một màu, nét liền mảnh; mark: vùng tô chỉ vẽ viền; all: bỏ qua layer tắt */
     baker(doc, tol, ox, oy, zFor, hsegs0, pen) {
-      ARC_MAX = (this.nEnt != null ? this.nEnt : (doc.entities || []).length) < 5000 ? 4096 : 512; const SL = CAD.Slice;
+      ARC_MAX = this.arcMax || (this.nEnt != null ? this.nEnt : (doc.entities || []).length) < 5000 ? 4096 : 512; const SL = CAD.Slice;
       const styles = new Map(); const vis = new Map(); const rec = new Map(); const part = new Map();
       let Z = 0, ZB = 0, ZN = 1; const begin = (e, n) => { ZB = Z = zFor(e, n); ZN = n; }, level = (k) => { Z = ZB + Math.min(k, ZN - 1); }; // Z: thứ tự vẽ của đỉnh đang ghi; khối có vùng tô chồng lên nét: nhiều bậc
       const paint = pen ? () => pen.color : (x) => doc.paintOf(x), MK = !!(pen && pen.mark);
@@ -1348,7 +1378,7 @@
     over(view, doc, id, sig, groups, xf, vb) {
       const gl = this.gl; if (!this.ok || !gl || !this.wide || !this.canvas) return null; let O = id ? this.ovs.get(id) : null;
       const cx = (vb.minx + vb.maxx) / 2, cy = (vb.miny + vb.maxy) / 2, s = xf ? xf.s : view.scale; const far = (o) => Math.max(Math.abs(cx - o.ox), Math.abs(cy - o.oy)) * s > 2e6;
-      if (O && (O.sig !== sig || O.doc !== doc || s > O.scale * 4 || s < O.scale / 16 || far(O))) { this.drop(O); this.ovs.delete(id); O = null; }
+      if (O && (O.sig !== sig || O.doc !== doc || s > O.scale * 2 || s < O.scale / 16 || far(O))) { this.drop(O); this.ovs.delete(id); O = null; }
       if (!O) {
         O = { sig, doc, scale: s, ox: cx, oy: cy, S: [], G: [], zn: 0 };
         for (const g of groups) {

@@ -218,9 +218,9 @@
       } else {
         if (!same || moved) {
           const m = this.ctx; this.ctx = this.bctx;
-          const t0 = performance.now();
+          const t0 = performance.now(); this._rfMs = 0;
           try { this.renderBase(); } finally { this.ctx = m; }
-          this._baseMs = performance.now() - t0;
+          this._baseMs = performance.now() - t0 - this._rfMs;
           this._baseKey = key; this._baseEnts = d.entities; this._baseView = { s: this.scale, ox: this.ox, oy: this.oy };
         }
         c.drawImage(this.base, 0, 0);
@@ -302,7 +302,7 @@
       }
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return false;
       this.glBg(g); g.onBuilt = () => { this.rev++; this.redraw(); }; // dựng lại ngầm (đổi mức chi tiết) xong → vẽ lại nền (khoá ảnh nền đổi)
-      try { return this.glSync(g, d.model, this.scale) && g.fine(d, d.model, this.scale, vb); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
+      try { if (!this.glSync(g, d.model, this.scale)) return false; this.glRefine(g, d.model, this.scale, vb); return g.fine(d, d.model, this.scale, vb); } catch (err) { console.warn('WebGL:', err); g.release(); return false; }
     }
     /** Dựng bộ đệm GPU không chặn giao diện: đang dựng dở thì khung hình chỉ hiện tiến độ (_wait), vẽ lại sau mỗi ~300 ms (mỗi lần vẽ tiến độ tốn thêm ~20 ms) */
     glBg(g) {
@@ -312,6 +312,8 @@
       if (g.bg && !(g.built && g.built.doc === this.doc && g.built.list === list) && this.shxWait()) { this._wait = Math.max(this._wait || 0, 0); return false; }
       if (g.sync(this.doc, list, scale, true)) return true; const p = g.progress(); if (p != null) this._wait = Math.max(this._wait || 0, p); this._pre = g.partial(this.doc, list); return false;
     }
+    /** Chia lại ngay cung đang thấy khi phóng to. Thời gian tính riêng: không phải cớ để lúc lăn chuột chuyển sang phóng ảnh cũ */
+    glRefine(g, list, scale, vb, id) { const t = performance.now(); g.refine(this.doc, list, scale, vb, id); this._rfMs = (this._rfMs || 0) + performance.now() - t; }
     /** Lần dựng GPU đầu tiên của bản vẽ còn dở */
     glBusy() { return this._wait != null; }
     /** Phông nét SHX của bản vẽ mới mở còn đang đọc: chờ (tối đa 0,8 s) rồi mới dựng, kẻo phông tới là phải dựng lại từ đầu */
@@ -323,7 +325,7 @@
     sheetGL(L, vb) {
       const d = this.doc; if (this.glMode === 'off' || typeof CAD.GL === 'undefined' || d.edit || !L.ents.length) return null;
       const g = CAD.GL.layer(true); if (!g || !g.ok || (this.showLwt && !g.wide)) return null; this.glBg(g); g.onBuilt = () => { this.rev++; this.redraw(); };
-      try { return this.glSync(g, L.ents, this.scale) ? (g.fine(d, L.ents, this.scale, vb) ? g : null) : L.ents.length < 5000 ? null : this._pre; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
+      try { const on = this.glSync(g, L.ents, this.scale); if (on) this.glRefine(g, L.ents, this.scale, vb); return on ? (g.fine(d, L.ents, this.scale, vb) ? g : null) : L.ents.length < 5000 ? null : this._pre; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
     }
     /** Khung nhìn trên giấy vẽ được bằng GPU, kể cả khung nhìn xoay (bộ đệm GPU là của cả mô hình; layer đóng băng riêng: bỏ qua lô theo thẻ layer).
      *  Layer có màu, dạng nét, bề dày, độ trong suốt riêng cho khung nhìn: giải lại theo lô lúc vẽ */
@@ -336,7 +338,10 @@
       const sm = this.paperScale(L, vb, this.scale); if (!(sm > 0)) return null;
       const g = CAD.GL.layer(); if (!g || !g.ok || (this.showLwt && !g.wide)) return null;
       this.glBg(g); g.onBuilt = () => { this.rev++; this.redraw(); };
-      try { return this.glSync(g, d.model, sm) ? g : this._pre; } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
+      try {
+        if (!this.glSync(g, d.model, sm)) return this._pre;
+        for (const v of L.ents) if (v.type === 'vport' && d.isVisible(v) && this.vportGLok(v)) { const w = this.vportWin(v, vb); if (w) this.glRefine(g, d.model, this.scale * v.scale, w, v.id); } return g;
+      } catch (err) { console.warn('WebGL:', err); g.release(); return null; }
     }
     /** Tỉ lệ dựng GPU cho tờ giấy L ở tỉ lệ giấy s, khung nhìn vb: lớn nhất trong các khung nhìn đang thấy (0: không có) */
     paperScale(L, vb, s) {
@@ -421,14 +426,19 @@
       if (!T) return null; const S = CAD.Layout.sheet(L); return PS.live(d, T, (S && S.k) || 1);
     }
     /** Vẽ nội dung mô hình qua khung nhìn v (trên giấy) */
-    drawVport(v, vb, gv) {
-      const c = this.ctx, d = this.doc; const LY = CAD.Layout;
-      const r = E.bbox(v, d); if (r.maxx < vb.minx || r.minx > vb.maxx || r.maxy < vb.miny || r.miny > vb.maxy) return;
+    /** Phần của khung nhìn v đang thấy trong vb (toạ độ giấy) → cửa sổ mô hình; null: ngoài màn hình. giữ JS: vài phép tính cho mỗi khung nhìn, tách nguyên từ drawVport */
+    vportWin(v, vb) {
+      const d = this.doc, LY = CAD.Layout;
+      const r = E.bbox(v, d); if (r.maxx < vb.minx || r.minx > vb.maxx || r.maxy < vb.miny || r.miny > vb.maxy) return null;
       const w0 = LY.vportWindow(v);
       // phần khung nhìn đang thấy trên màn hình → cửa sổ mô hình (khung bao 4 góc, khung nhìn có thể xoay)
       const pr = { minx: Math.max(vb.minx, r.minx), miny: Math.max(vb.miny, r.miny), maxx: Math.min(vb.maxx, r.maxx), maxy: Math.min(vb.maxy, r.maxy) };
       let mb = G.bboxEmpty(); for (const q of [{ x: pr.minx, y: pr.miny }, { x: pr.maxx, y: pr.miny }, { x: pr.maxx, y: pr.maxy }, { x: pr.minx, y: pr.maxy }]) { const m = LY.paperToModel(v, q); mb = G.bboxUnion(mb, { minx: m.x, miny: m.y, maxx: m.x, maxy: m.y }); }
-      const win = { minx: Math.max(w0.minx, mb.minx), miny: Math.max(w0.miny, mb.miny), maxx: Math.min(w0.maxx, mb.maxx), maxy: Math.min(w0.maxy, mb.maxy) };
+      return { minx: Math.max(w0.minx, mb.minx), miny: Math.max(w0.miny, mb.miny), maxx: Math.min(w0.maxx, mb.maxx), maxy: Math.min(w0.maxy, mb.maxy) };
+    }
+    drawVport(v, vb, gv) {
+      const c = this.ctx, d = this.doc; const LY = CAD.Layout;
+      const win = this.vportWin(v, vb); if (!win) return;
       c.save(); c.beginPath(); LY.vportPath(c, v); c.clip();
       const M = LY.vportMatrix(v); c.transform(M[0], M[1], M[2], M[3], M[4], M[5]);
       const s0 = this.scale, vb0 = this._vb; this.scale = s0 * v.scale; this._vb = win; this._ltk = 1 / v.scale;
