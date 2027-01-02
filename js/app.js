@@ -755,7 +755,7 @@
       const gen = (function* () {
         const p = yield C.P('Chỉ định điểm chèn', { preview: (c) => clip.ents.slice(0, 300).map((e) => Object.assign(E.transform(E.clone(e), at(c)), { _c: '#9fc5ff' })) });
         if (!C.isPt(p)) return;
-        app.commit('PASTE', () => { const to = new Map(); let n = 0; app.selection.clear(); for (const e of app.clipEnts(clip)) { const i = clip.ents.indexOf(e), x = E.transform(E.clone(e), at(p)); delete x.id; if (x.xd && clip.from !== app.doc) x.xd = CAD.Keep.xfree(x.xd); if (clip.from !== app.doc) CAD.Tbl.free(x); app.doc.add(x, true); app.selection.add(x.id); to.set(clip.ids[i < 0 ? n : i], x.id); n++; } CAD.Cons.copy(app.doc, to, at(p), clip.cons || []); });
+        app.commit('PASTE', () => { const to = new Map(); let n = 0; app.selection.clear(); for (const e of app.clipEnts(clip)) { const i = clip.ents.indexOf(e), x = E.transform(E.clone(e), at(p)); delete x.id; if (x.xd && clip.from !== app.doc) x.xd = CAD.Keep.xfree(x.xd); if (x.xk && clip.from !== app.doc) x.xk = CAD.Keep.xkfree(x.xk); if (clip.from !== app.doc) CAD.Tbl.free(x); app.doc.add(x, true); app.selection.add(x.id); to.set(clip.ids[i < 0 ? n : i], x.id); n++; } CAD.Cons.copy(app.doc, to, at(p), clip.cons || []); });
       })();
       this.startGen('PASTECLIP', gen);
     }
@@ -1181,12 +1181,12 @@
     /** Tự lưu. Bản cài đặt: ghi ra đĩa (thư mục dữ liệu của ứng dụng), mỗi bản vẽ một file, ghi an toàn ở tiến trình chính;
      *  bản web: localStorage (một chỗ). */
     /** Chọn theo nhóm (PICKSTYLE): thêm mọi đối tượng cùng nhóm chọn được */
-    grpIds(ids) { return this.pickGroup === false || !ids.length ? ids : CAD.Syms.expand(this.doc, ids); }
-    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tbFit: C.vars.tbFit, cset: C.vars.cset, tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, opt: this.opt, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
+    grpIds(ids) { return this.pickGroup === false || !ids.length ? ids : CAD.Syms.expand(this.doc, ids).filter((id) => { const e = this.doc.get(id); return !e || !e.hid; }); }
+    saveSettings() { try { localStorage.setItem('cadiqq.settings', JSON.stringify({ tbFit: C.vars.tbFit, cset: C.vars.cset, isoKeep: C.vars.isoKeep ? 1 : 0, tog: this.tog, os: [...this.osnapModes], snap: this.snapSpacing, polar: this.polarInc, prec: this.prec, opt: this.opt, pickGroup: this.pickGroup !== false })); } catch (e) { /* */ } }
     loadSettings() {
       try {
         const s = JSON.parse(localStorage.getItem('cadiqq.settings') || 'null'); if (!s) return;
-        if (s.tbFit) C.vars.tbFit = s.tbFit; if (s.cset) C.vars.cset = CAD.Cons.cleanSet(s.cset); Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false; if (s.opt) this.opt = CAD.Options.clean(s.opt);
+        if (s.tbFit) C.vars.tbFit = s.tbFit; if (s.cset) C.vars.cset = CAD.Cons.cleanSet(s.cset); if (s.isoKeep) C.vars.isoKeep = 1; Object.assign(this.tog, s.tog || {}); if (s.os) this.osnapModes = new Set(s.os); this.snapSpacing = s.snap || 10; this.polarInc = s.polar || 15; this.prec = s.prec ?? 4; if (s.pickGroup === false) this.pickGroup = false; if (s.opt) this.opt = CAD.Options.clean(s.opt);
       } catch (e) { /* */ }
     }
   }

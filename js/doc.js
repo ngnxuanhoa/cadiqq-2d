@@ -117,11 +117,13 @@
       if (!l) { l = Object.assign({ name, color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true }, props || {}); this.layers.push(l); }
       return l;
     }
+    /** Có đối tượng đang bị HIDEOBJECTS ẩn trong không gian hiện hành (nhớ theo lần thay đổi) */
+    anyHid() { const L = this.entities, c = this._hidc; if (c && c.L === L && c.rev === this.rev && c.n === L.length) return c.v; const v = L.some((e) => e.hid); this._hidc = { L, rev: this.rev, n: L.length, v }; return v; }
     layerOf(e) { return this.layer(e.layer) || this.layers[0]; }
-    isVisible(e) { if (this.fillmode === 0 && e.type === 'hatch' && !e.wipe) return false; /* FILL tắt: mặt cắt không hiện */ const l = this.layerOf(e); if (!l.on || l.frozen) return false; const f = this._vpFrz; return !(f && f.length && f.includes(l.name)); }
+    isVisible(e) { if (e.hid) return false; /* HIDEOBJECTS, ISOLATEOBJECTS */ if (this.fillmode === 0 && e.type === 'hatch' && !e.wipe) return false; /* FILL tắt: mặt cắt không hiện */ const l = this.layerOf(e); if (!l.on || l.frozen) return false; const f = this._vpFrz; return !(f && f.length && f.includes(l.name)); }
     /** Layer đóng băng trong khung nhìn đang sửa (áp cho đối tượng mô hình khi chọn / bắt điểm) */
     vpFrozen() { const v = this.activeVp(); return v && v.frz && v.frz.length ? v.frz : null; }
-    isEditable(e) { const l = this.layerOf(e); return l.on && !l.frozen && !l.locked && !this.isLockedByEdit(e); }
+    isEditable(e) { if (e.hid) return false; const l = this.layerOf(e); return l.on && !l.frozen && !l.locked && !this.isLockedByEdit(e); }
     /** REFEDIT: đối tượng ngoài tập làm việc bị khoá */
     isLockedByEdit(e) {
       const ed = this.edit; if (!ed || ed.kind !== 'REFEDIT' || e.id == null) return false;
@@ -193,7 +195,7 @@
 
     /* ----- Hoàn tác ----- */
     state() {
-      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, xclipFrame: this.xclipFrame, wipeFrame: this.wipeFrame, imageFrame: this.imageFrame, mls: this.mls, cmls: this.cmls, msPlot: this.msPlot, pageSetups: this.pageSetups, views: this.views, fillmode: this.fillmode, splframe: this.splframe, hpOrg: this.hpOrg, pst: this.pst, keep: this.keep, mirrtext: this.mirrtext, mirrhatch: this.mirrhatch, syms: this.syms, cons: this.cons, cp: this.cp, units: this.units });
+      return JSON.stringify({ model: this.model, layouts: this.layouts, space: this.space, blocks: this.blocks, layers: this.layers, curLayer: this.curLayer, dimStyle: this.dimStyle, ltscale: this.ltscale, nextId: this.nextId, textH: this.textH, edit: this.edit, attMode: this.attMode, xclipFrame: this.xclipFrame, wipeFrame: this.wipeFrame, imageFrame: this.imageFrame, mls: this.mls, cmls: this.cmls, msPlot: this.msPlot, pageSetups: this.pageSetups, views: this.views, fillmode: this.fillmode, splframe: this.splframe, hpOrg: this.hpOrg, pst: this.pst, keep: this.keep, mirrtext: this.mirrtext, mirrhatch: this.mirrhatch, syms: this.syms, cons: this.cons, cp: this.cp, units: this.units, cur: [this.curColor, this.curLt, this.curLw] });
     }
     load(json) {
       const s = typeof json === 'string' ? JSON.parse(json) : json;
@@ -204,6 +206,7 @@
       if (s.syms) this.syms = s.syms; else delete this.syms; // kiểu chữ, kiểu kích thước có tên, nhóm
       if (s.cons && s.cons.length) this.cons = s.cons; else delete this.cons; // ràng buộc hình học (constraint.js)
       if (s.cp && s.cp.vars && s.cp.vars.length) this.cp = s.cp; else delete this.cp; if (typeof s.units === 'number') this.units = s.units; else delete this.units; // tham số kích thước, đơn vị
+      if (s.cur) [this.curColor, this.curLt, this.curLw] = s.cur;
       this.rebuildIndex(); if (this.undo_) this.undo_.base = null;
     }
 
@@ -226,7 +229,7 @@
       // bản vẽ lớn: dùng khung bao đã lưu trong chỉ mục không gian thay vì tính lại từng đối tượng — mọi layer đang hiện thì
       // lấy luôn khung gốc của cây, có layer tắt thì gộp khung đã lưu của đối tượng đang hiện
       // (đồng bộ theo đối tượng thay đổi: rẻ; chưa có chỉ mục — đang mở file — thì không dựng ở đây)
-      const S = CAD.Spatial, all = !onlyVisible || this.layers.every((l) => l.on !== false && !l.frozen);
+      const S = CAD.Spatial, all = !onlyVisible || (this.layers.every((l) => l.on !== false && !l.frozen) && !this.anyHid());
       const ix0 = S && this.entities.length >= S.MIN && this._spatial && this._spatial.get(this.entities);
       const ix = ix0 && ix0.tree.size ? ix0.sync() : null;
       if (ix && ix.tree.size) {

@@ -244,7 +244,7 @@ pub(crate) fn from_content(p: &[(i32, V)], flag: i32, dir: [f64; 3], st: &Sty) -
     for _ in 0..nr {
         q.s(301); if q.n(90) as usize != nc { return None; }
         for _ in 0..nc {
-            let mut c = Cell::default(); q.s(300); q.n(90); q.s(300); q.n(91); q.map(); q.n(92); let n = q.n(95).max(0); let mut f0: Option<Fmt> = None;
+            let mut c = Cell::default(); q.s(300); q.n(90); q.s(300); q.n(91); q.map(); if q.n(92) != 0 { q.s(340); for c in [93, 94, 96] { q.n(c); } } let n = q.n(95).max(0); let mut f0: Option<Fmt> = None;
             for k in 0..n {
                 q.s(302); let ty = q.n(90); let (mut bk, mut fl, mut va, mut at) = (String::new(), String::new(), P::new(), vec![]);
                 match ty { 1 => { q.s(300); va = q.value(); } 2 => fl = q.s(340), 4 => bk = q.s(340), _ => {} }
@@ -333,7 +333,7 @@ pub(crate) fn style_bits(p: &[(i32, V)], m: Option<&[(i32, V)]>, ver: u32, d: &m
 pub(crate) fn old_dxf(ty: &str, p: &[(i32, V)], ver: u32) -> P {
     let mut o: P = Vec::with_capacity(p.len());
     match ty {
-        "FIELD" | "TABLECONTENT" if ver < 21 => if let Some(q) = crate::tbl::lean(ty, &join(p)) { return q[1..].to_vec(); },
+        "FIELD" | "TABLECONTENT" | "DATALINK" if ver < 21 => if let Some(q) = crate::tbl::lean(ty, &join(p)) { return q[1..].to_vec(); },
         "TABLESTYLE" => { let mut on = false; let mut last = 0; for x in &p[1..] { if x.0 == 3 { on = true; } if (!on && x.0 == 280) || (ver < 21 && ((matches!(x.0, 90 | 91)) || (x.0 == 1 && last == 91))) { last = x.0; continue; } last = x.0; o.push(x.clone()); } return o; }
         "ACAD_TABLE" => {
             let q = join(&p[1..]); let q = if q.first().is_some_and(|x| x.0 == 280) { &q[1..] } else { &q[..] }; if ver >= 21 { return if p.get(1).is_some_and(|x| x.0 == 280) { p[2..].to_vec() } else { p[1..].to_vec() }; }
@@ -354,8 +354,8 @@ pub(crate) fn old_dxf(ty: &str, p: &[(i32, V)], ver: u32) -> P {
 pub(crate) struct Ob { pub ty: String, pub h: u64, pub owner: u64, pub g: P, pub names: Vec<(String, u64)>, pub xd: P }
 /// Bảng trên bản vẽ: cặp mã của phần AcDbTable; `new`: dạng nội dung (DWG từ 2010)
 pub(crate) struct Tb { pub h: u64, pub g: P, pub new: bool }
-fn js(s: &str, o: &mut String) { o.push('"'); for c in s.chars() { match c { '"' => o.push_str("\\\""), '\\' => o.push_str("\\\\"), c if (c as u32) < 32 || c == '\u{2028}' || c == '\u{2029}' => o.push_str(&format!("\\u{:04x}", c as u32)), c => o.push(c) } } o.push('"'); }
-fn jp(p: &[(i32, V)], o: &mut String) { o.push('['); for (i, (c, v)) in p.iter().enumerate() { if i > 0 { o.push(','); } o.push_str(&c.to_string()); o.push(','); match v { V::N(x) => o.push_str(&if x.is_finite() { js_str(*x) } else { "0".into() }), V::S(s) => js(s, o) } } o.push(']'); }
+pub(crate) fn js(s: &str, o: &mut String) { o.push('"'); for c in s.chars() { match c { '"' => o.push_str("\\\""), '\\' => o.push_str("\\\\"), c if (c as u32) < 32 || c == '\u{2028}' || c == '\u{2029}' => o.push_str(&format!("\\u{:04x}", c as u32)), c => o.push(c) } } o.push('"'); }
+pub(crate) fn jp(p: &[(i32, V)], o: &mut String) { o.push('['); for (i, (c, v)) in p.iter().enumerate() { if i > 0 { o.push(','); } o.push_str(&c.to_string()); o.push(','); match v { V::N(x) => o.push_str(&if x.is_finite() { js_str(*x) } else { "0".into() }), V::S(s) => js(s, o) } } o.push(']'); }
 type Sym<'a> = &'a dyn Fn(char, u64) -> Option<String>;
 /// MARK + loại + số → "s:Tên"…; không còn đích: "0"
 fn name(s: &str, sym: Sym) -> String {
@@ -368,7 +368,8 @@ pub(crate) fn finish(obs: Vec<Ob>, tabs: Vec<Tb>, sym: Sym) -> String {
     use std::collections::{HashMap, HashSet}; let ix: HashMap<u64, usize> = obs.iter().enumerate().map(|(i, o)| (o.h, i)).collect();
     // kiểu bảng: tên ở từ điển ACAD_TABLESTYLE
     let mut tn: HashMap<u64, String> = HashMap::new(); for o in &obs { for (n, h) in &o.names { if ix.get(h).is_some_and(|i| obs[*i].ty == "TABLESTYLE") { tn.entry(*h).or_insert_with(|| n.clone()); } } }
-    let sym2 = |k: char, h: u64| if k == 't' { tn.get(&h).cloned() } else { sym(k, h) };
+    let mut dn: HashMap<u64, String> = HashMap::new(); for o in &obs { for (n, h) in &o.names { if ix.get(h).is_some_and(|i| obs[*i].ty == "DATALINK") { dn.entry(*h).or_insert_with(|| n.clone()); } } } // liên kết dữ liệu: tên ở từ điển ACAD_DATALINK
+    let sym2 = |k: char, h: u64| if k == 'd' { dn.get(&h).cloned() } else if k == 't' { tn.get(&h).cloned() } else { sym(k, h) };
     let mut styles: Vec<(String, P, Option<P>)> = Vec::new(); let mut stm: HashMap<u64, Sty> = HashMap::new();
     for o in obs.iter().filter(|o| o.ty == "TABLESTYLE") {
         let Some(n) = tn.get(&o.h) else { continue }; let (mut a, mut m) = match style_old(&o.g) { Some((a, m)) => (a, Some(m)), None => (style_norm(&o.g), None) };
@@ -407,5 +408,7 @@ pub(crate) fn finish(obs: Vec<Ob>, tabs: Vec<Tb>, sym: Sym) -> String {
         out.push('}');
     }
     out.push_str("},\"s\":["); for (i, (n, a, m)) in styles.iter().enumerate() { if i > 0 { out.push(','); } out.push_str("{\"n\":"); js(n, &mut out); out.push_str(",\"o\":"); jp(a, &mut out); if let Some(m) = m { out.push_str(",\"m\":"); jp(m, &mut out); } out.push('}'); }
+    out.push_str("],\"l\":["); let mut first = true;
+    for o in obs.iter().filter(|o| o.ty == "DATALINK" && !o.g.is_empty()) { let Some(n) = dn.get(&o.h) else { continue }; let mut g = o.g.clone(); names(&mut g, &sym2); if !first { out.push(','); } first = false; out.push_str("{\"n\":"); js(n, &mut out); out.push_str(",\"o\":"); jp(&g, &mut out); out.push('}'); }
     out.push_str("]}"); out
 }

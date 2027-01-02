@@ -49,7 +49,7 @@
     const st = (n) => (n ? pre(n) : std ? pre('Standard') : n);
     const DL = CAD.Syms.dimList(xd); let dims = false;
     const fix = (e) => {
-      delete e.id; delete e.assoc; if (e.layer) e.layer = lay(e.layer);
+      delete e.id; delete e.assoc; if (e.xd) e.xd = CAD.Keep.xfree(e.xd); if (e.xk) e.xk = CAD.Keep.xkfree(e.xk); CAD.Tbl.free(e); if (e.layer) e.layer = lay(e.layer);
       if (e.type === 'text' || e.type === 'attdef') { const s = st(e.style); if (s) e.style = s; }
       else if (e.type === 'insert') { e.name = pre(e.name); for (const x of e.xatts || []) { if (x.layer) x.layer = lay(x.layer); const s = st(x.style); if (s) x.style = s; } }
       else if (e.type === 'dim') {

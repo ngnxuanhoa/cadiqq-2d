@@ -57,7 +57,7 @@ impl Old<'_> {
         let (rec, s, v) = (std::mem::take(&mut self.rec), std::mem::take(&mut self.s), self.v);
         let t = |k: usize| &s[rec[k].1..rec[k].2]; let n = rec.len(); let ty = t(0);
         let (mut sub, mut xd, mut nest) = ("", false, false); let mut text = String::new(); // MTEXT: nối các dòng 3 … 1 rồi chia lại
-        if v < 24 { if let Some(cls) = match ty { "TABLESTYLE" => Some("AcDbTableStyle"), "ACAD_TABLE" => Some("AcDbTable"), "FIELD" => Some("AcDbField"), "TABLECONTENT" => Some("AcDbLinkedData"), _ => None } {
+        if v < 24 { if let Some(cls) = match ty { "TABLESTYLE" => Some("AcDbTableStyle"), "ACAD_TABLE" => Some("AcDbTable"), "FIELD" => Some("AcDbField"), "TABLECONTENT" => Some("AcDbLinkedData"), "DATALINK" => Some("AcDbDataLink"), _ => None } {
             if let Some(a) = (0..n).find(|&k| rec[k].0 == 100 && t(k) == cls) {
                 for k in 0..a { let c = rec[k].0; if v >= Self::since(ty, "AcDbEntity", c) { self.put(c, t(k)); } }
                 let e = (a..n).find(|&k| rec[k].0 == 1001).unwrap_or(n); let p: Vec<(i32, crate::dwgw::V)> = (a..e).map(|k| (rec[k].0, crate::dwgw::V::S(t(k).to_string()))).collect();

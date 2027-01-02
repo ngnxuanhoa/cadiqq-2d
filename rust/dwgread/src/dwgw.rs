@@ -261,7 +261,7 @@ fn tnum(t: &str) -> u32 {
     match t { "REGION" => 37, "TEXT" => 1, "ATTRIB" => 2, "ATTDEF" => 3, "BLOCK" => 4, "ENDBLK" => 5, "SEQEND" => 6, "INSERT" => 7, "MINSERT" => 8, "VERTEX_2D" | "VERTEX" => 10, "POLYLINE_2D" | "POLYLINE" => 15, "ARC" => 17, "CIRCLE" => 18, "LINE" => 19,
         "DIMENSION_ORDINATE" => 20, "DIMENSION_LINEAR" => 21, "DIMENSION_ALIGNED" => 22, "DIMENSION_ANG3PT" => 23, "DIMENSION_ANG2LN" => 24, "DIMENSION_RADIUS" => 25, "DIMENSION_DIAMETER" => 26,
         "POINT" => 27, "SOLID" => 31, "TRACE" => 32, "VIEWPORT" => 34, "ELLIPSE" => 35, "SPLINE" => 36, "DICTIONARY" => 42, "MTEXT" => 44, "LEADER" => 45, "TOLERANCE" => 46, "MLINE" => 47, "OLE2FRAME" => 74,
-        "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "VIEW" => 61, "UCS_CONTROL" => 62,
+        "BLOCK_CONTROL" => 48, "BLOCK_HEADER" => 49, "LAYER_CONTROL" => 50, "LAYER" => 51, "STYLE_CONTROL" => 52, "STYLE" => 53, "LTYPE_CONTROL" => 56, "LTYPE" => 57, "VIEW_CONTROL" => 60, "VIEW" => 61, "UCS_CONTROL" => 62, "UCS" => 63,
         "VPORT_CONTROL" => 64, "VPORT" => 65, "APPID_CONTROL" => 66, "APPID" => 67, "DIMSTYLE_CONTROL" => 68, "DIMSTYLE" => 69, "VX_CONTROL" => 70, "GROUP" => 72, "MLINESTYLE" => 73, "LWPOLYLINE" => 77, "HATCH" => 78, "XRECORD" => 79, _ => 0 }
 }
 const DIM_T: [&str; 7] = ["DIMENSION_LINEAR", "DIMENSION_ALIGNED", "DIMENSION_ANG2LN", "DIMENSION_DIAMETER", "DIMENSION_RADIUS", "DIMENSION_ANG3PT", "DIMENSION_ORDINATE"];
@@ -414,7 +414,7 @@ impl<'a> Writer<'a> {
         self.cls = vec![Cls { dxf: "ACDBDICTIONARYWDFLT", cpp: "AcDbDictionaryWithDefault", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "ACDBPLACEHOLDER", cpp: "AcDbPlaceHolder", app: None, item: 0x1f3, pfl: 0, n: 0 }, Cls { dxf: "LAYOUT", cpp: "AcDbLayout", app: None, item: 0x1f3, pfl: 0, n: 0 }];
         if n_wipe > 0 { self.cls.push(Cls { dxf: "WIPEOUT", cpp: "AcDbWipeout", app: Some(WIPE_APP), item: 0x1f2, pfl: 127, n: n_wipe }); self.cls.push(Cls { dxf: "WIPEOUTVARIABLES", cpp: "AcDbWipeoutVariables", app: Some(WIPE_APP), item: 0x1f3, pfl: 0, n: 1 }); }
         for (dxf, cpp, app, item, pfl) in [("IMAGEDEF", "AcDbRasterImageDef", "ISM", 0x1f3, 0), ("IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", "ISM", 0x1f3, 1), ("RASTERVARIABLES", "AcDbRasterVariables", "ISM", 0x1f3, 0), ("IMAGE", "AcDbRasterImage", "ISM", 0x1f2, 2175),
-            ("PDFDEFINITION", "AcDbPdfDefinition", "ObjectDBX Classes", 0x1f3, 1153), ("TABLESTYLE", "AcDbTableStyle", "ObjectDBX Classes", 0x1f3, 4095), ("CELLSTYLEMAP", "AcDbCellStyleMap", "ObjectDBX Classes", 0x1f3, 1152), ("TABLECONTENT", "AcDbTableContent", "ObjectDBX Classes", 0x1f3, 1152), ("FIELD", "AcDbField", "ObjectDBX Classes", 0x1f3, 1152), ("FIELDLIST", "AcDbFieldList", "ObjectDBX Classes", 0x1f3, 1152), ("ACAD_TABLE", "AcDbTable", "ObjectDBX Classes", 0x1f2, 1025), ("PDFUNDERLAY", "AcDbPdfReference", "ObjectDBX Classes", 0x1f2, 4095), ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025), ("MATERIAL", "AcDbMaterial", "ObjectDBX Classes", 0x1f3, 1153), ("VISUALSTYLE", "AcDbVisualStyle", "ObjectDBX Classes", 0x1f3, 4095)] {
+            ("PDFDEFINITION", "AcDbPdfDefinition", "ObjectDBX Classes", 0x1f3, 1153), ("TABLESTYLE", "AcDbTableStyle", "ObjectDBX Classes", 0x1f3, 4095), ("CELLSTYLEMAP", "AcDbCellStyleMap", "ObjectDBX Classes", 0x1f3, 1152), ("DATALINK", "AcDbDataLink", "ObjectDBX Classes", 0x1f3, 1152), ("TABLECONTENT", "AcDbTableContent", "ObjectDBX Classes", 0x1f3, 1152), ("FIELD", "AcDbField", "ObjectDBX Classes", 0x1f3, 1152), ("FIELDLIST", "AcDbFieldList", "ObjectDBX Classes", 0x1f3, 1152), ("ACAD_TABLE", "AcDbTable", "ObjectDBX Classes", 0x1f2, 1025), ("PDFUNDERLAY", "AcDbPdfReference", "ObjectDBX Classes", 0x1f2, 4095), ("DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", 0x1f3, 0), ("MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", 0x1f3, 4095), ("MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", 0x1f2, 1025), ("MATERIAL", "AcDbMaterial", "ObjectDBX Classes", 0x1f3, 1153), ("VISUALSTYLE", "AcDbVisualStyle", "ObjectDBX Classes", 0x1f3, 4095)] {
             let n = self.all.values().filter(|&&i| self.recs[i].ty == dxf).count() as u32; if n > 0 { self.cls.push(Cls { dxf, cpp, app: Some(app), item, pfl, n }); }
         }
         { let n = self.all.values().filter(|&&i| self.recs[i].ty == "PLOTSETTINGS").count() as u32; if n > 0 { self.cls.push(Cls { dxf: "PLOTSETTINGS", cpp: "AcDbPlotSettings", app: None, item: 0x1f3, pfl: 0, n }); } }
@@ -1003,8 +1003,12 @@ impl<'a> Writer<'a> {
             if vv >= 21 { d.bsf(r.n(60, 3.0)); d.bsf(r.n(61, 5.0)); }
             let mut hw = self.obj_handles(Some(r), Some(self.ctl("VPORT"))); hw.h(5, 0);
             if vv >= 21 { hw.h(4, 0); hw.h(5, 0); hw.h(3, 0); }
-            hw.h(5, 0); hw.h(5, 0);
+            hw.h(5, r.hx(345)); hw.h(5, 0);
             let h = r.h(); self.pack(h, d, hw);
+        }
+        for ri in items(self, "UCS") { // hệ toạ độ người dùng có tên
+            let r = &self.recs[ri]; let mut d = self.table_start(tnum("UCS"), r, None); d.bd3(r.p(10, Z3)); d.bd3(r.axis(11, X3)); d.bd3(r.axis(12, Y3)); d.bd(r.n(146, 0.0)); d.bsf(r.n(79, 0.0)); d.bs(0);
+            let mut hw = self.obj_handles(Some(r), Some(self.ctl("UCS"))); hw.h(5, 0); hw.h(5, 0); hw.h(5, 0); let h = r.h(); self.pack(h, d, hw);
         }
         for ri in items(self, "VIEW") { // khung nhìn đặt tên
             let r = &self.recs[ri]; let mut d = self.table_start(tnum("VIEW"), r, None);
@@ -1037,7 +1041,7 @@ impl<'a> Writer<'a> {
                 let mut raw = BW::new(); let mut clone: Option<f64> = None; let mut seen = false; let mut skip = 0usize;
                 for (k, (c, v)) in r.body.iter().enumerate() {
                     let c = *c; if skip > 0 { skip -= 1; continue; } if c == 100 { seen = true; continue; } if !seen { continue; }
-                    if (10..=18).contains(&c) { // điểm 3 chiều: mã + 3 số thực (y, z ở mã +10, +20 ngay sau)
+                    if matches!(c, 10..=17 | 110..=112 | 210) { // điểm 3 chiều: mã + 3 số thực (y, z ở mã +10, +20 ngay sau)
                         raw.rs(c as u32); raw.rd(js_number(v));
                         for dz in [10, 20] { match r.body.get(k + 1 + skip) { Some((cc, vv2)) if *cc == c + dz => { raw.rd(js_number(vv2)); skip += 1; } _ => raw.rd(0.0) } }
                         continue;
@@ -1050,12 +1054,13 @@ impl<'a> Writer<'a> {
                             if vv >= 21 { let u: Vec<u16> = st.encode_utf16().collect(); raw.rs(u.len() as u32); for k in u { raw.rs(k as u32); } }
                             else { let a = enc_ansi(&st); raw.rs(a.len() as u32); raw.rc(30); raw.bytes(&a); }
                         }
-                        40..=59 | 140..=149 | 210..=239 | 460..=469 | 1014..=1059 => { raw.rs(c as u32); raw.rd(x); }
+                        18..=59 | 113..=149 | 211..=239 | 460..=469 | 1014..=1059 => { raw.rs(c as u32); raw.rd(x); }
                         60..=79 | 170..=179 | 270..=279 | 370..=389 | 400..=409 | 1060..=1070 => { raw.rs(c as u32); raw.rs((x as i64 as i32 as u32) & 0xffff); }
                         90..=99 | 420..=429 | 440..=459 | 1071 => { raw.rs(c as u32); raw.rl(x as i64 as i32 as u32); }
                         280..=299 => { raw.rs(c as u32); raw.rc((x as i64 as u32) & 0xff); }
                         310..=319 => { let b = sent(&vstr(v)); if b.len() < 256 { raw.rs(c as u32); raw.rc(b.len() as u32); raw.bytes(&b); } } // khối byte (hex)
-                        320..=369 | 390..=399 | 1005 => { raw.rs(c as u32); let hv = hn(pint(v, 16)); raw.rl(hv as u32); raw.rl((hv >> 32) as u32); }
+                        160..=169 => { let n = vstr(v).trim().parse::<i64>().unwrap_or(x as i64); raw.rs(c as u32); raw.rl(n as u32); raw.rl((n >> 32) as u32); }
+                        105 | 320..=369 | 390..=399 | 480..=481 | 1005 => { raw.rs(c as u32); let hv = hn(pint(v, 16)); raw.rl(hv as u32); raw.rl((hv >> 32) as u32); }
                         _ => {} // điểm (10…) và mã khác: chưa cần
                     }
                 }
@@ -1070,7 +1075,7 @@ impl<'a> Writer<'a> {
                 self.pack(h, d, hw);
             } else if is_dyn_obj(ty) {
                 self.write_dyn(r, h);
-            } else if matches!(ty, "FIELD" | "TABLECONTENT" | "CELLSTYLEMAP" | "TABLESTYLE") {
+            } else if matches!(ty, "FIELD" | "TABLECONTENT" | "CELLSTYLEMAP" | "TABLESTYLE" | "DATALINK") {
                 let mut d = self.obj_start(self.class_num[ty], Some(r), h); let mut hw = self.obj_handles(Some(r), None);
                 let _ok = if ty == "TABLESTYLE" { let (o, m) = match r.body.iter().position(|x| x.0 == 100 && vstr(&x.1) == "AcDbCellStyleMap") { Some(k) => (&r.body[..k], Some(&r.body[k..])), None => (&r.body[..], None) }; crate::tbc::style_bits(o, m, vv, &mut d, &mut hw) } else { crate::tbl::encode(ty, &r.body, vv, &mut d, &mut hw) };
                 debug_assert!(_ok); self.pack(h, d, hw);
@@ -1162,7 +1167,7 @@ impl<'a> Writer<'a> {
         let (jd, jm) = (self.o.jday as i32, self.o.jms as i32);
         let (cd, cm) = self.days("$TDUCREATE").unwrap_or((jd, jm)); let (td, tm) = self.days("$TDINDWG").unwrap_or((0, 0));
         hw.bl(cd); hw.bl(cm); hw.bl(jd); hw.bl(jm); if vv >= 18 { hw.bl(0); hw.bl(0); hw.bl(0); } hw.bl(td); hw.bl(tm); hw.bl(0); hw.bl(0);
-        hw.cmc(ti32(self.hv_n("$CECOLOR", 62, 256.0)), None);
+        { let t = self.hv_n("$CECOLOR", 420, -1.0); hw.cmc(ti32(self.hv_n("$CECOLOR", 62, 256.0)), if t >= 0.0 { Some(ti32(t)) } else { None }); }
         let seed_at = hw.pos; hw.h(0, 0xffffff);
         let clayer = self.hv_s("$CLAYER", 8, "0").to_uppercase(); let tst = self.hv_s("$TEXTSTYLE", 7, "Standard").to_uppercase(); let cel = self.hv_s("$CELTYPE", 6, "ByLayer").to_uppercase();
         let nz = |o: Option<&u64>| o.copied().filter(|&x| x != 0);
@@ -1175,14 +1180,16 @@ impl<'a> Writer<'a> {
         H!(5, ml);
         hw.bd(0.0);
         // không gian giấy
+        let ucs_h = |k: &str| -> u64 { let n = self.hv_s(k, 2, "").to_uppercase(); if n.is_empty() { return 0; } self.tables.get("UCS").and_then(|t| t.items.iter().find(|&&i| self.recs[i].s(2, "").to_uppercase() == n).map(|&i| self.recs[i].h())).unwrap_or(0) };
+        macro_rules! ucs { ($n:literal, $o:literal, $x:literal, $y:literal, $v:literal) => {{ hw.bd3(p3h(self, $o, Z3)); hw.bd3(p3h(self, $x, X3)); hw.bd3(p3h(self, $y, Y3)); H!(5, ucs_h($n)); H!(5, 0); hw.bsf(self.hv_n($v, 70, 0.0)); H!(5, 0); for _ in 0..6 { hw.bd3(Z3); } }} }
         let big = p3(1e20, 1e20, 1e20); let nbig = p3(-1e20, -1e20, -1e20); let a3 = p3(420.0, 297.0, 0.0);
         let plmin = p3h(self, "$PLIMMIN", Z3); let plmax = p3h(self, "$PLIMMAX", a3);
         hw.bd3(Z3); hw.bd3(big); hw.bd3(nbig); hw.rd2(plmin); hw.rd2(plmax); hw.bd(0.0);
-        hw.bd3(Z3); hw.bd3(X3); hw.bd3(Y3); H!(5, 0); H!(5, 0); hw.bs(0); H!(5, 0); for _ in 0..6 { hw.bd3(Z3); }
+        ucs!("$PUCSNAME", "$PUCSORG", "$PUCSXDIR", "$PUCSYDIR", "$PUCSORTHOVIEW");
         // không gian mô hình
         let ib = p3h(self, "$INSBASE", Z3); let emin = p3h(self, "$EXTMIN", Z3); let emax = p3h(self, "$EXTMAX", Z3); let lmin = p3h(self, "$LIMMIN", Z3); let lmax = p3h(self, "$LIMMAX", a3);
         hw.bd3(ib); hw.bd3(emin); hw.bd3(emax); hw.rd2(lmin); hw.rd2(lmax); hw.bd(self.hv_n("$ELEVATION", 40, 0.0));
-        hw.bd3(Z3); hw.bd3(X3); hw.bd3(Y3); H!(5, 0); H!(5, 0); hw.bs(0); H!(5, 0); for _ in 0..6 { hw.bd3(Z3); }
+        ucs!("$UCSNAME", "$UCSORG", "$UCSXDIR", "$UCSYDIR", "$UCSORTHOVIEW");
         dim_vars(&mut hw, &dim_cur);
         H!(5, self.style_h.get("STANDARD").copied().unwrap_or(0)); H!(5, dcur_r.map(|i| self.recs[i].hx(341)).unwrap_or(0));
         for k in ["$DIMBLK", "$DIMBLK1", "$DIMBLK2"] { let h = self.br_h.get(&self.hv_s(k, 1, "").to_uppercase()).copied().unwrap_or(0); H!(5, h); } // khối mũi tên hiện hành

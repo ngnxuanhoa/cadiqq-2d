@@ -144,6 +144,9 @@
     REGION: '<path d="M4 6l7-3 9 4-2 11-10 3-5-7z" fill="currentColor" fill-opacity=".2"/><circle cx="11" cy="11" r="3"/>',
     LAYOFF: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/><path d="M4 4l16 16"/>',
     LAYON: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/>',
+    HIDEOBJECTS: '<path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"/><path d="M4 20L20 4"/>',
+    ISOLATEOBJECTS: '<path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="3"/>',
+    UNISOLATEOBJECTS: '<path d="M2 9s3-5 10-5 10 5 10 5-3 5-10 5S2 9 2 9z"/><circle cx="12" cy="9" r="2"/><path d="M6 20h12M9 17l-3 3 3 3"/>',
     LAYISO: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5" stroke-dasharray="2 2"/>',
     LAYUNISO: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17l9 5 9-5"/>',
     LAYFRZ: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7"/><path d="M9 4l3 2 3-2M9 20l3-2 3 2"/>',
@@ -185,7 +188,7 @@
       { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point'], ['MASSPROP', 'Mass Properties']] },
       { t: 'Nhóm', sm: [['GROUP', 'Group'], ['UNGROUP', 'Ungroup']] },
       { t: 'Bộ nhớ tạm', big: [['PASTECLIP', 'Paste']], sm: [['COPYCLIP', 'Copy Clip'], ['SELECTALL', 'Select All']] },
-      { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous']] },
+      { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous'], ['ISOLATEOBJECTS', 'Isolate'], ['HIDEOBJECTS', 'Hide Objects'], ['UNISOLATEOBJECTS', 'End Isolation']] },
     ],
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
@@ -321,6 +324,7 @@
       sel.innerHTML = '';
       if (withByLayer) sel.append(h('option', { value: 'BYLAYER' }, 'ByLayer'));
       for (const [k, v] of Object.entries(CAD.LINETYPES)) sel.append(h('option', { value: k }, `${k} — ${v.desc}`));
+      if (cur === 'BYBLOCK') sel.append(h('option', { value: 'BYBLOCK' }, 'ByBlock'));
       if (cur === '*VARIES*') sel.append(h('option', { value: '*VARIES*' }, '*Khác nhau*'));
       sel.value = cur;
     }
@@ -339,7 +343,7 @@
     lwOptions(sel, cur, withByLayer = true) {
       sel.innerHTML = '';
       if (withByLayer) sel.append(h('option', { value: -1 }, 'ByLayer'));
-      if (!withByLayer) sel.append(h('option', { value: -3 }, 'Mặc định'));
+      if (!withByLayer || +cur === -3) sel.append(h('option', { value: -3 }, 'Mặc định')); if (+cur === -2) sel.append(h('option', { value: -2 }, 'ByBlock'));
       for (const w of CAD.LINEWEIGHTS) sel.append(h('option', { value: w }, w.toFixed(2) + ' mm'));
       if (cur === '*VARIES*') sel.append(h('option', { value: '*VARIES*' }, '*Khác nhau*'));
       sel.value = String(cur);

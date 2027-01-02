@@ -1840,5 +1840,11 @@
     '(CỘNG) Điểm góc thứ nhất (Enter: xong)': '(ADD) First corner point (Enter: done)', '(TRỪ) Điểm góc thứ nhất (Enter: xong)': '(SUBTRACT) First corner point (Enter: done)', '(CỘNG) Chọn đối tượng (Enter: xong):': '(ADD) Select an object (Enter: done):', '(TRỪ) Chọn đối tượng (Enter: xong):': '(SUBTRACT) Select an object (Enter: done):',
     'Tổng diện tích = {}': 'Total area = {}', 'Đối tượng này không có diện tích.': 'This object has no area.',
     'Áp dụng cho chữ một dòng và thuộc tính tạo mới; chữ nhiều dòng luôn hiện thường': 'Applies to new single-line text and attributes; multiline text is always shown normally',
+    'Ẩn các đối tượng được chọn (hiện lại bằng UNISOLATEOBJECTS)': 'Hide the selected objects (show them again with UNISOLATEOBJECTS)', 'Cô lập: chỉ hiện các đối tượng được chọn, ẩn mọi đối tượng khác': 'Isolate: show only the selected objects and hide everything else',
+    'Hiện lại mọi đối tượng đang ẩn trong không gian hiện hành': 'Show all hidden objects in the current space again', 'Đối tượng ẩn khi lưu tệp: 0 hiện lại ở lần mở sau, 1 vẫn ẩn': 'Hidden objects when saving: 0 shown again next time, 1 stay hidden',
+    'Chọn đối tượng cần ẩn': 'Select objects to hide', 'Chọn đối tượng cần cô lập': 'Select objects to isolate', 'Đã ẩn {} đối tượng. Hiện lại: UNISOLATEOBJECTS.': '{} objects hidden. To show them: UNISOLATEOBJECTS.',
+    'Chỉ hiện {} đối tượng, đã ẩn {} đối tượng khác. Hiện lại: UNISOLATEOBJECTS.': 'Showing only {} objects, {} others hidden. To show them: UNISOLATEOBJECTS.',
+    'Không gian này không có đối tượng ẩn; còn {} đối tượng ẩn ở không gian khác.': 'No hidden objects in this space; {} are hidden in other spaces.', 'Không có đối tượng nào đang ẩn.': 'No objects are hidden.', 'Đã hiện lại {} đối tượng.': '{} objects shown again.',
+    'Lưu đối tượng đang ẩn (0 = lần mở sau hiện lại, 1 = vẫn ẩn)': 'Save hidden objects (0 = shown again next time, 1 = stay hidden)', 'Chỉ nhận 0 hoặc 1.': 'Only 0 or 1 is accepted.',
   };
 })(globalThis.CAD = globalThis.CAD || {});

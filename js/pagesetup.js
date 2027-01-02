@@ -73,6 +73,27 @@
       const o = {}; for (const h of X.refs) { const e = hmap.get(h), l = layerByH.get(h), b = brs && brs[h]; if (e && e.id != null) o[h] = ['e', e.id]; else if (l) o[h] = ['l', l]; else if (b) o[h] = ['b', b]; }
       if (Object.keys(o).length) doc.keep = Object.assign({}, doc.keep, { xh: o });
     },
+    /* ----- Dữ liệu riêng của phần mềm khác trong từ điển mở rộng (DICTIONARY, XRECORD) -----
+       Đọc: Rust (rust/dwgread/src/xrk.rs) cho JSON; ở đây (JS) chỉ gắn chuỗi vào đối tượng, không có tính toán.
+       e.xk, layer.xk, khối.xk, layout.xk, doc.keep.xm (không gian mô hình), doc.keep.xr (từ điển gốc): chuỗi JSON [["tên", nút], …], nút xem ở xrk.rs */
+    xkread(r) { if (!r.xdj) return null; let j; try { j = JSON.parse(r.xdj); } catch (e) { return null; } return { of: new Map(Object.entries(j.o).map(([h, L]) => [h, JSON.stringify(L)])), refs: j.h, root: j.r }; },
+    /** Từ điển gốc, không gian mô hình, layout (những chỗ không phải đối tượng, layer, khối) */
+    xkdone(doc, X, r) {
+      const K = Object.assign({}, doc.keep), by = new Map(doc.layouts.map((l) => [l.name, l])); if (X.root.length) K.xr = JSON.stringify(X.root);
+      for (const lo of r.layoutObjs || []) { if (lo.tab === -1) continue; const s = X.of.get(U(lo.br)); if (!s) continue; if (/^MODEL$/i.test(lo.name)) K.xm = s; else if (by.has(lo.name)) by.get(lo.name).xk = s; }
+      if (Object.keys(K).length) doc.keep = K;
+    },
+    /** Bỏ các liên kết tới đối tượng của bản vẽ cũ (dán, chèn sang bản vẽ khác) */
+    xkfree(s) { const L = JSON.parse(s), own = new Set(), go = (q, f) => { f(q); for (const [, x] of q.d || []) go(x, f); for (const x of q.k || []) go(x, f); }, all = (f) => { for (const [, q] of L) go(q, f); }; all((q) => own.add(q.i)); all((q) => { const g = q.g; if (g) for (let i = 0; i < g.length; i += 2) if (Keep.xkh(g[i]) && !own.has(g[i + 1])) g[i + 1] = '0'; }); return JSON.stringify(L); },
+    /** 9 số gốc, trục X, trục Y của một UCS để ghi: trục dài đúng 1, ghi đủ chữ số (AutoCAD báo lỗi khi trục bị làm tròn 10 chữ số) */
+    ucs9(c) {
+      const o = c.slice(0, 3); for (const k of [3, 6]) { const L = Math.hypot(c[k], c[k + 1], c[k + 2]), m = Math.abs(L - 1) > 1e-14 ? L : 1; for (let i = 0; i < 3; i++) { const x = c[k + i] / m; o.push(Math.abs(x) < 1e-15 ? 0 : Number.isInteger(x) ? x : String(x)); } }
+      return o;
+    },
+    /** Số màu gần nhất của một màu thật: biến CECOLOR của DXF chỉ chứa số màu (như AutoCAD ghi) */
+    aciNear(hex) { const v = parseInt(hex.slice(1), 16); let b = 7, d = Infinity; for (let i = 1; i < 256; i++) { const q = parseInt(String(CAD.ACI[i]).slice(1), 16), k = ((q >> 16) - (v >> 16)) ** 2 + (((q >> 8) & 255) - ((v >> 8) & 255)) ** 2 + ((q & 255) - (v & 255)) ** 2; if (k < d) { d = k; b = i; } } return b; },
+    /** Mã trỏ tới đối tượng khác trong XRECORD */
+    xkh: (c) => c === 105 || (c >= 320 && c < 370) || (c >= 390 && c < 400) || c === 480 || c === 481 || c === 1005,
     /** Bỏ liên kết 1005 (dán sang bản vẽ khác) */
     xfree: (xd) => xd.map(([n, a]) => [n, a.map((v, i) => (i % 2 && a[i - 1] === 1005 ? '0' : v))]),
     /** Dời, xoay, phóng: 1011 vị trí, 1012 độ dời, 1013 hướng, 1041 khoảng cách, 1042 hệ số; các mã khác giữ nguyên. Trả mảng mới */
@@ -87,6 +108,15 @@
       for (const k of ['LIMMIN', 'LIMMAX']) { const q = h['$' + k], x = q && +q[10], y = q && +q[20]; if (q && isFinite(x) && isFinite(y) && (x !== LIM[k][0] || y !== LIM[k][1])) hv.push([k, 10, x, y]); }
       { const s = h.$PROJECTNAME && String(h.$PROJECTNAME[1] || '').trim(); if (s) hv.push(['PROJECTNAME', 1, s]); }
       if (!h.$TDUCREATE && h.$TDCREATE && +h.$TDCREATE[40] > 0) hv.push(['TDUCREATE', 40, +h.$TDCREATE[40] - zone(+h.$TDCREATE[40])]); // DXF cũ chỉ có giờ địa phương
+      // màu, kiểu đường, bề dày hiện hành: biến của bản vẽ (doc.curColor, curLt, curLw); hệ toạ độ người dùng: K.ucs = { l: [{ n, c }] có tên, c, p: { n, c } hiện hành của mô hình, giấy }, c: 9 số gốc, X, Y rồi cao độ, hướng chuẩn
+      { const q = h.$CECOLOR; if (q) { const t = q[420], a = parseInt(q[62], 10); if (t != null && isFinite(+t)) doc.curColor = '#' + (+t & 0xffffff).toString(16).padStart(6, '0'); else if (a === 0) doc.curColor = 'BYBLOCK'; else if (a > 0 && a < 256) doc.curColor = a; } }
+      { const n = U(h.$CELTYPE && h.$CELTYPE[6]); if (n && n !== 'BYLAYER' && (n === 'BYBLOCK' || n === 'CONTINUOUS' || r.ltypes[n] || r.r12T && r.r12T.has(n))) doc.curLt = n; }
+      { const i = hv.findIndex((x) => x[0] === 'CELWEIGHT'); if (i >= 0) { const v = hv[i][2]; hv.splice(i, 1); doc.curLw = v < 0 ? v : v / 100; } }
+      { const P0 = [0, 0, 0, 1, 0, 0, 0, 1, 0], o = {}, L = [], g3 = (q, c) => [c, c + 10, c + 20].map((k) => (q && isFinite(+q[k]) ? +q[k] : 0)), ok = (c) => c.every(isFinite) && Math.hypot(c[3], c[4], c[5]) > 1e-9 && Math.hypot(c[6], c[7], c[8]) > 1e-9;
+        for (const t of r.tblObjs || []) { if (t.type !== 'UCS') continue; const q = {}; for (const [c, v] of t.g) if (!(c in q)) q[c] = v; const n = String(q[2] == null ? '' : q[2]).trim(), c = [...g3(q, 10), ...g3(q, 11), ...g3(q, 12), +q[146] || 0, +q[79] || 0]; if (n && ok(c) && !L.some((x) => U(x.n) === U(n))) L.push({ n, c }); }
+        if (L.length) o.l = L;
+        for (const [k, p] of [['c', '$UCS'], ['p', '$PUCS']]) { if (!h[p + 'ORG'] || !h[p + 'XDIR'] || !h[p + 'YDIR']) continue; const c = [...g3(h[p + 'ORG'], 10), ...g3(h[p + 'XDIR'], 10), ...g3(h[p + 'YDIR'], 10)], n = String((h[p + 'NAME'] && h[p + 'NAME'][2]) || '').trim(); if (ok(c) && (n || c.some((x, i) => x !== P0[i]))) { o[k] = { n: L.some((x) => U(x.n) === U(n)) ? n : '', c: [...c, 0, +(h[p + 'ORTHOVIEW'] && h[p + 'ORTHOVIEW'][70]) || 0] }; } }
+        if (Object.keys(o).length) K.ucs = o; }
       if (hv.length) K.hv = hv;
       const I = {}; for (const [k, v] of INFO) { const s = h[v] && h[v][1]; if (s != null && String(s) !== '') I[k] = String(s); }
       { const a = Object.values(h.$CUSTOMPROPERTYTAG || {}), b = Object.values(h.$CUSTOMPROPERTY || {}), L = a.map((n, i) => [String(n), String(b[i] == null ? '' : b[i])]).filter((x) => x[0]); if (L.length) I.cust = L; }
@@ -106,10 +136,12 @@
     /** Biến đầu tệp và thuộc tính tệp → 7 nhóm cặp mã chèn vào khuôn HEADER (5 nhóm đầu: biến luôn ghi, đúng chỗ của nó; nhóm cuối: thuộc tính, AutoCAD chỉ nhận khi đứng ngay sau DWGCODEPAGE); `cl`: làm sạch chữ; `dxf`: bỏ hai biến DXF không có */
     head(doc, cl, dxf) {
       const K = doc.keep || {}, out = [], got = new Map((K.hv || []).filter((x) => HV[x[0]] || LIM[x[0]] || x[0] === 'PROJECTNAME').map((x) => [x[0], x]));
+      if (doc.curLw != null && doc.curLw !== -1) got.set('CELWEIGHT', ['CELWEIGHT', 370, doc.curLw < 0 ? doc.curLw : Math.round(doc.curLw * 100)]);
       const A = [['LIMMIN', 'LIMMAX'], ['PSLTSCALE'], ['CELWEIGHT'], ['LUNITS', 'LUPREC', 'MEASUREMENT'], ['LWDISPLAY']].map((L) => L.flatMap((k) => { const q = got.get(k); got.delete(k); if (LIM[k]) return [[9, '$' + k], [10, q ? q[2] : LIM[k][0]], [20, q ? q[3] : LIM[k][1]]]; return [[9, '$' + k], [HV[k][0], q ? q[2] : HV[k][1]]]; }));
       if (dxf) { got.delete('ISOLINES'); got.delete('FACETRES'); }
       if (got.has('TDUCREATE')) { const x = got.get('TDUCREATE')[2]; out.push([9, '$TDCREATE'], [40, x + zone(x)]); }
       for (const q of got.values()) out.push([9, '$' + q[0]], [q[1], typeof q[2] === 'string' ? cl(q[2]) : q[2]]);
+      for (const [k, p] of [['c', '$UCS'], ['p', '$PUCS']]) { const q = K.ucs && K.ucs[k]; if (!q) continue; const u = CAD.Keep.ucs9(q.c), P = (i) => [[10, u[i]], [20, u[i + 1]], [30, u[i + 2]]]; out.push([9, p + 'NAME'], [2, cl(q.n)], [9, p + 'ORG'], ...P(0), [9, p + 'XDIR'], ...P(3), [9, p + 'YDIR'], ...P(6)); if (q.c[10]) out.push([9, p + 'ORTHOVIEW'], [70, q.c[10]]); }
       const inf = [], I = K.info || {}; for (const [k, v] of INFO) if (I[k]) (k === 'link' ? out : inf).push([9, v], [1, raw(I[k])]);
       for (const [n, v] of I.cust || []) inf.push([9, '$CUSTOMPROPERTYTAG'], [1, raw(n)], [9, '$CUSTOMPROPERTY'], [1, raw(v)]);
       return [...A, out, inf];
@@ -144,14 +176,41 @@
     edit(doc, f) { for (const o of hosts(doc)) { const L = JSON.parse(o.inv); f(L); const s = JSON.stringify(L); if (s === o.inv) continue; if (o === doc.keep) doc.keep = Object.assign({}, o, { inv: s }); else o.inv = s; } },
     /** Bản vẽ kèm cả đối tượng ẩn (dùng lúc ghi, lúc tìm khối đang dùng); _inv: tập đối tượng ẩn. Không có thì trả lại chính nó */
     full(doc) {
-      if (!doc || doc._inv || !hosts(doc).length) return doc;
-      const o = Object.create(doc), S = new Set(), add = (L, s) => { const X = JSON.parse(s); for (const e of X) S.add(e); return (L || []).concat(X); };
+      if (!doc || doc._inv) return doc; const H = CAD.Keep.Iso.kept(doc); if (!H.length && !hosts(doc).length) return doc;
+      const o = Object.create(doc), S = new Set(H), add = (L, s) => { const X = JSON.parse(s); for (const e of X) S.add(e); return (L || []).concat(X); };
       o._inv = S; o.blockVer = (doc.blockVer || 0) + 0.25; o.modelExtents = (v) => doc.modelExtents(v);
       if (doc.keep && doc.keep.inv) o.model = add(doc.model, doc.keep.inv);
       o.layouts = doc.layouts.map((l) => (l.inv ? Object.assign({}, l, { ents: add(l.ents, l.inv) }) : l));
       o.blocks = {}; for (const [k, b] of Object.entries(doc.blocks)) o.blocks[k] = b && b.inv ? Object.assign({}, b, { ents: add(b.ents, b.inv), _inv: S }) : b;
       return o;
     },
+  };
+  /* Ẩn, cô lập đối tượng (HIDEOBJECTS, ISOLATEOBJECTS): đánh dấu tại chỗ e.hid nên thứ tự vẽ, ràng buộc, liên kết không đổi.
+     e.hid = 1: chỉ trong lúc mở (OBJECTISOLATIONMODE 0), lưu ra tệp vẫn hiện; 2: lưu ở trạng thái ẩn (mã 60 = 1).
+     Bằng JS: chỉ đặt cờ trên đối tượng của bản vẽ, không có tính toán. */
+  Keep.Iso = {
+    spaces: (doc) => [doc.model, ...(doc.layouts || []).map((l) => l.ents)],
+    kept: (doc) => { const o = []; for (const L of Keep.Iso.spaces(doc)) for (const e of L || []) if (e.hid === 2) o.push(e); return o; },
+    mode: () => (CAD.vars && CAD.vars.isoKeep ? 2 : 1),
+    /** Ẩn các đối tượng của không gian hiện hành thoả f → số đối tượng vừa ẩn */
+    hide(doc, f) { const m = Keep.Iso.mode(); let n = 0; for (const e of doc.entities) if (!e.hid && f(e)) { doc.touch(e); e.hid = m; n++; } doc._hidc = null; return n; },
+    /** Chỗ giữ đối tượng ẩn sẵn trong tệp của không gian hiện hành (đang sửa khối: không động tới) */
+    host: (doc) => { if (doc.edit) return null; const L = doc.curLayout(); return L && !doc.vpId ? L : doc.keep || null; },
+    /** Số đối tượng ẩn: here = không gian hiện hành, all = cả mô hình và layout */
+    count(doc) { const h = (o) => (o && o.inv ? JSON.parse(o.inv).length : 0), c = (L) => L.reduce((n, e) => n + (e.hid ? 1 : 0), 0); const all = Keep.Iso.spaces(doc).reduce((n, L) => n + c(L || []), 0) + h(doc.keep) + (doc.layouts || []).reduce((n, l) => n + h(l), 0); return { here: c(doc.entities) + h(Keep.Iso.host(doc)), all }; },
+    /** Hiện lại mọi đối tượng ẩn của không gian hiện hành, kể cả đối tượng ẩn sẵn trong tệp → số đối tượng */
+    show(doc) {
+      let n = 0; for (const e of doc.entities) if (e.hid) { doc.touch(e); delete e.hid; n++; }
+      const o = Keep.Iso.host(doc); if (o && o.inv) {
+        const L = JSON.parse(o.inv), at = new Map(); if (o === doc.keep) { doc.keep = Object.assign({}, o); delete doc.keep.inv; if (!Object.keys(doc.keep).length) delete doc.keep; } else delete o.inv;
+        for (const e of L) { const z = e.zp; delete e.zp; if (e.id == null || doc.get(e.id)) e.id = doc.nextId++; doc.ensureLayer(e.layer || '0'); const k = z == null ? -1 : z; if (!at.has(k)) at.set(k, []); at.get(k).push(e); doc.index.set(e.id, e); n++; }
+        // đặt lại đúng chỗ trong thứ tự vẽ: ngay sau đối tượng đứng trước nó trong tệp (zp: id, 0: dưới cùng)
+        const A = doc.entities, B = [...(at.get(0) || [])]; at.delete(0); for (const e of A) { B.push(e); const q = at.get(e.id); if (q) { B.push(...q); at.delete(e.id); } } for (const q of at.values()) B.push(...q); A.length = 0; for (const e of B) A.push(e); // giữ nguyên mảng: chỉ mục không gian gắn với mảng
+      }
+      doc._hidc = null; return n;
+    },
+    /** Đổi OBJECTISOLATIONMODE: đối tượng đang ẩn theo chế độ mới */
+    remode(doc) { const m = Keep.Iso.mode(); for (const L of Keep.Iso.spaces(doc)) for (const e of L || []) if (e.hid && e.hid !== m) { doc.touch(e); e.hid = m; } },
   };
   CAD.Keep = Keep;
 

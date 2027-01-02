@@ -79,6 +79,7 @@
     const NI = CAD.Native ? CAD.Native.inserts(doc) : { out: new Map(), skip: new Set() }; // MLINE, OLE ghi thành đối tượng gốc: khối ẩn danh của chúng không ghi
     const one = (L) => {
       const t = {}; let xy = 0, att = 0, attLen = 0;
+      L = L.filter((e) => e.hid !== 2); // lưu ở trạng thái ẩn: đọc lại nằm ở CAD.Keep.Inv
       for (const e of L) {
         t[e.type] = (t[e.type] || 0) + 1;
         if (e.atts) for (const v of Object.values(e.atts)) if (v != null && v !== '') { att++; attLen += String(v).length; }

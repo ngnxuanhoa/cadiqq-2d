@@ -455,7 +455,7 @@
           const key = st.color + '|' + st.width + '|' + st.dash.join(',');
           let b = strokes.get(key); if (!b) { b = { st, path: new Path2D() }; strokes.set(key, b); } return b.path;
         };
-        const visible = (x) => { if (d.fillmode === 0 && x.type === 'hatch' && !x.wipe) return false; let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
+        const visible = (x) => { if (x.hid || (d.fillmode === 0 && x.type === 'hatch' && !x.wipe)) return false; let v = vis.get(x.layer); if (v === undefined) { v = d.isVisible(x); vis.set(x.layer, v); } return v; };
         const proc = (e, b, q) => {
           const t = e.type; if (!q) before(e, b); if (CAD.Leader.split(e)) { const P = this.cached(e, 'ldr', () => CAD.Leader.parts(e, d)); if (P) { for (const x of P) { before(x, b); proc(x, b, 1); } return; } } // đường dẫn: mũi tên, đường cong
           if (fast && !e.clipP && (t === 'line' || t === 'circle' || t === 'arc' || t === 'pline' || t === 'ellipse' || t === 'spline' || t === 'region')) {

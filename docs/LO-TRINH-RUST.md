@@ -247,3 +247,5 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - `CAD.DXF.parse` / `CAD.DWG.parse` vẫn trả bản ghi như cũ; chỉ `load` xin đối tượng dựng sẵn (`{ ents: true }`). `CAD.DXF.ENT_RS = false` để JS dựng tất cả
   (đối chiếu).
 - Đối tượng dựng sẵn chỉ được lấy thẳng một lần; khối nổ ra nhiều lần và phần xem trước tờ giấy nhận bản sao.
+- Dữ liệu riêng trong từ điển mở rộng (từ 1.6.150): Rust `xrk.rs` gom cây từ điển, XRECORD của phần mềm khác từ DWG và DXF, chỉ giữ mã AutoCAD nhận; `dwgw.rs` mã hoá. JavaScript (`CAD.Keep.xk*`, `js/dxf2018.js`) chỉ gắn cây đó vào đối tượng và cấp handle lúc ghi.
+- Liên kết dữ liệu (DATALINK), UCS, màu, kiểu đường hiện hành (từ 1.6.150): đọc, ghi ở Rust (`tbl.rs`, `lib.rs`, `asm.rs`, `dwgw.rs`). Lệnh ẩn, hiện đối tượng giữ JavaScript vì chỉ đặt cờ trên đối tượng của bản vẽ.

@@ -3497,6 +3497,23 @@
     if (!/^(\d+(\.\d+)?|bylayer|byblock)$/i.test(String(v).trim()) || parseFloat(v) > 90 || (ls && !/^\d/.test(String(v).trim()))) { cad.print('Nhập số từ 0 đến 90.', 'err'); return; }
     cad.commit('TRANSPARENCY', () => { if (ls) { setTr(ls, v); if (!ls.tr) delete ls.tr; } else for (const id of ids) setTr(cad.doc.get(id), String(v).trim()); cad.doc.emit('change'); });
   });
+  /* ----- Ẩn, cô lập đối tượng (CAD.Keep.Iso) ----- */
+  const hideObjs = (cad, label, f) => { let n = 0; cad.commit(label, () => { n = CAD.Keep.Iso.hide(cad.doc, f); cad.doc.emit('change'); }); if (cad.selection) { cad.selection.clear(); if (cad.onSelChange) cad.onSelChange(); } if (cad.view && cad.view.invalidate) cad.view.invalidate(); return n; };
+  def('HIDEOBJECTS', ['HIDEOBJ', 'ANDT'], 'Ẩn các đối tượng được chọn (hiện lại bằng UNISOLATEOBJECTS)', function* (cad) {
+    const ids = new Set((yield S('Chọn đối tượng cần ẩn')) || []); if (!ids.size) return; const n = hideObjs(cad, 'HIDEOBJECTS', (e) => ids.has(e.id)); cad.print(CAD.t(`Đã ẩn ${n} đối tượng. Hiện lại: UNISOLATEOBJECTS.`));
+  });
+  def('ISOLATEOBJECTS', ['ISOLATE', 'COLAP'], 'Cô lập: chỉ hiện các đối tượng được chọn, ẩn mọi đối tượng khác', function* (cad) {
+    const ids = new Set((yield S('Chọn đối tượng cần cô lập')) || []); if (!ids.size) return; const n = hideObjs(cad, 'ISOLATEOBJECTS', (e) => !ids.has(e.id)); cad.print(CAD.t(`Chỉ hiện ${ids.size} đối tượng, đã ẩn ${n} đối tượng khác. Hiện lại: UNISOLATEOBJECTS.`));
+  });
+  def('UNISOLATEOBJECTS', ['UNISOLATE', 'UNHIDE', 'UNHIDEOBJECTS', 'HIENDT'], 'Hiện lại mọi đối tượng đang ẩn trong không gian hiện hành', function* (cad) {
+    const d = cad.doc, I = CAD.Keep.Iso, c = I.count(d); if (!c.here) { cad.print(c.all ? CAD.t(`Không gian này không có đối tượng ẩn; còn ${c.all} đối tượng ẩn ở không gian khác.`) : 'Không có đối tượng nào đang ẩn.'); return; }
+    let n = 0; cad.commit('UNISOLATEOBJECTS', () => { n = I.show(d); d.emit('change'); }); if (cad.view && cad.view.invalidate) cad.view.invalidate(); cad.print(CAD.t(`Đã hiện lại ${n} đối tượng.`), 'ok');
+  });
+  def('OBJECTISOLATIONMODE', [], 'Đối tượng ẩn khi lưu tệp: 0 hiện lại ở lần mở sau, 1 vẫn ẩn', function* (cad) {
+    const v = yield N('Lưu đối tượng đang ẩn (0 = lần mở sau hiện lại, 1 = vẫn ẩn)', { def: CAD.vars.isoKeep ? 1 : 0 }); if (v == null || typeof v !== 'number') return; if (v !== 0 && v !== 1) { cad.print('Chỉ nhận 0 hoặc 1.', 'err'); return; } if (!!v === !!CAD.vars.isoKeep) return;
+    CAD.vars.isoKeep = v; if (cad.saveSettings) cad.saveSettings(); if (CAD.Keep.Iso.count(cad.doc).all) cad.commit('OBJECTISOLATIONMODE', () => CAD.Keep.Iso.remode(cad.doc));
+  });
+
   /* ----- Công cụ layer nhanh (như panel Layers của AutoCAD) ----- */
   const layerObj = (cad, name) => cad.doc.layers.find((l) => l.name === name);
   function* pickLayers(cad, prompt) { // layer của các đối tượng được chọn

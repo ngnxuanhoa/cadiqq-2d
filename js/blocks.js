@@ -417,7 +417,7 @@
   }
   /** Dấu vết hình học + tham số của định nghĩa (bỏ màu, layer, nét): khác lúc đọc = định nghĩa đã sửa, đồ thị AutoCAD giữ nguyên (blk.xg) không còn khớp */
   const geomSig = (blk) => {
-    const s = JSON.stringify([blk.base, blk._inv ? blk.ents.filter((e) => !blk._inv.has(e)) : blk.ents, blk.dyn || null, blk.cons || null, ...(blk.cg ? [blk.cg] : [])], (k, v) => (['id', 'bk', 'assoc', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr', 'et', 'tb', 'fld', 'af'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
+    const s = JSON.stringify([blk.base, blk._inv ? blk.ents.filter((e) => !blk._inv.has(e)) : blk.ents, blk.dyn || null, blk.cons || null, ...(blk.cg ? [blk.cg] : [])], (k, v) => (['id', 'bk', 'assoc', 'layer', 'color', 'tr', 'lt', 'lw', 'lts', 'style', 'dst', 'xr', 'et', 'tb', 'fld', 'af', 'xk', 'hid'].includes(k) ? undefined : typeof v === 'number' ? +v.toPrecision(12) : v));
     let a = 0x811c9dc5, b = 0x9e3779b9; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul((b << 5 | b >>> 27) ^ c, 2246822519) >>> 0; }
     return s.length + ':' + a.toString(36) + b.toString(36);
   };
@@ -840,7 +840,7 @@
 
   /* ---------- Sửa khối: BEDIT (sửa định nghĩa) / REFEDIT (sửa tại chỗ một tham chiếu) ----------
      Phiên sửa lưu trong doc.edit (nằm trong trạng thái hoàn tác nên undo/redo đi xuyên qua phiên sửa). */
-  const stripIds = (list) => list.map((x) => { const c = E.clone(x); delete c.id; return c; });
+  const stripIds = (list) => list.map((x) => { const c = E.clone(x); delete c.id; delete c.hid; return c; });
   /** Đường phụ ẩn của khối: khi sửa khối thì hiện ra (nét đứt, màu xám), lưu lại thì về như cũ */
   const cgOpen = (blk) => (blk.cg || []).map((x) => Object.assign(E.clone(x), { cst: { lt: x.lt, color: x.color }, lt: 'DASHED', color: 8 }));
   const cgClose = (blk, ents) => { const L = ents.filter((x) => x.cst).map((x) => { const y = Object.assign({}, x); delete y.cst; for (const k of ['lt', 'color']) if (x.cst[k] == null) delete y[k]; else y[k] = x.cst[k]; return y; }); if (L.length) blk.cg = L; else delete blk.cg; return ents.filter((x) => !x.cst); };

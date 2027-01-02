@@ -89,14 +89,14 @@ fn xrec_pairs(b: &[u8], ver: u32) -> Vec<(i32, f64)> {
         let (n, keep, dbl) = match c {
             0..=9 | 100..=102 | 300..=309 | 410..=419 | 430..=439 | 470..=479 | 999..=1003 | 1006..=1009 => {
                 let Some(l) = u16at(i) else { break }; i += 2; if ver >= R2007 { (l * 2, false, false) } else { i += 1; (l, false, false) } }
-            10..=17 | 1010..=1013 => (24, false, true),
+            10..=17 | 110..=112 | 210 | 1010..=1013 => (24, false, true),
             18..=59 | 140..=149 | 210..=239 | 460..=469 | 1014..=1059 => (8, false, true),
             60..=79 | 170..=179 | 270..=279 | 370..=389 | 400..=409 | 1060..=1070 => (2, true, false),
             90..=99 | 420..=429 | 440..=459 | 1071 => (4, true, false),
             160..=169 => (8, false, false),
             280..=299 => (1, true, false),
             310..=319 | 1004 => { let Some(&l) = b.get(i) else { break }; i += 1; (l as usize, false, false) }
-            320..=369 | 390..=399 | 1005 => (8, true, false),
+            105 | 320..=369 | 390..=399 | 480..=481 | 1005 => (8, true, false),
             _ => break,
         };
         if keep { match num(i, n) { Some(v) => out.push((c, v)), None => break } }
@@ -117,14 +117,14 @@ fn xrec_g(b: &[u8], ver: u32, cp: u32) -> G {
                 if ver >= R2007 { let Some(s) = b.get(i..i + l * 2) else { break }; out.push((c, GV::S(s.chunks(2).map(|q| u16::from_le_bytes([q[0], q[1]])).take_while(|&w| w != 0).collect()))); i += l * 2; }
                 else { i += 1; let Some(s) = b.get(i..i + l) else { break }; let mut v = s.to_vec(); while v.last() == Some(&0) { v.pop(); } out.push((c, GV::S(decode_ansi(&v, cp)))); i += l; }
             }
-            10..=17 | 1010..=1013 => { let (Some(x), Some(y), Some(z)) = (f8(i), f8(i + 8), f8(i + 16)) else { break }; out.push((c, GV::N(x))); out.push((c + 10, GV::N(y))); out.push((c + 20, GV::N(z))); i += 24; }
-            18..=59 | 140..=149 | 210..=239 | 460..=469 | 1014..=1059 => { let Some(x) = f8(i) else { break }; out.push((c, GV::N(x))); i += 8; }
+            10..=17 | 110..=112 | 210 | 1010..=1013 => { let (Some(x), Some(y), Some(z)) = (f8(i), f8(i + 8), f8(i + 16)) else { break }; out.push((c, GV::N(x))); out.push((c + 10, GV::N(y))); out.push((c + 20, GV::N(z))); i += 24; }
+            18..=59 | 140..=149 | 211..=239 | 460..=469 | 1014..=1059 => { let Some(x) = f8(i) else { break }; out.push((c, GV::N(x))); i += 8; }
             60..=79 | 170..=179 | 270..=279 | 370..=389 | 400..=409 | 1060..=1070 => { let Some(s) = b.get(i..i + 2) else { break }; out.push((c, GV::N(i16::from_le_bytes([s[0], s[1]]) as f64))); i += 2; }
             90..=99 | 420..=429 | 440..=459 | 1071 => { let Some(s) = b.get(i..i + 4) else { break }; out.push((c, GV::N(i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64))); i += 4; }
-            160..=169 => { i += 8; }
+            160..=169 => { let Some(s) = b.get(i..i + 8) else { break }; out.push((c, GV::S(lit(&i64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]).to_string())))); i += 8; }
             280..=299 => { let Some(&v) = b.get(i) else { break }; out.push((c, GV::N(v as f64))); i += 1; }
             310..=319 | 1004 => { let Some(&l) = b.get(i) else { break }; let l = l as usize; if let Some(s) = b.get(i + 1..i + 1 + l) { out.push((c, GV::S(lit(&s.iter().map(|q| format!("{:02X}", q)).collect::<String>())))); } i += 1 + l; }
-            320..=369 | 390..=399 | 1005 => { let Some(s) = b.get(i..i + 8) else { break }; out.push((c, GV::S(lit(&format!("{:X}", u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])))))); i += 8; }
+            105 | 320..=369 | 390..=399 | 480..=481 | 1005 => { let Some(s) = b.get(i..i + 8) else { break }; out.push((c, GV::S(lit(&format!("{:X}", u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])))))); i += 8; }
             _ => break,
         }
     }
@@ -244,7 +244,9 @@ fn eed_all(data: &[u8], ver: u32, cp: u32, bin: bool) -> G {
 }
 
 /* ---------- biến hệ thống (phần Header) ---------- */
-pub enum HVal { N(f64), P(f64, f64), S(Str) }
+pub enum HVal { N(f64), P(f64, f64), S(Str), U(Box<Ucs>) }
+/// Hệ toạ độ người dùng hiện hành: gốc, trục X, trục Y, handle của tên, hướng chuẩn
+pub struct Ucs { p: [[f64; 3]; 3], name: f64, v: i32 }
 fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     let days = |d: i32, ms: i32| d as f64 + ms as f64 / 864e5;
     let mut v: Vec<(&'static str, HVal)> = Vec::new();
@@ -290,14 +292,16 @@ fn read_header(sec: &[u8], ver: u32) -> Vec<(&'static str, HVal)> {
     T!();
     let (d, ms) = (BL!(), BL!()); v.push(("TDUCREATE", HVal::N(days(d, ms)))); BL!(); BL!(); if ver >= R2004 { BL!(); BL!(); BL!(); }
     let (d, ms) = (BL!(), BL!()); v.push(("TDINDWG", HVal::N(days(d, ms)))); BL!(); BL!();
-    r.cmc();
+    { let c = r.cmc(); v.push(("CECOLOR", HVal::N(gn(&c, K::idx).unwrap_or(256.0)))); if let Some(t) = gn(&c, K::tc) { v.push(("CECOLOR#", HVal::N(t))); } } // màu hiện hành; màu thật
     r.h();
     v.push(("CLAYER", HVal::N(H!()))); v.push(("TEXTSTYLE", HVal::N(H!()))); v.push(("CELTYPE", HVal::N(H!()))); if ver >= R2007 { H!(); } v.push(("DIMSTYLE", HVal::N(H!()))); H!();
     if ver >= R2000 { BD!(); }
-    r.bd3(); r.bd3(); r.bd3(); r.rd2(); let pm = r.rd2(); v.push(("PLIMMAX", HVal::P(pm[0], pm[1]))); BD!(); r.bd3(); r.bd3(); r.bd3(); H!();
-    if ver >= R2000 { H!(); BS!(); H!(); for _ in 0..6 { r.bd3(); } }
-    let ib = r.bd3(); v.push(("INSBASE", HVal::P(ib[0], ib[1]))); r.bd3(); r.bd3(); for k in ["LIMMIN", "LIMMAX"] { let q = r.rd2(); v.push((k, HVal::P(q[0], q[1]))); } KN!(BD "ELEVATION"); r.bd3(); r.bd3(); r.bd3(); H!();
-    if ver >= R2000 { H!(); BS!(); H!(); for _ in 0..6 { r.bd3(); } T!(); T!(); }
+    r.bd3(); r.bd3(); r.bd3(); r.rd2(); let pm = r.rd2(); v.push(("PLIMMAX", HVal::P(pm[0], pm[1]))); BD!(); let p = [r.bd3(), r.bd3(), r.bd3()]; let nm = H!(); let mut ov = 0;
+    if ver >= R2000 { H!(); ov = BS!(); H!(); for _ in 0..6 { r.bd3(); } }
+    v.push(("PUCS", HVal::U(Box::new(Ucs { p, name: nm, v: ov }))));
+    let ib = r.bd3(); v.push(("INSBASE", HVal::P(ib[0], ib[1]))); r.bd3(); r.bd3(); for k in ["LIMMIN", "LIMMAX"] { let q = r.rd2(); v.push((k, HVal::P(q[0], q[1]))); } KN!(BD "ELEVATION"); let p = [r.bd3(), r.bd3(), r.bd3()]; let nm = H!(); let mut ov = 0;
+    if ver >= R2000 { H!(); ov = BS!(); H!(); for _ in 0..6 { r.bd3(); } T!(); T!(); }
+    v.push(("UCS", HVal::U(Box::new(Ucs { p, name: nm, v: ov }))));
     if ver <= R14 {
         for _ in 0..11 { B!(); }
         r.rc(); r.rc(); B!(); B!(); r.rc(); r.rc(); r.rc(); B!(); r.rc(); r.rc(); r.rc(); r.rc(); BS!(); BS!();
@@ -1070,6 +1074,14 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
     if let Some(v) = &hv {
         let n = |k: &str| v.iter().rev().find(|e| e.0 == k).and_then(|e| if let HVal::N(x) = e.1 { Some(x) } else { None });
         if let Some(cl) = n("CLAYER") { if let Some(i) = get(Some(cl)) { if gtype(&objs[i].1) == "LAYER" { hd.push(("$CLAYER", vec![("8", GV::S(name_of(&objs[i].1)))])); } } }
+        // màu, kiểu đường hiện hành; hệ toạ độ người dùng (UCS) hiện hành của mô hình và giấy
+        if let Some(x) = n("CECOLOR") { let t = n("CECOLOR#"); if x != 256.0 || t.is_some() { let mut q = vec![("62", GV::N(if t.is_some() { 7.0 } else { x }))]; if let Some(t) = t { q.push(("420", GV::N(t))); } hd.push(("$CECOLOR", q)); } }
+        if let Some(i) = get(n("CELTYPE")) { if gtype(&objs[i].1) == "LTYPE" { let nm = name_of(&objs[i].1); if !nm.is_empty() { hd.push(("$CELTYPE", vec![("6", GV::S(nm))])); } } }
+        for (k, nk, nv, np) in [("UCS", "$UCSNAME", "$UCSORTHOVIEW", ["$UCSORG", "$UCSXDIR", "$UCSYDIR"]), ("PUCS", "$PUCSNAME", "$PUCSORTHOVIEW", ["$PUCSORG", "$PUCSXDIR", "$PUCSYDIR"])] {
+            let Some((_, HVal::U(u))) = v.iter().find(|e| e.0 == k) else { continue }; let nm = get(Some(u.name)).filter(|&i| gtype(&objs[i].1) == "UCS").map(|i| name_of(&objs[i].1)).unwrap_or_default();
+            if (u.p == [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] && nm.is_empty()) || !u.p.iter().flatten().all(|x| ok(*x)) { continue; }
+            for (i, c) in np.iter().enumerate() { hd.push((c, vec![("10", GV::N(u.p[i][0])), ("20", GV::N(u.p[i][1])), ("30", GV::N(u.p[i][2]))])); } if !nm.is_empty() { hd.push((nk, vec![("2", GV::S(nm))])); } if u.v != 0 { hd.push((nv, vec![("70", GV::N(u.v as f64))])); }
+        }
         for (k, ty, hk2, c) in [("TEXTSTYLE", "STYLE", "$TEXTSTYLE", "7"), ("DIMSTYLE", "DIMSTYLE", "$DIMSTYLE", "2")] {
             if let Some(i) = get(n(k)) { if gtype(&objs[i].1) == ty { let nm = name_of(&objs[i].1); if !nm.is_empty() { hd.push((hk2, vec![(c, GV::S(nm))])); } } }
         }
@@ -1143,6 +1155,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
                     (50, GV::N(num(o, K::obl).to_degrees())), (71, GV::N(num(o, K::fl))), (42, GV::N(num(o, K::ph))), (3, GV::S(st(o, K::src))), (4, GV::S(st(o, K::desc)))];
                     for e in garr(o, K::eed).map(|a| a.as_slice()).unwrap_or(&[]) { let Val::O(e) = e else { continue }; if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("ACAD")) != Some(true) { continue; } if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(lit("ACAD")))); g.extend(eed_all(b, ver, cp, true)); } } // tên họ phông, đậm, nghiêng
                     tbl.push(("STYLE", g)); }
+                "UCS" => { let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } } if g.len() > 1 { tbl.push(("UCS", g)); } }
                 "VIEW" => {
                     let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } }
                     if g.len() > 1 { tbl.push(("VIEW", g)); }
@@ -1194,7 +1207,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
         }
     }
     // trường tự động, bảng: JSON (xem tbc.rs)
-    if objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_TABLE" | "FIELD" | "TABLESTYLE")) {
+    if objs.iter().any(|(_, o)| matches!(gtype(o), "ACAD_TABLE" | "FIELD" | "TABLESTYLE" | "DATALINK")) {
         use crate::{dwgw::V, tbc::{Ob, Tb, P}}; let st = |s: &U16| String::from_utf16_lossy(s);
         let pairs = |g: G| -> P { g.into_iter().map(|(c, v)| (c, match v { GV::N(x) => V::N(x), GV::S(s) | GV::I(s) => V::S(st(&s)) })).collect() };
         let mut obs: Vec<Ob> = Vec::new(); let mut seen: crate::fx::HashSet<u64> = Default::default(); let mut up: Vec<f64> = Vec::new();
@@ -1207,7 +1220,27 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
         let tabs: Vec<Tb> = objs.iter().filter(|(_, o)| gtype(o) == "ACAD_TABLE" && garr(o, K::g).is_some()).map(|(h, o)| { let mut g: G = Vec::new(); flat_s(o, &mut g, cp); Tb { h: *h as u64, g: pairs(g), new: ver >= 24 } }).collect();
         let sym = |k: char, h: u64| -> Option<String> { let h = h as f64; match k { 's' => st_name.get(&hk(h)).map(&st), 'l' => lt_name.get(&hk(h)).map(&st), 'b' => blk_name.get(&hk(h)).map(&st),
             'a' | 'i' => { let o = &objs[get(Some(h))?].1; let t = gtype(o); if t != if k == 'a' { "ATTDEF" } else { "ATTRIB" } { return None; } let t = st(&s16(gstr(o, K::tag)?, cp)); Some(if k == 'a' { t } else { format!("{:X}/{}", gnum(o, K::owner) as u64, t) }) } _ => None } };
-        let s = crate::tbc::finish(obs, tabs, &sym); if s.len() > 24 { out.key(K::tbj); out.str16(&lit(&s)); }
+        let s = crate::tbc::finish(obs, tabs, &sym); if s.len() > 30 { out.key(K::tbj); out.str16(&lit(&s)); }
+    }
+    // XRECORD, từ điển của phần mềm khác: JSON (xem xrk.rs)
+    {
+        use crate::{dwgw::V, xrk::{json, mine, Node}}; let st = |s: &U16| String::from_utf16_lossy(s); let mut own: Vec<(u64, u64)> = Vec::new(); let mut root = 0u64;
+        for (h, o) in misc.iter().copied() {
+            if gtype(o) != "DICTIONARY" { continue; } let ow = gnum(o, K::owner);
+            if ow == 0.0 { if root == 0 { root = *h as u64; } continue; }
+            let Some(i) = get(Some(ow)) else { continue }; let q = &objs[i].1; let t = gtype(q);
+            if !(matches!(t, "LAYER" | "BLOCK_HEADER") || matches!(gv(q, K::ent), Some(Val::B(true))) && !t.starts_with("VERTEX") && !matches!(t, "ATTRIB" | "SEQEND" | "BLOCK" | "ENDBLK")) { continue; }
+            if garr(o, K::names).is_some_and(|a| a.iter().any(|v| matches!(v, Val::S(s) if mine(&st(&s16(s, cp)))))) { own.push((ow as u64, *h as u64)); }
+        }
+        let node = |h: u64| -> Option<Node> {
+            let o = &objs[get(Some(h as f64))?].1; let owner = gnum(o, K::owner) as u64;
+            match gtype(o) {
+                "DICTIONARY" => Some(Node::Dict { owner, hard: gv(o, K::b).is_some(), items: match (garr(o, K::names), garr(o, K::items)) { (Some(a), Some(b)) => a.iter().zip(b).filter_map(|(a, b)| match (a, b) { (Val::S(t), Val::N(x)) => Some((st(&s16(t, cp)), *x as u64)), _ => None }).collect(), _ => vec![] } }),
+                "XRECORD" => Some(Node::Rec { owner, clone: gn(o, K::c).unwrap_or(1.0) as i32, g: match gv(o, K::data) { Some(Val::Bytes(b)) => xrec_g(b, ver, cp).into_iter().map(|(c, v)| (c, match v { GV::N(x) => V::N(x), GV::S(s) | GV::I(s) => V::S(st(&s)) })).collect(), _ => vec![] } }),
+                _ => None,
+            }
+        };
+        let s = json(&own, root, &node); if !s.is_empty() { out.key(K::xdj); out.str16(&s.encode_utf16().collect::<Vec<u16>>()); }
     }
     // XDATA của phần mềm khác trên đối tượng, layer, khối: (5, handle) rồi 1001 và các giá trị
     if app_name.values().any(|n| crate::mat::foreign(&String::from_utf16_lossy(n))) {
@@ -1322,6 +1355,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
                 HVal::N(x) => { out.u8(6); out.f64(*x); }
                 HVal::P(x, y) => { out.u8(14); out.f64(*x); out.f64(*y); }
                 HVal::S(s) => out.str16(&s16(s, cp)),
+                HVal::U(u) => { out.u8(14); out.f64(u.p[0][0]); out.f64(u.p[0][1]); }
             }
         }
     }

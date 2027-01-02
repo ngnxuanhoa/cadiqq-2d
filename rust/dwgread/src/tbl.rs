@@ -5,7 +5,7 @@ use crate::{Bits, Val, Str};
 use crate::dwgw::{V, BW, pf, vstr, ti32, enc_ansi};
 
 /// Loại đối tượng (không phải hình) đọc ở đây
-pub(crate) fn wanted(t: &str) -> bool { matches!(t, "FIELD" | "TABLECONTENT" | "TABLESTYLE" | "CELLSTYLEMAP") }
+pub(crate) fn wanted(t: &str) -> bool { matches!(t, "FIELD" | "TABLECONTENT" | "TABLESTYLE" | "CELLSTYLEMAP" | "DATALINK") }
 
 /// Một trường của cấu trúc: đọc thì lấy từ bit rồi thêm cặp mã, ghi thì lấy cặp mã kế tiếp rồi thêm bit
 pub(crate) trait Io {
@@ -26,8 +26,10 @@ pub(crate) trait Io {
     fn tail(&mut self);
     /// FIELD trước 2007: chữ thừa (mã 4)
     fn four(&mut self);
-    /// Liên kết dữ liệu (DATALINK) của ô: bỏ, coi như ô thường
-    fn link(&mut self);
+    /// Ô có liên kết dữ liệu không (mã 92: DXF ghi 1, DWG ghi 3)
+    fn linked(&mut self) -> bool;
+    /// Cờ của liên kết dữ liệu; DWG thêm 8 khi có dữ liệu kèm (chuỗi nối, ngày nguồn…), không có thì bỏ hẳn phần đó
+    fn extra(&mut self, c: i32) -> bool;
     /// Chỗ đặt nội dung đã tính sẵn của ô: bỏ, AutoCAD tính lại khi cần
     fn geo(&mut self);
     /// Chữ kèm số byte
@@ -49,8 +51,9 @@ fn value<I: Io>(d: &mut I) {
     if f & 1 == 0 { match t { 0 | 1 => { d.bl(91); } 2 => { d.bd(140); } 4 | 512 => d.sized(1), 8 => d.blob(0), 16 => d.blob(2), 32 => d.blob(3), 64 => { d.h(330, 4, 'e'); } _ => d.blob(0) } } else if !n { d.none(t); }
     if n { d.bl(94); d.t(300); d.t(302); d.l(304, "ACVALUE_END"); } else { d.tail(); }
 }
-fn datamap<I: Io>(d: &mut I) {
-    d.l(301, "CUSTOMDATA"); d.l(1, "DATAMAP_BEGIN"); let n = d.cnt(90);
+fn datamap<I: Io>(d: &mut I) { datamap_at(d, 301) }
+fn datamap_at<I: Io>(d: &mut I, c: i32) {
+    d.l(c, "CUSTOMDATA"); d.l(1, "DATAMAP_BEGIN"); let n = d.cnt(90);
     for _ in 0..n { if !d.ok() { return; } d.t(300); d.l(301, "DATAMAP_VALUE"); value(d); }
     d.l(309, "DATAMAP_END");
 }
@@ -91,7 +94,7 @@ pub(crate) fn content<I: Io>(d: &mut I) {
 }
 fn cell<I: Io>(d: &mut I) {
     d.l(300, "CELL"); d.l(1, "LINKEDTABLEDATACELL_BEGIN"); d.bl(90); d.t(300); d.bl(91); datamap(d);
-    d.link();
+    if d.linked() { d.h(340, 5, 'd'); d.bl(93); d.bl(94); d.bl(96); } // ô lấy dữ liệu từ liên kết: DATALINK, hàng, cột, cờ
     let n = d.cnt(95);
     for _ in 0..n {
         if !d.ok() { return; }
@@ -105,6 +108,12 @@ fn cell<I: Io>(d: &mut I) {
 }
 fn cell_style<I: Io>(d: &mut I) { d.l(300, "CELLSTYLE"); table_format_bare(d); d.l(1, "CELLSTYLE_BEGIN"); d.bl(90); d.bl(91); d.t(300); d.l(309, "CELLSTYLE_END"); }
 fn table_format_bare<I: Io>(d: &mut I) { table_format(d, "") }
+/// Liên kết dữ liệu (DATALINK): bộ nối ("AcExcel"), mô tả, chú giải, chuỗi nối (tệp!trang!vùng), tuỳ chọn, lần cập nhật cuối, trạng thái, các bảng đang dùng, dữ liệu riêng
+fn datalink<I: Io>(d: &mut I) {
+    d.l(100, "AcDbDataLink"); for c in [1, 300, 301, 302] { d.t(c); } let has = d.extra(90); d.bl(91); d.bl(92); for c in 170..178 { d.bs(c); } d.bl(93); d.t(304);
+    let k = d.cnt(94); for _ in 0..k { if !d.ok() { return; } d.h(330, 4, 'e'); } d.h(360, 3, 'x');
+    if has { datamap_at(d, 305); } else { d.l(305, "CUSTOMDATA"); d.l(1, "DATAMAP_BEGIN"); d.only(90, 0.0); d.l(309, "DATAMAP_END"); }
+}
 fn style_map<I: Io>(d: &mut I) { d.l(100, "AcDbCellStyleMap"); let n = d.cnt(90); for _ in 0..n { if !d.ok() { return; } cell_style(d); } }
 /// Kiểu bảng dạng cũ (đến 2007): ba kiểu hàng dữ liệu, tiêu đề, đầu cột
 fn old_style<I: Io>(d: &mut I) {
@@ -182,7 +191,8 @@ impl Io for Rd<'_, '_> {
     fn tail(&mut self) { self.push(94, Val::N(0.0)); for c in [300, 302] { self.push(c, Val::S(Str::A(Vec::new()))); } self.l(304, "ACVALUE_END"); }
     fn four(&mut self) { self.r.t(); }
     fn none(&mut self, _t: i32) {}
-    fn link(&mut self) { if self.r.bl() != 0 { (self.hs)(); for _ in 0..3 { self.r.bl(); } } self.push(92, Val::N(0.0)); }
+    fn extra(&mut self, c: i32) -> bool { let v = self.r.bl(); self.push(c, Val::N((v & !8) as f64)); v & 8 != 0 }
+    fn linked(&mut self) -> bool { let v = self.r.bl() != 0; self.push(92, Val::N(v as i32 as f64)); v }
     fn geo(&mut self) {
         if self.r.bl() != 0 { self.r.bl(); self.r.bd(); self.r.bd(); let k = self.r.bl(); (self.hs)(); if k != 0 { for _ in 0..10 { self.r.bd(); } self.r.bl(); } }
         self.push(91, Val::N(0.0));
@@ -201,7 +211,7 @@ impl Io for Rd<'_, '_> {
 }
 pub(crate) fn decode(r: &mut Bits, hs: &mut dyn FnMut() -> f64, ty: &str, ver: u32) -> Option<Vec<Val>> {
     let end = r.data_end(); let mut d = Rd { r, hs, g: Vec::new(), ver, bad: false };
-    match ty { "FIELD" => field(&mut d), "TABLECONTENT" => content(&mut d), "CELLSTYLEMAP" => style_map(&mut d), "ACAD_TABLE" => if ver >= 24 { new_table(&mut d) } else { old_table(&mut d) }, "TABLESTYLE" => if ver >= 24 { new_style(&mut d) } else { old_style(&mut d) }, _ => return None }
+    match ty { "FIELD" => field(&mut d), "TABLECONTENT" => content(&mut d), "CELLSTYLEMAP" => style_map(&mut d), "DATALINK" => datalink(&mut d), "ACAD_TABLE" => if ver >= 24 { new_table(&mut d) } else { old_table(&mut d) }, "TABLESTYLE" => if ver >= 24 { new_style(&mut d) } else { old_style(&mut d) }, _ => return None }
     if d.bad || d.r.pos > end { return None; } // đọc lệch: coi như không có
     Some(d.g)
 }
@@ -239,7 +249,11 @@ impl Io for Cu<'_> {
     }
     fn four(&mut self) { if self.peek() == 4 { self.i += 1; } if let Some((d, _)) = &mut self.w { d.t(""); } else if self.lean { self.o.push((4, V::S(String::new()))); } }
     fn none(&mut self, t: i32) { if let Some((d, h)) = &mut self.w { match t { 2 => d.bd(0.0), 64 => h.h(4, 0), _ => d.bl(0) } } else if self.lean { self.o.push(match t { 0 | 1 => (91, V::N(0.0)), 2 => (140, V::N(0.0)), 64 => (330, V::S("0".into())), 4 | 512 => (1, V::S(String::new())), _ => (92, V::N(0.0)) }); } }
-    fn link(&mut self) { let n = self.nx(92).map_or(0.0, pf); if n != 0.0 { self.i += 4; } if let Some((d, _)) = &mut self.w { d.bl(0); } else { self.o.push((92, V::N(0.0))); } }
+    fn extra(&mut self, c: i32) -> bool {
+        let v = ti32(self.num(c)) & !8; let k = self.p[self.i.min(self.p.len())..].windows(3).any(|x| x[0].0 == 305 && x[2].0 == 90 && pf(&x[2].1) > 0.0);
+        match &mut self.w { Some((d, _)) => { d.bl(v | (k as i32) << 3); k } None => true }
+    }
+    fn linked(&mut self) -> bool { let v = self.num(92) != 0.0; if let Some((d, _)) = &mut self.w { d.bl(if v { 3 } else { 0 }); } v }
     fn geo(&mut self) { while self.peek() != 309 && self.i < self.p.len() { self.i += 1; } if let Some((d, _)) = &mut self.w { d.bl(0); } else { self.o.push((91, V::N(0.0))); } }
     fn sized(&mut self, c: i32) {
         let s = self.s(c); let v = self.ver;
@@ -277,20 +291,21 @@ pub(crate) fn turn(p: &[(i32, V)], dxf: bool) -> Option<Vec<(i32, V)>> {
 pub(crate) fn norm(ty: &str, p: &[(i32, V)]) -> Option<Vec<(i32, V)>> {
     let p = join(p); let p = if ty == "FIELD" { turn(&p, true)? } else { p };
     let mut c = Cu { p: &p, i: 0, o: Vec::new(), w: None, ver: 15, bad: false, lean: false };
-    match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), "CELLSTYLEMAP" => style_map(&mut c), _ => return None }
+    match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), "CELLSTYLEMAP" => style_map(&mut c), "DATALINK" => datalink(&mut c), _ => return None }
     if c.bad { None } else { Some(c.o) }
 }
 /// Ghi cặp mã (handle là số thập lục phân) ra bit; false: cặp mã không đúng cấu trúc
 pub(crate) fn encode(ty: &str, p: &[(i32, V)], ver: u32, d: &mut BW, h: &mut BW) -> bool {
     let q = if ty == "FIELD" { match turn(p, true) { Some(q) => q, None => return false } } else { p.to_vec() };
     let mut c = Cu { p: &q, i: 0, o: Vec::new(), w: Some((d, h)), ver, bad: false, lean: false };
-    match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), "CELLSTYLEMAP" => style_map(&mut c), "TABLESTYLE" => if ver >= 24 { new_style(&mut c) } else { old_style(&mut c) }, _ => return false }
+    match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), "CELLSTYLEMAP" => style_map(&mut c), "DATALINK" => datalink(&mut c), "TABLESTYLE" => if ver >= 24 { new_style(&mut c) } else { old_style(&mut c) }, _ => return false }
     !c.bad
 }
 /// Cặp mã của DXF trước 2007 (giá trị chỉ còn kiểu và nội dung)
 pub(crate) fn lean(ty: &str, p: &[(i32, V)]) -> Option<Vec<(i32, V)>> {
     let p = if ty == "FIELD" { turn(p, true)? } else { p.to_vec() }; let mut c = Cu { p: &p, i: 0, o: Vec::new(), w: None, ver: 15, bad: false, lean: true };
-    match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), _ => return None } if c.bad { return None; } if ty == "FIELD" { turn(&c.o, false) } else { Some(c.o) }
+    match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), "DATALINK" => datalink(&mut c), _ => return None } if c.bad { return None; } if ty == "FIELD" { turn(&c.o, false) } else { Some(c.o) }
 }
 /// Giá trị có kiểu đứng riêng (ô của bảng dạng cũ)
 pub(crate) fn encode_value(p: &[(i32, V)], ver: u32, d: &mut BW, h: &mut BW) -> bool { let mut c = Cu { p, i: 0, o: Vec::new(), w: Some((d, h)), ver, bad: false, lean: false }; value(&mut c); !c.bad }
+

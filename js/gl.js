@@ -897,8 +897,8 @@
         const l = r[r.length - 1]; if (l && l[0] === s && l[1] + l[2] === start && (!s.run || (l[4] === Z && l[5] === sp))) l[2] += cnt; else r.push([s, start, cnt, null, Z, sp]);
       };
       const NF = doc.fillmode === 0, NFK = NF ? '|nf' : ''; // FILL tắt: mặt cắt ẩn, phần tô chỉ vẽ viền
-      const shown = (x) => (pen && pen.all ? !(NF && x.type === 'hatch' && !x.wipe) : visible(x)); // đối tượng gốc
-      const visible = (x) => { if (NF && x.type === 'hatch' && !x.wipe) return false; let v = vis.get(x.layer); if (v === undefined) { v = doc.isVisible(x); vis.set(x.layer, v); } return v; };
+      const shown = (x) => (pen && pen.all ? !x.hid && !(NF && x.type === 'hatch' && !x.wipe) : visible(x)); // đối tượng gốc
+      const visible = (x) => { if (x.hid || (NF && x.type === 'hatch' && !x.wipe)) return false; let v = vis.get(x.layer); if (v === undefined) { v = doc.isVisible(x); vis.set(x.layer, v); } return v; };
       // bảng tra nhiều tầng theo thuộc tính gốc (layer, màu, dạng đường, tỉ lệ, bề dày) → lô: khỏi ghép chuỗi khoá cho từng đối tượng.
       // Kết quả chỉ phụ thuộc các thuộc tính này và LK (trừ lúc sửa khối/REFEDIT: màu mờ theo từng đối tượng → đường thường)
       const sfast = new Map(); const lvl = (m, k) => { let n = m.get(k); if (n === undefined) { n = new Map(); m.set(k, n); } return n; };

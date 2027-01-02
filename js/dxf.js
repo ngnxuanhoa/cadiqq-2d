@@ -1577,7 +1577,7 @@
   }
   function r12Restore(doc, N) {
     const M = (k) => new Map((N[k] || []).map(([n, s]) => [s.toUpperCase(), n])), L = M('L'), B = M('B'), T = M('T'), g = (m, n) => m.get(String(n).toUpperCase()) || n;
-    for (const l of doc.layers) { l.name = g(L, l.name); l.lt = g(T, l.lt); } doc.curLayer = g(L, doc.curLayer);
+    for (const l of doc.layers) { l.name = g(L, l.name); l.lt = g(T, l.lt); } doc.curLayer = g(L, doc.curLayer); doc.curLt = g(T, doc.curLt);
     const ent = (e) => { if (e.layer) e.layer = g(L, e.layer); if (e.lt) e.lt = g(T, e.lt); if (e.type === 'insert' && e.name) e.name = g(B, e.name); for (const q of ['frz']) if (Array.isArray(e[q])) e[q] = e[q].map((n) => g(L, n)); };
     for (const list of [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.values(doc.blocks).map((b) => b.ents)]) for (const e of list) ent(e);
     for (const [s, n] of B) { const b = doc.blocks[s], u = n.toUpperCase(); if (b && !doc.blocks[u]) { delete doc.blocks[s]; b.name = n; doc.blocks[u] = b; } }
@@ -1587,7 +1587,7 @@
     const u8 = typeof input === 'string' ? null : (input instanceof Uint8Array ? input : new Uint8Array(input));
     const dwg = !!(u8 && CAD.DWG && CAD.DWG.isDwg(u8)); // DWG: đọc bằng bộ đọc riêng, cùng cấu trúc bản ghi với DXF
     const r = dwg ? CAD.DWG.parse(u8, prog, { ents }) : parse(input, prog, { ents });
-    const r12N = dwg ? null : r12Names(u8 ? new TextDecoder('latin1').decode(u8.subarray(0, 1 << 20)) : input); if (r12N && r12N.T) for (const [n, s] of r12N.T) if (r.ltypes[s] && !r.ltypes[n]) { r.ltypes[n] = r.ltypes[s]; delete r.ltypes[s]; }
+    const r12N = dwg ? null : r12Names(u8 ? new TextDecoder('latin1').decode(u8.subarray(0, 1 << 20)) : input); if (r12N && r12N.T) for (const [n, s] of r12N.T) if (r.ltypes[s] && !r.ltypes[n]) { r.ltypes[n] = r.ltypes[s]; delete r.ltypes[s]; } if (r12N && r12N.T) r.r12T = new Set(r12N.T.map((x) => x[1].toUpperCase()));
     trueNames(r); const named = !!(r.header && r.header.$PSTYLEMODE && pi(r.header.$PSTYLEMODE[290]) === 0); PSN = named ? r.psNames || {} : null;
     if (prog) prog(0.35, 'convert');
     const acisSrc = () => { // kho ACIS (chỉ dựng khi gặp REGION)
@@ -1611,7 +1611,7 @@
     doc.layers = []; KP = CAD.Keep.load(doc, r); // biến, thuộc tính tệp, vật liệu, kiểu hiển thị: giữ nguyên để ghi lại
     const layerByH = new Map(); for (const l of r.layers) if (l._h) { layerByH.set(l._h, l.name); delete l._h; }
     const vpOv = []; for (const l of r.layers) if (l.vpov) { vpOv.push({ name: l.name, ov: l.vpov }); delete l.vpov; } // ghi đè theo khung nhìn: gắn vào khung nhìn sau khi đọc layout
-    ctx.layerByH = layerByH; const TB = CAD.Tbl.read(r); let FX = CAD.Keep.xread(r); if (TB) { if (!FX) FX = { of: () => null, refs: new Set() }; for (const q of TB.refs) FX.refs.add(q); } const fx = (hh, e) => { const x = FX && FX.of(hh); if (x && e) e.xd = x; if (TB) CAD.Tbl.attach(TB, hh, e); }; // XDATA của phần mềm khác
+    ctx.layerByH = layerByH; const TB = CAD.Tbl.read(r); let FX = CAD.Keep.xread(r); if (TB) { if (!FX) FX = { of: () => null, refs: new Set() }; for (const q of TB.refs) FX.refs.add(q); } const XJ = CAD.Keep.xkread(r); if (XJ) { if (!FX) FX = { of: () => null, refs: new Set() }; for (const q of XJ.refs) FX.refs.add(q); } const fx = (hh, e) => { const x = FX && FX.of(hh); if (x && e) e.xd = x; if (XJ && e) { const k = XJ.of.get(hh); if (k) e.xk = k; } if (TB) CAD.Tbl.attach(TB, hh, e); }; // XDATA của phần mềm khác
     if (FX) { const by = new Map(r.layers.map((l) => [l.name, l])); for (const [hh, n] of layerByH) fx(hh, by.get(n)); }
     for (const l of r.layers) { if (l.ps) { if (named) l.pst = l.ps; delete l.ps; } if (l.mat) { const n = KP.mat.get(String(l.mat).trim().toUpperCase()); if (n) l.mat = n; else delete l.mat; } if (!doc.layer(l.name)) doc.layers.push(l); }
     if (!doc.layer('0')) doc.layers.unshift({ name: '0', color: 7, lt: 'CONTINUOUS', lw: -3, on: true, frozen: false, locked: false, plot: true });
@@ -1697,7 +1697,7 @@
     const ahead = (opts && opts.ahead) || null; // gửi dần đối tượng đã chuyển xong cho luồng chính
     if ((peek && peek.styles) || ahead) { const { ts } = textStyles(r.tblObjs || []); if (peek && peek.styles) peek.styles(ts); if (ahead) ahead.styles(ts); }
     if (peek && h.$TILEMODE && pi(h.$TILEMODE[70]) === 0) try { if (!peekPaper()) peek = null; } catch (err) { peek = null; }
-    const invM = [], ihm = new Map(), hide = (rec, L) => { const hh = handleOf(rec); let n = 0; for (const e of hiddenOf(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; e.id = doc.nextId++; if (hh && !n++) { ihm.set(hh, e); fx(hh, e); } L.push(e); } }; // đối tượng ẩn
+    const invM = [], ihm = new Map(), hide = (rec, L, A) => { const hh = handleOf(rec); let n = 0; for (const e of hiddenOf(rec, ctx)) { if (e.color === 'BYBLOCK') e.color = 7; { const p = A[A.length - 1]; e.zp = p ? p.id : 0; } e.id = doc.nextId++; if (hh && !n++) { ihm.set(hh, e); fx(hh, e); } L.push(e); } }; // đối tượng ẩn; zp: đối tượng đứng ngay trước nó trong thứ tự vẽ
     for (const rec of r.entities) {
       if (prog && (++ri & 0x3fff) === 0) prog(0.35 + 0.55 * ri / nrec, 'convert');
       if (onPaper(rec)) { paperRecs.push(rec); continue; }
@@ -1709,7 +1709,7 @@
         if (first && hh) { hmap.set(hh, e); first = false; if (FX) fx(hh, e); if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); }
         if (ahead) ahead.add(e);
       }
-      if (first) hide(rec, invM);
+      if (first) hide(rec, invM, doc.model);
     }
     // Không gian giấy → layout
     { const ms = r.layoutObjs.find((x) => x.tab !== -1 && /^MODEL$/i.test(x.name)), S = PS.from(ms); let q = plotOf(ms); if (!PS.blank(S) && S.w > 0 && S.h > 0 && !(S.dev === PS.NONE && S.t === 0 && !S.n)) q = Object.assign(q || {}, { plot: PS.strip(S) }); if (q) doc.msPlot = q; else delete doc.msPlot; }
@@ -1717,7 +1717,7 @@
     { const N = r.layoutObjs.filter((x) => x.tab === -1).map((x) => PS.from(x)).filter((S) => S && S.n); if (N.length) doc.pageSetups = N; else delete doc.pageSetups; } // thiết lập trang có tên
     const makeLayout = (recs, name, size, lo) => {
       const ents = [], inv = [];
-      for (const rec of recs) { let first = true; const hh = handleOf(rec); for (const e of convert(rec, ctx, true)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(hh, e); first = false; if (FX) fx(hh, e); if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } if (first) hide(rec, inv); }
+      for (const rec of recs) { let first = true; const hh = handleOf(rec); for (const e of convert(rec, ctx, true)) { if (e.color === 'BYBLOCK') e.color = 7; if (e.type === 'pline' && e.pts.length < 2) continue; ents.push(e); if (first && hh) { hmap.set(hh, e); first = false; if (FX) fx(hh, e); if (nCons && rec.type === 'LWPOLYLINE') noteVid(rec, e); } } if (first) hide(rec, inv, ents); }
       if (!ents.length && !inv.length) return;
       let W = size && size.w, H = size && size.h;
       if (!(W > 0 && H > 0)) { let b = G.bboxEmpty(); for (const e of ents) b = G.bboxUnion(b, E.bbox(e, doc)); W = G.bboxValid(b) ? b.maxx : 420; H = G.bboxValid(b) ? b.maxy : 297; }
@@ -1809,7 +1809,7 @@
     if (r12N) r12Restore(doc, r12N);
     E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); joinCols(doc, ctx); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
-    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh)) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, ihm.size ? { get: (h) => hmap.get(h) || ihm.get(h) } : hmap, layerByH, r.blockRecords); } if (TB) CAD.Tbl.done(TB, doc);
+    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh) || (XJ && XJ.of.has(hh))) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, ihm.size ? { get: (h) => hmap.get(h) || ihm.get(h) } : hmap, layerByH, r.blockRecords); } if (TB) CAD.Tbl.done(TB, doc); if (XJ) CAD.Keep.xkdone(doc, XJ, r);
     CAD.Keep.Inv.put(doc, doc, invM); for (const o of [...doc.layouts, ...Object.values(doc.blocks)]) if (o._ivl) { const L = o._ivl; delete o._ivl; CAD.Keep.Inv.put(doc, o, L); }
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
     const used = CAD.Blocks.keepNames(doc);
@@ -1870,6 +1870,10 @@
     w(9, '$LTSCALE'); w(40, doc.ltscale); w(9, '$ATTMODE'); w(70, doc.attMode === 'OFF' ? 0 : doc.attMode === 'ON' ? 2 : 1); w(9, '$FILLMODE'); w(70, doc.fillmode === 0 ? 0 : 1); w(9, '$SPLFRAME'); w(70, doc.splframe ? 1 : 0); w(9, '$MIRRTEXT'); w(70, doc.mirrtext ? 1 : 0);
     w(9, '$TEXTSIZE'); w(40, doc.textH);
     w(9, '$CLAYER'); w(8, lyr(doc.curLayer));
+    const KU = (doc.keep && doc.keep.ucs) || {}, UL = KU.l || [], clt = String(doc.curLt || 'BYLAYER').toUpperCase(), cc = doc.curColor;
+    w(9, '$CELTYPE'); w(6, clt === 'BYLAYER' || clt === 'BYBLOCK' ? clt : ltn(clt)); w(9, '$CECOLOR'); wi(62, cc === 'BYBLOCK' ? 0 : Number.isInteger(cc) ? cc : typeof cc === 'string' && cc[0] === '#' ? CAD.Keep.aciNear(cc) : 256);
+    const wu = (a, b, c, q) => { const u = CAD.Keep.ucs9(q.c); [a, b, c].forEach((k, i) => { if (typeof k === 'string') w(9, k); for (let j = 0; j < 3; j++) w((typeof k === 'string' ? 10 : k) + 10 * j, u[3 * i + j]); }); };
+    for (const [k, p] of [['c', '$UCS'], ['p', '$PUCS']]) if (KU[k]) { w(9, p + 'NAME'); w(2, KU[k].n ? r12n(KU[k].n) : ''); wu(p + 'ORG', p + 'XDIR', p + 'YDIR', KU[k]); }
     { const SY = doc.syms, ok = (n, L) => n && (L || []).some((x) => x.n.toUpperCase() === String(n).toUpperCase()) && String(n).toUpperCase() !== 'STANDARD';
       w(9, '$TEXTSTYLE'); w(7, SY && ok(SY.cts, SY.ts) ? r12n(SY.cts) : 'STANDARD'); w(9, '$DIMSTYLE'); w(2, SY && ok(SY.cds, SY.ds) ? r12n(SY.cds) : 'STANDARD'); }
     w(9, '$DIMSCALE'); w(40, doc.dimStyle.dimscale);
@@ -1890,6 +1894,7 @@
     const usedLt = new Set(['CONTINUOUS']);
     doc.layers.forEach((l) => usedLt.add((l.lt || 'CONTINUOUS').toUpperCase()));
     doc.allEntities().forEach((e) => { if (e.lt && e.lt !== 'BYLAYER') usedLt.add(e.lt.toUpperCase()); });
+    if (clt !== 'BYLAYER' && clt !== 'BYBLOCK') usedLt.add(clt);
     w(0, 'TABLE'); w(2, 'VPORT'); wi(70, 1);
     w(0, 'VPORT'); w(2, '*ACTIVE'); wi(70, 0); w(10, 0); w(20, 0); w(11, 1); w(21, 1);
     const vc = hasExt ? { x: (ext.minx + ext.maxx) / 2, y: (ext.miny + ext.maxy) / 2 } : { x: 0, y: 0 };
@@ -1927,7 +1932,7 @@
     for (const t of r12ts) { w(0, 'STYLE'); w(2, t.std ? 'STANDARD' : r12n(t.n)); wi(70, (t.fl || 0) & 4); w(40, +t.h || 0); w(41, +t.wf || 1); w(50, CAD.E.ob360(+t.ob || 0)); wi(71, t.gen || 0); w(42, +t.h || 2.5); w(3, t.std ? 'txt' : esc(t.f || 'txt')); w(4, esc(t.b || '')); }
     w(0, 'ENDTAB');
     { const V = (doc.views || []).filter((v) => v.n); w(0, 'TABLE'); w(2, 'VIEW'); wi(70, V.length); for (const v of V) { w(0, 'VIEW'); w(2, r12n(v.n)); wi(70, v.ps ? 1 : 0); for (const [c, x] of CAD.Views.codes(v)) if (c === 71) wi(c, x); else if (c < 72) w(c, x); } w(0, 'ENDTAB'); }
-    w(0, 'TABLE'); w(2, 'UCS'); wi(70, 0); w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'UCS'); wi(70, UL.length); for (const q of UL) { w(0, 'UCS'); w(2, r12n(q.n)); wi(70, 0); wu(10, 11, 12, q); } w(0, 'ENDTAB');
     for (const L of [doc.model, ...(PL ? [PL.ents] : []), ...Object.values(doc.blocks).map((b) => b.ents || [])]) for (const e of L) if (e.xd) for (const [n] of e.xd) xapp.add(r12n(n).toUpperCase());
     w(0, 'TABLE'); w(2, 'APPID'); wi(70, 2 + xapp.size); for (const n of ['ACAD', 'CADIQQ', ...xapp]) { w(0, 'APPID'); w(2, n); wi(70, 0); } w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'DIMSTYLE'); wi(70, r12ds.length);

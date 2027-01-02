@@ -137,6 +137,31 @@ fn table_json(pairs: &[Pair], tabs: &[(String, usize, usize)], obs: &[Rec], dic:
     let t = tabs.iter().map(|(h, s, e)| { let g = &pairs[*s..*e]; let x = g.iter().position(|x| x.0 == 1001).unwrap_or(g.len()); Tb { h: hx(h), g: cv(&g[..x]), new: false } }).collect(); crate::tbc::finish(out, t, &sym)
 }
 
+/// Từ điển, XRECORD của phần mềm khác → JSON (xem xrk.rs)
+fn xrec_json(pairs: &[Pair], dic: &[Rec], root: u64, ents: &[Rec], blocks: &[(String, String, f64, f64, Vec<Rec>)], brs: &[(String, String)], layers: &[u64]) -> String {
+    use crate::{dwgw::V, xrk::{is_h, json, mine, Node}}; let hx = |s: &str| u64::from_str_radix(tr(s), 16).unwrap_or(0);
+    let head = |g: &[Pair]| { let (mut h, mut o, mut sk) = (0, 0, false); for &(c, v) in g { if c == 102 { sk = tr(v).starts_with('{'); } else if sk { continue; } else if c == 5 && h == 0 { h = hx(v); } else if c == 330 { o = hx(v); break; } else if c == 100 { break; } } (h, o) };
+    let mut ix: HashMap<u64, (u64, &Rec)> = HashMap::new(); let mut cand = Vec::new();
+    for r in dic { let g = &pairs[r.s..r.e]; let (h, o) = head(g); ix.insert(h, (o, r)); if h != root && r.ty == "DICTIONARY" && g.iter().any(|x| x.0 == 3 && mine(x.1)) { cand.push((o, h)); } }
+    let mut own: Vec<(u64, u64)> = Vec::new();
+    if !cand.is_empty() {
+        let want: std::collections::HashSet<u64> = cand.iter().map(|x| x.0).collect(); let mut ok: std::collections::HashSet<u64> = layers.iter().copied().chain(brs.iter().map(|b| hx(&b.0))).collect();
+        for r in blocks.iter().flat_map(|b| b.4.iter()).chain(ents.iter()) { if let Some(h) = gv(&pairs[r.s..r.e], 5) { let h = hx(h); if want.contains(&h) { ok.insert(h); } } }
+        own = cand.into_iter().filter(|x| ok.contains(&x.0)).collect();
+    }
+    let node = |h: u64| -> Option<Node> {
+        let &(owner, r) = ix.get(&h)?; let g = &pairs[r.s..r.e]; let a = g.iter().position(|x| x.0 == 100).map_or(g.len(), |i| i + 1); let g = &g[a..]; let g = &g[..g.iter().position(|x| x.0 == 1001).unwrap_or(g.len())];
+        if r.ty == "DICTIONARY" {
+            let mut items = Vec::new(); let (mut n, mut hard) = (None, false);
+            for &(c, v) in g { match c { 3 => n = Some(v), 350 | 360 => if let Some(n) = n.take() { items.push((n.to_string(), hx(v))); if c == 360 { hard = true; } }, 280 => if tr(v) == "1" { hard = true; }, _ => {} } }
+            return Some(Node::Dict { owner, hard, items });
+        }
+        let (clone, g) = match g.first() { Some(x) if x.0 == 280 => (parse_int(tr(x.1)).unwrap_or(1) as i32, &g[1..]), _ => (1, g) };
+        Some(Node::Rec { owner, clone, g: g.iter().map(|&(c, v)| (c, if is_h(c) { V::S(format!("{:X}", hx(v))) } else if (160..170).contains(&c) { V::S(tr(v).to_string()) } else if numeric(c) { V::N(parse_float(v)) } else { V::S(v.to_string()) })).collect() })
+    };
+    json(&own, root, &node)
+}
+
 /// Đối tượng LAYOUT (như readObjects của JS)
 struct Lo { name: String, tab: f64, w: f64, h: f64, rot: f64, br: String, ps: [f64; 23], ctb: String, ss: [String; 4], ns: [f64; 8] }
 struct Layer { name: String, color: Result<f64, String>, lt: String, lw: f64, on: bool, frozen: bool, locked: bool, plot: bool, h: Option<String>, xd: Option<String>, tr: Option<f64>, ps: Option<String>, mat: Option<String> }
@@ -217,7 +242,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     let mut mvs: Vec<Rec> = Vec::new(); let mut inf = Vec::new(); // vật liệu, kiểu hiển thị; thuộc tính tệp đời 2000
     let mut tbl_recs: Vec<Rec> = Vec::new(); let mut grp_dicts: Vec<Rec> = Vec::new(); let mut grp_h: std::collections::HashSet<String> = std::collections::HashSet::new(); // STYLE, DIMSTYLE, GROUP + từ điển nhóm
 
-    let mut tabs: Vec<(String, usize, usize)> = Vec::new(); let mut tobs: Vec<Rec> = Vec::new(); let mut tdic: Vec<Rec> = Vec::new(); // bảng trên bản vẽ; trường, kiểu bảng, nội dung bảng; từ điển, XRECORD có thể dẫn tới chúng
+    let mut tabs: Vec<(String, usize, usize)> = Vec::new(); let mut tobs: Vec<Rec> = Vec::new(); let mut tdic: Vec<Rec> = Vec::new(); let mut root_d = 0u64; // bảng trên bản vẽ; trường, kiểu bảng, nội dung bảng; từ điển, XRECORD có thể dẫn tới chúng
     fn read_entities<'a>(p: &mut P<'a>, end: &str, tabs: &mut Vec<(String, usize, usize)>) -> Vec<Rec<'a>> {
         let mut list = Vec::new();
         while p.more() {
@@ -267,7 +292,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                     if r.ty == "ENDSEC" { break; }
                     if r.ty == "APPID" { apps = apps || gv(p.g(&r), 2).is_some_and(crate::mat::foreign); }
                     if (r.ty == "LAYER" || r.ty == "BLOCK_RECORD") && p.g(&r).iter().any(|x| x.0 == 1001) { xd_tab.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
-                    if r.ty == "STYLE" || r.ty == "DIMSTYLE" || r.ty == "VIEW" { tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
+                    if r.ty == "STYLE" || r.ty == "DIMSTYLE" || r.ty == "VIEW" || r.ty == "UCS" { tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     if r.ty == "BLOCK_RECORD" {
                         let (mut hh, mut nm2, mut app, mut rep, mut tn) = (String::new(), String::new(), String::new(), String::new(), String::new());
                         let mut un = 0u32; // đơn vị của khối
@@ -345,7 +370,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                             else { false };
                         if keep { dyn_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "RASTERVARIABLES" { if let Some(f) = gv(p.g(&r), 70) { header.push(("$IMAGEFRAME_", vec![(70, f)])); } }
-                        if crate::tbl::wanted(t) { tobs.push(r.clone()); } else if matches!(t, "DICTIONARY" | "XRECORD") { tdic.push(r.clone()); }
+                        if crate::tbl::wanted(t) { tobs.push(r.clone()); } else if matches!(t, "DICTIONARY" | "XRECORD") { if root_d == 0 && t == "DICTIONARY" { root_d = gv(p.g(&r), 5).map_or(0, |h| u64::from_str_radix(tr(h), 16).unwrap_or(0)); } tdic.push(r.clone()); }
                         if t == "MATERIAL" || t == "VISUALSTYLE" { mvs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         if t == "GROUP" || t == "MLEADERSTYLE" || t == "IMAGEDEF" || t == "PDFDEFINITION" || t == "SORTENTSTABLE" || t == "BREAKDATA" { if let Some(h) = gv(p.g(&r), 5) { grp_h.insert(tr(h).to_uppercase()); } tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                         else if t == "DICTIONARY" && p.g(&r).iter().any(|x| x.0 == 350 || x.0 == 360) { grp_dicts.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
@@ -531,7 +556,8 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     if !grp_h.is_empty() { for d in grp_dicts { if pairs[d.s..d.e].iter().any(|x| (x.0 == 350 || x.0 == 360) && grp_h.contains(&tr(x.1).to_uppercase())) { tbl_recs.push(d); } } }
     for r in mvs { tbl_recs.push(r); }
     if !tbl_recs.is_empty() { w.out.key(K::tblObjs); w.list(&tbl_recs); }
-    if !tabs.is_empty() || !tobs.is_empty() { let s = table_json(&pairs, &tabs, &tobs, &tdic, &blocks, &entities, &tbl_recs, &lt_h, &block_records); if s.len() > 24 { w.out.key(K::tbj); w.out.str16(&s.encode_utf16().collect::<Vec<u16>>()); } }
+    if !tabs.is_empty() || !tobs.is_empty() { let s = table_json(&pairs, &tabs, &tobs, &tdic, &blocks, &entities, &tbl_recs, &lt_h, &block_records); if s.len() > 30 { w.out.key(K::tbj); w.out.str16(&s.encode_utf16().collect::<Vec<u16>>()); } }
+    if !tdic.is_empty() { let lh: Vec<u64> = layers.iter().filter_map(|l| u64::from_str_radix(l.h.as_deref()?, 16).ok()).collect(); let s = xrec_json(&pairs, &tdic, root_d, &entities, &blocks, &block_records, &lh); if !s.is_empty() { w.out.key(K::xdj); w.out.str16(&s.encode_utf16().collect::<Vec<u16>>()); } }
     if apps { // XDATA của phần mềm khác: (5, handle) rồi 1001 và các giá trị
         let mut l = Vec::new(); for r in xd_tab.iter().chain(blocks.iter().flat_map(|b| b.4.iter())).chain(entities.iter()) { xd_of(&pairs, r, &mut l); }
         if !l.is_empty() { w.out.key(K::fxd); w.list(&l); }

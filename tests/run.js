@@ -2403,7 +2403,7 @@ console.log('— BỘ ĐỌC DWG VIẾT BẰNG RUST (WebAssembly): kết quả p
     ok(b && b.dwg.engine === 'rs', name + ': đọc bằng Rust' + (err ? ' (' + err + ')' : ''));
     if (b) { // phần chỉ bộ đọc Rust có: bảng kiểu/nhóm thô, tên kiểu hiện hành, tên kiểu của kích thước
       delete b.tblObjs; delete b.header.$TEXTSTYLE; delete b.header.$DIMSTYLE; delete b.header.$INSBASE; delete b.header.$CMLEADERSTYLE; delete b.header.$MEASUREMENT; delete b.dwg.hv.INSBASE; delete b.dwg.hv.PSTYLEMODE; delete b.dwg.hv.CEPSNTYPE; delete b.xrefs;
-      delete b.tbj; delete b.fxd; // XDATA của phần mềm khác: chỉ bản Rust đọc (kiểm ở khối 1.6.147)
+      delete b.tbj; delete b.fxd; delete b.xdj; for (const k of Object.keys(b.header)) if (/^\$P?UCS|^\$CE(LTYPE|COLOR)$/.test(k)) delete b.header[k]; for (const k of ['UCS', 'PUCS', 'CECOLOR', 'CECOLOR#']) delete b.dwg.hv[k]; // XDATA của phần mềm khác: chỉ bản Rust đọc (kiểm ở khối 1.6.147)
       for (const k of [...Object.keys(CAD.Keep.HV), 'LIMMIN', 'LIMMAX', 'PROJECTNAME', 'HYPERLINKBASE']) { delete b.header['$' + k]; delete b.dwg.hv[k]; } for (const [, k] of CAD.Keep.INFO) delete b.header[k]; for (const k of ['$LASTSAVEDBY', '$CUSTOMPROPERTYTAG', '$CUSTOMPROPERTY']) delete b.header[k];
       for (const L of [b.entities, ...Object.values(b.blocks).map((x) => x.entities)]) for (const r of L) if (r.type === 'DIMENSION' || r.type === 'LEADER') r.g = r.g.filter((x) => x[0] !== 3); else if (r.type === 'VIEWPORT') r.g = r.g.filter((x) => x[0] !== 348);
     }
@@ -7317,7 +7317,7 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     const hv = [['LUNITS', 70, 4], ['LUPREC', 70, 3], ['MEASUREMENT', 70, 0], ['LIMMAX', 10, 12, 9], ['FILLETRAD', 40, 7.5], ['PDMODE', 70, 35], ['USERR3', 40, 1.25], ['ANGBASE', 50, 90], ['CELWEIGHT', 370, 50], ['LWDISPLAY', 290, 1], ['ENDCAPS', 280, 1], ['JOINSTYLE', 280, 2], ['DIMASSOC', 280, 1], ['PROJECTNAME', 1, 'Dự án'], ['TDUCREATE', 40, 2461000.25], ['TDINDWG', 40, 1.5]];
     d.keep = { hv, mat: [{ n: 'Gỗ sồi', g: go }] }; K.setInfo(d, { title: 'Mặt bằng', author: ' A ', comments: 'dòng 1\r\ndòng 2', link: 'http://x', rev: '', cust: [['Mã', '07'], ['', 'bỏ'], ['mã', 'trùng'], ['Khách', 'B']] });
     ok(d.keep.info.author === 'A' && !('rev' in d.keep.info) && d.keep.info.cust.length === 2, 'DWGPROPS: bỏ mục trống, tên trùng');
-    const key = (q) => JSON.stringify((q.keep.hv || []).map((x) => x.map((y) => (typeof y === 'number' ? +y.toFixed(6) : y))).sort()), want = (v) => key({ keep: { hv: hv.filter((x) => v !== 15 || !['DIMASSOC', 'PROJECTNAME'].includes(x[0])) } });
+    const key = (q) => JSON.stringify([...(q.keep.hv || []), ...(q.curLw > 0 ? [['CELWEIGHT', 370, Math.round(q.curLw * 100)]] : [])].map((x) => x.map((y) => (typeof y === 'number' ? +y.toFixed(6) : y))).sort()), want = (v) => key({ keep: { hv: hv.filter((x) => v !== 15 || !['DIMASSOC', 'PROJECTNAME'].includes(x[0])) } });
     const inf = (q) => JSON.stringify(Object.entries(q.keep.info || {}).sort()), chk = (q, v, n) => {
       ok(key(q) === (v === 15 && q.keep.hv.some((x) => x[0] === 'DIMASSOC') ? key({ keep: { hv } }) : want(v)), `${n}: giữ ${hv.length} thiết lập ${key(q) === want(v) ? '' : key(q)}`); ok(inf(q) === inf(d), `${n}: giữ thuộc tính tệp ${inf(q) === inf(d) ? '' : inf(q)}`);
       const M = (q.keep.mat || [])[0], g = M && Object.fromEntries(M.g.filter((x) => x[0] !== 90 && x[0] !== 43)); ok(q.keep.mat && q.keep.mat.length === 1 && M.n === 'Gỗ sồi' && g[40] === 0.5 && g[42] === 0.25 && g[3] === 'go.jpg' && g[44] === 0.75 && g[145] === 1.5 && M.g.find((x) => x[0] === 90)[1] === -1023410167 && (v < 21 || (g[148] === 0.25 && g[468] === 0.5 && M.g.filter((x) => x[0] === 90)[1][1] === 2)), `${n}: giữ vật liệu`);
@@ -7426,6 +7426,50 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
     { const q = make(), s0 = CAD.DXF.save(q, {}); ok(!('_inv' in q) && q.model.length === 2 && q.blocks.K.ents.length === 1 && s0 === CAD.DXF.save(q, {}), 'lưu không làm đổi bản vẽ'); const u = CAD.Blocks.usedNames(q); ok(u.has('CHI_AN'), 'PURGE không xoá khối mà đối tượng ẩn đang dùng');
       ok(CAD.Syms.layerUsed(q, 'Ẩn') && !CAD.Syms.layerUsed(q, 'khác'), 'layer chỉ có đối tượng ẩn vẫn là đang dùng'); q.layouts[0].ents.push({ type: 'vport', frz: ['Ẩn'], id: 99, layer: '0' }); CAD.Syms.renameLayer(q, q.layer('Hiện'), 'Mới'); CAD.Syms.renameLayer(q, q.layer('Ẩn'), 'Ẩn 2');
       ok(q.model.every((e) => e.layer === 'Mới') && q.blocks.K.ents[0].layer === 'Mới' && q.layouts[0].ents[0].layer === 'Mới' && L(q.keep).every((e) => e.layer === 'Ẩn 2') && L(q.blocks.K)[0].layer === 'Ẩn 2' && q.layouts[0].ents[1].frz[0] === 'Ẩn 2', 'đổi tên layer: mô hình, layout, khối, đối tượng ẩn, khung nhìn'); }
+  }
+  // 1.6.150: HIDEOBJECTS, ISOLATEOBJECTS, UNISOLATEOBJECTS; giữ XRECORD, liên kết dữ liệu, UCS, màu, kiểu đường hiện hành
+  {
+    console.log('— 1.6.150: ẩn, cô lập đối tượng');
+    const P = (x, y) => ({ x, y }), enc = (s) => new TextEncoder().encode(s), load = (b) => { const q = new CAD.Doc(); ctx.CAD.curDoc = q; CAD.DXF.load(q, b); return q; }, S = JSON.stringify, B0 = { layer: '0', color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }, INV = CAD.Keep.Inv, I = CAD.Keep.Iso;
+    const ln = (x) => ({ type: 'line', p1: P(x, 0), p2: P(x, 5), ...B0 }), xs = (L) => L.map((e) => (e.type === 'line' ? e.p1.x : e.type[0])).join(' '), vis = (d) => xs(d.entities.filter((e) => d.isVisible(e)));
+    const mk = () => { const d = new CAD.Doc(); ctx.CAD.curDoc = d; for (let i = 1; i <= 5; i++) d.add(ln(i * 10)); return d; }, keep0 = CAD.vars.isoKeep;
+    try {
+      CAD.vars.isoKeep = 0; const d = mk(), all = xs(d.model), ids = d.model.map((e) => e.id);
+      run(d, 'HIDEOBJECTS', [], [ids[1], ids[4]]); ok(vis(d) === '10 30 40' && xs(d.model) === all && I.count(d).here === 2, 'ẩn hai đối tượng: ' + vis(d));
+      ok(d.extents(true).maxx === 40 && !d.isEditable(d.get(ids[1])), 'khung bao không tính đối tượng ẩn, không sửa được');
+      d.undo(); ok(vis(d) === all && !d.anyHid(), 'hoàn tác: hiện lại'); d.redo(); ok(vis(d) === '10 30 40', 'làm lại: ẩn lại');
+      run(d, 'ISOLATEOBJECTS', [], [ids[2]]); ok(vis(d) === '30', 'cô lập'); run(d, 'UNISOLATEOBJECTS', []); ok(vis(d) === all && I.count(d).all === 0 && !d.model.some((e) => 'hid' in e), 'hiện lại tất cả'); d.undo(); ok(vis(d) === '30', 'hoàn tác hiện lại');
+      { const q = load(CAD.DWG.write(d, {})); ok(vis(q) === all && I.count(q).all === 0, 'OBJECTISOLATIONMODE 0: lưu DWG, mở lại thì hiện'); }
+      run(d, 'OBJECTISOLATIONMODE', [1]); ok(d.model.filter((e) => e.hid === 2).length === 4, 'đổi chế độ áp cho đối tượng đang ẩn');
+      const s0 = CAD.DXF.save(d, {}); ok(s0 === CAD.DXF.save(d, {}) && xs(d.model) === all, 'lưu không làm đổi bản vẽ');
+      for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032', 'R12', 'R2000', 'R2007', 'R2018']) {
+        const q = load(v[0] === 'A' ? CAD.DWG.write(d, { version: v }) : enc(CAD.DXF.save(d, { version: v }))); const a = vis(q), c = I.count(q);
+        run(q, 'UNISOLATEOBJECTS', []); const b = xs(q.model); q.undo(); const u = vis(q) + '|' + I.count(q).all; q.redo(); ok(a === '30' && c.here === 4 && b === all && u === '30|4' && xs(q.model) === all && !q.model.some((e) => 'zp' in e) && new Set(q.model.map((e) => e.id)).size === 5, `${v}: vẫn ẩn, hiện lại đúng thứ tự vẽ: ${a} → ${b} (${c.here}) ${u}`);
+      }
+      { const q = new CAD.Doc(); q.load(JSON.parse(S(d.state()))); ok(CAD.DXF.save(q, {}) === s0, 'lưu từ bản chụp trùng từng byte'); }
+      { const q = mk(); q.layouts.push({ name: 'Giấy', paper: 'A4', orient: 'L', w: 297, h: 210, ents: [Object.assign(ln(7), { id: q.nextId++ }), Object.assign(ln(8), { id: q.nextId++ })] }); const L = q.layouts[q.layouts.length - 1]; L.ents[0].hid = 2; const r = load(CAD.DWG.write(q, {})), R = r.layouts.find((l) => l.name === 'Giấy'); ok(xs(R.ents.filter((e) => e.type === 'line')) === '8' && JSON.parse(R.inv)[0].p1.x === 7, 'ẩn trong layout'); ok(I.count(r).here === 0 && I.count(r).all === 1, 'đếm riêng theo không gian'); }
+    } finally { CAD.vars.isoKeep = keep0; }
+    // XRECORD và từ điển riêng, liên kết dữ liệu, UCS, màu, kiểu đường, bề dày hiện hành
+    {
+      const VS = ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032', 'R2000', 'R2004', 'R2007', 'R2010', 'R2013', 'R2018'], out = (d, v) => { ctx.CAD.curDoc = d; return v[0] === 'A' ? CAD.DWG.write(d, { version: v }) : enc(CAD.DXF.save(d, { version: v })); };
+      const d = mk(), D = (i, n, L) => S([[n, { i, d: L }]]), R = (i, g, c) => (c ? { i, g, c } : { i, g }), g1 = [1, 'Ống Ø20 — số 1', 40, 1.25, 70, -3, 90, 70000, 10, 1, 20, 2, 30, 3, 290, 1, 1000, 'x'], strip = (s) => (s ? S(JSON.parse(s), (k, v) => (k === 'i' || (k === 'k' && !v.length) ? undefined : v)) : '');
+      d.keep = { xr: D('F0', 'CONGTY_X', [['CAI_DAT', R('F1', [1, 'gốc'])]]), xh: {} }; d.model[0].xk = D('F2', 'PM_RIENG', [['A', R('F3', g1, 2)], ['B', { i: 'F4', d: [['C', R('F5', [62, 3])]] }]]); d.layers[0].xk = D('F6', 'PM_LAYER', [['Z', R('F7', [3, 'lớp'])]]);
+      d.keep.xh.F9 = ['e', d.model[3].id]; d.model[1].xk = D('F8', 'PM_TRO', [['T', R('FA', [330, 'F9'])]]);
+      for (const v of VS) {
+        const q = load(out(d, v)), to = q.model[1].xk && JSON.parse(q.model[1].xk)[0][1].d[0][1].g[1], at = q.keep.xh && q.keep.xh[to];
+        ok(strip(q.model[0].xk) === strip(d.model[0].xk) && strip(q.layers[0].xk) === strip(d.layers[0].xk) && strip(q.keep.xr) === strip(d.keep.xr) && at && at[0] === 'e' && at[1] === q.model[3].id, `${v}: XRECORD qua lưu, mở: ${strip(q.model[0].xk).slice(0, 80)} → ${S(at)}`);
+      }
+      { const q = load(out(d, 'AC1032')); q.removeMany ? q.removeMany([q.model[3].id]) : q.model.splice(3, 1); q.rebuildIndex && q.rebuildIndex(); const r = load(out(q, 'AC1032')); ok(JSON.parse(r.model[1].xk)[0][1].d[0][1].g[1] === '0', 'đối tượng được trỏ tới đã xoá: mã trỏ thành 0'); }
+      ok(!/PM_RIENG/.test(CAD.DXF.save(d, { version: 'R12' })), 'DXF R12 không có chỗ cho XRECORD');
+      const K = d.keep; K.lks = [{ n: 'Bảng giá', o: [100, 'AcDbDataLink', 1, 'AcExcel', 300, 'Số liệu', 301, 'D:\\Du an\\gia.xlsx!Sheet1!A1:C5', 302, '', 90, 2, 91, 1179649, 92, 1, 170, 2026, 171, 11, 172, 21, 173, 22, 174, 21, 175, 55, 176, 0, 177, 1, 93, 0, 304, '', 94, 0, 360, '0', 305, 'CUSTOMDATA', 1, 'DATAMAP_BEGIN', 90, 1, 300, 'ACEXCEL_UPDATEOPTIONS', 301, 'DATAMAP_VALUE', 93, 2, 90, 1, 91, 1835009, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END', 309, 'DATAMAP_END'] }];
+      for (const v of VS) { const q = load(out(d, v)), L = q.keep.lks || [], o = (L[0] || {}).o || []; ok(L.length === 1 && L[0].n === 'Bảng giá' && o[o.indexOf(301) + 1] === K.lks[0].o[7] && o.includes('AcExcel') && o.includes('ACEXCEL_UPDATEOPTIONS') && o.includes(1835009), `${v}: liên kết dữ liệu Excel ${S(L).slice(0, 120)}`); }
+      const h = Math.SQRT1_2, c0 = [100, 50, 7, h, h, 0, -h, h, 0, 2, 0]; K.ucs = { l: [{ n: 'Nghiêng', c: c0 }, { n: 'Đứng', c: [0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0] }], c: { n: 'Nghiêng', c: [...c0.slice(0, 9), 0, 0] }, p: { n: '', c: [5, 6, 0, 0, 1, 0, -1, 0, 0, 0, 0] } };
+      for (const [cc, lt, lw] of [[30, 'HIDDEN', 0.35], ['#0a141e', 'BYBLOCK', -2], ['BYBLOCK', 'CONTINUOUS', -3], ['BYLAYER', 'BYLAYER', -1]]) for (const v of [...VS, 'R12']) {
+        [d.curColor, d.curLt, d.curLw] = [cc, lt, lw]; const q = load(out(d, v)), near = cc[0] === '#' && (v[0] === 'R' || v === 'AC1015'), okC = near ? q.curColor === CAD.Keep.aciNear(cc) : q.curColor === cc;
+        const fx = (u) => S(u, (k, x) => (typeof x === 'number' ? +x.toFixed(9) : x)), u0 = fx(K.ucs); ok(okC && q.curLt === lt && (v === 'R12' || q.curLw === lw) && (v === 'R12' ? q.keep.ucs.l.length === 2 && q.keep.ucs.c.c[0] === 100 && q.keep.ucs.p.c[0] === 5 : fx(q.keep.ucs) === u0), `${v}: màu, kiểu đường, bề dày, UCS hiện hành ${S([q.curColor, q.curLt, q.curLw])} ${v === 'R12' || fx(q.keep.ucs) === u0 ? '' : fx(q.keep.ucs)}`);
+      }
+      { [d.curColor, d.curLt, d.curLw] = ['#0a141e', 'HIDDEN', 0.5]; const q = new CAD.Doc(); q.load(JSON.parse(S(d.state()))); ok(S([q.curColor, q.curLt, q.curLw]) === '["#0a141e","HIDDEN",0.5]' && S(q.keep) === S(d.keep), 'bản chụp giữ thiết lập hiện hành'); ok(new CAD.Doc().curColor === 'BYLAYER', 'bản vẽ mới: ByLayer'); }
+    }
   }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));

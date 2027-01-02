@@ -32,6 +32,7 @@ mod dynblk;
 mod mlead;
 mod tbl; // FIELD, bảng
 mod tbc; // bảng: dạng cũ ↔ dạng nội dung
+mod xrk; // XRECORD của phần mềm khác
 mod mat; // vật liệu, kiểu hiển thị, thuộc tính tệp
 mod dxfw;
 mod dxfv; // DXF 2000–2013
@@ -875,7 +876,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "VIEW", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "MATERIAL", "VISUALSTYLE", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT", "FIELD", "TABLECONTENT", "TABLESTYLE", "CELLSTYLEMAP"];
+const KEEP: &[&str] = &["APPID", "VIEW", "UCS", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "MATERIAL", "VISUALSTYLE", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT", "FIELD", "TABLECONTENT", "TABLESTYLE", "CELLSTYLEMAP", "DATALINK"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1365,6 +1366,11 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             Spec::None
         }
         "APPID" => { table_common(r, o); Spec::None }
+        "UCS" => { // hệ toạ độ người dùng có tên
+            table_common(r, o); let p = [r.bd3(), r.bd3(), r.bd3()]; let mut dv = Vec::new(); for (i, q) in p.iter().enumerate() { for (k, x) in q.iter().enumerate() { dv.push(((10 + i + 10 * k) as f64, *x)); } }
+            if v >= R2000 { dv.push((146.0, r.bd())); dv.push((79.0, r.bs() as f64)); let k = r.bs(); for _ in 0..k.clamp(0, 6) { r.bs(); r.bd3(); } }
+            set(o, K::dv, Val::A(dv.iter().flat_map(|&(c, x)| [n(c), n(if x.is_finite() { x } else { 0.0 })]).collect())); Spec::None
+        }
         "VIEW" => { // khung nhìn đặt tên: K::dv = [mã DXF, giá trị, …] (thứ tự đo trên tệp của AutoCAD 2026)
             table_common(r, o); if v < R2000 { return Ok(Spec::None); }
             let (h, w) = (r.bd(), r.bd()); let c = r.rd2(); let t = r.bd3(); let d = r.bd3(); let tw = r.bd(); let (l, f, b) = (r.bd(), r.bd(), r.bd());
@@ -1428,12 +1434,13 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
         }
         "XRECORD" => { // dữ liệu thô (mã nhóm + giá trị), giải mã khi cần (ghi đè layer theo khung nhìn)
             let nb = r.bl(); if nb > 0 && (nb as i64) * 8 <= r.lim - r.pos { let b = r.bytes(nb as usize); set(o, K::data, Val::Bytes(b)); }
+            if nb >= 0 && v >= R2000 { let c = r.bs(); set(o, K::c, n(c as f64)); } // cờ nhân bản
             Spec::None
         }
         "DICTIONARY" | "ACDBDICTIONARYWDFLT" => { // có mục mặc định: bảng tên kiểu nét in
             let cnt = r.bl() as i64;
             if v == R14 { r.rc(); }
-            if v >= R2000 { r.bs(); r.rc(); }
+            if v >= R2000 { r.bs(); let hard = r.rc(); if hard != 0 { set(o, K::b, n(1.0)); } }
             let mut names = Vec::new();
             let mut k = 0;
             while k < cnt && k < 1_000_000 { names.push(Val::S(r.t())); k += 1; }
