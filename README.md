@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.158** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.159** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.158** | 02/01/2027 | TRIM, EXTEND và BREAK đa tuyến tính bằng lõi Rust: bản vẽ lớn cắt nhanh hơn tới 3 lần, kết quả không đổi |
+| **1.6.159** | 02/01/2027 | Phông nét SHX (đọc tệp, dựng nét, viết dọc) và dàn chữ MTEXT (xuống dòng, cột dừng, phân số, cột, nền che) chạy bằng Rust; kết quả trùng bản cũ |
+| 1.6.158 | 02/01/2027 | TRIM, EXTEND và BREAK đa tuyến tính bằng lõi Rust: bản vẽ lớn cắt nhanh hơn tới 3 lần, kết quả không đổi |
 | 1.6.157 | 02/01/2027 | Bỏ 29 KB mã JavaScript tính trùng với lõi Rust (chia nét, tam giác hoá, cắt mẫu tô, chỉ mục không gian, mở vỏ tệp DWG); kết quả không đổi |
 | 1.6.156 | 02/01/2027 | Bản vẽ lớn có màn hình xoay (PLAN): tính phạm vi nhanh hơn nhiều lần khi dùng lại (158.000 đối tượng: ~320 ms còn ~8 ms), nhờ giữ sẵn hình của bản vẽ trong lõi Rust |
 | 1.6.155 | 02/01/2027 | Chuyển sang layout hoặc thẻ bản vẽ lớn: hình hiện dần sau ~0,3 giây thay cho màn hình trống chờ 1,5 giây; chữ nhiều cột, chữ có nền và đường đôi (MLINE) được Rust đọc thẳng từ tệp |

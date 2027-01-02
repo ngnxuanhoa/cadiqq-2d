@@ -222,6 +222,7 @@
 
   /* ---------- Chữ ---------- */
   E.textLines = (e) => String(e.text || '').split('\n');
+  // giữ JS: mỗi dòng chỉ vài phép cộng, bề rộng chữ hỏi trình duyệt hoặc đã nhớ sẵn (js/fonts.js, js/shx.js); chữ dọc, chữ có định dạng xếp bằng Rust
   E.textLayout = (e) => {
     const lines = E.textLines(e), V = CAD.SHX && e.h > 0 ? CAD.SHX.vertOf(e) : null; if (V) return CAD.SHX.layoutV(e, V, lines); // kiểu chữ viết dọc
     const h = e.h; const ls = h * E.TEXT_LS; const n = lines.length;

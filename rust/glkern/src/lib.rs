@@ -34,6 +34,8 @@ mod sto;
 mod same;
 mod tidy;
 mod trm;
+mod shx;
+mod mtx;
 
 /// Phần kéo dài ngầm của cạnh cắt, cạnh biên (xem imp.rs). imp_load: 1 = nhận được; imp_ask: độ dài vùng xuất
 #[no_mangle]
@@ -45,6 +47,20 @@ static mut IMP: Option<imp::Store> = None;
 #[no_mangle]
 pub extern "C" fn trm_run() -> i32 { unsafe { trm::run(&INP, &mut OUT, TRM.get_or_insert_with(Default::default), &mut IMP); OUT.len() as i32 } }
 static mut TRM: Option<trm::Ses> = None;
+/// Phông nét SHX (xem shx.rs). shx_load đọc tệp phông ở glk_inp8
+#[no_mangle]
+pub extern "C" fn shx_load() -> i32 { unsafe { shx::load(&INP8, &mut OUT, SHX.get_or_insert_with(Default::default)); OUT.len() as i32 } }
+#[no_mangle]
+pub extern "C" fn shx_run() -> i32 { unsafe { shx::run(&INP, &mut OUT, SHX.get_or_insert_with(Default::default)); OUT.len() as i32 } }
+static mut SHX: Option<shx::Lib> = None;
+/// MTEXT (xem mtx.rs). mtx_parse: cao, rộng, nghiêng, chuỗi… → tên các phông; mtx_dump: kết quả đọc; mtx_layout: xếp chữ → 1, … | 0 (chữ thường: vẽ như cũ)
+#[no_mangle]
+pub extern "C" fn mtx_parse() -> i32 { unsafe { OUT.clear(); if INP.len() >= 3 { let s: Vec<u16> = INP[3..].iter().map(|&c| c as u16).collect(); let d = mtx::Doc::parse(&s, INP[0], INP[1], INP[2]); d.names(&mut OUT); MTX = Some(d); } OUT.len() as i32 } }
+#[no_mangle]
+pub extern "C" fn mtx_dump() -> i32 { unsafe { OUT.clear(); if let Some(d) = &MTX { d.dump(&mut OUT); } OUT.len() as i32 } }
+#[no_mangle]
+pub extern "C" fn mtx_layout() -> i32 { unsafe { OUT.clear(); if let Some(d) = &MTX { if mtx::layout(&mut spl::Rd(&INP, 0), d, SHX.get_or_insert_with(Default::default), &mut OUT).is_none() { OUT.clear(); } } OUT.len() as i32 } }
+static mut MTX: Option<mtx::Doc> = None;
 /// Thuật toán spline (xem spl.rs). Vùng nhập/xuất: glk_inp / glk_out
 #[no_mangle]
 pub extern "C" fn spl_run() -> i32 { unsafe { spl::run(&INP, &mut OUT, &mut SPL_LAST); OUT.len() as i32 } }

@@ -127,7 +127,11 @@
   function pack(L, s) { L.push(s.deg, s.knots.length); for (const x of s.knots) L.push(x); packPts(L, s.ctrl); const w = s.w || []; L.push(w.length); for (const x of w) L.push(x); return L; }
   const packPts = (L, P) => { L.push(P.length); for (const q of P) L.push(q.x, q.y); return L; }, tan = (t) => (t ? [1, t.x, t.y] : [0, 0, 0]);
   /** Chạy với các số L → bản chép vùng xuất (rỗng: không làm được, hoặc WebAssembly chưa nạp) */
-  function call(L, fn = 'spl_run') { const g = CAD.GL && CAD.GL.GLK, X = g && g.ex; if (!X || !X[fn]) return []; const at = X.glk_inp(L.length); new Float64Array(X.memory.buffer, at, L.length).set(L); const m = X[fn](); return new Float64Array(X.memory.buffer, X.glk_out(), m).slice(); }
+  function call(L, fn = 'spl_run') { return peek(L, fn).slice(); }
+  /** Như call nhưng nhìn thẳng vào bộ nhớ WASM: chỉ dùng tới lần gọi kế tiếp */
+  function peek(L, fn) { const g = CAD.GL && CAD.GL.GLK, X = g && g.ex; if (!X || !X[fn]) return []; const at = X.glk_inp(L.length); new Float64Array(X.memory.buffer, at, L.length).set(L); const m = X[fn](); return new Float64Array(X.memory.buffer, X.glk_out(), m); }
+  /** Như call, đầu vào là các byte */
+  function call8(u8, fn) { const g = CAD.GL && CAD.GL.GLK, X = g && g.ex; if (!X) return []; const at = X.glk_inp8(u8.length); new Uint8Array(X.memory.buffer, at, u8.length).set(u8); const m = X[fn](); return new Float64Array(X.memory.buffer, X.glk_out(), m).slice(); }
   /** Đọc spline ở R[i] → { s, i: chỗ kế tiếp } */
   function unpack(R, i) { const s = { deg: R[i++] }, arr = () => { const n = R[i++]; return Array.from(R.subarray(i, (i += n))); }; s.knots = arr(); const P = pts2(R, i); s.ctrl = P.p; i = P.i; const w = arr(); if (w.length) s.w = w; return { s, i }; }
   function pts2(R, i) { const p = new Array(R[i++]); for (let k = 0; k < p.length; k++, i += 2) p[k] = { x: R[i], y: R[i + 1] }; return { p, i }; }
@@ -467,7 +471,7 @@
   }
   Object.assign(CV, { elevate, toNurbs, joinToSpline, endsOf, chains, mergeSame, endInfo, blend, joinPlines, sD12 });
   Object.assign(CV, { unpackSpl, packItem: item, sizeOf, uniteAll, tidy, exact, tailSpline, growSpline, filletCurves, chamferCurves, applyKeep, fitAcad, reverseSpline, dropFit, extendSpline, fitPline, splPline, frameOf, heavyVerts, setCurve, editFrame });
-  Object.assign(CV, { nearSegs, kern: call, ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
+  Object.assign(CV, { nearSegs, kern: call, peek, kern8: call8, ePt, eParam, ePts, eEnds, eClosest, eTransform, eBBox, eFull, eSweep, eAxes, sPt, sDom, sSamples, sParam, fitSpline, fitTangents, cvSpline, insertKnot, subSpline: subCurve, joinSplines, refit, sClosedGeom, sLen, eLen, fitAcad, curvePts, isCurve });
   /* ---------- Phóng X, Y khác nhau (tham chiếu khối tỉ lệ lệch): tròn, cung → elip; cung của đa tuyến → cung elip ---------- */
   /** Ma trận không phải phép đồng dạng: đường tròn không còn tròn */
   const uneven = (m) => { const a = Math.hypot(m[0], m[1]), b = Math.hypot(m[2], m[3]); return Math.abs(a - b) > 1e-9 * (a + b) || Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-9 * a * b; };
