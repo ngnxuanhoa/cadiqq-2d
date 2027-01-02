@@ -182,7 +182,7 @@ Bản mới nhất: **1.6.153** (02/01/2027). Ghi chú đầy đủ của từng
 | 1.6.0 – 1.6.8 | 18/12/2026 | Ribbon kiểu AutoCAD, layout đủ chi tiết, REGION, mẫu khung tên riêng, bộ ghi DWG viết bằng Rust, đọc khối động AutoCAD |
 | 1.5.0 | 18/12/2026 | Chuyển phần tính toán nặng sang Rust (WebAssembly); OFFSET/TRIM/EXTEND/BREAK cho đa tuyến |
 
-Tiến trình chuyển sang Rust (các phần tính toán chính đã xong; còn vài trường hợp hiếm ở khâu đọc tệp) và tính năng còn thiếu: [docs/LO-TRINH-RUST.md](docs/LO-TRINH-RUST.md).
+Chuyển sang Rust: các phần nặng nhất (đọc, ghi tệp, mặt cắt, đường cong, ràng buộc) đã xong; khoảng 600 KB mã tính toán còn bằng JavaScript. Việc còn lại và thứ tự làm: [docs/LO-TRINH-RUST.md](docs/LO-TRINH-RUST.md); phần đã làm: [docs/LICH-SU-RUST.md](docs/LICH-SU-RUST.md).
 
 ## 3. Giới hạn hiện tại & lộ trình
 
