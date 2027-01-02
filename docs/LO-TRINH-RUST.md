@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.163), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.164), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.163)
+## 2. Hiện trạng (sau 1.6.164)
 
-JavaScript 2840,1 KB, Rust 1769,6 KB (Rust 38,4 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 280 hàm, **457,3 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2827,7 KB, Rust 1784,5 KB (Rust 38,7 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 277 hàm, **443,9 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 
@@ -97,6 +97,8 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 **7. Mặt cắt.** Xong ở 1.6.162 (`gap.rs`, thêm vào `hb.rs`, `hat.rs`). Nối khe hở, đường bao ngoài của các nét rời, đường mẫu, khoảng chuyển màu chuyển sang Rust; bỏ nhánh JavaScript dự phòng của phép dò biên và đo khe. Giữ JavaScript: chọn đối tượng, gói số liệu, sửa thuộc tính (`fillIslandsIn`, `sourcesOf`, `mirrorPattern`).
 
 **8. Ràng buộc đổi dạng AutoCAD.** Xong ở 1.6.163 (`acn.rs`): `toNative`, `fromNative`. Tốc độ ngang bản JavaScript (mỗi bản vẽ gọi vài lần, phần lớn thời gian là gói đối tượng), được cái mọi phép đọc, ghi nút nằm chung một chỗ và chịu được nhóm bị cụt. Giữ JavaScript: `fromDim`, `toDim` (đổi lẻ từng kích thước), ký hiệu trên màn hình (`layoutBars`, `draw`).
+
+**9. Đọc, ghi tệp: phần còn lại.** Đang làm, mỗi tệp một bản. Xong: `ole.js` ở 1.6.164 (`ole.rs`: tệp ghép CFB, ảnh trình bày, Windows Metafile; giữ JavaScript phần đổi bảng mã chữ vì dùng `TextDecoder`). Còn lại: `acis.js`, `dxf.js`, `dxf2018.js`.
 
 ## 5. Khi nào một mục được ghi là xong
 

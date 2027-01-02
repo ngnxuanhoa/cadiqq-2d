@@ -1,4 +1,4 @@
-# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.163)
+# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.164)
 
 Tệp này ghi phần **đã làm**: số đo, cách đối chiếu, ghi chú kỹ thuật. Việc còn lại và mục tiêu hiện nay: [LO-TRINH-RUST.md](LO-TRINH-RUST.md). Chữ "xong" dưới đây là xong phần nóng của giai đoạn đó, không phải đã hết mã tính toán JavaScript.
 
@@ -266,3 +266,4 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - Hình học chung (1.6.161): `snp.rs` (bắt điểm), `alo.rs` (độ dài, chia, kéo dài, BLEND, gộp đường), `wid.rs` (bề rộng đa tuyến). Trùng từng bit với bản JS cũ (`backup/js/gen-js.js`) trên khoảng 33.000 phép ngẫu nhiên; 103 bản vẽ thật và tệp mẫu AutoCAD, khoảng 41.000 lần bắt điểm: 0 khác. Tệp nặng nhất của bộ mẫu: 400 lần bắt điểm 1.560 → 284 ms.
 - Mặt cắt (1.6.162): `gap.rs` (nối khe hở), `hb.rs` (đường bao ngoài từng cụm nét), `hat.rs` (đường mẫu, khoảng chuyển màu). Trùng từng bit với bản JS cũ (`backup/js/hatch-js.js`) trên 22.500 phép ngẫu nhiên; 113 bản vẽ thật và tệp mẫu AutoCAD: 0 khác. Tổng thời gian trên các bản vẽ đó: nối khe 11.448 → 2.229 ms, đường bao từ đối tượng chọn 11.032 → 1.392 ms. Nét có số lạ nay bị bỏ qua, các nét còn lại vẫn dò được.
 - Ràng buộc ↔ mạng của AutoCAD (1.6.163): `acn.rs`. Trùng bản JS cũ (`backup/js/cons-js.js`) trên khoảng 19.700 phép ngẫu nhiên, kể cả nhóm bị làm hỏng; 105 bản vẽ mở rồi ghi lại giống hệt; AUDIT bằng AutoCAD 2026: 17 tệp có ràng buộc, 0 lỗi.
+- OLE nhúng (1.6.164): `ole.rs` đọc tệp ghép CFB và Windows Metafile. Trùng bản JS cũ (`backup/js/ole-js.js`) trên 30.000 phép với metafile và tệp ghép tự sinh, 3/5 số đó bị làm hỏng vài byte; bỏ qua những tệp hỏng làm bản JS cũ báo lỗi. Tốc độ gần như trước: metafile 432 KB, 32.000 đối tượng: 52 → 47 ms. 106 bản vẽ thật mở rồi ghi lại giống hệt, nhưng không bản nào có OLE nên phần này chỉ mới thử trên dữ liệu tự sinh.

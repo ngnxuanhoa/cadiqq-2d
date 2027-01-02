@@ -20,6 +20,7 @@ mod geo;
 mod fitc;
 mod gpl;
 mod acn;
+mod ole;
 mod hb;
 mod gap;
 mod imp;
@@ -187,6 +188,11 @@ pub extern "C" fn hb_drop(k: i32) { unsafe { if k < 0 { GRAPHS = Vec::new(); } e
 /// Đường bao ngoài của từng cụm nét; vùng nhập như hb_find
 #[no_mangle]
 pub extern "C" fn hb_outline() -> i32 { unsafe { hb::outline(&INP, &mut OUT); OUT.len() as i32 } }
+/// Đối tượng OLE nhúng, WMF (xem ole.rs); đọc glk_inp8
+#[no_mangle]
+pub extern "C" fn ole_run() -> i32 { unsafe { ole::run(&INP8, &mut OUT); OUT.len() as i32 } }
+#[no_mangle]
+pub extern "C" fn ole_wmf() -> i32 { unsafe { ole::run_wmf(&INP8, &mut OUT); OUT.len() as i32 } }
 /// Mạng ràng buộc của AutoCAD (xem acn.rs)
 #[no_mangle]
 pub extern "C" fn acn_run() -> i32 { unsafe { acn::run(&INP, &mut OUT); OUT.len() as i32 } }

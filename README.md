@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.163** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.164** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.163** | 02/01/2027 | Ràng buộc hình học và kích thước đổi qua lại với mạng ràng buộc của AutoCAD bằng Rust; kết quả như trước, AUDIT của AutoCAD 0 lỗi |
+| **1.6.164** | 02/01/2027 | Đọc đối tượng OLE nhúng (bảng Excel, Word dán vào bản vẽ) bằng Rust; kết quả như trước |
+| 1.6.163 | 02/01/2027 | Ràng buộc hình học và kích thước đổi qua lại với mạng ràng buộc của AutoCAD bằng Rust; kết quả như trước, AUDIT của AutoCAD 0 lỗi |
 | 1.6.162 | 02/01/2027 | Mặt cắt: nối khe hở, đường bao từ đối tượng chọn, đường mẫu, khoảng chuyển màu tính bằng Rust; trên bản vẽ thật nối khe nhanh hơn khoảng 5 lần, chọn đối tượng khoảng 8 lần |
 | 1.6.161 | 02/01/2027 | Bắt điểm, đo và chia đường (DIVIDE, MEASURE, LENGTHEN), đa tuyến có bề rộng, BLEND, JOIN gộp đường tính bằng Rust; trên bản vẽ thật bắt điểm nhanh hơn 1,2–8 lần ở phần lớn bản vẽ |
 | 1.6.160 | 02/01/2027 | Hình kích thước (chữ, mũi tên, đường gióng, dung sai, khe DIMBREAK) và khung dung sai hình học dựng bằng Rust; kết quả trùng bản cũ, nhanh hơn khoảng 20 % |
