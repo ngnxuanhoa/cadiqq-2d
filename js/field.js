@@ -77,6 +77,7 @@
   const sub = (n, v) => [6, n, ...v, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'];
   /** Trường chưa tính. H: đối tượng trỏ tới */
   const blank = (ty, c, fmt, H, ev, tail) => ({ g: [100, 'AcDbField', 1, ty, 2, c + (fmt ? ` \\f "${fmt}"` : ''), 90, 0, 97, H.length, ...H.flatMap((h) => [331, h]), 91, ev, 92, 0, 94, 59, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 4, 90, 4, 1, '', 94, 0, 300, fmt || '', 302, '####', 304, 'ACVALUE_END', 301, '####', 98, 4, ...tail] });
+  const raw = (doc, o) => (o.k === 'prop' ? CAD.Field.newProp(doc, o.id, o.name, o.fmt) : o.k === 'expr' ? CAD.Field.expr(String(o.s || '0'), o.fmt) : CAD.Field.newVar(o.name, o.fmt));
   CAD.Field = {
     show, kind, code, sum, evaluate, table, calc, now: () => new Date(),
     /** Chữ để sửa trong ô: công thức hiện dạng =…, trường khác hiện kết quả */
@@ -93,9 +94,25 @@
       return blank('AcObjProp', `\\AcObjProp Object(%<\\_ObjIdx 0>%).${name}`, fmt, ['e:' + k], 63, [93, 2, ...sub('ObjectPropertyId', [93, 2, 90, 64, 330, 'e:' + k]), ...sub('ObjectPropertyName', [93, 2, 90, 4, 1, name])]);
     },
     /** Trường gắn vào chữ: chữ đứng trước, sau; mt: MTEXT hay ô của bảng */
-    wrap(f, a, b, mt) { const q = (s) => (mt ? esc(s || '').replace(/\r?\n/g, '\\P') : String(s || '')), o = { g: [100, 'AcDbField', 1, '_text', 2, q(a) + '%<\\_FldIdx 0>%' + q(b), 90, 1, 97, 0, 91, 63, 92, 0, 94, mt ? 13 : 9, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END', 301, '', 98, 0, 93, 1, 6, 'ACFD_FIELDTEXT_CHECKSUM', 93, 2, 90, 2, 140, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'], k: [f] }; const g = o.g; g[at(g, 140) + 1] = sum(show(o)); return o; },
+    wrap(f, a, b, mt) { const q = (s) => (mt ? esc(s || '').replace(/\r?\n/g, '\\P') : String(s || '')); return CAD.Field.join(q(a) + '%<\\_FldIdx 0>%' + q(b), [f], mt); },
+    /** Trường của cả đoạn chữ: code là chữ (mã MTEXT nếu mt), chỗ của trường con thứ i viết %<\_FldIdx i>% */
+    join(code, k, mt) { const o = { g: [100, 'AcDbField', 1, '_text', 2, code, 90, k.length, 97, 0, 91, 63, 92, 0, 94, mt ? 13 : 9, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END', 301, '', 98, 0, 93, 1, 6, 'ACFD_FIELDTEXT_CHECKSUM', 93, 2, 90, 2, 140, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'], k }; const g = o.g; g[at(g, 140) + 1] = sum(show(o)); return o; },
     /** Trường theo lựa chọn của người dùng, đã tính. o = { k: 'var' | 'prop' | 'expr', name, id, s, fmt, a, b }; cx như evaluate */
-    from(doc, o, mt, cx) { const f = o.k === 'prop' ? CAD.Field.newProp(doc, o.id, o.name, o.fmt) : o.k === 'expr' ? CAD.Field.expr(String(o.s || '0'), o.fmt) : CAD.Field.newVar(o.name, o.fmt); return evaluate(doc, CAD.Field.wrap(f, o.a, o.b, mt), cx || {}); },
+    from(doc, o, mt, cx) { return evaluate(doc, CAD.Field.wrap(raw(doc, o), o.a, o.b, mt), cx || {}); },
+    /** Chỉ riêng trường đó, không có chữ trước, sau (ô soạn chữ nhiều dòng) */
+    one: (doc, o) => evaluate(doc, raw(doc, o), {}),
+    /** Trường đã tính để hiện trong ô soạn; bản vẽ giữ nguyên */
+    look(doc, o) { const k = doc.keep; try { return CAD.Field.one(doc, o); } finally { if (k) doc.keep = k; else delete doc.keep; } },
+    /** Trường đang có → lựa chọn của hộp thoại { k, name, id, s, fmt }; null: loại chưa hỗ trợ sửa */
+    choice(doc, f) {
+      const [c, fmt] = fmtOf(code(f)), ty = kind(f); let m; if (/\\href\s/.test(c) || (f.k && f.k.length)) return null;
+      if (ty === 'AcVar' && (m = /^\\AcVar(?:\.\S+)?\s+(\S.*)$/.exec(c))) { const q = CAD.Field.vars(doc).find((x) => U(x[0]) === U(m[1])); return q ? { k: 'var', name: q[0], fmt } : null; }
+      if (ty === 'AcExpr') return { k: 'expr', s: CAD.Field.source(f).slice(1), fmt };
+      if (ty !== 'AcObjProp' || !(m = /^\\AcObjProp(?:\.\S+)?\s+Object\(%<\\_ObjIdx (\d+)>%(?:,\s*\d+)?\)\.(\w+)$/.exec(c))) return null;
+      const H = []; for (let i = at(f.g, 97) + 2; f.g[i] === 331; i += 2) H.push(f.g[i + 1]); const X = H[+m[1]] && ((doc.keep && doc.keep.xh) || {})[String(H[+m[1]]).slice(2)], e = X && X[0] === 'e' ? doc.get(X[1]) : null, q = e && CAD.Field.props(doc, e).find((x) => U(x[0]) === U(m[2])); return q ? { k: 'prop', id: e.id, name: q[0], fmt } : null;
+    },
+    /** Định dạng số → các ô của hộp thoại; null: có mã mà hộp thoại không có */
+    numOf(s) { const o = { pr: '', th: false, k: 1, a: '', b: '' }; let t = String(s || ''), m; if (!t) return null; t = t.replace(/^%lu2/, ''); while (t) { if ((m = /^%pr(\d)/.exec(t))) o.pr = +m[1]; else if ((m = /^%ps\[([^,\]]*),([^\]]*)\]/.exec(t))) { o.a = m[1]; o.b = m[2]; } else if ((m = /^%th44/.exec(t))) o.th = true; else if ((m = /^%ct8\[([\d.eE+-]+)\]/.exec(t))) o.k = +m[1]; else return null; t = t.slice(m[0].length); } return o; },
     /** Chữ hiện ra của lựa chọn đó, không đổi bản vẽ */
     preview(doc, o, cx) { const k = doc.keep; try { return CAD.DXF.mtextPlain(show(CAD.Field.from(doc, o, true, cx))); } finally { if (k) doc.keep = k; else delete doc.keep; } },
     /** Chữ nhiều dòng mang trường (gọi trong commit khi thêm vào bản vẽ) */

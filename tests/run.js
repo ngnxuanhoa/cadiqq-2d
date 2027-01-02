@@ -7562,6 +7562,26 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const t3 = new CAD.Doc(); t3.keep = { ucs: { c: { n: '', c: [1, 2, 3, 0, 1, 0, 0, 0, 1, 0, 0] } } }; ok(UC.cur(t3).w && rt(t3, 'AC1032').keep.ucs.c.c[8] === 1, 'UCS nghiêng: giữ trong tệp, không dùng để nhập');
     }
   }
+  // 1.6.153: trường trong ô soạn chữ nhiều dòng, PLAN
+  {
+    const F = CAD.Field, ME = CAD.MEdit, UC = CAD.UCS, near = (a, b, e = 1e-9) => Math.abs(a - b) < e, enc8 = (x) => (typeof x === 'string' ? new TextEncoder().encode(x) : x), rt = (d, v) => { const q = new CAD.Doc(); CAD.DXF.load(q, v[0] === 'A' ? new Uint8Array(CAD.DWG.write(d, { version: v })) : enc8(CAD.DXF.save(d, { version: v }))); return q; };
+    const t = (e) => CAD.DXF.mtextPlain(e.mt ? e.mt.s : e.text), show = (e, d) => ME.read(e, d, true).map((P) => P.ch.map((q) => (q.f ? '[' + F.kind(q.f) + (q.st.b ? '*' : '') + ']' : q.c)).join('')).join('/');
+    { // trường trong ô soạn
+      const d = new CAD.Doc(); CAD.curDoc = d; const c = d.add({ type: 'circle', c: { x: 0, y: 0 }, r: 10 }), e = CAD.Syms.applyText(d, { type: 'text', p: { x: 0, y: 0 }, h: 2.5, rot: 0, text: '', va: 3 }); e.mt = { s: '', w: 0, h: 2.5 };
+      let M = ME.fromPlain('S = \\{x}  m2\nx', ME.state0(ME.baseOf(e, d))); const st = M[0].ch[0].st, A = { k: 'prop', id: c.id, name: 'Area', fmt: '%lu2%pr2' }, B = { k: 'expr', s: '2*3', fmt: '%lu2%pr1' }, k0 = JSON.stringify(d.keep);
+      M = ME.splice(M, 10, 10, [{ o: A, f: F.look(d, A), st }]); ok(JSON.stringify(d.keep) === k0, 'xem trước trường không đổi bản vẽ'); M = ME.splice(M, ME.size(M), ME.size(M), [{ o: B, f: F.look(d, B), st: Object.assign({}, st, { b: true }) }]);
+      ME.put(d, e, M, { force: true }); d.add(e); const S0 = show(e, d); ok(e.fld && e.fld.f.k.length === 2 && t(e).includes('314.16') && t(e).includes('6.0') && (S0.match(/\[/g) || []).length === 2 && S0.includes('*]'), 'hai trường trong một chữ nhiều dòng, định dạng riêng');
+      for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1032', 'R2000', 'R2007', 'R2018']) { const q = rt(d, v), x = q.model.find((z) => z.type === 'text'); CAD.curDoc = q; ok(show(x, q) === S0, 'mẩu trường giữ qua ' + v); q.model.find((z) => z.type === 'circle').r = 1; F.update(q, x, { n: 0 }); ok(t(x).includes('3.14') && !t(x).includes('314') && t(x).includes('6.0') && x.fld.f.k.every((z) => F.choice(q, z)), 'cập nhật, sửa được trường sau ' + v); CAD.curDoc = d; }
+      const Q = F.choice(d, e.fld.f.k[0]); ok(Q.k === 'prop' && Q.id === c.id && Q.name === 'Area' && F.numOf(Q.fmt).pr === 2, 'đọc lại lựa chọn của trường để sửa');
+      const s1 = e.mt.s, f1 = F.code(e.fld.f); ME.put(d, e, ME.read(e, d, true), { force: true }); ok(e.mt.s === s1 && F.code(e.fld.f) === f1, 'mở rồi đóng ô soạn: không đổi'); ME.put(d, e, ME.read(e, d, true).map((P) => Object.assign({}, P, { ch: P.ch.filter((q) => !q.f) })), { force: true }); ok(!e.fld && !t(e).includes('314'), 'xoá hết trường thì thành chữ thường');
+    }
+    { // PLAN, góc xoay màn hình
+      const d = new CAD.Doc(); CAD.curDoc = d; d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } }); const a = 55 * Math.PI / 180, run = (inp) => { const cad = { doc: d, print: () => 0, commit: (l, fn) => { d.checkpoint(l); const o = fn(); d.emit('change'); return o; } }, g = CAD.Commands.COMMANDS.PLAN.fn(cad); let r = g.next(), i = 0; while (!r.done && i < 9) r = g.next(inp[i++]); };
+      d.keep = Object.assign(d.keep || {}, {}); UC.set(d, UC.make({ x: 5, y: 6 }, a, 0), ''); run(['Current']); ok(near(UC.twist(d), 5.32325421858), 'PLAN theo UCS: góc như VIEWTWIST của AutoCAD');
+      for (const v of ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032', 'R2000', 'R2007', 'R2018']) { const q = rt(d, v); ok(near(UC.twist(q), UC.twist(d), 1e-8) && near(UC.cur(q).a, a, 1e-8), 'góc xoay màn hình giữ qua ' + v); }
+      run(['World']); ok(UC.twist(d) === 0 && near(UC.cur(d).a, a), 'World: màn hình thẳng lại, UCS giữ nguyên'); d.undo(); ok(near(UC.twist(d), 5.32325421858), 'hoàn tác PLAN'); d.redo(); ok(UC.twist(d) === 0, 'làm lại PLAN');
+    }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

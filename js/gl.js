@@ -1476,7 +1476,7 @@
     }
     /** Phép chiếu toạ độ bộ đệm (đã trừ gốc) → toạ độ cắt; m: ma trận thế giới → điểm ảnh thiết bị của canvas (có thể xoay), không có: khung nhìn mô hình; B: gốc toạ độ của bộ đệm */
     proj(view, m, W, H, B) {
-      const p = view.dpr, s = view.scale, q = m || { a: p * s, b: 0, c: 0, d: -p * s, e: p * view.ox, f: p * view.oy };
+      const p = view.dpr, s = view.scale, r = view.rot || 0, q = m || { a: p * s * Math.cos(r), b: -p * s * Math.sin(r), c: -p * s * Math.sin(r), d: -p * s * Math.cos(r), e: p * view.ox, f: p * view.oy };
       return { K: new Float32Array([2 * q.a / W, -2 * q.b / H, 2 * q.c / W, -2 * q.d / H]), T: [2 * (q.a * B.ox + q.c * B.oy + q.e) / W - 1, 1 - 2 * (q.b * B.ox + q.d * B.oy + q.f) / H] };
     }
     /** Trên giấy, nền sáng: trắng → đen như Canvas2D */

@@ -1155,6 +1155,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
                     (50, GV::N(num(o, K::obl).to_degrees())), (71, GV::N(num(o, K::fl))), (42, GV::N(num(o, K::ph))), (3, GV::S(st(o, K::src))), (4, GV::S(st(o, K::desc)))];
                     for e in garr(o, K::eed).map(|a| a.as_slice()).unwrap_or(&[]) { let Val::O(e) = e else { continue }; if gn(e, K::app).and_then(|h| app_name.get(&hk(h))).map(|a| *a == lit("ACAD")) != Some(true) { continue; } if let Some(Val::Bytes(b)) = gv(e, K::data) { g.push((1001, GV::S(lit("ACAD")))); g.extend(eed_all(b, ver, cp, true)); } } // tên họ phông, đậm, nghiêng
                     tbl.push(("STYLE", g)); }
+                "VPORT" => { let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } } if g.len() > 1 { tbl.push(("VPORT", g)); } }
                 "UCS" => { let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } } if g.len() > 1 { tbl.push(("UCS", g)); } }
                 "VIEW" => {
                     let mut g: G = vec![(2, GV::S(name_of(o)))]; if let Some(a) = garr(o, K::dv) { for c in a.chunks(2) { if let [Val::N(k), Val::N(x)] = c { g.push((*k as i32, GV::N(*x))); } } }

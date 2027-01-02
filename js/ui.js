@@ -126,6 +126,7 @@
     TABLE: '<rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M3 14.5h18M9 9v11M15 9v11"/>',
     TABLEDIT: '<path d="M21 11V4H3v16h8M3 9h18M9 9v11M3 14.5h9"/><path d="M13 20l1-3 6-6 2 2-6 6z"/>',
     UCS: '<path d="M5 20V5M5 20h15"/><path d="M2.5 8L5 4l2.5 4M17 17.5l4 2.5-4 2.5"/><circle cx="5" cy="20" r="1.6"/>',
+    PLAN: '<rect x="3" y="3" width="18" height="18" stroke-dasharray="2 2"/><path d="M7 7v10h10"/><path d="M5 9l2-2.5L9 9M15 15l2.5 2-2.5 2"/>',
     UCSMAN: '<path d="M4 20V7M4 20h12"/><path d="M2 9.5L4 6l2 3.5M13.5 18l3.5 2-3.5 2"/><path d="M11 5h10M11 9h10M11 13h7"/>',
     DATALINK: '<rect x="3" y="4" width="11" height="16"/><path d="M3 9h11M3 14h11M8 4v16"/><path d="M16 9h2a3 3 0 0 1 0 6h-2M19 12h-5"/>',
     DATALINKUPDATE: '<rect x="3" y="4" width="11" height="16"/><path d="M3 9h11M3 14h11M8 4v16"/><path d="M21 12a4 4 0 1 1-1.5-3.1M20 5v4h-4"/>',
@@ -197,7 +198,7 @@
       { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point'], ['MASSPROP', 'Mass Properties']] },
       { t: 'Nhóm', sm: [['GROUP', 'Group'], ['UNGROUP', 'Ungroup']] },
       { t: 'Bộ nhớ tạm', big: [['PASTECLIP', 'Paste']], sm: [['COPYCLIP', 'Copy Clip'], ['SELECTALL', 'Select All']] },
-      { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous'], ['UCS', 'UCS'], ['ISOLATEOBJECTS', 'Isolate'], ['HIDEOBJECTS', 'Hide Objects'], ['UNISOLATEOBJECTS', 'End Isolation']] },
+      { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous'], ['UCS', 'UCS'], ['PLAN', 'Plan'], ['ISOLATEOBJECTS', 'Isolate'], ['HIDEOBJECTS', 'Hide Objects'], ['UNISOLATEOBJECTS', 'End Isolation']] },
     ],
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
@@ -222,7 +223,7 @@
     ],
     view: [
       { t: 'Thu phóng', big: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window']], sm: [['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },
-      { t: 'Hệ toạ độ', big: [['UCS', 'UCS']], sm: [['UCSMAN', 'Named UCS']] },
+      { t: 'Hệ toạ độ', big: [['UCS', 'UCS']], sm: [['UCSMAN', 'Named UCS'], ['PLAN', 'Plan View']] },
       { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
       { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['FILL', 'Phần tô'], ['SPLFRAME', 'Khung spline'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
     ],
@@ -458,7 +459,7 @@
       winBtn.addEventListener('click', pickWin);
       const info = () => {
         if (L && cfg.area === 'layout') { note.textContent = cfg.paper === 'layout' ? CAD.t(`In đúng khổ layout ${G.fmt(L.w, 0)}×${G.fmt(L.h, 0)} mm, tỉ lệ 1:1.`) : CAD.t('Layout được thu/phóng cho vừa khổ giấy đã chọn.'); return; }
-        const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'view' ? PS.area(d, L, { t: 3, vw: cfg.view }) : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' ? PS.area(d, L, { t: 1 }) : app.view.viewBox();
+        const box = cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'view' ? PS.area(d, L, { t: 3, vw: cfg.view }) : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' ? PS.area(d, L, { t: 1 }) : app.view.frameBox();
         const [a, c] = L && cfg.paper === 'layout' ? [cfg.pw || L.w, cfg.ph || L.h] : cfg.paper === 'setup' ? [cfg.pw, cfg.ph] : LY.PAPERS[cfg.paper] || LY.PAPERS.A3; const pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c), ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
         if (!G.bboxValid(box)) { note.textContent = CAD.t('Không có gì để in.'); return; }
         const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const M = cfg.m || [5, 5, 5, 5], fit = Math.min((pw - M[0] - M[2]) / bw, (ph - M[1] - M[3]) / bh);
@@ -603,7 +604,7 @@
       if (ids.length !== 1) { this.hatchProps(ids.map((id) => d.get(id)).filter((e) => e.type === 'hatch' && d.isEditable(e)), body, row); return; }
       // Hình học
       const e = d.get(ids[0]); const p = app.prec;
-      body.append(h('div', { class: 'cat' }, 'Hình học'));
+      body.append(h('div', { class: 'cat' }, CAD.UCS.cur(d).w ? 'Hình học' : 'Hình học (theo UCS)'));
       const num = (lbl, get, set, ro) => {
         const inp = h('input', { type: ro ? 'text' : 'number', step: 'any', value: G.fmt(get(), p), readonly: !!ro });
         if (!ro) inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (isFinite(v)) app.commit('PROPS', () => set(v)); });
@@ -611,32 +612,36 @@
       };
       const txt = (lbl, get, set) => { const inp = h('input', { type: 'text', value: get() }); inp.addEventListener('change', () => app.commit('PROPS', () => set(inp.value))); row(lbl, inp); };
       const deg = (r) => G.deg(G.normAng(r));
+      // toạ độ, góc theo UCS đang dùng (như bảng Properties của AutoCAD); không đặt UCS thì là hệ của bản vẽ
+      const UC = CAD.UCS, uc = UC.cur(d), degU = (r) => (uc.w ? deg(r) : +deg(r - uc.a).toFixed(9) % 360), radU = (v) => G.rad(v) + uc.a;
+      const putXY = (q, k, v) => { const w = UC.toW(uc, Object.assign({}, UC.toL(uc, q), { [k]: v })); if (uc.w) q[k] = v; else { q.x = w.x; q.y = w.y; } };
+      const xy = (lx, ly, get) => { num(lx, () => UC.toL(uc, get()).x, (v) => putXY(get(), 'x', v)); num(ly, () => UC.toL(uc, get()).y, (v) => putXY(get(), 'y', v)); };
       const back = (lbl, on, set) => { const s = h('select', { title: 'Chữ hiện ngược như nhìn qua gương. MIRROR tạo chữ như vậy khi MIRRTEXT = 1' }, h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); s.value = on ? '1' : '0'; s.addEventListener('change', () => app.commit('PROPS', () => set(s.value === '1'))); row(lbl, s); };
       switch (e.type) {
         case 'line':
-          num('Đầu X', () => e.p1.x, (v) => { e.p1.x = v; }); num('Đầu Y', () => e.p1.y, (v) => { e.p1.y = v; });
-          num('Cuối X', () => e.p2.x, (v) => { e.p2.x = v; }); num('Cuối Y', () => e.p2.y, (v) => { e.p2.y = v; });
+          xy('Đầu X', 'Đầu Y', () => e.p1);
+          xy('Cuối X', 'Cuối Y', () => e.p2);
           num('Chiều dài', () => G.dist(e.p1, e.p2), (v) => { e.p2 = G.polar(e.p1, G.ang(e.p1, e.p2), v); });
-          num('Góc (°)', () => deg(G.ang(e.p1, e.p2)), (v) => { e.p2 = G.polar(e.p1, G.rad(v), G.dist(e.p1, e.p2)); });
-          num('ΔX', () => e.p2.x - e.p1.x, null, true); num('ΔY', () => e.p2.y - e.p1.y, null, true);
+          num('Góc (°)', () => degU(G.ang(e.p1, e.p2)), (v) => { e.p2 = G.polar(e.p1, radU(v), G.dist(e.p1, e.p2)); });
+          num('ΔX', () => UC.vl(uc, G.sub(e.p2, e.p1)).x, null, true); num('ΔY', () => UC.vl(uc, G.sub(e.p2, e.p1)).y, null, true);
           break;
         case 'circle':
-          num('Tâm X', () => e.c.x, (v) => { e.c.x = v; }); num('Tâm Y', () => e.c.y, (v) => { e.c.y = v; });
+          xy('Tâm X', 'Tâm Y', () => e.c);
           num('Bán kính', () => e.r, (v) => { if (v > 0) e.r = v; }); num('Đường kính', () => e.r * 2, (v) => { if (v > 0) e.r = v / 2; });
           num('Chu vi', () => G.TAU * e.r, (v) => { if (v > 0) e.r = v / G.TAU; }); num('Diện tích', () => Math.PI * e.r * e.r, (v) => { if (v > 0) e.r = Math.sqrt(v / Math.PI); });
           break;
         case 'arc':
-          num('Tâm X', () => e.c.x, (v) => { e.c.x = v; }); num('Tâm Y', () => e.c.y, (v) => { e.c.y = v; });
+          xy('Tâm X', 'Tâm Y', () => e.c);
           num('Bán kính', () => e.r, (v) => { if (v > 0) e.r = v; });
-          num('Góc đầu (°)', () => deg(e.a1), (v) => { e.a1 = G.normAng(G.rad(v)); }); num('Góc cuối (°)', () => deg(e.a2), (v) => { e.a2 = G.normAng(G.rad(v)); });
+          num('Góc đầu (°)', () => degU(e.a1), (v) => { e.a1 = G.normAng(radU(v)); }); num('Góc cuối (°)', () => degU(e.a2), (v) => { e.a2 = G.normAng(radU(v)); });
           num('Góc ở tâm', () => G.deg(G.sweep(e.a1, e.a2)), null, true); num('Dài cung', () => E.length(e), null, true);
           break;
         case 'ellipse': {
           const CV = CAD.Curves; const A = () => CV.eAxes(e);
-          num('Tâm X', () => e.c.x, (v) => { e.c.x = v; }); num('Tâm Y', () => e.c.y, (v) => { e.c.y = v; });
+          xy('Tâm X', 'Tâm Y', () => e.c);
           num('Bán trục lớn', () => A().a, (v) => { if (v > 0) { const b = A().b; e.maj = G.mul(A().u, v); e.ratio = b / v; if (e.ratio > 1) E.transform(e, [1, 0, 0, 1, 0, 0]); } });
           num('Bán trục nhỏ', () => A().b, (v) => { if (v > 0) { e.ratio = v / A().a; if (e.ratio > 1) E.transform(e, [1, 0, 0, 1, 0, 0]); } });
-          num('Góc trục lớn', () => deg(G.normAng(Math.atan2(e.maj.y, e.maj.x))), (v) => { const a = A().a; e.maj = G.polar({ x: 0, y: 0 }, G.rad(v), a); });
+          num('Góc trục lớn', () => degU(Math.atan2(e.maj.y, e.maj.x)), (v) => { const a = A().a; e.maj = G.polar({ x: 0, y: 0 }, radU(v), a); });
           if (!CV.eFull(e)) {
             num('Tham số đầu', () => deg(e.t1), (v) => { e.t1 = G.normAng(G.rad(v)); });
             num('Tham số cuối', () => deg(e.t2), (v) => { e.t2 = G.normAng(G.rad(v)); });
@@ -667,10 +672,9 @@
           row('Đỉnh', vi);
           const vx = h('input', { type: 'number', step: 'any' }), vy = h('input', { type: 'number', step: 'any' });
           const va = h('input', { type: 'number', step: 'any', min: 0 }), vb = h('input', { type: 'number', step: 'any', min: 0 });
-          const showV = () => { const q = e.pts[+vi.value], w = E.PW.of(q); vx.value = G.fmt(q.x, p); vy.value = G.fmt(q.y, p); va.value = G.fmt(w[0], p); vb.value = G.fmt(w[1], p); };
+          const showV = () => { const q = e.pts[+vi.value], w = E.PW.of(q); const l = UC.toL(uc, q); vx.value = G.fmt(l.x, p); vy.value = G.fmt(l.y, p); va.value = G.fmt(w[0], p); vb.value = G.fmt(w[1], p); };
           vi.addEventListener('change', showV); showV();
-          vx.addEventListener('change', () => app.commit('PROPS', () => { e.pts[+vi.value].x = parseFloat(vx.value); }));
-          vy.addEventListener('change', () => app.commit('PROPS', () => { e.pts[+vi.value].y = parseFloat(vy.value); }));
+          for (const [inp, k] of [[vx, 'x'], [vy, 'y']]) inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (isFinite(v)) app.commit('PROPS', () => putXY(e.pts[+vi.value], k, v)); });
           for (const [inp, i] of [[va, 0], [vb, 1]]) inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (v >= 0) app.commit('PROPS', () => { const q = e.pts[+vi.value], w = E.PW.of(q); w[i] = v; E.PW.set(q, w[0], w[1]); }); });
           row('Đỉnh X', vx); row('Đỉnh Y', vy); row('Bề rộng đầu cạnh', va); row('Bề rộng cuối cạnh', vb);
           break;
@@ -682,16 +686,16 @@
             if (!cu && e.style) ss.append(h('option', { value: e.style }, e.style)); ss.value = cu ? cu.n : (e.style || TL[0].n);
             ss.addEventListener('change', () => app.commit('PROPS', () => { CAD.Syms.setStyle(d, e, ss.value); }));
             row('Kiểu chữ', ss); }
-          num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
+          num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => degU(e.rot || 0), (v) => { e.rot = radU(v); });
           num('Hệ số rộng', () => e.wf || 1, (v) => { if (v > 0) e.wf = v; });
           num('Góc nghiêng', () => CAD.SHX ? CAD.SHX.obliqueOf(e, d) : (e.ob || 0), (v) => { if (Math.abs(v) <= 85) { if (v) e.ob = v; else e.ob = 0; } });
           back('Chữ soi gương', E.backward(e), (v) => E.setBack(e, v, !!e.mt || E.textLines(e).length > 1));
-          num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
+          xy('Vị trí X', 'Vị trí Y', () => e.p);
           const ja = h('select'); ['Trái', 'Giữa', 'Phải'].forEach((n, i) => ja.append(h('option', { value: i }, n))); ja.value = String(e.ha === 4 ? 1 : (e.ha || 0));
           ja.addEventListener('change', () => app.commit('PROPS', () => { e.ha = +ja.value; })); row('Căn ngang', ja);
           break;
         }
-        case 'point': num('X', () => e.p.x, (v) => { e.p.x = v; }); num('Y', () => e.p.y, (v) => { e.p.y = v; }); break;
+        case 'point': xy('X', 'Y', () => e.p); break;
         case 'insert': {
           const blk = d.blocks[String(e.name).toUpperCase()];
           if (e.tb && CAD.TblEdit.is(e, d)) { const TE = CAD.TblEdit, ks = h('select', { 'data-noi18n': true }, ...TE.styles(d).map((n) => h('option', { value: n }, n))); ks.value = TE.styles(d).find((n) => 'T:' + n.toUpperCase() === String(e.tb.s).toUpperCase()) || ''; ks.addEventListener('change', () => { app.commit('PROPS', () => TE.restyle(d, e, ks.value)); this.refreshAll(); }); row('Kiểu bảng', ks); }
@@ -706,9 +710,9 @@
             if (Lo && blk && (!ut || ut.e === e) && LY.TBT.find(d, Lo) === e) row('', h('button', { class: 'btn', onclick: () => { const why = LY.TBT.deny(d, e); if (why) app.print(why, 'err'); else this.tbDialog(e); } }, 'Sửa nội dung các ô…'));
           }
           num('Số đối tượng', () => (blk ? blk.ents.length : 0), null, true);
-          num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
+          xy('Vị trí X', 'Vị trí Y', () => e.p);
           num('Tỉ lệ X', () => e.sx == null ? 1 : e.sx, (v) => { if (v) e.sx = v; }); num('Tỉ lệ Y', () => e.sy == null ? 1 : e.sy, (v) => { if (v) e.sy = v; });
-          num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
+          num('Góc xoay', () => degU(e.rot || 0), (v) => { e.rot = radU(v); });
           if (e.clip) { const sc = h('select', {}, h('option', { value: '1' }, 'Bật'), h('option', { value: '0' }, 'Tắt')); sc.value = e.clip.off ? '0' : '1'; sc.addEventListener('change', () => app.commit('XCLIP', () => { const c = Object.assign({}, e.clip); if (sc.value === '0') c.off = true; else delete c.off; e.clip = c; })); row('Vùng cắt (XCLIP)', sc); }
           const B = CAD.Blocks;
           if (blk && blk.dynOf) row('Khối động', h('input', { value: blk.dynOf, readonly: true, 'data-noi18n': true }));
@@ -789,14 +793,14 @@
         case 'region': {
           num('Số đường bao', () => e.loops.length, null, true);
           num('Diện tích', () => E.area(e), null, true); num('Chu vi', () => E.length(e), null, true);
-          num('Trọng tâm X', () => E.geoCenter(e).x, null, true); num('Trọng tâm Y', () => E.geoCenter(e).y, null, true);
+          num('Trọng tâm X', () => UC.toL(uc, E.geoCenter(e)).x, null, true); num('Trọng tâm Y', () => UC.toL(uc, E.geoCenter(e)).y, null, true);
           break;
         }
         case 'attdef': {
           txt('Tag', () => e.tag, (v) => { if (v.trim()) e.tag = v.trim().toUpperCase().replace(/\s+/g, '_'); });
           txt('Lời nhắc', () => e.prompt || '', (v) => { e.prompt = v; }); txt('Giá trị mặc định', () => e.def || '', (v) => { e.def = v; });
-          num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); });
-          num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
+          num('Chiều cao', () => e.h, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => degU(e.rot || 0), (v) => { e.rot = radU(v); });
+          xy('Vị trí X', 'Vị trí Y', () => e.p);
           back('Chữ soi gương', E.backward(e), (v) => E.setBack(e, v));
           const sh = h('select'); sh.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); sh.value = e.hidden ? '1' : '0';
           sh.addEventListener('change', () => app.commit('PROPS', () => { if (sh.value === '1') e.hidden = true; else delete e.hidden; })); row('Ẩn', sh);
@@ -838,7 +842,7 @@
             if (!HT.isSolid(e)) row('Màu nền', this.bgSelect(e.bgc, (c) => app.commit('PROPS', () => { HT.setBg(e, c); })));
             num(usr ? 'Bước nét' : 'Tỉ lệ mẫu', () => e.scale || 1, (v) => { if (v > 0) e.scale = v; });
             num('Góc mẫu', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
-            num('Gốc mẫu X', () => (e.org || { x: 0 }).x, (v) => { e.org = { x: v, y: (e.org || { y: 0 }).y }; }); num('Gốc mẫu Y', () => (e.org || { y: 0 }).y, (v) => { e.org = { x: (e.org || { x: 0 }).x, y: v }; });
+            { const o = () => ({ x: (e.org || { x: 0 }).x, y: (e.org || { y: 0 }).y }), set = (k) => (v) => { const q = o(); putXY(q, k, v); e.org = q; }; num('Gốc mẫu X', () => UC.toL(uc, o()).x, set('x')); num('Gốc mẫu Y', () => UC.toL(uc, o()).y, set('y')); }
           }
           const il = h('select'); il.append(h('option', { value: '0' }, 'Normal (tô xen kẽ)'), h('option', { value: '1' }, 'Outer (chỉ vùng ngoài)'), h('option', { value: '2' }, 'Ignore (tô cả đảo)')); il.value = String(e.isl || 0);
           il.addEventListener('change', () => app.commit('PROPS', () => { HT.setIsl(e, +il.value); if (d.touch) d.touch(e); })); row('Kiểu đảo', il);
@@ -912,7 +916,7 @@
             app.commit('VPSCALE', () => { e.scale = s2; }); app.print(CAD.t('Tỉ lệ khung nhìn: ') + LY.scaleLabel(s2)); };
           ss.addEventListener('change', apply); ss.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { apply(); ss.blur(); } if (ev.key === 'Escape') { ss.value = cur; ss.blur(); } });
           row('Tỉ lệ', h('div', { style: 'display:flex;flex:1' }, ss, dl));
-          num('Tâm giấy X', () => e.p.x, (v) => { e.p.x = v; }); num('Tâm giấy Y', () => e.p.y, (v) => { e.p.y = v; });
+          xy('Tâm giấy X', 'Tâm giấy Y', () => e.p);
           const clp = LY.vportClip(e);
           num('Rộng (mm)', () => e.w, (v) => { if (v > 0) e.w = v; }, !!clp); num('Cao (mm)', () => e.h, (v) => { if (v > 0) e.h = v; }, !!clp);
           num('Góc xoay hình (°)', () => +G.deg(LY.twistOf(e)).toFixed(6), (v) => { const c = LY.paperToModel(e, e.p); const t = G.normAng(G.rad(v)); if (Math.abs(t) < 1e-12 || Math.abs(t - G.TAU) < 1e-12) delete e.twist; else e.twist = t; e.vc = c; });
@@ -963,9 +967,9 @@
         case 'image': {
           const I = CAD.Image, pct = (n, k, df) => num(n, () => e[k] ?? df, (v) => { if (v >= 0 && v <= 100) e[k] = Math.round(v); }), Z = I.dims(e), st = I.get(e, d).st;
           row(e.pg != null ? 'Tệp PDF' : 'Tệp ảnh', h('input', { readonly: true, value: e.path, title: e.path })); row('Nạp tệp', h('button', { class: 'btn', onclick: () => { app.commit('PROPS', () => I.setUnload(d, e, !e.ul)); d._imgRep = null; app.loadImages(d); app.view.refreshGeometry(); this.refreshProps && this.refreshProps(); } }, e.ul ? 'Nạp lại' : 'Gỡ tạm')); if (st !== 'ok' && st !== 'off') row('', h('button', { class: 'btn', onclick: () => app.pickImages(false) }, e.pg != null ? 'Chọn tệp PDF…' : 'Chọn tệp ảnh…'));
-          num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
+          xy('Vị trí X', 'Vị trí Y', () => e.p);
           const sc = (k) => CAD.E.transform(e, [k, 0, 0, k, e.p.x * (1 - k), e.p.y * (1 - k)]); num('Rộng', () => Z.w, (v) => { if (v > 0) sc(v / Z.w); }); num('Cao', () => Z.h, (v) => { if (v > 0) sc(v / Z.h); });
-          num('Góc xoay', () => deg(Z.rot), (v) => { const a = G.rad(v) - Z.rot, p = e.p; e.u = G.rot(e.u, { x: 0, y: 0 }, a); e.v = G.rot(e.v, { x: 0, y: 0 }, a); e.p = p; });
+          num('Góc xoay', () => degU(Z.rot), (v) => { const a = radU(v) - Z.rot, p = e.p; e.u = G.rot(e.u, { x: 0, y: 0 }, a); e.v = G.rot(e.v, { x: 0, y: 0 }, a); e.p = p; });
           if (e.pg != null) {
             const r = I.get(e, d), n = r.pdf ? r.pdf.n : 1, s = h('select', {}, ...Array.from({ length: Math.min(n, 2000) }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1)))); s.value = String(I.pageOf(e, r) + 1); s.addEventListener('change', () => app.commit('PROPS', () => { e.pg = s.value; if (r.pdf) I.fit(e, r); })); row('Trang', s);
             num('Tỉ lệ', () => G.len(e.u) * 72, (v) => { if (v > 0) sc(v / (G.len(e.u) * 72)); }); pct('Tương phản', 'ct', 100); pct('Độ mờ', 'fd', 0);
@@ -994,8 +998,8 @@
           break;
         }
         case 'fcf': {
-          num('Vị trí X', () => e.p.x, (v) => { e.p.x = v; }); num('Vị trí Y', () => e.p.y, (v) => { e.p.y = v; });
-          num('Cao chữ', () => e.h || 2.5, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => deg(e.rot || 0), (v) => { e.rot = G.rad(v); }); back('Khung soi gương', !!e.bw, (v) => CAD.Tol.setBack(e, v));
+          xy('Vị trí X', 'Vị trí Y', () => e.p);
+          num('Cao chữ', () => e.h || 2.5, (v) => { if (v > 0) e.h = v; }); num('Góc xoay', () => degU(e.rot || 0), (v) => { e.rot = radU(v); }); back('Khung soi gương', !!e.bw, (v) => CAD.Tol.setBack(e, v));
           e.rows.forEach((r, i) => row(`Hàng ${i + 1}`, h('input', { readonly: true, value: `${CAD.Tol.GDT[r.sym].n}: ${r.dia ? 'Ø' : ''}${r.tol}${r.mod ? ' ' + r.mod : ''}${r.datums.length ? ' | ' + r.datums.join(' | ') : ''}` })));
           row('', h('button', { class: 'btn', onclick: () => this.tolDialog(e) }, 'Sửa khung dung sai…'));
           break;
@@ -1017,11 +1021,11 @@
       setTimeout(() => { const f = box.querySelector('input,select'); if (f) f.focus(); }, 0);
       return close;
     }
-    /** Ô soạn chữ nhiều dòng, định dạng từng đoạn. o: { e: đối tượng, isNew: chưa có trong bản vẽ, done(e) } */
+    /** Ô soạn chữ nhiều dòng, định dạng từng đoạn. o: { e: đối tượng, isNew: chưa có trong bản vẽ, noField: chữ không mang trường được, done(e) } */
     mtextDialog(o) {
       const app = this.app, d = app.doc, ME = CAD.MEdit, e = o.e, m = e.mt || {}, F4 = (x) => String(+(+x || 0).toFixed(6)), colorOf = (c) => (c === 'BYLAYER' || c === 'BYBLOCK' ? d.colorOf(Object.assign({}, e, { color: c === 'BYLAYER' ? 'BYLAYER' : e.color })) : typeof c === 'number' ? CAD.ACI[c] : c);
       if (!o.isNew && !d.isEditable(e)) { app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
-      const M0 = ME.read(e, d), el = h('div', { 'data-noi18n': true }), hold = (b) => { b.addEventListener('mousedown', (ev) => ev.preventDefault()); return b; };
+      const M0 = ME.read(e, d, !o.noField), el = h('div', { 'data-noi18n': true }), hold = (b) => { b.addEventListener('mousedown', (ev) => ev.preventDefault()); return b; };
       const btn = (t, title, fn, css) => hold(h('button', { class: 'btn mtB', type: 'button', title, style: css || '', onclick: () => { fn(); } }, t));
       const fonts = CAD.Fonts.families().map((x) => x.n); if (!fonts.length) fonts.push('Arial', 'Courier New', 'Tahoma', 'Times New Roman'); for (const P of M0) for (const q of P.ch) { const n = q.st.raw && q.st.raw.split('|')[0]; if (n && !fonts.includes(n)) fonts.push(n); }
       const fs = h('select', { title: 'Phông', 'data-noi18n': true, style: 'width:130px' }, h('option', { value: '' }, CAD.t('Theo kiểu chữ')), ...fonts.map((f) => h('option', { value: f }, f))), hh = h('input', { type: 'number', step: 'any', min: 0, title: 'Chiều cao chữ', style: 'width:72px' });
@@ -1035,7 +1039,7 @@
       cs.addEventListener('change', () => ed.format({ col: cs.value === '' ? null : cs.value === '#' ? cp.value : /^\d+$/.test(cs.value) ? +cs.value : cs.value })); cp.addEventListener('change', () => ed.format({ col: cp.value }));
       B.b = btn('B', 'Đậm (Ctrl+B)', () => ed.toggle('b'), 'font-weight:700'); B.i = btn('I', 'Nghiêng (Ctrl+I)', () => ed.toggle('i'), 'font-style:italic'); B.u = btn('U', 'Gạch dưới (Ctrl+U)', () => ed.toggle('u'), 'text-decoration:underline'); B.o = btn('O', 'Gạch trên', () => ed.toggle('o'), 'text-decoration:overline'); B.k = btn('S', 'Gạch ngang', () => ed.toggle('k'), 'text-decoration:line-through');
       const al = (k, t) => { B['q' + k] = btn({ l: '⇤', c: '↔', r: '⇥' }[k], t, () => ed.para({ q: ed.cur().p.q === k ? null : k })); return B['q' + k]; };
-      const bar = h('div', { class: 'mtBar' }, fs, hh, B.b, B.i, B.u, B.o, B.k, cs, cp, btn('a/b', 'Phân số: chọn chữ dạng a/b, a#b hoặc a^b', () => { if (!ed.stack()) app.print('Chọn chữ có dạng a/b, a#b hoặc a^b để tạo phân số.', 'err'); }), al('l', 'Căn đoạn sang trái'), al('c', 'Căn đoạn vào giữa'), al('r', 'Căn đoạn sang phải'), ...['Ø', '°', '±'].map((c) => btn(c, 'Chèn ký hiệu', () => ed.insert(c))), btn('⇥¶', 'Ngắt cột', () => ed.colBreak()), btn('↶', 'Hoàn tác', () => ed.undo(-1)), btn('↷', 'Làm lại', () => ed.undo(1)));
+      const bar = h('div', { class: 'mtBar' }, fs, hh, B.b, B.i, B.u, B.o, B.k, cs, cp, btn('a/b', 'Phân số: chọn chữ dạng a/b, a#b hoặc a^b', () => { if (!ed.stack()) app.print('Chọn chữ có dạng a/b, a#b hoặc a^b để tạo phân số.', 'err'); }), al('l', 'Căn đoạn sang trái'), al('c', 'Căn đoạn vào giữa'), al('r', 'Căn đoạn sang phải'), ...['Ø', '°', '±'].map((c) => btn(c, 'Chèn ký hiệu', () => ed.insert(c))), btn('⇥¶', 'Ngắt cột', () => ed.colBreak()), ...(CAD.Field && this.fieldDialog && !o.noField ? [btn('Trường…', 'Chèn trường tự động vào chỗ con trỏ; đang chọn một trường thì sửa trường đó', () => field())] : []), btn('↶', 'Hoàn tác', () => ed.undo(-1)), btn('↷', 'Làm lại', () => ed.undo(1)));
       // khung, cột, nền
       const inp = (v, st) => h('input', Object.assign({ type: 'number', step: 'any', min: 0, value: v == null ? '' : F4(v) }, st || {})), sel = (v, L) => { const s = h('select', {}, ...L.map(([k, t]) => h('option', { value: k }, t))); s.value = String(v); return s; };
       const C0 = m.col, wI = inp(m.w || 0), jS = sel(`${(e.ha === 4 ? 1 : e.ha || 0)},${e.mt || e.va ? e.va || 3 : 3}`, [['0,3', 'Trên trái'], ['1,3', 'Trên giữa'], ['2,3', 'Trên phải'], ['0,2', 'Giữa trái'], ['1,2', 'Chính giữa'], ['2,2', 'Giữa phải'], ['0,1', 'Dưới trái'], ['1,1', 'Dưới giữa'], ['2,1', 'Dưới phải']]), j0 = jS.value;
@@ -1053,10 +1057,15 @@
       };
       const save = () => {
         const M = ed.model(), r = opts(); if (!M.some((P) => P.ch.some((q) => q.c === undefined || q.c.trim()))) { if (!o.isNew) app.commit('MTEDIT', () => d.remove([e.id])); return; }
-        if (o.isNew) { ME.put(d, e, M, Object.assign({ force: true }, r)); if (o.done) o.done(e); else app.commit('MTEXT', () => d.add(e)); return; }
-        if (ME.toS(M, ME.baseOf(e, d)) === ME.toS(M0, ME.baseOf(e, d)) && !Object.keys(r).length) return; app.commit('MTEDIT', () => { d.touch(e); ME.put(d, e, M, r); }); this.refreshAll();
+        if (o.isNew) { const put = () => ME.put(d, e, M, Object.assign({ force: true }, r)); if (o.done) { put(); o.done(e); } else app.commit('MTEXT', () => { put(); d.add(e); }); return; }
+        const same = () => { const A = [], B = []; return ME.toS(M, ME.baseOf(e, d), null, A) === ME.toS(M0, ME.baseOf(e, d), null, B) && A.every((q, i) => q === B[i]); }; if (same() && !Object.keys(r).length) return; app.commit('MTEDIT', () => { d.touch(e); ME.put(d, e, M, r); }); this.refreshAll();
       };
-      const box = $('#modal'), end = new MutationObserver(() => { if (!el.isConnected || box.classList.contains('hidden')) { end.disconnect(); ed.free(); } }); let done = false;
+      const box = $('#modal'), end = new MutationObserver(() => { if (sub) { if (el.isConnected && !box.classList.contains('hidden')) sub = false; return; } if (!el.isConnected || box.classList.contains('hidden')) { end.disconnect(); ed.free(); } }); let done = false, sub = false; // sub: hộp chọn trường đang mở đè lên
+      const field = (n) => {
+        const at = ed.fieldAt(n); let cur = null; if (at >= 0) { const q = ed.atom(at); if (!q || !q.f) return; cur = q.o || CAD.Field.choice(d, q.f); if (!cur || (/^%lu/.test(cur.fmt) && !CAD.Field.numOf(cur.fmt))) { app.print('Trường này chỉ giữ nguyên hoặc xoá được, chưa sửa được trong CADIQQ.', 'err'); return; } }
+        sub = true; this.fieldDialog({ text: true, cur, done: (v) => { const c = { k: v.k, name: v.name, id: v.id, s: v.s, fmt: v.fmt }; ed.field(CAD.Field.look(d, c), c, at >= 0 ? at : null); } });
+      };
+      el.addEventListener('dblclick', (ev) => { const n = ev.target.closest && ev.target.closest('.fld'); if (n && el.contains(n) && !o.noField) { ev.preventDefault(); field(n); } });
       const close = this.modal(e.mt || o.isNew ? 'Soạn chữ nhiều dòng (MTEXT)' : 'Soạn chữ', body, [['Huỷ', () => { if (o.cancel) o.cancel(); }], ['OK', () => { if (!done) { done = true; save(); } }, true]]);
       ed = new ME.Editor(el, M0, e.h, colorOf, sync); end.observe(box, { attributes: true, childList: true, subtree: true });
       el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); if (!done) { done = true; save(); close(); } } }); setTimeout(() => { ed.select(0, o.isNew ? 0 : ME.size(M0)); sync(); }, 10); this._mtEd = ed; return ed;
@@ -1951,7 +1960,7 @@
     /** Soạn nội dung chữ của MLEADER */
     mleaderText(e) {
       const app = this.app, d = app.doc, t = CAD.MLeader.textOf(e, d); if (!t || !d.isEditable(e)) { if (t) app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; } t.layer = e.layer; t.color = e.color; const q = /^\\pxq[lcr];/.exec(t.mt.s); if (q) t.mt.s = t.mt.s.slice(q[0].length);
-      this.mtextDialog({ e: t, isNew: true, done: () => { app.commit('MTEDIT', () => { d.touch(e); CAD.MLeader.setText(e, t); }); this.refreshAll(); } });
+      this.mtextDialog({ e: t, isNew: true, noField: true, done: () => { app.commit('MTEDIT', () => { d.touch(e); CAD.MLeader.setText(e, t); }); this.refreshAll(); } });
     }
     /** Hộp kiểu đường dẫn nhiều nhánh (MLEADERSTYLE) */
     mleaderStyleDialog() {

@@ -1,5 +1,5 @@
 /* CADIQQ 2D - Soạn chữ nhiều dòng (MTEXT) có định dạng từng đoạn.
-   Chuỗi định dạng của AutoCAD ↔ mô hình [{ p: thuộc tính đoạn, cb: sang cột mới, st, ch: [{ c, st } | { a, b, k, st }] }] ↔ ô soạn trên màn hình (contenteditable).
+   Chuỗi định dạng của AutoCAD ↔ mô hình [{ p: thuộc tính đoạn, cb: sang cột mới, st, ch: [{ c, st } | { a, b, k, st } | { f: trường, o?: lựa chọn vừa chèn, st }] }] ↔ ô soạn trên màn hình (contenteditable).
    Mã không có nút bấm (cột dừng, thụt dòng, giãn chữ, hệ số rộng, độ nghiêng…) vẫn đi theo chữ khi ghi lại. */
 (function (CAD) {
   'use strict';
@@ -26,14 +26,16 @@
     if (st.col != null) { const c = st.col; if (typeof c === 'string' && c[0] === '#') { const v = parseInt(c.slice(1), 16); s += `\\c${((v & 255) << 16) | (v & 0xff00) | (v >> 16)};`; } else s += `\\C${c === 'BYLAYER' ? 256 : c === 'BYBLOCK' ? 0 : c};`; }
     return s + (st.u ? '\\L' : '') + (st.o ? '\\O' : '') + (st.k ? '\\K' : '');
   }
+  const fldS = (f, F, raw) => (F ? `%<\\_FldIdx ${F.push(f) - 1}>%` : CAD.Field.show(f, raw));
   const paraS = (p) => `\\p${p.x ? 'x' : ''}i${num(p.i)},l${num(p.l)},r${num(p.r)},${p.q ? 'q' + p.q : 'q*'},${p.t.length ? 't' + p.t.map((t) => (t.k === 'l' ? '' : t.k) + num(t.x)).join(',') : 'tz'},${p.sp ? 's' + p.sp.k + num(p.sp.v) : 's*'};`;
-  function toS(M, base, font0) {
+  /** F: danh sách nhận các trường; có F thì chỗ của trường ghi thành %<\_FldIdx i>%, không có thì ghi chữ của trường */
+  function toS(M, base, font0, F) {
     const z = state0(base), kz = keyOf(z); let out = '', pp = JSON.stringify(P0);
     M.forEach((P, i) => {
       if (i) out += P.cb ? '\\N' : '\\P'; const k = JSON.stringify(P.p); if (k !== pp) { out += paraS(P.p); pp = k; }
       for (let a = 0; a < P.ch.length;) {
         const st = P.ch[a].st, ks = keyOf(st); let b = a, s = '';
-        for (; b < P.ch.length && (P.ch[b].st === st || keyOf(P.ch[b].st) === ks); b++) { const q = P.ch[b], e1 = (v) => v.replace(/[\\;{}/#^]/g, '\\$&'); s += q.c !== undefined ? escC(q.c) : `\\S${e1(q.a)}${q.k ? q.k + e1(q.b) : ''};`; }
+        for (; b < P.ch.length && (P.ch[b].st === st || keyOf(P.ch[b].st) === ks); b++) { const q = P.ch[b], e1 = (v) => v.replace(/[\\;{}/#^]/g, '\\$&'); s += q.f ? fldS(q.f, F) : q.c !== undefined ? escC(q.c) : `\\S${e1(q.a)}${q.k ? q.k + e1(q.b) : ''};`; }
         const c = ks === kz ? '' : codes(st, z, font0); out += c ? `{${c}${s}}` : s; a = b;
       }
     });
@@ -50,10 +52,20 @@
     return out;
   }
   const isPlain = (M, base) => { const kz = keyOf(state0(base)), p0 = JSON.stringify(P0); return M.every((P) => !P.cb && JSON.stringify(P.p) === p0 && P.ch.every((q) => q.c !== undefined && q.c !== '\t' && q.c !== '\u00A0' && keyOf(q.st) === kz)); };
-  /** Mô hình của một đối tượng chữ (TEXT hoặc MTEXT) */
-  function read(e, doc) {
+  /** Chữ mang trường → mô hình, mỗi trường là một mẩu liền. null: không có trường hoặc chữ đã khác trường */
+  const PU = 0x100000, hole = (f) => CAD.Field.code(f).replace(/%<\\_FldIdx (\d+)>%/g, (m, i) => (f.k && f.k[+i] ? String.fromCodePoint(PU + +i) : m));
+  function readFld(e, doc) {
+    const F = CAD.Field, q = e.fld; if (!F || !q || q.t !== CAD.Tbl.textOf(e)) return null; const K = F.kind(q.f) === '_text' ? q.f.k || [] : [q.f]; if (!K.length || K.length > 60000) return null; const s = F.kind(q.f) === '_text' ? hole(q.f) : String.fromCodePoint(PU);
+    const back = (M) => M.some((P) => P.ch.some((c) => c.k !== undefined && /[\u{100000}-\u{10FFFF}]/u.test(c.a + c.b))) ? null : M.map((P) => Object.assign({}, P, { ch: P.ch.map((c) => { const i = c.c === undefined ? -1 : c.c.codePointAt(0) - PU; return i >= 0 && i < K.length ? { f: K[i], st: c.st } : c; }) }));
+    if (!e.mt) { if (F.show(q.f, true) !== e.text) return null; return back(fromPlain(s, plainSt(e, baseOf(e, doc)))); }
+    if (CAD.DXF.mtextPlain(F.show(q.f)) !== e.text || !CAD.Native) return null; const N = CAD.Native.mtext(Object.assign({}, e, { text: CAD.DXF.mtextPlain(s), mt: Object.assign({}, e.mt, { s }) }), doc); return N ? back(fromS(N.s, baseOf(e, doc))) : null;
+  }
+  const plainSt = (e, b) => { const st = state0(b); if (e.wf > 0) st.wf = e.wf; if (e.ob != null) st.ob = +e.ob || 0; return st; };
+  /** Mô hình của một đối tượng chữ (TEXT hoặc MTEXT). fld: trường tự động là một mẩu (ô soạn), không thì là chữ thường */
+  function read(e, doc, fld) {
+    const Q = fld && readFld(e, doc); if (Q) return Q;
     const b = baseOf(e, doc), N = e.mt && CAD.Native ? CAD.Native.mtext(e, doc) : null; if (N) return fromS(N.s, b);
-    const st = state0(b); if (e.wf > 0) st.wf = e.wf; if (e.ob != null) st.ob = +e.ob || 0; return fromPlain(e.text, st);
+    return fromPlain(e.text, plainSt(e, b));
   }
   /* ---------- Sửa mô hình ---------- */
   const size = (M) => M.reduce((n, P) => n + P.ch.length + 1, -1);
@@ -74,7 +86,7 @@
   }
   /** Chữ đang chọn (một dòng) → phân số a/b, a#b, a^b; phân số → chữ */
   function stack(M, a, b) {
-    const [i, n] = locate(M, a), [j, m] = locate(M, b); if (i !== j || n === m) return null; const L = M[i].ch.slice(n, m); if (L.length === 1 && L[0].c === undefined) { const q = L[0]; return splice(M, a, b, [...(q.a + q.k + q.b)].map((c) => ({ c, st: q.st }))); }
+    const [i, n] = locate(M, a), [j, m] = locate(M, b); if (i !== j || n === m) return null; const L = M[i].ch.slice(n, m); if (L.length === 1 && L[0].k !== undefined) { const q = L[0]; return splice(M, a, b, [...(q.a + q.k + q.b)].map((c) => ({ c, st: q.st }))); }
     if (L.some((q) => q.c === undefined)) return null; const r = /^([^/#^]*)([/#^])([^/#^]*)$/.exec(L.map((q) => q.c).join('')); return r && (r[1] || r[3]) ? splice(M, a, b, [{ a: r[1].trim(), k: r[2], b: r[3].trim(), st: L[0].st }]) : null;
   }
   /** Ngắt cột tại vị trí at */
@@ -82,22 +94,24 @@
 
   /** Ghi mô hình vào đối tượng chữ. o: { w: bề rộng khung, ha, va, bg, col } (thiếu: giữ như cũ; bg / col = null: bỏ). Không có định dạng và không có khung: vẫn là chữ thường */
   function put(doc, e, M, o = {}) {
+    if (M.some((P) => P.ch.some((q) => q.o))) M = M.map((P) => Object.assign({}, P, { ch: P.ch.map((q) => (q.o ? { f: CAD.Field.one(doc, q.o), st: q.st } : q)) })); // trường vừa chèn: dựng trên bản vẽ thật (khoá tới đối tượng)
+    const fl = M.some((P) => P.ch.some((q) => q.f)); delete e.fld; const keep = (code, F) => { if (F.length) { const f = CAD.Field.join(code, F, !!e.mt); e.fld = { t: CAD.Tbl.textOf(e), f }; } return e; };
     const b = baseOf(e, doc), S = styleOf(e, doc), f0 = S.f && !/\.shx$/i.test(S.f) ? ((CAD.Fonts.famOf(S) || {}).n || String(S.f).replace(/\.\w+$/, '')) : 'Arial', s = toS(M, b, /^(arial|txt)?$/i.test(f0) ? 'Arial' : f0), text = CAD.DXF.mtextPlain(s), w = o.w !== undefined ? Math.max(0, +o.w || 0) : (e.mt && e.mt.w) || 0;
-    if (!e.mt && !(w > 0) && !o.bg && !o.col && !o.force) { const k0 = keyOf(state0({ h: e.h, wf: e.wf > 0 ? e.wf : 1, ob: e.ob != null ? +e.ob || 0 : b.ob })); if (M.every((P) => !P.cb && !P.p.q && !P.p.i && !P.p.l && !P.p.r && !P.p.sp && P.ch.every((q) => q.c !== undefined && q.c !== '\t' && keyOf(q.st) === k0))) { e.text = M.map((P) => P.ch.map((q) => q.c).join('')).join('\n'); if (o.ha !== undefined) e.ha = o.ha; if (o.va !== undefined && o.va !== (e.va || 0)) e.va = o.va; return e; } }
+    if (!e.mt && !(w > 0) && !o.bg && !o.col && !o.force && !(fl && M.length > 1)) { const k0 = keyOf(state0({ h: e.h, wf: e.wf > 0 ? e.wf : 1, ob: e.ob != null ? +e.ob || 0 : b.ob })); if (M.every((P) => !P.cb && !P.p.q && !P.p.i && !P.p.l && !P.p.r && !P.p.sp && P.ch.every((q) => (q.f || q.c !== undefined) && q.c !== '\t' && keyOf(q.st) === k0))) { const F = [], raw = (F) => M.map((P) => P.ch.map((q) => (q.f ? fldS(q.f, F, true) : q.c)).join('')).join('\n'); e.text = raw(); if (o.ha !== undefined) e.ha = o.ha; if (o.va !== undefined && o.va !== (e.va || 0)) e.va = o.va; return keep(raw(F), F); } }
     if (!e.mt || !(e.va >= 1)) { const L = E.textLayout(e); e.p = G.add(e.p, G.rot({ x: 0, y: L.top }, { x: 0, y: 0 }, e.rot || 0)); e.va = 3; e.ha = e.ha === 4 ? 1 : (e.ha || 0) % 3; } // TEXT thành MTEXT: giữ chỗ đỉnh chữ
     const m = Object.assign({}, e.mt || {}, { s, h: e.h, w }); if (o.bg !== undefined) { if (o.bg) m.bg = o.bg; else delete m.bg; }
     if (o.col !== undefined) { if (o.col) { m.col = o.col; delete m.rh; } else delete m.col; }
     e.mt = m; e.text = text; if (o.ha !== undefined) e.ha = o.ha; if (o.va >= 1) e.va = o.va;
     const lead = /^\{?\\W([\d.]+)x?;/i.exec(s), wf = lead && +lead[1] > 0 ? +lead[1] : b.wf; if (Math.abs(wf - 1) > 1e-9) e.wf = wf; else delete e.wf; if (b.ob) e.ob = b.ob; else delete e.ob;
     if (m.col && o.col) { if (m.col.t === 2 && m.col.a) { const R = CAD.MText.of(e, doc); if (R) m.col.n = R.cols; } m.w = m.col.n * m.col.w + (m.col.n - 1) * m.col.g; e.mt = Object.assign({}, m); } // bề rộng khung = cả các cột
-    return e;
+    const F = []; return fl ? keep(toS(M, b, /^(arial|txt)?$/i.test(f0) ? 'Arial' : f0, F), F) : e;
   }
 
   /* ---------- Ô soạn trên màn hình ---------- */
   const PX = 18;
   class Editor {
     constructor(el, M, h, colorOf, onSel) {
-      this.el = el; this.h = h; this.colorOf = colorOf; this.onSel = onSel || (() => {}); this.S = []; this.P = []; this.a = this.b = 0; this.pend = null; this.hist = [{ M, a: 0, b: 0 }]; this.hi = 0;
+      this.el = el; this.h = h; this.colorOf = colorOf; this.onSel = onSel || (() => {}); this.S = []; this.F = []; this.P = []; this.a = this.b = 0; this.pend = null; this.hist = [{ M, a: 0, b: 0 }]; this.hi = 0;
       el.contentEditable = 'true'; el.spellcheck = false; el.classList.add('mtEd'); this.render(M);
       this._sel = () => { const s = document.getSelection(); if (!s.rangeCount || !el.contains(s.anchorNode)) return; const r = s.getRangeAt(0), a = this.off(r.startContainer, r.startOffset), b = this.off(r.endContainer, r.endOffset); if (a !== this.a || b !== this.b) this.pend = null; this.a = a; this.b = b; this.onSel(); };
       document.addEventListener('selectionchange', this._sel);
@@ -125,7 +139,8 @@
       M.forEach((P, i) => {
         const d = document.createElement('div'); d.dataset.p = i; if (P.p.q) d.style.textAlign = { l: 'left', c: 'center', r: 'right', j: 'justify', d: 'justify' }[P.p.q]; if (P.cb) d.className = 'cb'; let sp = null, k = null;
         for (const q of P.ch) {
-          const j = this.ref(q.st); if (q.c === undefined) { const a = document.createElement('span'); a.contentEditable = 'false'; a.className = 'frac'; a.dataset.s = j; a.dataset.a = JSON.stringify([q.a, q.b, q.k]); a.style.cssText = this.css(q.st); a.textContent = q.a + (q.k === '^' ? '|' : q.k === '#' ? '⁄' : '/') + q.b; d.append(a); sp = null; k = null; continue; }
+          const j = this.ref(q.st); if (q.f) { const a = document.createElement('span'); a.contentEditable = 'false'; a.className = 'fld'; a.dataset.s = j; a.dataset.f = this.F.push({ f: q.f, o: q.o }) - 1; a.style.cssText = this.css(q.st); a.textContent = CAD.DXF.mtextPlain(CAD.Field.show(q.f)) || '----'; a.title = CAD.t('Trường tự động: nhấp đúp để sửa'); d.append(a); sp = null; k = null; continue; }
+          if (q.c === undefined) { const a = document.createElement('span'); a.contentEditable = 'false'; a.className = 'frac'; a.dataset.s = j; a.dataset.a = JSON.stringify([q.a, q.b, q.k]); a.style.cssText = this.css(q.st); a.textContent = q.a + (q.k === '^' ? '|' : q.k === '#' ? '⁄' : '/') + q.b; d.append(a); sp = null; k = null; continue; }
           if (!sp || k !== j) { sp = document.createElement('span'); sp.dataset.s = j; sp.style.cssText = this.css(q.st); sp.append(''); d.append(sp); k = j; } sp.append(q.c);
         }
         if (!P.ch.length) { d.style.fontSize = Math.max(7, Math.min(90, PX * P.st.h / this.h)).toFixed(1) + 'px'; d.append(document.createElement('br')); } d.normalize(); F.append(d);
@@ -134,12 +149,12 @@
     }
     blocks() { const out = []; let loose = null; for (const n of this.el.childNodes) { if (n.nodeType === 1 && /^(DIV|P)$/.test(n.tagName)) { out.push([n]); loose = null; } else if (loose) loose.push(n); else out.push(loose = [n]); } return out; }
     /** Các mẩu lá của một khối: [nút, số ký tự] */
-    leaves(B) { const out = [], go = (n) => { if (n.nodeType === 3) out.push([n, [...n.data].length]); else if (n.dataset && n.dataset.a) out.push([n, 1]); else for (const c of n.childNodes) go(c); }; B.forEach(go); return out; }
+    leaves(B) { const out = [], go = (n) => { if (n.nodeType === 3) out.push([n, [...n.data].length]); else if (n.dataset && (n.dataset.a || n.dataset.f)) out.push([n, 1]); else for (const c of n.childNodes) go(c); }; B.forEach(go); return out; }
     stOf(n, d) { for (let x = n.nodeType === 1 ? n : n.parentNode; x && x !== this.el; x = x.parentNode) if (x.dataset && x.dataset.s != null) return this.S[+x.dataset.s] || d; return d; }
     /** Đọc nội dung đang có trong ô soạn */
     model() {
       const used = new Set(), M = this.blocks().map((B) => {
-        const i = B[0].dataset && B[0].dataset.p != null ? +B[0].dataset.p : -1, R = this.P[i] || { p: P0, st: this.P[0].st }, ch = []; for (const [n] of this.leaves(B)) { const st = this.stOf(n, R.st); if (n.nodeType === 3) for (const c of n.data) { if (c !== '\n' && c !== '\r' && c !== '\u200B') ch.push({ c, st }); } else { const [a, b, k] = JSON.parse(n.dataset.a); ch.push({ a, b, k, st }); } }
+        const i = B[0].dataset && B[0].dataset.p != null ? +B[0].dataset.p : -1, R = this.P[i] || { p: P0, st: this.P[0].st }, ch = []; for (const [n] of this.leaves(B)) { const st = this.stOf(n, R.st); if (n.nodeType === 3) for (const c of n.data) { if (c !== '\n' && c !== '\r' && c !== '\u200B') ch.push({ c, st }); } else if (n.dataset.f) ch.push(Object.assign({}, this.F[+n.dataset.f], { st })); else { const [a, b, k] = JSON.parse(n.dataset.a); ch.push({ a, b, k, st }); } }
         const cb = !!R.cb && !used.has(i); used.add(i); return { p: R.p, cb, st: ch.length ? ch[0].st : R.st, ch };
       }); return M.length ? M : [{ p: P0, cb: false, st: this.P[0].st, ch: [] }];
     }
@@ -163,7 +178,13 @@
     toggle(k) { const st = this.cur().st; if ((k === 'b' || k === 'i') && isShx(st)) return; this.format({ [k]: !st[k] }); }
     para(o) { const a = this.a, b = this.b; this.set(para(this.model(), a, b, o), a, b); }
     stack() { let a = this.a, b = this.b; const M = this.model(); if (a === b) { const [i, n] = locate(M, a), L = M[i].ch; let s = n, t = n; if (n && L[n - 1].c === undefined) s = n - 1; else { while (s > 0 && L[s - 1].c !== undefined && !/\s/.test(L[s - 1].c)) s--; while (t < L.length && L[t].c !== undefined && !/\s/.test(L[t].c)) t++; } a += s - n; b += t - n; } const R = stack(M, a, b); if (!R) return false; this.set(R, a, a + (size(R) - size(M)) + (b - a)); return true; }
+    /** Chèn trường tại con trỏ (thay chữ đang chọn), hoặc thay trường ở vị trí at. f: trường đã tính để hiện, o: lựa chọn để dựng lại lúc ghi */
+    field(f, o, at) { const M = this.model(), a = at == null ? this.a : at, b = at == null ? this.b : at + 1, st = at == null ? this.pend || stateAt(M, this.a) : this.atom(at).st; this.set(splice(M, a, b, [{ f, o, st }]), a + 1); }
+    /** Mẩu chữ ở vị trí at */
+    atom(at) { const M = this.model(), [i, n] = locate(M, at); return M[i].ch[n] || null; }
+    /** Vị trí của trường đang được chọn hoặc ngay cạnh con trỏ; n: nút vừa nhấp. -1: không có */
+    fieldAt(n) { if (n) return this.off(n.parentNode, [...n.parentNode.childNodes].indexOf(n)); const is = (i) => { const q = i >= 0 && this.atom(i); return !!(q && q.f); }; return this.b - this.a === 1 && is(this.a) ? this.a : -1; }
     colBreak() { const M = this.model(), a = this.a; this.set(colBreak(M, a), a + 1); }
   }
-  CAD.MEdit = { split, fromS, fromPlain, toS, read, put, format, para, splice, stack, colBreak, stateAt, size, isPlain, baseOf, state0, Editor };
+  CAD.MEdit = { split, readFld, fromS, fromPlain, toS, read, put, format, para, splice, stack, colBreak, stateAt, size, isPlain, baseOf, state0, Editor };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -298,7 +298,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                     if r.ty == "ENDSEC" { break; }
                     if r.ty == "APPID" { apps = apps || gv(p.g(&r), 2).is_some_and(crate::mat::foreign); }
                     if (r.ty == "LAYER" || r.ty == "BLOCK_RECORD") && p.g(&r).iter().any(|x| x.0 == 1001) { xd_tab.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
-                    if r.ty == "STYLE" || r.ty == "DIMSTYLE" || r.ty == "VIEW" || r.ty == "UCS" { tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
+                    if r.ty == "STYLE" || r.ty == "DIMSTYLE" || r.ty == "VIEW" || r.ty == "UCS" || r.ty == "VPORT" { tbl_recs.push(Rec { ty: r.ty, s: r.s, e: r.e, extra: Vec::new(), vertices: None, attribs: None }); }
                     if r.ty == "BLOCK_RECORD" {
                         let (mut hh, mut nm2, mut app, mut rep, mut tn) = (String::new(), String::new(), String::new(), String::new(), String::new());
                         let mut un = 0u32; // đơn vị của khối

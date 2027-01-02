@@ -1778,8 +1778,7 @@
     'Bản vẽ chưa có khung nhìn đặt tên.': 'The drawing has no named views.',
     'Khung nhìn của tờ giấy: bản vẽ chưa có layout.': 'Paper space view: the drawing has no layout.',
     'Khung nhìn "{}" nhìn theo hướng 3D: bản vẽ 2D không mở được.': 'View "{}" has a 3D direction and cannot be opened in a 2D drawing.',
-    'Khung nhìn "{}" xoay {}°: trên màn hình hiện không xoay, khi in thì xoay đúng.': 'View "{}" is rotated {}°: the screen shows it unrotated, plots are rotated correctly.',
-    'Thấp': 'Low',
+        'Thấp': 'Low',
     'Chữ khi lật bằng MIRROR: 0 giữ đọc được, 1 soi gương theo hình': 'Text when mirroring with MIRROR: 0 keeps it readable, 1 mirrors it with the geometry',
     'Chữ khi MIRROR (0 = vẫn đọc được, 1 = soi gương)': 'Text in MIRROR (0 = stays readable, 1 = mirrored)',
     'Chữ hiện ngược như nhìn qua gương. MIRROR tạo chữ như vậy khi MIRRTEXT = 1': 'Text shown as in a mirror. MIRROR creates such text when MIRRTEXT = 1',
@@ -1896,5 +1895,6 @@
     'Không có UCS "{}".': 'UCS "{}" not found.', 'Hệ toạ độ người dùng: đặt gốc, xoay trục X, theo đối tượng, lưu theo tên': 'User coordinate system: set the origin, rotate the X axis, align to an object, save by name', 'Gốc của UCS': 'UCS origin', 'Không có UCS trước đó.': 'No previous UCS.',
     'Góc xoay quanh trục Z': 'Rotation angle about the Z axis', 'Chọn đối tượng để đặt UCS theo': 'Select an object to align the UCS', 'Không đặt UCS theo đối tượng này được.': 'The UCS cannot be aligned to this object.', 'Điểm trên trục X (Enter: giữ hướng trục)': 'Point on the X axis (Enter: keep the axis direction)',
     'UCS có tên: dùng lại, lưu, xoá, liệt kê': 'Named UCS: restore, save, delete, list', 'Hệ toạ độ': 'Coordinates', 'Đã xoá UCS "{}".': 'UCS "{}" deleted.',
+    'Xoay màn hình cho trục X của UCS nằm ngang; World: về như ban đầu': 'Rotate the view so the UCS X axis is horizontal; World: reset the view', 'PLAN dùng trong mô hình hoặc khi đang sửa trong khung nhìn.': 'PLAN works in model space or while editing inside a viewport.', 'Nhìn thẳng theo': 'Plan view of', 'UCS nghiêng trong không gian: không xoay màn hình theo được.': 'The UCS is tilted in space: the view cannot be rotated to it.', 'Màn hình xoay {}°.': 'View rotated {}°.', 'Trường tự động: nhấp đúp để sửa': 'Field: double-click to edit', 'Sửa trường (FIELD)': 'Edit field (FIELD)', 'Trường…': 'Field…', 'Hình học (theo UCS)': 'Geometry (UCS)', 'Chèn trường tự động vào chỗ con trỏ; đang chọn một trường thì sửa trường đó': 'Insert a field at the cursor; if a field is selected, edit it', 'Trường này chỉ giữ nguyên hoặc xoá được, chưa sửa được trong CADIQQ.': 'This field can only be kept or deleted; CADIQQ cannot edit it yet.',
   };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -35,7 +35,7 @@
       const at = this.ctx.getContextAttributes ? this.ctx.getContextAttributes() : null;
       this.lowLatency = !!(at && at.desynchronized);
       if (this.lowLatency) { this.frame = document.createElement('canvas'); this.fctx = this.frame.getContext('2d', { alpha: false }); }
-      this.scale = 2; this.ox = 0; this.oy = 0; this.dpr = 1; this.rot = 0; // rot: góc xoay màn hình (sửa trong khung nhìn xoay)
+      this.scale = 2; this.ox = 0; this.oy = 0; this.dpr = 1; this.rot = 0; // rot: góc xoay màn hình (lệnh PLAN trong mô hình: doc.keep.tw; sửa trong khung nhìn xoay)
       this.bg = '#1e232b'; this.bgPaper = '#3b4048'; // nền mô hình, nền quanh tờ giấy (OPTIONS)
       this.ui0 = { cross: 100, pick: 5, grip: 4, snap: 7, snapCol: '#ffd400', gripCol: '#2f7cf6', gripHot: '#ff4d4d', crossCol: '', tip: true, mark: true, grips: true }; // cỡ, màu con trỏ, nút, dấu bắt điểm
       this.showGrid = true; this.showLwt = false; this.gridSpacing = 10;
@@ -77,8 +77,31 @@
       const k = this.dpr * this.scale; if (!this.rot) { c.setTransform(k, 0, 0, -k, this.dpr * this.ox, this.dpr * this.oy); return; }
       const co = Math.cos(this.rot) * k, si = Math.sin(this.rot) * k; c.setTransform(co, -si, -si, -co, this.dpr * this.ox, this.dpr * this.oy);
     }
-    pushView() { this.history.push({ s: this.scale, ox: this.ox, oy: this.oy }); if (this.history.length > 50) this.history.shift(); }
-    zoomPrev() { const v = this.history.pop(); if (v) { this.scale = v.s; this.ox = v.ox; this.oy = v.oy; this.afterViewChange(); this.redraw(); } }
+    pushView() { this.history.push({ s: this.scale, ox: this.ox, oy: this.oy, r: this.rot }); if (this.history.length > 50) this.history.shift(); }
+    zoomPrev() {
+      const v = this.history.pop(); if (!v) return; this.scale = v.s; this.ox = v.ox; this.oy = v.oy;
+      if ((v.r || 0) !== this.rot && !this.paperFrame) { const r = this.rot; this.rot = v.r || 0; const c = this.toWorld(this.w / 2, this.h / 2); this.rot = r; this.center(c); } // PLAN đã đổi góc xoay: về đúng chỗ, giữ góc hiện tại
+      this.afterViewChange(); this.redraw();
+    }
+    /** Đưa điểm c của bản vẽ về giữa màn hình */
+    center(c) { this.ox = 0; this.oy = 0; const q = this.toScreen(c); this.ox = this.w / 2 - q.x; this.oy = this.h / 2 - q.y; }
+    /** Góc xoay màn hình của không gian đang hiện (PLAN lưu ở doc.keep.tw); giữ nguyên chỗ giữa màn hình */
+    syncRot() {
+      if (this.paperFrame) return; const t = CAD.UCS ? CAD.UCS.twist(this.doc) : 0; if (t === this.rot) return;
+      const c = this.toWorld(this.w / 2, this.h / 2); this.rot = t; this.center(c); this.invalidate();
+    }
+    /** Vùng đang thấy trong hệ của màn hình đã xoay: { minx…, tw, tg } như CAD.Views.frame; không xoay thì là viewBox */
+    frameBox() {
+      if (!this.rot || this._vb) return this.viewBox(); const x = -this.ox / this.scale, y = (this.oy - this.h) / this.scale;
+      return { minx: x, miny: y, maxx: x + this.w / this.scale, maxy: y + this.h / this.scale, tw: this.rot, tg: { x: 0, y: 0 } };
+    }
+    /** Khung bao trong hệ của màn hình đã xoay, bao sát từng đối tượng */
+    rotExtents(b0) {
+      const c = Math.cos(this.rot), s = Math.sin(this.rot), put = (b, x, y) => { const X = c * x - s * y, Y = s * x + c * y; if (X < b.minx) b.minx = X; if (X > b.maxx) b.maxx = X; if (Y < b.miny) b.miny = Y; if (Y > b.maxy) b.maxy = Y; }, d = this.doc, b = G.bboxEmpty();
+      if (b0) { for (const x of [b0.minx, b0.maxx]) for (const y of [b0.miny, b0.maxy]) put(b, x, y); return b; }
+      for (const e of d.entities) { if (!d.isVisible(e)) continue; if (e.type === 'line') { put(b, e.p1.x, e.p1.y); put(b, e.p2.x, e.p2.y); continue; } if (e.type === 'circle') { const x = c * e.c.x - s * e.c.y, y = s * e.c.x + c * e.c.y; b.minx = Math.min(b.minx, x - e.r); b.maxx = Math.max(b.maxx, x + e.r); b.miny = Math.min(b.miny, y - e.r); b.maxy = Math.max(b.maxy, y + e.r); continue; } if (e.type === 'pline' && !e.pts.some((p) => p.b || p.sw || p.ew)) { for (const p of e.pts) put(b, p.x, p.y); continue; } const q = this.bb(e); if (G.bboxValid(q)) for (const x of [q.minx, q.maxx]) for (const y of [q.miny, q.maxy]) put(b, x, y); }
+      return b;
+    }
     zoomAt(sx, sy, f) {
       const w = this.toWorld(sx, sy);
       this.scale = Math.min(1e7, Math.max(1e-7, this.scale * f));
@@ -95,7 +118,7 @@
     /* ---- Sửa trong khung nhìn: màn hình dùng toạ độ mô hình, giấy được vẽ ngược qua khung nhìn ---- */
     get vp() { return this.doc.activeVp ? this.doc.activeVp() : null; }
     enterVport() { this.paperFrame = { s: this.scale, ox: this.ox, oy: this.oy }; this.history = []; this.setModelFrame(); }
-    exitVport() { if (this.paperFrame) { this.scale = this.paperFrame.s; this.ox = this.paperFrame.ox; this.oy = this.paperFrame.oy; } this.paperFrame = null; this.rot = 0; this.history = []; this.invalidate(); }
+    exitVport() { if (this.paperFrame) { this.scale = this.paperFrame.s; this.ox = this.paperFrame.ox; this.oy = this.paperFrame.oy; } this.paperFrame = null; this.rot = 0; this.history = []; this.invalidate(); this.syncRot(); }
     /** R(góc xoay khung nhìn)·tâm mô hình·tỉ lệ màn hình: phần dời của mô hình trên màn hình */
     vcScreen(v, s) { const t = CAD.Layout.twistOf(v), c = Math.cos(t), si = Math.sin(t); return { x: (c * v.vc.x - si * v.vc.y) * s, y: (si * v.vc.x + c * v.vc.y) * s }; }
     setModelFrame() {
@@ -112,10 +135,12 @@
       const t = CAD.Layout.twistOf(v), c = Math.cos(t), si = Math.sin(t); v.vc = { x: c * A + si * B, y: -si * A + c * B };
       this.doc.dirty = true; if (this.onVportView) this.onVportView(v);
     }
-    zoomBox(b, margin = 0.06) {
+    /** dcs: b đã ở hệ của màn hình đã xoay (màn hình không xoay: như nhau) */
+    zoomBox(b, margin = 0.06, dcs) {
       if (!G.bboxValid(b)) { this.scale = 2; this.ox = this.w / 2; this.oy = this.h / 2; this.redraw(); return; }
       this.pushView();
       const bw = Math.max(b.maxx - b.minx, 1e-6), bh = Math.max(b.maxy - b.miny, 1e-6);
+      if (this.rot && !this.vp) { const q = dcs ? b : this.rotExtents(b); this.scale = Math.min(this.w / Math.max(q.maxx - q.minx, 1e-6), this.h / Math.max(q.maxy - q.miny, 1e-6)) * (1 - 2 * margin); this.ox = this.w / 2 - (q.minx + q.maxx) / 2 * this.scale; this.oy = this.h / 2 + (q.miny + q.maxy) / 2 * this.scale; this.afterViewChange(); this.redraw(); return; }
       const vp = this.vp;
       if (vp && !vp.locked && this.paperFrame) { // vừa khung chữ nhật vào khung nhìn
         vp.scale = Math.min(vp.w / bw, vp.h / bh) * (1 - 2 * margin); vp.vc = { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 };
@@ -125,7 +150,7 @@
       const x0 = (b.minx + b.maxx) / 2, y0 = (b.miny + b.maxy) / 2, rc = Math.cos(this.rot || 0), rs = Math.sin(this.rot || 0), cx = rc * x0 - rs * y0, cy = rs * x0 + rc * y0; // khung nhìn xoay: tâm trên màn hình
       this.ox = this.w / 2 - cx * this.scale; this.oy = this.h / 2 + cy * this.scale; this.afterViewChange(); this.redraw();
     }
-    zoomExtents() { this.zoomBox(this.doc.extents()); }
+    zoomExtents() { const b = this.doc.extents(); if (this.rot && !this.vp && G.bboxValid(b)) { const q = this.rotExtents(); if (G.bboxValid(q)) { this.zoomBox(q, undefined, true); return; } } this.zoomBox(b); }
     /** Dựng sẵn lớp GPU theo lát cho khung nhìn toàn bản vẽ (gọi lúc đang nạp file, sau khi có chỉ mục không gian):
      *  trả về step(ms) → true khi xong; null nếu không dùng GPU. Không làm thì lần vẽ đầu dựng một lèo (~2 s, giao diện đứng). */
     prebuildGL() {
@@ -180,7 +205,7 @@
     }
     renderFrame() {
       const d = this.doc; const L = d.curLayout(); const AV = L && this.paperFrame ? this.vp : null;
-      const key = [this.rev, this.w, this.h, this.dpr, this.showGrid, this.gridSpacing, this.showLwt, this.bg, this.bgPaper, d.space, d.vpId, d.ltscale,
+      const key = [this.rev, this.rot, this.w, this.h, this.dpr, this.showGrid, this.gridSpacing, this.showLwt, this.bg, this.bgPaper, d.space, d.vpId, d.ltscale,
         d.entities.length, AV ? [AV.scale, AV.vc.x, AV.vc.y] : 0, this.selSig()].join('|');
       const same = key === this._baseKey && d.entities === this._baseEnts;
       const bv = this._baseView, moved = !bv || bv.s !== this.scale || bv.ox !== this.ox || bv.oy !== this.oy;

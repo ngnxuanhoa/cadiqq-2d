@@ -24,7 +24,7 @@
     frame: (v) => { const b = { minx: v.c.x - v.w / 2, miny: v.c.y - v.h / 2, maxx: v.c.x + v.w / 2, maxy: v.c.y + v.h / 2 }, t = v.tg || { x: 0, y: 0 }; if (!v.tw) return { minx: b.minx + t.x, miny: b.miny + t.y, maxx: b.maxx + t.x, maxy: b.maxy + t.y }; b.tw = v.tw; b.tg = t; return b; },
     /** Hộp thẳng trong bản vẽ chứa hết khung f */
     world: (f) => { if (!f.tw) return f; const c = Math.cos(f.tw), s = Math.sin(f.tw); let b = G.bboxEmpty(); for (const [x, y] of [[f.minx, f.miny], [f.maxx, f.miny], [f.maxx, f.maxy], [f.minx, f.maxy]]) { const X = c * x + s * y + f.tg.x, Y = -s * x + c * y + f.tg.y; b = G.bboxUnion(b, { minx: X, miny: Y, maxx: X, maxy: Y }); } return b; },
-    save(doc, n, b, ps) { const v = { n, c: { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }, w: b.maxx - b.minx, h: b.maxy - b.miny }; if (ps) v.ps = 1; doc.views = (doc.views || []).filter((q) => q.n.toUpperCase() !== n.toUpperCase()).concat(v); return v; },
+    save(doc, n, b, ps) { const v = { n, c: { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 }, w: b.maxx - b.minx, h: b.maxy - b.miny }; if (b.tw) v.tw = b.tw; if (ps) v.ps = 1; doc.views = (doc.views || []).filter((q) => q.n.toUpperCase() !== n.toUpperCase()).concat(v); return v; },
     remove(doc, n) { const v = Views.find(doc, n); if (!v) return false; doc.views = doc.views.filter((q) => q !== v); if (!doc.views.length) delete doc.views; return true; },
     /** Đổi tên, kèm các thiết lập trang đang trỏ tới */
     rename(doc, n, to) { const v = Views.find(doc, n), o = Views.find(doc, to); if (!v || (o && o !== v)) return false; doc.views = doc.views.map((q) => (q === v ? Object.assign({}, v, { n: to }) : q)); for (const S of [...doc.layouts.map((L) => L.plot), doc.msPlot && doc.msPlot.plot, ...(doc.pageSetups || [])]) if (S && S.vw && S.vw.toUpperCase() === v.n.toUpperCase()) S.vw = to; return true; },
@@ -85,6 +85,11 @@
     },
     /** Bỏ các liên kết tới đối tượng của bản vẽ cũ (dán, chèn sang bản vẽ khác) */
     xkfree(s) { const L = JSON.parse(s), own = new Set(), go = (q, f) => { f(q); for (const [, x] of q.d || []) go(x, f); for (const x of q.k || []) go(x, f); }, all = (f) => { for (const [, q] of L) go(q, f); }; all((q) => own.add(q.i)); all((q) => { const g = q.g; if (g) for (let i = 0; i < g.length; i += 2) if (Keep.xkh(g[i]) && !own.has(g[i + 1])) g[i + 1] = '0'; }); return JSON.stringify(L); },
+    /** Khung nhìn *Active của mô hình để ghi: tâm (hệ của màn hình đã xoay), cao, góc xoay (độ); b: khung bao bản vẽ */
+    vport(doc, b) {
+      const tw = (doc.keep && doc.keep.tw) || 0, ok = G.bboxValid(b); let q = b; if (tw && ok) { const c = Math.cos(tw), s = Math.sin(tw); q = G.bboxEmpty(); for (const x of [b.minx, b.maxx]) for (const y of [b.miny, b.maxy]) { const X = c * x - s * y, Y = s * x + c * y; q = G.bboxUnion(q, { minx: X, miny: Y, maxx: X, maxy: Y }); } }
+      return { c: ok ? { x: (q.minx + q.maxx) / 2, y: (q.miny + q.maxy) / 2 } : { x: 0, y: 0 }, h: ok ? Math.max(q.maxy - q.miny, (q.maxx - q.minx) * 0.6) * 1.1 || 100 : 297, tw: tw ? G.deg(tw) : 0 };
+    },
     /** 9 số gốc, trục X, trục Y của một UCS để ghi: trục dài đúng 1, ghi đủ chữ số (AutoCAD báo lỗi khi trục bị làm tròn 10 chữ số) */
     ucs9(c) {
       const o = c.slice(0, 3); for (const k of [3, 6]) { const L = Math.hypot(c[k], c[k + 1], c[k + 2]), m = Math.abs(L - 1) > 1e-14 ? L : 1; for (let i = 0; i < 3; i++) { const x = c[k + i] / m; o.push(Math.abs(x) < 1e-15 ? 0 : Number.isInteger(x) ? x : String(x)); } }
@@ -117,6 +122,7 @@
         if (L.length) o.l = L;
         for (const [k, p] of [['c', '$UCS'], ['p', '$PUCS']]) { if (!h[p + 'ORG'] || !h[p + 'XDIR'] || !h[p + 'YDIR']) continue; const c = [...g3(h[p + 'ORG'], 10), ...g3(h[p + 'XDIR'], 10), ...g3(h[p + 'YDIR'], 10)], n = String((h[p + 'NAME'] && h[p + 'NAME'][2]) || '').trim(); if (ok(c) && (n || c.some((x, i) => x !== P0[i]))) { o[k] = { n: L.some((x) => U(x.n) === U(n)) ? n : '', c: [...c, 0, +(h[p + 'ORTHOVIEW'] && h[p + 'ORTHOVIEW'][70]) || 0] }; } }
         if (Object.keys(o).length) K.ucs = o; }
+      { const t = (r.tblObjs || []).find((x) => x.type === 'VPORT' && U((x.g.find((q) => +q[0] === 2) || [])[1]) === '*ACTIVE'), g = (c, d) => { const q = t && t.g.find((x) => +x[0] === c), v = q ? +q[1] : d; return isFinite(v) ? v : d; }; if (t && Math.abs(g(16, 0)) < 1e-9 && Math.abs(g(26, 0)) < 1e-9 && g(36, 1) > 0) { const a = G.normAng(G.rad(g(51, 0))); if (a > 1e-9 && G.TAU - a > 1e-9) K.tw = a; } } // màn hình mô hình đang xoay (PLAN)
       if (hv.length) K.hv = hv;
       const I = {}; for (const [k, v] of INFO) { const s = h[v] && h[v][1]; if (s != null && String(s) !== '') I[k] = String(s); }
       { const a = Object.values(h.$CUSTOMPROPERTYTAG || {}), b = Object.values(h.$CUSTOMPROPERTY || {}), L = a.map((n, i) => [String(n), String(b[i] == null ? '' : b[i])]).filter((x) => x[0]); if (L.length) I.cust = L; }

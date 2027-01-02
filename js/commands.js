@@ -590,7 +590,7 @@
     const add = (o) => cad.commit('MLEADER', () => { const e = fix(mk(pts, o)); e.layer = d.curLayer; e.color = d.curColor || 'BYLAYER'; d.add(e); });
     if (bl) { const at = {}; for (const a of CAD.Blocks.attDefs(bl)) { if (a.constant) { at[a.tag] = a.def || ''; continue; } const v = yield T(`${a.prompt || a.tag}:`, { def: a.def || '' }); if (v == null) return; at[a.tag] = v; } add(Object.keys(at).length ? { atts: at } : {}); return; }
     if (kind !== 2) { add({}); return; }
-    if (canEdit(cad)) { const t = ML.textOf(fix(mk(pts, { s: ' .' })), d); t.text = ''; t.mt.s = ''; t.layer = d.curLayer; t.color = d.curColor || 'BYLAYER'; cad.ui.mtextDialog({ e: t, isNew: true, done: () => add({ s: t.mt.s, w: t.mt.w }), cancel: () => add({}) }); return; }
+    if (canEdit(cad)) { const t = ML.textOf(fix(mk(pts, { s: ' .' })), d); t.text = ''; t.mt.s = ''; t.layer = d.curLayer; t.color = d.curColor || 'BYLAYER'; cad.ui.mtextDialog({ e: t, isNew: true, noField: true, done: () => add({ s: t.mt.s, w: t.mt.w }), cancel: () => add({}) }); return; }
     const L = yield* askLines(); add(L.length ? { s: L.join('\n').replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P') } : {});
   });
   def('AIMLEADEREDITREMOVE', [], 'Bỏ nhánh của đường dẫn', function* (cad) { yield* mlEdit(cad, 'Remove'); });
@@ -3470,6 +3470,16 @@
     if (p === 'OBject') { const r = yield ENT('Chọn đối tượng để đặt UCS theo'); if (!r) return; const q = UC.ofEnt(d, d.get(r.e.id) || r.e, r.pt); if (!q) { cad.print('Không đặt UCS theo đối tượng này được.', 'err'); return; } ucsPut(cad, UC.make(q.o, q.a, 0)); return; }
     if (!isPt(p)) return; const x = yield P('Điểm trên trục X (Enter: giữ hướng trục)', { base: p, preview: (c) => tri(p, G.ang(p, c)) }); ucsPut(cad, UC.make(p, isPt(x) && !G.eq(x, p) ? G.ang(p, x) : u.a, raw[2]));
   });
+  def('PLAN', ['NHINTHANG'], 'Xoay màn hình cho trục X của UCS nằm ngang; World: về như ban đầu', function* (cad) {
+    const d = cad.doc, L = d.curLayout(); if (d.edit && d.edit.kind === 'BEDIT') { cad.print('Hãy đóng phiên sửa khối (BCLOSE / REFCLOSE) trước.', 'err'); return; }
+    if (L && !d.vpId) { cad.print('PLAN dùng trong mô hình hoặc khi đang sửa trong khung nhìn.', 'err'); return; } const v = L ? d.activeVp() : null; if (v && v.locked) { cad.print('Khung nhìn đang khoá tỉ lệ.', 'err'); return; }
+    const k = yield K('Nhìn thẳng theo', ['Current', 'Ucs', 'World'], { def: 'Current' }); if (!k) return; let c = UC.raw(d).c;
+    if (k === 'World') c = null; else if (k === 'Ucs') { const A = UC.list(d); if (!A.length) { cad.print('Chưa có UCS nào được đặt tên.'); return; } const s = yield T('Tên UCS:', { def: UC.raw(d).n || A[0].n }); if (s == null) return; const q = UC.find(d, String(s).trim()); if (!q) { cad.print(CAD.t(`Không có UCS "${s}".`), 'err'); return; } c = q.c; }
+    if (c && !UC.isFlat(c)) { cad.print('UCS nghiêng trong không gian: không xoay màn hình theo được.', 'err'); return; } const a = c ? G.normAng(-UC.angOf(c)) : 0;
+    if (v) { const LY = CAD.Layout; cad.commit('PLAN', () => { const q = LY.paperToModel(v, v.p); if (a < 1e-12 || G.TAU - a < 1e-12) delete v.twist; else v.twist = a; v.vc = q; }); }
+    else { cad.commit('PLAN', () => UC.setTwist(d, a)); if (cad.view && cad.view.zoomExtents) cad.view.zoomExtents(); }
+    cad.print(CAD.t(`Màn hình xoay ${G.fmt(G.deg(a), 4)}°.`), 'ok');
+  });
   def('UCSMAN', ['UC', 'DDUCS'], 'UCS có tên: dùng lại, lưu, xoá, liệt kê', function* (cad) { yield* ucsNamed(cad); });
   def('DIST', ['DI'], 'Đo khoảng cách', function* (cad) {
     const a = yield P('Điểm thứ nhất:'); if (!isPt(a)) return;
@@ -3535,13 +3545,15 @@
     let a = k; if (k === 'Window') a = yield P('Góc thứ nhất:');
     if (!isPt(a)) return;
     const b = yield P('Góc đối diện:', { rect: a }); if (!isPt(b)) return;
-    const S = E.selWindow(a, b, cad.view.rot, cad.doc), m = G.mid(a, b); cad.view.zoomBox({ minx: m.x - S.w / 2, maxx: m.x + S.w / 2, miny: m.y - S.h / 2, maxy: m.y + S.h / 2 }, 0.02);
+    const S = E.selWindow(a, b, cad.view.rot, cad.doc), m0 = G.mid(a, b), r = (!cad.doc.vpId && cad.view.rot) || 0, m = r ? G.rot(m0, { x: 0, y: 0 }, r) : m0; cad.view.zoomBox({ minx: m.x - S.w / 2, maxx: m.x + S.w / 2, miny: m.y - S.h / 2, maxy: m.y + S.h / 2 }, 0.02, true);
   });
   /** Mở khung nhìn đặt tên v: chuyển sang đúng không gian rồi thu phóng */
   const viewGo = (cad, v) => {
     const d = cad.doc, V = CAD.Views; if (!V.flat(v)) { cad.print(CAD.t(`Khung nhìn "${v.n}" nhìn theo hướng 3D: bản vẽ 2D không mở được.`), 'err'); return false; }
     if (v.ps) { if (!d.layouts.length) { cad.print('Khung nhìn của tờ giấy: bản vẽ chưa có layout.', 'err'); return false; } if (!d.curLayout()) cad.setSpace(d.layouts[0].name); else if (d.vpId && cad.exitVport) cad.exitVport(); } else if (d.curLayout() && !d.vpId) cad.setSpace('MODEL');
-    cad.view.zoomBox(V.world(V.frame(v)), 0); if (v.tw) cad.print(CAD.t(`Khung nhìn "${v.n}" xoay ${G.fmt(G.deg(v.tw), 2)}°: trên màn hình hiện không xoay, khi in thì xoay đúng.`)); return true;
+    if (v.ps || d.vpId || d.edit) { cad.view.zoomBox(V.world(V.frame(v)), 0); return true; }
+    if (Math.abs(Math.sin(((v.tw || 0) - UC.twist(d)) / 2)) > 1e-9) cad.commit('VIEW', () => UC.setTwist(d, v.tw || 0)); // khung nhìn xoay: xoay màn hình như lúc lưu
+    const t = v.tg || { x: 0, y: 0 }, q = G.rot(t, { x: 0, y: 0 }, v.tw || 0), x = v.c.x + q.x, y = v.c.y + q.y; cad.view.zoomBox({ minx: x - v.w / 2, maxx: x + v.w / 2, miny: y - v.h / 2, maxy: y + v.h / 2 }, 0, true); return true;
   };
   def('VIEW', ['V', 'NAMEDVIEWS', 'KHUNGNHIN'], 'Khung nhìn đặt tên: lưu, mở lại, đổi tên, xoá; dùng làm vùng in', function* (cad) { if (cad.ui && cad.ui.viewManager) cad.ui.viewManager(); });
   def('DWGPROPS', ['PROPS', 'THUOCTINHTEP'], 'Thuộc tính tệp: tiêu đề, tác giả, từ khoá, ghi chú, thuộc tính riêng', function* (cad) { if (cad.ui && cad.ui.docProps) cad.ui.docProps(); });
@@ -3550,8 +3562,8 @@
     if (k === '?') { const L = [...V.list(d, false), ...V.list(d, true)]; cad.print(L.length ? L.map((v) => `   "${v.n}"  ${v.ps ? CAD.t('tờ giấy') : 'Model'}  ${G.fmt(v.w, cad.prec)} × ${G.fmt(v.h, cad.prec)}`).join('\n') : 'Bản vẽ chưa có khung nhìn đặt tên.'); return; }
     const n = String((yield T('Tên khung nhìn')) || '').trim(); if (!n) return;
     if (k === 'Save' || k === 'Window') {
-      if (!V.okName(n)) { cad.print('Tên khung nhìn không hợp lệ.', 'err'); return; } let b = cad.view.viewBox();
-      if (k === 'Window') { const p = yield P('Góc thứ nhất:'); if (!isPt(p)) return; const q = yield P('Góc đối diện:', { rect: p }); if (!isPt(q)) return; b = { minx: Math.min(p.x, q.x), miny: Math.min(p.y, q.y), maxx: Math.max(p.x, q.x), maxy: Math.max(p.y, q.y) }; if (!(b.maxx - b.minx > 1e-9 && b.maxy - b.miny > 1e-9)) { cad.print('Cửa sổ quá nhỏ.', 'err'); return; } }
+      if (!V.okName(n)) { cad.print('Tên khung nhìn không hợp lệ.', 'err'); return; } let b = cad.view.frameBox();
+      if (k === 'Window') { const p = yield P('Góc thứ nhất:'); if (!isPt(p)) return; const q = yield P('Góc đối diện:', { rect: p }); if (!isPt(q)) return; { const r = (!d.vpId && cad.view.rot) || 0, O = { x: 0, y: 0 }, a = r ? G.rot(p, O, r) : p, c = r ? G.rot(q, O, r) : q; b = { minx: Math.min(a.x, c.x), miny: Math.min(a.y, c.y), maxx: Math.max(a.x, c.x), maxy: Math.max(a.y, c.y) }; if (r) b.tw = r; } if (!(b.maxx - b.minx > 1e-9 && b.maxy - b.miny > 1e-9)) { cad.print('Cửa sổ quá nhỏ.', 'err'); return; } }
       cad.commit('VIEW', () => V.save(d, n, b, ps())); cad.print(CAD.t(`Đã lưu khung nhìn "${n}".`), 'ok'); return;
     }
     const v = V.find(d, n); if (!v) { cad.print(CAD.t(`Không có khung nhìn "${n}".`), 'err'); return; }

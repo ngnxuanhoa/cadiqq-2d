@@ -1897,10 +1897,10 @@
     if (clt !== 'BYLAYER' && clt !== 'BYBLOCK') usedLt.add(clt);
     w(0, 'TABLE'); w(2, 'VPORT'); wi(70, 1);
     w(0, 'VPORT'); w(2, '*ACTIVE'); wi(70, 0); w(10, 0); w(20, 0); w(11, 1); w(21, 1);
-    const vc = hasExt ? { x: (ext.minx + ext.maxx) / 2, y: (ext.miny + ext.maxy) / 2 } : { x: 0, y: 0 };
+    const VA = CAD.Keep.vport(doc, ext), vc = VA.c;
     w(12, vc.x); w(22, vc.y); w(13, 0); w(23, 0); w(14, 10); w(24, 10); w(15, 10); w(25, 10);
     w(16, 0); w(26, 0); w(36, 1); w(17, 0); w(27, 0); w(37, 0);
-    w(40, hasExt ? Math.max(ext.maxy - ext.miny, (ext.maxx - ext.minx) * 0.6) * 1.1 || 100 : 297); w(41, 1.6); w(42, 50); w(43, 0); w(44, 0); w(50, 0); w(51, 0);
+    w(40, VA.h); w(41, 1.6); w(42, 50); w(43, 0); w(44, 0); w(50, 0); w(51, VA.tw);
     wi(71, 0); wi(72, 100); wi(73, 1); wi(74, 3); wi(75, 0); wi(76, 0); wi(77, 0); wi(78, 0);
     w(0, 'ENDTAB');
     // kiểu chữ / kiểu kích thước theo bản vẽ (R12: không có nhóm)

@@ -876,7 +876,7 @@ const ENTS: &[&str] = &["TEXT", "ATTRIB", "ATTDEF", "BLOCK", "ENDBLK", "SEQEND",
     "IMAGE", "WIPEOUT", "MULTILEADER", "ARC_DIMENSION", "ACAD_TABLE", "ACAD_PROXY_ENTITY", "LARGE_RADIAL_DIMENSION", "SECTIONOBJECT", "HELIX", "LIGHT", "MESH",
     "SURFACE", "PLANESURFACE", "UNDERLAY", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "GEOPOSITIONMARKER", "POINTCLOUD", "POINTCLOUDEX"];
 /// Đối tượng không phải hình mà dwg.js dùng tới
-const KEEP: &[&str] = &["APPID", "VIEW", "UCS", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "MATERIAL", "VISUALSTYLE", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT", "FIELD", "TABLECONTENT", "TABLESTYLE", "CELLSTYLEMAP", "DATALINK"];
+const KEEP: &[&str] = &["APPID", "VIEW", "VPORT", "UCS", "LTYPE", "STYLE", "LAYER", "BLOCK_HEADER", "BLOCK_CONTROL", "LTYPE_CONTROL", "LAYOUT", "DBCOLOR", "MLINESTYLE", "WIPEOUTVARIABLES", "DICTIONARY", "XRECORD", "DIMSTYLE", "GROUP", "IMAGEDEF", "PDFDEFINITION", "RASTERVARIABLES", "MLEADERSTYLE", "SORTENTSTABLE", "DICTIONARYVAR", "MATERIAL", "VISUALSTYLE", "PLOTSETTINGS", "ACDBDICTIONARYWDFLT", "FIELD", "TABLECONTENT", "TABLESTYLE", "CELLSTYLEMAP", "DATALINK"];
 fn dimt(t: &str) -> Option<i32> {
     Some(match t {
         "DIMENSION_LINEAR" => 0, "DIMENSION_ALIGNED" => 1, "DIMENSION_ANG2LN" => 2, "DIMENSION_DIAMETER" => 3, "DIMENSION_RADIUS" => 4,
@@ -1377,6 +1377,12 @@ fn decode(r: &mut Bits, o: &mut Obj, v: u32, ty: &str, hatch_paths: &mut Vec<(Ob
             let m = r.b() | r.b() << 1 | r.b() << 2 | if r.b() == 0 { 16 } else { 0 }; let rm = r.rc();
             if v >= R2007 { r.b(); r.rc(); r.bd(); r.bd(); r.cmc(); } let ps = r.b();
             let dv = [(70, ps as f64), (40, h), (10, c[0]), (20, c[1]), (41, w), (11, d[0]), (21, d[1]), (31, d[2]), (12, t[0]), (22, t[1]), (32, t[2]), (42, l), (43, f), (44, b), (50, tw.to_degrees()), (71, m as f64), (281, rm as f64)];
+            set(o, K::dv, Val::A(dv.iter().flat_map(|&(c, x)| [n(c as f64), n(if x.is_finite() { x } else { 0.0 })]).collect())); Spec::None
+        }
+        "VPORT" => { // màn hình mô hình: hướng nhìn và góc xoay (lệnh PLAN); thứ tự như bộ ghi dwgw
+            table_common(r, o); if v < R2000 { return Ok(Spec::None); }
+            r.bd(); r.bd(); r.rd2(); r.bd3(); let d = r.bd3(); let tw = r.bd().to_degrees();
+            let dv = [(16, d[0]), (26, d[1]), (36, d[2]), (51, tw)];
             set(o, K::dv, Val::A(dv.iter().flat_map(|&(c, x)| [n(c as f64), n(if x.is_finite() { x } else { 0.0 })]).collect())); Spec::None
         }
         "DIMSTYLE" => { // biến kích thước (R2000+, thứ tự như bộ ghi dwgw::dim_vars): K::dv = [mã DXF, giá trị, …]

@@ -20,7 +20,7 @@
   const same = (a, b) => a.every((x, i) => i > 8 || Math.abs(x - b[i]) < 1e-12);
   const UC = {
     cur, toW, toL, vw, vl, make,
-    raw: (d) => (rec(d)[side(d)] || { n: '', c: W9 }), list: (d) => rec(d).l || [], find: (d, n) => UC.list(d).find((q) => U(q.n) === U(n)), flat: (d) => flat(UC.raw(d).c),
+    raw: (d) => (rec(d)[side(d)] || { n: '', c: W9 }), list: (d) => rec(d).l || [], find: (d, n) => UC.list(d).find((q) => U(q.n) === U(n)), flat: (d) => flat(UC.raw(d).c), isFlat: flat, angOf: (c) => Math.atan2(c[4], c[3]),
     /** Đặt hệ hiện hành (gọi trong commit); n: tên nếu lấy từ danh sách */
     set(d, c, n, back) { const s = side(d), o = UC.raw(d), k = Object.assign({}, rec(d)); if (same(o.c, c) && (o.n || '') === (n || '')) return; if (!back) { const H = past.get(d) || {}; past.set(d, H); (H[s] || (H[s] = [])).push(o); if (H[s].length > 10) H[s].shift(); } if (isW(c) && !n) delete k[s]; else k[s] = { n: n || '', c }; put(d, k); },
     world: (d) => UC.set(d, W9),
@@ -34,6 +34,9 @@
       if (e.type === 'ellipse') return { o: e.c, a: Math.atan2(e.maj.y, e.maj.x) }; if (e.type === 'pline' && e.pts.length > 1) return at(e.pts[0], e.pts[1]); if (e.type === 'text' || e.type === 'insert') return { o: e.p, a: e.rot || 0 }; if (e.type === 'image') return { o: e.p, a: Math.atan2(e.u.y, e.u.x) };
       if (e.type === 'point') return { o: e.p, a: cur(d).a }; if (e.type === 'dim' && e.p1 && e.p2) return { o: e.tp || G.mid(e.p1, e.p2), a: e.dt === 'linear' ? e.rot || 0 : 0 }; return null;
     },
+    /** Góc xoay màn hình của không gian mô hình (PLAN), lưu ở keep.tw; tờ giấy và trình sửa khối không xoay */
+    twist: (d) => (d && d.keep && d.keep.tw && !d.curLayout() && !(d.edit && d.edit.kind === 'BEDIT') ? d.keep.tw : 0),
+    setTwist(d, a) { const t = G.normAng(a), K = Object.assign({}, d.keep); if (t < 1e-12 || Math.abs(t - G.TAU) < 1e-12) delete K.tw; else K.tw = t; d.keep = K; },
     /** Ràng buộc trực giao, cực theo trục của hệ */
     constrain(u, base, p, ortho, polar, inc) { if (u.w) return CAD.Snap.constrain(base, p, ortho, polar, inc); const r = CAD.Snap.constrain(toL(u, base), toL(u, p), ortho, polar, inc); return r.pt ? { pt: toW(u, r.pt), polarAng: r.polarAng + u.a } : toW(u, r); },
   };

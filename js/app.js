@@ -78,11 +78,11 @@
     setSpace(name) {
       const d = this.doc, v = this.view; this.spaceViews = this.spaceViews || {};
       if (d.vpId || v.paperFrame) this.exitVport(true);
-      this.spaceViews[d.space] = { s: v.scale, ox: v.ox, oy: v.oy };
-      this.selection.clear(); d.setSpace(name);
+      this.spaceViews[d.space] = { s: v.scale, ox: v.ox, oy: v.oy, r: v.rot };
+      this.selection.clear(); d.setSpace(name); v.rot = CAD.UCS.twist(d);
       if (d.isPaper()) CAD.Commands.vars.lastLayout = d.space;
       const sv = this.spaceViews[d.space];
-      if (sv) { v.scale = sv.s; v.ox = sv.ox; v.oy = sv.oy; v.invalidate(); } else v.zoomExtents();
+      if (sv && (sv.r || 0) === v.rot) { v.scale = sv.s; v.ox = sv.ox; v.oy = sv.oy; v.invalidate(); } else v.zoomExtents();
       this.ui.refreshSpaceTabs(); this.ui.refreshAll(); this.updateTitle();
     }
     /** Phần của các kiểu chữ quyết định hình chữ đã vẽ (phông, góc nghiêng, viết dọc): đổi thì phải dựng lại hình dù đối tượng không đổi */
@@ -282,7 +282,7 @@
 
     onDocChange() {
       this.dropHover();
-      if (this.view.paperFrame) { if (!this.doc.activeVp()) { this.doc.vpId = null; this.doc.rebuildIndex(); this.view.exitVport(); } else this.view.setModelFrame(); }
+      if (this.view.paperFrame) { if (!this.doc.activeVp()) { this.doc.vpId = null; this.doc.rebuildIndex(); this.view.exitVport(); } else this.view.setModelFrame(); } else this.view.syncRot();
       for (const id of [...this.selection]) if (!this.doc.get(id)) this.selection.delete(id);
       this.view.invalidate();
       clearTimeout(this._uiT); this._uiT = setTimeout(() => { this.ui.refreshAll(); this.ui.refreshSpaceTabs(); if (this.ui.refreshEditBar) this.ui.refreshEditBar(); }, 30);
@@ -915,7 +915,7 @@
       this.loadImages(this.doc);
       this.doc.fileFormat = fromDwg ? 'DWG' : 'DXF';
       this.crumb('đã mở ' + name);
-      this.selection.clear(); this.view.zoomExtents(); { const p = this._peekView, V = this.view; this._peekView = null; if (p) { V.pushView(); V.scale = p.s; V.ox = p.ox; V.oy = p.oy; V.afterViewChange(); V.redraw(); } } this.updateTitle(); this.ui.refreshAll();
+      this.selection.clear(); this.view.rot = CAD.UCS.twist(this.doc); this.view.zoomExtents(); { const p = this._peekView, V = this.view; this._peekView = null; if (p && !V.rot) { V.pushView(); V.scale = p.s; V.ox = p.ox; V.oy = p.oy; V.afterViewChange(); V.redraw(); } } this.updateTitle(); this.ui.refreshAll();
       clearTimeout(this._asT); this._asPending = true; this._asT = setTimeout(() => this.autosave(), 1500); // ghi tham chiếu file (khởi động lại thì mở lại)
       if (fromDwg) {
         const DV = { AC1012: 'R13', AC1014: 'R14', AC1015: '2000', AC1018: '2004', AC1021: '2007', AC1024: '2010', AC1027: '2013', AC1032: '2018' };
@@ -1148,7 +1148,7 @@
         po.lwk = (cfg.pf == null ? 160 : cfg.pf) & 64 ? 1 / (L.pk > 0 ? L.pk : 1) : 1 / s; // bề dày nét giữ đúng mm trên giấy, trừ khi chọn co theo tỉ lệ
         svg = this.view.toSVG(null, L.name, po);
       } else {
-        const SH = L && cfg.area === 'layout' ? cfg.sheet : null, box = SH || (cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'view' ? CAD.PageSetup.area(d, L, { t: 3, vw: cfg.view }) : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' || !this.view.viewBox ? CAD.PageSetup.area(d, L, { t: 1 }) : this.view.viewBox());
+        const SH = L && cfg.area === 'layout' ? cfg.sheet : null, box = SH || (cfg.area === 'window' && cfg.win ? cfg.win : cfg.area === 'view' ? CAD.PageSetup.area(d, L, { t: 3, vw: cfg.view }) : cfg.area === 'limits' && cfg.lim ? cfg.lim : cfg.area !== 'display' || !this.view.viewBox ? CAD.PageSetup.area(d, L, { t: 1 }) : this.view.frameBox ? this.view.frameBox() : this.view.viewBox());
         if (!box || !G.bboxValid(box)) return null;
         const [a, c] = L && cfg.paper === 'layout' ? [cfg.pw || L.w, cfg.ph || L.h] : cfg.paper === 'setup' && cfg.pw > 0 ? [cfg.pw, cfg.ph] : LY.PAPERS[cfg.paper] || LY.PAPERS.A3; pw = cfg.orient === 'P' ? Math.min(a, c) : Math.max(a, c); ph = cfg.orient === 'P' ? Math.max(a, c) : Math.min(a, c);
         const bw = Math.max(box.maxx - box.minx, 1e-9), bh = Math.max(box.maxy - box.miny, 1e-9), m = SH ? [0, 0, 0, 0] : cfg.m || [5, 5, 5, 5]; // lề in: của thiết lập trang, không có thì 5 mm

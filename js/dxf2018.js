@@ -1169,8 +1169,8 @@
     // VPORT
     table('VPORT', h.tVport, 1);
     rec('VPORT', h.vpActive, h.tVport, 'AcDbViewportTableRecord', '*Active', 0);
-    const vc = hasExt ? { x: (ext.minx + ext.maxx) / 2, y: (ext.miny + ext.maxy) / 2 } : { x: 0, y: 0 };
-    fm('VPORT', vc, hasExt ? Math.max(ext.maxy - ext.miny, (ext.maxx - ext.minx) * 0.6) * 1.1 || 100 : 297, ...CAD.Keep.ucs9(UC.c), ucsH.has(U(UC.n)) ? [ucsH.get(U(UC.n))] : OFF, UC.c[10], 0);
+    const VA = CAD.Keep.vport(doc, ext);
+    fm('VPORT', VA.c, VA.h, VA.tw, ...CAD.Keep.ucs9(UC.c), ucsH.has(U(UC.n)) ? [ucsH.get(U(UC.n))] : OFF, UC.c[10], 0);
     fm('ENDTAB');
     const lovOf = new Map(); // TÊN LAYER → [[handle khung nhìn, {color, lt, lw, tr}]]
     for (const [v, vh] of lovVp) {
