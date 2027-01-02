@@ -1221,11 +1221,12 @@
     return out;
   }
   function convertInsert(rec, o, ctx) {
-    const xd = xdata(rec, 'CADIQQ'); let dynX = null, rawX = null, clip = (ctx.clips && ctx.clips.get(String(gv(rec, 5, '')).trim().toUpperCase())) || null;
+    const xd = xdata(rec, 'CADIQQ'); let dynX = null, rawX = null, fitX = null, clip = (ctx.clips && ctx.clips.get(String(gv(rec, 5, '')).trim().toUpperCase())) || null;
     if (xd) { try { const j = JSON.parse(xd); if (j.t === 'hatch') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [CAD.Hatch.cstFrom(Object.assign(o, { type: 'hatch', loops: j.loops, pat: j.pat, scale: j.scale, ang: j.ang, org: j.org }, j.pdef ? { pdef: j.pdef } : {}, j.grad ? { grad: j.grad } : {}, j.isl ? { isl: j.isl } : {}, j.bgc != null ? { bgc: j.bgc } : {}, j.cst ? { cst: true } : {}), j)]; }
       if (j.t === 'tblock') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'tblock', p: j.p, w: j.w, h: j.h, style: j.style, ml: j.ml, mo: j.mo, f: j.f || {} })]; }
       if (j.t === 'mleader' && j.e && CAD.MLeader) { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, j.e, { type: 'mleader' })]; }
       if (j.t === 'fcf') { ctx.usedByHatch.add((gv(rec, 2, '') || '').trim().toUpperCase()); return [Object.assign(o, { type: 'fcf', p: j.p, rot: j.rot || 0, h: j.h, rows: j.rows }, j.bw ? { bw: 1 } : null)]; }
+      if (j.fit && typeof j.fit === 'object') fitX = j.fit; // chữ khung tên đã tự dời: chỗ dời tới, chỗ cũ
       if (j.clip && Array.isArray(j.clip.pts) && j.clip.pts.length >= 3) clip = j.clip; // DXF R12: vùng cắt XCLIP cất ở XDATA
       if (j.t === 'dyn' && j.name && ctx.blocks[String(j.name).toUpperCase()]) dynX = j; } catch (e) { /* bỏ qua */ } }
     if (ctx.ownDyn && ctx.depth === 0) { const u = (gv(rec, 2, '') || '').trim(), m = ctx.ownDyn(rec, u, dynX); if (m) dynX = m.v ? m : null; } // AutoCAD đã đổi tham số: XDATA của CADIQQ là giá trị cũ
@@ -1234,7 +1235,7 @@
     // ATTRIB → giá trị thuộc tính theo TAG
     let atts = null;
     let attW = null; // vị trí ATTRIB (thế giới) — so với ATTDEF sau khi đọc xong để giữ thuộc tính đã dời riêng
-    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = attText(a); if (ctx.depth === 0) { const g = attAt(a, ctx); Object.assign(g, common(a), attFlags(a)); (attW || (attW = {}))[t] = g; } } } }
+    if (rec.attribs && rec.attribs.length) { atts = {}; for (const a of rec.attribs) { const t = (gv(a, 2, '') || '').trim().toUpperCase(); if (t) { atts[t] = attText(a); if (ctx.depth === 0) { const g = attAt(a, ctx); Object.assign(g, common(a), attFlags(a)); if (fitX && Array.isArray(fitX[t])) g.fit = fitX[t]; (attW || (attW = {}))[t] = g; } } } }
     let ip = pt(rec, 10); let sx = gn(rec, 41, 1); const sy = gn(rec, 42, 1); let rot = gn(rec, 50) * D2R;
     const cols = Math.max(1, pi(gv(rec, 70, '1')) || 1), rows = Math.max(1, pi(gv(rec, 71, '1')) || 1);
     const cs = gn(rec, 44), rs = gn(rec, 45);
@@ -1748,7 +1749,7 @@
           const t = { type: 'text', p: wp, h: W[k].h, rot: W[k].rot || 0, text: e.atts[k], wf: W[k].wf, style: W[k].style, ...(W[k].sk ? { sk: W[k].sk } : null) }, c1 = E.textCorners({ ...t, ha: W[k].ha, va: wv })[0], c2 = E.textCorners({ ...t, ha: a.ha, va: a.va })[0]; wp = { x: wp.x + c1.x - c2.x, y: wp.y + c1.y - c2.y };
         }
         { const g = W[k], z = CAD.Blocks.attSpot(a, CAD.Blocks.attLocal(e, blk, { type: 'text', text: '', p: wp, h: g.h, rot: g.rot || 0, ...(g.sk ? { sk: g.sk } : null) }), 1e-4); if (z) (e.attPos || (e.attPos = {}))[k] = z; } // chỗ, hướng riêng
-        { const g = W[k], t0 = CAD.E.unsk(CAD.E.place(CAD.Blocks.attAsText(a, ''), CAD.Blocks.insMatrix(e, blk))), fh = g.h / t0.h, fw = (g.wf || 1) / (t0.wf || 1), f = {}; if (fh > 0 && isFinite(fh) && Math.abs(fh - 1) > 1e-4) f.h = fh; if (!g.ml && !a.ml && fw > 0 && Math.abs(fw - 1) > 1e-4) f.wf = fw; if (f.h || f.wf) (e.attFit || (e.attFit = {}))[k] = f; } // cỡ chữ riêng của tham chiếu
+        { const g = W[k], t0 = CAD.E.unsk(CAD.E.place(CAD.Blocks.attAsText(a, ''), CAD.Blocks.insMatrix(e, blk))), fh = g.h / t0.h, fw = (g.wf || 1) / (t0.wf || 1), f = {}; if (fh > 0 && isFinite(fh) && Math.abs(fh - 1) > 1e-4) f.h = fh; if (!g.ml && !a.ml && fw > 0 && Math.abs(fw - 1) > 1e-4) f.wf = fw; const z = e.attPos && e.attPos[k], m = g.fit; if (m && z && Math.hypot(z.x - m[0], z.y - m[1]) < 1e-3 * (a.h || 2.5)) { f.at = { x: z.x, y: z.y }; f.was = m[2] && isFinite(m[2].x) && isFinite(m[2].y) ? m[2] : 0; } if (f.h || f.wf || f.at) (e.attFit || (e.attFit = {}))[k] = f; } // cỡ chữ riêng của tham chiếu
       }
       // ATTRIB không có ATTDEF tương ứng trong khối (khối đã định nghĩa lại…): AutoCAD vẫn hiện → giữ ở e.xatts (toạ độ khối)
       const sc = Math.abs(e.sy == null ? 1 : e.sy) || 1, UN = CAD.Curves.uneven(inv) || CAD.M.det(inv) < 0;
@@ -2000,7 +2001,7 @@
           const T3 = CAD.Curves.tilt, L3 = e.o3 || e.sh ? T3.lift(e, 0) : null, q3 = L3 ? L3.e : e, n3 = () => { if (L3) { w(210, L3.n.x); w(220, L3.n.y); w(230, L3.n.z); } };
           w(0, 'INSERT'); props(e, lay); if (ats.length) wi(66, 1); w(2, bname); if (L3) { w(10, q3.p.x); w(20, q3.p.y); w(30, L3.el); } else wp(10, e.p);
           w(41, q3.sx == null ? 1 : q3.sx); w(42, q3.sy == null ? 1 : q3.sy); w(43, L3 ? Math.abs(q3.sx) : 1); w(50, G.deg(q3.rot || 0)); n3();
-          if (B.isDyn(blk) || e.clip) { const js = JSON.stringify(Object.assign(B.isDyn(blk) ? { t: 'dyn', name: blk.name, v: e.dyn || {} } : { t: 'clip' }, e.clip ? { clip: e.clip } : {})); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240)); }
+          const fitM = B.fitMem(e); if (B.isDyn(blk) || e.clip || fitM) { const js = JSON.stringify(Object.assign(B.isDyn(blk) ? { t: 'dyn', name: blk.name, v: e.dyn || {} } : { t: e.clip ? 'clip' : 'fit' }, e.clip ? { clip: e.clip } : {}, fitM ? { fit: fitM } : {})); w(1001, 'CADIQQ'); for (let k = 0; k < js.length; k += 240) w(1000, js.slice(k, k + 240)); }
           if (ats.length) {
             for (const { a, t: t0 } of ats) {
               let t = t0, z = 0; if (L3) { const F = T3.into(L3.O, t0.p, T3.zOn(L3.O, e.p, 0)(t0.p)); t = CAD.E.unsk(CAD.E.place(Object.assign({}, t0), F.m)); z = F.el; } const wq = (c) => { if (L3) { w(c, t.p.x); w(c + 10, t.p.y); w(c + 20, z); } else wp(c, t.p); };

@@ -8,6 +8,7 @@
 #![allow(static_mut_refs)]
 
 mod aff;
+mod cel;
 mod arr;
 mod auto;
 mod cone;
@@ -218,6 +219,9 @@ pub extern "C" fn ole_wmf() -> i32 { unsafe { ole::run_wmf(&INP8, &mut OUT); OUT
 /// Mạng ràng buộc của AutoCAD (xem acn.rs)
 #[no_mangle]
 pub extern "C" fn acn_run() -> i32 { unsafe { acn::run(&INP, &mut OUT); OUT.len() as i32 } }
+/// Chỗ rộng nhất cho chữ trong ô khung tên (xem cel.rs)
+#[no_mangle]
+pub extern "C" fn cel_run() -> i32 { unsafe { cel::run(&INP, &mut OUT); OUT.len() as i32 } }
 /// Nối khe hở của đường bao (xem gap.rs)
 #[no_mangle]
 pub extern "C" fn gap_run() -> i32 { unsafe { gap::run(&INP, &mut OUT); OUT.len() as i32 } }

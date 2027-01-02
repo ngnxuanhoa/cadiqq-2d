@@ -48,6 +48,8 @@
     const k = tagKey(a.tag), q = e.attPos && e.attPos[k], f = e.attFit && e.attFit[k]; if (!q && !f) return a; const o = Object.assign({}, a); if (q) { o.p = { x: q.x, y: q.y }; if (q.r != null) { o.rot = q.r; if (q.b) o.sk = [-1, 0]; else delete o.sk; } } // r, b: hướng riêng, soi gương riêng
     if (f) { if (f.h > 0) o.h = (a.h || 2.5) * f.h; if (f.wf > 0) o.wf = (a.wf || 1) * f.wf; } return o; // f: cỡ chữ riêng (hệ số cao chữ, bề rộng chữ) — tự co cho vừa ô, hoặc sửa bằng EATTEDIT trong AutoCAD
   };
+  /** Chữ khung tên đã tự dời (Layout.TBT.fit), cất vào XDATA: { TAG: [x, y, chỗ cũ] }; null: không có */
+  const fitMem = (e) => { let o = null; for (const k in e.attFit || {}) { const f = e.attFit[k]; if (f.at) (o || (o = {}))[k] = [f.at.x, f.at.y, f.was || 0]; } return o; };
   /** Chế độ hiện thuộc tính (ATTDISP): N = theo định nghĩa, ON = hiện cả thuộc tính ẩn, OFF = ẩn hết */
   const attMode = (d) => (d && d.attMode) || 'N';
 
@@ -1030,5 +1032,5 @@
 
   CAD.Blocks = { lifted, subIns, kidsNear, kidsWork, _: { agParam, agDefault, agValid, xyN, stretchAs, stretchEnt }, attBack, attLocal, attSpot, nearChild, expand, expandS, expandL, resolvedEnts, attribs, childBox, insMatrix, define, usedNames, keepNames, contains, LIBRARY, fromLibrary,
     attDefs, xattDefs, attValue, defaultAtts, attAsText, tagKey, dynEnts, isDyn, visState, stretchEnt, stretchDelta, ensureKeys, minv,
-    lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
+    lookTables, setLookTables, lookIds, isLookCol, lookOf, VISCOL, flatTable, tabBad, lookName, USER_T, userVal, setUser, userNameOk, hasCp, cpRef, cpVals, cpRow, rowCpv, colVals, colName, colKind, colProp, cellText, cellEq, flipCell, dynVals, setDyn, agCol, agCols, agColVal, xySign, isAgCol, setCp, cvSet, explodeCons, beginBedit, beginRefedit, endEdit, refWorking, editVis, editDyn, wblockDoc, gripInfo, fitMem, attPlaced, attMode, arrayCount, stretchLen, extract, toCSV, mlOut, mlIn, isML, insertsOf, attSync, xyVal, polarVal, geomSig, xyCount, lookupRow, applyLookup, agRun, agFromStored, agDiff, agDefault, basePt, keepPlace, alignList, alignRef, alignInsert, setAlignTol, linkRef };
 })(globalThis.CAD = globalThis.CAD || {});

@@ -583,15 +583,15 @@
     },
     /** Tự co, xuống dòng trong ô hình bất kỳ. Trả về true nếu đã đổi cỡ, ngắt dòng */
     // giữ JS: chạy một lần khi người dùng sửa một ô khung tên (dưới 10 ms trên bản vẽ thật); phần nặng là bung khối, đo chữ đã ở Rust
-    fitShape(doc, e, tag, o, C, mode, MINW, set, up) {
+    fitShape(doc, e, tag, o, C, mode, MINW, set, up, put) {
       const t = o.t, ha = TBT.side(t), x = t.p.x, w = E.textLayout(t).w, ob = Math.tan((CAD.SHX ? CAD.SHX.obliqueOf(t, doc) : t.ob || 0) * Math.PI / 180) * t.h;
       // bề rộng dòng chữ cho phép (tính theo cỡ k) trong khoảng g: phần thò ra của chữ nghiêng đã trừ
       const wide = (g, k) => (g ? (ha === 2 ? x - g[0] - Math.max(0, -ob) * k : ha === 1 || ha === 4 ? 2 * Math.min(x - g[0] - Math.max(0, -ob) * k, g[1] - x - Math.max(0, ob) * k) : g[1] - x - Math.max(0, ob) * k) : 0), one = (k) => wide(C.at(k), k);
       if (w <= one(1) * (1 + 1e-6)) return false;
       if (mode !== 'w') {
-        const r = one(1) / w; if (r >= MINW) { set({ wf: r }); return true; }
-        let lo = 0, hi = 1; for (let i = 1; i <= 40; i++) { const k = 1 - i * 0.0225; if (w * MINW * k <= one(k)) { lo = k; hi = k + 0.0225; break; } } if (!lo) return false; // không có cỡ nào vừa: để nguyên
-        for (let i = 0; i < 24; i++) { const k = (lo + hi) / 2; if (w * MINW * k <= one(k)) lo = k; else hi = k; } set({ wf: MINW, h: lo }); return true;
+        const r = one(1) / w; if (r >= MINW) return put({ wf: r });
+        let lo = 0, hi = 1; for (let i = 1; i <= 40; i++) { const k = 1 - i * 0.0225; if (w * MINW * k <= one(k)) { lo = k; hi = k + 0.0225; break; } } if (!lo) return put(null); // không có cỡ nào vừa ở chỗ cũ
+        for (let i = 0; i < 24; i++) { const k = (lo + hi) / 2; if (w * MINW * k <= one(k)) lo = k; else hi = k; } return put({ wf: MINW, h: lo });
       }
       // xuống dòng: cỡ chữ lớn nhất có chỗ đặt cả khối chữ, gần chỗ cũ nhất
       for (let k = 1; k > 0.3; k *= 0.95) {
@@ -639,31 +639,47 @@
       }
       if (tilt) { R.miny = c.miny; R.maxy = c.maxy; R.tilt = true; } return R.maxx > R.minx && R.maxy > R.miny ? R : null;
     },
+    /** Tự co f = { wf, h } cho chữ o: dời chữ sang chỗ rộng nhất của ô nếu nhờ thế chữ to hơn ít nhất 10 %. Trả về { f, p: điểm đặt mới trên giấy } hoặc null (đứng yên) */
+    // giữ JS: gom cạnh, khung chữ của bản vẽ; phần dò chỗ ở Rust (cel.rs)
+    widest(doc, e, o, f, MINW) {
+      const t = o.t, ha = TBT.side(t); if (ha === 3 || ha === 5) return null; const F = TBT.along(t), b = F.box(o); if (!G.bboxValid(b)) return null; const h = t.h, px = t.p.x, py = t.p.y, c = ha === 1 || ha === 4;
+      const ob = Math.tan((CAD.SHX ? CAD.SHX.obliqueOf(t, doc) : t.ob || 0) * Math.PI / 180) * h, L = [px, py, px + (ha === 2 ? -0.2 : c ? 0 : 0.2) * h, (b.miny + b.maxy) / 2, b.miny - py, b.maxy - py, E.textLayout(t).w, ha === 2 ? 1 : c ? 0.5 : 0, ha === 2 ? 0 : c ? 0.5 : 1, Math.max(0, -ob), Math.max(0, ob), MINW, h];
+      const Q = TBT.edges(doc, e), T = []; for (const q of TBT.items(doc, e)) { // thuộc tính còn trống: chừa chỗ bốn chữ
+        if (q.tag && q.tag === o.tag) continue; const z = String(q.text).trim() ? q : { t: Object.assign({}, q.t, { text: 'XXXX' }) }; if (z !== q) { z.box = G.bboxEmpty(); for (const k of E.textCorners(z.t)) G.bboxAdd(z.box, k); } const k = F.box(z); if (G.bboxValid(k)) T.push(k);
+      }
+      L.push(Q.length, T.length); for (const q of Q) for (const p of q) { const r = F.to(p); L.push(r.x, r.y); } for (const k of T) L.push(k.minx, k.miny, k.maxx, k.maxy);
+      const [q, x, y] = CAD.Curves.kern(L, 'cel_run'); if (!(q > 1.1 * (f ? (f.wf || 1) * (f.h || 1) : 0))) return null; return { f: q >= 1 ? {} : q >= MINW ? { wf: q } : { wf: MINW, h: q / MINW }, p: F.from({ x, y }) };
+    },
     /** Ngắt chữ s thành các dòng không rộng hơn w (đơn vị giấy) với kiểu chữ của t */
     wrap(t, s, w) {
       const len = (x) => E.textLayout(Object.assign({}, t, { text: x })).w, out = [];
       for (const ln of String(s).split('\n')) { let cur = ''; for (const k of ln.split(/ +/)) { const n = cur ? cur + ' ' + k : k; if (cur && len(n) > w) { out.push(cur); cur = k; } else cur = n; } out.push(cur); }
       return out;
     },
-    /** Chữ dài hơn ô: mode 's' tự co (bớt bề rộng chữ tới 0,7 rồi mới hạ cao chữ), 'w' xuống dòng, 'n' giữ nguyên. Gọi trong commit, sau khi đổi nội dung */
+    /** Chữ dài hơn ô: mode 's' tự co (bớt bề rộng chữ tới 0,7 rồi mới hạ cao chữ; dời sang chỗ rộng nhất của ô), 'w' xuống dòng, 'n' giữ nguyên. Gọi trong commit, sau khi đổi nội dung */
     // giữ JS: chạy một lần khi người dùng sửa một ô khung tên (dưới 10 ms trên bản vẽ thật); phần nặng là bung khối, đo chữ đã ở Rust
     fit(doc, e, tags, mode) {
       const MINW = 0.7; let n = 0; const up = () => { doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; };
-      const drop = (tag) => { if (e.attFit && e.attFit[tag]) { const f = Object.assign({}, e.attFit); delete f[tag]; if (Object.keys(f).length) e.attFit = f; else delete e.attFit; up(); } };
+      // chữ đã tự dời (at: chỗ đã dời tới, was: vị trí riêng trước đó, 0: theo định nghĩa) mà chưa ai kéo đi nơi khác: trở về chỗ cũ rồi mới tính lại
+      const back = (tag) => { const f = e.attFit[tag], q = (e.attPos || {})[tag]; if (!f.at || !q || Math.hypot(q.x - f.at.x, q.y - f.at.y) > 1e-6 * (1 + Math.abs(q.x) + Math.abs(q.y))) return; const P = Object.assign({}, e.attPos); if (f.was) P[tag] = f.was; else delete P[tag]; if (Object.keys(P).length) e.attPos = P; else delete e.attPos; };
+      const drop = (tag) => { if (e.attFit && e.attFit[tag]) { back(tag); const f = Object.assign({}, e.attFit); delete f[tag]; if (Object.keys(f).length) e.attFit = f; else delete e.attFit; up(); } };
       for (const tag of tags) {
         if (mode !== 'n') drop(tag); else continue; let o = TBT.items(doc, e).find((x) => x.tag === tag); if (!o || !String(o.text).trim()) continue;
-        const set = (f) => { e.attFit = Object.assign({}, e.attFit || {}, { [tag]: f }); up(); }, C = TBT.shape(doc, e, o); if (C) { if (TBT.fitShape(doc, e, tag, o, C, mode, MINW, set, up)) n++; continue; }
+        const set = (f) => { e.attFit = Object.assign({}, e.attFit || {}, { [tag]: f }); up(); }, put = (f) => { // tự co: dời sang chỗ rộng hơn nếu có. f null: chỗ cũ không cỡ nào vừa
+          const z = TBT.widest(doc, e, o, f, MINW); if (!z) { if (f) set(f); return !!f; }
+          const was = (e.attPos || {})[tag] || 0, q = CAD.M.apply(CAD.Blocks.minv(CAD.Blocks.insMatrix(e, TBT.blk(doc, e))), z.p), at = { x: q.x, y: q.y }; e.attPos = Object.assign({}, e.attPos || {}, { [tag]: Object.assign({}, was || {}, at) }); set(Object.assign(z.f, { at, was })); return true;
+        }, C = TBT.shape(doc, e, o); if (C) { if (TBT.fitShape(doc, e, tag, o, C, mode, MINW, set, up, put)) n++; continue; }
         const R = TBT.room(doc, e, o); if (!R) continue;
         const ha = o.t.ha || 0, x = o.t.p.x, W = ha === 2 ? x - R.minx : ha === 1 || ha === 4 ? 2 * Math.min(x - R.minx, R.maxx - x) : R.maxx - x, H = R.maxy - R.miny, w = E.textLayout(o.t).w, wrap = mode === 'w' && !R.tilt;
         // chữ có góc nghiêng: đầu chữ thò ra ov khỏi dòng chữ ở một phía. S: từng phía bị chặn [khoảng trống, phần bề rộng chữ ở phía đó, phần thò ra]
         const ob = Math.tan((CAD.SHX ? CAD.SHX.obliqueOf(o.t, doc) : o.t.ob || 0) * Math.PI / 180) * o.t.h, S = ha === 2 ? [[x - R.minx, 1, Math.max(0, -ob)]] : ha === 1 || ha === 4 ? [[x - R.minx, 0.5, Math.max(0, -ob)], [R.maxx - x, 0.5, Math.max(0, ob)]] : [[R.maxx - x, 1, Math.max(0, ob)]];
-        if (!(W > o.t.h) || !S.some(([d, f, v]) => f * w + v > d * (1 + 1e-6))) continue; const Wk = (k) => Math.min(...S.map(([d, f, v]) => (d - v * k) / f));
+        if (!S.some(([d, f, v]) => f * w + v > d * (1 + 1e-6))) continue; if (!(W > o.t.h)) { if (mode === 's' && put(null)) n++; continue; } const Wk = (k) => Math.min(...S.map(([d, f, v]) => (d - v * k) / f));
         if (wrap) {
           let k = 1, L = null; for (; k > 0.35; k *= 0.95) { const t = Object.assign({}, o.t, { h: o.t.h * k }); L = TBT.wrap(t, o.text, Wk(k)); const y = E.textLayout(Object.assign({}, t, { text: L.join('\n') })); if (y.w <= Wk(k) * (1 + 1e-6) && (L.length < 2 || y.top - y.bottom <= H)) break; }
           e.atts = Object.assign({}, e.atts || {}, { [tag]: L.join('\n') }); if (k < 1) set({ h: k }); up();
           o = TBT.items(doc, e).find((q) => q.tag === tag); const F = o && TBT.along(o.t), b = o && F.box(o); // giữ khối chữ trong khoảng trống của ô
           if (b && G.bboxValid(b) && (b.miny < R.miny || b.maxy > R.maxy)) { const dy = b.maxy - b.miny > H ? (R.miny + R.maxy - b.miny - b.maxy) / 2 : b.miny < R.miny ? R.miny - b.miny : R.maxy - b.maxy, blk = TBT.blk(doc, e), q = CAD.M.apply(CAD.Blocks.minv(CAD.Blocks.insMatrix(e, blk)), F.from({ x, y: o.t.p.y + dy })); e.attPos = Object.assign({}, e.attPos || {}, { [tag]: { x: q.x, y: q.y } }); up(); }
-        } else { const k = Wk(1) / w; set(k >= MINW ? { wf: k } : { wf: MINW, h: Math.min(...S.map(([d, f, v]) => d / (f * w * MINW + v))) }); }
+        } else { const k = Wk(1) / w; (mode === 's' ? put : set)(k >= MINW ? { wf: k } : { wf: MINW, h: Math.min(...S.map(([d, f, v]) => d / (f * w * MINW + v))) }); }
         n++;
       }
       return n;

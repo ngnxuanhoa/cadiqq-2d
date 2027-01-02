@@ -1,4 +1,4 @@
-# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.172)
+# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.173)
 
 Tệp này ghi phần **đã làm**: số đo, cách đối chiếu, ghi chú kỹ thuật. Việc còn lại và mục tiêu hiện nay: [LO-TRINH-RUST.md](LO-TRINH-RUST.md). Chữ "xong" dưới đây là xong phần nóng của giai đoạn đó, không phải đã hết mã tính toán JavaScript.
 
@@ -275,3 +275,4 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - Cung mịn ngay khi phóng (1.6.170): `GLLayer.refine` (`js/gl.js`) chia lại ngay những đối tượng có cung đang thấy (kèm lề 25 %) ở mức mịn gấp 3 tỉ lệ hiện tại, thay cho việc đợi 150 ms rồi dựng lại cả bản vẽ. Trước đó phóng dưới 4 lần không chia lại. Mỗi khung hình dành khoảng 20 ms, hết giờ thì khung sau làm tiếp, đối tượng lớn làm trước. Đo trên 4 bản vẽ thật (2.333–158.309 đối tượng), phóng 3–2000 lần: cung lệch tối đa 0,5 điểm ảnh ở khung hình đầu, riêng một trường hợp 7/823 cung lệch tới 1,07 rồi đạt trong 0,4 giây; khung hình đó vẽ hết 4–50 ms. Khung nhìn trên trang in cũng vậy. Đường thẳng, chữ, mặt cắt giữ nguyên từng bit.
 - UCS gắn với khung nhìn (1.6.171): `ucs_dv` (`lib.rs`) đọc UCS của VIEWPORT, VIEW; `dwgw.rs`, `forms.rs` ghi; thứ tự liên kết (VIEW: UCS có tên rồi UCS gốc) đo trên tệp của AutoCAD 2026. Lề máy in ở `electron/printcaps.js` viết bằng JS vì WebAssembly không gọi được Windows.
 - Bảng VX của DWG 2000 (1.6.172): `write_vx` (`dwgw.rs`) ghi một bản ghi trống, rồi khung tổng (tên "1") và các khung nhìn của `*Paper_Space` nối tiếp nhau; VIEWPORT trỏ về bản ghi của mình. Layout khác không có bản ghi, đúng như AutoCAD 2026 ghi.
+- Chỗ rộng nhất cho chữ trong ô khung tên (1.6.173): `glkern/src/cel.rs`. Dò vùng kín bằng các cột đứng nối nhau qua khoảng trống ngang, chia đôi tìm cỡ chữ lớn nhất ở từng độ cao, rồi chọn chỗ gần vị trí cũ nhất. JS (`TBT.widest`) chỉ gom cạnh và khung chữ.

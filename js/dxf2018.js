@@ -1019,7 +1019,7 @@
           if (rawQ) dynObjQ.push(() => rawQ(ih)); else if (xdh && !clOwn) { const P = dp, defH = brByName.get(String(blk.name).toUpperCase()).h; dynObjQ.push(() => dynEmitIns(P, e, ih, xdh, defH)); } 
           const L3 = lift(e, zOf(e)), q3 = L3 ? L3.e : e; if (L3) ocs3(L3);
           cur.op(O.INSERT); cur.num(ats.length ? 1 : 0); cur.str(bname); cur.p3(q3.p, L3 ? L3.el : zOf(e)); cur.num(q3.sx == null ? 1 : q3.sx); cur.num(q3.sy == null ? 1 : q3.sy); cur.num(L3 || zOn || (e.clip && e.clip.fb) ? Math.abs(q3.sx) || 1 : 1); cur.num(q3.rot || 0);
-          if (dyn && !rOwn) xd({ t: 'dyn', name: blk.name, v: e.dyn || {} });
+          const fitM = B.fitMem(e); if (dyn && !rOwn) xd(Object.assign({ t: 'dyn', name: blk.name, v: e.dyn || {} }, fitM ? { fit: fitM } : {})); else if (fitM) xd({ t: 'fit', fit: fitM });
           if (ats.length) {
             for (const { a, t } of ats) {
               if (isML(a, t.text) && !MLSPLIT) {
