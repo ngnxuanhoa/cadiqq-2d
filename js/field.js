@@ -95,8 +95,8 @@
     },
     /** Trường gắn vào chữ: chữ đứng trước, sau; mt: MTEXT hay ô của bảng */
     wrap(f, a, b, mt) { const q = (s) => (mt ? esc(s || '').replace(/\r?\n/g, '\\P') : String(s || '')); return CAD.Field.join(q(a) + '%<\\_FldIdx 0>%' + q(b), [f], mt); },
-    /** Trường của cả đoạn chữ: code là chữ (mã MTEXT nếu mt), chỗ của trường con thứ i viết %<\_FldIdx i>% */
-    join(code, k, mt) { const o = { g: [100, 'AcDbField', 1, '_text', 2, code, 90, k.length, 97, 0, 91, 63, 92, 0, 94, mt ? 13 : 9, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END', 301, '', 98, 0, 93, 1, 6, 'ACFD_FIELDTEXT_CHECKSUM', 93, 2, 90, 2, 140, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'], k }; const g = o.g; g[at(g, 140) + 1] = sum(show(o)); return o; },
+    /** Trường của cả đoạn chữ: code là chữ (mã MTEXT nếu mt), chỗ của trường con thứ i viết %<\_FldIdx i>%; mt = 'ml': chữ của MLEADER, AutoCAD không ghi dấu kiểm */
+    join(code, k, mt) { const o = { g: [100, 'AcDbField', 1, '_text', 2, code, 90, k.length, 97, 0, 91, 63, 92, 0, 94, mt && mt !== 'ml' ? 13 : 9, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END', 301, '', 98, 0, 93, 1, 6, 'ACFD_FIELDTEXT_CHECKSUM', 93, 2, 90, 2, 140, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'], k }; const g = o.g; if (mt === 'ml') { g.length = g.indexOf('ACFD_FIELDTEXT_CHECKSUM') - 3; g.push(93, 0); return o; } g[at(g, 140) + 1] = sum(show(o)); return o; },
     /** Trường theo lựa chọn của người dùng, đã tính. o = { k: 'var' | 'prop' | 'expr', name, id, s, fmt, a, b }; cx như evaluate */
     from(doc, o, mt, cx) { return evaluate(doc, CAD.Field.wrap(raw(doc, o), o.a, o.b, mt), cx || {}); },
     /** Chỉ riêng trường đó, không có chữ trước, sau (ô soạn chữ nhiều dòng) */
@@ -133,7 +133,7 @@
     /** Cập nhật mọi trường của đối tượng (gọi trong commit): true khi có đổi */
     update(doc, e, cx) {
       let ch = false; const touch = () => { if (!ch && doc.touch) doc.touch(e); ch = true; };
-      if (e.fld && e.fld.t === T.textOf(e)) { const f = evaluate(doc, e.fld.f, cx); if (f !== e.fld.f) { touch(); const s = show(f, !e.mt); if (e.type === 'attdef') e.def = s; else if (e.mt) { e.mt = Object.assign({}, e.mt, { s }); e.text = CAD.DXF.mtextPlain(s); } else e.text = s; e.fld = { t: T.textOf(e), f }; } }
+      if (e.fld && e.fld.t === T.textOf(e)) { const f = evaluate(doc, e.fld.f, cx); if (f !== e.fld.f) { touch(); const ml = e.type === 'mleader', s = show(f, !ml && !e.mt); if (ml) e.tx = Object.assign({}, e.tx, { s }); else if (e.type === 'attdef') e.def = s; else if (e.mt) { e.mt = Object.assign({}, e.mt, { s }); e.text = CAD.DXF.mtextPlain(s); } else e.text = s; e.fld = { t: T.textOf(e), f }; } }
       if (e.af) { const A = {}, V = {}; for (const [k, q] of Object.entries(e.af)) { const x = CAD.Blocks.attribs(e, doc).find(({ a }) => U(a.tag) === k); A[k] = q; if (!x || T.textOf(x.t) !== q.t) continue; const f = evaluate(doc, q.f, cx); if (f !== q.f) V[k] = [x.a.tag, f]; }
         if (Object.keys(V).length) { touch(); e.atts = Object.assign({}, e.atts); for (const [tag, f] of Object.values(V)) { const key = Object.keys(e.atts).find((z) => U(z) === U(tag)) || tag; e.atts[key] = CAD.DXF.mtextPlain(show(f)); } for (const k of Object.keys(V)) { const x = CAD.Blocks.attribs(e, doc).find(({ a }) => U(a.tag) === k); A[k] = { t: T.textOf(x.t), f: V[k][1] }; } e.af = A; } }
       if (e.tb && e.tb.f && table(doc, e, cx)) ch = true; return ch;

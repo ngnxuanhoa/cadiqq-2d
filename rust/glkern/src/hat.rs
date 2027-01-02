@@ -155,6 +155,20 @@ fn simplify(l: &[P], tol: f64, out: &mut Vec<f64>) {
     }
     for i in 0..n { if keep[i] { out.extend([l[i].x, l[i].y]); } }
 }
+/// Họ đường của mẫu tô: góc (độ), gốc x y, bước dọc, bước ngang, các nét. Số họ; mỗi họ: số giá trị, các giá trị
+fn fams(rd: &mut Rd) -> Vec<Vec<f64>> { let n = rd.u().min(rd.v.len()); (0..n).map(|_| { let k = rd.u().min(rd.v.len()); (0..k).map(|_| rd.n()).collect() }).collect() }
+/// So mẫu đọc từ tệp b với mẫu thư viện a: góc đã xoay thêm (độ; AutoCAD cộng góc của UCS lúc tô vào từng đường, mã 52 không đổi), tỉ số cỡ (acad.pat hệ inch / acadiso.pat), đoạn lệch chung của gốc.
+/// tight: đúng chiều, đúng cả bước dọc và các nét; không thì chỉ cần cùng phương và cùng bước ngang
+fn fit(a: &[Vec<f64>], b: &[Vec<f64>], turn: f64, tight: bool) -> Option<[f64; 4]> {
+    let (c, s) = (cos(turn.to_radians()), sin(turn.to_radians())); let (mut k, mut d0) = (1.0, None::<P>);
+    for (i, (a, b)) in a.iter().zip(b).enumerate() {
+        if a.len() != b.len() || a.len() < 5 || a[4].abs() <= 1e-9 { return None; } let w = (a[0] + turn - b[0]).to_radians(); if sin(w).abs() > 1e-6 || (tight && cos(w) < 0.0) { return None; }
+        let r = (b[4] / a[4]).abs(); if i == 0 { k = r; } else if (r - k).abs() > 1e-4 * k { return None; }
+        let e = 1e-4 * k * (1.0 + a[4].abs()); if tight && (3..a.len()).any(|j| (b[j] - a[j] * k).abs() > e) { return None; }
+        let d = p(b[1] - (a[1] * c - a[2] * s) * k, b[2] - (a[1] * s + a[2] * c) * k); match d0 { None => d0 = Some(d), Some(q) => if (d.x - q.x).hypot(d.y - q.y) > e + 1e-9 * q.x.hypot(q.y) { return None; } }
+    }
+    d0.map(|d| [turn, k, d.x, d.y])
+}
 
 pub fn run(inp: &[f64], out: &mut Vec<f64>) {
     out.clear(); let mut rd = Rd { v: inp, i: 0 }; let op = rd.n() as i32; let pts = |rd: &mut Rd| -> Vec<Vec<P>> { rd.loops().iter().map(|l| loop_pts(l)).collect() };
@@ -174,6 +188,13 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
             let l: Vec<P> = (0..=n).map(|i| { let t = t1 + sw * i as f64 / n as f64; let (ca, sb) = (a * cos(t), b * sin(t)); p(c.x + u.x * ca + v.x * sb, c.y + u.y * ca + v.y * sb) }).collect(); simplify(&l, tol, out);
         }
         8 => { let l = rd.loops(); let n = nest(&l.iter().map(|l| loop_pts(l)).collect::<Vec<_>>()); out.push((0..l.len()).fold(0.0, |s, i| s + (if n[i].len() % 2 == 1 { -1.0 } else { 1.0 }) * loop_area(&l[i]).abs())); } // như 1, bậc theo nest
+        9 => { // mẫu thư viện, mẫu của mặt cắt → góc xoay thêm, tỉ số cỡ, đoạn lệch; trống: không phải mẫu đó
+            let (a, b) = (fams(&mut rd), fams(&mut rd)); if a.is_empty() || a.len() != b.len() || a[0].is_empty() || b[0].is_empty() { return; } let t = (b[0][0] - a[0][0]).rem_euclid(360.0); let t = if 360.0 - t < 1e-7 { 0.0 } else { t };
+            if let Some(q) = fit(&a, &b, t, true).or_else(|| fit(&a, &b, 0.0, false)) { out.extend(q); }
+        }
+        10 => { // xoay mẫu quanh gốc: góc (độ), các họ → các họ, mỗi họ: số giá trị, các giá trị
+            let t = rd.n(); let (c, s) = (cos(t.to_radians()), sin(t.to_radians())); for f in fams(&mut rd) { out.push(f.len() as f64); if f.len() < 3 { out.extend(f); continue; } let g = ((f[0] + t).rem_euclid(360.0) * 1e9).round() / 1e9; out.extend([if g >= 360.0 { 0.0 } else { g }, f[1] * c - f[2] * s, f[1] * s + f[2] * c]); out.extend(&f[3..]); }
+        }
         _ => {}
     }
 }

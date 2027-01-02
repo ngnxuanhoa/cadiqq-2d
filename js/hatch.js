@@ -291,15 +291,21 @@
   const cornerOf = (loops, c) => { const b = bboxOf({ loops }); return c === 'C' ? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2 } : { x: c[1] === 'L' ? b.minx : b.maxx, y: c[0] === 'B' ? b.miny : b.maxy }; };
   /** Tách gốc mẫu khỏi định nghĩa đọc từ file: các đường của mẫu có trong thư viện lệch chung một đoạn → { org, pdef } hoặc null */
   function splitOrigin(pat, pdef, scale, ang) {
-    const P = isUser(pat) ? { f: userFams(pdef.length === 2) } : PATTERNS[String(pat || '').toUpperCase()]; if (!P || !P.f || P.f.length !== pdef.length) return null; let d0 = null, k = 1;
-    for (let i = 0; i < pdef.length; i++) { // tỉ số cỡ mẫu (acad.pat hệ inch / acadiso.pat): theo bước giữa các đường
-      const a = P.f[i], b = pdef[i]; if (Math.abs(Math.sin(G.rad(a[0] - b[0]))) > 1e-6 || a.length !== b.length || !(Math.abs(a[4]) > 1e-9)) return null;
-      const r = Math.abs(b[4] / a[4]); if (!i) k = r; else if (Math.abs(r - k) > 1e-4 * k) return null;
-      const d = { x: b[1] - a[1] * k, y: b[2] - a[2] * k }; if (!d0) d0 = d; else if (G.dist(d, d0) > 1e-4 * k * (1 + Math.abs(a[4])) + 1e-9 * G.len(d0)) return null;
-    }
-    if (!d0 || G.len(d0) * scale < 1e-9) return null;
-    return { org: G.rot({ x: d0.x * scale, y: d0.y * scale }, { x: 0, y: 0 }, ang), pdef: pdef.map((f) => [f[0], f[1] - d0.x, f[2] - d0.y, ...f.slice(3)]) };
+    const q = fitLib(pat, pdef); if (!q || Math.hypot(q.x, q.y) * scale < 1e-9) return null;
+    return { org: G.rot({ x: q.x * scale, y: q.y * scale }, { x: 0, y: 0 }, ang), pdef: pdef.map((f) => [f[0], f[1] - q.x, f[2] - q.y, ...f.slice(3)]) };
   }
+  const flatF = (L) => [L.length, ...L.flatMap((f) => [f.length, ...f])];
+  /** So các đường của mẫu với thư viện (Rust): { t: góc xoay thêm (độ), k: tỉ số cỡ, x, y: gốc lệch }; null: không phải mẫu đó */
+  function fitLib(pat, f) { const P = isUser(pat) ? { f: userFams(f.length === 2) } : PATTERNS[String(pat || '').toUpperCase()], R = P && P.f ? hat(9, [...flatF(P.f), ...flatF(f)]) : []; return R.length ? { t: R[0], k: R[1], x: R[2], y: R[3] } : null; }
+  const turnF = (f, t) => { const R = hat(10, [t, ...flatF(f)]), o = []; for (let i = 0; i < R.length; i += 1 + R[i]) o.push(Array.from(R.subarray(i + 1, i + 1 + R[i]))); return o; };
+  /** Góc (độ) đã cộng vào các đường của mẫu do tô trong UCS xoay; null: mẫu không có trong thư viện nên không biết */
+  const turnOf = (h) => { if (isSolid(h)) return null; const f = patOf(h).f, q = f && fitLib(h.pat, f); return q && q.t; };
+  /** Đặt góc đó bằng t (độ). Như AutoCAD: góc mẫu (mã 52) tính từ trục X của UCS, các đường = thư viện + góc mẫu + góc UCS */
+  function setTurn(h, t) {
+    const t0 = turnOf(h); if (t0 == null || t == null) return h; const d = (((t - t0) % 360) + 360) % 360; if (d < 1e-7 || 360 - d < 1e-7) return h; const f = turnF(patOf(h).f, d); h.pdef = f;
+    const P = PATTERNS[String(h.pat || '').toUpperCase()], z = ((t % 360) + 360) % 360; if (P && !P.user && P.f && (z < 1e-7 || 360 - z < 1e-7)) { const q = fitLib(h.pat, f); if (q && Math.abs(q.k - 1) < 1e-9 && Math.hypot(q.x, q.y) < 1e-9) delete h.pdef; } return h;
+  }
+  const ucsTurn = (doc) => G.deg(CAD.UCS.cur(doc).a);
   /** Đoạn thẳng mẫu đã cắt theo vùng (dùng cho xuất DXF/SVG/EXPLODE) */
   /** Các họ đường của mẫu, dạng số cho Rust: gốc, hướng, pháp tuyến, bước dọc, bước ngang, số nét, tổng dài, các nét */
   function famsOf(fams, s, A, org) {
@@ -957,11 +963,11 @@
     }
     [a.seeds, a.outer, a.src] = JSON.parse(S0); return false;
   }
-  /** Đổi nhiều thuộc tính của các mặt cắt L cùng lúc. o: pat, dbl (hai chiều, mẫu User defined), bgc (màu nền, null: bỏ), scale, ang (rad), org ({x}, {y}, {x,y} hoặc {c: góc khung biên của từng mặt cắt}), isl, grad, assoc: false */
+  /** Đổi nhiều thuộc tính của các mặt cắt L cùng lúc. o: pat, dbl (hai chiều, mẫu User defined), bgc (màu nền, null: bỏ), scale, ang (rad, tính từ trục X của UCS đang dùng), org ({x}, {y}, {x,y} hoặc {c: góc khung biên của từng mặt cắt}), isl, grad, assoc: false */
   function setMany(L, o, doc) {
     for (const e of L) {
-      if (e.type !== 'hatch') continue; if (o.pat) { delete e.grad; setPattern(e, o.pat); } if (o.dbl != null && isUser(e.pat)) setUser(e, { dbl: o.dbl }); if (o.bgc !== undefined) setBg(e, o.bgc); if (o.grad) { e.grad = Object.assign({}, o.grad); e.pat = 'SOLID'; delete e.pdef; delete e.cst; }
-      if (o.scale > 0) e.scale = o.scale; if (typeof o.ang === 'number') e.ang = o.ang; if (o.org) { const g = e.org || { x: 0, y: 0 }; e.org = o.org.c ? cornerOf(e.loops, o.org.c) : { x: o.org.x == null ? g.x : o.org.x, y: o.org.y == null ? g.y : o.org.y }; }
+      if (e.type !== 'hatch') continue; const t0 = o.dbl != null && !o.pat && isUser(e.pat) ? turnOf(e) : null; if (o.pat) { delete e.grad; setPattern(e, o.pat); } if (o.dbl != null && isUser(e.pat)) setUser(e, { dbl: o.dbl }); if (o.bgc !== undefined) setBg(e, o.bgc); if (o.grad) { e.grad = Object.assign({}, o.grad); e.pat = 'SOLID'; delete e.pdef; delete e.cst; }
+      if (o.scale > 0) e.scale = o.scale; if (typeof o.ang === 'number') e.ang = o.ang; if (doc && (o.pat || typeof o.ang === 'number')) setTurn(e, ucsTurn(doc)); else setTurn(e, t0); if (o.org) { const g = e.org || { x: 0, y: 0 }; e.org = o.org.c ? cornerOf(e.loops, o.org.c) : { x: o.org.x == null ? g.x : o.org.x, y: o.org.y == null ? g.y : o.org.y }; }
       if (o.isl != null) setIsl(e, o.isl); if (o.assoc === false) delete e.assoc; if (doc && doc.touch) doc.touch(e);
     }
   }
@@ -1033,5 +1039,5 @@
     return res;
   }
 
-  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, USER, isUser, isDbl, userFams, setUser, setCst, patType, cstTo, cstFrom, bgIn, bgRaw, setBg, hasBg, bgEnt, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, sharing, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
+  CAD.Hatch = { _: { patOf, polys, loopPts, effLoops, isText, bboxOf, loopArea, nesting, segments, trapezoids, areaOf, interiorPoint, clearPoint, netArea, cutTexts }, rawLoops, famsOf, sourcesOf, fillLoops, mirrorPattern, loopArea, PATTERNS, GRADS, USER, isUser, isDbl, userFams, setUser, setCst, patType, cstTo, cstFrom, bgIn, bgRaw, setBg, hasBg, bgEnt, gradSpec, gradColors, mix, parsePat, addPatterns, clearUserPatterns, setPattern, patOf, isSolid, updateAssoc, stampAssoc, rebuildLoops, selLoops, loopSources, assocFrom, linkOk, fillIslands, sharing, setMany, matchTo, relink, separate, nesting, netArea, srcMap, allPolys, effLoops, fillLoops, gapLinks, roles, isText, setF, setIsl, mergeLoops, textLoops, findRegion, remapAssoc, followList, byKey, sameLoop, cornerOf, splitOrigin, turnOf, setTurn, ucsTurn, interiorPoint, draw, minSpacing, pathOf, findBoundary, loopFromEntity, segments, trapezoids, areaOf, bboxOf, polys, inside, patternLines };
 })(globalThis.CAD = globalThis.CAD || {});

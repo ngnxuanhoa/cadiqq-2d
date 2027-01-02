@@ -1,4 +1,4 @@
-# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.153)
+# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.154)
 
 Tệp này ghi phần **đã làm**: số đo, cách đối chiếu, ghi chú kỹ thuật. Việc còn lại và mục tiêu hiện nay: [LO-TRINH-RUST.md](LO-TRINH-RUST.md). Chữ "xong" dưới đây là xong phần nóng của giai đoạn đó, không phải đã hết mã tính toán JavaScript.
 
@@ -254,3 +254,4 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - Sửa bảng, trường (từ 1.6.151): Rust `tbe.rs` (tính bố cục bảng, sửa ô, hàng, cột, gộp ngay trên dữ liệu gốc của tệp) và `fle.rs` (công thức, định dạng số, ngày, chữ của trường, đổi địa chỉ ô). JavaScript `js/tabledit.js`, `js/field.js`, `js/tableui.js` giữ phần lấy số đo chữ từ phông đang dùng, tạo đối tượng của bản vẽ và hộp thoại.
 - Kiểu bảng, nét riêng của ô, Excel (từ 1.6.152): Rust `tbs.rs` (đọc, sửa kiểu bảng), `tbe.rs` (nét của ô, ô nối Excel) và `xlsx.rs` trong `rust/media` (đọc trang tính, định dạng số). JavaScript `js/datalink.js`, `js/ucs.js` giữ phần gắn vào bản vẽ, hộp thoại và phép xoay toạ độ vài số một lần, gọi sang WASM không có lợi.
 - Trường trong ô soạn chữ, PLAN (từ 1.6.153): Rust `forms.rs`, `dxf.rs` ghi, đọc góc xoay màn hình; `ext.rs` (`rust/glkern`) tính khung bao của bản vẽ theo màn hình đã xoay; giá trị trường vẫn tính bằng `fle.rs`. Phần thêm bằng JavaScript (`js/mtedit.js`, `js/view.js`, `js/ui.js`) là ô soạn trên trang, hộp thoại và phép xoay vài điểm mỗi lần, gọi sang WASM không có lợi.
+- Trường trong MLEADER, góc mẫu tô theo UCS, kiểu bảng bỏ hàng (từ 1.6.154): Rust `hat.rs` (`rust/glkern`) so mẫu của mặt cắt với thư viện (góc đã xoay thêm, tỉ số cỡ, gốc lệch) và xoay mẫu, thay hàm `splitOrigin` bằng JavaScript; `tbs.rs` sửa kiểu bảng. JavaScript chỉ gắn trường vào đường dẫn và thêm ô chọn.

@@ -1,7 +1,7 @@
 /* CADIQQ - Bảng (ACAD_TABLE) và trường tự động (FIELD) của AutoCAD: giữ lại để ghi ra tệp.
    Đọc, đổi giữa dạng cũ và dạng nội dung, mã hoá: Rust (rust/dwgread/src/tbl.rs, tbc.rs). Ở đây (JS) chỉ gắn dữ liệu đó vào đối tượng của bản vẽ và trả lại cho bộ ghi, không có tính toán hình học.
      e.tb  = { s: 't:kiểu', o: [mã, giá trị…] dạng cũ, c?: dạng nội dung, f?: { handle: trường }, sg: dấu vết khối *T } — bảng vẽ bằng khối *T như một INSERT
-     e.fld = { t: chữ lúc đọc, f: trường } — TEXT, MTEXT, ATTDEF; e.af = { TAG: { t, f } } — thuộc tính của khối
+     e.fld = { t: chữ lúc đọc, f: trường } — TEXT, MTEXT, ATTDEF, MLEADER (chữ là e.tx.s); e.af = { TAG: { t, f } } — thuộc tính của khối
      trường = { g: [mã, giá trị…], k?: [trường con], x?: XDATA }
      doc.keep.tbs = [{ n, o, m? }] kiểu bảng; doc.keep.lks = [{ n, o }] liên kết dữ liệu (DATALINK: bảng lấy số liệu từ Excel); ô đang liên kết: mã 92 = 1, 340 = 'd:tên', 93, 94, 96 trong nội dung
    Chỗ trỏ tới thứ khác ghi bằng tên: s: kiểu chữ, l: kiểu nét, b: khối, a: ATTDEF của khối, t: kiểu bảng, d: liên kết dữ liệu, f: trường, e: đối tượng (handle của tệp gốc, tra ở doc.keep.xh); '0' = không có.
@@ -10,7 +10,7 @@
   'use strict';
   const U = (s) => String(s == null ? '' : s).trim().toUpperCase();
   const isH = (c) => c >= 320 && c < 370;
-  const textOf = (e) => (e.type === 'attdef' ? String(e.def == null ? '' : e.def) : String(e.text == null ? '' : e.text)) + (e.mt && e.mt.s ? '\x01' + e.mt.s : '');
+  const textOf = (e) => (e.type === 'mleader' ? String((e.tx && e.tx.s) || '') : e.type === 'attdef' ? String(e.def == null ? '' : e.def) : String(e.text == null ? '' : e.text)) + (e.type !== 'mleader' && e.mt && e.mt.s ? '\x01' + e.mt.s : '');
   /** Mọi trường trong cây */
   const walk = (t, f) => { f(t); for (const k of t.k || []) walk(k, f); };
   const refs = (t, f) => walk(t, (q) => { for (let i = 0; i < q.g.length; i += 2) if (isH(q.g[i]) && /^e:/.test(q.g[i + 1])) f(q.g[i + 1].slice(2)); });
@@ -36,7 +36,7 @@
     attach(T, hh, e) {
       if (!e) return; const t = T.t.get(hh), f = T.f.get(hh), a = T.a.get(hh);
       if (t && e.type === 'insert') { e.tb = { s: t.s, o: t.o }; if (t.c) e.tb.c = t.c; if (t.f) e.tb.f = t.f; if (t.a) { e.rot = (e.rot || 0) + t.a; T.rot.push([e, t.a]); } T.got.push(e); }
-      if (f && (e.type === 'text' || e.type === 'mtext' || e.type === 'attdef')) e.fld = { t: textOf(e), f };
+      if (f && (e.type === 'text' || e.type === 'mtext' || e.type === 'attdef' || (e.type === 'mleader' && e.tx))) e.fld = { t: textOf(e), f };
       if (a && e.type === 'insert') T.got.push([e, a]);
     },
     /** Sau khi đọc xong mọi khối: dấu vết của khối *T, chữ của thuộc tính, kiểu bảng */
@@ -110,9 +110,10 @@
     };
     /** Trường của một chữ: q = e.fld hay e.af[TAG], e = chữ sẽ ghi, owner = bản ghi khối chứa nó. Trả về [handle từ điển mở rộng, hàm gọi khi đã biết handle của chữ] hoặc null */
     const pre = new Map(); // bản ghi khối → (chữ trong khối → handle của trường): ô của bảng dạng cũ trỏ tới trường của chữ trong khối *T
-    const text = (q, e, owner) => {
-      if (!q || q.t !== textOf(e) || !refOk(q.f)) return null; const xh = H(), d = H(), m = pre.get(owner), h0 = (m && m.get(q)) || H(), f = field(q.f, d, h0); if (!m) pre.set(owner, new Map([[q, h0]])); else m.set(q, h0);
-      return [xh, (eh) => x.later(() => { fm('XDICT', xh, eh, [['ACAD_FIELD', d]]); fm('XDICT', d, xh, [['TEXT', f]]); })];
+    const text = (q, e, owner, xd) => { // xd: từ điển mở rộng đã có sẵn của đối tượng
+     
+      if (!q || q.t !== textOf(e) || !refOk(q.f)) return null; const xh = xd || H(), d = H(), m = pre.get(owner), h0 = (m && m.get(q)) || H(), f = field(q.f, d, h0); if (!m) pre.set(owner, new Map([[q, h0]])); else m.set(q, h0);
+      if (xd) x.more(xd, [['ACAD_FIELD', d]]); return [xh, (eh) => x.later(() => { if (!xd) fm('XDICT', xh, eh, [['ACAD_FIELD', d]]); fm('XDICT', d, xh, [['TEXT', f]]); })];
     };
     /** Liên kết dữ liệu: cấp handle trước; ghi kèm danh sách bảng đang dùng */
     const lkH = new Map(), lkT = new Map(), links = (L) => { for (const q of L || []) if (!lkH.has(U(q.n))) lkH.set(U(q.n), H()); return L || []; };

@@ -7587,6 +7587,48 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const d = new CAD.Doc(); CAD.curDoc = d; d.add({ type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } }); const z = CAD.extentsRS(d, true, Math.PI / 2, d.entities); ok(near(z.maxy, 10) && near(z.maxx, 0), 'khung bao xoay 90°');
     }
   }
+  // 1.6.154: trường trong MLEADER, góc mẫu tô theo UCS, kiểu bảng bỏ hàng tên bảng, hàng đầu cột
+  {
+    console.log('— 1.6.154: trường trong MLEADER, góc mẫu tô theo UCS, kiểu bảng bỏ hàng');
+    const F = CAD.Field, ML = CAD.MLeader, H = CAD.Hatch, TE = CAD.TblEdit, rd = (b) => { const q = new CAD.Doc(); CAD.DXF.load(q, b); return q; }, enc = (s) => new TextEncoder().encode(s), R = (v) => +v.toFixed(4);
+    const V = ['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032'], X = ['R2000', 'R2004', 'R2007', 'R2010', 'R2013', 'R2018'], all = (d) => [...V.map((v) => [v, rd(new Uint8Array(CAD.DWG.write(d, { version: v })))]), ...X.map((v) => [v, rd(enc(CAD.DXF.save(d, { version: v })))])];
+    { // trường trong MLEADER
+      const d = new CAD.Doc(); CAD.curDoc = d; d.ltscale = 1; const e = ML.create(d, { pts: [{ x: 0, y: 0 }, { x: 20, y: 30 }], s: 'A B' }), c = { k: 'var', name: 'ltscale', fmt: '%lu2%pr2' };
+      const t = ML.editOf(e, d), M = CAD.MEdit.read(t, d, true); M[0].ch.splice(2, 0, { f: F.look(d, c), o: c, st: M[0].st }); CAD.MEdit.put(d, t, M, { force: true }); ML.setText(e, t); d.add(e);
+      ok(e.tx.s === 'A 1.00B' && F.show(e.fld.f) === e.tx.s, 'MLEADER: ô soạn chèn trường, chữ hiện đúng'); ok(!e.fld.f.g.includes('ACFD_FIELDTEXT_CHECKSUM') && CAD.MEdit.read(ML.editOf(e, d), d, true)[0].ch.filter((q) => q.f).length === 1, 'MLEADER: mở lại ô soạn vẫn là trường');
+      const x0 = JSON.stringify(e.tx.p); d.ltscale = 2.5; ok(F.has(e) && F.update(d, e, { n: 0 }) && e.tx.s === 'A 2.50B' && JSON.stringify(e.tx.p) === x0, 'UPDATEFIELD: chữ của MLEADER đổi, chỗ đặt giữ nguyên');
+      const bad = all(d).filter(([, q]) => { const m = q.model.find((z) => z.type === 'mleader'); return !(m && m.tx.s === 'A 2.50B' && m.fld && F.show(m.fld.f) === 'A 2.50B'); }).map((z) => z[0]); ok(!bad.length, 'MLEADER mang trường: lưu, mở lại ở mọi đời DWG, DXF ' + bad.join());
+      const T = E.explode(e, d).find((z) => z.type === 'text'); ok(!!T.fld && T.fld.t === CAD.Tbl.textOf(T) && F.show(T.fld.f) === T.mt.s, 'EXPLODE MLEADER: MTEXT giữ trường');
+      const f = E.clone(e); f.fld = JSON.parse(JSON.stringify(e.fld)); f.fld.f.k[0].g[f.fld.f.k[0].g.indexOf(301) + 1] = ''; ok(!!ML.editOf(f, d).fld, 'Trường AutoCAD lưu thiếu chữ đã tính: vẫn sửa được');
+      ML.setText(e, { text: 'chữ mới' }); ok(!e.fld && e.tx.s === 'chữ mới', 'Gõ chữ khác: bỏ trường');
+      // vừa có khe ngắt vừa có trường: chung một từ điển mở rộng
+      const g = ML.create(d, { pts: [{ x: 0, y: 100 }, { x: 40, y: 100 }], s: 'x' }); const u = ML.editOf(g, d); CAD.MEdit.put(d, u, [{ p: CAD.MEdit.read(u, d)[0].p, cb: false, st: CAD.MEdit.read(u, d)[0].st, ch: [{ o: c, f: F.look(d, c), st: CAD.MEdit.read(u, d)[0].st }] }], { force: true }); ML.setText(g, u); d.add(g);
+      d.add({ type: 'line', layer: '0', color: 'BYLAYER', p1: { x: 20, y: 80 }, p2: { x: 20, y: 120 } }); g.L[0].ln[0].br = [[0, { x: 19, y: 100 }, { x: 21, y: 100 }]];
+      const b2 = all(d).filter(([, q]) => { const m = q.model.filter((z) => z.type === 'mleader')[1]; return !(m && m.fld && m.L[0].ln[0].br && m.L[0].ln[0].br.length === 1); }).map((z) => z[0]); ok(!b2.length, 'MLEADER có cả khe ngắt và trường: giữ cả hai ' + b2.join());
+    }
+    { // góc mẫu tô theo UCS: số đo ở AutoCAD 2026 (-HATCH, -HATCHEDIT): đường = thư viện + góc mẫu + góc UCS, mã 52 = góc mẫu
+      const d = new CAD.Doc(); CAD.curDoc = d; const A = (h) => H.patOf(h).f.map((f) => R(f[0] + G.deg(h.ang || 0)) % 360).join(), P = (n) => { const h = H.setPattern({ type: 'hatch', layer: '0', color: 'BYLAYER', loops: [[[0, 0], [100, 0], [100, 60], [0, 60]].map(([x, y]) => ({ x, y, b: 0 }))], scale: 1, ang: 0, org: { x: 0, y: 0 } }, n); d.add(h); return h; }, U = (a, x = 0, y = 0) => CAD.UCS.set(d, CAD.UCS.make({ x, y }, G.rad(a)), '');
+      U(30, 3, 2); const h = P('ANSI31'); H.setMany([h], { ang: G.rad(10) }, d); ok(A(h) === '85' && R(G.deg(h.ang)) === 10, 'UCS 30°, góc mẫu 10°: đường 85°, góc hiện 10° (AutoCAD: 53 = 85, 52 = 10)');
+      H.setMany([h], { scale: 2 }, d); H.setMany([h], { scale: 1 }, d); ok(A(h) === '85' && H.turnOf(h) === 30, 'Đổi tỉ lệ nhiều lần: hướng nét không đổi');
+      CAD.UCS.world(d); H.setMany([h], { ang: h.ang }, d); ok(A(h) === '55' && !h.pdef, 'Đặt lại góc trong hệ chung: đường 55° như AutoCAD, về đúng mẫu thư viện');
+      U(50); H.setMany([h], { pat: 'ANSI37', ang: G.rad(20) }, d); ok(A(h) === '115,205', 'UCS 50°, ANSI37 góc 20°: 115°, 205° như AutoCAD'); E.transform(h, CAD.M.rotate({ x: 0, y: 0 }, G.rad(15))); ok(A(h) === '130,220' && R(G.deg(h.ang)) === 35, 'ROTATE 15°: 130°, 220°, góc mẫu 35° như AutoCAD');
+      const u = P('_USER'); U(30); H.setMany([u], { ang: G.rad(20), scale: 5 }, d); ok(A(u) === '50', 'User defined góc 20°: 50° như AutoCAD'); H.setMany([u], { dbl: true }, d); ok(A(u) === '50,140' && H.isDbl(u), 'Hai chiều: 50°, 140° như AutoCAD');
+      const q = P('AR-CONC'), f0 = JSON.stringify(H.patOf(q).f); H.setMany([q], { ang: 0 }, d); ok(H.turnOf(q) === 30 && q.pdef, 'Mẫu nhiều họ đường xoay theo UCS'); q.org = { x: 7, y: 3 };
+      const bad = all(d).filter(([, z]) => { const [a, b, c] = z.model; return !(A(a) === '130,220' && R(G.deg(a.ang)) === 35 && A(b) === '50,140' && R(G.deg(b.ang)) === 20 && R(H.turnOf(c)) === 30 && !R(c.ang || 0) && c.org && R(c.org.x) === 7 && R(c.org.y) === 3); }).map((z) => z[0]); ok(!bad.length, 'Lưu, mở lại: góc mẫu, hướng nét, gốc mẫu đúng ở mọi đời ' + bad.join());
+      CAD.UCS.world(d); H.setMany([q], { ang: 0 }, d); ok(!q.pdef && JSON.stringify(H.patOf(q).f) === f0, 'Về hệ chung: đúng mẫu thư viện'); const w = P('ANSI31'); w.pat = 'LA_LAM'; w.pdef = [[10, 0, 0, 0, 1]]; U(30); H.setMany([w], { ang: 0.1 }, d); H.setMany([w], { ang: 0 }, d); ok(H.turnOf(w) === null && w.pdef[0][0] === 10, 'Mẫu không có trong thư viện: nét không bị xoay dồn');
+      U(30, 3, 2); d.hpOrg = { x: 5, y: 0 }; const o = CAD.UCS.toW(CAD.UCS.cur(d), d.hpOrg); ok(R(o.x) === 7.3301 && R(o.y) === 4.5, 'HPORIGIN tính theo UCS');
+    }
+    { // kiểu bảng bỏ hàng tên bảng (280), hàng đầu cột (281): loại hàng đo ở AutoCAD 2026 bằng cỡ chữ sau khi phá bảng
+      const WANT = { '00': '8,6,6,4.5,4.5,4.5,4.5', '10': '6,4.5,4.5,4.5,4.5,4.5,4.5', '01': '8,4.5,4.5,4.5,4.5,4.5,4.5', 11: '4.5,4.5,4.5,4.5,4.5,4.5,4.5' }, got = {}, lost = [];
+      for (const k of Object.keys(WANT)) {
+        const d = new CAD.Doc(); CAD.curDoc = d; TE.add(d, { x: 0, y: 0 }, { rows: 2, cols: 2, w: 30, title: true, head: true, data: [['T', ''], ['h', 'i'], ['a', 'b'], ['c', 'e']] }, 0); const L = TE.list(d), q = L[0], S = TE.style(q, [['g', 280, +k[0]], ['g', 281, +k[1]], ['k', 1, 140, 8], ['k', 2, 140, 6]]); q.o = S.o; if (S.m) q.m = S.m; if (!(S.ti === +k[0] && S.he === +k[1])) lost.push('style ' + k); TE.saveStyles(d, L, q.n);
+        const sz = (D) => D.blocks[String(D.model[0].name).toUpperCase()].ents.filter((e) => e.type === 'text').map((e) => R(e.h)).join(); got[k] = sz(d);
+        for (const [v, z] of all(d)) { const s = TE.style(z.keep.tbs.find((x) => x.n === q.n)), on = /^AC1(024|027|032)$/.test(v) ? 0 : 1; if (s.ti !== +k[0] * on || s.he !== +k[1] * on || sz(z) !== WANT[k]) lost.push(v + ' ' + k); const C = TE.get(z, z.model[0]); if (!C || C.rows.length !== 4) lost.push('bảng ' + v + ' ' + k); }
+        const n = TE.make(d, { x: 0, y: 0 }, { rows: 2, cols: 2, w: 30, title: false, head: false }); if (k === '11' && n.e && n.e.tb.o.slice(0, 20).some((c, i, a) => i % 2 === 0 && (c === 280 || c === 281))) lost.push('bảng mới ghi thừa');
+      }
+      ok(JSON.stringify(got) === JSON.stringify(WANT), 'TABLESTYLE bỏ hàng: cỡ chữ từng hàng như AutoCAD ' + JSON.stringify(got)); ok(!lost.length, 'Kiểu bảng bỏ hàng: lưu, mở lại giữ đúng (DWG từ 2010 không có chỗ chứa, như AutoCAD) ' + lost.join('; '));
+    }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {

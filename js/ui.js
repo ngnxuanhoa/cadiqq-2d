@@ -812,7 +812,7 @@
           const HT = CAD.Hatch;
           const kind = h('select'); kind.append(h('option', { value: 'pat' }, 'Mẫu mặt cắt'), h('option', { value: 'grad' }, 'Gradient (chuyển màu)')); kind.value = e.grad ? 'grad' : 'pat';
           kind.addEventListener('change', () => app.commit('PROPS', () => {
-            if (kind.value === 'grad') { e.grad = Object.assign({}, CAD.Commands.vars.grad); e.pat = 'SOLID'; delete e.pdef; delete e.cst; } else HT.setPattern(e, CAD.Commands.vars.hatchPat || 'ANSI31');
+            if (kind.value === 'grad') { e.grad = Object.assign({}, CAD.Commands.vars.grad); e.pat = 'SOLID'; delete e.pdef; delete e.cst; } else HT.setMany([e], { pat: CAD.Commands.vars.hatchPat || 'ANSI31' }, d);
           })); row('Kiểu tô', kind);
           if (e.grad) {
             const gs = h('select'); for (const [k, v] of Object.entries(HT.GRADS)) gs.append(h('option', { value: k }, `${k} — ${v}`)); gs.value = e.grad.name || 'LINEAR';
@@ -833,15 +833,15 @@
           } else {
             const usr = HT.isUser(e.pat), ps = h('select'); ps.append(h('option', { value: HT.USER }, 'User defined (đặt bước nét)')); for (const [k, v] of Object.entries(HT.PATTERNS)) ps.append(h('option', { value: k }, `${k} — ${v.d}${v.user ? ' (.pat)' : ''}`));
             const cur = usr ? HT.USER : String(e.pat || '').toUpperCase(); if (!usr && !HT.PATTERNS[cur]) ps.append(h('option', { value: cur }, `${cur}${e.pdef ? ' (kèm bản vẽ)' : ''}`)); ps.value = cur;
-            ps.addEventListener('change', () => app.commit('PROPS', () => { HT.setPattern(e, ps.value); })); row('Mẫu', ps);
+            ps.addEventListener('change', () => app.commit('PROPS', () => { HT.setMany([e], { pat: ps.value }, d); })); row('Mẫu', ps);
             const lb = h('button', { class: 'btn' }, 'Nạp mẫu .pat…'); lb.addEventListener('click', () => app.pickPatFiles()); row('', lb);
             if (usr) {
               const db = h('select'); db.append(h('option', { value: '0' }, 'Không'), h('option', { value: '1' }, 'Có')); db.value = HT.isDbl(e) ? '1' : '0'; db.title = 'Thêm các nét vuông góc với nét chính';
-              db.addEventListener('change', () => app.commit('PROPS', () => { HT.setUser(e, { dbl: db.value === '1' }); })); row('Hai chiều', db);
+              db.addEventListener('change', () => app.commit('PROPS', () => { HT.setMany([e], { dbl: db.value === '1' }, d); })); row('Hai chiều', db);
             }
             if (!HT.isSolid(e)) row('Màu nền', this.bgSelect(e.bgc, (c) => app.commit('PROPS', () => { HT.setBg(e, c); })));
             num(usr ? 'Bước nét' : 'Tỉ lệ mẫu', () => e.scale || 1, (v) => { if (v > 0) e.scale = v; });
-            num('Góc mẫu', () => deg(e.ang || 0), (v) => { e.ang = G.rad(v); });
+            num('Góc mẫu', () => deg(e.ang || 0), (v) => { HT.setMany([e], { ang: G.rad(v) }, d); }); // tính từ trục X của UCS lúc tô, như AutoCAD
             { const o = () => ({ x: (e.org || { x: 0 }).x, y: (e.org || { y: 0 }).y }), set = (k) => (v) => { const q = o(); putXY(q, k, v); e.org = q; }; num('Gốc mẫu X', () => UC.toL(uc, o()).x, set('x')); num('Gốc mẫu Y', () => UC.toL(uc, o()).y, set('y')); }
           }
           const il = h('select'); il.append(h('option', { value: '0' }, 'Normal (tô xen kẽ)'), h('option', { value: '1' }, 'Outer (chỉ vùng ngoài)'), h('option', { value: '2' }, 'Ignore (tô cả đảo)')); il.value = String(e.isl || 0);
@@ -1021,11 +1021,11 @@
       setTimeout(() => { const f = box.querySelector('input,select'); if (f) f.focus(); }, 0);
       return close;
     }
-    /** Ô soạn chữ nhiều dòng, định dạng từng đoạn. o: { e: đối tượng, isNew: chưa có trong bản vẽ, noField: chữ không mang trường được, done(e) } */
+    /** Ô soạn chữ nhiều dòng, định dạng từng đoạn. o: { e: đối tượng, isNew: chưa có trong bản vẽ, done(e) } */
     mtextDialog(o) {
       const app = this.app, d = app.doc, ME = CAD.MEdit, e = o.e, m = e.mt || {}, F4 = (x) => String(+(+x || 0).toFixed(6)), colorOf = (c) => (c === 'BYLAYER' || c === 'BYBLOCK' ? d.colorOf(Object.assign({}, e, { color: c === 'BYLAYER' ? 'BYLAYER' : e.color })) : typeof c === 'number' ? CAD.ACI[c] : c);
       if (!o.isNew && !d.isEditable(e)) { app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
-      const M0 = ME.read(e, d, !o.noField), el = h('div', { 'data-noi18n': true }), hold = (b) => { b.addEventListener('mousedown', (ev) => ev.preventDefault()); return b; };
+      const M0 = ME.read(e, d, true), el = h('div', { 'data-noi18n': true }), hold = (b) => { b.addEventListener('mousedown', (ev) => ev.preventDefault()); return b; };
       const btn = (t, title, fn, css) => hold(h('button', { class: 'btn mtB', type: 'button', title, style: css || '', onclick: () => { fn(); } }, t));
       const fonts = CAD.Fonts.families().map((x) => x.n); if (!fonts.length) fonts.push('Arial', 'Courier New', 'Tahoma', 'Times New Roman'); for (const P of M0) for (const q of P.ch) { const n = q.st.raw && q.st.raw.split('|')[0]; if (n && !fonts.includes(n)) fonts.push(n); }
       const fs = h('select', { title: 'Phông', 'data-noi18n': true, style: 'width:130px' }, h('option', { value: '' }, CAD.t('Theo kiểu chữ')), ...fonts.map((f) => h('option', { value: f }, f))), hh = h('input', { type: 'number', step: 'any', min: 0, title: 'Chiều cao chữ', style: 'width:72px' });
@@ -1039,7 +1039,7 @@
       cs.addEventListener('change', () => ed.format({ col: cs.value === '' ? null : cs.value === '#' ? cp.value : /^\d+$/.test(cs.value) ? +cs.value : cs.value })); cp.addEventListener('change', () => ed.format({ col: cp.value }));
       B.b = btn('B', 'Đậm (Ctrl+B)', () => ed.toggle('b'), 'font-weight:700'); B.i = btn('I', 'Nghiêng (Ctrl+I)', () => ed.toggle('i'), 'font-style:italic'); B.u = btn('U', 'Gạch dưới (Ctrl+U)', () => ed.toggle('u'), 'text-decoration:underline'); B.o = btn('O', 'Gạch trên', () => ed.toggle('o'), 'text-decoration:overline'); B.k = btn('S', 'Gạch ngang', () => ed.toggle('k'), 'text-decoration:line-through');
       const al = (k, t) => { B['q' + k] = btn({ l: '⇤', c: '↔', r: '⇥' }[k], t, () => ed.para({ q: ed.cur().p.q === k ? null : k })); return B['q' + k]; };
-      const bar = h('div', { class: 'mtBar' }, fs, hh, B.b, B.i, B.u, B.o, B.k, cs, cp, btn('a/b', 'Phân số: chọn chữ dạng a/b, a#b hoặc a^b', () => { if (!ed.stack()) app.print('Chọn chữ có dạng a/b, a#b hoặc a^b để tạo phân số.', 'err'); }), al('l', 'Căn đoạn sang trái'), al('c', 'Căn đoạn vào giữa'), al('r', 'Căn đoạn sang phải'), ...['Ø', '°', '±'].map((c) => btn(c, 'Chèn ký hiệu', () => ed.insert(c))), btn('⇥¶', 'Ngắt cột', () => ed.colBreak()), ...(CAD.Field && this.fieldDialog && !o.noField ? [btn('Trường…', 'Chèn trường tự động vào chỗ con trỏ; đang chọn một trường thì sửa trường đó', () => field())] : []), btn('↶', 'Hoàn tác', () => ed.undo(-1)), btn('↷', 'Làm lại', () => ed.undo(1)));
+      const bar = h('div', { class: 'mtBar' }, fs, hh, B.b, B.i, B.u, B.o, B.k, cs, cp, btn('a/b', 'Phân số: chọn chữ dạng a/b, a#b hoặc a^b', () => { if (!ed.stack()) app.print('Chọn chữ có dạng a/b, a#b hoặc a^b để tạo phân số.', 'err'); }), al('l', 'Căn đoạn sang trái'), al('c', 'Căn đoạn vào giữa'), al('r', 'Căn đoạn sang phải'), ...['Ø', '°', '±'].map((c) => btn(c, 'Chèn ký hiệu', () => ed.insert(c))), btn('⇥¶', 'Ngắt cột', () => ed.colBreak()), ...(CAD.Field && this.fieldDialog ? [btn('Trường…', 'Chèn trường tự động vào chỗ con trỏ; đang chọn một trường thì sửa trường đó', () => field())] : []), btn('↶', 'Hoàn tác', () => ed.undo(-1)), btn('↷', 'Làm lại', () => ed.undo(1)));
       // khung, cột, nền
       const inp = (v, st) => h('input', Object.assign({ type: 'number', step: 'any', min: 0, value: v == null ? '' : F4(v) }, st || {})), sel = (v, L) => { const s = h('select', {}, ...L.map(([k, t]) => h('option', { value: k }, t))); s.value = String(v); return s; };
       const C0 = m.col, wI = inp(m.w || 0), jS = sel(`${(e.ha === 4 ? 1 : e.ha || 0)},${e.mt || e.va ? e.va || 3 : 3}`, [['0,3', 'Trên trái'], ['1,3', 'Trên giữa'], ['2,3', 'Trên phải'], ['0,2', 'Giữa trái'], ['1,2', 'Chính giữa'], ['2,2', 'Giữa phải'], ['0,1', 'Dưới trái'], ['1,1', 'Dưới giữa'], ['2,1', 'Dưới phải']]), j0 = jS.value;
@@ -1065,7 +1065,7 @@
         const at = ed.fieldAt(n); let cur = null; if (at >= 0) { const q = ed.atom(at); if (!q || !q.f) return; cur = q.o || CAD.Field.choice(d, q.f); if (!cur || (/^%lu/.test(cur.fmt) && !CAD.Field.numOf(cur.fmt))) { app.print('Trường này chỉ giữ nguyên hoặc xoá được, chưa sửa được trong CADIQQ.', 'err'); return; } }
         sub = true; this.fieldDialog({ text: true, cur, done: (v) => { const c = { k: v.k, name: v.name, id: v.id, s: v.s, fmt: v.fmt }; ed.field(CAD.Field.look(d, c), c, at >= 0 ? at : null); } });
       };
-      el.addEventListener('dblclick', (ev) => { const n = ev.target.closest && ev.target.closest('.fld'); if (n && el.contains(n) && !o.noField) { ev.preventDefault(); field(n); } });
+      el.addEventListener('dblclick', (ev) => { const n = ev.target.closest && ev.target.closest('.fld'); if (n && el.contains(n)) { ev.preventDefault(); field(n); } });
       const close = this.modal(e.mt || o.isNew ? 'Soạn chữ nhiều dòng (MTEXT)' : 'Soạn chữ', body, [['Huỷ', () => { if (o.cancel) o.cancel(); }], ['OK', () => { if (!done) { done = true; save(); } }, true]]);
       ed = new ME.Editor(el, M0, e.h, colorOf, sync); end.observe(box, { attributes: true, childList: true, subtree: true });
       el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); if (!done) { done = true; save(); close(); } } }); setTimeout(() => { ed.select(0, o.isNew ? 0 : ME.size(M0)); sync(); }, 10); this._mtEd = ed; return ed;
@@ -1959,8 +1959,8 @@
     }
     /** Soạn nội dung chữ của MLEADER */
     mleaderText(e) {
-      const app = this.app, d = app.doc, t = CAD.MLeader.textOf(e, d); if (!t || !d.isEditable(e)) { if (t) app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; } t.layer = e.layer; t.color = e.color; const q = /^\\pxq[lcr];/.exec(t.mt.s); if (q) t.mt.s = t.mt.s.slice(q[0].length);
-      this.mtextDialog({ e: t, isNew: true, noField: true, done: () => { app.commit('MTEDIT', () => { d.touch(e); CAD.MLeader.setText(e, t); }); this.refreshAll(); } });
+      const app = this.app, d = app.doc, t = CAD.MLeader.editOf(e, d); if (!t || !d.isEditable(e)) { if (t) app.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; }
+      this.mtextDialog({ e: t, isNew: true, done: () => { app.commit('MTEDIT', () => { d.touch(e); CAD.MLeader.setText(e, t); }); this.refreshAll(); } });
     }
     /** Hộp kiểu đường dẫn nhiều nhánh (MLEADERSTYLE) */
     mleaderStyleDialog() {

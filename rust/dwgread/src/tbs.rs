@@ -89,12 +89,12 @@ fn one(a: &[&str], o: &mut P, m: &mut P) -> bool {
 }
 fn jcol(c: &Col) -> String { match c.1 { Some(t) => format!("[{},{}]", js_str(c.0), js_str(t)), None => js_str(c.0) } }
 /// Vào: lệnh | dạng cũ | CELLSTYLEMAP (xem tbe::run). Lệnh: g, mã, giá trị; k, loại hàng, mã, giá trị…
-/// Ra: JSON { o, m?, up, mh, mv, d: mô tả, k: [dữ liệu, tiêu đề, đầu cột: { sty, ht, al, c, bg?, e: [[nét đậm, hiện, màu] × 6] }] } hoặc ""
+/// Ra: JSON { o, m?, up, ti, he: 1 = bỏ hàng tên bảng, hàng đầu cột, mh, mv, d: mô tả, k: [dữ liệu, tiêu đề, đầu cột: { sty, ht, al, c, bg?, e: [[nét đậm, hiện, màu] × 6] }] } hoặc ""
 pub(crate) fn run(s: &str) -> String {
     let p: Vec<&str> = s.split('\u{1e}').collect(); let get = |i: usize| p.get(i).copied().unwrap_or(""); let mut o = style_norm(&crate::tbe::pairs(get(1))); let mut m = crate::tbe::pairs(get(2)); if parts(&o).len() != 3 { return String::new(); }
     for a in get(0).split('\u{1d}').filter(|x| !x.is_empty()) { let a: Vec<&str> = a.split('\u{1f}').collect(); if !one(&a, &mut o, &mut m) { return String::new(); } }
     let mut r = String::from("{\"o\":"); jp(&o, &mut r); if !m.is_empty() { r.push_str(",\"m\":"); jp(&m, &mut r); } let z = parts(&o); let f = |c: i32, d: f64| o[..z[0].0].iter().find(|x| x.0 == c).map_or(d, |x| pf(&x.1));
-    r.push_str(&format!(",\"up\":{},\"mh\":{},\"mv\":{},\"d\":", f(70, 0.0), js_str(f(40, 0.06)), js_str(f(41, 0.06)))); js(&o[..z[0].0].iter().find(|x| x.0 == 3).map(|x| vstr(&x.1)).unwrap_or_default(), &mut r); r.push_str(",\"k\":[");
+    r.push_str(&format!(",\"up\":{},\"ti\":{},\"he\":{},\"mh\":{},\"mv\":{},\"d\":", f(70, 0.0), f(280, 0.0), f(281, 0.0), js_str(f(40, 0.06)), js_str(f(41, 0.06)))); js(&o[..z[0].0].iter().find(|x| x.0 == 3).map(|x| vstr(&x.1)).unwrap_or_default(), &mut r); r.push_str(",\"k\":[");
     for (i, (a, b)) in z.iter().enumerate() {
         let q = &o[*a..*b]; let n = |c: i32| q.iter().find(|x| x.0 == c).map_or(0.0, |x| pf(&x.1)); let k = |c: i32| q.iter().position(|x| x.0 == c).map_or(Col(0.0, None), |i| Col(pf(&q[i].1), q.get(i + 1).filter(|x| (420..430).contains(&x.0)).map(|x| pf(&x.1))));
         if i > 0 { r.push(','); } r.push_str("{\"sty\":"); js(&q.iter().find(|x| x.0 == 7).map_or("s:Standard".into(), |x| vstr(&x.1)), &mut r); r.push_str(&format!(",\"ht\":{},\"al\":{},\"c\":{}", js_str(n(140)), n(170), jcol(&k(62)))); if n(283) != 0.0 { r.push_str(&format!(",\"bg\":{}", jcol(&k(63)))); }

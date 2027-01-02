@@ -587,10 +587,10 @@
       const many = pts.length > 1, p = yield P(many ? 'Điểm tiếp theo (Enter: ghi chú thích)' : 'Điểm nối của đường dẫn', { base: pts[pts.length - 1], keywords: many ? ['Undo'] : [], preview: (c) => (G.eq(c, pts[pts.length - 1]) ? [] : ML.pieces(mk([...pts, ang(c, pts.length)]), d).map((x) => ghost(x))) });
       if (isPt(p)) { const q = ang(p, pts.length); if (!G.eq(q, pts[pts.length - 1])) pts.push(G.copy(q)); continue; } if (p === 'Undo') { pts.pop(); continue; } if (!many) return; break;
     }
-    const add = (o) => cad.commit('MLEADER', () => { const e = fix(mk(pts, o)); e.layer = d.curLayer; e.color = d.curColor || 'BYLAYER'; d.add(e); });
+    const add = (o, t) => cad.commit('MLEADER', () => { const e = fix(mk(pts, o)); if (t) ML.setFld(e, t); e.layer = d.curLayer; e.color = d.curColor || 'BYLAYER'; d.add(e); });
     if (bl) { const at = {}; for (const a of CAD.Blocks.attDefs(bl)) { if (a.constant) { at[a.tag] = a.def || ''; continue; } const v = yield T(`${a.prompt || a.tag}:`, { def: a.def || '' }); if (v == null) return; at[a.tag] = v; } add(Object.keys(at).length ? { atts: at } : {}); return; }
     if (kind !== 2) { add({}); return; }
-    if (canEdit(cad)) { const t = ML.textOf(fix(mk(pts, { s: ' .' })), d); t.text = ''; t.mt.s = ''; t.layer = d.curLayer; t.color = d.curColor || 'BYLAYER'; cad.ui.mtextDialog({ e: t, isNew: true, noField: true, done: () => add({ s: t.mt.s, w: t.mt.w }), cancel: () => add({}) }); return; }
+    if (canEdit(cad)) { const t = ML.textOf(fix(mk(pts, { s: ' .' })), d); t.text = ''; t.mt.s = ''; t.layer = d.curLayer; t.color = d.curColor || 'BYLAYER'; cad.ui.mtextDialog({ e: t, isNew: true, done: () => add({ s: t.mt.s, w: t.mt.w }, t), cancel: () => add({}) }); return; }
     const L = yield* askLines(); add(L.length ? { s: L.join('\n').replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P') } : {});
   });
   def('AIMLEADEREDITREMOVE', [], 'Bỏ nhánh của đường dẫn', function* (cad) { yield* mlEdit(cad, 'Remove'); });
@@ -2420,11 +2420,13 @@
     return null;
   };
   CAD.parseColor = parseColor;
+  /** Gốc mẫu tô mặc định (HPORIGIN) tại điểm p của bản vẽ: lưu theo UCS như AutoCAD; null: về gốc */
+  const putOrg = (d, p) => { const q = p ? UC.toL(UC.cur(d), p) : { x: 0, y: 0 }; if (Math.hypot(q.x, q.y) > 1e-12) d.hpOrg = { x: q.x, y: q.y }; else delete d.hpOrg; };
   function* hatchCmd(cad, grad) {
-    const H = CAD.Hatch; let loops = []; const groups = []; let org = cad.doc.hpOrg || { x: 0, y: 0 };
+    const H = CAD.Hatch; let loops = []; const groups = []; let org = G.copy(UC.toW(UC.cur(cad.doc), cad.doc.hpOrg || { x: 0, y: 0 })); // HPORIGIN tính theo UCS
     const mkH = () => {
       const h = { type: 'hatch', loops: loops.map((l) => l.map((p) => ({ ...p }))), scale: vars.hatchScale, ang: G.rad(grad ? vars.gradAng : vars.hatchAng), org: grad || !loops.length ? { x: 0, y: 0 } : orgOf(org, loops) }; if (vars.hpIsl) h.isl = vars.hpIsl;
-      if (grad) { h.pat = 'SOLID'; h.grad = Object.assign({}, vars.grad); } else { if (H.isUser(vars.hatchPat)) H.setUser(h, { space: vars.hpSpace, dbl: vars.hpDbl }); else H.setPattern(h, vars.hatchPat); H.setBg(h, vars.hatchBg); }
+      if (grad) { h.pat = 'SOLID'; h.grad = Object.assign({}, vars.grad); } else { if (H.isUser(vars.hatchPat)) H.setUser(h, { space: vars.hpSpace, dbl: vars.hpDbl }); else H.setPattern(h, vars.hatchPat); H.setTurn(h, H.ucsTurn(cad.doc)); H.setBg(h, vars.hatchBg); }
       return h;
     };
     const candidates = () => {
@@ -2469,7 +2471,7 @@
       if (r === 'Gap') { yield* askGap(cad); continue; }
       if (r === 'Undo') { const g = groups.pop(); if (g) loops = g.prev; continue; }
       if (r === 'Islands') { const v = yield* askIsl(vars.hpIsl); if (v != null) { vars.hpIsl = v; if (loops.length) loops = H.setIsl({ loops, isl: v ? 0 : 1 }, v).loops; for (const g of groups) if (g.prev.length) g.prev = H.setIsl({ loops: g.prev, isl: v ? 0 : 1 }, v).loops; status(); } continue; }
-      if (r === 'Origin') { const o = yield* askOrigin(org); if (o) { org = o; if (!o.c && (yield K('Lưu làm gốc mặc định của bản vẽ này?', ['Yes', 'No'], { def: 'No' })) === 'Yes') cad.commit('HPORIGIN', () => { if (o.x || o.y) cad.doc.hpOrg = { x: o.x, y: o.y }; else delete cad.doc.hpOrg; }); } continue; }
+      if (r === 'Origin') { const o = yield* askOrigin(org); if (o) { org = o; if (!o.c && (yield K('Lưu làm gốc mặc định của bản vẽ này?', ['Yes', 'No'], { def: 'No' })) === 'Yes') cad.commit('HPORIGIN', () => putOrg(cad.doc, o)); } continue; }
       if (r === 'Select') {
         const ids = (yield S('Chọn đối tượng làm đường bao (đa tuyến kín, đường tròn, khối, các nét khép kín)', { noPre: true })) || [], s = H.selLoops(ids.map((id) => cad.doc.get(id)), cad.doc, gapTol(cad));
         sayGap(cad, s); if (s) { groups.push({ prev: loops, sel: [...s.ids], gap: s.gap }); loops = loops.concat(vars.hpIsl ? H.roles(s.loops).map((f, i) => H.setF(s.loops[i], f)) : s.loops); } cad.print(s ? `Đã thêm ${s.loops.length} đường bao.` : 'Không có đối tượng kín nào.'); continue;
@@ -2613,7 +2615,7 @@
   def('HPBACKGROUNDCOLOR', ['MAUNENMAU'], 'Màu nền của mẫu tô mới', function* (cad) { const c = yield* askBg(cad, vars.hatchBg); if (c !== undefined) vars.hatchBg = c; });
   def('HPORIGIN', ['GOCMAU'], 'Gốc mẫu tô mặc định của bản vẽ', function* (cad) {
     const o = cad.doc.hpOrg || { x: 0, y: 0 }, r = yield P(CAD.t('Gốc mẫu tô hiện tại: ') + `${G.fmt(o.x, 4)}, ${G.fmt(o.y, 4)}`, { keywords: ['World zero'] });
-    if (r === 'World zero' || isPt(r)) cad.commit('HPORIGIN', () => { if (isPt(r) && (r.x || r.y)) cad.doc.hpOrg = { x: r.x, y: r.y }; else delete cad.doc.hpOrg; });
+    if (r === 'World zero' || isPt(r)) cad.commit('HPORIGIN', () => putOrg(cad.doc, isPt(r) ? r : null));
   });
   def('GRADIENT', ['GD', 'TOMAU'], 'Tô chuyển màu (gradient) cho vùng kín', function* (cad) { yield* hatchCmd(cad, true); });
   def('PATLOAD', ['NAPMAU', 'HPLOAD'], 'Nạp mẫu mặt cắt từ file .pat', function* (cad) {

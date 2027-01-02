@@ -156,7 +156,9 @@
     e.p = P(e.p); if (e.o) e.o = P(e.o); if (e.ox) { e.ox = D(e.ox); e.oy = D(e.oy); } e.C = mul(e.C, [40, 41, 140, 145]); e.F = mul(e.F, [45]);
     e.L = e.L.map((l) => Object.assign({}, l, { p: P(l.p), d: D(l.d), k: l.k * k, ln: l.ln.map((n) => Object.assign({}, n, { pts: n.pts.map(P), F: mul(n.F, [40]) }, n.br ? { br: n.br.map((z) => [z[0], P(z[1]), P(z[2])]) } : {})) }, l.br ? { br: l.br.map((z) => z.map(P)) } : {})); return e;
   };
-  E.explode = (e, doc) => (is(e) ? pieces(e, doc, true).flatMap((x) => { if (x.type === 'dim') return E.explode(x, doc); const o = JSON.parse(JSON.stringify(x)); delete o.id; return [o]; }) : b0.explode(e, doc));
+  /** Phá vỡ: chữ của đường dẫn giữ trường, như AutoCAD */
+  const keepFld = (e, o, doc) => { const F = CAD.Field, t = F && editOf(e, doc); if (!t || !t.fld || !o.mt.s.endsWith(t.mt.s)) return; const f = t.fld.f, a = o.mt.s.slice(0, o.mt.s.length - t.mt.s.length), q = F.kind(f) === '_text' ? F.join(a + F.code(f), f.k || [], true) : F.join(a + '%<\\_FldIdx 0>%', [f], true); o.fld = { t: CAD.Tbl.textOf(o), f: q }; };
+  E.explode = (e, doc) => (is(e) ? pieces(e, doc, true).flatMap((x) => { if (x.type === 'dim') return E.explode(x, doc); const o = JSON.parse(JSON.stringify(x)); delete o.id; if (o.type === 'text' && o.mt && e.fld) keepFld(e, o, doc); return [o]; }) : b0.explode(e, doc));
   E.TYPE_NAMES.mleader = 'Đường dẫn nhiều nhánh (Mleader)';
 
   /* ---------- Tạo, sửa ---------- */
@@ -218,7 +220,11 @@
   function stretch(e, i, v) { const l = e.L[i], p = l.p; shift(e, G.mul(l.d, v - l.k)); e.L = e.L.map((x, a) => (a === i ? Object.assign({}, x, { p: G.copy(p), k: v }) : x)); if (e.L.length === 1) e.F = Object.assign({}, e.F, { 41: v / (e.F[45] || 1), 90: (e.F[90] || 0) | 128 }); return e; }
   const lands = (e) => (e.F[291] !== 0 && (e.F[170] == null || e.F[170] === 1) ? e.L.map((l, i) => i).filter((i) => e.L[i].F[291] !== 0 && e.L[i].k > 0) : []);
   /** Sửa nội dung chữ từ đối tượng chữ t (hộp soạn): giữ mép phía đường dẫn */
-  function setText(e, t) { const s = t.mt ? t.mt.s : String(t.text).replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P'); e.tx = Object.assign({}, e.tx, { s: s.replace(/^\\pxq[lcr];/, ''), F: Object.assign({}, e.tx.F, { 43: t.mt && t.mt.w > 0 ? t.mt.w : 0 }) }); return e; }
+  function setText(e, t) { const s = t.mt ? t.mt.s : String(t.text).replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P'); e.tx = Object.assign({}, e.tx, { s: s.replace(/^\\pxq[lcr];/, ''), F: Object.assign({}, e.tx.F, { 43: t.mt && t.mt.w > 0 ? t.mt.w : 0 }) }); return setFld(e, t); }
+  /** Trường của đối tượng chữ t (ô soạn) chuyển sang đường dẫn; không có thì bỏ trường cũ */
+  function setFld(e, t) { const q = t.fld, F = CAD.Field, B = CAD.Tbl; delete e.fld; if (q && F && e.tx && q.t === B.textOf(t)) { const one = F.kind(q.f) !== '_text', f = one ? q.f : F.join(F.code(q.f).replace(/^\\pxq[lcr];/, ''), q.f.k || [], 'ml'); if (F.show(f) === e.tx.s) e.fld = { t: B.textOf(e), f }; } return e; }
+  /** Đối tượng chữ để sửa trong ô soạn: bỏ mã căn lề của đường dẫn, mang theo trường */
+  function editOf(e, doc) { const t = textOf(e, doc); if (!t) return null; t.layer = e.layer; t.color = e.color; const q = /^\\pxq[lcr];/.exec(t.mt.s); if (q) t.mt.s = t.mt.s.slice(q[0].length); if (e.fld && e.fld.t === CAD.Tbl.textOf(e) && t.mt.s === e.tx.s) { const F = CAD.Field, ok = (f) => F.show(f) === e.tx.s; let f = e.fld.f; if (!ok(f)) f = F.evaluate(doc, f, {}); /* AutoCAD lưu trường của đường dẫn có khi thiếu chữ đã tính: tính lại */ if (ok(f)) t.fld = { t: CAD.Tbl.textOf(t), f }; } return t; }
   /** Đổi độ dài đoạn ngang: điểm nối dời, nội dung đứng yên */
   function setDogleg(e, v) { e.F = Object.assign({}, e.F, { 41: v / (e.F[45] || 1) }); e.L = e.L.map((l) => Object.assign({}, l, { p: G.add(l.p, G.mul(l.d, l.k - v)), k: v, br: undefined, ln: l.ln.map((n) => (n.br ? Object.assign({}, n, { br: undefined }) : n)) })); return e; }
   /** Gán kiểu: dựng lại số liệu theo kiểu, giữ đường dẫn, nội dung và chỗ đặt */
@@ -232,5 +238,5 @@
     const old = new Map(list(doc).map((s) => [U(s.n), JSON.stringify([Object.assign({}, DEF, s.F), s.ts, s.ah, s.cb, s.ltn])])), ch = new Set(L.filter((s) => old.has(U(s.n)) && old.get(U(s.n)) !== JSON.stringify([Object.assign({}, DEF, s.F), s.ts, s.ah, s.cb, s.ltn])).map((s) => U(s.n)));
     for (const s of L) if (s.ah) E.Arrows.define(doc, s.ah); doc.mls = L; doc.cmls = cur; if (ch.size) for (const e of [...doc.model, ...doc.layouts.flatMap((l) => l.ents)]) if (is(e) && ch.has(U(e.sn))) { if (doc.touch) doc.touch(e); restyle(e, e.sn, doc); }
   }
-  CAD.MLeader = { is, setBack, setDogleg, restyle, setStyles, fromRec, toRec, styleFrom, styleRec, DEF, list, find, pieces, parts, textOf, insOf, descOf, contentBox, cut, create, place, addLine, dropLine, setText, putAt, snapAng, angNo, nearLine, addVertex, dropVertex, setLine, lineProp, stretch, shift, colOf, rawOf, BYL, BYB };
+  CAD.MLeader = { is, setBack, setDogleg, restyle, setStyles, fromRec, toRec, styleFrom, styleRec, DEF, list, find, pieces, parts, textOf, insOf, descOf, contentBox, cut, create, place, addLine, dropLine, setText, putAt, snapAng, angNo, nearLine, addVertex, dropVertex, setLine, lineProp, setFld, editOf, stretch, shift, colOf, rawOf, BYL, BYB };
 })(globalThis.CAD = globalThis.CAD || {});

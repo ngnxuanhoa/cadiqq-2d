@@ -100,7 +100,7 @@
       if (typeof x === 'number') cur.num(x); else if (typeof x === 'string') cur.str(x); else if (typeof x === 'boolean') cur.num(+x); else if (x == null) cur.str(String(x));
       else if (Array.isArray(x)) { if (!tup) cur.num(x.length); for (const y of x) fput(y, !tup); } else cur.p2(x);
     };
-    const xkAdd = new Map(); // từ điển mở rộng → các mục của phần mềm khác ghi kèm
+    const xkAdd = new Map(), more = (d, L) => xkAdd.set(d, (xkAdd.get(d) || []).concat(L)); // từ điển mở rộng → các mục ghi kèm khi nó được ghi: dữ liệu phần mềm khác, trường
     const fm = (name, ...a) => { if (xkAdd.size && (name === 'XDICT' || name === 'XDICTR') && xkAdd.has(a[0])) { a[2] = a[2].concat(xkAdd.get(a[0])); xkAdd.delete(a[0]); } cur.op(O.FORM); cur.str(name); for (const x of a) fput(x, false); };
     /** Các cặp (mã, giá trị) lấy từ dữ liệu; chữ bỏ ký tự điều khiển */
     const pairs = (L) => L.map(([c, v]) => [c, typeof v === 'string' ? clean(v) : v]);
@@ -125,7 +125,7 @@
     };
     const xkPut = (s, hh, xdh) => {
       const L = JSON.parse(s), M = new Map(), d = xdh || H(); for (const [, q] of L) xkGive(q, M); const E1 = L.map(([n, q]) => [clean(n), q.h]);
-      if (xdh) xkAdd.set(d, E1); else dynObjQ.push(() => fm('XDICT', d, hh, E1)); dynObjQ.push(() => { for (const [, q] of L) xkOut(q, d, M); }); return d;
+      if (xdh) more(d, E1); else dynObjQ.push(() => fm('XDICT', d, hh, E1)); dynObjQ.push(() => { for (const [, q] of L) xkOut(q, d, M); }); return d;
     };
     const xvals = (L) => { const o = []; for (const [n, a] of L) { const k = clean(n).trim(); if (!k) continue; xApps.set(U(k), k); o.push([1001, k]); for (let i = 0; i < a.length; i += 2) { const c = a[i], v = a[i + 1]; o.push([c, c === 1005 ? xref(v) : c === 1003 ? cln(doc.layer(v) ? v : '0') : typeof v === 'string' ? clean(v) : v]); } } return o; };
     const xhold = (L) => { const V = xvals(L); cur.op(O.HOLD); cur.num(V.length); for (const [c, v] of V) { cur.num(c); if (typeof v === 'string') cur.str(v); else cur.num(v); } };
@@ -583,7 +583,7 @@
     let sheetVp = null; const sheetOf = (L) => (sheetVp && sheetVp.get(L)) || { layer: '0' };
     const refOf = (o) => { let h = refH.get(o); if (!h) { if (!sheetVp) sheetVp = new Map((doc.layouts || []).map((L) => { const v = { layer: '0' }; preH.set(v, H()); return [L, v]; })); h = H(); preH.set(o, h); refH.set(o, h); } return h; };
     /* Bảng, trường tự động (js/tbl.js) */
-    const TW = CAD.Tbl.writer({ w, wi, wa, fm, H, clean, era: ERA, dwg: !!(opts && opts.tape), later: (f) => dynObjQ.push(f), app: (n) => { const k = clean(n).trim(); xApps.set(U(k), k); }, style: (s) => stOf(s.slice(2)), names: CAD.Tbl.blocks, block: (n) => brByName.has(U(n)) || NI.skip.has(U(n)),
+    const TW = CAD.Tbl.writer({ w, wi, wa, fm, more, H, clean, era: ERA, dwg: !!(opts && opts.tape), later: (f) => dynObjQ.push(f), app: (n) => { const k = clean(n).trim(); xApps.set(U(k), k); }, style: (s) => stOf(s.slice(2)), names: CAD.Tbl.blocks, block: (n) => brByName.has(U(n)) || NI.skip.has(U(n)),
       hand: (s, bn) => {
         const k = s.slice(0, 2), n = s.slice(2); if (k === 'h:') return n; if (k === 's:') return (tsByU.get(U(n)) || tsByU.get('STANDARD') || { hh: h.styleStd }).hh; if (k === 'l:') return mlR.lt(n); if (k === 't:') return TW.sty(s);
         if (k === 'b:') { const b = brByName.get(U(n)); return b ? b.h : '0'; } if (k === 'a:') { const b = doc.blocks[U(bn)], a = b && b.ents.find((q) => q.type === 'attdef' && U(q.tag) === U(n)); return a ? refOf(a) : '0'; }
@@ -591,7 +591,7 @@
       } });
     const tbsOut = TW.styles(doc.keep && doc.keep.tbs, [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.entries(doc.blocks).filter(([k]) => used.has(k)).map(([, b]) => b.ents || [])].some((L) => L.some((e) => e.tb))), tbUsed = new Set(), tbShare = () => (tbShare.s || (tbShare.s = CAD.Tbl.shared(doc))), lksOut = TW.links(doc.keep && doc.keep.lks);
     /** Ghi một chữ có trường: common(…) kèm từ điển mở rộng trỏ tới FIELD */
-    const commonF = (q, type, e, owner, paper, lay) => { const r = q ? TW.text(q, e, owner) : null, hh = common(type, e, owner, paper, lay, r ? r[0] : undefined); if (r) r[1](hh); return hh; };
+    const commonF = (q, type, e, owner, paper, lay, xd) => { const r = q ? TW.text(q, e, owner, xd) : null, hh = common(type, e, owner, paper, lay, r ? r[0] : xd); if (r) r[1](hh); return hh; };
     const preH = new Map(), refH = new Map(), hatchIds = new Map(), hatchNat = new Map(), reactors = new Map();
     // Đường dẫn (LEADER) còn gắn với chú thích: đường dẫn trỏ tới chú thích (340), chú thích phản ứng về đường dẫn
     const ldrAnn = new Map(), ldrBlk = [];
@@ -916,7 +916,7 @@
           const hh = common('REGION', e, owner, paper, lay); if (opts && opts.sat) { satOf(e); break; } fm('REGION');
           acds.push([hh, CAD.ACIS.sabOf(e)]); break;
         }
-        case 'mleader': { common('MULTILEADER', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbMLeader'); fm('PAIRS', pairs(CAD.MLeader.toRec(e, mlR))); w(1001, 'ACAD_MLEADERVER'); wi(1070, 2); break; }
+        case 'mleader': { commonF(e.fld, 'MULTILEADER', e, owner, paper, lay, brkXd(e)); w(100, 'AcDbMLeader'); fm('PAIRS', pairs(CAD.MLeader.toRec(e, mlR))); w(1001, 'ACAD_MLEADERVER'); wi(1070, 2); break; }
         case 'image': {
           if (e.pg != null) { // PDF gắn ngoài
             const k = e.path + '\x01' + e.pg + (e.ul ? '\x01' : ''); let D = pdfD.get(k); if (!D) { D = { h: H(), e, rs: [] }; pdfD.set(k, D); } const q = CAD.Image.toPdf(e); imgHH = null; common('PDFUNDERLAY', e, owner, paper, lay); D.rs.push(preH0()); fm('PDFREF', D.h, q.p, zOf(e), q.sx, q.sy, q.sz, q.rot, q.nz, q.fl, q.ct, q.fd, q.clip); if (e.lo && e.lo.length) { w(1001, CAD.Image.LAYAPP); for (const n of e.lo) w(1000, clean(n)); layAny = true; } if (e.ln && e.ln.length) xd({ t: 'pl', on: e.ln }); break;
