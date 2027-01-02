@@ -196,12 +196,12 @@ impl Cell {
     }
 }
 #[allow(clippy::too_many_arguments)]
-fn cfmt(mask: i32, flag: i32, ty: i32, fmt: &str, rot: f64, sc: f64, al: i32, c: &Col, sty: &str, h: f64) -> P {
+pub(crate) fn cfmt(mask: i32, flag: i32, ty: i32, fmt: &str, rot: f64, sc: f64, al: i32, c: &Col, sty: &str, h: f64) -> P {
     let mut o = vec![(300, sv("CONTENTFORMAT")), (1, sv("CONTENTFORMAT_BEGIN")), (90, nv(mask)), (91, nv(flag)), (92, nv(ty)), (93, nv(0)), (300, sv(fmt)), (40, V::N(rot)), (140, V::N(sc)), (94, nv(al)), (62, V::N(c.0))];
     if let Some(t) = c.1 { o.push((420, V::N(t))); } o.extend([(340, sv(sty)), (144, V::N(h)), (309, sv("CONTENTFORMAT_END"))]); o
 }
 #[allow(clippy::too_many_arguments)]
-fn tfmt(name: &str, kind: i32, mask: i32, flag: i32, bg: Option<Col>, cf: &P, mar: Option<[f64; 6]>, g: &[(i32, Edge)]) -> P {
+pub(crate) fn tfmt(name: &str, kind: i32, mask: i32, flag: i32, bg: Option<Col>, cf: &P, mar: Option<[f64; 6]>, g: &[(i32, Edge)]) -> P {
     let mut o: P = Vec::new(); if !name.is_empty() { o.push((300, sv(name))); } o.extend([(1, sv("TABLEFORMAT_BEGIN")), (90, nv(kind)), (170, nv(1)), (91, nv(mask)), (92, nv(flag))]);
     let b = bg.unwrap_or(Col(257.0, None)); o.push((62, V::N(b.0))); if let Some(t) = b.1 { o.push((420, V::N(t))); } o.push((93, nv(1))); o.extend(cf.iter().cloned());
     match mar { Some(m) => { o.extend([(171, nv(1)), (301, sv("MARGIN")), (1, sv("CELLMARGIN_BEGIN"))]); for x in m { o.push((40, V::N(x))); } o.push((309, sv("CELLMARGIN_END"))); } None => o.push((171, nv(0))) }

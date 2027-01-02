@@ -10,8 +10,8 @@
   /** Cặp mã của kiểu bảng */
   const styleOf = (doc, s) => { const L = (doc.keep && doc.keep.tbs) || [], n = U(String(s || '').slice(2)); const q = L.find((x) => U(x.n) === n) || L.find((x) => U(x.n) === 'STANDARD') || L[0]; return q ? q.o : T.std(); };
   /** Gọi Rust: ops = [[lệnh, tham số…]]; null khi không làm được */
-  const call = (doc, tb, ops, need, tight) => {
-    const s = CAD.DWGRS && CAD.DWGRS.table([ops.map((a) => a.map(val).join(US)).join(GS), enc(tb.o || []), enc(tb.c || []), enc(styleOf(doc, tb.s)), (need || []).join(US), (tight || []).join(US)].join(RS), 0);
+  const call = (doc, tb, ops, need, tight, st) => {
+    const s = CAD.DWGRS && CAD.DWGRS.table([ops.map((a) => a.map(val).join(US)).join(GS), enc(tb.o || []), enc(tb.c || []), enc(st || styleOf(doc, tb.s)), (need || []).join(US), (tight || []).join(US)].join(RS), 0);
     return s ? JSON.parse(s) : null;
   };
   const color = (c) => { const a = Array.isArray(c) ? c : [c]; return a.length > 1 ? '#' + (a[1] & 0xffffff).toString(16).padStart(6, '0') : a[0] === 0 ? 'BYBLOCK' : a[0] === 256 ? 'BYLAYER' : a[0]; };
@@ -43,13 +43,14 @@
     for (const q of J.cells) { const e = q.b ? blockEnt(doc, q, J, K.has(at(q))) : textEnt(doc, q, J, F); if (e) L.push(e); }
     for (const [x1, y1, x2, y2, w, c] of J.ln) L.push(Object.assign(base(c), { lw: w >= 0 ? w / 100 : -1, type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } })); return L;
   }
-  const sig = (q, F) => JSON.stringify([q.b || 0, q.f ? CAD.Field.show((F || {})[q.f.slice(2)] || { g: [] }) : q.t, +(q.x[1] - q.x[0]).toPrecision(9), q.ht, q.sty, q.rot, q.h]);
+  const sig = (q, F, J) => JSON.stringify([J.mh, J.mv, q.b || 0, q.f ? CAD.Field.show((F || {})[q.f.slice(2)] || { g: [] }) : q.t, +(q.x[1] - q.x[0]).toPrecision(9), q.ht, q.sty, q.rot, q.h]);
   /** Chiều cao cần cho từng ô */
   const need1 = (doc, J, q, F) => { if (quarter(q.rot) !== 0) return 0; if (q.b) { if (q.fit) return 0; const e = blockEnt(doc, q, J), b = e && CAD.E.bbox(e, doc); return b ? b.maxy - b.miny + 2 * J.mv : 0; } const e = textEnt(doc, q, J, F); return e ? tall(e, doc) + 2 * J.mv : 0; };
-  /** Sửa và dàn lại: { tb, ents, J } hoặc null. Hàng chỉ cao thêm khi ô vừa đổi cần; hàng đang vừa khít chữ thì co theo */
-  function work(doc, tb, ops) {
-    const fresh = ops[0] && ops[0][0] === 'new', J0 = fresh ? null : call(doc, tb, []), F = tb.f || {}; if (!J0 && !fresh) return null; const J1 = call(doc, tb, ops); if (!J1) return null;
-    const old = new Set(J0 ? J0.cells.map((q) => sig(q, F)) : []), need = [], tight = []; let hit = new Set(); for (const q of J1.cells) if (!old.has(sig(q, F))) { need.push(q.r, q.h, need1(doc, J1, q, F)); if (q.h === 1) hit.add(q.r); }
+  /** Sửa và dàn lại: { tb, ents, J } hoặc null. Hàng chỉ cao thêm khi ô vừa đổi cần; hàng đang vừa khít chữ thì co theo.
+   *  was: { tb, st } bảng và kiểu bảng trước khi đổi (khi đổi kiểu bảng) */
+  function work(doc, tb, ops, was) {
+    const fresh = ops[0] && ops[0][0] === 'new', J0 = fresh ? null : was ? call(doc, was.tb, [], null, null, was.st) : call(doc, tb, []), F = tb.f || {}; if (!J0 && !fresh) return null; const J1 = call(doc, tb, ops); if (!J1) return null;
+    const old = new Set(J0 ? J0.cells.map((q) => sig(q, F, J0)) : []), need = [], tight = []; let hit = new Set(); for (const q of J1.cells) if (!old.has(sig(q, F, J1))) { need.push(q.r, q.h, need1(doc, J1, q, F)); if (q.h === 1) hit.add(q.r); }
     if (J0 && J0.rows.length === J1.rows.length) for (const r of hit) { let m = 0; for (const q of J0.cells) if (q.r === r && q.h === 1) m = Math.max(m, need1(doc, J0, q, F)); if (m > 0 && Math.abs(m - J0.rows[r]) < 1e-6 * m && Math.abs(J1.rows[r] - J0.rows[r]) < 1e-9 * m) { tight.push(r); for (const q of J1.cells) if (q.r === r && q.h === 1) need.push(r, 1, need1(doc, J1, q, F)); } }
     const J = need.length ? call(doc, tb, ops, need, tight) : J1; if (!J) return null; const n = { s: tb.s, o: J.o }; if (J.c) n.c = J.c; if (tb.f) { const f = {}, F = CAD.Field.shift(tb.f, ops); for (const g of [J.o, J.c || []]) for (let i = 1; i < g.length; i += 2) if (isObj(g[i]) && F[g[i].slice(2)]) f[g[i].slice(2)] = F[g[i].slice(2)]; if (Object.keys(f).length) n.f = f; }
     return { tb: n, ents: draw(doc, J, n.f, J0), J };
@@ -84,8 +85,30 @@
     },
     /** Bề rộng cột gợi ý: 12 lần cỡ chữ */
     defWidth(doc, s, h) { const st = styleOf(doc, 't:' + s); return +((h > 0 ? h : st[st.indexOf(140) + 1]) * 12).toPrecision(3); },
-    defStyle(doc) { const L = (doc.keep && doc.keep.tbs) || []; return (L.find((x) => U(x.n) === 'STANDARD') || L[0] || { n: 'Standard' }).n; },
+    defStyle(doc) { const L = (doc.keep && doc.keep.tbs) || [], c = doc.keep && doc.keep.ctbs; return ((c && L.find((x) => U(x.n) === U(c))) || L.find((x) => U(x.n) === 'STANDARD') || L[0] || { n: 'Standard' }).n; },
     styles(doc) { const L = ((doc.keep && doc.keep.tbs) || []).map((x) => x.n); return L.length ? L : ['Standard']; },
+    /* ---------- Kiểu bảng (TABLESTYLE) ---------- */
+    /** Sửa kiểu bảng q = { n, o, m? }: trả về { o, m?, up, mh, mv, d, k: [dữ liệu, tiêu đề, đầu cột] } hoặc null */
+    style(q, ops) { const s = CAD.DWGRS && CAD.DWGRS.table([(ops || []).map((a) => a.map(val).join(US)).join(GS), enc(q.o || []), enc(q.m || [])].join(RS), 2); return s ? JSON.parse(s) : null; },
+    /** Bản sao các kiểu bảng của bản vẽ; from: tên đang dùng trong bản vẽ */
+    list(doc) { const L = (doc.keep && doc.keep.tbs) || []; return (L.length ? L : [{ n: 'Standard', o: T.std() }]).map((q) => Object.assign(JSON.parse(JSON.stringify(q)), { from: q.n })); },
+    /** Mọi bảng dùng kiểu n: [đối tượng, nằm trong khối] */
+    using(doc, n) { const k = 'T:' + U(n), L = [], go = (A, b) => { for (const e of A || []) if (e.tb && U(e.tb.s) === k) L.push([e, b]); }; go(doc.model, false); for (const l of doc.layouts) go(l.ents, false); for (const b of Object.values(doc.blocks)) go(b.ents, true); return L; },
+    /** Gắn bảng vào kiểu n rồi dàn lại (gọi trong commit). st: cặp mã của kiểu cũ */
+    restyle(doc, e, n, st) {
+      const t = 't:' + n, sw = (g) => g.map((v, i) => (i % 2 && g[i - 1] >= 320 && g[i - 1] < 370 && typeof v === 'string' && v.startsWith('t:') ? t : v)), was = { tb: e.tb, st: st || styleOf(doc, e.tb.s) }, tb = Object.assign({}, e.tb, { s: t, o: sw(e.tb.o) }); if (e.tb.c) tb.c = sw(e.tb.c);
+      const R = TE.is(e, doc) ? work(doc, tb, [], was) : null; if (R) set(doc, e, R); else { if (doc.touch) doc.touch(e); e.tb = tb; } return !!R;
+    },
+    /** Lưu danh sách kiểu bảng (gọi trong commit), dàn lại các bảng dùng kiểu đã đổi; trả về số bảng đã dàn lại */
+    saveStyles(doc, L, cur) {
+      const key = (q) => JSON.stringify([q.o, q.m || 0]), old = TE.list(doc), todo = []; let n = 0, inB = false;
+      for (const q of old) { const x = L.find((y) => y.from === q.n); if (x && (x.n !== q.n || key(x) !== key(q))) for (const [e, b] of TE.using(doc, q.n)) todo.push([e, x.n, q.o, b]); }
+      doc.keep = Object.assign({}, doc.keep, { tbs: L.map((q) => (q.m ? { n: q.n, o: q.o, m: q.m } : { n: q.n, o: q.o })) }); if (cur && L.some((q) => q.n === cur)) doc.keep.ctbs = cur;
+      for (const [e, to, st, b] of todo) { if (TE.restyle(doc, e, to, st)) n++; if (b) inB = true; } if (inB) doc.blockVer = (doc.blockVer || 0) + 1; return n;
+    },
+    /** Lệnh kẻ viền cho vùng ô. how: all, out, in, t, b, l, r; lw: 1/100 mm, '' giữ nguyên, 'x' theo kiểu bảng; hide: '' | 0 | 1; col: '' | số màu | [số màu, màu thật] */
+    edgeOp(k, how, lw, hide, col) { const c = Array.isArray(col) ? col : [col == null ? '' : col, '']; return ['edge', ...k, { all: 'tblrhv', out: 'tblr', in: 'hv' }[how] || how, lw, hide, c[0], c[1]]; },
+    LWS: [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211],
     /** Ô chứa điểm p (toạ độ bản vẽ) */
     at(doc, e, p) { const J = TE.get(doc, e), q = J && CAD.M.apply(CAD.Blocks.minv(CAD.Blocks.insMatrix(e, doc.blocks[U(e.name)])), p); return (q && J.cells.find((c) => q.x >= c.x[0] && q.x <= c.x[1] && q.y <= c.y[0] && q.y >= c.y[1])) || null; },
     /** Chữ của ô để sửa: xuống dòng \n; chữ có định dạng riêng giữ nguyên mã MTEXT (raw) */

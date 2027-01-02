@@ -677,7 +677,11 @@
       const major = sp * 10;
       const line = (x1, y1, x2, y2) => { c.moveTo(Math.round(x1) + 0.5, Math.round(y1) + 0.5); c.lineTo(Math.round(x2) + 0.5, Math.round(y2) + 0.5); };
       for (const [step, color] of this.bg === '#1e232b' ? [[sp, '#262c35'], [major, '#2f3742']] : [[sp, this.lightBg ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.06)'], [major, this.lightBg ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.1)']]) {
-        c.beginPath(); c.strokeStyle = color; c.lineWidth = 1;
+        c.beginPath(); c.strokeStyle = color; c.lineWidth = 1; const u = CAD.UCS.cur(this.doc);
+        if (!u.w || this.rot) { // lưới theo trục của UCS, màn hình xoay
+          const Q = [[vb.minx, vb.miny], [vb.maxx, vb.miny], [vb.maxx, vb.maxy], [vb.minx, vb.maxy]].map(([x, y]) => CAD.UCS.toL(u, { x, y })), ax = Math.min(...Q.map((p) => p.x)), bx = Math.max(...Q.map((p) => p.x)), ay = Math.min(...Q.map((p) => p.y)), by = Math.max(...Q.map((p) => p.y)), seg = (p, q) => { const a = this.toScreen(CAD.UCS.toW(u, p)), b = this.toScreen(CAD.UCS.toW(u, q)); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); };
+          if ((bx - ax) / step < 800) for (let i = Math.floor(ax / step); i * step <= bx; i++) seg({ x: i * step, y: ay }, { x: i * step, y: by }); if ((by - ay) / step < 800) for (let i = Math.floor(ay / step); i * step <= by; i++) seg({ x: ax, y: i * step }, { x: bx, y: i * step }); c.stroke(); continue;
+        }
         const x0 = Math.floor(vb.minx / step) * step, y0 = Math.floor(vb.miny / step) * step;
         if ((vb.maxx - vb.minx) / step < 400) for (let x = x0; x <= vb.maxx; x += step) { const s = this.toScreen({ x, y: 0 }); line(s.x, 0, s.x, this.h); }
         if ((vb.maxy - vb.miny) / step < 400) for (let y = y0; y <= vb.maxy; y += step) { const s = this.toScreen({ x: 0, y }); line(0, s.y, this.w, s.y); }
@@ -686,17 +690,20 @@
       this.gridShown = sp;
     }
     drawAxes() {
-      const c = this.ctx; const o = this.toScreen({ x: 0, y: 0 });
+      const c = this.ctx; const u = CAD.UCS.cur(this.doc), o = this.toScreen(u.o);
       c.lineWidth = 1;
+      if (!u.w || this.rot) { const a = u.a + (this.rot || 0), ux = Math.cos(a), uy = -Math.sin(a), R = this.w + this.h + Math.abs(o.x - this.w / 2) + Math.abs(o.y - this.h / 2); for (const [dx, dy, col] of [[ux, uy, 'rgba(200,70,70,0.45)'], [uy, -ux, 'rgba(70,180,90,0.45)']]) { c.strokeStyle = col; c.beginPath(); c.moveTo(o.x - R * dx, o.y - R * dy); c.lineTo(o.x + R * dx, o.y + R * dy); c.stroke(); } return; }
       c.strokeStyle = 'rgba(200,70,70,0.45)'; c.beginPath(); c.moveTo(0, Math.round(o.y) + 0.5); c.lineTo(this.w, Math.round(o.y) + 0.5); c.stroke();
       c.strokeStyle = 'rgba(70,180,90,0.45)'; c.beginPath(); c.moveTo(Math.round(o.x) + 0.5, 0); c.lineTo(Math.round(o.x) + 0.5, this.h); c.stroke();
     }
     drawUCS() {
-      const c = this.ctx; const x = 18, y = this.h - 18;
-      c.lineWidth = 2;
-      c.strokeStyle = '#d65b5b'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 40, y); c.stroke();
-      c.strokeStyle = '#5bc46b'; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 40); c.stroke();
-      c.fillStyle = this.ink === '#e6edf3' ? '#c9d1d9' : this.ink; c.font = '11px ' + FONT; c.fillText('X', x + 44, y + 4); c.fillText('Y', x - 3, y - 46);
+      const c = this.ctx, u = CAD.UCS.cur(this.doc), a = u.a + (this.rot || 0), ux = Math.cos(a), uy = -Math.sin(a), ink = this.ink === '#e6edf3' ? '#c9d1d9' : this.ink; let x = 18, y = this.h - 18;
+      if (Math.abs(ux - 1) > 1e-9) { const X = [0, 52 * ux, 52 * uy], Y = [0, 52 * uy, -52 * ux]; x = 18 - Math.min(...X); y = this.h - 18 - Math.max(...Y); } // xoay: lùi vào để cả biểu tượng nằm trong màn hình
+      if (!u.w) { const o = this.toScreen(u.o); if (o.x > 4 && o.y > 4 && o.x < this.w - 4 && o.y < this.h - 4) { x = Math.round(o.x); y = Math.round(o.y); } } // như AutoCAD: biểu tượng đặt ở gốc khi gốc nằm trong màn hình
+      c.lineWidth = 2; c.setLineDash([]);
+      c.strokeStyle = '#d65b5b'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 40 * ux, y + 40 * uy); c.stroke();
+      c.strokeStyle = '#5bc46b'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 40 * uy, y - 40 * ux); c.stroke();
+      c.fillStyle = ink; c.font = '11px ' + FONT; c.fillText('X', x + 47 * ux - 3, y + 47 * uy + 4); c.fillText('Y', x + 49 * uy - 3, y - 49 * ux + 3);
     }
 
     /** Vẽ 1 entity trong không gian thế giới */
@@ -881,7 +888,7 @@
       if (this.cursorMode === 'pick') { c.rect(x - pb, y - pb, 2 * pb, 2 * pb); }
       else {
         const full = this.ui0.cross >= 100, L = this.cursorMode === 'cross' ? (full ? 10000 : Math.max(8, (Math.max(this.w, this.h) * this.ui0.cross) / 200)) : 40;
-        const ux = Math.cos(this.rot || 0), uy = -Math.sin(this.rot || 0); // trục X mô hình trên màn hình (khung nhìn xoay: con trỏ xoay theo)
+        const ang = (this.rot || 0) + CAD.UCS.cur(this.doc).a, ux = Math.cos(ang), uy = -Math.sin(ang); // trục X mô hình trên màn hình (khung nhìn xoay: con trỏ xoay theo)
         for (const [dx, dy] of [[ux, uy], [-uy, ux]]) { c.moveTo(x - L * dx, y - L * dy); c.lineTo(x - 6 * dx, y - 6 * dy); c.moveTo(x + 6 * dx, y + 6 * dy); c.lineTo(x + L * dx, y + L * dy); }
         if (this.cursorMode !== 'point' && pb > 0) c.rect(x - pb, y - pb, 2 * pb, 2 * pb);
       }

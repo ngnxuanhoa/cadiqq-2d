@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('cadNative', {
   assocSettings: () => ipcRenderer.invoke('assoc-settings'),
   onOdaProgress: (fn) => ipcRenderer.on('oda-progress', (_e, p) => fn(p)),
   imageRead: (p, base) => ipcRenderer.invoke('image-read', p, base || ''),
+  excelRead: (p, base) => ipcRenderer.invoke('excel-read', p, base || ''),
   xrefRead: (p, base) => ipcRenderer.invoke('xref-read', p, base || ''),
   saveFile: (o) => ipcRenderer.invoke('save-file', o),
   savePath: (o) => ipcRenderer.invoke('save-path', o),

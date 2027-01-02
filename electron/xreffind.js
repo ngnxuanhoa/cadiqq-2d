@@ -20,4 +20,6 @@ function xrefFind(given, base, ext = /\.(dwg|dxf)$/i, more = []) {
 }
 /** Tệp ảnh gắn ngoài: chỉ đọc các đuôi ảnh */
 const IMG = /\.(png|jpe?g|jfif|bmp|dib|gif|webp|tiff?|pdf)$/i;
-module.exports = { xrefFind, IMG };
+/** Bảng tính Excel của liên kết dữ liệu */
+const EXCEL = /\.(xlsx|xlsm|xls)$/i;
+module.exports = { xrefFind, IMG, EXCEL };

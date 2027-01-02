@@ -118,9 +118,14 @@ fn xd_of<'a>(pairs: &[Pair<'a>], r: &Rec<'a>, l: &mut Vec<Rec<'a>>) {
     if x.len() > 1 { l.push(Rec { ty: "XD", s: 0, e: 0, extra: x, vertices: None, attribs: None }); }
 }
 
+/// DXF trước 2007 của AutoCAD cắt cụt cờ ghi đè của ô (mã 177, trước mã 178): cờ ẩn, hiện cạnh lệch với cờ nét đậm thì AutoCAD không mở được bản DWG ghi lại. Dựng lại theo cờ nét đậm như trong DWG và theo mã 285…289 có mặt.
+fn edge_bits(q: &mut [(i32, crate::dwgw::V)]) {
+    use crate::dwgw::V; for i in 0..q.len().saturating_sub(1) { if !matches!(q[i].0, 91 | 177) || q[i + 1].0 != 178 { continue; } let V::N(f) = q[i].1 else { continue }; let f = f as i64; if f & 0x3fc00 == 0 { continue; }
+        let mut g = (f & 0x43fff) | (f & 0x3c00) << 4; for x in &q[i + 2..] { if matches!(x.0, 171 | 92 | 301) { break; } if let Some(k) = [289, 285, 286, 288].iter().position(|&c| c == x.0) { g |= 0x4000 << k; } } q[i].1 = V::N(g as f64); }
+}
 /// Trường tự động, bảng → JSON (xem tbc.rs)
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn table_json(pairs: &[Pair], tabs: &[(String, usize, usize)], obs: &[Rec], dic: &[Rec], blocks: &[(String, String, f64, f64, Vec<Rec>)], ents: &[Rec], tbl: &[Rec], lt_h: &HashMap<String, String>, brs: &[(String, String)]) -> String {
+fn table_json(pairs: &[Pair], tabs: &[(String, usize, usize)], obs: &[Rec], dic: &[Rec], blocks: &[(String, String, f64, f64, Vec<Rec>)], ents: &[Rec], tbl: &[Rec], lt_h: &HashMap<String, String>, brs: &[(String, String)], old: bool) -> String {
     use crate::{dwgw::V, tbc::{Ob, Tb, P}}; let hx = |s: &str| u64::from_str_radix(tr(s), 16).unwrap_or(0);
     let cv = |g: &[Pair]| -> P { g.iter().map(|&(c, v)| (c, if numeric(c) { V::N(parse_float(v)) } else { V::S(v.to_string()) })).collect() };
     let head = |g: &[Pair]| { let (mut h, mut o, mut sk) = (0, 0, false); for &(c, v) in g { if c == 102 { sk = tr(v).starts_with('{'); } else if sk { continue; } else if c == 5 && h == 0 { h = hx(v); } else if c == 330 { o = hx(v); break; } else if c == 100 { break; } } (h, o) };
@@ -134,7 +139,7 @@ fn table_json(pairs: &[Pair], tabs: &[(String, usize, usize)], obs: &[Rec], dic:
         for a in r.attribs.iter().flatten() { let g = &pairs[a.s..a.e]; if let (Some(h), Some(t), Some(i)) = (gv(g, 5), gv(g, 2), gv(&pairs[r.s..r.e], 5)) { at.insert(('i', hx(h)), format!("{:X}/{}", hx(i), tr(t))); } } }
     let sh: HashMap<u64, &str> = tbl.iter().filter(|r| r.ty == "STYLE").filter_map(|r| { let g = &pairs[r.s..r.e]; Some((hx(gv(g, 5)?), tr(gv(g, 2)?))) }).collect(); let lh: HashMap<u64, &String> = lt_h.iter().map(|(h, n)| (hx(h), n)).collect(); let tn: HashMap<&String, &String> = blocks.iter().map(|b| (&b.0, &b.1)).collect(); let bh: HashMap<u64, &String> = brs.iter().map(|(h, n)| (hx(h), *tn.get(n).unwrap_or(&n))).collect();
     let sym = |k: char, h: u64| -> Option<String> { match k { 's' => sh.get(&h).map(|s| s.to_string()), 'l' => lh.get(&h).map(|s| s.to_string()), 'b' => bh.get(&h).map(|s| s.to_string()), _ => at.get(&(k, h)).cloned() } };
-    let t = tabs.iter().map(|(h, s, e)| { let g = &pairs[*s..*e]; let x = g.iter().position(|x| x.0 == 1001).unwrap_or(g.len()); Tb { h: hx(h), g: cv(&g[..x]), new: false } }).collect(); crate::tbc::finish(out, t, &sym)
+    let t = tabs.iter().map(|(h, s, e)| { let g = &pairs[*s..*e]; let x = g.iter().position(|x| x.0 == 1001).unwrap_or(g.len()); Tb { h: hx(h), g: { let mut q = cv(&g[..x]); if old { edge_bits(&mut q); } q }, new: false } }).collect(); crate::tbc::finish(out, t, &sym)
 }
 
 /// Từ điển, XRECORD của phần mềm khác → JSON (xem xrk.rs)
@@ -169,10 +174,11 @@ struct Vis { name: String, all: Vec<String>, states: Vec<(String, Vec<String>)> 
 
 const PS_IX: [(i32, usize); 22] = [(40, 1), (41, 2), (42, 3), (43, 4), (46, 5), (47, 6), (72, 7), (74, 8), (48, 9), (49, 10), (140, 11), (141, 12), (142, 13), (143, 14), (10, 15), (20, 16), (11, 17), (21, 18), (14, 19), (24, 20), (15, 21), (25, 22)];
 
+fn before07(t: &str) -> bool { t.find("$ACADVER").and_then(|i| t[i..].find("AC1").and_then(|j| t.get(i + j + 2..i + j + 6))).and_then(|v| v.parse::<u32>().ok()).map_or(true, |v| v < 1021) }
 /// DXF trước 2007 ghi ký tự ngoài bảng mã thành \U+XXXX ở mọi chữ, cả tên layer, khối: đổi về ký tự thật trước khi tách mã.
 /// Giữ nguyên ký tự điều khiển, ASCII (đổi thì hỏng dòng), nửa cặp UTF-16 lẻ và chỗ có dấu \ đứng trước.
 fn unescape(t: &str) -> std::borrow::Cow<'_, str> {
-    let old = t.find("$ACADVER").and_then(|i| t[i..].find("AC1").and_then(|j| t.get(i + j + 2..i + j + 6))).and_then(|v| v.parse::<u32>().ok()).map_or(true, |v| v < 1021);
+    let old = before07(t);
     if !old || !t.contains("\\U+") { return t.into(); }
     let hex = |i: usize| t.get(i..i + 7).filter(|q| q.starts_with("\\U+") && q[3..].bytes().all(|c| c.is_ascii_hexdigit())).and_then(|q| u16::from_str_radix(&q[3..], 16).ok());
     let mut o = String::with_capacity(t.len()); let mut a = 0;
@@ -395,7 +401,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
                             if let Some(h) = gv(p.g(&r), 5) { if !h.is_empty() { ml_styles.insert(tr(h).to_uppercase(), p.g(&r).iter().filter(|x| !matches!(x.0, 5 | 102 | 330 | 100 | 360)).cloned().collect()); } }
                         }
                         "DICTIONARY" => {
-                            { let g = p.g(&r); for (nm, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH"), ("PDFFRAME", "$PDFFRAME")] { if let Some(i) = g.iter().position(|x| x.0 == 3 && tr(x.1) == nm) { if let Some(h) = g[i + 1..].iter().take(1).find(|x| x.0 == 350 || x.0 == 360) { var_h.push((hn, tr(h.1).to_uppercase())); } } } }
+                            { let g = p.g(&r); for (nm, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("CTABLESTYLE", "$CTABLESTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH"), ("PDFFRAME", "$PDFFRAME")] { if let Some(i) = g.iter().position(|x| x.0 == 3 && tr(x.1) == nm) { if let Some(h) = g[i + 1..].iter().take(1).find(|x| x.0 == 350 || x.0 == 360) { var_h.push((hn, tr(h.1).to_uppercase())); } } } }
                             let g = p.g(&r);
                             if g.iter().any(|x| x.0 == 3 && tr(x.1).starts_with("ADSK_XREC_LAYER_")) {
                                 let mut items = Vec::new(); let mut k: Option<String> = None;
@@ -556,7 +562,7 @@ pub fn parse_text(text: &str, conv: bool) -> Vec<u8> {
     if !grp_h.is_empty() { for d in grp_dicts { if pairs[d.s..d.e].iter().any(|x| (x.0 == 350 || x.0 == 360) && grp_h.contains(&tr(x.1).to_uppercase())) { tbl_recs.push(d); } } }
     for r in mvs { tbl_recs.push(r); }
     if !tbl_recs.is_empty() { w.out.key(K::tblObjs); w.list(&tbl_recs); }
-    if !tabs.is_empty() || !tobs.is_empty() { let s = table_json(&pairs, &tabs, &tobs, &tdic, &blocks, &entities, &tbl_recs, &lt_h, &block_records); if s.len() > 30 { w.out.key(K::tbj); w.out.str16(&s.encode_utf16().collect::<Vec<u16>>()); } }
+    if !tabs.is_empty() || !tobs.is_empty() { let s = table_json(&pairs, &tabs, &tobs, &tdic, &blocks, &entities, &tbl_recs, &lt_h, &block_records, before07(text)); if s.len() > 30 { w.out.key(K::tbj); w.out.str16(&s.encode_utf16().collect::<Vec<u16>>()); } }
     if !tdic.is_empty() { let lh: Vec<u64> = layers.iter().filter_map(|l| u64::from_str_radix(l.h.as_deref()?, 16).ok()).collect(); let s = xrec_json(&pairs, &tdic, root_d, &entities, &blocks, &block_records, &lh); if !s.is_empty() { w.out.key(K::xdj); w.out.str16(&s.encode_utf16().collect::<Vec<u16>>()); } }
     if apps { // XDATA của phần mềm khác: (5, handle) rồi 1001 và các giá trị
         let mut l = Vec::new(); for r in xd_tab.iter().chain(blocks.iter().flat_map(|b| b.4.iter())).chain(entities.iter()) { xd_of(&pairs, r, &mut l); }

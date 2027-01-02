@@ -2,12 +2,12 @@
 //! Sửa cùng lúc dạng cũ (`Tab`) và dạng nội dung (giữ nguyên phần của các ô không đụng tới: liên kết Excel, dữ liệu riêng, định dạng).
 //! Cách dàn đo trên bảng do AutoCAD 2026 dựng lại: cao hàng = cao chữ + 2 lề, nét cùng kiểu nối liền vẽ thành một đường.
 use crate::dwgw::{pf, ti32, vstr, V};
+use crate::tbs::{blend, cell_grids, is, set_cell_edge, set_cell_grids};
 use crate::tbc::{from_old, jp, nv, sv, Cell, Col, Edge, Sty, Tab, P};
 
 /* ---------- dạng nội dung cắt thành cột, hàng, ô ---------- */
 struct Row { pre: P, cells: Vec<P>, post: P }
 struct Seg { head: P, cols: Vec<P>, rows: Vec<Row>, tail: P }
-fn is(x: &(i32, V), c: i32, s: &str) -> bool { x.0 == c && matches!(&x.1, V::S(t) if t == s) }
 impl Seg {
     fn cut(c: &[(i32, V)]) -> Option<Seg> {
         let upto = |i: usize, s: &str| c[i..].iter().position(|x| is(x, 309, s)).map(|k| i + k + 1);
@@ -29,6 +29,16 @@ impl Seg {
         }
         let z = self.tail.iter().position(|x| is(x, 100, "AcDbTableContent")).unwrap_or(self.tail.len()); let mut a = z; while a >= 4 && self.tail[a - 1].0 == 94 && self.tail[a - 4].0 == 91 { a -= 4; } a = a.saturating_sub(1);
         o.extend_from_slice(&self.tail[..a]); let g = regions(t); o.push((90, nv(g.len() as i32))); for q in &g { for (i, x) in q.iter().enumerate() { o.push((91 + i as i32, nv(*x as i32))); } } o.extend_from_slice(&self.tail[z..]); o
+    }
+}
+impl Seg {
+    /// Cạnh chung của hai ô ghi ở ô bên phải (cạnh trái), ô bên dưới (cạnh trên), cùng quy ước với `Tab`
+    fn canon(&mut self) {
+        let (nr, nc) = (self.rows.len(), self.cols.len());
+        for r in 0..nr { for c in 0..nc { for (k, to, on) in [(32, 8, c + 1 < nc), (4, 1, r + 1 < nr)] { if !on { continue; }
+            let mut g = cell_grids(&self.rows[r].cells[c]); let Some(i) = g.iter().position(|x| x.0 == k) else { continue }; let mut q = g.remove(i).1; set_cell_grids(&mut self.rows[r].cells[c], g);
+            let t = if k == 32 { &mut self.rows[r].cells[c + 1] } else { &mut self.rows[r + 1].cells[c] }; let mut h = cell_grids(t); match h.iter_mut().find(|x| x.0 == to) { Some(x) => blend(&mut x.1, &q), None => { q[0].1 = nv(to); h.push((to, q)); } } set_cell_grids(t, h);
+        } } }
     }
 }
 /// Vị trí mã 95 (số nội dung của ô) và chỗ hết phần nội dung
@@ -78,8 +88,18 @@ impl Lay<'_> {
         (&self.t.cells[r * self.t.cols.len() + c].e[e], &self.s.k[k].e[g])
     }
     /// Cạnh chung của hai ô: đặt riêng ở ô dưới (phải), rồi ô trên (trái), rồi kiểu bảng
+    /// Nét đậm, màu, ẩn đang áp dụng, kể cả khi cạnh bị ẩn
+    fn eff(&self, a: Option<(&Edge, &(i32, bool, Col))>, b: Option<(&Edge, &(i32, bool, Col))>) -> Edge {
+        let st = Self::both(a, b).unwrap_or((-2, true, Col(0.0, None))); let o = |e: fn(&Edge) -> Option<i32>| b.and_then(|x| e(x.0)).or_else(|| a.and_then(|x| e(x.0)));
+        Edge { lw: Some(o(|e| e.lw).unwrap_or(st.0)), hide: Some(o(|e| e.hide).unwrap_or(!st.1 as i32)), col: Some(b.and_then(|x| x.0.col).or_else(|| a.and_then(|x| x.0.col)).unwrap_or(st.2)) }
+    }
+    /// Nét của hai kiểu ô gặp nhau (đo ở AutoCAD 2026): từng thuộc tính lấy ở ô dưới (phải), còn mặc định thì lấy ở ô trên (trái); ô dưới ẩn mà ô trên có nét riêng thì vẫn hiện
+    fn both(a: Option<(&Edge, &(i32, bool, Col))>, b: Option<(&Edge, &(i32, bool, Col))>) -> Option<(i32, bool, Col)> {
+        let (a, b) = match (a.map(|x| *x.1), b.map(|x| *x.1)) { (Some(a), Some(b)) => (a, b), (a, b) => return b.or(a) }; let d0 = Col(0.0, None); let own = a.1 && (a.0 != -2 || a.2 != d0);
+        if !b.1 { return Some(if own { a } else { b }); } if !a.1 { return Some(b); } Some((if b.0 != -2 { b.0 } else { a.0 }, true, if b.2 != d0 { b.2 } else { a.2 }))
+    }
     fn join(&self, a: Option<(&Edge, &(i32, bool, Col))>, b: Option<(&Edge, &(i32, bool, Col))>) -> Ln {
-        let own = |f: &dyn Fn(&Edge) -> Option<i32>| b.and_then(|x| f(x.0)).or_else(|| a.and_then(|x| f(x.0))); let hide = own(&|e| e.hide); let st = [b, a].into_iter().flatten().map(|x| x.1).find(|x| x.1).or_else(|| b.or(a).map(|x| x.1))?;
+        let own = |f: &dyn Fn(&Edge) -> Option<i32>| b.and_then(|x| f(x.0)).or_else(|| a.and_then(|x| f(x.0))); let hide = own(&|e| e.hide); let st = Self::both(a, b)?;
         if hide.map_or(!st.1, |h| h != 0) { return None; } let col = b.and_then(|x| x.0.col).or_else(|| a.and_then(|x| x.0.col)).unwrap_or(st.2); Some((own(&|e| e.lw).unwrap_or(st.0), col))
     }
 }
@@ -88,6 +108,9 @@ fn jcol(c: &Col) -> String { match c.1 { Some(t) => format!("[{},{}]", num(c.0),
 /// need: [hàng, số hàng, chiều cao cần]; tight: hàng đang vừa khít chữ cũ (co lại được)
 fn lay(t: &mut Tab, s: &Style, need: &[f64], tight: &[usize]) -> String {
     let (nr, nc) = (t.rows.len(), t.cols.len()); let up = t.up.map_or(s.s.up, |x| x != 0); let (mh, mv) = (t.mh.unwrap_or(s.mh), t.mv.unwrap_or(s.mv)); let kd: Vec<usize> = (0..nr).map(|r| t.kind(r, &s.s)).collect();
+    let bd: Vec<String> = { let l = Lay { t, s, kd: kd.clone() }; let f = |e: Edge| if e.hide == Some(1) { "0".into() } else { format!("[{},{}]", e.lw.unwrap_or(-2), jcol(&e.col.unwrap_or(Col(0.0, None)))) }; // viền của từng ô: trên, phải, dưới, trái
+        (0..nr * nc).map(|i| { let (r, c) = (i / nc, i % nc); let q = &t.cells[i]; if q.merged != 0 { return String::new(); } let (r1, c1) = ((r + q.h as usize).min(nr) - 1, (c + q.w as usize).min(nc) - 1); let (h, v) = (|i: usize| f(l.eff(i.checked_sub(1).map(|r| l.edge(r, c, 2)), (i < nr).then(|| l.edge(i, c, 0)))), |j: usize| f(l.eff(j.checked_sub(1).map(|c| l.edge(r, c, 1)), (j < nc).then(|| l.edge(r, j, 3)))));
+            format!("[{},{},{},{}]", h(r), v(c1 + 1), h(r1 + 1), v(c)) }).collect() };
     if !need.is_empty() {
         let mut m = vec![0.0f64; nr]; for q in need.chunks_exact(3).filter(|q| q[1] == 1.0) { let r = q[0] as usize; if r < nr { m[r] = m[r].max(q[2]); } }
         for r in 0..nr { let lo = s.k[kd[r]].ht * 4.0 / 3.0 + 2.0 * mv; if tight.contains(&r) { t.rows[r] = m[r].max(lo.min(t.rows[r])); } else if m[r] > t.rows[r] * (1.0 + 1e-9) { t.rows[r] = m[r]; } }
@@ -99,6 +122,7 @@ fn lay(t: &mut Tab, s: &Style, need: &[f64], tight: &[usize]) -> String {
         let q = &t.cells[r * nc + c]; if q.merged != 0 { continue; } let (r1, c1) = ((r + q.h as usize).min(nr), (c + q.w as usize).min(nc)); let k = &s.k[kd[r]]; let (x0, x1) = (xs[c], xs[c1]); let (y0, y1) = (ys[r].max(ys[r1]), ys[r].min(ys[r1]));
         if !first { o.push(','); } first = false;
         o.push_str(&format!("{{\"r\":{},\"c\":{},\"h\":{},\"w\":{},\"x\":[{},{}],\"y\":[{},{}],\"al\":{},\"ht\":{},\"tc\":{},\"rot\":{}", r, c, q.h, q.w, num(x0), num(x1), num(y0), num(y1), q.align.unwrap_or(k.al), num(q.ht.unwrap_or(k.ht)), jcol(&q.tc.unwrap_or(k.c)), num(q.rot)));
+        o.push_str(",\"bd\":"); o.push_str(&bd[r * nc + c]); if let Some(b) = match (q.nobg, q.bg) { (Some(1), _) => None, (_, Some(b)) => Some(b), _ => k.bg }.filter(|b| b.0 != 257.0) { o.push_str(",\"bg\":"); o.push_str(&jcol(&b)); }
         o.push_str(",\"sty\":"); js(q.sty.as_deref().unwrap_or(&k.sty), &mut o);
         if q.ty == 2 { o.push_str(",\"b\":"); js(&q.blk, &mut o); o.push_str(&format!(",\"sc\":{},\"fit\":{},\"att\":[", num(q.sc), q.fit)); for (i, a) in q.att.iter().enumerate() { if i > 0 { o.push(','); } o.push('['); js(&a.0, &mut o); o.push(','); js(&a.1, &mut o); o.push(']'); } o.push(']'); }
         else if !zero(&q.fld) { o.push_str(",\"f\":"); js(&q.fld, &mut o); } else { o.push_str(",\"t\":"); js(&text(q), &mut o); } o.push('}');
@@ -131,11 +155,29 @@ fn edit(t: &mut Tab, g: &mut Option<Seg>, a: &[&str], st: &Style) -> bool {
             if r0 >= nr || c0 >= nc { return false; } let q = &mut t.cells[r0 * nc + c0]; if q.merged != 0 { return false; } let s = a.get(3).copied().unwrap_or(""); let rot = q.rot; clear(q); q.rot = rot; if a[0] == "fld" { q.fld = s.into(); } else if !s.is_empty() { q.txt = Some(s.into()); } q.fmt = !s.is_empty();
             if let Some(g) = g { let p = put(&g.rows[r0].cells[c0], q, false); g.rows[r0].cells[c0] = p; }
         }
-        "al" | "ht" | "tc" | "bg" | "sty" => for (r, c) in rng(t, 3) { // hàng, cột, hàng cuối, cột cuối, giá trị ('' = theo kiểu bảng)
+        "al" | "ht" | "tc" | "bg" | "sty" => { if let Some(g) = g { g.canon(); } for (r, c) in rng(t, 3) { // hàng, cột, hàng cuối, cột cuối, giá trị ('' = theo kiểu bảng)
             let q = &mut t.cells[r * nc + c]; let s = a.get(5).copied().unwrap_or(""); let v = (!s.is_empty()).then(|| n(5)); let col = v.map(|x| Col(x, a.get(6).filter(|s| !s.is_empty()).map(|_| n(6))));
             match a[0] { "al" => q.align = v.map(|x| x as i32), "ht" => q.ht = v, "tc" => q.tc = col, "sty" => q.sty = v.map_or((!s.is_empty()).then(|| s.to_string()), |_| Some(s.into())), _ => { q.nobg = col.map(|c| (c.0 == 257.0) as i32); q.bg = col.map(|c| if c.0 == 257.0 { Col(0.0, None) } else { c }); } }
             if let Some(g) = g { let p = put(&g.rows[r].cells[c], q, true); g.rows[r].cells[c] = p; }
-        },
+        } }
+        "edge" => { // khung ô, tập cạnh (t trên, b dưới, l trái, r phải của cả vùng; h ngang, v dọc bên trong), nét đậm (1/100 mm), ẩn, màu, màu thật; '' = giữ nguyên, nét đậm 'x' = trả về kiểu bảng
+            let (r1, c1) = (u(3).min(nr - 1), u(4).min(nc - 1)); if r0 > r1 || c0 > c1 { return false; } let s = |i: usize| a.get(i).copied().unwrap_or(""); let on = |k: char| s(5).contains(k); let back = s(6) == "x";
+            let set = Edge { lw: (!s(6).is_empty() && !back).then(|| n(6) as i32), hide: (!s(7).is_empty()).then(|| (n(7) != 0.0) as i32), col: (!s(8).is_empty()).then(|| Col(n(8), (!s(9).is_empty()).then(|| n(9)))) };
+            let main = |r: usize, c: usize| regions(t).iter().position(|q| q[0] <= r && r <= q[2] && q[1] <= c && c <= q[3]); let kd: Vec<usize> = (0..nr).map(|r| t.kind(r, &st.s)).collect(); let mut todo: Vec<(usize, usize, usize, usize, usize, usize)> = Vec::new(); // ô trước, ô sau của mỗi cạnh, có ô trước, có ô sau, ngang / dọc
+            for i in r0..=r1 + 1 { if on(if i == r0 { 't' } else if i == r1 + 1 { 'b' } else { 'h' }) { for c in c0..=c1 { if i > 0 && i < nr { let m = main(i, c); if m.is_some() && m == main(i - 1, c) { continue; } } todo.push((i, c, (i > 0) as usize, (i < nr) as usize, 0, 0)); } } }
+            for j in c0..=c1 + 1 { if on(if j == c0 { 'l' } else if j == c1 + 1 { 'r' } else { 'v' }) { for r in r0..=r1 { if j > 0 && j < nc { let m = main(r, j); if m.is_some() && m == main(r, j - 1) { continue; } } todo.push((r, j, (j > 0) as usize, (j < nc) as usize, 1, 0)); } } }
+            if todo.is_empty() { return false; } if let Some(g) = g { g.canon(); }
+            for (r, c, p, q, v, _) in todo {
+                let (a, b) = if v == 0 { ((p > 0).then(|| (r - 1, c, 2)), (q > 0).then_some((r, c, 0))) } else { ((p > 0).then(|| (r, c - 1, 1)), (q > 0).then_some((r, c, 3))) };
+                let w = { let l = Lay { t: &*t, s: st, kd: kd.clone() }; l.eff(a.map(|x| l.edge(x.0, x.1, x.2)), b.map(|x| l.edge(x.0, x.1, x.2))) }; let w = if back { Edge::default() } else { Edge { lw: set.lw.or(w.lw), hide: set.hide.or(w.hide), col: set.col.or(w.col) } };
+                let Some(own) = b.or(a) else { continue }; if b.is_some() { if let Some(x) = a { let z = &mut t.cells[x.0 * nc + x.1]; z.e[x.2] = Edge::default(); z.over &= !(1 << x.2); } }
+                let z = &mut t.cells[own.0 * nc + own.1]; z.e[own.2] = w; if back { z.over &= !(1 << own.2); } else { z.over |= 1 << own.2; } if let Some(g) = g { set_cell_edge(&mut g.rows[own.0].cells[own.1], [1, 32, 4, 8][own.2], &w); }
+            }
+        }
+        "link" => { // ô góc của vùng lấy từ liên kết dữ liệu: hàng, cột, tên ('' = bỏ liên kết), số hàng, số cột
+            if r0 >= nr || c0 >= nc { return false; } if g.is_none() { *g = Seg::cut(&t.content(&st.s)); } let Some(g) = g else { return false }; let p = &mut g.rows[r0].cells[c0]; let Some(i) = p.iter().position(|x| x.0 == 92) else { return false };
+            let e = if pf(&p[i].1) != 0.0 { (i + 5).min(p.len()) } else { i + 1 }; let s = a.get(3).copied().unwrap_or(""); let q: P = if s.is_empty() { vec![(92, nv(0))] } else { vec![(92, nv(1)), (340, sv(s)), (93, nv(u(4) as i32)), (94, nv(u(5) as i32)), (96, nv(0))] }; p.splice(i..e, q);
+        }
         "rowh" => for r in r0..=u(2).min(nr - 1) { if n(3) > 0.0 { t.rows[r] = n(3); } }, "colw" => for c in r0..=u(2).min(nc - 1) { if n(3) > 0.0 { t.cols[c] = n(3); } },
         "insr" => { // chèn n(2) hàng trước hàng u(1), theo mẫu hàng u(3)
             let (k, m, f) = (u(1).min(nr), u(2).clamp(1, 1000), u(3).min(nr - 1)); let mut rg = regions(t); let kf = t.kind(f, &st.s); let hr = (0..nr).filter(|r| t.kind(*r, &st.s) == kf).map(|r| t.rows[r]).fold(t.rows[f], f64::min); // hàng đã cao thêm vì chữ dài: hàng mới lấy chiều cao nhỏ nhất của loại hàng đó
@@ -181,15 +223,21 @@ fn fresh(a: &[&str], s: &Style) -> Tab {
     if t.kind(0, &s.s) == 0 && nc > 1 { set_regions(&mut t, &[[0, 0, 0, nc - 1]]); } t
 }
 
+/// Cặp mã, '#số' hay '$chữ', cách nhau bằng U+001F
+pub(crate) fn pairs(s: &str) -> P { if s.is_empty() { return vec![]; } s.split('\u{1f}').collect::<Vec<_>>().chunks_exact(2).map(|q| (q[0].parse().unwrap_or(0), match q[1].strip_prefix('#') { Some(x) => V::N(x.parse().unwrap_or(0.0)), None => V::S(q[1].get(1..).unwrap_or("").into()) })).collect() }
 /// Vào: các phần cách nhau bằng U+001E, mục cách nhau bằng U+001F: lệnh (nhiều lệnh, cách nhau bằng U+001D) | dạng cũ | dạng nội dung | kiểu bảng | chiều cao cần | hàng khít.
 /// Cặp mã: mã, '#số' hay '$chữ'. Ra: JSON { o, c?, cells, ln, bg, cols, rows, k, mh, mv } hoặc "" khi không làm được
 pub(crate) fn run(s: &str) -> String {
     let p: Vec<&str> = s.split('\u{1e}').collect(); let get = |i: usize| p.get(i).copied().unwrap_or(""); let list = |i: usize| -> Vec<&str> { let t = get(i); if t.is_empty() { vec![] } else { t.split('\u{1f}').collect() } };
-    let pairs = |i: usize| -> P { list(i).chunks_exact(2).map(|q| (q[0].parse().unwrap_or(0), match q[1].strip_prefix('#') { Some(x) => V::N(x.parse().unwrap_or(0.0)), None => V::S(q[1].get(1..).unwrap_or("").into()) })).collect() };
+    let pairs = |i: usize| pairs(get(i));
     let st = style(&pairs(3)); let ops: Vec<Vec<&str>> = get(0).split('\u{1d}').filter(|x| !x.is_empty()).map(|x| x.split('\u{1f}').collect()).collect(); let c = pairs(2); let had = !c.is_empty(); let mut g = if had { Seg::cut(&c) } else { None };
     let mut t = if ops.first().is_some_and(|a| a[0] == "new") { fresh(&ops[0], &st) } else { match from_old(&[vec![(342, sv(""))], pairs(1)].concat(), &st.s) { Some(t) => t, None => return String::new() } };
     if g.as_ref().is_some_and(|g| g.rows.len() != t.rows.len() || g.cols.len() != t.cols.len()) { g = None; }
     for a in &ops { if a[0] != "new" && !edit(&mut t, &mut g, a, &st) { return String::new(); } }
     let fl = |i: usize| -> Vec<f64> { list(i).iter().filter_map(|x| x.parse().ok()).collect() }; let l = lay(&mut t, &st, &fl(4), &fl(5).iter().map(|x| *x as usize).collect::<Vec<_>>());
-    let mut o = String::from("{\"o\":"); jp(&t.old(), &mut o); if let Some(g) = g { o.push_str(",\"c\":"); jp(&g.join(&t, &st.s), &mut o); } o.push(','); o.push_str(&l); o.push('}'); o
+    let mut o = String::from("{\"o\":"); jp(&t.old(), &mut o); if let Some(g) = g {
+        let mut k: Vec<String> = Vec::new(); for (r, w) in g.rows.iter().enumerate() { for (c, q) in w.cells.iter().enumerate() { if let Some(i) = (0..q.len().saturating_sub(3)).find(|&i| q[i].0 == 92 && q[i + 1].0 == 340 && vstr(&q[i + 1].1).starts_with("d:")) { let mut b = String::new(); jp(&q[i + 1..i + 4], &mut b); k.push(format!("[{},{},{}]", r, c, b)); } } } // ô góc của vùng lấy từ liên kết dữ liệu
+        if !k.is_empty() { o.push_str(&format!(",\"lk\":[{}]", k.join(","))); }
+        o.push_str(",\"c\":"); jp(&g.join(&t, &st.s), &mut o);
+    } o.push(','); o.push_str(&l); o.push('}'); o
 }

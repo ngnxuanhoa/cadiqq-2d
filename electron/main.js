@@ -320,7 +320,7 @@ ipcMain.handle('shx-read', async (_e, name, docPath) => {
   return null;
 });
 /* ---------- Bản vẽ tham chiếu ngoài (xref) ---------- */
-const { xrefFind, IMG } = require('./xreffind');
+const { xrefFind, IMG, EXCEL } = require('./xreffind');
 /* ---------- Thư mục đặt trong OPTIONS, bảng kiểu nét in (.ctb) ---------- */
 const PS = require('./plotstyles');
 ipcMain.on('set-dirs', (_e, o) => { for (const k of Object.keys(optDirs)) optDirs[k] = PS.dirs(o && o[k]); });
@@ -337,6 +337,10 @@ ipcMain.handle('pick-dir', async () => { const r = await dialog.showOpenDialog(w
 ipcMain.handle('image-read', async (_e, p, base) => {
   const r = xrefFind(p, base, IMG, optDirs.sup); if (!r || r.net) return r;
   return { path: r.path, name: path.basename(r.path), data: new Uint8Array(await fs.promises.readFile(r.path)) };
+});
+ipcMain.handle('excel-read', async (_e, p, base) => { // bảng liên kết với Excel (DATALINKUPDATE)
+  const r = xrefFind(p, base, EXCEL, optDirs.sup); if (!r || r.net) return r; const s = await fs.promises.stat(r.path);
+  return { path: r.path, name: path.basename(r.path), time: s.mtimeMs, data: new Uint8Array(await fs.promises.readFile(r.path)) };
 });
 ipcMain.handle('xref-read', async (_e, p, base) => {
   const r = xrefFind(p, base, undefined, optDirs.sup); if (!r || r.net) return r;

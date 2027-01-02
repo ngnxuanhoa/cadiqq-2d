@@ -15,6 +15,7 @@ pub mod pnames;
 pub mod psnap;
 pub mod tiff;
 pub mod unz;
+pub mod xlsx;
 
 static mut INP: Vec<u8> = Vec::new();
 static mut PIC: Option<tiff::Pic> = None;
@@ -72,3 +73,11 @@ pub extern "C" fn pdf_geo(k: usize) -> *const f32 { unsafe { SNAP[k.min(2)].as_p
 /// Nhận diện tệp phông từ các đoạn ở `md_inp` (xem flist.rs). Trả về số byte, đọc ở `pdf_txt`
 #[no_mangle]
 pub extern "C" fn font_run() -> usize { unsafe { TXT = flist::run(&std::mem::take(&mut INP)).into_bytes(); TXT.len() } }
+/* Excel: `xl_ask` nhận trang, vùng cần lấy (UTF-8 ở `md_inp`), `xl_run` nhận tệp; kết quả JSON đọc ở `pdf_txt` (xem xlsx.rs). */
+static mut ASK: String = String::new();
+#[no_mangle]
+pub extern "C" fn xl_ask() { unsafe { ASK = String::from_utf8_lossy(&std::mem::take(&mut INP)).into_owned(); } }
+#[no_mangle]
+pub extern "C" fn xl_run() -> usize { unsafe { TXT = xlsx::run(&std::mem::take(&mut INP), &ASK).into_bytes(); TXT.len() } }
+#[no_mangle]
+pub extern "C" fn xl_fmt() -> usize { unsafe { TXT = xlsx::fmt(&ASK).into_bytes(); TXT.len() } }

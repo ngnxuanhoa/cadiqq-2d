@@ -27,6 +27,8 @@
       const w = X.md_num(0), h = X.md_num(1); return { w, h, bi: X.md_num(2) === 1, rgba: new Uint8ClampedArray(X.memory.buffer, X.md_out(), w * h * 4).slice() };
     } catch (e) { return null; } // tệp hỏng nặng, hết bộ nhớ
   }
+  /** Đọc trang tính Excel (rust/media/src/xlsx.rs). sheet: tên trang hay vùng đặt tên, '' = trang đầu; range: 'B2:F10', '' = cả trang */
+  function xlsx(u8, sheet, range) { try { const X = inst(); if (!X) return { err: 'bad' }; feed(X, new TextEncoder().encode(sheet + (range ? '\x1f' + range : ''))); X.xl_ask(); feed(X, u8); return JSON.parse(textOf(X, X.xl_run())); } catch (e) { return { err: 'bad' }; } }
   if (typeof importScripts === 'function') { // luồng nền
     importScripts('media-wasm.js', 'pdfdraw.js'); const docs = new Map(); // khoá tệp → { u8, pw: mật khẩu, pg: Map(trang → danh sách lệnh) }
     async function pdf(q) {
@@ -66,5 +68,5 @@
     clearTimeout(idle); if (!wk) { wk = new Worker('js/media.js'); wk.onerror = (e) => { e.preventDefault(); drop(); }; wk.onmessage = (ev) => { const f = wait.get(ev.data.id); wait.delete(ev.data.id); if (!wait.size) idle = setTimeout(drop, 3000); if (f) f(ev.data.r); }; }
     return new Promise((res) => { const id = ++seq, c = u8.slice(); wait.set(id, res); wk.postMessage({ id, buf: c.buffer }, [c.buffer]); });
   }
-  root.CAD.Media = { tiff: readTiff, pdf: Pdf };
+  root.CAD.Media = { tiff: readTiff, pdf: Pdf, xlsx, ready: local };
 })(globalThis);

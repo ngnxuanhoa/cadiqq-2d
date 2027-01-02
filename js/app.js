@@ -229,6 +229,23 @@
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.dwg,.dxf,.DWG,.DXF';
       inp.addEventListener('change', () => { if (inp.files.length) this.attachXref(inp.files[0], ins); }); inp.click();
     }
+    /** Chọn tệp Excel → fn({ path, name, time, data }) */
+    pickExcel(fn) {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xlsm,.xls';
+      inp.addEventListener('change', async () => { const f = inp.files[0]; if (!f) return; let data; try { data = new Uint8Array(await f.arrayBuffer()); await CAD.Media.ready(); } catch (e) { this.print('Không đọc được tệp Excel này (hỏng hoặc có mật khẩu).', 'err'); return; } fn({ path: (native && native.pathOf && native.pathOf(f)) || f.name, name: f.name, time: f.lastModified, data }); }); inp.click();
+    }
+    /** Lấy số liệu mới từ Excel cho các bảng có liên kết (ids: bảng chọn, null: tất cả; name: chỉ liên kết này) */
+    async dataLinkUpdate(ids, name) {
+      const d = this.doc, DL = CAD.DataLink, U = (s) => String(s || '').toUpperCase(), L = DL.tables(d, name).filter(([e]) => (!ids || ids.includes(e.id)) && d.isEditable(e)); if (!L.length) { this.print('Không có bảng nào liên kết với Excel.'); return null; }
+      await CAD.Media.ready(); const D = new Map(), names = [...new Set(L.flatMap(([, B]) => B.map((b) => b.n)))]; if (!native || !native.excelRead) { this.print('Bản chạy trên trình duyệt không tự mở được tệp: vào DATALINK, chọn lại tệp Excel để cập nhật.', 'err'); return null; }
+      for (const n of names) {
+        const q = DL.find(d, n), i = q && DL.info(q); if (!i || !i.excel || !i.path) { this.print(CAD.t(`Liên kết "${n}" không phải Excel, bỏ qua.`), 'err'); continue; }
+        let r = null; try { r = await native.excelRead(i.path, d.filePath || ''); } catch (e) { r = null; } if (!r || r.net) { this.print(r ? CAD.t(`Không tự mở tệp trên máy chủ mạng: ${i.path}`) : CAD.t(`Không tìm thấy tệp Excel: ${i.path}`) + '. ' + CAD.t('Dùng DATALINK để chỉ lại tệp.'), 'err'); continue; }
+        const X = DL.parse(r.data, i.sheet, i.range); if (X.err) { this.print(`${r.name}: ${CAD.t(DL.why(X.err))}`, 'err'); continue; } D.set(U(n), { X, t: new Date(r.time) });
+      }
+      if (!D.size || this.doc !== d) return null; const E = L.map(([e]) => e.id); let o = null; this.commit('DATALINKUPDATE', () => { o = DL.refresh(d, D, E); }); this.ui.refreshAll();
+      this.print(o.cells ? CAD.t(`Đã cập nhật ${o.cells} ô của ${o.tables} bảng từ Excel.`) : CAD.t('Số liệu trong bảng đã khớp với Excel.'), 'ok'); if (o.bad) this.print(CAD.t(`${o.bad} vùng không cập nhật được.`), 'err'); return o;
+    }
     /** ins: chèn bản vẽ thành khối (INSERT) thay vì gắn tham chiếu */
     async attachXref(f, ins) {
       const d = this.doc, X = CAD.Xref, U = (s) => String(s || '').toUpperCase(); const at = (native && native.pathOf && native.pathOf(f)) || '';
@@ -344,22 +361,24 @@
         });
         p.append('] ');
       }
-      if (q.def !== undefined && q.def !== null) p.append(`<${typeof q.def === 'number' ? G.fmt(q.def, this.prec) : q.def}> `);
+      if (q.def !== undefined && q.def !== null) p.append(`<${typeof q.def === 'number' ? G.fmt(q.abs ? +(q.def - G.deg(CAD.UCS.cur(this.doc).a)).toFixed(9) : q.def, this.prec) : q.def}> `);
       p.append(':');
     }
 
     /* ----- Phân tích chuỗi nhập ----- */
     parsePoint(s) {
       s = s.trim().replace(/\s+/g, '');
-      const base = this.lastPt || { x: 0, y: 0 };
+      const base = this.lastPt || { x: 0, y: 0 }, abs = s.startsWith('*') || /^@\*/.test(s), u = abs ? { w: true, a: 0, cs: 1, sn: 0, o: { x: 0, y: 0 } } : CAD.UCS.cur(this.doc), W = (p) => G.copy(CAD.UCS.toW(u, p)); if (abs) s = s.replace('*', ''); // *x,y: theo hệ gốc của bản vẽ
       let m;
-      if ((m = /^@(-?[\d.]+(?:e-?\d+)?)<(-?[\d.]+)$/i.exec(s))) return G.polar(base, G.rad(+m[2]), +m[1]);
-      if ((m = /^(-?[\d.]+(?:e-?\d+)?)<(-?[\d.]+)$/i.exec(s))) return G.polar({ x: 0, y: 0 }, G.rad(+m[2]), +m[1]);
-      if ((m = /^@(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)$/i.exec(s))) return { x: base.x + +m[1], y: base.y + +m[2] };
+      if ((m = /^@(-?[\d.]+(?:e-?\d+)?)<(-?[\d.]+)$/i.exec(s))) return G.polar(base, G.rad(+m[2]) + u.a, +m[1]);
+      if ((m = /^(-?[\d.]+(?:e-?\d+)?)<(-?[\d.]+)$/i.exec(s))) return W(G.polar({ x: 0, y: 0 }, G.rad(+m[2]), +m[1]));
+      if ((m = /^@(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)$/i.exec(s))) { const v = CAD.UCS.vw(u, { x: +m[1], y: +m[2] }); return { x: base.x + v.x, y: base.y + v.y }; }
       if (s === '@') return G.copy(base);
-      if ((m = /^#?(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)$/i.exec(s))) return { x: +m[1], y: +m[2] };
+      if ((m = /^#?(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)$/i.exec(s))) return W({ x: +m[1], y: +m[2] });
       return null;
     }
+    /** Toạ độ theo UCS đang dùng */
+    xy(p, sep = ', ') { const q = CAD.UCS.toL(CAD.UCS.cur(this.doc), p); return G.fmt(q.x, this.prec) + sep + G.fmt(q.y, this.prec); }
     matchKeyword(s, kws) {
       if (!kws) return null; const u = s.toUpperCase();
       // khớp đúng tên, rồi chữ hoa viết tắt kiểu AutoCAD (vd. 'chord Length' → L), rồi phần đầu tên
@@ -391,7 +410,7 @@
           break;
         }
         case 'dist': if (isFinite(num)) { this.provide(num); return; } { const p = this.parsePoint(s); if (p && q.base) { this.provide(G.dist(q.base, p)); return; } } break;
-        case 'angle': if (isFinite(num)) { this.provide(num); return; } break;
+        case 'angle': if (isFinite(num)) { this.provide(q.abs ? num + G.deg(CAD.UCS.cur(this.doc).a) : num); return; } break;
         case 'number': if (isFinite(num)) { this.provide(num); return; } break;
         case 'keyword': break;
         case 'select': if (/^ALL$/i.test(s)) { this.selectAll(); this.print(`Đã chọn ${this.selection.size} đối tượng.`); return; } break;
@@ -449,8 +468,8 @@
         this.mouse.lim = '';
         if (snap && !(move && snap.far)) eff = snap.pt;
         else {
-          if (this.tog.snap) eff = { x: Math.round(w.x / this.snapSpacing) * this.snapSpacing, y: Math.round(w.y / this.snapSpacing) * this.snapSpacing };
-          if (base) { const r = CAD.Snap.constrain(base, eff, this.tog.ortho, this.tog.polar, this.polarInc); if (r.pt) { eff = r.pt; polarAng = r.polarAng; } else eff = r; }
+          const uc = CAD.UCS.cur(this.doc); if (this.tog.snap) { const l = CAD.UCS.toL(uc, w), k = this.snapSpacing; eff = CAD.UCS.toW(uc, { x: Math.round(l.x / k) * k, y: Math.round(l.y / k) * k }); }
+          if (base) { const r = CAD.UCS.constrain(uc, base, eff, this.tog.ortho, this.tog.polar, this.polarInc); if (r.pt) { eff = r.pt; polarAng = r.polarAng; } else eff = r; }
           // ghi lại chế độ đang kéo điểm đi (hiện trong ô cạnh con trỏ)
           const lim = []; if (this.tog.snap) lim.push('SNAP'); if (base && this.tog.ortho) lim.push('ORTHO');
           this.mouse.lim = lim.length && G.dist(eff, w) * v.scale > 0.5 ? lim.join('+') : '';
@@ -498,8 +517,8 @@
       const tip = $('#dynTip');
       if (this.tog.dyn && q && this.wantsPoint()) {
         let t = '';
-        if (q.base) { const d = G.sub(eff, q.base); t = `${G.fmt(G.len(d), this.prec)} < ${G.fmt(G.deg(G.normAng(Math.atan2(d.y, d.x))), 2)}°`; }
-        else t = `${G.fmt(eff.x, this.prec)}, ${G.fmt(eff.y, this.prec)}`;
+        if (q.base) { const d = G.sub(eff, q.base); t = `${G.fmt(G.len(d), this.prec)} < ${G.fmt(+G.deg(G.normAng(Math.atan2(d.y, d.x) - CAD.UCS.cur(this.doc).a)).toFixed(2) % 360, 2)}°`; }
+        else t = this.xy(eff);
         const inp = $('#cmdInput').value; if (inp) t += `  ▸ ${inp}`;
         if (this.mouse.lim) t += '   ' + CAD.t(`[đang bật ${this.mouse.lim} — F9/F8 để tắt]`);
         tip.textContent = t; tip.style.left = (this.mouse.sx + 22) + 'px'; tip.style.top = (this.mouse.sy + 22) + 'px'; tip.classList.remove('hidden');
@@ -516,7 +535,7 @@
       const { w, eff } = this.computeEff(sx, sy, ev.shiftKey, true);
       Object.assign(this.mouse, { sx, sy, w, eff, cx: ev.clientX, cy: ev.clientY, shift: !!ev.shiftKey });
       this.view.cursor = eff;
-      $('#coords').textContent = `${G.fmt(eff.x, this.prec)}, ${G.fmt(eff.y, this.prec)}`;
+      $('#coords').textContent = this.xy(eff) + (CAD.UCS.cur(this.doc).w ? '' : ' (UCS)');
       if (this.win) this.view.selRect = [this.win.a, w];
       if (!this.cmd || (this.req && (this.req.type === 'select' || this.req.type === 'entity'))) {
         const g = !this.cmd ? this.gripAt(sx, sy) : null; this.view.hoverGrip = g;
@@ -534,7 +553,7 @@
       if (ev.button === 2) { ev.preventDefault(); if (this.opt.rclick === 'cancel') { if (this.cmd) this.cancel(); return; } this.submit($('#cmdInput').value); $('#cmdInput').value = ''; return; }
       if (ev.button !== 0) return;
       const q = this.req; const { w, eff } = this.computeEff(sx, sy, ev.shiftKey);
-      if (q && this.wantsPoint()) { if (this.tog.infer) CAD.Infer.note(eff, this.view.snapMark); this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${G.fmt(eff.x, this.prec)},${G.fmt(eff.y, this.prec)}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
+      if (q && this.wantsPoint()) { if (this.tog.infer) CAD.Infer.note(eff, this.view.snapMark); this.print(`${CAD.t(q.prompt.replace(/:$/, ''))}: ${this.xy(eff, ',')}`); this.provide(this.pointValue(eff)); $('#cmdInput').value = ''; return; }
       if (q && q.type === 'entity') {
         const e = this.pick(sx, sy, this.pickFilter(q, ev.shiftKey), q.nest); const sub = this.pickSub; this.view.setSub(null);
         if (e) this.provide(Object.assign({ e, pt: w }, sub ? { sub } : null, q.swap && ev.shiftKey ? { shift: true } : null)); else if (q.blank) { this.blankAt = { sx, sy }; this.provide({ blank: w, shift: !!ev.shiftKey }); } else this.print('Không chọn được đối tượng phù hợp.', 'err');
@@ -579,7 +598,7 @@
     pointValue(p) {
       const q = this.req;
       if (q.type === 'dist') return q.toDist ? q.toDist(p) : (q.base ? G.dist(q.base, p) : null);
-      if (q.type === 'angle') return G.deg(G.normAng(G.ang(q.base, p)));
+      if (q.type === 'angle') return G.deg(G.normAng(G.ang(q.base, p) - (q.rel ? CAD.UCS.cur(this.doc).a : 0)));
       return G.copy(p);
     }
     startGrip(g) {

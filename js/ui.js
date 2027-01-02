@@ -125,6 +125,12 @@
     ATTDISP: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     TABLE: '<rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M3 14.5h18M9 9v11M15 9v11"/>',
     TABLEDIT: '<path d="M21 11V4H3v16h8M3 9h18M9 9v11M3 14.5h9"/><path d="M13 20l1-3 6-6 2 2-6 6z"/>',
+    UCS: '<path d="M5 20V5M5 20h15"/><path d="M2.5 8L5 4l2.5 4M17 17.5l4 2.5-4 2.5"/><circle cx="5" cy="20" r="1.6"/>',
+    UCSMAN: '<path d="M4 20V7M4 20h12"/><path d="M2 9.5L4 6l2 3.5M13.5 18l3.5 2-3.5 2"/><path d="M11 5h10M11 9h10M11 13h7"/>',
+    DATALINK: '<rect x="3" y="4" width="11" height="16"/><path d="M3 9h11M3 14h11M8 4v16"/><path d="M16 9h2a3 3 0 0 1 0 6h-2M19 12h-5"/>',
+    DATALINKUPDATE: '<rect x="3" y="4" width="11" height="16"/><path d="M3 9h11M3 14h11M8 4v16"/><path d="M21 12a4 4 0 1 1-1.5-3.1M20 5v4h-4"/>',
+    FIELD: '<rect x="3" y="6" width="18" height="12" stroke-dasharray="2 2"/><path d="M9 16V8h6M9 12h4"/>',
+    TABLESTYLE: '<rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M9 9v5M3 14h7"/><path d="M12 20l1-3 6-6 2 2-6 6z"/>',
     UPDATEFIELD: '<path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/><path d="M9 15V9h5M9 12h4"/>',
     ATTEXT: '<rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M3 14h18M9 4v16"/>',
     BPARAMETER: '<path d="M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3"/><circle cx="12" cy="12" r="2"/>',
@@ -191,7 +197,7 @@
       { t: 'Tiện ích', big: [['DIST', 'Measure']], sm: [['AREA', 'Area'], ['LIST', 'List'], ['ID', 'ID Point'], ['MASSPROP', 'Mass Properties']] },
       { t: 'Nhóm', sm: [['GROUP', 'Group'], ['UNGROUP', 'Ungroup']] },
       { t: 'Bộ nhớ tạm', big: [['PASTECLIP', 'Paste']], sm: [['COPYCLIP', 'Copy Clip'], ['SELECTALL', 'Select All']] },
-      { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous'], ['ISOLATEOBJECTS', 'Isolate'], ['HIDEOBJECTS', 'Hide Objects'], ['UNISOLATEOBJECTS', 'End Isolation']] },
+      { t: 'Hiển thị', sm: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window'], ['ZOOMPREV', 'Previous'], ['UCS', 'UCS'], ['ISOLATEOBJECTS', 'Isolate'], ['HIDEOBJECTS', 'Hide Objects'], ['UNISOLATEOBJECTS', 'End Isolation']] },
     ],
     insert: [
       { t: 'Khối', big: [['INSERT', 'Insert'], ['BLOCKLIB', 'Thư viện']], sm: [['BLOCK', 'Create Block'], ['WBLOCK', 'Write Block']] },
@@ -203,7 +209,7 @@
     ],
     annotate: [
       { t: 'Chữ', big: [['MTEXT', 'Multiline Text']], sm: [['TEXT', 'Single Line'], ['TEXTEDIT', 'Edit'], ['STYLE', 'Text Style']] },
-      { t: 'Bảng', big: [['TABLE', 'Table']], sm: [['TABLEDIT', 'Edit Table'], ['UPDATEFIELD', 'Update Fields']] },
+      { t: 'Bảng', big: [['TABLE', 'Table']], sm: [['TABLEDIT', 'Edit Table'], ['TABLESTYLE', 'Table Style'], ['FIELD', 'Field'], ['UPDATEFIELD', 'Update Fields'], ['DATALINK', 'Data Link'], ['DATALINKUPDATE', 'Update Link']] },
       { t: 'Đường dẫn', big: [['MLEADER', 'Multileader']], sm: [['LEADER', 'Leader'], ['MLEADEREDIT', 'Edit Leaders'], ['MLEADERALIGN', 'Align'], ['MLEADERCOLLECT', 'Collect'], ['DIMBREAK', 'Break'], ['MLEADERSTYLE', 'Leader Style']] },
       { t: 'Kích thước', big: [['DIMLINEAR', 'Linear']], sm: [['DIMALIGNED', 'Aligned'], ['DIMANGULAR', 'Angular'], ['DIMRADIUS', 'Radius'], ['DIMDIAMETER', 'Diameter'], ['DIMSTYLE', 'Dim Style'], ['DIMTEDIT', 'Text Edit'], ['DIMBREAK', 'Break'], ['DIMOVERRIDE', 'Override']] },
       { t: 'Dung sai', big: [['TOLERANCE', 'GD&T']], sm: [['DIMTOL', 'Dung sai KT'], ['ISOFIT', 'Lắp ghép ISO'], ['STACKUP', 'Chuỗi KT']] },
@@ -216,6 +222,7 @@
     ],
     view: [
       { t: 'Thu phóng', big: [['ZOOMEXT', 'Extents'], ['ZOOMWIN', 'Window']], sm: [['ZOOMPREV', 'Previous'], ['REGEN', 'Regen']] },
+      { t: 'Hệ toạ độ', big: [['UCS', 'UCS']], sm: [['UCSMAN', 'Named UCS']] },
       { t: 'Khung nhìn', big: [['INSERTVIEW', 'Insert View'], ['MVIEW', 'Khung nhìn']], sm: [['VPLOCK', 'Khoá KN'], ['VPSCALE', 'Tỉ lệ KN'], ['VPFULL', 'Mở rộng KN'], ['MSPACE', 'Sửa trong KN'], ['VPCLIP', 'Cắt KN'], ['VPLAYER', 'Layer KN'], ['VPROTATE', 'Xoay KN']] },
       { t: 'Bảng', big: [['PROPERTIES', 'Properties'], ['LAYER', 'Layers']], sm: [['OSNAP', 'Osnap'], ['FILL', 'Phần tô'], ['SPLFRAME', 'Khung spline'], ['WEBGL', 'Vẽ GPU'], ['HELP', 'Lệnh']] },
     ],
@@ -687,6 +694,7 @@
         case 'point': num('X', () => e.p.x, (v) => { e.p.x = v; }); num('Y', () => e.p.y, (v) => { e.p.y = v; }); break;
         case 'insert': {
           const blk = d.blocks[String(e.name).toUpperCase()];
+          if (e.tb && CAD.TblEdit.is(e, d)) { const TE = CAD.TblEdit, ks = h('select', { 'data-noi18n': true }, ...TE.styles(d).map((n) => h('option', { value: n }, n))); ks.value = TE.styles(d).find((n) => 'T:' + n.toUpperCase() === String(e.tb.s).toUpperCase()) || ''; ks.addEventListener('change', () => { app.commit('PROPS', () => TE.restyle(d, e, ks.value)); this.refreshAll(); }); row('Kiểu bảng', ks); }
           row('Tên khối', h('input', { value: e.name, readonly: true }));
           { // khung tên mẫu riêng (TBSAVE) đặt trong layout: đổi sang kiểu khác ngay tại đây
             const LY = CAD.Layout, Lo = d.space !== 'MODEL' && d.curLayout && d.curLayout(), ut = Lo && LY.userTB.find(Lo);

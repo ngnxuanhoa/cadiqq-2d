@@ -8,8 +8,9 @@
   const kind = (f) => { const i = at(f.g, 1); return i < 0 ? '' : String(f.g[i + 1]); }, code = (f) => { const i = at(f.g, 2); return i < 0 ? '' : String(f.g[i + 1]); };
   const rust = (...a) => (CAD.DWGRS && CAD.DWGRS.table(a.map((x) => String(x == null ? '' : x).replace(/\x1e/g, ' ')).join(RS), 1)) || '';
   const sum = (s) => { let n = 0; for (let i = 0; i < s.length; i++) n += s.charCodeAt(i) * (i + 1); return n; }; // dấu kiểm của AutoCAD: tổng mã ký tự nhân vị trí
-  /** Chữ (mã MTEXT) của trường theo giá trị đang lưu */
-  const show = (f) => { if (kind(f) === '_text') return code(f).replace(/%<\\_FldIdx (\d+)>%/g, (m, i) => (f.k && f.k[+i] ? show(f.k[+i]) : '####')); const i = at(f.g, 301); return i < 0 ? '' : String(f.g[i + 1]); };
+  const esc = (s) => String(s).replace(/[\\{}]/g, '\\$&');
+  /** Chữ (mã MTEXT) của trường theo giá trị đang lưu; raw: chữ thường của TEXT. Giá trị của biến (đường dẫn…) là chữ thường nên dấu \ phải viết gấp đôi; dấu { } thì AutoCAD để nguyên nên thành dấu nhóm */
+  const show = (f, raw) => { if (kind(f) === '_text') return code(f).replace(/%<\\_FldIdx (\d+)>%/g, (m, i) => (f.k && f.k[+i] ? show(f.k[+i], raw) : '####')); const i = at(f.g, 301), s = i < 0 ? '' : String(f.g[i + 1]); return raw || (kind(f) !== 'AcVar' && kind(f) !== 'AcSm') ? s : s.replace(/\\/g, '\\\\'); };
   const fmtOf = (c) => { const m = /\\f\s*"([^"]*)"\s*$/.exec(c); return m ? [c.slice(0, m.index).trim(), m[1]] : [c.trim(), '']; };
   /** Trường với giá trị mới: v = [loại, mã, giá trị…], t: chữ hiện ra */
   const put = (f, v, t, fmt) => {
@@ -21,14 +22,15 @@
   const hexDate = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDay(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(), 0].map(le).join('');
   const jd = (x) => new Date(Math.round((x - 2440587.5) * 864e5));
   const hv = (doc, n) => { const q = ((doc.keep && doc.keep.hv) || []).find((x) => x[0] === n); return q ? q[2] : undefined; };
+  const NONE = ['s', '']; // thuộc tính tệp để trống: AutoCAD hiện ----
   /** Giá trị của biến: [loại, giá trị] hoặc null (không biết, giữ nguyên) */
   function variable(doc, name) {
     const I = (doc.keep && doc.keep.info) || {}, n = U(name), s = (x) => (x == null ? null : ['s', String(x)]);
-    if (/^CUSTOMDP\./.test(n)) { const q = (I.cust || []).find((x) => 'CUSTOMDP.' + U(x[0]) === n); return q ? s(q[1]) : null; }
+    if (/^CUSTOMDP\./.test(n)) { const q = (I.cust || []).find((x) => 'CUSTOMDP.' + U(x[0]) === n); return q ? s(q[1]) || NONE : null; }
     switch (n) {
-      case 'FILENAME': return doc.filePath || doc.fileName ? s(doc.filePath || doc.fileName) : null; case 'DWGNAME': return doc.fileName ? s(doc.fileName) : null;
-      case 'TITLE': case 'SUBJECT': case 'AUTHOR': case 'KEYWORDS': case 'COMMENTS': return s(I[n.toLowerCase()] || null); case 'REVISIONNUMBER': return s(I.rev || null); case 'HYPERLINKBASE': return s(I.link || null);
-      case 'DATE': return ['d', CAD.Field.now()]; case 'CREATEDATE': { const t = +hv(doc, 'TDUCREATE'); return t > 0 ? ['d', jd(t)] : null; }
+      case 'FILENAME': return doc.filePath || doc.fileName ? s(doc.filePath || doc.fileName) : NONE; case 'DWGNAME': return doc.fileName ? s(doc.fileName) : null;
+      case 'TITLE': case 'SUBJECT': case 'AUTHOR': case 'KEYWORDS': case 'COMMENTS': return s(I[n.toLowerCase()] || null) || NONE; case 'REVISIONNUMBER': return s(I.rev || null) || NONE; case 'HYPERLINKBASE': return s(I.link || null) || NONE;
+      case 'DATE': return ['d', CAD.Field.now()]; case 'CREATEDATE': { const t = +hv(doc, 'TDUCREATE'); return ['d', t > 0 ? jd(t) : CAD.Field.now()]; }
       case 'CTAB': return s(doc.space === 'MODEL' ? 'Model' : doc.space); case 'CLAYER': return s(doc.curLayer); case 'LTSCALE': return doc.ltscale > 0 ? ['n', doc.ltscale] : null; default: return null;
     }
   }
@@ -57,7 +59,7 @@
       let s = c.replace(/^\\AcExpr(?:\.\S+)?\s*/, '').replace(/%<\\_FldIdx (\d+)>%/g, (q, i) => `(${k[+i] ? CAD.DXF.mtextPlain(show(k[+i])) : '?'})`); const r = rust('x', s, fmt, lu, P, (cx.cells || []).join(US));
       if (r === '!') { cx.n = (cx.n || 0) + 1; return bad(f1); } if (!r) return fail(); const [t, x] = r.slice(1).split(RS), q = put(f1, [2, 140, +x], t, fmt); return same(q, f) ? f : q;
     }
-    if (!v) return fail(); let t, q;
+    if (!v) return fail(); let t, q; if (v === NONE) { q = put(f1, [4, 1, ''], '----', fmt); return same(q, f) ? f : q; }
     if (v[0] === 'n') { t = rust('n', v[1], fmt, lu, P); q = [2, 140, v[1]]; } else if (v[0] === 's') { t = rust('s', v[1], fmt); q = [4, 1, v[1]]; } else { const d = v[1]; t = rust('d', [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getDay()].join(), fmt); q = [8, 92, 16, 310, hexDate(d)]; }
     if (!t) return fail(); const r = put(f1, q, t.slice(1), fmt); return same(r, f) ? f : r;
   }
@@ -72,12 +74,38 @@
     for (const q of L) if (F[q.f.slice(2)] !== old[q.f.slice(2)]) { const h = q.f.slice(2); f[h] = F[h]; ops.push(['fld', q.r, q.c, q.f]); } return ops.length ? { ops, f } : null;
   }
   const table = (doc, e, cx) => { const q = e.tb.f && CAD.TblEdit.is(e, doc) ? calc(doc, e.tb, cx) : null; return !!q && CAD.TblEdit.edit(doc, e, q.ops, q.f); };
+  const sub = (n, v) => [6, n, ...v, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'];
+  /** Trường chưa tính. H: đối tượng trỏ tới */
+  const blank = (ty, c, fmt, H, ev, tail) => ({ g: [100, 'AcDbField', 1, ty, 2, c + (fmt ? ` \\f "${fmt}"` : ''), 90, 0, 97, H.length, ...H.flatMap((h) => [331, h]), 91, ev, 92, 0, 94, 59, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 4, 90, 4, 1, '', 94, 0, 300, fmt || '', 302, '####', 304, 'ACVALUE_END', 301, '####', 98, 4, ...tail] });
   CAD.Field = {
     show, kind, code, sum, evaluate, table, calc, now: () => new Date(),
     /** Chữ để sửa trong ô: công thức hiện dạng =…, trường khác hiện kết quả */
     source(f) { if (kind(f) === 'AcExpr') return '=' + fmtOf(code(f))[0].replace(/^\\AcExpr(?:\.\S+)?\s*/, '').replace(/^\((.*)\)$/, (m, a) => { let d = 0; for (const c of a) { if (c === '(') d++; else if (c === ')' && --d < 0) return m; } return a; }); return CAD.DXF.mtextPlain(show(f)); },
     /** Trường công thức mới, chưa tính */
     expr(s, fmt) { const F = fmt == null ? '%lu2%zs8' : fmt; return { g: [100, 'AcDbField', 1, 'AcExpr', 2, `\\AcExpr (${s.trim()})` + (F ? ` \\f "${F}"` : ''), 90, 0, 97, 0, 91, 0, 92, 0, 94, 59, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 4, 90, 2, 140, 0, 94, 0, 300, F, 302, '####', 304, 'ACVALUE_END', 301, '####', 98, 4, 93, 1, 6, 'ACAD_ROUNDTRIP_2008_FIELD_EVALOPTION', 93, 2, 90, 1, 91, 63, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'] }; },
+    esc,
+    /* ---------- Trường mới (lệnh FIELD) ---------- */
+    /** Biến: tên tệp, ngày, thuộc tính tệp… */
+    newVar: (name, fmt) => blank('AcVar', `\\AcVar ${name}`, fmt, [], name === 'Date' ? 32 : 63, [93, 1, ...sub('Variable', [93, 0, 90, 4, 1, name])]),
+    /** Đặc tính của đối tượng có số id; doc.keep.xh ghi khoá → đối tượng */
+    newProp(doc, id, name, fmt) {
+      const X = Object.assign({}, doc.keep && doc.keep.xh); let k = Object.keys(X).find((h) => X[h][0] === 'e' && X[h][1] === id); if (!k) { let n = 1; while (X['Z' + n]) n++; k = 'Z' + n; X[k] = ['e', id]; doc.keep = Object.assign({}, doc.keep, { xh: X }); }
+      return blank('AcObjProp', `\\AcObjProp Object(%<\\_ObjIdx 0>%).${name}`, fmt, ['e:' + k], 63, [93, 2, ...sub('ObjectPropertyId', [93, 2, 90, 64, 330, 'e:' + k]), ...sub('ObjectPropertyName', [93, 2, 90, 4, 1, name])]);
+    },
+    /** Trường gắn vào chữ: chữ đứng trước, sau; mt: MTEXT hay ô của bảng */
+    wrap(f, a, b, mt) { const q = (s) => (mt ? esc(s || '').replace(/\r?\n/g, '\\P') : String(s || '')), o = { g: [100, 'AcDbField', 1, '_text', 2, q(a) + '%<\\_FldIdx 0>%' + q(b), 90, 1, 97, 0, 91, 63, 92, 0, 94, mt ? 13 : 9, 95, 2, 96, 0, 300, '', 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END', 301, '', 98, 0, 93, 1, 6, 'ACFD_FIELDTEXT_CHECKSUM', 93, 2, 90, 2, 140, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'], k: [f] }; const g = o.g; g[at(g, 140) + 1] = sum(show(o)); return o; },
+    /** Trường theo lựa chọn của người dùng, đã tính. o = { k: 'var' | 'prop' | 'expr', name, id, s, fmt, a, b }; cx như evaluate */
+    from(doc, o, mt, cx) { const f = o.k === 'prop' ? CAD.Field.newProp(doc, o.id, o.name, o.fmt) : o.k === 'expr' ? CAD.Field.expr(String(o.s || '0'), o.fmt) : CAD.Field.newVar(o.name, o.fmt); return evaluate(doc, CAD.Field.wrap(f, o.a, o.b, mt), cx || {}); },
+    /** Chữ hiện ra của lựa chọn đó, không đổi bản vẽ */
+    preview(doc, o, cx) { const k = doc.keep; try { return CAD.DXF.mtextPlain(show(CAD.Field.from(doc, o, true, cx))); } finally { if (k) doc.keep = k; else delete doc.keep; } },
+    /** Chữ nhiều dòng mang trường (gọi trong commit khi thêm vào bản vẽ) */
+    textEnt(doc, p, h, o) { const f = CAD.Field.from(doc, o, true), s = show(f), e = CAD.Syms.applyText(doc, { type: 'text', p: { x: p.x, y: p.y }, h, rot: o.rot || 0, text: CAD.DXF.mtextPlain(s), va: 3 }); e.mt = { s, w: 0, h }; e.fld = { t: T.textOf(e), f }; return e; },
+    /** Biến dùng được: [tên, nhãn, loại: f tên tệp, s chữ, d ngày, n số] */
+    vars(doc) { const I = (doc.keep && doc.keep.info) || {}; return [['Filename', 'Tên tệp', 'f'], ['Date', 'Ngày hôm nay', 'd'], ['CreateDate', 'Ngày tạo bản vẽ', 'd'], ['Title', 'Tiêu đề bản vẽ', 's'], ['Subject', 'Chủ đề', 's'], ['Author', 'Tác giả', 's'], ['Keywords', 'Từ khoá', 's'], ['Comments', 'Ghi chú', 's'], ['RevisionNumber', 'Số hiệu sửa đổi', 's'], ['HyperlinkBase', 'Gốc liên kết', 's'], ['CTab', 'Tên layout', 's'], ['clayer', 'Layer hiện hành', 's'], ['ltscale', 'Tỉ lệ kiểu đường', 'n'], ...(I.cust || []).map((x) => ['CustomDP.' + x[0], x[0], 's'])]; },
+    /** Đặc tính dùng được của đối tượng: [tên, nhãn, loại] */
+    props(doc, e) { const P = { circle: 'Area Circumference Diameter Radius', arc: 'ArcLength Area Radius', line: 'Length', pline: 'Area Length', ellipse: 'Area', spline: 'Area', region: 'Area Perimeter', hatch: 'Area', text: 'TextString Height', insert: 'EffectiveName' }[e.type] || '', N = { Area: 'Diện tích', Circumference: 'Chu vi', Perimeter: 'Chu vi', Diameter: 'Đường kính', Radius: 'Bán kính', ArcLength: 'Chiều dài cung', Length: 'Chiều dài', TextString: 'Nội dung chữ', Height: 'Chiều cao chữ', EffectiveName: 'Tên khối', Layer: 'Layer', Linetype: 'Kiểu đường' }; return [...P.split(' ').filter(Boolean), 'Layer', 'Linetype'].map((n) => [n, N[n], prop(doc, e, n)]).filter((x) => x[2]).map(([a, b, v]) => [a, b, v[0]]); },
+    /** Định dạng số: o = { pr: số chữ số thập phân ('' = theo bản vẽ), th: tách hàng nghìn, k: hệ số nhân, a, b: chữ trước, sau } */
+    numFmt: (o) => '%lu2' + (o.pr === '' || o.pr == null ? '' : '%pr' + o.pr) + (o.a || o.b ? `%ps[${String(o.a || '').replace(/[\[\],"]/g, '')},${String(o.b || '').replace(/[\[\],"]/g, '')}]` : '') + (o.th ? '%th44' : '') + (o.k > 0 && o.k !== 1 ? `%ct8[${o.k}]` : ''),
     /** Trường của bảng sau khi chèn, xoá hàng, cột: đổi địa chỉ ô trong công thức */
     shift(F, ops) {
       const L = []; for (const a of ops) if (a[0] === 'insr' || a[0] === 'insc') L.push([a[0][3], a[1], Math.max(1, +a[2] || 1)]); else if (a[0] === 'delr' || a[0] === 'delc') L.push([a[0][3], a[1], -(a[2] - a[1] + 1)]); if (!L.length) return F;
@@ -88,7 +116,7 @@
     /** Cập nhật mọi trường của đối tượng (gọi trong commit): true khi có đổi */
     update(doc, e, cx) {
       let ch = false; const touch = () => { if (!ch && doc.touch) doc.touch(e); ch = true; };
-      if (e.fld && e.fld.t === T.textOf(e)) { const f = evaluate(doc, e.fld.f, cx); if (f !== e.fld.f) { touch(); const s = show(f); if (e.type === 'attdef') e.def = s; else if (e.mt) { e.mt = Object.assign({}, e.mt, { s }); e.text = CAD.DXF.mtextPlain(s); } else e.text = s; e.fld = { t: T.textOf(e), f }; } }
+      if (e.fld && e.fld.t === T.textOf(e)) { const f = evaluate(doc, e.fld.f, cx); if (f !== e.fld.f) { touch(); const s = show(f, !e.mt); if (e.type === 'attdef') e.def = s; else if (e.mt) { e.mt = Object.assign({}, e.mt, { s }); e.text = CAD.DXF.mtextPlain(s); } else e.text = s; e.fld = { t: T.textOf(e), f }; } }
       if (e.af) { const A = {}, V = {}; for (const [k, q] of Object.entries(e.af)) { const x = CAD.Blocks.attribs(e, doc).find(({ a }) => U(a.tag) === k); A[k] = q; if (!x || T.textOf(x.t) !== q.t) continue; const f = evaluate(doc, q.f, cx); if (f !== q.f) V[k] = [x.a.tag, f]; }
         if (Object.keys(V).length) { touch(); e.atts = Object.assign({}, e.atts); for (const [tag, f] of Object.values(V)) { const key = Object.keys(e.atts).find((z) => U(z) === U(tag)) || tag; e.atts[key] = CAD.DXF.mtextPlain(show(f)); } for (const k of Object.keys(V)) { const x = CAD.Blocks.attribs(e, doc).find(({ a }) => U(a.tag) === k); A[k] = { t: T.textOf(x.t), f: V[k][1] }; } e.af = A; } }
       if (e.tb && e.tb.f && table(doc, e, cx)) ch = true; return ch;

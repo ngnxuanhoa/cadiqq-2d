@@ -171,7 +171,7 @@ fn field<I: Io>(d: &mut I) {
 }
 
 /* ---------- đọc ---------- */
-pub(crate) struct Rd<'a, 'b> { pub r: &'b mut Bits<'a>, pub hs: &'b mut dyn FnMut() -> f64, pub g: Vec<Val>, pub ver: u32, pub bad: bool }
+pub(crate) struct Rd<'a, 'b> { pub r: &'b mut Bits<'a>, pub hs: &'b mut dyn FnMut() -> f64, pub g: Vec<Val>, pub ver: u32, pub bad: bool, pub four: Option<Str> }
 impl Rd<'_, '_> { fn push(&mut self, c: i32, v: Val) { self.g.push(Val::N(c as f64)); self.g.push(v); } }
 impl Io for Rd<'_, '_> {
     fn v(&self) -> u32 { self.ver }
@@ -188,8 +188,8 @@ impl Io for Rd<'_, '_> {
     }
     fn l(&mut self, c: i32, s: &str) { if !s.is_empty() { self.push(c, Val::L(s.to_string())); } }
     fn only(&mut self, c: i32, x: f64) -> i32 { self.push(c, Val::N(x)); x as i32 }
-    fn tail(&mut self) { self.push(94, Val::N(0.0)); for c in [300, 302] { self.push(c, Val::S(Str::A(Vec::new()))); } self.l(304, "ACVALUE_END"); }
-    fn four(&mut self) { self.r.t(); }
+    fn tail(&mut self) { self.push(94, Val::N(0.0)); let f = self.four.take().unwrap_or(Str::A(Vec::new())); self.push(300, Val::S(f)); self.push(302, Val::S(Str::A(Vec::new()))); self.l(304, "ACVALUE_END"); }
+    fn four(&mut self) { self.four = Some(self.r.t()); }
     fn none(&mut self, _t: i32) {}
     fn extra(&mut self, c: i32) -> bool { let v = self.r.bl(); self.push(c, Val::N((v & !8) as f64)); v & 8 != 0 }
     fn linked(&mut self) -> bool { let v = self.r.bl() != 0; self.push(92, Val::N(v as i32 as f64)); v }
@@ -210,7 +210,7 @@ impl Io for Rd<'_, '_> {
     fn ok(&self) -> bool { !self.bad && self.r.pos <= self.r.lim }
 }
 pub(crate) fn decode(r: &mut Bits, hs: &mut dyn FnMut() -> f64, ty: &str, ver: u32) -> Option<Vec<Val>> {
-    let end = r.data_end(); let mut d = Rd { r, hs, g: Vec::new(), ver, bad: false };
+    let end = r.data_end(); let mut d = Rd { r, hs, g: Vec::new(), ver, bad: false, four: None };
     match ty { "FIELD" => field(&mut d), "TABLECONTENT" => content(&mut d), "CELLSTYLEMAP" => style_map(&mut d), "DATALINK" => datalink(&mut d), "ACAD_TABLE" => if ver >= 24 { new_table(&mut d) } else { old_table(&mut d) }, "TABLESTYLE" => if ver >= 24 { new_style(&mut d) } else { old_style(&mut d) }, _ => return None }
     if d.bad || d.r.pos > end { return None; } // đọc lệch: coi như không có
     Some(d.g)
@@ -218,7 +218,7 @@ pub(crate) fn decode(r: &mut Bits, hs: &mut dyn FnMut() -> f64, ty: &str, ver: u
 
 /* ---------- từ cặp mã (DXF, bộ ghi của CADIQQ) ---------- */
 /// Đọc lần lượt các cặp mã theo đúng cấu trúc; có `w` thì ghi ra bit của DWG, không thì chép lại thành cặp mã chuẩn
-pub(crate) struct Cu<'p> { pub p: &'p [(i32, V)], pub i: usize, pub o: Vec<(i32, V)>, pub w: Option<(&'p mut BW, &'p mut BW)>, pub ver: u32, pub bad: bool, pub lean: bool }
+pub(crate) struct Cu<'p> { pub p: &'p [(i32, V)], pub i: usize, pub o: Vec<(i32, V)>, pub w: Option<(&'p mut BW, &'p mut BW)>, pub ver: u32, pub bad: bool, pub lean: bool, pub four: String }
 impl<'p> Cu<'p> {
     fn nx(&mut self, c: i32) -> Option<&'p V> { let p = self.p; match p.get(self.i) { Some(x) if x.0 == c => { self.i += 1; Some(&x.1) } _ => { self.bad = true; None } } }
     fn num(&mut self, c: i32) -> f64 { let x = self.nx(c).map_or(0.0, pf); let x = if x.is_finite() { x } else { 0.0 }; if self.w.is_none() { self.o.push((c, V::N(x))); } x }
@@ -245,9 +245,14 @@ impl Io for Cu<'_> {
     fn only(&mut self, c: i32, x: f64) -> i32 { let x = if self.peek() == c { pf(&self.p[self.i].1) } else { x }; if self.peek() == c { self.i += 1; } if self.w.is_none() && !self.lean { self.o.push((c, V::N(x))); } x as i32 }
     fn tail(&mut self) {
         if self.peek() == 94 { let a = self.i; self.i = (a + 4).min(self.p.len()); if self.p.get(a + 3).map_or(-1, |x| x.0) != 304 { self.bad = true; } if self.w.is_none() && !self.lean { self.o.extend_from_slice(&self.p[a..self.i]); } }
-        else if !self.lean { self.o.extend([(94, V::N(0.0)), (300, V::S(String::new())), (302, V::S(String::new())), (304, V::S("ACVALUE_END".into()))]); }
+        else if !self.lean { let f = std::mem::take(&mut self.four); self.o.extend([(94, V::N(0.0)), (300, V::S(f)), (302, V::S(String::new())), (304, V::S("ACVALUE_END".into()))]); }
     }
-    fn four(&mut self) { if self.peek() == 4 { self.i += 1; } if let Some((d, _)) = &mut self.w { d.t(""); } else if self.lean { self.o.push((4, V::S(String::new()))); } }
+    /// Mã 4: định dạng của giá trị ở bản trước 2007 (từ 2007 nằm ở mã 300 trong giá trị)
+    fn four(&mut self) {
+        let mut f = if self.peek() == 4 { self.s(4) } else { String::new() };
+        if let Some(k) = self.p[self.i..].iter().position(|x| x.0 == 7 && vstr(&x.1) == "ACFD_FIELD_VALUE") { if let Some(x) = self.p[self.i + k..].iter().take_while(|x| x.0 != 304 && x.0 != 301).find(|x| x.0 == 300) { let s = vstr(&x.1); if !s.is_empty() { f = s; } } }
+        if let Some((d, _)) = &mut self.w { d.t(&f); } else if self.lean { self.o.push((4, V::S(f))); } else { self.four = f; }
+    }
     fn none(&mut self, t: i32) { if let Some((d, h)) = &mut self.w { match t { 2 => d.bd(0.0), 64 => h.h(4, 0), _ => d.bl(0) } } else if self.lean { self.o.push(match t { 0 | 1 => (91, V::N(0.0)), 2 => (140, V::N(0.0)), 64 => (330, V::S("0".into())), 4 | 512 => (1, V::S(String::new())), _ => (92, V::N(0.0)) }); } }
     fn extra(&mut self, c: i32) -> bool {
         let v = ti32(self.num(c)) & !8; let k = self.p[self.i.min(self.p.len())..].windows(3).any(|x| x[0].0 == 305 && x[2].0 == 90 && pf(&x[2].1) > 0.0);
@@ -290,22 +295,22 @@ pub(crate) fn turn(p: &[(i32, V)], dxf: bool) -> Option<Vec<(i32, V)>> {
 /// Chuẩn hoá các cặp mã của DXF; handle thành MARK + loại + số. p bắt đầu từ mã 100 của lớp
 pub(crate) fn norm(ty: &str, p: &[(i32, V)]) -> Option<Vec<(i32, V)>> {
     let p = join(p); let p = if ty == "FIELD" { turn(&p, true)? } else { p };
-    let mut c = Cu { p: &p, i: 0, o: Vec::new(), w: None, ver: 15, bad: false, lean: false };
+    let mut c = Cu { p: &p, i: 0, o: Vec::new(), w: None, ver: 15, bad: false, lean: false, four: String::new() };
     match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), "CELLSTYLEMAP" => style_map(&mut c), "DATALINK" => datalink(&mut c), _ => return None }
     if c.bad { None } else { Some(c.o) }
 }
 /// Ghi cặp mã (handle là số thập lục phân) ra bit; false: cặp mã không đúng cấu trúc
 pub(crate) fn encode(ty: &str, p: &[(i32, V)], ver: u32, d: &mut BW, h: &mut BW) -> bool {
     let q = if ty == "FIELD" { match turn(p, true) { Some(q) => q, None => return false } } else { p.to_vec() };
-    let mut c = Cu { p: &q, i: 0, o: Vec::new(), w: Some((d, h)), ver, bad: false, lean: false };
+    let mut c = Cu { p: &q, i: 0, o: Vec::new(), w: Some((d, h)), ver, bad: false, lean: false, four: String::new() };
     match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), "CELLSTYLEMAP" => style_map(&mut c), "DATALINK" => datalink(&mut c), "TABLESTYLE" => if ver >= 24 { new_style(&mut c) } else { old_style(&mut c) }, _ => return false }
     !c.bad
 }
 /// Cặp mã của DXF trước 2007 (giá trị chỉ còn kiểu và nội dung)
 pub(crate) fn lean(ty: &str, p: &[(i32, V)]) -> Option<Vec<(i32, V)>> {
-    let p = if ty == "FIELD" { turn(p, true)? } else { p.to_vec() }; let mut c = Cu { p: &p, i: 0, o: Vec::new(), w: None, ver: 15, bad: false, lean: true };
+    let p = if ty == "FIELD" { turn(p, true)? } else { p.to_vec() }; let mut c = Cu { p: &p, i: 0, o: Vec::new(), w: None, ver: 15, bad: false, lean: true, four: String::new() };
     match ty { "FIELD" => field(&mut c), "TABLECONTENT" => content(&mut c), "DATALINK" => datalink(&mut c), _ => return None } if c.bad { return None; } if ty == "FIELD" { turn(&c.o, false) } else { Some(c.o) }
 }
 /// Giá trị có kiểu đứng riêng (ô của bảng dạng cũ)
-pub(crate) fn encode_value(p: &[(i32, V)], ver: u32, d: &mut BW, h: &mut BW) -> bool { let mut c = Cu { p, i: 0, o: Vec::new(), w: Some((d, h)), ver, bad: false, lean: false }; value(&mut c); !c.bad }
+pub(crate) fn encode_value(p: &[(i32, V)], ver: u32, d: &mut BW, h: &mut BW) -> bool { let mut c = Cu { p, i: 0, o: Vec::new(), w: Some((d, h)), ver, bad: false, lean: false, four: String::new() }; value(&mut c); !c.bad }
 

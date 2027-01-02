@@ -367,3 +367,6 @@ body.pvOpen #titlebar button { pointer-events: none; opacity: .45; }
 .tbGrid td.on { background: rgba(74, 163, 255, .28); }
 .tbGrid textarea { width: 100%; min-width: 60px; box-sizing: border-box; resize: vertical; font: inherit; text-align: inherit; }
 .tbNote:empty { display: none; }
+.fdOut { min-height: 34px; padding: 6px 8px; margin: 4px 0 8px; border: 1px solid var(--line); background: #1c2129; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tsBox { width: min(640px, 88vw); }
+.tsView { background: #1c2129; padding: 8px; border: 1px solid var(--line); margin: 4px 0 8px; }

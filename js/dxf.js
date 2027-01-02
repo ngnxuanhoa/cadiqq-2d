@@ -1809,7 +1809,7 @@
     if (r12N) r12Restore(doc, r12N);
     E.Arrows.solidify(doc); sortEnts(doc, r, hmap); loadSyms(doc, r, hmap); dimSizes(doc, r.blockRecords); loadBreaks(doc, r, hmap); joinCols(doc, ctx); linkLeaders(doc, ctx);
     if (nCons) try { loadCons(doc, r, hmap, consVid, consKid); } catch (err) { console.warn('ràng buộc hình học:', err); }
-    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh) || (XJ && XJ.of.has(hh))) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, ihm.size ? { get: (h) => hmap.get(h) || ihm.get(h) } : hmap, layerByH, r.blockRecords); } if (TB) CAD.Tbl.done(TB, doc); if (XJ) CAD.Keep.xkdone(doc, XJ, r);
+    doc.rebuildIndex(); if (FX) { for (const [hh, n] of Object.entries(r.blockRecords || {})) if (FX.of(hh) || (XJ && XJ.of.has(hh))) fx(hh, doc.blocks[n]); CAD.Keep.xrefs(doc, FX, ihm.size ? { get: (h) => hmap.get(h) || ihm.get(h) } : hmap, layerByH, r.blockRecords); } if (TB) { CAD.Tbl.done(TB, doc); const c = (r.header || {}).$CTABLESTYLE, n = c && String(c[1] || '').trim().toUpperCase(), q = n && ((doc.keep && doc.keep.tbs) || []).find((x) => String(x.n).toUpperCase() === n); if (q) doc.keep.ctbs = q.n; } /* kiểu bảng hiện hành */ if (XJ) CAD.Keep.xkdone(doc, XJ, r);
     CAD.Keep.Inv.put(doc, doc, invM); for (const o of [...doc.layouts, ...Object.values(doc.blocks)]) if (o._ivl) { const L = o._ivl; delete o._ivl; CAD.Keep.Inv.put(doc, o, L); }
     // Xoá khối vô danh không còn dùng (vd. khối *X của mặt cắt đã khôi phục)
     const used = CAD.Blocks.keepNames(doc);

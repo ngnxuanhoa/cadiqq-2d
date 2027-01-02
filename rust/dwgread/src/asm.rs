@@ -1121,7 +1121,7 @@ pub fn assemble(objs: Vec<(f64, Obj)>, header: Option<&[u8]>, info: Option<&[u8]
     if inf.is_empty() && ver <= R2004 { if let Some(g) = misc.iter().copied().find_map(|(_, o)| { if gtype(o) != "XRECORD" { return None; } let Some(Val::Bytes(b)) = gv(o, K::data) else { return None }; if b.len() < 20 || !b[..b.len().min(24)].windows(8).any(|w| w == b"DWGPROPS") { return None; } Some(xrec_g(b, ver, cp)) }) {
         let g: Vec<(i32, U16)> = g.into_iter().filter_map(|(c, v)| if let GV::S(s) = v { Some((c, s)) } else { None }).collect(); inf = crate::mat::props(&g); } }
     if let Some(f) = misc.iter().copied().find_map(|(_, o)| if gtype(o) == "WIPEOUTVARIABLES" { gn(o, K::flags).filter(|v| v.is_finite()) } else { None }) { hd.push(("$WIPEOUTFRAME", vec![("70", GV::N(f))])); }
-    for (nm0, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH"), ("PDFFRAME", "$PDFFRAME")] { // biến lưu theo bản vẽ: AcDbVariableDictionary → DICTIONARYVAR
+    for (nm0, hn) in [("CMLEADERSTYLE", "$CMLEADERSTYLE"), ("CTABLESTYLE", "$CTABLESTYLE"), ("HPORIGIN", "$HPORIGIN"), ("MIRRHATCH", "$MIRRHATCH"), ("PDFFRAME", "$PDFFRAME")] { // biến lưu theo bản vẽ: AcDbVariableDictionary → DICTIONARYVAR
         if let Some(x) = misc.iter().copied().find_map(|(_, o)| {
             if gtype(o) != "DICTIONARY" { return None; } let (nm, it) = (garr(o, K::names)?, garr(o, K::items)?);
             nm.iter().zip(it.iter()).find_map(|(a, b)| match (a, b) { (Val::S(t), Val::N(x)) if is_name(t, nm0, cp) => Some(*x), _ => None })

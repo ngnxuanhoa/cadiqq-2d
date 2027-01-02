@@ -125,6 +125,7 @@
     const stH = new Map(), sty = (s) => { const k = U(String(s).slice(2)); return stH.get(k) || stH.get('STANDARD') || [...stH.values()][0]; };
     /** Kiểu bảng: cấp handle trước khi ghi bảng */
     const styles = (L, need) => { const A = (L || []).slice(); if (need && !A.some((q) => U(q.n) === 'STANDARD')) A.unshift({ n: 'Standard', o: std() }); for (const q of A) if (!stH.has(U(q.n))) stH.set(U(q.n), H()); return A; };
+    const redo = []; // bảng có nội dung đời mới ghi riêng: phải liệt kê ở ACDB_RECOMPOSE_DATA thì AutoCAD mới đọc (không thì dựng lại từ phần đời cũ, mất liên kết Excel, định dạng trường)
     const sep = x.dwg && x.era >= 24; // DWG từ 2010: nội dung nằm ngay trong bảng, kiểu ô nằm ngay trong kiểu bảng
     /** Mã trước 2010 / 2007 không có (bộ ghi DXF đời cũ bỏ ở Rust) */
     const writeStyles = (A, dict) => {
@@ -141,9 +142,10 @@
       const t = e.tb, F = t.f || {}, of = new Map(), cf = new Map(), used = new Set(), sg = (q) => JSON.stringify([q.g, q.k || 0]), lo = (q) => { const v = [0, 0, 0]; for (let i = 0; i < q.g.length; i += 2) { const c = q.g[i]; if (c === 301) v[2] = q.g[i + 1]; else if ((c === 1 || c === 2) && !v[c - 1]) v[c - 1] = q.g[i + 1]; } return JSON.stringify([v, (q.k || []).map(lo)]); }; // lo: cùng mã và giá trị, khác phần phụ (AutoCAD ghi bản trong TABLECONTENT thiếu dấu kiểm)
       const use = (g, m, own, share) => { for (let i = 0; i < g.length; i += 2) { const s = g[i + 1]; if (!isH(g[i]) || typeof s !== 'string' || !s.startsWith('f:')) continue; const k = s.slice(2), q = F[k]; if (!q || m.has(k)) continue; const y = share && (L.find((p) => !used.has(p) && p.q === sg(q)) || (sep && L.find((p) => !used.has(p) && p.l === lo(q)))); if (y) { used.add(y); m.set(k, y.h); } else m.set(k, field(q, own)); } };
       const M = pre.get(br) || new Map(), L = []; if (t.f) for (const q of ents) if (q.fld && q.fld.t === textOf(q) && refOk(q.fld.f)) { let h = M.get(q.fld); if (!h) { h = H(); M.set(q.fld, h); } L.push({ q: sg(q.fld.f), l: sep && lo(q.fld.f), h }); } if (M.size) pre.set(br, M);
-      if (t.c) for (let i = 0; i < t.c.length; i += 2) if (t.c[i] === 340 && /^d:/.test(t.c[i + 1])) { const k = U(t.c[i + 1].slice(2)); if (!lkT.has(k)) lkT.set(k, []); if (!lkT.get(k).includes(ih)) lkT.get(k).push(ih); }
+      const ch = t.c && !sep ? H() : null; if (ch) redo.push(ih); const lkOf = ch ? [ch, ih] : [ih]; // như AutoCAD: liên kết trỏ ngược về cả nội dung bảng, thiếu thì AutoCAD bỏ liên kết của ô
+      if (t.c) for (let i = 0; i < t.c.length; i += 2) if (t.c[i] === 340 && /^d:/.test(t.c[i + 1])) { const k = U(t.c[i + 1].slice(2)); if (!lkT.has(k)) lkT.set(k, []); for (const y of lkOf) if (!lkT.get(k).includes(y)) lkT.get(k).push(y); }
       if (sep) use(t.c || t.o, cf, ih, true); else use(t.o, of, ih, true); note('ACAD_TABLE'); /* dùng chung trường với chữ trong khối *T như AutoCAD */ w(100, 'AcDbTable'); if (!x.dwg) wi(280, 0); w(342, sty(t.s)); w(343, br); w(11, Math.cos(rot)); w(21, Math.sin(rot)); w(31, 0); put(t.o, 't', sep ? cf : of);
-      if (!t.c) return; if (sep) { put(t.c, 'c', cf); return; } const ch = H(); use(t.c, cf, ch);
+      if (!t.c) return; if (sep) { put(t.c, 'c', cf); return; } use(t.c, cf, ch);
       const nr = t.o[3], xr = H(); note('TABLECONTENT'); x.later(() => {
         fm('XDICT', P.xh, ih, [['ACAD_XREC_ROUNDTRIP', xr]]); fm('XREC', xr, P.xh); w(102, 'ACAD_ROUNDTRIP_2008_TABLE_ENTITY'); w(360, ch); wi(70, 2); wi(90, 1); w(10, 0); w(20, 0); w(30, 0); wi(90, 0); wi(90, nr - 1);
         w(0, 'TABLECONTENT'); w(5, ch); w(330, xr); put(t.c, 'c', cf);
@@ -152,7 +154,7 @@
     /** FIELDLIST: mọi trường của bản vẽ */
     const list = (h, dict) => { note('FIELDLIST'); w(0, 'FIELDLIST'); w(5, h); w(102, '{ACAD_REACTORS'); w(330, dict); w(102, '}'); w(330, dict); w(100, 'AcDbIdSet'); wi(90, all.length); for (const f of all) w(330, f); w(100, 'AcDbFieldList'); };
     const CPP = { TABLESTYLE: ['AcDbTableStyle', 4095], CELLSTYLEMAP: ['AcDbCellStyleMap', 1152], ACAD_TABLE: ['AcDbTable', 1025, 1], FIELD: ['AcDbField', 1152], FIELDLIST: ['AcDbFieldList', 1152], TABLECONTENT: ['AcDbTableContent', 1152], DATALINK: ['AcDbDataLink', 1152] };
-    return { text, styles, writeStyles, links, lkH, writeLinks, plan, table, list, sty, stH, any: () => all.length, classes: () => Object.keys(CPP).filter((n) => cnt[n]).map((n) => [n, CPP[n][0], 'ObjectDBX Classes', CPP[n][1], cnt[n], CPP[n][2] || 0]) };
+    return { recompose: (A) => (sep ? [] : [...A.filter((q) => q.m).map((q) => stH.get(U(q.n))), ...redo]), text, styles, writeStyles, links, lkH, writeLinks, plan, table, list, sty, stH, any: () => all.length, classes: () => Object.keys(CPP).filter((n) => cnt[n]).map((n) => [n, CPP[n][0], 'ObjectDBX Classes', CPP[n][1], cnt[n], CPP[n][2] || 0]) };
   };
   CAD.Tbl = Tbl;
 })(globalThis.CAD = globalThis.CAD || {});
