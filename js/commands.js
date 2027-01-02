@@ -430,8 +430,39 @@
     if (canEdit(cad)) { cad.ui.mtextDialog({ e, isNew: true }); return; }
     const L = yield* askLines(); if (!L.length) return; cad.commit('MTEXT', () => d.add(CAD.MEdit.put(d, e, CAD.MEdit.fromPlain(L.join('\n'), CAD.MEdit.state0(CAD.MEdit.baseOf(e, d))), { w })));
   });
+  /* ================= BẢNG ================= */
+  const noTable = (cad, e) => { if (!e || !e.tb) { cad.print('Không phải bảng.', 'err'); return true; } if (cad.doc.isEditable && !cad.doc.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return true; } if (!CAD.TblEdit.is(e, cad.doc)) { cad.print('Khối hình của bảng đã bị sửa hoặc phóng, không sửa theo ô được nữa.', 'err'); return true; } return false; };
+  /** Hỏi từng ô ở dòng lệnh */
+  function* askCells(cad, e, first) {
+    const TE = CAD.TblEdit, d = cad.doc; let q = first || null;
+    for (;;) {
+      if (!q) { const p = yield P('Chọn ô cần sửa (Enter: xong)'); if (!isPt(p)) return; q = TE.at(d, e, p); if (!q || q.b) { cad.print(q ? 'Ô này chứa khối, không sửa chữ được.' : 'Điểm nằm ngoài bảng.', 'err'); q = null; continue; } }
+      const c = q, o = TE.textOf(c, e.tb.f), v = yield T('Nội dung ô (=… là công thức, \\P xuống dòng, một dấu chấm để xoá):', { def: o.t.replace(/\n/g, '\\P') }); q = null; if (v == null || v === o.t.replace(/\n/g, '\\P')) continue;
+      const s = TE.setOp(d, e, c.r, c.c, v === '.' ? '' : o.raw ? v : v.replace(/\\P/g, '\n'), o.raw); let good = false; cad.commit('TABLEDIT', () => { good = TE.edit(d, e, [s.op], s.f); }); if (!good) cad.print('Không sửa được ô này.', 'err');
+    }
+  }
+  def('TABLE', ['TB', 'BANG'], 'Tạo bảng: kiểu, số hàng, số cột, bề rộng cột', function* (cad) {
+    const TE = CAD.TblEdit, d = cad.doc, L = TE.styles(d); let o = Object.assign({ cols: 5, rows: 4, w: 0, lines: 1, title: true, head: true, h: 0 }, vars.table || {}); o.style = L.includes(o.style) ? o.style : TE.defStyle(d);
+    if (cad.tableGo) { o = cad.tableGo; cad.tableGo = null; } else if (canEdit(cad) && cad.ui.tableAsk) { cad.ui.tableAsk(o, (v) => { cad.tableGo = v; cad.runCommand('TABLE'); }); return; } else {
+      if (L.length > 1) { const s = yield T('Kiểu bảng:', { def: o.style }); const m = L.find((x) => x.toUpperCase() === String(s || '').trim().toUpperCase()); if (!m) { cad.print('Không có kiểu bảng này.', 'err'); return; } o.style = m; }
+      const c = yield D('Số cột', { def: o.cols }), r = typeof c === 'number' ? yield D('Số hàng dữ liệu', { def: o.rows }) : null; if (!(c >= 1 && c <= 500 && r >= 1 && r <= 5000)) { cad.print('Số hàng, số cột không hợp lệ.', 'err'); return; } o.cols = Math.round(c); o.rows = Math.round(r);
+      const w = yield D('Bề rộng cột', { def: o.w || TE.defWidth(d, o.style, o.h) }); if (!(w > 0)) return; o.w = w;
+    }
+    if (!(o.w > 0)) o.w = TE.defWidth(d, o.style, o.h); const q = TE.make(d, { x: 0, y: 0 }, o); if (!q) { cad.print('Không tạo được bảng.', 'err'); return; }
+    const p = yield P('Góc trên trái của bảng:', { preview: (c) => (isPt(c) ? q.R.ents.map((e) => ghost(E.transform(E.clone(e), M.translate(c.x, c.y)))) : []) }); if (!isPt(p)) return; vars.table = o;
+    let e = null; cad.commit('TABLE', () => { e = TE.add(d, p, o); }); if (!e) return; cad.print(CAD.t(`Đã tạo bảng ${q.R.J.rows.length} hàng, ${o.cols} cột.`), 'ok'); if (canEdit(cad) && cad.ui.tableDialog) cad.ui.tableDialog(e);
+  });
+  def('TABLEDIT', ['TABED', 'SUABANG'], 'Sửa bảng: chữ của ô, thêm, xoá hàng cột, gộp ô, căn lề', function* (cad) {
+    const r = yield ENT('Chọn bảng (nhấn vào ô cần sửa):', { filter: (x) => !!x.tb }); if (!r) return; const e = r.e && cad.doc.get(r.e.id); if (noTable(cad, e)) return; const q = r.pt ? CAD.TblEdit.at(cad.doc, e, r.pt) : null;
+    if (canEdit(cad) && cad.ui.tableDialog) { cad.ui.tableDialog(e, q); return; } yield* askCells(cad, e, q && !q.b ? q : null);
+  });
+  def('UPDATEFIELD', ['CAPNHATTRUONG'], 'Cập nhật trường tự động: tên tệp, ngày, thuộc tính tệp, số đo đối tượng, công thức trong bảng', function* (cad) {
+    const d = cad.doc, F = CAD.Field, ids = (yield S('Chọn đối tượng có trường (Enter: tất cả)')) || [], all = !ids.length; const L = (all ? [d.model, ...d.layouts.map((l) => l.ents)].flat() : ids.map((id) => d.get(id))).filter((e) => e && F.has(e) && (!d.isEditable || d.isEditable(e)));
+    if (!L.length) { cad.print('Không có trường tự động nào.'); return; } const cx = { n: 0 }; let n = 0; cad.commit('UPDATEFIELD', () => { for (const e of L) if (F.update(d, e, cx)) n++; });
+    cad.print(CAD.t(`Đã xem ${L.length} đối tượng có trường, cập nhật ${n}.`), 'ok'); if (cx.n) cad.print(CAD.t(`${cx.n} trường giữ nguyên hoặc báo #### vì thiếu dữ liệu hay CADIQQ chưa hỗ trợ loại đó.`));
+  });
   def('TEXTEDIT', ['ED', 'DDEDIT', 'MTEDIT'], 'Sửa nội dung và định dạng chữ', function* (cad) {
-    const d = cad.doc, r = yield ENT('Chọn chữ cần sửa:', { filter: (x) => x.type === 'text' || (x.type === 'mleader' && !!x.tx) }); const e = r && r.e && (r.e.type === 'text' || (r.e.type === 'mleader' && r.e.tx)) ? d.get(r.e.id) || r.e : null; if (!e) { if (r) cad.print('Không chọn được đối tượng phù hợp.', 'err'); return; }
+    const d = cad.doc, r = yield ENT('Chọn chữ cần sửa:', { filter: (x) => x.type === 'text' || !!x.tb || (x.type === 'mleader' && !!x.tx) }); if (r && r.e && r.e.tb) { const t = d.get(r.e.id); if (noTable(cad, t)) return; const q = r.pt ? CAD.TblEdit.at(d, t, r.pt) : null; if (canEdit(cad) && cad.ui.tableDialog) cad.ui.tableDialog(t, q); else yield* askCells(cad, t, q && !q.b ? q : null); return; } const e = r && r.e && (r.e.type === 'text' || (r.e.type === 'mleader' && r.e.tx)) ? d.get(r.e.id) || r.e : null; if (!e) { if (r) cad.print('Không chọn được đối tượng phù hợp.', 'err'); return; }
     if (d.isEditable && !d.isEditable(e)) { cad.print('Đối tượng nằm trên layer bị khoá.', 'err'); return; } if (canEdit(cad)) { if (e.type === 'mleader') cad.ui.mleaderText(e); else cad.ui.mtextDialog({ e }); return; }
     const L = yield* askLines('Nội dung mới (Enter trống: giữ nguyên):'); if (L.length) cad.commit('MTEDIT', () => { if (d.touch) d.touch(e); if (e.type === 'mleader') CAD.MLeader.setText(e, { text: L.join('\n') }); else e.text = L.join('\n'); });
   });

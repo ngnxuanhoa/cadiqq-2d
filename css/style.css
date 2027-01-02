@@ -351,3 +351,19 @@ body.pvOpen #titlebar button { pointer-events: none; opacity: .45; }
 .psNote { font-size: 11px; margin: 8px 0 0; }
 .psImp { max-height: 320px; overflow: auto; min-width: 380px; }
 @media (max-width: 760px) { .psGrid, .psTwo { grid-template-columns: 1fr; } }
+/* Bảng (TABLE, TABLEDIT) */
+.tbNew { width: min(420px, 82vw); }
+.tbChk { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.tbEdit { width: min(900px, 90vw); display: flex; flex-direction: column; gap: 8px; }
+.tbEdit .mtBar .btn { padding: 3px 8px; }
+.tbLab { display: inline-flex; gap: 5px; align-items: center; margin-right: 8px; }
+.tbWrap { max-height: 48vh; overflow: auto; border: 1px solid var(--line); background: #1c2129; outline: none; }
+.tbGrid { border-collapse: collapse; min-width: 100%; user-select: none; }
+.tbGrid th { position: sticky; top: 0; background: #2a313c; color: var(--muted); font-weight: normal; font-size: 11px; padding: 2px 6px; border: 1px solid var(--line); z-index: 1; }
+.tbGrid td { border: 1px solid #465061; padding: 3px 6px; height: 22px; white-space: pre-wrap; cursor: cell; }
+.tbGrid td.k0 { font-size: 14px; font-weight: 600; }
+.tbGrid td.k1 { font-weight: 600; }
+.tbGrid td.fld { color: #9fc4ff; }
+.tbGrid td.on { background: rgba(74, 163, 255, .28); }
+.tbGrid textarea { width: 100%; min-width: 60px; box-sizing: border-box; resize: vertical; font: inherit; text-align: inherit; }
+.tbNote:empty { display: none; }

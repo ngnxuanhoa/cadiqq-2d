@@ -715,6 +715,7 @@
         }
         if (!this.opt.dbl) return;
         const ent = this.pick(sx, sy);
+        if (ent && ent.tb && this.doc.isEditable(ent) && CAD.TblEdit.is(ent, this.doc)) { this.ui.tableDialog(ent, CAD.TblEdit.at(this.doc, ent, this.view.toWorld(sx, sy))); return; } // nhấp đúp bảng: sửa ô
         if (ent && ent.type === 'insert' && this.doc.isEditable(ent) && CAD.Blocks.attDefs(this.doc.blocks[String(ent.name).toUpperCase()]).some((a) => !a.constant)) { this.ui.attEditDialog(ent); return; } // nhấp đúp khối có thuộc tính: sửa giá trị
         if (ent && ent.type === 'mleader' && ent.tx && this.doc.isEditable(ent)) { this.ui.mleaderText(ent); return; }
         if (ent && ent.type === 'text' && this.doc.isEditable(ent)) { this.ui.mtextDialog({ e: ent }); return; } // nhấp đúp chữ: soạn nội dung

@@ -589,7 +589,7 @@
         if (k === 'b:') { const b = brByName.get(U(n)); return b ? b.h : '0'; } if (k === 'a:') { const b = doc.blocks[U(bn)], a = b && b.ents.find((q) => q.type === 'attdef' && U(q.tag) === U(n)); return a ? refOf(a) : '0'; }
         if (k === 'e:') { const t = XH[n]; if (!t) return '0'; if (t[0] === 'e') { const o = xhE.get(t[1]); return o ? refOf(o) : '0'; } return t[0] === 'l' ? layerH.get(U(t[1])) || '0' : (brByName.get(U(t[1])) || { h: '0' }).h; } return '0';
       } });
-    const tbsOut = TW.styles(doc.keep && doc.keep.tbs, [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.entries(doc.blocks).filter(([k]) => used.has(k)).map(([, b]) => b.ents || [])].some((L) => L.some((e) => e.tb))), tbUsed = new Set(), lksOut = TW.links(doc.keep && doc.keep.lks);
+    const tbsOut = TW.styles(doc.keep && doc.keep.tbs, [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.entries(doc.blocks).filter(([k]) => used.has(k)).map(([, b]) => b.ents || [])].some((L) => L.some((e) => e.tb))), tbUsed = new Set(), tbShare = () => (tbShare.s || (tbShare.s = CAD.Tbl.shared(doc))), lksOut = TW.links(doc.keep && doc.keep.lks);
     /** Ghi một chữ có trường: common(…) kèm từ điển mở rộng trỏ tới FIELD */
     const commonF = (q, type, e, owner, paper, lay) => { const r = q ? TW.text(q, e, owner) : null, hh = common(type, e, owner, paper, lay, r ? r[0] : undefined); if (r) r[1](hh); return hh; };
     const preH = new Map(), refH = new Map(), hatchIds = new Map(), hatchNat = new Map(), reactors = new Map();
@@ -999,7 +999,7 @@
           }
           if (e.tb && CAD.Tbl.intact(e, doc)) { // bảng của AutoCAD: bản chép thứ hai có khối *T riêng
             const P = TW.plan(e); if (P) {
-              if (tbUsed.has(U(bname))) { bname = anonName('*T'); anonQueue.push({ br: addBR(bname, { base: blk.base || { x: 0, y: 0 } }), ents: blk.ents }); } tbUsed.add(U(bname));
+              const rt = e.rot || 0; if (tbUsed.has(U(bname)) || (rt && (inBlk || tbShare().has(U(bname))))) { bname = anonName('*T'); anonQueue.push({ br: addBR(bname, { base: blk.base || { x: 0, y: 0 } }), ents: CAD.Tbl.turn(blk.ents, rt) }); } else if (rt) brByName.get(U(bname)).tbRot = rt; tbUsed.add(U(bname)); // AutoCAD để góc xoay của bảng ngay trong khối *T
               const ih = common('ACAD_TABLE', e, owner, paper, lay, P.xh); cur.op(O.INSERT); cur.num(0); cur.str(bname); cur.p3(e.p, zOf(e)); for (const v of [1, 1, 1, 0]) cur.num(v);
               TW.table(e, P, ih, brByName.get(U(bname)).h, e.rot || 0, blk.ents); break;
             }
@@ -1134,7 +1134,7 @@
       if (cq && !dp) { br.xdh = cq.xd; dynObjQ.push(() => emitCons(cq, br.h)); }
       if (dp) { curEntH = new Map(); curHide = hideOf(br.user); } else if (br.user.hid && br.user.hid.size) curHide = br.user.hid;
       for (const x of br.user.own || []) cstSet.add(x);
-      for (const e of br.user.ents) writeTagged(e, br.h, dp || (br.anon && br.btag));
+      for (const e of br.tbRot ? CAD.Tbl.turn(br.user.ents, br.tbRot) : br.user.ents) writeTagged(e, br.h, dp || (br.anon && br.btag));
       if (br.anon && br.btag && !br.user.own) { const L = cgU(br); if (L.length) { const h0 = curHide; curHide = new Set(L); for (const x of L) { cstSet.add(x); writeTagged(x, br.h, true); } curHide = h0; } }
       if (!br.anon && br.user.cg && br.user.cg.length) { const h0 = curHide; curHide = new Set(br.user.cg); for (const x of br.user.cg) { cstSet.add(x); writeTagged(x, br.h, dp); } curHide = h0; }
       if (!dp) curHide = null;

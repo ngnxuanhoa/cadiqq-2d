@@ -31,7 +31,7 @@ mod fitc;
 mod dynblk;
 mod mlead;
 mod tbl; // FIELD, bảng
-mod tbc; // bảng: dạng cũ ↔ dạng nội dung
+mod tbc; mod tbe; mod fle; // bảng: dạng cũ ↔ dạng nội dung; sửa, dàn bảng; tính trường
 mod xrk; // XRECORD của phần mềm khác
 mod mat; // vật liệu, kiểu hiển thị, thuộc tính tệp
 mod dxfw;
@@ -1938,6 +1938,10 @@ pub unsafe extern "C" fn dwg_write(kp: *const u8, vp: *const f64, n: usize, sp: 
     let lines = dwgw::tape(k, v, s16, sl);
     *std::ptr::addr_of_mut!(OUT) = dwgw::write(lines, &o); (*std::ptr::addr_of!(OUT)).len()
 }
+#[no_mangle]
+/// # Safety
+/// Chữ UTF-8 dài n ở p (do `alloc` cấp); kết quả UTF-8 ở `out_ptr`, `out_len`. k: 0 sửa, dàn bảng; 1 tính trường
+pub unsafe extern "C" fn table(p: *const u8, n: usize, k: u32) -> usize { let s = String::from_utf8_lossy(std::slice::from_raw_parts(p, n)); let o = if k == 0 { tbe::run(&s) } else { fle::run(&s) }; *std::ptr::addr_of_mut!(OUT) = o.into_bytes(); out_len() }
 #[no_mangle]
 pub extern "C" fn out_ptr() -> *const u8 { unsafe { (*std::ptr::addr_of!(OUT)).as_ptr() } }
 #[no_mangle]

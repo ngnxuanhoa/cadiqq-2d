@@ -160,7 +160,7 @@
     }
     if (!(Q.x1 > Q.x0)) { Q.x0 = o0; Q.x1 = o0 + 0.2 * H; }
     for (const C of cols) if (C.last) { Q.top = Math.max(Q.top, C.dy); Q.bottom = Math.min(Q.bottom, C.last.y + C.dy - 0.25 * C.last.st.h); }
-    const out = { T, L, x0: Q.x0, x1: Q.x1, top: Q.top, bottom: Q.bottom, n: lines.length, cols: cols.length }; if (col) out.brk = cols.map((C) => ({ x: C.ox, at: C.L[0] ? C.L[0].at : null })); // chỗ bắt đầu từng cột trong chuỗi
+    const out = { T, L, x0: Q.x0, x1: Q.x1, top: Q.top, bottom: Q.bottom, full: Math.max(...cols.map((C) => (C.last ? -C.last.y + C.last.desc : 0))), n: lines.length, cols: cols.length }; if (col) out.brk = cols.map((C) => ({ x: C.ox, at: C.L[0] ? C.L[0].at : null })); // chỗ bắt đầu từng cột trong chuỗi
     if (bg) { // nền che: khung chữ của từng cột nới ra mỗi bên (hệ số - 1) x cỡ chữ
       const g = Math.max(0, (bg.s > 0 ? bg.s : 1.5) - 1) * H, w = Math.max(W, W ? 0 : BW); out.bg = [];
       for (const C of cols) { const t = e.va === 3 ? 0 : e.va === 2 ? C.box / 2 : C.box, x1 = Math.max(C.ox + w, ...C.L.map((l) => C.ox + l.x1)); out.bg.push([C.ox - g, t - C.box - g, x1 + g, t + g]); }

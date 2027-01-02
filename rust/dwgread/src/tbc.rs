@@ -6,25 +6,25 @@ use crate::tbl::{color, encode, join, MARK};
 pub(crate) type P = Vec<(i32, V)>;
 /// Màu: số màu (256 theo layer, 0 theo khối, 257 không có), màu thật
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Col(f64, Option<f64>);
+pub(crate) struct Col(pub f64, pub Option<f64>);
 /// Viền một cạnh: nét đậm, hiện hay ẩn (1 = ẩn), màu
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
-struct Edge { lw: Option<i32>, hide: Option<i32>, col: Option<Col> }
+pub(crate) struct Edge { pub lw: Option<i32>, pub hide: Option<i32>, pub col: Option<Col> }
 #[derive(Clone, Debug)]
-struct Cell {
-    ty: i32, over: i32, merged: i32, fit: i32, w: i32, h: i32, rot: f64, fmt: bool, virt: i32, blk: String, fld: String, sc: f64, att: Vec<(String, String)>, txt: Option<String>,
-    align: Option<i32>, bg: Option<Col>, nobg: Option<i32>, tc: Option<Col>, sty: Option<String>, ht: Option<f64>, e: [Edge; 4], unit: i32, val: P,
+pub(crate) struct Cell {
+    pub ty: i32, pub over: i32, pub merged: i32, pub fit: i32, pub w: i32, pub h: i32, pub rot: f64, pub fmt: bool, pub virt: i32, pub blk: String, pub fld: String, pub sc: f64, pub att: Vec<(String, String)>, pub txt: Option<String>,
+    pub align: Option<i32>, pub bg: Option<Col>, pub nobg: Option<i32>, pub tc: Option<Col>, pub sty: Option<String>, pub ht: Option<f64>, pub e: [Edge; 4], pub unit: i32, pub val: P,
 }
 impl Default for Cell { fn default() -> Cell { Cell { ty: 1, over: 0, merged: 0, fit: 0, w: 1, h: 1, rot: 0.0, fmt: false, virt: 0, blk: "0".into(), fld: "0".into(), sc: 1.0, att: vec![], txt: None, align: None, bg: None, nobg: None, tc: None, sty: None, ht: None, e: [Edge::default(); 4], unit: 0, val: vec![] } } }
 /// flag: mã 90; cols, rows: bề rộng, chiều cao; title, head: ẩn hàng tiêu đề, hàng đầu cột; up: bảng chạy từ dưới lên; mh, mv: lề ngang, dọc của ô
 #[derive(Clone, Default, Debug)]
-pub(crate) struct Tab { flag: i32, pub dir: [f64; 3], cols: Vec<f64>, rows: Vec<f64>, pub style: String, title: Option<i32>, head: Option<i32>, up: Option<i32>, mh: Option<f64>, mv: Option<f64>, cells: Vec<Cell> }
+pub(crate) struct Tab { pub flag: i32, pub dir: [f64; 3], pub cols: Vec<f64>, pub rows: Vec<f64>, pub style: String, pub title: Option<i32>, pub head: Option<i32>, pub up: Option<i32>, pub mh: Option<f64>, pub mv: Option<f64>, pub cells: Vec<Cell> }
 /// Phần của kiểu bảng quyết định loại từng hàng
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Sty { pub up: bool, pub title: bool, pub head: bool }
 
-fn sv(s: &str) -> V { V::S(s.to_string()) }
-fn nv(x: i32) -> V { V::N(x as f64) }
+pub(crate) fn sv(s: &str) -> V { V::S(s.to_string()) }
+pub(crate) fn nv(x: i32) -> V { V::N(x as f64) }
 fn zero(h: &str) -> bool { let t = h.trim_start_matches(|c: char| !c.is_ascii_hexdigit()); h.is_empty() || (!h.contains(':') && (if h.starts_with(MARK) { &h[2.min(h.len())..] } else { t }).chars().all(|c| c == '0')) }
 /// Thứ tự cạnh trong `Cell.e`: trên, phải, dưới, trái → số mã DXF
 const EK: [i32; 4] = [5, 1, 2, 4];
@@ -90,14 +90,14 @@ pub(crate) fn from_old(p: &[(i32, V)], st: &Sty) -> Option<Tab> {
 }
 impl Tab {
     /// Loại hàng: 0 tiêu đề, 1 đầu cột, 2 dữ liệu
-    fn kind(&self, r: usize, st: &Sty) -> usize { let t = self.title.map_or(st.title, |x| x != 0); let h = self.head.map_or(st.head, |x| x != 0); let n = self.rows.len(); let r = if self.up.map_or(st.up, |x| x != 0) { r } else { r }; if !t && r == 0 { 0 } else if !h && r == !t as usize { 1 } else { 2 } }
+    pub(crate) fn kind(&self, r: usize, st: &Sty) -> usize { let t = self.title.map_or(st.title, |x| x != 0); let h = self.head.map_or(st.head, |x| x != 0); let n = self.rows.len(); let r = if self.up.map_or(st.up, |x| x != 0) { r } else { r }; if !t && r == 0 { 0 } else if !h && r == !t as usize { 1 } else { 2 } }
     fn flags(c: &Cell) -> i32 {
         let mut f = c.fmt as i32 * 0x40000; for (i, on) in [c.align.is_some(), c.nobg.is_some(), c.bg.is_some(), c.tc.is_some(), c.sty.is_some(), c.ht.is_some()].into_iter().enumerate() { if on { f |= 1 << i; } }
         for (i, e) in c.e.iter().enumerate() { if e.col.is_some() { f |= 0x40 << i; } if e.lw.is_some() { f |= 0x400 << i; } if e.hide.is_some() { f |= 0x4000 << i; } } f
     }
     fn over(&self) -> i32 { self.title.is_some() as i32 | (self.head.is_some() as i32) << 1 | (self.up.is_some() as i32) << 2 | (self.mh.is_some() as i32) << 3 | (self.mv.is_some() as i32) << 4 }
     /// Chữ của ô cho đời trước 2007 (không có giá trị kèm kiểu)
-    fn text(c: &Cell) -> String { c.txt.clone().unwrap_or_else(|| c.val.iter().find(|x| x.0 == 302).map(|x| vstr(&x.1)).filter(|s| !s.is_empty()).or_else(|| c.val.iter().find(|x| x.0 == 1).map(|x| vstr(&x.1))).unwrap_or_default()) }
+    pub(crate) fn text(c: &Cell) -> String { c.txt.clone().unwrap_or_else(|| c.val.iter().find(|x| x.0 == 302).map(|x| vstr(&x.1)).filter(|s| !s.is_empty()).or_else(|| c.val.iter().find(|x| x.0 == 1).map(|x| vstr(&x.1))).unwrap_or_default()) }
 
     /// → cặp mã của DXF 2018, bắt đầu từ mã 90 (kiểu bảng, khối, hướng do bộ ghi đặt)
     pub(crate) fn old(&self) -> P {
@@ -173,7 +173,7 @@ impl Cell {
         if !self.val.is_empty() { return self.val.clone(); } let end = |t: &str| vec![(94, nv(0)), (300, sv("")), (302, sv(t)), (304, sv("ACVALUE_END"))];
         let mut o = match &self.txt { Some(t) if !t.is_empty() && zero(&self.fld) && self.ty == 1 => { let mut o = vec![(93, nv(6)), (90, nv(4)), (1, sv(t))]; o.extend(end(t)); return o; } _ if self.ty == 2 || !zero(&self.fld) => vec![(93, nv(1)), (90, nv(4))], _ => vec![(93, nv(7)), (90, nv(0))] }; o.extend(end("")); o
     }
-    fn content(&self, o: &mut P) {
+    pub(crate) fn content(&self, o: &mut P) {
         let v = self.value(); let (vf, vt) = (ti32(v.first().map_or(1.0, |x| pf(&x.1))), ti32(v.get(1).map_or(0.0, |x| pf(&x.1)))); let kind = if self.ty == 2 { 4 } else if !zero(&self.fld) { 2 } else if vf & 1 == 0 { 1 } else { 0 };
         o.extend([(300, sv("CELL")), (1, sv("LINKEDTABLEDATACELL_BEGIN")), (90, nv(0)), (300, sv("")), (91, nv(0)), (301, sv("CUSTOMDATA")), (1, sv("DATAMAP_BEGIN")), (90, nv(0)), (309, sv("DATAMAP_END")), (92, nv(0)), (95, nv((kind != 0) as i32))]);
         let col = self.tc.unwrap_or(Col(0.0, None)); let sty = self.sty.clone().unwrap_or_else(|| "0".into()); let fmt = v.iter().rev().find(|x| x.0 == 300).map(|x| vstr(&x.1)).unwrap_or_default();

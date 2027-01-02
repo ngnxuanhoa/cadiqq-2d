@@ -15,12 +15,18 @@
   const walk = (t, f) => { f(t); for (const k of t.k || []) walk(k, f); };
   const refs = (t, f) => walk(t, (q) => { for (let i = 0; i < q.g.length; i += 2) if (isH(q.g[i]) && /^e:/.test(q.g[i + 1])) f(q.g[i + 1].slice(2)); });
 
+  /** Khối *T đã xoay sẵn góc a: nét kẻ song song với trục của bảng đã xoay (không có nét thì xét chữ) */
+  const turned = (L, a) => { let y = 0, n = 0; for (const e of L) { let t; if (e.type === 'line') t = Math.atan2(e.p2.y - e.p1.y, e.p2.x - e.p1.x); else if (e.type === 'text' && !L.some((x) => x.type === 'line')) t = e.rot || 0; else continue; const d = (v) => Math.abs(Math.sin(2 * v)); if (d(t - a) < d(t) - 1e-9) y++; else if (d(t) < d(t - a) - 1e-9) n++; } return y > n || (y === n && L.some((e) => e.type === 'text' && Math.abs(Math.sin(((e.rot || 0) - a) / 2)) < 1e-6)); };
   const Tbl = {
-    U, isH, textOf, walk, refs,
+    /** Đối tượng của khối *T xoay quanh gốc; trường của chữ giữ nguyên */
+    turn(L, a) { if (!a) return L; const m = CAD.M.rotate({ x: 0, y: 0 }, a); return L.map((e) => { const x = CAD.E.transform(CAD.E.clone(e), m); if (e.fld) x.fld = e.fld; if (e.af) x.af = e.af; return x; }); },
+    /** Khối *T còn được chèn như khối thường */
+    shared(doc) { const s = new Set(); for (const L of [doc.model, ...doc.layouts.map((l) => l.ents), ...Object.values(doc.blocks).map((b) => b.ents || [])]) for (const e of L) if (e.type === 'insert' && /^\*T/i.test(e.name || '') && !(e.tb && Tbl.intact(e, doc))) s.add(U(e.name)); return s; },
+    std: () => std(), U, isH, textOf, walk, refs,
     /** Kết quả của bộ đọc → { t: bảng, f: trường, s: kiểu bảng, refs } (null khi không có) */
     read(r) {
       if (!r.tbj) return null; let j; try { j = JSON.parse(r.tbj); } catch (e) { return null; }
-      const T = { t: new Map(Object.entries(j.t)), f: new Map(), a: new Map(), s: j.s, l: j.l || [], refs: new Set(), got: [] };
+      const T = { t: new Map(Object.entries(j.t)), f: new Map(), a: new Map(), s: j.s, l: j.l || [], refs: new Set(), got: [], rot: [] };
       for (const [k, v] of Object.entries(j.f)) { const i = k.indexOf('/'); if (i < 0) T.f.set(k, v); else { const h = k.slice(0, i); if (!T.a.has(h)) T.a.set(h, []); T.a.get(h).push([U(k.slice(i + 1)), v]); } refs(v, (h) => T.refs.add(h)); }
       for (const t of T.t.values()) for (const v of Object.values(t.f || {})) refs(v, (h) => T.refs.add(h));
       for (const q of T.l) for (let i = 0; i < q.o.length; i += 2) if (isH(q.o[i]) && /^e:/.test(q.o[i + 1])) T.refs.add(q.o[i + 1].slice(2));
@@ -29,12 +35,13 @@
     /** Gắn vào đối tượng vừa đọc có handle hh */
     attach(T, hh, e) {
       if (!e) return; const t = T.t.get(hh), f = T.f.get(hh), a = T.a.get(hh);
-      if (t && e.type === 'insert') { e.tb = { s: t.s, o: t.o }; if (t.c) e.tb.c = t.c; if (t.f) e.tb.f = t.f; if (t.a) e.rot = (e.rot || 0) + t.a; T.got.push(e); }
+      if (t && e.type === 'insert') { e.tb = { s: t.s, o: t.o }; if (t.c) e.tb.c = t.c; if (t.f) e.tb.f = t.f; if (t.a) { e.rot = (e.rot || 0) + t.a; T.rot.push([e, t.a]); } T.got.push(e); }
       if (f && (e.type === 'text' || e.type === 'mtext' || e.type === 'attdef')) e.fld = { t: textOf(e), f };
       if (a && e.type === 'insert') T.got.push([e, a]);
     },
     /** Sau khi đọc xong mọi khối: dấu vết của khối *T, chữ của thuộc tính, kiểu bảng */
     done(T, doc) {
+      for (const [e, a] of T.rot) { const b = doc.blocks[U(e.name)]; if (b && !b._tr && turned(b.ents, a)) { b.ents = Tbl.turn(b.ents, -a); b._tr = true; } } for (const [e] of T.rot) { const b = doc.blocks[U(e.name)]; if (b) delete b._tr; } // góc xoay nằm trong khối *T: đưa về đối tượng
       for (const q of T.got) {
         if (!Array.isArray(q)) { const b = doc.blocks[U(q.name)]; if (b) q.tb.sg = CAD.Blocks.geomSig(b); else delete q.tb; continue; }
         const [e, L] = q, at = CAD.Blocks.attribs(e, doc); for (const [n, f] of L) { const x = at.find(({ a }) => U(a.tag) === n); if (x) (e.af || (e.af = {}))[n] = { t: textOf(x.t), f }; }
@@ -49,6 +56,8 @@
     free(e) { const bad = (f) => { let b = false; refs(f, () => { b = true; }); return b; }; if (e.fld && bad(e.fld.f)) delete e.fld; if (e.af) { const a = {}; for (const k of Object.keys(e.af)) if (!bad(e.af[k].f)) a[k] = e.af[k]; if (Object.keys(a).length) e.af = a; else delete e.af; } },
   };
 
+  /** Kiểu bảng Standard của bản vẽ hệ mét */
+  const std = () => { const o = [3, 'Standard', 70, 0, 71, 0, 40, 1.5, 41, 1.5, 280, 0, 281, 0]; for (const [h, a] of [[4.5, 2], [6, 5], [4.5, 5]]) { o.push(7, 's:Standard', 140, h, 170, a, 62, 0, 63, 7, 283, 0, 90, 4, 91, 0, 1, ''); for (let i = 0; i < 6; i++) o.push(274 + i, -2, 284 + i, 1, 64 + i, 0); } return o; };
   /* ---------- Ghi ---------- */
   const real = (c) => (c >= 10 && c < 60) || (c >= 110 && c < 150) || (c >= 210 && c < 240) || (c >= 460 && c < 470) || (c >= 1010 && c < 1060);
   const DAY = (b) => { const n = (i) => parseInt(b.substr(i * 2, 2), 16) || 0; return n; };
@@ -116,7 +125,6 @@
     const stH = new Map(), sty = (s) => { const k = U(String(s).slice(2)); return stH.get(k) || stH.get('STANDARD') || [...stH.values()][0]; };
     /** Kiểu bảng: cấp handle trước khi ghi bảng */
     const styles = (L, need) => { const A = (L || []).slice(); if (need && !A.some((q) => U(q.n) === 'STANDARD')) A.unshift({ n: 'Standard', o: std() }); for (const q of A) if (!stH.has(U(q.n))) stH.set(U(q.n), H()); return A; };
-    const std = () => { const o = [3, 'Standard', 70, 0, 71, 0, 40, 1.5, 41, 1.5, 280, 0, 281, 0]; for (const [h, a] of [[4.5, 2], [6, 5], [4.5, 5]]) { o.push(7, 's:Standard', 140, h, 170, a, 62, 0, 63, 7, 283, 0, 90, 4, 91, 0, 1, ''); for (let i = 0; i < 6; i++) o.push(274 + i, -2, 284 + i, 1, 64 + i, 0); } return o; };
     const sep = x.dwg && x.era >= 24; // DWG từ 2010: nội dung nằm ngay trong bảng, kiểu ô nằm ngay trong kiểu bảng
     /** Mã trước 2010 / 2007 không có (bộ ghi DXF đời cũ bỏ ở Rust) */
     const writeStyles = (A, dict) => {

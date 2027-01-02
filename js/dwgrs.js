@@ -247,6 +247,13 @@
     } finally { prepare(); }
   }
 
+  /** Bảng, trường (rust/dwgread/src/tbe.rs, fle.rs): chữ vào, chữ ra. k: 0 sửa, dàn bảng; 1 tính trường. null khi chưa sẵn sàng */
+  function table(s, k) {
+    prepare(); const inst = spare; if (!inst) return null; const ex = inst.exports; if (!ex.table) return null;
+    const b = new TextEncoder().encode(s), p = ex.alloc(b.length || 1); new Uint8Array(ex.memory.buffer, p, b.length).set(b); const n = ex.table(p, b.length, k);
+    const r = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.out_ptr(), n)); ex.out_free(); ex.dealloc(p, b.length || 1); return r; // dùng lại phiên bản này: mỗi lần gọi trả hết bộ nhớ
+  }
+
   /** Ghép văn bản DXF 2018 bằng Rust (rust/dwgread/src/dxfw.rs) từ băng dòng: K loại (Uint8Array), V giá trị (Float64Array),
    *  n số dòng, strs bảng chữ. Trả về chuỗi như all.join('\r\n') + '\r\n' của bản JS; null khi chưa sẵn sàng. */
   function dxfText(K, V, n, strs, ver = 32) { // ver: 15 (2000) | 18 | 21 | 24 | 27 | 32 (2018)
@@ -292,6 +299,6 @@
     }
   }
 
-  CAD.DWGRS = { read, readDxf, dxfText, dwgWrite, ready, prepare, get failed() { return failed; }, get available() { return !!(spare || mod); } };
+  CAD.DWGRS = { table, read, readDxf, dxfText, dwgWrite, ready, prepare, get failed() { return failed; }, get available() { return !!(spare || mod); } };
   if (CAD.DWGRS_WASM) prepare();
 })(globalThis.CAD = globalThis.CAD || {});
