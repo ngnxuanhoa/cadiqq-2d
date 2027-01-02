@@ -583,6 +583,8 @@ fn read<'a>(inp: &'a [f64], at: &mut usize) -> Option<Ent<'a>> {
 }
 fn verts(g: &[f64]) -> Vec<V> { g.chunks_exact(5).enumerate().map(|(i, v)| V { p: p(v[0], v[1]), b: v[2], w0: v[3], w1: v[4], src: i as f64, ch: false }).collect() }
 /// Dọn riêng một đa tuyến. Vùng nhập: dung sai, kín, n, đỉnh…; vùng xuất: rỗng nếu không đổi, có đổi thì như mục đa tuyến của run
+/// Như clean_one cho vòng, đường không có bề rộng
+pub fn clean_pts(v: &[(P, f64)], closed: bool, tol: f64) -> Vec<(P, f64)> { let mut l: Vec<V> = v.iter().enumerate().map(|(i, q)| V { p: q.0, b: q.1, w0: 0.0, w1: 0.0, src: i as f64, ch: false }).collect(); if clean(&mut l, closed, tol) { l.iter().map(|q| (q.p, q.b)).collect() } else { v.to_vec() } }
 pub fn clean_one(inp: &[f64], out: &mut Vec<f64>) { out.clear(); if inp.len() < 3 { return; } let mut l = verts(&inp[3..]); let c = inp[1] != 0.0; if clean(&mut l, c, inp[0]) { put_pl(out, 0.0, 0, c, &l); } }
 fn put_pl(out: &mut Vec<f64>, op: f64, e: usize, closed: bool, l: &[V]) { out.extend([op, e as f64, 4.0, closed as u8 as f64, l.len() as f64]); for v in l { out.extend([v.src, v.p.x, v.p.y, v.b, v.w0, v.w1, v.ch as u8 as f64]); } }
 

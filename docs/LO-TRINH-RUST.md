@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.167), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.168), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -14,10 +14,10 @@ Lộ trình trước chỉ nhắm vào "phần tốn thời gian chạy". Khi c�
 | Lớp nối | gom số liệu gửi sang Rust, nhận kết quả | JavaScript, càng mỏng càng tốt |
 | Giao diện | DOM, chuột, phím, hộp thoại, hỏi đáp của lệnh, lời gọi Canvas / WebGL, Electron | JavaScript (Rust không gọi thẳng được) |
 
-## 2. Hiện trạng (sau 1.6.167)
+## 2. Hiện trạng (sau 1.6.168)
 
-JavaScript 2795,0 KB, Rust 1840,2 KB (Rust 39,7 %), không tính WASM nhúng và bảng dịch tiếng Anh.
-Hàm tính toán còn bằng JavaScript: khoảng 261 hàm, **406,9 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
+JavaScript 2786,7 KB, Rust 1855,8 KB (Rust 40,0 %), không tính WASM nhúng và bảng dịch tiếng Anh.
+Hàm tính toán còn bằng JavaScript: khoảng 256 hàm, **398,0 KB**. Đây là số ước lượng theo mật độ phép tính; nó sót hàm dưới 600 byte và tính cả một số hàm vẽ.
 
 Phần còn lại của JavaScript là giao diện, lệnh và lớp nối, nên Rust sẽ không lên tới 100 %.
 
@@ -68,7 +68,7 @@ Dung lượng là tổng các hàm ước lượng ở mục 2, tính bằng KB.
 | 7 | ~~Mặt cắt~~: **xong** ở 1.6.162 | – | – | – |
 | 8 | ~~Ràng buộc đổi dạng AutoCAD~~: **xong** ở 1.6.163 | – | – | – |
 | 9 | ~~Đọc, ghi tệp: phần còn lại~~: **xong** ở 1.6.166 | – | – | – |
-| 10 | **Vùng cắt, đường dẫn, bề dày nét, layout** | 72 | `xclip.js`: `depthCut`; `mleader.js`: `pieces`; `widepath.js`: `outline`; `layout.js`: `fit`, `room`, `spot`; `region.js`: `E.regionLoops` | 1, 4 |
+| 10 | ~~Vùng cắt, đường dẫn, bề dày, layout~~: **xong** ở 1.6.168 | – | – | – |
 | 11 | **Dựng hình cho GPU** | 38 | `gl.js`: `tess`, `orderZ`, `putDim1`, `textQuadsAT`, `putDashW`; `geo.js`: `bakeG` | 1, 4, 5 |
 
 Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
@@ -100,7 +100,7 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 
 **9. Đọc, ghi tệp: phần còn lại.** Xong ở 1.6.166, ba bản: `ole.js` ở 1.6.164 (`ole.rs`), `acis.js` ở 1.6.165 (`acis.rs`), `dxf.js` và `dxf2018.js` ở 1.6.166 (`dxg.rs`: hình đường đôi, đa tuyến nghiêng, cao độ đỉnh điều khiển của spline "Fit", chia điểm spline, ghép nút hai mạng ràng buộc). Giữ JavaScript (có ghi lý do ngay trên hàm): các hàm dò bản ghi theo handle, gom mã nhóm của một đối tượng, phát mã nhóm DXF (`mkRef`, `readClips`, `cvEmitIns`, `consGroup`…); chúng không có phần tính đáng kể, chuyển đi chỉ thêm việc gói dữ liệu.
 
-**10. Vùng cắt, đường dẫn, bề dày, layout.** Đang làm. Phần XCLIP (`xclip.js`) xong ở 1.6.167: `clp.rs`. Hỏi từng điểm khi rê chuột (`keeps`, `inPoly`) giữ JavaScript vì mỗi lần chỉ vài đỉnh.
+**10. Vùng cắt, đường dẫn, bề dày, layout.** Xong ở 1.6.168, hai bản: `xclip.js` ở 1.6.167 (`clp.rs`); `widepath.js` (`wop.rs`), phần lồng nhau và phóng lệch của `region.js` (`rcv.rs`) ở 1.6.168. Giữ JavaScript, có ghi lý do ngay trên hàm và đã đo: `mleader.js` dựng một đường dẫn mất khoảng 22 µs, kết quả được nhớ, phần chữ, spline, mũi tên đã ở Rust; các hàm ô khung tên của `layout.js` chạy một lần khi sửa một ô, dưới 9 ms trên bản vẽ thật (bung khối, đo chữ đã ở Rust); các hàm còn lại là vài phép tính cho một khung nhìn, một tờ giấy, hoặc gói dữ liệu cho Rust.
 
 ## 5. Khi nào một mục được ghi là xong
 

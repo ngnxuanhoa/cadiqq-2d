@@ -49,13 +49,7 @@
   }
   E.regionFull = full;
   /** Phép phóng lệch m: cung tròn thành cung elip thật (sửa tại chỗ) */
-  E.regionAffine = (e, m) => {
-    const r = build(full(e).map((l) => { const o = []; for (let i = 0, k = 0; i < l.length;) {
-      const p = CAD.M.apply(m, l[i]), c = l.cu && l.cu[k]; if (c && c[0] === i) { o.push({ x: p.x, y: p.y, b: 0, cv: mapCv(c[2], m) }); i += c[1]; k++; continue; }
-      const b = l[i].b || 0; let cv; if (Math.abs(b) > 1e-12) { const q = l[(i + 1) % l.length], h = (1 - b * b) / (4 * b), z = { x: (l[i].x + q.x) / 2 - (q.y - l[i].y) * h, y: (l[i].y + q.y) / 2 + (q.x - l[i].x) * h }, a = G.ang(z, l[i]), w = 4 * Math.atan(b), R = G.dist(z, l[i]); cv = { c: z, u: { x: R, y: 0 }, v: { x: 0, y: R }, t0: a, t1: a + w }; if (w < 0) cv = { c: z, u: cv.u, v: { x: 0, y: -R }, t0: -a, t1: -a - w }; cv = mapCv(cv, m); }
-      o.push({ x: p.x, y: p.y, b: 0, ...(cv ? { cv } : {}) }); i++;
-    } return o; })); if (!r) throw new Error('WebAssembly: glkern'); delete e.acis; delete e.cu; return Object.assign(e, ent(r));
-  };
+  E.regionAffine = (e, m) => { const R = rcv(packReg([4, ...m.slice(0, 6)], full(e))); if (!R.length) throw new Error('WebAssembly: glkern'); delete e.acis; delete e.cu; return Object.assign(e, ent(readReg(R, 0))); };
   /** Đường cong của vùng → đối tượng elip (ngược chiều kim đồng hồ) hoặc spline; cw: vòng đi ngược chiều của elip đó */
   const toEnt = (k) => {
     if (isS(k)) return { type: 'spline', deg: k.deg, knots: k.knots.slice(), ctrl: k.ctrl.map((p) => ({ x: p.x, y: p.y })), ...(k.w ? { w: k.w.slice() } : {}) };
@@ -65,49 +59,20 @@
   /** Elip, spline → đường cong của vùng */
   const ofEnt = (e) => { if (e.type === 'spline') return { deg: e.deg, knots: e.knots, ctrl: e.ctrl, ...(e.w ? { w: e.w } : {}) }; const A = CAD.Curves.eAxes(e), t0 = e.t1 || 0; return { c: { x: e.c.x, y: e.c.y }, u: G.mul(A.u, A.a), v: G.mul(A.v, A.b), t0, t1: t0 + CAD.Curves.eSweep(e) }; };
   /** Các vòng đỉnh dò được trên bản vẽ → các vòng mang đường cong thật của những elip, spline trong ents */
+  // giữ JS: gói, mở dữ liệu cho reg.rs, rcv.rs
   E.regionRecover = (loops, ents) => { const C = ents.filter((e) => e && CAD.Curves.isCurve(e)); if (!C.length) return loops; const L = [1, C.length]; for (const e of C) packCv(L, ofEnt(e)); packReg(L, loops);
     const O = ents.filter((e) => e && !CAD.Curves.isCurve(e)).map((e) => [e, E.bbox(e)]); for (const l of loops) l.forEach((p, i) => { const q = l[(i + 1) % l.length], b = (p.b || 0) / 2, m = { x: (p.x + q.x) / 2 + (q.y - p.y) * b, y: (p.y + q.y) / 2 - (q.x - p.x) * b }, t = 1e-9 * (1 + Math.abs(m.x) + Math.abs(m.y)); L.push(O.some(([e, B]) => m.x >= B.minx - t && m.x <= B.maxx + t && m.y >= B.miny - t && m.y <= B.maxy + t && E.hitDist(e, m, CAD.curDoc) <= t) ? 0 : 1); });
     const R = rcv(L); return R.length ? readReg(R, 0) : loops; };
 
-  /** Diện tích có dấu của một vòng (dương: ngược chiều kim đồng hồ), tính cả các cung */
-  const loopArea = (L) => {
-    let a = 0; const n = L.length, { x, y } = L[0] || { x: 0, y: 0 }; // tính quanh đỉnh đầu: toạ độ lớn không làm mất chữ số
-    for (let i = 0; i < n; i++) {
-      const p = L[i], q = L[(i + 1) % n]; a += ((p.x - x) * (q.y - y) - (q.x - x) * (p.y - y)) / 2;
-      const b = p.b || 0; if (Math.abs(b) > 1e-12) { const th = 4 * Math.atan(Math.abs(b)); const c = Math.hypot(q.x - p.x, q.y - p.y); const r = c / (2 * Math.sin(th / 2)); a += Math.sign(b) * r * r * (th - Math.sin(th)) / 2; }
-    }
-    return a;
-  };
-  /** Đa giác xấp xỉ của vòng (thêm điểm giữa cung) để thử điểm trong/ngoài */
-  const approx = (L) => {
-    const o = []; const n = L.length;
-    for (let i = 0; i < n; i++) {
-      const p = L[i], q = L[(i + 1) % n]; o.push(p);
-      if (Math.abs(p.b || 0) > 1e-9) { // điểm giữa cung theo thứ tự p → q (bulgeArc trả a1 → a2 theo chiều dương; cung âm thì đi ngược)
-        const a = G.bulgeArc(p, q, p.b); const sw = G.sweep(a.a1, a.a2); const mid = [];
-        for (let k = 1; k < 8; k++) mid.push(G.polar(a.c, a.a1 + sw * k / 8, a.r));
-        if (p.b < 0) mid.reverse(); o.push(...mid);
-      }
-    }
-    return o;
-  };
-  const inPoly = (P, p) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
-  /** Độ sâu lồng nhau của từng vòng (0: vòng ngoài, 1: lỗ, 2: đảo trong lỗ…) và vòng chứa trực tiếp */
-  function nesting(loops) {
-    const A = loops.map(approx); const ar = loops.map((L) => Math.abs(loopArea(L)));
-    // vài cạnh, lấy theo số đông: hai vòng có thể chạm nhau đúng giữa một cạnh
-    const probe = (L, k) => { const p = L[k], q = L[(k + 1) % L.length]; return { x: (p.x + q.x) / 2 + (q.y - p.y) * 1e-9, y: (p.y + q.y) / 2 - (q.x - p.x) * 1e-9 }; };
-    return loops.map((L, i) => {
-      const a = A[i], n = a.length, pt = [0, Math.floor(n / 3), Math.floor(2 * n / 3)].map((k) => probe(a, k)), isIn = (P) => { const u = inPoly(P, pt[0]); return inPoly(P, pt[1]) === u ? u : inPoly(P, pt[2]); }; let depth = 0, parent = -1;
-      for (let j = 0; j < loops.length; j++) if (j !== i && ar[j] > ar[i] && isIn(A[j])) { depth++; if (parent < 0 || ar[j] < ar[parent]) parent = j; }
-      return { depth, parent };
-    });
-  }
+  /** Từng vòng: diện tích có dấu (a; dương: ngược chiều kim đồng hồ, tính cả các cung), độ sâu lồng nhau (0: vòng ngoài, 1: lỗ, 2: đảo trong lỗ…) và vòng chứa trực tiếp (-1: không có) */
+  function nesting(loops) { const L = [3, loops.length]; for (const l of loops) { L.push(l.length); for (const p of l) L.push(p.x, p.y, p.b || 0); } const R = CAD.Curves.peek(L, 'rcv_run'), o = []; for (let i = 0; i < R.length; i += 3) o.push({ a: R[i], depth: R[i + 1], parent: R[i + 2] }); if (o.length !== loops.length) throw new Error('WebAssembly: glkern'); return o; }
+  const loopArea = (L) => nesting([L])[0].a;
+  // giữ JS: đổi thứ tự đỉnh của vòng, chỉ làm với vòng ngược chiều khi ghi ACIS, hợp / trừ
   /** Đảo chiều một vòng (đỉnh ngược lại, độ phình đổi dấu và dời theo cạnh) */
   const revLoop = (L) => { const n = L.length; const o = []; if (L.cu) { for (let j = 0; j < n; j++) { const k = (n - j) % n; o.push({ x: L[k].x, y: L[k].y, b: -(L[(k - 1 + n) % n].b || 0) }); } o.cu = L.cu.map(([i, c, k]) => [(n - (i + c) % n) % n, c, revCv(k)]).sort((a, b) => a[0] - b[0]); return o; } for (let k = n - 1; k >= 0; k--) o.push({ x: L[k].x, y: L[k].y, b: -(L[(k - 1 + n) % n].b || 0) }); return o; };
   /** Chuẩn hoá: vòng ngoài ngược chiều kim đồng hồ, lỗ cùng chiều; trả kèm nhóm mặt [{outer, holes}] */
   function faces(loops) {
-    const N = nesting(loops); const L2 = loops.map((L, i) => { const ccw = loopArea(L) > 0; const want = N[i].depth % 2 === 0; return ccw === want ? L : revLoop(L); });
+    const N = nesting(loops); const L2 = loops.map((L, i) => { const ccw = N[i].a > 0; const want = N[i].depth % 2 === 0; return ccw === want ? L : revLoop(L); });
     const F = []; const at = new Map();
     L2.forEach((L, i) => { if (N[i].depth % 2 === 0) { at.set(i, F.length); F.push({ outer: L, holes: [] }); } });
     L2.forEach((L, i) => { if (N[i].depth % 2 === 1) { const f = at.get(N[i].parent); if (f != null) F[f].holes.push(L); else F.push({ outer: revLoop(L), holes: [] }); } });
@@ -118,7 +83,7 @@
   /** Diện tích có dấu, chu vi của một vòng theo đường cong thật */
   const exM = new WeakMap(), exact = (L) => { if (!L.cu) return [loopArea(L)]; let R = exM.get(L); if (!R) { R = CAD.Curves.kern(packReg([], [L]), 'rbool_mass'); if (!R.length) return [loopArea(L)]; exM.set(L, R); } return R; };
   /** Diện tích: tổng vòng ngoài trừ lỗ (theo độ sâu lồng nhau) */
-  const areaOf = (e) => { const Z = full(e), N = nesting(Z); return Z.reduce((s, L, i) => s + (N[i].depth % 2 ? -1 : 1) * Math.abs(exact(L)[0]), 0); };
+  const areaOf = (e) => { const Z = full(e), N = nesting(Z); return Z.reduce((s, L, i) => s + (N[i].depth % 2 ? -1 : 1) * Math.abs(L.cu ? exact(L)[0] : N[i].a), 0); };
   const each = (e, f) => { for (const p of pls(e)) f(p); };
   const merge = (lists) => { const o = { end: [], mid: [], cen: [], qua: [], node: [], ins: [] }; for (const s of lists) for (const k of Object.keys(s)) (o[k] = o[k] || []).push(...s[k]); return o; };
 
@@ -164,6 +129,7 @@
     return readReg(R, 1);
   };
   /** Đặc trưng hình học của một vùng, hoặc của nhiều vùng cộng lại (MASSPROP) */
+  // giữ JS: phần tích phân ở rcv.rs, ở đây chỉ cộng số liệu của vài vùng
   E.regionMass = (ents) => {
     let s = null; for (const e of ents) {
       const R = CAD.Curves.kern(packLoops([], e), 'rbool_mass'); if (R.length < 14) continue; const q = { area: R[0], len: R[1], minx: R[2], miny: R[3], maxx: R[4], maxy: R[5], sx: R[0] * R[6], sy: R[0] * R[7], ix: R[8], iy: R[9], ixy: R[10], cx: R[6], cy: R[7], jx: R[11], jy: R[12], jxy: R[13] };
@@ -217,6 +183,7 @@
   };
   /** Các đối tượng đã chọn → các vòng của vùng: đối tượng kín cho một vòng, đường hở chạm đầu nhau ghép thành vòng (rust/glkern/src/reg.rs).
    *  → { made: [{ loop, src: [đối tượng] }], used: Set đối tượng, cross: số vòng tự cắt } */
+  // giữ JS: gói, mở dữ liệu cho reg.rs, rcv.rs
   E.regionLoops = (ents) => {
     const L = [0, 0], of = [], own = new Map(), made = [], used = new Set(); let cross = 0, big = 1;
     for (const e of ents) {

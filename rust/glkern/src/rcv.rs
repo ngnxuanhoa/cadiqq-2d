@@ -169,10 +169,28 @@ fn recover(r: &mut Rd) -> Option<Reg> {
     }).collect()
 }
 /// 0 chia lại đường cong (vùng) → vùng | 1 nhận lại đường cong (xem `recover`) → vùng | 2 đường cong còn khớp các đỉnh (vùng) → 1 hoặc 0. Rỗng: không làm được
+/// Phép phóng lệch: cung tròn thành cung elip thật
+fn affine(g: Reg, m: &[f64; 6]) -> Reg {
+    let ap = |q: P| p(m[0] * q.x + m[2] * q.y + m[4], m[1] * q.x + m[3] * q.y + m[5]); let vc = |q: P| p(m[0] * q.x + m[2] * q.y, m[1] * q.x + m[3] * q.y); let map = |c: &Cv| match c { Cv::E { c, u, v, t0, t1 } => Cv::E { c: ap(*c), u: vc(*u), v: vc(*v), t0: *t0, t1: *t1 }, Cv::S(s) => { let mut s = s.clone(); for q in &mut s.c { *q = ap(*q); } Cv::S(s) } };
+    g.iter().map(|l| (0..l.len()).map(|i| { let e = &l[i]; let cv = match &e.cv { Some(c) => Some(map(c)), None if e.b.abs() > 1e-12 => { let (b, q) = (e.b, l[(i + 1) % l.len()].p); let h = (1.0 - b * b) / (4.0 * b); let z = p((e.p.x + q.x) / 2.0 - (q.y - e.p.y) * h, (e.p.y + q.y) / 2.0 + (q.x - e.p.x) * h); let (a, w, r) = (atan2(e.p.y - z.y, e.p.x - z.x), 4.0 * atan(b), dist(z, e.p));
+        Some(map(&if w < 0.0 { Cv::E { c: z, u: p(r, 0.0), v: p(0.0, -r), t0: -a, t1: -a - w } } else { Cv::E { c: z, u: p(r, 0.0), v: p(0.0, r), t0: a, t1: a + w } })) } _ => None }; Ed { p: ap(e.p), b: 0.0, cv } }).collect()).collect()
+}
+/// Diện tích có dấu, độ sâu lồng nhau (0: vòng ngoài, 1: lỗ, 2: đảo trong lỗ…), vòng chứa trực tiếp (−1: không có) của từng vòng. Vào: số vòng, (n, x y b…)…
+fn nest(r: &mut Rd, out: &mut Vec<f64>) -> Option<()> {
+    let m = r.n()? as usize; let mut l: Vec<Vec<V>> = vec![]; for _ in 0..m { l.push(r.l(3)?.chunks_exact(3).map(|q| (p(q[0], q[1]), q[2])).collect()); } let ar: Vec<f64> = l.iter().map(|l| if l.is_empty() { 0.0 } else { crate::reg::area(l).0 }).collect();
+    let a: Vec<Vec<P>> = l.iter().map(|l| { let mut o = vec![]; for (i, &(s, b)) in l.iter().enumerate() { o.push(s); if b.abs() > 1e-9 { let e = l[(i + 1) % l.len()].0; let (c, q) = bulge_arc(s, e, b); let (a0, a1) = (atan2(s.y - c.y, s.x - c.x), atan2(e.y - c.y, e.x - c.x)); let (a1, a2) = if b > 0.0 { (a0, a1) } else { (a1, a0) }; let w = crate::imp::sweep(norm_ang(a1), norm_ang(a2)); let n = o.len(); for k in 1..8 { let t = norm_ang(a1) + w * k as f64 / 8.0; o.push(p(c.x + cos(t) * q, c.y + sin(t) * q)); } if b < 0.0 { o[n..].reverse(); } } } o }).collect();
+    let bb: Vec<[f64; 4]> = a.iter().map(|l| { let mut b = crate::imp::EMPTY; for &q in l { crate::imp::grow(&mut b, q); } b }).collect(); let within = |j: usize, q: P| { let b = &bb[j]; if q.x < b[0] || q.x > b[2] || q.y < b[1] || q.y > b[3] { return false; } let v = &a[j]; let mut c = false; let mut k = v.len() - 1; for i in 0..v.len() { let (s, e) = (v[i], v[k]); if (s.y > q.y) != (e.y > q.y) && q.x < (e.x - s.x) * (q.y - s.y) / (e.y - s.y) + s.x { c = !c; } k = i; } c };
+    for i in 0..m { // vài cạnh, lấy theo số đông: hai vòng có thể chạm nhau đúng giữa một cạnh
+        let (mut d, mut u) = (0.0, usize::MAX); let n = a[i].len(); if n > 0 { let q = [0, n / 3, 2 * n / 3].map(|k| { let (s, e) = (a[i][k], a[i][(k + 1) % n]); p((s.x + e.x) / 2.0 + (e.y - s.y) * 1e-9, (s.y + e.y) / 2.0 - (e.x - s.x) * 1e-9) });
+            for j in 0..m { if j != i && ar[j].abs() > ar[i].abs() && { let t = within(j, q[0]); if within(j, q[1]) == t { t } else { within(j, q[2]) } } { d += 1.0; if u == usize::MAX || ar[j].abs() < ar[u].abs() { u = j; } } } }
+        out.extend([ar[i], d, if u == usize::MAX { -1.0 } else { u as f64 }]);
+    } Some(())
+}
 pub fn run(inp: &[f64], out: &mut Vec<f64>) { out.clear(); if go(inp, out).is_none() { out.clear(); } }
 fn go(inp: &[f64], out: &mut Vec<f64>) -> Option<()> {
     let mut r = Rd(inp, 1); match *inp.first()? as i32 {
-        0 => { let g = read(&mut r)?; size(std::slice::from_ref(&g))?; put(out, &g); } 1 => put(out, &recover(&mut r)?),
+        0 => { let g = read(&mut r)?; size(std::slice::from_ref(&g))?; put(out, &g); } 1 => put(out, &recover(&mut r)?), 3 => nest(&mut r, out)?,
+        4 => { let m: [f64; 6] = [r.n()?, r.n()?, r.n()?, r.n()?, r.n()?, r.n()?]; let g = affine(read(&mut r)?, &m); size(std::slice::from_ref(&g))?; put(out, &g); }
         _ => { let m = r.n()? as usize; let mut ok = true; for _ in 0..m { let v: Vec<P> = r.l(3)?.chunks_exact(3).map(|q| p(q[0], q[1])).collect(); let k = r.n()? as usize;
             for _ in 0..k { let (i, n) = (r.n()? as usize, r.n()? as usize); let c = Cv::read(&mut r)?; if n == 0 || i + n > v.len() { ok = false; continue; } let (a, b) = c.dom(); let (q, z) = (v[i], v[(i + n) % v.len()]); let t = 1e-6 * (1.0 + q.x.abs() * 1e-5 + q.y.abs() * 1e-5); if dist(c.at(a), q) > t || dist(c.at(b), z) > t { ok = false; } for &q in &v[i + 1..i + n] { if dist(c.at(c.param(q)), q) > t { ok = false; break; } } } }
             out.push(if ok { 1.0 } else { 0.0 }); }

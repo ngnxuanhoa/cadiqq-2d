@@ -57,7 +57,7 @@ fn carry(src: &[Pl], o: &Pl, out: &mut Vec<f64>) -> Option<()> {
     for g in segs(&o.v, o.closed) { let m = match g.arc() { None => p((g.a.x + g.z.x) / 2.0, (g.a.y + g.z.y) / 2.0), Some((c, r, a1, a2)) => polar(c, a1 + sweep(a1, a2) / 2.0, r) }; let x = near(m)?; out.extend([g.i as f64, at(x, g.a), at(x, g.z)]); }
     Some(())
 }
-/// 1 đa giác (riêng cạnh cung, mẫu liền, số nét, nét…, đa tuyến) → số đa giác, (số đỉnh, x y…)…, (đỉnh, nửa bề rộng hai đầu)… | 2 viền (đa tuyến) → (x1 y1 x2 y2)… | 3 khung bao (đa tuyến) | 4 bề rộng theo đường gốc (n, đa tuyến gốc…, đa tuyến) → (đỉnh, đầu, cuối)…
+/// 1 đa giác (riêng cạnh cung, mẫu liền, số nét, nét…, đa tuyến) → số đa giác, (số đỉnh, x y…)…, (đỉnh, nửa bề rộng hai đầu)… | 2 viền (đa tuyến) → (x1 y1 x2 y2)… | 3 khung bao (đa tuyến) | 4 bề rộng theo đường gốc (n, đa tuyến gốc…, đa tuyến) → (đỉnh, đầu, cuối)… | 5 đường bao (đa tuyến; xem wop.rs)
 pub fn run(inp: &[f64], out: &mut Vec<f64>) { out.clear(); if go(inp, out).is_none() { out.clear(); } }
 fn go(inp: &[f64], out: &mut Vec<f64>) -> Option<()> {
     let mut r = Rd(inp, 0);
@@ -66,6 +66,7 @@ fn go(inp: &[f64], out: &mut Vec<f64>) -> Option<()> {
         2 => for [a, b] in outline(&polys(&Pl::read(&mut r)?, &[], false, None)) { out.extend([a.x, a.y, b.x, b.y]); },
         3 => { let mut b = EMPTY; for q in polys(&Pl::read(&mut r)?, &[], false, None) { for z in q { grow(&mut b, z); } } out.extend(b); }
         4 => { let n = r.n()? as usize; let mut s = Vec::new(); for _ in 0..n { s.push(Pl::read(&mut r)?); } let o = Pl::read(&mut r)?; carry(&s, &o, out)?; }
+        5 => crate::wop::outline(&Pl::read(&mut r)?, out),
         _ => return None,
     }
     Some(())

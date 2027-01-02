@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.167** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.168** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.167** | 02/01/2027 | Cắt khối theo XCLIP tính bằng Rust, cả lô đối tượng một lượt: chữ, tô, mẫu mặt cắt nằm vắt qua đường cắt nhiều đỉnh dựng nhanh hơn hàng chục lần |
+| **1.6.168** | 02/01/2027 | Đường bao của đa tuyến có bề rộng (PLOUTLINE), diện tích và các lỗ lồng nhau của vùng tính bằng Rust, nhanh hơn khoảng mười lần |
+| 1.6.167 | 02/01/2027 | Cắt khối theo XCLIP tính bằng Rust, cả lô đối tượng một lượt: chữ, tô, mẫu mặt cắt nằm vắt qua đường cắt nhiều đỉnh dựng nhanh hơn hàng chục lần |
 | 1.6.166 | 02/01/2027 | Hình đường đôi (MLINE), đa tuyến nằm nghiêng, spline "Fit" có cao độ, ghép nút ràng buộc khi đọc, ghi tệp tính bằng Rust |
 | 1.6.165 | 02/01/2027 | Vùng (REGION): đọc và dựng hình ACIS bằng Rust, nhanh hơn 3–19 lần; không còn treo khi tệp có cung elip hỏng |
 | 1.6.164 | 02/01/2027 | Đọc đối tượng OLE nhúng (bảng Excel, Word dán vào bản vẽ) bằng Rust; kết quả như trước |

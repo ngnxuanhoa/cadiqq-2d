@@ -69,6 +69,7 @@
   /* ---------- Dựng hình ---------- */
   const okTs = (n) => (n && U(n) !== 'STANDARD' ? n : undefined);
   /** Nội dung chữ → đối tượng MTEXT của CADIQQ */
+  // giữ JS: vài phép tính cho từng đường dẫn, trên thuộc tính của đối tượng
   function textOf(e, doc) {
     const t = e.tx; if (!t || !String(t.s).trim()) return null; const F = t.F, h = e.C[41] > 0 ? e.C[41] : 2.5, a = F[171] >= 1 && F[171] <= 9 ? F[171] : 1, q = e.F[175] === 2 ? '\\pxqr;' : e.F[175] === 1 ? '\\pxqc;' : '', s = q + t.s, S = ((doc && doc.syms && doc.syms.ts) || []).find((x) => U(x.n) === (U(t.st) || 'STANDARD')) || {};
     const o = { type: 'text', p: G.copy(t.p), h, rot: Math.atan2(t.d.y, t.d.x), text: CAD.DXF.mtextPlain(s), ha: (a - 1) % 3, va: 3 - Math.floor((a - 1) / 3) === 1 ? 1 : 3 - Math.floor((a - 1) / 3), mt: { s, w: F[43] > 0 ? F[43] : 0, h } }; if (okTs(t.st)) o.style = t.st; if (S.wf > 0 && S.wf !== 1) o.wf = S.wf; if (S.ob) o.ob = S.ob;
@@ -78,6 +79,7 @@
   const insOf = (e) => { const b = e.bk; if (!b || !b.n) return null; const o = { type: 'insert', name: b.n, p: G.copy(b.p), sx: b.sc[0], sy: b.sc[1], rot: b.rot || 0 }; if (e.at) { o.atts = {}; for (const a of e.at) if (a.t) o.atts[a.t] = a.v; } return o; };
   const extOf = (t, doc) => { const R = t.mt && CAD.MText ? CAD.MText.of(t, doc) : null; if (R) return R; const L = E.textLayout(t); return { x0: Math.min(...L.lines.map((l) => (l.vb ? l.vb[0] : l.x))), x1: Math.max(...L.lines.map((l) => (l.vb ? l.vb[1] : l.x + l.w))), top: L.top, bottom: L.bottom, n: L.lines.length }; };
   /** Cắt đường P tại các chỗ ngắt br = [[đoạn, đầu, cuối]…]; đường bắt đầu ở s0 (chân mũi tên) trên đoạn đầu → các mảnh còn lại */
+  // giữ JS: vài phép so cho từng đoạn, chỉ chạy khi đường dẫn có chỗ ngắt
   function cut(P, br, s0) {
     const out = []; let R = [s0]; const end = () => { if (R.length > 1 && R.some((q) => !G.eq(q, R[0], 1e-9))) out.push(R); };
     for (let i = 1; i < P.length; i++) {
@@ -88,6 +90,7 @@
     end(); return out;
   }
   /** Các phần (chưa phá khối): nét, mũi tên (kích thước chỉ có hình), chữ, tham chiếu khối */
+  // giữ JS: ghép nét, mũi tên, chữ từ số liệu của một đường dẫn, kết quả được nhớ; spline, chữ, mũi tên đã tính bằng Rust
   function pieces(e, doc, whole) { // whole: bỏ qua các chỗ ngắt (phá khối, tìm giao)
     const own = {}; for (const k of ['layer', 'lt', 'lw', 'lts', 'tr', 'clipP', 'bk0']) if (e[k] !== undefined) own[k] = e[k]; const col = (v) => { const c = colOf(v); return c === 'BYBLOCK' ? e.color : c; }, out = [], F = e.F, asz0 = e.C[140] > 0 ? e.C[140] : (F[42] || 0) * (F[45] || 1), typ0 = F[170] == null ? 1 : F[170], c0 = F[91], lw0 = F[171] >= 0 ? F[171] / 100 : null;
     const line = (type, o, c, l) => { const x = Object.assign({}, own, { type, color: col(c) }, o); if (l != null) x.lw = l; if (e.ltn && !/^BY(BLOCK|LAYER)$/i.test(e.ltn)) x.lt = e.ltn; return x; };
@@ -140,6 +143,7 @@
     const z = i - V.length - e.L.length - 1; if (z >= 0) { const c = lands(e)[z]; return c == null ? e : stretch(e, c, Math.max(1e-6, G.dot(G.sub(p, e.L[c].p), e.L[c].d))); }
     return shift(e, G.sub(p, E.grips(e, doc)[i]));
   };
+  // giữ JS: vài phép tính cho từng đường dẫn, trên thuộc tính của đối tượng
   E.transform = (e, m) => {
     if (!is(e)) return b0.transform(e, m); const det = m[0] * m[3] - m[1] * m[2], k = Math.sqrt(Math.abs(det)) || 1, P = (q) => { const z = M.apply(m, q); return { x: z.x, y: z.y }; }, D = (q) => G.norm(M.vec(m, q)), mul = (O, cs) => { const o = Object.assign({}, O); for (const c of cs) if (o[c]) o[c] *= k; return o; };
     if (e.tx) {
@@ -163,6 +167,7 @@
 
   /* ---------- Tạo, sửa ---------- */
   /** Đặt nội dung cạnh cuối đoạn ngang của cụm đầu; right: chữ nằm bên phải */
+  // giữ JS: vài phép tính cho từng đường dẫn, trên thuộc tính của đối tượng
   function place(e, doc) {
     const l = e.L[0], right = l.d.x >= 0, en = G.add(l.p, G.mul(l.d, l.F[291] ? l.k : 0)), g = e.C[145] || 0, sg = right ? 1 : -1;
     if (e.tx) {
@@ -172,6 +177,7 @@
     return e;
   }
   /** o: { pts: từ đầu mũi tên tới điểm nối, style, s: chuỗi MTEXT | blk, atts, typ, dog: dài đoạn ngang riêng (0: không có) } */
+  // giữ JS: vài phép tính cho từng đường dẫn, trên thuộc tính của đối tượng
   function create(doc, o) {
     const S = find(doc, o.style), F = Object.assign({}, DEF, S.F), k = F[142] > 0 ? F[142] : 1, n = o.pts.length, q = o.pts[n - 1], pr = o.pts[n - 2] || q, right = q.x >= pr.x, typ = o.typ == null ? F[173] : o.typ, dl = o.dog == null ? F[43] * k : o.dog, dog = (o.dog == null ? F[291] : o.dog > 0) && typ !== 2 ? 1 : 0, L = CAD.Syms ? CAD.Syms.curText(doc) : null, ts = S.ts || (L && L.n);
     const e = { type: 'mleader', sn: S.n, C: { 40: k, 41: F[45] * k, 140: F[44] * k, 145: F[42] * k, 174: F[174], 175: F[178], 176: 0, 177: 0, 297: 0, 272: 9, 273: 9 }, F: { 90: (typ === F[173] ? 0 : 1) | (o.dog == null ? 0 : o.dog > 0 ? 192 : 64), 170: typ, 91: F[91], 171: F[92], 290: F[290], 291: dog, 41: dl / k, 42: F[44], 172: 0, 173: F[174], 95: F[178], 174: F[175], 175: 0, 92: F[93], 292: F[292], 93: F[94], 43: 0, 176: F[177], 293: 0, 294: 0, 178: 0, 179: 1, 45: k, 271: 0, 272: 9, 273: 9, 295: 0 }, p: G.copy(q), o: G.copy(o.pts[0]), sc: [1, 1, 1],
@@ -186,6 +192,7 @@
   /** Ràng buộc góc của kiểu (mã 40, 41: radian) → số lần 15° như AutoCAD: 1–6, 12 (nằm ngang); 0: góc bất kỳ */
   const angNo = (v) => { const n = Math.floor(v / (Math.PI / 12) + 1e-6); return (n >= 1 && n <= 6) || n === 12 ? n : 0; };
   /** Thêm một nhánh có đầu mũi tên ở p: cùng phía với cụm sẵn có thì nối vào đó, khác phía thì mở cụm ở mép bên kia */
+  // giữ JS: vài phép tính cho từng đường dẫn, trên thuộc tính của đối tượng
   function addLine(e, p, doc) {
     const b = contentBox(e, doc), c = (b.minx + b.maxx) / 2, d = p.x < c ? 1 : -1; let l = e.L.find((q) => (q.d.x >= 0 ? 1 : -1) === d); const n = { pts: [{ x: p.x, y: p.y }], F: { 91: freeNo(e) } };
     if (l) { e.L = e.L.map((q) => (q === l ? Object.assign({}, q, { ln: [...q.ln, n] }) : q)); return e; } const l0 = e.L[0], k = l0 ? l0.k : (e.F[41] || 0) * (e.F[45] || 1), g = e.C[145] || 0, y = l0 ? l0.p.y : (b.miny + b.maxy) / 2, on = e.F[291] ? k : 0; l = { p: { x: d > 0 ? b.minx - (e.tx ? g : 0) - on : b.maxx + (e.tx ? g : 0) + on, y }, d: { x: d, y: 0 }, k, F: { 290: 1, 291: e.F[291] ? 1 : 0, 90: e.L.length, 271: 0 }, ln: [n] }; e.L = [...e.L, l]; return e;

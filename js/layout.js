@@ -84,6 +84,7 @@
   const innerFrame = (e) => ({ minx: e.p.x + (e.ml ?? 25), miny: e.p.y + (e.mo ?? 10), maxx: e.p.x + e.w - (e.mo ?? 10), maxy: e.p.y + e.h - (e.mo ?? 10) });
 
   /** Vùng khung tên trên giấy {x, y, w, h, k, cells}: góc dưới phải, hoặc dải dọc bên phải (k = hệ số phóng theo khổ) */
+  // giữ JS: vài chục phép tính cho một khung tên, tờ giấy, khung nhìn
   function tbArea(e) {
     const st = STYLES[e.style] || STYLES.CK; const f = innerFrame(e);
     if (!st.vert) return { x: f.maxx - st.w, y: f.miny, w: st.w, h: st.h, k: 1, cells: st.cells };
@@ -96,6 +97,7 @@
   }
 
   /** Hình học khung bản vẽ + khung tên: {lines:[[a,b,thick]], arcs:[], arrows:[], texts:[]} */
+  // giữ JS: vài chục phép tính cho một khung tên, tờ giấy, khung nhìn
   function tblockGeom(e, doc) {
     const st = STYLES[e.style] || STYLES.CK; const g = { lines: [], arcs: [], arrows: [], texts: [] };
     const f = innerFrame(e); const seen = new Set();
@@ -157,6 +159,7 @@
     return [{ x: x0, y: y0 }, { x: x1 - k.w, y: y0 }, { x: x1 - k.w, y: y0 + k.h }, { x: x1, y: y0 + k.h }, { x: x1, y: y1 }, { x: x0, y: y1 }];
   }
   /** Điểm giấy q nằm trong vùng hiển thị của khung nhìn (lề trong tol)? */
+  // giữ JS: vài chục phép tính cho một khung tên, tờ giấy, khung nhìn
   function inVport(v, q, tol = 0) {
     const cl = vportClip(v);
     if (cl) { // đa giác: chẵn-lẻ, cách cạnh hơn tol
@@ -244,6 +247,7 @@
   /** Sau khi đổi khổ giấy: đưa khung nhìn vào trang mới.
    *  Một khung nhìn + khung tên → phủ vùng vẽ mới (như VPFULL), giữ tỉ lệ và tâm hình.
    *  Nhiều khung nhìn → co giãn vị trí, kích thước theo vùng vẽ mới, giữ tỉ lệ. */
+  // giữ JS: vài chục phép tính cho một khung tên, tờ giấy, khung nhìn
   function fitToSheet(L, s) {
     const tb = L.ents.find((e) => e.type === 'tblock'); const now = snapLayout(L);
     if (now.tb === s.tb && L.w === s.w0 && L.h === s.h0) return;
@@ -270,6 +274,7 @@
   /** Thiết lập in AutoCAD → vị trí tờ giấy như AutoCAD hiện trong layout; null: in theo layout (giấy ở gốc toạ độ).
    *  ps = [cờ 70, lề 40–43, gốc in 46/47, đơn vị 72, loại in 74, cửa sổ 48/49–140/141, tỉ lệ 142/143, giới hạn 10/20–11/21, phạm vi 14/24–15/25];
    *  W, H: khổ giấy theo hướng bản vẽ (mm); rot: xoay in 73; extB: khung bao các đối tượng (khi thiếu phạm vi) */
+  // giữ JS: vài chục phép tính cho một khung tên, tờ giấy, khung nhìn
   function sheetFromPlot(ps, W, H, rot, extB) {
     if (!Array.isArray(ps) || ps.length < 23 || !(W > 0 && H > 0)) return null;
     const v = ps.map((x) => (typeof x === 'number' && isFinite(x) ? x : 0));
@@ -330,6 +335,7 @@
     return base.snapPts(e, doc);
   };
   E.grips = (e, doc) => (e.type === 'vport' ? [...(vportClip(e) || vportCorners(e)), e.p] : e.type === 'tblock' ? [e.p] : base.grips(e, doc));
+  // giữ JS: sửa một khung nhìn, khung tên
   E.moveGrip = (e, i, p, doc) => {
     if (e.type === 'tblock') { e.p = G.copy(p); return e; }
     if (e.type !== 'vport') return base.moveGrip(e, i, p, doc);
@@ -343,6 +349,7 @@
     const w = Math.abs(p.x - o.x), h = Math.abs(p.y - o.y); if (w < 1e-6 || h < 1e-6) return e;
     const np = G.mid(o, p); e.vc = paperToModel(e, np); e.p = np; e.w = w; e.h = h; return e;
   };
+  // giữ JS: sửa một khung nhìn, khung tên
   E.transform = (e, m) => {
     if (!OWN.has(e.type)) return base.transform(e, m);
     const k = Math.sqrt(Math.abs(CAD.M.det(m)));
@@ -403,6 +410,7 @@
   const utbSave = () => { try { if (typeof localStorage !== 'undefined') localStorage.setItem(UTB_KEY, JSON.stringify(utbMem)); return true; } catch (e) { return false; } };
   const noId = (x) => { const c = E.clone(x); delete c.id; return c; };
   /** Vùng vẽ của khung (toạ độ khối): khung trong = các đường ngang/dọc dài nhất; đáy = mép trên dải khung tên ở nửa dưới */
+  // giữ JS: một lần cho mỗi lần bấm, đặt khung tên; đi theo thuộc tính, khối của bản vẽ
   function tbDrawArea(blk, box) {
     const bw = box.maxx - box.minx, bh = box.maxy - box.miny; const xs = [], ys = [];
     const seg = (a, b) => { if (Math.abs(a.y - b.y) < 1e-6 * bh + 1e-9 && Math.abs(a.x - b.x) >= 0.8 * bw) ys.push(a.y); else if (Math.abs(a.x - b.x) < 1e-6 * bw + 1e-9 && Math.abs(a.y - b.y) >= 0.5 * bh) xs.push(a.x); };
@@ -447,6 +455,7 @@
       return null;
     },
     /** Đặt mẫu `name` vào layout L: bỏ khung tên cũ (có sẵn hoặc mẫu riêng), co vừa khổ giấy và căn giữa */
+    // giữ JS: một lần cho mỗi lần bấm, đặt khung tên; đi theo thuộc tính, khối của bản vẽ
     place(doc, L, name, o = {}) {
       const t = userTB.get(name); if (!t) return null;
       for (const k of Object.keys(t.blocks)) if (!doc.blocks[k]) doc.blocks[k] = E.clone(t.blocks[k]); // khối cùng tên đã có trong bản vẽ: dùng lại
@@ -493,6 +502,7 @@
       return null;
     },
     /** Mọi chữ của khung tên, theo thứ tự đọc: { t: chữ (toạ độ giấy), text, tag, label, src, path } — tag: thuộc tính, không có: chữ tĩnh */
+    // giữ JS: một lần cho mỗi lần bấm, đặt khung tên; đi theo thuộc tính, khối của bản vẽ
     items(doc, e) {
       const B = CAD.Blocks, out = [];
       const see = (t) => doc.isVisible(t);
@@ -518,6 +528,7 @@
       return best;
     },
     /** Ô (hình chữ nhật giữa các nét ngang/dọc gần nhất) chứa điểm p; null: không có ô kín */
+    // giữ JS: một lần cho mỗi lần bấm, đặt khung tên; đi theo thuộc tính, khối của bản vẽ
     cell(doc, e, p) {
       const c = { minx: -Infinity, miny: -Infinity, maxx: Infinity, maxy: Infinity }, b = E.bbox(e, doc), tx = 1e-4 * (b.maxx - b.minx), eps = 1e-6 * (b.maxx - b.minx);
       const seg = (q, r) => {
@@ -556,6 +567,7 @@
     /** Khoảng trống [dưới, trên] tại x quanh y */
     lift(Q, x, y) { const g = TBT.gap(Q.map(([a, b]) => [{ x: a.y, y: a.x }, { x: b.y, y: b.x }]), y, x - 1e-9, x + 1e-9); return g; },
     /** Ô hình bất kỳ của chữ o: { at(k, dy): khoảng trống ngang khi chữ phóng k lần và dời lên dy, y: [dưới, trên] }; null: ô chữ nhật (dùng room) hoặc không kín */
+    // giữ JS: chạy một lần khi người dùng sửa một ô khung tên (dưới 10 ms trên bản vẽ thật); phần nặng là bung khối, đo chữ đã ở Rust
     shape(doc, e, o) {
       const F = TBT.along(o.t), b = F.box(o); if (!G.bboxValid(b)) return null; const h = o.t.h, px = o.t.p.x, py = o.t.p.y, ha = TBT.side(o.t), x0 = px + (ha === 2 ? -0.2 : ha ? 0 : 0.2) * h, ym = (b.miny + b.maxy) / 2, Q0 = TBT.edges(doc, e);
       const c = TBT.cell(doc, e, F.from({ x: Math.min(b.maxx, Math.max(b.minx, x0)), y: ym })); if (c && !TBT.odd(c, Q0)) return null;
@@ -570,6 +582,7 @@
       return { band, y: V, x: px, py, at: (k) => band(py + dn * k, py + up * k), from: F.from };
     },
     /** Tự co, xuống dòng trong ô hình bất kỳ. Trả về true nếu đã đổi cỡ, ngắt dòng */
+    // giữ JS: chạy một lần khi người dùng sửa một ô khung tên (dưới 10 ms trên bản vẽ thật); phần nặng là bung khối, đo chữ đã ở Rust
     fitShape(doc, e, tag, o, C, mode, MINW, set, up) {
       const t = o.t, ha = TBT.side(t), x = t.p.x, w = E.textLayout(t).w, ob = Math.tan((CAD.SHX ? CAD.SHX.obliqueOf(t, doc) : t.ob || 0) * Math.PI / 180) * t.h;
       // bề rộng dòng chữ cho phép (tính theo cỡ k) trong khoảng g: phần thò ra của chữ nghiêng đã trừ
@@ -604,6 +617,7 @@
       return { r, to, from, box: (o) => { if (!r || !G.bboxValid(o.box)) return o.box; const b = G.bboxEmpty(); for (const q of E.textCorners(o.t)) G.bboxAdd(b, to(q)); return b; } };
     },
     /** Khoảng trống dành cho chữ o trong ô của nó (hệ dọc theo dòng chữ — along, đã chừa lề, không chạm chữ khác); null: không có ô. tilt: chữ xoay góc bất kỳ, chỉ xét đúng dải của dòng chữ */
+    // giữ JS: chạy một lần khi người dùng sửa một ô khung tên (dưới 10 ms trên bản vẽ thật); phần nặng là bung khối, đo chữ đã ở Rust
     room(doc, e, o) {
       const F = TBT.along(o.t), b = F.box(o); if (!G.bboxValid(b)) return null; const h = o.t.h, x = o.t.p.x, y = (b.miny + b.maxy) / 2;
       let c = TBT.cell(doc, e, F.from({ x: Math.min(b.maxx, Math.max(b.minx, x + (o.t.ha === 2 ? -1 : o.t.ha ? 0 : 1) * h * 0.2)), y })); if (!c) return null; const tilt = Math.abs(Math.sin(2 * F.r)) > 2e-3;
@@ -632,6 +646,7 @@
       return out;
     },
     /** Chữ dài hơn ô: mode 's' tự co (bớt bề rộng chữ tới 0,7 rồi mới hạ cao chữ), 'w' xuống dòng, 'n' giữ nguyên. Gọi trong commit, sau khi đổi nội dung */
+    // giữ JS: chạy một lần khi người dùng sửa một ô khung tên (dưới 10 ms trên bản vẽ thật); phần nặng là bung khối, đo chữ đã ở Rust
     fit(doc, e, tags, mode) {
       const MINW = 0.7; let n = 0; const up = () => { doc.blockVer = (doc.blockVer || 0) + 1; doc.dirty = true; };
       const drop = (tag) => { if (e.attFit && e.attFit[tag]) { const f = Object.assign({}, e.attFit); delete f[tag]; if (Object.keys(f).length) e.attFit = f; else delete e.attFit; up(); } };
@@ -686,6 +701,7 @@
       return n;
     },
     /** Chỗ đặt chữ mới khi bấm vào p: { p, h, ref, label } (toạ độ giấy) */
+    // giữ JS: một lần cho mỗi lần bấm, đặt khung tên; đi theo thuộc tính, khối của bản vẽ
     spot(doc, e, p) {
       const items = TBT.items(doc, e), Q = TBT.edges(doc, e); let c = TBT.cell(doc, e, p), odd = false;
       if (!c || TBT.odd(c, Q)) { const V = TBT.lift(Q, p.x, p.y), g = V && TBT.gap(Q, p.x, p.y - 1e-9, p.y + 1e-9); if (g) { c = { minx: g[0], maxx: g[1], miny: V[0], maxy: V[1] }; odd = true; } } // ô hình bất kỳ: khoảng trống ngang, dọc quanh điểm bấm
@@ -707,6 +723,7 @@
       return { p: q, h, ref, label: lab ? lab.label : '' };
     },
     /** Thêm chữ mới vào khung tên (thuộc tính, mặc định trống nên layout khác không hiện gì). Gọi trong commit. Trả về tag */
+    // giữ JS: một lần cho mỗi lần bấm, đặt khung tên; đi theo thuộc tính, khối của bản vẽ
     add(doc, e, s, text, h) {
       const B = CAD.Blocks, blk = TBT.blk(doc, e), sync = TBT.watch(doc, e); const m = B.insMatrix(e, blk), D = m[0] * m[3] - m[1] * m[2]; if (!D) return null;
       const im = [m[3] / D, -m[1] / D, -m[2] / D, m[0] / D, (m[2] * m[5] - m[3] * m[4]) / D, (m[1] * m[4] - m[0] * m[5]) / D];

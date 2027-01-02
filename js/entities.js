@@ -114,7 +114,7 @@
     const N = [4, L.length]; for (const x of L) packW(N, x); const R = widK(packW(N, o)); for (let i = 0; i < R.length; i += 3) setW(o.pts[R[i]], R[i + 1], R[i + 2]);
     return o;
   };
-  E.PW = { of: wOf, set: setW, has: hasWidth, global: globalW, polys: widePolys, outline: wideOutline, inside: inWide, carry: carryW };
+  E.PW = { of: wOf, set: setW, has: hasWidth, global: globalW, polys: widePolys, outline: wideOutline, inside: inWide, carry: carryW, pack: packW };
   E.prims = (e) => {
     switch (e.type) {
       case 'line': return [{ k: 'L', a: e.p1, b: e.p2 }];
