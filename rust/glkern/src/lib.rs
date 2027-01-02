@@ -22,6 +22,7 @@ mod gpl;
 mod acn;
 mod ole;
 mod acis;
+mod dxg;
 mod hb;
 mod gap;
 mod imp;
@@ -189,6 +190,9 @@ pub extern "C" fn hb_drop(k: i32) { unsafe { if k < 0 { GRAPHS = Vec::new(); } e
 /// Đường bao ngoài của từng cụm nét; vùng nhập như hb_find
 #[no_mangle]
 pub extern "C" fn hb_outline() -> i32 { unsafe { hb::outline(&INP, &mut OUT); OUT.len() as i32 } }
+/// Phần tính của đọc, ghi DXF / DWG (xem dxg.rs)
+#[no_mangle]
+pub extern "C" fn dxg_run() -> i32 { unsafe { dxg::run(&INP, &mut OUT); OUT.len() as i32 } }
 /// Hình ACIS của REGION (xem acis.rs): đọc SAB, SAT, kho AcDs ở glk_inp8; dựng từ glk_inp → glk_out8
 #[no_mangle]
 pub extern "C" fn acis_sab() -> i32 { unsafe { acis::read(&INP8, false, &mut OUT); OUT.len() as i32 } }

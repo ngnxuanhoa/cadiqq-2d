@@ -8,7 +8,10 @@
   const clean = (s) => String(s == null ? '' : s).replace(/[\x00-\x1F]/g, ' ');
   const fmtDev = (v, d) => (CAD.Tol ? CAD.Tol.fmtDev(v, d) : (v >= 0 ? '+' : '') + v.toFixed(d));
 
+  /** Ghép nút của hai mạng ràng buộc theo cấu trúc (rust/glkern/src/dxg.rs) → Map(nút của B → nút của A). Nút: { id, lab, own, con } */
+  const pairNodes = (A, B, code) => { const L = [4]; for (const N of [A, B]) { L.push(N.length); for (const o of N) L.push(o.id, code(o.lab), o.own, o.con.length, ...o.con); } const R = CAD.Curves.kern(L, 'dxg_run'), to = new Map(); R.forEach((k, i) => { if (k >= 0) to.set(B[i], A[k]); }); return to; };
   /** Chữ thay thế của kích thước theo cú pháp MTEXT (AutoCAD 2000+) */
+  // giữ JS: ghép chuỗi dung sai
   function dimOverride(e, st) {
     if (e.txt) return clean(e.txt);
     const t = e.tol; if (!t || !t.mode || t.mode === 'none') return '';
@@ -214,6 +217,7 @@
     /* Đồ thị giữ nguyên từ AutoCAD (blk.xg, e.xr): ghi lại từng đối tượng, đổi ký hiệu handle thành handle mới */
     const rawPlans = new Map(); const netKids = []; let netH = null, netD = null;
     const ENT_T = { line: 'LINE', arc: 'ARC', circle: 'CIRCLE', pline: 'LWPOLYLINE', point: 'POINT', ellipse: 'ELLIPSE', spline: 'SPLINE', solid: 'SOLID', dim: 'DIMENSION', insert: 'INSERT', hatch: 'HATCH', attdef: 'ATTDEF' };
+    // giữ JS: phát mã nhóm DXF, cấp handle
     const rawPlan = (blk) => {
       if (!blk || !blk.xg) return null; if (rawPlans.has(blk)) return rawPlans.get(blk); let P = null; const X = blk.xg;
       const unknown = X.recs.find((q) => !['DICTIONARY', 'XRECORD'].includes(q[0]) && !CPP[q[0]]);
@@ -416,6 +420,7 @@
       for (const p of pol) { const v = BK.polarVal(P.blk.dyn, e), c = R.pos[p.id] = { p1: p.p1, p2: G.polar(p.p1, v.a, v.d) }; for (const a of P.A.acts) if (a.t === 'flip' && (a.prm || []).includes(p.id) && R.vals[a.pid]) { const f = R.pos[a.pid], m = CAD.M.mirror(f.p1, f.p2); c.p1 = CAD.M.apply(m, c.p1); c.p2 = CAD.M.apply(m, c.p2); } }
       return R;
     };
+    // giữ JS: so giá trị tham số của tham chiếu với mặc định
     const dynIsDefault = (P, e) => {
       const B = P.blk.dyn;
       if (B.polar) { const v = BK.polarVal(B, e), d = BK.polarVal(B, null); if (Math.abs(v.d - d.d) > 1e-9 || Math.abs(Math.sin((v.a - d.a) / 2)) > 1e-10) return false; }
@@ -683,6 +688,7 @@
     }
     const cdText = (c) => clean(c.n + '=' + (+c.v).toFixed(4)); // chữ ở DIMENSION và ở thân phụ thuộc phải giống hệt nhau: khác thì AutoCAD bỏ cả nhóm
     /** Kích thước ràng buộc ngoài khối: DIMENSION ở layer *ADSK_CONSTRAINTS, không có khối hình (AutoCAD tự vẽ) */
+    // giữ JS: phát mã nhóm DXF, cấp handle
     const emitCdims = (L, brh) => {
       for (const { c, h: hh, d, pl } of cdims.get(L) || []) {
         const k = { dr: 4, dd: 3, an: 2 }[c.k] || (c.k === 'da' ? 1 : 0), [a, b, vx] = pl.ps, v = c.k === 'an' ? c.v * Math.PI / 180 : c.v; tagOut(); noteLayer('*ADSK_CONSTRAINTS');
@@ -697,6 +703,7 @@
     /** Kế hoạch nhóm ràng buộc của một khối: dims = kích thước → { c, v: phụ thuộc giá trị, d: phụ thuộc tham số, b: thân, vr: biến, pr: nút tham số } */
     /** Mã nút, mã phụ thuộc của nhóm ràng buộc trong đồ thị gốc của định nghĩa — khối *U phải dùng lại (AutoCAD tra chéo hai mạng theo mã, sai mã thì báo “Key not found”).
      *  Ghép nút theo cấu trúc: nhãn đầu (loại, đối tượng, điểm) rồi tinh dần theo nhãn các nút nối tới; nút không ghép được nhận mã mới. km: khoá đối tượng → đối tượng của *U */
+    // giữ JS: đọc bản ghi gốc theo mã nhóm; phần ghép nút ở dxg.rs
     const nativeIds = (blk, N, km) => {
       const R = blk.xg && blk.xg.recs, r = R && R.find((q) => q[0] === 'ACDBASSOC2DCONSTRAINTGROUP'); if (!r) return null; const g = r[1], cl = new Map(); let p = 0;
       for (let i = 0; i + 3 < g.length; i += 2) if (g[i] === 1 && g[i + 2] === 90) { cl.set(+g[i + 3], String(g[i + 1])); p = i + 4; }
@@ -708,10 +715,7 @@
         if (c === 'AcConstrainedImplicitPoint') { lab = kind(c, b[5], +b[5] === 4 ? b[7] : ''); o.own = +b[9]; } else if (c.startsWith('AcConstrained')) { o.d = dep(b[1]); if (o.d) { const k = o.d.e && o.d.e[0] === 'E' ? 'h' + o.d.e.slice(1) : ''; const v = blk.xg.vid && blk.xg.vid[k]; lab = kind(c, k, o.d.seg ? (v ? v.indexOf(o.d.seg[0]) + 1 : o.d.seg[0]) : ''); } else if (c === 'AcConstrainedDatumLine') lab = kind(c, '', dir(b[11], b[13])); }
         else { const z = []; for (let k = 0; k < b.length; k += 2) if (b[k] === 340) z.push(dep(b[k + 1])); if (z.length) o.dims = z; if (/^Ac(Horizontal|Vertical)/.test(c)) o.own = +b[7]; } o.lab = lab; A.push(o); }
       N.nodes.forEach((n, i) => { if (!i) return; const o = { id: i, con: n.con, own: 0, n }; let lab = n.cl; const q = n.dep ? N.deps[n.dep - 1] : null; if (n.cl === 'AcConstrainedImplicitPoint') { lab = kind(n.cl, n.g[3], n.g[3] === 4 ? n.g[5] : ''); o.own = n.g[7]; } else if (q) lab = kind(n.cl, ek.get(q.e) || '', q.seg ? q.seg[0] : q.sub ? q.sub[0] : ''); else if (n.cl === 'AcConstrainedDatumLine') lab = kind(n.cl, '', dir(n.g[9], n.g[11])); else if (/^Ac(Horizontal|Vertical)/.test(n.cl)) o.own = n.g[7]; o.lab = lab; B.push(o); });
-      const names = new Map(), code = (s) => { let v = names.get(s); if (!v) names.set(s, (v = names.size + 1)); return v; }, hist = [];
-      for (const L of [A, B]) for (const o of L) o.lab = code(o.lab);
-      for (let k = 0; k < 6; k++) { hist.push([new Map(A.map((o) => [o, o.lab])), new Map(B.map((o) => [o, o.lab]))]); const nx = []; for (const L of [A, B]) { const by = new Map(L.map((o) => [o.id, o.lab])); for (const o of L) nx.push([o, code(o.lab + ':' + o.con.map((c) => by.get(c) || 0).sort((a, b) => a - b).join(',') + ':' + (by.get(o.own) || 0))]); } for (const [o, v] of nx) o.lab = v; }
-      const to = new Map(), usedA = new Set(); for (const [ha, hb] of hist.slice(1).reverse()) { const by = new Map(); for (const o of A) if (!usedA.has(o)) { const v = ha.get(o); if (!by.has(v)) by.set(v, []); by.get(v).push(o); } for (const o of B) if (!to.has(o)) { const L = by.get(hb.get(o)), x = L && L.shift(); if (x) { to.set(o, x); usedA.add(x); } } }
+      const names = new Map(), code = (s) => { let v = names.get(s); if (!v) names.set(s, (v = names.size + 1)); return v; }, to = pairNodes(A, B, code);
       let mx = Math.max(0, ...cl.keys()), dm = Math.max(0, ...A.flatMap((o) => [o.d ? o.d.id : 0, ...(o.dims || []).map((q) => (q ? q.id : 0))])); const ids = [0], sts = [0], dp = [], dim = [], got = new Set(), nd = (v) => { if (!(v > 0) || got.has(v)) v = ++dm; got.add(v); return v; };
       for (const o of B) { const x = to.get(o), n = o.n; ids.push(x ? x.id : ++mx); sts.push(x && isFinite(x.st) ? x.st : n.st); if (n.dep) dp[n.dep - 1] = nd(x && x.d && x.d.id); let z = 0; for (let k = 0; k < n.g.length; k += 2) if (n.g[k] === 340) { const i = +n.g[k + 1].slice(1), q = x && x.dims && x.dims[z++]; (dim[i] || (dim[i] = []))[n.g[k + 1][0] === 'V' ? 0 : 1] = nd(q && q.id); } }
       // mã của nhóm và của các biến trong mạng
@@ -740,6 +744,7 @@
     /** Dữ liệu thể hiện của tham chiếu trỏ tới định nghĩa giữ nguyên đồ thị: chép bản gốc (e.xr) và thay giá trị, hoặc ghi mới */
     const rawId = (g) => { const i = g.indexOf('AcDbEvalExpr'); for (let k = i + 1; k < g.length; k += 2) if (g[k] === 90) return +g[k + 1]; return null; }; // id nút trong đồ thị gốc
     const rawChanged = (blk, e) => { const D = e.dyn; if (!D) return false; if (hasDims(blk) && D.cv && Object.keys(D.cv).length) return true; if (blk.dyn.ag && D.gv && Object.keys(D.gv).length) return true; return BK.visState(blk, e) !== BK.visState(blk, null); };
+    // giữ JS: chép, sửa bản ghi gốc của tham chiếu khối động theo mã nhóm; phần tính ở CAD.Blocks, CAD.Cons
     const cvEmitIns = (blk, e, insH, xdh, defBrH) => {
       const pt = new Map(), uv = new Map(), xt = new Map(), D = blk.dyn;
       let sh = { x: 0, y: 0 }, AR = null; if (D.ag) { const R = BK.agRun(blk, e, doc, blk.ents); sh = R.sh || sh; AR = R; for (const p of D.ag.params) { const c = R.pos[p.id]; if (p.t === 'bp' || !c) continue; pt.set(p.id, [p.t, c.p2 ? [c.p1, c.p2] : [c.p1]]); if (p.t === 'flip') { const v = R.vals[p.id] ? 1 : 0, r = blk.xg.recs.find(([t, g]) => t === 'BLOCKFLIPPARAMETER' && rawId(g) === p.id), g = r ? r[1] : []; xt.set(p.id, v); for (let i = g.indexOf('AcDbBlock2PtParameter') + 1; i > 0 && i < g.length; i += 2) if (g[i] === 91) { xt.set(+g[i + 1], v); break; } } } }
@@ -777,6 +782,7 @@
     };
     const full = (v) => { if (typeof v !== 'number' || Number.isInteger(v)) return v; const s = String(v); return s.includes('e') ? v.toFixed(20) : s; }; // đủ chữ số: cắt còn 10 số lẻ thì AutoCAD bỏ ràng buộc làm trơn, tiếp tuyến với elip khi tính lại
     /** Nhóm ràng buộc thứ k của mạng net và các phụ thuộc vào đối tượng */
+    // giữ JS: phát mã nhóm DXF, cấp handle
     const consGroup = (q, net, k0) => {
       const { N } = q; const P = (g) => { for (let i = 0; i < g.length; i += 2) { const c = g[i]; if (g[i + 1] && g[i + 1].id) { wi(c, nid(g[i + 1].id)); continue; } /* số của nút khác */ if (c === 340) { const s = g[i + 1], x = q.dims[+s.slice(1)]; w(340, s[0] === 'V' ? x.v : x.pr ? x.d : '0'); } else if (c >= 60) wi(c, g[i + 1]); else w(c, full(g[i + 1])); } };
       const T = N.nodes.length - 1; fm('ASGROUP', q.grp); noteCls('ACDBASSOC2DCONSTRAINTGROUP'); const dl = (q.dims || []).flatMap((x) => (x.pr ? [x.v, x.d] : [x.v])); const I = q.ids, nid = (i) => (I && i > 0 ? I.n[i] : i); fm('ASACT', net, net, k0, I ? I.dmax : N.deps.length + dl.length);
@@ -799,6 +805,7 @@
     /* XCLIP: từ điển mở rộng của INSERT → ACAD_FILTER → SPATIAL → SPATIAL_FILTER. Đỉnh ghi theo toạ độ khối nên ma trận đưa về khối là đơn vị */
     const xdOwn = new Map(); // từ điển mở rộng đã có (khối động) → từ điển ACAD_FILTER
     const xdClip = (xdh) => { const q = xdOwn.get(xdh); if (q) fm('ENTRY', 'ACAD_FILTER', q); };
+    // giữ JS: phát mã nhóm DXF, cấp handle
     const emitClip = (e, ih, xdh, own) => {
       const X = CAD.XClip, C = e.clip, P = C.pts; const fd = xdOwn.get(xdh), sf = H(), vx = C.inv ? H() : null, xr = C.inv ? H() : null;
       const dic = (h1, o, k, v, rx) => fm(rx ? 'XDICTR' : 'XDICT', h1, o, [[k, v]]);
@@ -844,6 +851,7 @@
       if (L.length) S('COLUMNS', () => { I(47, L.length + 1); for (const o of L) w(1005, preH.get(o)); }); if (c.H > 0 && !man) S('DEFINED_HEIGHT', () => { I(46); w(1040, c.H); });
       if (curHide && curHide.has(src)) { curHide = new Set(curHide); for (const o of L) curHide.add(o); } for (const o of L) writeEnt(o, owner, paper, lay);
     };
+    // giữ JS: phát mã nhóm DXF, cấp handle
     const vportRec = (e, owner, id, c, wd, ht, vc, vh, locked, clipH) => {
       // góc xoay (VIEWTWIST, mã 51): tâm nhìn 12/22 tính trong hệ toạ độ hiển thị (DCS) = WCS quay theo góc xoay
       const tw = e.twist || 0; const dc = tw ? { x: Math.cos(tw) * vc.x - Math.sin(tw) * vc.y, y: Math.sin(tw) * vc.x + Math.cos(tw) * vc.y } : vc;
@@ -1377,5 +1385,5 @@
   }
 
   CAD.DXF = CAD.DXF || {};
-  CAD.DXF.save2018 = save2018; CAD.DXF.dynModel = dynModel;
+  CAD.DXF.save2018 = save2018; CAD.DXF.parts.pairNodes = pairNodes; CAD.DXF.dynModel = dynModel;
 })(globalThis.CAD = globalThis.CAD || {});

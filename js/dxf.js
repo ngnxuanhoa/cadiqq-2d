@@ -152,12 +152,13 @@
     return r;
   }
   /** Cao độ từng đỉnh của đối tượng nghiêng theo Z; null: đoạn thẳng (đã có hai đầu) hoặc số đỉnh không khớp */
+  const zFit = (deg, knots, Z) => Array.from(CAD.Curves.kern([2, deg, knots.length, ...knots, Z.length, ...Z], 'dxg_run'));
+  // giữ JS: gom mã nhóm của một bản ghi; phần lặp tìm cao độ ở dxg.rs
   function slopeOf(rec, e) {
     const L = rec.type === 'POLYLINE' ? rec.vertices.filter((v) => !((pi(gv(v, 70, '0')) || 0) & 16)).map((v) => gn(v, 30, 0)) : rec.type === '3DFACE' ? [30, 31, 32, 33].map((c) => gn(rec, c, 0)) : gAll(rec, 30).map(pf);
     const n = e.type === 'pline' ? e.pts.length : e.type === 'spline' ? e.ctrl.length : -1; if (rec.type === 'SPLINE' && L.length !== n && e.fit && e.type === 'spline') { // chỉ có điểm đi qua: tìm cao độ đỉnh điều khiển sao cho đường cong đi đúng cao độ các điểm
       const Z = gAll(rec, 31).map(pf), m = Z.length, CV = CAD.Curves; if (m < 2 || e.fit.length !== m || n !== m + 2 || !Z.every((z) => isFinite(z))) return null;
-      const us = [...new Set(e.knots)], C = [Z[0], ...Z, Z[m - 1]]; if (us.length !== m) return null; C[1] = Z[0] + (Z[1] - Z[0]) / 3; C[m] = Z[m - 1] - (Z[m - 1] - Z[m - 2]) / 3;
-      for (let k = 0; k < 80; k++) { const s = { deg: e.deg, knots: e.knots, ctrl: C.map((z) => ({ x: z, y: 0 })) }; let w = 0; for (let i = 1; i < m - 1; i++) { const d = Z[i] - CV.sPt(s, us[i]).x; C[i + 1] += d; w = Math.max(w, Math.abs(d)); } if (w < 1e-9) break; } return C;
+      const C = zFit(e.deg, e.knots, Z); return C.length ? C : null;
     }
     if (rec.type === 'SPLINE' && L.length < n && L.length + e.deg === n) L.push(...L.slice(0, e.deg)); return L.length === n && L.every((z) => isFinite(z)) ? L : null;
   }
@@ -171,15 +172,15 @@
     if (!isFinite(a) || !isFinite(b) || (Math.abs(a) <= 1e-9 && Math.abs(b) <= 1e-9)) return null; if (!(Math.abs(a) < 1e15 && Math.abs(b) < 1e15)) return null; if (OCSZ.has(rec.type) && gn(rec, 230, 1) < 0) { a = -a; b = -b; } return [a, b];
   }
   /** Tròn, cung, elip, đa tuyến phẳng có pháp tuyến không song song trục Z → hình chiếu đúng, kèm cao độ; null: nằm ngang */
+  const tiltPts = (O, el, cl, Q) => { const L = [1]; for (const v of [O.ax, O.ay, O.n]) L.push(v.x, v.y, v.z); L.push(el, cl ? 1 : 0, Q.length); for (const q of Q) L.push(q.x, q.y, q.b); const R = CAD.Curves.kern(L, 'dxg_run'), o = []; for (let i = 0; i < R.length; i += 3) o.push({ x: R[i], y: R[i + 1], z: R[i + 2] }); return o; };
+  // giữ JS: gom mã nhóm của một bản ghi; phần chia cung, chiếu ở dxg.rs, curves.js
   function tilted(rec, o) {
     const n = { x: gn(rec, 210, 0), y: gn(rec, 220, 0), z: gn(rec, 230, 1) }, L = Math.hypot(n.x, n.y, n.z); if (!(L > 0) || Math.hypot(n.x, n.y) <= 1e-7 * L) return null; const CV = CAD.Curves, O = CV.ocs(n), p3 = (c) => ({ x: gn(rec, c, 0), y: gn(rec, c + 10, 0), z: gn(rec, c + 20, 0) });
     const W = (q) => ({ x: O.ax.x * q.x + O.ay.x * q.y + O.n.x * q.z, y: O.ax.y * q.x + O.ay.y * q.y + O.n.y * q.z, z: O.ax.z * q.x + O.ay.z * q.y + O.n.z * q.z }), mu = (v, k) => ({ x: v.x * k, y: v.y * k, z: v.z * k });
     if (rec.type === 'CIRCLE' || rec.type === 'ARC') { const r = gn(rec, 40); if (!(r > 0)) return null; const c = rec.type === 'CIRCLE', e = CV.eFrom3(W(p3(10)), mu(O.ax, r), mu(O.ay, r), c ? 0 : gn(rec, 50) * D2R, c ? Math.PI * 2 : gn(rec, 51) * D2R); return e && Object.assign(o, e); }
     if (rec.type === 'ELLIPSE') { const U = p3(11), k = gn(rec, 40, 1), N = O.n, V = mu({ x: N.y * U.z - N.z * U.y, y: N.z * U.x - N.x * U.z, z: N.x * U.y - N.y * U.x }, k); const e = k > 0 ? CV.eFrom3(p3(10), U, V, gn(rec, 41, 0), gn(rec, 42, Math.PI * 2)) : null; return e && Object.assign(o, e); }
     const el = gn(rec, 38, 0), xs = gAll(rec, 10), ys = gAll(rec, 20), bs = []; let i = -1; for (const [c, v] of rec.g) { if (c === 10) { i++; bs[i] = 0; } else if (c === 42 && i >= 0) bs[i] = pf(v) || 0; } if (xs.length < 2) return null;
-    const Q = xs.map((x, k) => ({ x: pf(x), y: pf(ys[k]), b: bs[k] })), cl = !!(pi(gv(rec, 70, '0')) & 1), S = []; // đoạn cung: chia nhỏ (hình chiếu không còn là cung tròn)
-    for (let k = 0; k < Q.length; k++) { const a = Q[k], b = Q[(k + 1) % Q.length]; S.push(a); if (!a.b || (k === Q.length - 1 && !cl)) continue; const m = Math.max(4, Math.ceil(Math.abs(4 * Math.atan(a.b)) / (Math.PI / 48))), w = 4 * Math.atan(a.b), h = Math.hypot(b.x - a.x, b.y - a.y); if (!(h > 0)) continue; const r = h / (2 * Math.sin(w / 2)), am = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2 - w / 2, cx = a.x + r * Math.cos(am), cy = a.y + r * Math.sin(am); for (let j = 1; j < m; j++) { const t = am + Math.PI + (w * j) / m; S.push({ x: cx + r * Math.cos(t), y: cy + r * Math.sin(t) }); } }
-    const P = S.map((q) => W({ x: q.x, y: q.y, z: el })); Object.assign(o, { type: 'pline', pts: P.map((q) => ({ x: q.x, y: q.y, b: 0 })), closed: cl }); const zv = P.map((q) => q.z); o.zr = [Math.min(...zv), Math.max(...zv)]; if (o.zr[1] - o.zr[0] > 1e-9) o.zv = zv; return o;
+    const cl = !!(pi(gv(rec, 70, '0')) & 1), P = tiltPts(O, el, cl, xs.map((x, k) => ({ x: pf(x), y: pf(ys[k]), b: bs[k] }))); Object.assign(o, { type: 'pline', pts: P.map((q) => ({ x: q.x, y: q.y, b: 0 })), closed: cl }); const zv = P.map((q) => q.z); o.zr = [Math.min(...zv), Math.max(...zv)]; if (o.zr[1] - o.zr[0] > 1e-9) o.zv = zv; return o;
   }
   /** Mặt phẳng nghiêng của chữ, khối, đa tuyến, mặt cắt, vùng tô đặc (đường tròn, cung, elip, đa tuyến thẳng: xem tilted); null: nằm ngang */
   const TILT = new Set('LWPOLYLINE POLYLINE TEXT MTEXT INSERT ATTDEF ATTRIB HATCH SOLID TRACE'.split(' '));
@@ -195,6 +196,7 @@
     return convert0(q, ctx).map((e) => (rec.type === 'INSERT' && e.type !== 'insert' ? e : T.project(e, O, el)));
   }
   /** Vị trí ATTRIB trên bản vẽ (có thể lật hay nằm nghiêng) */
+  // giữ JS: gom mã nhóm của một ATTRIB thành thuộc tính đối tượng
   function attAt(a, ctx) {
     const m = embSplit(a), O = frameOf(m ? Object.assign({ type: 'ATTRIB' }, { g: m.main.g }) : a), g = attGeom(a, ctx); if (!O) { if (ocsFlip(a)) flipAtt(g); return g; }
     const T = CAD.Curves.tilt, t = { type: 'text', text: '', p: g.p, h: g.h, rot: g.rot || 0, ...(g.sk ? { sk: g.sk } : null), ...(g.wf ? { wf: g.wf } : null), ...(g.ob != null ? { ob: g.ob } : null), ...(g.style ? { style: g.style } : null) };
@@ -369,6 +371,7 @@
   const attText = (rec) => { const E2 = embSplit(rec); if (E2) return mtextPlain(gAll(E2.mt, 3).join('') + gv(E2.mt, 1, '')); const v = mlX(rec); return v != null ? v : unescapeText(gv(rec, 1, '') || ''); };
   const MX = [-1, 0, 0, 1, 0, 0], flipAtt = (g) => { if (g.emb) { delete g.emb; g.rot = G.normAng(g.rot + Math.PI); g.sk = [-1, 0]; return g; } const t = E.place({ type: 'text', p: g.p, h: g.h, rot: g.rot || 0, text: '', ...(g.sk ? { sk: g.sk } : null) }, MX); g.p = t.p; g.rot = t.rot; if (t.sk) g.sk = t.sk; else delete g.sk; return g; };
   /** Vị trí / cỡ / căn lề của ATTDEF / ATTRIB (căn lề dọc ở mã 74) */
+  // giữ JS: gom mã nhóm của một ATTRIB thành thuộc tính đối tượng
   function attGeom(rec, ctx) {
     const E2 = embSplit(rec);
     if (E2) { // nhiều dòng: điểm đặt / cỡ / hướng / căn lề theo MTEXT nhúng
@@ -391,22 +394,7 @@
   const attFlags = (rec) => { const f = pi(gv(rec, 70, '0')) || 0; const o = {}; if (f & 1) o.hidden = true; if (f & 2) o.constant = true; return o; };
 
   /** Nội suy B-spline (de Boor) thành điểm */
-  function bspline(ctrl, knots, deg) {
-    const n = ctrl.length; if (n < 2) return ctrl;
-    if (!knots || knots.length !== n + deg + 1) { return ctrl; }
-    const out = []; const t0 = knots[deg], t1 = knots[n]; const steps = Math.max(32, n * 12);
-    for (let s = 0; s <= steps; s++) {
-      let t = t0 + (t1 - t0) * s / steps; if (s === steps) t = t1 - 1e-10;
-      let k = deg; while (k < n - 1 && t >= knots[k + 1]) k++;
-      const d = []; for (let j = 0; j <= deg; j++) d.push({ ...ctrl[k - deg + j] });
-      for (let r = 1; r <= deg; r++) for (let j = deg; j >= r; j--) {
-        const i0 = k - deg + j; const den = knots[i0 + deg - r + 1] - knots[i0]; const a = den === 0 ? 0 : (t - knots[i0]) / den;
-        d[j] = { x: (1 - a) * d[j - 1].x + a * d[j].x, y: (1 - a) * d[j - 1].y + a * d[j].y };
-      }
-      out.push(d[deg]);
-    }
-    return out;
-  }
+  function bspline(ctrl, knots, deg) { if (ctrl.length < 2 || !knots || knots.length !== ctrl.length + deg + 1) return ctrl; const R = CAD.Curves.kern([3, deg, knots.length, ...knots, ctrl.length, ...ctrl.flatMap((q) => [q.x, q.y])], 'dxg_run'), o = []; for (let i = 0; i < R.length; i += 2) o.push({ x: R[i], y: R[i + 1] }); return o; }
 
   /** Hình khối *D của kích thước (AutoCAD dựng sẵn theo kiểu kích thước của file) → { lines, arcs, arrows, texts } */
   function dimBlockGeom(raw, o, ctx) {
@@ -478,6 +466,7 @@
   /** Tên khối mũi tên trong DXF R12: chữ hoa, khối chuẩn bỏ dấu _ (như AutoCAD ghi) */
   const r12Arrow = (n) => { const u = String(n).toUpperCase(); return E.Arrows.std(u) ? u.slice(1) : u; };
   /** Thứ tự vẽ (DRAWORDER của AutoCAD, SORTENTSTABLE): đối tượng vẽ theo "handle sắp xếp" tăng dần → xếp lại danh sách */
+  // giữ JS: bảng tra handle trên đối tượng JS; việc xếp do Float64Array.sort làm
   function sortEnts(doc, r, hmap) {
     const T = (r.tblObjs || []).filter((o) => o.type === 'SORTENTSTABLE' && o.g.some((x) => x[0] === 331)); if (!T.length) return; const K = new Map(); // handle (số) → handle sắp xếp
     const hx = (h) => { let k = 0; for (let i = 0; i < h.length; i++) { const c = h.charCodeAt(i), v = c > 47 && c < 58 ? c - 48 : c > 64 && c < 71 ? c - 55 : -1; if (v < 0) return parseInt(h, 16); k = k * 16 + v; } return h.length ? k : NaN; }; // handle viết hoa: nhanh hơn parseInt
@@ -585,6 +574,7 @@
     if (h[342] != null) ov.dimblk = nm(h[342]); if (sah && (h[343] != null || h[344] != null)) { ov.dimblk1 = nm(h[343]); ov.dimblk2 = nm(h[344]); if (!ov.dimblk) ov.dimblk = ov.dimblk1; } e.ov = ov;
   }
   /** Kích thước nhập vào: cỡ đường gióng, khe chữ, mũi tên lấy theo kiểu của nó khi cỡ chữ trùng kiểu (không trùng: kích thước có biến riêng, giữ ước lượng) */
+  // giữ JS: chép cỡ từ kiểu kích thước sang đối tượng
   function dimSizes(doc, recs) {
     const radial = (e) => { const [pc, q] = e._rd, same = e.bg && e.bsig === E.dimSig(e); delete e._rd; e.tp = E.radialTp(e, E.dimSt(doc, e), pc, q); if (same) e.bsig = E.dimSig(e); };
     const fix = (e) => { if (e.ldr && e.ldr._ova) dimOvArrows(doc, e.ldr, recs || {}); if (e.type === 'dim') { const same = e.ov || e._ova ? e.bg && e.bsig === E.dimSig(e) : false; if (e._ova) dimOvArrows(doc, e, recs || {}); if (same) e.bsig = E.dimSig(e); size(e); if (e._rd) radial(e); } };
@@ -602,6 +592,7 @@
     const ins = o._ins || []; delete o._ins; return dimGeomOn(o, g, ins);
   }
   /** Gắn hình g (từ khối *D, thường do Rust dựng sẵn: rust/dwgread/src/dimg.rs) vào kích thước; ins: tên các khối mũi tên, ins.s: cỡ */
+  // giữ JS: vài phép so cho từng kích thước, trên đối tượng có sẵn
   function dimGeomOn(o, g, ins) {
     o.bg = g; o.bsig = E.dimSig(o);
     const th = g.texts.length ? g.texts[0].h : 0; const u0 = o.dt === 'linear' || o.dt === 'aligned' ? E.dimDir(o) : null; // không khối, không tam giác: gạch xiên (DIMTSZ) nếu có nét chéo so với đường kích thước
@@ -666,6 +657,7 @@
   /** INSERT → tham chiếu khối (giữ liên kết). MINSERT → nhiều tham chiếu. XDATA CADIQQ → khôi phục mặt cắt */
   /** OLE nhúng (bảng Excel...): ảnh trình bày WMF → khối ẩn danh (nét, vùng tô, chữ) chèn tại góc dưới trái khung, như AutoCAD hiện */
   /** WIPEOUT (vùng che): khung ảnh 1×1 (10 gốc, 11/12 véc-tơ u/v, 13 cỡ) + đường cắt (71 kiểu, 14/24 đỉnh, gốc ở góc trên trái ảnh) → đa giác */
+  // giữ JS: một phép đổi toạ độ cho từng WIPEOUT
   function wipeoutPts(rec) {
     const P = pt(rec, 10), U = pt(rec, 11), V = pt(rec, 12); const sz = pt(rec, 13); const hgt = sz.y || 1, wid = sz.x || 1;
     let vs = []; const xs = gAll(rec, 14), ys = gAll(rec, 24); for (let k = 0; k < xs.length && k < ys.length; k++) vs.push({ x: pf(xs[k]), y: pf(ys[k]) });
@@ -718,51 +710,14 @@
   }
   /** Dữ liệu MLINE → hình: đường thành phần, nắp, nét vát, tô */
   function mlineEnts(M) {
-    const flags = M.oc, closed = !!(flags & 2), vs = M.v.map((q) => ({ p: q.p, d: q.d, m: q.m, els: q.e })), nl = Math.max(0, ...vs.map((q) => q.els.length));
-    const sf = M.st.f, fill = M.st.c; // cờ, màu tô của kiểu
-    const sEls = M.st.els.map((s) => { const t = String(s.lt).toUpperCase(); return { off: s.o, color: s.tc != null ? '#' + s.tc.toString(16).padStart(6, '0') : s.c === 256 || s.c === 0 ? 'BYBLOCK' : Math.abs(s.c), lt: t === 'BYLAYER' || t === 'BYBLOCK' || !t ? 'BYBLOCK' : t }; });
-    const X = (q) => ({ x: q.x, y: q.y }); const ok = (q) => isFinite(q.x) && isFinite(q.y);
-    const at = (V, k) => { const e = V.els[k] || [0]; return { x: V.p.x + V.m.x * (e[0] || 0), y: V.p.y + V.m.y * (e[0] || 0) }; }; // điểm của đường k tại đỉnh (theo hướng vát)
-    const ents = []; const base = (k) => { const s = sEls[k] || {}; return { layer: '0', color: s.color || 'BYBLOCK', lt: s.lt || 'BYBLOCK', lw: -2 }; };
-    const nseg = closed ? vs.length : vs.length - 1;
-    // tô nền giữa hai đường ngoài cùng (vẽ trước, nằm dưới)
-    const offs = vs[0].els.map((e) => e[0] || 0); const kMax = offs.indexOf(Math.max(...offs)), kMin = offs.indexOf(Math.min(...offs));
-    if ((sf & 1) && fill != null && kMax !== kMin) {
-      const a = vs.map((V) => at(V, kMax)), b = vs.map((V) => at(V, kMin)).reverse();
-      ents.push({ type: 'hatch', loops: [[...a, ...b].map((q) => ({ x: q.x, y: q.y, b: 0 }))], pat: 'SOLID', scale: 1, ang: 0, layer: '0', color: fill === 256 || fill === 0 ? 'BYBLOCK' : Math.abs(fill), lt: 'BYBLOCK', lw: -2 });
+    const sf = M.st.f, fill = M.st.c, L = [0, M.oc, sf, fill == null ? 0 : 1, M.v.length]; for (const q of M.v) { L.push(q.p.x, q.p.y, q.d.x, q.d.y, q.m.x, q.m.y, q.e.length); for (const e of q.e) { L.push(e.length); for (const x of e) L.push(x); } }
+    const sty = (k) => { const s = M.st.els[k]; if (!s) return { layer: '0', color: 'BYBLOCK', lt: 'BYBLOCK', lw: -2 }; const t = String(s.lt).toUpperCase(); return { layer: '0', color: s.tc != null ? '#' + s.tc.toString(16).padStart(6, '0') : s.c === 256 || s.c === 0 ? 'BYBLOCK' : Math.abs(s.c) || 'BYBLOCK', lt: t === 'BYLAYER' || t === 'BYBLOCK' || !t ? 'BYBLOCK' : t, lw: -2 }; };
+    const R = CAD.Curves.kern(L, 'dxg_run'), out = []; let i = 0; const pt = () => ({ x: R[i++], y: R[i++] }), pts = () => { const P = []; for (let n = R[i++]; n--;) P.push(Object.assign(pt(), { b: 0 })); return P; };
+    while (i < R.length) {
+      const t = R[i++]; if (t === 1) { out.push({ type: 'hatch', loops: [pts()], pat: 'SOLID', scale: 1, ang: 0, layer: '0', color: fill === 256 || fill === 0 ? 'BYBLOCK' : Math.abs(fill), lt: 'BYBLOCK', lw: -2 }); continue; } const b = sty(R[i++]);
+      if (t === 2) { const closed = !!R[i++]; out.push(Object.assign(b, { type: 'pline', closed, pts: pts() })); } else if (t === 3) { const p1 = pt(), p2 = pt(); out.push(Object.assign(b, { type: 'line', p1, p2 })); } else { const c = pt(), r = R[i++], a1 = R[i++], a2 = R[i++]; out.push(Object.assign(b, { type: 'arc', c, r, a1, a2 })); }
     }
-    for (let k = 0; k < nl; k++) {
-      const simple = vs.every((V) => { const e = V.els[k] || []; return e.length <= 2 && Math.abs(e[1] || 0) < 1e-9; });
-      if (simple) { // không ngắt: một đa tuyến liền (mẫu nét chạy liên tục qua các đỉnh)
-        const pts = vs.map((V) => at(V, k)); if (!pts.every(ok)) continue;
-        ents.push(Object.assign(base(k), { type: 'pline', closed, pts: pts.map((q) => ({ x: q.x, y: q.y, b: 0 })) }));
-        continue;
-      }
-      for (let j = 0; j < nseg; j++) {
-        const V = vs[j], W = vs[(j + 1) % vs.length]; const e = V.els[k] || [0]; const B = at(V, k), E = at(W, k);
-        const len = (E.x - B.x) * V.d.x + (E.y - B.y) * V.d.y; // độ dài theo hướng đoạn
-        for (let q = 1; q < Math.max(2, e.length); q += 2) {
-          const t0 = e[q] || 0, t1 = q + 1 < e.length ? e[q + 1] : len;
-          if (!(t1 > t0 + 1e-12)) continue;
-          const p1 = { x: B.x + V.d.x * t0, y: B.y + V.d.y * t0 }, p2 = q + 1 < e.length ? { x: B.x + V.d.x * t1, y: B.y + V.d.y * t1 } : X(E);
-          if (ok(p1) && ok(p2)) ents.push(Object.assign(base(k), { type: 'line', p1, p2 }));
-        }
-      }
-    }
-    // nét vát ở các đỉnh giữa, nắp đầu/cuối (đường nối hai đường ngoài cùng hoặc nửa vòng tròn)
-    const cap = (V, sq, round, out) => {
-      const a = at(V, kMax), b = at(V, kMin); if (kMax === kMin || !ok(a) || !ok(b)) return;
-      if (sq) ents.push(Object.assign(base(kMax), { type: 'line', p1: a, p2: b }));
-      if (round) { const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, r = Math.hypot(a.x - b.x, a.y - b.y) / 2; const aa = Math.atan2(a.y - c.y, a.x - c.x), ab = Math.atan2(b.y - c.y, b.x - c.x);
-        const mid = aa + Math.PI / 2; const fwd = (Math.cos(mid) * V.d.x + Math.sin(mid) * V.d.y) * out > 0; // cung ngược chiều kim đồng hồ aa→ab có giữa cung ở phía ngoài?
-        ents.push(Object.assign(base(kMax), { type: 'arc', c, r, a1: fwd ? aa : ab, a2: fwd ? ab : aa })); }
-    };
-    if (sf & 2) for (let j = closed ? 0 : 1; j < (closed ? vs.length : vs.length - 1); j++) cap(vs[j], true, false, 1);
-    if (!closed) {
-      if (!(flags & 4)) cap(vs[0], !!(sf & 16), !!(sf & 64), -1);
-      if (!(flags & 8)) cap(vs[vs.length - 1], !!(sf & 256), !!(sf & 1024), 1);
-    }
-    return ents;
+    return out;
   }
   function convertOle(rec, o, ctx) {
     const miss = (k) => { ctx.unsupported[k] = (ctx.unsupported[k] || 0) + 1; return []; };
@@ -850,6 +805,7 @@
     /** Chú thích của đường dẫn trong cùng danh sách, còn đúng vị trí tương đối (chép riêng đường dẫn thì bỏ liên kết) */
     leaderAnn(e, list, byId) { const L = e.ldr; if (!L || L.ad == null) return null; const t = L.a != null ? byId && byId.get(L.a) : L.ai != null ? list[L.ai] : null; return t && t.p && /^(text|insert|fcf)$/.test(t.type) && Math.abs(G.dist(e.pts[e.pts.length - 1], t.p) - L.ad) <= 1e-6 * Math.max(1, L.ad) ? t : null; },
     /** Tham chiếu khối dựng từ MLINE → dữ liệu MLINE ở vị trí hiện tại; null: đã lật / co hai chiều khác nhau / sửa khối */
+    // giữ JS: kiểm tham chiếu khối còn nguyên, vài phép đổi toạ độ cho từng đối tượng
     mline(e, doc) {
       const M = e.mln; if (!M || e.type !== 'insert' || !(e.sx > 0) || !NEAR(e.sx, e.sy) || e.clip || (e.atts && Object.keys(e.atts).length)) return null;
       const B = doc.blocks[String(e.name).toUpperCase()]; if (!B || !B.ents || (B.base && (B.base.x || B.base.y))) return null;
@@ -859,6 +815,7 @@
       return { sc: M.sc * s, just: M.just, oc: M.oc, st: M.st, v: M.v.map((V) => ({ p: at(V.p), d: rt(V.d), m: rt(V.m), e: V.e.map((L) => L.map((x) => x * s)) })) };
     },
     /** Tham chiếu khối dựng từ OLE → { hex, a, b: góc trên trái / dưới phải, … }; null: đã xoay / lật / sửa khối */
+    // giữ JS: kiểm tham chiếu khối còn nguyên, vài phép đổi toạ độ cho từng đối tượng
     ole(e, doc) {
       const O = e.ole; if (!O || e.type !== 'insert' || !(e.sx > 0) || !(e.sy > 0) || Math.abs(Math.sin((e.rot || 0) / 2)) > 1e-12 || e.clip) return null;
       const B = doc.blocks[String(e.name).toUpperCase()]; if (!B || !B.ents || B.ents.length !== O.n || (B.base && (B.base.x || B.base.y))) return null;
@@ -1192,6 +1149,7 @@
     if (rawIns) mkRef.rawIns = rawIns; if (!byBlock.size && !rawIns) return null;
     // Giá trị theo tham chiếu: INSERT → từ điển mở rộng → AcDbBlockRepresentation → AppDataCache → ACAD_ENHANCEDBLOCKDATA → XRECORD theo id nút
     const seen = new Map();
+    // giữ JS: dò từ điển, bản ghi của tham chiếu theo handle rồi dựng lại khối bằng CAD.Blocks để so; phần tính (agRun, insMatrix) ở chỗ khác
     function mkRef(rec, uName) {
       const brh = (r.blockReps || {})[String(uName).toUpperCase()]; const key = brh && r.blockRecords[brh]; const M = key && byBlock.get(key); if (!M) return null;
       let xd = null; for (let i = 0; i < rec.g.length; i++) if (rec.g[i][0] === 102 && rec.g[i][1] === '{ACAD_XDICTIONARY' && rec.g[i + 1] && rec.g[i + 1][0] === 360) { xd = rec.g[i + 1][1]; break; }
@@ -1232,6 +1190,7 @@
     return mkRef;
   }
   /** XCLIP của AutoCAD: SPATIAL_FILTER → từ điển ACAD_FILTER → từ điển mở rộng → handle INSERT. Trả Map(handle → e.clip) */
+  // giữ JS: dò SPATIAL_FILTER qua các từ điển theo handle; phần tính chỉ là một phép nhân ma trận cho mỗi đường cắt
   function readClips(objs) {
     const F = (objs || []).filter((o) => o.type === 'SPATIAL_FILTER'); if (!F.length) return null;
     const H = (v) => String(v == null ? '' : v).trim().toUpperCase(); const O = new Map(), xd = new Map(), out = new Map();
@@ -1300,6 +1259,7 @@
 
   /** Phụ thuộc hình học (handle) → { e: đối tượng, seg: cạnh của đa tuyến | sub: [loại, số] điểm chèn/trục, kid: khoá đối tượng trong tham chiếu khối }.
    *  ent(handle), vid(e, handle): mã đỉnh, kid(e, handle) → [khoá, đối tượng] */
+  // giữ JS: dò phụ thuộc theo handle
   const consDep = (O, ent, vid, kid) => (h0) => {
     const H = (x) => String(x == null ? '' : x).trim().toUpperCase(); const q = O.get(H(h0)); if (!q || q.type !== 'ACDBASSOCGEOMDEPENDENCY') return null; let rx = false, n = 0, e = null, eh = '';
     for (const [c, v] of q.g) { if (c === 102) rx = String(v)[0] === '{'; else if (c === 330 && !rx && ++n === 2) { e = ent(eh = H(v)); break; } } if (!e) return null; const R = { e, id: e.id == null ? e.bk : e.id }; let x0 = e;
@@ -2156,5 +2116,5 @@
   }
 
   CAD.Native = Native;
-  CAD.DXF = { parse, load, save, decodeBytes, mtextPlain, _int: { decodeBytes, gv, PS_IX } }; // _int: cho bộ đọc JS cũ (backup/)
+  CAD.DXF = { parse, load, save, decodeBytes, mtextPlain, parts: { bspline, zFit, tiltPts }, _int: { decodeBytes, gv, PS_IX } }; // parts: cho phép thử; _int: cho bộ đọc JS cũ (backup/)
 })(globalThis.CAD = globalThis.CAD || {});

@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.165** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.166** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.165** | 02/01/2027 | Vùng (REGION): đọc và dựng hình ACIS bằng Rust, nhanh hơn 3–19 lần; không còn treo khi tệp có cung elip hỏng |
+| **1.6.166** | 02/01/2027 | Hình đường đôi (MLINE), đa tuyến nằm nghiêng, spline "Fit" có cao độ, ghép nút ràng buộc khi đọc, ghi tệp tính bằng Rust |
+| 1.6.165 | 02/01/2027 | Vùng (REGION): đọc và dựng hình ACIS bằng Rust, nhanh hơn 3–19 lần; không còn treo khi tệp có cung elip hỏng |
 | 1.6.164 | 02/01/2027 | Đọc đối tượng OLE nhúng (bảng Excel, Word dán vào bản vẽ) bằng Rust; kết quả như trước |
 | 1.6.163 | 02/01/2027 | Ràng buộc hình học và kích thước đổi qua lại với mạng ràng buộc của AutoCAD bằng Rust; kết quả như trước, AUDIT của AutoCAD 0 lỗi |
 | 1.6.162 | 02/01/2027 | Mặt cắt: nối khe hở, đường bao từ đối tượng chọn, đường mẫu, khoảng chuyển màu tính bằng Rust; trên bản vẽ thật nối khe nhanh hơn khoảng 5 lần, chọn đối tượng khoảng 8 lần |
