@@ -30,6 +30,7 @@ mod ovk;
 mod cur;
 mod near;
 mod spl;
+mod sto;
 mod same;
 mod tidy;
 
@@ -60,6 +61,25 @@ pub extern "C" fn near_gap() -> f64 { unsafe { near::gap(&INP) } }
 /// Khung bao của cả bản vẽ (xem ext.rs)
 #[no_mangle]
 pub extern "C" fn ext_run() -> i32 { unsafe { ext::run(&INP, &mut OUT); OUT.len() as i32 } }
+
+/// Kho hình học (xem sto.rs). Số hiệu kho từ 0; sto_new dùng lại chỗ của kho đã bỏ
+#[no_mangle]
+pub extern "C" fn sto_new() -> usize { unsafe { let k = STO.iter().position(|s| s.is_none()).unwrap_or_else(|| { STO.push(None); STO.len() - 1 }); STO[k] = Some(Default::default()); k } }
+#[no_mangle]
+pub extern "C" fn sto_free(k: usize) { unsafe { if let Some(s) = STO.get_mut(k) { *s = None; } } }
+/// Bỏ hết hình, giữ chỗ nhớ để nạp lại
+#[no_mangle]
+pub extern "C" fn sto_clear(k: usize) { unsafe { if let Some(Some(s)) = STO.get_mut(k) { s.clear(); } } }
+/// Ghi, sửa, xoá đối tượng theo vùng nhập. 1: nhận đủ
+#[no_mangle]
+pub extern "C" fn sto_put(k: usize) -> i32 { unsafe { match STO.get_mut(k) { Some(Some(s)) => s.put(&INP) as i32, _ => 0 } } }
+/// Khung bao; 4: có kết quả ở vùng xuất
+#[no_mangle]
+pub extern "C" fn sto_ext(k: usize) -> i32 { unsafe { OUT.clear(); if let Some(Some(s)) = STO.get(k) { s.ext(&INP, &mut OUT); } OUT.len() as i32 } }
+/// Bộ nhớ kho đang giữ (byte)
+#[no_mangle]
+pub extern "C" fn sto_bytes(k: usize) -> usize { unsafe { match STO.get(k) { Some(Some(s)) => s.bytes(), _ => 0 } } }
+static mut STO: Vec<Option<sto::Store>> = Vec::new();
 
 /// Dọn một đa tuyến (xem ovk.rs)
 #[no_mangle]

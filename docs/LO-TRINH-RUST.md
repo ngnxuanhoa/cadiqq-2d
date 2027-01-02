@@ -1,6 +1,6 @@
 # Lộ trình chuyển CADIQQ 2D sang Rust
 
-Phần đã làm (từ 1.5.0 đến 1.6.155), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
+Phần đã làm (từ 1.5.0 đến 1.6.156), số đo và ghi chú kỹ thuật: [LICH-SU-RUST.md](LICH-SU-RUST.md). Tệp này chỉ ghi **việc còn lại**.
 
 ## 1. Mục tiêu
 
@@ -33,11 +33,25 @@ Lấy số mới: `node tools/rust-ratio.js --list`.
 | Hỗn hợp, các lần sau | 56 ms | 144 ms |
 | Toàn đoạn thẳng, các lần sau | 19 ms | 33 ms |
 
-**Hướng xử lý: kho hình học trong Rust.** Hình của các đối tượng nằm sẵn trong `glkern`, JavaScript chỉ gửi phần thay đổi, lệnh gọi bằng số thứ tự đối tượng.
+**Cách xử lý: kho hình học trong Rust** (từ 1.6.156, `rust/glkern/src/sto.rs`, `GeoStore` trong `js/doc.js`). Hình của các đối tượng nằm sẵn trong `glkern`, JavaScript chỉ gửi phần thay đổi, mỗi đối tượng có một số ô cố định (`en.gs` trong mục của chỉ mục).
 
-- Đã có sẵn chỗ bám: `SpatialIndex` (`js/rtree.js`) ghi nhật ký đối tượng đổi theo phiên bản (`changesSince`, trả `null` khi phải nạp lại từ đầu). `imp_load` và `hb_build` đã giữ hình trong Rust giữa các lần gọi, nhưng mỗi cái một kho riêng.
-- Giai đoạn này **đối tượng JavaScript vẫn là bản gốc**, kho chỉ là bản sao để tính. Chưa chuyển cả mô hình bản vẽ sang Rust: hoàn tác, lưu tạm, giao diện đều đang đọc đối tượng JavaScript.
-- Đây là thiết kế, **chưa đo**. Việc 1 là bản thử để quyết định có làm tiếp hay không.
+Bản thử với `extentsRS` **đạt**. Khung bao khi màn hình xoay, lần đầu / các lần sau (ms, đo bằng node ngày 02/01/2027):
+
+| 200.000 đối tượng | JS cũ | Rust, chép mỗi lần | Kho |
+|---|---|---|---|
+| Hỗn hợp | 308 / 55 | 156 / 145 | 188 / 7,6 |
+| Toàn đoạn thẳng | 34 / 14 | 41 / 37 | 60 / 7,6 |
+
+- Sửa một đối tượng rồi tính lại: gửi đúng một đối tượng, khoảng 9 ms (trong ứng dụng, bản vẽ thật 158.309 đối tượng: 11–13 ms).
+- Lần đầu nạp kho tốn hơn cách chép khoảng 20–30 ms (200.000 đối tượng). Chỉ trả một lần cho mỗi danh sách.
+- Bộ nhớ tăng: 15 MB cho 200.000 đối tượng mẫu, 24 MB cho bản vẽ thật 158.309 đối tượng. Chỉ có khi đã dùng tới; đóng bản vẽ thì bộ nhớ được trả cho kho sau (bộ nhớ WASM không co lại).
+- Đối tượng JavaScript **vẫn là bản gốc**, kho chỉ là bản sao để tính. Chưa chuyển cả mô hình bản vẽ sang Rust: hoàn tác, lưu tạm, giao diện đều đang đọc đối tượng JavaScript.
+
+Quy tắc khi việc khác dùng kho:
+- Gọi `storeOf(doc, ents, X, exact)`. Trả `null` khi danh sách dưới 400 đối tượng hoặc chưa có chỉ mục (đang mở tệp, luồng nền): phải có đường chép một lượt.
+- `exact`: cần chắc chắn có cả thay đổi không báo qua `doc.touch`. Khi chỉ mục chưa rà xong thì cũng trả `null`, vì rà ngay (băm cả danh sách) tốn hơn chép.
+- Kho giữ số liệu của khung bao (mã trong `ext.rs`): elip, spline, khối mới chỉ có khung, chữ và kích thước mới có các góc và nét. Việc cần hình đầy đủ (TRIM, bắt điểm) phải thêm mã hình mới.
+- Layer bật tắt, FILL, ẩn đối tượng: xét lúc hỏi bằng nhãn của ô, không phải nạp lại.
 
 ## 4. Việc còn lại, theo thứ tự
 
@@ -45,7 +59,7 @@ Dung lượng là tổng các hàm ước lượng ở mục 2, tính bằng KB.
 
 | # | Việc | KB JS | Hàm chính | Phụ thuộc |
 |---|---|---|---|---|
-| 1 | **Kho hình học (bản thử)** | – | `extentsRS` (`doc.js`), `SpatialIndex` (`rtree.js`) | không |
+| 1 | ~~Kho hình học (bản thử)~~: **đạt**, xem mục 3 | – | `GeoStore` (`doc.js`), `sto.rs` | – |
 | 2 | **Bỏ bản JS trùng với Rust** | 14 | `gl.js`: nhánh dự phòng trong `patSegs`, `splinePts`, hàm `fillTrisJS`; `rtree.js`: `quickselect`; `dwg.js`: bộ mở vỏ DWG | không |
 | 3 | **TRIM, EXTEND** | 23 | `commands.js`: `cutPoints`, `plineCutterG`, `extendTo`, `extendPlan`, `extendCurve`, `trimmer`, `impPack`; `curves.js`: `CV.trimmer`; `entities.js`: `E.primInt`, `E.primIntExt` | 1 |
 | 4 | **Dàn chữ** | 33 | `mtext.js`: `layout`, `layoutV`; `shx.js`: `run`, `parse`; `entities.js`: `E.textLayout` | không |
@@ -61,11 +75,7 @@ Còn 136 KB nằm ở nhóm [giữ JavaScript](#6-giữ-javascript).
 
 ### Ghi chú từng việc
 
-**1. Kho hình học.** Thử với `extentsRS` vì đã có số đo ở mục 3 và `ext.rs` đã có sẵn.
-- Làm: kho theo danh sách đối tượng, lệnh nạp, sửa, xoá; đồng bộ bằng `changesSince`.
-- Phải xét: layer bật tắt (`isVisible`), khối và kiểu kích thước đổi (`changesSince` trả `null`), hoàn tác, đổi thẻ bản vẽ, giải phóng bộ nhớ khi đóng bản vẽ.
-- **Mức đạt:** 200.000 đối tượng, các lần sau không chậm hơn JS cũ (19 ms và 56 ms); sửa một đối tượng rồi tính lại không phải nạp lại cả kho; ghi rõ bộ nhớ tăng thêm.
-- **Không đạt:** ghi số đo vào đây và xếp lại thứ tự các việc phụ thuộc 1. Không chuyển tiếp rồi chấp nhận chậm hơn.
+**1. Kho hình học.** Xong bản thử ở 1.6.156, giữ thứ tự các việc phụ thuộc nó. Ba kho riêng `imp_load` (TRIM, EXTEND), `hb_build` (dò biên) và kho này sẽ gộp dần khi làm việc 3 và 7.
 
 **2. Bản JS trùng.** Mở và lưu tệp đã bắt buộc có WebAssembly, nên bản dự phòng chỉ có ích trong lúc WASM chưa nạp xong khi khởi động. Kiểm đúng lúc đó trước khi bỏ. Bản cũ chuyển vào `backup/js/`, phép đối chiếu trong `tests/run.js` nạp từ đó.
 - `findIn` của mặt cắt **không** thuộc nhóm này: ngoài vai trò dự phòng nó còn được gọi để lấy đường bao khi chọn đối tượng.

@@ -25,15 +25,13 @@
 
   /* ----- Khung bao cả bản vẽ: gửi hình của từng đối tượng cho Rust (rust/glkern/src/ext.rs) -----
      Đoạn, tròn, cung, đa tuyến, chữ, kích thước, mặt cắt gửi thẳng số liệu; loại khác gửi khung E.bbox đã tính. */
-  /* rot: tính khung trong hệ của màn hình đã xoay góc này (PLAN) */
-  function extentsRS(doc, onlyVisible, rot = 0, ents = doc.model) {
-    const g = CAD.GL && CAD.GL.GLK, X = g && g.ex; if (!X || !g.use || !X.ext_run) return null;
+  /** Bộ đổi đối tượng ra số liệu hình (mã: ext.rs). o.A: vùng đệm, o.n: số đã ghi; rot: loại chỉ có khung thì gửi đủ bốn góc */
+  function encoder(doc, rot) {
     let A = new Float64Array(1 << 16), n = 0;
     const room = (k) => { if (n + k > A.length) { const B = new Float64Array(Math.max(2 * A.length, n + k)); B.set(A); A = B; } };
     const pts = (P) => { room(2 + 2 * P.length); A[n++] = 1; A[n++] = P.length; for (const p of P) { A[n++] = p.x; A[n++] = p.y; } };
     const verts = (P) => { for (const p of P) { A[n++] = p.x; A[n++] = p.y; A[n++] = p.b || 0; } };
     const arc = (a, full) => { room(7); A[n++] = 5; A[n++] = a.c.x; A[n++] = a.c.y; A[n++] = a.r; A[n++] = full ? 0 : a.a1; A[n++] = full ? 0 : a.a2; A[n++] = full ? 1 : 0; };
-    if (rot) { A[n++] = 7; A[n++] = rot; }
     const one = (e) => {
       if (!e.af && !e.ldr) switch (e.type) { // e.af, e.ldr: mô-đun khác vẽ khác đi
         case 'line': room(6); A[n++] = 1; A[n++] = 2; A[n++] = e.p1.x; A[n++] = e.p1.y; A[n++] = e.p2.x; A[n++] = e.p2.y; return;
@@ -49,9 +47,56 @@
       }
       const b = E.bbox(e, doc); if (!G.bboxValid(b)) return; if (rot) { pts([{ x: b.minx, y: b.miny }, { x: b.maxx, y: b.miny }, { x: b.maxx, y: b.maxy }, { x: b.minx, y: b.maxy }]); return; } room(6); A[n++] = 1; A[n++] = 2; A[n++] = b.minx; A[n++] = b.miny; A[n++] = b.maxx; A[n++] = b.maxy;
     };
-    for (const e of ents) { if (onlyVisible && !doc.isVisible(e)) continue; one(e); room(1); A[n++] = 0; }
-    const at = X.glk_inp(n); new Float64Array(X.memory.buffer, at, n).set(A.subarray(0, n)); if (X.ext_run() !== 4) return null;
-    const [minx, miny, maxx, maxy] = new Float64Array(X.memory.buffer, X.glk_out(), 4); return { minx, miny, maxx, maxy };
+    return { one, num(x) { room(1); A[n++] = x; }, rec(k, tag, len) { room(3); A[n++] = k; A[n++] = tag; A[n++] = len; }, set(i, x) { A[i] = x; }, get n() { return n; }, set n(v) { n = v; },
+      send(X) { const at = X.glk_inp(n); new Float64Array(X.memory.buffer, at, n).set(A.subarray(0, n)); n = 0; } };
+  }
+  const boxOut = (X) => { const [minx, miny, maxx, maxy] = new Float64Array(X.memory.buffer, X.glk_out(), 4); return { minx, miny, maxx, maxy }; };
+
+  /* ----- Kho hình học trong Rust (rust/glkern/src/sto.rs): hình của cả danh sách nằm sẵn bên Rust, chỉ gửi phần đổi -----
+     Đối tượng JavaScript vẫn là bản gốc. Gắn vào chỉ mục không gian của danh sách (ix.geo) và theo nhật ký thay đổi của nó.
+     giữ JS: chỉ gom số liệu gửi đi, không tính hình. */
+  const GONE = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry(({ X, h }) => { try { X.sto_free(h); } catch (e) { /* lõi đã hỏng */ } }) : null; // đóng bản vẽ: trả bộ nhớ cho kho sau
+  class GeoStore {
+    constructor(ix, X) { this.X = X; this.h = X.sto_new(); this.next = 0; this.free = []; this.dead = []; this.lay = new Map(); this.ver = null; this.stats = { full: 0, sent: 0 }; if (GONE) GONE.register(ix, { X, h: this.h }, this); }
+    drop() { if (GONE) GONE.unregister(this); this.X.sto_free(this.h); this.h = -1; }
+    /** Chỉ mục báo mục en vừa bị gỡ khỏi danh sách */
+    gone(en) { if (this.ver !== null && en.gs !== undefined) this.dead.push(en.gs); }
+    bytes() { return this.X.sto_bytes(this.h); }
+    /** Gửi phần đổi từ lần trước. exact: kể cả đối tượng bị sửa mà không báo (rà cả danh sách, chậm hơn). false: Rust không nhận */
+    sync(ix, exact) {
+      const X = this.X, ch = this.ver === null ? null : ix.changesSince(this.ver, exact); if (!ch) ix.sync(exact);
+      const Q = this.enc || (this.enc = encoder(ix.doc, 1)), L = ch || ix.map.values(); this.stats.sent = 0;
+      if (!ch) { this.stats.full++; this.next = this.free.length = this.dead.length = 0; this.lay.clear(); X.sto_clear(this.h); }
+      const flush = () => { Q.send(X); return X.sto_put(this.h) === 1; }; Q.n = 0; let nm, l = -1; for (const k of this.dead) { Q.rec(k, -1, 0); this.free.push(k); } this.dead.length = 0;
+      for (const x of L) {
+        const en = ch ? ix.map.get(x) : x; if (!en) continue; const e = en.e; this.stats.sent++; let k = ch ? en.gs : undefined;
+        if (k === undefined) k = en.gs = this.free.length ? this.free.pop() : this.next++;
+        if (e.layer !== nm || l < 0) { nm = e.layer; l = this.lay.get(nm); if (l === undefined) this.lay.set(nm, l = this.lay.size); }
+        const at = Q.n; Q.rec(k, 4 * l + (e.type === 'hatch' && !e.wipe ? 2 : 0) + (e.hid ? 1 : 0), 0); Q.one(e); Q.set(at + 2, Q.n - at - 3);
+        if (Q.n > 60000 && !flush()) return false;
+      }
+      if (Q.n && !flush()) return false; this.ver = ix.ver; return true;
+    }
+    extents(ix, onlyVisible, rot) {
+      const X = this.X, d = ix.doc, Q = this.enc, F = d._vpFrz; Q.n = 0; Q.rec(rot, onlyVisible ? 1 : 0, d.fillmode === 0 ? 1 : 0);
+      for (const nm of this.lay.keys()) { const l = d.layer(nm) || d.layers[0]; Q.num(l.on && !l.frozen && !(F && F.length && F.includes(l.name)) ? 1 : 0); }
+      Q.send(X); return X.sto_ext(this.h) === 4 ? boxOut(X) : null;
+    }
+  }
+  /** Kho của danh sách ents, đã đồng bộ. null: danh sách nhỏ, hoặc chưa có chỉ mục (đang mở tệp, luồng nền): người gọi tự chép */
+  function storeOf(doc, ents, X, exact) {
+    const S = CAD.Spatial, ix = S && X.sto_new && ents.length >= S.MIN && doc._spatial && doc._spatial.get(ents); if (!ix || ix.rev === -1) return null; if (exact && ix.sync().unver) return null; // chưa rà xong thay đổi không báo: rà ngay tốn hơn chép
+    let T = ix.geo; if (T && T.X !== X) { T.drop(); T = null; } if (!T) T = ix.geo = new GeoStore(ix, X);
+    if (T.sync(ix, exact)) return [T, ix]; T.drop(); ix.geo = null; return null;
+  }
+
+  /* rot: tính khung trong hệ của màn hình đã xoay góc này (PLAN). Bản vẽ lớn lấy từ kho, còn lại chép hình sang một lượt */
+  function extentsRS(doc, onlyVisible, rot = 0, ents = doc.model) {
+    const g = CAD.GL && CAD.GL.GLK, X = g && g.ex; if (!X || !g.use || !X.ext_run) return null;
+    const T = storeOf(doc, ents, X, !rot); if (T) { const r = T[0].extents(T[1], onlyVisible, rot); if (r) return r; } // xoay màn hình: như extents(), không rà cả danh sách
+    const Q = encoder(doc, rot); if (rot) { Q.num(7); Q.num(rot); }
+    for (const e of ents) { if (onlyVisible && !doc.isVisible(e)) continue; Q.one(e); Q.num(0); }
+    Q.send(X); return X.ext_run() === 4 ? boxOut(X) : null;
   }
 
   class Doc {
@@ -247,7 +292,7 @@
     }
   }
 
-  CAD.extentsRS = extentsRS;
+  CAD.extentsRS = extentsRS; CAD.GeoStore = GeoStore;
   /** Dựng Doc từ kết quả luồng đọc tệp: { meta, blocks: { tên: khối }, model } */
   CAD.docOf = (parts) => {
     const M = parts.meta, d = new CAD.Doc(); for (const [k, v] of Object.entries(M.lts || {})) if (!CAD.LINETYPES[k]) CAD.LINETYPES[k] = v;

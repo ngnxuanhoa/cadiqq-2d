@@ -31,11 +31,12 @@ Phần mềm CAD 2D cho **cơ khí chính xác, xây dựng, điện**. Đọc/g
 
 ## 2. Tiến trình
 
-Bản mới nhất: **1.6.155** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
+Bản mới nhất: **1.6.156** (02/01/2027). Ghi chú đầy đủ của từng bản ở trang [Releases](https://github.com/ngnxuanhoa/cadiqq-2d/releases) hoặc trong phần mềm: **Trợ giúp → Có gì mới…**
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|
-| **1.6.155** | 02/01/2027 | Chuyển sang layout hoặc thẻ bản vẽ lớn: hình hiện dần sau ~0,3 giây thay cho màn hình trống chờ 1,5 giây; chữ nhiều cột, chữ có nền và đường đôi (MLINE) được Rust đọc thẳng từ tệp |
+| **1.6.156** | 02/01/2027 | Bản vẽ lớn có màn hình xoay (PLAN): tính phạm vi nhanh hơn nhiều lần khi dùng lại (158.000 đối tượng: ~320 ms còn ~8 ms), nhờ giữ sẵn hình của bản vẽ trong lõi Rust |
+| 1.6.155 | 02/01/2027 | Chuyển sang layout hoặc thẻ bản vẽ lớn: hình hiện dần sau ~0,3 giây thay cho màn hình trống chờ 1,5 giây; chữ nhiều cột, chữ có nền và đường đôi (MLINE) được Rust đọc thẳng từ tệp |
 | 1.6.154 | 02/01/2027 | Trường tự động trong đường dẫn MLEADER: chèn, sửa trong ô soạn, UPDATEFIELD, giữ khi phá vỡ; góc mẫu tô tính theo UCS như AutoCAD; TABLESTYLE bỏ được hàng tên bảng, hàng đầu cột |
 | 1.6.153 | 02/01/2027 | Chèn, sửa trường ngay trong ô soạn chữ nhiều dòng; lệnh PLAN xoay màn hình theo UCS; bảng thuộc tính hiện và sửa toạ độ, góc theo UCS; khung nhìn đặt tên có góc xoay nay hiện đúng góc trên màn hình; đọc, ghi góc xoay màn hình trong DWG, DXF |
 | 1.6.152 | 02/01/2027 | Sửa kiểu bảng (TABLESTYLE), chèn trường mới (FIELD), nét riêng của từng ô; tạo bảng từ Excel (DATALINK) và lấy số liệu mới (DATALINKUPDATE); hệ toạ độ người dùng (UCS, UCSMAN); sửa lỗi AutoCAD mất liên kết Excel và định dạng số của trường trong tệp do CADIQQ lưu |

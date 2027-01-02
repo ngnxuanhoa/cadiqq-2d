@@ -40,16 +40,27 @@ fn bulge_ang(c: P, a: P, b: P, bu: f64) -> (f64, f64) {
 fn same(a: P, b: P) -> bool { (a.x - b.x).abs() <= 1e-12 && (a.y - b.y).abs() <= 1e-12 }
 
 pub fn run(inp: &[f64], out: &mut Vec<f64>) {
-    out.clear();
-    let (mut all, mut b) = (EMPTY, EMPTY);
-    let quad = [0.0, 1.0, 2.0, 3.0].map(|k| { let a = k * std::f64::consts::PI / 2.0; (a, cos(a), sin(a)) });
-    let mut tw: Option<(f64, f64, f64)> = None; let mut i = 0;
-    if inp.len() > 1 && inp[0] == 7.0 { let a = inp[1]; tw = Some((cos(a), sin(a), a)); i = 2; }
+    out.clear(); let tw = inp.len() > 1 && inp[0] == 7.0; let mut a = Acc::new(if tw { inp[1] } else { 0.0 });
+    if a.feed(&inp[if tw { 2 } else { 0 }..]) { out.extend_from_slice(&a.get()); }
+}
+
+/// Khung bao gom dần: dùng chung cho một lượt chép (run) và kho hình học (sto.rs)
+pub struct Acc { all: Bx, b: Bx, quad: [(f64, f64, f64); 4], tw: Option<(f64, f64, f64)> }
+impl Acc {
+  /// rot: góc quay màn hình, 0: không quay
+  pub fn new(rot: f64) -> Acc {
+    Acc { all: EMPTY, b: EMPTY, quad: [0.0, 1.0, 2.0, 3.0].map(|k| { let a = k * std::f64::consts::PI / 2.0; (a, cos(a), sin(a)) }), tw: if rot == 0.0 { None } else { Some((cos(rot), sin(rot), rot)) } }
+  }
+  pub fn get(&self) -> [f64; 4] { let a = &self.all; [a.x0, a.y0, a.x1, a.y1] }
+  /// Hết một đối tượng: khung hợp lệ thì hợp vào khung chung
+  #[inline] pub fn end(&mut self) { let (all, b) = (self.all, self.b); if b.x0.is_finite() && b.x1.is_finite() { self.all = Bx { x0: jmin(all.x0, b.x0), y0: jmin(all.y0, b.y0), x1: jmax(all.x1, b.x1), y1: jmax(all.y1, b.y1) }; } self.b = EMPTY; }
+  /// Thêm các mục hình; false: gặp mục lạ
+  pub fn feed(&mut self, inp: &[f64]) -> bool {
+    let tw = self.tw; let mut i = 0;
     let tp = |x: f64, y: f64| match tw { None => p(x, y), Some((c, s, _)) => p(c * x - s * y, s * x + c * y) }; let ta = |a: f64| match tw { None => a, Some(t) => a + t.2 };
     while i < inp.len() {
-        let op = inp[i] as i32; i += 1;
+        let op = inp[i] as i32; i += 1; if op == 0 { self.end(); continue; } let Acc { all, b, quad, .. } = &mut *self; let (all, quad) = (&*all, &*quad);
         match op {
-            0 => { if b.x0.is_finite() && b.x1.is_finite() { all = Bx { x0: jmin(all.x0, b.x0), y0: jmin(all.y0, b.y0), x1: jmax(all.x1, b.x1), y1: jmax(all.y1, b.y1) }; } b = EMPTY; }
             1 => { let n = inp[i] as usize; for q in inp[i + 1..i + 1 + 2 * n].chunks_exact(2) { let q = tp(q[0], q[1]); b.add(q.x, q.y); } i += 1 + 2 * n; }
             2 | 6 => {
                 let n = inp[i] as usize; let hatch = op == 6; let closed = hatch || inp[i + 1] != 0.0; i += if hatch { 1 } else { 2 };
@@ -57,12 +68,12 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
                 let mut any = false;
                 for k in 0..if closed { n } else { n.saturating_sub(1) } {
                     let (s, e, bu) = (at(k), at(if k + 1 == n { 0 } else { k + 1 }), v[3 * k + 2]); let bow = bu.abs() > 1e-9;
-                    if hatch { b.add(s.x, s.y); if bow && !same(s, e) { let (c, r) = bulge_arc(s, e, bu); arc(&mut b, &all, c, r, || bulge_ang(c, s, e, bu), 1, 1); } continue; }
+                    if hatch { b.add(s.x, s.y); if bow && !same(s, e) { let (c, r) = bulge_arc(s, e, bu); arc(b, all, c, r, || bulge_ang(c, s, e, bu), 1, 1); } continue; }
                     if same(s, e) { continue; }
                     if !bow { if !any { b.add(s.x, s.y); } any = true; b.add(e.x, e.y); continue; }
                     let (c, r) = bulge_arc(s, e, bu);
                     // cung sau đoạn đầu: E.tess bỏ điểm nối (trùng cuối đoạn trước)
-                    arc(&mut b, &all, c, r, || bulge_ang(c, s, e, bu), (any && bu > 0.0) as usize, (any && bu < 0.0) as usize); any = true;
+                    arc(b, all, c, r, || bulge_ang(c, s, e, bu), (any && bu > 0.0) as usize, (any && bu < 0.0) as usize); any = true;
                 }
                 if !hatch && !any { for k in 0..n { let q = at(k); b.add(q.x, q.y); } }
             }
@@ -70,12 +81,13 @@ pub fn run(inp: &[f64], out: &mut Vec<f64>) {
                 let (c, r, a1, a2) = (tp(inp[i], inp[i + 1]), inp[i + 2], ta(inp[i + 3]), ta(inp[i + 4])); i += 5;
                 if all.holds(c, r) { b.add(c.x, c.y); continue; }
                 b.add(c.x + cos(a1) * r, c.y + sin(a1) * r); b.add(c.x + cos(a2) * r, c.y + sin(a2) * r); let sw = sweep(a1, a2);
-                for (a, cs, sn) in quad { let t = norm_ang(a - a1); if t <= sw + 1e-9 || t >= TAU - 1e-9 { b.add(c.x + cs * r, c.y + sn * r); } }
+                for &(a, cs, sn) in quad { let t = norm_ang(a - a1); if t <= sw + 1e-9 || t >= TAU - 1e-9 { b.add(c.x + cs * r, c.y + sn * r); } }
             }
-            4 => { let (P { x, y, .. }, r) = (tp(inp[i], inp[i + 1]), inp[i + 2]); i += 3; b = Bx { x0: x - r, y0: y - r, x1: x + r, y1: y + r }; }
-            5 => { let (c, r, a1, a2, full) = (tp(inp[i], inp[i + 1]), inp[i + 2], ta(inp[i + 3]), ta(inp[i + 4]), inp[i + 5] != 0.0); i += 6; arc(&mut b, &all, c, r, || (a1, if full { TAU } else { sweep(a1, a2) }), 0, 0); }
-            _ => return,
+            4 => { let (P { x, y, .. }, r) = (tp(inp[i], inp[i + 1]), inp[i + 2]); i += 3; *b = Bx { x0: x - r, y0: y - r, x1: x + r, y1: y + r }; }
+            5 => { let (c, r, a1, a2, full) = (tp(inp[i], inp[i + 1]), inp[i + 2], ta(inp[i + 3]), ta(inp[i + 4]), inp[i + 5] != 0.0); i += 6; arc(b, all, c, r, || (a1, if full { TAU } else { sweep(a1, a2) }), 0, 0); }
+            _ => return false,
         }
     }
-    out.extend_from_slice(&[all.x0, all.y0, all.x1, all.y1]);
+    true
+  }
 }

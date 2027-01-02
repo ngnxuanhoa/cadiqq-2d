@@ -1,4 +1,4 @@
-# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.155)
+# Lịch sử chuyển CADIQQ 2D sang Rust (1.5.0 – 1.6.156)
 
 Tệp này ghi phần **đã làm**: số đo, cách đối chiếu, ghi chú kỹ thuật. Việc còn lại và mục tiêu hiện nay: [LO-TRINH-RUST.md](LO-TRINH-RUST.md). Chữ "xong" dưới đây là xong phần nóng của giai đoạn đó, không phải đã hết mã tính toán JavaScript.
 
@@ -256,3 +256,4 @@ chỉ mục ~1,1 s (lần đầu: khung bao khối, đo chữ, dịch mã); dự
 - Trường trong ô soạn chữ, PLAN (từ 1.6.153): Rust `forms.rs`, `dxf.rs` ghi, đọc góc xoay màn hình; `ext.rs` (`rust/glkern`) tính khung bao của bản vẽ theo màn hình đã xoay; giá trị trường vẫn tính bằng `fle.rs`. Phần thêm bằng JavaScript (`js/mtedit.js`, `js/view.js`, `js/ui.js`) là ô soạn trên trang, hộp thoại và phép xoay vài điểm mỗi lần, gọi sang WASM không có lợi.
 - Trường trong MLEADER, góc mẫu tô theo UCS, kiểu bảng bỏ hàng (từ 1.6.154): Rust `hat.rs` (`rust/glkern`) so mẫu của mặt cắt với thư viện (góc đã xoay thêm, tỉ số cỡ, gốc lệch) và xoay mẫu, thay hàm `splitOrigin` bằng JavaScript; `tbs.rs` sửa kiểu bảng. JavaScript chỉ gắn trường vào đường dẫn và thêm ô chọn.
 - MTEXT nhiều cột, có nền và MLINE (từ 1.6.155): `ent.rs` đọc cột (dạng nhúng của 2018 và dạng XDATA cũ), nền; `mln.rs` dựng các nét, vùng tô, cung bịt đầu của đường đôi. Trùng bản JavaScript trên 135 bản vẽ thật (113 chữ nhiều cột, 130 chữ có nền, 310 MLINE) và trên đối tượng ngẫu nhiên ở DXF, DWG 2000–2018. Loại này ít trong bản vẽ nên thời gian mở không đổi (2,30 → 2,31 s, 1,02 → 1,04 s). Hình sơ bộ khi đổi layout, thẻ (`partial` trong `js/gl.js`) là JavaScript vì chỉ gồm lời gọi WebGL chép đỉnh đã dựng lên GPU.
+- Kho hình học (từ 1.6.156): `sto.rs` (`rust/glkern`) giữ hình của cả danh sách giữa các lần gọi, `ext.rs` tách phần gom khung (`Acc`) dùng chung. Khung bao trùng từng bit với cách chép cả bản vẽ trên bản vẽ ngẫu nhiên (13 kiểu sửa, kể cả hoàn tác) và 7 tệp thật. JavaScript (`GeoStore`) chỉ gom số liệu của đối tượng đổi. Số đo: mục 3 của LO-TRINH-RUST.md.

@@ -229,6 +229,7 @@
       this.rev = -1; this.len = -1; this.gsig = 0; this.ver = 0; this.log = []; this.stats = { syncs: 0, rebuilds: 0, quick: 0, audits: 0, late: 0, last: 0 };
       this.pend = new Set(); this.pendAll = false; this.arr = null; this.unver = false; this.aud = 0; this._tm = null;
       this.unsig = 0; // số mục chưa băm chữ ký (sau prime)
+      this.geo = null; // kho hình học bên Rust (GeoStore trong doc.js), số ô của đối tượng nằm ở en.gs
       this.sv = 0; // phiên bản thành phần/thứ tự: tăng khi thêm, xoá, thay hoặc đổi chỗ đối tượng
       let L = doc._ixs; if (!L) { L = []; Object.defineProperty(doc, '_ixs', { value: L, writable: true, enumerable: false }); }
       const live = new Set([doc.model, ...(doc.layouts || []).map((l) => l.ents)]);
@@ -280,7 +281,7 @@
       for (const en of dirty) if (this.rebox(en, bulk)) moved++;
       const gone = [];
       if (this.map.size > L.length) for (const [e, en] of this.map) if (en.mark !== stamp) { gone.push(en); changed.push(e); }
-      for (const en of gone) this.map.delete(en.e);
+      for (const en of gone) { this.map.delete(en.e); if (this.geo) this.geo.gone(en); }
       if (fresh.length || gone.length) this.sv++;
       if (!this.tree.size || bulk || fresh.length + gone.length > L.length / 3) { // nhiều thay đổi: dựng lại cả cây (nhanh hơn)
         this.tree.clear(); const items = []; for (const en of this.map.values()) if (en.ok) items.push(en); this.tree.load(items); this.stats.rebuilds++;
@@ -299,7 +300,7 @@
         const inL = new Set(); for (let i = i0; i < l1; i++) inL.add(L[i]);
         for (let i = i0; i < a1; i++) {
           const e = A[i]; if (inL.has(e)) continue; const en = this.map.get(e); if (!en) continue;
-          this.map.delete(e); if (en.ok) this.tree.remove(en); changed.push(e); this.pend.delete(e);
+          this.map.delete(e); if (this.geo) this.geo.gone(en); if (en.ok) this.tree.remove(en); changed.push(e); this.pend.delete(e);
         }
         for (let i = i0; i < l1; i++) {
           const e = L[i]; if (this.map.has(e)) continue;

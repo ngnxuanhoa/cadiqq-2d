@@ -7679,6 +7679,39 @@ console.log('— Lưu giữ nguyên loại đối tượng của AutoCAD: MTEXT,
       const r2 = g.beginBuild(D, D.model, 2, ix), n1 = all.length; g._job = { first: true, doc: D, list: D.model, run: r2, ek: 0, timer: 0 }; clk = 1e6; try { D1.now = () => ++clk; g.stepBuild(r2, 200); g.partial(D, D.model); } finally { D1.now = now1; } ctx.clearTimeout = clearTimeout; g.cancelJob(); ok(all.length > n1 && all.slice(n1).every((b) => b.deleted) && !r2.tmp, 'huỷ lần dựng: xoá hết bộ đệm tạm');
     }
   }
+  // 1.6.156: kho hình học trong Rust (sto.rs): khung bao lấy từ kho trùng từng bit với cách chép cả bản vẽ, qua mọi kiểu sửa
+  {
+    console.log('— 1.6.156: kho hình học');
+    const GK = ctx.CAD.GL.GLK, S = CAD.Spatial, P = (x, y) => ({ x, y }); let sd = +process.env.CQ_SEED || 156; const rnd = () => (sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, ri = (n) => Math.floor(rnd() * n), on = (p) => rnd() < p, R = (a) => (rnd() - 0.5) * a, pt = () => P(R(5000), R(5000)), LY = ['0', 'A', 'B', 'KHONG CO'];
+    const gen = [() => ({ type: 'line', p1: pt(), p2: pt() }), () => ({ type: 'circle', c: pt(), r: rnd() * 90 }), () => ({ type: 'arc', c: pt(), r: rnd() * 900, a1: rnd() * 6.2, a2: rnd() * 6.2 }), () => ({ type: 'pline', closed: on(0.5), pts: Array.from({ length: 2 + ri(9) }, () => ({ ...pt(), b: on(0.4) ? R(3) : 0 })) }), () => ({ type: 'text', p: pt(), h: 5 + ri(40), rot: rnd() * 6, text: 'KHO ' + ri(99), ha: 0, va: 0 }), () => ({ type: 'ellipse', c: pt(), maj: P(R(400), R(400)), ratio: 0.1 + rnd() * 0.9, t1: 0, t2: Math.PI * 2 }), () => ({ type: 'dim', dt: 'aligned', p1: pt(), p2: pt(), p3: pt() }), () => ({ type: 'hatch', pattern: 'SOLID', loops: [[pt(), pt(), { ...pt(), b: 0.6 }]], scale: 1, ang: 0 }), () => ({ type: 'insert', name: 'K', p: pt(), rot: rnd() * 6, sx: 1 + ri(3), sy: 1 }), () => ({ type: 'point', p: pt() })];
+    const mk = () => Object.assign(gen[ri(gen.length)](), { layer: LY[ri(4)], color: 'BYLAYER', lt: 'BYLAYER', lw: -1 }), key = (b) => b && [b.minx, b.miny, b.maxx, b.maxy], same = (a, b) => !!a && !!b && a.every((v, i) => Object.is(v, b[i]));
+    const plain = (d, vis, rot, L) => { const m = d._spatial; d._spatial = null; try { return key(CAD.extentsRS(d, vis, rot, L)); } finally { d._spatial = m; } };
+    const make = (n) => { const d = new CAD.Doc(); CAD.curDoc = d; d.ensureLayer('A'); d.ensureLayer('B'); d.blocks.K = { name: 'K', base: P(0, 0), ents: [{ type: 'line', p1: P(0, 0), p2: P(60, 30), layer: '0' }, { type: 'arc', c: P(0, 0), r: 40, a1: 0, a2: 2, layer: '0' }] }; for (let i = 0; i < n; i++) d.add(mk()); S.indexOf(d, d.model); return d; };
+    const TWISTS = [0, 0.7, 2.9, -1.3]; let bad = 0, n = 0, why = '', part = 0, full = 0;
+    for (let t = 0; t < (+process.env.CQ_N || 6); t++) {
+      const d = make(500 + ri(300)); let st = ''; const chk = () => { for (const a of TWISTS) for (const v of [true, false]) { const x = key(CAD.extentsRS(d, v, a, d.model)), y = plain(d, v, a, d.model); n++; if (!same(x, y)) { bad++; why = why || JSON.stringify([t, st, a, v, x, y]); } } };
+      chk(); const T = S.indexOf(d, d.model).geo; if (!T) { bad++; why = 'không dùng kho'; break; }
+      const ops = {
+        sua: () => { for (let i = 1 + ri(20); i; i--) { const e = d.model[ri(d.model.length)]; d.touch(e); CAD.E.transform(e, [1, 0, 0, 1, R(9000), R(9000)]); } },
+        dinh: () => { const e = d.model.find((x) => x.type === 'pline'); if (e) { d.touch(e); if (on(0.5)) e.pts.push(pt(), pt(), pt()); else e.pts.splice(2); } },
+        xoa: () => { for (let i = 1 + ri(40); i; i--) d.remove([d.model[ri(d.model.length)].id]); }, them: () => { for (let i = 1 + ri(40); i; i--) d.add(mk()); },
+        thay: () => { const e = d.model[ri(d.model.length)]; d.replace(e.id, mk()); }, doi: () => { d.model.push(d.model.shift()); }, lop: () => { const l = d.layers[ri(d.layers.length)]; l.on = on(0.5); l.frozen = on(0.3); }, sanglop: () => { const e = d.model[ri(d.model.length)]; d.touch(e); e.layer = LY[ri(4)]; },
+        an: () => { const e = d.model[ri(d.model.length)]; d.touch(e); e.hid = on(0.7) ? 1 : undefined; }, to: () => { if (d.fillmode === 0) delete d.fillmode; else d.fillmode = 0; }, khoi: () => { d.blocks.K.ents[0].p2 = pt(); d.blockVer = (d.blockVer || 0) + 1; }, kieu: () => { d.dimStyle.dimtxt = 2 + ri(30); },
+        hoantac: () => { d.checkpoint('x'); ops.sua(); ops.xoa(); ops.them(); d.emit('change'); chk(); d.undo(); chk(); d.redo(); },
+      };
+      for (let i = 0; i < 40; i++) { const K = Object.keys(ops), k = K[ri(K.length)]; st += ' ' + k; ops[k](); d.emit('change'); const f0 = T.stats.full; chk(); if (T.stats.full > f0) full++; else part++; }
+    }
+    ok(!bad && part > full, `${n} lần tính sau khi sửa ngẫu nhiên: kho trùng từng bit với chép cả bản vẽ (${part} bước gửi phần đổi, ${full} bước nạp lại)` + (bad ? ` LỆCH ${bad} ${why}` : ''));
+    { // sửa một đối tượng: chỉ gửi đúng một; sửa mà không báo: khung khi lưu vẫn đúng
+      const d = make(3000); CAD.extentsRS(d, true, 1, d.model); const ix = S.indexOf(d, d.model), T = ix.geo, f0 = T.stats.full, e = d.model[7]; d.touch(e); CAD.E.transform(e, [1, 0, 0, 1, 50000, 0]); d.emit('change'); CAD.extentsRS(d, true, 1, d.model); ok(T.stats.sent === 1 && T.stats.full === f0, 'sửa một đối tượng: gửi sang Rust đúng một đối tượng');
+      CAD.E.transform(d.model[9], [1, 0, 0, 1, 90000, 0]); d.emit('change'); ok(same(key(d.modelExtents()), plain(d, true, 0, d.model)), 'sửa không báo: modelExtents vẫn đúng'); ix.sync(true); const n0 = T.stats.full; ok(same(key(d.modelExtents()), plain(d, true, 0, d.model)) && T.stats.full === n0 && T.ver === ix.ver, 'rà xong: modelExtents lấy từ kho');
+      // thêm bớt nhiều lần: bộ nhớ không phình
+      const b0 = T.bytes(); for (let i = 0; i < 300; i++) { const q = d.model.find((x) => x.type === 'pline'); d.touch(q); q.pts = Array.from({ length: 2 + (i % 2) * 60 }, () => ({ ...pt(), b: 0 })); d.emit('change'); CAD.extentsRS(d, true, 1, d.model); } ok(T.bytes() < 3 * b0 + 1e5, 'sửa 300 lần: kho dồn lại chỗ bỏ');
+      // hai bản vẽ: mỗi bản một kho; bỏ kho thì chỗ được dùng lại
+      const d2 = make(600); CAD.extentsRS(d2, true, 1, d2.model); const T2 = S.indexOf(d2, d2.model).geo; CAD.curDoc = d; ok(T2.h !== T.h && same(key(CAD.extentsRS(d, true, 1, d.model)), plain(d, true, 1, d.model)), 'hai bản vẽ: hai kho riêng'); const h = T2.h; T2.drop(); ok(GK.ex.sto_new() === h && GK.ex.sto_bytes(h) === 0, 'bỏ kho: trả bộ nhớ, dùng lại số hiệu'); GK.ex.sto_free(h);
+      const d3 = make(500); d3._spatial = null; const c0 = key(d3.modelExtents()); ok(c0 && !d3._spatial, 'chưa có chỉ mục (luồng nền, đang mở tệp): không dựng kho');
+    }
+  }
   const { safeWrite, bakPath } = require('../electron/safewrite');
   const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadiqq-sw-'));
   (async () => {
